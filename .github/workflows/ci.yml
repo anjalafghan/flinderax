@@ -45,9 +45,24 @@ jobs:
         with:
           bun-version: 1.4.1
       - run: bun install --frozen-lockfile
+      - run: bun install --frozen-lockfile --cwd mcp
       - run: bun run typecheck
       - run: bun run --cwd web lint
       - run: bun run --cwd web test
+
+  mcp:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mcp
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.1
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck
+      - run: bun test
 
   e2e:
     runs-on: ubuntu-latest
