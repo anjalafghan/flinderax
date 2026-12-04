@@ -7,10 +7,15 @@
   "scripts": {
     "start": "bun run src/index.ts",
     "start:http": "bun run src/http.ts",
-    "test": "bun test"
+    "test": "bun test",
+    "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
     "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/bun": "1.4.5",
+    "typescript": "~5.9.3"
   }
 }

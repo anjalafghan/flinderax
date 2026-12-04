@@ -40,6 +40,9 @@ pub async fn daily(db: &SqlitePool) {
     if let Err(e) = purge_raw_text(db).await {
         tracing::error!("housekeeping: purging old alert text failed: {e}");
     }
+    if let Err(e) = crate::server_errors::prune(db).await {
+        tracing::error!("housekeeping: pruning old error counts failed: {e}");
+    }
 }
 
 #[cfg(test)]

@@ -68,7 +68,7 @@ async fn run(db: &sqlx::SqlitePool, dir: &Path, today: Date) -> Result<PathBuf, 
     let target = dir.join(format!("joy-{today}.db"));
     if !target.exists() {
         let path = target.to_string_lossy().replace('\'', "''");
-        sqlx::query(&format!("VACUUM INTO '{path}'")).execute(db).await.map_err(|e| e.to_string())?;
+        sqlx::query(sqlx::AssertSqlSafe(format!("VACUUM INTO '{path}'"))).execute(db).await.map_err(|e| e.to_string())?;
     }
     prune(dir).map_err(|e| e.to_string())?;
     Ok(target)
@@ -84,7 +84,7 @@ pub async fn snapshot_to(db: &sqlx::SqlitePool, target: &Path) -> Result<(), Str
         std::fs::remove_file(target).map_err(|e| e.to_string())?;
     }
     let path = target.to_string_lossy().replace('\'', "''");
-    sqlx::query(&format!("VACUUM INTO '{path}'")).execute(db).await.map_err(|e| e.to_string())?;
+    sqlx::query(sqlx::AssertSqlSafe(format!("VACUUM INTO '{path}'"))).execute(db).await.map_err(|e| e.to_string())?;
     Ok(())
 }
 

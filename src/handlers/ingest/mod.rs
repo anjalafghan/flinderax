@@ -997,7 +997,7 @@ mod statement_tests {
             sqlx::query(q).execute(&db).await.unwrap();
         }
         let key = rusty_paseto::prelude::PasetoSymmetricKey::<rusty_paseto::core::V4, rusty_paseto::core::Local>::from(
-            rusty_paseto::prelude::Key::from(&[7u8; 32][..]),
+            rusty_paseto::prelude::Key::from(&[7u8; 32]),
         );
         AppState { db, paseto_key: std::sync::Arc::new(key) }
     }
@@ -1033,7 +1033,7 @@ mod statement_tests {
     const UNKNOWN_MAPPING: &str = r#"{"header_row":0,"date":0,"narration":1,"debit":2,"credit":3,"amount":null,"sign":{"kind":"separate_columns"},"balance":null,"reference":null,"date_order":"dmy"}"#;
 
     async fn count_where(db: &sqlx::SqlitePool, sql: &str) -> i64 {
-        sqlx::query_scalar(sql).fetch_one(db).await.unwrap()
+        sqlx::query_scalar(sqlx::AssertSqlSafe(sql)).fetch_one(db).await.unwrap()
     }
 
     fn user() -> Extension<(String, String)> {
@@ -1058,7 +1058,7 @@ mod statement_tests {
     }
 
     async fn count(db: &sqlx::SqlitePool, sql: &str) -> i64 {
-        sqlx::query_scalar(sql).fetch_one(db).await.unwrap()
+        sqlx::query_scalar(sqlx::AssertSqlSafe(sql)).fetch_one(db).await.unwrap()
     }
 
     #[tokio::test]

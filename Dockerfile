@@ -46,7 +46,8 @@ WORKDIR /app
 RUN apt-get update \
     && apt-get install -y --no-install-recommends tzdata ca-certificates \
     && rm -rf /var/lib/apt/lists/* \
-    && mkdir -p /data
+    && useradd --system --create-home --home-dir /home/joy --shell /usr/sbin/nologin joy \
+    && mkdir -p /data && chown joy:joy /data
 COPY --from=builder /app/target/deploy/joy /usr/local/bin
 COPY --from=frontend /app/web/dist ./dist
 COPY --from=mcp /usr/local/bin/bun /usr/local/bin/bun
@@ -55,4 +56,6 @@ ENV JOY_MCP_ENTRY=/app/mcp/src/http.ts
 ENV STATIC_DIR=/app/dist
 ENV TZ=Asia/Kolkata
 EXPOSE 3000
-ENTRYPOINT ["/usr/local/bin/joy"]
+# Starts as root to fix /data ownership, then runs joy (and its Bun child) as the joy user.
+COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]

@@ -6,18 +6,33 @@
       {
         "name": "pattern",
         "ordinal": 0,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "merchant_rules",
+            "name": "pattern"
+          }
+        }
       },
       {
         "name": "category",
         "ordinal": 1,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "merchant_rules",
+            "name": "category"
+          }
+        }
       }
     ],
     "parameters": {
       "Right": 1
     },
-    "nullable": [false, false]
+    "nullable": [
+      false,
+      false
+    ]
   },
   "hash": "237bd507fdeb17f94f5fda18662133cca584a7c39117fdb9d2eb5eebbf1f14c4"
 }

@@ -21,7 +21,7 @@ const SECRET_COLUMNS: &[&str] = &["share_token", "token", "key_hash", "code_hash
 
 /// Rows of `sql` (bound to `id`) as JSON objects, whatever the columns.
 async fn rows(db: &sqlx::SqlitePool, sql: &str, id: &str) -> Result<Vec<Value>, AppError> {
-    let out = sqlx::query(sql).bind(id).fetch_all(db).await?;
+    let out = sqlx::query(sqlx::AssertSqlSafe(sql)).bind(id).fetch_all(db).await?;
     Ok(out
         .iter()
         .map(|r| {

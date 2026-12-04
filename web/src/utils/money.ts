@@ -25,12 +25,9 @@ export function formatWholeINR(paise: number): string {
   return formatINR(Math.round(paise / 100) * 100);
 }
 
-/**
- * Rupees (not paise) with two decimals always, as the card APIs send them (see card.rs):
- * 1234 -> "₹1,234.00".
- */
-export function formatRupeesFixed(rupees: number): string {
-  return rupeesFixed.format(rupees);
+/** Paise with two decimals always (card balances): 123400 -> "₹1,234.00". */
+export function formatPaiseFixed(paise: number): string {
+  return rupeesFixed.format(paise / 100);
 }
 
 /**

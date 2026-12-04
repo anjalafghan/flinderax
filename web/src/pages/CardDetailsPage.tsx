@@ -24,7 +24,7 @@ import { CardBreakdownPanel } from "@/components/feature/CardBreakdownPanel";
 import { CardSnapshotForm } from "@/components/feature/CardSnapshotForm";
 import { CardLoansSection } from "@/components/feature/CardLoansSection";
 import { cn } from "@/utils/cn";
-import { formatRupeesFixed } from "@/utils/money";
+import { formatPaiseFixed } from "@/utils/money";
 
 const ConfirmationModal = lazy(() =>
   import("@/components/ui/ConfirmationModal").then((m) => ({
@@ -37,7 +37,7 @@ const EditCardModal = lazy(() =>
   })),
 );
 
-const formatINR = formatRupeesFixed;
+const formatINR = formatPaiseFixed;
 
 export default function CardDetailsPage() {
   const { id } = useParams<{ id: string }>();
@@ -68,7 +68,7 @@ export default function CardDetailsPage() {
       const res = await api.post<{
         histories: {
           transaction_id: string;
-          total_due_input: number;
+          total_due_input_paise: number;
           timestamp: string;
         }[];
       }>("/api/card/history", { card_id: id });
@@ -203,8 +203,8 @@ export default function CardDetailsPage() {
                 id={card.card_id}
                 name={card.card_name}
                 bank={card.card_bank}
-                balance={card.last_total_due || 0}
-                lastDelta={card.last_delta || 0}
+                balancePaise={card.last_total_due_paise ?? 0}
+                lastDeltaPaise={card.last_delta_paise ?? 0}
                 primaryColor={card.card_primary_color}
                 secondaryColor={card.card_secondary_color}
                 last4Digits={card.last_4_digits}
@@ -249,9 +249,9 @@ export default function CardDetailsPage() {
                     return sorted.map((tx, index: number) => {
                       const previousTx = sorted[index + 1];
                       const previousAmount = previousTx
-                        ? previousTx.total_due_input
+                        ? previousTx.total_due_input_paise
                         : 0;
-                      const delta = tx.total_due_input - previousAmount;
+                      const delta = tx.total_due_input_paise - previousAmount;
 
                       return (
                         <li
@@ -272,7 +272,7 @@ export default function CardDetailsPage() {
                             />
                             <div className="min-w-0">
                             <p className="font-display text-lg">
-                              {formatINR(tx.total_due_input)}
+                              {formatINR(tx.total_due_input_paise)}
                             </p>
                             <p className="text-[13px] leading-snug text-muted-foreground">
                               {new Date(tx.timestamp).toLocaleDateString(

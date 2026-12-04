@@ -171,11 +171,11 @@ pub async fn local_now(db: &SqlitePool) -> sqlx::Result<(String, i64)> {
 
 /// The next kept date still to come (from 3 hours ago), soonest first.
 pub async fn next_planned(db: &SqlitePool, couple: &str) -> sqlx::Result<Option<HistoryRow>> {
-    sqlx::query_as(&format!(
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {HISTORY_COLS} FROM joy_history h JOIN joy_activities a ON a.id = h.activity_id
          WHERE h.couple_id = ? AND h.outcome = 'did_it' AND h.planned_at >= unixepoch() - 3 * 3600
          ORDER BY h.planned_at, h.id LIMIT 1"
-    ))
+    )))
     .bind(couple)
     .fetch_optional(db)
     .await
@@ -191,20 +191,20 @@ async fn share_token(db: &SqlitePool, couple: &str, table: &str, id: i64) -> sql
     } else {
         "unixepoch() + 30 * 86400"
     };
-    sqlx::query(&format!("UPDATE {table} SET share_expires_at = {expiry} WHERE id = ? AND couple_id = ? AND share_token IS NOT NULL"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("UPDATE {table} SET share_expires_at = {expiry} WHERE id = ? AND couple_id = ? AND share_token IS NOT NULL")))
         .bind(id)
         .bind(couple)
         .execute(db)
         .await?;
-    sqlx::query(&format!(
+    sqlx::query(sqlx::AssertSqlSafe(format!(
         "UPDATE {table} SET share_token = ?, share_expires_at = {expiry} WHERE id = ? AND couple_id = ? AND share_token IS NULL"
-    ))
+    )))
         .bind(&fresh)
         .bind(id)
         .bind(couple)
         .execute(db)
         .await?;
-    sqlx::query_scalar(&format!("SELECT share_token FROM {table} WHERE id = ? AND couple_id = ?"))
+    sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT share_token FROM {table} WHERE id = ? AND couple_id = ?")))
         .bind(id)
         .bind(couple)
         .fetch_one(db)
@@ -214,7 +214,7 @@ async fn share_token(db: &SqlitePool, couple: &str, table: &str, id: i64) -> sql
 /// Stop sharing: the link stops opening and the next share makes a new one.
 pub async fn unshare(db: &SqlitePool, couple: &str, table: &str, id: i64) -> sqlx::Result<()> {
     let table = if table == "joy_history" { "joy_history" } else { "joy_activities" };
-    sqlx::query(&format!("UPDATE {table} SET share_token = NULL, share_expires_at = NULL WHERE id = ? AND couple_id = ?"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("UPDATE {table} SET share_token = NULL, share_expires_at = NULL WHERE id = ? AND couple_id = ?")))
         .bind(id)
         .bind(couple)
         .execute(db)

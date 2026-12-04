@@ -52,6 +52,9 @@ fn trace_layer() -> Trace {
 /// `router` behind the PASETO token check.
 fn protected(state: &AppState, router: Router) -> Router {
     router
+        // A panic becomes a 500 here, inside the counter, so panics are counted too.
+        .layer(tower_http::catch_panic::CatchPanicLayer::new())
+        .layer(middleware::from_fn_with_state(state.clone(), crate::server_errors::layer))
         .layer(trace_layer())
         // Inside the auth layer, so it knows whose key it is.
         .layer(middleware::from_fn_with_state(state.clone(), crate::idempotency::layer))
@@ -163,6 +166,9 @@ pub fn build_router(state: AppState) -> Router {
         // Not a session route: a scheduled job proves itself with a secret instead.
         .route("/api/internal/push/run", axum::routing::post(crate::handlers::push::run_round).with_state(state.clone()))
         .route("/api/internal/backup/run", axum::routing::post(crate::handlers::backup::run).with_state(state.clone()))
+        .route("/api/internal/errors", axum::routing::post(crate::server_errors::list).with_state(state.clone()))
+        .route("/api/internal/backup/photos", axum::routing::post(crate::handlers::backup::photo_list))
+        .route("/api/internal/backup/photos/{name}", axum::routing::post(crate::handlers::backup::photo_get))
         .nest("/api/coming-up", protected(&state, Router::new().route("/", axum::routing::get(crate::handlers::coming::get)).with_state(state.clone())))
         .nest("/api/review", protected(&state, routes::review::routes(state.clone())))
         .nest("/api/hook", routes::ingest::hook_routes(state.clone()).layer(trace_layer()))
@@ -256,8 +262,7 @@ fn required_scopes(path: &str, method: &axum::http::Method) -> Option<&'static [
 }
 
 async fn api_token_auth(token: &str, state: &AppState) -> Result<(String, String, String, Vec<String>), AppError> {
-    use sha2::{Digest, Sha256};
-    let hash = format!("{:x}", Sha256::digest(token.as_bytes()));
+    let hash = crate::handlers::api_tokens::hash_token(token);
     let row: Option<(String, String, String, String)> = sqlx::query_as(
         "SELECT t.id, t.user_id, u.user_role, t.scopes FROM api_tokens t
          JOIN users u ON u.user_id = t.user_id
@@ -494,5 +499,36 @@ mod api_token_scope_tests {
         assert_eq!(required_scopes("/api/couple/leave", &Method::POST), None);
         assert_eq!(required_scopes("/api/people/", &Method::GET), None);
         assert_eq!(required_scopes("/not-api", &Method::GET), None);
+    }
+
+    /// Prefixes a scoped API token deliberately cannot reach (personal records, account-level
+    /// actions), or that never see a token at all (sign-in, public links, the bank-text hook).
+    const TOKEN_DENIED: &[&str] = &[
+        "/api/activity", "/api/diet", "/api/people", "/api/work", "/api/reminders", // personal, not money or dates
+        "/api/import", "/api/push", "/api/tokens", // account-level actions
+        "/api/common", "/api/hook", "/api/public/dates", "/api/public/reminders", // no token auth
+    ];
+
+    /// Every `/api` prefix nested in `build_router` must have a scope in `required_scopes` or be on
+    /// `TOKEN_DENIED`. Without this, a new route group silently 403s for every token (fail closed,
+    /// but nobody decided it).
+    #[test]
+    fn every_api_prefix_has_a_token_decision() {
+        let src = include_str!("app.rs");
+        let body = &src[src.find("pub fn build_router").unwrap()..src.find("pub struct AuthContext").unwrap()];
+        let mut prefixes = Vec::new();
+        let mut rest = body;
+        while let Some(i) = rest.find(".nest(") {
+            rest = &rest[i + 6..];
+            let start = rest.find('"').unwrap() + 1;
+            let end = start + rest[start..].find('"').unwrap();
+            prefixes.push(&rest[start..end]);
+        }
+        assert!(prefixes.len() > 20, "parsed too few prefixes: {prefixes:?}");
+        for p in prefixes {
+            let scoped = required_scopes(&format!("{p}/"), &Method::GET).is_some();
+            let denied = TOKEN_DENIED.contains(&p);
+            assert!(scoped ^ denied, "{p}: give it a scope in required_scopes or add it to TOKEN_DENIED (scoped={scoped}, denied={denied})");
+        }
     }
 }

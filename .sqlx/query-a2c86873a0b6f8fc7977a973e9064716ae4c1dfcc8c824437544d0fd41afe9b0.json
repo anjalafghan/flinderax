@@ -6,13 +6,21 @@
       {
         "name": "goal_id",
         "ordinal": 0,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "goals",
+            "name": "goal_id"
+          }
+        }
       }
     ],
     "parameters": {
       "Right": 2
     },
-    "nullable": [true]
+    "nullable": [
+      true
+    ]
   },
   "hash": "a2c86873a0b6f8fc7977a973e9064716ae4c1dfcc8c824437544d0fd41afe9b0"
 }

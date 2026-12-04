@@ -6,13 +6,21 @@
       {
         "name": "label",
         "ordinal": 0,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "commitments",
+            "name": "label"
+          }
+        }
       }
     ],
     "parameters": {
       "Right": 1
     },
-    "nullable": [false]
+    "nullable": [
+      false
+    ]
   },
   "hash": "bcca533fcd8dacade377583c157ee403de6c0a6771e2f9cafd79979263e1d052"
 }

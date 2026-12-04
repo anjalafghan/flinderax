@@ -6,23 +6,45 @@
       {
         "name": "merchant!",
         "ordinal": 0,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "transactions",
+            "name": "merchant"
+          }
+        }
       },
       {
         "name": "occurred_on",
         "ordinal": 1,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "transactions",
+            "name": "occurred_on"
+          }
+        }
       },
       {
         "name": "amount_paise",
         "ordinal": 2,
-        "type_info": "Integer"
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "transactions",
+            "name": "amount_paise"
+          }
+        }
       }
     ],
     "parameters": {
       "Right": 2
     },
-    "nullable": [true, false, false]
+    "nullable": [
+      true,
+      false,
+      false
+    ]
   },
   "hash": "1a93b7e8d2759cefb088a18655e120097f72ba6b67355d1580e6c2beff42fa79"
 }

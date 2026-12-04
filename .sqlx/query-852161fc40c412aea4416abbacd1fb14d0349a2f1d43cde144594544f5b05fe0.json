@@ -6,62 +6,134 @@
       {
         "name": "card_id",
         "ordinal": 0,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "cards",
+            "name": "card_id"
+          }
+        }
       },
       {
         "name": "card_name",
         "ordinal": 1,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "cards",
+            "name": "card_name"
+          }
+        }
       },
       {
         "name": "card_bank",
         "ordinal": 2,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "cards",
+            "name": "card_bank"
+          }
+        }
       },
       {
         "name": "card_primary_color",
         "ordinal": 3,
-        "type_info": "Integer"
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "cards",
+            "name": "card_primary_color"
+          }
+        }
       },
       {
         "name": "card_secondary_color",
         "ordinal": 4,
-        "type_info": "Integer"
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "cards",
+            "name": "card_secondary_color"
+          }
+        }
       },
       {
         "name": "last_4_digits",
         "ordinal": 5,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "cards",
+            "name": "last_4_digits"
+          }
+        }
       },
       {
         "name": "statement_day",
         "ordinal": 6,
-        "type_info": "Integer"
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "cards",
+            "name": "statement_day"
+          }
+        }
       },
       {
         "name": "due_day",
         "ordinal": 7,
-        "type_info": "Integer"
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "cards",
+            "name": "due_day"
+          }
+        }
       },
       {
         "name": "credit_limit_paise",
         "ordinal": 8,
-        "type_info": "Integer"
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "cards",
+            "name": "credit_limit_paise"
+          }
+        }
       },
       {
         "name": "pay_from_account_id",
         "ordinal": 9,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "cards",
+            "name": "pay_from_account_id"
+          }
+        }
       },
       {
         "name": "last_total_due_paise",
         "ordinal": 10,
-        "type_info": "Integer"
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "card_running_state",
+            "name": "last_total_due_paise"
+          }
+        }
       },
       {
         "name": "last_delta_paise",
         "ordinal": 11,
-        "type_info": "Integer"
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "card_running_state",
+            "name": "last_delta_paise"
+          }
+        }
       }
     ],
     "parameters": {
@@ -78,8 +150,8 @@
       true,
       true,
       true,
-      false,
-      false
+      true,
+      true
     ]
   },
   "hash": "852161fc40c412aea4416abbacd1fb14d0349a2f1d43cde144594544f5b05fe0"

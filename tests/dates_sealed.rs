@@ -143,15 +143,15 @@ impl T {
     }
 
     async fn exec(&self, sql: &str) {
-        sqlx::query(sql).execute(&self.db).await.unwrap();
+        sqlx::query(sqlx::AssertSqlSafe(sql)).execute(&self.db).await.unwrap();
     }
 
     async fn scalar(&self, sql: &str) -> i64 {
-        sqlx::query_scalar(sql).fetch_one(&self.db).await.unwrap()
+        sqlx::query_scalar(sqlx::AssertSqlSafe(sql)).fetch_one(&self.db).await.unwrap()
     }
 
     async fn text(&self, sql: &str) -> String {
-        sqlx::query_scalar(sql).fetch_one(&self.db).await.unwrap()
+        sqlx::query_scalar(sqlx::AssertSqlSafe(sql)).fetch_one(&self.db).await.unwrap()
     }
 
     async fn api_token(&self, username_prefix: &str, scopes: &[&str], expires_at: Option<i64>, revoked: bool) -> String {

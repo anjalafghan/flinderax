@@ -18,12 +18,12 @@ pub async fn local_today(db: &SqlitePool) -> sqlx::Result<(String, String, u8, u
 
 /// Kept dates planned from now until the end of tomorrow (local), soonest first.
 pub async fn upcoming(db: &SqlitePool, couple: &str) -> sqlx::Result<Vec<HistoryRow>> {
-    sqlx::query_as(&format!(
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {HISTORY_COLS} FROM joy_history h JOIN joy_activities a ON a.id = h.activity_id
          WHERE h.couple_id = ? AND h.outcome = 'did_it' AND h.planned_at >= unixepoch() - 3 * 3600
            AND date(h.planned_at, 'unixepoch', 'localtime') <= date('now', 'localtime', '+1 day')
          ORDER BY h.planned_at, h.id"
-    ))
+    )))
     .bind(couple)
     .fetch_all(db)
     .await

@@ -111,9 +111,9 @@ impl Row {
 const COLS: &str = "f.followup_id, f.person_id, p.name AS person_name, f.text, f.due_on, f.done_on";
 
 async fn find(db: &SqlitePool, user_id: &str, id: &str) -> Result<Row, AppError> {
-    sqlx::query_as::<_, Row>(&format!(
+    sqlx::query_as::<_, Row>(sqlx::AssertSqlSafe(format!(
         "SELECT {COLS} FROM followups f JOIN people p ON p.person_id = f.person_id WHERE f.followup_id = ? AND f.user_id = ?"
-    ))
+    )))
     .bind(id)
     .bind(user_id)
     .fetch_optional(db)
@@ -158,19 +158,19 @@ pub struct FollowUpsOut {
 
 /// The follow-ups of everyone not archived, as of `today`.
 pub async fn compute(db: &SqlitePool, user_id: &str, today: Date) -> Result<FollowUpsOut, AppError> {
-    let rows: Vec<Row> = sqlx::query_as(&format!(
+    let rows: Vec<Row> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {COLS} FROM followups f JOIN people p ON p.person_id = f.person_id
           WHERE f.user_id = ? AND p.archived = 0 AND f.done_on IS NULL ORDER BY f.created_at, f.followup_id"
-    ))
+    )))
     .bind(user_id)
     .fetch_all(db)
     .await?;
     let mut open: Vec<FollowUp> = rows.into_iter().map(|r| r.out(today)).collect();
     order(&mut open);
-    let done: Vec<Row> = sqlx::query_as(&format!(
+    let done: Vec<Row> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {COLS} FROM followups f JOIN people p ON p.person_id = f.person_id
           WHERE f.user_id = ? AND p.archived = 0 AND f.done_on IS NOT NULL ORDER BY f.done_on DESC, f.created_at DESC LIMIT ?"
-    ))
+    )))
     .bind(user_id)
     .bind(DONE_SHOWN)
     .fetch_all(db)
@@ -307,7 +307,7 @@ mod tests {
             sqlx::query(q).execute(&db).await.unwrap();
         }
         let key = rusty_paseto::prelude::PasetoSymmetricKey::<rusty_paseto::core::V4, rusty_paseto::core::Local>::from(
-            rusty_paseto::prelude::Key::from(&[7u8; 32][..]),
+            rusty_paseto::prelude::Key::from(&[7u8; 32]),
         );
         AppState { db, paseto_key: std::sync::Arc::new(key) }
     }

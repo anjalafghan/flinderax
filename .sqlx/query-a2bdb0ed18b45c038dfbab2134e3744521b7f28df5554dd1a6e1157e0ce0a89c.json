@@ -6,28 +6,57 @@
       {
         "name": "label",
         "ordinal": 0,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "income_sources",
+            "name": "label"
+          }
+        }
       },
       {
         "name": "amount_paise",
         "ordinal": 1,
-        "type_info": "Integer"
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "income_sources",
+            "name": "amount_paise"
+          }
+        }
       },
       {
         "name": "day_of_month",
         "ordinal": 2,
-        "type_info": "Integer"
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "income_sources",
+            "name": "day_of_month"
+          }
+        }
       },
       {
         "name": "account_id",
         "ordinal": 3,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "income_sources",
+            "name": "account_id"
+          }
+        }
       }
     ],
     "parameters": {
       "Right": 1
     },
-    "nullable": [false, false, false, true]
+    "nullable": [
+      false,
+      false,
+      false,
+      true
+    ]
   },
   "hash": "a2bdb0ed18b45c038dfbab2134e3744521b7f28df5554dd1a6e1157e0ce0a89c"
 }

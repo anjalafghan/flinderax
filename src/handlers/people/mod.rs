@@ -265,7 +265,7 @@ impl From<SeasonDb> for Season {
 // ---------- loaders ----------
 
 async fn find_person(db: &SqlitePool, user_id: &str, id: &str) -> Result<PersonDb, AppError> {
-    sqlx::query_as::<_, PersonDb>(&format!("SELECT {PERSON_COLS} FROM people WHERE person_id = ? AND user_id = ?"))
+    sqlx::query_as::<_, PersonDb>(sqlx::AssertSqlSafe(format!("SELECT {PERSON_COLS} FROM people WHERE person_id = ? AND user_id = ?")))
         .bind(id)
         .bind(user_id)
         .fetch_optional(db)
@@ -274,7 +274,7 @@ async fn find_person(db: &SqlitePool, user_id: &str, id: &str) -> Result<PersonD
 }
 
 async fn find_date(db: &SqlitePool, user_id: &str, id: &str) -> Result<DateDb, AppError> {
-    sqlx::query_as::<_, DateDb>(&format!("SELECT {DATE_COLS} FROM person_dates WHERE date_id = ? AND user_id = ?"))
+    sqlx::query_as::<_, DateDb>(sqlx::AssertSqlSafe(format!("SELECT {DATE_COLS} FROM person_dates WHERE date_id = ? AND user_id = ?")))
         .bind(id)
         .bind(user_id)
         .fetch_optional(db)
@@ -283,7 +283,7 @@ async fn find_date(db: &SqlitePool, user_id: &str, id: &str) -> Result<DateDb, A
 }
 
 async fn find_gift(db: &SqlitePool, user_id: &str, id: &str) -> Result<GiftDb, AppError> {
-    sqlx::query_as::<_, GiftDb>(&format!("SELECT {GIFT_COLS} FROM gifts WHERE gift_id = ? AND user_id = ?"))
+    sqlx::query_as::<_, GiftDb>(sqlx::AssertSqlSafe(format!("SELECT {GIFT_COLS} FROM gifts WHERE gift_id = ? AND user_id = ?")))
         .bind(id)
         .bind(user_id)
         .fetch_optional(db)
@@ -301,7 +301,7 @@ async fn find_season(db: &SqlitePool, user_id: &str, id: &str) -> Result<SeasonD
 }
 
 async fn all_people(db: &SqlitePool, user_id: &str) -> Result<Vec<PersonDb>, AppError> {
-    Ok(sqlx::query_as::<_, PersonDb>(&format!("SELECT {PERSON_COLS} FROM people WHERE user_id = ?"))
+    Ok(sqlx::query_as::<_, PersonDb>(sqlx::AssertSqlSafe(format!("SELECT {PERSON_COLS} FROM people WHERE user_id = ?")))
         .bind(user_id)
         .fetch_all(db)
         .await?)
@@ -505,7 +505,7 @@ pub async fn get(
     let today = today_local();
     let person = find_person(db, &user_id, &id).await?;
     let mut dates: Vec<PersonDate> =
-        sqlx::query_as::<_, DateDb>(&format!("SELECT {DATE_COLS} FROM person_dates WHERE person_id = ? AND user_id = ?"))
+        sqlx::query_as::<_, DateDb>(sqlx::AssertSqlSafe(format!("SELECT {DATE_COLS} FROM person_dates WHERE person_id = ? AND user_id = ?")))
             .bind(&id)
             .bind(&user_id)
             .fetch_all(db)
@@ -514,9 +514,9 @@ pub async fn get(
             .map(|d| d.to_out(today))
             .collect();
     dates.sort_by(|a, b| (&a.next_on, &a.id).cmp(&(&b.next_on, &b.id)));
-    let gifts = sqlx::query_as::<_, GiftDb>(&format!(
+    let gifts = sqlx::query_as::<_, GiftDb>(sqlx::AssertSqlSafe(format!(
         "SELECT {GIFT_COLS} FROM gifts WHERE person_id = ? AND user_id = ? ORDER BY created_at DESC, rowid DESC"
-    ))
+    )))
     .bind(&id)
     .bind(&user_id)
     .fetch_all(db)
@@ -686,7 +686,7 @@ mod tests {
             sqlx::query(q).execute(&db).await.unwrap();
         }
         let key = rusty_paseto::prelude::PasetoSymmetricKey::<rusty_paseto::core::V4, rusty_paseto::core::Local>::from(
-            rusty_paseto::prelude::Key::from(&[7u8; 32][..]),
+            rusty_paseto::prelude::Key::from(&[7u8; 32]),
         );
         AppState { db, paseto_key: std::sync::Arc::new(key) }
     }
@@ -748,7 +748,7 @@ mod tests {
     }
 
     async fn run(s: &AppState, q: &str) {
-        sqlx::query(q).execute(&s.db).await.unwrap_or_else(|e| panic!("{q}: {e}"));
+        sqlx::query(sqlx::AssertSqlSafe(q)).execute(&s.db).await.unwrap_or_else(|e| panic!("{q}: {e}"));
     }
 
     // ----- people -----
@@ -883,7 +883,7 @@ mod tests {
         ok(add_gift(st(&s), user("u"), Json(g)).await);
         assert_eq!(ok(delete(st(&s), user("u"), Path(p.id.clone())).await), StatusCode::NO_CONTENT);
         for t in ["people", "person_dates", "touches", "gifts"] {
-            let n: i64 = sqlx::query_scalar(&format!("SELECT COUNT(*) FROM {t}")).fetch_one(&s.db).await.unwrap();
+            let n: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT COUNT(*) FROM {t}"))).fetch_one(&s.db).await.unwrap();
             assert_eq!(n, 0, "{t}");
         }
         assert_eq!(code(delete(st(&s), user("u"), Path(p.id)).await), StatusCode::NOT_FOUND);

@@ -25,6 +25,15 @@
   store and in `fly secrets`, never in the repo. The old S3 backup is gone; `BACKUP_KEY`, `AWS_*` and
   `BUCKET_NAME` are no longer read and can be removed with `fly secrets unset`.
 
+- **Photos, off the volume.** `POST /api/internal/backup/photos` (same token) lists the photo files
+  with their sizes; `POST /api/internal/backup/photos/{name}` returns one. Names are never reused,
+  so a puller fetches only the names it does not have.
+- **The puller.** `scripts/pull-backup.sh <folder>` does both: today's database (checked with
+  `integrity_check`, last 30 kept) and any new photos, then prints the last week's server-error counts (`POST /api/internal/errors`, from the `server_errors` table: 5xx and panics per route template, 30 days kept). It needs `BACKUP_RUN_TOKEN` in the environment
+  and the same value as a Fly secret. Run it daily from cron or launchd on a machine you control.
+  **Until `BACKUP_RUN_TOKEN` (or `PUSH_RUN_TOKEN`) is set on Fly, both routes answer 404 and nothing
+  is backed up off the volume.**
+
 - **By hand.**
 
   ```sh

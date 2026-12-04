@@ -90,7 +90,9 @@ pub struct ShowGetCardResponse {
     pub card_primary_color: (u8, u8, u8),
     pub card_secondary_color: (u8, u8, u8),
     pub last_4_digits: Option<String>,
-    /// Rupees, worked out from the stored paise (the ledger itself is integer paise).
+    pub last_total_due_paise: i64,
+    pub last_delta_paise: i64,
+    /// Deprecated: rupees as a float, kept for clients cached before the paise fields. Use `*_paise`.
     pub last_total_due: Option<f64>,
     pub last_delta: Option<f64>,
     pub statement_day: Option<i64>,

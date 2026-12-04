@@ -116,7 +116,9 @@ async fn main() -> Result<(), sqlx::Error> {
     let paseto_key = Arc::new(rusty_paseto::prelude::PasetoSymmetricKey::<
         rusty_paseto::core::V4,
         rusty_paseto::core::Local,
-    >::from(rusty_paseto::prelude::Key::from(key_bytes.as_slice())));
+    >::from(rusty_paseto::prelude::Key::from(
+        <[u8; 32]>::try_from(key_bytes.as_slice()).expect("PASETO_KEY must decode to exactly 32 bytes"),
+    )));
 
     let state = models::AppState {
         db: pool.clone(),

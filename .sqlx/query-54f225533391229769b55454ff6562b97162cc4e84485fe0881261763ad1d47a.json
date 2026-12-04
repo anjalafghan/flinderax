@@ -6,28 +6,57 @@
       {
         "name": "user_id",
         "ordinal": 0,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "user_id"
+          }
+        }
       },
       {
         "name": "user_name",
         "ordinal": 1,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "user_name"
+          }
+        }
       },
       {
         "name": "user_password",
         "ordinal": 2,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "user_password"
+          }
+        }
       },
       {
         "name": "user_role",
         "ordinal": 3,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "user_role"
+          }
+        }
       }
     ],
     "parameters": {
       "Right": 1
     },
-    "nullable": [true, false, false, false]
+    "nullable": [
+      true,
+      false,
+      false,
+      false
+    ]
   },
   "hash": "54f225533391229769b55454ff6562b97162cc4e84485fe0881261763ad1d47a"
 }

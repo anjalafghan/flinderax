@@ -10,13 +10,13 @@ axum = { version = "0.8.8", features = ["multipart"] }
 base64 = "0.22.1"
 dotenvy = "0.15.7"
 nanoid = "0.5.0"
-rusty_paseto = { version = "0.9.0", features = ["batteries_included"] }
+rusty_paseto = { version = "0.10.1", default-features = false, features = ["batteries_included", "v4_local"] }
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.149"
-sqlx = { version = "0.8.6", default-features = false, features = [
+sqlx = { version = "0.9.1", default-features = false, features = [
   "macros",
   "sqlite",
-  "runtime-tokio-rustls",
+  "runtime-tokio",
   "migrate",
 ] }
 tokio = { version = "1.49.0", features = [
@@ -29,7 +29,7 @@ tokio = { version = "1.49.0", features = [
   "process",
 ] }
 tokio-util = { version = "0.7.20", features = ["io"] }
-tower-http = { version = "0.6.8", features = [
+tower-http = { version = "0.7.1", features = [
   "trace",
   "compression-gzip",
   "fs",
@@ -46,7 +46,7 @@ time = { version = "0.3.36", features = [
   "serde-human-readable",
 ] }
 regex = "1"
-sha2 = "0.10"
+sha2 = "0.11"
 image = { version = "0.25", default-features = false, features = [
   "jpeg",
   "png",

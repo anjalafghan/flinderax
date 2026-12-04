@@ -1065,9 +1065,12 @@ async fn card_totals_are_exact_to_the_paisa() {
     let cards = authed_get(&app, &t, "/api/card/get_all_cards").await;
     assert_eq!(cards["cards"][0]["last_total_due"], 12_345_678.90);
     assert_eq!(cards["cards"][0]["last_delta"], -0.01);
+    assert_eq!(cards["cards"][0]["last_total_due_paise"], 1_234_567_890_i64);
+    assert_eq!(cards["cards"][0]["last_delta_paise"], -1);
     let (_, h) = authed_post(&app, &t, "/api/card/history", json!({"card_id": card})).await;
     let h: Value = serde_json::from_str(&h).unwrap();
     assert_eq!(h["histories"][1]["total_due_input"], 12_345_678.91);
+    assert_eq!(h["histories"][1]["total_due_input_paise"], 1_234_567_891_i64);
     let (s, _) = authed_post(&app, &t, "/api/card/snapshot", json!({"card_id":card, "total_due_paise":0,
         "outstanding_paise":-1, "unbilled_spent_paise":0, "unbilled_credit_paise":0})).await;
     assert_eq!(s, StatusCode::BAD_REQUEST);
@@ -1172,7 +1175,7 @@ async fn an_export_can_be_loaded_back_and_exports_the_same_again() {
     let user_id: String = sqlx::query_scalar("SELECT user_id FROM users WHERE user_name = 'restorer'").fetch_one(&db).await.unwrap();
     let fixture = include_str!("fixtures/every_user_table.sql").replace("{U}", &user_id);
     for stmt in fixture.split(";\n").map(str::trim).filter(|s| !s.is_empty() && !s.lines().all(|l| l.starts_with("--"))) {
-        sqlx::query(stmt).execute(&db).await.unwrap_or_else(|e| panic!("{e}: {stmt}"));
+        sqlx::query(sqlx::AssertSqlSafe(stmt)).execute(&db).await.unwrap_or_else(|e| panic!("{e}: {stmt}"));
     }
     let before = authed_get(&app, &t, "/api/export").await;
     let tables = before["data"].as_object().unwrap();
@@ -1184,7 +1187,7 @@ async fn an_export_can_be_loaded_back_and_exports_the_same_again() {
     sqlx::query("PRAGMA defer_foreign_keys = ON").execute(&mut *tx).await.unwrap();
     for key in tables.keys() {
         let table = if key == "settings" { "user_settings" } else { key.as_str() };
-        sqlx::query(&format!("DELETE FROM {table}")).execute(&mut *tx).await.unwrap();
+        sqlx::query(sqlx::AssertSqlSafe(format!("DELETE FROM {table}"))).execute(&mut *tx).await.unwrap();
     }
     tx.commit().await.unwrap();
     authed_post(&app, &t, "/api/account/create", json!({"name": "Junk", "kind": "cash", "balance_paise": 1})).await;

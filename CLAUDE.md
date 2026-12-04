@@ -10,6 +10,7 @@ A private life-planning app for one household: money (Flinderax) plus the date j
 - `src/joy/db/`: all Dates SQL (`mod.rs` plus submodules).
 - `src/routes/`: route tables (which path goes to which handler).
 - `web/src/`: SPA. Dates lives in `web/src/joy/`.
+- `mcp/`: the MCP connector (TypeScript, Bun, its own `bun.lock`). It ships inside the Joy image: `src/mcp_proxy.rs` starts it as a loopback child when `JOY_MCP_ENTRY` is set and forwards `/mcp` to it. It only calls Joy's own API with the caller's scoped token.
 
 ## Rules that must keep holding
 
@@ -18,14 +19,15 @@ A private life-planning app for one household: money (Flinderax) plus the date j
 - "Meet in the middle" never reveals one partner's answers.
 - Logs record route templates, never real paths (tokens live in paths).
 - Enrichment only fills blanks.
-- Signed links (photos, calendar, envelopes) use `DATES_URL_KEY`. Set it as a Fly secret; without it the key derives from `PASETO_KEY`, and rotating the login key breaks every link.
+- Signed links (photos, calendar, envelopes) use `DATES_URL_KEY`. Set it as a Fly secret; without it the key derives from `PASETO_KEY`, and rotating the login key breaks every link. To set it without breaking links already sent, pin today's key: `DATES_URL_KEY=hex:<sha256 of PASETO_KEY>`.
 - Anything a user owns must be in `GET /api/export` or on the deny list in `tests/lifecycle.rs`; that test fails when a new table is neither.
 
 ## Migrations and SQL
 
 - Never edit an existing migration (checksummed). Add a new one.
 - **Numbering:** the newest migration is dated ahead of the calendar (`20261119…`). Name new ones after the newest existing file, not today's date, or they sort before ones already applied.
-- After changing any SQL: `cargo sqlx prepare -- --bin joy` and commit `.sqlx/`.
+- After changing any SQL: `cargo sqlx prepare -- --bin joy` and commit `.sqlx/`. Use sqlx-cli 0.9 (`cargo install sqlx-cli --version 0.9.1 --no-default-features --features sqlite --locked`) to match the library.
+- Dynamic SQL (`format!`, a `&str` parameter) must be wrapped in `sqlx::AssertSqlSafe(...)`; only wrap text built from constants or schema names, never from request input.
 
 ## How the draw and the history work (read before touching slips)
 
@@ -39,6 +41,7 @@ A private life-planning app for one household: money (Flinderax) plus the date j
 - `POST /api/import` loads an export back (money and people; Dates is left alone). New user tables join `export::USER_TABLES` in parent-before-child order, and the round-trip test in `tests/auth_integration.rs` should cover them.
 - Web sign-in is an HttpOnly `joy_session` cookie (SameSite=Strict). Unsafe requests authenticated by the cookie must carry `X-Joy: 1`. The page keeps only a harmless `s_…` id under `localStorage.token` (it names the offline cache; never the token). Bearer tokens still work for scripts and older logins.
 - Notifications (`src/push.rs`, `docs/notifications.md`): a morning and an evening digest of counts only (never names or amounts), sent by a scheduled call to `/api/internal/push/run`. New nudge kinds must keep that rule.
+- Scoped API tokens (`api_tokens`, `/api/tokens`, used by the MCP): every use is a row in the audit log. Scopes are decided per path prefix in `app.rs::required_scopes`; a new `.nest("/api/...")` needs a scope there or an entry in `TOKEN_DENIED`, and `every_api_prefix_has_a_token_decision` fails until it has one. Tokens never reach import, push, token management or couple membership.
 - Every authenticated POST accepts an `Idempotency-Key` and is then done once; the web outbox (`web/src/offline.ts`) relies on it.
 - Bank texts the parser can't read are kept 30 days in `unrecognized_alerts`.
 - Reward fund (`planner/reward_fund.rs`, `handlers/reward_fund.rs`, `GET /api/rewards/fund`): each finished month is scored across money 40% / health / relationships / future 20% each, against targets learned from the user's own last six months, and pays up to ₹2,000, never more than spending came in under the allowance. A month is settled once into `reward_months` and never rewritten. Payouts build a wallet; a claim with a cost comes out of it (`reward_claims.from_wallet = 1`). New signals must count things done in the month and be capped.
@@ -57,7 +60,10 @@ cargo clippy --all-targets -- -D warnings
 bun run typecheck
 bun run --cwd web lint
 bun run --cwd web test
+bun run --cwd mcp test
 ```
+
+`bun run typecheck` covers `web/` and `mcp/` (run `bun install --cwd mcp` once).
 
 Browser tests: `bun run e2e` (Playwright; builds the web app and the server and drives them against a throw-away database). Each test gets its own client address because sign-ups are rate-limited per address.
 

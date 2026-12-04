@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   formatINR,
-  formatRupeesFixed,
+  formatPaiseFixed,
   formatWholeINR,
   toPaise,
 } from "./money";
@@ -16,9 +16,9 @@ describe("formatters", () => {
     expect(formatWholeINR(150050)).toBe("₹1,501");
     expect(formatWholeINR(0)).toBe("₹0");
   });
-  test("formatRupeesFixed always has two decimals, takes rupees", () => {
-    expect(formatRupeesFixed(1234)).toBe("₹1,234.00");
-    expect(formatRupeesFixed(123456.5)).toBe("₹1,23,456.50");
+  test("formatPaiseFixed always has two decimals, takes paise", () => {
+    expect(formatPaiseFixed(123400)).toBe("₹1,234.00");
+    expect(formatPaiseFixed(12345650)).toBe("₹1,23,456.50");
   });
 });
 

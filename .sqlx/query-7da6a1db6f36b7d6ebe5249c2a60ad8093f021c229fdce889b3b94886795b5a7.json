@@ -6,13 +6,21 @@
       {
         "name": "card_id",
         "ordinal": 0,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "cards",
+            "name": "card_id"
+          }
+        }
       }
     ],
     "parameters": {
       "Right": 2
     },
-    "nullable": [true]
+    "nullable": [
+      true
+    ]
   },
   "hash": "7da6a1db6f36b7d6ebe5249c2a60ad8093f021c229fdce889b3b94886795b5a7"
 }

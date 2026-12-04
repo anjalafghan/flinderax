@@ -66,7 +66,7 @@ fn row((id, company, role, stage, take_home_paise, next_step, next_on, note, upd
 }
 
 async fn leads(db: &SqlitePool, user_id: &str) -> Result<Vec<LeadRow>, AppError> {
-    let rows: Vec<Raw> = sqlx::query_as(&format!("SELECT {COLUMNS} FROM job_leads WHERE user_id = ?"))
+    let rows: Vec<Raw> = sqlx::query_as(sqlx::AssertSqlSafe(format!("SELECT {COLUMNS} FROM job_leads WHERE user_id = ?")))
         .bind(user_id)
         .fetch_all(db)
         .await?;

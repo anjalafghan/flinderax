@@ -136,8 +136,8 @@ export default function CreateCardPage() {
                 id="preview"
                 name={name || "CARD NAME"}
                 bank={bank || "BANK"}
-                balance={0}
-                lastDelta={0}
+                balancePaise={0}
+                lastDeltaPaise={0}
                 primaryColor={hexToRgb(primaryColor)}
                 secondaryColor={hexToRgb(secondaryColor)}
                 last4Digits={last4Digits || "1234"}

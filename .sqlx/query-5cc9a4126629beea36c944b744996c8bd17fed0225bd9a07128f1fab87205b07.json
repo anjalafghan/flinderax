@@ -6,18 +6,28 @@
       {
         "name": "card_id",
         "ordinal": 0,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pending_charges",
+            "name": "card_id"
+          }
+        }
       },
       {
         "name": "total!: i64",
         "ordinal": 1,
-        "type_info": "Null"
+        "type_info": "Integer",
+        "origin": "Expression"
       }
     ],
     "parameters": {
       "Right": 1
     },
-    "nullable": [false, null]
+    "nullable": [
+      false,
+      false
+    ]
   },
   "hash": "5cc9a4126629beea36c944b744996c8bd17fed0225bd9a07128f1fab87205b07"
 }

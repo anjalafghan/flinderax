@@ -46,6 +46,7 @@ if [[ "${1:-}" == "--run" ]]; then
   cd "$WT"
   ln -s "$ROOT/node_modules" node_modules
   ln -s "$ROOT/web/node_modules" web/node_modules
+  ln -s "$ROOT/mcp/node_modules" mcp/node_modules
   export SQLX_OFFLINE=true CARGO_TARGET_DIR="$ROOT/target"
 
   if [[ "$SKIP_CHECKS" != "--skip-checks" ]]; then
@@ -54,6 +55,7 @@ if [[ "${1:-}" == "--run" ]]; then
     step "checks: typecheck";    bun run typecheck
     step "checks: lint";         bun run --cwd web lint
     step "checks: web tests";    bun run --cwd web test
+    step "checks: mcp tests";    bun run --cwd mcp test
   else
     echo "(checks skipped)"
   fi

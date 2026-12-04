@@ -6,28 +6,57 @@
       {
         "name": "occurs_on",
         "ordinal": 0,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "auto_postings",
+            "name": "occurs_on"
+          }
+        }
       },
       {
         "name": "label",
         "ordinal": 1,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "auto_postings",
+            "name": "label"
+          }
+        }
       },
       {
         "name": "account_name",
         "ordinal": 2,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "accounts",
+            "name": "name"
+          }
+        }
       },
       {
         "name": "amount_paise",
         "ordinal": 3,
-        "type_info": "Integer"
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "auto_postings",
+            "name": "amount_paise"
+          }
+        }
       }
     ],
     "parameters": {
       "Right": 1
     },
-    "nullable": [false, false, false, false]
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
   },
   "hash": "d583e0fa560196aed69ff880fb5060dbb6e39ab8cec4d7eee2a50ad5642517e3"
 }

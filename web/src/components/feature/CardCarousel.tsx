@@ -5,17 +5,7 @@ import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { CreditCard } from "@/components/feature/CreditCard";
 
-// Re-using the interface. In a real app, this should be in a types file.
-export interface CardData {
-  card_id: string;
-  card_name: string;
-  card_bank: string;
-  card_primary_color: [number, number, number];
-  card_secondary_color: [number, number, number];
-  last_4_digits: string | null;
-  last_total_due: number | null;
-  last_delta: number | null;
-}
+import type { CardData } from "@/hooks/useCards";
 
 interface CardCarouselProps {
   cards: CardData[];
@@ -162,8 +152,8 @@ export const CardCarousel = memo(function CardCarousel({
                 id={card.card_id}
                 name={card.card_name}
                 bank={card.card_bank}
-                balance={card.last_total_due || 0}
-                lastDelta={card.last_delta || 0}
+                balancePaise={card.last_total_due_paise}
+                lastDeltaPaise={card.last_delta_paise}
                 primaryColor={card.card_primary_color}
                 secondaryColor={card.card_secondary_color}
                 last4Digits={card.last_4_digits}

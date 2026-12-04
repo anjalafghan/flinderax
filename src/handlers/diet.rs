@@ -1012,7 +1012,7 @@ mod tests {
             sqlx::query(q).execute(&db).await.unwrap();
         }
         let key = rusty_paseto::prelude::PasetoSymmetricKey::<rusty_paseto::core::V4, rusty_paseto::core::Local>::from(
-            rusty_paseto::prelude::Key::from(&[7u8; 32][..]),
+            rusty_paseto::prelude::Key::from(&[7u8; 32]),
         );
         AppState { db, paseto_key: std::sync::Arc::new(key) }
     }
@@ -1065,7 +1065,7 @@ mod tests {
 
     async fn seed(s: &AppState, statements: &[&str]) {
         for q in statements {
-            sqlx::query(q).execute(&s.db).await.unwrap_or_else(|e| panic!("{q}: {e}"));
+            sqlx::query(sqlx::AssertSqlSafe(*q)).execute(&s.db).await.unwrap_or_else(|e| panic!("{q}: {e}"));
         }
     }
 

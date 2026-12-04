@@ -59,7 +59,7 @@ fn session_only(auth: &AuthContext) -> Result<(), AppError> {
 }
 
 pub fn hash_token(token: &str) -> String {
-    format!("{:x}", Sha256::digest(token.as_bytes()))
+    Sha256::digest(token.as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
 }
 
 pub async fn create(
@@ -96,8 +96,7 @@ pub async fn create(
         .bind(scopes_json)
         .bind(expires_at)
         .execute(&state.db)
-        .await
-        .map_err(|e| AppError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        .await?;
     Ok((StatusCode::CREATED, Json(CreatedToken {
         token,
         id,

@@ -6,48 +6,105 @@
       {
         "name": "move_id!",
         "ordinal": 0,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "moves",
+            "name": "move_id"
+          }
+        }
       },
       {
         "name": "kind",
         "ordinal": 1,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "moves",
+            "name": "kind"
+          }
+        }
       },
       {
         "name": "key",
         "ordinal": 2,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "moves",
+            "name": "move_key"
+          }
+        }
       },
       {
         "name": "amount_paise",
         "ordinal": 3,
-        "type_info": "Integer"
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "moves",
+            "name": "amount_paise"
+          }
+        }
       },
       {
         "name": "mode",
         "ordinal": 4,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "moves",
+            "name": "mode"
+          }
+        }
       },
       {
         "name": "from_account_id",
         "ordinal": 5,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "moves",
+            "name": "from_account_id"
+          }
+        }
       },
       {
         "name": "to_account_id",
         "ordinal": 6,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "moves",
+            "name": "to_account_id"
+          }
+        }
       },
       {
         "name": "created_at: String",
         "ordinal": 7,
-        "type_info": "Datetime"
+        "type_info": "Datetime",
+        "origin": {
+          "Table": {
+            "table": "moves",
+            "name": "created_at"
+          }
+        }
       }
     ],
     "parameters": {
       "Right": 1
     },
-    "nullable": [true, false, false, false, false, true, true, false]
+    "nullable": [
+      true,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false
+    ]
   },
   "hash": "1e7f006b30017f74b1267b51599996a7df683194cdedcb976687ace0cfdb3029"
 }

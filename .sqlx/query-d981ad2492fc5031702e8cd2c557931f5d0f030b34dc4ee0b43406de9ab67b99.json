@@ -6,77 +6,167 @@
       {
         "name": "commitment_id!",
         "ordinal": 0,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "commitments",
+            "name": "commitment_id"
+          }
+        }
       },
       {
         "name": "label",
         "ordinal": 1,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "commitments",
+            "name": "label"
+          }
+        }
       },
       {
         "name": "amount_paise",
         "ordinal": 2,
-        "type_info": "Integer"
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "commitments",
+            "name": "amount_paise"
+          }
+        }
       },
       {
         "name": "day_of_month",
         "ordinal": 3,
-        "type_info": "Integer"
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "commitments",
+            "name": "day_of_month"
+          }
+        }
       },
       {
         "name": "account_id",
         "ordinal": 4,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "commitments",
+            "name": "account_id"
+          }
+        }
       },
       {
         "name": "bucket",
         "ordinal": 5,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "commitments",
+            "name": "bucket"
+          }
+        }
       },
       {
         "name": "frequency",
         "ordinal": 6,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "commitments",
+            "name": "frequency"
+          }
+        }
       },
       {
         "name": "due_month",
         "ordinal": 7,
-        "type_info": "Integer"
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "commitments",
+            "name": "due_month"
+          }
+        }
       },
       {
         "name": "every_months",
         "ordinal": 8,
-        "type_info": "Integer"
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "commitments",
+            "name": "every_months"
+          }
+        }
       },
       {
         "name": "first_month",
         "ordinal": 9,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "commitments",
+            "name": "first_month"
+          }
+        }
       },
       {
         "name": "to_account_id",
         "ordinal": 10,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "commitments",
+            "name": "to_account_id"
+          }
+        }
       },
       {
         "name": "active: bool",
         "ordinal": 11,
-        "type_info": "Integer"
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "commitments",
+            "name": "active"
+          }
+        }
       },
       {
         "name": "start_month",
         "ordinal": 12,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "commitments",
+            "name": "start_month"
+          }
+        }
       },
       {
         "name": "end_month",
         "ordinal": 13,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "commitments",
+            "name": "end_month"
+          }
+        }
       },
       {
         "name": "waiting_from",
         "ordinal": 14,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "commitments",
+            "name": "waiting_from"
+          }
+        }
       }
     ],
     "parameters": {
