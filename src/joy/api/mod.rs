@@ -796,11 +796,27 @@ fn unix_now() -> i64 {
 
 /// The signing key from the two secrets: `DATES_URL_KEY` as it is, else SHA-256 of `PASETO_KEY`
 /// (so rotating the login key breaks every link unless `DATES_URL_KEY` is set). Blank counts as unset.
+///
+/// `DATES_URL_KEY=hex:<64 hex digits>` gives the raw key bytes. That pins today's derived key
+/// (`hex:` + sha256 of `PASETO_KEY`), so links already sent keep working after the login key rotates.
 fn key_from(dates_url_key: Option<String>, paseto_key: Option<String>) -> Option<Vec<u8>> {
     if let Some(k) = dates_url_key.filter(|k| !k.is_empty()) {
+        if let Some(hex) = k.strip_prefix("hex:") {
+            if let Some(bytes) = decode_hex(hex.trim()) {
+                return Some(bytes);
+            }
+            tracing::error!("DATES_URL_KEY starts with hex: but is not valid hex; using it as plain text");
+        }
         return Some(k.into_bytes());
     }
     paseto_key.filter(|k| !k.is_empty()).map(|k| Sha256::digest(k.as_bytes()).to_vec())
+}
+
+fn decode_hex(s: &str) -> Option<Vec<u8>> {
+    if s.is_empty() || !s.len().is_multiple_of(2) {
+        return None;
+    }
+    (0..s.len()).step_by(2).map(|i| u8::from_str_radix(s.get(i..i + 2)?, 16).ok()).collect()
 }
 
 /// The signing key: see [`key_from`], else a random per-process key (links then stop working on
@@ -885,6 +901,16 @@ mod tests {
         assert_eq!(a, Sha256::digest(b"login-secret").to_vec());
         assert_ne!(a, b);
         assert_ne!(a, b"login-secret", "the login key itself is never used as the signing key");
+    }
+
+    #[test]
+    fn a_hex_dates_key_pins_the_key_derived_from_the_login_key() {
+        let derived = key_from(None, Some("login-secret".into())).unwrap();
+        let hex: String = derived.iter().map(|b| format!("{b:02x}")).collect();
+        let pinned = key_from(Some(format!("hex:{hex}")), Some("rotated-login-secret".into())).unwrap();
+        assert_eq!(pinned, derived, "links signed before the rotation still verify");
+        // Not valid hex: used as plain text rather than silently becoming no key.
+        assert_eq!(key_from(Some("hex:zz".into()), None).unwrap(), b"hex:zz");
     }
 
     #[test]
