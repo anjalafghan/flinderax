@@ -11,8 +11,8 @@ const card = {
   card_primary_color: [20, 40, 90],
   card_secondary_color: [60, 90, 160],
   last_4_digits: "4321",
-  last_total_due: 12_500,
-  last_delta: 500,
+  last_total_due_paise: 1_250_000,
+  last_delta_paise: 50_000,
   statement_day: 5,
   due_day: 25,
   credit_limit_paise: 20_000_000,
@@ -47,12 +47,12 @@ describe("CardDetailsPage", () => {
         histories: [
           {
             transaction_id: "t1",
-            total_due_input: 10_000,
+            total_due_input_paise: 1_000_000,
             timestamp: "2026-10-05T10:00:00Z",
           },
           {
             transaction_id: "t2",
-            total_due_input: 12_500,
+            total_due_input_paise: 1_250_000,
             timestamp: "2026-11-05T10:00:00Z",
           },
         ],
@@ -62,7 +62,7 @@ describe("CardDetailsPage", () => {
     expect(await screen.findByText("Transaction history")).toBeTruthy();
     const rows = await screen.findAllByLabelText("Delete transaction");
     expect(rows.length).toBe(2);
-    // The card endpoints speak rupees (legacy boundary), so 10,000 -> 12,500 is a rise of ₹2,500.
+    // Paise: ₹10,000 -> ₹12,500 is a rise of ₹2,500.
     expect(await screen.findByText(/\+\s*₹\s?2,500/)).toBeTruthy();
   });
 

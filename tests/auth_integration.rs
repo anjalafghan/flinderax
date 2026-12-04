@@ -1065,9 +1065,12 @@ async fn card_totals_are_exact_to_the_paisa() {
     let cards = authed_get(&app, &t, "/api/card/get_all_cards").await;
     assert_eq!(cards["cards"][0]["last_total_due"], 12_345_678.90);
     assert_eq!(cards["cards"][0]["last_delta"], -0.01);
+    assert_eq!(cards["cards"][0]["last_total_due_paise"], 1_234_567_890_i64);
+    assert_eq!(cards["cards"][0]["last_delta_paise"], -1);
     let (_, h) = authed_post(&app, &t, "/api/card/history", json!({"card_id": card})).await;
     let h: Value = serde_json::from_str(&h).unwrap();
     assert_eq!(h["histories"][1]["total_due_input"], 12_345_678.91);
+    assert_eq!(h["histories"][1]["total_due_input_paise"], 1_234_567_891_i64);
     let (s, _) = authed_post(&app, &t, "/api/card/snapshot", json!({"card_id":card, "total_due_paise":0,
         "outstanding_paise":-1, "unbilled_spent_paise":0, "unbilled_credit_paise":0})).await;
     assert_eq!(s, StatusCode::BAD_REQUEST);

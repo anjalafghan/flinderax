@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Plus } from "lucide-react";
 
-import { formatRupees, useCards } from "@/hooks/useCards";
+import { formatCardPaise, useCards } from "@/hooks/useCards";
 import { Header } from "@/components/layout/Header";
 import { CardCarousel } from "@/components/feature/CardCarousel";
 import { CardUtilization } from "@/components/feature/CardUtilization";
@@ -34,7 +34,7 @@ export default function CardsPage() {
   const { data: cards, isLoading } = useCards();
   const { data: history } = useDashboardHistory(12);
   const totalDue =
-    cards?.reduce((acc, c) => acc + (c.last_total_due || 0), 0) || 0;
+    cards?.reduce((acc, c) => acc + c.last_total_due_paise, 0) || 0;
 
   // When the cards arrive (or change), reopen the card the user had active. Done during render, not in an effect.
   const [seenCards, setSeenCards] = useState<typeof cards>(undefined);
@@ -63,7 +63,7 @@ export default function CardsPage() {
                     animationSpeed={6}
                     className="font-semibold"
                   >
-                    {formatRupees(totalDue)}
+                    {formatCardPaise(totalDue)}
                   </GradientText>{" "}
                   due across your cards
                 </>

@@ -2,14 +2,15 @@ import { memo } from "react";
 import { ArrowDown, ArrowUp } from "lucide-react";
 import TiltedCard from "@/components/bits/TiltedCard";
 import { cn } from "@/utils/cn";
-import { formatRupeesFixed } from "@/utils/money";
+import { formatPaiseFixed } from "@/utils/money";
 
 interface CreditCardProps {
   id: string;
   name: string;
   bank: string;
-  balance: number;
-  lastDelta: number;
+  /** Integer paise. */
+  balancePaise: number;
+  lastDeltaPaise: number;
   primaryColor: [number, number, number];
   secondaryColor: [number, number, number];
   last4Digits?: string | null;
@@ -20,8 +21,8 @@ interface CreditCardProps {
 export const CreditCard = memo(function CreditCard({
   name,
   bank,
-  balance,
-  lastDelta,
+  balancePaise: balance,
+  lastDeltaPaise: lastDelta,
   primaryColor,
   secondaryColor,
   last4Digits,
@@ -138,7 +139,7 @@ export const CreditCard = memo(function CreditCard({
                   {balance < 0 ? "Credit Balance" : "Total Due"}
                 </p>
                 <h3 className="text-xl md:text-2xl font-bold tracking-tight text-white">
-                  {formatRupeesFixed(balance)}
+                  {formatPaiseFixed(balance)}
                 </h3>
               </div>
               {lastDelta !== 0 && (
@@ -156,7 +157,7 @@ export const CreditCard = memo(function CreditCard({
                     <ArrowUp className="h-3 w-3 md:h-4 md:w-4" />
                   )}
                   <span className="">
-                    {formatRupeesFixed(Math.abs(lastDelta))}
+                    {formatPaiseFixed(Math.abs(lastDelta))}
                   </span>
                 </div>
               )}

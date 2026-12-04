@@ -40,6 +40,9 @@ pub struct CardListItem {
     /// Colours are packed 0xRRGGBB integers (see `pack`).
     card_primary_color: i64,
     card_secondary_color: i64,
+    last_total_due_paise: i64,
+    last_delta_paise: i64,
+    /// Deprecated: rupees as a float, kept for clients cached before the paise fields. Use `*_paise`.
     last_total_due: Option<f64>,
     last_delta: Option<f64>,
     last_4_digits: Option<String>,
@@ -53,6 +56,8 @@ pub struct CardListResponse {
 #[derive(serde::Serialize)]
 pub struct HistoryItem {
     transaction_id: String,
+    total_due_input_paise: i64,
+    /// Deprecated: rupees as a float. Use `total_due_input_paise`.
     total_due_input: f64,
     timestamp: String,
 }
@@ -199,6 +204,8 @@ pub async fn get_card(
         card_primary_color: unpack(card.card_primary_color),
         card_secondary_color: unpack(card.card_secondary_color),
         last_4_digits: card.last_4_digits,
+        last_total_due_paise: card.last_total_due_paise,
+        last_delta_paise: card.last_delta_paise,
         last_total_due: Some(rupees(card.last_total_due_paise)),
         last_delta: Some(rupees(card.last_delta_paise)),
         statement_day: card.statement_day,
@@ -232,6 +239,8 @@ pub async fn get_all_cards(
             card_bank: card.card_bank,
             card_primary_color: card.card_primary_color,
             card_secondary_color: card.card_secondary_color,
+            last_total_due_paise: card.last_total_due_paise,
+            last_delta_paise: card.last_delta_paise,
             last_total_due: Some(rupees(card.last_total_due_paise)),
             last_delta: Some(rupees(card.last_delta_paise)),
             last_4_digits: card.last_4_digits,
@@ -374,6 +383,7 @@ pub async fn get_history(
         .into_iter()
         .map(|h| HistoryItem {
             transaction_id: h.transaction_id,
+            total_due_input_paise: h.total_due_input_paise,
             total_due_input: rupees(h.total_due_input_paise),
             timestamp: to_rfc3339(&h.timestamp),
         })

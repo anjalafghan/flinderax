@@ -274,8 +274,8 @@ export function EditCardModal({
                 id="preview"
                 name={name || "CARD NAME"}
                 bank={bank || "BANK"}
-                balance={0}
-                lastDelta={0}
+                balancePaise={0}
+                lastDeltaPaise={0}
                 primaryColor={primaryColorRgb}
                 secondaryColor={secondaryColorRgb}
                 last4Digits={previewLast4Digits}

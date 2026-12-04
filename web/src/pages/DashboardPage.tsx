@@ -23,7 +23,7 @@ import { CheckInCard } from "@/components/feature/CheckInCard";
 import { LifeLineCard } from "@/components/feature/life/LifeLineCard";
 import { RewardFundCard } from "@/components/feature/RewardFundCard";
 import { DatesHome } from "@/components/feature/DatesHome";
-import { formatRupees, useCards } from "@/hooks/useCards";
+import { formatCardPaise, useCards } from "@/hooks/useCards";
 import { getCouple, keys as joyKeys } from "@/joy/api";
 
 const QUICK_ACTIONS: {
@@ -74,7 +74,7 @@ function Bubble({ icon: Icon }: { icon: LucideIcon }) {
 function CardsLine() {
   const { data: cards } = useCards();
   if (!cards) return null;
-  const totalDue = cards.reduce((acc, c) => acc + (c.last_total_due || 0), 0);
+  const totalDue = cards.reduce((acc, c) => acc + c.last_total_due_paise, 0);
   return (
     <Link
       to="/cards"
@@ -87,7 +87,7 @@ function CardsLine() {
         <span className="text-[13px] text-muted-foreground">
           {cards.length === 0
             ? "Add your first card"
-            : `${formatRupees(totalDue)} due across ${cards.length} card${cards.length === 1 ? "" : "s"}`}
+            : `${formatCardPaise(totalDue)} due across ${cards.length} card${cards.length === 1 ? "" : "s"}`}
         </span>
       </span>
       <ArrowRight

@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 
 import api from "@/services/api";
-import { formatRupeesFixed } from "@/utils/money";
+import { formatPaiseFixed } from "@/utils/money";
 
 /** A card as /api/card/get_all_cards sends it; colours are packed 0xRRGGBB integers. */
 interface CardWire {
@@ -11,8 +11,8 @@ interface CardWire {
   card_primary_color: number;
   card_secondary_color: number;
   last_4_digits: string | null;
-  last_total_due: number | null;
-  last_delta: number | null;
+  last_total_due_paise: number;
+  last_delta_paise: number;
 }
 
 export interface CardData {
@@ -22,8 +22,8 @@ export interface CardData {
   card_primary_color: [number, number, number];
   card_secondary_color: [number, number, number];
   last_4_digits: string | null;
-  last_total_due: number | null;
-  last_delta: number | null;
+  last_total_due_paise: number;
+  last_delta_paise: number;
   /** Only present on the single-card endpoint, not the card list. */
   statement_day?: number | null;
   due_day?: number | null;
@@ -50,12 +50,12 @@ export function useCards() {
         card_primary_color: unpackColor(c.card_primary_color),
         card_secondary_color: unpackColor(c.card_secondary_color),
         last_4_digits: c.last_4_digits,
-        last_total_due: c.last_total_due,
-        last_delta: c.last_delta,
+        last_total_due_paise: c.last_total_due_paise ?? 0,
+        last_delta_paise: c.last_delta_paise ?? 0,
       })) as CardData[];
     },
   });
 }
 
-/** Card APIs still send rupees, not paise (see card.rs), so this formats rupees. */
-export const formatRupees = formatRupeesFixed;
+/** Card balances in paise, always with two decimals. */
+export const formatCardPaise = formatPaiseFixed;

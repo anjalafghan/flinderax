@@ -7,8 +7,8 @@ describe("CreditCard", () => {
     id: "test-card-id",
     name: "Test Card",
     bank: "Test Bank",
-    balance: 5000,
-    lastDelta: 0,
+    balancePaise: 500000,
+    lastDeltaPaise: 0,
     primaryColor: [100, 100, 100] as [number, number, number],
     secondaryColor: [200, 200, 200] as [number, number, number],
     last4Digits: "1234",
@@ -21,17 +21,17 @@ describe("CreditCard", () => {
   });
 
   it("displays Total Due label when balance is positive", () => {
-    render(<CreditCard {...defaultProps} balance={1000} />);
+    render(<CreditCard {...defaultProps} balancePaise={100000} />);
     expect(screen.getByText("Total Due")).toBeInTheDocument();
   });
 
   it("displays Credit Balance label when balance is negative", () => {
-    render(<CreditCard {...defaultProps} balance={-500} />);
+    render(<CreditCard {...defaultProps} balancePaise={-50000} />);
     expect(screen.getByText("Credit Balance")).toBeInTheDocument();
   });
 
   it("formats balance as INR currency", () => {
-    render(<CreditCard {...defaultProps} balance={5000} />);
+    render(<CreditCard {...defaultProps} balancePaise={500000} />);
     expect(screen.getByText("₹5,000.00")).toBeInTheDocument();
   });
 
@@ -46,7 +46,7 @@ describe("CreditCard", () => {
   });
 
   it("displays lastDelta when it is not zero", () => {
-    render(<CreditCard {...defaultProps} lastDelta={1000} />);
+    render(<CreditCard {...defaultProps} lastDeltaPaise={100000} />);
     expect(screen.getByText("₹1,000.00")).toBeInTheDocument();
   });
 });
