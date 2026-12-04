@@ -83,11 +83,32 @@ async fn pull_endpoint_needs_the_token_and_returns_a_database() {
     let wrong = app.clone().oneshot(Request::post("/api/internal/backup/run").header("authorization", "Bearer nope-nope-nope").body(Body::empty()).unwrap()).await.unwrap();
     assert_eq!(wrong.status(), StatusCode::UNAUTHORIZED);
 
-    let ok = app.oneshot(Request::post("/api/internal/backup/run").header("authorization", "Bearer backup-test-token").body(Body::empty()).unwrap()).await.unwrap();
+    let ok = app.clone().oneshot(Request::post("/api/internal/backup/run").header("authorization", "Bearer backup-test-token").body(Body::empty()).unwrap()).await.unwrap();
     assert_eq!(ok.status(), StatusCode::OK);
     let bytes = axum::body::to_bytes(ok.into_body(), usize::MAX).await.unwrap();
     assert!(bytes.starts_with(b"SQLite format 3\0"));
     assert!(!dir.join("backups").read_dir().unwrap().any(|e| e.unwrap().file_name().to_string_lossy().contains("pull-")), "temp file removed");
+
+    // Photos: a list, then one file at a time; nothing outside the folder is reachable.
+    let photos = dir.join("photos");
+    std::fs::create_dir_all(&photos).unwrap();
+    std::fs::write(photos.join("7-00000000000000ab.jpg"), b"jpeg-bytes").unwrap();
+    std::fs::write(dir.join("secret.txt"), b"no").unwrap();
+    unsafe { std::env::set_var("JOY_PHOTOS_DIR", &photos) };
+    let call = |path: &str, auth: &str| Request::post(path).header("authorization", auth).body(Body::empty()).unwrap();
+    let res = app.clone().oneshot(call("/api/internal/backup/photos", "Bearer nope-nope-nope")).await.unwrap();
+    assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
+    let res = app.clone().oneshot(call("/api/internal/backup/photos", "Bearer backup-test-token")).await.unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let list: serde_json::Value = serde_json::from_slice(&axum::body::to_bytes(res.into_body(), usize::MAX).await.unwrap()).unwrap();
+    assert_eq!(list, serde_json::json!([{"name": "7-00000000000000ab.jpg", "size": 10}]));
+    let res = app.clone().oneshot(call("/api/internal/backup/photos/7-00000000000000ab.jpg", "Bearer backup-test-token")).await.unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(&axum::body::to_bytes(res.into_body(), usize::MAX).await.unwrap()[..], b"jpeg-bytes");
+    for bad in ["/api/internal/backup/photos/..%2Fsecret.txt", "/api/internal/backup/photos/.hidden", "/api/internal/backup/photos/missing.jpg"] {
+        let res = app.clone().oneshot(call(bad, "Bearer backup-test-token")).await.unwrap();
+        assert_eq!(res.status(), StatusCode::NOT_FOUND, "{bad}");
+    }
     db.close().await;
     std::fs::remove_dir_all(&dir).unwrap();
 }

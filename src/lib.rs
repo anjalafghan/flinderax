@@ -18,6 +18,7 @@ pub mod planner;
 pub mod push;
 pub mod ratelimit;
 pub mod routes;
+pub mod server_errors;
 pub mod statement;
 pub mod validate;
 
