@@ -59,7 +59,7 @@ fn session_only(auth: &AuthContext) -> Result<(), AppError> {
 }
 
 pub fn hash_token(token: &str) -> String {
-    format!("{:x}", Sha256::digest(token.as_bytes()))
+    Sha256::digest(token.as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
 }
 
 pub async fn create(

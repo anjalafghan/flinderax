@@ -106,3 +106,9 @@ async fn the_brief_answers_for_a_new_user_with_nothing_set_up() {
     assert_eq!(res.status, StatusCode::OK, "{}", res.text);
     assert!(res.json.is_object());
 }
+
+#[test]
+fn stored_hashes_stay_lowercase_hex_sha256() {
+    // Tokens already issued are looked up by this exact string; it must survive crate upgrades.
+    assert_eq!(joy::handlers::api_tokens::hash_token("abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+}

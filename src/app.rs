@@ -262,8 +262,7 @@ fn required_scopes(path: &str, method: &axum::http::Method) -> Option<&'static [
 }
 
 async fn api_token_auth(token: &str, state: &AppState) -> Result<(String, String, String, Vec<String>), AppError> {
-    use sha2::{Digest, Sha256};
-    let hash = format!("{:x}", Sha256::digest(token.as_bytes()));
+    let hash = crate::handlers::api_tokens::hash_token(token);
     let row: Option<(String, String, String, String)> = sqlx::query_as(
         "SELECT t.id, t.user_id, u.user_role, t.scopes FROM api_tokens t
          JOIN users u ON u.user_id = t.user_id
