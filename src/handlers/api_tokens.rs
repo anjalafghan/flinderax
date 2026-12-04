@@ -96,8 +96,7 @@ pub async fn create(
         .bind(scopes_json)
         .bind(expires_at)
         .execute(&state.db)
-        .await
-        .map_err(|e| AppError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        .await?;
     Ok((StatusCode::CREATED, Json(CreatedToken {
         token,
         id,
