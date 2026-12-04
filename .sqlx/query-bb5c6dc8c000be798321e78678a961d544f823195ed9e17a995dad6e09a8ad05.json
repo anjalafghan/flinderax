@@ -6,58 +6,129 @@
       {
         "name": "card_id!",
         "ordinal": 0,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "cards",
+            "name": "card_id"
+          }
+        }
       },
       {
         "name": "card_name",
         "ordinal": 1,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "cards",
+            "name": "card_name"
+          }
+        }
       },
       {
         "name": "statement_day",
         "ordinal": 2,
-        "type_info": "Integer"
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "cards",
+            "name": "statement_day"
+          }
+        }
       },
       {
         "name": "due_day",
         "ordinal": 3,
-        "type_info": "Integer"
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "cards",
+            "name": "due_day"
+          }
+        }
       },
       {
         "name": "pay_from_account_id",
         "ordinal": 4,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "cards",
+            "name": "pay_from_account_id"
+          }
+        }
       },
       {
         "name": "unbilled_spent?: i64",
         "ordinal": 5,
-        "type_info": "Integer"
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "card_snapshots",
+            "name": "unbilled_spent_paise"
+          }
+        }
       },
       {
         "name": "unbilled_credit?: i64",
         "ordinal": 6,
-        "type_info": "Integer"
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "card_snapshots",
+            "name": "unbilled_credit_paise"
+          }
+        }
       },
       {
         "name": "total_due_paise?: i64",
         "ordinal": 7,
-        "type_info": "Integer"
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "card_snapshots",
+            "name": "total_due_paise"
+          }
+        }
       },
       {
         "name": "outstanding_paise?: i64",
         "ordinal": 8,
-        "type_info": "Integer"
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "card_snapshots",
+            "name": "outstanding_paise"
+          }
+        }
       },
       {
         "name": "snapshot_at?: String",
         "ordinal": 9,
-        "type_info": "Datetime"
+        "type_info": "Datetime",
+        "origin": {
+          "Table": {
+            "table": "card_snapshots",
+            "name": "created_at"
+          }
+        }
       }
     ],
     "parameters": {
       "Right": 3
     },
-    "nullable": [true, false, true, true, true, true, true, false, false, false]
+    "nullable": [
+      true,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
   },
   "hash": "bb5c6dc8c000be798321e78678a961d544f823195ed9e17a995dad6e09a8ad05"
 }

@@ -40,7 +40,7 @@ impl T {
     }
 
     async fn exec(&self, sql: &str) {
-        sqlx::query(sql).execute(&self.db).await.unwrap();
+        sqlx::query(sqlx::AssertSqlSafe(sql)).execute(&self.db).await.unwrap();
     }
 
     async fn user(&self, name: &str, ip: &str) -> String {
@@ -85,7 +85,7 @@ async fn seed(t: &T) -> (String, String) {
     let c = &couple;
     t.exec(&format!("INSERT INTO joy_settings (couple_id, key, value) VALUES ('{c}', 'PERSON_A', 'Rohit'), ('{c}', 'PERSON_B', 'Neha'), ('{c}', 'HOME_A_AREA', 'Bandra'), ('{c}', 'monthly_budget', '600000') ON CONFLICT(couple_id, key) DO UPDATE SET value = excluded.value")).await;
 
-    let ids: Vec<i64> = sqlx::query_scalar(&format!("SELECT id FROM joy_activities WHERE couple_id = '{c}' ORDER BY id LIMIT 8")).fetch_all(&t.db).await.unwrap();
+    let ids: Vec<i64> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT id FROM joy_activities WHERE couple_id = '{c}' ORDER BY id LIMIT 8"))).fetch_all(&t.db).await.unwrap();
     t.exec(&format!("UPDATE joy_activities SET venue = 'Rohit''s Kitchen in Bandra', tags = 'foodie, Music' WHERE id = {}", ids[0])).await;
     t.exec(&format!("UPDATE joy_activities SET venue = '', tags = '' WHERE id = {}", ids[1])).await;
     // (activity, day at midday UTC, outcome extras)

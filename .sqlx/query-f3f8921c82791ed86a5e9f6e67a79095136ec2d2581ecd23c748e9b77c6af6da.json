@@ -6,43 +6,93 @@
       {
         "name": "spending_paise",
         "ordinal": 0,
-        "type_info": "Integer"
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "user_settings",
+            "name": "spending_paise"
+          }
+        }
       },
       {
         "name": "spending_bps",
         "ordinal": 1,
-        "type_info": "Integer"
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "user_settings",
+            "name": "spending_bps"
+          }
+        }
       },
       {
         "name": "allocation_day",
         "ordinal": 2,
-        "type_info": "Integer"
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "user_settings",
+            "name": "allocation_day"
+          }
+        }
       },
       {
         "name": "savings_floor_paise",
         "ordinal": 3,
-        "type_info": "Integer"
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "user_settings",
+            "name": "savings_floor_paise"
+          }
+        }
       },
       {
         "name": "recovery_months",
         "ordinal": 4,
-        "type_info": "Integer"
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "user_settings",
+            "name": "recovery_months"
+          }
+        }
       },
       {
         "name": "week_start",
         "ordinal": 5,
-        "type_info": "Integer"
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "user_settings",
+            "name": "week_start"
+          }
+        }
       },
       {
         "name": "auto_post: bool",
         "ordinal": 6,
-        "type_info": "Integer"
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "user_settings",
+            "name": "auto_post"
+          }
+        }
       }
     ],
     "parameters": {
       "Right": 1
     },
-    "nullable": [true, true, false, true, false, false, false]
+    "nullable": [
+      true,
+      true,
+      false,
+      true,
+      false,
+      false,
+      false
+    ]
   },
   "hash": "f3f8921c82791ed86a5e9f6e67a79095136ec2d2581ecd23c748e9b77c6af6da"
 }

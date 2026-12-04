@@ -6,28 +6,57 @@
       {
         "name": "amount_paise",
         "ordinal": 0,
-        "type_info": "Integer"
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "moves",
+            "name": "amount_paise"
+          }
+        }
       },
       {
         "name": "mode",
         "ordinal": 1,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "moves",
+            "name": "mode"
+          }
+        }
       },
       {
         "name": "from_account_id",
         "ordinal": 2,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "moves",
+            "name": "from_account_id"
+          }
+        }
       },
       {
         "name": "to_account_id",
         "ordinal": 3,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "moves",
+            "name": "to_account_id"
+          }
+        }
       }
     ],
     "parameters": {
       "Right": 2
     },
-    "nullable": [false, false, true, true]
+    "nullable": [
+      false,
+      false,
+      true,
+      true
+    ]
   },
   "hash": "12c0053d1c2f73d9c0f92508251a679bea28527628596b8aeb8906dffe626e20"
 }

@@ -204,10 +204,11 @@ pub async fn get_card(
         card_primary_color: unpack(card.card_primary_color),
         card_secondary_color: unpack(card.card_secondary_color),
         last_4_digits: card.last_4_digits,
-        last_total_due_paise: card.last_total_due_paise,
-        last_delta_paise: card.last_delta_paise,
-        last_total_due: Some(rupees(card.last_total_due_paise)),
-        last_delta: Some(rupees(card.last_delta_paise)),
+        // LEFT JOIN: a card with no running-state row yet has no total, which reads as zero.
+        last_total_due_paise: card.last_total_due_paise.unwrap_or(0),
+        last_delta_paise: card.last_delta_paise.unwrap_or(0),
+        last_total_due: Some(rupees(card.last_total_due_paise.unwrap_or(0))),
+        last_delta: Some(rupees(card.last_delta_paise.unwrap_or(0))),
         statement_day: card.statement_day,
         due_day: card.due_day,
         credit_limit_paise: card.credit_limit_paise,
@@ -239,10 +240,11 @@ pub async fn get_all_cards(
             card_bank: card.card_bank,
             card_primary_color: card.card_primary_color,
             card_secondary_color: card.card_secondary_color,
-            last_total_due_paise: card.last_total_due_paise,
-            last_delta_paise: card.last_delta_paise,
-            last_total_due: Some(rupees(card.last_total_due_paise)),
-            last_delta: Some(rupees(card.last_delta_paise)),
+            // LEFT JOIN: a card with no running-state row yet has no total, which reads as zero.
+            last_total_due_paise: card.last_total_due_paise.unwrap_or(0),
+            last_delta_paise: card.last_delta_paise.unwrap_or(0),
+            last_total_due: Some(rupees(card.last_total_due_paise.unwrap_or(0))),
+            last_delta: Some(rupees(card.last_delta_paise.unwrap_or(0))),
             last_4_digits: card.last_4_digits,
         }))
         .collect::<Result<Vec<_>, AppError>>()?;

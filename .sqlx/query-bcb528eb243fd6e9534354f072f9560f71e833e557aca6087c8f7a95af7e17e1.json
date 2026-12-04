@@ -6,18 +6,28 @@
       {
         "name": "couple_id!",
         "ordinal": 0,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "couples",
+            "name": "couple_id"
+          }
+        }
       },
       {
         "name": "first!: bool",
         "ordinal": 1,
-        "type_info": "Null"
+        "type_info": "Integer",
+        "origin": "Expression"
       }
     ],
     "parameters": {
       "Right": 3
     },
-    "nullable": [true, null]
+    "nullable": [
+      true,
+      false
+    ]
   },
   "hash": "bcb528eb243fd6e9534354f072f9560f71e833e557aca6087c8f7a95af7e17e1"
 }

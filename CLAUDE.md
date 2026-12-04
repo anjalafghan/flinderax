@@ -26,7 +26,8 @@ A private life-planning app for one household: money (Flinderax) plus the date j
 
 - Never edit an existing migration (checksummed). Add a new one.
 - **Numbering:** the newest migration is dated ahead of the calendar (`20261119…`). Name new ones after the newest existing file, not today's date, or they sort before ones already applied.
-- After changing any SQL: `cargo sqlx prepare -- --bin joy` and commit `.sqlx/`.
+- After changing any SQL: `cargo sqlx prepare -- --bin joy` and commit `.sqlx/`. Use sqlx-cli 0.9 (`cargo install sqlx-cli --version 0.9.1 --no-default-features --features sqlite --locked`) to match the library.
+- Dynamic SQL (`format!`, a `&str` parameter) must be wrapped in `sqlx::AssertSqlSafe(...)`; only wrap text built from constants or schema names, never from request input.
 
 ## How the draw and the history work (read before touching slips)
 

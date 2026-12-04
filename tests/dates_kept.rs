@@ -143,15 +143,15 @@ impl T {
     }
 
     async fn exec(&self, sql: &str) {
-        sqlx::query(sql).execute(&self.db).await.unwrap();
+        sqlx::query(sqlx::AssertSqlSafe(sql)).execute(&self.db).await.unwrap();
     }
 
     async fn scalar(&self, sql: &str) -> i64 {
-        sqlx::query_scalar(sql).fetch_one(&self.db).await.unwrap()
+        sqlx::query_scalar(sqlx::AssertSqlSafe(sql)).fetch_one(&self.db).await.unwrap()
     }
 
     async fn text(&self, sql: &str) -> String {
-        sqlx::query_scalar(sql).fetch_one(&self.db).await.unwrap()
+        sqlx::query_scalar(sqlx::AssertSqlSafe(sql)).fetch_one(&self.db).await.unwrap()
     }
 
     async fn id_of(&self, couple: &str, title: &str) -> i64 {
@@ -546,9 +546,9 @@ async fn the_main_photo_we_choose_leads_in_kept_and_on_the_month_page() {
     }
 
     // The Month page shows the hero for that date.
-    let ym: String = sqlx::query_scalar(&format!(
+    let ym: String = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT strftime('%Y/', COALESCE(planned_at, picked_at), 'unixepoch', 'localtime') || CAST(strftime('%m', COALESCE(planned_at, picked_at), 'unixepoch', 'localtime') AS INTEGER) FROM joy_history WHERE id = {hid}"
-    ))
+    )))
     .fetch_one(&t.db)
     .await
     .unwrap();

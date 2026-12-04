@@ -65,7 +65,7 @@ pub async fn import(
     // Children first.
     for (key, select) in USER_TABLES.iter().rev() {
         if data.contains_key(*key) {
-            sqlx::query(&wipe_sql(table_of(key), select)).bind(&user_id).execute(&mut *tx).await?;
+            sqlx::query(sqlx::AssertSqlSafe(wipe_sql(table_of(key), select))).bind(&user_id).execute(&mut *tx).await?;
         }
     }
 
@@ -75,8 +75,8 @@ pub async fn import(
         let table = table_of(key);
         // Loading a parent can make its triggers write child rows (an account records its first
         // balance); the file's own rows replace those.
-        sqlx::query(&wipe_sql(table, select)).bind(&user_id).execute(&mut *tx).await?;
-        let columns: Vec<String> = sqlx::query_scalar(&format!("SELECT name FROM pragma_table_info('{table}')")).fetch_all(&mut *tx).await?;
+        sqlx::query(sqlx::AssertSqlSafe(wipe_sql(table, select))).bind(&user_id).execute(&mut *tx).await?;
+        let columns: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT name FROM pragma_table_info('{table}')"))).fetch_all(&mut *tx).await?;
         for row in rows {
             let obj = row.as_object().expect("checked above");
             let names: Vec<&String> = columns.iter().filter(|c| obj.contains_key(c.as_str()) || c.as_str() == "user_id").collect();
@@ -85,7 +85,7 @@ pub async fn import(
                 names.iter().map(|n| format!("\"{n}\"")).collect::<Vec<_>>().join(", "),
                 vec!["?"; names.len()].join(", ")
             );
-            let mut q = sqlx::query(&sql);
+            let mut q = sqlx::query(sqlx::AssertSqlSafe(sql));
             for name in &names {
                 if name.as_str() == "user_id" {
                     q = q.bind(user_id.clone());

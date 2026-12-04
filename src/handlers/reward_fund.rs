@@ -322,7 +322,7 @@ mod tests {
     }
 
     async fn exec(state: &AppState, q: &str) {
-        sqlx::query(q).execute(&state.db).await.unwrap();
+        sqlx::query(sqlx::AssertSqlSafe(q)).execute(&state.db).await.unwrap();
     }
 
     async fn ok(state: &AppState, today: Date) -> FundOut {

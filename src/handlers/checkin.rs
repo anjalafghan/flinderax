@@ -368,7 +368,7 @@ mod tests {
 
     async fn seed(state: &AppState, statements: &[&str]) {
         for q in statements {
-            sqlx::query(q).execute(&state.db).await.unwrap_or_else(|e| panic!("{q}: {e}"));
+            sqlx::query(sqlx::AssertSqlSafe(*q)).execute(&state.db).await.unwrap_or_else(|e| panic!("{q}: {e}"));
         }
     }
 

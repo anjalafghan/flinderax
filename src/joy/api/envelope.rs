@@ -50,7 +50,7 @@ async fn couple_of_token(db: &SqlitePool, token: &str) -> Result<Option<String>,
         return Ok(None);
     }
     for table in ["joy_history", "joy_activities"] {
-        let found: Option<String> = sqlx::query_scalar(&format!("SELECT couple_id FROM {table} WHERE share_token = ?"))
+        let found: Option<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT couple_id FROM {table} WHERE share_token = ?")))
             .bind(token)
             .fetch_optional(db)
             .await?;

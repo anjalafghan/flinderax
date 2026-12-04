@@ -6,52 +6,112 @@
       {
         "name": "card_id",
         "ordinal": 0,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "card_snapshots",
+            "name": "card_id"
+          }
+        }
       },
       {
         "name": "total_due_paise",
         "ordinal": 1,
-        "type_info": "Integer"
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "card_snapshots",
+            "name": "total_due_paise"
+          }
+        }
       },
       {
         "name": "outstanding_paise",
         "ordinal": 2,
-        "type_info": "Integer"
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "card_snapshots",
+            "name": "outstanding_paise"
+          }
+        }
       },
       {
         "name": "us?: i64",
         "ordinal": 3,
-        "type_info": "Integer"
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "card_snapshots",
+            "name": "unbilled_spent_paise"
+          }
+        }
       },
       {
         "name": "uc?: i64",
         "ordinal": 4,
-        "type_info": "Integer"
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "card_snapshots",
+            "name": "unbilled_credit_paise"
+          }
+        }
       },
       {
         "name": "created_at: String",
         "ordinal": 5,
-        "type_info": "Datetime"
+        "type_info": "Datetime",
+        "origin": {
+          "Table": {
+            "table": "card_snapshots",
+            "name": "created_at"
+          }
+        }
       },
       {
         "name": "is_starting: bool",
         "ordinal": 6,
-        "type_info": "Integer"
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "card_snapshots",
+            "name": "is_starting"
+          }
+        }
       },
       {
         "name": "statement_day",
         "ordinal": 7,
-        "type_info": "Integer"
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "cards",
+            "name": "statement_day"
+          }
+        }
       },
       {
         "name": "due_day",
         "ordinal": 8,
-        "type_info": "Integer"
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "cards",
+            "name": "due_day"
+          }
+        }
       },
       {
         "name": "card_created: String",
         "ordinal": 9,
-        "type_info": "Datetime"
+        "type_info": "Datetime",
+        "origin": {
+          "Table": {
+            "table": "cards",
+            "name": "created_at"
+          }
+        }
       }
     ],
     "parameters": {

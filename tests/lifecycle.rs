@@ -99,15 +99,15 @@ impl T {
     }
 
     async fn exec(&self, sql: &str) {
-        sqlx::query(sql).execute(&self.db).await.unwrap();
+        sqlx::query(sqlx::AssertSqlSafe(sql)).execute(&self.db).await.unwrap();
     }
 
     async fn scalar(&self, sql: &str) -> i64 {
-        sqlx::query_scalar(sql).fetch_one(&self.db).await.unwrap()
+        sqlx::query_scalar(sqlx::AssertSqlSafe(sql)).fetch_one(&self.db).await.unwrap()
     }
 
     async fn text(&self, sql: &str) -> String {
-        sqlx::query_scalar(sql).fetch_one(&self.db).await.unwrap()
+        sqlx::query_scalar(sqlx::AssertSqlSafe(sql)).fetch_one(&self.db).await.unwrap()
     }
 
     /// Two users who are a couple: (a, b, couple id).
@@ -150,7 +150,7 @@ impl T {
         let mut left = vec![];
         for t in tables {
             let n: i64 =
-                sqlx::query_scalar(&format!("SELECT COUNT(*) FROM {t} WHERE user_id = ?")).bind(id).fetch_one(&self.db).await.unwrap();
+                sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT COUNT(*) FROM {t} WHERE user_id = ?"))).bind(id).fetch_one(&self.db).await.unwrap();
             if n > 0 {
                 left.push((t, n));
             }
@@ -450,7 +450,7 @@ async fn every_user_table_is_exported_or_deliberately_left_out() {
         .fetch_all(&t.db).await.unwrap();
     let mut missing = vec![];
     for (name,) in tables {
-        let cols: Vec<(String,)> = sqlx::query_as(&format!("SELECT name FROM pragma_table_info('{name}')")).fetch_all(&t.db).await.unwrap();
+        let cols: Vec<(String,)> = sqlx::query_as(sqlx::AssertSqlSafe(format!("SELECT name FROM pragma_table_info('{name}')"))).fetch_all(&t.db).await.unwrap();
         let owned = cols.iter().any(|(c,)| c == "user_id" || c == "couple_id");
         let exported = source.contains(&format!("FROM {name} ")) || source.contains(&format!("JOIN {name} "));
         if owned && !exported && !DENIED.contains(&name.as_str()) {

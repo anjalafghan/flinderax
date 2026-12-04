@@ -111,15 +111,15 @@ impl T {
     }
 
     async fn exec(&self, sql: &str) {
-        sqlx::query(sql).execute(&self.db).await.unwrap();
+        sqlx::query(sqlx::AssertSqlSafe(sql)).execute(&self.db).await.unwrap();
     }
 
     async fn scalar(&self, sql: &str) -> i64 {
-        sqlx::query_scalar(sql).fetch_one(&self.db).await.unwrap()
+        sqlx::query_scalar(sqlx::AssertSqlSafe(sql)).fetch_one(&self.db).await.unwrap()
     }
 
     async fn text(&self, sql: &str) -> String {
-        sqlx::query_scalar(sql).fetch_one(&self.db).await.unwrap()
+        sqlx::query_scalar(sqlx::AssertSqlSafe(sql)).fetch_one(&self.db).await.unwrap()
     }
 
     async fn id_of(&self, couple: &str, title: &str) -> i64 {
@@ -167,7 +167,7 @@ async fn a_draw_returns_a_slip_and_respects_budget_and_time() {
         let c = t.post("/api/dates/pick", &rohit, json!({"budget": 0, "max_duration": "short"})).await.json;
         let id = drawn(&c);
         let (cost, duration): (i64, String) =
-            sqlx::query_as(&format!("SELECT est_cost, duration FROM joy_activities WHERE id = {id}")).fetch_one(&t.db).await.unwrap();
+            sqlx::query_as(sqlx::AssertSqlSafe(format!("SELECT est_cost, duration FROM joy_activities WHERE id = {id}"))).fetch_one(&t.db).await.unwrap();
         assert_eq!((cost, duration.as_str()), (0, "short"), "{c}");
         assert_eq!(c["activity"]["cost"], "Free");
     }
@@ -262,7 +262,7 @@ async fn a_put_back_remembers_why_and_only_not_my_thing_teaches_taste() {
     let (rohit, _, couple) = t.couple().await;
     let a = t.id_of(&couple, "Cook together").await;
     let b = t.id_of(&couple, "Play Pokémon Emerald together").await;
-    let tags: String = sqlx::query_scalar(&format!("SELECT tags FROM joy_activities WHERE id = {a}")).fetch_one(&t.db).await.unwrap();
+    let tags: String = sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT tags FROM joy_activities WHERE id = {a}"))).fetch_one(&t.db).await.unwrap();
     let tags: Vec<String> = tags.split(',').map(str::to_string).collect();
     let factor = || async { joy::joy::api::learned(&t.db, &couple).await.ok().unwrap().taste.factor_for(&joy::joy::taste::features(&tags, "local", "low", 0)) };
     let untouched = factor().await;
@@ -514,7 +514,7 @@ async fn meet_in_the_middle_draws_from_the_overlap_and_never_shows_the_others_an
         seen += 1;
         current = id.to_string();
         let (setting, energy, cost): (String, String, i64) =
-            sqlx::query_as(&format!("SELECT setting, energy, est_cost FROM joy_activities WHERE id = {id}")).fetch_one(&t.db).await.unwrap();
+            sqlx::query_as(sqlx::AssertSqlSafe(format!("SELECT setting, energy, est_cost FROM joy_activities WHERE id = {id}"))).fetch_one(&t.db).await.unwrap();
         assert_eq!(setting, "home", "Neha wants to stay in");
         assert_eq!(energy, "low", "Neha is tired");
         assert!(cost <= 50_000, "Neha's budget");

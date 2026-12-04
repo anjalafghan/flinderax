@@ -6,13 +6,21 @@
       {
         "name": "couple_id!",
         "ordinal": 0,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "couple_invites",
+            "name": "couple_id"
+          }
+        }
       }
     ],
     "parameters": {
       "Right": 1
     },
-    "nullable": [false]
+    "nullable": [
+      false
+    ]
   },
   "hash": "2d366f681ed9a5db843c63154d9523514ec45f1f76cdc00f23eb09d5ea369df6"
 }

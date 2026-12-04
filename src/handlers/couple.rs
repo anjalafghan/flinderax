@@ -255,7 +255,7 @@ pub async fn leave_in_tx(tx: &mut sqlx::SqliteConnection, user_id: &str) -> Resu
     // What the leaver was still planning in secret stays sealed from everyone, so whoever takes
     // the empty slot next can't become its planner.
     crate::joy::db::orphan_surprises(&mut *tx, &couple, me).await?;
-    sqlx::query(&format!("UPDATE couples SET {slot} = NULL WHERE couple_id = ?"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("UPDATE couples SET {slot} = NULL WHERE couple_id = ?")))
         .bind(&couple)
         .execute(&mut *tx)
         .await?;

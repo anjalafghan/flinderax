@@ -1175,7 +1175,7 @@ async fn an_export_can_be_loaded_back_and_exports_the_same_again() {
     let user_id: String = sqlx::query_scalar("SELECT user_id FROM users WHERE user_name = 'restorer'").fetch_one(&db).await.unwrap();
     let fixture = include_str!("fixtures/every_user_table.sql").replace("{U}", &user_id);
     for stmt in fixture.split(";\n").map(str::trim).filter(|s| !s.is_empty() && !s.lines().all(|l| l.starts_with("--"))) {
-        sqlx::query(stmt).execute(&db).await.unwrap_or_else(|e| panic!("{e}: {stmt}"));
+        sqlx::query(sqlx::AssertSqlSafe(stmt)).execute(&db).await.unwrap_or_else(|e| panic!("{e}: {stmt}"));
     }
     let before = authed_get(&app, &t, "/api/export").await;
     let tables = before["data"].as_object().unwrap();
@@ -1187,7 +1187,7 @@ async fn an_export_can_be_loaded_back_and_exports_the_same_again() {
     sqlx::query("PRAGMA defer_foreign_keys = ON").execute(&mut *tx).await.unwrap();
     for key in tables.keys() {
         let table = if key == "settings" { "user_settings" } else { key.as_str() };
-        sqlx::query(&format!("DELETE FROM {table}")).execute(&mut *tx).await.unwrap();
+        sqlx::query(sqlx::AssertSqlSafe(format!("DELETE FROM {table}"))).execute(&mut *tx).await.unwrap();
     }
     tx.commit().await.unwrap();
     authed_post(&app, &t, "/api/account/create", json!({"name": "Junk", "kind": "cash", "balance_paise": 1})).await;

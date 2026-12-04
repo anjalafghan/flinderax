@@ -6,13 +6,16 @@
       {
         "name": "full!: bool",
         "ordinal": 0,
-        "type_info": "Null"
+        "type_info": "Integer",
+        "origin": "Expression"
       }
     ],
     "parameters": {
       "Right": 1
     },
-    "nullable": [null]
+    "nullable": [
+      false
+    ]
   },
   "hash": "91e1c65e958fc60c47285faebafc11a1803b9ac41baba368504b292054b2a18a"
 }

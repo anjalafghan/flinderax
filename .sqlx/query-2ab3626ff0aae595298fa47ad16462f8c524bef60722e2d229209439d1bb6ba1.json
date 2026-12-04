@@ -6,38 +6,81 @@
       {
         "name": "account_id!",
         "ordinal": 0,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "accounts",
+            "name": "account_id"
+          }
+        }
       },
       {
         "name": "name",
         "ordinal": 1,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "accounts",
+            "name": "name"
+          }
+        }
       },
       {
         "name": "balance_paise",
         "ordinal": 2,
-        "type_info": "Integer"
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "accounts",
+            "name": "balance_paise"
+          }
+        }
       },
       {
         "name": "locked: bool",
         "ordinal": 3,
-        "type_info": "Integer"
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "accounts",
+            "name": "locked"
+          }
+        }
       },
       {
         "name": "role",
         "ordinal": 4,
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "accounts",
+            "name": "role"
+          }
+        }
       },
       {
         "name": "updated_at: String",
         "ordinal": 5,
-        "type_info": "Datetime"
+        "type_info": "Datetime",
+        "origin": {
+          "Table": {
+            "table": "accounts",
+            "name": "updated_at"
+          }
+        }
       }
     ],
     "parameters": {
       "Right": 1
     },
-    "nullable": [true, false, false, false, false, false]
+    "nullable": [
+      true,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
   },
   "hash": "2ab3626ff0aae595298fa47ad16462f8c524bef60722e2d229209439d1bb6ba1"
 }

@@ -6,28 +6,52 @@
       {
         "name": "monthly_paise",
         "ordinal": 0,
-        "type_info": "Integer"
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "card_emis",
+            "name": "monthly_paise"
+          }
+        }
       },
       {
         "name": "remaining_principal_paise",
         "ordinal": 1,
-        "type_info": "Integer"
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "card_emis",
+            "name": "remaining_principal_paise"
+          }
+        }
       },
       {
         "name": "months_left",
         "ordinal": 2,
-        "type_info": "Integer"
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "card_emis",
+            "name": "months_left"
+          }
+        }
       },
       {
         "name": "as_of_month!: String",
         "ordinal": 3,
-        "type_info": "Null"
+        "type_info": "Text",
+        "origin": "Expression"
       }
     ],
     "parameters": {
       "Right": 1
     },
-    "nullable": [false, false, false, null]
+    "nullable": [
+      false,
+      false,
+      false,
+      true
+    ]
   },
   "hash": "6dc615c8858afaeb10ca9a20fe6dc046c72468c14b36edde66326ae92691bd18"
 }

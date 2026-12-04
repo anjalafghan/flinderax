@@ -249,9 +249,9 @@ const COLS: &str = "id, title, notes, est_cost, setting, area, venue, lat, lng, 
                     hours, best_time, minutes, booking, book_ahead_days, cover, bring, station, station_walk_min, url, verified_at, starter";
 
 pub async fn list(db: &SqlitePool, couple: &str, archived: bool) -> sqlx::Result<Vec<Activity>> {
-    sqlx::query_as(&format!(
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {COLS} FROM joy_activities WHERE couple_id = ? AND archived = ? AND (archived = 0 OR custom = 0) ORDER BY est_cost, title"
-    ))
+    )))
     .bind(couple)
     .bind(archived)
     .fetch_all(db)
@@ -262,7 +262,7 @@ pub async fn list(db: &SqlitePool, couple: &str, archived: bool) -> sqlx::Result
 /// `visible_get`, `drawable_get` or `api::slip` instead; a slip behind one of our own history rows
 /// goes through `row_activity`.
 pub async fn get(db: &SqlitePool, couple: &str, id: i64) -> sqlx::Result<Option<Activity>> {
-    sqlx::query_as(&format!("SELECT {COLS} FROM joy_activities WHERE couple_id = ? AND id = ?"))
+    sqlx::query_as(sqlx::AssertSqlSafe(format!("SELECT {COLS} FROM joy_activities WHERE couple_id = ? AND id = ?")))
         .bind(couple)
         .bind(id)
         .fetch_optional(db)
@@ -405,11 +405,11 @@ pub async fn pairs(db: &SqlitePool, couple: &str) -> sqlx::Result<Vec<(i64, i64)
 
 /// Slips still in the jar that pair with `id`.
 pub async fn partners(db: &SqlitePool, couple: &str, id: i64) -> sqlx::Result<Vec<Activity>> {
-    sqlx::query_as(&format!(
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {COLS} FROM joy_activities WHERE couple_id = ?2 AND archived = 0 AND id IN
            (SELECT b_id FROM joy_pairs WHERE a_id = ?1 UNION SELECT a_id FROM joy_pairs WHERE b_id = ?1)
          ORDER BY est_cost, title"
-    ))
+    )))
     .bind(id)
     .bind(couple)
     .fetch_all(db)
@@ -748,13 +748,13 @@ pub async fn recent_kinds(db: &SqlitePool, couple: &str) -> sqlx::Result<Vec<(St
 /// The most recent kept date whose day has passed and that nobody has confirmed, rated or priced:
 /// the "did it happen?" question. Sealed surprises are left to their planner (the caller filters).
 pub async fn to_close(db: &SqlitePool, couple: &str) -> sqlx::Result<Vec<HistoryRow>> {
-    sqlx::query_as(&format!(
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {HISTORY_COLS} FROM joy_history h JOIN joy_activities a ON a.id = h.activity_id
          WHERE h.couple_id = ? AND h.outcome = 'did_it' AND h.confirmed_at IS NULL
            AND h.rating IS NULL AND h.actual_cost IS NULL AND a.custom = 0
            AND COALESCE(h.planned_at, h.picked_at) <= unixepoch() - 3 * 3600
          ORDER BY COALESCE(h.planned_at, h.picked_at) DESC LIMIT 5"
-    ))
+    )))
     .bind(couple)
     .fetch_all(db)
     .await
@@ -822,7 +822,7 @@ pub async fn keep_custom(
 /// they were kept on. Slips sealed from `who` are left out, like everywhere else.
 pub async fn custom_slips(db: &SqlitePool, couple: &str, who: usize) -> sqlx::Result<Vec<(Activity, String)>> {
     let sealed = sealed_from(db, couple, who).await?;
-    let acts: Vec<Activity> = sqlx::query_as(&format!("SELECT {COLS} FROM joy_activities WHERE couple_id = ? AND custom = 1 ORDER BY id DESC"))
+    let acts: Vec<Activity> = sqlx::query_as(sqlx::AssertSqlSafe(format!("SELECT {COLS} FROM joy_activities WHERE couple_id = ? AND custom = 1 ORDER BY id DESC")))
         .bind(couple)
         .fetch_all(db)
         .await?;
@@ -965,21 +965,21 @@ const HISTORY_COLS: &str = "h.id, h.activity_id, h.picked_at, a.title, a.notes, 
     h.surprise, h.revealed, h.has_photo, h.plan_b, h.day_kind";
 
 pub async fn history(db: &SqlitePool, couple: &str) -> sqlx::Result<Vec<HistoryRow>> {
-    sqlx::query_as(&format!(
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {HISTORY_COLS} FROM joy_history h JOIN joy_activities a ON a.id = h.activity_id
          WHERE h.couple_id = ?
          ORDER BY h.picked_at DESC, h.id DESC LIMIT 300"
-    ))
+    )))
     .bind(couple)
     .fetch_all(db)
     .await
 }
 
 pub async fn history_row(db: &SqlitePool, couple: &str, id: i64) -> sqlx::Result<Option<HistoryRow>> {
-    sqlx::query_as(&format!(
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {HISTORY_COLS} FROM joy_history h JOIN joy_activities a ON a.id = h.activity_id
          WHERE h.couple_id = ? AND h.id = ?"
-    ))
+    )))
         .bind(couple)
         .bind(id)
         .fetch_optional(db)
@@ -988,13 +988,13 @@ pub async fn history_row(db: &SqlitePool, couple: &str, id: i64) -> sqlx::Result
 
 /// Kept dates from about this week, one year ago.
 pub async fn year_ago(db: &SqlitePool, couple: &str) -> sqlx::Result<Vec<HistoryRow>> {
-    sqlx::query_as(&format!(
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {HISTORY_COLS} FROM joy_history h JOIN joy_activities a ON a.id = h.activity_id
          WHERE h.couple_id = ? AND h.outcome = 'did_it'
            AND date(h.picked_at, 'unixepoch', 'localtime')
                BETWEEN date('now', 'localtime', '-1 year', '-3 days') AND date('now', 'localtime', '-1 year', '+3 days')
          ORDER BY h.picked_at"
-    ))
+    )))
     .bind(couple)
     .fetch_all(db)
     .await
