@@ -2,7 +2,8 @@
 # Ship develop: checks -> merge develop into master -> push both -> fly deploy -> /healthz.
 #
 #   bun run release                 start a release in the background and return at once
-#   bun run release --skip-checks   same, without the test/lint suite (use when you just ran it)
+#   bun run release --skip-checks   same, without the test/lint suite (use when you just ran it;
+#                                   it is skipped on its own when GitHub CI passed them on this commit)
 #   bun run deploy:status           where the latest release is ("deployed 2 min ago", "failed at checks")
 #   bun run deploy:log              follow the latest release's log live
 #
@@ -30,7 +31,10 @@ if [[ "${1:-}" == "--run" ]]; then
   shift
   SKIP_CHECKS="${1:-}"
   WT="$(mktemp -d "${TMPDIR:-/tmp}/joy-release.XXXXXX")"
-  cleanup() { git -C "$ROOT" worktree remove --force "$WT" >/dev/null 2>&1 || rm -rf "$WT"; git -C "$ROOT" worktree prune; }
+  # The background server build (started while the checks run): stop it and everything it started.
+  killtree() { local c; for c in $(pgrep -P "$1" 2>/dev/null); do killtree "$c"; done; kill "$1" 2>/dev/null || true; }
+  stop_build() { if [[ -n "${BUILD_PID:-}" ]]; then killtree "$BUILD_PID"; wait "$BUILD_PID" 2>/dev/null || true; BUILD_PID=; fi; }
+  cleanup() { stop_build; git -C "$ROOT" worktree remove --force "$WT" >/dev/null 2>&1 || rm -rf "$WT"; git -C "$ROOT" worktree prune; }
   fail() {
     echo; echo "==> RESULT FAILED at: $(grep '^step=' "$DIR/latest.status" | cut -d= -f2-)"
     status_set "state=failed" "finished=$(date +%s)"; cleanup; exit 1
@@ -49,7 +53,44 @@ if [[ "${1:-}" == "--run" ]]; then
   ln -s "$ROOT/mcp/node_modules" mcp/node_modules
   export SQLX_OFFLINE=true CARGO_TARGET_DIR="$ROOT/target"
 
+  # Images are built with local Docker only. Fly's remote builder keeps a 50 GB disk on the account
+  # (about $7.50 a month) once it exists, so a release never falls back to it (docs/adr/0001-hosting-cost.md).
+  step "docker"
+  if ! docker info >/dev/null 2>&1; then
+    echo "Docker isn't running. Start Docker Desktop (or OrbStack/colima) and run the release again."
+    fail
+  fi
+
+  # Fast path: compile on this Mac (deps cached in target/) and ship a copy-only image.
+  # Slow path, when cargo-zigbuild isn't installed: local Docker builds the full Dockerfile from source
+  # (it cross-compiles natively too, so a couple of minutes, not the half hour it took under emulation).
+  # (`cargo zigbuild --version` is rejected by cargo-zigbuild 0.24, so look for the binary itself.)
+  FAST=; command -v zig >/dev/null && command -v cargo-zigbuild >/dev/null && FAST=1
+  STAGE="$WT/.prebuilt"
+  BUILT=
+
+  # Skip the checks when GitHub CI already ran the same ones (jobs rust, web, mcp) green on this commit.
+  if [[ "$SKIP_CHECKS" != "--skip-checks" ]] && command -v gh >/dev/null; then
+    DEV_SHA="$(git rev-parse develop)"
+    RUN_ID="$(gh run list --workflow ci.yml --commit "$DEV_SHA" --limit 1 --json databaseId -q '.[0].databaseId' 2>/dev/null || true)"
+    if [[ -n "$RUN_ID" ]]; then
+      GREEN="$(gh run view "$RUN_ID" --json jobs -q '[.jobs[] | select((.name == "rust" or .name == "web" or .name == "mcp") and .conclusion == "success")] | length' 2>/dev/null || true)"
+      if [[ "$GREEN" == 3 ]]; then
+        echo "CI already passed the checks (rust, web, mcp) on ${DEV_SHA:0:7}: run $RUN_ID"
+        SKIP_CHECKS=--skip-checks
+      fi
+    fi
+  fi
+
   if [[ "$SKIP_CHECKS" != "--skip-checks" ]]; then
+    # The server build doesn't need the checks' answer: run it alongside them, deploy only if both pass.
+    # Each uses its own folders under target/ (debug vs x86_64-.../deploy), so they don't wait on each other.
+    if [[ -n "$FAST" ]]; then
+      step "build on this Mac (in the background, while the checks run)"
+      BUILT="$(git rev-parse HEAD)"
+      bash "$ROOT/scripts/build-prebuilt.sh" "$STAGE" > "$WT/.build.log" 2>&1 &
+      BUILD_PID=$!
+    fi
     step "checks: cargo test";   cargo test --all-targets
     step "checks: clippy";       cargo clippy --all-targets -- -D warnings
     step "checks: typecheck";    bun run typecheck
@@ -79,22 +120,26 @@ if [[ "${1:-}" == "--run" ]]; then
     act git -C "$ROOT" branch -f master HEAD
   fi
 
-  # Fast path: compile on this Mac (minutes, deps cached in target/) and ship a copy-only image.
-  # Slow path, when cargo-zigbuild isn't installed: Fly's remote builder compiles from source (~35 min).
-  # (`cargo zigbuild --version` is rejected by cargo-zigbuild 0.24, so look for the binary itself.)
-  if command -v zig >/dev/null && command -v cargo-zigbuild >/dev/null; then
-    step "build on this Mac"
-    STAGE="$WT/.prebuilt"
-    bash "$ROOT/scripts/build-prebuilt.sh" "$STAGE"
-    # Build the tiny image with local Docker when it answers; otherwise Fly's builder (it only copies files).
-    if docker info >/dev/null 2>&1; then BUILDER=--local-only; else BUILDER=--remote-only; fi
-    step "fly deploy (prebuilt, $BUILDER)"
-    (cd "$STAGE" && act fly deploy --depot=false "$BUILDER")
+  if [[ -n "$FAST" ]]; then
+    if [[ -n "${BUILD_PID:-}" ]]; then
+      step "build on this Mac (waiting for the background build)"
+      rc=0; wait "$BUILD_PID" || rc=$?
+      BUILD_PID=
+      cat "$WT/.build.log"
+      [[ "$rc" == 0 ]] || { echo "background build failed (exit $rc)"; false; }
+    fi
+    # The build ran from develop before the merge; if the merge changed any file, build what ships.
+    if [[ -z "$BUILT" ]] || ! git diff --quiet "$BUILT" HEAD; then
+      step "build on this Mac"
+      bash "$ROOT/scripts/build-prebuilt.sh" "$STAGE"
+    fi
+    step "fly deploy (prebuilt, --local-only)"
+    (cd "$STAGE" && act fly deploy --depot=false --local-only --dns-checks=false)
   else
-    echo "note: cargo-zigbuild not found, so Fly's builder compiles from source (slow)."
+    echo "note: cargo-zigbuild not found, so local Docker compiles from source (slow)."
     echo "      For fast deploys: brew install zig && cargo install cargo-zigbuild --locked"
-    step "fly deploy"
-    act fly deploy --depot=false
+    step "fly deploy (--local-only)"
+    act fly deploy --depot=false --local-only --dns-checks=false
   fi
 
   step "health check"

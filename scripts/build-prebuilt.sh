@@ -20,8 +20,10 @@ echo "--> server build ($TARGET, profile deploy)"
 SQLX_OFFLINE=true cargo zigbuild --profile deploy --bin joy --target "$TARGET"
 
 mkdir -p "$OUT"
-rm -rf "$OUT/dist"
+rm -rf "$OUT/dist" "$OUT/dist-static"
 cp -R web/dist "$OUT/dist"
+# Rarely-changing files go in their own image layer (web/split-static.sh says why).
+sh web/split-static.sh "$OUT/dist" "$OUT/dist-static"
 cp "$TDIR/$TARGET/deploy/joy" "$OUT/joy"
 # The MCP server's source; the image installs its packages for Linux itself.
 rm -rf "$OUT/mcp"

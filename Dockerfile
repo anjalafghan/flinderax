@@ -1,45 +1,83 @@
 # One image, one server: the Rust binary serves the API and the built web app.
+#
+# Fly runs linux/amd64. Every build stage runs on the machine doing the build ($BUILDPLATFORM) and
+# cross-compiles for the target, so on an Apple-silicon Mac nothing heavy runs under emulation
+# (a from-source build went from ~33 min under Rosetta to a couple of minutes). Only the runtime
+# stage and the small `mcp` stage (which provides the amd64 bun binary) are the target platform.
 
-# Stage 1: build the web app with Bun
+# Stage 1: build the web app with Bun. Its output is the same on any platform.
 # Pinned so a rebuild is the same build; bump on purpose (bun matches the local bun.lock writer).
-FROM oven/bun:1.4.1 AS frontend
+FROM --platform=$BUILDPLATFORM oven/bun:1.4.1 AS frontend
 WORKDIR /app
 COPY package.json bun.lock ./
 COPY web/package.json web/
 RUN bun install --frozen-lockfile
 COPY web/ web/
-RUN bun run --cwd web build
+RUN bun run --cwd web build && sh web/split-static.sh web/dist web/dist-static
 
 # The remote MCP server (mcp/src/http.ts): Joy runs it under Bun on loopback and forwards /mcp to it.
+# Target platform on purpose: the bun binary copied out of here must be the one that runs on Fly.
 FROM oven/bun:1.4.1 AS mcp
 WORKDIR /app/mcp
 COPY mcp/package.json mcp/bun.lock ./
 RUN bun install --production --frozen-lockfile
 COPY mcp/src ./src
 
-# Stage 2: build the Rust server
+# Stage 2: build the Rust server.
 # Rust matches the local toolchain; bookworm matches the runtime image below.
-FROM lukemathwalker/cargo-chef:0.1.78-rust-1.99.1-bookworm AS chef
+FROM --platform=$BUILDPLATFORM lukemathwalker/cargo-chef:0.1.78-rust-1.99.1-bookworm AS chef
 WORKDIR /app
 
 FROM chef AS planner
 COPY . .
 RUN cargo chef prepare --recipe-path recipe.json
 
+# The cross-compiler: zig as the linker (the same cargo-zigbuild the release's fast path uses on the Mac).
 FROM chef AS builder
+ARG BUILDARCH
+ARG TARGETARCH
+# The URLs and hashes below are for this version: bump them together.
+ARG ZIG_VERSION=0.17.1
+ARG CARGO_ZIGBUILD_VERSION=0.24.1
+# Zig comes from its PyPI wheel (served by a fast CDN; ziglang.org took 5 minutes), pinned by hash.
+RUN set -eu; \
+    case "$BUILDARCH" in \
+      arm64) url=https://files.pythonhosted.org/packages/91/72/bb7c4f098ba3e535fa2ebefd9f26327ba63fb0672562959255cb5dd37aff/ziglang-$ZIG_VERSION-py3-none-manylinux_2_17_aarch64.manylinux2014_aarch64.musllinux_1_1_aarch64.whl; \
+             sum=b7c5f02fccd40f89b999ee16a1f5ddced56e6182370f8affe494bcf8a28cf07e ;; \
+      amd64) url=https://files.pythonhosted.org/packages/59/e3/2a34676370a11c36b7cd04ffb2439c1089c0530cf4b01408c77cf7f8d9c3/ziglang-$ZIG_VERSION-py3-none-manylinux_2_12_x86_64.manylinux2010_x86_64.musllinux_1_1_x86_64.whl; \
+             sum=ea6cc5d87b033cf0aedfbc8f9549a908cae6c50ac31f1698188fa48a74524b54 ;; \
+      *) echo "no zig for build arch $BUILDARCH"; exit 1 ;; \
+    esac; \
+    curl -fsSL -o /tmp/zig.whl "$url"; \
+    echo "$sum  /tmp/zig.whl" | sha256sum -c -; \
+    python3 -m zipfile -e /tmp/zig.whl /opt/ && rm /tmp/zig.whl; \
+    chmod +x /opt/ziglang/zig && ln -s /opt/ziglang/zig /usr/local/bin/zig && zig version
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    cargo install cargo-zigbuild --version "$CARGO_ZIGBUILD_VERSION" --locked
+RUN case "$TARGETARCH" in \
+      amd64) echo x86_64-unknown-linux-gnu ;; \
+      arm64) echo aarch64-unknown-linux-gnu ;; \
+      *) echo "unsupported target arch $TARGETARCH" >&2; exit 1 ;; \
+    esac > /rust-target \
+    && rustup target add "$(cat /rust-target)"
+
 COPY --from=planner /app/recipe.json recipe.json
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/usr/local/cargo/git \
-    cargo chef cook --profile deploy --recipe-path recipe.json
+    --mount=type=cache,target=/root/.cache \
+    cargo chef cook --profile deploy --zigbuild --target "$(cat /rust-target)" --recipe-path recipe.json
 
 COPY . .
 # Compile-time SQL checks use the committed .sqlx data (run `cargo sqlx prepare` after changing queries).
 ENV SQLX_OFFLINE=true
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/usr/local/cargo/git \
-    cargo build --profile deploy --bin joy
+    --mount=type=cache,target=/root/.cache \
+    cargo zigbuild --profile deploy --bin joy --target "$(cat /rust-target)" \
+    && cp "target/$(cat /rust-target)/deploy/joy" /app/joy
 
-# Final image
+# Final image. Layers go from least to most often changed, so a release only pushes the last ones.
+# Keep this stage in step with Dockerfile.prebuilt (the release's fast path).
 FROM debian:bookworm-20261104-slim AS runtime
 WORKDIR /app
 # tzdata: TZ=Asia/Kolkata decides local dates. ca-certificates: HTTPS to the weather API (rustls).
@@ -48,14 +86,15 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --system --create-home --home-dir /home/joy --shell /usr/sbin/nologin joy \
     && mkdir -p /data && chown joy:joy /data
-COPY --from=builder /app/target/deploy/joy /usr/local/bin
-COPY --from=frontend /app/web/dist ./dist
-COPY --from=mcp /usr/local/bin/bun /usr/local/bin/bun
-COPY --from=mcp /app/mcp ./mcp
 ENV JOY_MCP_ENTRY=/app/mcp/src/http.ts
 ENV STATIC_DIR=/app/dist
 ENV TZ=Asia/Kolkata
 EXPOSE 3000
 # Starts as root to fix /data ownership, then runs joy (and its Bun child) as the joy user.
-COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
+COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+COPY --from=mcp /usr/local/bin/bun /usr/local/bin/bun
+COPY --from=mcp /app/mcp ./mcp
+COPY --from=frontend /app/web/dist-static ./dist
+COPY --from=frontend /app/web/dist ./dist
+COPY --from=builder /app/joy /usr/local/bin/joy
