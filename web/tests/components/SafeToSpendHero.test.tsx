@@ -174,8 +174,7 @@ describe("SafeToSpendHero", () => {
       screen.getByText(/This is a guess, based on HDFC balance from/),
     ).toBeInTheDocument();
     expect(screen.getByText("Likely snug")).toBeInTheDocument();
-    expect(
-      screen.getByRole("link", { name: "Update balance" }),
-    ).toHaveAttribute("href", "/money");
+    // The one pulsing control on Today (Magic UI's PulsatingButton); it opens Money.
+    expect(screen.getByRole("button", { name: "Update balance" })).toBeInTheDocument();
   });
 });

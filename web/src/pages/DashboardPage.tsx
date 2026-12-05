@@ -11,6 +11,8 @@ import { InsightsNudge } from "@/components/feature/InsightsPanel";
 import { CheckInCard } from "@/components/feature/CheckInCard";
 import { DatesHome } from "@/components/feature/DatesHome";
 import { TodayGlance, TodayGreeting } from "@/components/feature/TodayGlance";
+import { LifeBalance } from "@/components/feature/LifeBalance";
+import { CatchUpNudge } from "@/components/feature/CatchUpNudge";
 import { getCouple, keys as joyKeys } from "@/joy/api";
 
 /** The things people come to Today to do, as one group of rows. */
@@ -63,7 +65,7 @@ function Shortcuts() {
 
 /**
  * Today, in order of what matters: how the pay period is going (the ring), what to do about it,
- * the rest of life at a glance, what's coming, and shortcuts. Everything deeper lives in its tab.
+ * the four corners of life in one strip, the rest at a glance, what's coming, and shortcuts. Everything deeper lives in its tab.
  */
 function MoneyDashboard({ together, partner }: { together: boolean; partner: string | null }) {
   return (
@@ -74,10 +76,12 @@ function MoneyDashboard({ together, partner }: { together: boolean; partner: str
         <BlurFade duration={0.5} offset={8}>
           <PlannerSummary />
         </BlurFade>
+        <LifeBalance />
         <InsightsNudge />
         <div className="grid w-full items-start gap-8 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:gap-6">
           <TodayGlance />
-          <div className="stack">
+          <div className="flex flex-col gap-4">
+            <CatchUpNudge />
             <ComingUpCard />
             <CheckInCard dueOnly />
             <CoupleGoalsCard />

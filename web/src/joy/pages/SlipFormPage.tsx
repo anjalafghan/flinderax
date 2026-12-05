@@ -22,10 +22,9 @@ import { mapGoTo } from "../paths";
 import { parseMapLink } from "../maplink";
 import { ErrorState } from "../components/ErrorState";
 import { errText, useBusy } from "../components/useBusy";
+import { prefersReducedMotion } from "@/utils/motion";
 
-const reduced = () =>
-  typeof matchMedia === "function" &&
-  matchMedia("(prefers-reduced-motion: reduce)").matches;
+const reduced = () => prefersReducedMotion();
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export default function SlipFormPage() {

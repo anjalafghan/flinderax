@@ -1188,14 +1188,14 @@
     font: 400 0.6875rem/1.3 var(--font-ui);
     letter-spacing: 0.02em;
   }
-  @media (prefers-reduced-motion: no-preference) {
+  
     .y-keepsakes a .y-vitrine {
       transition: translate var(--t-small) var(--ease-out);
     }
     .y-keepsakes a:hover .y-vitrine {
       translate: 0 -4px;
     }
-  }
+  
   @media (min-width: 700px) {
     .y-keepsakes {
       --ks-size: 12px;
@@ -1680,14 +1680,5 @@
       border-left: 2px solid rgba(43, 29, 18, 0.18);
     }
   }
-  @media (prefers-reduced-motion: reduce) {
-    .y-stage *,
-    .y-stage *::before,
-    .y-stage *::after {
-      animation: none !important;
-    }
-    .y-sheet[open] {
-      animation: y-fade 120ms linear;
-    }
-  }
+  
 }

@@ -11,6 +11,8 @@
  */
 
 @theme {
+  --animate-pulsate: pulsate var(--duration) ease-out infinite;
+  --animate-pulsate-ripple: pulsate-ripple var(--duration) cubic-bezier(0.16, 1, 0.3, 1) infinite;
   --color-border: hsl(var(--border));
   --color-input: hsl(var(--input));
   --color-ring: hsl(var(--ring));
@@ -396,6 +398,26 @@ button:not(:disabled):active,
   }
 }
 
+/* Magic UI's pulsating button (shadcn registry @magicui/pulsating-button). Its utilities are named
+   animate-pulsate here, not animate-pulse, so Tailwind's own pulse keeps driving the loading skeletons. */
+@keyframes pulsate {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 var(--pulse-color, oklch(from var(--bg) l c h / 0.5));
+  }
+  50% {
+    box-shadow: 0 0 0 var(--distance) var(--pulse-color, oklch(from var(--bg) l c h / 0.5));
+  }
+}
+@keyframes pulsate-ripple {
+  0% {
+    box-shadow: 0 0 0 0 oklch(from var(--pulse-color, var(--bg)) l c h / 1);
+  }
+  100% {
+    box-shadow: 0 0 0 var(--distance) oklch(from var(--pulse-color, var(--bg)) l c h / 0);
+  }
+}
+
 /* Loading placeholders breathe, as system placeholders do. */
 @keyframes placeholder {
   50% {
@@ -406,18 +428,4 @@ button:not(:disabled):active,
   animation: placeholder 1.6s ease-in-out infinite;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  ::view-transition-group(*),
-  ::view-transition-old(*),
-  ::view-transition-new(*) {
-    animation: none !important;
-  }
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    animation-delay: 0s !important;
-    transition-duration: 0.01ms !important;
-  }
-}
+

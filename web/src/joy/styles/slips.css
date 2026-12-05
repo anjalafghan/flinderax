@@ -1261,24 +1261,7 @@
     }
   }
   /* ── reduced motion: nothing flies, nothing settles ──────── */
-  @media (prefers-reduced-motion: reduce) {
-    .slip,
-    .paper-slip.folding,
-    .ghost-slip,
-    .toast {
-      animation: none !important;
-    }
-    .slip.leaving {
-      transform: translateX(var(--x)) rotate(var(--r));
-    }
-    .fab {
-      transition: opacity 120ms linear;
-      transform: none;
-    }
-    .has-toast .fab {
-      transform: none;
-    }
-  }
+  
   /* while folding, the button stays solid (no see-through content behind the bar) */
   .write-form.sending #save-btn {
     opacity: 1;

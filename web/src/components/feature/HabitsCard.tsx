@@ -17,6 +17,7 @@ import { useHabits, type Habit } from "@/services/habits";
 import { formatDay } from "@/utils/dates";
 import { cn } from "@/utils/cn";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Ring } from "@/components/ui/ring";
 
 const AREA_ICON: Record<Habit["area"], LucideIcon> = {
   data: FileUp,
@@ -142,6 +143,7 @@ export function HabitsCard() {
   const habits = data.habits;
   if (habits.length === 0) return null;
 
+  const onTrack = habits.filter((h) => h.status === "ok").length;
   const hidden = habits.length - SHOWN_BY_DEFAULT;
   const visible = expanded ? habits : habits.slice(0, SHOWN_BY_DEFAULT);
 
@@ -150,16 +152,28 @@ export function HabitsCard() {
       aria-labelledby="habits-title"
       className="glass mt-6 flex flex-col gap-6 rounded-2xl p-5 md:p-6"
     >
-      <header className="flex flex-col gap-2">
-        <h2
-          id="habits-title"
-          className="brand-text m-0 title-2"
+      <header className="flex items-center justify-between gap-4">
+        <span className="flex flex-col gap-2">
+          <h2
+            id="habits-title"
+            className="brand-text m-0 title-2"
+          >
+            Your habits
+          </h2>
+          <p className="m-0 text-sm text-muted-foreground">
+            What to do and when, from your own numbers
+          </p>
+        </span>
+        <Ring
+          value={(onTrack / habits.length) * 100}
+          size={56}
+          thickness={12}
+          label={`${onTrack} of ${habits.length} habits on track`}
         >
-          Your habits
-        </h2>
-        <p className="m-0 text-sm text-muted-foreground">
-          What to do and when, from your own numbers
-        </p>
+          <span className="font-rounded text-[13px] tabular-nums">
+            {onTrack}/{habits.length}
+          </span>
+        </Ring>
       </header>
 
       <ul className="ledger">

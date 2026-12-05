@@ -194,11 +194,7 @@
   .j-slip.is-arriving * {
     pointer-events: none;
   }
-  @media (prefers-reduced-motion: reduce) {
-    .jar.is-open .j-lid {
-      transform: none;
-    }
-  }
+  
   .j-gen-tag {
     display: inline-flex;
     align-items: center;
@@ -435,8 +431,4 @@
     transform: rotate(3deg);
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .joy .jar-loading svg {
-    animation: none;
-  }
-}
+

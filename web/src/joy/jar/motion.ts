@@ -1,10 +1,9 @@
 // Joy's springs. Each element gets one Spring (below) holding its pose,
 // and we paint it with the individual transform properties (translate / rotate / scale) so it stacks
 // on top of the page's own CSS transforms instead of fighting them.
-// Unlike Joy this touches no globals: reduced motion is checked per call and the springs jump to rest.
-const QUERY = "(prefers-reduced-motion: reduce)";
-export const reduced = (): boolean =>
-  typeof matchMedia === "function" && matchMedia(QUERY).matches;
+// Unlike Joy this touches no globals: reduced motion is checked per call (see utils/motion).
+import { prefersReducedMotion } from "@/utils/motion";
+export const reduced = (): boolean => prefersReducedMotion();
 
 export interface Pose {
   x: number;

@@ -6,16 +6,13 @@ import {
   ChevronRight,
   CreditCard,
   Heart,
-  LineChart,
-  Repeat,
   Route,
   type LucideIcon,
 } from "lucide-react";
 
 import { Ring } from "@/components/ui/ring";
 import { useCards, formatCardPaise } from "@/hooks/useCards";
-import { useDashboardHistory, useJoySummary, useSummary } from "@/hooks/usePlanner";
-import { useHabits } from "@/services/habits";
+import { useJoySummary, useSummary } from "@/hooks/usePlanner";
 import { freeLabel, getLifeline, lifelineKey } from "@/services/lifeline";
 import type { Status } from "@/services/types";
 import { formatWholeINR } from "@/utils/money";
@@ -64,28 +61,6 @@ export function TodayGreeting({ together, partner }: { together: boolean; partne
       </div>
       {together && partner && <Pair partner={partner} />}
     </header>
-  );
-}
-
-/** A small line through the last few months, ending in a dot. */
-function Sparkline({ values }: { values: number[] }) {
-  if (values.length < 2) return null;
-  const min = Math.min(...values);
-  const span = Math.max(...values) - min || 1;
-  const pts = values.map((v, i) => [2 + (i * 60) / (values.length - 1), 26 - ((v - min) / span) * 22]);
-  const [lx, ly] = pts[pts.length - 1];
-  return (
-    <svg width="64" height="30" viewBox="0 0 64 30" aria-hidden className="shrink-0">
-      <polyline
-        points={pts.map((p) => p.join(",")).join(" ")}
-        fill="none"
-        stroke="hsl(var(--tint))"
-        strokeWidth="2"
-        strokeLinejoin="round"
-        strokeLinecap="round"
-      />
-      <circle cx={lx} cy={ly} r="3" fill="hsl(var(--tint))" />
-    </svg>
   );
 }
 
@@ -150,13 +125,11 @@ function inDays(iso: string, today: string): string {
 }
 
 /**
- * Today at a glance: the next bill, net worth, habits, the date jar, where life is heading and the
- * cards. Each row only appears once there is something true to say in it.
+ * Today at a glance: the next bill, the date jar, where life is heading and the cards. Net worth and
+ * habits live in the life-balance strip above. Each row only appears once there is something true to say in it.
  */
 export function TodayGlance() {
   const { data: summary } = useSummary();
-  const { data: history } = useDashboardHistory(6);
-  const { data: habits } = useHabits();
   const { data: joy } = useJoySummary();
   const { data: cards } = useCards();
   const { data: life } = useQuery({ queryKey: lifelineKey, queryFn: getLifeline });
@@ -177,50 +150,6 @@ export function TodayGlance() {
         color="hsl(var(--sys-orange))"
         title={`${next.label}, ${inDays(next.date, today)}`}
         detail={`${formatWholeINR(next.amount_paise)}, already in the plan`}
-      />,
-    );
-  }
-
-  const months = blank ? [] : (history?.months ?? []);
-  const latest = months.at(-1);
-  if (latest) {
-    const change = latest.net_worth_paise - months[0].net_worth_paise;
-    rows.push(
-      <GlanceRow
-        key="worth"
-        to="/money"
-        icon={LineChart}
-        color="hsl(var(--sys-green))"
-        title={`Net worth ${formatWholeINR(latest.net_worth_paise)}`}
-        detail={
-          months.length < 2 || change === 0
-            ? "About the same as before"
-            : `${change > 0 ? "Up" : "Down"} ${formatWholeINR(Math.abs(change))} in ${plural(months.length - 1, "month", "months")}`
-        }
-        trailing={<Sparkline values={months.map((m) => m.net_worth_paise)} />}
-      />,
-    );
-  }
-
-  if (!blank && habits && habits.habits.length > 0) {
-    const ok = habits.habits.filter((h) => h.status === "ok").length;
-    const total = habits.habits.length;
-    const waiting = total - ok;
-    rows.push(
-      <GlanceRow
-        key="habits"
-        to="/week"
-        icon={Repeat}
-        color="hsl(var(--sys-blue))"
-        title={`${ok} of ${total} rhythms on track`}
-        detail={
-          waiting === 0
-            ? "Everything is in rhythm"
-            : waiting === 1
-              ? "One to pick back up when you can"
-              : `${waiting} to pick back up when you can`
-        }
-        trailing={<Ring value={(ok / total) * 100} size={34} thickness={14} label={`${ok} of ${total} habits on track`} />}
       />,
     );
   }

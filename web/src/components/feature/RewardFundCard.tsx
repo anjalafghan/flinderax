@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import { Milestone } from "@/components/feature/Milestone";
 import {
   HeartHandshake,
   PiggyBank,
@@ -117,11 +118,15 @@ export function RewardFundCard() {
         )
       : 0;
 
+  // The newest settled month that paid out gets its moment, once.
+  const paid = data.months.filter((m) => m.payout_paise > 0).sort((a, b) => b.month.localeCompare(a.month))[0];
+
   return (
     <section
       aria-label="Reward fund"
       className="glass my-6 w-full rounded-xl p-5"
     >
+      <Milestone id={paid ? `reward:${paid.month}` : null} reached={!!paid} />
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <div className="flex items-center gap-2">

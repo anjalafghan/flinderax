@@ -1,9 +1,8 @@
-// Small entrances done with the Web Animations API, skipped for prefers-reduced-motion.
+// Small entrances done with the Web Animations API.
 import { dealParams } from "./layout";
+import { prefersReducedMotion } from "@/utils/motion";
 
-export const reduced = () =>
-  typeof matchMedia === "function" &&
-  matchMedia("(prefers-reduced-motion: reduce)").matches;
+export const reduced = () => prefersReducedMotion();
 
 /** Polaroids dealt onto the wall at seeded angles, one after another. */
 export function dealIn(root: ParentNode, seed: number): void {

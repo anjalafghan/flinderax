@@ -330,16 +330,7 @@
       opacity: 0.35;
     }
   }
-  @media (prefers-reduced-motion: reduce) {
-    *,
-    *::before,
-    *::after {
-      animation-duration: 1ms !important;
-      animation-iteration-count: 1 !important;
-      transition-duration: 1ms !important;
-      scroll-behavior: auto !important;
-    }
-  }
+  
   /* who's holding this phone: their name in the nav, in ink that catches the light now and then */
   .top nav a.who-link {
     font: 700 1.2rem/1 var(--font-hand);
