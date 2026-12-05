@@ -9,7 +9,7 @@ import {
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 
-mock.module("sonner", () => ({
+mock.module("@/components/ui/toast", () => ({
   toast: { success: () => {}, error: () => {}, info: () => {} },
 }));
 

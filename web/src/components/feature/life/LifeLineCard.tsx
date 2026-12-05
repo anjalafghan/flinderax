@@ -20,10 +20,10 @@ export function LifeLineCard() {
     <Link
       to="/life"
       aria-label="Your life line"
-      className="relative mt-6 flex min-h-[72px] flex-wrap items-center justify-between gap-x-6 gap-y-2 overflow-hidden rounded-[28px] border border-[hsl(var(--c-grape)/0.3)] px-6 py-5 no-underline transition-[border-color,box-shadow] hover:border-[hsl(var(--c-grape)/0.55)] hover:shadow-[0_16px_36px_-20px_hsl(var(--c-grape)/0.6)] sm:px-12"
+      className="relative mt-6 flex min-h-[72px] flex-wrap items-center justify-between gap-x-6 gap-y-2 overflow-hidden glass rounded-2xl px-5 py-4 text-foreground no-underline hover:bg-fill/30"
       style={{
         background:
-          "linear-gradient(110deg, hsl(var(--c-grape) / 0.14), hsl(var(--c-sky) / 0.1) 55%, hsl(var(--c-mint) / 0.1)), hsl(var(--card))",
+          "hsl(var(--card))",
       }}
     >
       {/* The long road, as a thin gradient along the bottom edge. */}
@@ -32,7 +32,7 @@ export function LifeLineCard() {
         className="absolute inset-x-0 bottom-0 h-1"
         style={{
           background:
-            "linear-gradient(90deg, hsl(var(--c-rose)), hsl(var(--c-sun)), hsl(var(--c-mint)), hsl(var(--c-sky)), hsl(var(--c-grape)))",
+            "hsl(var(--c-rose))",
         }}
       />
       <span className="flex flex-wrap items-baseline gap-x-8 gap-y-1">

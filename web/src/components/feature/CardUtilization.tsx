@@ -1,13 +1,13 @@
 import type { HistoryCard } from "@/services/types";
 import { formatINR, formatPercent } from "@/utils/money";
 import { cn } from "@/utils/cn";
-import SloshGauge from "@/components/bits/SloshGauge";
+import { Ring } from "@/components/ui/ring";
 
 /** Under 30% reads as healthy, 30-70% as a warning, over 70% as a risk. */
 function barTone(bps: number): string {
-  if (bps < 3000) return "bg-gradient-to-r from-mint to-teal";
-  if (bps <= 7000) return "bg-gradient-to-r from-sun to-coral";
-  return "bg-gradient-to-r from-coral to-rose";
+  if (bps < 3000) return "bg-mint";
+  if (bps <= 7000) return "bg-sun";
+  return "bg-coral";
 }
 
 /** The tank's liquid colour, same bands as the bar. */
@@ -23,9 +23,9 @@ export function CardUtilization({ cards }: { cards: HistoryCard[] }) {
   return (
     <section
       aria-label="Card utilization"
-      className="space-y-6 glass rounded-[28px] p-4 md:p-6"
+      className="space-y-6 glass rounded-2xl p-4 md:p-6"
     >
-      <h2 className="font-display text-[32px] leading-none tracking-tight">
+      <h2 className="title-2">
         Card usage
       </h2>
       <ul className="space-y-4">
@@ -38,20 +38,16 @@ export function CardUtilization({ cards }: { cards: HistoryCard[] }) {
             <li key={c.card_id} className="flex items-center gap-4">
               {/* A little tank of how full the card is; the bar beside it carries the numbers. */}
               <div aria-hidden className="shrink-0">
-                <SloshGauge
+                <Ring
                   value={
                     hasLimit
                       ? Math.min(100, Math.max(0, c.utilization_bps! / 100))
                       : 0
                   }
-                  liquidColor={hasLimit ? tankColor(c.utilization_bps!) : "#94a3b8"}
-                  glassColor="hsl(var(--muted))"
-                  width={44}
-                  height={64}
-                  radius={12}
-                  ticks={3}
-                  showValue={false}
-                  ariaLabel={`${c.name} tank`}
+                  size={44}
+                  thickness={13}
+                  color={hasLimit ? tankColor(c.utilization_bps!) : "hsl(var(--muted-foreground))"}
+                  label={`${c.name}: limit used`}
                 />
               </div>
               <div className="min-w-0 flex-1 space-y-1.5">

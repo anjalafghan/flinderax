@@ -31,7 +31,7 @@ export function UpcomingRow({ item }: { item: Upcoming }) {
               KIND_TONE[item.kind] ?? KIND_TONE.other,
             )}
           >
-            <span className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+            <span className="text-[12px] text-muted-foreground">
               {month}
             </span>
             <span className="font-display text-[20px] font-semibold">

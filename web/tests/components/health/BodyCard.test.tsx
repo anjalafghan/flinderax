@@ -6,7 +6,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/toast";
 
 import { BodyCard } from "@/components/feature/health/BodyCard";
 import api from "@/services/api";

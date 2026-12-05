@@ -32,8 +32,8 @@ const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 // Colours come from the theme tokens so the chart reads in light and dark.
 // Money in is mint, spending coral, investing sky: the same meaning everywhere on Money.
-const IN_COLOR = "linear-gradient(180deg, hsl(var(--c-mint)), hsl(var(--c-teal)))";
-const OUT_COLOR = "linear-gradient(180deg, hsl(var(--c-coral)), hsl(var(--c-sun)))";
+const IN_COLOR = "hsl(var(--c-mint))";
+const OUT_COLOR = "hsl(var(--c-coral))";
 const INVESTED_COLOR = "hsl(var(--c-sky))";
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
@@ -113,7 +113,7 @@ function Fact({
   return (
     <div className="flex min-w-[120px] flex-1 flex-col gap-1">
       <dt className="text-[13px] text-muted-foreground">{label}</dt>
-      <dd className="m-0 font-display text-[28px] leading-none">{value}</dd>
+      <dd className="m-0 title-2">{value}</dd>
       {hint && (
         <span className="text-[13px] text-muted-foreground">{hint}</span>
       )}
@@ -201,7 +201,7 @@ function SavingsBlock({ bps }: { bps: number | null }) {
     <div className="flex flex-wrap items-end gap-x-8 gap-y-4">
       <p
         className={cn(
-          "m-0 font-display text-[72px] leading-[0.9] tracking-[-0.03em]",
+          "m-0 font-rounded text-[44px] font-semibold leading-none tracking-tight md:text-[56px]",
           bps === null ? "text-muted-foreground" : "brand-text",
         )}
       >
@@ -372,7 +372,7 @@ function WeekdaySection({ values }: { values: number[] }) {
                   background:
                     v === peak
                       ? OUT_COLOR
-                      : "linear-gradient(180deg, hsl(var(--c-grape) / 0.7), hsl(var(--c-sky) / 0.5))",
+                      : "hsl(var(--c-grape) / 0.7)",
                 }}
               />
             </div>
@@ -426,7 +426,7 @@ function AnalyticsBody({ data }: { data: AnalyticsOut }) {
             </span>
           </div>
           {unsorted && (
-            <p className="tone-warn m-0 rounded-[18px] px-5 py-4 text-sm leading-snug">
+            <p className="tone-warn m-0 rounded-xl px-5 py-4 text-sm leading-snug">
               {`${rupees(unsorted.paise)} across ${plural(unsorted.count, "payment")} (${Math.round(unsorted.share_bps / 100)}%) isn't categorised yet. `}
               <Link
                 to="/spending"
@@ -462,7 +462,7 @@ function AnalyticsBody({ data }: { data: AnalyticsOut }) {
                     className="h-full rounded-full"
                     style={{
                       width: `${c.share_bps / 100}%`,
-                      background: `linear-gradient(90deg, ${categoryColor(c.category, 0.7)}, ${categoryColor(c.category)})`,
+                      background: `${categoryColor(c.category)}`,
                     }}
                   />
                 </div>
@@ -539,7 +539,7 @@ function AnalyticsBody({ data }: { data: AnalyticsOut }) {
       )}
 
       {(data.salary || data.sips.length > 0 || data.autopay.length > 0 || hasSmallFlows || hasWeekdays || data.notes.length > 0) && (
-        <details className="rounded-[20px] border border-border bg-secondary/25 px-5 sm:px-6">
+        <details className="rounded-xl border border-border bg-secondary/25 px-5 sm:px-6">
           <summary className="flex min-h-14 cursor-pointer list-none flex-wrap items-center justify-between gap-x-4 gap-y-1 text-sm font-semibold marker:hidden [&::-webkit-details-marker]:hidden">
             <span>More money patterns</span>
             <span className="text-xs font-normal text-muted-foreground">Income, regular payments, and notes</span>
@@ -573,14 +573,14 @@ export function AnalyticsPanel() {
   if (isLoading) {
     return (
       <div
-        className="h-64 animate-pulse rounded-[28px] bg-muted/40"
+        className="h-64 animate-pulse rounded-2xl bg-muted/40"
         aria-label="Loading your money"
       />
     );
   }
   if (isError || !data) {
     return (
-      <div className="rounded-[28px] border border-dashed border-border bg-card/30 p-6 text-center text-sm text-muted-foreground">
+      <div className="glass rounded-2xl p-5 text-center text-[15px] text-muted-foreground">
         Couldn't load this.{" "}
         <Button variant="link" className="h-auto p-0" onClick={() => refetch()}>
           Try again
@@ -594,12 +594,12 @@ export function AnalyticsPanel() {
   return (
     <section
       aria-labelledby="analytics-title"
-      className="glass flex flex-col gap-12 rounded-[28px] px-6 py-8 sm:px-12 sm:py-10"
+      className="glass flex flex-col gap-8 rounded-2xl p-5 md:p-6"
     >
       <header className="flex flex-col gap-2">
         <h2
           id="analytics-title"
-          className="m-0 font-display brand-text text-[32px] leading-none"
+          className="m-0 title-2"
         >
           Your money, from your statements
         </h2>
@@ -614,9 +614,7 @@ export function AnalyticsPanel() {
         <AnalyticsBody data={data} />
       ) : (
         <div className="flex flex-col items-start gap-4">
-          <p className="empty-note m-0 w-full">
-            Upload a statement to see this.
-          </p>
+          <p className="m-0 text-[15px] text-muted-foreground">Upload a bank statement on Spending and this fills in: where the money goes, month by month.</p>
           <Link
             to="/spending"
             className="inline-flex min-h-11 items-center rounded-full bg-brand-gradient px-5 text-sm font-semibold no-underline"

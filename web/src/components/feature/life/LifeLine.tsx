@@ -42,68 +42,56 @@ interface Preview {
 
 const rupees = formatWholeINR;
 
+/** One fact about the plan, as a Settings row: what it is on the left, the answer on the right. */
 function Stat({
   label,
   value,
   was,
   tone,
-  color,
 }: {
   label: string;
   value: string;
   was?: string;
   tone?: "good" | "over";
-  /** The tile's own colour: a tinted wash and a bright top edge. */
-  color: Hue;
 }) {
   return (
-    <div
-      className="relative flex min-w-0 flex-col gap-1.5 overflow-hidden rounded-[18px] border px-3.5 py-4 min-[360px]:px-4"
-      style={{
-        borderColor: hue(color, 0.35),
-        background: `linear-gradient(160deg, ${hue(color, 0.16)}, ${hue(color, 0.03)} 70%)`,
-      }}
-    >
-      <span
-        aria-hidden
-        className="absolute inset-x-0 top-0 h-1"
-        style={{ background: hue(color) }}
-      />
-      <span className="text-[13px] text-muted-foreground">{label}</span>
-      <span
-        className={cn(
-          "font-display text-[22px] leading-none min-[360px]:text-[26px]",
-          tone === "good" && "text-good",
-          tone === "over" && "text-over",
+    <div className="ledger-row px-4 md:px-5">
+      <dt className="text-[15px] md:text-[15px]">{label}</dt>
+      <dd className="m-0 flex flex-col items-end text-right">
+        <span
+          className={cn(
+            "font-rounded text-[17px] tabular-nums",
+            tone === "good" && "text-good",
+            tone === "over" && "text-over",
+          )}
+        >
+          {value}
+        </span>
+        {was !== undefined && was !== value && (
+          <span className="text-[13px] text-muted-foreground">Now: {was}</span>
         )}
-      >
-        {value}
-      </span>
-      {was !== undefined && was !== value && (
-        <span className="text-[13px] text-muted-foreground">Now: {was}</span>
-      )}
+      </dd>
     </div>
   );
 }
 
+/** The plan in four answers, as one inset group (not four tiles). */
 function Stats({ line, plan }: { line: Line; plan?: Line }) {
   const m = line.marks;
   const p = plan?.marks;
   return (
-    <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+    <dl className="m-0 overflow-hidden rounded-xl bg-raised">
       <Stat
         label="Work becomes optional"
         value={freeLabel(m)}
         was={p && freeLabel(p)}
         tone={m.free_at_age === null ? "over" : undefined}
-        color="sky"
       />
       <Stat
         label="Money lasts"
         value={lastsLabel(m)}
         was={p && lastsLabel(p)}
         tone={m.runs_out_at_age === null ? "good" : "over"}
-        color="mint"
       />
       {m.at_60_today_paise !== null && (
         <Stat
@@ -114,16 +102,14 @@ function Stats({ line, plan }: { line: Line; plan?: Line }) {
               ? formatCompactINR(p.at_60_today_paise)
               : undefined
           }
-          color="grape"
         />
       )}
       <Stat
         label={`At ${m.end_age}, in today's money`}
         value={formatCompactINR(m.at_end_today_paise)}
         was={p && formatCompactINR(p.at_end_today_paise)}
-        color="sun"
       />
-    </div>
+    </dl>
   );
 }
 
@@ -150,7 +136,7 @@ function Chart({
         {
           label: "With it",
           values: values(preview.out.with),
-          stroke: "stroke-emerald-500",
+          stroke: "stroke-tint",
         },
       ]
     : [
@@ -163,7 +149,7 @@ function Chart({
         {
           label: "Your plan",
           values: values(plan),
-          stroke: "stroke-violet-500",
+          stroke: "stroke-tint",
         },
         {
           label: `If returns are ${band.shift_bps / 100} points higher`,
@@ -209,7 +195,7 @@ function Years({ line }: { line: Line }) {
         aria-hidden
         className="absolute bottom-2 left-[5px] top-2 w-[3px] rounded-full"
         style={{
-          background: `linear-gradient(to bottom, ${hue("rose")}, ${hue("sun")}, ${hue("mint")}, ${hue("sky")}, ${hue("grape")})`,
+          background: "hsl(var(--separator))",
         }}
       />
       <ol
@@ -221,7 +207,7 @@ function Years({ line }: { line: Line }) {
           return (
             <li
               key={r.year}
-              className="relative flex items-baseline gap-3 rounded-[14px] px-3 py-2 text-sm"
+              className="relative flex items-baseline gap-3 rounded-xl px-3 py-2 text-sm"
               style={{ background: hue(h, 0.1) }}
             >
               <span
@@ -255,7 +241,7 @@ function Years({ line }: { line: Line }) {
 function Notes({ data, line }: { data: LifelineOut; line: Line }) {
   const w = data.working;
   return (
-    <details className="group rounded-[18px] border border-border">
+    <details className="group rounded-xl border border-border">
       <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-4 px-4 py-3 text-sm">
         What this is worked out from
         <ChevronDown
@@ -304,10 +290,10 @@ function Result({
   const c = preview.out.consequences;
   return (
     <div
-      className="grid gap-4 rounded-[18px] border px-5 py-5"
+      className="grid gap-4 rounded-xl border px-5 py-5"
       style={{
         borderColor: hue(c.better ? "mint" : "coral", 0.45),
-        background: `linear-gradient(135deg, ${hue(c.better ? "mint" : "coral", 0.16)}, ${hue(c.better ? "sky" : "sun", 0.08)})`,
+        background: c.better ? "hsl(var(--good-tint))" : "hsl(var(--warn-tint))",
       }}
       role="status"
     >
@@ -418,13 +404,13 @@ export function LifeLine() {
   if (isLoading)
     return (
       <div
-        className="h-80 animate-pulse rounded-[28px] bg-muted/40"
+        className="h-80 animate-pulse rounded-2xl bg-muted/40"
         aria-label="Loading your life line"
       />
     );
   if (isError || !data) {
     return (
-      <div className="rounded-[28px] border border-dashed border-border px-6 py-8 text-center text-sm text-muted-foreground">
+      <div className="glass rounded-2xl p-5 text-center text-[15px] text-muted-foreground">
         Couldn't load your life line.{" "}
         <Button variant="link" className="h-auto p-0" onClick={() => refetch()}>
           Try again
@@ -457,7 +443,7 @@ export function LifeLine() {
   return (
     <section
       aria-labelledby="lifeline-title"
-      className="glass flex flex-col gap-6 rounded-[28px] px-5 py-7 sm:px-8 sm:py-9"
+      className="glass flex flex-col gap-6 rounded-2xl px-5 py-7 sm:px-8 sm:py-9"
     >
       <div className="flex flex-col gap-2">
         <h2
@@ -486,7 +472,7 @@ export function LifeLine() {
         </p>
       )}
       {shown.marks.unfunded.length > 0 && (
-        <p className="tone-over m-0 rounded-[14px] px-4 py-3 text-sm">
+        <p className="tone-over m-0 rounded-xl px-4 py-3 text-sm">
           Savings can't fully pay for: {shown.marks.unfunded.join(", ")}.
         </p>
       )}
@@ -528,7 +514,7 @@ export function LifeLine() {
             {data.choices.map((c) => (
               <li
                 key={c.id}
-                className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-[14px] border border-border px-4 py-3"
+                className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-xl border border-border px-4 py-3"
               >
                 <label className="flex min-h-11 min-w-0 flex-1 cursor-pointer items-center gap-3 text-sm">
                   <input

@@ -261,7 +261,7 @@ describe("AnalyticsPanel", () => {
   it("shows the upload prompt with a link to Spending when there is no statement coverage", () => {
     withData(empty);
     expect(
-      screen.getByText("Upload a statement to see this."),
+      screen.getByText(/Upload a bank statement on Spending/),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("link", { name: "Go to Spending" }),

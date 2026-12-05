@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/toast";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -14,7 +14,7 @@ import {
 } from "@/services/diet";
 
 const SECTION =
-  "relative flex flex-col gap-6 overflow-hidden rounded-[28px] border border-[hsl(var(--c-grape)/0.35)] bg-[linear-gradient(160deg,hsl(var(--c-grape)/0.13),transparent_55%),hsl(var(--card))] px-6 py-8 sm:px-12 sm:py-10";
+  "relative flex flex-col gap-6 overflow-hidden glass rounded-2xl p-5 md:p-6";
 const MAX_HABITS = 5;
 const DAYS = [1, 2, 3, 4, 5, 6, 7];
 
@@ -60,7 +60,7 @@ export function HabitPicker({ overview }: { overview: DietOverview }) {
       <div className="flex flex-col gap-2">
         <h2
           id="health-habits-title"
-          className="m-0 flex items-center gap-3 font-display text-[32px] leading-none"
+          className="m-0 flex items-center gap-3 title-2"
         >
           <span
             aria-hidden

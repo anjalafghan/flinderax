@@ -332,17 +332,17 @@ export function EducationCard() {
 
   return (
     <section
-      className="glass rounded-[28px] px-6 py-6 sm:px-10"
+      className="glass rounded-2xl px-6 py-6 sm:px-10"
       aria-labelledby="education-title"
     >
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         <h2
           id="education-title"
-          className="m-0 flex items-center gap-2 font-display text-[32px] leading-none"
+          className="m-0 flex items-center gap-2 title-2"
         >
           <span
             aria-hidden
-            className="grid h-10 w-10 place-items-center rounded-full bg-grape/15 text-grape"
+            className="flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-[8px] bg-grape text-white"
           >
             <GraduationCap className="h-5 w-5" />
           </span>

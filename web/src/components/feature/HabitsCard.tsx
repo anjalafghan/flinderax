@@ -135,7 +135,7 @@ export function HabitsCard() {
   if (!data) {
     // Errors are not critical here: with no data to show, the card simply stays hidden.
     return isLoading ? (
-      <Skeleton className="mt-6 h-40 rounded-[28px]" label="Loading habits" />
+      <Skeleton className="mt-6 h-40 rounded-2xl" label="Loading habits" />
     ) : null;
   }
 
@@ -148,12 +148,12 @@ export function HabitsCard() {
   return (
     <section
       aria-labelledby="habits-title"
-      className="glass mt-6 flex flex-col gap-6 rounded-[28px] px-6 py-8 sm:px-12 sm:py-10"
+      className="glass mt-6 flex flex-col gap-6 rounded-2xl p-5 md:p-6"
     >
       <header className="flex flex-col gap-2">
         <h2
           id="habits-title"
-          className="brand-text m-0 font-display text-[32px] leading-none"
+          className="brand-text m-0 title-2"
         >
           Your habits
         </h2>

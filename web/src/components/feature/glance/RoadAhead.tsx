@@ -55,15 +55,11 @@ export function RoadAhead({ road }: { road: Road }) {
       <ol className="flex flex-col gap-6" aria-label="The road ahead">
         {years.map(({ year, items }) => (
           <li key={year} className="grid grid-cols-[3.5rem_1fr] gap-4">
-            <span className="brand-text font-display text-2xl leading-tight">
+            <span className="title-2">
               {year}
             </span>
             <ul
-              className="flex flex-col gap-3 border-l-[3px] pl-5"
-              style={{
-                borderImage:
-                  "linear-gradient(to bottom, hsl(var(--c-grape)), hsl(var(--c-sky)), hsl(var(--c-mint))) 1",
-              }}
+              className="flex flex-col gap-3 border-l-2 border-separator pl-5"
             >
               {items.map((m) => (
                 <li key={`${m.on}-${m.title}`} className="relative">
@@ -113,7 +109,7 @@ export function RoadAhead({ road }: { road: Road }) {
               key={p.title}
               to={p.link}
               viewTransition
-              className="rounded-[18px] border border-dashed border-brand/40 bg-brand-tint px-5 py-4 no-underline transition-colors hover:border-brand/70"
+              className="rounded-xl bg-fill px-5 py-4 text-foreground no-underline transition-colors hover:border-brand/70"
             >
               <span className="block text-[15px] font-medium">{p.title}</span>
               <span className="block text-[13px] text-muted-foreground">

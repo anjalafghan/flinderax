@@ -132,7 +132,7 @@ function LtcgCard({ ltcg }: { ltcg: TaxLtcg }) {
           aria-hidden
         >
           <div
-            className="h-full bg-gradient-to-r from-sky to-grape"
+            className="h-full bg-sky"
             style={{ width: `${usedPct}%` }}
           />
         </div>
@@ -175,7 +175,7 @@ function SectionRow({ row }: { row: TaxSectionRow }) {
             aria-hidden
           >
             <div
-              className="h-full bg-gradient-to-r from-mint to-teal"
+              className="h-full bg-mint"
               style={{ width: `${bar.claimed}%` }}
             />
             <div
@@ -373,9 +373,9 @@ export function TaxPanel() {
   const reminder = tax ? nextReminder(tax.reminders) : null;
 
   return (
-    <section aria-label="Tax" className="stack glass rounded-[28px] p-6 md:p-8">
+    <section aria-label="Tax" className="stack glass rounded-2xl p-6 md:p-8">
       <div className="space-y-2">
-        <h2 className="font-display brand-text text-[32px] leading-none">
+        <h2 className="title-2">
           Tax (India)
         </h2>
         <p className="text-sm text-muted-foreground">

@@ -1,7 +1,6 @@
 import type { HistoryMonth } from "@/services/types";
 import { LineChart } from "@/components/feature/LineChart";
 import { MoneyCounter } from "@/components/feature/MoneyCounter";
-import { partyColor, type PartyColor } from "@/utils/categoryColors";
 import { formatINR } from "@/utils/money";
 import { cn } from "@/utils/cn";
 
@@ -26,40 +25,12 @@ function monthLabel(ym: string): string {
   return `${MONTHS[m - 1]} '${String(y).slice(2)}`;
 }
 
-function Stat({
-  label,
-  value,
-  color,
-  tone,
-}: {
-  label: string;
-  value: number;
-  /** Liquid is sky, locked is grape, card debt is coral. */
-  color: PartyColor;
-  tone?: "bad";
-}) {
+/** One line of the breakdown: what it is on the left, the amount on the right, as in Settings. */
+function Stat({ label, value, tone }: { label: string; value: number; tone?: "bad" }) {
   return (
-    <div
-      className="min-w-0 rounded-2xl border p-3"
-      style={{
-        borderColor: partyColor(color, 0.3),
-        background: partyColor(color, 0.1),
-      }}
-    >
-      <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
-        <span
-          aria-hidden
-          className="inline-block h-2 w-2 shrink-0 rounded-full"
-          style={{ background: partyColor(color) }}
-        />
-        {label}
-      </dt>
-      <dd
-        className={cn(
-          "mt-1 truncate font-semibold tabular-nums",
-          tone === "bad" && "text-over",
-        )}
-      >
+    <div className="ledger-row px-4 md:px-5">
+      <dt className="text-[17px] md:text-[15px]">{label}</dt>
+      <dd className={cn("m-0 font-rounded text-[17px] tabular-nums md:text-[15px]", tone === "bad" ? "text-over" : "text-muted-foreground")}>
         {formatINR(value)}
       </dd>
     </div>
@@ -69,17 +40,12 @@ function Stat({
 /** Net worth this month, how it moved since last month, and the trend over time. */
 export function NetWorthPanel({ months }: { months: HistoryMonth[] }) {
   return (
-    <section
-      aria-label="Net worth"
-      className="space-y-6 glass rounded-[28px] p-4 md:p-6"
-    >
-      <h2 className="font-display text-[32px] leading-none tracking-tight">
+    <section aria-labelledby="worth-h">
+      <h2 id="worth-h" className="section-head">
         Net worth
       </h2>
       {months.length === 0 ? (
-        <p className="empty-note">
-          Net worth history starts building as you update balances.
-        </p>
+        <p className="empty-note m-0">Net worth history starts building as you update balances.</p>
       ) : (
         <NetWorthBody months={months} />
       )}
@@ -90,60 +56,50 @@ export function NetWorthPanel({ months }: { months: HistoryMonth[] }) {
 function NetWorthBody({ months }: { months: HistoryMonth[] }) {
   const current = months[months.length - 1];
   const previous = months.length > 1 ? months[months.length - 2] : null;
-  const change = previous
-    ? current.net_worth_paise - previous.net_worth_paise
-    : null;
+  const change = previous ? current.net_worth_paise - previous.net_worth_paise : null;
 
   return (
-    <>
-      <div>
-        <p className="font-serif-num text-5xl text-brand-ink md:text-6xl">
-          <MoneyCounter paise={current.net_worth_paise} />
-        </p>
-        {change === null ? (
-          <p className="mt-1 text-sm text-muted-foreground">
-            First month tracked
+    <div className="glass overflow-hidden rounded-2xl">
+      <div className="flex flex-col gap-5 p-5 md:p-6">
+        <div>
+          <p className="m-0 font-rounded text-[44px] font-semibold leading-none tracking-tight md:text-[56px]">
+            <MoneyCounter paise={current.net_worth_paise} />
           </p>
-        ) : (
           <p
             className={cn(
-              "mt-2 inline-flex items-center rounded-full px-3 py-1 text-sm font-semibold tabular-nums",
-              change >= 0 ? "bg-good-tint text-good" : "bg-over-tint text-over",
+              "m-0 mt-2 text-[15px] tabular-nums",
+              change === null ? "text-muted-foreground" : change >= 0 ? "text-good" : "text-over",
             )}
           >
-            {change >= 0 ? "+" : "−"}
-            {formatINR(Math.abs(change))} vs last month
+            {change === null
+              ? "First month tracked"
+              : `${change >= 0 ? "Up" : "Down"} ${formatINR(Math.abs(change))} since last month`}
           </p>
+        </div>
+        {months.length > 1 && (
+          <LineChart
+            ariaLabel="Net worth over time"
+            labels={months.map((m) => monthLabel(m.month))}
+            series={[
+              {
+                label: "Net worth",
+                values: months.map((m) => m.net_worth_paise),
+                stroke: "stroke-tint",
+                area: "hsl(var(--tint))",
+              },
+            ]}
+          />
         )}
       </div>
-
-      <LineChart
-        ariaLabel="Net worth over time"
-        labels={months.map((m) => monthLabel(m.month))}
-        series={[
-          {
-            label: "Net worth",
-            values: months.map((m) => m.net_worth_paise),
-            stroke: "stroke-mint",
-            area: "hsl(var(--c-mint))",
-          },
-        ]}
-      />
-
-      <dl className="grid grid-cols-1 gap-3 border-t border-border pt-6 text-sm sm:grid-cols-3">
-        <Stat label="Liquid" value={current.liquid_paise} color="sky" />
-        <Stat
-          label="Locked (FD/RD)"
-          value={current.locked_paise}
-          color="grape"
-        />
+      <dl className="m-0 shadow-[inset_0_0.5px_0_hsl(var(--separator))]">
+        <Stat label="Cash and savings" value={current.liquid_paise} />
+        <Stat label="Locked in FDs and RDs" value={current.locked_paise} />
         <Stat
           label="Card debt"
-          color="coral"
           value={current.card_debt_paise}
           tone={current.card_debt_paise > 0 ? "bad" : undefined}
         />
       </dl>
-    </>
+    </div>
   );
 }

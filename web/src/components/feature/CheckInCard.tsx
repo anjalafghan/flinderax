@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { CalendarHeart, ClipboardCheck } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/toast";
 
 import { Button } from "@/components/ui/button";
+import { buttonClass } from "@/components/ui/button-class";
 import { Input } from "@/components/ui/input";
 import {
   rupees,
@@ -44,7 +45,7 @@ export function CheckInCard({ dueOnly = false }: { dueOnly?: boolean }) {
 
   if (!data) {
     return isLoading ? (
-      <Skeleton className="mt-6 h-40 rounded-[28px]" label="Loading check-in" />
+      <Skeleton className="mt-6 h-40 rounded-2xl" label="Loading check-in" />
     ) : null;
   }
 
@@ -62,19 +63,19 @@ export function CheckInCard({ dueOnly = false }: { dueOnly?: boolean }) {
   return (
     <section
       aria-labelledby="checkin-card-title"
-      className="flex flex-col gap-3 rounded-[22px] border border-border bg-card px-5 py-4 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-5 sm:gap-y-2"
+      className="flex flex-col gap-3 glass rounded-2xl px-4 py-4 md:px-5 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-5 sm:gap-y-2"
     >
       <header className="flex min-w-0 flex-1 flex-wrap items-center gap-3">
         <span
           aria-hidden
-          className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-border bg-secondary text-muted-foreground"
+          className="inline-flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-[8px] bg-[hsl(var(--sys-teal))] text-white"
         >
-          <ClipboardCheck className="h-5 w-5" strokeWidth={1.7} />
+          <ClipboardCheck className="h-[18px] w-[18px]" strokeWidth={2} />
         </span>
         <div className="flex min-w-0 flex-1 basis-40 flex-col gap-2">
           <h2
             id="checkin-card-title"
-            className="m-0 text-[16px] font-semibold leading-tight"
+            className="headline m-0"
           >
             Quarterly check-in
           </h2>
@@ -84,13 +85,13 @@ export function CheckInCard({ dueOnly = false }: { dueOnly?: boolean }) {
         </div>
         <Link
           to="/checkin"
-          className="bg-brand-gradient inline-flex min-h-11 shrink-0 items-center justify-center rounded-full px-5 text-sm font-semibold no-underline max-sm:w-full sm:ml-auto sm:min-h-10"
+          className={buttonClass({ size: "sm", className: "no-underline max-sm:w-full sm:ml-auto" })}
         >
           {data.status === "ok" ? "Open check-in" : "Start check-in"}
         </Link>
       </header>
 
-      <details open={!dueOnly} className="text-sm sm:basis-full sm:pl-[60px]">
+      <details open={!dueOnly} className="text-sm sm:basis-full sm:pl-[42px]">
         <summary className="min-h-10 cursor-pointer content-center text-muted-foreground">
           More check-in options
         </summary>

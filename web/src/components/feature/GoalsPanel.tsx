@@ -17,7 +17,7 @@ import { Select } from "@/components/ui/select";
 import { formatDay } from "@/utils/dates";
 import { formatINR, paiseToInput, toPaise } from "@/utils/money";
 import { cn } from "@/utils/cn";
-import SloshGauge from "@/components/bits/SloshGauge";
+import { Ring } from "@/components/ui/ring";
 import {
   colorForId,
   partyColor,
@@ -31,7 +31,7 @@ import {
 } from "@/utils/planner";
 import { useArchivedGoals, useUnarchiveGoal } from "@/hooks/usePlanner";
 import { EmptyScene } from "@/components/ui/EmptyScene";
-import { celebrate } from "@/utils/motion";
+import { success } from "@/utils/motion";
 import { RewardChips } from "@/components/feature/RewardChips";
 import { useRewards } from "@/services/rewards";
 import { forGoal } from "@/utils/rewards";
@@ -193,10 +193,10 @@ function GoalItem({ goal }: { goal: Goal }) {
   const pct = progressPercent(goal.saved_paise, goal.target_paise);
   const { data: rewards } = useRewards();
   const done = goal.status === "done";
-  // A goal that becomes done while you watch gets confetti; one that was already done stays quiet.
+  // A goal that becomes done while you watch gets a little buzz; one that was already done stays quiet.
   const wasDone = useRef(done);
   useEffect(() => {
-    if (done && !wasDone.current) void celebrate("shower");
+    if (done && !wasDone.current) success();
     wasDone.current = done;
   }, [done]);
 
@@ -212,17 +212,7 @@ function GoalItem({ goal }: { goal: Goal }) {
     <li className="space-y-3 border-t border-border py-5 text-sm first:border-t-0 first:pt-1">
       <div className="flex items-start justify-between gap-4">
         <div aria-hidden className="shrink-0">
-          <SloshGauge
-            value={pct}
-            liquidColor={PARTY_HEX[color]}
-            glassColor="hsl(var(--muted))"
-            width={48}
-            height={68}
-            radius={14}
-            ticks={4}
-            showValue={false}
-            ariaLabel={`${goal.name} tank`}
-          />
+          <Ring value={pct} size={48} thickness={13} color={PARTY_HEX[color]} label={`${goal.name}: ${Math.round(pct)}% saved`} />
         </div>
         <div className="min-w-0 flex-1">
           <p className="truncate text-[15px] font-medium" title={goal.name}>
@@ -264,7 +254,7 @@ function GoalItem({ goal }: { goal: Goal }) {
           className="h-full rounded-full transition-[width] duration-700"
           style={{
             width: `${pct}%`,
-            background: `linear-gradient(90deg, ${partyColor(color, 0.65)}, ${partyColor(color)})`,
+            background: `${partyColor(color)}`,
           }}
         />
       </div>

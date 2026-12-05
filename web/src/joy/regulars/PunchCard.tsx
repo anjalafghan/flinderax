@@ -1,7 +1,7 @@
 // A regular, drawn as the loyalty card we'd keep in a wallet: its name printed big, the days it's
 // on, and a hole punched for every night we went (ten to a card; full cards stack up behind).
 import type { CSSProperties } from "react";
-import Counter from "@/components/bits/Counter";
+import { RollingNumber } from "@/components/ui/rolling";
 
 /** Fixed card stocks: the same in light and dark, like real card. [paper, ink, accent] */
 const STOCKS: [string, string, string][] = [
@@ -66,7 +66,7 @@ export function PunchCard({
           {count > 0 && (
             // the running tally, rolling up like a ticket counter (the holes carry the label)
             <span className="pc-n" aria-hidden="true">
-              <Counter value={count} fontSize="1em" duration={1.1} intro />
+              <RollingNumber value={count} text={String(count)} format={(n) => String(Math.round(n))} />
               <small>×</small>
             </span>
           )}

@@ -10,8 +10,6 @@
 //   DayPlanView.tsx             the next date's plan
 //   motion.ts / HeartLayer.tsx  Joy's spring presets and the hearts
 import {
-  lazy,
-  Suspense,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -44,9 +42,6 @@ import { buzz, finish, pose, reduced, set, springs, to } from "./motion";
 import { NoteView, SlipView, type CardActions } from "./PickCard";
 import { PlanDialog } from "../components/PlanDialog";
 import Sentence from "./Sentence";
-import { confettiFrom } from "../party";
-const Orb = lazy(() => import("@/components/bits/Orb"));
-import { useSection } from "@/theme/useSection";
 import { magnitude, newShake, shakeStep } from "./shake";
 import { dragPose, MOST, swipeOutcome } from "./swipe";
 
@@ -124,10 +119,6 @@ export default function JarPage() {
   );
 
   const rootRef = useRef<HTMLDivElement>(null);
-  // the section's colours, for the confetti (read in callbacks, so kept in a ref)
-  const { colors: sectionColors, dark } = useSection();
-  const section = useRef<string[]>(sectionColors);
-  section.current = sectionColors;
   const pickRef = useRef<HTMLDivElement>(null);
   const jarEl = useRef<HTMLDivElement>(null);
   const jar = useRef<JarHandle>(null);
@@ -638,11 +629,6 @@ export default function JarPage() {
       if (!alive.current) return;
       if (card.activity) {
         show("card", card);
-        void confettiFrom(
-          rootRef.current?.querySelector("#draw"),
-          "spark",
-          section.current,
-        );
       } else show("note", card);
     } catch {
       if (!alive.current) return;
@@ -663,7 +649,7 @@ export default function JarPage() {
       });
       if (!alive.current) return;
       show("done", { ...card, stamp_date: stampDate(card.stamp_date) });
-      void confettiFrom(pickEl(), "date", section.current);
+      buzz([10, 60, 16]);
     } catch {
       if (!alive.current) return;
       show("note", blankCard("The stamp stuck for a second. Try that again?"));
@@ -980,23 +966,6 @@ export default function JarPage() {
             <h1 id="jar-h" className="visually-hidden">
               {v.couple}: the date jar
             </h1>
-            {/* a soft rose glow living behind the glass (the page's one WebGL extra) */}
-            <div className="jar-orb" aria-hidden="true">
-              <Suspense fallback={null}>
-                <Orb
-                  colors={sectionColors}
-                  backgroundColor={dark ? "#000000" : "#ffffff"}
-                  size={0.9}
-                  glow={0.8}
-                  opacity={dark ? 0.75 : 0.55}
-                  speed={0.6}
-                  followCursor={false}
-                  rotateOnHover={false}
-                  clickPulse={false}
-                  hoverIntensity={0}
-                />
-              </Suspense>
-            </div>
             <JarCanvas
               slips={v.slips}
               matchIds={matchIds}

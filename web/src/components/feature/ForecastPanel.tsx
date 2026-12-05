@@ -13,7 +13,7 @@ import { cn } from "@/utils/cn";
 import { formatCompactINR, formatWholeINR } from "@/utils/money";
 
 const SECTION =
-  "flex flex-col gap-10 rounded-[28px] border border-border bg-card px-6 py-8 sm:px-12 sm:py-10";
+  "flex flex-col gap-8 glass rounded-2xl p-5 md:p-6";
 
 // Chart geometry, in SVG user units.
 const W = 600;
@@ -35,9 +35,9 @@ const toneFor = (pct: number): Tone =>
   pct >= 80 ? "good" : pct >= 50 ? "warn" : "over";
 
 const BAR_FILL: Record<Tone, string> = {
-  good: "bg-gradient-to-r from-mint to-teal",
-  warn: "bg-gradient-to-r from-sun to-coral",
-  over: "bg-gradient-to-r from-coral to-rose",
+  good: "bg-mint",
+  warn: "bg-sun",
+  over: "bg-coral",
 };
 
 /** "2028-02-10" -> "10 Feb 2028", or "Now" for goals with no date. */
@@ -245,7 +245,7 @@ function ForecastBody({ data }: { data: Forecast }) {
       <header className="flex flex-col gap-3">
         <h2
           id="forecast-title"
-          className="m-0 font-display brand-text text-[32px] leading-none"
+          className="m-0 title-2"
         >
           Will you get there?
         </h2>
@@ -299,14 +299,14 @@ export function ForecastPanel() {
   if (isLoading) {
     return (
       <div
-        className="h-64 animate-pulse rounded-[28px] bg-muted/40"
+        className="h-64 animate-pulse rounded-2xl bg-muted/40"
         aria-label="Loading your forecast"
       />
     );
   }
   if (isError || !data) {
     return (
-      <div className="rounded-[28px] border border-dashed border-border bg-card/30 p-6 text-center text-sm text-muted-foreground">
+      <div className="glass rounded-2xl p-5 text-center text-[15px] text-muted-foreground">
         Couldn't load your forecast.{" "}
         <Button variant="link" className="h-auto p-0" onClick={() => refetch()}>
           Try again

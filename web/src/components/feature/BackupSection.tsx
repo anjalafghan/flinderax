@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import api from "@/services/api";
 
 const CARD =
-  "rounded-[28px] border border-teal/30 bg-gradient-to-br from-teal/10 via-card to-card p-6 stack shadow-[0_16px_40px_-28px_hsl(var(--c-teal)/0.8)]";
+  "rounded-2xl border border-teal/30  p-6 stack";
 const msg = (e: unknown) =>
   e instanceof Error && e.message
     ? e.message
@@ -71,7 +71,7 @@ export function BackupSection() {
       <h2 className="flex items-center gap-3 font-display text-2xl">
         <span
           aria-hidden
-          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-teal/18 text-teal"
+          className="flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-[8px] bg-teal text-white"
         >
           <DatabaseBackup className="h-5 w-5" strokeWidth={1.8} />
         </span>
@@ -104,7 +104,7 @@ export function BackupSection() {
           className="text-sm file:mr-3 file:min-h-11 file:cursor-pointer file:rounded-full file:border-0 file:bg-teal/15 file:px-4 file:font-medium file:text-teal"
         />
         {file && (
-          <div className="stack rounded-[18px] border border-sun/40 bg-sun/10 p-4">
+          <div className="stack rounded-xl border border-sun/40 bg-sun/10 p-4">
             <p className="text-sm">
               This will replace your money and people data with what is in{" "}
               <strong>{file.name}</strong>.

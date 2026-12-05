@@ -38,13 +38,13 @@ const KIND_LABEL: Record<Bill["kind"], string> = {
 function urgency(days: number): { tile: string; dot: string; text: string } {
   if (days <= 1)
     return {
-      tile: "bg-gradient-to-br from-coral to-rose text-background shadow-[0_10px_24px_-14px_hsl(var(--c-rose))]",
+      tile: "bg-coral text-background",
       dot: "bg-rose",
       text: "text-over",
     };
   if (days <= 7)
     return {
-      tile: "bg-gradient-to-br from-sun to-coral text-background shadow-[0_10px_24px_-14px_hsl(var(--c-sun))]",
+      tile: "bg-sun text-background",
       dot: "bg-sun",
       text: "text-warn",
     };
@@ -79,7 +79,7 @@ function BillRow({ bill }: { bill: Bill }) {
         )}
       >
         <span className="font-serif-num text-3xl leading-[0.9]">{day}</span>
-        <span className="text-[11px] font-semibold uppercase tracking-wider opacity-90">
+        <span className="text-[13px] font-medium opacity-90">
           {mon}
         </span>
       </span>
@@ -197,7 +197,7 @@ function SinkingFundRow({ f }: { f: SinkingFund }) {
         className="h-2 w-full overflow-hidden rounded-full bg-muted"
       >
         <div
-          className="h-full rounded-full bg-gradient-to-r from-mint to-sky transition-[width] duration-700"
+          className="h-full rounded-full bg-mint transition-[width] duration-700"
           style={{ width: `${pct}%` }}
         />
       </div>
@@ -223,7 +223,7 @@ export function BillsPanel() {
           <span className="brand-text">Bills</span>
         </CardTitle>
         {data && (
-          <p className="font-serif-num text-4xl text-brand-ink">
+          <p className="font-serif-num text-4xl font-semibold">
             {formatINR(data.total_paise)}{" "}
             <span className="text-sm font-medium text-muted-foreground">
               due in the next 30 days
@@ -245,7 +245,7 @@ export function BillsPanel() {
         )}
         {weeks.map((w) => (
           <section key={w.key} aria-label={w.label} className="space-y-2">
-            <h3 className="eyebrow text-xs font-semibold uppercase tracking-wide">
+            <h3 className="headline m-0">
               {w.label}
             </h3>
             <ul className="ledger">
@@ -308,7 +308,7 @@ export function DueSoonCard() {
       <div className="flex items-baseline justify-between gap-4 pb-3.5">
         <h2
           id="due-title"
-          className="m-0 font-display text-[32px] leading-none"
+          className="m-0 title-2"
         >
           Due soon
         </h2>

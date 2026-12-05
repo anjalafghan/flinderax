@@ -11,7 +11,7 @@ import { MemoryRouter } from "react-router-dom";
 
 const toastSuccess = mock(() => {});
 const toastError = mock(() => {});
-mock.module("sonner", () => ({
+mock.module("@/components/ui/toast", () => ({
   toast: { success: toastSuccess, error: toastError, info: () => {} },
 }));
 

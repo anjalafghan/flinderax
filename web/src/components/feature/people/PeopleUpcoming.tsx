@@ -16,7 +16,7 @@ export function PeopleUpcoming({ upcoming }: { upcoming: Upcoming[] }) {
         >
           <span
             aria-hidden
-            className="grid h-10 w-10 place-items-center rounded-full bg-sun/25 text-foreground"
+            className="flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-[8px] bg-sun text-white"
           >
             <CalendarHeart className="h-5 w-5" />
           </span>

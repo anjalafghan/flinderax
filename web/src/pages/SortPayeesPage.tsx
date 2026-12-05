@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/toast";
 
 import { Header } from "@/components/layout/Header";
 import {
@@ -17,7 +17,7 @@ import {
   plural,
 } from "@/utils/spending";
 import { categoryColor } from "@/utils/categoryColors";
-import SloshGauge from "@/components/bits/SloshGauge";
+import { Ring } from "@/components/ui/ring";
 
 /** A coloured dot for a category, so each chip carries its colour. */
 function Dot({ id }: { id: string }) {
@@ -200,7 +200,7 @@ export default function SortPayeesPage() {
         {isLoading ? (
           <div
             aria-label="Loading payees"
-            className="h-48 animate-pulse rounded-[28px] bg-muted/40"
+            className="h-48 animate-pulse rounded-2xl bg-muted/40"
           />
         ) : isError || !data ? (
           <p className="text-sm text-destructive">Couldn't load your payees.</p>
@@ -208,29 +208,20 @@ export default function SortPayeesPage() {
           <div className="stack">
             <section
               aria-label="Progress"
-              className="glass space-y-4 rounded-[28px] p-5 md:p-6"
+              className="glass space-y-4 rounded-2xl p-5 md:p-6"
             >
               <div className="flex items-center justify-between gap-4">
                 <div>
                   <p className="text-sm text-muted-foreground">
                     Tagged this session
                   </p>
-                  <p className="font-display brand-text text-5xl tabular-nums md:text-6xl">
+                  <p className="font-rounded text-5xl font-semibold tabular-nums md:text-6xl">
                     {pct}%
                   </p>
                 </div>
-                {/* A tank that fills as you tag; the bar below carries the number for screen readers. */}
+                {/* A ring that fills as you tag; the bar below carries the number for screen readers. */}
                 <div aria-hidden className="shrink-0">
-                  <SloshGauge
-                    value={pct}
-                    liquidColor="#2c6b4d"
-                    glassColor="hsl(var(--muted))"
-                    width={56}
-                    height={84}
-                    radius={16}
-                    showValue={false}
-                    ariaLabel="Tagged tank"
-                  />
+                  <Ring value={pct} size={56} />
                 </div>
               </div>
               <div

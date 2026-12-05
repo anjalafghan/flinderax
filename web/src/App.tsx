@@ -4,10 +4,10 @@ import { RouteBoundary } from '@/components/ui/route-boundary'
 import { Routes, Route, Navigate, Outlet, useLocation } from 'react-router-dom'
 import ProtectedRoute from './components/layout/ProtectedRoute'
 import { TabBar } from './components/layout/Header'
-import { InkWash } from './components/layout/InkWash'
 import { PageSkeleton } from './components/ui/skeleton'
 import { useAuth } from './context/AuthContext'
 import { SectionTheme } from './theme/SectionTheme'
+import { Toaster } from './components/ui/toaster'
 
 // Lazy load pages for code splitting
 const AccountPage = lazy(() => import('./pages/AccountPage'))
@@ -36,20 +36,17 @@ const WorkPage = lazy(() => import('./pages/WorkPage'))
 const WeekPage = lazy(() => import('./pages/WeekPage'))
 const YearPage = lazy(() => import('./pages/YearPage'))
 const WeddingPage = lazy(() => import('./pages/WeddingPage'))
-// Toasts are rare and sonner is ~35 KB, so its Toaster is a lazy chunk, not part of the shell.
-const Toaster = lazy(() => import('sonner').then((m) => ({ default: m.Toaster })))
 
 function App() {
   const { isAuthenticated } = useAuth()
   useOutbox(isAuthenticated)
   const { pathname } = useLocation()
-  // The phone tab bar is fixed to the bottom, so pages leave room for it (md+ uses the top nav, lg+ the side rail).
+  // Below lg the tab bar floats at the bottom, so pages leave room for it; from lg the sidebar takes the left edge.
   const showTabs = isAuthenticated && pathname !== '/auth'
 
   return (
     <SectionTheme>
-      <div className={showTabs ? 'relative isolate pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:pb-0 lg:pl-60' : undefined}>
-      {showTabs && <InkWash />}
+      <div className={showTabs ? 'relative isolate pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-0 lg:pl-64' : undefined}>
       <Suspense fallback={<PageSkeleton />}>
         <Routes>
           <Route
@@ -98,9 +95,7 @@ function App() {
       </Suspense>
       </div>
       {showTabs && <TabBar />}
-      <Suspense fallback={null}>
-        <Toaster position="top-center" duration={2500} richColors />
-      </Suspense>
+      <Toaster />
     </SectionTheme>
   )
 }

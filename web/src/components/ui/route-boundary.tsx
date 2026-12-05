@@ -34,15 +34,15 @@ export class RouteBoundary extends Component<Props, { failed: boolean }> {
       <div className="page">
         <div
           role="alert"
-          className="glass flex flex-col items-start gap-3 rounded-[28px] p-6 sm:p-8"
+          className="glass flex flex-col items-start gap-3 rounded-2xl p-6 sm:p-8"
         >
           <span
             aria-hidden
-            className="flex h-12 w-12 items-center justify-center rounded-full bg-gradient-to-br from-coral/30 to-sun/30 text-coral"
+            className="flex h-12 w-12 items-center justify-center rounded-full  text-coral"
           >
             <LifeBuoy className="h-6 w-6" strokeWidth={1.8} />
           </span>
-          <h2 className="brand-text font-display text-2xl">
+          <h2 className="title-2">
             This page hit a problem
           </h2>
           <p className="text-muted-foreground">

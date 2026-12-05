@@ -9,15 +9,12 @@ let counter = Date.now() % 100000;
 export const uniqueName = (prefix: string) => `${prefix}${counter++}`;
 
 /**
- * Creates an account through the Register tab. Registering signs you straight in, so this then signs
- * out again: callers that want to test the Login tab start from a signed-out browser.
+ * Creates an account through "Create an account". Registering signs you straight in, so this then
+ * signs out again: callers that want to test signing in start from a signed-out browser.
  */
 export async function register(page: Page, name: string) {
   await page.goto("/auth");
-  await page
-    .getByRole("button", { name: "Register", exact: true })
-    .first()
-    .click();
+  await page.getByRole("button", { name: "Create an account", exact: true }).click();
   await page.locator("#reg-username").fill(name);
   await page.locator("#reg-code").fill(SIGNUP_CODE);
   await page.locator("#reg-password").fill(PASSWORD);
@@ -34,10 +31,7 @@ export async function register(page: Page, name: string) {
 /** Registers and stays signed in, the way a person does. */
 export async function registerAndStay(page: Page, name: string) {
   await page.goto("/auth");
-  await page
-    .getByRole("button", { name: "Register", exact: true })
-    .first()
-    .click();
+  await page.getByRole("button", { name: "Create an account", exact: true }).click();
   await page.locator("#reg-username").fill(name);
   await page.locator("#reg-code").fill(SIGNUP_CODE);
   await page.locator("#reg-password").fill(PASSWORD);
@@ -46,11 +40,8 @@ export async function registerAndStay(page: Page, name: string) {
 }
 
 export async function signIn(page: Page, name: string) {
+  // The sign-in form is the one /auth opens on.
   await page.goto("/auth");
-  await page
-    .getByRole("button", { name: "Login", exact: true })
-    .first()
-    .click();
   await page.locator("#username").fill(name);
   await page.locator("#password").fill(PASSWORD);
   await page.locator("form:visible button[type=submit]").click();

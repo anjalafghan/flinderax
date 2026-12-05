@@ -13,7 +13,7 @@ import {
   rm,
   writeFile,
 } from "node:fs/promises";
-import { existsSync, watch } from "node:fs";
+import { watch } from "node:fs";
 import { brotliCompressSync, constants as zlib } from "node:zlib";
 import path from "node:path";
 import tailwind from "bun-plugin-tailwind";
@@ -78,16 +78,11 @@ function joyFontsPlugin(): BunPlugin {
   };
 }
 
-/** The shell font (JetBrains Mono, used by index.css) is served as a file, not base64-inlined into the shell css. */
+/** Any shell font a stylesheet points at by /fonts/... is served as a file, not base64-inlined into the shell css. The app itself uses the system font. */
 function shellFontsPlugin(): BunPlugin {
   return {
     name: "shell-fonts",
     setup(build) {
-      build.onResolve({ filter: /JetBrainsMono\.woff2$/ }, () => ({
-        path: "/fonts/JetBrainsMono.woff2",
-        external: true,
-      }));
-      // Newsreader and Figtree (@font-face in index.css): same, root-relative and left as-is.
       build.onResolve({ filter: /^\/fonts\// }, ({ path: p }) => ({
         path: p,
         external: true,
@@ -140,11 +135,6 @@ const FONT_DIRS: Record<string, string> = {
   fonts: path.join(root, "src", "fonts"),
 };
 
-/** Self-hosted Newsreader/Figtree woff2 files come from these npm packages rather than src/fonts. */
-const PACKAGE_FONT_DIRS = ["newsreader", "figtree"].map((n) =>
-  path.join(root, "node_modules", "@fontsource-variable", n, "files"),
-);
-
 /** Copies only the fonts the emitted css really references (unused woff2 files stay out of dist). */
 async function copyReferencedFonts(dir: string) {
   const css = (await readdir(dir, { recursive: true })).filter((f) =>
@@ -157,13 +147,7 @@ async function copyReferencedFonts(dir: string) {
     )) {
       const [, group, name] = m;
       await mkdir(path.join(dir, group!), { recursive: true });
-      let src = path.join(FONT_DIRS[group!]!, name!);
-      if (group === "fonts" && !(await Bun.file(src).exists())) {
-        src =
-          PACKAGE_FONT_DIRS.map((d) => path.join(d, name!)).find((f) =>
-            existsSync(f),
-          ) ?? src;
-      }
+      const src = path.join(FONT_DIRS[group!]!, name!);
       await copyFile(src, path.join(dir, group!, name!));
     }
   }

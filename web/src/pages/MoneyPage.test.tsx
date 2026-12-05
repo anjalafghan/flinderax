@@ -65,7 +65,7 @@ describe("MoneyPage", () => {
     });
     renderPage(<MoneyPage />);
     expect(await screen.findByRole("heading", { name: "Net worth" })).toBeTruthy();
-    expect(await screen.findByText("Upload a statement to see this.")).toBeTruthy();
+    expect(await screen.findByText(/Upload a bank statement on Spending/)).toBeTruthy();
     expect(await screen.findByText(/Not enough transactions yet/)).toBeTruthy();
   });
 

@@ -1,13 +1,5 @@
 import { Link, useNavigate } from "react-router-dom";
-import {
-  LogOut,
-  MessageSquareText,
-  Moon,
-  Palette,
-  PiggyBank,
-  Sun,
-  type LucideIcon,
-} from "lucide-react";
+import { LogOut, Moon, Sun } from "lucide-react";
 
 import { Header } from "@/components/layout/Header";
 import { AccountSection } from "@/components/feature/AccountSection";
@@ -21,30 +13,18 @@ import { ApiTokensCard } from "@/components/feature/ApiTokensCard";
 import "@/joy/styles/index.css";
 import "@/joy/styles/app.css";
 
-/** Light or dark, as a two-way switch: a sunny pill by day, a starry one by night. */
+/** Light or dark, as a segmented control. */
 function Appearance() {
   const { theme, setTheme } = useTheme();
   const options = [
-    {
-      value: "light",
-      label: "Light",
-      icon: Sun,
-      on: "bg-gradient-to-r from-sun to-coral text-background shadow-[0_8px_20px_-10px_hsl(var(--c-sun))]",
-      off: "text-[hsl(var(--foreground))] dark:text-sun",
-    },
-    {
-      value: "dark",
-      label: "Dark",
-      icon: Moon,
-      on: "bg-gradient-to-r from-grape to-sky text-background shadow-[0_8px_20px_-10px_hsl(var(--c-grape))]",
-      off: "text-grape",
-    },
+    { value: "light", label: "Light", icon: Sun },
+    { value: "dark", label: "Dark", icon: Moon },
   ] as const;
   return (
     <div
       role="radiogroup"
       aria-label="Theme"
-      className="inline-grid grid-flow-col auto-cols-fr gap-1 rounded-full border border-brand/25 bg-card p-1"
+      className="inline-grid grid-flow-col auto-cols-fr gap-0.5 rounded-[10px] bg-fill p-0.5"
     >
       {options.map((o) => {
         const on = theme === o.value;
@@ -56,49 +36,16 @@ function Appearance() {
             aria-checked={on}
             onClick={() => setTheme(o.value)}
             className={cn(
-              "group inline-flex h-11 items-center justify-center gap-2 rounded-full px-5 text-sm transition-all duration-300",
-              on ? cn("font-semibold", o.on) : cn("hover:bg-brand-tint", o.off),
+              "inline-flex h-9 items-center justify-center gap-2 rounded-[8px] px-6 text-[15px] font-medium",
+              on ? "bg-card text-foreground shadow-[0_1px_3px_hsl(0_0%_0%/0.12)]" : "text-muted-foreground",
             )}
           >
-            <o.icon
-              className={cn(
-                "h-4 w-4 transition-transform duration-500",
-                on ? "rotate-0 scale-110" : "group-hover:rotate-45",
-              )}
-              strokeWidth={1.8}
-              aria-hidden
-            />
+            <o.icon className="h-4 w-4" strokeWidth={2} aria-hidden />
             {o.label}
           </button>
         );
       })}
     </div>
-  );
-}
-
-/** A settings heading with its own coloured icon bubble. */
-function SectionHeading({
-  icon: Icon,
-  bubble,
-  children,
-}: {
-  icon: LucideIcon;
-  bubble: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <h2 className="flex items-center gap-3 font-display text-[32px] leading-none">
-      <span
-        aria-hidden
-        className={cn(
-          "flex h-11 w-11 shrink-0 items-center justify-center rounded-full",
-          bubble,
-        )}
-      >
-        <Icon className="h-5 w-5" strokeWidth={1.8} />
-      </span>
-      {children}
-    </h2>
   );
 }
 
@@ -120,25 +67,22 @@ export default function AccountPage() {
             Appearance, alert forwarding, your partner, and your account.
           </p>
         </div>
-        <section aria-label="Appearance" className="space-y-3">
-          <SectionHeading
-            icon={Palette}
-            bubble="bg-gradient-to-br from-sun/30 to-grape/25 text-coral"
-          >
+        <section aria-labelledby="appearance-h">
+          <h2 id="appearance-h" className="section-head">
             Appearance
-          </SectionHeading>
+          </h2>
           <Appearance />
         </section>
-        <section aria-label="Alert forwarding" className="space-y-3">
-          <SectionHeading icon={MessageSquareText} bubble="bg-sky/18 text-sky">
+        <section aria-labelledby="alerts-h">
+          <h2 id="alerts-h" className="section-head">
             Alert forwarding
-          </SectionHeading>
+          </h2>
           <IngestSetup />
         </section>
-        <section aria-label="Budget settings" className="space-y-3">
-          <SectionHeading icon={PiggyBank} bubble="bg-mint/18 text-mint">
+        <section aria-labelledby="budget-h">
+          <h2 id="budget-h" className="section-head">
             Budget settings
-          </SectionHeading>
+          </h2>
           <SettingsSection />
         </section>
         <ApiTokensCard />
@@ -151,27 +95,21 @@ export default function AccountPage() {
           Category rules live with your spending:{" "}
           <Link
             to="/spending"
-            className="inline-flex min-h-10 items-center font-medium text-brand-ink underline decoration-brand/40 underline-offset-4 md:min-h-0"
+            className="inline-flex min-h-10 items-center font-medium text-tint no-underline hover:underline md:min-h-0"
           >
             Money › Spending › Rules
           </Link>
           .
         </p>
         <AccountSection />
-        <div className="rounded-[28px] border border-coral/35 bg-gradient-to-br from-coral/12 via-rose/6 to-transparent p-4">
-          <button
-            type="button"
-            onClick={signOut}
-            className="group inline-flex h-12 w-full items-center justify-center gap-2 rounded-full border border-coral/40 bg-card text-sm font-semibold text-over transition-colors hover:bg-coral hover:text-background"
-          >
-            <LogOut
-              className="h-4 w-4 transition-transform duration-300 group-hover:translate-x-0.5"
-              strokeWidth={1.8}
-              aria-hidden
-            />
-            Sign out
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={signOut}
+          className="glass inline-flex h-12 w-full items-center justify-center gap-2 rounded-2xl text-[17px] font-medium text-destructive hover:bg-fill/40 md:text-[15px]"
+        >
+          <LogOut className="h-4 w-4" strokeWidth={2} aria-hidden />
+          Sign out
+        </button>
       </main>
     </div>
   );

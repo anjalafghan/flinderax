@@ -136,7 +136,7 @@ function Stat({
         {label}
       </span>
       <span
-        className="font-display text-[32px] leading-none"
+        className="title-2"
         style={{ color: `hsl(var(--c-${c}))` }}
       >
         {value}
@@ -174,7 +174,7 @@ function HealthSection({ health }: { health: InsightsOut["health"] }) {
 
       <div className="flex flex-wrap items-end gap-x-8 gap-y-5">
         <p
-          className="m-0 flex items-baseline gap-2 font-display text-[96px] leading-[0.9] tracking-[-0.03em]"
+          className="m-0 flex items-baseline gap-2 font-rounded text-[56px] font-semibold leading-none tracking-tight md:text-[64px]"
           style={{
             color: `hsl(var(--${tone}))`,
             textShadow: `0 0 40px hsl(var(--${tone}) / 0.35)`,
@@ -413,12 +413,12 @@ export function InsightsPanel() {
 
   if (isLoading) {
     return (
-      <Skeleton className="h-64 rounded-[28px]" label="Loading insights" />
+      <Skeleton className="h-64 rounded-2xl" label="Loading insights" />
     );
   }
   if (isError || !data) {
     return (
-      <div className="rounded-[28px] border border-dashed border-brand/40 bg-brand-tint p-6 text-center text-sm text-brand-ink">
+      <div className="glass rounded-2xl p-5 text-center text-[15px] text-muted-foreground">
         Couldn't load your insights.{" "}
         <Button variant="link" className="h-auto p-0" onClick={() => refetch()}>
           Try again
@@ -430,12 +430,12 @@ export function InsightsPanel() {
   return (
     <section
       aria-labelledby="insights-title"
-      className="glass flex flex-col gap-12 rounded-[28px] px-6 py-8 sm:px-12 sm:py-10"
+      className="glass flex flex-col gap-8 rounded-2xl p-5 md:p-6"
     >
       <header className="flex flex-col gap-2">
         <h2
           id="insights-title"
-          className="brand-text m-0 font-display text-[32px] leading-none"
+          className="brand-text m-0 title-2"
         >
           Insights
         </h2>
@@ -479,7 +479,7 @@ export function InsightsNudge() {
   if (overdue.length > 0) {
     const owed = overdue.reduce((a, r) => a + r.compensation_paise, 0);
     return (
-      <div className="tone-over mt-4 flex flex-wrap items-center justify-between gap-3 rounded-[18px] px-5 py-3.5">
+      <div className="tone-over mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl px-5 py-3.5">
         <span className="flex items-center gap-2.5 text-sm font-medium">
           <Clock
             className="h-[18px] w-[18px] shrink-0"
@@ -501,10 +501,10 @@ export function InsightsNudge() {
   const p = data.spend_to_payday;
   if (p) {
     return (
-      <p className="m-0 mt-4 flex flex-wrap items-center justify-between gap-3 rounded-[18px] border border-mint/30 bg-[linear-gradient(110deg,hsl(var(--c-mint)/0.14),hsl(var(--c-sky)/0.08))] px-5 text-sm">
+      <p className="m-0 mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-mint/30 px-5 text-sm">
         <span className="flex items-center gap-2.5 py-2">
           <Wallet
-            className="h-[18px] w-[18px] shrink-0 text-[hsl(var(--foreground))] dark:text-mint"
+            className="h-[18px] w-[18px] shrink-0"
             strokeWidth={1.6}
             aria-hidden
           />

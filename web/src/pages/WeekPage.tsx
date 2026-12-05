@@ -15,14 +15,14 @@ import { RupeeOdometer } from "@/components/feature/Odometer";
 import { cn } from "@/utils/cn";
 
 const PANEL =
-  "flex flex-col gap-6 rounded-[28px] border px-6 py-8 sm:px-12 sm:py-10";
+  "flex flex-col gap-6 glass rounded-2xl p-5 md:p-6";
 // Each panel wears its own colour: the job search grape, decisions sun.
 const GRAPE_PANEL =
-  "border-grape/30 bg-gradient-to-br from-grape/12 via-card to-card shadow-[0_16px_40px_-28px_hsl(var(--c-grape)/0.7)]";
+  "border-grape/30 ";
 const SUN_PANEL =
-  "border-sun/40 bg-gradient-to-br from-sun/14 via-card to-card shadow-[0_16px_40px_-28px_hsl(var(--c-sun)/0.8)]";
+  "border-sun/40 ";
 const TITLE =
-  "m-0 flex items-center gap-3 font-display text-[32px] leading-none";
+  "m-0 flex items-center gap-3 title-2";
 const BUBBLE =
   "flex h-10 w-10 shrink-0 items-center justify-center rounded-full";
 const NOTE = "m-0 text-sm text-muted-foreground";
@@ -136,7 +136,7 @@ function MoneyLine() {
   return (
     <Link
       to="/"
-      className="flex min-h-[72px] flex-wrap items-center justify-between gap-x-6 gap-y-1 rounded-[28px] border border-mint/35 bg-gradient-to-r from-mint/15 via-teal/8 to-sky/12 px-6 py-5 no-underline shadow-[0_16px_40px_-28px_hsl(var(--c-mint)/0.8)] transition-transform duration-300 hover:-translate-y-0.5 sm:px-12"
+      className="flex min-h-[72px] flex-wrap items-center justify-between gap-x-6 gap-y-1 glass rounded-2xl px-5 py-4 text-foreground no-underline hover:bg-fill/30"
     >
       <span className="flex items-center gap-3 text-sm text-muted-foreground">
         <span aria-hidden className={cn(BUBBLE, "bg-mint/20 text-mint")}>
@@ -181,7 +181,7 @@ export default function WeekPage() {
 
         {diet.isLoading && (
           <div
-            className="h-64 animate-pulse rounded-[28px] bg-gradient-to-br from-sky/15 via-grape/10 to-mint/15"
+            className="h-64 animate-pulse rounded-2xl "
             aria-label="Loading your week"
           />
         )}

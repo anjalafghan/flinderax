@@ -9,14 +9,12 @@ import {
   Wallet,
   type LucideIcon,
 } from "lucide-react";
+import { motion } from "motion/react";
+
 import { cn } from "@/utils/cn";
 import { ScrollFade } from "@/components/ui/scroll-fade";
-
-/** Tab styling: one ink look for every tab (the tablet tray and the phone tab bar). */
-const INK = { text: "text-foreground", hover: "hover:text-foreground", fill: "bg-foreground", glow: "" };
-const TAB_TONE: Record<string, { text: string; hover: string; fill: string; glow: string }> = {
-  "/": INK, "/money": INK, "/life": INK, "/joy": INK, "/week": INK,
-};
+import { ProgressiveBlur } from "@/components/magicui/progressive-blur";
+import { JoyMark } from "@/components/layout/JoyMark";
 
 interface Tab {
   to: string;
@@ -135,7 +133,10 @@ function subtabOn(t: SubTab, pathname: string): boolean {
     : t.prefixes.some((p) => under(pathname, p));
 }
 
-/** The open tab's pages as an underline bar. On a phone it scrolls sideways and keeps the current one in view. */
+/**
+ * Below lg, the open section's pages as a row of pills under the bar, the way Music and Photos
+ * switch views. It scrolls sideways on a phone and keeps the current one in view.
+ */
 export function SubTabs() {
   const { pathname } = useLocation();
   const tab = activeTab(pathname);
@@ -146,160 +147,142 @@ export function SubTabs() {
   }, [pathname]);
   if (!group) return null;
   return (
-    <nav aria-label={group.label} className="mt-6 lg:mt-0">
-      <div className="-mx-4 border-b border-border md:mx-0">
-        <ScrollFade
-          watch={pathname}
-          className="scroll-px-10 gap-6 px-4 py-0 md:gap-8 md:px-0"
-        >
-          {group.items.map((t) => {
-            const on = subtabOn(t, pathname);
-            return (
-              <Link
-                key={t.to}
-                ref={on ? current : undefined}
-                to={t.to}
-                viewTransition
-                aria-current={on ? "page" : undefined}
-                className={cn(
-                  "relative -mx-3 inline-flex min-h-11 shrink-0 items-center whitespace-nowrap px-3 text-sm no-underline transition-colors",
-                  "after:absolute after:inset-x-3 after:bottom-0 after:h-[3px] after:rounded-full after:bg-foreground after:transition-transform after:duration-300 after:origin-left",
-                  on
-                    ? "font-semibold text-foreground after:scale-x-100"
-                    : "text-muted-foreground after:scale-x-0 hover:text-foreground hover:after:scale-x-50",
-                )}
-              >
-                {t.label}
-              </Link>
-            );
-          })}
-        </ScrollFade>
-      </div>
-    </nav>
-  );
-}
-
-/** The joy leaf: two sage leaves, the wordmark's companion in the side rail. */
-function Leaf({ className }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 32 32" className={className} aria-hidden>
-      <path d="M16 27c0-9 4-15 11-18-1 9-5 15-11 18Z" fill="hsl(var(--sage))" />
-      <path d="M16 27c0-8-3-13-10-16 0 8 4 13 10 16Z" fill="hsl(var(--sage))" opacity=".55" />
-    </svg>
-  );
-}
-
-/** Wide screens: the main tabs as a left rail. It is fixed, and the app leaves room for it (App.tsx, lg:pl-60). */
-function SideRail({ current, inSettings }: { current: Tab | undefined; inSettings: boolean }) {
-  return (
-    <aside className="fixed inset-y-0 left-0 z-40 hidden w-60 flex-col gap-7 border-r border-border bg-[hsl(var(--background))] px-4 py-7 lg:flex">
-      <Link
-        to="/"
-        className="inline-flex min-h-11 items-center gap-2.5 px-2.5 no-underline"
-        aria-label="joy, today"
-      >
-        <Leaf className="h-8 w-8" />
-        <span className="wordmark text-[32px] leading-none">joy</span>
-      </Link>
-      <nav aria-label="Main" className="flex flex-col gap-1">
-        {TABS.map((t) => {
-          const on = current?.to === t.to;
+    <nav aria-label={group.label} className="mt-1 lg:hidden">
+      <ScrollFade watch={pathname} className="-mx-4 scroll-px-4 gap-2 px-4 py-1 md:mx-0 md:px-0">
+        {group.items.map((t) => {
+          const on = subtabOn(t, pathname);
           return (
             <Link
               key={t.to}
+              ref={on ? current : undefined}
               to={t.to}
               viewTransition
               aria-current={on ? "page" : undefined}
               className={cn(
-                "flex min-h-11 items-center gap-3 rounded-xl px-3.5 text-[15px] no-underline transition-colors",
-                on
-                  ? "bg-secondary font-semibold text-foreground"
-                  : "text-foreground/80 hover:bg-secondary/60 hover:text-foreground",
+                "inline-flex h-9 shrink-0 items-center whitespace-nowrap rounded-full px-4 text-[15px] no-underline transition-colors",
+                on ? "bg-foreground font-semibold text-background" : "bg-fill text-foreground hover:bg-fill/70",
               )}
             >
-              <t.icon className="h-5 w-5" strokeWidth={1.6} aria-hidden />
               {t.label}
             </Link>
           );
         })}
-      </nav>
-      <div className="mx-2.5 h-px bg-border" />
-      <Link
-        to="/account"
-        aria-current={inSettings ? "page" : undefined}
-        className={cn(
-          "mt-auto flex min-h-11 items-center gap-3 rounded-xl px-3.5 text-[15px] no-underline transition-colors",
-          inSettings
-            ? "bg-secondary font-semibold text-foreground"
-            : "text-foreground/80 hover:bg-secondary/60 hover:text-foreground",
-        )}
-      >
-        <Settings className="h-5 w-5" strokeWidth={1.6} aria-hidden />
-        Settings
+      </ScrollFade>
+    </nav>
+  );
+}
+
+/** A sidebar row: an icon, a label, a filled pill when it is the current place. */
+function RailLink({
+  to,
+  on,
+  icon: Icon,
+  children,
+  nested,
+}: {
+  to: string;
+  on: boolean;
+  icon?: LucideIcon;
+  children: string;
+  nested?: boolean;
+}) {
+  return (
+    <Link
+      to={to}
+      viewTransition
+      aria-current={on ? "page" : undefined}
+      className={cn(
+        "relative flex min-h-9 items-center gap-2.5 rounded-[8px] px-2.5 text-[15px] no-underline",
+        nested && "pl-[38px] text-[14px]",
+        on ? "font-semibold text-foreground" : "text-foreground/85 hover:bg-fill/60",
+      )}
+    >
+      {on && (
+        <motion.span
+          layoutId={nested ? "rail-sub" : "rail-main"}
+          transition={{ type: "spring", stiffness: 500, damping: 42 }}
+          className={cn("absolute inset-0 rounded-[8px]", nested ? "bg-fill" : "bg-fill")}
+          aria-hidden
+        />
+      )}
+      {Icon && <Icon className="relative h-[18px] w-[18px] text-tint" strokeWidth={1.9} aria-hidden />}
+      <span className="relative">{children}</span>
+    </Link>
+  );
+}
+
+/**
+ * Wide screens: a macOS sidebar. Each section lists its pages under it while it is open, so there is
+ * no second row of tabs. It is fixed, and the app leaves room for it (App.tsx, lg:pl-64).
+ */
+function Sidebar({ current, inSettings }: { current: Tab | undefined; inSettings: boolean }) {
+  const { pathname } = useLocation();
+  return (
+    <aside className="material fixed inset-y-0 left-0 z-40 hidden w-64 flex-col gap-6 px-3 py-6 [box-shadow:inset_-0.5px_0_0_hsl(var(--separator))] lg:flex">
+      <Link to="/" className="inline-flex items-center gap-2.5 px-2.5 no-underline" aria-label="joy, today">
+        <JoyMark className="h-8 w-8 rounded-[9px]" />
+        <span className="wordmark text-[22px] leading-none">joy</span>
       </Link>
+      <nav aria-label="Main" className="flex flex-col gap-0.5 overflow-y-auto">
+        {TABS.map((t) => {
+          const open = current?.to === t.to;
+          const group = SUBTABS[t.to];
+          const onSub = open && group ? group.items.find((i) => subtabOn(i, pathname)) : undefined;
+          return (
+            <div key={t.to} className="flex flex-col gap-0.5">
+              <RailLink to={t.to} on={open && !onSub} icon={t.icon}>
+                {t.label}
+              </RailLink>
+              {open && group && (
+                <div aria-label={group.label} role="navigation" className="mb-1.5 flex flex-col gap-0.5">
+                  {group.items.map((i) => (
+                    <RailLink key={i.to} to={i.to} on={onSub === i} nested>
+                      {i.label}
+                    </RailLink>
+                  ))}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </nav>
+      <div className="mt-auto">
+        <RailLink to="/account" on={inSettings} icon={Settings}>
+          Settings
+        </RailLink>
+      </div>
     </aside>
   );
 }
 
-/** Top bar: wordmark, the main tabs in one tray on tablets, and Settings. From lg up the side rail takes the tabs, wordmark and Settings, and only the page's own tabs stay here. */
+/**
+ * The top of every signed-in page. From lg up the sidebar carries everything; below it a slim bar
+ * has the mark and Settings, and the open section's pages sit under it as pills.
+ */
 export function Header() {
   const { pathname } = useLocation();
   const current = activeTab(pathname);
   const inSettings = pathname === "/account";
 
   return (
-    <header className="relative z-30 mx-auto w-full max-w-[1120px] px-4 pt-5 md:px-7 md:pt-7">
-      <SideRail current={current} inSettings={inSettings} />
-      <div className="flex items-center justify-between gap-4 lg:hidden">
-        <Link
-          to="/"
-          className="inline-flex min-h-11 min-w-11 items-center gap-2 no-underline"
-          aria-label="joy, today"
-        >
-          <Leaf className="h-7 w-7" />
-          <span className="wordmark text-[32px] leading-none">joy</span>
+    <header className="relative z-30 mx-auto w-full max-w-[1040px] px-4 pt-[max(0.75rem,env(safe-area-inset-top))] md:px-8 lg:pt-6">
+      <Sidebar current={current} inSettings={inSettings} />
+      <div className="flex h-11 items-center justify-between lg:hidden">
+        <Link to="/" className="inline-flex min-h-11 items-center gap-2 no-underline" aria-label="joy, today">
+          <JoyMark className="h-7 w-7 rounded-[8px]" />
+          <span className="wordmark text-[20px] leading-none">joy</span>
         </Link>
-
-        <nav
-          aria-label="Main"
-          className="hidden items-center gap-0.5 rounded-full border border-border bg-card/80 p-1 backdrop-blur md:flex"
-        >
-          {TABS.map((t) => {
-            const on = current?.to === t.to;
-            return (
-              <Link
-                key={t.to}
-                to={t.to}
-                viewTransition
-                aria-current={on ? "page" : undefined}
-                className={cn(
-                  "inline-flex h-9 items-center rounded-full px-4 text-sm no-underline transition-all duration-300",
-                  on
-                    ? cn(TAB_TONE[t.to]?.fill, "font-medium text-background")
-                    : cn("text-muted-foreground hover:bg-brand-tint", TAB_TONE[t.to]?.hover),
-                )}
-              >
-                {t.label}
-              </Link>
-            );
-          })}
-        </nav>
-
         <Link
           to="/account"
           title="Settings"
           aria-label="Settings"
           aria-current={inSettings ? "page" : undefined}
           className={cn(
-            "group inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-border bg-card/70 text-foreground no-underline backdrop-blur transition-colors hover:bg-secondary",
-            inSettings && "border-transparent bg-foreground text-background",
+            "inline-flex h-11 w-11 items-center justify-center rounded-full text-tint no-underline hover:bg-fill",
+            inSettings && "bg-fill",
           )}
         >
-          <Settings
-            className="h-[18px] w-[18px] transition-transform duration-500 group-hover:rotate-90"
-            strokeWidth={1.5}
-            aria-hidden
-          />
+          <Settings className="h-[22px] w-[22px]" strokeWidth={1.8} aria-hidden />
         </Link>
       </div>
       <SubTabs />
@@ -307,49 +290,51 @@ export function Header() {
   );
 }
 
-/** Phone bottom tab bar. Hidden from md up, where the top nav takes over. */
+/** Phones and tablets: a floating tab bar at the bottom, over a progressive blur of the page. */
 export function TabBar() {
   const { pathname } = useLocation();
   const current = activeTab(pathname);
   return (
-    <nav
-      aria-label="Main"
-      className="fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-40 md:hidden"
-    >
-      <ul className="mx-auto grid max-w-md grid-cols-5 rounded-full border border-border bg-card/95 p-1 shadow-[0_12px_32px_-14px_hsl(var(--foreground)/.35)] backdrop-blur">
-        {TABS.map((t) => {
-          const active = current?.to === t.to;
-          return (
-            <li key={t.to}>
-              <Link
-                to={t.to}
-                viewTransition
-                aria-current={active ? "page" : undefined}
-                className={cn(
-                  "flex min-h-[52px] flex-col items-center justify-center gap-0.5 text-[11px] no-underline transition-colors",
-                  active
-                    ? cn("font-semibold", TAB_TONE[t.to]?.text)
-                    : "text-muted-foreground hover:text-foreground",
-                )}
-              >
-                <span
+    <>
+      <ProgressiveBlur
+        position="bottom"
+        height="7rem"
+        className="pointer-events-none fixed inset-x-0 bottom-0 z-30 lg:hidden"
+      />
+      <nav
+        aria-label="Main"
+        className="fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-40 lg:hidden"
+      >
+        <ul className="material mx-auto grid max-w-md grid-cols-5 rounded-full p-1 shadow-[0_8px_30px_-10px_rgb(0_0_0/0.3)]">
+          {TABS.map((t) => {
+            const active = current?.to === t.to;
+            return (
+              <li key={t.to}>
+                <Link
+                  to={t.to}
+                  viewTransition
+                  aria-current={active ? "page" : undefined}
                   className={cn(
-                    "flex h-7 w-12 items-center justify-center rounded-full transition-all duration-300",
-                    active ? cn(TAB_TONE[t.to]?.fill, TAB_TONE[t.to]?.glow, "scale-110 text-background") : TAB_TONE[t.to]?.text,
+                    "relative flex min-h-[54px] flex-col items-center justify-center gap-0.5 rounded-full text-[11px] font-medium no-underline",
+                    active ? "text-tint" : "text-foreground/70 hover:text-foreground",
                   )}
                 >
-                  <t.icon
-                    className="h-5 w-5"
-                    strokeWidth={active ? 2 : 1.5}
-                    aria-hidden
-                  />
-                </span>
-                <span>{t.label}</span>
-              </Link>
-            </li>
-          );
-        })}
-      </ul>
-    </nav>
+                  {active && (
+                    <motion.span
+                      layoutId="tabbar-thumb"
+                      transition={{ type: "spring", stiffness: 500, damping: 40 }}
+                      className="absolute inset-0 rounded-full bg-fill"
+                      aria-hidden
+                    />
+                  )}
+                  <t.icon className="relative h-[22px] w-[22px]" strokeWidth={active ? 2.2 : 1.8} aria-hidden />
+                  <span className="relative">{t.label}</span>
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      </nav>
+    </>
   );
 }

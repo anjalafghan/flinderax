@@ -28,7 +28,7 @@ export default function PeoplePage() {
 
         {people.isLoading && (
           <div
-            className="h-48 animate-pulse rounded-[28px] bg-muted/40"
+            className="h-48 animate-pulse rounded-2xl bg-muted/40"
             aria-label="Loading your circle"
           />
         )}

@@ -12,7 +12,7 @@ import {
   Settings,
   X,
 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/toast";
 
 import api from "@/services/api";
 import { Button } from "@/components/ui/button";
@@ -191,14 +191,6 @@ export default function CardDetailsPage() {
           {/* Left Column: Card Visual & Actions */}
           <div className="flex flex-col gap-4">
             <div className="relative flex justify-center transition-all md:p-6">
-              {/* A soft glow in the card's own colours */}
-              <div
-                aria-hidden
-                className="pointer-events-none absolute inset-x-[10%] inset-y-[15%] rounded-full opacity-50 blur-3xl"
-                style={{
-                  background: `linear-gradient(110deg, rgb(${card.card_primary_color.join(",")}), rgb(${card.card_secondary_color.join(",")}))`,
-                }}
-              />
               <CreditCard
                 id={card.card_id}
                 name={card.card_name}

@@ -11,7 +11,7 @@ import { MemoryRouter } from "react-router-dom";
 
 type ToastOptions = { action?: { label: string; onClick: () => void } };
 const toasts: { text: string; options?: ToastOptions }[] = [];
-mock.module("sonner", () => ({
+mock.module("@/components/ui/toast", () => ({
   toast: {
     success: (text: string, options?: ToastOptions) =>
       toasts.push({ text, options }),

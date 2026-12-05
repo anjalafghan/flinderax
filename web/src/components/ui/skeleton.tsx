@@ -2,7 +2,7 @@ import { cn } from "@/utils/cn";
 
 /** The section-tinted shimmer: a wash of the tab's colour with a brighter band sweeping across. */
 const SHIMMER =
-  "rounded-2xl [animation:shimmer_1.6s_linear_infinite] [background-color:hsl(var(--brand-tint))] [background-image:linear-gradient(100deg,transparent_25%,hsl(var(--brand)/0.16)_45%,hsl(var(--brand-2)/0.16)_55%,transparent_75%)] [background-size:200%_100%]";
+  "rounded-2xl animate-pulse bg-muted";
 
 /**
  * A shimmering block in the section's colour. Give it a `label` when it stands in for a whole card,
@@ -55,8 +55,8 @@ export function PageSkeleton() {
       <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-5 px-4 py-8 md:px-6 md:py-12">
         <Skeleton className="h-12 w-48 rounded-xl" />
         <Skeleton className="h-4 w-2/3 max-w-md rounded-full" />
-        <Skeleton className="h-52 w-full rounded-[28px]" />
-        <Skeleton className="h-28 w-full rounded-[18px]" />
+        <Skeleton className="h-52 w-full rounded-2xl" />
+        <Skeleton className="h-28 w-full rounded-xl" />
         <span className="sr-only">Loading…</span>
       </div>
     </div>

@@ -27,18 +27,18 @@
   & {
     /* Palette comes from the app's warm-minimalism tokens (src/index.css), so Dates follows
      light and dark mode through the same .dark class. Ink is the accent. */
-    --paper: hsl(var(--background));
-    --paper-2: hsl(var(--chip));
+    --paper: hsl(var(--canvas));
+    --paper-2: hsl(var(--fill));
     --slip: hsl(var(--card));
     --ink: hsl(var(--foreground));
     --ink-soft: hsl(var(--muted-foreground));
-    --rule: hsl(var(--border));
-    --stamp: hsl(var(--foreground));
-    --stamp-2: hsl(var(--foreground));
-    --stamp-ink: hsl(var(--background));
-    --stamp-tint: hsl(var(--chip));
-    --stamp-gradient: linear-gradient(hsl(var(--foreground)), hsl(var(--foreground)));
-    --party-gradient: linear-gradient(hsl(var(--foreground)), hsl(var(--foreground)));
+    --rule: hsl(var(--separator));
+    --stamp: hsl(var(--tint));
+    --stamp-2: hsl(var(--tint));
+    --stamp-ink: hsl(var(--primary-foreground));
+    --stamp-tint: hsl(var(--fill));
+    --stamp-gradient: linear-gradient(hsl(var(--tint)), hsl(var(--tint)));
+    --party-gradient: linear-gradient(hsl(var(--tint)), hsl(var(--tint)));
     --glow: transparent;
     /* category tints, softened toward the oat paper so they sit quietly on it */
     --tint-home: color-mix(in srgb, #f6e2b8 70%, hsl(var(--background)));
@@ -48,9 +48,9 @@
     --tint-travel: color-mix(in srgb, #cbdcec 70%, hsl(var(--background)));
     --shadow-slip: none;
 
-    /* Newsreader (display), Figtree (UI), Caveat (the handwritten accent) */
-    --font-display: "Newsreader", Georgia, serif;
-    --font-ui: "Figtree", system-ui, sans-serif;
+    /* The system faces, as in the rest of the app. */
+    --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, system-ui, sans-serif;
+    --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, system-ui, sans-serif;
     /* One type system: the handwritten accent is the app's own display face, in italics. */
     --font-hand: var(--font-display);
 
@@ -264,17 +264,17 @@
   .btn {
     -webkit-appearance: none;
     appearance: none;
-    min-height: 48px;
-    padding: 0 22px;
+    min-height: 44px;
+    padding: 0 20px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     gap: 8px;
-    font: 600 var(--step-0)/1 var(--font-ui);
-    letter-spacing: 0.01em;
-    color: var(--ink);
-    background: transparent;
-    border: 1.5px solid var(--ink);
+    font: 600 15px/1 var(--font-ui);
+    letter-spacing: -0.01em;
+    color: hsl(var(--tint));
+    background: hsl(var(--fill));
+    border: 0;
     border-radius: 999px;
     text-decoration: none;
     cursor: pointer;
@@ -285,22 +285,16 @@
     -webkit-tap-highlight-color: transparent;
   }
   .btn:active {
-    transform: scale(0.97);
+    opacity: 0.6;
   }
   .btn-stamp {
     background: var(--stamp-gradient);
     border-color: transparent;
     color: var(--stamp-ink);
-    box-shadow: 0 6px 18px -8px hsl(var(--brand) / 0.7);
-  }
-  .btn-stamp:hover {
-    box-shadow: 0 10px 24px -8px hsl(var(--brand) / 0.8);
   }
   .btn-quiet {
-    border-color: transparent;
-    color: var(--ink-soft);
-    text-decoration: underline;
-    text-decoration-color: var(--rule);
+    background: transparent;
+    color: hsl(var(--tint));
   }
   .btn[disabled],
   .btn.htmx-request {

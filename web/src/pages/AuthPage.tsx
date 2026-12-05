@@ -1,79 +1,31 @@
 import { loginToKeep } from "@/session";
 import { useMutation } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
-import { lazy, Suspense, useState } from "react";
-import { Eye, EyeOff, Heart, Wallet } from "lucide-react";
-import { toast } from "sonner";
+import { useState } from "react";
+import { Eye, EyeOff } from "lucide-react";
+import { motion, useReducedMotion } from "motion/react";
 
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { toast } from "@/components/ui/toast";
+import { Button } from "@/components/ui/button";
 import { ModeToggle } from "@/components/ui/mode-toggle";
+import { JoyMark } from "@/components/layout/JoyMark";
 import api from "@/services/api";
 import { useAuth } from "@/context/AuthContext";
-import { useSection } from "@/theme/useSection";
-import GradientText from "@/components/bits/GradientText";
-import ShinyText from "@/components/bits/ShinyText";
-import SpotlightCard from "@/components/bits/SpotlightCard";
-import StarBorder from "@/components/bits/StarBorder";
+import { cn } from "@/utils/cn";
 
-// The front door gets one WebGL hero, in its own chunk so the form paints first.
-const Grainient = lazy(() => import("@/components/bits/Grainient"));
+/** A field that is a row in an inset group: no box of its own, the group draws the shape. */
+const ROW_INPUT =
+  "block h-[50px] w-full border-0 bg-transparent px-4 text-[17px] text-foreground placeholder:text-muted-foreground/70 focus:outline-none focus-visible:outline-none";
 
-/** No hero on phones that ask for less data, or when WebGL is missing. */
-function wantsHero(): boolean {
-  if (typeof window === "undefined") return false;
-  const nav = navigator as Navigator & { connection?: { saveData?: boolean } };
-  if (nav.connection?.saveData) return false;
-  try {
-    return !!document.createElement("canvas").getContext("webgl2");
-  } catch {
-    return false;
-  }
-}
-
-// Warm rainbow: marigold, coral, rose, grape, back to sky.
-const HERO_LIGHT = ["#c9bfae", "#ff9a7a", "#ff7aa8", "#b79cff", "#8fd3ff"];
-const HERO_DARK = ["#8a8073", "#8a8073", "#8a8073", "#8a8073", "#8a8073"];
-const WORDMARK = ["#8a8073", "#8a8073", "#8a8073", "#8a8073", "#8a8073", "#8a8073"];
-
-const TAB_TRIGGER =
-  "rounded-full data-[state=active]:bg-brand-gradient data-[state=active]:text-brand-fg data-[state=active]:shadow-[0_8px_20px_-10px_hsl(var(--brand)/0.8)]";
-
-/** The submit button: a section-gradient pill with a star running round its edge. */
-function SubmitButton({
-  disabled,
-  children,
-}: {
-  disabled: boolean;
-  children: React.ReactNode;
-}) {
+/** One labelled row of the sign-in group. The label is visible for everyone, not just a placeholder. */
+function Row({ id, label, children }: { id: string; label: string; children: React.ReactNode }) {
   return (
-    <StarBorder
-      as="button"
-      type="submit"
-      disabled={disabled}
-      className="h-12 w-full text-base font-semibold"
-      radius={24}
-      thickness={1.5}
-      color="#fff7d6"
-      glow={0.8}
-      sparkle
-      duration={5}
-      backgroundColor="linear-gradient(110deg, hsl(var(--brand)) 0%, hsl(var(--brand-2)) 100%)"
-      textColor="hsl(var(--brand-fg))"
-      borderColor="hsl(var(--brand) / 0.35)"
-    >
-      {children}
-    </StarBorder>
+    <div className="relative grid grid-cols-[7.5rem_1fr] items-center pl-4 [&+&]:shadow-[inset_16px_0.5px_0_hsl(var(--card)),inset_0_0.5px_0_hsl(var(--separator))]">
+      <label htmlFor={id} className="text-[17px] text-foreground">
+        {label}
+      </label>
+      <div className="-ml-4">{children}</div>
+    </div>
   );
 }
 
@@ -86,19 +38,19 @@ function PasswordInput({
   shown,
   onToggle,
   ...props
-}: React.ComponentProps<typeof Input> & {
+}: React.InputHTMLAttributes<HTMLInputElement> & {
   shown: boolean;
   onToggle: () => void;
 }) {
   return (
     <div className="relative">
-      <Input {...props} type={shown ? "text" : "password"} className="pr-12" />
+      <input {...props} type={shown ? "text" : "password"} className={cn(ROW_INPUT, "pr-12")} />
       <button
         type="button"
         onClick={onToggle}
         aria-label={shown ? "Hide password" : "Show password"}
         aria-pressed={shown}
-        className="absolute right-1 top-1/2 inline-flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="absolute right-1 top-1/2 inline-flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground hover:text-foreground"
       >
         {shown ? (
           <EyeOff className="h-4 w-4" aria-hidden />
@@ -124,9 +76,7 @@ export default function AuthPage() {
   const [regCode, setRegCode] = useState("");
 
   const [showPass, setShowPass] = useState(false);
-  const [tab, setTab] = useState("login");
-  const [hero] = useState(wantsHero);
-  const { dark } = useSection();
+  const [tab, setTab] = useState<"login" | "register">("login");
 
   const signIn = async (user: string, pass: string) => {
     const res = await api.post<{
@@ -151,7 +101,7 @@ export default function AuthPage() {
 
   const loginMutation = useMutation({
     mutationFn: () => signIn(loginUser, loginPass),
-    onSuccess: (data) => finishSignIn(data, "Welcome back!"),
+    onSuccess: (data) => finishSignIn(data, "Welcome back"),
     onError: (error) => {
       toast.error(
         errorMessage(error, "Login failed. Please check your credentials."),
@@ -192,7 +142,7 @@ export default function AuthPage() {
   const handleLogin = (e: React.FormEvent) => {
     e.preventDefault();
     if (!loginUser || !loginPass) {
-      toast.error("Please fill in all fields");
+      toast.error("Enter your username and password.");
       return;
     }
     loginMutation.mutate();
@@ -201,214 +151,125 @@ export default function AuthPage() {
   const handleRegister = (e: React.FormEvent) => {
     e.preventDefault();
     if (!regUser || !regPass) {
-      toast.error("Please fill in all fields");
+      toast.error("Choose a username and a password.");
       return;
     }
     registerMutation.mutate();
   };
 
+  const still = useReducedMotion();
+  const login_ = tab === "login";
+  const busy = login_ ? loginMutation.isPending : registerMutation.isPending;
+
   return (
-    <div className="relative isolate flex min-h-screen items-center justify-center overflow-hidden p-4 text-foreground">
-      {hero && (
-        <div
-          aria-hidden
-          className="pointer-events-none absolute inset-0 -z-10 opacity-70 [mask-image:radial-gradient(120%_80%_at_50%_30%,black_35%,transparent_85%)] dark:opacity-60"
-        >
-          <Suspense fallback={null}>
-            <Grainient
-              colors={dark ? HERO_DARK : HERO_LIGHT}
-              lightMode={!dark}
-              type="radial"
-              bands={2}
-              speed={0.5}
-              flow={1}
-              grainAmount={0.06}
-              intro
-              dpr={1}
-            />
-          </Suspense>
-        </div>
-      )}
-      <div className="absolute top-4 right-4">
+    <div className="relative flex min-h-[100dvh] flex-col items-center justify-center px-4 py-12 text-foreground">
+      <div className="absolute right-4 top-[max(1rem,env(safe-area-inset-top))]">
         <ModeToggle />
       </div>
-      <div className="w-full max-w-md">
-        <div className="mb-10 space-y-3 text-center">
-          <p className="eyebrow">a quiet ledger</p>
-          <h1 className="font-display text-[88px] leading-none sm:text-[112px]">
-            <GradientText
-              colors={WORDMARK}
-              animationSpeed={10}
-              variant="flow"
-              glow={0.35}
-            >
-              joy
-            </GradientText>
-          </h1>
-          <h2 className="font-display text-3xl leading-tight">
-            <ShinyText
-              color={dark ? "#f5e9ff" : "#3b1d4a"}
-              shineColor={dark ? "#c9bfae" : "#8a8073"}
-              speed={3.2}
-              delay={1.2}
-            >
-              Your money and your dates, in one place.
-            </ShinyText>
-          </h2>
-          <ul
-            aria-label="What joy holds"
-            className="m-0 flex list-none justify-center gap-2 p-0 pt-1"
-          >
-            <li className="pill pill-mint">
-              <Wallet className="h-3.5 w-3.5" aria-hidden />
-              money
-            </li>
-            <li className="pill pill-rose">
-              <Heart className="h-3.5 w-3.5" aria-hidden />
-              dates
-            </li>
-          </ul>
+      <motion.div
+        initial={still ? false : { opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
+        className="w-full max-w-[380px]"
+      >
+        <div className="mb-8 flex flex-col items-center text-center">
+          <JoyMark className="h-[72px] w-[72px] rounded-xl" />
+          <h1 className="large-title mt-5">{login_ ? "Sign in to joy" : "Create your account"}</h1>
+          <p className="mt-2 max-w-[30ch] text-[17px] leading-[22px] text-muted-foreground">
+            {login_
+              ? "Your money and your dates, in one place."
+              : "Your money and your dates, ready in a minute. You need a sign-up code from whoever runs joy."}
+          </p>
         </div>
 
-        <SpotlightCard
-          theme={dark ? "dark" : "light"}
-          spotlightColor={dark ? "#c9bfae" : "#8a8073"}
-          intensity={dark ? 0.18 : 0.22}
-          spotlightSize={320}
-          ambient
-          className="!rounded-[2rem] !p-2 backdrop-blur-xl"
-          style={
-            {
-              "--spotlight-card-surface": dark
-                ? "hsl(var(--card) / 0.78)"
-                : "hsl(var(--card) / 0.82)",
-              "--spotlight-card-border": "hsl(var(--brand) / 0.28)",
-              "--spotlight-card-shadow":
-                "0 24px 60px -28px hsl(var(--brand) / 0.55)",
-            } as React.CSSProperties
-          }
-        >
-          <Tabs
-            defaultValue="login"
-            value={tab}
-            onValueChange={setTab}
-            className="w-full"
+        {login_ ? (
+          <form onSubmit={handleLogin} className="flex flex-col gap-5">
+            <div className="glass overflow-hidden rounded-2xl">
+              <Row id="username" label="Username">
+                <input
+                  id="username"
+                  className={ROW_INPUT}
+                  autoComplete="username"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  placeholder="Required"
+                  value={loginUser}
+                  onChange={(e) => setLoginUser(e.target.value)}
+                />
+              </Row>
+              <Row id="password" label="Password">
+                <PasswordInput
+                  id="password"
+                  autoComplete="current-password"
+                  placeholder="Required"
+                  value={loginPass}
+                  onChange={(e) => setLoginPass(e.target.value)}
+                  shown={showPass}
+                  onToggle={() => setShowPass((v) => !v)}
+                />
+              </Row>
+            </div>
+            <Button type="submit" size="lg" disabled={busy} className="w-full">
+              {loginMutation.isPending ? "Signing in…" : "Sign in"}
+            </Button>
+          </form>
+        ) : (
+          <form onSubmit={handleRegister} className="flex flex-col gap-5">
+            <div className="glass overflow-hidden rounded-2xl">
+              <Row id="reg-username" label="Username">
+                <input
+                  id="reg-username"
+                  className={ROW_INPUT}
+                  autoComplete="username"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  placeholder="Choose one"
+                  value={regUser}
+                  onChange={(e) => setRegUser(e.target.value)}
+                />
+              </Row>
+              <Row id="reg-code" label="Sign-up code">
+                <input
+                  id="reg-code"
+                  className={ROW_INPUT}
+                  autoComplete="off"
+                  autoCapitalize="none"
+                  placeholder="Required"
+                  value={regCode}
+                  onChange={(e) => setRegCode(e.target.value)}
+                />
+              </Row>
+              <Row id="reg-password" label="Password">
+                <PasswordInput
+                  id="reg-password"
+                  autoComplete="new-password"
+                  placeholder="Create one"
+                  value={regPass}
+                  onChange={(e) => setRegPass(e.target.value)}
+                  shown={showPass}
+                  onToggle={() => setShowPass((v) => !v)}
+                />
+              </Row>
+            </div>
+            <Button type="submit" size="lg" disabled={busy} className="w-full">
+              {registerMutation.isPending ? "Creating your account…" : "Create account"}
+            </Button>
+          </form>
+        )}
+
+        <p className="mt-6 text-center text-[15px] text-muted-foreground">
+          {login_ ? "New to joy? " : "Already have an account? "}
+          <button
+            type="button"
+            onClick={() => setTab(login_ ? "register" : "login")}
+            className="font-medium text-tint hover:underline"
           >
-            <TabsList className="grid w-full grid-cols-2 mb-2 p-1 bg-brand-tint rounded-full h-12">
-              <TabsTrigger value="login" className={TAB_TRIGGER}>
-                Login
-              </TabsTrigger>
-              <TabsTrigger value="register" className={TAB_TRIGGER}>
-                Register
-              </TabsTrigger>
-            </TabsList>
-
-            <TabsContent value="login" className="mt-0">
-              <Card className="border-0 bg-transparent shadow-none backdrop-blur-none">
-                <CardHeader className="pb-4">
-                  <CardTitle className="brand-text text-[24px]">
-                    Welcome Back
-                  </CardTitle>
-                  <CardDescription>
-                    Sign in to pick up where you left off.
-                  </CardDescription>
-                </CardHeader>
-                <form onSubmit={handleLogin}>
-                  <CardContent className="space-y-5 pt-0 md:pt-0">
-                    <div className="field">
-                      <Label htmlFor="username">Username</Label>
-                      <Input
-                        id="username"
-                        autoComplete="username"
-                        autoCapitalize="none"
-                        autoCorrect="off"
-                        placeholder="e.g. johndoe"
-                        value={loginUser}
-                        onChange={(e) => setLoginUser(e.target.value)}
-                      />
-                    </div>
-                    <div className="field">
-                      <Label htmlFor="password">Password</Label>
-                      <PasswordInput
-                        id="password"
-                        autoComplete="current-password"
-                        placeholder="••••••••"
-                        value={loginPass}
-                        onChange={(e) => setLoginPass(e.target.value)}
-                        shown={showPass}
-                        onToggle={() => setShowPass((v) => !v)}
-                      />
-                    </div>
-                  </CardContent>
-                  <CardFooter>
-                    <SubmitButton disabled={loginMutation.isPending}>
-                      {loginMutation.isPending ? "Logging in..." : "Login"}
-                    </SubmitButton>
-                  </CardFooter>
-                </form>
-              </Card>
-            </TabsContent>
-
-            <TabsContent value="register" className="mt-0">
-              <Card className="border-0 bg-transparent shadow-none backdrop-blur-none">
-                <CardHeader className="pb-4">
-                  <CardTitle className="brand-text text-[24px]">
-                    Create Account
-                  </CardTitle>
-                  <CardDescription>
-                    Your money and your dates, ready in a minute.
-                  </CardDescription>
-                </CardHeader>
-                <form onSubmit={handleRegister}>
-                  <CardContent className="space-y-5 pt-0 md:pt-0">
-                    <div className="field">
-                      <Label htmlFor="reg-username">Username</Label>
-                      <Input
-                        id="reg-username"
-                        autoComplete="username"
-                        autoCapitalize="none"
-                        autoCorrect="off"
-                        placeholder="Choose a username"
-                        value={regUser}
-                        onChange={(e) => setRegUser(e.target.value)}
-                      />
-                    </div>
-                    <div className="field">
-                      <Label htmlFor="reg-code">Sign-up code</Label>
-                      <Input
-                        id="reg-code"
-                        autoComplete="off"
-                        placeholder="From the person who runs joy"
-                        value={regCode}
-                        onChange={(e) => setRegCode(e.target.value)}
-                      />
-                    </div>
-                    <div className="field">
-                      <Label htmlFor="reg-password">Password</Label>
-                      <PasswordInput
-                        id="reg-password"
-                        autoComplete="new-password"
-                        placeholder="Create a password"
-                        value={regPass}
-                        onChange={(e) => setRegPass(e.target.value)}
-                        shown={showPass}
-                        onToggle={() => setShowPass((v) => !v)}
-                      />
-                    </div>
-                  </CardContent>
-                  <CardFooter>
-                    <SubmitButton disabled={registerMutation.isPending}>
-                      {registerMutation.isPending
-                        ? "Creating your account..."
-                        : "Create account"}
-                    </SubmitButton>
-                  </CardFooter>
-                </form>
-              </Card>
-            </TabsContent>
-          </Tabs>
-        </SpotlightCard>
-      </div>
+            {login_ ? "Create an account" : "Sign in"}
+          </button>
+        </p>
+      </motion.div>
     </div>
   );
 }

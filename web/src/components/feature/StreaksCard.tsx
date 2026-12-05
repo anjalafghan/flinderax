@@ -9,7 +9,7 @@ import {
 } from "lucide-react";
 
 import { useStreaks, type Streak } from "@/services/streaks";
-import { celebrate } from "@/utils/motion";
+import { success } from "@/utils/motion";
 import {
   milestoneFor,
   milestoneKey,
@@ -22,13 +22,10 @@ import { cn } from "@/utils/cn";
 import { RewardChips } from "@/components/feature/RewardChips";
 import { useRewards } from "@/services/rewards";
 import { forStreak } from "@/utils/rewards";
-import ShinyText from "@/components/bits/ShinyText";
-import { useTheme } from "@/context/ThemeContext";
 import { storageGet, storageSet } from "@/utils/storage";
 
 /**
- * Each run has its own colour: keeping up is fire, saving mint, showing up sky, dates rose.
- * `ink` is the headline colour (deep on paper, bright at night) and `shine` the glint that runs over it.
+ * Each run has its own system colour, on its icon: keeping up orange, saving green, showing up blue, dates pink.
  */
 const META: Record<
   StreakKind,
@@ -36,37 +33,27 @@ const META: Record<
     title: string;
     icon: LucideIcon;
     c: string;
-    ink: [string, string];
-    shine: string;
   }
 > = {
   logging: {
     title: "Keeping up",
     icon: Flame,
     c: "coral",
-    ink: ["#c2410c", "#ffb37a"],
-    shine: "#c9bfae",
   },
   saved: {
     title: "Saving",
     icon: PiggyBank,
     c: "mint",
-    ink: ["#047857", "#6ee7b7"],
-    shine: "#d1fae5",
   },
   dates: {
     title: "Dates",
     icon: Heart,
     c: "rose",
-    ink: ["#8a8073", "#c9bfae"],
-    shine: "#ffe4e6",
   },
   activity: {
     title: "Showing up",
     icon: Upload,
     c: "sky",
-    ink: ["#8a8073", "#c9bfae"],
-    shine: "#e0f2fe",
   },
 };
 
@@ -80,62 +67,32 @@ function remember(key: string): void {
 }
 
 function Tile({ kind, streak }: { kind: StreakKind; streak: Streak }) {
-  const { title, icon: Icon, c, ink, shine } = META[kind];
+  const { title, icon: Icon, c } = META[kind];
   const alive = streak.current > 0;
   const { data: rewards } = useRewards();
-  const { theme } = useTheme();
-  const fire = alive && kind === "logging";
   return (
-    <li
-      className={cn(
-        "relative flex min-w-0 flex-col gap-2 overflow-hidden rounded-[18px] border px-4 py-4",
-        !alive && "border-dashed",
-      )}
-      style={{
-        borderColor: `hsl(var(--c-${c}) / ${alive ? 0.45 : 0.3})`,
-        background: fire
-          ? "linear-gradient(160deg, hsl(var(--c-sun) / 0.22), hsl(var(--c-coral) / 0.16) 45%, hsl(var(--c-rose) / 0.12))"
-          : `linear-gradient(160deg, hsl(var(--c-${c}) / ${alive ? 0.16 : 0.06}), transparent 70%)`,
-        boxShadow: alive
-          ? `0 14px 30px -20px hsl(var(--c-${c}))`
-          : undefined,
-      }}
-    >
+    <li className="relative flex min-w-0 flex-col gap-2 rounded-xl bg-raised px-4 py-4">
       <div className="flex items-center gap-2 text-[13px] font-medium text-muted-foreground">
         <span
           aria-hidden
           className={cn(
-            "inline-flex h-7 w-7 items-center justify-center rounded-full",
-            alive ? "text-background" : "",
+            "inline-flex h-7 w-7 items-center justify-center rounded-[8px]",
+            alive ? "text-white" : "",
           )}
           style={{
-            background: alive
-              ? fire
-                ? "linear-gradient(160deg, hsl(var(--c-sun)), hsl(var(--c-coral)) 55%, hsl(var(--c-rose)))"
-                : `hsl(var(--c-${c}))`
-              : `hsl(var(--c-${c}) / 0.15)`,
+            background: alive ? `hsl(var(--c-${c}))` : `hsl(var(--c-${c}) / 0.15)`,
             color: alive ? undefined : `hsl(var(--c-${c}))`,
           }}
         >
           <Icon
-            className={cn("h-4 w-4", alive && "streak-flame")}
+            className="h-4 w-4"
             strokeWidth={1.8}
           />
         </span>
         {title}
       </div>
-      <p className="m-0 font-display text-[26px] leading-none">
-        {alive ? (
-          <ShinyText
-            text={streakHeadline(kind, streak)}
-            color={ink[theme === "dark" ? 1 : 0]}
-            shineColor={shine}
-            speed={3}
-            delay={1.5}
-          />
-        ) : (
-          streakHeadline(kind, streak)
-        )}
+      <p className="m-0 font-rounded text-[24px] leading-none">
+        {streakHeadline(kind, streak)}
       </p>
       <p className="m-0 text-[13px] leading-snug text-muted-foreground">
         {streakLine(kind, streak)}
@@ -169,7 +126,7 @@ export function StreaksCard() {
       const key = milestoneKey(kind, n);
       if (seen(key)) continue;
       remember(key);
-      void celebrate("burst");
+      success();
       break;
     }
   }, [data]);
@@ -191,7 +148,7 @@ export function StreaksCard() {
           strokeWidth={1.6}
           aria-hidden
         />
-        <h2 className="brand-text m-0 font-display text-[32px] leading-none">
+        <h2 className="brand-text m-0 title-2">
           Your streaks
         </h2>
       </div>

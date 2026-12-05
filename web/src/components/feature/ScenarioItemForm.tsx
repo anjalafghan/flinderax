@@ -53,7 +53,7 @@ export function ScenarioItemForm({
         borderColor: invalid
           ? undefined
           : `hsl(var(${KIND_COLOR[draft.kind]}) / 0.4)`,
-        background: `linear-gradient(150deg, hsl(var(${KIND_COLOR[draft.kind]}) / 0.12), transparent 55%), hsl(var(--card))`,
+        background: "hsl(var(--card))",
       }}
     >
       <span

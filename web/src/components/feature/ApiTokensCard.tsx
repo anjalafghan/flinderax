@@ -33,7 +33,7 @@ type Audit = {
 
 const date = (value: number | null) =>
   value ? new Date(value * 1000).toLocaleString() : "Never";
-const CARD = "rounded-[28px] border border-border bg-card p-6 stack";
+const CARD = "glass rounded-2xl p-6 stack";
 
 function fetchTokensAndAudit() {
   return Promise.all([

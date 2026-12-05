@@ -22,7 +22,7 @@ export function Avatar({
         status ? STATUS_RING[status] : "ring-border",
       )}
       style={{
-        background: `linear-gradient(140deg, hsl(var(--c-${hue}) / 0.28), hsl(var(--c-${hue}) / 0.12))`,
+        background: `hsl(var(--c-${hue}) / 0.18)`,
         color: `color-mix(in srgb, hsl(var(--c-${hue})) 62%, hsl(var(--foreground)))`,
       }}
     >

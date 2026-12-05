@@ -4,8 +4,6 @@
 // fieldset whose legend names the group), drawn as Joy's pen-circle by the CSS.
 import { useEffect, useRef } from "react";
 import { Link } from "react-router-dom";
-import StarBorder from "@/components/bits/StarBorder";
-import { useSection } from "@/theme/useSection";
 import { formatINR, toPaise } from "@/utils/money";
 import type { DecideView, Opt } from "./api";
 import { toggleSetting, toggleStart, type Filters } from "./form";
@@ -86,20 +84,6 @@ export default function Sentence({
     f.energy !== "",
     f.fresh === "1",
   ].filter(Boolean).length;
-  // The Draw button is the star of the page: a rose spark laps its rim.
-  const { colors, dark } = useSection();
-  const star = {
-    color: dark ? "#ffffff" : colors[1],
-    trailColor: colors[0],
-    radius: 28,
-    thickness: 1.5,
-    stars: 2,
-    duration: 5,
-    sparkle: true,
-    glow: 0.8,
-    theme: dark ? ("dark" as const) : ("light" as const),
-  };
-
   // Browsers without field-sizing: size each blank to what it says.
   useEffect(() => {
     const form = formRef.current;
@@ -323,16 +307,14 @@ export default function Sentence({
 
       <div className="draw-row">
         {bothIn && (
-          <StarBorder
-            as="button"
+          <button
             className="btn btn-stamp btn-draw btn-middle"
             type="button"
             disabled={busy}
             onClick={onDrawMiddle}
-            {...star}
           >
             Draw for both of us
-          </StarBorder>
+          </button>
         )}
         {bothIn ? (
           <button
@@ -344,16 +326,14 @@ export default function Sentence({
             Draw with my answers
           </button>
         ) : (
-          <StarBorder
-            as="button"
+          <button
             id="draw"
             className="btn btn-stamp btn-draw"
             type="submit"
             disabled={busy}
-            {...star}
           >
             Draw a slip
-          </StarBorder>
+          </button>
         )}
         <button
           className="shake-opt"

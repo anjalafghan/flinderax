@@ -47,7 +47,7 @@ export function CategoryBars({
               className="h-full rounded-full transition-[width] duration-700 ease-out"
               style={{
                 width: `${barWidth(r.amount_paise, max)}%`,
-                background: `linear-gradient(90deg, ${categoryColor(r.category, 0.7)}, ${categoryColor(r.category)})`,
+                background: `${categoryColor(r.category)}`,
               }}
             />
           </div>

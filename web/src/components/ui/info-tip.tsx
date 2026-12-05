@@ -31,7 +31,7 @@ export function InfoTip({
         <span
           role="tooltip"
           id={id}
-          className="absolute left-1/2 top-full z-50 mt-2 w-60 -translate-x-1/2 rounded-xl border border-brand/30 bg-popover bg-[linear-gradient(160deg,hsl(var(--brand-tint)),transparent_70%)] p-3 text-xs font-normal leading-relaxed text-popover-foreground shadow-[0_14px_30px_-14px_hsl(var(--brand)/0.5)] [animation:pop-in_.18s_ease-out]"
+          className="absolute left-1/2 top-full z-50 mt-2 w-60 -translate-x-1/2 rounded-xl border border-brand/30 bg-popover p-3 text-xs font-normal leading-relaxed text-popover-foreground [animation:pop-in_.18s_ease-out]"
         >
           {text}
         </span>

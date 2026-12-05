@@ -7,7 +7,7 @@ import {
   within,
 } from "@testing-library/react";
 import { Route, Routes } from "react-router-dom";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/toast";
 
 import PersonPage from "@/pages/PersonPage";
 import type { PersonDetail } from "@/services/people";

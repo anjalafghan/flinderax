@@ -79,19 +79,19 @@ export function CoupleGoalsCard() {
   return (
     <section
       aria-labelledby="our-goals-title"
-      className="rounded-[28px] border border-rose/30 px-5 py-5 shadow-[0_18px_40px_-28px_hsl(var(--c-rose))] sm:px-8"
+      className="rounded-2xl border border-rose/30 px-5 py-5 sm:px-8"
       style={{
         background:
-          "radial-gradient(110% 80% at 100% 0%, hsl(var(--c-berry) / 0.1), transparent 60%), radial-gradient(110% 90% at 0% 0%, hsl(var(--c-rose) / 0.12), transparent 60%), hsl(var(--card))",
+          "hsl(var(--card))",
       }}
     >
       <h2
         id="our-goals-title"
-        className="m-0 mb-4 flex items-center gap-2.5 font-display text-[32px] leading-none"
+        className="m-0 mb-4 flex items-center gap-2.5 title-2"
       >
         <span
           aria-hidden
-          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[linear-gradient(145deg,hsl(var(--c-rose)),hsl(var(--c-berry)))] text-background shadow-[0_8px_18px_-8px_hsl(var(--c-rose))]"
+          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-rose text-background"
         >
           <HeartHandshake className="h-5 w-5" strokeWidth={1.8} />
         </span>
@@ -109,7 +109,7 @@ export function CoupleGoalsCard() {
               max={100}
               aria-label={`${g.name} progress`}
               // A rose-to-berry bar for money the two of you put in together.
-              className="h-2.5 w-full appearance-none overflow-hidden rounded-full bg-rose/15 [&::-moz-progress-bar]:rounded-full [&::-moz-progress-bar]:bg-[linear-gradient(90deg,hsl(var(--c-rose)),hsl(var(--c-berry)))] [&::-webkit-progress-bar]:bg-transparent [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-[linear-gradient(90deg,hsl(var(--c-rose)),hsl(var(--c-berry)))]"
+              className="h-2.5 w-full appearance-none overflow-hidden rounded-full bg-rose/15 [&::-moz-progress-bar]:rounded-full [&::-moz-progress-bar]: [&::-webkit-progress-bar]:bg-transparent [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:"
             />
             <span className="text-muted-foreground">
               {formatINR(g.saved_paise)} of {formatINR(g.target_paise)}
@@ -141,7 +141,7 @@ export function CoupleGoalsCard() {
               />
               <button
                 type="button"
-                className="inline-flex min-h-11 items-center rounded-full bg-[linear-gradient(110deg,hsl(var(--c-rose)),hsl(var(--c-berry)))] px-4 text-sm font-semibold text-background shadow-[0_8px_18px_-10px_hsl(var(--c-rose))] transition-transform hover:-translate-y-px disabled:opacity-50"
+                className="inline-flex min-h-11 items-center rounded-full bg-rose px-4 text-sm font-semibold text-background transition-transform hover:-translate-y-px disabled:opacity-50"
                 disabled={add.isPending}
                 onClick={() => put(g)}
               >
@@ -185,7 +185,7 @@ export function CoupleGoalsCard() {
           <div>
             <button
               type="button"
-              className="inline-flex min-h-11 items-center rounded-full bg-[linear-gradient(110deg,hsl(var(--c-rose)),hsl(var(--c-berry)))] px-4 text-sm font-semibold text-background shadow-[0_8px_18px_-10px_hsl(var(--c-rose))] transition-transform hover:-translate-y-px disabled:opacity-50"
+              className="inline-flex min-h-11 items-center rounded-full bg-rose px-4 text-sm font-semibold text-background transition-transform hover:-translate-y-px disabled:opacity-50"
               disabled={start.isPending}
               onClick={begin}
             >

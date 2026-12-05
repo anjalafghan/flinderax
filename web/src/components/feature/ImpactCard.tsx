@@ -28,7 +28,7 @@ function Option({
       className="space-y-3 rounded-2xl border p-4 text-sm"
       style={{
         borderColor: `hsl(var(--c-${c}) / 0.35)`,
-        background: `linear-gradient(150deg, hsl(var(--c-${c}) / 0.14), hsl(var(--card)) 70%)`,
+        background: "hsl(var(--card))",
       }}
     >
       <p className="flex items-center gap-2 font-semibold">
@@ -120,7 +120,7 @@ export function ImpactCard({ impact }: { impact: ItemImpact }) {
         {impact.maturity_value_paise > 0 && (
           <p className="text-sm">
             Worth{" "}
-            <span className="font-semibold tabular-nums text-[hsl(var(--foreground))] dark:text-mint">
+            <span className="font-semibold tabular-nums">
               {formatINR(impact.maturity_value_paise)}
             </span>{" "}
             at maturity.

@@ -38,7 +38,7 @@ export default function PersonPage() {
 
         {detail.isLoading && (
           <div
-            className="h-48 animate-pulse rounded-[28px] bg-muted/40"
+            className="h-48 animate-pulse rounded-2xl bg-muted/40"
             aria-label="Loading this person"
           />
         )}
@@ -81,7 +81,7 @@ export default function PersonPage() {
             <section aria-labelledby="person-catch-up-title" className={PANEL}>
               <h2
                 id="person-catch-up-title"
-                className="m-0 font-display text-[32px] leading-none"
+                className="m-0 title-2"
               >
                 Catch up
               </h2>
