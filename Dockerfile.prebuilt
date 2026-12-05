@@ -1,7 +1,7 @@
 # Fast deploy image: the server is cross-compiled on the Mac (scripts/build-prebuilt.sh) and the web
 # app built with bun there too, so this image only copies them in. Same runtime as Dockerfile's last
-# stage; keep the two in step. CI (fly-deploy.yml) still builds from source with Dockerfile.
-# The build context is the staging folder the script makes: ./joy, ./dist and ./mcp.
+# stage; keep the two in step. CI (fly-deploy.yml) and the release's fallback build from source with Dockerfile.
+# The build context is the staging folder the script makes: ./joy, ./dist, ./dist-static and ./mcp.
 # The remote MCP server (mcp/src/http.ts): Joy runs it under Bun on loopback and forwards /mcp to it.
 FROM oven/bun:1.4.1 AS mcp
 WORKDIR /app/mcp
@@ -17,14 +17,16 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --system --create-home --home-dir /home/joy --shell /usr/sbin/nologin joy \
     && mkdir -p /data && chown joy:joy /data
-COPY dist ./dist
-COPY joy /usr/local/bin/joy
-COPY --from=mcp /usr/local/bin/bun /usr/local/bin/bun
-COPY --from=mcp /app/mcp ./mcp
 ENV JOY_MCP_ENTRY=/app/mcp/src/http.ts
 ENV STATIC_DIR=/app/dist
 ENV TZ=Asia/Kolkata
 EXPOSE 3000
 # Starts as root to fix /data ownership, then runs joy (and its Bun child) as the joy user.
-COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
+# Least to most often changed, so a release only pushes the last layers (Fly's registry skips the rest).
+COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+COPY --from=mcp /usr/local/bin/bun /usr/local/bin/bun
+COPY --from=mcp /app/mcp ./mcp
+COPY dist-static ./dist
+COPY dist ./dist
+COPY joy /usr/local/bin/joy
