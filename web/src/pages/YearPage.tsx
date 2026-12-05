@@ -19,6 +19,7 @@ import {
 } from "@/services/year";
 import { formatDay } from "@/utils/dates";
 import { formatINR, toPaise } from "@/utils/money";
+import { PageMain } from "@/components/layout/PageMain";
 
 const PANEL =
   "glass flex flex-col gap-6 rounded-2xl p-5 md:p-6";
@@ -343,13 +344,13 @@ export default function YearPage() {
   return (
     <div className="flex min-h-screen flex-col">
       <Header />
-      <main className="page page-narrow stack">
+      <PageMain className="page page-narrow stack">
         <header>
           <h1 className="page-title">Year ahead</h1>
         </header>
         <Strip />
         <Outflows />
-      </main>
+      </PageMain>
     </div>
   );
 }

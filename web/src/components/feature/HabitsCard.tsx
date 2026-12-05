@@ -167,7 +167,6 @@ export function HabitsCard() {
         <Ring
           value={(onTrack / habits.length) * 100}
           size={56}
-          thickness={12}
           label={`${onTrack} of ${habits.length} habits on track`}
         >
           <span className="font-rounded text-[13px] tabular-nums">

@@ -5,6 +5,7 @@ import { HabitPicker } from "@/components/feature/health/HabitPicker";
 import { WeekCard } from "@/components/feature/health/WeekCard";
 import { useDiet } from "@/services/diet";
 import { Retry } from "@/components/ui/retry";
+import { PageMain } from "@/components/layout/PageMain";
 
 /** Food, a few habits and a yearly check-up. Each card loads from the one diet overview. */
 export default function HealthPage() {
@@ -14,7 +15,7 @@ export default function HealthPage() {
   return (
     <div className="min-h-screen text-foreground">
       <Header />
-      <main className="page page-narrow stack">
+      <PageMain className="page page-narrow stack">
         <div>
           <h1 className="page-title">Health</h1>
           <p className="page-sub">
@@ -45,7 +46,7 @@ export default function HealthPage() {
             <BodyCard body={o.body} />
           </>
         )}
-      </main>
+      </PageMain>
     </div>
   );
 }

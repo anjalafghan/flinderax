@@ -18,6 +18,7 @@ import {
 } from "@/utils/spending";
 import { categoryColor } from "@/utils/categoryColors";
 import { Ring } from "@/components/ui/ring";
+import { PageMain } from "@/components/layout/PageMain";
 
 /** A coloured dot for a category, so each chip carries its colour. */
 function Dot({ id }: { id: string }) {
@@ -189,7 +190,7 @@ export default function SortPayeesPage() {
   return (
     <div className="min-h-screen text-foreground">
       <Header />
-      <main className="page page-narrow">
+      <PageMain className="page page-narrow">
         <div className="mb-6 md:mb-8">
           <h1 className="page-title">Sort your payees</h1>
           <p className="page-sub">
@@ -266,7 +267,7 @@ export default function SortPayeesPage() {
             )}
           </div>
         )}
-      </main>
+      </PageMain>
     </div>
   );
 }

@@ -4,14 +4,12 @@ import { Link } from "react-router-dom";
 import {
   CalendarClock,
   ChevronRight,
-  CreditCard,
   Heart,
   Route,
   type LucideIcon,
 } from "lucide-react";
 
 import { Ring } from "@/components/ui/ring";
-import { useCards, formatCardPaise } from "@/hooks/useCards";
 import { useJoySummary, useSummary } from "@/hooks/usePlanner";
 import { freeLabel, getLifeline, lifelineKey } from "@/services/lifeline";
 import type { Status } from "@/services/types";
@@ -112,10 +110,6 @@ function GlanceRow({
   );
 }
 
-function plural(n: number, one: string, many: string) {
-  return `${n} ${n === 1 ? one : many}`;
-}
-
 /** "today", "tomorrow", "in 5 days". */
 function inDays(iso: string, today: string): string {
   const d = daysBetween(today, iso);
@@ -125,13 +119,12 @@ function inDays(iso: string, today: string): string {
 }
 
 /**
- * Today at a glance: the next bill, the date jar, where life is heading and the cards. Net worth and
- * habits live in the life-balance strip above. Each row only appears once there is something true to say in it.
+ * Today at a glance: the next bill, the date jar and where life is heading. Net worth, habits and
+ * cards live in the life-balance bento above. Each row only appears once there is something true to say in it.
  */
 export function TodayGlance() {
   const { data: summary } = useSummary();
   const { data: joy } = useJoySummary();
-  const { data: cards } = useCards();
   const { data: life } = useQuery({ queryKey: lifelineKey, queryFn: getLifeline });
 
   // Before the money plan is set up there is nothing honest to say about money: the setup steps
@@ -173,7 +166,6 @@ export function TodayGlance() {
             <Ring
               value={(m.spent_paise / m.budget_paise) * 100}
               size={34}
-              thickness={14}
               color="hsl(var(--sys-pink))"
               label="Date budget used"
             />
@@ -197,20 +189,6 @@ export function TodayGlance() {
       }
     />,
   );
-
-  if (!blank && cards && cards.length > 0) {
-    const due = cards.reduce((acc, c) => acc + c.last_total_due_paise, 0);
-    rows.push(
-      <GlanceRow
-        key="cards"
-        to="/cards"
-        icon={CreditCard}
-        color="hsl(var(--sys-indigo))"
-        title="Cards"
-        detail={due > 0 ? `${formatCardPaise(due)} due across ${plural(cards.length, "card", "cards")}` : "Nothing due"}
-      />,
-    );
-  }
 
   if (rows.length === 0) return null;
   return (

@@ -50,6 +50,7 @@ import {
 const formatINR = (paise: number) => formatExact(Math.round(paise / 100) * 100);
 import { cn } from "@/utils/cn";
 import { Retry } from "@/components/ui/retry";
+import { PageMain } from "@/components/layout/PageMain";
 
 // WebGL, so it loads after the page and stays out of its first chunk.
 
@@ -1014,7 +1015,7 @@ export default function LifePage() {
   return (
     <div className="min-h-screen text-foreground">
       <Header />
-      <main className="page page-narrow stack">
+      <PageMain className="page page-narrow stack">
         <PageTitle
           title="Life line"
           sub="Your money from now to 90, and what each choice does to it: the wedding, a child, a home, work and later life."
@@ -1055,7 +1056,7 @@ export default function LifePage() {
             <Assumptions a={data.plan.assumptions} />
           </>
         )}
-      </main>
+      </PageMain>
     </div>
   );
 }

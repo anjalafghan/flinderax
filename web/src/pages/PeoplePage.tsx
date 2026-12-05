@@ -8,6 +8,7 @@ import { PeopleSettingsCard } from "@/components/feature/people/PeopleSettingsCa
 import { PeopleUpcoming } from "@/components/feature/people/PeopleUpcoming";
 import { Retry } from "@/components/ui/retry";
 import { usePeople } from "@/services/people";
+import { PageMain } from "@/components/layout/PageMain";
 
 /** Circle: the people who matter, their dates, and a nudge when it's been a while. */
 export default function PeoplePage() {
@@ -17,7 +18,7 @@ export default function PeoplePage() {
   return (
     <div className="flex min-h-screen flex-col">
       <Header />
-      <main className="page page-narrow stack">
+      <PageMain className="page page-narrow stack">
         <header>
           <h1 className="page-title">Circle</h1>
           <p className="page-sub">
@@ -50,7 +51,7 @@ export default function PeoplePage() {
             <PeopleSettingsCard />
           </>
         )}
-      </main>
+      </PageMain>
     </div>
   );
 }

@@ -3,7 +3,6 @@ import { ChevronRight, CircleHelp, Heart, ListFilter, Plus, type LucideIcon } fr
 import { Link } from "react-router-dom";
 
 import { Header } from "@/components/layout/Header";
-import { BlurFade } from "@/components/magicui/blur-fade";
 import { CoupleGoalsCard } from "@/components/feature/CoupleGoalsCard";
 import { ComingUpCard } from "@/components/feature/ComingUpCard";
 import { PlannerSummary } from "@/components/feature/PlannerSummary";
@@ -14,6 +13,7 @@ import { TodayGlance, TodayGreeting } from "@/components/feature/TodayGlance";
 import { LifeBalance } from "@/components/feature/LifeBalance";
 import { CatchUpNudge } from "@/components/feature/CatchUpNudge";
 import { getCouple, keys as joyKeys } from "@/joy/api";
+import { PageMain } from "@/components/layout/PageMain";
 
 /** The things people come to Today to do, as one group of rows. */
 const SHORTCUTS: { to: string; label: string; hint: string; icon: LucideIcon; color: string }[] = [
@@ -71,11 +71,9 @@ function MoneyDashboard({ together, partner }: { together: boolean; partner: str
   return (
     <div className="flex min-h-[100dvh] w-full flex-col overflow-x-clip text-foreground">
       <Header />
-      <main className="page stack flex-1">
+      <PageMain className="page stack flex-1">
         <TodayGreeting together={together} partner={partner} />
-        <BlurFade duration={0.5} offset={8}>
-          <PlannerSummary />
-        </BlurFade>
+        <PlannerSummary />
         <LifeBalance />
         <InsightsNudge />
         <div className="grid w-full items-start gap-8 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:gap-6">
@@ -88,7 +86,7 @@ function MoneyDashboard({ together, partner }: { together: boolean; partner: str
           </div>
         </div>
         <Shortcuts />
-      </main>
+      </PageMain>
     </div>
   );
 }

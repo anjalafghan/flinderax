@@ -22,6 +22,7 @@ import { newDraft, toScenarioItem, type ScenarioDraft } from "@/utils/scenario";
 import { cn } from "@/utils/cn";
 import { ResetButton } from "@/components/ui/reset-button";
 import { hue } from "@/components/feature/life/hue";
+import { PageMain } from "@/components/layout/PageMain";
 
 const STORE = "joy-whatif-v1";
 // Drafts saved before the rename are read once from here, then moved.
@@ -235,7 +236,7 @@ export default function WhatIfPage() {
   return (
     <div className="min-h-screen text-foreground">
       <Header />
-      <main className="page">
+      <PageMain className="page">
         <div className="mb-6 md:mb-8">
           <h1 className="page-title">What if...</h1>
           <p className="page-sub max-w-prose">
@@ -473,7 +474,7 @@ export default function WhatIfPage() {
             </section>
           )}
         </div>
-      </main>
+      </PageMain>
     </div>
   );
 }

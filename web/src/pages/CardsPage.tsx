@@ -9,6 +9,7 @@ import { CardUtilization } from "@/components/feature/CardUtilization";
 import { RewardsPanel } from "@/components/feature/RewardsPanel";
 import { EmptyScene } from "@/components/ui/EmptyScene";
 import { useDashboardHistory } from "@/hooks/usePlanner";
+import { PageMain } from "@/components/layout/PageMain";
 
 /** Money › Cards: every card, what is due across them, how much of each limit is used, and Add card. */
 export default function CardsPage() {
@@ -49,7 +50,7 @@ export default function CardsPage() {
   return (
     <div className="min-h-[100dvh] w-full overflow-x-clip text-foreground">
       <Header />
-      <main className="page stack">
+      <PageMain className="page stack">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div className="min-w-0">
             <h1 className="page-title">Cards</h1>
@@ -116,7 +117,7 @@ export default function CardsPage() {
 
         {history && <CardUtilization cards={history.cards} />}
         <RewardsPanel />
-      </main>
+      </PageMain>
     </div>
   );
 }

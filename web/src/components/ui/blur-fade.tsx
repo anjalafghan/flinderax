@@ -1,4 +1,4 @@
-// From Magic UI (magicui.design/r/blur-fade), adapted to this app.
+// Magic UI Blur Fade, from the shadcn registry (@magicui/blur-fade).
 import { useRef } from "react"
 import {
   AnimatePresence,

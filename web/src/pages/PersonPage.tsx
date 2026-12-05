@@ -18,6 +18,7 @@ import {
   lastCaughtUpLabel,
   usePerson,
 } from "@/services/people";
+import { PageMain } from "@/components/layout/PageMain";
 
 /** One person: their dates, gifts and catch-ups, and the edit form. Names appear only on this page. */
 export default function PersonPage() {
@@ -28,7 +29,7 @@ export default function PersonPage() {
   return (
     <div className="flex min-h-screen flex-col">
       <Header />
-      <main className="page page-narrow stack">
+      <PageMain className="page page-narrow stack">
         <Link
           to="/people"
           className={`${TEXT_LINK} inline-flex min-h-11 items-center`}
@@ -109,7 +110,7 @@ export default function PersonPage() {
             </div>
           </>
         )}
-      </main>
+      </PageMain>
     </div>
   );
 }
