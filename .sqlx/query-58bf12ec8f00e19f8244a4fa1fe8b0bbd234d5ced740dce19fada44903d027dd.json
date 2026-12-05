@@ -1,0 +1,74 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT s.total_due_paise, s.outstanding_paise,\n                  s.unbilled_spent_paise AS \"unbilled_spent?: i64\", s.unbilled_credit_paise AS \"unbilled_credit?: i64\",\n                  c.credit_limit_paise AS \"credit_limit?: i64\"\n           FROM card_snapshots s JOIN cards c ON c.card_id = s.card_id\n           WHERE s.card_id = ? AND c.user_id = ?\n           ORDER BY s.created_at DESC, s.rowid DESC LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "total_due_paise",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "card_snapshots",
+            "name": "total_due_paise"
+          }
+        }
+      },
+      {
+        "name": "outstanding_paise",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "card_snapshots",
+            "name": "outstanding_paise"
+          }
+        }
+      },
+      {
+        "name": "unbilled_spent?: i64",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "card_snapshots",
+            "name": "unbilled_spent_paise"
+          }
+        }
+      },
+      {
+        "name": "unbilled_credit?: i64",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "card_snapshots",
+            "name": "unbilled_credit_paise"
+          }
+        }
+      },
+      {
+        "name": "credit_limit?: i64",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "cards",
+            "name": "credit_limit_paise"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "58bf12ec8f00e19f8244a4fa1fe8b0bbd234d5ced740dce19fada44903d027dd"
+}
