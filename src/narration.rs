@@ -240,9 +240,7 @@ fn parse_tail(segs: &[&str], n: &mut Narration) {
     let mut rest = Vec::new();
     for &s in segs {
         if is_ifsc(s) {
-            if n.bank.is_none() {
-                n.bank = Some(s[..4].to_string());
-            }
+            n.bank.get_or_insert_with(|| s[..4].to_string());
         } else if is_rrn(s) && n.rrn.is_none() {
             n.rrn = Some(s.to_string());
         } else {
@@ -271,15 +269,11 @@ fn parse_transfer(up: &str, n: &mut Narration) {
     let mut rest = Vec::new();
     for s in split_segments(up).into_iter().skip(1) {
         if is_ifsc(s) {
-            if n.bank.is_none() {
-                n.bank = Some(s[..4].to_string());
-            }
+            n.bank.get_or_insert_with(|| s[..4].to_string());
             continue;
         }
         if is_rrn(s) {
-            if n.rrn.is_none() {
-                n.rrn = Some(s.to_string());
-            }
+            n.rrn.get_or_insert_with(|| s.to_string());
             continue;
         }
         if s == "SELF" {

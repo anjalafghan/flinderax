@@ -82,8 +82,11 @@ async fn main() -> Result<(), sqlx::Error> {
     optimize(&pool).await;
     info!("Database connected successfully");
 
+    let args: Vec<String> = env::args().collect();
+    let command = args.get(1).map(String::as_str);
+
     // `joy vapid-keys`: make the key pair for notifications (set VAPID_PRIVATE_KEY on Fly; the page learns the public half itself).
-    if env::args().nth(1).as_deref() == Some("vapid-keys") {
+    if command == Some("vapid-keys") {
         let (private, public) = joy::push::WebPushSender::generate();
         println!("VAPID_PRIVATE_KEY={private}\nVAPID_PUBLIC_KEY={public} (not a secret; the app serves it)");
         return Ok(());
@@ -91,15 +94,14 @@ async fn main() -> Result<(), sqlx::Error> {
 
     // `joy backfill-visits`: give every regular night we went to that has no kept date one. New nights
     // get theirs when they are marked; this is for nights from before that, and is safe to repeat.
-    if env::args().nth(1).as_deref() == Some("backfill-visits") {
+    if command == Some("backfill-visits") {
         joy::joy::db::backfill_visit_history(&pool, &joy::joy::photos::photos_root()).await?;
         println!("Regular nights linked to kept dates.");
         return Ok(());
     }
 
     // `joy enrich-slips [--dry-run]`: fill blank slip fields from data already in the database.
-    let args: Vec<String> = env::args().collect();
-    if args.get(1).map(String::as_str) == Some("enrich-slips") {
+    if command == Some("enrich-slips") {
         let dry = args.iter().any(|a| a == "--dry-run");
         let fills = joy::joy::enrich::run(&pool, dry).await?;
         for (id, title, fill) in &fills {
@@ -124,7 +126,6 @@ async fn main() -> Result<(), sqlx::Error> {
         db: pool.clone(),
         paseto_key,
     };
-
 
     let app = app::build_router(state);
     info!("Running Server!");

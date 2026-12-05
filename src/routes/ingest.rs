@@ -6,13 +6,15 @@ use axum::{
 use crate::handlers::{ingest, payees, reconcile};
 use crate::models::AppState;
 
+/// The whole statement file is held in memory for the import, so the upload is capped at 5 MB.
+const STATEMENT_LIMIT: usize = 5 * 1024 * 1024;
+
 pub fn routes(state: AppState) -> Router {
     Router::new()
         .route("/parse", post(ingest::parse))
         .route("/statement", post(ingest::statement))
-        // The whole file is held in memory for the import, so the upload is capped at 5 MB.
-        .route("/statement/upload", post(ingest::statement_upload).layer(DefaultBodyLimit::max(5 * 1024 * 1024)))
-        .route("/statement/preview", post(ingest::statement_preview).layer(DefaultBodyLimit::max(5 * 1024 * 1024)))
+        .route("/statement/upload", post(ingest::statement_upload).layer(DefaultBodyLimit::max(STATEMENT_LIMIT)))
+        .route("/statement/preview", post(ingest::statement_preview).layer(DefaultBodyLimit::max(STATEMENT_LIMIT)))
         .route("/holder-names", get(ingest::holder_names).post(ingest::set_holder_names))
         .route("/recategorize", post(ingest::recategorize))
         .route("/transactions", get(ingest::list))
@@ -40,6 +42,6 @@ pub fn hook_routes(state: AppState) -> Router {
     // A bank alert is a few hundred bytes; refuse anything big before it is parsed.
     Router::new()
         .route("/ingest", post(ingest::hook))
-        .layer(axum::extract::DefaultBodyLimit::max(16 * 1024))
+        .layer(DefaultBodyLimit::max(16 * 1024))
         .with_state(state)
 }

@@ -1,4 +1,5 @@
 import api from "@/services/api";
+import { MONTHS } from "@/utils/dates";
 import { formatINR } from "@/utils/money";
 
 // Life line: the contract lives in the API (GET /api/plan/lifeline, POST /api/plan/lifeline/try,
@@ -154,21 +155,6 @@ export const clearChoices = () =>
 
 export const dropChoice = (id: string) =>
   api.del<void>(`/api/plan/lifeline/choices/${id}`).then((r) => r.data);
-
-const MONTHS = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "May",
-  "Jun",
-  "Jul",
-  "Aug",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dec",
-];
 
 /** "2027-04" -> "Apr 2027". Anything else comes back as it is. */
 export function monthLabel(ym: string): string {

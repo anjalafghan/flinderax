@@ -65,6 +65,11 @@ pub fn not_found(msg: impl Into<String>) -> AppError {
     AppError(StatusCode::NOT_FOUND, msg.into())
 }
 
+/// A server fault: the detail goes to the log (see `into_response`), never to the client.
+pub fn internal(e: impl std::fmt::Display) -> AppError {
+    AppError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string())
+}
+
 /// Today's date for planning. Bank cycles are local, so the offset is configurable
 /// (`JOY_UTC_OFFSET_MINUTES`, default +330 = IST; the old `FLINDERAX_UTC_OFFSET_MINUTES` still works).
 pub fn utc_offset_minutes() -> i64 {
@@ -148,7 +153,7 @@ pub async fn login(
     )
     .fetch_optional(&state.db)
     .await
-    .map_err(|e| AppError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    .map_err(internal)?;
 
     let Some(user) = user else {
         let _ = verify_user_async(dummy_hash().to_string(), login_payload.user_password).await;
@@ -161,14 +166,7 @@ pub async fn login(
         return Err(e);
     }
 
-    let user_id = user
-        .user_id
-        .as_deref()
-        .ok_or(AppError(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "Error getting user id".to_string(),
-        ))?
-        .to_string();
+    let user_id = user.user_id.ok_or_else(|| internal("Error getting user id"))?;
 
     let expiration = OffsetDateTime::now_utc() + SESSION_LIFETIME;
     let version: i64 = sqlx::query_scalar("SELECT token_version FROM users WHERE user_id = ?")
@@ -218,20 +216,10 @@ pub async fn logout(headers: HeaderMap) -> Response {
 }
 
 pub fn verify_user(database_password: String, user_input_password: String) -> Result<(), AppError> {
-    let parsed_hash = PasswordHash::new(&database_password)
-        .map_err(|e| AppError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-
-    let argon2 = Argon2::default();
-
-    argon2
+    let parsed_hash = PasswordHash::new(&database_password).map_err(internal)?;
+    Argon2::default()
         .verify_password(user_input_password.as_bytes(), &parsed_hash)
-        .map_err(|_| {
-            AppError(
-                StatusCode::UNAUTHORIZED,
-                "Invalid username or password".to_string(),
-            )
-        })?;
-    Ok(())
+        .map_err(|_| invalid_login())
 }
 
 pub fn get_paseto_token(
@@ -241,28 +229,18 @@ pub fn get_paseto_token(
     key: &Arc<PasetoSymmetricKey<V4, Local>>,
     expiration: OffsetDateTime,
 ) -> Result<String, AppError> {
-    let role_claim = CustomClaim::try_from(("role", user_role.as_str()))
-        .map_err(|e| AppError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let role_claim = CustomClaim::try_from(("role", user_role.as_str())).map_err(internal)?;
+    let version_claim = CustomClaim::try_from(("tv", token_version)).map_err(internal)?;
+    let expires = expiration.format(&time::format_description::well_known::Rfc3339).map_err(internal)?;
+    let expiration_claim = ExpirationClaim::try_from(expires).map_err(internal)?;
 
-    let token = PasetoBuilder::<V4, Local>::default()
+    PasetoBuilder::<V4, Local>::default()
         .set_claim(SubjectClaim::from(user_id))
         .set_claim(role_claim)
-        .set_claim(
-            CustomClaim::try_from(("tv", token_version))
-                .map_err(|e| AppError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?,
-        )
-        .set_claim(
-            ExpirationClaim::try_from(
-                expiration
-                    .format(&time::format_description::well_known::Rfc3339)
-                    .map_err(|e| AppError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?,
-            )
-            .map_err(|e| AppError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?,
-        )
+        .set_claim(version_claim)
+        .set_claim(expiration_claim)
         .build(key)
-        .map_err(|e| AppError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-
-    Ok(token)
+        .map_err(internal)
 }
 
 pub fn validate_credentials(user_name: &str, user_password: &str) -> Result<(), AppError> {
@@ -345,25 +323,21 @@ pub async fn register(
 pub async fn verify_user_async(database_password: String, user_input_password: String) -> Result<(), AppError> {
     tokio::task::spawn_blocking(move || verify_user(database_password, user_input_password))
         .await
-        .map_err(|e| AppError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .map_err(internal)?
 }
 
 pub async fn get_password_hash_async(user_password: String) -> Result<String, AppError> {
     tokio::task::spawn_blocking(move || get_password_hash(user_password))
         .await
-        .map_err(|e| AppError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .map_err(internal)?
 }
 
 pub fn get_password_hash(user_password: String) -> Result<String, AppError> {
     let argon2 = Argon2::default();
     let salt = SaltString::generate(&mut OsRng);
-    let password_hash = argon2
-        .hash_password(user_password.as_bytes(), &salt)
-        .map_err(|e| {
-            error!("Error hashing password {}", e);
-            AppError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string())
-        })?
-        .to_string();
-
-    Ok(password_hash)
+    let password_hash = argon2.hash_password(user_password.as_bytes(), &salt).map_err(|e| {
+        error!("Error hashing password {}", e);
+        internal(e)
+    })?;
+    Ok(password_hash.to_string())
 }

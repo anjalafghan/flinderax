@@ -4,20 +4,25 @@ import { clearSession, isCookieSession } from "../session";
 import { AuthContext } from "./AuthContext";
 import { storageGet, storageSet } from "@/utils/storage";
 
+/** True for an older bearer login whose stored expiry has passed. A cookie login is renewed in its
+ *  cookie, so only the server knows when it really ends (a 401). */
+function isExpiredBearer(token: string | null): boolean {
+  const expiresAt = storageGet("expires_at");
+  return (
+    !!token &&
+    !isCookieSession(token) &&
+    !!expiresAt &&
+    Date.now() > parseInt(expiresAt) * 1000
+  );
+}
+
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   children,
 }) => {
   // A token whose expiry has passed is dropped while the state is first made, so the page never shows it as signed in.
   const [token, setToken] = useState<string | null>(() => {
     const storedToken = storageGet("token");
-    const expiresAt = storageGet("expires_at");
-    // A cookie login is renewed in its cookie, so only the server knows when it really ends (a 401).
-    if (
-      storedToken &&
-      !isCookieSession(storedToken) &&
-      expiresAt &&
-      Date.now() > parseInt(expiresAt) * 1000
-    ) {
+    if (isExpiredBearer(storedToken)) {
       clearSession();
       return null;
     }
@@ -61,13 +66,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   }, [queryClient]);
 
   useEffect(() => {
-    const expiresAt = storageGet("expires_at");
-    if (
-      token &&
-      !isCookieSession(token) &&
-      expiresAt &&
-      Date.now() > parseInt(expiresAt) * 1000
-    ) {
+    if (isExpiredBearer(token)) {
       // The page is leaving, so clear storage directly: the reload resets the state.
       clearSession();
       window.location.href = "/auth";

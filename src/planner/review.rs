@@ -56,7 +56,7 @@ pub fn last_month(today: Date) -> String {
 }
 
 pub fn month_key(year: i32, month: Month) -> String {
-    format!("{year:04}-{:02}", month as u8)
+    super::dates::month_key(year, month as u8)
 }
 
 /// Whether `year`/`month` is after `today`'s month.

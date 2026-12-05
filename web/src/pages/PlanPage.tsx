@@ -40,6 +40,7 @@ import {
   addMonths,
   firstBuyMonth,
   formatYearMonth,
+  MONTHS,
   ordinal,
   thisYearMonth,
 } from "@/utils/dates";
@@ -85,21 +86,6 @@ const CATEGORY_LABEL: Record<string, string> = {
   rd: "RD",
 };
 const BUCKETS: Bucket[] = ["needs", "savings", "wants"];
-const MONTHS = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "May",
-  "Jun",
-  "Jul",
-  "Aug",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dec",
-];
-
 const parseDay = (v: string): number | null => {
   const n = Number(v);
   return v.trim() && Number.isInteger(n) && n >= 1 && n <= 31 ? n : null;

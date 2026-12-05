@@ -1,9 +1,11 @@
 //! Month-end net worth from balance history and card snapshots. Pure, no DB.
 
+use std::collections::HashMap;
+
 use serde::Serialize;
 use time::{Date, Duration};
 
-use super::cycle::add_months;
+use super::{cycle::add_months, dates::month_key};
 
 /// A balance an account (or a card's outstanding) had from `at` on.
 #[derive(Debug, Clone)]
@@ -29,7 +31,7 @@ pub struct MonthPoint {
 /// The value of each id as of `cutoff`: its last point on or before it. `points` must be sorted
 /// by `at` ascending (later points win on the same day).
 fn sum_as_of(points: &[Point], cutoff: Date, include: impl Fn(&str) -> bool) -> (i64, bool) {
-    let mut latest: std::collections::HashMap<&str, i64> = std::collections::HashMap::new();
+    let mut latest: HashMap<&str, i64> = HashMap::new();
     for p in points.iter().take_while(|p| p.at <= cutoff) {
         latest.insert(&p.id, p.value);
     }
@@ -60,7 +62,7 @@ pub fn monthly_net_worth(
         }
         let debt = debt.max(0);
         out.push(MonthPoint {
-            month: format!("{y:04}-{:02}", m as u8),
+            month: month_key(y, m as u8),
             liquid_paise: liquid,
             locked_paise: locked,
             card_debt_paise: debt,

@@ -15,20 +15,6 @@ export type Keepsake =
   | "trail" // outdoors, adventurous, active
   | "coaster"; // foodie
 
-export const KEEPSAKES: readonly Keepsake[] = [
-  "ticket",
-  "boarding",
-  "postcard",
-  "airmail",
-  "recipe",
-  "gig",
-  "arcade",
-  "admission",
-  "swingtag",
-  "trail",
-  "coaster",
-];
-
 /** Where we were decides first when the place is the memory: a trip, a day out, a call apart. */
 const BY_SETTING: Record<string, Keepsake> = {
   travel: "boarding",

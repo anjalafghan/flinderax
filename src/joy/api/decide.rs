@@ -165,7 +165,6 @@ pub(crate) async fn rain_for(ctx: &Ctx, slot: Option<&Slot>) -> Option<u8> {
     rain(ctx).await
 }
 
-/// `GET /jar`
 /// "foodie" is how we eat out, so it reads as "Restaurant" and leads the mood list. It is still the
 /// `foodie` tag underneath: every foodie slip counts, nothing needs re-tagging.
 fn mood_label(tag: &str) -> String {
@@ -186,6 +185,7 @@ fn mood_order(mut tags: Vec<String>) -> Vec<String> {
     tags
 }
 
+/// `GET /jar`
 pub async fn page(State(s): State<AppState>, Extension((user_id, _)): Extension<(String, String)>) -> Result<Json<DecideView>, AppError> {
     let j = joy(&s, &user_id).await?;
     let (db, couple, ctx) = (&s.db, j.couple.as_str(), &j.ctx);

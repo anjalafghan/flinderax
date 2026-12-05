@@ -19,7 +19,7 @@ use time::Date;
 use crate::{
     handlers::{
         autopost,
-        common::{bad_request, not_found, today_local, AppError},
+        common::{bad_request, internal, not_found, today_local, AppError},
         life::{load_profile, resolve_expenses},
     },
     models::AppState,
@@ -260,7 +260,7 @@ pub async fn create(
         return Err(AppError(StatusCode::CONFLICT, format!("You can keep {MAX_SAVED} choices. Remove one first.")));
     }
     let id = nanoid!();
-    let json = serde_json::to_string(&body.choice).map_err(|e| AppError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let json = serde_json::to_string(&body.choice).map_err(internal)?;
     sqlx::query("INSERT INTO life_choices (choice_id, user_id, label, choice_json, in_plan) VALUES (?, ?, ?, ?, ?)")
         .bind(&id)
         .bind(&user_id)
@@ -294,7 +294,7 @@ pub async fn patch(
     if let Some(in_plan) = body.in_plan {
         current.in_plan = in_plan;
     }
-    let json = serde_json::to_string(&current.choice).map_err(|e| AppError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let json = serde_json::to_string(&current.choice).map_err(internal)?;
     sqlx::query("UPDATE life_choices SET label = ?, choice_json = ?, in_plan = ? WHERE choice_id = ? AND user_id = ?")
         .bind(&current.label)
         .bind(&json)

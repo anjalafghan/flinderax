@@ -6,7 +6,7 @@ use time::OffsetDateTime;
 
 use crate::{
     handlers::{
-        common::{bad_request, cleared_cookie, get_password_hash_async, get_paseto_token, is_https, login_response, validate_password, verify_user, AppError, SESSION_LIFETIME},
+        common::{bad_request, cleared_cookie, internal, get_password_hash_async, get_paseto_token, is_https, login_response, validate_password, verify_user, AppError, SESSION_LIFETIME},
         couple::{leave_in_tx, remove_couple_photos},
     },
     models::AppState,
@@ -58,7 +58,7 @@ async fn check_password(state: &AppState, user_id: &str, password: String) -> Re
         .ok_or_else(|| AppError(StatusCode::UNAUTHORIZED, "Please sign in again.".into()))?;
     let ok = tokio::task::spawn_blocking(move || verify_user(hash, password).is_ok())
         .await
-        .map_err(|e| AppError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        .map_err(internal)?;
     if ok {
         Ok(())
     } else {

@@ -18,6 +18,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type ReactNode,
 } from "react";
 import { Link } from "react-router-dom";
 import "./jar-scope.css";
@@ -955,10 +956,11 @@ export default function JarPage() {
   const v = data;
   const empty = v.count === 0;
   const plan = v.next_plan;
-  const cardNode =
-    view.kind === "none" ? null : view.kind === "note" ? (
-      <NoteView card={view.card} busy={busy} actions={actions} />
-    ) : view.card.activity ? (
+  let cardNode: ReactNode = null;
+  if (view.kind === "note") {
+    cardNode = <NoteView card={view.card} busy={busy} actions={actions} />;
+  } else if (view.kind !== "none" && view.card.activity) {
+    cardNode = (
       <SlipView
         key={view.key}
         card={view.card}
@@ -967,7 +969,8 @@ export default function JarPage() {
         arriving={arriving}
         planned={planned?.key === view.key ? planned.label : undefined}
       />
-    ) : null;
+    );
+  }
 
   return (
     <div {...rootProps}>

@@ -220,10 +220,9 @@ pub(crate) fn parse_amount(raw: &str) -> Option<i64> {
 }
 
 fn flip(side: Direction) -> Direction {
-    if matches!(side, Direction::Debit) {
-        Direction::Credit
-    } else {
-        Direction::Debit
+    match side {
+        Direction::Debit => Direction::Credit,
+        Direction::Credit => Direction::Debit,
     }
 }
 
@@ -309,7 +308,8 @@ fn find_columns(header: &[String]) -> Option<Columns> {
     let find = |pred: &dyn Fn(&str) -> bool| names.iter().position(|n| pred(n));
     // "Debit/Credit", "Debit / Credit" and "Dr/Cr" name one amount column, not two. It holds signed
     // or Dr/Cr-suffixed amounts, so it is read like a single amount column.
-    let combined_name = |n: &str| matches!(n.chars().filter(|c| !c.is_whitespace()).collect::<String>().as_str(), "debit/credit" | "dr/cr" | "cr/dr");
+    let squeezed = |n: &str| n.chars().filter(|c| !c.is_whitespace()).collect::<String>();
+    let combined_name = |n: &str| matches!(squeezed(n).as_str(), "debit/credit" | "dr/cr" | "cr/dr");
     // "value date" is a fallback for banks that print both.
     let date = find(&|n| n == "date" || n == "txn date" || n == "transaction date" || n == "tran date" || n == "posting date")
         .or_else(|| find(&|n| n.contains("date") && !n.contains("value")))
@@ -329,10 +329,7 @@ fn find_columns(header: &[String]) -> Option<Columns> {
     // "CR", it says which side the balance is on): the one that belongs to the amount comes first,
     // right after it, and a flag after the balance column is never the amount's.
     let balance = find(&|n| n.contains("balance"));
-    let flag_name = |n: &str| {
-        let squeezed: String = n.chars().filter(|c| !c.is_whitespace()).collect();
-        squeezed == "dr/cr" || squeezed == "cr/dr" || n == "type" || n.contains("transaction type")
-    };
+    let flag_name = |n: &str| matches!(squeezed(n).as_str(), "dr/cr" | "cr/dr") || n == "type" || n.contains("transaction type");
     let flags: Vec<usize> = (0..names.len()).filter(|i| flag_name(&names[*i]) && Some(*i) != amount).collect();
     let flag = flags
         .iter()

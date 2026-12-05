@@ -1,6 +1,9 @@
 //! Spots subscriptions and other repeating payments in transactions, so they can be added as
 //! fixed payments with one tap, and notices when one gets more expensive. Pure: no DB, no clock.
 
+use std::cmp::Reverse;
+use std::collections::BTreeMap;
+
 use serde::Serialize;
 use time::Date;
 
@@ -54,7 +57,7 @@ fn similar(a: i64, b: i64) -> bool {
 /// labels of existing fixed payments). Monthly needs 2 gaps of about a month (3 payments);
 /// yearly needs 1 gap of about a year.
 pub fn detect(debits: &[Seen], known: &[String]) -> Vec<Recurring> {
-    let mut by_merchant: std::collections::BTreeMap<&str, Vec<&Seen>> = Default::default();
+    let mut by_merchant: BTreeMap<&str, Vec<&Seen>> = BTreeMap::new();
     for d in debits.iter().filter(|d| !d.merchant.is_empty() && d.amount > 0) {
         by_merchant.entry(d.merchant.as_str()).or_default().push(d);
     }
@@ -96,7 +99,7 @@ pub fn detect(debits: &[Seen], known: &[String]) -> Vec<Recurring> {
             }
         }
     }
-    out.sort_by_key(|a| std::cmp::Reverse(a.amount_paise));
+    out.sort_by_key(|a| Reverse(a.amount_paise));
     out
 }
 

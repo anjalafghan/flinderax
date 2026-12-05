@@ -16,6 +16,7 @@ import { ImpactCard } from "@/components/feature/ImpactCard";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { formatINR } from "@/utils/money";
+import { MONTHS } from "@/utils/dates";
 import { reconcile } from "@/utils/scenarioSync";
 import { newDraft, toScenarioItem, type ScenarioDraft } from "@/utils/scenario";
 import { cn } from "@/utils/cn";
@@ -44,21 +45,6 @@ const KIND_HUE = {
   reserve_below_floor: "sun",
   fd_needed: "berry",
 } as const;
-
-const MONTHS = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "May",
-  "Jun",
-  "Jul",
-  "Aug",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dec",
-];
 
 const monthLabel = (m: string) => {
   const [y, mo] = m.split("-");

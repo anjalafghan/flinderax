@@ -1,4 +1,5 @@
-const MONTHS = [
+/** "Jan" to "Dec", indexed from 0. */
+export const MONTHS = [
   "Jan",
   "Feb",
   "Mar",
@@ -49,7 +50,7 @@ export function addMonths(ym: string, k: number): string {
 /** "2027-04" -> "Apr 2027". */
 export function formatYearMonth(ym: string): string {
   const [y, m] = ym.split("-").map(Number);
-  return `${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][m - 1]} ${y}`;
+  return `${MONTHS[m - 1]} ${y}`;
 }
 
 /**

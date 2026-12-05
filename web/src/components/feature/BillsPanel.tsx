@@ -289,10 +289,11 @@ export function BillsPanel() {
   );
 }
 
-/** Today page: the next three bills due within a week. Renders nothing when there are none. */
 /** "in 2 days" / "today" / "tomorrow". */
 function inDays(n: number): string {
-  return n <= 0 ? "today" : n === 1 ? "tomorrow" : `in ${n} days`;
+  if (n <= 0) return "today";
+  if (n === 1) return "tomorrow";
+  return `in ${n} days`;
 }
 
 /** Home-screen ledger: the next week's bills, one hairline row each, then the total. */
@@ -321,7 +322,8 @@ export function DueSoonCard() {
       <ul className="m-0 list-none p-0">
         {soon.map((b) => {
           const covered = coveredLine(b, formatINR);
-          const tone = urgency(daysBetween(today, b.date));
+          const daysAway = daysBetween(today, b.date);
+          const tone = urgency(daysAway);
           return (
             <li
               key={`${b.date}-${b.label}-${b.kind}`}
@@ -341,7 +343,7 @@ export function DueSoonCard() {
                 <span className="text-[13px] text-muted-foreground">
                   {KIND_LABEL[b.kind]} ·{" "}
                   <span className={cn("font-medium", tone.text)}>
-                    {inDays(daysBetween(today, b.date))}
+                    {inDays(daysAway)}
                   </span>
                   {covered && <> · {covered}</>}
                 </span>

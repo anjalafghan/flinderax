@@ -1,6 +1,6 @@
 // Kept's API calls. They use the shared request helpers in ../api.ts (bearer token, 401 -> /auth).
 import { errorMessageOf } from "@/services/errors";
-import { post as postTo, request, upload, type Go } from "../api";
+import { get, post as postTo, upload, type Go } from "../api";
 import {
   budgetBody,
   costBody,
@@ -21,7 +21,7 @@ const post = <T = Go>(path: string, body: unknown = {}) =>
 
 export const keptKey = ["joy", "kept"] as const;
 
-export const getKept = () => request<HistoryView>("GET", `${BASE}/kept`);
+export const getKept = () => get<HistoryView>(`${BASE}/kept`);
 
 // ---- one kept date ----
 export const rate = (id: number, rating: number | null, note: string) =>

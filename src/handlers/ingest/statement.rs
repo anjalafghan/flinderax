@@ -1,6 +1,7 @@
 //! Statement import: preview, upload, matching against alerts.
 
 use super::*;
+use crate::handlers::common::internal;
 
 // ---------- statement import ----------
 
@@ -821,7 +822,7 @@ pub(super) async fn saved_layout(db: &sqlx::SqlitePool, user_id: &str, csv: &str
 
 /// Keeps a layout under its header signature, replacing any saved one for it.
 pub(super) async fn save_layout(db: &sqlx::SqlitePool, user_id: &str, signature: &str, mapping: &Mapping, label: &str) -> Result<(), AppError> {
-    let json = serde_json::to_string(mapping).map_err(|e| AppError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let json = serde_json::to_string(mapping).map_err(internal)?;
     let label: String = label.trim().chars().take(60).collect();
     let label = if label.is_empty() { "Statement layout".to_string() } else { label };
     sqlx::query(

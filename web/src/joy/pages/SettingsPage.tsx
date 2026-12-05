@@ -117,13 +117,30 @@ function CoversCard({
   const qc = useQueryClient();
   const q = useQuery({ queryKey: keys.summary, queryFn: getSummary });
   const loaded = q.data?.partner_paise;
-  const [val, setVal] = useStateFrom(
-    loaded !== undefined ? String(Math.round(loaded / 100)) : "",
-    [loaded],
-  );
+  const loadedText =
+    loaded !== undefined ? String(Math.round(loaded / 100)) : "";
+  const [val, setVal] = useStateFrom(loadedText, [loaded]);
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
   const { busy, run } = useBusy();
+
+  /** Sends one change, refreshes what it touches, and says `done` once it has landed. */
+  const change = (send: () => Promise<unknown>, done: string) => {
+    void run(async () => {
+      setErr("");
+      setMsg("");
+      try {
+        await send();
+        await Promise.all([
+          qc.invalidateQueries({ queryKey: keys.summary }),
+          qc.invalidateQueries({ queryKey: keys.settle }),
+        ]);
+        setMsg(done);
+      } catch (er) {
+        setErr(errText(er));
+      }
+    });
+  };
 
   const save = (e: React.FormEvent) => {
     e.preventDefault();
@@ -133,39 +150,12 @@ function CoversCard({
       setMsg("");
       return;
     }
-    void run(async () => {
-      setErr("");
-      setMsg("");
-      try {
-        await setPartnerShare(paise);
-        await Promise.all([
-          qc.invalidateQueries({ queryKey: keys.summary }),
-          qc.invalidateQueries({ queryKey: keys.settle }),
-        ]);
-        setMsg("Saved.");
-      } catch (er) {
-        setErr(errText(er));
-      }
-    });
+    change(() => setPartnerShare(paise), "Saved.");
   };
 
   // Back to the default: half the monthly budget when there are two of you.
-  const useDefault = () => {
-    void run(async () => {
-      setErr("");
-      setMsg("");
-      try {
-        await resetPartnerShare();
-        await Promise.all([
-          qc.invalidateQueries({ queryKey: keys.summary }),
-          qc.invalidateQueries({ queryKey: keys.settle }),
-        ]);
-        setMsg("Back to the default: half the monthly budget.");
-      } catch (er) {
-        setErr(errText(er));
-      }
-    });
-  };
+  const useDefault = () =>
+    change(resetPartnerShare, "Back to the default: half the monthly budget.");
 
   return (
     <form className="set-card" onSubmit={save} aria-labelledby="covers-h">
@@ -215,9 +205,7 @@ function CoversCard({
           className="btn"
           disabled={busy || q.isPending || loaded === undefined}
           onClick={() => {
-            setVal(
-              loaded !== undefined ? String(Math.round(loaded / 100)) : "",
-            );
+            setVal(loadedText);
             setMsg("");
             setErr("");
           }}
@@ -257,6 +245,21 @@ function SettleCard({
   const [msg, setMsg] = useState("");
   const { busy, run } = useBusy();
 
+  /** Sends one change, refreshes the balance, and says `done` once it has landed. */
+  const change = (send: () => Promise<unknown>, done: string) => {
+    void run(async () => {
+      setErr("");
+      setMsg("");
+      try {
+        await send();
+        await qc.invalidateQueries({ queryKey: keys.settle });
+        setMsg(done);
+      } catch (e) {
+        setErr(errText(e));
+      }
+    });
+  };
+
   const record = (youPaid: boolean) => {
     const paise = toPaise(amount);
     if (!paise) {
@@ -264,36 +267,16 @@ function SettleCard({
       setMsg("");
       return;
     }
-    void run(async () => {
-      setErr("");
-      setMsg("");
-      try {
-        await recordSettlement(youPaid, paise);
-        await qc.invalidateQueries({ queryKey: keys.settle });
-        setMsg(
-          youPaid
-            ? `Noted: you paid ${partner ?? "them"} back ${rupees(paise, currency)}.`
-            : `Noted: ${partner ?? "they"} paid you back ${rupees(paise, currency)}.`,
-        );
-      } catch (e) {
-        setErr(errText(e));
-      }
-    });
+    change(
+      () => recordSettlement(youPaid, paise),
+      youPaid
+        ? `Noted: you paid ${partner ?? "them"} back ${rupees(paise, currency)}.`
+        : `Noted: ${partner ?? "they"} paid you back ${rupees(paise, currency)}.`,
+    );
   };
 
-  const removeOne = (id: number) => {
-    void run(async () => {
-      setErr("");
-      setMsg("");
-      try {
-        await deleteSettlement(id);
-        await qc.invalidateQueries({ queryKey: keys.settle });
-        setMsg("Removed.");
-      } catch (e) {
-        setErr(errText(e));
-      }
-    });
-  };
+  const removeOne = (id: number) =>
+    change(() => deleteSettlement(id), "Removed.");
 
   const clearAll = () => {
     if (
@@ -302,17 +285,7 @@ function SettleCard({
       )
     )
       return;
-    void run(async () => {
-      setErr("");
-      setMsg("");
-      try {
-        await clearSettlements();
-        await qc.invalidateQueries({ queryKey: keys.settle });
-        setMsg("Cleared. You are settling up from scratch.");
-      } catch (e) {
-        setErr(errText(e));
-      }
-    });
+    change(clearSettlements, "Cleared. You are settling up from scratch.");
   };
 
   return (

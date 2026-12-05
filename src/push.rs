@@ -35,6 +35,13 @@ pub struct Message {
     pub url: String,
 }
 
+impl Message {
+    /// A nudge that opens the app's home page.
+    fn nudge(body: String) -> Message {
+        Message { title: "joy".into(), body, url: "/".into() }
+    }
+}
+
 fn count(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
@@ -51,7 +58,6 @@ pub fn digest(items: &[Entry], slot: Slot) -> Option<Message> {
     if picked.is_empty() {
         return None;
     }
-    let of = |k: Kind| picked.iter().filter(|e| e.item.kind == k).count();
     let mut parts = Vec::new();
     for (kind, one, many) in [
         (Kind::Bill, "bill", "bills"),
@@ -59,12 +65,12 @@ pub fn digest(items: &[Entry], slot: Slot) -> Option<Message> {
         (Kind::Birthday, "birthday", "birthdays"),
         (Kind::FollowUp, "follow-up", "follow-ups"),
     ] {
-        let n = of(kind);
+        let n = picked.iter().filter(|e| e.item.kind == kind).count();
         if n > 0 {
             parts.push(count(n, one, many));
         }
     }
-    Some(Message { title: "joy".into(), body: format!("{lead}: {}.", parts.join(", ")), url: "/".into() })
+    Some(Message::nudge(format!("{lead}: {}.", parts.join(", "))))
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -97,6 +103,16 @@ pub struct Report {
     pub failed: usize,
 }
 
+/// The slot's nudge for one person, or nothing when they have nothing to hear about.
+async fn message_for(db: &SqlitePool, user_id: &str, slot: Slot, today: Date) -> Result<Option<Message>, crate::handlers::common::AppError> {
+    if slot == Slot::Weekly {
+        let counts = crate::handlers::decisions::counts(db, user_id, today).await?;
+        return Ok(crate::planner::week_digest::weekly_body(&crate::planner::week_digest::decisions(&counts)).map(Message::nudge));
+    }
+    let items = crate::handlers::coming::gather(db, user_id, today, 2).await?;
+    Ok(digest(&items, slot))
+}
+
 /// Send the slot's nudge to everyone who has turned notifications on and has something coming up.
 pub async fn run(db: &SqlitePool, sender: &impl Sender, slot: Slot, today: Date) -> Result<Report, crate::handlers::common::AppError> {
     let subs: Vec<Subscription> = sqlx::query_as("SELECT id, user_id, endpoint, p256dh, auth FROM push_subscriptions ORDER BY user_id, id").fetch_all(db).await?;
@@ -106,14 +122,7 @@ pub async fn run(db: &SqlitePool, sender: &impl Sender, slot: Slot, today: Date)
         let message = match &current {
             Some((u, m)) if *u == sub.user_id => m.clone(),
             _ => {
-                let m = if slot == Slot::Weekly {
-                    let c = crate::handlers::decisions::counts(db, &sub.user_id, today).await?;
-                    crate::planner::week_digest::weekly_body(&crate::planner::week_digest::decisions(&c))
-                        .map(|body| Message { title: "joy".into(), body, url: "/".into() })
-                } else {
-                    let items = crate::handlers::coming::gather(db, &sub.user_id, today, 2).await?;
-                    digest(&items, slot)
-                };
+                let m = message_for(db, &sub.user_id, slot, today).await?;
                 if m.is_some() {
                     report.users += 1;
                 }

@@ -10,7 +10,7 @@ use tracing::error;
  use crate::{
      handlers::{
          account::ensure_account_owned,
-         common::{not_found, validate_day, AppError},
+         common::{internal, not_found, validate_day, AppError},
      },
      models::{
          AppState, CardResponse, CreateCardPayload, DeleteCardPayload, DeleteTransactionPayload,
@@ -108,7 +108,7 @@ pub async fn create_card(
     )
     .execute(&mut *tx)
     .await
-    .map_err(|e| AppError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    .map_err(internal)?;
 
     sqlx::query!(
         "INSERT INTO card_running_state (card_id, last_total_due_paise, last_delta_paise) VALUES (?, 0, 0)",
@@ -116,11 +116,9 @@ pub async fn create_card(
     )
     .execute(&mut *tx)
     .await
-    .map_err(|e| AppError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    .map_err(internal)?;
 
-    tx.commit()
-        .await
-        .map_err(|e| AppError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    tx.commit().await.map_err(internal)?;
 
 
     Ok(Json(CardResponse {
@@ -158,9 +156,7 @@ pub async fn update(
     )
     .execute(&state.db)
     .await
-    .map_err(|e| {
-        AppError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string())
-    })?;
+    .map_err(internal)?;
     if res.rows_affected() == 0 {
         return Err(not_found("Card not found or you don't have permission to modify it"));
     }
@@ -189,16 +185,11 @@ pub async fn get_card(
     )
     .fetch_optional(&state.db)
     .await
-    .map_err(|e| AppError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-    .ok_or_else(|| {
-        AppError(
-            StatusCode::NOT_FOUND,
-            "Card not found or you don't have permission to view it".to_string(),
-        )
-    })?;
+    .map_err(internal)?
+    .ok_or_else(|| not_found("Card not found or you don't have permission to view it"))?;
 
     Ok(Json(ShowGetCardResponse {
-        card_id: card.card_id.ok_or_else(|| AppError(StatusCode::INTERNAL_SERVER_ERROR, "card row has no id".into()))?,
+        card_id: card.card_id.ok_or_else(|| internal("card row has no id"))?,
         card_name: card.card_name,
         card_bank: card.card_bank,
         card_primary_color: unpack(card.card_primary_color),
@@ -230,12 +221,12 @@ pub async fn get_all_cards(
     )
     .fetch_all(&state.db)
     .await
-    .map_err(|e| AppError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    .map_err(internal)?;
 
     let cards = cards
         .into_iter()
         .map(|card| Ok(CardListItem {
-            card_id: card.card_id.ok_or_else(|| AppError(StatusCode::INTERNAL_SERVER_ERROR, "card row has no id".into()))?,
+            card_id: card.card_id.ok_or_else(|| internal("card row has no id"))?,
             card_name: card.card_name,
             card_bank: card.card_bank,
             card_primary_color: card.card_primary_color,
@@ -266,13 +257,10 @@ pub async fn delete_card(
     )
     .execute(&state.db)
     .await
-    .map_err(|e| AppError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    .map_err(internal)?;
 
     if result.rows_affected() == 0 {
-        return Err(AppError(
-            StatusCode::NOT_FOUND,
-            "Card not found or you don't have permission to delete it".to_string(),
-        ));
+        return Err(not_found("Card not found or you don't have permission to delete it"));
     }
 
 
@@ -352,10 +340,7 @@ pub(crate) async fn ensure_card_owned(
     .fetch_optional(db)
     .await?;
     if owned.is_none() {
-        return Err(AppError(
-            StatusCode::NOT_FOUND,
-            "Card not found or you don't have permission to modify it".to_string(),
-        ));
+        return Err(not_found("Card not found or you don't have permission to modify it"));
     }
     Ok(())
 }
@@ -379,7 +364,7 @@ pub async fn get_history(
     )
     .fetch_all(&state.db)
     .await
-    .map_err(|e| AppError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    .map_err(internal)?;
 
     let histories = history
         .into_iter()
@@ -408,13 +393,10 @@ pub async fn reset_transactions(
     )
     .fetch_optional(&state.db)
     .await
-    .map_err(|e| AppError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    .map_err(internal)?;
 
     if card_exists.is_none() {
-        return Err(AppError(
-            StatusCode::NOT_FOUND,
-            "Card not found or you don't have permission to reset it".to_string(),
-        ));
+        return Err(not_found("Card not found or you don't have permission to reset it"));
     }
 
     let mut tx = state.db.begin().await.map_err(|e| {
@@ -480,13 +462,10 @@ pub async fn delete_transaction(
     )
     .fetch_optional(&state.db)
     .await
-    .map_err(|e| AppError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    .map_err(internal)?;
 
     if card_exists.is_none() {
-        return Err(AppError(
-            StatusCode::NOT_FOUND,
-            "Card not found or you don't have permission to delete transactions".to_string(),
-        ));
+        return Err(not_found("Card not found or you don't have permission to delete transactions"));
     }
 
     let mut tx = state.db.begin().await.map_err(|e| {
@@ -502,13 +481,10 @@ pub async fn delete_transaction(
     )
     .execute(&mut *tx)
     .await
-    .map_err(|e| AppError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    .map_err(internal)?;
 
     if result.rows_affected() == 0 {
-        return Err(AppError(
-            StatusCode::NOT_FOUND,
-            "Transaction not found".to_string(),
-        ));
+        return Err(not_found("Transaction not found"));
     }
 
     // Recalculate last_total_due and last_delta from remaining transactions
@@ -528,7 +504,7 @@ pub async fn delete_transaction(
     )
     .fetch_optional(&mut *tx)
     .await
-    .map_err(|e| AppError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    .map_err(internal)?;
 
     let (new_total_due, new_delta) = if let Some(latest) = latest_tx {
         // Get the second latest to calculate delta
@@ -549,7 +525,7 @@ pub async fn delete_transaction(
         )
         .fetch_optional(&mut *tx)
         .await
-        .map_err(|e| AppError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        .map_err(internal)?;
 
         let delta = if let Some(prev) = second_latest {
             latest.total_due_input_paise - prev.total_due_input_paise
@@ -572,7 +548,7 @@ pub async fn delete_transaction(
     )
     .execute(&mut *tx)
     .await
-    .map_err(|e| AppError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    .map_err(internal)?;
 
     tx.commit().await.map_err(|e| {
         error!("Error committing transaction: {}", e);

@@ -35,6 +35,13 @@ const date = (value: number | null) =>
   value ? new Date(value * 1000).toLocaleString() : "Never";
 const CARD = "rounded-[28px] border border-border bg-card p-6 stack";
 
+function fetchTokensAndAudit() {
+  return Promise.all([
+    api.get<Token[]>("/api/tokens"),
+    api.get<Audit[]>("/api/tokens/audit"),
+  ]);
+}
+
 export function ApiTokensCard() {
   const [tokens, setTokens] = useState<Token[]>([]);
   const [audit, setAudit] = useState<Audit[]>([]);
@@ -46,20 +53,14 @@ export function ApiTokensCard() {
   const [busy, setBusy] = useState(false);
 
   const refresh = async () => {
-    const [t, a] = await Promise.all([
-      api.get<Token[]>("/api/tokens"),
-      api.get<Audit[]>("/api/tokens/audit"),
-    ]);
+    const [t, a] = await fetchTokensAndAudit();
     setTokens(t.data);
     setAudit(a.data);
   };
   useEffect(() => {
     let cancelled = false;
     const load = async () => {
-      const [t, a] = await Promise.all([
-        api.get<Token[]>("/api/tokens"),
-        api.get<Audit[]>("/api/tokens/audit"),
-      ]);
+      const [t, a] = await fetchTokensAndAudit();
       if (!cancelled) {
         setTokens(t.data);
         setAudit(a.data);

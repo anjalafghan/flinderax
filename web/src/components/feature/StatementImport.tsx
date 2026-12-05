@@ -711,12 +711,17 @@ export function StatementImport() {
     return true;
   };
 
-  const pick = async (picked: File | undefined) => {
-    if (!picked) return;
+  /** Clears the last result, error and mapper before a new file is read. */
+  const startOver = () => {
     setResult(null);
     setError(null);
     setMapper(null);
     setMapError(null);
+  };
+
+  const pick = async (picked: File | undefined) => {
+    if (!picked) return;
+    startOver();
     if (needsTarget()) return;
     const problem = fileProblem(picked);
     if (input.current) input.current.value = "";
@@ -752,10 +757,7 @@ export function StatementImport() {
   // Mapping first: the file is previewed, not imported, until the user presses Import in the mapper.
   const openMapper = async (picked: File | undefined) => {
     if (!picked) return;
-    setResult(null);
-    setError(null);
-    setMapper(null);
-    setMapError(null);
+    startOver();
     if (needsTarget()) return;
     const problem = fileProblem(picked);
     if (problem) return setError(problem);

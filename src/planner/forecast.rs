@@ -5,7 +5,7 @@
 use serde::Serialize;
 use time::{Date, Month};
 
-use super::life::{future_value, inr, DEBT_RETURN_BPS, EQUITY_RETURN_BPS, GENERAL_INFLATION_BPS, HYBRID_RETURN_BPS};
+use super::life::{future_value, inr, to_paise, DEBT_RETURN_BPS, EQUITY_RETURN_BPS, GENERAL_INFLATION_BPS, HYBRID_RETURN_BPS};
 use crate::validate::MAX_AMOUNT_PAISE;
 
 /// Paths for the forecast the user sees.
@@ -326,14 +326,6 @@ fn reached_bps(slot: &Slot, due: &[f64]) -> i64 {
 fn hit(slots: &[Slot], i: usize, surplus: f64, sd: f64, paths: u32) -> i64 {
     let sim = simulate(slots, surplus, sd, paths, false);
     reached_bps(&slots[i], &sim.due[i])
-}
-
-fn to_paise(x: f64) -> i64 {
-    if x.is_nan() {
-        0
-    } else {
-        x.round().clamp(0.0, MAX_AMOUNT_PAISE as f64) as i64
-    }
 }
 
 /// The value at quantile `q` of an ascending list.

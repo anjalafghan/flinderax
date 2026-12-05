@@ -1,5 +1,5 @@
 // What a login leaves on this device, and how it is removed when the login ends.
-import { storageGet } from "@/utils/storage";
+import { storageGet, storageRemove } from "@/utils/storage";
 // Personal data kept in the browser: the token and its expiry, the what-if drafts, and the offline
 // copies of API answers that public/sw.js keeps in Cache Storage (one cache per token, "joy-data-<hash>").
 // The theme key is a display preference, not personal data, so it stays.
@@ -88,13 +88,7 @@ async function dropOfflineCopies(keep?: string): Promise<void> {
  * localStorage keys and every saved API copy. Safe to call right before a redirect.
  */
 export function clearSession(): void {
-  for (const key of PERSONAL_KEYS) {
-    try {
-      localStorage.removeItem(key);
-    } catch {
-      /* ignore */
-    }
-  }
+  for (const key of PERSONAL_KEYS) storageRemove(key);
   try {
     navigator.serviceWorker?.controller?.postMessage({ type: "logout" });
   } catch {
@@ -105,11 +99,6 @@ export function clearSession(): void {
 
 /** At startup: keeps only the current token's saved copies (none when signed out), drops older ones. */
 export async function sweepOfflineCopies(): Promise<void> {
-  let token: string | null = null;
-  try {
-    token = storageGet("token");
-  } catch {
-    /* treat as signed out */
-  }
+  const token = storageGet("token");
   await dropOfflineCopies(token ? await offlineCacheName(token) : undefined);
 }

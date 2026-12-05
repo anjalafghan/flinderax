@@ -9,7 +9,7 @@ use sha2::{Digest, Sha256};
 
 use crate::{
     app::AuthContext,
-    handlers::common::AppError,
+    handlers::common::{bad_request, internal, not_found, AppError},
     models::AppState,
 };
 
@@ -71,23 +71,23 @@ pub async fn create(
     session_only(&auth)?;
     let name = body.name.trim();
     if name.is_empty() || name.chars().count() > 80 {
-        return Err(AppError(StatusCode::BAD_REQUEST, "Name must be 1 to 80 characters.".into()));
+        return Err(bad_request("Name must be 1 to 80 characters."));
     }
     if body.scopes.is_empty() || body.scopes.iter().any(|s| !ALLOWED_SCOPES.contains(&s.as_str())) {
-        return Err(AppError(StatusCode::BAD_REQUEST, "Choose one or more supported scopes.".into()));
+        return Err(bad_request("Choose one or more supported scopes."));
     }
     if body.scopes.iter().collect::<std::collections::HashSet<_>>().len() != body.scopes.len() {
-        return Err(AppError(StatusCode::BAD_REQUEST, "Scopes must be unique.".into()));
+        return Err(bad_request("Scopes must be unique."));
     }
     if body.expires_in_days.is_some_and(|d| !(1..=365).contains(&d)) {
-        return Err(AppError(StatusCode::BAD_REQUEST, "Expiry must be between 1 and 365 days.".into()));
+        return Err(bad_request("Expiry must be between 1 and 365 days."));
     }
 
     let id = nanoid!(16);
     let token = format!("joy_{}", nanoid!(48));
     let now = time::OffsetDateTime::now_utc().unix_timestamp();
     let expires_at = body.expires_in_days.map(|days| now + days * 86_400);
-    let scopes_json = serde_json::to_string(&body.scopes).map_err(|e| AppError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let scopes_json = serde_json::to_string(&body.scopes).map_err(internal)?;
     sqlx::query("INSERT INTO api_tokens (id, user_id, name, token_hash, scopes, expires_at) VALUES (?, ?, ?, ?, ?, ?)")
         .bind(&id)
         .bind(&user_id)
@@ -139,7 +139,7 @@ pub async fn revoke(
         .execute(&state.db)
         .await?;
     if done.rows_affected() == 0 {
-        return Err(AppError(StatusCode::NOT_FOUND, "Token not found.".into()));
+        return Err(not_found("Token not found."));
     }
     Ok(StatusCode::NO_CONTENT)
 }
