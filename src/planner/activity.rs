@@ -49,7 +49,7 @@ pub fn points(kind: Kind, new_rows: usize) -> i64 {
 
 /// What may be granted now: `wanted` trimmed to what is left of the kind's cap for the day.
 pub fn grant(kind: Kind, wanted: i64, already_today: i64) -> i64 {
-    wanted.clamp(0, i64::MAX).min(kind.daily_cap().saturating_sub(already_today).max(0))
+    wanted.max(0).min(kind.daily_cap().saturating_sub(already_today).max(0))
 }
 
 /// The run of days with at least one action. Same grace as the other streaks: today not yet done

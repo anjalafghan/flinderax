@@ -80,6 +80,14 @@ function LedgerButtons({ ledger }: { ledger: LedgerAction }) {
   );
 }
 
+type Severity = DashboardSummary["actions"][number]["severity"];
+
+const SEVERITY: Record<Severity, { dot: string; label: string }> = {
+  urgent: { dot: "bg-over", label: "Needs attention" },
+  warn: { dot: "bg-warn", label: "Worth a look" },
+  info: { dot: "bg-muted-foreground/70", label: "Information" },
+};
+
 export function ActionList({
   actions,
 }: {
@@ -96,11 +104,11 @@ export function ActionList({
       <div className="flex items-start gap-4">
         <span
           aria-hidden
-          className={`mt-2 h-2 w-2 shrink-0 rounded-full ${a.severity === "urgent" ? "bg-over" : a.severity === "warn" ? "bg-warn" : "bg-muted-foreground/70"}`}
+          className={`mt-2 h-2 w-2 shrink-0 rounded-full ${SEVERITY[a.severity].dot}`}
         />
         <span className="min-w-0 flex-1 text-base">{a.text}</span>
         <span className="sr-only">
-          {a.severity === "urgent" ? "Needs attention" : a.severity === "warn" ? "Worth a look" : "Information"}
+          {SEVERITY[a.severity].label}
         </span>
       </div>
       {a.ledger && <LedgerButtons ledger={a.ledger} />}

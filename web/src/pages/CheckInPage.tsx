@@ -692,11 +692,11 @@ export default function CheckInPage() {
     });
   };
 
-  const sub = !s
-    ? ""
-    : saved
-      ? `Saved on ${formatDay(s.last_done_on ?? s.period.end)}. Covers ${formatDay(s.period.start)} to ${formatDay(s.period.end)}.`
-      : `Covers ${formatDay(s.period.start)} to ${formatDay(s.period.end)}.`;
+  let sub = "";
+  if (s) {
+    sub = `Covers ${formatDay(s.period.start)} to ${formatDay(s.period.end)}.`;
+    if (saved) sub = `Saved on ${formatDay(s.last_done_on ?? s.period.end)}. ${sub}`;
+  }
 
   return (
     <div className="min-h-screen text-foreground">

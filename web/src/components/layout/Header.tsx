@@ -12,7 +12,7 @@ import {
 import { cn } from "@/utils/cn";
 import { ScrollFade } from "@/components/ui/scroll-fade";
 
-/** Tab styling: one ink look for every tab. */
+/** Tab styling: one ink look for every tab (the tablet tray and the phone tab bar). */
 const INK = { text: "text-foreground", hover: "hover:text-foreground", fill: "bg-foreground", glow: "" };
 const TAB_TONE: Record<string, { text: string; hover: string; fill: string; glow: string }> = {
   "/": INK, "/money": INK, "/life": INK, "/joy": INK, "/week": INK,
@@ -146,8 +146,8 @@ export function SubTabs() {
   }, [pathname]);
   if (!group) return null;
   return (
-    <nav aria-label={group.label} className="mt-6">
-      <div className="-mx-4 border-b border-brand/20 md:mx-0">
+    <nav aria-label={group.label} className="mt-6 lg:mt-0">
+      <div className="-mx-4 border-b border-border md:mx-0">
         <ScrollFade
           watch={pathname}
           className="scroll-px-10 gap-6 px-4 py-0 md:gap-8 md:px-0"
@@ -163,10 +163,10 @@ export function SubTabs() {
                 aria-current={on ? "page" : undefined}
                 className={cn(
                   "relative -mx-3 inline-flex min-h-11 shrink-0 items-center whitespace-nowrap px-3 text-sm no-underline transition-colors",
-                  "after:absolute after:inset-x-3 after:bottom-0 after:h-[3px] after:rounded-full after:bg-[linear-gradient(90deg,hsl(var(--brand)),hsl(var(--brand-2)))] after:transition-transform after:duration-300 after:origin-left",
+                  "after:absolute after:inset-x-3 after:bottom-0 after:h-[3px] after:rounded-full after:bg-foreground after:transition-transform after:duration-300 after:origin-left",
                   on
-                    ? "font-medium text-brand-ink after:scale-x-100"
-                    : "text-muted-foreground after:scale-x-0 hover:text-brand-ink hover:after:scale-x-50",
+                    ? "font-semibold text-foreground after:scale-x-100"
+                    : "text-muted-foreground after:scale-x-0 hover:text-foreground hover:after:scale-x-50",
                 )}
               >
                 {t.label}
@@ -179,26 +179,90 @@ export function SubTabs() {
   );
 }
 
-/** Top bar: italic wordmark, the main tabs in one tray from md up, and Settings. Theme and sign-out live in Settings. */
+/** The joy leaf: two sage leaves, the wordmark's companion in the side rail. */
+function Leaf({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 32 32" className={className} aria-hidden>
+      <path d="M16 27c0-9 4-15 11-18-1 9-5 15-11 18Z" fill="hsl(var(--sage))" />
+      <path d="M16 27c0-8-3-13-10-16 0 8 4 13 10 16Z" fill="hsl(var(--sage))" opacity=".55" />
+    </svg>
+  );
+}
+
+/** Wide screens: the main tabs as a left rail. It is fixed, and the app leaves room for it (App.tsx, lg:pl-60). */
+function SideRail({ current, inSettings }: { current: Tab | undefined; inSettings: boolean }) {
+  return (
+    <aside className="fixed inset-y-0 left-0 z-40 hidden w-60 flex-col gap-7 border-r border-border bg-[hsl(var(--background))] px-4 py-7 lg:flex">
+      <Link
+        to="/"
+        className="inline-flex min-h-11 items-center gap-2.5 px-2.5 no-underline"
+        aria-label="joy, today"
+      >
+        <Leaf className="h-8 w-8" />
+        <span className="wordmark text-[32px] leading-none">joy</span>
+      </Link>
+      <nav aria-label="Main" className="flex flex-col gap-1">
+        {TABS.map((t) => {
+          const on = current?.to === t.to;
+          return (
+            <Link
+              key={t.to}
+              to={t.to}
+              viewTransition
+              aria-current={on ? "page" : undefined}
+              className={cn(
+                "flex min-h-11 items-center gap-3 rounded-xl px-3.5 text-[15px] no-underline transition-colors",
+                on
+                  ? "bg-secondary font-semibold text-foreground"
+                  : "text-foreground/80 hover:bg-secondary/60 hover:text-foreground",
+              )}
+            >
+              <t.icon className="h-5 w-5" strokeWidth={1.6} aria-hidden />
+              {t.label}
+            </Link>
+          );
+        })}
+      </nav>
+      <div className="mx-2.5 h-px bg-border" />
+      <Link
+        to="/account"
+        aria-current={inSettings ? "page" : undefined}
+        className={cn(
+          "mt-auto flex min-h-11 items-center gap-3 rounded-xl px-3.5 text-[15px] no-underline transition-colors",
+          inSettings
+            ? "bg-secondary font-semibold text-foreground"
+            : "text-foreground/80 hover:bg-secondary/60 hover:text-foreground",
+        )}
+      >
+        <Settings className="h-5 w-5" strokeWidth={1.6} aria-hidden />
+        Settings
+      </Link>
+    </aside>
+  );
+}
+
+/** Top bar: wordmark, the main tabs in one tray on tablets, and Settings. From lg up the side rail takes the tabs, wordmark and Settings, and only the page's own tabs stay here. */
 export function Header() {
   const { pathname } = useLocation();
   const current = activeTab(pathname);
   const inSettings = pathname === "/account";
 
   return (
-    <header className="relative z-50 mx-auto w-full max-w-[1120px] px-4 pt-5 md:px-7 md:pt-7">
-      <div className="flex items-center justify-between gap-4">
+    <header className="relative z-30 mx-auto w-full max-w-[1120px] px-4 pt-5 md:px-7 md:pt-7">
+      <SideRail current={current} inSettings={inSettings} />
+      <div className="flex items-center justify-between gap-4 lg:hidden">
         <Link
           to="/"
-          className="wordmark inline-flex min-h-11 min-w-11 items-center text-[34px] leading-none no-underline"
+          className="inline-flex min-h-11 min-w-11 items-center gap-2 no-underline"
           aria-label="joy, today"
         >
-          joy
+          <Leaf className="h-7 w-7" />
+          <span className="wordmark text-[32px] leading-none">joy</span>
         </Link>
 
         <nav
           aria-label="Main"
-          className="hidden items-center gap-0.5 rounded-full border border-brand/20 bg-card/80 p-1 shadow-[0_10px_30px_-16px_hsl(var(--brand)/.5)] backdrop-blur md:flex"
+          className="hidden items-center gap-0.5 rounded-full border border-border bg-card/80 p-1 backdrop-blur md:flex"
         >
           {TABS.map((t) => {
             const on = current?.to === t.to;
@@ -211,7 +275,7 @@ export function Header() {
                 className={cn(
                   "inline-flex h-9 items-center rounded-full px-4 text-sm no-underline transition-all duration-300",
                   on
-                    ? cn(TAB_TONE[t.to]?.fill, TAB_TONE[t.to]?.glow, "font-medium text-background")
+                    ? cn(TAB_TONE[t.to]?.fill, "font-medium text-background")
                     : cn("text-muted-foreground hover:bg-brand-tint", TAB_TONE[t.to]?.hover),
                 )}
               >
@@ -227,8 +291,8 @@ export function Header() {
           aria-label="Settings"
           aria-current={inSettings ? "page" : undefined}
           className={cn(
-            "group inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-brand/25 bg-card/70 text-brand-ink no-underline backdrop-blur transition-colors hover:bg-brand-tint",
-            inSettings && "bg-brand-gradient border-transparent text-brand-fg",
+            "group inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-border bg-card/70 text-foreground no-underline backdrop-blur transition-colors hover:bg-secondary",
+            inSettings && "border-transparent bg-foreground text-background",
           )}
         >
           <Settings
@@ -252,7 +316,7 @@ export function TabBar() {
       aria-label="Main"
       className="fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-40 md:hidden"
     >
-      <ul className="mx-auto grid max-w-md grid-cols-5 rounded-full border border-brand/20 bg-card/90 p-1 shadow-[0_12px_32px_-12px_hsl(var(--brand)/.45)] backdrop-blur">
+      <ul className="mx-auto grid max-w-md grid-cols-5 rounded-full border border-border bg-card/95 p-1 shadow-[0_12px_32px_-14px_hsl(var(--foreground)/.35)] backdrop-blur">
         {TABS.map((t) => {
           const active = current?.to === t.to;
           return (

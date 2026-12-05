@@ -12,13 +12,13 @@ pub const MAX_AMOUNT_PAISE: i64 = 100_000_000_000_000;
 pub fn paise_from_text(text: &str) -> Result<i64, String> {
     let wrong = || "That amount didn't look right.".to_string();
     let t: String = text.trim().trim_start_matches('₹').chars().filter(|c| !matches!(c, ',' | ' ')).collect();
-    if t.is_empty() || t.starts_with('-') {
-        return Err(if t.starts_with('-') { "Amount can't be negative.".into() } else { wrong() });
+    if t.starts_with('-') {
+        return Err("Amount can't be negative.".into());
     }
-    let (whole, frac) = match t.split_once('.') {
-        Some((w, f)) => (w, f),
-        None => (t.as_str(), ""),
-    };
+    if t.is_empty() {
+        return Err(wrong());
+    }
+    let (whole, frac) = t.split_once('.').unwrap_or((t.as_str(), ""));
     let digits = |s: &str| s.chars().all(|c| c.is_ascii_digit());
     if (whole.is_empty() && frac.is_empty()) || !digits(whole) || !digits(frac) || frac.len() > 2 {
         return Err(wrong());

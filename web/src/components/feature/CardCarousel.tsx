@@ -44,7 +44,7 @@ export const CardCarousel = memo(function CardCarousel({
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [activeIndex, cards, setActiveIndex]);
+  }, [cards, setActiveIndex]);
 
   if (!cards || cards.length === 0) {
     return (
@@ -58,6 +58,10 @@ export const CardCarousel = memo(function CardCarousel({
       </div>
     );
   }
+
+  const showNext = () => setActiveIndex((prev) => (prev + 1) % cards.length);
+  const showPrevious = () =>
+    setActiveIndex((prev) => (prev - 1 + cards.length) % cards.length);
 
   const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -74,9 +78,8 @@ export const CardCarousel = memo(function CardCarousel({
     if (!p) return;
     const dx = e.clientX - p.x;
     if (p.moved) swallowClick.current = true;
-    if (dx < -SWIPE_PX) setActiveIndex((prev) => (prev + 1) % cards.length);
-    else if (dx > SWIPE_PX)
-      setActiveIndex((prev) => (prev - 1 + cards.length) % cards.length);
+    if (dx < -SWIPE_PX) showNext();
+    else if (dx > SWIPE_PX) showPrevious();
   };
 
   return (

@@ -209,9 +209,14 @@ pub struct AuthContext {
     pub scopes: Vec<String>,
 }
 
+/// GET, HEAD and OPTIONS: requests that only read.
+fn is_read_method(method: &axum::http::Method) -> bool {
+    use axum::http::Method;
+    matches!(*method, Method::GET | Method::HEAD | Method::OPTIONS)
+}
+
 /// A scope set for every request made with a scoped token. Unknown API routes fail closed.
 fn required_scopes(path: &str, method: &axum::http::Method) -> Option<&'static [&'static str]> {
-    use axum::http::Method;
     const MONEY_READ: &[&str] = &["money:read"];
     const DATES_READ: &[&str] = &["dates:read"];
     const BRIEF_READ: &[&str] = &["money:read", "dates:read"];
@@ -221,7 +226,7 @@ fn required_scopes(path: &str, method: &axum::http::Method) -> Option<&'static [
     const ANALYSIS_WRITE: &[&str] = &["analysis:write"];
     const NO_SCOPE: &[&str] = &[];
 
-    let is_read = matches!(*method, Method::GET | Method::HEAD | Method::OPTIONS);
+    let is_read = is_read_method(method);
     // `prefix` itself or anything below it. A group's own root (`GET /api/bills`) is matched as
     // `/api/bills` with no trailing slash, so a plain `starts_with("/api/bills/")` would miss it.
     let under = |prefix: &str| path.strip_prefix(prefix).is_some_and(|rest| rest.is_empty() || rest.starts_with('/'));
@@ -315,65 +320,64 @@ pub async fn token_validator_middleware(
     mut request: Request,
     next: Next,
 ) -> Result<Response, AppError> {
-    match get_token(&headers) {
-        Some((token, from_cookie)) => {
-            // A cookie goes along with any request a page on another site makes to ours, so for
-            // anything that changes data it is only trusted when the request also carries a header
-            // that only our own page can add (a cross-site request cannot, without our consent).
-            if from_cookie && !matches!(*request.method(), axum::http::Method::GET | axum::http::Method::HEAD | axum::http::Method::OPTIONS) && !headers.contains_key("x-joy") {
-                return Err(AppError(StatusCode::FORBIDDEN, "Missing request header.".to_string()));
-            }
-            if !from_cookie && token.starts_with("joy_") {
-                let (token_id, user_id, role, scopes) = api_token_auth(token, &state).await?;
-                let matched_path = request.extensions().get::<axum::extract::MatchedPath>().map(|m| m.as_str());
-                // `Router::nest` strips its prefix from the URI before inner layers run. Prefer
-                // Axum's matched route template so both scope selection and audit use the full,
-                // parameter-free route; retain the URI path for the unmatched-route fallback.
-                let path = matched_path.unwrap_or_else(|| request.uri().path());
-                let route = matched_path.unwrap_or("unmatched").to_string();
-                let method = request.method().to_string();
-                let required = required_scopes(path, request.method());
-                let Some(required) = required else {
-                    if request.method() != axum::http::Method::GET && request.method() != axum::http::Method::HEAD && request.method() != axum::http::Method::OPTIONS {
-                        audit_write(&state, &token_id, &user_id, &method, &route, StatusCode::FORBIDDEN.as_u16()).await;
-                    }
-                    return Err(AppError(StatusCode::FORBIDDEN, "This route is not available to API tokens.".into()));
-                };
-                if required.iter().any(|s| !scopes.iter().any(|granted| granted == s)) {
-                    if request.method() != axum::http::Method::GET && request.method() != axum::http::Method::HEAD && request.method() != axum::http::Method::OPTIONS {
-                        audit_write(&state, &token_id, &user_id, &method, &route, StatusCode::FORBIDDEN.as_u16()).await;
-                    }
-                    return Err(AppError(StatusCode::FORBIDDEN, "This token does not have the required scope.".into()));
-                }
-                request.extensions_mut().insert((user_id.clone(), role.clone()));
-                request.extensions_mut().insert(AuthContext { token_id: Some(token_id.clone()), scopes });
-                let response = next.run(request).await;
-                if method != "GET" && method != "HEAD" && method != "OPTIONS" {
-                    audit_write(&state, &token_id, &user_id, &method, &route, response.status().as_u16()).await;
-                }
-                return Ok(response);
-            }
-            let (user_id, role, version) = authenticate(token, &state).await?;
-            // Renew a session that is past its halfway point; the client swaps the token in.
-            let renewal = renewal(token, &user_id, &role, version, &state);
-            request.extensions_mut().insert((user_id, role));
-            request.extensions_mut().insert(AuthContext::default());
-            let mut response = next.run(request).await;
-            if let Some((new_token, expires_at)) = renewal {
-                if from_cookie {
-                    // The web app lives on the cookie: renew that, and keep the token out of reach of scripts.
-                    if let Ok(c) = crate::handlers::common::session_cookie(&new_token, crate::handlers::common::is_https(&headers)).parse() {
-                        response.headers_mut().append(axum::http::header::SET_COOKIE, c);
-                    }
-                } else if let (Ok(t), Ok(e)) = (new_token.parse(), expires_at.to_string().parse()) {
-                    response.headers_mut().insert("x-refreshed-token", t);
-                    response.headers_mut().insert("x-token-expires-at", e);
-                }
-            }
-            Ok(response)
-        }
-        _ => Err(AppError(StatusCode::UNAUTHORIZED, "error".to_string())),
+    let Some((token, from_cookie)) = get_token(&headers) else {
+        return Err(AppError(StatusCode::UNAUTHORIZED, "error".to_string()));
+    };
+    let is_read = is_read_method(request.method());
+    // A cookie goes along with any request a page on another site makes to ours, so for
+    // anything that changes data it is only trusted when the request also carries a header
+    // that only our own page can add (a cross-site request cannot, without our consent).
+    if from_cookie && !is_read && !headers.contains_key("x-joy") {
+        return Err(AppError(StatusCode::FORBIDDEN, "Missing request header.".to_string()));
     }
+    if !from_cookie && token.starts_with("joy_") {
+        let (token_id, user_id, role, scopes) = api_token_auth(token, &state).await?;
+        let matched_path = request.extensions().get::<axum::extract::MatchedPath>().map(|m| m.as_str());
+        // `Router::nest` strips its prefix from the URI before inner layers run. Prefer
+        // Axum's matched route template so both scope selection and audit use the full,
+        // parameter-free route; retain the URI path for the unmatched-route fallback.
+        let path = matched_path.unwrap_or_else(|| request.uri().path());
+        let route = matched_path.unwrap_or("unmatched").to_string();
+        let method = request.method().to_string();
+        // Only writes are audited; a refused read leaves no row.
+        let refuse = async |message: &str| {
+            if !is_read {
+                audit_write(&state, &token_id, &user_id, &method, &route, StatusCode::FORBIDDEN.as_u16()).await;
+            }
+            AppError(StatusCode::FORBIDDEN, message.into())
+        };
+        let Some(required) = required_scopes(path, request.method()) else {
+            return Err(refuse("This route is not available to API tokens.").await);
+        };
+        if required.iter().any(|s| !scopes.iter().any(|granted| granted == s)) {
+            return Err(refuse("This token does not have the required scope.").await);
+        }
+        request.extensions_mut().insert((user_id.clone(), role.clone()));
+        request.extensions_mut().insert(AuthContext { token_id: Some(token_id.clone()), scopes });
+        let response = next.run(request).await;
+        if !is_read {
+            audit_write(&state, &token_id, &user_id, &method, &route, response.status().as_u16()).await;
+        }
+        return Ok(response);
+    }
+    let (user_id, role, version) = authenticate(token, &state).await?;
+    // Renew a session that is past its halfway point; the client swaps the token in.
+    let renewal = renewal(token, &user_id, &role, version, &state);
+    request.extensions_mut().insert((user_id, role));
+    request.extensions_mut().insert(AuthContext::default());
+    let mut response = next.run(request).await;
+    if let Some((new_token, expires_at)) = renewal {
+        if from_cookie {
+            // The web app lives on the cookie: renew that, and keep the token out of reach of scripts.
+            if let Ok(c) = crate::handlers::common::session_cookie(&new_token, crate::handlers::common::is_https(&headers)).parse() {
+                response.headers_mut().append(axum::http::header::SET_COOKIE, c);
+            }
+        } else if let (Ok(t), Ok(e)) = (new_token.parse(), expires_at.to_string().parse()) {
+            response.headers_mut().insert("x-refreshed-token", t);
+            response.headers_mut().insert("x-token-expires-at", e);
+        }
+    }
+    Ok(response)
 }
 
 fn sign_in_again() -> AppError {
@@ -429,39 +433,25 @@ fn parse_token(
     token: &str,
     key: &Arc<PasetoSymmetricKey<V4, Local>>,
 ) -> Result<(String, String, Option<i64>), AppError> {
-    match PasetoParser::<V4, Local>::default()
+    let claims = match PasetoParser::<V4, Local>::default()
         .check_claim(rusty_paseto::prelude::ExpirationClaim::default())
         .parse(token, key)
     {
-        Ok(json_value) => {
-            let user_id = json_value["sub"]
-                .as_str()
-                .ok_or_else(|| {
-                    AppError(
-                        StatusCode::UNAUTHORIZED,
-                        "Missing user_id in token".to_string(),
-                    )
-                })?
-                .to_string();
-            let role = json_value["role"]
-                .as_str()
-                .ok_or_else(|| {
-                    AppError(
-                        StatusCode::UNAUTHORIZED,
-                        "Missing role in token".to_string(),
-                    )
-                })?
-                .to_string();
-            // Tokens issued before versions existed have none and no longer pass.
-            let version = json_value["tv"].as_i64();
-            Ok((user_id, role, version))
-        }
+        Ok(claims) => claims,
         Err(err) => {
             error!("Error parsing token {}", err);
             // The library's reason stays in the log; the client only learns to sign in again.
-            Err(AppError(StatusCode::UNAUTHORIZED, "Please sign in again.".to_string()))
+            return Err(sign_in_again());
         }
-    }
+    };
+    let claim = |name: &str, missing: &str| {
+        claims[name].as_str().map(str::to_string).ok_or_else(|| AppError(StatusCode::UNAUTHORIZED, missing.to_string()))
+    };
+    let user_id = claim("sub", "Missing user_id in token")?;
+    let role = claim("role", "Missing role in token")?;
+    // Tokens issued before versions existed have none and no longer pass.
+    let version = claims["tv"].as_i64();
+    Ok((user_id, role, version))
 }
 
 /// `/e/{token}` (Joy's envelope links) → `/joy/e/{token}`. Tokens are URL-safe; anything else 404s.

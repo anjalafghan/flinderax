@@ -107,6 +107,8 @@
   --color-card-foreground: hsl(var(--card-foreground));
 
   --color-chip: hsl(var(--chip));
+  --color-sage: hsl(var(--sage));
+  --color-wheat: hsl(var(--wheat));
   --color-soft: hsl(var(--soft));
   --color-good: hsl(var(--good));
   --color-good-tint: hsl(var(--good-tint));
@@ -142,42 +144,44 @@
 
 @layer base {
   :root {
-    /* Warm minimalism, light: oat paper, warm ink, hairlines instead of shadows. */
-    --background: 37 42% 94%;
-    --foreground: 36 10% 10%;
+    /* Ink wash, day: oat paper, warm ink, a sage accent. */
+    --background: 39 47% 92%;
+    --foreground: 43 11% 12%;
 
-    --card: 37 57% 97%;
-    --card-foreground: 36 10% 10%;
+    --card: 40 56% 97%;
+    --card-foreground: 43 11% 12%;
 
-    --popover: 37 57% 97%;
-    --popover-foreground: 36 10% 10%;
+    --popover: 40 56% 97%;
+    --popover-foreground: 43 11% 12%;
 
     /* Ink is the accent: buttons are ink on paper. */
-    --primary: 36 10% 10%;
-    --primary-foreground: 37 42% 94%;
+    --primary: 43 11% 12%;
+    --primary-foreground: 39 47% 92%;
 
-    --secondary: 38 33% 89%;
+    --secondary: 47 27% 86%;
     --secondary-foreground: 36 10% 10%;
 
-    --muted: 38 33% 89%;
-    --muted-foreground: 35 9% 36%;
+    --muted: 47 27% 86%;
+    --muted-foreground: 39 12% 35%;
 
-    --accent: 38 33% 89%;
+    --accent: 47 27% 86%;
     --accent-foreground: 36 10% 10%;
 
     --destructive: 8 68% 38%;
     --destructive-foreground: 37 42% 96%;
 
-    --border: 37 27% 85%;
-    --input: 37 20% 78%;
-    --ring: 36 10% 10%;
+    --border: 38 30% 84%;
+    --input: 38 22% 75%;
+    --ring: 82 23% 35%;
 
     --radius: 1.125rem;
 
     --soft: 33 10% 22%;
-    --chip: 38 33% 89%;
-    --good: 151 41% 29%;
-    --good-tint: 134 28% 91%;
+    --sage: 82 23% 35%;
+    --wheat: 37 47% 61%;
+    --chip: 47 27% 86%;
+    --good: 82 30% 30%;
+    --good-tint: 70 30% 89%;
     --warn: 33 92% 28%;
     --warn-tint: 38 66% 90%;
     --over: 8 68% 38%;
@@ -185,39 +189,41 @@
   }
 
   .dark {
-    /* Warm minimalism, night: espresso paper, cream ink. */
-    --background: 43 16% 6%;
-    --foreground: 39 33% 92%;
+    /* Ink wash, night: espresso paper, cream ink, moonlit sage. */
+    --background: 36 14% 7%;
+    --foreground: 40 37% 89%;
 
-    --card: 38 13% 8%;
-    --card-foreground: 39 33% 92%;
+    --card: 34 14% 10%;
+    --card-foreground: 40 37% 89%;
 
-    --popover: 38 13% 9%;
-    --popover-foreground: 39 33% 92%;
+    --popover: 34 14% 11%;
+    --popover-foreground: 40 37% 89%;
 
-    --primary: 39 33% 92%;
+    --primary: 40 37% 89%;
     --primary-foreground: 43 19% 7%;
 
-    --secondary: 38 12% 12%;
+    --secondary: 36 13% 14%;
     --secondary-foreground: 39 33% 92%;
 
-    --muted: 38 12% 12%;
-    --muted-foreground: 35 10% 63%;
+    --muted: 36 13% 14%;
+    --muted-foreground: 40 12% 61%;
 
-    --accent: 38 12% 12%;
+    --accent: 36 13% 14%;
     --accent-foreground: 39 33% 92%;
 
     --destructive: 9 79% 72%;
     --destructive-foreground: 43 19% 7%;
 
-    --border: 37 15% 17%;
-    --input: 37 12% 26%;
-    --ring: 39 33% 92%;
+    --border: 38 13% 16%;
+    --input: 38 12% 24%;
+    --ring: 80 24% 61%;
 
     --soft: 37 16% 78%;
-    --chip: 38 12% 12%;
-    --good: 144 37% 65%;
-    --good-tint: 144 37% 65% / 0.14;
+    --sage: 80 24% 61%;
+    --wheat: 37 54% 66%;
+    --chip: 36 13% 14%;
+    --good: 80 30% 63%;
+    --good-tint: 80 30% 63% / 0.14;
     --warn: 36 76% 63%;
     --warn-tint: 36 76% 63% / 0.12;
     --over: 9 79% 72%;

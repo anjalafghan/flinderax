@@ -12,7 +12,7 @@ use serde::Serialize;
 use time::{Date, Duration};
 
 use crate::alerts::normalize;
-use crate::planner::{cycle::day_in_month_offset, life::inr};
+use crate::planner::{cycle::day_in_month_offset, dates::month_key_of_index, life::inr, month_index};
 
 /// A transaction as the insights need it.
 #[derive(Debug, Clone, PartialEq)]
@@ -86,15 +86,7 @@ fn has_merchant_word(text: &str) -> bool {
     words(text).any(|w| MERCHANT_WORDS.contains(&w))
 }
 
-fn month_index(d: Date) -> i32 {
-    d.year() * 12 + i32::from(d.month() as u8) - 1
-}
-
-fn month_label(idx: i32) -> String {
-    crate::planner::dates::month_key(idx.div_euclid(12), (idx.rem_euclid(12) + 1) as u8)
-}
-
-fn median(mut values: Vec<i64>) -> i64 {
+pub(super) fn median(mut values: Vec<i64>) -> i64 {
     if values.is_empty() {
         return 0;
     }
@@ -343,7 +335,7 @@ pub fn unusual(txns: &[Txn], today: Date) -> Vec<Unusual> {
             if amount > typical.saturating_add(margin) {
                 out.push(Unusual {
                     category: category.to_string(),
-                    month: month_label(m),
+                    month: month_key_of_index(m),
                     amount_paise: amount,
                     typical_paise: typical,
                 });

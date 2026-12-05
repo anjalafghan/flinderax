@@ -278,19 +278,13 @@ export async function request<T>(
     },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  adoptRenewedToken(res);
-  if (res.status === 401 && auth) return toLogin<T>();
-  const text = await res.text().catch(() => "");
-  const data = parse(text);
-  if (!res.ok)
-    throw new ApiError(res.status, errorMessageOf(text, res.status), data);
-  return data as T;
+  return readAnswer<T>(res, auth);
 }
 
-/** Reads an answer the way `request` does (renewal, sign-in redirect, refusals as ApiError). */
-async function readAnswer<T>(res: Response): Promise<T> {
+/** Reads an answer: adopts a renewed token, sends a 401 to sign in (when signed), throws refusals as ApiError. */
+async function readAnswer<T>(res: Response, auth = true): Promise<T> {
   adoptRenewedToken(res);
-  if (res.status === 401) return toLogin<T>();
+  if (res.status === 401 && auth) return toLogin<T>();
   const text = await res.text().catch(() => "");
   const data = parse(text);
   if (!res.ok)

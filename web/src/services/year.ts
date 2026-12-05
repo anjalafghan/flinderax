@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 
 import api from "@/services/api";
+import { MONTHS } from "@/utils/dates";
 
 export type OutflowKind =
   "premium" | "tax" | "fee" | "maturity" | "wedding" | "other";
@@ -112,21 +113,6 @@ export const useAddOutflow = () =>
   useYearMutation((o: OutflowInput) => yearApi.create(o), "Added to the year");
 export const useRemoveOutflow = () =>
   useYearMutation((id: string) => yearApi.remove(id), "Removed");
-
-const MONTHS = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "May",
-  "Jun",
-  "Jul",
-  "Aug",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dec",
-];
 
 /** "2027-03" -> "Mar 2027". */
 export function monthLabel(ym: string): string {

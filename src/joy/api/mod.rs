@@ -282,8 +282,9 @@ pub struct TravelLine {
 
 impl ActivityView {
     pub fn new(ctx: &Ctx, a: &Activity, learned: &Learned) -> Self {
-        let distances = ctx
-            .distances(a.latlng())
+        let km_from_home = ctx.distances(a.latlng());
+        let cost = a.effective_cost(learned.cost);
+        let distances = km_from_home
             .iter()
             .zip(&ctx.people)
             .filter_map(|(d, (name, _))| d.map(|km| format!("{name} ~{} km", km.round())))
@@ -298,9 +299,9 @@ impl ActivityView {
             title: ctx.personalize(&a.title),
             notes: ctx.personalize(&a.notes),
             place,
-            cost: ctx.money(a.effective_cost(learned.cost)),
+            cost: ctx.money(cost),
             cost_note: match learned.cost {
-                Some(_) if !a.est_from_actual && a.effective_cost(learned.cost) != a.est_cost => {
+                Some(_) if !a.est_from_actual && cost != a.est_cost => {
                     format!("slip says {}; adjusted for how your dates usually go", ctx.money(a.est_cost))
                 }
                 _ if a.est_from_actual => "from what it really cost last time".into(),
@@ -321,8 +322,7 @@ impl ActivityView {
                 .cab
                 .map(|_| format!("calibrated from {} real ride{}", learned.rides, if learned.rides == 1 { "" } else { "s" }))
                 .unwrap_or_default(),
-            travel: ctx
-                .distances(a.latlng())
+            travel: km_from_home
                 .iter()
                 .zip(&ctx.people)
                 .filter_map(|(d, (name, _))| {
@@ -350,7 +350,7 @@ impl ActivityView {
             url: a.url.clone(),
             my_want: String::new(),
             both_want: false,
-            checked: checked_label(a.verified_at, std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)),
+            checked: checked_label(a.verified_at, unix_now()),
             uber_url: a.latlng().map(|(lat, lng)| {
                 format!(
                     "https://m.uber.com/ul/?action=setPickup&pickup=my_location\
@@ -492,12 +492,18 @@ pub async fn pending_rollover(db: &SqlitePool, couple: &str, standing: Option<i6
     Ok(Some((prev, spent, budget, (budget - spent).max(0))).filter(|r| r.3 > 0))
 }
 
-pub async fn budget_view(db: &SqlitePool, couple: &str, ctx: &Ctx) -> Result<BudgetView, AppError> {
+/// The standing monthly budget, this month ("2026-10") and what was rolled into it.
+async fn this_month_budget(db: &SqlitePool, couple: &str) -> Result<(Option<i64>, String, i64), AppError> {
     use crate::joy::db;
-    let spent = db::spent_this_month(db, couple).await?;
     let standing = standing_budget(db::setting(db, couple, "monthly_budget").await?);
     let this = db::month_offset(db, 0).await?;
     let carry = db::month_budget(db, couple, &this).await?.map(|(_, c)| c).unwrap_or(0);
+    Ok((standing, this, carry))
+}
+
+pub async fn budget_view(db: &SqlitePool, couple: &str, ctx: &Ctx) -> Result<BudgetView, AppError> {
+    let spent = crate::joy::db::spent_this_month(db, couple).await?;
+    let (standing, this, carry) = this_month_budget(db, couple).await?;
     let budget = standing.map(|b| b + carry);
     let year = this.get(..4).unwrap_or_default();
     let rollover = pending_rollover(db, couple, standing).await?.map(|(prev, spent, budget, left)| Rollover {
@@ -519,11 +525,8 @@ pub async fn budget_view(db: &SqlitePool, couple: &str, ctx: &Ctx) -> Result<Bud
 
 /// What is left of this month's date budget (can be negative), or None when no budget is set.
 pub async fn budget_left(db: &SqlitePool, couple: &str) -> Result<Option<i64>, AppError> {
-    use crate::joy::db;
-    let spent = db::spent_this_month(db, couple).await?;
-    let standing = standing_budget(db::setting(db, couple, "monthly_budget").await?);
-    let this = db::month_offset(db, 0).await?;
-    let carry = db::month_budget(db, couple, &this).await?.map(|(_, c)| c).unwrap_or(0);
+    let spent = crate::joy::db::spent_this_month(db, couple).await?;
+    let (standing, _, carry) = this_month_budget(db, couple).await?;
     Ok(standing.map(|b| b + carry - spent))
 }
 

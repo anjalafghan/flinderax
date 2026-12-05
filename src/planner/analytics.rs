@@ -12,7 +12,7 @@ use serde::Serialize;
 use time::{Date, Duration, Month};
 
 use crate::narration::{self, Narration, Rail};
-use crate::planner::{format_inr, month_index};
+use crate::planner::{dates::month_key_of_index, format_inr, insights::median, month_index};
 
 const TRANSFER: &str = "transfer";
 const INVESTMENTS: &str = "investments";
@@ -250,7 +250,7 @@ pub fn build(txns: &[Txn], coverage: Option<CoverageIn>, today: Date) -> Analyti
             .iter()
             .filter(|(i, _)| **i >= shown_from)
             .map(|(i, a)| MonthOut {
-                month: month_label(*i),
+                month: month_key_of_index(*i),
                 income_paise: a.income,
                 earned_paise: earned.get(i).copied().unwrap_or(0),
                 spend_paise: a.spend,
@@ -338,15 +338,6 @@ fn by_payee<'a>(rows: impl Iterator<Item = &'a Row>) -> BTreeMap<String, Vec<&'a
     m
 }
 
-fn median(mut values: Vec<i64>) -> i64 {
-    if values.is_empty() {
-        return 0;
-    }
-    values.sort_unstable();
-    let n = values.len();
-    if n % 2 == 1 { values[n / 2] } else { (values[n / 2 - 1] + values[n / 2]) / 2 }
-}
-
 /// Words and brands in the payee name make it a business.
 fn is_business(name: &str) -> bool {
     let words: Vec<&str> = name.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
@@ -411,10 +402,6 @@ fn year_month(idx: i32) -> (i32, Month) {
 }
 
 /// "2026-03" style label for a month index.
-fn month_label(idx: i32) -> String {
-    crate::planner::dates::month_key(idx.div_euclid(12), (idx.rem_euclid(12) + 1) as u8)
-}
-
 fn last_day(y: i32, m: Month) -> u8 {
     (28..=31u8).rev().find(|&d| Date::from_calendar_date(y, m, d).is_ok()).unwrap_or(28)
 }
@@ -483,7 +470,7 @@ fn missing_months(c: CoverageIn, salary_months: &BTreeSet<i32>) -> Vec<String> {
         .filter(|i| !(*i == a && c.first.day() > 10))
         .filter(|i| !(*i == b && c.last.day() < 10))
         .filter(|i| !salary_months.contains(i))
-        .map(month_label)
+        .map(month_key_of_index)
         .collect()
 }
 
@@ -544,7 +531,7 @@ fn sips(rows: &[Row]) -> Vec<SipOut> {
         })
         .flatten()
         .collect();
-    out.sort_by_key(|a| std::cmp::Reverse(a.amount_paise));
+    out.sort_by_key(|a| Reverse(a.amount_paise));
     out
 }
 

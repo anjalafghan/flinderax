@@ -107,7 +107,8 @@ pub async fn build(db: &SqlitePool, couple: &str, ctx: &Ctx, env: db::Envelope) 
             let plan = super::dayplan::build(db, couple, ctx, &row, to).await?;
             let sealed = super::decide::sealed_for(&row, to);
             let a = db::row_activity(db, couple, &row).await?;
-            let v = a.as_ref().map(|a| ActivityView::new(ctx, a, &learned));
+            // A sealed letter shows nothing of the slip itself.
+            let v = a.as_ref().filter(|_| !sealed).map(|a| ActivityView::new(ctx, a, &learned));
             let when = match (&plan, row.planned_local.as_deref()) {
                 (Some(p), _) => p.when.clone(),
                 (None, Some(l)) => super::planned_label(l),
@@ -120,10 +121,10 @@ pub async fn build(db: &SqlitePool, couple: &str, ctx: &Ctx, env: db::Envelope) 
                 kicker: if sealed { "A surprise".into() } else { "It's a date".into() },
                 title: if sealed { "Something's planned".into() } else { ctx.personalize(&row.title) },
                 when,
-                place: if sealed { String::new() } else { v.as_ref().map(|v| v.place.clone()).unwrap_or_default() },
-                maps_url: if sealed { None } else { v.as_ref().and_then(|v| v.maps_url.clone()) },
-                meta: if sealed { String::new() } else { v.as_ref().map(meta).unwrap_or_default() },
-                notes: if sealed { String::new() } else { v.map(|v| v.notes).unwrap_or_default() },
+                meta: v.as_ref().map(meta).unwrap_or_default(),
+                place: v.as_ref().map(|v| v.place.clone()).unwrap_or_default(),
+                maps_url: v.as_ref().and_then(|v| v.maps_url.clone()),
+                notes: v.map(|v| v.notes).unwrap_or_default(),
                 steps,
                 sealed,
                 hours_note,

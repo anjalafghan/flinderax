@@ -23,6 +23,7 @@ import { CheckInCard } from "@/components/feature/CheckInCard";
 import { LifeLineCard } from "@/components/feature/life/LifeLineCard";
 import { RewardFundCard } from "@/components/feature/RewardFundCard";
 import { DatesHome } from "@/components/feature/DatesHome";
+import { TodayGreeting, TodayTiles } from "@/components/feature/TodayTiles";
 import { formatCardPaise, useCards } from "@/hooks/useCards";
 import { getCouple, keys as joyKeys } from "@/joy/api";
 
@@ -123,17 +124,22 @@ function GlanceLine() {
   );
 }
 
-function MoneyDashboard() {
+function MoneyDashboard({ together }: { together: boolean }) {
   return (
     <div className="flex min-h-[100dvh] w-full flex-col overflow-x-clip text-foreground transition-colors duration-300">
       <Header />
 
       <main className="page stack flex-1 [&>*]:!my-0">
-        <h1 className="sr-only">Today</h1>
+        <TodayGreeting together={together} />
+        <TodayTiles />
         <PlannerSummary />
-        <ComingUpCard />
-        <CheckInCard dueOnly />
-        <CoupleGoalsCard />
+        <div className="grid w-full items-start gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] [&>*]:!my-0">
+          <ComingUpCard />
+          <div className="stack [&>*]:!my-0">
+            <CheckInCard dueOnly />
+            <CoupleGoalsCard />
+          </div>
+        </div>
 
         <nav
           aria-label="Quick actions"
@@ -166,11 +172,11 @@ function MoneyDashboard() {
           <DatesPanel />
         </div>
 
-        <div className="stack [&>*]:!my-0">
+        <div className="grid w-full items-start gap-6 lg:grid-cols-2 [&>*]:!my-0">
           <RewardFundCard />
           <HabitsCard />
-          <LifeLineCard />
         </div>
+        <LifeLineCard />
       </main>
     </div>
   );
@@ -187,5 +193,5 @@ export default function DashboardPage() {
   if (isLoading) return <div className="min-h-[100dvh]" aria-busy="true" />;
   if (couple?.in_couple && !couple.uses_money)
     return <DatesHome partnerName={couple.partner_name} />;
-  return <MoneyDashboard />;
+  return <MoneyDashboard together={!!couple?.in_couple} />;
 }

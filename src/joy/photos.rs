@@ -34,10 +34,18 @@ pub fn new_date_file(history_id: i64) -> String {
 const THUMB_SIDE: u32 = 400;
 
 pub fn thumb(jpeg: &[u8]) -> Result<Vec<u8>, PhotoError> {
-    let img = image::load_from_memory(jpeg).map_err(|_| PhotoError("That file doesn't look like a photo."))?;
-    let img = if img.width() > THUMB_SIDE || img.height() > THUMB_SIDE { img.thumbnail(THUMB_SIDE, THUMB_SIDE) } else { img };
+    let img = image::load_from_memory(jpeg).map_err(|_| NOT_A_PHOTO)?;
+    encode_jpeg(&fit_within(img, THUMB_SIDE), 75)
+}
+
+/// Shrunk to fit a `side` x `side` box; one already inside it is left alone.
+fn fit_within(img: DynamicImage, side: u32) -> DynamicImage {
+    if img.width() > side || img.height() > side { img.thumbnail(side, side) } else { img }
+}
+
+fn encode_jpeg(img: &DynamicImage, quality: u8) -> Result<Vec<u8>, PhotoError> {
     let mut out = Vec::new();
-    JpegEncoder::new_with_quality(&mut out, 75)
+    JpegEncoder::new_with_quality(&mut out, quality)
         .encode_image(&img.to_rgb8())
         .map_err(|_| PhotoError("That photo couldn't be saved. Try another one."))?;
     Ok(out)
@@ -57,6 +65,8 @@ pub fn visit_path(dir: &std::path::Path, visit_id: i64) -> PathBuf {
 #[derive(Debug)]
 pub struct PhotoError(pub &'static str);
 
+const NOT_A_PHOTO: PhotoError = PhotoError("That file doesn't look like a photo.");
+
 /// Decode, orient and shrink; returns JPEG bytes. CPU-heavy: call from spawn_blocking.
 pub fn process(bytes: &[u8]) -> Result<Vec<u8>, PhotoError> {
     if bytes.len() > MAX_UPLOAD_BYTES {
@@ -67,31 +77,27 @@ pub fn process(bytes: &[u8]) -> Result<Vec<u8>, PhotoError> {
     }
     let header = ImageReader::new(Cursor::new(bytes))
         .with_guessed_format()
-        .map_err(|_| PhotoError("That file doesn't look like a photo."))?;
-    let (w, h) = header.into_dimensions().map_err(|_| PhotoError("That file doesn't look like a photo."))?;
+        .map_err(|_| NOT_A_PHOTO)?;
+    let (w, h) = header.into_dimensions().map_err(|_| NOT_A_PHOTO)?;
     check_pixels(w, h)?;
     let mut reader = ImageReader::new(Cursor::new(bytes))
         .with_guessed_format()
-        .map_err(|_| PhotoError("That file doesn't look like a photo."))?;
+        .map_err(|_| NOT_A_PHOTO)?;
     // Keep decoding inside what a small VM can afford.
     let mut limits = Limits::default();
     limits.max_image_width = Some(12_000);
     limits.max_image_height = Some(12_000);
     limits.max_alloc = Some(160 * 1024 * 1024);
     reader.limits(limits);
-    let mut decoder = reader.into_decoder().map_err(|_| PhotoError("That file doesn't look like a photo."))?;
+    let mut decoder = reader.into_decoder().map_err(|_| NOT_A_PHOTO)?;
     let orientation = decoder.orientation().ok();
     let img = DynamicImage::from_decoder(decoder).map_err(|_| PhotoError("That photo couldn't be read. Try another one."))?;
     // Shrink first, then turn: rotating the full-size image would need a second full-size copy.
-    let mut img = if img.width() > MAX_SIDE || img.height() > MAX_SIDE { img.thumbnail(MAX_SIDE, MAX_SIDE) } else { img };
+    let mut img = fit_within(img, MAX_SIDE);
     if let Some(o) = orientation {
         img.apply_orientation(o);
     }
-    let mut out = Vec::new();
-    JpegEncoder::new_with_quality(&mut out, 82)
-        .encode_image(&img.to_rgb8())
-        .map_err(|_| PhotoError("That photo couldn't be saved. Try another one."))?;
-    Ok(out)
+    encode_jpeg(&img, 82)
 }
 
 /// Refuses a declared size above [`MAX_PIXELS`]. Takes the header's numbers, so it never decodes.
@@ -103,7 +109,7 @@ fn check_pixels(w: u32, h: u32) -> Result<(), PhotoError> {
     }
 }
 
-/// [`process`] on a blocking thread, one of at most two at a time. The outer `Err` is a join failure.
+/// [`process`] on a blocking thread, one at a time (see `DECODE_SLOTS`). The outer `Err` is a join failure.
 pub async fn process_limited(bytes: Vec<u8>) -> Result<Result<Vec<u8>, PhotoError>, tokio::task::JoinError> {
     let _slot = DECODE_SLOTS.acquire().await.expect("decode semaphore is never closed");
     tokio::task::spawn_blocking(move || process(&bytes)).await

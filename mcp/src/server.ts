@@ -96,8 +96,13 @@ export function pace(asOf: string, spent: number, budget: number | null) {
   const [year, month, day] = asOf.split("-").map(Number);
   const days = new Date(year, month, 0).getDate();
   const expected = Math.floor((budget * day) / days);
-  const status = spent > expected ? "ahead" : spent < expected ? "behind" : "on_pace";
-  return { status, spent_paise: spent, expected_by_today_paise: expected };
+  return { status: paceStatus(spent, expected), spent_paise: spent, expected_by_today_paise: expected };
+}
+
+function paceStatus(spent: number, expected: number): "ahead" | "behind" | "on_pace" {
+  if (spent > expected) return "ahead";
+  if (spent < expected) return "behind";
+  return "on_pace";
 }
 
 const dismissKey = (alertId: string) => `mcp-dismiss:${alertId}`.slice(0, 100);

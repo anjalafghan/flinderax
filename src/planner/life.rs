@@ -238,7 +238,7 @@ fn cap(v: i64) -> i64 {
 }
 
 /// Rounds a float amount to paise, clamped to `0..=MAX_AMOUNT_PAISE`. NaN becomes 0.
-fn to_paise(x: f64) -> i64 {
+pub(super) fn to_paise(x: f64) -> i64 {
     if x.is_nan() {
         0
     } else {

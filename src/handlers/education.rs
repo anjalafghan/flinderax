@@ -15,7 +15,7 @@ use time::Date;
 
 use crate::{
     handlers::{
-        common::{bad_request, today_local, AppError},
+        common::{bad_request, internal, today_local, AppError},
         life::load_profile,
         lifeline::{basis, saved_choices},
     },
@@ -127,7 +127,7 @@ pub async fn put(
         corpus_paise: body.corpus_paise,
     };
     validate(&plan, today).map_err(bad_request)?;
-    let json = serde_json::to_string(&plan.stages).map_err(|e| AppError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let json = serde_json::to_string(&plan.stages).map_err(internal)?;
     sqlx::query(
         "INSERT INTO education_plan (user_id, child_birth_year, stages_json, inflation_bps, return_bps, corpus_paise)
          VALUES (?, ?, ?, ?, ?, ?)

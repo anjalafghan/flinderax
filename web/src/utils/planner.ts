@@ -132,14 +132,6 @@ export function bpsToPercentInput(bps: number): string {
   return String(bps / 100);
 }
 
-/** Sinking-fund progress, plus the plain sentence shown under it. */
-export function sinkingFundLine(
-  fund: { saved_paise: number; amount_paise: number },
-  format: (paise: number) => string,
-): string {
-  return `${format(fund.saved_paise)} set aside of ${format(fund.amount_paise)}`;
-}
-
 /** Pure: turns the form into the request body, or the message to show. */
 export function buildAffordPay(
   mode: "now" | "emi",

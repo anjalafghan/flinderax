@@ -173,13 +173,17 @@ function norm(s: string): string {
     .trim();
 }
 
+/** True when `word` appears as whole words in `normalized` (text already passed through `norm`). */
+function hasWord(normalized: string, word: string): boolean {
+  return new RegExp(`(^| )${norm(word)}( |$)`).test(normalized);
+}
+
 /** Which area table a free-text query ("CSMT", "around Fort", "Bandra West") belongs to, if any. */
 export function resolveArea(query: string): string | undefined {
   const q = norm(query);
   if (!q) return undefined;
   for (const [key, a] of Object.entries(AREAS)) {
-    if (a.aliases.some((w) => new RegExp(`(^| )${norm(w)}( |$)`).test(q)))
-      return key;
+    if (a.aliases.some((w) => hasWord(q, w))) return key;
   }
   return undefined;
 }
@@ -196,7 +200,7 @@ export function fit(
   const p = norm(place.split("·").slice(1).join(" ") || place);
   const full = norm(place);
   // Match the neighbourhood after the "·" only; the venue name can mislead ("Sewri Fort" is not Fort).
-  const has = (w: string) => new RegExp(`(^| )${norm(w)}( |$)`).test(p);
+  const has = (w: string) => hasWord(p, w);
   const a = area ? AREAS[area] : undefined;
   if (a?.near.some(has)) return "near";
   const q = norm(query);
@@ -239,7 +243,7 @@ export function nearSlips(payload: unknown, args: NearArgs) {
     []) as { items?: RawSlip[] }[];
   const all = groups.flatMap((g) => g.items ?? []);
   const area = resolveArea(args.area);
-  const out: Record<Fit, ReturnType<typeof shape>[]> = {
+  const out: Record<Fit, Shaped[]> = {
     near: [],
     hop: [],
     anywhere: [],
@@ -260,7 +264,7 @@ export function nearSlips(payload: unknown, args: NearArgs) {
   }
   const limit = args.limit ?? 15;
   // Fresh ideas first: never done, then both-want, then least done.
-  const rank = (a: ReturnType<typeof shape>, b: ReturnType<typeof shape>) =>
+  const rank = (a: Shaped, b: Shaped) =>
     Number(b.both_want) - Number(a.both_want) || a.times_done - b.times_done;
   return {
     area_matched:
@@ -277,6 +281,8 @@ export function nearSlips(payload: unknown, args: NearArgs) {
     },
   };
 }
+
+type Shaped = ReturnType<typeof shape>;
 
 function shape(s: RawSlip) {
   return {

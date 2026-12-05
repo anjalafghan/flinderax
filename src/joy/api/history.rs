@@ -405,6 +405,14 @@ fn cost_insight(l: &Learned) -> String {
     line
 }
 
+/// "2026-10-18" → "Sun 18 Oct": `planned_label` without the time, with the date's real weekday.
+fn day_only_label(on: &str) -> String {
+    let format = time::macros::format_description!("[year]-[month]-[day]");
+    let Ok(date) = time::Date::parse(on, &format) else { return String::new() };
+    let weekday = date.weekday().number_days_from_sunday();
+    planned_label(&format!("{on} 00:00 {weekday}")).split(',').next().unwrap_or_default().to_string()
+}
+
 async fn savings_view(db: &SqlitePool, couple: &str, ctx: &Ctx, who: usize) -> Result<SavingsView, AppError> {
     let saved = db::savings_balance(db, couple).await?;
     let learned = learned(db, couple).await?;
@@ -424,7 +432,6 @@ async fn savings_view(db: &SqlitePool, couple: &str, ctx: &Ctx, who: usize) -> R
         }),
         None => None,
     };
-    let day = |on: &str| planned_label(&format!("{on} 00:00 0")).split(',').next().unwrap_or_default().to_string();
     Ok(SavingsView {
         saved: if saved == 0 { format!("{}0", ctx.currency) } else { ctx.money(saved) },
         saved_raw: saved,
@@ -450,7 +457,7 @@ async fn savings_view(db: &SqlitePool, couple: &str, ctx: &Ctx, who: usize) -> R
                     "back" => format!("Back from {}", ctx.personalize(&note)),
                     _ => note,
                 },
-                on: day(&on),
+                on: day_only_label(&on),
                 removable: kind == "add",
             })
             .collect(),
@@ -500,7 +507,7 @@ pub async fn page(State(s): State<AppState>, Extension((user_id, _)): User) -> R
             id,
             amount: ctx.money(amount),
             note,
-            on: planned_label(&format!("{on} 00:00 0")).split(',').next().unwrap_or_default().into(),
+            on: day_only_label(&on),
         })
         .collect();
     Ok(Json(HistoryView {
@@ -1228,6 +1235,14 @@ pub fn public_router() -> Router<AppState> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn day_only_label_uses_the_dates_own_weekday() {
+        assert_eq!(day_only_label("2026-10-18"), "Sun 18 Oct");
+        assert_eq!(day_only_label("2026-12-05"), "Sat 5 Dec");
+        assert_eq!(day_only_label("2026-02-02"), "Mon 2 Feb");
+        assert_eq!(day_only_label("not a date"), "");
+    }
 
     fn row(id: i64, activity_id: i64, picked_at: i64) -> HistoryRow {
         HistoryRow {

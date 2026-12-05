@@ -173,19 +173,14 @@ pub fn parse(raw: &str) -> Option<Alert> {
         return None;
     }
     let reject = regex!(
-        r"(?i)\botp\b|one[\s-]?time[\s-]?password|verification code|\bwill be (debited|charged|deducted)|has requested|\brequest(ed)? (of|for)\b|\bdue (date|on|by)\b|minimum (amount )?due|\bpre-?approved\b|\boffer\b|\bapply now\b|\bfailed\b|\bdeclined\b|\bunsuccessful\b"
+        r"(?i)\botp\b|one[\s-]?time[\s-]?password|verification code|\bwill be (debited|charged|deducted)|has requested|\brequest(ed)? (of|for)\b|\bdue (date|on|by)\b|minimum (amount )?due|\bpre-?approved\b|\bapply now\b|\bfailed\b|\bdeclined\b|\bunsuccessful\b"
     );
     // "offer" alone is advert copy that banks tack onto real alerts, so it only rejects a text
     // that does not also say a transaction was completed.
+    let offer = regex!(r"(?i)\boffer\b");
     let completed = regex!(r"(?i)\b(debited|credited|spent|paid|withdrawn|received|deposited)\b");
-    let only_offer = regex!(r"(?i)\boffer\b");
-    if reject.is_match(&text) {
-        let hard = regex!(
-            r"(?i)\botp\b|one[\s-]?time[\s-]?password|verification code|\bwill be (debited|charged|deducted)|has requested|\brequest(ed)? (of|for)\b|\bdue (date|on|by)\b|minimum (amount )?due|\bpre-?approved\b|\bapply now\b|\bfailed\b|\bdeclined\b|\bunsuccessful\b"
-        );
-        if hard.is_match(&text) || !(only_offer.is_match(&text) && completed.is_match(&text)) {
-            return None;
-        }
+    if reject.is_match(&text) || (offer.is_match(&text) && !completed.is_match(&text)) {
+        return None;
     }
 
     // Available balance / limit first, so their amounts aren't mistaken for the transaction.
@@ -260,16 +255,7 @@ pub fn parse(raw: &str) -> Option<Alert> {
 
 /// Lower-case letters and digits separated by single spaces: the form rules are matched on.
 pub fn normalize(merchant: &str) -> String {
-    let mut out = String::new();
-    for word in merchant.to_lowercase().split(|c: char| !c.is_alphanumeric()) {
-        if !word.is_empty() {
-            if !out.is_empty() {
-                out.push(' ');
-            }
-            out.push_str(word);
-        }
-    }
-    out
+    merchant.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ")
 }
 
 const DEFAULT_RULES: &[(&str, &[&str])] = &[
