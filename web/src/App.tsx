@@ -4,6 +4,7 @@ import { RouteBoundary } from '@/components/ui/route-boundary'
 import { Routes, Route, Navigate, Outlet, useLocation } from 'react-router-dom'
 import ProtectedRoute from './components/layout/ProtectedRoute'
 import { TabBar } from './components/layout/Header'
+import { InkWash } from './components/layout/InkWash'
 import { PageSkeleton } from './components/ui/skeleton'
 import { useAuth } from './context/AuthContext'
 import { SectionTheme } from './theme/SectionTheme'
@@ -42,12 +43,13 @@ function App() {
   const { isAuthenticated } = useAuth()
   useOutbox(isAuthenticated)
   const { pathname } = useLocation()
-  // The phone tab bar is fixed to the bottom, so pages leave room for it (md+ uses the top nav).
+  // The phone tab bar is fixed to the bottom, so pages leave room for it (md+ uses the top nav, lg+ the side rail).
   const showTabs = isAuthenticated && pathname !== '/auth'
 
   return (
     <SectionTheme>
-      <div className={showTabs ? 'pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:pb-0' : undefined}>
+      <div className={showTabs ? 'relative isolate pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:pb-0 lg:pl-60' : undefined}>
+      {showTabs && <InkWash />}
       <Suspense fallback={<PageSkeleton />}>
         <Routes>
           <Route
