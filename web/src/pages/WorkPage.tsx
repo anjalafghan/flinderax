@@ -28,6 +28,7 @@ import {
 import { formatDay } from "@/utils/dates";
 import { formatINR, paiseToInput, toPaise } from "@/utils/money";
 import { Retry } from "@/components/ui/retry";
+import { PageMain } from "@/components/layout/PageMain";
 
 const PANEL =
   "relative flex flex-col gap-6 overflow-hidden glass rounded-2xl p-5 md:p-6";
@@ -417,7 +418,7 @@ export default function WorkPage() {
   return (
     <div className="flex min-h-screen flex-col">
       <Header />
-      <main className="page page-narrow stack">
+      <PageMain className="page page-narrow stack">
         <header>
           <h1 className="page-title">Work</h1>
           <p className="page-sub">
@@ -529,7 +530,7 @@ export default function WorkPage() {
             </p>
           )}
         </section>
-      </main>
+      </PageMain>
     </div>
   );
 }

@@ -398,6 +398,17 @@ button:not(:disabled):active,
   }
 }
 
+/* Magic UI's animated theme toggler (shadcn registry). Upstream turns off every root view transition;
+   here only while the toggler is running, so page changes keep their cross-fade. */
+html[data-magicui-theme-vt="active"]::view-transition-old(root),
+html[data-magicui-theme-vt="active"]::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+html[data-magicui-theme-vt="active"]::view-transition-group(root) {
+  animation-duration: var(--magicui-theme-toggle-vt-duration);
+}
+
 /* Magic UI's pulsating button (shadcn registry @magicui/pulsating-button). Its utilities are named
    animate-pulsate here, not animate-pulse, so Tailwind's own pulse keeps driving the loading skeletons. */
 @keyframes pulsate {

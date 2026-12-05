@@ -15,6 +15,8 @@ import { cn } from "@/utils/cn";
 import { ScrollFade } from "@/components/ui/scroll-fade";
 import { ProgressiveBlur } from "@/components/magicui/progressive-blur";
 import { JoyMark } from "@/components/layout/JoyMark";
+import { ModeToggle } from "@/components/ui/mode-toggle";
+import { Dock, DockIcon } from "@/components/ui/dock";
 
 interface Tab {
   to: string;
@@ -219,10 +221,13 @@ function Sidebar({ current, inSettings }: { current: Tab | undefined; inSettings
   const { pathname } = useLocation();
   return (
     <aside className="material fixed inset-y-0 left-0 z-40 hidden w-64 flex-col gap-6 px-3 py-6 [box-shadow:inset_-0.5px_0_0_hsl(var(--separator))] lg:flex">
-      <Link to="/" className="inline-flex items-center gap-2.5 px-2.5 no-underline" aria-label="joy, today">
-        <JoyMark className="h-8 w-8 rounded-[9px]" />
-        <span className="wordmark text-[22px] leading-none">joy</span>
-      </Link>
+      <div className="flex items-center justify-between gap-2 pr-0.5">
+        <Link to="/" className="inline-flex items-center gap-2.5 px-2.5 no-underline" aria-label="joy, today">
+          <JoyMark className="h-8 w-8 rounded-[9px]" />
+          <span className="wordmark text-[22px] leading-none">joy</span>
+        </Link>
+        <ModeToggle className="h-9 w-9 [&_svg]:h-[18px] [&_svg]:w-[18px]" />
+      </div>
       <nav aria-label="Main" className="flex flex-col gap-0.5 overflow-y-auto">
         {TABS.map((t) => {
           const open = current?.to === t.to;
@@ -272,6 +277,8 @@ export function Header() {
           <JoyMark className="h-7 w-7 rounded-[8px]" />
           <span className="wordmark text-[20px] leading-none">joy</span>
         </Link>
+        <span className="flex items-center">
+        <ModeToggle />
         <Link
           to="/account"
           title="Settings"
@@ -284,16 +291,35 @@ export function Header() {
         >
           <Settings className="h-[22px] w-[22px]" strokeWidth={1.8} aria-hidden />
         </Link>
+        </span>
       </div>
       <SubTabs />
     </header>
   );
 }
 
-/** Phones and tablets: a floating tab bar at the bottom, over a progressive blur of the page. */
+/**
+ * Magic UI's Dock only listens to the mouse. A finger sliding along it is replayed as mouse movement,
+ * so the icons swell gently under the thumb too, and settle when it lifts.
+ */
+function replayTouch(dock: HTMLElement | null, e: React.TouchEvent) {
+  const t = e.touches[0];
+  if (!dock || !t) return;
+  dock.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, clientX: t.clientX, clientY: t.clientY }));
+}
+function endTouch(dock: HTMLElement | null) {
+  dock?.dispatchEvent(new MouseEvent("mouseout", { bubbles: true, relatedTarget: null }));
+}
+
+/**
+ * Phones and tablets: Magic UI's Dock floating at the bottom, over a progressive blur of the page.
+ * Each section is an icon that swells a little under the finger; the open one has a dot beneath it,
+ * like a running app on the Mac.
+ */
 export function TabBar() {
   const { pathname } = useLocation();
   const current = activeTab(pathname);
+  const dock = useRef<HTMLDivElement>(null);
   return (
     <>
       <ProgressiveBlur
@@ -303,37 +329,47 @@ export function TabBar() {
       />
       <nav
         aria-label="Main"
-        className="fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-40 lg:hidden"
+        onTouchStart={(e) => replayTouch(dock.current, e)}
+        onTouchMove={(e) => replayTouch(dock.current, e)}
+        onTouchEnd={() => endTouch(dock.current)}
+        onTouchCancel={() => endTouch(dock.current)}
+        className="fixed inset-x-0 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-40 flex justify-center lg:hidden"
       >
-        <ul className="material mx-auto grid max-w-md grid-cols-5 rounded-full p-1 shadow-[0_8px_30px_-10px_rgb(0_0_0/0.3)]">
+        <Dock
+          ref={dock}
+          iconSize={44}
+          iconMagnification={54}
+          iconDistance={90}
+          direction="bottom"
+          className="material mt-0 h-[64px] gap-2.5 rounded-[26px] border-0 px-3 pb-2.5 shadow-[0_8px_30px_-10px_rgb(0_0_0/0.35)]"
+        >
           {TABS.map((t) => {
             const active = current?.to === t.to;
             return (
-              <li key={t.to}>
+              <DockIcon
+                key={t.to}
+                className={cn("relative", active ? "bg-tint text-primary-foreground" : "bg-fill text-foreground/80")}
+              >
                 <Link
                   to={t.to}
                   viewTransition
+                  aria-label={t.label}
                   aria-current={active ? "page" : undefined}
-                  className={cn(
-                    "relative flex min-h-[54px] flex-col items-center justify-center gap-0.5 rounded-full text-[11px] font-medium no-underline",
-                    active ? "text-tint" : "text-foreground/70 hover:text-foreground",
-                  )}
-                >
-                  {active && (
-                    <motion.span
-                      layoutId="tabbar-thumb"
-                      transition={{ type: "spring", stiffness: 500, damping: 40 }}
-                      className="absolute inset-0 rounded-full bg-fill"
-                      aria-hidden
-                    />
-                  )}
-                  <t.icon className="relative h-[22px] w-[22px]" strokeWidth={active ? 2.2 : 1.8} aria-hidden />
-                  <span className="relative">{t.label}</span>
-                </Link>
-              </li>
+                  className="absolute inset-0 rounded-full"
+                />
+                <t.icon className="h-full w-full" strokeWidth={active ? 2.2 : 1.8} aria-hidden />
+                {active && (
+                  <motion.span
+                    layoutId="dock-dot"
+                    transition={{ type: "spring", stiffness: 500, damping: 40 }}
+                    aria-hidden
+                    className="absolute -bottom-2 left-1/2 h-1 w-1 -translate-x-1/2 rounded-full bg-foreground/70"
+                  />
+                )}
+              </DockIcon>
             );
           })}
-        </ul>
+        </Dock>
       </nav>
     </>
   );

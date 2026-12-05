@@ -14,6 +14,7 @@ import { SpendingRules } from "@/components/feature/SpendingRules";
 import { TransactionList } from "@/components/feature/TransactionList";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { useSpendSummary } from "@/hooks/usePlanner";
+import { PageMain } from "@/components/layout/PageMain";
 
 type AddMode = "paste" | "upload" | "manual";
 const ADD_MODES = [
@@ -31,7 +32,7 @@ export default function SpendingPage() {
   return (
     <div className="min-h-screen text-foreground">
       <Header />
-      <main className="page stack page-narrow">
+      <PageMain className="page stack page-narrow">
         <div>
           <h1 className="page-title">Spending</h1>
           <p className="page-sub">
@@ -150,7 +151,7 @@ export default function SpendingPage() {
             </section>
           </div>
         </details>
-      </main>
+      </PageMain>
     </div>
   );
 }

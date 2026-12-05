@@ -71,10 +71,13 @@ function PeriodStrip({ start, until, today }: { start: string; until: string; to
   const elapsed = Math.max(0, Math.min(total - 1, daysBetween(start, today)));
   return (
     <div className="flex flex-col gap-2">
+      {/* Phones: one bar. Wider screens: a dot for every day. */}
+      <div role="img" aria-label={`Day ${elapsed + 1} of ${total} in this pay period`}>
+      <div className="h-1.5 overflow-hidden rounded-full bg-fill sm:hidden">
+        <div className="h-full rounded-full bg-tint" style={{ width: `${((elapsed + 1) / total) * 100}%` }} />
+      </div>
       <div
-        role="img"
-        aria-label={`Day ${elapsed + 1} of ${total} in this pay period`}
-        className="grid gap-[3px]"
+        className="hidden gap-[3px] sm:grid"
         style={{ gridTemplateColumns: `repeat(${total}, minmax(0, 1fr))` }}
       >
         {Array.from({ length: total }, (_, i) => (
@@ -88,6 +91,7 @@ function PeriodStrip({ start, until, today }: { start: string; until: string; to
             )}
           />
         ))}
+      </div>
       </div>
       <div className="flex justify-between text-[13px] text-muted-foreground">
         <span>{formatDay(start)}</span>
@@ -178,19 +182,19 @@ export function SafeToSpendHero({ summary }: { summary: DashboardSummary }) {
         <h2 id="safe-title" className="headline m-0">
           Safe to spend until {until}
         </h2>
-        <span className="tone-quiet inline-flex min-h-7 items-center rounded-full px-3 text-[13px] font-medium">
+        <span className="tone-quiet inline-flex min-h-7 items-center gap-1.5 rounded-full px-3 text-[13px] font-medium">
+          <span aria-hidden className="h-1.5 w-1.5 rounded-full" style={{ background: RING[summary.status] }} />
           {pillLabel}
         </span>
       </div>
 
-      <div className="flex flex-col gap-6 sm:flex-row sm:items-center sm:gap-8">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:gap-8">
+        <span className="hidden sm:block">
         <Ring
           value={ringValue}
           size={148}
-          thickness={11}
           color={RING[summary.status]}
           label={ringLabel}
-          className="self-center sm:self-auto"
         >
           <span className="flex flex-col items-center leading-none">
             <span className="font-rounded text-[34px]">{summary.days_left}</span>
@@ -199,17 +203,26 @@ export function SafeToSpendHero({ summary }: { summary: DashboardSummary }) {
             </span>
           </span>
         </Ring>
+        </span>
         <div className="flex min-w-0 flex-col gap-2.5">
+          <div className="flex items-center gap-4">
+          {/* Phones: a small ring of days left beside the number, so the hero fits above the fold. */}
+          <span className="sm:hidden">
+            <Ring value={ringValue} size={60} color={RING[summary.status]} label={ringLabel}>
+              <span className="font-rounded text-[17px] leading-none">{summary.days_left}d</span>
+            </Ring>
+          </span>
           <p
             aria-label={aria}
             className={cn(
-              "m-0 font-rounded text-[52px] leading-none tracking-[-0.03em] sm:text-[64px] lg:text-[72px]",
+              "m-0 font-rounded text-[44px] leading-none tracking-[-0.03em] sm:text-[64px] lg:text-[72px]",
               freshness === "fresh" && "text-foreground",
               freshness !== "fresh" && "text-foreground/70",
             )}
           >
             <MoneyCounter paise={wholeSafe} prefix={tilde} />
           </p>
+          </div>
           <p className="m-0 max-w-[52ch] text-[17px] leading-[22px] text-muted-foreground md:text-[15px] md:leading-5">
             About{" "}
             <span className="font-semibold text-foreground">

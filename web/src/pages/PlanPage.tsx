@@ -49,6 +49,7 @@ import { cn } from "@/utils/cn";
 import { freqOf } from "@/utils/freq";
 import { GuidanceCard } from "@/components/feature/GuidanceCard";
 import { ScrollFade } from "@/components/ui/scroll-fade";
+import { PageMain } from "@/components/layout/PageMain";
 
 // Fixed-payment categories, most used first: drawn from what this household actually pays on a
 // fixed day (EMIs, house, phone and internet, office travel, the car, insurance, fees like the CA).
@@ -1078,7 +1079,7 @@ export default function PlanPage() {
   return (
     <div className="min-h-screen text-foreground">
       <Header />
-      <main className="page page-narrow">
+      <PageMain className="page page-narrow">
         <div className="mb-4 md:mb-6">
           <h1 className="page-title">Budget</h1>
           <p className="page-sub">
@@ -1143,7 +1144,7 @@ export default function PlanPage() {
             .
           </p>
         </div>
-      </main>
+      </PageMain>
     </div>
   );
 }

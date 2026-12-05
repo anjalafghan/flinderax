@@ -1,16 +1,16 @@
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
-import { AnimatedCircularProgressBar } from "@/components/magicui/animated-circular-progress-bar";
+import { AnimatedCircularProgressBar } from "@/components/ui/animated-circular-progress-bar";
 import { cn } from "@/utils/cn";
 
 /**
- * A progress ring in the manner of Activity rings: `value` from 0 to 100 fills once on arrival
- * (Magic UI's AnimatedCircularProgressBar). Say the number in text too; `label` names the drawing.
+ * A progress ring: Magic UI's Animated Circular Progress Bar, as shipped. It starts empty and fills
+ * to `value` (0 to 100) once on arrival, then glides on every change. What sits in the middle is
+ * ours (`children`) instead of the bare percentage; `label` names the drawing for screen readers.
  */
 export function Ring({
   value,
   size = 56,
-  thickness = 12,
   color = "hsl(var(--tint))",
   track = "hsl(var(--fill))",
   label,
@@ -19,24 +19,36 @@ export function Ring({
 }: {
   value: number;
   size?: number;
-  thickness?: number;
   color?: string;
   track?: string;
   label?: string;
   children?: ReactNode;
   className?: string;
 }) {
+  const [shown, setShown] = useState(0);
+  useEffect(() => {
+    const id = requestAnimationFrame(() => setShown(Math.max(0, Math.min(100, value))));
+    return () => cancelAnimationFrame(id);
+  }, [value]);
+
   return (
-    <AnimatedCircularProgressBar
-      value={Math.max(0, Math.min(100, value))}
-      gaugePrimaryColor={color}
-      gaugeSecondaryColor={track}
-      thickness={thickness}
-      label={label}
-      className={cn("shrink-0 text-[13px] font-semibold", className)}
-      size={size}
+    <div
+      role={label ? "img" : undefined}
+      aria-label={label}
+      className={cn("relative shrink-0 text-[13px] font-semibold", className)}
+      style={{ width: size, height: size }}
     >
-      {children ?? <span />}
-    </AnimatedCircularProgressBar>
+      <AnimatedCircularProgressBar
+        value={shown}
+        gaugePrimaryColor={color}
+        gaugeSecondaryColor={track}
+        className="size-full [&>span]:hidden"
+      />
+      {children && (
+        <span aria-hidden={label ? true : undefined} className="absolute inset-0 grid place-items-center">
+          {children}
+        </span>
+      )}
+    </div>
   );
 }

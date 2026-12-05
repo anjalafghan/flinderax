@@ -1,4 +1,5 @@
-import { Link, useNavigate } from "react-router-dom";
+import { useEffect } from "react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { LogOut, Moon, Sun } from "lucide-react";
 
 import { Header } from "@/components/layout/Header";
@@ -12,6 +13,7 @@ import { DatesSettingsCards } from "@/joy/pages/SettingsPage";
 import { ApiTokensCard } from "@/components/feature/ApiTokensCard";
 import "@/joy/styles/index.css";
 import "@/joy/styles/app.css";
+import { PageMain } from "@/components/layout/PageMain";
 
 /** Light or dark, as a segmented control. */
 function Appearance() {
@@ -53,6 +55,20 @@ function Appearance() {
 export default function AccountPage() {
   const { logout } = useAuth();
   const navigate = useNavigate();
+  const { hash } = useLocation();
+  // A link like /account#floor lands on that field once the settings have loaded.
+  useEffect(() => {
+    if (!hash) return;
+    let tries = 0;
+    const timer = window.setInterval(() => {
+      const el = document.getElementById(decodeURIComponent(hash.slice(1)));
+      if (el || ++tries > 40) window.clearInterval(timer);
+      if (!el) return;
+      el.scrollIntoView({ behavior: "smooth", block: "center" });
+      if (el instanceof HTMLInputElement) el.focus({ preventScroll: true });
+    }, 100);
+    return () => window.clearInterval(timer);
+  }, [hash]);
   const signOut = () => {
     logout();
     navigate("/auth");
@@ -60,7 +76,7 @@ export default function AccountPage() {
   return (
     <div className="min-h-screen text-foreground">
       <Header />
-      <main className="page page-narrow stack">
+      <PageMain className="page page-narrow stack">
         <div>
           <h1 className="page-title">Settings</h1>
           <p className="page-sub">
@@ -110,7 +126,7 @@ export default function AccountPage() {
           <LogOut className="h-4 w-4" strokeWidth={2} aria-hidden />
           Sign out
         </button>
-      </main>
+      </PageMain>
     </div>
   );
 }

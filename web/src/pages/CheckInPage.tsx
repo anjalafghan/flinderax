@@ -42,6 +42,8 @@ import { Retry } from "@/components/ui/retry";
 import { PercentOdometer, RupeeOdometer } from "@/components/feature/Odometer";
 import { success } from "@/utils/motion";
 import { cn } from "@/utils/cn";
+import { PageMain } from "@/components/layout/PageMain";
+import { ReviewBento } from "@/components/feature/ReviewBento";
 
 const SECTION =
   "flex flex-col gap-6 glass rounded-2xl p-5 md:p-6";
@@ -691,11 +693,13 @@ export default function CheckInPage() {
   return (
     <div className="min-h-screen text-foreground">
       <Header />
-      <main className="page page-narrow stack">
+      <PageMain className="page page-narrow stack">
         <div>
           <h1 className="page-title">Quarterly check-in</h1>
           {sub && <p className="page-sub">{sub}</p>}
         </div>
+
+        <ReviewBento />
 
         {status.isLoading && (
           <div
@@ -751,7 +755,7 @@ export default function CheckInPage() {
         )}
 
         <History />
-      </main>
+      </PageMain>
     </div>
   );
 }

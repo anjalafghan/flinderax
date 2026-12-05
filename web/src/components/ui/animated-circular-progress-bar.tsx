@@ -1,6 +1,5 @@
-// From Magic UI (magicui.design/r/animated-circular-progress-bar), adapted to this app.
-import { useEffect, useState, type ReactNode } from "react"
-
+// Magic UI Animated Circular Progress Bar, from the shadcn registry
+// (@magicui/animated-circular-progress-bar). Only the cn import path differs.
 import { cn } from "@/utils/cn"
 
 interface AnimatedCircularProgressBarProps {
@@ -10,14 +9,6 @@ interface AnimatedCircularProgressBarProps {
   gaugePrimaryColor: string
   gaugeSecondaryColor: string
   className?: string
-  /** What sits in the middle of the ring. Defaults to the percentage. */
-  children?: ReactNode
-  /** Read out instead of the drawing. */
-  label?: string
-  /** Ring thickness in viewBox units (the ring is 100 across). */
-  thickness?: number
-  /** Width and height in px. */
-  size?: number
 }
 
 export function AnimatedCircularProgressBar({
@@ -27,26 +18,13 @@ export function AnimatedCircularProgressBar({
   gaugePrimaryColor,
   gaugeSecondaryColor,
   className,
-  children,
-  label,
-  thickness = 10,
-  size,
 }: AnimatedCircularProgressBarProps) {
   const circumference = 2 * Math.PI * 45
   const percentPx = circumference / 100
-  // Starts empty and fills to its value once it is on screen, like an Activity ring.
-  const [shown, setShown] = useState(min)
-  useEffect(() => {
-    const id = requestAnimationFrame(() => setShown(value))
-    return () => cancelAnimationFrame(id)
-  }, [value])
-  const span = max - min || 1
-  const currentPercent = Math.max(0, Math.min(100, Math.round(((shown - min) / span) * 100)))
+  const currentPercent = Math.round(((value - min) / (max - min)) * 100)
 
   return (
     <div
-      role={label ? "img" : undefined}
-      aria-label={label}
       className={cn("relative size-40 text-2xl font-semibold", className)}
       style={
         {
@@ -55,12 +33,11 @@ export function AnimatedCircularProgressBar({
           "--percent-to-px": `${percentPx}px`,
           "--gap-percent": "5",
           "--offset-factor": "0",
-          "--transition-length": "1.1s",
+          "--transition-length": "1s",
           "--transition-step": "200ms",
           "--delay": "0s",
           "--percent-to-deg": "3.6deg",
           transform: "translateZ(0)",
-          ...(size ? { width: size, height: size } : {}),
         } as React.CSSProperties
       }
     >
@@ -75,7 +52,7 @@ export function AnimatedCircularProgressBar({
             cx="50"
             cy="50"
             r="45"
-            strokeWidth={thickness}
+            strokeWidth="10"
             strokeDashoffset="0"
             strokeLinecap="round"
             strokeLinejoin="round"
@@ -100,7 +77,7 @@ export function AnimatedCircularProgressBar({
           cx="50"
           cy="50"
           r="45"
-          strokeWidth={thickness}
+          strokeWidth="10"
           strokeDashoffset="0"
           strokeLinecap="round"
           strokeLinejoin="round"
@@ -124,10 +101,9 @@ export function AnimatedCircularProgressBar({
       </svg>
       <span
         data-current-value={currentPercent}
-        aria-hidden={label ? true : undefined}
-        className="absolute inset-0 m-auto size-fit text-center"
+        className="animate-in fade-in absolute inset-0 m-auto size-fit delay-(--delay) duration-(--transition-length) ease-linear"
       >
-        {children ?? currentPercent}
+        {currentPercent}
       </span>
     </div>
   )

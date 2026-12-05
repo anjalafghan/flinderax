@@ -1,4 +1,5 @@
 import { CheckCircle2 } from "lucide-react";
+import { Link } from "react-router-dom";
 
 import type {
   DashboardSummary,
@@ -8,6 +9,7 @@ import type {
 import { movesApi } from "@/services/api";
 import { keys, usePlannerMutation } from "@/hooks/usePlanner";
 import { Button } from "@/components/ui/button";
+import { buttonClass } from "@/components/ui/button-class";
 import { formatINR } from "@/utils/money";
 
 /** The click that tells the app what you did in your bank. */
@@ -112,6 +114,17 @@ export function ActionList({
         </span>
       </div>
       {a.ledger && <LedgerButtons ledger={a.ledger} />}
+      {!a.ledger && /\bfloor\b/i.test(a.text) && (
+        <div className="mt-2 pl-6">
+          <Link
+            to="/account#floor"
+            viewTransition
+            className={buttonClass({ variant: "secondary", size: "sm" })}
+          >
+            Review floor
+          </Link>
+        </div>
+      )}
     </li>
   ));
 

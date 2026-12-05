@@ -45,7 +45,6 @@ export function CardUtilization({ cards }: { cards: HistoryCard[] }) {
                       : 0
                   }
                   size={44}
-                  thickness={13}
                   color={hasLimit ? tankColor(c.utilization_bps!) : "hsl(var(--muted-foreground))"}
                   label={`${c.name}: limit used`}
                 />

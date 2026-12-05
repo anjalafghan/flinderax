@@ -31,6 +31,7 @@ import { cn } from "@/utils/cn";
 import { Banknote, Landmark, PiggyBank, Repeat } from "lucide-react";
 import { MoneyCounter } from "@/components/feature/MoneyCounter";
 import { partyColor, type PartyColor } from "@/utils/categoryColors";
+import { PageMain } from "@/components/layout/PageMain";
 
 /** Each kind of account wears its own colour and icon. */
 const KIND_LOOK: Record<AccountKind, { color: PartyColor; Icon: typeof Lock }> = {
@@ -678,7 +679,7 @@ export default function AccountsPage() {
   return (
     <div className="min-h-screen text-foreground">
       <Header />
-      <main className="page stack page-narrow">
+      <PageMain className="page stack page-narrow">
         <div>
           <h1 className="page-title">Accounts</h1>
           <p className="page-sub">
@@ -760,7 +761,7 @@ export default function AccountsPage() {
         )}
 
         <AddAccountForm accounts={accounts ?? []} />
-      </main>
+      </PageMain>
     </div>
   );
 }

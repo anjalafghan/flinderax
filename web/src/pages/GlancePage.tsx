@@ -4,12 +4,15 @@ import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 
 import { Header } from "@/components/layout/Header";
+import { BentoCard, BentoGrid } from "@/components/ui/bento-grid";
+import { Ring } from "@/components/ui/ring";
+import { Art, BillIcon, LockedIcon, NextIcon, RewardIcon, SpendIcon } from "@/components/feature/bento-parts";
+import { cn } from "@/utils/cn";
 import { Skeleton } from "@/components/ui/skeleton";
 import { CategoryBars } from "@/components/feature/CategoryBars";
 import { Bars, Legend, type BarSeries } from "@/components/feature/glance/Bars";
 import { RoadAhead } from "@/components/feature/glance/RoadAhead";
 import { hue, type Hue } from "@/components/feature/life/hue";
-import { RupeeOdometer } from "@/components/feature/life/flair";
 import {
   chartMonths,
   datesStats,
@@ -29,6 +32,10 @@ import { useRoad } from "@/services/road";
 import { useYear } from "@/services/year";
 import type { DashboardSummary } from "@/services/types";
 import { formatWholeINR } from "@/utils/money";
+import { PageMain } from "@/components/layout/PageMain";
+
+/** Bento cards sit on the app's own card colour, not Magic UI's page background. */
+const CARD = "bg-card dark:bg-card";
 
 /** Whole rupees: this page is about the shape of things, not the paise. */
 const rupees = formatWholeINR;
@@ -77,14 +84,16 @@ function Panel({
   sub,
   children,
   to,
+  className,
 }: {
   title: string;
   sub?: string;
   children: ReactNode;
   to?: string;
+  className?: string;
 }) {
   return (
-    <div className="glass flex min-w-0 flex-col gap-3 rounded-2xl p-5 md:p-6">
+    <div className={cn("glass flex min-w-0 flex-col gap-3 rounded-2xl p-5 md:p-6", className)}>
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <h2 className="text-[17px] font-medium">{title}</h2>
@@ -104,35 +113,6 @@ function Panel({
         )}
       </div>
       {children}
-    </div>
-  );
-}
-
-/** One figure as a row of a grouped list: what it is on the left, the amount on the right. */
-function Tile({
-  label,
-  value,
-  note,
-  tone,
-}: {
-  label: string;
-  value: ReactNode;
-  note?: ReactNode;
-  tone?: "over" | "good";
-  color?: Hue;
-}) {
-  return (
-    <div className="ledger-row px-4 md:px-5">
-      <dt className="flex min-w-0 flex-col">
-        <span className="text-[17px] leading-[22px] md:text-[15px] md:leading-5">{label}</span>
-        {note && <span className="text-[13px] leading-[18px] text-muted-foreground">{note}</span>}
-      </dt>
-      <dd
-        className="m-0 shrink-0 font-rounded text-[20px] font-semibold tabular-nums"
-        style={tone ? { color: `hsl(var(--${tone}))` } : undefined}
-      >
-        {value}
-      </dd>
     </div>
   );
 }
@@ -221,7 +201,7 @@ export default function GlancePage() {
   return (
     <div className="min-h-screen text-foreground">
       <Header />
-      <main className="page flex flex-col gap-10">
+      <PageMain className="page flex flex-col gap-10">
         <div>
           <h1 className="page-title">At a glance</h1>
           {line ? (
@@ -256,70 +236,78 @@ export default function GlancePage() {
           ) : !s ? (
             <Failed />
           ) : (
-            <dl className="glass m-0 overflow-hidden rounded-2xl">
-              <Tile
-                label={`${s.pots.spending.account_name ?? "Spending account"}, today`}
-                value={
-                  <RupeeOdometer
-                    paise={s.pots.spending.balance_paise}
-                    text={rupees(s.pots.spending.balance_paise)}
-                  />
-                }
-                note="Your spending pot"
-                color="sky"
+            <BentoGrid className="auto-rows-[12.5rem] grid-cols-2 gap-3 lg:grid-cols-3 lg:gap-4">
+              <BentoCard
+                className={cn(CARD, "col-span-2")}
+                Icon={SpendIcon}
+                name={rupees(s.pots.spending.balance_paise)}
+                description={`${s.pots.spending.account_name ?? "Spending account"}, today: your spending pot`}
+                href="/accounts"
+                cta="Open Accounts"
+                background={null}
               />
-              <Tile
-                label="Locked away"
-                value={
-                  <RupeeOdometer
-                    paise={s.pots.locked.total_paise}
-                    text={rupees(s.pots.locked.total_paise)}
-                  />
-                }
-                note={`${s.pots.locked.count} deposit${s.pots.locked.count === 1 ? "" : "s"}`}
-                color="grape"
+              <BentoCard
+                className={cn(CARD, "col-span-1")}
+                Icon={LockedIcon}
+                name={rupees(s.pots.locked.total_paise)}
+                description={`Locked away in ${s.pots.locked.count} deposit${s.pots.locked.count === 1 ? "" : "s"}`}
+                href="/accounts"
+                cta="Open Accounts"
+                background={null}
               />
-              <Tile
-                label="Spent this period"
-                value={
-                  <RupeeOdometer
-                    paise={s.spending.spent_paise}
-                    text={rupees(s.spending.spent_paise)}
-                  />
+              <BentoCard
+                className={cn(CARD, "col-span-1", s.spending.overspend_paise > 0 && "[&_h3]:text-over")}
+                Icon={BillIcon}
+                name={rupees(s.spending.spent_paise)}
+                description={`Spent this period, of a ${rupees(s.spending.allowance_paise)} allowance`}
+                href="/spending"
+                cta="Open Spending"
+                background={
+                  s.spending.allowance_paise > 0 ? (
+                    <Art>
+                      <Ring
+                        value={(s.spending.spent_paise / s.spending.allowance_paise) * 100}
+                        size={48}
+                        color={s.spending.overspend_paise > 0 ? "hsl(var(--warn))" : "hsl(var(--tint))"}
+                        label="Share of the allowance spent"
+                      />
+                    </Art>
+                  ) : null
                 }
-                tone={s.spending.overspend_paise > 0 ? "over" : undefined}
-                note={`Allowance ${rupees(s.spending.allowance_paise)}`}
-                color="coral"
               />
               {s.next_period && (
-                <Tile
-                  label={`${s.next_period.label}, after what's promised`}
-                  value={
-                    <RupeeOdometer
-                      paise={s.next_period.left_paise}
-                      text={rupees(s.next_period.left_paise)}
-                    />
-                  }
-                  tone={s.next_period.left_paise < 0 ? "over" : undefined}
-                  note={`Of ${rupees(s.next_period.income_paise)} on ${dayShort(s.next_period.arrives)}`}
-                  color="mint"
+                <BentoCard
+                  className={cn(CARD, "col-span-1", s.next_period.left_paise < 0 && "[&_h3]:text-over")}
+                  Icon={NextIcon}
+                  name={rupees(s.next_period.left_paise)}
+                  description={`${s.next_period.label}, after what's promised. Of ${rupees(s.next_period.income_paise)} on ${dayShort(s.next_period.arrives)}`}
+                  href="/year"
+                  cta="Year ahead"
+                  background={null}
                 />
               )}
               {score && (
-                <Tile
-                  label="Reward score"
-                  value={`${Math.round(score.score_bps / 100)}%`}
-                  note={`Earned ${rupees(score.earned_paise)}, paid ${rupees(score.payout_paise)}`}
-                  color="sun"
+                <BentoCard
+                  className={cn(CARD, "col-span-1")}
+                  Icon={RewardIcon}
+                  name={`${Math.round(score.score_bps / 100)}%`}
+                  description={`Reward score. Earned ${rupees(score.earned_paise)}, paid ${rupees(score.payout_paise)}`}
+                  href="/"
+                  cta="Reward fund"
+                  background={
+                    <Art>
+                      <Ring value={score.score_bps / 100} size={48} color="hsl(var(--wheat))" label="This month's reward score" />
+                    </Art>
+                  }
                 />
               )}
-            </dl>
+            </BentoGrid>
           )}
         </Section>
 
         <Section id="so-far" kicker="Money so far">
-          <div className="grid items-start gap-4 lg:grid-cols-2">
-            <Panel
+          <BentoGrid className="auto-rows-auto grid-cols-1 items-start gap-4 lg:grid-cols-5">
+            <Panel className="lg:col-span-3"
               title="Spent and invested, month by month"
               sub="Card bills count as transfers, so card purchases show as one bill."
               to="/spending"
@@ -345,7 +333,7 @@ export default function GlancePage() {
                 />
               )}
             </Panel>
-            <Panel
+            <Panel className="lg:col-span-2"
               title="Where spending went"
               sub="Last 90 days, biggest first."
               to="/spending/sort"
@@ -362,7 +350,7 @@ export default function GlancePage() {
                 <CategoryBars rows={cats} total={catTotal} />
               )}
             </Panel>
-          </div>
+          </BentoGrid>
         </Section>
 
         <Section id="ahead" kicker="Ahead">
@@ -396,8 +384,8 @@ export default function GlancePage() {
               />
             )}
           </Panel>
-          <div className="grid items-start gap-4 lg:grid-cols-2">
-            <Panel title="Goals" to="/plan">
+          <BentoGrid className="auto-rows-auto grid-cols-1 items-start gap-4 lg:grid-cols-5">
+            <Panel className="lg:col-span-2" title="Goals" to="/plan">
               {goals.isLoading ? (
                 <Loading />
               ) : !goals.data || goals.data.goals.length === 0 ? (
@@ -452,7 +440,7 @@ export default function GlancePage() {
                 </ul>
               )}
             </Panel>
-            <Panel title="Coming up next" to="/money">
+            <Panel className="lg:col-span-3" title="Coming up next" to="/money">
               {!s ? (
                 <Loading />
               ) : s.upcoming.length === 0 ? (
@@ -478,13 +466,13 @@ export default function GlancePage() {
                 </ul>
               )}
             </Panel>
-          </div>
+          </BentoGrid>
         </Section>
 
         <Section id="us" kicker="Us">
-          <div className="grid items-start gap-4 lg:grid-cols-2">
+          <BentoGrid className="auto-rows-auto grid-cols-1 items-start gap-4 lg:grid-cols-5">
             {couple.data?.in_couple ? (
-              <Panel
+              <Panel className="lg:col-span-3"
                 title="The date jar"
                 sub={
                   jar
@@ -552,13 +540,13 @@ export default function GlancePage() {
                 )}
               </Panel>
             ) : (
-              <Panel title="The date jar" to="/joy">
+              <Panel className="lg:col-span-3" title="The date jar" to="/joy">
                 <p className="text-sm text-muted-foreground">
                   Start the jar with your partner and your dates show up here.
                 </p>
               </Panel>
             )}
-            <Panel
+            <Panel className="lg:col-span-2"
               title="This month's reward score"
               sub="Money counts 40%; health, relationships and the future 20% each."
               to="/"
@@ -622,7 +610,7 @@ export default function GlancePage() {
                 </>
               )}
             </Panel>
-          </div>
+          </BentoGrid>
           {trips.length > 0 && (
             <Panel
               title="Getaways the jar could save toward"
@@ -697,7 +685,7 @@ export default function GlancePage() {
             )}
           </Panel>
         </Section>
-      </main>
+      </PageMain>
     </div>
   );
 }

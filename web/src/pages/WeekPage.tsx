@@ -13,6 +13,8 @@ import { formatDay } from "@/utils/dates";
 import { formatINR } from "@/utils/money";
 import { RupeeOdometer } from "@/components/feature/Odometer";
 import { cn } from "@/utils/cn";
+import { PageMain } from "@/components/layout/PageMain";
+import { ReviewBento } from "@/components/feature/ReviewBento";
 
 const PANEL =
   "flex flex-col gap-6 glass rounded-2xl p-5 md:p-6";
@@ -170,7 +172,7 @@ export default function WeekPage() {
   return (
     <div className="flex min-h-screen flex-col">
       <Header />
-      <main className="page page-narrow stack">
+      <PageMain className="page page-narrow stack">
         <header>
           <h1 className="page-title">This week</h1>
           <p className="page-sub">
@@ -178,6 +180,8 @@ export default function WeekPage() {
             search, your money.
           </p>
         </header>
+
+        <ReviewBento />
 
         {diet.isLoading && (
           <div
@@ -203,7 +207,7 @@ export default function WeekPage() {
         <Decisions />
         <WorkSteps />
         <MoneyLine />
-      </main>
+      </PageMain>
     </div>
   );
 }

@@ -10,6 +10,7 @@ import { RecoveryCard } from "@/components/feature/RecoveryCard";
 import { UpcomingList } from "@/components/feature/UpcomingList";
 import { RecentMoves } from "@/components/feature/RecentMoves";
 import { formatINR } from "@/utils/money";
+import { PageMain } from "@/components/layout/PageMain";
 
 /** Everything behind the dashboard number: pots, the calculation, the split, what's coming. */
 export default function WorkingPage() {
@@ -17,7 +18,7 @@ export default function WorkingPage() {
   return (
     <div className="min-h-screen text-foreground">
       <Header />
-      <main className="page">
+      <PageMain className="page">
         <div className="mb-6 md:mb-8">
           <Link
             to="/"
@@ -70,7 +71,7 @@ export default function WorkingPage() {
             </div>
           </div>
         )}
-      </main>
+      </PageMain>
     </div>
   );
 }
