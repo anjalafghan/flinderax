@@ -1,18 +1,30 @@
 # joy-mcp: connector
 
-An MCP server that lets Claude read joy (money and Dates) over the existing API. It writes to five paths only
-(`WRITE_PATHS` in `src/client.ts`): a report on the Review page, a new transaction, joy's own text parser, clearing
-an item from the unrecognised-alert inbox, and tagging a payee's untagged rows. It never deletes a transaction and only
+An MCP server that lets Claude read joy (money and Dates) over the existing API. It writes only to the paths
+`writable` in `src/client.ts` allows: a report on the Review page, a new transaction, joy's own text parser, clearing
+an item from the unrecognised-alert inbox, tagging a payee's untagged rows, and filling in the blanks of a hand-marked
+day's slip. It never deletes a transaction and only
 ever fills a blank category (rows already tagged or locked by hand are skipped), and every write carries an
 `Idempotency-Key`, so a retry or a second run is done once. The server's own privacy rules still apply: surprises
 sealed for you answer 404, and neither partner's quiet marks nor answers are returned.
 
 ## Tools
 
-`money_*`: summary, insights, analytics, forecast, commitments, income, bills, year outflows, goals,
-cards, transactions, month review, check-in, `money_reconcile` (which bank balances moved by money joy never recorded), `money_export_all` (the full export), `analyses_list`.
-`save_analysis` writes a report to the Review page; the prompt `analyse_money` drives a full run. `dates_*`: coming up, jar, slips, packs, kept, regulars,
-year, month, summary, settle. Money is integer paise.
+Plain reads are rows in `src/tools.ts`; anything with logic (masking, a write, a computed answer) is registered with
+`tool()` from `src/register.ts`. Every tool and prompt names the scopes it needs, and a remote token only sees the ones
+its scopes cover; the server checks the same scopes per path (`required_scopes` in `src/app.rs`).
+
+- Both scopes: `get_brief`, `pace_status`, `money_export_all` (the full export).
+- `money_*`: summary, insights, analytics, forecast, commitments, income, bills, year outflows, goals, cards,
+  transactions, uncategorized payees, month review, check-in, `money_reconcile` (which bank balances moved by money joy
+  never recorded), `money_unrecognized`; `rewards_fund`, `rewards_list`, `analyses_list`.
+- `dates_*`: coming up, jar, slips, packs, kept, regulars, year, month, summary, settle, near, custom; `preview_draw`,
+  `pending_did_it_happen`.
+- Writes: `save_analysis` (analysis:write), `money_add_transaction`, `money_parse_text`, `money_categorize_payee`
+  (money:write), `money_dismiss_unrecognized` (inbox:write), `dates_dress_custom` (dates:write).
+- Prompts: `analyse_money`, `sort_inbox`, `plan_outing`, `dress_custom_dates`.
+
+Money is integer paise.
 
 ## Sorting the bank texts joy could not read
 
@@ -20,7 +32,8 @@ Texts the regexes miss wait 30 days in the inbox. Claude becomes the fallback pa
 
 - `money_unrecognized` lists them, with numbers of 8+ digits masked to the last 4.
 - `money_add_transaction` takes rupees as text ("1,250.50"), converts them to paise exactly, and saves the transaction.
-  With an `alert_id` it is keyed on that alert, so it can't post twice, and it clears the alert once the transaction is saved.
+  With an `alert_id` it is keyed on that alert, so it can't post twice, and it clears the alert once the transaction is
+  saved (when the token also has inbox:write; otherwise the alert stays until it expires).
 - `money_parse_text` sends a cleaned-up text through joy's own parser, which also matches the card or account.
 - `money_dismiss_unrecognized` clears an OTP, a promo and the like.
 - The `sort_inbox` prompt runs the whole pass and shows you a table to approve before it adds anything. Run it weekly.
@@ -66,4 +79,5 @@ refused. Locally, set `JOY_MCP_ENTRY=$PWD/mcp/src/http.ts` when running the serv
 
 ## Develop
 
-`bun install && bun test` in this folder. Add a tool by adding a row to `src/tools.ts`.
+`bun install && bun test` in this folder. Add a plain read by adding a row to `src/tools.ts`, anything else with
+`tool()`; when it calls a new path, add that path to `every_mcp_read_path_passes_the_scope_check` in `tests/api_tokens.rs`.

@@ -147,7 +147,7 @@ test("add_transaction posts paise with the alert key, then clears the alert", as
 
 test("a failed create leaves the alert in the inbox", async () => {
   const { mcp, calls } = await connect(() =>
-    json({ error: "unknown category" }, 400),
+    json({ code: "invalid", field: "category", message: "unknown category" }, 400),
   );
   const r = (await mcp.callTool({
     name: "money_add_transaction",

@@ -222,39 +222,33 @@ fn required_scopes(path: &str, method: &axum::http::Method) -> Option<&'static [
     const NO_SCOPE: &[&str] = &[];
 
     let is_read = matches!(*method, Method::GET | Method::HEAD | Method::OPTIONS);
-    if path.starts_with("/api/brief") {
-        return Some(BRIEF_READ);
-    }
+    // `prefix` itself or anything below it. A group's own root (`GET /api/bills`) is matched as
+    // `/api/bills` with no trailing slash, so a plain `starts_with("/api/bills/")` would miss it.
+    let under = |prefix: &str| path.strip_prefix(prefix).is_some_and(|rest| rest.is_empty() || rest.starts_with('/'));
     if path == "/api/token-info" {
         return Some(NO_SCOPE);
     }
-    if path == "/api/export" || path == "/api/export/" {
+    if under("/api/brief") || under("/api/export") {
         return Some(BRIEF_READ);
     }
-    // Bulk restore, push registration, and couple membership are account-level actions, not
-    // assistant actions. An API token must never be able to replace the account or alter its link.
-    if path.starts_with("/api/import") || path.starts_with("/api/push/")
+    // Bulk restore, push registration, token management and couple membership are account-level
+    // actions, not assistant actions. An API token must never replace the account or alter its link.
+    if under("/api/import") || under("/api/push") || under("/api/tokens")
         || matches!(path, "/api/couple/create" | "/api/couple/invite" | "/api/couple/join" | "/api/couple/leave")
     {
         return None;
     }
-    if path == "/api/tokens" || path.starts_with("/api/tokens/") {
-        return None;
-    }
-    if path.starts_with("/api/dates/") || path == "/api/dates" || path.starts_with("/api/joy/")
-        || path.starts_with("/api/couple/") || path.starts_with("/api/couple-goals/")
-        || path.starts_with("/api/coming-up")
-    {
+    if ["/api/dates", "/api/joy", "/api/couple", "/api/couple-goals", "/api/coming-up"].into_iter().any(under) {
         return Some(if is_read { DATES_READ } else { DATES_WRITE });
     }
-    if path.starts_with("/api/ingest/unrecognized") {
+    if under("/api/ingest/unrecognized") {
         return Some(if is_read { MONEY_READ } else { INBOX_WRITE });
     }
-    if path.starts_with("/api/analyses") {
+    if under("/api/analyses") {
         return Some(if is_read { MONEY_READ } else { ANALYSIS_WRITE });
     }
-    if ["/api/card/", "/api/account/", "/api/plan/", "/api/dashboard/", "/api/moves/", "/api/ingest/", "/api/bills/", "/api/year/", "/api/decisions/", "/api/checkin/", "/api/analyses/", "/api/goals/", "/api/review/", "/api/rewards/"]
-        .iter().any(|prefix| path.starts_with(prefix))
+    if ["/api/card", "/api/account", "/api/plan", "/api/dashboard", "/api/moves", "/api/ingest", "/api/bills", "/api/year", "/api/decisions", "/api/checkin", "/api/goals", "/api/review", "/api/rewards"]
+        .into_iter().any(under)
     {
         return Some(if is_read { MONEY_READ } else { MONEY_WRITE });
     }
@@ -527,6 +521,8 @@ mod api_token_scope_tests {
         assert!(prefixes.len() > 20, "parsed too few prefixes: {prefixes:?}");
         for p in prefixes {
             let scoped = required_scopes(&format!("{p}/"), &Method::GET).is_some();
+            // The group's root (`GET /api/bills`) is matched without a trailing slash: same decision.
+            assert_eq!(scoped, required_scopes(p, &Method::GET).is_some(), "{p}: the root and its sub-paths disagree");
             let denied = TOKEN_DENIED.contains(&p);
             assert!(scoped ^ denied, "{p}: give it a scope in required_scopes or add it to TOKEN_DENIED (scoped={scoped}, denied={denied})");
         }

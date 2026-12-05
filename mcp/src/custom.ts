@@ -1,21 +1,9 @@
 // Days marked by hand ("the day we met", a night that wasn't a slip): list them, and fill in their
 // slips so they read like any slip from the jar. The server fills blanks only and never renames a
 // slip, because its illustrated keepsake is found by title.
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { JoyError, type JoyClient } from "./client.ts";
 import { shortHash } from "./inbox.ts";
-
-const text = (t: string) => ({ content: [{ type: "text" as const, text: t }] });
-const failed = (e: unknown, fallback: string) => ({
-  isError: true,
-  content: [
-    {
-      type: "text" as const,
-      text: e instanceof JoyError ? e.message : fallback,
-    },
-  ],
-});
+import { DATES, prompt, tool, type Ctx } from "./register.ts";
 
 export const DRESS_FIELDS = {
   notes: z.string().max(2000).optional(),
@@ -52,73 +40,45 @@ export const DRESS_PROMPT = [
   "Never touch slips that were drawn from the jar, and never reveal a sealed surprise or my partner's private answers.",
 ].join("\n");
 
-export function registerCustomDates(server: McpServer, client: JoyClient, allowedScopes?: string[]) {
-  const has = (scope: string) => !allowedScopes || allowedScopes.includes(scope);
-  if (has("dates:read")) server.registerTool(
+export function registerCustomDates(ctx: Ctx) {
+  tool(
+    ctx,
     "dates_custom",
     {
+      scopes: DATES,
       description:
         "Days we marked by hand rather than drew from the jar (the day we met, an evening that wasn't a slip), newest first: the one-off slip behind each (slip_id, title, kept_on days, place, kind) with whatever details it has, and dressed: false while it has no notes yet. Slips that were joined to the jar no longer show here. Amounts in paise. Read-only.",
-      inputSchema: {},
-      annotations: { readOnlyHint: true, openWorldHint: false },
     },
-    async () => {
-      try {
-        return text(
-          JSON.stringify(await client.get("/api/dates/custom"), null, 2),
-        );
-      } catch (e) {
-        return failed(e, "Request failed.");
-      }
-    },
+    () => ctx.client.get("/api/dates/custom"),
   );
 
-  if (has("dates:write")) server.registerTool(
+  tool(
+    ctx,
     "dates_dress_custom",
     {
+      scopes: ["dates:write"],
+      write: true,
+      fallback: "Could not fill in that slip.",
       description:
         'Fill in the slip of one hand-marked day (slip_id from dates_custom) so it reads like a jar slip: notes, place, map location ("19.06, 72.83"), tags, energy, duration, best time, minutes, hours ("tue-sun 12:00-23:30"), indoor/outdoor, what to bring, nearest station and walk, a link. Only blank fields are filled (energy and duration may be set the first time, while the slip has no notes); the title never changes. in_jar: true also puts it in the jar to be drawn again (not for one-time milestones). Answers which fields were filled and which were left alone. Ask the person first.',
-      inputSchema: { slip_id: z.number().int().positive(), ...DRESS_FIELDS },
-      annotations: {
-        readOnlyHint: false,
-        destructiveHint: false,
-        idempotentHint: true,
-        openWorldHint: false,
-      },
+      input: { slip_id: z.number().int().positive(), ...DRESS_FIELDS },
     },
     async ({ slip_id, ...fields }: DressArgs) => {
-      try {
-        const body = Object.fromEntries(
-          Object.entries(fields).filter(([, v]) => v !== undefined && v !== ""),
-        );
-        const key = `mcp-dress:${slip_id}:${await shortHash(JSON.stringify(body))}`;
-        return text(
-          JSON.stringify(
-            await client.post(`/api/dates/slips/${slip_id}/dress`, body, key),
-            null,
-            2,
-          ),
-        );
-      } catch (e) {
-        return failed(e, "Could not fill in that slip.");
-      }
+      const body = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined && v !== ""));
+      const key = `mcp-dress:${slip_id}:${await shortHash(JSON.stringify(body))}`;
+      return ctx.client.post(`/api/dates/slips/${slip_id}/dress`, body, key);
     },
   );
 
-  if (has("dates:write")) server.registerPrompt(
+  prompt(
+    ctx,
     "dress_custom_dates",
+    [...DATES, "dates:write"],
     {
       title: "Turn hand-marked days into proper slips",
       description:
         "Find the days we marked by hand and fill in their slips (and keepsakes) so they look as good as the jar's, with your yes first.",
     },
-    () => ({
-      messages: [
-        {
-          role: "user" as const,
-          content: { type: "text" as const, text: DRESS_PROMPT },
-        },
-      ],
-    }),
+    () => DRESS_PROMPT,
   );
 }
