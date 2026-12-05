@@ -59,7 +59,7 @@ test("tool names are unique and paths stay under /api/", () => {
     expect(t.path({ year: 2026, month: 1 }).startsWith("/api/")).toBe(true);
 });
 
-test("saveAnalysis posts once to /api/analyses with an idempotency key", async () => {
+test("a write posts once to /api/analyses with an idempotency key", async () => {
   const calls: { m: string; p: string; k: string; b: any }[] = [];
   const c = new JoyClient({
     baseUrl: "http://x",
@@ -75,7 +75,9 @@ test("saveAnalysis posts once to /api/analyses with an idempotency key", async (
       return json({ id: "a1" }, 201);
     }) as any,
   });
-  expect(await c.saveAnalysis("T", "B", "key-1")).toEqual({ id: "a1" });
+  expect(
+    await c.post("/api/analyses", { title: "T", body: "B", source: "claude" }, "key-1"),
+  ).toEqual({ id: "a1" });
   expect(calls).toEqual([
     {
       m: "POST",

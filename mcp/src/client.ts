@@ -80,75 +80,50 @@ export class JoyClient {
     const url = new URL(this.cfg.baseUrl + path);
     for (const [k, v] of Object.entries(query ?? {}))
       if (v !== undefined) url.searchParams.set(k, String(v));
-
-    const send = async (token: string) =>
-      this.doFetch(url, {
-        method: "GET",
-        headers: {
-          authorization: `Bearer ${token}`,
-          accept: "application/json",
-        },
-      });
-
-    let res = await send(this.token ?? (await this.login()));
-    if (res.status === 401 && this.cfg.username)
-      res = await send(await this.login());
-    if (res.status === 404) throw new JoyError("Not found.", 404);
-    if (!res.ok)
-      throw new JoyError(`The joy server answered ${res.status}.`, res.status);
-    return res.json();
-  }
-
-  /** Save an analysis. Sent with an Idempotency-Key so a retry is stored once. */
-  async saveAnalysis(
-    title: string,
-    body: string,
-    key: string = crypto.randomUUID(),
-  ): Promise<unknown> {
-    return this.post(SAVE_PATH, { title, body, source: "claude" }, key);
+    return this.send(url, { method: "GET", headers: { accept: "application/json" } });
   }
 
   /**
-   * POST to one of the few paths the connector may write (WRITE_PATHS), always with an Idempotency-Key,
+   * POST to one of the few paths the connector may write (`writable`), always with an Idempotency-Key,
    * so a retry or a second run is done once. Any other path is refused before a request is made.
    */
   async post(path: string, body: unknown, key: string): Promise<unknown> {
     if (!writable(path)) throw new JoyError("That path cannot be written.");
     if (!key) throw new JoyError("A write needs an idempotency key.");
-    const send = async (token: string) =>
-      this.doFetch(`${this.cfg.baseUrl}${path}`, {
-        method: "POST",
-        headers: {
-          authorization: `Bearer ${token}`,
-          "content-type": "application/json",
-          "idempotency-key": key,
-        },
-        body: JSON.stringify(body),
+    return this.send(new URL(this.cfg.baseUrl + path), {
+      method: "POST",
+      headers: { "content-type": "application/json", "idempotency-key": key },
+      body: JSON.stringify(body),
+    });
+  }
+
+  /** Sends with the bearer token (signing in again once on a 401) and returns the JSON. A 404 is always
+   * plain "Not found." (a sealed surprise must look like nothing); other failures carry joy's message. */
+  private async send(url: URL, init: RequestInit): Promise<unknown> {
+    const attempt = async (token: string) =>
+      this.doFetch(url, {
+        ...init,
+        headers: { ...(init.headers as Record<string, string>), authorization: `Bearer ${token}` },
       });
-    let res = await send(this.token ?? (await this.login()));
+    let res = await attempt(this.token ?? (await this.login()));
     if (res.status === 401 && this.cfg.username)
-      res = await send(await this.login());
+      res = await attempt(await this.login());
+    if (res.status === 404) throw new JoyError("Not found.", 404);
     if (!res.ok) {
-      let why = "";
-      try {
-        why =
-          ((await res.json()) as { error?: string; message?: string }).error ??
-          "";
-      } catch {}
-      throw new JoyError(
-        why || `The joy server answered ${res.status}.`,
-        res.status,
-      );
+      const why = await res
+        .json()
+        .then((b) => (b as { message?: string } | null)?.message)
+        .catch(() => undefined);
+      throw new JoyError(why || `The joy server answered ${res.status}.`, res.status);
     }
     return res.json();
   }
 }
 
-const SAVE_PATH = "/api/analyses";
 /** Everything the connector can write: a report, a new transaction, the server's own parser, clearing an inbox item,
  * and giving one payee's uncategorised rows a category. */
 export const WRITE_PATHS = [
-  SAVE_PATH,
+  "/api/analyses",
   "/api/ingest/transactions/create",
   "/api/ingest/parse",
   "/api/ingest/unrecognized/dismiss",

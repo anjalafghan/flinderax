@@ -112,3 +112,29 @@ fn stored_hashes_stay_lowercase_hex_sha256() {
     // Tokens already issued are looked up by this exact string; it must survive crate upgrades.
     assert_eq!(joy::handlers::api_tokens::hash_token("abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
 }
+
+/// Every GET the MCP connector makes (`mcp/src/tools.ts` and friends) passes the token scope check.
+/// A group's own root (`/api/bills`) once fell through to "not available to API tokens".
+#[tokio::test]
+async fn every_mcp_read_path_passes_the_scope_check() {
+    let app = TestApp::new().await;
+    let me = app.user("tok").await;
+    let secret = create(&app, &me, json!({"name": "mcp", "scopes": ["money:read", "dates:read"]})).await.json["token"].as_str().unwrap().to_string();
+    let paths = [
+        "/api/brief", "/api/export", "/api/analyses", "/api/coming-up",
+        "/api/dashboard/summary", "/api/dashboard/insights", "/api/dashboard/analytics",
+        "/api/plan/forecast", "/api/plan/commitment/list", "/api/plan/income/list",
+        "/api/bills", "/api/year", "/api/goals", "/api/checkin", "/api/rewards", "/api/rewards/fund",
+        "/api/card/get_all_cards", "/api/review/month",
+        "/api/ingest/transactions", "/api/ingest/payees?status=uncategorized", "/api/ingest/reconcile", "/api/ingest/unrecognized",
+        "/api/dates/preview-draw?when=2026-12-10", "/api/dates/pending-happened", "/api/dates/jar", "/api/dates/slips",
+        "/api/dates/packs", "/api/dates/kept", "/api/dates/regulars", "/api/dates/year", "/api/dates/year/2026/1",
+        "/api/dates/custom", "/api/joy/summary", "/api/joy/settle",
+    ];
+    for path in paths {
+        let res = app.get(path, &secret).await;
+        // Dates answers 403 "start Dates first" for a user with no couple; that is the handler, not the token.
+        let scope_refused = res.text.contains("not available to API tokens") || res.text.contains("required scope");
+        assert!(!scope_refused && res.status != StatusCode::NOT_FOUND, "{path}: {} {}", res.status, res.text);
+    }
+}
