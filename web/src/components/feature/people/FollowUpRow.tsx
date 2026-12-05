@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/toast";
 
 import { errorMessage } from "@/components/feature/people/ui";
 import { Button } from "@/components/ui/button";

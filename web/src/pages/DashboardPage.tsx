@@ -1,182 +1,89 @@
 import { useQuery } from "@tanstack/react-query";
-import {
-  ArrowRight,
-  CircleHelp,
-  CreditCard,
-  Heart,
-  LayoutGrid,
-  ListFilter,
-  Plus,
-  type LucideIcon,
-} from "lucide-react";
+import { ChevronRight, CircleHelp, Heart, ListFilter, Plus, type LucideIcon } from "lucide-react";
 import { Link } from "react-router-dom";
 
 import { Header } from "@/components/layout/Header";
+import { BlurFade } from "@/components/magicui/blur-fade";
 import { CoupleGoalsCard } from "@/components/feature/CoupleGoalsCard";
 import { ComingUpCard } from "@/components/feature/ComingUpCard";
 import { PlannerSummary } from "@/components/feature/PlannerSummary";
-import { SpendingPanel } from "@/components/feature/SpendingPanel";
-import { DatesPanel } from "@/components/feature/DatesPanel";
 import { InsightsNudge } from "@/components/feature/InsightsPanel";
-import { HabitsCard } from "@/components/feature/HabitsCard";
 import { CheckInCard } from "@/components/feature/CheckInCard";
-import { LifeLineCard } from "@/components/feature/life/LifeLineCard";
-import { RewardFundCard } from "@/components/feature/RewardFundCard";
 import { DatesHome } from "@/components/feature/DatesHome";
-import { TodayGreeting, TodayTiles } from "@/components/feature/TodayTiles";
-import { formatCardPaise, useCards } from "@/hooks/useCards";
+import { TodayGlance, TodayGreeting } from "@/components/feature/TodayGlance";
 import { getCouple, keys as joyKeys } from "@/joy/api";
 
-const QUICK_ACTIONS: {
-  to: string;
-  label: string;
-  hint: string;
-  icon: LucideIcon;
-}[] = [
-  {
-    to: "/spending",
-    label: "Log spending",
-    hint: "Paste, upload or add",
-    icon: Plus,
-  },
-  {
-    to: "/plan#afford",
-    label: "Can I afford it?",
-    hint: "Check before you buy",
-    icon: CircleHelp,
-  },
-  {
-    to: "/spending/sort",
-    label: "Categorize",
-    hint: "Sort new payees",
-    icon: ListFilter,
-  },
-  {
-    to: "/joy",
-    label: "Plan a date",
-    hint: "Pick one for the week",
-    icon: Heart,
-  },
+/** The things people come to Today to do, as one group of rows. */
+const SHORTCUTS: { to: string; label: string; hint: string; icon: LucideIcon; color: string }[] = [
+  { to: "/spending", label: "Log spending", hint: "Paste a bank text, upload or add by hand", icon: Plus, color: "hsl(var(--tint))" },
+  { to: "/plan#afford", label: "Can we afford it?", hint: "Check before you buy", icon: CircleHelp, color: "hsl(var(--sys-blue))" },
+  { to: "/spending/sort", label: "Sort new payees", hint: "Give each one a category once", icon: ListFilter, color: "hsl(var(--sys-orange))" },
+  { to: "/joy", label: "Plan a date", hint: "Draw a slip for this week", icon: Heart, color: "hsl(var(--sys-pink))" },
 ];
 
-/** A quiet icon tile that keeps the money and action labels in focus. */
-function Bubble({ icon: Icon }: { icon: LucideIcon }) {
+function Shortcuts() {
   return (
-    <span
-      aria-hidden
-      className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-border bg-secondary text-foreground"
-    >
-      <Icon className="h-[22px] w-[22px]" strokeWidth={1.8} />
-    </span>
+    <section aria-labelledby="shortcuts-h">
+      <h2 id="shortcuts-h" className="section-head">
+        Shortcuts
+      </h2>
+      <nav aria-label="Quick actions">
+        <ul className="glass m-0 grid list-none overflow-hidden rounded-2xl p-0 md:grid-cols-2">
+          {SHORTCUTS.map((a) => (
+            <li key={a.label} className="group/row">
+              <Link
+                to={a.to}
+                viewTransition
+                className="flex min-h-[60px] items-center gap-3.5 pl-4 text-foreground no-underline hover:bg-fill/40 active:bg-fill"
+              >
+                <span
+                  aria-hidden
+                  className="flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-[8px] text-white"
+                  style={{ background: a.color }}
+                >
+                  <a.icon className="h-[18px] w-[18px]" strokeWidth={2} />
+                </span>
+                <span className="flex min-w-0 flex-1 items-center gap-3 py-2.5 pr-3 shadow-[inset_0_-0.5px_0_hsl(var(--separator))] group-last/row:shadow-none md:[.group\/row:nth-last-child(2)_&]:shadow-none">
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    <span className="text-[17px] leading-[22px] md:text-[15px] md:leading-5">{a.label}</span>
+                    <span className="truncate text-[15px] leading-5 text-muted-foreground md:text-[13px] md:leading-[18px]">
+                      {a.hint}
+                    </span>
+                  </span>
+                  <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground/60" strokeWidth={2.4} aria-hidden />
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </nav>
+    </section>
   );
 }
 
-/** One line on Today instead of the whole carousel: what is due across the cards, and a way in. */
-function CardsLine() {
-  const { data: cards } = useCards();
-  if (!cards) return null;
-  const totalDue = cards.reduce((acc, c) => acc + c.last_total_due_paise, 0);
+/**
+ * Today, in order of what matters: how the pay period is going (the ring), what to do about it,
+ * the rest of life at a glance, what's coming, and shortcuts. Everything deeper lives in its tab.
+ */
+function MoneyDashboard({ together, partner }: { together: boolean; partner: string | null }) {
   return (
-    <Link
-      to="/cards"
-      viewTransition
-      className="group flex min-h-[64px] items-center gap-4 rounded-[18px] border border-border bg-card px-4 py-3 no-underline transition-colors hover:bg-secondary/70"
-    >
-      <Bubble icon={CreditCard} />
-      <span className="flex min-w-0 flex-1 flex-col">
-        <span className="text-[15px] font-medium">Cards</span>
-        <span className="text-[13px] text-muted-foreground">
-          {cards.length === 0
-            ? "Add your first card"
-            : `${formatCardPaise(totalDue)} due across ${cards.length} card${cards.length === 1 ? "" : "s"}`}
-        </span>
-      </span>
-      <ArrowRight
-        className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-1"
-        strokeWidth={1.5}
-        aria-hidden
-      />
-    </Link>
-  );
-}
-
-/** The whole picture on one page: money so far, what's ahead, the jar, and the road. */
-function GlanceLine() {
-  return (
-    <Link
-      to="/glance"
-      viewTransition
-      className="group flex min-h-[64px] items-center gap-4 rounded-[18px] border border-border bg-card px-4 py-3 no-underline transition-colors hover:bg-secondary/70"
-    >
-      <Bubble icon={LayoutGrid} />
-      <span className="flex min-w-0 flex-1 flex-col">
-        <span className="text-[15px] font-medium">Life at a glance</span>
-        <span className="text-[13px] text-muted-foreground">
-          Money, the jar and the road ahead on one page
-        </span>
-      </span>
-      <ArrowRight
-        className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-1"
-        strokeWidth={1.5}
-        aria-hidden
-      />
-    </Link>
-  );
-}
-
-function MoneyDashboard({ together }: { together: boolean }) {
-  return (
-    <div className="flex min-h-[100dvh] w-full flex-col overflow-x-clip text-foreground transition-colors duration-300">
+    <div className="flex min-h-[100dvh] w-full flex-col overflow-x-clip text-foreground">
       <Header />
-
-      <main className="page stack flex-1 [&>*]:!my-0">
-        <TodayGreeting together={together} />
-        <TodayTiles />
-        <PlannerSummary />
-        <div className="grid w-full items-start gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] [&>*]:!my-0">
-          <ComingUpCard />
-          <div className="stack [&>*]:!my-0">
+      <main className="page stack flex-1">
+        <TodayGreeting together={together} partner={partner} />
+        <BlurFade duration={0.5} offset={8}>
+          <PlannerSummary />
+        </BlurFade>
+        <InsightsNudge />
+        <div className="grid w-full items-start gap-8 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:gap-6">
+          <TodayGlance />
+          <div className="stack">
+            <ComingUpCard />
             <CheckInCard dueOnly />
             <CoupleGoalsCard />
           </div>
         </div>
-
-        <nav
-          aria-label="Quick actions"
-          className="grid w-full grid-cols-[repeat(auto-fit,minmax(210px,1fr))] gap-3"
-        >
-          {QUICK_ACTIONS.map((a) => (
-            <Link
-              key={a.label}
-              to={a.to}
-              viewTransition
-              className="group flex min-h-[72px] items-center gap-3.5 rounded-[18px] border border-border bg-card px-4 no-underline transition-colors hover:bg-secondary/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-            >
-              <Bubble icon={a.icon} />
-              <span className="flex flex-col gap-0.5">
-                <span className="text-[15px] font-semibold">{a.label}</span>
-                <span className="text-[13px] text-muted-foreground">
-                  {a.hint}
-                </span>
-              </span>
-            </Link>
-          ))}
-        </nav>
-
-        <CardsLine />
-        <GlanceLine />
-        <InsightsNudge />
-
-        <div className="grid w-full items-start gap-6 md:grid-cols-2 [&>section]:mb-0 [&>section]:max-w-none">
-          <SpendingPanel />
-          <DatesPanel />
-        </div>
-
-        <div className="grid w-full items-start gap-6 lg:grid-cols-2 [&>*]:!my-0">
-          <RewardFundCard />
-          <HabitsCard />
-        </div>
-        <LifeLineCard />
+        <Shortcuts />
       </main>
     </div>
   );
@@ -193,5 +100,5 @@ export default function DashboardPage() {
   if (isLoading) return <div className="min-h-[100dvh]" aria-busy="true" />;
   if (couple?.in_couple && !couple.uses_money)
     return <DatesHome partnerName={couple.partner_name} />;
-  return <MoneyDashboard together={!!couple?.in_couple} />;
+  return <MoneyDashboard together={!!couple?.in_couple} partner={couple?.partner_name ?? null} />;
 }

@@ -2,81 +2,13 @@
 @import "./theme/color.css";
 @variant dark (&:where(.dark, .dark *));
 
-@font-face {
-  font-family: "JetBrains Mono";
-  src: url("./fonts/JetBrainsMono.woff2") format("woff2");
-  font-weight: 400 500;
-  font-style: normal;
-  font-display: swap;
-}
-
-/* Self-hosted Newsreader (opsz variable) and Figtree (wght variable), from @fontsource-variable; the build copies the files into dist/fonts. */
-@font-face {
-  font-family: "Newsreader";
-  font-style: normal;
-  font-weight: 200 800;
-  font-display: swap;
-  src: url("/fonts/newsreader-latin-ext-opsz-normal.woff2") format("woff2");
-  unicode-range:
-    U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304,
-    U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB,
-    U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
-}
-@font-face {
-  font-family: "Newsreader";
-  font-style: normal;
-  font-weight: 200 800;
-  font-display: swap;
-  src: url("/fonts/newsreader-latin-opsz-normal.woff2") format("woff2");
-  unicode-range:
-    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC,
-    U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212,
-    U+2215, U+FEFF, U+FFFD;
-}
-@font-face {
-  font-family: "Newsreader";
-  font-style: italic;
-  font-weight: 200 800;
-  font-display: swap;
-  src: url("/fonts/newsreader-latin-ext-opsz-italic.woff2") format("woff2");
-  unicode-range:
-    U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304,
-    U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB,
-    U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
-}
-@font-face {
-  font-family: "Newsreader";
-  font-style: italic;
-  font-weight: 200 800;
-  font-display: swap;
-  src: url("/fonts/newsreader-latin-opsz-italic.woff2") format("woff2");
-  unicode-range:
-    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC,
-    U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212,
-    U+2215, U+FEFF, U+FFFD;
-}
-@font-face {
-  font-family: "Figtree";
-  font-style: normal;
-  font-weight: 300 900;
-  font-display: swap;
-  src: url("/fonts/figtree-latin-ext-wght-normal.woff2") format("woff2");
-  unicode-range:
-    U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304,
-    U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB,
-    U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
-}
-@font-face {
-  font-family: "Figtree";
-  font-style: normal;
-  font-weight: 300 900;
-  font-display: swap;
-  src: url("/fonts/figtree-latin-wght-normal.woff2") format("woff2");
-  unicode-range:
-    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC,
-    U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212,
-    U+2215, U+FEFF, U+FFFD;
-}
+/*
+ * joy, rebuilt on Apple's grammar (see .claude/design-apple-refresh.md):
+ * - the system font (SF Pro on Apple devices), SF Pro Rounded for big numbers;
+ * - neutral grouped surfaces: a canvas, white cells, hairline separators;
+ * - one tint, fern green, for what you can act on;
+ * - motion only when someone does something.
+ */
 
 @theme {
   --color-border: hsl(var(--border));
@@ -133,9 +65,16 @@
   --color-teal: hsl(var(--c-teal));
   --color-berry: hsl(var(--c-berry));
 
-  --font-display: "Newsreader", "Iowan Old Style", Georgia, serif;
-  --font-sans: "Figtree", system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI Variable Display", "Segoe UI", Roboto, system-ui, sans-serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", Roboto, system-ui, sans-serif;
+  --font-rounded: ui-rounded, "SF Pro Rounded", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace;
+
+  --color-canvas: hsl(var(--canvas));
+  --color-raised: hsl(var(--raised));
+  --color-separator: hsl(var(--separator));
+  --color-tint: hsl(var(--tint));
+  --color-fill: hsl(var(--fill));
 
   --radius-lg: var(--radius);
   --radius-md: calc(var(--radius) - 2px);
@@ -144,90 +83,115 @@
 
 @layer base {
   :root {
-    /* Ink wash, day: oat paper, warm ink, a sage accent. */
-    --background: 39 47% 92%;
-    --foreground: 43 11% 12%;
+    color-scheme: light;
+    /* Grouped canvas, white cells, a raised fill for controls. */
+    --canvas: 60 10% 94%;
+    --background: 60 10% 94%;
+    --foreground: 240 3% 12%;
+    --card: 0 0% 100%;
+    --card-foreground: 240 3% 12%;
+    --raised: 60 11% 96.5%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 240 3% 12%;
 
-    --card: 40 56% 97%;
-    --card-foreground: 43 11% 12%;
+    /* One tint: fern green, the leaf. Filled buttons are tint with white text. */
+    --tint: 84 26% 33%;
+    --primary: 84 26% 33%;
+    --primary-foreground: 0 0% 100%;
 
-    --popover: 40 56% 97%;
-    --popover-foreground: 43 11% 12%;
+    /* Apple's translucent fills: tinted grey over whatever sits below. */
+    --fill: 240 6% 50% / 0.12;
+    --secondary: 240 6% 50% / 0.12;
+    --secondary-foreground: 240 3% 12%;
+    --muted: 240 6% 50% / 0.12;
+    --muted-foreground: 240 2% 44%;
+    --accent: 240 6% 50% / 0.12;
+    --accent-foreground: 240 3% 12%;
+    --chip: 240 6% 50% / 0.12;
 
-    /* Ink is the accent: buttons are ink on paper. */
-    --primary: 43 11% 12%;
-    --primary-foreground: 39 47% 92%;
+    --destructive: 354 100% 42%;
+    --destructive-foreground: 0 0% 100%;
 
-    --secondary: 47 27% 86%;
-    --secondary-foreground: 36 10% 10%;
+    --separator: 60 8% 88%;
+    --border: 60 8% 88%;
+    --input: 60 6% 82%;
+    --ring: 84 26% 33%;
 
-    --muted: 47 27% 86%;
-    --muted-foreground: 39 12% 35%;
+    --radius: 0.875rem;
+    /* The select chevron (pop-up button), in the system grey that reads on either theme. */
+    --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5 6 1.5l3 3M3 7.5l3 3 3-3' fill='none' stroke='%238e8e93' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 
-    --accent: 47 27% 86%;
-    --accent-foreground: 36 10% 10%;
+    --soft: 240 2% 44%;
+    --sage: 84 26% 33%;
+    --wheat: 27 100% 35%;
+    --good: 84 26% 33%;
+    --good-tint: 84 26% 33% / 0.1;
+    --warn: 27 100% 35%;
+    --warn-tint: 27 100% 35% / 0.1;
+    --over: 354 100% 42%;
+    --over-tint: 354 100% 42% / 0.08;
 
-    --destructive: 8 68% 38%;
-    --destructive-foreground: 37 42% 96%;
-
-    --border: 38 30% 84%;
-    --input: 38 22% 75%;
-    --ring: 82 23% 35%;
-
-    --radius: 1.125rem;
-
-    --soft: 33 10% 22%;
-    --sage: 82 23% 35%;
-    --wheat: 37 47% 61%;
-    --chip: 47 27% 86%;
-    --good: 82 30% 30%;
-    --good-tint: 70 30% 89%;
-    --warn: 33 92% 28%;
-    --warn-tint: 38 66% 90%;
-    --over: 8 68% 38%;
-    --over-tint: 11 61% 91%;
+    /* Apple's system colours, darkened enough to read as text on white. */
+    --sys-yellow: 38 92% 40%;
+    --sys-orange: 22 90% 46%;
+    --sys-green: 150 45% 34%;
+    --sys-blue: 211 90% 45%;
+    --sys-purple: 280 50% 50%;
+    --sys-pink: 345 75% 50%;
+    --sys-teal: 190 70% 35%;
+    --sys-indigo: 236 55% 52%;
   }
 
   .dark {
-    /* Ink wash, night: espresso paper, cream ink, moonlit sage. */
-    --background: 36 14% 7%;
-    --foreground: 40 37% 89%;
+    color-scheme: dark;
+    --canvas: 36 10% 5%;
+    --background: 36 10% 5%;
+    --foreground: 40 30% 92%;
+    --card: 36 8% 10%;
+    --card-foreground: 40 30% 92%;
+    --raised: 36 7% 15%;
+    --popover: 36 8% 12%;
+    --popover-foreground: 40 30% 92%;
 
-    --card: 34 14% 10%;
-    --card-foreground: 40 37% 89%;
+    --tint: 80 32% 64%;
+    --primary: 80 32% 64%;
+    --primary-foreground: 80 30% 8%;
 
-    --popover: 34 14% 11%;
-    --popover-foreground: 40 37% 89%;
+    --fill: 36 8% 55% / 0.2;
+    --secondary: 36 8% 55% / 0.2;
+    --secondary-foreground: 40 30% 92%;
+    --muted: 36 8% 55% / 0.2;
+    --muted-foreground: 38 10% 62%;
+    --accent: 36 8% 55% / 0.2;
+    --accent-foreground: 40 30% 92%;
+    --chip: 36 8% 55% / 0.2;
 
-    --primary: 40 37% 89%;
-    --primary-foreground: 43 19% 7%;
+    --destructive: 3 100% 61%;
+    --destructive-foreground: 0 0% 100%;
 
-    --secondary: 36 13% 14%;
-    --secondary-foreground: 39 33% 92%;
+    --separator: 36 7% 18%;
+    --border: 36 7% 18%;
+    --input: 36 6% 24%;
+    --ring: 80 32% 64%;
 
-    --muted: 36 13% 14%;
-    --muted-foreground: 40 12% 61%;
+    --soft: 38 10% 62%;
+    --sage: 80 32% 64%;
+    --wheat: 36 100% 52%;
+    --good: 80 32% 64%;
+    --good-tint: 80 32% 64% / 0.16;
+    --warn: 36 100% 52%;
+    --warn-tint: 36 100% 52% / 0.16;
+    --over: 3 100% 61%;
+    --over-tint: 3 100% 61% / 0.16;
 
-    --accent: 36 13% 14%;
-    --accent-foreground: 39 33% 92%;
-
-    --destructive: 9 79% 72%;
-    --destructive-foreground: 43 19% 7%;
-
-    --border: 38 13% 16%;
-    --input: 38 12% 24%;
-    --ring: 80 24% 61%;
-
-    --soft: 37 16% 78%;
-    --sage: 80 24% 61%;
-    --wheat: 37 54% 66%;
-    --chip: 36 13% 14%;
-    --good: 80 30% 63%;
-    --good-tint: 80 30% 63% / 0.14;
-    --warn: 36 76% 63%;
-    --warn-tint: 36 76% 63% / 0.12;
-    --over: 9 79% 72%;
-    --over-tint: 9 79% 72% / 0.14;
+    --sys-yellow: 48 100% 55%;
+    --sys-orange: 32 100% 55%;
+    --sys-green: 140 55% 55%;
+    --sys-blue: 211 100% 64%;
+    --sys-purple: 280 75% 72%;
+    --sys-pink: 345 100% 70%;
+    --sys-teal: 190 70% 58%;
+    --sys-indigo: 236 80% 72%;
   }
 }
 
@@ -237,102 +201,150 @@
   }
 
   html {
-    background: hsl(var(--background));
+    background: hsl(var(--canvas));
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
   }
 
   body {
-    @apply text-foreground transition-colors duration-300;
-    font-family:
-      "Figtree",
-      system-ui,
-      -apple-system,
-      "Segoe UI",
-      Roboto,
-      sans-serif;
+    @apply text-foreground;
+    font-family: var(--font-sans);
+    font-size: 15px;
+    line-height: 1.4;
+    letter-spacing: -0.01em;
     -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
     font-variant-numeric: tabular-nums;
     overscroll-behavior-y: none;
-    background: hsl(var(--background));
+    background: hsl(var(--canvas));
+    -webkit-tap-highlight-color: transparent;
+  }
+  @media (max-width: 767px) {
+    /* Phones read at Dynamic Type's default body size. */
+    body {
+      font-size: 17px;
+      letter-spacing: -0.02em;
+    }
   }
 
-  a:hover {
-    opacity: 0.8;
+  ::selection {
+    background: hsl(var(--tint) / 0.25);
   }
 }
 
 @layer components {
   .page {
-    @apply mx-auto w-full max-w-[1120px] px-4 py-7 md:px-7 md:py-10;
+    @apply mx-auto w-full max-w-[1040px] px-4 pb-16 pt-2 md:px-8 md:pt-4;
   }
-  /* Reading-width pages: same left edge as the wordmark and tabs, content capped at 48rem. */
+  /* Reading-width pages: content capped at 44rem, aligned with the large title. */
   .page-narrow > * {
-    @apply max-w-3xl;
+    @apply max-w-[44rem];
   }
-  /* Newsreader, upright: section heads and numbers. The italic is kept for the wordmark. */
+
+  /* Type: Apple's Dynamic Type sizes at the default setting. */
   .font-display {
     font-family: var(--font-display);
     font-style: normal;
-    font-weight: 400;
-    letter-spacing: -0.02em;
+    font-weight: 600;
+    letter-spacing: -0.022em;
   }
   .wordmark {
-    font-family: var(--font-display);
-    font-style: italic;
-    font-weight: 400;
-    letter-spacing: -0.01em;
+    font-family: var(--font-rounded);
+    font-style: normal;
+    font-weight: 700;
+    letter-spacing: -0.03em;
   }
-  .font-serif-num {
-    font-family: var(--font-display);
-    font-weight: 400;
+  /* Big numbers: SF Pro Rounded, as Fitness and Health set them. */
+  .font-serif-num,
+  .font-rounded {
+    font-family: var(--font-rounded);
+    font-weight: 600;
     letter-spacing: -0.02em;
-    font-variant-numeric: normal;
+    font-variant-numeric: tabular-nums;
   }
+  .large-title,
   .page-title {
     font-family: var(--font-display);
-    font-style: normal;
-    font-weight: 400;
-    @apply text-4xl leading-[1.04] tracking-tight md:text-5xl;
+    font-weight: 700;
+    font-size: 34px;
+    line-height: 41px;
+    letter-spacing: -0.026em;
   }
   .page-sub {
-    @apply mt-3 max-w-[62ch] text-sm leading-relaxed text-muted-foreground md:text-base;
+    @apply mt-1.5 max-w-[60ch] text-[15px] leading-5 text-muted-foreground;
   }
-  /* The quiet metadata voice: small, muted, sentence case. */
+  .title-2 {
+    font-family: var(--font-display);
+    font-weight: 700;
+    font-size: 22px;
+    line-height: 28px;
+    letter-spacing: -0.02em;
+  }
+  .headline {
+    font-weight: 600;
+    font-size: 17px;
+    line-height: 22px;
+    letter-spacing: -0.02em;
+  }
+  .footnote {
+    @apply text-[13px] leading-[18px] text-muted-foreground;
+  }
+  /* The quiet metadata voice: small, secondary, sentence case. */
   .eyebrow,
   .section-label {
-    @apply text-[13px] font-normal text-muted-foreground;
+    @apply text-[13px] font-normal leading-[18px] text-muted-foreground;
   }
   .num {
     font-variant-numeric: tabular-nums;
   }
 
-  /* The one panel look: warm card, hairline edge, large radius, no shadow, no blur. */
-  .glass {
+  /* A cell group: white on the grouped canvas, no border, Apple's continuous corners. */
+  .glass,
+  .group-cell {
     background: hsl(var(--card));
-    border: 1px solid hsl(var(--border));
+    border: 0;
   }
-  /* Forms: roomy two-column grid, label-over-field, one ink action on the right. */
+  /* Bars and sheets that float over content: the system material. */
+  .material {
+    background: hsl(var(--card) / 0.78);
+    -webkit-backdrop-filter: saturate(180%) blur(24px);
+    backdrop-filter: saturate(180%) blur(24px);
+    box-shadow: 0 0 0 0.5px hsl(var(--separator));
+  }
+
+  /* Inset grouped section: a header, a group of rows, a footnote. */
+  .section-head {
+    @apply mb-2 px-4 text-[13px] leading-[18px] text-muted-foreground md:px-0 md:text-[15px] md:font-semibold md:text-foreground;
+  }
+  .section-foot {
+    @apply mt-2 px-4 text-[13px] leading-[18px] text-muted-foreground;
+  }
+
+  /* Forms: label over field, one tinted action on the trailing edge. */
   .form-grid {
-    @apply grid grid-cols-1 gap-x-4 gap-y-5 sm:grid-cols-2;
+    @apply grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2;
   }
   .field {
-    @apply flex min-w-0 flex-col gap-2;
+    @apply flex min-w-0 flex-col gap-1.5;
   }
   .form-actions {
     @apply col-span-full flex flex-wrap items-center justify-end gap-3 pt-1;
   }
-  /* Lists inside a card: hairline rows, never a box in a box. */
+  /* Rows in a group: hairlines inset from the leading edge, never a box in a box. */
   .ledger {
     @apply m-0 list-none p-0;
   }
   .ledger-row {
-    @apply flex items-center justify-between gap-4 border-t border-border py-4 first:border-t-0 first:pt-1;
+    @apply relative flex min-h-11 items-center justify-between gap-4 py-3;
+  }
+  .ledger-row + .ledger-row {
+    box-shadow: inset 0 0.5px 0 hsl(var(--separator));
   }
   .empty-note {
-    @apply rounded-[18px] border border-dashed border-border px-5 py-4 text-sm text-muted-foreground;
+    @apply rounded-2xl bg-card px-5 py-4 text-[15px] text-muted-foreground;
   }
-  /* Card stacks on a page. */
   .stack {
-    @apply flex flex-col gap-6 md:gap-8;
+    @apply flex flex-col gap-8 md:gap-10;
   }
 
   .tone-good {
@@ -349,302 +361,49 @@
   }
   .tone-quiet {
     color: hsl(var(--muted-foreground));
-    background: hsl(var(--chip));
+    background: hsl(var(--fill));
   }
 
   :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
-    outline: 2px solid hsl(var(--ring));
-    outline-offset: 3px;
+    outline: 3px solid hsl(var(--tint) / 0.5);
+    outline-offset: 2px;
   }
 }
 
-/* ---- Motion: a little lift on arrival, a little life on touch. All of it stops under reduced motion (below). ---- */
-@keyframes rise-in {
-  from {
-    opacity: 0;
-    transform: translateY(14px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-@keyframes pop-in {
-  0% {
-    opacity: 0;
-    transform: scale(0.9);
-  }
-  60% {
-    transform: scale(1.04);
-  }
-  100% {
-    opacity: 1;
-    transform: none;
-  }
-}
-@keyframes bar-grow {
-  from {
-    transform: scaleY(0);
-  }
-  to {
-    transform: scaleY(1);
-  }
-}
-@keyframes soft-pulse {
-  0%,
-  100% {
-    box-shadow: 0 0 0 0 hsl(var(--good) / 0.45);
-  }
-  50% {
-    box-shadow: 0 0 0 6px hsl(var(--good) / 0);
-  }
-}
-@keyframes today-bounce {
-  0%,
-  100% {
-    transform: translateY(0);
-  }
-  50% {
-    transform: translateY(-3px);
-  }
-}
-@keyframes wiggle {
-  0%,
-  100% {
-    transform: rotate(0);
-  }
-  25% {
-    transform: rotate(-12deg) scale(1.15);
-  }
-  75% {
-    transform: rotate(10deg) scale(1.15);
-  }
-}
-
-/* Each page's blocks rise in one after another. */
-.page > *,
-.page > div > * {
-  animation: rise-in 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-.page > :nth-child(2),
-.page > div > :nth-child(2) {
-  animation-delay: 60ms;
-}
-.page > :nth-child(3),
-.page > div > :nth-child(3) {
-  animation-delay: 120ms;
-}
-.page > :nth-child(4),
-.page > div > :nth-child(4) {
-  animation-delay: 180ms;
-}
-.page > :nth-child(5),
-.page > div > :nth-child(5) {
-  animation-delay: 240ms;
-}
-.page > :nth-child(n + 6),
-.page > div > :nth-child(n + 6) {
-  animation-delay: 300ms;
-}
-
-/* The big number lands with a little pop; the status pill breathes when things are good. */
-[data-status] [aria-label^="Safe to spend"] {
-  animation: pop-in 0.7s cubic-bezier(0.22, 1, 0.36, 1) both 0.1s;
-  transform-origin: left center;
-}
-[data-status="green"] .tone-good > span:first-child {
-  animation: soft-pulse 2.6s ease-in-out infinite;
-}
-
-/* The pay-period strip grows in day by day, and today bounces. */
-[role="img"][aria-label$="in this pay period"] > span {
-  transform-origin: bottom;
-  animation: bar-grow 0.4s ease-out both;
-}
-[role="img"][aria-label$="in this pay period"] > span:nth-child(-n + 30) {
-  animation-delay: calc(var(--i, 0) * 12ms);
-}
-
-/* Touch: buttons and tiles press down and spring back; tiles lift on hover; icons wiggle. */
-button,
+/* ---- Motion answers a touch: controls dim while pressed, and pages cross-fade. ---- */
+button:not(:disabled),
 [role="button"],
-a.glass,
-nav[aria-label="Quick actions"] a {
+a {
   transition:
-    transform 0.15s ease,
+    opacity 0.15s ease,
     background-color 0.2s ease,
-    box-shadow 0.2s ease;
+    color 0.2s ease;
 }
 button:not(:disabled):active,
-[role="button"]:active,
-nav[aria-label="Quick actions"] a:active {
-  transform: scale(0.97);
-}
-@media (hover: hover) {
-  nav[aria-label="Quick actions"] a:hover {
-    transform: translateY(-2px);
-  }
-  nav[aria-label="Quick actions"] a:hover svg {
-    animation: wiggle 0.5s ease;
-  }
+[role="button"]:active {
+  opacity: 0.6;
 }
 
-/* Details panels open smoothly, and toasts bounce in. */
-details[open] > :not(summary) {
-  animation: rise-in 0.3s ease-out both;
-}
-[data-sonner-toast] {
-  animation: pop-in 0.35s cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-/* Today's mood: a soft wash behind the page that follows the Safe to Spend status. */
-body::before {
-  content: "";
-  position: fixed;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-  opacity: 0;
-  transition: opacity 1.2s ease;
-}
-body:has([data-status="green"])::before {
-  opacity: 0.55;
-  background: radial-gradient(
-    60% 40% at 50% 0%,
-    hsl(var(--good) / 0.16),
-    transparent 70%
-  );
-}
-body:has([data-status="yellow"])::before {
-  opacity: 0.55;
-  background: radial-gradient(
-    60% 40% at 50% 0%,
-    hsl(var(--warn) / 0.16),
-    transparent 70%
-  );
-}
-body:has([data-status="red"])::before {
-  opacity: 0.4;
-  background: radial-gradient(
-    60% 40% at 50% 0%,
-    hsl(var(--over) / 0.12),
-    transparent 70%
-  );
-}
-
-/* Pages glide into each other instead of cutting (View Transitions; browsers without them just cut). */
-@keyframes vt-out {
-  to {
-    opacity: 0;
-    transform: translateY(-8px) scale(0.99);
-  }
-}
-@keyframes vt-in {
-  from {
-    opacity: 0;
-    transform: translateY(12px) scale(0.995);
-  }
-}
 ::view-transition-old(root) {
-  animation: vt-out 0.22s ease-in both;
+  animation: vt-fade 0.18s ease-in both reverse;
 }
 ::view-transition-new(root) {
-  animation: vt-in 0.38s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: vt-fade 0.24s ease-out both;
 }
-
-@keyframes skeleton-in {
+@keyframes vt-fade {
   from {
     opacity: 0;
   }
-  to {
-    opacity: 1;
-  }
 }
 
-/* Loading placeholders shimmer instead of pulsing. */
-@keyframes shimmer {
-  from {
-    background-position: 150% 0;
-  }
-  to {
-    background-position: -50% 0;
+/* Loading placeholders breathe, as system placeholders do. */
+@keyframes placeholder {
+  50% {
+    opacity: 0.5;
   }
 }
 [class*="animate-pulse"][class*="bg-muted"] {
-  animation: shimmer 1.5s linear infinite;
-  background-image: linear-gradient(
-    100deg,
-    transparent 30%,
-    hsl(var(--foreground) / 0.07) 50%,
-    transparent 70%
-  );
-  background-size: 200% 100%;
-}
-
-/* Empty-state illustrations bob gently; the shadow breathes with them. */
-@keyframes empty-float {
-  0%,
-  100% {
-    transform: translateY(0);
-  }
-  50% {
-    transform: translateY(-6px);
-  }
-}
-@keyframes empty-shadow {
-  0%,
-  100% {
-    transform: scaleX(1);
-    opacity: 1;
-  }
-  50% {
-    transform: scaleX(0.85);
-    opacity: 0.6;
-  }
-}
-.empty-float {
-  animation: empty-float 3s ease-in-out infinite;
-}
-.empty-shadow {
-  transform-origin: 48px 64px;
-  animation: empty-shadow 3s ease-in-out infinite;
-}
-
-@keyframes sorter-pop {
-  0% {
-    transform: scale(0.4);
-    opacity: 0;
-  }
-  60% {
-    transform: scale(1.15);
-  }
-  100% {
-    transform: scale(1);
-    opacity: 1;
-  }
-}
-.sorter-pop {
-  animation: sorter-pop 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-.sorter-stamp {
-  transition: opacity 0.12s linear;
-}
-
-@keyframes flicker {
-  0%,
-  100% {
-    transform: scale(1) rotate(0);
-  }
-  30% {
-    transform: scale(1.12) rotate(-4deg);
-  }
-  60% {
-    transform: scale(0.97) rotate(3deg);
-  }
-}
-.streak-flame {
-  animation: flicker 2.4s ease-in-out infinite;
-  transform-origin: 50% 80%;
+  animation: placeholder 1.6s ease-in-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {

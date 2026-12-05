@@ -148,7 +148,7 @@ function IncomeSection({ accounts }: { accounts: Account[] }) {
               <div className="flex min-w-0 items-center gap-3">
                 <span
                   aria-hidden
-                  className="h-9 w-1.5 shrink-0 rounded-full bg-gradient-to-b from-mint to-teal"
+                  className="h-9 w-1.5 shrink-0 rounded-full bg-mint"
                 />
                 <div className="min-w-0">
                 <p className="truncate text-[15px] font-medium" title={i.label}>
@@ -282,7 +282,7 @@ function CommitmentRow({
         <span
           aria-hidden
           className={cn(
-            "h-9 w-1.5 shrink-0 rounded-full bg-gradient-to-b",
+            "h-9 w-1.5 shrink-0 rounded-full ",
             c.bucket === "savings"
               ? "from-mint to-teal"
               : c.bucket === "wants"
@@ -1104,7 +1104,7 @@ export default function PlanPage() {
                   className={cn(
                     "inline-flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                     on
-                      ? "bg-brand-gradient font-medium shadow-[0_8px_18px_-10px_hsl(var(--brand)/0.8)]"
+                      ? "bg-brand-gradient font-medium"
                       : "text-muted-foreground hover:bg-brand-tint hover:text-brand-ink",
                   )}
                 >

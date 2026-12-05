@@ -33,7 +33,7 @@ export function DietReportSection({ report }: { report: DietReport }) {
         <div className="flex flex-col gap-1">
           <dt className="text-[13px] text-muted-foreground">Eating out</dt>
           <dd
-            className="m-0 font-display text-[26px] leading-none"
+            className="m-0 title-2"
             style={{ color: ink("coral") }}
           >
             {rupees(report.eating_out_paise)}
@@ -45,7 +45,7 @@ export function DietReportSection({ report }: { report: DietReport }) {
         <div className="flex flex-col gap-1">
           <dt className="text-[13px] text-muted-foreground">Groceries</dt>
           <dd
-            className="m-0 font-display text-[26px] leading-none"
+            className="m-0 title-2"
             style={{ color: ink("mint") }}
           >
             {rupees(report.groceries_paise)}
@@ -59,7 +59,7 @@ export function DietReportSection({ report }: { report: DietReport }) {
             Eating out share
           </dt>
           <dd
-            className="m-0 font-display text-[26px] leading-none"
+            className="m-0 title-2"
             style={{ color: ink("sun") }}
           >
             {rate(report.eating_out_share_bps)}
@@ -69,7 +69,7 @@ export function DietReportSection({ report }: { report: DietReport }) {
         <div className="flex flex-col gap-1">
           <dt className="text-[13px] text-muted-foreground">Orders</dt>
           <dd
-            className="m-0 font-display text-[26px] leading-none"
+            className="m-0 title-2"
             style={{ color: ink("grape") }}
           >
             {ordersPerWeek(report.delivery_per_week_x100)}

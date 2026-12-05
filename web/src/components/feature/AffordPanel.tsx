@@ -12,7 +12,6 @@ import { formatDay } from "@/utils/dates";
 import { formatINR, toPaise } from "@/utils/money";
 import { cn } from "@/utils/cn";
 import { buildAffordPay } from "@/utils/planner";
-import StarBorder from "@/components/bits/StarBorder";
 import { Check, Clock, PiggyBank, X } from "lucide-react";
 
 const ANSWER: Record<
@@ -22,25 +21,25 @@ const ANSWER: Record<
   yes: {
     label: "Yes",
     box: "border-good/40 bg-good-tint text-good",
-    badge: "bg-gradient-to-br from-mint to-teal",
+    badge: "bg-mint",
     Icon: Check,
   },
   yes_from_savings: {
     label: "Yes, from savings",
     box: "border-warn/40 bg-warn-tint text-warn",
-    badge: "bg-gradient-to-br from-sky to-grape",
+    badge: "bg-sky",
     Icon: PiggyBank,
   },
   wait: {
     label: "Wait",
     box: "border-warn/40 bg-warn-tint text-warn",
-    badge: "bg-gradient-to-br from-sun to-coral",
+    badge: "bg-sun",
     Icon: Clock,
   },
   no: {
     label: "Not now",
     box: "border-over/40 bg-over-tint text-over",
-    badge: "bg-gradient-to-br from-coral to-rose",
+    badge: "bg-coral",
     Icon: X,
   },
 };
@@ -52,7 +51,7 @@ function Result({ r }: { r: AffordResult }) {
       aria-label="Answer"
       data-answer={r.answer}
       className={cn(
-        "space-y-3 glass rounded-[28px] p-5 md:p-6 starting:scale-95 starting:opacity-0 transition-[opacity,transform] duration-500",
+        "space-y-3 glass rounded-2xl p-5 md:p-6 starting:scale-95 starting:opacity-0 transition-[opacity,transform] duration-500",
         tone.box,
       )}
     >
@@ -102,28 +101,7 @@ function Result({ r }: { r: AffordResult }) {
       </p>
     </section>
   );
-  if (r.answer !== "yes") return body;
-  // A clear yes gets a little star running round its edge.
-  return (
-    <StarBorder
-      as="div"
-      color="#2c6b4d"
-      trailColor="#2c6b4d"
-      radius={28}
-      thickness={2}
-      stars={2}
-      sparkle
-      hover="none"
-      clickPulse={false}
-      theme="light"
-      backgroundColor="transparent"
-      textColor="inherit"
-      borderColor="transparent"
-      className="block! w-full p-0! text-left font-normal!"
-    >
-      {body}
-    </StarBorder>
-  );
+  return body;
 }
 
 export function AffordPanel() {
@@ -148,7 +126,7 @@ export function AffordPanel() {
     cn(
       "h-11 rounded-md border text-sm font-medium transition-colors",
       active
-        ? "border-transparent bg-brand-gradient shadow-[0_8px_20px_-10px_hsl(var(--brand)/0.7)]"
+        ? "border-transparent bg-brand-gradient"
         : "bg-background hover:bg-accent",
     );
 

@@ -10,10 +10,10 @@ export function HowItsCalculated({
 }) {
   return (
     <section aria-label="How this is calculated" className="space-y-4">
-      <h2 className="font-display brand-text text-[32px] leading-none tracking-tight">
+      <h2 className="title-2">
         How this is calculated
       </h2>
-      <ul className="glass rounded-[28px] px-5 py-2 md:px-6">
+      <ul className="glass rounded-2xl px-5 py-2 md:px-6">
         {lines.map((l) => (
           <li
             key={l.label}

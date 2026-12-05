@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/toast";
 import { ChevronLeft, ChevronRight, Layers, Trash2 } from "lucide-react";
 
 import { ingestApi } from "@/services/api";
@@ -242,7 +242,7 @@ export function TransactionList({
       className="scroll-mt-20 space-y-4"
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="font-display brand-text text-[32px] leading-none">
+        <h2 className="title-2">
           Transactions
         </h2>
         <div className="flex items-center gap-1">

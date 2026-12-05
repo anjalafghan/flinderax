@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, mock, spyOn } from "bun:test";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-mock.module("sonner", () => ({
+mock.module("@/components/ui/toast", () => ({
   toast: { success: () => {}, error: () => {}, info: () => {} },
 }));
 

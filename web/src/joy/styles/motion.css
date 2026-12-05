@@ -103,15 +103,22 @@
     opacity: 0;
     background: color-mix(in srgb, var(--slip) 82%, transparent);
   }
+  /* 0 until the slip has moved --hint-from px, 1 at --hint-to px (the release point). */
   .m-hint-yes {
+    --p: clamp(0, (var(--swipe-x, 0) - var(--hint-from)) / (var(--hint-to) - var(--hint-from)), 1);
     left: 16px;
     color: var(--stamp);
     rotate: -10deg;
+    opacity: var(--p);
+    scale: calc(0.7 + 0.3 * var(--p));
   }
   .m-hint-back {
+    --p: clamp(0, (-1 * var(--swipe-x, 0) - var(--hint-from)) / (var(--hint-to) - var(--hint-from)), 1);
     right: 16px;
     color: var(--ink);
     rotate: 9deg;
+    opacity: var(--p);
+    scale: calc(0.7 + 0.3 * var(--p));
   }
   /* the layer things fly on */
   .m-layer {

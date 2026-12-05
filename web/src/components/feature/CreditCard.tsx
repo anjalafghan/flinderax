@@ -1,6 +1,5 @@
 import { memo } from "react";
 import { ArrowDown, ArrowUp } from "lucide-react";
-import TiltedCard from "@/components/bits/TiltedCard";
 import { cn } from "@/utils/cn";
 import { formatPaiseFixed } from "@/utils/money";
 
@@ -36,39 +35,20 @@ export const CreditCard = memo(function CreditCard({
     background: `linear-gradient(135deg, rgb(${p[0]}, ${p[1]}, ${p[2]}), rgb(${s[0]}, ${s[1]}, ${s[2]}))`,
   };
 
-  // The face tilts towards the pointer with a moving glare, like a real card in the light.
+  // A Wallet-style card face: flat, the bank's own colours, a soft light from above.
+  const Face = onClick ? "button" : "div";
   return (
-    <TiltedCard
-      containerWidth="100%"
-      containerHeight="auto"
-      imageWidth="100%"
-      imageHeight="100%"
-      radius={16}
-      rotateAmplitude={10}
-      scaleOnHover={1.03}
-      glare={0.7}
-      shadow={0.55}
-      showTooltip={false}
-      gyroscope={false}
-      intro={false}
+    <Face
+      type={onClick ? "button" : undefined}
       onClick={onClick}
-      captionText={onClick ? `${name}, ${bank}` : undefined}
-      className="w-full max-w-[340px] cursor-pointer"
+      aria-label={onClick ? `${name}, ${bank}` : undefined}
+      className="relative block w-full max-w-[340px] rounded-2xl text-left shadow-[0_12px_24px_-14px_rgb(0_0_0/0.45)]"
       style={{ aspectRatio: "1.586 / 1" }}
     >
       <div
         className="absolute inset-0 overflow-hidden rounded-2xl"
         style={backgroundStyle}
       >
-        {/* A holographic foil strip that catches the light */}
-        <div
-          aria-hidden
-          className="pointer-events-none absolute -right-10 top-0 h-full w-24 rotate-12 opacity-30 mix-blend-overlay"
-          style={{
-            backgroundImage:
-              "linear-gradient(180deg, #ff7a59, #ffb347, #10b981, #0ea5e9, #8b5cf6, #f43f5e)",
-          }}
-        />
         {/* A soft light from the top corner */}
         <div
           aria-hidden
@@ -176,6 +156,6 @@ export const CreditCard = memo(function CreditCard({
           </div>
         </div>
       </div>
-    </TiltedCard>
+    </Face>
   );
 });

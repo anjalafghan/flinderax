@@ -10,12 +10,12 @@ export function RecoveryCard({ summary }: { summary: DashboardSummary }) {
   return (
     <section
       aria-label="Paying it back"
-      className="space-y-3 rounded-[28px] border border-warn/40 bg-[linear-gradient(135deg,hsl(var(--warn-tint)),hsl(var(--c-coral)/0.12))] p-6 text-sm leading-relaxed shadow-[0_18px_40px_-26px_hsl(var(--warn))] md:p-8"
+      className="space-y-3 rounded-2xl border border-warn/40 p-6 text-sm leading-relaxed md:p-8"
     >
-      <h2 className="flex items-center gap-2.5 font-display text-[32px] leading-none tracking-tight">
+      <h2 className="flex items-center gap-2.5 title-2">
         <span
           aria-hidden
-          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[linear-gradient(145deg,hsl(var(--c-sun)),hsl(var(--c-coral)))] text-background"
+          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-sun text-background"
         >
           <LifeBuoy className="h-5 w-5" strokeWidth={1.8} />
         </span>

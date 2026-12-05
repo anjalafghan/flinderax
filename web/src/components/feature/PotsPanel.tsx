@@ -19,10 +19,10 @@ function Pot({
 }) {
   return (
     <div
-      className="relative space-y-3 overflow-hidden rounded-[28px] border p-5 md:p-6 transition-transform hover:-translate-y-0.5"
+      className="relative space-y-3 overflow-hidden rounded-2xl border p-5 md:p-6 transition-transform"
       style={{
         borderColor: partyColor(color, 0.35),
-        background: `radial-gradient(120% 90% at 0% 0%, ${partyColor(color, 0.16)}, transparent 65%), hsl(var(--card))`,
+        background: "hsl(var(--card))",
         boxShadow: `0 14px 32px -20px ${partyColor(color, 0.7)}`,
       }}
     >
@@ -79,7 +79,7 @@ export function PotsPanel({ pots }: { pots: Pots }) {
   const neg = (n: number) => (n === 0 ? 0 : -n);
   return (
     <section aria-label="Where your money sits" className="space-y-4">
-      <h2 className="font-display brand-text text-[32px] leading-none tracking-tight">
+      <h2 className="title-2">
         Where your money sits
       </h2>
       <div className="grid gap-4 md:grid-cols-3">

@@ -61,7 +61,7 @@ export function CircleList({
         >
           <span
             aria-hidden
-            className="grid h-10 w-10 place-items-center rounded-full bg-rose/15 text-rose"
+            className="flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-[8px] bg-rose text-white"
           >
             <Users className="h-5 w-5" />
           </span>

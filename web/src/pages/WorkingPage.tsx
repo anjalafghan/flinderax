@@ -32,7 +32,7 @@ export default function WorkingPage() {
         </div>
 
         {isLoading && (
-          <div className="h-40 animate-pulse rounded-[28px] bg-muted/40" />
+          <div className="h-40 animate-pulse rounded-2xl bg-muted/40" />
         )}
         {isError && (
           <p className="text-destructive">Couldn't load the working.</p>
@@ -48,7 +48,7 @@ export default function WorkingPage() {
                 {data.next_period && (
                   <section
                     aria-label="Next period"
-                    className="glass rounded-[28px] p-6 text-sm md:p-8"
+                    className="glass rounded-2xl p-6 text-sm md:p-8"
                   >
                     <p className="font-medium">
                       Heads-up: {data.next_period.label}

@@ -15,7 +15,7 @@ export function AutoPostings({
   return (
     <section aria-label="Auto-updated balances" className="space-y-4">
       <div className="space-y-1">
-        <h2 className="font-display brand-text text-[32px] leading-none tracking-tight">
+        <h2 className="title-2">
           Auto-updated balances
         </h2>
         <p className="text-sm text-muted-foreground">
@@ -23,7 +23,7 @@ export function AutoPostings({
           Turn this off in Plan settings.
         </p>
       </div>
-      <ul className="ledger glass rounded-[28px] px-5 md:px-6">
+      <ul className="ledger glass rounded-2xl px-5 md:px-6">
         {items.map((p, i) => (
           <li
             key={`${p.occurs_on}-${p.label}-${i}`}

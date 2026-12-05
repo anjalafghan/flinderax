@@ -40,15 +40,6 @@ const MONEY_SERIES: BarSeries[] = [
 ];
 const OUTFLOW_SERIES: BarSeries[] = [{ name: "Promised", color: hue("sky") }];
 
-/** The colour of each part of the page, used by its kicker, its jump link and its tiles. */
-const SECTION_HUE: Record<string, Hue> = {
-  now: "sky",
-  "so-far": "coral",
-  ahead: "grape",
-  us: "rose",
-  road: "mint",
-};
-
 /** Reward areas in order: money, health, relationships, the future. */
 const AREA_HUES: Hue[] = ["mint", "coral", "rose", "sky"];
 
@@ -72,24 +63,9 @@ function Section({
     >
       <p
         id={`${id}-k`}
-        className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.08em] text-foreground"
+        className="title-2 m-0"
       >
-        <span
-          aria-hidden
-          className="h-2.5 w-2.5 rounded-full"
-          style={{
-            background: hue(SECTION_HUE[id] ?? "grape"),
-            boxShadow: `0 0 0 4px ${hue(SECTION_HUE[id] ?? "grape", 0.2)}`,
-          }}
-        />
         {kicker}
-        <span
-          aria-hidden
-          className="h-px flex-1"
-          style={{
-            background: `linear-gradient(90deg, ${hue(SECTION_HUE[id] ?? "grape", 0.5)}, transparent)`,
-          }}
-        />
       </p>
       {children}
     </section>
@@ -108,7 +84,7 @@ function Panel({
   to?: string;
 }) {
   return (
-    <div className="glass flex min-w-0 flex-col gap-3 rounded-[24px] p-5 md:p-6">
+    <div className="glass flex min-w-0 flex-col gap-3 rounded-2xl p-5 md:p-6">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <h2 className="text-[17px] font-medium">{title}</h2>
@@ -132,43 +108,31 @@ function Panel({
   );
 }
 
+/** One figure as a row of a grouped list: what it is on the left, the amount on the right. */
 function Tile({
   label,
   value,
   note,
   tone,
-  color,
 }: {
   label: string;
   value: ReactNode;
   note?: ReactNode;
   tone?: "over" | "good";
-  /** The tile's own colour: a wash and a top edge. */
-  color: Hue;
+  color?: Hue;
 }) {
   return (
-    <div
-      className="relative flex min-w-0 flex-col gap-1 overflow-hidden rounded-[20px] border p-4 md:p-5"
-      style={{
-        borderColor: hue(color, 0.35),
-        background: `linear-gradient(160deg, ${hue(color, 0.18)}, ${hue(color, 0.04)} 70%), hsl(var(--card))`,
-      }}
-    >
-      <span
-        aria-hidden
-        className="absolute inset-x-0 top-0 h-1"
-        style={{ background: hue(color) }}
-      />
-      <span className="text-[13px] text-muted-foreground">{label}</span>
-      <span
-        className="font-display text-[1.9rem] leading-tight tabular-nums"
+    <div className="ledger-row px-4 md:px-5">
+      <dt className="flex min-w-0 flex-col">
+        <span className="text-[17px] leading-[22px] md:text-[15px] md:leading-5">{label}</span>
+        {note && <span className="text-[13px] leading-[18px] text-muted-foreground">{note}</span>}
+      </dt>
+      <dd
+        className="m-0 shrink-0 font-rounded text-[20px] font-semibold tabular-nums"
         style={tone ? { color: `hsl(var(--${tone}))` } : undefined}
       >
         {value}
-      </span>
-      {note && (
-        <span className="text-[12px] text-muted-foreground">{note}</span>
-      )}
+      </dd>
     </div>
   );
 }
@@ -273,22 +237,12 @@ export default function GlancePage() {
               ["#us", "Us"],
               ["#road", "The road"],
             ].map(([href, label]) => {
-              const h = SECTION_HUE[href.slice(1)] ?? "grape";
               return (
                 <a
                   key={href}
                   href={href}
-                  className="inline-flex min-h-11 items-center gap-2 rounded-full border px-4 text-[13px] font-medium no-underline transition-colors"
-                  style={{
-                    borderColor: hue(h, 0.4),
-                    background: hue(h, 0.12),
-                  }}
+                  className="inline-flex min-h-9 items-center rounded-full bg-fill px-3.5 text-[15px] font-medium text-foreground no-underline hover:bg-fill/70"
                 >
-                  <span
-                    aria-hidden
-                    className="h-2 w-2 rounded-full"
-                    style={{ background: hue(h) }}
-                  />
                   {label}
                 </a>
               );
@@ -302,7 +256,7 @@ export default function GlancePage() {
           ) : !s ? (
             <Failed />
           ) : (
-            <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,160px),1fr))] gap-3">
+            <dl className="glass m-0 overflow-hidden rounded-2xl">
               <Tile
                 label={`${s.pots.spending.account_name ?? "Spending account"}, today`}
                 value={
@@ -359,7 +313,7 @@ export default function GlancePage() {
                   color="sun"
                 />
               )}
-            </div>
+            </dl>
           )}
         </Section>
 
@@ -476,7 +430,7 @@ export default function GlancePage() {
                           className="h-full rounded-full"
                           style={{
                             width: `${pct(g.saved_paise, g.target_paise)}%`,
-                            background: `linear-gradient(90deg, ${hue(GOAL_HUES[gi % GOAL_HUES.length], 0.65)}, ${hue(GOAL_HUES[gi % GOAL_HUES.length])})`,
+                            background: `${hue(GOAL_HUES[gi % GOAL_HUES.length])}`,
                           }}
                         />
                       </div>
@@ -554,7 +508,7 @@ export default function GlancePage() {
                             background:
                               jar.spent_paise > jar.budget_paise
                                 ? "hsl(var(--over))"
-                                : `linear-gradient(90deg, ${hue("rose")}, ${hue("berry")})`,
+                                : `${hue("berry")}`,
                           }}
                         />
                       </div>
@@ -639,7 +593,7 @@ export default function GlancePage() {
                                 width: `${Math.max(2, Math.min(100, a.score_bps / 100))}%`,
                                 background: full
                                   ? "hsl(var(--good))"
-                                  : `linear-gradient(90deg, ${hue(ah, 0.6)}, ${hue(ah)})`,
+                                  : `${hue(ah)}`,
                               }}
                             />
                           </div>
@@ -690,7 +644,7 @@ export default function GlancePage() {
                         className="block h-full rounded-full"
                         style={{
                           width: `${pct(t.cost_paise, trips[0].cost_paise)}%`,
-                          background: `linear-gradient(90deg, ${hue("sun")}, ${hue("coral")})`,
+                          background: `${hue("coral")}`,
                         }}
                       />
                     </span>

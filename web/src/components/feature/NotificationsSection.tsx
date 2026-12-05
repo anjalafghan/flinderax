@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { urlBase64ToBytes } from "@/utils/push";
 
 const CARD =
-  "rounded-[28px] border border-sun/40 bg-gradient-to-br from-sun/12 via-card to-card p-6 stack shadow-[0_16px_40px_-28px_hsl(var(--c-sun)/0.8)]";
+  "rounded-2xl border border-sun/40  p-6 stack";
 
 const supported = () =>
   typeof window !== "undefined" &&
@@ -98,7 +98,7 @@ export function NotificationsSection() {
       <h2 className="flex items-center gap-3 font-display text-2xl">
         <span
           aria-hidden
-          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-sun/22 text-[hsl(var(--foreground))] dark:text-sun"
+          className="flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-[8px] bg-sun text-white"
         >
           {status.data.subscribed ? (
             <BellRing className="h-5 w-5" strokeWidth={1.8} />

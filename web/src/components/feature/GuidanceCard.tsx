@@ -102,12 +102,12 @@ export function GuidanceCard() {
 
   return (
     <section
-      className="glass rounded-[28px] px-6 py-6 sm:px-10"
+      className="glass rounded-2xl px-6 py-6 sm:px-10"
       aria-labelledby="guidance-title"
     >
       <h2
         id="guidance-title"
-        className="brand-text m-0 mb-4 font-display text-[32px] leading-none"
+        className="brand-text m-0 mb-4 title-2"
       >
         What to do this month
       </h2>

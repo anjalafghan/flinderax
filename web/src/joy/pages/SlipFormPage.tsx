@@ -8,7 +8,7 @@ import {
   saveSlip,
   type FormView,
 } from "../api";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/toast";
 import { QUEUED_NOTE } from "@/offline";
 import {
   errorField,

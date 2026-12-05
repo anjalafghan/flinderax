@@ -99,14 +99,14 @@ export function ActionList({
     <li
       key={a.text}
       data-severity={a.severity}
-      className="relative overflow-hidden rounded-[1.25rem] border border-border bg-card px-5 py-4 text-[15px] md:px-7"
+      className="ledger-row relative block px-4 py-3.5 md:px-5"
     >
       <div className="flex items-start gap-4">
         <span
           aria-hidden
           className={`mt-2 h-2 w-2 shrink-0 rounded-full ${SEVERITY[a.severity].dot}`}
         />
-        <span className="min-w-0 flex-1 text-base">{a.text}</span>
+        <span className="min-w-0 flex-1 text-[17px] leading-[22px] md:text-[15px] md:leading-5">{a.text}</span>
         <span className="sr-only">
           {SEVERITY[a.severity].label}
         </span>
@@ -116,37 +116,34 @@ export function ActionList({
   ));
 
   return (
-    <section aria-label="Do this" className="space-y-4">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2">
-        <h2 className="brand-text font-display text-[32px] leading-none">
+    <section aria-labelledby="do-this-h">
+      <div className="flex items-baseline justify-between gap-4">
+        <h2 id="do-this-h" className="section-head">
           Do this
         </h2>
-        <span className="pill">
-          {actions.length > 1
-            ? `${actions.length} things, now`
-            : "one thing, now"}
-        </span>
+        {actions.length > 1 && (
+          <span className="section-head !font-normal text-muted-foreground">{actions.length} things</span>
+        )}
       </div>
       {actions.length === 0 ? (
-        <p className="empty-note flex items-center gap-2 !border-border !bg-card !text-muted-foreground">
-          <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden />{" "}
+        <p className="glass m-0 flex items-center gap-2.5 rounded-2xl px-4 py-3.5 text-[17px] text-muted-foreground md:px-5 md:text-[15px]">
+          <CheckCircle2 className="h-[18px] w-[18px] shrink-0 text-tint" aria-hidden />
           Nothing to move. You're sorted.
         </p>
       ) : (
-        <ul className="m-0 list-none space-y-3 p-0">
+        <ul className="glass m-0 list-none overflow-hidden rounded-2xl p-0">
           {rows(visibleActions)}
+          {remainingActions.length > 0 && (
+            <li className="ledger-row block">
+              <details>
+                <summary className="flex min-h-12 cursor-pointer list-none items-center px-4 text-[15px] font-medium text-tint marker:hidden md:px-5 [&::-webkit-details-marker]:hidden">
+                  Show {remainingActions.length} more
+                </summary>
+                <ul className="m-0 list-none p-0">{rows(remainingActions)}</ul>
+              </details>
+            </li>
+          )}
         </ul>
-      )}
-      {remainingActions.length > 0 && (
-        <details className="rounded-[1.25rem] border border-border bg-card px-5 md:px-7">
-          <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 text-sm font-medium marker:hidden [&::-webkit-details-marker]:hidden">
-            <span>Show {remainingActions.length} more {remainingActions.length === 1 ? "action" : "actions"}</span>
-            <span aria-hidden className="text-muted-foreground">＋</span>
-          </summary>
-          <ul className="m-0 list-none space-y-3 pb-4 pl-0">
-            {rows(remainingActions)}
-          </ul>
-        </details>
       )}
     </section>
   );

@@ -1,6 +1,5 @@
 import { useState } from "react";
-import { Gift, PartyPopper } from "lucide-react";
-import { toast } from "sonner";
+import { Gift } from "lucide-react";
 
 import { useGoals } from "@/hooks/usePlanner";
 import {
@@ -28,13 +27,13 @@ import { formatINR, paiseToInput, toPaise } from "@/utils/money";
 import { STATE_LABEL, triggerLabel } from "@/utils/rewards";
 import type { StreakKind } from "@/utils/streaks";
 import { cn } from "@/utils/cn";
-import HoldButton from "@/components/bits/HoldButton";
+import { ConfirmButton } from "@/components/ui/confirm-button";
 import { MoneyCounter } from "@/components/feature/SafeToSpendHero";
 
 /** What each state looks like: earned is a party, claimed a quiet grape, locked waits in grey. */
 const STATE_TONE = {
   earned:
-    "bg-[linear-gradient(110deg,hsl(var(--c-sun)/0.3),hsl(var(--c-coral)/0.25))] text-[hsl(var(--foreground))] dark:text-[hsl(var(--foreground))]",
+    " text-[hsl(var(--foreground))] dark:text-[hsl(var(--foreground))]",
   claimed: "pill-grape",
   locked: "bg-muted text-muted-foreground",
 } as const;
@@ -308,7 +307,7 @@ function RewardRow({
       className={cn(
         "space-y-2 border-t border-border py-4 text-sm first:border-t-0 first:pt-1",
         r.state === "earned" &&
-          "-mx-3 rounded-2xl border-t-0 bg-[linear-gradient(120deg,hsl(var(--c-sun)/0.12),transparent_70%)] px-3",
+          "-mx-3 rounded-2xl border-t-0 px-3",
       )}
     >
       <div className="flex items-start justify-between gap-4">
@@ -333,25 +332,15 @@ function RewardRow({
       </div>
       <div className="flex flex-wrap gap-2">
         {r.state === "earned" && r.cost_paise <= wallet && (
-          // Hold to claim: a treat comes out of real savings, so it asks for a moment, not a stray tap.
-          <HoldButton
-            size="md"
-            radius={999}
-            holdTime={900}
-            backgroundColor="hsl(var(--good-tint))"
-            textColor="hsl(var(--good))"
-            fillColor="hsl(var(--good))"
-            fillTextColor="hsl(var(--card))"
-            icon={<Gift className="h-4 w-4" aria-hidden />}
-            doneIcon={<PartyPopper className="h-4 w-4" aria-hidden />}
-            doneLabel="Enjoy it!"
+          // Asks once: a treat comes out of real savings, so a stray tap doesn't spend it.
+          <ConfirmButton
             disabled={claim.isPending}
-            onHold={() => claim.mutate(r.reward_id)}
-            onTap={() => toast("Press and hold to claim it")}
-            className="min-h-11 font-semibold"
+            onConfirm={() => claim.mutate(r.reward_id)}
+            confirmLabel={r.cost_paise > 0 ? `Tap again to buy it` : "Tap again to claim"}
           >
+            <Gift className="h-4 w-4" aria-hidden />
             {r.cost_paise > 0 ? `Buy it from the wallet` : "Claim it"}
-          </HoldButton>
+          </ConfirmButton>
         )}
         {r.state === "earned" && r.cost_paise > wallet && (
           <p className="m-0 self-center text-[13px] text-muted-foreground tabular-nums">
@@ -417,11 +406,11 @@ export function RewardsPanel() {
         )}
 
         {data && (
-          <div className="flex flex-wrap items-baseline justify-between gap-2 rounded-2xl border border-mint/40 bg-[linear-gradient(120deg,hsl(var(--c-mint)/0.16),hsl(var(--c-sky)/0.08))] p-4">
+          <div className="flex flex-wrap items-baseline justify-between gap-2 rounded-2xl border border-mint/40 p-4">
             <span className="text-sm font-medium text-muted-foreground">
               In your reward wallet
             </span>
-            <span className="font-display text-[28px] leading-none tabular-nums text-[hsl(var(--foreground))] dark:text-mint">
+            <span className="font-rounded text-[28px] font-semibold tabular-nums">
               <MoneyCounter paise={data.wallet_paise} />
             </span>
           </div>

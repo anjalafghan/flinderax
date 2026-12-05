@@ -44,7 +44,7 @@ export default function SpendingPage() {
           <Card>
             <CardHeader className="pb-4">
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <h2 className="font-display brand-text text-[32px] leading-none">
+                <h2 className="title-2">
                   Add transactions
                 </h2>
                 <div
@@ -61,7 +61,7 @@ export default function SpendingPage() {
                       className={cn(
                         "inline-flex h-11 min-w-0 items-center justify-center gap-1.5 rounded-lg px-1 text-sm font-medium transition-colors sm:px-3",
                         addMode === m.id
-                          ? "bg-brand-gradient shadow-[0_8px_18px_-10px_hsl(var(--brand)/0.8)]"
+                          ? "bg-brand-gradient"
                           : "text-muted-foreground hover:bg-brand-tint hover:text-brand-ink",
                       )}
                     >
@@ -112,7 +112,7 @@ export default function SpendingPage() {
           onUncategorizedOnlyChange={setUncategorizedOnly}
         />
 
-        <details className="group glass rounded-[28px]">
+        <details className="group glass rounded-2xl">
           <summary className="flex cursor-pointer list-none items-center justify-between gap-4 px-6 py-5 md:px-8">
             <span>
               <span className="flex items-center gap-2 font-semibold">
@@ -143,7 +143,7 @@ export default function SpendingPage() {
               .
             </p>
             <section aria-label="Rules" className="space-y-3">
-              <h2 className="font-display brand-text text-[32px] leading-none">
+              <h2 className="title-2">
                 Rules
               </h2>
               <SpendingRules />

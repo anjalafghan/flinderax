@@ -37,7 +37,7 @@ describe("NetWorthPanel", () => {
   it("shows current net worth and the change from last month", () => {
     render(<NetWorthPanel months={months} />);
     expect(screen.getByText("₹6,300")).toBeInTheDocument();
-    expect(screen.getByText(/\+₹300 vs last month/)).toBeInTheDocument();
+    expect(screen.getByText(/Up ₹300 since last month/)).toBeInTheDocument();
     expect(screen.getByText("Card debt")).toBeInTheDocument();
   });
 });

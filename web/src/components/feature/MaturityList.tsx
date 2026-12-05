@@ -13,16 +13,16 @@ export function MaturityList({ items }: { items: HistoryMaturity[] }) {
   if (items.length === 0) return null;
   return (
     <section aria-label="Upcoming maturities" className="space-y-4">
-      <h2 className="font-display brand-text text-[32px] leading-none tracking-tight">
+      <h2 className="title-2">
         Upcoming maturities
       </h2>
-      <ul className="ledger glass rounded-[28px] px-5 md:px-6">
+      <ul className="ledger glass rounded-2xl px-5 md:px-6">
         {items.map((m) => (
           <li key={m.account_id} className="ledger-row text-sm">
             <div className="min-w-0">
               <p className="truncate font-medium">
                 {m.name}{" "}
-                <span className="pill pill-grape uppercase">{m.kind}</span>
+                <span className="pill">{m.kind}</span>
               </p>
               <p className="text-xs text-muted-foreground">
                 {formatDay(m.maturity_date)} · {inDays(m.days_left)}

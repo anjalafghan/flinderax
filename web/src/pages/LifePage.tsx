@@ -1,6 +1,4 @@
 import {
-  lazy,
-  Suspense,
   useState,
   type ChangeEvent,
   type FormEvent,
@@ -23,6 +21,7 @@ import { LifeLine } from "@/components/feature/life/LifeLine";
 import { hue, ink, type Hue } from "@/components/feature/life/hue";
 import { RupeeOdometer } from "@/components/feature/life/flair";
 import { Header } from "@/components/layout/Header";
+import { PageTitle } from "@/components/ui/page-title";
 import { Button } from "@/components/ui/button";
 import { ResetButton } from "@/components/ui/reset-button";
 import { Input } from "@/components/ui/input";
@@ -53,9 +52,6 @@ import { cn } from "@/utils/cn";
 import { Retry } from "@/components/ui/retry";
 
 // WebGL, so it loads after the page and stays out of its first chunk.
-const HeroParticles = lazy(
-  () => import("@/components/feature/life/HeroParticles"),
-);
 
 // ---------- data ----------
 
@@ -180,7 +176,7 @@ function PlanSummary({
     <section
       aria-labelledby="life-plan-title"
       data-fits={m.fits ? "yes" : "no"}
-      className="glass flex flex-col gap-7 rounded-[28px] px-6 pb-8 pt-8 sm:px-12 sm:pb-10 sm:pt-12"
+      className="glass flex flex-col gap-7 rounded-2xl p-5 md:p-6"
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2
@@ -193,7 +189,7 @@ function PlanSummary({
       </div>
 
       <div className="flex flex-col gap-3.5">
-        <p className="m-0 overflow-x-clip font-display text-[48px] font-light leading-[0.95] tracking-[-0.03em] sm:text-[80px]">
+        <p className="m-0 font-rounded text-[44px] font-semibold leading-none tracking-tight sm:text-[56px]">
           <RupeeOdometer
             paise={m.total_step_up_sip_paise}
             text={formatINR(m.total_step_up_sip_paise)}
@@ -258,10 +254,10 @@ function GoalRow({ goal }: { goal: LifeGoal }) {
       : 100;
   return (
     <li
-      className="relative my-2 flex flex-col gap-5 overflow-hidden rounded-[24px] border px-5 py-6 sm:px-7"
+      className="relative my-2 flex flex-col gap-5 overflow-hidden rounded-2xl border px-5 py-6 sm:px-7"
       style={{
         borderColor: hue(h, 0.3),
-        background: `linear-gradient(150deg, ${hue(h, 0.13)}, transparent 60%), hsl(var(--card))`,
+        background: "hsl(var(--card))",
       }}
     >
       <span
@@ -274,10 +270,9 @@ function GoalRow({ goal }: { goal: LifeGoal }) {
           <span
             className="grid h-11 w-11 shrink-0 place-items-center rounded-full border"
             style={{
-              background: `linear-gradient(135deg, ${hue(h, 0.3)}, ${hue(h, 0.12)})`,
+              background: hue(h),
               borderColor: hue(h, 0.5),
               color: ink(h),
-              boxShadow: `0 6px 16px -8px ${hue(h, 0.7)}`,
             }}
           >
             <Icon className="h-5 w-5" strokeWidth={1.8} aria-hidden />
@@ -359,7 +354,7 @@ function GoalsLedger({ goals }: { goals: LifeGoal[] }) {
       <div className="flex items-baseline justify-between gap-4 pb-1">
         <h2
           id="life-goals-title"
-          className="m-0 font-display text-[32px] leading-none brand-text"
+          className="m-0 title-2 brand-text"
         >
           Goals
         </h2>
@@ -425,7 +420,7 @@ function CoverRow({
           className="block h-full rounded-full"
           style={{
             width: `${Math.max(2, covered)}%`,
-            background: `linear-gradient(90deg, ${hue(h, 0.7)}, ${hue(h)})`,
+            background: `${hue(h)}`,
           }}
         />
       </span>
@@ -442,7 +437,7 @@ function Insurance({ insurance }: { insurance: LifePlan["insurance"] }) {
       <div className="flex items-baseline justify-between gap-4 pb-1">
         <h2
           id="life-insurance-title"
-          className="m-0 font-display text-[32px] leading-none brand-text"
+          className="m-0 title-2 brand-text"
         >
           Insurance
         </h2>
@@ -485,7 +480,7 @@ function Assumptions({ a }: { a: LifePlan["assumptions"] }) {
     >
       <h2
         id="life-assumptions-title"
-        className="m-0 font-display text-[32px] leading-none brand-text"
+        className="m-0 title-2 brand-text"
       >
         Assumptions
       </h2>
@@ -754,11 +749,11 @@ function ProfileForm({
   return (
     <details
       open={!saved}
-      className="glass group rounded-[28px]"
+      className="glass group rounded-2xl"
     >
       <summary className="flex cursor-pointer list-none items-center justify-between gap-4 px-6 py-6 md:px-8">
         <span className="flex flex-col gap-1.5">
-          <span className="font-display text-[32px] leading-none">
+          <span className="title-2">
             Your details
           </span>
           <span className="text-[13px] text-muted-foreground">
@@ -1020,26 +1015,14 @@ export default function LifePage() {
     <div className="min-h-screen text-foreground">
       <Header />
       <main className="page page-narrow stack">
-        <div className="relative isolate py-2">
-          <Suspense fallback={null}>
-            <HeroParticles count={70} />
-          </Suspense>
-          <h1 className="page-title">Life line</h1>
-          <p className="page-sub">
-            Your money from now to 90, and what each choice does to it.
-          </p>
-          <div className="mt-3 flex flex-wrap gap-2" aria-hidden>
-            <span className="pill pill-rose">Wedding</span>
-            <span className="pill pill-sun">A child</span>
-            <span className="pill pill-mint">Home</span>
-            <span className="pill pill-sky">Work</span>
-            <span className="pill pill-grape">Later life</span>
-          </div>
-        </div>
+        <PageTitle
+          title="Life line"
+          sub="Your money from now to 90, and what each choice does to it: the wedding, a child, a home, work and later life."
+        />
 
         {isLoading && (
           <div
-            className="h-64 animate-pulse rounded-[28px] bg-muted/40"
+            className="h-64 animate-pulse rounded-2xl bg-muted/40"
             aria-label="Loading your life plan"
           />
         )}
@@ -1059,9 +1042,7 @@ export default function LifePage() {
           <>
             <ProfileForm profile={data.profile} saved={data.saved} />
             <div className="pt-4">
-              <h2 className="m-0 font-display text-[32px] leading-none brand-text">
-                The goals inside it
-              </h2>
+              <h2 className="title-2 m-0">The goals inside it</h2>
               <p className="page-sub">
                 What each goal needs a month, and whether your surplus covers
                 it.

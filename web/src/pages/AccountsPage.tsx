@@ -318,7 +318,7 @@ function AccountRow({
             aria-hidden
             className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl text-background"
             style={{
-              background: `linear-gradient(135deg, ${partyColor(look.color, 0.8)}, ${partyColor(look.color)})`,
+              background: partyColor(look.color),
             }}
           >
             <look.Icon className="h-5 w-5" />
@@ -700,7 +700,7 @@ export default function AccountsPage() {
                   <span className="brand-text">Bank &amp; cash</span>
                 </CardTitle>
                 {spendable.length > 0 && (
-                  <p className="font-serif-num text-3xl text-brand-ink">
+                  <p className="font-serif-num text-3xl font-semibold">
                     <MoneyCounter
                       paise={spendable.reduce((t, a) => t + a.balance_paise, 0)}
                     />{" "}

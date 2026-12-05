@@ -28,7 +28,7 @@ export function AccountSection() {
   );
 }
 
-const CARD = "rounded-[28px] border border-border bg-card p-6 stack";
+const CARD = "glass rounded-2xl p-6 stack";
 
 function ChangePassword() {
   const { login } = useAuth();

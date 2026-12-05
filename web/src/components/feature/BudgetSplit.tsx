@@ -58,7 +58,7 @@ export function BudgetSplit({
   return (
     <section aria-label="Monthly split" className="space-y-4">
       <div className="space-y-2">
-        <h2 className="font-display text-[32px] leading-none tracking-tight">
+        <h2 className="title-2">
           Your monthly split
         </h2>
         <p className="text-sm text-muted-foreground">
@@ -71,15 +71,15 @@ export function BudgetSplit({
         className="flex h-4 w-full overflow-hidden rounded-full bg-muted shadow-inner"
       >
         <div
-          className="h-full bg-gradient-to-r from-sky to-teal"
+          className="h-full bg-sky"
           style={{ width: `${share(budget.needs_paise)}%` }}
         />
         <div
-          className="h-full bg-gradient-to-r from-sun to-coral"
+          className="h-full bg-sun"
           style={{ width: `${share(budget.spending_paise)}%` }}
         />
         <div
-          className="h-full bg-gradient-to-r from-mint to-teal"
+          className="h-full bg-mint"
           style={{ width: `${share(budget.savings_paise)}%` }}
         />
       </div>
@@ -88,14 +88,14 @@ export function BudgetSplit({
           label="Needs"
           amount={budget.needs_paise}
           income={budget.income_paise}
-          className="bg-gradient-to-r from-sky to-teal"
+          className="bg-sky"
           sub="Your listed bills, paid from the reserve"
         />
         <Bar
           label="Spending"
           amount={budget.spending_paise}
           income={budget.income_paise}
-          className="bg-gradient-to-r from-sun to-coral"
+          className="bg-sun"
           sub={
             spending.tracked
               ? `${formatINR(spending.spent_paise)} spent so far this period (${used.toFixed(0)}% of it)`
@@ -106,7 +106,7 @@ export function BudgetSplit({
           label="Savings & investing"
           amount={budget.savings_paise}
           income={budget.income_paise}
-          className="bg-gradient-to-r from-mint to-teal"
+          className="bg-mint"
           sub={`SIP ${formatINR(budget.sip_paise)} + ${formatINR(budget.rest_savings_paise)} to the reserve`}
         />
       </ul>

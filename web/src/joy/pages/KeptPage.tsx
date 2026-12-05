@@ -6,7 +6,7 @@ import {
   useState,
   type KeyboardEvent,
 } from "react";
-import Counter from "@/components/bits/Counter";
+import { RollingNumber } from "@/components/ui/rolling";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Go } from "../api";
@@ -195,12 +195,7 @@ export default function KeptPage() {
             <>
               <h1 className="k-title" id="k-title" tabIndex={-1}>
                 <span className="k-count">
-                  <Counter
-                    value={v.kept}
-                    fontSize="1em"
-                    duration={1}
-                    intro
-                  />
+                  <RollingNumber value={v.kept} text={String(v.kept)} format={(n) => String(Math.round(n))} />
                 </span>{" "}
                 <span className="k-count-word">{dateWord(v.kept)} kept</span>
               </h1>

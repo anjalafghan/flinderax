@@ -2,7 +2,7 @@ import { Link } from "react-router-dom";
 
 import { Button } from "@/components/ui/button";
 import { SeasonsEditor } from "@/components/feature/people/SeasonsEditor";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/toast";
 
 import { Retry } from "@/components/ui/retry";
 import { cn } from "@/utils/cn";
@@ -30,7 +30,7 @@ export function GiftPlanCard() {
     if (plan.isLoading)
       return (
         <div
-          className="h-48 animate-pulse rounded-[18px] bg-muted/40"
+          className="h-48 animate-pulse rounded-xl bg-muted/40"
           aria-label="Loading your gift plan"
         />
       );

@@ -16,9 +16,8 @@ import {
 import { formatINR } from "@/utils/money";
 import { monthName, payoutLine, pct } from "@/utils/rewards";
 import { cn } from "@/utils/cn";
-import SloshGauge from "@/components/bits/SloshGauge";
+import { Ring } from "@/components/ui/ring";
 import { MoneyCounter } from "@/components/feature/SafeToSpendHero";
-import { useTheme } from "@/context/ThemeContext";
 
 const ICON: Record<FundArea, LucideIcon> = {
   money: PiggyBank,
@@ -42,14 +41,14 @@ function AreaBar({ a, focus }: { a: AreaScore; focus: boolean }) {
   return (
     <li
       className={cn(
-        "rounded-[14px] border px-3 py-2.5",
+        "rounded-xl border px-3 py-2.5",
         focus && "border-2 border-dashed",
       )}
       style={{
         borderColor: focus
           ? "hsl(var(--warn) / 0.7)"
           : `hsl(var(--c-${c}) / 0.35)`,
-        background: `linear-gradient(150deg, hsl(var(--c-${c}) / 0.12), transparent 70%)`,
+        background: "hsl(var(--raised))",
       }}
     >
       <div className="flex items-center justify-between gap-2 text-[13px]">
@@ -87,7 +86,7 @@ function AreaBar({ a, focus }: { a: AreaScore; focus: boolean }) {
           style={{
             width: `${Math.min(100, a.score_bps / 100)}%`,
             background: full
-              ? `linear-gradient(90deg, hsl(var(--c-${c})), hsl(var(--c-sun)))`
+              ? `hsl(var(--c-${c}))`
               : `hsl(var(--c-${c}))`,
           }}
         />
@@ -107,7 +106,6 @@ function AreaBar({ a, focus }: { a: AreaScore; focus: boolean }) {
  */
 export function RewardFundCard() {
   const { data } = useRewardFund();
-  const { theme } = useTheme();
   if (!data) return null;
   const { score, days_left, month } = data.this_month;
   // How full this month's tank is: what has been earned against the most a month can pay.
@@ -122,7 +120,7 @@ export function RewardFundCard() {
   return (
     <section
       aria-label="Reward fund"
-      className="glass my-6 w-full rounded-[22px] p-5"
+      className="glass my-6 w-full rounded-xl p-5"
     >
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
@@ -132,7 +130,7 @@ export function RewardFundCard() {
               strokeWidth={1.6}
               aria-hidden
             />
-            <h2 className="brand-text m-0 font-display text-[32px] leading-none">
+            <h2 className="brand-text m-0 title-2">
               Reward fund
             </h2>
           </div>
@@ -148,7 +146,7 @@ export function RewardFundCard() {
             <p className="m-0 text-[13px] text-muted-foreground">
               In your wallet
             </p>
-            <p className="m-0 font-display text-[34px] leading-none tabular-nums text-[hsl(var(--foreground))] dark:text-mint">
+            <p className="m-0 font-rounded text-[34px] font-semibold leading-[41px] tabular-nums">
               <MoneyCounter paise={data.wallet_paise} />
             </p>
             <Link
@@ -160,16 +158,10 @@ export function RewardFundCard() {
           </div>
           {/* The tank fills towards this month's most; it sloshes when the number moves. */}
           <div className="flex flex-col items-center gap-1">
-            <SloshGauge
+            <Ring
               value={level}
-              liquidColor={theme === "dark" ? "#2c6b4d" : "#2c6b4d"}
-              glassColor="hsl(var(--c-mint) / 0.12)"
-              width={64}
-              height={112}
-              radius={18}
-              ticks={4}
-              ariaLabel={`Earned ${formatINR(score.earned_paise)} of ${formatINR(data.max_payout_paise)} this month`}
-              className="border border-mint/40 text-[hsl(var(--foreground))] dark:text-mint"
+              size={64}
+              label={`Earned ${formatINR(score.earned_paise)} of ${formatINR(data.max_payout_paise)} this month`}
             />
             <span className="text-[11px] text-muted-foreground">
               of {formatINR(data.max_payout_paise)}

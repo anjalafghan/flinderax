@@ -8,7 +8,7 @@ import { cn } from "@/utils/cn";
 const TONE = {
   locked: "border border-dashed border-border bg-muted text-muted-foreground",
   earned:
-    "bg-[linear-gradient(110deg,hsl(var(--c-sun)/0.3),hsl(var(--c-coral)/0.25),hsl(var(--c-rose)/0.25))] text-[hsl(var(--foreground))] shadow-[0_4px_14px_-6px_hsl(var(--c-coral))] dark:text-[hsl(var(--foreground))]",
+    " text-[hsl(var(--foreground))] dark:text-[hsl(var(--foreground))]",
   claimed: "pill-grape",
 } as const;
 

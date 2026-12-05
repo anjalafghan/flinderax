@@ -34,15 +34,15 @@ export function ConfirmationModal({
         className={cn(
           "w-full max-w-md animate-in zoom-in duration-200 overflow-hidden",
           variant === "destructive"
-            ? "border-coral/40 shadow-[0_24px_60px_-24px_hsl(var(--c-coral)/0.6)]"
-            : "border-brand/30 shadow-[0_24px_60px_-24px_hsl(var(--brand)/0.6)]",
+            ? "border-coral/40"
+            : "border-brand/30",
         )}
       >
         <div
           className={cn(
             "h-1.5 w-full",
             variant === "destructive"
-              ? "bg-gradient-to-r from-coral via-rose to-sun"
+              ? "bg-coral"
               : "bg-brand-gradient",
           )}
         />

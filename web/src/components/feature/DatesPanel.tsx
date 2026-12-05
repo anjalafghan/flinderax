@@ -19,24 +19,20 @@ export function DatesPanel() {
   return (
     <section
       aria-label="Dates this month"
-      className="relative space-y-6 overflow-hidden glass rounded-[28px] p-4 md:p-6"
+      className="relative space-y-6 overflow-hidden glass rounded-2xl p-4 md:p-6"
     >
-      <div
-        aria-hidden
-        className="pointer-events-none absolute -right-12 -top-12 h-40 w-40 rounded-full bg-rose/20 blur-3xl"
-      />
       <div className="relative">
-        <h2 className="flex items-center gap-2 font-display text-[32px] leading-none tracking-tight">
+        <h2 className="flex items-center gap-2 title-2">
           <span
             aria-hidden
-            className="grid h-9 w-9 place-items-center rounded-full bg-rose/15 text-rose"
+            className="flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-[8px] bg-rose text-white"
           >
             <Heart className="h-5 w-5 fill-current" />
           </span>
           <span className="brand-text">Dates</span>
         </h2>
         <DatesNudge budget_paise={m.budget_paise} spent_paise={m.spent_paise} />
-        <p className="font-serif-num text-4xl text-brand-ink">
+        <p className="font-serif-num text-4xl font-semibold">
           <RupeeOdometer paise={m.spent_paise} />
           {m.budget_paise !== null && (
             <span className="text-base font-semibold text-muted-foreground">
@@ -65,7 +61,7 @@ export function DatesPanel() {
                   ? "bg-over"
                   : tone === "warn"
                     ? "bg-warn"
-                    : "bg-gradient-to-r from-rose to-berry",
+                    : "bg-rose",
               )}
               style={{ width: `${width}%` }}
             />

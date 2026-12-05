@@ -1,7 +1,10 @@
 import * as React from "react";
+import { motion } from "motion/react";
 import { cn } from "@/utils/cn";
 
 interface TabsContextType {
+  /** Unique per Tabs, so each segmented control's thumb slides only within itself. */
+  id: string;
   value: string;
   onValueChange: (value: string) => void;
 }
@@ -20,6 +23,7 @@ const Tabs = React.forwardRef<
   const isControlled = value !== undefined;
   const currentValue = isControlled ? value : internalValue;
 
+  const id = React.useId();
   const handleValueChange = (newValue: string) => {
     if (!isControlled) {
       setInternalValue(newValue);
@@ -29,7 +33,7 @@ const Tabs = React.forwardRef<
 
   return (
     <TabsContext.Provider
-      value={{ value: currentValue, onValueChange: handleValueChange }}
+      value={{ id, value: currentValue, onValueChange: handleValueChange }}
     >
       <div ref={ref} className={cn("", className)} {...props} />
     </TabsContext.Provider>
@@ -44,7 +48,7 @@ const TabsList = React.forwardRef<
   <div
     ref={ref}
     className={cn(
-      "inline-flex h-10 items-center justify-center rounded-full border border-brand/15 bg-brand-tint p-1 text-muted-foreground",
+      "inline-flex h-9 items-center justify-center rounded-[9px] bg-fill p-0.5 text-foreground max-md:h-10",
       className,
     )}
     {...props}
@@ -65,16 +69,26 @@ const TabsTrigger = React.forwardRef<
     <button
       ref={ref}
       type="button"
+      aria-pressed={isActive}
       className={cn(
-        "inline-flex items-center justify-center whitespace-nowrap rounded-full px-3.5 py-1.5 text-sm font-medium ring-offset-background transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50",
-        isActive
-          ? "bg-[linear-gradient(110deg,hsl(var(--brand)),hsl(var(--brand-2)))] text-brand-fg shadow-[0_6px_16px_-8px_hsl(var(--brand)/.8)]"
-          : "hover:text-brand-ink",
+        "relative inline-flex h-full flex-1 items-center justify-center whitespace-nowrap rounded-[7px] px-3.5 text-[13px] font-medium transition-colors disabled:pointer-events-none disabled:opacity-50 max-md:text-[15px]",
+        isActive ? "text-foreground" : "text-foreground/70 hover:text-foreground",
         className,
       )}
       onClick={() => context.onValueChange(value)}
       {...props}
-    />
+    >
+      {/* The segmented control's thumb: one white pill that slides to the chosen segment. */}
+      {isActive && (
+        <motion.span
+          layoutId={`thumb-${context.id}`}
+          transition={{ type: "spring", stiffness: 500, damping: 40 }}
+          className="absolute inset-0 rounded-[7px] bg-card shadow-[0_3px_8px_rgb(0_0_0/0.12),0_0_0_0.5px_rgb(0_0_0/0.04)] dark:bg-[hsl(36_6%_30%)]"
+          aria-hidden
+        />
+      )}
+      <span className="relative">{props.children}</span>
+    </button>
   );
 });
 TabsTrigger.displayName = "TabsTrigger";

@@ -30,7 +30,7 @@ import { formatINR, paiseToInput, toPaise } from "@/utils/money";
 import { Retry } from "@/components/ui/retry";
 
 const PANEL =
-  "relative flex flex-col gap-6 overflow-hidden rounded-[28px] border px-6 py-8 sm:px-12 sm:py-10";
+  "relative flex flex-col gap-6 overflow-hidden glass rounded-2xl p-5 md:p-6";
 
 /** Each stage of the search has a colour: an idea grape, applied sky, interviewing sun, an offer mint. */
 const STAGE_HUE: Record<Stage, Hue> = {
@@ -44,7 +44,7 @@ const STAGE_HUE: Record<Stage, Hue> = {
 /** A panel washed in one colour, with a bright stripe down its left edge. */
 const panelStyle = (h: Hue) => ({
   borderColor: hue(h, 0.32),
-  background: `linear-gradient(160deg, ${hue(h, 0.13)}, transparent 55%), hsl(var(--card))`,
+  background: "hsl(var(--card))",
 });
 
 function Stripe({ h }: { h: Hue }) {
@@ -79,7 +79,7 @@ function Stats({ leads }: { leads: Lead[] }) {
       {tiles.map((t) => (
         <div
           key={t.label}
-          className="relative flex flex-col gap-1 overflow-hidden rounded-[20px] border px-4 py-4"
+          className="relative flex flex-col gap-1 overflow-hidden rounded-xl border px-4 py-4"
           style={panelStyle(t.h)}
         >
           <span
@@ -89,7 +89,7 @@ function Stats({ leads }: { leads: Lead[] }) {
           />
           <dt className="text-[13px] text-muted-foreground">{t.label}</dt>
           <dd
-            className="m-0 font-display text-[34px] leading-none"
+            className="m-0 title-2"
             style={{ color: ink(t.h) }}
           >
             <CountOdometer value={t.value} />
@@ -428,7 +428,7 @@ export default function WorkPage() {
 
         {work.isLoading && (
           <div
-            className="h-48 animate-pulse rounded-[28px] bg-muted/40"
+            className="h-48 animate-pulse rounded-2xl bg-muted/40"
             aria-label="Loading your leads"
           />
         )}
@@ -469,7 +469,7 @@ export default function WorkPage() {
             <div className="flex items-center justify-between gap-3">
               <h2
                 id={`work-${g.stage}`}
-                className="m-0 font-display text-[32px] leading-none"
+                className="m-0 title-2"
                 style={{ color: ink(STAGE_HUE[g.stage]) }}
               >
                 {stageLabel(g.stage)}
@@ -499,7 +499,7 @@ export default function WorkPage() {
         >
           <h2
             id="work-add"
-            className="brand-text m-0 font-display text-[32px] leading-none"
+            className="brand-text m-0 title-2"
           >
             Add a lead
           </h2>

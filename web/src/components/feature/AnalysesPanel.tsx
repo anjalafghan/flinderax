@@ -16,13 +16,13 @@ export function AnalysesPanel() {
     <section aria-labelledby="analyses-title" className="space-y-3">
       <h2
         id="analyses-title"
-        className="m-0 font-display brand-text text-[32px] leading-none"
+        className="m-0 title-2"
       >
         Analyses
       </h2>
       {q.isLoading && (
         <div
-          className="h-24 animate-pulse rounded-[28px] bg-muted/40"
+          className="h-24 animate-pulse rounded-2xl bg-muted/40"
           aria-label="Loading analyses"
         />
       )}

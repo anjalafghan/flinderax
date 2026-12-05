@@ -2,9 +2,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 
-import SloshGauge from "@/components/bits/SloshGauge";
+import { Ring } from "@/components/ui/ring";
 import { hue, type Hue } from "@/components/feature/life/hue";
-import { useSection } from "@/theme/useSection";
 
 import { QUEUED_NOTE } from "@/offline";
 import {
@@ -17,7 +16,7 @@ import {
 import { formatDay } from "@/utils/dates";
 import { formatINR, toPaise } from "@/utils/money";
 
-const PANEL = "glass rounded-[28px] px-5 py-5 sm:px-8";
+const PANEL = "glass rounded-2xl px-5 py-5 sm:px-8";
 const FIELD =
   "min-h-11 rounded-xl border border-border bg-background px-3 py-1 focus-visible:border-rose";
 // A soft rose pill for every small action on this page.
@@ -46,21 +45,14 @@ const catHue = (i: number) => CAT_HUES[i % CAT_HUES.length];
 
 const label = (c: string) => c.charAt(0).toUpperCase() + c.slice(1);
 
-/** How much of the plan is paid, as a rose liquid gauge. */
+/** How much of the plan is paid, as a ring. */
 function PaidGauge({ paid, planned }: { paid: number; planned: number }) {
-  const { dark } = useSection();
   const pct = planned > 0 ? Math.round(Math.min(100, (paid / planned) * 100)) : 0;
   return (
     <div className="flex shrink-0 items-center gap-3 sm:flex-col sm:gap-1.5">
-      <SloshGauge
-        value={pct}
-        liquidColor={dark ? "#8a8073" : "#8a8073"}
-        glassColor={dark ? "#3b1d2a" : "#ffe4e6"}
-        width={72}
-        height={120}
-        radius={18}
-        ariaLabel="Share of the wedding plan paid"
-      />
+      <Ring value={pct} size={72} label="Share of the wedding plan paid">
+        <span className="font-rounded text-[15px]">{Math.round(pct)}%</span>
+      </Ring>
       <span className="text-[13px] text-muted-foreground">Paid so far</span>
     </div>
   );
@@ -114,10 +106,10 @@ function Verdict({ b }: { b: Budget }) {
     <section
       role="status"
       aria-label="Budget verdict"
-      className="relative overflow-hidden rounded-[28px] border px-5 py-4 sm:px-8"
+      className="relative overflow-hidden rounded-2xl border px-5 py-4 sm:px-8"
       style={{
         borderColor: hue(BANNER_HUE[v.status], 0.5),
-        background: `linear-gradient(120deg, ${hue(BANNER_HUE[v.status], 0.2)}, ${hue("rose", 0.08)})`,
+        background: hue(BANNER_HUE[v.status], 0.12),
       }}
     >
       <span
@@ -363,7 +355,7 @@ export function WeddingBudget({ goalId }: { goalId: string }) {
   if (!data)
     return (
       <div
-        className="h-48 animate-pulse rounded-[28px] bg-muted/40"
+        className="h-48 animate-pulse rounded-2xl bg-muted/40"
         aria-label="Loading the budget"
       />
     );
@@ -422,10 +414,10 @@ export function WeddingBudget({ goalId }: { goalId: string }) {
           <section
             key={c.category}
             aria-labelledby={`cat-${c.category}`}
-            className="relative overflow-hidden rounded-[28px] border px-5 py-5 sm:px-8"
+            className="relative overflow-hidden rounded-2xl border px-5 py-5 sm:px-8"
             style={{
               borderColor: hue(h, 0.3),
-              background: `linear-gradient(160deg, ${hue(h, 0.12)}, transparent 55%), hsl(var(--card))`,
+              background: "hsl(var(--card))",
             }}
           >
             <span

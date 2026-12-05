@@ -12,13 +12,13 @@ export function UpcomingList({
   const shown = items.slice(0, limit);
   return (
     <section aria-label="Upcoming payments" className="space-y-4">
-      <h2 className="font-display brand-text text-[32px] leading-none tracking-tight">
+      <h2 className="title-2">
         Upcoming payments
       </h2>
       {shown.length === 0 ? (
         <p className="empty-note">No payments before your next income.</p>
       ) : (
-        <ul className="ledger glass rounded-[28px] px-5 py-2 md:px-6">
+        <ul className="ledger glass rounded-2xl px-5 py-2 md:px-6">
           {shown.map((u, i) => (
             <li
               key={`${u.date}-${u.label}-${i}`}
@@ -27,7 +27,7 @@ export function UpcomingList({
               <div className="flex min-w-0 items-center gap-3">
                 <span
                   aria-hidden
-                  className="h-8 w-1.5 shrink-0 rounded-full bg-gradient-to-b from-coral to-sun"
+                  className="h-8 w-1.5 shrink-0 rounded-full bg-coral"
                 />
                 <div className="min-w-0">
                 <p className="truncate font-medium" title={u.label}>

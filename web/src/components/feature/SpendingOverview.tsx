@@ -92,7 +92,7 @@ export function SpendingOverview({
   return (
     <section
       aria-label="This month"
-      className="space-y-6 glass rounded-[28px] p-4 md:p-6"
+      className="space-y-6 glass rounded-2xl p-4 md:p-6"
     >
       <div>
         <p className="text-sm text-muted-foreground">

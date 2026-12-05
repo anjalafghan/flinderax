@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useMutation } from "@tanstack/react-query";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/toast";
 import { ArrowLeft } from "lucide-react";
 
 import api from "@/services/api";
@@ -131,7 +131,7 @@ export default function CreateCardPage() {
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <div className="flex items-center justify-center rounded-xl bg-[radial-gradient(90%_90%_at_50%_0%,hsl(var(--brand-tint)),hsl(var(--chip)))] p-4 sm:p-8">
+            <div className="flex items-center justify-center rounded-xl p-4 sm:p-8">
               <CreditCard
                 id="preview"
                 name={name || "CARD NAME"}
@@ -255,7 +255,7 @@ export default function CreateCardPage() {
                         setPrimaryColor(l.from);
                         setSecondaryColor(l.to);
                       }}
-                      className="h-11 w-16 rounded-xl border-2 border-transparent shadow-sm transition-transform hover:-translate-y-0.5 aria-pressed:border-foreground"
+                      className="h-11 w-16 rounded-xl border-2 border-transparent shadow-sm transition-transform aria-pressed:border-foreground"
                       style={{
                         background: `linear-gradient(135deg, ${l.from}, ${l.to})`,
                       }}

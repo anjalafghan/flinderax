@@ -46,11 +46,11 @@ export function ComingUpCard() {
   return (
     <section
       aria-labelledby="coming-up-title"
-      className="glass rounded-[28px] px-5 py-5 sm:px-8"
+      className="glass rounded-2xl px-5 py-5 sm:px-8"
     >
       <h2
         id="coming-up-title"
-        className="m-0 mb-4 flex items-center gap-2.5 font-display text-[32px] leading-none"
+        className="m-0 mb-4 flex items-center gap-2.5 title-2"
       >
         <CalendarClock
           className="h-6 w-6 shrink-0 text-muted-foreground"

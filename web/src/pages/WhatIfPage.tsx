@@ -21,7 +21,6 @@ import { reconcile } from "@/utils/scenarioSync";
 import { newDraft, toScenarioItem, type ScenarioDraft } from "@/utils/scenario";
 import { cn } from "@/utils/cn";
 import { ResetButton } from "@/components/ui/reset-button";
-import SpotlightCard from "@/components/bits/SpotlightCard";
 import { hue } from "@/components/feature/life/hue";
 
 const STORE = "joy-whatif-v1";
@@ -385,20 +384,11 @@ export default function WhatIfPage() {
               </p>
             )}
 
-            <SpotlightCard
-              theme="light"
-              spotlightColor="hsl(var(--brand))"
-              intensity={0.12}
+            <div
               className={cn(
-                "!rounded-[28px] !p-3 transition-opacity",
+                "glass rounded-2xl p-3 transition-opacity",
                 isFetching && "opacity-70",
               )}
-              style={
-                {
-                  "--spotlight-card-surface": "hsl(var(--card))",
-                  "--spotlight-card-border": "hsl(var(--brand) / 0.22)",
-                } as React.CSSProperties
-              }
             >
               {isError && (
                 <p className="text-sm text-destructive">
@@ -415,7 +405,7 @@ export default function WhatIfPage() {
               {!chart && !isError && (
                 <div className="h-64 animate-pulse rounded-lg bg-muted/40" />
               )}
-            </SpotlightCard>
+            </div>
 
             {chart && (
               <div className="space-y-2 text-sm leading-snug text-muted-foreground">
@@ -474,7 +464,7 @@ export default function WhatIfPage() {
 
           {data && data.impacts.length > 0 && (
             <section className="space-y-4">
-              <h2 className="brand-text font-display text-[32px] leading-none tracking-tight">
+              <h2 className="brand-text title-2">
                 What each change does
               </h2>
               {data.impacts.map((imp, i) => (

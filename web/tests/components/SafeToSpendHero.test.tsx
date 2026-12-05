@@ -154,7 +154,7 @@ describe("SafeToSpendHero", () => {
   it("marks a week-old number as approximate and offers an update", () => {
     renderHero({ ...base, stale: [{ what: "Kotak balance", days_old: 9 }] });
     expect(screen.getByText("~₹13,017")).toBeInTheDocument();
-    expect(screen.getByText("Probably fine")).toBeInTheDocument();
+    expect(screen.getByText("Likely on pace")).toBeInTheDocument();
     expect(
       screen.getByText(/Kotak balance from .* · 9 days old/),
     ).toBeInTheDocument();
@@ -173,7 +173,7 @@ describe("SafeToSpendHero", () => {
     expect(
       screen.getByText(/This is a guess, based on HDFC balance from/),
     ).toBeInTheDocument();
-    expect(screen.getByText("Probably tight")).toBeInTheDocument();
+    expect(screen.getByText("Likely snug")).toBeInTheDocument();
     expect(
       screen.getByRole("link", { name: "Update balance" }),
     ).toHaveAttribute("href", "/money");

@@ -1,4 +1,4 @@
-import { toast } from "sonner";
+import { toast } from "@/components/ui/toast";
 
 import { errorMessage, NOTE } from "@/components/feature/people/ui";
 import { Button } from "@/components/ui/button";
@@ -30,7 +30,7 @@ export function PersonTouches({
     >
       <h2
         id="person-touches-title"
-        className="m-0 font-display text-[32px] leading-none"
+        className="m-0 title-2"
       >
         Catch-ups
       </h2>

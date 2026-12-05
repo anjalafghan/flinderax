@@ -21,14 +21,14 @@ export function SpendingPanel() {
   return (
     <section
       aria-label="Spending this month"
-      className="mx-auto w-full max-w-5xl space-y-6 glass rounded-[28px] p-4 md:p-6"
+      className="mx-auto w-full max-w-5xl space-y-6 glass rounded-2xl p-4 md:p-6"
     >
       <div className="flex items-end justify-between gap-3">
         <div className="min-w-0">
-          <h2 className="flex items-center gap-2.5 font-display text-[32px] leading-none tracking-tight">
+          <h2 className="flex items-center gap-2.5 title-2">
             <span
               aria-hidden
-              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-coral text-background shadow-[0_8px_18px_-8px_hsl(var(--c-coral))]"
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-coral text-background"
             >
               <ShoppingBag className="h-[18px] w-[18px]" strokeWidth={1.8} />
             </span>

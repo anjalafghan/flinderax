@@ -1,7 +1,7 @@
 import { useEffect, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/toast";
 import {
   Check,
   Eye,
@@ -39,13 +39,12 @@ import { formatDay } from "@/utils/dates";
 import { DietReportSection } from "@/components/feature/health/DietReportSection";
 import { PeopleReportSection } from "@/components/feature/people/PeopleReportSection";
 import { Retry } from "@/components/ui/retry";
-import Magnet from "@/components/bits/Magnet";
 import { PercentOdometer, RupeeOdometer } from "@/components/feature/Odometer";
-import { celebrate } from "@/utils/motion";
+import { success } from "@/utils/motion";
 import { cn } from "@/utils/cn";
 
 const SECTION =
-  "flex flex-col gap-6 rounded-[28px] border border-border bg-card px-6 py-8 sm:px-12 sm:py-10";
+  "flex flex-col gap-6 glass rounded-2xl p-5 md:p-6";
 
 // Each step of the check-in has its own colour and picture, so the four read as a path.
 const STEP_LOOK: Record<
@@ -54,31 +53,31 @@ const STEP_LOOK: Record<
 > = {
   statements: {
     icon: FileText,
-    card: "border-sky/30 bg-gradient-to-br from-sky/10 via-card to-card",
+    card: "border-sky/30 ",
     bubble: "bg-sky/18 text-sky",
     bar: "bg-sky",
   },
   balances: {
     icon: Landmark,
-    card: "border-mint/30 bg-gradient-to-br from-mint/10 via-card to-card",
+    card: "border-mint/30 ",
     bubble: "bg-mint/18 text-mint",
     bar: "bg-mint",
   },
   payees: {
     icon: Tags,
-    card: "border-sun/35 bg-gradient-to-br from-sun/12 via-card to-card",
+    card: "border-sun/35 ",
     bubble: "bg-sun/22 text-[hsl(var(--foreground))] dark:text-sun",
     bar: "bg-sun",
   },
   body: {
     icon: Sparkles,
-    card: "border-rose/25 bg-gradient-to-br from-rose/8 via-card to-card",
+    card: "border-rose/25 ",
     bubble: "bg-rose/18 text-rose",
     bar: "bg-rose",
   },
   report: {
     icon: Telescope,
-    card: "border-grape/30 bg-gradient-to-br from-grape/10 via-card to-card",
+    card: "border-grape/30 ",
     bubble: "bg-grape/18 text-grape",
     bar: "bg-grape",
   },
@@ -103,15 +102,6 @@ const DOTS = [
   "bg-berry",
 ];
 
-/** Confetti needs a 2D canvas; skip it where there is none (tests, old browsers). */
-function cheer(kind: "burst" | "shower") {
-  try {
-    if (!document.createElement("canvas").getContext("2d")) return;
-  } catch {
-    return;
-  }
-  void celebrate(kind);
-}
 
 const cap = (s: string) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
 
@@ -145,7 +135,7 @@ function StepHead({ n, step, id }: { n: number; step: Step; id: string }) {
       </span>
       <div className="flex min-w-0 flex-1 flex-col gap-2">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 id={id} className="m-0 font-display text-[32px] leading-none">
+          <h2 id={id} className="m-0 title-2">
             {step.title}
           </h2>
           {pill}
@@ -210,12 +200,12 @@ function TotalsRow({ now, before }: { now: Totals; before: Totals | null }) {
         <div
           key={c.label}
           className={cn(
-            "flex min-w-0 flex-col gap-1 overflow-x-clip rounded-[18px] border p-4",
+            "flex min-w-0 flex-col gap-1 overflow-x-clip rounded-xl border p-4",
             c.tint,
           )}
         >
           <dt className="text-[13px] text-muted-foreground">{c.label}</dt>
-          <dd className={cn("m-0 font-display text-[26px] leading-none", c.ink)}>
+          <dd className={cn("m-0 title-2", c.ink)}>
             {c.value}
           </dd>
           {c.was !== null && (
@@ -305,7 +295,7 @@ function BalancesStep({ status, n }: { status: CheckinStatus; n: number }) {
                   </span>
                 </span>
                 <span className="flex shrink-0 flex-col items-end gap-1 text-right">
-                  <span className="font-display text-[26px] leading-none">
+                  <span className="title-2">
                     {rupees(e.estimate_paise)}
                   </span>
                   <span className="text-[13px] text-muted-foreground">
@@ -380,7 +370,7 @@ function QuarterStep({ status, n }: { status: CheckinStatus; n: number }) {
   if (report.isLoading) {
     body = (
       <div
-        className="h-48 animate-pulse rounded-[18px] bg-muted/40"
+        className="h-48 animate-pulse rounded-xl bg-muted/40"
         aria-label="Loading your quarter"
       />
     );
@@ -456,7 +446,7 @@ function QuarterStep({ status, n }: { status: CheckinStatus; n: number }) {
         )}
 
         <div className="grid gap-8 md:grid-cols-2">
-          <div className="flex flex-col gap-3 rounded-[22px] border border-mint/30 bg-mint/8 p-5">
+          <div className="flex flex-col gap-3 rounded-xl border border-mint/30 bg-mint/8 p-5">
             <h3 className="m-0 flex items-center gap-2 text-[15px] font-semibold text-good">
               <PartyPopper className="h-4 w-4" aria-hidden />
               Wins
@@ -480,7 +470,7 @@ function QuarterStep({ status, n }: { status: CheckinStatus; n: number }) {
               </p>
             )}
           </div>
-          <div className="flex flex-col gap-3 rounded-[22px] border border-coral/30 bg-coral/8 p-5">
+          <div className="flex flex-col gap-3 rounded-xl border border-coral/30 bg-coral/8 p-5">
             <h3 className="m-0 flex items-center gap-2 text-[15px] font-semibold text-over">
               <Eye className="h-4 w-4" aria-hidden />
               Watch
@@ -596,7 +586,7 @@ function History() {
     <section aria-labelledby="checkin-history-title" className={SECTION}>
       <h2
         id="checkin-history-title"
-        className="brand-text m-0 font-display text-[32px] leading-none"
+        className="brand-text m-0 title-2"
       >
         Past check-ins
       </h2>
@@ -683,7 +673,7 @@ export default function CheckInPage() {
         qc.setQueryData(checkinKey, next);
         void qc.invalidateQueries({ queryKey: checkinHistoryKey });
         void qc.invalidateQueries({ queryKey: checkinReportKey });
-        cheer("shower");
+        success();
         toast.success(
           `Check-in saved. Next one ${formatDay(next.next_due_on)}.`,
         );
@@ -709,7 +699,7 @@ export default function CheckInPage() {
 
         {status.isLoading && (
           <div
-            className="h-64 animate-pulse rounded-[28px] bg-gradient-to-br from-sky/15 via-grape/10 to-mint/15"
+            className="h-64 animate-pulse rounded-2xl "
             aria-label="Loading your check-in"
           />
         )}
@@ -724,7 +714,7 @@ export default function CheckInPage() {
         {s && (
           <>
             {saved && (
-              <p className="m-0 flex items-center gap-3 rounded-[18px] border border-mint/30 px-5 py-4 text-sm tone-good">
+              <p className="m-0 flex items-center gap-3 rounded-xl border border-mint/30 px-5 py-4 text-sm tone-good">
                 <PartyPopper className="h-5 w-5 shrink-0" aria-hidden />
                 <span>
                   This check-in is saved. Next one {formatDay(s.next_due_on)}.
@@ -745,21 +735,16 @@ export default function CheckInPage() {
                   Finishing saves this quarter&apos;s report and sets the next
                   check-in.
                 </p>
-                <Magnet
-                  padding={40}
-                  magnetStrength={4}
-                  disabled={finish.isPending}
-                  wrapperClassName="self-start sm:self-auto"
-                >
+                <div className="self-start sm:self-auto">
                   <Button
                     onClick={onFinish}
                     disabled={finish.isPending}
-                    className="h-12 px-7 text-base shadow-[0_12px_30px_-12px_hsl(var(--brand)/0.8)]"
+                    size="lg"
                   >
                     <PartyPopper className="mr-2 h-4 w-4" aria-hidden />
                     {finish.isPending ? "Saving..." : "Finish check-in"}
                   </Button>
-                </Magnet>
+                </div>
               </footer>
             )}
           </>

@@ -13,7 +13,7 @@ import {
   suggestCategory,
   topCategories,
 } from "@/utils/spending";
-import { celebrate, tick } from "@/utils/motion";
+import { success, tick } from "@/utils/motion";
 import { categoryColor } from "@/utils/categoryColors";
 
 /** How far a card has to travel before letting go counts as a decision. */
@@ -144,7 +144,7 @@ export function SwipeSorter({ queue, all, onCategorise, onClose }: Props) {
   useEffect(() => {
     if (!current && sorted > 0 && !celebrated.current) {
       celebrated.current = true;
-      void celebrate("shower");
+      success();
     }
   }, [current, sorted]);
 
@@ -189,12 +189,12 @@ export function SwipeSorter({ queue, all, onCategorise, onClose }: Props) {
     return (
       <section
         aria-label="Sort transactions"
-        className="glass space-y-3 rounded-[28px] p-6 text-center"
+        className="glass space-y-3 rounded-2xl p-6 text-center"
       >
-        <div className="sorter-pop mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-gradient-to-br from-mint via-teal to-sky text-background shadow-[0_12px_30px_-12px_hsl(var(--c-mint))]">
+        <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-mint text-background">
           <Check className="h-8 w-8" strokeWidth={3} aria-hidden />
         </div>
-        <h3 className="font-display brand-text text-[28px] leading-none">
+        <h3 className="title-2">
           {sorted > 0 ? "All sorted!" : "Nothing to sort"}
         </h3>
         <p className="m-0 text-sm text-muted-foreground">
@@ -212,11 +212,11 @@ export function SwipeSorter({ queue, all, onCategorise, onClose }: Props) {
   return (
     <section
       aria-label="Sort transactions"
-      className="glass space-y-4 rounded-[28px] p-4 md:p-6"
+      className="glass space-y-4 rounded-2xl p-4 md:p-6"
     >
       <div className="flex items-center justify-between gap-3">
         <div>
-          <h3 className="font-display brand-text text-[26px] leading-none">
+          <h3 className="title-2">
             Sort one by one
           </h3>
           <p
@@ -252,7 +252,7 @@ export function SwipeSorter({ queue, all, onCategorise, onClose }: Props) {
         {upNext && (
           <div
             aria-hidden
-            className="absolute inset-x-3 top-3 h-full rounded-[22px] border border-brand/25 bg-brand-tint opacity-80 [transform:scale(.96)_rotate(2deg)]"
+            className="absolute inset-x-3 top-3 h-full rounded-xl border border-brand/25 bg-brand-tint opacity-80 [transform:scale(.96)_rotate(2deg)]"
           />
         )}
         <div
@@ -269,7 +269,7 @@ export function SwipeSorter({ queue, all, onCategorise, onClose }: Props) {
             setDx(0);
           }}
           className={cn(
-            "absolute inset-0 flex touch-pan-y flex-col justify-between rounded-[22px] border border-border bg-card p-5 outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            "absolute inset-0 flex touch-pan-y flex-col justify-between glass rounded-2xl p-5 outline-none focus-visible:ring-2 focus-visible:ring-ring",
             dragging ? "cursor-grabbing" : "cursor-grab",
             !dragging && "transition-transform duration-200 ease-out",
           )}
@@ -277,7 +277,7 @@ export function SwipeSorter({ queue, all, onCategorise, onClose }: Props) {
             transform: `translateX(${position}px) rotate(${tilt}deg)`,
             opacity: leaving ? 0 : 1,
             // The card blushes with the category colour as it heads right.
-            backgroundImage: `linear-gradient(135deg, ${categoryColor(stampCat, 0.06 + rightStrength * 0.22)}, transparent 70%)`,
+            backgroundColor: categoryColor(stampCat, rightStrength * 0.16),
             borderColor: categoryColor(stampCat, 0.25 + rightStrength * 0.5),
           }}
         >
@@ -341,7 +341,7 @@ export function SwipeSorter({ queue, all, onCategorise, onClose }: Props) {
             type="button"
             onClick={() => choose(c)}
             className={cn(
-              "inline-flex min-h-11 items-center gap-2 rounded-full border px-4 text-sm transition-[transform,background-color] hover:-translate-y-0.5 active:scale-95",
+              "inline-flex min-h-11 items-center gap-2 rounded-full border px-4 text-sm transition-[transform,background-color] active:scale-95",
               c === suggestion ? "font-semibold" : "hover:bg-[hsl(var(--chip))]",
             )}
             style={{

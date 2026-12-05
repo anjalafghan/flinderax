@@ -31,11 +31,11 @@ export class ErrorBoundary extends Component<Props, State> {
         <div className="flex h-screen flex-col items-center justify-center bg-background p-6 text-center text-foreground">
           <span
             aria-hidden
-            className="mb-5 flex h-16 w-16 items-center justify-center rounded-full bg-party-gradient text-background shadow-[0_12px_30px_-12px_hsl(var(--c-coral)/0.8)]"
+            className="mb-5 flex h-16 w-16 items-center justify-center rounded-full bg-party-gradient text-background"
           >
             <LifeBuoy className="h-8 w-8" strokeWidth={1.8} />
           </span>
-          <h2 className="brand-text mb-4 text-2xl font-bold">
+          <h2 className="title-2 mb-4">
             Something went wrong
           </h2>
           <p className="mb-6 max-w-md text-muted-foreground">

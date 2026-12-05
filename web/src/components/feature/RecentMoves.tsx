@@ -21,10 +21,10 @@ export function RecentMoves() {
   if (!data || data.length === 0) return null;
   return (
     <section aria-label="Recent moves" className="space-y-4">
-      <h2 className="font-display brand-text text-[32px] leading-none tracking-tight">
+      <h2 className="title-2">
         What you've recorded
       </h2>
-      <ul className="ledger glass rounded-[28px] px-5 py-2 md:px-6">
+      <ul className="ledger glass rounded-2xl px-5 py-2 md:px-6">
         {(all ? data : data.slice(0, 8)).map((m) => (
           <li key={m.move_id} className="ledger-row text-sm">
             <div className="min-w-0">

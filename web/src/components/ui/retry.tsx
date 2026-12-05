@@ -11,18 +11,13 @@ export function Retry({
   onRetry: () => void;
 }) {
   return (
-    <div className="flex flex-col items-center gap-3 rounded-[28px] border border-dashed border-sun/50 bg-gradient-to-br from-sun/10 via-coral/5 to-transparent px-6 py-8 text-center text-sm text-muted-foreground">
-      <span
-        aria-hidden
-        className="flex h-11 w-11 items-center justify-center rounded-full bg-sun/20 text-[hsl(var(--foreground))] dark:text-sun"
-      >
-        <CloudOff className="h-5 w-5" strokeWidth={1.8} />
-      </span>
+    <div className="flex flex-col items-center gap-2 px-6 py-10 text-center text-[15px] text-muted-foreground">
+      <CloudOff className="h-10 w-10 text-muted-foreground/60" strokeWidth={1.5} aria-hidden />
       <p className="m-0">
         {message}{" "}
         <Button
           variant="link"
-          className="h-auto p-0 font-semibold text-brand-ink"
+          className="h-auto p-0 font-semibold"
           onClick={onRetry}
         >
           Try again

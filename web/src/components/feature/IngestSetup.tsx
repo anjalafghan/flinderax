@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Check, Copy } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/toast";
 
 import { ingestApi } from "@/services/api";
 import { keys, useIngestKey, usePlannerMutation } from "@/hooks/usePlanner";
@@ -91,11 +91,11 @@ export function IngestSetup() {
     : null;
 
   return (
-    <details className="group glass rounded-[28px] p-4 md:p-6">
+    <details className="group glass rounded-2xl p-4 md:p-6">
       <summary className="cursor-pointer list-none">
         <div className="flex items-center justify-between gap-3">
           <div className="min-w-0">
-            <h2 className="font-display brand-text text-[26px] leading-none tracking-tight sm:text-[32px]">
+            <h2 className="title-2">
               Automatic import setup
             </h2>
             <p className="mt-1.5 max-w-prose text-sm text-muted-foreground sm:mt-0">

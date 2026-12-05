@@ -22,9 +22,9 @@ import { Card, CardContent } from "@/components/ui/card";
 import { categoryLabel, monthTitle } from "@/utils/spending";
 import { formatINR, formatPercent } from "@/utils/money";
 import { cn } from "@/utils/cn";
-import { celebrate } from "@/utils/motion";
+import { success } from "@/utils/motion";
 import { useSection } from "@/theme/useSection";
-import SloshGauge from "@/components/bits/SloshGauge";
+import { Ring } from "@/components/ui/ring";
 import { PercentOdometer, RupeeOdometer } from "@/components/feature/Odometer";
 import {
   lastCompleteMonth,
@@ -37,30 +37,12 @@ type Accent = "sky" | "mint" | "coral" | "rose" | "grape" | "sun";
 
 // Each tile wears the colour of what it measures: savings mint, net worth sky, dates rose.
 const ACCENT: Record<Accent, { card: string; bubble: string }> = {
-  sky: {
-    card: "border-sky/30 bg-gradient-to-br from-sky/12 via-card to-card",
-    bubble: "bg-sky/18 text-sky",
-  },
-  mint: {
-    card: "border-mint/30 bg-gradient-to-br from-mint/12 via-card to-card",
-    bubble: "bg-mint/18 text-mint",
-  },
-  coral: {
-    card: "border-coral/35 bg-gradient-to-br from-coral/14 via-card to-card",
-    bubble: "bg-coral/18 text-coral",
-  },
-  rose: {
-    card: "border-rose/30 bg-gradient-to-br from-rose/12 via-card to-card",
-    bubble: "bg-rose/18 text-rose",
-  },
-  grape: {
-    card: "border-grape/30 bg-gradient-to-br from-grape/12 via-card to-card",
-    bubble: "bg-grape/18 text-grape",
-  },
-  sun: {
-    card: "border-sun/35 bg-gradient-to-br from-sun/14 via-card to-card",
-    bubble: "bg-sun/20 text-[hsl(var(--foreground))] dark:text-sun",
-  },
+  sky: { card: "", bubble: "bg-sky text-white" },
+  mint: { card: "", bubble: "bg-mint text-white" },
+  coral: { card: "", bubble: "bg-coral text-white" },
+  rose: { card: "", bubble: "bg-rose text-white" },
+  grape: { card: "", bubble: "bg-grape text-white" },
+  sun: { card: "", bubble: "bg-sun text-white" },
 };
 
 // Bars for the top categories, one party colour each.
@@ -83,7 +65,7 @@ function Tile({
   return (
     <Card
       className={cn(
-        "min-w-0 transition-transform duration-300 hover:-translate-y-0.5",
+        "min-w-0",
         a.card,
         className,
       )}
@@ -93,13 +75,13 @@ function Tile({
           <span
             aria-hidden
             className={cn(
-              "flex h-8 w-8 shrink-0 items-center justify-center rounded-full",
+              "flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-[7px]",
               a.bubble,
             )}
           >
-            <Icon className="h-4 w-4" strokeWidth={1.8} />
+            <Icon className="h-[15px] w-[15px]" strokeWidth={2.2} />
           </span>
-          <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+          <p className="text-[15px] font-medium">
             {title}
           </p>
         </div>
@@ -136,7 +118,7 @@ function SpentTile({ review }: { review: MonthReview }) {
         <div className="min-w-0 space-y-2">
           <p
             className={cn(
-              "text-2xl font-bold tabular-nums",
+              "font-rounded text-[28px] font-semibold tabular-nums",
               over ? "text-over" : "text-good",
             )}
           >
@@ -153,17 +135,7 @@ function SpentTile({ review }: { review: MonthReview }) {
               : `of ${formatINR(review.allowance_paise)} allowance`}
           </p>
         </div>
-        <SloshGauge
-          value={Math.round(pct)}
-          ariaLabel="Spent against allowance"
-          liquidColor={liquid}
-          glassColor={dark ? "#1f2937" : "#eef6f3"}
-          width={56}
-          height={84}
-          radius={16}
-          ticks={4}
-          className={dark ? "text-background" : "text-slate-800"}
-        />
+        <Ring value={Math.round(pct)} size={56} label="Spent against allowance" color={liquid} />
       </div>
     </Tile>
   );
@@ -179,7 +151,7 @@ function SavingsTile({ review }: { review: MonthReview }) {
     >
       <p
         className={cn(
-          "text-2xl font-bold tabular-nums",
+          "font-rounded text-[28px] font-semibold tabular-nums",
           bps === null ? "" : bps < 0 ? "text-over" : "text-good",
         )}
       >
@@ -214,7 +186,7 @@ function NetWorthTile({ review }: { review: MonthReview }) {
       icon={change !== null && change < 0 ? TrendingDown : TrendingUp}
       accent={change !== null && change < 0 ? "coral" : "sky"}
     >
-      <p className={cn("text-2xl font-bold tabular-nums", tone)}>
+      <p className={cn("font-rounded text-[28px] font-semibold tabular-nums", tone)}>
         {change === null ? "—" : signedINR(change)}
       </p>
       <p className="text-xs text-muted-foreground">
@@ -232,7 +204,7 @@ function DatesTile({ review }: { review: MonthReview }) {
         <p className="text-sm text-muted-foreground">No date spending</p>
       ) : (
         <>
-          <p className="text-2xl font-bold tabular-nums">
+          <p className="font-rounded text-[28px] font-semibold tabular-nums">
             <Rupees paise={d.spent_paise} />
             {d.budget_paise !== null && (
               <span className="text-sm font-normal text-muted-foreground">
@@ -300,7 +272,6 @@ function TopCategoriesTile({ review }: { review: MonthReview }) {
   );
 }
 
-const SENTENCE_COLORS = ["sky", "grape", "mint", "sun", "rose"];
 
 /** A good month: came in under the allowance and kept some of the income. */
 const goodMonth = (r: MonthReview) =>
@@ -309,17 +280,8 @@ const goodMonth = (r: MonthReview) =>
   r.savings_rate_bps !== null &&
   r.savings_rate_bps > 0;
 
-/** Confetti needs a 2D canvas; skip it where there is none (tests, old browsers). */
-function cheer(kind: "burst" | "shower") {
-  try {
-    if (!document.createElement("canvas").getContext("2d")) return;
-  } catch {
-    return;
-  }
-  void celebrate(kind);
-}
 
-// Months already cheered this visit, so flipping back and forth does not rain confetti every time.
+// Months already cheered this visit, so flipping back and forth does not buzz every time.
 const cheered = new Set<string>();
 
 function Verdict({ review }: { review: MonthReview }) {
@@ -328,7 +290,7 @@ function Verdict({ review }: { review: MonthReview }) {
   useEffect(() => {
     if (!good || cheered.has(review.month)) return;
     cheered.add(review.month);
-    cheer("burst");
+    success();
   }, [good, review.month]);
   if (good)
     return (
@@ -362,11 +324,11 @@ export function MonthClosePanel() {
   return (
     <section
       aria-label="Month close"
-      className="stack glass rounded-[28px] p-6 md:p-8"
+      className="stack glass rounded-2xl p-5 md:p-6"
     >
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="space-y-2">
-          <h2 className="brand-text font-display text-[32px] leading-none">
+          <h2 className="brand-text title-2">
             Month close
           </h2>
           <p className="text-sm text-muted-foreground">
@@ -384,7 +346,7 @@ export function MonthClosePanel() {
           >
             <ChevronLeft className="h-4 w-4" aria-hidden />
           </Button>
-          <p className="pill pill-sky min-w-[7.5rem] justify-center px-3 py-1 text-center text-sm font-semibold">
+          <p className="min-w-[8rem] text-center text-[15px] font-semibold">
             {monthTitle(month)}
           </p>
           <Button
@@ -418,19 +380,13 @@ export function MonthClosePanel() {
         <>
           <Verdict review={review} />
           {review.sentences.length > 0 && (
-            <ul className="space-y-3">
+            <div className="max-w-[60ch] space-y-2">
               {review.sentences.map((s, i) => (
-                <li
-                  key={i}
-                  className="border-l-4 pl-4 text-lg leading-relaxed sm:text-xl"
-                  style={{
-                    borderColor: `hsl(var(--c-${SENTENCE_COLORS[i % SENTENCE_COLORS.length]}))`,
-                  }}
-                >
+                <p key={i} className="m-0 text-[17px] leading-[25px]">
                   {s}
-                </li>
+                </p>
               ))}
-            </ul>
+            </div>
           )}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <SpentTile review={review} />

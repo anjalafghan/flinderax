@@ -2,12 +2,10 @@
 // handwritten note for "nothing fits". Pure rendering: JarPage owns the requests and the motion.
 import { useEffect, useState, type CSSProperties } from "react";
 import { Link } from "react-router-dom";
-import { animated, type SpringValue } from "@react-spring/web";
 import type { ActivityView, PickCard } from "./api";
 import DayPlanView, { Route } from "./DayPlanView";
 import { PUT_BACK_REASONS, type PutBackReason } from "./form";
 import { FOLLOW, YES } from "./swipe";
-import { pose } from "./motion";
 import { SceneArt } from "../keepsakes/Scene";
 import { sceneFor } from "../keepsakes/scene-find";
 
@@ -61,40 +59,19 @@ const NOPE = [
   "M6.2 17.8 17.8 6.2",
 ];
 
-/** The two stamps that say what letting go of a swipe will do, bound to the slip's own spring. */
-function Hints({
-  x,
-  yes,
-  back,
-}: {
-  x: SpringValue<number>;
-  yes: boolean;
-  back: boolean;
-}) {
+/**
+ * The two stamps that say what letting go of a swipe will do. They follow the slip's own spring:
+ * paint() (motion.ts) puts its offset in --swipe-x and motion.css fades each stamp in with it.
+ */
+function Hints({ yes, back }: { yes: boolean; back: boolean }) {
   return (
-    <span className="m-hints" aria-hidden="true">
-      {yes && (
-        <animated.span
-          className="m-hint m-hint-yes"
-          style={{
-            opacity: x.to([20 * FOLLOW, YES * FOLLOW], [0, 1], "clamp"),
-            scale: x.to([20 * FOLLOW, YES * FOLLOW], [0.7, 1], "clamp"),
-          }}
-        >
-          it's a date
-        </animated.span>
-      )}
-      {back && (
-        <animated.span
-          className="m-hint m-hint-back"
-          style={{
-            opacity: x.to([-YES * FOLLOW, -20 * FOLLOW], [1, 0], "clamp"),
-            scale: x.to([-YES * FOLLOW, -20 * FOLLOW], [1, 0.7], "clamp"),
-          }}
-        >
-          put it back
-        </animated.span>
-      )}
+    <span
+      className="m-hints"
+      aria-hidden="true"
+      style={{ "--hint-from": 20 * FOLLOW, "--hint-to": YES * FOLLOW } as CSSProperties}
+    >
+      {yes && <span className="m-hint m-hint-yes">it's a date</span>}
+      {back && <span className="m-hint m-hint-back">put it back</span>}
     </span>
   );
 }
@@ -646,7 +623,7 @@ export function SlipView({
       )}
       {arriving && !done && <div className="slip-cover" />}
       {el && !done && !arriving && (canYes || canBack) && (
-        <Hints x={pose(el).springs.x} yes={canYes} back={canBack} />
+        <Hints yes={canYes} back={canBack} />
       )}
     </article>
   );

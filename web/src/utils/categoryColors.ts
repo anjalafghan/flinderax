@@ -68,7 +68,7 @@ export function categoryColor(id: string, alpha = 1): string {
   return partyColor(categoryParty(id), alpha);
 }
 
-/** Hex versions for canvas-style bits (SloshGauge) that can't read CSS variables. */
+/** Hex versions for drawings that need a literal colour. */
 export const PARTY_HEX: Record<PartyColor, string> = {
   sun: "#8a8073",
   coral: "#8a8073",

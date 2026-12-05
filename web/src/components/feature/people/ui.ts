@@ -1,8 +1,8 @@
 // Shared look for the people screens. Plain constants and helpers only, so the component files stay component-only.
 
 export const PANEL =
-  "glass flex flex-col gap-6 rounded-[28px] px-6 py-8 sm:px-12 sm:py-10";
-export const SECTION_TITLE = "m-0 font-display text-[32px] leading-none";
+  "glass flex flex-col gap-6 rounded-2xl p-5 md:p-6";
+export const SECTION_TITLE = "m-0 title-2";
 export const NOTE = "m-0 text-sm text-muted-foreground";
 export const PILL =
   "inline-flex min-h-7 shrink-0 items-center whitespace-nowrap rounded-full px-3 text-[13px] font-semibold";

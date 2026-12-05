@@ -1,53 +1,21 @@
-import Counter from "@/components/bits/Counter";
-import { cn } from "@/utils/cn";
+import { RollingNumber } from "@/components/ui/rolling";
 
-/**
- * Whole rupees that roll in like an odometer. Screen readers (and tests) read `text`, the amount
- * formatted as everywhere else; the rolling digits are hidden from them. Negative amounts stay plain.
- */
-export function RupeeOdometer({
-  paise,
-  text,
-  className,
-}: {
-  paise: number;
-  text: string;
-  className?: string;
-}) {
+/** Whole rupees that roll in. Screen readers (and tests) read `text`. Negative amounts stay plain. */
+export function RupeeOdometer({ paise, text, className }: { paise: number; text: string; className?: string }) {
   const r = Math.round(paise / 100);
-  if (r < 0) return <span className={className}>{text}</span>;
   return (
-    <span className={cn("inline-flex items-baseline", className)}>
-      <span className="sr-only">{text}</span>
-      <span aria-hidden className="inline-flex items-baseline">
-        ₹
-        <Counter
-          value={r}
-          locale="en-IN"
-          format={{ maximumFractionDigits: 0 }}
-          fontSize="1em"
-        />
-      </span>
-    </span>
+    <RollingNumber
+      value={r}
+      text={text}
+      format={(n) => `₹${Math.round(n).toLocaleString("en-IN")}`}
+      className={className}
+    />
   );
 }
 
 /** A small whole number that rolls in, with its real text for screen readers. */
-export function CountOdometer({
-  value,
-  className,
-}: {
-  value: number;
-  className?: string;
-}) {
-  return (
-    <span className={cn("inline-flex items-baseline", className)}>
-      <span className="sr-only">{value}</span>
-      <span aria-hidden className="inline-flex items-baseline">
-        <Counter value={Math.max(0, value)} fontSize="1em" />
-      </span>
-    </span>
-  );
+export function CountOdometer({ value, className }: { value: number; className?: string }) {
+  return <RollingNumber value={value} text={String(value)} format={(n) => String(Math.round(n))} className={className} />;
 }
 
 /** A progress ring: `pct` from 0 to 100, in one party colour. Decorative; say the number in text beside it. */

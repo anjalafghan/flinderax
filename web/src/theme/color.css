@@ -1,32 +1,49 @@
-/* ---- Colour aliases over the ink-wash palette (index.css): ink on oat paper with one sage accent.
-   Components say what a colour is for (--brand, the party names); brand is sage, its third stop wheat,
-   party colours are the quiet soft ink, tints are the chip. ---- */
+/* ---- Colour aliases (index.css holds the values). Components say what a colour is for:
+   --brand is the one tint; the party names are Apple's system colours, kept for categories,
+   people and charts where colour tells things apart. ---- */
 
 :root {
-  --brand: var(--sage);
-  --brand-2: var(--sage);
+  --brand: var(--tint);
+  --brand-2: var(--tint);
   --brand-3: var(--wheat);
-  --brand-tint: var(--chip);
-  --brand-tint-2: var(--chip);
-  --brand-ink: var(--foreground);
-  --brand-fg: var(--background);
+  --brand-tint: var(--good-tint);
+  --brand-tint-2: var(--fill);
+  --brand-ink: var(--tint);
+  --brand-fg: var(--primary-foreground);
 
-  --c-sun: var(--soft);
-  --c-coral: var(--soft);
-  --c-mint: var(--soft);
-  --c-sky: var(--soft);
-  --c-grape: var(--soft);
-  --c-rose: var(--soft);
-  --c-teal: var(--soft);
-  --c-berry: var(--soft);
+  --c-sun: var(--sys-yellow);
+  --c-coral: var(--sys-orange);
+  --c-mint: var(--sys-green);
+  --c-sky: var(--sys-blue);
+  --c-grape: var(--sys-purple);
+  --c-rose: var(--sys-pink);
+  --c-teal: var(--sys-teal);
+  --c-berry: var(--sys-indigo);
 }
 
 @layer components {
-  .brand-text { color: hsl(var(--foreground)); }
+  .brand-text {
+    color: inherit;
+  }
 
-  .pill { @apply inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium; color: hsl(var(--muted-foreground)); background: hsl(var(--chip)); }
-  .pill-sun, .pill-coral, .pill-mint, .pill-sky, .pill-grape, .pill-rose { color: hsl(var(--muted-foreground)); background: hsl(var(--chip)); }
+  .pill {
+    @apply inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[13px] font-medium;
+    color: hsl(var(--muted-foreground));
+    background: hsl(var(--fill));
+  }
+  .pill-sun { color: hsl(var(--c-sun)); background: hsl(var(--c-sun) / 0.12); }
+  .pill-coral { color: hsl(var(--c-coral)); background: hsl(var(--c-coral) / 0.12); }
+  .pill-mint { color: hsl(var(--c-mint)); background: hsl(var(--c-mint) / 0.12); }
+  .pill-sky { color: hsl(var(--c-sky)); background: hsl(var(--c-sky) / 0.12); }
+  .pill-grape { color: hsl(var(--c-grape)); background: hsl(var(--c-grape) / 0.12); }
+  .pill-rose { color: hsl(var(--c-rose)); background: hsl(var(--c-rose) / 0.12); }
 
-  .bg-brand-gradient { background: hsl(var(--primary)); color: hsl(var(--primary-foreground)); }
-  .bg-party-gradient { background: hsl(var(--foreground)); }
+  /* Old gradient helpers now draw flat: the tint, or plain label colour. */
+  .bg-brand-gradient {
+    background: hsl(var(--tint));
+    color: hsl(var(--primary-foreground));
+  }
+  .bg-party-gradient {
+    background: hsl(var(--tint));
+  }
 }

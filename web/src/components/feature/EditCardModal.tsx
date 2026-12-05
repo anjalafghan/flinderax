@@ -1,6 +1,6 @@
 import { useState, useCallback, useMemo } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/toast";
 import { X } from "lucide-react";
 
 import api from "@/services/api";
@@ -268,7 +268,7 @@ export function EditCardModal({
               </Select>
             </div>
 
-            <div className="glass rounded-[28px] p-6 col-span-full">
+            <div className="glass rounded-2xl p-6 col-span-full">
               <Label className="mb-2 text-sm font-medium">Preview</Label>
               <CreditCard
                 id="preview"

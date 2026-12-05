@@ -1,7 +1,7 @@
 import { useId, useState, type FormEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/toast";
 
 import { ConfirmationModal } from "@/components/ui/ConfirmationModal";
 import { Button } from "@/components/ui/button";
@@ -106,7 +106,7 @@ export function PersonEditForm({ person }: { person: PersonRow }) {
     >
       <h2
         id="person-edit-title"
-        className="m-0 font-display text-[32px] leading-none"
+        className="m-0 title-2"
       >
         Edit
       </h2>

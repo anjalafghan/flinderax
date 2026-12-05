@@ -12,7 +12,7 @@ import { MemoryRouter } from "react-router-dom";
 import { AuthContext } from "@/context/AuthContext";
 
 const toasts: string[] = [];
-mock.module("sonner", () => ({
+mock.module("@/components/ui/toast", () => ({
   toast: {
     success: (m: string) => toasts.push(m),
     error: () => {},

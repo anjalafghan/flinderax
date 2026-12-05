@@ -12,12 +12,12 @@ export function PlannerSummary() {
 
   if (isLoading) {
     return (
-      <Skeleton className="h-48 rounded-[28px]" label="Loading safe to spend" />
+      <Skeleton className="h-48 rounded-2xl" label="Loading safe to spend" />
     );
   }
   if (isError || !data) {
     return (
-      <div className="rounded-[28px] border border-dashed border-brand/40 bg-brand-tint p-6 text-center text-sm text-brand-ink">
+      <div className="glass rounded-2xl p-5 text-center text-[15px] text-muted-foreground">
         Couldn't load your plan.{" "}
         <Button variant="link" className="h-auto p-0" onClick={() => refetch()}>
           Try again

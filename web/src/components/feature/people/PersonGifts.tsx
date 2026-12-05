@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/toast";
 
 import { GiftForm } from "@/components/feature/people/GiftForm";
 import { errorMessage, NOTE } from "@/components/feature/people/ui";
@@ -127,7 +127,7 @@ export function PersonGifts({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2
           id="person-gifts-title"
-          className="m-0 font-display text-[32px] leading-none"
+          className="m-0 title-2"
         >
           Gifts
         </h2>
