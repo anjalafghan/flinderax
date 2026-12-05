@@ -1,7 +1,7 @@
 //! Transactions from bank alerts: the phone forwards SMS / emails to `POST /api/hook/ingest`
 //! (authenticated by a long-lived per-user key), or the user pastes one. `crate::alerts` reads
 //! the text; this file matches it to a card or account, stores it once, keeps the account balance
-//! in step when the alert carries "Avl Bal", and learns merchant categories from corrections.
+//! in step when the alert carries "Avl Bal" (and a card's dues, in `card_alert`), and learns merchant categories from corrections.
 
 use std::collections::{BTreeMap, HashSet};
 
@@ -28,6 +28,7 @@ use crate::{
     statement::{Mapping, StatementRow},
 };
 
+mod card_alert;
 mod statement;
 pub use statement::*;
 
@@ -340,6 +341,11 @@ pub async fn ingest_text(
             let name = sqlx::query_scalar!("SELECT name FROM accounts WHERE account_id = ?", acct).fetch_one(db).await?;
             balance_updated = Some(BalanceUpdated { account_name: name, balance_paise: bal });
         }
+    }
+
+    // A card alert moves the card's dues on, as the "Avl Bal" above does for an account.
+    if let Some(card) = &card_id {
+        card_alert::update_card(db, user_id, card, &alert).await;
     }
 
     crate::handlers::activity::note(db, user_id, crate::planner::activity::Kind::Txn, &txn_id, 1).await;
@@ -1145,6 +1151,92 @@ mod statement_tests {
         let snap: (String, i64, String) =
             sqlx::query_as("SELECT as_of, balance_paise, source FROM balance_snapshots WHERE account_id = 'acctB'").fetch_one(&state.db).await.unwrap();
         assert_eq!(snap, ("2026-11-08".to_string(), 850_025, "alert".to_string()));
+    }
+
+    /// Card A ends in 1234 with a typed-in snapshot: 10,000 due, 5,000 unbilled, 15,000 owed.
+    async fn card_with_snapshot(state: &AppState, credit_limit: Option<i64>) {
+        sqlx::query("UPDATE cards SET last_4_digits = '1234', credit_limit_paise = ? WHERE card_id = 'cardA'")
+            .bind(credit_limit)
+            .execute(&state.db)
+            .await
+            .unwrap();
+        for q in [
+            "INSERT INTO card_running_state (card_id, last_total_due_paise, last_delta_paise) VALUES ('cardA', 1500000, 0)",
+            "INSERT INTO card_snapshots (snapshot_id, card_id, total_due_paise, outstanding_paise, unbilled_spent_paise, unbilled_credit_paise, created_at)
+             VALUES ('typed', 'cardA', 1000000, 1500000, 500000, 0, '2026-11-01 09:00:00')",
+        ] {
+            sqlx::query(q).execute(&state.db).await.unwrap();
+        }
+    }
+
+    /// The latest card snapshot: (total due, outstanding, unbilled spent, unbilled credit).
+    async fn latest_card_snapshot(db: &sqlx::SqlitePool) -> (i64, i64, Option<i64>, Option<i64>) {
+        sqlx::query_as(
+            "SELECT total_due_paise, outstanding_paise, unbilled_spent_paise, unbilled_credit_paise FROM card_snapshots
+             WHERE card_id = 'cardA' ORDER BY created_at DESC, rowid DESC LIMIT 1",
+        )
+        .fetch_one(db)
+        .await
+        .unwrap()
+    }
+
+    async fn sms(state: &AppState, text: &str) -> IngestResult {
+        let today = time::macros::date!(2026 - 11 - 22);
+        ingest_text(&state.db, "u", text, "sms", today).await.unwrap_or_else(|e| panic!("{}", e.1))
+    }
+
+    #[tokio::test]
+    async fn card_alerts_move_the_cards_dues_on() {
+        let state = test_state().await;
+        card_with_snapshot(&state, None).await;
+
+        let spend = "INR 1,200.00 spent on HDFC Bank Card XX1234 at AMAZON on 20-11-26.";
+        assert_eq!(sms(&state, spend).await.transaction.unwrap().card_id.as_deref(), Some("cardA"));
+        assert_eq!(latest_card_snapshot(&state.db).await, (1_000_000, 1_620_000, Some(620_000), Some(0)));
+
+        // The same alert again is a duplicate and moves nothing.
+        assert_eq!(sms(&state, spend).await.status, "duplicate");
+        assert_eq!(count(&state.db, "SELECT COUNT(*) FROM card_snapshots WHERE card_id = 'cardA'").await, 2);
+
+        sms(&state, "Refund of Rs 200.00 credited to your HDFC Bank Card XX1234 from AMAZON on 21-11-26.").await;
+        assert_eq!(latest_card_snapshot(&state.db).await, (1_000_000, 1_600_000, Some(620_000), Some(20_000)));
+
+        sms(&state, "Payment of Rs 10,000.00 received towards your HDFC Bank Credit Card ending 1234 on 22-11-2026. Thank you.").await;
+        assert_eq!(latest_card_snapshot(&state.db).await, (0, 600_000, Some(620_000), Some(20_000)));
+
+        // The older card history follows too.
+        let last: i64 = sqlx::query_scalar("SELECT last_total_due_paise FROM card_running_state WHERE card_id = 'cardA'")
+            .fetch_one(&state.db)
+            .await
+            .unwrap();
+        assert_eq!(last, 600_000);
+    }
+
+    #[tokio::test]
+    async fn the_banks_available_limit_sets_what_the_card_owes() {
+        let state = test_state().await;
+        card_with_snapshot(&state, Some(10_000_000)).await;
+        // 1,00,000 limit with 83,000 left: the bank says 17,000 is owed, not Joy's 16,200.
+        sms(&state, "INR 1,200.00 spent on HDFC Bank Card XX1234 at AMAZON on 20-11-26. Avl Limit: INR 83,000.00.").await;
+        assert_eq!(latest_card_snapshot(&state.db).await, (1_000_000, 1_700_000, Some(700_000), Some(0)));
+    }
+
+    #[tokio::test]
+    async fn a_card_without_a_snapshot_only_gets_the_transaction() {
+        let state = test_state().await;
+        sqlx::query("UPDATE cards SET last_4_digits = '1234' WHERE card_id = 'cardA'").execute(&state.db).await.unwrap();
+        let r = sms(&state, "INR 1,200.00 spent on HDFC Bank Card XX1234 at AMAZON on 20-11-26.").await;
+        assert_eq!(r.status, "created");
+        assert_eq!(count(&state.db, "SELECT COUNT(*) FROM card_snapshots").await, 0);
+    }
+
+    #[tokio::test]
+    async fn an_account_alert_leaves_the_cards_alone() {
+        let state = test_state().await;
+        card_with_snapshot(&state, None).await;
+        sqlx::query("UPDATE accounts SET last_4_digits = '5678' WHERE account_id = 'acctB'").execute(&state.db).await.unwrap();
+        sms(&state, "Rs.500 debited from A/c X5678 on 20Nov26 trf to SWIGGY Refno 430512345678.").await;
+        assert_eq!(count(&state.db, "SELECT COUNT(*) FROM card_snapshots").await, 1);
     }
 
     #[tokio::test]

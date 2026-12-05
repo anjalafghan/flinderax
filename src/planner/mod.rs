@@ -17,6 +17,7 @@ pub mod analytics;
 pub mod autopost;
 pub mod bills;
 pub mod calibration;
+pub mod card_alert;
 pub mod checkin;
 pub mod coming;
 pub mod couple_goals;
