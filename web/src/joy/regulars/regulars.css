@@ -313,11 +313,7 @@
   .ns .ns-day {
     font-family: "Fraunces", var(--font-display), serif;
   }
-  @media (prefers-reduced-motion: reduce) {
-    .pc {
-      transition: none;
-    }
-  }
+  
 }
 /* ── colour pass: a ticket-counter tally and a foil sheen on the punch cards ── */
 .joy {

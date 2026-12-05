@@ -896,7 +896,7 @@
   }
 
   /* ── motion: pieces settle onto the page; a print lifts and sways under the cursor ── */
-  @media (prefers-reduced-motion: no-preference) {
+  
     .m-collage > .m-piece {
       animation: m-settle 520ms var(--ease-out) both;
       animation-delay: calc(var(--i, 0) * 70ms + 120ms);
@@ -923,12 +923,8 @@
     .m-print:hover {
       animation: m-sway 1.6s var(--ease-in-out) infinite alternate;
     }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .m-collage > .m-piece {
-      animation: m-fade 150ms linear both;
-    }
-  }
+  
+  
 
   /* phone: beside its receipt a print was squeezed to ~100px (caption one letter a line); the print
    takes the full row and the receipt drops under the keepsake, as it does for entries without one */

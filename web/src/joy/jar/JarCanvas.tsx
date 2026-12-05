@@ -306,14 +306,10 @@ export default function JarCanvas({
       attributes: true,
       attributeFilter: ["class"],
     });
-    const rm = matchMedia("(prefers-reduced-motion: reduce)");
-    const onRm = () => settle(false);
-    rm.addEventListener("change", onRm);
     return () => {
       ro.disconnect();
       mo.disconnect();
       document.removeEventListener("visibilitychange", onVisible);
-      rm.removeEventListener("change", onRm);
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 

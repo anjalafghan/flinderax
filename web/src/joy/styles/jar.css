@@ -1023,19 +1023,7 @@
       font-size: 1.9rem;
     }
   }
-  @media (prefers-reduced-motion: reduce) {
-    .fireflies circle {
-      animation: none !important;
-      opacity: 0.45;
-    }
-    .jar.is-shaking,
-    .jar.is-nudged {
-      animation: none;
-    }
-    .jar.is-open .lid {
-      transform: none;
-    }
-  }
+  
   @supports (field-sizing: content) {
     .blank input {
       width: auto;
@@ -1571,16 +1559,7 @@
       grid-column: 2;
     }
   }
-  @media (prefers-reduced-motion: reduce) {
-    .trickle {
-      animation: none;
-      stroke-dasharray: none;
-      opacity: 0.35;
-    }
-    .keepsake {
-      transition: none;
-    }
-  }
+  
   .planned-label:focus:not(:focus-visible) {
     outline: none;
   }
@@ -1881,11 +1860,7 @@
     stroke: currentColor;
     stroke-width: 1.6;
   }
-  @media (prefers-reduced-motion: reduce) {
-    .pill span {
-      transition: none;
-    }
-  }
+  
   /* ── the day-of plan: a route inked onto the stamped slip ─────────────────── */
   .plan-line {
     margin: 8px 0 0;
@@ -2144,14 +2119,7 @@
   .dayplan.is-sealed {
     border-left-color: var(--ink-soft);
   }
-  @media (prefers-reduced-motion: reduce) {
-    .dp-step {
-      animation: none;
-    }
-    .dp-check {
-      transition: none;
-    }
-  }
+  
   /* the drawn slip's day, before it's a date */
   .card-route {
     margin: 16px 0 0;

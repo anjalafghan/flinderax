@@ -6,7 +6,7 @@ import { prefersReducedMotion } from "@/utils/motion";
  * A number that rolls to its new value when it changes. The first value is shown as it is, so the
  * page never starts from zero (and tests see the real figure); only later changes animate.
  */
-export function useCountUp(target: number, ms = 700): number {
+export function useCountUp(target: number, ms = 400): number {
   const [value, setValue] = useState(target);
   const from = useRef(target);
   const raf = useRef(0);

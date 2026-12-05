@@ -56,7 +56,9 @@ describe("ComingUpCard", () => {
     ];
     view();
     expect(await screen.findByText("Rent")).toBeTruthy();
-    expect(screen.getByText("Tomorrow")).toBeTruthy();
+    // A bill due within three days gets its own warm row.
+    expect(screen.getByText("Due tomorrow")).toBeTruthy();
+    expect(screen.getByText("In 3 days")).toBeTruthy();
     expect(screen.getByText("₹25,000")).toBeTruthy();
     const link = screen.getByRole("link", { name: /Asha: birthday/ });
     expect(link.getAttribute("href")).toBe("/people/p1");

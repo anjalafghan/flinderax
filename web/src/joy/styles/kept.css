@@ -761,7 +761,7 @@
     color: var(--ink-soft);
     transform: rotate(-2deg);
   }
-  @media (prefers-reduced-motion: no-preference) {
+  
     .k-head > * {
       animation: k-fade var(--t-medium) var(--ease-out) both;
     }
@@ -786,7 +786,7 @@
     .k-heart.k-pop svg {
       animation: k-pop 380ms var(--ease-spring);
     }
-  }
+  
   .k-spark {
     position: absolute;
     left: 50%;
@@ -815,17 +815,7 @@
         );
     }
   }
-  @media (prefers-reduced-motion: reduce) {
-    .k-slip,
-    .k-head > *,
-    .k-empty-page,
-    .k-spark {
-      animation: none !important;
-    }
-    .k-spark {
-      display: none;
-    }
-  }
+  
   /* ── desktop: the scrapbook opens into a spread ──────────── */
   @media (min-width: 760px) {
     .k-head {
@@ -1555,7 +1545,7 @@
     transform: rotate(-7deg);
     pointer-events: none;
   }
-  @media (prefers-reduced-motion: no-preference) {
+  
     .k-polaroid.k-fresh img {
       animation: k-develop 1s var(--ease-out) both;
     }
@@ -1568,12 +1558,8 @@
     .k-slip.k-swapped {
       animation: none;
     }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .k-cover {
-      display: none;
-    }
-  }
+  
+  
   .k-worth {
     display: inline-block;
     margin-left: 10px;

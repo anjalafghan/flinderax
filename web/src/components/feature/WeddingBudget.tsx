@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Milestone } from "@/components/feature/Milestone";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 
@@ -50,6 +51,7 @@ function PaidGauge({ paid, planned }: { paid: number; planned: number }) {
   const pct = planned > 0 ? Math.round(Math.min(100, (paid / planned) * 100)) : 0;
   return (
     <div className="flex shrink-0 items-center gap-3 sm:flex-col sm:gap-1.5">
+      <Milestone id={planned > 0 ? "wedding:paid" : null} reached={pct >= 100} />
       <Ring value={pct} size={72} label="Share of the wedding plan paid">
         <span className="font-rounded text-[15px]">{Math.round(pct)}%</span>
       </Ring>

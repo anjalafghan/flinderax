@@ -21,10 +21,9 @@ import { errText, useBusy } from "../components/useBusy";
 import { PlanDialog } from "../components/PlanDialog";
 import { SceneArt } from "../keepsakes/Scene";
 import { sceneFor } from "../keepsakes/scene-find";
+import { prefersReducedMotion } from "@/utils/motion";
 
-const reduced = () =>
-  typeof matchMedia === "function" &&
-  matchMedia("(prefers-reduced-motion: reduce)").matches;
+const reduced = () => prefersReducedMotion();
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 interface ToastState {

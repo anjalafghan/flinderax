@@ -1,10 +1,9 @@
 // Small browser-side helpers. Every one is guarded: none of it is needed for the page to work.
 import { useEffect, useLayoutEffect, type RefObject } from "react";
 import { dealPose } from "./helpers";
+import { prefersReducedMotion } from "@/utils/motion";
 
-export const reduced = () =>
-  typeof matchMedia === "function" &&
-  matchMedia("(prefers-reduced-motion: reduce)").matches;
+export const reduced = () => prefersReducedMotion();
 
 /** A tiny buzz where the device has one (a heart, a reveal). */
 export function buzz(ms: number) {

@@ -1,10 +1,10 @@
-/** True when the person has asked their system for less motion. */
+/**
+ * Whether to hold animations still. joy always animates: its owners asked for every animation to
+ * play, whatever the system's reduce-motion setting (2026-12-06). Every motion check in the app goes
+ * through here, so honouring the setting again is a one-line change.
+ */
 export function prefersReducedMotion(): boolean {
-  return (
-    typeof window !== "undefined" &&
-    typeof window.matchMedia === "function" &&
-    window.matchMedia("(prefers-reduced-motion: reduce)").matches
-  );
+  return false;
 }
 
 /** The feel of a win: a double tap on phones that can vibrate. Nothing flies across the screen. */

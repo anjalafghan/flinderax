@@ -20,11 +20,7 @@
   .plan-dlg[open] {
     animation: plan-rise var(--t-medium) var(--ease-out);
   }
-  @media (prefers-reduced-motion: reduce) {
-    .plan-dlg[open] {
-      animation: none;
-    }
-  }
+  
   @media (min-width: 700px) {
     .plan-dlg {
       margin: auto;

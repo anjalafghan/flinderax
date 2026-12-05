@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@tanstack/react-query": "^5.108.4",
+    "canvas-confetti": "^1.9.3",
     "clsx": "^2.1.1",
     "lucide-react": "^0.563.0",
     "motion": "^15.0.1",
@@ -28,6 +29,7 @@
     "@testing-library/jest-dom": "^6.10.0",
     "@testing-library/react": "^16.3.3",
     "@types/bun": "1.4.5",
+    "@types/canvas-confetti": "^1.9.0",
     "@types/react": "^19.3.1",
     "@types/react-dom": "^19.3.0",
     "bun-plugin-tailwind": "^0.1.2",

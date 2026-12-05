@@ -252,16 +252,7 @@
     font: 600 1.3rem/1 var(--font-hand);
     color: var(--ink-soft);
   }
-  @media (prefers-reduced-motion: reduce) {
-    .env-flap,
-    .env-peek,
-    .env-seal {
-      transition: none;
-    }
-    .js .env-letter.is-out {
-      animation: none;
-    }
-  }
+  
   .ico {
     width: 18px;
     height: 18px;

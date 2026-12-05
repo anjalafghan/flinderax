@@ -1,5 +1,5 @@
 import { Clock } from "lucide-react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 
 import { RollingRupees } from "@/components/ui/rolling";
 
@@ -11,6 +11,8 @@ import { cn } from "@/utils/cn";
 import { useCountUp } from "@/hooks/useCountUp";
 import { buttonClass } from "@/components/ui/button-class";
 import { Ring } from "@/components/ui/ring";
+import { LightRays } from "@/components/ui/light-rays";
+import { PulsatingButton } from "@/components/ui/pulsating-button";
 
 /** Rupees that roll into place once; reads exactly like formatINR (with the prefix, if any). */
 export function MoneyCounter({
@@ -103,8 +105,16 @@ const RING: Record<Status, string> = {
   red: "hsl(var(--warn))",
 };
 
+/** The light falling on the number takes the pace's colour, softly. */
+const RAYS: Record<Status, string> = {
+  green: "hsl(var(--tint) / 0.6)",
+  yellow: "hsl(var(--wheat) / 0.5)",
+  red: "hsl(var(--warn) / 0.4)",
+};
+
 /** The one number: what is safe to spend from now until the next payday. */
 export function SafeToSpendHero({ summary }: { summary: DashboardSummary }) {
+  const navigate = useNavigate();
   const today = localIsoDate();
   const until = formatDay(summary.until);
   const t = TONES[summary.status];
@@ -154,8 +164,16 @@ export function SafeToSpendHero({ summary }: { summary: DashboardSummary }) {
     <section
       aria-labelledby="safe-title"
       data-status={summary.status}
-      className="glass relative flex flex-col gap-6 rounded-2xl p-5 sm:p-7"
+      className="glass relative isolate flex flex-col gap-6 overflow-hidden rounded-2xl p-5 sm:p-7"
     >
+      {/* Magic UI's rays blend with "screen", which vanishes on a light card; normal blending shows in both themes. */}
+      <LightRays
+        color={RAYS[summary.status]}
+        count={freshness === "fresh" ? 7 : 4}
+        length="120%"
+        blur={32}
+        className="-z-10 [&_*]:mix-blend-normal"
+      />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 id="safe-title" className="headline m-0">
           Safe to spend until {until}
@@ -240,9 +258,23 @@ export function SafeToSpendHero({ summary }: { summary: DashboardSummary }) {
               </span>
             )}
           </div>
-          <Link to="/money" className={buttonClass({ size: "sm" })}>
-            {freshness === "stale" ? "Update balance" : "Update"}
-          </Link>
+          {freshness === "stale" ? (
+            // The one pulsing control on Today: a guessed number is worth fixing first.
+            <PulsatingButton
+              type="button"
+              onClick={() => navigate("/money")}
+              pulseColor="hsl(var(--tint) / 0.45)"
+              duration="1.8s"
+              distance="10px"
+              className={buttonClass({ size: "sm" })}
+            >
+              Update balance
+            </PulsatingButton>
+          ) : (
+            <Link to="/money" className={buttonClass({ size: "sm" })}>
+              Update
+            </Link>
+          )}
         </div>
       )}
 

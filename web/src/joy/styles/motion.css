@@ -149,14 +149,7 @@
     background: currentColor;
     border-radius: 50%;
   }
-  @media (prefers-reduced-motion: reduce) {
-    .m-layer {
-      display: none;
-    }
-    #jar {
-      cursor: auto;
-    }
-  }
+  
   .m-filling::after {
     transition: none;
   }

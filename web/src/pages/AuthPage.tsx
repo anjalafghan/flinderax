@@ -3,7 +3,7 @@ import { useMutation } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { useState } from "react";
 import { Eye, EyeOff } from "lucide-react";
-import { motion, useReducedMotion } from "motion/react";
+import { motion } from "motion/react";
 
 import { toast } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
@@ -157,7 +157,6 @@ export default function AuthPage() {
     registerMutation.mutate();
   };
 
-  const still = useReducedMotion();
   const login_ = tab === "login";
   const busy = login_ ? loginMutation.isPending : registerMutation.isPending;
 
@@ -167,7 +166,7 @@ export default function AuthPage() {
         <ModeToggle />
       </div>
       <motion.div
-        initial={still ? false : { opacity: 0, y: 12 }}
+        initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
         className="w-full max-w-[380px]"

@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import "../styles/index.css";
 import "../styles/app.css";
 import { getEnvelope, keys } from "../api";
+import { prefersReducedMotion } from "@/utils/motion";
 
 /** The date, arriving in a sealed envelope. Public (no login) and bare (no app chrome). */
 export default function EnvelopePage() {
@@ -44,9 +45,7 @@ export default function EnvelopePage() {
     };
   }, [env]);
 
-  const still =
-    typeof matchMedia === "function" &&
-    matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const still = prefersReducedMotion();
 
   const openIt = () => {
     if (open) return;
