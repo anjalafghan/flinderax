@@ -2,6 +2,7 @@
 //! Private to each user: every query filters by `user_id`, including lookups by id, so an unknown or
 //! foreign id is a 404. No contact details are stored. Money is paise.
 
+use crate::handlers::common::unprocessable;
 use axum::{
     extract::{Path, State},
     http::StatusCode,
@@ -35,10 +36,6 @@ pub use gifts::*;
 
 
 type User = Extension<(String, String)>;
-
-fn unprocessable(msg: impl Into<String>) -> AppError {
-    AppError(StatusCode::UNPROCESSABLE_ENTITY, msg.into())
-}
 
 /// For PATCH bodies: a missing field is `None`, an explicit `null` is `Some(None)`.
 fn double_option<'de, T, D>(d: D) -> Result<Option<Option<T>>, D::Error>

@@ -48,17 +48,19 @@ function Row({ t }: { t: TransferIn }) {
   );
 }
 
-/** Money seen arriving in the reserve, and what each transfer was for (joy guesses: savings first). */
+/** Money seen arriving in the reserve that nobody has confirmed yet, and what joy guessed each was
+ * for (savings first). Picking a chip confirms it, and it drops off the card. */
 export function TransfersIn() {
   const { data } = useTransfers();
-  if (!data?.length) return null;
+  const open = data?.filter((t) => !t.confirmed) ?? [];
+  if (!open.length) return null;
   return (
     <section aria-labelledby="transfers-in-h">
       <h2 id="transfers-in-h" className="section-head">
-        Money moved to {data[0].account_name}
+        Money moved to {open[0].account_name}
       </h2>
       <ul className="glass m-0 list-none overflow-hidden rounded-2xl p-0">
-        {data.slice(0, 5).map((t) => (
+        {open.slice(0, 5).map((t) => (
           <Row key={t.txn_id} t={t} />
         ))}
       </ul>

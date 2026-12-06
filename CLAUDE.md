@@ -10,7 +10,7 @@ A private life-planning app for one household: money (Flinderax) plus the date j
 - `src/joy/db/`: all Dates SQL (`mod.rs` plus submodules).
 - `src/routes/`: route tables (which path goes to which handler).
 - `web/src/`: SPA. Dates lives in `web/src/joy/`.
-- `mcp/`: the MCP connector (TypeScript, Bun, its own `bun.lock`). It ships inside the Joy image: `src/mcp_proxy.rs` starts it as a loopback child when `JOY_MCP_ENTRY` is set and forwards `/mcp` to it. It only calls Joy's own API with the caller's scoped token.
+- `mcp/`: the MCP connector (TypeScript, Bun, its own `bun.lock`). It ships inside the Joy image: `src/mcp_proxy.rs` starts it as a loopback child on the first `/mcp` request (when `JOY_MCP_ENTRY` is set), forwards `/mcp` to it, and stops it after 10 idle minutes. It only calls Joy's own API with the caller's scoped token.
 
 ## Rules that must keep holding
 

@@ -237,6 +237,22 @@ mod tests {
     }
 
     #[test]
+    fn the_unplanned_dates_budget_is_kept_out_of_safe_to_spend() {
+        let with = compute(&input());
+        let mut i = input();
+        i.dates = None;
+        let without = compute(&i);
+        // ₹18,000 budget - ₹630 spent - ₹7,000 planned = ₹10,370 kept for dates.
+        assert_eq!(without.safe_to_spend_paise - with.safe_to_spend_paise, 1_037_000);
+        let kept = with.breakdown.iter().find(|l| l.label == "Kept for dates this month").expect("a kept line");
+        assert_eq!(kept.amount_paise, -1_037_000);
+        // A pot already spent past its budget keeps nothing back.
+        let mut i = input();
+        i.dates = Some(DatesIn { budget: 500_000, partner_covers: 0, spent: 600_000 });
+        assert!(compute(&i).breakdown.iter().all(|l| l.label != "Kept for dates this month"));
+    }
+
+    #[test]
     fn a_skipped_move_is_not_called_moved() {
         let mut i = input();
         let plan = compute(&i).budget.allocation_paise;

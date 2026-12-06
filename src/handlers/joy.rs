@@ -58,15 +58,17 @@ fn parse_date(s: &str) -> Option<Date> {
 async fn label_dates(db: &sqlx::SqlitePool, user_id: &str, payload: &JoyPayload) -> Result<u64, AppError> {
     // A date linked to the transaction that paid for it is settled: neither is guessed at again.
     let linked: Vec<String> = sqlx::query_scalar(
-        "SELECT 'date:' || h.id FROM joy_history h JOIN couples c ON c.couple_id = h.couple_id
-          WHERE (c.user_0 = ?1 OR c.user_1 = ?1) AND h.txn_id IS NOT NULL",
+        "SELECT DISTINCT 'date:' || h.id FROM joy_history h JOIN couples c ON c.couple_id = h.couple_id
+           JOIN joy_history_txns l ON l.history_id = h.id
+          WHERE c.user_0 = ?1 OR c.user_1 = ?1",
     )
     .bind(user_id)
     .fetch_all(db)
     .await?;
     let linked_txns: Vec<String> = sqlx::query_scalar(
-        "SELECT h.txn_id FROM joy_history h JOIN couples c ON c.couple_id = h.couple_id
-          WHERE (c.user_0 = ?1 OR c.user_1 = ?1) AND h.txn_id IS NOT NULL",
+        "SELECT l.txn_id FROM joy_history_txns l JOIN joy_history h ON h.id = l.history_id
+           JOIN couples c ON c.couple_id = h.couple_id
+          WHERE c.user_0 = ?1 OR c.user_1 = ?1",
     )
     .bind(user_id)
     .fetch_all(db)

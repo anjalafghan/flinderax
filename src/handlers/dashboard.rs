@@ -172,12 +172,12 @@ async fn load_planned_dates(db: &sqlx::SqlitePool, user_id: &str) -> Result<Vec<
                 CASE WHEN h.surprise = 1 AND h.revealed = 0 AND COALESCE(h.drawn_by, -1) <> ?2
                      THEN 'A surprise date' ELSE COALESCE(a.title, 'A date') END,
                 MAX(h.est_cost - COALESCE(h.from_savings, 0)
-                    - CASE WHEN h.txn_id IS NOT NULL THEN COALESCE(h.actual_cost, 0) ELSE 0 END, 0)
+                    - CASE WHEN EXISTS (SELECT 1 FROM joy_history_txns l WHERE l.history_id = h.id) THEN COALESCE(h.actual_cost, 0) ELSE 0 END, 0)
            FROM joy_history h LEFT JOIN joy_activities a ON a.id = h.activity_id
           WHERE h.couple_id = ?1 AND h.outcome = 'did_it'
-            -- A cost typed by hand is the whole cost; a linked payment (an advance, say) is part of it
+            -- A cost typed by hand is the whole cost; linked payments (an advance, say) are part of it
             -- and already counted as spent, so only the rest is still held.
-            AND (h.actual_cost IS NULL OR h.txn_id IS NOT NULL)
+            AND (h.actual_cost IS NULL OR EXISTS (SELECT 1 FROM joy_history_txns l WHERE l.history_id = h.id))
             AND h.planned_at IS NOT NULL AND h.planned_at > unixepoch() AND h.est_cost > 0",
     )
     .bind(&couple)

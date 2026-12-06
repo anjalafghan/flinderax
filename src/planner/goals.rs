@@ -48,6 +48,24 @@ pub struct GoalPlan {
     pub fixes: Vec<String>,
 }
 
+/// What the reserve account (Kotak) actually holds for the goals kept in it, next to what those
+/// goals count as saved. `savings` is the reserve's free savings: its balance less the card money,
+/// the needs before payday and the bills' set-asides it also holds.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct ReserveHolds {
+    pub account_name: String,
+    pub savings_paise: i64,
+    /// Saved towards goals kept in the reserve (or in no account in particular).
+    pub goals_saved_paise: i64,
+    /// How much less it holds than the goals count on; 0 when it is all there.
+    pub short_paise: i64,
+}
+
+pub fn reserve_holds(account_name: String, savings: i64, goals_saved: i64) -> ReserveHolds {
+    let savings = savings.max(0);
+    ReserveHolds { account_name, savings_paise: savings, goals_saved_paise: goals_saved, short_paise: (goals_saved - savings).max(0) }
+}
+
 /// Whole months from `today` to `by`, counting the current month (so a goal due this month has 1).
 pub fn months_until(today: Date, by: Date) -> i64 {
     let m = i64::from(by.year() - today.year()) * 12 + (i64::from(by.month() as u8) - i64::from(today.month() as u8));
@@ -211,5 +229,13 @@ mod tests {
     fn emergency_cover() {
         assert_eq!(months_covered_tenths(210_000, 50_000), Some(42));
         assert_eq!(months_covered_tenths(1, 0), None);
+    }
+
+    #[test]
+    fn the_reserve_shows_what_it_holds_against_what_the_goals_count() {
+        let h = reserve_holds("Kotak".into(), 3_000_000, 4_500_000);
+        assert_eq!((h.savings_paise, h.goals_saved_paise, h.short_paise), (3_000_000, 4_500_000, 1_500_000));
+        assert_eq!(reserve_holds("Kotak".into(), -10, 0).short_paise, 0);
+        assert_eq!(reserve_holds("Kotak".into(), 5_000_000, 4_500_000).short_paise, 0);
     }
 }

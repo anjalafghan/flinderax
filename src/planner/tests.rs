@@ -894,3 +894,26 @@ fn without_cards_bank_debits_alone_are_tracked() {
     assert!(s.tracked);
     assert_eq!(s.spent_paise, 500_000);
 }
+
+#[test]
+fn a_top_up_day_on_payday_is_due_that_payday_not_next_month() {
+    // Salary on the 30th; the period started 30 Sep and today is 5 Oct. A top-up day of 30 is this payday.
+    let alloc = |s: &Summary| s.actions.iter().find(|a| a.ledger.as_ref().is_some_and(|l| l.kind == "allocation")).map(|a| a.text.clone()).expect("a top-up action");
+    let mut i = fixture();
+    i.settings.allocation_day = 30;
+    let text = alloc(&compute(&i));
+    assert!(text.contains("due by 30 Sep"), "nothing free yet: {text}");
+    i.accounts[0].balance = 50_000_000; // enough in HDFC to move it
+    let text = alloc(&compute(&i));
+    assert!(text.starts_with("Now (due on payday, 30 Sep)"), "{text}");
+    // On payday itself.
+    i.today = date!(2026 - 09 - 30);
+    let text = alloc(&compute(&i));
+    assert!(text.starts_with("Today, payday: move"), "{text}");
+    // A day later in the month is still "By".
+    let mut i = fixture();
+    i.accounts[0].balance = 50_000_000;
+    i.settings.allocation_day = 10;
+    let text = alloc(&compute(&i));
+    assert!(text.starts_with("By 10 Oct: move"), "{text}");
+}

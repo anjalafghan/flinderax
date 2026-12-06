@@ -1,6 +1,5 @@
-# fly.toml for joy: the one production app, at https://joy.fly.dev (Fly app `joy`). The old app
-# `joy-jar` now only redirects to it (see deploy/redirect), so envelope links already sent on
-# WhatsApp and calendar subscriptions keep working. The database is /data/joy-app.db on the volume
+# fly.toml for joy: the one production app, at https://joy.fly.dev (Fly app `joy`). The old
+# `joy-jar` redirect app is gone (docs/adr/0001-hosting-cost.md). The database is /data/joy-app.db on the volume
 # `joy_data`; Joy's old /data/joy.db is kept next to it as the archive.
 # Secrets (PASETO_KEY, ...) are set with `fly secrets`, never here. Deploy: fly deploy --depot=false
 

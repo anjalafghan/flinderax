@@ -61,6 +61,11 @@ pub fn bad_request(msg: impl Into<String>) -> AppError {
     AppError(StatusCode::BAD_REQUEST, msg.into())
 }
 
+/// A 422: the request was understood but its values can't be used.
+pub fn unprocessable(msg: impl Into<String>) -> AppError {
+    AppError(StatusCode::UNPROCESSABLE_ENTITY, msg.into())
+}
+
 pub fn not_found(msg: impl Into<String>) -> AppError {
     AppError(StatusCode::NOT_FOUND, msg.into())
 }

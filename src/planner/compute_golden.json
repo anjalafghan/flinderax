@@ -2052,8 +2052,8 @@
             "skippable_paise": 4400000,
             "to_account_id": "kotak"
           },
-          "severity": "warn",
-          "text": "Savings top-up of ₹44,000 HDFC → KOTAK is due by 31 Oct, but nothing is free in HDFC. Skip it this month, or move money in first"
+          "severity": "urgent",
+          "text": "Savings top-up of ₹44,000 HDFC → KOTAK is due by 30 Sep, but nothing is free in HDFC. Skip it this month, or move money in first"
         },
         {
           "ledger": null,

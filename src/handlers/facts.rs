@@ -1,6 +1,7 @@
 //! `/api/people/facts`: short things to remember about a person. Private to each user: every query
 //! filters by `user_id`, so a foreign or unknown id is a 404.
 
+use crate::handlers::common::unprocessable;
 use axum::{
     extract::{Path, State},
     http::StatusCode,
@@ -30,10 +31,6 @@ pub struct Fact {
 #[derive(Serialize)]
 pub struct FactsOut {
     pub facts: Vec<Fact>,
-}
-
-fn unprocessable(msg: impl Into<String>) -> AppError {
-    AppError(StatusCode::UNPROCESSABLE_ENTITY, msg.into())
 }
 
 fn check_text(t: &str) -> Result<String, AppError> {

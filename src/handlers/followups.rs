@@ -1,6 +1,7 @@
 //! `/api/people/followups`: a small to-do per person ("ask about the surgery") with an optional due
 //! day. Private to each user: every query filters by `user_id`, so a foreign or unknown id is a 404.
 
+use crate::handlers::common::unprocessable;
 use axum::{
     extract::{Path, State},
     http::StatusCode,
@@ -28,10 +29,6 @@ const MAX_AHEAD_DAYS: i64 = 365 * 5;
 const SOON_DAYS: i64 = 7;
 /// Recently done follow-ups shown under the open ones.
 const DONE_SHOWN: i64 = 10;
-
-fn unprocessable(msg: impl Into<String>) -> AppError {
-    AppError(StatusCode::UNPROCESSABLE_ENTITY, msg.into())
-}
 
 fn double_option<'de, T, D>(d: D) -> Result<Option<Option<T>>, D::Error>
 where

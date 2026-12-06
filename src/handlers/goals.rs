@@ -53,6 +53,8 @@ pub struct GoalsOut {
     pub months_covered_tenths: Option<i64>,
     /// Shown when there's no emergency goal yet: 6 months of needs.
     pub emergency_suggested_paise: Option<i64>,
+    /// What the reserve (Kotak) actually holds for the goals kept there; none without a reserve.
+    pub reserve: Option<planner::goals::ReserveHolds>,
 }
 
 pub async fn list(State(state): State<AppState>, Extension((user_id, _)): User) -> Result<Json<GoalsOut>, AppError> {
@@ -73,6 +75,15 @@ pub async fn list(State(state): State<AppState>, Extension((user_id, _)): User) 
     .fetch_all(db)
     .await?;
     let has_emergency = rows.iter().any(|r| r.kind == "emergency");
+    let reserve_ids: Vec<&str> = input.accounts.iter().filter(|a| a.role == Role::Reserve).map(|a| a.id.as_str()).collect();
+    let in_reserve: i64 = rows
+        .iter()
+        .filter(|r| r.account_id.as_deref().is_none_or(|id| reserve_ids.contains(&id)))
+        .map(|r| r.saved)
+        .sum();
+    let reserve = summary.pots.reserve.account_name.clone().map(|name| {
+        planner::goals::reserve_holds(name, summary.pots.reserve.free_savings_paise, in_reserve)
+    });
     let meta: std::collections::HashMap<String, (String, Option<String>, i64, Option<String>)> = rows
         .iter()
         .map(|r| (r.goal_id.clone(), (r.kind.clone(), r.target_date.clone(), r.priority, r.account_id.clone())))
@@ -110,6 +121,7 @@ pub async fn list(State(state): State<AppState>, Extension((user_id, _)): User) 
         unallocated_paise: (available - used).max(0),
         months_covered_tenths: months_covered_tenths(cushion, needs),
         emergency_suggested_paise: (!has_emergency && needs > 0).then(|| needs * EMERGENCY_MONTHS),
+        reserve,
     }))
 }
 

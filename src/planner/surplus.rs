@@ -39,6 +39,13 @@ pub struct GoalAhead {
     pub by: Option<Date>,
 }
 
+/// A reward on the wishlist not claimed yet, with what it costs.
+#[derive(Debug, Clone)]
+pub struct WishIn {
+    pub name: String,
+    pub cost: i64,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct SurplusIn {
     pub today: Option<Date>,
@@ -55,6 +62,10 @@ pub struct SurplusIn {
     pub trip_planned: bool,
     /// Under the allowance in each of the last finished months, newest first.
     pub months_under: Vec<i64>,
+    /// Rewards on the wishlist not claimed yet (Rewards page).
+    pub wishlist: Vec<WishIn>,
+    /// What the reward wallet holds (the reward fund's payouts, less treats bought from it).
+    pub wallet: i64,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -159,13 +170,33 @@ pub fn suggest(i: &SurplusIn) -> Surplus {
     }
 
     if worth(left) {
-        let a = round_down(left.min(MAX_REWARD_PAISE), 10_000);
-        out.push(Suggestion {
-            kind: "reward",
-            title: format!("Keep {} as a reward", format_inr(a)),
-            amount_paise: a,
-            why: "You spent less than you planned. Something you put off, on the house.".into(),
-        });
+        // The reward is one from the wishlist when there is one the wallet can't already pay for:
+        // the cheapest, so it is reached soonest. Otherwise a reward of your choosing.
+        let wallet = i.wallet.max(0);
+        let mut wishes: Vec<&WishIn> = i.wishlist.iter().filter(|w| w.cost > wallet).collect();
+        wishes.sort_by_key(|w| (w.cost, w.name.clone()));
+        let have = if wallet > 0 { format!(" The reward wallet holds {}.", format_inr(wallet)) } else { String::new() };
+        let s = match wishes.first() {
+            Some(w) => {
+                let a = left.min(w.cost - wallet).min(MAX_REWARD_PAISE);
+                Suggestion {
+                    kind: "reward",
+                    title: format!("Put {} toward {}", format_inr(a), w.name),
+                    amount_paise: a,
+                    why: format!("You spent less than you planned. {} on your wishlist costs {}.{have}", w.name, format_inr(w.cost)),
+                }
+            }
+            None => {
+                let a = round_down(left.min(MAX_REWARD_PAISE), 10_000);
+                Suggestion {
+                    kind: "reward",
+                    title: format!("Keep {} as a reward", format_inr(a)),
+                    amount_paise: a,
+                    why: format!("You spent less than you planned. Something you put off, on the house.{have}"),
+                }
+            }
+        };
+        out.push(s);
     }
 
     let streak = i.months_under.iter().take_while(|m| **m >= MIN_SURPLUS_PAISE).count();
@@ -263,5 +294,31 @@ mod tests {
         assert_eq!(s.suggestions[0].amount_paise, 100_000, "half the leanest month, in ₹500 steps");
         i.months_under = vec![400_000, 0, 600_000];
         assert!(suggest(&i).suggestions.is_empty());
+    }
+
+    #[test]
+    fn the_reward_is_the_cheapest_wish_the_wallet_cannot_already_pay_for() {
+        let mut i = base();
+        i.idle = 5_000_000; // enough to reach the reward after a goal-less, trip-planned run
+        i.goals.clear();
+        i.bills.clear();
+        i.owed = 0;
+        i.reserve_short = 0;
+        i.trip_planned = true;
+        i.wallet = 100_000;
+        i.wishlist = vec![
+            WishIn { name: "Headphones".into(), cost: 900_000 },
+            WishIn { name: "Book".into(), cost: 50_000 }, // the wallet already covers it
+            WishIn { name: "Spa day".into(), cost: 250_000 },
+        ];
+        let s = suggest(&i);
+        let r = s.suggestions.iter().find(|x| x.kind == "reward").expect("a reward");
+        assert_eq!(r.title, "Put ₹1,500 toward Spa day");
+        assert_eq!(r.amount_paise, 150_000, "₹2,500 less the ₹1,000 in the wallet");
+        assert!(r.why.contains("wallet holds ₹1,000"), "{}", r.why);
+        // No wish left to save for: the plain reward, capped.
+        i.wishlist.clear();
+        let r = suggest(&i).suggestions.into_iter().find(|x| x.kind == "reward").expect("a reward");
+        assert_eq!(r.amount_paise, MAX_REWARD_PAISE);
     }
 }

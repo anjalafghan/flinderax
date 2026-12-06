@@ -355,6 +355,8 @@ pub struct Transfer {
     pub card_paise: i64,
     /// An "I moved" tap is linked to it (rather than joy splitting it).
     pub tapped: bool,
+    /// The person said what it was for (`POST /api/moves/purpose`); the card stops asking.
+    pub confirmed: bool,
 }
 
 #[derive(Deserialize)]
@@ -362,14 +364,15 @@ pub struct ListQuery {
     pub days: Option<i64>,
 }
 
-type TransferTuple = (String, String, String, i64, i64, i64, i64);
+type TransferTuple = (String, String, String, i64, i64, i64, i64, bool);
 
 async fn load_transfers(db: &sqlx::SqlitePool, user_id: &str, days: i64, only: Option<&str>) -> Result<Vec<Transfer>, AppError> {
     let rows: Vec<TransferTuple> = sqlx::query_as(
         "SELECT t.txn_id, t.occurred_on, a.name, t.amount_paise,
                 COALESCE(SUM(CASE WHEN m.kind = 'allocation' THEN m.amount_paise END), 0),
                 COALESCE(SUM(CASE WHEN m.kind = 'card_bill' THEN m.amount_paise END), 0),
-                COALESCE(MAX(m.source = 'tap'), 0)
+                COALESCE(MAX(m.source = 'tap'), 0),
+                t.transfer_confirmed_at IS NOT NULL
            FROM transactions t
            JOIN accounts a ON a.account_id = t.account_id
            LEFT JOIN moves m ON m.to_txn_id = t.txn_id
@@ -386,7 +389,7 @@ async fn load_transfers(db: &sqlx::SqlitePool, user_id: &str, days: i64, only: O
     .await?;
     Ok(rows
         .into_iter()
-        .map(|(txn_id, occurred_on, account_name, amount, savings, card, tapped)| Transfer {
+        .map(|(txn_id, occurred_on, account_name, amount, savings, card, tapped, confirmed)| Transfer {
             purpose: match (savings > 0, card > 0) {
                 (true, true) => "mixed",
                 (true, false) => "savings",
@@ -400,6 +403,7 @@ async fn load_transfers(db: &sqlx::SqlitePool, user_id: &str, days: i64, only: O
             savings_paise: savings,
             card_paise: card,
             tapped: tapped == 1,
+            confirmed,
         })
         .collect())
 }
@@ -488,6 +492,11 @@ pub async fn set_purpose(State(state): State<AppState>, Extension((user_id, _)):
             }
         }
     }
+    sqlx::query("UPDATE transactions SET transfer_confirmed_at = unixepoch() WHERE txn_id = ? AND user_id = ?")
+        .bind(&row.txn_id)
+        .bind(&user_id)
+        .execute(&mut *tx)
+        .await?;
     tx.commit().await?;
     let mut list = load_transfers(&state.db, &user_id, 400, Some(&row.txn_id)).await?;
     list.pop().map(Json).ok_or_else(|| bad_request("transfer not found"))
@@ -691,9 +700,11 @@ mod tests {
         let txn: String = sqlx::query_scalar("SELECT txn_id FROM transactions WHERE direction = 'credit'").fetch_one(&state.db).await.unwrap();
         let user = || Extension(("u".to_string(), "user".to_string()));
         let set = |purpose: &str| SetPurpose { txn_id: txn.clone(), purpose: purpose.into() };
+        let listed = load_transfers(&state.db, "u", 60, None).await.unwrap_or_else(|e| panic!("{}", e.1));
+        assert!(!listed[0].confirmed, "joy's own guess is not confirmed");
 
         let t = set_purpose(State(state.clone()), user(), Json(set("card"))).await.unwrap_or_else(|e| panic!("{}", e.1)).0;
-        assert_eq!((t.purpose, t.card_paise), ("card", 80_000));
+        assert_eq!((t.purpose, t.card_paise, t.confirmed), ("card", 80_000, true));
         let t = set_purpose(State(state.clone()), user(), Json(set("savings"))).await.unwrap_or_else(|e| panic!("{}", e.1)).0;
         assert_eq!((t.purpose, t.savings_paise), ("savings", 80_000));
         let t = set_purpose(State(state.clone()), user(), Json(set("none"))).await.unwrap_or_else(|e| panic!("{}", e.1)).0;

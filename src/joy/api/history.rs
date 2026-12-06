@@ -9,6 +9,7 @@
 //! the links this module hands out use the `/api/public/dates/` prefix (no bearer token) while the
 //! signature covers the `/api/dates/...` path, which is what the handlers verify.
 
+use crate::handlers::common::unprocessable;
 use std::{
     collections::HashMap,
     time::{SystemTime, UNIX_EPOCH},
@@ -58,10 +59,6 @@ fn forbidden(msg: &str) -> AppError {
 
 fn missing() -> AppError {
     AppError(StatusCode::NOT_FOUND, "That date isn't here.".into())
-}
-
-fn unprocessable(msg: &str) -> AppError {
-    AppError(StatusCode::UNPROCESSABLE_ENTITY, msg.into())
 }
 
 /// One of this couple's history rows (anyone else's is a 404).
@@ -131,7 +128,8 @@ pub struct KeptView {
     /// More photos fit on this date.
     pub can_add_photo: bool,
     /// The bank transaction that paid for this date, when you linked one (only ever your own).
-    pub linked_txn: Option<db::TxnCandidate>,
+    /// The asker's own payments linked as what this date cost (an advance and the dinner, say).
+    pub linked_txns: Vec<db::TxnCandidate>,
     /// "₹1,000": the slip's estimate.
     pub cost_est: String,
     /// "₹5,000", or empty when the real cost isn't filled in.
@@ -334,7 +332,7 @@ fn view(ctx: &Ctx, r: &HistoryRow, who: Option<usize>, rain: bool, pair_ids: Str
         photo_url: pics.first().filter(|_| !sealed).map(|p| photo_url(r, p.id, who)),
         photos: if sealed { vec![] } else { pics.iter().map(|p| KeptPhoto { id: p.id, url: photo_url(r, p.id, who) }).collect() },
         can_add_photo: !sealed && r.outcome == "did_it" && (pics.len() as i64) < db::MAX_PHOTOS_PER_DATE,
-        linked_txn: None,
+        linked_txns: Vec::new(),
         pair_ids,
         cost_est: if sealed { String::new() } else { ctx.money(r.est_cost) },
         cost_actual: r.actual_cost.filter(|_| !sealed).map(|c| ctx.money(c)).unwrap_or_default(),
@@ -491,7 +489,7 @@ pub async fn page(State(s): State<AppState>, Extension((user_id, _)): User) -> R
     for row in &done {
         let label = row.month_label();
         let mut v = view(ctx, row, who, rain, pair_ids(row, &done, &pairs), &memories, pics.get(&row.id).map_or(&[], Vec::as_slice));
-        v.linked_txn = links.iter().find(|(id, _)| *id == row.id).map(|(_, t)| t.clone());
+        v.linked_txns = links.iter().filter(|(id, _)| *id == row.id).map(|(_, t)| t.clone()).collect();
         match months.last_mut() {
             Some(m) if m.label == label => m.items.push(v),
             _ => {
@@ -766,11 +764,19 @@ pub async fn link(State(s): State<AppState>, Extension((user_id, _)): User, Path
     }
 }
 
-/// `POST /history/{id}/unlink`: take the link off (the cost stays).
-pub async fn unlink(State(s): State<AppState>, Extension((user_id, _)): User, Path(id): Path<i64>) -> Result<Json<Go>, AppError> {
+#[derive(Deserialize, Default)]
+pub struct UnlinkBody {
+    /// The one payment to take off; none takes off all of yours on the date.
+    #[serde(default)]
+    txn_id: Option<String>,
+}
+
+/// `POST /history/{id}/unlink`: take a payment off (the rest set the cost; with none left it stays).
+pub async fn unlink(State(s): State<AppState>, Extension((user_id, _)): User, Path(id): Path<i64>, body: Option<Json<UnlinkBody>>) -> Result<Json<Go>, AppError> {
     let j = joy(&s, &user_id).await?;
     open_row(&s.db, &j.couple, id, Some(j.who)).await?;
-    db::unlink_txn(&s.db, &j.couple, id).await?;
+    let b = body.map(|Json(b)| b).unwrap_or_default();
+    db::unlink_txn(&s.db, &j.couple, &user_id, id, b.txn_id.as_deref()).await?;
     Ok(go(kept_to(id)))
 }
 
@@ -897,7 +903,7 @@ pub async fn upload_photo(
         return Err(missing());
     }
     if db::photos_of(&s.db, &j.couple, id).await?.len() as i64 >= db::MAX_PHOTOS_PER_DATE {
-        return Err(unprocessable(&full_message()));
+        return Err(unprocessable(full_message()));
     }
     let mut bytes = None;
     while let Ok(Some(field)) = form.next_field().await {
@@ -922,7 +928,7 @@ pub async fn upload_photo(
     if db::add_photo(&s.db, &j.couple, id, &file).await?.is_none() {
         // Filled up by the other one of us while this one was going up.
         photos::remove_file(&path).await;
-        return Err(unprocessable(&full_message()));
+        return Err(unprocessable(full_message()));
     }
     Ok(go(kept_to(id)))
 }
