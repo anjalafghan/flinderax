@@ -18,7 +18,7 @@ use crate::{
     planner::people::day_of,
 };
 
-type User = Extension<(String, String)>;
+use crate::handlers::common::User;
 
 const MAX_TEXT_CHARS: usize = 120;
 /// Open follow-ups one user can hold, so the list can't grow without bound.
@@ -192,14 +192,7 @@ pub async fn add(
     Json(p): Json<NewFollowUp>,
 ) -> Result<Json<FollowUp>, AppError> {
     let today = today_local();
-    let owned: Option<String> = sqlx::query_scalar("SELECT person_id FROM people WHERE person_id = ? AND user_id = ?")
-        .bind(&person_id)
-        .bind(&user_id)
-        .fetch_optional(&state.db)
-        .await?;
-    if owned.is_none() {
-        return Err(not_found("Person not found"));
-    }
+    crate::handlers::people::ensure_person_owned(&state.db, &person_id, &user_id).await?;
     let text = check_text(&p.text)?;
     let due = p.due_on.as_deref().map(|d| check_due(d, today)).transpose()?;
     let open: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM followups WHERE user_id = ? AND done_on IS NULL")

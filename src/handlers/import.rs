@@ -20,9 +20,7 @@ pub struct Imported {
     pub rows: usize,
 }
 
-fn refused(msg: impl Into<String>) -> AppError {
-    AppError(StatusCode::UNPROCESSABLE_ENTITY, msg.into())
-}
+use crate::handlers::common::unprocessable as refused;
 
 /// The export key `settings` is the `user_settings` table; every other key is its table's name.
 fn table_of(key: &str) -> &str {

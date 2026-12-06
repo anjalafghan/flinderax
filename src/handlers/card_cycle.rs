@@ -21,7 +21,7 @@ use crate::{
     },
 };
 
-type User = Extension<(String, String)>;
+use crate::handlers::common::User;
 
 #[derive(Serialize)]
 pub struct StatusOk {
@@ -350,8 +350,7 @@ pub struct IdResponse {
 
 /// 'YYYY-MM' of today; the numbers a user types are true as of this month.
 fn current_month() -> String {
-    let t = today_local();
-    crate::planner::dates::month_key(t.year(), t.month() as u8)
+    crate::planner::dates::month_key_of(today_local())
 }
 
 fn validate_emi(label: &str, monthly: i64, remaining: i64, months_left: i64) -> Result<(), AppError> {

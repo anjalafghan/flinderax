@@ -136,9 +136,7 @@ pub fn deal(jobs: Vec<(String, String)>, counts: [i64; 2], drawn_by: Option<usiz
         .collect()
 }
 
-fn ymd(d: Date) -> String {
-    format!("{:04}-{:02}-{:02}", d.year(), d.month() as u8, d.day())
-}
+use crate::planner::dates::fmt_ymd as ymd;
 
 use crate::joy::names::{DAYS_SHORT as DAYS, MONTHS_SHORT as MONTHS};
 
@@ -367,8 +365,7 @@ pub async fn on_keep(
                 db::set_day_kind(db, couple, ids, slot.kind.as_str()).await?;
             }
     // Plan B shows to both of us, so a slip that's a secret surprise from either one can't be it.
-    let sealed = db::sealed_any(db, couple).await?;
-    let acts: Vec<Activity> = db::list(db, couple, false).await?.into_iter().filter(|x| !sealed.contains(&x.id)).collect();
+    let acts: Vec<Activity> = db::visible_list(db, couple, None).await?;
     let vetoed: Vec<i64> = db::vetoes(db, couple).await?.into_iter().map(|(a, _)| a).collect();
     let acts: Vec<Activity> = acts.into_iter().filter(|x| !vetoed.contains(&x.id)).collect();
     if row.plan_b.is_none() {
@@ -409,7 +406,7 @@ pub async fn task_done(
 ) -> Result<Json<Option<DayPlan>>, AppError> {
     let j = joy(&s, &user_id).await?;
     let Some(t) = db::task(&s.db, &j.couple, id).await? else {
-        return Err(AppError(StatusCode::NOT_FOUND, "That job isn't here.".into()));
+        return Err(crate::handlers::common::not_found("That job isn't here."));
     };
     if t.who as usize != j.who {
         return Err(AppError(StatusCode::FORBIDDEN, "That job is your partner's.".into()));
@@ -426,12 +423,7 @@ pub async fn swap_plan_b(
     Path(id): Path<i64>,
 ) -> Result<Json<Option<DayPlan>>, AppError> {
     let j = joy(&s, &user_id).await?;
-    let Some(row) = db::history_row(&s.db, &j.couple, id).await? else {
-        return Err(AppError(StatusCode::NOT_FOUND, "That date isn't here.".into()));
-    };
-    if sealed_for(&row, Some(j.who)) {
-        return Err(AppError(StatusCode::FORBIDDEN, "That's a surprise.".into()));
-    }
+    super::history::open_row(&s.db, &j.couple, id, Some(j.who)).await?;
     db::swap_plan_b(&s.db, &j.couple, id).await?;
     plan_of(&s, &j, id).await
 }
@@ -439,7 +431,7 @@ pub async fn swap_plan_b(
 /// The plan card on its own (null when the date has no time or the couple no schedule).
 async fn plan_of(s: &AppState, j: &super::Joy, history_id: i64) -> Result<Json<Option<DayPlan>>, AppError> {
     let Some(row) = db::history_row(&s.db, &j.couple, history_id).await? else {
-        return Err(AppError(StatusCode::NOT_FOUND, "That date isn't here.".into()));
+        return Err(crate::handlers::common::not_found("That date isn't here."));
     };
     Ok(Json(build(&s.db, &j.couple, &j.ctx, &row, Some(j.who)).await?))
 }

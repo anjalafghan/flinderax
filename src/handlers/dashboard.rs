@@ -188,7 +188,7 @@ async fn load_planned_dates(db: &sqlx::SqlitePool, user_id: &str) -> Result<Vec<
     Ok(rows
         .into_iter()
         .filter_map(|(day, label, rupees)| {
-            let date = time::Date::parse(&day, time::macros::format_description!("[year]-[month]-[day]")).ok()?;
+            let date = crate::planner::dates::parse_ymd(&day)?;
             Some(PlannedDateIn { date, label, amount: rupees })
         })
         .collect())
@@ -238,7 +238,7 @@ async fn saved_on(db: &sqlx::SqlitePool, user_id: &str, period_start: time::Date
     .bind(offset)
     .fetch_one(db)
     .await?;
-    Ok(day.and_then(|d| time::Date::parse(&d, time::macros::format_description!("[year]-[month]-[day]")).ok()))
+    Ok(day.and_then(|d| crate::planner::dates::parse_ymd(&d)))
 }
 
 #[derive(Deserialize)]
@@ -304,34 +304,14 @@ pub async fn history(
     .await?;
     let locked: HashSet<String> = accounts.iter().filter(|a| a.locked).map(|a| a.account_id.clone()).collect();
 
-    let balances: Vec<Point> = sqlx::query!(
-        r#"SELECT h.account_id AS "account_id!", h.balance_paise, h.recorded_at AS "recorded_at: String"
-           FROM balance_history h JOIN accounts a ON a.account_id = h.account_id
-           WHERE a.user_id = ? ORDER BY h.recorded_at, h.history_id"#,
-        user_id
-    )
-    .fetch_all(db)
-    .await?
-    .into_iter()
-    .filter_map(|r| Some(Point { at: parse_db_date(&r.recorded_at)?, id: r.account_id, value: r.balance_paise }))
-    .collect();
+    let balances = balance_points(db, &user_id).await?;
 
-    let snapshots = sqlx::query!(
-        r#"SELECT s.card_id AS "card_id!", s.outstanding_paise, s.created_at AS "created_at: String"
-           FROM card_snapshots s JOIN cards c ON c.card_id = s.card_id
-           WHERE c.user_id = ? ORDER BY s.created_at, s.rowid"#,
-        user_id
-    )
-    .fetch_all(db)
-    .await?;
-    let debts: Vec<Point> = snapshots
-        .iter()
-        .filter_map(|r| Some(Point { at: parse_db_date(&r.created_at)?, id: r.card_id.clone(), value: r.outstanding_paise }))
-        .collect();
+    let debts = debt_points(db, &user_id).await?;
 
     let series = monthly_net_worth(&balances, |id| locked.contains(id), &debts, today, months);
 
-    let latest: HashMap<&str, i64> = snapshots.iter().map(|s| (s.card_id.as_str(), s.outstanding_paise)).collect();
+    // Oldest first, so each card keeps its latest balance.
+    let latest: HashMap<&str, i64> = debts.iter().map(|s| (s.id.as_str(), s.value)).collect();
     let cards = sqlx::query!(
         r#"SELECT card_id AS "card_id!", card_name, credit_limit_paise FROM cards WHERE user_id = ? ORDER BY rowid"#,
         user_id
@@ -386,6 +366,36 @@ pub async fn history(
         auto_postings,
         auto_post: load_settings(db, &user_id).await?.auto_post,
     }))
+}
+
+/// Every recorded account balance of the user, oldest first: the net-worth history's assets.
+pub(crate) async fn balance_points(db: &sqlx::SqlitePool, user_id: &str) -> Result<Vec<Point>, AppError> {
+    Ok(sqlx::query!(
+        r#"SELECT h.account_id AS "account_id!", h.balance_paise, h.recorded_at AS "recorded_at: String"
+           FROM balance_history h JOIN accounts a ON a.account_id = h.account_id
+           WHERE a.user_id = ? ORDER BY h.recorded_at, h.history_id"#,
+        user_id
+    )
+    .fetch_all(db)
+    .await?
+    .into_iter()
+    .filter_map(|r| Some(Point { at: parse_db_date(&r.recorded_at)?, id: r.account_id, value: r.balance_paise }))
+    .collect())
+}
+
+/// Every card balance snapshot of the user, oldest first: the net-worth history's debts.
+pub(crate) async fn debt_points(db: &sqlx::SqlitePool, user_id: &str) -> Result<Vec<Point>, AppError> {
+    Ok(sqlx::query!(
+        r#"SELECT s.card_id AS "card_id!", s.outstanding_paise, s.created_at AS "created_at: String"
+           FROM card_snapshots s JOIN cards c ON c.card_id = s.card_id
+           WHERE c.user_id = ? ORDER BY s.created_at, s.rowid"#,
+        user_id
+    )
+    .fetch_all(db)
+    .await?
+    .into_iter()
+    .filter_map(|r| Some(Point { at: parse_db_date(&r.created_at)?, id: r.card_id, value: r.outstanding_paise }))
+    .collect())
 }
 
 /// Every fixed payment of the user, as the planner reads it.

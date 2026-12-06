@@ -94,7 +94,7 @@ pub fn parse_date(s: &str) -> Option<Date> {
 impl Slot {
     /// "2026-11-05", the value the form round-trips.
     pub fn key(&self) -> String {
-        format!("{:04}-{:02}-{:02}", self.date.year(), self.date.month() as u8, self.date.day())
+        crate::planner::dates::fmt_ymd(self.date)
     }
 
     pub fn weekday(&self) -> u8 {

@@ -7,6 +7,7 @@
 //! the public router (an `<img>` can't send a bearer token), so the link handed out starts with
 //! `/api/public/dates/` (see [`public_link`]).
 
+use super::Joy;
 use std::time::UNIX_EPOCH;
 
 use axum::{
@@ -14,19 +15,17 @@ use axum::{
     http::{header, StatusCode},
     response::{IntoResponse, Response},
     routing::{get, post},
-    Extension, Json, Router,
+    Json, Router,
 };
 use serde::{Deserialize, Serialize};
 use sqlx::SqlitePool;
 
-use super::{flex, go, internal, joy, month, year, AppError, Go, Me};
+use super::{flex, go, internal, month, year, AppError, Go, Me};
 use crate::{
     handlers::common::not_found,
     joy::{ctx::Ctx, db, photos},
     models::AppState,
 };
-
-type User = Extension<(String, String)>;
 
 /// How long a night's photo link stays good.
 const PHOTO_TTL_SECS: i64 = 7 * 24 * 3600;
@@ -199,11 +198,10 @@ pub struct WentBody {
 /// `POST /regulars/{id}/went`
 pub async fn went(
     State(s): State<AppState>,
-    Extension((user_id, _)): User,
+    j: Joy,
     Path(id): Path<i64>,
     Json(f): Json<WentBody>,
 ) -> Result<Response, AppError> {
-    let j = joy(&s, &user_id).await?;
     let r = db::regular(&s.db, &j.couple, id).await?.ok_or_else(|| not_found("No such regular"))?;
     // A bad amount is refused (422), never answered with a 200 that saved nothing.
     let amount = if f.amount.trim().is_empty() {
@@ -238,11 +236,10 @@ const REFUSED_DAY: &str = "That day can't be saved: pick a day that has already 
 /// `POST /regulars/{id}/skip`
 pub async fn skip(
     State(s): State<AppState>,
-    Extension((user_id, _)): User,
+    j: Joy,
     Path(id): Path<i64>,
     Json(f): Json<SkipBody>,
 ) -> Result<Json<Go>, AppError> {
-    let j = joy(&s, &user_id).await?;
     db::regular(&s.db, &j.couple, id).await?.ok_or_else(|| not_found("No such regular"))?;
     if !db::record_visit(&s.db, &j.couple, id, &f.day, "skipped", "", 0).await? {
         return Err(AppError(StatusCode::UNPROCESSABLE_ENTITY, REFUSED_DAY.into()));
@@ -263,11 +260,10 @@ pub struct AmountBody {
 /// `POST /nights/{id}/amount`: fix what a night we went to cost (and, if sent, where).
 pub async fn set_amount(
     State(s): State<AppState>,
-    Extension((user_id, _)): User,
+    j: Joy,
     Path(vid): Path<i64>,
     Json(f): Json<AmountBody>,
 ) -> Result<Response, AppError> {
-    let j = joy(&s, &user_id).await?;
     let v = db::visit(&s.db, &j.couple, vid).await?.ok_or_else(|| not_found("No such night"))?;
     if f.amount.trim().is_empty() {
         return Ok(refuse("Type what it cost."));
@@ -295,11 +291,10 @@ pub struct BackBody {
 /// `POST /nights/{id}/delete`: the night and its photo.
 pub async fn delete_night(
     State(s): State<AppState>,
-    Extension((user_id, _)): User,
+    j: Joy,
     Path(vid): Path<i64>,
     body: Option<Json<BackBody>>,
 ) -> Result<Json<Go>, AppError> {
-    let j = joy(&s, &user_id).await?;
     let v = db::visit(&s.db, &j.couple, vid).await?.ok_or_else(|| not_found("No such night"))?;
     photos::remove_file(photos::visit_path(&j.ctx.photos_dir, vid)).await;
     // The kept date behind the night goes with it, and so do its photo files.
@@ -333,11 +328,10 @@ pub struct PhotoSaved {
 /// that can't be used is a 422 `{error}` with the reason.
 pub async fn upload_photo(
     State(s): State<AppState>,
-    Extension((user_id, _)): User,
+    j: Joy,
     Path(vid): Path<i64>,
     mut form: Multipart,
 ) -> Result<Response, AppError> {
-    let j = joy(&s, &user_id).await?;
     if db::visit(&s.db, &j.couple, vid).await?.filter(|v| v.status == "went").is_none() {
         return Err(not_found("No such night"));
     }
@@ -366,11 +360,10 @@ pub async fn upload_photo(
 /// `POST /nights/{id}/photo/delete`
 pub async fn delete_photo(
     State(s): State<AppState>,
-    Extension((user_id, _)): User,
+    j: Joy,
     Path(vid): Path<i64>,
     body: Option<Json<BackBody>>,
 ) -> Result<Json<Go>, AppError> {
-    let j = joy(&s, &user_id).await?;
     let v = db::visit(&s.db, &j.couple, vid).await?.ok_or_else(|| not_found("No such night"))?;
     photos::remove_file(photos::visit_path(&j.ctx.photos_dir, vid)).await;
     db::set_visit_photo(&s.db, &j.couple, vid, false).await?;
@@ -458,8 +451,7 @@ pub fn weekdays_label(weekdays: &str) -> String {
     }
 }
 
-pub async fn spread(State(s): State<AppState>, Extension((user_id, _)): User, Path(id): Path<i64>) -> Result<Json<SpreadView>, AppError> {
-    let j = joy(&s, &user_id).await?;
+pub async fn spread(State(s): State<AppState>, j: Joy, Path(id): Path<i64>) -> Result<Json<SpreadView>, AppError> {
     let ctx = &j.ctx;
     let r = db::regular(&s.db, &j.couple, id).await?.ok_or_else(|| not_found("No such regular"))?;
     let visits = db::went_visits(&s.db, &j.couple, id).await?;
@@ -530,8 +522,7 @@ pub struct RegularsView {
     pub days: Vec<DayBox>,
 }
 
-pub async fn index(State(s): State<AppState>, Extension((user_id, _)): User) -> Result<Json<RegularsView>, AppError> {
-    let j = joy(&s, &user_id).await?;
+pub async fn index(State(s): State<AppState>, j: Joy) -> Result<Json<RegularsView>, AppError> {
     let mut items = vec![];
     let counts = db::went_counts(&s.db, &j.couple).await?;
     for r in db::regulars(&s.db, &j.couple).await? {
@@ -594,8 +585,7 @@ fn clean_regular(f: &NewRegular, currency: &str) -> Result<(String, String, Stri
 }
 
 /// `POST /regulars` → `Go` to the new regular's spread; a missing name or day is a 422 `{error}`.
-pub async fn create(State(s): State<AppState>, Extension((user_id, _)): User, Json(f): Json<NewRegular>) -> Result<Response, AppError> {
-    let j = joy(&s, &user_id).await?;
+pub async fn create(State(s): State<AppState>, j: Joy, Json(f): Json<NewRegular>) -> Result<Response, AppError> {
     let (title, place, maps, weekdays, cost) = match clean_regular(&f, &j.ctx.currency) {
         Ok(v) => v,
         Err(res) => return Ok(res),
@@ -606,8 +596,7 @@ pub async fn create(State(s): State<AppState>, Extension((user_id, _)): User, Js
 
 /// `POST /regulars/{id}` → `Go` to its spread: the same checks as adding (`since` is ignored; the
 /// nights already stamped stay as they are).
-pub async fn update(State(s): State<AppState>, Extension((user_id, _)): User, Path(id): Path<i64>, Json(f): Json<NewRegular>) -> Result<Response, AppError> {
-    let j = joy(&s, &user_id).await?;
+pub async fn update(State(s): State<AppState>, j: Joy, Path(id): Path<i64>, Json(f): Json<NewRegular>) -> Result<Response, AppError> {
     db::regular(&s.db, &j.couple, id).await?.ok_or_else(|| not_found("No such regular"))?;
     let (title, place, maps, weekdays, cost) = match clean_regular(&f, &j.ctx.currency) {
         Ok(v) => v,
@@ -619,8 +608,7 @@ pub async fn update(State(s): State<AppState>, Extension((user_id, _)): User, Pa
 
 /// `POST /regulars/{id}/delete`: stop tracking. The regular is archived, not erased, so the nights
 /// already stamped (and their photos) stay in the month and year pages.
-pub async fn stop_tracking(State(s): State<AppState>, Extension((user_id, _)): User, Path(id): Path<i64>) -> Result<Json<Go>, AppError> {
-    let j = joy(&s, &user_id).await?;
+pub async fn stop_tracking(State(s): State<AppState>, j: Joy, Path(id): Path<i64>) -> Result<Json<Go>, AppError> {
     if !db::archive_regular(&s.db, &j.couple, id).await? {
         return Err(not_found("No such regular"));
     }
@@ -628,8 +616,7 @@ pub async fn stop_tracking(State(s): State<AppState>, Extension((user_id, _)): U
 }
 
 /// `POST /regulars/{id}/restore`: track a stopped regular again.
-pub async fn restore_regular(State(s): State<AppState>, Extension((user_id, _)): User, Path(id): Path<i64>) -> Result<Json<Go>, AppError> {
-    let j = joy(&s, &user_id).await?;
+pub async fn restore_regular(State(s): State<AppState>, j: Joy, Path(id): Path<i64>) -> Result<Json<Go>, AppError> {
     if !db::restore_regular(&s.db, &j.couple, id).await? {
         return Err(not_found("No such stopped regular"));
     }
@@ -637,8 +624,7 @@ pub async fn restore_regular(State(s): State<AppState>, Extension((user_id, _)):
 }
 
 /// `POST /regulars/{id}/skips/clear`: forgets the nights you skipped here, so they are open again.
-pub async fn clear_skips(State(s): State<AppState>, Extension((user_id, _)): User, Path(id): Path<i64>) -> Result<Json<Go>, AppError> {
-    let j = joy(&s, &user_id).await?;
+pub async fn clear_skips(State(s): State<AppState>, j: Joy, Path(id): Path<i64>) -> Result<Json<Go>, AppError> {
     db::regular(&s.db, &j.couple, id).await?.ok_or_else(|| not_found("No such regular"))?;
     db::clear_skipped_nights(&s.db, &j.couple, id).await?;
     Ok(go(spread_path(id)))

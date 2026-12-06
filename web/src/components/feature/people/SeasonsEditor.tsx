@@ -6,7 +6,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { MoneyInput } from "@/components/ui/money-input";
 import { Select } from "@/components/ui/select";
-import { MONTH_NAMES, errorMessage } from "@/components/feature/people/ui";
+import { errorMessage } from "@/components/feature/people/ui";
+import { MONTH_NAMES } from "@/utils/dates";
 import { rupees } from "@/services/checkin";
 import {
   addSeason,

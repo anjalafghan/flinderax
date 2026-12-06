@@ -30,7 +30,7 @@ use crate::{
     validate::MAX_AMOUNT_PAISE,
 };
 
-type User = Extension<(String, String)>;
+use crate::handlers::common::User;
 
 /// Most choices one user may keep.
 const MAX_SAVED: i64 = 30;

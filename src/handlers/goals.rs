@@ -23,14 +23,12 @@ use crate::{
     },
 };
 
-type User = Extension<(String, String)>;
+use crate::handlers::common::User;
 
 /// The emergency fund suggested when you don't have one: this many months of needs.
 const EMERGENCY_MONTHS: i64 = 6;
 
-fn parse_date(s: &str) -> Option<Date> {
-    crate::planner::dates::parse_ymd_prefix(s)
-}
+use crate::planner::dates::parse_ymd_prefix as parse_date;
 
 /// A goal's plan plus what the edit form needs.
 #[derive(Serialize)]

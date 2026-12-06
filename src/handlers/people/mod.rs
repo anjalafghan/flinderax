@@ -35,7 +35,7 @@ mod gifts;
 pub use gifts::*;
 
 
-type User = Extension<(String, String)>;
+use crate::handlers::common::User;
 
 /// For PATCH bodies: a missing field is `None`, an explicit `null` is `Some(None)`.
 fn double_option<'de, T, D>(d: D) -> Result<Option<Option<T>>, D::Error>
@@ -371,6 +371,16 @@ async fn gifts_goal_id(db: &SqlitePool, user_id: &str) -> Result<Option<String>,
     .bind(user_id)
     .fetch_optional(db)
     .await?)
+}
+
+/// 404s unless `person_id` is one of `user_id`'s people.
+pub(crate) async fn ensure_person_owned(db: &sqlx::SqlitePool, person_id: &str, user_id: &str) -> Result<(), AppError> {
+    let owned: Option<String> = sqlx::query_scalar("SELECT person_id FROM people WHERE person_id = ? AND user_id = ?")
+        .bind(person_id)
+        .bind(user_id)
+        .fetch_optional(db)
+        .await?;
+    owned.map(|_| ()).ok_or_else(|| crate::handlers::common::not_found("Person not found"))
 }
 
 /// The habit rules' input for one user.

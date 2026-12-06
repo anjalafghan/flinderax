@@ -2,7 +2,7 @@
 //! coverage, run through the pure analytics in `planner::analytics`.
 
 use axum::{extract::State, Extension, Json};
-use time::{macros::format_description, Date, Duration};
+use time::{Date, Duration};
 
 use crate::{
     handlers::common::{today_local, AppError},
@@ -35,7 +35,7 @@ pub async fn compute(db: &sqlx::SqlitePool, user_id: &str, today: Date) -> Resul
     let txns: Vec<Txn> = rows
         .into_iter()
         .filter_map(|(on, direction, amount, merchant, category, raw_text)| {
-            let on = Date::parse(&on, format_description!("[year]-[month]-[day]")).ok()?;
+            let on = crate::planner::dates::parse_ymd(&on)?;
             Some(Txn { on, debit: direction == "debit", amount, merchant, category, raw_text })
         })
         .collect();
@@ -54,10 +54,9 @@ async fn statement_coverage(db: &sqlx::SqlitePool, user_id: &str) -> Option<Cove
     .fetch_one(db)
     .await
     .ok()?;
-    let fmt = format_description!("[year]-[month]-[day]");
     Some(CoverageIn {
-        first: Date::parse(&first?, fmt).ok()?,
-        last: Date::parse(&last?, fmt).ok()?,
+        first: crate::planner::dates::parse_ymd(&first?)?,
+        last: crate::planner::dates::parse_ymd(&last?)?,
         imports,
     })
 }

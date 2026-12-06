@@ -25,15 +25,16 @@ use crate::{
     },
 };
 
-type User = Extension<(String, String)>;
+use crate::handlers::common::User;
 
-fn parse_day(s: &str) -> Option<Date> {
-    crate::planner::dates::parse_ymd(s)
+use crate::planner::dates::parse_ymd as parse_day;
+
+/// A week named in a path: its first day.
+fn week_start_day(s: &str) -> Result<Date, AppError> {
+    parse_day(s).ok_or_else(|| unprocessable("The week must look like 2026-11-09."))
 }
 
-fn month_key(d: Date) -> String {
-    crate::planner::dates::month_key(d.year(), d.month() as u8)
-}
+use crate::planner::dates::month_key_of as month_key;
 
 fn first_of_month(d: Date) -> Date {
     d - Duration::days(i64::from(d.day()) - 1)
@@ -353,7 +354,7 @@ pub async fn get_week(
     Extension((user_id, _)): User,
     Path(week_start): Path<String>,
 ) -> Result<Json<Week>, AppError> {
-    let start = parse_day(&week_start).ok_or_else(|| unprocessable("The week must look like 2026-11-09."))?;
+    let start = week_start_day(&week_start)?;
     Ok(Json(week_out(&state.db, &user_id, &start.to_string()).await?))
 }
 
@@ -373,7 +374,7 @@ pub async fn delete_week(
     Extension((user_id, _)): User,
     Path(week_start): Path<String>,
 ) -> Result<Json<Week>, AppError> {
-    let start = parse_day(&week_start).ok_or_else(|| unprocessable("The week must look like 2026-11-09."))?;
+    let start = week_start_day(&week_start)?;
     let key = start.to_string();
     let mut tx = state.db.begin().await?;
     sqlx::query("DELETE FROM diet_week_habits WHERE user_id = ? AND week_start = ?").bind(&user_id).bind(&key).execute(&mut *tx).await?;
@@ -390,7 +391,7 @@ async fn put_week_at(
     today: Date,
 ) -> Result<Week, AppError> {
     let ws = week_start_setting(db, user_id).await?;
-    let start = parse_day(week_start).ok_or_else(|| unprocessable("The week must look like 2026-11-09."))?;
+    let start = week_start_day(week_start)?;
     if weekday_num(start) != ws {
         return Err(unprocessable("That date is not the first day of a week."));
     }

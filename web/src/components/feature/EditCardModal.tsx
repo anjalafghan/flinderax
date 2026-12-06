@@ -13,11 +13,8 @@ import { MoneyInput } from "@/components/ui/money-input";
 import { Select } from "@/components/ui/select";
 import { useAccounts } from "@/hooks/usePlanner";
 import { paiseToInput, toPaise } from "@/utils/money";
-
-const parseDay = (v: string): number | null => {
-  const n = Number(v);
-  return v.trim() && Number.isInteger(n) && n >= 1 && n <= 31 ? n : null;
-};
+import { parseDay } from "@/utils/dates";
+import { cardFieldsError } from "@/utils/validate";
 
 interface EditCardModalProps {
   isOpen: boolean;
@@ -114,15 +111,8 @@ export function EditCardModal({
 
   const updateMutation = useMutation({
     mutationFn: async () => {
-      if (
-        (statementDay.trim() && parseDay(statementDay) === null) ||
-        (dueDay.trim() && parseDay(dueDay) === null)
-      ) {
-        throw new Error("Statement day and due day must be between 1 and 31");
-      }
-      if (creditLimit.trim() && toPaise(creditLimit) === null) {
-        throw new Error("Credit limit must be an amount");
-      }
+      const invalid = cardFieldsError({ statementDay, dueDay, creditLimit });
+      if (invalid) throw new Error(invalid);
       await api.post("/api/card/update", {
         card_id: cardId,
         card_name: name,

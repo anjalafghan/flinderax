@@ -9,7 +9,11 @@ import { ErrorBoundary } from "@/components/ui/error-boundary";
 import { sweepOfflineCopies } from "@/session";
 import { tick } from "@/utils/motion";
 
-const queryClient = new QueryClient();
+// Data is fresh for 30 s: moving between pages reuses it instead of refetching on every mount.
+// Pages that need a different staleTime set their own.
+const queryClient = new QueryClient({
+  defaultOptions: { queries: { staleTime: 30_000 } },
+});
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>

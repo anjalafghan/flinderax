@@ -7,7 +7,6 @@ use axum::{
 };
 use nanoid::nanoid;
 use serde::{Deserialize, Serialize};
-use time::{Date};
 
 use crate::{
     handlers::{
@@ -19,11 +18,9 @@ use crate::{
     validate,
 };
 
-type User = Extension<(String, String)>;
+use crate::handlers::common::User;
 
-pub(crate) fn parse_date(s: &str) -> Option<Date> {
-    crate::planner::dates::parse_ymd_prefix(s)
-}
+pub(crate) use crate::planner::dates::parse_ymd_prefix as parse_date;
 
 #[derive(Serialize)]
 pub struct ContributionOut {
@@ -146,7 +143,15 @@ pub async fn create(State(state): State<AppState>, Extension((user_id, _)): User
 }
 
 /// A goal of this couple, or a 404.
-pub(crate) async fn mine(db: &sqlx::SqlitePool, couple: &str, goal_id: &str) -> Result<(), AppError> {
+/// The caller's couple, when `goal_id` is one of its open goals: a 403 for someone without a couple,
+/// a 404 for a goal that isn't theirs. The one check every goal and wedding-budget route makes.
+pub(crate) async fn our_goal(db: &sqlx::SqlitePool, user_id: &str, goal_id: &str) -> Result<String, AppError> {
+    let (couple, _) = require_couple(db, user_id).await?;
+    mine(db, &couple, goal_id).await?;
+    Ok(couple)
+}
+
+async fn mine(db: &sqlx::SqlitePool, couple: &str, goal_id: &str) -> Result<(), AppError> {
     let found: Option<String> = sqlx::query_scalar("SELECT goal_id FROM couple_goals WHERE goal_id = ? AND couple_id = ? AND archived = 0")
         .bind(goal_id)
         .bind(couple)
@@ -190,8 +195,7 @@ pub async fn contribute(
     Path(goal_id): Path<String>,
     Json(p): Json<Contribute>,
 ) -> Result<Json<Done>, AppError> {
-    let (couple, _) = require_couple(&state.db, &user_id).await?;
-    mine(&state.db, &couple, &goal_id).await?;
+    our_goal(&state.db, &user_id, &goal_id).await?;
     validate::positive_amount(p.amount_paise).map_err(|e| bad_request(format!("The amount: {e}")))?;
     let note = p.note.trim();
     if note.chars().count() > 200 {
@@ -207,8 +211,7 @@ pub async fn delete_contribution(
     Extension((user_id, _)): User,
     Path((goal_id, cid)): Path<(String, i64)>,
 ) -> Result<Json<Done>, AppError> {
-    let (couple, _) = require_couple(&state.db, &user_id).await?;
-    mine(&state.db, &couple, &goal_id).await?;
+    our_goal(&state.db, &user_id, &goal_id).await?;
     let done = sqlx::query("DELETE FROM couple_goal_contributions WHERE id = ? AND goal_id = ? AND user_id = ?")
         .bind(cid)
         .bind(&goal_id)
@@ -223,8 +226,7 @@ pub async fn delete_contribution(
 
 /// `POST /api/couple-goals/{id}/archive`: either of you can put it away.
 pub async fn archive(State(state): State<AppState>, Extension((user_id, _)): User, Path(goal_id): Path<String>) -> Result<Json<Done>, AppError> {
-    let (couple, _) = require_couple(&state.db, &user_id).await?;
-    mine(&state.db, &couple, &goal_id).await?;
+    let couple = our_goal(&state.db, &user_id, &goal_id).await?;
     sqlx::query("UPDATE couple_goals SET archived = 1 WHERE goal_id = ? AND couple_id = ?").bind(&goal_id).bind(&couple).execute(&state.db).await?;
     Ok(Json(Done { status: true }))
 }

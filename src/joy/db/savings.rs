@@ -92,11 +92,6 @@ pub async fn keep_from_savings(db: &SqlitePool, couple: &str, activity: i64, cos
         return Ok(None);
     }
     let row = kept.last_insert_rowid();
-    sqlx::query("UPDATE joy_activities SET times_done = times_done + 1, last_done_at = unixepoch() WHERE id = ? AND couple_id = ?")
-        .bind(activity)
-        .bind(couple)
-        .execute(&mut *tx)
-        .await?;
     sqlx::query("INSERT INTO joy_savings (couple_id, amount, kind, note) SELECT ?1, ?2, 'kept', title FROM joy_activities WHERE id = ?3 AND couple_id = ?1")
         .bind(couple)
         .bind(-cost)

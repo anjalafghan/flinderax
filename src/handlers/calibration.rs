@@ -1,7 +1,7 @@
 //! Loads what `planner::calibration` compares: the forecast kept with the last check-in before
 //! today, the statements since then, and the saved amounts in the plan now.
 
-use time::{macros::format_description, Date, Duration};
+use time::{Date, Duration};
 
 use crate::{
     handlers::{checkin, common::AppError, forecast, life},
@@ -9,7 +9,7 @@ use crate::{
     planner::{
         calibration::{self, Actual, Calibration, GoalSnap, Snapshot},
         checkin::{report, Period},
-        life::{plan, LifeProfile},
+        life::plan,
     },
 };
 
@@ -72,11 +72,7 @@ pub async fn latest(state: &AppState, user_id: &str, today: Date) -> Result<Opti
     });
 
     // Saved amounts now, from the plan.
-    let saved: Option<String> = sqlx::query_scalar("SELECT profile_json FROM life_profiles WHERE user_id = ?")
-        .bind(user_id)
-        .fetch_optional(db)
-        .await?;
-    let profile: LifeProfile = saved.as_deref().and_then(|j| serde_json::from_str(j).ok()).unwrap_or_default();
+    let (profile, _) = life::load_profile(db, user_id).await?;
     let expenses = life::resolve_expenses(db, user_id, today, &profile).await?;
     let saved = plan(&profile, expenses, today).goals.iter().map(|g| (g.key.to_string(), g.saved_paise)).collect();
 
@@ -86,7 +82,7 @@ pub async fn latest(state: &AppState, user_id: &str, today: Date) -> Result<Opti
 
 /// "9 Nov 2026"
 pub fn day_label(on: &str) -> String {
-    day(on).and_then(|d| d.format(format_description!("[day padding:none] [month repr:short] [year]")).ok()).unwrap_or_else(|| on.to_string())
+    day(on).and_then(|d| d.format(time::macros::format_description!("[day padding:none] [month repr:short] [year]")).ok()).unwrap_or_else(|| on.to_string())
 }
 
 fn day(s: &str) -> Option<Date> {

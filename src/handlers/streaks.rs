@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use axum::{extract::State, Extension, Json};
 use serde::Serialize;
-use time::{Date, Month};
+use time::Date;
 
 use crate::{
     alerts::is_spending,
@@ -44,10 +44,9 @@ fn parse(s: &str) -> Option<Date> {
 }
 
 /// `"2026-10"` as a month index.
+/// The month index of a stored "YYYY-MM" or "YYYY-MM-DD".
 fn month_of(s: &str) -> Option<i32> {
-    let (y, m) = s.split_once('-')?;
-    let (y, m): (i32, u8) = (y.parse().ok()?, m.get(..2)?.parse().ok()?);
-    Some(month_index(Date::from_calendar_date(y, Month::try_from(m).ok()?, 1).ok()?))
+    crate::planner::parse_year_month(s.get(..7)?)
 }
 
 pub async fn get(State(state): State<AppState>, Extension((user_id, _)): Extension<(String, String)>) -> Result<Json<StreaksOut>, AppError> {

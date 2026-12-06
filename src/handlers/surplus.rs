@@ -17,7 +17,7 @@ use crate::{
     },
 };
 
-type User = Extension<(String, String)>;
+use crate::handlers::common::User;
 
 /// How far ahead a planned date counts as "something planned together".
 const PLANNED_AHEAD_DAYS: i64 = 60;

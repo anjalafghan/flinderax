@@ -12,15 +12,13 @@ import {
 import { ConfirmationModal } from "@/components/ui/ConfirmationModal";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
-import { formatDay } from "@/utils/dates";
+import { addMonths, formatDay, thisYearMonth } from "@/utils/dates";
 import { formatINR } from "@/utils/money";
 import {
   CATEGORY_IDS,
   categoryLabel,
-  monthKey,
   monthTitle,
   plural,
-  shiftMonth,
   signedAmount,
   sourceDetail,
   sourceLabel,
@@ -175,7 +173,7 @@ export function TransactionList({
   uncategorizedOnly: boolean;
   onUncategorizedOnlyChange: (on: boolean) => void;
 }) {
-  const [thisMonth] = useState(() => monthKey(new Date()));
+  const [thisMonth] = useState(() => thisYearMonth(new Date()));
   const [month, setMonth] = useState(thisMonth);
   const { data: txns, isLoading, isError } = useTransactions(month);
   const [toDelete, setToDelete] = useState<Txn | null>(null);
@@ -251,7 +249,7 @@ export function TransactionList({
             size="icon"
             className="h-9 w-9"
             aria-label="Previous month"
-            onClick={() => setMonth(shiftMonth(month, -1))}
+            onClick={() => setMonth(addMonths(month, -1))}
           >
             <ChevronLeft className="h-4 w-4" />
           </Button>
@@ -264,7 +262,7 @@ export function TransactionList({
             className="h-9 w-9"
             aria-label="Next month"
             disabled={isCurrent}
-            onClick={() => setMonth(shiftMonth(month, 1))}
+            onClick={() => setMonth(addMonths(month, 1))}
           >
             <ChevronRight className="h-4 w-4" />
           </Button>

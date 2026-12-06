@@ -13,7 +13,7 @@ use crate::{
     ratelimit,
 };
 
-type User = Extension<(String, String)>;
+use crate::handlers::common::User;
 
 /// Wrong-password tries per account per minute on the routes below.
 const TRIES_PER_MINUTE: u32 = 10;
@@ -57,8 +57,7 @@ async fn check_password(state: &AppState, user_id: &str, password: String) -> Re
         .await?
         .ok_or_else(|| AppError(StatusCode::UNAUTHORIZED, "Please sign in again.".into()))?;
     let ok = tokio::task::spawn_blocking(move || verify_user(hash, password).is_ok())
-        .await
-        .map_err(internal)?;
+        .await.map_err(internal)?;
     if ok {
         Ok(())
     } else {

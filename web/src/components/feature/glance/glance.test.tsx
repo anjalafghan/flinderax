@@ -14,8 +14,9 @@ import {
   niceTicks,
   outflowMonths,
   pct,
-  shortINR,
+  SHORT_INR,
 } from "./glance";
+import { formatCompactINR } from "@/utils/money";
 import { RoadAhead } from "./RoadAhead";
 
 afterEach(cleanup);
@@ -78,12 +79,18 @@ const kept = {
 } as unknown as HistoryView;
 
 describe("glance helpers", () => {
-  test("shortINR reads in thousands, lakhs and crores", () => {
+  test("chart labels read in thousands, lakhs and crores", () => {
+    const shortINR = (p: number) => formatCompactINR(p, SHORT_INR);
     expect(shortINR(0)).toBe("₹0");
+    expect(shortINR(45_000)).toBe("₹450");
     expect(shortINR(1_234_500)).toBe("₹12k");
+    expect(shortINR(1_250_000)).toBe("₹13k");
     expect(shortINR(15_000_000)).toBe("₹1.5L");
     expect(shortINR(10_000_000)).toBe("₹1L");
     expect(shortINR(2_500_000_000)).toBe("₹2.5Cr");
+    // a true minus sign (U+2212), not a hyphen
+    expect(shortINR(-1_234_500)).toBe("\u2212₹12k");
+    expect(shortINR(-15_000_000)).toBe("\u2212₹1.5L");
   });
 
   test("chartMonths starts at the first month with money moving", () => {

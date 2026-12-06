@@ -417,21 +417,15 @@ pub async fn partners(db: &SqlitePool, couple: &str, id: i64) -> sqlx::Result<Ve
 }
 
 /// `partners`, minus slips sealed from `who`.
-pub async fn visible_partners(db: &SqlitePool, couple: &str, who: usize, id: i64) -> sqlx::Result<Vec<Activity>> {
-    let sealed = sealed_from(db, couple, who).await?;
+pub async fn visible_partners(db: &SqlitePool, couple: &str, who: Option<usize>, id: i64) -> sqlx::Result<Vec<Activity>> {
+    let sealed = sealed_ids(db, couple, who).await?;
     let mut p = partners(db, couple, id).await?;
     p.retain(|a| !sealed.contains(&a.id));
     Ok(p)
 }
 
-/// Replace everything `id` pairs with.
+/// Replace everything `id` pairs with, inside the caller's transaction.
 /// Both ends must be this couple's slips; anything else is skipped.
-pub async fn set_pairs(db: &SqlitePool, couple: &str, id: i64, with: &[i64]) -> sqlx::Result<()> {
-    let mut tx = db.begin().await?;
-    set_pairs_in(&mut tx, couple, id, with).await?;
-    tx.commit().await
-}
-
 async fn set_pairs_in(tx: &mut sqlx::SqliteConnection, couple: &str, id: i64, with: &[i64]) -> sqlx::Result<()> {
     let mine: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM joy_activities WHERE id = ? AND couple_id = ?)")
         .bind(id)
@@ -511,7 +505,7 @@ pub async fn delete(db: &SqlitePool, couple: &str, id: i64) -> sqlx::Result<bool
 pub async fn sealed_from(db: &SqlitePool, couple: &str, who: usize) -> sqlx::Result<Vec<i64>> {
     sqlx::query_scalar(
         "SELECT DISTINCT activity_id FROM joy_history
-         WHERE couple_id = ? AND surprise = 1 AND revealed = 0 AND COALESCE(drawn_by, -1) <> ?",
+         WHERE couple_id = ? AND surprise = 1 AND revealed = 0 AND outcome = 'did_it' AND COALESCE(drawn_by, -1) <> ?",
     )
     .bind(couple)
     .bind(who as i64)
@@ -522,19 +516,27 @@ pub async fn sealed_from(db: &SqlitePool, couple: &str, who: usize) -> sqlx::Res
 /// Slips with an unrevealed surprise on them, whoever planned it: for lists shown to both of us
 /// (a Plan B suggestion), where neither of us may be handed a title that is still a secret.
 pub async fn sealed_any(db: &SqlitePool, couple: &str) -> sqlx::Result<Vec<i64>> {
-    sqlx::query_scalar("SELECT DISTINCT activity_id FROM joy_history WHERE couple_id = ? AND surprise = 1 AND revealed = 0")
+    sqlx::query_scalar("SELECT DISTINCT activity_id FROM joy_history WHERE couple_id = ? AND surprise = 1 AND revealed = 0 AND outcome = 'did_it'")
         .bind(couple)
         .fetch_all(db)
         .await
 }
 
+/// Slips sealed from `who`; with no viewer (`None`, a list shown to both of us) every unrevealed
+/// surprise, so an unknown viewer fails closed. The one place that rule lives.
+pub async fn sealed_ids(db: &SqlitePool, couple: &str, who: Option<usize>) -> sqlx::Result<std::collections::HashSet<i64>> {
+    Ok(match who {
+        Some(w) => sealed_from(db, couple, w).await?,
+        None => sealed_any(db, couple).await?,
+    }
+    .into_iter()
+    .collect())
+}
+
 /// The couple's active slips as `who` may see them: `list` minus anything sealed from them. `None`
 /// (no viewer) fails closed and drops every unrevealed surprise.
 pub async fn visible_list(db: &SqlitePool, couple: &str, who: Option<usize>) -> sqlx::Result<Vec<Activity>> {
-    let sealed = match who {
-        Some(w) => sealed_from(db, couple, w).await?,
-        None => sealed_any(db, couple).await?,
-    };
+    let sealed = sealed_ids(db, couple, who).await?;
     let mut acts = list(db, couple, false).await?;
     acts.retain(|a| !sealed.contains(&a.id));
     Ok(acts)
@@ -564,11 +566,10 @@ pub async fn visible_get(db: &SqlitePool, couple: &str, who: usize, id: i64) -> 
 
 /// `visible_get` for a viewer who may be unknown: no viewer fails closed, as in `visible_list`.
 pub async fn visible_get_opt(db: &SqlitePool, couple: &str, who: Option<usize>, id: i64) -> sqlx::Result<Option<Activity>> {
-    match who {
-        Some(w) => visible_get(db, couple, w, id).await,
-        None if sealed_any(db, couple).await?.contains(&id) => Ok(None),
-        None => get(db, couple, id).await,
+    if sealed_ids(db, couple, who).await?.contains(&id) {
+        return Ok(None);
     }
+    get(db, couple, id).await
 }
 
 /// The slip behind one of the couple's own history rows (never a client-sent id). It is not hidden
@@ -604,12 +605,10 @@ pub async fn record(db: &SqlitePool, couple: &str, id: i64, did_it: bool) -> sql
     if inserted == 0 {
         return tx.rollback().await;
     }
-    let sql = if did_it {
-        "UPDATE joy_activities SET times_done = times_done + 1, last_done_at = unixepoch() WHERE id = ? AND couple_id = ?"
-    } else {
-        "UPDATE joy_activities SET last_skipped_at = unixepoch() WHERE id = ? AND couple_id = ?"
-    };
-    sqlx::query(sql).bind(id).bind(couple).execute(&mut *tx).await?;
+    // A kept date's count and last time are derived from the history (see `COLS`); a put-back is stamped.
+    if !did_it {
+        sqlx::query("UPDATE joy_activities SET last_skipped_at = unixepoch() WHERE id = ? AND couple_id = ?").bind(id).bind(couple).execute(&mut *tx).await?;
+    }
     tx.commit().await
 }
 
@@ -698,7 +697,7 @@ pub async fn accept_many(
     let mut accepted = Vec::with_capacity(ids.len());
     for id in ids {
         // One statement, so two concurrent taps can't both pass the "recent?" check.
-        let inserted = sqlx::query(
+        sqlx::query(
             "INSERT INTO joy_history (couple_id, activity_id, outcome, drawn_by, surprise, est_cost)
              SELECT ?4, ?1, 'did_it', ?2, ?3, est_cost FROM joy_activities WHERE id = ?1 AND couple_id = ?4
              AND NOT EXISTS (SELECT 1 FROM joy_history WHERE activity_id = ?1 AND outcome = 'did_it'
@@ -709,15 +708,7 @@ pub async fn accept_many(
         .bind(surprise)
         .bind(couple)
         .execute(&mut *tx)
-        .await?
-        .rows_affected();
-        if inserted == 1 {
-            sqlx::query("UPDATE joy_activities SET times_done = times_done + 1, last_done_at = unixepoch() WHERE id = ? AND couple_id = ?")
-                .bind(id)
-                .bind(couple)
-                .execute(&mut *tx)
-                .await?;
-        }
+        .await?;
         let row: i64 = sqlx::query_scalar(
             "SELECT id FROM joy_history WHERE couple_id = ? AND activity_id = ? AND outcome = 'did_it' ORDER BY id DESC LIMIT 1",
         )
@@ -763,15 +754,43 @@ pub async fn to_close(db: &SqlitePool, couple: &str) -> sqlx::Result<Vec<History
 /// Close out a kept date whose day has passed. `true` confirms it; `false` cancels it (outcome
 /// 'cancelled'), which takes it out of Kept, the recap, the budget and what the jar has learned.
 /// Returns false when there is no such date, or its day has not come yet.
+/// A cancelled date paid from the savings jar puts that money back in the jar, as removing it does.
 pub async fn set_happened(db: &SqlitePool, couple: &str, id: i64, happened: bool) -> sqlx::Result<bool> {
-    let sql = if happened {
-        "UPDATE joy_history SET confirmed_at = unixepoch() WHERE id = ? AND couple_id = ? AND outcome = 'did_it'
-           AND COALESCE(planned_at, picked_at) <= unixepoch()"
-    } else {
+    if happened {
+        let sql = "UPDATE joy_history SET confirmed_at = unixepoch() WHERE id = ? AND couple_id = ? AND outcome = 'did_it'
+           AND COALESCE(planned_at, picked_at) <= unixepoch()";
+        return Ok(sqlx::query(sql).bind(id).bind(couple).execute(db).await?.rows_affected() == 1);
+    }
+    let mut tx = db.begin().await?;
+    let cancelled = sqlx::query(
         "UPDATE joy_history SET outcome = 'cancelled' WHERE id = ? AND couple_id = ? AND outcome = 'did_it'
-           AND COALESCE(planned_at, picked_at) <= unixepoch()"
-    };
-    Ok(sqlx::query(sql).bind(id).bind(couple).execute(db).await?.rows_affected() == 1)
+           AND COALESCE(planned_at, picked_at) <= unixepoch()",
+    )
+    .bind(id)
+    .bind(couple)
+    .execute(&mut *tx)
+    .await?
+    .rows_affected()
+        == 1;
+    if cancelled {
+        refund_savings(&mut tx, couple, id).await?;
+    }
+    tx.commit().await?;
+    Ok(cancelled)
+}
+
+/// Money the savings jar paid for kept date `id` goes back in the jar.
+async fn refund_savings(tx: &mut sqlx::SqliteConnection, couple: &str, id: i64) -> sqlx::Result<()> {
+    sqlx::query(
+        "INSERT INTO joy_savings (couple_id, amount, kind, note)
+         SELECT h.couple_id, h.from_savings, 'back', a.title FROM joy_history h JOIN joy_activities a ON a.id = h.activity_id
+         WHERE h.id = ? AND h.couple_id = ? AND h.from_savings > 0",
+    )
+    .bind(id)
+    .bind(couple)
+    .execute(&mut *tx)
+    .await?;
+    Ok(())
 }
 
 /// A date we had that never was a slip: kept straight into Kept on `on` ("YYYY-MM-DD", local
@@ -789,15 +808,14 @@ pub async fn keep_custom(
 ) -> sqlx::Result<i64> {
     let mut tx = db.begin().await?;
     let activity = sqlx::query(
-        "INSERT INTO joy_activities (couple_id, title, est_cost, setting, venue, duration, added_by, archived, custom, times_done, last_done_at)
-         VALUES (?, ?, ?, ?, ?, 'short', 'us', 1, 1, 1, CAST(strftime('%s', ? || ' 12:00:00', 'utc') AS INTEGER))",
+        "INSERT INTO joy_activities (couple_id, title, est_cost, setting, venue, duration, added_by, archived, custom)
+         VALUES (?, ?, ?, ?, ?, 'short', 'us', 1, 1)",
     )
     .bind(couple)
     .bind(title)
     .bind(cost.unwrap_or(0))
     .bind(setting)
     .bind(place)
-    .bind(on)
     .execute(&mut *tx)
     .await?
     .last_insert_rowid();
@@ -821,24 +839,32 @@ pub async fn keep_custom(
 /// The one-off slips behind days we marked by hand (`keep_custom`), newest first, with the days
 /// they were kept on. Slips sealed from `who` are left out, like everywhere else.
 pub async fn custom_slips(db: &SqlitePool, couple: &str, who: usize) -> sqlx::Result<Vec<(Activity, String)>> {
-    let sealed = sealed_from(db, couple, who).await?;
+    let sealed = sealed_ids(db, couple, Some(who)).await?;
     let acts: Vec<Activity> = sqlx::query_as(sqlx::AssertSqlSafe(format!("SELECT {COLS} FROM joy_activities WHERE couple_id = ? AND custom = 1 ORDER BY id DESC")))
         .bind(couple)
         .fetch_all(db)
         .await?;
-    let mut out = Vec::new();
-    for a in acts.into_iter().filter(|a| !sealed.contains(&a.id)) {
-        let days: Option<String> = sqlx::query_scalar(
-            "SELECT group_concat(day, ',') FROM (SELECT date(picked_at, 'unixepoch', 'localtime') AS day FROM joy_history
-              WHERE activity_id = ? AND couple_id = ? AND outcome = 'did_it' ORDER BY picked_at)",
-        )
-        .bind(a.id)
-        .bind(couple)
-        .fetch_one(db)
-        .await?;
-        out.push((a, days.unwrap_or_default()));
+    // Every kept day of every custom slip in one read, oldest first, instead of one read per slip.
+    let rows: Vec<(i64, String)> = sqlx::query_as(
+        "SELECT h.activity_id, date(h.picked_at, 'unixepoch', 'localtime') FROM joy_history h
+           JOIN joy_activities a ON a.id = h.activity_id
+          WHERE h.couple_id = ? AND a.custom = 1 AND h.outcome = 'did_it' ORDER BY h.picked_at, h.id",
+    )
+    .bind(couple)
+    .fetch_all(db)
+    .await?;
+    let mut days: std::collections::HashMap<i64, Vec<String>> = std::collections::HashMap::new();
+    for (id, day) in rows {
+        days.entry(id).or_default().push(day);
     }
-    Ok(out)
+    Ok(acts
+        .into_iter()
+        .filter(|a| !sealed.contains(&a.id))
+        .map(|a| {
+            let d = days.remove(&a.id).unwrap_or_default().join(",");
+            (a, d)
+        })
+        .collect())
 }
 
 /// Whether this is the one-off slip of a day we marked by hand.
@@ -1026,7 +1052,7 @@ pub async fn set_planned_cost(db: &SqlitePool, couple: &str, id: i64, cost: i64)
 }
 
 /// Remove a kept date. The slip stays in the jar; its "done" count and last-done
-/// time are recalculated from what's left, so the picker's weighting stays right.
+/// time are derived from what's left (see `COLS`), so the picker's weighting stays right.
 /// Its two lines go with it, and anything the savings jar paid goes back in.
 pub async fn delete_history(db: &SqlitePool, couple: &str, id: i64) -> sqlx::Result<()> {
     let mut tx = db.begin().await?;
@@ -1039,31 +1065,15 @@ pub async fn delete_history(db: &SqlitePool, couple: &str, id: i64) -> sqlx::Res
     if activity.is_none() {
         return tx.rollback().await;
     }
-    // Money the savings jar paid for this date goes back in the jar.
-    sqlx::query(
-        "INSERT INTO joy_savings (couple_id, amount, kind, note)
-         SELECT h.couple_id, h.from_savings, 'back', a.title FROM joy_history h JOIN joy_activities a ON a.id = h.activity_id
-         WHERE h.id = ? AND h.couple_id = ? AND h.from_savings > 0",
-    )
-    .bind(id)
-    .bind(couple)
-    .execute(&mut *tx)
-    .await?;
+    // Money the savings jar paid for this date goes back in the jar (a cancelled one already went back).
+    if sqlx::query_scalar::<_, String>("SELECT outcome FROM joy_history WHERE id = ? AND couple_id = ?").bind(id).bind(couple).fetch_one(&mut *tx).await? != "cancelled" {
+        refund_savings(&mut tx, couple, id).await?;
+    }
     sqlx::query("DELETE FROM joy_memories WHERE history_id = ?").bind(id).execute(&mut *tx).await?;
     sqlx::query("DELETE FROM joy_tasks WHERE history_id = ?").bind(id).execute(&mut *tx).await?;
     sqlx::query("DELETE FROM joy_history_photos WHERE history_id = ?").bind(id).execute(&mut *tx).await?;
     sqlx::query("DELETE FROM joy_history WHERE id = ? AND couple_id = ?").bind(id).bind(couple).execute(&mut *tx).await?;
     if let Some(a) = activity {
-        sqlx::query(
-            "UPDATE joy_activities SET
-               times_done = (SELECT COUNT(*) FROM joy_history WHERE activity_id = ?1 AND outcome = 'did_it'),
-               last_done_at = (SELECT MAX(picked_at) FROM joy_history WHERE activity_id = ?1 AND outcome = 'did_it')
-             WHERE id = ?1 AND couple_id = ?2",
-        )
-        .bind(a)
-        .bind(couple)
-        .execute(&mut *tx)
-        .await?;
         // A date that never was a slip leaves a one-off archived slip behind; with its only date
         // gone, that slip has no reason to exist (it would sit in the archive, and Restore would
         // put it in the jar).
@@ -1479,6 +1489,104 @@ mod tests {
             ..Default::default()
         };
         save(db, couple, None, &input, None).await.unwrap()
+    }
+
+    async fn save_for(db: &SqlitePool, couple: &str, slip: i64) {
+        set_setting(db, couple, "saving_for", Some(&slip.to_string())).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn the_jar_pays_for_a_date_only_when_it_holds_enough_and_only_once() {
+        let db = test_db().await;
+        let slip = add_slip(&db, "A", "Dinner out").await;
+        save_for(&db, "A", slip).await;
+        add_saving(&db, "A", 400, "add", "  first  ").await.unwrap();
+        assert_eq!(keep_from_savings(&db, "A", slip, 500, Some(0)).await.unwrap(), None, "short of the cost");
+        assert_eq!(savings_balance(&db, "A").await.unwrap(), 400, "a refused keep takes nothing");
+
+        add_saving(&db, "A", 100, "add", "").await.unwrap();
+        let kept = keep_from_savings(&db, "A", slip, 500, Some(0)).await.unwrap();
+        assert!(kept.is_some());
+        assert_eq!(savings_balance(&db, "A").await.unwrap(), 0);
+        assert_eq!(keep_from_savings(&db, "A", slip, 500, Some(0)).await.unwrap(), None, "a double tap keeps it once");
+        assert_eq!(setting(&db, "A", "saving_for").await.unwrap(), None, "keeping it stops saving for it");
+        let from: i64 = sqlx::query_scalar("SELECT from_savings FROM joy_history WHERE id = ?").bind(kept).fetch_one(&db).await.unwrap();
+        assert_eq!(from, 500);
+        let notes: Vec<String> = sqlx::query_scalar("SELECT note FROM joy_savings WHERE couple_id = 'A' ORDER BY id").fetch_all(&db).await.unwrap();
+        assert_eq!(notes, ["first", "", "Dinner out"], "notes are trimmed; the payment names the slip");
+    }
+
+    #[tokio::test]
+    async fn the_jar_never_pays_for_another_couples_slip() {
+        let db = test_db().await;
+        let theirs = add_slip(&db, "B", "Their slip").await;
+        save_for(&db, "A", theirs).await;
+        add_saving(&db, "A", 1000, "add", "").await.unwrap();
+        assert_eq!(keep_from_savings(&db, "A", theirs, 500, None).await.unwrap(), None);
+        assert_eq!(savings_balance(&db, "A").await.unwrap(), 1000);
+    }
+
+    #[tokio::test]
+    async fn a_deposit_comes_out_only_while_the_jar_can_spare_it() {
+        let db = test_db().await;
+        let slip = add_slip(&db, "A", "Picnic").await;
+        add_saving(&db, "A", 300, "add", "").await.unwrap();
+        add_saving(&db, "A", 0, "add", "").await.unwrap();
+        let recent = savings_recent(&db, "A").await.unwrap();
+        assert_eq!(recent.len(), 1, "a zero amount is not a row");
+        let deposit = recent[0].0;
+        save_for(&db, "A", slip).await;
+        keep_from_savings(&db, "A", slip, 200, None).await.unwrap().unwrap();
+        assert!(!delete_saving(&db, "A", deposit).await.unwrap(), "part of it already paid for a date");
+        assert_eq!(savings_balance(&db, "A").await.unwrap(), 100);
+
+        add_saving(&db, "A", 50, "add", "").await.unwrap();
+        let second = savings_recent(&db, "A").await.unwrap()[0].0;
+        assert!(delete_saving(&db, "A", second).await.unwrap());
+        assert!(delete_saving(&db, "B", deposit).await.unwrap(), "not their row: nothing to do");
+        assert_eq!(savings_balance(&db, "A").await.unwrap(), 100);
+    }
+
+    #[tokio::test]
+    async fn a_date_from_the_jar_that_did_not_happen_or_was_deleted_refunds_once() {
+        let db = test_db().await;
+        let slip = add_slip(&db, "A", "Concert").await;
+        add_saving(&db, "A", 500, "add", "").await.unwrap();
+        save_for(&db, "A", slip).await;
+        let kept = keep_from_savings(&db, "A", slip, 500, None).await.unwrap().unwrap();
+        assert!(set_happened(&db, "A", kept, false).await.unwrap());
+        assert_eq!(savings_balance(&db, "A").await.unwrap(), 500, "cancelled: the money is back");
+        delete_history(&db, "A", kept).await.unwrap();
+        assert_eq!(savings_balance(&db, "A").await.unwrap(), 500, "deleting a cancelled date refunds nothing twice");
+
+        save_for(&db, "A", slip).await;
+        let again = keep_from_savings(&db, "A", slip, 500, None).await.unwrap().unwrap();
+        delete_history(&db, "A", again).await.unwrap();
+        assert_eq!(savings_balance(&db, "A").await.unwrap(), 500, "deleting a kept date gives the money back");
+    }
+
+    #[tokio::test]
+    async fn passing_on_a_slip_is_per_person_and_per_couple() {
+        let db = test_db().await;
+        let ours = add_slip(&db, "A", "Bowling").await;
+        let theirs = add_slip(&db, "B", "Karaoke").await;
+        veto(&db, "A", ours, 0).await.unwrap();
+        veto(&db, "A", ours, 0).await.unwrap();
+        veto(&db, "A", ours, 1).await.unwrap();
+        veto(&db, "A", theirs, 0).await.unwrap();
+        let mut v = vetoes(&db, "A").await.unwrap();
+        v.sort();
+        assert_eq!(v, [(ours, 0), (ours, 1)], "twice is once; another couple's slip can't be passed on");
+
+        unveto(&db, "A", ours, 0).await.unwrap();
+        assert_eq!(vetoes(&db, "A").await.unwrap(), [(ours, 1)], "taking back mine leaves theirs");
+        unveto(&db, "B", ours, 1).await.unwrap();
+        assert_eq!(vetoes(&db, "A").await.unwrap().len(), 1, "another couple can't take it back");
+
+        veto(&db, "B", theirs, 0).await.unwrap();
+        assert_eq!(clear_vetoes(&db, "A").await.unwrap(), 1);
+        assert!(vetoes(&db, "A").await.unwrap().is_empty());
+        assert_eq!(vetoes(&db, "B").await.unwrap(), [(theirs, 0)], "clearing ours leaves theirs");
     }
 
     #[tokio::test]

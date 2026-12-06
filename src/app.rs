@@ -77,7 +77,7 @@ async fn healthz(State(state): State<AppState>) -> StatusCode {
 }
 
 async fn api_not_found() -> AppError {
-    AppError(StatusCode::NOT_FOUND, "Not found".to_string())
+    crate::handlers::common::not_found("Not found")
 }
 
 pub fn build_router(state: AppState) -> Router {
@@ -131,44 +131,10 @@ pub fn build_router(state: AppState) -> Router {
                     .with_state(state.clone()),
             ),
         )
-        .nest(
-            "/api/couple-goals",
-            protected(
-                &state,
-                Router::new()
-                    .route("/", axum::routing::get(crate::handlers::couple_goals::list).post(crate::handlers::couple_goals::create))
-                    .route("/{id}/contribute", axum::routing::post(crate::handlers::couple_goals::contribute))
-                    .route("/{id}/contributions/{cid}/delete", axum::routing::post(crate::handlers::couple_goals::delete_contribution))
-                    .route("/{id}/archive", axum::routing::post(crate::handlers::couple_goals::archive))
-                    .route("/{id}/budget", axum::routing::get(crate::handlers::wedding::budget))
-                    .route("/{id}/items", axum::routing::post(crate::handlers::wedding::create_item))
-                    .route("/{id}/items/{item_id}", axum::routing::post(crate::handlers::wedding::update_item))
-                    .route("/{id}/items/{item_id}/delete", axum::routing::post(crate::handlers::wedding::delete_item))
-                    .route("/{id}/items/{item_id}/milestones", axum::routing::post(crate::handlers::wedding::create_milestone))
-                    .route("/{id}/milestones/{mid}", axum::routing::post(crate::handlers::wedding::update_milestone))
-                    .route("/{id}/milestones/{mid}/delete", axum::routing::post(crate::handlers::wedding::delete_milestone))
-                    .route("/{id}/milestones/{mid}/pay", axum::routing::post(crate::handlers::wedding::pay))
-                    .route("/{id}/milestones/{mid}/unpay", axum::routing::post(crate::handlers::wedding::unpay))
-                    .with_state(state.clone()),
-            ),
-        )
-        .nest(
-            "/api/push",
-            protected(
-                &state,
-                Router::new()
-                    .route("/", axum::routing::get(crate::handlers::push::status))
-                    .route("/subscribe", axum::routing::post(crate::handlers::push::subscribe))
-                    .route("/unsubscribe", axum::routing::post(crate::handlers::push::unsubscribe))
-                    .with_state(state.clone()),
-            ),
-        )
+        .nest("/api/couple-goals", protected(&state, routes::couple_goals::routes(state.clone())))
+        .nest("/api/push", protected(&state, routes::push::routes(state.clone())))
         // Not a session route: a scheduled job proves itself with a secret instead.
-        .route("/api/internal/push/run", axum::routing::post(crate::handlers::push::run_round).with_state(state.clone()))
-        .route("/api/internal/backup/run", axum::routing::post(crate::handlers::backup::run).with_state(state.clone()))
-        .route("/api/internal/errors", axum::routing::post(crate::server_errors::list).with_state(state.clone()))
-        .route("/api/internal/backup/photos", axum::routing::post(crate::handlers::backup::photo_list))
-        .route("/api/internal/backup/photos/{name}", axum::routing::post(crate::handlers::backup::photo_get))
+        .nest("/api/internal", routes::internal::routes(state.clone()).layer(trace_layer()))
         .nest("/api/coming-up", protected(&state, Router::new().route("/", axum::routing::get(crate::handlers::coming::get)).with_state(state.clone())))
         .nest("/api/review", protected(&state, routes::review::routes(state.clone())))
         .nest("/api/hook", routes::ingest::hook_routes(state.clone()).layer(trace_layer()))
@@ -176,7 +142,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/{*rest}", any(api_not_found))
         // Remote MCP for Claude connectors; the Bun side checks the scoped Bearer token itself.
         .route("/mcp", any(crate::mcp_proxy::proxy).layer(trace_layer()))
-        .route("/healthz", axum::routing::get(healthz).with_state(state.clone()))
+        .route("/healthz", axum::routing::get(healthz).with_state(state.clone()).layer(trace_layer()))
         // Joy's envelope links were already sent on WhatsApp, so the old /e/{token} address still redirects.
         .route("/e/{token}", axum::routing::get(old_joy_envelope))
         // Static files come from the fallback. It must be set before the layers below: `Router::layer`
@@ -364,9 +330,9 @@ pub async fn token_validator_middleware(
         }
         return Ok(response);
     }
-    let (user_id, role, version) = authenticate(token, &state).await?;
+    let (user_id, role, version, exp) = authenticate(token, &state).await?;
     // Renew a session that is past its halfway point; the client swaps the token in.
-    let renewal = renewal(token, &user_id, &role, version, &state);
+    let renewal = renewal(exp, &user_id, &role, version, &state);
     request.extensions_mut().insert((user_id, role));
     request.extensions_mut().insert(AuthContext::default());
     let mut response = next.run(request).await;
@@ -391,32 +357,27 @@ fn sign_in_again() -> AppError {
 /// A valid token whose user still exists and whose version is still current. Password changes,
 /// "sign out everywhere" and account deletion all end older tokens this way. The role comes from
 /// the database, so a demotion applies at once.
-async fn authenticate(token: &str, state: &AppState) -> Result<(String, String, i64), AppError> {
-    let (user_id, _token_role, version) = parse_token(token, &state.paseto_key)?;
+async fn authenticate(token: &str, state: &AppState) -> Result<(String, String, i64, Option<OffsetDateTime>), AppError> {
+    let (user_id, _token_role, version, exp) = parse_token(token, &state.paseto_key)?;
     let row: Option<(String, i64)> = sqlx::query_as("SELECT user_role, token_version FROM users WHERE user_id = ?")
         .bind(&user_id)
         .fetch_optional(&state.db)
         .await?;
     match row {
-        Some((role, current)) if version == Some(current) => Ok((user_id, role, current)),
+        Some((role, current)) if version == Some(current) => Ok((user_id, role, current, exp)),
         _ => Err(sign_in_again()),
     }
 }
 
-/// A new token and its expiry (unix seconds) when `token` has less than half its life left.
-fn renewal(token: &str, user_id: &str, role: &str, version: i64, state: &AppState) -> Option<(String, i64)> {
-    let left = token_expiry(token, &state.paseto_key)? - OffsetDateTime::now_utc();
+/// A new token and its expiry (unix seconds) when the token expiring at `exp` has less than half its life left.
+fn renewal(exp: Option<OffsetDateTime>, user_id: &str, role: &str, version: i64, state: &AppState) -> Option<(String, i64)> {
+    let left = exp? - OffsetDateTime::now_utc();
     if left >= crate::handlers::common::SESSION_LIFETIME / 2 {
         return None;
     }
     let expiry = OffsetDateTime::now_utc() + crate::handlers::common::SESSION_LIFETIME;
     let new = crate::handlers::common::get_paseto_token(user_id, role.to_string(), version, &state.paseto_key, expiry).ok()?;
     Some((new, expiry.unix_timestamp()))
-}
-
-fn token_expiry(token: &str, key: &Arc<PasetoSymmetricKey<V4, Local>>) -> Option<OffsetDateTime> {
-    let claims = PasetoParser::<V4, Local>::default().parse(token, key).ok()?;
-    OffsetDateTime::parse(claims["exp"].as_str()?, &time::format_description::well_known::Rfc3339).ok()
 }
 
 /// The session token and whether it came from the cookie (as opposed to an Authorization header).
@@ -436,7 +397,7 @@ fn get_token(headers: &HeaderMap) -> Option<(&str, bool)> {
 fn parse_token(
     token: &str,
     key: &Arc<PasetoSymmetricKey<V4, Local>>,
-) -> Result<(String, String, Option<i64>), AppError> {
+) -> Result<(String, String, Option<i64>, Option<OffsetDateTime>), AppError> {
     let claims = match PasetoParser::<V4, Local>::default()
         .check_claim(rusty_paseto::prelude::ExpirationClaim::default())
         .parse(token, key)
@@ -455,7 +416,8 @@ fn parse_token(
     let role = claim("role", "Missing role in token")?;
     // Tokens issued before versions existed have none and no longer pass.
     let version = claims["tv"].as_i64();
-    Ok((user_id, role, version))
+    let exp = claims["exp"].as_str().and_then(|e| OffsetDateTime::parse(e, &time::format_description::well_known::Rfc3339).ok());
+    Ok((user_id, role, version, exp))
 }
 
 /// `/e/{token}` (Joy's envelope links) → `/joy/e/{token}`. Tokens are URL-safe; anything else 404s.
@@ -496,7 +458,7 @@ mod api_token_scope_tests {
     const TOKEN_DENIED: &[&str] = &[
         "/api/activity", "/api/diet", "/api/people", "/api/work", "/api/reminders", // personal, not money or dates
         "/api/import", "/api/push", "/api/tokens", // account-level actions
-        "/api/common", "/api/hook", "/api/public/dates", "/api/public/reminders", // no token auth
+        "/api/common", "/api/hook", "/api/internal", "/api/public/dates", "/api/public/reminders", // no token auth
     ];
 
     /// Every `/api` prefix nested in `build_router` must have a scope in `required_scopes` or be on

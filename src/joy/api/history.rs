@@ -9,6 +9,7 @@
 //! the links this module hands out use the `/api/public/dates/` prefix (no bearer token) while the
 //! signature covers the `/api/dates/...` path, which is what the handlers verify.
 
+use super::Joy;
 use crate::handlers::common::unprocessable;
 use std::{
     collections::HashMap,
@@ -42,7 +43,7 @@ use crate::{
 
 use super::decide::sealed_for;
 
-type User = Extension<(String, String)>;
+use crate::handlers::common::User;
 
 /// How long a signed photo link stays good.
 pub const PHOTO_TTL_SECS: i64 = 3600;
@@ -58,7 +59,7 @@ fn forbidden(msg: &str) -> AppError {
 }
 
 fn missing() -> AppError {
-    AppError(StatusCode::NOT_FOUND, "That date isn't here.".into())
+    crate::handlers::common::not_found("That date isn't here.")
 }
 
 /// One of this couple's history rows (anyone else's is a 404).
@@ -66,21 +67,23 @@ async fn row_of(db: &SqlitePool, couple: &str, id: i64) -> Result<HistoryRow, Ap
     db::history_row(db, couple, id).await?.ok_or_else(missing)
 }
 
-/// A kept date this viewer may act on: 404 if it isn't ours, 403 if it's a surprise sealed for them.
-async fn open_row(db: &SqlitePool, couple: &str, id: i64, who: Option<usize>) -> Result<HistoryRow, AppError> {
-    let row = row_of(db, couple, id).await?;
-    if sealed_for(&row, who) {
-        return Err(forbidden("That's a surprise."));
-    }
-    Ok(row)
+/// A kept date this viewer may act on: 404 if it isn't ours, 403 if it's a surprise sealed for
+/// them. (Kept already shows the partner a sealed card for it, so its existence is no secret; its
+/// slip, title and photos are, and those answer 404.)
+pub(crate) async fn open_row(db: &SqlitePool, couple: &str, id: i64, who: Option<usize>) -> Result<HistoryRow, AppError> {
+    open_row_or(db, couple, id, who, || forbidden("That's a surprise.")).await
 }
 
 /// Like [`open_row`], for actions that name one of the date's photos: a sealed surprise's photos
 /// are a 404 to the partner, the same answer their signed links give.
 async fn open_photo_row(db: &SqlitePool, couple: &str, id: i64, who: Option<usize>) -> Result<HistoryRow, AppError> {
+    open_row_or(db, couple, id, who, missing).await
+}
+
+async fn open_row_or(db: &SqlitePool, couple: &str, id: i64, who: Option<usize>, sealed: impl FnOnce() -> AppError) -> Result<HistoryRow, AppError> {
     let row = row_of(db, couple, id).await?;
     if sealed_for(&row, who) {
-        return Err(missing());
+        return Err(sealed());
     }
     Ok(row)
 }
@@ -405,8 +408,7 @@ fn cost_insight(l: &Learned) -> String {
 
 /// "2026-10-18" → "Sun 18 Oct": `planned_label` without the time, with the date's real weekday.
 fn day_only_label(on: &str) -> String {
-    let format = time::macros::format_description!("[year]-[month]-[day]");
-    let Ok(date) = time::Date::parse(on, &format) else { return String::new() };
+    let Some(date) = crate::planner::dates::parse_ymd(on) else { return String::new() };
     let weekday = date.weekday().number_days_from_sunday();
     planned_label(&format!("{on} 00:00 {weekday}")).split(',').next().unwrap_or_default().to_string()
 }
@@ -414,11 +416,13 @@ fn day_only_label(on: &str) -> String {
 async fn savings_view(db: &SqlitePool, couple: &str, ctx: &Ctx, who: usize) -> Result<SavingsView, AppError> {
     let saved = db::savings_balance(db, couple).await?;
     let learned = learned(db, couple).await?;
-    let mut slips: Vec<_> = db::visible_list(db, couple, Some(who)).await?.into_iter().filter(|a| a.est_cost > 0).collect();
+    // The slips that could be saved for: in the jar and not passed on (as `drawable_get` decides).
+    let passed_on: std::collections::HashSet<i64> = db::vetoes(db, couple).await?.into_iter().map(|(id, _)| id).collect();
+    let mut slips: Vec<_> = db::visible_list(db, couple, Some(who)).await?.into_iter().filter(|a| a.est_cost > 0 && !passed_on.contains(&a.id)).collect();
     slips.sort_by_key(|a| std::cmp::Reverse(a.effective_cost(learned.cost)));
     let goal_id: Option<i64> = db::setting(db, couple, "saving_for").await?.and_then(|v| v.parse().ok());
     let goal = match goal_id {
-        Some(id) => db::visible_get(db, couple, who, id).await?.map(|a| {
+        Some(id) => db::drawable_get(db, couple, who, id).await?.map(|a| {
             let cost = a.effective_cost(learned.cost);
             Goal {
                 title: ctx.personalize(&a.title),
@@ -533,8 +537,7 @@ pub struct RateBody {
 }
 
 /// `POST /history/{id}`: stars and a note.
-pub async fn rate(State(s): State<AppState>, Extension((user_id, _)): User, Path(id): Path<i64>, Json(f): Json<RateBody>) -> Result<Json<Go>, AppError> {
-    let j = joy(&s, &user_id).await?;
+pub async fn rate(State(s): State<AppState>, j: Joy, Path(id): Path<i64>, Json(f): Json<RateBody>) -> Result<Json<Go>, AppError> {
     open_row(&s.db, &j.couple, id, Some(j.who)).await?;
     db::rate(&s.db, &j.couple, id, f.rating.trim().parse().ok(), &f.note).await?;
     Ok(go(kept_to(id)))
@@ -583,8 +586,7 @@ pub(super) fn planned_cost(ctx: &Ctx, raw: &str) -> Result<Option<i64>, AppError
 }
 
 /// `POST /history/when`
-pub async fn when(State(s): State<AppState>, Extension((user_id, _)): User, Json(f): Json<WhenBody>) -> Result<Json<PlannedView>, AppError> {
-    let j = joy(&s, &user_id).await?;
+pub async fn when(State(s): State<AppState>, j: Joy, Json(f): Json<WhenBody>) -> Result<Json<PlannedView>, AppError> {
     let (db, couple) = (&s.db, j.couple.as_str());
     let ids: Vec<i64> = f.ids.split(',').filter_map(|i| i.trim().parse().ok()).collect();
     let Some(&first) = ids.first() else { return Err(missing()) };
@@ -699,8 +701,7 @@ pub async fn invite(State(s): State<AppState>, Path(id): Path<i64>, Query(q): Qu
 // ── reveal, delete, cost, line ────────────────────────────────────────────
 
 /// `POST /history/{id}/reveal`: only whoever planned the surprise may spoil it.
-pub async fn reveal(State(s): State<AppState>, Extension((user_id, _)): User, Path(id): Path<i64>) -> Result<Json<Go>, AppError> {
-    let j = joy(&s, &user_id).await?;
+pub async fn reveal(State(s): State<AppState>, j: Joy, Path(id): Path<i64>) -> Result<Json<Go>, AppError> {
     let row = row_of(&s.db, &j.couple, id).await?;
     if row.drawn_by != Some(j.who as i64) {
         return Err(forbidden("Only whoever planned it can reveal it."));
@@ -719,11 +720,10 @@ pub struct HappenedBody {
 /// confirms it; no cancels it. A date still to come can't be closed.
 pub async fn happened(
     State(s): State<AppState>,
-    Extension((user_id, _)): User,
+    j: Joy,
     Path(id): Path<i64>,
     Json(b): Json<HappenedBody>,
 ) -> Result<Json<Go>, AppError> {
-    let j = joy(&s, &user_id).await?;
     open_row(&s.db, &j.couple, id, Some(j.who)).await?;
     let yes = matches!(b.happened.as_str(), "1" | "true" | "yes");
     if !db::set_happened(&s.db, &j.couple, id, yes).await? {
@@ -733,8 +733,7 @@ pub async fn happened(
 }
 
 /// `POST /history/{id}/unshare`: the envelope link stops opening.
-pub async fn unshare(State(s): State<AppState>, Extension((user_id, _)): User, Path(id): Path<i64>) -> Result<Json<Go>, AppError> {
-    let j = joy(&s, &user_id).await?;
+pub async fn unshare(State(s): State<AppState>, j: Joy, Path(id): Path<i64>) -> Result<Json<Go>, AppError> {
     open_row(&s.db, &j.couple, id, Some(j.who)).await?;
     db::unshare(&s.db, &j.couple, "joy_history", id).await?;
     Ok(go(kept_to(id)))
@@ -781,8 +780,7 @@ pub async fn unlink(State(s): State<AppState>, Extension((user_id, _)): User, Pa
 }
 
 /// `POST /history/{id}/delete`
-pub async fn delete(State(s): State<AppState>, Extension((user_id, _)): User, Path(id): Path<i64>) -> Result<Json<Go>, AppError> {
-    let j = joy(&s, &user_id).await?;
+pub async fn delete(State(s): State<AppState>, j: Joy, Path(id): Path<i64>) -> Result<Json<Go>, AppError> {
     // A surprise still sealed for you isn't yours to throw away.
     open_row(&s.db, &j.couple, id, Some(j.who)).await?;
     let pics = db::photos_of(&s.db, &j.couple, id).await?;
@@ -814,8 +812,7 @@ pub struct CostBody {
 }
 
 /// `POST /history/{id}/cost`
-pub async fn set_cost(State(s): State<AppState>, Extension((user_id, _)): User, Path(id): Path<i64>, Json(f): Json<CostBody>) -> Result<Json<Go>, AppError> {
-    let j = joy(&s, &user_id).await?;
+pub async fn set_cost(State(s): State<AppState>, j: Joy, Path(id): Path<i64>, Json(f): Json<CostBody>) -> Result<Json<Go>, AppError> {
     let (db, couple, ctx) = (&s.db, j.couple.as_str(), &j.ctx);
     let row = open_row(db, couple, id, Some(j.who)).await?;
     let amount = |v: &str| -> Result<Option<i64>, String> {
@@ -852,11 +849,9 @@ pub struct DayBody {
 }
 
 /// `POST /history/{id}/day`: backdate (or re-date) a kept date, like a journal entry.
-pub async fn set_day(State(s): State<AppState>, Extension((user_id, _)): User, Path(id): Path<i64>, Json(f): Json<DayBody>) -> Result<Json<Go>, AppError> {
-    let j = joy(&s, &user_id).await?;
+pub async fn set_day(State(s): State<AppState>, j: Joy, Path(id): Path<i64>, Json(f): Json<DayBody>) -> Result<Json<Go>, AppError> {
     open_row(&s.db, &j.couple, id, Some(j.who)).await?;
-    let on = time::Date::parse(f.on.trim(), time::macros::format_description!("[year]-[month]-[day]"))
-        .map_err(|_| unprocessable("That date didn't look right."))?;
+    let on = crate::planner::dates::parse_ymd(f.on.trim()).ok_or_else(|| unprocessable("That date didn't look right."))?;
     if on > crate::handlers::common::today_local() {
         return Err(unprocessable("Pick a day that has already happened."));
     }
@@ -876,8 +871,7 @@ pub struct LineBody {
 }
 
 /// `POST /history/{id}/line`: write your own line on a kept date.
-pub async fn set_line(State(s): State<AppState>, Extension((user_id, _)): User, Path(id): Path<i64>, Json(f): Json<LineBody>) -> Result<Json<Go>, AppError> {
-    let j = joy(&s, &user_id).await?;
+pub async fn set_line(State(s): State<AppState>, j: Joy, Path(id): Path<i64>, Json(f): Json<LineBody>) -> Result<Json<Go>, AppError> {
     let row = open_row(&s.db, &j.couple, id, Some(j.who)).await?;
     if row.outcome != "did_it" {
         return Err(missing());
@@ -893,11 +887,10 @@ pub async fn set_line(State(s): State<AppState>, Extension((user_id, _)): User, 
 /// 422 + a message when it can't be used or the date is full.
 pub async fn upload_photo(
     State(s): State<AppState>,
-    Extension((user_id, _)): User,
+    j: Joy,
     Path(id): Path<i64>,
     mut form: Multipart,
 ) -> Result<Json<Go>, AppError> {
-    let j = joy(&s, &user_id).await?;
     let row = open_row(&s.db, &j.couple, id, Some(j.who)).await?;
     if row.outcome != "did_it" {
         return Err(missing());
@@ -940,10 +933,9 @@ fn full_message() -> String {
 /// `POST /history/{id}/photos/{photo_id}/delete`: takes that one photo off the date.
 pub async fn delete_photo(
     State(s): State<AppState>,
-    Extension((user_id, _)): User,
+    j: Joy,
     Path((id, photo_id)): Path<(i64, i64)>,
 ) -> Result<Json<Go>, AppError> {
-    let j = joy(&s, &user_id).await?;
     open_photo_row(&s.db, &j.couple, id, Some(j.who)).await?;
     if let Some(file) = db::remove_photo(&s.db, &j.couple, id, photo_id).await? {
         for path in [photos::date_path(&j.ctx.photos_dir, &file), photos::thumb_path(&j.ctx.photos_dir, &file)].into_iter().flatten() {
@@ -964,11 +956,10 @@ pub struct HeroBody {
 /// pages show it, and it leads in Kept). A photo of another date is a 404, like a date that isn't ours.
 pub async fn set_hero(
     State(s): State<AppState>,
-    Extension((user_id, _)): User,
+    j: Joy,
     Path(id): Path<i64>,
     Json(f): Json<HeroBody>,
 ) -> Result<Json<Go>, AppError> {
-    let j = joy(&s, &user_id).await?;
     open_photo_row(&s.db, &j.couple, id, Some(j.who)).await?;
     let photo_id = match f.photo_id.trim() {
         "" => None,
@@ -1039,8 +1030,7 @@ pub struct BudgetBody {
 }
 
 /// `POST /budget`
-pub async fn set_budget(State(s): State<AppState>, Extension((user_id, _)): User, Json(f): Json<BudgetBody>) -> Result<Json<Go>, AppError> {
-    let j = joy(&s, &user_id).await?;
+pub async fn set_budget(State(s): State<AppState>, j: Joy, Json(f): Json<BudgetBody>) -> Result<Json<Go>, AppError> {
     let value = money_in(&f.amount).map_err(|e| unprocessable(&e))?.map(|a| a.to_string());
     db::set_setting(&s.db, &j.couple, "monthly_budget", value.as_deref()).await?;
     Ok(go(if f.back.starts_with('/') && !f.back.starts_with("//") { f.back } else { "/joy/kept".into() }))
@@ -1055,8 +1045,7 @@ pub struct RolloverBody {
 }
 
 /// `POST /budget/rollover`
-pub async fn rollover(State(s): State<AppState>, Extension((user_id, _)): User, Json(f): Json<RolloverBody>) -> Result<Json<Go>, AppError> {
-    let j = joy(&s, &user_id).await?;
+pub async fn rollover(State(s): State<AppState>, j: Joy, Json(f): Json<RolloverBody>) -> Result<Json<Go>, AppError> {
     let choice = match f.choice.as_str() {
         "roll" => Leftover::Roll,
         "save" => Leftover::Save,
@@ -1100,8 +1089,7 @@ pub struct CustomBody {
 
 /// `POST /history/custom`: a date we had that never was a slip, straight into Kept, where it
 /// takes photos, a rating and lines like any other. Its slip is archived, so the jar never draws it.
-pub async fn add_custom(State(s): State<AppState>, Extension((user_id, _)): User, Json(f): Json<CustomBody>) -> Result<Json<Go>, AppError> {
-    let j = joy(&s, &user_id).await?;
+pub async fn add_custom(State(s): State<AppState>, j: Joy, Json(f): Json<CustomBody>) -> Result<Json<Go>, AppError> {
     let title = f.title.trim();
     if title.is_empty() || title.chars().count() > 80 {
         return Err(unprocessable("Give the date a name, up to 80 characters."));
@@ -1115,8 +1103,7 @@ pub async fn add_custom(State(s): State<AppState>, Extension((user_id, _)): User
     let today = crate::handlers::common::today_local();
     let on = match f.on.trim() {
         "" => today,
-        d => time::Date::parse(d, time::macros::format_description!("[year]-[month]-[day]"))
-            .map_err(|_| unprocessable("That date didn't look right."))?,
+        d => crate::planner::dates::parse_ymd(d).ok_or_else(|| unprocessable("That date didn't look right."))?,
     };
     if on > today {
         return Err(unprocessable("Pick a day that has already happened. Plan future dates from the jar."));
@@ -1138,8 +1125,7 @@ async fn guard_history(j: &super::Joy, db: &SqlitePool, history_id: &str) -> Res
 }
 
 /// `POST /budget/spend`: money spent on a date that wasn't one of our slips.
-pub async fn add_spend(State(s): State<AppState>, Extension((user_id, _)): User, Json(f): Json<SpendBody>) -> Result<Json<Go>, AppError> {
-    let j = joy(&s, &user_id).await?;
+pub async fn add_spend(State(s): State<AppState>, j: Joy, Json(f): Json<SpendBody>) -> Result<Json<Go>, AppError> {
     guard_history(&j, &s.db, &f.history_id).await?;
     if let Some(amount) = money_in(&f.amount).map_err(|e| unprocessable(&e))? {
         db::add_other_spending(&s.db, &j.couple, amount, &f.note, &f.on).await?;
@@ -1148,8 +1134,7 @@ pub async fn add_spend(State(s): State<AppState>, Extension((user_id, _)): User,
 }
 
 /// `POST /budget/spend/{id}/delete`
-pub async fn delete_spend(State(s): State<AppState>, Extension((user_id, _)): User, Path(id): Path<i64>) -> Result<Json<Go>, AppError> {
-    let j = joy(&s, &user_id).await?;
+pub async fn delete_spend(State(s): State<AppState>, j: Joy, Path(id): Path<i64>) -> Result<Json<Go>, AppError> {
     db::delete_other_spending(&s.db, &j.couple, id).await?;
     Ok(go("/joy/kept"))
 }
@@ -1166,12 +1151,12 @@ pub struct GoalBody {
 }
 
 /// `POST /savings/goal`
-pub async fn set_goal(State(s): State<AppState>, Extension((user_id, _)): User, Json(f): Json<GoalBody>) -> Result<Json<Go>, AppError> {
-    let j = joy(&s, &user_id).await?;
+pub async fn set_goal(State(s): State<AppState>, j: Joy, Json(f): Json<GoalBody>) -> Result<Json<Go>, AppError> {
     let id = match f.id.trim().parse::<i64>() {
         Ok(id) => {
             super::unsealed(&s.db, &j.couple, j.who, id).await?;
-            db::visible_get(&s.db, &j.couple, j.who, id).await?.map(|a| a.id.to_string())
+            // Only a slip still in the jar can be saved for (not archived, not passed on).
+            db::drawable_get(&s.db, &j.couple, j.who, id).await?.map(|a| a.id.to_string())
         }
         Err(_) => None,
     };
@@ -1180,8 +1165,7 @@ pub async fn set_goal(State(s): State<AppState>, Extension((user_id, _)): User, 
 }
 
 /// `POST /savings/add`
-pub async fn add_saving(State(s): State<AppState>, Extension((user_id, _)): User, Json(f): Json<SpendBody>) -> Result<Json<Go>, AppError> {
-    let j = joy(&s, &user_id).await?;
+pub async fn add_saving(State(s): State<AppState>, j: Joy, Json(f): Json<SpendBody>) -> Result<Json<Go>, AppError> {
     guard_history(&j, &s.db, &f.history_id).await?;
     if let Some(amount) = money_in(&f.amount).map_err(|e| unprocessable(&e))? {
         db::add_saving(&s.db, &j.couple, amount, "add", &f.note).await?;
@@ -1190,8 +1174,7 @@ pub async fn add_saving(State(s): State<AppState>, Extension((user_id, _)): User
 }
 
 /// `POST /savings/{id}/delete`
-pub async fn delete_saving(State(s): State<AppState>, Extension((user_id, _)): User, Path(id): Path<i64>) -> Result<Json<Go>, AppError> {
-    let j = joy(&s, &user_id).await?;
+pub async fn delete_saving(State(s): State<AppState>, j: Joy, Path(id): Path<i64>) -> Result<Json<Go>, AppError> {
     if !db::delete_saving(&s.db, &j.couple, id).await? {
         return Err(unprocessable("Part of that money has already paid for a date, so it can't be taken back out."));
     }
@@ -1199,11 +1182,10 @@ pub async fn delete_saving(State(s): State<AppState>, Extension((user_id, _)): U
 }
 
 /// `POST /savings/keep`: the jar has enough, so keep the slip we were saving for, paid from it.
-pub async fn keep_goal(State(s): State<AppState>, Extension((user_id, _)): User) -> Result<Json<Go>, AppError> {
-    let j = joy(&s, &user_id).await?;
+pub async fn keep_goal(State(s): State<AppState>, j: Joy) -> Result<Json<Go>, AppError> {
     let (db, couple) = (&s.db, j.couple.as_str());
     let Some(a) = db::setting(db, couple, "saving_for").await?.and_then(|v| v.parse().ok()) else { return Ok(go(SAVINGS_TO)) };
-    let Some(a) = db::visible_get(db, couple, j.who, a).await? else { return Ok(go(SAVINGS_TO)) };
+    let Some(a) = db::drawable_get(db, couple, j.who, a).await? else { return Ok(go(SAVINGS_TO)) };
     let cost = a.effective_cost(learned(db, couple).await?.cost);
     Ok(match db::keep_from_savings(db, couple, a.id, cost, Some(j.who)).await? {
         Some(h) => go(kept_to(h)),
@@ -1248,8 +1230,7 @@ pub fn router() -> Router<AppState> {
 }
 
 /// `POST /putbacks/clear`: clears the "put back" list that rerolling leaves in Kept.
-pub async fn clear_putbacks(State(s): State<AppState>, Extension((user_id, _)): User) -> Result<Json<Go>, AppError> {
-    let j = joy(&s, &user_id).await?;
+pub async fn clear_putbacks(State(s): State<AppState>, j: Joy) -> Result<Json<Go>, AppError> {
     db::clear_putbacks(&s.db, &j.couple).await?;
     Ok(go("/joy/kept"))
 }

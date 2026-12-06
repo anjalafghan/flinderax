@@ -18,7 +18,7 @@ use crate::{
     models::AppState,
 };
 
-type User = Extension<(String, String)>;
+use crate::handlers::common::User;
 
 /// A kept date that happened this year and that both of us may see (no unrevealed surprises).
 #[derive(Debug, Clone, FromRow)]

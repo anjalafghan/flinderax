@@ -424,3 +424,15 @@ async fn every_slip_by_id_write_is_a_404_for_the_partner_and_changes_nothing() {
     assert_eq!(t.scalar(&format!("SELECT archived FROM joy_activities WHERE id = {id}")).await, 0);
     assert!(t.get(&format!("/api/dates/slips/{id}"), &rohit).await.status.is_success(), "the planner still reaches it");
 }
+
+#[tokio::test]
+async fn a_surprise_that_did_not_happen_gives_the_slip_back_to_the_partner() {
+    let t = setup().await;
+    let (rohit, neha, _couple, id, hid) = t.sealed_setup().await;
+    assert!(!slip_ids(&t.get("/api/dates/jar", &neha).await.json).contains(&id), "sealed while it is planned");
+    t.exec(&format!("UPDATE joy_history SET planned_at = unixepoch('now', '-1 days') WHERE id = {hid}")).await;
+    let r = t.post(&format!("/api/dates/history/{hid}/happened"), &rohit, json!({"happened": false})).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert!(slip_ids(&t.get("/api/dates/jar", &neha).await.json).contains(&id), "a cancelled surprise seals nothing");
+    assert!(t.get(&format!("/api/dates/slips/{id}"), &neha).await.status.is_success());
+}

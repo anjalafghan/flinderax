@@ -250,9 +250,10 @@ describe("WeddingBudget", () => {
     const sent = calls.find((c) => c.url.endsWith("/milestones/m1/pay"))!;
     expect(sent.method).toBe("POST");
     expect(sent.key).toBeTruthy();
-    expect(
-      (sent.body as { idempotency_key: string }).idempotency_key,
-    ).toBeTruthy();
+    // The header and the body carry the same key, so old and new servers agree on "once".
+    expect((sent.body as { idempotency_key: string }).idempotency_key).toBe(
+      sent.key!,
+    );
   });
 
   test("with no signal a payment is kept on the phone and the person is told", async () => {

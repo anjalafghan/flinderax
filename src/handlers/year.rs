@@ -24,13 +24,11 @@ use crate::{
     validate,
 };
 
-type User = Extension<(String, String)>;
+use crate::handlers::common::User;
 
 const KINDS: [&str; 6] = ["premium", "tax", "fee", "maturity", "wedding", "other"];
 
-fn parse_date(s: &str) -> Option<Date> {
-    crate::planner::dates::parse_ymd_prefix(s)
-}
+use crate::planner::dates::parse_ymd_prefix as parse_date;
 
 #[derive(Serialize)]
 pub struct OutflowOut {

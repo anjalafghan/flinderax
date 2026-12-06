@@ -130,24 +130,33 @@ fn clean_merchant(raw: &str) -> Option<String> {
     }
 }
 
+/// The merchant patterns for one direction, compiled once.
+fn merchant_patterns(direction: Direction) -> &'static [Regex] {
+    static DEBIT: OnceLock<Vec<Regex>> = OnceLock::new();
+    static CREDIT: OnceLock<Vec<Regex>> = OnceLock::new();
+    let cell = if direction == Direction::Debit { &DEBIT } else { &CREDIT };
+    cell.get_or_init(|| {
+        let stop = r"(?:\s+on\b|\s+ref(?:no)?\b|\s+rrn\b|\s*\(|\s*\.\s|\s*\.$|\s+upi\b|\s+avl\b|\s+not you|\s*;|,|$)";
+        let debit_patterns = [
+            format!(r"(?i)\bat\s+(.{{2,40}}?){stop}"),
+            format!(r"(?i)\btrf to\s+(.{{2,40}}?){stop}"),
+            format!(r"(?i)\bto\s+(?:vpa\s+)?(.{{2,40}}?){stop}"),
+            r"(?i)\bon\s+([A-Z][A-Za-z0-9&'.* \-]{1,30}?)\.\s*avl".to_string(),
+            r"(?i);\s*([A-Za-z0-9&'.* \-]{2,40}?)\s+credited".to_string(),
+            format!(r"(?i)\bfor\s+(?:upi|neft|imps)?[\s\-/]*(.{{2,40}}?){stop}"),
+        ];
+        let credit_patterns = [
+            format!(r"(?i)\bfrom\s+(?:vpa\s+)?(.{{2,40}}?){stop}"),
+            format!(r"(?i)\bby\s+(?:vpa\s+)?(.{{2,40}}?){stop}"),
+            format!(r"(?i)\bfor\s+(?:neft|imps|rtgs|upi)\s*(?:cr)?[\s\-/]*(.{{2,40}}?){stop}"),
+        ];
+        let patterns: &[String] = if direction == Direction::Debit { &debit_patterns } else { &credit_patterns };
+        patterns.iter().map(|p| Regex::new(p).expect("valid regex")).collect()
+    })
+}
+
 fn find_merchant(text: &str, direction: Direction) -> Option<String> {
-    let stop = r"(?:\s+on\b|\s+ref(?:no)?\b|\s+rrn\b|\s*\(|\s*\.\s|\s*\.$|\s+upi\b|\s+avl\b|\s+not you|\s*;|,|$)";
-    let debit_patterns = [
-        format!(r"(?i)\bat\s+(.{{2,40}}?){stop}"),
-        format!(r"(?i)\btrf to\s+(.{{2,40}}?){stop}"),
-        format!(r"(?i)\bto\s+(?:vpa\s+)?(.{{2,40}}?){stop}"),
-        r"(?i)\bon\s+([A-Z][A-Za-z0-9&'.* \-]{1,30}?)\.\s*avl".to_string(),
-        r"(?i);\s*([A-Za-z0-9&'.* \-]{2,40}?)\s+credited".to_string(),
-        format!(r"(?i)\bfor\s+(?:upi|neft|imps)?[\s\-/]*(.{{2,40}}?){stop}"),
-    ];
-    let credit_patterns = [
-        format!(r"(?i)\bfrom\s+(?:vpa\s+)?(.{{2,40}}?){stop}"),
-        format!(r"(?i)\bby\s+(?:vpa\s+)?(.{{2,40}}?){stop}"),
-        format!(r"(?i)\bfor\s+(?:neft|imps|rtgs|upi)\s*(?:cr)?[\s\-/]*(.{{2,40}}?){stop}"),
-    ];
-    let patterns: &[String] = if direction == Direction::Debit { &debit_patterns } else { &credit_patterns };
-    for p in patterns {
-        let r = Regex::new(p).expect("valid regex");
+    for r in merchant_patterns(direction) {
         for c in r.captures_iter(text) {
             let cand = &c[1];
             // "to HDFC Bank Card" / "from HDFC Bank A/c" describe the user's own instrument.

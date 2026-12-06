@@ -26,14 +26,12 @@ use crate::{
     },
 };
 
-type User = Extension<(String, String)>;
+use crate::handlers::common::User;
 
 /// How many past months a first look (or a long gap) settles at most.
 const MAX_CATCH_UP: i32 = 12;
 
-pub fn month_key(idx: i32) -> String {
-    crate::planner::dates::month_key(idx.div_euclid(12), (idx.rem_euclid(12) + 1) as u8)
-}
+use crate::planner::dates::month_key_of_index as month_key;
 
 #[derive(Serialize)]
 pub struct SettledMonth {
@@ -68,7 +66,7 @@ pub struct FundOut {
 }
 
 /// Counts every signal for the months `from..=to` (month indexes), keyed by index.
-async fn signals(db: &sqlx::SqlitePool, user_id: &str, from: i32, to: i32, today: Date) -> Result<HashMap<i32, MonthSignals>, AppError> {
+async fn signals(db: &sqlx::SqlitePool, user_id: &str, from: i32, to: i32, today: Date, allowance: Option<i64>) -> Result<HashMap<i32, MonthSignals>, AppError> {
     let start = format!("{}-01", month_key(from));
     let end = format!("{}-01", month_key(to + 1));
     let mut out: HashMap<i32, MonthSignals> = (from..=to).map(|m| (m, MonthSignals::default())).collect();
@@ -105,7 +103,10 @@ async fn signals(db: &sqlx::SqlitePool, user_id: &str, from: i32, to: i32, today
         }
     });
     // The allowance is today's plan: the plan keeps no history, so every month uses it.
-    let allowance = planner::compute(&load_input(db, user_id, today).await?).budget.spending_paise;
+    let allowance = match allowance {
+        Some(a) => a,
+        None => planner::compute(&load_input(db, user_id, today).await?).budget.spending_paise,
+    };
     for s in out.values_mut() {
         s.allowance_paise = allowance;
     }
@@ -221,6 +222,11 @@ async fn fund_since(db: &sqlx::SqlitePool, user_id: &str, today: Date) -> Result
 
 /// Settles every finished month not yet settled and returns the fund as of `today`.
 pub async fn compute(state: &AppState, user_id: &str, today: Date) -> Result<FundOut, AppError> {
+    compute_with(state, user_id, today, None).await
+}
+
+/// [`compute`], for a caller that has already worked out today's spending allowance (the plan).
+pub async fn compute_with(state: &AppState, user_id: &str, today: Date, allowance: Option<i64>) -> Result<FundOut, AppError> {
     let db = &state.db;
     let now = month_index(today);
     let since = fund_since(db, user_id, today).await?.max(now - MAX_CATCH_UP);
@@ -232,7 +238,7 @@ pub async fn compute(state: &AppState, user_id: &str, today: Date) -> Result<Fun
     let settled: Vec<i32> = settled.iter().filter_map(|(m,)| planner::parse_year_month(m)).collect();
     let open: Vec<i32> = (since..now).filter(|m| !settled.contains(m)).collect();
     let first = open.first().copied().unwrap_or(now);
-    let sig = signals(db, user_id, first - HISTORY_MONTHS as i32, now, today).await?;
+    let sig = signals(db, user_id, first - HISTORY_MONTHS as i32, now, today, allowance).await?;
 
     for &m in &open {
         let s = score_month(&sig, m);

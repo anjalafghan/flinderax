@@ -23,7 +23,7 @@ use crate::{
     },
 };
 
-type User = Extension<(String, String)>;
+use crate::handlers::common::User;
 
 #[derive(Deserialize)]
 pub struct Q {
@@ -76,14 +76,14 @@ async fn collect(db: &sqlx::SqlitePool, user_id: &str, today: Date, days: i64, w
     for u in people_rules::upcoming(&dates, today, |id, year| {
         GiftState::best(marks.iter().filter(|(d, y, _)| d == id && *y == year).map(|(_, _, s)| *s))
     }) {
-        if let Ok(on) = Date::parse(&u.on, time::macros::format_description!("[year]-[month]-[day]")) {
+        if let Some(on) = crate::planner::dates::parse_ymd(&u.on) {
             let title = if u.label.is_empty() { format!("{}: {}", u.name, u.kind.as_str()) } else { format!("{}: {}", u.name, u.label) };
             items.push(Item { on, kind: Kind::Birthday, title, detail: String::new(), link: format!("/people/{}", u.person_id) });
         }
     }
 
     for f in followups::compute(db, &user_id, today).await?.open {
-        if let Some(on) = f.due_on.as_deref().and_then(|d| Date::parse(d, time::macros::format_description!("[year]-[month]-[day]")).ok()) {
+        if let Some(on) = f.due_on.as_deref().and_then(crate::planner::dates::parse_ymd) {
             items.push(Item { on, kind: Kind::FollowUp, title: format!("{}: {}", f.person_name, f.text), detail: String::new(), link: format!("/people/{}", f.person_id) });
         }
     }

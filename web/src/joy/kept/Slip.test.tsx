@@ -1,0 +1,183 @@
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+
+import { KeptContext, type KeptCtx } from "./ctx";
+import { SealedSlip, Slip } from "./Slip";
+import type { KeptView } from "./types";
+
+// Synthetic data only: a date between A and B.
+const kept = (over: Partial<KeptView> = {}): KeptView => ({
+  id: 12,
+  sealed: false,
+  title: "Rooftop dinner",
+  setting: "local",
+  place: "Bandra",
+  day: "2026-11-14",
+  day_label: "14 Nov",
+  rating: null,
+  note: "",
+  from_name: "",
+  surprise_for: "",
+  can_reveal: false,
+  hints: [],
+  planned_label: "",
+  planned_input: "",
+  ics_url: "",
+  photo_url: null,
+  photos: [],
+  can_add_photo: true,
+  linked_txns: [],
+  cost_est: "₹2,000",
+  cost_actual: "",
+  cost_actual_raw: "",
+  cost_diff: "",
+  cost_over: false,
+  cabs: [],
+  pair_ids: "",
+  lines: {
+    can_write: false,
+    mine: "",
+    theirs: "",
+    theirs_waiting: false,
+    partner: "B",
+  },
+  ...over,
+});
+
+let calls: { url: string; body: unknown }[];
+let finished: { to: string }[];
+let revealedId: number | null;
+const realFetch = globalThis.fetch;
+
+beforeEach(() => {
+  calls = [];
+  finished = [];
+  revealedId = null;
+  globalThis.fetch = (async (url: string, init?: RequestInit) => {
+    calls.push({
+      url: String(url),
+      body: init?.body ? JSON.parse(String(init.body)) : undefined,
+    });
+    return new Response(JSON.stringify({ ok: true, to: "/joy/kept" }), {
+      status: 200,
+    });
+  }) as unknown as typeof fetch;
+});
+afterEach(() => {
+  globalThis.fetch = realFetch;
+});
+
+function view(ui: React.ReactNode) {
+  const ctx: KeptCtx = {
+    currency: "₹",
+    finish: async (go) => {
+      finished.push(go);
+    },
+    refresh: async () => {},
+    revealed: null,
+    setRevealed: (id) => {
+      revealedId = id;
+    },
+  };
+  return render(
+    <MemoryRouter>
+      <KeptContext.Provider value={ctx}>
+        <ol>{ui}</ol>
+      </KeptContext.Provider>
+    </MemoryRouter>,
+  );
+}
+
+const posted = (path: string) =>
+  calls.filter((c) => c.url === `/api/dates${path}`);
+
+describe("a surprise on Kept", () => {
+  test("the planner of a sealed surprise can reveal it, which opens it on the server", async () => {
+    view(
+      <Slip
+        h={kept({ surprise_for: "B", can_reveal: true })}
+        index={0}
+      />,
+    );
+    // The planner sees the title, and that it is still sealed for the other one.
+    expect(screen.getByRole("heading", { name: "Rooftop dinner" })).toBeTruthy();
+    expect(screen.getByText(/surprise for B · sealed/)).toBeTruthy();
+    expect(screen.getByText("Reveal it")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Yes, open it" }));
+    await waitFor(() => expect(posted("/history/12/reveal")).toHaveLength(1));
+    await waitFor(() => expect(finished).toHaveLength(1));
+    expect(revealedId).toBe(12);
+  });
+
+  test("a date that is not your surprise to open offers no reveal", () => {
+    view(<Slip h={kept()} index={0} />);
+    expect(screen.queryByText("Reveal it")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Yes, open it" })).toBeNull();
+  });
+
+  test("a surprise sealed for you shows who it is from and the hints, never the title or place", () => {
+    view(
+      <SealedSlip
+        h={kept({
+          sealed: true,
+          // What the server sends a partner has no title; even if it did, it must not show.
+          title: "Rooftop dinner",
+          from_name: "A",
+          hints: ["Dress warm", "Evening"],
+        })}
+        index={0}
+      />,
+    );
+    expect(
+      screen.getByRole("heading", { name: "A surprise from A" }),
+    ).toBeTruthy();
+    expect(screen.getByText("Dress warm")).toBeTruthy();
+    expect(screen.getByText("Evening")).toBeTruthy();
+    expect(screen.queryByText(/Rooftop dinner/)).toBeNull();
+    expect(screen.queryByText(/Bandra/)).toBeNull();
+    // Nothing to act on but the calendar: no reveal, rating or removal.
+    expect(screen.queryByText("Reveal it")).toBeNull();
+    expect(screen.queryByText("Remove from Kept")).toBeNull();
+  });
+});
+
+describe("what a kept date offers", () => {
+  test("saving what it cost posts the amount to that date, and whether to fix the estimate", async () => {
+    view(<Slip h={kept()} index={0} />);
+    fireEvent.click(screen.getByText("What did it cost?"));
+    fireEvent.change(
+      screen.getByLabelText(/what did the plan itself cost/i),
+      { target: { value: " 2400 " } },
+    );
+    // On by default; turned off here, so the jar's estimate is left alone.
+    const also = screen.getByLabelText(/also update this slip’s estimate/i);
+    expect(also).toBeChecked();
+    fireEvent.click(also);
+    fireEvent.submit(
+      screen.getByLabelText(/what did the plan itself cost/i).closest("form")!,
+    );
+    await waitFor(() => expect(posted("/history/12/cost")).toHaveLength(1));
+    expect(posted("/history/12/cost")[0]!.body).toEqual({
+      actual: "2400",
+      update_estimate: "",
+    });
+  });
+
+  test("removing it from Kept asks first, and only then posts the delete", async () => {
+    const confirm = spyOn(window, "confirm").mockImplementation(() => false);
+    view(<Slip h={kept()} index={0} />);
+    const yes = screen.getByRole("button", { name: "Yes, remove it" });
+
+    fireEvent.click(yes);
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(posted("/history/12/delete")).toHaveLength(0);
+
+    confirm.mockImplementation(() => true);
+    fireEvent.click(yes);
+    await waitFor(() => expect(posted("/history/12/delete")).toHaveLength(1));
+    await waitFor(() => expect(finished).toHaveLength(1));
+    confirm.mockRestore();
+  });
+});

@@ -13,9 +13,9 @@ import {
   CATEGORY_IDS,
   CATEGORY_LABEL,
   categoryLabel,
-  monthShort,
   plural,
 } from "@/utils/spending";
+import { monthShort } from "@/utils/dates";
 import { categoryColor } from "@/utils/categoryColors";
 import { Ring } from "@/components/ui/ring";
 import { PageMain } from "@/components/layout/PageMain";

@@ -7,7 +7,8 @@ import { MoneyCounter } from "@/components/feature/MoneyCounter";
 import { partyColor, type PartyColor } from "@/utils/categoryColors";
 
 const RANK: PartyColor[] = ["coral", "sun", "grape", "sky", "rose", "teal"];
-import { monthShort, plural, spendingBreakdown } from "@/utils/spending";
+import { plural, spendingBreakdown } from "@/utils/spending";
+import { monthShort } from "@/utils/dates";
 
 /** Six small bars of total spending, oldest to newest; the current month is highlighted. */
 function MonthBars({ months }: { months: SpendMonth[] }) {

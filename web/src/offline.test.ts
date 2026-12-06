@@ -97,6 +97,15 @@ describe("writes that survive having no signal", () => {
     expect(await flush()).toEqual({ sent: 0, dropped: [], left: 1 });
   });
 
+  test("a request still being handled (409) is kept to try again", async () => {
+    enqueue({ key: "k1", url: "/api/a", body: {}, label: "First" });
+    enqueue({ key: "k2", url: "/api/b", body: {}, label: "Second" });
+    behave = () => new Response("in progress", { status: 409 });
+    expect(await flush()).toEqual({ sent: 0, dropped: [], left: 2 });
+    expect(loadQueue().map((q) => q.key)).toEqual(["k1", "k2"]);
+    expect(calls).toHaveLength(1);
+  });
+
   test("an expired session retains queued writes until reauthentication", async () => {
     enqueue({ key: "k1", url: "/api/a", body: {}, label: "First" });
     behave = () => new Response("expired", { status: 401 });

@@ -2,14 +2,14 @@
 
 import type { TaxRegime, TaxReminder, TaxSectionId } from "@/services/types";
 import { formatINR, toPaise } from "@/utils/money";
-import { monthKey, shiftMonth } from "@/utils/spending";
+import { addMonths, thisYearMonth } from "@/utils/dates";
 
 const clamp = (n: number, lo: number, hi: number) =>
   Math.min(hi, Math.max(lo, n));
 
 /** The month the Review page opens on: the last complete calendar month, "YYYY-MM". */
 export function lastCompleteMonth(today: Date = new Date()): string {
-  return shiftMonth(monthKey(today), -1);
+  return addMonths(thisYearMonth(today), -1);
 }
 
 /** Financial year (India, April to March) for a date, as "2026-27". */
@@ -27,7 +27,7 @@ export function stepMonth(
   delta: number,
   last: string,
 ): string | null {
-  const next = shiftMonth(ym, delta);
+  const next = addMonths(ym, delta);
   return next > last ? null : next;
 }
 

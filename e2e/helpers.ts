@@ -25,6 +25,9 @@ export async function register(page: Page, name: string) {
   expect(res.status(), await res.text()).toBe(200);
   await expect(page).not.toHaveURL(/\/auth/);
   await page.evaluate(() => localStorage.removeItem("token"));
+  // Leave the app before dropping the cookie: a request it still has in flight would come back
+  // 401, and its redirect to /auth would abort the next test step's own navigation.
+  await page.goto("about:blank");
   await page.context().clearCookies();
 }
 

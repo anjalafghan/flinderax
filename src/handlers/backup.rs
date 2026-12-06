@@ -14,16 +14,15 @@ use axum::{
 };
 use tokio_util::io::ReaderStream;
 
-use crate::{handlers::common::AppError, handlers::push::same, models::AppState};
+use crate::{handlers::common::AppError, handlers::common::bearer_is, models::AppState};
 
 /// 404 when no backup secret is set (the routes don't exist), 401 for a wrong one.
 pub(crate) fn authorized(headers: &HeaderMap) -> Result<(), AppError> {
     let token = ["BACKUP_RUN_TOKEN", "PUSH_RUN_TOKEN"]
         .iter()
         .find_map(|k| std::env::var(k).ok().filter(|t| t.len() >= 8))
-        .ok_or_else(|| AppError(StatusCode::NOT_FOUND, "Not found".into()))?;
-    let given = headers.get("authorization").and_then(|v| v.to_str().ok()).and_then(|v| v.strip_prefix("Bearer ")).unwrap_or("");
-    if !same(given.as_bytes(), token.as_bytes()) {
+        .ok_or_else(|| crate::handlers::common::not_found("Not found"))?;
+    if !bearer_is(headers, &token) {
         return Err(AppError(StatusCode::UNAUTHORIZED, "Not allowed".into()));
     }
     Ok(())
@@ -63,8 +62,8 @@ pub async fn photo_list(headers: HeaderMap) -> Result<axum::Json<Vec<PhotoFile>>
 pub async fn photo_get(headers: HeaderMap, axum::extract::Path(name): axum::extract::Path<String>) -> Result<impl IntoResponse, AppError> {
     authorized(&headers)?;
     let path = crate::joy::photos::date_path(&crate::joy::photos::photos_root(), &name)
-        .ok_or_else(|| AppError(StatusCode::NOT_FOUND, "Not found".into()))?;
-    let file = tokio::fs::File::open(&path).await.map_err(|_| AppError(StatusCode::NOT_FOUND, "Not found".into()))?;
+        .ok_or_else(|| crate::handlers::common::not_found("Not found"))?;
+    let file = tokio::fs::File::open(&path).await.map_err(|_| crate::handlers::common::not_found("Not found"))?;
     let body = Body::from_stream(ReaderStream::new(file));
     Ok(([(header::CONTENT_TYPE, "application/octet-stream"), (header::CACHE_CONTROL, "no-store")], body))
 }

@@ -33,21 +33,15 @@ import {
   parseAmountOrPercent,
   toPaise,
 } from "@/utils/money";
-import { ordinal } from "@/utils/dates";
+import { ordinal, parseDay } from "@/utils/dates";
+import { accountName } from "@/utils/planner";
+import { checkDatedAmount } from "@/utils/validate";
 import { cn } from "@/utils/cn";
 import { GuidanceCard } from "@/components/feature/GuidanceCard";
 import { ScrollFade } from "@/components/ui/scroll-fade";
 import { PageMain } from "@/components/layout/PageMain";
 import { FixedPayments } from "@/components/feature/fixed/FixedPayments";
 
-const parseDay = (v: string): number | null => {
-  const n = Number(v);
-  return v.trim() && Number.isInteger(n) && n >= 1 && n <= 31 ? n : null;
-};
-const accountName = (accounts: Account[], id: string | null) =>
-  id
-    ? (accounts.find((a) => a.account_id === id)?.name ?? "Unknown account")
-    : "Any account";
 
 // ---------- income ----------
 
@@ -64,19 +58,14 @@ function IncomeSection({ accounts }: { accounts: Account[] }) {
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    const amount = toPaise(f.amount);
-    const day = parseDay(f.day);
-    if (!f.label.trim() || amount === null || amount <= 0 || day === null) {
-      return setError(
-        "Add a name, a positive amount and the day of the month (1-31).",
-      );
-    }
+    const checked = checkDatedAmount(f);
+    if (!checked.ok) return setError(checked.error);
     setError(null);
     create.mutate(
       {
-        label: f.label.trim(),
-        amount_paise: amount,
-        day_of_month: day,
+        label: checked.label,
+        amount_paise: checked.amount_paise,
+        day_of_month: checked.day_of_month,
         account_id: f.account || null,
       },
       {

@@ -42,7 +42,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use axum::{http::StatusCode, Json};
+use axum::Json;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use sqlx::SqlitePool;
@@ -93,15 +93,26 @@ pub async fn joy(state: &AppState, user_id: &str) -> Result<Joy, AppError> {
     Ok(Joy { couple, who, ctx })
 }
 
+/// The Joy context as a handler argument: the signed-in person's couple, slot and settings, or the
+/// same 403 [`joy`] gives someone who hasn't started or joined one.
+impl axum::extract::FromRequestParts<AppState> for Joy {
+    type Rejection = AppError;
+
+    async fn from_request_parts(parts: &mut axum::http::request::Parts, state: &AppState) -> Result<Self, AppError> {
+        let Some((user_id, _)) = parts.extensions.get::<(String, String)>() else {
+            return Err(AppError(axum::http::StatusCode::UNAUTHORIZED, "Please sign in again.".into()));
+        };
+        joy(state, &user_id.clone()).await
+    }
+}
+
 /// A couple's settings with the usual public URL and photo root.
 pub async fn load_ctx(db: &SqlitePool, couple: &str) -> Result<Ctx, AppError> {
     let public_url = std::env::var("PUBLIC_URL").unwrap_or_else(|_| "https://joy.fly.dev".into());
     Ok(ctx::load(db, couple, &public_url, &crate::joy::photos::photos_root()).await?)
 }
 
-pub fn internal(e: impl std::fmt::Display) -> AppError {
-    AppError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string())
-}
+pub use crate::handlers::common::internal;
 
 /// `{"ok": true, "to": "/joy/slips"}`: what a Joy redirect became.
 #[derive(Debug, Serialize)]
@@ -853,14 +864,7 @@ pub fn hmac_sha256(key: &[u8], msg: &[u8]) -> [u8; 32] {
     Sha256::new().chain_update(opad).chain_update(inner).finalize().into()
 }
 
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
-}
-
-/// Equal without stopping at the first difference.
-fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
-    a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
-}
+use crate::handlers::common::hex;
 
 fn mac(key: &[u8], path: &str, exp: i64) -> String {
     hex(&hmac_sha256(key, format!("{path}\n{exp}").as_bytes()))
@@ -872,7 +876,7 @@ fn sign_with(key: &[u8], path: &str, exp: i64) -> String {
 }
 
 fn verify_with(key: &[u8], path: &str, exp: i64, sig: &str, now: i64) -> bool {
-    now <= exp && constant_time_eq(mac(key, path, exp).as_bytes(), sig.as_bytes())
+    now <= exp && crate::handlers::common::same(mac(key, path, exp).as_bytes(), sig.as_bytes())
 }
 
 /// `path?exp=..&sig=..`, good for `ttl_secs`. `path` may already carry a query (`?who=1`), in
@@ -909,7 +913,7 @@ mod tests {
     #[test]
     fn a_hex_dates_key_pins_the_key_derived_from_the_login_key() {
         let derived = key_from(None, Some("login-secret".into())).unwrap();
-        let hex: String = derived.iter().map(|b| format!("{b:02x}")).collect();
+        let hex: String = hex(&derived);
         let pinned = key_from(Some(format!("hex:{hex}")), Some("rotated-login-secret".into())).unwrap();
         assert_eq!(pinned, derived, "links signed before the rotation still verify");
         // Not valid hex: used as plain text rather than silently becoming no key.

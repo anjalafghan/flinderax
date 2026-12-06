@@ -3,7 +3,7 @@ use serde::Serialize;
 
 use crate::{handlers::{common::AppError, couple::couple_of}, models::AppState};
 
-type User = Extension<(String, String)>;
+use crate::handlers::common::User;
 
 #[derive(Serialize)]
 pub struct PendingDate {

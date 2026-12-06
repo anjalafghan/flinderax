@@ -14,8 +14,8 @@ use time::{Date, Duration};
 use crate::{
     handlers::{
         common::{bad_request, not_found, today_local, AppError},
-        couple::{couple_of, require_couple},
-        couple_goals::{mine, parse_date, record_contribution, Done},
+        couple::couple_of,
+        couple_goals::{our_goal, parse_date, record_contribution, Done},
     },
     models::AppState,
     planner::{
@@ -26,7 +26,7 @@ use crate::{
     validate,
 };
 
-type User = Extension<(String, String)>;
+use crate::handlers::common::User;
 
 // ---------- reading the budget ----------
 
@@ -98,8 +98,7 @@ fn day(s: &Option<String>) -> Option<Date> {
 
 /// `GET /api/couple-goals/{id}/budget`
 pub async fn budget(State(state): State<AppState>, Extension((user_id, _)): User, Path(goal_id): Path<String>) -> Result<Json<BudgetOut>, AppError> {
-    let (couple, _) = require_couple(&state.db, &user_id).await?;
-    mine(&state.db, &couple, &goal_id).await?;
+    our_goal(&state.db, &user_id, &goal_id).await?;
     let today = today_local();
     let (name, target, target_date): (String, i64, Option<String>) =
         sqlx::query_as("SELECT name, target_paise, target_date FROM couple_goals WHERE goal_id = ?").bind(&goal_id).fetch_one(&state.db).await?;
@@ -263,8 +262,7 @@ async fn item_of(db: &sqlx::SqlitePool, goal_id: &str, item_id: &str) -> Result<
 
 /// `POST /api/couple-goals/{id}/items`
 pub async fn create_item(State(state): State<AppState>, Extension((user_id, _)): User, Path(goal_id): Path<String>, Json(p): Json<ItemIn>) -> Result<Json<ItemId>, AppError> {
-    let (couple, _) = require_couple(&state.db, &user_id).await?;
-    mine(&state.db, &couple, &goal_id).await?;
+    our_goal(&state.db, &user_id, &goal_id).await?;
     let c = clean_item(p)?;
     let item_id = nanoid!();
     sqlx::query("INSERT INTO goal_items (item_id, goal_id, name, category, estimate_paise, quote_paise, vendor, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
@@ -288,8 +286,7 @@ pub async fn update_item(
     Path((goal_id, item_id)): Path<(String, String)>,
     Json(p): Json<ItemIn>,
 ) -> Result<Json<Done>, AppError> {
-    let (couple, _) = require_couple(&state.db, &user_id).await?;
-    mine(&state.db, &couple, &goal_id).await?;
+    our_goal(&state.db, &user_id, &goal_id).await?;
     item_of(&state.db, &goal_id, &item_id).await?;
     let c = clean_item(p)?;
     sqlx::query("UPDATE goal_items SET name = ?, category = ?, estimate_paise = ?, quote_paise = ?, vendor = ?, notes = ? WHERE item_id = ? AND goal_id = ?")
@@ -309,8 +306,7 @@ pub async fn update_item(
 /// `POST /api/couple-goals/{id}/items/{item_id}/delete`: removes the item and its unpaid milestones.
 /// Refused while a payment against it stands, so what was paid is never lost from the totals.
 pub async fn delete_item(State(state): State<AppState>, Extension((user_id, _)): User, Path((goal_id, item_id)): Path<(String, String)>) -> Result<Json<Done>, AppError> {
-    let (couple, _) = require_couple(&state.db, &user_id).await?;
-    mine(&state.db, &couple, &goal_id).await?;
+    our_goal(&state.db, &user_id, &goal_id).await?;
     item_of(&state.db, &goal_id, &item_id).await?;
     let paid: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM goal_milestones WHERE item_id = ? AND paid_on IS NOT NULL").bind(&item_id).fetch_one(&state.db).await?;
     if paid > 0 {
@@ -378,8 +374,7 @@ pub async fn create_milestone(
     Path((goal_id, item_id)): Path<(String, String)>,
     Json(p): Json<MilestoneIn>,
 ) -> Result<Json<MilestoneId>, AppError> {
-    let (couple, _) = require_couple(&state.db, &user_id).await?;
-    mine(&state.db, &couple, &goal_id).await?;
+    our_goal(&state.db, &user_id, &goal_id).await?;
     item_of(&state.db, &goal_id, &item_id).await?;
     let (due, amount) = clean_milestone(p)?;
     let milestone_id = nanoid!();
@@ -400,8 +395,7 @@ pub async fn update_milestone(
     Path((goal_id, mid)): Path<(String, String)>,
     Json(p): Json<MilestoneIn>,
 ) -> Result<Json<Done>, AppError> {
-    let (couple, _) = require_couple(&state.db, &user_id).await?;
-    mine(&state.db, &couple, &goal_id).await?;
+    our_goal(&state.db, &user_id, &goal_id).await?;
     if milestone_of(&state.db, &goal_id, &mid).await?.paid_on.is_some() {
         return Err(bad_request("That payment is made. Take it back to change it"));
     }
@@ -412,8 +406,7 @@ pub async fn update_milestone(
 
 /// `POST /api/couple-goals/{id}/milestones/{mid}/delete`: a payment not yet made.
 pub async fn delete_milestone(State(state): State<AppState>, Extension((user_id, _)): User, Path((goal_id, mid)): Path<(String, String)>) -> Result<Json<Done>, AppError> {
-    let (couple, _) = require_couple(&state.db, &user_id).await?;
-    mine(&state.db, &couple, &goal_id).await?;
+    our_goal(&state.db, &user_id, &goal_id).await?;
     if milestone_of(&state.db, &goal_id, &mid).await?.paid_on.is_some() {
         return Err(bad_request("That payment is made. Take it back first"));
     }
@@ -426,9 +419,6 @@ pub struct Pay {
     /// The day it was paid; today when left out.
     #[serde(default)]
     pub paid_on: Option<String>,
-    /// Paying twice does nothing more (a milestone is paid once), but the key is accepted like every money POST.
-    #[serde(default)]
-    pub idempotency_key: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -447,11 +437,7 @@ pub async fn pay(
     body: Option<Json<Pay>>,
 ) -> Result<Json<Paid>, AppError> {
     let p = body.map(|Json(p)| p).unwrap_or_default();
-    if p.idempotency_key.as_deref().is_some_and(|k| k.trim().len() > 100) {
-        return Err(bad_request("idempotency_key is too long"));
-    }
-    let (couple, _) = require_couple(&state.db, &user_id).await?;
-    mine(&state.db, &couple, &goal_id).await?;
+    our_goal(&state.db, &user_id, &goal_id).await?;
     let today = today_local();
     let on = match p.paid_on.as_deref().map(str::trim).filter(|d| !d.is_empty()) {
         Some(d) => parse_date(d).ok_or_else(|| bad_request("paid_on must look like 2027-04-01"))?,
@@ -483,8 +469,7 @@ pub async fn pay(
 /// `POST /api/couple-goals/{id}/milestones/{mid}/unpay`: take back a payment you marked, and the
 /// contribution it recorded.
 pub async fn unpay(State(state): State<AppState>, Extension((user_id, _)): User, Path((goal_id, mid)): Path<(String, String)>) -> Result<Json<Done>, AppError> {
-    let (couple, _) = require_couple(&state.db, &user_id).await?;
-    mine(&state.db, &couple, &goal_id).await?;
+    our_goal(&state.db, &user_id, &goal_id).await?;
     let m = milestone_of(&state.db, &goal_id, &mid).await?;
     if m.paid_on.is_none() || m.paid_by.as_deref() != Some(user_id.as_str()) {
         return Err(not_found("Payment not found"));

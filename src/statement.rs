@@ -438,7 +438,7 @@ pub fn preview_for(text: &str, card: bool) -> Preview {
 /// characters. A saved layout is found again by it, whatever the rows and the file name.
 pub fn header_signature(header: &[String]) -> String {
     let joined = header.iter().map(|h| h.trim().to_lowercase()).collect::<Vec<_>>().join("|");
-    Sha256::digest(joined.as_bytes()).iter().take(8).map(|b| format!("{b:02x}")).collect()
+    crate::handlers::common::hex(&Sha256::digest(joined.as_bytes())[..8])
 }
 
 /// The signature of each of the first records that could be a header, as (record index, signature).

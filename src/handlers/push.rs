@@ -8,12 +8,12 @@ use axum::{
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    handlers::common::{bad_request, today_local, AppError},
+    handlers::common::{bad_request, bearer_is, today_local, AppError},
     models::AppState,
     push::{run, Report, Slot, WebPushSender},
 };
 
-type User = Extension<(String, String)>;
+use crate::handlers::common::User;
 
 #[derive(Serialize)]
 pub struct Status {
@@ -81,18 +81,13 @@ pub struct RunQuery {
     pub slot: String,
 }
 
-pub(crate) fn same(a: &[u8], b: &[u8]) -> bool {
-    a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
-}
-
 /// `POST /api/internal/push/run?slot=morning|evening`: called by a scheduled job with
 /// `Authorization: Bearer $PUSH_RUN_TOKEN`. Waking the machine for it is the point.
 pub async fn run_round(State(state): State<AppState>, headers: HeaderMap, Query(q): Query<RunQuery>) -> Result<Json<Report>, AppError> {
     let Some(token) = std::env::var("PUSH_RUN_TOKEN").ok().filter(|t| t.len() >= 8) else {
-        return Err(AppError(StatusCode::NOT_FOUND, "Not found".into()));
+        return Err(crate::handlers::common::not_found("Not found"));
     };
-    let given = headers.get("authorization").and_then(|v| v.to_str().ok()).and_then(|v| v.strip_prefix("Bearer ")).unwrap_or("");
-    if !same(given.as_bytes(), token.as_bytes()) {
+    if !bearer_is(&headers, &token) {
         return Err(AppError(StatusCode::UNAUTHORIZED, "Not allowed".into()));
     }
     let slot = Slot::parse(&q.slot).ok_or_else(|| bad_request("slot must be morning, evening or weekly"))?;

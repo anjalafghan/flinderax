@@ -27,6 +27,11 @@ pub fn month_key(year: i32, month: u8) -> String {
     format!("{:04}-{:02}", year, month)
 }
 
+/// `YYYY-MM` month key of the month `d` falls in.
+pub fn month_key_of(d: Date) -> String {
+    month_key(d.year(), d.month() as u8)
+}
+
 /// `YYYY-MM` month key of a month index (`year * 12 + month - 1`, see `planner::month_index`).
 pub fn month_key_of_index(idx: i32) -> String {
     month_key(idx.div_euclid(12), (idx.rem_euclid(12) + 1) as u8)

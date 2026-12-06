@@ -15,7 +15,7 @@ use crate::{
     planner::{self, bills::{BillKind, calendar}},
 };
 
-type User = Extension<(String, String)>;
+use crate::handlers::common::User;
 
 #[derive(Serialize)]
 pub struct DueItem {
@@ -56,6 +56,15 @@ pub struct Brief {
     pub next_kept_date: Option<KeptDate>,
 }
 
+/// A goal's target, saved amount and the monthly pace its date asks for.
+fn goal_pace((target, date, saved): (i64, Option<String>, i64), today: Date) -> GoalPace {
+    GoalPace {
+        target_paise: target,
+        saved_paise: saved,
+        monthly_needed_paise: planner::couple_goals::monthly_needed(target, saved, today, date.as_deref().and_then(planner::dates::parse_ymd_prefix)),
+    }
+}
+
 async fn wedding_fund(db: &sqlx::SqlitePool, couple: Option<&str>, today: Date) -> Result<Option<GoalPace>, AppError> {
     let Some(couple) = couple else { return Ok(None) };
     let row: Option<(i64, Option<String>, i64)> = sqlx::query_as(
@@ -67,11 +76,7 @@ async fn wedding_fund(db: &sqlx::SqlitePool, couple: Option<&str>, today: Date) 
     .bind(couple)
     .fetch_optional(db)
     .await?;
-    Ok(row.map(|(target, date, saved)| GoalPace {
-        target_paise: target,
-        saved_paise: saved,
-        monthly_needed_paise: planner::couple_goals::monthly_needed(target, saved, today, date.as_deref().and_then(crate::handlers::couple_goals::parse_date)),
-    }))
+    Ok(row.map(|r| goal_pace(r, today)))
 }
 async fn emergency_fund(db: &sqlx::SqlitePool, user_id: &str, today: Date) -> Result<Option<GoalPace>, AppError> {
     let row: Option<(i64, Option<String>, i64)> = sqlx::query_as(
@@ -83,11 +88,7 @@ async fn emergency_fund(db: &sqlx::SqlitePool, user_id: &str, today: Date) -> Re
     .bind(user_id)
     .fetch_optional(db)
     .await?;
-    Ok(row.map(|(target, date, saved)| GoalPace {
-        target_paise: target,
-        saved_paise: saved,
-        monthly_needed_paise: planner::couple_goals::monthly_needed(target, saved, today, date.as_deref().and_then(crate::handlers::couple_goals::parse_date)),
-    }))
+    Ok(row.map(|r| goal_pace(r, today)))
 }
 
 async fn kept_on(db: &sqlx::SqlitePool, couple: &str, who: usize, today: Date) -> Result<Option<KeptDate>, AppError> {
@@ -127,7 +128,7 @@ pub async fn get(State(state): State<AppState>, Extension((user_id, _)): User) -
     .fetch_all(&state.db)
     .await?;
     let spent = rows.into_iter().filter(|(category, _)| planner::spend::against_allowance(category)).map(|(_, amount)| amount).sum::<i64>();
-    let reward = reward_fund::compute(&state, &user_id, today).await?;
+    let reward = reward_fund::compute_with(&state, &user_id, today, Some(summary.budget.spending_paise)).await?;
     let due = calendar(&input, today, today + Duration::days(8))
         .into_iter()
         .filter(|b| b.kind != BillKind::Date)

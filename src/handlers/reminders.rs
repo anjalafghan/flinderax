@@ -109,7 +109,7 @@ async fn feed_body(state: &AppState, file: &str) -> Result<Option<String>, AppEr
 
 /// The quarterly check-in, on its due day (today when it is overdue).
 fn checkin_reminder(next_due_on: &str, today: time::Date, public_url: &str) -> Reminder {
-    let due = time::Date::parse(next_due_on, time::macros::format_description!("[year]-[month]-[day]")).unwrap_or(today);
+    let due = crate::planner::dates::parse_ymd(next_due_on).unwrap_or(today);
     Reminder {
         uid: "joy-checkin@joy".into(),
         on: due.max(today),
@@ -137,7 +137,7 @@ fn public_url() -> String {
 fn new_token() -> String {
     let mut bytes = [0u8; 32];
     rand::thread_rng().fill_bytes(&mut bytes);
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
+    crate::handlers::common::hex(&bytes)
 }
 
 #[cfg(test)]

@@ -15,7 +15,7 @@ use crate::{
     models::AppState,
 };
 
-type User = Extension<(String, String)>;
+use crate::handlers::common::User;
 
 const MAX_TEXT_CHARS: usize = 120;
 const MAX_PER_PERSON: i64 = 30;
@@ -64,14 +64,7 @@ pub async fn add(
     Path(person_id): Path<String>,
     Json(p): Json<NewFact>,
 ) -> Result<Json<Fact>, AppError> {
-    let owned: Option<String> = sqlx::query_scalar("SELECT person_id FROM people WHERE person_id = ? AND user_id = ?")
-        .bind(&person_id)
-        .bind(&user_id)
-        .fetch_optional(&state.db)
-        .await?;
-    if owned.is_none() {
-        return Err(not_found("Person not found"));
-    }
+    crate::handlers::people::ensure_person_owned(&state.db, &person_id, &user_id).await?;
     let text = check_text(&p.text)?;
     let (mine, all): (i64, i64) = sqlx::query_as(
         "SELECT (SELECT COUNT(*) FROM person_facts WHERE user_id = ?1 AND person_id = ?2), (SELECT COUNT(*) FROM person_facts WHERE user_id = ?1)",

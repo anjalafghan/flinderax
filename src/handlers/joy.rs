@@ -15,7 +15,7 @@ use crate::{
     planner::joy::{match_dates, your_share, DateSpend, Debit},
 };
 
-type User = Extension<(String, String)>;
+use crate::handlers::common::User;
 
 const RECENT: usize = 6;
 
@@ -48,31 +48,23 @@ pub struct JoyPayload {
     pub entries: Vec<JoyEntry>,
 }
 
-fn parse_date(s: &str) -> Option<Date> {
-    crate::planner::dates::parse_ymd_prefix(s)
-}
+use crate::planner::dates::parse_ymd_prefix as parse_date;
 
 
 
 /// Labels the debits that match Joy's dates; returns how many changed.
 async fn label_dates(db: &sqlx::SqlitePool, user_id: &str, payload: &JoyPayload) -> Result<u64, AppError> {
     // A date linked to the transaction that paid for it is settled: neither is guessed at again.
-    let linked: Vec<String> = sqlx::query_scalar(
-        "SELECT DISTINCT 'date:' || h.id FROM joy_history h JOIN couples c ON c.couple_id = h.couple_id
-           JOIN joy_history_txns l ON l.history_id = h.id
-          WHERE c.user_0 = ?1 OR c.user_1 = ?1",
-    )
-    .bind(user_id)
-    .fetch_all(db)
-    .await?;
-    let linked_txns: Vec<String> = sqlx::query_scalar(
-        "SELECT l.txn_id FROM joy_history_txns l JOIN joy_history h ON h.id = l.history_id
+    let links: Vec<(i64, String)> = sqlx::query_as(
+        "SELECT l.history_id, l.txn_id FROM joy_history_txns l JOIN joy_history h ON h.id = l.history_id
            JOIN couples c ON c.couple_id = h.couple_id
           WHERE c.user_0 = ?1 OR c.user_1 = ?1",
     )
     .bind(user_id)
     .fetch_all(db)
     .await?;
+    let linked: std::collections::HashSet<String> = links.iter().map(|(h, _)| format!("date:{h}")).collect();
+    let linked_txns: std::collections::HashSet<String> = links.into_iter().map(|(_, t)| t).collect();
     let entries: Vec<DateSpend> = payload
         .entries
         .iter()
@@ -96,17 +88,23 @@ async fn label_dates(db: &sqlx::SqlitePool, user_id: &str, payload: &JoyPayload)
     .filter(|d| !linked_txns.contains(&d.txn_id))
     .collect();
 
+    let ids = match_dates(&entries, &debits);
+    if ids.is_empty() {
+        return Ok(0);
+    }
     let mut changed = 0;
-    for id in match_dates(&entries, &debits) {
+    let mut tx = db.begin().await?;
+    for id in ids {
         changed += sqlx::query!(
             "UPDATE transactions SET category = 'dates' WHERE txn_id = ? AND user_id = ? AND category_locked = 0",
             id,
             user_id
         )
-        .execute(db)
+        .execute(&mut *tx)
         .await?
         .rows_affected();
     }
+    tx.commit().await?;
     Ok(changed)
 }
 
@@ -242,14 +240,17 @@ const LOCAL_MONTHS: i64 = 6;
 /// The same figures Joy's `/api/v1/spending` gave, read from the Dates tables (whole rupees).
 pub async fn local_payload(db: &sqlx::SqlitePool, couple: &str, who: Option<usize>) -> Result<JoyPayload, AppError> {
     use crate::joy::db as jdb;
-    let mut months_list = Vec::new();
-    for back in (0..LOCAL_MONTHS).rev() {
-        months_list.push(jdb::month_offset(db, back).await?);
-    }
+    // This month from the database's local clock, as everywhere in Dates; the five before it by arithmetic.
+    let this_month = jdb::month_offset(db, 0).await?;
+    let months_list: Vec<String> = match crate::planner::parse_year_month(&this_month) {
+        Some(now) => (0..LOCAL_MONTHS as i32).rev().map(|back| crate::planner::dates::month_key_of_index(now - back)).collect(),
+        None => vec![this_month],
+    };
     let standing = jdb::setting(db, couple, "monthly_budget").await?.and_then(|v| v.trim().parse::<i64>().ok()).filter(|b| *b > 0);
+    let budgets = jdb::month_budgets(db, couple).await?;
     let mut months = Vec::new();
     for m in &months_list {
-        let row = jdb::month_budget(db, couple, m).await?;
+        let row = budgets.get(m).copied();
         months.push(JoyMonth {
             month: m.clone(),
             budget: row.map(|(base, _)| base).or(standing),
@@ -404,8 +405,7 @@ pub async fn settle(State(state): State<AppState>, Extension((user_id, _)): User
         }
     };
     let (mine, theirs) = if who == 0 { (users.user_0, users.user_1) } else { (users.user_1, users.user_0) };
-    let you_paid = paid_by(mine).await?;
-    let partner_paid = paid_by(theirs).await?;
+    let (you_paid, partner_paid) = tokio::try_join!(paid_by(mine), paid_by(theirs))?;
     let settlements: Vec<Settlement> = sqlx::query!(
         r#"SELECT id AS "id!", payer, amount_paise, on_day, note FROM joy_settlements WHERE couple_id = ? ORDER BY on_day DESC, id DESC"#,
         couple

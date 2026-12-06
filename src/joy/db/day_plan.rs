@@ -55,18 +55,6 @@ pub async fn swap_plan_b(db: &SqlitePool, couple: &str, history_id: i64) -> sqlx
         .bind(couple)
         .execute(&mut *tx)
         .await?;
-    for a in [from, to] {
-        sqlx::query(
-            "UPDATE joy_activities SET
-               times_done = (SELECT COUNT(*) FROM joy_history WHERE activity_id = ?1 AND outcome = 'did_it'),
-               last_done_at = (SELECT MAX(picked_at) FROM joy_history WHERE activity_id = ?1 AND outcome = 'did_it')
-             WHERE id = ?1 AND couple_id = ?2",
-        )
-        .bind(a)
-        .bind(couple)
-        .execute(&mut *tx)
-        .await?;
-    }
     tx.commit().await?;
     Ok(true)
 }
