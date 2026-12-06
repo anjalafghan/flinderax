@@ -222,6 +222,25 @@ function registerInbox(ctx: Ctx) {
 
   tool(
     ctx,
+    "money_set_transfer_purpose",
+    {
+      scopes: ["money:write"],
+      write: true,
+      fallback: "Could not change what that transfer was for.",
+      description:
+        "Say what one credit into the reserve (a txn_id from money_transfers_in) was for: savings, card, or none (not a transfer of mine, e.g. a gift). It replaces joy's split and moves the safe-to-spend and \"Do this\" numbers with it. Ask the person first.",
+      input: {
+        txn_id: z.string().min(1).max(80),
+        purpose: z.enum(["savings", "card", "none"]),
+      },
+    },
+    async ({ txn_id, purpose }: { txn_id: string; purpose: string }) =>
+      // Not keyed by its arguments: card, then savings, then card again must apply the third time.
+      client.post("/api/moves/purpose", { txn_id, purpose }, `mcp-purpose:${crypto.randomUUID()}`),
+  );
+
+  tool(
+    ctx,
     "money_parse_text",
     {
       scopes: ["money:write"],

@@ -39,6 +39,7 @@ export const keys = {
   incomes: ["incomes"] as const,
   settings: ["plan-settings"] as const,
   moves: ["moves"] as const,
+  transfers: ["moves-transfers"] as const,
   history: ["dashboard-history"] as const,
   breakdown: (cardId: string) => ["card-breakdown", cardId] as const,
   joy: ["joy-summary"] as const,
@@ -63,6 +64,8 @@ export const useIncomes = () =>
   useQuery({ queryKey: keys.incomes, queryFn: planApi.incomes });
 export const useMoves = () =>
   useQuery({ queryKey: keys.moves, queryFn: movesApi.list });
+export const useTransfers = () =>
+  useQuery({ queryKey: keys.transfers, queryFn: () => movesApi.transfers() });
 export const useDashboardHistory = (months = 12) =>
   useQuery({
     queryKey: [...keys.history, months],

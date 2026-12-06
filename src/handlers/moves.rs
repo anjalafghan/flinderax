@@ -51,6 +51,10 @@ pub struct MoveRow {
     pub from_account_id: Option<String>,
     pub to_account_id: Option<String>,
     pub created_at: String,
+    /// `tap` ("I moved") | `bank` (made from a credit seen in the reserve)
+    pub source: String,
+    /// The reserve's credit that shows this move happened.
+    pub to_txn_id: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -65,19 +69,22 @@ pub struct Done {
 
 /// `(covered, skipped)` totals per ledger key for one user.
 pub async fn coverage(db: &sqlx::SqlitePool, user_id: &str) -> Result<HashMap<String, (i64, i64)>, AppError> {
-    let rows = sqlx::query!(
-        r#"SELECT move_key, mode, SUM(amount_paise) AS "total!: i64" FROM moves WHERE user_id = ? GROUP BY move_key, mode"#,
-        user_id
+    // A move joy made from a bank credit stops counting once that credit is deleted.
+    let rows: Vec<(String, String, i64)> = sqlx::query_as(
+        "SELECT move_key, mode, SUM(amount_paise) FROM moves
+          WHERE user_id = ? AND NOT (source = 'bank' AND to_txn_id IS NULL)
+          GROUP BY move_key, mode",
     )
+    .bind(user_id)
     .fetch_all(db)
     .await?;
     let mut out: HashMap<String, (i64, i64)> = HashMap::new();
-    for r in rows {
-        let e = out.entry(r.move_key).or_default();
-        if r.mode == "skipped" {
-            e.1 += r.total;
+    for (key, mode, total) in rows {
+        let e = out.entry(key).or_default();
+        if mode == "skipped" {
+            e.1 += total;
         } else {
-            e.0 += r.total;
+            e.0 += total;
         }
     }
     Ok(out)
@@ -198,7 +205,7 @@ pub async fn undo(
 ) -> Result<Json<Done>, AppError> {
     let mut tx = state.db.begin().await?;
     let row = sqlx::query!(
-        "SELECT amount_paise, mode, from_account_id, to_account_id FROM moves WHERE move_id = ? AND user_id = ?",
+        "SELECT amount_paise, mode, from_account_id, to_account_id, source FROM moves WHERE move_id = ? AND user_id = ?",
         p.move_id,
         user_id
     )
@@ -206,7 +213,8 @@ pub async fn undo(
     .await?
     .ok_or_else(|| not_found("Move not found"))?;
     sqlx::query!("DELETE FROM moves WHERE move_id = ?", p.move_id).execute(&mut *tx).await?;
-    if row.mode == "moved" {
+    // A move joy made from the bank's own rows never touched the balances.
+    if row.mode == "moved" && row.source == "tap" {
         adjust(&mut tx, &row.from_account_id, row.amount_paise).await?;
         adjust(&mut tx, &row.to_account_id, -row.amount_paise).await?;
     }
@@ -221,7 +229,7 @@ pub async fn list(
     let rows = sqlx::query_as!(
         MoveRow,
         r#"SELECT move_id AS "move_id!", kind, move_key AS "key", amount_paise, mode, from_account_id, to_account_id,
-                  created_at AS "created_at: String"
+                  created_at AS "created_at: String", source, to_txn_id
            FROM moves WHERE user_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 50"#,
         user_id
     )

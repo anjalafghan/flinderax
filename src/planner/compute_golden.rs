@@ -104,6 +104,7 @@ fn busy(today: Date) -> PlanInput {
             PlannedDateIn { date: date!(2026 - 10 - 19), label: "Covered trip".into(), amount: 0 },
             PlannedDateIn { date: date!(2026 - 12 - 25), label: "Far away".into(), amount: 900_000 },
         ],
+        bank_spent: 0,
     }
 }
 

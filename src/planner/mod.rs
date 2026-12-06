@@ -49,6 +49,7 @@ pub mod rewards;
 pub mod streaks;
 pub mod activity;
 pub mod tax;
+pub mod transfers;
 pub mod week_digest;
 pub mod work;
 pub mod year_ahead;
@@ -270,6 +271,10 @@ pub struct PlanInput {
     pub settings: SettingsIn,
     pub allocation: AllocationState,
     pub planned_dates: Vec<PlannedDateIn>,
+    /// Spent from the spending account this period (UPI, debit card; not transfers, bills, EMIs,
+    /// rent, investments or fees, which the plan already holds), less refunds. Counts against the
+    /// allowance together with the cards' spending.
+    pub bank_spent: i64,
 }
 
 pub fn month_index(d: Date) -> i32 {
@@ -322,6 +327,16 @@ pub struct LedgerAction {
     pub to_account_id: Option<String>,
     /// The part of the plan that cannot be moved right now (offered as "skip this month").
     pub skippable_paise: i64,
+    /// When one move covers several ledger keys (a card's current bill and its spends since), the
+    /// key and amount of each; `key` and `amount_paise` are then the first key and the total.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub parts: Vec<LedgerPart>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct LedgerPart {
+    pub key: String,
+    pub amount_paise: i64,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -911,7 +926,8 @@ impl CardBills {
 fn spending_of(input: &PlanInput, period: &Period, allowance: i64, wants_listed: i64, wants_in_period: i64) -> Spending {
     let cards = &input.cards;
     let tracked = !cards.is_empty() && cards.iter().all(|c| c.spent_this_period.is_some());
-    let spent: i64 = cards.iter().filter_map(|c| c.spent_this_period).sum();
+    let card_spent: i64 = cards.iter().filter_map(|c| c.spent_this_period).sum();
+    let spent = if tracked { card_spent + input.bank_spent.max(0) } else { card_spent };
     let before_tracking = match (tracked, cards.iter().filter_map(|c| c.tracked_since).min()) {
         (true, Some(b)) => allowance * (b - period.start).whole_days().clamp(0, period.days_total) / period.days_total,
         _ => 0,
@@ -1122,33 +1138,43 @@ fn urgency(today: Date, date: Option<Date>) -> &'static str {
     }
 }
 
-/// A button per card bill the ledger has not covered yet: move the open amount to the card's payer.
+/// One button per card for everything the ledger has not covered yet: the current bill and the
+/// spends since, moved to the card's payer in one go.
 fn card_bill_actions(f: &Facts, actions: &mut Vec<Action>) {
     let (today, sn, rn) = (f.input.today, &f.sn, &f.rn);
     for c in &f.input.cards {
-        let bills = [
-            (c.due_now, c.due_covered, c.due_date, "current bill"),
-            (c.next_bill_est, c.next_covered, c.next_due_date, "next bill"),
-        ];
-        for (amount, covered, due, what) in bills {
-            let open = (amount - covered).max(0);
-            if open == 0 {
-                continue;
-            }
-            let by = due.map_or(String::new(), |d| format!(", pay by {}", short_date(d)));
-            actions.push(Action {
-                text: format!("Move {} {} → {} for {}'s {}{}", format_inr(open), sn, rn, c.name, what, by),
-                severity: urgency(today, due),
-                ledger: Some(LedgerAction {
-                    kind: "card_bill",
-                    key: format!("{}:{}", c.card_id, due.map_or("none".to_string(), |d| d.to_string())),
-                    amount_paise: open,
-                    from_account_id: f.accts.spend.first().map(|a| a.id.clone()),
-                    to_account_id: c.pay_from.clone().or_else(|| f.accts.reserve.first().map(|a| a.id.clone())),
-                    skippable_paise: 0,
-                }),
-            });
+        let open_due = (c.due_now - c.due_covered).max(0);
+        let open_next = (c.next_bill_est - c.next_covered).max(0);
+        let total = open_due + open_next;
+        if total == 0 {
+            continue;
         }
+        let key = |due: Option<Date>| format!("{}:{}", c.card_id, due.map_or("none".to_string(), |d| d.to_string()));
+        let parts: Vec<LedgerPart> = [(open_due, c.due_date), (open_next, c.next_due_date)]
+            .into_iter()
+            .filter(|(open, _)| *open > 0)
+            .map(|(open, due)| LedgerPart { key: key(due), amount_paise: open })
+            .collect();
+        let due = if open_due > 0 { c.due_date } else { c.next_due_date };
+        let by = due.map_or(String::new(), |d| format!(", pay by {}", short_date(d)));
+        let what = match (open_due > 0, open_next > 0) {
+            (true, true) => format!("{}'s bill ({}) and spends since ({})", c.name, format_inr(open_due), format_inr(open_next)),
+            (true, false) => format!("{}'s current bill", c.name),
+            _ => format!("{}'s spends so far", c.name),
+        };
+        actions.push(Action {
+            text: format!("Move {} {} → {} for {}{}", format_inr(total), sn, rn, what, by),
+            severity: urgency(today, due),
+            ledger: Some(LedgerAction {
+                kind: "card_bill",
+                key: parts[0].key.clone(),
+                amount_paise: total,
+                from_account_id: f.accts.spend.first().map(|a| a.id.clone()),
+                to_account_id: c.pay_from.clone().or_else(|| f.accts.reserve.first().map(|a| a.id.clone())),
+                skippable_paise: 0,
+                parts: if parts.len() > 1 { parts } else { Vec::new() },
+            }),
+        });
     }
 }
 
@@ -1182,6 +1208,7 @@ fn allocation_action(f: &Facts) -> Action {
             from_account_id: f.accts.spend.first().map(|a| a.id.clone()),
             to_account_id: f.accts.reserve.first().map(|a| a.id.clone()),
             skippable_paise: cash.alloc_remaining - cash.alloc_to_move,
+            parts: Vec::new(),
         }),
     }
 }

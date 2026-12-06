@@ -41,6 +41,8 @@ import type {
   TaxReview,
   TaxSectionId,
   NewTaxEntry,
+  TransferIn,
+  TransferPurpose,
 } from "./types";
 
 import { authHeadersFor, clearSession } from "../session";
@@ -226,6 +228,10 @@ export const movesApi = {
     ),
   undo: (move_id: string) => data(api.post<Ok>("/api/moves/undo", { move_id })),
   list: () => data(api.get<MoveRow[]>("/api/moves/list")),
+  transfers: (days = 45) =>
+    data(api.get<TransferIn[]>(`/api/moves/transfers?days=${days}`)),
+  setPurpose: (txn_id: string, purpose: TransferPurpose) =>
+    data(api.post<TransferIn>("/api/moves/purpose", { txn_id, purpose })),
 };
 
 // ---------- spending (automatic transaction tracking) ----------

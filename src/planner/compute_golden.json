@@ -5,27 +5,25 @@
       "actions": [
         {
           "ledger": {
-            "amount_paise": 1200000,
+            "amount_paise": 3506700,
             "from_account_id": "hdfc",
             "key": "visa:2026-10-13",
             "kind": "card_bill",
+            "parts": [
+              {
+                "amount_paise": 1200000,
+                "key": "visa:2026-10-13"
+              },
+              {
+                "amount_paise": 2306700,
+                "key": "visa:2026-11-13"
+              }
+            ],
             "skippable_paise": 0,
             "to_account_id": "kotak"
           },
           "severity": "warn",
-          "text": "Move ₹12,000 HDFC → KOTAK for VISA's current bill, pay by 13 Oct"
-        },
-        {
-          "ledger": {
-            "amount_paise": 2306700,
-            "from_account_id": "hdfc",
-            "key": "visa:2026-11-13",
-            "kind": "card_bill",
-            "skippable_paise": 0,
-            "to_account_id": "kotak"
-          },
-          "severity": "warn",
-          "text": "Move ₹23,067 HDFC → KOTAK for VISA's next bill, pay by 13 Nov"
+          "text": "Move ₹35,067 HDFC → KOTAK for VISA's bill (₹12,000) and spends since (₹23,067), pay by 13 Oct"
         },
         {
           "ledger": {
@@ -226,27 +224,25 @@
       "actions": [
         {
           "ledger": {
-            "amount_paise": 1200000,
+            "amount_paise": 3506700,
             "from_account_id": "hdfc",
             "key": "visa:2026-10-13",
             "kind": "card_bill",
+            "parts": [
+              {
+                "amount_paise": 1200000,
+                "key": "visa:2026-10-13"
+              },
+              {
+                "amount_paise": 2306700,
+                "key": "visa:2026-11-13"
+              }
+            ],
             "skippable_paise": 0,
             "to_account_id": "kotak"
           },
           "severity": "urgent",
-          "text": "Move ₹12,000 HDFC → KOTAK for VISA's current bill, pay by 13 Oct"
-        },
-        {
-          "ledger": {
-            "amount_paise": 2306700,
-            "from_account_id": "hdfc",
-            "key": "visa:2026-11-13",
-            "kind": "card_bill",
-            "skippable_paise": 0,
-            "to_account_id": "kotak"
-          },
-          "severity": "warn",
-          "text": "Move ₹23,067 HDFC → KOTAK for VISA's next bill, pay by 13 Nov"
+          "text": "Move ₹35,067 HDFC → KOTAK for VISA's bill (₹12,000) and spends since (₹23,067), pay by 13 Oct"
         },
         {
           "ledger": {
@@ -438,27 +434,25 @@
       "actions": [
         {
           "ledger": {
-            "amount_paise": 1200000,
+            "amount_paise": 3506700,
             "from_account_id": "hdfc",
             "key": "visa:2026-10-13",
             "kind": "card_bill",
+            "parts": [
+              {
+                "amount_paise": 1200000,
+                "key": "visa:2026-10-13"
+              },
+              {
+                "amount_paise": 2306700,
+                "key": "visa:2026-11-13"
+              }
+            ],
             "skippable_paise": 0,
             "to_account_id": "kotak"
           },
           "severity": "urgent",
-          "text": "Move ₹12,000 HDFC → KOTAK for VISA's current bill, pay by 13 Oct"
-        },
-        {
-          "ledger": {
-            "amount_paise": 2306700,
-            "from_account_id": "hdfc",
-            "key": "visa:2026-11-13",
-            "kind": "card_bill",
-            "skippable_paise": 0,
-            "to_account_id": "kotak"
-          },
-          "severity": "warn",
-          "text": "Move ₹23,067 HDFC → KOTAK for VISA's next bill, pay by 13 Nov"
+          "text": "Move ₹35,067 HDFC → KOTAK for VISA's bill (₹12,000) and spends since (₹23,067), pay by 13 Oct"
         },
         {
           "ledger": {
@@ -620,27 +614,25 @@
       "actions": [
         {
           "ledger": {
-            "amount_paise": 1200000,
+            "amount_paise": 3506700,
             "from_account_id": "hdfc",
             "key": "visa:2026-10-13",
             "kind": "card_bill",
+            "parts": [
+              {
+                "amount_paise": 1200000,
+                "key": "visa:2026-10-13"
+              },
+              {
+                "amount_paise": 2306700,
+                "key": "visa:2026-11-13"
+              }
+            ],
             "skippable_paise": 0,
             "to_account_id": "kotak"
           },
           "severity": "urgent",
-          "text": "Move ₹12,000 HDFC → KOTAK for VISA's current bill, pay by 13 Oct"
-        },
-        {
-          "ledger": {
-            "amount_paise": 2306700,
-            "from_account_id": "hdfc",
-            "key": "visa:2026-11-13",
-            "kind": "card_bill",
-            "skippable_paise": 0,
-            "to_account_id": "kotak"
-          },
-          "severity": "urgent",
-          "text": "Move ₹23,067 HDFC → KOTAK for VISA's next bill, pay by 13 Nov"
+          "text": "Move ₹35,067 HDFC → KOTAK for VISA's bill (₹12,000) and spends since (₹23,067), pay by 13 Oct"
         },
         {
           "ledger": {
@@ -826,27 +818,25 @@
       "actions": [
         {
           "ledger": {
-            "amount_paise": 1200000,
+            "amount_paise": 3506700,
             "from_account_id": "hdfc",
             "key": "visa:2026-10-13",
             "kind": "card_bill",
+            "parts": [
+              {
+                "amount_paise": 1200000,
+                "key": "visa:2026-10-13"
+              },
+              {
+                "amount_paise": 2306700,
+                "key": "visa:2026-11-13"
+              }
+            ],
             "skippable_paise": 0,
             "to_account_id": "kotak"
           },
           "severity": "urgent",
-          "text": "Move ₹12,000 HDFC → KOTAK for VISA's current bill, pay by 13 Oct"
-        },
-        {
-          "ledger": {
-            "amount_paise": 2306700,
-            "from_account_id": "hdfc",
-            "key": "visa:2026-11-13",
-            "kind": "card_bill",
-            "skippable_paise": 0,
-            "to_account_id": "kotak"
-          },
-          "severity": "urgent",
-          "text": "Move ₹23,067 HDFC → KOTAK for VISA's next bill, pay by 13 Nov"
+          "text": "Move ₹35,067 HDFC → KOTAK for VISA's bill (₹12,000) and spends since (₹23,067), pay by 13 Oct"
         },
         {
           "ledger": {
@@ -1201,27 +1191,25 @@
       "actions": [
         {
           "ledger": {
-            "amount_paise": 1200000,
+            "amount_paise": 3506700,
             "from_account_id": "hdfc",
             "key": "visa:2026-10-13",
             "kind": "card_bill",
+            "parts": [
+              {
+                "amount_paise": 1200000,
+                "key": "visa:2026-10-13"
+              },
+              {
+                "amount_paise": 2306700,
+                "key": "visa:2026-11-13"
+              }
+            ],
             "skippable_paise": 0,
             "to_account_id": "kotak"
           },
           "severity": "warn",
-          "text": "Move ₹12,000 HDFC → KOTAK for VISA's current bill, pay by 13 Oct"
-        },
-        {
-          "ledger": {
-            "amount_paise": 2306700,
-            "from_account_id": "hdfc",
-            "key": "visa:2026-11-13",
-            "kind": "card_bill",
-            "skippable_paise": 0,
-            "to_account_id": "kotak"
-          },
-          "severity": "warn",
-          "text": "Move ₹23,067 HDFC → KOTAK for VISA's next bill, pay by 13 Nov"
+          "text": "Move ₹35,067 HDFC → KOTAK for VISA's bill (₹12,000) and spends since (₹23,067), pay by 13 Oct"
         },
         {
           "ledger": {
@@ -1427,27 +1415,25 @@
       "actions": [
         {
           "ledger": {
-            "amount_paise": 1200000,
+            "amount_paise": 3506700,
             "from_account_id": "hdfc",
             "key": "visa:2026-10-13",
             "kind": "card_bill",
+            "parts": [
+              {
+                "amount_paise": 1200000,
+                "key": "visa:2026-10-13"
+              },
+              {
+                "amount_paise": 2306700,
+                "key": "visa:2026-11-13"
+              }
+            ],
             "skippable_paise": 0,
             "to_account_id": "kotak"
           },
           "severity": "warn",
-          "text": "Move ₹12,000 HDFC → KOTAK for VISA's current bill, pay by 13 Oct"
-        },
-        {
-          "ledger": {
-            "amount_paise": 2306700,
-            "from_account_id": "hdfc",
-            "key": "visa:2026-11-13",
-            "kind": "card_bill",
-            "skippable_paise": 0,
-            "to_account_id": "kotak"
-          },
-          "severity": "warn",
-          "text": "Move ₹23,067 HDFC → KOTAK for VISA's next bill, pay by 13 Nov"
+          "text": "Move ₹35,067 HDFC → KOTAK for VISA's bill (₹12,000) and spends since (₹23,067), pay by 13 Oct"
         },
         {
           "ledger": {
@@ -1643,27 +1629,25 @@
       "actions": [
         {
           "ledger": {
-            "amount_paise": 1200000,
+            "amount_paise": 3506700,
             "from_account_id": "hdfc",
             "key": "visa:2026-10-13",
             "kind": "card_bill",
+            "parts": [
+              {
+                "amount_paise": 1200000,
+                "key": "visa:2026-10-13"
+              },
+              {
+                "amount_paise": 2306700,
+                "key": "visa:2026-11-13"
+              }
+            ],
             "skippable_paise": 0,
             "to_account_id": "kotak"
           },
           "severity": "warn",
-          "text": "Move ₹12,000 HDFC → KOTAK for VISA's current bill, pay by 13 Oct"
-        },
-        {
-          "ledger": {
-            "amount_paise": 2306700,
-            "from_account_id": "hdfc",
-            "key": "visa:2026-11-13",
-            "kind": "card_bill",
-            "skippable_paise": 0,
-            "to_account_id": "kotak"
-          },
-          "severity": "warn",
-          "text": "Move ₹23,067 HDFC → KOTAK for VISA's next bill, pay by 13 Nov"
+          "text": "Move ₹35,067 HDFC → KOTAK for VISA's bill (₹12,000) and spends since (₹23,067), pay by 13 Oct"
         },
         {
           "ledger": {
@@ -1941,27 +1925,25 @@
       "actions": [
         {
           "ledger": {
-            "amount_paise": 1200000,
+            "amount_paise": 3506700,
             "from_account_id": "hdfc",
             "key": "visa:2026-10-13",
             "kind": "card_bill",
+            "parts": [
+              {
+                "amount_paise": 1200000,
+                "key": "visa:2026-10-13"
+              },
+              {
+                "amount_paise": 2306700,
+                "key": "visa:2026-11-13"
+              }
+            ],
             "skippable_paise": 0,
             "to_account_id": "kotak"
           },
           "severity": "warn",
-          "text": "Move ₹12,000 HDFC → KOTAK for VISA's current bill, pay by 13 Oct"
-        },
-        {
-          "ledger": {
-            "amount_paise": 2306700,
-            "from_account_id": "hdfc",
-            "key": "visa:2026-11-13",
-            "kind": "card_bill",
-            "skippable_paise": 0,
-            "to_account_id": "kotak"
-          },
-          "severity": "warn",
-          "text": "Move ₹23,067 HDFC → KOTAK for VISA's next bill, pay by 13 Nov"
+          "text": "Move ₹35,067 HDFC → KOTAK for VISA's bill (₹12,000) and spends since (₹23,067), pay by 13 Oct"
         },
         {
           "ledger": null,
@@ -2152,27 +2134,25 @@
       "actions": [
         {
           "ledger": {
-            "amount_paise": 1200000,
+            "amount_paise": 3506700,
             "from_account_id": "hdfc",
             "key": "visa:2026-10-13",
             "kind": "card_bill",
+            "parts": [
+              {
+                "amount_paise": 1200000,
+                "key": "visa:2026-10-13"
+              },
+              {
+                "amount_paise": 2306700,
+                "key": "visa:2026-11-13"
+              }
+            ],
             "skippable_paise": 0,
             "to_account_id": "kotak"
           },
           "severity": "warn",
-          "text": "Move ₹12,000 HDFC → KOTAK for VISA's current bill, pay by 13 Oct"
-        },
-        {
-          "ledger": {
-            "amount_paise": 2306700,
-            "from_account_id": "hdfc",
-            "key": "visa:2026-11-13",
-            "kind": "card_bill",
-            "skippable_paise": 0,
-            "to_account_id": "kotak"
-          },
-          "severity": "warn",
-          "text": "Move ₹23,067 HDFC → KOTAK for VISA's next bill, pay by 13 Nov"
+          "text": "Move ₹35,067 HDFC → KOTAK for VISA's bill (₹12,000) and spends since (₹23,067), pay by 13 Oct"
         },
         {
           "ledger": {
@@ -2381,27 +2361,25 @@
       "actions": [
         {
           "ledger": {
-            "amount_paise": 1200000,
+            "amount_paise": 3506700,
             "from_account_id": "hdfc",
             "key": "visa:2026-10-13",
             "kind": "card_bill",
+            "parts": [
+              {
+                "amount_paise": 1200000,
+                "key": "visa:2026-10-13"
+              },
+              {
+                "amount_paise": 2306700,
+                "key": "visa:2026-11-13"
+              }
+            ],
             "skippable_paise": 0,
             "to_account_id": "kotak"
           },
           "severity": "warn",
-          "text": "Move ₹12,000 HDFC → KOTAK for VISA's current bill, pay by 13 Oct"
-        },
-        {
-          "ledger": {
-            "amount_paise": 2306700,
-            "from_account_id": "hdfc",
-            "key": "visa:2026-11-13",
-            "kind": "card_bill",
-            "skippable_paise": 0,
-            "to_account_id": "kotak"
-          },
-          "severity": "warn",
-          "text": "Move ₹23,067 HDFC → KOTAK for VISA's next bill, pay by 13 Nov"
+          "text": "Move ₹35,067 HDFC → KOTAK for VISA's bill (₹12,000) and spends since (₹23,067), pay by 13 Oct"
         },
         {
           "ledger": {

@@ -31,7 +31,7 @@ fn parse_db_date(ts: &str) -> Option<Date> {
 }
 
 /// The ledger key for a card's bill due on `due` (see `handlers::moves`).
-fn bill_key(card_id: &str, due: Option<Date>) -> String {
+pub(crate) fn bill_key(card_id: &str, due: Option<Date>) -> String {
     format!("{}:{}", card_id, due.map_or("none".to_string(), |d| d.to_string()))
 }
 
@@ -110,7 +110,30 @@ pub async fn load_input(db: &sqlx::SqlitePool, user_id: &str, today: Date) -> Re
         },
         allocation: AllocationState { moved, skipped },
         planned_dates,
+        bank_spent: bank_spent_this_period(db, user_id, period.start, today).await?,
     })
+}
+
+/// Categories a spending-account debit can have without being spending: the plan holds these
+/// already (bills, rent, EMIs, investments, fees) or they are not spending at all.
+const NOT_SPENDING: &str = "'transfer', 'income', 'investments', 'refund', 'bills', 'rent', 'emi', 'fees'";
+
+/// Spent from the spending account(s) since `start`, less refunds there. Never negative.
+async fn bank_spent_this_period(db: &sqlx::SqlitePool, user_id: &str, start: Date, today: Date) -> Result<i64, AppError> {
+    let sql = format!(
+        "SELECT COALESCE(SUM(CASE WHEN t.direction = 'debit' THEN t.amount_paise ELSE -t.amount_paise END), 0)
+           FROM transactions t JOIN accounts a ON a.account_id = t.account_id
+          WHERE t.user_id = ? AND a.role = 'spending' AND t.occurred_on >= ? AND t.occurred_on <= ?
+            AND ((t.direction = 'debit' AND t.category NOT IN ({NOT_SPENDING}))
+                 OR (t.direction = 'credit' AND t.category = 'refund'))"
+    );
+    let spent: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+        .bind(user_id)
+        .bind(start.to_string())
+        .bind(today.to_string())
+        .fetch_one(db)
+        .await?;
+    Ok(spent.max(0))
 }
 
 /// Dates planned for later whose cost is not yet paid: the estimate, less what the jar covers, in
@@ -157,6 +180,10 @@ pub async fn summary(
             }
         }
         Err(_) => tracing::warn!("reconcile check for the dashboard failed"),
+    }
+    match crate::handlers::transfers::unseen_taps(&state.db, &user_id).await {
+        Ok(actions) => summary.actions.extend(actions),
+        Err(_) => tracing::warn!("unseen transfer check for the dashboard failed"),
     }
     Ok(Json(summary))
 }

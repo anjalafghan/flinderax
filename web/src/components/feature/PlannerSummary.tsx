@@ -1,6 +1,7 @@
 import { useSummary } from "@/hooks/usePlanner";
 import { SafeToSpendHero } from "@/components/feature/SafeToSpendHero";
 import { ActionList } from "@/components/feature/ActionList";
+import { TransfersIn } from "@/components/feature/TransfersIn";
 import { Button } from "@/components/ui/button";
 import { SetupCard } from "@/components/feature/SetupCard";
 import { isBlankSummary } from "@/utils/setup";
@@ -32,6 +33,7 @@ export function PlannerSummary() {
     <div className="space-y-6">
       <SafeToSpendHero summary={data} />
       <ActionList actions={data.actions} />
+      <TransfersIn />
     </div>
   );
 }

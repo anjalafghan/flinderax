@@ -76,6 +76,7 @@ fn fixture() -> PlanInput {
         settings: SettingsIn { spending: Some(1_887_500), spending_bps: None, allocation_day: 10, savings_floor: Some(4_110_200), recovery_months: 3 },
         allocation: AllocationState::default(),
         planned_dates: vec![],
+        bank_spent: 0,
     }
 }
 
@@ -185,7 +186,7 @@ fn card_bills_become_move_buttons() {
     assert_eq!(moves[0].key, "c1:2026-11-13");
     assert_eq!(moves[0].from_account_id.as_deref(), Some(HDFC));
     assert_eq!(moves[0].to_account_id.as_deref(), Some(KOTAK));
-    assert!(s.actions.iter().any(|a| a.text == "Move ₹23,067 HDFC → Kotak for Main HDFC's next bill, pay by 13 Nov"));
+    assert!(s.actions.iter().any(|a| a.text == "Move ₹23,067 HDFC → Kotak for Main HDFC's spends so far, pay by 13 Nov"));
 }
 
 #[test]
@@ -348,6 +349,7 @@ fn ten_thousand_spent_takes_ten_thousand_off_the_remaining_allowance() {
         settings: SettingsIn { spending: None, spending_bps: None, allocation_day: 10, savings_floor: None, recovery_months: 3 },
         allocation: AllocationState::default(),
         planned_dates: vec![],
+        bank_spent: 0,
     };
     // before: no spend tracked, so the allowance (20% = ₹20,000) runs at an even pace: 27 of 31 days left
     let before = compute(&input);

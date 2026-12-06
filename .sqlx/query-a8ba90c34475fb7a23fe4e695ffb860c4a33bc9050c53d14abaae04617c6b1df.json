@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT move_id AS \"move_id!\", kind, move_key AS \"key\", amount_paise, mode, from_account_id, to_account_id,\n                  created_at AS \"created_at: String\"\n           FROM moves WHERE user_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 50",
+  "query": "SELECT move_id AS \"move_id!\", kind, move_key AS \"key\", amount_paise, mode, from_account_id, to_account_id,\n                  created_at AS \"created_at: String\", source, to_txn_id\n           FROM moves WHERE user_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 50",
   "describe": {
     "columns": [
       {
@@ -90,6 +90,28 @@
             "name": "created_at"
           }
         }
+      },
+      {
+        "name": "source",
+        "ordinal": 8,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "moves",
+            "name": "source"
+          }
+        }
+      },
+      {
+        "name": "to_txn_id",
+        "ordinal": 9,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "moves",
+            "name": "to_txn_id"
+          }
+        }
       }
     ],
     "parameters": {
@@ -103,8 +125,10 @@
       false,
       true,
       true,
-      false
+      false,
+      false,
+      true
     ]
   },
-  "hash": "1e7f006b30017f74b1267b51599996a7df683194cdedcb976687ace0cfdb3029"
+  "hash": "a8ba90c34475fb7a23fe4e695ffb860c4a33bc9050c53d14abaae04617c6b1df"
 }

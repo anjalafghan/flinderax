@@ -1,0 +1,159 @@
+//! Money moved from the spending account into the reserve is for one of two things: the savings
+//! top-up, or the card spending the reserve will pay off. A credit seen in the reserve is split into
+//! ledger pieces: savings first (until this period's top-up is met), then the card bills, oldest first.
+//!
+//! Pure: what is still open goes in, the pieces come out.
+
+/// How far apart (in days) a tap, the debit and the credit of one transfer may be.
+pub const MATCH_DAYS: i64 = 3;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Purpose {
+    Savings,
+    Card,
+}
+
+impl Purpose {
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "savings" => Some(Self::Savings),
+            "card" => Some(Self::Card),
+            _ => None,
+        }
+    }
+}
+
+/// A card bill the reserve still has to be topped up for: its ledger key and the amount not yet moved.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OpenBill {
+    pub key: String,
+    pub open: i64,
+}
+
+/// One row for the move ledger: `allocation` or `card_bill`, its key and amount.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Piece {
+    pub kind: &'static str,
+    pub key: String,
+    pub amount: i64,
+}
+
+/// What is still open, consumed as credits are split.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Open {
+    /// The pay period's allocation key (its start date) and what of the top-up is not yet moved.
+    pub alloc_key: String,
+    pub alloc_left: i64,
+    /// Oldest due first.
+    pub bills: Vec<OpenBill>,
+}
+
+impl Open {
+    /// Splits `amount`. `None` means "work it out": savings first, then the bills. `Card` puts it all
+    /// on the bills (anything past them on the newest one); `Savings` all on the top-up. With no card
+    /// bill at all, card money has nowhere to go and becomes savings.
+    pub fn split(&mut self, amount: i64, purpose: Option<Purpose>) -> Vec<Piece> {
+        let mut pieces: Vec<Piece> = Vec::new();
+        let mut add = |kind: &'static str, key: &str, amount: i64| {
+            if amount <= 0 {
+                return;
+            }
+            match pieces.iter_mut().find(|p| p.kind == kind && p.key == key) {
+                Some(p) => p.amount += amount,
+                None => pieces.push(Piece { kind, key: key.to_string(), amount }),
+            }
+        };
+        let mut rest = amount.max(0);
+        if purpose == Some(Purpose::Savings) || self.bills.is_empty() {
+            self.alloc_left = (self.alloc_left - rest).max(0);
+            add("allocation", &self.alloc_key, rest);
+            return pieces;
+        }
+        if purpose.is_none() {
+            let to_savings = rest.min(self.alloc_left.max(0));
+            self.alloc_left -= to_savings;
+            add("allocation", &self.alloc_key, to_savings);
+            rest -= to_savings;
+        }
+        for bill in &mut self.bills {
+            let take = rest.min(bill.open.max(0));
+            bill.open -= take;
+            rest -= take;
+            add("card_bill", &bill.key, take);
+        }
+        if rest > 0 {
+            let last = self.bills.last().map(|b| b.key.clone()).unwrap_or_default();
+            add("card_bill", &last, rest);
+        }
+        pieces
+    }
+}
+
+/// Whether a credit into the reserve could be money the person moved there themselves: not a
+/// refund, and not interest.
+pub fn could_be_own_money(category: &str, text: Option<&str>) -> bool {
+    category != "refund" && !text.unwrap_or_default().to_ascii_uppercase().contains("INTEREST")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn open(alloc_left: i64, bills: &[(&str, i64)]) -> Open {
+        Open {
+            alloc_key: "2026-12-01".into(),
+            alloc_left,
+            bills: bills.iter().map(|(k, o)| OpenBill { key: (*k).into(), open: *o }).collect(),
+        }
+    }
+
+    fn piece(kind: &'static str, key: &str, amount: i64) -> Piece {
+        Piece { kind, key: key.into(), amount }
+    }
+
+    #[test]
+    fn savings_come_first_then_the_oldest_bill() {
+        let mut o = open(15_000, &[("c:2026-12-14", 4_000), ("c:2027-01-14", 3_000)]);
+        assert_eq!(
+            o.split(20_000, None),
+            vec![piece("allocation", "2026-12-01", 15_000), piece("card_bill", "c:2026-12-14", 4_000), piece("card_bill", "c:2027-01-14", 1_000)]
+        );
+        // What is left open carries on to the next credit.
+        assert_eq!(o.split(500, None), vec![piece("card_bill", "c:2027-01-14", 500)]);
+        assert_eq!(o.alloc_left, 0);
+    }
+
+    #[test]
+    fn once_the_top_up_is_met_small_credits_are_card_money() {
+        let mut o = open(0, &[("c:2027-01-14", 3_000)]);
+        assert_eq!(o.split(300, None), vec![piece("card_bill", "c:2027-01-14", 300)]);
+    }
+
+    #[test]
+    fn more_than_is_open_goes_on_the_newest_bill() {
+        let mut o = open(0, &[("c:2026-12-14", 100), ("c:2027-01-14", 200)]);
+        assert_eq!(o.split(1_000, None), vec![piece("card_bill", "c:2026-12-14", 100), piece("card_bill", "c:2027-01-14", 900)]);
+    }
+
+    #[test]
+    fn a_chosen_purpose_wins() {
+        let mut o = open(15_000, &[("c:2027-01-14", 3_000)]);
+        assert_eq!(o.split(2_000, Some(Purpose::Card)), vec![piece("card_bill", "c:2027-01-14", 2_000)]);
+        assert_eq!(o.alloc_left, 15_000);
+        let mut o = open(0, &[("c:2027-01-14", 3_000)]);
+        assert_eq!(o.split(2_000, Some(Purpose::Savings)), vec![piece("allocation", "2026-12-01", 2_000)]);
+    }
+
+    #[test]
+    fn with_no_card_everything_is_savings() {
+        let mut o = open(100, &[]);
+        assert_eq!(o.split(500, Some(Purpose::Card)), vec![piece("allocation", "2026-12-01", 500)]);
+    }
+
+    #[test]
+    fn refunds_and_interest_are_not_own_money() {
+        assert!(could_be_own_money("income", Some("Rs 5000 credited to a/c XX12")));
+        assert!(!could_be_own_money("refund", None));
+        assert!(!could_be_own_money("income", Some("Interest credited to a/c XX12")));
+    }
+}
