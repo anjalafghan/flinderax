@@ -433,9 +433,11 @@ impl Importer<'_> {
         let parts = crate::narration::parse(&row.narration);
         let credit = row.direction == Direction::Credit;
         // Category order: the structure of the narration (own accounts, SIPs, salary, fees...), then the
-        // user's rules and the keywords, both read from the payee alone. The raw narration is never
+        // person's own UPI note on a payment ("CAB RIDE TO METRO"), then the user's rules and the keywords, both read from the payee alone. The raw narration is never
         // matched, so app tags such as "PAID VIA CRED" cannot pick a category.
-        let category = match statement_structure(&row.narration, credit, self.card, &parts, self.owner) {
+        let category = match statement_structure(&row.narration, credit, self.card, &parts, self.owner)
+            .or_else(|| parts.remark.as_deref().and_then(crate::narration::remark_category).filter(|_| !credit))
+        {
             Some(c) => c.to_string(),
             None => categorize(parts.payee.as_deref(), row.direction, false, self.rules),
         };

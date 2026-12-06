@@ -107,7 +107,7 @@ export const tools: ToolDef[] = [
     name: "money_transactions",
     scopes: MONEY,
     description:
-      "Every transaction of one month (bank texts, statement lines, typed ones), newest first: payee, amount in paise, category, account or card, source (sms, statement, paste, manual) and whether a hand correction locked the category. month defaults to this month.",
+      "Every transaction of one month (bank texts, statement lines, typed ones), newest first: payee, amount in paise, category, account or card, source (sms, statement, paste, manual), whether a hand correction locked the category, and note: the person's own UPI remark (CAB RIDE TO METRO, CAR CLEANING) when the statement carried one. The note says what the money was for; trust it over the payee name when tagging. month defaults to this month.",
     input: { month: z.string().regex(/^\d{4}-\d{2}$/).optional() },
     path: () => "/api/ingest/transactions",
     query: (a) => ({ month: a.month }),

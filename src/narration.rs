@@ -297,6 +297,29 @@ fn parse_transfer(up: &str, n: &mut Narration) {
 }
 
 /// Sets the app, the autopay flag or the free-text remark from the trailing remark.
+/// The category a person's own UPI note names ("CAB RIDE TO METRO", "CAR CLEANING"), when it names
+/// one. Whole words only, so "CABLE" is not a cab. The note says what the money was for, so it beats
+/// rules read from the payee; the narration's structure (own transfers, salary, fees) still comes first.
+pub fn remark_category(remark: &str) -> Option<&'static str> {
+    const WORDS: &[(&str, &[&str])] = &[
+        ("dates", &["DATE", "DATES"]),
+        ("transport", &["CAB", "TAXI", "AUTO", "RICKSHAW", "BIKE", "RAPIDO", "UBER", "OLA", "METRO", "TRAIN", "BUS", "STATION", "TOLL", "PARKING"]),
+        ("fuel", &["PETROL", "DIESEL", "FUEL", "CNG"]),
+        ("groceries", &["GROCERY", "GROCERIES", "VEGETABLES", "VEGGIES", "SABZI", "FRUITS", "MILK", "KIRANA"]),
+        ("food", &["FOOD", "LUNCH", "DINNER", "BREAKFAST", "SNACK", "SNACKS", "CHAI", "TEA", "COFFEE", "JUICE", "SAMOSA", "MEAL"]),
+        ("household", &["CLEANING", "LAUNDRY", "WASH", "WASHING", "IRON", "IRONING", "REPAIR", "PLUMBER", "ELECTRICIAN", "MAID"]),
+        ("health", &["MEDICINE", "MEDICINES", "MEDICAL", "DOCTOR", "PHARMACY", "CLINIC", "HOSPITAL"]),
+        ("personal_care", &["HAIRCUT", "SALON", "BARBER", "SPA", "GROOMING"]),
+        ("gifts", &["GIFT", "GIFTS", "BIRTHDAY"]),
+        ("donation", &["DONATION", "CHARITY", "TEMPLE", "MASJID", "CHURCH", "ZAKAT"]),
+        ("entertainment", &["MOVIE", "MOVIES", "CINEMA", "GAME", "CONCERT"]),
+        ("shopping", &["CLOTHES", "SHOES", "SHIRT", "JEANS", "SHOPPING"]),
+        ("bills", &["RECHARGE", "ELECTRICITY", "WIFI", "INTERNET", "BILL"]),
+    ];
+    let words: Vec<&str> = remark.split(|c: char| !c.is_ascii_alphanumeric()).filter(|w| !w.is_empty()).collect();
+    WORDS.iter().find(|(_, keys)| words.iter().any(|w| keys.iter().any(|k| w.eq_ignore_ascii_case(k)))).map(|(c, _)| *c)
+}
+
 fn apply_remark(text: &str, n: &mut Narration) {
     let t = collapse(text);
     if t.is_empty() {
@@ -494,6 +517,22 @@ mod tests {
         let tagged = parse("UPI-RAVI KUMAR-RAVIK123@OKAXIS-SBIN0001234-612345678901-PAYMENT FROM PHONE");
         assert_eq!(tagged.app, Some("PhonePe"));
         assert_eq!(tagged.remark, None);
+    }
+
+    #[test]
+    fn a_note_names_the_category() {
+        let cases = [
+            ("UPI-WASHING CENTRE-******2668@YBL-YESB0YBLUPI-670226754612-CAR CLEANING", Some("household")),
+            ("UPI-MUKESHKUMAR SAW-***********99-3@OKICICI-IBKL0000190-670323015251-CAB RIDE TO METRO", Some("transport")),
+            ("UPI-SUNIL KUMAR RAMVRIKS-**********78-1@OKHDFCBANK-KKBK0001495-670301018100-BIKE TO STATION", Some("transport")),
+            ("UPI-RAVI KUMAR-RAVIK123@OKAXIS-SBIN0001234-612345678901-FOR WATCH", None),
+            ("UPI-RAVI KUMAR-RAVIK123@OKAXIS-SBIN0001234-612345678901-CABLE", None),
+        ];
+        for (raw, want) in cases {
+            let n = parse(raw);
+            assert_eq!(n.remark.as_deref().and_then(remark_category), want, "{raw}");
+        }
+        assert_eq!(remark_category("DINNER DATE"), Some("dates"));
     }
 
     #[test]

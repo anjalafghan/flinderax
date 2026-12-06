@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT t.txn_id AS \"txn_id!\", t.occurred_on, t.direction, t.amount_paise, t.merchant, t.category,\n                  t.card_id, t.account_id, COALESCE(c.card_name, a.name) AS \"source_name?: String\", t.last4, t.source,\n                  t.created_at AS \"created_at!: String\", t.category_locked AS \"category_locked: bool\"\n           FROM transactions t\n           LEFT JOIN cards c ON c.card_id = t.card_id\n           LEFT JOIN accounts a ON a.account_id = t.account_id\n           WHERE t.user_id = ? AND t.txn_id = ?",
+  "query": "SELECT t.txn_id AS \"txn_id!\", t.occurred_on, t.direction, t.amount_paise, t.merchant, t.category,\n                      t.card_id, t.account_id, COALESCE(c.card_name, a.name) AS \"source_name?: String\", t.last4, t.source,\n                      t.created_at AS \"created_at!: String\", t.category_locked AS \"category_locked: bool\",\n                      t.raw_text AS note\n               FROM transactions t\n               LEFT JOIN cards c ON c.card_id = t.card_id\n               LEFT JOIN accounts a ON a.account_id = t.account_id\n               WHERE t.user_id = ? AND t.occurred_on >= ? AND t.occurred_on < ?\n               ORDER BY t.occurred_on DESC, t.created_at DESC",
   "describe": {
     "columns": [
       {
@@ -140,10 +140,21 @@
             "name": "category_locked"
           }
         }
+      },
+      {
+        "name": "note",
+        "ordinal": 13,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "transactions",
+            "name": "raw_text"
+          }
+        }
       }
     ],
     "parameters": {
-      "Right": 2
+      "Right": 3
     },
     "nullable": [
       true,
@@ -158,8 +169,9 @@
       true,
       false,
       false,
-      false
+      false,
+      true
     ]
   },
-  "hash": "52929cb427d34de5b52119d79d02a956ddfb06847aad53cfbfc56231f8f80d32"
+  "hash": "a8a7f3c22e49f53245f02f139479e5983292cad611ee07b26ea11dc825838a8c"
 }
