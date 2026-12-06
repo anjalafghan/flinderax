@@ -75,6 +75,7 @@ fn fixture() -> PlanInput {
         cards: vec![card("c1", "Main HDFC", 2_306_700), card("c2", "HDFC UPI", 497_500)],
         settings: SettingsIn { spending: Some(1_887_500), spending_bps: None, allocation_day: 10, savings_floor: Some(4_110_200), recovery_months: 3 },
         allocation: AllocationState::default(),
+        set_aside: vec![],
         planned_dates: vec![],
         bank_spent: 0,
         partner: PartnerIn::default(),
@@ -351,6 +352,7 @@ fn ten_thousand_spent_takes_ten_thousand_off_the_remaining_allowance() {
         }],
         settings: SettingsIn { spending: None, spending_bps: None, allocation_day: 10, savings_floor: None, recovery_months: 3 },
         allocation: AllocationState::default(),
+        set_aside: vec![],
         planned_dates: vec![],
         bank_spent: 0,
         partner: PartnerIn::default(),
@@ -604,24 +606,19 @@ fn rupee_formatting_uses_indian_grouping() {
 // ---------- planned dates ----------
 
 #[test]
-fn a_planned_date_before_payday_is_held_back_and_listed() {
+fn a_planned_date_is_said_and_listed_but_never_taken_off() {
     let before = compute(&settled());
     let mut i = settled();
-    i.planned_dates = vec![PlannedDateIn { date: date!(2026 - 10 - 10), label: "Dinner".into(), amount: 240_000 }];
+    i.planned_dates = vec![
+        PlannedDateIn { date: date!(2026 - 10 - 10), label: "Dinner".into(), amount: 240_000 },
+        PlannedDateIn { date: date!(2026 - 12 - 20), label: "Trip".into(), amount: 900_000 },
+    ];
     let s = compute(&i);
-    assert_eq!(s.safe_to_spend_paise, before.safe_to_spend_paise - 240_000);
-    assert_eq!(line(&s, "Held back for planned dates").amount_paise, -240_000);
+    assert_eq!(s.safe_to_spend_paise, before.safe_to_spend_paise);
+    assert_eq!(s.planned.total_paise, 1_140_000, "every plan still to come counts, after payday too");
     assert!(s.upcoming.iter().any(|u| u.kind == "planned_date" && u.label == "Dinner" && u.amount_paise == 240_000));
-}
-
-#[test]
-fn a_planned_date_after_payday_is_not_held_yet_and_the_hold_never_goes_below_zero() {
-    let before = compute(&settled());
-    let mut i = settled();
-    i.planned_dates = vec![PlannedDateIn { date: date!(2026 - 12 - 20), label: "Trip".into(), amount: 900_000 }];
-    assert_eq!(compute(&i).safe_to_spend_paise, before.safe_to_spend_paise);
     i.planned_dates = vec![PlannedDateIn { date: date!(2026 - 10 - 10), label: "Big".into(), amount: i64::MAX }];
-    assert_eq!(compute(&i).safe_to_spend_paise, 0);
+    assert_eq!(compute(&i).planned.total_paise, i64::MAX, "the total saturates");
 }
 
 // ---------- bills every few months ----------

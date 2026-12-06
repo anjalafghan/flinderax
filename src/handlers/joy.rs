@@ -295,14 +295,15 @@ pub async fn local_payload(db: &sqlx::SqlitePool, couple: &str, who: Option<usiz
     Ok(JoyPayload { currency: "₹".into(), monthly_budget: standing, months, entries })
 }
 
-/// This month in Dates for the money planner: the budget with what carried over, what the partner
+/// This month in Dates for the money planner: the monthly budget, what the partner
 /// covers of it, and what has gone on dates. `None` outside a couple or with no budget set.
 pub async fn dates_month(db: &sqlx::SqlitePool, user_id: &str, today: Date) -> Result<Option<crate::planner::DatesIn>, AppError> {
     let Some((couple, who)) = couple_of(db, user_id).await? else { return Ok(None) };
     let p = local_payload(db, &couple, Some(who)).await?;
     let this_month = crate::planner::dates::month_key(today.year(), today.month() as u8);
     let Some(m) = p.months.iter().find(|m| m.month == this_month) else { return Ok(None) };
-    let Some(budget) = m.budget.map(|b| b + m.carry).filter(|b| *b > 0) else { return Ok(None) };
+    // Carry-over is left out: Dates money left at payday goes to savings with the monthly move.
+    let Some(budget) = m.budget.filter(|b| *b > 0) else { return Ok(None) };
     let partner = partner_covers(db, &couple, who, &p).await?;
     Ok(Some(crate::planner::DatesIn { budget, partner_covers: partner.min(budget), spent: m.spent }))
 }

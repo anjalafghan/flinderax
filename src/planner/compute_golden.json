@@ -159,6 +159,23 @@
       "per_week_paise": 0,
       "period_label": "October money",
       "period_start": "2026-09-30",
+      "planned": {
+        "items": [
+          {
+            "amount_paise": 450000,
+            "kind": "date",
+            "label": "Dinner",
+            "on": "2026-10-18"
+          },
+          {
+            "amount_paise": 900000,
+            "kind": "date",
+            "label": "Far away",
+            "on": "2026-12-25"
+          }
+        ],
+        "total_paise": 1350000
+      },
       "pots": {
         "locked": {
           "count": 2,
@@ -192,8 +209,11 @@
       "spending": {
         "allowance_paise": 2700000,
         "before_tracking_paise": 720000,
+        "dates": null,
         "left_paise": 718100,
         "overspend_paise": 0,
+        "personal_allowance_paise": 2700000,
+        "personal_left_paise": 718100,
         "spent_paise": 1150000,
         "tracked": true
       },
@@ -428,6 +448,17 @@
       "per_week_paise": 794999,
       "period_label": "October money",
       "period_start": "2026-10-05",
+      "planned": {
+        "items": [
+          {
+            "amount_paise": 900000,
+            "kind": "date",
+            "label": "Far away",
+            "on": "2026-12-25"
+          }
+        ],
+        "total_paise": 900000
+      },
       "pots": {
         "locked": {
           "count": 2,
@@ -461,8 +492,11 @@
       "spending": {
         "allowance_paise": 2700000,
         "before_tracking_paise": 261290,
+        "dates": null,
         "left_paise": 1176810,
         "overspend_paise": 0,
+        "personal_allowance_paise": 2700000,
+        "personal_left_paise": 1176810,
         "spent_paise": 1150000,
         "tracked": true
       },
@@ -695,6 +729,17 @@
       "per_week_paise": 718100,
       "period_label": "October money",
       "period_start": "2026-09-30",
+      "planned": {
+        "items": [
+          {
+            "amount_paise": 900000,
+            "kind": "date",
+            "label": "Far away",
+            "on": "2026-12-25"
+          }
+        ],
+        "total_paise": 900000
+      },
       "pots": {
         "locked": {
           "count": 2,
@@ -728,8 +773,11 @@
       "spending": {
         "allowance_paise": 2700000,
         "before_tracking_paise": 720000,
+        "dates": null,
         "left_paise": 718100,
         "overspend_paise": 0,
+        "personal_allowance_paise": 2700000,
+        "personal_left_paise": 718100,
         "spent_paise": 1150000,
         "tracked": true
       },
@@ -920,6 +968,10 @@
       "per_week_paise": 794999,
       "period_label": "December money",
       "period_start": "2026-12-05",
+      "planned": {
+        "items": [],
+        "total_paise": 0
+      },
       "pots": {
         "locked": {
           "count": 2,
@@ -953,8 +1005,11 @@
       "spending": {
         "allowance_paise": 2700000,
         "before_tracking_paise": 0,
+        "dates": null,
         "left_paise": 1438100,
         "overspend_paise": 0,
+        "personal_allowance_paise": 2700000,
+        "personal_left_paise": 1438100,
         "spent_paise": 1150000,
         "tracked": true
       },
@@ -1181,6 +1236,10 @@
       "per_week_paise": 694999,
       "period_label": "February money",
       "period_start": "2027-02-05",
+      "planned": {
+        "items": [],
+        "total_paise": 0
+      },
       "pots": {
         "locked": {
           "count": 2,
@@ -1214,8 +1273,11 @@
       "spending": {
         "allowance_paise": 2700000,
         "before_tracking_paise": 0,
+        "dates": null,
         "left_paise": 1438100,
         "overspend_paise": 0,
+        "personal_allowance_paise": 2700000,
+        "personal_left_paise": 1438100,
         "spent_paise": 1150000,
         "tracked": true
       },
@@ -1372,6 +1434,23 @@
       "per_week_paise": 0,
       "period_label": "October money",
       "period_start": "2026-09-30",
+      "planned": {
+        "items": [
+          {
+            "amount_paise": 450000,
+            "kind": "date",
+            "label": "Dinner",
+            "on": "2026-10-18"
+          },
+          {
+            "amount_paise": 900000,
+            "kind": "date",
+            "label": "Far away",
+            "on": "2026-12-25"
+          }
+        ],
+        "total_paise": 1350000
+      },
       "pots": {
         "locked": {
           "count": 1,
@@ -1405,8 +1484,11 @@
       "spending": {
         "allowance_paise": 2700000,
         "before_tracking_paise": 720000,
+        "dates": null,
         "left_paise": 718100,
         "overspend_paise": 0,
+        "personal_allowance_paise": 2700000,
+        "personal_left_paise": 718100,
         "spent_paise": 1150000,
         "tracked": true
       },
@@ -1642,6 +1724,23 @@
       "per_week_paise": 0,
       "period_label": "October money",
       "period_start": "2026-09-30",
+      "planned": {
+        "items": [
+          {
+            "amount_paise": 450000,
+            "kind": "date",
+            "label": "Dinner",
+            "on": "2026-10-18"
+          },
+          {
+            "amount_paise": 900000,
+            "kind": "date",
+            "label": "Far away",
+            "on": "2026-12-25"
+          }
+        ],
+        "total_paise": 1350000
+      },
       "pots": {
         "locked": {
           "count": 2,
@@ -1675,8 +1774,11 @@
       "spending": {
         "allowance_paise": 2700000,
         "before_tracking_paise": 720000,
+        "dates": null,
         "left_paise": 0,
         "overspend_paise": 7881900,
+        "personal_allowance_paise": 2700000,
+        "personal_left_paise": 0,
         "spent_paise": 9750000,
         "tracked": true
       },
@@ -1907,6 +2009,23 @@
       "per_week_paise": 0,
       "period_label": "October money",
       "period_start": "2026-09-30",
+      "planned": {
+        "items": [
+          {
+            "amount_paise": 450000,
+            "kind": "date",
+            "label": "Dinner",
+            "on": "2026-10-18"
+          },
+          {
+            "amount_paise": 900000,
+            "kind": "date",
+            "label": "Far away",
+            "on": "2026-12-25"
+          }
+        ],
+        "total_paise": 1350000
+      },
       "pots": {
         "locked": {
           "count": 2,
@@ -1940,8 +2059,11 @@
       "spending": {
         "allowance_paise": 3375000,
         "before_tracking_paise": 0,
+        "dates": null,
         "left_paise": 2400600,
         "overspend_paise": 0,
+        "personal_allowance_paise": 3375000,
+        "personal_left_paise": 2400600,
         "spent_paise": 900000,
         "tracked": false
       },
@@ -2177,6 +2299,23 @@
       "per_week_paise": 0,
       "period_label": "October money",
       "period_start": "2026-09-30",
+      "planned": {
+        "items": [
+          {
+            "amount_paise": 450000,
+            "kind": "date",
+            "label": "Dinner",
+            "on": "2026-10-18"
+          },
+          {
+            "amount_paise": 900000,
+            "kind": "date",
+            "label": "Far away",
+            "on": "2026-12-25"
+          }
+        ],
+        "total_paise": 1350000
+      },
       "pots": {
         "locked": {
           "count": 2,
@@ -2210,8 +2349,11 @@
       "spending": {
         "allowance_paise": 3000000,
         "before_tracking_paise": 800000,
+        "dates": null,
         "left_paise": 938100,
         "overspend_paise": 0,
+        "personal_allowance_paise": 3000000,
+        "personal_left_paise": 938100,
         "spent_paise": 1150000,
         "tracked": true
       },
@@ -2340,6 +2482,10 @@
       "per_week_paise": 0,
       "period_label": null,
       "period_start": "2026-10-05",
+      "planned": {
+        "items": [],
+        "total_paise": 0
+      },
       "pots": {
         "locked": {
           "count": 0,
@@ -2369,8 +2515,11 @@
       "spending": {
         "allowance_paise": 0,
         "before_tracking_paise": 0,
+        "dates": null,
         "left_paise": 0,
         "overspend_paise": 0,
+        "personal_allowance_paise": 0,
+        "personal_left_paise": 0,
         "spent_paise": 0,
         "tracked": false
       },
@@ -2443,19 +2592,13 @@
           "total": true
         },
         {
-          "amount_paise": -82713300,
+          "amount_paise": -82263300,
           "label": "Held back to fit your spending allowance",
           "note": "₹19,819 of ₹27,000 is already used this period",
           "total": false
         },
         {
-          "amount_paise": -450000,
-          "label": "Held back for planned dates",
-          "note": "1 planned before 30 Oct; released when you keep them",
-          "total": false
-        },
-        {
-          "amount_paise": 268100,
+          "amount_paise": 718100,
           "label": "Safe to spend",
           "note": null,
           "total": true
@@ -2524,16 +2667,33 @@
           "title": "Card bills"
         },
         {
-          "amount_paise": 268100,
+          "amount_paise": 718100,
           "detail": "Safe to spend until 30 Oct",
           "key": "spend",
           "status": "ok",
           "title": "Spend"
         }
       ],
-      "per_week_paise": 67025,
+      "per_week_paise": 179525,
       "period_label": "October money",
       "period_start": "2026-09-30",
+      "planned": {
+        "items": [
+          {
+            "amount_paise": 450000,
+            "kind": "date",
+            "label": "Dinner",
+            "on": "2026-10-18"
+          },
+          {
+            "amount_paise": 900000,
+            "kind": "date",
+            "label": "Far away",
+            "on": "2026-12-25"
+          }
+        ],
+        "total_paise": 1350000
+      },
       "pots": {
         "locked": {
           "count": 2,
@@ -2558,13 +2718,16 @@
         }
       },
       "recovery": null,
-      "safe_to_spend_paise": 268100,
+      "safe_to_spend_paise": 718100,
       "short_by_paise": 0,
       "spending": {
         "allowance_paise": 2700000,
         "before_tracking_paise": 720000,
+        "dates": null,
         "left_paise": 718100,
         "overspend_paise": 0,
+        "personal_allowance_paise": 2700000,
+        "personal_left_paise": 718100,
         "spent_paise": 1150000,
         "tracked": true
       },
@@ -2721,19 +2884,13 @@
           "total": true
         },
         {
-          "amount_paise": -75013300,
+          "amount_paise": -74563300,
           "label": "Held back to fit your spending allowance",
           "note": "₹19,819 of ₹27,000 is already used this period",
           "total": false
         },
         {
-          "amount_paise": -450000,
-          "label": "Held back for planned dates",
-          "note": "1 planned before 30 Oct; released when you keep them",
-          "total": false
-        },
-        {
-          "amount_paise": 268100,
+          "amount_paise": 718100,
           "label": "Safe to spend",
           "note": null,
           "total": true
@@ -2802,16 +2959,33 @@
           "title": "Card bills"
         },
         {
-          "amount_paise": 268100,
+          "amount_paise": 718100,
           "detail": "Safe to spend until 30 Oct",
           "key": "spend",
           "status": "ok",
           "title": "Spend"
         }
       ],
-      "per_week_paise": 67025,
+      "per_week_paise": 179525,
       "period_label": "October money",
       "period_start": "2026-09-30",
+      "planned": {
+        "items": [
+          {
+            "amount_paise": 450000,
+            "kind": "date",
+            "label": "Dinner",
+            "on": "2026-10-18"
+          },
+          {
+            "amount_paise": 900000,
+            "kind": "date",
+            "label": "Far away",
+            "on": "2026-12-25"
+          }
+        ],
+        "total_paise": 1350000
+      },
       "pots": {
         "locked": {
           "count": 2,
@@ -2836,13 +3010,16 @@
         }
       },
       "recovery": null,
-      "safe_to_spend_paise": 268100,
+      "safe_to_spend_paise": 718100,
       "short_by_paise": 0,
       "spending": {
         "allowance_paise": 2700000,
         "before_tracking_paise": 720000,
+        "dates": null,
         "left_paise": 718100,
         "overspend_paise": 0,
+        "personal_allowance_paise": 2700000,
+        "personal_left_paise": 718100,
         "spent_paise": 1150000,
         "tracked": true
       },
@@ -3083,6 +3260,23 @@
       "per_week_paise": 0,
       "period_label": "October money",
       "period_start": "2026-09-30",
+      "planned": {
+        "items": [
+          {
+            "amount_paise": 450000,
+            "kind": "date",
+            "label": "Dinner",
+            "on": "2026-10-18"
+          },
+          {
+            "amount_paise": 900000,
+            "kind": "date",
+            "label": "Far away",
+            "on": "2026-12-25"
+          }
+        ],
+        "total_paise": 1350000
+      },
       "pots": {
         "locked": {
           "count": 2,
@@ -3116,8 +3310,11 @@
       "spending": {
         "allowance_paise": 2700000,
         "before_tracking_paise": 720000,
+        "dates": null,
         "left_paise": 718100,
         "overspend_paise": 0,
+        "personal_allowance_paise": 2700000,
+        "personal_left_paise": 718100,
         "spent_paise": 1150000,
         "tracked": true
       },

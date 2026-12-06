@@ -176,7 +176,8 @@ export const useDismissSuggestion = () =>
 
 export const useGoals = () =>
   useQuery({ queryKey: keys.goals, queryFn: goalsApi.list, retry: 1 });
-const GOAL_INVALIDATE: QueryKey[] = [keys.goals];
+// Goals paid from spending show beside Safe to spend, so the summary refreshes with them.
+const GOAL_INVALIDATE: QueryKey[] = [keys.goals, keys.summary];
 export const useSaveGoal = () =>
   usePlannerMutation(
     (g: GoalInput) =>
@@ -185,6 +186,21 @@ export const useSaveGoal = () =>
         : goalsApi.create(g),
     GOAL_INVALIDATE,
     { success: "Goal saved. You’ve got a plan!" },
+  );
+/** "Set aside" from Can I afford it: a goal paid from Safe to spend, said beside the number. */
+export const useSetAside = () =>
+  usePlannerMutation(
+    (g: { name: string; target_paise: number; target_date: string | null }) =>
+      goalsApi.create({ ...g, from_spending: true, priority: 1 }),
+    GOAL_INVALIDATE,
+    { success: "Set aside. It shows beside Safe to spend." },
+  );
+/** A set-aside goal that was bought (or isn't wanted): put away. */
+export const useBoughtGoal = () =>
+  usePlannerMutation(
+    (goal_id: string) => goalsApi.archive(goal_id),
+    [...GOAL_INVALIDATE, keys.goalsArchived],
+    { success: "Done. It no longer shows as planned." },
   );
 export const useArchiveGoal = () =>
   usePlannerMutation(

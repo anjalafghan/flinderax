@@ -8,6 +8,15 @@ import { Button } from "@/components/ui/button";
 import { SetupCard } from "@/components/feature/SetupCard";
 import { isBlankSummary } from "@/utils/setup";
 import { Skeleton } from "@/components/ui/skeleton";
+import { localIsoDate } from "@/utils/planner";
+import type { DashboardSummary } from "@/services/types";
+
+/** Today keeps a finished savings move only on the day it was made; from the next day it lives on Money. */
+function todaysSteps(data: DashboardSummary, today = localIsoDate()) {
+  return (data.order ?? []).filter(
+    (s) => !(s.key === "save" && s.status === "done" && data.saved_on && data.saved_on < today),
+  );
+}
 
 /** The home-screen block, kept clean: the number and what to do. The working lives on /working. */
 export function PlannerSummary() {
@@ -35,7 +44,7 @@ export function PlannerSummary() {
     <div className="space-y-6">
       <SafeToSpendHero summary={data} />
       <ActionList actions={data.actions} />
-      <MonthOrder steps={data.order ?? []} />
+      <MonthOrder steps={todaysSteps(data)} />
       <SurplusCard />
       <TransfersIn />
     </div>

@@ -5,6 +5,7 @@ import { Archive, Pencil, PiggyBank } from "lucide-react";
 import type { Goal, GoalInput } from "@/services/types";
 import {
   useArchiveGoal,
+  useBoughtGoal,
   useContribute,
   useGoals,
   useSaveGoal,
@@ -36,6 +37,39 @@ import { success } from "@/utils/motion";
 import { RewardChips } from "@/components/feature/RewardChips";
 import { useRewards } from "@/services/rewards";
 import { forGoal } from "@/utils/rewards";
+
+// ---------- paid from spending ----------
+
+/** Things set aside from Can I afford it: paid from Safe to spend, not savings, so no share of the plan. */
+function SetAsideList({ items }: { items: { goal_id: string; name: string; target_paise: number; target_date: string | null }[] }) {
+  const bought = useBoughtGoal();
+  return (
+    <section aria-labelledby="set-aside-h" className="space-y-2">
+      <h3 id="set-aside-h" className="text-[15px] font-semibold">
+        Set aside from spending
+      </h3>
+      <p className="m-0 text-[13px] text-muted-foreground">
+        Not taken off Safe to spend; Today says they are already planned.
+      </p>
+      <ul className="ledger">
+        {items.map((g) => (
+          <li key={g.goal_id} className="ledger-row flex items-center gap-3 py-3">
+            <span className="flex-1">
+              {g.name}
+              {g.target_date && (
+                <span className="text-muted-foreground"> by {formatDay(g.target_date)}</span>
+              )}
+            </span>
+            <span className="tabular-nums">{formatINR(g.target_paise)}</span>
+            <Button size="sm" variant="outline" disabled={bought.isPending} onClick={() => bought.mutate(g.goal_id)}>
+              Bought
+            </Button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
 
 // ---------- add / edit form ----------
 
@@ -449,6 +483,8 @@ export function GoalsPanel() {
             assigned yet.
           </p>
         )}
+
+        {data && data.set_aside.length > 0 && <SetAsideList items={data.set_aside} />}
 
         <ArchivedGoals />
 
