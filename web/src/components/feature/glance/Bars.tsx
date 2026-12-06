@@ -121,7 +121,11 @@ export function Bars({
                     x={x0 + groupW / 2}
                     y={y(r.values[0]) - 5}
                     textAnchor="middle"
-                    className="fill-muted-foreground text-[11px] tabular-nums"
+                    className={
+                      r.flag
+                        ? "fill-over text-[11px] font-semibold tabular-nums"
+                        : "fill-muted-foreground text-[11px] tabular-nums"
+                    }
                   >
                     {shortINR(r.values[0])}
                   </text>
@@ -131,7 +135,11 @@ export function Bars({
                     x={left + i * step + step / 2}
                     y={H - 6}
                     textAnchor="middle"
-                    className="fill-muted-foreground text-[11px]"
+                    className={
+                      r.flag
+                        ? "fill-over text-[11px] font-semibold"
+                        : "fill-muted-foreground text-[11px]"
+                    }
                   >
                     {r.label}
                   </text>

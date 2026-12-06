@@ -193,11 +193,10 @@ describe("GlancePage", () => {
         </MemoryRouter>
       </QueryClientProvider>,
     );
-    expect(
-      await screen.findByText(
-        /Spending is ₹41,578 past its ₹22,200 allowance with 5 days to go/,
-      ),
-    ).toBeTruthy();
+    // The lede marks its figures, so its words are spread over several elements.
+    expect((await screen.findByTestId("glance-lede")).textContent).toMatch(
+      /Spending is ₹41,578 past its ₹22,200 allowance with 5 days to go/,
+    );
     expect(screen.getByText("₹1,11,703")).toBeTruthy();
     expect(screen.getByText("₹33,059")).toBeTruthy();
     expect(await screen.findByText("Emergency fund")).toBeTruthy();

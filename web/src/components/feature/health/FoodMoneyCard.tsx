@@ -10,7 +10,7 @@ import { ordersPerWeek, useSaveDietCap, type FoodMoney } from "@/services/diet";
 import { toPaise, paiseToInput } from "@/utils/money";
 
 const SECTION =
-  "relative flex flex-col gap-6 overflow-hidden glass rounded-2xl p-5 md:p-6";
+  "relative flex h-full flex-col gap-5 overflow-hidden glass rounded-2xl p-5";
 const MONTH_NAMES = [
   "Jan",
   "Feb",
@@ -28,11 +28,11 @@ const MONTH_NAMES = [
 
 const monthName = (ym: string) => MONTH_NAMES[Number(ym.slice(5)) - 1] ?? ym;
 
-/** Eating out and groceries for each of the last six months, as paired bars on one shared scale. */
+/** Eating out and groceries for each of the last six months: one stacked bar per month, on one shared scale. */
 function MonthBars({ money }: { money: FoodMoney }) {
   const peak = Math.max(
     1,
-    ...money.months.flatMap((m) => [m.eating_out_paise, m.groceries_paise]),
+    ...money.months.map((m) => m.eating_out_paise + m.groceries_paise),
   );
   const last = money.months[money.months.length - 1];
   const summary = last
@@ -40,60 +40,38 @@ function MonthBars({ money }: { money: FoodMoney }) {
     : "No food spending yet.";
 
   return (
-    <div className="flex flex-col gap-4">
-      <div role="img" aria-label={summary} className="flex flex-col gap-4">
-        {money.months.map((m) => (
-          <div
-            key={m.month}
-            className="grid grid-cols-[3rem_1fr] items-center gap-3"
-          >
-            <span className="text-[13px] text-muted-foreground">
-              {monthName(m.month)}
-            </span>
-            <div className="flex flex-col gap-1.5">
-              <div className="h-3 overflow-hidden rounded-full bg-chip">
-                <div
-                  className="h-full rounded-full bg-coral"
-                  style={{ width: `${(m.eating_out_paise / peak) * 100}%` }}
-                />
-              </div>
-              <div className="h-3 overflow-hidden rounded-full bg-chip">
-                <div
-                  className="h-full rounded-full bg-mint"
-                  style={{ width: `${(m.groceries_paise / peak) * 100}%` }}
-                />
-              </div>
-            </div>
-          </div>
-        ))}
-      </div>
-      <ul className="ledger text-[13px]">
-        {money.months.map((m) => (
-          <li key={m.month} className="ledger-row">
-            <span className="font-medium">{monthName(m.month)}</span>
-            {/* Each figure stays whole when the line wraps on a phone. */}
-            <span className="min-w-0 text-right text-muted-foreground">
-              <span className="whitespace-nowrap">{`Eating out ${rupees(m.eating_out_paise)},`}</span>{" "}
-              <span className="whitespace-nowrap">{`groceries ${rupees(m.groceries_paise)},`}</span>{" "}
-              <span className="whitespace-nowrap">{`${m.delivery_orders} ${m.delivery_orders === 1 ? "order" : "orders"}`}</span>
-            </span>
-          </li>
-        ))}
-      </ul>
-      <p className="m-0 flex flex-wrap gap-x-5 gap-y-2 text-[13px] text-muted-foreground">
-        <span className="inline-flex items-center gap-2">
-          <span aria-hidden className="h-2.5 w-2.5 rounded-full bg-coral" />
-          Eating out
-        </span>
-        <span className="inline-flex items-center gap-2">
-          <span
-            aria-hidden
-            className="h-2.5 w-2.5 rounded-full bg-mint"
-          />
-          Groceries
-        </span>
-      </p>
-    </div>
+    <ul role="img" aria-label={summary} className="ledger divide-y divide-separator">
+      {money.months.map((m) => (
+        <li
+          key={m.month}
+          title={`${m.delivery_orders} ${m.delivery_orders === 1 ? "order" : "orders"}`}
+          className="grid grid-cols-[2.5rem_1fr_auto] items-center gap-3 py-2 first:pt-0 last:pb-0"
+        >
+          <span className="text-[13px] text-muted-foreground">
+            {monthName(m.month)}
+          </span>
+          <span className="flex h-2 gap-0.5 overflow-hidden rounded-full bg-fill">
+            {m.eating_out_paise > 0 && (
+              <span
+                className="h-full bg-coral"
+                style={{ width: `${(m.eating_out_paise / peak) * 100}%` }}
+              />
+            )}
+            {m.groceries_paise > 0 && (
+              <span
+                className="h-full bg-mint"
+                style={{ width: `${(m.groceries_paise / peak) * 100}%` }}
+              />
+            )}
+          </span>
+          <span className="w-32 text-right text-[13px] tabular-nums">
+            {rupees(m.eating_out_paise)}
+            <span className="text-muted-foreground"> · </span>
+            {rupees(m.groceries_paise)}
+          </span>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -135,54 +113,55 @@ export function FoodMoneyCard({ money }: { money: FoodMoney }) {
     });
   };
 
+  const saved = money.cap_paise === null ? "" : paiseToInput(money.cap_paise);
+
   return (
     <section aria-labelledby="health-money-title" className={SECTION}>
-      <div className="flex flex-col gap-2">
-        <h2
-          id="health-money-title"
-          className="m-0 flex items-center gap-3 title-2"
-        >
-          <span
-            aria-hidden
-            className="h-3.5 w-3.5 shrink-0 rounded-full"
-            style={{
-              background: "hsl(var(--c-coral))",
-              boxShadow: "0 0 0 4px hsl(var(--c-coral) / 0.22)",
-            }}
-          />
-          Food money
-        </h2>
-        <p className="m-0 text-sm text-muted-foreground">
-          Eating out and delivery count as food. Groceries are kept apart.
-        </p>
-      </div>
-
-      <div className="flex flex-col gap-2">
-        <p className="m-0 text-[17px]">{share}</p>
-        <p className="m-0 text-[15px] text-muted-foreground">
-          {`About ${ordersPerWeek(money.delivery_per_week_x100)} orders a week over the last 90 days.`}
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex min-w-0 flex-col gap-1">
+          <h2 id="health-money-title" className="m-0 title-2">
+            Food money
+          </h2>
+          <p className="m-0 text-sm text-muted-foreground">
+            <span>{share}</span>{" "}
+            <span>{`About ${ordersPerWeek(money.delivery_per_week_x100)} orders a week over the last 90 days.`}</span>
+          </p>
+        </div>
+        <p className="m-0 flex shrink-0 flex-col gap-1 text-[12px] text-muted-foreground">
+          <span className="inline-flex items-center gap-1.5">
+            <span aria-hidden className="h-2 w-2 rounded-full bg-coral" />
+            Out
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span aria-hidden className="h-2 w-2 rounded-full bg-mint" />
+            Groceries
+          </span>
         </p>
       </div>
 
       <MonthBars money={money} />
 
       <form
-        className="flex flex-col gap-4 sm:max-w-md"
+        className="mt-auto flex flex-col gap-2 border-t border-separator pt-4"
         onSubmit={onSubmit}
         noValidate
       >
-        <div className="field">
-          <Label htmlFor="diet-cap">
-            Monthly cap on eating out, in rupees (blank for none)
-          </Label>
+        <Label htmlFor="diet-cap" className="text-[13px]">
+          Monthly cap on eating out (blank for none)
+        </Label>
+        <div className="flex items-center gap-2">
           <MoneyInput
             id="diet-cap"
             value={cap}
             placeholder="No cap"
+            className="flex-1"
             aria-invalid={error ? true : undefined}
             aria-describedby={error ? "diet-cap-error" : undefined}
             onChange={(e) => setCap(e.target.value)}
           />
+          <Button type="submit" disabled={save.isPending}>
+            Save cap
+          </Button>
         </div>
         {error && (
           <p
@@ -193,20 +172,16 @@ export function FoodMoneyCard({ money }: { money: FoodMoney }) {
             {error}
           </p>
         )}
-        <div className="flex flex-wrap items-center gap-2">
-          <Button type="submit" disabled={save.isPending}>
-            Save cap
-          </Button>
+        {cap !== saved && (
           <ResetButton
             label="Undo my edits"
+            className="self-start"
             onReset={() => {
-              setCap(
-                money.cap_paise === null ? "" : paiseToInput(money.cap_paise),
-              );
+              setCap(saved);
               setError(null);
             }}
           />
-        </div>
+        )}
       </form>
     </section>
   );
