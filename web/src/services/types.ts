@@ -173,11 +173,17 @@ export interface LedgerAction {
 
 export interface Budget {
   income_paise: number;
+  /** Of the income, what a partner puts in each month (0 when nobody does). */
+  partner_paise: number;
   needs_paise: number;
   spending_paise: number;
   savings_paise: number;
   sip_paise: number;
   rest_savings_paise: number;
+  /** Monthly share of the needs the reserve pays. */
+  reserve_needs_paise: number;
+  /** Monthly share of the wants the reserve pays, set aside out of the allowance. */
+  wants_set_aside_paise: number;
   allocation_paise: number;
 }
 
@@ -193,6 +199,10 @@ export interface Pots {
     account_name: string | null;
     balance_paise: number;
     required_paise: number;
+    /** What the yearly bills it pays have set aside so far. */
+    set_aside_paise: number;
+    /** How much less it holds than it has promised. */
+    short_paise: number;
     free_savings_paise: number;
     floor_paise: number;
     below_floor: boolean;
@@ -244,6 +254,28 @@ export interface DashboardSummary {
     ledger: LedgerAction | null;
   }[];
   stale: { what: string; days_old: number }[];
+  /** The month in order: save, invest, needs, wants, dates, spend. */
+  order: MonthStep[];
+  dates_pot: DatesPot | null;
+  /** Cash beyond what this pay period still needs: the surplus. */
+  idle_paise: number;
+}
+
+export interface MonthStep {
+  key: "save" | "invest" | "needs" | "wants" | "dates" | "cards" | "spend";
+  title: string;
+  amount_paise: number;
+  status: "done" | "todo" | "late" | "ok" | "over";
+  detail: string;
+}
+
+export interface DatesPot {
+  budget_paise: number;
+  partner_paise: number;
+  your_budget_paise: number;
+  spent_paise: number;
+  planned_paise: number;
+  left_paise: number;
 }
 
 export type MoveMode = "moved" | "already_covered" | "skipped";
@@ -622,6 +654,8 @@ export interface JoyRecent {
 export interface JoySummary {
   connected: boolean;
   partner_paise: number;
+  /** Of `partner_paise`, what goes straight to savings each month (an RD). */
+  partner_to_savings_paise?: number;
   month: JoyMonth | null;
   recent: JoyRecent[];
   labelled: number;
@@ -846,4 +880,18 @@ export interface NewTaxEntry {
   label: string;
   amount_paise: number;
   fy?: string;
+}
+
+/** `GET /api/plan/surplus`: what to do with money the plan does not need. Suggestions only. */
+export interface SurplusSuggestion {
+  kind: "catch_up" | "reserve" | "bill" | "goal" | "trip" | "reward" | "save_more";
+  title: string;
+  amount_paise: number;
+  why: string;
+}
+
+export interface Surplus {
+  idle_paise: number;
+  streak_months: number;
+  suggestions: SurplusSuggestion[];
 }

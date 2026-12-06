@@ -46,6 +46,9 @@ pub mod review;
 pub mod reward_fund;
 pub mod road;
 pub mod rewards;
+pub mod spend;
+pub mod surplus;
+pub mod order;
 pub mod streaks;
 pub mod activity;
 pub mod tax;
@@ -275,6 +278,37 @@ pub struct PlanInput {
     /// rent, investments or fees, which the plan already holds), less refunds. Counts against the
     /// allowance together with the cards' spending.
     pub bank_spent: i64,
+    /// What a partner puts in each month (their "covers" in Dates), when they have said so. It is
+    /// also listed among `incomes` on the salary's day; here it says how much of it is spending.
+    pub partner: PartnerIn,
+    /// Ids of the fixed payments seen paid from the spending account this period (`spend`).
+    pub paid_commitments: Vec<String>,
+    /// This month in Dates, when you share it with someone.
+    pub dates: Option<DatesIn>,
+}
+
+/// This month in Dates: the budget (with what carried over), what the partner covers of it, and
+/// what has gone on dates so far.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct DatesIn {
+    pub budget: i64,
+    pub partner_covers: i64,
+    pub spent: i64,
+}
+
+/// A partner's monthly money: the whole amount, and the part that goes straight to savings (an RD
+/// both of you keep). The rest joins the spending allowance.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PartnerIn {
+    pub amount: i64,
+    pub to_savings: i64,
+}
+
+impl PartnerIn {
+    /// The part of the partner's money that is for spending.
+    pub fn spending(&self) -> i64 {
+        (self.amount - self.to_savings.clamp(0, self.amount.max(0))).max(0)
+    }
 }
 
 pub fn month_index(d: Date) -> i32 {
@@ -351,13 +385,22 @@ pub struct Action {
 #[derive(Debug, Clone, Serialize)]
 pub struct Budget {
     pub income_paise: i64,
+    /// Of `income_paise`, what a partner puts in (0 when there is none).
+    pub partner_paise: i64,
     pub needs_paise: i64,
     pub spending_paise: i64,
     pub savings_paise: i64,
     pub sip_paise: i64,
     /// Savings beyond the SIP: moves to the reserve every month.
     pub rest_savings_paise: i64,
-    /// What should reach the reserve each month: needs money + the rest of savings.
+    /// The monthly share of the needs the reserve pays (yearly bills, every-few-months ones).
+    /// Needs paid from the spending account stay there and leave it on their own dates.
+    pub reserve_needs_paise: i64,
+    /// The monthly share of the wants the reserve pays (a yearly subscription paid in one go): set
+    /// aside out of the spending allowance so the month it falls due is not a heavy one.
+    pub wants_set_aside_paise: i64,
+    /// What should reach the reserve each month: the rest of savings + the reserve's needs and
+    /// wants shares.
     pub allocation_paise: i64,
 }
 
@@ -378,6 +421,12 @@ pub struct ReservePot {
     pub balance_paise: i64,
     /// Card bills (covered or not) plus needs payable from here before payday.
     pub required_paise: i64,
+    /// What the yearly and every-few-months bills paid from here have set aside so far (a twelfth
+    /// a month), beyond the ones already in `required_paise`. It belongs to those bills.
+    pub set_aside_paise: i64,
+    /// How much less the account holds than `required_paise + set_aside_paise`: money the plan
+    /// counts on that is not there. 0 when it is all there.
+    pub short_paise: i64,
     pub free_savings_paise: i64,
     pub floor_paise: i64,
     pub below_floor: bool,
@@ -464,6 +513,13 @@ pub struct Summary {
     pub upcoming: Vec<Upcoming>,
     pub actions: Vec<Action>,
     pub stale: Vec<Stale>,
+    /// The month in order: save, invest, needs, wants, dates, spend, and what has happened.
+    pub order: Vec<order::Step>,
+    /// This month in Dates, when you share it.
+    pub dates_pot: Option<order::DatesPot>,
+    /// Cash in the spending account beyond what this pay period still needs (the allowance left,
+    /// the bills, the moves): money under the allowance from before, for the surplus helper.
+    pub idle_paise: i64,
 }
 
 // ---------- card breakdown ----------
@@ -804,22 +860,40 @@ fn budget_of(input: &PlanInput) -> (Budget, i64) {
         input.commitments.iter().filter(|c| c.bucket == b).map(|c| monthly_equivalent(c, this_month)).sum()
     };
     let income: i64 = input.incomes.iter().map(|i| i.amount).sum();
+    // A percentage allowance is a share of your own pay; the partner's spending part is added on top.
+    let own_income = (income - input.partner.amount).max(0);
     let (needs, sip, wants_listed) = (sum_bucket(Bucket::Needs), sum_bucket(Bucket::Savings), sum_bucket(Bucket::Wants));
+    // What the reserve pays is what moves to it. Without a reserve there is nothing to move, and
+    // every need counts (the figure is then only shown, never asked for).
+    let accts = Accounts::of(&input.accounts);
+    let reserve_share = |b: Bucket| -> i64 {
+        input
+            .commitments
+            .iter()
+            .filter(|c| c.bucket == b && (!accts.have_reserve() || accts.paid_from_reserve(c)))
+            .map(|c| monthly_equivalent(c, this_month))
+            .sum()
+    };
+    let (reserve_needs, wants_set_aside) = (reserve_share(Bucket::Needs), if accts.have_reserve() { reserve_share(Bucket::Wants) } else { 0 });
     let st = &input.settings;
     let allowance = st
         .spending
-        .or_else(|| st.spending_bps.map(|bps| income * bps / 10_000))
-        .unwrap_or(income * DEFAULT_SPENDING_PCT / 100);
+        .or_else(|| st.spending_bps.map(|bps| own_income * bps / 10_000))
+        .unwrap_or(own_income * DEFAULT_SPENDING_PCT / 100)
+        + input.partner.spending();
     let savings_total = (income - needs - allowance).max(0);
     let rest_savings = (savings_total - sip).max(0);
     let budget = Budget {
         income_paise: income,
+        partner_paise: input.partner.amount,
         needs_paise: needs,
         spending_paise: allowance,
         savings_paise: savings_total,
         sip_paise: sip,
         rest_savings_paise: rest_savings,
-        allocation_paise: needs + rest_savings,
+        reserve_needs_paise: reserve_needs,
+        wants_set_aside_paise: wants_set_aside,
+        allocation_paise: rest_savings + reserve_needs + wants_set_aside,
     };
     (budget, wants_listed)
 }
@@ -925,7 +999,8 @@ impl CardBills {
 /// The spending allowance: actual spend when known, else an even pace over the period.
 fn spending_of(input: &PlanInput, period: &Period, allowance: i64, wants_listed: i64, wants_in_period: i64) -> Spending {
     let cards = &input.cards;
-    let tracked = !cards.is_empty() && cards.iter().all(|c| c.spent_this_period.is_some());
+    // With no cards, the bank's own debits are the whole picture once there are any.
+    let tracked = if cards.is_empty() { input.bank_spent > 0 } else { cards.iter().all(|c| c.spent_this_period.is_some()) };
     let card_spent: i64 = cards.iter().filter_map(|c| c.spent_this_period).sum();
     let spent = if tracked { card_spent + input.bank_spent.max(0) } else { card_spent };
     let before_tracking = match (tracked, cards.iter().filter_map(|c| c.tracked_since).min()) {
@@ -1018,12 +1093,26 @@ fn recovery_of(input: &PlanInput, cash: &Cash) -> (i64, Option<Recovery>) {
 fn reserve_pot(input: &PlanInput, accts: &Accounts, bills: &CardBills, out: &Outflows) -> ReservePot {
     let floor = input.settings.savings_floor.unwrap_or(0);
     let required = if accts.have_reserve() { bills.total + out.from_reserve } else { 0 };
+    // Set-asides of bills the reserve pays that are not due before payday (those are in `required`).
+    let set_aside: i64 = if accts.have_reserve() {
+        let ids: Vec<&str> = accts.reserve.iter().map(|a| a.id.as_str()).collect();
+        let payday = Period::of(input.today, &input.incomes).payday1;
+        bills::sinking_funds(input)
+            .iter()
+            .filter(|f| f.due >= payday && f.account_id.as_deref().is_some_and(|a| ids.contains(&a)))
+            .map(|f| f.saved_paise)
+            .sum()
+    } else {
+        0
+    };
     let balance = accts.reserve_balance();
-    let free_savings = balance - required;
+    let free_savings = balance - required - set_aside;
     ReservePot {
         account_name: accts.reserve.first().map(|a| a.name.clone()),
         balance_paise: balance,
         required_paise: required,
+        set_aside_paise: set_aside,
+        short_paise: (required + set_aside - balance).max(0),
         free_savings_paise: free_savings,
         floor_paise: floor,
         below_floor: accts.have_reserve() && free_savings < floor,
@@ -1050,6 +1139,7 @@ struct Facts<'a> {
     accts: &'a Accounts<'a>,
     out: &'a Outflows,
     bills: &'a CardBills,
+    budget: &'a Budget,
     card_charge: i64,
     spending: &'a Spending,
     wants_listed: i64,
@@ -1192,11 +1282,20 @@ fn allocation_action(f: &Facts) -> Action {
         )
     } else if cash.alloc_to_move < cash.alloc_remaining {
         format!(
-            "By {}: move {} {} → {} (needs + savings). The plan is {}, but only {} is free this month",
+            "By {}: move {} {} → {} (savings and set-asides). The plan is {}, but only {} is free this month",
             short_date(alloc_date), format_inr(cash.alloc_to_move), sn, rn, format_inr(cash.alloc_remaining), format_inr(cash.alloc_to_move)
         )
     } else {
-        format!("By {}: move {} {} → {} (needs + savings)", short_date(alloc_date), format_inr(cash.alloc_to_move), sn, rn)
+        // The parts add up to the month's plan, so they are spelled out only when nothing of it has moved yet.
+        let what = if cash.alloc_to_move == f.budget.allocation_paise { allocation_parts(f.budget) } else { "the rest of savings and set-asides".into() };
+        format!("By {}: move {} {} → {} ({what})", short_date(alloc_date), format_inr(cash.alloc_to_move), sn, rn)
+    };
+    // The one payday number: this top-up and the card lines above it, together.
+    let cards = f.bills.uncovered;
+    let text = if cards > 0 && cash.alloc_to_move > 0 {
+        format!("{text}. With the card bills, {} in all", format_inr(cash.alloc_to_move + cards))
+    } else {
+        text
     };
     Action {
         text,
@@ -1211,6 +1310,17 @@ fn allocation_action(f: &Facts) -> Action {
             parts: Vec::new(),
         }),
     }
+}
+
+/// What the monthly top-up is made of, for the sentence: "savings ₹17,901 + yearly bills ₹3,758 +
+/// wants set aside ₹4,107". Parts that are zero are left out.
+fn allocation_parts(b: &Budget) -> String {
+    let parts: Vec<String> = [("savings", b.rest_savings_paise), ("yearly bills", b.reserve_needs_paise), ("wants set aside", b.wants_set_aside_paise)]
+        .into_iter()
+        .filter(|(_, v)| *v > 0)
+        .map(|(l, v)| format!("{l} {}", format_inr(v)))
+        .collect();
+    if parts.is_empty() { "savings".into() } else { parts.join(" + ") }
 }
 
 /// Ledger buttons first, then warnings, then reminders to update stale figures.
@@ -1229,6 +1339,21 @@ fn actions_of(f: &Facts, stale: &[Stale]) -> Vec<Action> {
                     format_inr(spend_bal), format_inr(leaving), short_date(f.period.payday1), format_inr(leaving - spend_bal)
                 ),
                 severity: "urgent",
+                ledger: None,
+            });
+        }
+        if f.reserve.short_paise > 0 {
+            actions.push(Action {
+                text: format!(
+                    "{rn} holds {} but {} of it is promised (bills due {} and yearly set-asides {}): it is {} short. Move {} {sn} → {rn} when you can",
+                    format_inr(f.reserve.balance_paise),
+                    format_inr(f.reserve.required_paise + f.reserve.set_aside_paise),
+                    format_inr(f.reserve.required_paise),
+                    format_inr(f.reserve.set_aside_paise),
+                    format_inr(f.reserve.short_paise),
+                    format_inr(f.reserve.short_paise),
+                ),
+                severity: "warn",
                 ledger: None,
             });
         }
@@ -1270,6 +1395,7 @@ pub fn compute(input: &PlanInput) -> Summary {
         accts: &accts,
         out: &out,
         bills: &bills,
+        budget: &budget,
         card_charge,
         spending: &spending,
         wants_listed,
@@ -1280,6 +1406,9 @@ pub fn compute(input: &PlanInput) -> Summary {
     };
     let breakdown = breakdown(&facts);
     let actions = actions_of(&facts, &stale);
+    let idle = if spending.tracked { (cash.safe_cash - spending.left_paise).max(0) } else { 0 };
+    let dates_pot = order::dates_pot(input, &period);
+    let order = order::steps(input, &period, &accts, &budget, &cash, dates_pot.as_ref());
 
     Summary {
         safe_to_spend_paise: cash.safe,
@@ -1310,6 +1439,9 @@ pub fn compute(input: &PlanInput) -> Summary {
         upcoming: upcoming_list(input, period.payday2),
         actions,
         stale,
+        order,
+        dates_pot,
+        idle_paise: idle,
     }
 }
 

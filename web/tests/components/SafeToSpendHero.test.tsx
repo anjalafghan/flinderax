@@ -18,10 +18,13 @@ const base: DashboardSummary = {
   breakdown: [],
   budget: {
     income_paise: 7_549_900,
+    partner_paise: 0,
     needs_paise: 700_000,
     spending_paise: 1_887_500,
     savings_paise: 4_962_400,
     sip_paise: 3_000_000,
+    reserve_needs_paise: 700_000,
+    wants_set_aside_paise: 0,
     rest_savings_paise: 1_962_400,
     allocation_paise: 2_662_400,
   },
@@ -37,6 +40,8 @@ const base: DashboardSummary = {
       account_name: "Kotak",
       balance_paise: 6_914_400,
       required_paise: 3_004_200,
+      set_aside_paise: 0,
+      short_paise: 0,
       free_savings_paise: 3_910_200,
       floor_paise: 0,
       below_floor: false,
@@ -56,6 +61,9 @@ const base: DashboardSummary = {
   upcoming: [],
   actions: [],
   stale: [],
+  order: [],
+  dates_pot: null,
+  idle_paise: 0,
 };
 
 const renderHero = (s: DashboardSummary) =>

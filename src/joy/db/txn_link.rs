@@ -14,7 +14,7 @@ pub struct Candidate_ {
 
 pub type TxnCandidate = Candidate_;
 
-/// The asker's own debits from two days before the date to three days after it, that no date has
+/// The asker's own debits from a month before the date (an advance, a booking) to three days after it, that no date has
 /// claimed yet, closest in day then in amount first. Only their own: the partner's bank data is theirs.
 pub async fn txn_candidates(db: &SqlitePool, user_id: &str, history_id: i64) -> sqlx::Result<Vec<TxnCandidate>> {
     sqlx::query_as(
@@ -22,7 +22,7 @@ pub async fn txn_candidates(db: &SqlitePool, user_id: &str, history_id: i64) -> 
            FROM joy_history h
            JOIN transactions t ON t.user_id = ?1 AND t.direction = 'debit'
           WHERE h.id = ?2
-            AND julianday(t.occurred_on) BETWEEN julianday(date(COALESCE(h.planned_at, h.picked_at), 'unixepoch', 'localtime')) - 2
+            AND julianday(t.occurred_on) BETWEEN julianday(date(COALESCE(h.planned_at, h.picked_at), 'unixepoch', 'localtime')) - 30
                                              AND julianday(date(COALESCE(h.planned_at, h.picked_at), 'unixepoch', 'localtime')) + 3
             AND t.txn_id NOT IN (SELECT txn_id FROM joy_history WHERE txn_id IS NOT NULL)
           ORDER BY ABS(julianday(t.occurred_on) - julianday(date(COALESCE(h.planned_at, h.picked_at), 'unixepoch', 'localtime'))),
@@ -78,7 +78,11 @@ pub async fn link_txn(db: &SqlitePool, couple: &str, user_id: &str, history_id: 
         .bind(couple)
         .execute(&mut *tx)
         .await?;
-    sqlx::query("UPDATE transactions SET category = 'dates', category_locked = 1 WHERE txn_id = ? AND user_id = ?")
+    // Date travel stays date travel: both count for Dates.
+    sqlx::query(
+        "UPDATE transactions SET category = CASE WHEN category = 'date_travel' THEN 'date_travel' ELSE 'dates' END, category_locked = 1
+          WHERE txn_id = ? AND user_id = ?",
+    )
         .bind(txn_id)
         .bind(user_id)
         .execute(&mut *tx)

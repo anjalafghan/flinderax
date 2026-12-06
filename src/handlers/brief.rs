@@ -5,7 +5,6 @@ use serde::Serialize;
 use time::{Date, Duration};
 
 use crate::{
-    alerts::is_spending,
     handlers::{
         common::{AppError, today_local},
         couple::couple_of,
@@ -44,6 +43,7 @@ pub struct KeptDate {
 pub struct Brief {
     pub as_of: Date,
     pub due_next_7_days: Vec<DueItem>,
+    /// Safe to Spend until the next payday, exactly as the dashboard shows it.
     pub safe_to_spend_this_month_paise: i64,
     pub money_allowance_this_month_paise: i64,
     pub money_spent_this_month_paise: i64,
@@ -116,7 +116,7 @@ pub async fn get(State(state): State<AppState>, Extension((user_id, _)): User) -
         let (year, month) = planner::cycle::add_months(today.year(), today.month(), 1);
         format!("{year}-{:02}-01", month as u8)
     };
-    // Use the same spending categories as the reward planner, not transfers or income.
+    // Spending against the allowance, as Safe to Spend and the reward fund count it.
     let rows: Vec<(String, i64)> = sqlx::query_as(
         "SELECT category, amount_paise FROM transactions
          WHERE user_id = ? AND direction = 'debit' AND occurred_on >= ? AND occurred_on < ?",
@@ -126,7 +126,7 @@ pub async fn get(State(state): State<AppState>, Extension((user_id, _)): User) -
     .bind(month_end)
     .fetch_all(&state.db)
     .await?;
-    let spent = rows.into_iter().filter(|(category, _)| is_spending(category)).map(|(_, amount)| amount).sum::<i64>();
+    let spent = rows.into_iter().filter(|(category, _)| planner::spend::against_allowance(category)).map(|(_, amount)| amount).sum::<i64>();
     let reward = reward_fund::compute(&state, &user_id, today).await?;
     let due = calendar(&input, today, today + Duration::days(8))
         .into_iter()
@@ -160,7 +160,8 @@ pub async fn get(State(state): State<AppState>, Extension((user_id, _)): User) -
     Ok(Json(Brief {
         as_of: today,
         due_next_7_days: due,
-        safe_to_spend_this_month_paise: summary.budget.spending_paise.saturating_sub(spent).max(0),
+        // The dashboard's own number, so the brief and the app never disagree.
+        safe_to_spend_this_month_paise: summary.safe_to_spend_paise,
         money_allowance_this_month_paise: summary.budget.spending_paise,
         money_spent_this_month_paise: spent,
         dates_budget_this_month_paise: dates_budget,

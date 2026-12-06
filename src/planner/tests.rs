@@ -77,6 +77,9 @@ fn fixture() -> PlanInput {
         allocation: AllocationState::default(),
         planned_dates: vec![],
         bank_spent: 0,
+        partner: PartnerIn::default(),
+        paid_commitments: Vec::new(),
+        dates: None,
     }
 }
 
@@ -350,6 +353,9 @@ fn ten_thousand_spent_takes_ten_thousand_off_the_remaining_allowance() {
         allocation: AllocationState::default(),
         planned_dates: vec![],
         bank_spent: 0,
+        partner: PartnerIn::default(),
+        paid_commitments: Vec::new(),
+        dates: None,
     };
     // before: no spend tracked, so the allowance (20% = ₹20,000) runs at an even pace: 27 of 31 days left
     let before = compute(&input);
@@ -816,4 +822,75 @@ fn putting_off_ahead_of_time_never_makes_it_look_less_saved() {
     assert_eq!((after.due, after.saved_paise), (date!(2027 - 01 - 10), before));
     assert_eq!(before, 146_666);
     assert_eq!(monthly_equivalent(&c, month_index(date!(2026 - 11 - 01))), 73_333, "November still saves for it");
+}
+
+/// The payday move carries what the reserve pays: savings, the monthly share of its yearly needs
+/// and of its yearly wants (a ₹24,000 subscription is ₹2,000 a month). Needs paid from the spending
+/// account stay there and leave it on their own dates.
+#[test]
+fn payday_move_is_savings_plus_what_the_reserve_pays() {
+    let mut i = fixture();
+    i.commitments = vec![
+        commitment("House", 4_000, 1, Some(HDFC), Bucket::Needs),
+        commitment("Office travel", 2_000, 1, Some(HDFC), Bucket::Needs),
+        commitment("Donation", 1_000, 1, Some(HDFC), Bucket::Wants),
+        CommitmentIn { freq: Freq::Yearly, due_month: Some(12), ..commitment("Mobile", 3_600, 1, Some(KOTAK), Bucket::Needs) },
+        CommitmentIn { freq: Freq::Yearly, due_month: Some(8), ..commitment("Claude", 24_000, 1, Some(KOTAK), Bucket::Wants) },
+        commitment("SIP", 25_000, 10, Some(HDFC), Bucket::Savings),
+    ];
+    let (b, wants_listed) = budget_of(&i);
+    assert_eq!(b.reserve_needs_paise, 30_000, "only the mobile bill's share: house and office stay in HDFC");
+    assert_eq!(b.wants_set_aside_paise, 200_000);
+    assert_eq!(wants_listed, 300_000, "the donation's share is still held back from the allowance");
+    assert_eq!(b.allocation_paise, b.rest_savings_paise + 30_000 + 200_000);
+    assert!(allocation_parts(&b).ends_with("yearly bills ₹300 + wants set aside ₹2,000"), "{}", allocation_parts(&b));
+}
+
+/// The month a yearly want falls due and the reserve pays it, the spending pot is not touched.
+#[test]
+fn a_lump_sum_from_the_reserve_leaves_safe_to_spend_alone() {
+    let mut i = fixture();
+    let claude = |due: u8| CommitmentIn { freq: Freq::Yearly, due_month: Some(due), ..commitment("Claude", 24_000, 20, Some(KOTAK), Bucket::Wants) };
+    i.commitments.push(claude(10));
+    let due_now = compute(&i).safe_to_spend_paise;
+    i.commitments.pop();
+    i.commitments.push(claude(8));
+    assert_eq!(compute(&i).safe_to_spend_paise, due_now);
+}
+
+/// A partner's monthly money joins the income on payday; the part that goes straight to an RD
+/// stays out of the spending allowance, the rest joins it.
+#[test]
+fn a_partners_share_joins_the_allowance_minus_what_goes_to_savings() {
+    let base = compute(&fixture()).budget;
+    let mut i = fixture();
+    i.incomes.push(IncomeIn { label: "Diya's share".into(), amount: 600_000, day: 30, account_id: Some(HDFC.into()) });
+    i.partner = PartnerIn { amount: 600_000, to_savings: 200_000 };
+    let b = compute(&i).budget;
+    assert_eq!(b.partner_paise, 600_000);
+    assert_eq!(b.income_paise, base.income_paise + 600_000);
+    assert_eq!(b.spending_paise, base.spending_paise + 400_000, "₹6,000 in, ₹2,000 of it to the RD");
+}
+
+/// When the reserve holds less than the bills it pays and the set-asides it keeps, it says by how much.
+#[test]
+fn a_reserve_that_holds_less_than_it_promised_is_short() {
+    let mut i = fixture();
+    i.accounts[1].balance = 1_000_000;
+    let s = compute(&i);
+    assert_eq!(s.pots.reserve.short_paise, s.pots.reserve.required_paise + s.pots.reserve.set_aside_paise - 1_000_000);
+    assert!(s.actions.iter().any(|a| a.text.contains("short")), "{:?}", s.actions.iter().map(|a| &a.text).collect::<Vec<_>>());
+    assert_eq!(compute(&fixture()).pots.reserve.short_paise, 0);
+}
+
+/// Without cards, the bank's debits alone are tracked spending: they lower what is left at once.
+#[test]
+fn without_cards_bank_debits_alone_are_tracked() {
+    let mut i = fixture();
+    i.cards.clear();
+    assert!(!compute(&i).spending.tracked, "nothing seen yet: the even pace stands");
+    i.bank_spent = 500_000;
+    let s = compute(&i).spending;
+    assert!(s.tracked);
+    assert_eq!(s.spent_paise, 500_000);
 }

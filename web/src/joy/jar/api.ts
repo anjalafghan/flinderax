@@ -205,9 +205,9 @@ export const jarApi = {
       done: done ? "1" : "0",
     }),
   /** Put a day on a date that is already kept (`ids` is the comma-separated history ids). */
-  when: (ids: string, at: string) =>
+  when: (ids: string, at: string, cost = "") =>
     post<{ label: string; ics_url: string; partner: string }>(
       `${BASE}/history/when`,
-      { ids, at },
+      { ids, at, cost: cost.trim() },
     ),
 };

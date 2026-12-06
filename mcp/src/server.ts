@@ -222,6 +222,31 @@ function registerInbox(ctx: Ctx) {
 
   tool(
     ctx,
+    "money_set_category",
+    {
+      scopes: ["money:write"],
+      write: true,
+      fallback: "Could not change that transaction's category.",
+      description:
+        "Set the category of one transaction (a txn_id from money_transactions), even one already tagged. It is the same correction as picking a category in the app: the row is locked so imports never overwrite it, and the payee is remembered for the next text or statement. remember=true also re-tags that payee's other untagged rows. Ask the person first.",
+      input: {
+        txn_id: z.string().min(1).max(80),
+        category: z.enum(CATEGORIES).exclude(["uncategorized"]),
+        remember: z.boolean().optional(),
+      },
+    },
+    async ({ txn_id, category, remember }: { txn_id: string; category: string; remember?: boolean }) => {
+      // Not keyed by its arguments: food, then dates, then food again must apply the third time.
+      const res = (await client.post("/api/ingest/transactions/update", { txn_id, category, remember: !!remember }, `mcp-category:${crypto.randomUUID()}`)) as {
+        recategorized?: number;
+      };
+      const more = res.recategorized ? ` ${res.recategorized} other untagged row(s) of that payee too.` : "";
+      return `Set ${txn_id} to ${category}.${more}`;
+    },
+  );
+
+  tool(
+    ctx,
     "money_set_transfer_purpose",
     {
       scopes: ["money:write"],
@@ -237,6 +262,28 @@ function registerInbox(ctx: Ctx) {
     async ({ txn_id, purpose }: { txn_id: string; purpose: string }) =>
       // Not keyed by its arguments: card, then savings, then card again must apply the third time.
       client.post("/api/moves/purpose", { txn_id, purpose }, `mcp-purpose:${crypto.randomUUID()}`),
+  );
+
+  tool(
+    ctx,
+    "money_can_i_spend",
+    {
+      scopes: ["money:read"],
+      fallback: "Could not check that purchase.",
+      description:
+        "Before a purchase: can the person spend this amount now (or on an EMI) without breaking the plan? Uses the same Safe to Spend and 12-month projection as the app's \"Can I afford it?\". The answer is yes, yes_from_savings, wait or no, with reasons, Safe to Spend after it, and for an EMI the monthly cost and the extra it costs. Changes nothing.",
+      input: {
+        amount_paise: z.number().int().positive(),
+        emi_months: z.number().int().min(1).max(60).optional(),
+        emi_rate_bps: z.number().int().min(0).max(6000).optional(),
+        emi_fee_paise: z.number().int().min(0).optional(),
+      },
+    },
+    async ({ amount_paise, emi_months, emi_rate_bps, emi_fee_paise }: { amount_paise: number; emi_months?: number; emi_rate_bps?: number; emi_fee_paise?: number }) => {
+      const pay = emi_months ? { mode: "emi", months: emi_months, rate_bps: emi_rate_bps ?? 0, fee_paise: emi_fee_paise ?? 0 } : { mode: "now" };
+      // A question, not a change: a fresh key each time so a later ask is answered afresh.
+      return client.post("/api/plan/afford", { amount_paise, pay }, `mcp-afford:${crypto.randomUUID()}`);
+    },
   );
 
   tool(

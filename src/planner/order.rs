@@ -1,0 +1,297 @@
+//! The month in order: where every rupee of the pay goes, step by step, and whether each step has
+//! happened yet. Save (the move to the reserve), invest (SIP, RDs), needs, wants, dates, then what is
+//! left to spend. Each step says its amount and its state, so the order is something you can check
+//! off rather than remember.
+//!
+//! Pure: the planner's own figures in, the steps out.
+
+use serde::Serialize;
+use time::Date;
+
+use super::{commitment_dates, format_inr, short_date, Accounts, Bucket, Budget, Cash, CommitmentIn, PlanInput, Period};
+
+/// One step of the month.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct Step {
+    /// `save` | `invest` | `needs` | `wants` | `dates` | `cards` | `spend`
+    pub key: &'static str,
+    pub title: &'static str,
+    pub amount_paise: i64,
+    /// `done` (it has happened), `todo` (still to do, not late), `late` (its day has passed and the
+    /// bank has not shown it), `ok` (a pot with money left), `over` (a pot spent past its budget).
+    pub status: &'static str,
+    pub detail: String,
+}
+
+/// The Dates pot this month: the shared budget, your part of it, and what is left after dates
+/// spent and planned.
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+pub struct DatesPot {
+    pub budget_paise: i64,
+    pub partner_paise: i64,
+    pub your_budget_paise: i64,
+    pub spent_paise: i64,
+    pub planned_paise: i64,
+    pub left_paise: i64,
+}
+
+pub(super) fn dates_pot(input: &PlanInput, period: &Period) -> Option<DatesPot> {
+    let d = input.dates?;
+    let planned: i64 = super::planned_before(input, period.payday1).map(|p| p.amount.max(0)).sum();
+    Some(DatesPot {
+        budget_paise: d.budget,
+        partner_paise: d.partner_covers,
+        your_budget_paise: (d.budget - d.partner_covers).max(0),
+        spent_paise: d.spent,
+        planned_paise: planned,
+        left_paise: d.budget - d.spent - planned,
+    })
+}
+
+/// The fixed payments of one bucket that leave the spending account this period, with whether each
+/// has been seen paid.
+fn from_spending<'a>(input: &'a PlanInput, accts: &Accounts, period: &Period, bucket: Bucket) -> Vec<(&'a CommitmentIn, Date, bool)> {
+    input
+        .commitments
+        .iter()
+        .filter(|c| c.bucket == bucket && !accts.paid_from_reserve(c) && c.account_id.is_some())
+        .flat_map(|c| {
+            let paid = input.paid_commitments.contains(&c.id);
+            commitment_dates(c, period.start, period.payday1).into_iter().map(move |d| (c, d, paid))
+        })
+        .collect()
+}
+
+fn bills_step(key: &'static str, title: &'static str, rows: &[(&CommitmentIn, Date, bool)], today: Date, extra: Option<String>) -> Option<Step> {
+    if rows.is_empty() && extra.is_none() {
+        return None;
+    }
+    let amount = rows.iter().map(|(c, _, _)| c.amount).sum();
+    let status = if rows.iter().all(|(_, _, paid)| *paid) {
+        "done"
+    } else if rows.iter().any(|(_, d, paid)| !paid && *d < today) {
+        "late"
+    } else {
+        "todo"
+    };
+    let mut parts: Vec<String> = rows
+        .iter()
+        .map(|(c, d, paid)| if *paid { format!("{} {} paid", c.label, format_inr(c.amount)) } else { format!("{} {} due {}", c.label, format_inr(c.amount), short_date(*d)) })
+        .collect();
+    parts.extend(extra);
+    Some(Step { key, title, amount_paise: amount, status: if rows.is_empty() { "done" } else { status }, detail: parts.join(" · ") })
+}
+
+/// The card bills: what the cards owe (the bill due and the one building up), what is already in
+/// the reserve for them, and what to move. Card spends lower Safe to Spend the day the bank's SMS
+/// arrives; this step is the other half, moving that money to where the bill is paid from.
+fn cards_step(input: &PlanInput, accts: &Accounts) -> Option<Step> {
+    if !accts.have_reserve() || input.cards.is_empty() {
+        return None;
+    }
+    let owed: i64 = input.cards.iter().map(|c| c.due_now.max(0) + c.next_bill_est.max(0)).sum();
+    let covered: i64 = input
+        .cards
+        .iter()
+        .map(|c| c.due_covered.clamp(0, c.due_now.max(0)) + c.next_covered.clamp(0, c.next_bill_est.max(0)))
+        .sum();
+    let to_move = (owed - covered).max(0);
+    let late = input.cards.iter().any(|c| c.due_now > c.due_covered && c.due_date.is_some_and(|d| d <= input.today));
+    let rn = accts.reserve.first().map_or("the reserve", |a| a.name.as_str());
+    let spent: i64 = input.cards.iter().filter_map(|c| c.spent_this_period).sum();
+    let spent_note = if spent > 0 { format!(" ({} spent on them this pay period)", format_inr(spent)) } else { String::new() };
+    Some(Step {
+        key: "cards",
+        title: "Card bills",
+        amount_paise: owed,
+        status: if to_move == 0 { "done" } else if late { "late" } else { "todo" },
+        detail: if to_move == 0 {
+            format!("{} owed on the cards{spent_note}, all of it already in {rn}", format_inr(owed))
+        } else {
+            format!("{} owed on the cards{spent_note}; {} already in {rn}, move {} more", format_inr(owed), format_inr(covered), format_inr(to_move))
+        },
+    })
+}
+
+pub(super) fn steps(input: &PlanInput, period: &Period, accts: &Accounts, budget: &Budget, cash: &Cash, pot: Option<&DatesPot>) -> Vec<Step> {
+    let today = input.today;
+    let mut out = Vec::new();
+
+    if accts.have_reserve() && budget.allocation_paise > 0 {
+        let moved = input.allocation.moved + input.allocation.skipped;
+        let left = (budget.allocation_paise - moved).max(0);
+        let rn = accts.reserve.first().map_or("the reserve", |a| a.name.as_str());
+        out.push(Step {
+            key: "save",
+            title: "Save",
+            amount_paise: budget.allocation_paise,
+            status: if left > 0 {
+                "todo"
+            } else if input.allocation.skipped > 0 {
+                "late"
+            } else {
+                "done"
+            },
+            detail: if left == 0 && input.allocation.skipped > 0 {
+                format!(
+                    "{} moved to {rn}, {} skipped: Joy plans to make it up over the next months",
+                    format_inr(input.allocation.moved),
+                    format_inr(input.allocation.skipped)
+                )
+            } else if left == 0 {
+                format!("Moved to {rn}: {}", super::allocation_parts(budget))
+            } else {
+                format!("{} still to move to {rn} ({})", format_inr(left), super::allocation_parts(budget))
+            },
+        });
+    }
+    out.extend(bills_step("invest", "Invest", &from_spending(input, accts, period, Bucket::Savings), today, None));
+    out.extend(bills_step("needs", "Needs", &from_spending(input, accts, period, Bucket::Needs), today, None));
+    let set_aside = (budget.wants_set_aside_paise > 0).then(|| format!("{} set aside for yearly wants with the move", format_inr(budget.wants_set_aside_paise)));
+    out.extend(bills_step("wants", "Wants", &from_spending(input, accts, period, Bucket::Wants), today, set_aside));
+    if let Some(p) = pot {
+        out.push(Step {
+            key: "dates",
+            title: "Dates",
+            amount_paise: p.budget_paise,
+            status: if p.left_paise >= 0 { "ok" } else { "over" },
+            detail: if p.left_paise >= 0 {
+                format!("{} left of {} ({} spent, {} planned)", format_inr(p.left_paise), format_inr(p.budget_paise), format_inr(p.spent_paise), format_inr(p.planned_paise))
+            } else {
+                format!("{} over {} ({} spent, {} planned)", format_inr(-p.left_paise), format_inr(p.budget_paise), format_inr(p.spent_paise), format_inr(p.planned_paise))
+            },
+        });
+    }
+    out.extend(cards_step(input, accts));
+    out.push(Step {
+        key: "spend",
+        title: "Spend",
+        amount_paise: cash.safe,
+        status: if cash.safe > 0 { "ok" } else { "over" },
+        detail: format!("Safe to spend until {}", short_date(period.payday1)),
+    });
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::planner::*;
+    use time::macros::date;
+
+    fn bill(id: &str, label: &str, rupees: i64, day: u8, account: &str, bucket: Bucket) -> CommitmentIn {
+        CommitmentIn {
+            id: id.into(),
+            waiting_from: None,
+            label: label.into(),
+            amount: rupees * 100,
+            day,
+            account_id: Some(account.into()),
+            active: true,
+            bucket,
+            freq: Freq::Monthly,
+            due_month: None,
+            to_account_id: None,
+            start_month: None,
+            end_month: None,
+        }
+    }
+
+    fn input() -> PlanInput {
+        let today = date!(2026 - 12 - 06);
+        PlanInput {
+            today,
+            accounts: vec![
+                AccountIn { id: "hdfc".into(), name: "HDFC".into(), balance: 4_509_922, locked: false, role: Role::Spending, updated: Some(today) },
+                AccountIn { id: "kotak".into(), name: "Kotak".into(), balance: 5_478_409, locked: false, role: Role::Reserve, updated: Some(today) },
+            ],
+            incomes: vec![IncomeIn { label: "Salary".into(), amount: 7_485_900, day: 30, account_id: Some("hdfc".into()) }],
+            commitments: vec![
+                bill("house", "house", 4_000, 1, "hdfc", Bucket::Needs),
+                bill("sip", "SIP", 25_000, 10, "hdfc", Bucket::Savings),
+                bill("don", "donation", 1_000, 1, "hdfc", Bucket::Wants),
+            ],
+            cards: vec![],
+            settings: SettingsIn { spending: Some(2_220_000), spending_bps: None, allocation_day: 1, savings_floor: None, recovery_months: 3 },
+            allocation: AllocationState::default(),
+            planned_dates: vec![PlannedDateIn { date: date!(2026 - 12 - 12), label: "Weekend".into(), amount: 700_000 }],
+            bank_spent: 0,
+            partner: PartnerIn::default(),
+            paid_commitments: vec!["house".into()],
+            dates: Some(DatesIn { budget: 1_800_000, partner_covers: 600_000, spent: 63_000 }),
+        }
+    }
+
+    #[test]
+    fn the_month_reads_in_order_with_what_has_happened() {
+        let s = compute(&input());
+        let keys: Vec<&str> = s.order.iter().map(|st| st.key).collect();
+        assert_eq!(keys, ["save", "invest", "needs", "wants", "dates", "spend"]);
+        let by = |k: &str| s.order.iter().find(|st| st.key == k).unwrap();
+        assert_eq!(by("needs").status, "done", "{}", by("needs").detail);
+        assert_eq!(by("invest").status, "todo", "the SIP is due on the 10th: {}", by("invest").detail);
+        assert_eq!(by("wants").status, "late", "the donation was due on the 1st and was not seen: {}", by("wants").detail);
+        assert_eq!(by("dates").status, "ok");
+        assert!(by("dates").detail.starts_with("₹10,370 left of ₹18,000"), "{}", by("dates").detail);
+        let pot = s.dates_pot.expect("a dates pot");
+        assert_eq!((pot.your_budget_paise, pot.planned_paise, pot.left_paise), (1_200_000, 700_000, 1_037_000));
+    }
+
+    #[test]
+    fn a_skipped_move_is_not_called_moved() {
+        let mut i = input();
+        let plan = compute(&i).budget.allocation_paise;
+        i.allocation = AllocationState { moved: 0, skipped: plan };
+        let s = compute(&i);
+        let save = s.order.iter().find(|st| st.key == "save").unwrap();
+        assert_eq!(save.status, "late");
+        assert!(save.detail.contains("skipped") && !save.detail.starts_with("Moved"), "{}", save.detail);
+    }
+
+    fn card(due_now: i64, due_covered: i64, next: i64, next_covered: i64) -> CardIn {
+        CardIn {
+            card_id: "c".into(),
+            name: "7420".into(),
+            due_now,
+            due_date: Some(date!(2026 - 12 - 20)),
+            next_bill_est: next,
+            next_due_date: Some(date!(2027 - 01 - 20)),
+            last_updated: Some(date!(2026 - 12 - 06)),
+            pay_from: Some("kotak".into()),
+            due_covered,
+            next_covered,
+            spent_this_period: Some(next),
+            tracked_since: Some(date!(2026 - 11 - 30)),
+        }
+    }
+
+    #[test]
+    fn card_bills_say_what_is_owed_what_is_in_the_reserve_and_what_to_move() {
+        let mut i = input();
+        i.cards = vec![card(300_000, 300_000, 250_000, 100_000)];
+        let s = compute(&i);
+        let keys: Vec<&str> = s.order.iter().map(|st| st.key).collect();
+        assert_eq!(keys, ["save", "invest", "needs", "wants", "dates", "cards", "spend"]);
+        let c = s.order.iter().find(|st| st.key == "cards").unwrap();
+        assert_eq!((c.amount_paise, c.status), (550_000, "todo"));
+        assert!(c.detail.ends_with("₹4,000 already in Kotak, move ₹1,500 more"), "{}", c.detail);
+
+        i.cards = vec![card(300_000, 300_000, 250_000, 400_000)];
+        let s = compute(&i);
+        let c = s.order.iter().find(|st| st.key == "cards").unwrap();
+        assert_eq!(c.status, "done", "a move bigger than the bill counts once: {}", c.detail);
+
+        i.cards = vec![card(300_000, 0, 0, 0)];
+        i.today = date!(2026 - 12 - 21);
+        let s = compute(&i);
+        assert_eq!(s.order.iter().find(|st| st.key == "cards").unwrap().status, "late");
+    }
+
+    #[test]
+    fn without_dates_or_a_reserve_those_steps_are_left_out() {
+        let mut i = input();
+        i.dates = None;
+        i.accounts.retain(|a| a.role != Role::Reserve);
+        let keys: Vec<&str> = compute(&i).order.iter().map(|st| st.key).collect();
+        assert_eq!(keys, ["invest", "needs", "wants", "spend"]);
+    }
+}

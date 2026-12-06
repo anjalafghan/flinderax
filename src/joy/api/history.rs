@@ -569,6 +569,19 @@ pub struct WhenBody {
     /// From `<input type="datetime-local">`: "2026-10-18T19:00", or empty to clear.
     #[serde(default, deserialize_with = "flex")]
     at: String,
+    /// What this date is expected to cost, in rupees ("7000"); blank keeps the estimate it has.
+    /// Safe to Spend holds it until the day.
+    #[serde(default, deserialize_with = "flex")]
+    cost: String,
+}
+
+/// A cost typed for a planned date: blank is `None`, anything else must be an amount.
+pub(super) fn planned_cost(ctx: &Ctx, raw: &str) -> Result<Option<i64>, AppError> {
+    let raw = raw.trim().trim_start_matches(ctx.currency.as_str()).trim();
+    if raw.is_empty() {
+        return Ok(None);
+    }
+    crate::validate::paise_from_text(raw).map(Some).map_err(|e| unprocessable(&e))
 }
 
 /// `POST /history/when`
@@ -586,12 +599,20 @@ pub async fn when(State(s): State<AppState>, Extension((user_id, _)): User, Json
     if !f.at.trim().is_empty() && local.is_none() {
         return Err(unprocessable("That date and time didn't look right."));
     }
+    let cost = planned_cost(&j.ctx, &f.cost)?;
     // Moved to another day: an office Saturday or a day off was about the old date.
     let old_day = rows[0].planned_local.as_deref().and_then(|l| l.get(..10));
     if old_day != local.as_deref().and_then(|l| l.get(..10)) {
         db::set_day_kind(db, couple, &ids, "").await?;
     }
     db::set_planned(db, couple, &ids, local.as_deref()).await?;
+    // A pair is one outing: its cost sits on the first slip, so it is held once.
+    if let Some(c) = cost {
+        db::set_planned_cost(db, couple, first, c).await?;
+        for id in &ids[1..] {
+            db::set_planned_cost(db, couple, *id, 0).await?;
+        }
+    }
     let planned_local = db::history_row(db, couple, first).await?.and_then(|r| r.planned_local);
     let planned = planned_local.is_some();
     Ok(Json(PlannedView {

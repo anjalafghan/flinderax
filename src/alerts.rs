@@ -45,6 +45,7 @@ pub struct Alert {
 pub const CATEGORIES: &[&str] = &[
     "food", "groceries", "shopping", "transport", "fuel", "bills", "entertainment", "health", "travel", "rent",
     "emi", "cash", "dates", "people", "transfer", "income", "investments", "fees", "refund", "other", "uncategorized",
+    "donation", "gifts", "subscriptions", "personal_care", "household", "education", "date_travel",
 ];
 
 /// Categories that are not spending.

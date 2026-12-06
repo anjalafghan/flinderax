@@ -437,8 +437,9 @@ export const unvetoSlip = (id: number) =>
 export const clearVetoes = () => post<Go>("/api/dates/slips/vetoes/clear");
 export const restoreAllSlips = () => post<Go>("/api/dates/slips/restore-all");
 export const clearPutbacks = () => post<Go>("/api/dates/putbacks/clear");
-export const planSlip = (id: number, at: string) =>
-  post<SlipPlanned>(`/api/dates/slips/${id}/plan`, { at });
+/** `cost`: what this one date should cost, in rupees; blank keeps the slip's estimate. */
+export const planSlip = (id: number, at: string, cost = "") =>
+  post<SlipPlanned>(`/api/dates/slips/${id}/plan`, { at, cost: cost.trim() });
 
 // ---- jar (the page here only needs tonight's "meet in the middle" part) ----
 export const getJarMiddle = () => get<{ middle: MiddleView }>("/api/dates/jar");
@@ -457,8 +458,8 @@ export const getEnvelope = (token: string) =>
 
 // ---- money ----
 export const getSummary = () => get<JoySummary>("/api/joy/summary");
-export const setPartnerShare = (partner_paise: number) =>
-  post<{ status: boolean }>("/api/joy/partner", { partner_paise });
+export const setPartnerShare = (partner_paise: number, to_savings_paise?: number) =>
+  post<{ status: boolean }>("/api/joy/partner", { partner_paise, to_savings_paise });
 export const resetPartnerShare = () =>
   post<{ status: boolean }>("/api/joy/partner/reset");
 export const getSettle = () => get<SettleOut>("/api/joy/settle");

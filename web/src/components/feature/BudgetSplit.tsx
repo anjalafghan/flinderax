@@ -107,7 +107,12 @@ export function BudgetSplit({
           amount={budget.savings_paise}
           income={budget.income_paise}
           className="bg-mint"
-          sub={`SIP ${formatINR(budget.sip_paise)} + ${formatINR(budget.rest_savings_paise)} to the reserve`}
+          sub={
+            `SIP ${formatINR(budget.sip_paise)} + ${formatINR(budget.rest_savings_paise)} to the reserve` +
+            (budget.wants_set_aside_paise > 0
+              ? `, plus ${formatINR(budget.wants_set_aside_paise)} of the spending set aside there for yearly wants`
+              : "")
+          }
         />
       </ul>
     </section>

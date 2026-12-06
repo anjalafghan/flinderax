@@ -10,6 +10,7 @@ import type {
   Commitment,
   PutOff,
   DashboardSummary,
+  Surplus,
   Emi,
   Income,
   NewAccount,
@@ -136,6 +137,7 @@ export const getDashboardHistory = (months = 12) =>
 
 export const dashboardApi = {
   summary: () => data(api.get<DashboardSummary>("/api/dashboard/summary")),
+  surplus: () => data(api.get<Surplus>("/api/plan/surplus")),
   history: getDashboardHistory,
 };
 

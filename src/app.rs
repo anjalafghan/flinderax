@@ -252,6 +252,10 @@ fn required_scopes(path: &str, method: &axum::http::Method) -> Option<&'static [
     if under("/api/analyses") {
         return Some(if is_read { MONEY_READ } else { ANALYSIS_WRITE });
     }
+    // "Can I afford it?" is a POST only to carry its question: it changes nothing.
+    if path == "/api/plan/afford" {
+        return Some(MONEY_READ);
+    }
     if ["/api/card", "/api/account", "/api/plan", "/api/dashboard", "/api/moves", "/api/ingest", "/api/bills", "/api/year", "/api/decisions", "/api/checkin", "/api/goals", "/api/review", "/api/rewards"]
         .into_iter().any(under)
     {
@@ -477,6 +481,8 @@ mod api_token_scope_tests {
         assert_eq!(required_scopes("/api/analyses", &Method::POST), Some(&["analysis:write"][..]));
         assert_eq!(required_scopes("/api/coming-up/", &Method::GET), Some(&["dates:read"][..]));
         assert_eq!(required_scopes("/api/brief", &Method::GET), Some(&["money:read", "dates:read"][..]));
+        assert_eq!(required_scopes("/api/plan/afford", &Method::POST), Some(&["money:read"][..]));
+        assert_eq!(required_scopes("/api/plan/whatif", &Method::POST), Some(&["money:write"][..]));
         assert_eq!(required_scopes("/api/export", &Method::GET), Some(&["money:read", "dates:read"][..]));
         assert_eq!(required_scopes("/api/tokens", &Method::GET), None);
         assert_eq!(required_scopes("/api/import/", &Method::POST), None);

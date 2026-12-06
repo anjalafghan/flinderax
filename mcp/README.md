@@ -17,10 +17,10 @@ its scopes cover; the server checks the same scopes per path (`required_scopes` 
 - Both scopes: `get_brief`, `pace_status`, `money_export_all` (the full export).
 - `money_*`: summary, insights, analytics, forecast, commitments, income, bills, year outflows, goals, cards,
   transactions, uncategorized payees, month review, check-in, `money_reconcile` (which bank balances moved by money joy
-  never recorded), `money_unrecognized`; `rewards_fund`, `rewards_list`, `analyses_list`.
+  never recorded), `money_unrecognized`, `money_can_i_spend` (POSTs `/api/plan/afford`, which needs only money:read), `money_surplus`; `rewards_fund`, `rewards_list`, `analyses_list`.
 - `dates_*`: coming up, jar, slips, packs, kept, regulars, year, month, summary, settle, near, custom; `preview_draw`,
   `pending_did_it_happen`.
-- Writes: `save_analysis` (analysis:write), `money_add_transaction`, `money_parse_text`, `money_categorize_payee`
+- Writes: `save_analysis` (analysis:write), `money_add_transaction`, `money_parse_text`, `money_categorize_payee`, `money_set_category`
   (money:write), `money_dismiss_unrecognized` (inbox:write), `dates_dress_custom` (dates:write).
 - Prompts: `analyse_money`, `sort_inbox`, `plan_outing`, `dress_custom_dates`.
 
@@ -43,6 +43,8 @@ Texts the regexes miss wait 30 days in the inbox. Claude becomes the fallback pa
 - `money_uncategorized_payees` lists payees with untagged debits, biggest first, with joy's suggestion where it has one.
 - `money_categorize_payee` gives one payee's untagged rows a category (`remember: true` also saves a rule for future
   imports). It calls `POST /api/ingest/payees/categorize`, which fills blanks only.
+- `money_set_category` re-tags one transaction, even a tagged one, through `POST /api/ingest/transactions/update`
+  (the app's own correction: it locks the row and remembers the payee). `money_transactions` takes a `month`.
 
 ## Planning a day out
 

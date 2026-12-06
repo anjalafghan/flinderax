@@ -1013,6 +1013,18 @@ pub async fn set_planned(db: &SqlitePool, couple: &str, ids: &[i64], local: Opti
     Ok(())
 }
 
+/// What this one date is expected to cost, typed when it is planned. The slip's own estimate is
+/// left alone: one weekend away costs more than the slip's usual evening.
+pub async fn set_planned_cost(db: &SqlitePool, couple: &str, id: i64, cost: i64) -> sqlx::Result<()> {
+    sqlx::query("UPDATE joy_history SET est_cost = ? WHERE id = ? AND couple_id = ? AND outcome = 'did_it'")
+        .bind(cost.max(0))
+        .bind(id)
+        .bind(couple)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
 /// Remove a kept date. The slip stays in the jar; its "done" count and last-done
 /// time are recalculated from what's left, so the picker's weighting stays right.
 /// Its two lines go with it, and anything the savings jar paid goes back in.

@@ -105,6 +105,9 @@ fn busy(today: Date) -> PlanInput {
             PlannedDateIn { date: date!(2026 - 12 - 25), label: "Far away".into(), amount: 900_000 },
         ],
         bank_spent: 0,
+        partner: PartnerIn::default(),
+        paid_commitments: Vec::new(),
+        dates: None,
     }
 }
 

@@ -31,11 +31,11 @@
             "from_account_id": "hdfc",
             "key": "2026-09-30",
             "kind": "allocation",
-            "skippable_paise": 4800000,
+            "skippable_paise": 4700000,
             "to_account_id": "kotak"
           },
           "severity": "urgent",
-          "text": "Savings top-up of ₹48,000 HDFC → KOTAK is due by 2 Oct, but nothing is free in HDFC. Skip it this month, or move money in first"
+          "text": "Savings top-up of ₹47,000 HDFC → KOTAK is due by 2 Oct, but nothing is free in HDFC. Skip it this month, or move money in first"
         },
         {
           "ledger": null,
@@ -76,7 +76,7 @@
         {
           "amount_paise": 0,
           "label": "Savings top-up you can't fund this month",
-          "note": "₹48,000 of the plan; see \"Paying it back\"",
+          "note": "₹47,000 of the plan; see \"Paying it back\"",
           "total": false
         },
         {
@@ -87,15 +87,20 @@
         }
       ],
       "budget": {
-        "allocation_paise": 7800000,
+        "allocation_paise": 7700000,
         "income_paise": 13500000,
         "needs_paise": 2800000,
+        "partner_paise": 0,
+        "reserve_needs_paise": 2700000,
         "rest_savings_paise": 5000000,
         "savings_paise": 8000000,
         "sip_paise": 3000000,
-        "spending_paise": 2700000
+        "spending_paise": 2700000,
+        "wants_set_aside_paise": 0
       },
+      "dates_pot": null,
       "days_left": 25,
+      "idle_paise": 0,
       "next_income": {
         "arrives": "2026-10-30",
         "label": "November money"
@@ -107,6 +112,50 @@
         "label": "November money",
         "left_paise": 7300000
       },
+      "order": [
+        {
+          "amount_paise": 7700000,
+          "detail": "₹47,000 still to move to KOTAK (savings ₹50,000 + yearly bills ₹27,000)",
+          "key": "save",
+          "status": "todo",
+          "title": "Save"
+        },
+        {
+          "amount_paise": 3000000,
+          "detail": "SIP ₹30,000 due 7 Oct",
+          "key": "invest",
+          "status": "todo",
+          "title": "Invest"
+        },
+        {
+          "amount_paise": 100000,
+          "detail": "Donation ₹1,000 due 28 Oct",
+          "key": "needs",
+          "status": "todo",
+          "title": "Needs"
+        },
+        {
+          "amount_paise": 411900,
+          "detail": "Spotify ₹119 due 14 Oct · Perfume ₹4,000 due 18 Oct",
+          "key": "wants",
+          "status": "todo",
+          "title": "Wants"
+        },
+        {
+          "amount_paise": 4604200,
+          "detail": "₹46,042 owed on the cards (₹11,500 spent on them this pay period); ₹10,975 already in KOTAK, move ₹35,067 more",
+          "key": "cards",
+          "status": "todo",
+          "title": "Card bills"
+        },
+        {
+          "amount_paise": 0,
+          "detail": "Safe to spend until 30 Oct",
+          "key": "spend",
+          "status": "over",
+          "title": "Spend"
+        }
+      ],
       "per_week_paise": 0,
       "period_label": "October money",
       "period_start": "2026-09-30",
@@ -121,7 +170,9 @@
           "below_floor": true,
           "floor_paise": 8000000,
           "free_savings_paise": 2195800,
-          "required_paise": 7304200
+          "required_paise": 7304200,
+          "set_aside_paise": 0,
+          "short_paise": 0
         },
         "spending": {
           "account_name": "HDFC",
@@ -133,8 +184,8 @@
       },
       "recovery": {
         "months": 3,
-        "owed_paise": 7516901,
-        "per_month_paise": 2505634
+        "owed_paise": 7416901,
+        "per_month_paise": 2472301
       },
       "safe_to_spend_paise": 0,
       "short_by_paise": 2716901,
@@ -250,11 +301,11 @@
             "from_account_id": "hdfc",
             "key": "2026-10-05",
             "kind": "allocation",
-            "skippable_paise": 4800000,
+            "skippable_paise": 4700000,
             "to_account_id": "kotak"
           },
           "severity": "urgent",
-          "text": "Savings top-up of ₹48,000 HDFC → KOTAK is due by 2 Nov, but nothing is free in HDFC. Skip it this month, or move money in first"
+          "text": "Savings top-up of ₹47,000 HDFC → KOTAK is due by 2 Nov, but nothing is free in HDFC. Skip it this month, or move money in first"
         },
         {
           "ledger": null,
@@ -294,7 +345,7 @@
         {
           "amount_paise": 0,
           "label": "Savings top-up you can't fund this month",
-          "note": "₹48,000 of the plan; see \"Paying it back\"",
+          "note": "₹47,000 of the plan; see \"Paying it back\"",
           "total": false
         },
         {
@@ -305,15 +356,20 @@
         }
       ],
       "budget": {
-        "allocation_paise": 7800000,
+        "allocation_paise": 7700000,
         "income_paise": 13500000,
         "needs_paise": 2800000,
+        "partner_paise": 0,
+        "reserve_needs_paise": 2700000,
         "rest_savings_paise": 5000000,
         "savings_paise": 8000000,
         "sip_paise": 3000000,
-        "spending_paise": 2700000
+        "spending_paise": 2700000,
+        "wants_set_aside_paise": 0
       },
+      "dates_pot": null,
       "days_left": 6,
+      "idle_paise": 0,
       "next_income": {
         "arrives": "2026-11-05",
         "label": "November money"
@@ -325,6 +381,50 @@
         "label": "November money",
         "left_paise": 288100
       },
+      "order": [
+        {
+          "amount_paise": 7700000,
+          "detail": "₹47,000 still to move to KOTAK (savings ₹50,000 + yearly bills ₹27,000)",
+          "key": "save",
+          "status": "todo",
+          "title": "Save"
+        },
+        {
+          "amount_paise": 3000000,
+          "detail": "SIP ₹30,000 due 7 Oct",
+          "key": "invest",
+          "status": "late",
+          "title": "Invest"
+        },
+        {
+          "amount_paise": 100000,
+          "detail": "Donation ₹1,000 due 28 Oct",
+          "key": "needs",
+          "status": "late",
+          "title": "Needs"
+        },
+        {
+          "amount_paise": 411900,
+          "detail": "Spotify ₹119 due 14 Oct · Perfume ₹4,000 due 18 Oct",
+          "key": "wants",
+          "status": "late",
+          "title": "Wants"
+        },
+        {
+          "amount_paise": 4604200,
+          "detail": "₹46,042 owed on the cards (₹11,500 spent on them this pay period); ₹10,975 already in KOTAK, move ₹35,067 more",
+          "key": "cards",
+          "status": "late",
+          "title": "Card bills"
+        },
+        {
+          "amount_paise": 794999,
+          "detail": "Safe to spend until 5 Nov",
+          "key": "spend",
+          "status": "ok",
+          "title": "Spend"
+        }
+      ],
       "per_week_paise": 794999,
       "period_label": "October money",
       "period_start": "2026-10-05",
@@ -339,7 +439,9 @@
           "below_floor": true,
           "floor_paise": 8000000,
           "free_savings_paise": 2695800,
-          "required_paise": 6804200
+          "required_paise": 6804200,
+          "set_aside_paise": 0,
+          "short_paise": 0
         },
         "spending": {
           "account_name": "HDFC",
@@ -351,8 +453,8 @@
       },
       "recovery": {
         "months": 3,
-        "owed_paise": 4800000,
-        "per_month_paise": 1600000
+        "owed_paise": 4700000,
+        "per_month_paise": 1566667
       },
       "safe_to_spend_paise": 794999,
       "short_by_paise": 0,
@@ -460,11 +562,11 @@
             "from_account_id": "hdfc",
             "key": "2026-09-30",
             "kind": "allocation",
-            "skippable_paise": 4723101,
+            "skippable_paise": 4623101,
             "to_account_id": "kotak"
           },
           "severity": "urgent",
-          "text": "By 2 Oct: move ₹768.99 HDFC → KOTAK (needs + savings). The plan is ₹48,000, but only ₹768.99 is free this month"
+          "text": "By 2 Oct: move ₹768.99 HDFC → KOTAK (savings and set-asides). The plan is ₹47,000, but only ₹768.99 is free this month. With the card bills, ₹35,835.99 in all"
         },
         {
           "ledger": null,
@@ -510,7 +612,7 @@
         {
           "amount_paise": 0,
           "label": "Savings top-up you can't fund this month",
-          "note": "₹47,231.01 of the plan; see \"Paying it back\"",
+          "note": "₹46,231.01 of the plan; see \"Paying it back\"",
           "total": false
         },
         {
@@ -521,15 +623,20 @@
         }
       ],
       "budget": {
-        "allocation_paise": 7800000,
+        "allocation_paise": 7700000,
         "income_paise": 13500000,
         "needs_paise": 2800000,
+        "partner_paise": 0,
+        "reserve_needs_paise": 2700000,
         "rest_savings_paise": 5000000,
         "savings_paise": 8000000,
         "sip_paise": 3000000,
-        "spending_paise": 2700000
+        "spending_paise": 2700000,
+        "wants_set_aside_paise": 0
       },
+      "dates_pot": null,
       "days_left": 1,
+      "idle_paise": 0,
       "next_income": {
         "arrives": "2026-10-30",
         "label": "November money"
@@ -541,6 +648,50 @@
         "label": "November money",
         "left_paise": 7300000
       },
+      "order": [
+        {
+          "amount_paise": 7700000,
+          "detail": "₹47,000 still to move to KOTAK (savings ₹50,000 + yearly bills ₹27,000)",
+          "key": "save",
+          "status": "todo",
+          "title": "Save"
+        },
+        {
+          "amount_paise": 3000000,
+          "detail": "SIP ₹30,000 due 7 Oct",
+          "key": "invest",
+          "status": "late",
+          "title": "Invest"
+        },
+        {
+          "amount_paise": 100000,
+          "detail": "Donation ₹1,000 due 28 Oct",
+          "key": "needs",
+          "status": "late",
+          "title": "Needs"
+        },
+        {
+          "amount_paise": 411900,
+          "detail": "Spotify ₹119 due 14 Oct · Perfume ₹4,000 due 18 Oct",
+          "key": "wants",
+          "status": "late",
+          "title": "Wants"
+        },
+        {
+          "amount_paise": 4604200,
+          "detail": "₹46,042 owed on the cards (₹11,500 spent on them this pay period); ₹10,975 already in KOTAK, move ₹35,067 more",
+          "key": "cards",
+          "status": "late",
+          "title": "Card bills"
+        },
+        {
+          "amount_paise": 718100,
+          "detail": "Safe to spend until 30 Oct",
+          "key": "spend",
+          "status": "ok",
+          "title": "Spend"
+        }
+      ],
       "per_week_paise": 718100,
       "period_label": "October money",
       "period_start": "2026-09-30",
@@ -555,7 +706,9 @@
           "below_floor": true,
           "floor_paise": 8000000,
           "free_savings_paise": 4895800,
-          "required_paise": 4604200
+          "required_paise": 4604200,
+          "set_aside_paise": 0,
+          "short_paise": 0
         },
         "spending": {
           "account_name": "HDFC",
@@ -567,8 +720,8 @@
       },
       "recovery": {
         "months": 3,
-        "owed_paise": 4723101,
-        "per_month_paise": 1574367
+        "owed_paise": 4623101,
+        "per_month_paise": 1541034
       },
       "safe_to_spend_paise": 718100,
       "short_by_paise": 0,
@@ -640,16 +793,16 @@
             "from_account_id": "hdfc",
             "key": "2026-12-05",
             "kind": "allocation",
-            "skippable_paise": 4800000,
+            "skippable_paise": 4400000,
             "to_account_id": "kotak"
           },
           "severity": "urgent",
-          "text": "Savings top-up of ₹48,000 HDFC → KOTAK is due by 2 Jan, but nothing is free in HDFC. Skip it this month, or move money in first"
+          "text": "Savings top-up of ₹44,000 HDFC → KOTAK is due by 2 Jan, but nothing is free in HDFC. Skip it this month, or move money in first"
         },
         {
           "ledger": null,
           "severity": "warn",
-          "text": "KOTAK free savings are ₹26,958, below your ₹80,000 floor"
+          "text": "KOTAK free savings are ₹22,958, below your ₹80,000 floor"
         },
         {
           "ledger": null,
@@ -684,7 +837,7 @@
         {
           "amount_paise": 0,
           "label": "Savings top-up you can't fund this month",
-          "note": "₹48,000 of the plan; see \"Paying it back\"",
+          "note": "₹44,000 of the plan; see \"Paying it back\"",
           "total": false
         },
         {
@@ -695,15 +848,20 @@
         }
       ],
       "budget": {
-        "allocation_paise": 7800000,
+        "allocation_paise": 7400000,
         "income_paise": 13500000,
         "needs_paise": 3100000,
+        "partner_paise": 0,
+        "reserve_needs_paise": 2700000,
         "rest_savings_paise": 4700000,
         "savings_paise": 7700000,
         "sip_paise": 3000000,
-        "spending_paise": 2700000
+        "spending_paise": 2700000,
+        "wants_set_aside_paise": 0
       },
+      "dates_pot": null,
       "days_left": 5,
+      "idle_paise": 0,
       "next_income": {
         "arrives": "2027-01-05",
         "label": "January money"
@@ -715,6 +873,50 @@
         "label": "January money",
         "left_paise": 288100
       },
+      "order": [
+        {
+          "amount_paise": 7400000,
+          "detail": "₹44,000 still to move to KOTAK (savings ₹47,000 + yearly bills ₹27,000)",
+          "key": "save",
+          "status": "todo",
+          "title": "Save"
+        },
+        {
+          "amount_paise": 3000000,
+          "detail": "SIP ₹30,000 due 7 Dec",
+          "key": "invest",
+          "status": "late",
+          "title": "Invest"
+        },
+        {
+          "amount_paise": 400000,
+          "detail": "Donation ₹1,000 due 28 Dec · Course ₹3,000 due 22 Dec",
+          "key": "needs",
+          "status": "late",
+          "title": "Needs"
+        },
+        {
+          "amount_paise": 11900,
+          "detail": "Spotify ₹119 due 14 Dec",
+          "key": "wants",
+          "status": "late",
+          "title": "Wants"
+        },
+        {
+          "amount_paise": 4604200,
+          "detail": "₹46,042 owed on the cards (₹11,500 spent on them this pay period); ₹10,975 already in KOTAK, move ₹35,067 more",
+          "key": "cards",
+          "status": "late",
+          "title": "Card bills"
+        },
+        {
+          "amount_paise": 794999,
+          "detail": "Safe to spend until 5 Jan",
+          "key": "spend",
+          "status": "ok",
+          "title": "Spend"
+        }
+      ],
       "per_week_paise": 794999,
       "period_label": "December money",
       "period_start": "2026-12-05",
@@ -728,8 +930,10 @@
           "balance_paise": 9500000,
           "below_floor": true,
           "floor_paise": 8000000,
-          "free_savings_paise": 2695800,
-          "required_paise": 6804200
+          "free_savings_paise": 2295800,
+          "required_paise": 6804200,
+          "set_aside_paise": 400000,
+          "short_paise": 0
         },
         "spending": {
           "account_name": "HDFC",
@@ -741,8 +945,8 @@
       },
       "recovery": {
         "months": 3,
-        "owed_paise": 4800000,
-        "per_month_paise": 1600000
+        "owed_paise": 4400000,
+        "per_month_paise": 1466667
       },
       "safe_to_spend_paise": 794999,
       "short_by_paise": 0,
@@ -844,16 +1048,16 @@
             "from_account_id": "hdfc",
             "key": "2027-02-05",
             "kind": "allocation",
-            "skippable_paise": 4800000,
+            "skippable_paise": 4400000,
             "to_account_id": "kotak"
           },
           "severity": "urgent",
-          "text": "Savings top-up of ₹48,000 HDFC → KOTAK is due by 2 Mar, but nothing is free in HDFC. Skip it this month, or move money in first"
+          "text": "Savings top-up of ₹44,000 HDFC → KOTAK is due by 2 Mar, but nothing is free in HDFC. Skip it this month, or move money in first"
         },
         {
           "ledger": null,
           "severity": "warn",
-          "text": "KOTAK free savings are ₹26,958, below your ₹80,000 floor"
+          "text": "KOTAK free savings are ₹18,958, below your ₹80,000 floor"
         },
         {
           "ledger": null,
@@ -894,7 +1098,7 @@
         {
           "amount_paise": 0,
           "label": "Savings top-up you can't fund this month",
-          "note": "₹48,000 of the plan; see \"Paying it back\"",
+          "note": "₹44,000 of the plan; see \"Paying it back\"",
           "total": false
         },
         {
@@ -905,15 +1109,20 @@
         }
       ],
       "budget": {
-        "allocation_paise": 7800000,
+        "allocation_paise": 7400000,
         "income_paise": 13500000,
         "needs_paise": 3100000,
+        "partner_paise": 0,
+        "reserve_needs_paise": 2700000,
         "rest_savings_paise": 4700000,
         "savings_paise": 7700000,
         "sip_paise": 3000000,
-        "spending_paise": 2700000
+        "spending_paise": 2700000,
+        "wants_set_aside_paise": 0
       },
+      "dates_pot": null,
       "days_left": 5,
+      "idle_paise": 0,
       "next_income": {
         "arrives": "2027-03-05",
         "label": "March money"
@@ -925,6 +1134,50 @@
         "label": "March money",
         "left_paise": 588100
       },
+      "order": [
+        {
+          "amount_paise": 7400000,
+          "detail": "₹44,000 still to move to KOTAK (savings ₹47,000 + yearly bills ₹27,000)",
+          "key": "save",
+          "status": "todo",
+          "title": "Save"
+        },
+        {
+          "amount_paise": 3000000,
+          "detail": "SIP ₹30,000 due 7 Feb",
+          "key": "invest",
+          "status": "late",
+          "title": "Invest"
+        },
+        {
+          "amount_paise": 400000,
+          "detail": "Donation ₹1,000 due 28 Feb · Course ₹3,000 due 22 Feb",
+          "key": "needs",
+          "status": "late",
+          "title": "Needs"
+        },
+        {
+          "amount_paise": 411900,
+          "detail": "Spotify ₹119 due 14 Feb · Perfume ₹4,000 due 18 Feb",
+          "key": "wants",
+          "status": "late",
+          "title": "Wants"
+        },
+        {
+          "amount_paise": 4604200,
+          "detail": "₹46,042 owed on the cards (₹11,500 spent on them this pay period); ₹10,975 already in KOTAK, move ₹35,067 more",
+          "key": "cards",
+          "status": "late",
+          "title": "Card bills"
+        },
+        {
+          "amount_paise": 694999,
+          "detail": "Safe to spend until 5 Mar",
+          "key": "spend",
+          "status": "ok",
+          "title": "Spend"
+        }
+      ],
       "per_week_paise": 694999,
       "period_label": "February money",
       "period_start": "2027-02-05",
@@ -938,8 +1191,10 @@
           "balance_paise": 9500000,
           "below_floor": true,
           "floor_paise": 8000000,
-          "free_savings_paise": 2695800,
-          "required_paise": 6804200
+          "free_savings_paise": 1895800,
+          "required_paise": 6804200,
+          "set_aside_paise": 800000,
+          "short_paise": 0
         },
         "spending": {
           "account_name": "HDFC",
@@ -951,8 +1206,8 @@
       },
       "recovery": {
         "months": 3,
-        "owed_paise": 4800000,
-        "per_month_paise": 1600000
+        "owed_paise": 4400000,
+        "per_month_paise": 1466667
       },
       "safe_to_spend_paise": 694999,
       "short_by_paise": 0,
@@ -1062,12 +1317,17 @@
         "allocation_paise": 7800000,
         "income_paise": 13500000,
         "needs_paise": 2800000,
+        "partner_paise": 0,
+        "reserve_needs_paise": 2800000,
         "rest_savings_paise": 5000000,
         "savings_paise": 8000000,
         "sip_paise": 3000000,
-        "spending_paise": 2700000
+        "spending_paise": 2700000,
+        "wants_set_aside_paise": 0
       },
+      "dates_pot": null,
       "days_left": 25,
+      "idle_paise": 0,
       "next_income": {
         "arrives": "2026-10-30",
         "label": "November money"
@@ -1079,6 +1339,36 @@
         "label": "November money",
         "left_paise": 7300000
       },
+      "order": [
+        {
+          "amount_paise": 3000000,
+          "detail": "SIP ₹30,000 due 7 Oct",
+          "key": "invest",
+          "status": "todo",
+          "title": "Invest"
+        },
+        {
+          "amount_paise": 4700000,
+          "detail": "Rent ₹22,000 due 3 Oct · Donation ₹1,000 due 28 Oct · Insurance ₹24,000 due 12 Oct",
+          "key": "needs",
+          "status": "late",
+          "title": "Needs"
+        },
+        {
+          "amount_paise": 411900,
+          "detail": "Spotify ₹119 due 14 Oct · Perfume ₹4,000 due 18 Oct",
+          "key": "wants",
+          "status": "todo",
+          "title": "Wants"
+        },
+        {
+          "amount_paise": 0,
+          "detail": "Safe to spend until 30 Oct",
+          "key": "spend",
+          "status": "over",
+          "title": "Spend"
+        }
+      ],
       "per_week_paise": 0,
       "period_label": "October money",
       "period_start": "2026-09-30",
@@ -1093,7 +1383,9 @@
           "below_floor": false,
           "floor_paise": 8000000,
           "free_savings_paise": 0,
-          "required_paise": 0
+          "required_paise": 0,
+          "set_aside_paise": 0,
+          "short_paise": 0
         },
         "spending": {
           "account_name": "HDFC",
@@ -1217,11 +1509,11 @@
             "from_account_id": "hdfc",
             "key": "2026-09-30",
             "kind": "allocation",
-            "skippable_paise": 7300000,
+            "skippable_paise": 7200000,
             "to_account_id": "kotak"
           },
           "severity": "urgent",
-          "text": "Savings top-up of ₹73,000 HDFC → KOTAK is due by 2 Oct, but nothing is free in HDFC. Skip it this month, or move money in first"
+          "text": "Savings top-up of ₹72,000 HDFC → KOTAK is due by 2 Oct, but nothing is free in HDFC. Skip it this month, or move money in first"
         },
         {
           "ledger": null,
@@ -1267,7 +1559,7 @@
         {
           "amount_paise": 0,
           "label": "Savings top-up you can't fund this month",
-          "note": "₹73,000 of the plan; see \"Paying it back\"",
+          "note": "₹72,000 of the plan; see \"Paying it back\"",
           "total": false
         },
         {
@@ -1278,15 +1570,20 @@
         }
       ],
       "budget": {
-        "allocation_paise": 7800000,
+        "allocation_paise": 7700000,
         "income_paise": 13500000,
         "needs_paise": 2800000,
+        "partner_paise": 0,
+        "reserve_needs_paise": 2700000,
         "rest_savings_paise": 5000000,
         "savings_paise": 8000000,
         "sip_paise": 3000000,
-        "spending_paise": 2700000
+        "spending_paise": 2700000,
+        "wants_set_aside_paise": 0
       },
+      "dates_pot": null,
       "days_left": 25,
+      "idle_paise": 0,
       "next_income": {
         "arrives": "2026-10-30",
         "label": "November money"
@@ -1298,6 +1595,50 @@
         "label": "November money",
         "left_paise": 7300000
       },
+      "order": [
+        {
+          "amount_paise": 7700000,
+          "detail": "₹72,000 still to move to KOTAK (savings ₹50,000 + yearly bills ₹27,000)",
+          "key": "save",
+          "status": "todo",
+          "title": "Save"
+        },
+        {
+          "amount_paise": 3000000,
+          "detail": "SIP ₹30,000 due 7 Oct",
+          "key": "invest",
+          "status": "todo",
+          "title": "Invest"
+        },
+        {
+          "amount_paise": 100000,
+          "detail": "Donation ₹1,000 due 28 Oct",
+          "key": "needs",
+          "status": "todo",
+          "title": "Needs"
+        },
+        {
+          "amount_paise": 411900,
+          "detail": "Spotify ₹119 due 14 Oct · Perfume ₹4,000 due 18 Oct",
+          "key": "wants",
+          "status": "todo",
+          "title": "Wants"
+        },
+        {
+          "amount_paise": 4604200,
+          "detail": "₹46,042 owed on the cards (₹97,500 spent on them this pay period); ₹10,975 already in KOTAK, move ₹35,067 more",
+          "key": "cards",
+          "status": "todo",
+          "title": "Card bills"
+        },
+        {
+          "amount_paise": 0,
+          "detail": "Safe to spend until 30 Oct",
+          "key": "spend",
+          "status": "over",
+          "title": "Spend"
+        }
+      ],
       "per_week_paise": 0,
       "period_label": "October money",
       "period_start": "2026-09-30",
@@ -1312,7 +1653,9 @@
           "below_floor": true,
           "floor_paise": 50000000,
           "free_savings_paise": 2195800,
-          "required_paise": 7304200
+          "required_paise": 7304200,
+          "set_aside_paise": 0,
+          "short_paise": 0
         },
         "spending": {
           "account_name": "HDFC",
@@ -1324,8 +1667,8 @@
       },
       "recovery": {
         "months": 3,
-        "owed_paise": 14668600,
-        "per_month_paise": 4889534
+        "owed_paise": 14568600,
+        "per_month_paise": 4856200
       },
       "safe_to_spend_paise": 0,
       "short_by_paise": 6868600,
@@ -1441,11 +1784,11 @@
             "from_account_id": "hdfc",
             "key": "2026-09-30",
             "kind": "allocation",
-            "skippable_paise": 4125000,
+            "skippable_paise": 4025000,
             "to_account_id": "kotak"
           },
           "severity": "urgent",
-          "text": "Savings top-up of ₹41,250 HDFC → KOTAK is due by 2 Oct, but nothing is free in HDFC. Skip it this month, or move money in first"
+          "text": "Savings top-up of ₹40,250 HDFC → KOTAK is due by 2 Oct, but nothing is free in HDFC. Skip it this month, or move money in first"
         },
         {
           "ledger": null,
@@ -1481,7 +1824,7 @@
         {
           "amount_paise": 0,
           "label": "Savings top-up you can't fund this month",
-          "note": "₹41,250 of the plan; see \"Paying it back\"",
+          "note": "₹40,250 of the plan; see \"Paying it back\"",
           "total": false
         },
         {
@@ -1492,15 +1835,20 @@
         }
       ],
       "budget": {
-        "allocation_paise": 7125000,
+        "allocation_paise": 7025000,
         "income_paise": 13500000,
         "needs_paise": 2800000,
+        "partner_paise": 0,
+        "reserve_needs_paise": 2700000,
         "rest_savings_paise": 4325000,
         "savings_paise": 7325000,
         "sip_paise": 3000000,
-        "spending_paise": 3375000
+        "spending_paise": 3375000,
+        "wants_set_aside_paise": 0
       },
+      "dates_pot": null,
       "days_left": 25,
+      "idle_paise": 0,
       "next_income": {
         "arrives": "2026-10-30",
         "label": "November money"
@@ -1512,6 +1860,50 @@
         "label": "November money",
         "left_paise": 7300000
       },
+      "order": [
+        {
+          "amount_paise": 7025000,
+          "detail": "₹40,250 still to move to KOTAK (savings ₹43,250 + yearly bills ₹27,000)",
+          "key": "save",
+          "status": "todo",
+          "title": "Save"
+        },
+        {
+          "amount_paise": 3000000,
+          "detail": "SIP ₹30,000 due 7 Oct",
+          "key": "invest",
+          "status": "todo",
+          "title": "Invest"
+        },
+        {
+          "amount_paise": 100000,
+          "detail": "Donation ₹1,000 due 28 Oct",
+          "key": "needs",
+          "status": "todo",
+          "title": "Needs"
+        },
+        {
+          "amount_paise": 411900,
+          "detail": "Spotify ₹119 due 14 Oct · Perfume ₹4,000 due 18 Oct",
+          "key": "wants",
+          "status": "todo",
+          "title": "Wants"
+        },
+        {
+          "amount_paise": 4604200,
+          "detail": "₹46,042 owed on the cards (₹9,000 spent on them this pay period); ₹10,975 already in KOTAK, move ₹35,067 more",
+          "key": "cards",
+          "status": "todo",
+          "title": "Card bills"
+        },
+        {
+          "amount_paise": 0,
+          "detail": "Safe to spend until 30 Oct",
+          "key": "spend",
+          "status": "over",
+          "title": "Spend"
+        }
+      ],
       "per_week_paise": 0,
       "period_label": "October money",
       "period_start": "2026-09-30",
@@ -1526,7 +1918,9 @@
           "below_floor": false,
           "floor_paise": 0,
           "free_savings_paise": 2195800,
-          "required_paise": 7304200
+          "required_paise": 7304200,
+          "set_aside_paise": 0,
+          "short_paise": 0
         },
         "spending": {
           "account_name": "HDFC",
@@ -1538,8 +1932,8 @@
       },
       "recovery": {
         "months": 1,
-        "owed_paise": 6841901,
-        "per_month_paise": 6841901
+        "owed_paise": 6741901,
+        "per_month_paise": 6741901
       },
       "safe_to_spend_paise": 0,
       "short_by_paise": 2716901,
@@ -1655,11 +2049,11 @@
             "from_account_id": "hdfc",
             "key": "2026-09-30",
             "kind": "allocation",
-            "skippable_paise": 4500000,
+            "skippable_paise": 4400000,
             "to_account_id": "kotak"
           },
           "severity": "warn",
-          "text": "Savings top-up of ₹45,000 HDFC → KOTAK is due by 31 Oct, but nothing is free in HDFC. Skip it this month, or move money in first"
+          "text": "Savings top-up of ₹44,000 HDFC → KOTAK is due by 31 Oct, but nothing is free in HDFC. Skip it this month, or move money in first"
         },
         {
           "ledger": null,
@@ -1700,7 +2094,7 @@
         {
           "amount_paise": 0,
           "label": "Savings top-up you can't fund this month",
-          "note": "₹45,000 of the plan; see \"Paying it back\"",
+          "note": "₹44,000 of the plan; see \"Paying it back\"",
           "total": false
         },
         {
@@ -1711,15 +2105,20 @@
         }
       ],
       "budget": {
-        "allocation_paise": 7500000,
+        "allocation_paise": 7400000,
         "income_paise": 13500000,
         "needs_paise": 2800000,
+        "partner_paise": 0,
+        "reserve_needs_paise": 2700000,
         "rest_savings_paise": 4700000,
         "savings_paise": 7700000,
         "sip_paise": 3000000,
-        "spending_paise": 3000000
+        "spending_paise": 3000000,
+        "wants_set_aside_paise": 0
       },
+      "dates_pot": null,
       "days_left": 25,
+      "idle_paise": 0,
       "next_income": {
         "arrives": "2026-10-30",
         "label": "November money"
@@ -1731,6 +2130,50 @@
         "label": "November money",
         "left_paise": 7300000
       },
+      "order": [
+        {
+          "amount_paise": 7400000,
+          "detail": "₹44,000 still to move to KOTAK (savings ₹47,000 + yearly bills ₹27,000)",
+          "key": "save",
+          "status": "todo",
+          "title": "Save"
+        },
+        {
+          "amount_paise": 3000000,
+          "detail": "SIP ₹30,000 due 7 Oct",
+          "key": "invest",
+          "status": "todo",
+          "title": "Invest"
+        },
+        {
+          "amount_paise": 100000,
+          "detail": "Donation ₹1,000 due 28 Oct",
+          "key": "needs",
+          "status": "todo",
+          "title": "Needs"
+        },
+        {
+          "amount_paise": 411900,
+          "detail": "Spotify ₹119 due 14 Oct · Perfume ₹4,000 due 18 Oct",
+          "key": "wants",
+          "status": "todo",
+          "title": "Wants"
+        },
+        {
+          "amount_paise": 4604200,
+          "detail": "₹46,042 owed on the cards (₹11,500 spent on them this pay period); ₹10,975 already in KOTAK, move ₹35,067 more",
+          "key": "cards",
+          "status": "todo",
+          "title": "Card bills"
+        },
+        {
+          "amount_paise": 0,
+          "detail": "Safe to spend until 30 Oct",
+          "key": "spend",
+          "status": "over",
+          "title": "Spend"
+        }
+      ],
       "per_week_paise": 0,
       "period_label": "October money",
       "period_start": "2026-09-30",
@@ -1745,7 +2188,9 @@
           "below_floor": true,
           "floor_paise": 8000000,
           "free_savings_paise": 2195800,
-          "required_paise": 7304200
+          "required_paise": 7304200,
+          "set_aside_paise": 0,
+          "short_paise": 0
         },
         "spending": {
           "account_name": "HDFC",
@@ -1757,8 +2202,8 @@
       },
       "recovery": {
         "months": 3,
-        "owed_paise": 7216901,
-        "per_month_paise": 2405634
+        "owed_paise": 7116901,
+        "per_month_paise": 2372301
       },
       "safe_to_spend_paise": 0,
       "short_by_paise": 2716901,
@@ -1870,14 +2315,28 @@
         "allocation_paise": 0,
         "income_paise": 0,
         "needs_paise": 0,
+        "partner_paise": 0,
+        "reserve_needs_paise": 0,
         "rest_savings_paise": 0,
         "savings_paise": 0,
         "sip_paise": 0,
-        "spending_paise": 0
+        "spending_paise": 0,
+        "wants_set_aside_paise": 0
       },
+      "dates_pot": null,
       "days_left": 30,
+      "idle_paise": 0,
       "next_income": null,
       "next_period": null,
+      "order": [
+        {
+          "amount_paise": 0,
+          "detail": "Safe to spend until 4 Nov",
+          "key": "spend",
+          "status": "over",
+          "title": "Spend"
+        }
+      ],
       "per_week_paise": 0,
       "period_label": null,
       "period_start": "2026-10-05",
@@ -1892,7 +2351,9 @@
           "below_floor": false,
           "floor_paise": 8000000,
           "free_savings_paise": 0,
-          "required_paise": 0
+          "required_paise": 0,
+          "set_aside_paise": 0,
+          "short_paise": 0
         },
         "spending": {
           "account_name": null,
@@ -2001,15 +2462,20 @@
         }
       ],
       "budget": {
-        "allocation_paise": 7800000,
+        "allocation_paise": 7700000,
         "income_paise": 13500000,
         "needs_paise": 2800000,
+        "partner_paise": 0,
+        "reserve_needs_paise": 2700000,
         "rest_savings_paise": 5000000,
         "savings_paise": 8000000,
         "sip_paise": 3000000,
-        "spending_paise": 2700000
+        "spending_paise": 2700000,
+        "wants_set_aside_paise": 0
       },
+      "dates_pot": null,
       "days_left": 25,
+      "idle_paise": 82263300,
       "next_income": {
         "arrives": "2026-10-30",
         "label": "November money"
@@ -2021,6 +2487,50 @@
         "label": "November money",
         "left_paise": 7300000
       },
+      "order": [
+        {
+          "amount_paise": 7700000,
+          "detail": "Moved to KOTAK: savings ₹50,000 + yearly bills ₹27,000",
+          "key": "save",
+          "status": "done",
+          "title": "Save"
+        },
+        {
+          "amount_paise": 3000000,
+          "detail": "SIP ₹30,000 due 7 Oct",
+          "key": "invest",
+          "status": "todo",
+          "title": "Invest"
+        },
+        {
+          "amount_paise": 100000,
+          "detail": "Donation ₹1,000 due 28 Oct",
+          "key": "needs",
+          "status": "todo",
+          "title": "Needs"
+        },
+        {
+          "amount_paise": 411900,
+          "detail": "Spotify ₹119 due 14 Oct · Perfume ₹4,000 due 18 Oct",
+          "key": "wants",
+          "status": "todo",
+          "title": "Wants"
+        },
+        {
+          "amount_paise": 4604200,
+          "detail": "₹46,042 owed on the cards (₹11,500 spent on them this pay period); ₹10,975 already in KOTAK, move ₹35,067 more",
+          "key": "cards",
+          "status": "todo",
+          "title": "Card bills"
+        },
+        {
+          "amount_paise": 268100,
+          "detail": "Safe to spend until 30 Oct",
+          "key": "spend",
+          "status": "ok",
+          "title": "Spend"
+        }
+      ],
       "per_week_paise": 67025,
       "period_label": "October money",
       "period_start": "2026-09-30",
@@ -2035,7 +2545,9 @@
           "below_floor": true,
           "floor_paise": 8000000,
           "free_savings_paise": 2195800,
-          "required_paise": 7304200
+          "required_paise": 7304200,
+          "set_aside_paise": 0,
+          "short_paise": 0
         },
         "spending": {
           "account_name": "HDFC",
@@ -2156,7 +2668,7 @@
         },
         {
           "ledger": {
-            "amount_paise": 7800000,
+            "amount_paise": 7700000,
             "from_account_id": "hdfc",
             "key": "2026-09-30",
             "kind": "allocation",
@@ -2164,7 +2676,7 @@
             "to_account_id": "kotak"
           },
           "severity": "urgent",
-          "text": "By 2 Oct: move ₹78,000 HDFC → KOTAK (needs + savings)"
+          "text": "By 2 Oct: move ₹77,000 HDFC → KOTAK (savings ₹50,000 + yearly bills ₹27,000). With the card bills, ₹1,12,067 in all"
         },
         {
           "ledger": null,
@@ -2197,19 +2709,19 @@
           "total": false
         },
         {
-          "amount_paise": -7800000,
+          "amount_paise": -7700000,
           "label": "Savings top-up to move to KOTAK",
           "note": "Only from cash beyond your spending pot",
           "total": false
         },
         {
-          "amount_paise": 75181400,
+          "amount_paise": 75281400,
           "label": "Free in HDFC",
           "note": null,
           "total": true
         },
         {
-          "amount_paise": -74913300,
+          "amount_paise": -75013300,
           "label": "Held back to fit your spending allowance",
           "note": "₹19,819 of ₹27,000 is already used this period",
           "total": false
@@ -2228,15 +2740,20 @@
         }
       ],
       "budget": {
-        "allocation_paise": 7800000,
+        "allocation_paise": 7700000,
         "income_paise": 13500000,
         "needs_paise": 2800000,
+        "partner_paise": 0,
+        "reserve_needs_paise": 2700000,
         "rest_savings_paise": 5000000,
         "savings_paise": 8000000,
         "sip_paise": 3000000,
-        "spending_paise": 2700000
+        "spending_paise": 2700000,
+        "wants_set_aside_paise": 0
       },
+      "dates_pot": null,
       "days_left": 25,
+      "idle_paise": 74563300,
       "next_income": {
         "arrives": "2026-10-30",
         "label": "November money"
@@ -2248,6 +2765,50 @@
         "label": "November money",
         "left_paise": 7300000
       },
+      "order": [
+        {
+          "amount_paise": 7700000,
+          "detail": "₹77,000 still to move to KOTAK (savings ₹50,000 + yearly bills ₹27,000)",
+          "key": "save",
+          "status": "todo",
+          "title": "Save"
+        },
+        {
+          "amount_paise": 3000000,
+          "detail": "SIP ₹30,000 due 7 Oct",
+          "key": "invest",
+          "status": "todo",
+          "title": "Invest"
+        },
+        {
+          "amount_paise": 100000,
+          "detail": "Donation ₹1,000 due 28 Oct",
+          "key": "needs",
+          "status": "todo",
+          "title": "Needs"
+        },
+        {
+          "amount_paise": 411900,
+          "detail": "Spotify ₹119 due 14 Oct · Perfume ₹4,000 due 18 Oct",
+          "key": "wants",
+          "status": "todo",
+          "title": "Wants"
+        },
+        {
+          "amount_paise": 4604200,
+          "detail": "₹46,042 owed on the cards (₹11,500 spent on them this pay period); ₹10,975 already in KOTAK, move ₹35,067 more",
+          "key": "cards",
+          "status": "todo",
+          "title": "Card bills"
+        },
+        {
+          "amount_paise": 268100,
+          "detail": "Safe to spend until 30 Oct",
+          "key": "spend",
+          "status": "ok",
+          "title": "Spend"
+        }
+      ],
       "per_week_paise": 67025,
       "period_label": "October money",
       "period_start": "2026-09-30",
@@ -2262,14 +2823,16 @@
           "below_floor": true,
           "floor_paise": 8000000,
           "free_savings_paise": 2195800,
-          "required_paise": 7304200
+          "required_paise": 7304200,
+          "set_aside_paise": 0,
+          "short_paise": 0
         },
         "spending": {
           "account_name": "HDFC",
           "balance_paise": 90000000,
           "committed_paise": 3511900,
-          "free_paise": 75181400,
-          "to_move_paise": 11306700
+          "free_paise": 75281400,
+          "to_move_paise": 11206700
         }
       },
       "recovery": null,
@@ -2387,11 +2950,11 @@
             "from_account_id": "hdfc",
             "key": "2026-09-30",
             "kind": "allocation",
-            "skippable_paise": 7800000,
+            "skippable_paise": 7700000,
             "to_account_id": "kotak"
           },
           "severity": "urgent",
-          "text": "Savings top-up of ₹78,000 HDFC → KOTAK is due by 2 Oct, but nothing is free in HDFC. Skip it this month, or move money in first"
+          "text": "Savings top-up of ₹77,000 HDFC → KOTAK is due by 2 Oct, but nothing is free in HDFC. Skip it this month, or move money in first"
         },
         {
           "ledger": null,
@@ -2437,7 +3000,7 @@
         {
           "amount_paise": 0,
           "label": "Savings top-up you can't fund this month",
-          "note": "₹78,000 of the plan; see \"Paying it back\"",
+          "note": "₹77,000 of the plan; see \"Paying it back\"",
           "total": false
         },
         {
@@ -2448,15 +3011,20 @@
         }
       ],
       "budget": {
-        "allocation_paise": 7800000,
+        "allocation_paise": 7700000,
         "income_paise": 13500000,
         "needs_paise": 2800000,
+        "partner_paise": 0,
+        "reserve_needs_paise": 2700000,
         "rest_savings_paise": 5000000,
         "savings_paise": 8000000,
         "sip_paise": 3000000,
-        "spending_paise": 2700000
+        "spending_paise": 2700000,
+        "wants_set_aside_paise": 0
       },
+      "dates_pot": null,
       "days_left": 25,
+      "idle_paise": 0,
       "next_income": {
         "arrives": "2026-10-30",
         "label": "November money"
@@ -2468,6 +3036,50 @@
         "label": "November money",
         "left_paise": 7300000
       },
+      "order": [
+        {
+          "amount_paise": 7700000,
+          "detail": "₹77,000 still to move to KOTAK (savings ₹50,000 + yearly bills ₹27,000)",
+          "key": "save",
+          "status": "todo",
+          "title": "Save"
+        },
+        {
+          "amount_paise": 3000000,
+          "detail": "SIP ₹30,000 due 7 Oct",
+          "key": "invest",
+          "status": "todo",
+          "title": "Invest"
+        },
+        {
+          "amount_paise": 100000,
+          "detail": "Donation ₹1,000 due 28 Oct",
+          "key": "needs",
+          "status": "todo",
+          "title": "Needs"
+        },
+        {
+          "amount_paise": 411900,
+          "detail": "Spotify ₹119 due 14 Oct · Perfume ₹4,000 due 18 Oct",
+          "key": "wants",
+          "status": "todo",
+          "title": "Wants"
+        },
+        {
+          "amount_paise": 4604200,
+          "detail": "₹46,042 owed on the cards (₹11,500 spent on them this pay period); ₹10,975 already in KOTAK, move ₹35,067 more",
+          "key": "cards",
+          "status": "todo",
+          "title": "Card bills"
+        },
+        {
+          "amount_paise": 0,
+          "detail": "Safe to spend until 30 Oct",
+          "key": "spend",
+          "status": "over",
+          "title": "Spend"
+        }
+      ],
       "per_week_paise": 0,
       "period_label": "October money",
       "period_start": "2026-09-30",
@@ -2482,7 +3094,9 @@
           "below_floor": true,
           "floor_paise": 8000000,
           "free_savings_paise": 2195800,
-          "required_paise": 7304200
+          "required_paise": 7304200,
+          "set_aside_paise": 0,
+          "short_paise": 0
         },
         "spending": {
           "account_name": "HDFC",
@@ -2494,8 +3108,8 @@
       },
       "recovery": {
         "months": 3,
-        "owed_paise": 14808600,
-        "per_month_paise": 4936200
+        "owed_paise": 14708600,
+        "per_month_paise": 4902867
       },
       "safe_to_spend_paise": 0,
       "short_by_paise": 7008600,
