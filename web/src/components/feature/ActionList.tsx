@@ -14,22 +14,31 @@ import { formatINR } from "@/utils/money";
 
 /** The click that tells the app what you did in your bank. */
 function LedgerButtons({ ledger }: { ledger: LedgerAction }) {
+  // A card's line can cover its bill and its spends since: one ledger row per key, oldest first.
+  const recordAll = async ({ mode, amount }: { mode: MoveMode; amount: number }) => {
+    const parts =
+      ledger.parts?.length && amount === ledger.amount_paise
+        ? ledger.parts
+        : [{ key: ledger.key, amount_paise: amount }];
+    for (const part of parts) {
+      await movesApi.record({
+        kind: ledger.kind,
+        key: part.key,
+        amount_paise: part.amount_paise,
+        mode,
+        from_account_id: ledger.from_account_id,
+        to_account_id: ledger.to_account_id,
+      });
+    }
+  };
   const record = usePlannerMutation(
-    movesApi.record,
-    [keys.moves, keys.accounts],
+    recordAll,
+    [keys.moves, keys.accounts, keys.transfers],
     {
       success: "Recorded",
     },
   );
-  const send = (mode: MoveMode, amount: number) =>
-    record.mutate({
-      kind: ledger.kind,
-      key: ledger.key,
-      amount_paise: amount,
-      mode,
-      from_account_id: ledger.from_account_id,
-      to_account_id: ledger.to_account_id,
-    });
+  const send = (mode: MoveMode, amount: number) => record.mutate({ mode, amount });
   const busy = record.isPending;
   const isCard = ledger.kind === "card_bill";
   return (

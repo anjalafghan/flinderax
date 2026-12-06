@@ -167,6 +167,8 @@ export interface LedgerAction {
   to_account_id: string | null;
   /** The part that can't be moved right now (offered as "skip this month"). */
   skippable_paise: number;
+  /** One move covering several ledger keys (a card's bill and its spends since): each key's share. */
+  parts?: { key: string; amount_paise: number }[];
 }
 
 export interface Budget {
@@ -266,6 +268,24 @@ export interface MoveRow {
   from_account_id: string | null;
   to_account_id: string | null;
   created_at: string;
+  /** "tap" (I moved) | "bank" (joy made it from a credit seen in the reserve) */
+  source: "tap" | "bank";
+  to_txn_id: string | null;
+}
+
+export type TransferPurpose = "savings" | "card" | "none";
+
+/** A credit into the reserve account and what it was for. */
+export interface TransferIn {
+  txn_id: string;
+  occurred_on: string;
+  account_name: string;
+  amount_paise: number;
+  purpose: TransferPurpose | "mixed";
+  savings_paise: number;
+  card_paise: number;
+  /** An "I moved" tap is linked to it. */
+  tapped: boolean;
 }
 
 // ---------- projection / what-if ----------

@@ -321,8 +321,27 @@ pub async fn ingest_text(
             .await?;
     }
 
+    // Money between the spending account and the reserve: link it to an "I moved" tap, or record
+    // what it was for. A tap already moved the balance, so this row must not move it again.
+    let tap_took_it = match &account_id {
+        Some(acct) => {
+            let role: Option<String> = sqlx::query_scalar("SELECT role FROM accounts WHERE account_id = ?").bind(acct).fetch_optional(db).await?;
+            if matches!(role.as_deref(), Some("spending" | "reserve")) {
+                let mut ctx = crate::handlers::transfers::Ctx::load(db, user_id, today).await?;
+                let mut conn = db.acquire().await?;
+                crate::handlers::transfers::observe(&mut conn, &mut ctx, user_id, &txn_id).await?
+            } else {
+                false
+            }
+        }
+        None => false,
+    };
+
     // "Avl Bal" is the bank's own figure: it becomes the typed-in balance, unless a newer one exists.
     let mut balance_updated = None;
+    if let (Some(acct), None, false) = (&account_id, alert.balance_paise, tap_took_it) {
+        balance_updated = move_balance(db, user_id, acct, &alert, &on_s).await?;
+    }
     if let (Some(acct), Some(bal)) = (&account_id, alert.balance_paise) {
         // Kept even when an out-of-order alert is too old to change the account balance.
         crate::handlers::account::record_snapshot(db, user_id, acct, &on_s, bal, "alert").await?;
@@ -350,6 +369,42 @@ pub async fn ingest_text(
 
     crate::handlers::activity::note(db, user_id, crate::planner::activity::Kind::Txn, &txn_id, 1).await;
     Ok(IngestResult { status: "created", transaction: load_txn(db, user_id, &txn_id).await?, balance_updated })
+}
+
+/// An alert without "Avl Bal" still moves the account by its amount, unless an auto-posting of the
+/// same salary or bill already did, or the balance was set from the bank after this alert's day.
+/// The balance stays an estimate: `balance_set_on` and `updated_at` are left alone.
+async fn move_balance(db: &sqlx::SqlitePool, user_id: &str, account_id: &str, alert: &Alert, on: &str) -> Result<Option<BalanceUpdated>, AppError> {
+    let signed = match alert.direction {
+        Direction::Credit => alert.amount_paise,
+        Direction::Debit => -alert.amount_paise,
+    };
+    let posted: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM auto_postings
+          WHERE user_id = ? AND account_id = ? AND amount_paise = ? AND abs(julianday(occurs_on) - julianday(?)) <= ?",
+    )
+    .bind(user_id)
+    .bind(account_id)
+    .bind(signed)
+    .bind(on)
+    .bind(crate::planner::autopost::MATCH_WINDOW_DAYS)
+    .fetch_one(db)
+    .await?;
+    if posted > 0 {
+        return Ok(None);
+    }
+    let moved: Option<(String, i64)> = sqlx::query_as(
+        "UPDATE accounts SET balance_paise = balance_paise + ?
+          WHERE account_id = ? AND user_id = ? AND (balance_set_on IS NULL OR balance_set_on <= ?)
+          RETURNING name, balance_paise",
+    )
+    .bind(signed)
+    .bind(account_id)
+    .bind(user_id)
+    .bind(on)
+    .fetch_optional(db)
+    .await?;
+    Ok(moved.map(|(account_name, balance_paise)| BalanceUpdated { account_name, balance_paise }))
 }
 
 // ---------- the phone's webhook ----------

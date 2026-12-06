@@ -159,6 +159,7 @@ mod tests {
             settings: SettingsIn { spending: None, spending_bps: None, allocation_day: 10, savings_floor: None, recovery_months: 3 },
             allocation: AllocationState::default(),
             planned_dates: vec![],
+            bank_spent: 0,
         }
     }
 

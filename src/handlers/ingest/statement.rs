@@ -698,11 +698,24 @@ pub async fn import_statement(db: &sqlx::SqlitePool, user_id: &str, input: State
             card_bill: None,
         },
     };
+    // What is still open to move to the reserve, for the transfers this statement shows. Loaded
+    // before the write transaction starts.
+    let role: Option<String> = match &target.account_id {
+        Some(id) => sqlx::query_scalar("SELECT role FROM accounts WHERE account_id = ?").bind(id).fetch_optional(db).await?,
+        None => None,
+    };
+    let mut transfers = match role.as_deref() {
+        Some("spending" | "reserve") => Some(crate::handlers::transfers::Ctx::load(db, user_id, today_local()).await?),
+        _ => None,
+    };
     let mut tx = db.begin().await?;
     for row in &parsed.rows {
         import.row(&mut tx, row).await?;
     }
     let mut res = import.res;
+    if let (Some(ctx), Some(account_id), Some(first), Some(last)) = (transfers.as_mut(), &target.account_id, &res.first_date, &res.last_date) {
+        crate::handlers::transfers::observe_range(&mut tx, ctx, user_id, account_id, first, last).await?;
+    }
 
     if let (Some(card_id), Some(summary)) = (&target.card_id, input.card_summary.as_ref().and_then(CardSummaryText::read)) {
         res.card_bill = Some(apply_card_summary(&mut tx, user_id, card_id, &summary, today_local()).await?);
