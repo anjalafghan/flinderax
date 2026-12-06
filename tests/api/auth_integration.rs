@@ -490,28 +490,66 @@ async fn goals_plan_contribute_and_stay_private() {
 }
 
 #[tokio::test]
-async fn a_goal_paid_from_spending_is_said_beside_safe_to_spend_not_taken_off() {
+async fn goals_ride_the_monthly_move_and_a_saved_up_want_waits_to_be_bought() {
     let app = test_app().await;
-    let t = new_user(&app, "10.0.0.53", "bagger").await;
-    authed_post(&app, &t, "/api/account/create", json!({"name": "HDFC", "kind": "bank", "balance_paise": 5_000_000, "role": "spending"})).await;
+    let t = new_user(&app, "10.0.0.53", "saver").await;
+    let acct = |b: String| serde_json::from_str::<Value>(&b).unwrap()["account_id"].as_str().unwrap().to_string();
+    let (_, b) = authed_post(&app, &t, "/api/account/create", json!({"name": "HDFC", "kind": "bank", "balance_paise": 20_000_000, "role": "spending"})).await;
+    let hdfc = acct(b);
+    let (_, b) = authed_post(&app, &t, "/api/account/create", json!({"name": "Kotak", "kind": "bank", "balance_paise": 0, "role": "reserve"})).await;
+    let kotak = acct(b);
     authed_post(&app, &t, "/api/plan/income/create", json!({"label": "Salary", "amount_paise": 10_000_000, "day_of_month": 30})).await;
-    let before = authed_get(&app, &t, "/api/dashboard/summary").await;
+    authed_post(&app, &t, "/api/plan/settings/update", json!({"spending_paise": 2_000_000, "allocation_day": 1, "recovery_months": 3, "week_start": 0, "auto_post": false})).await;
 
-    let (s, b) = authed_post(&app, &t, "/api/goals/create", json!({"name": "Bag", "target_paise": 500_000, "from_spending": true})).await;
+    // A want needs a date; an emergency fund is never a want.
+    let (s, _) = authed_post(&app, &t, "/api/goals/create", json!({"name": "Shoes", "target_paise": 500_000, "bucket": "wants"})).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    let (s, _) = authed_post(&app, &t, "/api/goals/create", json!({"name": "Fund", "kind": "emergency", "target_paise": 500_000, "bucket": "wants", "target_date": "2030-01-01"})).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+
+    let by = (joy::handlers::common::today_local() + time::Duration::days(130)).to_string();
+    let (s, b) = authed_post(&app, &t, "/api/goals/create", json!({"name": "Shoes", "target_paise": 500_000, "bucket": "wants", "target_date": by})).await;
     assert!(s.is_success(), "{b}");
-    let id = serde_json::from_str::<Value>(&b).unwrap()["goal_id"].as_str().unwrap().to_string();
+    let shoes = serde_json::from_str::<Value>(&b).unwrap()["goal_id"].as_str().unwrap().to_string();
+    authed_post(&app, &t, "/api/goals/create", json!({"name": "Emergency fund", "kind": "emergency", "target_paise": 3_000_000, "priority": 1})).await;
 
-    let after = authed_get(&app, &t, "/api/dashboard/summary").await;
-    assert_eq!(after["safe_to_spend_paise"], before["safe_to_spend_paise"], "never taken off");
-    assert_eq!(after["planned"]["total_paise"], 500_000);
-    assert_eq!(after["planned"]["items"][0]["kind"], "goal");
     let g = authed_get(&app, &t, "/api/goals").await;
-    assert_eq!(g["goals"].as_array().unwrap().len(), 0, "it takes no share of savings");
-    assert_eq!(g["set_aside"][0]["name"], "Bag");
+    let find = |g: &Value, name: &str| g["goals"].as_array().unwrap().iter().find(|x| x["name"] == name).unwrap().clone();
+    assert_eq!(find(&g, "Emergency fund")["this_month_paise"], 3_000_000, "the need takes what it still needs from savings");
+    let monthly = find(&g, "Shoes")["this_month_paise"].as_i64().unwrap();
+    assert!(monthly > 0 && monthly < 500_000, "{monthly}");
+    assert_eq!(g["wants_paise"], monthly);
 
-    // Bought: put away, and it is no longer planned.
-    authed_post(&app, &t, "/api/goals/archive", json!({"goal_id": id})).await;
-    assert_eq!(authed_get(&app, &t, "/api/dashboard/summary").await["planned"]["total_paise"], 0);
+    let sum = authed_get(&app, &t, "/api/dashboard/summary").await;
+    let plan = sum["budget"]["allocation_paise"].as_i64().unwrap();
+    let key = sum["period_start"].as_str().unwrap().to_string();
+    assert!(sum["order"][0]["detail"].as_str().unwrap().contains("Emergency fund ₹30,000"), "{}", sum["order"][0]["detail"]);
+
+    // One move to Kotak: the goals get their share without a tap each.
+    let mv = json!({"kind": "allocation", "key": key, "amount_paise": plan, "mode": "moved", "from_account_id": hdfc, "to_account_id": kotak});
+    let (s, b) = authed_post(&app, &t, "/api/moves/record", mv.clone()).await;
+    assert!(s.is_success(), "{b}");
+    let move_id = serde_json::from_str::<Value>(&b).unwrap()["move_id"].as_str().unwrap().to_string();
+    let g = authed_get(&app, &t, "/api/goals").await;
+    assert_eq!((find(&g, "Emergency fund")["saved_paise"].as_i64(), find(&g, "Emergency fund")["ready"].as_bool()), (Some(3_000_000), Some(false)));
+    assert_eq!(find(&g, "Shoes")["saved_paise"], monthly);
+    assert_eq!(find(&g, "Shoes")["this_month_paise"], monthly, "moving the money never changes the month's share");
+
+    // Undone: the share comes back out.
+    authed_post(&app, &t, "/api/moves/undo", json!({"move_id": move_id})).await;
+    assert_eq!(find(&authed_get(&app, &t, "/api/goals").await, "Shoes")["saved_paise"], 0);
+
+    // Saved up in full: on the list every day until it is bought.
+    authed_post(&app, &t, "/api/goals/contribute", json!({"goal_id": shoes, "amount_paise": 500_000})).await;
+    let coming = authed_get(&app, &t, "/api/coming-up?days=14").await;
+    let ready: Vec<&Value> = coming["items"].as_array().unwrap().iter().filter(|i| i["kind"] == "goal_ready").collect();
+    assert_eq!(ready.len(), 1, "{coming}");
+    assert_eq!(ready[0]["title"], "Shoes is saved up");
+    assert_eq!(ready[0]["detail"], "Take ₹5,000 out of Kotak and buy it");
+    assert_eq!(find(&authed_get(&app, &t, "/api/goals").await, "Shoes")["ready"], true);
+    authed_post(&app, &t, "/api/goals/archive", json!({"goal_id": shoes})).await;
+    let coming = authed_get(&app, &t, "/api/coming-up?days=14").await;
+    assert!(coming["items"].as_array().unwrap().iter().all(|i| i["kind"] != "goal_ready"));
 }
 
 #[tokio::test]

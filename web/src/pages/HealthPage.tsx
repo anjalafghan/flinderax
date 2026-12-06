@@ -15,7 +15,7 @@ export default function HealthPage() {
   return (
     <div className="min-h-screen text-foreground">
       <Header />
-      <PageMain className="page page-narrow stack">
+      <PageMain className="page stack">
         <div>
           <h1 className="page-title">Health</h1>
           <p className="page-sub">
@@ -41,9 +41,11 @@ export default function HealthPage() {
         {o && (
           <>
             <WeekCard overview={o} />
+            <div className="grid items-stretch gap-4 lg:grid-cols-2">
+              <FoodMoneyCard money={o.money} />
+              <BodyCard body={o.body} />
+            </div>
             <HabitPicker overview={o} />
-            <FoodMoneyCard money={o.money} />
-            <BodyCard body={o.body} />
           </>
         )}
       </PageMain>

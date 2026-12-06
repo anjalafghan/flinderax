@@ -20,7 +20,7 @@ describe("WeekCard", () => {
     renderWithProviders(<WeekCard overview={overview} />);
     const pick = screen.getByLabelText("Log a past week") as HTMLSelectElement;
     const options = Array.from(pick.options).map((o) => o.textContent);
-    expect(options[0]).toBe("This week");
+    expect(options[0]).toMatch(/^This week \(/);
     expect(options).toHaveLength(9);
     expect(options).not.toContain("Week of 2 Nov");
   });

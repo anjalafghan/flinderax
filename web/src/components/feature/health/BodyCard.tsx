@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { Plus } from "lucide-react";
 import { toast } from "@/components/ui/toast";
 
 import { Button } from "@/components/ui/button";
@@ -23,7 +24,7 @@ import {
 import { formatDay } from "@/utils/dates";
 
 const SECTION =
-  "relative flex flex-col gap-6 overflow-hidden glass rounded-2xl p-5 md:p-6";
+  "relative flex h-full flex-col gap-5 overflow-hidden glass rounded-2xl p-5";
 const KINDS: MarkKind[] = ["weight", "waist", "checkup"];
 const KIND_LABEL: Record<MarkKind, string> = {
   weight: "Weight",
@@ -242,115 +243,127 @@ export function BodyCard({ body }: { body: BodySummary }) {
       ? `${signedKg(body.weight_x10 - body.prev_weight_x10)} ${sinceLabel(body.prev_weight_x10, body.weight_on, weightMarks.data)}`
       : null;
 
+  const toggle = (k: MarkKind) => setAdding(adding === k ? null : k);
+
   return (
     <section aria-labelledby="health-body-title" className={SECTION}>
-      <div className="flex flex-col gap-2">
-        <h2
-          id="health-body-title"
-          className="m-0 flex items-center gap-3 title-2"
-        >
-          <span
-            aria-hidden
-            className="h-3.5 w-3.5 shrink-0 rounded-full"
-            style={{
-              background: "hsl(var(--c-mint))",
-              boxShadow: "0 0 0 4px hsl(var(--c-mint) / 0.22)",
-            }}
-          />
+      <div className="flex flex-col gap-1">
+        <h2 id="health-body-title" className="m-0 title-2">
           Body
         </h2>
         <p className="m-0 text-sm text-muted-foreground">
-          Weight, and waist if you like, once a quarter is plenty. Kept private
-          to you. Don&apos;t write medical details here.
+          Once a quarter is plenty. Kept private to you; no medical details
+          here.
         </p>
       </div>
 
-      <dl className="m-0 grid grid-cols-1 gap-x-6 gap-y-5 sm:grid-cols-3">
-        <div className="flex flex-col gap-1">
+      <dl className="m-0 grid grid-cols-2 gap-3">
+        <div className="flex flex-col gap-1 rounded-xl bg-fill p-3.5">
           <dt className="text-[13px] text-muted-foreground">Weight</dt>
-          <dd className="m-0 title-2">
+          <dd className="m-0 font-rounded text-[26px] leading-8">
+            {body.weight_x10 !== null ? kgLabel(body.weight_x10) : "—"}
+          </dd>
+          <dd className="m-0 text-[13px] text-muted-foreground">
             {body.weight_x10 !== null && body.weight_on
-              ? `${kgLabel(body.weight_x10)} on ${formatDay(body.weight_on)}`
+              ? `on ${formatDay(body.weight_on)}`
               : "Not recorded yet"}
           </dd>
           {change && (
             <dd className="m-0 text-[13px] text-muted-foreground">{change}</dd>
           )}
         </div>
-        <div className="flex flex-col gap-1">
+        <div className="flex flex-col gap-1 rounded-xl bg-fill p-3.5">
           <dt className="text-[13px] text-muted-foreground">Waist</dt>
-          <dd className="m-0 title-2">
-            {body.waist_x10 !== null ? cmLabel(body.waist_x10) : "Not recorded"}
+          <dd className="m-0 font-rounded text-[26px] leading-8">
+            {body.waist_x10 !== null ? cmLabel(body.waist_x10) : "—"}
           </dd>
-        </div>
-        <div className="flex flex-col gap-1">
-          <dt className="text-[13px] text-muted-foreground">Yearly check-up</dt>
-          <dd className="m-0 text-[15px]">
-            {body.last_checkup_on
-              ? `Last ${dayYear(body.last_checkup_on)}`
-              : "No check-up recorded yet."}
+          <dd className="m-0 text-[13px] text-muted-foreground">
+            {body.waist_x10 !== null ? "Latest reading" : "Not recorded"}
           </dd>
-          {body.checkup_due_on && (
-            <dd className="m-0 text-[13px] text-muted-foreground">{`Next due ${dayYear(body.checkup_due_on)}`}</dd>
-          )}
         </div>
       </dl>
+      <div className="-mt-2 flex items-center justify-between gap-3 rounded-xl bg-fill p-3.5">
+          <div className="flex min-w-0 flex-col gap-0.5">
+            <p className="m-0 text-[13px] font-semibold">Yearly check-up</p>
+            <p className="m-0 flex flex-wrap gap-x-2 text-[13px] text-muted-foreground">
+              <span>
+                {body.last_checkup_on
+                  ? `Last ${dayYear(body.last_checkup_on)}`
+                  : "No check-up recorded yet."}
+              </span>
+              {body.checkup_due_on && (
+                <span>{`Next due ${dayYear(body.checkup_due_on)}`}</span>
+              )}
+            </p>
+          </div>
+          <Button
+            variant="outline"
+            size="sm"
+            aria-expanded={adding === "checkup"}
+            onClick={() => toggle("checkup")}
+          >
+            Add check-up date
+          </Button>
+      </div>
 
-      <div className="flex flex-wrap gap-2">
+      {adding && (
+        <div className="rounded-xl bg-fill p-4">
+          <AddMark
+            key={adding}
+            initialKind={adding}
+            onDone={() => setAdding(null)}
+          />
+        </div>
+      )}
+
+      <div className="mt-auto flex gap-2 border-t border-separator pt-4">
         <Button
           variant="outline"
-          className="h-11"
-          onClick={() => setAdding(adding === "weight" ? null : "weight")}
+          className="h-11 flex-1"
+          aria-expanded={adding === "weight"}
+          onClick={() => toggle("weight")}
         >
+          <Plus className="mr-1 h-4 w-4" aria-hidden />
           Add weight
         </Button>
         <Button
           variant="outline"
-          className="h-11"
-          onClick={() => setAdding(adding === "waist" ? null : "waist")}
+          className="h-11 flex-1"
+          aria-expanded={adding === "waist"}
+          onClick={() => toggle("waist")}
         >
+          <Plus className="mr-1 h-4 w-4" aria-hidden />
           Add waist
         </Button>
-        <Button
-          variant="outline"
-          className="h-11"
-          onClick={() => setAdding(adding === "checkup" ? null : "checkup")}
-        >
-          Add check-up date
-        </Button>
       </div>
 
-      {adding && (
-        <AddMark
-          key={adding}
-          initialKind={adding}
-          onDone={() => setAdding(null)}
-        />
-      )}
-
-      <div className="flex flex-col gap-3">
-        <h3 className="m-0 text-[15px] font-medium">Recent readings</h3>
-        <MarkList />
-        <div className="flex flex-wrap gap-2">
-          {(["weight", "waist", "checkup"] as const).map((k) => (
-            <ResetButton
-              key={k}
-              label={`Reset: clear all ${k === "checkup" ? "check-up dates" : `${k} readings`}`}
-              disabled={clearMarks.isPending}
-              confirm={`Delete every ${k === "checkup" ? "check-up date" : `${k} reading`}? This cannot be undone.`}
-              onReset={() =>
-                clearMarks.mutate(k, {
-                  onSuccess: () => toast.success("Cleared."),
-                  onError: (e) =>
-                    toast.error(
-                      e.message || "Couldn't clear those. Try again.",
-                    ),
-                })
-              }
-            />
-          ))}
+      <details className="group text-[15px]">
+        <summary className="cursor-pointer text-[13px] font-medium text-brand-ink">
+          Recent readings
+        </summary>
+        <div className="mt-3 flex flex-col gap-3">
+          <MarkList />
+          <div className="flex flex-wrap gap-2">
+            {(["weight", "waist", "checkup"] as const).map((k) => (
+              <ResetButton
+                key={k}
+                label={`Reset: clear all ${k === "checkup" ? "check-up dates" : `${k} readings`}`}
+                disabled={clearMarks.isPending}
+                confirm={`Delete every ${k === "checkup" ? "check-up date" : `${k} reading`}? This cannot be undone.`}
+                onReset={() =>
+                  clearMarks.mutate(k, {
+                    onSuccess: () => toast.success("Cleared."),
+                    onError: (e) =>
+                      toast.error(
+                        e.message || "Couldn't clear those. Try again.",
+                      ),
+                  })
+                }
+              />
+            ))}
+          </div>
         </div>
-      </div>
+      </details>
     </section>
   );
 }

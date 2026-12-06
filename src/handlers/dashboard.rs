@@ -106,7 +106,7 @@ pub async fn load_input(db: &sqlx::SqlitePool, user_id: &str, today: Date) -> Re
         .collect();
 
     let planned_dates = load_planned_dates(db, user_id).await?;
-    let set_aside = crate::handlers::goals::set_aside_inputs(db, user_id).await?;
+    let goals = crate::handlers::goals::load_goals(db, user_id, period.start).await?;
     let (bank_spent, paid_commitments) = bank_spend_and_paid(db, user_id, period.start, today, &commitments).await?;
     // Dates is a nice-to-have here: a Dates problem must never take Safe to Spend down with it.
     let dates: Option<DatesIn> = crate::handlers::joy::dates_month(db, user_id, today).await.unwrap_or_else(|_| {
@@ -130,7 +130,7 @@ pub async fn load_input(db: &sqlx::SqlitePool, user_id: &str, today: Date) -> Re
         },
         allocation: AllocationState { moved, skipped },
         planned_dates,
-        set_aside,
+        goals,
         bank_spent,
         partner,
         paid_commitments,
@@ -203,8 +203,8 @@ pub async fn summary(
     crate::backup::maybe_backup(&state.db, today).await;
     crate::housekeeping::daily_once(&state.db, today).await;
     autopost::apply(&state.db, &user_id, today).await?;
-    let input = load_input(&state.db, &user_id, today).await?;
-    let mut summary = planner::compute(&input);
+    // The goals' share of this month's move is brought in step first, so saved amounts are current.
+    let (_, mut summary) = crate::handlers::goals::synced_summary(&state.db, &user_id, today).await?;
     summary.saved_on = saved_on(&state.db, &user_id, summary.period_start).await.unwrap_or_else(|_| {
         tracing::warn!("savings move date for the dashboard failed");
         None

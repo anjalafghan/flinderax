@@ -13,6 +13,9 @@ pub enum Kind {
     FollowUp,
     /// A payment due on a goal's budget (the wedding). Overdue ones stay on the list until paid.
     Milestone,
+    /// A goal fully saved in the reserve: take the money out and buy it. Listed for today, every
+    /// day, until it is marked bought.
+    GoalReady,
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -63,6 +66,7 @@ pub fn merge(items: Vec<Item>, today: Date, days: i64) -> Vec<Entry> {
         Kind::Birthday => 2,
         Kind::FollowUp => 3,
         Kind::Milestone => 4,
+        Kind::GoalReady => 5,
     };
     out.sort_by(|a, b| (a.item.on, rank(a.item.kind), &a.item.title).cmp(&(b.item.on, rank(b.item.kind), &b.item.title)));
     out

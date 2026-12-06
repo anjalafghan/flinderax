@@ -135,15 +135,13 @@ describe("HealthPage", () => {
     expect(screen.queryByText("2 of 5 days")).toBeNull();
   });
 
-  it("lists recent weeks with neutral saved and empty states", async () => {
+  it("lists recent weeks as a strip: a rate for a logged week, a dash for an empty one", async () => {
     serve();
     renderWithProviders(<HealthPage />);
-    await screen.findByText("Last 12 weeks");
-    const recent = screen.getByText("Last 12 weeks")
-      .parentElement as HTMLElement;
-    expect(within(recent).getAllByText("Saved")).toHaveLength(6);
-    expect(within(recent).getAllByText("No entry")).toHaveLength(6);
-    expect(recent).toHaveTextContent("Week of 2 Nov");
+    const strip = await screen.findByRole("list", { name: "Last 12 weeks" });
+    expect(within(strip).getAllByText("—")).toHaveLength(6);
+    expect(within(strip).getAllByLabelText(/: no entry$/)).toHaveLength(6);
+    expect(strip).toHaveTextContent("2 Nov");
   });
 
   it("asks for habits when none are tracked", async () => {

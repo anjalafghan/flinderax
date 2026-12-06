@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { Cake, CalendarClock, Flag, Heart, MessageCircle, Receipt, type LucideIcon } from "lucide-react";
+import { Cake, CalendarClock, Flag, Heart, MessageCircle, Receipt, ShoppingBag, type LucideIcon } from "lucide-react";
 
 import { useComingUp, type ComingUpEntry } from "@/services/comingUp";
 import { cn } from "@/utils/cn";
@@ -16,6 +16,7 @@ const KIND: Record<ComingUpEntry["kind"], { icon: LucideIcon; dot: string; ink: 
   birthday: { icon: Cake, dot: "bg-wheat", ink: "text-wheat" },
   follow_up: { icon: MessageCircle, dot: "bg-tint", ink: "text-tint" },
   milestone: { icon: Flag, dot: "bg-[hsl(var(--sys-purple))]", ink: "text-[hsl(var(--sys-purple))]" },
+  goal_ready: { icon: ShoppingBag, dot: "bg-[hsl(var(--sys-green))]", ink: "text-[hsl(var(--sys-green))]" },
 };
 
 function BillSoon({ item }: { item: ComingUpEntry }) {

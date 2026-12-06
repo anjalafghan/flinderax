@@ -177,6 +177,7 @@ pub(super) fn steps(input: &PlanInput, period: &Period, accts: &Accounts, budget
 #[cfg(test)]
 mod tests {
     use crate::planner::*;
+    use crate::planner::goals;
     use time::macros::date;
 
     fn bill(id: &str, label: &str, rupees: i64, day: u8, account: &str, bucket: Bucket) -> CommitmentIn {
@@ -214,7 +215,7 @@ mod tests {
             cards: vec![],
             settings: SettingsIn { spending: Some(2_220_000), spending_bps: None, allocation_day: 1, savings_floor: None, recovery_months: 3 },
             allocation: AllocationState::default(),
-            set_aside: vec![],
+            goals: vec![],
             planned_dates: vec![PlannedDateIn { date: date!(2026 - 12 - 12), label: "Weekend".into(), amount: 700_000 }],
             bank_spent: 0,
             partner: PartnerIn::default(),
@@ -288,14 +289,30 @@ mod tests {
         assert_eq!(s.order.iter().find(|st| st.key == "dates").unwrap().status, "over");
     }
 
+    fn goal(id: &str, rupees: i64, by: Option<time::Date>, bucket: goals::GoalBucket) -> goals::GoalIn {
+        goals::GoalIn { id: id.into(), name: id.into(), target: rupees * 100, saved: 0, saved_before: 0, by, priority: 1, bucket, to_buy: true }
+    }
+
     #[test]
-    fn a_goal_paid_from_spending_is_listed_as_planned() {
+    fn goals_ride_the_one_move_needs_from_savings_wants_from_personal() {
+        let plain = compute(&input());
         let mut i = input();
-        i.set_aside = vec![SetAsideIn { label: "Bag".into(), amount: 500_000, by: None }];
+        i.goals = vec![
+            goal("Emergency fund", 100_000, None, goals::GoalBucket::Needs),
+            goal("Shoes", 5_000, Some(date!(2027 - 04 - 30)), goals::GoalBucket::Wants),
+        ];
         let s = compute(&i);
-        assert_eq!(s.planned.total_paise, 1_200_000);
-        assert_eq!(s.planned.items.last().unwrap().kind, "goal", "undated goals come last");
-        assert_eq!(s.safe_to_spend_paise, compute(&input()).safe_to_spend_paise);
+        let b = &s.budget;
+        // The need takes all of the savings after the SIP; plain savings are nothing this month.
+        assert_eq!(b.needs_goals_paise, plain.budget.rest_savings_paise);
+        assert_eq!(b.plain_savings_paise, 0);
+        // The want: ₹5,000 over five months, out of personal money and into the move.
+        assert_eq!(b.wants_goals_paise, 100_000);
+        assert_eq!(b.allocation_paise, plain.budget.allocation_paise + 100_000);
+        assert_eq!(s.spending.personal_allowance_paise, plain.spending.personal_allowance_paise - 100_000);
+        let save = s.order.iter().find(|st| st.key == "save").unwrap();
+        assert!(save.detail.contains("Emergency fund ₹") && save.detail.ends_with("Shoes ₹1,000)"), "{}", save.detail);
+        assert!(!save.detail.contains("savings ₹"), "no plain savings while the fund fills: {}", save.detail);
     }
 
     #[test]

@@ -13,6 +13,10 @@ import {
   stubFetch,
 } from "./fixture";
 
+// Adding is tucked behind the "Add habit (n/5)" button once some habits are tracked.
+const openAdd = () =>
+  fireEvent.click(screen.getByRole("button", { name: /^Add habit \(/ }));
+
 describe("HabitPicker", () => {
   afterEach(() => {
     cleanup();
@@ -21,6 +25,7 @@ describe("HabitPicker", () => {
 
   it("offers only the presets not already tracked", () => {
     renderWithProviders(<HabitPicker overview={overview} />);
+    openAdd();
     expect(
       screen.getByRole("button", { name: "No sugary drinks, 6 days" }),
     ).toBeInTheDocument();
@@ -38,6 +43,7 @@ describe("HabitPicker", () => {
     );
     const success = spyOn(toast, "success");
     renderWithProviders(<HabitPicker overview={overview} />);
+    openAdd();
     fireEvent.click(
       screen.getByRole("button", { name: "No sugary drinks, 6 days" }),
     );
@@ -57,6 +63,7 @@ describe("HabitPicker", () => {
     );
     const error = spyOn(toast, "error");
     renderWithProviders(<HabitPicker overview={overview} />);
+    openAdd();
     fireEvent.click(
       screen.getByRole("button", { name: "No sugary drinks, 6 days" }),
     );
@@ -94,6 +101,7 @@ describe("HabitPicker", () => {
     );
     spyOn(api, "get").mockImplementation(() => respond(overview));
     renderWithProviders(<HabitPicker overview={overview} />);
+    openAdd();
     fireEvent.click(screen.getByRole("button", { name: "Add habit" }));
     expect(screen.getByRole("alert")).toHaveTextContent(
       "Give the habit a name of up to 60 letters.",

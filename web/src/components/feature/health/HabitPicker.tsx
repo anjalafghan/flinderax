@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Plus } from "lucide-react";
 import { toast } from "@/components/ui/toast";
 
 import { Button } from "@/components/ui/button";
@@ -14,7 +15,7 @@ import {
 } from "@/services/diet";
 
 const SECTION =
-  "relative flex flex-col gap-6 overflow-hidden glass rounded-2xl p-5 md:p-6";
+  "relative flex flex-col gap-4 overflow-hidden glass rounded-2xl p-5";
 const MAX_HABITS = 5;
 const DAYS = [1, 2, 3, 4, 5, 6, 7];
 
@@ -26,6 +27,10 @@ export function HabitPicker({ overview }: { overview: DietOverview }) {
   const [label, setLabel] = useState("");
   const [target, setTarget] = useState("5");
   const [error, setError] = useState<string | null>(null);
+  // Adding is tucked away until asked for; with no habits yet it starts open.
+  const [open, setOpen] = useState(
+    () => overview.habits.filter((h) => h.active).length === 0,
+  );
 
   const active = overview.habits.filter((h) => h.active);
   const presets = overview.presets.filter(
@@ -57,41 +62,49 @@ export function HabitPicker({ overview }: { overview: DietOverview }) {
 
   return (
     <section aria-labelledby="health-habits-title" className={SECTION}>
-      <div className="flex flex-col gap-2">
-        <h2
-          id="health-habits-title"
-          className="m-0 flex items-center gap-3 title-2"
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex min-w-0 flex-col gap-1">
+          <h2 id="health-habits-title" className="m-0 title-2">
+            Your habits
+          </h2>
+          <p className="m-0 text-sm text-muted-foreground">
+            {`Up to ${MAX_HABITS} at a time. Each one is a weekly target.`}
+          </p>
+        </div>
+        <Button
+          variant={open ? "outline" : "default"}
+          size="sm"
+          aria-expanded={open}
+          aria-controls="habit-add-panel"
+          disabled={full && !open}
+          onClick={() => setOpen((o) => !o)}
         >
-          <span
-            aria-hidden
-            className="h-3.5 w-3.5 shrink-0 rounded-full"
-            style={{
-              background: "hsl(var(--c-grape))",
-              boxShadow: "0 0 0 4px hsl(var(--c-grape) / 0.22)",
-            }}
-          />
-          Your habits
-        </h2>
-        <p className="m-0 text-sm text-muted-foreground">
-          {`Up to ${MAX_HABITS} at a time. Each one is a target number of days a week.`}
-        </p>
+          {open ? (
+            "Done adding"
+          ) : (
+            <>
+              <Plus className="mr-1 h-4 w-4" aria-hidden />
+              {`Add habit (${active.length}/${MAX_HABITS})`}
+            </>
+          )}
+        </Button>
       </div>
 
-      {active.length > 0 && (
-        <ul className="ledger">
+      {active.length > 0 ? (
+        <ul className="ledger divide-y divide-separator border-t border-separator">
           {active.map((h) => (
-            <li key={h.id} className="ledger-row flex-wrap">
-              <span className="text-[15px] font-medium">{h.label}</span>
-              <span className="flex flex-wrap items-center gap-3">
-                <Label
-                  htmlFor={`habit-target-${h.id}`}
-                  className="text-[13px] text-muted-foreground"
-                >
-                  Days a week
+            <li
+              key={h.id}
+              className="flex flex-wrap items-center justify-between gap-3 py-2.5"
+            >
+              <span className="text-[15px]">{h.label}</span>
+              <span className="flex items-center gap-2">
+                <Label htmlFor={`habit-target-${h.id}`} className="sr-only">
+                  {`Days a week for ${h.label}`}
                 </Label>
                 <Select
                   id={`habit-target-${h.id}`}
-                  className="h-11 w-20"
+                  className="h-9 w-auto pr-8 text-[13px]"
                   value={String(h.target_days)}
                   onChange={(e) =>
                     update.mutate(
@@ -105,13 +118,14 @@ export function HabitPicker({ overview }: { overview: DietOverview }) {
                 >
                   {DAYS.map((d) => (
                     <option key={d} value={d}>
-                      {d}
+                      {`${d} ${d === 1 ? "day" : "days"} / week`}
                     </option>
                   ))}
                 </Select>
                 <Button
-                  variant="ghost"
-                  className="h-11 px-3"
+                  variant="outline"
+                  size="sm"
+                  className="hover:text-over"
                   aria-label={`Stop tracking ${h.label}`}
                   onClick={() =>
                     remove.mutate(h.id, {
@@ -127,17 +141,26 @@ export function HabitPicker({ overview }: { overview: DietOverview }) {
             </li>
           ))}
         </ul>
+      ) : (
+        <p className="empty-note m-0">
+          No habits yet. Add one to start counting days each week.
+        </p>
       )}
 
-      {full ? (
-        <p className="empty-note m-0">
+      {full && (
+        <p className="m-0 text-[13px] text-muted-foreground">
           You can track up to five at a time. Stop one to add another.
         </p>
-      ) : (
-        <>
+      )}
+
+      {open && !full && (
+        <div
+          id="habit-add-panel"
+          className="flex flex-col gap-4 border-t border-separator pt-4"
+        >
           {presets.length > 0 && (
-            <div className="flex flex-col gap-3">
-              <h3 className="m-0 text-[15px] font-medium">
+            <div className="flex flex-col gap-2">
+              <h3 className="m-0 text-[13px] font-semibold text-muted-foreground">
                 Start from one of these
               </h3>
               <div className="flex flex-wrap gap-2">
@@ -145,7 +168,7 @@ export function HabitPicker({ overview }: { overview: DietOverview }) {
                   <Button
                     key={p.key}
                     variant="outline"
-                    className="h-11"
+                    size="sm"
                     disabled={add.isPending}
                     onClick={() =>
                       addHabit({
@@ -163,13 +186,13 @@ export function HabitPicker({ overview }: { overview: DietOverview }) {
           )}
 
           <form
-            className="form-grid"
+            className="flex flex-wrap items-end gap-3"
             onSubmit={(e) => {
               e.preventDefault();
               addCustom();
             }}
           >
-            <div className="field">
+            <div className="field min-w-[12rem] flex-1">
               <Label htmlFor="habit-custom-label">Or your own habit</Label>
               <Input
                 id="habit-custom-label"
@@ -179,7 +202,7 @@ export function HabitPicker({ overview }: { overview: DietOverview }) {
                 onChange={(e) => setLabel(e.target.value)}
               />
             </div>
-            <div className="field">
+            <div className="field w-28">
               <Label htmlFor="habit-custom-target">Days a week</Label>
               <Select
                 id="habit-custom-target"
@@ -193,21 +216,16 @@ export function HabitPicker({ overview }: { overview: DietOverview }) {
                 ))}
               </Select>
             </div>
-            <div className="form-actions">
-              {error && (
-                <p
-                  role="alert"
-                  className="m-0 mr-auto text-sm text-destructive"
-                >
-                  {error}
-                </p>
-              )}
-              <Button type="submit" disabled={add.isPending}>
-                Add habit
-              </Button>
-            </div>
+            <Button type="submit" disabled={add.isPending}>
+              Add habit
+            </Button>
+            {error && (
+              <p role="alert" className="m-0 w-full text-sm text-destructive">
+                {error}
+              </p>
+            )}
           </form>
-        </>
+        </div>
       )}
     </section>
   );

@@ -33,7 +33,10 @@ describe("BodyCard", () => {
   it("shows the latest weight, the change since the last reading, and the check-up dates", async () => {
     marks();
     renderWithProviders(<BodyCard body={overview.body} />);
-    expect(screen.getByText("70.5 kg on 12 Oct")).toBeInTheDocument();
+    // The weight tile: the reading large, its day under it.
+    expect(screen.getByText("Weight").parentElement).toHaveTextContent(
+      "70.5 kgon 12 Oct",
+    );
     expect(await screen.findByText("−1.2 kg since 12 Aug")).toBeInTheDocument();
     expect(screen.getByText("Last 12 Mar 2026")).toBeInTheDocument();
     expect(screen.getByText("Next due 12 Mar 2027")).toBeInTheDocument();
