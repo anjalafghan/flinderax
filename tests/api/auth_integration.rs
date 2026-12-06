@@ -553,6 +553,49 @@ async fn goals_ride_the_monthly_move_and_a_saved_up_want_waits_to_be_bought() {
 }
 
 #[tokio::test]
+async fn money_put_in_by_hand_counts_and_a_bought_goal_keeps_its_share_to_itself() {
+    let app = test_app().await;
+    let t = new_user(&app, "10.0.0.54", "saver2").await;
+    let acct = |b: String| serde_json::from_str::<Value>(&b).unwrap()["account_id"].as_str().unwrap().to_string();
+    let (_, b) = authed_post(&app, &t, "/api/account/create", json!({"name": "HDFC", "kind": "bank", "balance_paise": 20_000_000, "role": "spending"})).await;
+    let hdfc = acct(b);
+    let (_, b) = authed_post(&app, &t, "/api/account/create", json!({"name": "Kotak", "kind": "bank", "balance_paise": 0, "role": "reserve"})).await;
+    let kotak = acct(b);
+    authed_post(&app, &t, "/api/plan/income/create", json!({"label": "Salary", "amount_paise": 10_000_000, "day_of_month": 30})).await;
+    authed_post(&app, &t, "/api/plan/settings/update", json!({"spending_paise": 2_000_000, "allocation_day": 1, "recovery_months": 3, "week_start": 0, "auto_post": false})).await;
+    let today = joy::handlers::common::today_local();
+    let want = |name: &str, days: i64| json!({"name": name, "target_paise": 500_000, "bucket": "wants", "target_date": (today + time::Duration::days(days)).to_string()});
+    let id = |b: String| serde_json::from_str::<Value>(&b).unwrap()["goal_id"].as_str().unwrap().to_string();
+    let shoes = id(authed_post(&app, &t, "/api/goals/create", want("Shoes", 100)).await.1);
+    let bag = id(authed_post(&app, &t, "/api/goals/create", want("Bag", 130)).await.1);
+    let watch = id(authed_post(&app, &t, "/api/goals/create", want("Watch", 160)).await.1);
+    let find = |g: &Value, name: &str| g["goals"].as_array().unwrap().iter().find(|x| x["name"] == name).unwrap().clone();
+
+    // The watch is paid in full by hand this month: it asks nothing more of the move.
+    authed_post(&app, &t, "/api/goals/contribute", json!({"goal_id": watch, "amount_paise": 500_000})).await;
+    let g = authed_get(&app, &t, "/api/goals").await;
+    assert_eq!((find(&g, "Watch")["this_month_paise"].as_i64(), find(&g, "Watch")["status"].as_str()), (Some(0), Some("done")));
+    let (s_share, b_share) = (find(&g, "Shoes")["this_month_paise"].as_i64().unwrap(), find(&g, "Bag")["this_month_paise"].as_i64().unwrap());
+
+    // A move that covers the bills' shares and the shoes only: the shoes get theirs, the bag none.
+    let sum = authed_get(&app, &t, "/api/dashboard/summary").await;
+    let bills = sum["budget"]["reserve_needs_paise"].as_i64().unwrap() + sum["budget"]["wants_set_aside_paise"].as_i64().unwrap();
+    let key = sum["period_start"].as_str().unwrap().to_string();
+    assert!(b_share > 0);
+    let mv = json!({"kind": "allocation", "key": key, "amount_paise": bills + s_share, "mode": "moved", "from_account_id": hdfc, "to_account_id": kotak});
+    let (s, b) = authed_post(&app, &t, "/api/moves/record", mv).await;
+    assert!(s.is_success(), "{b}");
+    let g = authed_get(&app, &t, "/api/goals").await;
+    assert_eq!((find(&g, "Shoes")["saved_paise"].as_i64(), find(&g, "Bag")["saved_paise"].as_i64()), (Some(s_share), Some(0)));
+    assert_eq!(find(&g, "Watch")["saved_paise"], 500_000, "nothing more went to the paid-up watch");
+
+    // The shoes are bought and put away: their share stays theirs, not the bag's as well.
+    authed_post(&app, &t, "/api/goals/archive", json!({"goal_id": shoes})).await;
+    assert_eq!(find(&authed_get(&app, &t, "/api/goals").await, "Bag")["saved_paise"], 0);
+    let _ = bag;
+}
+
+#[tokio::test]
 async fn can_i_afford_it() {
     let app = test_app().await;
     let t = new_user(&app, "10.0.0.61", "buyer").await;

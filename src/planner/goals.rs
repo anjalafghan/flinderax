@@ -38,8 +38,8 @@ pub struct GoalIn {
     /// Put in before this pay period: this month's share is worked out from it, so moving the
     /// money never changes what the month asks for.
     pub saved_before: i64,
-    /// `None` = no deadline. A need without one fills as savings allow; a want without one is
-    /// asked for in one month.
+    /// `None` = no deadline. A need without one fills as savings allow; a want without one asks
+    /// nothing and waits for a date (a want is only ever saved for month by month).
     pub by: Option<Date>,
     /// 1 = first.
     pub priority: i64,
@@ -56,7 +56,8 @@ pub enum GoalStatus {
     Behind,
     /// No deadline: fills from what's left.
     Open,
-    /// A need further down the list: its turn comes once the ones above it are full.
+    /// A need further down the list: its turn comes once the ones above it are full. A want with
+    /// no date: it starts once it has one.
     Waiting,
 }
 
@@ -131,8 +132,10 @@ pub fn plan(goals: &[GoalIn], savings: i64, today: Date, money: impl Fn(i64) -> 
         let months_left = g.by.map_or(0, |by| months_until(today, by));
         let done = g.saved >= g.target;
         let (give, needs, status) = match g.bucket {
+            // Never the whole price in one month: an undated want waits for a date.
+            GoalBucket::Wants if g.by.is_none() => (0, 0, if done { GoalStatus::Done } else { GoalStatus::Waiting }),
             GoalBucket::Wants => {
-                let give = per_month(remaining, months_left.max(1));
+                let give = per_month(remaining, months_left);
                 (give, give, if done { GoalStatus::Done } else { GoalStatus::OnTrack })
             }
             GoalBucket::Needs => {
@@ -296,7 +299,14 @@ mod tests {
         assert_eq!(p[0].this_month_paise, available);
         assert_eq!(p[1].this_month_paise, 0);
         assert_eq!(p[2].this_month_paise, 0);
-        assert_eq!(p[3].this_month_paise, i64::MAX, "a want with no date asks for the rest at once");
+        assert_eq!((p[3].this_month_paise, p[3].status), (0, GoalStatus::Waiting), "a want with no date waits for one");
+    }
+
+    #[test]
+    fn money_put_in_by_hand_lowers_what_the_month_asks() {
+        // ₹2,000 of the ₹5,000 shoes was logged by hand this month: it counts as saved before the move.
+        let p = plan(&[want("shoes", 5_000, 2_000, Some(date!(2027 - 02 - 28)))], 0, date!(2026 - 12 - 06), rupees);
+        assert_eq!(p[0].this_month_paise, 100_000);
     }
 
     #[test]
