@@ -13,7 +13,8 @@
 # Logs: logs/deploys/<time>.log, with logs/deploys/latest.log and latest.status pointing at the newest.
 set -Eeuo pipefail
 
-ROOT="$(git -C "$(dirname "$0")/.." rev-parse --show-toplevel)"
+# The main checkout, even when run from a worktree, so every release logs to one place.
+ROOT="$(dirname "$(git -C "$(dirname "$0")/.." rev-parse --path-format=absolute --git-common-dir)")"
 DIR="$ROOT/logs/deploys"
 APP_URL="${JOY_APP_URL:-https://joy.fly.dev}"
 

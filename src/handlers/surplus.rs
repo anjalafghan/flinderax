@@ -13,7 +13,7 @@ use crate::{
     planner::{
         self, bills,
         cycle::add_months,
-        surplus::{self, BillAhead, GoalAhead, Surplus, SurplusIn},
+        surplus::{self, BillAhead, GoalAhead, Surplus, SurplusIn, WishIn},
     },
 };
 
@@ -62,6 +62,17 @@ pub async fn compute(db: &sqlx::SqlitePool, user_id: &str, today: Date) -> Resul
     .fetch_all(db)
     .await?;
 
+    // The rewards wishlist (not claimed, with a cost) and what the reward wallet holds.
+    let wishlist: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT name, cost_paise FROM rewards
+          WHERE user_id = ? AND archived = 0 AND cost_paise > 0
+            AND reward_id NOT IN (SELECT reward_id FROM reward_claims)",
+    )
+    .bind(user_id)
+    .fetch_all(db)
+    .await?;
+    let (paid_in, spent_from_wallet) = crate::handlers::reward_fund::totals(db, user_id).await?;
+
     // Months with no transactions at all say nothing about spending: they end the streak.
     let spent = months_spent(db, user_id, today, surplus::STREAK_MONTHS as i32 + 1).await?;
     let months_under = spent.iter().map(|s| if *s > 0 { (allowance - s).max(0) } else { 0 }).collect();
@@ -82,6 +93,8 @@ pub async fn compute(db: &sqlx::SqlitePool, user_id: &str, today: Date) -> Resul
             .collect(),
         trip_planned: input.planned_dates.iter().any(|d| d.date <= today + Duration::days(PLANNED_AHEAD_DAYS)),
         months_under,
+        wishlist: wishlist.into_iter().map(|(name, cost)| WishIn { name, cost }).collect(),
+        wallet: planner::reward_fund::wallet(paid_in, spent_from_wallet),
     }))
 }
 

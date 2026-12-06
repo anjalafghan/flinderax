@@ -1,0 +1,8 @@
+# cargo audit (CI `audit` job) reads this file.
+[advisories]
+ignore = [
+  # crypto-bigint 0.5 timing leak, via web-push-native 0.5 -> jwt-simple / p256. No fixed 0.5.x and
+  # web-push-native has no release on the 0.7 line. Only the server's own VAPID key is signed, inside a
+  # scheduled push run an attacker cannot time. Remove when web-push-native moves to RustCrypto 0.7.
+  "RUSTSEC-2026-0387",
+]

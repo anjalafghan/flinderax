@@ -147,7 +147,7 @@ export const tools: ToolDef[] = [
     name: "money_transfers_in",
     scopes: MONEY,
     description:
-      "Credits into the reserve account (Kotak) over the last `days` (default 60), newest first, and what each was for: savings (the monthly top-up) or card (money set aside for card spends and bills), mixed (joy's split: savings first until this period's top-up is met, the rest card money), or none (not counted as a transfer of the person's own money). tapped means an \"I moved\" tap is matched to it. Use it to cross-check joy's split against the person's habit: one big savings transfer early in the month, then small card top-ups. Amounts in paise.",
+      "Credits into the reserve account (Kotak) over the last `days` (default 60), newest first, and what each was for: savings (the monthly top-up) or card (money set aside for card spends and bills), mixed (joy's split: savings first until this period's top-up is met, the rest card money), or none (not counted as a transfer of the person's own money). tapped means an \"I moved\" tap is matched to it; confirmed means the person already said what it was for. Use it to cross-check joy's split against the person's habit: one big savings transfer early in the month, then small card top-ups. Amounts in paise.",
     input: { days: z.number().int().min(1).max(400).optional() },
     path: () => "/api/moves/transfers",
     query: (a) => ({ days: a.days }),

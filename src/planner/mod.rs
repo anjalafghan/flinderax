@@ -1033,6 +1033,9 @@ struct Cash {
     free: i64,
     safe_cash: i64,
     dates_held_applied: i64,
+    /// The rest of this month's Dates budget (not spent, not planned), kept so other spending can't
+    /// use it up.
+    dates_kept_applied: i64,
     safe: i64,
 }
 
@@ -1052,6 +1055,8 @@ impl Cash {
         let dates_held: i64 = planned_before(input, period.payday1).map(|d| d.amount.max(0)).fold(0i64, |a, b| a.saturating_add(b));
         let safe_before_dates = safe_cash.min(spending_left);
         let dates_held_applied = dates_held.min(safe_before_dates);
+        let pot_left = order::dates_pot(input, period).map_or(0, |p| p.left_paise.max(0));
+        let dates_kept_applied = pot_left.min(safe_before_dates - dates_held_applied);
         Cash {
             free_before_top_up,
             alloc_remaining,
@@ -1060,7 +1065,8 @@ impl Cash {
             free,
             safe_cash,
             dates_held_applied,
-            safe: safe_before_dates - dates_held_applied,
+            dates_kept_applied,
+            safe: safe_before_dates - dates_held_applied - dates_kept_applied,
         }
     }
 }
@@ -1217,6 +1223,14 @@ fn breakdown(f: &Facts) -> Vec<Line> {
             false,
         ));
     }
+    if cash.dates_kept_applied > 0 {
+        rows.push(line(
+            "Kept for dates this month",
+            -cash.dates_kept_applied,
+            Some("the Dates budget not spent or planned yet; plan a date to use it".into()),
+            false,
+        ));
+    }
     rows.push(line("Safe to spend", cash.safe, None, true));
     rows
 }
@@ -1274,7 +1288,13 @@ fn allocation_action(f: &Facts) -> Action {
     let start = f.period.start;
     let day = f.input.settings.allocation_day;
     let alloc_date = clamped(start.year(), start.month(), day);
-    let alloc_date = if alloc_date <= start { day_in_month_offset(start, 1, day) } else { alloc_date };
+    // A top-up day that falls on payday is due that payday, not a month later.
+    let alloc_date = if alloc_date < start { day_in_month_offset(start, 1, day) } else { alloc_date };
+    let when = match (alloc_date == start, f.input.today > alloc_date) {
+        (true, false) => "Today, payday".to_string(),
+        (true, true) => format!("Now (due on payday, {})", short_date(alloc_date)),
+        _ => format!("By {}", short_date(alloc_date)),
+    };
     let text = if cash.alloc_to_move == 0 {
         format!(
             "Savings top-up of {} {} → {} is due by {}, but nothing is free in {}. Skip it this month, or move money in first",
@@ -1282,13 +1302,13 @@ fn allocation_action(f: &Facts) -> Action {
         )
     } else if cash.alloc_to_move < cash.alloc_remaining {
         format!(
-            "By {}: move {} {} → {} (savings and set-asides). The plan is {}, but only {} is free this month",
-            short_date(alloc_date), format_inr(cash.alloc_to_move), sn, rn, format_inr(cash.alloc_remaining), format_inr(cash.alloc_to_move)
+            "{when}: move {} {} → {} (savings and set-asides). The plan is {}, but only {} is free this month",
+            format_inr(cash.alloc_to_move), sn, rn, format_inr(cash.alloc_remaining), format_inr(cash.alloc_to_move)
         )
     } else {
         // The parts add up to the month's plan, so they are spelled out only when nothing of it has moved yet.
         let what = if cash.alloc_to_move == f.budget.allocation_paise { allocation_parts(f.budget) } else { "the rest of savings and set-asides".into() };
-        format!("By {}: move {} {} → {} ({what})", short_date(alloc_date), format_inr(cash.alloc_to_move), sn, rn)
+        format!("{when}: move {} {} → {} ({what})", format_inr(cash.alloc_to_move), sn, rn)
     };
     // The one payday number: this top-up and the card lines above it, together.
     let cards = f.bills.uncovered;

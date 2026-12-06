@@ -318,6 +318,8 @@ export interface TransferIn {
   card_paise: number;
   /** An "I moved" tap is linked to it. */
   tapped: boolean;
+  /** The person said what it was for; the card stops asking. */
+  confirmed: boolean;
 }
 
 // ---------- projection / what-if ----------
@@ -750,6 +752,13 @@ export interface GoalsResponse {
   /** Months of needs covered by savings, in tenths (42 = 4.2 months). */
   months_covered_tenths: number | null;
   emergency_suggested_paise: number | null;
+  /** What the reserve (Kotak) actually holds for the goals kept there. */
+  reserve: {
+    account_name: string;
+    savings_paise: number;
+    goals_saved_paise: number;
+    short_paise: number;
+  } | null;
 }
 
 export interface GoalInput {

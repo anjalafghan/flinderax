@@ -1,5 +1,5 @@
 # Wakes the sleeping Fly machine twice a day and has it send the nudges: a morning one about today
-# (07:30 IST) and an evening one about tomorrow (19:00 IST). Cron runs in UTC.
+# (07:30 IST) and an evening one about tomorrow (19:00 IST), plus a Sunday weekly count. Cron runs in UTC.
 #
 # One-time setup (see docs/notifications.md):
 #   fly secrets set VAPID_PRIVATE_KEY=... PUSH_RUN_TOKEN=... -a joy
@@ -9,10 +9,11 @@ on:
   schedule:
     - cron: "0 2 * * *" # 07:30 IST
     - cron: "30 13 * * *" # 19:00 IST
+    - cron: "15 2 * * 0" # Sunday 07:45 IST: the weekly decision count
   workflow_dispatch:
     inputs:
       slot:
-        description: morning or evening
+        description: morning, evening or weekly
         default: morning
 jobs:
   send:
@@ -24,8 +25,9 @@ jobs:
           INPUT_SLOT: ${{ github.event.inputs.slot }}
           SCHEDULE: ${{ github.event.schedule }}
         run: |
-          if [ "$INPUT_SLOT" = "morning" ] || [ "$INPUT_SLOT" = "evening" ]; then echo "slot=$INPUT_SLOT" >> "$GITHUB_OUTPUT";
+          if [ "$INPUT_SLOT" = "morning" ] || [ "$INPUT_SLOT" = "evening" ] || [ "$INPUT_SLOT" = "weekly" ]; then echo "slot=$INPUT_SLOT" >> "$GITHUB_OUTPUT";
           elif [ "$SCHEDULE" = "0 2 * * *" ]; then echo "slot=morning" >> "$GITHUB_OUTPUT";
+          elif [ "$SCHEDULE" = "15 2 * * 0" ]; then echo "slot=weekly" >> "$GITHUB_OUTPUT";
           else echo "slot=evening" >> "$GITHUB_OUTPUT"; fi
       - name: Send
         env:

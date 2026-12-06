@@ -870,7 +870,22 @@ async fn a_kept_date_can_be_linked_to_the_transaction_that_paid_for_it() {
     assert_eq!(t.text(&format!("SELECT category FROM transactions WHERE txn_id = '{dinner}'")).await, "dates");
     assert_eq!(t.scalar(&format!("SELECT category_locked FROM transactions WHERE txn_id = '{dinner}'")).await, 1);
     let item = t.item(&rohit, hid).await;
-    assert_eq!(item["linked_txn"]["txn_id"], dinner.as_str(), "{item}");
+    assert_eq!(item["linked_txns"][0]["txn_id"], dinner.as_str(), "{item}");
+
+    // A second payment of his (the advance, the chai) adds to the same date: the cost is their sum.
+    let r = t.post(&format!("/api/dates/history/{hid}/link"), &rohit, json!({"txn_id": chai})).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(t.scalar(&format!("SELECT actual_cost FROM joy_history WHERE id = {hid}")).await, 132_050);
+    assert_eq!(t.item(&rohit, hid).await["linked_txns"].as_array().unwrap().len(), 2);
+    // Linking the same one again changes nothing.
+    assert_eq!(t.post(&format!("/api/dates/history/{hid}/link"), &rohit, json!({"txn_id": chai})).await.status, StatusCode::OK);
+    assert_eq!(t.scalar(&format!("SELECT count(*) FROM joy_history_txns WHERE history_id = {hid}")).await, 2);
+    // Taking one off: the rest set the cost again.
+    assert_eq!(t.post(&format!("/api/dates/history/{hid}/unlink"), &rohit, json!({"txn_id": chai})).await.status, StatusCode::OK);
+    assert_eq!(t.scalar(&format!("SELECT actual_cost FROM joy_history WHERE id = {hid}")).await, 123_050);
+    assert_eq!(t.scalar(&format!("SELECT category_locked FROM transactions WHERE txn_id = '{chai}'")).await, 0);
+    // She sees none of his payments on the date.
+    assert_eq!(t.item(&neha, hid).await["linked_txns"].as_array().unwrap().len(), 0);
 
     // It no longer counts as a candidate for another date, and cannot be linked twice.
     let cook2 = t.id_of(&couple, "Play Pokémon Emerald together").await;
@@ -885,7 +900,8 @@ async fn a_kept_date_can_be_linked_to_the_transaction_that_paid_for_it() {
 
     // Unlinking frees the transaction; the cost stays as typed so nothing the couple relied on vanishes.
     assert_eq!(t.post(&format!("/api/dates/history/{hid}/unlink"), &rohit, json!({})).await.status, StatusCode::OK);
-    assert_eq!(t.scalar(&format!("SELECT txn_id IS NULL FROM joy_history WHERE id = {hid}")).await, 1);
+    assert_eq!(t.scalar(&format!("SELECT count(*) FROM joy_history_txns WHERE history_id = {hid}")).await, 0);
+    assert_eq!(t.scalar(&format!("SELECT actual_cost FROM joy_history WHERE id = {hid}")).await, 123_050, "the cost stays");
     assert_eq!(t.scalar(&format!("SELECT category_locked FROM transactions WHERE txn_id = '{dinner}'")).await, 0);
     assert_eq!(t.post(&format!("/api/dates/history/{hid2}/link"), &rohit, json!({"txn_id": dinner})).await.status, StatusCode::OK, "free again");
 }
@@ -911,7 +927,7 @@ async fn a_linked_payment_is_not_taken_by_a_second_date_of_a_similar_amount() {
     t.get("/api/joy/summary", &rohit).await;
     // The second date's guess may take the first payment, but never the linked one.
     assert_eq!(t.text(&format!("SELECT category FROM transactions WHERE txn_id = '{two}'")).await, "dates");
-    assert_eq!(t.scalar(&format!("SELECT txn_id = '{two}' FROM joy_history WHERE id = {a}")).await, 1);
+    assert_eq!(t.scalar(&format!("SELECT count(*) FROM joy_history_txns WHERE history_id = {a} AND txn_id = '{two}'")).await, 1);
 }
 
 #[tokio::test]

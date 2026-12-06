@@ -128,6 +128,11 @@ export const WRITE_PATHS = [
   "/api/ingest/parse",
   "/api/ingest/unrecognized/dismiss",
   "/api/ingest/payees/categorize",
+  // One transaction's category (money_set_category), a reserve credit's purpose
+  // (money_set_transfer_purpose) and "Can I afford it?" (a POST that changes nothing).
+  "/api/ingest/transactions/update",
+  "/api/moves/purpose",
+  "/api/plan/afford",
 ];
 /** Writes whose path carries an id: filling in a hand-marked day's slip (the server only fills blanks,
  * and only on a day marked by hand). */

@@ -3,7 +3,8 @@
 #                               bun run deploy:status -f    the same, then follow the live log
 #                               bun run deploy:status -a    the last 10 releases
 set -euo pipefail
-ROOT="$(git -C "$(dirname "$0")/.." rev-parse --show-toplevel)"
+# The main checkout, even when run from a worktree, so every release logs to one place.
+ROOT="$(dirname "$(git -C "$(dirname "$0")/.." rev-parse --path-format=absolute --git-common-dir)")"
 DIR="$ROOT/logs/deploys"
 S="$DIR/latest.status"
 

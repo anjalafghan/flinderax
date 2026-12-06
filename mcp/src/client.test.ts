@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { JoyClient, configFromEnv } from "./client.ts";
+import { JoyClient, configFromEnv, writable } from "./client.ts";
 import { tools } from "./tools.ts";
 
 const json = (body: unknown, status = 200) =>
@@ -113,10 +113,20 @@ test("the payee categorize path is writable, other ingest writes are not", async
       "k",
     ),
   ).toEqual({ updated: 2 });
-  expect(c.post("/api/ingest/transactions/update", {}, "k")).rejects.toThrow(
-    "cannot be written",
-  );
   expect(c.post("/api/ingest/transactions/delete", {}, "k")).rejects.toThrow(
     "cannot be written",
   );
+});
+
+test("every path a tool posts to is writable", async () => {
+  // A tool whose path is missing from WRITE_PATHS fails at run time with "cannot be written".
+  const dir = new URL(".", import.meta.url).pathname;
+  const paths = new Set<string>();
+  for (const f of ["server.ts", "custom.ts"]) {
+    const src = await Bun.file(dir + f).text();
+    for (const m of src.matchAll(/client\.post\(\s*["`]([^"`]+)["`]/g)) paths.add(m[1]!);
+  }
+  expect(paths.size).toBeGreaterThan(5);
+  for (const p of paths)
+    expect([p, writable(p.replace(/\$\{[^}]+\}/g, "42"))]).toEqual([p, true]);
 });

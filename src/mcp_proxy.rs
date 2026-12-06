@@ -6,9 +6,15 @@
 //! token, so scopes, audit rows and the privacy rules all apply exactly as for any other token call.
 //!
 //! Off unless `JOY_MCP_ENTRY` names the script (the Docker image sets it); `/mcp` is then a 404.
+//!
+//! Bun is started by the first `/mcp` request, not at boot, and stopped after `IDLE` without one: it
+//! is the machine's largest steady memory user (~50 MB) for a connector used now and then. The first
+//! call after a quiet spell waits for it to start. The MCP server is stateless (no sessions), so
+//! stopping it loses nothing.
 
 use std::sync::OnceLock;
-use std::time::Duration;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 
 use axum::body::Body;
 use axum::extract::Request;
@@ -37,12 +43,88 @@ const RESPONSE_HEADERS: [HeaderName; 4] = [
     HeaderName::from_static("mcp-session-id"),
 ];
 
+/// How long Bun may sit unused before it is stopped.
+const IDLE: Duration = Duration::from_secs(10 * 60);
+/// How long a request waits for a starting Bun to listen.
+const START_WAIT: Duration = Duration::from_secs(15);
+
 struct Sidecar {
     port: u16,
     client: reqwest::Client,
+    bun: String,
+    entry: String,
+    hosts: String,
+    joy_url: String,
+    /// The running child, if any.
+    child: tokio::sync::Mutex<Option<tokio::process::Child>>,
+    /// Seconds since `epoch` of the last `/mcp` request.
+    last_used: AtomicU64,
+    epoch: Instant,
 }
 
 static SIDECAR: OnceLock<Sidecar> = OnceLock::new();
+
+impl Sidecar {
+    fn touch(&self) {
+        self.last_used.store(self.epoch.elapsed().as_secs(), Ordering::Relaxed);
+    }
+
+    fn idle_for(&self) -> Duration {
+        Duration::from_secs(self.epoch.elapsed().as_secs().saturating_sub(self.last_used.load(Ordering::Relaxed)))
+    }
+
+    /// Starts Bun unless it is already running, then waits until it accepts connections.
+    async fn ensure_running(&self) -> bool {
+        let mut slot = self.child.lock().await;
+        if let Some(child) = slot.as_mut() {
+            match child.try_wait() {
+                Ok(None) => return true,
+                Ok(Some(status)) => warn!("MCP: exited ({status}); starting again"),
+                Err(e) => warn!("MCP: lost the process: {e}; starting again"),
+            }
+        }
+        let spawned = tokio::process::Command::new(&self.bun)
+            .arg("run")
+            .arg(&self.entry)
+            .env("PORT", self.port.to_string())
+            .env("JOY_MCP_BIND", "127.0.0.1")
+            .env("JOY_URL", &self.joy_url)
+            .env("JOY_MCP_HOSTS", &self.hosts)
+            .env("NODE_ENV", "production")
+            .kill_on_drop(true)
+            .spawn();
+        match spawned {
+            Ok(child) => *slot = Some(child),
+            Err(e) => {
+                error!("MCP: could not start {}: {e}", self.bun);
+                *slot = None;
+                return false;
+            }
+        }
+        let started = Instant::now();
+        while started.elapsed() < START_WAIT {
+            if tokio::net::TcpStream::connect(("127.0.0.1", self.port)).await.is_ok() {
+                info!("MCP: started on 127.0.0.1:{} in {} ms", self.port, started.elapsed().as_millis());
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        warn!("MCP: not listening after {} s", START_WAIT.as_secs());
+        false
+    }
+
+    /// Stops Bun when nobody has used `/mcp` for `IDLE`.
+    async fn stop_if_idle(&self) {
+        if self.idle_for() < IDLE {
+            return;
+        }
+        let mut slot = self.child.lock().await;
+        if let Some(mut child) = slot.take() {
+            let _ = child.kill().await;
+            info!("MCP: stopped after {} min unused", IDLE.as_secs() / 60);
+        }
+    }
+}
 
 /// The host Claude connects to (`joy.fly.dev`, or `localhost:3000` locally), from `PUBLIC_URL`.
 /// Bun's DNS-rebinding check only accepts requests whose Host is in this list.
@@ -52,7 +134,7 @@ fn host_of(url: &str) -> Option<String> {
     (!host.is_empty()).then(|| host.to_string())
 }
 
-/// Starts the Bun MCP server and keeps it running (restarting with a back-off if it exits).
+/// Readies the Bun MCP server: it is started by the first `/mcp` request and stopped when idle.
 /// `joy_port` is the port Joy itself listens on, which Bun calls back over loopback.
 pub fn start(joy_port: &str) {
     let Ok(entry) = std::env::var("JOY_MCP_ENTRY") else { return };
@@ -66,40 +148,26 @@ pub fn start(joy_port: &str) {
             return;
         }
     };
-    if SIDECAR.set(Sidecar { port, client }).is_err() {
+    let sidecar = Sidecar {
+        port,
+        client,
+        bun,
+        entry,
+        hosts,
+        joy_url: format!("http://127.0.0.1:{joy_port}"),
+        child: tokio::sync::Mutex::new(None),
+        last_used: AtomicU64::new(0),
+        epoch: Instant::now(),
+    };
+    if SIDECAR.set(sidecar).is_err() {
         return;
     }
-    let joy_url = format!("http://127.0.0.1:{joy_port}");
-    tokio::spawn(async move {
-        let mut backoff = Duration::from_secs(1);
+    tokio::spawn(async {
         loop {
-            let started = std::time::Instant::now();
-            let child = tokio::process::Command::new(&bun)
-                .arg("run")
-                .arg(&entry)
-                .env("PORT", port.to_string())
-                .env("JOY_MCP_BIND", "127.0.0.1")
-                .env("JOY_URL", &joy_url)
-                .env("JOY_MCP_HOSTS", &hosts)
-                .env("NODE_ENV", "production")
-                .kill_on_drop(true)
-                .spawn();
-            match child {
-                Ok(mut child) => {
-                    info!("MCP: started on 127.0.0.1:{port}");
-                    match child.wait().await {
-                        Ok(status) => warn!("MCP: exited ({status})"),
-                        Err(e) => warn!("MCP: lost the process: {e}"),
-                    }
-                }
-                Err(e) => error!("MCP: could not start {bun}: {e}"),
+            tokio::time::sleep(Duration::from_secs(60)).await;
+            if let Some(s) = SIDECAR.get() {
+                s.stop_if_idle().await;
             }
-            // A server that ran a while gets restarted at once; one that keeps dying waits longer.
-            if started.elapsed() > Duration::from_secs(60) {
-                backoff = Duration::from_secs(1);
-            }
-            tokio::time::sleep(backoff).await;
-            backoff = (backoff * 2).min(Duration::from_secs(60));
         }
     });
 }
@@ -109,6 +177,10 @@ pub async fn proxy(req: Request) -> Response {
     let Some(sidecar) = SIDECAR.get() else {
         return StatusCode::NOT_FOUND.into_response();
     };
+    sidecar.touch();
+    if !sidecar.ensure_running().await {
+        return (StatusCode::SERVICE_UNAVAILABLE, "MCP is starting, try again").into_response();
+    }
     let (parts, body) = req.into_parts();
     let Ok(body) = axum::body::to_bytes(body, MAX_BODY).await else {
         return (StatusCode::PAYLOAD_TOO_LARGE, "Request too large").into_response();
@@ -123,7 +195,10 @@ pub async fn proxy(req: Request) -> Response {
         }
     }
     let res = match out.send().await {
-        Ok(r) => r,
+        Ok(r) => {
+            sidecar.touch();
+            r
+        }
         Err(e) => {
             // Never log the request: the URL is fixed, and the headers carry the token.
             warn!("MCP: sidecar unreachable: {}", if e.is_timeout() { "timeout" } else { "connect" });
@@ -146,6 +221,51 @@ pub async fn proxy(req: Request) -> Response {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    /// A stand-in for `bun run <entry>`: a tiny HTTP server on `$PORT`.
+    fn fake_bun(dir: &std::path::Path) -> String {
+        let path = dir.join("fake-bun.sh");
+        std::fs::write(&path, "#!/bin/sh\nexec python3 -m http.server \"$PORT\" --bind 127.0.0.1\n").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        path.to_string_lossy().into_owned()
+    }
+
+    #[tokio::test]
+    async fn the_sidecar_starts_on_first_use_and_stops_when_idle() {
+        let dir = std::env::temp_dir().join(format!("joy-mcp-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let s = Sidecar {
+            port,
+            client: reqwest::Client::new(),
+            bun: fake_bun(&dir),
+            entry: "unused".into(),
+            hosts: "localhost".into(),
+            joy_url: "http://127.0.0.1:1".into(),
+            child: tokio::sync::Mutex::new(None),
+            last_used: AtomicU64::new(0),
+            epoch: Instant::now(),
+        };
+        assert!(s.child.lock().await.is_none(), "nothing runs before the first request");
+        s.touch();
+        assert!(s.ensure_running().await, "started on demand");
+        assert!(tokio::net::TcpStream::connect(("127.0.0.1", port)).await.is_ok());
+        assert!(s.ensure_running().await, "a second request reuses it");
+        // Used a moment ago: kept.
+        s.stop_if_idle().await;
+        assert!(s.child.lock().await.is_some());
+        // Unused for longer than IDLE: stopped.
+        let s = Sidecar { epoch: Instant::now() - IDLE - Duration::from_secs(5), last_used: AtomicU64::new(0), ..s };
+        s.stop_if_idle().await;
+        assert!(s.child.lock().await.is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn host_of_strips_scheme_and_path() {
         assert_eq!(super::host_of("https://joy.fly.dev/").as_deref(), Some("joy.fly.dev"));

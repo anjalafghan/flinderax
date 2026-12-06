@@ -854,7 +854,7 @@ export function Slip({
             </details>
             <LinkPayment
               historyId={h.id}
-              linked={h.linked_txn}
+              linked={h.linked_txns}
               onDone={() =>
                 void finish(
                   { ok: true, to: "/joy/kept" },

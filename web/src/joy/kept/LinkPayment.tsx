@@ -10,8 +10,9 @@ export interface LinkedTxn {
 }
 
 /**
- * "Which payment was this?": your own bank debits around the day of the date. Linking one makes it
- * the date's real cost and stops the app guessing a match from day and amount.
+ * "Which payment was this?": your own bank debits around the day of the date. Linking makes them
+ * the date's real cost (an advance and the dinner add up) and stops the app guessing a match from
+ * day and amount.
  */
 export function LinkPayment({
   historyId,
@@ -19,7 +20,7 @@ export function LinkPayment({
   onDone,
 }: {
   historyId: number;
-  linked: LinkedTxn | null;
+  linked: LinkedTxn[];
   onDone: () => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -55,47 +56,56 @@ export function LinkPayment({
     }
   };
 
-  if (linked) {
-    return (
-      <p className="k-link">
-        Paid with {linked.merchant || "a payment"} ·{" "}
-        {formatINR(linked.amount_paise)}{" "}
-        <button
-          type="button"
-          className="btn-why"
-          disabled={busy}
-          onClick={() =>
-            void run(() => post(`/api/dates/history/${historyId}/unlink`))
-          }
-        >
-          Unlink
-        </button>
-        {error && <span role="alert"> {error}</span>}
-      </p>
-    );
-  }
+  const linkedIds = new Set(linked.map((t) => t.txn_id));
+  const paidWith = linked.length > 0 && (
+    <ul className="k-link k-link-list">
+      {linked.map((t) => (
+        <li key={t.txn_id}>
+          <span>
+            Paid with {t.merchant || "a payment"} · {formatINR(t.amount_paise)}
+          </span>{" "}
+          <button
+            type="button"
+            className="btn-why"
+            disabled={busy}
+            onClick={() =>
+              void run(() =>
+                post(`/api/dates/history/${historyId}/unlink`, {
+                  txn_id: t.txn_id,
+                }),
+              )
+            }
+          >
+            Unlink<span className="visually-hidden"> {t.merchant}</span>
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
   return (
-    <details
-      className="k-link"
-      open={open}
-      onToggle={(e) => {
-        const now = (e.currentTarget as HTMLDetailsElement).open;
-        setOpen(now);
-        if (now && list === null) void load();
-      }}
-    >
-      <summary
-        onClick={() => {
-          if (!open && list === null) void load();
+    <>
+      {paidWith}
+      <details
+        className="k-link"
+        open={open}
+        onToggle={(e) => {
+          const now = (e.currentTarget as HTMLDetailsElement).open;
+          setOpen(now);
+          if (now && list === null) void load();
         }}
       >
-        Which payment was this?
-      </summary>
+        <summary
+          onClick={() => {
+            if (!open && list === null) void load();
+          }}
+        >
+          {linked.length ? "Add another payment" : "Which payment was this?"}
+        </summary>
       {list && list.length === 0 && (
         <p>No payments of yours around that day.</p>
       )}
       <ul className="k-link-list">
-        {(list ?? []).map((t) => (
+        {(list ?? []).filter((t) => !linkedIds.has(t.txn_id)).map((t) => (
           <li key={t.txn_id}>
             <span>
               {t.merchant || "Payment"} · {formatINR(t.amount_paise)} · {t.day}
@@ -118,6 +128,7 @@ export function LinkPayment({
         ))}
       </ul>
       {error && <p role="alert">{error}</p>}
-    </details>
+      </details>
+    </>
   );
 }

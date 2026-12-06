@@ -1,6 +1,7 @@
 //! `/api/diet`: weekly diet habits, food money, body marks. Phase 5. All private to one user:
 //! every query filters by `user_id`, and an unknown or foreign id is a 404.
 
+use crate::handlers::common::unprocessable;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use axum::{
@@ -25,10 +26,6 @@ use crate::{
 };
 
 type User = Extension<(String, String)>;
-
-fn unprocessable(msg: impl Into<String>) -> AppError {
-    AppError(StatusCode::UNPROCESSABLE_ENTITY, msg.into())
-}
 
 fn parse_day(s: &str) -> Option<Date> {
     crate::planner::dates::parse_ymd(s)

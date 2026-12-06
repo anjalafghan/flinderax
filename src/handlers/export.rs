@@ -132,6 +132,13 @@ pub async fn export(State(state): State<AppState>, Extension((user_id, _)): Exte
         let photos = format!(
             "SELECT p.* FROM joy_history_photos p JOIN joy_history h ON h.id = p.history_id WHERE h.couple_id = ? AND p.history_id NOT IN ({sealed})"
         );
+        // Which payments paid for which date: only your own (your partner's bank data is theirs).
+        let me = if who == 0 { "c.user_0" } else { "c.user_1" };
+        let date_payments = format!(
+            "SELECT l.* FROM joy_history_txns l JOIN joy_history h ON h.id = l.history_id JOIN couples c ON c.couple_id = h.couple_id
+               JOIN transactions t ON t.txn_id = l.txn_id AND t.user_id = {me}
+              WHERE h.couple_id = ? AND l.history_id NOT IN ({sealed})"
+        );
         // Only your own quiet marks: your partner's are theirs.
         let my_wants = format!(
             "SELECT w.* FROM joy_wants w JOIN joy_activities a ON a.id = w.activity_id WHERE a.couple_id = ? AND w.person = {who}"
@@ -140,6 +147,7 @@ pub async fn export(State(state): State<AppState>, Extension((user_id, _)): Exte
             ("memories", &memories),
             ("tasks", &tasks),
             ("date_photos", &photos),
+            ("date_payments", &date_payments),
             ("checkins", "SELECT * FROM joy_checkins WHERE couple_id = ?"),
             ("month_budget", "SELECT * FROM joy_month_budget WHERE couple_id = ?"),
             ("settings", "SELECT * FROM joy_settings WHERE couple_id = ?"),

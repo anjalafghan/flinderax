@@ -4,7 +4,7 @@ joy sends two nudges a day to browsers that turned them on (Settings → Notific
 
 - **morning, 07:30 IST:** what is due today (bills, dates, birthdays, follow-ups, overdue follow-ups);
 - **evening, 19:00 IST:** what is on tomorrow;
-- **weekly (`?slot=weekly`, schedule it for Sunday morning):** how many things need a decision ("This week: 3 things need a decision."), a count only. Not scheduled yet: add a weekly cron to `.github/workflows/notify.yml`.
+- **weekly (`?slot=weekly`, schedule it for Sunday morning):** how many things need a decision ("This week: 3 things need a decision."), a count only, Sundays at 07:45 IST.
 
 A nudge only counts things by kind ("Today: 2 bills, 1 date."). It never shows names or amounts, so a
 lock screen reveals nothing. Nothing is sent when there is nothing to say.

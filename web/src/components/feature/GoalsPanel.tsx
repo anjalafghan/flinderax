@@ -380,6 +380,18 @@ export function GoalsPanel() {
             Emergency cover: <span className="tabular-nums">{covered}</span>
           </p>
         )}
+        {data?.reserve && data.reserve.goals_saved_paise > 0 && (
+          <p className="text-sm text-muted-foreground max-w-prose" data-testid="reserve-holds">
+            {data.reserve.account_name} holds{" "}
+            <span className="tabular-nums">{formatINR(data.reserve.savings_paise)}</span> of savings
+            for the{" "}
+            <span className="tabular-nums">{formatINR(data.reserve.goals_saved_paise)}</span> your goals
+            count as saved
+            {data.reserve.short_paise > 0
+              ? `: ${formatINR(data.reserve.short_paise)} short.`
+              : ", all of it there."}
+          </p>
+        )}
       </CardHeader>
       <CardContent className="space-y-6">
         {isLoading && (
