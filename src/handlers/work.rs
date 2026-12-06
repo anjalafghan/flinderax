@@ -20,7 +20,7 @@ use crate::{
     validate,
 };
 
-type User = Extension<(String, String)>;
+use crate::handlers::common::User;
 
 /// Most leads one user may keep.
 const MAX_LEADS: i64 = 100;

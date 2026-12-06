@@ -14,6 +14,22 @@ export const MONTHS = [
   "Dec",
 ];
 
+/** "January" to "December", indexed from 0. */
+export const MONTH_NAMES = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+];
+
 /** "2026-10-30" -> "30 Oct". Parsed from the string so the viewer's timezone can't shift it. */
 export function formatDay(iso: string): string {
   const [, m, d] = iso.split("-").map(Number);
@@ -40,11 +56,25 @@ export function thisYearMonth(now: Date = new Date()): string {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
 }
 
-/** "2026-12" plus 4 months is "2027-04". */
+/** "2026-12" plus 4 months is "2027-04"; addMonths("2026-01", -1) is "2025-12". */
 export function addMonths(ym: string, k: number): string {
   const [y, m] = ym.split("-").map(Number);
-  const mi = y * 12 + (m - 1) + k;
-  return `${Math.floor(mi / 12)}-${String((mi % 12) + 1).padStart(2, "0")}`;
+  const index = y * 12 + (m - 1) + k;
+  const year = Math.floor(index / 12);
+  const month = index - year * 12 + 1;
+  return `${year}-${String(month).padStart(2, "0")}`;
+}
+
+/** "2026-11" -> "Nov". Parsed from the string so the viewer's timezone can't shift it. */
+export function monthShort(ym: string): string {
+  const [, m] = ym.split("-").map(Number);
+  return MONTHS[m - 1];
+}
+
+/** A day of the month typed into a form: "1" to "31" gives the number, anything else (blank too) null. */
+export function parseDay(v: string): number | null {
+  const n = Number(v);
+  return v.trim() && Number.isInteger(n) && n >= 1 && n <= 31 ? n : null;
 }
 
 /** "2027-04" -> "Apr 2027". */

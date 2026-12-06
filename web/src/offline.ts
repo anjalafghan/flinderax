@@ -42,24 +42,32 @@ export function enqueue(item: Queued) {
   save([...loadQueue(), { ...item, sessionId }]);
 }
 
+/** The header that makes a POST happen once however often it is sent (the server's Idempotency-Key layer). */
+export const idempotencyHeader = (key: string): Record<string, string> => ({
+  "Idempotency-Key": key,
+});
+
 const post = (url: string, body: unknown, key: string) =>
   fetch(url, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      "Idempotency-Key": key,
+      ...idempotencyHeader(key),
       ...authHeadersFor(storageGet("token")),
     },
     body: JSON.stringify(body),
   });
 
-/** Sends a POST. If the network is down it is kept for later. A refusal from the server comes back as the response. */
+/**
+ * Sends a POST. If the network is down it is kept for later. A refusal from the server comes back as the response.
+ * `key` is the Idempotency-Key to send; pass one when the body also carries it, so both agree.
+ */
 export async function sendOrQueue(
   url: string,
   body: unknown,
   label: string,
+  key: string = crypto.randomUUID(),
 ): Promise<{ queued: boolean; response?: Response }> {
-  const key = crypto.randomUUID();
   try {
     return { queued: false, response: await post(url, body, key) };
   } catch {
@@ -69,7 +77,7 @@ export async function sendOrQueue(
   }
 }
 
-/** Sends what is waiting, oldest first. Stops at the first network or server failure; drops (and names) what the server refuses. */
+/** Sends what is waiting, oldest first. Stops at the first network or server failure (or a 409: still being handled); drops (and names) what the server refuses. */
 export async function flush(): Promise<{
   sent: number;
   dropped: string[];
@@ -90,7 +98,8 @@ export async function flush(): Promise<{
       break;
     }
     // An expired login is recoverable: retain the write until this session is authenticated again.
-    if (res.status >= 500 || res.status === 401) break;
+    // A 409 means the server is still handling an earlier send with this key: keep it and try later.
+    if (res.status >= 500 || res.status === 401 || res.status === 409) break;
     if (res.ok) sent += 1;
     else dropped.push(item.label);
     queue = queue.slice(1);

@@ -2,6 +2,7 @@
 // through `formatINR` from ./money.
 
 import { formatINR } from "@/utils/money";
+import { MONTH_NAMES, thisYearMonth } from "@/utils/dates";
 
 /** Category ids are fixed by the server. Order is the order shown in the category <select>. */
 export const CATEGORY_IDS: readonly string[] = [
@@ -103,38 +104,10 @@ export function barWidth(value: number, max: number): number {
   return Math.min(100, (value / max) * 100);
 }
 
-const MONTH_NAMES = [
-  "January",
-  "February",
-  "March",
-  "April",
-  "May",
-  "June",
-  "July",
-  "August",
-  "September",
-  "October",
-  "November",
-  "December",
-];
-
-/** Local "YYYY-MM" for a date. */
-export function monthKey(d: Date): string {
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-}
 
 /** Local "YYYY-MM-DD" for a date (the default date for a manual entry). */
 export function dateKey(d: Date): string {
-  return `${monthKey(d)}-${String(d.getDate()).padStart(2, "0")}`;
-}
-
-/** "2026-11" shifted by whole months: shiftMonth("2026-01", -1) = "2025-12". */
-export function shiftMonth(ym: string, delta: number): string {
-  const [y, m] = ym.split("-").map(Number);
-  const index = y * 12 + (m - 1) + delta;
-  const year = Math.floor(index / 12);
-  const month = index - year * 12 + 1;
-  return `${year}-${String(month).padStart(2, "0")}`;
+  return `${thisYearMonth(d)}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
 /** "2026-11" -> "November 2026". Parsed from the string so the viewer's timezone can't shift it. */
@@ -143,11 +116,6 @@ export function monthTitle(ym: string): string {
   return `${MONTH_NAMES[m - 1]} ${y}`;
 }
 
-/** "2026-11" -> "Nov". */
-export function monthShort(ym: string): string {
-  const [, m] = ym.split("-").map(Number);
-  return MONTH_NAMES[m - 1].slice(0, 3);
-}
 
 export interface SignedTxn {
   direction: "debit" | "credit";

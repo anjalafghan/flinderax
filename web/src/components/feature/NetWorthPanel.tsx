@@ -3,21 +3,7 @@ import { LineChart } from "@/components/feature/LineChart";
 import { MoneyCounter } from "@/components/feature/MoneyCounter";
 import { formatINR } from "@/utils/money";
 import { cn } from "@/utils/cn";
-
-const MONTHS = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "May",
-  "Jun",
-  "Jul",
-  "Aug",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dec",
-];
+import { MONTHS } from "@/utils/dates";
 
 /** "2026-09" -> "Sep '26". Parsed from the string so the viewer's timezone can't shift it. */
 function monthLabel(ym: string): string {

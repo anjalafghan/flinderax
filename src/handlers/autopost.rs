@@ -10,13 +10,11 @@ use crate::{
     handlers::{common::AppError, plan::load_settings},
     planner::{
         autopost::{due_postings, Posting, Seen, MATCH_WINDOW_DAYS, MAX_LOOKBACK_DAYS},
-        parse_year_month, Bucket, CommitmentIn, Freq, IncomeIn,
+        CommitmentIn, IncomeIn,
     },
 };
 
-fn parse_date(s: &str) -> Option<Date> {
-    crate::planner::dates::parse_ymd_prefix(s)
-}
+use crate::planner::dates::parse_ymd_prefix as parse_date;
 
 /// Account id -> the date its balance was last typed in. Accounts without one are never touched.
 async fn load_baselines(db: &sqlx::SqlitePool, user_id: &str) -> Result<HashMap<String, Date>, AppError> {
@@ -41,39 +39,14 @@ async fn load_incomes(db: &sqlx::SqlitePool, user_id: &str) -> Result<Vec<(Strin
     .collect())
 }
 
+/// The active fixed payments that move money on one of the user's accounts, keyed by id.
 async fn load_commitments(db: &sqlx::SqlitePool, user_id: &str) -> Result<Vec<(String, CommitmentIn)>, AppError> {
-    Ok(sqlx::query!(
-        r#"SELECT commitment_id AS "commitment_id!", label, amount_paise, day_of_month, account_id, bucket,
-                  frequency, due_month, every_months, first_month, to_account_id, active AS "active: bool", start_month, end_month,
-                  waiting_from
-           FROM commitments
-           WHERE user_id = ? AND active = 1 AND (account_id IS NOT NULL OR to_account_id IS NOT NULL)"#,
-        user_id
-    )
-    .fetch_all(db)
-    .await?
-    .into_iter()
-    .map(|c| {
-        (
-            c.commitment_id.clone(),
-            CommitmentIn {
-                id: c.commitment_id,
-                label: c.label,
-                amount: c.amount_paise,
-                day: c.day_of_month as u8,
-                account_id: c.account_id,
-                active: c.active,
-                bucket: Bucket::parse(&c.bucket).unwrap_or(Bucket::Needs),
-                freq: Freq::from_columns(&c.frequency, c.every_months, c.first_month.as_deref()),
-                due_month: c.due_month.map(|m| m as u8),
-                to_account_id: c.to_account_id,
-                start_month: c.start_month.as_deref().and_then(parse_year_month),
-                end_month: c.end_month.as_deref().and_then(parse_year_month),
-                waiting_from: c.waiting_from.as_deref().and_then(parse_year_month),
-            },
-        )
-    })
-    .collect())
+    Ok(crate::handlers::dashboard::load_commitments(db, user_id)
+        .await?
+        .into_iter()
+        .filter(|c| c.active && (c.account_id.is_some() || c.to_account_id.is_some()))
+        .map(|c| (c.id.clone(), c))
+        .collect())
 }
 
 /// Recent money movements on the user's accounts, signed: a posting that matches one is not made again.

@@ -38,8 +38,9 @@ pub fn paise_from_text(text: &str) -> Result<i64, String> {
 
 /// Paise as the plain text an input field holds: "1200" or "1200.50" (no symbol, no commas).
 pub fn plain_rupees(paise: i64) -> String {
-    let (r, p) = (paise / 100, (paise % 100).abs());
-    if p == 0 { r.to_string() } else { format!("{r}.{p:02}") }
+    let sign = if paise < 0 { "-" } else { "" };
+    let (r, p) = ((paise / 100).unsigned_abs(), (paise % 100).unsigned_abs());
+    if p == 0 { format!("{sign}{r}") } else { format!("{sign}{r}.{p:02}") }
 }
 
 /// Longest tenure / horizon in months that any planner input may span (100 years).
@@ -129,5 +130,8 @@ mod tests {
         }
         assert_eq!(plain_rupees(120_000), "1200");
         assert_eq!(plain_rupees(120_050), "1200.50");
+        assert_eq!(plain_rupees(-50), "-0.50", "a sign is never lost under one rupee");
+        assert_eq!(plain_rupees(-150), "-1.50");
+        assert_eq!(plain_rupees(-200), "-2");
     }
 }

@@ -1,11 +1,9 @@
 use axum::{
     extract::State,
-    http::StatusCode,
     Extension, Json,
 };
 use time::{format_description::well_known::Rfc3339, OffsetDateTime, PrimitiveDateTime, macros::format_description};
 use nanoid::nanoid;
-use tracing::error;
 
  use crate::{
      handlers::{
@@ -43,8 +41,8 @@ pub struct CardListItem {
     last_total_due_paise: i64,
     last_delta_paise: i64,
     /// Deprecated: rupees as a float, kept for clients cached before the paise fields. Use `*_paise`.
-    last_total_due: Option<f64>,
-    last_delta: Option<f64>,
+    last_total_due: f64,
+    last_delta: f64,
     last_4_digits: Option<String>,
 }
 
@@ -81,10 +79,7 @@ pub async fn create_card(
     Extension((user_id, _role)): Extension<(String, String)>,
     Json(card_details): Json<CreateCardPayload>,
 ) -> Result<Json<CardResponse>, AppError> {
-    let mut tx = state.db.begin().await.map_err(|e| {
-        error!("Error setting transaction check {} ", e);
-        AppError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string())
-    })?;
+    let mut tx = state.db.begin().await?;
 
     validate_cycle(&card_details.statement_day, &card_details.due_day)?;
     ensure_account_owned(&state.db, &card_details.pay_from_account_id, &user_id).await?;
@@ -107,18 +102,16 @@ pub async fn create_card(
         card_details.pay_from_account_id
     )
     .execute(&mut *tx)
-    .await
-    .map_err(internal)?;
+    .await?;
 
     sqlx::query!(
         "INSERT INTO card_running_state (card_id, last_total_due_paise, last_delta_paise) VALUES (?, 0, 0)",
         card_id
     )
     .execute(&mut *tx)
-    .await
-    .map_err(internal)?;
+    .await?;
 
-    tx.commit().await.map_err(internal)?;
+    tx.commit().await?;
 
 
     Ok(Json(CardResponse {
@@ -155,8 +148,7 @@ pub async fn update(
         user_id
     )
     .execute(&state.db)
-    .await
-    .map_err(internal)?;
+    .await?;
     if res.rows_affected() == 0 {
         return Err(not_found("Card not found or you don't have permission to modify it"));
     }
@@ -184,8 +176,7 @@ pub async fn get_card(
         user_id
     )
     .fetch_optional(&state.db)
-    .await
-    .map_err(internal)?
+    .await?
     .ok_or_else(|| not_found("Card not found or you don't have permission to view it"))?;
 
     Ok(Json(ShowGetCardResponse {
@@ -198,8 +189,8 @@ pub async fn get_card(
         // LEFT JOIN: a card with no running-state row yet has no total, which reads as zero.
         last_total_due_paise: card.last_total_due_paise.unwrap_or(0),
         last_delta_paise: card.last_delta_paise.unwrap_or(0),
-        last_total_due: Some(rupees(card.last_total_due_paise.unwrap_or(0))),
-        last_delta: Some(rupees(card.last_delta_paise.unwrap_or(0))),
+        last_total_due: rupees(card.last_total_due_paise.unwrap_or(0)),
+        last_delta: rupees(card.last_delta_paise.unwrap_or(0)),
         statement_day: card.statement_day,
         due_day: card.due_day,
         credit_limit_paise: card.credit_limit_paise,
@@ -220,8 +211,7 @@ pub async fn get_all_cards(
         user_id
     )
     .fetch_all(&state.db)
-    .await
-    .map_err(internal)?;
+    .await?;
 
     let cards = cards
         .into_iter()
@@ -234,8 +224,8 @@ pub async fn get_all_cards(
             // LEFT JOIN: a card with no running-state row yet has no total, which reads as zero.
             last_total_due_paise: card.last_total_due_paise.unwrap_or(0),
             last_delta_paise: card.last_delta_paise.unwrap_or(0),
-            last_total_due: Some(rupees(card.last_total_due_paise.unwrap_or(0))),
-            last_delta: Some(rupees(card.last_delta_paise.unwrap_or(0))),
+            last_total_due: rupees(card.last_total_due_paise.unwrap_or(0)),
+            last_delta: rupees(card.last_delta_paise.unwrap_or(0)),
             last_4_digits: card.last_4_digits,
         }))
         .collect::<Result<Vec<_>, AppError>>()?;
@@ -256,8 +246,7 @@ pub async fn delete_card(
         user_id
     )
     .execute(&state.db)
-    .await
-    .map_err(internal)?;
+    .await?;
 
     if result.rows_affected() == 0 {
         return Err(not_found("Card not found or you don't have permission to delete it"));
@@ -291,10 +280,7 @@ pub(crate) async fn record_total(
     )
     .execute(&mut *tx)
     .await
-    .map_err(|e| {
-        error!("Error setting card event {} ", e);
-        AppError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string())
-    })?;
+    ?;
 
     let result = sqlx::query!(
         "UPDATE card_running_state
@@ -308,10 +294,7 @@ pub(crate) async fn record_total(
     )
     .fetch_one(&mut *tx)
     .await
-    .map_err(|e| {
-        error!("Error setting card running state {} ", e);
-        AppError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string())
-    })?;
+    ?;
 
     Ok((transaction_id, result.last_delta_paise))
 }
@@ -363,8 +346,7 @@ pub async fn get_history(
         payload.card_id
     )
     .fetch_all(&state.db)
-    .await
-    .map_err(internal)?;
+    .await?;
 
     let histories = history
         .into_iter()
@@ -386,31 +368,14 @@ pub async fn reset_transactions(
 ) -> Result<Json<CardResponse>, AppError> {
     let card_id = &payload.card_id;
 
-    let card_exists = sqlx::query!(
-        "SELECT card_id FROM cards WHERE card_id = ? AND user_id = ?",
-        card_id,
-        user_id
-    )
-    .fetch_optional(&state.db)
-    .await
-    .map_err(internal)?;
+    ensure_card_owned(&state.db, card_id, &user_id).await?;
 
-    if card_exists.is_none() {
-        return Err(not_found("Card not found or you don't have permission to reset it"));
-    }
-
-    let mut tx = state.db.begin().await.map_err(|e| {
-        error!("Error starting transaction: {}", e);
-        AppError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string())
-    })?;
+    let mut tx = state.db.begin().await?;
 
     sqlx::query!("DELETE FROM card_events WHERE card_id = ?", card_id)
         .execute(&mut *tx)
         .await
-        .map_err(|e| {
-            error!("Error deleting card events: {}", e);
-            AppError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string())
-        })?;
+        ?;
 
     // The planner reads the latest balance snapshot, so a reset that left the snapshots would still
     // show the old balance (and old spending). A runtime query keeps the committed .sqlx data valid.
@@ -418,10 +383,7 @@ pub async fn reset_transactions(
         .bind(card_id)
         .execute(&mut *tx)
         .await
-        .map_err(|e| {
-            error!("Error deleting card snapshots: {}", e);
-            AppError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string())
-        })?;
+        ?;
 
     sqlx::query!(
         "UPDATE card_running_state SET last_total_due_paise = 0, last_delta_paise = 0 WHERE card_id = ?",
@@ -429,15 +391,9 @@ pub async fn reset_transactions(
     )
     .execute(&mut *tx)
     .await
-    .map_err(|e| {
-        error!("Error resetting card running state: {}", e);
-        AppError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string())
-    })?;
+    ?;
 
-    tx.commit().await.map_err(|e| {
-        error!("Error committing transaction: {}", e);
-        AppError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string())
-    })?;
+    tx.commit().await?;
 
 
     Ok(Json(CardResponse {
@@ -454,24 +410,9 @@ pub async fn delete_transaction(
     let card_id = &payload.card_id;
     let transaction_id = &payload.transaction_id;
 
-    // Verify card belongs to user
-    let card_exists = sqlx::query!(
-        "SELECT card_id FROM cards WHERE card_id = ? AND user_id = ?",
-        card_id,
-        user_id
-    )
-    .fetch_optional(&state.db)
-    .await
-    .map_err(internal)?;
+    ensure_card_owned(&state.db, card_id, &user_id).await?;
 
-    if card_exists.is_none() {
-        return Err(not_found("Card not found or you don't have permission to delete transactions"));
-    }
-
-    let mut tx = state.db.begin().await.map_err(|e| {
-        error!("Error starting transaction: {}", e);
-        AppError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string())
-    })?;
+    let mut tx = state.db.begin().await?;
 
     // Delete the transaction
     let result = sqlx::query!(
@@ -480,8 +421,7 @@ pub async fn delete_transaction(
         card_id
     )
     .execute(&mut *tx)
-    .await
-    .map_err(internal)?;
+    .await?;
 
     if result.rows_affected() == 0 {
         return Err(not_found("Transaction not found"));
@@ -503,8 +443,7 @@ pub async fn delete_transaction(
         card_id
     )
     .fetch_optional(&mut *tx)
-    .await
-    .map_err(internal)?;
+    .await?;
 
     let (new_total_due, new_delta) = if let Some(latest) = latest_tx {
         // Get the second latest to calculate delta
@@ -524,8 +463,7 @@ pub async fn delete_transaction(
             latest.transaction_id
         )
         .fetch_optional(&mut *tx)
-        .await
-        .map_err(internal)?;
+        .await?;
 
         let delta = if let Some(prev) = second_latest {
             latest.total_due_input_paise - prev.total_due_input_paise
@@ -547,13 +485,9 @@ pub async fn delete_transaction(
         card_id
     )
     .execute(&mut *tx)
-    .await
-    .map_err(internal)?;
+    .await?;
 
-    tx.commit().await.map_err(|e| {
-        error!("Error committing transaction: {}", e);
-        AppError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string())
-    })?;
+    tx.commit().await?;
 
 
     Ok(Json(DeleteTransactionResponse {

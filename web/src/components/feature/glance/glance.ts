@@ -5,23 +5,10 @@ import type { HistoryView } from "@/joy/kept/types";
 import type { AnalyticsMonth } from "@/services/analytics";
 import type { Milestone } from "@/services/road";
 import type { YearView } from "@/services/year";
-import { toPaise } from "@/utils/money";
+import { toPaise, type CompactINROptions } from "@/utils/money";
 
-const LAKH = 100_000 * 100;
-const CRORE = 100 * LAKH;
-const THOUSAND = 1_000 * 100;
-
-/** Axis and bar labels: 1234500 -> "₹12k", 15000000 -> "₹1.5L", 2500000000 -> "₹2.5Cr". */
-export function shortINR(paise: number): string {
-  const sign = paise < 0 ? "−" : "";
-  const p = Math.abs(paise);
-  const one = (v: number) =>
-    Number.isInteger(v) ? String(v) : v.toFixed(1).replace(/\.0$/, "");
-  if (p >= CRORE) return `${sign}₹${one(Math.round((p / CRORE) * 10) / 10)}Cr`;
-  if (p >= LAKH) return `${sign}₹${one(Math.round((p / LAKH) * 10) / 10)}L`;
-  if (p >= THOUSAND) return `${sign}₹${Math.round(p / THOUSAND)}k`;
-  return `${sign}₹${Math.round(p / 100)}`;
-}
+/** Axis and bar labels: 1234500 -> "₹12k", 15000000 -> "₹1.5L", 2500000000 -> "₹2.5Cr"; negatives with "−". */
+export const SHORT_INR: CompactINROptions = { minus: "−", wholeThousands: true };
 
 /** "2026-04" -> "Apr"; with `year`, "Apr '26". */
 export function monthShort(ym: string, year = false): string {

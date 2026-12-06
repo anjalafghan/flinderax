@@ -8,25 +8,11 @@ import { MoneyInput } from "@/components/ui/money-input";
 import { rate, rupees } from "@/services/checkin";
 import { ordersPerWeek, useSaveDietCap, type FoodMoney } from "@/services/diet";
 import { toPaise, paiseToInput } from "@/utils/money";
+import { MONTHS } from "@/utils/dates";
 
 const SECTION =
   "relative flex h-full flex-col gap-5 overflow-hidden glass rounded-2xl p-5";
-const MONTH_NAMES = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "May",
-  "Jun",
-  "Jul",
-  "Aug",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dec",
-];
-
-const monthName = (ym: string) => MONTH_NAMES[Number(ym.slice(5)) - 1] ?? ym;
+const monthName = (ym: string) => MONTHS[Number(ym.slice(5)) - 1] ?? ym;
 
 /** Eating out and groceries for each of the last six months: one stacked bar per month, on one shared scale. */
 function MonthBars({ money }: { money: FoodMoney }) {

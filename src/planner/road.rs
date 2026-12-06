@@ -112,9 +112,7 @@ fn add_months(d: Date, n: i64) -> Date {
     Date::from_calendar_date(year, month, 1).unwrap_or(d)
 }
 
-fn parse_day(s: &str) -> Option<Date> {
-    crate::planner::dates::parse_ymd_prefix(s)
-}
+use crate::planner::dates::parse_ymd_prefix as parse_day;
 
 pub fn road(i: &Inputs) -> Road {
     let today = i.today;

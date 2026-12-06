@@ -1777,6 +1777,36 @@ async fn a_post_sent_twice_with_the_same_idempotency_key_happens_once() {
 }
 
 #[tokio::test]
+async fn a_request_that_never_finished_does_not_block_its_key_forever() {
+    let (app, db) = test_app_with_db().await;
+    let a = new_user(&app, "10.0.4.3", "idemc").await;
+    let user_id: String = sqlx::query_scalar("SELECT user_id FROM users WHERE user_name = 'idemc'").fetch_one(&db).await.unwrap();
+    let today = joy::handlers::common::today_local().to_string();
+    let body = json!({"occurred_on": today, "direction": "debit", "amount_paise": 4_200, "merchant": "Chai", "category": "food"});
+    let send = |key: &str| {
+        let (app, a, key, body) = (app.clone(), a.clone(), key.to_string(), body.clone());
+        async move { raw(&app, "POST", "/api/ingest/transactions/create", &[("authorization", &format!("Bearer {a}")), ("idempotency-key", &key)], Some(body)).await }
+    };
+    let count = || async { sqlx::query_scalar::<_, i64>("SELECT count(*) FROM transactions").fetch_one(&db).await.unwrap() };
+
+    // Claimed a moment ago and still running: a retry is asked to wait.
+    sqlx::query("INSERT INTO idempotency_keys (user_id, key) VALUES (?, 'busy')").bind(&user_id).execute(&db).await.unwrap();
+    let (s, _, _) = send("busy").await;
+    assert_eq!(s, StatusCode::CONFLICT);
+    assert_eq!(count().await, 0);
+
+    // Claimed long ago and never answered (the server restarted mid-request): the retry takes it over.
+    sqlx::query("INSERT INTO idempotency_keys (user_id, key, created_at) VALUES (?, 'dead', datetime('now', '-10 minutes'))").bind(&user_id).execute(&db).await.unwrap();
+    let (s, _, first) = send("dead").await;
+    assert_eq!(s, StatusCode::OK, "{first}");
+    assert_eq!(count().await, 1);
+    let (s, h, again) = send("dead").await;
+    assert_eq!((s, again), (StatusCode::OK, first), "and it is remembered from then on");
+    assert_eq!(h.get("idempotent-replay").map(|v| v.to_str().unwrap()), Some("true"));
+    assert_eq!(count().await, 1);
+}
+
+#[tokio::test]
 async fn people_can_turn_notifications_on_and_off_and_a_scheduled_job_can_trigger_a_round() {
     let (app, db) = test_app_with_db().await;
     let (private, public) = joy::push::WebPushSender::generate();

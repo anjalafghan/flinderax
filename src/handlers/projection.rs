@@ -3,7 +3,7 @@
 
 use axum::{extract::State, Extension, Json};
 use serde::Deserialize;
-use time::{macros::format_description, Date};
+use time::Date;
 
 use crate::{
     validate,
@@ -93,7 +93,7 @@ pub async fn load_projection_input(
         maturity: a
             .maturity_date
             .as_deref()
-            .and_then(|d| Date::parse(d, format_description!("[year]-[month]-[day]")).ok()),
+            .and_then(crate::planner::dates::parse_ymd),
         renewal: Renewal::parse(&a.renewal),
         payout_to: a.payout_account_id,
     })

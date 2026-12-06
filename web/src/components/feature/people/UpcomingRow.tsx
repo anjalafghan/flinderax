@@ -1,7 +1,8 @@
 import { Link } from "react-router-dom";
 
 import { GiftChip } from "@/components/feature/people/GiftChip";
-import { KIND_TONE, MONTH_NAMES } from "@/components/feature/people/ui";
+import { KIND_TONE } from "@/components/feature/people/ui";
+import { MONTHS } from "@/utils/dates";
 import { cn } from "@/utils/cn";
 import {
   dateTitle,
@@ -15,7 +16,7 @@ export function UpcomingRow({ item }: { item: Upcoming }) {
   const turns = item.turns !== null ? ` · turns ${item.turns}` : "";
   // a little calendar leaf in the date's colour (the text below says the same thing)
   const [, mm, dd] = item.on.split("-");
-  const month = MONTH_NAMES[Number(mm) - 1]?.slice(0, 3) ?? "";
+  const month = MONTHS[Number(mm) - 1] ?? "";
   const soon = item.days_away <= 7;
   return (
     <li>

@@ -23,7 +23,7 @@ use crate::{
     },
 };
 
-type User = Extension<(String, String)>;
+use crate::handlers::common::User;
 
 /// How far ahead a large amount or a birthday counts as "soon".
 const SOON_DAYS: i64 = 14;
@@ -60,7 +60,7 @@ pub async fn counts(db: &SqlitePool, user_id: &str, today: Date) -> Result<Count
         .await?;
         let limit = today + Duration::days(GOAL_WINDOW_DAYS);
         for (target, date, saved) in rows {
-            let Some(date) = date.as_deref().and_then(|d| d.get(..10)).and_then(|d| Date::parse(d, time::macros::format_description!("[year]-[month]-[day]")).ok()) else {
+            let Some(date) = date.as_deref().and_then(crate::planner::dates::parse_ymd_prefix) else {
                 continue;
             };
             if date <= limit && percent(target, saved) < GOAL_FUNDED_PCT {

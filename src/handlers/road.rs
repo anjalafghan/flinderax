@@ -15,11 +15,9 @@ use crate::{
     },
 };
 
-type User = Extension<(String, String)>;
+use crate::handlers::common::User;
 
-fn parse_day(s: &str) -> Option<time::Date> {
-    crate::planner::dates::parse_ymd_prefix(s)
-}
+use crate::planner::dates::parse_ymd_prefix as parse_day;
 
 pub async fn get(State(state): State<AppState>, Extension((user_id, name)): User) -> Result<Json<Road>, AppError> {
     let today = today_local();

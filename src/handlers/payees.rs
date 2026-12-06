@@ -9,7 +9,6 @@ use std::collections::HashMap;
 
 use axum::{
     extract::{Query, State},
-    http::StatusCode,
     Extension, Json,
 };
 use regex::Regex;
@@ -24,7 +23,7 @@ use crate::{
     narration,
 };
 
-type User = Extension<(String, String)>;
+use crate::handlers::common::User;
 
 const DEFAULT_DAYS: i64 = 365;
 const MAX_DAYS: i64 = 3650;
@@ -224,7 +223,7 @@ pub async fn categorize(
     Json(p): Json<CategorizePayee>,
 ) -> Result<Json<Categorized>, AppError> {
     if !CATEGORIES.contains(&p.category.as_str()) {
-        return Err(AppError(StatusCode::BAD_REQUEST, "unknown category".into()));
+        return Err(crate::handlers::common::bad_request("unknown category"));
     }
     let key = payee_key(Some(p.payee.as_str()), None).ok_or_else(|| bad_request("payee is required"))?;
 
@@ -507,7 +506,7 @@ mod tests {
             Ok(_) => panic!("an unknown category must be rejected"),
             Err(e) => e,
         };
-        assert_eq!(err.0, StatusCode::BAD_REQUEST);
+        assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
         assert_eq!(category_of(&state.db, "p1").await, "uncategorized");
     }
 

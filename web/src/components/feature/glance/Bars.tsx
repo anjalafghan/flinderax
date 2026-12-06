@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
-import { formatINR } from "@/utils/money";
-import { niceTicks, shortINR } from "./glance";
+import { formatCompactINR, formatINR } from "@/utils/money";
+import { niceTicks, SHORT_INR } from "./glance";
 
 export interface BarSeries {
   name: string;
@@ -62,7 +62,7 @@ export function Bars({
   const max = Math.max(1, ...rows.flatMap((r) => r.values));
   const ticks = niceTicks(max);
   const top = ticks[ticks.length - 1];
-  const left = Math.max(...ticks.map((t) => shortINR(t).length)) * 7 + 10;
+  const left = Math.max(...ticks.map((t) => formatCompactINR(t, SHORT_INR).length)) * 7 + 10;
   const plotW = W - left - 4;
   const step = rows.length ? plotW / rows.length : plotW;
   const groupW = step * 0.72;
@@ -96,7 +96,7 @@ export function Bars({
                 textAnchor="end"
                 className="fill-muted-foreground text-[11px] tabular-nums"
               >
-                {shortINR(t)}
+                {formatCompactINR(t, SHORT_INR)}
               </text>
             </g>
           ))}
@@ -127,7 +127,7 @@ export function Bars({
                         : "fill-muted-foreground text-[11px] tabular-nums"
                     }
                   >
-                    {shortINR(r.values[0])}
+                    {formatCompactINR(r.values[0], SHORT_INR)}
                   </text>
                 )}
                 {(!everyOther || i % 2 === 0) && (

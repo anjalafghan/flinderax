@@ -313,9 +313,7 @@ pub fn add_notes(report: &mut DietReport, prev_delivery_x100: Option<i64>, today
     report.watch = watch;
 }
 
-fn parse_day(s: &str) -> Option<Date> {
-    crate::planner::dates::parse_ymd(s)
-}
+use crate::planner::dates::parse_ymd as parse_day;
 
 #[cfg(test)]
 mod tests {

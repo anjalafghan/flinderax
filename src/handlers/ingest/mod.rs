@@ -33,7 +33,7 @@ mod statement;
 pub use statement::*;
 
 
-type User = Extension<(String, String)>;
+use crate::handlers::common::User;
 
 const MAX_TEXT: usize = 2_000;
 const HOOK_CALLS_PER_MINUTE: u32 = 120;
@@ -115,12 +115,10 @@ pub struct Done {
     pub status: bool,
 }
 
-fn parse_date(s: &str) -> Option<Date> {
-    crate::planner::dates::parse_ymd_prefix(s)
-}
+use crate::planner::dates::parse_ymd_prefix as parse_date;
 
 fn hash_key(key: &str) -> String {
-    Sha256::digest(key.trim().as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
+    crate::handlers::common::hex(&Sha256::digest(key.trim().as_bytes()))
 }
 
 async fn load_txn(db: &sqlx::SqlitePool, user_id: &str, txn_id: &str) -> Result<Option<TxnRow>, AppError> {

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { ComingUpCard } from "./ComingUpCard";
 
@@ -66,7 +66,8 @@ describe("ComingUpCard", () => {
 
   test("shows nothing at all when nothing is coming", async () => {
     const { container } = view();
-    await new Promise((r) => setTimeout(r, 30));
+    // Let the (empty) answer arrive and render inside act, then check nothing was drawn.
+    await act(() => new Promise((r) => setTimeout(r, 30)));
     expect(container.textContent).toBe("");
   });
 });

@@ -26,7 +26,7 @@ use crate::{
     },
 };
 
-type User = Extension<(String, String)>;
+use crate::handlers::common::User;
 
 /// What the plan's top-up does to the life line, against paying the fees out of savings later.
 #[derive(Serialize, Clone, Debug, PartialEq)]

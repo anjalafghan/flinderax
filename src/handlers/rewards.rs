@@ -24,7 +24,7 @@ use crate::{
     validate,
 };
 
-type User = Extension<(String, String)>;
+use crate::handlers::common::User;
 
 /// Most rewards one person can hold (archived ones count), so the list can't grow without bound.
 const MAX_REWARDS: i64 = 200;

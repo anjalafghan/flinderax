@@ -25,7 +25,7 @@ use crate::{
     models::AppState,
 };
 
-type User = Extension<(String, String)>;
+use crate::handlers::common::User;
 
 /// Where Joy's `/wishlist` went.
 const SLIPS: &str = "/joy/slips";
@@ -46,11 +46,10 @@ pub struct WishlistView {
     pub total: usize,
 }
 
-pub async fn page(State(s): State<AppState>, Extension((user_id, _)): User) -> Result<Json<WishlistView>, AppError> {
-    let j = joy(&s, &user_id).await?;
+pub async fn page(State(s): State<AppState>, j: Joy) -> Result<Json<WishlistView>, AppError> {
     let (db, couple, ctx) = (&s.db, j.couple.as_str(), &j.ctx);
     // A slip with a surprise still sealed from us is not ours to see yet.
-    let sealed = db::sealed_from(db, couple, j.who).await?;
+    let sealed = db::sealed_ids(db, couple, Some(j.who)).await?;
     let mut active = db::list(db, couple, false).await?;
     active.retain(|a| !sealed.contains(&a.id));
     let pairs = db::pairs(db, couple).await?;
@@ -131,17 +130,16 @@ async fn mine(db: &SqlitePool, j: &Joy, id: i64) -> Result<Activity, AppError> {
 /// Keep a slip as a date at a time we choose, without drawing it from the jar.
 pub async fn plan(
     State(s): State<AppState>,
-    Extension((user_id, _)): User,
+    j: Joy,
     Path(id): Path<i64>,
     body: Option<Json<PlanForm>>,
 ) -> Result<Json<SlipPlanned>, AppError> {
     let f = body.map(|j| j.0).unwrap_or(PlanForm { at: String::new(), cost: String::new() });
-    let j = joy(&s, &user_id).await?;
     let (db, couple, ctx) = (&s.db, j.couple.as_str(), &j.ctx);
     // Only a slip that could be drawn can be planned: not archived, passed on or sealed.
     let Some(a) = db::drawable_get(db, couple, j.who, id).await? else { return Err(not_found("No such slip")) };
     let Some(local) = parse_local(&f.at) else {
-        return Err(AppError(StatusCode::UNPROCESSABLE_ENTITY, "Pick a day and a time.".into()));
+        return Err(crate::handlers::common::unprocessable("Pick a day and a time."));
     };
     let cost = super::history::planned_cost(ctx, &f.cost)?;
     let who = Some(j.who);
@@ -428,8 +426,7 @@ fn input_from(ctx: &Ctx, a: &Activity) -> ActivityInput {
 }
 
 /// `GET /slips/new`: a blank form.
-pub async fn new(State(s): State<AppState>, Extension((user_id, _)): User) -> Result<Json<FormView>, AppError> {
-    let j = joy(&s, &user_id).await?;
+pub async fn new(State(s): State<AppState>, j: Joy) -> Result<Json<FormView>, AppError> {
     let blank = ActivityInput {
         setting: "local".into(),
         duration: "short".into(),
@@ -442,8 +439,7 @@ pub async fn new(State(s): State<AppState>, Extension((user_id, _)): User) -> Re
 }
 
 /// `GET /slips/{id}`: the form filled in with that slip.
-pub async fn edit(State(s): State<AppState>, Extension((user_id, _)): User, Path(id): Path<i64>) -> Result<Json<FormView>, AppError> {
-    let j = joy(&s, &user_id).await?;
+pub async fn edit(State(s): State<AppState>, j: Joy, Path(id): Path<i64>) -> Result<Json<FormView>, AppError> {
     let a = mine(&s.db, &j, id).await?;
     let mut input = input_from(&j.ctx, &a);
     input.pairs = db::partners(&s.db, &j.couple, id).await?.iter().map(|p| p.id).collect();
@@ -547,8 +543,7 @@ pub struct CustomDate {
 }
 
 /// `GET /custom`: days we marked by hand, so their slips can be filled in like any other.
-pub async fn custom_list(State(s): State<AppState>, Extension((user_id, _)): User) -> Result<Json<Vec<CustomDate>>, AppError> {
-    let j = joy(&s, &user_id).await?;
+pub async fn custom_list(State(s): State<AppState>, j: Joy) -> Result<Json<Vec<CustomDate>>, AppError> {
     let rows = db::custom_slips(&s.db, &j.couple, j.who).await?;
     Ok(Json(
         rows.into_iter()
@@ -648,14 +643,13 @@ fn fill(name: &'static str, dst: &mut String, src: &str, filled: &mut Vec<&'stat
 /// until the slip has notes. `in_jar` also makes it an ordinary slip in the jar.
 pub async fn dress(
     State(s): State<AppState>,
-    Extension((user_id, _)): User,
+    j: Joy,
     Path(id): Path<i64>,
     Json(b): Json<DressBody>,
 ) -> Result<Response, AppError> {
-    let j = joy(&s, &user_id).await?;
     let a = mine(&s.db, &j, id).await?;
     if !db::is_custom(&s.db, &j.couple, id).await? {
-        return Err(AppError(StatusCode::UNPROCESSABLE_ENTITY, "That slip wasn't a day marked by hand; edit it from Slips instead.".into()));
+        return Err(crate::handlers::common::unprocessable("That slip wasn't a day marked by hand; edit it from Slips instead."));
     }
     let mut i = input_from(&j.ctx, &a);
     // The stored text, not the personalised one, goes back in.
@@ -694,7 +688,7 @@ pub async fn dress(
         return Err(AppError(StatusCode::UNPROCESSABLE_ENTITY, error.into()));
     }
     if b.in_jar && db::duplicate_of(&s.db, &j.couple, &i.title, Some(id)).await?.is_some() {
-        return Err(AppError(StatusCode::UNPROCESSABLE_ENTITY, "A slip with this name is already in the jar; leave in_jar off.".into()));
+        return Err(crate::handlers::common::unprocessable("A slip with this name is already in the jar; leave in_jar off."));
     }
     db::save(&s.db, &j.couple, Some(id), &i, latlng).await?;
     if b.in_jar {
@@ -705,8 +699,7 @@ pub async fn dress(
 }
 
 /// `POST /slips/{id}/archive`
-pub async fn archive(State(s): State<AppState>, Extension((user_id, _)): User, Path(id): Path<i64>) -> Result<Json<Go>, AppError> {
-    let j = joy(&s, &user_id).await?;
+pub async fn archive(State(s): State<AppState>, j: Joy, Path(id): Path<i64>) -> Result<Json<Go>, AppError> {
     mine(&s.db, &j, id).await?;
     db::set_archived(&s.db, &j.couple, id, true).await?;
     Ok(go(SLIPS))
@@ -722,22 +715,20 @@ pub struct WantBody {
 /// the caller's own mark changes, and the other one never sees it.
 pub async fn want(
     State(s): State<AppState>,
-    Extension((user_id, _)): User,
+    j: Joy,
     Path(id): Path<i64>,
     Json(b): Json<WantBody>,
 ) -> Result<Json<Go>, AppError> {
-    let j = joy(&s, &user_id).await?;
     mine(&s.db, &j, id).await?;
     if !matches!(b.level.as_str(), "" | "want" | "fine" | "no") {
-        return Err(AppError(StatusCode::UNPROCESSABLE_ENTITY, "Pick want, fine or no.".into()));
+        return Err(crate::handlers::common::unprocessable("Pick want, fine or no."));
     }
     db::set_want(&s.db, &j.couple, id, j.who, &b.level).await?;
     Ok(go(SLIPS))
 }
 
 /// `GET /packs`: the starter packs, and how much of each this couple has.
-pub async fn packs(State(s): State<AppState>, Extension((user_id, _)): User) -> Result<Json<Vec<db::PackView>>, AppError> {
-    let j = joy(&s, &user_id).await?;
+pub async fn packs(State(s): State<AppState>, j: Joy) -> Result<Json<Vec<db::PackView>>, AppError> {
     Ok(Json(db::starter_packs(&s.db, &j.couple).await?))
 }
 
@@ -752,8 +743,7 @@ pub struct PackAdded {
 }
 
 /// `POST /packs/add`: put a starter pack's slips in the jar (the ones not already there).
-pub async fn add_pack(State(s): State<AppState>, Extension((user_id, _)): User, Json(b): Json<PackBody>) -> Result<Json<PackAdded>, AppError> {
-    let j = joy(&s, &user_id).await?;
+pub async fn add_pack(State(s): State<AppState>, j: Joy, Json(b): Json<PackBody>) -> Result<Json<PackAdded>, AppError> {
     match db::add_pack(&s.db, &j.couple, &b.pack).await? {
         Some(added) => Ok(Json(PackAdded { added })),
         None => Err(not_found("No such starter pack")),
@@ -761,16 +751,14 @@ pub async fn add_pack(State(s): State<AppState>, Extension((user_id, _)): User, 
 }
 
 /// `POST /slips/{id}/unshare`: the envelope link stops opening.
-pub async fn unshare(State(s): State<AppState>, Extension((user_id, _)): User, Path(id): Path<i64>) -> Result<Json<Go>, AppError> {
-    let j = joy(&s, &user_id).await?;
+pub async fn unshare(State(s): State<AppState>, j: Joy, Path(id): Path<i64>) -> Result<Json<Go>, AppError> {
     mine(&s.db, &j, id).await?;
     db::unshare(&s.db, &j.couple, "joy_activities", id).await?;
     Ok(go(SLIPS))
 }
 
 /// `POST /slips/{id}/restore`
-pub async fn restore(State(s): State<AppState>, Extension((user_id, _)): User, Path(id): Path<i64>) -> Result<Json<Go>, AppError> {
-    let j = joy(&s, &user_id).await?;
+pub async fn restore(State(s): State<AppState>, j: Joy, Path(id): Path<i64>) -> Result<Json<Go>, AppError> {
     mine(&s.db, &j, id).await?;
     // A hand-added date's one-off slip has no place in the jar.
     if !db::restore_one(&s.db, &j.couple, id).await? {
@@ -780,30 +768,26 @@ pub async fn restore(State(s): State<AppState>, Extension((user_id, _)): User, P
 }
 
 /// `POST /slips/{id}/unveto`: bring a slip someone passed on back into the draw.
-pub async fn unveto(State(s): State<AppState>, Extension((user_id, _)): User, Path(id): Path<i64>) -> Result<Json<Go>, AppError> {
-    let j = joy(&s, &user_id).await?;
+pub async fn unveto(State(s): State<AppState>, j: Joy, Path(id): Path<i64>) -> Result<Json<Go>, AppError> {
     mine(&s.db, &j, id).await?;
     db::unveto(&s.db, &j.couple, id, j.who).await?;
     Ok(go(SLIPS))
 }
 
 /// `POST /slips/vetoes/clear`: every slip anyone passed on goes back into the draw.
-pub async fn vetoes_clear(State(s): State<AppState>, Extension((user_id, _)): User) -> Result<Json<Go>, AppError> {
-    let j = joy(&s, &user_id).await?;
+pub async fn vetoes_clear(State(s): State<AppState>, j: Joy) -> Result<Json<Go>, AppError> {
     db::clear_vetoes(&s.db, &j.couple).await?;
     Ok(go(SLIPS))
 }
 
 /// `POST /slips/restore-all`: every archived slip comes back into the jar.
-pub async fn restore_all(State(s): State<AppState>, Extension((user_id, _)): User) -> Result<Json<Go>, AppError> {
-    let j = joy(&s, &user_id).await?;
+pub async fn restore_all(State(s): State<AppState>, j: Joy) -> Result<Json<Go>, AppError> {
     db::restore_all_archived(&s.db, &j.couple).await?;
     Ok(go(SLIPS))
 }
 
 /// `POST /slips/{id}/delete`
-pub async fn delete(State(s): State<AppState>, Extension((user_id, _)): User, Path(id): Path<i64>) -> Result<Json<Go>, AppError> {
-    let j = joy(&s, &user_id).await?;
+pub async fn delete(State(s): State<AppState>, j: Joy, Path(id): Path<i64>) -> Result<Json<Go>, AppError> {
     mine(&s.db, &j, id).await?;
     // Archived rather than dropped when it has history (see `db::delete`); the answer is the same.
     db::delete(&s.db, &j.couple, id).await?;
@@ -910,6 +894,11 @@ mod tests {
         crate::test_support::state(db)
     }
 
+    /// The Joy context a signed-in `user` gets, as the extractor builds it.
+    async fn as_joy(db: &SqlitePool, user: &str) -> super::Joy {
+        super::super::joy(&state(db.clone()), user).await.unwrap_or_else(|e| panic!("{}", e.1))
+    }
+
     fn ids(groups: &[Group]) -> Vec<i64> {
         groups.iter().flat_map(|g| g.items.iter().map(|a| a.id)).collect()
     }
@@ -920,19 +909,19 @@ mod tests {
         // ua (slot 0) plans it as a surprise.
         db::accept(&db, "C", id, Some(0), true).await.unwrap();
 
-        let planner = ok(page(State(state(db.clone())), Extension(("ua".into(), String::new()))).await).0;
+        let planner = ok(page(State(state(db.clone())), as_joy(&db, "ua").await).await).0;
         assert_eq!(ids(&planner.groups), vec![id], "the creator still sees the slip");
 
-        let partner = ok(page(State(state(db.clone())), Extension(("ub".into(), String::new()))).await).0;
+        let partner = ok(page(State(state(db.clone())), as_joy(&db, "ub").await).await).0;
         assert!(ids(&partner.groups).is_empty(), "the partner doesn't see the sealed slip");
         assert_eq!(partner.total, 0);
 
         // Opening or changing it by id is a plain 404 for the partner, so its existence doesn't leak.
-        let opened = edit(State(state(db.clone())), Extension(("ub".into(), String::new())), Path(id)).await;
+        let opened = edit(State(state(db.clone())), as_joy(&db, "ub").await, Path(id)).await;
         assert_eq!(opened.err().map(|e| e.0), Some(axum::http::StatusCode::NOT_FOUND));
-        let deleted = delete(State(state(db.clone())), Extension(("ub".into(), String::new())), Path(id)).await;
+        let deleted = delete(State(state(db.clone())), as_joy(&db, "ub").await, Path(id)).await;
         assert_eq!(deleted.err().map(|e| e.0), Some(axum::http::StatusCode::NOT_FOUND));
-        assert!(edit(State(state(db.clone())), Extension(("ua".into(), String::new())), Path(id)).await.is_ok());
+        assert!(edit(State(state(db.clone())), as_joy(&db, "ua").await, Path(id)).await.is_ok());
     }
 
     #[tokio::test]
@@ -940,16 +929,16 @@ mod tests {
         let (db, id) = couple_db().await;
         db::accept(&db, "C", id, Some(0), false).await.unwrap();
 
-        let res = ok(delete(State(state(db.clone())), Extension(("ua".into(), String::new())), Path(id)).await);
+        let res = ok(delete(State(state(db.clone())), as_joy(&db, "ua").await, Path(id)).await);
         assert_eq!(res.0.to, SLIPS);
-        let view = ok(page(State(state(db.clone())), Extension(("ua".into(), String::new()))).await).0;
+        let view = ok(page(State(state(db.clone())), as_joy(&db, "ua").await).await).0;
         assert!(ids(&view.groups).is_empty(), "archived slips stay out of the slip list");
         assert_eq!(view.archived.iter().map(|a| a.id).collect::<Vec<_>>(), vec![id]);
     }
 
     /// The dress answer as JSON, or the refusal's status.
     async fn dress_as(db: &SqlitePool, user: &str, id: i64, b: DressBody) -> Result<serde_json::Value, StatusCode> {
-        match dress(State(state(db.clone())), Extension((user.into(), String::new())), Path(id), Json(b)).await {
+        match dress(State(state(db.clone())), as_joy(db, user).await, Path(id), Json(b)).await {
             Ok(r) => Ok(serde_json::from_slice(&axum::body::to_bytes(r.into_body(), usize::MAX).await.unwrap()).unwrap()),
             Err(e) => Err(e.0),
         }
@@ -965,7 +954,7 @@ mod tests {
         let id = db::keep_custom(&db, "C", Some(0), "The day we met", "Bandra", "local", "2026-11-20", None).await.unwrap();
         let act: i64 = sqlx::query_scalar("SELECT activity_id FROM joy_history WHERE id = ?").bind(id).fetch_one(&db).await.unwrap();
 
-        let list = ok(custom_list(State(state(db.clone())), Extension(("ub".into(), String::new()))).await).0;
+        let list = ok(custom_list(State(state(db.clone())), as_joy(&db, "ub").await).await).0;
         assert_eq!(list.len(), 1, "only the hand-marked day, not the jar slip");
         assert_eq!((list[0].slip_id, list[0].kept_on.clone(), list[0].dressed), (act, vec!["2026-11-20".to_string()], false));
 
@@ -1007,7 +996,7 @@ mod tests {
         let d = dress_as(&db, "ua", act, DressBody { notes: "Mats, mangoes, a long afternoon.".into(), in_jar: true, ..Default::default() }).await.unwrap();
         assert_eq!(d["in_jar"], true);
         assert!(db::list(&db, "C", false).await.unwrap().iter().any(|x| x.id == act), "now in the jar");
-        let list = ok(custom_list(State(state(db.clone())), Extension(("ua".into(), String::new()))).await).0;
+        let list = ok(custom_list(State(state(db.clone())), as_joy(&db, "ua").await).await).0;
         assert!(list.is_empty(), "no longer a hand-marked one-off");
 
         // A name already in the jar is not put in twice.

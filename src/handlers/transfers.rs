@@ -30,7 +30,7 @@ use crate::{
     },
 };
 
-type User = Extension<(String, String)>;
+use crate::handlers::common::User;
 
 /// What is still open to move, loaded once per alert or statement and used up as credits are split.
 pub(crate) struct Ctx {

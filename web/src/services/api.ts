@@ -48,7 +48,7 @@ import type {
 
 import { authHeadersFor, clearSession } from "../session";
 import { errorMessageOf } from "./errors";
-import { sendOrQueue } from "@/offline";
+import { idempotencyHeader, sendOrQueue } from "@/offline";
 import { storageGet } from "@/utils/storage";
 
 // The Rust server serves both the API and this app, so every request is same-origin.
@@ -75,14 +75,20 @@ const isAuthEndpoint = (url: string) =>
  */
 type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
+/** Extra request options: headers merged over the defaults (an Idempotency-Key, say). */
+interface SendOptions {
+  headers?: Record<string, string>;
+}
+
 async function send(
   method: Method,
   url: string,
   body?: unknown,
+  options?: SendOptions,
 ): Promise<Response> {
   const headers: HeadersInit = { "Content-Type": "application/json" };
   const token = storageGet("token");
-  Object.assign(headers, authHeadersFor(token));
+  Object.assign(headers, authHeadersFor(token), options?.headers);
 
   const response = await fetch(url, {
     method,
@@ -105,8 +111,9 @@ async function json<T>(
   method: Method,
   url: string,
   body?: unknown,
+  options?: SendOptions,
 ): Promise<ApiResponse<T>> {
-  const response = await send(method, url, body);
+  const response = await send(method, url, body, options);
   // A 204 (a delete) has no body.
   const text = response.status === 204 ? "" : await response.text();
   return {
@@ -118,7 +125,8 @@ async function json<T>(
 
 const api = {
   get: <T>(url: string) => json<T>("GET", url),
-  post: <T>(url: string, body: unknown) => json<T>("POST", url, body),
+  post: <T>(url: string, body: unknown, options?: SendOptions) =>
+    json<T>("POST", url, body, options),
   put: <T>(url: string, body: unknown) => json<T>("PUT", url, body),
   patch: <T>(url: string, body: unknown) => json<T>("PATCH", url, body),
   del: <T = void>(url: string) => json<T>("DELETE", url),
@@ -221,13 +229,17 @@ export const cardPlanApi = {
 };
 
 export const movesApi = {
-  record: (m: RecordMove) =>
-    data(
-      api.post<{ move_id: string; status: boolean }>("/api/moves/record", {
-        idempotency_key: crypto.randomUUID(),
-        ...m,
-      }),
-    ),
+  record: (m: RecordMove) => {
+    // The key goes in the header (the server's once-only layer) and in the body (older servers read it there).
+    const key = m.idempotency_key ?? crypto.randomUUID();
+    return data(
+      api.post<{ move_id: string; status: boolean }>(
+        "/api/moves/record",
+        { ...m, idempotency_key: key },
+        { headers: idempotencyHeader(key) },
+      ),
+    );
+  },
   undo: (move_id: string) => data(api.post<Ok>("/api/moves/undo", { move_id })),
   list: () => data(api.get<MoveRow[]>("/api/moves/list")),
   transfers: (days = 45) =>

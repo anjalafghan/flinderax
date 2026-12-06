@@ -304,9 +304,7 @@ impl Sim {
     }
 }
 
-fn month_key(d: Date) -> String {
-    crate::planner::dates::month_key(d.year(), d.month() as u8)
-}
+use crate::planner::dates::month_key_of as month_key;
 
 /// `start` shifted forward by `months`, same day (clamped).
 fn plus_months(start: Date, months: i64) -> Date {

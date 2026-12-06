@@ -20,18 +20,14 @@ use crate::{
     models::AppState,
     planner::{
         self,
-        history::{monthly_net_worth, Point},
+        history::monthly_net_worth,
         joy::your_share,
         review::{self, DatesFacts, MonthFacts},
         tax::{self, Claims, Payment},
     },
 };
 
-type User = Extension<(String, String)>;
-
-fn parse_db_date(ts: &str) -> Option<Date> {
-    crate::planner::dates::parse_ymd_prefix(ts)
-}
+use crate::handlers::common::User;
 
 // ---------- month close ----------
 
@@ -68,28 +64,8 @@ async fn net_worth_change(db: &sqlx::SqlitePool, user_id: &str, today: Date, mon
     .fetch_all(db)
     .await?;
     let locked: HashSet<String> = accounts.into_iter().filter(|a| a.locked).map(|a| a.account_id).collect();
-    let balances: Vec<Point> = sqlx::query!(
-        r#"SELECT h.account_id AS "account_id!", h.balance_paise, h.recorded_at AS "recorded_at: String"
-           FROM balance_history h JOIN accounts a ON a.account_id = h.account_id
-           WHERE a.user_id = ? ORDER BY h.recorded_at, h.history_id"#,
-        user_id
-    )
-    .fetch_all(db)
-    .await?
-    .into_iter()
-    .filter_map(|r| Some(Point { at: parse_db_date(&r.recorded_at)?, id: r.account_id, value: r.balance_paise }))
-    .collect();
-    let debts: Vec<Point> = sqlx::query!(
-        r#"SELECT s.card_id AS "card_id!", s.outstanding_paise, s.created_at AS "created_at: String"
-           FROM card_snapshots s JOIN cards c ON c.card_id = s.card_id
-           WHERE c.user_id = ? ORDER BY s.created_at, s.rowid"#,
-        user_id
-    )
-    .fetch_all(db)
-    .await?
-    .into_iter()
-    .filter_map(|r| Some(Point { at: parse_db_date(&r.created_at)?, id: r.card_id, value: r.outstanding_paise }))
-    .collect();
+    let balances = crate::handlers::dashboard::balance_points(db, user_id).await?;
+    let debts = crate::handlers::dashboard::debt_points(db, user_id).await?;
 
     let series = monthly_net_worth(&balances, |id| locked.contains(id), &debts, today, back);
     let at = |m: &str| series.iter().find(|p| p.month == m).map(|p| p.net_worth_paise);

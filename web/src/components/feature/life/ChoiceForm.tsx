@@ -8,6 +8,7 @@ import { MoneyInput } from "@/components/ui/money-input";
 import { Select } from "@/components/ui/select";
 import type { Choice, ChoiceKind } from "@/services/lifeline";
 import { paiseToInput, toPaise } from "@/utils/money";
+import { addMonths, thisYearMonth } from "@/utils/dates";
 
 type FieldType = "money" | "int" | "pct" | "month" | "text" | "check";
 
@@ -25,11 +26,7 @@ interface FieldSpec {
 }
 
 const thisYear = new Date().getFullYear();
-const nextMonth = (() => {
-  const d = new Date();
-  d.setMonth(d.getMonth() + 1, 1);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-})();
+const nextMonth = addMonths(thisYearMonth(), 1);
 
 /** Every kind of choice: what to call it and which fields it needs. The field keys are the API's. */
 const CHOICE_SPECS: Record<ChoiceKind, { title: string; fields: FieldSpec[] }> =

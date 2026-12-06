@@ -70,14 +70,14 @@ if [[ "${1:-}" == "--run" ]]; then
   STAGE="$WT/.prebuilt"
   BUILT=
 
-  # Skip the checks when GitHub CI already ran the same ones (jobs rust, web, mcp) green on this commit.
+  # Skip the checks when GitHub CI already ran the same ones (jobs rust, web, mcp, e2e) green on this commit.
   if [[ "$SKIP_CHECKS" != "--skip-checks" ]] && command -v gh >/dev/null; then
     DEV_SHA="$(git rev-parse develop)"
     RUN_ID="$(gh run list --workflow ci.yml --commit "$DEV_SHA" --limit 1 --json databaseId -q '.[0].databaseId' 2>/dev/null || true)"
     if [[ -n "$RUN_ID" ]]; then
-      GREEN="$(gh run view "$RUN_ID" --json jobs -q '[.jobs[] | select((.name == "rust" or .name == "web" or .name == "mcp") and .conclusion == "success")] | length' 2>/dev/null || true)"
-      if [[ "$GREEN" == 3 ]]; then
-        echo "CI already passed the checks (rust, web, mcp) on ${DEV_SHA:0:7}: run $RUN_ID"
+      GREEN="$(gh run view "$RUN_ID" --json jobs -q '[.jobs[] | select((.name == "rust" or .name == "web" or .name == "mcp" or .name == "e2e") and .conclusion == "success")] | length' 2>/dev/null || true)"
+      if [[ "$GREEN" == 4 ]]; then
+        echo "CI already passed the checks (rust, web, mcp, e2e) on ${DEV_SHA:0:7}: run $RUN_ID"
         SKIP_CHECKS=--skip-checks
       fi
     fi
@@ -98,6 +98,7 @@ if [[ "${1:-}" == "--run" ]]; then
     step "checks: lint";         bun run --cwd web lint
     step "checks: web tests";    bun run --cwd web test
     step "checks: mcp tests";    bun run --cwd mcp test
+    step "checks: browser tests"; bun run e2e
   else
     echo "(checks skipped)"
   fi

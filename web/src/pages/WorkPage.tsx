@@ -25,7 +25,7 @@ import {
   type LeadInput,
   type Stage,
 } from "@/services/work";
-import { formatDay } from "@/utils/dates";
+import { addMonths, formatDay, thisYearMonth } from "@/utils/dates";
 import { formatINR, paiseToInput, toPaise } from "@/utils/money";
 import { Retry } from "@/components/ui/retry";
 import { PageMain } from "@/components/layout/PageMain";
@@ -153,9 +153,7 @@ function toInput(d: Draft): LeadInput {
 
 /** The month after this one, as "YYYY-MM": the earliest a new job could start. */
 function nextMonth(): string {
-  const d = new Date();
-  d.setMonth(d.getMonth() + 1, 1);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+  return addMonths(thisYearMonth(), 1);
 }
 
 function LeadForm({

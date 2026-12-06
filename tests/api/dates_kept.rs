@@ -960,3 +960,56 @@ async fn a_planned_date_takes_its_own_expected_cost() {
     let hid = p.json["history_id"].as_i64().unwrap();
     assert_eq!(t.scalar(&format!("SELECT est_cost FROM joy_history WHERE id = {hid}")).await, 500_000);
 }
+
+#[tokio::test]
+async fn a_date_paid_from_the_jar_that_did_not_happen_puts_the_money_back() {
+    let t = setup().await;
+    let (rohit, neha, couple) = t.couple().await;
+    let play = t.id_of(&couple, PLAY).await;
+    let cost = t.scalar(&format!("SELECT est_cost FROM joy_activities WHERE id = {play}")).await;
+    t.post("/api/dates/savings/add", &rohit, json!({"amount": cost / 100 * 4 + 1000})).await;
+    let before = t.get("/api/dates/kept", &rohit).await.json["savings"]["saved_raw"].as_i64().unwrap();
+    t.post("/api/dates/savings/goal", &rohit, json!({"id": play})).await;
+    let r = t.post("/api/dates/savings/keep", &rohit, json!({})).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    let hid = t.scalar("SELECT max(id) FROM joy_history").await;
+    let paid = t.scalar(&format!("SELECT from_savings FROM joy_history WHERE id = {hid}")).await;
+    assert!(paid > 0, "the jar paid for it");
+
+    // Its day passes, and it didn't happen: the jar is whole again.
+    t.exec(&format!("UPDATE joy_history SET planned_at = unixepoch('now', '-1 days') WHERE id = {hid}")).await;
+    let r = t.post(&format!("/api/dates/history/{hid}/happened"), &neha, json!({"happened": false})).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(t.get("/api/dates/kept", &rohit).await.json["savings"]["saved_raw"].as_i64().unwrap(), before);
+    // Removing the cancelled date afterwards does not pay it back twice.
+    joy::joy::db::delete_history(&t.db, &couple, hid).await.unwrap();
+    assert_eq!(t.get("/api/dates/kept", &rohit).await.json["savings"]["saved_raw"].as_i64().unwrap(), before);
+}
+
+#[tokio::test]
+async fn only_a_slip_still_in_the_jar_can_be_saved_for_or_kept_from_savings() {
+    let t = setup().await;
+    let (rohit, neha, couple) = t.couple().await;
+    let play = t.id_of(&couple, PLAY).await;
+    let cost = t.scalar(&format!("SELECT est_cost FROM joy_activities WHERE id = {play}")).await;
+    t.post("/api/dates/savings/add", &rohit, json!({"amount": cost / 100 * 4 + 1000})).await;
+
+    // Passed on: not offered, can't be chosen, and a goal set before can't be kept.
+    t.post("/api/dates/savings/goal", &rohit, json!({"id": play})).await;
+    joy::joy::db::veto(&t.db, &couple, play, 1).await.unwrap();
+    let jar = t.get("/api/dates/kept", &rohit).await.json["savings"].clone();
+    assert!(jar["goal"].is_null(), "{jar}");
+    assert!(!jar["choices"].as_array().unwrap().iter().any(|c| c["value"].as_str() == Some(&play.to_string())), "{jar}");
+    t.post("/api/dates/savings/keep", &neha, json!({})).await;
+    assert_eq!(t.scalar("SELECT count(*) FROM joy_history").await, 0, "a slip passed on is never kept");
+    t.post("/api/dates/savings/goal", &rohit, json!({"id": play})).await;
+    assert!(t.get("/api/dates/kept", &rohit).await.json["savings"]["goal"].is_null());
+
+    // Archived: the same.
+    joy::joy::db::unveto(&t.db, &couple, play, 1).await.unwrap();
+    t.post("/api/dates/savings/goal", &rohit, json!({"id": play})).await;
+    assert_eq!(t.get("/api/dates/kept", &rohit).await.json["savings"]["goal"]["title"], PLAY);
+    t.post(&format!("/api/dates/slips/{play}/archive"), &rohit, json!({})).await;
+    t.post("/api/dates/savings/keep", &rohit, json!({})).await;
+    assert_eq!(t.scalar("SELECT count(*) FROM joy_history").await, 0, "an archived slip is never kept");
+}

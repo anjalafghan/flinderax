@@ -8,31 +8,10 @@ import {
   type InsightRefund,
   type InsightsOut,
 } from "@/services/insights";
-import { formatDay } from "@/utils/dates";
+import { formatDay, formatYearMonth as monthYear } from "@/utils/dates";
 import { formatINR, formatWholeINR } from "@/utils/money";
 import { cn } from "@/utils/cn";
 import { Skeleton } from "@/components/ui/skeleton";
-
-const MONTHS = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "May",
-  "Jun",
-  "Jul",
-  "Aug",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dec",
-];
-
-/** "2026-03" -> "Mar 2026". */
-function monthYear(ym: string): string {
-  const [y, m] = ym.split("-").map(Number);
-  return `${MONTHS[m - 1]} ${y}`;
-}
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 

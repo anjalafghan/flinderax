@@ -1,4 +1,4 @@
-import type { AffordPay, Bill, GoalStatus } from "@/services/types";
+import type { Account, AffordPay, Bill, GoalStatus } from "@/services/types";
 import { formatDay } from "@/utils/dates";
 import { toPaise } from "@/utils/money";
 
@@ -151,4 +151,11 @@ export function buildAffordPay(
   if (fee === null || fee < 0)
     return { error: "The processing fee must be zero or more." };
   return { pay: { mode: "emi", months, rate_bps, fee_paise: fee } };
+}
+
+/** An account's name for a row: "Any account" when none is set, "Unknown account" when it was deleted. */
+export function accountName(accounts: Account[], id: string | null): string {
+  return id
+    ? (accounts.find((a) => a.account_id === id)?.name ?? "Unknown account")
+    : "Any account";
 }

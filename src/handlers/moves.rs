@@ -16,7 +16,7 @@ use crate::{
     models::AppState,
 };
 
-type User = Extension<(String, String)>;
+use crate::handlers::common::User;
 
 #[derive(Deserialize)]
 pub struct RecordMove {

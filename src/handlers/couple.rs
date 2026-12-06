@@ -13,7 +13,7 @@ use crate::{
     models::AppState,
 };
 
-type User = Extension<(String, String)>;
+use crate::handlers::common::User;
 
 const INVITE_DAYS: i64 = 7;
 /// No 0/O/1/I, so a code read out loud can't be misheard.
@@ -41,7 +41,7 @@ pub async fn require_couple(db: &sqlx::SqlitePool, user_id: &str) -> Result<(Str
 
 fn hash_code(code: &str) -> String {
     let clean: String = code.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>().to_ascii_uppercase();
-    Sha256::digest(clean.as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
+    crate::handlers::common::hex(&Sha256::digest(clean.as_bytes()))
 }
 
 fn new_code() -> String {

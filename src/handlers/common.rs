@@ -19,6 +19,9 @@ use tracing::error;
 
 pub struct AppError(pub StatusCode, pub String);
 
+/// The signed-in person as the auth layer leaves them: (user id, role).
+pub type User = axum::Extension<(String, String)>;
+
 /// A short, stable word for an error's status, so clients can decide what to do without reading prose.
 pub fn error_code(status: StatusCode) -> &'static str {
     match status.as_u16() {
@@ -124,8 +127,23 @@ fn dummy_hash() -> &'static str {
     H.get_or_init(|| get_password_hash(nanoid!(32)).unwrap_or_default())
 }
 
-/// Equal without stopping at the first difference.
-fn same(a: &[u8], b: &[u8]) -> bool {
+/// Lowercase hex of `bytes`: how tokens, hashes and signatures are written out.
+pub fn hex(bytes: &[u8]) -> String {
+    use std::fmt::Write;
+    bytes.iter().fold(String::with_capacity(bytes.len() * 2), |mut out, b| {
+        let _ = write!(out, "{b:02x}");
+        out
+    })
+}
+
+/// Whether the request's `Authorization: Bearer …` is exactly `secret`, compared in constant time.
+pub(crate) fn bearer_is(headers: &axum::http::HeaderMap, secret: &str) -> bool {
+    let given = headers.get("authorization").and_then(|v| v.to_str().ok()).and_then(|v| v.strip_prefix("Bearer ")).unwrap_or("");
+    same(given.as_bytes(), secret.as_bytes())
+}
+
+/// Equal without stopping at the first difference: for comparing secrets.
+pub(crate) fn same(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 const REGISTRATIONS_PER_MINUTE: u32 = 5;
@@ -157,8 +175,7 @@ pub async fn login(
         login_payload.user_name
     )
     .fetch_optional(&state.db)
-    .await
-    .map_err(internal)?;
+    .await?;
 
     let Some(user) = user else {
         let _ = verify_user_async(dummy_hash().to_string(), login_payload.user_password).await;
@@ -327,14 +344,12 @@ pub async fn register(
 /// request on a one-CPU machine, so handlers use these, which move the work to the blocking pool.
 pub async fn verify_user_async(database_password: String, user_input_password: String) -> Result<(), AppError> {
     tokio::task::spawn_blocking(move || verify_user(database_password, user_input_password))
-        .await
-        .map_err(internal)?
+        .await.map_err(internal)?
 }
 
 pub async fn get_password_hash_async(user_password: String) -> Result<String, AppError> {
     tokio::task::spawn_blocking(move || get_password_hash(user_password))
-        .await
-        .map_err(internal)?
+        .await.map_err(internal)?
 }
 
 pub fn get_password_hash(user_password: String) -> Result<String, AppError> {

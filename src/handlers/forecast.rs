@@ -4,7 +4,7 @@
 //! lever, which needs the category spend that only the handler has.
 
 use axum::{extract::State, Extension, Json};
-use time::{macros::format_description, Date, Month};
+use time::{Date, Month};
 
 use crate::{
     handlers::{
@@ -55,11 +55,7 @@ const PATHS: u32 = if cfg!(test) { 100 } else { forecast::DEFAULT_PATHS };
 
 pub async fn compute(state: &AppState, user_id: &str, today: Date) -> Result<Forecast, AppError> {
     let db = &state.db;
-    let saved: Option<String> = sqlx::query_scalar("SELECT profile_json FROM life_profiles WHERE user_id = ?")
-        .bind(user_id)
-        .fetch_optional(db)
-        .await?;
-    let profile: LifeProfile = saved.as_deref().and_then(|j| serde_json::from_str(j).ok()).unwrap_or_default();
+    let (profile, has_profile) = life::load_profile(db, user_id).await?;
     let expenses = life::resolve_expenses(db, user_id, today, &profile).await?;
     let analytics = analytics::compute(db, user_id, today).await?;
     let mut basis = basis_for(&analytics, &profile, expenses, today);
@@ -89,7 +85,7 @@ pub async fn compute(state: &AppState, user_id: &str, today: Date) -> Result<For
         goals: out.goals,
         path: out.path,
         summary: out.summary,
-        saved_profile: saved.is_some(),
+        saved_profile: has_profile,
     })
 }
 
@@ -229,9 +225,8 @@ pub(crate) fn statement_spend(analytics: &AnalyticsOut, today: Date) -> Option<i
 
 fn statement_figures(analytics: &AnalyticsOut, today: Date) -> Option<Figures> {
     let cov = analytics.coverage.as_ref()?;
-    let fmt = format_description!("[year]-[month]-[day]");
-    let first = Date::parse(&cov.first_date, fmt).ok()?;
-    let last = Date::parse(&cov.last_date, fmt).ok()?;
+    let first = crate::planner::dates::parse_ymd(&cov.first_date)?;
+    let last = crate::planner::dates::parse_ymd(&cov.last_date)?;
     let rows: Vec<MonthFigures> = full_months(first, last, today)
         .into_iter()
         .map(|(y, m)| {

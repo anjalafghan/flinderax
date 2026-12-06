@@ -13,7 +13,7 @@ use crate::{
     models::AppState,
 };
 
-type User = Extension<(String, String)>;
+use crate::handlers::common::User;
 
 #[derive(Serialize)]
 pub struct StatusResponse {
@@ -152,9 +152,7 @@ fn resolve_cadence(
     Ok((every, Some(first)))
 }
 
-fn year_month(d: time::Date) -> String {
-    crate::planner::dates::month_key(d.year(), d.month() as u8)
-}
+use crate::planner::dates::month_key_of as year_month;
 
 pub async fn commitment_create(
     State(state): State<AppState>,

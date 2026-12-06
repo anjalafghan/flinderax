@@ -900,14 +900,9 @@ fn plan_line(ctx: &Ctx, slot: &Slot, fit: &schedule::Fit) -> String {
 async fn pair_offers(db: &SqlitePool, couple: &str, ctx: &Ctx, who: Option<usize>, f: &PickForm, a: &db::Activity, learned: &Learned) -> Result<Vec<PairOffer>, AppError> {
     let budget = f.filters().budget;
     let vetoed: Vec<i64> = db::vetoes(db, couple).await?.into_iter().map(|(a, _)| a).collect();
-    let sealed = match who {
-        Some(w) => db::sealed_from(db, couple, w).await?,
-        None => db::sealed_any(db, couple).await?,
-    };
-    Ok(db::partners(db, couple, a.id)
+    Ok(db::visible_partners(db, couple, who, a.id)
         .await?
         .iter()
-        .filter(|p| !sealed.contains(&p.id))
         .filter(|p| !vetoed.contains(&p.id))
         .take(2)
         .map(|p| {
@@ -1060,7 +1055,7 @@ pub async fn accept(
     let Some(a) = db::drawable_get(db, couple, j.who, id).await? else { return Err(not_found("No such slip")) };
     let surprise = q.surprise == "1";
     let learned = learned(db, couple).await?;
-    let db_partner_ids: Vec<i64> = db::visible_partners(db, couple, j.who, id).await?.into_iter().map(|p| p.id).collect();
+    let db_partner_ids: Vec<i64> = db::visible_partners(db, couple, Some(j.who), id).await?.into_iter().map(|p| p.id).collect();
     let paired_activity = if let Ok(with) = q.with.trim().parse::<i64>() {
         // Only a real partner of this slip can ride along.
         db::drawable_get(db, couple, j.who, with).await?.filter(|p| db_partner_ids.contains(&p.id))

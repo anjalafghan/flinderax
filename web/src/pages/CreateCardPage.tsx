@@ -22,13 +22,10 @@ import { CreditCard } from "@/components/feature/CreditCard";
 import { InfoTip } from "@/components/ui/info-tip";
 import { MoneyInput } from "@/components/ui/money-input";
 import { toPaise } from "@/utils/money";
+import { parseDay } from "@/utils/dates";
+import { cardFieldsError } from "@/utils/validate";
 import { Select } from "@/components/ui/select";
 import { useAccounts } from "@/hooks/usePlanner";
-
-const parseDay = (v: string): number | null => {
-  const n = Number(v);
-  return v.trim() && Number.isInteger(n) && n >= 1 && n <= 31 ? n : null;
-};
 
 // Helper to convert hex to rgb tuple
 function hexToRgb(hex: string): [number, number, number] {
@@ -69,15 +66,8 @@ export default function CreateCardPage() {
 
   const createCardMutation = useMutation({
     mutationFn: async () => {
-      if (
-        (statementDay.trim() && parseDay(statementDay) === null) ||
-        (dueDay.trim() && parseDay(dueDay) === null)
-      ) {
-        throw new Error("Statement day and due day must be between 1 and 31");
-      }
-      if (creditLimit.trim() && toPaise(creditLimit) === null) {
-        throw new Error("Credit limit must be an amount");
-      }
+      const invalid = cardFieldsError({ statementDay, dueDay, creditLimit });
+      if (invalid) throw new Error(invalid);
       await api.post("/api/card/create", {
         card_name: name,
         card_bank: bank,

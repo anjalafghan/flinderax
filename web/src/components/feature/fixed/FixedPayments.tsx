@@ -25,6 +25,8 @@ import {
   ordinal,
   thisYearMonth,
 } from "@/utils/dates";
+import { accountName } from "@/utils/planner";
+import { checkDatedAmount } from "@/utils/validate";
 import { BUCKET_HELP, BUCKET_LABEL, defaultBucket } from "@/utils/buckets";
 import { cn } from "@/utils/cn";
 import { freqOf } from "@/utils/freq";
@@ -85,14 +87,6 @@ const BUCKET_COLOR: Record<Bucket, string> = {
 /** The overview bar's order: what's put away first, then needs, then spending. */
 const BAR_ORDER: Bucket[] = ["savings", "needs", "wants"];
 
-const parseDay = (v: string): number | null => {
-  const n = Number(v);
-  return v.trim() && Number.isInteger(n) && n >= 1 && n <= 31 ? n : null;
-};
-const accountName = (accounts: Account[], id: string | null) =>
-  id
-    ? (accounts.find((a) => a.account_id === id)?.name ?? "Unknown account")
-    : "Any account";
 const plural = (n: number, one: string, many = `${one}s`) =>
   `${n} ${n === 1 ? one : many}`;
 
@@ -422,13 +416,8 @@ function AddPaymentDialog({
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    const amount = toPaise(f.amount);
-    const day = parseDay(f.day);
-    if (!f.label.trim() || amount === null || amount <= 0 || day === null) {
-      return setError(
-        "Add a name, a positive amount and the day of the month (1-31).",
-      );
-    }
+    const checked = checkDatedAmount(f);
+    if (!checked.ok) return setError(checked.error);
     const firstMonth = every > 1 ? everyFewFirstMonth(f, every) : null;
     if (firstMonth && f.end && firstMonth > f.end) {
       return setError(
@@ -438,9 +427,9 @@ function AddPaymentDialog({
     setError(null);
     create.mutate(
       {
-        label: f.label.trim(),
-        amount_paise: amount,
-        day_of_month: day,
+        label: checked.label,
+        amount_paise: checked.amount_paise,
+        day_of_month: checked.day_of_month,
         account_id: f.account || null,
         to_account_id: f.to || null,
         category: f.category,

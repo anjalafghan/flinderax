@@ -9,25 +9,16 @@ import {
   type AnalyticsPayee,
   type AnalyticsSalary,
 } from "@/services/analytics";
-import { formatDay } from "@/utils/dates";
+import {
+  formatDay,
+  formatYearMonth as monthYear,
+  monthShort,
+  ordinal,
+} from "@/utils/dates";
 import { formatWholeINR } from "@/utils/money";
 import { cn } from "@/utils/cn";
 import { categoryColor } from "@/utils/categoryColors";
 
-const MONTHS = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "May",
-  "Jun",
-  "Jul",
-  "Aug",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dec",
-];
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 // Colours come from the theme tokens so the chart reads in light and dark.
@@ -41,28 +32,6 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 /** Whole rupees everywhere in this panel: "₹1,234", never "₹1,234.00". */
 const rupees = formatWholeINR;
 
-/** "2026-09" -> "Sep". */
-const monthAbbr = (ym: string) => MONTHS[Number(ym.split("-")[1]) - 1];
-
-/** "2026-09" -> "Sep 2026". */
-const monthYear = (ym: string) => {
-  const [y, m] = ym.split("-").map(Number);
-  return `${MONTHS[m - 1]} ${y}`;
-};
-
-function ordinal(n: number): string {
-  const suffix =
-    n % 100 >= 11 && n % 100 <= 13
-      ? "th"
-      : n % 10 === 1
-        ? "st"
-        : n % 10 === 2
-          ? "nd"
-          : n % 10 === 3
-            ? "rd"
-            : "th";
-  return `${n}${suffix}`;
-}
 
 /** "ASHA STORES" -> "Asha Stores". */
 const titleCase = (s: string) =>
@@ -181,7 +150,7 @@ function MonthlyChart({ months }: { months: AnalyticsMonth[] }) {
                 </div>
               </div>
               <span className="text-center text-[10px] leading-none text-muted-foreground">
-                {monthAbbr(m.month)}
+                {monthShort(m.month)}
               </span>
             </div>
           );

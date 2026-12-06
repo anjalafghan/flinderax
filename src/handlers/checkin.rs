@@ -4,7 +4,6 @@
 
 use axum::{
     extract::{Query, State},
-    http::StatusCode,
     Extension, Json,
 };
 use rand::RngCore;
@@ -332,15 +331,13 @@ fn stored_day(s: &str) -> Option<Date> {
 }
 
 /// A saved row that no longer reads back is a server fault, logged and hidden from the client.
-fn stored_error(e: serde_json::Error) -> AppError {
-    AppError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string())
-}
+use crate::handlers::common::internal as stored_error;
 
 /// A random 128-bit id as lowercase hex.
 fn new_id() -> String {
     let mut bytes = [0u8; 16];
     rand::thread_rng().fill_bytes(&mut bytes);
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
+    crate::handlers::common::hex(&bytes)
 }
 
 #[cfg(test)]
@@ -672,7 +669,7 @@ mod tests {
             let Err(err) = report_on(&state, "u", today, q).await else {
                 panic!("a bad query is refused");
             };
-            assert_eq!(err.0, StatusCode::BAD_REQUEST);
+            assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
         }
     }
 

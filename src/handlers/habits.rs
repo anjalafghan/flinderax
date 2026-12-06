@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 use axum::{extract::State, Extension, Json};
 use serde::Serialize;
-use time::{macros::format_description, Date, Duration};
+use time::{Date, Duration};
 
 use crate::{
     handlers::{
@@ -162,7 +162,7 @@ async fn bank_accounts(db: &sqlx::SqlitePool, user_id: &str) -> Result<Vec<BankI
             account_id,
             name,
             last_covered: last
-                .and_then(|s| Date::parse(&s, format_description!("[year]-[month]-[day]")).ok()),
+                .and_then(|s| crate::planner::dates::parse_ymd(&s)),
         })
         .collect())
 }
@@ -245,9 +245,7 @@ async fn food(db: &sqlx::SqlitePool, user_id: &str, today: Date) -> Result<FoodI
 }
 
 /// "YYYY-MM" for a date, the form the analytics use for months.
-fn month_key(d: Date) -> String {
-    crate::planner::dates::month_key(d.year(), d.month() as u8)
-}
+use crate::planner::dates::month_key_of as month_key;
 
 /// The last day of the month before `d`'s month.
 fn previous_month_end(d: Date) -> Date {

@@ -129,10 +129,13 @@ export const weddingApi = {
     milestoneId: string,
     label: string,
   ): Promise<{ queued: boolean }> => {
+    // The same key in the Idempotency-Key header and the body (older servers read it there).
+    const key = crypto.randomUUID();
     const r = await sendOrQueue(
       `${base(goalId)}/milestones/${milestoneId}/pay`,
-      { idempotency_key: crypto.randomUUID() },
+      { idempotency_key: key },
       label,
+      key,
     );
     if (r.queued || !r.response) return { queued: true };
     if (r.response.status === 401) {

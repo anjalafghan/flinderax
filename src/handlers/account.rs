@@ -3,7 +3,6 @@
 use axum::{extract::State, Extension, Json};
 use nanoid::nanoid;
 use serde::{Deserialize, Serialize};
-use time::{macros::format_description, Date};
 
 use crate::{
     handlers::{
@@ -13,7 +12,7 @@ use crate::{
     models::AppState,
 };
 
-type User = Extension<(String, String)>;
+use crate::handlers::common::User;
 
 /// Keeps a balance the bank (or the person) reported, so reconciliation can compare it with the
 /// transactions. `as_of` is the bank's date. Repeats are ignored.
@@ -142,8 +141,7 @@ fn validate(name: &str, kind: &str, maturity: &Option<String>) -> Result<(), App
         return Err(bad_request("kind must be one of bank, fd, rd, cash"));
     }
     if let Some(m) = maturity {
-        Date::parse(m, format_description!("[year]-[month]-[day]"))
-            .map_err(|_| bad_request("maturity_date must look like 2027-03-31"))?;
+        crate::planner::dates::parse_ymd(m).ok_or_else(|| bad_request("maturity_date must look like 2027-03-31"))?;
     }
     Ok(())
 }

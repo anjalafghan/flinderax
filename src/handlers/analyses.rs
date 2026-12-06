@@ -15,7 +15,7 @@ use crate::{
     models::AppState,
 };
 
-type User = Extension<(String, String)>;
+use crate::handlers::common::User;
 
 /// Most analyses one user keeps; the oldest are dropped past this.
 const MAX_KEPT: i64 = 60;

@@ -18,21 +18,6 @@ export function errorMessage(e: unknown): string {
     : "Something went wrong. Try again.";
 }
 
-export const MONTH_NAMES = [
-  "January",
-  "February",
-  "March",
-  "April",
-  "May",
-  "June",
-  "July",
-  "August",
-  "September",
-  "October",
-  "November",
-  "December",
-];
-
 /** Party colours for people (see theme/color.css); a name always gets the same one. */
 const AVATAR_HUES = ["rose", "sun", "mint", "sky", "grape", "coral", "teal", "berry"];
 export function avatarHue(name: string): string {

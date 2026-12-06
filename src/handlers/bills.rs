@@ -7,7 +7,7 @@ use axum::{
     Extension, Json,
 };
 use serde::{Deserialize, Serialize};
-use time::{Date, Duration};
+use time::Duration;
 
 use crate::{
     alerts::normalize,
@@ -23,7 +23,7 @@ use crate::{
     },
 };
 
-type User = Extension<(String, String)>;
+use crate::handlers::common::User;
 
 /// How far back to look for repeating payments: a bit over a year, to catch yearly ones.
 const LOOKBACK_DAYS: i64 = 400;
@@ -58,9 +58,7 @@ pub async fn upcoming(
     }))
 }
 
-fn parse_date(s: &str) -> Option<Date> {
-    crate::planner::dates::parse_ymd_prefix(s)
-}
+use crate::planner::dates::parse_ymd_prefix as parse_date;
 
 /// `GET /api/bills/suggestions`: repeating payments that aren't fixed payments yet.
 pub async fn suggestions(State(state): State<AppState>, Extension((user_id, _)): User) -> Result<Json<Vec<Recurring>>, AppError> {

@@ -4,7 +4,7 @@
  * leave this list. Data-backed checks for the card pages are at the bottom.
  */
 import { afterEach, describe, expect, test } from "bun:test";
-import { cleanup, screen } from "@testing-library/react";
+import { act, cleanup, screen } from "@testing-library/react";
 import type { ComponentType } from "react";
 
 import { AuthProvider } from "@/context/AuthProvider";
@@ -86,7 +86,8 @@ function everyRequest(answer: () => Promise<Response>) {
   globalThis.fetch = (() => answer()) as unknown as typeof fetch;
 }
 
-const settle = () => new Promise((r) => setTimeout(r, 30));
+/** Lets answers arrive and the page re-render, inside act so React applies the updates before we look. */
+const settle = () => act(() => new Promise<void>((r) => setTimeout(r, 30)));
 
 describe("every page without its own test", () => {
   for (const { name, Page, path, route } of PAGES) {

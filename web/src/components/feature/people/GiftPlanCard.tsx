@@ -6,8 +6,8 @@ import { toast } from "@/components/ui/toast";
 
 import { Retry } from "@/components/ui/retry";
 import { cn } from "@/utils/cn";
+import { MONTHS } from "@/utils/dates";
 import {
-  MONTH_NAMES,
   NOTE,
   PANEL,
   SECTION_TITLE,
@@ -19,7 +19,7 @@ import { useGiftPlan, useMakeGiftsGoal } from "@/services/people";
 
 /** "2026-12" -> "Dec". */
 const monthShort = (ym: string) =>
-  (MONTH_NAMES[Number(ym.slice(5, 7)) - 1] ?? ym).slice(0, 3);
+  MONTHS[Number(ym.slice(5, 7)) - 1] ?? ym.slice(0, 3);
 
 /** Twelve months of gift budget as bars, the monthly set-aside, and the festival seasons. */
 export function GiftPlanCard() {

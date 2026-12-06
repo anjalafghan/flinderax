@@ -3,7 +3,7 @@
 
 use axum::{extract::State, Extension, Json};
 use sqlx::SqlitePool;
-use time::{macros::format_description, Date, Duration};
+use time::{Date, Duration};
 
 use crate::{
     handlers::common::{today_local, utc_offset_minutes, AppError},
@@ -16,9 +16,7 @@ use crate::{
 /// Rows older than this (before the earliest snapshot, or today) are not loaded.
 const LOOKBACK_DAYS: i64 = 200;
 
-fn parse_day(s: &str) -> Option<Date> {
-    crate::planner::dates::parse_ymd(s)
-}
+use crate::planner::dates::parse_ymd as parse_day;
 
 pub async fn report(
     State(state): State<AppState>,
@@ -28,8 +26,7 @@ pub async fn report(
 }
 
 pub async fn load_report(db: &SqlitePool, user_id: &str, today: Date) -> Result<Report, AppError> {
-    let fmt = format_description!("[year]-[month]-[day]");
-    let floor = (today - Duration::days(LOOKBACK_DAYS)).format(&fmt).unwrap_or_default();
+    let floor = crate::planner::dates::fmt_ymd(today - Duration::days(LOOKBACK_DAYS));
 
     let accounts: Vec<(String, String, String, i64)> =
         sqlx::query_as("SELECT account_id, name, kind, locked FROM accounts WHERE user_id = ?")
@@ -67,9 +64,8 @@ pub async fn load_report(db: &SqlitePool, user_id: &str, today: Date) -> Result<
         .map(|s| s.as_of)
         .min()
         .map(|d| d - Duration::days(3))
-        .unwrap_or(today)
-        .format(&fmt)
-        .unwrap_or_default();
+        .unwrap_or(today);
+    let from = crate::planner::dates::fmt_ymd(from);
 
     let txn_rows: Vec<(String, String, i64, Option<String>, Option<String>, i64)> = sqlx::query_as(
         "SELECT occurred_on, direction, amount_paise, account_id, card_id,

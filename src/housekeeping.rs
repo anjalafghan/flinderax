@@ -43,6 +43,9 @@ pub async fn daily(db: &SqlitePool) {
     if let Err(e) = crate::server_errors::prune(db).await {
         tracing::error!("housekeeping: pruning old error counts failed: {e}");
     }
+    if let Err(e) = crate::idempotency::prune(db).await {
+        tracing::error!("housekeeping: pruning old idempotency keys failed: {e}");
+    }
 }
 
 #[cfg(test)]

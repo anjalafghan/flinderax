@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -120,7 +121,8 @@ describe("CoupleGoalsCard", () => {
   test("nothing at all for someone who is not in a couple", async () => {
     payload = { in_couple: false, goals: [] };
     const { container } = view();
-    await new Promise((r) => setTimeout(r, 30));
+    // Let the answer arrive and render inside act, then check nothing was drawn.
+    await act(() => new Promise((r) => setTimeout(r, 30)));
     expect(container.textContent).toBe("");
   });
 });

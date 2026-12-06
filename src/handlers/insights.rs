@@ -2,7 +2,7 @@
 //! run through the pure insights in `planner::insights`.
 
 use axum::{extract::State, Extension, Json};
-use time::{macros::format_description, Date, Duration};
+use time::{Date, Duration};
 
 use crate::{
     handlers::common::{today_local, AppError},
@@ -38,7 +38,7 @@ pub async fn compute(db: &sqlx::SqlitePool, user_id: &str, today: Date) -> Resul
     let txns: Vec<Txn> = rows
         .into_iter()
         .filter_map(|(txn_id, on, direction, amount, merchant, category, raw_text)| {
-            let on = Date::parse(&on, format_description!("[year]-[month]-[day]")).ok()?;
+            let on = crate::planner::dates::parse_ymd(&on)?;
             Some(Txn { txn_id, on, debit: direction == "debit", amount, merchant, category, raw_text })
         })
         .collect();

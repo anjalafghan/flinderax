@@ -131,9 +131,16 @@ async fn seed(t: &T) -> (String, String) {
     (rohit, neha)
 }
 
-async fn snapshot() -> String {
+/// Every pinned page, and the title of the surprise Rohit drew and hasn't revealed.
+async fn pages() -> (Vec<Value>, String) {
     let t = setup().await;
     let (rohit, neha) = seed(&t).await;
+    let sealed: String = sqlx::query_scalar(
+        "SELECT a.title FROM joy_history h JOIN joy_activities a ON a.id = h.activity_id WHERE h.surprise = 1 AND h.revealed = 0",
+    )
+    .fetch_one(&t.db)
+    .await
+    .unwrap();
     let mut pages = Vec::new();
     let mut paths: Vec<(String, &str)> = (1..=12).map(|m| (format!("/api/dates/year/2025/{m}"), "rohit")).collect();
     paths.extend([
@@ -154,7 +161,52 @@ async fn snapshot() -> String {
         mask(&mut body);
         pages.push(json!({ "path": path, "as": who, "status": status.as_u16(), "body": body }));
     }
-    serde_json::to_string_pretty(&pages).unwrap() + "\n"
+    (pages, sealed)
+}
+
+async fn snapshot() -> String {
+    serde_json::to_string_pretty(&pages().await.0).unwrap() + "\n"
+}
+
+/// The headlines, worked out by hand from the seed, so a regenerated snapshot can't quietly pin a
+/// wrong number.
+#[tokio::test]
+async fn the_pages_headlines_follow_from_the_seed() {
+    let (pages, sealed) = pages().await;
+    let page = |path: &str, who: &str| &pages.iter().find(|p| p["path"] == path && p["as"] == who).unwrap()["body"];
+
+    let march = page("/api/dates/year/2025/3", "rohit");
+    // Kept in March: rated 5, 3 and 5.
+    assert_eq!(march["avg_rating"], "4.3");
+    assert_eq!(march["best"]["day"], "2 Mar");
+    let others: Vec<(&str, &str)> = march["others"].as_array().unwrap().iter().map(|o| (o["note"].as_str().unwrap(), o["amount"].as_str().unwrap())).collect();
+    assert_eq!(others, [("Ice cream", "₹120"), ("Chai", "₹50")], "September's gift stays in September");
+    let first = &march["entries"][0];
+    assert_eq!((first["actual"].as_str(), first["cabs"].as_str()), (Some("₹900"), Some("₹350")), "₹200 + ₹150 in cabs");
+    assert_eq!(first["diff"], "₹400 over our guess", "₹900 paid against ₹500 guessed");
+
+    let year = page("/api/dates/year/2025", "rohit");
+    // Rated dates: 5, 3, 5, 4, 2, the booked 4 and the revealed surprise's 4; the sealed 5 stays out.
+    assert_eq!(year["rated"], 7);
+    assert_eq!(year["rating_rows"], serde_json::json!([{"n": 2, "stars": 5}, {"n": 3, "stars": 4}]));
+    assert_eq!(year["budget_note"], "₹6,000 a month");
+    assert_eq!(year["busiest"], "March");
+    assert_eq!(year["sealed_mine"], 1, "Rohit drew one surprise still sealed");
+
+    // Neha sees the same year, minus anything about the surprise sealed from her.
+    let her = page("/api/dates/year/2025", "neha");
+    assert_eq!(her["sealed_mine"], 0);
+    let strip = |v: &Value| {
+        let mut v = v.clone();
+        for k in ["me_name", "sealed_mine"] {
+            v.as_object_mut().unwrap().remove(k);
+        }
+        v
+    };
+    assert_eq!(strip(her), strip(year), "the partner's year page differs only in name and sealed count");
+    for p in pages.iter().filter(|p| p["as"] == "neha") {
+        assert!(!p["body"].to_string().contains(&sealed), "{} shows Neha the sealed slip", p["path"]);
+    }
 }
 
 #[tokio::test]

@@ -55,14 +55,28 @@ export function paiseToInput(paise: number): string {
     : `${sign}${rupeesPart}.${String(frac).padStart(2, "0").replace(/0$/, "")}`;
 }
 
-/** 4_520_000 -> "₹45.2k", 12_345_600 -> "₹1.2L", 150_000_000 -> "₹15L", for chart axes. */
-export function formatCompactINR(paise: number): string {
-  const sign = paise < 0 ? "-" : "";
+export interface CompactINROptions {
+  /** The sign put before a negative amount: "-" by default; charts use "−" (U+2212). */
+  minus?: string;
+  /** Thousands as whole numbers ("₹12k", not "₹12.3k"). Lakhs and crores keep one decimal. */
+  wholeThousands?: boolean;
+}
+
+/**
+ * 4_520_000 -> "₹45.2k", 12_345_600 -> "₹1.2L", 150_000_000 -> "₹15L", for chart axes.
+ * With `{ minus: "−", wholeThousands: true }`: 1_234_500 -> "₹12k", -1_234_500 -> "−₹12k".
+ */
+export function formatCompactINR(
+  paise: number,
+  { minus = "-", wholeThousands = false }: CompactINROptions = {},
+): string {
+  const sign = paise < 0 ? minus : "";
   const r = Math.abs(paise) / 100;
   const trim = (n: number) => String(Math.round(n * 10) / 10);
   if (r >= 10_000_000) return `${sign}₹${trim(r / 10_000_000)}Cr`;
   if (r >= 100_000) return `${sign}₹${trim(r / 100_000)}L`;
-  if (r >= 1_000) return `${sign}₹${trim(r / 1_000)}k`;
+  if (r >= 1_000)
+    return `${sign}₹${wholeThousands ? Math.round(r / 1_000) : trim(r / 1_000)}k`;
   return `${sign}₹${Math.round(r)}`;
 }
 
