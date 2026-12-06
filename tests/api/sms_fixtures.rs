@@ -7,7 +7,7 @@ use joy::alerts::{Direction, parse};
 #[test]
 fn every_fixture_parses_to_its_expected_paise_and_direction() {
     let mut seen = 0;
-    for line in include_str!("fixtures/sms/messages.txt").lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) {
+    for line in include_str!("../fixtures/sms/messages.txt").lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) {
         let mut it = line.splitn(4, '|');
         let (id, _sender, expected, text) = (it.next().unwrap(), it.next().unwrap(), it.next().unwrap(), it.next().unwrap());
         let want = match expected {

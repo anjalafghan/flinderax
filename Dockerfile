@@ -61,6 +61,8 @@ RUN case "$TARGETARCH" in \
     esac > /rust-target \
     && rustup target add "$(cat /rust-target)"
 
+# Same SQLite build flag as .cargo/config.toml, set before `cook` so the cached dependency layer matches.
+ENV LIBSQLITE3_FLAGS=-DSQLITE_DEFAULT_MEMSTATUS=0
 COPY --from=planner /app/recipe.json recipe.json
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/usr/local/cargo/git \

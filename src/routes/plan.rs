@@ -1,5 +1,5 @@
 use axum::{routing::{get, patch, post}, Router};
-use crate::handlers::{education, forecast, guidance, life, lifeline, plan, projection, road};
+use crate::handlers::{education, forecast, guidance, life, lifeline, plan, projection, road, surplus};
 use crate::models::AppState;
 
 pub fn routes(state: AppState) -> Router {
@@ -17,6 +17,7 @@ pub fn routes(state: AppState) -> Router {
         .route("/scenarios", get(plan::scenarios_get).post(plan::scenarios_put))
         .route("/project", post(projection::project_handler))
         .route("/afford", post(projection::afford_handler))
+        .route("/surplus", get(surplus::get))
         .route("/settings/get", get(plan::settings_get))
         .route("/settings/update", post(plan::settings_update))
         .route("/settings/reset", post(plan::settings_reset))

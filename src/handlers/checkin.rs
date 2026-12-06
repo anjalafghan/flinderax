@@ -347,23 +347,18 @@ fn new_id() -> String {
 mod tests {
     use super::*;
     use crate::planner::checkin::DueState;
-    use sqlx::sqlite::SqlitePoolOptions;
     use time::Month;
 
     /// The in-memory DB pattern from `handlers::ingest`.
     async fn test_state() -> AppState {
-        let db = SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
-        sqlx::migrate!().run(&db).await.unwrap();
+        let db = crate::test_support::db().await;
         for q in [
             "INSERT INTO users (user_id, user_name, user_password, user_role) VALUES ('u', 'u', 'x', 'user')",
             "INSERT INTO users (user_id, user_name, user_password, user_role) VALUES ('other', 'other', 'x', 'user')",
         ] {
             sqlx::query(q).execute(&db).await.unwrap();
         }
-        let key = rusty_paseto::prelude::PasetoSymmetricKey::<rusty_paseto::core::V4, rusty_paseto::core::Local>::from(
-            rusty_paseto::prelude::Key::from(&[7u8; 32]),
-        );
-        AppState { db, paseto_key: std::sync::Arc::new(key) }
+        crate::test_support::state(db)
     }
 
     async fn seed(state: &AppState, statements: &[&str]) {

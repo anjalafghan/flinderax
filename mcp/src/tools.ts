@@ -106,8 +106,11 @@ export const tools: ToolDef[] = [
   {
     name: "money_transactions",
     scopes: MONEY,
-    description: "Recent transactions.",
+    description:
+      "Every transaction of one month (bank texts, statement lines, typed ones), newest first: payee, amount in paise, category, account or card, source (sms, statement, paste, manual) and whether a hand correction locked the category. month defaults to this month.",
+    input: { month: z.string().regex(/^\d{4}-\d{2}$/).optional() },
     path: () => "/api/ingest/transactions",
+    query: (a) => ({ month: a.month }),
   },
   {
     name: "money_uncategorized_payees",
@@ -148,6 +151,13 @@ export const tools: ToolDef[] = [
     input: { days: z.number().int().min(1).max(400).optional() },
     path: () => "/api/moves/transfers",
     query: (a) => ({ days: a.days }),
+  },
+  {
+    name: "money_surplus",
+    scopes: MONEY,
+    description:
+      "Money the plan does not need: cash in the spending account beyond what this pay period still needs, and suggestions for it in order (pay back savings skipped this month, top up a short reserve, the next big yearly bill, a goal or a trip, a reward up to ₹2,000), plus a bigger RD or SIP after three months in a row under the allowance. Suggestions only: nothing moves until the person does it. Amounts in paise.",
+    path: () => "/api/plan/surplus",
   },
   {
     name: "rewards_fund",

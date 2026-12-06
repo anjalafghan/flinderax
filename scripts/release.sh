@@ -157,6 +157,9 @@ if [[ "${1:-}" == "--run" ]]; then
   else
     status_set "state=deployed" "step=done" "finished=$(date +%s)"
     echo; echo "==> RESULT OK: deployed $SHIP to $APP_URL at $(date '+%Y-%m-%d %H:%M:%S')"
+    # After the deploy, never before it: a clean makes the next build a cold one. Its failure
+    # doesn't touch the release's result.
+    echo; bash "$ROOT/scripts/tidy-target.sh" || echo "tidy: failed (the deploy is fine)"
   fi
   exit 0
 fi

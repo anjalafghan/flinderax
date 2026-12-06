@@ -2,9 +2,10 @@
 //! tests: surprises stay sealed, peeks are capped on the server, double taps don't double-record,
 //! the jar skips what it should, and one couple never sees another's slips.
 
+use crate::common;
 use std::sync::{
     Arc,
-    atomic::{AtomicUsize, Ordering},
+    atomic::Ordering,
 };
 
 use axum::{
@@ -15,10 +16,10 @@ use axum::{
 use joy::{app::build_router, models::AppState};
 use rusty_paseto::prelude::{Key, PasetoSymmetricKey};
 use serde_json::{Value, json};
-use sqlx::{SqlitePool, sqlite::SqlitePoolOptions};
+use sqlx::SqlitePool;
 use tower::ServiceExt;
 
-static COUNTER: AtomicUsize = AtomicUsize::new(1);
+use crate::common::COUNTER;
 
 struct T {
     app: Router,
@@ -33,11 +34,8 @@ struct Res {
 }
 
 async fn setup() -> T {
-    // Sign-ups need the code from the SIGNUP_CODE secret; the tests use a fixed one.
-    // Safety: every test in this binary sets the same value before any request reads it.
-    unsafe { std::env::set_var("SIGNUP_CODE", "test-signup-code") };
-    let db = SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
-    sqlx::migrate!().run(&db).await.unwrap();
+    common::init_env();
+    let db = common::db().await;
     let key = PasetoSymmetricKey::from(Key::from(&[7u8; 32]));
     let app = build_router(AppState { db: db.clone(), paseto_key: Arc::new(key) });
     T { app, db }

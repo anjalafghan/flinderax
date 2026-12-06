@@ -39,6 +39,9 @@ pub struct SinkingFund {
     pub due: Date,
     /// What a twelfth a month has put aside by today since the last time it was paid.
     pub saved_paise: i64,
+    /// The account that pays it, for checking the money is really there.
+    #[serde(skip)]
+    pub account_id: Option<String>,
 }
 
 /// Bills dated in `[from, to)`, soonest first.
@@ -118,7 +121,7 @@ pub fn sinking_funds(input: &PlanInput) -> Vec<SinkingFund> {
             let round_start = saved_by - period as i32;
             let from = c.start_month.map_or(round_start, |s| s.max(round_start));
             let months_saved = i64::from(today_mi - from).clamp(0, period);
-            Some(SinkingFund { label: c.label.clone(), amount_paise: c.amount, due, saved_paise: c.amount * months_saved / period })
+            Some(SinkingFund { label: c.label.clone(), amount_paise: c.amount, due, saved_paise: c.amount * months_saved / period, account_id: c.account_id.clone() })
         })
         .collect();
     out.sort_by_key(|f| f.due);
@@ -160,6 +163,9 @@ mod tests {
             allocation: AllocationState::default(),
             planned_dates: vec![],
             bank_spent: 0,
+            partner: crate::planner::PartnerIn::default(),
+            paid_commitments: Vec::new(),
+            dates: None,
         }
     }
 

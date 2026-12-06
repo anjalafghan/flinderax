@@ -13,7 +13,8 @@
     "e2e": "playwright test",
     "release": "bash scripts/release.sh",
     "deploy:status": "bash scripts/deploy-status.sh",
-    "deploy:log": "bash scripts/deploy-status.sh -f"
+    "deploy:log": "bash scripts/deploy-status.sh -f",
+    "tidy": "bash scripts/tidy-target.sh"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.1"

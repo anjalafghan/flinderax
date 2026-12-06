@@ -43,6 +43,7 @@ pub mod reward_fund;
 pub mod road;
 pub mod rewards;
 pub mod streaks;
+pub mod surplus;
 pub mod transfers;
 pub mod work;
 pub mod analyses;

@@ -22,7 +22,7 @@ use crate::{
     planner::{
         self,
         history::{monthly_net_worth, MonthPoint, Point}, parse_year_month, AccountIn, AllocationState, Bucket, CardIn, CommitmentIn, Freq, IncomeIn,
-        PlanInput, PlannedDateIn, Role, SettingsIn, Summary,
+        DatesIn, PartnerIn, PlanInput, PlannedDateIn, Role, SettingsIn, Summary,
     },
 };
 
@@ -66,6 +66,19 @@ pub async fn load_input(db: &sqlx::SqlitePool, user_id: &str, today: Date) -> Re
     .map(|i| IncomeIn { label: i.label, amount: i.amount_paise, day: i.day_of_month as u8, account_id: i.account_id })
     .collect();
 
+    let mut incomes = incomes;
+    // A partner's monthly money lands in the spending account with the main pay, so it never
+    // starts a pay period of its own.
+    let partner = match crate::handlers::joy::partner_money(db, user_id).await? {
+        Some(p) => {
+            let day = incomes.iter().max_by_key(|i| i.amount).map_or(1, |i| i.day);
+            let spend = accounts.iter().find(|a| a.role == Role::Spending && !a.locked).map(|a| a.id.clone());
+            incomes.push(IncomeIn { label: format!("{}'s share", p.name.as_deref().unwrap_or("Partner")), amount: p.amount, day, account_id: spend });
+            PartnerIn { amount: p.amount, to_savings: p.to_savings }
+        }
+        None => PartnerIn::default(),
+    };
+
     let commitments = load_commitments(db, user_id).await?;
 
     let period = planner::pay_period(today, &incomes);
@@ -93,6 +106,12 @@ pub async fn load_input(db: &sqlx::SqlitePool, user_id: &str, today: Date) -> Re
         .collect();
 
     let planned_dates = load_planned_dates(db, user_id).await?;
+    let (bank_spent, paid_commitments) = bank_spend_and_paid(db, user_id, period.start, today, &commitments).await?;
+    // Dates is a nice-to-have here: a Dates problem must never take Safe to Spend down with it.
+    let dates: Option<DatesIn> = crate::handlers::joy::dates_month(db, user_id, today).await.unwrap_or_else(|_| {
+        tracing::warn!("dates month for the planner failed");
+        None
+    });
     let s = load_settings(db, user_id).await?;
     let (moved, skipped) = cov.get(&period.start.to_string()).copied().unwrap_or((0, 0));
     Ok(PlanInput {
@@ -110,30 +129,38 @@ pub async fn load_input(db: &sqlx::SqlitePool, user_id: &str, today: Date) -> Re
         },
         allocation: AllocationState { moved, skipped },
         planned_dates,
-        bank_spent: bank_spent_this_period(db, user_id, period.start, today).await?,
+        bank_spent,
+        partner,
+        paid_commitments,
+        dates,
     })
 }
 
-/// Categories a spending-account debit can have without being spending: the plan holds these
-/// already (bills, rent, EMIs, investments, fees) or they are not spending at all.
-const NOT_SPENDING: &str = "'transfer', 'income', 'investments', 'refund', 'bills', 'rent', 'emi', 'fees'";
-
-/// Spent from the spending account(s) since `start`, less refunds there. Never negative.
-async fn bank_spent_this_period(db: &sqlx::SqlitePool, user_id: &str, start: Date, today: Date) -> Result<i64, AppError> {
+/// Spent from the spending account(s) from `start` to `today`, less refunds there, leaving out the
+/// lines that pay a fixed payment of that account on its date (see `planner::spend`), plus the ids of
+/// the fixed payments seen paid in the window.
+pub(crate) async fn bank_spend_and_paid(db: &sqlx::SqlitePool, user_id: &str, start: Date, today: Date, commitments: &[CommitmentIn]) -> Result<(i64, Vec<String>), AppError> {
+    let not_spending = planner::spend::outside_allowance_sql();
     let sql = format!(
-        "SELECT COALESCE(SUM(CASE WHEN t.direction = 'debit' THEN t.amount_paise ELSE -t.amount_paise END), 0)
+        "SELECT t.occurred_on, t.direction = 'debit', t.amount_paise, t.account_id
            FROM transactions t JOIN accounts a ON a.account_id = t.account_id
           WHERE t.user_id = ? AND a.role = 'spending' AND t.occurred_on >= ? AND t.occurred_on <= ?
-            AND ((t.direction = 'debit' AND t.category NOT IN ({NOT_SPENDING}))
+            AND ((t.direction = 'debit' AND t.category NOT IN ({not_spending}))
                  OR (t.direction = 'credit' AND t.category = 'refund'))"
     );
-    let spent: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+    let rows: Vec<(String, bool, i64, String)> = sqlx::query_as(sqlx::AssertSqlSafe(sql))
         .bind(user_id)
         .bind(start.to_string())
         .bind(today.to_string())
-        .fetch_one(db)
+        .fetch_all(db)
         .await?;
-    Ok(spent.max(0))
+    let spend_accounts: Vec<String> =
+        sqlx::query_scalar("SELECT account_id FROM accounts WHERE user_id = ? AND role = 'spending'").bind(user_id).fetch_all(db).await?;
+    let rows: Vec<planner::spend::BankRow> = rows
+        .into_iter()
+        .filter_map(|(on, debit, amount, account_id)| Some(planner::spend::BankRow { on: parse_db_date(&on)?, amount, debit, account_id }))
+        .collect();
+    Ok(planner::spend::spend_and_paid(&rows, commitments, &spend_accounts, start, today))
 }
 
 /// Dates planned for later whose cost is not yet paid: the estimate, less what the jar covers, in
@@ -144,9 +171,13 @@ async fn load_planned_dates(db: &sqlx::SqlitePool, user_id: &str) -> Result<Vec<
         "SELECT date(h.planned_at, 'unixepoch', 'localtime'),
                 CASE WHEN h.surprise = 1 AND h.revealed = 0 AND COALESCE(h.drawn_by, -1) <> ?2
                      THEN 'A surprise date' ELSE COALESCE(a.title, 'A date') END,
-                MAX(h.est_cost - COALESCE(h.from_savings, 0), 0)
+                MAX(h.est_cost - COALESCE(h.from_savings, 0)
+                    - CASE WHEN h.txn_id IS NOT NULL THEN COALESCE(h.actual_cost, 0) ELSE 0 END, 0)
            FROM joy_history h LEFT JOIN joy_activities a ON a.id = h.activity_id
-          WHERE h.couple_id = ?1 AND h.outcome = 'did_it' AND h.actual_cost IS NULL
+          WHERE h.couple_id = ?1 AND h.outcome = 'did_it'
+            -- A cost typed by hand is the whole cost; a linked payment (an advance, say) is part of it
+            -- and already counted as spent, so only the rest is still held.
+            AND (h.actual_cost IS NULL OR h.txn_id IS NOT NULL)
             AND h.planned_at IS NOT NULL AND h.planned_at > unixepoch() AND h.est_cost > 0",
     )
     .bind(&couple)

@@ -120,6 +120,10 @@ function CoversCard({
   const loadedText =
     loaded !== undefined ? String(Math.round(loaded / 100)) : "";
   const [val, setVal] = useStateFrom(loadedText, [loaded]);
+  const loadedSave = q.data?.partner_to_savings_paise;
+  const loadedSaveText =
+    loadedSave !== undefined ? String(Math.round(loadedSave / 100)) : "";
+  const [save_, setSave] = useStateFrom(loadedSaveText, [loadedSave]);
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
   const { busy, run } = useBusy();
@@ -145,12 +149,18 @@ function CoversCard({
   const save = (e: React.FormEvent) => {
     e.preventDefault();
     const paise = toPaise(val);
-    if (paise === null) {
+    const toSavings = save_.trim() === "" ? 0 : toPaise(save_);
+    if (paise === null || toSavings === null) {
       setErr("Enter a whole amount, like 2000.");
       setMsg("");
       return;
     }
-    change(() => setPartnerShare(paise), "Saved.");
+    if (toSavings > paise) {
+      setErr("The part that goes to savings can't be more than the whole amount.");
+      setMsg("");
+      return;
+    }
+    change(() => setPartnerShare(paise, toSavings), "Saved.");
   };
 
   // Back to the default: half the monthly budget when there are two of you.
@@ -181,7 +191,31 @@ function CoversCard({
         </div>
         <p className="hint soft" id="covers-hint">
           The rest of the monthly budget is yours. This sets your share when you
-          settle up.
+          settle up, and it counts as money coming in on payday in Safe to Spend.
+        </p>
+      </div>
+      <div className="field">
+        <label htmlFor="covers-savings">Of this, straight to savings</label>
+        <div className="money">
+          <span className="money-sign" aria-hidden="true">
+            {currency}
+          </span>
+          <input
+            id="covers-savings"
+            className="set-input"
+            type="number"
+            inputMode="numeric"
+            min={0}
+            step={1}
+            value={save_}
+            onChange={(e) => setSave(e.target.value)}
+            disabled={q.isPending}
+            aria-describedby="covers-savings-hint"
+          />
+        </div>
+        <p className="hint soft" id="covers-savings-hint">
+          An RD you both keep, say. The rest joins your spending. Add the RD as a
+          monthly savings payment in your plan so Joy expects it.
         </p>
       </div>
       <div className="set-row">
@@ -206,6 +240,7 @@ function CoversCard({
           disabled={busy || q.isPending || loaded === undefined}
           onClick={() => {
             setVal(loadedText);
+            setSave(loadedSaveText);
             setMsg("");
             setErr("");
           }}

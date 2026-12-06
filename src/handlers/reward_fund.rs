@@ -14,7 +14,6 @@ use serde::Serialize;
 use time::Date;
 
 use crate::{
-    alerts::is_spending,
     handlers::{
         common::{today_local, AppError},
         couple::couple_of,
@@ -92,12 +91,16 @@ async fn signals(db: &sqlx::SqlitePool, user_id: &str, from: i32, to: i32, today
 
     let rows: Vec<(String, String, String, i64)> = sqlx::query_as(
         "SELECT substr(occurred_on, 1, 7), direction, category, COALESCE(SUM(amount_paise), 0) FROM transactions
-          WHERE user_id = ? AND occurred_on >= ? AND occurred_on < ? GROUP BY 1, 2, 3",
+          WHERE user_id = ? AND occurred_on >= ? AND occurred_on < ?
+            -- As Safe to Spend counts it: card spends and the spending account, never the reserve's set-aside bills or a deposit.
+            AND (account_id IS NULL OR account_id NOT IN (SELECT account_id FROM accounts WHERE role = 'reserve' OR locked = 1))
+          GROUP BY 1, 2, 3",
     )
     .bind(user_id).bind(&start).bind(&end).fetch_all(db).await?;
     each!(rows, |s, r| {
         s.has_transactions = true;
-        if r.1 == "debit" && is_spending(&r.2) {
+        // Spending against the allowance, as Safe to Spend counts it: bills, rent and EMIs are in the plan.
+        if r.1 == "debit" && planner::spend::against_allowance(&r.2) {
             s.spent_paise = s.spent_paise.saturating_add(r.3);
         }
     });
@@ -298,12 +301,10 @@ pub async fn fund(State(state): State<AppState>, Extension((user_id, _)): User) 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sqlx::sqlite::SqlitePoolOptions;
     use time::Month;
 
     async fn test_state() -> AppState {
-        let db = SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
-        sqlx::migrate!().run(&db).await.unwrap();
+        let db = crate::test_support::db().await;
         for q in [
             "INSERT INTO users (user_id, user_name, user_password, user_role) VALUES ('u', 'u', 'x', 'user')",
             "INSERT INTO users (user_id, user_name, user_password, user_role) VALUES ('other', 'other', 'x', 'user')",
@@ -311,10 +312,7 @@ mod tests {
         ] {
             sqlx::query(q).execute(&db).await.unwrap();
         }
-        let key = rusty_paseto::prelude::PasetoSymmetricKey::<rusty_paseto::core::V4, rusty_paseto::core::Local>::from(
-            rusty_paseto::prelude::Key::from(&[7u8; 32]),
-        );
-        AppState { db, paseto_key: std::sync::Arc::new(key) }
+        crate::test_support::state(db)
     }
 
     fn day(y: i32, m: u8, d: u8) -> Date {

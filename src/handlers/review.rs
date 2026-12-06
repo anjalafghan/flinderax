@@ -112,7 +112,7 @@ async fn dates_facts(db: &sqlx::SqlitePool, user_id: &str, month: &str) -> Resul
         let from = format!("{month}-01");
         let in_accounts: i64 = sqlx::query_scalar(
             "SELECT COALESCE(SUM(amount_paise), 0) FROM transactions
-             WHERE user_id = ?2 AND category = 'dates' AND direction = 'debit' AND occurred_on >= ?1 AND occurred_on < date(?1, '+1 month')",
+             WHERE user_id = ?2 AND category IN ('dates', 'date_travel') AND direction = 'debit' AND occurred_on >= ?1 AND occurred_on < date(?1, '+1 month')",
         )
         .bind(&from)
         .bind(user_id)

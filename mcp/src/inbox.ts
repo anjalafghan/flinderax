@@ -25,6 +25,13 @@ export const CATEGORIES = [
   "refund",
   "other",
   "uncategorized",
+  "donation",
+  "gifts",
+  "subscriptions",
+  "personal_care",
+  "household",
+  "education",
+  "date_travel",
 ] as const;
 
 const MAX_AMOUNT_PAISE = 100_000_000_000_000n;

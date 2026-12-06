@@ -95,6 +95,9 @@ fn base() -> ProjectionInput {
             allocation: AllocationState { moved: 0, skipped: 2_662_400 },
             planned_dates: vec![],
             bank_spent: 0,
+            partner: PartnerIn::default(),
+            paid_commitments: Vec::new(),
+            dates: None,
         },
         deposits: vec![
             deposit("fd1", false, 710, Some(date!(2026 - 11 - 22)), Renewal::Payout, Some("kotak")),

@@ -2,11 +2,12 @@
 //! Surprises stay sealed for the partner, only the planner reveals, signed links hold up, and
 //! one couple never reaches another's dates.
 
+use crate::common;
 use std::{
     io::Cursor,
     sync::{
-        Arc, Once,
-        atomic::{AtomicUsize, Ordering},
+        Arc,
+        atomic::Ordering,
     },
 };
 
@@ -18,10 +19,10 @@ use axum::{
 use joy::{app::build_router, joy::api::sign, models::AppState};
 use rusty_paseto::prelude::{Key, PasetoSymmetricKey};
 use serde_json::{Value, json};
-use sqlx::{SqlitePool, sqlite::SqlitePoolOptions};
+use sqlx::SqlitePool;
 use tower::ServiceExt;
 
-static COUNTER: AtomicUsize = AtomicUsize::new(1);
+use crate::common::COUNTER;
 
 struct T {
     app: Router,
@@ -37,17 +38,8 @@ struct Res {
 }
 
 async fn setup() -> T {
-    // Sign-ups need the code from the SIGNUP_CODE secret; the tests use a fixed one.
-    // Safety: every test in this binary sets the same value before any request reads it.
-    unsafe { std::env::set_var("SIGNUP_CODE", "test-signup-code") };
-    static PHOTOS: Once = Once::new();
-    PHOTOS.call_once(|| {
-        let dir = std::env::temp_dir().join(format!("joy-kept-{}", std::process::id()));
-        // Safety: set once, before any request in this binary reads it; nothing else writes the environment.
-        unsafe { std::env::set_var("JOY_PHOTOS_DIR", dir) };
-    });
-    let db = SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
-    sqlx::migrate!().run(&db).await.unwrap();
+    common::init_env();
+    let db = common::db().await;
     let key = PasetoSymmetricKey::from(Key::from(&[7u8; 32]));
     let app = build_router(AppState { db: db.clone(), paseto_key: Arc::new(key) });
     T { app, db }
@@ -920,4 +912,35 @@ async fn a_linked_payment_is_not_taken_by_a_second_date_of_a_similar_amount() {
     // The second date's guess may take the first payment, but never the linked one.
     assert_eq!(t.text(&format!("SELECT category FROM transactions WHERE txn_id = '{two}'")).await, "dates");
     assert_eq!(t.scalar(&format!("SELECT txn_id = '{two}' FROM joy_history WHERE id = {a}")).await, 1);
+}
+
+#[tokio::test]
+async fn a_planned_date_takes_its_own_expected_cost() {
+    let t = setup().await;
+    let (rohit, _neha, couple) = t.couple().await;
+    let a = t.keep(&couple, &rohit, COOK, false).await;
+    let b = t.keep(&couple, &rohit, PLAY, false).await;
+    let slip_est = t.scalar(&format!("SELECT est_cost FROM joy_activities WHERE id = (SELECT activity_id FROM joy_history WHERE id = {a})")).await;
+
+    let bad = t.post("/api/dates/history/when", &rohit, json!({"ids": a, "at": "2080-03-02T19:00", "cost": "lots"})).await;
+    assert_eq!(bad.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", bad.text);
+
+    // A pair is one outing: the cost sits on the first and is held once.
+    let r = t.post("/api/dates/history/when", &rohit, json!({"ids": format!("{a},{b}"), "at": "2080-03-02T19:00", "cost": "7000"})).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(t.scalar(&format!("SELECT est_cost FROM joy_history WHERE id = {a}")).await, 700_000);
+    assert_eq!(t.scalar(&format!("SELECT est_cost FROM joy_history WHERE id = {b}")).await, 0);
+    // The slip's usual estimate is left alone.
+    assert_eq!(t.scalar(&format!("SELECT est_cost FROM joy_activities WHERE id = (SELECT activity_id FROM joy_history WHERE id = {a})")).await, slip_est);
+
+    // Blank keeps what it has.
+    t.post("/api/dates/history/when", &rohit, json!({"ids": a, "at": "2080-03-03T19:00", "cost": ""})).await;
+    assert_eq!(t.scalar(&format!("SELECT est_cost FROM joy_history WHERE id = {a}")).await, 700_000);
+
+    // Planning a slip straight from the jar takes it too.
+    let slip = t.id_of(&couple, PLAY).await;
+    let p = t.post(&format!("/api/dates/slips/{slip}/plan"), &rohit, json!({"at": "2080-04-02T19:00", "cost": "5000"})).await;
+    assert_eq!(p.status, StatusCode::OK, "{}", p.text);
+    let hid = p.json["history_id"].as_i64().unwrap();
+    assert_eq!(t.scalar(&format!("SELECT est_cost FROM joy_history WHERE id = {hid}")).await, 500_000);
 }

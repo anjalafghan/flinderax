@@ -5,7 +5,6 @@
 
 use super::*;
 use crate::statement::{DateOrder, Mapping, SignRule};
-use sqlx::sqlite::SqlitePoolOptions;
 
 const FILE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/handlers/ingest/import_golden.json");
 const USER: &str = "u1";
@@ -13,8 +12,7 @@ const USER: &str = "u1";
 const HEADER: &str = "\r\nDate,Narration,Value Dat,Debit Amount,Credit Amount,Chq/Ref Number,Closing Balance\r\n";
 
 async fn seeded() -> sqlx::SqlitePool {
-    let db = SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
-    sqlx::migrate!().run(&db).await.unwrap();
+    let db = crate::test_support::db().await;
     let run = |sql: &'static str| {
         let db = db.clone();
         async move { sqlx::query(sql).execute(&db).await.unwrap() }

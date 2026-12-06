@@ -72,9 +72,7 @@ mod tests {
 
     #[tokio::test]
     async fn failed_upi_debit_and_a_fee_show_up() {
-        use sqlx::sqlite::SqlitePoolOptions;
-        let db = SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
-        sqlx::migrate!().run(&db).await.unwrap();
+        let db = crate::test_support::db().await;
         for q in [
             "INSERT INTO users (user_id, user_name, user_password, user_role) VALUES ('u', 'u', 'x', 'user')",
             "INSERT INTO accounts (account_id, user_id, name, kind, balance_paise) VALUES ('acctA', 'u', 'HDFC', 'bank', 300000)",

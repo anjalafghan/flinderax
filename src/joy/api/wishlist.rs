@@ -117,6 +117,9 @@ pub struct PlanForm {
     /// From `<input type="datetime-local">`: "2026-11-02T19:00".
     #[serde(default, deserialize_with = "flex")]
     pub at: String,
+    /// What it is expected to cost this time ("7000"); blank uses the slip's estimate.
+    #[serde(default, deserialize_with = "flex")]
+    pub cost: String,
 }
 
 /// A slip of ours, or a 404: also when it is a sealed surprise the other partner drew for this
@@ -132,7 +135,7 @@ pub async fn plan(
     Path(id): Path<i64>,
     body: Option<Json<PlanForm>>,
 ) -> Result<Json<SlipPlanned>, AppError> {
-    let f = body.map(|j| j.0).unwrap_or(PlanForm { at: String::new() });
+    let f = body.map(|j| j.0).unwrap_or(PlanForm { at: String::new(), cost: String::new() });
     let j = joy(&s, &user_id).await?;
     let (db, couple, ctx) = (&s.db, j.couple.as_str(), &j.ctx);
     // Only a slip that could be drawn can be planned: not archived, passed on or sealed.
@@ -140,9 +143,13 @@ pub async fn plan(
     let Some(local) = parse_local(&f.at) else {
         return Err(AppError(StatusCode::UNPROCESSABLE_ENTITY, "Pick a day and a time.".into()));
     };
+    let cost = super::history::planned_cost(ctx, &f.cost)?;
     let who = Some(j.who);
     let hid = db::accept(db, couple, id, who, false).await?;
     db::set_planned(db, couple, &[hid], Some(&local)).await?;
+    if let Some(c) = cost {
+        db::set_planned_cost(db, couple, hid, c).await?;
+    }
     let row = db::history_row(db, couple, hid).await?;
     let label = row.and_then(|r| r.planned_local).as_deref().map(planned_label).unwrap_or_default();
     let view = ActivityView::new(ctx, &a, &learned(db, couple).await?);
@@ -810,7 +817,6 @@ fn me_name(j: &Joy) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sqlx::sqlite::SqlitePoolOptions;
 
     /// A slip that passes every check.
     fn good() -> ActivityInput {
@@ -871,8 +877,7 @@ mod tests {
 
     /// A migrated database with one couple (`ua` first, `ub` second) and a slip of theirs.
     async fn couple_db() -> (SqlitePool, i64) {
-        let db = SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
-        sqlx::migrate!().run(&db).await.unwrap();
+        let db = crate::test_support::db().await;
         for u in ["ua", "ub"] {
             sqlx::query("INSERT INTO users (user_id, user_name, user_password, user_role) VALUES (?, ?, 'x', 'user')")
                 .bind(u)
@@ -902,8 +907,7 @@ mod tests {
     }
 
     fn state(db: SqlitePool) -> AppState {
-        let key = rusty_paseto::prelude::PasetoSymmetricKey::from(rusty_paseto::prelude::Key::from(&[7u8; 32]));
-        AppState { db, paseto_key: std::sync::Arc::new(key) }
+        crate::test_support::state(db)
     }
 
     fn ids(groups: &[Group]) -> Vec<i64> {

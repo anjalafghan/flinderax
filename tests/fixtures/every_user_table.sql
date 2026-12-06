@@ -1,5 +1,5 @@
 -- One row in every table `GET /api/export` reads for a person, so the export -> import round-trip
--- in tests/auth_integration.rs loads each of them back. `{U}` is the user's id. A new user table
+-- in tests/api/auth_integration.rs loads each of them back. `{U}` is the user's id. A new user table
 -- joins export::USER_TABLES and gets a row here; the test fails on any exported table left empty.
 -- One-row-per-person tables use OR REPLACE: the test may already have made that row through the API.
 INSERT INTO accounts (account_id, user_id, name, kind, balance_paise, role, institution, last_4_digits) VALUES ('rt-acc', '{U}', 'HDFC', 'bank', 5000000, 'spending', 'HDFC', '1234');

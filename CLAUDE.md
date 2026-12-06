@@ -20,7 +20,7 @@ A private life-planning app for one household: money (Flinderax) plus the date j
 - Logs record route templates, never real paths (tokens live in paths).
 - Enrichment only fills blanks.
 - Signed links (photos, calendar, envelopes) use `DATES_URL_KEY`. Set it as a Fly secret; without it the key derives from `PASETO_KEY`, and rotating the login key breaks every link. To set it without breaking links already sent, pin today's key: `DATES_URL_KEY=hex:<sha256 of PASETO_KEY>`.
-- Anything a user owns must be in `GET /api/export` or on the deny list in `tests/lifecycle.rs`; that test fails when a new table is neither.
+- Anything a user owns must be in `GET /api/export` or on the deny list in `tests/api/lifecycle.rs`; that test fails when a new table is neither.
 
 ## Migrations and SQL
 
@@ -38,7 +38,7 @@ A private life-planning app for one household: money (Flinderax) plus the date j
 - Money-changing POSTs accept an `idempotency_key` (moves do now); add it to new ones.
 - A commitment every few months (a perfume every 4) is `frequency = 'monthly'` with `every_months` 2-11 and a `first_month`; the `frequency` CHECK is not widened. Read it through `Freq::from_columns`, never by comparing the strings, so the planner, bills, year view, auto-post and tax all agree.
 - Quiet marks (`joy_wants`): a person only ever sees their own, plus `both_want`. Never return or export the partner's level; the draw only turns them into weights.
-- `POST /api/import` loads an export back (money and people; Dates is left alone). New user tables join `export::USER_TABLES` in parent-before-child order, and the round-trip test in `tests/auth_integration.rs` should cover them.
+- `POST /api/import` loads an export back (money and people; Dates is left alone). New user tables join `export::USER_TABLES` in parent-before-child order, and the round-trip test in `tests/api/auth_integration.rs` should cover them.
 - Web sign-in is an HttpOnly `joy_session` cookie (SameSite=Strict). Unsafe requests authenticated by the cookie must carry `X-Joy: 1`. The page keeps only a harmless `s_…` id under `localStorage.token` (it names the offline cache; never the token). Bearer tokens still work for scripts and older logins.
 - Notifications (`src/push.rs`, `docs/notifications.md`): a morning and an evening digest of counts only (never names or amounts), sent by a scheduled call to `/api/internal/push/run`. New nudge kinds must keep that rule.
 - Scoped API tokens (`api_tokens`, `/api/tokens`, used by the MCP): every use is a row in the audit log. Scopes are decided per path prefix in `app.rs::required_scopes`; a new `.nest("/api/...")` needs a scope there or an entry in `TOKEN_DENIED`, and `every_api_prefix_has_a_token_decision` fails until it has one. Tokens never reach import, push, token management or couple membership.
@@ -66,7 +66,11 @@ bun run --cwd mcp test
 
 `bun run typecheck` covers `web/` and `mcp/` (run `bun install --cwd mcp` once).
 
+Rust tests: unit tests live beside the code and get a migrated database from `crate::test_support` (a copy of one template, never `migrate!()` per test). API tests are one binary, `tests/api/` (one module per area, shared harness in `tests/api/common.rs`); add new ones there, not as new `tests/*.rs` files, which each cost a link. Only tests that change process-wide state stay separate (`backup_restore`, `log_privacy`). `tests/api/read_routes.rs` calls every signed-in GET route on a new account and fails on any 5xx. The whole Rust suite takes ~5 s warm; if it gets slow again, look for contention first (`sample` on the test process), not test count.
+
 Browser tests: `bun run e2e` (Playwright; builds the web app and the server and drives them against a throw-away database). Each test gets its own client address because sign-ups are rate-limited per address.
+
+`target/` is cleaned by `scripts/tidy-target.sh` after a successful release when it passes 40 GB or 14 days (`bun run tidy`, `--force` to clean now).
 
 `cargo fmt` is not enforced: the code base is not rustfmt-formatted, so do not run it over files you are not otherwise changing.
 

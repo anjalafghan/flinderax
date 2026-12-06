@@ -258,27 +258,15 @@ fn previous_month_end(d: Date) -> Date {
 mod tests {
     use super::*;
     use crate::planner::habits::Status;
-    use sqlx::sqlite::SqlitePoolOptions;
     use time::Month;
 
     fn state(db: sqlx::SqlitePool) -> AppState {
-        let key = rusty_paseto::prelude::PasetoSymmetricKey::from(
-            rusty_paseto::prelude::Key::from(&[7u8; 32]),
-        );
-        AppState {
-            db,
-            paseto_key: std::sync::Arc::new(key),
-        }
+        crate::test_support::state(db)
     }
 
     #[tokio::test]
     async fn habits_read_only_this_users_data_and_fill_the_rules() {
-        let db = SqlitePoolOptions::new()
-            .max_connections(1)
-            .connect("sqlite::memory:")
-            .await
-            .unwrap();
-        sqlx::migrate!().run(&db).await.unwrap();
+        let db = crate::test_support::db().await;
         for q in [
             "INSERT INTO users (user_id, user_name, user_password, user_role) VALUES ('u', 'u', 'x', 'user')",
             "INSERT INTO users (user_id, user_name, user_password, user_role) VALUES ('other', 'other', 'x', 'user')",

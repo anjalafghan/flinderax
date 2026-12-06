@@ -34,6 +34,8 @@ export const keys = {
   ingestKey: ["ingest-key"] as const,
   ingestRules: ["ingest-rules"] as const,
   summary: ["dashboard-summary"] as const,
+  // Under the summary key, so whatever refreshes Safe to Spend refreshes this too.
+  surplus: ["dashboard-summary", "surplus"] as const,
   accounts: ["accounts"] as const,
   commitments: ["commitments"] as const,
   incomes: ["incomes"] as const,
@@ -64,6 +66,8 @@ export const useIncomes = () =>
   useQuery({ queryKey: keys.incomes, queryFn: planApi.incomes });
 export const useMoves = () =>
   useQuery({ queryKey: keys.moves, queryFn: movesApi.list });
+export const useSurplus = () =>
+  useQuery({ queryKey: keys.surplus, queryFn: () => dashboardApi.surplus(), retry: 1 });
 export const useTransfers = () =>
   useQuery({ queryKey: keys.transfers, queryFn: () => movesApi.transfers() });
 export const useDashboardHistory = (months = 12) =>

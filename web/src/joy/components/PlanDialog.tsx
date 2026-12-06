@@ -41,6 +41,8 @@ export function PlanDialog({
     slip ? toLocalInput(quickPick("tonight")) : "",
   );
   const [picked, setPicked] = useState<WhenKey | null>("tonight");
+  /** What this one date should cost, in rupees; blank keeps the slip's estimate. Safe to Spend holds it until the day. */
+  const [cost, setCost] = useState("");
   const [err, setErr] = useState("");
   const [result, setResult] = useState<SlipPlanned | null>(null);
   const [seenSlip, setSeenSlip] = useState(slip);
@@ -53,6 +55,7 @@ export function PlanDialog({
       setResult(null);
       setErr("");
       setPicked("tonight");
+      setCost("");
       setWhen(toLocalInput(quickPick("tonight")));
     }
   }
@@ -90,7 +93,7 @@ export function PlanDialog({
       try {
         let r: SlipPlanned;
         if (kept) {
-          const w = await jarApi.when(kept.ids, when);
+          const w = await jarApi.when(kept.ids, when, cost);
           r = {
             title: slip.title,
             label: w.label,
@@ -102,7 +105,7 @@ export function PlanDialog({
             to: `/joy/kept#k${kept.ids.split(",")[0]}`,
           };
         } else {
-          r = await planSlip(slip.id, when);
+          r = await planSlip(slip.id, when, cost);
         }
         setResult(r);
         onPlanned?.(r);
@@ -201,6 +204,26 @@ export function PlanDialog({
                   }}
                 />
               </label>
+            </div>
+            <div className="when-row">
+              <label className="when-l">
+                <span className="when-q">What will it cost? (optional)</span>
+                <input
+                  className="when-at"
+                  type="number"
+                  inputMode="numeric"
+                  min={0}
+                  step={1}
+                  name="cost"
+                  placeholder="The slip’s estimate"
+                  value={cost}
+                  onChange={(e) => setCost(e.target.value)}
+                  aria-describedby="plan-cost-hint"
+                />
+              </label>
+              <p className="hint soft" id="plan-cost-hint">
+                Safe to Spend keeps this aside until the day.
+              </p>
             </div>
             <div className="plan-quick" role="group" aria-label="Quick picks">
               {QUICK.map((c) => (

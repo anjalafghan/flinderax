@@ -83,14 +83,14 @@ async fn label_dates(db: &sqlx::SqlitePool, user_id: &str, payload: &JoyPayload)
     let debits: Vec<Debit> = sqlx::query!(
         r#"SELECT txn_id AS "txn_id!", occurred_on, amount_paise, category FROM transactions
            WHERE user_id = ? AND direction = 'debit' AND occurred_on >= ?
-             AND (category = 'dates' OR (category_locked = 0 AND category NOT IN ('transfer', 'income')))"#,
+             AND (category IN ('dates', 'date_travel') OR (category_locked = 0 AND category NOT IN ('transfer', 'income')))"#,
         user_id,
         from
     )
     .fetch_all(db)
     .await?
     .into_iter()
-    .filter_map(|t| Some(Debit { on: parse_date(&t.occurred_on)?, amount: t.amount_paise, is_date: t.category == "dates", txn_id: t.txn_id }))
+    .filter_map(|t| Some(Debit { on: parse_date(&t.occurred_on)?, amount: t.amount_paise, is_date: matches!(t.category.as_str(), "dates" | "date_travel"), txn_id: t.txn_id }))
     .filter(|d| !linked_txns.contains(&d.txn_id))
     .collect();
 
@@ -118,6 +118,9 @@ pub struct Done {
 #[derive(Deserialize)]
 pub struct PartnerPayload {
     pub partner_paise: i64,
+    /// Of that, what goes straight to savings each month (an RD you both keep). Left out: unchanged.
+    #[serde(default)]
+    pub to_savings_paise: Option<i64>,
 }
 
 pub async fn set_partner(
@@ -128,7 +131,13 @@ pub async fn set_partner(
     if p.partner_paise < 0 {
         return Err(bad_request("The partner's share can't be negative"));
     }
+    if p.to_savings_paise.is_some_and(|s| s < 0 || s > p.partner_paise) {
+        return Err(bad_request("The part that goes to savings must be between 0 and the whole share"));
+    }
     if let Some((couple, who)) = couple_of(&state.db, &user_id).await? {
+        if let Some(s) = p.to_savings_paise {
+            crate::joy::db::set_setting(&state.db, &couple, &format!("COVERS_SAVINGS_{}", 1 - who), Some(&s.to_string())).await?;
+        }
         let key = format!("COVERS_{}", 1 - who);
         let rupees = p.partner_paise.to_string();
         sqlx::query!(
@@ -170,6 +179,8 @@ pub struct Summary {
     /// You are in a couple, so Dates figures exist.
     pub connected: bool,
     pub partner_paise: i64,
+    /// Of `partner_paise`, what goes straight to savings each month.
+    pub partner_to_savings_paise: i64,
     pub month: Option<MonthOut>,
     pub recent: Vec<RecentOut>,
     /// Transactions labelled as dates on this refresh.
@@ -182,7 +193,8 @@ pub async fn summary(State(state): State<AppState>, Extension((user_id, _)): Use
     if let Some((couple, who)) = couple_of(db, &user_id).await? {
         let p = local_payload(db, &couple, Some(who)).await?;
         let partner = partner_covers(db, &couple, who, &p).await?;
-        let mut out = Summary { connected: true, partner_paise: partner, ..Default::default() };
+        let to_savings = paise_setting(db, &couple, &format!("COVERS_SAVINGS_{}", 1 - who)).await?.unwrap_or(0).min(partner);
+        let mut out = Summary { connected: true, partner_paise: partner, partner_to_savings_paise: to_savings, ..Default::default() };
         out.labelled = label_dates(db, &user_id, &p).await?;
         fill_month(&mut out, &p, partner);
         return Ok(Json(out));
@@ -281,6 +293,46 @@ pub async fn local_payload(db: &sqlx::SqlitePool, couple: &str, who: Option<usiz
     Ok(JoyPayload { currency: "₹".into(), monthly_budget: standing, months, entries })
 }
 
+/// This month in Dates for the money planner: the budget with what carried over, what the partner
+/// covers of it, and what has gone on dates. `None` outside a couple or with no budget set.
+pub async fn dates_month(db: &sqlx::SqlitePool, user_id: &str, today: Date) -> Result<Option<crate::planner::DatesIn>, AppError> {
+    let Some((couple, who)) = couple_of(db, user_id).await? else { return Ok(None) };
+    let p = local_payload(db, &couple, Some(who)).await?;
+    let this_month = crate::planner::dates::month_key(today.year(), today.month() as u8);
+    let Some(m) = p.months.iter().find(|m| m.month == this_month) else { return Ok(None) };
+    let Some(budget) = m.budget.map(|b| b + m.carry).filter(|b| *b > 0) else { return Ok(None) };
+    let partner = partner_covers(db, &couple, who, &p).await?;
+    Ok(Some(crate::planner::DatesIn { budget, partner_covers: partner.min(budget), spent: m.spent }))
+}
+
+/// A partner's money as the money planner sees it: only what they have said they put in (never
+/// the Dates default), with their name and the part that goes straight to savings.
+pub struct PartnerMoney {
+    pub name: Option<String>,
+    pub amount: i64,
+    pub to_savings: i64,
+}
+
+async fn paise_setting(db: &sqlx::SqlitePool, couple: &str, key: &str) -> Result<Option<i64>, AppError> {
+    Ok(crate::joy::db::setting(db, couple, key).await?.and_then(|v| v.trim().parse::<i64>().ok()).map(|v| v.max(0)))
+}
+
+pub async fn partner_money(db: &sqlx::SqlitePool, user_id: &str) -> Result<Option<PartnerMoney>, AppError> {
+    let Some((couple, who)) = couple_of(db, user_id).await? else { return Ok(None) };
+    let Some(amount) = paise_setting(db, &couple, &format!("COVERS_{}", 1 - who)).await?.filter(|a| *a > 0) else { return Ok(None) };
+    let to_savings = paise_setting(db, &couple, &format!("COVERS_SAVINGS_{}", 1 - who)).await?.unwrap_or(0).min(amount);
+    let slot = who as i64;
+    let name: Option<String> = sqlx::query_scalar(
+        "SELECT u.user_name FROM couples c JOIN users u ON u.user_id = CASE WHEN ? = 0 THEN c.user_1 ELSE c.user_0 END WHERE c.couple_id = ?",
+    )
+    .bind(slot)
+    .bind(&couple)
+    .fetch_optional(db)
+    .await?
+    .flatten();
+    Ok(Some(PartnerMoney { name, amount, to_savings }))
+}
+
 /// What the other person covers each month, in paise: their `COVERS_<slot>` setting, else half
 /// the budget when there are two of you, else nothing.
 pub async fn partner_covers(db: &sqlx::SqlitePool, couple: &str, who: usize, p: &JoyPayload) -> Result<i64, AppError> {
@@ -338,7 +390,7 @@ pub async fn settle(State(state): State<AppState>, Extension((user_id, _)): User
             match uid {
                 Some(u) => sqlx::query_scalar!(
                     r#"SELECT COALESCE(SUM(amount_paise), 0) AS "s!: i64" FROM transactions
-                       WHERE user_id = ? AND category = 'dates' AND direction = 'debit' AND occurred_on >= ?"#,
+                       WHERE user_id = ? AND category IN ('dates', 'date_travel') AND direction = 'debit' AND occurred_on >= ?"#,
                     u,
                     since
                 )
@@ -452,11 +504,12 @@ pub async fn settle_clear(State(state): State<AppState>, Extension((user_id, _))
 /// of you, nothing when there is one).
 pub async fn partner_reset(State(state): State<AppState>, Extension((user_id, _)): User) -> Result<Json<Done>, AppError> {
     let (couple, who) = crate::handlers::couple::require_couple(&state.db, &user_id).await?;
-    let key = format!("COVERS_{}", 1 - who);
-    sqlx::query("DELETE FROM joy_settings WHERE couple_id = ? AND key = ?")
-        .bind(&couple)
-        .bind(&key)
-        .execute(&state.db)
-        .await?;
+    for key in [format!("COVERS_{}", 1 - who), format!("COVERS_SAVINGS_{}", 1 - who)] {
+        sqlx::query("DELETE FROM joy_settings WHERE couple_id = ? AND key = ?")
+            .bind(&couple)
+            .bind(&key)
+            .execute(&state.db)
+            .await?;
+    }
     Ok(Json(Done { status: true }))
 }
