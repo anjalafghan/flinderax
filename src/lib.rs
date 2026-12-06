@@ -22,3 +22,6 @@ pub mod server_errors;
 pub mod statement;
 pub mod validate;
 
+#[cfg(test)]
+pub(crate) mod test_support;
+

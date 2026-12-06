@@ -1441,12 +1441,10 @@ pub async fn rate(db: &SqlitePool, couple: &str, id: i64, rating: Option<i64>, n
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sqlx::sqlite::SqlitePoolOptions;
 
     /// A migrated in-memory database with two users, each the first half of their own couple.
     async fn test_db() -> SqlitePool {
-        let db = SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
-        sqlx::migrate!().run(&db).await.unwrap();
+        let db = crate::test_support::db().await;
         for (u, c) in [("ua", "A"), ("ub", "B")] {
             sqlx::query("INSERT INTO users (user_id, user_name, user_password, user_role) VALUES (?, ?, 'x', 'user')")
                 .bind(u)

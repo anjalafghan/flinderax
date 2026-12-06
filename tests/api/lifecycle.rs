@@ -1,9 +1,10 @@
 //! Account lifecycle: token revocation, password change, sign out everywhere, self-service
 //! deletion (rows and photo folder), export completeness and the last-admin guard.
 
+use crate::common;
 use std::sync::{
     Arc,
-    atomic::{AtomicUsize, Ordering},
+    atomic::Ordering,
 };
 
 use axum::{
@@ -14,10 +15,10 @@ use axum::{
 use joy::{app::build_router, models::AppState};
 use rusty_paseto::prelude::{Key, PasetoSymmetricKey};
 use serde_json::{Value, json};
-use sqlx::{SqlitePool, sqlite::SqlitePoolOptions};
+use sqlx::SqlitePool;
 use tower::ServiceExt;
 
-static COUNTER: AtomicUsize = AtomicUsize::new(1);
+use crate::common::COUNTER;
 const PW: &str = "correct horse";
 
 struct T {
@@ -32,13 +33,8 @@ struct Res {
 }
 
 async fn setup() -> T {
-    // Safety: every test in this binary sets the same values before any request reads them.
-    unsafe {
-        std::env::set_var("SIGNUP_CODE", "test-signup-code");
-        std::env::set_var("JOY_PHOTOS_DIR", std::env::temp_dir().join("joy-lifecycle-test-photos"));
-    }
-    let db = SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
-    sqlx::migrate!().run(&db).await.unwrap();
+    common::init_env();
+    let db = common::db().await;
     let key = PasetoSymmetricKey::from(Key::from(&[7u8; 32]));
     let app = build_router(AppState { db: db.clone(), paseto_key: Arc::new(key) });
     T { app, db }
@@ -445,7 +441,7 @@ async fn every_user_table_is_exported_or_deliberately_left_out() {
         "joy_seed_activities", "couples", "couple_invites", "idempotency_keys", "push_subscriptions",
     ];
     let t = setup().await;
-    let source = include_str!("../src/handlers/export.rs");
+    let source = include_str!("../../src/handlers/export.rs");
     let tables: Vec<(String,)> = sqlx::query_as("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
         .fetch_all(&t.db).await.unwrap();
     let mut missing = vec![];

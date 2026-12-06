@@ -4,10 +4,10 @@ use axum::{
     http::{Request, StatusCode},
     response::IntoResponse,
 };
+use crate::common;
 use joy::{app::build_router, handlers::common::AppError, models::AppState};
 use rusty_paseto::prelude::{Key, PasetoSymmetricKey};
 use serde_json::{Value, json};
-use sqlx::sqlite::SqlitePoolOptions;
 use std::sync::Arc;
 use tower::ServiceExt;
 
@@ -16,15 +16,8 @@ async fn test_app() -> Router {
 }
 
 async fn test_app_with_db() -> (Router, sqlx::SqlitePool) {
-    // Sign-ups need the code from the SIGNUP_CODE secret; the tests use a fixed one.
-    // Safety: every test in this binary sets the same value before any request reads it.
-    unsafe { std::env::set_var("SIGNUP_CODE", "test-signup-code") };
-    let db = SqlitePoolOptions::new()
-        .max_connections(1)
-        .connect("sqlite::memory:")
-        .await
-        .unwrap();
-    sqlx::migrate!().run(&db).await.unwrap();
+    common::init_env();
+    let db = common::db().await;
     let key = PasetoSymmetricKey::from(Key::from(&[7u8; 32]));
     (build_router(AppState {
         db: db.clone(),
@@ -1173,7 +1166,7 @@ async fn an_export_can_be_loaded_back_and_exports_the_same_again() {
 
     // Plus a row in every other table the export reads, so each one is really loaded back below.
     let user_id: String = sqlx::query_scalar("SELECT user_id FROM users WHERE user_name = 'restorer'").fetch_one(&db).await.unwrap();
-    let fixture = include_str!("fixtures/every_user_table.sql").replace("{U}", &user_id);
+    let fixture = include_str!("../fixtures/every_user_table.sql").replace("{U}", &user_id);
     for stmt in fixture.split(";\n").map(str::trim).filter(|s| !s.is_empty() && !s.lines().all(|l| l.starts_with("--"))) {
         sqlx::query(sqlx::AssertSqlSafe(stmt)).execute(&db).await.unwrap_or_else(|e| panic!("{e}: {stmt}"));
     }

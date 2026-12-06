@@ -48,6 +48,11 @@ pub async fn get(
 }
 
 /// The forecast for a user as of `today`.
+/// The full simulation in the app. Handler unit tests only check what the handler adds around it
+/// (basis, calibration, levers), and unoptimised the full run took seconds per call; the simulation's
+/// own numbers are tested in `planner::forecast` at `DEFAULT_PATHS`.
+const PATHS: u32 = if cfg!(test) { 100 } else { forecast::DEFAULT_PATHS };
+
 pub async fn compute(state: &AppState, user_id: &str, today: Date) -> Result<Forecast, AppError> {
     let db = &state.db;
     let saved: Option<String> = sqlx::query_scalar("SELECT profile_json FROM life_profiles WHERE user_id = ?")
@@ -72,7 +77,7 @@ pub async fn compute(state: &AppState, user_id: &str, today: Date) -> Result<For
         surplus_paise: tempered_surplus(basis.surplus_paise, basis.follow_through_bps),
         surplus_sd_paise: basis.surplus_sd_paise,
         goals: goals_in(&life_plan, today),
-        paths: forecast::DEFAULT_PATHS,
+        paths: PATHS,
     };
     let mut out = forecast::run(&input);
     let top = top_category_monthly(&analytics);
@@ -304,18 +309,15 @@ fn add_cut_spend(levers: &mut Vec<Lever>, top: Option<&(String, i64)>) {
 mod tests {
     use super::*;
     use crate::handlers::life as life_handler;
-    use sqlx::sqlite::SqlitePoolOptions;
     use time::macros::date;
 
     async fn state() -> AppState {
-        let db = SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
-        sqlx::migrate!().run(&db).await.unwrap();
+        let db = crate::test_support::db().await;
         sqlx::query("INSERT INTO users (user_id, user_name, user_password, user_role) VALUES ('u', 'u', 'x', 'user')")
             .execute(&db)
             .await
             .unwrap();
-        let key = rusty_paseto::prelude::PasetoSymmetricKey::from(rusty_paseto::prelude::Key::from(&[7u8; 32]));
-        AppState { db, paseto_key: std::sync::Arc::new(key) }
+        crate::test_support::state(db)
     }
 
     fn user() -> Extension<(String, String)> {

@@ -9,7 +9,7 @@ Ground rules (from CLAUDE.md, they bind every phase):
 
 - `taste.rs`, `picker.rs` and anything new in `src/planner/` stay pure: no IO, seeded RNG, `today` passed in.
 - Money is integer paise. A partner's quiet marks (`joy_wants`) are never returned or exported; the draw only turns them into weights.
-- Anything a user owns is in `GET /api/export` or on the deny list in `tests/lifecycle.rs`.
+- Anything a user owns is in `GET /api/export` or on the deny list in `tests/api/lifecycle.rs`.
 - Never edit a migration; add one named after the newest file (`20261119…`). After SQL changes: `cargo sqlx prepare -- --bin joy`.
 - Every phase is test-first: red test, minimal code, green, then wire in.
 

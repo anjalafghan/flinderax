@@ -10,8 +10,11 @@ use crate::validate::MAX_AMOUNT_PAISE;
 
 /// Paths for the forecast the user sees.
 pub const DEFAULT_PATHS: u32 = 1_000;
-/// Paths for each lever search. Fewer paths keep the search fast; the same seed keeps it stable.
-const LEVER_PATHS: u32 = 300;
+/// Paths for each lever search: 3 in 10 of the forecast's (300 at `DEFAULT_PATHS`). Fewer paths keep
+/// the search fast; the same seed keeps it stable.
+fn lever_paths(paths: u32) -> u32 {
+    (paths * 3 / 10).max(1)
+}
 const MAX_PATHS: u32 = 10_000;
 const MAX_HORIZON_MONTHS: i64 = 600;
 const LIKELY_BPS: i64 = 8_000;
@@ -354,11 +357,11 @@ fn status_for(bps: i64) -> Status {
 }
 
 /// Smallest extra monthly amount (in `SAVE_STEP_PAISE` steps, up to the cap) that makes goal `i` likely.
-fn save_more(slots: &[Slot], i: usize, surplus: f64, sd: f64) -> Option<i64> {
+fn save_more(slots: &[Slot], i: usize, surplus: f64, sd: f64, lp: u32) -> Option<i64> {
     let check = |k: i64| {
         let mut s = slots.to_vec();
         s[i].extra = (k * SAVE_STEP_PAISE) as f64;
-        hit(&s, i, surplus, sd, LEVER_PATHS) >= LIKELY_BPS
+        hit(&s, i, surplus, sd, lp) >= LIKELY_BPS
     };
     let max_k = SAVE_CAP_PAISE / SAVE_STEP_PAISE;
     if !check(max_k) {
@@ -385,8 +388,8 @@ fn delayed(slots: &[Slot], i: usize, d: i64) -> Vec<Slot> {
 }
 
 /// Smallest delay in months (up to `MAX_DELAY_MONTHS`) that makes goal `i` likely.
-fn push_date(slots: &[Slot], i: usize, surplus: f64, sd: f64) -> Option<i64> {
-    let check = |d: i64| hit(&delayed(slots, i, d), i, surplus, sd, LEVER_PATHS) >= LIKELY_BPS;
+fn push_date(slots: &[Slot], i: usize, surplus: f64, sd: f64, lp: u32) -> Option<i64> {
+    let check = |d: i64| hit(&delayed(slots, i, d), i, surplus, sd, lp) >= LIKELY_BPS;
     if !check(MAX_DELAY_MONTHS) {
         return None;
     }
@@ -403,7 +406,7 @@ fn push_date(slots: &[Slot], i: usize, surplus: f64, sd: f64) -> Option<i64> {
 }
 
 /// The largest target, searching down from 95% to 50% in 5% steps, that makes goal `i` likely.
-fn trim_target(slots: &[Slot], i: usize, surplus: f64, sd: f64) -> Option<i64> {
+fn trim_target(slots: &[Slot], i: usize, surplus: f64, sd: f64, lp: u32) -> Option<i64> {
     let target = slots[i].target;
     if target <= 0 {
         return None;
@@ -413,7 +416,7 @@ fn trim_target(slots: &[Slot], i: usize, surplus: f64, sd: f64) -> Option<i64> {
         let new_target = target * pct / 100;
         let mut s = slots.to_vec();
         s[i].target = new_target;
-        if hit(&s, i, surplus, sd, LEVER_PATHS) >= LIKELY_BPS {
+        if hit(&s, i, surplus, sd, lp) >= LIKELY_BPS {
             return Some(new_target);
         }
     }
@@ -429,9 +432,9 @@ fn month_year_after(when: Date, d: i64) -> String {
 }
 
 /// The levers for a goal that is not likely, in order, at most `MAX_LEVERS`.
-fn levers_for(slots: &[Slot], i: usize, when: Option<Date>, surplus: f64, sd: f64) -> Vec<Lever> {
+fn levers_for(slots: &[Slot], i: usize, when: Option<Date>, surplus: f64, sd: f64, lp: u32) -> Vec<Lever> {
     let mut out = Vec::new();
-    if let Some(extra) = save_more(slots, i, surplus, sd) {
+    if let Some(extra) = save_more(slots, i, surplus, sd, lp) {
         out.push(Lever {
             kind: LeverKind::SaveMore,
             text: format!("Put {} more a month towards it to make it likely.", inr(extra)),
@@ -440,7 +443,7 @@ fn levers_for(slots: &[Slot], i: usize, when: Option<Date>, surplus: f64, sd: f6
             target_paise: None,
         });
     }
-    if let Some((when, d)) = when.and_then(|w| push_date(slots, i, surplus, sd).map(|d| (w, d))) {
+    if let Some((when, d)) = when.and_then(|w| push_date(slots, i, surplus, sd, lp).map(|d| (w, d))) {
         out.push(Lever {
             kind: LeverKind::PushDate,
             text: format!("Push the date back {d} months, to {}, to make it likely.", month_year_after(when, d)),
@@ -449,7 +452,7 @@ fn levers_for(slots: &[Slot], i: usize, when: Option<Date>, surplus: f64, sd: f6
             target_paise: None,
         });
     }
-    if let Some(t) = trim_target(slots, i, surplus, sd) {
+    if let Some(t) = trim_target(slots, i, surplus, sd, lp) {
         out.push(Lever {
             kind: LeverKind::TrimTarget,
             text: format!("A {} budget instead of {} would be likely.", inr(t), inr(slots[i].target)),
@@ -497,7 +500,7 @@ pub fn run(input: &ForecastInput) -> ForecastOut {
         let levers = if status == Status::Likely {
             Vec::new()
         } else {
-            levers_for(&slots, i, g.when, surplus, sd)
+            levers_for(&slots, i, g.when, surplus, sd, lever_paths(paths))
         };
         goals.push(GoalForecast {
             key: g.key,
@@ -576,8 +579,9 @@ mod tests {
             GoalIn { when: Some(date!(2031 - 11 - 01)), ..goal("wedding", 60, 250_000_000, 0, 3_000_000, "hybrid") },
             GoalIn { when: Some(date!(2046 - 06 - 01)), ..goal("education", 235, 300_000_000, 0, 500_000, "equity") },
         ];
-        let a = run(&input(goals.clone(), 900_000, 80_000));
-        let b = run(&input(goals, 900_000, 80_000));
+        // Fewer paths than the app's: determinism doesn't depend on the count, and levers run unoptimised.
+        let a = run(&ForecastInput { paths: 200, ..input(goals.clone(), 900_000, 80_000) });
+        let b = run(&ForecastInput { paths: 200, ..input(goals, 900_000, 80_000) });
         assert_eq!(a, b);
     }
 
@@ -748,6 +752,9 @@ mod tests {
         let elapsed = start.elapsed();
         assert_eq!(out.due.len(), 5);
         eprintln!("forecast simulation: {elapsed:?}");
-        assert!(elapsed.as_secs_f64() < 2.0, "took {elapsed:?}");
+        // The 2 s budget is for the optimised server; an unoptimised test build sharing the CPU with
+        // the rest of the suite gets more room, so this catches a blow-up without flaking.
+        let budget = if cfg!(debug_assertions) { 10.0 } else { 2.0 };
+        assert!(elapsed.as_secs_f64() < budget, "took {elapsed:?}");
     }
 }

@@ -5,6 +5,7 @@
 //! `UPDATE_GOLDEN=1 cargo test --test dates_pages_golden`. Signed links embed an expiry, so their query
 //! strings are masked.
 
+use crate::common;
 use std::sync::Arc;
 
 use axum::{
@@ -15,7 +16,7 @@ use axum::{
 use joy::{app::build_router, models::AppState};
 use rusty_paseto::prelude::{Key, PasetoSymmetricKey};
 use serde_json::{Value, json};
-use sqlx::{SqlitePool, sqlite::SqlitePoolOptions};
+use sqlx::SqlitePool;
 use tower::ServiceExt;
 
 const FILE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/golden/dates_pages.json");
@@ -59,9 +60,8 @@ impl T {
 }
 
 async fn setup() -> T {
-    unsafe { std::env::set_var("SIGNUP_CODE", "test-signup-code") };
-    let db = SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
-    sqlx::migrate!().run(&db).await.unwrap();
+    common::init_env();
+    let db = common::db().await;
     let key = PasetoSymmetricKey::from(Key::from(&[7u8; 32]));
     T { app: build_router(AppState { db: db.clone(), paseto_key: Arc::new(key) }), db }
 }
@@ -77,7 +77,7 @@ fn mask(v: &mut Value) {
 }
 
 async fn seed(t: &T) -> (String, String) {
-    let (rohit, neha) = (t.user("rohit", "10.0.0.1").await, t.user("neha", "10.0.0.2").await);
+    let (rohit, neha) = (t.user("rohit", "10.77.0.1").await, t.user("neha", "10.77.0.2").await);
     assert!(t.call(Method::POST, "/api/couple/create", &rohit, Some(json!({}))).await.0.is_success());
     let code = t.call(Method::POST, "/api/couple/invite", &rohit, Some(json!({}))).await.1["code"].as_str().unwrap().to_string();
     assert!(t.call(Method::POST, "/api/couple/join", &neha, Some(json!({"code": code}))).await.0.is_success());

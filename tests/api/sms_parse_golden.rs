@@ -3,18 +3,18 @@
 //! direction, merchant, last four and date must all match; lines marked `-` must not parse.
 //! Every name, account tail and reference in the fixtures is invented.
 
-mod common;
+use crate::common;
 
 use joy::alerts::{Direction, parse};
 use serde_json::json;
 use time::{Date, Month};
 
 const BANKS: &[(&str, &str)] = &[
-    ("hdfc", include_str!("fixtures/sms/banks/hdfc.txt")),
-    ("icici", include_str!("fixtures/sms/banks/icici.txt")),
-    ("sbi", include_str!("fixtures/sms/banks/sbi.txt")),
-    ("axis", include_str!("fixtures/sms/banks/axis.txt")),
-    ("kotak", include_str!("fixtures/sms/banks/kotak.txt")),
+    ("hdfc", include_str!("../fixtures/sms/banks/hdfc.txt")),
+    ("icici", include_str!("../fixtures/sms/banks/icici.txt")),
+    ("sbi", include_str!("../fixtures/sms/banks/sbi.txt")),
+    ("axis", include_str!("../fixtures/sms/banks/axis.txt")),
+    ("kotak", include_str!("../fixtures/sms/banks/kotak.txt")),
 ];
 
 fn opt(s: &str) -> Option<String> {

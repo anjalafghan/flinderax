@@ -76,3 +76,35 @@ pub async fn security_headers(req: Request, next: Next) -> Response {
     set(h, header::CACHE_CONTROL, cache);
     res
 }
+
+#[cfg(test)]
+mod tests {
+    use base64::Engine;
+    use sha2::{Digest, Sha256};
+
+    /// Every inline script in web/index.html must be allowed by its hash in the CSP, or the browser
+    /// silently refuses to run it (the theme flashes; nothing errors on the server). Editing that
+    /// script, or letting a formatter touch the file, means updating `CSP`.
+    #[test]
+    fn every_inline_script_in_index_html_is_allowed_by_its_hash() {
+        let html = include_str!("../web/index.html");
+        let mut found = 0;
+        for chunk in html.split("<script>").skip(1) {
+            let body = chunk.split("</script>").next().unwrap();
+            let hash = base64::engine::general_purpose::STANDARD.encode(Sha256::digest(body.as_bytes()));
+            assert!(super::CSP.contains(&format!("'sha256-{hash}'")), "add 'sha256-{hash}' to script-src in CSP (src/headers.rs)");
+            found += 1;
+        }
+        assert!(found >= 1, "web/index.html has no inline script any more: drop its hash from CSP");
+    }
+
+    #[test]
+    fn hashed_build_files_are_cached_for_good_and_others_revalidate() {
+        for p in ["/chunk-1dd7yscb.js", "/favicon-18zwz42s.svg", "/fonts/inter.woff2"] {
+            assert!(super::is_immutable_asset(p), "{p}");
+        }
+        for p in ["/index.html", "/sw.js", "/chunk.js", "/chunk-ABCDEFGH.js", "/main-1dd7yscb.html"] {
+            assert!(!super::is_immutable_asset(p), "{p}");
+        }
+    }
+}

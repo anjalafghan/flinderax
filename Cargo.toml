@@ -74,6 +74,13 @@ inherits = "release"
 lto = "thin"
 codegen-units = 16
 
+# Optimise dependencies (not the crate itself) in dev and test builds: argon2 sign-ups, SQLite and image
+# decoding run in many tests and are many times slower unoptimised. Costs one slower clean build only.
+[profile.dev.package."*"]
+opt-level = 2
+
 [dev-dependencies]
+# Tests copy one migrated template database instead of migrating per test (src/test_support.rs).
+sqlx = { version = "0.9.1", default-features = false, features = ["sqlite-deserialize"] }
 tower = { version = "0.5", features = ["util"] }
 proptest = "1"

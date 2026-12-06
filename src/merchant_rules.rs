@@ -58,11 +58,9 @@ pub async fn lookup(db: &SqlitePool, user_id: &str, key: &str) -> Result<Option<
 mod tests {
     use super::*;
     use crate::alerts::{categorize, Direction};
-    use sqlx::sqlite::SqlitePoolOptions;
 
     async fn db() -> SqlitePool {
-        let db = SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
-        sqlx::migrate!().run(&db).await.unwrap();
+        let db = crate::test_support::db().await;
         for id in ["u", "other"] {
             sqlx::query("INSERT INTO users (user_id, user_name, user_password, user_role) VALUES (?, ?, 'x', 'user')")
                 .bind(id)
