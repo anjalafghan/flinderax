@@ -332,7 +332,11 @@ function GoalItem({ goal }: { goal: Goal }) {
         </p>
       )}
       {goal.status === "waiting" && (
-        <p className="text-muted-foreground">Starts once the needs above it are full.</p>
+        <p className="text-muted-foreground">
+          {goal.bucket === "wants"
+            ? "Give it a date to start saving for it month by month."
+            : "Starts once the needs above it are full."}
+        </p>
       )}
 
       {goal.status === "behind" && goal.fixes.length > 0 && (

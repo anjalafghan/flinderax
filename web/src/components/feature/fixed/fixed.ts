@@ -29,6 +29,18 @@ export function dueMonthMissing(c: Commitment): boolean {
   return freqOf(c).kind === "yearly" && !c.due_month;
 }
 
+/**
+ * Whether a payment takes anything in this month ("YYYY-MM"): running, and inside its start and last
+ * month, as the planner counts it. Before its start month nothing is paid or set aside yet.
+ */
+export function runsIn(c: Commitment, month: string): boolean {
+  return (
+    c.active &&
+    !(c.start_month && month < c.start_month) &&
+    !(c.end_month && month > c.end_month)
+  );
+}
+
 export interface Overview {
   total_paise: number;
   active: number;
@@ -37,14 +49,14 @@ export interface Overview {
   byAccount: { account_id: string | null; count: number; total_paise: number }[];
 }
 
-/** Totals over the payments that are running (paused ones take nothing). */
-export function overview(cs: Commitment[]): Overview {
+/** Totals over the payments that take something this month (paused, ended or not yet started ones don't). */
+export function overview(cs: Commitment[], month: string): Overview {
   const byBucket: Record<Bucket, number> = { needs: 0, savings: 0, wants: 0 };
   const accounts = new Map<string | null, { count: number; total_paise: number }>();
   let total = 0;
   let active = 0;
   for (const c of cs) {
-    if (!c.active) continue;
+    if (!runsIn(c, month)) continue;
     const m = monthlyShare(c);
     total += m;
     active += 1;

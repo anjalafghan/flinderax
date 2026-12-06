@@ -34,6 +34,7 @@ import {
   dueMonthMissing,
   matches,
   monthlyShare,
+  runsIn,
   overview,
   type Filter,
 } from "./fixed";
@@ -168,7 +169,7 @@ function CommitmentRow({
     <li
       className={cn(
         "flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 transition-opacity",
-        !c.active && "opacity-55",
+        !runsIn(c, now) && "opacity-55",
       )}
     >
       <div className="flex min-w-0 flex-1 items-center gap-3.5">
@@ -191,6 +192,16 @@ function CommitmentRow({
             {!c.active && (
               <span className="tone-quiet rounded-full px-2 py-0.5 text-[11px] font-semibold">
                 Paused
+              </span>
+            )}
+            {c.active && c.end_month && now > c.end_month && (
+              <span className="tone-quiet rounded-full px-2 py-0.5 text-[11px] font-semibold">
+                Ended
+              </span>
+            )}
+            {c.active && c.start_month && now < c.start_month && (
+              <span className="tone-quiet rounded-full px-2 py-0.5 text-[11px] font-semibold">
+                {`Starts ${formatYearMonth(c.start_month)}`}
               </span>
             )}
           </p>
@@ -711,7 +722,8 @@ function Group({
   accounts: Account[];
 }) {
   if (rows.length === 0) return null;
-  const total = rows.reduce((t, c) => t + (c.active ? monthlyShare(c) : 0), 0);
+  const month = thisYearMonth();
+  const total = rows.reduce((t, c) => t + (runsIn(c, month) ? monthlyShare(c) : 0), 0);
   return (
     <section aria-label={title} className="flex flex-col gap-2">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 px-1">
@@ -737,7 +749,7 @@ export function FixedPayments({ accounts }: { accounts: Account[] }) {
   const [adding, setAdding] = useState(false);
   const [filter, setFilter] = useState<Filter>("all");
   const all = commitments ?? [];
-  const o = overview(all);
+  const o = overview(all, thisYearMonth());
   const shown = byDay(all.filter((c) => matches(c, filter)));
   const count = (f: Filter) => all.filter((c) => matches(c, f)).length;
   const filters: { value: Filter; label: string }[] = [

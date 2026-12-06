@@ -8,6 +8,7 @@ import {
   matches,
   monthlyShare,
   overview,
+  runsIn,
 } from "./fixed";
 
 const base: Commitment = {
@@ -73,7 +74,10 @@ describe("fixed payments", () => {
   });
 
   test("the overview leaves paused payments out and groups by account", () => {
-    const o = overview([base, yearly, perfume, c({ commitment_id: "x", active: false })]);
+    const o = overview(
+      [base, yearly, perfume, c({ commitment_id: "x", active: false })],
+      "2026-12",
+    );
     expect(o.active).toBe(3);
     expect(o.total_paise).toBe(2_500_000 + 58_333 + 100_000);
     expect(o.byBucket).toEqual({ savings: 2_500_000, needs: 158_333, wants: 0 });
@@ -81,6 +85,20 @@ describe("fixed payments", () => {
       { account_id: "hdfc", count: 1, total_paise: 2_500_000 },
       { account_id: "kotak", count: 2, total_paise: 158_333 },
     ]);
+  });
+
+  test("a payment counts only from its start month to its last month, as the planner counts it", () => {
+    const ended = c({ commitment_id: "e", end_month: "2026-11" });
+    const later = c({ commitment_id: "l", start_month: "2027-01" });
+    const lastMonth = c({ commitment_id: "m", start_month: "2026-12", end_month: "2026-12" });
+    expect(runsIn(ended, "2026-12")).toBe(false);
+    expect(runsIn(later, "2026-12")).toBe(false);
+    expect(runsIn(later, "2027-01")).toBe(true);
+    expect(runsIn(lastMonth, "2026-12")).toBe(true);
+    expect(runsIn(c({ active: false }), "2026-12")).toBe(false);
+    const o = overview([base, ended, later, lastMonth], "2026-12");
+    expect(o.active).toBe(2);
+    expect(o.total_paise).toBe(2 * 2_500_000);
   });
 
   test("sorts by due day, then name", () => {

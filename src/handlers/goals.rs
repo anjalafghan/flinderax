@@ -65,13 +65,14 @@ pub struct GoalsOut {
 type GoalRow = (String, String, String, String, i64, Option<String>, i64, Option<String>, i64, i64);
 
 async fn goal_rows(db: &sqlx::SqlitePool, user_id: &str, period_start: Date) -> Result<Vec<GoalRow>, AppError> {
-    // Saved before: money in before this pay period (by hand before its start, or an earlier
-    // period's move), so this month's share never moves when this month's money does.
+    // Saved before: everything but this pay period's move (money logged by hand, whenever, and
+    // earlier periods' moves), so this month's share never moves when this month's move does,
+    // while money put in by hand this month lowers what the month still asks.
     Ok(sqlx::query_as(
         "SELECT g.goal_id, g.name, g.kind, g.bucket, g.target_paise, g.target_date, g.priority, g.account_id,
                 COALESCE((SELECT SUM(amount_paise) FROM goal_contributions c WHERE c.goal_id = g.goal_id), 0),
                 COALESCE((SELECT SUM(amount_paise) FROM goal_contributions c WHERE c.goal_id = g.goal_id
-                           AND CASE WHEN c.period_key IS NULL THEN c.on_day < ?2 ELSE c.period_key < ?2 END), 0)
+                           AND (c.period_key IS NULL OR c.period_key < ?2)), 0)
            FROM goals g WHERE g.user_id = ?1 AND g.archived = 0 ORDER BY g.priority, g.name",
     )
     .bind(user_id)
@@ -106,7 +107,18 @@ pub async fn load_goals(db: &sqlx::SqlitePool, user_id: &str, period_start: Date
 /// Returns whether anything changed, so the caller can work the plan out again.
 pub async fn sync_moves(db: &sqlx::SqlitePool, user_id: &str, input: &planner::PlanInput, summary: &planner::Summary) -> Result<bool, AppError> {
     let b = &summary.budget;
-    let mut left = (input.allocation.moved - b.reserve_needs_paise - b.wants_set_aside_paise).max(0);
+    let key = summary.period_start.to_string();
+    // A goal bought and put away this period keeps what the move gave it; that money is spent, so
+    // it is not handed to the next goal as well.
+    let to_archived: i64 = sqlx::query_scalar(
+        "SELECT COALESCE(SUM(c.amount_paise), 0) FROM goal_contributions c JOIN goals g ON g.goal_id = c.goal_id
+          WHERE g.user_id = ? AND g.archived = 1 AND c.period_key = ?",
+    )
+    .bind(user_id)
+    .bind(&key)
+    .fetch_one(db)
+    .await?;
+    let mut left = (input.allocation.moved - b.reserve_needs_paise - b.wants_set_aside_paise - to_archived).max(0);
     let mut want: Vec<(String, i64)> = Vec::new();
     for g in &b.goals {
         let give = g.this_month_paise.min(left);
@@ -115,7 +127,6 @@ pub async fn sync_moves(db: &sqlx::SqlitePool, user_id: &str, input: &planner::P
             want.push((g.id.clone(), give));
         }
     }
-    let key = summary.period_start.to_string();
     let mut have: Vec<(String, i64)> = sqlx::query_as(
         "SELECT c.goal_id, c.amount_paise FROM goal_contributions c JOIN goals g ON g.goal_id = c.goal_id
           WHERE g.user_id = ? AND g.archived = 0 AND c.period_key = ?",
