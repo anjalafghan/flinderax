@@ -25,7 +25,7 @@ So the work is closing gaps, not building from scratch. Every item below reuses 
 
 - `goal_items(item_id, goal_id → couple_goals, name, category, estimate_paise, quote_paise NULL, vendor TEXT, notes, archived)`.
 - `goal_milestones(milestone_id, item_id → goal_items, due_on, amount_paise, paid_on NULL, paid_by NULL, transaction_id NULL)`.
-- All money in paise. Both new tables are user-owned: add to `export::USER_TABLES` parent-before-child, and extend the round-trip test in `tests/auth_integration.rs`.
+- All money in paise. Both new tables are user-owned: add to `export::USER_TABLES` parent-before-child, and extend the round-trip test in `tests/api/auth_integration.rs`.
 
 **Rules (pure, `src/planner/wedding.rs`).**
 
@@ -91,7 +91,7 @@ The working tree already has `src/merchant_rules.rs`, `src/planner/merchant.rs`,
 
 1. Finish and test it, including `tests/sms_fixtures.rs`.
 2. Run `cargo sqlx prepare -- --bin joy` against a scratch database and commit `.sqlx/` (one `.sqlx/query-19ba…json` is currently deleted).
-3. Confirm the new tables are in export or on the `tests/lifecycle.rs` deny list.
+3. Confirm the new tables are in export or on the `tests/api/lifecycle.rs` deny list.
 4. Commit to `develop` as its own change so the features above start from a clean tree.
 
 ## 6. Backup and restore drill

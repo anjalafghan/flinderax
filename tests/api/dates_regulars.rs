@@ -1,8 +1,9 @@
 //! Dates (Joy) JSON API, part 3: regulars, nights, photos, and the month and year pages.
 
+use crate::common;
 use std::sync::{
     Arc,
-    atomic::{AtomicUsize, Ordering},
+    atomic::Ordering,
 };
 
 use axum::{
@@ -13,10 +14,10 @@ use axum::{
 use joy::{app::build_router, models::AppState};
 use rusty_paseto::prelude::{Key, PasetoSymmetricKey};
 use serde_json::{Value, json};
-use sqlx::{SqlitePool, sqlite::SqlitePoolOptions};
+use sqlx::SqlitePool;
 use tower::ServiceExt;
 
-static COUNTER: AtomicUsize = AtomicUsize::new(1);
+use crate::common::COUNTER;
 
 struct T {
     app: Router,
@@ -31,17 +32,8 @@ struct Res {
 }
 
 async fn setup() -> T {
-    // Sign-ups need the code from the SIGNUP_CODE secret; the tests use a fixed one.
-    // Safety: every test in this binary sets the same value before any request reads it.
-    unsafe { std::env::set_var("SIGNUP_CODE", "test-signup-code") };
-    static PHOTOS: std::sync::Once = std::sync::Once::new();
-    PHOTOS.call_once(|| {
-        let dir = std::env::temp_dir().join(format!("joy-regulars-test-{}", std::process::id()));
-        // SAFETY: set once, before any request reads it.
-        unsafe { std::env::set_var("JOY_PHOTOS_DIR", dir) };
-    });
-    let db = SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
-    sqlx::migrate!().run(&db).await.unwrap();
+    common::init_env();
+    let db = common::db().await;
     let key = PasetoSymmetricKey::from(Key::from(&[7u8; 32]));
     let app = build_router(AppState { db: db.clone(), paseto_key: Arc::new(key) });
     T { app, db }

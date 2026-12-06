@@ -1,7 +1,7 @@
 //! Scoped API tokens: creating, listing and revoking them, and what a token may not do.
 //! Scope checks on other routes, revocation and expiry at use time live in `dates_sealed.rs`.
 
-mod common;
+use crate::common;
 
 use axum::http::{Method, StatusCode};
 use common::TestApp;

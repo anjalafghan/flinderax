@@ -82,9 +82,7 @@ mod tests {
     use super::*;
 
     async fn db() -> SqlitePool {
-        let db = sqlx::sqlite::SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
-        sqlx::migrate!().run(&db).await.unwrap();
-        db
+        crate::test_support::db().await
     }
 
     #[tokio::test]
@@ -105,8 +103,7 @@ mod tests {
         use axum::{Router, body::Body, routing::get};
         use tower::ServiceExt;
         let db = db().await;
-        let key = rusty_paseto::prelude::PasetoSymmetricKey::from(rusty_paseto::prelude::Key::from(&[7u8; 32]));
-        let state = AppState { db: db.clone(), paseto_key: std::sync::Arc::new(key) };
+        let state = crate::test_support::state(db.clone());
         let app = Router::new()
             .route("/fail", get(|| async { StatusCode::INTERNAL_SERVER_ERROR }))
             .route("/bad", get(|| async { StatusCode::BAD_REQUEST }))

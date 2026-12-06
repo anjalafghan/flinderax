@@ -165,14 +165,12 @@ pub async fn apply(db: &sqlx::SqlitePool, user_id: &str, today: Date) -> Result<
 #[cfg(test)]
 mod golden {
     use super::*;
-    use sqlx::sqlite::SqlitePoolOptions;
     use time::macros::date;
 
     const FILE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/handlers/autopost_golden.json");
 
     async fn seeded() -> sqlx::SqlitePool {
-        let db = SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
-        sqlx::migrate!().run(&db).await.unwrap();
+        let db = crate::test_support::db().await;
         let stmts = [
             "INSERT INTO users (user_id, user_name, user_password, user_role) VALUES ('u1','u1','x','user'),('u2','u2','x','user'),('u3','u3','x','user')",
             "INSERT INTO user_settings (user_id, auto_post) VALUES ('u2', 0)",
