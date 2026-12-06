@@ -18,8 +18,8 @@ use crate::{
     models::AppState,
     planner::{
         self,
-        goals::{months_covered_tenths, plan, GoalIn, GoalPlan},
-        format_inr, Role,
+        goals::{months_covered_tenths, GoalBucket, GoalIn, GoalPlan},
+        Role,
     },
 };
 
@@ -46,121 +46,170 @@ pub struct GoalOut {
 #[derive(Serialize)]
 pub struct GoalsOut {
     pub goals: Vec<GoalOut>,
-    /// Savings after the SIP this month: what the goals share.
+    /// Savings after the SIP this month: what the needs goals share.
     pub available_paise: i64,
+    /// Savings no needs goal takes this month.
     pub unallocated_paise: i64,
-    /// Reserve + locked savings, in months of needs (tenths: 42 = 4.2).
+    /// Out of the spending allowance this month, for the wants goals.
+    pub wants_paise: i64,
+    /// Reserve + locked savings, in months of needs (tenths: 42 = 4.2 months).
     pub months_covered_tenths: Option<i64>,
     /// Shown when there's no emergency goal yet: 6 months of needs.
     pub emergency_suggested_paise: Option<i64>,
     /// What the reserve (Kotak) actually holds for the goals kept there; none without a reserve.
     pub reserve: Option<planner::goals::ReserveHolds>,
-    /// Goals paid from Safe to Spend: no share of savings, just said beside the number.
-    pub set_aside: Vec<SetAsideOut>,
 }
 
-/// A goal paid from spending, still to buy.
-#[derive(Serialize)]
-pub struct SetAsideOut {
-    pub goal_id: String,
-    pub name: String,
-    pub target_paise: i64,
-    pub target_date: Option<String>,
+/// One goal as stored: id, name, kind, bucket, target, date, priority, account, saved, saved before
+/// this pay period.
+type GoalRow = (String, String, String, String, i64, Option<String>, i64, Option<String>, i64, i64);
+
+async fn goal_rows(db: &sqlx::SqlitePool, user_id: &str, period_start: Date) -> Result<Vec<GoalRow>, AppError> {
+    // Saved before: money in before this pay period (by hand before its start, or an earlier
+    // period's move), so this month's share never moves when this month's money does.
+    Ok(sqlx::query_as(
+        "SELECT g.goal_id, g.name, g.kind, g.bucket, g.target_paise, g.target_date, g.priority, g.account_id,
+                COALESCE((SELECT SUM(amount_paise) FROM goal_contributions c WHERE c.goal_id = g.goal_id), 0),
+                COALESCE((SELECT SUM(amount_paise) FROM goal_contributions c WHERE c.goal_id = g.goal_id
+                           AND CASE WHEN c.period_key IS NULL THEN c.on_day < ?2 ELSE c.period_key < ?2 END), 0)
+           FROM goals g WHERE g.user_id = ?1 AND g.archived = 0 ORDER BY g.priority, g.name",
+    )
+    .bind(user_id)
+    .bind(period_start.to_string())
+    .fetch_all(db)
+    .await?)
+}
+
+/// Goals not put away, for the planner.
+pub async fn load_goals(db: &sqlx::SqlitePool, user_id: &str, period_start: Date) -> Result<Vec<GoalIn>, AppError> {
+    Ok(goal_rows(db, user_id, period_start)
+        .await?
+        .into_iter()
+        .map(|(id, name, kind, bucket, target, date, priority, _, saved, before)| GoalIn {
+            id,
+            name,
+            target,
+            saved,
+            saved_before: before,
+            by: date.as_deref().and_then(parse_date),
+            priority,
+            bucket: GoalBucket::parse(&bucket).unwrap_or(GoalBucket::Needs),
+            to_buy: kind != "emergency",
+        })
+        .collect())
+}
+
+/// Keeps this pay period's goal money in step with the money moved to the reserve so far. The move
+/// fills the bills' shares first, then the goals in plan order (needs by priority, then wants), each
+/// up to this month's share; savings get the rest. One row per goal per period, rewritten when the
+/// move changes (an undone move takes its share back). Earlier periods are never touched.
+/// Returns whether anything changed, so the caller can work the plan out again.
+pub async fn sync_moves(db: &sqlx::SqlitePool, user_id: &str, input: &planner::PlanInput, summary: &planner::Summary) -> Result<bool, AppError> {
+    let b = &summary.budget;
+    let mut left = (input.allocation.moved - b.reserve_needs_paise - b.wants_set_aside_paise).max(0);
+    let mut want: Vec<(String, i64)> = Vec::new();
+    for g in &b.goals {
+        let give = g.this_month_paise.min(left);
+        left -= give;
+        if give > 0 {
+            want.push((g.id.clone(), give));
+        }
+    }
+    let key = summary.period_start.to_string();
+    let mut have: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT c.goal_id, c.amount_paise FROM goal_contributions c JOIN goals g ON g.goal_id = c.goal_id
+          WHERE g.user_id = ? AND g.archived = 0 AND c.period_key = ?",
+    )
+    .bind(user_id)
+    .bind(&key)
+    .fetch_all(db)
+    .await?;
+    have.sort();
+    want.sort();
+    if have == want {
+        return Ok(false);
+    }
+    let mut tx = db.begin().await?;
+    sqlx::query(
+        "DELETE FROM goal_contributions WHERE period_key = ?
+           AND goal_id IN (SELECT goal_id FROM goals WHERE user_id = ? AND archived = 0)",
+    )
+    .bind(&key)
+    .bind(user_id)
+    .execute(&mut *tx)
+    .await?;
+    for (goal_id, amount) in &want {
+        sqlx::query("INSERT INTO goal_contributions (goal_id, amount_paise, on_day, note, period_key) VALUES (?, ?, ?, 'Moved to the reserve', ?)")
+            .bind(goal_id)
+            .bind(amount)
+            .bind(input.today.to_string())
+            .bind(&key)
+            .execute(&mut *tx)
+            .await?;
+    }
+    tx.commit().await?;
+    Ok(true)
+}
+
+/// The plan, with this period's goal money first brought in step with the move.
+pub async fn synced_summary(db: &sqlx::SqlitePool, user_id: &str, today: Date) -> Result<(planner::PlanInput, planner::Summary), AppError> {
+    let input = load_input(db, user_id, today).await?;
+    let summary = planner::compute(&input);
+    if sync_moves(db, user_id, &input, &summary).await? {
+        let input = load_input(db, user_id, today).await?;
+        let summary = planner::compute(&input);
+        return Ok((input, summary));
+    }
+    Ok((input, summary))
 }
 
 pub async fn list(State(state): State<AppState>, Extension((user_id, _)): User) -> Result<Json<GoalsOut>, AppError> {
     let db = &state.db;
     let today = today_local();
     autopost::apply(db, &user_id, today).await?;
-    let input = load_input(db, &user_id, today).await?;
-    let summary = planner::compute(&input);
-    let available = summary.budget.rest_savings_paise;
-    let needs = summary.budget.needs_paise;
+    let (input, summary) = synced_summary(db, &user_id, today).await?;
+    let b = &summary.budget;
+    let needs = b.needs_paise;
 
-    let rows = sqlx::query!(
-        r#"SELECT g.goal_id AS "goal_id!", g.name, g.kind, g.target_paise, g.target_date, g.priority, g.account_id,
-                  g.from_spending AS "from_spending: bool",
-                  COALESCE((SELECT SUM(amount_paise) FROM goal_contributions c WHERE c.goal_id = g.goal_id), 0) AS "saved!: i64"
-           FROM goals g WHERE g.user_id = ? AND g.archived = 0"#,
-        user_id
-    )
-    .fetch_all(db)
-    .await?;
-    let (spend_rows, rows): (Vec<_>, Vec<_>) = rows.into_iter().partition(|r| r.from_spending);
-    let set_aside = spend_rows
-        .into_iter()
-        .map(|r| SetAsideOut { goal_id: r.goal_id, name: r.name, target_paise: r.target_paise, target_date: r.target_date })
-        .collect();
-    let has_emergency = rows.iter().any(|r| r.kind == "emergency");
+    let rows = goal_rows(db, &user_id, summary.period_start).await?;
+    let has_emergency = rows.iter().any(|r| r.2 == "emergency");
     let reserve_ids: Vec<&str> = input.accounts.iter().filter(|a| a.role == Role::Reserve).map(|a| a.id.as_str()).collect();
     let in_reserve: i64 = rows
         .iter()
-        .filter(|r| r.account_id.as_deref().is_none_or(|id| reserve_ids.contains(&id)))
-        .map(|r| r.saved)
+        .filter(|r| r.7.as_deref().is_none_or(|id| reserve_ids.contains(&id)))
+        .map(|r| r.8)
         .sum();
     let reserve = summary.pots.reserve.account_name.clone().map(|name| {
         planner::goals::reserve_holds(name, summary.pots.reserve.free_savings_paise, in_reserve)
     });
-    let meta: std::collections::HashMap<String, (String, Option<String>, i64, Option<String>)> = rows
-        .iter()
-        .map(|r| (r.goal_id.clone(), (r.kind.clone(), r.target_date.clone(), r.priority, r.account_id.clone())))
-        .collect();
-    let goals: Vec<GoalIn> = rows
-        .into_iter()
-        .map(|r| GoalIn {
-            by: r.target_date.as_deref().and_then(parse_date),
-            id: r.goal_id,
-            name: r.name,
-            target: r.target_paise,
-            saved: r.saved,
-            priority: r.priority,
-        })
-        .collect();
-    let planned = plan(&goals, available, today, format_inr);
-    let used: i64 = planned.iter().map(|p| p.this_month_paise).sum();
-
+    let meta: std::collections::HashMap<&str, &GoalRow> = rows.iter().map(|r| (r.0.as_str(), r)).collect();
     let cushion: i64 = input
         .accounts
         .iter()
         .filter(|a| a.locked || a.role == Role::Reserve)
         .map(|a| a.balance)
         .sum();
-    let goals = planned
-        .into_iter()
+    let goals = b
+        .goals
+        .iter()
+        .cloned()
         .map(|plan| {
-            let (kind, target_date, priority, account_id) = meta.get(&plan.id).cloned().unwrap_or_default();
+            let (kind, target_date, priority, account_id) = meta
+                .get(plan.id.as_str())
+                .map(|r| (r.2.clone(), r.5.clone(), r.6, r.7.clone()))
+                .unwrap_or_default();
             GoalOut { plan, kind, target_date, priority, account_id }
         })
         .collect();
     Ok(Json(GoalsOut {
         goals,
-        available_paise: available,
-        unallocated_paise: (available - used).max(0),
+        available_paise: b.rest_savings_paise,
+        unallocated_paise: b.plain_savings_paise,
+        wants_paise: b.wants_goals_paise,
         months_covered_tenths: months_covered_tenths(cushion, needs),
         emergency_suggested_paise: (!has_emergency && needs > 0).then(|| needs * EMERGENCY_MONTHS),
         reserve,
-        set_aside,
     }))
-}
-
-/// Goals paid from spending, still to buy, for Safe to Spend's "already planned" line.
-pub async fn set_aside_inputs(db: &sqlx::SqlitePool, user_id: &str) -> Result<Vec<planner::SetAsideIn>, AppError> {
-    let rows = sqlx::query!(
-        r#"SELECT g.name, g.target_paise, g.target_date,
-                  COALESCE((SELECT SUM(amount_paise) FROM goal_contributions c WHERE c.goal_id = g.goal_id), 0) AS "saved!: i64"
-           FROM goals g WHERE g.user_id = ? AND g.archived = 0 AND g.from_spending = 1"#,
-        user_id
-    )
-    .fetch_all(db)
-    .await?;
-    Ok(rows
-        .into_iter()
-        .map(|r| planner::SetAsideIn {
-            label: r.name,
-            amount: (r.target_paise - r.saved).max(0),
-            by: r.target_date.as_deref().and_then(parse_date),
-        })
-        .collect())
 }
 
 #[derive(Deserialize)]
@@ -174,15 +223,21 @@ pub struct GoalPayload {
     pub target_date: Option<String>,
     pub priority: Option<i64>,
     pub account_id: Option<String>,
-    /// Paid from Safe to Spend rather than savings (a "Set aside" from Can I afford it).
-    #[serde(default)]
-    pub from_spending: bool,
+    /// needs (default; from savings by priority) | wants (a monthly amount from spending)
+    pub bucket: Option<String>,
 }
 
 #[derive(Serialize)]
 pub struct GoalId {
     pub goal_id: String,
     pub status: bool,
+}
+
+fn bucket_str(b: GoalBucket) -> &'static str {
+    match b {
+        GoalBucket::Needs => "needs",
+        GoalBucket::Wants => "wants",
+    }
 }
 
 fn validate(p: &GoalPayload) -> Result<(), AppError> {
@@ -196,7 +251,15 @@ fn validate(p: &GoalPayload) -> Result<(), AppError> {
     if let Some(d) = p.target_date.as_deref().filter(|d| !d.is_empty()) {
         parse_date(d).ok_or_else(|| bad_request("target_date must look like 2027-04-01"))?;
     }
-    Ok(())
+    match bucket_of(p)? {
+        GoalBucket::Wants if p.kind.as_deref() == Some("emergency") => Err(bad_request("An emergency fund is a need")),
+        GoalBucket::Wants if p.target_date.as_deref().is_none_or(str::is_empty) => Err(bad_request("Say when you want it: a want is saved for month by month until then")),
+        _ => Ok(()),
+    }
+}
+
+fn bucket_of(p: &GoalPayload) -> Result<GoalBucket, AppError> {
+    p.bucket.as_deref().map_or(Ok(GoalBucket::Needs), |b| GoalBucket::parse(b).ok_or_else(|| bad_request("bucket must be needs or wants")))
 }
 
 pub async fn create(
@@ -205,6 +268,7 @@ pub async fn create(
     Json(p): Json<GoalPayload>,
 ) -> Result<Json<GoalId>, AppError> {
     validate(&p)?;
+    let bucket = bucket_str(bucket_of(&p)?);
     ensure_account_owned(&state.db, &p.account_id, &user_id).await?;
     let goal_id = nanoid!();
     let kind = p.kind.unwrap_or_else(|| "custom".into());
@@ -212,7 +276,7 @@ pub async fn create(
     let priority = p.priority.unwrap_or(1);
     let name = p.name.trim().to_string();
     sqlx::query!(
-        "INSERT INTO goals (goal_id, user_id, name, kind, target_paise, target_date, priority, account_id, from_spending) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO goals (goal_id, user_id, name, kind, target_paise, target_date, priority, account_id, bucket) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         goal_id,
         user_id,
         name,
@@ -221,7 +285,7 @@ pub async fn create(
         date,
         priority,
         p.account_id,
-        p.from_spending
+        bucket
     )
     .execute(&state.db)
     .await?;
@@ -234,6 +298,7 @@ pub async fn update(
     Json(p): Json<GoalPayload>,
 ) -> Result<Json<GoalId>, AppError> {
     validate(&p)?;
+    let bucket = bucket_str(bucket_of(&p)?);
     ensure_account_owned(&state.db, &p.account_id, &user_id).await?;
     let goal_id = p.goal_id.clone().ok_or_else(|| bad_request("goal_id is required"))?;
     let kind = p.kind.unwrap_or_else(|| "custom".into());
@@ -241,7 +306,7 @@ pub async fn update(
     let priority = p.priority.unwrap_or(1);
     let name = p.name.trim().to_string();
     let res = sqlx::query!(
-        "UPDATE goals SET name = ?, kind = ?, target_paise = ?, target_date = ?, priority = ?, account_id = ?
+        "UPDATE goals SET name = ?, kind = ?, target_paise = ?, target_date = ?, priority = ?, account_id = ?, bucket = ?
          WHERE goal_id = ? AND user_id = ?",
         name,
         kind,
@@ -249,6 +314,7 @@ pub async fn update(
         date,
         priority,
         p.account_id,
+        bucket,
         goal_id,
         user_id
     )
@@ -337,7 +403,7 @@ mod tests {
             target_date: Some("2027-04-01".into()),
             priority: None,
             account_id: None,
-            from_spending: false,
+            bucket: None,
         }
     }
 

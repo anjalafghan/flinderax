@@ -98,7 +98,8 @@ export const GOAL_STATUS_LABEL: Record<GoalStatus, string> = {
   done: "Done",
   on_track: "On track",
   behind: "Behind",
-  open: "No deadline",
+  open: "Filling",
+  waiting: "Next in line",
 };
 
 /** Tone classes for a goal status chip, light and dark. */
@@ -106,7 +107,8 @@ export const GOAL_STATUS_TONE: Record<GoalStatus, string> = {
   done: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
   on_track: "bg-sky-500/15 text-sky-700 dark:text-sky-300",
   behind: "bg-amber-500/15 text-amber-700 dark:text-amber-300",
-  open: "bg-muted text-muted-foreground",
+  open: "bg-sky-500/15 text-sky-700 dark:text-sky-300",
+  waiting: "bg-muted text-muted-foreground",
 };
 
 /** 42 -> "4.2 months", 10 -> "1 month". Null when the savings cover no months to show. */

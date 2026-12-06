@@ -99,7 +99,7 @@ fn busy(today: Date) -> PlanInput {
         ],
         settings: SettingsIn { savings_floor: Some(8_000_000), ..settings() },
         allocation: AllocationState { moved: 3_000_000, skipped: 0 },
-        set_aside: vec![],
+        goals: vec![],
         planned_dates: vec![
             PlannedDateIn { date: date!(2026 - 10 - 18), label: "Dinner".into(), amount: 450_000 },
             PlannedDateIn { date: date!(2026 - 10 - 19), label: "Covered trip".into(), amount: 0 },

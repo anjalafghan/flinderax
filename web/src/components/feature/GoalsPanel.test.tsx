@@ -24,7 +24,7 @@ const base = {
   unallocated_paise: 0,
   months_covered_tenths: null,
   emergency_suggested_paise: null,
-  set_aside: [],
+  wants_paise: 0,
 };
 
 beforeEach(() => {
@@ -56,19 +56,26 @@ describe("GoalsPanel", () => {
       reserve: { account_name: "Kotak", savings_paise: 3_000_000, goals_saved_paise: 0, short_paise: 0 },
     };
     view();
-    await screen.findByText(/things you are saving for/i);
+    await screen.findByText(/fill from your savings in priority order/i);
     expect(screen.queryByTestId("reserve-holds")).toBeNull();
   });
 
-  test("lists things set aside from spending apart from the savings goals", async () => {
+  test("a saved-up goal says to take the money out of the reserve and buy it", async () => {
     payload = {
       ...base,
-      reserve: null,
-      set_aside: [{ goal_id: "g1", name: "Bag", target_paise: 500_000, target_date: null }],
+      reserve: { account_name: "Kotak", savings_paise: 500_000, goals_saved_paise: 500_000, short_paise: 0 },
+      goals: [
+        {
+          id: "g1", name: "Shoes", bucket: "wants", ready: true, status: "done",
+          target_paise: 500_000, saved_paise: 500_000, this_month_paise: 0, needs_monthly_paise: 0,
+          months_left: 0, reached_by: null, fixes: [], kind: "custom", target_date: "2027-04-30", priority: 1,
+        },
+      ],
     };
     view();
-    expect(await screen.findByText("Set aside from spending")).toBeInTheDocument();
-    expect(screen.getByText("Bag")).toBeInTheDocument();
+    expect(await screen.findByText("Ready to buy")).toBeInTheDocument();
+    const line = screen.getByRole("button", { name: "Bought" }).closest("li");
+    expect(line?.textContent).toMatch(/Shoes: take ₹5,000(\.00)? out of Kotak and buy it\./);
     expect(screen.getByRole("button", { name: "Bought" })).toBeInTheDocument();
   });
 });

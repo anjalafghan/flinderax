@@ -5,7 +5,7 @@ import api from "@/services/api";
 /** One thing on the way: a bill, a planned date, a birthday, a follow-up or a milestone. */
 export interface ComingUpEntry {
   on: string;
-  kind: "bill" | "date" | "birthday" | "follow_up" | "milestone";
+  kind: "bill" | "date" | "birthday" | "follow_up" | "milestone" | "goal_ready";
   title: string;
   /** For bills and dates, the amount still to cover, already formatted. */
   detail: string;
