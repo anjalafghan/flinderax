@@ -64,6 +64,7 @@ pub fn digest(items: &[Entry], slot: Slot) -> Option<Message> {
         (Kind::Date, "date", "dates"),
         (Kind::Birthday, "birthday", "birthdays"),
         (Kind::FollowUp, "follow-up", "follow-ups"),
+        (Kind::GoalReady, "goal ready to buy", "goals ready to buy"),
     ] {
         let n = picked.iter().filter(|e| e.item.kind == kind).count();
         if n > 0 {
@@ -234,6 +235,12 @@ mod tests {
         assert_eq!(m.body, "Today: 2 bills, 1 date, 1 follow-up.");
         assert!(!m.body.contains("SECRET") && !m.body.contains("99"), "no names or amounts on a lock screen");
         assert_eq!(m.url, "/");
+    }
+
+    #[test]
+    fn a_goal_saved_up_is_counted_every_morning_without_its_name() {
+        let m = digest(&[entry(Kind::GoalReady, 0), entry(Kind::Bill, 0)], Slot::Morning).unwrap();
+        assert_eq!(m.body, "Today: 1 bill, 1 goal ready to buy.");
     }
 
     #[test]

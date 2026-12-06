@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { Milestone } from "@/components/feature/Milestone";
-import { Archive, Pencil, PiggyBank } from "lucide-react";
+import { Archive, Pencil, PiggyBank, ShoppingBag } from "lucide-react";
 
-import type { Goal, GoalInput } from "@/services/types";
+import type { Goal, GoalBucket, GoalInput } from "@/services/types";
+import { ChipGroup } from "@/components/ui/chips";
 import {
   useArchiveGoal,
   useBoughtGoal,
@@ -38,30 +39,25 @@ import { RewardChips } from "@/components/feature/RewardChips";
 import { useRewards } from "@/services/rewards";
 import { forGoal } from "@/utils/rewards";
 
-// ---------- paid from spending ----------
+// ---------- ready to buy ----------
 
-/** Things set aside from Can I afford it: paid from Safe to spend, not savings, so no share of the plan. */
-function SetAsideList({ items }: { items: { goal_id: string; name: string; target_paise: number; target_date: string | null }[] }) {
+/** Goals saved up in full: the money is in the reserve, so take it out and buy the thing. */
+function ReadyToBuy({ goals, reserve }: { goals: Goal[]; reserve: string }) {
   const bought = useBoughtGoal();
+  if (goals.length === 0) return null;
   return (
-    <section aria-labelledby="set-aside-h" className="space-y-2">
-      <h3 id="set-aside-h" className="text-[15px] font-semibold">
-        Set aside from spending
+    <section aria-labelledby="ready-h" className="space-y-2 rounded-2xl bg-good-tint p-4">
+      <h3 id="ready-h" className="m-0 text-[15px] font-semibold text-good">
+        Ready to buy
       </h3>
-      <p className="m-0 text-[13px] text-muted-foreground">
-        Not taken off Safe to spend; Today says they are already planned.
-      </p>
-      <ul className="ledger">
-        {items.map((g) => (
-          <li key={g.goal_id} className="ledger-row flex items-center gap-3 py-3">
-            <span className="flex-1">
-              {g.name}
-              {g.target_date && (
-                <span className="text-muted-foreground"> by {formatDay(g.target_date)}</span>
-              )}
+      <ul className="m-0 list-none space-y-3 p-0">
+        {goals.map((g) => (
+          <li key={g.id} className="flex flex-wrap items-center gap-3">
+            <ShoppingBag className="h-[18px] w-[18px] shrink-0 text-good" strokeWidth={1.8} aria-hidden />
+            <span className="min-w-0 flex-1 text-[15px]">
+              <span className="font-medium">{g.name}</span>: take {formatINR(g.target_paise)} out of {reserve} and buy it.
             </span>
-            <span className="tabular-nums">{formatINR(g.target_paise)}</span>
-            <Button size="sm" variant="outline" disabled={bought.isPending} onClick={() => bought.mutate(g.goal_id)}>
+            <Button size="sm" disabled={bought.isPending} onClick={() => bought.mutate(g.id)}>
               Bought
             </Button>
           </li>
@@ -85,6 +81,8 @@ function GoalForm({ initial, onDone }: GoalFormProps) {
   );
   const [date, setDate] = useState(initial?.target_date ?? "");
   const [priority, setPriority] = useState(String(initial?.priority ?? 3));
+  const emergency = initial?.kind === "emergency";
+  const [bucket, setBucket] = useState<GoalBucket>(initial?.bucket ?? "needs");
   const [error, setError] = useState<string | null>(null);
   const save = useSaveGoal();
 
@@ -93,6 +91,9 @@ function GoalForm({ initial, onDone }: GoalFormProps) {
     const amount = toPaise(target);
     if (!name.trim() || amount === null || amount <= 0) {
       return setError("Add a name and a target above zero.");
+    }
+    if (bucket === "wants" && !date) {
+      return setError("Say when you want it: a want is saved for month by month until then.");
     }
     setError(null);
     const body: GoalInput = {
@@ -103,6 +104,7 @@ function GoalForm({ initial, onDone }: GoalFormProps) {
       target_date: date || null,
       priority: Number(priority),
       account_id: initial?.account_id ?? null,
+      bucket,
     };
     save.mutate(body, { onSuccess: onDone });
   };
@@ -130,9 +132,28 @@ function GoalForm({ initial, onDone }: GoalFormProps) {
           onChange={(e) => setTarget(e.target.value)}
         />
       </div>
+      {!emergency && (
+        <div className="field col-span-full">
+          <Label id={`goal-bucket-${initial?.id ?? "new"}`}>Is it a need or a want?</Label>
+          <ChipGroup
+            label="Is it a need or a want?"
+            value={bucket}
+            onChange={setBucket}
+            options={[
+              { value: "needs", label: "Need: from savings" },
+              { value: "wants", label: "Want: from spending" },
+            ]}
+          />
+          <p className="m-0 text-[13px] text-muted-foreground">
+            {bucket === "needs"
+              ? "Filled from your savings in priority order, before the next need gets anything."
+              : "Saved a little each month until its date, out of your spending money."}
+          </p>
+        </div>
+      )}
       <div className="field">
         <Label htmlFor={`goal-date-${initial?.id ?? "new"}`}>
-          By (optional)
+          {bucket === "wants" ? "By" : "By (optional)"}
         </Label>
         <Input
           id={`goal-date-${initial?.id ?? "new"}`}
@@ -254,12 +275,16 @@ function GoalItem({ goal }: { goal: Goal }) {
           <p className="truncate text-[15px] font-medium" title={goal.name}>
             {goal.name}
           </p>
+          <p className="text-[13px] text-muted-foreground">
+            {goal.bucket === "wants" ? "Want" : "Need"}
+          </p>
           <p className="text-[13px] text-muted-foreground tabular-nums">
             {formatINR(goal.saved_paise)} of {formatINR(goal.target_paise)}
             {goal.target_date &&
               !done &&
               ` · by ${formatDay(goal.target_date)}`}
-            {goal.months_left != null &&
+            {goal.target_date &&
+              goal.months_left != null &&
               !done &&
               ` · ${goal.months_left} months left`}
             {done &&
@@ -302,8 +327,12 @@ function GoalItem({ goal }: { goal: Goal }) {
 
       {!done && goal.this_month_paise > 0 && (
         <p className="font-medium">
-          This month: put in {formatINR(goal.this_month_paise)}
+          This month: {formatINR(goal.this_month_paise)} from{" "}
+          {goal.bucket === "wants" ? "spending" : "savings"}, with the move to your reserve
         </p>
+      )}
+      {goal.status === "waiting" && (
+        <p className="text-muted-foreground">Starts once the needs above it are full.</p>
       )}
 
       {goal.status === "behind" && goal.fixes.length > 0 && (
@@ -407,7 +436,8 @@ export function GoalsPanel() {
           <span className="brand-text">Goals</span>
         </CardTitle>
         <p className="text-sm text-muted-foreground max-w-prose">
-          Things you are saving for. Money put in here is set aside each month.
+          Needs fill from your savings in priority order. Wants take a little of your spending
+          money each month. Both go to your reserve in the one monthly move.
         </p>
         {covered && (
           <p className="pill pill-sky w-fit text-sm font-medium">
@@ -464,6 +494,10 @@ export function GoalsPanel() {
             </div>
           )}
 
+        {data && (
+          <ReadyToBuy goals={data.goals.filter((g) => g.ready)} reserve={data.reserve?.account_name ?? "your reserve"} />
+        )}
+
         {data && data.goals.length === 0 && (
           <EmptyScene scene="sprout" title="No goals yet">
             Plant one: a trip, a wedding, a rainy-day fund.
@@ -484,7 +518,6 @@ export function GoalsPanel() {
           </p>
         )}
 
-        {data && data.set_aside.length > 0 && <SetAsideList items={data.set_aside} />}
 
         <ArchivedGoals />
 

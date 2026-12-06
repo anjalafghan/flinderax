@@ -214,7 +214,7 @@ describe("SafeToSpendHero", () => {
         total_paise: 1_500_000,
         items: [
           { kind: "date", label: "Weekend", amount_paise: 1_000_000, on: "2026-10-12" },
-          { kind: "goal", label: "Bag", amount_paise: 500_000, on: null },
+          { kind: "date", label: "Bag", amount_paise: 500_000, on: null },
         ],
       },
     });

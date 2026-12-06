@@ -187,20 +187,20 @@ export const useSaveGoal = () =>
     GOAL_INVALIDATE,
     { success: "Goal saved. You’ve got a plan!" },
   );
-/** "Set aside" from Can I afford it: a goal paid from Safe to spend, said beside the number. */
-export const useSetAside = () =>
+/** From Can I afford it: save for it as a want, a monthly amount moved to the reserve until its date. */
+export const useSaveForWant = () =>
   usePlannerMutation(
-    (g: { name: string; target_paise: number; target_date: string | null }) =>
-      goalsApi.create({ ...g, from_spending: true, priority: 1 }),
+    (g: { name: string; target_paise: number; target_date: string }) =>
+      goalsApi.create({ ...g, bucket: "wants", priority: 1 }),
     GOAL_INVALIDATE,
-    { success: "Set aside. It shows beside Safe to spend." },
+    { success: "Saved as a want. It goes to your reserve each month." },
   );
-/** A set-aside goal that was bought (or isn't wanted): put away. */
+/** A goal saved up and bought: put away, so it stops showing as ready. */
 export const useBoughtGoal = () =>
   usePlannerMutation(
     (goal_id: string) => goalsApi.archive(goal_id),
-    [...GOAL_INVALIDATE, keys.goalsArchived],
-    { success: "Done. It no longer shows as planned." },
+    [...GOAL_INVALIDATE, keys.goalsArchived, ["coming-up"]],
+    { success: "Bought. Enjoy it." },
   );
 export const useArchiveGoal = () =>
   usePlannerMutation(

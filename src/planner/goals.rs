@@ -1,5 +1,6 @@
-//! Goals: an emergency fund, a trip, a gadget, the date jar. Each month the savings left after
-//! the SIP are shared out by priority, and a goal that can't make its date says what would fix it.
+//! Goals: an emergency fund, insurance, a pair of shoes. Needs are filled from the savings left
+//! after the SIP strictly by priority; wants take a monthly amount out of the spending allowance.
+//! Both reach the reserve in the one monthly move. A need that can't make its date says what would fix it.
 //! Pure: amounts and dates in, a plan out.
 
 use serde::Serialize;
@@ -8,16 +9,43 @@ use time::Date;
 use super::cycle::add_months;
 use crate::validate;
 
+/// Where a goal's money comes from. A need (an emergency fund, insurance) is filled from savings
+/// by priority; a want (shoes) takes a monthly amount out of the spending allowance.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GoalBucket {
+    Needs,
+    Wants,
+}
+
+impl GoalBucket {
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "needs" => Some(Self::Needs),
+            "wants" => Some(Self::Wants),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct GoalIn {
     pub id: String,
     pub name: String,
     pub target: i64,
+    /// Everything put in so far, this pay period's move included.
     pub saved: i64,
-    /// `None` = no deadline (it gets whatever is left after dated goals).
+    /// Put in before this pay period: this month's share is worked out from it, so moving the
+    /// money never changes what the month asks for.
+    pub saved_before: i64,
+    /// `None` = no deadline. A need without one fills as savings allow; a want without one is
+    /// asked for in one month.
     pub by: Option<Date>,
     /// 1 = first.
     pub priority: i64,
+    pub bucket: GoalBucket,
+    /// Something to buy once it is saved (not an emergency fund): Today says when it is ready.
+    pub to_buy: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -28,20 +56,26 @@ pub enum GoalStatus {
     Behind,
     /// No deadline: fills from what's left.
     Open,
+    /// A need further down the list: its turn comes once the ones above it are full.
+    Waiting,
 }
 
 #[derive(Debug, Clone, Serialize)]
 pub struct GoalPlan {
     pub id: String,
     pub name: String,
+    pub bucket: GoalBucket,
     pub target_paise: i64,
     pub saved_paise: i64,
-    /// What this month's savings put towards it.
+    /// What this month's move puts towards it: from savings for a need, from the spending
+    /// allowance for a want.
     pub this_month_paise: i64,
     /// What it needs each month from now to make its date.
     pub needs_monthly_paise: i64,
     pub months_left: i64,
     pub status: GoalStatus,
+    /// Fully saved and something to buy: take it out of the reserve and buy it.
+    pub ready: bool,
     /// For a goal that's behind: the month it would be reached at this month's pace.
     pub reached_by: Option<Date>,
     /// For a goal that's behind: what to do about it, plainly.
@@ -78,27 +112,44 @@ fn add(today: Date, months: i64) -> Date {
     super::cycle::clamped(y, m, today.day())
 }
 
-/// Shares `available` (this month's savings after the SIP) across `goals` by priority: dated
-/// goals get what they need in priority order, then undated ones share what's left in order.
+/// Ceiling division that cannot overflow: ceil(r / m) = (r - 1) / m + 1, for r >= 1, m >= 1.
+fn per_month(remaining: i64, months: i64) -> i64 {
+    if remaining <= 0 { 0 } else { (remaining - 1) / months.max(1) + 1 }
+}
+
+/// This month for every goal. Needs share `savings` (this month's savings after the SIP) strictly
+/// by priority: the first takes all it still needs before the next gets anything. Wants each take
+/// what is left to save spread over the months to their date, out of the spending allowance.
 /// All arithmetic saturates, so an absurd target can't wrap into negative money.
-pub fn plan(goals: &[GoalIn], available: i64, today: Date, money: impl Fn(i64) -> String) -> Vec<GoalPlan> {
+pub fn plan(goals: &[GoalIn], savings: i64, today: Date, money: impl Fn(i64) -> String) -> Vec<GoalPlan> {
     let mut order: Vec<&GoalIn> = goals.iter().collect();
-    order.sort_by_key(|g| (g.by.is_none(), g.priority, g.by));
-    let mut left = available.max(0);
+    order.sort_by_key(|g| (g.bucket == GoalBucket::Wants, g.priority, g.by.is_none(), g.by));
+    let mut left = savings.max(0);
     let mut out = Vec::new();
     for g in order {
-        let remaining = g.target.saturating_sub(g.saved).max(0);
+        let remaining = g.target.saturating_sub(g.saved_before).max(0);
         let months_left = g.by.map_or(0, |by| months_until(today, by));
-        // Undated goals need nothing up front: they share what's left after the dated ones.
-        // Ceiling division written so that it cannot overflow: ceil(r / m) = (r - 1) / m + 1.
-        let needs = if remaining == 0 || g.by.is_none() { 0 } else { (remaining - 1) / months_left + 1 };
-        let give = needs.min(left);
-        left -= give;
-        let status = match (remaining, g.by) {
-            (0, _) => GoalStatus::Done,
-            (_, None) => GoalStatus::Open,
-            _ if give >= needs => GoalStatus::OnTrack,
-            _ => GoalStatus::Behind,
+        let done = g.saved >= g.target;
+        let (give, needs, status) = match g.bucket {
+            GoalBucket::Wants => {
+                let give = per_month(remaining, months_left.max(1));
+                (give, give, if done { GoalStatus::Done } else { GoalStatus::OnTrack })
+            }
+            GoalBucket::Needs => {
+                let needs = if g.by.is_some() { per_month(remaining, months_left) } else { 0 };
+                let give = remaining.min(left);
+                left -= give;
+                let status = if done {
+                    GoalStatus::Done
+                } else if g.by.is_some() {
+                    if give >= needs { GoalStatus::OnTrack } else { GoalStatus::Behind }
+                } else if give > 0 {
+                    GoalStatus::Open
+                } else {
+                    GoalStatus::Waiting
+                };
+                (give, needs, status)
+            }
         };
         let mut reached_by = None;
         let mut fixes = Vec::new();
@@ -114,26 +165,22 @@ pub fn plan(goals: &[GoalIn], available: i64, today: Date, money: impl Fn(i64) -
                 }
             }
             fixes.push(format!("Put in {} more a month", money(needs - give)));
-            fixes.push("Take it from a goal further down the list".to_string());
+            fixes.push("Move it higher in the list".to_string());
         }
         out.push(GoalPlan {
             id: g.id.clone(),
             name: g.name.clone(),
+            bucket: g.bucket,
             target_paise: g.target,
             saved_paise: g.saved,
             this_month_paise: give,
             needs_monthly_paise: needs,
             months_left,
             status,
+            ready: done && g.to_buy && g.target > 0,
             reached_by,
             fixes,
         });
-    }
-    // Undated goals share what's still left, in priority order, a remaining-sized slice each.
-    for p in out.iter_mut().filter(|p| p.status == GoalStatus::Open) {
-        let give = p.target_paise.saturating_sub(p.saved_paise).max(0).min(left);
-        p.this_month_paise = give;
-        left -= give;
     }
     out
 }
@@ -154,7 +201,11 @@ mod tests {
     use time::macros::date;
 
     fn g(id: &str, target: i64, saved: i64, by: Option<Date>, priority: i64) -> GoalIn {
-        GoalIn { id: id.into(), name: id.into(), target: target * 100, saved: saved * 100, by, priority }
+        GoalIn { id: id.into(), name: id.into(), target: target * 100, saved: saved * 100, saved_before: saved * 100, by, priority, bucket: GoalBucket::Needs, to_buy: true }
+    }
+
+    fn want(id: &str, target: i64, saved: i64, by: Option<Date>) -> GoalIn {
+        GoalIn { bucket: GoalBucket::Wants, ..g(id, target, saved, by, 1) }
     }
 
     fn rupees(p: i64) -> String {
@@ -168,32 +219,60 @@ mod tests {
     }
 
     #[test]
-    fn dated_goals_get_what_they_need_by_priority() {
+    fn needs_fill_strictly_by_priority_the_first_takes_all_it_still_needs() {
         let goals = [
-            g("trip", 60_000, 0, Some(date!(2027 - 04 - 01)), 2), // needs 10,000 a month
-            g("phone", 30_000, 0, Some(date!(2027 - 01 - 31)), 1), // needs 10,000 a month
-            g("emergency", 300_000, 100_000, None, 3),
+            g("insurance", 30_000, 0, None, 2),
+            g("emergency", 100_000, 90_000, None, 1), // needs ₹10,000 more
+            g("backup", 50_000, 0, None, 3),
         ];
-        let p = plan(&goals, 25_000 * 100, date!(2026 - 11 - 08), rupees);
+        let p = plan(&goals, 20_000 * 100, date!(2026 - 12 - 06), rupees);
         let by_id = |id: &str| p.iter().find(|x| x.id == id).unwrap();
-        assert_eq!((by_id("phone").this_month_paise, by_id("phone").status), (1_000_000, GoalStatus::OnTrack));
-        assert_eq!((by_id("trip").this_month_paise, by_id("trip").status), (1_000_000, GoalStatus::OnTrack));
-        assert_eq!((by_id("emergency").this_month_paise, by_id("emergency").status), (500_000, GoalStatus::Open));
+        assert_eq!(by_id("emergency").this_month_paise, 1_000_000);
+        assert_eq!((by_id("insurance").this_month_paise, by_id("insurance").status), (1_000_000, GoalStatus::Open));
+        assert_eq!((by_id("backup").this_month_paise, by_id("backup").status), (0, GoalStatus::Waiting));
+        assert_eq!(p.iter().map(|x| x.id.as_str()).collect::<Vec<_>>(), ["emergency", "insurance", "backup"]);
     }
 
     #[test]
-    fn a_goal_that_cant_make_it_says_what_would() {
+    fn a_want_is_spread_over_the_months_to_its_date_and_takes_no_savings() {
+        // Shoes: ₹5,000 by April, five months counting December.
+        let goals = [want("shoes", 5_000, 0, Some(date!(2027 - 04 - 30))), g("emergency", 100_000, 0, None, 1)];
+        let p = plan(&goals, 20_000 * 100, date!(2026 - 12 - 06), rupees);
+        let shoes = p.iter().find(|x| x.id == "shoes").unwrap();
+        assert_eq!((shoes.this_month_paise, shoes.status, shoes.bucket), (100_000, GoalStatus::OnTrack, GoalBucket::Wants));
+        assert_eq!(p.iter().find(|x| x.id == "emergency").unwrap().this_month_paise, 2_000_000, "the want took none of the savings");
+        assert_eq!(p.last().unwrap().id, "shoes", "wants come after the needs");
+    }
+
+    #[test]
+    fn this_months_share_comes_from_before_the_move_so_moving_never_changes_it() {
+        let mut shoes = want("shoes", 5_000, 0, Some(date!(2027 - 04 - 30)));
+        shoes.saved = 100_000; // this month's ₹1,000 already moved
+        let p = plan(&[shoes], 0, date!(2026 - 12 - 06), rupees);
+        assert_eq!((p[0].this_month_paise, p[0].saved_paise), (100_000, 100_000));
+    }
+
+    #[test]
+    fn a_saved_up_want_is_ready_to_buy_and_an_emergency_fund_never_is() {
+        let p = plan(&[want("shoes", 5_000, 5_000, Some(date!(2027 - 04 - 30)))], 0, date!(2026 - 12 - 06), rupees);
+        assert_eq!((p[0].status, p[0].ready, p[0].this_month_paise), (GoalStatus::Done, true, 0));
+        let fund = GoalIn { to_buy: false, ..g("emergency", 100, 100, None, 1) };
+        assert!(!plan(&[fund], 0, date!(2026 - 12 - 06), rupees)[0].ready);
+    }
+
+    #[test]
+    fn a_dated_need_that_cant_make_it_says_what_would() {
         let goals = [g("trip", 60_000, 0, Some(date!(2027 - 04 - 01)), 1)];
         let p = plan(&goals, 6_000 * 100, date!(2026 - 11 - 08), rupees);
         assert_eq!(p[0].status, GoalStatus::Behind);
         assert_eq!(p[0].reached_by, Some(date!(2027 - 08 - 08)));
-        assert_eq!(p[0].fixes, ["Move the date to Aug 2027", "Put in ₹4000 more a month", "Take it from a goal further down the list"]);
+        assert_eq!(p[0].fixes, ["Move the date to Aug 2027", "Put in ₹4000 more a month", "Move it higher in the list"]);
     }
 
     #[test]
     fn behind_goal_with_tiny_give_does_not_panic() {
         // 1 paisa a month towards a huge target: the date would be millennia away, so no date is named.
-        let goals = [GoalIn { id: "x".into(), name: "x".into(), target: i64::MAX, saved: 0, by: Some(date!(2027 - 04 - 01)), priority: 1 }];
+        let goals = [GoalIn { target: i64::MAX, ..g("x", 0, 0, Some(date!(2027 - 04 - 01)), 1) }];
         let p = plan(&goals, 1, date!(2026 - 11 - 08), rupees);
         assert_eq!(p[0].status, GoalStatus::Behind);
         assert_eq!(p[0].reached_by, None);
@@ -204,19 +283,20 @@ mod tests {
     #[test]
     fn i64_max_target_does_not_overflow_or_hand_out_phantom_money() {
         let goals = [
-            GoalIn { id: "huge".into(), name: "huge".into(), target: i64::MAX, saved: 0, by: Some(date!(2027 - 01 - 01)), priority: 1 },
-            GoalIn { id: "phone".into(), name: "phone".into(), target: 3_000_000, saved: 0, by: Some(date!(2027 - 01 - 31)), priority: 2 },
-            GoalIn { id: "undated".into(), name: "undated".into(), target: i64::MAX, saved: -5, by: None, priority: 3 },
+            GoalIn { target: i64::MAX, ..g("huge", 0, 0, Some(date!(2027 - 01 - 01)), 1) },
+            g("phone", 30_000, 0, Some(date!(2027 - 01 - 31)), 2),
+            GoalIn { target: i64::MAX, saved: -5, saved_before: -5, ..g("undated", 0, 0, None, 3) },
+            GoalIn { target: i64::MAX, ..want("big want", 0, 0, None) },
         ];
         let available = 2_500_000;
         let p = plan(&goals, available, date!(2026 - 11 - 08), rupees);
-        let total: i64 = p.iter().map(|x| x.this_month_paise).sum();
+        let needs: i64 = p.iter().filter(|x| x.bucket == GoalBucket::Needs).map(|x| x.this_month_paise).sum();
         assert!(p.iter().all(|x| x.this_month_paise >= 0 && x.needs_monthly_paise >= 0));
-        assert!(total <= available, "handed out {total} from {available}");
-        // The huge goal takes everything; the goals behind it get nothing extra.
+        assert!(needs <= available, "handed out {needs} from {available}");
         assert_eq!(p[0].this_month_paise, available);
         assert_eq!(p[1].this_month_paise, 0);
         assert_eq!(p[2].this_month_paise, 0);
+        assert_eq!(p[3].this_month_paise, i64::MAX, "a want with no date asks for the rest at once");
     }
 
     #[test]

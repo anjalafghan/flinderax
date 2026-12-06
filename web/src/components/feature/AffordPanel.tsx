@@ -1,7 +1,7 @@
 import { useState } from "react";
 
 import type { AffordAnswer, AffordResult } from "@/services/types";
-import { useAfford, useSetAside } from "@/hooks/usePlanner";
+import { useAfford, useSaveForWant } from "@/hooks/usePlanner";
 import { Button } from "@/components/ui/button";
 import { ResetButton } from "@/components/ui/reset-button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -104,15 +104,15 @@ function Result({ r }: { r: AffordResult }) {
   return body;
 }
 
-/** After a yes (or a wait), keep the money in mind: a goal paid from spending, said beside Safe to spend. */
-function SetAside({ amountPaise }: { amountPaise: number }) {
+/** After a yes (or a wait): save for it as a want, a little each month moved to the reserve until its date. */
+function SaveForWant({ amountPaise }: { amountPaise: number }) {
   const [name, setName] = useState("");
   const [by, setBy] = useState("");
-  const save = useSetAside();
+  const save = useSaveForWant();
   if (save.isSuccess) {
     return (
       <p role="status" className="text-sm text-muted-foreground">
-        Set aside: {formatINR(amountPaise)} for {save.variables?.name}. Today shows it as already planned.
+        Saving for {save.variables?.name}: a little goes to your reserve each month. Goals shows when it’s ready to buy.
       </p>
     );
   }
@@ -121,24 +121,24 @@ function SetAside({ amountPaise }: { amountPaise: number }) {
       className="form-grid"
       onSubmit={(e) => {
         e.preventDefault();
-        if (!name.trim()) return;
-        save.mutate({ name: name.trim(), target_paise: amountPaise, target_date: by || null });
+        if (!name.trim() || !by) return;
+        save.mutate({ name: name.trim(), target_paise: amountPaise, target_date: by });
       }}
     >
       <div className="field">
-        <Label htmlFor="set-aside-name">What is it?</Label>
-        <Input id="set-aside-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="A bag" />
+        <Label htmlFor="want-name">What is it?</Label>
+        <Input id="want-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Shoes" />
       </div>
       <div className="field">
-        <Label htmlFor="set-aside-by">When (optional)</Label>
-        <Input id="set-aside-by" type="date" value={by} onChange={(e) => setBy(e.target.value)} />
+        <Label htmlFor="want-by">When do you want it?</Label>
+        <Input id="want-by" type="date" value={by} onChange={(e) => setBy(e.target.value)} />
       </div>
       <p className="col-span-full m-0 text-[13px] text-muted-foreground">
-        It stays in Safe to spend; Today says it’s already planned until you mark it bought.
+        Saved month by month out of your spending money, in the same move as your savings.
       </p>
       <div className="form-actions">
-        <Button type="submit" variant="outline" disabled={!name.trim() || save.isPending}>
-          Set aside {formatINR(amountPaise)}
+        <Button type="submit" variant="outline" disabled={!name.trim() || !by || save.isPending}>
+          Save for it as a want
         </Button>
       </div>
     </form>
@@ -272,7 +272,7 @@ export function AffordPanel() {
 
         {check.data && <Result r={check.data} />}
         {check.data && check.data.answer !== "no" && check.variables && (
-          <SetAside key={check.variables.amount_paise} amountPaise={check.variables.amount_paise} />
+          <SaveForWant key={check.variables.amount_paise} amountPaise={check.variables.amount_paise} />
         )}
       </CardContent>
     </Card>

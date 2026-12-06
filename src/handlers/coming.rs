@@ -60,6 +60,18 @@ async fn collect(db: &sqlx::SqlitePool, user_id: &str, today: Date, days: i64, w
         items.push(Item { on: b.date, kind, title: b.label, detail: inr(b.amount_paise - b.covered_paise), link: link.into() });
     }
 
+    // A goal saved up in full: on the list for today, every day, until it is marked bought.
+    let reserve = input.accounts.iter().find(|a| a.role == crate::planner::Role::Reserve).map_or("savings", |a| a.name.as_str());
+    for g in input.goals.iter().filter(|g| g.to_buy && g.target > 0 && g.saved >= g.target) {
+        items.push(Item {
+            on: today,
+            kind: Kind::GoalReady,
+            title: format!("{} is saved up", g.name),
+            detail: format!("Take {} out of {reserve} and buy it", inr(g.target)),
+            link: "/plan#goals".into(),
+        });
+    }
+
     let (dates, marks) = people::dates_in(db, &user_id).await?;
     for u in people_rules::upcoming(&dates, today, |id, year| {
         GiftState::best(marks.iter().filter(|(d, y, _)| d == id && *y == year).map(|(_, _, s)| *s))

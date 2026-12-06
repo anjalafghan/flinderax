@@ -264,16 +264,6 @@ pub struct PlannedDateIn {
     pub amount: i64,
 }
 
-/// A goal paid from Safe to Spend (a bag, a weekend), not from savings: still to buy. Never
-/// taken out of Safe to Spend; only listed as already planned.
-#[derive(Debug, Clone)]
-pub struct SetAsideIn {
-    pub label: String,
-    /// What is still to spend on it: the target less anything already put towards it.
-    pub amount: i64,
-    pub by: Option<Date>,
-}
-
 #[derive(Debug, Clone)]
 pub struct PlanInput {
     pub today: Date,
@@ -284,8 +274,8 @@ pub struct PlanInput {
     pub settings: SettingsIn,
     pub allocation: AllocationState,
     pub planned_dates: Vec<PlannedDateIn>,
-    /// Goals paid from spending that are not bought yet.
-    pub set_aside: Vec<SetAsideIn>,
+    /// Goals not put away yet, with what is saved: needs fill from savings, wants from spending.
+    pub goals: Vec<goals::GoalIn>,
     /// Spent from the spending account this period (UPI, debit card; not transfers, bills, EMIs,
     /// rent, investments or fees, which the plan already holds), less refunds. Counts against the
     /// allowance together with the cards' spending.
@@ -412,8 +402,16 @@ pub struct Budget {
     /// aside out of the spending allowance so the month it falls due is not a heavy one.
     pub wants_set_aside_paise: i64,
     /// What should reach the reserve each month: the rest of savings + the reserve's needs and
-    /// wants shares.
+    /// wants shares + the wants goals' monthly amounts.
     pub allocation_paise: i64,
+    /// Of the rest of savings, what goes to needs goals by priority this month.
+    pub needs_goals_paise: i64,
+    /// Out of the spending allowance, what goes to wants goals this month (moved with savings).
+    pub wants_goals_paise: i64,
+    /// The rest of savings no goal takes.
+    pub plain_savings_paise: i64,
+    /// Every goal this month, needs first by priority, then wants.
+    pub goals: Vec<goals::GoalPlan>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -485,8 +483,8 @@ pub struct DatesSpending {
     pub left_paise: i64,
 }
 
-/// Money already earmarked out of Safe to Spend: planned dates and goals paid from spending. It is
-/// not taken off the number; it is said beside it.
+/// Money already earmarked out of Safe to Spend: planned dates. It is not taken off the number;
+/// it is said beside it.
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct Planned {
     pub total_paise: i64,
@@ -495,7 +493,7 @@ pub struct Planned {
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct PlannedItem {
-    /// `date` | `goal`
+    /// `date`
     pub kind: &'static str,
     pub label: String,
     pub amount_paise: i64,
@@ -561,7 +559,7 @@ pub struct Summary {
     pub order: Vec<order::Step>,
     /// This month in Dates, when you share it.
     pub dates_pot: Option<order::DatesPot>,
-    /// Planned dates and goals paid from spending, still to come: said beside Safe to Spend.
+    /// Planned dates still to come: said beside Safe to Spend.
     pub planned: Planned,
     /// Cash in the spending account beyond what this pay period still needs (the allowance left,
     /// the bills, the moves): money under the allowance from before, for the surplus helper.
@@ -900,7 +898,7 @@ impl Period {
 /// as fixed payments (those are counted on their own dates, so they are not counted twice).
 pub fn everyday_spending(input: &PlanInput) -> i64 {
     let (budget, wants_listed) = budget_of(input);
-    (budget.spending_paise - wants_listed).max(0)
+    budget.spending_paise.saturating_sub(wants_listed).saturating_sub(budget.wants_goals_paise).max(0)
 }
 
 /// The monthly budget in amounts, and the part of it already listed as wants.
@@ -933,6 +931,9 @@ fn budget_of(input: &PlanInput) -> (Budget, i64) {
         + input.partner.spending();
     let savings_total = (income - needs - allowance).max(0);
     let rest_savings = (savings_total - sip).max(0);
+    let goals = goals::plan(&input.goals, rest_savings, input.today, format_inr);
+    let goal_sum = |b: goals::GoalBucket| goals.iter().filter(|g| g.bucket == b).map(|g| g.this_month_paise).fold(0i64, i64::saturating_add);
+    let (needs_goals, wants_goals) = (goal_sum(goals::GoalBucket::Needs), goal_sum(goals::GoalBucket::Wants));
     let budget = Budget {
         income_paise: income,
         partner_paise: input.partner.amount,
@@ -943,7 +944,11 @@ fn budget_of(input: &PlanInput) -> (Budget, i64) {
         rest_savings_paise: rest_savings,
         reserve_needs_paise: reserve_needs,
         wants_set_aside_paise: wants_set_aside,
-        allocation_paise: rest_savings + reserve_needs + wants_set_aside,
+        allocation_paise: (rest_savings + reserve_needs + wants_set_aside).saturating_add(wants_goals),
+        needs_goals_paise: needs_goals,
+        wants_goals_paise: wants_goals,
+        plain_savings_paise: rest_savings - needs_goals,
+        goals,
     };
     (budget, wants_listed)
 }
@@ -1058,7 +1063,8 @@ pub(super) fn dates_allowance(input: &PlanInput) -> Option<(i64, i64)> {
 /// known, else an even pace over the period. Date spending counts only against Dates (it reaches
 /// the bank too, so it is taken out of what counts against Personal), and neither part going over
 /// eats the other.
-fn spending_of(input: &PlanInput, period: &Period, allowance: i64, wants_listed: i64, wants_in_period: i64) -> Spending {
+fn spending_of(input: &PlanInput, period: &Period, budget: &Budget, wants_listed: i64, wants_in_period: i64) -> Spending {
+    let allowance = budget.spending_paise;
     let cards = &input.cards;
     // With no cards, the bank's own debits are the whole picture once there are any.
     let tracked = if cards.is_empty() { input.bank_spent > 0 } else { cards.iter().all(|c| c.spent_this_period.is_some()) };
@@ -1066,10 +1072,13 @@ fn spending_of(input: &PlanInput, period: &Period, allowance: i64, wants_listed:
     let spent = if tracked { card_spent + input.bank_spent.max(0) } else { card_spent };
 
     let split = dates_allowance(input);
+    // Wants goals come out of personal money: moved to the reserve with savings, never spent here.
     let personal = match split {
-        Some((yours, _)) => (allowance - input.partner.spending() - yours).max(0),
+        Some((yours, _)) => allowance - input.partner.spending() - yours,
         None => allowance,
-    };
+    }
+    .saturating_sub(budget.wants_goals_paise)
+    .max(0);
     let dates = split.map(|(_, all)| {
         let spent = input.dates.map_or(0, |d| d.spent.max(0));
         DatesSpending { allowance_paise: all, spent_paise: spent, left_paise: all - spent }
@@ -1125,7 +1134,7 @@ impl Cash {
         let alloc_to_move = alloc_remaining.min(beyond_pot);
         let free = free_before_top_up - alloc_to_move;
         let safe_cash = free.max(0);
-        // Planned dates and set-aside goals are not taken off: they are said beside the number.
+        // Planned dates are not taken off: they are said beside the number.
         Cash {
             free_before_top_up,
             alloc_remaining,
@@ -1138,7 +1147,7 @@ impl Cash {
     }
 }
 
-/// Planned dates and goals paid from spending, still to come, soonest first (undated goals last).
+/// Planned dates still to come, soonest first.
 fn planned_of(input: &PlanInput) -> Planned {
     let today = input.today;
     let mut items: Vec<PlannedItem> = input
@@ -1146,13 +1155,6 @@ fn planned_of(input: &PlanInput) -> Planned {
         .iter()
         .filter(|d| d.date >= today && d.amount > 0)
         .map(|d| PlannedItem { kind: "date", label: d.label.clone(), amount_paise: d.amount, on: Some(d.date) })
-        .chain(
-            input
-                .set_aside
-                .iter()
-                .filter(|g| g.amount > 0)
-                .map(|g| PlannedItem { kind: "goal", label: g.label.clone(), amount_paise: g.amount, on: g.by }),
-        )
         .collect();
     items.sort_by_key(|i| (i.on.is_none(), i.on));
     let total_paise = items.iter().map(|i| i.amount_paise).fold(0i64, i64::saturating_add);
@@ -1400,12 +1402,13 @@ fn allocation_action(f: &Facts) -> Action {
 
 /// What the monthly top-up is made of, for the sentence: "savings ₹17,901 + yearly bills ₹3,758 +
 /// wants set aside ₹4,107". Parts that are zero are left out.
+/// The move, itemised: plain savings, the bills' shares, then each goal by name.
 fn allocation_parts(b: &Budget) -> String {
-    let parts: Vec<String> = [("savings", b.rest_savings_paise), ("yearly bills", b.reserve_needs_paise), ("wants set aside", b.wants_set_aside_paise)]
+    let fixed = [("savings", b.plain_savings_paise), ("yearly bills", b.reserve_needs_paise), ("wants set aside", b.wants_set_aside_paise)]
         .into_iter()
-        .filter(|(_, v)| *v > 0)
-        .map(|(l, v)| format!("{l} {}", format_inr(v)))
-        .collect();
+        .map(|(l, v)| (l.to_string(), v));
+    let goals = b.goals.iter().map(|g| (g.name.clone(), g.this_month_paise));
+    let parts: Vec<String> = fixed.chain(goals).filter(|(_, v)| *v > 0).map(|(l, v)| format!("{l} {}", format_inr(v))).collect();
     if parts.is_empty() { "savings".into() } else { parts.join(" + ") }
 }
 
@@ -1464,7 +1467,7 @@ pub fn compute(input: &PlanInput) -> Summary {
     let out = Outflows::of(input, &accts, &period);
     let bills = CardBills::of(&input.cards);
     let card_charge = bills.charge(accts.have_reserve());
-    let spending = spending_of(input, &period, budget.spending_paise, wants_listed, out.wants_in_period);
+    let spending = spending_of(input, &period, &budget, wants_listed, out.wants_in_period);
     let cash = Cash::of(input, &accts, &out, card_charge, spending.left_paise, budget.allocation_paise);
 
     let weeks = ((period.days_left + 6) / 7).max(1);

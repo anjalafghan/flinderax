@@ -263,10 +263,10 @@ export interface DashboardSummary {
   /** The month in order: save, invest, needs, wants, dates, spend. */
   order: MonthStep[];
   dates_pot: DatesPot | null;
-  /** Planned dates and goals paid from spending: said beside Safe to spend, never taken off it. */
+  /** Planned dates: said beside Safe to spend, never taken off it. */
   planned: {
     total_paise: number;
-    items: { kind: "date" | "goal"; label: string; amount_paise: number; on: string | null }[];
+    items: { kind: "date"; label: string; amount_paise: number; on: string | null }[];
   };
   /** Cash beyond what this pay period still needs: the surplus. */
   idle_paise: number;
@@ -737,7 +737,9 @@ export interface BillSuggestion {
 
 // ---------- goals ----------
 
-export type GoalStatus = "done" | "on_track" | "behind" | "open";
+export type GoalStatus = "done" | "on_track" | "behind" | "open" | "waiting";
+/** needs: filled from savings by priority. wants: a monthly amount out of spending. */
+export type GoalBucket = "needs" | "wants";
 export type GoalKind = "emergency" | "custom";
 
 export interface Goal {
@@ -749,6 +751,9 @@ export interface Goal {
   needs_monthly_paise: number;
   months_left: number | null;
   status: GoalStatus;
+  bucket: GoalBucket;
+  /** Fully saved and something to buy: take it out of the reserve and buy it. */
+  ready: boolean;
   reached_by: string | null;
   fixes: string[];
   /** Not in every response yet; the edit form starts blank when missing. */
@@ -772,8 +777,8 @@ export interface GoalsResponse {
     goals_saved_paise: number;
     short_paise: number;
   } | null;
-  /** Goals paid from spending, still to buy: no share of savings. */
-  set_aside: { goal_id: string; name: string; target_paise: number; target_date: string | null }[];
+  /** Out of the spending allowance this month, for the wants goals. */
+  wants_paise: number;
 }
 
 export interface GoalInput {
@@ -784,8 +789,7 @@ export interface GoalInput {
   target_date?: string | null;
   priority?: number;
   account_id?: string | null;
-  /** Paid from Safe to spend, not savings. */
-  from_spending?: boolean;
+  bucket?: GoalBucket;
 }
 
 // ---------- can I afford it ----------
