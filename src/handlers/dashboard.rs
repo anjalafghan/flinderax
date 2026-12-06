@@ -106,6 +106,7 @@ pub async fn load_input(db: &sqlx::SqlitePool, user_id: &str, today: Date) -> Re
         .collect();
 
     let planned_dates = load_planned_dates(db, user_id).await?;
+    let set_aside = crate::handlers::goals::set_aside_inputs(db, user_id).await?;
     let (bank_spent, paid_commitments) = bank_spend_and_paid(db, user_id, period.start, today, &commitments).await?;
     // Dates is a nice-to-have here: a Dates problem must never take Safe to Spend down with it.
     let dates: Option<DatesIn> = crate::handlers::joy::dates_month(db, user_id, today).await.unwrap_or_else(|_| {
@@ -129,6 +130,7 @@ pub async fn load_input(db: &sqlx::SqlitePool, user_id: &str, today: Date) -> Re
         },
         allocation: AllocationState { moved, skipped },
         planned_dates,
+        set_aside,
         bank_spent,
         partner,
         paid_commitments,
@@ -203,6 +205,10 @@ pub async fn summary(
     autopost::apply(&state.db, &user_id, today).await?;
     let input = load_input(&state.db, &user_id, today).await?;
     let mut summary = planner::compute(&input);
+    summary.saved_on = saved_on(&state.db, &user_id, summary.period_start).await.unwrap_or_else(|_| {
+        tracing::warn!("savings move date for the dashboard failed");
+        None
+    });
     // A bank balance that does not add up to the recorded money is worth a nudge. Never fatal.
     match crate::handlers::reconcile::load_report(&state.db, &user_id, today).await {
         Ok(report) => {
@@ -217,6 +223,23 @@ pub async fn summary(
         Err(_) => tracing::warn!("unseen transfer check for the dashboard failed"),
     }
     Ok(Json(summary))
+}
+
+/// The local day of the latest real move into savings for the pay period starting `period_start`
+/// (skips and unmatched bank credits do not count), or `None` when nothing has moved yet.
+async fn saved_on(db: &sqlx::SqlitePool, user_id: &str, period_start: time::Date) -> Result<Option<time::Date>, AppError> {
+    let offset = format!("{:+} minutes", crate::handlers::common::utc_offset_minutes());
+    let day: Option<String> = sqlx::query_scalar(
+        "SELECT date(MAX(created_at), ?3) FROM moves
+          WHERE user_id = ?1 AND kind = 'allocation' AND move_key = ?2 AND mode != 'skipped'
+            AND NOT (source = 'bank' AND to_txn_id IS NULL)",
+    )
+    .bind(user_id)
+    .bind(period_start.to_string())
+    .bind(offset)
+    .fetch_one(db)
+    .await?;
+    Ok(day.and_then(|d| time::Date::parse(&d, time::macros::format_description!("[year]-[month]-[day]")).ok()))
 }
 
 #[derive(Deserialize)]

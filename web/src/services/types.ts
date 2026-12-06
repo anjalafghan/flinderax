@@ -238,8 +238,14 @@ export interface DashboardSummary {
     /** Allowance assumed used before tracking started, at an even pace. */
     before_tracking_paise: number;
     allowance_paise: number;
+    /** Personal left plus Dates left, each from zero. */
     left_paise: number;
     overspend_paise: number;
+    /** The allowance less your share of Dates. */
+    personal_allowance_paise: number;
+    personal_left_paise: number;
+    /** The Dates part when you share Dates: your share plus your partner's spending money. */
+    dates: { allowance_paise: number; spent_paise: number; left_paise: number } | null;
   };
   recovery: {
     owed_paise: number;
@@ -257,8 +263,15 @@ export interface DashboardSummary {
   /** The month in order: save, invest, needs, wants, dates, spend. */
   order: MonthStep[];
   dates_pot: DatesPot | null;
+  /** Planned dates and goals paid from spending: said beside Safe to spend, never taken off it. */
+  planned: {
+    total_paise: number;
+    items: { kind: "date" | "goal"; label: string; amount_paise: number; on: string | null }[];
+  };
   /** Cash beyond what this pay period still needs: the surplus. */
   idle_paise: number;
+  /** The local day this pay period's savings move was made; absent until it is. */
+  saved_on?: string;
 }
 
 export interface MonthStep {
@@ -759,6 +772,8 @@ export interface GoalsResponse {
     goals_saved_paise: number;
     short_paise: number;
   } | null;
+  /** Goals paid from spending, still to buy: no share of savings. */
+  set_aside: { goal_id: string; name: string; target_paise: number; target_date: string | null }[];
 }
 
 export interface GoalInput {
@@ -769,6 +784,8 @@ export interface GoalInput {
   target_date?: string | null;
   priority?: number;
   account_id?: string | null;
+  /** Paid from Safe to spend, not savings. */
+  from_spending?: boolean;
 }
 
 // ---------- can I afford it ----------

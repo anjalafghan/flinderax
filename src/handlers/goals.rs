@@ -55,6 +55,17 @@ pub struct GoalsOut {
     pub emergency_suggested_paise: Option<i64>,
     /// What the reserve (Kotak) actually holds for the goals kept there; none without a reserve.
     pub reserve: Option<planner::goals::ReserveHolds>,
+    /// Goals paid from Safe to Spend: no share of savings, just said beside the number.
+    pub set_aside: Vec<SetAsideOut>,
+}
+
+/// A goal paid from spending, still to buy.
+#[derive(Serialize)]
+pub struct SetAsideOut {
+    pub goal_id: String,
+    pub name: String,
+    pub target_paise: i64,
+    pub target_date: Option<String>,
 }
 
 pub async fn list(State(state): State<AppState>, Extension((user_id, _)): User) -> Result<Json<GoalsOut>, AppError> {
@@ -68,12 +79,18 @@ pub async fn list(State(state): State<AppState>, Extension((user_id, _)): User) 
 
     let rows = sqlx::query!(
         r#"SELECT g.goal_id AS "goal_id!", g.name, g.kind, g.target_paise, g.target_date, g.priority, g.account_id,
+                  g.from_spending AS "from_spending: bool",
                   COALESCE((SELECT SUM(amount_paise) FROM goal_contributions c WHERE c.goal_id = g.goal_id), 0) AS "saved!: i64"
            FROM goals g WHERE g.user_id = ? AND g.archived = 0"#,
         user_id
     )
     .fetch_all(db)
     .await?;
+    let (spend_rows, rows): (Vec<_>, Vec<_>) = rows.into_iter().partition(|r| r.from_spending);
+    let set_aside = spend_rows
+        .into_iter()
+        .map(|r| SetAsideOut { goal_id: r.goal_id, name: r.name, target_paise: r.target_paise, target_date: r.target_date })
+        .collect();
     let has_emergency = rows.iter().any(|r| r.kind == "emergency");
     let reserve_ids: Vec<&str> = input.accounts.iter().filter(|a| a.role == Role::Reserve).map(|a| a.id.as_str()).collect();
     let in_reserve: i64 = rows
@@ -122,7 +139,28 @@ pub async fn list(State(state): State<AppState>, Extension((user_id, _)): User) 
         months_covered_tenths: months_covered_tenths(cushion, needs),
         emergency_suggested_paise: (!has_emergency && needs > 0).then(|| needs * EMERGENCY_MONTHS),
         reserve,
+        set_aside,
     }))
+}
+
+/// Goals paid from spending, still to buy, for Safe to Spend's "already planned" line.
+pub async fn set_aside_inputs(db: &sqlx::SqlitePool, user_id: &str) -> Result<Vec<planner::SetAsideIn>, AppError> {
+    let rows = sqlx::query!(
+        r#"SELECT g.name, g.target_paise, g.target_date,
+                  COALESCE((SELECT SUM(amount_paise) FROM goal_contributions c WHERE c.goal_id = g.goal_id), 0) AS "saved!: i64"
+           FROM goals g WHERE g.user_id = ? AND g.archived = 0 AND g.from_spending = 1"#,
+        user_id
+    )
+    .fetch_all(db)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|r| planner::SetAsideIn {
+            label: r.name,
+            amount: (r.target_paise - r.saved).max(0),
+            by: r.target_date.as_deref().and_then(parse_date),
+        })
+        .collect())
 }
 
 #[derive(Deserialize)]
@@ -136,6 +174,9 @@ pub struct GoalPayload {
     pub target_date: Option<String>,
     pub priority: Option<i64>,
     pub account_id: Option<String>,
+    /// Paid from Safe to Spend rather than savings (a "Set aside" from Can I afford it).
+    #[serde(default)]
+    pub from_spending: bool,
 }
 
 #[derive(Serialize)]
@@ -171,7 +212,7 @@ pub async fn create(
     let priority = p.priority.unwrap_or(1);
     let name = p.name.trim().to_string();
     sqlx::query!(
-        "INSERT INTO goals (goal_id, user_id, name, kind, target_paise, target_date, priority, account_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO goals (goal_id, user_id, name, kind, target_paise, target_date, priority, account_id, from_spending) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         goal_id,
         user_id,
         name,
@@ -179,7 +220,8 @@ pub async fn create(
         p.target_paise,
         date,
         priority,
-        p.account_id
+        p.account_id,
+        p.from_spending
     )
     .execute(&state.db)
     .await?;
@@ -295,6 +337,7 @@ mod tests {
             target_date: Some("2027-04-01".into()),
             priority: None,
             account_id: None,
+            from_spending: false,
         }
     }
 

@@ -93,6 +93,7 @@ fn base() -> ProjectionInput {
             ],
             settings: SettingsIn { spending: Some(1_887_500), spending_bps: None, allocation_day: 10, savings_floor: Some(5_000_000), recovery_months: 3 },
             allocation: AllocationState { moved: 0, skipped: 2_662_400 },
+            set_aside: vec![],
             planned_dates: vec![],
             bank_spent: 0,
             partner: PartnerIn::default(),

@@ -24,6 +24,7 @@ const base = {
   unallocated_paise: 0,
   months_covered_tenths: null,
   emergency_suggested_paise: null,
+  set_aside: [],
 };
 
 beforeEach(() => {
@@ -57,5 +58,17 @@ describe("GoalsPanel", () => {
     view();
     await screen.findByText(/things you are saving for/i);
     expect(screen.queryByTestId("reserve-holds")).toBeNull();
+  });
+
+  test("lists things set aside from spending apart from the savings goals", async () => {
+    payload = {
+      ...base,
+      reserve: null,
+      set_aside: [{ goal_id: "g1", name: "Bag", target_paise: 500_000, target_date: null }],
+    };
+    view();
+    expect(await screen.findByText("Set aside from spending")).toBeInTheDocument();
+    expect(screen.getByText("Bag")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Bought" })).toBeInTheDocument();
   });
 });

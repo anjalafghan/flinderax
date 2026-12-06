@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT g.goal_id AS \"goal_id!\", g.name, g.kind, g.target_paise, g.target_date, g.priority, g.account_id,\n                  COALESCE((SELECT SUM(amount_paise) FROM goal_contributions c WHERE c.goal_id = g.goal_id), 0) AS \"saved!: i64\"\n           FROM goals g WHERE g.user_id = ? AND g.archived = 0",
+  "query": "SELECT g.goal_id AS \"goal_id!\", g.name, g.kind, g.target_paise, g.target_date, g.priority, g.account_id,\n                  g.from_spending AS \"from_spending: bool\",\n                  COALESCE((SELECT SUM(amount_paise) FROM goal_contributions c WHERE c.goal_id = g.goal_id), 0) AS \"saved!: i64\"\n           FROM goals g WHERE g.user_id = ? AND g.archived = 0",
   "describe": {
     "columns": [
       {
@@ -81,8 +81,19 @@
         }
       },
       {
-        "name": "saved!: i64",
+        "name": "from_spending: bool",
         "ordinal": 7,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "goals",
+            "name": "from_spending"
+          }
+        }
+      },
+      {
+        "name": "saved!: i64",
+        "ordinal": 8,
         "type_info": "Integer",
         "origin": "Expression"
       }
@@ -98,8 +109,9 @@
       true,
       false,
       true,
+      false,
       false
     ]
   },
-  "hash": "d064c4b67df623ae8fd3bb83083a018e7ebbfa0a94490642e31d812a27850f04"
+  "hash": "86acc13dabdaa2678a1de10803603ed826edea6271ba6553672d2ab6ca15a223"
 }

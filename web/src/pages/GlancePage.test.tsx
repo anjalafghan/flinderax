@@ -44,6 +44,9 @@ const summary = {
     allowance_paise: 2_220_000,
     left_paise: 0,
     overspend_paise: 4_157_767,
+    personal_allowance_paise: 2_220_000,
+    personal_left_paise: 0,
+    dates: null,
   },
   recovery: null,
   next_period: {

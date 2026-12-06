@@ -23,8 +23,8 @@ pub struct Step {
     pub detail: String,
 }
 
-/// The Dates pot this month: the shared budget, your part of it, and what is left after dates
-/// spent and planned.
+/// The Dates part this month: your share of the Dates budget plus the partner's spending money,
+/// what has gone on dates, and what is left. Planned dates are said, not taken off.
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
 pub struct DatesPot {
     pub budget_paise: i64,
@@ -35,16 +35,17 @@ pub struct DatesPot {
     pub left_paise: i64,
 }
 
-pub(super) fn dates_pot(input: &PlanInput, period: &Period) -> Option<DatesPot> {
+pub(super) fn dates_pot(input: &PlanInput) -> Option<DatesPot> {
     let d = input.dates?;
-    let planned: i64 = super::planned_before(input, period.payday1).map(|p| p.amount.max(0)).sum();
+    let (yours, all) = super::dates_allowance(input)?;
+    let planned: i64 = input.planned_dates.iter().filter(|p| p.date >= input.today).map(|p| p.amount.max(0)).sum();
     Some(DatesPot {
-        budget_paise: d.budget,
-        partner_paise: d.partner_covers,
-        your_budget_paise: (d.budget - d.partner_covers).max(0),
+        budget_paise: all,
+        partner_paise: all - yours,
+        your_budget_paise: yours,
         spent_paise: d.spent,
         planned_paise: planned,
-        left_paise: d.budget - d.spent - planned,
+        left_paise: all - d.spent,
     })
 }
 
@@ -156,7 +157,7 @@ pub(super) fn steps(input: &PlanInput, period: &Period, accts: &Accounts, budget
             amount_paise: p.budget_paise,
             status: if p.left_paise >= 0 { "ok" } else { "over" },
             detail: if p.left_paise >= 0 {
-                format!("{} left of {} ({} spent, {} planned)", format_inr(p.left_paise), format_inr(p.budget_paise), format_inr(p.spent_paise), format_inr(p.planned_paise))
+                format!("{} left of {} ({} spent, {} of it planned)", format_inr(p.left_paise), format_inr(p.budget_paise), format_inr(p.spent_paise), format_inr(p.planned_paise))
             } else {
                 format!("{} over {} ({} spent, {} planned)", format_inr(-p.left_paise), format_inr(p.budget_paise), format_inr(p.spent_paise), format_inr(p.planned_paise))
             },
@@ -213,6 +214,7 @@ mod tests {
             cards: vec![],
             settings: SettingsIn { spending: Some(2_220_000), spending_bps: None, allocation_day: 1, savings_floor: None, recovery_months: 3 },
             allocation: AllocationState::default(),
+            set_aside: vec![],
             planned_dates: vec![PlannedDateIn { date: date!(2026 - 12 - 12), label: "Weekend".into(), amount: 700_000 }],
             bank_spent: 0,
             partner: PartnerIn::default(),
@@ -231,25 +233,69 @@ mod tests {
         assert_eq!(by("invest").status, "todo", "the SIP is due on the 10th: {}", by("invest").detail);
         assert_eq!(by("wants").status, "late", "the donation was due on the 1st and was not seen: {}", by("wants").detail);
         assert_eq!(by("dates").status, "ok");
-        assert!(by("dates").detail.starts_with("₹10,370 left of ₹18,000"), "{}", by("dates").detail);
+        assert!(by("dates").detail.starts_with("₹11,370 left of ₹12,000"), "{}", by("dates").detail);
         let pot = s.dates_pot.expect("a dates pot");
-        assert_eq!((pot.your_budget_paise, pot.planned_paise, pot.left_paise), (1_200_000, 700_000, 1_037_000));
+        assert_eq!((pot.your_budget_paise, pot.planned_paise, pot.left_paise), (1_200_000, 700_000, 1_137_000));
+    }
+
+    fn free(s: &Summary) -> i64 {
+        s.breakdown.iter().find(|l| l.label.starts_with("Free in")).expect("a free line").amount_paise
     }
 
     #[test]
-    fn the_unplanned_dates_budget_is_kept_out_of_safe_to_spend() {
-        let with = compute(&input());
+    fn personal_and_dates_are_kept_apart_and_plans_are_only_said() {
         let mut i = input();
-        i.dates = None;
-        let without = compute(&i);
-        // ₹18,000 budget - ₹630 spent - ₹7,000 planned = ₹10,370 kept for dates.
-        assert_eq!(without.safe_to_spend_paise - with.safe_to_spend_paise, 1_037_000);
-        let kept = with.breakdown.iter().find(|l| l.label == "Kept for dates this month").expect("a kept line");
-        assert_eq!(kept.amount_paise, -1_037_000);
-        // A pot already spent past its budget keeps nothing back.
+        i.bank_spent = 163_000; // ₹630 of it on dates
+        let s = compute(&i);
+        let sp = &s.spending;
+        // ₹22,200 allowance less your ₹12,000 share of Dates.
+        assert_eq!(sp.personal_allowance_paise, 1_020_000);
+        // Personal: less the ₹1,000 donation and the ₹1,000 not spent on dates; date spending counts only against Dates.
+        assert_eq!(sp.personal_left_paise, 1_020_000 - 100_000 - 100_000);
+        let d = sp.dates.expect("a dates part");
+        assert_eq!((d.allowance_paise, d.spent_paise, d.left_paise), (1_200_000, 63_000, 1_137_000));
+        assert_eq!(sp.left_paise, sp.personal_left_paise + d.left_paise);
+        assert_eq!(s.safe_to_spend_paise, free(&s).max(0).min(sp.left_paise));
+        // The planned weekend is said, never taken off.
+        assert_eq!(s.planned.total_paise, 700_000);
+        assert_eq!(s.planned.items[0].label, "Weekend");
+        assert!(s.breakdown.iter().all(|l| l.label != "Kept for dates this month" && l.label != "Held back for planned dates"));
+        let mut none = i.clone();
+        none.planned_dates.clear();
+        assert_eq!(compute(&none).safe_to_spend_paise, s.safe_to_spend_paise);
+    }
+
+    #[test]
+    fn the_partners_spending_money_joins_dates_not_personal() {
         let mut i = input();
-        i.dates = Some(DatesIn { budget: 500_000, partner_covers: 0, spent: 600_000 });
-        assert!(compute(&i).breakdown.iter().all(|l| l.label != "Kept for dates this month"));
+        i.partner = PartnerIn { amount: 600_000, to_savings: 200_000 };
+        let s = compute(&i);
+        assert_eq!(s.spending.personal_allowance_paise, 1_020_000);
+        assert_eq!(s.spending.dates.expect("dates").allowance_paise, 1_600_000);
+    }
+
+    #[test]
+    fn dates_going_over_never_eats_personal() {
+        let mut i = input();
+        i.bank_spent = 1_300_000;
+        i.dates = Some(DatesIn { budget: 1_800_000, partner_covers: 600_000, spent: 1_300_000 });
+        let s = compute(&i);
+        let d = s.spending.dates.unwrap();
+        assert_eq!(d.left_paise, -100_000);
+        assert_eq!(s.spending.personal_left_paise, 1_020_000 - 100_000);
+        assert_eq!(s.spending.left_paise, s.spending.personal_left_paise);
+        assert_eq!(s.spending.overspend_paise, 100_000);
+        assert_eq!(s.order.iter().find(|st| st.key == "dates").unwrap().status, "over");
+    }
+
+    #[test]
+    fn a_goal_paid_from_spending_is_listed_as_planned() {
+        let mut i = input();
+        i.set_aside = vec![SetAsideIn { label: "Bag".into(), amount: 500_000, by: None }];
+        let s = compute(&i);
+        assert_eq!(s.planned.total_paise, 1_200_000);
+        assert_eq!(s.planned.items.last().unwrap().kind, "goal", "undated goals come last");
+        assert_eq!(s.safe_to_spend_paise, compute(&input()).safe_to_spend_paise);
     }
 
     #[test]

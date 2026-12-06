@@ -490,6 +490,31 @@ async fn goals_plan_contribute_and_stay_private() {
 }
 
 #[tokio::test]
+async fn a_goal_paid_from_spending_is_said_beside_safe_to_spend_not_taken_off() {
+    let app = test_app().await;
+    let t = new_user(&app, "10.0.0.53", "bagger").await;
+    authed_post(&app, &t, "/api/account/create", json!({"name": "HDFC", "kind": "bank", "balance_paise": 5_000_000, "role": "spending"})).await;
+    authed_post(&app, &t, "/api/plan/income/create", json!({"label": "Salary", "amount_paise": 10_000_000, "day_of_month": 30})).await;
+    let before = authed_get(&app, &t, "/api/dashboard/summary").await;
+
+    let (s, b) = authed_post(&app, &t, "/api/goals/create", json!({"name": "Bag", "target_paise": 500_000, "from_spending": true})).await;
+    assert!(s.is_success(), "{b}");
+    let id = serde_json::from_str::<Value>(&b).unwrap()["goal_id"].as_str().unwrap().to_string();
+
+    let after = authed_get(&app, &t, "/api/dashboard/summary").await;
+    assert_eq!(after["safe_to_spend_paise"], before["safe_to_spend_paise"], "never taken off");
+    assert_eq!(after["planned"]["total_paise"], 500_000);
+    assert_eq!(after["planned"]["items"][0]["kind"], "goal");
+    let g = authed_get(&app, &t, "/api/goals").await;
+    assert_eq!(g["goals"].as_array().unwrap().len(), 0, "it takes no share of savings");
+    assert_eq!(g["set_aside"][0]["name"], "Bag");
+
+    // Bought: put away, and it is no longer planned.
+    authed_post(&app, &t, "/api/goals/archive", json!({"goal_id": id})).await;
+    assert_eq!(authed_get(&app, &t, "/api/dashboard/summary").await["planned"]["total_paise"], 0);
+}
+
+#[tokio::test]
 async fn can_i_afford_it() {
     let app = test_app().await;
     let t = new_user(&app, "10.0.0.61", "buyer").await;

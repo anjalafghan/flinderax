@@ -1,3 +1,5 @@
+import { useId } from "react";
+
 import type { MonthStep } from "@/services/types";
 import { formatINR } from "@/utils/money";
 
@@ -10,12 +12,21 @@ const STATE: Record<MonthStep["status"], { dot: string; label: string }> = {
 };
 
 /** The month in order, so the order is something to check off: save, invest, needs, wants, dates, spend. */
-export function MonthOrder({ steps }: { steps: MonthStep[] }) {
+export function MonthOrder({
+  steps,
+  title = "Your month, in order",
+  numbered = true,
+}: {
+  steps: MonthStep[];
+  title?: string;
+  numbered?: boolean;
+}) {
+  const id = useId();
   if (!steps.length) return null;
   return (
-    <section aria-labelledby="month-order-h">
-      <h2 id="month-order-h" className="section-head">
-        Your month, in order
+    <section aria-labelledby={id}>
+      <h2 id={id} className="section-head">
+        {title}
       </h2>
       <ol className="glass m-0 list-none overflow-hidden rounded-2xl p-0">
         {steps.map((s, i) => (
@@ -23,7 +34,8 @@ export function MonthOrder({ steps }: { steps: MonthStep[] }) {
             <div className="flex items-baseline gap-3 text-[17px] md:text-[15px]">
               <span aria-hidden className={`h-2 w-2 shrink-0 translate-y-[-2px] rounded-full ${STATE[s.status].dot}`} />
               <span className="flex-1">
-                {i + 1}. {s.title}
+                {numbered && `${i + 1}. `}
+                {s.title}
                 <span className="sr-only">: {STATE[s.status].label}</span>
               </span>
               <span className="tabular-nums">{formatINR(s.amount_paise)}</span>

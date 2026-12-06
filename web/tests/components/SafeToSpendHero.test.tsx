@@ -55,6 +55,9 @@ const base: DashboardSummary = {
     allowance_paise: 1_887_500,
     left_paise: 1_875_600,
     overspend_paise: 0,
+    personal_allowance_paise: 1_887_500,
+    personal_left_paise: 1_875_600,
+    dates: null,
   },
   recovery: null,
   next_period: null,
@@ -63,6 +66,7 @@ const base: DashboardSummary = {
   stale: [],
   order: [],
   dates_pot: null,
+  planned: { total_paise: 0, items: [] },
   idle_paise: 0,
 };
 
@@ -184,5 +188,38 @@ describe("SafeToSpendHero", () => {
     expect(screen.getByText("Likely snug")).toBeInTheDocument();
     // The one pulsing control on Today (Magic UI's PulsatingButton); it opens Money.
     expect(screen.getByRole("button", { name: "Update balance" })).toBeInTheDocument();
+  });
+
+  it("splits what is left into Personal and Dates when Dates is shared", () => {
+    renderHero({
+      ...base,
+      spending: {
+        ...base.spending,
+        personal_allowance_paise: 1_420_000,
+        personal_left_paise: 1_100_000,
+        dates: { allowance_paise: 1_600_000, spent_paise: 63_000, left_paise: 1_537_000 },
+      },
+    });
+    expect(screen.getByText("Personal")).toBeInTheDocument();
+    expect(screen.getByText("₹11,000")).toBeInTheDocument();
+    expect(screen.getByText("left of ₹14,200")).toBeInTheDocument();
+    expect(screen.getByText("₹15,370")).toBeInTheDocument();
+    expect(screen.getByText("left of ₹16,000")).toBeInTheDocument();
+  });
+
+  it("says what is already planned without taking it off, and warns when it is more", () => {
+    renderHero({
+      ...base,
+      planned: {
+        total_paise: 1_500_000,
+        items: [
+          { kind: "date", label: "Weekend", amount_paise: 1_000_000, on: "2026-10-12" },
+          { kind: "goal", label: "Bag", amount_paise: 500_000, on: null },
+        ],
+      },
+    });
+    expect(screen.getByText("₹13,017")).toBeInTheDocument();
+    expect(screen.getByText(/of this is already planned: Weekend, Bag\./)).toBeInTheDocument();
+    expect(screen.getByText(/₹1,983 more than is safe to spend now/)).toBeInTheDocument();
   });
 });

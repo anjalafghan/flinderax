@@ -1,4 +1,4 @@
-import { Clock } from "lucide-react";
+import { CalendarHeart, Clock } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 
 import { RollingRupees } from "@/components/ui/rolling";
@@ -11,7 +11,6 @@ import { cn } from "@/utils/cn";
 import { useCountUp } from "@/hooks/useCountUp";
 import { buttonClass } from "@/components/ui/button-class";
 import { Ring } from "@/components/ui/ring";
-import { LightRays } from "@/components/ui/light-rays";
 import { PulsatingButton } from "@/components/ui/pulsating-button";
 
 /** Rupees that roll into place once; reads exactly like formatINR (with the prefix, if any). */
@@ -109,12 +108,85 @@ const RING: Record<Status, string> = {
   red: "hsl(var(--warn))",
 };
 
-/** The light falling on the number takes the pace's colour, softly. */
-const RAYS: Record<Status, string> = {
-  green: "hsl(var(--tint) / 0.6)",
-  yellow: "hsl(var(--wheat) / 0.5)",
-  red: "hsl(var(--warn) / 0.4)",
-};
+/** The working's labels, cut to a word or two for the short version beside the number. */
+function shortLabel(label: string): string {
+  if (label.endsWith(" balance")) return `In ${label.slice(0, -" balance".length)}`;
+  if (label.startsWith("Fixed payments")) return "Bills before payday";
+  if (label.startsWith("Card bills")) return "Card bills";
+  if (label.startsWith("Savings top-up")) return "Savings to move";
+  if (label.startsWith("Held back to fit")) return "Over the allowance";
+  return label;
+}
+
+/** The working in a few lines: the balance, then each amount taken off it. Totals stay on /working. */
+function WorkingBrief({ lines }: { lines: DashboardSummary["breakdown"] }) {
+  const shown = lines.filter((l) => !l.total && l.amount_paise !== 0);
+  if (!shown.length) return null;
+  return (
+    <dl className="m-0 grid w-full grid-cols-[1fr_auto] gap-x-4 gap-y-0.5 text-[13px] text-muted-foreground sm:w-60">
+      {shown.map((l, i) => (
+        <div key={l.label} className="contents">
+          <dt className="truncate">{shortLabel(l.label)}</dt>
+          <dd className="m-0 text-right tabular-nums text-foreground/80">
+            {i > 0 && l.amount_paise < 0 ? "− " : ""}
+            {formatWholeINR(Math.abs(l.amount_paise))}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+/** What is left of each part, kept apart: personal spending and the Dates money. */
+function Parts({ spending }: { spending: DashboardSummary["spending"] }) {
+  const d = spending.dates;
+  if (!d) return null;
+  const parts = [
+    { name: "Personal", left: spending.personal_left_paise, of: spending.personal_allowance_paise },
+    { name: "Dates", left: d.left_paise, of: d.allowance_paise },
+  ];
+  return (
+    <dl className="m-0 grid max-w-sm grid-cols-2 gap-4">
+      {parts.map((p) => (
+        <div key={p.name} className="flex flex-col gap-1">
+          <dt className="text-[13px] text-muted-foreground">{p.name}</dt>
+          <dd className="m-0 flex flex-col gap-1.5">
+            <span className={cn("font-rounded text-[22px] leading-none tabular-nums", p.left < 0 && "text-warn")}>
+              {p.left < 0 ? `${rupees(-p.left)} over` : rupees(p.left)}
+            </span>
+            <span className="h-1 overflow-hidden rounded-full bg-fill" aria-hidden>
+              <span
+                className="block h-full rounded-full bg-foreground/60"
+                style={{ width: `${p.of > 0 ? Math.min(100, (Math.max(0, p.left) / p.of) * 100) : 0}%` }}
+              />
+            </span>
+            <span className="text-[13px] text-muted-foreground">left of {rupees(p.of)}</span>
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+/** Planned dates and set-aside goals: already spoken for, said beside the number, never taken off. */
+function PlannedNote({ planned, safe }: { planned: DashboardSummary["planned"]; safe: number }) {
+  if (!planned || planned.total_paise <= 0) return null;
+  const names = planned.items.map((i) => i.label);
+  const shown = names.length > 3 ? `${names.slice(0, 3).join(", ")} and ${names.length - 3} more` : names.join(", ");
+  const over = planned.total_paise - safe;
+  return (
+    <div className="flex items-start gap-3 rounded-xl bg-raised px-4 py-3">
+      <CalendarHeart className="mt-0.5 h-[18px] w-[18px] shrink-0 text-muted-foreground" strokeWidth={1.8} aria-hidden />
+      <p className="m-0 text-[15px] text-muted-foreground md:text-[13px]">
+        <span className="font-semibold text-foreground">{formatWholeINR(planned.total_paise)}</span> of this is
+        already planned: {shown}.
+        {over > 0 && (
+          <span className="text-warn"> That’s {formatWholeINR(over)} more than is safe to spend now.</span>
+        )}
+      </p>
+    </div>
+  );
+}
 
 /** The one number: what is safe to spend from now until the next payday. */
 export function SafeToSpendHero({ summary }: { summary: DashboardSummary }) {
@@ -168,24 +240,19 @@ export function SafeToSpendHero({ summary }: { summary: DashboardSummary }) {
     <section
       aria-labelledby="safe-title"
       data-status={summary.status}
-      className="glass relative isolate flex flex-col gap-6 overflow-hidden rounded-2xl p-5 sm:p-7"
+      className="glass relative flex flex-col gap-6 overflow-hidden rounded-2xl p-5 sm:p-7"
     >
-      {/* Magic UI's rays blend with "screen", which vanishes on a light card; normal blending shows in both themes. */}
-      <LightRays
-        color={RAYS[summary.status]}
-        count={freshness === "fresh" ? 7 : 4}
-        length="120%"
-        blur={32}
-        className="-z-10 [&_*]:mix-blend-normal"
-      />
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <h2 id="safe-title" className="headline m-0">
           Safe to spend until {until}
         </h2>
-        <span className="tone-quiet inline-flex min-h-7 items-center gap-1.5 rounded-full px-3 text-[13px] font-medium">
-          <span aria-hidden className="h-1.5 w-1.5 rounded-full" style={{ background: RING[summary.status] }} />
-          {pillLabel}
-        </span>
+        <div className="flex w-full flex-col gap-3 sm:w-auto sm:items-end">
+          <span className="tone-quiet inline-flex min-h-7 items-center gap-1.5 self-start rounded-full px-3 text-[13px] font-medium sm:self-end">
+            <span aria-hidden className="h-1.5 w-1.5 rounded-full" style={{ background: RING[summary.status] }} />
+            {pillLabel}
+          </span>
+          <WorkingBrief lines={summary.breakdown} />
+        </div>
       </div>
 
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:gap-8">
@@ -246,8 +313,11 @@ export function SafeToSpendHero({ summary }: { summary: DashboardSummary }) {
               month’s spending allowance.
             </p>
           )}
+          <Parts spending={summary.spending} />
         </div>
       </div>
+
+      <PlannedNote planned={summary.planned} safe={summary.safe_to_spend_paise} />
 
       <PeriodStrip start={summary.period_start} until={summary.until} today={today} />
 

@@ -1,5 +1,6 @@
 // Magic UI Bento Grid, from the shadcn registry (@magicui/bento-grid). Changed: lucide's arrow for
-// the radix icon, and the call to action is a router Link styled as a link button (our Button has no asChild).
+// the radix icon, the call to action is a router Link styled as a link button (our Button has no asChild),
+// and the dark card is flat with a hairline border: no white inset glow.
 import { type ComponentPropsWithoutRef, type ReactNode } from "react"
 import { ArrowRight as ArrowRightIcon } from "lucide-react"
 import { Link } from "react-router-dom"
@@ -53,7 +54,7 @@ const BentoCard = ({
       // light styles
       "bg-background [box-shadow:0_0_0_1px_rgba(0,0,0,.03),0_2px_4px_rgba(0,0,0,.05),0_12px_24px_rgba(0,0,0,.05)]",
       // dark styles
-      "dark:bg-background transform-gpu dark:[box-shadow:0_-20px_80px_-20px_#ffffff1f_inset] dark:[border:1px_solid_rgba(255,255,255,.1)]",
+      "dark:bg-background transform-gpu dark:shadow-none dark:[border:1px_solid_rgba(255,255,255,.08)]",
       className
     )}
     {...props}
