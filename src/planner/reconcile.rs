@@ -71,13 +71,24 @@ pub struct AdjustIn {
     pub kind: AdjustKind,
 }
 
+/// Days an imported statement (whose balances chained) lists every row of, for one account.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CoveredIn {
+    pub account_id: String,
+    pub first: Date,
+    pub last: Date,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReconcileIn {
     pub today: Date,
     pub accounts: Vec<AccountIn>,
     pub snapshots: Vec<SnapshotIn>,
     pub txns: Vec<TxnIn>,
+    /// Only balance changes no transaction row stands for: the caller leaves out moves joy made
+    /// from bank rows and any leg already linked to a row.
     pub adjustments: Vec<AdjustIn>,
+    pub covered: Vec<CoveredIn>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -127,8 +138,12 @@ fn keep_snapshots(account_id: &str, all: &[SnapshotIn]) -> Vec<SnapshotIn> {
 }
 
 /// Adjustments no real row already covers. Same rule as autopost's `already_seen`, but a row may
-/// cover only one adjustment.
-fn counted_adjustments(account_id: &str, adjs: &[AdjustIn], txns: &[&TxnIn]) -> Vec<(Date, i64)> {
+/// cover only one adjustment. One left unmatched on a day a statement lists in full did not happen
+/// on this account (a bill paid elsewhere, a tap split differently from the real transfer), so it
+/// is dropped rather than reported as money joy missed.
+fn counted_adjustments(account_id: &str, adjs: &[AdjustIn], txns: &[&TxnIn], covered: &[CoveredIn]) -> Vec<(Date, i64)> {
+    let in_statement =
+        |d: Date| covered.iter().any(|c| c.account_id == account_id && c.first <= d && d <= c.last);
     let mut mine: Vec<&AdjustIn> = adjs.iter().filter(|a| a.account_id == account_id).collect();
     mine.sort_by_key(|a| (a.on, a.amount_paise));
     let mut used = vec![false; txns.len()];
@@ -148,6 +163,7 @@ fn counted_adjustments(account_id: &str, adjs: &[AdjustIn], txns: &[&TxnIn]) -> 
             .map(|(i, _)| i);
         match hit {
             Some(i) => used[i] = true,
+            None if in_statement(a.on) => {}
             None => out.push((a.on, a.amount_paise)),
         }
     }
@@ -172,7 +188,7 @@ pub fn reconcile(input: &ReconcileIn) -> Report {
         let snaps = keep_snapshots(id, &input.snapshots);
         let own_txns: Vec<&TxnIn> = input.txns.iter().filter(|t| t.account_id.as_deref() == Some(id)).collect();
         let mut flows: Vec<(Date, i64)> = own_txns.iter().map(|t| (t.on, t.amount_paise)).collect();
-        flows.extend(counted_adjustments(id, &input.adjustments, &own_txns));
+        flows.extend(counted_adjustments(id, &input.adjustments, &own_txns, &input.covered));
 
         let mut windows: Vec<Option<Gap>> = Vec::new();
         for w in snaps.windows(2) {
@@ -282,6 +298,7 @@ mod tests {
             snapshots: snaps,
             txns,
             adjustments: vec![],
+            covered: vec![],
         };
         reconcile(&input).accounts.remove(0)
     }
@@ -321,5 +338,31 @@ mod tests {
             vec![],
         );
         assert!(headline(&r).unwrap().contains("₹500.50 came in that joy didn't see"));
+    }
+
+    /// A Kotak statement (24 Nov to 5 Dec) shows no ₹3,600 bill and no ₹119 card-money tap; the
+    /// auto-post and the tap stay unmatched. With the statement's days covered they are not gaps.
+    #[test]
+    fn statement_days_drop_adjustments_that_did_not_happen() {
+        let a = |d: Date, amt: i64, kind| AdjustIn { account_id: "a".into(), on: d, amount_paise: amt, kind };
+        let mut input = ReconcileIn {
+            today: date!(2026 - 12 - 06),
+            accounts: vec![acct("a")],
+            snapshots: vec![snap(date!(2026 - 11 - 23), 2_609, SnapSource::Statement), snap(date!(2026 - 12 - 05), 5_478_409, SnapSource::Statement)],
+            txns: vec![txn(date!(2026 - 11 - 24), -2_200), txn(date!(2026 - 12 - 05), 2_778_000), txn(date!(2026 - 12 - 05), 2_700_000)],
+            adjustments: vec![
+                a(date!(2026 - 12 - 01), -360_000, AdjustKind::AutoPost),
+                a(date!(2026 - 12 - 05), 2_765_900, AdjustKind::Move),
+                a(date!(2026 - 12 - 05), 11_900, AdjustKind::Move),
+            ],
+            covered: vec![],
+        };
+        let before = reconcile(&input).accounts.remove(0);
+        assert_eq!(before.gaps[0].gap_paise, 348_100);
+        input.covered = vec![CoveredIn { account_id: "a".into(), first: date!(2026 - 11 - 24), last: date!(2026 - 12 - 05) }];
+        assert_eq!(reconcile(&input).accounts.remove(0).status, "reconciled");
+        // Another account's statement covers nothing here.
+        input.covered[0].account_id = "b".into();
+        assert_eq!(reconcile(&input).accounts.remove(0).status, "gap");
     }
 }

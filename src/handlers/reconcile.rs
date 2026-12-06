@@ -9,7 +9,7 @@ use crate::{
     handlers::common::{today_local, utc_offset_minutes, AppError},
     models::AppState,
     planner::reconcile::{
-        self, AccountIn, AdjustIn, AdjustKind, ReconcileIn, Report, SnapSource, SnapshotIn, TxnIn,
+        self, AccountIn, AdjustIn, AdjustKind, CoveredIn, ReconcileIn, Report, SnapSource, SnapshotIn, TxnIn,
     },
 };
 
@@ -102,11 +102,14 @@ pub async fn load_report(db: &SqlitePool, user_id: &str, today: Date) -> Result<
         }
     }
 
-    // `created_at` is UTC; the bank's day is local.
+    // `created_at` is UTC; the bank's day is local. Moves joy made from bank rows never change a
+    // balance (the rows do), and a tap leg linked to a row is that row: only the rest count.
     let offset = format!("{:+} minutes", utc_offset_minutes());
     let moves: Vec<(Option<String>, Option<String>, i64, String)> = sqlx::query_as(
-        "SELECT from_account_id, to_account_id, amount_paise, date(created_at, ?) FROM moves
-         WHERE user_id = ? AND mode = 'moved' AND date(created_at, ?) >= ?",
+        "SELECT CASE WHEN from_txn_id IS NULL THEN from_account_id END,
+                CASE WHEN to_txn_id IS NULL THEN to_account_id END,
+                amount_paise, date(created_at, ?) FROM moves
+         WHERE user_id = ? AND mode = 'moved' AND source = 'tap' AND date(created_at, ?) >= ?",
     )
     .bind(&offset)
     .bind(user_id)
@@ -124,5 +127,18 @@ pub async fn load_report(db: &SqlitePool, user_id: &str, today: Date) -> Result<
         }
     }
 
-    Ok(reconcile::reconcile(&ReconcileIn { today, accounts, snapshots, txns, adjustments }))
+    let spans: Vec<(String, Option<String>, Option<String>)> = sqlx::query_as(
+        "SELECT account_id, first_date, last_date FROM statement_imports
+         WHERE user_id = ? AND chain_ok = 1 AND account_id IS NOT NULL AND last_date >= ?",
+    )
+    .bind(user_id)
+    .bind(&from)
+    .fetch_all(db)
+    .await?;
+    let covered: Vec<CoveredIn> = spans
+        .into_iter()
+        .filter_map(|(account_id, first, last)| Some(CoveredIn { account_id, first: parse_day(&first?)?, last: parse_day(&last?)? }))
+        .collect();
+
+    Ok(reconcile::reconcile(&ReconcileIn { today, accounts, snapshots, txns, adjustments, covered }))
 }

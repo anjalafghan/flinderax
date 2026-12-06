@@ -37,7 +37,7 @@ fn adj(id: &str, d: Date, amt: i64, kind: AdjustKind) -> AdjustIn {
 }
 
 fn input(accounts: Vec<AccountIn>, snapshots: Vec<SnapshotIn>, txns: Vec<TxnIn>, adjustments: Vec<AdjustIn>) -> ReconcileIn {
-    ReconcileIn { today: TODAY, accounts, snapshots, txns, adjustments }
+    ReconcileIn { today: TODAY, accounts, snapshots, txns, adjustments, covered: vec![] }
 }
 
 fn snapshot() -> String {

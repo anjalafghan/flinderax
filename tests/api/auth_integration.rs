@@ -2001,6 +2001,26 @@ async fn a_balance_that_does_not_add_up_shows_as_a_gap_until_the_money_is_record
         .bind(mid.to_string()).bind(&account_id).execute(&db).await.unwrap();
     let r = find(&authed_get(&app, &t, "/api/ingest/reconcile").await);
     assert_eq!(r["status"], "reconciled", "{r}");
+
+    // A move joy made from bank rows never changes a balance (the rows do), and a tap leg linked to
+    // a row is that row: neither is money joy missed. An unlinked tap still is.
+    let add_move = |id: &'static str, source: &'static str, from_txn: Option<&'static str>, amount: i64| {
+        let (db, account_id, on) = (db.clone(), account_id.clone(), format!("{mid} 06:00:00"));
+        async move {
+            sqlx::query("INSERT INTO moves (move_id, user_id, kind, move_key, amount_paise, mode, from_account_id, source, from_txn_id, created_at)
+                         SELECT ?, user_id, 'allocation', 'k', ?, 'moved', ?, ?, ?, ? FROM users WHERE user_name = 'reconciler'")
+                .bind(id).bind(amount).bind(&account_id).bind(source).bind(from_txn).bind(&on).execute(&db).await.unwrap();
+        }
+    };
+    add_move("bankmove", "bank", None, 300_000).await;
+    add_move("linkedtap", "tap", Some("missing1"), 300_000).await;
+    let r = find(&authed_get(&app, &t, "/api/ingest/reconcile").await);
+    assert_eq!(r["status"], "reconciled", "{r}");
+    add_move("looseTap", "tap", None, 300_000).await;
+    let r = find(&authed_get(&app, &t, "/api/ingest/reconcile").await);
+    assert_eq!(r["status"], "gap", "{r}");
+    sqlx::query("DELETE FROM moves WHERE move_id = 'looseTap'").execute(&db).await.unwrap();
+
     let dash = authed_get(&app, &t, "/api/dashboard/summary").await;
     assert!(!dash["actions"].as_array().unwrap().iter().any(|x| x["text"].as_str().unwrap_or("").contains("Gapbank")), "{dash}");
 }
