@@ -57,6 +57,17 @@ pub struct TxnRow {
     pub created_at: String,
     /// The category was set by hand, so automatic re-checks leave it alone.
     pub category_locked: bool,
+    /// The person's own UPI note ("CAB RIDE TO METRO"), read from the statement narration. Never the
+    /// narration itself (it carries the payee's VPA).
+    pub note: Option<String>,
+}
+
+impl TxnRow {
+    /// Turns the raw narration selected into `note` into just the person's remark.
+    fn with_note(mut self) -> Self {
+        self.note = self.note.as_deref().and_then(|raw| crate::narration::parse(raw).remark);
+        self
+    }
 }
 
 #[derive(Serialize)]
@@ -117,7 +128,8 @@ async fn load_txn(db: &sqlx::SqlitePool, user_id: &str, txn_id: &str) -> Result<
         TxnRow,
         r#"SELECT t.txn_id AS "txn_id!", t.occurred_on, t.direction, t.amount_paise, t.merchant, t.category,
                   t.card_id, t.account_id, COALESCE(c.card_name, a.name) AS "source_name?: String", t.last4, t.source,
-                  t.created_at AS "created_at!: String", t.category_locked AS "category_locked: bool"
+                  t.created_at AS "created_at!: String", t.category_locked AS "category_locked: bool",
+                  t.raw_text AS note
            FROM transactions t
            LEFT JOIN cards c ON c.card_id = t.card_id
            LEFT JOIN accounts a ON a.account_id = t.account_id
@@ -126,7 +138,8 @@ async fn load_txn(db: &sqlx::SqlitePool, user_id: &str, txn_id: &str) -> Result<
         txn_id
     )
     .fetch_optional(db)
-    .await?)
+    .await?
+    .map(TxnRow::with_note))
 }
 
 async fn load_rules(db: &sqlx::SqlitePool, user_id: &str) -> Result<Vec<(String, String)>, AppError> {
@@ -528,7 +541,8 @@ pub async fn list(
             TxnRow,
             r#"SELECT t.txn_id AS "txn_id!", t.occurred_on, t.direction, t.amount_paise, t.merchant, t.category,
                       t.card_id, t.account_id, COALESCE(c.card_name, a.name) AS "source_name?: String", t.last4, t.source,
-                      t.created_at AS "created_at!: String", t.category_locked AS "category_locked: bool"
+                      t.created_at AS "created_at!: String", t.category_locked AS "category_locked: bool",
+                      t.raw_text AS note
                FROM transactions t
                LEFT JOIN cards c ON c.card_id = t.card_id
                LEFT JOIN accounts a ON a.account_id = t.account_id
@@ -539,7 +553,10 @@ pub async fn list(
             to
         )
         .fetch_all(&state.db)
-        .await?,
+        .await?
+        .into_iter()
+        .map(TxnRow::with_note)
+        .collect(),
     ))
 }
 
@@ -852,7 +869,7 @@ pub async fn unlock(State(state): State<AppState>, Extension((user_id, _)): User
             let names = load_holder_names(db, &user_id).await?;
             let owner = crate::narration::Owner { holder_names: &names };
             let parts = crate::narration::parse(raw);
-            match statement_structure(raw, credit, on_card, &parts, &owner) {
+            match statement_structure(raw, credit, on_card, &parts, &owner).or_else(|| parts.remark.as_deref().and_then(crate::narration::remark_category).filter(|_| !credit)) {
                 Some(c) => c.to_string(),
                 None => categorize(parts.payee.as_deref(), dir, false, &rules),
             }
@@ -995,7 +1012,7 @@ async fn recategorize_rows(db: &sqlx::SqlitePool, user_id: &str) -> Result<usize
         let parts = crate::narration::parse(&raw);
         let credit = direction == Direction::Credit.as_str();
         let dir = if credit { Direction::Credit } else { Direction::Debit };
-        let category = match statement_structure(&raw, credit, on_card, &parts, &owner) {
+        let category = match statement_structure(&raw, credit, on_card, &parts, &owner).or_else(|| parts.remark.as_deref().and_then(crate::narration::remark_category).filter(|_| !credit)) {
             Some(c) => c.to_string(),
             None => categorize(parts.payee.as_deref(), dir, false, &rules),
         };

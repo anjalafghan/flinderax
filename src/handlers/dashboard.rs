@@ -142,25 +142,24 @@ pub async fn load_input(db: &sqlx::SqlitePool, user_id: &str, today: Date) -> Re
 /// lines that pay a fixed payment of that account on its date (see `planner::spend`), plus the ids of
 /// the fixed payments seen paid in the window.
 pub(crate) async fn bank_spend_and_paid(db: &sqlx::SqlitePool, user_id: &str, start: Date, today: Date, commitments: &[CommitmentIn]) -> Result<(i64, Vec<String>), AppError> {
-    let not_spending = planner::spend::outside_allowance_sql();
-    let sql = format!(
-        "SELECT t.occurred_on, t.direction = 'debit', t.amount_paise, t.account_id
+    // Every debit, whatever its category: a bill tagged "bills" still marks its fixed payment paid.
+    // Which ones count as spending is decided in `planner::spend`.
+    let rows: Vec<(String, bool, i64, String, String)> = sqlx::query_as(
+        "SELECT t.occurred_on, t.direction = 'debit', t.amount_paise, t.account_id, t.category
            FROM transactions t JOIN accounts a ON a.account_id = t.account_id
           WHERE t.user_id = ? AND a.role = 'spending' AND t.occurred_on >= ? AND t.occurred_on <= ?
-            AND ((t.direction = 'debit' AND t.category NOT IN ({not_spending}))
-                 OR (t.direction = 'credit' AND t.category = 'refund'))"
-    );
-    let rows: Vec<(String, bool, i64, String)> = sqlx::query_as(sqlx::AssertSqlSafe(sql))
-        .bind(user_id)
-        .bind(start.to_string())
-        .bind(today.to_string())
-        .fetch_all(db)
-        .await?;
+            AND (t.direction = 'debit' OR t.category = 'refund')",
+    )
+    .bind(user_id)
+    .bind(start.to_string())
+    .bind(today.to_string())
+    .fetch_all(db)
+    .await?;
     let spend_accounts: Vec<String> =
         sqlx::query_scalar("SELECT account_id FROM accounts WHERE user_id = ? AND role = 'spending'").bind(user_id).fetch_all(db).await?;
     let rows: Vec<planner::spend::BankRow> = rows
         .into_iter()
-        .filter_map(|(on, debit, amount, account_id)| Some(planner::spend::BankRow { on: parse_db_date(&on)?, amount, debit, account_id }))
+        .filter_map(|(on, debit, amount, account_id, category)| Some(planner::spend::BankRow { on: parse_db_date(&on)?, amount, debit, account_id, category }))
         .collect();
     Ok(planner::spend::spend_and_paid(&rows, commitments, &spend_accounts, start, today))
 }
