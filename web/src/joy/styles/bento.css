@@ -1,0 +1,136 @@
+/* The 7 Dec 2026 look for Dates (docs/design.md), loaded last so it wins over the older paper styles.
+   Dates stays the playful place: Chewy and Sniglet, blush for the draw. Its chrome now matches the app:
+   bordered cards with an 18px radius, outlined pill buttons, no tape, no tilt, no green in the jar. */
+.joy {
+  .btn {
+    font: 800 15px/1 var(--font-hand);
+    letter-spacing: 0;
+    color: hsl(var(--foreground));
+    background: hsl(var(--card));
+    border: 1px solid hsl(var(--separator));
+  }
+  .btn:hover {
+    border-color: hsl(var(--foreground));
+  }
+  .btn-stamp,
+  .btn-stamp:hover {
+    background: hsl(var(--blush));
+    border-color: transparent;
+    color: hsl(0 0% 4%);
+  }
+  .btn-quiet {
+    border-color: transparent;
+    background: transparent;
+  }
+
+  /* Notes from the shelf: plain bordered cards in one column beside the jar. */
+  .shelf-notes {
+    gap: 12px;
+    margin-top: 24px;
+    padding-top: 0;
+    border-top: 0;
+  }
+  .shelf-notes .keepsake,
+  .shelf-notes .keepsake + .keepsake {
+    width: 100%;
+    padding: 18px 20px;
+    gap: 4px;
+    background: hsl(var(--card));
+    border: 1px solid hsl(var(--separator));
+    border-radius: 18px;
+    transform: none;
+    transition: border-color var(--t-small) var(--ease-out);
+  }
+  .shelf-notes .keepsake::before,
+  .shelf-notes .keepsake::after {
+    display: none;
+  }
+  .shelf-notes .keepsake:hover {
+    transform: none;
+    border-color: hsl(var(--foreground));
+  }
+  .shelf-notes .keepsake-k {
+    font: 600 12px/16px var(--font-ui);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: hsl(var(--muted-foreground));
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .shelf-notes .keepsake-k::before {
+    content: "";
+    width: 6px;
+    height: 6px;
+    border-radius: 99px;
+    background: hsl(var(--blush));
+  }
+  .shelf-notes .keepsake-t {
+    font: 400 22px/1.15 var(--font-display);
+    text-decoration: none;
+  }
+  .shelf-notes .keepsake-d {
+    font: 400 13px/18px var(--font-ui);
+    color: hsl(var(--muted-foreground));
+  }
+  .shelf-notes .budget-line {
+    padding: 18px 20px;
+    gap: 10px;
+    background: hsl(var(--card));
+    border: 1px solid hsl(var(--separator));
+    border-radius: 18px;
+    font: 400 13px/18px var(--font-ui);
+  }
+  .shelf-notes .budget-line strong {
+    font: 400 22px/1 var(--font-display);
+    letter-spacing: 0.01em;
+  }
+
+  /* The month's dates budget: blush on the raised track, red only when over. */
+  .budget-bar {
+    height: 6px;
+    background: hsl(var(--raised));
+  }
+  .budget-bar::after {
+    background: hsl(var(--blush));
+  }
+  .budget-line.is-over .budget-bar::after {
+    background: hsl(var(--accent-red));
+  }
+  .budget-line.is-over strong {
+    color: hsl(var(--accent-red));
+  }
+
+  /* The empty jar's note, and the next plan: bordered cards too. */
+  .jar-page .empty-note,
+  .jar-page .next-plan {
+    background: hsl(var(--card));
+    border: 1px solid hsl(var(--separator));
+    border-radius: 18px;
+    box-shadow: none;
+    transform: none;
+  }
+  .jar-page .empty-note::before {
+    display: none;
+  }
+
+  /* Whose turn it is, and anything that used the old brand ink, reads in the text colour. */
+  .shelf-notes .keepsake-k,
+  .turn.is-mine {
+    color: hsl(var(--muted-foreground));
+  }
+  .turn.is-mine {
+    color: hsl(var(--foreground));
+  }
+}
+@keyframes draw-breathe {
+  0%,
+  100% {
+    box-shadow: 0 6px 18px -8px hsl(var(--blush) / 0.7);
+  }
+  50% {
+    box-shadow:
+      0 10px 30px -6px hsl(var(--blush) / 0.85),
+      0 0 0 6px hsl(var(--blush) / 0.16);
+  }
+}

@@ -57,10 +57,10 @@ export function ChipGroup<T extends string>({
               }
             }}
             className={cn(
-              "inline-flex min-h-9 items-center rounded-full px-4 text-[15px] capitalize transition-colors max-md:min-h-11",
+              "inline-flex min-h-8 items-center rounded-full border px-3.5 text-[12px] font-semibold capitalize transition-colors max-md:min-h-10",
               on
-                ? "bg-foreground font-semibold text-background"
-                : "bg-fill text-foreground hover:bg-fill/70",
+                ? "border-primary bg-primary text-primary-foreground"
+                : "border-separator bg-card text-muted-foreground hover:border-foreground hover:text-foreground",
             )}
           >
             {o.label}

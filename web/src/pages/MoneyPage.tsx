@@ -18,14 +18,18 @@ export default function MoneyPage() {
       <Header />
       <PageMain className="page stack">
         <div>
-          <h1 className="page-title">Money</h1>
-          <p className="page-sub">
-            How the household is doing, from your statements and balances.
+          <p className="eyebrow m-0 flex items-center gap-2">
+            <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-accent-red" />
+            Money · Overview
           </p>
+          <h1 className="page-title mt-2">How the household is doing</h1>
+          <p className="page-sub">From your statements and balances.</p>
         </div>
         <MoneyBento />
-        <MonthOrder steps={saved} title="Saved this pay period" numbered={false} />
-        {history && <NetWorthPanel months={history.months} />}
+        <div className="grid items-stretch gap-6 lg:grid-cols-2 [&>*:only-child]:lg:col-span-2">
+          {saved.length > 0 && <MonthOrder steps={saved} title="Saved this pay period" numbered={false} />}
+          {history && <NetWorthPanel months={history.months} />}
+        </div>
         <AnalyticsPanel />
         <InsightsPanel />
       </PageMain>

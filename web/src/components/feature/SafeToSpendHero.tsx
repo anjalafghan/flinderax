@@ -12,6 +12,11 @@ import { useCountUp } from "@/hooks/useCountUp";
 import { buttonClass } from "@/components/ui/button-class";
 import { Ring } from "@/components/ui/ring";
 import { PulsatingButton } from "@/components/ui/pulsating-button";
+import { AnimatedShinyText } from "@/components/ui/animated-shiny-text";
+import { BorderBeam } from "@/components/ui/border-beam";
+import { FlickeringGrid } from "@/components/ui/flickering-grid";
+import { Bar, PillLink } from "@/components/ui/panel";
+import { useThemeColor } from "@/hooks/useThemeColor";
 
 /** Rupees that roll into place once; reads exactly like formatINR (with the prefix, if any). */
 export function MoneyCounter({
@@ -64,37 +69,29 @@ function isoMinusDays(iso: string, days: number): string {
   return localIsoDate(t);
 }
 
-/** The pay period as a row of days: gone ones filled, today in the tint, the rest still to come. */
+/** The pay period as one bar: gone days filled, today marked, with the dates under it. */
 function PeriodStrip({ start, until, today }: { start: string; until: string; today: string }) {
   const total = Math.max(1, Math.min(62, daysBetween(start, until)));
   const elapsed = Math.max(0, Math.min(total - 1, daysBetween(start, today)));
+  const pct = ((elapsed + 1) / total) * 100;
   return (
     <div className="flex flex-col gap-2">
-      {/* Phones: one bar. Wider screens: a dot for every day. */}
-      <div role="img" aria-label={`Day ${elapsed + 1} of ${total} in this pay period`}>
-      <div className="h-1.5 overflow-hidden rounded-full bg-fill sm:hidden">
-        <div className="h-full rounded-full bg-tint" style={{ width: `${((elapsed + 1) / total) * 100}%` }} />
-      </div>
-      <div
-        className="hidden gap-[3px] sm:grid"
-        style={{ gridTemplateColumns: `repeat(${total}, minmax(0, 1fr))` }}
-      >
-        {Array.from({ length: total }, (_, i) => (
-          <span
-            key={i}
-            className={cn(
-              "h-1.5 rounded-full",
-              i < elapsed && "bg-foreground/25",
-              i === elapsed && "bg-tint",
-              i > elapsed && "bg-fill",
-            )}
+      <div role="img" aria-label={`Day ${elapsed + 1} of ${total} in this pay period`} className="relative">
+        <div className="h-1.5 overflow-hidden rounded-full bg-raised">
+          <div
+            className="h-full rounded-full bg-foreground transition-[width] duration-1000 ease-out"
+            style={{ width: `${pct}%` }}
           />
-        ))}
+        </div>
+        <span
+          aria-hidden
+          className="absolute top-1/2 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-card bg-accent-blue"
+          style={{ left: `${pct}%` }}
+        />
       </div>
-      </div>
-      <div className="flex justify-between text-[13px] text-muted-foreground">
+      <div className="flex justify-between font-mono text-[11px] uppercase tracking-[0.06em] text-muted-foreground">
         <span>{formatDay(start)}</span>
-        <span className="hidden font-medium text-tint sm:inline">Today, {formatDay(today)}</span>
+        <span className="hidden text-foreground sm:inline">Today, {formatDay(today)}</span>
         <span>{formatDay(until)}</span>
       </div>
     </div>
@@ -103,9 +100,16 @@ function PeriodStrip({ start, until, today }: { start: string; until: string; to
 
 /** The ring's colour follows the pay period's pace, never alarm red. */
 const RING: Record<Status, string> = {
-  green: "hsl(var(--tint))",
-  yellow: "hsl(var(--wheat))",
-  red: "hsl(var(--warn))",
+  green: "hsl(var(--accent-blue))",
+  yellow: "hsl(var(--accent-amber))",
+  red: "hsl(var(--accent-amber))",
+};
+
+/** The status dot beside the pill: emerald on pace, amber snug, red over. */
+const DOT: Record<Status, string> = {
+  green: "bg-accent-emerald",
+  yellow: "bg-accent-amber",
+  red: "bg-accent-red",
 };
 
 /** The working's labels, cut to a word or two for the short version beside the number. */
@@ -123,11 +127,11 @@ function WorkingBrief({ lines }: { lines: DashboardSummary["breakdown"] }) {
   const shown = lines.filter((l) => !l.total && l.amount_paise !== 0);
   if (!shown.length) return null;
   return (
-    <dl className="m-0 grid w-full grid-cols-[1fr_auto] gap-x-4 gap-y-0.5 text-[13px] text-muted-foreground sm:w-60">
+    <dl className="m-0 grid w-full grid-cols-[1fr_auto] gap-x-6 gap-y-2 rounded-xl border border-separator bg-raised/60 p-4 text-[13px] text-muted-foreground backdrop-blur-sm">
       {shown.map((l, i) => (
         <div key={l.label} className="contents">
           <dt className="truncate">{shortLabel(l.label)}</dt>
-          <dd className="m-0 text-right tabular-nums text-foreground/80">
+          <dd className="m-0 text-right font-mono text-[13px] font-semibold tabular-nums text-foreground">
             {i > 0 && l.amount_paise < 0 ? "− " : ""}
             {formatWholeINR(Math.abs(l.amount_paise))}
           </dd>
@@ -146,21 +150,19 @@ function Parts({ spending }: { spending: DashboardSummary["spending"] }) {
     { name: "Dates", left: d.left_paise, of: d.allowance_paise },
   ];
   return (
-    <dl className="m-0 grid max-w-sm grid-cols-2 gap-4">
-      {parts.map((p) => (
-        <div key={p.name} className="flex flex-col gap-1">
-          <dt className="text-[13px] text-muted-foreground">{p.name}</dt>
-          <dd className="m-0 flex flex-col gap-1.5">
-            <span className={cn("font-rounded text-[22px] leading-none tabular-nums", p.left < 0 && "text-warn")}>
+    <dl className="m-0 grid grid-cols-2 gap-3">
+      {parts.map((p, i) => (
+        <div key={p.name} className="flex flex-col gap-2 rounded-xl border border-separator bg-raised/60 p-4 backdrop-blur-sm">
+          <dt className="eyebrow flex items-center gap-2">
+            <span aria-hidden className={cn("h-1.5 w-1.5 rounded-full", i === 0 ? "bg-accent-blue" : "bg-blush")} />
+            {p.name}
+          </dt>
+          <dd className="m-0 flex flex-col gap-2">
+            <span className={cn("font-metric text-[24px] font-semibold leading-none tabular-nums", p.left < 0 && "text-over")}>
               {p.left < 0 ? `${rupees(-p.left)} over` : rupees(p.left)}
             </span>
-            <span className="h-1 overflow-hidden rounded-full bg-fill" aria-hidden>
-              <span
-                className="block h-full rounded-full bg-foreground/60"
-                style={{ width: `${p.of > 0 ? Math.min(100, (Math.max(0, p.left) / p.of) * 100) : 0}%` }}
-              />
-            </span>
-            <span className="text-[13px] text-muted-foreground">left of {rupees(p.of)}</span>
+            <Bar pct={p.of > 0 ? (Math.max(0, p.left) / p.of) * 100 : 0} accent={i === 0 ? "blue" : "ink"} />
+            <span className="text-[12px] text-muted-foreground">left of {rupees(p.of)}</span>
           </dd>
         </div>
       ))}
@@ -175,9 +177,9 @@ function PlannedNote({ planned, safe }: { planned: DashboardSummary["planned"]; 
   const shown = names.length > 3 ? `${names.slice(0, 3).join(", ")} and ${names.length - 3} more` : names.join(", ");
   const over = planned.total_paise - safe;
   return (
-    <div className="flex items-start gap-3 rounded-xl bg-raised px-4 py-3">
+    <div className="flex items-start gap-3 rounded-xl border border-separator bg-raised/60 px-4 py-3 backdrop-blur-sm">
       <CalendarHeart className="mt-0.5 h-[18px] w-[18px] shrink-0 text-muted-foreground" strokeWidth={1.8} aria-hidden />
-      <p className="m-0 text-[15px] text-muted-foreground md:text-[13px]">
+      <p className="m-0 text-[14px] text-muted-foreground md:text-[13px]">
         <span className="font-semibold text-foreground">{formatWholeINR(planned.total_paise)}</span> of this is
         already planned: {shown}.
         {over > 0 && (
@@ -189,7 +191,14 @@ function PlannedNote({ planned, safe }: { planned: DashboardSummary["planned"]; 
 }
 
 /** The one number: what is safe to spend from now until the next payday. */
-export function SafeToSpendHero({ summary }: { summary: DashboardSummary }) {
+export function SafeToSpendHero({
+  summary,
+  photo,
+}: {
+  summary: DashboardSummary;
+  /** The latest kept-date photo, shown faint behind the figures. */
+  photo?: { url: string; title: string } | null;
+}) {
   const navigate = useNavigate();
   const today = localIsoDate();
   const until = formatDay(summary.until);
@@ -240,139 +249,159 @@ export function SafeToSpendHero({ summary }: { summary: DashboardSummary }) {
     <section
       aria-labelledby="safe-title"
       data-status={summary.status}
-      className="glass relative flex flex-col gap-6 overflow-hidden rounded-2xl p-5 sm:p-7"
+      className="relative isolate overflow-hidden rounded-2xl border border-separator bg-card"
     >
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <h2 id="safe-title" className="headline m-0">
-          Safe to spend until {until}
-        </h2>
-        <div className="flex w-full flex-col gap-3 sm:w-auto sm:items-end">
-          <span className="tone-quiet inline-flex min-h-7 items-center gap-1.5 self-start rounded-full px-3 text-[13px] font-medium sm:self-end">
-            <span aria-hidden className="h-1.5 w-1.5 rounded-full" style={{ background: RING[summary.status] }} />
-            {pillLabel}
-          </span>
-          <WorkingBrief lines={summary.breakdown} />
-        </div>
-      </div>
+      <HeroBackdrop photo={photo} />
+      <BorderBeam size={140} duration={9} colorFrom="hsl(var(--accent-blue))" colorTo="hsl(var(--accent-red))" />
 
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:gap-8">
-        <span className="hidden sm:block">
-        <Ring
-          value={ringValue}
-          size={148}
-          color={RING[summary.status]}
-          label={ringLabel}
-        >
-          <span className="flex flex-col items-center leading-none">
-            <span className="font-rounded text-[34px]">{summary.days_left}</span>
-            <span className="mt-1 text-[13px] font-medium text-muted-foreground">
-              {summary.days_left === 1 ? "day left" : "days left"}
-            </span>
-          </span>
-        </Ring>
-        </span>
-        <div className="flex min-w-0 flex-col gap-2.5">
-          <div className="flex items-center gap-4">
-          {/* Phones: a small ring of days left beside the number, so the hero fits above the fold. */}
-          <span className="sm:hidden">
-            <Ring value={ringValue} size={60} color={RING[summary.status]} label={ringLabel}>
-              <span className="font-rounded text-[17px] leading-none">{summary.days_left}d</span>
-            </Ring>
-          </span>
-          <p
-            aria-label={aria}
-            className={cn(
-              "m-0 font-rounded text-[44px] leading-none tracking-[-0.03em] sm:text-[64px] lg:text-[72px]",
-              freshness === "fresh" && "text-foreground",
-              freshness !== "fresh" && "text-foreground/70",
-            )}
-          >
-            <MoneyCounter paise={wholeSafe} prefix={tilde} />
-          </p>
+      <div className="relative flex flex-col gap-6 p-5 sm:p-8">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex flex-col gap-1.5">
+            <p className="eyebrow m-0 flex items-center gap-2">
+              <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-accent-red" />
+              This pay period
+            </p>
+            <h2 id="safe-title" className="m-0 font-display text-[22px] font-semibold leading-7 md:text-[26px] md:leading-8">
+              Safe to spend until {until}
+            </h2>
           </div>
-          <p className="m-0 max-w-[52ch] text-[17px] leading-[22px] text-muted-foreground md:text-[15px] md:leading-5">
-            About{" "}
-            <span className="font-semibold text-foreground">
-              {tilde}
-              {rupees(shownWeek)} a week
-            </span>{" "}
-            for the next {summary.days_left}{" "}
-            {summary.days_left === 1 ? "day" : "days"}. {line}
-          </p>
-          {summary.short_by_paise > 0 && (
-            <p className="m-0 text-[15px] text-muted-foreground md:text-[13px]">
-              {summary.pots.spending.account_name ?? "Your spending account"} is
-              short by {formatINR(summary.short_by_paise)} for the moves below.
-              Mark what you’ve already dealt with, or skip this month’s savings
-              top-up.
-            </p>
-          )}
-          {summary.spending.tracked && summary.spending.overspend_paise > 0 && (
-            <p className="m-0 text-[15px] text-muted-foreground md:text-[13px]">
-              You’ve gone {formatINR(summary.spending.overspend_paise)} over this
-              month’s spending allowance.
-            </p>
-          )}
-          <Parts spending={summary.spending} />
+          <span className="inline-flex min-h-8 items-center gap-2 rounded-full border border-separator bg-card/80 px-3.5 text-[12px] font-semibold backdrop-blur-sm">
+            <span aria-hidden className={cn("h-1.5 w-1.5 rounded-full", DOT[summary.status])} />
+            <AnimatedShinyText className="mx-0 max-w-none text-foreground/80">{pillLabel}</AnimatedShinyText>
+          </span>
         </div>
-      </div>
 
-      <PlannedNote planned={summary.planned} safe={summary.safe_to_spend_paise} />
+        <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,22rem)] xl:items-start xl:gap-10">
+          <div className="flex min-w-0 flex-col gap-5">
+            <div className="flex items-center gap-5 sm:gap-7">
+              <Ring value={ringValue} size={128} color={RING[summary.status]} track="hsl(var(--raised))" label={ringLabel} className="max-sm:hidden">
+                <span className="flex flex-col items-center leading-none">
+                  <span className="font-metric text-[32px] font-semibold">{summary.days_left}</span>
+                  <span className="mt-1 text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
+                    {summary.days_left === 1 ? "day left" : "days left"}
+                  </span>
+                </span>
+              </Ring>
+              <Ring value={ringValue} size={60} color={RING[summary.status]} track="hsl(var(--raised))" label={ringLabel} className="sm:hidden">
+                <span className="font-metric text-[16px] font-semibold leading-none">{summary.days_left}d</span>
+              </Ring>
+              <p
+                aria-label={aria}
+                className={cn(
+                  "m-0 font-metric text-[44px] font-bold leading-none tracking-[-0.03em] sm:text-[56px] 2xl:text-[68px]",
+                  freshness !== "fresh" && "text-foreground/70",
+                )}
+              >
+                <MoneyCounter paise={wholeSafe} prefix={tilde} />
+              </p>
+            </div>
+            <p className="m-0 max-w-[56ch] text-[15px] leading-[22px] text-muted-foreground md:text-[14px] md:leading-5">
+              About{" "}
+              <span className="font-semibold text-foreground">
+                {tilde}
+                {rupees(shownWeek)} a week
+              </span>{" "}
+              for the next {summary.days_left}{" "}
+              {summary.days_left === 1 ? "day" : "days"}. {line}
+            </p>
+            {summary.short_by_paise > 0 && (
+              <p className="m-0 text-[14px] text-muted-foreground md:text-[13px]">
+                {summary.pots.spending.account_name ?? "Your spending account"} is
+                short by {formatINR(summary.short_by_paise)} for the moves below.
+                Mark what you’ve already dealt with, or skip this month’s savings
+                top-up.
+              </p>
+            )}
+            {summary.spending.tracked && summary.spending.overspend_paise > 0 && (
+              <p className="m-0 text-[14px] text-muted-foreground md:text-[13px]">
+                You’ve gone {formatINR(summary.spending.overspend_paise)} over this
+                month’s spending allowance.
+              </p>
+            )}
+          </div>
+          <div className="flex flex-col gap-3">
+            <WorkingBrief lines={summary.breakdown} />
+            <Parts spending={summary.spending} />
+          </div>
+        </div>
 
-      <PeriodStrip start={summary.period_start} until={summary.until} today={today} />
+        <PlannedNote planned={summary.planned} safe={summary.safe_to_spend_paise} />
 
-      {freshness !== "fresh" && oldest && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-raised px-4 py-3">
-          <div className="flex min-w-0 flex-[1_1_280px] items-start gap-3">
-            <Clock className="mt-0.5 h-[18px] w-[18px] shrink-0 text-muted-foreground" strokeWidth={1.8} aria-hidden />
+        <PeriodStrip start={summary.period_start} until={summary.until} today={today} />
+
+        {freshness !== "fresh" && oldest && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-separator bg-raised/60 px-4 py-3 backdrop-blur-sm">
+            <div className="flex min-w-0 flex-[1_1_280px] items-start gap-3">
+              <Clock className="mt-0.5 h-[18px] w-[18px] shrink-0 text-accent-amber" strokeWidth={1.8} aria-hidden />
+              {freshness === "stale" ? (
+                <span className="flex flex-col gap-0.5">
+                  <span className="text-[14px] font-semibold">
+                    This is a guess, based on {oldest.what} from {since}
+                  </span>
+                  <span className="text-[13px] text-muted-foreground">
+                    {oldest.days_old} days old. Update it from your bank app and the
+                    number becomes exact again.
+                  </span>
+                </span>
+              ) : (
+                <span className="text-[14px] text-muted-foreground md:text-[13px]">
+                  {oldest.what} from {since} · {oldest.days_old} days old
+                </span>
+              )}
+            </div>
             {freshness === "stale" ? (
-              <span className="flex flex-col gap-0.5">
-                <span className="text-[15px] font-semibold">
-                  This is a guess, based on {oldest.what} from {since}
-                </span>
-                <span className="text-[13px] text-muted-foreground">
-                  {oldest.days_old} days old. Update it from your bank app and the
-                  number becomes exact again.
-                </span>
-              </span>
+              // The one pulsing control on Today: a guessed number is worth fixing first.
+              <PulsatingButton
+                type="button"
+                onClick={() => navigate("/money")}
+                pulseColor="hsl(var(--accent-amber) / 0.45)"
+                duration="1.8s"
+                distance="10px"
+                className={buttonClass({ size: "sm" })}
+              >
+                Update balance
+              </PulsatingButton>
             ) : (
-              <span className="text-[15px] text-muted-foreground md:text-[13px]">
-                {oldest.what} from {since} · {oldest.days_old} days old
-              </span>
+              <Link to="/money" className={buttonClass({ size: "sm" })}>
+                Update
+              </Link>
             )}
           </div>
-          {freshness === "stale" ? (
-            // The one pulsing control on Today: a guessed number is worth fixing first.
-            <PulsatingButton
-              type="button"
-              onClick={() => navigate("/money")}
-              pulseColor="hsl(var(--tint) / 0.45)"
-              duration="1.8s"
-              distance="10px"
-              className={buttonClass({ size: "sm" })}
-            >
-              Update balance
-            </PulsatingButton>
-          ) : (
-            <Link to="/money" className={buttonClass({ size: "sm" })}>
-              Update
-            </Link>
-          )}
-        </div>
-      )}
+        )}
 
-      <div className="flex flex-wrap items-center justify-between gap-3 text-[15px] text-muted-foreground md:text-[13px]">
-        <span>
-          {summary.next_income
-            ? `${summary.next_income.label} arrives ${formatDay(summary.next_income.arrives)} and isn’t counted here.`
-            : summary.spending.tracked
-              ? `${formatINR(summary.spending.spent_paise)} spent so far of a ${formatINR(summary.spending.allowance_paise)} allowance.`
-              : "Spending isn’t tracked yet. Update a card from your bank app to start."}
-        </span>
-        <Link to="/working" className="font-medium text-tint no-underline hover:underline">
-          See the working
-        </Link>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-separator pt-4 text-[13px] text-muted-foreground">
+          <span>
+            {summary.next_income
+              ? `${summary.next_income.label} arrives ${formatDay(summary.next_income.arrives)} and isn’t counted here.`
+              : summary.spending.tracked
+                ? `${formatINR(summary.spending.spent_paise)} spent so far of a ${formatINR(summary.spending.allowance_paise)} allowance.`
+                : "Spending isn’t tracked yet. Update a card from your bank app to start."}
+          </span>
+          <PillLink to="/working">See the working</PillLink>
+        </div>
       </div>
     </section>
+  );
+}
+
+/**
+ * Behind the hero: the couple's latest kept-date photo in greyscale under a scrim, or else a
+ * Magic UI Flickering Grid. Both stay faint so the figures read first.
+ */
+function HeroBackdrop({ photo }: { photo?: { url: string; title: string } | null }) {
+  const grid = useThemeColor("--muted-foreground");
+  if (photo) {
+    return (
+      <div aria-hidden className="pointer-events-none absolute inset-0 -z-10">
+        <img src={photo.url} alt="" className="photo-mono h-full w-full object-cover opacity-35" />
+        <div className="absolute inset-0 bg-gradient-to-r from-card via-card/85 to-card/55" />
+        <div className="absolute inset-0 bg-gradient-to-t from-card via-transparent to-transparent" />
+      </div>
+    );
+  }
+  return (
+    <div aria-hidden className="pointer-events-none absolute inset-0 -z-10 [mask-image:radial-gradient(ellipse_at_top_right,black,transparent_70%)]">
+      <FlickeringGrid squareSize={3} gridGap={6} flickerChance={0.25} maxOpacity={0.22} color={grid} className="h-full w-full" />
+    </div>
   );
 }

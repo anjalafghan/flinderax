@@ -12,6 +12,10 @@ A private life-planning app for one household: money (Flinderax) plus the date j
 - `web/src/`: SPA. Dates lives in `web/src/joy/`.
 - `mcp/`: the MCP connector (TypeScript, Bun, its own `bun.lock`). It ships inside the Joy image: `src/mcp_proxy.rs` starts it as a loopback child on the first `/mcp` request (when `JOY_MCP_ENTRY` is set), forwards `/mcp` to it, and stops it after 10 idle minutes. It only calls Joy's own API with the caller's scoped token.
 
+## Design
+
+The look is written down in `docs/design.md` (7 Dec 2026): monochrome bordered bento cards, the current place as an inverted pill, outlined pill buttons, Red Hat Display headings, Instrument Sans body, IBM Plex Sans figures, Geist Mono amounts, colour only in data. Tokens live in `web/src/index.css`; use the Tailwind names (`card`, `raised`, `separator`, `accent-red`...), never hex. Motion is Magic UI, installed from the shadcn registry (`bunx --bun shadcn@latest add @magicui/<name>`), never hand-rolled, and it always plays. Fonts are self-hosted (the CSP allows no font or image host). Read the design doc before restyling a page.
+
 ## Rules that must keep holding
 
 - Money is integer paise everywhere, Dates included. Rupees typed into a form become paise only through `validate::paise_from_text`; form fields are filled with `validate::plain_rupees`; `Ctx::money` formats for display. Never add float money.

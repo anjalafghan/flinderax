@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import {
   CalendarClock,
-  ChevronRight,
+  ArrowUpRight,
   Heart,
   Route,
   type LucideIcon,
@@ -17,6 +17,7 @@ import { formatWholeINR } from "@/utils/money";
 import { isBlankSummary } from "@/utils/setup";
 import { daysBetween, localIsoDate } from "@/utils/planner";
 import { greeting } from "@/utils/today";
+import { useLifeBalance } from "@/hooks/useLifeBalance";
 
 /** One calm line under the greeting. It says how things stand, never scolds. */
 const STATUS_LINE: Record<Status, string> = {
@@ -34,37 +35,73 @@ function Pair({ partner }: { partner: string }) {
       aria-label={`You and ${partner}: open Dates`}
       className="flex shrink-0 items-center no-underline"
     >
-      <span className="flex h-9 w-9 items-center justify-center rounded-full bg-tint text-primary-foreground ring-2 ring-canvas">
+      <span className="flex h-9 w-9 items-center justify-center rounded-full border border-separator bg-card text-foreground ring-2 ring-canvas">
         <Heart className="h-4 w-4 fill-current" aria-hidden />
       </span>
-      <span className="-ml-2 flex h-9 w-9 items-center justify-center rounded-full bg-[hsl(var(--sys-pink))] text-[15px] font-semibold text-white ring-2 ring-canvas">
+      <span className="-ml-2 flex h-9 w-9 items-center justify-center rounded-full bg-blush text-[14px] font-semibold text-on-blush ring-2 ring-canvas">
         {partner.trim().charAt(0).toUpperCase() || "?"}
       </span>
     </Link>
   );
 }
 
-/** Today's large title: the date, a greeting, how the pay period is going, and the two of you. */
+/** Today's brief: the date, a greeting, how the pay period is going, three figures, and the two of you. */
 export function TodayGreeting({ together, partner }: { together: boolean; partner?: string | null }) {
   const { data } = useSummary();
+  const b = useLifeBalance();
   const now = new Date();
+  const ready = !!data && !isBlankSummary(data);
+  const stats: { label: string; dot: string; value: string }[] = ready
+    ? [
+        ...(b.latest ? [{ label: "Net worth", dot: "bg-accent-red", value: formatWholeINR(b.latest.net_worth_paise) }] : []),
+        ...(b.list.length ? [{ label: "Rhythms", dot: "bg-accent-blue", value: `${b.ok}/${b.list.length}` }] : []),
+        ...(b.due > 0 ? [{ label: "Cards due", dot: "bg-foreground", value: formatWholeINR(b.due) }] : []),
+      ]
+    : [];
   return (
-    <header className="flex items-end justify-between gap-4">
-      <div className="min-w-0">
-        <p className="m-0 text-[15px] font-medium text-muted-foreground">
-          {now.toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" })}
-        </p>
-        <h1 className="large-title m-0">{greeting(now, together)}</h1>
-        {data && !isBlankSummary(data) && <p className="page-sub">{STATUS_LINE[data.status]}</p>}
+    <header className="flex flex-col gap-5 md:flex-row md:items-end md:justify-between">
+      <div className="flex min-w-0 items-end gap-4">
+        <div className="min-w-0">
+          <p className="eyebrow m-0 flex items-center gap-2">
+            <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-accent-amber" />
+            {now.toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" })}
+          </p>
+          <h1 className="large-title m-0 mt-2">{greeting(now, together)}</h1>
+          {ready && <p className="page-sub">{STATUS_LINE[data.status]}</p>}
+        </div>
+        {together && partner && (
+          <span className="md:hidden">
+            <Pair partner={partner} />
+          </span>
+        )}
       </div>
-      {together && partner && <Pair partner={partner} />}
+      <div className="flex items-center gap-4">
+        {stats.length > 0 && (
+          <dl className="m-0 flex flex-wrap gap-x-6 gap-y-3">
+            {stats.map((s) => (
+              <div key={s.label} className="flex flex-col gap-1">
+                <dt className="eyebrow flex items-center gap-1.5">
+                  <span aria-hidden className={`h-1.5 w-1.5 rounded-full ${s.dot}`} />
+                  {s.label}
+                </dt>
+                <dd className="m-0 font-mono text-[15px] font-semibold tabular-nums">{s.value}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
+        {together && partner && (
+          <span className="max-md:hidden">
+            <Pair partner={partner} />
+          </span>
+        )}
+      </div>
     </header>
   );
 }
 
 /**
- * One row of the glance group, as in Settings: a coloured icon, what it is, the detail under it,
- * an optional drawing on the right, and a chevron. The whole row is the link.
+ * One glance card: a bordered icon tile, what it is, the detail under it, an optional drawing, and an
+ * arrow. The whole card is the link.
  */
 function GlanceRow({
   to,
@@ -82,28 +119,26 @@ function GlanceRow({
   trailing?: ReactNode;
 }) {
   return (
-    <li className="group/row">
+    <li className="min-w-0">
       <Link
         to={to}
         viewTransition
-        className="flex min-h-[60px] items-center gap-3.5 pl-4 text-foreground no-underline hover:bg-fill/40 active:bg-fill"
+        className="group flex h-full min-h-[8.5rem] flex-col gap-3 rounded-2xl border border-separator bg-card p-5 text-foreground no-underline transition-colors hover:border-foreground/40"
       >
-        <span
-          aria-hidden
-          className="flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-[8px] text-white"
-          style={{ background: color }}
-        >
-          <Icon className="h-[18px] w-[18px]" strokeWidth={2} />
-        </span>
-        <span className="flex min-w-0 flex-1 items-center gap-3 py-2.5 pr-3 shadow-[inset_0_-0.5px_0_hsl(var(--separator))] group-last/row:shadow-none">
-          <span className="flex min-w-0 flex-1 flex-col">
-            <span className="text-[17px] leading-[22px] md:text-[15px] md:leading-5">{title}</span>
-            <span className="truncate text-[15px] leading-5 text-muted-foreground md:text-[13px] md:leading-[18px]">
-              {detail}
-            </span>
+        <span className="flex items-start justify-between gap-3">
+          <span
+            aria-hidden
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-separator bg-raised"
+          >
+            <Icon className="h-[18px] w-[18px]" strokeWidth={1.8} style={{ color }} />
           </span>
-          {trailing}
-          <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground/60" strokeWidth={2.4} aria-hidden />
+          {trailing ?? (
+            <ArrowUpRight className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5" aria-hidden />
+          )}
+        </span>
+        <span className="mt-auto flex min-w-0 flex-col gap-1">
+          <span className="font-display text-[16px] font-semibold leading-[22px]">{title}</span>
+          <span className="text-[13px] leading-[18px] text-muted-foreground">{detail}</span>
         </span>
       </Link>
     </li>
@@ -140,7 +175,7 @@ export function TodayGlance() {
         key="due"
         to="/plan"
         icon={CalendarClock}
-        color="hsl(var(--sys-orange))"
+        color="hsl(var(--accent-red))"
         title={`${next.label}, ${inDays(next.date, today)}`}
         detail={`${formatWholeINR(next.amount_paise)}, already in the plan`}
       />,
@@ -154,7 +189,7 @@ export function TodayGlance() {
         key="dates"
         to="/joy"
         icon={Heart}
-        color="hsl(var(--sys-pink))"
+        color="hsl(var(--blush))"
         title={m.spent_paise > 0 ? "Dates this month" : "The jar is ready"}
         detail={
           m.budget_paise !== null
@@ -166,7 +201,8 @@ export function TodayGlance() {
             <Ring
               value={(m.spent_paise / m.budget_paise) * 100}
               size={34}
-              color="hsl(var(--sys-pink))"
+              color="hsl(var(--blush))"
+              track="hsl(var(--raised))"
               label="Date budget used"
             />
           ) : undefined
@@ -180,7 +216,7 @@ export function TodayGlance() {
       key="life"
       to="/glance"
       icon={Route}
-      color="hsl(var(--sys-purple))"
+      color="hsl(var(--accent-emerald))"
       title="Life at a glance"
       detail={
         life?.saved_profile
@@ -196,7 +232,7 @@ export function TodayGlance() {
       <h2 id="glance-h" className="section-head">
         At a glance
       </h2>
-      <ul className="glass m-0 list-none overflow-hidden rounded-2xl p-0">{rows}</ul>
+      <ul className="m-0 grid list-none gap-3 p-0 sm:grid-cols-2 md:gap-4 xl:grid-cols-3">{rows}</ul>
     </section>
   );
 }

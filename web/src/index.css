@@ -3,12 +3,56 @@
 @variant dark (&:where(.dark, .dark *));
 
 /*
- * joy, rebuilt on Apple's grammar (see .claude/design-apple-refresh.md):
- * - the system font (SF Pro on Apple devices), SF Pro Rounded for big numbers;
- * - neutral grouped surfaces: a canvas, white cells, hairline separators;
- * - one tint, fern green, for what you can act on;
- * - motion only when someone does something.
+ * joy's design language (docs/design.md, 7 Dec 2026):
+ * - monochrome surfaces: a near-black (or near-white) canvas, bordered cards, hairlines;
+ * - the current place is an inverted pill; buttons are outlined pills;
+ * - colour only in data: red, blue, emerald, amber (blush belongs to Dates);
+ * - Red Hat Display for headings, Instrument Sans for text, IBM Plex Sans for big figures,
+ *   Geist Mono for amounts in rows. All self-hosted: the CSP allows no font host.
  */
+
+@font-face {
+  font-family: "Red Hat Display";
+  font-style: normal;
+  font-weight: 300 900;
+  font-display: swap;
+  src: url("/fonts/RedHatDisplay.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Instrument Sans";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("/fonts/InstrumentSans.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Geist Mono";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("/fonts/GeistMono.woff2") format("woff2");
+}
+@font-face {
+  font-family: "IBM Plex Sans";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("/fonts/IBMPlexSans-500.woff2") format("woff2");
+}
+@font-face {
+  font-family: "IBM Plex Sans";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("/fonts/IBMPlexSans-600.woff2") format("woff2");
+}
+@font-face {
+  font-family: "IBM Plex Sans";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("/fonts/IBMPlexSans-700.woff2") format("woff2");
+}
 
 @theme {
   --animate-pulsate: pulsate var(--duration) ease-out infinite;
@@ -51,6 +95,15 @@
   --color-over: hsl(var(--over));
   --color-over-tint: hsl(var(--over-tint));
 
+  /* The data accents. Pillars keep one each: Money red, Health blue, Circle emerald. */
+  --color-accent-red: hsl(var(--accent-red));
+  --color-accent-blue: hsl(var(--accent-blue));
+  --color-accent-emerald: hsl(var(--accent-emerald));
+  --color-accent-amber: hsl(var(--accent-amber));
+  --color-blush: hsl(var(--blush));
+  --color-on-blush: hsl(0 0% 4%);
+  --color-sidebar: hsl(var(--sidebar));
+
   /* Section colour (src/theme/color.css) and the party palette. */
   --color-brand: hsl(var(--brand));
   --color-brand-2: hsl(var(--brand-2));
@@ -67,10 +120,11 @@
   --color-teal: hsl(var(--c-teal));
   --color-berry: hsl(var(--c-berry));
 
-  --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI Variable Display", "Segoe UI", Roboto, system-ui, sans-serif;
-  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", Roboto, system-ui, sans-serif;
-  --font-rounded: ui-rounded, "SF Pro Rounded", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, system-ui, sans-serif;
-  --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace;
+  --font-display: "Red Hat Display", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-sans: "Instrument Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-metric: "IBM Plex Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-rounded: var(--font-metric);
+  --font-mono: "Geist Mono", ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace;
 
   --color-canvas: hsl(var(--canvas));
   --color-raised: hsl(var(--raised));
@@ -78,6 +132,9 @@
   --color-tint: hsl(var(--tint));
   --color-fill: hsl(var(--fill));
 
+  /* Cards are 18px; inputs and small boxes 10px; pills are full. */
+  --radius-2xl: 1.125rem;
+  --radius-xl: 0.75rem;
   --radius-lg: var(--radius);
   --radius-md: calc(var(--radius) - 2px);
   --radius-sm: calc(var(--radius) - 4px);
@@ -86,114 +143,120 @@
 @layer base {
   :root {
     color-scheme: light;
-    /* Grouped canvas, white cells, a raised fill for controls. */
-    --canvas: 60 10% 94%;
-    --background: 60 10% 94%;
-    --foreground: 240 3% 12%;
+    --canvas: 0 0% 96%;
+    --background: 0 0% 96%;
+    --sidebar: 0 0% 100%;
+    --foreground: 0 0% 4%;
     --card: 0 0% 100%;
-    --card-foreground: 240 3% 12%;
-    --raised: 60 11% 96.5%;
+    --card-foreground: 0 0% 4%;
+    --raised: 0 0% 94%;
     --popover: 0 0% 100%;
-    --popover-foreground: 240 3% 12%;
+    --popover-foreground: 0 0% 4%;
 
-    /* One tint: fern green, the leaf. Filled buttons are tint with white text. */
-    --tint: 84 26% 33%;
-    --primary: 84 26% 33%;
-    --primary-foreground: 0 0% 100%;
+    /* The "tint" is the ink itself: the current place and the main action are inverted pills. */
+    --tint: 0 0% 4%;
+    --primary: 0 0% 4%;
+    --primary-foreground: 0 0% 98%;
 
-    /* Apple's translucent fills: tinted grey over whatever sits below. */
-    --fill: 240 6% 50% / 0.12;
-    --secondary: 240 6% 50% / 0.12;
-    --secondary-foreground: 240 3% 12%;
-    --muted: 240 6% 50% / 0.12;
-    --muted-foreground: 240 2% 44%;
-    --accent: 240 6% 50% / 0.12;
-    --accent-foreground: 240 3% 12%;
-    --chip: 240 6% 50% / 0.12;
+    --fill: 0 0% 40% / 0.1;
+    --secondary: 0 0% 94%;
+    --secondary-foreground: 0 0% 4%;
+    --muted: 0 0% 94%;
+    --muted-foreground: 0 0% 32%;
+    --accent: 0 0% 94%;
+    --accent-foreground: 0 0% 4%;
+    --chip: 0 0% 94%;
 
-    --destructive: 354 100% 42%;
+    --destructive: 345 83% 41%;
     --destructive-foreground: 0 0% 100%;
 
-    --separator: 60 8% 88%;
-    --border: 60 8% 88%;
-    --input: 60 6% 82%;
-    --ring: 84 26% 33%;
+    --separator: 0 0% 90%;
+    --border: 0 0% 90%;
+    --input: 0 0% 86%;
+    --ring: 0 0% 15%;
 
-    --radius: 0.875rem;
-    /* The select chevron (pop-up button), in the system grey that reads on either theme. */
-    --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5 6 1.5l3 3M3 7.5l3 3 3-3' fill='none' stroke='%238e8e93' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    --radius: 0.625rem;
+    --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5 6 1.5l3 3M3 7.5l3 3 3-3' fill='none' stroke='%23737373' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 
-    --soft: 240 2% 44%;
-    --sage: 84 26% 33%;
-    --wheat: 27 100% 35%;
-    --good: 84 26% 33%;
-    --good-tint: 84 26% 33% / 0.1;
-    --warn: 27 100% 35%;
-    --warn-tint: 27 100% 35% / 0.1;
-    --over: 354 100% 42%;
-    --over-tint: 354 100% 42% / 0.08;
+    --accent-red: 345 83% 41%;
+    --accent-blue: 201 96% 32%;
+    --accent-emerald: 163 94% 24%;
+    --accent-amber: 26 90% 37%;
+    --blush: 353 96% 82%;
 
-    /* Apple's system colours, darkened enough to read as text on white. */
-    --sys-yellow: 38 92% 40%;
-    --sys-orange: 22 90% 46%;
-    --sys-green: 150 45% 34%;
-    --sys-blue: 211 90% 45%;
-    --sys-purple: 280 50% 50%;
-    --sys-pink: 345 75% 50%;
-    --sys-teal: 190 70% 35%;
-    --sys-indigo: 236 55% 52%;
+    --soft: 0 0% 32%;
+    --sage: var(--accent-emerald);
+    --wheat: var(--accent-amber);
+    --good: var(--accent-emerald);
+    --good-tint: 163 94% 24% / 0.1;
+    --warn: var(--accent-amber);
+    --warn-tint: 26 90% 37% / 0.1;
+    --over: var(--accent-red);
+    --over-tint: 345 83% 41% / 0.08;
+
+    /* Category colours (charts, people, categories), in the same family as the accents. */
+    --sys-yellow: 38 92% 38%;
+    --sys-orange: 22 88% 44%;
+    --sys-green: 163 94% 24%;
+    --sys-blue: 201 96% 32%;
+    --sys-purple: 262 52% 47%;
+    --sys-pink: 345 83% 41%;
+    --sys-teal: 186 80% 30%;
+    --sys-indigo: 236 55% 50%;
   }
 
   .dark {
     color-scheme: dark;
-    --canvas: 36 10% 5%;
-    --background: 36 10% 5%;
-    --foreground: 40 30% 92%;
-    --card: 36 8% 10%;
-    --card-foreground: 40 30% 92%;
-    --raised: 36 7% 15%;
-    --popover: 36 8% 12%;
-    --popover-foreground: 40 30% 92%;
+    --canvas: 0 0% 4%;
+    --background: 0 0% 4%;
+    --sidebar: 0 0% 7%;
+    --foreground: 0 0% 98%;
+    --card: 0 0% 8%;
+    --card-foreground: 0 0% 98%;
+    --raised: 0 0% 12%;
+    --popover: 0 0% 10%;
+    --popover-foreground: 0 0% 98%;
 
-    --tint: 80 32% 64%;
-    --primary: 80 32% 64%;
-    --primary-foreground: 80 30% 8%;
+    --tint: 0 0% 98%;
+    --primary: 0 0% 98%;
+    --primary-foreground: 0 0% 4%;
 
-    --fill: 36 8% 55% / 0.2;
-    --secondary: 36 8% 55% / 0.2;
-    --secondary-foreground: 40 30% 92%;
-    --muted: 36 8% 55% / 0.2;
-    --muted-foreground: 38 10% 62%;
-    --accent: 36 8% 55% / 0.2;
-    --accent-foreground: 40 30% 92%;
-    --chip: 36 8% 55% / 0.2;
+    --fill: 0 0% 60% / 0.14;
+    --secondary: 0 0% 12%;
+    --secondary-foreground: 0 0% 98%;
+    --muted: 0 0% 12%;
+    --muted-foreground: 0 0% 64%;
+    --accent: 0 0% 12%;
+    --accent-foreground: 0 0% 98%;
+    --chip: 0 0% 12%;
 
-    --destructive: 3 100% 61%;
-    --destructive-foreground: 0 0% 100%;
+    --destructive: 345 100% 58%;
+    --destructive-foreground: 0 0% 4%;
 
-    --separator: 36 7% 18%;
-    --border: 36 7% 18%;
-    --input: 36 6% 24%;
-    --ring: 80 32% 64%;
+    --separator: 0 0% 15%;
+    --border: 0 0% 15%;
+    --input: 0 0% 20%;
+    --ring: 0 0% 83%;
 
-    --soft: 38 10% 62%;
-    --sage: 80 32% 64%;
-    --wheat: 36 100% 52%;
-    --good: 80 32% 64%;
-    --good-tint: 80 32% 64% / 0.16;
-    --warn: 36 100% 52%;
-    --warn-tint: 36 100% 52% / 0.16;
-    --over: 3 100% 61%;
-    --over-tint: 3 100% 61% / 0.16;
+    --accent-red: 345 100% 58%;
+    --accent-blue: 198 93% 60%;
+    --accent-emerald: 160 84% 39%;
+    --accent-amber: 43 96% 56%;
+    --blush: 353 96% 82%;
 
-    --sys-yellow: 48 100% 55%;
-    --sys-orange: 32 100% 55%;
-    --sys-green: 140 55% 55%;
-    --sys-blue: 211 100% 64%;
-    --sys-purple: 280 75% 72%;
+    --soft: 0 0% 64%;
+    --good-tint: 160 84% 39% / 0.16;
+    --warn-tint: 43 96% 56% / 0.14;
+    --over-tint: 345 100% 58% / 0.14;
+
+    --sys-yellow: 43 96% 56%;
+    --sys-orange: 27 96% 61%;
+    --sys-green: 160 84% 39%;
+    --sys-blue: 198 93% 60%;
+    --sys-purple: 270 95% 75%;
     --sys-pink: 345 100% 70%;
-    --sys-teal: 190 70% 58%;
-    --sys-indigo: 236 80% 72%;
+    --sys-teal: 172 66% 50%;
+    --sys-indigo: 234 89% 74%;
   }
 }
 
@@ -211,9 +274,9 @@
   body {
     @apply text-foreground;
     font-family: var(--font-sans);
-    font-size: 15px;
-    line-height: 1.4;
-    letter-spacing: -0.01em;
+    font-size: 14px;
+    line-height: 20px;
+    letter-spacing: 0;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     font-variant-numeric: tabular-nums;
@@ -222,44 +285,50 @@
     -webkit-tap-highlight-color: transparent;
   }
   @media (max-width: 767px) {
-    /* Phones read at Dynamic Type's default body size. */
     body {
-      font-size: 17px;
-      letter-spacing: -0.02em;
+      font-size: 15px;
     }
   }
 
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-display);
+    letter-spacing: -0.02em;
+  }
+
   ::selection {
-    background: hsl(var(--tint) / 0.25);
+    background: hsl(var(--foreground) / 0.18);
   }
 }
 
 @layer components {
   .page {
-    @apply mx-auto w-full max-w-[1040px] px-4 pb-16 pt-2 md:px-8 md:pt-4;
+    @apply mx-auto w-full max-w-[1200px] px-4 pb-16 pt-4 md:px-8 md:pt-8;
   }
-  /* Reading-width pages: content capped at 44rem, aligned with the large title. */
+  /* Reading-width pages: content capped at 44rem. */
   .page-narrow > * {
     @apply max-w-[44rem];
   }
 
-  /* Type: Apple's Dynamic Type sizes at the default setting. */
   .font-display {
     font-family: var(--font-display);
     font-style: normal;
     font-weight: 600;
-    letter-spacing: -0.022em;
+    letter-spacing: -0.02em;
   }
   .wordmark {
-    font-family: var(--font-rounded);
+    font-family: var(--font-display);
     font-style: normal;
     font-weight: 700;
     letter-spacing: -0.03em;
   }
-  /* Big numbers: SF Pro Rounded, as Fitness and Health set them. */
+  /* Big figures: IBM Plex Sans, tabular. */
   .font-serif-num,
-  .font-rounded {
-    font-family: var(--font-rounded);
+  .font-rounded,
+  .font-metric {
+    font-family: var(--font-metric);
     font-weight: 600;
     letter-spacing: -0.02em;
     font-variant-numeric: tabular-nums;
@@ -268,61 +337,69 @@
   .page-title {
     font-family: var(--font-display);
     font-weight: 700;
-    font-size: 34px;
-    line-height: 41px;
-    letter-spacing: -0.026em;
+    font-size: 26px;
+    line-height: 32px;
+    letter-spacing: -0.02em;
+  }
+  @media (min-width: 768px) {
+    .large-title,
+    .page-title {
+      font-size: 32px;
+      line-height: 38px;
+    }
   }
   .page-sub {
-    @apply mt-1.5 max-w-[60ch] text-[15px] leading-5 text-muted-foreground;
+    @apply mt-1 max-w-[64ch] text-[14px] leading-5 text-muted-foreground;
   }
   .title-2 {
     font-family: var(--font-display);
-    font-weight: 700;
-    font-size: 22px;
-    line-height: 28px;
-    letter-spacing: -0.02em;
+    font-weight: 600;
+    font-size: 18px;
+    line-height: 24px;
+    letter-spacing: -0.01em;
   }
   .headline {
+    font-family: var(--font-display);
     font-weight: 600;
-    font-size: 17px;
+    font-size: 16px;
     line-height: 22px;
-    letter-spacing: -0.02em;
+    letter-spacing: -0.01em;
   }
   .footnote {
-    @apply text-[13px] leading-[18px] text-muted-foreground;
+    @apply text-[12px] leading-4 text-muted-foreground;
   }
-  /* The quiet metadata voice: small, secondary, sentence case. */
+  /* Eyebrows over a figure: small, semibold, tracked, uppercase. */
   .eyebrow,
   .section-label {
-    @apply text-[13px] font-normal leading-[18px] text-muted-foreground;
+    @apply text-[12px] font-semibold uppercase leading-4 tracking-[0.06em] text-muted-foreground;
   }
   .num {
     font-variant-numeric: tabular-nums;
   }
 
-  /* A cell group: white on the grouped canvas, no border, Apple's continuous corners. */
+  /* A card: the surface, a hairline border, 18px corners (rounded-2xl), never a shadow. */
   .glass,
   .group-cell {
     background: hsl(var(--card));
-    border: 0;
+    border: 1px solid hsl(var(--separator));
   }
-  /* Bars and sheets that float over content: the system material. */
+  /* Bars that float over content. */
   .material {
-    background: hsl(var(--card) / 0.78);
-    -webkit-backdrop-filter: saturate(180%) blur(24px);
-    backdrop-filter: saturate(180%) blur(24px);
-    box-shadow: 0 0 0 0.5px hsl(var(--separator));
+    background: hsl(var(--sidebar) / 0.86);
+    -webkit-backdrop-filter: saturate(160%) blur(20px);
+    backdrop-filter: saturate(160%) blur(20px);
   }
 
-  /* Inset grouped section: a header, a group of rows, a footnote. */
+  /* A section: a heading over a card or a grid of cards, an optional note under it. */
   .section-head {
-    @apply mb-2 px-4 text-[13px] leading-[18px] text-muted-foreground md:px-0 md:text-[15px] md:font-semibold md:text-foreground;
+    @apply mb-3 text-[18px] font-semibold leading-6 text-foreground;
+    font-family: var(--font-display);
+    letter-spacing: -0.01em;
   }
   .section-foot {
-    @apply mt-2 px-4 text-[13px] leading-[18px] text-muted-foreground;
+    @apply mt-2 text-[12px] leading-4 text-muted-foreground;
   }
 
-  /* Forms: label over field, one tinted action on the trailing edge. */
   .form-grid {
     @apply grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2;
   }
@@ -332,7 +409,7 @@
   .form-actions {
     @apply col-span-full flex flex-wrap items-center justify-end gap-3 pt-1;
   }
-  /* Rows in a group: hairlines inset from the leading edge, never a box in a box. */
+  /* Rows in a card: divided by hairlines. */
   .ledger {
     @apply m-0 list-none p-0;
   }
@@ -340,13 +417,26 @@
     @apply relative flex min-h-11 items-center justify-between gap-4 py-3;
   }
   .ledger-row + .ledger-row {
-    box-shadow: inset 0 0.5px 0 hsl(var(--separator));
+    box-shadow: inset 0 1px 0 hsl(var(--separator));
   }
   .empty-note {
-    @apply rounded-2xl bg-card px-5 py-4 text-[15px] text-muted-foreground;
+    @apply rounded-2xl border border-separator bg-card px-5 py-4 text-[14px] text-muted-foreground;
   }
   .stack {
-    @apply flex flex-col gap-8 md:gap-10;
+    @apply flex flex-col gap-6 md:gap-8;
+  }
+
+  /* A pill label: card surface, hairline, small semibold text, optional leading dot. */
+  .chip-label {
+    @apply inline-flex items-center gap-1.5 rounded-full border border-separator bg-card px-3 py-1 text-[12px] font-semibold leading-4 text-foreground;
+  }
+  .dot {
+    @apply inline-block h-1.5 w-1.5 shrink-0 rounded-full;
+  }
+
+  /* Photos are monochrome, as in the mockups. Dates keepsakes opt out by not using this class. */
+  .photo-mono {
+    filter: grayscale(1);
   }
 
   .tone-good {
@@ -367,7 +457,7 @@
   }
 
   :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
-    outline: 3px solid hsl(var(--tint) / 0.5);
+    outline: 2px solid hsl(var(--ring) / 0.7);
     outline-offset: 2px;
   }
 }
@@ -460,6 +550,17 @@ html[data-magicui-theme-vt="active"]::view-transition-group(root) {
     }
   100% {
     transform: translateZ(0) rotate(360deg);
+    }
+  }
+
+  /* Magic UI animated shiny text. */
+  --animate-shiny-text: shiny-text 8s infinite;
+  @keyframes shiny-text {
+  0%, 90%, 100% {
+    background-position: calc(-100% - var(--shiny-width)) 0;
+    }
+  30%, 60% {
+    background-position: calc(100% + var(--shiny-width)) 0;
     }
   }
 }

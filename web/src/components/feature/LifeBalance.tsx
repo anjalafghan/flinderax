@@ -1,20 +1,20 @@
+import type { ReactNode } from "react";
+import { Link } from "react-router-dom";
+import { ArrowUpRight } from "lucide-react";
 
+import { MagicCard } from "@/components/ui/magic-card";
 import { Ring } from "@/components/ui/ring";
-import { BentoCard, BentoGrid } from "@/components/ui/bento-grid";
-import { Art, CardsIcon, GrowthIcon, HealthIcon, MoneyIcon, PeopleIcon } from "@/components/feature/bento-parts";
-import { formatCardPaise, useCards } from "@/hooks/useCards";
-import { cn } from "@/utils/cn";
+import { Bar, Eyebrow } from "@/components/ui/panel";
+import { ACCENT_VAR, type Accent } from "@/components/ui/accent";
+import { useLifeBalance } from "@/hooks/useLifeBalance";
+import { formatCardPaise } from "@/hooks/useCards";
+import { localIsoDate } from "@/utils/planner";
 import { Milestone } from "@/components/feature/Milestone";
-import { useDashboardHistory, useSummary } from "@/hooks/usePlanner";
-import { useComingUp } from "@/services/comingUp";
-import { useDiet } from "@/services/diet";
-import { useHabits } from "@/services/habits";
 import { formatWholeINR } from "@/utils/money";
 import { isBlankSummary } from "@/utils/setup";
-import { localIsoDate } from "@/utils/planner";
 
 /** A small line through the last few months, ending in a dot. */
-export function Sparkline({ values, color = "hsl(var(--tint))" }: { values: number[]; color?: string }) {
+export function Sparkline({ values, color = ACCENT_VAR.red }: { values: number[]; color?: string }) {
   if (values.length < 2) return null;
   const min = Math.min(...values);
   const span = Math.max(...values) - min || 1;
@@ -35,53 +35,67 @@ export function Sparkline({ values, color = "hsl(var(--tint))" }: { values: numb
   );
 }
 
-/** The cards sit on the app's own card colour, not Magic UI's page background. */
-const CARD = "bg-card dark:bg-card";
-
 function plural(n: number, one: string, many: string) {
   return `${n} ${n === 1 ? one : many}`;
 }
 
+/** One pillar: a Magic Card that lights under the pointer, with its colour dot, figure, caption and way in. */
+function Pillar({
+  to,
+  dot,
+  name,
+  figure,
+  caption,
+  cta,
+  art,
+}: {
+  to: string;
+  dot: Accent;
+  name: string;
+  figure: ReactNode;
+  caption: string;
+  cta: string;
+  art?: ReactNode;
+}) {
+  return (
+    <MagicCard
+      className="rounded-2xl ring-1 ring-separator"
+      gradientSize={220}
+      gradientColor="hsl(var(--foreground) / 0.06)"
+      gradientFrom={ACCENT_VAR[dot]}
+      gradientTo="hsl(var(--separator))"
+    >
+      <Link to={to} viewTransition className="flex h-full min-h-[11.5rem] flex-col gap-3 p-5 text-foreground no-underline">
+        <div className="flex items-start justify-between gap-2">
+          <Eyebrow dot={dot}>{name}</Eyebrow>
+          {art}
+        </div>
+        <p className="m-0 mt-auto font-metric text-[26px] font-semibold leading-none tabular-nums">{figure}</p>
+        <p className="m-0 text-[13px] text-muted-foreground">{caption}</p>
+        <span className="inline-flex items-center gap-1 text-[12px] font-semibold">
+          {cta}
+          <ArrowUpRight className="h-3.5 w-3.5 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5" aria-hidden />
+        </span>
+      </Link>
+    </MagicCard>
+  );
+}
 
 /**
- * Life in balance, as a Magic UI Bento grid: money, people, health, growth and cards, one figure
- * each. Each card links to where its detail lives and only says what is true; until there is data it says how to
- * start. Hidden before the money plan is set up, where the setup steps say what to do.
+ * The four pillars: Money, Health, Circle and This week, one figure each, each card a way into its
+ * tab. Only says what is true; until there is data it says how to start. Hidden before the money
+ * plan is set up, where the setup steps say what to do.
  */
 export function LifeBalance() {
-  const { data: summary } = useSummary();
-  const { data: history } = useDashboardHistory(6);
-  const { data: coming } = useComingUp();
-  const { data: diet } = useDiet();
-  const { data: habits } = useHabits();
-  const { data: cards } = useCards();
+  const b = useLifeBalance();
+  const allOk = b.list.length >= 3 && b.ok === b.list.length;
+  if (!b.summary || isBlankSummary(b.summary)) return null;
 
-  // Growth: every rhythm on track is worth a moment, once a month.
-  const list = habits?.habits ?? [];
-  const ok = list.filter((h) => h.status === "ok").length;
-  const allOk = list.length >= 3 && ok === list.length;
-
-  // Health: days hit this week against the targets of the active food habits.
-  const active = (diet?.habits ?? []).filter((h) => h.active && h.target_days > 0);
-  const target = active.reduce((a, h) => a + h.target_days, 0);
-  const hit = active.reduce(
-    (a, h) => a + Math.min(h.target_days, diet?.week.entries.find((e) => e.habit_id === h.id)?.days_hit ?? 0),
-    0,
-  );
-  const healthPct = target > 0 ? Math.round((hit / target) * 100) : null;
-
-  if (!summary || isBlankSummary(summary)) return null;
-
-  const months = history?.months ?? [];
-  const latest = months.at(-1);
-  const change = latest && months.length > 1 ? latest.net_worth_paise - months[0].net_worth_paise : 0;
-
-  const people = (coming ?? []).filter((i) => i.kind === "date" || i.kind === "birthday" || i.kind === "follow_up");
-  const dates = people.filter((i) => i.kind === "date").length;
-  const birthdays = people.filter((i) => i.kind === "birthday").length;
-  const followUps = people.filter((i) => i.kind === "follow_up").length;
+  const dates = b.people.filter((i) => i.kind === "date").length;
+  const birthdays = b.people.filter((i) => i.kind === "birthday").length;
+  const followUps = b.people.filter((i) => i.kind === "follow_up").length;
   const peopleCaption =
-    people.length === 0
+    b.people.length === 0
       ? "Nothing planned in two weeks"
       : [
           dates && plural(dates, "date", "dates"),
@@ -91,90 +105,66 @@ export function LifeBalance() {
           .filter(Boolean)
           .join(", ");
 
-  const due = (cards ?? []).reduce((t, c) => t + c.last_total_due_paise, 0);
-
   return (
     <section aria-labelledby="balance-h">
       <Milestone id={allOk ? `habits:all:${localIsoDate().slice(0, 7)}` : null} reached={allOk} />
-      <Milestone id={diet ? `diet:${diet.week.week_start}` : null} reached={healthPct === 100} />
+      <Milestone id={b.diet ? `diet:${b.diet.week.week_start}` : null} reached={b.healthPct === 100} />
       <h2 id="balance-h" className="section-head">
-        Life in balance
+        The four pillars
       </h2>
-      <BentoGrid className="auto-rows-[13.5rem] grid-cols-2 gap-3 lg:grid-cols-3 lg:gap-4">
-        <BentoCard
-          className={cn(CARD, "col-span-2")}
-          Icon={MoneyIcon}
-          name={latest ? formatWholeINR(latest.net_worth_paise) : "Money"}
-          description={
-            !latest
+      <div className="grid grid-cols-2 gap-3 md:gap-4 lg:grid-cols-4">
+        <Pillar
+          to="/money"
+          dot="red"
+          name="Money"
+          figure={b.latest ? formatWholeINR(b.latest.net_worth_paise) : "Money"}
+          caption={
+            !b.latest
               ? "Add a balance to start"
-              : change === 0
+              : b.change === 0
                 ? "Net worth, steady"
-                : `Net worth ${change > 0 ? "up" : "down"} ${formatWholeINR(Math.abs(change))}`
+                : `Net worth ${b.change > 0 ? "up" : "down"} ${formatWholeINR(Math.abs(b.change))}`
           }
-          href="/money"
           cta="Open Money"
-          background={
-            <Art>
-              <Sparkline values={months.map((m) => m.net_worth_paise)} color="hsl(var(--sys-green))" />
-            </Art>
-          }
+          art={<Sparkline values={b.months.map((m) => m.net_worth_paise)} />}
         />
-        <BentoCard
-          className={cn(CARD, "col-span-1")}
-          Icon={PeopleIcon}
-          name={`${people.length} coming`}
-          description={peopleCaption}
-          href="/people"
-          cta="Open Circle"
-          background={null}
-        />
-        <BentoCard
-          className={cn(CARD, "col-span-1")}
-          Icon={HealthIcon}
-          name={healthPct === null ? "Health" : `${healthPct}%`}
-          description={healthPct === null ? "Pick a food habit to track" : "Of this week's food goals"}
-          href="/health"
+        <Pillar
+          to="/health"
+          dot="blue"
+          name="Health"
+          figure={b.healthPct === null ? "Health" : `${b.healthPct}%`}
+          caption={b.healthPct === null ? "Pick a food habit to track" : "Of this week's food goals"}
           cta="Open Health"
-          background={
-            healthPct === null ? null : (
-              <Art>
-                <Ring value={healthPct} size={48} color="hsl(var(--sys-orange))" label={`${healthPct}% of this week's food goals`} />
-              </Art>
+          art={
+            b.healthPct === null ? null : (
+              <Ring value={b.healthPct} size={40} color={ACCENT_VAR.blue} track="hsl(var(--raised))" label={`${b.healthPct}% of this week's food goals`} />
             )
           }
         />
-        <BentoCard
-          className={cn(CARD, "col-span-1")}
-          Icon={GrowthIcon}
-          name={list.length === 0 ? "Growth" : `${ok} of ${list.length}`}
-          description={list.length === 0 ? "Rhythms appear as you add data" : "Rhythms on track"}
-          href="/week"
+        <Pillar
+          to="/people"
+          dot="emerald"
+          name="Circle"
+          figure={`${b.people.length} coming`}
+          caption={peopleCaption}
+          cta="Open Circle"
+        />
+        <Pillar
+          to="/week"
+          dot="ink"
+          name="This week"
+          figure={b.list.length === 0 ? "Rhythms" : `${b.ok} of ${b.list.length}`}
+          caption={
+            b.list.length === 0
+              ? "Rhythms appear as you add data"
+              : b.due > 0
+                ? `Rhythms on track · ${formatCardPaise(b.due)} due on cards`
+                : "Rhythms on track"
+          }
           cta="This week"
-          background={
-            list.length === 0 ? null : (
-              <Art>
-                <Ring value={(ok / list.length) * 100} size={48} color="hsl(var(--sys-blue))" label={`${ok} of ${list.length} rhythms on track`} />
-              </Art>
-            )
-          }
+          art={b.list.length ? <Bar pct={(b.ok / b.list.length) * 100} className="mt-1.5 w-16" /> : null}
         />
-        <BentoCard
-          className={cn(CARD, "col-span-1")}
-          Icon={CardsIcon}
-          name={due > 0 ? formatCardPaise(due) : "Cards"}
-          description={
-            !cards || cards.length === 0
-              ? "Add a card to see its dues"
-              : due > 0
-                ? `Due across ${plural(cards.length, "card", "cards")}`
-                : "Nothing due"
-          }
-          href="/cards"
-          cta="Open Cards"
-          background={null}
-        />
-      </BentoGrid>
+      </div>
     </section>
   );
 }

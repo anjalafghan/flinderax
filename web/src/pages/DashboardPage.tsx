@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { ChevronRight, CircleHelp, Heart, ListFilter, Plus, type LucideIcon } from "lucide-react";
+import { ArrowUpRight, CircleHelp, Heart, ListFilter, Plus, type LucideIcon } from "lucide-react";
 import { Link } from "react-router-dom";
 
 import { Header } from "@/components/layout/Header";
@@ -15,12 +15,12 @@ import { CatchUpNudge } from "@/components/feature/CatchUpNudge";
 import { getCouple, keys as joyKeys } from "@/joy/api";
 import { PageMain } from "@/components/layout/PageMain";
 
-/** The things people come to Today to do, as one group of rows. */
-const SHORTCUTS: { to: string; label: string; hint: string; icon: LucideIcon; color: string }[] = [
-  { to: "/spending", label: "Log spending", hint: "Paste a bank text, upload or add by hand", icon: Plus, color: "hsl(var(--tint))" },
-  { to: "/plan#afford", label: "Can we afford it?", hint: "Check before you buy", icon: CircleHelp, color: "hsl(var(--sys-blue))" },
-  { to: "/spending/sort", label: "Sort new payees", hint: "Give each one a category once", icon: ListFilter, color: "hsl(var(--sys-orange))" },
-  { to: "/joy", label: "Plan a date", hint: "Draw a slip for this week", icon: Heart, color: "hsl(var(--sys-pink))" },
+/** The things people come to Today to do, as a row of tiles. */
+const SHORTCUTS: { to: string; label: string; hint: string; icon: LucideIcon; dot: string }[] = [
+  { to: "/spending", label: "Log spending", hint: "Paste a bank text, upload or add by hand", icon: Plus, dot: "bg-accent-red" },
+  { to: "/plan#afford", label: "Can we afford it?", hint: "Check before you buy", icon: CircleHelp, dot: "bg-accent-blue" },
+  { to: "/spending/sort", label: "Sort new payees", hint: "Give each one a category once", icon: ListFilter, dot: "bg-accent-amber" },
+  { to: "/joy", label: "Plan a date", hint: "Draw a slip for this week", icon: Heart, dot: "bg-blush" },
 ];
 
 function Shortcuts() {
@@ -30,29 +30,24 @@ function Shortcuts() {
         Shortcuts
       </h2>
       <nav aria-label="Quick actions">
-        <ul className="glass m-0 grid list-none overflow-hidden rounded-2xl p-0 md:grid-cols-2">
+        <ul className="m-0 grid list-none grid-cols-2 gap-3 p-0 md:gap-4 lg:grid-cols-4">
           {SHORTCUTS.map((a) => (
-            <li key={a.label} className="group/row">
+            <li key={a.label} className="min-w-0">
               <Link
                 to={a.to}
                 viewTransition
-                className="flex min-h-[60px] items-center gap-3.5 pl-4 text-foreground no-underline hover:bg-fill/40 active:bg-fill"
+                className="group flex h-full flex-col gap-4 rounded-2xl border border-separator bg-card p-4 text-foreground no-underline transition-colors hover:border-foreground md:p-5"
               >
-                <span
-                  aria-hidden
-                  className="flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-[8px] text-white"
-                  style={{ background: a.color }}
-                >
-                  <a.icon className="h-[18px] w-[18px]" strokeWidth={2} />
-                </span>
-                <span className="flex min-w-0 flex-1 items-center gap-3 py-2.5 pr-3 shadow-[inset_0_-0.5px_0_hsl(var(--separator))] group-last/row:shadow-none md:[.group\/row:nth-last-child(2)_&]:shadow-none">
-                  <span className="flex min-w-0 flex-1 flex-col">
-                    <span className="text-[17px] leading-[22px] md:text-[15px] md:leading-5">{a.label}</span>
-                    <span className="truncate text-[15px] leading-5 text-muted-foreground md:text-[13px] md:leading-[18px]">
-                      {a.hint}
-                    </span>
+                <span className="flex items-center justify-between">
+                  <span aria-hidden className="relative flex h-9 w-9 items-center justify-center rounded-xl border border-separator bg-raised">
+                    <a.icon className="h-[18px] w-[18px]" strokeWidth={1.8} />
+                    <span className={`absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full ring-2 ring-card ${a.dot}`} />
                   </span>
-                  <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground/60" strokeWidth={2.4} aria-hidden />
+                  <ArrowUpRight className="h-4 w-4 text-muted-foreground transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5" aria-hidden />
+                </span>
+                <span className="flex min-w-0 flex-col gap-0.5">
+                  <span className="text-[14px] font-semibold">{a.label}</span>
+                  <span className="text-[12px] leading-4 text-muted-foreground max-sm:hidden">{a.hint}</span>
                 </span>
               </Link>
             </li>
@@ -73,17 +68,15 @@ function MoneyDashboard({ together, partner }: { together: boolean; partner: str
       <Header />
       <PageMain className="page stack flex-1">
         <TodayGreeting together={together} partner={partner} />
-        <PlannerSummary />
+        <PlannerSummary together={together} />
         <LifeBalance />
         <InsightsNudge />
-        <div className="grid w-full items-start gap-8 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:gap-6">
-          <TodayGlance />
-          <div className="flex flex-col gap-4">
+        <TodayGlance />
+        <div className="grid w-full items-start gap-4 md:gap-6 lg:grid-cols-2">
             <CatchUpNudge />
             <ComingUpCard />
             <CheckInCard dueOnly />
             <CoupleGoalsCard />
-          </div>
         </div>
         <Shortcuts />
       </PageMain>

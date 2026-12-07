@@ -17,15 +17,15 @@ import {
 } from "@/utils/dates";
 import { formatWholeINR } from "@/utils/money";
 import { cn } from "@/utils/cn";
-import { categoryColor } from "@/utils/categoryColors";
+import { Panel } from "@/components/ui/panel";
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 // Colours come from the theme tokens so the chart reads in light and dark.
-// Money in is mint, spending coral, investing sky: the same meaning everywhere on Money.
-const IN_COLOR = "hsl(var(--c-mint))";
-const OUT_COLOR = "hsl(var(--c-coral))";
-const INVESTED_COLOR = "hsl(var(--c-sky))";
+// Money in is emerald, spending red, investing blue: the same meaning everywhere on Money.
+const IN_COLOR = "hsl(var(--accent-emerald))";
+const OUT_COLOR = "hsl(var(--accent-red))";
+const INVESTED_COLOR = "hsl(var(--accent-blue))";
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
@@ -130,14 +130,14 @@ function MonthlyChart({ months }: { months: AnalyticsMonth[] }) {
             >
               <div className="flex min-h-0 flex-1 items-end justify-center gap-[3px]">
                 <div
-                  className="w-2 rounded-t-[3px]"
+                  className="w-2.5 rounded-t-[4px] transition-[height] duration-700"
                   style={{
                     height: height(m.income_paise),
                     background: IN_COLOR,
                   }}
                 />
                 <div
-                  className="flex w-2 flex-col overflow-hidden rounded-t-[3px]"
+                  className="flex w-2.5 flex-col gap-[2px] overflow-hidden rounded-t-[4px] transition-[height] duration-700"
                   style={{ height: height(out) }}
                 >
                   <div
@@ -149,7 +149,7 @@ function MonthlyChart({ months }: { months: AnalyticsMonth[] }) {
                   <div style={{ flex: m.spend_paise, background: OUT_COLOR }} />
                 </div>
               </div>
-              <span className="text-center text-[10px] leading-none text-muted-foreground">
+              <span className="text-center font-mono text-[10px] uppercase leading-none text-muted-foreground">
                 {monthShort(m.month)}
               </span>
             </div>
@@ -170,8 +170,8 @@ function SavingsBlock({ bps }: { bps: number | null }) {
     <div className="flex flex-wrap items-end gap-x-8 gap-y-4">
       <p
         className={cn(
-          "m-0 font-rounded text-[44px] font-semibold leading-none tracking-tight md:text-[56px]",
-          bps === null ? "text-muted-foreground" : "brand-text",
+          "m-0 font-metric text-[36px] font-semibold leading-none tracking-tight md:text-[44px]",
+          bps === null && "text-muted-foreground",
         )}
       >
         {bps === null ? "—" : `${Math.round(bps / 100)}%`}
@@ -191,7 +191,7 @@ function SalarySection({ salary }: { salary: AnalyticsSalary }) {
     <section aria-labelledby="analytics-salary" className="flex flex-col gap-4">
       <h3
         id="analytics-salary"
-        className="m-0 font-display text-[24px] leading-tight"
+        className="m-0 font-display text-[18px] font-semibold leading-6"
       >
         Salary
       </h3>
@@ -224,11 +224,11 @@ function SipsSection({ sips }: { sips: AnalyticsOut["sips"] }) {
       <div className="flex items-baseline justify-between gap-4">
         <h3
           id="analytics-sips"
-          className="m-0 font-display text-[24px] leading-tight"
+          className="m-0 font-display text-[18px] font-semibold leading-6"
         >
           SIPs
         </h3>
-        <span className="font-display text-2xl">{`${rupees(monthly)} a month`}</span>
+        <span className="font-metric text-2xl font-semibold">{`${rupees(monthly)} a month`}</span>
       </div>
       <ul className="ledger">
         {sips.map((s, i) => (
@@ -255,7 +255,7 @@ function AutopaySection({ autopay }: { autopay: AnalyticsOut["autopay"] }) {
     >
       <h3
         id="analytics-autopay"
-        className="m-0 font-display text-[24px] leading-tight"
+        className="m-0 font-display text-[18px] font-semibold leading-6"
       >
         AutoPay
       </h3>
@@ -273,7 +273,7 @@ function AutopaySection({ autopay }: { autopay: AnalyticsOut["autopay"] }) {
                 {`${plural(a.count, "payment")} · last ${formatDay(a.last_on)}`}
               </span>
             </span>
-            <span className="font-display text-xl">
+            <span className="font-mono text-[15px] font-semibold tabular-nums">
               {rupees(a.amount_paise)}
             </span>
           </li>
@@ -289,7 +289,7 @@ function SmallFlowsSection({ data }: { data: AnalyticsOut }) {
     <section aria-labelledby="analytics-small" className="flex flex-col gap-4">
       <h3
         id="analytics-small"
-        className="m-0 font-display text-[24px] leading-tight"
+        className="m-0 font-display text-[18px] font-semibold leading-6"
       >
         Small payments and transfers
       </h3>
@@ -318,7 +318,7 @@ function WeekdaySection({ values }: { values: number[] }) {
     >
       <h3
         id="analytics-weekday"
-        className="m-0 font-display text-[24px] leading-tight"
+        className="m-0 font-display text-[18px] font-semibold leading-6"
       >
         Weekday spending
       </h3>
@@ -370,23 +370,26 @@ function AnalyticsBody({ data }: { data: AnalyticsOut }) {
 
   return (
     <>
-      <section aria-labelledby="analytics-flow" className="flex flex-col gap-6">
-        <h3 id="analytics-flow" className="sr-only">
+      <Panel aria-labelledby="analytics-flow" className="flex flex-col gap-6">
+        <h3 id="analytics-flow" className="eyebrow m-0 flex items-center gap-2">
+          <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-accent-emerald" />
           Money in and out
         </h3>
         <MonthlyChart months={data.months} />
         <SavingsBlock bps={data.savings_rate_bps} />
-      </section>
+      </Panel>
+
+      <div className="grid items-start gap-4 md:gap-6 lg:grid-cols-2">
 
       {(categories.length > 0 || unsorted) && (
-        <section
+        <Panel
           aria-labelledby="analytics-categories"
           className="flex flex-col gap-4"
         >
           <div className="flex flex-col gap-1">
             <h3
               id="analytics-categories"
-              className="m-0 font-display text-[24px] leading-tight"
+              className="m-0 font-display text-[18px] font-semibold leading-6"
             >
               Where the money goes
             </h3>
@@ -395,7 +398,8 @@ function AnalyticsBody({ data }: { data: AnalyticsOut }) {
             </span>
           </div>
           {unsorted && (
-            <p className="tone-warn m-0 rounded-xl px-5 py-4 text-sm leading-snug">
+            <p className="m-0 rounded-xl border border-separator bg-raised/60 px-4 py-3 text-[13px] leading-snug">
+              <span aria-hidden className="mr-2 inline-block h-1.5 w-1.5 -translate-y-0.5 rounded-full bg-accent-amber" />
               {`${rupees(unsorted.paise)} across ${plural(unsorted.count, "payment")} (${Math.round(unsorted.share_bps / 100)}%) isn't categorised yet. `}
               <Link
                 to="/spending"
@@ -407,49 +411,41 @@ function AnalyticsBody({ data }: { data: AnalyticsOut }) {
             </p>
           )}
           <ul className="m-0 flex list-none flex-col gap-4 p-0">
-            {categories.map((c) => (
+            {categories.map((c, i) => (
               <li key={c.category} className="flex flex-col gap-2">
-                <div className="flex items-baseline justify-between gap-4 text-[15px]">
+                <div className="flex items-baseline justify-between gap-4 text-[14px]">
                   <span className="flex items-center gap-2 capitalize">
                     <span
                       aria-hidden
-                      className="inline-block h-2.5 w-2.5 shrink-0 rounded-full"
-                      style={{ background: categoryColor(c.category) }}
+                      className={cn("inline-block h-1.5 w-1.5 shrink-0 rounded-full", i === 0 ? "bg-accent-red" : "bg-foreground")}
                     />
                     {c.category}
                   </span>
-                  <span className="shrink-0 text-[13px] text-muted-foreground">
+                  <span className="shrink-0 font-mono text-[12px] font-semibold tabular-nums text-muted-foreground">
                     {`${rupees(c.paise)} · ${Math.round(c.share_bps / 100)}%`}
                   </span>
                 </div>
-                <div
-                  className="h-2.5 overflow-hidden rounded-full"
-                  style={{ background: categoryColor(c.category, 0.15) }}
-                  aria-hidden
-                >
+                <div className="h-1.5 overflow-hidden rounded-full bg-raised" aria-hidden>
                   <div
-                    className="h-full rounded-full"
-                    style={{
-                      width: `${c.share_bps / 100}%`,
-                      background: `${categoryColor(c.category)}`,
-                    }}
+                    className={cn("h-full rounded-full transition-[width] duration-700", i === 0 ? "bg-accent-red" : "bg-foreground")}
+                    style={{ width: `${c.share_bps / 100}%` }}
                   />
                 </div>
               </li>
             ))}
           </ul>
-        </section>
+        </Panel>
       )}
 
       {data.top_payees.length > 0 && (
-        <section
+        <Panel
           aria-labelledby="analytics-payees"
           className="flex flex-col gap-4"
         >
           <div className="flex flex-col gap-1">
             <h3
               id="analytics-payees"
-              className="m-0 font-display text-[24px] leading-tight"
+              className="m-0 font-display text-[18px] font-semibold leading-6"
             >
               Top payees
             </h3>
@@ -476,12 +472,12 @@ function AnalyticsBody({ data }: { data: AnalyticsOut }) {
                     </span>
                   </span>
                 </span>
-                <span className="font-display text-xl">{rupees(p.paise)}</span>
+                <span className="font-mono text-[15px] font-semibold tabular-nums">{rupees(p.paise)}</span>
               </li>
             ))}
           </ul>
           {hiddenPayees.length > 0 && (
-            <details className="rounded-2xl border border-border px-4">
+            <details className="rounded-xl border border-separator px-4">
               <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 text-sm font-medium marker:hidden [&::-webkit-details-marker]:hidden">
                 <span>Show {hiddenPayees.length} more payees</span>
                 <span className="text-muted-foreground" aria-hidden>＋</span>
@@ -498,22 +494,23 @@ function AnalyticsBody({ data }: { data: AnalyticsOut }) {
                         <span className="text-[13px] text-muted-foreground">{plural(p.count, "payment")}</span>
                       </span>
                     </span>
-                    <span className="font-display text-xl">{rupees(p.paise)}</span>
+                    <span className="font-mono text-[15px] font-semibold tabular-nums">{rupees(p.paise)}</span>
                   </li>
                 ))}
               </ul>
             </details>
           )}
-        </section>
+        </Panel>
       )}
+      </div>
 
       {(data.salary || data.sips.length > 0 || data.autopay.length > 0 || hasSmallFlows || hasWeekdays || data.notes.length > 0) && (
-        <details className="rounded-xl border border-border bg-secondary/25 px-5 sm:px-6">
+        <details className="rounded-2xl border border-separator bg-card px-5 sm:px-6">
           <summary className="flex min-h-14 cursor-pointer list-none flex-wrap items-center justify-between gap-x-4 gap-y-1 text-sm font-semibold marker:hidden [&::-webkit-details-marker]:hidden">
-            <span>More money patterns</span>
-            <span className="text-xs font-normal text-muted-foreground">Income, regular payments, and notes</span>
+            <span className="flex items-center gap-2"><span aria-hidden className="h-1.5 w-1.5 rounded-full bg-accent-blue" />Patterns: income, regular payments, notes</span>
+            <span className="text-xs font-normal text-muted-foreground">More money patterns</span>
           </summary>
-          <div className="flex flex-col gap-10 border-t border-border py-7">
+          <div className="flex flex-col gap-10 border-t border-separator py-7">
             {data.salary && <SalarySection salary={data.salary} />}
             {data.sips.length > 0 && <SipsSection sips={data.sips} />}
             {data.autopay.length > 0 && <AutopaySection autopay={data.autopay} />}
@@ -522,7 +519,7 @@ function AnalyticsBody({ data }: { data: AnalyticsOut }) {
 
             {data.notes.length > 0 && (
               <section aria-labelledby="analytics-notes" className="flex flex-col gap-4">
-                <h3 id="analytics-notes" className="m-0 font-display text-[24px] leading-tight">Notes</h3>
+                <h3 id="analytics-notes" className="m-0 font-display text-[18px] font-semibold leading-6">Notes</h3>
                 <ul className="m-0 flex list-none flex-col gap-3 p-0 text-[15px] leading-snug">
                   {data.notes.map((n) => <li key={n}>{n}</li>)}
                 </ul>
@@ -542,14 +539,14 @@ export function AnalyticsPanel() {
   if (isLoading) {
     return (
       <div
-        className="h-64 animate-pulse rounded-2xl bg-muted/40"
+        className="h-64 animate-pulse rounded-2xl border border-separator bg-card"
         aria-label="Loading your money"
       />
     );
   }
   if (isError || !data) {
     return (
-      <div className="glass rounded-2xl p-5 text-center text-[15px] text-muted-foreground">
+      <div className="rounded-2xl border border-separator bg-card p-5 text-center text-[14px] text-muted-foreground">
         Couldn't load this.{" "}
         <Button variant="link" className="h-auto p-0" onClick={() => refetch()}>
           Try again
@@ -563,12 +560,12 @@ export function AnalyticsPanel() {
   return (
     <section
       aria-labelledby="analytics-title"
-      className="glass flex flex-col gap-8 rounded-2xl p-5 md:p-6"
+      className="flex flex-col gap-4 md:gap-6"
     >
-      <header className="flex flex-col gap-2">
+      <header className="flex flex-col gap-1">
         <h2
           id="analytics-title"
-          className="m-0 title-2"
+          className="section-head !mb-0"
         >
           Your money, from your statements
         </h2>
@@ -582,11 +579,11 @@ export function AnalyticsPanel() {
       {coverage ? (
         <AnalyticsBody data={data} />
       ) : (
-        <div className="flex flex-col items-start gap-4">
-          <p className="m-0 text-[15px] text-muted-foreground">Upload a bank statement on Spending and this fills in: where the money goes, month by month.</p>
+        <div className="flex flex-col items-start gap-4 rounded-2xl border border-separator bg-card p-5 md:p-6">
+          <p className="m-0 text-[14px] text-muted-foreground">Upload a bank statement on Spending and this fills in: where the money goes, month by month.</p>
           <Link
             to="/spending"
-            className="inline-flex min-h-11 items-center rounded-full bg-brand-gradient px-5 text-sm font-semibold no-underline"
+            className="inline-flex min-h-10 items-center rounded-full border border-foreground bg-card px-4 text-[13px] font-semibold text-foreground no-underline hover:bg-raised"
           >
             Go to Spending
           </Link>

@@ -11,12 +11,15 @@ function monthLabel(ym: string): string {
   return `${MONTHS[m - 1]} '${String(y).slice(2)}`;
 }
 
-/** One line of the breakdown: what it is on the left, the amount on the right, as in Settings. */
-function Stat({ label, value, tone }: { label: string; value: number; tone?: "bad" }) {
+/** One line of the breakdown: its colour dot and name on the left, the amount on the right. */
+function Stat({ label, value, dot, tone }: { label: string; value: number; dot: string; tone?: "bad" }) {
   return (
-    <div className="ledger-row px-4 md:px-5">
-      <dt className="text-[17px] md:text-[15px]">{label}</dt>
-      <dd className={cn("m-0 font-rounded text-[17px] tabular-nums md:text-[15px]", tone === "bad" ? "text-over" : "text-muted-foreground")}>
+    <div className="flex items-center justify-between gap-4 border-t border-separator px-5 py-3 md:px-6">
+      <dt className="flex items-center gap-2 text-[14px]">
+        <span aria-hidden className={cn("h-1.5 w-1.5 rounded-full", dot)} />
+        {label}
+      </dt>
+      <dd className={cn("m-0 font-mono text-[14px] font-semibold tabular-nums", tone === "bad" && "text-over")}>
         {formatINR(value)}
       </dd>
     </div>
@@ -26,7 +29,7 @@ function Stat({ label, value, tone }: { label: string; value: number; tone?: "ba
 /** Net worth this month, how it moved since last month, and the trend over time. */
 export function NetWorthPanel({ months }: { months: HistoryMonth[] }) {
   return (
-    <section aria-labelledby="worth-h">
+    <section aria-labelledby="worth-h" className="flex flex-col">
       <h2 id="worth-h" className="section-head">
         Net worth
       </h2>
@@ -45,15 +48,19 @@ function NetWorthBody({ months }: { months: HistoryMonth[] }) {
   const change = previous ? current.net_worth_paise - previous.net_worth_paise : null;
 
   return (
-    <div className="glass overflow-hidden rounded-2xl">
+    <div className="flex flex-1 flex-col overflow-hidden rounded-2xl border border-separator bg-card">
       <div className="flex flex-col gap-5 p-5 md:p-6">
         <div>
-          <p className="m-0 font-rounded text-[44px] font-semibold leading-none tracking-tight md:text-[56px]">
+          <p className="eyebrow m-0 mb-2 flex items-center gap-2">
+            <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-accent-red" />
+            This month
+          </p>
+          <p className="m-0 font-metric text-[36px] font-semibold leading-none tracking-tight md:text-[44px]">
             <MoneyCounter paise={current.net_worth_paise} />
           </p>
           <p
             className={cn(
-              "m-0 mt-2 text-[15px] tabular-nums",
+              "m-0 mt-2 text-[13px] tabular-nums",
               change === null ? "text-muted-foreground" : change >= 0 ? "text-good" : "text-over",
             )}
           >
@@ -70,22 +77,42 @@ function NetWorthBody({ months }: { months: HistoryMonth[] }) {
               {
                 label: "Net worth",
                 values: months.map((m) => m.net_worth_paise),
-                stroke: "stroke-tint",
-                area: "hsl(var(--tint))",
+                stroke: "stroke-accent-red",
+                area: "hsl(var(--accent-red))",
               },
             ]}
           />
         )}
       </div>
-      <dl className="m-0 shadow-[inset_0_0.5px_0_hsl(var(--separator))]">
-        <Stat label="Cash and savings" value={current.liquid_paise} />
-        <Stat label="Locked in FDs and RDs" value={current.locked_paise} />
+      <Split liquid={current.liquid_paise} locked={current.locked_paise} debt={current.card_debt_paise} />
+      <dl className="m-0 mt-auto">
+        <Stat label="Cash and savings" value={current.liquid_paise} dot="bg-accent-emerald" />
+        <Stat label="Locked in FDs and RDs" value={current.locked_paise} dot="bg-accent-blue" />
         <Stat
+          dot="bg-accent-red"
           label="Card debt"
           value={current.card_debt_paise}
           tone={current.card_debt_paise > 0 ? "bad" : undefined}
         />
       </dl>
+    </div>
+  );
+}
+
+/** What the net worth is made of, as one bar with a 2px gap between parts. */
+function Split({ liquid, locked, debt }: { liquid: number; locked: number; debt: number }) {
+  const parts = [
+    { v: Math.max(0, liquid), c: "bg-accent-emerald" },
+    { v: Math.max(0, locked), c: "bg-accent-blue" },
+    { v: Math.max(0, debt), c: "bg-accent-red" },
+  ].filter((p) => p.v > 0);
+  const total = parts.reduce((t, p) => t + p.v, 0);
+  if (total <= 0) return null;
+  return (
+    <div aria-hidden className="mx-5 mb-5 flex h-2 gap-[2px] overflow-hidden rounded-full md:mx-6">
+      {parts.map((p) => (
+        <span key={p.c} className={cn("h-full transition-[flex-grow] duration-700", p.c)} style={{ flexGrow: p.v }} />
+      ))}
     </div>
   );
 }
