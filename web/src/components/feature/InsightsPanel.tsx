@@ -12,7 +12,7 @@ import { formatDay, formatYearMonth as monthYear } from "@/utils/dates";
 import { formatINR, formatWholeINR } from "@/utils/money";
 import { cn } from "@/utils/cn";
 import { Skeleton } from "@/components/ui/skeleton";
-import { pillClass } from "@/components/ui/panel";
+import { Panel, pillClass } from "@/components/ui/panel";
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
@@ -94,10 +94,7 @@ function Figure({ label, value, unit, labelClass, valueClass }: { label: string;
 /** A detail card below the health card: a title, a note on the right, and rows. */
 function Detail({ id, title, note, children }: { id: string; title: string; note?: ReactNode; children: ReactNode }) {
   return (
-    <section
-      aria-labelledby={id}
-      className="col-span-12 flex flex-col gap-3 rounded-card border border-separator bg-card p-4 md:p-6 lg:col-span-6"
-    >
+    <Panel aria-labelledby={id} className="col-span-12 flex flex-col gap-3 lg:col-span-6">
       <div className="flex items-center justify-between gap-3">
         <h3 id={id} className="m-0 text-card-title text-foreground">
           {title}
@@ -105,7 +102,7 @@ function Detail({ id, title, note, children }: { id: string; title: string; note
         {note && <span className="shrink-0 text-label-sm text-muted-foreground">{note}</span>}
       </div>
       {children}
-    </section>
+    </Panel>
   );
 }
 

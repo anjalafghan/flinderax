@@ -5,7 +5,7 @@ import { Link } from "react-router-dom";
 import { Chip, Eyebrow, Panel, PillLink, SectionHead, type Accent } from "@/components/ui/panel";
 import { useHeroPhoto } from "@/components/feature/today/useHeroPhoto";
 import { useJoySummary, useSummary } from "@/hooks/usePlanner";
-import { useLifeBalance } from "@/hooks/useLifeBalance";
+import type { LifeBalanceData } from "@/hooks/useLifeBalance";
 import { freeLabel, getLifeline, lifelineKey } from "@/services/lifeline";
 import type { DashboardSummary, Status } from "@/services/types";
 import { formatDay } from "@/utils/dates";
@@ -32,9 +32,16 @@ function doThis(actions: DashboardSummary["actions"]): string {
  * The morning brief, beside the forecast: what to do, a greeting, how the pay period is going, and
  * three figures (net worth, rhythms, cards due). On a phone the figures shorten (₹1.84L).
  */
-export function MorningBrief({ together, className }: { together: boolean; className?: string }) {
+export function MorningBrief({
+  together,
+  balance: b,
+  className,
+}: {
+  together: boolean;
+  balance: LifeBalanceData;
+  className?: string;
+}) {
   const { data } = useSummary();
-  const b = useLifeBalance();
   if (!data || isBlankSummary(data)) return null;
   const stats: { label: string; dot: Accent; value: string; short: string }[] = [
     ...(b.latest

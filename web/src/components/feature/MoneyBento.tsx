@@ -6,11 +6,8 @@ import { formatCardPaise, useCards } from "@/hooks/useCards";
 import { useDashboardHistory, useGoals, useSummary } from "@/hooks/usePlanner";
 import { formatWholeINR } from "@/utils/money";
 import { isBlankSummary } from "@/utils/setup";
+import { plural } from "@/utils/spending";
 import { cn } from "@/utils/cn";
-
-function plural(n: number, one: string, many: string) {
-  return `${n} ${n === 1 ? one : many}`;
-}
 
 /** One KPI card: its dot and label, the figure, a caption, and its page at the foot. */
 function Kpi({

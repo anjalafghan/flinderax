@@ -5,12 +5,9 @@ import { useComingUp } from "@/services/comingUp";
 import { useDiet } from "@/services/diet";
 import { useHabits } from "@/services/habits";
 import { isBlankSummary } from "@/utils/setup";
+import { plural } from "@/utils/spending";
 import { daysBetween } from "@/utils/planner";
 import { formatCompactINR } from "@/utils/money";
-
-function plural(n: number, one: string, many: string) {
-  return `${n} ${n === 1 ? one : many}`;
-}
 
 /**
  * Everything Today knows about the four corners of life, read once and shared by the pillars and
@@ -18,7 +15,8 @@ function plural(n: number, one: string, many: string) {
  */
 export function useLifeBalance() {
   const { data: summary } = useSummary();
-  const { data: history } = useDashboardHistory(6);
+  // The same twelve months the net-worth chart reads (one request), of which the balance uses six.
+  const { data: history } = useDashboardHistory(12);
   const { data: coming } = useComingUp();
   const { data: diet } = useDiet();
   const { data: habits } = useHabits();
@@ -35,7 +33,7 @@ export function useLifeBalance() {
   );
   const healthPct = target > 0 ? Math.round((hit / target) * 100) : null;
 
-  const months = history?.months ?? [];
+  const months = (history?.months ?? []).slice(-6);
   const latest = months.at(-1);
   const change = latest && months.length > 1 ? latest.net_worth_paise - months[0].net_worth_paise : 0;
 
@@ -75,3 +73,5 @@ export function useLifeBalance() {
   return { summary, months, latest, change, list, ok, healthPct, people, due, cards, diet, axes };
 }
 
+
+export type LifeBalanceData = ReturnType<typeof useLifeBalance>;

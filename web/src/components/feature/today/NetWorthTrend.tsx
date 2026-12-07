@@ -5,8 +5,8 @@ import { useDashboardHistory } from "@/hooks/usePlanner";
 import type { HistoryMonth } from "@/services/types";
 import { formatCompactINR, formatWholeINR } from "@/utils/money";
 import { cn } from "@/utils/cn";
+import { monthShort } from "@/utils/dates";
 
-const MONTH = new Intl.DateTimeFormat("en-IN", { month: "short" });
 const MONTH_YEAR = new Intl.DateTimeFormat("en-IN", { month: "long", year: "numeric" });
 const monthDate = (ym: string) => {
   const [y, m] = ym.split("-").map(Number);
@@ -110,7 +110,7 @@ function Chart({
             fontWeight={last ? 600 : 400}
             fontFamily="Instrument Sans"
           >
-            {MONTH.format(monthDate(m.month))}
+            {monthShort(m.month)}
           </text>
         );
       })}

@@ -1,9 +1,9 @@
 import type { ReactNode } from "react";
-import { ArrowRight, CalendarCheck, CalendarDays, CalendarRange, type LucideIcon } from "lucide-react";
+import { ArrowRight, CalendarCheck, CalendarDays, CalendarRange } from "lucide-react";
 import { Link, useLocation } from "react-router-dom";
 
 import { Ring } from "@/components/ui/ring";
-import { Art } from "@/components/feature/bento-parts";
+import { Art, Squircle } from "@/components/feature/bento-parts";
 import { useCheckinStatus } from "@/services/checkin";
 import { useDiet } from "@/services/diet";
 import { useRewardFund } from "@/services/rewards";
@@ -53,17 +53,9 @@ function BentoCard({
   );
 }
 
-/** A review's mark: its icon in a round, raised, hairline tile. Colour stays in the data. */
-function Mark({ icon: Icon, className }: { icon: LucideIcon; className?: string }) {
-  return (
-    <span aria-hidden className={cn(className, "grid place-items-center rounded-pill border border-separator bg-raised text-foreground")}>
-      <Icon className="h-5 w-5" strokeWidth={1.9} />
-    </span>
-  );
-}
-const WeekIcon = (p: { className?: string }) => <Mark icon={CalendarDays} {...p} />;
-const MonthIcon = (p: { className?: string }) => <Mark icon={CalendarRange} {...p} />;
-const QuarterIcon = (p: { className?: string }) => <Mark icon={CalendarCheck} {...p} />;
+const WeekIcon = (p: { className?: string }) => <Squircle icon={CalendarDays} {...p} />;
+const MonthIcon = (p: { className?: string }) => <Squircle icon={CalendarRange} {...p} />;
+const QuarterIcon = (p: { className?: string }) => <Squircle icon={CalendarCheck} {...p} />;
 
 /**
  * The three reviews as a grid of cards: this week, this month and the quarterly check-in, each

@@ -1,8 +1,9 @@
 import type { DashboardSummary, HistoryMonth } from "@/services/types";
-import { Chip } from "@/components/ui/panel";
+import { Chip, Panel } from "@/components/ui/panel";
 import { formatINR } from "@/utils/money";
 import { cn } from "@/utils/cn";
 
+// Each card is named by an eyebrow-styled heading (Eyebrow itself renders a paragraph).
 const eyebrow = "m-0 text-label-sm uppercase tracking-wider text-muted-foreground";
 
 /** One box of the breakdown: its name above, the amount below. */
@@ -24,10 +25,7 @@ export function NetWorthPanel({ months, className }: { months: HistoryMonth[]; c
   const change = current && previous ? current.net_worth_paise - previous.net_worth_paise : null;
 
   return (
-    <section
-      aria-labelledby="worth-h"
-      className={cn("flex flex-col justify-between gap-4 rounded-card border border-separator bg-card p-4 md:p-6", className)}
-    >
+    <Panel aria-labelledby="worth-h" className={cn("flex flex-col justify-between gap-4", className)}>
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
           <h2 id="worth-h" className={eyebrow}>
@@ -71,7 +69,7 @@ export function NetWorthPanel({ months, className }: { months: HistoryMonth[]; c
           <Part label="Card debt" value={current.card_debt_paise} bad={current.card_debt_paise > 0} />
         </dl>
       )}
-    </section>
+    </Panel>
   );
 }
 
@@ -91,10 +89,7 @@ export function SavedPanel({ summary, className }: { summary: DashboardSummary; 
   ].filter((r) => r.paise > 0);
   const account = summary.pots.reserve.account_name;
   return (
-    <section
-      aria-labelledby="saved-h"
-      className={cn("flex flex-col justify-between gap-4 rounded-card border border-separator bg-card p-4 md:p-6", className)}
-    >
+    <Panel aria-labelledby="saved-h" className={cn("flex flex-col justify-between gap-4", className)}>
       <div className="flex items-start justify-between gap-3">
         <div>
           <h2 id="saved-h" className={eyebrow}>
@@ -126,6 +121,6 @@ export function SavedPanel({ summary, className }: { summary: DashboardSummary; 
           ))}
         </dl>
       )}
-    </section>
+    </Panel>
   );
 }

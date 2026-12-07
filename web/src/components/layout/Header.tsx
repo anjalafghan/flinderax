@@ -25,8 +25,8 @@ import { useHeroPhoto } from "@/components/feature/today/useHeroPhoto";
 import { useJarHead, type JarHead } from "@/components/layout/jarHead";
 
 /** Dates' own faces, for the jar's chrome: Chewy for its titles, Sniglet for its labels. */
-const HAND = "font-[Chewy]";
-const SNIGLET = "font-[Sniglet]";
+const HAND = "font-chewy";
+const SNIGLET = "font-sniglet";
 
 interface Tab {
   to: string;
