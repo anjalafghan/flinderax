@@ -1,4 +1,3 @@
-import { CheckCircle2 } from "lucide-react";
 import { Link } from "react-router-dom";
 
 import type {
@@ -8,8 +7,8 @@ import type {
 } from "@/services/types";
 import { movesApi } from "@/services/api";
 import { keys, usePlannerMutation } from "@/hooks/usePlanner";
-import { Button } from "@/components/ui/button";
-import { buttonClass } from "@/components/ui/button-class";
+import { SectionHead, pillClass } from "@/components/ui/panel";
+import { cn } from "@/utils/cn";
 import { formatINR } from "@/utils/money";
 
 /** The click that tells the app what you did in your bank. */
@@ -41,43 +40,29 @@ function LedgerButtons({ ledger }: { ledger: LedgerAction }) {
   const send = (mode: MoveMode, amount: number) => record.mutate({ mode, amount });
   const busy = record.isPending;
   const isCard = ledger.kind === "card_bill";
+  const quiet = cn(pillClass, "border-separator");
   return (
-    <div className="mt-3 flex flex-wrap gap-2 pl-[26px]">
+    <div className="mt-3 flex flex-wrap gap-2 pl-[22px]">
       {ledger.amount_paise > 0 && (
-        <Button
-          size="sm"
-          disabled={busy}
-          onClick={() => send("moved", ledger.amount_paise)}
+        <button type="button" className={cn(pillClass, "border-primary bg-primary text-primary-foreground hover:bg-primary/90")} disabled={busy} onClick={() => send("moved", ledger.amount_paise)}
         >
           I moved {formatINR(ledger.amount_paise)}
-        </Button>
+        </button>
       )}
       {isCard && (
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={busy}
-          onClick={() => send("already_covered", ledger.amount_paise)}
+        <button type="button" className={quiet} disabled={busy} onClick={() => send("already_covered", ledger.amount_paise)}
         >
           Already in the reserve
-        </Button>
+        </button>
       )}
       {!isCard && ledger.skippable_paise > 0 && (
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={busy}
-          onClick={() => send("skipped", ledger.skippable_paise)}
+        <button type="button" className={quiet} disabled={busy} onClick={() => send("skipped", ledger.skippable_paise)}
         >
           Skip {formatINR(ledger.skippable_paise)} this month
-        </Button>
+        </button>
       )}
       {!isCard && (
-        <Button
-          size="sm"
-          variant="ghost"
-          disabled={busy}
-          onClick={() =>
+        <button type="button" className={quiet} disabled={busy} onClick={() =>
             send(
               "already_covered",
               ledger.amount_paise + ledger.skippable_paise,
@@ -85,7 +70,7 @@ function LedgerButtons({ ledger }: { ledger: LedgerAction }) {
           }
         >
           Already done
-        </Button>
+        </button>
       )}
     </div>
   );
@@ -99,37 +84,29 @@ const SEVERITY: Record<Severity, { dot: string; label: string }> = {
   info: { dot: "bg-muted-foreground/70", label: "Information" },
 };
 
+/**
+ * What to do this pay period, most urgent first: each thing in a sentence, with the taps that tell
+ * joy it is done. Hidden when there is nothing; the morning brief then says so.
+ */
 export function ActionList({
   actions,
 }: {
   actions: DashboardSummary["actions"];
 }) {
+  if (actions.length === 0) return null;
   const visibleActions = actions.slice(0, 3);
   const remainingActions = actions.slice(3);
   const rows = (items: typeof actions) => items.map((a) => (
-    <li
-      key={a.text}
-      data-severity={a.severity}
-      className="relative block border-t border-separator px-5 py-3.5 first:border-t-0 md:px-6"
-    >
-      <div className="flex items-start gap-4">
-        <span
-          aria-hidden
-          className={`mt-2 h-2 w-2 shrink-0 rounded-full ${SEVERITY[a.severity].dot}`}
-        />
-        <span className="min-w-0 flex-1 text-[15px] leading-[22px] md:text-[14px] md:leading-5">{a.text}</span>
-        <span className="sr-only">
-          {SEVERITY[a.severity].label}
-        </span>
+    <li key={a.text} data-severity={a.severity} className="block py-3">
+      <div className="flex items-start gap-3">
+        <span aria-hidden className={`mt-[7px] h-1.5 w-1.5 shrink-0 rounded-pill ${SEVERITY[a.severity].dot}`} />
+        <span className="min-w-0 flex-1 text-body-md">{a.text}</span>
+        <span className="sr-only">{SEVERITY[a.severity].label}</span>
       </div>
       {a.ledger && <LedgerButtons ledger={a.ledger} />}
       {!a.ledger && /\bfloor\b/i.test(a.text) && (
-        <div className="mt-2 pl-6">
-          <Link
-            to="/account#floor"
-            viewTransition
-            className={buttonClass({ variant: "secondary", size: "sm" })}
-          >
+        <div className="mt-2 pl-[22px]">
+          <Link to="/account#floor" viewTransition className={pillClass}>
             Review floor
           </Link>
         </div>
@@ -138,38 +115,25 @@ export function ActionList({
   ));
 
   return (
-    <section aria-labelledby="do-this-h" className="flex flex-col overflow-hidden rounded-2xl border border-separator bg-card">
-      <div className="flex items-center justify-between gap-4 px-5 pb-2 pt-5 md:px-6">
-        <h2 id="do-this-h" className="eyebrow m-0 flex items-center gap-2 !text-foreground">
-          <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-accent-amber" />
-          Do this
-        </h2>
-        {actions.length > 1 && (
-          <span className="rounded-full border border-separator px-2.5 py-0.5 font-mono text-[11px] font-semibold text-muted-foreground">
-            {actions.length} things
-          </span>
+    <section aria-labelledby="do-this-h" className="flex flex-col gap-2 rounded-card border border-separator bg-card p-4 md:p-6">
+      <SectionHead
+        id="do-this-h"
+        title="Do this"
+        note={`${actions.length} ${actions.length === 1 ? "thing" : "things"}`}
+      />
+      <ul className="m-0 flex list-none flex-col divide-y divide-separator p-0">
+        {rows(visibleActions)}
+        {remainingActions.length > 0 && (
+          <li className="block pt-3">
+            <details>
+              <summary className="cursor-pointer list-none text-label-sm text-foreground underline-offset-4 marker:hidden hover:underline [&::-webkit-details-marker]:hidden">
+                Show {remainingActions.length} more
+              </summary>
+              <ul className="m-0 flex list-none flex-col divide-y divide-separator p-0">{rows(remainingActions)}</ul>
+            </details>
+          </li>
         )}
-      </div>
-      {actions.length === 0 ? (
-        <p className="m-0 flex items-center gap-2.5 px-5 pb-5 text-[15px] text-muted-foreground md:px-6 md:text-[14px]">
-          <CheckCircle2 className="h-[18px] w-[18px] shrink-0 text-good" aria-hidden />
-          Nothing to move. You're sorted.
-        </p>
-      ) : (
-        <ul className="m-0 list-none p-0">
-          {rows(visibleActions)}
-          {remainingActions.length > 0 && (
-            <li className="block border-t border-separator">
-              <details>
-                <summary className="flex min-h-12 cursor-pointer list-none items-center px-5 text-[13px] font-semibold text-foreground underline-offset-4 marker:hidden hover:underline md:px-6 [&::-webkit-details-marker]:hidden">
-                  Show {remainingActions.length} more
-                </summary>
-                <ul className="m-0 list-none p-0">{rows(remainingActions)}</ul>
-              </details>
-            </li>
-          )}
-        </ul>
-      )}
+      </ul>
     </section>
   );
 }

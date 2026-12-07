@@ -448,6 +448,8 @@ pub struct BudgetView {
     /// 0–100, for a progress bar.
     pub pct: u8,
     pub over: bool,
+    /// What is left of this month's budget, never below zero ("₹15,370"). Empty when none is set.
+    pub left: String,
     /// "includes ₹1,800 from last month", or empty.
     pub carry_note: String,
     /// Last month's leftover, offered until we choose to roll it over or start fresh.
@@ -529,6 +531,7 @@ pub async fn budget_view(db: &SqlitePool, couple: &str, ctx: &Ctx) -> Result<Bud
         budget_raw: standing.map(crate::validate::plain_rupees).unwrap_or_default(),
         pct: budget.map(|b| ((spent * 100) / b).clamp(0, 100) as u8).unwrap_or(0),
         over: budget.is_some_and(|b| spent > b),
+        left: budget.map(|b| ctx.money((b - spent).max(0))).unwrap_or_default(),
         carry_note: if carry > 0 && standing.is_some() { format!("includes {} rolled over", ctx.money(carry)) } else { String::new() },
         rollover,
     })

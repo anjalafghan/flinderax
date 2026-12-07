@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from "react";
-import { Milestone } from "@/components/feature/Milestone";
 import { Archive, Pencil, PiggyBank, ShoppingBag } from "lucide-react";
 
 import type { Goal, GoalBucket, GoalInput } from "@/services/types";
@@ -266,7 +265,6 @@ function GoalItem({ goal }: { goal: Goal }) {
 
   return (
     <li className="space-y-3 border-t border-border py-5 text-sm first:border-t-0 first:pt-1">
-      <Milestone id={done ? `goal:${goal.id}:done` : null} reached={done} />
       <div className="flex items-start justify-between gap-4">
         <div aria-hidden className="shrink-0">
           <Ring value={pct} size={48} color={PARTY_HEX[color]} label={`${goal.name}: ${Math.round(pct)}% saved`} />

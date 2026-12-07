@@ -21,7 +21,7 @@ export function UnrecognizedInbox() {
   return (
     <section
       aria-label="Messages we couldn't read"
-      className="space-y-2 rounded-xl bg-[hsl(var(--sys-orange)/0.1)] p-3 text-[15px]"
+      className="space-y-2 rounded-input border border-separator bg-raised p-3 text-body-sm"
     >
       <p className="font-medium">
         {items.length} {items.length === 1 ? "message" : "messages"} we couldn't

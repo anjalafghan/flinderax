@@ -14,7 +14,7 @@ A private life-planning app for one household: money (Flinderax) plus the date j
 
 ## Design
 
-The look is written down in `docs/design.md` (7 Dec 2026): monochrome bordered bento cards, the current place as an inverted pill, outlined pill buttons, Red Hat Display headings, Instrument Sans body, IBM Plex Sans figures, Geist Mono amounts, colour only in data. Tokens live in `web/src/index.css`; use the Tailwind names (`card`, `raised`, `separator`, `accent-red`...), never hex. Motion is Magic UI, installed from the shadcn registry (`bunx --bun shadcn@latest add @magicui/<name>`), never hand-rolled, and it always plays. Fonts are self-hosted (the CSP allows no font or image host). Read the design doc before restyling a page.
+The look is the approved 7 Dec 2026 mockups ("Technical Grotesque"), written down in `docs/design.md`: monochrome bordered bento cards, the current place as an inverted pill, outlined pill buttons, Red Hat Display headings, Instrument Sans body, IBM Plex Sans figures, Geist Mono amounts, colour only in data; the Date Jar adds Chewy, Sniglet and blush. Tokens and the type scale live in `web/src/index.css`; use the Tailwind names (`card`, `raised`, `separator`, `accent-red`, `text-section-title`...), never hex. Building blocks are in `web/src/components/ui/panel.tsx`. Motion is plain CSS (180ms `ease-state` for state changes, `.surface-enter` for things that appear); there is no animation library, so no Magic UI and no `motion`. Behaviour comes from the shadcn/ui primitives in `components/ui`. Fonts are self-hosted (the CSP allows no font or image host). Read the design doc before restyling a page.
 
 ## Rules that must keep holding
 

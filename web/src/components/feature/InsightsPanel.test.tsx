@@ -101,7 +101,7 @@ describe("InsightsPanel", () => {
   it("gives the spend-to-payday range", () => {
     withData(fixture);
     expect(
-      screen.getByRole("region", { name: "Spending to payday" }),
+      screen.getByRole("region", { name: "Insights" }),
     ).toHaveTextContent(
       "Between ₹10,000 and ₹22,000 likely to go before payday in 12 days (most likely ₹15,000).",
     );

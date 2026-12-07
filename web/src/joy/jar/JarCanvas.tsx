@@ -124,7 +124,7 @@ export default function JarCanvas({
       paper2: g("--paper-2"),
       slip: g("--slip"),
       ink: g("--ink"),
-      tint: Object.fromEntries(TINTS.map((t) => [t, g(`--tint-${t}`)])),
+      tint: Object.fromEntries(TINTS.map((t) => [t, g(`--jar-${t}`)])),
     };
     probe.remove();
   };
@@ -474,18 +474,13 @@ const INSIDE = () =>
   ));
 
 function drawSlip(ctx: CanvasRenderingContext2D, p: Part, C: Colors) {
+  // Pastel slips (the jar's own --jar-* colours); slips that don't fit tonight fade into the glass.
   const t = C.tint[p.setting] || C.tint.local;
-  const grey = C.dark
-    ? mix(t, C.paper, 0.62)
-    : mix(mix(t, C.paper2, 0.82), C.ink, 0.04);
-  let body = mix(t, grey, p.dim);
-  if (C.dark) body = mix(body, [255, 200, 130], 0.2 * (1 - p.dim)); // slips catch the lantern light
-  const flap = mix(
-    body,
-    C.dark ? C.ink : C.slip,
-    (C.dark ? 0.12 : 0.5) * (1 - p.dim * 0.6),
-  );
-  const alpha = 1 - 0.3 * p.dim;
+  const body = mix(t, C.paper, 0.78 * p.dim);
+  // Pastel paper takes a dark pen in both themes.
+  const pen: RGBA = C.dark ? [10, 10, 10, 1] : C.ink;
+  const flap = mix(body, pen, 0.1 * (1 - p.dim * 0.6));
+  const alpha = 0.8 - 0.35 * p.dim;
   ctx.save();
   ctx.translate(p.x, p.y);
   ctx.rotate(p.a);
@@ -497,7 +492,7 @@ function drawSlip(ctx: CanvasRenderingContext2D, p: Part, C: Colors) {
   ctx.fillStyle = rgba(flap, alpha);
   ctx.fillRect(2, -SH / 2 + 0.3, SW / 2 - 2.3, SH - 0.6);
   ctx.lineWidth = 0.7;
-  ctx.strokeStyle = rgba(C.ink, (C.dark ? 0.2 : 0.26) * (1 - p.dim * 0.5));
+  ctx.strokeStyle = rgba(pen, 0.22 * (1 - p.dim * 0.5));
   ctx.stroke();
   ctx.beginPath();
   ctx.moveTo(2, -SH / 2);
@@ -505,7 +500,7 @@ function drawSlip(ctx: CanvasRenderingContext2D, p: Part, C: Colors) {
   ctx.stroke();
   if (p.dim < 0.6) {
     // ink showing through the paper
-    ctx.strokeStyle = rgba(C.ink, 0.3 * (1 - p.dim / 0.6));
+    ctx.strokeStyle = rgba(pen, 0.3 * (1 - p.dim / 0.6));
     ctx.lineWidth = 0.8;
     ctx.lineCap = "round";
     ctx.beginPath();

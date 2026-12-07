@@ -1,4 +1,5 @@
-import { ChipGroup } from "@/components/ui/chips";
+import { SectionHead } from "@/components/ui/panel";
+import { cn } from "@/utils/cn";
 import { keys, usePlannerMutation, useTransfers } from "@/hooks/usePlanner";
 import { movesApi } from "@/services/api";
 import type { TransferIn, TransferPurpose } from "@/services/types";
@@ -29,21 +30,36 @@ function Row({ t }: { t: TransferIn }) {
         ? "matched to your tap"
         : null;
   return (
-    <li className="ledger-row block px-4 py-3.5 md:px-5">
-      <div className="flex items-baseline justify-between gap-3 text-[17px] md:text-[15px]">
-        <span>
-          {formatINR(t.amount_paise)} into {t.account_name}
-        </span>
-        <span className="text-[15px] text-muted-foreground md:text-[13px]">{shortDay(t.occurred_on)}</span>
+    <li className="flex flex-col gap-2 py-2.5 md:flex-row md:flex-wrap md:items-center md:justify-between md:gap-3 md:py-3">
+      <div className="flex min-w-0 flex-col">
+        <div className="flex items-baseline justify-between gap-3 md:justify-start">
+          <span className="font-mono text-metric-md tabular-nums text-foreground">
+            {formatINR(t.amount_paise)} into {t.account_name}
+          </span>
+          <span className="font-mono text-body-sm text-muted-foreground">{shortDay(t.occurred_on)}</span>
+        </div>
+        {split && <p className="m-0 text-body-sm text-muted-foreground">{split}</p>}
       </div>
-      {split && <p className="m-0 mt-0.5 text-[15px] text-muted-foreground md:text-[13px]">{split}</p>}
-      <ChipGroup
-        label={`What the ${formatINR(t.amount_paise)} was for`}
-        value={value}
-        onChange={(purpose) => !set.isPending && set.mutate({ purpose })}
-        options={OPTIONS}
-        className="mt-2.5"
-      />
+      <div role="radiogroup" aria-label={`What the ${formatINR(t.amount_paise)} was for`} className="flex gap-1.5 md:gap-2">
+        {OPTIONS.map((o) => (
+          <button
+            key={o.value}
+            type="button"
+            role="radio"
+            aria-checked={value === o.value}
+            disabled={set.isPending}
+            onClick={() => set.mutate({ purpose: o.value })}
+            className={cn(
+              "rounded-pill border border-separator px-2.5 py-1 text-label-sm transition-colors duration-180 ease-state md:px-3",
+              value === o.value
+                ? "bg-raised text-foreground hover:border-foreground"
+                : "bg-card text-muted-foreground hover:text-foreground",
+            )}
+          >
+            {o.label}
+          </button>
+        ))}
+      </div>
     </li>
   );
 }
@@ -55,11 +71,13 @@ export function TransfersIn() {
   const open = data?.filter((t) => !t.confirmed) ?? [];
   if (!open.length) return null;
   return (
-    <section aria-labelledby="transfers-in-h">
-      <h2 id="transfers-in-h" className="section-head">
-        Money moved to {open[0].account_name}
-      </h2>
-      <ul className="glass m-0 list-none overflow-hidden rounded-2xl p-0">
+    <section aria-labelledby="transfers-in-h" className="flex flex-col gap-3 rounded-card border border-separator bg-card p-4 md:gap-4 md:p-6">
+      <SectionHead
+        id="transfers-in-h"
+        title={`Money moved to ${open[0].account_name}`}
+        note={<span className="font-mono tabular-nums">{open.length} {open.length === 1 ? "transfer" : "transfers"} · classify</span>}
+      />
+      <ul className="m-0 flex list-none flex-col divide-y divide-separator p-0">
         {open.slice(0, 5).map((t) => (
           <Row key={t.txn_id} t={t} />
         ))}

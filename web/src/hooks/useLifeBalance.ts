@@ -6,6 +6,7 @@ import { useDiet } from "@/services/diet";
 import { useHabits } from "@/services/habits";
 import { isBlankSummary } from "@/utils/setup";
 import { daysBetween } from "@/utils/planner";
+import { formatCompactINR } from "@/utils/money";
 
 function plural(n: number, one: string, many: string) {
   return `${n} ${n === 1 ? one : many}`;
@@ -41,12 +42,6 @@ export function useLifeBalance() {
   const people = (coming ?? []).filter((i) => i.kind === "date" || i.kind === "birthday" || i.kind === "follow_up");
   const due = (cards ?? []).reduce((t, c) => t + c.last_total_due_paise, 0);
 
-  // Card use: the share of the limits in use, across cards that have one.
-  const limited = (history?.cards ?? []).filter((c) => c.limit_paise && c.limit_paise > 0);
-  const used = limited.reduce((t, c) => t + Math.max(0, c.outstanding_paise), 0);
-  const limit = limited.reduce((t, c) => t + (c.limit_paise ?? 0), 0);
-  const utilization = limit > 0 ? used / limit : null;
-
   // Money pace: how much of the allowance is left against how much of the period is left.
   let pace: number | null = null;
   if (summary && !isBlankSummary(summary)) {
@@ -59,16 +54,22 @@ export function useLifeBalance() {
     }
   }
 
+  // Money: where net worth stands against its best month of the last six.
+  const best = months.length ? Math.max(...months.map((m) => m.net_worth_paise)) : 0;
+  const money = latest && best > 0 ? Math.max(0, latest.net_worth_paise) / best : null;
+  // Dates: how much of this month's Dates money is still there.
+  const dpot = summary && !isBlankSummary(summary) ? summary.spending.dates : null;
+  const dates = dpot && dpot.allowance_paise > 0 ? Math.max(0, dpot.left_paise) / dpot.allowance_paise : null;
+  const pct = (v: number | null) => (v === null ? "–" : `${Math.round(v * 100)}%`);
+
+  // Clockwise from the top, as the mockup draws it: Money, Rhythms, Food, Dates, Circle, Pace.
   const axes: RadarAxis[] = [
-    { label: "Money", value: pace, says: pace === null ? "not set up" : `${Math.round(pace * 100)}% of pace` },
-    { label: "Food", value: healthPct === null ? null : healthPct / 100, says: healthPct === null ? "no food habit yet" : `${healthPct}% of this week's goals` },
-    { label: "Rhythms", value: list.length ? ok / list.length : null, says: list.length ? `${ok} of ${list.length} on track` : "none yet" },
-    { label: "Circle", value: coming ? Math.min(1, people.length / 2) : null, says: plural(people.length, "plan", "plans") + " in two weeks" },
-    {
-      label: "Cards",
-      value: utilization === null ? null : utilization <= 0.3 ? 1 : Math.max(0, 1 - (utilization - 0.3) / 0.7),
-      says: utilization === null ? "no card limits set" : `${Math.round(utilization * 100)}% of limits in use`,
-    },
+    { label: "Money", value: money, short: latest ? formatCompactINR(latest.net_worth_paise) : "–", says: latest ? `net worth ${formatCompactINR(latest.net_worth_paise)}, ${pct(money)} of its best month` : "no balances yet" },
+    { label: "Rhythms", value: list.length ? ok / list.length : null, short: list.length ? `${ok}/${list.length}` : "–", says: list.length ? `${ok} of ${list.length} on track` : "none yet" },
+    { label: "Food", value: healthPct === null ? null : healthPct / 100, short: healthPct === null ? "–" : `${healthPct}%`, says: healthPct === null ? "no food habit yet" : `${healthPct}% of this week's goals` },
+    { label: "Dates", value: dates, short: pct(dates), says: dates === null ? "no Dates money this month" : `${pct(dates)} of this month's Dates money left` },
+    { label: "Circle", value: coming ? Math.min(1, people.length / 2) : null, short: String(people.length), says: plural(people.length, "plan", "plans") + " in two weeks" },
+    { label: "Pace", value: pace, short: pct(pace), says: pace === null ? "not set up" : `${pct(pace)} of pace` },
   ];
 
   return { summary, months, latest, change, list, ok, healthPct, people, due, cards, diet, axes };

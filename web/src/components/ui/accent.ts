@@ -8,6 +8,10 @@ export const ACCENT = {
   amber: "bg-accent-amber",
   ink: "bg-foreground",
   muted: "bg-muted-foreground",
+  /** The mockups' "lavender": a light grey in dark mode, a dark grey in light mode. */
+  shade: "bg-shade-3",
+  /** The hairline colour, for the quietest slice of a chart. */
+  line: "bg-separator",
 } as const;
 export type Accent = keyof typeof ACCENT;
 
@@ -19,4 +23,6 @@ export const ACCENT_VAR: Record<Accent, string> = {
   amber: "hsl(var(--accent-amber))",
   ink: "hsl(var(--foreground))",
   muted: "hsl(var(--muted-foreground))",
+  shade: "hsl(var(--shade-3))",
+  line: "hsl(var(--separator))",
 };

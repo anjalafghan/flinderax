@@ -162,8 +162,9 @@ export default function Sentence({
             <span>{selectedWhen} · {budgetLabel} · {selectedMood}</span>
           </span>
           <span className="jar-preferences-action">
-            {preferenceCount ? `${preferenceCount} set` : "Preferences"}
-            <span aria-hidden>＋</span>
+            <span className="visually-hidden">{preferenceCount ? `${preferenceCount} set` : "Preferences"}</span>
+            {preferenceCount > 0 && <span className="jar-preferences-count" aria-hidden>{preferenceCount}</span>}
+            <span className="jar-preferences-plus" aria-hidden>＋</span>
           </span>
         </summary>
       <p className="sentence">
@@ -332,6 +333,9 @@ export default function Sentence({
             type="submit"
             disabled={busy}
           >
+            <svg className="draw-heart" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <path d="M12 20.3c-4.6-3.2-8.3-6.4-8.3-10.4 0-2.6 2-4.6 4.4-4.6 1.6 0 3 .9 3.9 2.2.9-1.3 2.3-2.2 3.9-2.2 2.4 0 4.4 2 4.4 4.6 0 4-3.7 7.2-8.3 10.4z" />
+            </svg>
             Draw a slip
           </button>
         )}

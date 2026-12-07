@@ -1,99 +1,140 @@
-# joy: design language (7 Dec 2026)
+# joy: design language ("Technical Grotesque", 7 Dec 2026)
 
-This replaces the Apple-style rebuild of 5 Dec (`.claude/design-apple-refresh.md`, kept locally for history).
-The reference is the set of mockups the user approved on 7 Dec: Today, Money and the Date jar, each in
-dark and light, desktop and phone. A neutral, almost monochrome product: black and white do the work,
-and a few accent colours mark data, never decoration. Dates is the one place that is allowed to be playful.
+The source of truth is the set of mockups the user approved on 7 Dec 2026: Today, Money and the Date Jar,
+in dark and light, desktop and phone, with the design-system sheet that came with them. The site is built to
+look like those mockups. When a page and this document disagree with the mockups, the mockups win: fix both.
+
+A monochrome-first product. Crisp near-black and near-white surfaces, hairline borders, greyscale photos,
+and a few surgical accent colours that only ever mark data. The Date Jar is the one playful place: it keeps
+the same shell and adds Chewy, Sniglet and blush.
 
 ## Principles
 
-- **Monochrome first.** Surfaces, text and controls are greys from near-black to white. Colour appears only
-  in data: a ring, a bar, a chart line, a status dot.
-- **Bento of bordered cards.** Every group is a card: an 18px radius, a 1px hairline border, no shadow.
-  Cards sit in grids (12 columns on desktop, one column on phones) with 24px gaps.
-- **The current place is inverted.** The active nav item, the active tab and the chosen option are a
-  filled pill in the opposite of the canvas (white on dark, black on light).
-- **Buttons are outlined pills.** A card-coloured pill with a 1px border in the text colour. No filled
-  colour buttons, except the Dates draw button (blush).
-- **Numbers are typeset, not decorated.** Big figures in IBM Plex Sans, amounts in rows in Geist Mono with
-  tabular figures. Money is always rupees from integer paise (`formatINR`, `formatWholeINR`).
-- **Small labels may be uppercase.** Eyebrows over a figure ("NET WORTH", "SPEND FORECAST") are 12px,
-  semibold, tracked and uppercase, often led by a 6px accent dot.
-- **Motion is Magic UI.** Sections arrive with Blur Fade (`PageMain`), figures roll with Number Ticker,
-  rings fill with Animated Circular Progress Bar, the hero carries a Border Beam, its backdrop is a
-  Flickering Grid, and cards light up under the cursor with Magic Card. Animations always play.
+- **Monochrome first.** Surfaces, text and controls are greys. Colour appears only in data and status:
+  a ring, a bar, a chart line, a dot, a trend figure. Never a decorative fill, never a coloured icon tile.
+- **Bento of bordered cards.** Every group is a card: 18px corners, a 1px hairline, no shadow. Depth is a
+  surface step (canvas → card → raised), not elevation. Cards sit on a 12-column grid with 24–32px gaps
+  on desktop and stack on phones with 16–20px gaps.
+- **The current place is inverted.** The active nav item, the active tab and the chosen option are a filled
+  pill in the opposite of the canvas (white on dark, black on light).
+- **Buttons are outlined pills.** A card-coloured pill with a 1px border in the text colour. The only filled
+  buttons are the inverted primary (rare) and the Date Jar's blush "Draw a slip".
+- **Numbers are typeset.** Big figures in IBM Plex Sans (`font-metric`), amounts in rows and headline money in
+  Geist Mono (`font-mono`), always tabular. Money is rupees from integer paise (`formatINR`, `formatWholeINR`,
+  `formatCompactINR` for chart scales and phones).
+- **Eyebrows are small and uppercase.** "NET WORTH", "PERIOD SPENT · 15%": 12px semibold, tracked, uppercase,
+  often led by a 6px status dot.
+- **Calm voice.** Direct, actionable, a quiet daily briefing. Verb-led buttons ("Log Spending", "Draw a slip").
 
 ## Tokens
 
-All tokens live in `web/src/index.css` as HSL triples behind Tailwind colour names. Components use the names,
-never hex.
+All tokens live in `web/src/index.css` as HSL triples behind Tailwind names. Components use the names, never hex.
+The mockups' own names are on the left; use the app name on the right.
 
-| Role | Name | Dark | Light |
+| Mockup | App name | Dark | Light |
 |---|---|---|---|
-| Canvas | `canvas`, `background` | #0A0A0A | #F5F5F5 |
-| Sidebar, top bars | `sidebar` | #111111 | #FFFFFF |
-| Card | `card` | #141414 | #FFFFFF |
-| Raised (inside a card, inputs) | `raised` | #1F1F1F | #F0F0F0 |
-| Hairline | `separator`, `border` | #262626 | #E5E5E5 |
-| Text | `foreground` | #FAFAFA | #0A0A0A |
-| Secondary text | `muted-foreground` | #A3A3A3 | #525252 |
-| Inverted pill | `primary` / `primary-foreground` | #FAFAFA on #0A0A0A | #0A0A0A on #FAFAFA |
-| Red (money, over) | `accent-red`, `over` | #FF2A5F | #BE123C |
-| Blue (spend, health, pace ring) | `accent-blue` | #38BDF8 | #0369A1 |
-| Emerald (done, good, circle) | `accent-emerald`, `good` | #10B981 | #047857 |
-| Amber (warning, "do this") | `accent-amber`, `warn` | #FBBF24 | #B45309 |
-| Blush (Dates only) | `blush` | #FDA4AF | #FDA4AF |
+| `canvas` | `canvas`, `background` | #0A0A0A | #F5F5F5 |
+| `sidebar` | `sidebar` | #111111 | #FFFFFF |
+| `card` | `card` | #141414 | #FFFFFF |
+| `card-elevated` | `raised` | #1F1F1F | #F0F0F0 |
+| `line` | `separator`, `border` | #262626 | #E5E5E5 |
+| `on-dark` | `foreground` | #FAFAFA | #0A0A0A |
+| `on-dark-muted` | `muted-foreground` | #A3A3A3 | #525252 |
+| `card-light` / `on-light` | `primary` / `primary-foreground` | #FAFAFA / #0A0A0A | #0A0A0A / #FAFAFA |
+| `mint` `coral` `lavender` `amber` (tonal chips) | `shade-1` … `shade-4` / `on-shade` | white → light greys | black → dark greys |
+| `accent-red` | `accent-red` (`over`) | #FF2A5F | #BE123C |
+| `accent-blue` | `accent-blue` | #38BDF8 | #0369A1 |
+| `accent-emerald` | `accent-emerald` (`good`) | #10B981 | #047857 |
+| `accent-amber` | `accent-amber` (`warn`) | #FBBF24 | #B45309 |
+| `blush` / `on-blush` | `blush` | #FDA4AF on #0A0A0A | same |
 
-Pillars keep one colour each, everywhere: Money red, Health blue, Circle emerald, This week / cards neutral.
+The tonal chips are greys, not colours: in dark mode `shade-1` is white and `shade-3` (the mockups'
+"lavender") is #D4D4D4; in light mode they invert to black and dark greys. Text on them is `on-shade`.
+
+Meaning stays fixed: red is money moving out, over and to-do; blue is spending, health and pace; emerald is done,
+good and money in; amber is "do this". Today's pillars: Money red, Circle emerald, Health blue, This week neutral.
 
 ## Type
 
-| Use | Family | Size / line / weight |
-|---|---|---|
-| Headings (`h1`–`h4`, `.font-display`) | Red Hat Display | hero 32/38 700, page 22/28 600, section 18/24 600, card 16/22 600 |
-| Body | Instrument Sans | 14/20 400; small 12/16 |
-| Labels | Instrument Sans | 13/18 600; small 12/16 600 |
-| Big figures (`.font-rounded`, `.font-metric`) | IBM Plex Sans | 26–48px 600–700, tabular |
-| Amounts in rows (`.font-mono`) | Geist Mono | 15/20 600, tabular |
-| Dates (`.font-chewy`, `.font-sniglet`) | Chewy, Sniglet | jar title, slips, Dates buttons |
+The scale is a set of Tailwind utilities (`text-<name>` carries size, line height, tracking and weight).
 
-All fonts are self-hosted (`web/src/fonts`, `web/src/joy/fonts`); the CSP allows no font host. The rupee sign
-falls back to the system font, which is fine.
+| Utility | Family | Size / line / weight | Use |
+|---|---|---|---|
+| `text-hero-title` | Red Hat Display | 32/38 700, -0.5 | hero figures, Money's headline |
+| `text-page-title` | Red Hat Display | 22/28 600, -0.3 | top bar place name |
+| `text-section-title` | Red Hat Display | 18/24 600, -0.2 | card titles, greetings |
+| `text-card-title` | Red Hat Display | 16/22 600, -0.1 | small card titles |
+| `text-body-md` | Instrument Sans | 14/20 400 | body |
+| `text-body-sm` | Instrument Sans | 12/16 400 | captions, secondary lines |
+| `text-label-md` | Instrument Sans | 13/18 600 | nav, row names, buttons |
+| `text-label-sm` | Instrument Sans | 12/16 600 | eyebrows, chips, small buttons |
+| `text-metric-xl` + `font-metric` | IBM Plex Sans | 26/32 700 | KPI figures |
+| `text-metric-md` + `font-mono` | Geist Mono | 15/20 600 | amounts in rows |
+| `font-[Chewy]`, `font-[Sniglet]` | Chewy, Sniglet | — | Date Jar only |
+
+All fonts are self-hosted (`web/src/fonts`, `web/src/joy/fonts`); the CSP allows no font host.
+
+## Shape, spacing, motion
+
+- Radii: `rounded-card` 18px (cards), `rounded-input` 10px (inputs, tiles inside cards, the phone tab
+  items), `rounded-pill` (badges, nav, buttons).
+- Spacing: 4 / 8 / 16 / 24 / 32. Desktop main has 32px padding and is capped at 1200px (Date Jar 1100px).
+- Motion is plain CSS. State changes (hover, border, background) take 180ms on `ease-state`
+  (`cubic-bezier(0.2, 0, 0, 1)`): `transition-colors duration-180 ease-state`. Surfaces that appear (toasts,
+  revealed cards) use `.surface-enter` (240ms, same curve). Nothing moves layout. No animation library:
+  Magic UI and `motion` were removed on 7 Dec 2026; use shadcn/ui primitives (`components/ui`) for behaviour.
 
 ## Layout
 
-- **Desktop shell:** a 240px sidebar (brand mark and theme toggle, the five sections as pills with their pages
-  nested under the open one, Settings and "Both of you" at the foot), then a top bar 80px high with the place
-  ("Money · Overview"), a jump-to search and the "Log spending" pill. Content is capped at 1200px with 32px padding.
-- **Phone shell:** a sticky top bar (mark, "joy · Mon, 7 Dec", Log spending), the open section's pages as
-  pills under it, and a five-column bottom tab bar (Today, Money, Life, Us, Review) whose active item is inverted.
-- **Today:** the hero (safe to spend, days-left ring, the working, personal and Dates parts, the pay-period bar),
-  then "Do this" and the forecast, net worth, the plan split / life in balance / coming up row, the month in
-  order, transfers to classify, the pillars, at a glance, goals and shortcuts.
-- **Money:** "How the household is doing" with a row of KPI cards, saved this pay period beside the net worth
-  breakdown, money in and out, where the money goes beside top payees, patterns, and insights.
-- **Dates:** the jar on the left, the draw controls on the right (make it fit tonight, the blush "Draw a slip"
-  pill, whose turn it is, mark a day to remember, the month's dates budget). Chewy and Sniglet, blush and the
-  slip colours; no green in the jar.
+- **Desktop shell:** a 240px sidebar (mark, "joy", theme toggle; the five sections as pills with the open
+  one's pages nested on a hairline; Settings; the couple's photo or a heart with "Both of you" and
+  "Mon, 7 Dec · 23d left" at the foot), then an 80px top bar: "Today · Monday, 7 December", a search box
+  (max 448px) and the outlined "Log Spending" pill.
+- **Phone shell:** a sticky top bar (heart mark, "joy · Mon, 7 Dec", Settings, Log Spending), the open
+  section's pages as pills under it, and a five-tab bottom bar whose active item is an inverted 10px tile.
+- **Today:** the hero (latest kept-date photo in greyscale under a scrim, or a plain card; status pill, the
+  working, the days-left ring, safe to spend, Personal and Dates boxes, the pay-period bar); the brief (col 7)
+  beside the forecast (col 5); net worth; plan split, life in balance and pay period & coming up; your month
+  in order; money moved to the reserve; the four pillars; at a glance & coming up; our goals (col 5) beside
+  shortcuts (col 7).
+- **Money:** "How the household is doing" and the saved pill; five KPI cards; saved this pay period (col 5)
+  beside net worth (col 7); money in and out (three lines); where the money goes (col 5) beside top payees
+  (col 7); patterns in thirds (salary, weekday spending, notes, then SIPs and AutoPay); insights (health card
+  with three figure boxes and impact cards, then refunds, charges, duplicates, unusual months in halves).
+- **Date Jar:** the sidebar's Us group opens with a red heart, "joy" in Chewy and the slip count beside Jar;
+  a 64px top bar with "{couple}: the date jar" in Chewy, a blush "tonight" chip, "Can't agree? Check in
+  separately" and "Add a slip". The jar (clear glass, zinc lid, dark label with a blush edge, pastel slips,
+  no lantern) on the left; on the right "Make it fit tonight" (a card with a round +), the blush Chewy
+  "Draw a slip" with its heart and the outlined "something new", whose turn it is, "Mark a day to remember",
+  and the month's dates budget with the blush amount left and a red bar.
 
 ## Building blocks
 
-- `components/ui/panel.tsx`: `Panel` (the bordered card), `Eyebrow` (the dotted uppercase label), `PillLink`
-  (the outlined pill that goes somewhere) and `Bar` (a thin bar on the raised track).
-- `components/ui/accent.ts`: the accent names as Tailwind classes (`ACCENT`) and CSS colours for SVG (`ACCENT_VAR`).
-- `components/feature/today/`: Today's bento pieces (forecast, net worth trend, plan split, balance radar,
-  before-payday timeline, the hero photo). `hooks/useLifeBalance.ts` feeds the pillars, the brief and the radar.
-- `hooks/useThemeColor.ts`: a token as a concrete colour for canvases (the Flickering Grid can't read CSS variables).
-- Dates: `web/src/joy/styles/bento.css` is loaded last and restyles the jar's chrome to these rules.
+- `components/ui/panel.tsx`: `Panel` (the bordered card), `Eyebrow` (dotted uppercase label), `SectionHead`
+  (a section title and its quiet note), `pillClass` / `PillLink` (the outlined pill), `Chip` (tonal chip on
+  `shade-*` or `raised`), `Bar` (thin bar on the raised track).
+- `components/ui/accent.ts`: accent names as classes (`ACCENT`) and as CSS colours for SVG (`ACCENT_VAR`).
+- `components/ui/ring.tsx`: the plain SVG ring (r 50, stroke 10, round caps).
+- `components/feature/today/`: Today's pieces (forecast, net worth trend, plan split, balance radar, coming-up
+  timeline, hero photo). `hooks/useLifeBalance.ts` feeds the pillars, the brief and the radar.
+- `components/layout/jarHead.ts`: what the jar tells the header and sidebar (couple, slip count, turn).
+- Dates: `web/src/joy/styles/bento.css` loads last and restyles the jar to these rules.
+
+## Charts
+
+One axis, recessive dashed grid, compact rupee labels, 2–2.5px lines with round joins, a hover crosshair
+with the month's figures. Money in emerald, spent red, invested blue; net worth red over a red wash.
+Each chart is drawn twice (wide and phone), and CSS shows one.
 
 ## Images
 
-Photos are shown in greyscale (`.photo-mono`), except Dates keepsakes and the jar, which keep their colour.
-The hero uses the couple's latest kept-date photo when there is one, else a Flickering Grid. Images are only
-ever served from joy's own origin (the CSP allows no other image host).
+Photos are greyscale (`.photo-mono`), except Dates keepsakes, which keep their colour. Images are only ever
+served from joy's own origin (the CSP allows no other image host), so there are no stock photos: the hero
+uses the couple's own latest kept-date photo, or none.
 
 ## Don'ts
 
-- No sage tint, no grouped-list-with-inset-hairline styling, no SF Pro Rounded: those were the 5 Dec look.
-- No coloured card backgrounds or gradients on cards (the hero's photo scrim is the one gradient).
-- No colour that means nothing: if a dot or bar is coloured, it is one of the pillar or status colours.
+- No coloured icon tiles, no coloured card backgrounds, no gradients on cards (the hero scrim is the one).
+- No colour that means nothing: a coloured dot, bar or figure is one of the accent or status colours.
+- No animation library and no hand-rolled motion beyond the two CSS timings above.
+- No hex in components: use the token names.

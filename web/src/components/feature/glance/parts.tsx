@@ -1,7 +1,5 @@
-import { useEffect, useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 
-import { Highlighter } from "@/components/ui/highlighter";
-import { NumberTicker } from "@/components/magicui/number-ticker";
 import { cn } from "@/utils/cn";
 
 /** A thin progress line under a figure: the share filled, in the colour given. */
@@ -51,10 +49,7 @@ export function Tag({
   );
 }
 
-/**
- * A rupee figure that rolls into place. Screen readers and tests get the settled value; the rolling
- * digits are only drawn.
- */
+/** A rupee figure in the metric face. */
 export function Figure({
   paise,
   format,
@@ -64,44 +59,10 @@ export function Figure({
   format: (paise: number) => string;
   className?: string;
 }) {
-  return (
-    <span className={cn("font-rounded", className)}>
-      <span className="sr-only">{format(paise)}</span>
-      <NumberTicker aria-hidden value={paise} format={(n) => format(Math.round(n))} />
-    </span>
-  );
+  return <span className={cn("font-rounded", className)}>{format(paise)}</span>;
 }
 
-/** The app's tint, resolved: rough-notation draws in SVG attributes, which can't read CSS variables. */
-function useTintColour(alpha: number): string {
-  const [colour, setColour] = useState(`rgba(120, 150, 110, ${alpha})`);
-  useEffect(() => {
-    const read = () => {
-      const v = getComputedStyle(document.documentElement)
-        .getPropertyValue("--tint")
-        .trim();
-      if (v) setColour(`hsl(${v.replace(/\s+/g, " ")} / ${alpha})`);
-    };
-    read();
-    // The theme toggler flips a class on <html>; read the tint again when it does.
-    if (typeof MutationObserver === "undefined") return;
-    const mo = new MutationObserver(read);
-    mo.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
-    return () => mo.disconnect();
-  }, [alpha]);
-  return colour;
-}
-
-/** A marker stroke under the figure that matters most in a sentence, drawn once when the page opens. */
+/** The figure that matters most in a sentence, set in the ink. */
 export function Mark({ children }: { children: ReactNode }) {
-  const colour = useTintColour(0.45);
-  // rough-notation puts its drawing in the parent element; a positioned wrapper keeps it on the
-  // figure when the layout around the sentence moves.
-  return (
-    <span className="relative inline-block">
-      <Highlighter action="highlight" color={colour} padding={3} iterations={1}>
-        <span className="font-medium text-foreground">{children}</span>
-      </Highlighter>
-    </span>
-  );
+  return <span className="font-semibold text-foreground">{children}</span>;
 }

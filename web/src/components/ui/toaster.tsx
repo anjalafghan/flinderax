@@ -1,5 +1,4 @@
 import { useSyncExternalStore } from "react";
-import { AnimatePresence, motion } from "motion/react";
 import { AlertCircle, CheckCircle2, Info } from "lucide-react";
 
 import { current, dismiss, subscribe } from "@/components/ui/toast";
@@ -16,19 +15,13 @@ export function Toaster() {
       aria-live="polite"
       className="pointer-events-none fixed inset-x-0 top-[max(0.75rem,env(safe-area-inset-top))] z-[100] flex flex-col items-center gap-2 px-4"
     >
-      <AnimatePresence initial={false}>
         {list.map((t) => {
           const Icon = ICON[t.kind];
           return (
-            <motion.div
+            <div
               key={t.id}
-              layout
               role={t.kind === "error" ? "alert" : "status"}
-              initial={{ opacity: 0, y: -16, scale: 0.96 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: -10, scale: 0.98 }}
-              transition={{ type: "spring", stiffness: 420, damping: 34 }}
-              className="material pointer-events-auto flex max-w-md items-center gap-3 rounded-xl py-2.5 pl-4 pr-2 shadow-[0_10px_30px_-12px_rgb(0_0_0/0.25)]"
+              className="surface-enter material pointer-events-auto flex max-w-md items-center gap-3 rounded-xl py-2.5 pl-4 pr-2 shadow-[0_10px_30px_-12px_rgb(0_0_0/0.25)]"
             >
               <button
                 type="button"
@@ -56,10 +49,9 @@ export function Toaster() {
                   {t.action.label}
                 </button>
               )}
-            </motion.div>
+            </div>
           );
         })}
-      </AnimatePresence>
     </div>
   );
 }

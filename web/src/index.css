@@ -55,8 +55,57 @@
 }
 
 @theme {
-  --animate-pulsate: pulsate var(--duration) ease-out infinite;
-  --animate-pulsate-ripple: pulsate-ripple var(--duration) cubic-bezier(0.16, 1, 0.3, 1) infinite;
+  /* The type scale from the joy design system (docs/design.md): text-hero-title, text-label-sm... */
+  --text-hero-title: 32px;
+  --text-hero-title--line-height: 38px;
+  --text-hero-title--letter-spacing: -0.5px;
+  --text-hero-title--font-weight: 700;
+  --text-page-title: 22px;
+  --text-page-title--line-height: 28px;
+  --text-page-title--letter-spacing: -0.3px;
+  --text-page-title--font-weight: 600;
+  --text-section-title: 18px;
+  --text-section-title--line-height: 24px;
+  --text-section-title--letter-spacing: -0.2px;
+  --text-section-title--font-weight: 600;
+  --text-card-title: 16px;
+  --text-card-title--line-height: 22px;
+  --text-card-title--letter-spacing: -0.1px;
+  --text-card-title--font-weight: 600;
+  --text-body-md: 14px;
+  --text-body-md--line-height: 20px;
+  --text-body-sm: 12px;
+  --text-body-sm--line-height: 16px;
+  --text-body-sm--letter-spacing: 0.1px;
+  --text-label-md: 13px;
+  --text-label-md--line-height: 18px;
+  --text-label-md--letter-spacing: 0.1px;
+  --text-label-md--font-weight: 600;
+  --text-label-sm: 12px;
+  --text-label-sm--line-height: 16px;
+  --text-label-sm--letter-spacing: 0.15px;
+  --text-label-sm--font-weight: 600;
+  --text-mono-md: 14px;
+  --text-mono-md--line-height: 20px;
+  --text-mono-md--font-weight: 500;
+  --text-metric-md: 15px;
+  --text-metric-md--line-height: 20px;
+  --text-metric-md--letter-spacing: -0.1px;
+  --text-metric-md--font-weight: 600;
+  --text-metric-xl: 26px;
+  --text-metric-xl--line-height: 32px;
+  --text-metric-xl--letter-spacing: -0.4px;
+  --text-metric-xl--font-weight: 700;
+  --radius-card: 18px;
+  --radius-input: 10px;
+  --radius-pill: 9999px;
+  /* Tonal chips: monochrome surfaces, white-on-black in dark and black-on-white in light. */
+  --color-shade-1: hsl(var(--shade-1));
+  --color-shade-2: hsl(var(--shade-2));
+  --color-shade-3: hsl(var(--shade-3));
+  --color-shade-4: hsl(var(--shade-4));
+  --color-on-shade: hsl(var(--on-shade));
+  --ease-state: cubic-bezier(0.2, 0, 0, 1);
   --color-border: hsl(var(--border));
   --color-input: hsl(var(--input));
   --color-ring: hsl(var(--ring));
@@ -183,6 +232,11 @@
     --accent-emerald: 163 94% 24%;
     --accent-amber: 26 90% 37%;
     --blush: 353 96% 82%;
+    --shade-1: 0 0% 4%;
+    --shade-2: 0 0% 9%;
+    --shade-3: 0 0% 15%;
+    --shade-4: 0 0% 4%;
+    --on-shade: 0 0% 98%;
 
     --soft: 0 0% 32%;
     --sage: var(--accent-emerald);
@@ -243,6 +297,11 @@
     --accent-emerald: 160 84% 39%;
     --accent-amber: 43 96% 56%;
     --blush: 353 96% 82%;
+    --shade-1: 0 0% 100%;
+    --shade-2: 0 0% 90%;
+    --shade-3: 0 0% 83%;
+    --shade-4: 0 0% 96%;
+    --on-shade: 0 0% 4%;
 
     --soft: 0 0% 64%;
     --good-tint: 160 84% 39% / 0.16;
@@ -488,37 +547,6 @@ button:not(:disabled):active,
   }
 }
 
-/* Magic UI's animated theme toggler (shadcn registry). Upstream turns off every root view transition;
-   here only while the toggler is running, so page changes keep their cross-fade. */
-html[data-magicui-theme-vt="active"]::view-transition-old(root),
-html[data-magicui-theme-vt="active"]::view-transition-new(root) {
-  animation: none;
-  mix-blend-mode: normal;
-}
-html[data-magicui-theme-vt="active"]::view-transition-group(root) {
-  animation-duration: var(--magicui-theme-toggle-vt-duration);
-}
-
-/* Magic UI's pulsating button (shadcn registry @magicui/pulsating-button). Its utilities are named
-   animate-pulsate here, not animate-pulse, so Tailwind's own pulse keeps driving the loading skeletons. */
-@keyframes pulsate {
-  0%,
-  100% {
-    box-shadow: 0 0 0 0 var(--pulse-color, oklch(from var(--bg) l c h / 0.5));
-  }
-  50% {
-    box-shadow: 0 0 0 var(--distance) var(--pulse-color, oklch(from var(--bg) l c h / 0.5));
-  }
-}
-@keyframes pulsate-ripple {
-  0% {
-    box-shadow: 0 0 0 0 oklch(from var(--pulse-color, var(--bg)) l c h / 1);
-  }
-  100% {
-    box-shadow: 0 0 0 var(--distance) oklch(from var(--pulse-color, var(--bg)) l c h / 0);
-  }
-}
-
 /* Loading placeholders breathe, as system placeholders do. */
 @keyframes placeholder {
   50% {
@@ -529,38 +557,13 @@ html[data-magicui-theme-vt="active"]::view-transition-group(root) {
   animation: placeholder 1.6s ease-in-out infinite;
 }
 
-/* Magic UI shimmer button. */
-@theme inline {
-  --animate-shimmer-slide: shimmer-slide var(--speed) ease-in-out infinite alternate;
-  --animate-spin-around: spin-around calc(var(--speed) * 2) infinite linear;
-  @keyframes shimmer-slide {
-  to {
-    transform: translate(calc(100cqw - 100%), 0);
-    }
+/* Motion (docs/design.md): state changes take 180ms and surfaces enter in 240ms, on one curve. */
+@keyframes surface-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
   }
-  @keyframes spin-around {
-  0% {
-    transform: translateZ(0) rotate(0);
-    }
-  15%, 35% {
-    transform: translateZ(0) rotate(90deg);
-    }
-  65%, 85% {
-    transform: translateZ(0) rotate(270deg);
-    }
-  100% {
-    transform: translateZ(0) rotate(360deg);
-    }
-  }
-
-  /* Magic UI animated shiny text. */
-  --animate-shiny-text: shiny-text 8s infinite;
-  @keyframes shiny-text {
-  0%, 90%, 100% {
-    background-position: calc(-100% - var(--shiny-width)) 0;
-    }
-  30%, 60% {
-    background-position: calc(100% + var(--shiny-width)) 0;
-    }
-  }
+}
+.surface-enter {
+  animation: surface-enter 240ms cubic-bezier(0.2, 0, 0, 1) both;
 }

@@ -5,7 +5,6 @@ import { planApi } from "@/services/api";
 import type { Account, Bucket, Commitment } from "@/services/types";
 import { keys, useCommitments, usePlannerMutation } from "@/hooks/usePlanner";
 import { AccountSelect } from "@/components/feature/AccountSelect";
-import { BorderBeam } from "@/components/ui/border-beam";
 import { Button } from "@/components/ui/button";
 import { ChipGroup } from "@/components/ui/chips";
 import { InfoTip } from "@/components/ui/info-tip";
@@ -13,7 +12,6 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { MoneyInput } from "@/components/ui/money-input";
 import { ResetButton } from "@/components/ui/reset-button";
-import { ShimmerButton } from "@/components/ui/shimmer-button";
 import { Stepper } from "@/components/ui/stepper";
 import { Figure } from "@/components/feature/glance/parts";
 import { formatINR, toPaise } from "@/utils/money";
@@ -458,13 +456,6 @@ function AddPaymentDialog({
         aria-labelledby="add-fixed-title"
         className="relative max-h-[92dvh] w-full max-w-[560px] overflow-y-auto rounded-t-3xl bg-card p-5 shadow-2xl sm:rounded-3xl sm:p-6"
       >
-        <BorderBeam
-          size={90}
-          duration={7}
-          colorFrom="hsl(var(--tint))"
-          colorTo="hsl(var(--wheat))"
-          borderWidth={2}
-        />
         <div className="mb-5 flex items-center justify-between gap-4">
           <h2 id="add-fixed-title" className="title-2 m-0">
             Add fixed payment
@@ -770,16 +761,14 @@ export function FixedPayments({ accounts }: { accounts: Account[] }) {
               </span>
             </p>
           </div>
-          <ShimmerButton
+          <button
             type="button"
             onClick={() => setAdding(true)}
-            background="hsl(var(--tint))"
-            shimmerColor="hsl(var(--wheat))"
-            className="h-11 gap-1.5 px-5 text-[15px] font-semibold"
+            className="inline-flex h-10 items-center gap-1.5 rounded-pill border border-foreground bg-card px-4 text-label-md text-foreground transition-colors duration-180 ease-state hover:bg-raised"
           >
             <Plus className="h-4 w-4" aria-hidden />
             Add fixed payment
-          </ShimmerButton>
+          </button>
         </div>
 
         {o.total_paise > 0 && (

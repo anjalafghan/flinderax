@@ -1,5 +1,4 @@
 import * as React from "react";
-import { motion } from "motion/react";
 import { cn } from "@/utils/cn";
 
 interface TabsContextType {
@@ -78,12 +77,10 @@ const TabsTrigger = React.forwardRef<
       onClick={() => context.onValueChange(value)}
       {...props}
     >
-      {/* The segmented control's thumb: one white pill that slides to the chosen segment. */}
+      {/* The segmented control's thumb: the chosen segment sits on a card. */}
       {isActive && (
-        <motion.span
-          layoutId={`thumb-${context.id}`}
-          transition={{ type: "spring", stiffness: 500, damping: 40 }}
-          className="absolute inset-0 rounded-[7px] bg-card shadow-[0_3px_8px_rgb(0_0_0/0.12),0_0_0_0.5px_rgb(0_0_0/0.04)] dark:bg-[hsl(36_6%_30%)]"
+        <span
+          className="absolute inset-0 rounded-[7px] border border-separator bg-card"
           aria-hidden
         />
       )}
