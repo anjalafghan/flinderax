@@ -12,4 +12,5 @@ export PASETO_KEY="$(head -c 32 /dev/zero | base64)"
 export SIGNUP_CODE="e2e-code"
 export TZ="Asia/Kolkata"
 export STATIC_DIR="$PWD/web/dist"
-exec target/debug/joy
+# The release builds in a worktree with CARGO_TARGET_DIR pointing at the main checkout's target/.
+exec "${CARGO_TARGET_DIR:-target}/debug/joy"
