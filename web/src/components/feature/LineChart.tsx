@@ -31,6 +31,7 @@ export function LineChart({
   markers = [],
   ariaLabel = "Projection chart",
   markerLabel = "A month you'd fall short",
+  legend = true,
 }: {
   labels: string[];
   series: ChartSeries[];
@@ -38,6 +39,8 @@ export function LineChart({
   ariaLabel?: string;
   /** What a marker dot means, for the legend. */
   markerLabel?: string;
+  /** False when the card draws its own key; the marker note still shows. */
+  legend?: boolean;
 }) {
   const gid = useId().replace(/:/g, "");
   const all = series.flatMap((s) => s.values);
@@ -169,8 +172,9 @@ export function LineChart({
           </g>
         ))}
       </svg>
+      {(legend || markers.length > 0) && (
       <figcaption className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-        {series.map((s) => (
+        {legend && series.map((s) => (
           <span key={s.label} className="inline-flex items-center gap-1.5">
             <svg width="18" height="6" aria-hidden>
               <line
@@ -193,6 +197,7 @@ export function LineChart({
           </span>
         )}
       </figcaption>
+      )}
     </figure>
   );
 }

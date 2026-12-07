@@ -5,6 +5,7 @@ import {
   type ReactNode,
 } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
 import {
   Baby,
   ChevronDown,
@@ -21,7 +22,7 @@ import { LifeLine } from "@/components/feature/life/LifeLine";
 import { hue, ink, type Hue } from "@/components/feature/life/hue";
 import { RupeeOdometer } from "@/components/feature/life/flair";
 import { Header } from "@/components/layout/Header";
-import { PageTitle } from "@/components/ui/page-title";
+import { segBarClass, segItemClass } from "@/components/ui/segmented";
 import { Button } from "@/components/ui/button";
 import { ResetButton } from "@/components/ui/reset-button";
 import { Input } from "@/components/ui/input";
@@ -1009,34 +1010,73 @@ function ProfileForm({
 
 // ---------- page ----------
 
+/** Life's pages, as the segmented bar over the page (the phone already has them under its top bar). */
+const LIFE_TABS = [
+  { to: "/glance", label: "At a glance" },
+  { to: "/life", label: "Life line" },
+  { to: "/year", label: "Year ahead" },
+  { to: "/what-if", label: "What if" },
+  { to: "/work", label: "Work" },
+  { to: "/health", label: "Health" },
+] as const;
+
 export default function LifePage() {
   const { data, isLoading, isError, refetch } = useLife();
+  const [bands, setBands] = useState(true);
 
   return (
     <div className="min-h-screen text-foreground">
       <Header />
-      <PageMain className="page page-narrow stack">
-        <PageTitle
-          title="Life line"
-          sub="Your money from now to 90, and what each choice does to it: the wedding, a child, a home, work and later life."
-        />
+      <PageMain className="page flex flex-col gap-5 md:gap-7">
+        <section aria-label="Life line" className="flex flex-col gap-5">
+          <nav aria-label="Life sections" className={cn(segBarClass, "max-md:hidden")}>
+            {LIFE_TABS.map((t) => (
+              <Link
+                key={t.to}
+                to={t.to}
+                viewTransition
+                aria-current={t.to === "/life" ? "page" : undefined}
+                className={segItemClass(t.to === "/life")}
+              >
+                {t.label}
+              </Link>
+            ))}
+          </nav>
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <h1 className="m-0 text-balance text-section-title text-foreground md:text-hero-title">Life line</h1>
+              <p className="m-0 mt-1 max-w-2xl text-body-md text-muted-foreground">
+                Your money from now to 90, and what each choice does to it: the wedding, a child, a home, work and
+                later life.
+              </p>
+            </div>
+            <button
+              type="button"
+              aria-pressed={bands}
+              onClick={() => setBands((b) => !b)}
+              className="inline-flex min-h-9 items-center gap-2 rounded-input border border-separator bg-card px-3.5 text-label-sm text-foreground transition-colors duration-180 ease-state hover:border-muted-foreground"
+            >
+              <span aria-hidden className={cn("h-2 w-2 rounded-pill", bands ? "bg-accent-blue" : "bg-muted-foreground")} />
+              ±2% return bands: {bands ? "On" : "Off"}
+            </button>
+          </div>
+        </section>
 
+        <LifeLine bands={bands} />
+
+        <div className="stack">
         {isLoading && (
           <div
-            className="h-64 animate-pulse rounded-2xl bg-muted/40"
+            className="h-64 animate-pulse rounded-card bg-raised"
             aria-label="Loading your life plan"
           />
         )}
-
         {isError && !data && (
           <Retry
             message="Couldn't load your life plan."
             onRetry={() => void refetch()}
           />
         )}
-
-        <LifeLine />
-
         <EducationCard />
 
         {data && (
@@ -1056,6 +1096,7 @@ export default function LifePage() {
             <Assumptions a={data.plan.assumptions} />
           </>
         )}
+        </div>
       </PageMain>
     </div>
   );

@@ -438,7 +438,7 @@ function MonthChip({
   );
 }
 
-function AddPaymentDialog({
+export function AddPaymentDialog({
   accounts,
   onClose,
 }: {

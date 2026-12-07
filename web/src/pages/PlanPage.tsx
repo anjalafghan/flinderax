@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { Trash2 } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
 
 import { planApi } from "@/services/api";
 import type { Account, Income } from "@/services/types";
@@ -38,9 +38,9 @@ import { accountName } from "@/utils/planner";
 import { checkDatedAmount } from "@/utils/validate";
 import { cn } from "@/utils/cn";
 import { GuidanceCard } from "@/components/feature/GuidanceCard";
-import { ScrollFade } from "@/components/ui/scroll-fade";
+import { segBarClass, segItemClass } from "@/components/ui/segmented";
 import { PageMain } from "@/components/layout/PageMain";
-import { FixedPayments } from "@/components/feature/fixed/FixedPayments";
+import { AddPaymentDialog, FixedPayments } from "@/components/feature/fixed/FixedPayments";
 
 
 // ---------- income ----------
@@ -479,23 +479,43 @@ export default function PlanPage() {
     );
   };
 
+  // The page's one action sits in its header: a goal on Goals, a fixed payment on Bills.
+  const [addingGoal, setAddingGoal] = useState(false);
+  const [addingPayment, setAddingPayment] = useState(false);
+  const action =
+    active === "goals"
+      ? { label: "Add a goal", onClick: () => setAddingGoal(true) }
+      : active === "bills"
+        ? { label: "Add fixed payment", onClick: () => setAddingPayment(true) }
+        : null;
+  // Bills, goals and fixed payments use the full width; the forms read better narrow.
+  const wide = active === "bills" || active === "goals" || active === "fixed";
+
   return (
     <div className="min-h-screen text-foreground">
       <Header />
-      <PageMain className="page page-narrow">
-        <div className="mb-4 md:mb-6">
-          <h1 className="page-title">Budget</h1>
-          <p className="page-sub">
-            This month's plan: what to set aside, what's due, and what you can
-            afford.
-          </p>
-        </div>
+      <PageMain className="page flex flex-col gap-5 md:gap-7">
+        <section aria-label="Budget" className="flex flex-col gap-5">
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <h1 className="m-0 text-balance text-section-title text-foreground md:text-hero-title">Budget</h1>
+              <p className="m-0 mt-1 text-body-md text-muted-foreground">
+                This month's plan: what to set aside, what's due, and what you can afford.
+              </p>
+            </div>
+            {action && (
+              <button
+                type="button"
+                onClick={action.onClick}
+                className="inline-flex min-h-9 items-center gap-2 rounded-input bg-primary px-4 text-label-sm text-primary-foreground transition-opacity duration-180 ease-state hover:opacity-90"
+              >
+                <Plus className="h-4 w-4" aria-hidden />
+                {action.label}
+              </button>
+            )}
+          </div>
 
-        <nav
-          aria-label="Budget sections"
-          className="sticky top-0 z-30 -mx-4 mb-6 border-b border-border bg-background/90 px-4 backdrop-blur md:-mx-0 md:px-0"
-        >
-          <ScrollFade watch={active}>
+          <nav aria-label="Budget sections" className={segBarClass}>
             {SECTIONS.map((s) => {
               const on = s.id === active;
               const n = counts[s.id];
@@ -505,48 +525,35 @@ export default function PlanPage() {
                   type="button"
                   aria-current={on ? "true" : undefined}
                   onClick={() => pick(s.id)}
-                  className={cn(
-                    "inline-flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                    on
-                      ? "bg-brand-gradient font-medium"
-                      : "text-muted-foreground hover:bg-brand-tint hover:text-brand-ink",
-                  )}
+                  className={segItemClass(on)}
                 >
                   {s.label}
-                  {n ? (
-                    <span
-                      className={cn(
-                        "text-xs tabular-nums",
-                        on ? "opacity-70" : "text-muted-foreground",
-                      )}
-                    >
-                      {n}
-                    </span>
-                  ) : null}
+                  {n ? <span className="ml-1 font-mono tabular-nums">{n}</span> : null}
                 </button>
               );
             })}
-          </ScrollFade>
-        </nav>
+          </nav>
+        </section>
 
-        <div className="stack">
+        <div className={cn("flex flex-col gap-6", !wide && "max-w-3xl")}>
           {active === "month" && <GuidanceCard />}
           {active === "afford" && <AffordPanel />}
           {active === "bills" && <BillsPanel />}
-          {active === "goals" && <GoalsPanel />}
+          {active === "goals" && <GoalsPanel adding={addingGoal} onAdding={setAddingGoal} />}
           {active === "income" && <IncomeSection accounts={accounts} />}
           {active === "fixed" && <FixedPayments accounts={accounts} />}
-          <p className="text-sm text-muted-foreground">
-            Pay day, buffers and how the pots split are in{" "}
-            <Link
-              to="/account"
-              className="inline-flex min-h-10 items-center underline underline-offset-4 md:min-h-0"
-            >
-              Settings › Budget settings
-            </Link>
-            .
-          </p>
         </div>
+        <footer className="border-t border-separator pt-3 text-body-sm text-muted-foreground">
+          Pay day, buffers and how the pots split are in{" "}
+          <Link
+            to="/account"
+            className="inline-flex min-h-10 items-center text-foreground underline underline-offset-4 transition-colors duration-180 ease-state hover:text-accent-blue md:min-h-0"
+          >
+            Settings › Budget settings
+          </Link>
+          .
+        </footer>
+        {addingPayment && <AddPaymentDialog accounts={accounts} onClose={() => setAddingPayment(false)} />}
       </PageMain>
     </div>
   );

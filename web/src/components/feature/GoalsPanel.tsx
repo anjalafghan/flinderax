@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Archive, Pencil, PiggyBank, ShoppingBag } from "lucide-react";
+import { Archive, ChevronDown, Pencil, PiggyBank, ShoppingBag } from "lucide-react";
 
 import type { Goal, GoalBucket, GoalInput } from "@/services/types";
 import { ChipGroup } from "@/components/ui/chips";
@@ -11,7 +11,7 @@ import {
   useSaveGoal,
 } from "@/hooks/usePlanner";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Bar, Kpi, Panel, SectionHead, pillClass, type Accent } from "@/components/ui/panel";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { MoneyInput } from "@/components/ui/money-input";
@@ -19,15 +19,8 @@ import { Select } from "@/components/ui/select";
 import { formatDay } from "@/utils/dates";
 import { formatINR, paiseToInput, toPaise } from "@/utils/money";
 import { cn } from "@/utils/cn";
-import { Ring } from "@/components/ui/ring";
-import {
-  colorForId,
-  partyColor,
-  PARTY_HEX,
-} from "@/utils/categoryColors";
 import {
   GOAL_STATUS_LABEL,
-  GOAL_STATUS_TONE,
   monthsCoveredLabel,
   progressPercent,
 } from "@/utils/planner";
@@ -45,15 +38,15 @@ function ReadyToBuy({ goals, reserve }: { goals: Goal[]; reserve: string }) {
   const bought = useBoughtGoal();
   if (goals.length === 0) return null;
   return (
-    <section aria-labelledby="ready-h" className="space-y-2 rounded-2xl bg-good-tint p-4">
-      <h3 id="ready-h" className="m-0 text-[15px] font-semibold text-good">
+    <section aria-labelledby="ready-h" className="space-y-2 rounded-card border border-accent-emerald/35 bg-accent-emerald/10 p-5">
+      <h3 id="ready-h" className="m-0 text-label-md text-accent-emerald">
         Ready to buy
       </h3>
       <ul className="m-0 list-none space-y-3 p-0">
         {goals.map((g) => (
           <li key={g.id} className="flex flex-wrap items-center gap-3">
-            <ShoppingBag className="h-[18px] w-[18px] shrink-0 text-good" strokeWidth={1.8} aria-hidden />
-            <span className="min-w-0 flex-1 text-[15px]">
+            <ShoppingBag className="h-[18px] w-[18px] shrink-0 text-accent-emerald" strokeWidth={1.8} aria-hidden />
+            <span className="min-w-0 flex-1 text-body-md">
               <span className="font-medium">{g.name}</span>: take {formatINR(g.target_paise)} out of {reserve} and buy it.
             </span>
             <Button size="sm" disabled={bought.isPending} onClick={() => bought.mutate(g.id)}>
@@ -111,7 +104,7 @@ function GoalForm({ initial, onDone }: GoalFormProps) {
   return (
     <form
       onSubmit={submit}
-      className="form-grid border-t border-border pt-6"
+      className="form-grid"
       noValidate
     >
       <div className="field col-span-full">
@@ -242,7 +235,19 @@ function ContributeForm({ goal, onDone }: { goal: Goal; onDone: () => void }) {
   );
 }
 
-function GoalItem({ goal }: { goal: Goal }) {
+/** A goal's status as an accent: done emerald, on track blue, behind amber, the rest quiet. */
+const STATUS_ACCENT: Record<Goal["status"], { badge: string; text: string; bar: Accent }> = {
+  done: { badge: "border-accent-emerald/35 bg-accent-emerald/15 text-accent-emerald", text: "text-accent-emerald", bar: "emerald" },
+  on_track: { badge: "border-accent-blue/35 bg-accent-blue/15 text-accent-blue", text: "text-accent-blue", bar: "blue" },
+  open: { badge: "border-accent-blue/35 bg-accent-blue/15 text-accent-blue", text: "text-accent-blue", bar: "blue" },
+  behind: { badge: "border-accent-amber/35 bg-accent-amber/15 text-accent-amber", text: "text-accent-amber", bar: "amber" },
+  waiting: { badge: "border-separator bg-canvas text-muted-foreground", text: "text-muted-foreground", bar: "muted" },
+};
+
+const quietButton =
+  "inline-flex min-h-8 items-center gap-1.5 rounded-input border border-separator bg-canvas px-3 text-body-sm text-muted-foreground transition-colors duration-180 ease-state hover:text-foreground disabled:opacity-60";
+
+function GoalItem({ goal, rank }: { goal: Goal; rank: number }) {
   const [mode, setMode] = useState<"none" | "contribute" | "edit">("none");
   const archive = useArchiveGoal();
   const pct = progressPercent(goal.saved_paise, goal.target_paise);
@@ -260,62 +265,75 @@ function GoalItem({ goal }: { goal: Goal }) {
       archive.mutate(goal.id);
   };
 
-  // Each goal keeps its own colour; a reached goal turns mint.
-  const color = done ? "mint" : colorForId(goal.id);
+  const tone = STATUS_ACCENT[goal.status];
+  const when = [
+    goal.target_date && !done ? `By ${formatDay(goal.target_date)}` : null,
+    goal.target_date && goal.months_left != null && !done
+      ? `${goal.months_left} ${goal.months_left === 1 ? "month" : "months"} left`
+      : null,
+    done && goal.reached_by ? `Reached ${formatDay(goal.reached_by)}` : null,
+  ].filter(Boolean);
 
   return (
-    <li className="space-y-3 border-t border-border py-5 text-sm first:border-t-0 first:pt-1">
+    <Panel as="li" className="flex flex-col gap-4">
       <div className="flex items-start justify-between gap-4">
-        <div aria-hidden className="shrink-0">
-          <Ring value={pct} size={48} color={PARTY_HEX[color]} label={`${goal.name}: ${Math.round(pct)}% saved`} />
+        <div className="flex min-w-0 items-center gap-3">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-input border border-separator bg-canvas font-mono text-body-sm tabular-nums text-foreground">
+            #{rank}
+          </span>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="m-0 truncate text-card-title text-foreground" title={goal.name}>
+                {goal.name}
+              </h3>
+              <span className="rounded-sm border border-separator bg-canvas px-2 py-0.5 text-body-sm text-muted-foreground">
+                {goal.bucket === "wants" ? "Want" : "Need"}
+              </span>
+            </div>
+            {when.length > 0 && (
+              <p className="m-0 mt-0.5 text-body-sm tabular-nums text-muted-foreground">{when.join(" · ")}</p>
+            )}
+          </div>
         </div>
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-[15px] font-medium" title={goal.name}>
-            {goal.name}
-          </p>
-          <p className="text-[13px] text-muted-foreground">
-            {goal.bucket === "wants" ? "Want" : "Need"}
-          </p>
-          <p className="text-[13px] text-muted-foreground tabular-nums">
-            {formatINR(goal.saved_paise)} of {formatINR(goal.target_paise)}
-            {goal.target_date &&
-              !done &&
-              ` · by ${formatDay(goal.target_date)}`}
-            {goal.target_date &&
-              goal.months_left != null &&
-              !done &&
-              ` · ${goal.months_left} months left`}
-            {done &&
-              goal.reached_by &&
-              ` · reached ${formatDay(goal.reached_by)}`}
-          </p>
-        </div>
-        <span
-          className={cn(
-            "shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold",
-            GOAL_STATUS_TONE[goal.status],
-          )}
-        >
+        <span className={cn("shrink-0 rounded-sm border px-2.5 py-1 text-body-sm font-medium", tone.badge)}>
           {GOAL_STATUS_LABEL[goal.status]}
         </span>
       </div>
 
-      <div
-        role="progressbar"
-        aria-label={`${goal.name} progress`}
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={pct}
-        className="h-2.5 w-full overflow-hidden rounded-full"
-        style={{ background: partyColor(color, 0.15) }}
-      >
+      <div className="flex flex-col gap-2">
+        <div className="flex items-baseline justify-between gap-2">
+          <p className="m-0 font-metric text-section-title tabular-nums text-foreground">
+            {formatINR(goal.saved_paise)}{" "}
+            <span className="font-sans text-body-sm font-normal text-muted-foreground">
+              of {formatINR(goal.target_paise)}
+            </span>
+          </p>
+          <span className={cn("font-mono text-body-sm tabular-nums", pct > 0 ? tone.text : "text-muted-foreground")}>
+            {pct}%
+          </span>
+        </div>
         <div
-          className="h-full rounded-full transition-[width] duration-700"
-          style={{
-            width: `${pct}%`,
-            background: `${partyColor(color)}`,
-          }}
-        />
+          role="progressbar"
+          aria-label={`${goal.name} progress`}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={pct}
+        >
+          <Bar pct={pct} accent={tone.bar} track="bg-canvas" className="h-2" />
+        </div>
+        {!done && goal.this_month_paise > 0 && (
+          <p className="m-0 text-body-sm text-foreground">
+            This month: <span className="font-metric tabular-nums">{formatINR(goal.this_month_paise)}</span> from{" "}
+            {goal.bucket === "wants" ? "spending" : "savings"}, with the move to your reserve
+          </p>
+        )}
+        {goal.status === "waiting" && (
+          <p className="m-0 text-body-sm text-muted-foreground">
+            {goal.bucket === "wants"
+              ? "Give it a date to start saving for it month by month."
+              : "Starts once the needs above it are full."}
+          </p>
+        )}
       </div>
 
       <RewardChips
@@ -323,24 +341,10 @@ function GoalItem({ goal }: { goal: Goal }) {
         goalName={goal.name}
       />
 
-      {!done && goal.this_month_paise > 0 && (
-        <p className="font-medium">
-          This month: {formatINR(goal.this_month_paise)} from{" "}
-          {goal.bucket === "wants" ? "spending" : "savings"}, with the move to your reserve
-        </p>
-      )}
-      {goal.status === "waiting" && (
-        <p className="text-muted-foreground">
-          {goal.bucket === "wants"
-            ? "Give it a date to start saving for it month by month."
-            : "Starts once the needs above it are full."}
-        </p>
-      )}
-
       {goal.status === "behind" && goal.fixes.length > 0 && (
-        <div className="rounded-md bg-warn-tint p-4 text-warn">
-          <p className="mb-2 font-medium">To get back on track:</p>
-          <ul className="list-disc space-y-1 pl-5">
+        <div className="flex flex-col gap-1.5 rounded-input border border-accent-amber/25 bg-accent-amber/10 px-4 py-3">
+          <p className="m-0 text-label-sm text-accent-amber">To get back on track</p>
+          <ul className="m-0 flex list-inside list-disc flex-col gap-1 p-0 text-body-sm text-foreground">
             {goal.fixes.map((f) => (
               <li key={f}>{f}</li>
             ))}
@@ -352,40 +356,42 @@ function GoalItem({ goal }: { goal: Goal }) {
         <ContributeForm goal={goal} onDone={() => setMode("none")} />
       )}
       {mode === "edit" && (
-        <GoalForm initial={goal} onDone={() => setMode("none")} />
+        <div className="border-t border-separator pt-5">
+          <GoalForm initial={goal} onDone={() => setMode("none")} />
+        </div>
       )}
 
       {mode === "none" && (
-        <div className="flex flex-wrap gap-2">
-          <Button
-            size="sm"
-            variant="outline"
+        <div className="flex flex-wrap items-center gap-2 border-t border-separator pt-3">
+          <button
+            type="button"
             onClick={() => setMode("contribute")}
+            className="inline-flex min-h-8 items-center gap-1.5 rounded-input border border-separator bg-raised px-3.5 text-body-sm text-foreground transition-colors duration-180 ease-state hover:border-muted-foreground"
           >
-            <PiggyBank className="mr-1.5 h-4 w-4" />I put money in
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
+            <PiggyBank className="h-[15px] w-[15px]" aria-hidden />I put money in
+          </button>
+          <button
+            type="button"
             onClick={() => setMode("edit")}
             aria-label={`Edit ${goal.name}`}
+            className={quietButton}
           >
-            <Pencil className="mr-1.5 h-4 w-4" />
+            <Pencil className="h-[15px] w-[15px]" aria-hidden />
             Edit
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
+          </button>
+          <button
+            type="button"
             onClick={onArchive}
             disabled={archive.isPending}
             aria-label={`Archive ${goal.name}`}
+            className={quietButton}
           >
-            <Archive className="mr-1.5 h-4 w-4" />
+            <Archive className="h-[15px] w-[15px]" aria-hidden />
             Archive
-          </Button>
+          </button>
         </div>
       )}
-    </li>
+    </Panel>
   );
 }
 
@@ -397,27 +403,30 @@ function ArchivedGoals() {
   const restore = useUnarchiveGoal();
   if (!data || data.length === 0) return null;
   return (
-    <details className="rounded-2xl border border-border px-4 py-3 text-sm">
-      <summary className="cursor-pointer font-medium">
-        Archived goals ({data.length})
+    <details className="group overflow-hidden rounded-card border border-separator bg-card">
+      <summary className="flex cursor-pointer list-none items-center justify-between px-5 py-4 text-label-md text-foreground transition-colors duration-180 ease-state hover:bg-raised/50">
+        <span>
+          Archived goals <span className="ml-1 font-mono text-muted-foreground">({data.length})</span>
+        </span>
+        <ChevronDown className="h-[18px] w-[18px] text-muted-foreground transition-transform group-open:rotate-180" aria-hidden />
       </summary>
-      <ul className="ledger mt-2">
+      <ul className="m-0 list-none divide-y divide-separator border-t border-separator p-0">
         {data.map((g) => (
-          <li key={g.goal_id} className="ledger-row">
+          <li key={g.goal_id} className="flex items-center justify-between gap-3 px-5 py-3">
             <span className="min-w-0">
-              <span className="block truncate font-medium">{g.name}</span>
-              <span className="block text-[13px] text-muted-foreground tabular-nums">
+              <span className="block truncate text-body-sm font-medium text-foreground">{g.name}</span>
+              <span className="block text-body-sm tabular-nums text-muted-foreground">
                 {formatINR(g.saved_paise)} of {formatINR(g.target_paise)}
               </span>
             </span>
-            <Button
-              size="sm"
-              variant="outline"
+            <button
+              type="button"
               disabled={restore.isPending}
               onClick={() => restore.mutate(g.goal_id)}
+              className="rounded-sm border border-separator bg-canvas px-2.5 py-1 text-body-sm text-muted-foreground transition-colors duration-180 ease-state hover:text-foreground disabled:opacity-60"
             >
               Restore
-            </Button>
+            </button>
           </li>
         ))}
       </ul>
@@ -425,56 +434,82 @@ function ArchivedGoals() {
   );
 }
 
-export function GoalsPanel() {
+/** Budget › Goals. `adding` can be driven from the page header ("Add a goal"); alone, it keeps its own. */
+export function GoalsPanel({
+  adding: addingProp,
+  onAdding,
+}: {
+  adding?: boolean;
+  onAdding?: (adding: boolean) => void;
+} = {}) {
   const { data, isLoading, isError } = useGoals();
   const save = useSaveGoal();
-  const [adding, setAdding] = useState(false);
+  const [addingOwn, setAddingOwn] = useState(false);
+  const adding = addingProp ?? addingOwn;
+  const setAdding = onAdding ?? setAddingOwn;
   const covered = monthsCoveredLabel(data?.months_covered_tenths ?? null);
+  const active = data?.goals ?? [];
+  const savedTotal = active.reduce((a, g) => a + g.saved_paise, 0);
+  const targetTotal = active.reduce((a, g) => a + g.target_paise, 0);
+  const reserve = data?.reserve ?? null;
 
   return (
-    <Card id="goals" className="scroll-mt-24">
-      <CardHeader className="space-y-2 pb-4">
-        <CardTitle className="text-[32px]">
-          <span className="brand-text">Goals</span>
-        </CardTitle>
-        <p className="text-sm text-muted-foreground max-w-prose">
-          Needs fill from your savings in priority order. Wants take a little of your spending
-          money each month. Both go to your reserve in the one monthly move.
-        </p>
-        {covered && (
-          <p className="pill pill-sky w-fit text-sm font-medium">
-            Emergency cover: <span className="tabular-nums">{covered}</span>
-          </p>
-        )}
-        {data?.reserve && data.reserve.goals_saved_paise > 0 && (
-          <p className="text-sm text-muted-foreground max-w-prose" data-testid="reserve-holds">
-            {data.reserve.account_name} holds{" "}
-            <span className="tabular-nums">{formatINR(data.reserve.savings_paise)}</span> of savings
-            for the{" "}
-            <span className="tabular-nums">{formatINR(data.reserve.goals_saved_paise)}</span> your goals
-            count as saved
-            {data.reserve.short_paise > 0
-              ? `: ${formatINR(data.reserve.short_paise)} short.`
-              : ", all of it there."}
-          </p>
-        )}
-      </CardHeader>
-      <CardContent className="space-y-6">
-        {isLoading && (
-          <p className="text-sm text-muted-foreground">Loading goals...</p>
-        )}
-        {isError && (
-          <p className="text-sm text-destructive">
-            Could not load goals. Try again in a moment.
-          </p>
-        )}
+    <div id="goals" className="flex scroll-mt-24 flex-col gap-6">
+      {data && (
+        <section aria-label="Goals summary" className="grid grid-cols-1 items-stretch gap-4 md:grid-cols-3">
+          <Kpi
+            label="Emergency cover"
+            dot="blue"
+            value={covered ?? "None yet"}
+            note="Needs fill first in priority order"
+          />
+          <Kpi
+            label="Counted as saved"
+            dot="emerald"
+            value={formatINR(savedTotal)}
+            note={`of ${formatINR(targetTotal)} across ${active.length} active ${active.length === 1 ? "goal" : "goals"}`}
+          />
+          {reserve && (
+            <Kpi
+              label={`${reserve.account_name} reserve`}
+              dot={reserve.short_paise > 0 ? "amber" : "muted"}
+              value={formatINR(reserve.savings_paise)}
+              note={
+                reserve.goals_saved_paise > 0 ? (
+                  <span data-testid="reserve-holds">
+                    {reserve.account_name} holds{" "}
+                    <span className="tabular-nums">{formatINR(reserve.savings_paise)}</span> of savings for the{" "}
+                    <span className="tabular-nums">{formatINR(reserve.goals_saved_paise)}</span> your goals count as
+                    saved
+                    {reserve.short_paise > 0 ? `: ${formatINR(reserve.short_paise)} short.` : ", all of it there."}
+                  </span>
+                ) : (
+                  "Where the goals' money is kept"
+                )
+              }
+            />
+          )}
+        </section>
+      )}
 
-        {data?.emergency_suggested_paise != null &&
-          data.emergency_suggested_paise > 0 && (
-            <div className="flex flex-col gap-3 rounded-2xl border border-grape/30 bg-grape/10 p-5 text-sm sm:flex-row sm:items-center sm:justify-between">
-              <p className="font-medium">
-                Start an emergency fund of{" "}
-                {formatINR(data.emergency_suggested_paise)} (6 months of needs)
+      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
+        <section aria-label="Active goals" className="flex flex-col gap-4 lg:col-span-8">
+          {isLoading && <p className="m-0 text-body-sm text-muted-foreground">Loading goals...</p>}
+          {isError && (
+            <p className="m-0 text-body-sm text-destructive">Could not load goals. Try again in a moment.</p>
+          )}
+
+          {adding && (
+            <Panel aria-label="Add a goal" className="flex flex-col gap-4">
+              <SectionHead as="h3" title="Add a goal" />
+              <GoalForm onDone={() => setAdding(false)} />
+            </Panel>
+          )}
+
+          {data?.emergency_suggested_paise != null && data.emergency_suggested_paise > 0 && (
+            <div className="flex flex-col gap-3 rounded-card border border-accent-blue/35 bg-accent-blue/10 p-5 text-body-md sm:flex-row sm:items-center sm:justify-between">
+              <p className="m-0 font-medium">
+                Start an emergency fund of {formatINR(data.emergency_suggested_paise)} (6 months of needs)
               </p>
               <Button
                 size="sm"
@@ -496,43 +531,73 @@ export function GoalsPanel() {
             </div>
           )}
 
-        {data && (
-          <ReadyToBuy goals={data.goals.filter((g) => g.ready)} reserve={data.reserve?.account_name ?? "your reserve"} />
-        )}
+          {data && (
+            <ReadyToBuy goals={data.goals.filter((g) => g.ready)} reserve={data.reserve?.account_name ?? "your reserve"} />
+          )}
 
-        {data && data.goals.length === 0 && (
-          <EmptyScene scene="sprout" title="No goals yet">
-            Plant one: a trip, a wedding, a rainy-day fund.
-          </EmptyScene>
-        )}
-        {data && data.goals.length > 0 && (
-          <ul className="ledger">
-            {data.goals.map((g) => (
-              <GoalItem key={g.id} goal={g} />
-            ))}
-          </ul>
-        )}
+          {data && data.goals.length === 0 && (
+            <Panel>
+              <EmptyScene scene="sprout" title="No goals yet">
+                Plant one: a trip, a wedding, a rainy-day fund.
+              </EmptyScene>
+            </Panel>
+          )}
+          {data && data.goals.length > 0 && (
+            <ul className="m-0 flex list-none flex-col gap-4 p-0">
+              {data.goals.map((g, i) => (
+                <GoalItem key={g.id} goal={g} rank={i + 1} />
+              ))}
+            </ul>
+          )}
 
-        {data && data.unallocated_paise > 0 && (
-          <p className="rounded-md bg-muted p-4 text-sm">
-            {formatINR(data.unallocated_paise)} of this month's savings not
-            assigned yet.
-          </p>
-        )}
+          {data && data.unallocated_paise > 0 && (
+            <p className="m-0 rounded-input border border-separator bg-card p-4 text-body-sm text-muted-foreground">
+              {formatINR(data.unallocated_paise)} of this month's savings not assigned yet.
+            </p>
+          )}
 
+          {!adding && !onAdding && (
+            <div>
+              <button type="button" className={pillClass} onClick={() => setAdding(true)}>
+                Add a goal
+              </button>
+            </div>
+          )}
+        </section>
 
-        <ArchivedGoals />
-
-        {adding ? (
-          <GoalForm onDone={() => setAdding(false)} />
-        ) : (
-          <div>
-            <Button variant="outline" onClick={() => setAdding(true)}>
-              Add a goal
-            </Button>
-          </div>
-        )}
-      </CardContent>
-    </Card>
+        <aside aria-label="Goal funding order and archive" className="flex flex-col gap-5 lg:col-span-4">
+          <Panel as="div" className="flex flex-col gap-4 p-5 md:p-5">
+            <div>
+              <h3 className="m-0 text-section-title text-foreground">How goals fill</h3>
+              <p className="m-0 mt-1.5 text-body-sm leading-relaxed text-muted-foreground">
+                Needs fill from your savings in priority order. Wants take a little of your spending money each month.
+                Both go to your reserve in the one monthly move.
+              </p>
+            </div>
+            {active.length > 0 && (
+              <ol className="m-0 list-none divide-y divide-separator overflow-hidden rounded-input border border-separator bg-canvas p-0">
+                {active.map((g, i) => (
+                  <li key={g.id} className="flex items-center justify-between gap-2 px-3.5 py-2.5">
+                    <span className="min-w-0 truncate text-body-sm text-foreground">
+                      <span className="mr-2 font-mono text-muted-foreground">{i + 1}.</span>
+                      {g.name}
+                    </span>
+                    <span
+                      className={cn(
+                        "shrink-0 font-metric text-body-sm tabular-nums",
+                        g.this_month_paise > 0 ? STATUS_ACCENT[g.status].text : "text-muted-foreground",
+                      )}
+                    >
+                      {formatINR(g.this_month_paise)}/mo
+                    </span>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </Panel>
+          <ArchivedGoals />
+        </aside>
+      </div>
+    </div>
   );
 }

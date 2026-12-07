@@ -92,6 +92,31 @@ export function PillLink({ to, className, children }: { to: string; className?: 
   );
 }
 
+/** A KPI card: a dotted eyebrow, one big figure, a quiet line under it. */
+export function Kpi({
+  label,
+  dot,
+  value,
+  note,
+  noteClass,
+  className,
+}: {
+  label: ReactNode;
+  dot?: Accent;
+  value: ReactNode;
+  note?: ReactNode;
+  noteClass?: string;
+  className?: string;
+}) {
+  return (
+    <div className={cn("flex h-full flex-col justify-between gap-2 rounded-card border border-separator bg-card p-5", className)}>
+      <Eyebrow dot={dot}>{label}</Eyebrow>
+      <p className="m-0 font-metric text-metric-xl tabular-nums text-foreground">{value}</p>
+      {note != null && <p className={cn("m-0 text-body-sm text-muted-foreground", noteClass)}>{note}</p>}
+    </div>
+  );
+}
+
 /** The tonal chips: monochrome surfaces (white on dark, black on light) for dates and short tags. */
 const SHADE = {
   1: "bg-shade-1 text-on-shade",
