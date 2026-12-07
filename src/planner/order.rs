@@ -156,7 +156,16 @@ pub(super) fn steps(input: &PlanInput, period: &Period, accts: &Accounts, budget
             title: "Dates",
             amount_paise: p.budget_paise,
             status: if p.left_paise >= 0 { "ok" } else { "over" },
-            detail: if p.left_paise >= 0 {
+            detail: if p.planned_paise > p.left_paise && p.left_paise >= 0 {
+                // Plans are said, never taken off: say plainly when they won't fit.
+                format!(
+                    "{} left of {}, but {} is planned: {} more than is left",
+                    format_inr(p.left_paise),
+                    format_inr(p.budget_paise),
+                    format_inr(p.planned_paise),
+                    format_inr(p.planned_paise - p.left_paise)
+                )
+            } else if p.left_paise >= 0 {
                 format!("{} left of {} ({} spent, {} of it planned)", format_inr(p.left_paise), format_inr(p.budget_paise), format_inr(p.spent_paise), format_inr(p.planned_paise))
             } else {
                 format!("{} over {} ({} spent, {} planned)", format_inr(-p.left_paise), format_inr(p.budget_paise), format_inr(p.spent_paise), format_inr(p.planned_paise))
@@ -237,6 +246,15 @@ mod tests {
         assert!(by("dates").detail.starts_with("₹11,370 left of ₹12,000"), "{}", by("dates").detail);
         let pot = s.dates_pot.expect("a dates pot");
         assert_eq!((pot.your_budget_paise, pot.planned_paise, pot.left_paise), (1_200_000, 700_000, 1_137_000));
+    }
+
+    #[test]
+    fn dates_planned_beyond_what_is_left_are_said_plainly() {
+        let mut i = input();
+        i.planned_dates[0].amount = 3_090_000; // Goa at what the jar says it costs
+        let s = compute(&i);
+        let dates = s.order.iter().find(|st| st.key == "dates").unwrap();
+        assert!(dates.detail.contains("is planned:") && dates.detail.contains("more than is left"), "{}", dates.detail);
     }
 
     fn free(s: &Summary) -> i64 {

@@ -141,16 +141,16 @@ pub async fn plan(
     let Some(local) = parse_local(&f.at) else {
         return Err(crate::handlers::common::unprocessable("Pick a day and a time."));
     };
-    let cost = super::history::planned_cost(ctx, &f.cost)?;
+    let learned = learned(db, couple).await?;
+    // Blank: what the slip shows, adjusted for how your dates usually go (the jar's own figure).
+    let cost = super::history::planned_cost(ctx, &f.cost)?.unwrap_or_else(|| a.effective_cost(learned.cost));
     let who = Some(j.who);
     let hid = db::accept(db, couple, id, who, false).await?;
     db::set_planned(db, couple, &[hid], Some(&local)).await?;
-    if let Some(c) = cost {
-        db::set_planned_cost(db, couple, hid, c).await?;
-    }
+    db::set_planned_cost(db, couple, hid, cost).await?;
     let row = db::history_row(db, couple, hid).await?;
     let label = row.and_then(|r| r.planned_local).as_deref().map(planned_label).unwrap_or_default();
-    let view = ActivityView::new(ctx, &a, &learned(db, couple).await?);
+    let view = ActivityView::new(ctx, &a, &learned);
     let share = envelope::wa_text(ctx, &db::date_token(db, couple, hid).await?, &format!("It's a date, {label}! Open the envelope:"));
     Ok(Json(SlipPlanned {
         title: view.title,

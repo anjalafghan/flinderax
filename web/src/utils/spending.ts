@@ -32,6 +32,8 @@ export const CATEGORY_IDS: readonly string[] = [
   "household",
   "education",
   "date_travel",
+  "emi_purchase",
+  "lent",
   "other",
   "uncategorized",
 ];
@@ -63,12 +65,15 @@ export const CATEGORY_LABEL: Record<string, string> = {
   investments: "Investments",
   fees: "Fees",
   refund: "Refunds",
+  emi_purchase: "Bought on EMI (counted monthly)",
+  lent: "Paid for someone / paid back",
   other: "Other",
   uncategorized: "Uncategorized",
 };
 
-/** Transfers, income, investments and refunds are money moving, not spending. */
-const NOT_SPENDING = new Set(["transfer", "income", "investments", "refund"]);
+/** Transfers, income, investments and refunds are money moving, not spending; so are a buy put on
+ * EMI (its instalments count) and a spend someone paid back. Mirrors `alerts::is_spending`. */
+const NOT_SPENDING = new Set(["transfer", "income", "investments", "refund", "emi_purchase", "lent"]);
 
 export function categoryLabel(id: string): string {
   return CATEGORY_LABEL[id] ?? id;

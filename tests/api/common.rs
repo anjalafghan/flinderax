@@ -113,6 +113,15 @@ impl TestApp {
         self.send(req, body).await
     }
 
+    /// A call with headers of its own and no login (the phone's webhook, say).
+    pub async fn call_with_headers(&self, method: Method, path: &str, headers: &[(&str, &str)], body: Option<Value>) -> Res {
+        let mut req = Request::builder().method(method).uri(path).header("fly-client-ip", "10.99.0.1");
+        for (k, v) in headers {
+            req = req.header(*k, *v);
+        }
+        self.send(req, body).await
+    }
+
     /// Like `call`, but authenticated the way the web app is: by cookie, with `X-Joy: 1` so unsafe
     /// methods are accepted.
     pub async fn call_cookie(&self, method: Method, path: &str, cookie: &str, body: Option<Value>) -> Res {

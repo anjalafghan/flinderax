@@ -520,6 +520,8 @@ struct Snap {
     /// `total due + unbilled spent - unbilled credit`, or `outstanding - EMI balance` when the
     /// snapshot has no unbilled numbers.
     exposure: i64,
+    /// The bank's unbilled credit (payments and refunds not yet on a statement), 0 when unknown.
+    credit: i64,
     is_starting: bool,
 }
 
@@ -592,6 +594,7 @@ pub async fn spent_this_period(
                 Some(us) => r.total_due_paise + us - r.uc.unwrap_or(0),
                 None => (r.outstanding_paise - loan).max(0),
             },
+            credit: if r.us.is_some() { r.uc.unwrap_or(0) } else { 0 },
             is_starting: r.is_starting,
         });
     }
@@ -639,8 +642,9 @@ fn spent_for_card(
 /// `(baseline, today]` counts as paid: the baseline's own bill for the first one, then the
 /// largest balance shown during that statement's window for each later one.
 ///
-/// Without a cycle there is no due date to go on, so a repayment is any drop in `total_due`
-/// between consecutive snapshots since the baseline.
+/// Without a cycle there is no due date to go on, so a repayment is any drop in `total_due`, or
+/// any rise in unbilled credit (a payment made before the statement, which the bank shows as a
+/// credit rather than a smaller due), between consecutive snapshots since the baseline.
 fn bills_paid_since(
     snaps: &[Snap],
     base_idx: Option<usize>,
@@ -677,7 +681,7 @@ fn bills_paid_since(
         }
         None => snaps[base_idx.unwrap_or(0)..]
             .windows(2)
-            .map(|w| (w[0].total_due - w[1].total_due).max(0))
+            .map(|w| (w[0].total_due - w[1].total_due).max(0) + (w[1].credit - w[0].credit).max(0))
             .sum(),
     }
 }
@@ -688,7 +692,22 @@ mod spend_tests {
     use time::macros::date;
 
     fn snap(d: Date, total_due: i64, exposure: i64) -> Snap {
-        Snap { date: d, total_due, exposure, is_starting: false }
+        Snap { date: d, total_due, exposure, credit: 0, is_starting: false }
+    }
+
+    #[test]
+    fn a_payment_shown_as_unbilled_credit_does_not_hide_new_spending() {
+        // Real case: nothing due, 28 unbilled at the start of the period; a 58,249 payment then
+        // shows as unbilled credit while spends go on (2,873, then 5,323 unbilled).
+        let with_credit = |d, us: i64, uc: i64| Snap { date: d, total_due: 0, exposure: us - uc, credit: uc, is_starting: false };
+        let snaps = [
+            with_credit(date!(2026 - 11 - 25), 28, 0),
+            with_credit(date!(2026 - 12 - 04), 2_873, 0),
+            with_credit(date!(2026 - 12 - 05), 2_873, 58_249),
+            with_credit(date!(2026 - 12 - 07), 5_323, 58_249),
+        ];
+        let got = spent_for_card(&snaps, None, None, date!(2026 - 11 - 30), date!(2026 - 12 - 07));
+        assert_eq!(got, Some((5_295, date!(2026 - 11 - 25))));
     }
 
     #[test]

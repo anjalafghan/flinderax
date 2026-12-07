@@ -6,6 +6,12 @@ joy sends two nudges a day to browsers that turned them on (Settings → Notific
 - **evening, 19:00 IST:** what is on tomorrow;
 - **weekly (`?slot=weekly`, schedule it for Sunday morning):** how many things need a decision ("This week: 3 things need a decision."), a count only, Sundays at 07:45 IST.
 
+Each also counts what needs you beyond the calendar: money to move before a payment can go out,
+dates nobody has said happened yet, bank texts joy couldn't read, and spending over plan
+("Today: 1 bill. Also: 1 money move to make, 2 dates to confirm."). The evening one only adds money
+to move, since tomorrow's payment may need it tonight; with nothing on the calendar the line is
+"Needs you: ...".
+
 A nudge only counts things by kind ("Today: 2 bills, 1 date."). It never shows names or amounts, so a
 lock screen reveals nothing. Nothing is sent when there is nothing to say.
 

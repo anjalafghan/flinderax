@@ -46,9 +46,57 @@ fn count(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
 
+/// What needs you beyond the calendar, as counts only: money to move before a payment can go out,
+/// dates nobody has said happened, bank texts joy couldn't read, and spending over plan.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct Attention {
+    pub money_moves: usize,
+    pub dates_to_confirm: usize,
+    pub texts_to_sort: usize,
+    pub over_allowance: bool,
+}
+
+impl Attention {
+    /// The parts worth a nudge in this slot: all of them in the morning; only money to move in
+    /// the evening, since tomorrow's payment may need it tonight.
+    fn parts(&self, slot: Slot) -> Vec<String> {
+        let mut parts = Vec::new();
+        if self.money_moves > 0 {
+            parts.push(count(self.money_moves, "money move to make", "money moves to make"));
+        }
+        if slot == Slot::Morning {
+            if self.dates_to_confirm > 0 {
+                parts.push(count(self.dates_to_confirm, "date to confirm", "dates to confirm"));
+            }
+            if self.texts_to_sort > 0 {
+                parts.push(count(self.texts_to_sort, "bank text to sort", "bank texts to sort"));
+            }
+            if self.over_allowance {
+                parts.push("spending is over plan".into());
+            }
+        }
+        parts
+    }
+}
+
 /// The nudge for a slot, or nothing when there is nothing to say. Morning is what is due today
-/// (and follow-ups that are overdue); evening is what is on tomorrow.
-pub fn digest(items: &[Entry], slot: Slot) -> Option<Message> {
+/// (and follow-ups that are overdue); evening is what is on tomorrow. What needs you beyond the
+/// calendar follows, still as counts.
+pub fn digest(items: &[Entry], slot: Slot, attention: Attention) -> Option<Message> {
+    let needs = attention.parts(slot);
+    let calendar = calendar_line(items, slot);
+    let needs = (!needs.is_empty()).then(|| needs.join(", "));
+    let body = match (calendar, needs) {
+        (None, None) => return None,
+        (None, Some(n)) => format!("Needs you: {n}."),
+        (Some(line), None) => line,
+        (Some(line), Some(n)) => format!("{line} Also: {n}."),
+    };
+    Some(Message::nudge(body))
+}
+
+/// "Today: 2 bills, 1 date." for the slot's items, or nothing.
+fn calendar_line(items: &[Entry], slot: Slot) -> Option<String> {
     let (picked, lead): (Vec<&Entry>, &str) = match slot {
         Slot::Morning => (items.iter().filter(|e| e.days_away <= 0).collect(), "Today"),
         Slot::Evening => (items.iter().filter(|e| e.days_away == 1).collect(), "Tomorrow"),
@@ -71,7 +119,27 @@ pub fn digest(items: &[Entry], slot: Slot) -> Option<Message> {
             parts.push(count(n, one, many));
         }
     }
-    Some(Message::nudge(format!("{lead}: {}.", parts.join(", "))))
+    Some(format!("{lead}: {}.", parts.join(", ")))
+}
+
+/// What needs this person, counted: money to move always; the rest only in the morning, the one
+/// slot that says it. A part that can't be worked out is left at zero rather than holding up
+/// everyone's nudge.
+async fn attention(db: &SqlitePool, user_id: &str, slot: Slot, today: Date) -> Attention {
+    let summary = match crate::handlers::dashboard::load_input(db, user_id, today).await {
+        Ok(input) => Some(crate::planner::compute(&input)),
+        Err(_) => None,
+    };
+    let money_moves = summary.as_ref().map_or(0, |s| s.actions.iter().filter(|a| a.severity == "urgent").count());
+    if slot != Slot::Morning {
+        return Attention { money_moves, ..Attention::default() };
+    }
+    Attention {
+        money_moves,
+        dates_to_confirm: crate::handlers::pending_dates::pending(db, user_id).await.map_or(0, |p| p.len()),
+        texts_to_sort: crate::handlers::brief::unread_bank_texts(db, user_id).await.map_or(0, |n| usize::try_from(n).unwrap_or(0)),
+        over_allowance: summary.is_some_and(|s| s.spending.overspend_paise > 0),
+    }
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -111,7 +179,7 @@ async fn message_for(db: &SqlitePool, user_id: &str, slot: Slot, today: Date) ->
         return Ok(crate::planner::week_digest::weekly_body(&crate::planner::week_digest::decisions(&counts)).map(Message::nudge));
     }
     let items = crate::handlers::coming::gather(db, user_id, today, 2).await?;
-    Ok(digest(&items, slot))
+    Ok(digest(&items, slot, attention(db, user_id, slot, today).await))
 }
 
 /// Send the slot's nudge to everyone who has turned notifications on and has something coming up.
@@ -231,7 +299,7 @@ mod tests {
     #[test]
     fn the_morning_nudge_counts_what_is_due_today_and_never_names_anything() {
         let items = [entry(Kind::Bill, 0), entry(Kind::Bill, 0), entry(Kind::Date, 0), entry(Kind::Bill, 1), entry(Kind::FollowUp, -2)];
-        let m = digest(&items, Slot::Morning).unwrap();
+        let m = digest(&items, Slot::Morning, Attention::default()).unwrap();
         assert_eq!(m.body, "Today: 2 bills, 1 date, 1 follow-up.");
         assert!(!m.body.contains("SECRET") && !m.body.contains("99"), "no names or amounts on a lock screen");
         assert_eq!(m.url, "/");
@@ -239,21 +307,32 @@ mod tests {
 
     #[test]
     fn a_goal_saved_up_is_counted_every_morning_without_its_name() {
-        let m = digest(&[entry(Kind::GoalReady, 0), entry(Kind::Bill, 0)], Slot::Morning).unwrap();
+        let m = digest(&[entry(Kind::GoalReady, 0), entry(Kind::Bill, 0)], Slot::Morning, Attention::default()).unwrap();
         assert_eq!(m.body, "Today: 1 bill, 1 goal ready to buy.");
     }
 
     #[test]
     fn the_evening_nudge_is_about_tomorrow() {
         let items = [entry(Kind::Birthday, 1), entry(Kind::Bill, 0), entry(Kind::Bill, 3)];
-        assert_eq!(digest(&items, Slot::Evening).unwrap().body, "Tomorrow: 1 birthday.");
+        assert_eq!(digest(&items, Slot::Evening, Attention::default()).unwrap().body, "Tomorrow: 1 birthday.");
     }
 
     #[test]
     fn nothing_to_say_means_no_message() {
-        assert!(digest(&[], Slot::Morning).is_none());
-        assert!(digest(&[entry(Kind::Bill, 3)], Slot::Evening).is_none());
-        assert!(digest(&[entry(Kind::Bill, 1)], Slot::Morning).is_none());
+        assert!(digest(&[], Slot::Morning, Attention::default()).is_none());
+        assert!(digest(&[entry(Kind::Bill, 3)], Slot::Evening, Attention::default()).is_none());
+        assert!(digest(&[entry(Kind::Bill, 1)], Slot::Morning, Attention::default()).is_none());
+    }
+
+    #[test]
+    fn what_needs_you_is_counted_too_and_the_evening_only_warns_of_money_to_move() {
+        let a = Attention { money_moves: 1, dates_to_confirm: 2, texts_to_sort: 1, over_allowance: true };
+        let m = digest(&[entry(Kind::Bill, 0)], Slot::Morning, a).unwrap();
+        assert_eq!(m.body, "Today: 1 bill. Also: 1 money move to make, 2 dates to confirm, 1 bank text to sort, spending is over plan.");
+        assert_eq!(digest(&[], Slot::Morning, a).unwrap().body, "Needs you: 1 money move to make, 2 dates to confirm, 1 bank text to sort, spending is over plan.");
+        assert_eq!(digest(&[entry(Kind::Bill, 1)], Slot::Evening, a).unwrap().body, "Tomorrow: 1 bill. Also: 1 money move to make.");
+        let calm = Attention { dates_to_confirm: 1, ..Attention::default() };
+        assert!(digest(&[], Slot::Evening, calm).is_none(), "nothing urgent for the evening");
     }
 
     #[test]

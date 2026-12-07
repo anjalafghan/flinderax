@@ -29,6 +29,7 @@ use crate::{
 };
 
 mod card_alert;
+mod follow_up;
 mod statement;
 pub use statement::*;
 
@@ -108,6 +109,9 @@ pub struct IngestResult {
     pub status: &'static str,
     pub transaction: Option<TxnRow>,
     pub balance_updated: Option<BalanceUpdated>,
+    /// A word for the phone about what the text meant (an EMI booked, a payback matched, a date's
+    /// spend, a big card buy), when there is one.
+    pub hint: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -265,13 +269,24 @@ pub async fn ingest_text(
     if text.len() > MAX_TEXT {
         return Err(bad_request("text is too long"));
     }
+    // A card buy turned into an EMI: the EMI goes on the card and the buy counts monthly.
+    if let Some(booking) = alerts::parse_emi_booking(text)
+        && let Some((bought, hint)) = follow_up::book_emi(db, user_id, &booking, today).await?
+    {
+        let transaction = match bought {
+            Some(id) => load_txn(db, user_id, &id).await?,
+            None => None,
+        };
+        return Ok(IngestResult { status: "created", transaction, balance_updated: None, hint: Some(hint) });
+    }
     let Some(alert) = alerts::parse(text) else {
         // Texts from the phone are kept for a month so the transaction is not silently missing.
-        // A paste shows its answer on the spot, so it is not kept.
-        if source != "paste" {
+        // A paste shows its answer on the spot, so it is not kept; nor is an OTP, a declined
+        // payment or a reminder, which are known not to be transactions.
+        if source != "paste" && !alerts::is_not_a_transaction(text) {
             keep_unrecognized(db, user_id, text, source).await?;
         }
-        return Ok(IngestResult { status: "unrecognized", transaction: None, balance_updated: None });
+        return Ok(IngestResult { status: "unrecognized", transaction: None, balance_updated: None, hint: None });
     };
     let mentions_card = alert.card_payment || text.to_ascii_lowercase().contains("card");
     let (card_id, account_id) = match_instrument(db, user_id, &alert, mentions_card).await?;
@@ -284,27 +299,39 @@ pub async fn ingest_text(
     if category == "income" && alert.direction == alerts::Direction::Credit && alerts::is_refund_text(text) {
         category = "refund".into();
     }
+    // A card's own charges name no merchant: the month's EMI instalment, a fee.
+    if category == "uncategorized" && alert.merchant.is_none() && alert.direction == Direction::Debit
+        && let Some(c) = alerts::charge_category(text)
+    {
+        category = c.into();
+    }
     let direction = alert.direction.as_str();
+    // Without a bank reference, the time the bank printed tells two same-sized buys at the same
+    // place apart (two chais, at 09:10 and 16:40); the text forwarded twice still matches itself.
     let dedupe_key = match &alert.reference {
         Some(r) => format!("ref:{r}:{direction}"),
         None => format!(
-            "fp:{on}:{direction}:{}:{}:{}",
+            "fp:{on}{}:{direction}:{}:{}:{}",
+            alert.time.as_deref().map(|t| format!("T{t}")).unwrap_or_default(),
             alert.amount_paise,
             alert.last4.as_deref().unwrap_or(""),
             alert.merchant.as_deref().map(normalize).unwrap_or_default()
         ),
     };
+    // The bank's time, else (for a text the phone forwarded as it came) the time it arrived.
+    let occurred_time = alert.time.clone().or_else(|| (source != "paste" && on == today).then(crate::handlers::common::now_local_hm));
 
     let txn_id = nanoid!();
     let on_s = on.to_string();
     let inserted = sqlx::query!(
         "INSERT INTO transactions
-            (txn_id, user_id, occurred_on, direction, amount_paise, merchant, category, card_id, account_id, last4, source, raw_text, dedupe_key)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            (txn_id, user_id, occurred_on, occurred_time, direction, amount_paise, merchant, category, card_id, account_id, last4, source, raw_text, dedupe_key)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (user_id, dedupe_key) DO NOTHING",
         txn_id,
         user_id,
         on_s,
+        occurred_time,
         direction,
         alert.amount_paise,
         alert.merchant,
@@ -320,7 +347,7 @@ pub async fn ingest_text(
     .await?
     .rows_affected();
     if inserted == 0 {
-        return Ok(IngestResult { status: "duplicate", transaction: None, balance_updated: None });
+        return Ok(IngestResult { status: "duplicate", transaction: None, balance_updated: None, hint: None });
     }
     // The bank reference lets a later statement row find this alert (the query above is unchanged).
     if let Some(rrn) = crate::narration::rrn_of(text) {
@@ -378,8 +405,26 @@ pub async fn ingest_text(
         card_alert::update_card(db, user_id, card, &alert).await;
     }
 
+    let hint = match alert.direction {
+        // Spent during a planned date (only a spend with a time of day can be placed in it): it
+        // goes with the date, not personal money.
+        Direction::Debit => match occurred_time {
+            Some(_) => crate::joy::db::auto_link_date(db, user_id, &txn_id).await?.map(|title| format!("Counted with your date: {title}.")),
+            None => None,
+        }
+        .or_else(|| {
+            follow_up::debit_hint(
+                card_id.is_some(),
+                alert.amount_paise,
+                &category,
+                balance_updated.as_ref().map(|b| (b.account_name.as_str(), b.balance_paise)),
+            )
+        }),
+        Direction::Credit => follow_up::match_payback(db, user_id, &txn_id, alert.amount_paise, text).await?,
+    };
+
     crate::handlers::activity::note(db, user_id, crate::planner::activity::Kind::Txn, &txn_id, 1).await;
-    Ok(IngestResult { status: "created", transaction: load_txn(db, user_id, &txn_id).await?, balance_updated })
+    Ok(IngestResult { status: "created", transaction: load_txn(db, user_id, &txn_id).await?, balance_updated, hint })
 }
 
 /// An alert without "Avl Bal" still moves the account by its amount, unless an auto-posting of the

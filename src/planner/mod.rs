@@ -1161,8 +1161,10 @@ fn planned_of(input: &PlanInput) -> Planned {
     Planned { total_paise, items }
 }
 
-fn status_of(per_week: i64, safe: i64) -> Status {
-    if per_week >= GREEN_PER_WEEK_PAISE {
+/// Green only when you are on plan: money left for the week and not over your own allowance
+/// (what's left can be the Dates pot alone, which says nothing about the rest of your spending).
+fn status_of(per_week: i64, safe: i64, overspend: i64) -> Status {
+    if per_week >= GREEN_PER_WEEK_PAISE && overspend == 0 {
         Status::Green
     } else if safe > 0 {
         Status::Yellow
@@ -1502,7 +1504,7 @@ pub fn compute(input: &PlanInput) -> Summary {
     Summary {
         safe_to_spend_paise: cash.safe,
         per_week_paise: per_week,
-        status: status_of(per_week, cash.safe),
+        status: status_of(per_week, cash.safe, spending.overspend_paise),
         until: period.payday1,
         days_left: period.days_left,
         period_start: period.start,

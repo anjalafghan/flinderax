@@ -67,7 +67,24 @@ fn goal_pace((target, date, saved): (i64, Option<String>, i64), today: Date) -> 
 
 async fn wedding_fund(db: &sqlx::SqlitePool, couple: Option<&str>, today: Date) -> Result<Option<GoalPace>, AppError> {
     let Some(couple) = couple else { return Ok(None) };
-    let row: Option<(i64, Option<String>, i64)> = sqlx::query_as(
+    Ok(wedding_goal(db, couple).await?.map(|r| goal_pace(r, today)))
+}
+async fn emergency_fund(db: &sqlx::SqlitePool, user_id: &str, today: Date) -> Result<Option<GoalPace>, AppError> {
+    Ok(emergency_goal(db, user_id).await?.map(|r| goal_pace(r, today)))
+}
+
+/// Bank texts the parser could not read in the last 30 days (they are kept that long).
+pub(crate) async fn unread_bank_texts(db: &sqlx::SqlitePool, user_id: &str) -> Result<i64, AppError> {
+    Ok(sqlx::query_scalar("SELECT COUNT(*) FROM unrecognized_alerts WHERE user_id = ? AND received_at >= datetime('now', '-30 days')")
+        .bind(user_id)
+        .fetch_one(db)
+        .await?)
+}
+
+/// The couple's open wedding goal: target, date and what has gone into it. The brief and the Life
+/// page both read the wedding from here.
+pub(crate) async fn wedding_goal(db: &sqlx::SqlitePool, couple: &str) -> Result<Option<(i64, Option<String>, i64)>, AppError> {
+    Ok(sqlx::query_as(
         "SELECT g.target_paise, g.target_date, COALESCE(SUM(c.amount_paise), 0)
          FROM couple_goals g LEFT JOIN couple_goal_contributions c ON c.goal_id = g.goal_id
          WHERE g.couple_id = ? AND g.archived = 0 AND lower(g.name) LIKE '%wedding%'
@@ -75,11 +92,12 @@ async fn wedding_fund(db: &sqlx::SqlitePool, couple: Option<&str>, today: Date) 
     )
     .bind(couple)
     .fetch_optional(db)
-    .await?;
-    Ok(row.map(|r| goal_pace(r, today)))
+    .await?)
 }
-async fn emergency_fund(db: &sqlx::SqlitePool, user_id: &str, today: Date) -> Result<Option<GoalPace>, AppError> {
-    let row: Option<(i64, Option<String>, i64)> = sqlx::query_as(
+
+/// Your emergency fund goal: target, date and what has gone into it.
+pub(crate) async fn emergency_goal(db: &sqlx::SqlitePool, user_id: &str) -> Result<Option<(i64, Option<String>, i64)>, AppError> {
+    Ok(sqlx::query_as(
         "SELECT g.target_paise, g.target_date,
                 COALESCE((SELECT SUM(amount_paise) FROM goal_contributions c WHERE c.goal_id = g.goal_id), 0)
          FROM goals g WHERE g.user_id = ? AND g.archived = 0 AND g.kind = 'emergency'
@@ -87,8 +105,7 @@ async fn emergency_fund(db: &sqlx::SqlitePool, user_id: &str, today: Date) -> Re
     )
     .bind(user_id)
     .fetch_optional(db)
-    .await?;
-    Ok(row.map(|r| goal_pace(r, today)))
+    .await?)
 }
 
 async fn kept_on(db: &sqlx::SqlitePool, couple: &str, who: usize, today: Date) -> Result<Option<KeptDate>, AppError> {
@@ -152,12 +169,7 @@ pub async fn get(State(state): State<AppState>, Extension((user_id, _)): User) -
         Some((id, who)) => kept_on(&state.db, id, *who, today).await?,
         None => None,
     };
-    let unread: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM unrecognized_alerts WHERE user_id = ? AND received_at >= datetime('now', '-30 days')",
-    )
-    .bind(&user_id)
-    .fetch_one(&state.db)
-    .await?;
+    let unread = unread_bank_texts(&state.db, &user_id).await?;
     Ok(Json(Brief {
         as_of: today,
         due_next_7_days: due,

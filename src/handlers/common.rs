@@ -87,8 +87,18 @@ pub fn utc_offset_minutes() -> i64 {
         .unwrap_or(330)
 }
 
+/// The local time of day now, "HH:MM".
+fn now_local() -> OffsetDateTime {
+    OffsetDateTime::now_utc() + Duration::minutes(utc_offset_minutes())
+}
+
+pub fn now_local_hm() -> String {
+    let t = now_local().time();
+    format!("{:02}:{:02}", t.hour(), t.minute())
+}
+
 pub fn today_local() -> time::Date {
-    (OffsetDateTime::now_utc() + Duration::minutes(utc_offset_minutes())).date()
+    now_local().date()
 }
 
 pub fn validate_day(day: i64, what: &str) -> Result<(), AppError> {

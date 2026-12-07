@@ -14,14 +14,24 @@ use super::{commitment_dates, CommitmentIn};
 /// How far from its due day a payment may land and still be that bill.
 pub const MATCH_DAYS: i64 = 3;
 
-/// Categories a debit can have without counting against the spending allowance: the plan holds
-/// these already (bills, rent, EMIs, investments, fees, the donation commitment) or they are not
-/// spending at all. The one list for Safe to Spend and the reward fund alike.
-pub const OUTSIDE_ALLOWANCE: [&str; 9] = ["transfer", "income", "investments", "refund", "bills", "rent", "emi", "fees", "donation"];
+/// Categories of spending the plan already holds on their own lines (bills, rent, EMIs, fees, the
+/// donation commitment), so a debit filed under one never counts against the allowance.
+pub const PLAN_HELD: [&str; 5] = ["bills", "rent", "emi", "fees", "donation"];
 
-/// Whether a debit of this category is spending out of the allowance.
+/// Whether a debit of this category is spending out of the allowance: spending at all
+/// ([`crate::alerts::is_spending`]) and not held by the plan. The one rule for Safe to Spend and
+/// the reward fund alike.
 pub fn against_allowance(category: &str) -> bool {
-    !OUTSIDE_ALLOWANCE.contains(&category)
+    crate::alerts::is_spending(category) && !PLAN_HELD.contains(&category)
+}
+
+/// A medical bill this big is an emergency, met from the emergency fund (the reserve), not out of
+/// the month's spending money; counting it there would claw it back from months of fun money.
+pub const EMERGENCY_PAISE: i64 = 1_000_000;
+
+/// Whether a debit is an emergency rather than spending: a large medical bill.
+pub fn is_emergency(category: &str, amount: i64) -> bool {
+    category == "health" && amount >= EMERGENCY_PAISE
 }
 
 /// One spending-account row: any debit, or a refund coming back.
@@ -73,7 +83,7 @@ pub fn spend_and_paid(rows: &[BankRow], commitments: &[CommitmentIn], spend_acco
     let spent = rows
         .iter()
         .enumerate()
-        .filter(|(i, r)| !matched.contains(i) && (!r.debit || against_allowance(&r.category)))
+        .filter(|(i, r)| !matched.contains(i) && (!r.debit || (against_allowance(&r.category) && !is_emergency(&r.category, r.amount))))
         .map(|(_, r)| if r.debit { r.amount } else { -r.amount })
         .sum::<i64>()
         .max(0);
@@ -128,6 +138,14 @@ mod tests {
         let (spent, paid) = spend_and_paid(&rows, &donation, &["hdfc".into()], date!(2026 - 11 - 30), date!(2026 - 12 - 06));
         assert_eq!(spent, 100_000);
         assert!(paid.is_empty());
+    }
+
+    #[test]
+    fn a_hospital_bill_is_an_emergency_not_this_months_spending() {
+        // ₹40,000 at the hospital is met from the emergency fund; ₹202 at the chemist is spending.
+        let rows = [tagged(date!(2026 - 12 - 07), 4_000_000, "health"), tagged(date!(2026 - 12 - 02), 20_200, "health")];
+        let (spent, _) = spend_and_paid(&rows, &[], &["hdfc".into()], date!(2026 - 11 - 30), date!(2026 - 12 - 07));
+        assert_eq!(spent, 20_200);
     }
 
     #[test]

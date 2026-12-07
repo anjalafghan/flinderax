@@ -201,7 +201,7 @@ impl Row {
     }
 
     fn is_spend(&self) -> bool {
-        self.debit && !matches!(self.category.as_str(), TRANSFER | INVESTMENTS | REFUND)
+        self.debit && crate::alerts::is_spending(&self.category)
     }
 }
 
@@ -285,7 +285,8 @@ fn monthly(rows: &[Row], first: i32, now: i32) -> BTreeMap<i32, Acc> {
         match (r.debit, r.category.as_str()) {
             (true, INVESTMENTS) => a.invested += r.amount,
             (true, TRANSFER) => a.transfers += r.amount,
-            (true, REFUND) => {}
+            // Not spending (a refund, a buy put on EMI, a spend someone paid back): see `is_spending`.
+            (true, c) if !crate::alerts::is_spending(c) => {}
             (true, _) => a.spend += r.amount,
             (false, INCOME) => a.income += r.amount,
             (false, REFUND) => a.refunds += r.amount,

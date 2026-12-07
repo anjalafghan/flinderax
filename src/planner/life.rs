@@ -84,6 +84,13 @@ pub struct LifeProfile {
     pub inflation_bps: Option<i64>,
 }
 
+impl LifeProfile {
+    /// The household's monthly take-home as entered: yours plus your partner's.
+    pub fn take_home(&self) -> i64 {
+        self.my_take_home_paise.max(0).saturating_add(self.partner_take_home_paise.max(0))
+    }
+}
+
 impl Default for LifeProfile {
     fn default() -> Self {
         Self {

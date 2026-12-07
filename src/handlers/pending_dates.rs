@@ -14,7 +14,12 @@ pub struct PendingDate {
 }
 
 pub async fn pending_did_it_happen(State(state): State<AppState>, Extension((user_id, _)): User) -> Result<Json<Vec<PendingDate>>, AppError> {
-    let Some((couple, who)) = couple_of(&state.db, &user_id).await? else { return Ok(Json(Vec::new())) };
+    Ok(Json(pending(&state.db, &user_id).await?))
+}
+
+/// Kept dates whose day has passed and that nobody has said happened (or not) yet, oldest first.
+pub async fn pending(db: &sqlx::SqlitePool, user_id: &str) -> Result<Vec<PendingDate>, AppError> {
+    let Some((couple, who)) = couple_of(db, user_id).await? else { return Ok(Vec::new()) };
     let rows: Vec<(i64, String, String, bool)> = sqlx::query_as(
         "SELECT h.id, date(COALESCE(h.planned_at, h.picked_at), 'unixepoch', 'localtime'),
                 CASE WHEN h.surprise = 1 AND h.revealed = 0 AND COALESCE(h.drawn_by, -1) <> ?2 THEN '' ELSE a.title END,
@@ -26,7 +31,7 @@ pub async fn pending_did_it_happen(State(state): State<AppState>, Extension((use
     )
     .bind(couple)
     .bind(who as i64)
-    .fetch_all(&state.db)
+    .fetch_all(db)
     .await?;
-    Ok(Json(rows.into_iter().map(|(id, day, title, sealed)| PendingDate { id, day, title, sealed }).collect()))
+    Ok(rows.into_iter().map(|(id, day, title, sealed)| PendingDate { id, day, title, sealed }).collect())
 }

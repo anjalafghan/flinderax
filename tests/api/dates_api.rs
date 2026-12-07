@@ -1246,3 +1246,31 @@ async fn a_draw_with_nothing_to_show_logs_nothing() {
     assert_eq!(r.status, StatusCode::OK, "{}", r.text);
     assert_eq!(t.scalar("SELECT count(*) FROM joy_draws").await, 0);
 }
+
+#[tokio::test]
+async fn the_spends_of_a_planned_date_go_with_it_and_the_mornings_do_not() {
+    let t = setup().await;
+    let (rohit, _, couple) = t.couple().await;
+    let id = t.id_of(&couple, PLAY).await;
+    let today = joy::handlers::common::today_local();
+    let r = t.post(&format!("/api/dates/slips/{id}/plan"), &rohit, json!({"at": format!("{today}T19:00"), "cost": "1200"})).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    let spend = |rs: &str, at: &str, merchant: &str| {
+        json!({"text": format!("Spent Rs.{rs} On HDFC Bank Card 1234 At {merchant} On {today}:{at} Not You? Call 18002586161")})
+    };
+    let txn = |r: Res| r.json["transaction"]["txn_id"].as_str().unwrap().to_string();
+    let lunch = txn(t.post("/api/ingest/parse", &rohit, spend("280.00", "13:05:12", "SWIGGY")).await);
+    let cab = txn(t.post("/api/ingest/parse", &rohit, spend("240.00", "18:20:00", "UBER INDIA")).await);
+    let dinner = txn(t.post("/api/ingest/parse", &rohit, spend("2300.00", "19:52:12", "PRITHVI CAFE")).await);
+    let phone = txn(t.post("/api/ingest/parse", &rohit, spend("32999.00", "20:30:00", "CROMA RETAIL")).await);
+    let cat = |id: &str| {
+        let db = t.db.clone();
+        let id = id.to_string();
+        async move { sqlx::query_scalar::<_, String>("SELECT category FROM transactions WHERE txn_id = ?").bind(id).fetch_one(&db).await.unwrap() }
+    };
+    assert_eq!(cat(&lunch).await, "food", "the morning's lunch is personal");
+    assert_eq!(cat(&cab).await, "date_travel", "the ride there is date travel");
+    assert_eq!(cat(&dinner).await, "dates");
+    assert_eq!(cat(&phone).await, "shopping", "a phone bought that evening is not the date");
+    assert_eq!(t.scalar(&format!("SELECT actual_cost FROM joy_history WHERE activity_id = {id}")).await, 254_000);
+}

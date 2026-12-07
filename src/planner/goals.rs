@@ -118,30 +118,48 @@ fn per_month(remaining: i64, months: i64) -> i64 {
     if remaining <= 0 { 0 } else { (remaining - 1) / months.max(1) + 1 }
 }
 
-/// This month for every goal. Needs share `savings` (this month's savings after the SIP) strictly
-/// by priority: the first takes all it still needs before the next gets anything. Wants each take
+/// This month for every goal. Needs share `savings` (this month's savings after the SIP) in two
+/// passes: first each dated need gets its monthly share in priority order (so an early goal can't
+/// starve a later one that has a date to keep), then what is left goes strictly by priority, the
+/// first taking all it still needs before the next gets anything. Wants each take
 /// what is left to save spread over the months to their date, out of the spending allowance.
 /// All arithmetic saturates, so an absurd target can't wrap into negative money.
 pub fn plan(goals: &[GoalIn], savings: i64, today: Date, money: impl Fn(i64) -> String) -> Vec<GoalPlan> {
     let mut order: Vec<&GoalIn> = goals.iter().collect();
     order.sort_by_key(|g| (g.bucket == GoalBucket::Wants, g.priority, g.by.is_none(), g.by));
     let mut left = savings.max(0);
+    // What each goal still needs, and (dated ones) a month's share of it to stay on pace.
+    let rows: Vec<(&GoalIn, i64, i64, i64)> = order
+        .into_iter()
+        .map(|g| {
+            let remaining = g.target.saturating_sub(g.saved_before).max(0);
+            let months_left = g.by.map_or(0, |by| months_until(today, by));
+            let pace = if g.by.is_some() { per_month(remaining, months_left) } else { 0 };
+            (g, remaining, months_left, pace)
+        })
+        .collect();
+    // Pass one: each dated need its monthly share, by priority.
+    let first: Vec<i64> = rows
+        .iter()
+        .map(|&(g, _, _, pace)| {
+            let share = if g.bucket == GoalBucket::Needs { pace.min(left) } else { 0 };
+            left -= share;
+            share
+        })
+        .collect();
     let mut out = Vec::new();
-    for g in order {
-        let remaining = g.target.saturating_sub(g.saved_before).max(0);
-        let months_left = g.by.map_or(0, |by| months_until(today, by));
+    for ((g, remaining, months_left, pace), first) in rows.into_iter().zip(first) {
         let done = g.saved >= g.target;
         let (give, needs, status) = match g.bucket {
             // Never the whole price in one month: an undated want waits for a date.
             GoalBucket::Wants if g.by.is_none() => (0, 0, if done { GoalStatus::Done } else { GoalStatus::Waiting }),
-            GoalBucket::Wants => {
-                let give = per_month(remaining, months_left);
-                (give, give, if done { GoalStatus::Done } else { GoalStatus::OnTrack })
-            }
+            GoalBucket::Wants => (pace, pace, if done { GoalStatus::Done } else { GoalStatus::OnTrack }),
             GoalBucket::Needs => {
-                let needs = if g.by.is_some() { per_month(remaining, months_left) } else { 0 };
-                let give = remaining.min(left);
-                left -= give;
+                let needs = pace;
+                // Pass two: what is left, strictly by priority.
+                let more = (remaining - first).min(left);
+                left -= more;
+                let give = first + more;
                 let status = if done {
                     GoalStatus::Done
                 } else if g.by.is_some() {
@@ -193,9 +211,9 @@ fn short_month(d: Date) -> String {
     format!("{} {}", MON[d.month() as usize - 1], d.year())
 }
 
-/// How many months of needs the savings cover (one decimal, in tenths: 42 = 4.2 months).
-pub fn months_covered_tenths(savings: i64, monthly_needs: i64) -> Option<i64> {
-    (monthly_needs > 0).then(|| savings.max(0) * 10 / monthly_needs)
+/// How many months of costs the savings cover (one decimal, in tenths: 42 = 4.2 months).
+pub fn months_covered_tenths(savings: i64, monthly_costs: i64) -> Option<i64> {
+    (monthly_costs > 0).then(|| savings.max(0) * 10 / monthly_costs)
 }
 
 #[cfg(test)]
@@ -234,6 +252,21 @@ mod tests {
         assert_eq!((by_id("insurance").this_month_paise, by_id("insurance").status), (1_000_000, GoalStatus::Open));
         assert_eq!((by_id("backup").this_month_paise, by_id("backup").status), (0, GoalStatus::Waiting));
         assert_eq!(p.iter().map(|x| x.id.as_str()).collect::<Vec<_>>(), ["emergency", "insurance", "backup"]);
+    }
+
+    #[test]
+    fn a_dated_need_lower_down_still_gets_its_monthly_share_first() {
+        // Real case: ₹15,867 a month; the emergency fund (first) needs ₹10,000 a month to its date,
+        // the backup (second) ₹12,500. The emergency fund used to take all of it.
+        let goals = [
+            g("emergency", 100_000, 0, Some(date!(2027 - 09 - 01)), 1),
+            g("backup", 100_000, 0, Some(date!(2027 - 07 - 30)), 2),
+        ];
+        let p = plan(&goals, 15_867 * 100, date!(2026 - 12 - 07), rupees);
+        let by_id = |id: &str| p.iter().find(|x| x.id == id).unwrap();
+        assert_eq!(by_id("emergency").this_month_paise, by_id("emergency").needs_monthly_paise);
+        assert_eq!(by_id("backup").this_month_paise, 15_867 * 100 - by_id("emergency").needs_monthly_paise);
+        assert_eq!(by_id("emergency").status, GoalStatus::OnTrack);
     }
 
     #[test]

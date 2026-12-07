@@ -192,12 +192,11 @@ pub async fn list(State(state): State<AppState>, Extension((user_id, _)): User) 
         planner::goals::reserve_holds(name, summary.pots.reserve.free_savings_paise, in_reserve)
     });
     let meta: std::collections::HashMap<&str, &GoalRow> = rows.iter().map(|r| (r.0.as_str(), r)).collect();
-    let cushion: i64 = input
-        .accounts
-        .iter()
-        .filter(|a| a.locked || a.role == Role::Reserve)
-        .map(|a| a.balance)
-        .sum();
+    // Emergency cover is money you can reach this week: the reserve, not FDs locked for years
+    // (often for something else), measured against what a month really costs, fixed needs plus
+    // the spending allowance.
+    let cushion: i64 = input.accounts.iter().filter(|a| !a.locked && a.role == Role::Reserve).map(|a| a.balance).sum();
+    let month_costs = needs.saturating_add(b.spending_paise);
     let goals = b
         .goals
         .iter()
@@ -215,7 +214,7 @@ pub async fn list(State(state): State<AppState>, Extension((user_id, _)): User) 
         available_paise: b.rest_savings_paise,
         unallocated_paise: b.plain_savings_paise,
         wants_paise: b.wants_goals_paise,
-        months_covered_tenths: months_covered_tenths(cushion, needs),
+        months_covered_tenths: months_covered_tenths(cushion, month_costs),
         emergency_suggested_paise: (!has_emergency && needs > 0).then(|| needs * EMERGENCY_MONTHS),
         reserve,
     }))

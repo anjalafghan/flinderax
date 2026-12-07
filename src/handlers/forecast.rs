@@ -120,11 +120,12 @@ fn months_between(from: Date, to: Date) -> i64 {
 
 /// The basis: the statements' averages when there are enough full months, else the plan's numbers.
 fn basis_for(analytics: &AnalyticsOut, profile: &LifeProfile, expenses: i64, today: Date) -> Basis {
-    let entered = profile.my_take_home_paise.max(0).saturating_add(profile.partner_take_home_paise.max(0));
-    if let Some(f) = statement_figures(analytics, today).filter(|f| f.months >= MIN_MONTHS_USED) {
+    let entered = profile.take_home();
+    let figures = statement_figures(analytics, today).filter(|f| f.months >= MIN_MONTHS_USED);
+    if let Some(f) = figures.filter(|f| pay_trusted(f, entered)) {
         // Pay only, when the statements show it: credits filed as income can include transfers
         // between your own accounts, card-bill round trips and FD proceeds.
-        let income = f.earned.unwrap_or(f.income);
+        let income = pay_seen(&f);
         let leaked = f.earned.is_some() && f.income * 100 > income * (100 + NOTE_TOLERANCE_PCT);
         let note = if leaked {
             Some(format!(
@@ -152,6 +153,14 @@ fn basis_for(analytics: &AnalyticsOut, profile: &LifeProfile, expenses: i64, tod
         };
     }
     let surplus = entered.saturating_sub(expenses);
+    // Statements that were passed over for missing most of the pay say so.
+    let note = figures.filter(|_| entered > 0).map(|f| {
+        format!(
+            "Your statements show only {} a month of pay against the {} you entered, so they look incomplete; the forecast uses your plan's numbers.",
+            inr(pay_seen(&f)),
+            inr(entered)
+        )
+    });
     Basis {
         source: "profile",
         months_used: 0,
@@ -161,7 +170,7 @@ fn basis_for(analytics: &AnalyticsOut, profile: &LifeProfile, expenses: i64, tod
         surplus_paise: surplus,
         surplus_sd_paise: surplus.max(0) * PROFILE_SD_PCT / 100,
         entered_income_paise: entered,
-        note: None,
+        note,
         follow_through_bps: None,
         calibration_note: None,
     }
@@ -217,12 +226,29 @@ fn figures(rows: &[MonthFigures]) -> Figures {
     }
 }
 
-/// The statements' figures over the latest full months, or `None` without coverage.
 /// Average monthly spend from the statements, when there are enough full months to trust it.
-pub(crate) fn statement_spend(analytics: &AnalyticsOut, today: Date) -> Option<i64> {
-    statement_figures(analytics, today).filter(|f| f.months >= MIN_MONTHS_USED && f.spend > 0).map(|f| f.spend)
+pub(crate) fn statement_spend(analytics: &AnalyticsOut, today: Date, entered: i64) -> Option<i64> {
+    trusted_figures(analytics, today, entered).filter(|f| f.spend > 0).map(|f| f.spend)
 }
 
+/// The statements' figures when they can stand for a normal month: enough full months, and pay
+/// showing at least half the take-home you entered. Pasted pieces of a few months cover the
+/// calendar but miss most of the money, and averaging them reads as a tiny income.
+fn trusted_figures(analytics: &AnalyticsOut, today: Date, entered: i64) -> Option<Figures> {
+    statement_figures(analytics, today).filter(|f| f.months >= MIN_MONTHS_USED && pay_trusted(f, entered))
+}
+
+/// Whether the pay the statements show is at least half the take-home you entered.
+fn pay_trusted(f: &Figures, entered: i64) -> bool {
+    entered <= 0 || pay_seen(f) * 2 >= entered
+}
+
+/// Pay the statements show a month: salary-like credits when they show, else all income.
+fn pay_seen(f: &Figures) -> i64 {
+    f.earned.unwrap_or(f.income)
+}
+
+/// The statements' figures over the latest full months, or `None` without coverage.
 fn statement_figures(analytics: &AnalyticsOut, today: Date) -> Option<Figures> {
     let cov = analytics.coverage.as_ref()?;
     let first = crate::planner::dates::parse_ymd(&cov.first_date)?;
@@ -557,6 +583,39 @@ mod tests {
         assert_eq!(f.basis.surplus_paise, 4_500_000);
         let note = f.basis.note.as_deref().expect("says why the basis is lower than the credits");
         assert!(note.contains("looks like pay"), "{note}");
+        assert_well_formed(&f);
+    }
+
+    #[tokio::test]
+    async fn statements_missing_most_of_the_pay_give_way_to_the_salary_you_entered() {
+        // Real case: pieces of statements pasted over a year show pay in a few months only, so they
+        // average to a tiny income. The salary entered on Money is the better guide.
+        let st = state().await;
+        sqlx::query("INSERT INTO statement_imports (import_id, user_id, first_date, last_date, rows) VALUES ('imp1', 'u', '2026-07-01', '2026-10-31', 4)")
+            .execute(&st.db)
+            .await
+            .unwrap();
+        for (i, month) in ["07", "08", "09", "10"].iter().enumerate() {
+            sqlx::query(
+                "INSERT INTO transactions (txn_id, user_id, occurred_on, direction, amount_paise, merchant, category, raw_text, source, dedupe_key)
+                 VALUES (?, 'u', ?, 'credit', 400000, 'ACME LTD', 'income', 'SALARY FOR THE MONTH', 'manual', ?)",
+            )
+            .bind(format!("t{i}"))
+            .bind(format!("2026-{month}-05"))
+            .bind(format!("pay-{month}"))
+            .execute(&st.db)
+            .await
+            .unwrap();
+        }
+        sqlx::query("INSERT INTO income_sources (income_id, user_id, label, amount_paise, day_of_month) VALUES ('i1', 'u', 'Salary', 7500000, 30)")
+            .execute(&st.db)
+            .await
+            .unwrap();
+        let f = ok(compute(&st, "u", today()).await);
+        assert_eq!(f.basis.source, "profile");
+        assert_eq!(f.basis.income_paise, 7_500_000, "the salary from Money fills the blank take-home");
+        let note = f.basis.note.as_deref().expect("says why the statements were passed over");
+        assert!(note.contains("look incomplete"), "{note}");
         assert_well_formed(&f);
     }
 }

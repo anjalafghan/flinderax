@@ -33,6 +33,8 @@ pub struct Alert {
     pub last4: Option<String>,
     pub merchant: Option<String>,
     pub date: Option<Date>,
+    /// Time of day the bank printed, "HH:MM" (24-hour).
+    pub time: Option<String>,
     /// "Avl Bal" after the transaction (bank accounts).
     pub balance_paise: Option<i64>,
     /// "Avl Limit" after the transaction (cards).
@@ -45,12 +47,14 @@ pub struct Alert {
 pub const CATEGORIES: &[&str] = &[
     "food", "groceries", "shopping", "transport", "fuel", "bills", "entertainment", "health", "travel", "rent",
     "emi", "cash", "dates", "people", "transfer", "income", "investments", "fees", "refund", "other", "uncategorized",
-    "donation", "gifts", "subscriptions", "personal_care", "household", "education", "date_travel",
+    "donation", "gifts", "subscriptions", "personal_care", "household", "education", "date_travel", "emi_purchase", "lent",
 ];
 
-/// Categories that are not spending.
+/// Categories that are not spending. A buy turned into an EMI counts through its monthly
+/// instalments (`emi_purchase`), and a spend made for someone who paid it back nets to nothing
+/// (`lent`, and their payback is filed `lent` too).
 pub fn is_spending(category: &str) -> bool {
-    !matches!(category, "transfer" | "income" | "investments" | "refund")
+    !matches!(category, "transfer" | "income" | "investments" | "refund" | "emi_purchase" | "lent")
 }
 
 fn re(cell: &'static OnceLock<Regex>, pattern: &str) -> &'static Regex {
@@ -109,6 +113,57 @@ fn find_date(text: &str) -> Option<Date> {
         return Date::from_calendar_date(year_from(&c[3])?, m, c[1].parse().ok()?).ok();
     }
     None
+}
+
+/// A bank's note that a card buy was turned into an EMI: what was converted, the monthly
+/// instalment and how many months.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EmiBooking {
+    pub principal_paise: i64,
+    pub monthly_paise: i64,
+    pub months: i64,
+    pub last4: Option<String>,
+    pub merchant: Option<String>,
+}
+
+/// Reads "your request to convert Rs 32,999 spent at CROMA ... into EMI of Rs 5,775 for 6 months
+/// has been processed" and the like. `None` for anything else, a monthly EMI debit included.
+pub fn parse_emi_booking(raw: &str) -> Option<EmiBooking> {
+    let text = regex!(r"\s+").replace_all(raw, " ").trim().to_string();
+    let booked = regex!(r"(?i)\b(convert(?:ed|ing)?|booking|booked|processed|successful(?:ly)?|approved)\b");
+    if !regex!(r"(?i)\bemi\b").is_match(&text) || !booked.is_match(&text) {
+        return None;
+    }
+    let months: i64 = regex!(r"(?i)\b(\d{1,2})\s*(?:months?|mths?)\b").captures(&text)?[1].parse().ok().filter(|m| (2..=60).contains(m))?;
+    let monthly = regex!(r"(?i)\bemi\s*(?:of|amount|amt)?\s*(?:is|:|-)?\s*(?:rs\.?|inr|₹)\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)")
+        .captures(&text)
+        .and_then(|c| parse_amount(&c[1]))?;
+    let principal = regex!(&format!("(?i){AMOUNT}"))
+        .captures_iter(&text)
+        .filter_map(|c| parse_amount(&c[1]))
+        .find(|a| *a > monthly)?;
+    let last4 = regex!(r"(?i)(?:\bx+|\*+|\bending\s+(?:in\s+)?|\bcard\s+(?:no\.?\s*)?)(\d{4})\b").captures(&text).map(|c| c[1].to_string());
+    let merchant = regex!(r"(?i)\bat\s+(.+?)(?:\s+on\b|\s+is\b|\s+into\b|\s+has\b|\s+for\b|\s*\(|\.\s|,|$)")
+        .captures(&text)
+        .and_then(|c| clean_merchant(&c[1]));
+    Some(EmiBooking { principal_paise: principal, monthly_paise: monthly, months, last4, merchant })
+}
+
+/// The time of day in a bank text as "HH:MM": right after an ISO date ("2026-12-07:19:52:12"),
+/// else a lone "19:52", "7:52 PM" or "19:52:12" that isn't part of a date.
+fn find_time(text: &str) -> Option<String> {
+    let hm = |h: u32, m: u32| (h < 24 && m < 60).then(|| format!("{h:02}:{m:02}"));
+    if let Some(c) = regex!(r"\b20\d{2}-\d{2}-\d{2}[:T ](\d{2}):(\d{2})").captures(text) {
+        return hm(c[1].parse().ok()?, c[2].parse().ok()?);
+    }
+    let c = regex!(r"(?i)(?:^|[^\d:/\-])(\d{1,2}):(\d{2})(?::\d{2})?\s*(am|pm)?\b").captures(text)?;
+    let (mut h, m): (u32, u32) = (c[1].parse().ok()?, c[2].parse().ok()?);
+    match c.get(3).map(|x| x.as_str().to_ascii_lowercase()) {
+        Some(ref x) if x == "pm" && h < 12 => h += 12,
+        Some(ref x) if x == "am" && h == 12 => h = 0,
+        _ => {}
+    }
+    hm(h, m)
 }
 
 /// Strips UPI handles and noise: "swiggy.in@axisbank" -> "swiggy.in", "PAYTM-12345678@paytm" -> "PAYTM".
@@ -176,12 +231,30 @@ pub fn is_refund_text(text: &str) -> bool {
     regex!(r"(?i)\b(refund(ed)?|reversed|reversal|cashback)\b").is_match(text)
 }
 
-/// Reads one alert. `None` when the text is not a completed transaction.
-pub fn parse(raw: &str) -> Option<Alert> {
-    let text = regex!(r"\s+").replace_all(raw, " ").trim().to_string();
-    if text.is_empty() {
-        return None;
+/// What a card charge with no merchant is: an EMI instalment or a fee.
+pub fn charge_category(text: &str) -> Option<&'static str> {
+    if regex!(r"(?i)\bfee\b|\bcharges?\b|\bgst\b|late payment|finance charge").is_match(text) {
+        Some("fees")
+    } else if regex!(r"(?i)\bemi\b").is_match(text) {
+        Some("emi")
+    } else {
+        None
     }
+}
+
+/// Pay from an employer: a salary credit or a NEFT from a company, never a friend's payback.
+pub fn is_pay_text(text: &str) -> bool {
+    regex!(r"(?i)salary|\bneft\b").is_match(text)
+}
+
+/// Money sent or received over UPI (person to person, usually).
+pub fn is_upi_text(text: &str) -> bool {
+    regex!(r"(?i)\bupi\b").is_match(text)
+}
+
+/// An OTP, a declined or failed payment, a due-date reminder or an advert: a bank text that is
+/// known not to be a transaction, so there is nothing to keep or ask about.
+pub fn is_not_a_transaction(text: &str) -> bool {
     let reject = regex!(
         r"(?i)\botp\b|one[\s-]?time[\s-]?password|verification code|\bwill be (debited|charged|deducted)|has requested|\brequest(ed)? (of|for)\b|\bdue (date|on|by)\b|minimum (amount )?due|\bpre-?approved\b|\bapply now\b|\bfailed\b|\bdeclined\b|\bunsuccessful\b"
     );
@@ -189,7 +262,16 @@ pub fn parse(raw: &str) -> Option<Alert> {
     // that does not also say a transaction was completed.
     let offer = regex!(r"(?i)\boffer\b");
     let completed = regex!(r"(?i)\b(debited|credited|spent|paid|withdrawn|received|deposited)\b");
-    if reject.is_match(&text) || (offer.is_match(&text) && !completed.is_match(&text)) {
+    reject.is_match(text) || (offer.is_match(text) && !completed.is_match(text))
+}
+
+/// Reads one alert. `None` when the text is not a completed transaction.
+pub fn parse(raw: &str) -> Option<Alert> {
+    let text = regex!(r"\s+").replace_all(raw, " ").trim().to_string();
+    if text.is_empty() {
+        return None;
+    }
+    if is_not_a_transaction(&text) {
         return None;
     }
 
@@ -256,6 +338,7 @@ pub fn parse(raw: &str) -> Option<Alert> {
         last4,
         merchant: if card_payment { None } else { find_merchant(&text, direction) },
         date: find_date(&text),
+        time: find_time(&text),
         balance_paise: balance,
         available_limit_paise: limit,
         reference,
@@ -399,6 +482,27 @@ mod tests {
         let _ = categorize(Some(&huge), Direction::Debit, false, &[]);
         assert!(truncated_match(&format!("{huge}restaur"), "restaurant"));
         assert!(t.elapsed() < std::time::Duration::from_millis(500), "{:?}", t.elapsed());
+    }
+
+    #[test]
+    fn the_time_of_day_is_read_and_a_date_is_never_mistaken_for_one() {
+        let t = |s: &str| find_time(s);
+        assert_eq!(t("Spent Rs.20.00 On HDFC Bank Card 7420 At CHAIWALA On 2026-12-07:16:40:02 Not You?"), Some("16:40".into()));
+        assert_eq!(t("Rs 2300.00 at LEOPOLD CAFE on 07-12-2026 19:52:12."), Some("19:52".into()));
+        assert_eq!(t("Paid Rs 99 at 7:05 PM on 07/12/26"), Some("19:05".into()));
+        assert_eq!(t("Paid Rs 99 at 12:30 am"), Some("00:30".into()));
+        assert_eq!(t("Sent Rs.40.00 From HDFC Bank A/C *0750 To METRO On 07/12/26 Ref 430512300101"), None);
+        assert_eq!(t("at 25:61"), None);
+    }
+
+    #[test]
+    fn an_emi_booking_is_read_in_the_banks_different_wordings() {
+        let a = parse_emi_booking("Dear Customer, your request to convert Rs 32,999.00 spent at CROMA RETAIL on HDFC Bank Credit Card 7420 into EMI of Rs 5,775.00 for 6 months has been processed. Interest 15% p.a. Processing fee Rs 199 + GST").unwrap();
+        assert_eq!((a.principal_paise, a.monthly_paise, a.months, a.last4.as_deref(), a.merchant.as_deref()), (3_299_900, 577_500, 6, Some("7420"), Some("CROMA RETAIL")));
+        let b = parse_emi_booking("Your EMI booking on HDFC Bank Credit Card XX7420 for Rs.32999 at Croma (Infiniti Retail) is successful. Tenure 6 months, EMI Rs.5775. Booking date 07/12/2026.").unwrap();
+        assert_eq!((b.principal_paise, b.monthly_paise, b.months, b.last4.as_deref(), b.merchant.as_deref()), (3_299_900, 577_500, 6, Some("7420"), Some("Croma")));
+        assert!(parse_emi_booking("Rs.5775.00 has been debited towards EMI on your HDFC Bank Credit Card 7420 on 07-12-26.").is_none());
+        assert!(parse_emi_booking("Spent Rs.450.00 On HDFC Bank Card 1234 At SWIGGY On 2026-11-01:13:45:12").is_none());
     }
 
     fn p(s: &str) -> Alert {

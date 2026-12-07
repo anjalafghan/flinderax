@@ -308,6 +308,19 @@ fn overspending_is_reported_and_leaves_nothing_to_spend() {
 }
 
 #[test]
+fn over_your_own_allowance_is_never_green_even_with_dates_money_left() {
+    // Real case: ₹56k over the personal allowance, but the Dates pot still has money, so safe to
+    // spend stayed above the green line and the page said all was well.
+    let mut i = settled();
+    i.dates = Some(DatesIn { budget: 1_600_000, partner_covers: 400_000, spent: 0 });
+    i.cards[0].spent_this_period = Some(5_000_000);
+    let s = compute(&i);
+    assert!(s.spending.overspend_paise > 0);
+    assert!(s.safe_to_spend_paise > 0, "the Dates pot is still there");
+    assert_ne!(s.status, Status::Green);
+}
+
+#[test]
 fn untracked_spending_falls_back_to_a_pro_rated_allowance() {
     let mut i = settled();
     i.cards[0].spent_this_period = None;

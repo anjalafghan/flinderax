@@ -505,6 +505,8 @@ export interface ParseResult {
   status: "created" | "duplicate" | "unrecognized";
   transaction: Txn | null;
   balance_updated: { account_name: string; balance_paise: number } | null;
+  /** What the text meant beyond its row: an EMI booked, a payback matched, a date's spend. */
+  hint?: string | null;
 }
 
 export interface StatementResult {

@@ -39,6 +39,7 @@ function Outcome({ result }: { result: ParseResult }) {
       >
         {message}
       </p>
+      {result.hint && <p>{result.hint}</p>}
       {balance && (
         <p className="text-muted-foreground">
           {balance.account_name} balance set to{" "}

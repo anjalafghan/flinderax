@@ -7,6 +7,7 @@ use sqlx::SqlitePool;
 use time::Date;
 
 use crate::{
+    handlers::brief,
     handlers::{
         autopost,
         common::{bad_request, today_local, AppError},
@@ -41,11 +42,62 @@ pub(crate) async fn load_profile(db: &SqlitePool, user_id: &str) -> Result<(Life
         .bind(user_id)
         .fetch_optional(db)
         .await?;
-    let profile = match &saved {
+    let mut profile: LifeProfile = match &saved {
         Some(json) => serde_json::from_str(json).unwrap_or_default(),
         None => LifeProfile::default(),
     };
+    fill_from_money(db, user_id, &mut profile).await?;
     Ok((profile, saved.is_some()))
+}
+
+/// Fills the profile's blanks from Money, so the two never disagree about what is already known:
+/// take-home from the income you entered there, emergency savings from the emergency fund goal,
+/// and the wedding from the couple's wedding goal. Only blanks are filled; a figure typed on the
+/// Life page wins.
+async fn fill_from_money(db: &SqlitePool, user_id: &str, p: &mut LifeProfile) -> Result<(), AppError> {
+    if p.my_take_home_paise <= 0 {
+        p.my_take_home_paise = sqlx::query_scalar::<_, i64>("SELECT COALESCE(SUM(amount_paise), 0) FROM income_sources WHERE user_id = ?")
+            .bind(user_id)
+            .fetch_one(db)
+            .await?;
+    }
+    if p.emergency_saved_paise <= 0
+        && let Some((_, _, saved)) = brief::emergency_goal(db, user_id).await?
+    {
+        p.emergency_saved_paise = saved;
+    }
+    let Some((couple, _)) = crate::handlers::couple::couple_of(db, user_id).await? else { return Ok(()) };
+    if let Some((target, date, saved)) = brief::wedding_goal(db, &couple).await? {
+        if p.wedding_date.is_none() {
+            p.wedding_date = date;
+        }
+        if p.wedding_budget_paise.is_none() {
+            p.wedding_budget_paise = Some(target);
+        }
+        if p.wedding_saved_paise <= 0 {
+            p.wedding_saved_paise = saved;
+        }
+    }
+    Ok(())
+}
+
+/// A wedding given a date and a budget on the Life page becomes the couple's wedding goal when
+/// there is none yet, so the brief, the road and the wedding budget all see it.
+async fn ensure_wedding_goal(db: &SqlitePool, user_id: &str, p: &LifeProfile) -> Result<(), AppError> {
+    let (Some(date), Some(budget)) = (p.wedding_date.as_deref(), p.wedding_budget_paise.filter(|b| *b > 0)) else { return Ok(()) };
+    let Some((couple, _)) = crate::handlers::couple::couple_of(db, user_id).await? else { return Ok(()) };
+    if brief::wedding_goal(db, &couple).await?.is_some() {
+        return Ok(());
+    }
+    sqlx::query("INSERT INTO couple_goals (goal_id, couple_id, name, target_paise, target_date, created_by) VALUES (?, ?, 'Wedding', ?, ?, ?)")
+        .bind(nanoid::nanoid!())
+        .bind(couple)
+        .bind(budget)
+        .bind(date)
+        .bind(user_id)
+        .execute(db)
+        .await?;
+    Ok(())
 }
 
 pub async fn save(
@@ -67,6 +119,7 @@ pub async fn save(
     .bind(&json)
     .execute(db)
     .await?;
+    ensure_wedding_goal(db, &user_id, &profile).await?;
     Ok(Json(respond(db, &user_id, today, profile, true).await?))
 }
 
@@ -86,7 +139,8 @@ pub(crate) async fn resolve_expenses(db: &SqlitePool, user_id: &str, today: Date
     }
     // Three or more full months of statements say what the household really spends.
     let analytics = crate::handlers::analytics::compute(db, user_id, today).await?;
-    if let Some(spend) = crate::handlers::forecast::statement_spend(&analytics, today) {
+    let entered = profile.take_home();
+    if let Some(spend) = crate::handlers::forecast::statement_spend(&analytics, today, entered) {
         return Ok(spend);
     }
     autopost::apply(db, user_id, today).await?;
@@ -96,9 +150,11 @@ pub(crate) async fn resolve_expenses(db: &SqlitePool, user_id: &str, today: Date
     if planned > 0 {
         return Ok(planned);
     }
-    let take_home = profile.my_take_home_paise.max(0).saturating_add(profile.partner_take_home_paise.max(0));
-    Ok(take_home / 2)
+    Ok(entered / 2)
 }
+
+/// The smallest believable cost of a child's education today.
+const MIN_EDUCATION_PAISE: i64 = 1_000_000;
 
 fn money(label: &str, v: i64, check: fn(i64) -> Result<i64, String>) -> Result<(), AppError> {
     check(v).map(|_| ()).map_err(|e| bad_request(format!("{label}: {e}")))
@@ -146,6 +202,10 @@ fn validate_profile(p: &LifeProfile, today: Date) -> Result<(), AppError> {
     }
     money("Wedding saved", p.wedding_saved_paise, validate::non_negative_amount)?;
     money("Child education cost", p.child_education_today_paise, validate::non_negative_amount)?;
+    // Education costs lakhs: a figure under ₹10,000 is a slip of the keyboard (₹1 was saved once).
+    if (1..MIN_EDUCATION_PAISE).contains(&p.child_education_today_paise) {
+        return Err(bad_request("Child education cost looks too small: enter today's cost in rupees, like 25,00,000."));
+    }
     money("Child savings", p.child_saved_paise, validate::non_negative_amount)?;
     money("Retirement savings", p.retirement_saved_paise, validate::non_negative_amount)?;
     money("Emergency savings", p.emergency_saved_paise, validate::non_negative_amount)?;

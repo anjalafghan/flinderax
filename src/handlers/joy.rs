@@ -192,9 +192,10 @@ pub async fn summary(State(state): State<AppState>, Extension((user_id, _)): Use
     let db = &state.db;
     if let Some((couple, who)) = couple_of(db, &user_id).await? {
         let p = local_payload(db, &couple, Some(who)).await?;
-        let partner = partner_covers(db, &couple, who, &p).await?;
-        let to_savings = paise_setting(db, &couple, &format!("COVERS_SAVINGS_{}", 1 - who)).await?.unwrap_or(0).min(partner);
-        let mut out = Summary { connected: true, partner_paise: partner, partner_to_savings_paise: to_savings, ..Default::default() };
+        let partner = partner_covers(db, &couple, who, this_month_budget(&p, today_local())).await?;
+        // What they put in all told (as set), of which some may go straight to savings.
+        let (all_in, to_savings) = covers(db, &couple, 1 - who).await?.unwrap_or((partner, 0));
+        let mut out = Summary { connected: true, partner_paise: all_in, partner_to_savings_paise: to_savings, ..Default::default() };
         out.labelled = label_dates(db, &user_id, &p).await?;
         fill_month(&mut out, &p, partner);
         return Ok(Json(out));
@@ -305,7 +306,7 @@ pub async fn dates_month(db: &sqlx::SqlitePool, user_id: &str, today: Date) -> R
     let Some(m) = p.months.iter().find(|m| m.month == this_month) else { return Ok(None) };
     // Carry-over is left out: Dates money left at payday goes to savings with the monthly move.
     let Some(budget) = m.budget.filter(|b| *b > 0) else { return Ok(None) };
-    let partner = partner_covers(db, &couple, who, &p).await?;
+    let partner = partner_covers(db, &couple, who, budget).await?;
     Ok(Some(crate::planner::DatesIn { budget, partner_covers: partner.min(budget), spent: m.spent }))
 }
 
@@ -321,10 +322,17 @@ async fn paise_setting(db: &sqlx::SqlitePool, couple: &str, key: &str) -> Result
     Ok(crate::joy::db::setting(db, couple, key).await?.and_then(|v| v.trim().parse::<i64>().ok()).map(|v| v.max(0)))
 }
 
+/// What the person in `slot` puts in each month (`COVERS_<slot>`), and the part of it that goes
+/// straight to savings (`COVERS_SAVINGS_<slot>`, never more than the whole). `None` when unset.
+async fn covers(db: &sqlx::SqlitePool, couple: &str, slot: usize) -> Result<Option<(i64, i64)>, AppError> {
+    let Some(total) = paise_setting(db, couple, &format!("COVERS_{slot}")).await? else { return Ok(None) };
+    let saved = paise_setting(db, couple, &format!("COVERS_SAVINGS_{slot}")).await?.unwrap_or(0).min(total);
+    Ok(Some((total, saved)))
+}
+
 pub async fn partner_money(db: &sqlx::SqlitePool, user_id: &str) -> Result<Option<PartnerMoney>, AppError> {
     let Some((couple, who)) = couple_of(db, user_id).await? else { return Ok(None) };
-    let Some(amount) = paise_setting(db, &couple, &format!("COVERS_{}", 1 - who)).await?.filter(|a| *a > 0) else { return Ok(None) };
-    let to_savings = paise_setting(db, &couple, &format!("COVERS_SAVINGS_{}", 1 - who)).await?.unwrap_or(0).min(amount);
+    let Some((amount, to_savings)) = covers(db, &couple, 1 - who).await?.filter(|(a, _)| *a > 0) else { return Ok(None) };
     let slot = who as i64;
     let name: Option<String> = sqlx::query_scalar(
         "SELECT u.user_name FROM couples c JOIN users u ON u.user_id = CASE WHEN ? = 0 THEN c.user_1 ELSE c.user_0 END WHERE c.couple_id = ?",
@@ -337,12 +345,17 @@ pub async fn partner_money(db: &sqlx::SqlitePool, user_id: &str) -> Result<Optio
     Ok(Some(PartnerMoney { name, amount, to_savings }))
 }
 
-/// What the other person covers each month, in paise: their `COVERS_<slot>` setting, else half
-/// the budget when there are two of you, else nothing.
-pub async fn partner_covers(db: &sqlx::SqlitePool, couple: &str, who: usize, p: &JoyPayload) -> Result<i64, AppError> {
-    let key = format!("COVERS_{}", 1 - who);
-    if let Some(v) = crate::joy::db::setting(db, couple, &key).await?.and_then(|v| v.trim().parse::<i64>().ok()) {
-        return Ok(v.max(0));
+/// What the other person puts towards dates each month out of `budget`, in paise: their
+/// `COVERS_<slot>` less the part of it that goes straight to savings; else, when only yours is
+/// set, the rest of the budget (so the two of you always see shares that add up); else half the
+/// budget when there are two of you; else nothing. Money and Dates both use this, so the date pot
+/// is the same on both pages.
+pub async fn partner_covers(db: &sqlx::SqlitePool, couple: &str, who: usize, budget: i64) -> Result<i64, AppError> {
+    if let Some((total, saved)) = covers(db, couple, 1 - who).await? {
+        return Ok(total - saved);
+    }
+    if let Some((total, saved)) = covers(db, couple, who).await? {
+        return Ok((budget - (total - saved)).max(0));
     }
     let two = sqlx::query_scalar!(
         r#"SELECT (user_0 IS NOT NULL AND user_1 IS NOT NULL) AS "two!: bool" FROM couples WHERE couple_id = ?"#,
@@ -350,7 +363,13 @@ pub async fn partner_covers(db: &sqlx::SqlitePool, couple: &str, who: usize, p: 
     )
     .fetch_one(db)
     .await?;
-    Ok(if two { p.monthly_budget.unwrap_or(0) / 2 } else { 0 })
+    Ok(if two { budget / 2 } else { 0 })
+}
+
+/// This month's Dates budget with carry-over, else the standing one, else 0.
+fn this_month_budget(p: &JoyPayload, today: Date) -> i64 {
+    let this_month = crate::planner::dates::month_key_of(today);
+    p.months.iter().find(|m| m.month == this_month).and_then(|m| m.budget.map(|b| b + m.carry)).or(p.monthly_budget).unwrap_or(0)
 }
 
 // ---------- settling up ----------
@@ -383,8 +402,8 @@ pub async fn settle(State(state): State<AppState>, Extension((user_id, _)): User
     let db = &state.db;
     let (couple, who) = crate::handlers::couple::require_couple(db, &user_id).await?;
     let p = local_payload(db, &couple, Some(who)).await?;
-    let partner = partner_covers(db, &couple, who, &p).await?;
     let budget = p.monthly_budget.unwrap_or(0);
+    let partner = partner_covers(db, &couple, who, budget).await?;
     let your_share_bps = if budget > 0 { ((budget - partner).clamp(0, budget) * 10_000) / budget } else { 5_000 };
     let since = format!("{}-01", p.months.first().map(|m| m.month.as_str()).unwrap_or("1970-01"));
     let users = sqlx::query!(r#"SELECT user_0, user_1 FROM couples WHERE couple_id = ?"#, couple).fetch_one(db).await?;

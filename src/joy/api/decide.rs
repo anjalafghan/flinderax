@@ -1065,6 +1065,11 @@ pub async fn accept(
     let mut activity_ids = vec![id];
     if let Some(p) = paired_activity.as_ref() { activity_ids.push(p.id); }
     let ids = db::accept_many(db, couple, &activity_ids, who, surprise).await?;
+    // A kept date is expected to cost what the card showed (adjusted for how your dates go), so
+    // Money holds back the same figure the jar named.
+    for (hid, slip) in ids.iter().zip(std::iter::once(&a).chain(paired_activity.as_ref())) {
+        db::set_planned_cost(db, couple, *hid, slip.effective_cost(learned.cost)).await?;
+    }
     let paired = paired_activity.as_ref().map(|p| ActivityView::new(ctx, p, &learned));
     // Only the exact date it was drawn for: a card left open overnight shouldn't plan another day.
     let slot = dayplan::slot_exact(db, ctx, &q.when, &q.start).await?;
