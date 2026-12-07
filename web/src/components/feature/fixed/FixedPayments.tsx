@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { CalendarClock, Plus, Trash2, X } from "lucide-react";
+import { CalendarClock, ChevronDown, Plus, Trash2, X } from "lucide-react";
 
 import { planApi } from "@/services/api";
 import type { Account, Bucket, Commitment } from "@/services/types";
@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { MoneyInput } from "@/components/ui/money-input";
 import { ResetButton } from "@/components/ui/reset-button";
+import { Select } from "@/components/ui/select";
 import { Stepper } from "@/components/ui/stepper";
 import { Figure } from "@/components/feature/glance/parts";
 import { formatINR, toPaise } from "@/utils/money";
@@ -389,6 +390,54 @@ const BLANK = {
   end: "",
 };
 
+/** The dialog's fields: bordered on the page colour, as in the mockup. */
+const FIELD =
+  "h-10 rounded-input border border-separator bg-canvas focus-visible:border-foreground focus-visible:shadow-none focus-visible:ring-2 focus-visible:ring-accent-blue";
+/** The smaller fields inside "More". */
+const SMALL_FIELD = cn(FIELD, "h-9 bg-card text-[15px] md:text-[13px]");
+
+/** The category list, grouped as the select shows it. */
+const CATEGORY_GROUPS: { label: string; cats: string[] }[] = [
+  { label: "Essentials & Home", cats: CATEGORIES.slice(0, 13) },
+  { label: "Savings & Investing", cats: ["sip", "rd", "investment"] },
+  { label: "Lifestyle & Dates", cats: CATEGORIES.slice(16) },
+];
+/** One tap for the categories picked most. */
+const COMMON = ["bills", "rent", "sip", "insurance", "subscription"];
+const catLabel = (c: string) =>
+  CATEGORY_LABEL[c] ?? c.charAt(0).toUpperCase() + c.slice(1);
+
+/** One choice in the yearly due-month picker: inverted when picked. */
+function MonthChip({
+  on,
+  onPick,
+  className,
+  children,
+}: {
+  on: boolean;
+  onPick: () => void;
+  className?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={on}
+      onClick={onPick}
+      className={cn(
+        "rounded-[6px] border font-mono text-body-sm transition-colors duration-180 ease-state max-md:min-h-9",
+        on
+          ? "border-foreground bg-foreground font-semibold text-background"
+          : "border-separator bg-card text-muted-foreground hover:text-foreground",
+        className,
+      )}
+    >
+      {children}
+    </button>
+  );
+}
+
 function AddPaymentDialog({
   accounts,
   onClose,
@@ -411,6 +460,8 @@ function AddPaymentDialog({
 
   const yearly = f.cadence === "yearly";
   const every = f.cadence === "every" ? f.every : 1;
+  const pickCategory = (c: string) =>
+    setF({ ...f, category: c, bucket: defaultBucket(c) });
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -447,192 +498,291 @@ function AddPaymentDialog({
 
   return (
     <div
-      className="fixed inset-0 z-[60] flex items-end justify-center bg-foreground/30 backdrop-blur-sm sm:items-center sm:p-4"
+      className="fixed inset-0 z-[60] flex items-end justify-center bg-foreground/30 backdrop-blur-sm sm:items-center sm:p-6"
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="add-fixed-title"
-        className="relative max-h-[92dvh] w-full max-w-[560px] overflow-y-auto rounded-t-3xl bg-card p-5 shadow-2xl sm:rounded-3xl sm:p-6"
+        className="surface-enter relative max-h-[92dvh] w-full max-w-[560px] overflow-y-auto rounded-t-card border border-separator bg-card sm:rounded-card"
       >
-        <div className="mb-5 flex items-center justify-between gap-4">
-          <h2 id="add-fixed-title" className="title-2 m-0">
-            Add fixed payment
-          </h2>
-          <Button
-            variant="ghost"
-            size="icon"
+        <header className="flex items-start justify-between gap-4 border-b border-separator px-6 py-5">
+          <div className="flex flex-col gap-1">
+            <h2
+              id="add-fixed-title"
+              className="m-0 font-display text-page-title text-foreground"
+            >
+              Add fixed payment
+            </h2>
+            <p className="m-0 text-body-sm text-muted-foreground">
+              Taken out of Safe to Spend before payday.
+            </p>
+          </div>
+          <button
+            type="button"
             aria-label="Close"
-            className="h-9 w-9 rounded-full"
             onClick={onClose}
+            className="grid h-8 w-8 shrink-0 place-items-center rounded-input border border-separator bg-raised text-muted-foreground transition-colors duration-180 ease-state hover:border-muted-foreground hover:text-foreground"
           >
-            <X className="h-4 w-4" />
-          </Button>
-        </div>
-        <form onSubmit={submit} className="form-grid" noValidate>
-          <div className="field">
-            <Label htmlFor="cm-label">Name</Label>
-            <Input
-              id="cm-label"
-              autoFocus
-              value={f.label}
-              onChange={(e) => setF({ ...f, label: e.target.value })}
-              placeholder="e.g. Phone bill"
-            />
-          </div>
-          <div className="field">
-            <Label htmlFor="cm-amount">
-              {yearly ? "Amount per year" : every > 1 ? "Amount each time" : "Amount"}
-            </Label>
-            <MoneyInput
-              id="cm-amount"
-              value={f.amount}
-              onChange={(e) => setF({ ...f, amount: e.target.value })}
-            />
-          </div>
-          <div className="field">
-            <Label htmlFor="cm-day">Day of month</Label>
-            <Input
-              id="cm-day"
-              inputMode="numeric"
-              maxLength={2}
-              value={f.day}
-              onChange={(e) => setF({ ...f, day: e.target.value })}
-              placeholder="10"
-            />
-          </div>
-          <div className="field">
-            <Label htmlFor="cm-account">Paid from</Label>
-            <AccountSelect
-              id="cm-account"
-              accounts={accounts}
-              value={f.account}
-              onChange={(v) => setF({ ...f, account: v })}
-            />
-          </div>
+            <X className="h-4 w-4" aria-hidden />
+          </button>
+        </header>
 
-          <div className="field col-span-full">
-            <Label id="cm-cadence-label">How often</Label>
-            <ChipGroup
-              label="How often"
-              value={f.cadence}
-              onChange={(v) => setF({ ...f, cadence: v })}
-              options={[
-                { value: "monthly", label: "Monthly" },
-                { value: "yearly", label: "Yearly (set aside)" },
-                { value: "every", label: "Every few months" },
-              ]}
-            />
-          </div>
-
-          {f.cadence === "every" && (
-            <div className="field col-span-full rounded-2xl bg-fill p-4">
-              <Stepper
-                label="Repeats every how many months"
-                value={f.every}
-                min={2}
-                max={11}
-                onChange={(n) => setF({ ...f, every: n })}
-                format={(n) => `Every ${n} months`}
+        <form onSubmit={submit} className="flex flex-col gap-5 p-6" noValidate>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-12">
+            <div className="field sm:col-span-7">
+              <Label htmlFor="cm-label">Name</Label>
+              <Input
+                id="cm-label"
+                autoFocus
+                className={FIELD}
+                value={f.label}
+                onChange={(e) => setF({ ...f, label: e.target.value })}
+                placeholder="e.g. Phone bill, House rent"
               />
-              <Label id="cm-saving-label" className="mt-3">
-                Saving for it
-              </Label>
-              <ChipGroup
-                label="Saving for it"
-                value={f.saving}
-                onChange={(v) => setF({ ...f, saving: v })}
-                options={[
-                  { value: "start", label: "Start saving now" },
-                  { value: "saved", label: "Already saved up" },
-                ]}
-              />
-              {f.saving === "start" ? (
-                <>
-                  <Label htmlFor="cm-save-from" className="mt-3">
-                    Start saving from
-                  </Label>
-                  <Input
-                    id="cm-save-from"
-                    type="month"
-                    value={f.saveFrom || thisYearMonth()}
-                    onChange={(e) => setF({ ...f, saveFrom: e.target.value })}
-                  />
-                </>
-              ) : (
-                <>
-                  <Label htmlFor="cm-next-due" className="mt-3">
-                    Next due month (empty = this month)
-                  </Label>
-                  <Input
-                    id="cm-next-due"
-                    type="month"
-                    value={f.nextDue}
-                    onChange={(e) => setF({ ...f, nextDue: e.target.value })}
-                  />
-                </>
-              )}
-              <p className="mt-1 text-xs text-muted-foreground">
-                {everyFewPreview(f, toPaise(f.amount), f.every)}
-              </p>
             </div>
-          )}
-
-          {yearly && (
-            <div className="field col-span-full rounded-2xl bg-fill p-4">
-              <Label id="cm-due-label">
-                Due month (leave empty if you don't remember)
+            <div className="field sm:col-span-5">
+              <Label htmlFor="cm-amount">
+                {yearly ? "Amount per year" : every > 1 ? "Amount each time" : "Amount"}
               </Label>
+              <div className="relative">
+                <span
+                  aria-hidden
+                  className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 font-metric text-muted-foreground"
+                >
+                  ₹
+                </span>
+                <MoneyInput
+                  id="cm-amount"
+                  className={cn(FIELD, "pl-8 font-metric")}
+                  value={f.amount}
+                  onChange={(e) => setF({ ...f, amount: e.target.value })}
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-12">
+            <div className="field sm:col-span-5">
+              <Label htmlFor="cm-day">Day of month</Label>
+              <Input
+                id="cm-day"
+                inputMode="numeric"
+                maxLength={2}
+                className={cn(FIELD, "font-mono tabular-nums")}
+                value={f.day}
+                onChange={(e) => setF({ ...f, day: e.target.value })}
+                placeholder="10"
+              />
+            </div>
+            <div className="field sm:col-span-7">
+              <Label htmlFor="cm-account">Paid from</Label>
+              <AccountSelect
+                id="cm-account"
+                className={FIELD}
+                accounts={accounts}
+                value={f.account}
+                onChange={(v) => setF({ ...f, account: v })}
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-2.5">
+            <div className="field">
+              <Label id="cm-cadence-label">How often</Label>
               <ChipGroup
-                label="Due month"
-                value={f.dueMonth}
-                onChange={(v) => setF({ ...f, dueMonth: v })}
+                variant="segmented"
+                label="How often"
+                value={f.cadence}
+                onChange={(v) => setF({ ...f, cadence: v })}
                 options={[
-                  { value: "", label: "Not sure" },
-                  ...MONTHS.map((m, i) => ({ value: String(i + 1), label: m })),
+                  { value: "monthly", label: "Monthly" },
+                  { value: "yearly", label: "Yearly (set aside)" },
+                  { value: "every", label: "Every few months" },
                 ]}
               />
             </div>
-          )}
 
-          <div className="field col-span-full">
+            {f.cadence === "every" && (
+              <div className="flex flex-col gap-3.5 rounded-input border border-separator bg-canvas p-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <span className="text-label-sm text-muted-foreground">
+                    Repeat interval
+                  </span>
+                  <Stepper
+                    variant="compact"
+                    label="Repeats every how many months"
+                    value={f.every}
+                    min={2}
+                    max={11}
+                    onChange={(n) => setF({ ...f, every: n })}
+                    format={(n) => `Every ${n} months`}
+                  />
+                </div>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
+                  <div className="field sm:col-span-7">
+                    <Label id="cm-saving-label" className="text-body-sm">
+                      Saving for it
+                    </Label>
+                    <ChipGroup
+                      variant="segmented"
+                      className="bg-card"
+                      label="Saving for it"
+                      value={f.saving}
+                      onChange={(v) => setF({ ...f, saving: v })}
+                      options={[
+                        { value: "start", label: "Start saving now" },
+                        { value: "saved", label: "Already saved up" },
+                      ]}
+                    />
+                  </div>
+                  {f.saving === "start" ? (
+                    <div className="field sm:col-span-5">
+                      <Label htmlFor="cm-save-from" className="text-body-sm">
+                        Start saving from
+                      </Label>
+                      <Input
+                        id="cm-save-from"
+                        type="month"
+                        className={cn(SMALL_FIELD, "h-10 font-mono")}
+                        value={f.saveFrom || thisYearMonth()}
+                        onChange={(e) => setF({ ...f, saveFrom: e.target.value })}
+                      />
+                    </div>
+                  ) : (
+                    <div className="field sm:col-span-5">
+                      <Label htmlFor="cm-next-due" className="text-body-sm">
+                        Next due (empty = this month)
+                      </Label>
+                      <Input
+                        id="cm-next-due"
+                        type="month"
+                        className={cn(SMALL_FIELD, "h-10 font-mono")}
+                        value={f.nextDue}
+                        onChange={(e) => setF({ ...f, nextDue: e.target.value })}
+                      />
+                    </div>
+                  )}
+                </div>
+                <p className="m-0 text-body-sm leading-snug text-muted-foreground">
+                  {everyFewPreview(f, toPaise(f.amount), f.every)}
+                </p>
+              </div>
+            )}
+
+            {yearly && (
+              <div
+                role="radiogroup"
+                aria-labelledby="cm-due-label"
+                className="flex flex-col gap-2.5 rounded-input border border-separator bg-canvas p-3.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span id="cm-due-label" className="text-body-sm text-muted-foreground">
+                    Due month{" "}
+                    <span className="text-muted-foreground/70">(optional)</span>
+                  </span>
+                  <MonthChip
+                    on={f.dueMonth === ""}
+                    onPick={() => setF({ ...f, dueMonth: "" })}
+                    className="px-2.5 py-1 font-sans"
+                  >
+                    Not sure
+                  </MonthChip>
+                </div>
+                <div className="grid grid-cols-4 gap-1.5 sm:grid-cols-6">
+                  {MONTHS.map((m, i) => (
+                    <MonthChip
+                      key={m}
+                      on={f.dueMonth === String(i + 1)}
+                      onPick={() => setF({ ...f, dueMonth: String(i + 1) })}
+                      className="py-1.5"
+                    >
+                      {m}
+                    </MonthChip>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="field">
             <div className="flex items-center gap-1.5">
               <Label id="cm-bucket-label">Counts toward</Label>
               <InfoTip text={BUCKET_HELP[f.bucket]} />
             </div>
             <ChipGroup
+              variant="segmented"
               label="Counts toward"
               value={f.bucket}
               onChange={(b) => setF({ ...f, bucket: b })}
               options={BUCKETS.map((b) => ({ value: b, label: BUCKET_LABEL[b] }))}
             />
           </div>
-          <div className="field col-span-full">
-            <Label id="cm-category-label">Category</Label>
-            <ChipGroup
-              label="Category"
+
+          <div className="field gap-2">
+            <Label htmlFor="cm-category">Category</Label>
+            <Select
+              id="cm-category"
+              className={FIELD}
               value={f.category}
-              onChange={(c) => setF({ ...f, category: c, bucket: defaultBucket(c) })}
-              options={CATEGORIES.map((c) => ({
-                value: c,
-                label: CATEGORY_LABEL[c] ?? c,
-              }))}
-            />
+              onChange={(e) => pickCategory(e.target.value)}
+            >
+              {CATEGORY_GROUPS.map((g) => (
+                <optgroup key={g.label} label={g.label}>
+                  {g.cats.map((c) => (
+                    <option key={c} value={c}>
+                      {catLabel(c)}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+            </Select>
+            <div
+              role="group"
+              aria-label="Common categories"
+              className="flex flex-wrap items-center gap-1.5"
+            >
+              <span className="mr-1 text-body-sm text-muted-foreground">Common:</span>
+              {COMMON.map((c) => {
+                const on = f.category === c;
+                return (
+                  <button
+                    key={c}
+                    type="button"
+                    aria-pressed={on}
+                    onClick={() => pickCategory(c)}
+                    className={cn(
+                      "rounded-[6px] border px-2.5 py-1 text-body-sm transition-colors duration-180 ease-state max-md:min-h-9",
+                      on
+                        ? "border-foreground/40 bg-raised text-foreground"
+                        : "border-separator bg-canvas text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    {catLabel(c)}
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
-          <details className="col-span-full rounded-2xl bg-fill px-4 py-3 text-[15px]">
-            <summary className="cursor-pointer font-medium">
+          <details className="group overflow-hidden rounded-input border border-separator bg-canvas">
+            <summary className="flex cursor-pointer list-none items-center justify-between px-3.5 py-2.5 text-body-sm font-medium text-foreground transition-colors duration-180 ease-state hover:bg-raised/50 [&::-webkit-details-marker]:hidden">
               More: where it goes, start and end
+              <ChevronDown
+                aria-hidden
+                className="h-4 w-4 text-muted-foreground transition-transform duration-180 ease-state group-open:rotate-180"
+              />
             </summary>
-            <div className="form-grid mt-4">
-              <div className="field col-span-full">
+            <div className="grid grid-cols-1 gap-3 border-t border-separator px-3.5 pb-3.5 pt-3 sm:grid-cols-3">
+              <div className="field gap-1">
                 <div className="flex items-center gap-1.5">
-                  <Label htmlFor="cm-to">Goes into (optional)</Label>
+                  <Label htmlFor="cm-to">Goes into</Label>
                   <InfoTip text="For an RD or FD top-up: the account the money ends up in, so the projection grows it. Leave empty if the money just leaves (a SIP, a bill)." />
                 </div>
                 <AccountSelect
                   id="cm-to"
+                  className={SMALL_FIELD}
                   accounts={accounts}
                   value={f.to}
                   onChange={(v) => setF({ ...f, to: v })}
@@ -640,21 +790,23 @@ function AddPaymentDialog({
               </div>
               {/* A payment every few months saved up from now has its own "Start saving from" above. */}
               {(f.cadence !== "every" || f.saving !== "start") && (
-                <div className="field">
-                  <Label htmlFor="cm-start">Start saving from</Label>
+                <div className="field gap-1">
+                  <Label htmlFor="cm-start">Start</Label>
                   <Input
                     id="cm-start"
                     type="month"
+                    className={cn(SMALL_FIELD, "font-mono")}
                     value={f.start}
                     onChange={(e) => setF({ ...f, start: e.target.value })}
                   />
                 </div>
               )}
-              <div className="field">
-                <Label htmlFor="cm-end">Last month</Label>
+              <div className="field gap-1">
+                <Label htmlFor="cm-end">End</Label>
                 <Input
                   id="cm-end"
                   type="month"
+                  className={cn(SMALL_FIELD, "font-mono")}
                   value={f.end}
                   onChange={(e) => setF({ ...f, end: e.target.value })}
                 />
@@ -663,25 +815,36 @@ function AddPaymentDialog({
           </details>
 
           {error && (
-            <p role="alert" className="col-span-full text-sm text-destructive">
+            <p role="alert" className="m-0 text-sm text-destructive">
               {error}
             </p>
           )}
-          <div className="form-actions border-t border-separator pt-4">
+          <footer className="flex flex-wrap items-center justify-between gap-4 border-t border-separator pt-4">
             <ResetButton
               label="Clear"
+              className="px-2.5 text-muted-foreground hover:bg-transparent hover:text-foreground"
               onReset={() => {
                 setF(BLANK);
                 setError(null);
               }}
             />
-            <Button type="button" variant="outline" onClick={onClose}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={create.isPending}>
-              Add fixed payment
-            </Button>
-          </div>
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={onClose}
+                className="h-9 rounded-input border border-separator bg-raised px-4 text-label-sm text-foreground transition-colors duration-180 ease-state hover:border-muted-foreground"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={create.isPending}
+                className="h-9 rounded-input bg-foreground px-5 text-label-sm text-background transition-opacity duration-180 ease-state hover:opacity-90 disabled:opacity-50"
+              >
+                Add fixed payment
+              </button>
+            </div>
+          </footer>
         </form>
       </div>
     </div>

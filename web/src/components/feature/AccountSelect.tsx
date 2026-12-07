@@ -7,14 +7,16 @@ export function AccountSelect({
   value,
   onChange,
   id,
+  className,
 }: {
   accounts: Account[];
   value: string;
   onChange: (v: string) => void;
   id?: string;
+  className?: string;
 }) {
   return (
-    <Select id={id} value={value} onChange={(e) => onChange(e.target.value)}>
+    <Select id={id} className={className} value={value} onChange={(e) => onChange(e.target.value)}>
       <option value="">Any account</option>
       {accounts.map((a) => (
         <option key={a.account_id} value={a.account_id}>

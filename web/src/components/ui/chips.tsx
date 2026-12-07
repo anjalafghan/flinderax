@@ -9,6 +9,8 @@ interface ChipGroupProps<T extends string> {
   onChange: (v: T) => void;
   options: { value: T; label: string }[];
   className?: string;
+  /** "pills" wraps loose pills; "segmented" is one bordered bar of equal parts, the choice inverted. */
+  variant?: "pills" | "segmented";
 }
 
 /**
@@ -21,7 +23,9 @@ export function ChipGroup<T extends string>({
   onChange,
   options,
   className,
+  variant = "pills",
 }: ChipGroupProps<T>) {
+  const segmented = variant === "segmented";
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
   const move = (from: number, step: number) => {
     const i = (from + step + options.length) % options.length;
@@ -32,7 +36,12 @@ export function ChipGroup<T extends string>({
     <div
       role="radiogroup"
       aria-label={label}
-      className={cn("flex flex-wrap gap-2", className)}
+      className={cn(
+        segmented
+          ? "grid auto-cols-fr grid-flow-col gap-1 rounded-input border border-separator bg-canvas p-1"
+          : "flex flex-wrap gap-2",
+        className,
+      )}
     >
       {options.map((o, i) => {
         const on = o.value === value;
@@ -56,12 +65,21 @@ export function ChipGroup<T extends string>({
                 move(i, -1);
               }
             }}
-            className={cn(
-              "inline-flex min-h-8 items-center rounded-full border px-3.5 text-[12px] font-semibold capitalize transition-colors max-md:min-h-10",
-              on
-                ? "border-primary bg-primary text-primary-foreground"
-                : "border-separator bg-card text-muted-foreground hover:border-foreground hover:text-foreground",
-            )}
+            className={
+              segmented
+                ? cn(
+                    "min-h-8 rounded-[6px] px-2 text-label-sm transition-colors duration-180 ease-state max-md:min-h-10",
+                    on
+                      ? "bg-foreground text-background"
+                      : "text-muted-foreground hover:text-foreground",
+                  )
+                : cn(
+                    "inline-flex min-h-8 items-center rounded-full border px-3.5 text-[12px] font-semibold capitalize transition-colors max-md:min-h-10",
+                    on
+                      ? "border-primary bg-primary text-primary-foreground"
+                      : "border-separator bg-card text-muted-foreground hover:border-foreground hover:text-foreground",
+                  )
+            }
           >
             {o.label}
           </button>
