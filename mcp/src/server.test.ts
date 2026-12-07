@@ -25,7 +25,7 @@ describe("a token only sees what its scopes allow", () => {
     expect(tools).toContain("money_unrecognized");
     for (const t of tools) {
       expect(t.startsWith("dates_")).toBe(false);
-      expect(["get_brief", "pace_status", "money_export_all", "preview_draw", "save_analysis", "money_add_transaction"]).not.toContain(t);
+      expect(["get_brief", "pace_status", "money_export_all", "query", "query_schema", "preview_draw", "save_analysis", "money_add_transaction"]).not.toContain(t);
     }
     expect(prompts).toEqual([]);
   });

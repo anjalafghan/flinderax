@@ -4,6 +4,7 @@ import type { JoyClient } from "./client.ts";
 import { tools } from "./tools.ts";
 import { NEAR_PROMPT, nearSlips, type NearArgs } from "./near.ts";
 import { registerCustomDates } from "./custom.ts";
+import { registerQuery } from "./query.ts";
 import { BOTH, DATES, MONEY, allowed, prompt, tool, type Ctx } from "./register.ts";
 import {
   CATEGORIES,
@@ -29,6 +30,7 @@ export function buildServer(client: JoyClient, scopes?: string[]): McpServer {
   registerInbox(ctx);
   registerCustomDates(ctx);
   registerAnalysis(ctx);
+  registerQuery(ctx);
   return server;
 }
 
@@ -380,8 +382,8 @@ export function analysePrompt(focus?: string): string {
     "Analyse my money in joy and save what you find.",
     focus ? `Focus on: ${focus}.` : "",
     "1. Call analyses_list first, so you don't repeat an earlier report.",
-    "2. Call money_export_all for the full history, and money_forecast and money_commitments for what is ahead.",
-    "3. Work out the numbers carefully from the rows (amounts are integer paise; 100 paise = 1 rupee). Show the figures you rely on, and say so when the data is too thin to conclude.",
+    "2. Call query_schema, then use query (SQL over the full history) for the numbers, and money_forecast and money_commitments for what is ahead.",
+    "3. Let SQL do the arithmetic (amounts are integer paise; 100 paise = 1 rupee). Show the figures you rely on, and say so when the data is too thin to conclude.",
     "4. Find: where spending changed and why, recurring leaks, what the next few months look like against commitments and income, and one to three concrete actions. Weigh them against my goals (a wedding, one child).",
     "5. Call save_analysis once with a plain-text report: a short title and a body of a few short sections. Use rupees. No HTML.",
     "Do not change anything else. Do not reveal my partner's private answers or any sealed surprise.",

@@ -70,6 +70,12 @@ export class JoyClient {
     return this.token;
   }
 
+  /** Who this client reads as (server and credential), for caching one person's data apart from
+   * another's. It holds the token: hash it before keeping it anywhere. */
+  get identity(): string {
+    return `${this.cfg.baseUrl}\n${this.cfg.token ?? this.cfg.username ?? ""}`;
+  }
+
   /** GET `path` (must start with /api/) and return the parsed JSON. */
   async get(
     path: string,

@@ -93,7 +93,8 @@ test("the prompt names the tools it needs", async () => {
   const p = analysePrompt("eating out");
   for (const n of [
     "analyses_list",
-    "money_export_all",
+    "query_schema",
+    "query",
     "save_analysis",
     "eating out",
   ])

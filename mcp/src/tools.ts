@@ -185,7 +185,7 @@ export const tools: ToolDef[] = [
     name: "money_export_all",
     scopes: BOTH,
     description:
-      "Everything you own as one JSON file: every table of money and people data, plus your couple's Dates data (sealed surprises and your partner's marks excluded). Large; use it for deep, multi-month analysis. Amounts are paise.",
+      "Everything you own as one JSON file: every table of money and people data, plus your couple's Dates data (sealed surprises and your partner's marks excluded). Large: for analysis prefer query (SQL over this same data). Amounts are paise.",
     path: () => "/api/export",
   },
   {
