@@ -334,7 +334,7 @@
         {
           "ledger": null,
           "severity": "warn",
-          "text": "KOTAK free savings are ₹26,958, below your ₹80,000 floor"
+          "text": "KOTAK free savings are ₹24,958, below your ₹80,000 floor"
         },
         {
           "ledger": null,
@@ -477,9 +477,9 @@
           "balance_paise": 9500000,
           "below_floor": true,
           "floor_paise": 8000000,
-          "free_savings_paise": 2695800,
+          "free_savings_paise": 2495800,
           "required_paise": 6804200,
-          "set_aside_paise": 0,
+          "set_aside_paise": 200000,
           "short_paise": 0
         },
         "spending": {
@@ -613,7 +613,7 @@
         {
           "ledger": null,
           "severity": "warn",
-          "text": "KOTAK free savings are ₹48,958, below your ₹80,000 floor"
+          "text": "KOTAK free savings are ₹46,958, below your ₹80,000 floor"
         },
         {
           "ledger": null,
@@ -762,9 +762,9 @@
           "balance_paise": 9500000,
           "below_floor": true,
           "floor_paise": 8000000,
-          "free_savings_paise": 4895800,
+          "free_savings_paise": 4695800,
           "required_paise": 4604200,
-          "set_aside_paise": 0,
+          "set_aside_paise": 200000,
           "short_paise": 0
         },
         "spending": {
@@ -862,7 +862,7 @@
         {
           "ledger": null,
           "severity": "warn",
-          "text": "KOTAK free savings are ₹22,958, below your ₹80,000 floor"
+          "text": "KOTAK free savings are ₹20,958, below your ₹80,000 floor"
         },
         {
           "ledger": null,
@@ -998,9 +998,9 @@
           "balance_paise": 9500000,
           "below_floor": true,
           "floor_paise": 8000000,
-          "free_savings_paise": 2295800,
+          "free_savings_paise": 2095800,
           "required_paise": 6804200,
-          "set_aside_paise": 400000,
+          "set_aside_paise": 600000,
           "short_paise": 0
         },
         "spending": {
@@ -1128,7 +1128,7 @@
         {
           "ledger": null,
           "severity": "warn",
-          "text": "KOTAK free savings are ₹18,958, below your ₹80,000 floor"
+          "text": "KOTAK free savings are ₹16,958, below your ₹80,000 floor"
         },
         {
           "ledger": null,
@@ -1270,9 +1270,9 @@
           "balance_paise": 9500000,
           "below_floor": true,
           "floor_paise": 8000000,
-          "free_savings_paise": 1895800,
+          "free_savings_paise": 1695800,
           "required_paise": 6804200,
-          "set_aside_paise": 800000,
+          "set_aside_paise": 1000000,
           "short_paise": 0
         },
         "spending": {

@@ -42,6 +42,8 @@ pub struct SinkingFund {
     /// The account that pays it, for checking the money is really there.
     #[serde(skip)]
     pub account_id: Option<String>,
+    #[serde(skip)]
+    pub commitment_id: String,
 }
 
 /// Bills dated in `[from, to)`, soonest first.
@@ -96,8 +98,14 @@ pub fn calendar(input: &PlanInput, from: Date, to: Date) -> Vec<Bill> {
 }
 
 /// Each active yearly bill with a known month: its next due date and the set-aside so far.
+/// A month's share counts once the month is over, or sooner for a bill the reserve pays once this
+/// pay period's move has carried the set-asides there (the move pays them before goals).
 pub fn sinking_funds(input: &PlanInput) -> Vec<SinkingFund> {
     let today = input.today;
+    let (budget, _) = super::budget_of(input);
+    let set_asides = budget.reserve_needs_paise + budget.wants_set_aside_paise;
+    let moved_this_month = set_asides > 0 && input.allocation.moved >= set_asides;
+    let reserve_ids: Vec<&str> = input.accounts.iter().filter(|a| !a.locked && a.role == super::Role::Reserve).map(|a| a.id.as_str()).collect();
     let mut out: Vec<SinkingFund> = input
         .commitments
         .iter()
@@ -120,8 +128,13 @@ pub fn sinking_funds(input: &PlanInput) -> Vec<SinkingFund> {
             // month ("start saving from"): a bill started late has less put by when it falls due.
             let round_start = saved_by - period as i32;
             let from = c.start_month.map_or(round_start, |s| s.max(round_start));
-            let months_saved = i64::from(today_mi - from).clamp(0, period);
-            Some(SinkingFund { label: c.label.clone(), amount_paise: c.amount, due, saved_paise: c.amount * months_saved / period, account_id: c.account_id.clone() })
+            let in_reserve = c.account_id.as_deref().is_some_and(|id| reserve_ids.contains(&id));
+            let this_month = i64::from(moved_this_month && in_reserve && today_mi >= from);
+            let months_saved = (i64::from(today_mi - from).max(0) + this_month).min(period);
+            // Money put toward this very due date ahead of the calendar (never past the bill).
+            let ahead: i64 = input.bill_set_asides.iter().filter(|s| s.commitment_id == c.id && s.due == due).map(|s| s.amount).sum();
+            let saved = (c.amount * months_saved / period + ahead).min(c.amount);
+            Some(SinkingFund { label: c.label.clone(), amount_paise: c.amount, due, saved_paise: saved, account_id: c.account_id.clone(), commitment_id: c.id.clone() })
         })
         .collect();
     out.sort_by_key(|f| f.due);
@@ -154,6 +167,8 @@ mod tests {
 
     fn input(today: Date, commitments: Vec<CommitmentIn>, cards: Vec<CardIn>) -> PlanInput {
         PlanInput {
+            bill_set_asides: Vec::new(),
+            spread: Vec::new(),
             today,
             accounts: vec![],
             incomes: vec![],

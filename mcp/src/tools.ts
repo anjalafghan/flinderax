@@ -68,18 +68,6 @@ export const tools: ToolDef[] = [
     path: () => "/api/plan/forecast",
   },
   {
-    name: "money_commitments",
-    scopes: MONEY,
-    description: "Recurring commitments (rent, subscriptions, loans).",
-    path: () => "/api/plan/commitment/list",
-  },
-  {
-    name: "money_income",
-    scopes: MONEY,
-    description: "Income sources in the plan.",
-    path: () => "/api/plan/income/list",
-  },
-  {
     name: "money_bills_upcoming",
     scopes: MONEY,
     description: "Upcoming bills.",
@@ -103,12 +91,6 @@ export const tools: ToolDef[] = [
     description:
       "Bank accounts, cash and deposits with their balances in paise and account_id (for money_add_transaction).",
     path: () => "/api/account/list",
-  },
-  {
-    name: "money_cards",
-    scopes: MONEY,
-    description: "All cards with balances, limits and card_id (for money_add_transaction).",
-    path: () => "/api/card/get_all_cards",
   },
   {
     name: "money_transactions",
@@ -181,20 +163,6 @@ export const tools: ToolDef[] = [
     path: () => "/api/rewards",
   },
 
-  {
-    name: "money_export_all",
-    scopes: BOTH,
-    description:
-      "Everything you own as one JSON file: every table of money and people data, plus your couple's Dates data (sealed surprises and your partner's marks excluded). Large: for analysis prefer query (SQL over this same data). Amounts are paise.",
-    path: () => "/api/export",
-  },
-  {
-    name: "analyses_list",
-    scopes: MONEY,
-    description:
-      "Analyses already saved in the app, newest first. Read these before writing a new one so you build on them instead of repeating them.",
-    path: () => "/api/analyses",
-  },
 
   // Dates (Joy). Surprises sealed for the signed-in person are never returned.
   {

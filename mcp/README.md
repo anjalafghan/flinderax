@@ -14,10 +14,10 @@ Plain reads are rows in `src/tools.ts`; anything with logic (masking, a write, a
 `tool()` from `src/register.ts`. Every tool and prompt names the scopes it needs, and a remote token only sees the ones
 its scopes cover; the server checks the same scopes per path (`required_scopes` in `src/app.rs`).
 
-- Both scopes: `get_brief`, `pace_status`, `money_export_all` (the full export).
-- `money_*`: summary, insights, analytics, forecast, commitments, income, bills, year outflows, goals, cards,
+- Both scopes: `get_brief`, `pace_status`, `query_schema` and `query` (read-only SQL over the full export, loaded into an in-memory SQLite database; one SELECT, long digit runs masked).
+- `money_*`: summary, insights, analytics, forecast, bills, year outflows, goals, accounts,
   transactions, uncategorized payees, month review, check-in, `money_reconcile` (which bank balances moved by money joy
-  never recorded), `money_unrecognized`, `money_can_i_spend` (POSTs `/api/plan/afford`, which needs only money:read), `money_surplus`; `rewards_fund`, `rewards_list`, `analyses_list`.
+  never recorded), `money_unrecognized`, `money_can_i_spend` (POSTs `/api/plan/afford`, which needs only money:read), `money_surplus`; `rewards_fund`, `rewards_list`.
 - `dates_*`: coming up, jar, slips, packs, kept, regulars, year, month, summary, settle, near, custom; `preview_draw`,
   `pending_did_it_happen`.
 - Writes: `save_analysis` (analysis:write), `money_add_transaction`, `money_parse_text`, `money_categorize_payee`, `money_set_category`

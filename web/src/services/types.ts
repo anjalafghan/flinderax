@@ -65,9 +65,11 @@ export interface Commitment {
   active: boolean;
   start_month: string | null;
   end_month: string | null;
+  /** Paid in small bits through the month (fares, daily autopays): debits of its category pay it down. Monthly only. */
+  spread: boolean;
 }
 
-export type NewCommitment = Omit<Commitment, "commitment_id">;
+export type NewCommitment = Omit<Commitment, "commitment_id" | "spread"> & { spread?: boolean };
 
 export interface Income {
   income_id: string;
@@ -922,8 +924,30 @@ export interface SurplusSuggestion {
   why: string;
 }
 
+/** One job for spare money in the reserve: the next yearly bill, or a goal that is behind. */
+export interface SpareStep {
+  kind: "bill" | "goal";
+  /** The commitment (a bill) or the goal. */
+  id: string;
+  /** For a bill: the due date the money is for. */
+  due_on: string | null;
+  title: string;
+  amount_paise: number;
+  why: string;
+}
+
+/** What the reserve holds beyond its card money, set-asides and goals, and the job joy gives it. */
+export interface SparePlan {
+  account_name: string;
+  spare_paise: number;
+  steps: SpareStep[];
+  /** Left in the reserve as plain savings. */
+  kept_paise: number;
+}
+
 export interface Surplus {
   idle_paise: number;
   streak_months: number;
   suggestions: SurplusSuggestion[];
+  reserve: SparePlan;
 }

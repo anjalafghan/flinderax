@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT move_id AS \"move_id!\", kind, move_key AS \"key\", amount_paise, mode, from_account_id, to_account_id,\n                  created_at AS \"created_at: String\", source, to_txn_id\n           FROM moves WHERE user_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 50",
+  "query": "SELECT move_id AS \"move_id!\", kind, move_key AS \"key\", amount_paise, mode, from_account_id, to_account_id,\n                  created_at AS \"created_at: String\", source, to_txn_id\n           FROM moves WHERE user_id = ? AND tap_id IS NULL ORDER BY created_at DESC, rowid DESC LIMIT 50",
   "describe": {
     "columns": [
       {
@@ -130,5 +130,5 @@
       true
     ]
   },
-  "hash": "a8ba90c34475fb7a23fe4e695ffb860c4a33bc9050c53d14abaae04617c6b1df"
+  "hash": "4faf7cf4c03e9da8c11f5f102a8c4770689164b611c38bce79efefa56dd7932d"
 }

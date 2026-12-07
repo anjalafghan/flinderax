@@ -139,7 +139,7 @@ function registerInbox(ctx: Ctx) {
       write: true,
       fallback: "Could not add the transaction.",
       description:
-        "Add one transaction (source 'manual'). Give the amount in rupees as written (\"1,250.50\"); it is turned into paise exactly. Pass alert_id when it comes from money_unrecognized: calling again with the same alert_id never adds it twice, and the alert is cleared once the transaction is saved (when the token may clear the inbox). Typed by hand, identical calls also add once; for two real, identical spends on one day pass occurrence 2. Say what paid when the person says it: account_id (money_accounts; \"by GPay\" is usually their spending account, cash is the cash wallet) moves that balance, card_id (money_cards) moves that card's dues; leave both out when unknown. Ask the person before calling this.",
+        "Add one transaction (source 'manual'). Give the amount in rupees as written (\"1,250.50\"); it is turned into paise exactly. Pass alert_id when it comes from money_unrecognized: calling again with the same alert_id never adds it twice, and the alert is cleared once the transaction is saved (when the token may clear the inbox). Typed by hand, identical calls also add once; for two real, identical spends on one day pass occurrence 2. Say what paid when the person says it: account_id (money_accounts; \"by GPay\" is usually their spending account, cash is the cash wallet) moves that balance, card_id (query: SELECT card_id, card_name, last_4_digits FROM cards) moves that card's dues; leave both out when unknown. Ask the person before calling this.",
       input: {
         occurred_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
         direction: z.enum(["debit", "credit"]),
@@ -381,8 +381,8 @@ export function analysePrompt(focus?: string): string {
   return [
     "Analyse my money in joy and save what you find.",
     focus ? `Focus on: ${focus}.` : "",
-    "1. Call analyses_list first, so you don't repeat an earlier report.",
-    "2. Call query_schema, then use query (SQL over the full history) for the numbers, and money_forecast and money_commitments for what is ahead.",
+    "1. Read the analyses already saved first (query: SELECT title, body, created_on FROM analyses ORDER BY created_on DESC), so you don't repeat an earlier report.",
+    "2. Call query_schema, then use query (SQL over the full history) for the numbers, and money_forecast and the commitments table for what is ahead.",
     "3. Let SQL do the arithmetic (amounts are integer paise; 100 paise = 1 rupee). Show the figures you rely on, and say so when the data is too thin to conclude.",
     "4. Find: where spending changed and why, recurring leaks, what the next few months look like against commitments and income, and one to three concrete actions. Weigh them against my goals (a wedding, one child).",
     "5. Call save_analysis once with a plain-text report: a short title and a body of a few short sections. Use rupees. No HTML.",

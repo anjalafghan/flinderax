@@ -204,6 +204,7 @@ function CommitmentRow({
             · {cadenceText(c)}
             {c.start_month && ` · saving from ${formatYearMonth(c.start_month)}`}
             {c.end_month && ` · until ${formatYearMonth(c.end_month)}`}
+            {c.spread && ` · paid through the month by ${catLabel(c.category).toLowerCase()} spends`}
           </p>
         </div>
       </div>
@@ -213,6 +214,19 @@ function CommitmentRow({
           disabled={update.isPending}
           onChange={(b) => update.mutate({ ...c, bucket: b })}
         />
+        {c.frequency === "monthly" && c.every_months === 1 && (
+          <Button
+            variant="outline"
+            size="sm"
+            aria-pressed={c.spread}
+            title="Paid in small bits through the month (fares, daily autopays): spends of its category pay it down"
+            onClick={() => update.mutate({ ...c, spread: !c.spread })}
+            disabled={update.isPending}
+            className={cn(c.spread && "bg-raised text-foreground")}
+          >
+            Through the month
+          </Button>
+        )}
         <span className="w-24 text-right text-[15px] font-medium tabular-nums">
           {formatINR(monthlyShare(c))}
           <span className="text-[12px] font-normal text-muted-foreground">/mo</span>
@@ -491,6 +505,7 @@ export function AddPaymentDialog({
         active: true,
         start_month: f.start || null,
         end_month: f.end || null,
+        spread: false,
       },
       { onSuccess: onClose },
     );

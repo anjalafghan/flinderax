@@ -89,6 +89,8 @@ fn busy_commitments() -> Vec<CommitmentIn> {
 
 fn busy(today: Date) -> PlanInput {
     PlanInput {
+        bill_set_asides: Vec::new(),
+        spread: Vec::new(),
         today,
         accounts: busy_accounts(today),
         incomes: vec![income(95_000, 30), income(40_000, 5)],

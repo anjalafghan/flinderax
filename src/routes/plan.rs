@@ -18,6 +18,7 @@ pub fn routes(state: AppState) -> Router {
         .route("/project", post(projection::project_handler))
         .route("/afford", post(projection::afford_handler))
         .route("/surplus", get(surplus::get))
+        .route("/spare/apply", post(surplus::apply))
         .route("/settings/get", get(plan::settings_get))
         .route("/settings/update", post(plan::settings_update))
         .route("/settings/reset", post(plan::settings_reset))

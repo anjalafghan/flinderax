@@ -76,21 +76,76 @@ pub fn matched_payments(rows: &[BankRow], commitments: &[CommitmentIn], spend_ac
     pairs
 }
 
+/// A fixed payment paid in small bits through the month rather than once (a donation by daily
+/// autopay, office travel in fares): the spending-account debits of `category` pay it, oldest
+/// first, up to its amount for the period.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Spread {
+    pub commitment_id: String,
+    pub category: String,
+}
+
 /// The spend left over and the ids of the fixed payments seen paid, in one pass.
 pub fn spend_and_paid(rows: &[BankRow], commitments: &[CommitmentIn], spend_accounts: &[String], from: Date, to: Date) -> (i64, Vec<String>) {
-    let pairs = matched_payments(rows, commitments, spend_accounts, from, to);
+    let s = spend_paid_spread(rows, commitments, &[], spend_accounts, from, to);
+    (s.spent, s.paid)
+}
+
+/// What the spending account's rows say about this period.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct SpendSeen {
+    /// Spending against the allowance.
+    pub spent: i64,
+    /// Fixed payments seen paid (a spread one once its debits reach its amount).
+    pub paid: Vec<String>,
+    /// For each spread payment: what its debits have paid so far, never past its amount.
+    pub spread_paid: Vec<(String, i64)>,
+}
+
+/// [`spend_and_paid`], with spread payments: their debits pay them down instead of counting as
+/// spending, and only what goes past the amount is spending again.
+pub fn spend_paid_spread(rows: &[BankRow], commitments: &[CommitmentIn], spread: &[Spread], spend_accounts: &[String], from: Date, to: Date) -> SpendSeen {
+    let is_spread = |c: &CommitmentIn| spread.iter().any(|s| s.commitment_id == c.id);
+    let single: Vec<CommitmentIn> = commitments.iter().filter(|c| !is_spread(c)).cloned().collect();
+    let pairs = matched_payments(rows, &single, spend_accounts, from, to);
     let matched: HashSet<usize> = pairs.iter().map(|(r, _)| *r).collect();
+
+    // Each spread payment takes its category's debits, oldest first, up to its amount.
+    let mut covered = vec![0i64; rows.len()];
+    let mut order: Vec<usize> = (0..rows.len()).collect();
+    order.sort_by_key(|&i| rows[i].on);
+    let mut spread_paid = Vec::new();
+    let mut paid: Vec<String> = pairs.into_iter().map(|(_, c)| single[c].id.clone()).collect();
+    for s in spread {
+        let Some(c) = commitments.iter().find(|c| c.id == s.commitment_id && c.active) else { continue };
+        let Some(account) = c.account_id.as_deref().filter(|a| spend_accounts.iter().any(|x| x == a)) else { continue };
+        let owed = commitment_dates(c, from, to + Duration::days(1)).len().max(1) as i64 * c.amount;
+        let mut got = 0;
+        for &i in &order {
+            let r = &rows[i];
+            if got >= owed || matched.contains(&i) || !r.debit || r.category != s.category || r.account_id != account {
+                continue;
+            }
+            let take = (r.amount - covered[i]).min(owed - got).max(0);
+            covered[i] += take;
+            got += take;
+        }
+        if got >= owed {
+            paid.push(c.id.clone());
+        }
+        spread_paid.push((c.id.clone(), got));
+    }
+
     let spent = rows
         .iter()
         .enumerate()
         .filter(|(i, r)| !matched.contains(i) && (!r.debit || (against_allowance(&r.category) && !is_emergency(&r.category, r.amount))))
-        .map(|(_, r)| if r.debit { r.amount } else { -r.amount })
+        .map(|(i, r)| if r.debit { r.amount - covered[i] } else { -r.amount })
         .sum::<i64>()
         .max(0);
-    let mut paid: Vec<String> = pairs.into_iter().map(|(_, c)| commitments[c].id.clone()).collect();
     paid.sort();
     paid.dedup();
-    (spent, paid)
+    SpendSeen { spent, paid, spread_paid }
 }
 
 /// Debits less refunds, leaving out the ones that pay a fixed payment. Never negative.
@@ -138,6 +193,31 @@ mod tests {
         let (spent, paid) = spend_and_paid(&rows, &donation, &["hdfc".into()], date!(2026 - 11 - 30), date!(2026 - 12 - 06));
         assert_eq!(spent, 100_000);
         assert!(paid.is_empty());
+    }
+
+    #[test]
+    fn a_spread_payment_is_paid_down_by_its_category_and_only_the_excess_is_spending() {
+        // Office travel ₹2,000 a month, paid in fares; the donation ₹1,000 in small autopays.
+        let mut travel = bill("office travel", 200_000, 1, "hdfc");
+        travel.id = "travel".into();
+        let mut donation = bill("donation", 100_000, 1, "hdfc");
+        donation.id = "donation".into();
+        let spread = [
+            Spread { commitment_id: "travel".into(), category: "transport".into() },
+            Spread { commitment_id: "donation".into(), category: "donation".into() },
+        ];
+        let rows = [
+            tagged(date!(2026 - 12 - 01), 150_000, "transport"),
+            tagged(date!(2026 - 12 - 03), 80_000, "transport"),
+            tagged(date!(2026 - 12 - 02), 5_000, "donation"),
+            tagged(date!(2026 - 12 - 03), 10_000, "donation"),
+            tagged(date!(2026 - 12 - 04), 30_000, "food"),
+        ];
+        let s = spend_paid_spread(&rows, &[travel, donation], &spread, &["hdfc".into()], date!(2026 - 11 - 30), date!(2026 - 12 - 07));
+        // ₹2,300 of fares: ₹2,000 pay office travel, ₹300 past it is spending, with the ₹300 of food.
+        assert_eq!(s.spent, 60_000);
+        assert_eq!(s.spread_paid, vec![("travel".into(), 200_000), ("donation".into(), 15_000)]);
+        assert_eq!(s.paid, vec!["travel".to_string()], "the donation is ₹150 of ₹1,000 so far");
     }
 
     #[test]

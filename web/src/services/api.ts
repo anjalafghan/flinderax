@@ -146,6 +146,11 @@ export const getDashboardHistory = (months = 12) =>
 export const dashboardApi = {
   summary: () => data(api.get<DashboardSummary>("/api/dashboard/summary")),
   surplus: () => data(api.get<Surplus>("/api/plan/surplus")),
+  /** Records the spare-money plan the person was shown (`spare_paise`); a 409 if the reserve changed since. */
+  applySpare: (spare_paise: number) =>
+    data(
+      api.post<Surplus>("/api/plan/spare/apply", { spare_paise }, { headers: idempotencyHeader(crypto.randomUUID()) }),
+    ),
   history: getDashboardHistory,
 };
 

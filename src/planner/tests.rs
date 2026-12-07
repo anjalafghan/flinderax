@@ -57,6 +57,8 @@ fn line<'a>(s: &'a Summary, label_starts: &str) -> &'a Line {
 fn fixture() -> PlanInput {
     let today = date!(2026 - 10 - 05);
     PlanInput {
+        bill_set_asides: Vec::new(),
+        spread: Vec::new(),
         today,
         accounts: vec![
             acct(HDFC, "HDFC", 4_301_699, false, Role::Spending, today),
@@ -316,7 +318,10 @@ fn over_your_own_allowance_is_never_green_even_with_dates_money_left() {
     i.cards[0].spent_this_period = Some(5_000_000);
     let s = compute(&i);
     assert!(s.spending.overspend_paise > 0);
-    assert!(s.safe_to_spend_paise > 0, "the Dates pot is still there");
+    // Safe to spend is personal money only: the Dates pot left is kept for Dates, not offered here.
+    assert_eq!(s.safe_to_spend_paise, 0, "the Dates pot is not safe to spend on wants");
+    assert!(s.spending.dates.expect("dates").left_paise > 0);
+    assert!(s.breakdown.iter().any(|l| l.label == "Kept for Dates"));
     assert_ne!(s.status, Status::Green);
 }
 
@@ -345,6 +350,8 @@ fn spending_pace_before_tracking_vanishes_when_tracking_starts_at_the_period_sta
 fn ten_thousand_spent_takes_ten_thousand_off_the_remaining_allowance() {
     let today = date!(2026 - 10 - 05);
     let mut input = PlanInput {
+        bill_set_asides: Vec::new(),
+        spread: Vec::new(),
         today,
         accounts: vec![acct("hdfc", "HDFC savings", 10_000_000, false, Role::Spending, today)],
         incomes: vec![IncomeIn { label: "Salary".into(), amount: 10_000_000, day: 1, account_id: Some("hdfc".into()) }],
@@ -936,4 +943,27 @@ fn a_top_up_day_on_payday_is_due_that_payday_not_next_month() {
     i.settings.allocation_day = 10;
     let text = alloc(&compute(&i));
     assert!(text.starts_with("By 10 Oct: move"), "{text}");
+}
+
+/// Real case: a yearly bill started this month, its share moved to Kotak with the payday move,
+/// and "Saving up for" still said nothing was put aside until the month was over.
+#[test]
+fn a_moved_set_aside_counts_this_month_for_a_bill_the_reserve_pays() {
+    let mut c = commitment("internet", 12_000, 16, Some(KOTAK), Bucket::Needs);
+    c.freq = Freq::Yearly;
+    c.due_month = Some(12);
+    c.start_month = Some(month_index(date!(2026 - 10 - 01)));
+    let mut i = fixture();
+    i.commitments = vec![c.clone()];
+    assert_eq!(bills::sinking_funds(&i)[0].saved_paise, 0, "nothing moved yet");
+    let b = compute(&i).budget;
+    i.allocation = AllocationState { moved: b.reserve_needs_paise + b.wants_set_aside_paise, skipped: 0 };
+    assert_eq!(bills::sinking_funds(&i)[0].saved_paise, 100_000, "October's twelfth is in Kotak");
+    // Skipped is not moved, and a bill paid from the spending account never sat in the reserve.
+    i.allocation = AllocationState { moved: 0, skipped: 2_000_000 };
+    assert_eq!(bills::sinking_funds(&i)[0].saved_paise, 0);
+    c.account_id = Some(HDFC.into());
+    i.commitments = vec![c];
+    i.allocation = AllocationState { moved: 2_000_000, skipped: 0 };
+    assert_eq!(bills::sinking_funds(&i)[0].saved_paise, 0);
 }

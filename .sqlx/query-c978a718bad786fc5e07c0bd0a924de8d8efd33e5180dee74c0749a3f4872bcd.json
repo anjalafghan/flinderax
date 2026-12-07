@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT commitment_id AS \"commitment_id!\", label, amount_paise, day_of_month, account_id,\n                  category, bucket, frequency, due_month, every_months, first_month, to_account_id, active AS \"active: bool\", start_month, end_month\n           FROM commitments WHERE user_id = ? ORDER BY day_of_month, rowid",
+  "query": "SELECT commitment_id AS \"commitment_id!\", label, amount_paise, day_of_month, account_id,\n                  category, bucket, frequency, due_month, every_months, first_month, to_account_id, active AS \"active: bool\", start_month, end_month,\n                  spread AS \"spread: bool\"\n           FROM commitments WHERE user_id = ? ORDER BY day_of_month, rowid",
   "describe": {
     "columns": [
       {
@@ -167,6 +167,17 @@
             "name": "end_month"
           }
         }
+      },
+      {
+        "name": "spread: bool",
+        "ordinal": 15,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "commitments",
+            "name": "spread"
+          }
+        }
       }
     ],
     "parameters": {
@@ -187,8 +198,9 @@
       true,
       false,
       true,
-      true
+      true,
+      false
     ]
   },
-  "hash": "79bc83be0315bb4a6cd4eb5b50d07c8aba5ec158b3bafa608941beb874d7669b"
+  "hash": "c978a718bad786fc5e07c0bd0a924de8d8efd33e5180dee74c0749a3f4872bcd"
 }

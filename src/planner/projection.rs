@@ -773,6 +773,8 @@ mod tests {
         };
         ProjectionInput {
             plan: PlanInput {
+                bill_set_asides: Vec::new(),
+                spread: Vec::new(),
                 today,
                 accounts: vec![
                     acct(HDFC, "HDFC", 4_301_699, false, Role::Spending),

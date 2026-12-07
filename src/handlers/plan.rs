@@ -51,6 +51,8 @@ pub struct CommitmentRow {
     pub active: bool,
     pub start_month: Option<String>,
     pub end_month: Option<String>,
+    /// Paid in small bits through the month (fares, daily autopays): debits of its category pay it.
+    pub spread: bool,
 }
 
 #[derive(Deserialize)]
@@ -75,6 +77,9 @@ pub struct CommitmentPayload {
     pub active: Option<bool>,
     pub start_month: Option<String>,
     pub end_month: Option<String>,
+    /// Paid in small bits through the month: the spending account's debits of its category pay it
+    /// down. Monthly payments only. Left out on update, the stored value stays.
+    pub spread: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -98,6 +103,9 @@ fn bucket_for(bucket: &Option<String>, category: &str) -> String {
 }
 
 fn validate_commitment(p: &CommitmentPayload) -> Result<(), AppError> {
+    if p.spread == Some(true) && p.frequency.as_deref().is_some_and(|f| f != "monthly") {
+        return Err(bad_request("Only a monthly payment can be paid through the month"));
+    }
     if p.label.trim().is_empty() {
         return Err(bad_request("label is required"));
     }
@@ -190,6 +198,7 @@ pub async fn commitment_create(
     )
     .execute(&state.db)
     .await?;
+    set_spread(&state.db, &user_id, &id, &frequency, p.spread).await?;
     Ok(Json(IdResponse { id, status: true }))
 }
 
@@ -248,7 +257,25 @@ pub async fn commitment_update(
     if res.rows_affected() == 0 {
         return Err(not_found("Commitment not found"));
     }
+    set_spread(&state.db, &user_id, &id, &frequency, p.spread).await?;
     Ok(Json(StatusResponse { status: true }))
+}
+
+/// Stores whether a fixed payment is paid in bits through the month. Only a monthly one can be
+/// (`validate_commitment` refuses the rest); a payment made yearly stops being spread.
+async fn set_spread(db: &sqlx::SqlitePool, user_id: &str, id: &str, frequency: &str, spread: Option<bool>) -> Result<(), AppError> {
+    let spread = match spread {
+        _ if frequency != "monthly" => false,
+        Some(v) => v,
+        None => return Ok(()),
+    };
+    sqlx::query("UPDATE commitments SET spread = ? WHERE commitment_id = ? AND user_id = ?")
+        .bind(spread)
+        .bind(id)
+        .bind(user_id)
+        .execute(db)
+        .await?;
+    Ok(())
 }
 
 #[derive(Serialize)]
@@ -335,7 +362,8 @@ pub async fn commitment_list(
     let rows = sqlx::query_as!(
         CommitmentRow,
         r#"SELECT commitment_id AS "commitment_id!", label, amount_paise, day_of_month, account_id,
-                  category, bucket, frequency, due_month, every_months, first_month, to_account_id, active AS "active: bool", start_month, end_month
+                  category, bucket, frequency, due_month, every_months, first_month, to_account_id, active AS "active: bool", start_month, end_month,
+                  spread AS "spread: bool"
            FROM commitments WHERE user_id = ? ORDER BY day_of_month, rowid"#,
         user_id
     )

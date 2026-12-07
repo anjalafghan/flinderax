@@ -40,6 +40,8 @@ fn base() -> ProjectionInput {
     rd_sip.to_account_id = Some("rd1".into());
     ProjectionInput {
         plan: PlanInput {
+            bill_set_asides: Vec::new(),
+            spread: Vec::new(),
             today,
             accounts: vec![
                 acct("hdfc", 4_301_699, false, Role::Spending, today),

@@ -202,7 +202,10 @@
     {
       "name": "prod-copy",
       "runtimeExecutable": "sh",
-      "runtimeArgs": ["-c", "cd /Users/anjalafghan/Documents/rust/flinderax && DATABASE_URL='sqlite:///Users/anjalafghan/Documents/rust/flinderax/local-data/joy.db?mode=rwc' JOY_PHOTOS_DIR='/Users/anjalafghan/Documents/rust/flinderax/local-data/photos' STATIC_DIR='/Users/anjalafghan/Documents/rust/flinderax/web/dist' PORT=3200 PUBLIC_URL=http://localhost:3200 PASETO_KEY=AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8= SQLX_OFFLINE=true cargo run --bin joy"],
+      "runtimeArgs": [
+        "-c",
+        "cd /Users/anjalafghan/Documents/rust/flinderax && DATABASE_URL='sqlite:///Users/anjalafghan/Documents/rust/flinderax/local-data/joy.db?mode=rwc' JOY_PHOTOS_DIR='/Users/anjalafghan/Documents/rust/flinderax/local-data/photos' STATIC_DIR='/Users/anjalafghan/Documents/rust/flinderax/web/dist' PORT=3200 PUBLIC_URL=http://localhost:3200 PASETO_KEY=AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8= SQLX_OFFLINE=true cargo run --bin joy"
+      ],
       "port": 3200,
       "autoPort": false
     },
@@ -228,6 +231,26 @@
         "/private/tmp/claude-501/s/807628445984/scratchpad/mock"
       ],
       "port": 3110
+    },
+    {
+      "name": "prod-copy-b",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "cd /Users/anjalafghan/Documents/rust/flinderax && DATABASE_URL='sqlite:///private/tmp/claude-501/s/760567491830/scratchpad/pc/joy.db?mode=rwc' JOY_PHOTOS_DIR='/private/tmp/claude-501/s/760567491830/scratchpad/pc/photos' STATIC_DIR='/Users/anjalafghan/Documents/rust/flinderax/web/dist' PORT=3201 PUBLIC_URL=http://localhost:3201 PASETO_KEY=AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8= SQLX_OFFLINE=true cargo run --bin joy"
+      ],
+      "port": 3201,
+      "autoPort": false
+    },
+    {
+      "name": "spare-preview",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "cd /Users/anjalafghan/Documents/rust/flinderax && DATABASE_URL='sqlite:///private/tmp/claude-501/s/918540034119/scratchpad/copy.db?mode=rwc' JOY_PHOTOS_DIR='/private/tmp/claude-501/s/918540034119/scratchpad/photos' STATIC_DIR='/Users/anjalafghan/Documents/rust/flinderax/web/dist' PORT=3210 PUBLIC_URL=http://localhost:3210 PASETO_KEY=AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8= SQLX_OFFLINE=true cargo run --bin joy"
+      ],
+      "port": 3210,
+      "autoPort": false
     }
   ]
 }

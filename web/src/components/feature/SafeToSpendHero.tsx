@@ -225,14 +225,19 @@ export function SafeToSpendHero({
       : `Safe to spend: roughly ${amount}, from a ${oldest!.days_old}-day-old balance`;
 
   // The ring: what is left of the spending allowance when spending is tracked, else the days left.
+  // With Dates kept apart it is the personal part, like the number it sits beside.
   const total = Math.max(1, daysBetween(summary.period_start, summary.until));
+  const sp = summary.spending;
+  const [left, of] = sp.dates
+    ? [sp.personal_left_paise, sp.personal_allowance_paise]
+    : [sp.left_paise, sp.allowance_paise];
   const ringValue =
-    summary.spending.tracked && summary.spending.allowance_paise > 0
-      ? (Math.max(0, summary.spending.left_paise) / summary.spending.allowance_paise) * 100
+    sp.tracked && of > 0
+      ? (Math.max(0, left) / of) * 100
       : (summary.days_left / total) * 100;
   const ringLabel =
-    summary.spending.tracked && summary.spending.allowance_paise > 0
-      ? `${formatWholeINR(Math.max(0, summary.spending.left_paise))} of the ${formatWholeINR(summary.spending.allowance_paise)} allowance left`
+    sp.tracked && of > 0
+      ? `${formatWholeINR(Math.max(0, left))} of the ${formatWholeINR(of)} ${sp.dates ? "personal " : ""}allowance left`
       : `${summary.days_left} of ${total} days left`;
 
   return (

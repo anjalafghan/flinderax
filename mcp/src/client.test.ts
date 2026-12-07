@@ -92,7 +92,7 @@ test("the prompt names the tools it needs", async () => {
   const { analysePrompt } = await import("./server.ts");
   const p = analysePrompt("eating out");
   for (const n of [
-    "analyses_list",
+    "FROM analyses",
     "query_schema",
     "query",
     "save_analysis",

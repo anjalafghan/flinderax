@@ -230,7 +230,7 @@ pub async fn list(
         MoveRow,
         r#"SELECT move_id AS "move_id!", kind, move_key AS "key", amount_paise, mode, from_account_id, to_account_id,
                   created_at AS "created_at: String", source, to_txn_id
-           FROM moves WHERE user_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 50"#,
+           FROM moves WHERE user_id = ? AND tap_id IS NULL ORDER BY created_at DESC, rowid DESC LIMIT 50"#,
         user_id
     )
     .fetch_all(&state.db)

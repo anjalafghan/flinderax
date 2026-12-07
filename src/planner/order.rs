@@ -50,34 +50,40 @@ pub(super) fn dates_pot(input: &PlanInput) -> Option<DatesPot> {
 }
 
 /// The fixed payments of one bucket that leave the spending account this period, with whether each
-/// has been seen paid.
-fn from_spending<'a>(input: &'a PlanInput, accts: &Accounts, period: &Period, bucket: Bucket) -> Vec<(&'a CommitmentIn, Date, bool)> {
+/// has been seen paid and, for one paid in bits through the month, what is paid so far.
+fn from_spending<'a>(input: &'a PlanInput, accts: &Accounts, period: &Period, bucket: Bucket) -> Vec<(&'a CommitmentIn, Date, bool, Option<i64>)> {
     input
         .commitments
         .iter()
         .filter(|c| c.bucket == bucket && !accts.paid_from_reserve(c) && c.account_id.is_some())
         .flat_map(|c| {
             let paid = input.paid_commitments.contains(&c.id);
-            commitment_dates(c, period.start, period.payday1).into_iter().map(move |d| (c, d, paid))
+            let spread = input.spread_paid(c);
+            commitment_dates(c, period.start, period.payday1).into_iter().map(move |d| (c, d, paid, spread))
         })
         .collect()
 }
 
-fn bills_step(key: &'static str, title: &'static str, rows: &[(&CommitmentIn, Date, bool)], today: Date, extra: Option<String>) -> Option<Step> {
+fn bills_step(key: &'static str, title: &'static str, rows: &[(&CommitmentIn, Date, bool, Option<i64>)], today: Date, extra: Option<String>) -> Option<Step> {
     if rows.is_empty() && extra.is_none() {
         return None;
     }
-    let amount = rows.iter().map(|(c, _, _)| c.amount).sum();
-    let status = if rows.iter().all(|(_, _, paid)| *paid) {
+    let amount = rows.iter().map(|(c, ..)| c.amount).sum();
+    // One paid in bits through the month is never late: it is under way until the period ends.
+    let status = if rows.iter().all(|(_, _, paid, _)| *paid) {
         "done"
-    } else if rows.iter().any(|(_, d, paid)| !paid && *d < today) {
+    } else if rows.iter().any(|(_, d, paid, spread)| !paid && spread.is_none() && *d < today) {
         "late"
     } else {
         "todo"
     };
     let mut parts: Vec<String> = rows
         .iter()
-        .map(|(c, d, paid)| if *paid { format!("{} {} paid", c.label, format_inr(c.amount)) } else { format!("{} {} due {}", c.label, format_inr(c.amount), short_date(*d)) })
+        .map(|(c, d, paid, spread)| match (paid, spread) {
+            (true, _) => format!("{} {} paid", c.label, format_inr(c.amount)),
+            (false, Some(so_far)) => format!("{} {} of {} so far", c.label, format_inr(*so_far), format_inr(c.amount)),
+            (false, None) => format!("{} {} due {}", c.label, format_inr(c.amount), short_date(*d)),
+        })
         .collect();
     parts.extend(extra);
     Some(Step { key, title, amount_paise: amount, status: if rows.is_empty() { "done" } else { status }, detail: parts.join(" · ") })
@@ -210,6 +216,8 @@ mod tests {
     fn input() -> PlanInput {
         let today = date!(2026 - 12 - 06);
         PlanInput {
+            bill_set_asides: Vec::new(),
+            spread: Vec::new(),
             today,
             accounts: vec![
                 AccountIn { id: "hdfc".into(), name: "HDFC".into(), balance: 4_509_922, locked: false, role: Role::Spending, updated: Some(today) },
@@ -249,6 +257,25 @@ mod tests {
     }
 
     #[test]
+    fn a_donation_paid_in_bits_is_under_way_and_what_is_left_is_held_back() {
+        let mut i = input();
+        let before = free(&compute(&i));
+        // ₹375 of the ₹1,000 donation paid so far, by small autopays.
+        i.spread = vec![SpreadPaid { commitment_id: "don".into(), paid: 37_500 }];
+        let s = compute(&i);
+        let wants = s.order.iter().find(|st| st.key == "wants").unwrap();
+        assert_eq!(wants.status, "todo", "never late while it is being paid: {}", wants.detail);
+        assert!(wants.detail.contains("donation ₹375 of ₹1,000 so far"), "{}", wants.detail);
+        // The ₹625 still to go is kept in HDFC, though its day (the 1st) has passed.
+        assert_eq!(free(&s), before - 62_500);
+        i.spread[0].paid = 100_000;
+        i.paid_commitments.push("don".into());
+        let s = compute(&i);
+        assert_eq!(s.order.iter().find(|st| st.key == "wants").unwrap().status, "done");
+        assert_eq!(free(&s), before);
+    }
+
+    #[test]
     fn dates_planned_beyond_what_is_left_are_said_plainly() {
         let mut i = input();
         i.planned_dates[0].amount = 3_090_000; // Goa at what the jar says it costs
@@ -274,7 +301,9 @@ mod tests {
         let d = sp.dates.expect("a dates part");
         assert_eq!((d.allowance_paise, d.spent_paise, d.left_paise), (1_200_000, 63_000, 1_137_000));
         assert_eq!(sp.left_paise, sp.personal_left_paise + d.left_paise);
-        assert_eq!(s.safe_to_spend_paise, free(&s).max(0).min(sp.left_paise));
+        // Safe to spend is the personal part only; what is left for Dates is kept apart.
+        assert_eq!(s.safe_to_spend_paise, (free(&s).max(0) - d.left_paise).max(0).min(sp.personal_left_paise));
+        assert_eq!(s.safe_to_spend_paise, sp.personal_left_paise);
         // The planned weekend is said, never taken off.
         assert_eq!(s.planned.total_paise, 700_000);
         assert_eq!(s.planned.items[0].label, "Weekend");

@@ -107,7 +107,18 @@ pub async fn load_input(db: &sqlx::SqlitePool, user_id: &str, today: Date) -> Re
 
     let planned_dates = load_planned_dates(db, user_id).await?;
     let goals = crate::handlers::goals::load_goals(db, user_id, period.start).await?;
-    let (bank_spent, paid_commitments) = bank_spend_and_paid(db, user_id, period.start, today, &commitments).await?;
+    let spread: Vec<planner::spend::Spread> = sqlx::query_as::<_, (String, String)>(
+        "SELECT commitment_id, category FROM commitments WHERE user_id = ? AND spread = 1 AND active = 1",
+    )
+    .bind(user_id)
+    .fetch_all(db)
+    .await?
+    .into_iter()
+    .map(|(commitment_id, category)| planner::spend::Spread { commitment_id, category })
+    .collect();
+    let seen = bank_spend_and_paid(db, user_id, period.start, today, &commitments, &spread).await?;
+    let (bank_spent, paid_commitments) = (seen.spent, seen.paid);
+    let spread = seen.spread_paid.into_iter().map(|(commitment_id, paid)| planner::SpreadPaid { commitment_id, paid }).collect();
     // Dates is a nice-to-have here: a Dates problem must never take Safe to Spend down with it.
     let dates: Option<DatesIn> = crate::handlers::joy::dates_month(db, user_id, today).await.unwrap_or_else(|_| {
         tracing::warn!("dates month for the planner failed");
@@ -115,6 +126,16 @@ pub async fn load_input(db: &sqlx::SqlitePool, user_id: &str, today: Date) -> Re
     });
     let s = load_settings(db, user_id).await?;
     let (moved, skipped) = cov.get(&period.start.to_string()).copied().unwrap_or((0, 0));
+    let set_asides: Vec<(String, String, i64)> = sqlx::query_as(
+        "SELECT commitment_id, due_on, SUM(amount_paise) FROM bill_set_asides WHERE user_id = ? GROUP BY commitment_id, due_on",
+    )
+    .bind(user_id)
+    .fetch_all(db)
+    .await?;
+    let bill_set_asides = set_asides
+        .into_iter()
+        .filter_map(|(commitment_id, due, amount)| Some(crate::planner::BillSetAside { commitment_id, due: crate::planner::dates::parse_ymd_prefix(&due)?, amount }))
+        .collect();
     Ok(PlanInput {
         today,
         accounts,
@@ -135,13 +156,22 @@ pub async fn load_input(db: &sqlx::SqlitePool, user_id: &str, today: Date) -> Re
         partner,
         paid_commitments,
         dates,
+        bill_set_asides,
+        spread,
     })
 }
 
 /// Spent from the spending account(s) from `start` to `today`, less refunds there, leaving out the
 /// lines that pay a fixed payment of that account on its date (see `planner::spend`), plus the ids of
 /// the fixed payments seen paid in the window.
-pub(crate) async fn bank_spend_and_paid(db: &sqlx::SqlitePool, user_id: &str, start: Date, today: Date, commitments: &[CommitmentIn]) -> Result<(i64, Vec<String>), AppError> {
+pub(crate) async fn bank_spend_and_paid(
+    db: &sqlx::SqlitePool,
+    user_id: &str,
+    start: Date,
+    today: Date,
+    commitments: &[CommitmentIn],
+    spread: &[planner::spend::Spread],
+) -> Result<planner::spend::SpendSeen, AppError> {
     // Every debit, whatever its category: a bill tagged "bills" still marks its fixed payment paid.
     // Which ones count as spending is decided in `planner::spend`.
     let rows: Vec<(String, bool, i64, String, String)> = sqlx::query_as(
@@ -161,7 +191,7 @@ pub(crate) async fn bank_spend_and_paid(db: &sqlx::SqlitePool, user_id: &str, st
         .into_iter()
         .filter_map(|(on, debit, amount, account_id, category)| Some(planner::spend::BankRow { on: parse_db_date(&on)?, amount, debit, account_id, category }))
         .collect();
-    Ok(planner::spend::spend_and_paid(&rows, commitments, &spend_accounts, start, today))
+    Ok(planner::spend::spend_paid_spread(&rows, commitments, spread, &spend_accounts, start, today))
 }
 
 /// Dates planned for later whose cost is not yet paid: the estimate, less what the jar covers, in
@@ -231,7 +261,7 @@ async fn saved_on(db: &sqlx::SqlitePool, user_id: &str, period_start: time::Date
     let day: Option<String> = sqlx::query_scalar(
         "SELECT date(MAX(created_at), ?3) FROM moves
           WHERE user_id = ?1 AND kind = 'allocation' AND move_key = ?2 AND mode != 'skipped'
-            AND NOT (source = 'bank' AND to_txn_id IS NULL)",
+            AND NOT (source = 'bank' AND to_txn_id IS NULL) AND tap_id IS NULL",
     )
     .bind(user_id)
     .bind(period_start.to_string())

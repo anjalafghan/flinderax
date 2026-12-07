@@ -47,6 +47,7 @@ pub mod reward_fund;
 pub mod road;
 pub mod rewards;
 pub mod spend;
+pub mod spare;
 pub mod surplus;
 pub mod order;
 pub mod streaks;
@@ -287,6 +288,33 @@ pub struct PlanInput {
     pub paid_commitments: Vec<String>,
     /// This month in Dates, when you share it with someone.
     pub dates: Option<DatesIn>,
+    /// Money in the reserve put toward a yearly bill ahead of its calendar (`bill_set_asides`).
+    pub bill_set_asides: Vec<BillSetAside>,
+    /// Fixed payments paid in small bits through the month (`commitments.spread`), with what their
+    /// debits have paid so far this period.
+    pub spread: Vec<SpreadPaid>,
+}
+
+/// A spread fixed payment and what its debits have paid so far this period.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SpreadPaid {
+    pub commitment_id: String,
+    pub paid: i64,
+}
+
+impl PlanInput {
+    /// For a spread fixed payment, what its debits have paid so far this period.
+    pub fn spread_paid(&self, c: &CommitmentIn) -> Option<i64> {
+        self.spread.iter().find(|s| s.commitment_id == c.id && !c.id.is_empty()).map(|s| s.paid)
+    }
+}
+
+/// Money put toward the bill `commitment_id` falls due on `due`, beyond what its calendar saved.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BillSetAside {
+    pub commitment_id: String,
+    pub due: Date,
+    pub amount: i64,
 }
 
 /// This month in Dates: the monthly budget (carry-over left out: what is left at payday goes to
@@ -1025,7 +1053,12 @@ impl Outflows {
     fn of(input: &PlanInput, accts: &Accounts, period: &Period) -> Self {
         let mut out = Outflows { from_spending: 0, from_reserve: 0, wants_in_period: 0 };
         for c in &input.commitments {
-            let due = commitment_dates(c, input.today, period.payday1).len() as i64 * c.amount;
+            // A spread payment is paid in bits all period: what its debits have not paid yet is
+            // still to go, whatever its day.
+            let due = match input.spread_paid(c) {
+                Some(paid) => (commitment_dates(c, period.start, period.payday1).len() as i64 * c.amount - paid).max(0),
+                None => commitment_dates(c, input.today, period.payday1).len() as i64 * c.amount,
+            };
             if accts.paid_from_reserve(c) {
                 out.from_reserve += due;
             } else {
@@ -1130,11 +1163,16 @@ struct Cash {
     alloc_unfunded: i64,
     free: i64,
     safe_cash: i64,
+    /// Cash kept for what is left of the Dates budget: never part of Safe to Spend.
+    for_dates: i64,
     safe: i64,
 }
 
 impl Cash {
-    fn of(input: &PlanInput, accts: &Accounts, out: &Outflows, card_charge: i64, spending_left: i64, allocation_plan: i64) -> Self {
+    /// `spending_left` is the whole pot (personal and Dates) the top-up never eats; Safe to Spend
+    /// is only the personal part of it: what is left for Dates is said in Dates, not here.
+    fn of(input: &PlanInput, accts: &Accounts, out: &Outflows, card_charge: i64, spending: &Spending, allocation_plan: i64) -> Self {
+        let spending_left = spending.left_paise;
         let free_before_top_up = accts.spend_balance() - out.from_spending - card_charge;
         let alloc_remaining = if accts.have_reserve() {
             (allocation_plan - input.allocation.moved - input.allocation.skipped).max(0)
@@ -1145,6 +1183,8 @@ impl Cash {
         let alloc_to_move = alloc_remaining.min(beyond_pot);
         let free = free_before_top_up - alloc_to_move;
         let safe_cash = free.max(0);
+        let dates_left = spending.dates.map_or(0, |d| d.left_paise.max(0));
+        let for_dates = dates_left.min(safe_cash);
         // Planned dates are not taken off: they are said beside the number.
         Cash {
             free_before_top_up,
@@ -1153,7 +1193,8 @@ impl Cash {
             alloc_unfunded: alloc_remaining - alloc_to_move,
             free,
             safe_cash,
-            safe: safe_cash.min(spending_left),
+            for_dates,
+            safe: (safe_cash - for_dates).min(spending.personal_left_paise),
         }
     }
 }
@@ -1295,17 +1336,21 @@ fn breakdown(f: &Facts) -> Vec<Line> {
             false,
         ));
     }
-    if cash.safe_cash > cash.safe {
+    if cash.for_dates > 0 {
+        rows.push(line("Kept for Dates", -cash.for_dates, Some("What is left of this month's Dates budget".into()), false));
+    }
+    if cash.safe_cash - cash.for_dates > cash.safe {
         let s = f.spending;
+        // With Dates kept apart, the note speaks of the personal part only.
+        let (used, of) = match s.dates {
+            Some(d) => ((s.spent_paise - d.spent_paise).max(0) + s.before_tracking_paise + f.wants_listed, s.personal_allowance_paise),
+            None => (s.spent_paise + s.before_tracking_paise + f.wants_listed, s.allowance_paise),
+        };
         rows.push(line(
             "Held back to fit your spending allowance",
-            -(cash.safe_cash - cash.safe),
+            -(cash.safe_cash - cash.for_dates - cash.safe),
             Some(if s.tracked {
-                format!(
-                    "{} of {} is already used this period",
-                    format_inr(s.spent_paise + s.before_tracking_paise + f.wants_listed),
-                    format_inr(s.allowance_paise)
-                )
+                format!("{} of {} is already used this period", format_inr(used), format_inr(of))
             } else {
                 "Spare cash beyond your spending allowance is better saved".into()
             }),
@@ -1481,7 +1526,7 @@ pub fn compute(input: &PlanInput) -> Summary {
     let bills = CardBills::of(&input.cards);
     let card_charge = bills.charge(accts.have_reserve());
     let spending = spending_of(input, &period, &budget, wants_listed, out.wants_in_period);
-    let cash = Cash::of(input, &accts, &out, card_charge, spending.left_paise, budget.allocation_paise);
+    let cash = Cash::of(input, &accts, &out, card_charge, &spending, budget.allocation_paise);
 
     let weeks = ((period.days_left + 6) / 7).max(1);
     let per_week = cash.safe / weeks;

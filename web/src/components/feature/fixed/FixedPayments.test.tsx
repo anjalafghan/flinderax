@@ -22,6 +22,7 @@ const commitment = (over: Partial<Commitment>): Commitment => ({
   active: true,
   start_month: null,
   end_month: null,
+  spread: false,
   ...over,
 });
 

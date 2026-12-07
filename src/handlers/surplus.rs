@@ -1,19 +1,25 @@
-//! `GET /api/plan/surplus`: what to do with money the plan does not need (`planner::surplus`).
-//! Suggestions only; nothing moves.
+//! `GET /api/plan/surplus`: what to do with money the plan does not need (`planner::surplus`), and
+//! the plan for spare money already in the reserve (`planner::spare`), which
+//! `POST /api/plan/spare/apply` records. Nothing moves between accounts.
 
-use axum::{extract::State, Extension, Json};
+use axum::{extract::State, http::StatusCode, Extension, Json};
+use nanoid::nanoid;
+use serde::{Deserialize, Serialize};
 use time::{Date, Duration};
 
 use crate::{
     handlers::{
-        common::{today_local, AppError},
+        common::{bad_request, today_local, AppError},
         dashboard::load_input,
     },
     models::AppState,
     planner::{
         self, bills,
         cycle::add_months,
+        goals::GoalStatus,
+        spare::{self, SpareBill, SpareGoal, SpareIn, SparePlan},
         surplus::{self, BillAhead, GoalAhead, Surplus, SurplusIn, WishIn},
+        Role,
     },
 };
 
@@ -48,7 +54,9 @@ async fn months_spent(db: &sqlx::SqlitePool, user_id: &str, today: Date, n: i32)
         .collect())
 }
 
-pub async fn compute(db: &sqlx::SqlitePool, user_id: &str, today: Date) -> Result<Surplus, AppError> {
+/// `spare` is the reserve's plan: a bill it already covers is not suggested again out of the
+/// spending account.
+pub async fn compute(db: &sqlx::SqlitePool, user_id: &str, today: Date, spare: &SparePlan) -> Result<Surplus, AppError> {
     let input = load_input(db, user_id, today).await?;
     let summary = planner::compute(&input);
     let allowance = summary.budget.spending_paise;
@@ -85,7 +93,10 @@ pub async fn compute(db: &sqlx::SqlitePool, user_id: &str, today: Date) -> Resul
         owed: summary.recovery.as_ref().map_or(0, |r| r.owed_paise),
         bills: bills::sinking_funds(&input)
             .into_iter()
-            .map(|f| BillAhead { label: f.label, due: f.due, amount: f.amount_paise, saved: f.saved_paise })
+            .map(|f| {
+                let planned: i64 = spare.steps.iter().filter(|s| s.kind == "bill" && s.id == f.commitment_id).map(|s| s.amount_paise).sum();
+                BillAhead { label: f.label, due: f.due, amount: f.amount_paise, saved: f.saved_paise + planned }
+            })
             .collect(),
         goals: goals
             .into_iter()
@@ -98,8 +109,111 @@ pub async fn compute(db: &sqlx::SqlitePool, user_id: &str, today: Date) -> Resul
     }))
 }
 
-pub async fn get(State(state): State<AppState>, Extension((user_id, _)): User) -> Result<Json<Surplus>, AppError> {
-    Ok(Json(compute(&state.db, &user_id, today_local()).await?))
+/// The surplus, and the plan for spare money already in the reserve.
+#[derive(Serialize)]
+pub struct SurplusOut {
+    #[serde(flatten)]
+    pub surplus: Surplus,
+    pub reserve: SparePlan,
+}
+
+/// What the reserve holds beyond its card money, set-asides, floor and goals, and the job
+/// `planner::spare` gives it.
+pub async fn spare_plan(db: &sqlx::SqlitePool, user_id: &str, today: Date) -> Result<SparePlan, AppError> {
+    let (input, summary) = crate::handlers::goals::synced_summary(db, user_id, today).await?;
+    let reserve = &summary.pots.reserve;
+    let Some(account_name) = reserve.account_name.clone() else { return Ok(SparePlan::default()) };
+    let reserve_ids: Vec<&str> = input.accounts.iter().filter(|a| !a.locked && a.role == Role::Reserve).map(|a| a.id.as_str()).collect();
+    let in_reserve = |account: &Option<String>| account.as_deref().is_none_or(|id| reserve_ids.contains(&id));
+
+    // Goals kept in the reserve (or in no account in particular), highest priority first.
+    let goals: Vec<(String, String, i64, Option<String>, Option<String>, i64)> = sqlx::query_as(
+        "SELECT g.goal_id, g.name, g.target_paise, g.target_date, g.account_id,
+                COALESCE((SELECT SUM(amount_paise) FROM goal_contributions c WHERE c.goal_id = g.goal_id), 0)
+           FROM goals g WHERE g.user_id = ? AND g.archived = 0 ORDER BY g.priority, g.name",
+    )
+    .bind(user_id)
+    .fetch_all(db)
+    .await?;
+    let goals: Vec<_> = goals.into_iter().filter(|g| in_reserve(&g.4)).collect();
+    let goals_saved: i64 = goals.iter().map(|g| g.5.max(0)).sum();
+    let behind = |id: &str| summary.budget.goals.iter().any(|p| p.id == id && p.status == GoalStatus::Behind);
+
+    Ok(spare::plan(&SpareIn {
+        today: Some(today),
+        spare: reserve.free_savings_paise - goals_saved - reserve.floor_paise,
+        reserve_account: account_name,
+        bills: bills::sinking_funds(&input)
+            .into_iter()
+            .filter(|f| f.account_id.is_some() && in_reserve(&f.account_id))
+            .map(|f| SpareBill { commitment_id: f.commitment_id, label: f.label, due: f.due, amount: f.amount_paise, saved: f.saved_paise })
+            .collect(),
+        goals: goals
+            .iter()
+            .map(|(id, name, target, by, _, saved)| SpareGoal {
+                id: id.clone(),
+                name: name.clone(),
+                target: *target,
+                saved: *saved,
+                by: by.as_deref().and_then(planner::dates::parse_ymd_prefix),
+                behind: behind(id),
+            })
+            .collect(),
+    }))
+}
+
+pub async fn get(State(state): State<AppState>, Extension((user_id, _)): User) -> Result<Json<SurplusOut>, AppError> {
+    let today = today_local();
+    let reserve = spare_plan(&state.db, &user_id, today).await?;
+    Ok(Json(SurplusOut { surplus: compute(&state.db, &user_id, today, &reserve).await?, reserve }))
+}
+
+#[derive(Deserialize)]
+pub struct ApplySpare {
+    /// The spare the person was shown: if the reserve has changed since, nothing is applied.
+    pub spare_paise: i64,
+}
+
+/// `POST /api/plan/spare/apply`: records the spare-money plan. A bill's money becomes a set-aside
+/// for its next due date, a goal's a contribution. The money is already in the reserve, so no
+/// balance moves.
+pub async fn apply(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<ApplySpare>) -> Result<Json<SurplusOut>, AppError> {
+    let today = today_local();
+    let plan = spare_plan(&state.db, &user_id, today).await?;
+    if plan.spare_paise != p.spare_paise {
+        return Err(AppError(StatusCode::CONFLICT, format!("{} has changed since: look at the plan again", plan.account_name)));
+    }
+    if plan.steps.is_empty() {
+        return Err(bad_request("There is no spare money to put to work"));
+    }
+    let note = format!("Spare money in {}", plan.account_name);
+    let mut tx = state.db.begin().await?;
+    for s in &plan.steps {
+        match (s.kind, &s.due_on) {
+            ("bill", Some(due)) => {
+                sqlx::query("INSERT INTO bill_set_asides (set_aside_id, user_id, commitment_id, due_on, amount_paise) VALUES (?, ?, ?, ?, ?)")
+                    .bind(nanoid!())
+                    .bind(&user_id)
+                    .bind(&s.id)
+                    .bind(due)
+                    .bind(s.amount_paise)
+                    .execute(&mut *tx)
+                    .await?;
+            }
+            _ => {
+                sqlx::query("INSERT INTO goal_contributions (goal_id, amount_paise, on_day, note) VALUES (?, ?, ?, ?)")
+                    .bind(&s.id)
+                    .bind(s.amount_paise)
+                    .bind(today.to_string())
+                    .bind(&note)
+                    .execute(&mut *tx)
+                    .await?;
+            }
+        }
+    }
+    tx.commit().await?;
+    let reserve = spare_plan(&state.db, &user_id, today).await?;
+    Ok(Json(SurplusOut { surplus: compute(&state.db, &user_id, today, &reserve).await?, reserve }))
 }
 
 #[cfg(test)]
@@ -154,7 +268,7 @@ mod tests {
             spend(&db, &format!("f{i}"), &format!("{m}-05"), 1_000_000, "food").await;
             spend(&db, &format!("r{i}"), &format!("{m}-01"), 3_000_000, "rent").await;
         }
-        let s = compute(&db, "u", date!(2026 - 12 - 06)).await.unwrap_or_else(|e| panic!("{} {}", e.0, e.1));
+        let s = compute(&db, "u", date!(2026 - 12 - 06), &SparePlan::default()).await.unwrap_or_else(|e| panic!("{} {}", e.0, e.1));
         assert_eq!(s.streak_months, 3);
         let more = s.suggestions.iter().find(|x| x.kind == "save_more").expect("a save-more suggestion");
         assert_eq!(more.amount_paise, 500_000, "half of ₹10,000");

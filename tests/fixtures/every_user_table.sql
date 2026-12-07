@@ -11,6 +11,7 @@ INSERT INTO card_emis (emi_id, card_id, label, monthly_paise, remaining_principa
 INSERT INTO income_sources (income_id, user_id, label, amount_paise, day_of_month, account_id) VALUES ('rt-inc', '{U}', 'Salary', 15000000, 1, 'rt-acc');
 INSERT INTO commitments (commitment_id, user_id, label, amount_paise, day_of_month, account_id, category, bucket, frequency, every_months, first_month, tax_section) VALUES ('rt-perfume', '{U}', 'Perfume', 600000, 10, 'rt-acc', 'shopping', 'wants', 'monthly', 4, '2026-09', NULL);
 INSERT INTO commitments (commitment_id, user_id, label, amount_paise, day_of_month, account_id, frequency, due_month, tax_section) VALUES ('rt-lic', '{U}', 'LIC', 2400000, 15, 'rt-acc', 'yearly', 3, '80C');
+INSERT INTO bill_set_asides (set_aside_id, user_id, commitment_id, due_on, amount_paise) VALUES ('rt-ahead', '{U}', 'rt-lic', '2027-03-15', 500000);
 INSERT INTO moves (move_id, user_id, kind, move_key, amount_paise, mode, from_account_id, to_account_id, idempotency_key) VALUES ('rt-move', '{U}', 'allocation', '2026-11', 100000, 'moved', 'rt-acc', 'rt-fd', 'rt-idem');
 INSERT INTO card_events (transaction_id, card_id, total_due_input_paise) VALUES ('rt-ev', 'rt-card', 120000);
 INSERT INTO card_running_state (card_id, last_total_due_paise, last_delta_paise) VALUES ('rt-card', 120000, 20000);

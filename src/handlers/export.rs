@@ -58,6 +58,7 @@ pub(crate) const USER_TABLES: &[(&str, &str)] = &[
         ("card_emis", "SELECT e.* FROM card_emis e JOIN cards c ON c.card_id = e.card_id WHERE c.user_id = ?"),
         ("income_sources", "SELECT * FROM income_sources WHERE user_id = ?"),
         ("commitments", "SELECT * FROM commitments WHERE user_id = ?"),
+        ("bill_set_asides", "SELECT * FROM bill_set_asides WHERE user_id = ?"),
         ("moves", "SELECT * FROM moves WHERE user_id = ?"),
         ("card_events", "SELECT e.* FROM card_events e JOIN cards c ON c.card_id = e.card_id WHERE c.user_id = ?"),
         ("card_running_state", "SELECT s.* FROM card_running_state s JOIN cards c ON c.card_id = s.card_id WHERE c.user_id = ?"),
