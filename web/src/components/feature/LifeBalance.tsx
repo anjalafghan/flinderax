@@ -3,10 +3,7 @@ import { useLifeBalance } from "@/hooks/useLifeBalance";
 import { formatCardPaise } from "@/hooks/useCards";
 import { formatWholeINR } from "@/utils/money";
 import { isBlankSummary } from "@/utils/setup";
-
-function plural(n: number, one: string, many: string) {
-  return `${n} ${n === 1 ? one : many}`;
-}
+import { plural } from "@/utils/spending";
 
 /** One pillar: its dot and name, one figure, a caption, and the outlined pill into its tab. */
 function Pillar({

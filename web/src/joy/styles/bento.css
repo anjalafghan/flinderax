@@ -384,15 +384,3 @@
     fill: hsl(var(--foreground));
   }
 }
-
-@keyframes draw-breathe {
-  0%,
-  100% {
-    box-shadow: 0 6px 18px -8px hsl(var(--blush) / 0.7);
-  }
-  50% {
-    box-shadow:
-      0 10px 30px -6px hsl(var(--blush) / 0.85),
-      0 0 0 6px hsl(var(--blush) / 0.16);
-  }
-}

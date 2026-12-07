@@ -70,7 +70,7 @@ The scale is a set of Tailwind utilities (`text-<name>` carries size, line heigh
 | `text-label-sm` | Instrument Sans | 12/16 600 | eyebrows, chips, small buttons |
 | `text-metric-xl` + `font-metric` | IBM Plex Sans | 26/32 700 | KPI figures |
 | `text-metric-md` + `font-mono` | Geist Mono | 15/20 600 | amounts in rows |
-| `font-[Chewy]`, `font-[Sniglet]` | Chewy, Sniglet | — | Date Jar only |
+| `font-chewy`, `font-sniglet` | Chewy, Sniglet | — | Date Jar only |
 
 All fonts are self-hosted (`web/src/fonts`, `web/src/joy/fonts`); the CSP allows no font host.
 
@@ -124,7 +124,7 @@ All fonts are self-hosted (`web/src/fonts`, `web/src/joy/fonts`); the CSP allows
 
 One axis, recessive dashed grid, compact rupee labels, 2–2.5px lines with round joins, a hover crosshair
 with the month's figures. Money in emerald, spent red, invested blue; net worth red over a red wash.
-Each chart is drawn twice (wide and phone), and CSS shows one.
+Each chart is drawn twice (wide and phone), and CSS shows one: no layout script, no flash on resize.
 
 ## Images
 

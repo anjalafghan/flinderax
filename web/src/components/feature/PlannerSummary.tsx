@@ -44,7 +44,7 @@ function stepProgress(data: DashboardSummary): Partial<Record<MonthStep["key"], 
 export function PlannerSummary({ together = false }: { together?: boolean }) {
   const { data, isLoading, isError, refetch } = useSummary();
   const photo = useHeroPhoto(together);
-  const { axes } = useLifeBalance();
+  const balance = useLifeBalance();
 
   if (isLoading) {
     return <Skeleton className="h-80 rounded-card" label="Loading safe to spend" />;
@@ -67,14 +67,14 @@ export function PlannerSummary({ together = false }: { together?: boolean }) {
     <>
       <SafeToSpendHero summary={data} photo={photo} />
       <div className="grid grid-cols-12 items-stretch gap-5 md:gap-6 [&>*]:col-span-12 [&>*:only-child]:lg:col-span-12">
-        <MorningBrief together={together} className="lg:col-span-7" />
+        <MorningBrief together={together} balance={balance} className="lg:col-span-7" />
         <ForecastCard className="lg:col-span-5" />
       </div>
       <ActionList actions={data.actions} />
       <NetWorthTrend />
       <div className="grid items-stretch gap-5 md:grid-cols-3 md:gap-6">
         <PlanSplit steps={data.order ?? []} />
-        <BalanceRadar axes={axes} />
+        <BalanceRadar axes={balance.axes} />
         <ComingUpTimeline summary={data} />
       </div>
       <MonthOrder

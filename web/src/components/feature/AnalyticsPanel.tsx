@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 
 import { Button } from "@/components/ui/button";
-import { pillClass } from "@/components/ui/panel";
+import { Bar, Panel, SectionHead, pillClass } from "@/components/ui/panel";
 import { ACCENT, ACCENT_VAR, type Accent } from "@/components/ui/accent";
 import {
   useAnalytics,
@@ -39,29 +39,17 @@ const KIND_LABEL: Record<AnalyticsPayee["kind"], string | null> = {
   person: null,
 };
 
-/** The card every block of this panel sits in. */
+/** The card every block of this panel sits in, named by its heading. */
 function Card({ id, className, children }: { id: string; className?: string; children: ReactNode }) {
   return (
-    <section
-      aria-labelledby={id}
-      className={cn("flex flex-col gap-4 rounded-card border border-separator bg-card p-4 md:p-6", className)}
-    >
+    <Panel aria-labelledby={id} className={cn("flex flex-col gap-4", className)}>
       {children}
-    </section>
+    </Panel>
   );
 }
 
-/** A card's title row: the section title, and a quiet note on the right. */
-function Head({ id, title, note }: { id: string; title: string; note?: ReactNode }) {
-  return (
-    <div className="flex flex-wrap items-center justify-between gap-2">
-      <h3 id={id} className="m-0 text-section-title text-foreground">
-        {title}
-      </h3>
-      {note && <span className="text-label-sm text-muted-foreground">{note}</span>}
-    </div>
-  );
-}
+/** A card's title row, wrapping under the title on a phone. */
+const Head = (p: { id: string; title: string; note?: ReactNode }) => <SectionHead as="h3" className="flex-wrap gap-2" {...p} />;
 
 /** A small raised box: a label above, a figure below. */
 function Box({ label, value, tone, className }: { label: string; value: string; tone?: "good"; className?: string }) {
@@ -224,7 +212,7 @@ function FlowCard({ data }: { data: AnalyticsOut }) {
 }
 
 /** The category bars take these colours in turn: the biggest red, then blue, grey, emerald, ink. */
-const CATEGORY_BAR = ["bg-accent-red", "bg-accent-blue", "bg-muted-foreground", "bg-accent-emerald", "bg-foreground", "bg-muted-foreground"];
+const CATEGORY_BAR: Accent[] = ["red", "blue", "muted", "emerald", "ink", "muted"];
 
 function CategoriesCard({ data, className }: { data: AnalyticsOut; className?: string }) {
   // "Uncategorized" isn't a place money went: show it as a prompt, and the bars without it.
@@ -254,12 +242,7 @@ function CategoriesCard({ data, className }: { data: AnalyticsOut; className?: s
                 {`${rupees(c.paise)} · ${Math.round(c.share_bps / 100)}%`}
               </span>
             </div>
-            <div aria-hidden className="h-2 overflow-hidden rounded-pill bg-raised">
-              <div
-                className={cn("h-full rounded-pill transition-[width] duration-180 ease-state", CATEGORY_BAR[i])}
-                style={{ width: `${c.share_bps / 100}%` }}
-              />
-            </div>
+            <Bar pct={c.share_bps / 100} accent={CATEGORY_BAR[i]} className="h-2" />
           </li>
         ))}
       </ul>
@@ -318,9 +301,8 @@ function PayeesCard({ payees, className }: { payees: AnalyticsPayee[]; className
   );
 }
 
-function SalaryCard({ salary, data }: { salary: AnalyticsSalary | null; data: AnalyticsOut }) {
+function SalaryCard({ salary, data, hasSmall }: { salary: AnalyticsSalary | null; data: AnalyticsOut; hasSmall: boolean }) {
   const { own_transfers: own, small_ticket: small } = data;
-  const hasSmall = small.per_month_paise > 0 || own !== null;
   return (
     <Card id="analytics-salary" className="justify-between">
       <div>
@@ -451,7 +433,7 @@ function AnalyticsBody({ data }: { data: AnalyticsOut }) {
   const hasWeekdays = data.weekday_spend_paise.some((v) => v > 0);
   const hasSmall = data.small_ticket.per_month_paise > 0 || data.own_transfers !== null;
   const patterns: ReactNode[] = [];
-  if (data.salary || hasSmall) patterns.push(<SalaryCard key="salary" salary={data.salary} data={data} />);
+  if (data.salary || hasSmall) patterns.push(<SalaryCard key="salary" salary={data.salary} data={data} hasSmall={hasSmall} />);
   if (hasWeekdays) patterns.push(<WeekdayCard key="weekday" values={data.weekday_spend_paise} />);
   if (data.notes.length > 0)
     patterns.push(
