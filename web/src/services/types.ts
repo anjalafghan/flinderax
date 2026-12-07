@@ -21,8 +21,12 @@ export interface Account {
   payout_account_id: string | null;
   /** Matches bank alerts to this account. */
   last_4_digits: string | null;
+  /** dates: an RD / FD kept for Dates; what goes into it comes out of the Dates budget. */
+  purpose?: AccountPurpose | null;
   updated_at: string;
 }
+
+export type AccountPurpose = "dates";
 
 export interface NewAccount {
   name: string;
@@ -36,6 +40,7 @@ export interface NewAccount {
   renewal?: Renewal;
   payout_account_id?: string | null;
   last_4_digits?: string | null;
+  purpose?: AccountPurpose | null;
 }
 
 export type AccountUpdate = Omit<NewAccount, "balance_paise"> & {
@@ -673,8 +678,6 @@ export interface JoyRecent {
 export interface JoySummary {
   connected: boolean;
   partner_paise: number;
-  /** Of `partner_paise`, what goes straight to savings each month (an RD). */
-  partner_to_savings_paise?: number;
   month: JoyMonth | null;
   recent: JoyRecent[];
   labelled: number;
@@ -741,7 +744,9 @@ export interface BillSuggestion {
 
 // ---------- goals ----------
 
-export type GoalStatus = "done" | "on_track" | "behind" | "open" | "waiting";
+export type GoalStatus = "done" | "on_track" | "behind" | "open" | "waiting" | "skipped";
+/** move: to the reserve with the payday move; keep: stays in the spending account, set aside. */
+export type GoalHold = "move" | "keep";
 /** needs: filled from savings by priority. wants: a monthly amount out of spending. */
 export type GoalBucket = "needs" | "wants";
 export type GoalKind = "emergency" | "custom";
@@ -765,6 +770,13 @@ export interface Goal {
   target_date?: string | null;
   priority?: number;
   account_id?: string | null;
+  /** Comes round again every this many months once bought; null = once. */
+  repeat_months?: number | null;
+  hold?: GoalHold;
+  /** It can be skipped (or put back) this month: its money has not gone to the reserve yet. */
+  can_skip?: boolean;
+  /** Skipped this month: what it would have taken, now yours to spend. */
+  skipped_paise?: number;
 }
 
 export interface GoalsResponse {
@@ -794,6 +806,8 @@ export interface GoalInput {
   priority?: number;
   account_id?: string | null;
   bucket?: GoalBucket;
+  repeat_months?: number | null;
+  hold?: GoalHold;
 }
 
 // ---------- can I afford it ----------

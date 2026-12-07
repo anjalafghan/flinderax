@@ -57,6 +57,8 @@ pub struct AccountRow {
     pub payout_account_id: Option<String>,
     /// Matches bank alerts ("A/c XX1234") to this account.
     pub last_4_digits: Option<String>,
+    /// dates: an RD / FD kept for Dates (a trips RD); payments into it come out of the Dates pot.
+    pub purpose: Option<String>,
     pub updated_at: String,
 }
 
@@ -86,6 +88,9 @@ pub struct CreateAccountPayload {
     pub renewal: Option<String>,
     pub payout_account_id: Option<String>,
     pub last_4_digits: Option<String>,
+    /// dates (an RD / FD kept for Dates) | none.
+    #[serde(default)]
+    pub purpose: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -101,6 +106,9 @@ pub struct UpdateAccountPayload {
     pub renewal: Option<String>,
     pub payout_account_id: Option<String>,
     pub last_4_digits: Option<String>,
+    /// dates (an RD / FD kept for Dates) | none.
+    #[serde(default)]
+    pub purpose: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -112,6 +120,16 @@ pub struct UpdateBalancePayload {
 #[derive(Deserialize)]
 pub struct DeleteAccountPayload {
     pub account_id: String,
+}
+
+/// Only a deposit (RD / FD) can be kept for Dates.
+fn validate_purpose(kind: &str, purpose: &Option<String>) -> Result<(), AppError> {
+    match purpose.as_deref() {
+        None => Ok(()),
+        Some("dates") if matches!(kind, "rd" | "fd") => Ok(()),
+        Some("dates") => Err(bad_request("Only an RD or FD can be kept for Dates")),
+        Some(_) => Err(bad_request("purpose must be dates")),
+    }
 }
 
 fn validate_extras(role: &Option<String>, renewal: &Option<String>) -> Result<(), AppError> {
@@ -182,6 +200,7 @@ pub async fn create(
     validate(&p.name, &p.kind, &p.maturity_date)?;
     crate::validate::bounded_amount(p.balance_paise).map_err(bad_request)?;
     validate_extras(&p.role, &p.renewal)?;
+    validate_purpose(&p.kind, &p.purpose)?;
     ensure_account_owned(&state.db, &p.payout_account_id, &user_id).await?;
     let account_id = nanoid!();
     let locked = p.locked.unwrap_or(matches!(p.kind.as_str(), "fd" | "rd"));
@@ -190,8 +209,8 @@ pub async fn create(
     let today = today_local().to_string();
     let last4 = clean_last4(p.last_4_digits)?;
     sqlx::query!(
-        "INSERT INTO accounts (account_id, user_id, name, kind, balance_paise, locked, interest_bps, maturity_date, role, institution, renewal, payout_account_id, balance_set_on, last_4_digits)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO accounts (account_id, user_id, name, kind, balance_paise, locked, interest_bps, maturity_date, role, institution, renewal, payout_account_id, balance_set_on, last_4_digits, purpose)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         account_id,
         user_id,
         p.name,
@@ -205,7 +224,8 @@ pub async fn create(
         renewal,
         p.payout_account_id,
         today,
-        last4
+        last4,
+        p.purpose
     )
     .execute(&state.db)
     .await?;
@@ -220,13 +240,14 @@ pub async fn update(
 ) -> Result<Json<StatusResponse>, AppError> {
     validate(&p.name, &p.kind, &p.maturity_date)?;
     validate_extras(&p.role, &p.renewal)?;
+    validate_purpose(&p.kind, &p.purpose)?;
     ensure_account_owned(&state.db, &p.payout_account_id, &user_id).await?;
     let role = p.role.unwrap_or_else(|| "other".into());
     let renewal = p.renewal.unwrap_or_else(|| "payout".into());
     let last4 = clean_last4(p.last_4_digits)?;
     let res = sqlx::query!(
         "UPDATE accounts SET name = ?, kind = ?, locked = ?, interest_bps = ?, maturity_date = ?,
-                role = ?, institution = ?, renewal = ?, payout_account_id = ?, last_4_digits = ?
+                role = ?, institution = ?, renewal = ?, payout_account_id = ?, last_4_digits = ?, purpose = ?
          WHERE account_id = ? AND user_id = ?",
         p.name,
         p.kind,
@@ -238,6 +259,7 @@ pub async fn update(
         renewal,
         p.payout_account_id,
         last4,
+        p.purpose,
         p.account_id,
         user_id
     )
@@ -283,7 +305,7 @@ pub async fn list(
         AccountRow,
         r#"SELECT account_id AS "account_id!", name, kind, balance_paise,
                   locked AS "locked: bool", interest_bps, maturity_date, role, institution, renewal,
-                  payout_account_id, last_4_digits, updated_at AS "updated_at: String"
+                  payout_account_id, last_4_digits, purpose, updated_at AS "updated_at: String"
            FROM accounts WHERE user_id = ? ORDER BY rowid"#,
         user_id
     )

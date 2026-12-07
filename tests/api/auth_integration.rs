@@ -659,11 +659,11 @@ async fn partners_settle_up_date_money() {
     let s = authed_get(&app, &a, "/api/joy/settle").await;
     assert_eq!((s["balance_paise"].as_i64(), s["settlements"].as_array().map(Vec::len)), (Some(50_000), Some(0)));
 
-    // Only A says what B puts in (₹6,000, ₹2,000 of it straight to savings, of a ₹16,000 budget):
-    // B's ₹4,000 goes to dates, A's part is the rest, the shares add up and both see one balance.
+    // Only A says what B puts in (₹4,000 of a ₹16,000 budget): A's part is the rest, the shares
+    // add up and both see one balance.
     authed_post(&app, &a, "/api/dates/budget", json!({"amount": "16000"})).await;
-    authed_post(&app, &a, "/api/joy/partner", json!({"partner_paise": 600_000, "to_savings_paise": 200_000})).await;
-    assert_eq!(authed_get(&app, &a, "/api/joy/summary").await["partner_paise"], 600_000, "settings still show what B puts in");
+    authed_post(&app, &a, "/api/joy/partner", json!({"partner_paise": 400_000})).await;
+    assert_eq!(authed_get(&app, &a, "/api/joy/summary").await["partner_paise"], 400_000, "settings show what B puts in");
     let (sa, sb) = (authed_get(&app, &a, "/api/joy/settle").await, authed_get(&app, &b, "/api/joy/settle").await);
     assert_eq!(sa["your_share_bps"], 7_500);
     assert_eq!(sa["your_share_bps"].as_i64().unwrap() + sb["your_share_bps"].as_i64().unwrap(), 10_000);

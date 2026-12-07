@@ -46,6 +46,11 @@ pub struct GoalIn {
     pub bucket: GoalBucket,
     /// Something to buy once it is saved (not an emergency fund): Today says when it is ready.
     pub to_buy: bool,
+    /// Skipped this pay period: nothing goes in, and its share is yours to spend (a need's is not
+    /// handed to the next goal). Its date has already been moved a month later.
+    pub skipped: bool,
+    /// Kept in the spending account rather than moved to the reserve with the payday move.
+    pub keep: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -56,6 +61,8 @@ pub enum GoalStatus {
     Behind,
     /// No deadline: fills from what's left.
     Open,
+    /// Skipped this month: nothing goes in, and its date moved a month later.
+    Skipped,
     /// A need further down the list: its turn comes once the ones above it are full. A want with
     /// no date: it starts once it has one.
     Waiting,
@@ -81,6 +88,10 @@ pub struct GoalPlan {
     pub reached_by: Option<Date>,
     /// For a goal that's behind: what to do about it, plainly.
     pub fixes: Vec<String>,
+    /// Skipped this month: what it would have taken, now yours to spend.
+    pub skipped_paise: i64,
+    /// Its money stays in the spending account (set aside there) instead of moving to the reserve.
+    pub keep: bool,
 }
 
 /// What the reserve account (Kotak) actually holds for the goals kept in it, next to what those
@@ -150,7 +161,7 @@ pub fn plan(goals: &[GoalIn], savings: i64, today: Date, money: impl Fn(i64) -> 
     let mut out = Vec::new();
     for ((g, remaining, months_left, pace), first) in rows.into_iter().zip(first) {
         let done = g.saved >= g.target;
-        let (give, needs, status) = match g.bucket {
+        let (mut give, needs, mut status) = match g.bucket {
             // Never the whole price in one month: an undated want waits for a date.
             GoalBucket::Wants if g.by.is_none() => (0, 0, if done { GoalStatus::Done } else { GoalStatus::Waiting }),
             GoalBucket::Wants => (pace, pace, if done { GoalStatus::Done } else { GoalStatus::OnTrack }),
@@ -171,6 +182,14 @@ pub fn plan(goals: &[GoalIn], savings: i64, today: Date, money: impl Fn(i64) -> 
                 };
                 (give, needs, status)
             }
+        };
+        // Skipped: worked out as usual so the goals after it get no more than they would have,
+        // then given back.
+        let skipped_paise = if g.skipped && status != GoalStatus::Done {
+            status = GoalStatus::Skipped;
+            std::mem::take(&mut give)
+        } else {
+            0
         };
         let mut reached_by = None;
         let mut fixes = Vec::new();
@@ -201,6 +220,8 @@ pub fn plan(goals: &[GoalIn], savings: i64, today: Date, money: impl Fn(i64) -> 
             ready: done && g.to_buy && g.target > 0,
             reached_by,
             fixes,
+            skipped_paise,
+            keep: g.keep,
         });
     }
     out
@@ -222,7 +243,7 @@ mod tests {
     use time::macros::date;
 
     fn g(id: &str, target: i64, saved: i64, by: Option<Date>, priority: i64) -> GoalIn {
-        GoalIn { id: id.into(), name: id.into(), target: target * 100, saved: saved * 100, saved_before: saved * 100, by, priority, bucket: GoalBucket::Needs, to_buy: true }
+        GoalIn { id: id.into(), name: id.into(), target: target * 100, saved: saved * 100, saved_before: saved * 100, by, priority, bucket: GoalBucket::Needs, to_buy: true, skipped: false, keep: false }
     }
 
     fn want(id: &str, target: i64, saved: i64, by: Option<Date>) -> GoalIn {
@@ -360,5 +381,18 @@ mod tests {
         assert_eq!((h.savings_paise, h.goals_saved_paise, h.short_paise), (3_000_000, 4_500_000, 1_500_000));
         assert_eq!(reserve_holds("Kotak".into(), -10, 0).short_paise, 0);
         assert_eq!(reserve_holds("Kotak".into(), 5_000_000, 4_500_000).short_paise, 0);
+    }
+
+    #[test]
+    fn a_skipped_goal_puts_nothing_in_and_the_next_goal_gets_no_more() {
+        let by = Some(date!(2027 - 06 - 01));
+        let goals = [g("first", 60_000, 0, by, 1), g("second", 60_000, 0, by, 2)];
+        let plain = plan(&goals, 30_000 * 100, date!(2026 - 12 - 08), rupees);
+        let skipped = plan(&[GoalIn { skipped: true, ..goals[0].clone() }, goals[1].clone()], 30_000 * 100, date!(2026 - 12 - 08), rupees);
+        assert_eq!((skipped[0].this_month_paise, skipped[0].status), (0, GoalStatus::Skipped));
+        assert_eq!(skipped[0].skipped_paise, plain[0].this_month_paise);
+        assert_eq!(skipped[1].this_month_paise, plain[1].this_month_paise, "its share is yours to spend, not the next goal's");
+        let w = plan(&[GoalIn { skipped: true, ..want("perfume", 4_000, 0, by) }], 0, date!(2026 - 12 - 08), rupees);
+        assert_eq!((w[0].this_month_paise, w[0].skipped_paise > 0), (0, true));
     }
 }

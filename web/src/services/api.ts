@@ -444,6 +444,12 @@ export const goalsApi = {
     data(
       api.post<Ok>("/api/goals/contribute", { goal_id, amount_paise, note }),
     ),
+  /** Skip a goal this month (or put it back). */
+  skip: (goal_id: string, skip: boolean) =>
+    data(api.post<Ok>("/api/goals/skip", { goal_id, skip })),
+  /** Bought it: a repeating goal starts over with its next date; any other is put away. */
+  bought: (goal_id: string) =>
+    data(api.post<Ok>("/api/goals/bought", { goal_id })),
 };
 
 export const affordApi = {

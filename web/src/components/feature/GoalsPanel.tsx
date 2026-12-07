@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { Archive, ChevronDown, Pencil, PiggyBank, ShoppingBag } from "lucide-react";
+import { Archive, ChevronDown, Pencil, PiggyBank, ShoppingBag, SkipForward, Undo2 } from "lucide-react";
 
-import type { Goal, GoalBucket, GoalInput } from "@/services/types";
+import type { Goal, GoalBucket, GoalHold, GoalInput } from "@/services/types";
 import { ChipGroup } from "@/components/ui/chips";
 import {
   useArchiveGoal,
@@ -9,6 +9,7 @@ import {
   useContribute,
   useGoals,
   useSaveGoal,
+  useSkipGoal,
 } from "@/hooks/usePlanner";
 import { Button } from "@/components/ui/button";
 import { Bar, Kpi, Panel, SectionHead, pillClass, type Accent } from "@/components/ui/panel";
@@ -75,6 +76,8 @@ function GoalForm({ initial, onDone }: GoalFormProps) {
   const [priority, setPriority] = useState(String(initial?.priority ?? 3));
   const emergency = initial?.kind === "emergency";
   const [bucket, setBucket] = useState<GoalBucket>(initial?.bucket ?? "needs");
+  const [repeat, setRepeat] = useState(String(initial?.repeat_months ?? ""));
+  const [hold, setHold] = useState<GoalHold>(initial?.hold ?? "move");
   const [error, setError] = useState<string | null>(null);
   const save = useSaveGoal();
 
@@ -87,6 +90,9 @@ function GoalForm({ initial, onDone }: GoalFormProps) {
     if (bucket === "wants" && !date) {
       return setError("Say when you want it: a want is saved for month by month until then.");
     }
+    if (repeat && !date) {
+      return setError("Say when it is next due: a goal that comes round again needs a date.");
+    }
     setError(null);
     const body: GoalInput = {
       goal_id: initial?.id,
@@ -97,6 +103,8 @@ function GoalForm({ initial, onDone }: GoalFormProps) {
       priority: Number(priority),
       account_id: initial?.account_id ?? null,
       bucket,
+      repeat_months: repeat ? Number(repeat) : null,
+      hold,
     };
     save.mutate(body, { onSuccess: onDone });
   };
@@ -170,6 +178,40 @@ function GoalForm({ initial, onDone }: GoalFormProps) {
           ))}
         </Select>
       </div>
+      {!emergency && (
+        <div className="field">
+          <Label htmlFor={`goal-repeat-${initial?.id ?? "new"}`}>Comes round again</Label>
+          <Select
+            id={`goal-repeat-${initial?.id ?? "new"}`}
+            value={repeat}
+            onChange={(e) => setRepeat(e.target.value)}
+          >
+            <option value="">No, once</option>
+            {[1, 2, 3, 4, 5, 6, 12, 24].map((m) => (
+              <option key={m} value={m}>
+                {m === 1 ? "Every month" : m === 12 ? "Every year" : m === 24 ? "Every two years" : `Every ${m} months`}
+              </option>
+            ))}
+          </Select>
+        </div>
+      )}
+      <div className="field col-span-full">
+        <Label id={`goal-hold-${initial?.id ?? "new"}`}>Where its money waits</Label>
+        <ChipGroup
+          label="Where its money waits"
+          value={hold}
+          onChange={setHold}
+          options={[
+            { value: "move", label: "Move to the reserve" },
+            { value: "keep", label: "Keep in the spending account" },
+          ]}
+        />
+        <p className="m-0 text-[13px] text-muted-foreground">
+          {hold === "move"
+            ? "This month's share goes with the payday move to your reserve."
+            : "This month's share stays in your spending account, set aside. Move it yourself if you like."}
+        </p>
+      </div>
       {error && (
         <p role="alert" className="col-span-full text-sm text-destructive">
           {error}
@@ -242,6 +284,7 @@ const STATUS_ACCENT: Record<Goal["status"], { badge: string; text: string; bar: 
   open: { badge: "border-accent-blue/35 bg-accent-blue/15 text-accent-blue", text: "text-accent-blue", bar: "blue" },
   behind: { badge: "border-accent-amber/35 bg-accent-amber/15 text-accent-amber", text: "text-accent-amber", bar: "amber" },
   waiting: { badge: "border-separator bg-canvas text-muted-foreground", text: "text-muted-foreground", bar: "muted" },
+  skipped: { badge: "border-separator bg-canvas text-muted-foreground", text: "text-muted-foreground", bar: "muted" },
 };
 
 const quietButton =
@@ -250,6 +293,9 @@ const quietButton =
 function GoalItem({ goal, rank }: { goal: Goal; rank: number }) {
   const [mode, setMode] = useState<"none" | "contribute" | "edit">("none");
   const archive = useArchiveGoal();
+  const skip = useSkipGoal();
+  const bought = useBoughtGoal();
+  const skipped = goal.status === "skipped";
   const pct = progressPercent(goal.saved_paise, goal.target_paise);
   const { data: rewards } = useRewards();
   const done = goal.status === "done";
@@ -324,7 +370,13 @@ function GoalItem({ goal, rank }: { goal: Goal; rank: number }) {
         {!done && goal.this_month_paise > 0 && (
           <p className="m-0 text-body-sm text-foreground">
             This month: <span className="font-metric tabular-nums">{formatINR(goal.this_month_paise)}</span> from{" "}
-            {goal.bucket === "wants" ? "spending" : "savings"}, with the move to your reserve
+            {goal.bucket === "wants" ? "spending" : "savings"},{" "}
+            {goal.hold === "keep" ? "kept in your spending account" : "with the move to your reserve"}
+          </p>
+        )}
+        {skipped && (
+          <p className="m-0 text-body-sm text-foreground">
+            Skipped this month: {formatINR(goal.skipped_paise ?? 0)} is yours to spend, and its date moved a month later.
           </p>
         )}
         {goal.status === "waiting" && (
@@ -379,6 +431,31 @@ function GoalItem({ goal, rank }: { goal: Goal; rank: number }) {
             <Pencil className="h-[15px] w-[15px]" aria-hidden />
             Edit
           </button>
+          {goal.can_skip && (
+            <button
+              type="button"
+              disabled={skip.isPending}
+              onClick={() => skip.mutate({ goal_id: goal.id, skip: !skipped })}
+              aria-label={skipped ? `Put ${goal.name} back in this month` : `Skip ${goal.name} this month`}
+              className={quietButton}
+            >
+              {skipped ? <Undo2 className="h-[15px] w-[15px]" aria-hidden /> : <SkipForward className="h-[15px] w-[15px]" aria-hidden />}
+              {skipped ? "Put in this month" : "Skip this month"}
+            </button>
+          )}
+          {goal.repeat_months != null && !goal.ready && (
+            <button
+              type="button"
+              disabled={bought.isPending}
+              onClick={() => {
+                if (window.confirm(`Bought ${goal.name}? What it saved is spent and the next one starts.`)) bought.mutate(goal.id);
+              }}
+              className={quietButton}
+            >
+              <ShoppingBag className="h-[15px] w-[15px]" aria-hidden />
+              Bought it
+            </button>
+          )}
           <button
             type="button"
             onClick={onArchive}
@@ -572,7 +649,8 @@ export function GoalsPanel({
               <h3 className="m-0 text-section-title text-foreground">How goals fill</h3>
               <p className="m-0 mt-1.5 text-body-sm leading-relaxed text-muted-foreground">
                 Needs fill from your savings in priority order. Wants take a little of your spending money each month.
-                Both go to your reserve in the one monthly move.
+                Both go to your reserve in the one monthly move, unless a goal is kept in your spending account. Skip one
+                for a month and its share is yours to spend.
               </p>
             </div>
             {active.length > 0 && (

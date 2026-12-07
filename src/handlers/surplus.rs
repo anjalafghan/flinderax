@@ -126,11 +126,12 @@ pub async fn spare_plan(db: &sqlx::SqlitePool, user_id: &str, today: Date) -> Re
     let reserve_ids: Vec<&str> = input.accounts.iter().filter(|a| !a.locked && a.role == Role::Reserve).map(|a| a.id.as_str()).collect();
     let in_reserve = |account: &Option<String>| account.as_deref().is_none_or(|id| reserve_ids.contains(&id));
 
-    // Goals kept in the reserve (or in no account in particular), highest priority first.
+    // Goals kept in the reserve (or in no account in particular; not those kept in the spending
+    // account), highest priority first.
     let goals: Vec<(String, String, i64, Option<String>, Option<String>, i64)> = sqlx::query_as(
         "SELECT g.goal_id, g.name, g.target_paise, g.target_date, g.account_id,
                 COALESCE((SELECT SUM(amount_paise) FROM goal_contributions c WHERE c.goal_id = g.goal_id), 0)
-           FROM goals g WHERE g.user_id = ? AND g.archived = 0 ORDER BY g.priority, g.name",
+           FROM goals g WHERE g.user_id = ? AND g.archived = 0 AND g.hold = 'move' ORDER BY g.priority, g.name",
     )
     .bind(user_id)
     .fetch_all(db)

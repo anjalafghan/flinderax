@@ -91,11 +91,11 @@ pub struct IdPayload {
 fn bucket_for(bucket: &Option<String>, category: &str) -> String {
     match bucket.as_deref().and_then(Bucket::parse) {
         Some(Bucket::Needs) => "needs",
-        Some(Bucket::Savings) => "savings",
+        Some(Bucket::Savings | Bucket::Dates) => "savings",
         Some(Bucket::Wants) => "wants",
         None => match default_bucket(category) {
             Bucket::Needs => "needs",
-            Bucket::Savings => "savings",
+            Bucket::Savings | Bucket::Dates => "savings",
             Bucket::Wants => "wants",
         },
     }

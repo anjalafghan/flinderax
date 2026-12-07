@@ -74,7 +74,7 @@ pub async fn load_input(db: &sqlx::SqlitePool, user_id: &str, today: Date) -> Re
             let day = incomes.iter().max_by_key(|i| i.amount).map_or(1, |i| i.day);
             let spend = accounts.iter().find(|a| a.role == Role::Spending && !a.locked).map(|a| a.id.clone());
             incomes.push(IncomeIn { label: format!("{}'s share", p.name.as_deref().unwrap_or("Partner")), amount: p.amount, day, account_id: spend });
-            PartnerIn { amount: p.amount, to_savings: p.to_savings }
+            PartnerIn { amount: p.amount }
         }
         None => PartnerIn::default(),
     };
@@ -432,8 +432,9 @@ pub(crate) async fn debt_points(db: &sqlx::SqlitePool, user_id: &str) -> Result<
 pub async fn load_commitments(db: &sqlx::SqlitePool, user_id: &str) -> Result<Vec<CommitmentIn>, AppError> {
     Ok(sqlx::query!(
         r#"SELECT commitment_id AS "commitment_id!", label, amount_paise, day_of_month, account_id, bucket, frequency, due_month,
-                  every_months, first_month, to_account_id, active AS "active: bool", start_month, end_month, waiting_from
-           FROM commitments WHERE user_id = ?"#,
+                  every_months, first_month, to_account_id, active AS "active: bool", start_month, end_month, waiting_from,
+                  EXISTS (SELECT 1 FROM accounts a WHERE a.account_id = c.to_account_id AND a.purpose = 'dates') AS "for_dates!: bool"
+           FROM commitments c WHERE user_id = ?"#,
         user_id
     )
     .fetch_all(db)
@@ -446,7 +447,8 @@ pub async fn load_commitments(db: &sqlx::SqlitePool, user_id: &str) -> Result<Ve
         day: c.day_of_month as u8,
         account_id: c.account_id,
         active: c.active,
-        bucket: Bucket::parse(&c.bucket).unwrap_or(Bucket::Needs),
+        // A deposit into an account kept for Dates (a trips RD) is Dates money, whatever its bucket.
+        bucket: if c.for_dates { Bucket::Dates } else { Bucket::parse(&c.bucket).unwrap_or(Bucket::Needs) },
         freq: Freq::from_columns(&c.frequency, c.every_months, c.first_month.as_deref()),
         due_month: c.due_month.map(|m| m as u8),
         to_account_id: c.to_account_id,

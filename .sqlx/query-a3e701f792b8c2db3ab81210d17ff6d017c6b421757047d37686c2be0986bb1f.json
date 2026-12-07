@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT account_id AS \"account_id!\", name, kind, balance_paise,\n                  locked AS \"locked: bool\", interest_bps, maturity_date, role, institution, renewal,\n                  payout_account_id, last_4_digits, updated_at AS \"updated_at: String\"\n           FROM accounts WHERE user_id = ? ORDER BY rowid",
+  "query": "SELECT account_id AS \"account_id!\", name, kind, balance_paise,\n                  locked AS \"locked: bool\", interest_bps, maturity_date, role, institution, renewal,\n                  payout_account_id, last_4_digits, purpose, updated_at AS \"updated_at: String\"\n           FROM accounts WHERE user_id = ? ORDER BY rowid",
   "describe": {
     "columns": [
       {
@@ -136,8 +136,19 @@
         }
       },
       {
-        "name": "updated_at: String",
+        "name": "purpose",
         "ordinal": 12,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "accounts",
+            "name": "purpose"
+          }
+        }
+      },
+      {
+        "name": "updated_at: String",
+        "ordinal": 13,
         "type_info": "Datetime",
         "origin": {
           "Table": {
@@ -163,8 +174,9 @@
       false,
       true,
       true,
+      true,
       false
     ]
   },
-  "hash": "2a1d0aea46d13d3755fc2b05678789e6804adc52f1279872f2d96c61d686dad6"
+  "hash": "a3e701f792b8c2db3ab81210d17ff6d017c6b421757047d37686c2be0986bb1f"
 }

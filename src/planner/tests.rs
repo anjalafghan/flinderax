@@ -885,18 +885,21 @@ fn a_lump_sum_from_the_reserve_leaves_safe_to_spend_alone() {
     assert_eq!(compute(&i).safe_to_spend_paise, due_now);
 }
 
-/// A partner's monthly money joins the income on payday; the part that goes straight to an RD
-/// stays out of the spending allowance, the rest joins it.
+/// A partner's monthly money joins the income on payday and the spending allowance (all of it is
+/// for Dates); a trips RD kept for Dates is a payment out of the Dates pot, not out of savings.
 #[test]
-fn a_partners_share_joins_the_allowance_minus_what_goes_to_savings() {
+fn a_partners_share_joins_the_allowance_and_a_dates_rd_comes_out_of_dates() {
     let base = compute(&fixture()).budget;
     let mut i = fixture();
     i.incomes.push(IncomeIn { label: "Diya's share".into(), amount: 600_000, day: 30, account_id: Some(HDFC.into()) });
-    i.partner = PartnerIn { amount: 600_000, to_savings: 200_000 };
+    i.partner = PartnerIn { amount: 600_000 };
     let b = compute(&i).budget;
     assert_eq!(b.partner_paise, 600_000);
     assert_eq!(b.income_paise, base.income_paise + 600_000);
-    assert_eq!(b.spending_paise, base.spending_paise + 400_000, "₹6,000 in, ₹2,000 of it to the RD");
+    assert_eq!(b.spending_paise, base.spending_paise + 600_000);
+    i.commitments.push(CommitmentIn { to_account_id: Some("rd".into()), ..commitment("RD for trips", 2_000, 1, Some(HDFC), Bucket::Dates) });
+    let with_rd = compute(&i).budget;
+    assert_eq!((with_rd.savings_paise, with_rd.sip_paise, with_rd.needs_paise), (b.savings_paise, b.sip_paise, b.needs_paise), "the RD is Dates money, not savings");
 }
 
 /// When the reserve holds less than the bills it pays and the set-asides it keeps, it says by how much.

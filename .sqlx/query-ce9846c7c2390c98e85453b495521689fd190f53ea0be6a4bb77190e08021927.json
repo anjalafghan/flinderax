@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT commitment_id AS \"commitment_id!\", label, amount_paise, day_of_month, account_id, bucket, frequency, due_month,\n                  every_months, first_month, to_account_id, active AS \"active: bool\", start_month, end_month, waiting_from\n           FROM commitments WHERE user_id = ?",
+  "query": "SELECT commitment_id AS \"commitment_id!\", label, amount_paise, day_of_month, account_id, bucket, frequency, due_month,\n                  every_months, first_month, to_account_id, active AS \"active: bool\", start_month, end_month, waiting_from,\n                  EXISTS (SELECT 1 FROM accounts a WHERE a.account_id = c.to_account_id AND a.purpose = 'dates') AS \"for_dates!: bool\"\n           FROM commitments c WHERE user_id = ?",
   "describe": {
     "columns": [
       {
@@ -167,6 +167,12 @@
             "name": "waiting_from"
           }
         }
+      },
+      {
+        "name": "for_dates!: bool",
+        "ordinal": 15,
+        "type_info": "Integer",
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -187,8 +193,9 @@
       false,
       true,
       true,
-      true
+      true,
+      false
     ]
   },
-  "hash": "17330e23830455e65bf99ca089b7597aa15c07ff8b9db735937526688b6db038"
+  "hash": "ce9846c7c2390c98e85453b495521689fd190f53ea0be6a4bb77190e08021927"
 }

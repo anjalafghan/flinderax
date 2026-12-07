@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE accounts SET name = ?, kind = ?, locked = ?, interest_bps = ?, maturity_date = ?,\n                role = ?, institution = ?, renewal = ?, payout_account_id = ?, last_4_digits = ?, purpose = ?\n         WHERE account_id = ? AND user_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 13
+    },
+    "nullable": []
+  },
+  "hash": "4aa352a71fb0a074183f10bf989f77caa36fcb7d027bd79f835a38528013b789"
+}

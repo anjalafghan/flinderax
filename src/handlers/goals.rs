@@ -39,6 +39,13 @@ pub struct GoalOut {
     pub target_date: Option<String>,
     pub priority: i64,
     pub account_id: Option<String>,
+    /// Comes round again every this many months once bought (a perfume every 4); none = once.
+    pub repeat_months: Option<i64>,
+    /// move: its money goes to the reserve with the payday move; keep: it stays in the spending
+    /// account, set aside there.
+    pub hold: String,
+    /// It can be skipped (or un-skipped) this month: not yet moved to the reserve.
+    pub can_skip: bool,
 }
 
 #[derive(Serialize)]
@@ -59,8 +66,8 @@ pub struct GoalsOut {
 }
 
 /// One goal as stored: id, name, kind, bucket, target, date, priority, account, saved, saved before
-/// this pay period.
-type GoalRow = (String, String, String, String, i64, Option<String>, i64, Option<String>, i64, i64);
+/// this pay period, repeat months, hold, skipped this period, moved this period.
+type GoalRow = (String, String, String, String, i64, Option<String>, i64, Option<String>, i64, i64, Option<i64>, String, bool, i64);
 
 async fn goal_rows(db: &sqlx::SqlitePool, user_id: &str, period_start: Date) -> Result<Vec<GoalRow>, AppError> {
     // Saved before: everything but this pay period's move (money logged by hand, whenever, and
@@ -70,7 +77,10 @@ async fn goal_rows(db: &sqlx::SqlitePool, user_id: &str, period_start: Date) -> 
         "SELECT g.goal_id, g.name, g.kind, g.bucket, g.target_paise, g.target_date, g.priority, g.account_id,
                 COALESCE((SELECT SUM(amount_paise) FROM goal_contributions c WHERE c.goal_id = g.goal_id), 0),
                 COALESCE((SELECT SUM(amount_paise) FROM goal_contributions c WHERE c.goal_id = g.goal_id
-                           AND (c.period_key IS NULL OR c.period_key < ?2)), 0)
+                           AND (c.period_key IS NULL OR c.period_key < ?2)), 0),
+                g.repeat_months, g.hold,
+                EXISTS (SELECT 1 FROM goal_skips k WHERE k.goal_id = g.goal_id AND k.period_key = ?2),
+                COALESCE((SELECT SUM(amount_paise) FROM goal_contributions c WHERE c.goal_id = g.goal_id AND c.period_key = ?2), 0)
            FROM goals g WHERE g.user_id = ?1 AND g.archived = 0 ORDER BY g.priority, g.name",
     )
     .bind(user_id)
@@ -84,7 +94,7 @@ pub async fn load_goals(db: &sqlx::SqlitePool, user_id: &str, period_start: Date
     Ok(goal_rows(db, user_id, period_start)
         .await?
         .into_iter()
-        .map(|(id, name, kind, bucket, target, date, priority, _, saved, before)| GoalIn {
+        .map(|(id, name, kind, bucket, target, date, priority, _, saved, before, _, hold, skipped, _)| GoalIn {
             id,
             name,
             target,
@@ -94,6 +104,8 @@ pub async fn load_goals(db: &sqlx::SqlitePool, user_id: &str, period_start: Date
             priority,
             bucket: GoalBucket::parse(&bucket).unwrap_or(GoalBucket::Needs),
             to_buy: kind != "emergency",
+            skipped,
+            keep: hold == "keep",
         })
         .collect())
 }
@@ -119,8 +131,11 @@ pub async fn sync_moves(db: &sqlx::SqlitePool, user_id: &str, input: &planner::P
     let mut left = (input.allocation.moved - b.reserve_needs_paise - b.wants_set_aside_paise - to_archived).max(0);
     let mut want: Vec<(String, i64)> = Vec::new();
     for g in &b.goals {
-        let give = g.this_month_paise.min(left);
-        left -= give;
+        // A goal kept in the spending account is set aside there on payday: no move needed.
+        let give = if g.keep { g.this_month_paise } else { g.this_month_paise.min(left) };
+        if !g.keep {
+            left -= give;
+        }
         if give > 0 {
             want.push((g.id.clone(), give));
         }
@@ -148,10 +163,12 @@ pub async fn sync_moves(db: &sqlx::SqlitePool, user_id: &str, input: &planner::P
     .execute(&mut *tx)
     .await?;
     for (goal_id, amount) in &want {
-        sqlx::query("INSERT INTO goal_contributions (goal_id, amount_paise, on_day, note, period_key) VALUES (?, ?, ?, 'Moved to the reserve', ?)")
+        let kept = b.goals.iter().any(|g| g.id == *goal_id && g.keep);
+        sqlx::query("INSERT INTO goal_contributions (goal_id, amount_paise, on_day, note, period_key) VALUES (?, ?, ?, ?, ?)")
             .bind(goal_id)
             .bind(amount)
             .bind(input.today.to_string())
+            .bind(if kept { "Kept in the spending account" } else { "Moved to the reserve" })
             .bind(&key)
             .execute(&mut *tx)
             .await?;
@@ -185,7 +202,7 @@ pub async fn list(State(state): State<AppState>, Extension((user_id, _)): User) 
     let reserve_ids: Vec<&str> = input.accounts.iter().filter(|a| a.role == Role::Reserve).map(|a| a.id.as_str()).collect();
     let in_reserve: i64 = rows
         .iter()
-        .filter(|r| r.7.as_deref().is_none_or(|id| reserve_ids.contains(&id)))
+        .filter(|r| r.11 != "keep" && r.7.as_deref().is_none_or(|id| reserve_ids.contains(&id)))
         .map(|r| r.8)
         .sum();
     let reserve = summary.pots.reserve.account_name.clone().map(|name| {
@@ -202,11 +219,12 @@ pub async fn list(State(state): State<AppState>, Extension((user_id, _)): User) 
         .iter()
         .cloned()
         .map(|plan| {
-            let (kind, target_date, priority, account_id) = meta
+            let (kind, target_date, priority, account_id, repeat_months, hold, moved) = meta
                 .get(plan.id.as_str())
-                .map(|r| (r.2.clone(), r.5.clone(), r.6, r.7.clone()))
+                .map(|r| (r.2.clone(), r.5.clone(), r.6, r.7.clone(), r.10, r.11.clone(), r.13))
                 .unwrap_or_default();
-            GoalOut { plan, kind, target_date, priority, account_id }
+            let can_skip = plan.status != planner::goals::GoalStatus::Done && (hold == "keep" || moved <= 0);
+            GoalOut { plan, kind, target_date, priority, account_id, repeat_months, hold, can_skip }
         })
         .collect();
     Ok(Json(GoalsOut {
@@ -233,6 +251,12 @@ pub struct GoalPayload {
     pub account_id: Option<String>,
     /// needs (default; from savings by priority) | wants (a monthly amount from spending)
     pub bucket: Option<String>,
+    /// Comes round again every this many months once bought (1-24); none = once.
+    #[serde(default)]
+    pub repeat_months: Option<i64>,
+    /// move (default): to the reserve with the payday move | keep: stays in the spending account.
+    #[serde(default)]
+    pub hold: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -259,6 +283,15 @@ fn validate(p: &GoalPayload) -> Result<(), AppError> {
     if let Some(d) = p.target_date.as_deref().filter(|d| !d.is_empty()) {
         parse_date(d).ok_or_else(|| bad_request("target_date must look like 2027-04-01"))?;
     }
+    if p.repeat_months.is_some_and(|m| !(1..=24).contains(&m)) {
+        return Err(bad_request("A goal can come round every 1 to 24 months"));
+    }
+    if p.repeat_months.is_some() && p.target_date.as_deref().is_none_or(str::is_empty) {
+        return Err(bad_request("Say when it is next due: a goal that comes round again needs a date"));
+    }
+    if p.hold.as_deref().is_some_and(|h| !matches!(h, "move" | "keep")) {
+        return Err(bad_request("hold must be move or keep"));
+    }
     match bucket_of(p)? {
         GoalBucket::Wants if p.kind.as_deref() == Some("emergency") => Err(bad_request("An emergency fund is a need")),
         GoalBucket::Wants if p.target_date.as_deref().is_none_or(str::is_empty) => Err(bad_request("Say when you want it: a want is saved for month by month until then")),
@@ -283,8 +316,10 @@ pub async fn create(
     let date = p.target_date.filter(|d| !d.is_empty());
     let priority = p.priority.unwrap_or(1);
     let name = p.name.trim().to_string();
+    let hold = p.hold.unwrap_or_else(|| "move".into());
     sqlx::query!(
-        "INSERT INTO goals (goal_id, user_id, name, kind, target_paise, target_date, priority, account_id, bucket) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO goals (goal_id, user_id, name, kind, target_paise, target_date, priority, account_id, bucket, repeat_months, hold)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         goal_id,
         user_id,
         name,
@@ -293,7 +328,9 @@ pub async fn create(
         date,
         priority,
         p.account_id,
-        bucket
+        bucket,
+        p.repeat_months,
+        hold
     )
     .execute(&state.db)
     .await?;
@@ -313,8 +350,9 @@ pub async fn update(
     let date = p.target_date.filter(|d| !d.is_empty());
     let priority = p.priority.unwrap_or(1);
     let name = p.name.trim().to_string();
+    let hold = p.hold.unwrap_or_else(|| "move".into());
     let res = sqlx::query!(
-        "UPDATE goals SET name = ?, kind = ?, target_paise = ?, target_date = ?, priority = ?, account_id = ?, bucket = ?
+        "UPDATE goals SET name = ?, kind = ?, target_paise = ?, target_date = ?, priority = ?, account_id = ?, bucket = ?, repeat_months = ?, hold = ?
          WHERE goal_id = ? AND user_id = ?",
         name,
         kind,
@@ -323,6 +361,8 @@ pub async fn update(
         priority,
         p.account_id,
         bucket,
+        p.repeat_months,
+        hold,
         goal_id,
         user_id
     )
@@ -412,6 +452,8 @@ mod tests {
             priority: None,
             account_id: None,
             bucket: None,
+            repeat_months: None,
+            hold: None,
         }
     }
 
@@ -464,4 +506,109 @@ pub async fn archived(State(state): State<AppState>, Extension((user_id, _)): Us
     .fetch_all(&state.db)
     .await?;
     Ok(Json(rows.into_iter().map(|(goal_id, name, target_paise, saved_paise)| ArchivedGoal { goal_id, name, target_paise, saved_paise }).collect()))
+}
+
+/// A goal's date moved by `months` (the day kept, clamped to the month's length).
+fn shift(date: &str, months: i32) -> Option<String> {
+    let d = parse_date(date)?;
+    let (y, m) = planner::cycle::add_months(d.year(), d.month(), months);
+    Some(planner::cycle::clamped(y, m, d.day()).to_string())
+}
+
+#[derive(Deserialize)]
+pub struct SkipPayload {
+    pub goal_id: String,
+    /// true skips this month; false puts it back.
+    pub skip: bool,
+}
+
+/// `POST /api/goals/skip`: skip a goal for this pay period, or undo that. Skipping puts nothing in
+/// this month, moves its date a month later, and leaves its share to spend. Once this month's money
+/// for it has gone to the reserve it is saved, so it can no longer be skipped (a goal kept in the
+/// spending account can be, any time).
+pub async fn skip(
+    State(state): State<AppState>,
+    Extension((user_id, _)): User,
+    Json(p): Json<SkipPayload>,
+) -> Result<Json<Done>, AppError> {
+    let db = &state.db;
+    let today = today_local();
+    let (_, summary) = synced_summary(db, &user_id, today).await?;
+    let key = summary.period_start.to_string();
+    let goal: Option<(Option<String>, String, bool, i64)> = sqlx::query_as(
+        "SELECT g.target_date, g.hold,
+                EXISTS (SELECT 1 FROM goal_skips k WHERE k.goal_id = g.goal_id AND k.period_key = ?3),
+                COALESCE((SELECT SUM(amount_paise) FROM goal_contributions c WHERE c.goal_id = g.goal_id AND c.period_key = ?3), 0)
+           FROM goals g WHERE g.goal_id = ?1 AND g.user_id = ?2 AND g.archived = 0",
+    )
+    .bind(&p.goal_id)
+    .bind(&user_id)
+    .bind(&key)
+    .fetch_optional(db)
+    .await?;
+    let Some((date, hold, skipped, moved)) = goal else { return Err(not_found("Goal not found")) };
+    if skipped == p.skip {
+        return Ok(Json(Done { status: true }));
+    }
+    if hold != "keep" && moved > 0 {
+        let reserve = summary.pots.reserve.account_name.unwrap_or_else(|| "savings".into());
+        return Err(AppError(
+            axum::http::StatusCode::CONFLICT,
+            format!("This month's money for it is already in {reserve}: it is saved, so there is nothing to skip"),
+        ));
+    }
+    let date = date.as_deref().and_then(|d| shift(d, if p.skip { 1 } else { -1 }));
+    let mut tx = db.begin().await?;
+    if p.skip {
+        sqlx::query("INSERT INTO goal_skips (goal_id, period_key) VALUES (?, ?)").bind(&p.goal_id).bind(&key).execute(&mut *tx).await?;
+        sqlx::query("DELETE FROM goal_contributions WHERE goal_id = ? AND period_key = ?").bind(&p.goal_id).bind(&key).execute(&mut *tx).await?;
+    } else {
+        sqlx::query("DELETE FROM goal_skips WHERE goal_id = ? AND period_key = ?").bind(&p.goal_id).bind(&key).execute(&mut *tx).await?;
+    }
+    if let Some(d) = date {
+        sqlx::query("UPDATE goals SET target_date = ? WHERE goal_id = ?").bind(d).bind(&p.goal_id).execute(&mut *tx).await?;
+    }
+    tx.commit().await?;
+    Ok(Json(Done { status: true }))
+}
+
+/// `POST /api/goals/bought`: you bought it. A goal that comes round again (a perfume every 4
+/// months) spends what it saved and starts over with its next date; any other goal is put away.
+pub async fn bought(
+    State(state): State<AppState>,
+    Extension((user_id, _)): User,
+    Json(p): Json<GoalRef>,
+) -> Result<Json<Done>, AppError> {
+    let db = &state.db;
+    // This month's share is brought in step with the move first, so what it saved is current.
+    synced_summary(db, &user_id, today_local()).await?;
+    let goal: Option<(Option<String>, Option<i64>, i64)> = sqlx::query_as(
+        "SELECT g.target_date, g.repeat_months, COALESCE((SELECT SUM(amount_paise) FROM goal_contributions c WHERE c.goal_id = g.goal_id), 0)
+           FROM goals g WHERE g.goal_id = ? AND g.user_id = ? AND g.archived = 0",
+    )
+    .bind(&p.goal_id)
+    .bind(&user_id)
+    .fetch_optional(db)
+    .await?;
+    let Some((date, repeat, saved)) = goal else { return Err(not_found("Goal not found")) };
+    let Some(months) = repeat else {
+        sqlx::query("UPDATE goals SET archived = 1 WHERE goal_id = ?").bind(&p.goal_id).execute(db).await?;
+        return Ok(Json(Done { status: true }));
+    };
+    let today = today_local();
+    // The next one is due `months` after this one; a date already behind us counts from today.
+    let base = date.as_deref().and_then(parse_date).filter(|d| *d >= today).unwrap_or(today).to_string();
+    let next = shift(&base, months as i32);
+    let mut tx = db.begin().await?;
+    if saved > 0 {
+        sqlx::query("INSERT INTO goal_contributions (goal_id, amount_paise, on_day, note) VALUES (?, ?, ?, 'Bought')")
+            .bind(&p.goal_id)
+            .bind(-saved)
+            .bind(today.to_string())
+            .execute(&mut *tx)
+            .await?;
+    }
+    sqlx::query("UPDATE goals SET target_date = ? WHERE goal_id = ?").bind(next).bind(&p.goal_id).execute(&mut *tx).await?;
+    tx.commit().await?;
+    Ok(Json(Done { status: true }))
 }

@@ -101,6 +101,7 @@ function AccountDetails({
   const [renewal, setRenewal] = useState<Renewal>(account.renewal);
   const [payout, setPayout] = useState(account.payout_account_id ?? "");
   const [last4, setLast4] = useState(account.last_4_digits ?? "");
+  const [forDates, setForDates] = useState(account.purpose === "dates");
   const [error, setError] = useState<string | null>(null);
   const save = usePlannerMutation(accountApi.update, [keys.accounts], {
     success: "Saved",
@@ -126,6 +127,7 @@ function AccountDetails({
       maturity_date: isDeposit && maturity ? maturity : null,
       renewal,
       payout_account_id: isDeposit && payout ? payout : null,
+      purpose: isDeposit && forDates ? "dates" : null,
     });
   };
 
@@ -238,6 +240,21 @@ function AccountDetails({
                 ))}
               </Select>
             </div>
+            <div className="field col-span-full">
+              <label className="flex items-center gap-2 text-body-md text-foreground">
+                <input
+                  type="checkbox"
+                  checked={forDates}
+                  onChange={(e) => setForDates(e.target.checked)}
+                  className="h-4 w-4 accent-brand"
+                />
+                Kept for Dates (a trips RD)
+              </label>
+              <p className="m-0 text-[13px] text-muted-foreground">
+                What goes into it each month comes out of the Dates budget, not your savings. Add the monthly
+                payment into it under Fixed payments.
+              </p>
+            </div>
           </>
         )}
         {error && (
@@ -260,6 +277,7 @@ function AccountDetails({
               setRenewal(account.renewal);
               setPayout(account.payout_account_id ?? "");
               setLast4(account.last_4_digits ?? "");
+              setForDates(account.purpose === "dates");
               setError(null);
             }}
           />
@@ -300,6 +318,7 @@ function AccountRow({
         maturity_date: account.maturity_date,
         renewal: account.renewal,
         payout_account_id: account.payout_account_id,
+        purpose: account.purpose ?? null,
       }),
     refresh,
   );
@@ -347,6 +366,7 @@ function AccountRow({
               ` · ${(account.interest_bps / 100).toFixed(2)}%`}
             {account.maturity_date &&
               ` · matures ${formatDay(account.maturity_date)} ${account.maturity_date.slice(0, 4)}`}
+            {account.purpose === "dates" && " · kept for Dates"}
           </p>
           </div>
         </div>

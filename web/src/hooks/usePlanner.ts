@@ -198,9 +198,15 @@ export const useSaveForWant = () =>
 /** A goal saved up and bought: put away, so it stops showing as ready. */
 export const useBoughtGoal = () =>
   usePlannerMutation(
-    (goal_id: string) => goalsApi.archive(goal_id),
+    (goal_id: string) => goalsApi.bought(goal_id),
     [...GOAL_INVALIDATE, keys.goalsArchived, ["coming-up"]],
     { success: "Bought. Enjoy it." },
+  );
+export const useSkipGoal = () =>
+  usePlannerMutation(
+    ({ goal_id, skip }: { goal_id: string; skip: boolean }) => goalsApi.skip(goal_id, skip),
+    [...GOAL_INVALIDATE, keys.surplus],
+    { success: "Done" },
   );
 export const useArchiveGoal = () =>
   usePlannerMutation(

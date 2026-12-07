@@ -76,6 +76,7 @@ pub(crate) const USER_TABLES: &[(&str, &str)] = &[
         ("merchant_rules", "SELECT * FROM merchant_rules WHERE user_id = ?"),
         ("goals", "SELECT * FROM goals WHERE user_id = ?"),
         ("goal_contributions", "SELECT c.* FROM goal_contributions c JOIN goals g ON g.goal_id = c.goal_id WHERE g.user_id = ?"),
+        ("goal_skips", "SELECT s.* FROM goal_skips s JOIN goals g ON g.goal_id = s.goal_id WHERE g.user_id = ?"),
         ("settings", "SELECT * FROM user_settings WHERE user_id = ?"),
         ("checkins", "SELECT * FROM checkins WHERE user_id = ?"),
         ("diet_habits", "SELECT * FROM diet_habits WHERE user_id = ?"),

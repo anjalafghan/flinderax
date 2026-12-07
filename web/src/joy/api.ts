@@ -458,8 +458,8 @@ export const getEnvelope = (token: string) =>
 
 // ---- money ----
 export const getSummary = () => get<JoySummary>("/api/joy/summary");
-export const setPartnerShare = (partner_paise: number, to_savings_paise?: number) =>
-  post<{ status: boolean }>("/api/joy/partner", { partner_paise, to_savings_paise });
+export const setPartnerShare = (partner_paise: number) =>
+  post<{ status: boolean }>("/api/joy/partner", { partner_paise });
 export const resetPartnerShare = () =>
   post<{ status: boolean }>("/api/joy/partner/reset");
 export const getSettle = () => get<SettleOut>("/api/joy/settle");

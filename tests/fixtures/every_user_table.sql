@@ -28,6 +28,7 @@ INSERT INTO transactions (txn_id, user_id, occurred_on, direction, amount_paise,
 INSERT INTO merchant_rules (user_id, pattern, category, hits) VALUES ('{U}', 'lakeside grill', 'dates', 3);
 INSERT INTO goals (goal_id, user_id, name, kind, target_paise, target_date, priority, account_id) VALUES ('rt-goal', '{U}', 'Wedding', 'custom', 300000000, '2027-12-01', 1, 'rt-fd');
 INSERT INTO goal_contributions (goal_id, amount_paise, on_day, note) VALUES ('rt-goal', 500000, '2026-11-03', 'bonus');
+INSERT INTO goal_skips (goal_id, period_key) VALUES ('rt-goal', '2026-11-01');
 INSERT OR REPLACE INTO user_settings (user_id, week_start, recovery_months, spending_paise, allocation_day, holder_names, eating_out_cap_paise) VALUES ('{U}', 1, 6, 4000000, 2, 'Rohit Sharma', 600000);
 INSERT INTO checkins (checkin_id, user_id, done_on, period_start, period_end, summary_json, forecast_json) VALUES ('rt-check', '{U}', '2026-11-08', '2026-11-01', '2026-11-07', '{"spent":1}', '{"left":2}');
 INSERT INTO diet_habits (habit_id, user_id, label, preset_key, target_days, sort) VALUES ('rt-habit', '{U}', 'Home cooked dinner', 'home_dinner', 5, 1);

@@ -105,3 +105,72 @@ async fn a_payment_made_through_the_month_is_paid_down_by_its_spends_and_never_l
     ok(&app, &me, "/api/plan/commitment/update", off).await;
     assert_eq!(app.get("/api/plan/commitment/list", &me).await.json[0]["spread"], false);
 }
+
+async fn goal(app: &TestApp, token: &str, name: &str) -> Value {
+    let goals = app.get("/api/goals", token).await.json;
+    goals["goals"].as_array().unwrap().iter().find(|g| g["name"] == name).cloned().unwrap_or_else(|| panic!("no {name} in {goals}"))
+}
+
+#[tokio::test]
+async fn a_goal_can_be_skipped_for_the_month_kept_in_the_spending_account_and_bought_again() {
+    let app = TestApp::new().await;
+    let me = app.user("skip").await;
+    ok(&app, &me, "/api/account/create", json!({"name": "HDFC", "kind": "bank", "balance_paise": 5_000_000, "role": "spending"})).await;
+    ok(&app, &me, "/api/account/create", json!({"name": "Kotak", "kind": "bank", "balance_paise": 3_000_000, "role": "reserve"})).await;
+    ok(&app, &me, "/api/plan/income/create", json!({"label": "Salary", "amount_paise": 7_486_700, "day_of_month": 30})).await;
+    let today = joy::handlers::common::today_local();
+    let by = (today + time::Duration::days(150)).to_string();
+    let perfume = ok(&app, &me, "/api/goals/create", json!({"name": "Perfume", "target_paise": 400_000, "target_date": by, "bucket": "wants", "repeat_months": 4})).await["goal_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert_eq!(app.post("/api/goals/create", &me, json!({"name": "x", "target_paise": 100, "bucket": "wants", "repeat_months": 4})).await.status, StatusCode::BAD_REQUEST, "a repeat needs a date");
+
+    let before = goal(&app, &me, "Perfume").await;
+    let share = before["this_month_paise"].as_i64().unwrap();
+    assert!(share > 0 && before["can_skip"] == true && before["repeat_months"] == 4, "{before}");
+    let personal = |s: &Value| s["spending"]["personal_allowance_paise"].as_i64().unwrap();
+    let summary = app.get("/api/dashboard/summary", &me).await.json;
+
+    // Skipped: nothing goes in, the date moves a month, and the share is yours to spend.
+    ok(&app, &me, "/api/goals/skip", json!({"goal_id": perfume, "skip": true})).await;
+    let skipped = goal(&app, &me, "Perfume").await;
+    assert_eq!((skipped["status"].as_str(), skipped["this_month_paise"].as_i64()), (Some("skipped"), Some(0)), "{skipped}");
+    assert_ne!(skipped["target_date"], before["target_date"]);
+    let after = app.get("/api/dashboard/summary", &me).await.json;
+    assert_eq!(personal(&after), personal(&summary) + share);
+    assert_eq!(after["budget"]["allocation_paise"].as_i64().unwrap(), summary["budget"]["allocation_paise"].as_i64().unwrap() - share);
+    // Put back: as it was.
+    ok(&app, &me, "/api/goals/skip", json!({"goal_id": perfume, "skip": false})).await;
+    let back = goal(&app, &me, "Perfume").await;
+    assert_eq!((back["target_date"].clone(), back["this_month_paise"].clone()), (before["target_date"].clone(), before["this_month_paise"].clone()));
+
+    // Kept in the spending account: set aside there, not part of the move.
+    let mut keep = json!({"goal_id": perfume, "name": "Perfume", "target_paise": 400_000, "target_date": by, "bucket": "wants", "repeat_months": 4, "hold": "keep"});
+    ok(&app, &me, "/api/goals/update", keep.clone()).await;
+    let kept = app.get("/api/dashboard/summary", &me).await.json;
+    assert_eq!(kept["budget"]["kept_paise"].as_i64().unwrap(), share, "{}", kept["budget"]);
+    assert_eq!(kept["budget"]["allocation_paise"].as_i64().unwrap(), summary["budget"]["allocation_paise"].as_i64().unwrap() - share);
+    assert_eq!(personal(&kept), personal(&summary), "still set aside out of your wants");
+    keep["hold"] = json!("move");
+    ok(&app, &me, "/api/goals/update", keep).await;
+
+    // Bought: what it saved is spent and the next one is due four months on.
+    ok(&app, &me, "/api/goals/contribute", json!({"goal_id": perfume, "amount_paise": 400_000})).await;
+    ok(&app, &me, "/api/goals/bought", json!({"goal_id": perfume})).await;
+    let again = goal(&app, &me, "Perfume").await;
+    assert_eq!(again["saved_paise"].as_i64(), Some(0), "{again}");
+    let next = time::Date::parse(again["target_date"].as_str().unwrap(), time::macros::format_description!("[year]-[month]-[day]")).unwrap();
+    assert!(next > today + time::Duration::days(150 + 100), "{again}");
+}
+
+#[tokio::test]
+async fn only_a_deposit_can_be_kept_for_dates() {
+    let app = TestApp::new().await;
+    let me = app.user("rdpurpose").await;
+    let bad = app.post("/api/account/create", &me, json!({"name": "HDFC", "kind": "bank", "balance_paise": 0, "purpose": "dates"})).await;
+    assert_eq!(bad.status, StatusCode::BAD_REQUEST);
+    ok(&app, &me, "/api/account/create", json!({"name": "RD for trips", "kind": "rd", "balance_paise": 200_000, "purpose": "dates"})).await;
+    let list = app.get("/api/account/list", &me).await.json;
+    assert_eq!(list[0]["purpose"], "dates", "{list}");
+}

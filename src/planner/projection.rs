@@ -457,7 +457,8 @@ impl<'a> Run<'a> {
             item_ids,
             peaks: HashMap::new(),
             allocation: summary.budget.allocation_paise,
-            allowance: summary.budget.spending_paise,
+            // The trips RD leaves as a fixed payment, so it is not spent from the allowance as well.
+            allowance: summary.budget.spending_paise - super::dates_saving(plan),
             payday1: summary.until,
             floor: plan.settings.savings_floor.unwrap_or(0),
             emi_day: next_due.map_or(13, |d| u32::from(d.day())),

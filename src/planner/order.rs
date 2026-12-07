@@ -153,6 +153,7 @@ pub(super) fn steps(input: &PlanInput, period: &Period, accts: &Accounts, budget
         });
     }
     out.extend(bills_step("invest", "Invest", &from_spending(input, accts, period, Bucket::Savings), today, None));
+    out.extend(bills_step("dates_saved", "Saved for dates", &from_spending(input, accts, period, Bucket::Dates), today, None));
     out.extend(bills_step("needs", "Needs", &from_spending(input, accts, period, Bucket::Needs), today, None));
     let set_aside = (budget.wants_set_aside_paise > 0).then(|| format!("{} set aside for yearly wants with the move", format_inr(budget.wants_set_aside_paise)));
     out.extend(bills_step("wants", "Wants", &from_spending(input, accts, period, Bucket::Wants), today, set_aside));
@@ -316,10 +317,25 @@ mod tests {
     #[test]
     fn the_partners_spending_money_joins_dates_not_personal() {
         let mut i = input();
-        i.partner = PartnerIn { amount: 600_000, to_savings: 200_000 };
+        i.partner = PartnerIn { amount: 600_000 };
+        i.commitments.push(CommitmentIn {
+            id: "rd".into(),
+            label: "RD for trips".into(),
+            amount: 200_000,
+            day: 1,
+            account_id: None,
+            active: true,
+            bucket: Bucket::Dates,
+            freq: Freq::Monthly,
+            due_month: None,
+            to_account_id: Some("rd".into()),
+            start_month: None,
+            end_month: None,
+            waiting_from: None,
+        });
         let s = compute(&i);
         assert_eq!(s.spending.personal_allowance_paise, 1_020_000);
-        assert_eq!(s.spending.dates.expect("dates").allowance_paise, 1_600_000);
+        assert_eq!(s.spending.dates.expect("dates").allowance_paise, 1_600_000, "₹12,000 + ₹6,000, less ₹2,000 to the RD");
     }
 
     #[test]
@@ -337,7 +353,7 @@ mod tests {
     }
 
     fn goal(id: &str, rupees: i64, by: Option<time::Date>, bucket: goals::GoalBucket) -> goals::GoalIn {
-        goals::GoalIn { id: id.into(), name: id.into(), target: rupees * 100, saved: 0, saved_before: 0, by, priority: 1, bucket, to_buy: true }
+        goals::GoalIn { id: id.into(), name: id.into(), target: rupees * 100, saved: 0, saved_before: 0, by, priority: 1, bucket, to_buy: true, skipped: false, keep: false }
     }
 
     #[test]

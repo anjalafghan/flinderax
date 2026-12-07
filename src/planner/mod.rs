@@ -81,6 +81,9 @@ pub enum Bucket {
     Needs,
     Savings,
     Wants,
+    /// Saved for dates: a deposit into an account marked for Dates (a trips RD). Stored as a
+    /// savings payment; the planner takes it out of the Dates pot instead of the savings.
+    Dates,
 }
 
 impl Bucket {
@@ -326,18 +329,16 @@ pub struct DatesIn {
     pub spent: i64,
 }
 
-/// A partner's monthly money: the whole amount, and the part that goes straight to savings (an RD
-/// both of you keep). The rest joins the spending allowance.
+/// A partner's monthly money. All of it is for Dates: it joins the spending allowance, and a part
+/// saved for dates (a trips RD) is a payment into an account marked for Dates ([`Bucket::Dates`]).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct PartnerIn {
     pub amount: i64,
-    pub to_savings: i64,
 }
 
 impl PartnerIn {
-    /// The part of the partner's money that is for spending.
     pub fn spending(&self) -> i64 {
-        (self.amount - self.to_savings.clamp(0, self.amount.max(0))).max(0)
+        self.amount.max(0)
     }
 }
 
@@ -438,6 +439,12 @@ pub struct Budget {
     pub wants_goals_paise: i64,
     /// The rest of savings no goal takes.
     pub plain_savings_paise: i64,
+    /// Needs goals skipped this month: their share of savings stays in the spending account and
+    /// is yours to spend (it joins the personal allowance). Skipped wants simply take nothing.
+    pub skipped_paise: i64,
+    /// Goals kept in the spending account: this month's share stays there, set aside, and is not
+    /// part of the move to the reserve.
+    pub kept_paise: i64,
     /// Every goal this month, needs first by priority, then wants.
     pub goals: Vec<goals::GoalPlan>,
 }
@@ -937,7 +944,8 @@ impl Period {
 /// as fixed payments (those are counted on their own dates, so they are not counted twice).
 pub fn everyday_spending(input: &PlanInput) -> i64 {
     let (budget, wants_listed) = budget_of(input);
-    budget.spending_paise.saturating_sub(wants_listed).saturating_sub(budget.wants_goals_paise).max(0)
+    // A trips RD kept for Dates leaves as a fixed payment on its own date: not counted twice.
+    (budget.spending_paise + budget.skipped_paise).saturating_sub(wants_listed).saturating_sub(budget.wants_goals_paise).saturating_sub(dates_saving(input)).max(0)
 }
 
 /// The monthly budget in amounts, and the part of it already listed as wants.
@@ -973,6 +981,8 @@ fn budget_of(input: &PlanInput) -> (Budget, i64) {
     let goals = goals::plan(&input.goals, rest_savings, input.today, format_inr);
     let goal_sum = |b: goals::GoalBucket| goals.iter().filter(|g| g.bucket == b).map(|g| g.this_month_paise).fold(0i64, i64::saturating_add);
     let (needs_goals, wants_goals) = (goal_sum(goals::GoalBucket::Needs), goal_sum(goals::GoalBucket::Wants));
+    let skipped: i64 = goals.iter().filter(|g| g.bucket == goals::GoalBucket::Needs).map(|g| g.skipped_paise).fold(0i64, i64::saturating_add);
+    let kept: i64 = goals.iter().filter(|g| g.keep).map(|g| g.this_month_paise).fold(0i64, i64::saturating_add);
     let budget = Budget {
         income_paise: income,
         partner_paise: input.partner.amount,
@@ -983,10 +993,12 @@ fn budget_of(input: &PlanInput) -> (Budget, i64) {
         rest_savings_paise: rest_savings,
         reserve_needs_paise: reserve_needs,
         wants_set_aside_paise: wants_set_aside,
-        allocation_paise: (rest_savings + reserve_needs + wants_set_aside).saturating_add(wants_goals),
+        allocation_paise: (rest_savings - skipped + reserve_needs + wants_set_aside).saturating_add(wants_goals).saturating_sub(kept).max(0),
         needs_goals_paise: needs_goals,
         wants_goals_paise: wants_goals,
-        plain_savings_paise: rest_savings - needs_goals,
+        plain_savings_paise: rest_savings - needs_goals - skipped,
+        skipped_paise: skipped,
+        kept_paise: kept,
         goals,
     };
     (budget, wants_listed)
@@ -1100,7 +1112,14 @@ impl CardBills {
 pub(super) fn dates_allowance(input: &PlanInput) -> Option<(i64, i64)> {
     let d = input.dates?;
     let yours = (d.budget - d.partner_covers).max(0);
-    Some((yours, yours + input.partner.spending()))
+    Some((yours, (yours + input.partner.spending() - dates_saving(input)).max(0)))
+}
+
+/// What goes each month into accounts kept for Dates (a trips RD): part of the Dates pot, so it
+/// is not there to spend on dates. It leaves the spending account as a fixed payment.
+pub fn dates_saving(input: &PlanInput) -> i64 {
+    let this_month = month_index(input.today);
+    input.commitments.iter().filter(|c| c.bucket == Bucket::Dates).map(|c| monthly_equivalent(c, this_month)).sum()
 }
 
 /// The spending allowance, split into Personal and Dates when you share Dates: actual spend when
@@ -1122,6 +1141,7 @@ fn spending_of(input: &PlanInput, period: &Period, budget: &Budget, wants_listed
         None => allowance,
     }
     .saturating_sub(budget.wants_goals_paise)
+    .saturating_add(budget.skipped_paise)
     .max(0);
     let dates = split.map(|(_, all)| {
         let spent = input.dates.map_or(0, |d| d.spent.max(0));
@@ -1465,7 +1485,7 @@ fn allocation_parts(b: &Budget) -> String {
     let fixed = [("savings", b.plain_savings_paise), ("yearly bills", b.reserve_needs_paise), ("wants set aside", b.wants_set_aside_paise)]
         .into_iter()
         .map(|(l, v)| (l.to_string(), v));
-    let goals = b.goals.iter().map(|g| (g.name.clone(), g.this_month_paise));
+    let goals = b.goals.iter().filter(|g| !g.keep).map(|g| (g.name.clone(), g.this_month_paise));
     let parts: Vec<String> = fixed.chain(goals).filter(|(_, v)| *v > 0).map(|(l, v)| format!("{l} {}", format_inr(v))).collect();
     if parts.is_empty() { "savings".into() } else { parts.join(" + ") }
 }
