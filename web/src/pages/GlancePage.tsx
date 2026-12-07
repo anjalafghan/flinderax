@@ -4,8 +4,6 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 
 import { Header } from "@/components/layout/Header";
-import { MagicCard } from "@/components/ui/magic-card";
-import { ScrollProgress } from "@/components/ui/scroll-progress";
 import { LockedIcon, SpendIcon } from "@/components/feature/bento-parts";
 import { cn } from "@/utils/cn";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -273,12 +271,7 @@ function Balance({
   icon: ReactNode;
 }) {
   return (
-    <MagicCard
-      className="rounded-2xl"
-      gradientColor="hsl(var(--tint) / 0.08)"
-      gradientFrom="hsl(var(--tint))"
-      gradientTo="hsl(var(--wheat))"
-    >
+    <div className="rounded-card border border-separator bg-card transition-colors duration-180 ease-state hover:border-foreground">
       <Link
         to="/accounts"
         viewTransition
@@ -291,7 +284,7 @@ function Balance({
         </span>
         {icon}
       </Link>
-    </MagicCard>
+    </div>
   );
 }
 
@@ -351,7 +344,6 @@ export default function GlancePage() {
 
   return (
     <div className="min-h-screen text-foreground">
-      <ScrollProgress className="h-0.5 bg-none bg-tint" />
       <Header />
       <PageMain className="page flex flex-col gap-10">
         <div>

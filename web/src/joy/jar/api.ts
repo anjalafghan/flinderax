@@ -23,6 +23,8 @@ export interface BudgetView {
   budget_raw: string;
   pct: number;
   over: boolean;
+  /** What is left of this month's budget ("₹15,370"); empty when none is set. */
+  left: string;
   carry_note: string;
 }
 

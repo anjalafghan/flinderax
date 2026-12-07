@@ -133,19 +133,20 @@ describe("AnalyticsPanel", () => {
 
   it("draws the twelve-month chart with a text summary for screen readers", () => {
     withData(fixture);
-    const chart = screen.getByRole("img", {
+    // A wide drawing and a phone one; CSS shows one at a time.
+    const [chart] = screen.getAllByRole("img", {
       name: "Money in and out, last 12 months",
     });
-    expect(chart.children).toHaveLength(12);
-    expect(chart.children[0]).toHaveAttribute(
-      "title",
-      "Dec 2025: in ₹90,000, out ₹55,000",
+    const titles = chart.querySelectorAll("title");
+    expect(titles).toHaveLength(12);
+    expect(titles[0].textContent).toBe(
+      "Dec 2025: in ₹90,000, spent ₹50,000, invested ₹5,000",
     );
   });
 
   it("shows the salary days, average, next expected date and the missing month", () => {
     withData(fixture);
-    const salary = screen.getByRole("region", { name: "Salary" });
+    const salary = screen.getByRole("region", { name: "Salary & regular patterns" });
     expect(salary).toHaveTextContent("Month-end (29th–1st)");
     expect(salary).toHaveTextContent("₹90,000");
     expect(salary).toHaveTextContent("29 Oct");
@@ -173,7 +174,7 @@ describe("AnalyticsPanel", () => {
 
   it("uses the server's pay window for the salary card", () => {
     withData(fixture);
-    expect(screen.getByRole("region", { name: "Salary" })).toHaveTextContent(
+    expect(screen.getByRole("region", { name: "Salary & regular patterns" })).toHaveTextContent(
       "Month-end (29th–1st)",
     );
   });
@@ -198,7 +199,7 @@ describe("AnalyticsPanel", () => {
       "₹5,000 across 40 payments (50%) isn't categorised yet.",
     );
     expect(
-      within(categories).getByRole("link", { name: "Categorise a few payees" }),
+      within(categories).getByRole("link", { name: "Categorise" }),
     ).toHaveAttribute("href", "/spending");
   });
 

@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { CalendarHeart, ClipboardCheck } from "lucide-react";
+import { CalendarHeart } from "lucide-react";
+import { pillClass } from "@/components/ui/panel";
+import { cn } from "@/utils/cn";
 import { toast } from "@/components/ui/toast";
 
 import { Button } from "@/components/ui/button";
-import { buttonClass } from "@/components/ui/button-class";
 import { Input } from "@/components/ui/input";
 import {
   rupees,
@@ -63,35 +64,29 @@ export function CheckInCard({ dueOnly = false }: { dueOnly?: boolean }) {
   return (
     <section
       aria-labelledby="checkin-card-title"
-      className="flex flex-col gap-3 glass rounded-2xl px-4 py-4 md:px-5 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-5 sm:gap-y-2"
+      className="flex flex-col gap-3 rounded-card border border-separator bg-card p-4 md:p-6 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-5 sm:gap-y-2"
     >
       <header className="flex min-w-0 flex-1 flex-wrap items-center gap-3">
-        <span
-          aria-hidden
-          className="inline-flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-[8px] bg-[hsl(var(--sys-teal))] text-white"
-        >
-          <ClipboardCheck className="h-[18px] w-[18px]" strokeWidth={2} />
-        </span>
-        <div className="flex min-w-0 flex-1 basis-40 flex-col gap-2">
+        <div className="flex min-w-0 flex-1 basis-40 flex-col gap-1">
           <h2
             id="checkin-card-title"
-            className="headline m-0"
+            className="m-0 text-card-title"
           >
             Quarterly check-in
           </h2>
-          <p className="m-0 text-sm text-muted-foreground">
+          <p className="m-0 text-body-sm text-muted-foreground">
             {statusLine(data)}
           </p>
         </div>
         <Link
           to="/checkin"
-          className={buttonClass({ size: "sm", className: "no-underline max-sm:w-full sm:ml-auto" })}
+          className={cn(pillClass, "max-sm:w-full sm:ml-auto")}
         >
           {data.status === "ok" ? "Open check-in" : "Start check-in"}
         </Link>
       </header>
 
-      <details open={!dueOnly} className="text-sm sm:basis-full sm:pl-[42px]">
+      <details open={!dueOnly} className="text-body-sm sm:basis-full">
         <summary className="min-h-10 cursor-pointer content-center text-muted-foreground">
           More check-in options
         </summary>

@@ -42,6 +42,7 @@ import { buzz, finish, pose, reduced, set, springs, to } from "./motion";
 import { NoteView, SlipView, type CardActions } from "./PickCard";
 import { PlanDialog } from "../components/PlanDialog";
 import Sentence from "./Sentence";
+import { setJarHead } from "@/components/layout/jarHead";
 import { magnitude, newShake, shakeStep } from "./shake";
 import { dragPose, MOST, swipeOutcome } from "./swipe";
 
@@ -235,6 +236,17 @@ export default function JarPage() {
       { duration: 220, easing: "cubic-bezier(.2,.8,.2,1)" },
     );
   }, [shownCount]);
+
+  // The chrome around the jar (title, sidebar count, whose turn) reads these while the jar is open.
+  useEffect(() => {
+    if (!data) return;
+    setJarHead({
+      couple: data.couple,
+      slips: data.count,
+      turn: data.turn_name ? (data.my_turn ? `Your turn, ${data.me_name}` : `${data.turn_name}'s turn`) : null,
+    });
+  }, [data]);
+  useEffect(() => () => setJarHead(null), []);
 
   const change = useCallback((patch: Partial<Filters>, slow = false) => {
     touched.current = true;
@@ -1084,12 +1096,16 @@ export default function JarPage() {
             ) : (
               <div className={`budget-line${v.budget.over ? " is-over" : ""}`}>
                 <p>
-                  <strong>{v.budget.spent}</strong> of {v.budget.budget} on
-                  dates this month
+                  <strong>{v.budget.spent}</strong> of{" "}
+                  <span className="budget-of">{v.budget.budget}</span> on dates
+                  this month
                   {v.budget.over && (
                     <span className="visually-hidden">, over budget</span>
                   )}
                 </p>
+                {v.budget.left && !v.budget.over && (
+                  <span className="budget-left">{v.budget.left} left</span>
+                )}
                 <span
                   className="budget-bar"
                   style={{ "--pct": v.budget.pct } as React.CSSProperties}

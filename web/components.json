@@ -17,8 +17,5 @@
     "lib": "@/utils",
     "hooks": "@/hooks"
   },
-  "iconLibrary": "lucide",
-  "registries": {
-    "@magicui": "https://magicui.design/r/{name}.json"
-  }
+  "iconLibrary": "lucide"
 }

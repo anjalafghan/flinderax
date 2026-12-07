@@ -18,15 +18,14 @@ import {
 
 import { cn } from "@/utils/cn";
 
-/** A Bento card's icon: a solid squircle in the area's colour. The card sizes and scales it. */
-function Squircle({ icon: Icon, color, className }: { icon: LucideIcon; color: string; className?: string }) {
+/**
+ * A Bento card's icon: the icon in a round, raised, hairline tile. Monochrome, as docs/design.md
+ * asks (colour only in data); `color` is kept so callers need not change. The card sizes it.
+ */
+function Squircle({ icon: Icon, className }: { icon: LucideIcon; color?: string; className?: string }) {
   return (
-    <span
-      aria-hidden
-      className={cn(className, "grid place-items-center rounded-[12px] text-white")}
-      style={{ background: color }}
-    >
-      <Icon className="h-6 w-6" strokeWidth={2} />
+    <span aria-hidden className={cn(className, "grid place-items-center rounded-pill border border-separator bg-raised text-foreground")}>
+      <Icon className="h-5 w-5" strokeWidth={1.9} />
     </span>
   );
 }

@@ -1,10 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { HeartHandshake } from "lucide-react";
 
 import api from "@/services/api";
 import { formatINR, toPaise } from "@/utils/money";
+import { Bar, pillClass } from "@/components/ui/panel";
+import { cn } from "@/utils/cn";
 
 interface Goal {
   goal_id: string;
@@ -25,7 +26,7 @@ interface Out {
 const KEY = ["couple-goals"] as const;
 
 /** Goals the two of you agreed on, that you both pay into. Hidden for someone who is not in a couple. */
-export function CoupleGoalsCard() {
+export function CoupleGoalsCard({ className }: { className?: string }) {
   const qc = useQueryClient();
   const { data } = useQuery({
     queryKey: KEY,
@@ -76,126 +77,94 @@ export function CoupleGoalsCard() {
     );
   };
 
+  const field =
+    "w-full rounded-input border border-separator bg-raised px-3 py-2 text-body-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-shade-3 md:px-3.5";
+
   return (
     <section
       aria-labelledby="our-goals-title"
-      className="rounded-2xl border border-rose/30 px-5 py-5 sm:px-8"
-      style={{
-        background:
-          "hsl(var(--card))",
-      }}
+      className={cn("flex flex-col justify-between gap-3 rounded-card border border-separator bg-card p-4 md:gap-4 md:p-6", className)}
     >
-      <h2
-        id="our-goals-title"
-        className="m-0 mb-4 flex items-center gap-2.5 title-2"
-      >
-        <span
-          aria-hidden
-          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-rose text-background"
-        >
-          <HeartHandshake className="h-5 w-5" strokeWidth={1.8} />
-        </span>
-        Our goals
-      </h2>
-      <ul className="m-0 grid list-none gap-4 p-0">
-        {data.goals.map((g) => (
-          <li key={g.goal_id} className="grid gap-1 text-sm">
-            <div className="flex items-baseline justify-between gap-3">
-              <strong>{g.name}</strong>
-              <span className="pill pill-rose">{g.percent}%</span>
-            </div>
-            <progress
-              value={g.percent}
-              max={100}
-              aria-label={`${g.name} progress`}
-              // A rose-to-berry bar for money the two of you put in together.
-              className="h-2.5 w-full appearance-none overflow-hidden rounded-full bg-rose/15 [&::-moz-progress-bar]:rounded-full [&::-moz-progress-bar]: [&::-webkit-progress-bar]:bg-transparent [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:"
-            />
-            <span className="text-muted-foreground">
-              {formatINR(g.saved_paise)} of {formatINR(g.target_paise)}
-              {g.monthly_needed_paise
-                ? ` · ${formatINR(g.monthly_needed_paise)} a month to get there`
-                : ""}
-            </span>
-            <span className="text-muted-foreground">
-              {g.shares
-                .map((s) => `${s.name} ${formatINR(s.paise)}`)
-                .join(" · ")}
-            </span>
-            <Link
-              to={`/wedding/${g.goal_id}`}
-              className="inline-flex min-h-11 items-center self-start text-sm font-semibold text-[hsl(var(--foreground))] dark:text-rose"
-            >
-              Plan the budget
-            </Link>
-            <span className="flex items-center gap-2">
-              <input
-                aria-label={`Add to ${g.name}`}
-                inputMode="decimal"
-                placeholder="₹"
-                className="min-h-11 w-28 rounded-xl border border-rose/30 bg-background px-3 py-1 text-base focus-visible:border-rose md:text-sm"
-                value={amounts[g.goal_id] ?? ""}
-                onChange={(e) =>
-                  setAmounts((a) => ({ ...a, [g.goal_id]: e.target.value }))
-                }
-              />
-              <button
-                type="button"
-                className="inline-flex min-h-11 items-center rounded-full bg-rose px-4 text-sm font-semibold text-background transition-transform hover:-translate-y-px disabled:opacity-50"
-                disabled={add.isPending}
-                onClick={() => put(g)}
-              >
-                Put in
-              </button>
-            </span>
-          </li>
-        ))}
-      </ul>
-      <details className="mt-3">
-        <summary className="inline-flex min-h-11 cursor-pointer items-center text-sm font-medium text-[hsl(var(--foreground))] dark:text-rose">
+      {data.goals.length > 0 && (
+        <ul className="m-0 flex list-none flex-col divide-y divide-separator p-0">
+          {data.goals.map((g) => (
+            <li key={g.goal_id} className="flex flex-col gap-1.5 py-3 first:pt-0">
+              <div className="flex items-baseline justify-between gap-3">
+                <span className="text-label-md text-foreground">{g.name}</span>
+                <span className="font-mono text-label-sm tabular-nums text-muted-foreground">{g.percent}%</span>
+              </div>
+              <Bar pct={g.percent} accent="red" />
+              <span className="text-body-sm text-muted-foreground">
+                {formatINR(g.saved_paise)} of {formatINR(g.target_paise)}
+                {g.monthly_needed_paise ? ` · ${formatINR(g.monthly_needed_paise)} a month to get there` : ""}
+              </span>
+              <span className="text-body-sm text-muted-foreground">
+                {g.shares.map((s) => `${s.name} ${formatINR(s.paise)}`).join(" · ")}
+              </span>
+              <span className="flex flex-wrap items-center gap-2 pt-1">
+                <input
+                  aria-label={`Add to ${g.name}`}
+                  inputMode="decimal"
+                  placeholder="₹"
+                  className={cn(field, "w-28 font-mono")}
+                  value={amounts[g.goal_id] ?? ""}
+                  onChange={(e) => setAmounts((a) => ({ ...a, [g.goal_id]: e.target.value }))}
+                />
+                <button type="button" className={pillClass} disabled={add.isPending} onClick={() => put(g)}>
+                  Put in
+                </button>
+                <Link to={`/wedding/${g.goal_id}`} viewTransition className="text-label-sm text-foreground hover:underline">
+                  Plan the budget
+                </Link>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div>
+        <p className="m-0 text-label-sm uppercase tracking-wider text-muted-foreground">Our goals</p>
+        <h2 id="our-goals-title" className="m-0 mt-0.5 text-section-title text-foreground md:mt-1">
           Start a goal together
-        </summary>
-        <div className="mt-2 grid gap-2 text-sm">
-          <label className="flex flex-col gap-1 sm:block">
-            What are you saving for?
-            <input
-              className="min-h-11 rounded-xl border border-border bg-background px-3 py-1 text-base md:text-sm sm:ml-2 sm:min-h-0 sm:rounded sm:px-2"
-              value={form.name}
-              onChange={(e) => setForm({ ...form, name: e.target.value })}
-            />
-          </label>
-          <label className="flex flex-col gap-1 sm:block">
-            How much (₹)?
-            <input
-              className="min-h-11 rounded-xl border border-border bg-background px-3 py-1 text-base md:text-sm sm:ml-2 sm:min-h-0 sm:w-32 sm:rounded sm:px-2"
-              inputMode="decimal"
-              value={form.amount}
-              onChange={(e) => setForm({ ...form, amount: e.target.value })}
-            />
-          </label>
-          <label className="flex flex-col gap-1 sm:block">
-            By when (optional)
-            <input
-              type="date"
-              className="min-h-11 rounded-xl border border-border bg-background px-3 py-1 text-base md:text-sm sm:ml-2 sm:min-h-0 sm:rounded sm:px-2"
-              value={form.date}
-              onChange={(e) => setForm({ ...form, date: e.target.value })}
-            />
-          </label>
-          <div>
-            <button
-              type="button"
-              className="inline-flex min-h-11 items-center rounded-full bg-rose px-4 text-sm font-semibold text-background transition-transform hover:-translate-y-px disabled:opacity-50"
-              disabled={start.isPending}
-              onClick={begin}
-            >
-              Start this goal
-            </button>
-          </div>
+        </h2>
+      </div>
+      <form
+        className="flex flex-col gap-2.5 md:gap-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          begin();
+        }}
+      >
+        <input
+          aria-label="What are you saving for?"
+          placeholder="What are you saving for?"
+          className={field}
+          value={form.name}
+          onChange={(e) => setForm({ ...form, name: e.target.value })}
+        />
+        <div className="grid grid-cols-2 gap-2.5 md:gap-3">
+          <input
+            aria-label="How much (₹)?"
+            placeholder="How much (₹)?"
+            inputMode="decimal"
+            className={cn(field, "font-mono")}
+            value={form.amount}
+            onChange={(e) => setForm({ ...form, amount: e.target.value })}
+          />
+          <input
+            aria-label="By when (optional)"
+            placeholder="By when (optional)"
+            type="date"
+            className={field}
+            value={form.date}
+            onChange={(e) => setForm({ ...form, date: e.target.value })}
+          />
         </div>
-      </details>
+        <button type="submit" className={cn(pillClass, "mt-1 self-start px-4")} disabled={start.isPending}>
+          Start this goal
+        </button>
+      </form>
       {error && (
-        <p role="alert" className="mt-2 text-sm text-destructive">
+        <p role="alert" className="m-0 text-body-sm text-destructive">
           {error}
         </p>
       )}

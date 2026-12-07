@@ -7,8 +7,6 @@ import {
   type KeyboardEvent,
 } from "react";
 import { RollingNumber } from "@/components/ui/rolling";
-import { Milestone } from "@/components/feature/Milestone";
-import { keptMilestone } from "@/utils/celebrate";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Go } from "../api";
@@ -190,7 +188,6 @@ export default function KeptPage() {
     <KeptContext.Provider value={ctx}>
       <div className={`k-page k-js${dealt ? " m-reveal" : ""}`}>
         <Defs />
-        <Milestone id={keptMilestone(v.kept)} reached={v.kept > 0} />
 
         <header className="k-head">
           <p className="k-eyebrow">The keepsake box</p>

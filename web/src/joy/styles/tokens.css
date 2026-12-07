@@ -2,6 +2,11 @@
 /* joy — shared foundation: fonts, tokens, reset, nav, buttons.
    Page-specific styles live in their own files. See DESIGN.md. */
 
+/* Dates' own faces (docs/design.md): Chewy for the jar and headings, Sniglet for slips and buttons. */
+@font-face { font-family: "Chewy"; font-style: normal; font-weight: 400; font-display: swap; src: url("../fonts/chewy-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "Sniglet"; font-style: normal; font-weight: 400; font-display: swap; src: url("../fonts/sniglet-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "Sniglet"; font-style: normal; font-weight: 800; font-display: swap; src: url("../fonts/sniglet-latin-800-normal.woff2") format("woff2"); }
+
 @keyframes name-shine {
   0% {
     background-position: 120% 0;
@@ -33,12 +38,13 @@
     --ink: hsl(var(--foreground));
     --ink-soft: hsl(var(--muted-foreground));
     --rule: hsl(var(--separator));
-    --stamp: hsl(var(--tint));
-    --stamp-2: hsl(var(--tint));
-    --stamp-ink: hsl(var(--primary-foreground));
-    --stamp-tint: hsl(var(--fill));
-    --stamp-gradient: linear-gradient(hsl(var(--tint)), hsl(var(--tint)));
-    --party-gradient: linear-gradient(hsl(var(--tint)), hsl(var(--tint)));
+    /* Blush is Dates' one colour: the draw button, the stamp, the turn. */
+    --stamp: hsl(var(--blush));
+    --stamp-2: hsl(var(--blush));
+    --stamp-ink: hsl(var(--on-blush, 0 0% 4%));
+    --stamp-tint: hsl(var(--blush) / 0.18);
+    --stamp-gradient: linear-gradient(hsl(var(--blush)), hsl(var(--blush)));
+    --party-gradient: linear-gradient(hsl(var(--blush)), hsl(var(--blush)));
     --glow: transparent;
     /* category tints, softened toward the oat paper so they sit quietly on it */
     --tint-home: color-mix(in srgb, #f6e2b8 70%, hsl(var(--background)));
@@ -48,11 +54,10 @@
     --tint-travel: color-mix(in srgb, #cbdcec 70%, hsl(var(--background)));
     --shadow-slip: none;
 
-    /* The system faces, as in the rest of the app. */
-    --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, system-ui, sans-serif;
-    --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, system-ui, sans-serif;
-    /* One type system: the handwritten accent is the app's own display face, in italics. */
-    --font-hand: var(--font-display);
+    /* Dates is the one playful place: Chewy for display, Sniglet for the hand, the app's body face for UI. */
+    --font-display: "Chewy", "Sniglet", system-ui, sans-serif;
+    --font-ui: "Instrument Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, system-ui, sans-serif;
+    --font-hand: "Sniglet", "Instrument Sans", system-ui, sans-serif;
 
     --step--1: .875rem;
     --step-0: 1rem;

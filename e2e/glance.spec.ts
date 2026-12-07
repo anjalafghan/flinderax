@@ -17,7 +17,7 @@ test("life at a glance shows the road ahead from the life plan", async ({
 
   // Reached from the Life tab and from Today.
   await page.goto("/");
-  await page.getByRole("link", { name: /Life at a glance/ }).click();
+  await page.getByRole("link", { name: /Open the road ahead/ }).click();
   await expect(page).toHaveURL(/\/glance$/);
   await expect(
     page.getByRole("link", { name: "At a glance" }).first(),

@@ -12,6 +12,10 @@ A private life-planning app for one household: money (Flinderax) plus the date j
 - `web/src/`: SPA. Dates lives in `web/src/joy/`.
 - `mcp/`: the MCP connector (TypeScript, Bun, its own `bun.lock`). It ships inside the Joy image: `src/mcp_proxy.rs` starts it as a loopback child on the first `/mcp` request (when `JOY_MCP_ENTRY` is set), forwards `/mcp` to it, and stops it after 10 idle minutes. It only calls Joy's own API with the caller's scoped token.
 
+## Design
+
+The look is the approved 7 Dec 2026 mockups ("Technical Grotesque"), written down in `docs/design.md`: monochrome bordered bento cards, the current place as an inverted pill, outlined pill buttons, Red Hat Display headings, Instrument Sans body, IBM Plex Sans figures, Geist Mono amounts, colour only in data; the Date Jar adds Chewy, Sniglet and blush. Tokens and the type scale live in `web/src/index.css`; use the Tailwind names (`card`, `raised`, `separator`, `accent-red`, `text-section-title`...), never hex. Building blocks are in `web/src/components/ui/panel.tsx`. Motion is plain CSS (180ms `ease-state` for state changes, `.surface-enter` for things that appear); there is no animation library, so no Magic UI and no `motion`. Behaviour comes from the shadcn/ui primitives in `components/ui`. Fonts are self-hosted (the CSP allows no font or image host). Read the design doc before restyling a page.
+
 ## Rules that must keep holding
 
 - Money is integer paise everywhere, Dates included. Rupees typed into a form become paise only through `validate::paise_from_text`; form fields are filled with `validate::plain_rupees`; `Ctx::money` formats for display. Never add float money.

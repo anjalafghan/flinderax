@@ -20,7 +20,6 @@ import { formatDay } from "@/utils/dates";
 import { cn } from "@/utils/cn";
 import { hue, ink, type Hue } from "@/components/feature/life/hue";
 import { Meter } from "@/components/feature/glance/parts";
-import { Milestone } from "@/components/feature/Milestone";
 
 /** Each habit in turn gets a colour, so the bars are easy to tell apart. */
 const HABIT_HUES: Hue[] = ["sun", "mint", "grape", "sky", "coral"];
@@ -127,15 +126,6 @@ function WeekForm({ habits, week, saving, onSave }: FormProps) {
     week.entries.find((e) => e.habit_id === habit.id)?.days_hit ??
     0;
   const feelValue = feel === undefined ? week.feel : feel;
-  // A saved week with every food goal met is a milestone (Today's strip uses the same key).
-  const allHit =
-    habits.length > 0 &&
-    habits.every(
-      (h) =>
-        h.target_days > 0 &&
-        (week.entries.find((e) => e.habit_id === h.id)?.days_hit ?? 0) >=
-          h.target_days,
-    );
 
   const submit = () => {
     onSave({
@@ -148,7 +138,6 @@ function WeekForm({ habits, week, saving, onSave }: FormProps) {
 
   return (
     <div className="flex flex-col gap-5">
-      <Milestone id={`diet:${week.week_start}`} reached={allHit} />
       <div className="grid gap-3 sm:grid-cols-2">
         {habits.map((h, i) => (
           <Stepper

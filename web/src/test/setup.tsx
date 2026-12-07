@@ -7,11 +7,6 @@ GlobalRegistrator.register({ url: "http://localhost/" });
 const matchers = await import("@testing-library/jest-dom/matchers");
 expect.extend(matchers as never);
 
-// Magic UI's motion animations finish at once in tests: happy-dom's Web Animations reject when
-// cancelled, and nothing under test depends on an animation's middle.
-const { MotionGlobalConfig } = await import("motion/react");
-MotionGlobalConfig.skipAnimations = true;
-
 const { cleanup } = await import("@testing-library/react");
 afterEach(() => cleanup());
 

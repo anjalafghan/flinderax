@@ -1,0 +1,398 @@
+/* The 7 Dec 2026 look for Dates (docs/design.md), loaded last so it wins over the older paper styles.
+   Dates stays the playful place: Chewy and Sniglet, blush for the draw. Its chrome now matches the app:
+   bordered cards with an 18px radius, outlined pill buttons, no tape, no tilt, no green in the jar. */
+.joy {
+  .btn {
+    font: 800 15px/1 var(--font-hand);
+    letter-spacing: 0;
+    color: hsl(var(--foreground));
+    background: hsl(var(--card));
+    border: 1px solid hsl(var(--separator));
+  }
+  .btn:hover {
+    border-color: hsl(var(--foreground));
+  }
+  .btn-stamp,
+  .btn-stamp:hover {
+    background: hsl(var(--blush));
+    border-color: transparent;
+    color: hsl(0 0% 4%);
+  }
+  .btn-quiet {
+    border-color: transparent;
+    background: transparent;
+  }
+
+  /* Notes from the shelf: plain bordered cards in one column beside the jar. */
+  .shelf-notes {
+    gap: 12px;
+    margin-top: 24px;
+    padding-top: 0;
+    border-top: 0;
+  }
+  .shelf-notes .keepsake,
+  .shelf-notes .keepsake + .keepsake {
+    width: 100%;
+    padding: 18px 20px;
+    gap: 4px;
+    background: hsl(var(--card));
+    border: 1px solid hsl(var(--separator));
+    border-radius: 18px;
+    transform: none;
+    transition: border-color var(--t-small) var(--ease-out);
+  }
+  .shelf-notes .keepsake::before,
+  .shelf-notes .keepsake::after {
+    display: none;
+  }
+  .shelf-notes .keepsake:hover {
+    transform: none;
+    border-color: hsl(var(--foreground));
+  }
+  .shelf-notes .keepsake-k {
+    font: 600 12px/16px var(--font-ui);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: hsl(var(--muted-foreground));
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .shelf-notes .keepsake-k::before {
+    content: "";
+    width: 6px;
+    height: 6px;
+    border-radius: 99px;
+    background: hsl(var(--blush));
+  }
+  .shelf-notes .keepsake-t {
+    font: 400 22px/1.15 var(--font-display);
+    text-decoration: none;
+  }
+  .shelf-notes .keepsake-d {
+    font: 400 13px/18px var(--font-ui);
+    color: hsl(var(--muted-foreground));
+  }
+  .shelf-notes .budget-line {
+    padding: 18px 20px;
+    gap: 10px;
+    background: hsl(var(--card));
+    border: 1px solid hsl(var(--separator));
+    border-radius: 18px;
+    font: 400 13px/18px var(--font-ui);
+  }
+  .shelf-notes .budget-line strong {
+    font: 400 22px/1 var(--font-display);
+    letter-spacing: 0.01em;
+  }
+
+  /* The month's dates budget: blush on the raised track, red only when over. */
+  .budget-bar {
+    height: 6px;
+    background: hsl(var(--raised));
+  }
+  .budget-bar::after {
+    background: hsl(var(--blush));
+  }
+  .budget-line.is-over .budget-bar::after {
+    background: hsl(var(--accent-red));
+  }
+  .budget-line.is-over strong {
+    color: hsl(var(--accent-red));
+  }
+
+  /* The empty jar's note, and the next plan: bordered cards too. */
+  .jar-page .empty-note,
+  .jar-page .next-plan {
+    background: hsl(var(--card));
+    border: 1px solid hsl(var(--separator));
+    border-radius: 18px;
+    box-shadow: none;
+    transform: none;
+  }
+  .jar-page .empty-note::before {
+    display: none;
+  }
+
+  /* Whose turn it is, and anything that used the old brand ink, reads in the text colour. */
+  .shelf-notes .keepsake-k,
+  .turn.is-mine {
+    color: hsl(var(--muted-foreground));
+  }
+  .turn.is-mine {
+    color: hsl(var(--foreground));
+  }
+}
+/* The jar page, as the Date Jar mockup draws it (docs/design.md, "Date Jar"). */
+.joy {
+  /* Make it fit tonight: a bordered card, a Sniglet title, the summary under it, a round + on the right. */
+  .jar-preferences {
+    margin: 0;
+    padding: 0;
+    background: hsl(var(--card));
+    border: 1px solid hsl(var(--separator));
+    border-radius: 18px;
+  }
+  .jar-preferences > summary {
+    min-height: 0;
+    padding: 20px;
+  }
+  .jar-preferences-copy strong {
+    font: 400 18px/24px var(--font-hand);
+    color: hsl(var(--foreground));
+  }
+  .jar-preferences-copy > span {
+    font: 400 13px/18px var(--font-ui);
+    color: hsl(var(--muted-foreground));
+  }
+  .jar-preferences-action {
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+  }
+  .jar-preferences-count {
+    font: 600 12px/16px "Geist Mono", ui-monospace, monospace;
+    color: hsl(var(--blush));
+  }
+  .jar-preferences-plus {
+    display: inline-flex;
+    width: 32px;
+    height: 32px;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid hsl(var(--separator));
+    border-radius: 9999px;
+    background: hsl(var(--raised));
+    color: hsl(var(--foreground));
+    font: 400 16px/1 var(--font-ui);
+    transition: transform 180ms cubic-bezier(0.2, 0, 0, 1);
+  }
+  .jar-preferences[open] .jar-preferences-plus {
+    transform: rotate(45deg);
+  }
+  .jar-preferences[open] {
+    padding-bottom: 16px;
+  }
+  .jar-preferences[open] > summary {
+    margin: 0 20px 12px;
+    padding: 20px 0 12px;
+    border-bottom: 1px solid hsl(var(--separator));
+  }
+  .jar-preferences .sentence {
+    padding: 0 20px;
+  }
+
+  /* The draw row: blush Draw a slip in Chewy with its heart, and an outlined "something new". */
+  .draw-row {
+    gap: 16px;
+    margin-top: 24px;
+  }
+  .btn-draw,
+  .jar-page .btn-draw {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 0;
+    padding: 14px 28px;
+    border-radius: 9999px;
+    font: 400 20px/1 var(--font-display);
+    letter-spacing: 0.02em;
+    animation: none;
+    box-shadow: 0 1px 2px hsl(0 0% 0% / 0.2);
+    transition: opacity 180ms cubic-bezier(0.2, 0, 0, 1);
+  }
+  .jar-page .btn-draw:not([disabled]) {
+    animation: none;
+  }
+  .btn-draw:hover {
+    opacity: 0.95;
+  }
+  .draw-heart {
+    width: 20px;
+    height: 20px;
+    fill: hsl(var(--accent-red));
+  }
+  .shake-opt {
+    min-height: 0;
+    padding: 12px 20px;
+    border: 1px solid hsl(var(--foreground));
+    border-radius: 9999px;
+    background: hsl(var(--card));
+    color: hsl(var(--foreground));
+    font: 400 14px/20px var(--font-hand);
+    transition: background-color 180ms cubic-bezier(0.2, 0, 0, 1);
+  }
+  .shake-opt:hover {
+    background: hsl(var(--raised));
+  }
+  .shake-opt[aria-pressed="true"] {
+    border-color: hsl(var(--blush));
+    background: hsl(var(--blush) / 0.14);
+  }
+  /* "Can't agree?" sits in the top bar from lg up. */
+  @media (min-width: 1024px) {
+    .middle-link {
+      display: none;
+    }
+  }
+
+  /* Whose turn: a blush arrow and a Sniglet line, level, no tilt. */
+  .turn {
+    align-items: center;
+    gap: 10px;
+    margin: 20px 0 0;
+    max-width: none;
+    font: 400 16px/24px var(--font-hand);
+    color: hsl(var(--muted-foreground));
+    transform: none;
+  }
+  .turn.is-mine {
+    color: hsl(var(--foreground));
+  }
+  .turn-arrow {
+    width: 22px;
+    height: 16px;
+    margin: 0;
+  }
+  .turn .turn-arrow,
+  .turn.is-mine .turn-arrow {
+    stroke: hsl(var(--blush));
+  }
+
+  /* The keepsake card: a blush Sniglet line, a Chewy title, a muted line; blush border on hover. */
+  .shelf-notes {
+    gap: 24px;
+  }
+  .shelf-notes .keepsake,
+  .shelf-notes .keepsake + .keepsake {
+    padding: 20px;
+    gap: 6px;
+  }
+  .shelf-notes .keepsake:hover {
+    border-color: hsl(var(--blush) / 0.5);
+  }
+  .shelf-notes .keepsake-k,
+  .shelf-notes .keepsake + .keepsake .keepsake-k {
+    font: 400 13px/18px var(--font-hand);
+    letter-spacing: 0;
+    text-transform: none;
+    color: hsl(var(--blush));
+  }
+  .shelf-notes .keepsake-k::before {
+    display: none;
+  }
+  .shelf-notes .keepsake-t {
+    font: 400 24px/32px var(--font-display);
+    letter-spacing: 0.02em;
+    color: hsl(var(--foreground));
+  }
+
+  /* The month's dates budget: "₹630 of ₹16,000 on dates this month", the blush amount left, a red bar. */
+  .shelf-notes .budget-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px 12px;
+    padding: 16px;
+    color: hsl(var(--muted-foreground));
+  }
+  .shelf-notes .budget-line strong {
+    font: 600 13px/18px "Geist Mono", ui-monospace, monospace;
+    letter-spacing: 0;
+    color: hsl(var(--foreground));
+  }
+  .budget-of,
+  .budget-left {
+    font-family: "Geist Mono", ui-monospace, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+  .budget-left {
+    font-size: 12px;
+    line-height: 16px;
+    color: hsl(var(--blush));
+  }
+  .shelf-notes .budget-bar {
+    flex-basis: 100%;
+    height: 8px;
+  }
+  .shelf-notes .budget-bar::after {
+    background: hsl(var(--accent-red));
+  }
+
+  /* The count tag hangs off the jar: a dark card with the count in Chewy and "slips" in blush. */
+  .tag {
+    background: hsl(var(--card));
+    border: 1px solid hsl(var(--separator));
+    box-shadow: none;
+  }
+  .tag-n {
+    background: none;
+    -webkit-text-fill-color: currentColor;
+    color: hsl(var(--foreground));
+    font-family: var(--font-display);
+  }
+  .tag-unit {
+    color: hsl(var(--blush));
+    font-family: var(--font-hand);
+  }
+}
+
+/* The jar itself, as the mockup draws it: clear glass on a hairline, a zinc lid, a dark label with a
+   blush edge, pastel slips (blush, lavender, peach, sky, butter; never green), and no lantern glow. */
+.joy .jar {
+  --glass-fill: hsl(var(--foreground) / 0.05);
+  --glass-base: hsl(var(--foreground) / 0.03);
+  --glass-edge: hsl(var(--foreground) / 0.3);
+  --glass-hl: hsl(var(--foreground) / 0.16);
+  --lid: hsl(var(--raised));
+  --lid-ridge: hsl(var(--foreground) / 0.3);
+  --tape: hsl(var(--card));
+  --glow: transparent;
+  --shelf: hsl(0 0% 0% / 0.45);
+  --jar-home: #fde68a;
+  --jar-apart: #e9d5ff;
+  --jar-local: #fda4af;
+  --jar-day_trip: #fdba74;
+  --jar-travel: #93c5fd;
+
+  &::before,
+  .lantern,
+  .fireflies {
+    display: none;
+  }
+  .glass-edge {
+    stroke-width: 2;
+  }
+  .j-lid-body,
+  .lid-body {
+    fill: var(--lid);
+    stroke: var(--glass-edge);
+    stroke-width: 1.5;
+  }
+  .j-lid-ridges,
+  .lid-ridges {
+    stroke: var(--lid-ridge);
+  }
+  .tape {
+    stroke: hsl(var(--blush) / 0.45);
+    stroke-width: 1.2;
+  }
+  .label-text {
+    font: 400 19px var(--font-display);
+    letter-spacing: 0.02em;
+    fill: hsl(var(--foreground));
+  }
+}
+
+@keyframes draw-breathe {
+  0%,
+  100% {
+    box-shadow: 0 6px 18px -8px hsl(var(--blush) / 0.7);
+  }
+  50% {
+    box-shadow:
+      0 10px 30px -6px hsl(var(--blush) / 0.85),
+      0 0 0 6px hsl(var(--blush) / 0.16);
+  }
+}

@@ -41,12 +41,12 @@ function App() {
   const { isAuthenticated } = useAuth()
   useOutbox(isAuthenticated)
   const { pathname } = useLocation()
-  // Below lg the tab bar floats at the bottom, so pages leave room for it; from lg the sidebar takes the left edge.
+  // Below lg the tab bar sits at the bottom, so pages leave room for it; from lg the sidebar takes the left edge.
   const showTabs = isAuthenticated && pathname !== '/auth'
 
   return (
     <SectionTheme>
-      <div className={showTabs ? 'relative isolate pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-0 lg:pl-64' : undefined}>
+      <div className={showTabs ? 'relative isolate pb-[calc(4.75rem+env(safe-area-inset-bottom))] lg:pb-0 lg:pl-60' : undefined}>
       <Suspense fallback={<PageSkeleton />}>
         <Routes>
           <Route

@@ -89,5 +89,6 @@ test("mark today as the day we met, straight from the jar", async ({
   await expect(page.getByLabel("What happened?")).toHaveValue("The day we met");
   await page.getByRole("button", { name: "Keep this day" }).click();
 
-  await expect(page.getByText("The day we met").first()).toBeVisible();
+  // The kept card, not the preset button of the same name that stays in the (closed) form.
+  await expect(page.getByRole("heading", { name: "The day we met" })).toBeVisible();
 });

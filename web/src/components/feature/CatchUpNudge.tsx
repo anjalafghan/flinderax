@@ -1,8 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
-import { Sun } from "lucide-react";
 
-import { Button } from "@/components/ui/button";
+import { pillClass } from "@/components/ui/panel";
 import { toast } from "@/components/ui/toast";
 import { useAddTouch } from "@/components/feature/people/mutations";
 import { getPeople, peopleKey } from "@/services/people";
@@ -33,20 +32,20 @@ export function CatchUpNudge() {
   return (
     <aside
       aria-label={`Catch up with ${person.name}`}
-      className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-[hsl(var(--wheat)/0.14)] px-4 py-3"
+      className="flex flex-wrap items-center justify-between gap-3 rounded-card border border-separator bg-card p-4 md:px-6"
     >
       <span className="flex min-w-0 items-center gap-3">
-        <Sun className="h-5 w-5 shrink-0 text-wheat" strokeWidth={1.9} aria-hidden />
+        <span aria-hidden className="h-1.5 w-1.5 shrink-0 rounded-pill bg-accent-emerald" />
         <span className="flex min-w-0 flex-col">
-          <Link to={`/people/${person.id}`} className="text-[15px] font-semibold text-foreground no-underline hover:underline">
+          <Link to={`/people/${person.id}`} className="text-label-md text-foreground no-underline hover:underline">
             {line}
           </Link>
-          <span className="text-[13px] text-muted-foreground">Time to catch up?</span>
+          <span className="text-body-sm text-muted-foreground">Time to catch up?</span>
         </span>
       </span>
-      <Button
-        size="sm"
-        variant="secondary"
+      <button
+        type="button"
+        className={pillClass}
         disabled={addTouch.isPending}
         onClick={() =>
           addTouch.mutate(
@@ -62,7 +61,7 @@ export function CatchUpNudge() {
         }
       >
         Called today
-      </Button>
+      </button>
     </aside>
   );
 }

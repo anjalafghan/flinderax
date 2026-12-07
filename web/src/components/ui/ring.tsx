@@ -1,23 +1,26 @@
-import { useEffect, useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 
-import { AnimatedCircularProgressBar } from "@/components/ui/animated-circular-progress-bar";
 import { cn } from "@/utils/cn";
 
+const R = 50;
+const C = 2 * Math.PI * R;
+
 /**
- * A progress ring: Magic UI's Animated Circular Progress Bar, as shipped. It starts empty and fills
- * to `value` (0 to 100) once on arrival, then glides on every change. What sits in the middle is
- * ours (`children`) instead of the bare percentage; `label` names the drawing for screen readers.
+ * A progress ring as the design system draws it (docs/design.md): a 10-wide track on a 120 box, the
+ * arc in one accent with round ends. `value` is 0 to 100. What sits in the middle is `children`;
+ * `label` names the drawing for screen readers.
  */
 export function Ring({
   value,
-  size = 56,
-  color = "hsl(var(--tint))",
-  track = "hsl(var(--fill))",
+  size,
+  color = "hsl(var(--foreground))",
+  track = "hsl(var(--separator))",
   label,
   children,
   className,
 }: {
   value: number;
+  /** Pixels; leave it out to size the ring with `className` (h-24 w-24 md:h-36...). */
   size?: number;
   color?: string;
   track?: string;
@@ -25,25 +28,30 @@ export function Ring({
   children?: ReactNode;
   className?: string;
 }) {
-  const [shown, setShown] = useState(0);
-  useEffect(() => {
-    const id = requestAnimationFrame(() => setShown(Math.max(0, Math.min(100, value))));
-    return () => cancelAnimationFrame(id);
-  }, [value]);
-
+  const pct = Math.max(0, Math.min(100, value));
   return (
     <div
       role={label ? "img" : undefined}
       aria-label={label}
       className={cn("relative shrink-0 text-[13px] font-semibold", className)}
-      style={{ width: size, height: size }}
+      style={size ? { width: size, height: size } : undefined}
     >
-      <AnimatedCircularProgressBar
-        value={shown}
-        gaugePrimaryColor={color}
-        gaugeSecondaryColor={track}
-        className="size-full [&>span]:hidden"
-      />
+      <svg viewBox="0 0 120 120" className="h-full w-full -rotate-90" aria-hidden>
+        <circle cx="60" cy="60" r={R} fill="none" stroke={track} strokeWidth="10" />
+        {pct > 0 && (
+          <circle
+            cx="60"
+            cy="60"
+            r={R}
+            fill="none"
+            stroke={color}
+            strokeWidth="10"
+            strokeLinecap="round"
+            strokeDasharray={`${(pct / 100) * C} ${C}`}
+            className="transition-[stroke-dasharray] duration-180 ease-state"
+          />
+        )}
+      </svg>
       {children && (
         <span aria-hidden={label ? true : undefined} className="absolute inset-0 grid place-items-center">
           {children}

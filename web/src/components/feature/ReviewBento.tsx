@@ -1,7 +1,7 @@
-import { CalendarCheck, CalendarDays, CalendarRange, type LucideIcon } from "lucide-react";
-import { useLocation } from "react-router-dom";
+import type { ReactNode } from "react";
+import { ArrowRight, CalendarCheck, CalendarDays, CalendarRange, type LucideIcon } from "lucide-react";
+import { Link, useLocation } from "react-router-dom";
 
-import { BentoCard, BentoGrid } from "@/components/ui/bento-grid";
 import { Ring } from "@/components/ui/ring";
 import { Art } from "@/components/feature/bento-parts";
 import { useCheckinStatus } from "@/services/checkin";
@@ -10,22 +10,63 @@ import { useRewardFund } from "@/services/rewards";
 import { cn } from "@/utils/cn";
 import { formatDay } from "@/utils/dates";
 
-/** Bento cards sit on the app's own card colour, not Magic UI's page background. */
-const CARD = "bg-card dark:bg-card";
+const CARD = "";
 
-function Squircle({ icon: Icon, color, className }: { icon: LucideIcon; color: string; className?: string }) {
+/** One review: a bordered card with its icon, how it stands, a line, and the way in. */
+function BentoCard({
+  className,
+  Icon,
+  name,
+  description,
+  href,
+  cta,
+  background,
+}: {
+  className?: string;
+  Icon: (p: { className?: string }) => ReactNode;
+  name: string;
+  description: string;
+  href: string;
+  cta: string;
+  background: ReactNode;
+}) {
   return (
-    <span aria-hidden className={cn(className, "grid place-items-center rounded-[12px] text-white")} style={{ background: color }}>
-      <Icon className="h-6 w-6" strokeWidth={2} />
+    <Link
+      to={href}
+      viewTransition
+      className={cn(
+        "relative flex flex-col justify-between gap-3 overflow-hidden rounded-card border border-separator bg-card p-5 text-foreground no-underline transition-colors duration-180 ease-state hover:border-foreground",
+        className,
+      )}
+    >
+      {background}
+      <Icon className="h-10 w-10" />
+      <span className="flex flex-col gap-1">
+        <h3 className="m-0 text-card-title">{name}</h3>
+        <span className="text-body-sm text-muted-foreground">{description}</span>
+        <span className="mt-1 inline-flex items-center gap-1 text-label-sm">
+          {cta}
+          <ArrowRight className="h-3.5 w-3.5" aria-hidden />
+        </span>
+      </span>
+    </Link>
+  );
+}
+
+/** A review's mark: its icon in a round, raised, hairline tile. Colour stays in the data. */
+function Mark({ icon: Icon, className }: { icon: LucideIcon; className?: string }) {
+  return (
+    <span aria-hidden className={cn(className, "grid place-items-center rounded-pill border border-separator bg-raised text-foreground")}>
+      <Icon className="h-5 w-5" strokeWidth={1.9} />
     </span>
   );
 }
-const WeekIcon = (p: { className?: string }) => <Squircle icon={CalendarDays} color="hsl(var(--sys-blue))" {...p} />;
-const MonthIcon = (p: { className?: string }) => <Squircle icon={CalendarRange} color="hsl(var(--wheat))" {...p} />;
-const QuarterIcon = (p: { className?: string }) => <Squircle icon={CalendarCheck} color="hsl(var(--sys-green))" {...p} />;
+const WeekIcon = (p: { className?: string }) => <Mark icon={CalendarDays} {...p} />;
+const MonthIcon = (p: { className?: string }) => <Mark icon={CalendarRange} {...p} />;
+const QuarterIcon = (p: { className?: string }) => <Mark icon={CalendarCheck} {...p} />;
 
 /**
- * The three reviews as a Magic UI Bento grid: this week, this month and the quarterly check-in, each
+ * The three reviews as a grid of cards: this week, this month and the quarterly check-in, each
  * with how it stands now. The one you are on is outlined.
  */
 export function ReviewBento() {
@@ -47,7 +88,7 @@ export function ReviewBento() {
 
   return (
     <nav aria-label="Reviews">
-      <BentoGrid className="auto-rows-[12rem] grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
+      <div className="grid auto-rows-[12rem] grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
         <BentoCard
           className={cn(CARD, "col-span-2", here("/review"))}
           Icon={MonthIcon}
@@ -77,7 +118,7 @@ export function ReviewBento() {
           background={
             weekPct === null ? null : (
               <Art>
-                <Ring value={weekPct} size={44} color="hsl(var(--sys-blue))" label={`${weekPct}% of this week's food goals`} />
+                <Ring value={weekPct} size={44} color="hsl(var(--accent-blue))" label={`${weekPct}% of this week's food goals`} />
               </Art>
             )
           }
@@ -97,7 +138,7 @@ export function ReviewBento() {
           cta="Check-in"
           background={null}
         />
-      </BentoGrid>
+      </div>
     </nav>
   );
 }

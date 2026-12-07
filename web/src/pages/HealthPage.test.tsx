@@ -84,7 +84,9 @@ describe("HealthPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save week" }));
 
     await waitFor(() => expect(success).toHaveBeenCalledWith("Week saved."));
-    const [url, init] = put.mock.calls[0] as unknown as [string, RequestInit];
+    // The shell's sidebar asks who the couple is through the same fetch, so find the save among the calls.
+    const calls = put.mock.calls as unknown as [string, RequestInit][];
+    const [url, init] = calls.find(([u]) => u.startsWith("/api/diet/weeks/")) ?? calls[0];
     expect(url).toBe("/api/diet/weeks/2026-11-02");
     expect(init.method).toBe("PUT");
     expect(JSON.parse(String(init.body))).toEqual({
