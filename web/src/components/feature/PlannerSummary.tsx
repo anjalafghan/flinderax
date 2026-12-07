@@ -17,7 +17,6 @@ import { NetWorthTrend } from "@/components/feature/today/NetWorthTrend";
 import { PlanSplit } from "@/components/feature/today/PlanSplit";
 import { BalanceRadar } from "@/components/feature/today/BalanceRadar";
 import { ComingUpTimeline } from "@/components/feature/today/ComingUpTimeline";
-import { useHeroPhoto } from "@/components/feature/today/useHeroPhoto";
 import { useLifeBalance } from "@/hooks/useLifeBalance";
 
 /** Today keeps a finished savings move only on the day it was made; from the next day it lives on Money. */
@@ -37,13 +36,15 @@ function stepProgress(data: DashboardSummary): Partial<Record<MonthStep["key"], 
   };
 }
 
+/** The couple's chosen photo behind the safe-to-spend hero (web/public). */
+const HERO_PHOTO = { url: "/hero-today.webp", title: "Us, in an auto's mirror" };
+
 /**
  * Today's money, in the mockup's order: the hero, the morning brief beside the forecast, what to do,
  * net worth, the plan split / life in balance / pay period row, the month in order, and money moved.
  */
 export function PlannerSummary({ together = false }: { together?: boolean }) {
   const { data, isLoading, isError, refetch } = useSummary();
-  const photo = useHeroPhoto(together);
   const balance = useLifeBalance();
 
   if (isLoading) {
@@ -65,7 +66,7 @@ export function PlannerSummary({ together = false }: { together?: boolean }) {
 
   return (
     <>
-      <SafeToSpendHero summary={data} photo={photo} />
+      <SafeToSpendHero summary={data} photo={HERO_PHOTO} />
       <div className="grid grid-cols-12 items-stretch gap-5 md:gap-6 [&>*]:col-span-12 [&>*:only-child]:lg:col-span-12">
         <MorningBrief together={together} balance={balance} className="lg:col-span-7" />
         <ForecastCard className="lg:col-span-5" />
