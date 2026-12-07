@@ -98,9 +98,16 @@ export const tools: ToolDef[] = [
     path: () => "/api/goals",
   },
   {
+    name: "money_accounts",
+    scopes: MONEY,
+    description:
+      "Bank accounts, cash and deposits with their balances in paise and account_id (for money_add_transaction).",
+    path: () => "/api/account/list",
+  },
+  {
     name: "money_cards",
     scopes: MONEY,
-    description: "All cards with balances and limits.",
+    description: "All cards with balances, limits and card_id (for money_add_transaction).",
     path: () => "/api/card/get_all_cards",
   },
   {

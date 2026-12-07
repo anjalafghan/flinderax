@@ -76,9 +76,55 @@ pub fn apply(prev: CardFigures, event: CardEvent, bank_owed: Option<i64>) -> Car
     next
 }
 
+/// The card's statement closed since `prev` was read: what was unbilled is now the bill. Without
+/// the bank's unbilled numbers, everything owed but the EMI principal not yet due is billed.
+pub fn close_statement(prev: CardFigures, loan_not_due: i64) -> CardFigures {
+    let mut next = prev;
+    match prev.unbilled_spent {
+        Some(spent) => {
+            let credit = prev.unbilled_credit.unwrap_or(0);
+            next.total_due += (spent - credit).max(0);
+            next.unbilled_spent = Some(0);
+            next.unbilled_credit = Some((credit - spent).max(0));
+        }
+        None => next.total_due = (prev.outstanding - loan_not_due).max(prev.total_due),
+    }
+    next
+}
+
+/// `event` happened before the statement that has already closed (a text forwarded late): a buy
+/// goes on the closed bill, not the next one. Credits and payments move the card as usual.
+pub fn apply_to_closed_bill(prev: CardFigures, event: CardEvent, bank_owed: Option<i64>) -> CardFigures {
+    let mut next = apply(prev, event, bank_owed);
+    if let CardEvent::Spend(amount) = event {
+        next.total_due += amount;
+        next.unbilled_spent = next.unbilled_spent.map(|s| (s - amount).max(0));
+    }
+    next
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_closed_statement_moves_unbilled_into_the_bill() {
+        let rolled = close_statement(figures(0, 2_000_000, Some(2_000_000), Some(0)), 0);
+        assert_eq!(rolled, figures(2_000_000, 2_000_000, Some(0), Some(0)));
+        // A buy after the statement then goes to the next bill, and the closed bill stays due.
+        let next = apply(rolled, CardEvent::Spend(50_000), None);
+        assert_eq!((next.total_due, next.unbilled_spent), (2_000_000, Some(50_000)));
+        // Without unbilled numbers, EMI principal not yet due is left out of the bill.
+        assert_eq!(close_statement(figures(100, 900_000, None, None), 300_000).total_due, 600_000);
+    }
+
+    #[test]
+    fn a_buy_from_before_the_statement_goes_on_the_closed_bill() {
+        let next = apply_to_closed_bill(figures(1_000, 3_000, Some(2_000), Some(0)), CardEvent::Spend(500), None);
+        assert_eq!(next, figures(1_500, 3_500, Some(2_000), Some(0)));
+        let untracked = apply_to_closed_bill(figures(1_000, 3_000, None, None), CardEvent::Spend(500), None);
+        assert_eq!((untracked.total_due, untracked.outstanding), (1_500, 3_500));
+    }
 
     fn figures(total_due: i64, outstanding: i64, spent: Option<i64>, credit: Option<i64>) -> CardFigures {
         CardFigures { total_due, outstanding, unbilled_spent: spent, unbilled_credit: credit }

@@ -137,7 +137,7 @@ function registerInbox(ctx: Ctx) {
       write: true,
       fallback: "Could not add the transaction.",
       description:
-        "Add one transaction (source 'manual'). Give the amount in rupees as written (\"1,250.50\"); it is turned into paise exactly. Pass alert_id when it comes from money_unrecognized: calling again with the same alert_id never adds it twice, and the alert is cleared once the transaction is saved (when the token may clear the inbox). Typed by hand, identical calls also add once; for two real, identical spends on one day pass occurrence 2. Ask the person before calling this.",
+        "Add one transaction (source 'manual'). Give the amount in rupees as written (\"1,250.50\"); it is turned into paise exactly. Pass alert_id when it comes from money_unrecognized: calling again with the same alert_id never adds it twice, and the alert is cleared once the transaction is saved (when the token may clear the inbox). Typed by hand, identical calls also add once; for two real, identical spends on one day pass occurrence 2. Say what paid when the person says it: account_id (money_accounts; \"by GPay\" is usually their spending account, cash is the cash wallet) moves that balance, card_id (money_cards) moves that card's dues; leave both out when unknown. Ask the person before calling this.",
       input: {
         occurred_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
         direction: z.enum(["debit", "credit"]),
@@ -146,6 +146,8 @@ function registerInbox(ctx: Ctx) {
         category: z.enum(CATEGORIES).optional(),
         alert_id: z.string().min(1).max(80).optional(),
         occurrence: z.number().int().min(1).max(50).optional(),
+        account_id: z.string().min(1).max(80).optional(),
+        card_id: z.string().min(1).max(80).optional(),
       },
     },
     async (t: NewTxn) => {
@@ -156,6 +158,8 @@ function registerInbox(ctx: Ctx) {
         amount_paise,
         merchant: t.merchant,
         category: t.category ?? "uncategorized",
+        account_id: t.account_id,
+        card_id: t.card_id,
       };
       const saved = (await client.post("/api/ingest/transactions/create", body, await txnKey(t, amount_paise))) as {
         txn_id?: string;
@@ -242,6 +246,30 @@ function registerInbox(ctx: Ctx) {
       };
       const more = res.recategorized ? ` ${res.recategorized} other untagged row(s) of that payee too.` : "";
       return `Set ${txn_id} to ${category}.${more}`;
+    },
+  );
+
+  tool(
+    ctx,
+    "money_fix_transaction",
+    {
+      scopes: ["money:write"],
+      write: true,
+      fallback: "Could not change that transaction.",
+      description:
+        "Correct the amount (rupees as written, \"350\") or the day of one transaction the person typed in by hand (source 'manual', a txn_id from money_transactions): \"actually 350, not 530\". A row from the bank keeps the bank's figures and is refused. If it was paid from an account, that balance moves by the difference. Ask the person first.",
+      input: {
+        txn_id: z.string().min(1).max(80),
+        amount_rupees: z.string().min(1).max(24).optional(),
+        occurred_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+      },
+    },
+    async ({ txn_id, amount_rupees, occurred_on }: { txn_id: string; amount_rupees?: string; occurred_on?: string }) => {
+      if (!amount_rupees && !occurred_on) return "Nothing to change: give amount_rupees or occurred_on.";
+      const amount_paise = amount_rupees ? rupeesToPaise(amount_rupees) : undefined;
+      // Not keyed by its arguments: 350, then 530, then 350 again must apply the third time.
+      await client.post("/api/ingest/transactions/update", { txn_id, amount_paise, occurred_on }, `mcp-fix:${crypto.randomUUID()}`);
+      return `Changed ${txn_id}${amount_paise !== undefined ? ` to ${amount_paise} paise` : ""}${occurred_on ? ` on ${occurred_on}` : ""}.`;
     },
   );
 

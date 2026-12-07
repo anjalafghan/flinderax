@@ -580,6 +580,16 @@ fn without_unbilled_numbers_the_emi_formula_is_used() {
 }
 
 #[test]
+fn a_closed_statement_bills_what_was_unbilled() {
+    let n = CardNumbers { total_due: 0, outstanding: 2_000_000, unbilled_net: Some(2_000_000), pending_charges: 5_000, ..Default::default() };
+    let rolled = after_statement(card_amounts(n), n.pending_charges);
+    assert_eq!((rolled.due_now_paise, rolled.next_bill_est_paise), (2_000_000, 5_000));
+    // An unpaid older bill stays due on top.
+    let n = CardNumbers { total_due: 300_000, outstanding: 800_000, ..Default::default() };
+    assert_eq!(after_statement(card_amounts(n), 0).due_now_paise, 800_000);
+}
+
+#[test]
 fn card_with_credit_balance_never_goes_negative() {
     assert_eq!(card_amounts(CardNumbers { outstanding: -50_000, ..Default::default() }).next_bill_est_paise, 0);
     assert_eq!(card_amounts(CardNumbers { unbilled_net: Some(-9_000), ..Default::default() }).next_bill_est_paise, 0);

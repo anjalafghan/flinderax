@@ -194,7 +194,7 @@ impl Row {
         let payee = t
             .merchant
             .as_deref()
-            .or(n.payee.as_deref())
+            .or(n.payee.as_deref().filter(|p| looks_like_a_name(p)))
             .map(normalise)
             .filter(|p| !p.is_empty());
         Row { on: t.on, debit: t.debit, amount: t.amount, category: t.category.clone(), payee, n }
@@ -327,6 +327,13 @@ fn categories(rows: &[Row], recent_from: Date) -> Vec<CategoryOut> {
         .collect();
     out.sort_by(|a, b| b.paise.cmp(&a.paise).then_with(|| a.category.cmp(&b.category)));
     out
+}
+
+/// A narration's "payee" that is really the whole bank text (an SMS is not a narration) is not a
+/// name: too long, or carrying a reference number.
+fn looks_like_a_name(p: &str) -> bool {
+    let longest_digits = p.split(|c: char| !c.is_ascii_digit()).map(str::len).max().unwrap_or(0);
+    p.chars().count() <= 40 && p.split_whitespace().count() <= 6 && longest_digits < 6
 }
 
 fn by_payee<'a>(rows: impl Iterator<Item = &'a Row>) -> BTreeMap<String, Vec<&'a Row>> {
@@ -996,4 +1003,11 @@ mod tests {
         assert_eq!(salary_window(&[7]).as_deref(), Some("Around the 7th"));
     }
 
+
+    #[test]
+    fn a_whole_bank_text_is_never_a_payee_name() {
+        assert!(looks_like_a_name("RHEA KAPOOR"));
+        assert!(!looks_like_a_name("Rs 2000 debited from A/c XX4821 on 05-06-26 UPI Ref 612345678901"));
+        assert!(!looks_like_a_name("Sent Rs.500.00 From HDFC Bank A/C x4821 To some person on 05/06/26 Not You Call"));
+    }
 }

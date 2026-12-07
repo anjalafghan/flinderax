@@ -359,6 +359,8 @@ impl Target {
         if let Some(id) = given(&input.account_id) {
             let (account_id, last4) =
                 find("SELECT account_id, last_4_digits FROM accounts WHERE account_id = ? AND user_id = ?", id, "Account not found").await?;
+            // The account's own digits, not its debit card's.
+            let last4 = last4.as_deref().and_then(|d| super::digit_groups(d).next()).map(str::to_string);
             return Ok(Target { account_id: Some(account_id), card_id: None, last4 });
         }
         if let Some(id) = given(&input.card_id) {

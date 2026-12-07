@@ -124,13 +124,17 @@ fn validate_extras(role: &Option<String>, renewal: &Option<String>) -> Result<()
     Ok(())
 }
 
-/// `Some("1234")` for 3-4 digits, `None` for blank; anything else is a 400.
+/// `Some("1234")` for 3-4 digits, `None` for blank. An account's debit card prints its own digits
+/// on alerts, so a few groups may be given ("4821, 5310"): the account's first, then its cards'.
+/// Anything else is a 400.
 fn clean_last4(v: Option<String>) -> Result<Option<String>, AppError> {
-    match v.as_deref().map(str::trim) {
-        None | Some("") => Ok(None),
-        Some(d) if (3..=4).contains(&d.len()) && d.chars().all(|c| c.is_ascii_digit()) => Ok(Some(d.to_string())),
-        Some(_) => Err(bad_request("last_4_digits must be 3 or 4 digits")),
+    let Some(text) = v.as_deref().map(str::trim).filter(|t| !t.is_empty()) else { return Ok(None) };
+    let groups: Vec<&str> = text.split(|c: char| c == ',' || c.is_whitespace()).filter(|g| !g.is_empty()).collect();
+    let valid = |g: &&str| (3..=4).contains(&g.len()) && g.chars().all(|c| c.is_ascii_digit());
+    if groups.is_empty() || groups.len() > 4 || !groups.iter().all(valid) {
+        return Err(bad_request("last_4_digits must be 3 or 4 digits (a few groups may be separated by commas)"));
     }
+    Ok(Some(groups.join(", ")))
 }
 
 fn validate(name: &str, kind: &str, maturity: &Option<String>) -> Result<(), AppError> {

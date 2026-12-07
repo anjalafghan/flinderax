@@ -101,6 +101,17 @@ pub fn today_local() -> time::Date {
     now_local().date()
 }
 
+/// The local day of a stored UTC timestamp ("2026-07-04 20:00:00" is the 5th in India). A bare
+/// date is taken as already local.
+pub fn local_date_of(ts: &str) -> Option<time::Date> {
+    let day = crate::planner::dates::parse_ymd_prefix(ts)?;
+    let Some((h, m)) = ts.get(11..16).and_then(|hm| Some((hm.get(..2)?.parse::<i64>().ok()?, hm.get(3..)?.parse::<i64>().ok()?))) else {
+        return Some(day);
+    };
+    let minutes = h * 60 + m + utc_offset_minutes();
+    Some(day + Duration::days(minutes.div_euclid(24 * 60)))
+}
+
 pub fn validate_day(day: i64, what: &str) -> Result<(), AppError> {
     if (1..=31).contains(&day) {
         Ok(())
@@ -370,4 +381,17 @@ pub fn get_password_hash(user_password: String) -> Result<String, AppError> {
         internal(e)
     })?;
     Ok(password_hash.to_string())
+}
+
+#[cfg(test)]
+mod local_date_tests {
+    use time::macros::date;
+
+    #[test]
+    fn a_utc_time_after_six_thirty_pm_is_the_next_local_day() {
+        // Default offset +05:30.
+        assert_eq!(super::local_date_of("2026-07-04 20:00:00"), Some(date!(2026 - 07 - 05)));
+        assert_eq!(super::local_date_of("2026-07-04 10:00:00"), Some(date!(2026 - 07 - 04)));
+        assert_eq!(super::local_date_of("2026-07-04"), Some(date!(2026 - 07 - 04)));
+    }
 }

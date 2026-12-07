@@ -613,6 +613,17 @@ pub fn card_amounts(n: CardNumbers) -> CardAmounts {
     }
 }
 
+/// The figures were read before a statement that has since closed: the bank billed what was
+/// unbilled then, so it is due now rather than "next bill". Charges not yet posted stay for the next.
+pub fn after_statement(a: CardAmounts, pending_charges: i64) -> CardAmounts {
+    let billed = (a.next_bill_est_paise - pending_charges).max(0);
+    CardAmounts {
+        due_now_paise: a.due_now_paise + billed,
+        next_bill_est_paise: a.next_bill_est_paise - billed,
+        loan_not_due_paise: a.loan_not_due_paise,
+    }
+}
+
 /// An EMI's monthly amount and remaining balance as of `now_idx` (a [`month_index`]), given
 /// that `months_left` / `remaining` were true in month `as_of_idx`. The balance is assumed to
 /// fall linearly. Returns `(monthly, remaining, months_left)`; a finished EMI is all zeros so it

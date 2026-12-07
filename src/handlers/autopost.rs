@@ -9,7 +9,7 @@ use time::{Date, Duration};
 use crate::{
     handlers::{common::AppError, plan::load_settings},
     planner::{
-        autopost::{due_postings, Posting, Seen, MATCH_WINDOW_DAYS, MAX_LOOKBACK_DAYS},
+        autopost::{due_postings, Posting, Seen, INCOME_WINDOW_DAYS, MATCH_WINDOW_DAYS, MAX_LOOKBACK_DAYS},
         CommitmentIn, IncomeIn,
     },
 };
@@ -51,7 +51,7 @@ async fn load_commitments(db: &sqlx::SqlitePool, user_id: &str) -> Result<Vec<(S
 
 /// Recent money movements on the user's accounts, signed: a posting that matches one is not made again.
 async fn load_seen(db: &sqlx::SqlitePool, user_id: &str, today: Date) -> Result<Vec<Seen>, AppError> {
-    let since = (today - Duration::days(MAX_LOOKBACK_DAYS + MATCH_WINDOW_DAYS)).to_string();
+    let since = (today - Duration::days(MAX_LOOKBACK_DAYS + INCOME_WINDOW_DAYS.max(MATCH_WINDOW_DAYS))).to_string();
     Ok(sqlx::query!(
         r#"SELECT account_id AS "account_id!", occurred_on, direction, amount_paise FROM transactions
            WHERE user_id = ? AND account_id IS NOT NULL AND occurred_on >= ?"#,

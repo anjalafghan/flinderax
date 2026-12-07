@@ -21,6 +21,22 @@ use super::{commitment_dates, occurrences, CommitmentIn, IncomeIn};
 pub const MAX_LOOKBACK_DAYS: i64 = 92;
 /// How far apart an alert and a scheduled date may be and still be the same money.
 pub const MATCH_WINDOW_DAYS: i64 = 2;
+/// Salary is often a few days early (before a holiday) or late (a payroll delay): its alert is
+/// the same money for this long either side of payday.
+pub const INCOME_WINDOW_DAYS: i64 = 7;
+
+/// The match window for a posting of `kind`.
+pub fn window_days(kind: SourceKind) -> i64 {
+    match kind {
+        SourceKind::Income => INCOME_WINDOW_DAYS,
+        SourceKind::Commitment => MATCH_WINDOW_DAYS,
+    }
+}
+
+/// How far an alert's amount may differ from the scheduled one and still be the same money.
+pub fn tolerance(amount: i64) -> i64 {
+    (amount.abs() / 20).max(100)
+}
 
 /// A transaction already recorded from a bank alert.
 #[derive(Debug, Clone)]
@@ -32,12 +48,12 @@ pub struct Seen {
 }
 
 fn already_seen(p: &Posting, seen: &[Seen]) -> bool {
-    let tolerance = (p.amount.abs() / 20).max(100);
+    let (tolerance, window) = (tolerance(p.amount), window_days(p.kind));
     seen.iter().any(|s| {
         s.account_id == p.account_id
             && s.amount.signum() == p.amount.signum()
             && (s.amount - p.amount).abs() <= tolerance
-            && (s.on - p.on).whole_days().abs() <= MATCH_WINDOW_DAYS
+            && (s.on - p.on).whole_days().abs() <= window
     })
 }
 
@@ -211,6 +227,16 @@ mod tests {
         let wrong_sign = Seen { amount: -9_000_000, ..salary_alert };
         let p = due_postings(&[income(1, 90_000, "hdfc")], &[], &b, &[other_account, wrong_sign], date!(2026 - 11 - 02));
         assert_eq!(p.len(), 1);
+    }
+
+    #[test]
+    fn an_early_salary_alert_is_the_same_salary() {
+        let b = base(&[("hdfc", date!(2026 - 10 - 20))]);
+        let early = Seen { account_id: "hdfc".into(), on: date!(2026 - 10 - 27), amount: 9_000_000 };
+        assert!(due_postings(&[income(1, 90_000, "hdfc")], &[], &b, &[early], date!(2026 - 11 - 02)).is_empty());
+        // A fixed payment keeps the narrow window: a same-sized debit a week off is other money.
+        let week_off = Seen { account_id: "hdfc".into(), on: date!(2026 - 10 - 29), amount: -1_000_000 };
+        assert_eq!(due_postings(&[], &[sip(5, 10_000, "hdfc", None)], &b, &[week_off], date!(2026 - 11 - 06)).len(), 1);
     }
 
     #[test]

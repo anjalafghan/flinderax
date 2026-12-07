@@ -69,13 +69,19 @@ const RENEWAL_LABEL: Record<Renewal, string> = {
 };
 const STALE_DAYS = 7;
 
-/** "" -> null (no digits set); "1234" -> "1234"; anything else -> undefined (invalid). */
+/**
+ * "" -> null (no digits set); "1234" -> "1234"; "1234, 5678" (the account, then its debit card,
+ * whose alerts carry the card's digits) -> "1234, 5678"; anything else -> undefined (invalid).
+ */
 const parseLast4 = (v: string): string | null | undefined => {
-  const t = v.trim();
-  if (!t) return null;
-  return /^\d{4}$/.test(t) ? t : undefined;
+  const groups = v.split(/[\s,]+/).filter(Boolean);
+  if (groups.length === 0) return null;
+  if (groups.length > 4 || !groups.every((g) => /^\d{4}$/.test(g)))
+    return undefined;
+  return groups.join(", ");
 };
-const LAST4_ERROR = "Last 4 digits must be exactly 4 numbers.";
+const LAST4_ERROR =
+  "Last 4 digits must be 4 numbers; add a debit card's after a comma.";
 
 /** Role, where an FD is held, rate, maturity and what happens when it matures. */
 function AccountDetails({
@@ -164,15 +170,15 @@ function AccountDetails({
         </div>
         <div className="field">
           <Label htmlFor={`l4-${account.account_id}`}>
-            Last 4 digits of account (optional)
+            Last 4 digits of account, then debit card (optional)
           </Label>
           <Input
             id={`l4-${account.account_id}`}
             inputMode="numeric"
-            maxLength={4}
+            maxLength={24}
             value={last4}
             onChange={(e) => setLast4(e.target.value)}
-            placeholder="e.g. 1234"
+            placeholder="e.g. 1234, 5678"
           />
         </div>
         {isDeposit && (
@@ -528,15 +534,15 @@ function AddAccountForm({ accounts }: { accounts: Account[] }) {
           </div>
           <div className="field">
             <Label htmlFor="acc-last4">
-              Last 4 digits of account (optional)
+              Last 4 digits of account, then debit card (optional)
             </Label>
             <Input
               id="acc-last4"
               inputMode="numeric"
-              maxLength={4}
+              maxLength={24}
               value={last4}
               onChange={(e) => setLast4(e.target.value)}
-              placeholder="e.g. 1234"
+              placeholder="e.g. 1234, 5678"
             />
           </div>
           {!isSavings ? (

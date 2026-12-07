@@ -15,7 +15,7 @@ use crate::{
     },
     models::AppState,
     planner::{
-        card_amounts, emi_effective, month_index, parse_year_month,
+        after_statement, card_amounts, emi_effective, month_index, parse_year_month,
         cycle::{day_in_month_offset, due_date_for, last_statement_date, next_statement_date},
         CardNumbers,
     },
@@ -224,14 +224,23 @@ pub async fn load_breakdowns(
         .into_iter()
         .map(|c| {
             let (emi_monthly, emi_remaining) = emi_sums.get(&c.card_id).copied().unwrap_or((0, 0));
-            let amounts = card_amounts(CardNumbers {
+            let pending_charges = pending_sums.get(&c.card_id).copied().unwrap_or(0);
+            let mut amounts = card_amounts(CardNumbers {
                 total_due: c.total_due_paise.unwrap_or(0),
                 outstanding: c.outstanding_paise.unwrap_or(0),
                 unbilled_net: c.unbilled_spent.map(|spent| spent - c.unbilled_credit.unwrap_or(0)),
                 emi_monthly,
                 emi_remaining,
-                pending_charges: pending_sums.get(&c.card_id).copied().unwrap_or(0),
+                pending_charges,
             });
+            // Last read before the latest statement closed: what was unbilled is now the bill.
+            // `created_at` is UTC: a snapshot written just after midnight here is still today.
+            let snapshot_on = c.snapshot_at.as_deref().and_then(crate::handlers::common::local_date_of);
+            if let (Some(sd), Some(read_on)) = (c.statement_day, snapshot_on)
+                && read_on < last_statement_date(today, sd as u8)
+            {
+                amounts = after_statement(amounts, pending_charges);
+            }
             let (due_date, next_statement, next_due) = match (c.statement_day, c.due_day) {
                 (Some(sd), Some(dd)) => {
                     let (sd, dd) = (sd as u8, dd as u8);
@@ -260,6 +269,22 @@ pub async fn load_breakdowns(
             }
         })
         .collect())
+}
+
+/// One card's EMIs aged to `today`: (this month's instalments, principal still owed).
+pub(crate) async fn emi_totals(conn: &mut sqlx::SqliteConnection, card_id: &str, today: Date) -> Result<(i64, i64), AppError> {
+    let rows: Vec<(i64, i64, i64, String)> = sqlx::query_as(
+        "SELECT monthly_paise, remaining_principal_paise, months_left, COALESCE(as_of_month, strftime('%Y-%m', created_at))
+           FROM card_emis WHERE card_id = ?",
+    )
+    .bind(card_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    Ok(rows.into_iter().fold((0, 0), |(m, r), (monthly, remaining, left, as_of)| {
+        let (monthly, remaining, _) =
+            emi_effective(monthly, remaining, left, parse_year_month(&as_of).unwrap_or_else(|| month_index(today)), month_index(today));
+        (m + monthly, r + remaining)
+    }))
 }
 
 pub async fn breakdown(

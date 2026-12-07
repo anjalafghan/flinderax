@@ -266,28 +266,49 @@ pub struct Duplicate {
     pub txn_ids: Vec<String>,
 }
 
-/// Debits with the same merchant and amount on the same day, seen at least twice. Transfers excluded.
+/// Debits that look like one charge recorded twice. Transfers excluded. Two debits of the same
+/// amount are the same charge when they share a merchant and a day, or when one was typed in by
+/// hand (no bank text), the other came from the bank within a day of it, and they share a word
+/// ("Shell petrol" / "SHELL PETROL BANDRA", "Car battery" / "AMARON BATTERY POINT") or a category.
+/// Round amounts repeat too often for the amount and day alone to say it.
 pub fn duplicates(txns: &[Txn]) -> Vec<Duplicate> {
-    let mut groups: BTreeMap<(String, i64, Date), Vec<&Txn>> = BTreeMap::new();
-    for t in txns.iter().filter(|t| t.debit && t.category != TRANSFER) {
-        let Some(merchant) = t.merchant.as_deref() else { continue };
-        let key = normalize(merchant);
-        if key.is_empty() {
-            continue;
+    let debits: Vec<&Txn> = txns.iter().filter(|t| t.debit && t.category != TRANSFER).collect();
+    let key = |t: &Txn| t.merchant.as_deref().map(normalize).unwrap_or_default();
+    let words = |t: &Txn| -> BTreeSet<String> { key(t).split(' ').filter(|w| w.len() >= 3).map(str::to_string).collect() };
+    let same = |a: &Txn, b: &Txn| {
+        if a.amount != b.amount {
+            return false;
         }
-        groups.entry((key, t.amount, t.on)).or_default().push(t);
+        let exact = a.on == b.on && !key(a).is_empty() && key(a) == key(b);
+        let hand_and_bank = a.raw_text.is_some() != b.raw_text.is_some() && (a.on - b.on).whole_days().abs() <= 1;
+        let alike = !words(a).is_disjoint(&words(b)) || (a.category == b.category && a.category != "uncategorized");
+        exact || (hand_and_bank && alike)
+    };
+    // A debit joins the first group whose every member it matches: a hand entry alike to two
+    // different bank charges must not chain those two into one "duplicate".
+    let mut groups: Vec<Vec<&Txn>> = Vec::new();
+    for t in debits {
+        match groups.iter_mut().find(|g| g.iter().all(|o| same(o, t))) {
+            Some(g) => g.push(t),
+            None => groups.push(vec![t]),
+        }
     }
-    groups
-        .into_values()
+    let mut out: Vec<Duplicate> = groups
+        .into_iter()
         .filter(|g| g.len() >= 2)
-        .map(|g| Duplicate {
-            merchant: g[0].merchant.clone().unwrap_or_default(),
-            amount_paise: g[0].amount,
-            occurred_on: g[0].on.to_string(),
-            count: g.len(),
-            txn_ids: g.iter().map(|t| t.txn_id.clone()).collect(),
+        .map(|g| {
+            let named = g.iter().find(|t| t.raw_text.is_some()).unwrap_or(&g[0]);
+            Duplicate {
+                merchant: named.merchant.clone().or_else(|| g.iter().find_map(|t| t.merchant.clone())).unwrap_or_default(),
+                amount_paise: g[0].amount,
+                occurred_on: g[0].on.to_string(),
+                count: g.len(),
+                txn_ids: g.iter().map(|t| t.txn_id.clone()).collect(),
+            }
         })
-        .collect()
+        .collect();
+    out.sort_by(|a, b| (a.occurred_on.as_str(), a.amount_paise, a.merchant.as_str()).cmp(&(b.occurred_on.as_str(), b.amount_paise, b.merchant.as_str())));
+    out
 }
 
 // ---------- unusual months ----------
@@ -735,6 +756,37 @@ mod tests {
         assert_eq!(dups[0].count, 2);
         assert_eq!(dups[0].amount_paise, 25_000, "amount is one charge, not the total");
         assert_eq!(dups[0].txn_ids, vec!["s1", "s2"]);
+    }
+
+    #[test]
+    fn a_hand_entry_and_the_banks_text_for_it_are_a_duplicate() {
+        let txns = [
+            txn("h1", d(2026, 6, 10), true, 200_000, Some("Shell petrol"), "fuel", None),
+            txn("b1", d(2026, 6, 9), true, 200_000, Some("SHELL PETROL BANDRA"), "fuel", Some("Rs 2000 spent...")),
+            // Two bank texts a day apart are two charges.
+            txn("b2", d(2026, 6, 20), true, 50_000, Some("Chaayos"), "food", Some("Rs 500 spent...")),
+            txn("b3", d(2026, 6, 21), true, 50_000, Some("Chaayos"), "food", Some("Rs 500 spent...")),
+            // A hand entry two days off is not the same charge.
+            txn("h2", d(2026, 6, 23), true, 50_000, Some("Chai"), "food", None),
+            // Nor is one the next day that names something else ("Office commute" vs a Subway lunch).
+            txn("b4", d(2026, 6, 12), true, 24_000, Some("SUBWAY BKC"), "uncategorized", Some("Rs 240 spent...")),
+            txn("h3", d(2026, 6, 11), true, 24_000, Some("Office commute"), "transport", None),
+        ];
+        let dups = duplicates(&txns);
+        assert_eq!(dups.len(), 1, "{dups:?}");
+        assert_eq!((dups[0].merchant.as_str(), dups[0].txn_ids.len()), ("SHELL PETROL BANDRA", 2));
+    }
+
+    #[test]
+    fn a_hand_entry_does_not_chain_two_real_charges() {
+        let txns = [
+            txn("b1", d(2026, 6, 20), true, 50_000, Some("Chaayos"), "food", Some("Rs 500 spent...")),
+            txn("h1", d(2026, 6, 20), true, 50_000, Some("Chai"), "food", None),
+            txn("b2", d(2026, 6, 21), true, 50_000, Some("Chaayos"), "food", Some("Rs 500 spent...")),
+        ];
+        let dups = duplicates(&txns);
+        assert_eq!(dups.len(), 1, "{dups:?}");
+        assert_eq!(dups[0].txn_ids, vec!["b1", "h1"]);
     }
 
     #[test]

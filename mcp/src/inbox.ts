@@ -72,6 +72,8 @@ export interface NewTxn {
   category?: string;
   alert_id?: string;
   occurrence?: number;
+  account_id?: string;
+  card_id?: string;
 }
 
 /**

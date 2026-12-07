@@ -38,8 +38,11 @@ use crate::handlers::common::User;
 
 const MAX_TEXT: usize = 2_000;
 const HOOK_CALLS_PER_MINUTE: u32 = 120;
-/// Alert dates further back than this (or in the future) are treated as "today".
+/// Alert dates further back than this are filed on their own day but move no balance: the
+/// balance has long since been set past them.
 const MAX_ALERT_AGE_DAYS: i64 = 90;
+/// Alert dates further back than this (or in the future) are misread: treated as "today".
+const MAX_ALERT_DATE_DAYS: i64 = 400;
 
 #[derive(Serialize)]
 pub struct TxnRow {
@@ -153,6 +156,11 @@ async fn load_rules(db: &sqlx::SqlitePool, user_id: &str) -> Result<Vec<(String,
         .collect())
 }
 
+/// An account's digits: its own, then any debit cards' ("4821, 5310").
+pub(crate) fn digit_groups(d: &str) -> impl Iterator<Item = &str> {
+    d.split(|c: char| !c.is_ascii_digit()).filter(|g| !g.is_empty())
+}
+
 /// Which of the user's cards / accounts an alert is about. Banks print 3 or 4 digits, so the
 /// stored digits only have to end with the alert's.
 async fn match_instrument(
@@ -178,7 +186,7 @@ async fn match_instrument(
     .fetch_all(db)
     .await?
     .into_iter()
-    .find(|a| a.last_4_digits.as_deref().is_some_and(|d| d.ends_with(l4)))
+    .find(|a| a.last_4_digits.as_deref().is_some_and(|d| digit_groups(d).any(|g| g.ends_with(l4))))
     .map(|a| a.account_id);
     Ok(match (card, account) {
         (Some(c), Some(_)) if mentions_card => (Some(c), None),
@@ -290,13 +298,14 @@ pub async fn ingest_text(
     };
     let mentions_card = alert.card_payment || text.to_ascii_lowercase().contains("card");
     let (card_id, account_id) = match_instrument(db, user_id, &alert, mentions_card).await?;
-    let on = alert
-        .date
-        .filter(|d| *d <= today && *d >= today - Duration::days(MAX_ALERT_AGE_DAYS))
-        .unwrap_or(today);
+    let dated = alert.date.filter(|d| *d <= today && *d >= today - Duration::days(MAX_ALERT_DATE_DAYS));
+    let on = dated.unwrap_or(today);
+    // An old text forwarded late is filed on its day but leaves today's balances alone.
+    let stale = dated.is_some_and(|d| d < today - Duration::days(MAX_ALERT_AGE_DAYS));
     let mut category = categorize(alert.merchant.as_deref(), alert.direction, alert.card_payment, &load_rules(db, user_id).await?);
-    // Money coming back for something you bought is not income.
-    if category == "income" && alert.direction == alerts::Direction::Credit && alerts::is_refund_text(text) {
+    // Money coming back for something you bought is not income; nor is any credit on a credit
+    // card that is not a bill payment (a merchant's credit, a reversal).
+    if category == "income" && alert.direction == Direction::Credit && (alerts::is_refund_text(text) || card_id.is_some()) {
         category = "refund".into();
     }
     // A card's own charges name no merchant: the month's EMI instalment, a fee.
@@ -304,6 +313,28 @@ pub async fn ingest_text(
         && let Some(c) = alerts::charge_category(text)
     {
         category = c.into();
+    }
+    // The wording says what the payee could not: a card bill paid from the bank, a SIP, an ATM.
+    if category == "uncategorized" && alert.direction == Direction::Debit
+        && let Some(c) = alerts::debit_kind(text)
+    {
+        category = c.into();
+    }
+    // Money to or from the account holder's own name is a move between their accounts.
+    if matches!(category.as_str(), "uncategorized" | "income" | "people")
+        && let Some(payee) = alert.merchant.as_deref()
+        && statement::load_holder_names(db, user_id).await?.iter().any(|h| crate::narration::same_person(payee, h))
+    {
+        category = "transfer".into();
+    }
+    // Cash from an ATM moves into the cash wallet, when there is one: the spending is what is
+    // later paid from it, so the withdrawal itself is not counted twice.
+    let cash_wallet = match (category.as_str(), alert.direction) {
+        ("cash", Direction::Debit) if account_id.is_some() && alerts::is_atm_text(text) => only_cash_account(db, user_id).await?,
+        _ => None,
+    };
+    if cash_wallet.is_some() {
+        category = "transfer".into();
     }
     let direction = alert.direction.as_str();
     // Without a bank reference, the time the bank printed tells two same-sized buys at the same
@@ -377,9 +408,16 @@ pub async fn ingest_text(
 
     // "Avl Bal" is the bank's own figure: it becomes the typed-in balance, unless a newer one exists.
     let mut balance_updated = None;
-    if let (Some(acct), None, false) = (&account_id, alert.balance_paise, tap_took_it) {
-        balance_updated = move_balance(db, user_id, acct, &alert, &on_s).await?;
+    if let (Some(acct), None, false, false) = (&account_id, alert.balance_paise, tap_took_it, stale) {
+        balance_updated = move_balance(db, user_id, acct, &txn_id, &alert, &on_s).await?;
     }
+    if let (Some(wallet), false, false) = (&cash_wallet, stale, tap_took_it) {
+        shift_balance(db, user_id, wallet, alert.amount_paise, &on_s).await?;
+    }
+    let own_transfer = match &account_id {
+        Some(acct) if !tap_took_it => pair_own_transfer(db, user_id, &txn_id, acct, &category, &alert, text, on).await?,
+        _ => false,
+    };
     if let (Some(acct), Some(bal)) = (&account_id, alert.balance_paise) {
         // Kept even when an out-of-order alert is too old to change the account balance.
         crate::handlers::account::record_snapshot(db, user_id, acct, &on_s, bal, "alert").await?;
@@ -401,11 +439,20 @@ pub async fn ingest_text(
     }
 
     // A card alert moves the card's dues on, as the "Avl Bal" above does for an account.
-    if let Some(card) = &card_id {
-        card_alert::update_card(db, user_id, card, &alert).await;
+    if let (Some(card), false) = (&card_id, stale) {
+        card_alert::update_card(db, user_id, card, &alert, today).await;
     }
 
-    let hint = match alert.direction {
+    let hint = if stale {
+        Some(format!("This text is from {on_s}: it is filed on that day, and today's balances were left alone."))
+    } else if own_transfer {
+        Some("Money between your own accounts: it counts as neither spending nor income.".to_string())
+    } else if cash_wallet.is_some() {
+        Some(format!("{} is now in your cash wallet: what you pay from it is the spending.", crate::planner::format_inr(alert.amount_paise)))
+    } else {
+        None
+    };
+    let hint = if hint.is_some() { hint } else { match alert.direction {
         // Spent during a planned date (only a spend with a time of day can be placed in it): it
         // goes with the date, not personal money.
         Direction::Debit => match occurred_time {
@@ -421,33 +468,252 @@ pub async fn ingest_text(
             )
         }),
         Direction::Credit => follow_up::match_payback(db, user_id, &txn_id, alert.amount_paise, text).await?,
-    };
+    } };
 
     crate::handlers::activity::note(db, user_id, crate::planner::activity::Kind::Txn, &txn_id, 1).await;
     Ok(IngestResult { status: "created", transaction: load_txn(db, user_id, &txn_id).await?, balance_updated, hint })
 }
 
+/// A salary credit is never one half of a move between the user's own accounts.
+fn regex_salary(text: &str) -> bool {
+    text.to_ascii_lowercase().contains("salary")
+}
+
+/// The user's cash wallet, when they keep exactly one.
+async fn only_cash_account(db: &sqlx::SqlitePool, user_id: &str) -> Result<Option<String>, AppError> {
+    let ids: Vec<String> = sqlx::query_scalar("SELECT account_id FROM accounts WHERE user_id = ? AND kind = 'cash' LIMIT 2")
+        .bind(user_id)
+        .fetch_all(db)
+        .await?;
+    Ok(if ids.len() == 1 { ids.into_iter().next() } else { None })
+}
+
+/// The cash wallet an ATM text moves money into while it is filed as a transfer (see
+/// `ingest_text`), so that deleting or re-filing the withdrawal can take it back out or put it in.
+async fn atm_wallet_of(db: &sqlx::SqlitePool, user_id: &str, t: &TxnRow) -> Result<Option<String>, AppError> {
+    if t.source == "manual" || t.direction != "debit" || t.account_id.is_none() {
+        return Ok(None);
+    }
+    let raw: Option<String> = sqlx::query_scalar("SELECT raw_text FROM transactions WHERE txn_id = ? AND user_id = ?")
+        .bind(&t.txn_id)
+        .bind(user_id)
+        .fetch_optional(db)
+        .await?
+        .flatten();
+    if !raw.as_deref().is_some_and(alerts::is_atm_text) {
+        return Ok(None);
+    }
+    // A stale text (filed long after its day) moved no balance.
+    let (Some(on), Some(read)) = (parse_date(&t.occurred_on), crate::planner::dates::parse_ymd_prefix(&t.created_at)) else {
+        return Ok(None);
+    };
+    if on < read - Duration::days(MAX_ALERT_AGE_DAYS) {
+        return Ok(None);
+    }
+    only_cash_account(db, user_id).await
+}
+
+/// Moves an account's estimated balance by `signed`, unless it was set from the bank after `on`.
+/// `balance_set_on` and `updated_at` are left alone, as for an alert without "Avl Bal".
+async fn shift_balance(db: &sqlx::SqlitePool, user_id: &str, account_id: &str, signed: i64, on: &str) -> Result<(), AppError> {
+    sqlx::query(
+        "UPDATE accounts SET balance_paise = balance_paise + ?
+          WHERE account_id = ? AND user_id = ? AND (balance_set_on IS NULL OR balance_set_on <= ?)",
+    )
+    .bind(signed)
+    .bind(account_id)
+    .bind(user_id)
+    .bind(on)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// Moves an account by a hand entry made at `entered_at`, unless a balance typed in already
+/// counts it: one set after the entry's day, or on that day after the entry was made. Used with
+/// the entry's own sign to make it and the opposite sign to take it back, so both agree.
+async fn shift_unless_covered(
+    db: &sqlx::SqlitePool,
+    user_id: &str,
+    account_id: &str,
+    signed: i64,
+    on: &str,
+    entered_at: &str,
+) -> Result<(), AppError> {
+    sqlx::query(
+        "UPDATE accounts SET balance_paise = balance_paise + ?
+          WHERE account_id = ? AND user_id = ?
+            AND (balance_set_on IS NULL OR balance_set_on < ? OR (balance_set_on = ? AND updated_at <= ?))",
+    )
+    .bind(signed)
+    .bind(account_id)
+    .bind(user_id)
+    .bind(on)
+    .bind(on)
+    .bind(entered_at)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// The same amount left one of the user's accounts and reached another within a day: a move
+/// between their own accounts, so both rows become `transfer`. Only rows still unsure of what
+/// they are (uncategorized, income, people) and not set by hand are paired.
+async fn pair_own_transfer(
+    db: &sqlx::SqlitePool,
+    user_id: &str,
+    txn_id: &str,
+    account_id: &str,
+    category: &str,
+    alert: &Alert,
+    text: &str,
+    on: Date,
+) -> Result<bool, AppError> {
+    // A transfer already known for something else (a card bill) is not one half of a pair.
+    let unsure = |cat: &str, text: &str| match cat {
+        "uncategorized" | "income" | "people" => true,
+        "transfer" => alerts::debit_kind(text).is_none() && alerts::parse(text).is_some_and(|a| !a.card_payment),
+        _ => false,
+    };
+    if !unsure(category, text) || regex_salary(text) {
+        return Ok(false);
+    }
+    let other_direction = match alert.direction {
+        Direction::Credit => "debit",
+        Direction::Debit => "credit",
+    };
+    let (from, to) = ((on - Duration::days(1)).to_string(), (on + Duration::days(1)).to_string());
+    let candidates: Vec<(String, String, Option<String>, Option<String>, String)> = sqlx::query_as(
+        "SELECT t.txn_id, t.category, t.raw_text, t.merchant, t.account_id FROM transactions t
+          WHERE t.user_id = ? AND t.account_id <> ? AND t.direction = ? AND t.amount_paise = ?
+            AND t.occurred_on BETWEEN ? AND ? AND t.category_locked = 0
+            AND t.category IN ('uncategorized', 'income', 'people', 'transfer') AND t.account_id IS NOT NULL
+            AND NOT EXISTS (SELECT 1 FROM transactions p WHERE p.user_id = t.user_id AND p.txn_id <> ?
+                              AND p.account_id IS NOT NULL AND p.account_id <> t.account_id AND p.direction <> t.direction
+                              AND p.amount_paise = t.amount_paise AND p.category = 'transfer'
+                              AND abs(julianday(p.occurred_on) - julianday(t.occurred_on)) <= 1)
+          ORDER BY abs(julianday(t.occurred_on) - julianday(?)), t.created_at DESC LIMIT 5",
+    )
+    .bind(user_id)
+    .bind(account_id)
+    .bind(other_direction)
+    .bind(alert.amount_paise)
+    .bind(&from)
+    .bind(&to)
+    .bind(txn_id)
+    .bind(on.to_string())
+    .fetch_all(db)
+    .await?;
+    if candidates.is_empty() {
+        return Ok(false);
+    }
+    // The amount and the day alone are not enough (a friend's ₹500 in, another ₹500 out): the
+    // two texts must also share something only one movement of money has.
+    let holders = statement::load_holder_names(db, user_id).await?;
+    let is_holder = |name: Option<&str>| name.is_some_and(|n| holders.iter().any(|h| crate::narration::same_person(n, h)));
+    let digits: Vec<(String, String)> = sqlx::query_as(
+        "SELECT account_id, last_4_digits FROM accounts WHERE user_id = ? AND last_4_digits IS NOT NULL",
+    )
+    .bind(user_id)
+    .fetch_all(db)
+    .await?;
+    let names_account = |text: &str, account: &str| {
+        let printed = alerts::masked_digits(text);
+        digits
+            .iter()
+            .filter(|(id, _)| id == account)
+            .any(|(_, d)| digit_groups(d).any(|g| printed.iter().any(|p| g.ends_with(p.as_str()))))
+    };
+    let linked = |raw: &str, merchant: Option<&str>, other_account: &str| {
+        alerts::same_money(text, raw)
+            || is_holder(alert.merchant.as_deref())
+            || is_holder(merchant)
+            || names_account(text, other_account)
+            || names_account(raw, account_id)
+    };
+    let Some((other, ..)) = candidates.into_iter().find(|(_, cat, raw, merchant, acct)| {
+        let raw = raw.as_deref().unwrap_or("");
+        unsure(cat, raw) && linked(raw, merchant.as_deref(), acct)
+    }) else {
+        return Ok(false);
+    };
+    sqlx::query("UPDATE transactions SET category = 'transfer' WHERE user_id = ? AND txn_id IN (?, ?)")
+        .bind(user_id)
+        .bind(txn_id)
+        .bind(&other)
+        .execute(db)
+        .await?;
+    Ok(true)
+}
+
 /// An alert without "Avl Bal" still moves the account by its amount, unless an auto-posting of the
 /// same salary or bill already did, or the balance was set from the bank after this alert's day.
+/// A salary may arrive up to a week off payday (`INCOME_WINDOW_DAYS`); a bill within two days.
+/// Each auto-posting stands for one alert: a second same-sized credit is other money.
 /// The balance stays an estimate: `balance_set_on` and `updated_at` are left alone.
-async fn move_balance(db: &sqlx::SqlitePool, user_id: &str, account_id: &str, alert: &Alert, on: &str) -> Result<Option<BalanceUpdated>, AppError> {
+async fn move_balance(
+    db: &sqlx::SqlitePool,
+    user_id: &str,
+    account_id: &str,
+    txn_id: &str,
+    alert: &Alert,
+    on: &str,
+) -> Result<Option<BalanceUpdated>, AppError> {
+    use crate::planner::autopost::{tolerance, INCOME_WINDOW_DAYS, MATCH_WINDOW_DAYS};
     let signed = match alert.direction {
         Direction::Credit => alert.amount_paise,
         Direction::Debit => -alert.amount_paise,
     };
-    let posted: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM auto_postings
-          WHERE user_id = ? AND account_id = ? AND amount_paise = ? AND abs(julianday(occurs_on) - julianday(?)) <= ?",
-    )
+    // Auto-postings this alert may be, and how many other alerts already stand for them.
+    let window = "CASE p.source_kind WHEN 'income' THEN ? ELSE ? END";
+    let posted: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT COUNT(*) FROM auto_postings p
+          WHERE p.user_id = ? AND p.account_id = ? AND (p.amount_paise > 0) = (? > 0) AND abs(p.amount_paise - ?) <= ?
+            AND abs(julianday(p.occurs_on) - julianday(?)) <= {window}"
+    )))
     .bind(user_id)
     .bind(account_id)
     .bind(signed)
+    .bind(signed)
+    .bind(tolerance(signed))
     .bind(on)
-    .bind(crate::planner::autopost::MATCH_WINDOW_DAYS)
+    .bind(INCOME_WINDOW_DAYS)
+    .bind(MATCH_WINDOW_DAYS)
     .fetch_one(db)
     .await?;
     if posted > 0 {
-        return Ok(None);
+        // Only other bank texts can have stood for a posting: a hand entry or a statement row
+        // never absorbed one (a hand entry moves the balance itself).
+        let taken: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+            "SELECT COUNT(*) FROM transactions t
+              WHERE t.user_id = ? AND t.account_id = ? AND t.txn_id <> ? AND t.direction = ?
+                AND abs(t.amount_paise - ?) <= ?
+                AND t.source <> 'manual' AND t.raw_text IS NOT NULL AND t.dedupe_key NOT LIKE 'stmt:%'
+                AND EXISTS (SELECT 1 FROM auto_postings p
+                             WHERE p.user_id = t.user_id AND p.account_id = t.account_id AND (p.amount_paise > 0) = (? > 0)
+                               AND abs(p.amount_paise - ?) <= ?
+                               AND abs(julianday(p.occurs_on) - julianday(?)) <= {window}
+                               AND abs(julianday(p.occurs_on) - julianday(t.occurred_on)) <= {window})"
+        )))
+        .bind(user_id)
+        .bind(account_id)
+        .bind(txn_id)
+        .bind(alert.direction.as_str())
+        .bind(alert.amount_paise)
+        .bind(tolerance(signed))
+        .bind(signed)
+        .bind(signed)
+        .bind(tolerance(signed))
+        .bind(on)
+        .bind(INCOME_WINDOW_DAYS)
+        .bind(MATCH_WINDOW_DAYS)
+        .bind(INCOME_WINDOW_DAYS)
+        .bind(MATCH_WINDOW_DAYS)
+        .fetch_one(db)
+        .await?;
+        if taken < posted {
+            return Ok(None);
+        }
     }
     let moved: Option<(String, i64)> = sqlx::query_as(
         "UPDATE accounts SET balance_paise = balance_paise + ?
@@ -610,10 +876,37 @@ fn check_category(c: &str) -> Result<(), AppError> {
 #[derive(Deserialize)]
 pub struct UpdateTxn {
     pub txn_id: String,
-    pub category: String,
+    /// Left out: the category stays (to fix only the amount or day).
+    pub category: Option<String>,
     pub merchant: Option<String>,
     #[serde(default)]
     pub remember: bool,
+    /// A new amount or day: only for a row typed in by hand. The bank's own rows keep the bank's.
+    pub amount_paise: Option<i64>,
+    pub occurred_on: Option<String>,
+}
+
+/// How far back a transaction typed in by hand may be dated.
+const MAX_MANUAL_AGE_DAYS: i64 = 3 * 366;
+
+/// A hand-typed amount and day: positive and not absurd, not in the future, not years back.
+fn check_manual(amount: i64, on: &str, today: Date) -> Result<Date, AppError> {
+    if amount <= 0 {
+        return Err(bad_request("amount_paise must be positive"));
+    }
+    crate::validate::bounded_amount(amount).map_err(bad_request)?;
+    let day = parse_date(on).ok_or_else(|| bad_request("occurred_on must look like 2026-11-02"))?;
+    if day > today {
+        return Err(bad_request("occurred_on can't be in the future"));
+    }
+    if day < today - Duration::days(MAX_MANUAL_AGE_DAYS) {
+        return Err(bad_request("occurred_on is too far back"));
+    }
+    Ok(day)
+}
+
+fn signed(direction: &str, amount: i64) -> i64 {
+    if direction == "credit" { amount } else { -amount }
 }
 
 #[derive(Serialize)]
@@ -623,15 +916,88 @@ pub struct UpdateResult {
     pub recategorized: u64,
 }
 
+struct UpdateCategory {
+    txn_id: String,
+    category: String,
+    remember: bool,
+}
+
+/// A new amount or day for a row typed in by hand; its account's balance moves by the difference.
+async fn fix_amount_or_day(
+    db: &sqlx::SqlitePool,
+    user_id: &str,
+    current: &TxnRow,
+    amount_paise: Option<i64>,
+    occurred_on: Option<&str>,
+) -> Result<(), AppError> {
+    let new_amount = amount_paise.filter(|a| *a != current.amount_paise);
+    let new_day = occurred_on.map(str::trim).filter(|d| *d != current.occurred_on);
+    if new_amount.is_some() || new_day.is_some() {
+        if current.source != "manual" {
+            return Err(bad_request("This came from your bank, so its amount and day stay the bank's. If it's wrong, delete it and add it by hand."));
+        }
+        if current.card_id.is_some() {
+            return Err(bad_request("A card entry's amount can't change: delete it and add it again."));
+        }
+        let amount = new_amount.unwrap_or(current.amount_paise);
+        let day = check_manual(amount, new_day.unwrap_or(&current.occurred_on), today_local())?.to_string();
+        sqlx::query("UPDATE transactions SET amount_paise = ?, occurred_on = ? WHERE txn_id = ? AND user_id = ?")
+            .bind(amount)
+            .bind(&day)
+            .bind(&current.txn_id)
+            .bind(user_id)
+            .execute(db)
+            .await?;
+        // Undo the entry as it was, then make it as it is: a new day may fall on the other side
+        // of the day the balance was set.
+        if let Some(acct) = &current.account_id {
+            let (old, new) = (signed(&current.direction, current.amount_paise), signed(&current.direction, amount));
+            shift_unless_covered(db, user_id, acct, -old, &current.occurred_on, &current.created_at).await?;
+            shift_unless_covered(db, user_id, acct, new, &day, &current.created_at).await?;
+        }
+    }
+    Ok(())
+}
+
 pub async fn update(
     State(state): State<AppState>,
     Extension((user_id, _)): User,
     Json(p): Json<UpdateTxn>,
 ) -> Result<Json<UpdateResult>, AppError> {
-    check_category(&p.category)?;
     let db = &state.db;
     let current = load_txn(db, &user_id, &p.txn_id).await?.ok_or_else(|| not_found("Transaction not found"))?;
-    let merchant = p.merchant.map(|m| m.trim().to_string()).filter(|m| !m.is_empty()).or(current.merchant);
+    let Some(category) = p.category.clone() else {
+        let merchant = p.merchant.as_deref().map(str::trim).filter(|m| !m.is_empty());
+        if p.amount_paise.is_none() && p.occurred_on.is_none() && merchant.is_none() {
+            return Err(bad_request("Nothing to change."));
+        }
+        if p.remember {
+            return Err(bad_request("To remember a payee's category, give the category."));
+        }
+        fix_amount_or_day(db, &user_id, &current, p.amount_paise, p.occurred_on.as_deref()).await?;
+        if let Some(m) = merchant {
+            sqlx::query("UPDATE transactions SET merchant = ? WHERE txn_id = ? AND user_id = ?")
+                .bind(m)
+                .bind(&current.txn_id)
+                .bind(&user_id)
+                .execute(db)
+                .await?;
+        }
+        return Ok(Json(UpdateResult { status: true, recategorized: 0 }));
+    };
+    check_category(&category)?;
+    fix_amount_or_day(db, &user_id, &current, p.amount_paise, p.occurred_on.as_deref()).await?;
+    // An ATM withdrawal re-filed as spending: the cash is not in the wallet after all (and back
+    // in it when filed as a transfer again).
+    if (category == "transfer") != (current.category == "transfer")
+        && let Some(wallet) = atm_wallet_of(db, &user_id, &current).await?
+    {
+        let into_wallet = if category == "transfer" { current.amount_paise } else { -current.amount_paise };
+        shift_unless_covered(db, &user_id, &wallet, into_wallet, &current.occurred_on, &current.created_at).await?;
+    }
+    let merchant_in = p.merchant;
+    let p = UpdateCategory { txn_id: p.txn_id, category, remember: p.remember };
+    let merchant = merchant_in.map(|m| m.trim().to_string()).filter(|m| !m.is_empty()).or(current.merchant);
     sqlx::query!(
         "UPDATE transactions SET category = ?, merchant = ?, category_locked = 1 WHERE txn_id = ? AND user_id = ?",
         p.category,
@@ -681,11 +1047,26 @@ pub async fn delete(
     Extension((user_id, _)): User,
     Json(p): Json<TxnId>,
 ) -> Result<Json<Done>, AppError> {
+    let current = load_txn(&state.db, &user_id, &p.txn_id).await?;
+    let wallet = match &current {
+        Some(t) if t.category == "transfer" => atm_wallet_of(&state.db, &user_id, t).await?,
+        _ => None,
+    };
     let res = sqlx::query!("DELETE FROM transactions WHERE txn_id = ? AND user_id = ?", p.txn_id, user_id)
         .execute(&state.db)
         .await?;
     if res.rows_affected() == 0 {
         return Err(not_found("Transaction not found"));
+    }
+    // A hand entry on an account moved its balance: deleting it moves it back.
+    if let Some(t) = current.as_ref().filter(|t| t.source == "manual")
+        && let Some(acct) = &t.account_id
+    {
+        shift_unless_covered(&state.db, &user_id, acct, -signed(&t.direction, t.amount_paise), &t.occurred_on, &t.created_at).await?;
+    }
+    // An ATM withdrawal put its cash in the wallet: deleting it takes the cash back out.
+    if let (Some(wallet), Some(t)) = (&wallet, &current) {
+        shift_unless_covered(&state.db, &user_id, wallet, -t.amount_paise, &t.occurred_on, &t.created_at).await?;
     }
     Ok(Json(Done { status: true }))
 }
@@ -697,6 +1078,10 @@ pub struct CreateTxn {
     pub amount_paise: i64,
     pub merchant: Option<String>,
     pub category: String,
+    /// Paid from (or into) this account: its balance moves, as a bank text without "Avl Bal" does.
+    pub account_id: Option<String>,
+    /// Paid on this card: its dues move, as a card text does.
+    pub card_id: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -711,13 +1096,33 @@ pub async fn create(
     Json(p): Json<CreateTxn>,
 ) -> Result<Json<Created>, AppError> {
     check_category(&p.category)?;
-    parse_date(&p.occurred_on).ok_or_else(|| bad_request("occurred_on must look like 2026-11-02"))?;
+    let today = today_local();
+    let day = check_manual(p.amount_paise, &p.occurred_on, today)?;
     if !matches!(p.direction.as_str(), "debit" | "credit") {
         return Err(bad_request("direction must be debit or credit"));
     }
-    if p.amount_paise <= 0 {
-        return Err(bad_request("amount_paise must be positive"));
+    let given = |id: &Option<String>| id.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
+    let (account_id, card_id) = (given(&p.account_id), given(&p.card_id));
+    if account_id.is_some() && card_id.is_some() {
+        return Err(bad_request("Give an account or a card, not both."));
     }
+    if let Some(a) = &account_id {
+        let owned: Option<String> = sqlx::query_scalar("SELECT account_id FROM accounts WHERE account_id = ? AND user_id = ?")
+            .bind(a)
+            .bind(&user_id)
+            .fetch_optional(&state.db)
+            .await?;
+        owned.ok_or_else(|| not_found("Account not found"))?;
+    }
+    if let Some(c) = &card_id {
+        let owned: Option<String> = sqlx::query_scalar("SELECT card_id FROM cards WHERE card_id = ? AND user_id = ?")
+            .bind(c)
+            .bind(&user_id)
+            .fetch_optional(&state.db)
+            .await?;
+        owned.ok_or_else(|| not_found("Card not found"))?;
+    }
+    let occurred_on = day.to_string();
     let txn_id = nanoid!();
     let key = format!("manual:{txn_id}");
     let merchant = p.merchant.map(|m| m.trim().to_string()).filter(|m| !m.is_empty());
@@ -726,7 +1131,7 @@ pub async fn create(
          VALUES (?, ?, ?, ?, ?, ?, ?, 'manual', ?)",
         txn_id,
         user_id,
-        p.occurred_on,
+        occurred_on,
         p.direction,
         p.amount_paise,
         merchant,
@@ -735,6 +1140,33 @@ pub async fn create(
     )
     .execute(&state.db)
     .await?;
+    if account_id.is_some() || card_id.is_some() {
+        sqlx::query("UPDATE transactions SET account_id = ?, card_id = ? WHERE txn_id = ? AND user_id = ?")
+            .bind(&account_id)
+            .bind(&card_id)
+            .bind(&txn_id)
+            .bind(&user_id)
+            .execute(&state.db)
+            .await?;
+    }
+    if let Some(acct) = &account_id {
+        shift_balance(&state.db, &user_id, acct, signed(&p.direction, p.amount_paise), &occurred_on).await?;
+    }
+    if let Some(card) = &card_id {
+        let alert = Alert {
+            direction: if p.direction == "credit" { Direction::Credit } else { Direction::Debit },
+            amount_paise: p.amount_paise,
+            last4: None,
+            merchant: None,
+            date: Some(day),
+            time: None,
+            balance_paise: None,
+            available_limit_paise: None,
+            reference: None,
+            card_payment: false,
+        };
+        card_alert::update_card(&state.db, &user_id, card, &alert, today).await;
+    }
     crate::handlers::activity::note(&state.db, &user_id, crate::planner::activity::Kind::Txn, &txn_id, 1).await;
     Ok(Json(Created { txn_id, status: true }))
 }
@@ -1084,6 +1516,10 @@ async fn import_and_catch_up(db: &sqlx::SqlitePool, user_id: &str, input: Statem
 
 #[cfg(test)]
 mod import_golden;
+
+/// Regressions from the June 2026 month-long stress test (`reports/arjun-june-2026`).
+#[cfg(test)]
+mod month_regressions;
 
 #[cfg(test)]
 mod statement_tests {
@@ -1529,12 +1965,12 @@ mod statement_tests {
             .execute(&state.db)
             .await
             .unwrap();
-        let body = UpdateTxn { txn_id: "t1".into(), category: "gifts".into(), merchant: None, remember: false };
+        let body = UpdateTxn { txn_id: "t1".into(), category: Some("gifts".into()), merchant: None, remember: false, amount_paise: None, occurred_on: None };
         // Unknown category: refused, nothing remembered.
-        let bad = UpdateTxn { category: "nope".into(), ..body_clone(&body) };
+        let bad = UpdateTxn { category: Some("nope".into()), ..body_clone(&body) };
         assert!(update(State(state.clone()), user(), Json(bad)).await.is_err());
         assert!(crate::merchant_rules::lookup(&state.db, "u", "acme").await.unwrap().is_none());
-        let ok = UpdateTxn { category: "shopping".into(), ..body_clone(&body) };
+        let ok = UpdateTxn { category: Some("shopping".into()), ..body_clone(&body) };
         let _ = update(State(state.clone()), user(), Json(ok)).await.unwrap_or_else(|e| panic!("{}", e.1));
         assert_eq!(crate::merchant_rules::lookup(&state.db, "u", "acme").await.unwrap().as_deref(), Some("shopping"));
 
@@ -1545,7 +1981,14 @@ mod statement_tests {
     }
 
     fn body_clone(b: &UpdateTxn) -> UpdateTxn {
-        UpdateTxn { txn_id: b.txn_id.clone(), category: b.category.clone(), merchant: b.merchant.clone(), remember: b.remember }
+        UpdateTxn {
+            txn_id: b.txn_id.clone(),
+            category: b.category.clone(),
+            merchant: b.merchant.clone(),
+            remember: b.remember,
+            amount_paise: b.amount_paise,
+            occurred_on: b.occurred_on.clone(),
+        }
     }
 
     #[tokio::test]

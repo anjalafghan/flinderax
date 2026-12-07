@@ -247,6 +247,57 @@ pub fn is_pay_text(text: &str) -> bool {
     regex!(r"(?i)salary|\bneft\b").is_match(text)
 }
 
+/// What a bank debit is from its wording alone, when its payee names nothing a rule knows: a
+/// credit card bill paid from the account, a SIP or mutual fund buy, or cash from an ATM.
+pub fn debit_kind(text: &str) -> Option<&'static str> {
+    if regex!(r"(?i)(towards|for)\s+(the\s+)?(payment\s+of\s+)?.{0,40}credit\s*card|credit\s*card\s+(bill|payment|dues)|\bcards?\s+(and|&)\s+payment\s+services|\bcc\s+(bill|payment)\b")
+        .is_match(text)
+    {
+        Some("transfer")
+    } else if regex!(r"(?i)\bsip\b|mutual\s*fund|\biccl\b|\bbse\s*star|\bnse\s*clearing|\bcams\b|kfintech|indian\s+clearing\s+corp").is_match(text) {
+        Some("investments")
+    } else if is_atm_text(text) {
+        Some("cash")
+    } else {
+        None
+    }
+}
+
+/// What ties two bank texts to one movement of money: the same 12-digit bank reference, or the
+/// same UPI handle name on both sides ("arjun@okicici" and "arjun@okhdfc").
+pub fn same_money(a: &str, b: &str) -> bool {
+    if let (Some(x), Some(y)) = (crate::narration::rrn_of(a), crate::narration::rrn_of(b))
+        && x == y
+    {
+        return true;
+    }
+    let handles = |t: &str| -> Vec<String> {
+        regex!(r"(?i)\b([a-z0-9][a-z0-9._-]{2,})@[a-z]{2,}\b").captures_iter(t).map(|c| c[1].to_ascii_lowercase()).collect()
+    };
+    let hb = handles(b);
+    handles(a).iter().any(|h| hb.contains(h))
+}
+
+/// The masked account or card digits a text prints ("A/c XX7314", "**4821").
+pub fn masked_digits(text: &str) -> Vec<String> {
+    regex!(r"(?i)(?:x+|\*+)(\d{3,4})\b").captures_iter(text).map(|c| c[1].to_string()).collect()
+}
+
+/// Cash taken out at an ATM.
+pub fn is_atm_text(text: &str) -> bool {
+    // "ATM" alone is not enough: some banks' footers say "block your card via ATM / NetBanking".
+    regex!(r"(?i)cash\s+withdrawal|\bwithdrawn\b.{0,40}\batm\b|\batm\b.{0,20}\b(wdl|withdrawal|withdrawn|cash)\b|\bat\s+(an?\s+)?atm\b|\bnwd\b")
+        .is_match(text)
+}
+
+/// A payee that is a business, not a person who could owe you: "PRIYA DESIGN STUDIO", "ACME PVT LTD".
+pub fn is_business_name(name: &str) -> bool {
+    // Only words a person's name never carries: not "bank" or "payment" (a UPI payer string can
+    // carry its bank's name), not "india", "global", "trust" or "co" (except as "& Co").
+    regex!(r"(?i)\b(pvt|private\s+limited|ltd|limited|llp|inc|corp(oration)?|company|studios?|solutions|services|technologies|enterprises?|traders|trading|agency|consult(ing|ants)|designs?|labs|ventures|industries|software|infotech|associates|foundation|retail|insurance)\b|&\s*co\b")
+        .is_match(name)
+}
+
 /// Money sent or received over UPI (person to person, usually).
 pub fn is_upi_text(text: &str) -> bool {
     regex!(r"(?i)\bupi\b").is_match(text)
@@ -451,6 +502,30 @@ pub fn categorize(merchant: Option<&str>, direction: Direction, card_payment: bo
 mod tests {
     use super::*;
     use time::macros::date;
+
+    #[test]
+    fn debit_wording_says_card_bill_sip_or_atm() {
+        let kind = debit_kind;
+        assert_eq!(kind("Rs.12500.00 debited from a/c **4821 on 29-06-26 towards payment of HDFC Bank Credit Card XX9031"), Some("transfer"));
+        assert_eq!(kind("INR 5,000.00 debited from A/c XX4821 to SBI CARDS AND PAYMENT SERVICES on 29-Jun-26"), Some("transfer"));
+        assert_eq!(kind("Rs 10000.00 debited from A/c XX4821 on 01-06-26 ACH-DR ICCL MUTUAL FUND SIP"), Some("investments"));
+        assert_eq!(kind("Rs.2000 withdrawn at ATM S1AW0123 from A/c XX4821 on 05-06-26"), Some("cash"));
+        assert_eq!(kind("Rs.250 spent on HDFC Bank Card XX9031 at SWIGGY on 2026-06-05"), None);
+        assert_eq!(kind("Rs.300 debited from A/c XX4821 to ZOMATO. Not you? Block your card via ATM/NetBanking"), None);
+        assert_eq!(kind("Rs.1000 debited from A/c XX4821 on 05-06-26 ATM WDL S1AW0123"), Some("cash"));
+    }
+
+    #[test]
+    fn business_names_are_not_people() {
+        assert!(is_business_name("PRIYA DESIGN STUDIO"));
+        assert!(is_business_name("Acme Pvt Ltd"));
+        assert!(!is_business_name("RHEA KAPOOR"));
+        assert!(!is_business_name("KARAN MEHTA"));
+        assert!(is_business_name("SHARMA & CO"));
+        assert!(!is_business_name("RAHUL SHARMA HDFC BANK"));
+        assert!(!is_business_name("UPI PAYMENT RAHUL"));
+        assert!(!is_business_name("JOY INDIA"));
+    }
 
     /// The old, quadratic version: the reference the fast one must agree with.
     fn truncated_match_slow(norm: &str, pat: &str) -> bool {

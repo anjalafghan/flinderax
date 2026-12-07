@@ -95,6 +95,10 @@ pub async fn match_payback(db: &SqlitePool, user_id: &str, txn_id: &str, amount:
     .fetch_optional(db)
     .await?;
     let Some((on, from, category, false)) = row else { return Ok(None) };
+    // A business paying in is a client or a merchant, never a friend settling up.
+    if from.as_deref().is_some_and(alerts::is_business_name) {
+        return Ok(None);
+    }
     let from_a_person = matches!(category.as_str(), "people" | "uncategorized") || (category == "income" && alerts::is_upi_text(text));
     let Some(day) = crate::planner::dates::parse_ymd(&on).filter(|_| from_a_person) else { return Ok(None) };
     let slack = PAYBACK_SLACK_PAISE.max(amount * PAYBACK_SLACK_BPS / 10_000);
