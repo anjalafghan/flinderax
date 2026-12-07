@@ -57,6 +57,10 @@ The look is the approved 7 Dec 2026 mockups ("Technical Grotesque"), written dow
 `DATABASE_URL=sqlite:///tmp/prep.db?mode=rwc cargo sqlx database setup && DATABASE_URL=... cargo sqlx prepare -- --bin joy`.
 After new migrations, run tests with `SQLX_OFFLINE=true` until your `.env` database is migrated too.
 
+## Testing on real data
+
+`bun run pull-prod` copies production (database and photos) into `local-data/` (git-ignored). Every password in the copy becomes `local-pass-123`, and push subscriptions are dropped. `bun run dev:prod` serves it at http://localhost:3200. Check UI changes there rather than on a new empty database; run pull-prod again to reset it. Automated tests keep their own throwaway databases.
+
 ## Checks (all must be clean before merging)
 
 ```

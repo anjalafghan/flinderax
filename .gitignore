@@ -43,3 +43,6 @@ playwright-report/
 
 # Release logs (scripts/release.sh)
 /logs/
+
+# Local copy of production (scripts/pull-prod.sh)
+local-data/

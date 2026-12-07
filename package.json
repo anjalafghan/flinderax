@@ -14,7 +14,9 @@
     "release": "bash scripts/release.sh",
     "deploy:status": "bash scripts/deploy-status.sh",
     "deploy:log": "bash scripts/deploy-status.sh -f",
-    "tidy": "bash scripts/tidy-target.sh"
+    "tidy": "bash scripts/tidy-target.sh",
+    "pull-prod": "bash scripts/pull-prod.sh",
+    "dev:prod": "bash scripts/dev-prod.sh"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.1"
