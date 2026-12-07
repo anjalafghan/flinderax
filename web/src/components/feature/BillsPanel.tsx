@@ -68,8 +68,8 @@ function BillRow({ bill }: { bill: Bill }) {
   // Only a payment every few months (a perfume, clothes) can wait a month.
   const canPutOff = bill.kind === "periodic" && bill.commitment_id !== null;
   return (
-    <li className="flex items-center justify-between gap-4 px-4 py-3">
-      <div className="flex min-w-0 items-center gap-3.5">
+    <li className="flex items-center justify-between gap-3 px-3 py-3 md:gap-4 md:px-4">
+      <div className="flex min-w-0 items-center gap-3 md:gap-3.5">
         <span
           className={cn(
             "flex h-11 w-11 shrink-0 flex-col items-center justify-center rounded-sm border",
@@ -102,7 +102,7 @@ function BillRow({ bill }: { bill: Bill }) {
           {covered && <p className="m-0 mt-1 text-body-sm text-muted-foreground">{covered}</p>}
         </div>
       </div>
-      <span className="shrink-0 font-metric text-section-title tabular-nums text-foreground">
+      <span className="shrink-0 font-metric text-card-title tabular-nums text-foreground md:text-section-title">
         {formatINR(bill.amount_paise)}
       </span>
     </li>
@@ -145,7 +145,7 @@ function SuggestionRow({ s }: { s: BillSuggestion }) {
           </p>
         </div>
       </div>
-      <div className="flex shrink-0 items-center gap-2">
+      <div className="flex shrink-0 items-center gap-2 max-sm:w-full max-sm:pl-5">
         <button
           type="button"
           onClick={addIt}
@@ -170,7 +170,7 @@ function SuggestionRow({ s }: { s: BillSuggestion }) {
 function SinkingFundRow({ f }: { f: SinkingFund }) {
   const pct = progressPercent(f.saved_paise, f.amount_paise);
   return (
-    <li className="flex flex-col gap-2 rounded-input border border-separator bg-canvas p-3.5">
+    <li className="flex min-w-0 flex-col gap-2 rounded-input border border-separator bg-canvas p-3 md:p-3.5">
       <div className="flex items-baseline justify-between gap-2">
         <span className="min-w-0 truncate text-body-md font-medium text-foreground" title={f.label}>
           {f.label}
@@ -188,10 +188,11 @@ function SinkingFundRow({ f }: { f: SinkingFund }) {
       >
         <Bar pct={pct} accent="emerald" />
       </div>
-      <div className="flex items-center justify-between gap-2 text-body-sm text-muted-foreground">
+      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-body-sm text-muted-foreground">
         <span>{formatINR(f.saved_paise)} set aside</span>
         <span className="font-mono">
-          Due {formatDay(f.due)} · {pct}%
+          Due {formatDay(f.due)}
+          <span className="max-md:hidden"> · {pct}%</span>
         </span>
       </div>
     </li>
@@ -228,12 +229,12 @@ export function BillsPanel() {
   const fundsSaved = funds.reduce((a, f) => a + f.saved_paise, 0);
 
   return (
-    <div id="bills" className="flex scroll-mt-24 flex-col gap-6">
+    <div id="bills" className="flex scroll-mt-24 flex-col gap-4 md:gap-6">
       {isLoading && <p className="m-0 text-body-sm text-muted-foreground">Loading bills...</p>}
       {isError && <p className="m-0 text-body-sm text-destructive">Could not load bills. Try again in a moment.</p>}
 
       {data && (
-        <section aria-label="Bills summary" className="grid grid-cols-1 items-stretch gap-4 md:grid-cols-3">
+        <section aria-label="Bills summary" className="grid grid-cols-2 items-stretch gap-3 md:grid-cols-3 md:gap-4">
           <Kpi
             label="Due in next 30 days"
             dot="amber"
@@ -251,6 +252,7 @@ export function BillsPanel() {
             }
           />
           <Kpi
+            className="max-md:col-span-2"
             label="Saving up for"
             dot="muted"
             value={formatINR(fundsTarget)}
@@ -259,9 +261,9 @@ export function BillsPanel() {
         </section>
       )}
 
-      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
-        <div className="flex flex-col gap-6 lg:col-span-7">
-          <Panel aria-labelledby="upcoming-bills-title" className="flex flex-col gap-6">
+      <div className="grid grid-cols-1 items-start gap-4 md:gap-6 lg:grid-cols-12">
+        <div className="flex flex-col gap-4 md:gap-6 lg:col-span-7">
+          <Panel aria-labelledby="upcoming-bills-title" className="flex flex-col gap-5 md:gap-6">
             {cardHead(
               "upcoming-bills-title",
               "Upcoming bills",
@@ -325,7 +327,7 @@ export function BillsPanel() {
               "Set aside monthly for irregular bills",
               `${progressPercent(fundsSaved, fundsTarget)}%`,
             )}
-            <ul className="m-0 flex list-none flex-col gap-2.5 p-0">
+            <ul className="m-0 grid list-none grid-cols-1 gap-2.5 p-0 min-[400px]:grid-cols-2 lg:grid-cols-1">
               {funds.map((f) => (
                 <SinkingFundRow key={`${f.label}-${f.due}`} f={f} />
               ))}

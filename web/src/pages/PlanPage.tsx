@@ -38,7 +38,8 @@ import { accountName } from "@/utils/planner";
 import { checkDatedAmount } from "@/utils/validate";
 import { cn } from "@/utils/cn";
 import { GuidanceCard } from "@/components/feature/GuidanceCard";
-import { segBarClass, segItemClass } from "@/components/ui/segmented";
+import { ScrollFade } from "@/components/ui/scroll-fade";
+import { segBarClass, segItemClass, segRowClass } from "@/components/ui/segmented";
 import { PageMain } from "@/components/layout/PageMain";
 import { AddPaymentDialog, FixedPayments } from "@/components/feature/fixed/FixedPayments";
 
@@ -496,10 +497,10 @@ export default function PlanPage() {
       <Header />
       <PageMain className="page flex flex-col gap-5 md:gap-7">
         <section aria-label="Budget" className="flex flex-col gap-5">
-          <div className="flex flex-wrap items-end justify-between gap-4">
-            <div>
+          <div className="flex items-start justify-between gap-3 md:items-end md:gap-4">
+            <div className="min-w-0">
               <h1 className="m-0 text-balance text-section-title text-foreground md:text-hero-title">Budget</h1>
-              <p className="m-0 mt-1 text-body-md text-muted-foreground">
+              <p className="m-0 mt-1 text-body-sm text-muted-foreground md:text-body-md">
                 This month's plan: what to set aside, what's due, and what you can afford.
               </p>
             </div>
@@ -507,7 +508,7 @@ export default function PlanPage() {
               <button
                 type="button"
                 onClick={action.onClick}
-                className="inline-flex min-h-9 items-center gap-2 rounded-input bg-primary px-4 text-label-sm text-primary-foreground transition-opacity duration-180 ease-state hover:opacity-90"
+                className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-input bg-primary px-3 text-label-sm text-primary-foreground transition-opacity duration-180 ease-state hover:opacity-90 md:gap-2 md:px-4"
               >
                 <Plus className="h-4 w-4" aria-hidden />
                 {action.label}
@@ -516,6 +517,7 @@ export default function PlanPage() {
           </div>
 
           <nav aria-label="Budget sections" className={segBarClass}>
+            <ScrollFade watch={active} className={segRowClass}>
             {SECTIONS.map((s) => {
               const on = s.id === active;
               const n = counts[s.id];
@@ -532,10 +534,11 @@ export default function PlanPage() {
                 </button>
               );
             })}
+            </ScrollFade>
           </nav>
         </section>
 
-        <div className={cn("flex flex-col gap-6", !wide && "max-w-3xl")}>
+        <div className={cn("flex flex-col gap-4 md:gap-6", !wide && "max-w-3xl")}>
           {active === "month" && <GuidanceCard />}
           {active === "afford" && <AffordPanel />}
           {active === "bills" && <BillsPanel />}

@@ -454,9 +454,9 @@ export function GoalsPanel({
   const reserve = data?.reserve ?? null;
 
   return (
-    <div id="goals" className="flex scroll-mt-24 flex-col gap-6">
+    <div id="goals" className="flex scroll-mt-24 flex-col gap-4 md:gap-6">
       {data && (
-        <section aria-label="Goals summary" className="grid grid-cols-1 items-stretch gap-4 md:grid-cols-3">
+        <section aria-label="Goals summary" className="grid grid-cols-2 items-stretch gap-3 md:grid-cols-3 md:gap-4">
           <Kpi
             label="Emergency cover"
             dot="blue"
@@ -471,6 +471,7 @@ export function GoalsPanel({
           />
           {reserve && (
             <Kpi
+              className="max-md:col-span-2"
               label={`${reserve.account_name} reserve`}
               dot={reserve.short_paise > 0 ? "amber" : "muted"}
               value={formatINR(reserve.savings_paise)}
@@ -492,8 +493,8 @@ export function GoalsPanel({
         </section>
       )}
 
-      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
-        <section aria-label="Active goals" className="flex flex-col gap-4 lg:col-span-8">
+      <div className="grid grid-cols-1 items-start gap-4 md:gap-6 lg:grid-cols-12">
+        <section aria-label="Active goals" className="flex flex-col gap-3 md:gap-4 lg:col-span-8">
           {isLoading && <p className="m-0 text-body-sm text-muted-foreground">Loading goals...</p>}
           {isError && (
             <p className="m-0 text-body-sm text-destructive">Could not load goals. Try again in a moment.</p>
@@ -543,7 +544,7 @@ export function GoalsPanel({
             </Panel>
           )}
           {data && data.goals.length > 0 && (
-            <ul className="m-0 flex list-none flex-col gap-4 p-0">
+            <ul className="m-0 flex list-none flex-col gap-3 p-0 md:gap-4">
               {data.goals.map((g, i) => (
                 <GoalItem key={g.id} goal={g} rank={i + 1} />
               ))}
@@ -565,8 +566,8 @@ export function GoalsPanel({
           )}
         </section>
 
-        <aside aria-label="Goal funding order and archive" className="flex flex-col gap-5 lg:col-span-4">
-          <Panel as="div" className="flex flex-col gap-4 p-5 md:p-5">
+        <aside aria-label="Goal funding order and archive" className="flex flex-col gap-4 md:gap-5 lg:col-span-4">
+          <Panel as="div" className="flex flex-col gap-4 md:p-5">
             <div>
               <h3 className="m-0 text-section-title text-foreground">How goals fill</h3>
               <p className="m-0 mt-1.5 text-body-sm leading-relaxed text-muted-foreground">

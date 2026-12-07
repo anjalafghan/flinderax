@@ -109,9 +109,9 @@ export function Kpi({
   className?: string;
 }) {
   return (
-    <div className={cn("flex h-full flex-col justify-between gap-2 rounded-card border border-separator bg-card p-5", className)}>
-      <Eyebrow dot={dot}>{label}</Eyebrow>
-      <p className="m-0 font-metric text-metric-xl tabular-nums text-foreground">{value}</p>
+    <div className={cn("flex h-full min-w-0 flex-col justify-start gap-1.5 rounded-card border border-separator bg-card p-4 md:justify-between md:gap-2 md:p-5", className)}>
+      <Eyebrow dot={dot} className="max-md:text-[11px] max-md:tracking-wide">{label}</Eyebrow>
+      <p className="m-0 font-metric text-section-title font-bold tabular-nums text-foreground md:text-metric-xl">{value}</p>
       {note != null && <p className={cn("m-0 text-body-sm text-muted-foreground", noteClass)}>{note}</p>}
     </div>
   );

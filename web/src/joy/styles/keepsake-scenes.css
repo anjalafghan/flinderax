@@ -447,6 +447,10 @@
 }
 .joy .mu-pl-what a {
   color: inherit;
+  /* A thumb-sized hit area around a one-line link, without moving the line. */
+  display: inline-block;
+  padding-block: 12px;
+  margin-block: -12px;
 }
 .joy .mu-hearts {
   margin-left: 8px;

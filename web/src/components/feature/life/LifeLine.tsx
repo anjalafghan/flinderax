@@ -54,7 +54,7 @@ function Stats({ line, plan }: { line: Line; plan?: Line }) {
   const at60 = m.at_60_today_paise !== null ? formatCompactINR(m.at_60_today_paise) : null;
   const atEnd = formatCompactINR(m.at_end_today_paise);
   return (
-    <section aria-label="Your plan in four answers" className="grid grid-cols-1 items-stretch gap-4 sm:grid-cols-2 lg:grid-cols-4">
+    <section aria-label="Your plan in four answers" className="grid grid-cols-2 items-stretch gap-3 md:gap-4 lg:grid-cols-4">
       <Kpi
         label="Work becomes optional"
         dot={m.free_at_age === null ? "red" : "emerald"}
@@ -166,7 +166,7 @@ function Chart({
       : [],
   );
   return (
-    <div className="rounded-input border border-separator bg-canvas p-3 md:p-5">
+    <div className="-mx-1 rounded-input border border-separator bg-canvas px-1 py-2 md:mx-0 md:p-5">
       <LineChart
         labels={labels}
         series={series}
@@ -212,7 +212,7 @@ function Years({ line }: { line: Line }) {
   if (rows.length === 0 && free === null) return null;
   return (
     <ol
-      className="m-0 grid list-none grid-cols-1 gap-3 p-0 sm:grid-cols-2 lg:grid-cols-4"
+      className="m-0 grid list-none grid-cols-1 gap-2 p-0 sm:grid-cols-2 md:gap-3 lg:grid-cols-4"
       aria-label="The years ahead"
     >
       {rows.map((r) => (
@@ -457,7 +457,7 @@ export function LifeLine({ bands = true }: { bands?: boolean }) {
     <>
       <Stats line={shown} plan={preview ? data.line : undefined} />
 
-      <Panel aria-labelledby="lifeline-title" className="flex flex-col gap-5">
+      <Panel aria-labelledby="lifeline-title" className="flex flex-col gap-4 md:gap-5">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h2 id="lifeline-title" className="m-0 text-section-title text-foreground">
@@ -508,7 +508,7 @@ export function LifeLine({ bands = true }: { bands?: boolean }) {
         )}
       </Panel>
 
-      <Panel aria-label="Choices" className="flex flex-col gap-6">
+      <Panel aria-label="Choices" className="flex flex-col gap-5 md:gap-6">
         {data.choices.length > 0 && (
           <div className="grid gap-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -524,7 +524,7 @@ export function LifeLine({ bands = true }: { bands?: boolean }) {
               {data.choices.map((c) => (
                 <li
                   key={c.id}
-                  className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-input border border-separator bg-canvas px-4 py-3"
+                  className="flex flex-col gap-2 rounded-input border border-separator bg-canvas px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4"
                 >
                   <label className="flex min-h-11 min-w-0 flex-1 cursor-pointer items-center gap-3 text-body-md">
                     <input
@@ -543,7 +543,7 @@ export function LifeLine({ bands = true }: { bands?: boolean }) {
                       </span>
                     </span>
                   </label>
-                  <span className="flex shrink-0 items-center gap-1">
+                  <span className="flex shrink-0 items-center justify-between gap-1 max-sm:border-t max-sm:border-separator max-sm:pt-2">
                     <button
                       type="button"
                       className={pillClass}

@@ -65,7 +65,7 @@ export function CatchUpSection({ people }: { people: PersonRow[] }) {
         >
           <span
             aria-hidden
-            className="flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-[8px] bg-sky text-white"
+            className="flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-[8px] border border-separator bg-raised text-foreground"
           >
             <MessageCircleHeart className="h-5 w-5" />
           </span>

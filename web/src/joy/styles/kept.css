@@ -176,6 +176,17 @@
     color: var(--ink-soft);
     transform: rotate(6deg);
   }
+  /* On a phone there is no margin to write in: the note follows "Together, since…" instead of
+     landing on the eyebrow. */
+  @media (max-width: 759px) {
+    .k-margin {
+      position: static;
+      margin-top: 10px;
+      text-align: right;
+      font-size: 1.35rem;
+      transform: rotate(-3deg);
+    }
+  }
   /* ── month pages ─────────────────────────────────────────── */
   .k-book {
     display: grid;

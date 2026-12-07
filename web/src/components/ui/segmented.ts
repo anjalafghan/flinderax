@@ -3,7 +3,10 @@ import { cn } from "@/utils/cn";
 
 /** The segmented bar of a page's sections ("This month · Bills · Goals"): a card strip, the open one inverted. */
 export const segBarClass =
-  "inline-flex max-w-full items-center gap-1 self-start overflow-x-auto rounded-input border border-separator bg-card p-1";
+  "flex min-w-0 max-w-full self-start overflow-hidden rounded-input border border-separator bg-card p-1";
+
+/** The scrolling row inside the bar (a ScrollFade): no scrollbar, the open item kept in view. */
+export const segRowClass = "min-w-0 items-center py-0";
 
 /** One item of the segmented bar. */
 export function segItemClass(on: boolean): string {

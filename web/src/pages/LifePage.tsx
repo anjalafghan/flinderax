@@ -22,7 +22,8 @@ import { LifeLine } from "@/components/feature/life/LifeLine";
 import { hue, ink, type Hue } from "@/components/feature/life/hue";
 import { RupeeOdometer } from "@/components/feature/life/flair";
 import { Header } from "@/components/layout/Header";
-import { segBarClass, segItemClass } from "@/components/ui/segmented";
+import { ScrollFade } from "@/components/ui/scroll-fade";
+import { segBarClass, segItemClass, segRowClass } from "@/components/ui/segmented";
 import { Button } from "@/components/ui/button";
 import { ResetButton } from "@/components/ui/reset-button";
 import { Input } from "@/components/ui/input";
@@ -1028,8 +1029,9 @@ export default function LifePage() {
     <div className="min-h-screen text-foreground">
       <Header />
       <PageMain className="page flex flex-col gap-5 md:gap-7">
-        <section aria-label="Life line" className="flex flex-col gap-5">
+        <section aria-label="Life line" className="flex flex-col gap-3 md:gap-5">
           <nav aria-label="Life sections" className={cn(segBarClass, "max-md:hidden")}>
+            <ScrollFade className={segRowClass}>
             {LIFE_TABS.map((t) => (
               <Link
                 key={t.to}
@@ -1041,11 +1043,12 @@ export default function LifePage() {
                 {t.label}
               </Link>
             ))}
+            </ScrollFade>
           </nav>
-          <div className="flex flex-wrap items-end justify-between gap-4">
+          <div className="flex flex-wrap items-end justify-between gap-3 md:gap-4">
             <div>
               <h1 className="m-0 text-balance text-section-title text-foreground md:text-hero-title">Life line</h1>
-              <p className="m-0 mt-1 max-w-2xl text-body-md text-muted-foreground">
+              <p className="m-0 mt-1 max-w-2xl text-body-sm text-muted-foreground md:text-body-md">
                 Your money from now to 90, and what each choice does to it: the wedding, a child, a home, work and
                 later life.
               </p>
