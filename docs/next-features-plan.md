@@ -123,7 +123,7 @@ Steps 1 and 2 are independent and could run in parallel. 3 to 6 touch overlappin
 - After SQL changes: `cargo sqlx prepare -- --bin joy`.
 - Push notifications: counts only.
 - Checks: `cargo test --all-targets`, `cargo clippy --all-targets -- -D warnings`, `bun run typecheck`, `bun run --cwd web lint`, `bun run --cwd web test`.
-- Commit to `develop`, merge to `master`, then `fly deploy --depot=false`.
+- Commit to `develop`, push `develop`, then `fly deploy --depot=false` (`bun run release`).
 
 ## Open questions for you
 

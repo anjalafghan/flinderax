@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Ship develop: checks -> merge develop into master -> push both -> fly deploy -> /healthz.
+# Ship develop: checks -> push develop -> fly deploy -> /healthz. master is not touched.
 #
 #   bun run release                 start a release in the background and return at once
 #   bun run release --skip-checks   same, without the test/lint suite (use when you just ran it;
@@ -9,7 +9,7 @@
 #
 # It works in its own temporary git worktree, so it never switches branches or touches uncommitted
 # files in your checkout. Commit what you want shipped to develop first; only committed work ships.
-# RELEASE_DRY_RUN=1 does everything except push, move master and fly deploy (it prints those instead).
+# RELEASE_DRY_RUN=1 does everything except push and fly deploy (it prints those instead).
 # Logs: logs/deploys/<time>.log, with logs/deploys/latest.log and latest.status pointing at the newest.
 set -Eeuo pipefail
 
@@ -103,24 +103,11 @@ if [[ "${1:-}" == "--run" ]]; then
     echo "(checks skipped)"
   fi
 
-  step "merge develop into master"
-  git checkout --detach master
-  if git merge-base --is-ancestor develop HEAD; then
-    echo "master already has develop; nothing to merge"
-  else
-    git merge --no-ff develop -m "Merge develop: $(git log -1 --format=%s develop)"
-  fi
   SHIP="$(git rev-parse --short HEAD)"
   status_set "commit=$SHIP"
 
-  step "push develop and master"
-  act git push origin develop "HEAD:refs/heads/master"
-  # Move the local master branch too, unless a checkout is sitting on it (then: git pull there).
-  if git -C "$ROOT" worktree list --porcelain | grep -qx 'branch refs/heads/master'; then
-    echo "note: master is checked out in a worktree; run 'git pull --ff-only' there to catch up"
-  else
-    act git -C "$ROOT" branch -f master HEAD
-  fi
+  step "push develop"
+  act git push origin develop
 
   if [[ -n "$FAST" ]]; then
     if [[ -n "${BUILD_PID:-}" ]]; then
@@ -130,7 +117,7 @@ if [[ "${1:-}" == "--run" ]]; then
       cat "$WT/.build.log"
       [[ "$rc" == 0 ]] || { echo "background build failed (exit $rc)"; false; }
     fi
-    # The build ran from develop before the merge; if the merge changed any file, build what ships.
+    # Build here unless the background build already made this commit.
     if [[ -z "$BUILT" ]] || ! git diff --quiet "$BUILT" HEAD; then
       step "build on this Mac"
       bash "$ROOT/scripts/build-prebuilt.sh" "$STAGE"
@@ -177,11 +164,9 @@ fi
 command -v fly >/dev/null || { echo "fly CLI not found"; exit 1; }
 git -C "$ROOT" fetch -q origin
 # Refuse to ship over work that only exists on GitHub.
-for b in develop master; do
-  if ! git -C "$ROOT" merge-base --is-ancestor "origin/$b" "$b"; then
-    echo "origin/$b has commits your local $b doesn't. Pull them first (git fetch; merge into $b)."; exit 1
-  fi
-done
+if ! git -C "$ROOT" merge-base --is-ancestor origin/develop develop; then
+  echo "origin/develop has commits your local develop doesn't. Pull them first (git pull --ff-only on develop)."; exit 1
+fi
 
 TS="$(date '+%Y-%m-%d_%H-%M-%S')"
 LOG="$DIR/$TS.log"
