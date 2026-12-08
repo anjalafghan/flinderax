@@ -170,6 +170,9 @@ pub struct Summary {
     /// You are in a couple, so Dates figures exist.
     pub connected: bool,
     pub partner_paise: i64,
+    /// What goes each month into an RD kept for Dates (a trips RD): out of what they put in, not
+    /// part of the budget to spend.
+    pub dates_saving_paise: i64,
     pub month: Option<MonthOut>,
     pub recent: Vec<RecentOut>,
     /// Transactions labelled as dates on this refresh.
@@ -182,7 +185,9 @@ pub async fn summary(State(state): State<AppState>, Extension((user_id, _)): Use
     if let Some((couple, who)) = couple_of(db, &user_id).await? {
         let p = local_payload(db, &couple, Some(who)).await?;
         let partner = partner_covers(db, &couple, who, this_month_budget(&p, today_local())).await?;
-        let mut out = Summary { connected: true, partner_paise: partner, ..Default::default() };
+        // Settings show what they put in all told; the part that goes into a trips RD is said beside it.
+        let all_in = covers(db, &couple, 1 - who).await?.unwrap_or(partner);
+        let mut out = Summary { connected: true, partner_paise: all_in, dates_saving_paise: dates_saving(db, &couple).await?, ..Default::default() };
         out.labelled = label_dates(db, &user_id, &p).await?;
         fill_month(&mut out, &p, partner);
         return Ok(Json(out));
@@ -329,17 +334,35 @@ pub async fn partner_money(db: &sqlx::SqlitePool, user_id: &str) -> Result<Optio
     Ok(Some(PartnerMoney { name, amount }))
 }
 
-/// What the other person puts towards dates each month out of `budget`, in paise: their
-/// `COVERS_<slot>`; else, when only yours is
-/// set, the rest of the budget (so the two of you always see shares that add up); else half the
-/// budget when there are two of you; else nothing. Money and Dates both use this, so the date pot
-/// is the same on both pages.
+/// What goes into accounts kept for Dates (a trips RD) this month, from either of you: monthly
+/// payments into an RD / FD marked for Dates. It comes out of what the person who covers puts in,
+/// and is not part of the budget to spend on dates.
+pub async fn dates_saving(db: &sqlx::SqlitePool, couple: &str) -> Result<i64, AppError> {
+    let users: Vec<(Option<String>, Option<String>)> = sqlx::query_as("SELECT user_0, user_1 FROM couples WHERE couple_id = ?").bind(couple).fetch_all(db).await?;
+    let month = crate::planner::month_index(today_local());
+    let mut total = 0;
+    for uid in users.into_iter().flat_map(|(a, b)| [a, b]).flatten() {
+        total += crate::handlers::dashboard::load_commitments(db, &uid)
+            .await?
+            .iter()
+            .filter(|c| c.active && c.bucket == crate::planner::Bucket::Dates)
+            .map(|c| crate::planner::monthly_equivalent(c, month))
+            .sum::<i64>();
+    }
+    Ok(total)
+}
+
+/// What the other person puts towards spending on dates each month out of `budget` (the money to
+/// spend, a trips RD left out), in paise: their `COVERS_<slot>` less what goes into the RD; else,
+/// when only yours is set, the rest of the budget (so the two of you always see shares that add
+/// up); else half the budget when there are two of you; else nothing. Money and Dates both use
+/// this, so the date pot is the same on both pages.
 pub async fn partner_covers(db: &sqlx::SqlitePool, couple: &str, who: usize, budget: i64) -> Result<i64, AppError> {
     if let Some(total) = covers(db, couple, 1 - who).await? {
-        return Ok(total);
+        return Ok((total - dates_saving(db, couple).await?).max(0));
     }
     if let Some(total) = covers(db, couple, who).await? {
-        return Ok((budget - total).max(0));
+        return Ok((budget - (total - dates_saving(db, couple).await?).max(0)).max(0));
     }
     let two = sqlx::query_scalar!(
         r#"SELECT (user_0 IS NOT NULL AND user_1 IS NOT NULL) AS "two!: bool" FROM couples WHERE couple_id = ?"#,

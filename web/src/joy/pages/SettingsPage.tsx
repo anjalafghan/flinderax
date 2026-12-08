@@ -182,8 +182,9 @@ function CoversCard({
         <p className="hint soft" id="covers-hint">
           The rest of the monthly budget is yours. This sets your share when you
           settle up, and it counts as money coming in on payday in Safe to Spend.
-          Saving some of it for trips? Mark that RD as kept for Dates in Money,
-          under Accounts: what goes into it comes out of the Dates budget.
+          {(q.data?.dates_saving_paise ?? 0) > 0
+            ? `Of it, ${currency}${Math.round((q.data?.dates_saving_paise ?? 0) / 100).toLocaleString("en-IN")} goes into your trips RD each month; the rest is for dates.`
+            : "Saving some of it for trips? Mark that RD as kept for Dates in Money, under Accounts: what goes into it is kept out of the budget to spend."}
         </p>
       </div>
       <div className="set-row">

@@ -668,6 +668,21 @@ async fn partners_settle_up_date_money() {
     assert_eq!(sa["your_share_bps"], 7_500);
     assert_eq!(sa["your_share_bps"].as_i64().unwrap() + sb["your_share_bps"].as_i64().unwrap(), 10_000);
     assert_eq!(sa["balance_paise"].as_i64().unwrap(), -sb["balance_paise"].as_i64().unwrap());
+
+    // B puts in ₹6,000 and ₹2,000 of it goes into A's trips RD, kept for Dates: the budget to spend
+    // stays ₹16,000, B's part of it is ₹4,000, and settings still show the ₹6,000 with the RD beside it.
+    let (_, hdfc) = authed_post(&app, &a, "/api/account/create", json!({"name": "HDFC", "kind": "bank", "balance_paise": 0, "role": "spending"})).await;
+    let hdfc = serde_json::from_str::<Value>(&hdfc).unwrap()["account_id"].as_str().unwrap().to_string();
+    let (_, rd) = authed_post(&app, &a, "/api/account/create", json!({"name": "RD for trips", "kind": "rd", "balance_paise": 0, "purpose": "dates"})).await;
+    let rd = serde_json::from_str::<Value>(&rd).unwrap()["account_id"].as_str().unwrap().to_string();
+    let (st, body) = authed_post(&app, &a, "/api/plan/commitment/create",
+        json!({"label": "RD for trips", "amount_paise": 200_000, "day_of_month": 1, "account_id": hdfc, "to_account_id": rd, "category": "rd", "bucket": "savings"})).await;
+    assert!(st.is_success(), "{body}");
+    authed_post(&app, &a, "/api/joy/partner", json!({"partner_paise": 600_000})).await;
+    let summary = authed_get(&app, &a, "/api/joy/summary").await;
+    assert_eq!((summary["partner_paise"].as_i64(), summary["dates_saving_paise"].as_i64()), (Some(600_000), Some(200_000)), "{summary}");
+    assert_eq!(authed_get(&app, &a, "/api/joy/settle").await["your_share_bps"], 7_500);
+    assert_eq!(authed_get(&app, &b, "/api/joy/settle").await["your_share_bps"], 2_500);
     authed_post(&app, &a, "/api/dates/budget", json!({"amount": ""})).await;
 
     // What the partner covers goes back to the default (half the budget) on reset.

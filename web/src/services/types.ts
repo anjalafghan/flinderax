@@ -678,6 +678,8 @@ export interface JoyRecent {
 export interface JoySummary {
   connected: boolean;
   partner_paise: number;
+  /** Of what the partner puts in, what goes each month into an RD kept for Dates. */
+  dates_saving_paise?: number;
   month: JoyMonth | null;
   recent: JoyRecent[];
   labelled: number;

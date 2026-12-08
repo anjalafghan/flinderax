@@ -335,6 +335,9 @@ mod tests {
         });
         let s = compute(&i);
         assert_eq!(s.spending.personal_allowance_paise, 1_020_000);
+        i.dates = Some(DatesIn { budget: 1_600_000, partner_covers: 400_000, spent: 63_000 });
+        let s = compute(&i);
+        assert_eq!(s.spending.personal_allowance_paise, 1_020_000);
         assert_eq!(s.spending.dates.expect("dates").allowance_paise, 1_600_000, "₹12,000 + ₹6,000, less ₹2,000 to the RD");
     }
 

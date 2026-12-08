@@ -320,8 +320,9 @@ pub struct BillSetAside {
     pub amount: i64,
 }
 
-/// This month in Dates: the monthly budget (carry-over left out: what is left at payday goes to
-/// savings), what the partner covers of it, and what has gone on dates so far.
+/// This month in Dates: the monthly budget to spend (carry-over left out: what is left at payday
+/// goes to savings; a trips RD left out too), what the partner covers of it (their money less what
+/// goes into the RD), and what has gone on dates so far.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct DatesIn {
     pub budget: i64,
