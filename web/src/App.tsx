@@ -30,6 +30,7 @@ const LifePage = lazy(() => import('./pages/LifePage'))
 const GlancePage = lazy(() => import('./pages/GlancePage'))
 const CheckInPage = lazy(() => import('./pages/CheckInPage'))
 const HealthPage = lazy(() => import('./pages/HealthPage'))
+const RewardsPage = lazy(() => import('./pages/RewardsPage'))
 const PeoplePage = lazy(() => import('./pages/PeoplePage'))
 const PersonPage = lazy(() => import('./pages/PersonPage'))
 const WorkPage = lazy(() => import('./pages/WorkPage'))
@@ -79,6 +80,8 @@ function App() {
             <Route path="/spending/sort" element={<SortPayeesPage />} />
             <Route path="/joy/*" element={<DatesApp />} />
             <Route path="/health" element={<HealthPage />} />
+            <Route path="/rewards" element={<RewardsPage />} />
+            <Route path="/discipline" element={<Navigate to="/rewards" replace />} />
             <Route path="/people" element={<PeoplePage />} />
             <Route path="/people/:id" element={<PersonPage />} />
             <Route path="/work" element={<WorkPage />} />

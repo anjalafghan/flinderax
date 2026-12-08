@@ -25,6 +25,7 @@ pub mod wedding;
 pub mod cycle;
 pub mod dates;
 pub mod diet;
+pub mod discipline;
 pub mod forecast;
 pub mod goals;
 pub mod habits;

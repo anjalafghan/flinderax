@@ -25,7 +25,7 @@ const under = (pathname: string, p: string) => pathname === p || pathname.starts
 
 const PREFIXES: [Section, string[]][] = [
   ["money", ["/money", "/cards", "/accounts", "/spending", "/plan", "/working"]],
-  ["life", ["/life", "/glance", "/wedding", "/year", "/what-if", "/work", "/health"]],
+  ["life", ["/life", "/glance", "/wedding", "/year", "/what-if", "/work", "/health", "/rewards", "/discipline"]],
   ["us", ["/joy", "/people"]],
   ["review", ["/week", "/review", "/checkin"]],
   ["settings", ["/account"]],

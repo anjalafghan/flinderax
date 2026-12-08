@@ -15,6 +15,7 @@ mod dates_kept;
 mod dates_pages_golden;
 mod dates_regulars;
 mod dates_sealed;
+mod discipline;
 mod lifecycle;
 mod money_wiring;
 mod transfers;

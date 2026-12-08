@@ -2,6 +2,7 @@ import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
+  Award,
   Heart,
   Plus,
   Search,
@@ -21,6 +22,7 @@ import { getCouple, keys as joyKeys } from "@/joy/api";
 import { useSummary } from "@/hooks/usePlanner";
 import { isBlankSummary } from "@/utils/setup";
 import { useCheckinStatus } from "@/services/checkin";
+import { disciplineApi, disciplineKey } from "@/services/discipline";
 import { useHeroPhoto } from "@/components/feature/today/useHeroPhoto";
 import { useJarHead, type JarHead } from "@/components/layout/jarHead";
 
@@ -59,6 +61,7 @@ const TABS: Tab[] = [
     prefixes: ["/life", "/glance", "/wedding", "/year", "/what-if", "/work", "/health"],
   },
   { to: "/joy", label: "Us", icon: Heart, prefixes: ["/joy", "/people"] },
+  { to: "/rewards", label: "Rewards", icon: Award, prefixes: ["/rewards", "/discipline"] },
   {
     to: "/week",
     label: "Review",
@@ -285,6 +288,11 @@ function Sidebar({ current, inSettings }: { current: Tab | undefined; inSettings
   const { pathname } = useLocation();
   const { data: checkin } = useCheckinStatus();
   const reviewBadge = checkin?.status === "overdue" ? 1 : 0;
+  // Rewards waiting: unlocked ones to claim, and partner rewards you owe.
+  const { data: discipline } = useQuery({ queryKey: disciplineKey, queryFn: disciplineApi.overview, staleTime: 5 * 60_000, retry: false });
+  const rewardsBadge =
+    (Array.isArray(discipline?.rewards) ? discipline.rewards.filter((r) => r.state === "earned").length : 0) +
+    (Array.isArray(discipline?.owed_by_me) ? discipline.owed_by_me.length : 0);
   const jar = useJarHead();
   const us = current?.to === "/joy";
   return (
@@ -314,7 +322,7 @@ function Sidebar({ current, inSettings }: { current: Tab | undefined; inSettings
                   to={t.to}
                   on={open && !onSub}
                   icon={t.icon}
-                  badge={t.to === "/week" ? reviewBadge : 0}
+                  badge={t.to === "/week" ? reviewBadge : t.to === "/rewards" ? rewardsBadge : 0}
                   iconClass={us && t.to === "/joy" ? "fill-current text-accent-red" : undefined}
                   labelClass={us && t.to === "/joy" ? `${SNIGLET} text-foreground` : undefined}
                 >
@@ -553,7 +561,7 @@ export function Header() {
 }
 
 /**
- * Phones and tablets: the five sections in a bar along the bottom. The open one is the inverted tile.
+ * Phones and tablets: the six sections in a bar along the bottom. The open one is the inverted tile.
  */
 export function TabBar() {
   const { pathname } = useLocation();
@@ -561,7 +569,7 @@ export function TabBar() {
   return (
     <nav
       aria-label="Main"
-      className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 gap-1 border-t border-separator bg-sidebar px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 lg:hidden"
+      className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-6 gap-0.5 border-t border-separator bg-sidebar px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 lg:hidden"
     >
       {TABS.map((t) => {
         const active = current?.to === t.to;

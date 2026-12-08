@@ -53,3 +53,11 @@ INSERT INTO planned_outflows (outflow_id, user_id, label, on_day, amount_paise, 
 INSERT INTO activity_log (user_id, kind, day, ref_id, points) VALUES ('{U}', 'checkin', '2026-11-08', '2026-11-08', 1);
 INSERT INTO analyses (analysis_id, user_id, title, body, source, created_on) VALUES ('rt-analysis', '{U}', 'October', 'Spent less on food.', 'claude', '2026-11-02');
 INSERT INTO audit_log (token_id, user_id, method, route, status) VALUES ('rt-token', '{U}', 'POST', '/api/example', 200);
+INSERT INTO disciplines (discipline_id, user_id, name, per_week, started_on) VALUES ('disc-1', '{U}', 'Gym', 4, '2026-11-02');
+INSERT INTO discipline_checks (discipline_id, user_id, day) VALUES ('disc-1', '{U}', '2026-11-03');
+INSERT INTO discipline_skips (discipline_id, user_id, week_start) VALUES ('disc-1', '{U}', '2026-11-09');
+INSERT INTO discipline_rewards (reward_id, user_id, discipline_id, name, weeks_target, cost_paise, set_on, claimed_on, claimed_cost_paise) VALUES ('drew-1', '{U}', 'disc-1', 'Shoes', 4, 50000, '2026-11-02', '2026-11-30', 50000);
+INSERT INTO discipline_fund (user_id, monthly_paise, since) VALUES ('{U}', 100000, '2026-11');
+INSERT INTO discipline_fund_months (user_id, month, paid_in_paise) VALUES ('{U}', '2026-11', 100000);
+INSERT INTO discipline_perks (perk_id, user_id, name, note, stars) VALUES ('perk-1', '{U}', 'Lazy morning', 'No alarms before 11', 2);
+INSERT INTO discipline_perk_spends (spend_id, perk_id, user_id, stars, spent_on) VALUES ('spend-1', 'perk-1', '{U}', 2, '2026-11-30');

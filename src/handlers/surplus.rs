@@ -139,10 +139,12 @@ pub async fn spare_plan(db: &sqlx::SqlitePool, user_id: &str, today: Date) -> Re
     let goals: Vec<_> = goals.into_iter().filter(|g| in_reserve(&g.4)).collect();
     let goals_saved: i64 = goals.iter().map(|g| g.5.max(0)).sum();
     let behind = |id: &str| summary.budget.goals.iter().any(|p| p.id == id && p.status == GoalStatus::Behind);
+    // The discipline fund is set aside from savings and held in the reserve: not spare.
+    let discipline_fund = crate::handlers::discipline::fund_held(db, user_id, today).await?;
 
     Ok(spare::plan(&SpareIn {
         today: Some(today),
-        spare: reserve.free_savings_paise - goals_saved - reserve.floor_paise,
+        spare: reserve.free_savings_paise - goals_saved - reserve.floor_paise - discipline_fund,
         reserve_account: account_name,
         bills: bills::sinking_funds(&input)
             .into_iter()

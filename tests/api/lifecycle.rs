@@ -292,6 +292,8 @@ async fn export_has_the_new_tables_and_no_secrets() {
         "card_events", "card_running_state", "pending_charges", "auto_postings",
         "dismissed_recurring", "statement_imports", "statement_profiles", "tax_entries", "life_profiles", "transactions",
         "followups", "person_facts", "rewards", "reward_claims", "reward_settings", "reward_months", "activity_log", "analyses",
+        "disciplines", "discipline_checks", "discipline_skips", "discipline_rewards", "discipline_fund", "discipline_fund_months",
+        "discipline_perks", "discipline_perk_spends",
     ] {
         assert!(data[k].is_array(), "missing {k}");
     }

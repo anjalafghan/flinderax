@@ -40,6 +40,7 @@ pub mod reminders;
 pub mod review;
 pub mod activity;
 pub mod reward_fund;
+pub mod discipline;
 pub mod road;
 pub mod rewards;
 pub mod streaks;
