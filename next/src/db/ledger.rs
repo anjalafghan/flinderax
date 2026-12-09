@@ -7,7 +7,7 @@
 //! time the balance was last really known.
 
 use serde::Serialize;
-use sqlx::{SqliteExecutor, SqlitePool};
+use sqlx::SqliteExecutor;
 
 /// How an account's balance came to be known (`accounts.balance_source`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -55,7 +55,7 @@ pub async fn set_balance<'e>(db: impl SqliteExecutor<'e>, account_id: &str, pais
 /// was known after that (then it already counts it). The balance becomes an estimate and keeps the
 /// time it was last known; one never known before is dated `received_at`. Returns the account's
 /// name and new balance when it moved.
-pub async fn shift_estimate(db: &SqlitePool, account_id: &str, signed: i64, moved_at: &str, received_at: &str) -> sqlx::Result<Option<(String, i64)>> {
+pub async fn shift_estimate<'e>(db: impl SqliteExecutor<'e>, account_id: &str, signed: i64, moved_at: &str, received_at: &str) -> sqlx::Result<Option<(String, i64)>> {
     sqlx::query_as(
         "UPDATE accounts SET balance_paise = balance_paise + ?, balance_source = 'estimate',
                 balance_as_of = COALESCE(balance_as_of, ?)
@@ -74,8 +74,8 @@ pub async fn shift_estimate(db: &SqlitePool, account_id: &str, signed: i64, move
 /// balance known since already counts it: one known after the entry was made, or on a later local
 /// day than the entry's. Used with the entry's own sign to make it and the opposite sign to take it
 /// back, so both agree. The old app's `shift_unless_covered`, on instants.
-pub async fn shift_unless_covered(
-    db: &SqlitePool,
+pub async fn shift_unless_covered<'e>(
+    db: impl SqliteExecutor<'e>,
     account_id: &str,
     signed: i64,
     on: &str,
@@ -122,7 +122,7 @@ pub async fn account_name<'e>(db: impl SqliteExecutor<'e>, account_id: &str) -> 
 }
 
 /// The user's cash wallet, when they keep exactly one.
-pub async fn only_cash_account(db: &SqlitePool, user_id: &str) -> sqlx::Result<Option<String>> {
+pub async fn only_cash_account<'e>(db: impl SqliteExecutor<'e>, user_id: &str) -> sqlx::Result<Option<String>> {
     let ids: Vec<String> = sqlx::query_scalar("SELECT account_id FROM accounts WHERE user_id = ? AND kind = 'cash' LIMIT 2")
         .bind(user_id)
         .fetch_all(db)
@@ -170,7 +170,7 @@ const TXN_COLS: &str = "SELECT t.txn_id, t.occurred_on, t.direction, t.amount_pa
    LEFT JOIN cards c ON c.card_id = t.card_id
    LEFT JOIN accounts a ON a.account_id = t.account_id";
 
-pub async fn load_txn(db: &SqlitePool, user_id: &str, txn_id: &str) -> sqlx::Result<Option<TxnRow>> {
+pub async fn load_txn<'e>(db: impl SqliteExecutor<'e>, user_id: &str, txn_id: &str) -> sqlx::Result<Option<TxnRow>> {
     Ok(sqlx::query_as::<_, TxnRow>(sqlx::AssertSqlSafe(format!("{TXN_COLS} WHERE t.user_id = ? AND t.txn_id = ?")))
         .bind(user_id)
         .bind(txn_id)
@@ -180,7 +180,7 @@ pub async fn load_txn(db: &SqlitePool, user_id: &str, txn_id: &str) -> sqlx::Res
 }
 
 /// The user's transactions dated in `[from, to)`, newest first.
-pub async fn list_txns(db: &SqlitePool, user_id: &str, from: &str, to: &str) -> sqlx::Result<Vec<TxnRow>> {
+pub async fn list_txns<'e>(db: impl SqliteExecutor<'e>, user_id: &str, from: &str, to: &str) -> sqlx::Result<Vec<TxnRow>> {
     Ok(sqlx::query_as::<_, TxnRow>(sqlx::AssertSqlSafe(format!(
         "{TXN_COLS} WHERE t.user_id = ? AND t.occurred_on >= ? AND t.occurred_on < ?
           ORDER BY t.occurred_on DESC, t.created_at DESC"
@@ -196,7 +196,7 @@ pub async fn list_txns(db: &SqlitePool, user_id: &str, from: &str, to: &str) -> 
 }
 
 /// The raw text a row was read from.
-pub async fn raw_text(db: &SqlitePool, user_id: &str, txn_id: &str) -> sqlx::Result<Option<String>> {
+pub async fn raw_text<'e>(db: impl SqliteExecutor<'e>, user_id: &str, txn_id: &str) -> sqlx::Result<Option<String>> {
     Ok(sqlx::query_scalar("SELECT raw_text FROM transactions WHERE txn_id = ? AND user_id = ?")
         .bind(txn_id)
         .bind(user_id)
@@ -206,7 +206,7 @@ pub async fn raw_text(db: &SqlitePool, user_id: &str, txn_id: &str) -> sqlx::Res
 }
 
 /// A category set by hand: locked, so automatic re-checks leave it alone.
-pub async fn set_category_by_hand(db: &SqlitePool, user_id: &str, txn_id: &str, category: &str, merchant: Option<&str>) -> sqlx::Result<()> {
+pub async fn set_category_by_hand<'e>(db: impl SqliteExecutor<'e>, user_id: &str, txn_id: &str, category: &str, merchant: Option<&str>) -> sqlx::Result<()> {
     sqlx::query("UPDATE transactions SET category = ?, merchant = ?, category_locked = 1 WHERE txn_id = ? AND user_id = ?")
         .bind(category)
         .bind(merchant)
@@ -217,12 +217,12 @@ pub async fn set_category_by_hand(db: &SqlitePool, user_id: &str, txn_id: &str, 
     Ok(())
 }
 
-pub async fn set_merchant(db: &SqlitePool, user_id: &str, txn_id: &str, merchant: &str) -> sqlx::Result<()> {
+pub async fn set_merchant<'e>(db: impl SqliteExecutor<'e>, user_id: &str, txn_id: &str, merchant: &str) -> sqlx::Result<()> {
     sqlx::query("UPDATE transactions SET merchant = ? WHERE txn_id = ? AND user_id = ?").bind(merchant).bind(txn_id).bind(user_id).execute(db).await?;
     Ok(())
 }
 
-pub async fn set_amount_and_day(db: &SqlitePool, user_id: &str, txn_id: &str, amount: i64, day: &str) -> sqlx::Result<()> {
+pub async fn set_amount_and_day<'e>(db: impl SqliteExecutor<'e>, user_id: &str, txn_id: &str, amount: i64, day: &str) -> sqlx::Result<()> {
     sqlx::query("UPDATE transactions SET amount_paise = ?, occurred_on = ? WHERE txn_id = ? AND user_id = ?")
         .bind(amount)
         .bind(day)
@@ -234,7 +234,7 @@ pub async fn set_amount_and_day(db: &SqlitePool, user_id: &str, txn_id: &str, am
 }
 
 /// The user's uncategorised rows that name a payee: (txn_id, merchant).
-pub async fn uncategorized_with_merchant(db: &SqlitePool, user_id: &str) -> sqlx::Result<Vec<(String, String)>> {
+pub async fn uncategorized_with_merchant<'e>(db: impl SqliteExecutor<'e>, user_id: &str) -> sqlx::Result<Vec<(String, String)>> {
     sqlx::query_as("SELECT txn_id, merchant FROM transactions WHERE user_id = ? AND category = 'uncategorized' AND merchant IS NOT NULL")
         .bind(user_id)
         .fetch_all(db)
@@ -255,6 +255,7 @@ pub async fn set_category<'e>(db: impl SqliteExecutor<'e>, user_id: &str, txn_id
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sqlx::SqlitePool;
 
     async fn db_with_account(as_of: Option<&str>) -> SqlitePool {
         let db = crate::test_support::db().await;

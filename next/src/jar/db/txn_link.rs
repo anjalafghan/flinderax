@@ -55,14 +55,14 @@ const AUTO_LINK_TIMES_ESTIMATE: i64 = 3;
 /// money, and sets what the date really cost. Spends with no time of day, locked ones and dates
 /// sealed as a surprise for this person are left alone. Returns the date's title when linked.
 /// The row is read again: the transfer matching may have re-filed it since it was inserted.
-pub async fn auto_link_date(db: &SqlitePool, user_id: &str, txn_id: &str) -> sqlx::Result<Option<String>> {
+pub async fn auto_link_date(db: &mut sqlx::SqliteConnection, user_id: &str, txn_id: &str) -> sqlx::Result<Option<String>> {
     let txn: Option<(String, Option<String>, i64, String, bool)> = sqlx::query_as(
         "SELECT occurred_on, occurred_time, amount_paise, category, category_locked FROM transactions
           WHERE txn_id = ? AND user_id = ? AND direction = 'debit'",
     )
     .bind(txn_id)
     .bind(user_id)
-    .fetch_optional(db)
+    .fetch_optional(&mut *db)
     .await?;
     let Some((on, Some(at), amount, category, false)) = txn else { return Ok(None) };
     if !DATE_KINDS.contains(&category.as_str()) {
@@ -80,16 +80,16 @@ pub async fn auto_link_date(db: &SqlitePool, user_id: &str, txn_id: &str) -> sql
     .bind(user_id)
     .bind(&on)
     .bind(&at)
-    .fetch_optional(db)
+    .fetch_optional(&mut *db)
     .await?;
     let Some((history_id, couple, est, title)) = date else { return Ok(None) };
     if amount > (est * AUTO_LINK_TIMES_ESTIMATE).max(AUTO_LINK_FLOOR_PAISE) {
         return Ok(None);
     }
     if category == "transport" {
-        sqlx::query("UPDATE transactions SET category = 'date_travel' WHERE txn_id = ? AND user_id = ?").bind(txn_id).bind(user_id).execute(db).await?;
+        sqlx::query("UPDATE transactions SET category = 'date_travel' WHERE txn_id = ? AND user_id = ?").bind(txn_id).bind(user_id).execute(&mut *db).await?;
     }
-    Ok((link_txn(db, &couple, user_id, history_id, txn_id).await? == LinkOutcome::Linked).then_some(title))
+    Ok((link_txn(&mut *db, &couple, user_id, history_id, txn_id).await? == LinkOutcome::Linked).then_some(title))
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -104,8 +104,9 @@ pub enum LinkOutcome {
 
 /// Link `txn_id` to the date as one of its payments: the date's real cost becomes the sum of its
 /// linked payments, and the transaction is labelled a date and locked so a later re-sort leaves it alone.
-pub async fn link_txn(db: &SqlitePool, couple: &str, user_id: &str, history_id: i64, txn_id: &str) -> sqlx::Result<LinkOutcome> {
-    let mut tx = db.begin().await?;
+/// Inside a transaction already open on `db` it is a savepoint of it.
+pub async fn link_txn(db: &mut sqlx::SqliteConnection, couple: &str, user_id: &str, history_id: i64, txn_id: &str) -> sqlx::Result<LinkOutcome> {
+    let mut tx = sqlx::Connection::begin(db).await?;
     let date: Option<i64> = sqlx::query_scalar("SELECT id FROM joy_history WHERE id = ? AND couple_id = ? AND outcome = 'did_it'")
         .bind(history_id)
         .bind(couple)

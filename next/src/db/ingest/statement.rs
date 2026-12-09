@@ -216,7 +216,7 @@ pub async fn record_import(conn: &mut SqliteConnection, user_id: &str, r: &Impor
 }
 
 /// The user's statement rows a re-check may change: (txn_id, direction, narration, category, on a card).
-pub async fn rows_to_recheck(db: &SqlitePool, user_id: &str) -> sqlx::Result<Vec<(String, String, String, String, bool)>> {
+pub async fn rows_to_recheck(db: &mut SqliteConnection, user_id: &str) -> sqlx::Result<Vec<(String, String, String, String, bool)>> {
     sqlx::query_as(
         // The saved payee stands in for a missing narration: before the Kotak formats were read,
         // a narration this code did not know was stored whole as the payee.

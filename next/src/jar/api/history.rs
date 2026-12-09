@@ -670,7 +670,7 @@ pub struct LinkBody {
 pub async fn link(State(s): State<AppState>, Extension((user_id, _)): User, Path(id): Path<i64>, Json(b): Json<LinkBody>) -> Result<Json<Go>, AppError> {
     let j = joy(&s, &user_id).await?;
     open_row(&s.db, &j.couple, id, Some(j.who)).await?;
-    match db::link_txn(&s.db, &j.couple, &user_id, id, &b.txn_id).await? {
+    match db::link_txn(&mut *s.db.acquire().await?, &j.couple, &user_id, id, &b.txn_id).await? {
         db::LinkOutcome::Linked => Ok(go(kept_to(id))),
         db::LinkOutcome::NoSuchTransaction => Err(crate::jar::common::not_found("No such transaction")),
         db::LinkOutcome::NoSuchDate => Err(missing()),

@@ -97,25 +97,20 @@ struct Target {
 }
 
 impl Target {
-    async fn resolve(db: &SqlitePool, user_id: &str, input: &StatementInput) -> Result<Self, AppError> {
+    async fn resolve(db: &mut SqliteConnection, user_id: &str, input: &StatementInput) -> Result<Self, AppError> {
         let given = |id: &Option<String>| id.clone().filter(|s| !s.is_empty());
-        let find = |sql: &'static str, id: String, missing: &'static str| async move {
-            sqlx::query_as::<_, (String, Option<String>)>(sql)
-                .bind(id)
-                .bind(user_id)
-                .fetch_optional(db)
-                .await?
-                .ok_or_else(|| not_found(missing))
-        };
+        async fn find(db: &mut SqliteConnection, sql: &'static str, id: String, user_id: &str, missing: &'static str) -> Result<(String, Option<String>), AppError> {
+            sqlx::query_as::<_, (String, Option<String>)>(sql).bind(id).bind(user_id).fetch_optional(db).await?.ok_or_else(|| not_found(missing))
+        }
         if let Some(id) = given(&input.account_id) {
             let (account_id, last4) =
-                find("SELECT account_id, last_4_digits FROM accounts WHERE account_id = ? AND user_id = ?", id, "Account not found").await?;
+                find(db, "SELECT account_id, last_4_digits FROM accounts WHERE account_id = ? AND user_id = ?", id, user_id, "Account not found").await?;
             // The account's own digits, not its debit card's.
             let last4 = last4.as_deref().and_then(|d| store::digit_groups(d).next()).map(str::to_string);
             return Ok(Target { account_id: Some(account_id), card_id: None, last4 });
         }
         if let Some(id) = given(&input.card_id) {
-            let (card_id, last4) = find("SELECT card_id, last_4_digits FROM cards WHERE card_id = ? AND user_id = ?", id, "Card not found").await?;
+            let (card_id, last4) = find(db, "SELECT card_id, last_4_digits FROM cards WHERE card_id = ? AND user_id = ?", id, user_id, "Card not found").await?;
             return Ok(Target { account_id: None, card_id: Some(card_id), last4 });
         }
         Ok(Target::default())
@@ -350,16 +345,23 @@ async fn apply_closing_balance(
     Ok(())
 }
 
-/// Stores a parsed statement for `user_id`. Nothing is stored twice: a row already imported is a
-/// duplicate; a row a bank alert recorded is confirmed (kept, with the statement's reference and
-/// narration) rather than doubled; every other row is added.
+/// Stores a parsed statement for `user_id`, in one transaction. Nothing is stored twice: a row
+/// already imported is a duplicate; a row a bank alert recorded is confirmed (kept, with the
+/// statement's reference and narration) rather than doubled; every other row is added.
 pub async fn import_statement(db: &SqlitePool, user_id: &str, input: StatementInput, received: Received) -> Result<StatementResult, AppError> {
-    let target = Target::resolve(db, user_id, &input).await?;
+    let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
+    let res = import_in(&mut tx, user_id, input, received).await?;
+    tx.commit().await?;
+    Ok(res)
+}
+
+async fn import_in(tx: &mut SqliteConnection, user_id: &str, input: StatementInput, received: Received) -> Result<StatementResult, AppError> {
+    let target = Target::resolve(&mut *tx, user_id, &input).await?;
     let card = target.card_id.is_some();
     let parsed = parse_statement(&input, card)?;
 
-    let rules = store::load_rules(db, user_id).await?;
-    let holder_names = store::holder_names(db, user_id).await?;
+    let rules = store::load_rules(&mut *tx, user_id).await?;
+    let holder_names = store::holder_names(&mut *tx, user_id).await?;
     let owner = Owner { holder_names: &holder_names };
     let (chain_ok, opening_paise, closing_paise) = balance_chain(&parsed.rows);
 
@@ -394,17 +396,16 @@ pub async fn import_statement(db: &SqlitePool, user_id: &str, input: StatementIn
             card_bill: None,
         },
     };
-    let mut tx = db.begin().await?;
     for row in &parsed.rows {
-        import.row(&mut tx, row).await?;
+        import.row(&mut *tx, row).await?;
     }
     let mut res = import.res;
     if let Some(account_id) = &target.account_id {
-        apply_closing_balance(&mut tx, user_id, account_id, &parsed, (chain_ok, opening_paise, closing_paise), received, &mut res).await?;
+        apply_closing_balance(&mut *tx, user_id, account_id, &parsed, (chain_ok, opening_paise, closing_paise), received, &mut res).await?;
     }
     if let (Some(first), Some(last)) = (&res.first_date, &res.last_date) {
         res.not_on_statement =
-            store::statement::count_unconfirmed(&mut tx, user_id, target.account_id.as_deref(), target.card_id.as_deref(), first, last).await? as usize;
+            store::statement::count_unconfirmed(&mut *tx, user_id, target.account_id.as_deref(), target.card_id.as_deref(), first, last).await? as usize;
     }
     if holder_names.is_empty() {
         res.holder_name_suggestion = holder_suggestion(&parsed.rows);
@@ -419,8 +420,7 @@ pub async fn import_statement(db: &SqlitePool, user_id: &str, input: StatementIn
         closing_paise,
         chain_ok,
     };
-    store::statement::record_import(&mut tx, user_id, &import).await?;
-    tx.commit().await?;
+    store::statement::record_import(&mut *tx, user_id, &import).await?;
     Ok(res)
 }
 
@@ -428,11 +428,17 @@ pub async fn import_statement(db: &SqlitePool, user_id: &str, input: StatementIn
 /// shop keywords), so rows imported before a rule or keyword existed catch up. Rows set by hand
 /// stay as they are, and a row that already has a category is never put back to uncategorized.
 pub async fn recategorize_rows(db: &SqlitePool, user_id: &str) -> Result<usize, AppError> {
-    let names = store::holder_names(db, user_id).await?;
+    let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
+    let changed = recategorize_in(&mut tx, user_id).await?;
+    tx.commit().await?;
+    Ok(changed)
+}
+
+async fn recategorize_in(tx: &mut SqliteConnection, user_id: &str) -> Result<usize, AppError> {
+    let names = store::holder_names(&mut *tx, user_id).await?;
     let owner = Owner { holder_names: &names };
-    let rules = store::load_rules(db, user_id).await?;
-    let rows = store::statement::rows_to_recheck(db, user_id).await?;
-    let mut tx = db.begin().await?;
+    let rules = store::load_rules(&mut *tx, user_id).await?;
+    let rows = store::statement::rows_to_recheck(&mut *tx, user_id).await?;
     let mut changed = 0;
     for (txn_id, direction, raw, current, on_card) in rows {
         let parts = narration::parse(&raw);
@@ -444,14 +450,16 @@ pub async fn recategorize_rows(db: &SqlitePool, user_id: &str) -> Result<usize, 
         ledger::set_category(&mut *tx, user_id, &txn_id, &category).await?;
         changed += 1;
     }
-    tx.commit().await?;
     Ok(changed)
 }
 
-/// Imports, then re-checks the user's older statement rows against the current rules and keywords.
+/// Imports, then re-checks the user's older statement rows against the current rules and
+/// keywords, both in one transaction.
 pub async fn import_and_catch_up(db: &SqlitePool, user_id: &str, input: StatementInput, received: Received) -> Result<StatementResult, AppError> {
-    let mut result = import_statement(db, user_id, input, received).await?;
-    result.older_recategorized = recategorize_rows(db, user_id).await?;
+    let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
+    let mut result = import_in(&mut tx, user_id, input, received).await?;
+    result.older_recategorized = recategorize_in(&mut tx, user_id).await?;
+    tx.commit().await?;
     Ok(result)
 }
 

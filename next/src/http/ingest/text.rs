@@ -9,7 +9,7 @@
 
 use nanoid::nanoid;
 use serde::Serialize;
-use sqlx::SqlitePool;
+use sqlx::{SqliteConnection, SqlitePool};
 use time::{Date, Duration, OffsetDateTime};
 
 use crate::{
@@ -80,8 +80,8 @@ impl Received {
 }
 
 /// The category a text gets: the user's rules and the keywords, then what its wording says.
-async fn category_of(db: &SqlitePool, user_id: &str, text: &str, alert: &Alert, card_id: Option<&str>) -> Result<String, AppError> {
-    let mut category = categorize(alert.merchant.as_deref(), alert.direction, alert.card_payment, &store::load_rules(db, user_id).await?);
+async fn category_of(db: &mut SqliteConnection, user_id: &str, text: &str, alert: &Alert, card_id: Option<&str>) -> Result<String, AppError> {
+    let mut category = categorize(alert.merchant.as_deref(), alert.direction, alert.card_payment, &store::load_rules(&mut *db, user_id).await?);
     // Money coming back for something you bought is not income; nor is any credit on a credit
     // card that is not a bill payment (a merchant's credit, a reversal).
     if category == "income" && alert.direction == Direction::Credit && (alerts::is_refund_text(text) || card_id.is_some()) {
@@ -102,7 +102,7 @@ async fn category_of(db: &SqlitePool, user_id: &str, text: &str, alert: &Alert, 
     // Money to or from the account holder's own name is a move between their accounts.
     if matches!(category.as_str(), "uncategorized" | "income" | "people")
         && let Some(payee) = alert.merchant.as_deref()
-        && store::holder_names(db, user_id).await?.iter().any(|h| narration::same_person(payee, h))
+        && store::holder_names(&mut *db, user_id).await?.iter().any(|h| narration::same_person(payee, h))
     {
         category = "transfer".into();
     }
@@ -132,11 +132,11 @@ const EMI_WINDOW_DAYS: i64 = 60;
 /// A card buy turned into an EMI (the old `follow_up::book_emi`, without the `card_emis` row):
 /// the purchase it is for becomes `emi_purchase`, locked. `None` when no card of the user's ends
 /// with the text's digits.
-async fn emi_conversion(db: &SqlitePool, user_id: &str, b: &alerts::EmiBooking, today: Date) -> Result<Option<(Option<String>, String)>, AppError> {
+async fn emi_conversion(db: &mut SqliteConnection, user_id: &str, b: &alerts::EmiBooking, today: Date) -> Result<Option<(Option<String>, String)>, AppError> {
     let Some(l4) = &b.last4 else { return Ok(None) };
-    let Some(card) = store::card_ending(db, user_id, l4).await? else { return Ok(None) };
+    let Some(card) = store::card_ending(&mut *db, user_id, l4).await? else { return Ok(None) };
     let since = (today - Duration::days(EMI_WINDOW_DAYS)).to_string();
-    let bought = store::refile_emi_purchase(db, user_id, &card, b.principal_paise, &since).await?;
+    let bought = store::refile_emi_purchase(&mut *db, user_id, &card, b.principal_paise, &since).await?;
     let label = b.merchant.clone().unwrap_or_else(|| "EMI".into());
     let hint = format!(
         "{label} is now an EMI of {} a month for {} months. joy counts the instalments, not the {} at once.",
@@ -147,27 +147,37 @@ async fn emi_conversion(db: &SqlitePool, user_id: &str, b: &alerts::EmiBooking, 
     Ok(Some((bought, hint)))
 }
 
-/// Reads `text` and stores it for `user_id`. `source` is sms, email or paste.
+/// Reads `text` and stores it for `user_id`. `source` is sms, email or paste. Everything it writes
+/// (the row, its reference, the balance, the bank's figure, a date it pays for) is one transaction:
+/// a failure part way leaves nothing behind, so a retry is not taken for a duplicate.
 pub async fn ingest_text(db: &SqlitePool, user_id: &str, text: &str, source: &str, received: Received) -> Result<IngestResult, AppError> {
     if text.len() > MAX_TEXT {
         return Err(bad_request("text is too long"));
     }
+    // IMMEDIATE: take the write lock up front, so a read-then-write never fails to upgrade.
+    let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
+    let out = ingest_in(&mut tx, user_id, text, source, received).await?;
+    tx.commit().await?;
+    Ok(out)
+}
+
+async fn ingest_in(db: &mut SqliteConnection, user_id: &str, text: &str, source: &str, received: Received) -> Result<IngestResult, AppError> {
     let today = received.today();
     // A card buy turned into an EMI: the buy was already recorded, so the text is never a second
     // spend. The old app fell through to an ordinary debit when the card was unknown, which
     // counted the buy twice; here such a text is kept with the unread ones instead.
     if let Some(booking) = alerts::parse_emi_booking(text) {
-        return Ok(match emi_conversion(db, user_id, &booking, today).await? {
+        return Ok(match emi_conversion(&mut *db, user_id, &booking, today).await? {
             Some((bought, hint)) => {
                 let transaction = match bought {
-                    Some(id) => ledger::load_txn(db, user_id, &id).await?,
+                    Some(id) => ledger::load_txn(&mut *db, user_id, &id).await?,
                     None => None,
                 };
                 IngestResult { status: "created", transaction, balance_updated: None, hint: Some(hint) }
             }
             None => {
                 if source != "paste" {
-                    store::keep_unrecognized(db, user_id, text, source).await?;
+                    store::keep_unrecognized(&mut *db, user_id, text, source, received.at).await?;
                 }
                 IngestResult::bare("unrecognized")
             }
@@ -178,21 +188,21 @@ pub async fn ingest_text(db: &SqlitePool, user_id: &str, text: &str, source: &st
         // A paste shows its answer on the spot, so it is not kept; nor is an OTP, a declined
         // payment or a reminder, which are known not to be transactions.
         if source != "paste" && !alerts::is_not_a_transaction(text) {
-            store::keep_unrecognized(db, user_id, text, source).await?;
+            store::keep_unrecognized(&mut *db, user_id, text, source, received.at).await?;
         }
         return Ok(IngestResult::bare("unrecognized"));
     };
     let mentions_card = alert.card_payment || text.to_ascii_lowercase().contains("card");
-    let (card_id, account_id) = store::match_instrument(db, user_id, &alert, mentions_card).await?;
+    let (card_id, account_id) = store::match_instrument(&mut *db, user_id, &alert, mentions_card).await?;
     let dated = alert.date.filter(|d| *d <= today && *d >= today - Duration::days(MAX_ALERT_DATE_DAYS));
     let on = dated.unwrap_or(today);
     // An old text forwarded late is filed on its day but leaves today's balances alone.
     let stale = dated.is_some_and(|d| d < today - Duration::days(MAX_ALERT_AGE_DAYS));
-    let mut category = category_of(db, user_id, text, &alert, card_id.as_deref()).await?;
+    let mut category = category_of(&mut *db, user_id, text, &alert, card_id.as_deref()).await?;
     // Cash from an ATM moves into the cash wallet, when there is one: the spending is what is
     // later paid from it, so the withdrawal itself is not counted twice.
     let cash_wallet = match (category.as_str(), alert.direction) {
-        ("cash", Direction::Debit) if account_id.is_some() && alerts::is_atm_text(text) => ledger::only_cash_account(db, user_id).await?,
+        ("cash", Direction::Debit) if account_id.is_some() && alerts::is_atm_text(text) => ledger::only_cash_account(&mut *db, user_id).await?,
         _ => None,
     };
     if cash_wallet.is_some() {
@@ -204,6 +214,7 @@ pub async fn ingest_text(db: &SqlitePool, user_id: &str, text: &str, source: &st
 
     let txn_id = nanoid!();
     let on_s = on.to_string();
+    let received_at = to_rfc3339(received.at);
     let new = NewAlertTxn {
         txn_id: &txn_id,
         user_id,
@@ -216,17 +227,17 @@ pub async fn ingest_text(db: &SqlitePool, user_id: &str, text: &str, source: &st
         source,
         text,
         dedupe_key: &dedupe_key,
+        created_at: &received_at,
     };
-    if !store::insert_alert_txn(db, &new).await? {
+    if !store::insert_alert_txn(&mut *db, &new).await? {
         return Ok(IngestResult::bare("duplicate"));
     }
     if let Some(rrn) = narration::rrn_of(text) {
-        store::set_rrn(db, user_id, &txn_id, &rrn).await?;
+        store::set_rrn(&mut *db, user_id, &txn_id, &rrn).await?;
     }
 
     // When the text speaks for: its own time, else when it came. Balances older than it give way.
     let at = received.text_instant(on, alert.time.as_deref());
-    let received_at = to_rfc3339(received.at);
     let signed = match alert.direction {
         Direction::Credit => alert.amount_paise,
         Direction::Debit => -alert.amount_paise,
@@ -234,19 +245,19 @@ pub async fn ingest_text(db: &SqlitePool, user_id: &str, text: &str, source: &st
     let mut balance_updated = None;
     // Without "Avl Bal" the account still moves by the amount, as an estimate.
     if let (Some(acct), None, false) = (&account_id, alert.balance_paise, stale) {
-        balance_updated = ledger::shift_estimate(db, acct, signed, &at, &received_at)
+        balance_updated = ledger::shift_estimate(&mut *db, acct, signed, &at, &received_at)
             .await?
             .map(|(account_name, balance_paise)| BalanceUpdated { account_name, balance_paise });
     }
     if let (Some(wallet), false) = (&cash_wallet, stale) {
-        ledger::shift_estimate(db, wallet, alert.amount_paise, &at, &received_at).await?;
+        ledger::shift_estimate(&mut *db, wallet, alert.amount_paise, &at, &received_at).await?;
     }
     // "Avl Bal" is the bank's own figure: it becomes the balance, unless a newer one exists.
     if let (Some(acct), Some(bal)) = (&account_id, alert.balance_paise) {
         // Kept even when an out-of-order alert is too old to change the account balance.
-        ledger::record_snapshot(db, user_id, acct, &on_s, bal, "alert").await?;
-        if ledger::set_balance(db, acct, bal, &at, BalanceSource::BankText).await? {
-            balance_updated = Some(BalanceUpdated { account_name: ledger::account_name(db, acct).await?, balance_paise: bal });
+        ledger::record_snapshot(&mut *db, user_id, acct, &on_s, bal, "alert").await?;
+        if ledger::set_balance(&mut *db, acct, bal, &at, BalanceSource::BankText).await? {
+            balance_updated = Some(BalanceUpdated { account_name: ledger::account_name(&mut *db, acct).await?, balance_paise: bal });
         }
     }
 
@@ -262,7 +273,7 @@ pub async fn ingest_text(db: &SqlitePool, user_id: &str, text: &str, source: &st
         // Spent during a planned date (only a spend with a time of day can be placed in it): it
         // goes with the date, not personal money.
         (None, Direction::Debit) => match occurred_time {
-            Some(_) => crate::jar::db::auto_link_date(db, user_id, &txn_id).await?.map(|title| format!("Counted with your date: {title}.")),
+            Some(_) => crate::jar::db::auto_link_date(&mut *db, user_id, &txn_id).await?.map(|title| format!("Counted with your date: {title}.")),
             None => None,
         }
         .or_else(|| {
@@ -270,7 +281,7 @@ pub async fn ingest_text(db: &SqlitePool, user_id: &str, text: &str, source: &st
         }),
         (None, Direction::Credit) => None,
     };
-    Ok(IngestResult { status: "created", transaction: ledger::load_txn(db, user_id, &txn_id).await?, balance_updated, hint })
+    Ok(IngestResult { status: "created", transaction: ledger::load_txn(&mut *db, user_id, &txn_id).await?, balance_updated, hint })
 }
 
 #[cfg(test)]

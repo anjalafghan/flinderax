@@ -16,6 +16,7 @@ use axum::{
     routing::{get, post},
 };
 use serde::{Deserialize, Serialize};
+use sqlx::SqliteConnection;
 use time::Duration;
 
 use crate::{
@@ -70,7 +71,7 @@ pub async fn hook(State(state): State<AppState>, headers: HeaderMap, Json(p): Js
     if !state.limiter.allow(&format!("hook-user:{user_id}"), HOOK_CALLS_PER_MINUTE) {
         return Err(too_many());
     }
-    store::key_used(&state.db, &user_id).await?;
+    store::key_used(&state.db, &user_id, state.now()).await?;
     let source = if p.source.as_deref() == Some("email") { "email" } else { "sms" };
     Ok(Json(ingest_text(&state.db, &user_id, &p.text, source, received(&state)).await?))
 }
@@ -98,7 +99,7 @@ pub async fn key_status(State(state): State<AppState>, Extension((user_id, _)): 
 
 /// Makes a new key (the old one stops working). The key itself is only ever returned here.
 pub async fn key_rotate(State(state): State<AppState>, Extension((user_id, _)): User) -> Result<Json<NewKey>, AppError> {
-    Ok(Json(NewKey { key: store::rotate_key(&state.db, &user_id).await? }))
+    Ok(Json(NewKey { key: store::rotate_key(&state.db, &user_id, state.now()).await? }))
 }
 
 // ---------- texts ----------
@@ -138,7 +139,7 @@ pub struct Inbox {
 
 /// `GET /api/ingest/unrecognized`: alert texts the parser could not read, newest first.
 pub async fn unrecognized(State(state): State<AppState>, Extension((user_id, _)): User) -> Result<Json<Inbox>, AppError> {
-    let items: Vec<InboxItem> = store::unrecognized(&state.db, &user_id)
+    let items: Vec<InboxItem> = store::unrecognized(&state.db, &user_id, state.now())
         .await?
         .into_iter()
         .map(|(alert_id, text, source, received_at)| InboxItem { alert_id, text, source, received_at })
@@ -216,7 +217,7 @@ fn signed(direction: &str, amount: i64) -> i64 {
 }
 
 /// A new amount or day for a row typed in by hand; its account's balance moves by the difference.
-async fn fix_amount_or_day(state: &AppState, user_id: &str, current: &TxnRow, amount_paise: Option<i64>, occurred_on: Option<&str>) -> Result<(), AppError> {
+async fn fix_amount_or_day(db: &mut SqliteConnection, state: &AppState, user_id: &str, current: &TxnRow, amount_paise: Option<i64>, occurred_on: Option<&str>) -> Result<(), AppError> {
     let new_amount = amount_paise.filter(|a| *a != current.amount_paise);
     let new_day = occurred_on.map(str::trim).filter(|d| *d != current.occurred_on);
     if new_amount.is_none() && new_day.is_none() {
@@ -234,7 +235,7 @@ async fn fix_amount_or_day(state: &AppState, user_id: &str, current: &TxnRow, am
         return Err(bad_request("amount_paise must be positive"));
     }
     crate::validate::bounded_amount(amount).map_err(bad_request)?;
-    let today = received(state).today();
+    let today = state.today();
     let day = parse_ymd_prefix(new_day.unwrap_or(&current.occurred_on)).ok_or_else(|| bad_request("occurred_on must look like 2026-11-02"))?;
     if day > today {
         return Err(bad_request("occurred_on can't be in the future"));
@@ -243,25 +244,25 @@ async fn fix_amount_or_day(state: &AppState, user_id: &str, current: &TxnRow, am
         return Err(bad_request("occurred_on is too far back"));
     }
     let day = day.to_string();
-    ledger::set_amount_and_day(&state.db, user_id, &current.txn_id, amount, &day).await?;
+    ledger::set_amount_and_day(&mut *db, user_id, &current.txn_id, amount, &day).await?;
     // Undo the entry as it was, then make it as it is: a new day may fall on the other side
     // of the time the balance was known.
     if let Some(acct) = &current.account_id {
         let (old, new) = (signed(&current.direction, current.amount_paise), signed(&current.direction, amount));
         let offset = state.utc_offset_minutes;
-        ledger::shift_unless_covered(&state.db, acct, -old, &current.occurred_on, &current.created_at, offset).await?;
-        ledger::shift_unless_covered(&state.db, acct, new, &day, &current.created_at, offset).await?;
+        ledger::shift_unless_covered(&mut *db, acct, -old, &current.occurred_on, &current.created_at, offset).await?;
+        ledger::shift_unless_covered(&mut *db, acct, new, &day, &current.created_at, offset).await?;
     }
     Ok(())
 }
 
 /// The cash wallet an ATM text moved money into while it is filed as a transfer (see
 /// `ingest_text`), so that re-filing the withdrawal can take it back out or put it in.
-async fn atm_wallet_of(state: &AppState, user_id: &str, t: &TxnRow) -> Result<Option<String>, AppError> {
+async fn atm_wallet_of(db: &mut SqliteConnection, user_id: &str, t: &TxnRow) -> Result<Option<String>, AppError> {
     if t.source == "manual" || t.direction != "debit" || t.account_id.is_none() {
         return Ok(None);
     }
-    if !ledger::raw_text(&state.db, user_id, &t.txn_id).await?.as_deref().is_some_and(alerts::is_atm_text) {
+    if !ledger::raw_text(&mut *db, user_id, &t.txn_id).await?.as_deref().is_some_and(alerts::is_atm_text) {
         return Ok(None);
     }
     // A stale text (filed long after its day) moved no balance.
@@ -271,14 +272,20 @@ async fn atm_wallet_of(state: &AppState, user_id: &str, t: &TxnRow) -> Result<Op
     if on < read - Duration::days(90) {
         return Ok(None);
     }
-    Ok(ledger::only_cash_account(&state.db, user_id).await?)
+    Ok(ledger::only_cash_account(&mut *db, user_id).await?)
 }
 
 /// `POST /api/ingest/transactions/update`: a category set by hand (locked, and remembered for the
-/// payee), a payee's name, or a hand entry's amount or day.
+/// payee), a payee's name, or a hand entry's amount or day. All of it or none: one transaction.
 pub async fn update(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<UpdateTxn>) -> Result<Json<UpdateResult>, AppError> {
-    let db = &state.db;
-    let current = ledger::load_txn(db, &user_id, &p.txn_id).await?.ok_or_else(|| not_found("Transaction not found"))?;
+    let mut tx = state.db.begin_with("BEGIN IMMEDIATE").await?;
+    let out = update_in(&mut tx, &state, &user_id, p).await?;
+    tx.commit().await?;
+    Ok(Json(out))
+}
+
+async fn update_in(db: &mut SqliteConnection, state: &AppState, user_id: &str, p: UpdateTxn) -> Result<UpdateResult, AppError> {
+    let current = ledger::load_txn(&mut *db, user_id, &p.txn_id).await?.ok_or_else(|| not_found("Transaction not found"))?;
     let Some(category) = p.category.clone() else {
         let merchant = p.merchant.as_deref().map(str::trim).filter(|m| !m.is_empty());
         if p.amount_paise.is_none() && p.occurred_on.is_none() && merchant.is_none() {
@@ -287,41 +294,42 @@ pub async fn update(State(state): State<AppState>, Extension((user_id, _)): User
         if p.remember {
             return Err(bad_request("To remember a payee's category, give the category."));
         }
-        fix_amount_or_day(&state, &user_id, &current, p.amount_paise, p.occurred_on.as_deref()).await?;
+        fix_amount_or_day(&mut *db, state, user_id, &current, p.amount_paise, p.occurred_on.as_deref()).await?;
         if let Some(m) = merchant {
-            ledger::set_merchant(db, &user_id, &current.txn_id, m).await?;
+            ledger::set_merchant(&mut *db, user_id, &current.txn_id, m).await?;
         }
-        return Ok(Json(UpdateResult { status: true, recategorized: 0 }));
+        return Ok(UpdateResult { status: true, recategorized: 0 });
     };
     check_category(&category)?;
-    fix_amount_or_day(&state, &user_id, &current, p.amount_paise, p.occurred_on.as_deref()).await?;
+    fix_amount_or_day(&mut *db, state, user_id, &current, p.amount_paise, p.occurred_on.as_deref()).await?;
     // An ATM withdrawal re-filed as spending: the cash is not in the wallet after all (and back
     // in it when filed as a transfer again).
     if (category == "transfer") != (current.category == "transfer")
-        && let Some(wallet) = atm_wallet_of(&state, &user_id, &current).await?
+        && let Some(wallet) = atm_wallet_of(&mut *db, user_id, &current).await?
     {
         let into_wallet = if category == "transfer" { current.amount_paise } else { -current.amount_paise };
-        ledger::shift_unless_covered(db, &wallet, into_wallet, &current.occurred_on, &current.created_at, state.utc_offset_minutes).await?;
+        ledger::shift_unless_covered(&mut *db, &wallet, into_wallet, &current.occurred_on, &current.created_at, state.utc_offset_minutes).await?;
     }
     let merchant = p.merchant.map(|m| m.trim().to_string()).filter(|m| !m.is_empty()).or(current.merchant);
-    ledger::set_category_by_hand(db, &user_id, &p.txn_id, &category, merchant.as_deref()).await?;
+    ledger::set_category_by_hand(&mut *db, user_id, &p.txn_id, &category, merchant.as_deref()).await?;
 
     // Every correction is remembered under the merchant's key, so the next text or statement line
     // from the same merchant comes in categorised. A payee with no key, or "uncategorized", is not.
+    let now = state.now();
     if let Some(m) = merchant.as_deref() {
-        merchant_rules::remember(db, &user_id, m, &category).await?;
+        merchant_rules::remember(&mut *db, user_id, m, &category, now).await?;
     }
     let mut recategorized = 0;
     if let Some(pattern) = merchant.as_deref().map(normalize).filter(|m| p.remember && !m.is_empty()) {
-        merchant_rules::upsert_pattern(db, &user_id, &pattern, &category).await?;
+        merchant_rules::upsert_pattern(&mut *db, user_id, &pattern, &category, now).await?;
         let rule = [(pattern, category.clone())];
-        for (txn_id, merchant) in ledger::uncategorized_with_merchant(db, &user_id).await? {
+        for (txn_id, merchant) in ledger::uncategorized_with_merchant(&mut *db, user_id).await? {
             if categorize(Some(&merchant), Direction::Debit, false, &rule) == category {
-                recategorized += ledger::set_category(db, &user_id, &txn_id, &category).await?;
+                recategorized += ledger::set_category(&mut *db, user_id, &txn_id, &category).await?;
             }
         }
     }
-    Ok(Json(UpdateResult { status: true, recategorized }))
+    Ok(UpdateResult { status: true, recategorized })
 }
 
 #[derive(Serialize)]

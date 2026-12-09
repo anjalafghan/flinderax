@@ -4,7 +4,8 @@
 //! hold a words-contained pattern and still work). The rules are read into `alerts::categorize`,
 //! which puts them before the built-in seed (`rules::merchant::seed`) and the keyword lists.
 
-use sqlx::SqlitePool;
+use sqlx::SqliteExecutor;
+use time::OffsetDateTime;
 
 use crate::rules::{alerts::CATEGORIES, merchant::merchant_key};
 
@@ -14,17 +15,18 @@ pub fn rememberable(category: &str) -> bool {
     category != "uncategorized" && CATEGORIES.contains(&category)
 }
 
-/// Insert or replace the rule for exactly `pattern`; a repeat counts as another confirmation.
-pub async fn upsert_pattern(db: &SqlitePool, user_id: &str, pattern: &str, category: &str) -> Result<(), sqlx::Error> {
+/// Insert or replace the rule for exactly `pattern` at `now`; a repeat counts as another confirmation.
+pub async fn upsert_pattern<'e>(db: impl SqliteExecutor<'e>, user_id: &str, pattern: &str, category: &str, now: OffsetDateTime) -> Result<(), sqlx::Error> {
     sqlx::query(
         "INSERT INTO merchant_rules (user_id, pattern, category, updated_at, hits)
-         VALUES (?, ?, ?, strftime('%Y-%m-%dT%H:%M:%SZ','now'), 1)
+         VALUES (?, ?, ?, ?, 1)
          ON CONFLICT(user_id, pattern) DO UPDATE
-         SET category = excluded.category, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now'), hits = hits + 1",
+         SET category = excluded.category, updated_at = excluded.updated_at, hits = hits + 1",
     )
     .bind(user_id)
     .bind(pattern)
     .bind(category)
+    .bind(crate::time::to_rfc3339(now))
     .execute(db)
     .await?;
     Ok(())
@@ -33,17 +35,17 @@ pub async fn upsert_pattern(db: &SqlitePool, user_id: &str, pattern: &str, categ
 /// Remember that `payee` (the raw merchant text) belongs in `category` for this user. Does nothing
 /// and returns `false` when the payee has no merchant key (a person's phone number, all noise) or
 /// the category is not one worth remembering.
-pub async fn remember(db: &SqlitePool, user_id: &str, payee: &str, category: &str) -> Result<bool, sqlx::Error> {
+pub async fn remember<'e>(db: impl SqliteExecutor<'e>, user_id: &str, payee: &str, category: &str, now: OffsetDateTime) -> Result<bool, sqlx::Error> {
     let key = merchant_key(payee);
     if key.is_empty() || !rememberable(category) {
         return Ok(false);
     }
-    upsert_pattern(db, user_id, &key, category).await?;
+    upsert_pattern(db, user_id, &key, category, now).await?;
     Ok(true)
 }
 
 /// The category this user has remembered for an exact merchant key. Never another user's.
-pub async fn lookup(db: &SqlitePool, user_id: &str, key: &str) -> Result<Option<String>, sqlx::Error> {
+pub async fn lookup<'e>(db: impl SqliteExecutor<'e>, user_id: &str, key: &str) -> Result<Option<String>, sqlx::Error> {
     if key.is_empty() {
         return Ok(None);
     }
@@ -57,6 +59,7 @@ pub async fn lookup(db: &SqlitePool, user_id: &str, key: &str) -> Result<Option<
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sqlx::SqlitePool;
     use crate::rules::alerts::{Direction, categorize};
 
     async fn db() -> SqlitePool {
@@ -79,8 +82,8 @@ mod tests {
     #[tokio::test]
     async fn upsert_replaces_the_category_for_the_same_key() {
         let db = db().await;
-        assert!(remember(&db, "u", "UPI/CORNER CAFE@okaxis", "food").await.unwrap());
-        assert!(remember(&db, "u", "Corner Cafe 4412", "dates").await.unwrap());
+        assert!(remember(&db, "u", "UPI/CORNER CAFE@okaxis", "food", crate::time::now_utc()).await.unwrap());
+        assert!(remember(&db, "u", "Corner Cafe 4412", "dates", crate::time::now_utc()).await.unwrap());
         assert_eq!(lookup(&db, "u", "corner cafe").await.unwrap().as_deref(), Some("dates"));
         assert_eq!(rules(&db, "u").await.len(), 1, "one row per key");
         let hits: i64 = sqlx::query_scalar("SELECT hits FROM merchant_rules WHERE user_id = 'u'").fetch_one(&db).await.unwrap();
@@ -91,7 +94,7 @@ mod tests {
     async fn an_empty_key_or_a_useless_category_is_ignored() {
         let db = db().await;
         for (payee, cat) in [("9876543210@ybl", "people"), ("", "food"), ("UPI/", "food"), ("Corner Cafe", ""), ("Corner Cafe", "nonsense"), ("Corner Cafe", "uncategorized")] {
-            assert!(!remember(&db, "u", payee, cat).await.unwrap(), "{payee:?} {cat:?}");
+            assert!(!remember(&db, "u", payee, cat, crate::time::now_utc()).await.unwrap(), "{payee:?} {cat:?}");
         }
         assert!(rules(&db, "u").await.is_empty());
         assert_eq!(lookup(&db, "u", "").await.unwrap(), None);
@@ -100,7 +103,7 @@ mod tests {
     #[tokio::test]
     async fn another_users_rule_is_never_used() {
         let db = db().await;
-        remember(&db, "other", "Corner Cafe", "dates").await.unwrap();
+        remember(&db, "other", "Corner Cafe", "dates", crate::time::now_utc()).await.unwrap();
         assert_eq!(lookup(&db, "u", "corner cafe").await.unwrap(), None);
         assert!(rules(&db, "u").await.is_empty());
     }
@@ -117,7 +120,7 @@ mod tests {
         assert_eq!(debit(&[], "ZEPTO CAFE 4412"), "groceries");
 
         // The user's correction beats the seed.
-        remember(&db, "u", "UPI/SWIGGY@icici", "dates").await.unwrap();
+        remember(&db, "u", "UPI/SWIGGY@icici", "dates", crate::time::now_utc()).await.unwrap();
         let mine = rules(&db, "u").await;
         assert_eq!(debit(&mine, "SWIGGY BANGALORE 4412"), "dates");
         // ... and for someone else the seed still applies.

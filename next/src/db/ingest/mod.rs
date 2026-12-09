@@ -1,12 +1,16 @@
 //! The ingest's SQL: the hook keys, which card or account a text is about, the user's merchant
 //! rules, storing a text once, and the inbox of texts the parser could not read.
+//!
+//! What the ingest writes takes a connection (`&mut SqliteConnection`, or any executor for one
+//! statement), so one text is stored in one transaction. "Now" is the app's clock, passed in.
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use rand::RngCore;
 use sha2::{Digest, Sha256};
-use sqlx::SqlitePool;
+use sqlx::{SqliteConnection, SqliteExecutor, SqlitePool};
+use time::OffsetDateTime;
 
-use crate::rules::alerts::Alert;
+use crate::{rules::alerts::Alert, time::to_rfc3339};
 
 pub mod statement;
 
@@ -22,8 +26,8 @@ pub async fn key_owner(db: &SqlitePool, key: &str) -> sqlx::Result<Option<String
     sqlx::query_scalar("SELECT user_id FROM ingest_keys WHERE key_hash = ?").bind(hash_key(key)).fetch_optional(db).await
 }
 
-pub async fn key_used(db: &SqlitePool, user_id: &str) -> sqlx::Result<()> {
-    sqlx::query("UPDATE ingest_keys SET last_used_at = strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE user_id = ?").bind(user_id).execute(db).await?;
+pub async fn key_used(db: &SqlitePool, user_id: &str, now: OffsetDateTime) -> sqlx::Result<()> {
+    sqlx::query("UPDATE ingest_keys SET last_used_at = ? WHERE user_id = ?").bind(to_rfc3339(now)).bind(user_id).execute(db).await?;
     Ok(())
 }
 
@@ -32,18 +36,19 @@ pub async fn key_status(db: &SqlitePool, user_id: &str) -> sqlx::Result<Option<(
     sqlx::query_as("SELECT created_at, last_used_at FROM ingest_keys WHERE user_id = ?").bind(user_id).fetch_optional(db).await
 }
 
-/// A new key for the user (the old one stops working). Only its hash is stored.
-pub async fn rotate_key(db: &SqlitePool, user_id: &str) -> sqlx::Result<String> {
+/// A new key for the user, made at `now` (the old one stops working). Only its hash is stored.
+pub async fn rotate_key(db: &SqlitePool, user_id: &str, now: OffsetDateTime) -> sqlx::Result<String> {
     let mut bytes = [0u8; 32];
     rand::thread_rng().fill_bytes(&mut bytes);
     let key = format!("fx_{}", URL_SAFE_NO_PAD.encode(bytes));
     sqlx::query(
-        "INSERT INTO ingest_keys (user_id, key_hash) VALUES (?, ?)
+        "INSERT INTO ingest_keys (user_id, key_hash, created_at) VALUES (?, ?, ?)
          ON CONFLICT(user_id) DO UPDATE SET key_hash = excluded.key_hash,
-             created_at = strftime('%Y-%m-%dT%H:%M:%SZ','now'), last_used_at = NULL",
+             created_at = excluded.created_at, last_used_at = NULL",
     )
     .bind(user_id)
     .bind(hash_key(&key))
+    .bind(to_rfc3339(now))
     .execute(db)
     .await?;
     Ok(key)
@@ -52,14 +57,14 @@ pub async fn rotate_key(db: &SqlitePool, user_id: &str) -> sqlx::Result<String> 
 // ---------- rules and instruments ----------
 
 /// The user's merchant rules as (pattern, category), for `alerts::categorize`.
-pub async fn load_rules(db: &SqlitePool, user_id: &str) -> sqlx::Result<Vec<(String, String)>> {
+pub async fn load_rules<'e>(db: impl SqliteExecutor<'e>, user_id: &str) -> sqlx::Result<Vec<(String, String)>> {
     sqlx::query_as("SELECT pattern, category FROM merchant_rules WHERE user_id = ?").bind(user_id).fetch_all(db).await
 }
 
 /// The names the account holder goes by, so money to or from them reads as a move between their
 /// own accounts. The old app kept them in `user_settings.holder_names`, which comes over with the
 /// settings in Stage 2; until then there are none, as for a person who never saved any.
-pub async fn holder_names(_db: &SqlitePool, _user_id: &str) -> sqlx::Result<Vec<String>> {
+pub async fn holder_names<'e>(_db: impl SqliteExecutor<'e>, _user_id: &str) -> sqlx::Result<Vec<String>> {
     Ok(Vec::new())
 }
 
@@ -70,10 +75,10 @@ pub fn digit_groups(d: &str) -> impl Iterator<Item = &str> {
 
 /// Which of the user's cards / accounts an alert is about: (card_id, account_id). Banks print 3 or
 /// 4 digits, so the stored digits only have to end with the alert's.
-pub async fn match_instrument(db: &SqlitePool, user_id: &str, alert: &Alert, mentions_card: bool) -> sqlx::Result<(Option<String>, Option<String>)> {
+pub async fn match_instrument(db: &mut SqliteConnection, user_id: &str, alert: &Alert, mentions_card: bool) -> sqlx::Result<(Option<String>, Option<String>)> {
     let Some(l4) = alert.last4.as_deref() else { return Ok((None, None)) };
     let cards: Vec<(String, Option<String>)> =
-        sqlx::query_as("SELECT card_id, last_4_digits FROM cards WHERE user_id = ? AND last_4_digits IS NOT NULL").bind(user_id).fetch_all(db).await?;
+        sqlx::query_as("SELECT card_id, last_4_digits FROM cards WHERE user_id = ? AND last_4_digits IS NOT NULL").bind(user_id).fetch_all(&mut *db).await?;
     let card = cards.into_iter().find(|c| c.1.as_deref().is_some_and(|d| d.ends_with(l4))).map(|c| c.0);
     let accounts: Vec<(String, Option<String>)> =
         sqlx::query_as("SELECT account_id, last_4_digits FROM accounts WHERE user_id = ? AND last_4_digits IS NOT NULL").bind(user_id).fetch_all(db).await?;
@@ -100,14 +105,16 @@ pub struct NewAlertTxn<'a> {
     pub source: &'a str,
     pub text: &'a str,
     pub dedupe_key: &'a str,
+    /// When it was read (`…Z`, the app's clock).
+    pub created_at: &'a str,
 }
 
 /// Stores the text unless one with the same dedupe key is already stored. Returns whether it was new.
-pub async fn insert_alert_txn(db: &SqlitePool, t: &NewAlertTxn<'_>) -> sqlx::Result<bool> {
+pub async fn insert_alert_txn<'e>(db: impl SqliteExecutor<'e>, t: &NewAlertTxn<'_>) -> sqlx::Result<bool> {
     let done = sqlx::query(
         "INSERT INTO transactions
-            (txn_id, user_id, occurred_on, occurred_time, direction, amount_paise, merchant, category, card_id, account_id, last4, source, raw_text, dedupe_key)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            (txn_id, user_id, occurred_on, occurred_time, direction, amount_paise, merchant, category, card_id, account_id, last4, source, raw_text, dedupe_key, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (user_id, dedupe_key) DO NOTHING",
     )
     .bind(t.txn_id)
@@ -124,13 +131,14 @@ pub async fn insert_alert_txn(db: &SqlitePool, t: &NewAlertTxn<'_>) -> sqlx::Res
     .bind(t.source)
     .bind(t.text)
     .bind(t.dedupe_key)
+    .bind(t.created_at)
     .execute(db)
     .await?;
     Ok(done.rows_affected() == 1)
 }
 
 /// The bank reference, so a later statement row finds this alert.
-pub async fn set_rrn(db: &SqlitePool, user_id: &str, txn_id: &str, rrn: &str) -> sqlx::Result<()> {
+pub async fn set_rrn<'e>(db: impl SqliteExecutor<'e>, user_id: &str, txn_id: &str, rrn: &str) -> sqlx::Result<()> {
     sqlx::query("UPDATE transactions SET rrn = ? WHERE txn_id = ? AND user_id = ?").bind(rrn).bind(txn_id).bind(user_id).execute(db).await?;
     Ok(())
 }
@@ -138,14 +146,14 @@ pub async fn set_rrn(db: &SqlitePool, user_id: &str, txn_id: &str, rrn: &str) ->
 // ---------- a card buy turned into an EMI ----------
 
 /// The card whose digits end with `last4` (the old `book_emi`'s lookup).
-pub async fn card_ending(db: &SqlitePool, user_id: &str, last4: &str) -> sqlx::Result<Option<String>> {
+pub async fn card_ending<'e>(db: impl SqliteExecutor<'e>, user_id: &str, last4: &str) -> sqlx::Result<Option<String>> {
     sqlx::query_scalar("SELECT card_id FROM cards WHERE user_id = ? AND last_4_digits LIKE '%' || ? LIMIT 1").bind(user_id).bind(last4).fetch_optional(db).await
 }
 
 /// The purchase an EMI conversion is for: the card's debit of exactly `principal` since `since`
 /// (one already filed `emi_purchase` first, then the newest), re-filed `emi_purchase` and locked.
 /// Returns its id.
-pub async fn refile_emi_purchase(db: &SqlitePool, user_id: &str, card_id: &str, principal: i64, since: &str) -> sqlx::Result<Option<String>> {
+pub async fn refile_emi_purchase(db: &mut SqliteConnection, user_id: &str, card_id: &str, principal: i64, since: &str) -> sqlx::Result<Option<String>> {
     let bought: Option<String> = sqlx::query_scalar(
         "SELECT txn_id FROM transactions
           WHERE user_id = ? AND card_id = ? AND direction = 'debit' AND amount_paise = ? AND occurred_on >= ?
@@ -155,13 +163,13 @@ pub async fn refile_emi_purchase(db: &SqlitePool, user_id: &str, card_id: &str, 
     .bind(card_id)
     .bind(principal)
     .bind(since)
-    .fetch_optional(db)
+    .fetch_optional(&mut *db)
     .await?;
     if let Some(id) = &bought {
         sqlx::query("UPDATE transactions SET category = 'emi_purchase', category_locked = 1 WHERE txn_id = ? AND user_id = ?")
             .bind(id)
             .bind(user_id)
-            .execute(db)
+            .execute(&mut *db)
             .await?;
     }
     Ok(bought)
@@ -177,33 +185,37 @@ fn inbox_window() -> String {
     format!("-{INBOX_DAYS} days")
 }
 
-/// Keeps an unreadable text for `INBOX_DAYS`, dropping everyone's older ones first.
-pub async fn keep_unrecognized(db: &SqlitePool, user_id: &str, text: &str, source: &str) -> sqlx::Result<()> {
-    sqlx::query("DELETE FROM unrecognized_alerts WHERE received_at < strftime('%Y-%m-%dT%H:%M:%SZ','now', ?)")
+/// Keeps an unreadable text received at `now` for `INBOX_DAYS`, dropping everyone's older ones first.
+pub async fn keep_unrecognized(db: &mut SqliteConnection, user_id: &str, text: &str, source: &str, now: OffsetDateTime) -> sqlx::Result<()> {
+    let now = to_rfc3339(now);
+    sqlx::query("DELETE FROM unrecognized_alerts WHERE received_at < strftime('%Y-%m-%dT%H:%M:%SZ', ?, ?)")
+        .bind(&now)
         .bind(inbox_window())
-        .execute(db)
+        .execute(&mut *db)
         .await?;
-    let held: i64 = sqlx::query_scalar("SELECT count(*) FROM unrecognized_alerts WHERE user_id = ?").bind(user_id).fetch_one(db).await?;
+    let held: i64 = sqlx::query_scalar("SELECT count(*) FROM unrecognized_alerts WHERE user_id = ?").bind(user_id).fetch_one(&mut *db).await?;
     if held >= INBOX_MAX {
         return Ok(());
     }
-    sqlx::query("INSERT OR IGNORE INTO unrecognized_alerts (alert_id, user_id, text, source) VALUES (?, ?, ?, ?)")
+    sqlx::query("INSERT OR IGNORE INTO unrecognized_alerts (alert_id, user_id, text, source, received_at) VALUES (?, ?, ?, ?, ?)")
         .bind(nanoid::nanoid!())
         .bind(user_id)
         .bind(text)
         .bind(source)
-        .execute(db)
+        .bind(&now)
+        .execute(&mut *db)
         .await?;
     Ok(())
 }
 
-/// The user's unread texts from the last `INBOX_DAYS`, newest first: (alert_id, text, source, received_at).
-pub async fn unrecognized(db: &SqlitePool, user_id: &str) -> sqlx::Result<Vec<(String, String, String, String)>> {
+/// The user's unread texts from the `INBOX_DAYS` before `now`, newest first: (alert_id, text, source, received_at).
+pub async fn unrecognized(db: &SqlitePool, user_id: &str, now: OffsetDateTime) -> sqlx::Result<Vec<(String, String, String, String)>> {
     sqlx::query_as(
         "SELECT alert_id, text, source, received_at FROM unrecognized_alerts
-          WHERE user_id = ? AND received_at >= strftime('%Y-%m-%dT%H:%M:%SZ','now', ?) ORDER BY received_at DESC, rowid DESC",
+          WHERE user_id = ? AND received_at >= strftime('%Y-%m-%dT%H:%M:%SZ', ?, ?) ORDER BY received_at DESC, rowid DESC",
     )
     .bind(user_id)
+    .bind(to_rfc3339(now))
     .bind(inbox_window())
     .fetch_all(db)
     .await

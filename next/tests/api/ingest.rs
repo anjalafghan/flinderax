@@ -380,3 +380,68 @@ async fn a_statement_ending_today_gives_way_to_a_later_text() {
     assert_eq!(r.json["balance_updated"]["balance_paise"], 500_000, "{}", r.text);
     assert_eq!(balance(&t, &id).await.2.as_deref(), Some("bank_text"));
 }
+
+// ---------- one text, one transaction ----------
+
+#[tokio::test]
+async fn a_failure_after_the_insert_leaves_nothing_and_a_retry_succeeds() {
+    let t = app().await;
+    let s = person(&t).await;
+    let id = account(&t, &s, 100, None).await;
+    // The bank's figure fails to save, after the text's row is written.
+    t.exec("CREATE TRIGGER fail_snapshot BEFORE INSERT ON balance_snapshots BEGIN SELECT RAISE(ABORT, 'forced'); END").await;
+    let text = untimed_balance_text(today(), "40,000.50");
+    let r = post_as(&t, &s, "/api/ingest/parse", json!({ "text": text })).await;
+    assert_eq!(r.status, StatusCode::INTERNAL_SERVER_ERROR, "{}", r.text);
+    assert_eq!(txn_count(&t, &s).await, 0, "no transaction left behind");
+    assert_eq!(balance(&t, &id).await, (100, None, None), "the balance never moved");
+    t.exec("DROP TRIGGER fail_snapshot").await;
+    let r = post_as(&t, &s, "/api/ingest/parse", json!({ "text": text })).await;
+    assert_eq!(r.json["status"], "created", "the retry is not a duplicate: {}", r.text);
+    assert_eq!(balance(&t, &id).await.0, 4_000_050);
+
+    // An amount-only text whose balance move fails.
+    t.exec("CREATE TRIGGER fail_move BEFORE UPDATE OF balance_paise ON accounts BEGIN SELECT RAISE(ABORT, 'forced'); END").await;
+    let text = amount_only_text(today(), "500.00", "RAJU STORE", "430512345640");
+    let r = post_as(&t, &s, "/api/ingest/parse", json!({ "text": text })).await;
+    assert_eq!(r.status, StatusCode::INTERNAL_SERVER_ERROR, "{}", r.text);
+    assert_eq!(txn_count(&t, &s).await, 1);
+    t.exec("DROP TRIGGER fail_move").await;
+    let r = post_as(&t, &s, "/api/ingest/parse", json!({ "text": text })).await;
+    assert_eq!(r.json["status"], "created", "{}", r.text);
+    assert_eq!(balance(&t, &id).await.0, 4_000_050 - 50_000);
+}
+
+#[tokio::test]
+async fn a_correction_that_fails_midway_changes_nothing() {
+    let t = app().await;
+    let s = person(&t).await;
+    let r = post_as(&t, &s, "/api/ingest/parse", json!({ "text": amount_only_text(today(), "80.00", "NAVRANG HUB", "430512345641") })).await;
+    let txn = r.json["transaction"]["txn_id"].as_str().unwrap().to_string();
+    // Remembering the payee fails, after the category was set.
+    t.exec("CREATE TRIGGER fail_rule BEFORE INSERT ON merchant_rules BEGIN SELECT RAISE(ABORT, 'forced'); END").await;
+    let r = post_as(&t, &s, "/api/ingest/transactions/update", json!({ "txn_id": txn, "category": "groceries", "merchant": "Navrang", "remember": true })).await;
+    assert_eq!(r.status, StatusCode::INTERNAL_SERVER_ERROR, "{}", r.text);
+    let row: (String, String, bool) =
+        sqlx::query_as("SELECT category, merchant, category_locked FROM transactions WHERE txn_id = ?").bind(&txn).fetch_one(&t.db).await.unwrap();
+    assert_eq!(row, ("uncategorized".into(), "NAVRANG HUB".into(), false));
+    t.exec("DROP TRIGGER fail_rule").await;
+    let r = post_as(&t, &s, "/api/ingest/transactions/update", json!({ "txn_id": txn, "category": "groceries", "remember": true })).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+}
+
+#[tokio::test]
+async fn a_statement_that_fails_at_the_end_adds_nothing() {
+    let t = app().await;
+    let s = person(&t).await;
+    let id = account(&t, &s, 100, Some(("2026-10-01T10:00:00Z", "typed"))).await;
+    t.exec("CREATE TRIGGER fail_import BEFORE INSERT ON statement_imports BEGIN SELECT RAISE(ABORT, 'forced'); END").await;
+    let csv = format!("{HEADER}{R1}\r\n{R2}");
+    let r = post_as(&t, &s, "/api/ingest/statement", json!({ "csv": csv, "account_id": id })).await;
+    assert_eq!(r.status, StatusCode::INTERNAL_SERVER_ERROR, "{}", r.text);
+    assert_eq!(txn_count(&t, &s).await, 0);
+    assert_eq!(balance(&t, &id).await.0, 100);
+    t.exec("DROP TRIGGER fail_import").await;
+    let r = post_as(&t, &s, "/api/ingest/statement", json!({ "csv": csv, "account_id": id })).await;
+    assert_eq!(r.json["added"], 2, "{}", r.text);
+}
