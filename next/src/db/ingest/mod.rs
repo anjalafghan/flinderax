@@ -135,6 +135,38 @@ pub async fn set_rrn(db: &SqlitePool, user_id: &str, txn_id: &str, rrn: &str) ->
     Ok(())
 }
 
+// ---------- a card buy turned into an EMI ----------
+
+/// The card whose digits end with `last4` (the old `book_emi`'s lookup).
+pub async fn card_ending(db: &SqlitePool, user_id: &str, last4: &str) -> sqlx::Result<Option<String>> {
+    sqlx::query_scalar("SELECT card_id FROM cards WHERE user_id = ? AND last_4_digits LIKE '%' || ? LIMIT 1").bind(user_id).bind(last4).fetch_optional(db).await
+}
+
+/// The purchase an EMI conversion is for: the card's debit of exactly `principal` since `since`
+/// (one already filed `emi_purchase` first, then the newest), re-filed `emi_purchase` and locked.
+/// Returns its id.
+pub async fn refile_emi_purchase(db: &SqlitePool, user_id: &str, card_id: &str, principal: i64, since: &str) -> sqlx::Result<Option<String>> {
+    let bought: Option<String> = sqlx::query_scalar(
+        "SELECT txn_id FROM transactions
+          WHERE user_id = ? AND card_id = ? AND direction = 'debit' AND amount_paise = ? AND occurred_on >= ?
+          ORDER BY (category = 'emi_purchase') DESC, occurred_on DESC LIMIT 1",
+    )
+    .bind(user_id)
+    .bind(card_id)
+    .bind(principal)
+    .bind(since)
+    .fetch_optional(db)
+    .await?;
+    if let Some(id) = &bought {
+        sqlx::query("UPDATE transactions SET category = 'emi_purchase', category_locked = 1 WHERE txn_id = ? AND user_id = ?")
+            .bind(id)
+            .bind(user_id)
+            .execute(db)
+            .await?;
+    }
+    Ok(bought)
+}
+
 // ---------- texts the parser could not read ----------
 
 /// How long an unreadable alert stays in the inbox, and how many a person can have at once.

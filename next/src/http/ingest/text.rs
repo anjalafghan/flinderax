@@ -1,7 +1,10 @@
 //! One bank text into the ledger (the old `ingest_text`): read it, find its card or account, give it
 //! a category, store it once, and keep the account balance and its freshness honest.
 //!
-//! Left for Stage 2, with the money engine: EMI bookings, the "I moved" taps and transfer matching,
+//! A card buy turned into an EMI is never a transaction of its own: the purchase it converts is
+//! re-filed, as before. Booking the EMI itself (`card_emis`) comes back in Stage 2.
+//!
+//! Left for Stage 2, with the money engine: booking EMIs, the "I moved" taps and transfer matching,
 //! own-account pairs, auto-postings, fixed-payment categories, a card's dues and paybacks.
 
 use nanoid::nanoid;
@@ -123,12 +126,53 @@ pub fn dedupe_key(alert: &Alert, on: Date) -> String {
     }
 }
 
+/// How far back the purchase an EMI conversion is for may be.
+const EMI_WINDOW_DAYS: i64 = 60;
+
+/// A card buy turned into an EMI (the old `follow_up::book_emi`, without the `card_emis` row):
+/// the purchase it is for becomes `emi_purchase`, locked. `None` when no card of the user's ends
+/// with the text's digits.
+async fn emi_conversion(db: &SqlitePool, user_id: &str, b: &alerts::EmiBooking, today: Date) -> Result<Option<(Option<String>, String)>, AppError> {
+    let Some(l4) = &b.last4 else { return Ok(None) };
+    let Some(card) = store::card_ending(db, user_id, l4).await? else { return Ok(None) };
+    let since = (today - Duration::days(EMI_WINDOW_DAYS)).to_string();
+    let bought = store::refile_emi_purchase(db, user_id, &card, b.principal_paise, &since).await?;
+    let label = b.merchant.clone().unwrap_or_else(|| "EMI".into());
+    let hint = format!(
+        "{label} is now an EMI of {} a month for {} months. joy counts the instalments, not the {} at once.",
+        format_inr(b.monthly_paise),
+        b.months,
+        format_inr(b.principal_paise)
+    );
+    Ok(Some((bought, hint)))
+}
+
 /// Reads `text` and stores it for `user_id`. `source` is sms, email or paste.
 pub async fn ingest_text(db: &SqlitePool, user_id: &str, text: &str, source: &str, received: Received) -> Result<IngestResult, AppError> {
     if text.len() > MAX_TEXT {
         return Err(bad_request("text is too long"));
     }
     let today = received.today();
+    // A card buy turned into an EMI: the buy was already recorded, so the text is never a second
+    // spend. The old app fell through to an ordinary debit when the card was unknown, which
+    // counted the buy twice; here such a text is kept with the unread ones instead.
+    if let Some(booking) = alerts::parse_emi_booking(text) {
+        return Ok(match emi_conversion(db, user_id, &booking, today).await? {
+            Some((bought, hint)) => {
+                let transaction = match bought {
+                    Some(id) => ledger::load_txn(db, user_id, &id).await?,
+                    None => None,
+                };
+                IngestResult { status: "created", transaction, balance_updated: None, hint: Some(hint) }
+            }
+            None => {
+                if source != "paste" {
+                    store::keep_unrecognized(db, user_id, text, source).await?;
+                }
+                IngestResult::bare("unrecognized")
+            }
+        });
+    }
     let Some(alert) = alerts::parse(text) else {
         // Texts from the phone are kept for a month so the transaction is not silently missing.
         // A paste shows its answer on the spot, so it is not kept; nor is an OTP, a declined

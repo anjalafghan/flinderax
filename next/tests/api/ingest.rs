@@ -303,3 +303,67 @@ async fn hook_with_wrong_key_is_401() {
     let rows: i64 = sqlx::query_scalar("SELECT count(*) FROM transactions WHERE user_id = ?").bind(&s.user_id).fetch_one(&t.db).await.unwrap();
     assert_eq!(rows, 1);
 }
+
+/// The bank's text turning a card buy into an EMI.
+fn emi_text(card: &str) -> String {
+    format!(
+        "Dear Customer, your request to convert Rs 32,999.00 spent at CROMA RETAIL on HDFC Bank Credit Card {card} into EMI of Rs 5,775.00 for 6 months has been processed. Interest 15% p.a. Processing fee Rs 199 + GST"
+    )
+}
+
+async fn txn_count(t: &TestApp, s: &Session) -> i64 {
+    sqlx::query_scalar("SELECT count(*) FROM transactions WHERE user_id = ?").bind(&s.user_id).fetch_one(&t.db).await.unwrap()
+}
+
+#[tokio::test]
+async fn an_emi_conversion_text_is_never_a_second_spend() {
+    let t = common::app().await;
+    let s = person(&t).await;
+    let key = hook_key(&t, &s).await;
+    // Unknown card: no transaction, through paste or hook; the hooked one waits in the inbox.
+    let r = post_as(&t, &s, "/api/ingest/parse", json!({ "text": emi_text("7420") })).await;
+    assert_eq!(r.json["status"], "unrecognized", "{}", r.text);
+    let r = hook(&t, &key, &emi_text("7420")).await;
+    assert_eq!(r.json["status"], "unrecognized", "{}", r.text);
+    assert_eq!(txn_count(&t, &s).await, 0);
+    assert_eq!(get_as(&t, &s, "/api/ingest/unrecognized").await.json["count"], 1);
+
+    // Known card: the buy already recorded is re-filed as an EMI purchase; nothing new is stored.
+    sqlx::query("INSERT INTO cards (card_id, user_id, card_name, card_bank, card_primary_color, card_secondary_color, last_4_digits) VALUES (?, ?, 'Regalia', 'HDFC', 1, 2, '7420')")
+        .bind(format!("card-{}", s.user_id))
+        .bind(&s.user_id)
+        .execute(&t.db)
+        .await
+        .unwrap();
+    let buy = format!("Spent Rs.32999.00 On HDFC Bank Card 7420 At CROMA RETAIL On {}:20:30:00 Not You? Call 18002586161", today());
+    let bought = post_as(&t, &s, "/api/ingest/parse", json!({ "text": buy })).await;
+    assert_eq!(bought.json["status"], "created", "{}", bought.text);
+    for r in [post_as(&t, &s, "/api/ingest/parse", json!({ "text": emi_text("7420") })).await, hook(&t, &key, &emi_text("7420")).await] {
+        assert_eq!(r.json["status"], "created", "{}", r.text);
+        assert_eq!(r.json["transaction"]["txn_id"], bought.json["transaction"]["txn_id"], "{}", r.text);
+        assert_eq!(r.json["transaction"]["category"], "emi_purchase", "{}", r.text);
+        assert!(r.json["hint"].as_str().unwrap().contains("EMI of ₹5,775 a month for 6 months"), "{}", r.text);
+    }
+    assert_eq!(txn_count(&t, &s).await, 1, "the buy is counted once");
+}
+
+#[tokio::test]
+async fn a_statement_ending_today_gives_way_to_a_later_text() {
+    let t = common::app().await;
+    let s = person(&t).await;
+    let id = account(&t, &s, 100, None).await;
+    let d = today();
+    let day = format!("{:02}/{:02}/{:02}", d.day(), d.month() as u8, d.year() % 100);
+    let csv = format!("{HEADER}{day},UPI-RAVI KUMAR-RAVIK123@OKAXIS-SBIN0001234-612345678901-X,{day},250.00,,612345678901,9750.00");
+    let before = now_z();
+    let r = post_as(&t, &s, "/api/ingest/statement", json!({ "csv": csv, "account_id": id })).await;
+    assert_eq!(r.json["balance_updated"]["balance_paise"], 975_000, "{}", r.text);
+    let (_, as_of, source) = balance(&t, &id).await;
+    let as_of = as_of.unwrap();
+    assert!(as_of >= before && as_of <= now_z(), "{as_of} is not in the future");
+    assert_eq!(source.as_deref(), Some("statement"));
+    // An "Avl Bal" text that arrives after it, today, wins.
+    let r = post_as(&t, &s, "/api/ingest/parse", json!({ "text": untimed_balance_text(d, "5,000.00") })).await;
+    assert_eq!(r.json["balance_updated"]["balance_paise"], 500_000, "{}", r.text);
+    assert_eq!(balance(&t, &id).await.2.as_deref(), Some("bank_text"));
+}

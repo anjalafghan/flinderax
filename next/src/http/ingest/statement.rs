@@ -1,7 +1,7 @@
 //! A statement into the ledger (the old `handlers/ingest/statement.rs`): every row stored once, a
 //! row a bank text already recorded confirmed rather than doubled, and the closing balance applied
 //! unless a newer one is known. It is a balance as of the end of the statement's last day (local
-//! time), since a statement row carries a day and no time.
+//! time, and never later than now), since a statement row carries a day and no time.
 //!
 //! Left for Stage 2: a card statement's summary box (card snapshots) and the transfers to the
 //! reserve the statement shows.
@@ -335,7 +335,9 @@ async fn apply_closing_balance(
             ledger::record_snapshot(&mut *conn, user_id, account_id, &day_before.to_string(), open, "statement").await?;
         }
     }
-    let as_of = to_rfc3339(end_of_local_day(r.date, utc_offset_minutes));
+    // The end of the last day, but never later than now: a statement ending today must not hold
+    // the balance against the rest of today's texts.
+    let as_of = to_rfc3339(end_of_local_day(r.date, utc_offset_minutes).min(crate::time::now_utc()));
     if ledger::set_balance(&mut *conn, account_id, bal, &as_of, BalanceSource::Statement).await? {
         res.balance_updated = Some(BalanceUpdated { account_name: ledger::account_name(&mut *conn, account_id).await?, balance_paise: bal });
     } else if let Some((name, kept, set_on)) = store::statement::known_balance(conn, user_id, account_id, utc_offset_minutes).await?
