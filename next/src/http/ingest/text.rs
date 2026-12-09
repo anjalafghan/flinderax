@@ -1,0 +1,259 @@
+//! One bank text into the ledger (the old `ingest_text`): read it, find its card or account, give it
+//! a category, store it once, and keep the account balance and its freshness honest.
+//!
+//! Left for Stage 2, with the money engine: EMI bookings, the "I moved" taps and transfer matching,
+//! own-account pairs, auto-postings, fixed-payment categories, a card's dues and paybacks.
+
+use nanoid::nanoid;
+use serde::Serialize;
+use sqlx::SqlitePool;
+use time::{Date, Duration, OffsetDateTime};
+
+use crate::{
+    db::{
+        ingest::{self as store, NewAlertTxn},
+        ledger::{self, BalanceSource, TxnRow},
+    },
+    http::error::{AppError, bad_request},
+    rules::{
+        alerts::{self, Alert, Direction, categorize, normalize},
+        ingest::{debit_hint, format_inr},
+        narration,
+    },
+    time::{end_of_local_day, local_hm, local_instant, to_rfc3339},
+};
+
+pub const MAX_TEXT: usize = 2_000;
+/// Alert dates further back than this are filed on their own day but move no balance: the
+/// balance has long since been set past them.
+const MAX_ALERT_AGE_DAYS: i64 = 90;
+/// Alert dates further back than this (or in the future) are misread: treated as "today".
+const MAX_ALERT_DATE_DAYS: i64 = 400;
+
+#[derive(Serialize)]
+pub struct BalanceUpdated {
+    pub account_name: String,
+    pub balance_paise: i64,
+}
+
+#[derive(Serialize)]
+pub struct IngestResult {
+    /// created | duplicate | unrecognized
+    pub status: &'static str,
+    pub transaction: Option<TxnRow>,
+    pub balance_updated: Option<BalanceUpdated>,
+    /// A word for the phone about what the text meant, when there is one.
+    pub hint: Option<String>,
+}
+
+impl IngestResult {
+    fn bare(status: &'static str) -> Self {
+        IngestResult { status, transaction: None, balance_updated: None, hint: None }
+    }
+}
+
+/// When the text was received, and the local clock it is read under.
+#[derive(Clone, Copy)]
+pub struct Received {
+    pub at: OffsetDateTime,
+    pub utc_offset_minutes: i64,
+}
+
+impl Received {
+    pub fn today(&self) -> Date {
+        crate::time::local_date(self.at, self.utc_offset_minutes)
+    }
+
+    /// The instant a text dated `on` speaks for: the bank's printed time that day; else, for a
+    /// text from today, when it arrived; else the end of its day. Never later than its arrival.
+    pub fn text_instant(&self, on: Date, time: Option<&str>) -> String {
+        let at = match time.and_then(|hm| local_instant(on, hm, self.utc_offset_minutes)) {
+            Some(at) => at,
+            None if on == self.today() => self.at,
+            None => end_of_local_day(on, self.utc_offset_minutes),
+        };
+        to_rfc3339(at.min(self.at))
+    }
+}
+
+/// The category a text gets: the user's rules and the keywords, then what its wording says.
+async fn category_of(db: &SqlitePool, user_id: &str, text: &str, alert: &Alert, card_id: Option<&str>) -> Result<String, AppError> {
+    let mut category = categorize(alert.merchant.as_deref(), alert.direction, alert.card_payment, &store::load_rules(db, user_id).await?);
+    // Money coming back for something you bought is not income; nor is any credit on a credit
+    // card that is not a bill payment (a merchant's credit, a reversal).
+    if category == "income" && alert.direction == Direction::Credit && (alerts::is_refund_text(text) || card_id.is_some()) {
+        category = "refund".into();
+    }
+    // A card's own charges name no merchant: the month's EMI instalment, a fee.
+    if category == "uncategorized" && alert.merchant.is_none() && alert.direction == Direction::Debit
+        && let Some(c) = alerts::charge_category(text)
+    {
+        category = c.into();
+    }
+    // The wording says what the payee could not: a card bill paid from the bank, a SIP, an ATM.
+    if category == "uncategorized" && alert.direction == Direction::Debit
+        && let Some(c) = alerts::debit_kind(text)
+    {
+        category = c.into();
+    }
+    // Money to or from the account holder's own name is a move between their accounts.
+    if matches!(category.as_str(), "uncategorized" | "income" | "people")
+        && let Some(payee) = alert.merchant.as_deref()
+        && store::holder_names(db, user_id).await?.iter().any(|h| narration::same_person(payee, h))
+    {
+        category = "transfer".into();
+    }
+    Ok(category)
+}
+
+/// The old dedupe key, byte for byte: the bank reference when there is one; otherwise the day (and
+/// the bank's time, which tells two same-sized buys at the same place apart), direction, amount,
+/// last digits and normalised merchant.
+pub fn dedupe_key(alert: &Alert, on: Date) -> String {
+    let direction = alert.direction.as_str();
+    match &alert.reference {
+        Some(r) => format!("ref:{r}:{direction}"),
+        None => format!(
+            "fp:{on}{}:{direction}:{}:{}:{}",
+            alert.time.as_deref().map(|t| format!("T{t}")).unwrap_or_default(),
+            alert.amount_paise,
+            alert.last4.as_deref().unwrap_or(""),
+            alert.merchant.as_deref().map(normalize).unwrap_or_default()
+        ),
+    }
+}
+
+/// Reads `text` and stores it for `user_id`. `source` is sms, email or paste.
+pub async fn ingest_text(db: &SqlitePool, user_id: &str, text: &str, source: &str, received: Received) -> Result<IngestResult, AppError> {
+    if text.len() > MAX_TEXT {
+        return Err(bad_request("text is too long"));
+    }
+    let today = received.today();
+    let Some(alert) = alerts::parse(text) else {
+        // Texts from the phone are kept for a month so the transaction is not silently missing.
+        // A paste shows its answer on the spot, so it is not kept; nor is an OTP, a declined
+        // payment or a reminder, which are known not to be transactions.
+        if source != "paste" && !alerts::is_not_a_transaction(text) {
+            store::keep_unrecognized(db, user_id, text, source).await?;
+        }
+        return Ok(IngestResult::bare("unrecognized"));
+    };
+    let mentions_card = alert.card_payment || text.to_ascii_lowercase().contains("card");
+    let (card_id, account_id) = store::match_instrument(db, user_id, &alert, mentions_card).await?;
+    let dated = alert.date.filter(|d| *d <= today && *d >= today - Duration::days(MAX_ALERT_DATE_DAYS));
+    let on = dated.unwrap_or(today);
+    // An old text forwarded late is filed on its day but leaves today's balances alone.
+    let stale = dated.is_some_and(|d| d < today - Duration::days(MAX_ALERT_AGE_DAYS));
+    let mut category = category_of(db, user_id, text, &alert, card_id.as_deref()).await?;
+    // Cash from an ATM moves into the cash wallet, when there is one: the spending is what is
+    // later paid from it, so the withdrawal itself is not counted twice.
+    let cash_wallet = match (category.as_str(), alert.direction) {
+        ("cash", Direction::Debit) if account_id.is_some() && alerts::is_atm_text(text) => ledger::only_cash_account(db, user_id).await?,
+        _ => None,
+    };
+    if cash_wallet.is_some() {
+        category = "transfer".into();
+    }
+    let dedupe_key = dedupe_key(&alert, on);
+    // The bank's time, else (for a text the phone forwarded as it came) the time it arrived.
+    let occurred_time = alert.time.clone().or_else(|| (source != "paste" && on == today).then(|| local_hm(received.at, received.utc_offset_minutes)));
+
+    let txn_id = nanoid!();
+    let on_s = on.to_string();
+    let new = NewAlertTxn {
+        txn_id: &txn_id,
+        user_id,
+        occurred_on: &on_s,
+        occurred_time: occurred_time.as_deref(),
+        alert: &alert,
+        category: &category,
+        card_id: card_id.as_deref(),
+        account_id: account_id.as_deref(),
+        source,
+        text,
+        dedupe_key: &dedupe_key,
+    };
+    if !store::insert_alert_txn(db, &new).await? {
+        return Ok(IngestResult::bare("duplicate"));
+    }
+    if let Some(rrn) = narration::rrn_of(text) {
+        store::set_rrn(db, user_id, &txn_id, &rrn).await?;
+    }
+
+    // When the text speaks for: its own time, else when it came. Balances older than it give way.
+    let at = received.text_instant(on, alert.time.as_deref());
+    let received_at = to_rfc3339(received.at);
+    let signed = match alert.direction {
+        Direction::Credit => alert.amount_paise,
+        Direction::Debit => -alert.amount_paise,
+    };
+    let mut balance_updated = None;
+    // Without "Avl Bal" the account still moves by the amount, as an estimate.
+    if let (Some(acct), None, false) = (&account_id, alert.balance_paise, stale) {
+        balance_updated = ledger::shift_estimate(db, acct, signed, &at, &received_at)
+            .await?
+            .map(|(account_name, balance_paise)| BalanceUpdated { account_name, balance_paise });
+    }
+    if let (Some(wallet), false) = (&cash_wallet, stale) {
+        ledger::shift_estimate(db, wallet, alert.amount_paise, &at, &received_at).await?;
+    }
+    // "Avl Bal" is the bank's own figure: it becomes the balance, unless a newer one exists.
+    if let (Some(acct), Some(bal)) = (&account_id, alert.balance_paise) {
+        // Kept even when an out-of-order alert is too old to change the account balance.
+        ledger::record_snapshot(db, user_id, acct, &on_s, bal, "alert").await?;
+        if ledger::set_balance(db, acct, bal, &at, BalanceSource::BankText).await? {
+            balance_updated = Some(BalanceUpdated { account_name: ledger::account_name(db, acct).await?, balance_paise: bal });
+        }
+    }
+
+    let hint = if stale {
+        Some(format!("This text is from {on_s}: it is filed on that day, and today's balances were left alone."))
+    } else if cash_wallet.is_some() {
+        Some(format!("{} is now in your cash wallet: what you pay from it is the spending.", format_inr(alert.amount_paise)))
+    } else {
+        None
+    };
+    let hint = match (hint, alert.direction) {
+        (Some(h), _) => Some(h),
+        // Spent during a planned date (only a spend with a time of day can be placed in it): it
+        // goes with the date, not personal money.
+        (None, Direction::Debit) => match occurred_time {
+            Some(_) => crate::jar::db::auto_link_date(db, user_id, &txn_id).await?.map(|title| format!("Counted with your date: {title}.")),
+            None => None,
+        }
+        .or_else(|| {
+            debit_hint(card_id.is_some(), alert.amount_paise, &category, balance_updated.as_ref().map(|b| (b.account_name.as_str(), b.balance_paise)))
+        }),
+        (None, Direction::Credit) => None,
+    };
+    Ok(IngestResult { status: "created", transaction: ledger::load_txn(db, user_id, &txn_id).await?, balance_updated, hint })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use time::macros::{date, datetime};
+
+    fn received() -> Received {
+        Received { at: datetime!(2026-11-05 10:00:00 UTC), utc_offset_minutes: 330 }
+    }
+
+    #[test]
+    fn a_text_speaks_for_its_own_time_else_its_arrival_else_the_end_of_its_day() {
+        let r = received();
+        assert_eq!(r.today(), date!(2026-11-05));
+        assert_eq!(r.text_instant(date!(2026-11-04), Some("21:30")), "2026-11-04T16:00:00Z");
+        assert_eq!(r.text_instant(date!(2026-11-05), None), "2026-11-05T10:00:00Z");
+        assert_eq!(r.text_instant(date!(2026-11-03), None), "2026-11-03T18:29:59Z");
+        // A printed time later than the arrival (a skewed clock) is the arrival.
+        assert_eq!(r.text_instant(date!(2026-11-05), Some("23:00")), "2026-11-05T10:00:00Z");
+    }
+
+    #[test]
+    fn the_dedupe_key_is_the_old_one() {
+        let a = alerts::parse("Spent Rs.450.00 On HDFC Bank Card 1234 At SWIGGY On 2026-11-01:13:45:12 Not You? Call 18002586161").unwrap();
+        assert_eq!(dedupe_key(&a, date!(2026-11-01)), "fp:2026-11-01T13:45:debit:45000:1234:swiggy");
+        let a = alerts::parse("Sent Rs.250.00 From HDFC Bank A/C *1234 To RAJU STORE On 01/11/26 Ref 430512345678 Not You?").unwrap();
+        assert_eq!(dedupe_key(&a, date!(2026-11-01)), "ref:430512345678:debit");
+    }
+}

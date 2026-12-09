@@ -43,6 +43,27 @@ pub fn unix_to_rfc3339(secs: i64) -> Option<String> {
     OffsetDateTime::from_unix_timestamp(secs).ok().map(to_rfc3339)
 }
 
+/// The instant a local calendar day and wall-clock time stand for, `offset_minutes` ahead of UTC:
+/// a bank text's "on 2026-11-02 at 13:45" (IST) is `2026-11-02T08:15:00Z`. `hm` is `HH:MM`.
+pub fn local_instant(day: Date, hm: &str, offset_minutes: i64) -> Option<OffsetDateTime> {
+    let (h, m) = hm.split_once(':')?;
+    let (h, m): (u8, u8) = (h.parse().ok()?, m.get(..2).unwrap_or(m).parse().ok()?);
+    let at = day.with_hms(h, m, 0).ok()?;
+    Some(at.assume_utc() - Duration::minutes(offset_minutes))
+}
+
+/// The last second of a local calendar day, as an instant: the end of 2026-11-08 in IST is
+/// `2026-11-08T18:29:59Z`.
+pub fn end_of_local_day(day: Date, offset_minutes: i64) -> OffsetDateTime {
+    day.with_hms(23, 59, 59).expect("23:59:59 is a time").assume_utc() - Duration::minutes(offset_minutes)
+}
+
+/// The local wall-clock time of `instant`, `HH:MM`.
+pub fn local_hm(instant: OffsetDateTime, offset_minutes: i64) -> String {
+    let t = (instant.to_offset(UtcOffset::UTC) + Duration::minutes(offset_minutes)).time();
+    format!("{:02}:{:02}", t.hour(), t.minute())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -88,5 +109,16 @@ mod tests {
         assert_eq!(unix_to_rfc3339(0).as_deref(), Some("1970-01-01T00:00:00Z"));
         assert_eq!(unix_to_rfc3339(1764000000).as_deref(), Some("2025-11-24T16:00:00Z"));
         assert_eq!(unix_to_rfc3339(i64::MAX), None);
+    }
+
+    #[test]
+    fn local_wall_clock_times_become_utc_instants() {
+        use time::macros::date;
+        assert_eq!(local_instant(date!(2026-11-02), "13:45", 330).map(to_rfc3339).as_deref(), Some("2026-11-02T08:15:00Z"));
+        assert_eq!(local_instant(date!(2026-11-02), "01:00", 330).map(to_rfc3339).as_deref(), Some("2026-11-01T19:30:00Z"));
+        assert_eq!(local_instant(date!(2026-11-02), "25:00", 330), None);
+        assert_eq!(local_instant(date!(2026-11-02), "noon", 330), None);
+        assert_eq!(to_rfc3339(end_of_local_day(date!(2026-11-08), 330)), "2026-11-08T18:29:59Z");
+        assert_eq!(local_hm(datetime!(2026-11-02 08:15:00 UTC), 330), "13:45");
     }
 }

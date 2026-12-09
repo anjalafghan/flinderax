@@ -1,0 +1,194 @@
+//! The ingest's SQL: the hook keys, which card or account a text is about, the user's merchant
+//! rules, storing a text once, and the inbox of texts the parser could not read.
+
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use rand::RngCore;
+use sha2::{Digest, Sha256};
+use sqlx::SqlitePool;
+
+use crate::rules::alerts::Alert;
+
+pub mod statement;
+
+// ---------- hook keys ----------
+
+/// The stored form of a hook key: SHA-256 of the key, surrounding whitespace ignored.
+pub fn hash_key(key: &str) -> String {
+    crate::jar::common::hex(&Sha256::digest(key.trim().as_bytes()))
+}
+
+/// Whose key this is.
+pub async fn key_owner(db: &SqlitePool, key: &str) -> sqlx::Result<Option<String>> {
+    sqlx::query_scalar("SELECT user_id FROM ingest_keys WHERE key_hash = ?").bind(hash_key(key)).fetch_optional(db).await
+}
+
+pub async fn key_used(db: &SqlitePool, user_id: &str) -> sqlx::Result<()> {
+    sqlx::query("UPDATE ingest_keys SET last_used_at = strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE user_id = ?").bind(user_id).execute(db).await?;
+    Ok(())
+}
+
+/// (created_at, last_used_at) of the user's key, when there is one.
+pub async fn key_status(db: &SqlitePool, user_id: &str) -> sqlx::Result<Option<(String, Option<String>)>> {
+    sqlx::query_as("SELECT created_at, last_used_at FROM ingest_keys WHERE user_id = ?").bind(user_id).fetch_optional(db).await
+}
+
+/// A new key for the user (the old one stops working). Only its hash is stored.
+pub async fn rotate_key(db: &SqlitePool, user_id: &str) -> sqlx::Result<String> {
+    let mut bytes = [0u8; 32];
+    rand::thread_rng().fill_bytes(&mut bytes);
+    let key = format!("fx_{}", URL_SAFE_NO_PAD.encode(bytes));
+    sqlx::query(
+        "INSERT INTO ingest_keys (user_id, key_hash) VALUES (?, ?)
+         ON CONFLICT(user_id) DO UPDATE SET key_hash = excluded.key_hash,
+             created_at = strftime('%Y-%m-%dT%H:%M:%SZ','now'), last_used_at = NULL",
+    )
+    .bind(user_id)
+    .bind(hash_key(&key))
+    .execute(db)
+    .await?;
+    Ok(key)
+}
+
+// ---------- rules and instruments ----------
+
+/// The user's merchant rules as (pattern, category), for `alerts::categorize`.
+pub async fn load_rules(db: &SqlitePool, user_id: &str) -> sqlx::Result<Vec<(String, String)>> {
+    sqlx::query_as("SELECT pattern, category FROM merchant_rules WHERE user_id = ?").bind(user_id).fetch_all(db).await
+}
+
+/// The names the account holder goes by, so money to or from them reads as a move between their
+/// own accounts. The old app kept them in `user_settings.holder_names`, which comes over with the
+/// settings in Stage 2; until then there are none, as for a person who never saved any.
+pub async fn holder_names(_db: &SqlitePool, _user_id: &str) -> sqlx::Result<Vec<String>> {
+    Ok(Vec::new())
+}
+
+/// An account's digits: its own, then any debit cards' ("4821, 5310").
+pub fn digit_groups(d: &str) -> impl Iterator<Item = &str> {
+    d.split(|c: char| !c.is_ascii_digit()).filter(|g| !g.is_empty())
+}
+
+/// Which of the user's cards / accounts an alert is about: (card_id, account_id). Banks print 3 or
+/// 4 digits, so the stored digits only have to end with the alert's.
+pub async fn match_instrument(db: &SqlitePool, user_id: &str, alert: &Alert, mentions_card: bool) -> sqlx::Result<(Option<String>, Option<String>)> {
+    let Some(l4) = alert.last4.as_deref() else { return Ok((None, None)) };
+    let cards: Vec<(String, Option<String>)> =
+        sqlx::query_as("SELECT card_id, last_4_digits FROM cards WHERE user_id = ? AND last_4_digits IS NOT NULL").bind(user_id).fetch_all(db).await?;
+    let card = cards.into_iter().find(|c| c.1.as_deref().is_some_and(|d| d.ends_with(l4))).map(|c| c.0);
+    let accounts: Vec<(String, Option<String>)> =
+        sqlx::query_as("SELECT account_id, last_4_digits FROM accounts WHERE user_id = ? AND last_4_digits IS NOT NULL").bind(user_id).fetch_all(db).await?;
+    let account = accounts.into_iter().find(|a| a.1.as_deref().is_some_and(|d| digit_groups(d).any(|g| g.ends_with(l4)))).map(|a| a.0);
+    Ok(match (card, account) {
+        (Some(c), Some(_)) if mentions_card => (Some(c), None),
+        (_, Some(a)) => (None, Some(a)),
+        (c, None) => (c, None),
+    })
+}
+
+// ---------- storing a text ----------
+
+/// One bank text, read, as it is stored.
+pub struct NewAlertTxn<'a> {
+    pub txn_id: &'a str,
+    pub user_id: &'a str,
+    pub occurred_on: &'a str,
+    pub occurred_time: Option<&'a str>,
+    pub alert: &'a Alert,
+    pub category: &'a str,
+    pub card_id: Option<&'a str>,
+    pub account_id: Option<&'a str>,
+    pub source: &'a str,
+    pub text: &'a str,
+    pub dedupe_key: &'a str,
+}
+
+/// Stores the text unless one with the same dedupe key is already stored. Returns whether it was new.
+pub async fn insert_alert_txn(db: &SqlitePool, t: &NewAlertTxn<'_>) -> sqlx::Result<bool> {
+    let done = sqlx::query(
+        "INSERT INTO transactions
+            (txn_id, user_id, occurred_on, occurred_time, direction, amount_paise, merchant, category, card_id, account_id, last4, source, raw_text, dedupe_key)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (user_id, dedupe_key) DO NOTHING",
+    )
+    .bind(t.txn_id)
+    .bind(t.user_id)
+    .bind(t.occurred_on)
+    .bind(t.occurred_time)
+    .bind(t.alert.direction.as_str())
+    .bind(t.alert.amount_paise)
+    .bind(&t.alert.merchant)
+    .bind(t.category)
+    .bind(t.card_id)
+    .bind(t.account_id)
+    .bind(&t.alert.last4)
+    .bind(t.source)
+    .bind(t.text)
+    .bind(t.dedupe_key)
+    .execute(db)
+    .await?;
+    Ok(done.rows_affected() == 1)
+}
+
+/// The bank reference, so a later statement row finds this alert.
+pub async fn set_rrn(db: &SqlitePool, user_id: &str, txn_id: &str, rrn: &str) -> sqlx::Result<()> {
+    sqlx::query("UPDATE transactions SET rrn = ? WHERE txn_id = ? AND user_id = ?").bind(rrn).bind(txn_id).bind(user_id).execute(db).await?;
+    Ok(())
+}
+
+// ---------- texts the parser could not read ----------
+
+/// How long an unreadable alert stays in the inbox, and how many a person can have at once.
+pub const INBOX_DAYS: i64 = 30;
+pub const INBOX_MAX: i64 = 200;
+
+fn inbox_window() -> String {
+    format!("-{INBOX_DAYS} days")
+}
+
+/// Keeps an unreadable text for `INBOX_DAYS`, dropping everyone's older ones first.
+pub async fn keep_unrecognized(db: &SqlitePool, user_id: &str, text: &str, source: &str) -> sqlx::Result<()> {
+    sqlx::query("DELETE FROM unrecognized_alerts WHERE received_at < strftime('%Y-%m-%dT%H:%M:%SZ','now', ?)")
+        .bind(inbox_window())
+        .execute(db)
+        .await?;
+    let held: i64 = sqlx::query_scalar("SELECT count(*) FROM unrecognized_alerts WHERE user_id = ?").bind(user_id).fetch_one(db).await?;
+    if held >= INBOX_MAX {
+        return Ok(());
+    }
+    sqlx::query("INSERT OR IGNORE INTO unrecognized_alerts (alert_id, user_id, text, source) VALUES (?, ?, ?, ?)")
+        .bind(nanoid::nanoid!())
+        .bind(user_id)
+        .bind(text)
+        .bind(source)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+/// The user's unread texts from the last `INBOX_DAYS`, newest first: (alert_id, text, source, received_at).
+pub async fn unrecognized(db: &SqlitePool, user_id: &str) -> sqlx::Result<Vec<(String, String, String, String)>> {
+    sqlx::query_as(
+        "SELECT alert_id, text, source, received_at FROM unrecognized_alerts
+          WHERE user_id = ? AND received_at >= strftime('%Y-%m-%dT%H:%M:%SZ','now', ?) ORDER BY received_at DESC, rowid DESC",
+    )
+    .bind(user_id)
+    .bind(inbox_window())
+    .fetch_all(db)
+    .await
+}
+
+pub async fn dismiss_unrecognized(db: &SqlitePool, user_id: &str, alert_id: &str) -> sqlx::Result<()> {
+    sqlx::query("DELETE FROM unrecognized_alerts WHERE alert_id = ? AND user_id = ?").bind(alert_id).bind(user_id).execute(db).await?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn key_hash_ignores_surrounding_whitespace() {
+        assert_eq!(hash_key(" fx_abc\n"), hash_key("fx_abc"));
+        assert_eq!(hash_key("fx_abc").len(), 64);
+    }
+}

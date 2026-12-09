@@ -1,0 +1,305 @@
+//! Bank texts and statements into the ledger: the hook, a paste, the unread inbox, statements,
+//! the category a correction teaches, and how fresh each balance is. The parser's own fixtures are
+//! the ported modules below.
+
+mod sms_fixtures;
+mod sms_parse_golden;
+
+use axum::http::{Method, StatusCode};
+use serde_json::{Value, json};
+use time::{Date, Duration};
+
+use crate::common::{self, COUNTER, Res, Session, TestApp};
+
+async fn person(t: &TestApp) -> Session {
+    t.sign_up(&format!("ingest{}", COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed))).await
+}
+
+async fn post_as(t: &TestApp, s: &Session, path: &str, body: Value) -> Res {
+    t.call(Method::POST, path, &[("authorization", &s.bearer())], Some(body)).await
+}
+
+async fn get_as(t: &TestApp, s: &Session, path: &str) -> Res {
+    t.call(Method::GET, path, &[("authorization", &s.bearer())], None).await
+}
+
+async fn hook(t: &TestApp, key: &str, text: &str) -> Res {
+    t.call(Method::POST, "/api/hook/ingest", &[("x-ingest-key", key)], Some(json!({ "text": text }))).await
+}
+
+/// A new hook key for `s`.
+async fn hook_key(t: &TestApp, s: &Session) -> String {
+    let r = post_as(t, s, "/api/ingest/key/rotate", json!({})).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    r.json["key"].as_str().unwrap().to_string()
+}
+
+/// A bank account ending 1234 for `s`, with a balance set at `as_of` (or none yet).
+async fn account(t: &TestApp, s: &Session, balance: i64, as_of: Option<(&str, &str)>) -> String {
+    let id = format!("acct{}", COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+    sqlx::query(
+        "INSERT INTO accounts (account_id, user_id, name, kind, balance_paise, last_4_digits, balance_as_of, balance_source)
+         VALUES (?, ?, 'HDFC', 'bank', ?, '1234', ?, ?)",
+    )
+    .bind(&id)
+    .bind(&s.user_id)
+    .bind(balance)
+    .bind(as_of.map(|a| a.0))
+    .bind(as_of.map(|a| a.1))
+    .execute(&t.db)
+    .await
+    .unwrap();
+    id
+}
+
+async fn balance(t: &TestApp, id: &str) -> (i64, Option<String>, Option<String>) {
+    sqlx::query_as("SELECT balance_paise, balance_as_of, balance_source FROM accounts WHERE account_id = ?").bind(id).fetch_one(&t.db).await.unwrap()
+}
+
+fn today() -> Date {
+    joy_next::time::today_local(330)
+}
+
+/// `DD-MM-YY`, as the banks print it.
+fn dmy(d: Date) -> String {
+    format!("{:02}-{:02}-{:02}", d.day(), d.month() as u8, d.year() % 100)
+}
+
+fn now_z() -> String {
+    joy_next::time::to_rfc3339(joy_next::time::now_utc())
+}
+
+/// A credit with "Avl Bal" and the bank's time of day.
+fn timed_balance_text(day: Date, hms: &str, avl: &str) -> String {
+    format!("INR 52,000.00 credited to A/c no. XX1234 on {} {hms} SALARY Cr from DEMO CORP. Avl Bal INR {avl} - Axis Bank", dmy(day))
+}
+
+/// A withdrawal with "Avl bal" and no time of day.
+fn untimed_balance_text(day: Date, avl: &str) -> String {
+    format!("Rs.10,000.00 withdrawn from HDFC Bank ATM XXXX1234 on {}. Avl bal Rs {avl}", dmy(day))
+}
+
+/// A UPI payment with no balance in it.
+fn amount_only_text(day: Date, rs: &str, payee: &str, reference: &str) -> String {
+    format!("Sent Rs.{rs} From HDFC Bank A/C *1234 To {payee} On {:02}/{:02}/{:02} Ref {reference} Not You?", day.day(), day.month() as u8, day.year() % 100)
+}
+
+#[tokio::test]
+async fn same_alert_twice_is_one_row() {
+    let t = common::app().await;
+    let s = person(&t).await;
+    let key = hook_key(&t, &s).await;
+    let text = amount_only_text(today(), "250.00", "RAJU STORE", "430512345678");
+    let first = hook(&t, &key, &text).await;
+    assert_eq!(first.status, StatusCode::OK, "{}", first.text);
+    assert_eq!(first.json["status"], "created", "{}", first.text);
+    assert_eq!(first.json["transaction"]["source"], "sms");
+    // The same text pasted (or forwarded by email) is the same transaction.
+    let again = post_as(&t, &s, "/api/ingest/parse", json!({ "text": text })).await;
+    assert_eq!(again.json["status"], "duplicate", "{}", again.text);
+    let by_email = t.call(Method::POST, "/api/hook/ingest", &[("x-ingest-key", &key)], Some(json!({"text": text, "source": "email"}))).await;
+    assert_eq!(by_email.json["status"], "duplicate", "{}", by_email.text);
+    let rows: i64 = sqlx::query_scalar("SELECT count(*) FROM transactions WHERE user_id = ?").bind(&s.user_id).fetch_one(&t.db).await.unwrap();
+    assert_eq!(rows, 1);
+    // The dedupe key is the old one: the bank reference and the direction.
+    let key: String = sqlx::query_scalar("SELECT dedupe_key FROM transactions WHERE user_id = ?").bind(&s.user_id).fetch_one(&t.db).await.unwrap();
+    assert_eq!(key, "ref:430512345678:debit");
+    // The key's last use is recorded as a Z instant.
+    let used: String = sqlx::query_scalar("SELECT last_used_at FROM ingest_keys WHERE user_id = ?").bind(&s.user_id).fetch_one(&t.db).await.unwrap();
+    assert!(used.ends_with('Z') && used.len() == 20, "{used}");
+    let status = get_as(&t, &s, "/api/ingest/key/status").await;
+    assert_eq!(status.json["has_key"], true, "{}", status.text);
+}
+
+#[tokio::test]
+async fn avl_bal_text_sets_balance_and_freshness() {
+    let t = common::app().await;
+    let s = person(&t).await;
+    let id = account(&t, &s, 100, None).await;
+    // With the bank's own time: that moment (IST) as UTC.
+    let yesterday = today() - Duration::days(1);
+    let r = post_as(&t, &s, "/api/ingest/parse", json!({ "text": timed_balance_text(yesterday, "05:00:00", "60,000.00") })).await;
+    assert_eq!(r.json["status"], "created", "{}", r.text);
+    assert_eq!(r.json["balance_updated"]["balance_paise"], 6_000_000, "{}", r.text);
+    let want = joy_next::time::to_rfc3339(joy_next::time::local_instant(yesterday, "05:00", 330).unwrap());
+    assert_eq!(balance(&t, &id).await, (6_000_000, Some(want), Some("bank_text".into())));
+
+    // Without a time: when it arrived.
+    let before = now_z();
+    let r = post_as(&t, &s, "/api/ingest/parse", json!({ "text": untimed_balance_text(today(), "40,000.50") })).await;
+    assert_eq!(r.json["status"], "created", "{}", r.text);
+    let (paise, as_of, source) = balance(&t, &id).await;
+    assert_eq!((paise, source.as_deref()), (4_000_050, Some("bank_text")));
+    let as_of = as_of.unwrap();
+    assert!(as_of >= before && as_of <= now_z(), "{as_of} is the receipt time");
+    // The bank's figure is kept as a snapshot of the day, as before.
+    let snaps: i64 = sqlx::query_scalar("SELECT count(*) FROM balance_snapshots WHERE account_id = ? AND source = 'alert'").bind(&id).fetch_one(&t.db).await.unwrap();
+    assert_eq!(snaps, 2);
+}
+
+#[tokio::test]
+async fn amount_only_text_moves_estimate() {
+    let t = common::app().await;
+    let s = person(&t).await;
+    let typed_at = joy_next::time::to_rfc3339(joy_next::time::now_utc() - Duration::hours(2));
+    let id = account(&t, &s, 1_000_000, Some((&typed_at, "typed"))).await;
+    let r = post_as(&t, &s, "/api/ingest/parse", json!({ "text": amount_only_text(today(), "500.00", "RAJU STORE", "430512345601") })).await;
+    assert_eq!(r.json["status"], "created", "{}", r.text);
+    assert_eq!(r.json["balance_updated"]["balance_paise"], 950_000, "{}", r.text);
+    assert_eq!(balance(&t, &id).await, (950_000, Some(typed_at), Some("estimate".into())), "moved, and still only as fresh as the typed balance");
+
+    // An account that never had a balance gets the receipt time, as an estimate.
+    let s2 = person(&t).await;
+    let fresh = account(&t, &s2, 0, None).await;
+    let before = now_z();
+    let r = post_as(&t, &s2, "/api/ingest/parse", json!({ "text": amount_only_text(today(), "100.00", "RAJU STORE", "430512345602") })).await;
+    assert_eq!(r.json["status"], "created", "{}", r.text);
+    let (paise, as_of, source) = balance(&t, &fresh).await;
+    assert_eq!((paise, source.as_deref()), (-10_000, Some("estimate")));
+    assert!(as_of.unwrap() >= before);
+}
+
+#[tokio::test]
+async fn older_text_never_overwrites_newer_balance() {
+    let t = common::app().await;
+    let s = person(&t).await;
+    let typed_at = now_z();
+    let id = account(&t, &s, 777_700, Some((&typed_at, "typed"))).await;
+    let yesterday = today() - Duration::days(1);
+    // Yesterday's "Avl Bal", with or without the time, is older than the balance typed just now.
+    for text in [timed_balance_text(yesterday, "21:00:00", "1,000.00"), untimed_balance_text(yesterday, "2,000.00")] {
+        let r = post_as(&t, &s, "/api/ingest/parse", json!({ "text": text })).await;
+        assert_eq!(r.json["status"], "created", "{}", r.text);
+        assert!(r.json["balance_updated"].is_null(), "{}", r.text);
+    }
+    // Nor does an older text without a balance move it: the typed balance already counts it.
+    let r = post_as(&t, &s, "/api/ingest/parse", json!({ "text": amount_only_text(yesterday, "300.00", "RAJU STORE", "430512345603") })).await;
+    assert_eq!(r.json["status"], "created", "{}", r.text);
+    assert_eq!(balance(&t, &id).await, (777_700, Some(typed_at), Some("typed".into())));
+    // A newer one does.
+    let r = post_as(&t, &s, "/api/ingest/parse", json!({ "text": untimed_balance_text(today(), "3,000.00") })).await;
+    assert_eq!(r.json["balance_updated"]["balance_paise"], 300_000, "{}", r.text);
+    assert_eq!(balance(&t, &id).await.2.as_deref(), Some("bank_text"));
+}
+
+#[tokio::test]
+async fn unreadable_text_is_kept() {
+    let t = common::app().await;
+    let s = person(&t).await;
+    let key = hook_key(&t, &s).await;
+    for (id, age) in [("old", "-31 days"), ("recent", "-29 days")] {
+        sqlx::query("INSERT INTO unrecognized_alerts (alert_id, user_id, text, received_at) VALUES (?, ?, ?, strftime('%Y-%m-%dT%H:%M:%SZ','now', ?))")
+            .bind(format!("{id}-{}", s.user_id))
+            .bind(&s.user_id)
+            .bind(format!("an {id} unread text"))
+            .bind(age)
+            .execute(&t.db)
+            .await
+            .unwrap();
+    }
+    let text = "HDFC Bank: there is a new entry on your A/c XX1234. Check NetBanking for details.";
+    let r = hook(&t, &key, text).await;
+    assert_eq!(r.json["status"], "unrecognized", "{}", r.text);
+    // Kept as received, a Z instant; the one past 30 days is gone.
+    let kept: Vec<(String, String, String)> =
+        sqlx::query_as("SELECT text, source, received_at FROM unrecognized_alerts WHERE user_id = ? ORDER BY received_at").bind(&s.user_id).fetch_all(&t.db).await.unwrap();
+    assert_eq!(kept.len(), 2, "{kept:?}");
+    assert_eq!((kept[1].0.as_str(), kept[1].1.as_str()), (text, "sms"));
+    assert!(kept[1].2.ends_with('Z'));
+    let inbox = get_as(&t, &s, "/api/ingest/unrecognized").await;
+    assert_eq!(inbox.status, StatusCode::OK, "{}", inbox.text);
+    assert_eq!(inbox.json["count"], 2, "{}", inbox.text);
+    assert_eq!(inbox.json["items"][0]["text"], text, "newest first");
+    assert_eq!(inbox.json["by_bank"][0]["bank"], "HDFC", "{}", inbox.text);
+    // A paste is answered on the spot and not kept; an OTP is never kept.
+    post_as(&t, &s, "/api/ingest/parse", json!({ "text": "Another unreadable bank thing" })).await;
+    hook(&t, &key, "123456 is your OTP for the payment. Do not share it.").await;
+    assert_eq!(get_as(&t, &s, "/api/ingest/unrecognized").await.json["count"], 2);
+    // Dismissed, it is gone.
+    let first = inbox.json["items"][0]["alert_id"].as_str().unwrap().to_string();
+    let r = post_as(&t, &s, "/api/ingest/unrecognized/dismiss", json!({ "alert_id": first })).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(get_as(&t, &s, "/api/ingest/unrecognized").await.json["count"], 1);
+}
+
+const HEADER: &str = "\r\nDate,Narration,Value Dat,Debit Amount,Credit Amount,Chq/Ref Number,Closing Balance\r\n";
+const R1: &str = "01/11/26,UPI-RAVI KUMAR-RAVIK123@OKAXIS-SBIN0001234-612345678901-PAID VIA CRED,01/11/26,250.00,,612345678901,9750.00";
+const R2: &str = "02/11/26,UPI-ASHA STORES-Q123456789@YBL-YESB0YBLUPI-612345678902-UPI,02/11/26,120.50,,612345678902,9629.50";
+
+#[tokio::test]
+async fn statement_import_adds_rows_and_balance() {
+    let t = common::app().await;
+    let s = person(&t).await;
+    let id = account(&t, &s, 100, Some(("2026-10-01T10:00:00Z", "typed"))).await;
+    let csv = format!("{HEADER}{R1}\r\n{R2}");
+    let r = post_as(&t, &s, "/api/ingest/statement", json!({ "csv": csv, "account_id": id })).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!((r.json["added"].as_i64(), r.json["chain_ok"].as_bool()), (Some(2), Some(true)), "{}", r.text);
+    assert_eq!(r.json["balance_updated"]["balance_paise"], 962_950, "{}", r.text);
+    // The closing balance is as of the end of the statement's last day in India.
+    assert_eq!(balance(&t, &id).await, (962_950, Some("2026-11-02T18:29:59Z".into()), Some("statement".into())));
+    let rows: Vec<(String, String, i64, i64)> =
+        sqlx::query_as("SELECT occurred_on, dedupe_key, amount_paise, on_statement FROM transactions WHERE user_id = ? ORDER BY occurred_on").bind(&s.user_id).fetch_all(&t.db).await.unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0].0, "2026-11-01");
+    assert!(rows[0].1.starts_with("stmt:2026-11-01:debit:25000:"), "{}", rows[0].1);
+    // Again: all duplicates, and a balance typed later than the statement is kept.
+    sqlx::query("UPDATE accounts SET balance_paise = 5, balance_as_of = ?, balance_source = 'typed' WHERE account_id = ?").bind(now_z()).bind(&id).execute(&t.db).await.unwrap();
+    let again = post_as(&t, &s, "/api/ingest/statement", json!({ "csv": csv, "account_id": id })).await;
+    assert_eq!((again.json["added"].as_i64(), again.json["duplicates"].as_i64()), (Some(0), Some(2)), "{}", again.text);
+    assert_eq!(again.json["balance_kept"]["balance_paise"], 5, "{}", again.text);
+    assert_eq!(balance(&t, &id).await.0, 5);
+    let imports: i64 = sqlx::query_scalar("SELECT count(*) FROM statement_imports WHERE user_id = ?").bind(&s.user_id).fetch_one(&t.db).await.unwrap();
+    assert_eq!(imports, 2);
+}
+
+#[tokio::test]
+async fn merchant_rule_categorises() {
+    let t = common::app().await;
+    let s = person(&t).await;
+    let first = post_as(&t, &s, "/api/ingest/parse", json!({ "text": amount_only_text(today(), "80.00", "NAVRANG HUB", "430512345611") })).await;
+    assert_eq!(first.json["transaction"]["category"], "uncategorized", "{}", first.text);
+    let second = post_as(&t, &s, "/api/ingest/parse", json!({ "text": amount_only_text(today(), "90.00", "NAVRANG HUB", "430512345612") })).await;
+    let txn = first.json["transaction"]["txn_id"].as_str().unwrap();
+    let r = post_as(&t, &s, "/api/ingest/transactions/update", json!({ "txn_id": txn, "category": "groceries", "remember": true })).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(r.json["recategorized"], 1, "the other uncategorised one follows: {}", r.text);
+    let other: String = sqlx::query_scalar("SELECT category FROM transactions WHERE txn_id = ?").bind(second.json["transaction"]["txn_id"].as_str()).fetch_one(&t.db).await.unwrap();
+    assert_eq!(other, "groceries");
+    // The next text from the same shop comes in categorised.
+    let next = post_as(&t, &s, "/api/ingest/parse", json!({ "text": amount_only_text(today(), "70.00", "NAVRANG HUB", "430512345613") })).await;
+    assert_eq!(next.json["transaction"]["category"], "groceries", "{}", next.text);
+    // The list shows this month's rows, the corrected one locked.
+    let month = joy_next::rules::dates::month_key_of(today());
+    let list = get_as(&t, &s, &format!("/api/ingest/transactions?month={month}")).await;
+    assert_eq!(list.status, StatusCode::OK, "{}", list.text);
+    let rows = list.json.as_array().unwrap();
+    assert_eq!(rows.len(), 3);
+    assert!(rows.iter().any(|r| r["txn_id"] == txn && r["category_locked"] == true), "{}", list.text);
+    // An unknown category is refused; someone else's row is not found.
+    let bad = post_as(&t, &s, "/api/ingest/transactions/update", json!({ "txn_id": txn, "category": "nonsense" })).await;
+    assert_eq!(bad.status, StatusCode::BAD_REQUEST);
+    let stranger = person(&t).await;
+    let theirs = post_as(&t, &stranger, "/api/ingest/transactions/update", json!({ "txn_id": txn, "category": "food" })).await;
+    assert_eq!(theirs.status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn hook_with_wrong_key_is_401() {
+    let t = common::app().await;
+    let s = person(&t).await;
+    let key = hook_key(&t, &s).await;
+    let text = amount_only_text(today(), "250.00", "RAJU STORE", "430512345699");
+    assert_eq!(hook(&t, "fx_not-the-key", &text).await.status, StatusCode::UNAUTHORIZED);
+    let none = t.call(Method::POST, "/api/hook/ingest", &[], Some(json!({ "text": text }))).await;
+    assert_eq!(none.status, StatusCode::UNAUTHORIZED);
+    // A session is not a hook key either.
+    let bearer = t.call(Method::POST, "/api/hook/ingest", &[("authorization", &s.bearer())], Some(json!({ "text": text }))).await;
+    assert_eq!(bearer.status, StatusCode::UNAUTHORIZED);
+    // A rotated key stops the old one.
+    let newer = hook_key(&t, &s).await;
+    assert_eq!(hook(&t, &key, &text).await.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(hook(&t, &newer, &text).await.status, StatusCode::OK);
+    let rows: i64 = sqlx::query_scalar("SELECT count(*) FROM transactions WHERE user_id = ?").bind(&s.user_id).fetch_one(&t.db).await.unwrap();
+    assert_eq!(rows, 1);
+}

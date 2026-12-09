@@ -1154,7 +1154,6 @@ async fn a_draw_with_nothing_to_show_logs_nothing() {
 }
 
 #[tokio::test]
-#[ignore = "needs /api/ingest/parse (Task 6)"]
 async fn the_spends_of_a_planned_date_go_with_it_and_the_mornings_do_not() {
     let t = setup().await;
     let (rohit, _, couple) = t.couple().await;
