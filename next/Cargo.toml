@@ -13,6 +13,12 @@ path = "src/lib.rs"
 name = "joy"
 path = "src/main.rs"
 
+[features]
+# The shared test harness (`joy_next::test_support`: one migrated template database copied per
+# test). On for the crate's own unit tests and, through the dev-dependency on itself below, for the
+# API test binary.
+test-support = ["sqlx/sqlite-deserialize"]
+
 [dependencies]
 anyhow = "1"
 argon2 = "0.5.3"
@@ -43,9 +49,11 @@ ts-rs = { version = "12", features = ["no-serde-warnings"] }
 tracing-subscriber = { version = "0.3.22", features = ["env-filter"] }
 
 [dev-dependencies]
+# The API tests use the lib's test harness (`test-support`), so it is written once.
+joy-next = { path = ".", features = ["test-support"] }
 # The draw's property tests (ported with the Jar).
 proptest = "1"
-# Tests copy one migrated template database instead of migrating per test (tests/api/common.rs).
+# Tests copy one migrated template database instead of migrating per test (src/test_support.rs).
 sqlx = { version = "0.9.1", default-features = false, features = ["sqlite-deserialize"] }
 tower = { version = "0.5", features = ["util"] }
 

@@ -10,5 +10,5 @@ pub mod state;
 pub mod time;
 pub mod validate;
 
-#[cfg(test)]
-pub(crate) mod test_support;
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_support;

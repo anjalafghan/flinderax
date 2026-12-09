@@ -9,14 +9,8 @@ use axum::{
 };
 use joy_next::{http::build_router_with, state::AppState};
 use serde_json::Value;
-use sqlx::{
-    SqlitePool,
-    sqlite::{SqliteOwnedBuf, SqlitePoolOptions},
-};
-use tokio::sync::OnceCell;
+use sqlx::SqlitePool;
 use tower::ServiceExt;
-
-static TEMPLATE: OnceCell<Vec<u8>> = OnceCell::const_new();
 
 /// Numbers every sign-up in the binary, so names and client addresses never repeat across modules
 /// (the ported Jar tests sign up from `10.88.x.y` addresses built from it).
@@ -36,29 +30,9 @@ pub fn init_env() {
     });
 }
 
-/// A fresh, fully migrated in-memory database of its own. The migrations run once per binary into
-/// a template; every connection starts as a copy of it (SQLite serialize/deserialize), far cheaper
-/// than migrating per test, and a pool that reconnects never comes back empty.
+/// A fresh, fully migrated in-memory database of its own: the lib's one template, copied.
 pub async fn db() -> SqlitePool {
-    let bytes: &'static [u8] = TEMPLATE
-        .get_or_init(|| async {
-            let pool = SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
-            sqlx::migrate!().run(&pool).await.unwrap();
-            let mut conn = pool.acquire().await.unwrap();
-            let bytes = conn.serialize(None).await.unwrap().to_vec();
-            drop(conn);
-            pool.close().await;
-            bytes
-        })
-        .await;
-    SqlitePoolOptions::new()
-        .max_connections(1)
-        .after_connect(move |conn, _| {
-            Box::pin(async move { conn.deserialize(None, SqliteOwnedBuf::try_from(bytes).expect("template is not empty"), false).await })
-        })
-        .connect("sqlite::memory:")
-        .await
-        .unwrap()
+    joy_next::test_support::db().await
 }
 
 /// A new app over a database of its own.

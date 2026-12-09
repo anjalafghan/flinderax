@@ -1,5 +1,6 @@
-//! Unit-test databases: one migrated template per test binary, copied into each new pool
-//! (SQLite serialize/deserialize), so no test migrates on its own.
+//! Test databases: one migrated template per test binary, copied into each new pool (SQLite
+//! serialize/deserialize), so no test migrates on its own. Shared by the unit tests and, through the
+//! `test-support` feature, the API tests (`tests/api/common.rs`).
 
 use sqlx::{
     SqlitePool,
