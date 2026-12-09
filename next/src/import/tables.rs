@@ -175,6 +175,111 @@ pub const KEPT: &[TableMap] = &[
     ),
     copy_all("statement_profiles", &[c("user_id"), c("signature"), c("mapping_json"), c("label"), ts("created_at")]),
     copy_all("balance_snapshots", &[c("snapshot_id"), c("user_id"), c("account_id"), c("as_of"), c("balance_paise"), c("source"), ts("created_at")]),
+    // Money (Stage 2): every old column, instants made `…Z`; days and months as stored.
+    copy_all("income_sources", &[c("income_id"), c("user_id"), c("label"), c("amount_paise"), c("day_of_month"), c("account_id"), ts("created_at")]),
+    TableMap {
+        old: "commitments",
+        new: "commitments",
+        columns: &[
+            c("commitment_id"),
+            c("user_id"),
+            c("label"),
+            c("amount_paise"),
+            c("day_of_month"),
+            c("account_id"),
+            c("category"),
+            c("active"),
+            c("start_month"),
+            c("end_month"),
+            ts("created_at"),
+            c("bucket"),
+            c("frequency"),
+            c("due_month"),
+            c("to_account_id"),
+            c("every_months"),
+            c("first_month"),
+            c("waiting_from"),
+            c("spread"),
+        ],
+        dropped: &[("tax_section", "tax removed")],
+    },
+    copy_all("bill_set_asides", &[c("set_aside_id"), c("user_id"), c("commitment_id"), c("due_on"), c("amount_paise"), ts("created_at")]),
+    copy_all(
+        "goals",
+        &[
+            c("goal_id"),
+            c("user_id"),
+            c("name"),
+            c("kind"),
+            c("target_paise"),
+            c("target_date"),
+            c("priority"),
+            c("account_id"),
+            c("archived"),
+            ts("created_at"),
+            c("from_spending"),
+            c("bucket"),
+            c("repeat_months"),
+            c("hold"),
+        ],
+    ),
+    copy_all("goal_contributions", &[c("id"), c("goal_id"), c("amount_paise"), c("on_day"), c("note"), ts("created_at"), c("period_key")]),
+    copy_all("goal_skips", &[c("goal_id"), c("period_key"), ts("created_at")]),
+    copy_all(
+        "moves",
+        &[
+            c("move_id"),
+            c("user_id"),
+            c("kind"),
+            c("move_key"),
+            c("amount_paise"),
+            c("mode"),
+            c("from_account_id"),
+            c("to_account_id"),
+            ts("created_at"),
+            c("idempotency_key"),
+            c("source"),
+            c("to_txn_id"),
+            c("from_txn_id"),
+            c("tap_id"),
+        ],
+    ),
+    copy_all("auto_postings", &[c("user_id"), c("source_kind"), c("source_id"), c("account_id"), c("occurs_on"), c("label"), c("amount_paise"), ts("created_at")]),
+    copy_all(
+        "card_snapshots",
+        &[
+            c("snapshot_id"),
+            c("card_id"),
+            c("total_due_paise"),
+            c("outstanding_paise"),
+            c("unbilled_spent_paise"),
+            c("unbilled_credit_paise"),
+            ts("created_at"),
+            c("is_starting"),
+            c("statement_on"),
+        ],
+    ),
+    copy_all("card_emis", &[c("emi_id"), c("card_id"), c("label"), c("monthly_paise"), c("remaining_principal_paise"), c("months_left"), ts("created_at"), c("as_of_month")]),
+    copy_all("pending_charges", &[c("charge_id"), c("card_id"), c("label"), c("amount_paise"), ts("created_at"), ts("cleared_at")]),
+    copy_all(
+        "user_settings",
+        &[
+            c("user_id"),
+            c("week_start"),
+            c("recovery_months"),
+            c("spending_paise"),
+            c("allocation_day"),
+            c("savings_floor_paise"),
+            c("spending_bps"),
+            c("auto_post"),
+            c("holder_names"),
+            c("eating_out_cap_paise"),
+            c("feed_names"),
+            c("green_per_week_paise"),
+            c("pays_next_month_from_day"),
+        ],
+    ),
+    copy_all("reminder_feeds", &[c("user_id"), c("token"), ts("created_at")]),
     // The Date Jar: verbatim, its own timestamps (DATETIME text, unix seconds) included.
     copy_all(
         "joy_seed_activities",
@@ -339,29 +444,11 @@ pub const REMOVED: &[&str] = &[
 pub const REMOVED_PREFIXES: &[&str] = &["discipline"];
 
 /// Tables later stages import from the old database again; `pending-<day>.json` is only a record.
-/// `analyses` (the MCP's saved analyses), `reminder_feeds` (the bills calendar feed) and
-/// `dismissed_recurring` are not named in the plan; they are kept as pending so nothing is lost
-/// before a later stage decides.
-pub const PENDING: &[&str] = &[
-    "commitments",
-    "goals",
-    "goal_contributions",
-    "goal_skips",
-    "income_sources",
-    "moves",
-    "pending_charges",
-    "auto_postings",
-    "bill_set_asides",
-    "settings",
-    "user_settings",
-    "touches",
-    "followups",
-    "health_marks",
-    "analyses",
-    "reminder_feeds",
-    "dismissed_recurring",
-];
-pub const PENDING_PREFIXES: &[&str] = &["card_", "people", "person_", "diet_"];
+/// `card_events` and `card_running_state` wait for Stage 5's Cards page (P11). `analyses` (the
+/// MCP's saved analyses) and `dismissed_recurring` are not named in the plan; they are kept as
+/// pending so nothing is lost before a later stage decides.
+pub const PENDING: &[&str] = &["card_events", "card_running_state", "dismissed_recurring", "analyses", "touches", "followups", "health_marks", "settings"];
+pub const PENDING_PREFIXES: &[&str] = &["people", "person_", "diet_"];
 
 /// SQLite's and sqlx's own tables, never data.
 pub fn is_internal(name: &str) -> bool {
@@ -423,6 +510,10 @@ mod tests {
     fn fates() {
         assert_eq!(fate("cards"), Fate::Kept);
         assert_eq!(fate("card_events"), Fate::Pending);
+        assert_eq!(fate("card_running_state"), Fate::Pending);
+        assert_eq!(fate("card_emis"), Fate::Kept);
+        assert_eq!(fate("commitments"), Fate::Kept);
+        assert_eq!(fate("card_something_new"), Fate::Unknown);
         assert_eq!(fate("people"), Fate::Pending);
         assert_eq!(fate("person_facts"), Fate::Pending);
         assert_eq!(fate("discipline_perks"), Fate::Removed);

@@ -70,6 +70,21 @@ pub(crate) const USER_TABLES: &[(&str, &str)] = &[
     // An access history is portable. API tokens themselves are deliberately denied: exporting
     // credentials would keep a remote connector authorized.
     ("audit_log", "SELECT * FROM audit_log WHERE user_id = ?"),
+    // Money (Stage 2).
+    ("income_sources", "SELECT * FROM income_sources WHERE user_id = ?"),
+    ("commitments", "SELECT * FROM commitments WHERE user_id = ?"),
+    ("goals", "SELECT * FROM goals WHERE user_id = ?"),
+    ("goal_contributions", "SELECT c.* FROM goal_contributions c JOIN goals g ON g.goal_id = c.goal_id WHERE g.user_id = ?"),
+    ("goal_skips", "SELECT s.* FROM goal_skips s JOIN goals g ON g.goal_id = s.goal_id WHERE g.user_id = ?"),
+    ("bill_set_asides", "SELECT * FROM bill_set_asides WHERE user_id = ?"),
+    ("moves", "SELECT * FROM moves WHERE user_id = ?"),
+    ("auto_postings", "SELECT * FROM auto_postings WHERE user_id = ?"),
+    ("card_snapshots", "SELECT s.* FROM card_snapshots s JOIN cards c ON c.card_id = s.card_id WHERE c.user_id = ?"),
+    ("card_emis", "SELECT e.* FROM card_emis e JOIN cards c ON c.card_id = e.card_id WHERE c.user_id = ?"),
+    ("pending_charges", "SELECT p.* FROM pending_charges p JOIN cards c ON c.card_id = p.card_id WHERE c.user_id = ?"),
+    ("user_settings", "SELECT * FROM user_settings WHERE user_id = ?"),
+    // When the bills feed was made; its link (`token`) is a secret column and never leaves.
+    ("reminder_feeds", "SELECT * FROM reminder_feeds WHERE user_id = ?"),
 ];
 
 /// The couple's Jar tables, as seen by the partner in slot `who`: what is sealed for them is left

@@ -32,7 +32,11 @@ was left out of Stage 1 on purpose; tick it off when it lands.
 - [ ] Fail on export decode errors: `http/export.rs` `rows()` currently turns a value it cannot
       decode into `null`; the export should fail (or report) instead.
 - [ ] Re-import the PENDING tables the later stages need from the old database: `analyses`,
-      `reminder_feeds`, `dismissed_recurring` (today only recorded in `pending-<day>.json`).
+      `dismissed_recurring`, `card_events`, `card_running_state` (today only recorded in
+      `pending-<day>.json`; `reminder_feeds` is imported since Stage 2).
+- [ ] Imported balances start as `balance_source = 'estimate'` bases (the old app's own reckoning);
+      the first bank Avl Bal or statement after cutover replaces each (R19). Check every account has
+      a real figure within a week of cutover.
 
 ## Privacy
 

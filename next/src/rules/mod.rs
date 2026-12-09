@@ -5,5 +5,6 @@ pub mod dates;
 pub mod ingest;
 pub mod joy_money;
 pub mod merchant;
+pub mod money;
 pub mod narration;
 pub mod statement;

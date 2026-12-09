@@ -37,6 +37,8 @@ pub struct ImportReport {
     pub archive_files: Vec<PathBuf>,
     /// `foreign_key_check: …` and `integrity_check: …` on the new database.
     pub integrity: Vec<String>,
+    /// Data repairs made while copying (name, rows changed), e.g. CRED credits re-filed `transfer`.
+    pub repairs: Vec<(String, u64)>,
     pub notes: Vec<String>,
 }
 
@@ -245,6 +247,7 @@ async fn copy_tables(conn: &mut SqliteConnection, old: &mut SqliteConnection, ol
     for (_, sql) in &triggers {
         sqlx::query(sqlx::AssertSqlSafe(sql.clone())).execute(&mut *conn).await?;
     }
+    refile_cred_credits(conn, report).await?;
     for (t, why) in NEW_EMPTY {
         report.notes.push(format!("{t} starts empty ({why})"));
     }
@@ -326,6 +329,33 @@ fn convert(conv: Conv, v: Val) -> Result<Val, String> {
     }
 }
 
+/// Card bills paid through CRED come back as credits tagged "PAID VIA CRE(D)": money passing
+/// through, which the old app often filed as income. Each such credit is re-filed `transfer`, by the
+/// same rule ingest uses (`rules::money::income`); one a person locked by hand is left alone and noted.
+async fn refile_cred_credits(conn: &mut SqliteConnection, report: &mut ImportReport) -> anyhow::Result<()> {
+    let income: Vec<(String, Option<String>, Option<String>, i64)> =
+        sqlx::query_as("SELECT txn_id, merchant, raw_text, category_locked FROM transactions WHERE direction = 'credit' AND category = 'income' ORDER BY rowid")
+            .fetch_all(&mut *conn)
+            .await?;
+    let (mut refiled, mut locked) = (0u64, 0u64);
+    for (txn_id, merchant, raw, is_locked) in income {
+        if !crate::rules::money::income::is_card_payment_credit("credit", merchant.as_deref(), raw.as_deref()) {
+            continue;
+        }
+        if is_locked != 0 {
+            locked += 1;
+            continue;
+        }
+        sqlx::query("UPDATE transactions SET category = 'transfer' WHERE txn_id = ?").bind(&txn_id).execute(&mut *conn).await?;
+        refiled += 1;
+    }
+    report.repairs.push(("cred_credits_refiled".to_string(), refiled));
+    if locked > 0 {
+        report.notes.push(format!("{locked} CRED credit(s) filed income and locked by hand were left as income; re-file them by hand if they were card bills"));
+    }
+    Ok(())
+}
+
 /// AUTOINCREMENT high-water marks come across, so an id freed by a deleted row (a date someone
 /// may still hold a link to) is never given to a new row.
 async fn carry_sequences(conn: &mut SqliteConnection, old: &mut SqliteConnection, report: &mut ImportReport) -> anyhow::Result<()> {
@@ -382,6 +412,10 @@ impl std::fmt::Display for ImportReport {
         writeln!(f, "\nWaiting for later stages, recorded in {}", file("pending-"))?;
         for (t, n) in &self.pending {
             writeln!(f, "  {t:<w$} {n:>8}")?;
+        }
+        writeln!(f, "\nRepairs (rows changed while copying)")?;
+        for (r, n) in &self.repairs {
+            writeln!(f, "  {r:<w$} {n:>8}")?;
         }
         writeln!(f, "\nChecks on the new database")?;
         for line in &self.integrity {

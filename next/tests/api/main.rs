@@ -9,5 +9,6 @@ mod import;
 mod ingest;
 mod jar;
 mod lifecycle;
+mod money;
 mod route_contract;
 mod schema;

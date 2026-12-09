@@ -1043,7 +1043,13 @@ INSERT INTO cards (card_id, user_id, card_name, card_bank, card_primary_color, c
 INSERT INTO transactions (txn_id, user_id, occurred_on, direction, amount_paise, merchant, category, card_id, account_id, last4, source, raw_text, dedupe_key, created_at, category_locked, rrn, on_statement, transfer_confirmed_at, occurred_time) VALUES
   ('t1', 'u1', '2026-12-09', 'debit', 45000, 'Cafe', 'food', 'card1', NULL, '4321', 'sms', 'Spent Rs 450 at Cafe', 'd1', '2026-12-09 04:34:25', 0, NULL, 0, NULL, '10:04'),
   ('t2', 'u1', '2026-12-01', 'credit', 2000000, 'Self', 'transfer', NULL, 'a_kotak', '9876', 'paste', NULL, 'd2', '2026-12-01 13:00:00', 1, 'RRN123', 1, 1764594000, NULL),
-  ('t3', 'u2', '2026-12-02', 'debit', 1, NULL, 'uncategorized', NULL, 'a_cash', NULL, 'manual', NULL, 'd3', '2026-12-02 00:00:00', 0, NULL, 0, NULL, NULL);
+  ('t3', 'u2', '2026-12-02', 'debit', 1, NULL, 'uncategorized', NULL, 'a_cash', NULL, 'manual', NULL, 'd3', '2026-12-02 00:00:00', 0, NULL, 0, NULL, NULL),
+  -- Card bills paid through CRED come back to the reserve as credits: money passing through, not
+  -- income. t4 was filed income by the old app (re-filed on import); t5 was locked income by hand
+  -- (left alone); t6 is a real salary.
+  ('t4', 'u1', '2026-12-03', 'credit', 500000, 'ACME', 'income', NULL, 'a_kotak', '9876', 'paste', 'UPI-ACME-ACME@OKAXIS-SBIN0001234-612345678907-PAID VIA CRE', 'd4', '2026-12-03 07:00:00', 0, NULL, 1, NULL, NULL),
+  ('t5', 'u1', '2026-12-04', 'credit', 300000, 'UPI-ACME-612345678908-PAID VIA CRED', 'income', NULL, 'a_kotak', '9876', 'paste', NULL, 'd5', '2026-12-04 07:00:00', 1, NULL, 1, NULL, NULL),
+  ('t6', 'u1', '2026-12-01', 'credit', 15000000, 'SALARY', 'income', NULL, 'a_hdfc', '1234', 'sms', 'Salary credited', 'd6', '2026-12-01 05:00:00', 0, NULL, 0, NULL, NULL);
 
 INSERT INTO merchant_rules (user_id, pattern, category, created_at, updated_at, hits) VALUES
   ('u1', 'cafe', 'food', '2026-11-09 10:00:00', '2026-12-09 04:34:25', 4),
@@ -1092,10 +1098,52 @@ INSERT INTO activity_log (user_id, kind, day, ref_id, points) VALUES ('u1', 'txn
 INSERT INTO disciplines (discipline_id, user_id, name, per_week, started_on) VALUES ('dis1', 'u1', 'Gym', 4, '2026-12-01');
 INSERT INTO discipline_checks (discipline_id, user_id, day) VALUES ('dis1', 'u1', '2026-12-02');
 
+-- Money tables (Stage 2): imported one for one.
+INSERT INTO income_sources (income_id, user_id, label, amount_paise, day_of_month, account_id, created_at) VALUES
+  ('inc1', 'u1', 'Salary', 15000000, 1, 'a_hdfc', '2026-11-10 09:00:00'),
+  ('inc2', 'u2', 'Side work', 2000000, 15, NULL, '2026-11-11 09:30:00');
+INSERT INTO commitments (commitment_id, user_id, label, amount_paise, day_of_month, account_id, category, active, start_month, end_month, created_at, bucket, frequency, due_month, to_account_id, tax_section, every_months, first_month, waiting_from, spread) VALUES
+  ('com1', 'u1', 'Rent', 2500000, 1, 'a_hdfc', 'rent', 1, NULL, NULL, '2026-11-12 08:00:00', 'needs', 'monthly', NULL, NULL, NULL, 1, NULL, NULL, 0),
+  ('com2', 'u1', 'Want A', 450000, 20, 'a_hdfc', 'shopping', 1, NULL, NULL, '2026-11-12 08:01:00', 'wants', 'monthly', NULL, NULL, NULL, 4, '2026-10', '2027-02', 0),
+  ('com3', 'u1', 'Office travel', 300000, 1, 'a_hdfc', 'transport', 1, NULL, NULL, '2026-11-12 08:02:00', 'needs', 'monthly', NULL, NULL, NULL, 1, NULL, NULL, 1),
+  ('com4', 'u1', 'Trips RD', 200000, 5, 'a_hdfc', 'investments', 1, '2026-01', '2027-10', '2026-11-12 08:03:00', 'savings', 'monthly', NULL, 'a_rd', '80C', 1, NULL, NULL, 0),
+  ('com5', 'u1', 'Insurance', 2400000, 15, 'a_kotak', 'insurance', 0, NULL, NULL, '2026-11-12 08:04:00', 'needs', 'yearly', 3, NULL, '80D', 1, NULL, NULL, 0);
+INSERT INTO goals (goal_id, user_id, name, kind, target_paise, target_date, priority, account_id, archived, created_at, from_spending, bucket, repeat_months, hold) VALUES
+  ('g1', 'u1', 'Emergency fund', 'emergency', 30000000, NULL, 1, 'a_kotak', 0, '2026-11-13 09:00:00', 0, 'needs', NULL, 'move'),
+  ('g2', 'u1', 'Want B', 'custom', 1200000, '2027-06-30', 2, 'a_hdfc', 0, '2026-11-13 09:05:00', 1, 'wants', 12, 'keep');
+-- id 3 is deleted, so the next contribution is 4.
+INSERT INTO goal_contributions (id, goal_id, amount_paise, on_day, note, created_at, period_key) VALUES
+  (1, 'g1', 1000000, '2026-11-10', '', '2026-11-14 10:00:00', '2026-11-10'),
+  (2, 'g2', -100000, '2026-12-01', 'Bought', '2026-12-01 10:00:00', NULL),
+  (3, 'g1', 500, '2026-12-02', 'oops', '2026-12-02 10:00:00', NULL);
+DELETE FROM goal_contributions WHERE id = 3;
+INSERT INTO goal_skips (goal_id, period_key, created_at) VALUES ('g1', '2026-12-01', '2026-12-02 11:00:00'), ('g2', '2026-11-01', '2026-11-02 11:00:00');
+INSERT INTO bill_set_asides (set_aside_id, user_id, commitment_id, due_on, amount_paise, created_at) VALUES
+  ('bsa1', 'u1', 'com5', '2027-03-15', 600000, '2026-12-01 12:00:00'),
+  ('bsa2', 'u1', 'com5', '2027-03-15', 400000, '2026-12-05 12:00:00');
+-- m2 is a cover row of tap m1 (zero amount, linked to the bank credit).
+INSERT INTO moves (move_id, user_id, kind, move_key, amount_paise, mode, from_account_id, to_account_id, created_at, idempotency_key, source, to_txn_id, from_txn_id, tap_id) VALUES
+  ('m1', 'u1', 'allocation', '2026-12-01', 2000000, 'moved', 'a_hdfc', 'a_kotak', '2026-12-01 13:05:00', 'idem-1', 'tap', 't2', NULL, NULL),
+  ('m2', 'u1', 'card_bill', 'card1:2027-01-02', 0, 'already_covered', 'a_hdfc', NULL, '2026-12-01 13:06:00', NULL, 'bank', NULL, 't1', 'm1');
+INSERT INTO auto_postings (user_id, source_kind, source_id, account_id, occurs_on, label, amount_paise, created_at) VALUES
+  ('u1', 'income', 'inc1', 'a_hdfc', '2026-12-01', 'Salary', 15000000, '2026-12-01 00:30:00'),
+  ('u1', 'commitment', 'com1', 'a_hdfc', '2026-12-01', 'Rent', -2500000, '2026-12-01 00:30:01');
+INSERT INTO card_snapshots (snapshot_id, card_id, total_due_paise, outstanding_paise, unbilled_spent_paise, unbilled_credit_paise, created_at, is_starting, statement_on) VALUES
+  ('cs1', 'card1', 1500000, 1800000, NULL, NULL, '2026-11-12 18:00:00', 1, '2026-11-12'),
+  ('cs2', 'card1', 1500000, 2100000, 300000, 0, '2026-12-08 18:00:00', 0, NULL);
+INSERT INTO card_emis (emi_id, card_id, label, monthly_paise, remaining_principal_paise, months_left, created_at, as_of_month) VALUES
+  ('emi1', 'card1', 'Phone', 250000, 1500000, 6, '2026-11-15 10:00:00', '2026-11'),
+  ('emi2', 'card1', 'Laptop', 500000, 4500000, 9, '2026-11-16 10:00:00', NULL);
+INSERT INTO pending_charges (charge_id, card_id, label, amount_paise, created_at, cleared_at) VALUES
+  ('pc1', 'card1', 'Hotel hold', 800000, '2026-12-06 09:00:00', NULL),
+  ('pc2', 'card1', 'Fuel hold', 10000, '2026-11-20 09:00:00', '2026-11-22 09:00:00');
+INSERT INTO user_settings (user_id, week_start, recovery_months, spending_paise, allocation_day, savings_floor_paise, spending_bps, auto_post, holder_names, eating_out_cap_paise, feed_names, green_per_week_paise, pays_next_month_from_day) VALUES
+  ('u1', 1, 3, 4000000, 1, 5000000, NULL, 1, 'A KUMAR', 600000, 1, 150000, 25),
+  ('u2', 0, 6, NULL, 10, NULL, 2500, 0, '', NULL, 0, NULL, NULL);
+INSERT INTO reminder_feeds (user_id, token, created_at) VALUES ('u1', 'feedtoken1', '2026-11-20 08:00:00'), ('u2', 'feedtoken2', '2026-11-21 08:00:00');
+
 -- Money and people tables that wait for later stages (recorded, not imported).
-INSERT INTO commitments (commitment_id, user_id, label, amount_paise, day_of_month, account_id, category) VALUES ('com1', 'u1', 'Rent', 2500000, 1, 'a_hdfc', 'rent');
-INSERT INTO goals (goal_id, user_id, name, target_paise) VALUES ('g1', 'u1', 'Emergency fund', 30000000);
-INSERT INTO goal_skips (goal_id, period_key) VALUES ('g1', '2026-12-01');
 INSERT INTO card_events (transaction_id, card_id, timestamp, total_due_input_paise) VALUES ('ce1', 'card1', '2026-12-02 10:00:00', 1500000);
+INSERT INTO card_running_state (card_id, last_total_due_paise, last_delta_paise) VALUES ('card1', 1500000, 300000);
 INSERT INTO people (person_id, user_id, name, circle) VALUES ('p1', 'u1', 'Nani', 'family');
 INSERT INTO analyses (analysis_id, user_id, title, body, created_on) VALUES ('an1', 'u1', 'November', 'text', '2026-12-01');

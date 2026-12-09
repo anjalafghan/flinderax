@@ -197,3 +197,62 @@ async fn balance_history_follows_the_account_balance() {
     let rows: Vec<i64> = sqlx::query_scalar("SELECT balance_paise FROM balance_history WHERE account_id = 'a' ORDER BY history_id").fetch_all(&db).await.unwrap();
     assert_eq!(rows, vec![100, 250]);
 }
+
+/// Stage 2's money tables (migration 20270101000004). Rows written by this app bind `created_at`
+/// from the app clock, so no column defaults to SQLite's own `now` (R19, PF1). `user_settings`
+/// never had a `created_at` (one row per person, rewritten in place).
+const MONEY_TABLES: &[&str] = &[
+    "income_sources",
+    "commitments",
+    "goals",
+    "goal_contributions",
+    "goal_skips",
+    "bill_set_asides",
+    "moves",
+    "auto_postings",
+    "card_snapshots",
+    "card_emis",
+    "pending_charges",
+    "user_settings",
+    "reminder_feeds",
+];
+
+#[tokio::test]
+async fn money_tables_bind_created_at() {
+    let db = db().await;
+    for t in MONEY_TABLES {
+        assert!(has_table(&db, t).await, "{t} exists");
+        let row: Option<(String, i64, Option<String>)> = sqlx::query_as("SELECT type, \"notnull\", dflt_value FROM pragma_table_info(?) WHERE name = 'created_at'")
+            .bind(*t)
+            .fetch_optional(&db)
+            .await
+            .unwrap();
+        if *t == "user_settings" {
+            assert!(row.is_none(), "user_settings has no created_at");
+            continue;
+        }
+        let (ty, not_null, default) = row.unwrap_or_else(|| panic!("{t}.created_at"));
+        assert_eq!((ty.as_str(), not_null, default), ("TEXT", 1, None), "{t}.created_at is TEXT NOT NULL with no default");
+        // Every instant column is GLOB-checked as UTC `Z`.
+        let sql: String = sqlx::query_scalar("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?").bind(*t).fetch_one(&db).await.unwrap();
+        assert!(sql.contains("created_at GLOB"), "{t}.created_at is checked");
+    }
+    // balance_moves (migration 3) keeps its default (migrations are immutable, PF1).
+    let d: Option<String> = sqlx::query_scalar("SELECT dflt_value FROM pragma_table_info('balance_moves') WHERE name = 'created_at'").fetch_one(&db).await.unwrap();
+    assert!(d.is_some());
+
+    sqlx::query("INSERT INTO users (user_id, user_name, user_password, user_role) VALUES ('u', 'u', 'x', 'user')").execute(&db).await.unwrap();
+    let insert = |at: Option<&'static str>| {
+        let db = db.clone();
+        async move {
+            sqlx::query("INSERT INTO income_sources (income_id, user_id, label, amount_paise, day_of_month, created_at) VALUES (?, 'u', 'Pay', 100, 1, ?)")
+                .bind(nanoid::nanoid!(6))
+                .bind(at)
+                .execute(&db)
+                .await
+        }
+    };
+    assert!(insert(None).await.is_err(), "created_at must be bound");
+    assert!(insert(Some("2026-12-09 10:00:00")).await.is_err(), "not UTC `Z`");
+    assert!(insert(Some("2026-12-09T10:00:00Z")).await.is_ok());
+}

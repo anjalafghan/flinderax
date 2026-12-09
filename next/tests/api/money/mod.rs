@@ -1,0 +1,3 @@
+//! Stage 2's money engine through the API. Each area joins as a submodule here (summary, goals,
+//! plan, moves, questions, cards, checks); the tables and their import are covered by
+//! `import.rs`, `schema.rs` and `lifecycle.rs`.

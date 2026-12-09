@@ -26,6 +26,8 @@ async fn couple(t: &TestApp, a: &str, b: &str) -> (Session, Session, String) {
     (a, b, id)
 }
 
+const AT: &str = "2026-11-01T10:00:00Z";
+
 /// Private rows for `id` in every ledger table, secrets included.
 async fn seed_ledger(t: &TestApp, id: &str) {
     for sql in [
@@ -41,6 +43,20 @@ async fn seed_ledger(t: &TestApp, id: &str) {
         format!("INSERT INTO ingest_keys (user_id, key_hash) VALUES ('{id}', 'hash-secret-{id}')"),
         format!("INSERT INTO api_tokens (id, user_id, name, token_hash, scopes) VALUES ('tok-{id}', '{id}', 'mcp', 'token-hash-secret-{id}', 'dates:read')"),
         format!("INSERT INTO audit_log (token_id, user_id, method, route, status) VALUES ('tok-{id}', '{id}', 'GET', '/api/dates/jar', 200)"),
+        // Money (Stage 2): every created_at is bound, as the app does.
+        format!("INSERT INTO income_sources (income_id, user_id, label, amount_paise, day_of_month, account_id, created_at) VALUES ('inc-{id}', '{id}', 'Pay', 100, 1, 'acc-{id}', '{AT}')"),
+        format!("INSERT INTO commitments (commitment_id, user_id, label, amount_paise, day_of_month, account_id, created_at) VALUES ('com-{id}', '{id}', 'Rent', 100, 1, 'acc-{id}', '{AT}')"),
+        format!("INSERT INTO goals (goal_id, user_id, name, target_paise, created_at) VALUES ('g-{id}', '{id}', 'Backup', 1000, '{AT}')"),
+        format!("INSERT INTO goal_contributions (goal_id, amount_paise, on_day, created_at) VALUES ('g-{id}', 100, '2026-11-01', '{AT}')"),
+        format!("INSERT INTO goal_skips (goal_id, period_key, created_at) VALUES ('g-{id}', '2026-11-01', '{AT}')"),
+        format!("INSERT INTO bill_set_asides (set_aside_id, user_id, commitment_id, due_on, amount_paise, created_at) VALUES ('bsa-{id}', '{id}', 'com-{id}', '2027-01-01', 100, '{AT}')"),
+        format!("INSERT INTO moves (move_id, user_id, kind, move_key, amount_paise, mode, created_at) VALUES ('m-{id}', '{id}', 'allocation', '2026-11-01', 100, 'moved', '{AT}')"),
+        format!("INSERT INTO auto_postings (user_id, source_kind, source_id, account_id, occurs_on, label, amount_paise, created_at) VALUES ('{id}', 'income', 'inc-{id}', 'acc-{id}', '2026-11-01', 'Pay', 100, '{AT}')"),
+        format!("INSERT INTO card_snapshots (snapshot_id, card_id, total_due_paise, outstanding_paise, created_at) VALUES ('cs-{id}', 'card-{id}', 100, 100, '{AT}')"),
+        format!("INSERT INTO card_emis (emi_id, card_id, label, monthly_paise, remaining_principal_paise, months_left, created_at) VALUES ('emi-{id}', 'card-{id}', 'Phone', 100, 600, 6, '{AT}')"),
+        format!("INSERT INTO pending_charges (charge_id, card_id, label, amount_paise, created_at) VALUES ('pc-{id}', 'card-{id}', 'Hold', 100, '{AT}')"),
+        format!("INSERT INTO user_settings (user_id, holder_names) VALUES ('{id}', 'A KUMAR')"),
+        format!("INSERT INTO reminder_feeds (user_id, token, created_at) VALUES ('{id}', 'feed-secret-{id}', '{AT}')"),
     ] {
         t.exec(&sql).await;
     }
@@ -72,7 +88,8 @@ async fn export_has_every_kept_table_and_no_secrets() {
     let data = &r.json["data"];
     for k in [
         "accounts", "balance_snapshots", "balance_history", "balance_moves", "cards", "statement_imports", "statement_profiles", "transactions",
-        "merchant_rules", "unrecognized_alerts", "audit_log",
+        "merchant_rules", "unrecognized_alerts", "audit_log", "income_sources", "commitments", "goals", "goal_contributions", "goal_skips",
+        "bill_set_asides", "moves", "auto_postings", "card_snapshots", "card_emis", "pending_charges", "user_settings", "reminder_feeds",
     ] {
         assert!(!data[k].as_array().unwrap_or_else(|| panic!("missing {k}")).is_empty(), "{k} is empty");
     }
@@ -98,7 +115,14 @@ async fn export_has_every_kept_table_and_no_secrets() {
     assert_eq!(data["dates"]["settlements"][0]["amount_paise"], 500);
     assert!(data["dates"]["slips"].as_array().unwrap().iter().any(|s| s["title"] == "Kite flying"));
 
-    for secret in ["envelope-secret-token", "hash-secret-", "token-hash-secret-", "$argon2", "user_password", "share_token", "key_hash", "token_hash"] {
+    // The feed link is a secret; the row (when it was made) is not.
+    assert_eq!(data["reminder_feeds"][0]["created_at"], AT);
+    assert!(data["reminder_feeds"][0].get("token").is_none());
+    for id in ["inc", "com", "g", "bsa", "m", "cs", "emi", "pc"] {
+        assert!(!r.text.contains(&format!("\"{id}-{}\"", b.user_id)), "{id}: the partner's money never comes along");
+    }
+    assert_eq!(data["user_settings"].as_array().unwrap().len(), 1);
+    for secret in ["envelope-secret-token", "feed-secret-", "hash-secret-", "token-hash-secret-", "$argon2", "user_password", "share_token", "key_hash", "token_hash"] {
         assert!(!r.text.contains(secret), "export leaks {secret}");
     }
     for k in ["users", "ingest_keys", "api_tokens", "couple_invites", "idempotency_keys", "push_subscriptions"] {

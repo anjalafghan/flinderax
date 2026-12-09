@@ -107,7 +107,7 @@ async fn imports_every_kept_table() {
     assert_eq!(new_tables, kept);
     // Values come across exactly: money, reals, text.
     let (paise, lat): (i64, f64) = sqlx::query_as("SELECT (SELECT SUM(amount_paise) FROM transactions), (SELECT lat FROM joy_activities WHERE id = 1)").fetch_one(&new).await.unwrap();
-    assert_eq!((paise, lat), (2045001, 19.0176));
+    assert_eq!((paise, lat), (17845001, 19.0176));
 }
 
 #[tokio::test]
@@ -175,11 +175,11 @@ async fn balance_history_is_copied_not_regenerated() {
 async fn ids_are_never_reused() {
     let (_dir, _old, new, report) = imported().await;
     let new = open(&new).await;
-    let seq: Vec<(String, i64)> = sqlx::query_as("SELECT name, seq FROM sqlite_sequence WHERE name IN ('joy_history', 'push_subscriptions', 'balance_history') ORDER BY name")
+    let seq: Vec<(String, i64)> = sqlx::query_as("SELECT name, seq FROM sqlite_sequence WHERE name IN ('joy_history', 'push_subscriptions', 'balance_history', 'goal_contributions') ORDER BY name")
         .fetch_all(&new)
         .await
         .unwrap();
-    assert_eq!(seq, [("balance_history".into(), 6), ("joy_history".into(), 3), ("push_subscriptions".into(), 2)]);
+    assert_eq!(seq, [("balance_history".into(), 6), ("goal_contributions".into(), 3), ("joy_history".into(), 3), ("push_subscriptions".into(), 2)]);
     let id: i64 = sqlx::query_scalar("INSERT INTO joy_history (couple_id, activity_id, outcome) VALUES ('c1', 1, 'did_it') RETURNING id").fetch_one(&new).await.unwrap();
     assert_eq!(id, 4, "a deleted date's id (and any link to it) is never given to a new one");
     assert!(report.notes.iter().any(|n| n.contains("sqlite_sequence")), "{:?}", report.notes);
@@ -223,7 +223,7 @@ async fn removed_features_go_to_archive() {
 }
 
 #[tokio::test]
-async fn money_tables_wait_for_stage_2() {
+async fn later_tables_wait_for_their_stage() {
     let (_dir, old, _new, report) = imported().await;
     let old = open(&old).await;
     let pending = archive(&report, "pending");
@@ -234,14 +234,133 @@ async fn money_tables_wait_for_stage_2() {
         assert!(report.pending.contains(&(t.clone(), rows.len() as u64)), "{t} in the report");
         seen += 1;
     }
-    assert!(seen > 20, "card_*, people*, person_*, diet_* and the named tables: {seen}");
-    for t in ["commitments", "goals", "goal_skips", "card_events", "card_emis", "people", "person_facts", "diet_weeks", "analyses", "reminder_feeds"] {
+    assert!(seen >= 10, "people*, person_*, diet_* and the named tables: {seen}");
+    for t in ["card_events", "card_running_state", "people", "person_facts", "diet_weeks", "analyses", "dismissed_recurring"] {
         assert!(pending.contains_key(t), "{t}");
     }
     // Verbatim: nothing converted.
-    assert_eq!(pending["commitments"][0]["amount_paise"], 2500000);
     assert_eq!(pending["card_events"][0]["timestamp"], "2026-12-02 10:00:00");
-    assert_eq!(pending["goal_skips"][0]["period_key"], "2026-12-01");
+    assert_eq!(pending["analyses"][0]["created_on"], "2026-12-01");
+}
+
+/// The Stage 2 money tables: (old table, new table) are the same name.
+const MONEY_TABLES: &[&str] = &[
+    "income_sources",
+    "commitments",
+    "goals",
+    "goal_contributions",
+    "goal_skips",
+    "bill_set_asides",
+    "moves",
+    "auto_postings",
+    "card_snapshots",
+    "card_emis",
+    "pending_charges",
+    "user_settings",
+    "reminder_feeds",
+];
+
+#[tokio::test]
+async fn money_tables_import_one_for_one() {
+    let (_dir, old, new, report) = imported().await;
+    let (old, new) = (open(&old).await, open(&new).await);
+    for t in MONEY_TABLES {
+        assert_eq!(tables::fate(t), tables::Fate::Kept, "{t}");
+        let (o, n) = (count(&old, t).await, count(&new, t).await);
+        assert!(o >= 2, "the fixture has two rows in {t}");
+        assert_eq!(o, n, "{t}");
+        assert!(report.tables.contains(&(t.to_string(), o, n)), "{t} in the report");
+    }
+    // The cadence columns survive unchanged.
+    type Cadence = (String, String, i64, Option<String>, Option<String>, i64, Option<i64>, Option<String>, Option<String>, Option<String>);
+    let rows: Vec<Cadence> = sqlx::query_as(
+        "SELECT commitment_id, frequency, every_months, first_month, waiting_from, spread, due_month, to_account_id, start_month, end_month FROM commitments ORDER BY commitment_id",
+    )
+    .fetch_all(&new)
+    .await
+    .unwrap();
+    let old_rows: Vec<Cadence> = sqlx::query_as(
+        "SELECT commitment_id, frequency, every_months, first_month, waiting_from, spread, due_month, to_account_id, start_month, end_month FROM commitments ORDER BY commitment_id",
+    )
+    .fetch_all(&old)
+    .await
+    .unwrap();
+    assert_eq!(rows, old_rows);
+    let perfume = rows.iter().find(|r| r.0 == "com2").unwrap();
+    assert_eq!((perfume.2, perfume.3.as_deref()), (4, Some("2026-10")));
+    assert_eq!(rows.iter().find(|r| r.0 == "com3").unwrap().5, 1, "spread");
+    // Tax is removed: its column is archived, not imported.
+    let removed = archive(&report, "removed");
+    let tax = removed["commitments.tax_section"].as_array().unwrap();
+    assert_eq!(tax.len(), 5);
+    assert!(tax.iter().any(|r| r["tax_section"] == "80C"));
+    assert!(report.notes.iter().any(|n| n.contains("commitments.tax_section") && n.contains("tax removed")), "{:?}", report.notes);
+    // Instants become UTC `Z`, days and months stay as they were.
+    let s = |sql: &'static str| {
+        let new = new.clone();
+        async move { sqlx::query_scalar::<_, Option<String>>(sql).fetch_one(&new).await.unwrap() }
+    };
+    assert_eq!(s("SELECT created_at FROM commitments WHERE commitment_id = 'com1'").await.as_deref(), Some("2026-11-12T08:00:00Z"));
+    assert_eq!(s("SELECT cleared_at FROM pending_charges WHERE charge_id = 'pc2'").await.as_deref(), Some("2026-11-22T09:00:00Z"));
+    assert_eq!(s("SELECT created_at FROM goal_contributions WHERE id = 2").await.as_deref(), Some("2026-12-01T10:00:00Z"));
+    assert_eq!(s("SELECT on_day FROM goal_contributions WHERE id = 2").await.as_deref(), Some("2026-12-01"));
+    assert_eq!(s("SELECT statement_on FROM card_snapshots WHERE snapshot_id = 'cs1'").await.as_deref(), Some("2026-11-12"));
+    // Moves keep their links: the tap, its bank credit, and its cover row.
+    type Link = (String, Option<String>, Option<String>, Option<String>, Option<String>);
+    let links: Vec<Link> = sqlx::query_as("SELECT source, to_txn_id, from_txn_id, tap_id, idempotency_key FROM moves ORDER BY move_id").fetch_all(&new).await.unwrap();
+    assert_eq!(
+        links,
+        vec![
+            ("tap".into(), Some("t2".into()), None, None, Some("idem-1".into())),
+            ("bank".into(), None, Some("t1".into()), Some("m1".into()), None),
+        ]
+    );
+    // Every money value as it was.
+    for t in MONEY_TABLES {
+        let cols: Vec<String> = sqlx::query_scalar("SELECT name FROM pragma_table_info(?) WHERE name LIKE '%paise%' ORDER BY cid").bind(*t).fetch_all(&new).await.unwrap();
+        for c in cols {
+            let sum = format!("SELECT TOTAL(\"{c}\") FROM \"{t}\"");
+            let (a, b): (f64, f64) =
+                (sqlx::query_scalar(sqlx::AssertSqlSafe(sum.clone())).fetch_one(&old).await.unwrap(), sqlx::query_scalar(sqlx::AssertSqlSafe(sum)).fetch_one(&new).await.unwrap());
+            assert_eq!(a.to_bits(), b.to_bits(), "{t}.{c}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn cred_credits_are_refiled_on_import() {
+    let (_dir, _old, new, report) = imported().await;
+    let new = open(&new).await;
+    let cats: Vec<(String, String, i64)> =
+        sqlx::query_as("SELECT txn_id, category, category_locked FROM transactions WHERE txn_id IN ('t4', 't5', 't6') ORDER BY txn_id").fetch_all(&new).await.unwrap();
+    assert_eq!(
+        cats,
+        vec![
+            ("t4".into(), "transfer".into(), 0), // CRED pass-through, filed income by the old app
+            ("t5".into(), "income".into(), 1),   // locked by hand: left alone
+            ("t6".into(), "income".into(), 0),   // a real salary
+        ]
+    );
+    assert_eq!(report.repairs, vec![("cred_credits_refiled".to_string(), 1)]);
+    assert!(report.notes.iter().any(|n| n.contains("locked")), "the locked one is reported: {:?}", report.notes);
+    let printed = report.to_string();
+    assert!(printed.contains("cred_credits_refiled"), "{printed}");
+}
+
+#[tokio::test]
+async fn card_pending_tables_stay_pending() {
+    let (_dir, old, new, report) = imported().await;
+    let (old, new) = (open(&old).await, open(&new).await);
+    let pending = archive(&report, "pending");
+    let new_tables = table_names(&new).await;
+    for t in ["card_events", "card_running_state"] {
+        assert_eq!(tables::fate(t), tables::Fate::Pending, "{t}");
+        let n = count(&old, t).await;
+        assert!(n > 0, "the fixture has {t} rows");
+        assert_eq!(pending[t].as_array().unwrap().len() as u64, n, "{t}");
+        assert!(!new_tables.iter().any(|x| x == t), "{t} is not in the new database");
+    }
+    assert_eq!(pending["card_running_state"][0]["last_delta_paise"], 300000);
 }
 
 #[tokio::test]
@@ -357,7 +476,7 @@ async fn integrity_is_checked_and_reported() {
     let printed = report.to_string();
     assert!(printed.contains("transactions") && printed.contains("removed-"), "{printed}");
     let line = printed.lines().find(|l| l.trim_start().starts_with("transactions ")).unwrap();
-    assert_eq!(line.split_whitespace().collect::<Vec<_>>(), ["transactions", "3", "3"]);
+    assert_eq!(line.split_whitespace().collect::<Vec<_>>(), ["transactions", "6", "6"]);
 }
 
 #[tokio::test]
