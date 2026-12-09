@@ -174,7 +174,7 @@ mod tests {
             incomes: vec![],
             commitments,
             cards,
-            settings: SettingsIn { spending: None, spending_bps: None, allocation_day: 10, savings_floor: None, recovery_months: 3 },
+            settings: SettingsIn { spending: None, spending_bps: None, allocation_day: 10, savings_floor: None, recovery_months: 3, household: Default::default() },
             allocation: AllocationState::default(),
             goals: vec![],
             planned_dates: vec![],

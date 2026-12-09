@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT spending_paise, spending_bps, allocation_day, savings_floor_paise, recovery_months, week_start,\n                  auto_post AS \"auto_post: bool\"\n           FROM user_settings WHERE user_id = ?",
+  "query": "SELECT spending_paise, spending_bps, allocation_day, savings_floor_paise, recovery_months, week_start,\n                  auto_post AS \"auto_post: bool\", green_per_week_paise, pays_next_month_from_day\n           FROM user_settings WHERE user_id = ?",
   "describe": {
     "columns": [
       {
@@ -79,6 +79,28 @@
             "name": "auto_post"
           }
         }
+      },
+      {
+        "name": "green_per_week_paise",
+        "ordinal": 7,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "user_settings",
+            "name": "green_per_week_paise"
+          }
+        }
+      },
+      {
+        "name": "pays_next_month_from_day",
+        "ordinal": 8,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "user_settings",
+            "name": "pays_next_month_from_day"
+          }
+        }
       }
     ],
     "parameters": {
@@ -91,8 +113,10 @@
       true,
       false,
       false,
-      false
+      false,
+      true,
+      true
     ]
   },
-  "hash": "f3f8921c82791ed86a5e9f6e67a79095136ec2d2581ecd23c748e9b77c6af6da"
+  "hash": "63ce8dec17ff472e89d2b885a067ce0dfeeb8e4866648a7736d004c444f98094"
 }

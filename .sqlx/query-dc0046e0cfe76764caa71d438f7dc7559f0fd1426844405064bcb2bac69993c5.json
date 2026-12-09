@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE user_settings SET pays_next_month_from_day = NULLIF(?, 0) WHERE user_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "dc0046e0cfe76764caa71d438f7dc7559f0fd1426844405064bcb2bac69993c5"
+}

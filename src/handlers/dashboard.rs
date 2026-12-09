@@ -148,6 +148,7 @@ pub async fn load_input(db: &sqlx::SqlitePool, user_id: &str, today: Date) -> Re
             allocation_day: s.allocation_day as u8,
             savings_floor: s.savings_floor_paise,
             recovery_months: s.recovery_months,
+            household: s.household(),
         },
         allocation: AllocationState { moved, skipped },
         planned_dates,

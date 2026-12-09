@@ -139,6 +139,8 @@ export const WRITE_PATHS = [
   "/api/ingest/transactions/update",
   "/api/moves/purpose",
   "/api/plan/afford",
+  "/api/ingest/transactions/delete",
+  "/api/account/update_balance",
 ];
 /** Writes whose path carries an id: filling in a hand-marked day's slip (the server only fills blanks,
  * and only on a day marked by hand). */

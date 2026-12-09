@@ -214,10 +214,10 @@ pub async fn run(db: &SqlitePool, sender: &impl Sender, slot: Slot, today: Date)
 
 /// The uncompressed SEC1 point (65 bytes) of a signing key's public half: what a browser's `applicationServerKey` wants.
 fn uncompressed_public(kp: &web_push_native::jwt_simple::algorithms::ES256KeyPair) -> Vec<u8> {
-    use web_push_native::p256::elliptic_curve::sec1::ToEncodedPoint;
+    use web_push_native::p256::elliptic_curve::sec1::ToSec1Point;
     let compressed = kp.public_key().to_bytes();
     web_push_native::p256::PublicKey::from_sec1_bytes(&compressed)
-        .map(|k| k.to_encoded_point(false).as_bytes().to_vec())
+        .map(|k| k.to_sec1_point(false).as_bytes().to_vec())
         .unwrap_or_default()
 }
 
@@ -264,7 +264,7 @@ impl Sender for WebPushSender {
         let e = base64::engine::general_purpose::URL_SAFE_NO_PAD;
         let built = (|| -> Option<_> {
             let public = web_push_native::p256::PublicKey::from_sec1_bytes(&e.decode(&sub.p256dh).ok()?).ok()?;
-            let auth = web_push_native::Auth::clone_from_slice(&e.decode(&sub.auth).ok()?);
+            let auth: web_push_native::Auth = e.decode(&sub.auth).ok()?.as_slice().try_into().ok()?;
             let builder = web_push_native::WebPushBuilder::new(sub.endpoint.parse().ok()?, public, auth).with_vapid(&self.key_pair, &self.contact);
             builder.build(serde_json::to_vec(message).ok()?).ok()
         })();
@@ -351,6 +351,20 @@ mod tests {
         let raw = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(public).unwrap();
         assert_eq!((raw.len(), raw[0]), (65, 4), "an uncompressed P-256 point");
         assert!(WebPushSender::new("not a key", "mailto:a@b.c".into()).is_none());
+    }
+
+    /// A known vector, so a crypto upgrade can't quietly change the public key that live
+    /// subscriptions were made against: private key 1 has the P-256 base point as its public half.
+    #[test]
+    fn the_public_half_of_a_known_key_is_unchanged() {
+        use base64::Engine as _;
+        let e = base64::engine::general_purpose::URL_SAFE_NO_PAD;
+        let mut one = [0u8; 32];
+        one[31] = 1;
+        let sender = WebPushSender::new(&e.encode(one), "mailto:a@b.c".into()).expect("key 1 loads");
+        let g = "046B17D1F2E12C4247F8BCE6E563A440F277037D812DEB33A0F4A13945D898C2964FE342E2FE1A7F9B8EE7EB4A7C0F9E162BCE33576B315ECECBB6406837BF51F5";
+        let hex: String = e.decode(sender.public_key()).unwrap().iter().map(|b| format!("{b:02X}")).collect();
+        assert_eq!(hex, g);
     }
 
     use std::sync::Mutex;

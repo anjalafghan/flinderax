@@ -65,10 +65,25 @@ use time::{Date, Duration, Month};
 use cycle::{add_months, clamped, day_in_month_offset};
 
 pub const STALE_AFTER_DAYS: i64 = 7;
-/// `per_week` at or above this is "green" (₹2,000).
+/// `per_week` at or above this is "green" (₹2,000), unless the household set its own.
 pub const GREEN_PER_WEEK_PAISE: i64 = 200_000;
-/// An income landing on or after this day pays for the *next* month ("30 Oct" -> November money).
-const PAYS_NEXT_MONTH_FROM_DAY: u8 = 20;
+/// An income landing on or after this day pays for the *next* month ("30 Oct" -> November money),
+/// unless the household set its own.
+pub const PAYS_NEXT_MONTH_FROM_DAY: u8 = 20;
+
+/// The household's own rules where it has set them (`user_settings`); the defaults are the
+/// constants above.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Household {
+    pub green_per_week: i64,
+    pub pays_next_month_from_day: u8,
+}
+
+impl Default for Household {
+    fn default() -> Self {
+        Household { green_per_week: GREEN_PER_WEEK_PAISE, pays_next_month_from_day: PAYS_NEXT_MONTH_FROM_DAY }
+    }
+}
 const URGENT_WITHIN_DAYS: i64 = 3;
 /// Spending share of income when the user has not set an amount.
 const DEFAULT_SPENDING_PCT: i64 = 20;
@@ -150,7 +165,7 @@ impl Freq {
     }
 
     /// Whether a payment of this kind falls in `d`'s month.
-    fn due_in(self, d: Date, due_month: Option<u8>) -> bool {
+    pub fn due_in(self, d: Date, due_month: Option<u8>) -> bool {
         match self {
             Freq::Monthly => true,
             Freq::Yearly => due_month.is_some_and(|m| m == d.month() as u8),
@@ -250,6 +265,7 @@ pub struct SettingsIn {
     pub savings_floor: Option<i64>,
     /// Pay periods over which an overspend / shortfall is paid back.
     pub recovery_months: i64,
+    pub household: Household,
 }
 
 /// What the ledger says about this period's savings top-up (needs + rest of savings -> reserve).
@@ -682,9 +698,10 @@ pub fn emi_effective(
 
 // ---------- helpers ----------
 
-/// "November money" for an income arriving on `arrives`.
-pub fn money_label(arrives: Date) -> String {
-    let (_, m) = if arrives.day() >= PAYS_NEXT_MONTH_FROM_DAY {
+/// "November money" for an income arriving on `arrives`: from `next_month_from` on, pay is for
+/// the next month.
+pub fn money_label(arrives: Date, next_month_from: u8) -> String {
+    let (_, m) = if arrives.day() >= next_month_from {
         add_months(arrives.year(), arrives.month(), 1)
     } else {
         (arrives.year(), arrives.month())
@@ -1237,8 +1254,8 @@ fn planned_of(input: &PlanInput) -> Planned {
 
 /// Green only when you are on plan: money left for the week and not over your own allowance
 /// (what's left can be the Dates pot alone, which says nothing about the rest of your spending).
-fn status_of(per_week: i64, safe: i64, overspend: i64) -> Status {
-    if per_week >= GREEN_PER_WEEK_PAISE && overspend == 0 {
+fn status_of(per_week: i64, safe: i64, overspend: i64, green_per_week: i64) -> Status {
+    if per_week >= green_per_week && overspend == 0 {
         Status::Green
     } else if safe > 0 {
         Status::Yellow
@@ -1290,6 +1307,8 @@ fn reserve_pot(input: &PlanInput, accts: &Accounts, bills: &CardBills, out: &Out
 fn next_period_of(input: &PlanInput, period: &Period) -> (Option<NextIncome>, Option<String>, Option<NextPeriod>) {
     let next_pay = input.incomes.iter().map(|i| (next_after(i.day, input.today), i)).min_by_key(|(d, _)| *d);
     let Some((p1, src)) = next_pay else { return (None, None, None) };
+    let from = input.settings.household.pays_next_month_from_day;
+    let money_label = |d: Date| money_label(d, from);
     let income_in: i64 = input.incomes.iter().map(|i| occurrences(i.day, p1, period.payday2).len() as i64 * i.amount).sum();
     let committed: i64 = input.commitments.iter().map(|c| commitment_dates(c, p1, period.payday2).len() as i64 * c.amount).sum();
     (
@@ -1582,7 +1601,7 @@ pub fn compute(input: &PlanInput) -> Summary {
     Summary {
         safe_to_spend_paise: cash.safe,
         per_week_paise: per_week,
-        status: status_of(per_week, cash.safe, spending.overspend_paise),
+        status: status_of(per_week, cash.safe, spending.overspend_paise, input.settings.household.green_per_week),
         until: period.payday1,
         days_left: period.days_left,
         period_start: period.start,

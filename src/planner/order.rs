@@ -231,7 +231,7 @@ mod tests {
                 bill("don", "donation", 1_000, 1, "hdfc", Bucket::Wants),
             ],
             cards: vec![],
-            settings: SettingsIn { spending: Some(2_220_000), spending_bps: None, allocation_day: 1, savings_floor: None, recovery_months: 3 },
+            settings: SettingsIn { spending: Some(2_220_000), spending_bps: None, allocation_day: 1, savings_floor: None, recovery_months: 3, household: Default::default() },
             allocation: AllocationState::default(),
             goals: vec![],
             planned_dates: vec![PlannedDateIn { date: date!(2026 - 12 - 12), label: "Weekend".into(), amount: 700_000 }],

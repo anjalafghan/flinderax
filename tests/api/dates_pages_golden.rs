@@ -178,7 +178,8 @@ async fn the_pages_headlines_follow_from_the_seed() {
     let march = page("/api/dates/year/2025/3", "rohit");
     // Kept in March: rated 5, 3 and 5.
     assert_eq!(march["avg_rating"], "4.3");
-    assert_eq!(march["best"]["day"], "2 Mar");
+    // Two 5s (2 and 30 Mar): the most recent wins, as on the year page.
+    assert_eq!(march["best"]["day"], "30 Mar");
     let others: Vec<(&str, &str)> = march["others"].as_array().unwrap().iter().map(|o| (o["note"].as_str().unwrap(), o["amount"].as_str().unwrap())).collect();
     assert_eq!(others, [("Ice cream", "₹120"), ("Chai", "₹50")], "September's gift stays in September");
     let first = &march["entries"][0];

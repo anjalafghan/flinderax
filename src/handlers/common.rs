@@ -87,6 +87,20 @@ pub fn utc_offset_minutes() -> i64 {
         .unwrap_or(330)
 }
 
+/// Minutes SQLite's `'localtime'` is ahead of UTC (the container's `TZ`), rounded to 15.
+pub async fn sqlite_offset_minutes(db: &sqlx::SqlitePool) -> sqlx::Result<i64> {
+    let m: f64 = sqlx::query_scalar("SELECT (julianday('now', 'localtime') - julianday('now')) * 1440.0").fetch_one(db).await?;
+    Ok(((m / 15.0).round() as i64) * 15)
+}
+
+/// The two clocks (O5): Dates' SQL reads days with `'localtime'` (the process `TZ`), money uses
+/// `JOY_UTC_OFFSET_MINUTES`. When they disagree, "today" differs between the two halves of the
+/// app around midnight. `Some((sqlite, configured))` when they do.
+pub async fn clocks_disagree(db: &sqlx::SqlitePool) -> sqlx::Result<Option<(i64, i64)>> {
+    let (sqlite, configured) = (sqlite_offset_minutes(db).await?, utc_offset_minutes());
+    Ok((sqlite != configured).then_some((sqlite, configured)))
+}
+
 /// The local time of day now, "HH:MM".
 fn now_local() -> OffsetDateTime {
     OffsetDateTime::now_utc() + Duration::minutes(utc_offset_minutes())
@@ -402,5 +416,15 @@ mod local_date_tests {
         assert_eq!(super::local_date_of("2026-07-04 20:00:00"), Some(date!(2026 - 07 - 05)));
         assert_eq!(super::local_date_of("2026-07-04 10:00:00"), Some(date!(2026 - 07 - 04)));
         assert_eq!(super::local_date_of("2026-07-04"), Some(date!(2026 - 07 - 04)));
+    }
+}
+
+#[cfg(test)]
+mod clock_tests {
+    #[tokio::test]
+    async fn sqlite_reads_a_real_utc_offset() {
+        let db = crate::test_support::db().await;
+        let m = super::sqlite_offset_minutes(&db).await.unwrap();
+        assert!(m % 15 == 0 && (-14 * 60..=14 * 60).contains(&m), "{m}");
     }
 }

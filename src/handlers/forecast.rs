@@ -256,7 +256,7 @@ fn statement_figures(analytics: &AnalyticsOut, today: Date) -> Option<Figures> {
     let rows: Vec<MonthFigures> = full_months(first, last, today)
         .into_iter()
         .map(|(y, m)| {
-            let key = format!("{y:04}-{:02}", m as u8);
+            let key = crate::planner::dates::month_key(y, m as u8);
             analytics
                 .months
                 .iter()

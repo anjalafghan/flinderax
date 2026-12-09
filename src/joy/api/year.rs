@@ -424,7 +424,7 @@ async fn month_blots_of(db: &sqlx::SqlitePool, couple: &str, year: i32, ctx: &Ct
     let mut blots = vec![];
     let settled = db::month_budgets(db, couple).await?;
     for (i, sp) in spent.iter().copied().enumerate() {
-        let budget = settled.get(&format!("{year}-{:02}", i + 1)).map(|(b, c)| b + c).or(standing);
+        let budget = settled.get(&crate::planner::dates::month_key(year, (i + 1) as u8)).map(|(b, c)| b + c).or(standing);
         let r_px = match (sp, budget) {
             (0, _) => 0.0,
             (sp, Some(b)) => (sp as f64 / b as f64 * 9.0).clamp(3.0, 13.0),

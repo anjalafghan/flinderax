@@ -75,7 +75,7 @@ fn fixture() -> PlanInput {
             commitment("SIP", 30_000, 10, Some(HDFC), Bucket::Savings),
         ],
         cards: vec![card("c1", "Main HDFC", 2_306_700), card("c2", "HDFC UPI", 497_500)],
-        settings: SettingsIn { spending: Some(1_887_500), spending_bps: None, allocation_day: 10, savings_floor: Some(4_110_200), recovery_months: 3 },
+        settings: SettingsIn { spending: Some(1_887_500), spending_bps: None, allocation_day: 10, savings_floor: Some(4_110_200), recovery_months: 3, household: Default::default() },
         allocation: AllocationState::default(),
         goals: vec![],
         planned_dates: vec![],
@@ -370,7 +370,7 @@ fn ten_thousand_spent_takes_ten_thousand_off_the_remaining_allowance() {
             spent_this_period: None,
             tracked_since: None,
         }],
-        settings: SettingsIn { spending: None, spending_bps: None, allocation_day: 10, savings_floor: None, recovery_months: 3 },
+        settings: SettingsIn { spending: None, spending_bps: None, allocation_day: 10, savings_floor: None, recovery_months: 3, household: Default::default() },
         allocation: AllocationState::default(),
         goals: vec![],
         planned_dates: vec![],
@@ -467,6 +467,20 @@ fn next_period_heads_up() {
     assert_eq!((n.label.as_str(), n.income_paise), ("November money", 7_549_900));
     // donation 31 Oct, house + spotify 1 Nov, SIP 10 Nov, office travel 20 Nov
     assert_eq!(n.committed_paise, 100_000 + 400_000 + 11_900 + 3_000_000 + 200_000);
+}
+
+#[test]
+fn the_household_can_set_its_own_green_line_and_month_turn() {
+    // The fixture's pay lands on the 30th: November money by default; with the month turning only
+    // from the 31st, it is October's.
+    let mut input = fixture();
+    input.settings.household.pays_next_month_from_day = 31;
+    assert_eq!(compute(&input).next_income.as_ref().unwrap().label, "October money");
+    // A settled period is green at the default line, and not when the line is above its week.
+    let mut input = settled();
+    let per_week = compute(&input).per_week_paise;
+    input.settings.household.green_per_week = per_week + 1;
+    assert_ne!(compute(&input).status, Status::Green);
 }
 
 #[test]

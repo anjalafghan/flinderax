@@ -486,7 +486,8 @@ pub async fn income_list(
 
 // ---------- settings ----------
 
-#[derive(Serialize, Deserialize, Clone, Copy)]
+#[derive(Serialize, Deserialize, Clone, Copy, ts_rs::TS)]
+#[ts(rename = "PlanSettings")]
 pub struct Settings {
     /// Monthly spending allowance as an amount. Set this or `spending_bps`, not both.
     pub spending_paise: Option<i64>,
@@ -504,6 +505,27 @@ pub struct Settings {
     /// Post salary and fixed payments to balances on their dates (see `handlers::autopost`).
     #[serde(default = "default_auto_post")]
     pub auto_post: bool,
+    /// Money left a week at or above this is "green". `null` = the default (₹2,000). Left out of a
+    /// save, the stored value stays; 0 puts the default back.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub green_per_week_paise: Option<i64>,
+    /// Pay arriving on or after this day is next month's money. `null` = the default (the 20th).
+    /// Left out of a save, the stored value stays; 0 puts the default back.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub pays_next_month_from_day: Option<i64>,
+}
+
+impl Settings {
+    /// The household rules the planner uses: the stored ones, else the defaults.
+    pub fn household(&self) -> crate::planner::Household {
+        let d = crate::planner::Household::default();
+        crate::planner::Household {
+            green_per_week: self.green_per_week_paise.unwrap_or(d.green_per_week),
+            pays_next_month_from_day: self.pays_next_month_from_day.and_then(|v| u8::try_from(v).ok()).unwrap_or(d.pays_next_month_from_day),
+        }
+    }
 }
 
 fn default_auto_post() -> bool {
@@ -512,14 +534,24 @@ fn default_auto_post() -> bool {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { spending_paise: None, spending_bps: None, allocation_day: 10, savings_floor_paise: None, recovery_months: 3, week_start: 1, auto_post: true }
+        Self {
+            spending_paise: None,
+            spending_bps: None,
+            allocation_day: 10,
+            savings_floor_paise: None,
+            recovery_months: 3,
+            week_start: 1,
+            auto_post: true,
+            green_per_week_paise: None,
+            pays_next_month_from_day: None,
+        }
     }
 }
 
 pub async fn load_settings(db: &sqlx::SqlitePool, user_id: &str) -> Result<Settings, AppError> {
     let row = sqlx::query!(
         r#"SELECT spending_paise, spending_bps, allocation_day, savings_floor_paise, recovery_months, week_start,
-                  auto_post AS "auto_post: bool"
+                  auto_post AS "auto_post: bool", green_per_week_paise, pays_next_month_from_day
            FROM user_settings WHERE user_id = ?"#,
         user_id
     )
@@ -533,6 +565,8 @@ pub async fn load_settings(db: &sqlx::SqlitePool, user_id: &str) -> Result<Setti
         recovery_months: r.recovery_months,
         week_start: r.week_start,
         auto_post: r.auto_post,
+        green_per_week_paise: r.green_per_week_paise,
+        pays_next_month_from_day: r.pays_next_month_from_day,
     }))
 }
 
@@ -564,6 +598,15 @@ pub async fn settings_update(
     if !(0..=6).contains(&p.week_start) {
         return Err(bad_request("week_start must be between 0 and 6"));
     }
+    if p.green_per_week_paise.is_some_and(|g| g < 0) {
+        return Err(bad_request("amounts cannot be negative"));
+    }
+    if let Some(g) = p.green_per_week_paise {
+        crate::validate::bounded_amount(g).map_err(bad_request)?;
+    }
+    if p.pays_next_month_from_day.is_some_and(|d| !(0..=31).contains(&d)) {
+        return Err(bad_request("pays_next_month_from_day must be between 1 and 31 (0 for the default)"));
+    }
     sqlx::query!(
         "INSERT INTO user_settings (user_id, spending_paise, spending_bps, allocation_day, savings_floor_paise, recovery_months, week_start, auto_post)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -581,6 +624,17 @@ pub async fn settings_update(
     )
     .execute(&state.db)
     .await?;
+    // The household rules change only when sent (older pages don't send them); 0 means the default.
+    if let Some(g) = p.green_per_week_paise {
+        sqlx::query!("UPDATE user_settings SET green_per_week_paise = NULLIF(?, 0) WHERE user_id = ?", g, user_id)
+            .execute(&state.db)
+            .await?;
+    }
+    if let Some(d) = p.pays_next_month_from_day {
+        sqlx::query!("UPDATE user_settings SET pays_next_month_from_day = NULLIF(?, 0) WHERE user_id = ?", d, user_id)
+            .execute(&state.db)
+            .await?;
+    }
     Ok(Json(StatusResponse { status: true }))
 }
 
@@ -592,7 +646,8 @@ pub async fn settings_reset(State(state): State<AppState>, Extension((user_id, _
     let d = Settings::default();
     sqlx::query(
         "UPDATE user_settings SET spending_paise = NULL, spending_bps = NULL, allocation_day = ?, savings_floor_paise = NULL,
-                recovery_months = ?, week_start = ?, auto_post = ? WHERE user_id = ?",
+                recovery_months = ?, week_start = ?, auto_post = ?, green_per_week_paise = NULL, pays_next_month_from_day = NULL
+          WHERE user_id = ?",
     )
     .bind(d.allocation_day)
     .bind(d.recovery_months)

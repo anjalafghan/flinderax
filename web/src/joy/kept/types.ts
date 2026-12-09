@@ -1,3 +1,8 @@
+// Generated from the Dates API structs (T4); `BudgetState` is `joy::api::BudgetView`.
+import type { BudgetView, PastMonth, Rollover } from "@/services/generated";
+export type { PastMonth, Rollover };
+export type BudgetState = BudgetView;
+
 // The JSON of GET /api/dates/kept (src/joy/api/history.rs) and POST /api/dates/history/when.
 import type { Opt } from "../api";
 
@@ -65,22 +70,7 @@ export interface SkippedView {
   day_label: string;
 }
 
-export interface Rollover {
-  month: string;
-  spent: string;
-  budget: string;
-  left: string;
-}
 
-export interface BudgetState {
-  spent: string;
-  budget: string;
-  budget_raw: string;
-  pct: number;
-  over: boolean;
-  carry_note: string;
-  rollover: Rollover | null;
-}
 
 export interface Goal {
   title: string;
@@ -113,11 +103,6 @@ export interface OtherSpend {
   on: string;
 }
 
-export interface PastMonth {
-  label: string;
-  spent: string;
-  budget: string;
-}
 
 export interface HistoryView {
   months: Month[];

@@ -49,7 +49,7 @@ test("the client writes only the allowed paths, always with a key", () => {
     token: "t",
     fetch: (async () => json({})) as any,
   });
-  expect(c.post("/api/ingest/transactions/delete", {}, "k")).rejects.toThrow(
+  expect(c.post("/api/ingest/transactions/unlock", {}, "k")).rejects.toThrow(
     "cannot be written",
   );
   expect(c.post("/api/ingest/transactions/create", {}, "")).rejects.toThrow(

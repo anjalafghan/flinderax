@@ -82,7 +82,8 @@ fn weekday_index(w: Weekday) -> u8 {
     w.number_days_from_sunday()
 }
 
-/// "2026-11-05" → a date.
+/// "2026-11-05" → a date. Lenient on purpose (also "2026-1-5", from older forms); the strict
+/// reader is `planner::dates::parse_ymd`.
 pub fn parse_date(s: &str) -> Option<Date> {
     let mut p = s.trim().splitn(3, '-');
     let y: i32 = p.next()?.parse().ok()?;

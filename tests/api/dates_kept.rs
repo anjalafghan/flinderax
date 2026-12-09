@@ -226,6 +226,14 @@ async fn rating_cost_and_a_line_work() {
     assert_eq!((r.status, r.json["to"].as_str()), (StatusCode::OK, Some(format!("/joy/kept#k{hid}").as_str())), "{}", r.text);
     let item = t.item(&rohit, hid).await;
     assert_eq!((item["rating"].as_i64(), item["note"].as_str()), (Some(4), Some("lovely")));
+    // A field left out stays; a blank rating clears the stars.
+    t.post(&format!("/api/dates/history/{hid}"), &neha, json!({"note": "even better"})).await;
+    t.post(&format!("/api/dates/history/{hid}"), &neha, json!({"rating": 5})).await;
+    let item = t.item(&rohit, hid).await;
+    assert_eq!((item["rating"].as_i64(), item["note"].as_str()), (Some(5), Some("even better")));
+    t.post(&format!("/api/dates/history/{hid}"), &neha, json!({"rating": "", "note": "lovely"})).await;
+    let item = t.item(&rohit, hid).await;
+    assert_eq!((item["rating"].as_i64().unwrap_or(0), item["note"].as_str()), (0, Some("lovely")));
 
     // Real costs: strings or numbers, with the currency and commas allowed.
     let est = t.scalar(&format!("SELECT COALESCE(est_cost, 0) FROM joy_history WHERE id = {hid}")).await;
@@ -366,11 +374,15 @@ async fn the_budget_can_be_set_and_last_months_leftover_rolled_over() {
     .await;
     let offer = &t.get("/api/dates/kept", &rohit).await.json["budget"]["rollover"];
     assert_eq!(offer["left"], "₹5,000");
+    assert_eq!((offer["left_paise"].as_i64(), offer["budget_paise"].as_i64(), offer["spent_paise"].as_i64()), (Some(500_000), Some(600_000), Some(100_000)));
     let r = t.post("/api/dates/budget/rollover", &neha, json!({"choice": "roll"})).await;
     assert_eq!((r.status, r.json["to"].as_str()), (StatusCode::OK, Some("/joy/kept")), "{}", r.text);
     let b = &t.get("/api/dates/kept", &rohit).await.json["budget"];
     assert_eq!((b["budget"].as_str(), b["rollover"].is_null()), (Some("₹11,000"), true), "{b}");
     assert!(b["carry_note"].as_str().unwrap().contains("rolled over"));
+    // The same figures as data, for the page to format.
+    assert_eq!((b["budget_paise"].as_i64(), b["carry_paise"].as_i64(), b["currency"].as_str()), (Some(1_100_000), Some(500_000), Some("₹")), "{b}");
+    assert_eq!(b["left_paise"].as_i64(), Some(1_100_000 - b["spent_paise"].as_i64().unwrap()));
     assert!(t.get("/api/dates/kept", &rohit).await.json["past"].as_array().is_some());
 
     // The other choices: put it in the jar, or start fresh.
@@ -671,6 +683,11 @@ async fn jobs_are_ticked_by_their_assignee_and_plan_b_swaps() {
     t.exec(&format!("UPDATE joy_history SET plan_b = {b} WHERE id = {hid}")).await;
     t.post(&format!("/api/dates/history/{hid}/plan-b"), &neha, json!({})).await;
     assert_eq!(t.scalar(&format!("SELECT activity_id FROM joy_history WHERE id = {hid}")).await, b);
+    assert_eq!(
+        t.scalar(&format!("SELECT COUNT(*) FROM joy_tasks WHERE history_id = {hid} AND task = 'Book Saltt'")).await,
+        0,
+        "the old slip's jobs go with it"
+    );
     t.post(&format!("/api/dates/history/{hid}/plan-b"), &rohit, json!({})).await;
     assert_eq!(t.scalar(&format!("SELECT activity_id FROM joy_history WHERE id = {hid}")).await, a);
 }

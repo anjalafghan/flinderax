@@ -801,7 +801,7 @@ mod tests {
                     spent_this_period: Some(0),
                     tracked_since: Some(today),
                 }],
-                settings: SettingsIn { spending: Some(1_887_500), spending_bps: None, allocation_day: 10, savings_floor: Some(0), recovery_months: 3 },
+                settings: SettingsIn { spending: Some(1_887_500), spending_bps: None, allocation_day: 10, savings_floor: Some(0), recovery_months: 3, household: Default::default() },
                 allocation: AllocationState { moved: 0, skipped: 2_662_400 },
                 goals: vec![],
                 planned_dates: vec![],

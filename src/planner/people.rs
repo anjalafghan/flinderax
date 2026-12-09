@@ -325,7 +325,7 @@ pub fn gift_months(dates: &[DateIn], seasons: &[SeasonIn], today: Date) -> Vec<M
     let mut out = Vec::with_capacity(12);
     let (mut y, mut m) = (today.year(), today.month() as u8);
     for _ in 0..12 {
-        let mut plan = MonthPlan { month: format!("{y:04}-{m:02}"), budget_paise: 0, occasions: 0 };
+        let mut plan = MonthPlan { month: super::dates::month_key(y, m), budget_paise: 0, occasions: 0 };
         for d in dates.iter().filter(|d| d.month == m) {
             if let Some(b) = d.gift_budget_paise {
                 plan.budget_paise += b;

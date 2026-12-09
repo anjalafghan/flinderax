@@ -1,0 +1,5 @@
+# Compared byte for byte by tests: regenerate them, never reformat them.
+web/src/services/generated.ts
+tests/golden/
+**/*_golden.json
+web/index.html

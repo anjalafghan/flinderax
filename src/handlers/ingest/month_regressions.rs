@@ -114,6 +114,44 @@ async fn a_business_paying_in_is_not_a_payback() {
 }
 
 #[tokio::test]
+async fn a_friends_share_of_a_bill_nets_against_it_and_is_not_income() {
+    let db = setup().await;
+    let spend = sms(&db, "Rs 3000.00 debited from A/c XX4821 on 12-06-26 to BIG BASKET UPI Ref 412345678911", date!(2026 - 06 - 12)).await;
+    let share = sms(&db, "Rs 1500.00 credited to A/c XX4821 on 13-06-26 from KARAN MEHTA UPI Ref 412345678912", date!(2026 - 06 - 13)).await;
+    assert_eq!(category(&db, &id(&share)).await, "refund", "{:?}", share.hint);
+    assert_ne!(category(&db, &id(&spend)).await, "lent", "the spend itself stays");
+    assert!(share.hint.as_deref().is_some_and(|h| h.contains("Your share was ₹1,500")), "{:?}", share.hint);
+    // A week later, or a sliver of the spend, it's just money in.
+    let late = sms(&db, "Rs 1200.00 credited to A/c XX4821 on 20-06-26 from KARAN MEHTA UPI Ref 412345678913", date!(2026 - 06 - 20)).await;
+    assert_ne!(category(&db, &id(&late)).await, "refund");
+    sms(&db, "Rs 20000.00 debited from A/c XX4821 on 21-06-26 to CROMA RETAIL UPI Ref 412345678914", date!(2026 - 06 - 21)).await;
+    let sliver = sms(&db, "Rs 1100.00 credited to A/c XX4821 on 21-06-26 from KARAN MEHTA UPI Ref 412345678915", date!(2026 - 06 - 21)).await;
+    assert_ne!(category(&db, &id(&sliver)).await, "refund");
+}
+
+#[tokio::test]
+async fn rent_sent_to_a_person_takes_its_fixed_payments_category() {
+    let db = setup().await;
+    sqlx::query(
+        "INSERT INTO commitments (commitment_id, user_id, label, amount_paise, day_of_month, account_id, category)
+         VALUES ('rent', 'u', 'Rent', 2500000, 1, 'hdfc', 'rent'), ('share', 'u', 'Flat share', 600000, 30, 'hdfc', 'household')",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    // A day late, to the landlord over UPI.
+    let rent = sms(&db, "Rs 25000.00 debited from A/c XX4821 on 02-06-26 to VPA ramesh.k@oksbi UPI Ref 512345678931", date!(2026 - 06 - 02)).await;
+    assert_eq!(category(&db, &id(&rent)).await, "rent", "{:?}", rent.hint);
+    assert!(rent.hint.as_deref().is_some_and(|h| h.contains("Rent")), "{:?}", rent.hint);
+    // Due on the 30th, paid on the 1st of the next month: still the flat share.
+    let share = sms(&db, "Rs 6000.00 debited from A/c XX4821 on 01-07-26 to VPA vikram.s@okaxis UPI Ref 512345678932", date!(2026 - 07 - 01)).await;
+    assert_eq!(category(&db, &id(&share)).await, "household");
+    // The same amount mid-month is something else.
+    let other = sms(&db, "Rs 25000.00 debited from A/c XX4821 on 15-06-26 to VPA ramesh.k@oksbi UPI Ref 512345678933", date!(2026 - 06 - 15)).await;
+    assert_ne!(category(&db, &id(&other)).await, "rent");
+}
+
+#[tokio::test]
 async fn money_between_own_accounts_is_a_transfer_on_both_sides() {
     let db = setup().await;
     let out = sms(&db, "Rs 5000.00 debited from A/c XX4821 on 05-06-26 to VPA arjun@okicici UPI Ref 512345678901", date!(2026 - 06 - 05)).await;

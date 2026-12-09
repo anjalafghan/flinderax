@@ -298,6 +298,27 @@ pub fn is_business_name(name: &str) -> bool {
         .is_match(name)
 }
 
+/// The bank a text names, for counting the texts the parser can't read by bank (the phone sends
+/// only the text, not its sender). "Other" when it names none of these.
+pub fn bank_named(text: &str) -> &'static str {
+    const BANKS: &[(&str, &str)] = &[
+        (r"(?i)\bhdfc\b", "HDFC"),
+        (r"(?i)\bicici\b", "ICICI"),
+        (r"(?i)\bsbi\b|state bank", "SBI"),
+        (r"(?i)\baxis\b", "Axis"),
+        (r"(?i)\bkotak\b", "Kotak"),
+        (r"(?i)\bidfc\b", "IDFC First"),
+        (r"(?i)\byes bank\b", "Yes Bank"),
+        (r"(?i)\bindusind\b", "IndusInd"),
+        (r"(?i)\b(bob|bank of baroda)\b", "Bank of Baroda"),
+        (r"(?i)\b(pnb|punjab national)\b", "PNB"),
+        (r"(?i)\bamex\b|american express", "Amex"),
+    ];
+    static RES: OnceLock<Vec<(Regex, &'static str)>> = OnceLock::new();
+    let res = RES.get_or_init(|| BANKS.iter().map(|(p, n)| (Regex::new(p).expect("bank pattern"), *n)).collect());
+    res.iter().find(|(re, _)| re.is_match(text)).map_or("Other", |(_, n)| *n)
+}
+
 /// Money sent or received over UPI (person to person, usually).
 pub fn is_upi_text(text: &str) -> bool {
     regex!(r"(?i)\bupi\b").is_match(text)
@@ -307,13 +328,21 @@ pub fn is_upi_text(text: &str) -> bool {
 /// known not to be a transaction, so there is nothing to keep or ask about.
 pub fn is_not_a_transaction(text: &str) -> bool {
     let reject = regex!(
-        r"(?i)\botp\b|one[\s-]?time[\s-]?password|verification code|\bwill be (debited|charged|deducted)|has requested|\brequest(ed)? (of|for)\b|\bdue (date|on|by)\b|minimum (amount )?due|\bpre-?approved\b|\bapply now\b|\bfailed\b|\bdeclined\b|\bunsuccessful\b"
+        r"(?i)\botp\b|one[\s-]?time[\s-]?password|verification code|\bwill be (debited|charged|deducted)|has requested|\brequest(ed)? (of|for)\b|\bdue (date|on|by)\b|minimum (amount )?due|\bpre-?approved\b|\bapply now\b"
     );
     // "offer" alone is advert copy that banks tack onto real alerts, so it only rejects a text
     // that does not also say a transaction was completed.
     let offer = regex!(r"(?i)\boffer\b");
     let completed = regex!(r"(?i)\b(debited|credited|spent|paid|withdrawn|received|deposited)\b");
-    reject.is_match(text) || (offer.is_match(text) && !completed.is_match(text))
+    // A failed or declined payment is no transaction, unless the money moved anyway: "Rs 1,450 has
+    // been debited ... but the transaction failed" (the debit is real, and its reversal is due), or
+    // the reversal itself, "credited to A/c ... as reversal of failed txn". "If any amount is
+    // debited" and "was not debited" say nothing moved.
+    let failed = regex!(r"(?i)\bfailed\b|\bdeclined\b|\bunsuccessful\b");
+    let moved = regex!(r"(?i)\b(has been|was)\s+(debited|credited)\b|\b(debited|credited)\s+(from|to|in|with)\b|\bamount debited\b");
+    let not_moved = regex!(r"(?i)\bnot\s+(been\s+)?(debited|credited|deducted)\b|\bno amount\b");
+    let money_moved = moved.is_match(text) && !not_moved.is_match(text);
+    reject.is_match(text) || (offer.is_match(text) && !completed.is_match(text)) || (failed.is_match(text) && !money_moved)
 }
 
 /// Reads one alert. `None` when the text is not a completed transaction.
@@ -500,6 +529,16 @@ pub fn categorize(merchant: Option<&str>, direction: Direction, card_payment: bo
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn a_text_is_counted_under_the_bank_it_names() {
+        assert_eq!(bank_named("Rs 500 debited from HDFC Bank A/c XX1234"), "HDFC");
+        assert_eq!(bank_named("Your State Bank of India a/c credited"), "SBI");
+        assert_eq!(bank_named("Spent on your Amex card"), "Amex");
+        assert_eq!(bank_named("Rs 200 sent via PhonePe"), "Other");
+        assert_eq!(bank_named("PHDFC1 not a bank"), "Other", "a whole word, not part of one");
+    }
+
     use super::*;
     use time::macros::date;
 

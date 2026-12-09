@@ -64,6 +64,10 @@
       "actions": [
         {
           "impact": "high",
+          "text": "Last month you spent ₹1,000 more than came in. Find it before it lands on a card."
+        },
+        {
+          "impact": "high",
           "text": "Save ₹11,333 more a month to keep 20% of your income."
         },
         {
@@ -74,7 +78,7 @@
       "emergency_months_tenths": 10,
       "income_cv_bps": 0,
       "savings_rate_bps": 111,
-      "score": 55
+      "score": 40
     },
     "name": "thin_savings"
   },
@@ -113,6 +117,10 @@
       "actions": [
         {
           "impact": "high",
+          "text": "Last month you spent ₹1,000 more than came in. Find it before it lands on a card."
+        },
+        {
+          "impact": "high",
           "text": "Keep ₹1,28,000 more in liquid balances to reach 3 months of spending."
         },
         {
@@ -123,7 +131,7 @@
       "emergency_months_tenths": 8,
       "income_cv_bps": 0,
       "savings_rate_bps": 111,
-      "score": 53
+      "score": 38
     },
     "name": "emergency_just_under_one_month"
   },
@@ -196,21 +204,21 @@
         },
         {
           "impact": "high",
+          "text": "Last month you spent ₹1,000 more than came in. Find it before it lands on a card."
+        },
+        {
+          "impact": "high",
           "text": "Keep ₹1,78,150 more in liquid balances to reach 3 months of spending."
         },
         {
           "impact": "high",
           "text": "Save ₹11,717 more a month to keep 20% of your income."
-        },
-        {
-          "impact": "medium",
-          "text": "Bank charges cost ₹2,02,650 in the last 12 months, mostly Annual fee. Ask the bank to waive or switch off the ones you do not need."
         }
       ],
       "emergency_months_tenths": 0,
       "income_cv_bps": 5459,
       "savings_rate_bps": 47,
-      "score": 26
+      "score": 11
     },
     "name": "everything_wrong_keeps_four_actions"
   },

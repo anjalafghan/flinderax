@@ -49,6 +49,8 @@ const EMERGENCY_PENALTY_MAX: f64 = 25.0;
 const SWINGING_INCOME_PENALTY: f64 = 10.0;
 /// Health-score points lost for costly charges.
 const COSTLY_CHARGES_PENALTY: f64 = 10.0;
+/// Health-score points lost for a month spent beyond what came in.
+const OVERSPENT_PENALTY: f64 = 15.0;
 const TARGET_EMERGENCY_TENTHS: i64 = 30;
 const CV_ALERT_BPS: i64 = 2_500;
 const CHARGES_ALERT_PAISE: i64 = 200_000;
@@ -437,6 +439,31 @@ struct HealthFacts {
     emergency: Option<i64>,
     income_cv: Option<i64>,
     charges: Charges,
+    /// This month (once pay is in) or last month spent more than came in: (which, by how much).
+    overspent: Option<(&'static str, i64)>,
+}
+
+/// (money in, spending) for one month: in leaves out transfers, refunds and investments;
+/// spending is what `alerts::is_spending` counts, less refunds.
+fn in_and_spent(txns: &[Txn], month: i32) -> (i64, i64) {
+    txns.iter().filter(|t| month_index(t.on) == month).fold((0_i64, 0_i64), |(inc, sp), t| match (t.debit, t.category.as_str()) {
+        (true, c) if crate::alerts::is_spending(c) => (inc, sp.saturating_add(t.amount)),
+        (false, "refund") => (inc, sp.saturating_sub(t.amount)),
+        (false, c) if !matches!(c, TRANSFER | "investments" | "lent") => (inc.saturating_add(t.amount), sp),
+        _ => (inc, sp),
+    })
+}
+
+/// The month spent beyond its money in: this month once some pay has come in (before that it
+/// is only early), else last month.
+fn overspent(txns: &[Txn], today: Date) -> Option<(&'static str, i64)> {
+    let current = month_index(today);
+    let (now_in, now_spent) = in_and_spent(txns, current);
+    if now_in > 0 && now_spent > now_in {
+        return Some(("This month", now_spent - now_in));
+    }
+    let (last_in, last_spent) = in_and_spent(txns, current - 1);
+    (last_spent > last_in && last_in > 0).then_some(("Last month", last_spent - last_in))
 }
 
 impl HealthFacts {
@@ -457,6 +484,7 @@ impl HealthFacts {
             emergency: (avg_debits > 0).then(|| liquid_paise.max(0).saturating_mul(10) / avg_debits),
             income_cv: cv_bps(&incomes),
             charges: charges(txns, today),
+            overspent: overspent(txns, today),
         }
     }
 
@@ -490,6 +518,9 @@ impl HealthFacts {
         }
         if self.costly_charges() {
             score -= COSTLY_CHARGES_PENALTY;
+        }
+        if self.overspent.is_some() {
+            score -= OVERSPENT_PENALTY;
         }
         score.round().clamp(0.0, 100.0) as i64
     }
@@ -543,6 +574,14 @@ impl HealthFacts {
         })
     }
 
+    fn overspent_action(&self) -> Option<Action> {
+        let (when, over) = self.overspent?;
+        Some(Action {
+            text: format!("{when} you spent {} more than came in. Find it before it lands on a card.", inr(over)),
+            impact: Impact::High,
+        })
+    }
+
     fn income_action(&self) -> Option<Action> {
         let cv = self.swinging_income()?;
         Some(Action {
@@ -553,7 +592,7 @@ impl HealthFacts {
 
     /// The advice, most important first, at most 4.
     fn actions(&self, open_refunds: &[Refund]) -> Vec<Action> {
-        let mut actions: Vec<Action> = [Self::refund_action(open_refunds), self.emergency_action(), self.savings_action(), self.charges_action(), self.income_action()]
+        let mut actions: Vec<Action> = [Self::refund_action(open_refunds), self.overspent_action(), self.emergency_action(), self.savings_action(), self.charges_action(), self.income_action()]
             .into_iter()
             .flatten()
             .collect();
@@ -570,7 +609,8 @@ impl HealthFacts {
 /// - savings rate below 20% (up to 30, scaled by the shortfall),
 /// - emergency cover below 3 months (up to 25, scaled),
 /// - income CV above 25% (10),
-/// - bank charges above ₹2,000 in 12 months (10).
+/// - bank charges above ₹2,000 in 12 months (10),
+/// - spending beyond money in this month (once pay is in) or last month (15).
 ///
 /// Savings rate and emergency cover use the last 3 completed months. Income CV uses the last 6.
 /// Missing data gives no penalty and no number.
@@ -814,6 +854,26 @@ mod tests {
         assert_eq!((h.savings_rate_bps, h.emergency_months_tenths, h.income_cv_bps), (None, None, None));
         assert_eq!(h.actions.len(), 1);
         assert_eq!(h.actions[0].impact, Impact::Low);
+    }
+
+    #[test]
+    fn a_month_spent_beyond_its_income_is_not_nothing_urgent() {
+        // Pay in, and more than it spent this month (a transfer and an SIP aren't spending).
+        let txns = vec![
+            txn("pay", d(2026, 11, 1), false, 10_000_000, Some("Employer"), "income", None),
+            txn("rent", d(2026, 11, 2), true, 9_000_000, Some("Landlord"), "rent", None),
+            txn("tv", d(2026, 11, 3), true, 5_000_000, Some("Croma"), "shopping", None),
+            txn("back", d(2026, 11, 4), false, 1_000_000, Some("Croma"), "refund", None),
+            txn("sip", d(2026, 11, 4), true, 2_000_000, Some("ICCL"), "investments", None),
+            txn("move", d(2026, 11, 4), true, 3_000_000, None, "transfer", None),
+        ];
+        let h = health(&txns, 0, &[], today());
+        assert_eq!(h.score, 85);
+        assert_eq!(h.actions[0].impact, Impact::High);
+        assert!(h.actions[0].text.starts_with("This month you spent ₹30,000 more"), "{:?}", h.actions);
+        // Before any pay has come in, a month's spending is only early.
+        let early: Vec<Txn> = txns.into_iter().filter(|t| t.debit).collect();
+        assert_eq!(health(&early, 0, &[], today()).score, 100);
     }
 
     #[test]

@@ -86,21 +86,8 @@ export interface Income {
 
 export type NewIncome = Omit<Income, "income_id">;
 
-export interface PlanSettings {
-  /** Monthly spending allowance as an amount. Set this or `spending_bps`, not both. */
-  spending_paise: number | null;
-  /** Monthly spending allowance as a share of income, in basis points (2500 = 25%). */
-  spending_bps: number | null;
-  /** Day of the month the savings and needs money should have reached the reserve account. */
-  allocation_day: number;
-  /** Savings in the reserve account that card bills must not eat; null = no floor. */
-  savings_floor_paise: number | null;
-  /** Pay periods over which an overspend is paid back. */
-  recovery_months: number;
-  week_start: number;
-  /** When on, the server adds salary and subtracts fixed payments on their dates (default true). */
-  auto_post: boolean;
-}
+/** Generated from `handlers::plan::Settings` (T4). */
+export type { PlanSettings } from "./generated";
 
 export interface SnapshotInput {
   card_id: string;

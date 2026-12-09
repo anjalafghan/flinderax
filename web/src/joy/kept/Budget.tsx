@@ -19,6 +19,7 @@ import {
 import { useKept } from "./ctx";
 import { useStateFrom } from "../components/useStateFrom";
 import { isBudgetHash, isoToday, type RolloverChoice } from "./helpers";
+import { datesMoney } from "../money";
 import { buzz, reduced } from "./motion";
 import type { HistoryView, SavingsState } from "./types";
 import { useAction } from "./useAction";
@@ -52,11 +53,12 @@ function Err({ text }: { text: string }) {
 function BudgetBar({ v }: { v: HistoryView }) {
   const { budget } = v;
   const fill = useFill(budget.pct);
-  if (!budget.budget) {
+  const money = (p: number) => datesMoney(p, budget.currency, `${budget.currency}0`);
+  if (budget.budget_paise === null) {
     return (
       <div className="budget-line">
         <p>
-          <strong>{budget.spent}</strong> spent on dates this month
+          <strong>{money(budget.spent_paise)}</strong> spent on dates this month
         </p>
       </div>
     );
@@ -64,7 +66,8 @@ function BudgetBar({ v }: { v: HistoryView }) {
   return (
     <div className={`budget-line${budget.over ? " is-over" : ""}`}>
       <p>
-        <strong>{budget.spent}</strong> of {budget.budget} spent on dates this
+        <strong>{money(budget.spent_paise)}</strong> of{" "}
+        {money(budget.budget_paise)} spent on dates this
         month
         {budget.over && (
           <span className="k-worth hand"> · over budget, worth it</span>
@@ -80,12 +83,14 @@ function RolloverForm({ v }: { v: HistoryView }) {
   const { busy, err, act } = useAction();
   const r = v.budget.rollover;
   if (!r) return null;
+  const money = (p: number) => datesMoney(p, v.budget.currency);
   const choose = (choice: RolloverChoice) =>
     act(async () => finish(await rollover(choice), { focus: "#k-budget" }));
   return (
     <div className="k-budget-form">
       <p>
-        {r.month} is over: {r.spent} of {r.budget}, so {r.left} left.
+        {r.month} is over: {money(r.spent_paise)} of {money(r.budget_paise)},
+        so {money(r.left_paise)} left.
       </p>
       <p className="k-hint">
         Left over from {r.month}: choose what happens to it.
@@ -97,7 +102,7 @@ function RolloverForm({ v }: { v: HistoryView }) {
           disabled={busy}
           onClick={() => void choose("roll")}
         >
-          Roll {r.left} over
+          Roll {money(r.left_paise)} over
         </button>
         {v.savings.goal && (
           <button
@@ -696,8 +701,9 @@ export function Budget({ v, hash }: { v: HistoryView; hash: string }) {
           <ul className="k-hint">
             {v.past.map((m) => (
               <li key={m.label}>
-                {m.label} · {m.spent}
-                {m.budget && ` of ${m.budget}`}
+                {m.label} · {datesMoney(m.spent_paise, v.budget.currency)}
+                {m.budget_paise !== null &&
+                  ` of ${datesMoney(m.budget_paise, v.budget.currency)}`}
               </li>
             ))}
           </ul>

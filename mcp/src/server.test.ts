@@ -86,3 +86,21 @@ test("pace is a straight line through the month", () => {
   expect(pace("2026-11-30", 1, 6000).status).toBe("behind");
   expect(pace("2026-11-30", 1, null).status).toBe("no_budget");
 });
+
+test("delete and set balance go to joy's own routes, in paise", async () => {
+  const calls: string[] = [];
+  const { client } = await connect(["money:read", "money:write"], async (u: URL, init: RequestInit) => {
+    calls.push(`${new URL(String(u)).pathname} ${init.body}`);
+    return json({ status: true });
+  });
+  await client.callTool({ name: "money_delete_transaction", arguments: { txn_id: "t9" } });
+  await client.callTool({ name: "money_set_balance", arguments: { account_id: "cash", balance_rupees: "4,555" } });
+  await client.callTool({ name: "money_set_balance", arguments: { account_id: "cash", balance_rupees: "0" } });
+  expect(calls).toEqual([
+    `/api/ingest/transactions/delete {"txn_id":"t9"}`,
+    `/api/account/update_balance {"account_id":"cash","balance_paise":455500}`,
+    `/api/account/update_balance {"account_id":"cash","balance_paise":0}`,
+  ]);
+  const { tools } = await connect(["money:read"]);
+  expect(tools).not.toContain("money_delete_transaction");
+});

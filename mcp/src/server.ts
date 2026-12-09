@@ -277,6 +277,47 @@ function registerInbox(ctx: Ctx) {
 
   tool(
     ctx,
+    "money_delete_transaction",
+    {
+      scopes: ["money:write"],
+      write: true,
+      destructive: true,
+      fallback: "Could not delete that transaction.",
+      description:
+        "Delete one transaction (a txn_id from money_transactions): a hand entry typed twice, or one that never happened. A hand entry paid from an account puts that balance back; an ATM withdrawal takes its cash back out of the wallet. It can't be undone, so say which row (payee, amount, day) and ask the person first.",
+      input: { txn_id: z.string().min(1).max(80) },
+    },
+    async ({ txn_id }: { txn_id: string }) => {
+      // Keyed by the row: deleting it twice is done once.
+      await client.post("/api/ingest/transactions/delete", { txn_id }, `mcp-delete:${txn_id}`);
+      return `Deleted ${txn_id}.`;
+    },
+  );
+
+  tool(
+    ctx,
+    "money_set_balance",
+    {
+      scopes: ["money:write"],
+      write: true,
+      fallback: "Could not set that balance.",
+      description:
+        "Set what an account or the cash wallet holds now (an account_id from money_accounts; rupees as counted, '4,555' or '0'): 'I have 800 in my wallet'. It becomes the balance from today, as typing it in the app does. Ask the person first.",
+      input: {
+        account_id: z.string().min(1).max(80),
+        balance_rupees: z.string().min(1).max(24),
+      },
+    },
+    async ({ account_id, balance_rupees }: { account_id: string; balance_rupees: string }) => {
+      const balance_paise = /^\s*₹?\s*0+(\.0+)?\s*$/.test(balance_rupees) ? 0 : rupeesToPaise(balance_rupees);
+      // Not keyed by its arguments: 800, then 500, then 800 again must apply the third time.
+      await client.post("/api/account/update_balance", { account_id, balance_paise }, `mcp-balance:${crypto.randomUUID()}`);
+      return `Set ${account_id} to ${balance_paise} paise.`;
+    },
+  );
+
+  tool(
+    ctx,
     "money_set_transfer_purpose",
     {
       scopes: ["money:write"],

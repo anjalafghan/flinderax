@@ -55,6 +55,8 @@ pub async fn swap_plan_b(db: &SqlitePool, couple: &str, history_id: i64) -> sqlx
         .bind(couple)
         .execute(&mut *tx)
         .await?;
+    // The jobs were for the other slip (its booking, its place): the caller deals new ones.
+    sqlx::query("DELETE FROM joy_tasks WHERE history_id = ?").bind(history_id).execute(&mut *tx).await?;
     tx.commit().await?;
     Ok(true)
 }

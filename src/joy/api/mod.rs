@@ -438,7 +438,7 @@ impl Me {
 }
 
 /// "₹4,200 of ₹6,000 this month".
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
 pub struct BudgetView {
     pub spent: String,
     /// This month's budget, including anything rolled over. Empty when none is set.
@@ -454,24 +454,37 @@ pub struct BudgetView {
     pub carry_note: String,
     /// Last month's leftover, offered until we choose to roll it over or start fresh.
     pub rollover: Option<Rollover>,
+    /// The same figures as data, for the page to format (G3): the couple's currency symbol,
+    /// spent, the budget with anything rolled over (None when none is set), what is left of it
+    /// (never below zero), and what was rolled over.
+    pub currency: String,
+    pub spent_paise: i64,
+    pub budget_paise: Option<i64>,
+    pub left_paise: Option<i64>,
+    pub carry_paise: i64,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
 pub struct Rollover {
     /// "October".
     pub month: String,
     pub spent: String,
     pub budget: String,
     pub left: String,
+    pub spent_paise: i64,
+    pub budget_paise: i64,
+    pub left_paise: i64,
 }
 
 /// A finished month in the "Past months" list.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ts_rs::TS)]
 pub struct PastMonth {
     pub label: String,
     pub spent: String,
     /// Empty when no budget was set.
     pub budget: String,
+    pub spent_paise: i64,
+    pub budget_paise: Option<i64>,
 }
 
 use crate::joy::names::MONTHS_LONG as MONTHS;
@@ -524,6 +537,9 @@ pub async fn budget_view(db: &SqlitePool, couple: &str, ctx: &Ctx) -> Result<Bud
         spent: ctx.money(spent),
         budget: ctx.money(budget),
         left: ctx.money(left),
+        spent_paise: spent,
+        budget_paise: budget,
+        left_paise: left,
     });
     Ok(BudgetView {
         spent: if spent == 0 { format!("{}0", ctx.currency) } else { ctx.money(spent) },
@@ -534,6 +550,11 @@ pub async fn budget_view(db: &SqlitePool, couple: &str, ctx: &Ctx) -> Result<Bud
         left: budget.map(|b| ctx.money((b - spent).max(0))).unwrap_or_default(),
         carry_note: if carry > 0 && standing.is_some() { format!("includes {} rolled over", ctx.money(carry)) } else { String::new() },
         rollover,
+        currency: ctx.currency.clone(),
+        spent_paise: spent,
+        budget_paise: budget,
+        left_paise: budget.map(|b| (b - spent).max(0)),
+        carry_paise: if standing.is_some() { carry } else { 0 },
     })
 }
 
@@ -585,6 +606,8 @@ pub async fn past_months(db: &SqlitePool, couple: &str, ctx: &Ctx) -> Result<Vec
             label: month_name(&month, year),
             spent: ctx.money(spent),
             budget: budget.map(|b| ctx.money(b)).unwrap_or_default(),
+            spent_paise: spent,
+            budget_paise: budget,
         });
     }
     Ok(out)

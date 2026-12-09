@@ -51,7 +51,7 @@ fn card(id: &str, due: i64, due_date: Option<Date>, next: i64, next_date: Option
 }
 
 fn settings() -> SettingsIn {
-    SettingsIn { spending: None, spending_bps: None, allocation_day: 2, savings_floor: None, recovery_months: 3 }
+    SettingsIn { spending: None, spending_bps: None, allocation_day: 2, savings_floor: None, recovery_months: 3, household: Default::default() }
 }
 
 fn busy_accounts(today: Date) -> Vec<AccountIn> {

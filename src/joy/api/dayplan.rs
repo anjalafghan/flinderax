@@ -424,8 +424,25 @@ pub async fn swap_plan_b(
 ) -> Result<Json<Option<DayPlan>>, AppError> {
     let j = joy(&s, &user_id).await?;
     super::history::open_row(&s.db, &j.couple, id, Some(j.who)).await?;
-    db::swap_plan_b(&s.db, &j.couple, id).await?;
+    if db::swap_plan_b(&s.db, &j.couple, id).await?
+        && let Some(row) = db::history_row(&s.db, &j.couple, id).await?
+    {
+        redeal(&s.db, &j.couple, &j.ctx, &row).await?;
+    }
     plan_of(&s, &j, id).await
+}
+
+/// Deal the jobs for the slip a kept date now is (after a Plan B swap cleared the old ones).
+async fn redeal(db: &SqlitePool, couple: &str, ctx: &Ctx, row: &db::HistoryRow) -> Result<(), AppError> {
+    let Some(act) = db::row_activity(db, couple, row).await? else { return Ok(()) };
+    let (today, _) = db::local_now(db).await?;
+    let Some(today) = schedule::parse_date(&today) else { return Ok(()) };
+    let date = row.planned_local.as_deref().and_then(|l| l.get(..10)).and_then(schedule::parse_date);
+    let place = if act.venue.is_empty() { ctx.personalize(&act.title) } else { act.venue.clone() };
+    let counts = db::task_counts(db, couple).await?;
+    let drawn_by = row.drawn_by.and_then(|d| usize::try_from(d).ok());
+    db::add_tasks(db, couple, row.id, &deal(jobs(&act, &place, date, today), counts, drawn_by, row.surprise)).await?;
+    Ok(())
 }
 
 /// The plan card on its own (null when the date has no time or the couple no schedule).

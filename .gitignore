@@ -46,3 +46,6 @@ playwright-report/
 
 # Local copy of production (scripts/pull-prod.sh)
 local-data/
+
+# Open work list (names security items; the repo is public)
+OPEN_ITEMS.md

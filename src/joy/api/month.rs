@@ -167,12 +167,13 @@ fn entry_of(ctx: &Ctx, i: usize, r: &YearRow) -> Entry {
     }
 }
 
-/// The best-rated date (the earliest, on a tie) and the average rating ("4.3", empty when none).
+/// The best-rated date (the most recent, on a tie, as the year page picks) and the average rating
+/// ("4.3", empty when none). `max_by_key` keeps the last of equal keys, and rows run oldest first.
 fn best_and_average(ctx: &Ctx, rows: &[YearRow]) -> (Option<Best>, String) {
     let best = rows
         .iter()
         .filter(|r| r.rating.is_some())
-        .max_by_key(|r| (r.rating, std::cmp::Reverse(r.id)))
+        .max_by_key(|r| r.rating)
         .map(|r| Best { title: ctx.personalize(&r.title), rating: r.rating.unwrap_or(0), day: r.day_label.clone() });
     let rated: Vec<i64> = rows.iter().filter_map(|r| r.rating).collect();
     let avg = if rated.is_empty() { String::new() } else { format!("{:.1}", rated.iter().sum::<i64>() as f64 / rated.len() as f64) };
@@ -245,7 +246,7 @@ pub async fn page(
     let (year, month) = parse_month(&year, &month)?;
     let j = super::joy(&s, &user_id).await?;
     let (couple, ctx) = (j.couple.as_str(), &j.ctx);
-    let key = format!("{year}-{month:02}");
+    let key = crate::planner::dates::month_key(year, month as u8);
     let rows: Vec<_> = rows(&s.db, couple, year).await?.into_iter().filter(|r| r.month == i64::from(month)).collect();
 
     let (best, avg_rating) = best_and_average(ctx, &rows);

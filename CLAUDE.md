@@ -97,6 +97,8 @@ Images: `Dockerfile` cross-compiles natively (build stages run on `$BUILDPLATFOR
 
 Don't run prettier over golden snapshots (`*_golden.json`, `tests/golden/`): the tests compare them byte for byte. Nor over `web/index.html`: the inline theme script's hash is pinned in the CSP (`src/headers.rs`).
 
+API types the web shares with Rust are generated (`src/ts_bindings.rs` → `web/src/services/generated.ts`, ts-rs): derive `ts_rs::TS` on the struct, list it there, run `UPDATE_GOLDEN=1 cargo test ts_bindings`, and import it in the web instead of writing an interface. The test fails while the file is stale.
+
 ## Known open work
 
-See `findings_s_tier.md` (local, not in git) for the prioritised list.
+See `OPEN_ITEMS.md` (local, git-ignored) for the prioritised list.

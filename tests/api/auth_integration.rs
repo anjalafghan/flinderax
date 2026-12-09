@@ -939,15 +939,27 @@ async fn goals_settings_and_suggestions_can_be_put_back() {
 
     // Budget settings go back to the defaults.
     let (st, b) = authed_post(&app, &t, "/api/plan/settings/update", json!({
-        "spending_paise": 2_500_000, "allocation_day": 20, "savings_floor_paise": 100_000, "recovery_months": 6, "week_start": 0, "auto_post": false
+        "spending_paise": 2_500_000, "allocation_day": 20, "savings_floor_paise": 100_000, "recovery_months": 6, "week_start": 0, "auto_post": false,
+        "green_per_week_paise": 500_000, "pays_next_month_from_day": 25
     })).await;
     assert!(st.is_success(), "{b}");
     assert_eq!(authed_get(&app, &t, "/api/plan/settings/get").await["allocation_day"], 20);
+    // The household rules (K1): a save that leaves them out (as the settings form does) keeps them.
+    authed_post(&app, &t, "/api/plan/settings/update", json!({
+        "spending_paise": 2_500_000, "allocation_day": 20, "recovery_months": 6, "week_start": 0, "auto_post": false
+    })).await;
+    let s = authed_get(&app, &t, "/api/plan/settings/get").await;
+    assert_eq!((s["green_per_week_paise"].as_i64(), s["pays_next_month_from_day"].as_i64()), (Some(500_000), Some(25)));
+    let (st, _) = authed_post(&app, &t, "/api/plan/settings/update", json!({
+        "allocation_day": 20, "recovery_months": 6, "week_start": 0, "pays_next_month_from_day": 40
+    })).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
     let (st, _) = authed_post(&app, &t, "/api/plan/settings/reset", json!({})).await;
     assert!(st.is_success());
     let s = authed_get(&app, &t, "/api/plan/settings/get").await;
     assert_eq!((s["allocation_day"].as_i64(), s["recovery_months"].as_i64(), s["auto_post"].as_bool()), (Some(10), Some(3), Some(true)));
     assert_eq!((s["spending_paise"].clone(), s["savings_floor_paise"].clone()), (Value::Null, Value::Null));
+    assert_eq!((s["green_per_week_paise"].clone(), s["pays_next_month_from_day"].clone()), (Value::Null, Value::Null));
 
     // A dismissed subscription suggestion is offered again after a restore.
     let today = joy::handlers::common::today_local();
@@ -1188,13 +1200,11 @@ async fn card_totals_are_exact_to_the_paisa() {
     assert!(b.contains("transaction_id"), "{b}");
 
     let cards = authed_get(&app, &t, "/api/card/get_all_cards").await;
-    assert_eq!(cards["cards"][0]["last_total_due"], 12_345_678.90);
-    assert_eq!(cards["cards"][0]["last_delta"], -0.01);
     assert_eq!(cards["cards"][0]["last_total_due_paise"], 1_234_567_890_i64);
     assert_eq!(cards["cards"][0]["last_delta_paise"], -1);
+    assert!(cards["cards"][0].get("last_total_due").is_none(), "the old rupee floats are gone");
     let (_, h) = authed_post(&app, &t, "/api/card/history", json!({"card_id": card})).await;
     let h: Value = serde_json::from_str(&h).unwrap();
-    assert_eq!(h["histories"][1]["total_due_input"], 12_345_678.91);
     assert_eq!(h["histories"][1]["total_due_input_paise"], 1_234_567_891_i64);
     let (s, _) = authed_post(&app, &t, "/api/card/snapshot", json!({"card_id":card, "total_due_paise":0,
         "outstanding_paise":-1, "unbilled_spent_paise":0, "unbilled_credit_paise":0})).await;

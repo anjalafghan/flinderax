@@ -530,16 +530,23 @@ pub async fn page(State(s): State<AppState>, Extension((user_id, _)): User) -> R
 
 #[derive(Deserialize)]
 pub struct RateBody {
-    #[serde(default, deserialize_with = "flex")]
-    rating: String,
-    #[serde(default, deserialize_with = "flex")]
-    note: String,
+    /// Absent keeps the stars; blank clears them.
+    #[serde(default, deserialize_with = "flex_some")]
+    rating: Option<String>,
+    /// Absent keeps the note.
+    #[serde(default, deserialize_with = "flex_some")]
+    note: Option<String>,
 }
 
-/// `POST /history/{id}`: stars and a note.
+fn flex_some<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    flex(d).map(Some)
+}
+
+/// `POST /history/{id}`: stars and a note. A field left out is left as it is.
 pub async fn rate(State(s): State<AppState>, j: Joy, Path(id): Path<i64>, Json(f): Json<RateBody>) -> Result<Json<Go>, AppError> {
     open_row(&s.db, &j.couple, id, Some(j.who)).await?;
-    db::rate(&s.db, &j.couple, id, f.rating.trim().parse().ok(), &f.note).await?;
+    let rating = f.rating.map(|r| r.trim().parse().ok());
+    db::rate(&s.db, &j.couple, id, rating, f.note.as_deref()).await?;
     Ok(go(kept_to(id)))
 }
 

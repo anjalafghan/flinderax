@@ -77,6 +77,14 @@ async fn main() -> Result<(), sqlx::Error> {
     sqlx::migrate!().run(&pool).await?;
     optimize(&pool).await;
     info!("Database connected and migrated");
+    match joy::handlers::common::clocks_disagree(&pool).await {
+        Ok(Some((sqlite, configured))) => tracing::warn!(
+            "Clocks disagree: TZ puts local time at UTC{sqlite:+} minutes, JOY_UTC_OFFSET_MINUTES says {configured:+}. \
+             Dates and money will see different days around midnight; set both the same."
+        ),
+        Ok(None) => {}
+        Err(e) => error!("Could not compare the clocks: {e}"),
+    }
 
     let args: Vec<String> = env::args().collect();
     let command = args.get(1).map(String::as_str);
@@ -117,7 +125,7 @@ async fn main() -> Result<(), sqlx::Error> {
         return Ok(());
     }
 
-    info!("Running migrations");
+    info!("Loading the login key");
     let key_str = env::var("PASETO_KEY").expect("PASETO_KEY missing");
     let key_bytes = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, key_str)
         .expect("Failed to decode PASETO_KEY");

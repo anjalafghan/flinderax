@@ -90,5 +90,5 @@ loudly instead of falling back to a remote build.
 1. [x] `fly apps destroy fly-builder-little-breeze-5333`. This drops only build cache and Fly recreates the app on demand.
 2. [x] In `scripts/release.sh`, replace the `--remote-only` fallback with an error ("start Docker, then rerun").
 3. [x] Remove the stale `joy-jar` wording from `fly.toml` and `deploy/redirect/fly.toml`. Delete `deploy/redirect/` if the redirect is gone for good.
-4. [ ] Optional: delete or fix `.github/workflows/fly-deploy.yml`. It has run 32 times this month, and it does not deploy (finding O2 in `findings_s_tier.md`). It is free, but it is noise.
+4. [x] `.github/workflows/fly-deploy.yml` is deleted; `bun run release` is the only deploy path.
 5. [ ] Check the December invoice against these figures.

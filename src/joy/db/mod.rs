@@ -1447,10 +1447,15 @@ pub async fn set_setting(db: &SqlitePool, couple: &str, key: &str, value: Option
     Ok(())
 }
 
-pub async fn rate(db: &SqlitePool, couple: &str, id: i64, rating: Option<i64>, note: &str) -> sqlx::Result<()> {
-    sqlx::query("UPDATE joy_history SET rating = ?, note = ? WHERE id = ? AND couple_id = ?")
-        .bind(rating.map(|r| r.clamp(1, 5)))
-        .bind(note.trim())
+/// Stars and a note. `None` leaves that one as it is; `Some(None)` clears the stars.
+pub async fn rate(db: &SqlitePool, couple: &str, id: i64, rating: Option<Option<i64>>, note: Option<&str>) -> sqlx::Result<()> {
+    sqlx::query(
+        "UPDATE joy_history SET rating = CASE WHEN ?1 THEN ?2 ELSE rating END, note = COALESCE(?3, note)
+         WHERE id = ?4 AND couple_id = ?5",
+    )
+        .bind(rating.is_some())
+        .bind(rating.flatten().map(|r| r.clamp(1, 5)))
+        .bind(note.map(str::trim))
         .bind(id)
         .bind(couple)
         .execute(db)

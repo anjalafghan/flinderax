@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE user_settings SET green_per_week_paise = NULLIF(?, 0) WHERE user_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "cc581cb445eefe8c04ada41cbd708ba2b5a24fbc0d14a13d746e93a9c8ac763a"
+}

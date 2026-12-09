@@ -227,9 +227,18 @@ pub struct InboxItem {
 }
 
 #[derive(Serialize)]
+pub struct BankCount {
+    pub bank: &'static str,
+    pub count: usize,
+}
+
+#[derive(Serialize)]
 pub struct Inbox {
     pub count: usize,
     pub items: Vec<InboxItem>,
+    /// How many unread texts name each bank, most first: the bank whose template keeps failing
+    /// is the one the parser should learn next.
+    pub by_bank: Vec<BankCount>,
 }
 
 /// `GET /api/ingest/unrecognized`: alert texts the parser could not read, newest first.
@@ -244,7 +253,13 @@ pub async fn unrecognized(State(state): State<AppState>, Extension((user_id, _))
     .await?;
     let items: Vec<InboxItem> =
         rows.into_iter().map(|(alert_id, text, source, received_at)| InboxItem { alert_id, text, source, received_at }).collect();
-    Ok(Json(Inbox { count: items.len(), items }))
+    let mut tally: std::collections::BTreeMap<&'static str, usize> = std::collections::BTreeMap::new();
+    for i in &items {
+        *tally.entry(alerts::bank_named(&i.text)).or_default() += 1;
+    }
+    let mut by_bank: Vec<BankCount> = tally.into_iter().map(|(bank, count)| BankCount { bank, count }).collect();
+    by_bank.sort_by(|a, b| b.count.cmp(&a.count).then(a.bank.cmp(b.bank)));
+    Ok(Json(Inbox { count: items.len(), items, by_bank }))
 }
 
 #[derive(Deserialize)]
@@ -418,6 +433,11 @@ pub async fn ingest_text(
         Some(acct) if !tap_took_it => pair_own_transfer(db, user_id, &txn_id, acct, &category, &alert, text, on).await?,
         _ => false,
     };
+    // Rent or a flat share sent to a person: the fixed payment it is gives it a category.
+    let fixed_hint = match alert.direction {
+        Direction::Debit if !own_transfer => follow_up::fixed_payment_category(db, user_id, &txn_id, alert.amount_paise, on).await?,
+        _ => None,
+    };
     if let (Some(acct), Some(bal)) = (&account_id, alert.balance_paise) {
         // Kept even when an out-of-order alert is too old to change the account balance.
         crate::handlers::account::record_snapshot(db, user_id, acct, &on_s, bal, "alert").await?;
@@ -447,6 +467,8 @@ pub async fn ingest_text(
         Some(format!("This text is from {on_s}: it is filed on that day, and today's balances were left alone."))
     } else if own_transfer {
         Some("Money between your own accounts: it counts as neither spending nor income.".to_string())
+    } else if fixed_hint.is_some() {
+        fixed_hint
     } else if cash_wallet.is_some() {
         Some(format!("{} is now in your cash wallet: what you pay from it is the spending.", crate::planner::format_inr(alert.amount_paise)))
     } else {
@@ -1216,7 +1238,7 @@ pub async fn summary(
         .rev()
         .map(|back| {
             let (y, m) = add_months(today.year(), today.month(), -back);
-            format!("{y:04}-{:02}", m as u8)
+            crate::planner::dates::month_key(y, m as u8)
         })
         .collect();
     let from = format!("{}-01", month_keys[0]);

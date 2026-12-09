@@ -101,7 +101,7 @@ test("the prompt names the tools it needs", async () => {
     expect(p).toContain(n);
 });
 
-test("the payee categorize path is writable, other ingest writes are not", async () => {
+test("the payee categorize path is writable, unlisted ingest writes are not", async () => {
   const c = new JoyClient({
     baseUrl: "http://x",
     token: "t",
@@ -114,7 +114,7 @@ test("the payee categorize path is writable, other ingest writes are not", async
       "k",
     ),
   ).toEqual({ updated: 2 });
-  expect(c.post("/api/ingest/transactions/delete", {}, "k")).rejects.toThrow(
+  expect(c.post("/api/ingest/transactions/unlock", {}, "k")).rejects.toThrow(
     "cannot be written",
   );
 });

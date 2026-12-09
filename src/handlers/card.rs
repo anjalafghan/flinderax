@@ -40,9 +40,6 @@ pub struct CardListItem {
     card_secondary_color: i64,
     last_total_due_paise: i64,
     last_delta_paise: i64,
-    /// Deprecated: rupees as a float, kept for clients cached before the paise fields. Use `*_paise`.
-    last_total_due: f64,
-    last_delta: f64,
     last_4_digits: Option<String>,
 }
 
@@ -55,8 +52,6 @@ pub struct CardListResponse {
 pub struct HistoryItem {
     transaction_id: String,
     total_due_input_paise: i64,
-    /// Deprecated: rupees as a float. Use `total_due_input_paise`.
-    total_due_input: f64,
     timestamp: String,
 }
 
@@ -189,8 +184,6 @@ pub async fn get_card(
         // LEFT JOIN: a card with no running-state row yet has no total, which reads as zero.
         last_total_due_paise: card.last_total_due_paise.unwrap_or(0),
         last_delta_paise: card.last_delta_paise.unwrap_or(0),
-        last_total_due: rupees(card.last_total_due_paise.unwrap_or(0)),
-        last_delta: rupees(card.last_delta_paise.unwrap_or(0)),
         statement_day: card.statement_day,
         due_day: card.due_day,
         credit_limit_paise: card.credit_limit_paise,
@@ -224,8 +217,6 @@ pub async fn get_all_cards(
             // LEFT JOIN: a card with no running-state row yet has no total, which reads as zero.
             last_total_due_paise: card.last_total_due_paise.unwrap_or(0),
             last_delta_paise: card.last_delta_paise.unwrap_or(0),
-            last_total_due: rupees(card.last_total_due_paise.unwrap_or(0)),
-            last_delta: rupees(card.last_delta_paise.unwrap_or(0)),
             last_4_digits: card.last_4_digits,
         }))
         .collect::<Result<Vec<_>, AppError>>()?;
@@ -257,11 +248,6 @@ pub async fn delete_card(
         card_id,
         status: true,
     }))
-}
-
-/// Paise as rupees for the card API, which still speaks rupees (exact: a paisa count under 2^53).
-fn rupees(paise: i64) -> f64 {
-    paise as f64 / 100.0
 }
 
 /// Appends a `card_events` row and moves `card_running_state` to `amount_paise`, returning
@@ -353,7 +339,6 @@ pub async fn get_history(
         .map(|h| HistoryItem {
             transaction_id: h.transaction_id,
             total_due_input_paise: h.total_due_input_paise,
-            total_due_input: rupees(h.total_due_input_paise),
             timestamp: to_rfc3339(&h.timestamp),
         })
         .collect();

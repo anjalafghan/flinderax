@@ -57,7 +57,8 @@ reqwest = { version = "0.12", default-features = false, features = [
   "rustls-tls",
   "json",
 ] }
-web-push-native = "0.5"
+web-push-native = "0.6"
+ts-rs = { version = "12", features = ["no-serde-warnings"] }
 
 [profile.release]
 opt-level = 3
