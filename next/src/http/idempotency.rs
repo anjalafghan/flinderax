@@ -31,6 +31,22 @@ const KEEP_DAYS: i64 = 7;
 /// restarted mid-request): a retry may take it over. Longer than the request timeout.
 const STALE_SECS: i64 = 120;
 
+/// Put on a response (`Extension(NoReplay)`) whose body must never be stored: one that hands out a
+/// secret, such as a new hook key. The request is still done once; a repeat of it answers 409
+/// instead of the stored answer.
+#[derive(Clone, Copy, Debug)]
+pub struct NoReplay;
+
+/// What a repeat of a `NoReplay` request answers.
+fn not_replayed() -> String {
+    serde_json::json!({
+        "code": "conflict",
+        "message": "That was already done, and its answer is not kept. Send it again without the same Idempotency-Key to do it again.",
+        "field": null,
+    })
+    .to_string()
+}
+
 /// Forgets keys older than a week at `now`. For the daily housekeeping, not every request (not
 /// scheduled yet: see `next/CUTOVER.md`).
 pub async fn prune(db: &SqlitePool, now: OffsetDateTime) -> sqlx::Result<()> {
@@ -74,9 +90,13 @@ pub async fn layer(State(state): State<AppState>, request: Request, next: Next) 
         let (parts, body) = response.into_parts();
         let bytes = to_bytes(body, usize::MAX).await.map_err(internal)?;
         if parts.status.is_success() {
+            let (status, body) = match parts.extensions.get::<NoReplay>() {
+                Some(_) => (StatusCode::CONFLICT, not_replayed()),
+                None => (parts.status, String::from_utf8_lossy(&bytes).into_owned()),
+            };
             sqlx::query("UPDATE idempotency_keys SET status = ?, body = ? WHERE user_id = ? AND key = ?")
-                .bind(i64::from(parts.status.as_u16()))
-                .bind(String::from_utf8_lossy(&bytes).into_owned())
+                .bind(i64::from(status.as_u16()))
+                .bind(body)
                 .bind(&user)
                 .bind(&key)
                 .execute(&db)

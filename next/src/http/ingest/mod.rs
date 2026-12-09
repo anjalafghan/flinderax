@@ -28,6 +28,7 @@ use crate::{
     http::{
         auth::{User, protected},
         error::{AppError, bad_request, not_found},
+        idempotency::NoReplay,
         ratelimit,
     },
     rules::{
@@ -97,9 +98,10 @@ pub async fn key_status(State(state): State<AppState>, Extension((user_id, _)): 
     }))
 }
 
-/// Makes a new key (the old one stops working). The key itself is only ever returned here.
-pub async fn key_rotate(State(state): State<AppState>, Extension((user_id, _)): User) -> Result<Json<NewKey>, AppError> {
-    Ok(Json(NewKey { key: store::rotate_key(&state.db, &user_id, state.now()).await? }))
+/// Makes a new key (the old one stops working). The key itself is only ever returned here: never
+/// kept for an `Idempotency-Key` replay (`NoReplay`).
+pub async fn key_rotate(State(state): State<AppState>, Extension((user_id, _)): User) -> Result<(Extension<NoReplay>, Json<NewKey>), AppError> {
+    Ok((Extension(NoReplay), Json(NewKey { key: store::rotate_key(&state.db, &user_id, state.now()).await? })))
 }
 
 // ---------- texts ----------

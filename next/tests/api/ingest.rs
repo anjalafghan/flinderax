@@ -518,3 +518,23 @@ async fn accounts_are_listed_with_their_freshness_and_only_your_own() {
     assert_eq!((a["balance_paise"].as_i64(), a["balance_as_of"].as_str(), a["balance_source"].as_str(), a["moves_since"].as_i64()), (Some(1_000), Some(typed_at.as_str()), Some("typed"), Some(0)));
     assert_eq!(t.get("/api/accounts").await.status, StatusCode::UNAUTHORIZED);
 }
+
+#[tokio::test]
+async fn a_new_hook_key_is_never_kept_for_a_replay() {
+    let t = app().await;
+    let s = person(&t).await;
+    let bearer = s.bearer();
+    let headers = [("authorization", bearer.as_str()), ("idempotency-key", "rot-1")];
+    let rotate = || t.call(Method::POST, "/api/ingest/key/rotate", &headers, Some(json!({})));
+    let first = rotate().await;
+    assert_eq!(first.status, StatusCode::OK, "{}", first.text);
+    let key = first.json["key"].as_str().unwrap().to_string();
+    let kept: String = sqlx::query_scalar("SELECT body FROM idempotency_keys WHERE user_id = ? AND key = 'rot-1'").bind(&s.user_id).fetch_one(&t.db).await.unwrap();
+    assert!(!kept.contains(&key) && !kept.contains("fx_"), "the plain key is not stored: {kept}");
+    // The same request again: done once, and the key is not handed out again.
+    let again = rotate().await;
+    assert_eq!(again.status, StatusCode::CONFLICT, "{}", again.text);
+    assert!(!again.text.contains("fx_"), "{}", again.text);
+    let hash: String = sqlx::query_scalar("SELECT key_hash FROM ingest_keys WHERE user_id = ?").bind(&s.user_id).fetch_one(&t.db).await.unwrap();
+    assert_eq!(hash, joy_next::db::ingest::hash_key(&key), "not rotated a second time");
+}

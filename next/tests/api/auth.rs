@@ -353,7 +353,6 @@ async fn registration_is_rate_limited() {
     assert_eq!(app.post("/api/common/register", wrong).await.status, StatusCode::TOO_MANY_REQUESTS);
 }
 
-/// The web app's `index.html`: `next/web/` once Task 7 copies it there, the old one until then.
 /// The new web app's page (`next/web/index.html`); the old tree is never read.
 fn index_html() -> String {
     std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("web/index.html")).unwrap()

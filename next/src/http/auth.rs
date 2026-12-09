@@ -262,7 +262,9 @@ pub async fn verify_password_async(hash: String, password: String) -> Result<(),
 
 /// A real Argon2 hash of a random password, checked when the username doesn't exist so that a
 /// wrong name takes as long as a wrong password and the timing doesn't say which names are real.
-fn dummy_hash() -> &'static str {
+/// Made once, on a blocking thread: `serve` warms it at startup, and the login that needs it first
+/// makes it inside its own blocking task, never on the async worker.
+pub fn dummy_hash() -> &'static str {
     static H: OnceLock<String> = OnceLock::new();
     H.get_or_init(|| hash_password(&nanoid::nanoid!(32)).unwrap_or_default())
 }
@@ -317,7 +319,8 @@ pub async fn login(State(state): State<AppState>, headers: HeaderMap, Json(paylo
         return Err(too_many());
     }
     let Some(user) = users::by_name(&state.db, &payload.user_name).await? else {
-        let _ = verify_password_async(dummy_hash().to_string(), payload.user_password).await;
+        let password = payload.user_password;
+        let _ = tokio::task::spawn_blocking(move || verify_password(dummy_hash(), &password)).await;
         limiter.hit(&name_key);
         return Err(invalid_login());
     };

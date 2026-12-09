@@ -60,6 +60,8 @@ async fn serve() -> anyhow::Result<()> {
     let pool = db::connect_and_migrate(&config.database_url).await.context("opening the database")?;
     info!("Database connected and migrated");
     db::check_process_offset(db::process_offset_minutes(&pool).await?, config.utc_offset_minutes)?;
+    // The unknown-user Argon2 hash, made now rather than by the first wrong name.
+    tokio::task::spawn_blocking(http::auth::dummy_hash).await?;
     let app = http::build_router(AppState::new(pool.clone(), &config));
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", config.port)).await.with_context(|| format!("could not bind port {}", config.port))?;
     info!("Serving API and web app (from {}) on port {}", config.static_dir.display(), config.port);

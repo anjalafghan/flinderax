@@ -32,12 +32,12 @@ use tracing::{Level, error, warn};
 use crate::state::AppState;
 use error::{AppError, not_found};
 
-/// Logs each request by method and route TEMPLATE, never the real path or query: paths will carry
+/// Logs each request by method and route TEMPLATE, never the real path or query: paths carry
 /// tokens and signatures, and the host keeps the logs. It is a route layer, so it only sees matched
-/// routes (every one has a `MatchedPath`); static files and SPA pages come from the fallback and are
-/// not logged, on purpose.
+/// routes, each with its `MatchedPath`; static files and SPA pages come from the fallback and are not
+/// logged, on purpose.
 fn request_span(req: &Request<axum::body::Body>) -> tracing::Span {
-    let route = req.extensions().get::<MatchedPath>().map_or("", |m| m.as_str());
+    let route = req.extensions().get::<MatchedPath>().map(MatchedPath::as_str);
     tracing::info_span!("request", method = %req.method(), route)
 }
 
