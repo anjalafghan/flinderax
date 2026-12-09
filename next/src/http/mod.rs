@@ -1,12 +1,17 @@
 //! The router: the API, `/healthz`, a JSON 404 for unknown API paths, and the built web app.
 
+pub mod auth;
 pub mod error;
+pub mod headers;
+pub mod idempotency;
+pub mod ratelimit;
 
 use std::path::Path;
 
 use axum::{
     Router,
     extract::{MatchedPath, State},
+    middleware,
     http::{Request, StatusCode, Uri},
     response::{Html, IntoResponse, Response},
     routing::{any, get},
@@ -57,19 +62,35 @@ fn spa_fallback(index: &Path) -> impl Fn(Uri) -> std::future::Ready<Response> + 
 }
 
 pub fn build_router(state: AppState) -> Router {
+    build_router_with(state, Router::new())
+}
+
+/// The API routes. Signed-in groups go through `auth::protected`:
+/// `.merge(Router::new().nest("/api/dates", auth::protected(state, jar::routes(state))))`.
+fn api(state: &AppState) -> Router {
+    Router::new().merge(auth::routes(state))
+}
+
+/// `build_router` with `extra` routes beside the API (tests mount probe routes this way), under the
+/// same layers and headers.
+pub fn build_router_with(state: AppState, extra: Router) -> Router {
     let dir = state.static_dir.clone();
     let index = dir.join("index.html");
     Router::new()
         .route("/healthz", get(healthz))
         // Unknown API paths must 404 as JSON instead of falling through to the SPA's index.html.
         .route("/api/{*rest}", any(api_not_found))
+        .with_state(state.clone())
+        .merge(api(&state))
+        .merge(extra)
         // A route layer runs after routing, so the span can name the matched template.
         .route_layer(
             TraceLayer::new_for_http()
                 .make_span_with(request_span as fn(&Request<axum::body::Body>) -> tracing::Span)
                 .on_response(DefaultOnResponse::new().level(Level::INFO)),
         )
-        .with_state(state)
+        // Static files come from the fallback. It must be set before the layers below:
+        // `Router::layer` only wraps what exists when it is called.
         // `<file>.br` / `<file>.gz` are served when present, so those aren't compressed on the fly.
         .fallback_service(
             ServeDir::new(&dir)
@@ -77,6 +98,7 @@ pub fn build_router(state: AppState) -> Router {
                 .precompressed_gzip()
                 .fallback(axum::handler::HandlerWithoutStateExt::into_service(spa_fallback(&index))),
         )
+        .layer(middleware::from_fn(headers::security_headers))
         // Level 4, not brotli's 11: dynamic JSON is compressed on every request on a shared CPU.
         .layer(CompressionLayer::new().quality(CompressionLevel::Precise(4)))
         // A stuck handler answers 504 instead of holding a connection (and a pool slot) forever.

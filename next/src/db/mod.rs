@@ -4,6 +4,8 @@ use std::{str::FromStr, time::Duration};
 
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePool, SqlitePoolOptions, SqliteSynchronous};
 
+pub mod users;
+
 /// WAL so reads never wait on the writer; `foreign_keys` ON, which the schema's `ON DELETE
 /// CASCADE`s rely on.
 pub fn sqlite_options(database_url: &str) -> Result<SqliteConnectOptions, sqlx::Error> {

@@ -7,7 +7,7 @@ use axum::{
     body::{Body, to_bytes},
     http::{HeaderMap, Method, Request, StatusCode},
 };
-use joy_next::{http::build_router, state::AppState};
+use joy_next::{http::build_router_with, state::AppState};
 use serde_json::Value;
 use sqlx::{
     SqlitePool,
@@ -45,10 +45,36 @@ pub async fn db() -> SqlitePool {
 
 /// A new app over a database of its own.
 pub async fn app() -> TestApp {
-    let db = db().await;
-    TestApp { app: build_router(AppState::for_tests(db.clone())), db }
+    app_with(|s| s, |_| Router::new()).await
 }
 
+/// A new app whose state `tweak` adjusts, with `extra` routes (built over the final state) mounted
+/// in the API beside the real ones, under the same headers and layers.
+pub async fn app_with(tweak: impl FnOnce(AppState) -> AppState, extra: impl FnOnce(&AppState) -> Router) -> TestApp {
+    let db = db().await;
+    let state = tweak(AppState::for_tests(db.clone()));
+    let extra = extra(&state);
+    TestApp { app: build_router_with(state, extra), db }
+}
+
+/// The sign-up code `AppState::for_tests` expects.
+pub const SIGNUP_CODE: &str = "test-signup-code";
+pub const PASSWORD: &str = "correct horse battery";
+
+/// A signed-in person: the cookie header value and the same token for `Authorization: Bearer`.
+pub struct Session {
+    pub user_id: String,
+    pub token: String,
+    pub cookie: String,
+}
+
+impl Session {
+    pub fn bearer(&self) -> String {
+        format!("Bearer {}", self.token)
+    }
+}
+
+#[derive(Clone)]
 pub struct TestApp {
     pub app: Router,
     pub db: SqlitePool,
@@ -64,9 +90,13 @@ pub struct Res {
 }
 
 impl TestApp {
-    /// Send a request with these extra headers. Every call gets a fixed client address.
+    /// Send a request with these extra headers. Every call gets a fixed client address unless
+    /// `headers` names one (`fly-client-ip`).
     pub async fn call(&self, method: Method, path: &str, headers: &[(&str, &str)], body: Option<Value>) -> Res {
-        let mut req = Request::builder().method(method).uri(path).header("fly-client-ip", "10.99.0.1");
+        let mut req = Request::builder().method(method).uri(path);
+        if !headers.iter().any(|(k, _)| k.eq_ignore_ascii_case("fly-client-ip")) {
+            req = req.header("fly-client-ip", "10.99.0.1");
+        }
         for (k, v) in headers {
             req = req.header(*k, *v);
         }
@@ -88,6 +118,24 @@ impl TestApp {
 
     pub async fn post(&self, path: &str, body: Value) -> Res {
         self.call(Method::POST, path, &[], Some(body)).await
+    }
+
+    pub async fn register(&self, name: &str, password: &str) -> Res {
+        self.post("/api/common/register", serde_json::json!({"user_name": name, "user_password": password, "signup_code": SIGNUP_CODE})).await
+    }
+
+    pub async fn login(&self, name: &str, password: &str) -> Res {
+        self.post("/api/common/login", serde_json::json!({"user_name": name, "user_password": password})).await
+    }
+
+    /// Registers `name` and signs in.
+    pub async fn sign_up(&self, name: &str) -> Session {
+        assert_eq!(self.register(name, PASSWORD).await.status, StatusCode::OK, "register {name}");
+        let res = self.login(name, PASSWORD).await;
+        assert_eq!(res.status, StatusCode::OK, "login {name}: {}", res.text);
+        let token = res.json["access_token"].as_str().unwrap().to_string();
+        let user_id = sqlx::query_scalar("SELECT user_id FROM users WHERE user_name = ?").bind(name).fetch_one(&self.db).await.unwrap();
+        Session { user_id, cookie: format!("joy_session={token}"), token }
     }
 
     pub async fn exec(&self, sql: &str) {

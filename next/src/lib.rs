@@ -5,3 +5,6 @@ pub mod db;
 pub mod http;
 pub mod state;
 pub mod time;
+
+#[cfg(test)]
+pub(crate) mod test_support;

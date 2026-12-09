@@ -1,4 +1,4 @@
-//! Settings from the environment, under the old app's names. Later stages add the keys, photo
+//! Settings from the environment, under the old app's names. Later stages add the link key, photo
 //! folder and the Jar's settings here.
 
 use std::path::PathBuf;
@@ -12,6 +12,18 @@ pub struct Config {
     /// Minutes local time is ahead of UTC (`JOY_UTC_OFFSET_MINUTES`; the older
     /// `FLINDERAX_UTC_OFFSET_MINUTES` still works). Default +330, IST.
     pub utc_offset_minutes: i64,
+    /// `PASETO_KEY`: standard base64 of exactly 32 bytes, read as the old app reads it, so sessions
+    /// it issued keep working.
+    pub paseto_key: [u8; 32],
+    /// `SIGNUP_CODE`: the code a new account needs. Unset or blank closes sign-ups.
+    pub signup_code: String,
+}
+
+/// `PASETO_KEY` as the old app decodes it: standard base64, 32 bytes.
+pub fn parse_paseto_key(text: &str) -> anyhow::Result<[u8; 32]> {
+    use base64::Engine;
+    let bytes = base64::engine::general_purpose::STANDARD.decode(text).map_err(|e| anyhow::anyhow!("Failed to decode PASETO_KEY: {e}"))?;
+    <[u8; 32]>::try_from(bytes.as_slice()).map_err(|_| anyhow::anyhow!("PASETO_KEY must decode to exactly 32 bytes"))
 }
 
 impl Config {
@@ -30,7 +42,10 @@ impl Config {
             .iter()
             .find_map(|k| get(k).and_then(|v| v.parse().ok()))
             .unwrap_or(330);
+        let paseto_key = parse_paseto_key(&get("PASETO_KEY").ok_or_else(|| anyhow::anyhow!("PASETO_KEY missing"))?)?;
         Ok(Config {
+            paseto_key,
+            signup_code: get("SIGNUP_CODE").unwrap_or_default(),
             database_url,
             port,
             static_dir: get("STATIC_DIR").unwrap_or_else(|| "web/dist".into()).into(),
@@ -47,19 +62,31 @@ mod tests {
         move |k| pairs.iter().find(|(name, _)| *name == k).map(|(_, v)| v.to_string())
     }
 
+    /// base64 of bytes 0..32.
+    const KEY: &str = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=";
+
     #[test]
     fn defaults_and_old_names() {
-        let c = Config::from_lookup(lookup(&[("DATABASE_URL", "sqlite://x.db")])).unwrap();
+        let c = Config::from_lookup(lookup(&[("DATABASE_URL", "sqlite://x.db"), ("PASETO_KEY", KEY)])).unwrap();
         assert_eq!((c.port, c.utc_offset_minutes, c.static_dir.to_str().unwrap()), (3000, 330, "web/dist"));
-        let c = Config::from_lookup(lookup(&[("DATABASE_URL", "d"), ("FLINDERAX_UTC_OFFSET_MINUTES", "60"), ("PORT", "3300")])).unwrap();
-        assert_eq!((c.port, c.utc_offset_minutes), (3300, 60));
-        let c = Config::from_lookup(lookup(&[("DATABASE_URL", "d"), ("JOY_UTC_OFFSET_MINUTES", "0"), ("FLINDERAX_UTC_OFFSET_MINUTES", "60")])).unwrap();
+        assert_eq!((c.paseto_key, c.signup_code.as_str()), (core::array::from_fn(|i| i as u8), ""));
+        let c = Config::from_lookup(lookup(&[("DATABASE_URL", "d"), ("PASETO_KEY", KEY), ("FLINDERAX_UTC_OFFSET_MINUTES", "60"), ("PORT", "3300"), ("SIGNUP_CODE", "x")])).unwrap();
+        assert_eq!((c.port, c.utc_offset_minutes, c.signup_code.as_str()), (3300, 60, "x"));
+        let c = Config::from_lookup(lookup(&[("DATABASE_URL", "d"), ("PASETO_KEY", KEY), ("JOY_UTC_OFFSET_MINUTES", "0"), ("FLINDERAX_UTC_OFFSET_MINUTES", "60")])).unwrap();
         assert_eq!(c.utc_offset_minutes, 0, "the new name wins");
     }
 
     #[test]
     fn missing_database_or_bad_port_is_an_error() {
-        assert!(Config::from_lookup(lookup(&[])).is_err());
-        assert!(Config::from_lookup(lookup(&[("DATABASE_URL", "d"), ("PORT", "web")])).is_err());
+        assert!(Config::from_lookup(lookup(&[("PASETO_KEY", KEY)])).is_err());
+        assert!(Config::from_lookup(lookup(&[("DATABASE_URL", "d"), ("PASETO_KEY", KEY), ("PORT", "web")])).is_err());
+    }
+
+    #[test]
+    fn the_login_key_is_required_and_must_be_32_bytes_of_base64() {
+        assert!(Config::from_lookup(lookup(&[("DATABASE_URL", "d")])).is_err());
+        assert!(parse_paseto_key("not base64!").is_err());
+        assert!(parse_paseto_key("AAEC").is_err(), "3 bytes");
+        assert!(parse_paseto_key(KEY).is_ok());
     }
 }
