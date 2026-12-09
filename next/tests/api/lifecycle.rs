@@ -62,6 +62,8 @@ async fn export_has_every_kept_table_and_no_secrets() {
     t.exec(&format!("INSERT INTO joy_history (id, couple_id, activity_id, outcome, share_token) VALUES (9002, '{couple}', 9001, 'did_it', 'envelope-secret-token')")).await;
     t.exec("INSERT INTO joy_memories (history_id, who, line) VALUES (9002, 0, 'the rain')").await;
     t.exec(&format!("INSERT INTO joy_checkins (couple_id, who, day, energy) VALUES ('{couple}', 0, '2026-12-01', 'low')")).await;
+    // The partner's private answer for the same day, with a vibe nobody else has.
+    t.exec(&format!("INSERT INTO joy_checkins (couple_id, who, day, energy, budget, vibe) VALUES ('{couple}', 1, '2026-12-01', 'high', 4242424, 'partner-only-vibe')")).await;
     t.exec(&format!("INSERT INTO joy_settlements (couple_id, payer, amount_paise, on_day) VALUES ('{couple}', 1, 500, '2026-12-01')")).await;
 
     let r = get_as(&t, "/api/export", &a).await;
@@ -85,7 +87,14 @@ async fn export_has_every_kept_table_and_no_secrets() {
         assert!(data["dates"][k].is_array(), "missing dates.{k}");
     }
     assert_eq!(data["dates"]["memories"][0]["line"], "the rain");
+    // Only your own check-in: "meet in the middle" never reveals the partner's answers.
+    assert_eq!(data["dates"]["checkins"].as_array().unwrap().len(), 1);
+    assert_eq!(data["dates"]["checkins"][0]["who"], 0);
     assert_eq!(data["dates"]["checkins"][0]["energy"], "low");
+    assert!(!r.text.contains("partner-only-vibe") && !r.text.contains("4242424"), "a's export shows b's check-in");
+    let theirs = get_as(&t, "/api/export", &b).await;
+    assert_eq!(theirs.json["data"]["dates"]["checkins"].as_array().unwrap().len(), 1);
+    assert_eq!(theirs.json["data"]["dates"]["checkins"][0]["vibe"], "partner-only-vibe");
     assert_eq!(data["dates"]["settlements"][0]["amount_paise"], 500);
     assert!(data["dates"]["slips"].as_array().unwrap().iter().any(|s| s["title"] == "Kite flying"));
 
@@ -111,7 +120,14 @@ async fn a_surprise_sealed_for_you_stays_out_of_your_export() {
     t.exec(&format!("INSERT INTO joy_peeks (couple_id, activity_id, who) VALUES ('{couple}', 9101, 1)")).await;
     t.exec(&format!("INSERT INTO joy_draws (couple_id, activity_id, who, probability, pool_size) VALUES ('{couple}', 9101, 1, 0.5, 2)")).await;
 
+    // A surprise b planned and then cancelled: the app gives the slip back, so it is exported.
+    t.exec(&format!("INSERT INTO joy_activities (id, couple_id, title, setting, duration) VALUES (9103, '{couple}', 'Called off picnic', 'outdoor', 'short')")).await;
+    t.exec(&format!("INSERT INTO joy_history (id, couple_id, activity_id, outcome, surprise, revealed, drawn_by) VALUES (9104, '{couple}', 9103, 'cancelled', 1, 0, 1)")).await;
+
     let mine = get_as(&t, "/api/export", &a).await;
+    let dates = &mine.json["data"]["dates"];
+    assert!(dates["slips"].as_array().unwrap().iter().any(|s| s["id"] == 9103), "a cancelled surprise's slip is given back");
+    assert!(dates["dates"].as_array().unwrap().iter().any(|d| d["id"] == 9104), "a cancelled surprise's date is exported");
     assert_eq!(mine.status, StatusCode::OK, "{}", mine.text);
     for hidden in ["Secret supper", "hidden line", "book the table", "sealed.jpg"] {
         assert!(!mine.text.contains(hidden), "a's export shows the sealed surprise: {hidden}");

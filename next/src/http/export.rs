@@ -74,9 +74,11 @@ pub(crate) const USER_TABLES: &[(&str, &str)] = &[
 /// The couple's Jar tables, as seen by the partner in slot `who`: what is sealed for them is left
 /// out, and so is every row that points at it. Each query takes the couple id.
 fn dates_tables(who: usize) -> Vec<(&'static str, String)> {
-    // Dates still sealed for you, and the slips they carry.
-    let sealed = format!("SELECT id FROM joy_history WHERE surprise = 1 AND revealed = 0 AND COALESCE(drawn_by, -1) <> {who}");
-    let sealed_slips = format!("SELECT activity_id FROM joy_history WHERE surprise = 1 AND revealed = 0 AND COALESCE(drawn_by, -1) <> {who}");
+    // Dates still sealed for you, and the slips they carry: the app's own test (`jar::db::sealed_from`),
+    // so a cancelled surprise, which the app gives back, is exported as the app shows it.
+    let sealed_where = format!("surprise = 1 AND revealed = 0 AND outcome = 'did_it' AND COALESCE(drawn_by, -1) <> {who}");
+    let sealed = format!("SELECT id FROM joy_history WHERE {sealed_where}");
+    let sealed_slips = format!("SELECT activity_id FROM joy_history WHERE {sealed_where}");
     // Which payments paid for which date: only your own (your partner's bank data is theirs).
     let me = if who == 0 { "c.user_0" } else { "c.user_1" };
     vec![
@@ -93,7 +95,8 @@ fn dates_tables(who: usize) -> Vec<(&'static str, String)> {
                   WHERE h.couple_id = ? AND l.history_id NOT IN ({sealed})"
             ),
         ),
-        ("checkins", "SELECT * FROM joy_checkins WHERE couple_id = ?".into()),
+        // "Meet in the middle" never reveals one partner's answers: only your own check-ins.
+        ("checkins", format!("SELECT * FROM joy_checkins WHERE couple_id = ? AND who = {who}")),
         ("month_budget", "SELECT * FROM joy_month_budget WHERE couple_id = ?".into()),
         ("settings", "SELECT * FROM joy_settings WHERE couple_id = ?".into()),
         // The old export sent pairs, put-backs and draws of every slip; a sealed one's are left out
