@@ -30,6 +30,7 @@ async fn couple(t: &TestApp, a: &str, b: &str) -> (Session, Session, String) {
 async fn seed_ledger(t: &TestApp, id: &str) {
     for sql in [
         format!("INSERT INTO accounts (account_id, user_id, name, kind) VALUES ('acc-{id}', '{id}', 'Salary', 'bank')"),
+        format!("INSERT INTO balance_moves (move_id, account_id, at, amount_paise) VALUES ('mv-{id}', 'acc-{id}', '2026-11-01T10:00:00Z', -500)"),
         format!("INSERT INTO balance_snapshots (snapshot_id, user_id, account_id, as_of, balance_paise, source) VALUES ('snap-{id}', '{id}', 'acc-{id}', '2026-11-01', 100, 'typed')"),
         format!("INSERT INTO cards (card_id, user_id, card_name, card_bank, card_primary_color, card_secondary_color) VALUES ('card-{id}', '{id}', 'Everyday', 'ACME', 1, 2)"),
         format!("INSERT INTO transactions (txn_id, user_id, occurred_on, direction, amount_paise, merchant, source, raw_text, dedupe_key) VALUES ('t-{id}', '{id}', '2026-11-01', 'debit', 25000, 'ASHA STORES', 'sms', 'Rs 250 spent at ASHA STORES', 'k-{id}')"),
@@ -70,7 +71,7 @@ async fn export_has_every_kept_table_and_no_secrets() {
     assert!(r.headers["content-disposition"].to_str().unwrap().starts_with("attachment; filename=\"joy-"));
     let data = &r.json["data"];
     for k in [
-        "accounts", "balance_snapshots", "balance_history", "cards", "statement_imports", "statement_profiles", "transactions",
+        "accounts", "balance_snapshots", "balance_history", "balance_moves", "cards", "statement_imports", "statement_profiles", "transactions",
         "merchant_rules", "unrecognized_alerts", "audit_log",
     ] {
         assert!(!data[k].as_array().unwrap_or_else(|| panic!("missing {k}")).is_empty(), "{k} is empty");
@@ -166,7 +167,7 @@ const DENIED: &[(&str, &str)] = &[
     ("api_tokens", "credentials: exporting them would keep a remote connector authorized"),
     ("ingest_keys", "a hash of the SMS forwarder's key"),
     ("push_subscriptions", "device endpoints and keys, dropped on every copy"),
-    ("idempotency_keys", "replay records of recent requests, kept minutes"),
+    ("idempotency_keys", "replay records of recent requests: kept 7 days, pruned by the daily housekeeping from cutover (next/CUTOVER.md)"),
     ("server_errors", "per-route 5xx counts, nobody's data"),
     ("couples", "membership only; the export is already scoped by it"),
     ("couple_invites", "hashes of join codes"),

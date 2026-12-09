@@ -1,5 +1,6 @@
 //! The router: the API, `/healthz`, a JSON 404 for unknown API paths, and the built web app.
 
+pub mod accounts;
 pub mod auth;
 pub mod error;
 pub mod export;
@@ -93,7 +94,7 @@ pub fn build_router(state: AppState) -> Router {
 
 /// The API routes. Signed-in groups go through `auth::protected` (see `jar::routes`).
 fn api(state: &AppState) -> Router {
-    Router::new().merge(auth::routes(state)).merge(jar::routes(state)).merge(ingest::routes(state)).merge(export::routes(state))
+    Router::new().merge(auth::routes(state)).merge(jar::routes(state)).merge(ingest::routes(state)).merge(export::routes(state)).merge(accounts::routes(state))
 }
 
 /// `build_router` with `extra` routes beside the API (tests mount probe routes this way), under the

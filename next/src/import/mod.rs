@@ -23,7 +23,7 @@ use sqlx::{
 };
 
 use archive::{Val, quote_ident, typed_select};
-use tables::{Conv, Fate, KEPT, REPLACED, TableMap};
+use tables::{Conv, Fate, KEPT, NEW_EMPTY, REPLACED, TableMap};
 
 /// What an import did: per kept table, the old and new row counts; per archived table, its rows.
 #[derive(Debug, Default)]
@@ -205,7 +205,9 @@ async fn check_new_columns(conn: &mut SqliteConnection) -> anyhow::Result<()> {
     let mut unfilled = Vec::new();
     for t in sqlx::query_scalar::<_, String>(USER_TABLES).fetch_all(&mut *conn).await? {
         let Some(m) = KEPT.iter().find(|m| m.new == t) else {
-            unfilled.push(format!("table {t}"));
+            if !NEW_EMPTY.iter().any(|(n, _)| *n == t) {
+                unfilled.push(format!("table {t}"));
+            }
             continue;
         };
         for c in archive::columns(conn, &t).await? {
@@ -242,6 +244,9 @@ async fn copy_tables(conn: &mut SqliteConnection, old: &mut SqliteConnection, ol
     }
     for (_, sql) in &triggers {
         sqlx::query(sqlx::AssertSqlSafe(sql.clone())).execute(&mut *conn).await?;
+    }
+    for (t, why) in NEW_EMPTY {
+        report.notes.push(format!("{t} starts empty ({why})"));
     }
     carry_sequences(conn, old, report).await?;
     freshness_note(conn, old, report).await?;

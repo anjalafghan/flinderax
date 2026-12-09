@@ -105,6 +105,8 @@ pub const KEPT: &[TableMap] = &[
             col("purpose", "purpose", Conv::Copy, false, true),
             col(ACCOUNT_BALANCE_AS_OF, "balance_as_of", Conv::OldTs, true, false),
             col(ACCOUNT_BALANCE_SOURCE, "balance_source", Conv::Copy, true, false),
+            // The old balance is the real figure the new one starts from: no moves come over.
+            col("balance_paise", "base_paise", Conv::Copy, true, false),
         ],
         dropped: &[
             ("updated_at", "replaced by balance_as_of: the latest balance snapshot's created_at, or updated_at when there is none"),
@@ -302,6 +304,12 @@ pub const KEPT: &[TableMap] = &[
 /// authoritative: the import deletes the target's rows and copies the old ones, and a target that
 /// holds only these rows still counts as empty.
 pub const REPLACED: &[&str] = &["joy_seed_activities"];
+
+/// Tables new in this app that start empty on import, each with why nothing fills them.
+pub const NEW_EMPTY: &[(&str, &str)] = &[(
+    "balance_moves",
+    "amount-only moves since each account's real figure; the old app folded its moves into the balance, which becomes the base",
+)];
 
 /// Removed features: their rows go to `removed-<day>.json` and nowhere else.
 pub const REMOVED: &[&str] = &[

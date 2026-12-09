@@ -38,11 +38,12 @@ async fn hook_key(t: &TestApp, s: &Session) -> String {
 async fn account(t: &TestApp, s: &Session, balance: i64, as_of: Option<(&str, &str)>) -> String {
     let id = format!("acct{}", COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
     sqlx::query(
-        "INSERT INTO accounts (account_id, user_id, name, kind, balance_paise, last_4_digits, balance_as_of, balance_source)
-         VALUES (?, ?, 'HDFC', 'bank', ?, '1234', ?, ?)",
+        "INSERT INTO accounts (account_id, user_id, name, kind, balance_paise, base_paise, last_4_digits, balance_as_of, balance_source)
+         VALUES (?, ?, 'HDFC', 'bank', ?, ?, '1234', ?, ?)",
     )
     .bind(&id)
     .bind(&s.user_id)
+    .bind(balance)
     .bind(balance)
     .bind(as_of.map(|a| a.0))
     .bind(as_of.map(|a| a.1))
@@ -159,17 +160,16 @@ async fn amount_only_text_moves_estimate() {
     let r = post_as(&t, &s, "/api/ingest/parse", json!({ "text": amount_only_text(today(), "500.00", "RAJU STORE", "430512345601") })).await;
     assert_eq!(r.json["status"], "created", "{}", r.text);
     assert_eq!(r.json["balance_updated"]["balance_paise"], 950_000, "{}", r.text);
-    assert_eq!(balance(&t, &id).await, (950_000, Some(typed_at), Some("estimate".into())), "moved, and still only as fresh as the typed balance");
+    assert_eq!(balance(&t, &id).await, (950_000, Some(typed_at), Some("typed".into())), "moved; the real figure is still the typed one");
+    assert_eq!(shown(&t, &s, &id).await["moves_since"], 1);
 
-    // An account that never had a balance gets the receipt time, as an estimate.
+    // An account that never had a real figure moves too, and still has none.
     let s2 = person(&t).await;
     let fresh = account(&t, &s2, 0, None).await;
-    let before = now_z();
     let r = post_as(&t, &s2, "/api/ingest/parse", json!({ "text": amount_only_text(today(), "100.00", "RAJU STORE", "430512345602") })).await;
     assert_eq!(r.json["status"], "created", "{}", r.text);
-    let (paise, as_of, source) = balance(&t, &fresh).await;
-    assert_eq!((paise, source.as_deref()), (-10_000, Some("estimate")));
-    assert!(as_of.unwrap() >= before);
+    assert_eq!(balance(&t, &fresh).await, (-10_000, None, None));
+    assert_eq!(shown(&t, &s2, &fresh).await["moves_since"], 1);
 }
 
 #[tokio::test]
@@ -257,7 +257,7 @@ async fn statement_import_adds_rows_and_balance() {
     assert_eq!(rows[0].0, "2026-11-01");
     assert!(rows[0].1.starts_with("stmt:2026-11-01:debit:25000:"), "{}", rows[0].1);
     // Again: all duplicates, and a balance typed later than the statement is kept.
-    sqlx::query("UPDATE accounts SET balance_paise = 5, balance_as_of = ?, balance_source = 'typed' WHERE account_id = ?").bind(now_z()).bind(&id).execute(&t.db).await.unwrap();
+    sqlx::query("UPDATE accounts SET balance_paise = 5, base_paise = 5, balance_as_of = ?, balance_source = 'typed' WHERE account_id = ?").bind(now_z()).bind(&id).execute(&t.db).await.unwrap();
     let again = post_as(&t, &s, "/api/ingest/statement", json!({ "csv": csv, "account_id": id })).await;
     assert_eq!((again.json["added"].as_i64(), again.json["duplicates"].as_i64()), (Some(0), Some(2)), "{}", again.text);
     assert_eq!(again.json["balance_kept"]["balance_paise"], 5, "{}", again.text);
@@ -401,15 +401,17 @@ async fn a_failure_after_the_insert_leaves_nothing_and_a_retry_succeeds() {
     assert_eq!(balance(&t, &id).await.0, 4_000_050);
 
     // An amount-only text whose balance move fails.
-    t.exec("CREATE TRIGGER fail_move BEFORE UPDATE OF balance_paise ON accounts BEGIN SELECT RAISE(ABORT, 'forced'); END").await;
-    let text = amount_only_text(today(), "500.00", "RAJU STORE", "430512345640");
-    let r = post_as(&t, &s, "/api/ingest/parse", json!({ "text": text })).await;
+    let s2 = person(&t).await;
+    let id2 = account(&t, &s2, 1_000, None).await;
+    t.exec("CREATE TRIGGER fail_move BEFORE INSERT ON balance_moves BEGIN SELECT RAISE(ABORT, 'forced'); END").await;
+    let text = amount_only_text(today(), "5.00", "RAJU STORE", "430512345640");
+    let r = post_as(&t, &s2, "/api/ingest/parse", json!({ "text": text })).await;
     assert_eq!(r.status, StatusCode::INTERNAL_SERVER_ERROR, "{}", r.text);
-    assert_eq!(txn_count(&t, &s).await, 1);
+    assert_eq!((txn_count(&t, &s2).await, balance(&t, &id2).await.0), (0, 1_000));
     t.exec("DROP TRIGGER fail_move").await;
-    let r = post_as(&t, &s, "/api/ingest/parse", json!({ "text": text })).await;
+    let r = post_as(&t, &s2, "/api/ingest/parse", json!({ "text": text })).await;
     assert_eq!(r.json["status"], "created", "{}", r.text);
-    assert_eq!(balance(&t, &id).await.0, 4_000_050 - 50_000);
+    assert_eq!(balance(&t, &id2).await.0, 1_000 - 500);
 }
 
 #[tokio::test]
@@ -444,4 +446,75 @@ async fn a_statement_that_fails_at_the_end_adds_nothing() {
     t.exec("DROP TRIGGER fail_import").await;
     let r = post_as(&t, &s, "/api/ingest/statement", json!({ "csv": csv, "account_id": id })).await;
     assert_eq!(r.json["added"], 2, "{}", r.text);
+}
+
+// ---------- freshness: the real figure and the moves since it (R17) ----------
+
+/// The account as `GET /api/accounts` shows it.
+async fn shown(t: &TestApp, s: &Session, id: &str) -> Value {
+    let r = get_as(t, s, "/api/accounts").await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    r.json.as_array().unwrap().iter().find(|a| a["account_id"] == id).cloned().unwrap_or_else(|| panic!("{id} not in {}", r.text))
+}
+
+fn instant(day: Date, hm: &str) -> String {
+    joy_next::time::to_rfc3339(joy_next::time::local_instant(day, hm, 330).unwrap())
+}
+
+#[tokio::test]
+async fn a_late_bank_figure_printed_earlier_than_a_move_keeps_the_move() {
+    let t = app().await;
+    let s = person(&t).await;
+    let id = account(&t, &s, 0, None).await;
+    let yesterday = today() - Duration::days(1);
+    // An amount-only text (yesterday, no time: the end of that day) on an account with no real figure.
+    let r = post_as(&t, &s, "/api/ingest/parse", json!({ "text": amount_only_text(yesterday, "500.00", "RAJU STORE", "430512345650") })).await;
+    assert_eq!(r.json["balance_updated"]["balance_paise"], -50_000, "{}", r.text);
+    assert_eq!(balance(&t, &id).await, (-50_000, None, None), "a move never dates the balance");
+    // Then the bank's figure printed earlier that day arrives: accepted, and the move after it still applies.
+    let r = post_as(&t, &s, "/api/ingest/parse", json!({ "text": timed_balance_text(yesterday, "08:00:00", "60,000.00") })).await;
+    assert_eq!(r.json["balance_updated"]["balance_paise"], 6_000_000 - 50_000, "{}", r.text);
+    assert_eq!(balance(&t, &id).await, (6_000_000 - 50_000, Some(instant(yesterday, "08:00")), Some("bank_text".into())));
+    let a = shown(&t, &s, &id).await;
+    assert_eq!((a["balance_paise"].as_i64(), a["balance_source"].as_str(), a["moves_since"].as_i64()), (Some(5_950_000), Some("bank_text"), Some(1)), "{a}");
+    assert_eq!(a["balance_as_of"], instant(yesterday, "08:00"));
+}
+
+#[tokio::test]
+async fn a_newer_bank_figure_supersedes_and_an_older_one_is_refused() {
+    let t = app().await;
+    let s = person(&t).await;
+    let id = account(&t, &s, 0, None).await;
+    let yesterday = today() - Duration::days(1);
+    post_as(&t, &s, "/api/ingest/parse", json!({ "text": timed_balance_text(yesterday, "08:00:00", "60,000.00") })).await;
+    let r = post_as(&t, &s, "/api/ingest/parse", json!({ "text": amount_only_text(yesterday, "500.00", "RAJU STORE", "430512345651") })).await;
+    assert_eq!(r.json["balance_updated"]["balance_paise"], 5_950_000, "{}", r.text);
+    assert_eq!(balance(&t, &id).await.1, Some(instant(yesterday, "08:00")), "the move leaves the real figure's time alone");
+    assert_eq!(shown(&t, &s, &id).await["moves_since"], 1);
+    // A later figure wins; the move before it is not added again.
+    let r = post_as(&t, &s, "/api/ingest/parse", json!({ "text": timed_balance_text(today(), "09:00:00", "70,000.00") })).await;
+    assert_eq!(r.json["balance_updated"]["balance_paise"], 7_000_000, "{}", r.text);
+    let a = shown(&t, &s, &id).await;
+    assert_eq!((a["balance_paise"].as_i64(), a["moves_since"].as_i64()), (Some(7_000_000), Some(0)), "{a}");
+    // A late figure older than it is refused.
+    let r = post_as(&t, &s, "/api/ingest/parse", json!({ "text": timed_balance_text(yesterday, "10:00:00", "1,000.00") })).await;
+    assert_eq!(r.json["status"], "created", "{}", r.text);
+    assert!(r.json["balance_updated"].is_null(), "{}", r.text);
+    assert_eq!(balance(&t, &id).await, (7_000_000, Some(instant(today(), "09:00")), Some("bank_text".into())));
+}
+
+#[tokio::test]
+async fn accounts_are_listed_with_their_freshness_and_only_your_own() {
+    let t = app().await;
+    let (s, other) = (person(&t).await, person(&t).await);
+    let typed_at = now_z();
+    let id = account(&t, &s, 1_000, Some((&typed_at, "typed"))).await;
+    let theirs = account(&t, &other, 5, None).await;
+    let r = get_as(&t, &s, "/api/accounts").await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    let list = r.json.as_array().unwrap();
+    assert!(list.iter().all(|a| a["account_id"] != theirs.as_str()), "{}", r.text);
+    let a = shown(&t, &s, &id).await;
+    assert_eq!((a["balance_paise"].as_i64(), a["balance_as_of"].as_str(), a["balance_source"].as_str(), a["moves_since"].as_i64()), (Some(1_000), Some(typed_at.as_str()), Some("typed"), Some(0)));
+    assert_eq!(t.get("/api/accounts").await.status, StatusCode::UNAUTHORIZED);
 }

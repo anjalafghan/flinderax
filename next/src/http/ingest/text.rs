@@ -236,28 +236,28 @@ async fn ingest_in(db: &mut SqliteConnection, user_id: &str, text: &str, source:
         store::set_rrn(&mut *db, user_id, &txn_id, &rrn).await?;
     }
 
-    // When the text speaks for: its own time, else when it came. Balances older than it give way.
+    // When the text speaks for: its own time, else when it came.
     let at = received.text_instant(on, alert.time.as_deref());
     let signed = match alert.direction {
         Direction::Credit => alert.amount_paise,
         Direction::Debit => -alert.amount_paise,
     };
+    let updated = |(account_name, balance_paise): (String, i64)| BalanceUpdated { account_name, balance_paise };
     let mut balance_updated = None;
-    // Without "Avl Bal" the account still moves by the amount, as an estimate.
+    // Without "Avl Bal" the account moves by the amount, on top of its real figure.
     if let (Some(acct), None, false) = (&account_id, alert.balance_paise, stale) {
-        balance_updated = ledger::shift_estimate(&mut *db, acct, signed, &at, &received_at)
-            .await?
-            .map(|(account_name, balance_paise)| BalanceUpdated { account_name, balance_paise });
+        balance_updated = ledger::add_move(&mut *db, acct, signed, &at, Some(&txn_id), received.at).await?.map(updated);
     }
     if let (Some(wallet), false) = (&cash_wallet, stale) {
-        ledger::shift_estimate(&mut *db, wallet, alert.amount_paise, &at, &received_at).await?;
+        ledger::add_move(&mut *db, wallet, alert.amount_paise, &at, Some(&txn_id), received.at).await?;
     }
-    // "Avl Bal" is the bank's own figure: it becomes the balance, unless a newer one exists.
+    // "Avl Bal" is the bank's own figure: the new real figure, unless a newer one is known. Moves
+    // dated after it still count on top.
     if let (Some(acct), Some(bal)) = (&account_id, alert.balance_paise) {
         // Kept even when an out-of-order alert is too old to change the account balance.
         ledger::record_snapshot(&mut *db, user_id, acct, &on_s, bal, "alert").await?;
-        if ledger::set_balance(&mut *db, acct, bal, &at, BalanceSource::BankText).await? {
-            balance_updated = Some(BalanceUpdated { account_name: ledger::account_name(&mut *db, acct).await?, balance_paise: bal });
+        if let Some(now) = ledger::set_balance(&mut *db, acct, bal, &at, BalanceSource::BankText).await? {
+            balance_updated = Some(updated(now));
         }
     }
 

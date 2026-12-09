@@ -22,9 +22,9 @@ async fn seeded() -> sqlx::SqlitePool {
         async move { sqlx::query(sql).execute(&db).await.unwrap() }
     };
     run("INSERT INTO users (user_id, user_name, user_password, user_role) VALUES ('u1', 'u1', 'x', 'user'), ('u2', 'u2', 'x', 'user')").await;
-    run("INSERT INTO accounts (account_id, user_id, name, kind, balance_paise, last_4_digits) VALUES ('a1', 'u1', 'HDFC', 'bank', 100, '1234')").await;
+    run("INSERT INTO accounts (account_id, user_id, name, kind, balance_paise, base_paise, last_4_digits) VALUES ('a1', 'u1', 'HDFC', 'bank', 100, 100, '1234')").await;
     // The old seed's `balance_set_on = '2030-01-01'`, as an instant that day (IST).
-    run("INSERT INTO accounts (account_id, user_id, name, kind, balance_paise, last_4_digits, balance_as_of, balance_source) VALUES ('a2', 'u1', 'Kotak', 'bank', 777, '5678', '2030-01-01T06:00:00Z', 'typed')").await;
+    run("INSERT INTO accounts (account_id, user_id, name, kind, balance_paise, base_paise, last_4_digits, balance_as_of, balance_source) VALUES ('a2', 'u1', 'Kotak', 'bank', 777, 777, '5678', '2030-01-01T06:00:00Z', 'typed')").await;
     run("INSERT INTO accounts (account_id, user_id, name, kind) VALUES ('other', 'u2', 'Not yours', 'bank')").await;
     run("INSERT INTO cards (card_id, user_id, card_name, card_bank, card_primary_color, card_secondary_color, last_4_digits) VALUES ('c1', 'u1', 'Visa', 'HDFC', 1, 2, '9999')").await;
     run("INSERT INTO merchant_rules (user_id, pattern, category) VALUES ('u1', 'asha stores', 'groceries')").await;

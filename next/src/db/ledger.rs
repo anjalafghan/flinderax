@@ -1,13 +1,18 @@
 //! The ledger's SQL: account balances and how fresh they are, the bank's balance snapshots, and the
 //! transaction rows the ingest reads and corrects.
 //!
-//! A balance is always written with when it was known (`balance_as_of`, an RFC 3339 UTC instant)
-//! and how (`balance_source`). Only a balance at least as new as the stored one replaces it; a
-//! balance the app moved by an amount (a text without "Avl Bal") is an `estimate` and keeps the
-//! time the balance was last really known.
+//! A balance is a *real figure* plus the moves since it (controller ruling R17). The real figure (the
+//! bank's "Avl Bal" in a text, a statement's closing balance, a typed balance) is the truth at its
+//! instant: `base_paise` at `balance_as_of` (RFC 3339 UTC), of kind `balance_source`. An amount-only
+//! move (a text without "Avl Bal", a hand entry, cash into the wallet) is a `balance_moves` row
+//! dated by the instant it speaks for. The balance shown, `balance_paise`, is always the real figure
+//! plus the moves dated after it (every move, while there is no real figure), so nothing is counted
+//! twice whatever order things arrive in. A newer real figure supersedes the stored one; an older one
+//! is refused; a move never touches `balance_as_of`.
 
 use serde::Serialize;
-use sqlx::SqliteExecutor;
+use sqlx::{SqliteConnection, SqliteExecutor};
+use time::{Date, OffsetDateTime};
 
 /// How an account's balance came to be known (`accounts.balance_source`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -18,8 +23,6 @@ pub enum BalanceSource {
     Statement,
     /// Typed in by the person.
     Typed,
-    /// Moved by the app by an amount, from the last known balance.
-    Estimate,
 }
 
 impl BalanceSource {
@@ -28,17 +31,38 @@ impl BalanceSource {
             BalanceSource::BankText => "bank_text",
             BalanceSource::Statement => "statement",
             BalanceSource::Typed => "typed",
-            BalanceSource::Estimate => "estimate",
         }
     }
 }
 
-/// Sets `account_id`'s balance as known at `as_of` (RFC 3339 UTC, `…Z`), unless the stored balance
-/// is newer. A balance from the same instant is replaced: the later arrival wins, as the old app's
-/// same-day rule did. Returns whether it wrote.
-pub async fn set_balance<'e>(db: impl SqliteExecutor<'e>, account_id: &str, paise: i64, as_of: &str, source: BalanceSource) -> sqlx::Result<bool> {
+/// The moves that count on top of an account's real figure: dated after it, or all of them while
+/// there is none. `m` is `balance_moves`, `a` the account.
+const COUNTED: &str = "m.account_id = a.account_id AND (a.balance_as_of IS NULL OR m.at > a.balance_as_of)";
+
+/// Sets `balance_paise` to the real figure plus the moves that count on top of it.
+async fn recompute(db: &mut SqliteConnection, account_id: &str) -> sqlx::Result<()> {
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "UPDATE accounts AS a SET balance_paise = a.base_paise + COALESCE((SELECT SUM(m.amount_paise) FROM balance_moves m WHERE {COUNTED}), 0)
+          WHERE a.account_id = ?"
+    )))
+    .bind(account_id)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// The account's name and balance.
+async fn name_and_balance(db: &mut SqliteConnection, account_id: &str) -> sqlx::Result<(String, i64)> {
+    sqlx::query_as("SELECT name, balance_paise FROM accounts WHERE account_id = ?").bind(account_id).fetch_one(db).await
+}
+
+/// A real figure for `account_id`: `paise` at `as_of` (RFC 3339 UTC, `…Z`), unless the stored real
+/// figure is newer. One from the same instant is replaced (the later arrival wins, as the old app's
+/// same-day rule did). The moves dated after it still count. Returns the account's name and new
+/// balance when it was taken.
+pub async fn set_balance(db: &mut SqliteConnection, account_id: &str, paise: i64, as_of: &str, source: BalanceSource) -> sqlx::Result<Option<(String, i64)>> {
     let done = sqlx::query(
-        "UPDATE accounts SET balance_paise = ?, balance_as_of = ?, balance_source = ?
+        "UPDATE accounts SET base_paise = ?, balance_as_of = ?, balance_source = ?
           WHERE account_id = ? AND (balance_as_of IS NULL OR balance_as_of <= ?)",
     )
     .bind(paise)
@@ -46,56 +70,76 @@ pub async fn set_balance<'e>(db: impl SqliteExecutor<'e>, account_id: &str, pais
     .bind(source.as_str())
     .bind(account_id)
     .bind(as_of)
-    .execute(db)
+    .execute(&mut *db)
     .await?;
-    Ok(done.rows_affected() == 1)
+    if done.rows_affected() == 0 {
+        return Ok(None);
+    }
+    recompute(&mut *db, account_id).await?;
+    Ok(Some(name_and_balance(db, account_id).await?))
 }
 
-/// Moves `account_id`'s balance by `signed` for money that moved at `moved_at`, unless the balance
-/// was known after that (then it already counts it). The balance becomes an estimate and keeps the
-/// time it was last known; one never known before is dated `received_at`. Returns the account's
-/// name and new balance when it moved.
-pub async fn shift_estimate<'e>(db: impl SqliteExecutor<'e>, account_id: &str, signed: i64, moved_at: &str, received_at: &str) -> sqlx::Result<Option<(String, i64)>> {
-    sqlx::query_as(
-        "UPDATE accounts SET balance_paise = balance_paise + ?, balance_source = 'estimate',
-                balance_as_of = COALESCE(balance_as_of, ?)
-          WHERE account_id = ? AND (balance_as_of IS NULL OR balance_as_of <= ?)
-          RETURNING name, balance_paise",
-    )
-    .bind(signed)
-    .bind(received_at)
-    .bind(account_id)
-    .bind(moved_at)
-    .fetch_optional(db)
+/// Moves `account_id` by `signed` for money that moved at `at` (made by `txn_id`). It counts when
+/// it is dated after the real figure (always, while there is none); one dated before is already in
+/// that figure and is kept only as a record. Returns the account's name and new balance when it counted.
+pub async fn add_move(db: &mut SqliteConnection, account_id: &str, signed: i64, at: &str, txn_id: Option<&str>, now: OffsetDateTime) -> sqlx::Result<Option<(String, i64)>> {
+    sqlx::query("INSERT INTO balance_moves (move_id, account_id, at, amount_paise, txn_id, created_at) VALUES (?, ?, ?, ?, ?, ?)")
+        .bind(nanoid::nanoid!())
+        .bind(account_id)
+        .bind(at)
+        .bind(signed)
+        .bind(txn_id)
+        .bind(crate::time::to_rfc3339(now))
+        .execute(&mut *db)
+        .await?;
+    let counts: bool = sqlx::query_scalar("SELECT balance_as_of IS NULL OR balance_as_of < ? FROM accounts WHERE account_id = ?")
+        .bind(at)
+        .bind(account_id)
+        .fetch_one(&mut *db)
+        .await?;
+    if !counts {
+        return Ok(None);
+    }
+    recompute(&mut *db, account_id).await?;
+    Ok(Some(name_and_balance(db, account_id).await?))
+}
+
+/// The instant an entry dated `on` (`YYYY-MM-DD`, local) and made at `entered_at` speaks for: when
+/// it was made, but never later than the end of its own day. A real figure known since then (made
+/// after the entry, and on its day or later) already counts it; the old app's `shift_unless_covered`.
+pub fn entry_instant(on: Date, entered_at: OffsetDateTime, utc_offset_minutes: i64) -> String {
+    crate::time::to_rfc3339(entered_at.min(crate::time::end_of_local_day(on, utc_offset_minutes)))
+}
+
+/// An account as `GET /api/accounts` shows it: the balance, and how fresh it is.
+#[derive(Serialize, sqlx::FromRow, Debug)]
+pub struct AccountRow {
+    pub account_id: String,
+    pub name: String,
+    pub kind: String,
+    pub role: String,
+    pub institution: Option<String>,
+    pub last_4_digits: Option<String>,
+    /// The real figure plus the moves since it.
+    pub balance_paise: i64,
+    /// When the real figure was known (`…Z`), or none yet.
+    pub balance_as_of: Option<String>,
+    /// bank_text | statement | typed (estimate: a figure carried over from the old app).
+    pub balance_source: Option<String>,
+    /// How many amount-only moves count on top of the real figure.
+    pub moves_since: i64,
+}
+
+/// The user's accounts, by name.
+pub async fn list_accounts<'e>(db: impl SqliteExecutor<'e>, user_id: &str) -> sqlx::Result<Vec<AccountRow>> {
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT a.account_id, a.name, a.kind, a.role, a.institution, a.last_4_digits, a.balance_paise, a.balance_as_of, a.balance_source,
+                (SELECT COUNT(*) FROM balance_moves m WHERE {COUNTED}) AS moves_since
+           FROM accounts a WHERE a.user_id = ? ORDER BY a.name, a.account_id"
+    )))
+    .bind(user_id)
+    .fetch_all(db)
     .await
-}
-
-/// Moves `account_id` by an entry dated `on` (`YYYY-MM-DD`) that was made at `entered_at`, unless a
-/// balance known since already counts it: one known after the entry was made, or on a later local
-/// day than the entry's. Used with the entry's own sign to make it and the opposite sign to take it
-/// back, so both agree. The old app's `shift_unless_covered`, on instants.
-pub async fn shift_unless_covered<'e>(
-    db: impl SqliteExecutor<'e>,
-    account_id: &str,
-    signed: i64,
-    on: &str,
-    entered_at: &str,
-    utc_offset_minutes: i64,
-) -> sqlx::Result<()> {
-    sqlx::query(
-        "UPDATE accounts SET balance_paise = balance_paise + ?, balance_source = 'estimate',
-                balance_as_of = COALESCE(balance_as_of, strftime('%Y-%m-%dT%H:%M:%SZ','now'))
-          WHERE account_id = ?
-            AND (balance_as_of IS NULL OR (balance_as_of <= ? AND date(balance_as_of, ?) <= ?))",
-    )
-    .bind(signed)
-    .bind(account_id)
-    .bind(entered_at)
-    .bind(format!("{utc_offset_minutes:+} minutes"))
-    .bind(on)
-    .execute(db)
-    .await?;
-    Ok(())
 }
 
 /// Keeps the bank's balance for a day (`as_of` is `YYYY-MM-DD`), whether or not the account's own
@@ -255,54 +299,81 @@ pub async fn set_category<'e>(db: impl SqliteExecutor<'e>, user_id: &str, txn_id
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sqlx::SqlitePool;
+    use sqlx::{SqlitePool, pool::PoolConnection, Sqlite};
+    use time::macros::{date, datetime};
 
     async fn db_with_account(as_of: Option<&str>) -> SqlitePool {
         let db = crate::test_support::db().await;
         sqlx::query("INSERT INTO users (user_id, user_name, user_password, user_role) VALUES ('u', 'u', 'x', 'user')").execute(&db).await.unwrap();
-        sqlx::query("INSERT INTO accounts (account_id, user_id, name, kind, balance_paise, balance_as_of, balance_source) VALUES ('a', 'u', 'HDFC', 'bank', 100, ?, ?)")
-            .bind(as_of)
-            .bind(as_of.map(|_| "typed"))
-            .execute(&db)
-            .await
-            .unwrap();
+        sqlx::query(
+            "INSERT INTO accounts (account_id, user_id, name, kind, balance_paise, base_paise, balance_as_of, balance_source) VALUES ('a', 'u', 'HDFC', 'bank', 100, 100, ?, ?)",
+        )
+        .bind(as_of)
+        .bind(as_of.map(|_| "typed"))
+        .execute(&db)
+        .await
+        .unwrap();
         db
     }
 
-    async fn state(db: &SqlitePool) -> (i64, Option<String>, Option<String>) {
-        sqlx::query_as("SELECT balance_paise, balance_as_of, balance_source FROM accounts WHERE account_id = 'a'").fetch_one(db).await.unwrap()
+    async fn conn(db: &SqlitePool) -> PoolConnection<Sqlite> {
+        db.acquire().await.unwrap()
+    }
+
+    /// (balance, as_of, source, moves since).
+    async fn state(c: &mut SqliteConnection) -> (i64, Option<String>, Option<String>, i64) {
+        let a = list_accounts(&mut *c, "u").await.unwrap().remove(0);
+        (a.balance_paise, a.balance_as_of, a.balance_source, a.moves_since)
+    }
+
+    fn now() -> OffsetDateTime {
+        datetime!(2026-11-09 00:00:00 UTC)
     }
 
     #[tokio::test]
-    async fn a_balance_gives_way_only_to_one_at_least_as_new() {
+    async fn a_real_figure_gives_way_only_to_one_at_least_as_new() {
         let db = db_with_account(Some("2026-11-05T10:00:00Z")).await;
-        assert!(!set_balance(&db, "a", 1, "2026-11-05T09:59:59Z", BalanceSource::BankText).await.unwrap());
-        assert_eq!(state(&db).await, (100, Some("2026-11-05T10:00:00Z".into()), Some("typed".into())));
-        assert!(set_balance(&db, "a", 2, "2026-11-05T10:00:00Z", BalanceSource::BankText).await.unwrap(), "the later arrival of the same instant wins");
-        assert!(set_balance(&db, "a", 3, "2026-11-08T18:29:59Z", BalanceSource::Statement).await.unwrap());
-        assert_eq!(state(&db).await, (3, Some("2026-11-08T18:29:59Z".into()), Some("statement".into())));
+        let c = &mut conn(&db).await;
+        assert_eq!(set_balance(c, "a", 1, "2026-11-05T09:59:59Z", BalanceSource::BankText).await.unwrap(), None, "an older figure is refused");
+        assert_eq!(state(c).await, (100, Some("2026-11-05T10:00:00Z".into()), Some("typed".into()), 0));
+        assert_eq!(set_balance(c, "a", 2, "2026-11-05T10:00:00Z", BalanceSource::BankText).await.unwrap(), Some(("HDFC".into(), 2)), "the later arrival of the same instant wins");
+        set_balance(c, "a", 3, "2026-11-08T18:29:59Z", BalanceSource::Statement).await.unwrap().unwrap();
+        assert_eq!(state(c).await, (3, Some("2026-11-08T18:29:59Z".into()), Some("statement".into()), 0));
     }
 
     #[tokio::test]
-    async fn an_estimate_keeps_when_the_balance_was_known() {
+    async fn a_move_counts_only_after_the_real_figure_and_never_dates_it() {
         let db = db_with_account(Some("2026-11-05T10:00:00Z")).await;
-        assert_eq!(shift_estimate(&db, "a", -40, "2026-11-05T09:00:00Z", "2026-11-06T00:00:00Z").await.unwrap(), None, "already counted");
-        assert_eq!(shift_estimate(&db, "a", -40, "2026-11-05T11:00:00Z", "2026-11-06T00:00:00Z").await.unwrap(), Some(("HDFC".into(), 60)));
-        assert_eq!(state(&db).await, (60, Some("2026-11-05T10:00:00Z".into()), Some("estimate".into())));
+        let c = &mut conn(&db).await;
+        assert_eq!(add_move(c, "a", -40, "2026-11-05T09:00:00Z", None, now()).await.unwrap(), None, "already in the figure");
+        assert_eq!(add_move(c, "a", -40, "2026-11-05T10:00:00Z", None, now()).await.unwrap(), None, "the figure's own instant counts it");
+        assert_eq!(add_move(c, "a", -40, "2026-11-05T11:00:00Z", None, now()).await.unwrap(), Some(("HDFC".into(), 60)));
+        assert_eq!(state(c).await, (60, Some("2026-11-05T10:00:00Z".into()), Some("typed".into()), 1));
     }
 
     #[tokio::test]
-    async fn a_hand_entry_is_covered_by_a_balance_known_after_it() {
-        // Known at 15:30 IST on 5 Nov.
-        let db = db_with_account(Some("2026-11-05T10:00:00Z")).await;
-        // Made before the balance was known, dated that day: already counted.
-        shift_unless_covered(&db, "a", 10, "2026-11-05", "2026-11-05T09:00:00Z", 330).await.unwrap();
-        // Dated the day before but entered after: a later day's balance counts it.
-        shift_unless_covered(&db, "a", 10, "2026-11-04", "2026-11-05T11:00:00Z", 330).await.unwrap();
-        assert_eq!(state(&db).await.0, 100);
-        // Made after, for that day or later: it moves the balance, as an estimate.
-        shift_unless_covered(&db, "a", 10, "2026-11-05", "2026-11-05T11:00:00Z", 330).await.unwrap();
-        shift_unless_covered(&db, "a", 10, "2026-11-06", "2026-11-06T11:00:00Z", 330).await.unwrap();
-        assert_eq!(state(&db).await, (120, Some("2026-11-05T10:00:00Z".into()), Some("estimate".into())));
+    async fn moves_without_a_real_figure_all_count_until_one_arrives() {
+        let db = db_with_account(None).await;
+        let c = &mut conn(&db).await;
+        add_move(c, "a", -10, "2026-11-05T11:00:00Z", None, now()).await.unwrap().unwrap();
+        add_move(c, "a", -20, "2026-11-06T11:00:00Z", None, now()).await.unwrap().unwrap();
+        assert_eq!(state(c).await, (70, None, None, 2), "the estimate never dates the balance");
+        // A figure printed between the two: the later move still counts on top of it.
+        assert_eq!(set_balance(c, "a", 500, "2026-11-06T09:00:00Z", BalanceSource::BankText).await.unwrap(), Some(("HDFC".into(), 480)));
+        assert_eq!(state(c).await, (480, Some("2026-11-06T09:00:00Z".into()), Some("bank_text".into()), 1));
+        // A newer one supersedes it, and the earlier moves are not added again.
+        set_balance(c, "a", 900, "2026-11-07T09:00:00Z", BalanceSource::BankText).await.unwrap().unwrap();
+        assert_eq!(state(c).await, (900, Some("2026-11-07T09:00:00Z".into()), Some("bank_text".into()), 0));
+        // A late older one is refused.
+        assert_eq!(set_balance(c, "a", 1, "2026-11-06T23:00:00Z", BalanceSource::BankText).await.unwrap(), None);
+        assert_eq!(state(c).await.0, 900);
+    }
+
+    #[test]
+    fn an_entry_speaks_for_when_it_was_made_but_not_past_its_own_day() {
+        // Made at 16:30 IST on 5 Nov, dated that day: then.
+        assert_eq!(entry_instant(date!(2026-11-05), datetime!(2026-11-05 11:00:00 UTC), 330), "2026-11-05T11:00:00Z");
+        // Dated the day before: the end of that day.
+        assert_eq!(entry_instant(date!(2026-11-04), datetime!(2026-11-05 11:00:00 UTC), 330), "2026-11-04T18:29:59Z");
     }
 }

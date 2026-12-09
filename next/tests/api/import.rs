@@ -94,9 +94,15 @@ async fn imports_every_kept_table() {
         assert_eq!(o, n, "{}", m.new);
         assert!(report.tables.contains(&(m.new.to_string(), o, n)), "{} in the report", m.new);
     }
-    // The new schema has no table the maps don't fill.
-    let mut kept: Vec<&str> = tables::KEPT.iter().map(|m| m.new).collect();
+    // The new schema has no table the maps don't fill, but the new ones that start empty.
+    let mut kept: Vec<&str> = tables::KEPT.iter().map(|m| m.new).chain(tables::NEW_EMPTY.iter().map(|(t, _)| *t)).collect();
     kept.sort();
+    for (t, _) in tables::NEW_EMPTY {
+        assert_eq!(count(&new, t).await, 0, "{t} starts empty");
+    }
+    // Every account's real figure is its old balance; no moves come over.
+    let off: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM accounts WHERE base_paise <> balance_paise").fetch_one(&new).await.unwrap();
+    assert_eq!(off, 0);
     let new_tables: Vec<String> = table_names(&new).await.into_iter().filter(|t| !tables::is_internal(t)).collect();
     assert_eq!(new_tables, kept);
     // Values come across exactly: money, reals, text.

@@ -334,8 +334,9 @@ async fn apply_closing_balance(
     // The end of the last day, but never later than now: a statement ending today must not hold
     // the balance against the rest of today's texts.
     let as_of = to_rfc3339(end_of_local_day(r.date, utc_offset_minutes).min(received.at));
-    if ledger::set_balance(&mut *conn, account_id, bal, &as_of, BalanceSource::Statement).await? {
-        res.balance_updated = Some(BalanceUpdated { account_name: ledger::account_name(&mut *conn, account_id).await?, balance_paise: bal });
+    if let Some((account_name, balance_paise)) = ledger::set_balance(&mut *conn, account_id, bal, &as_of, BalanceSource::Statement).await? {
+        // The closing balance, plus any move dated after the statement's end.
+        res.balance_updated = Some(BalanceUpdated { account_name, balance_paise });
     } else if let Some((name, kept, set_on)) = store::statement::known_balance(conn, user_id, account_id, utc_offset_minutes).await?
         // Same number: nothing to point out.
         && kept != bal

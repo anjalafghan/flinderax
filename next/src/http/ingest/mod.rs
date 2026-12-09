@@ -249,11 +249,23 @@ async fn fix_amount_or_day(db: &mut SqliteConnection, state: &AppState, user_id:
     // of the time the balance was known.
     if let Some(acct) = &current.account_id {
         let (old, new) = (signed(&current.direction, current.amount_paise), signed(&current.direction, amount));
-        let offset = state.utc_offset_minutes;
-        ledger::shift_unless_covered(&mut *db, acct, -old, &current.occurred_on, &current.created_at, offset).await?;
-        ledger::shift_unless_covered(&mut *db, acct, new, &day, &current.created_at, offset).await?;
+        let entered = entered_at(current)?;
+        let (was, is) = (entry_instant_of(state, &current.occurred_on, entered)?, entry_instant_of(state, &day, entered)?);
+        ledger::add_move(&mut *db, acct, -old, &was, Some(&current.txn_id), state.now()).await?;
+        ledger::add_move(&mut *db, acct, new, &is, Some(&current.txn_id), state.now()).await?;
     }
     Ok(())
+}
+
+/// When a row was made (`created_at`).
+fn entered_at(t: &TxnRow) -> Result<time::OffsetDateTime, AppError> {
+    time::OffsetDateTime::parse(&t.created_at, &time::format_description::well_known::Rfc3339).map_err(crate::http::error::internal)
+}
+
+/// The instant an entry dated `on` and made at `entered` speaks for (`ledger::entry_instant`).
+fn entry_instant_of(state: &AppState, on: &str, entered: time::OffsetDateTime) -> Result<String, AppError> {
+    let on = parse_ymd_prefix(on).ok_or_else(|| bad_request("occurred_on must look like 2026-11-02"))?;
+    Ok(ledger::entry_instant(on, entered, state.utc_offset_minutes))
 }
 
 /// The cash wallet an ATM text moved money into while it is filed as a transfer (see
@@ -308,7 +320,8 @@ async fn update_in(db: &mut SqliteConnection, state: &AppState, user_id: &str, p
         && let Some(wallet) = atm_wallet_of(&mut *db, user_id, &current).await?
     {
         let into_wallet = if category == "transfer" { current.amount_paise } else { -current.amount_paise };
-        ledger::shift_unless_covered(&mut *db, &wallet, into_wallet, &current.occurred_on, &current.created_at, state.utc_offset_minutes).await?;
+        let at = entry_instant_of(state, &current.occurred_on, entered_at(&current)?)?;
+        ledger::add_move(&mut *db, &wallet, into_wallet, &at, Some(&current.txn_id), state.now()).await?;
     }
     let merchant = p.merchant.map(|m| m.trim().to_string()).filter(|m| !m.is_empty()).or(current.merchant);
     ledger::set_category_by_hand(&mut *db, user_id, &p.txn_id, &category, merchant.as_deref()).await?;
