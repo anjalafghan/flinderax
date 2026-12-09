@@ -1,15 +1,208 @@
 //! The money engine's pure rules (Stage 2). No IO and no clock: `today` comes in.
 //!
-//! Foundations (Task 2): the input, the calendar, how lines, the month's budget, goals with draws,
-//! and card figures. `plan()` is assembled from them in Task 3.
+//! `plan(input)` is the one place money is worked out: the month's budget, spending against the
+//! allowance, cash in the spending account and Safe to Spend (with its how line), every account's
+//! earmarks (summing exactly to its balance, a gap shown with its causes), the reserve's questions,
+//! the month in order, what is coming, what to do, and spare money in the reserve.
 
+pub mod actions;
+pub mod autopost;
+pub mod bills;
 pub mod budget;
 pub mod calendar;
 pub mod cards;
+pub mod cash;
+pub mod earmarks;
 pub mod goals;
 pub mod how;
 pub mod income;
 pub mod input;
+pub mod order;
+pub mod period;
+pub mod spare;
+pub mod spending;
+pub mod transfers;
+
+use serde::Serialize;
+use time::Date;
+
+use actions::{Action, ActionsIn};
+use bills::Upcoming;
+use budget::Budget;
+use calendar::month_index;
+use cash::{CardBills, CardOut, Cash, Outflows};
+use earmarks::{AccountEarmarks, EarmarksIn, QuestionOut};
+use goals::GoalStatus;
+use how::Figure;
+use input::{Accounts, PlanInput};
+use order::{DatesPot, Step, StepsIn};
+use period::{NextPeriod, Period, PeriodOut, Planned, Recovery, Status};
+use spare::{SpareBill, SpareGoal, SpareIn, SparePlan};
+use spending::Spending;
+
+/// Cash in the spending account, as the plan works it out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct CashOut {
+    pub free_before_top_up: i64,
+    pub alloc_remaining: i64,
+    pub alloc_to_move: i64,
+    pub alloc_unfunded: i64,
+    pub free: i64,
+    pub for_dates: i64,
+}
+
+/// Everything the engine says about the money today.
+#[derive(Debug, Clone, Serialize)]
+pub struct Plan {
+    pub today: Date,
+    pub period: PeriodOut,
+    pub safe_to_spend: Figure,
+    pub per_week: Figure,
+    pub status: Status,
+    pub budget: Budget,
+    pub spending: Spending,
+    pub cash: CashOut,
+    pub accounts: Vec<AccountEarmarks>,
+    pub cards: Vec<CardOut>,
+    pub questions: Vec<QuestionOut>,
+    pub dates_pot: Option<DatesPot>,
+    /// The month in order: save, invest, needs, wants, dates, cards, spend.
+    pub order: Vec<Step>,
+    pub upcoming: Vec<Upcoming>,
+    pub actions: Vec<Action>,
+    pub recovery: Option<Recovery>,
+    pub next_period: Option<NextPeriod>,
+    /// Planned dates still to come: said beside Safe to Spend.
+    pub planned: Planned,
+    /// Spare money in the reserve and the job it is given.
+    pub spare: SparePlan,
+    /// Cash in the spending account beyond what this pay period still needs.
+    pub idle_paise: i64,
+}
+
+pub fn plan(input: &PlanInput) -> Plan {
+    let period = Period::of(input.today, &input.incomes);
+    let budget = budget::budget(input, month_index(input.today));
+    let accts = Accounts::of(&input.accounts);
+    let seen = spending::spend_seen(input, period.start, input.today);
+    let out = Outflows::of(input, &accts, &period, &seen);
+    let bills = CardBills::of(&input.cards);
+    let card_charge = bills.charge(accts.have_reserve());
+    let spending = spending::spending_of(input, &period, &budget, &seen, out.wants_in_period);
+    let kept = earmarks::kept_goals(input, &accts, &budget.goals);
+    let cash = Cash::of(input, &accts, &out, card_charge, kept, &spending, budget.allocation_paise);
+
+    let safe_to_spend = cash::safe_to_spend(&accts, &out, card_charge, &cash, period.payday1);
+    let per_week = cash::per_week(cash.safe, period.days_left);
+    let recovery = period::recovery_of(input, cash.free_before_top_up, cash.alloc_unfunded);
+    let (next_income, label, next_period) = period::next_period_of(input, &period);
+    let funds = bills::sinking_funds(input, &budget);
+    let (accounts, questions) = earmarks::earmarks(&EarmarksIn {
+        input,
+        accts: &accts,
+        period: &period,
+        out: &out,
+        card_charge,
+        cash: &cash,
+        goals: &budget.goals,
+        funds: &funds,
+    });
+    let actions = actions::actions(&ActionsIn {
+        input,
+        period: &period,
+        accts: &accts,
+        from_spending: out.from_spending,
+        bills: &bills,
+        budget: &budget,
+        cash: &cash,
+        accounts: &accounts,
+    });
+    let idle = if spending.tracked { cash.safe_cash.saturating_sub(spending.left_paise).max(0) } else { 0 };
+    let dates_pot = order::dates_pot(input);
+    let order = order::steps(&StepsIn {
+        input,
+        period: &period,
+        accts: &accts,
+        budget: &budget,
+        cash: &cash,
+        seen: &seen,
+        pot: dates_pot.as_ref(),
+    });
+    let spare = spare_of(input, &accts, &budget, &accounts, &funds);
+
+    Plan {
+        today: input.today,
+        period: PeriodOut { start: period.start, until: period.payday1, days_left: period.days_left, label, next_income },
+        status: period::status_of(per_week.paise, cash.safe, spending.overspend_paise, input.settings.household.green_per_week),
+        safe_to_spend,
+        per_week,
+        cash: CashOut {
+            free_before_top_up: cash.free_before_top_up,
+            alloc_remaining: cash.alloc_remaining,
+            alloc_to_move: cash.alloc_to_move,
+            alloc_unfunded: cash.alloc_unfunded,
+            free: cash.free,
+            for_dates: cash.for_dates,
+        },
+        accounts,
+        cards: input.cards.iter().map(cash::card_out).collect(),
+        questions,
+        dates_pot,
+        order,
+        upcoming: bills::upcoming(input, period.payday2),
+        actions,
+        recovery,
+        next_period,
+        planned: period::planned_of(input),
+        spare,
+        idle_paise: idle,
+        budget,
+        spending,
+    }
+}
+
+/// Spare money in the reserve: what is free there beyond its floor, given a job.
+fn spare_of(input: &PlanInput, accts: &Accounts, budget: &Budget, accounts: &[AccountEarmarks], funds: &[bills::SinkingFund]) -> SparePlan {
+    let Some(reserve) = accts.reserve.first() else { return SparePlan::default() };
+    let free = accounts.iter().find(|a| a.account_id == reserve.id).map_or(0, |a| a.free.paise);
+    let floor = input.settings.savings_floor.unwrap_or(0);
+    let mut goals: Vec<_> = budget
+        .goals
+        .iter()
+        .filter(|g| earmarks::goal_account(g, &input.accounts, accts) == Some(reserve.id.as_str()))
+        .filter_map(|g| input.goals.iter().find(|i| i.id == g.id).map(|i| (i, g)))
+        .collect();
+    goals.sort_by(|(a, _), (b, _)| (a.priority, &a.name).cmp(&(b.priority, &b.name)));
+    spare::plan(&SpareIn {
+        today: Some(input.today),
+        spare: free.saturating_sub(floor).max(0),
+        reserve_account: reserve.name.clone(),
+        bills: funds
+            .iter()
+            .filter(|f| f.account_id.as_deref() == Some(reserve.id.as_str()))
+            .map(|f| SpareBill { commitment_id: f.commitment_id.clone(), label: f.label.clone(), due: f.due, amount: f.amount_paise, saved: f.saved_paise })
+            .collect(),
+        goals: goals
+            .into_iter()
+            .map(|(i, g)| SpareGoal {
+                id: g.id.clone(),
+                name: g.name.clone(),
+                target: g.target_paise,
+                saved: g.saved_paise,
+                by: i.by,
+                behind: g.status == GoalStatus::Behind,
+            })
+            .collect(),
+    })
+}
 
 #[cfg(test)]
 mod test_fixtures;
+#[cfg(test)]
+mod golden;
+#[cfg(test)]
+#[path = "plan_tests.rs"]
+mod plan_tests;
+#[cfg(test)]
+#[path = "plan_props.rs"]
+mod plan_props;

@@ -3,8 +3,8 @@
 
 use super::*;
 use crate::rules::money::calendar::{month_index, Freq};
-use crate::rules::money::input::{CommitmentIn, DatesIn, GoalIn, IncomeIn, PartnerIn};
-use crate::rules::money::test_fixtures::{commitment, fixture, need, want, HDFC, KOTAK};
+use crate::rules::money::input::{CommitmentIn, GoalIn, IncomeIn, PartnerIn};
+use crate::rules::money::test_fixtures::{commitment, fixture, need, owner_shape, want, HDFC, KOTAK};
 use time::macros::date;
 
 fn b(input: &PlanInput) -> Budget {
@@ -134,23 +134,6 @@ fn goals_split_the_savings_in_order() {
     assert_eq!(paise, [3_000_000, 1_962_400, 0]);
     assert_eq!(paise.iter().sum::<i64>(), got.savings_paise);
     assert_eq!(got.allocation_paise, 2_662_400 + 100_000, "the want goal's money moves with savings");
-}
-
-/// The owner's shape: ₹28,460 wants = ₹16,000 Dates + ₹5,064 want goals + ₹1,999 of wants paid as
-/// fixed payments + ₹5,397 personal.
-fn owner_shape() -> PlanInput {
-    let mut i = fixture();
-    i.partner = PartnerIn { amount: 600_000 };
-    i.settings.spending = Some(2_246_000);
-    i.dates = Some(DatesIn { budget: 1_600_000, partner_covers: 600_000, spent: 0 });
-    // Two want goals of ₹2,532 a month: ₹15,192 by March is six months from October.
-    i.goals = vec![want("Want A", 15_192, 0, Some(date!(2027 - 03 - 31))), want("Want B", 15_192, 0, Some(date!(2027 - 03 - 31)))];
-    for c in &mut i.commitments {
-        if c.label == "Spotify" {
-            c.amount = 199_900;
-        }
-    }
-    i
 }
 
 #[test]

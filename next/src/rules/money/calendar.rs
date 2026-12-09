@@ -164,7 +164,8 @@ pub fn occurrences(day: u8, from: Date, to: Date) -> Vec<Date> {
     out
 }
 
-fn next_after(day: u8, after: Date) -> Date {
+/// The first day after `after` on which a "day of month" recurrence falls.
+pub fn next_after(day: u8, after: Date) -> Date {
     let d = clamped(after.year(), after.month(), day);
     if d > after { d } else { day_in_month_offset(after, 1, day) }
 }

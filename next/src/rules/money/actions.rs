@@ -1,0 +1,227 @@
+//! What to do next: one ledger button per card for the money not yet moved, the savings top-up,
+//! and warnings (the spending account short of its fixed payments, the reserve short of what it
+//! holds for goals and bills, free savings below the floor). Ported from the old `actions_of`; the
+//! "update the balance" reminders are gone with `stale` (D6), and the reserve's shortfall is its
+//! gap (D1).
+
+use serde::Serialize;
+use time::Date;
+
+use super::budget::Budget;
+use super::calendar::{clamped, day_in_month_offset, short_date};
+use super::cash::{CardBills, Cash};
+use super::earmarks::AccountEarmarks;
+use super::how::format_inr;
+use super::input::{Accounts, PlanInput};
+use super::order::allocation_parts;
+use super::period::Period;
+
+const URGENT_WITHIN_DAYS: i64 = 3;
+
+/// A button the user clicks after doing something in their bank.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct LedgerAction {
+    /// `card_bill` | `allocation`
+    pub kind: &'static str,
+    pub key: String,
+    /// How much to move now.
+    pub amount_paise: i64,
+    pub from_account_id: Option<String>,
+    pub to_account_id: Option<String>,
+    /// The part of the plan that cannot be moved right now (offered as "skip this month").
+    pub skippable_paise: i64,
+    /// When one move covers several ledger keys (a card's bill and its spends since), each one.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub parts: Vec<LedgerPart>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct LedgerPart {
+    pub key: String,
+    pub amount_paise: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Action {
+    pub text: String,
+    /// `urgent` | `warn` | `info`
+    pub severity: &'static str,
+    pub ledger: Option<LedgerAction>,
+}
+
+/// What the actions are worked out from.
+pub struct ActionsIn<'a> {
+    pub input: &'a PlanInput,
+    pub period: &'a Period,
+    pub accts: &'a Accounts<'a>,
+    pub from_spending: i64,
+    pub bills: &'a CardBills,
+    pub budget: &'a Budget,
+    pub cash: &'a Cash,
+    pub accounts: &'a [AccountEarmarks],
+}
+
+impl ActionsIn<'_> {
+    fn sn(&self) -> &str {
+        self.accts.spend.first().map_or("spending account", |a| a.name.as_str())
+    }
+
+    fn rn(&self) -> &str {
+        self.accts.reserve.first().map_or("reserve", |a| a.name.as_str())
+    }
+}
+
+fn urgency(today: Date, date: Option<Date>) -> &'static str {
+    match date {
+        Some(d) if (d - today).whole_days() <= URGENT_WITHIN_DAYS => "urgent",
+        _ => "warn",
+    }
+}
+
+/// One button per card for everything the ledger has not covered yet: the current bill and the
+/// spends since, moved to the card's payer in one go.
+fn card_bill_actions(f: &ActionsIn, actions: &mut Vec<Action>) {
+    let (today, sn, rn) = (f.input.today, f.sn(), f.rn());
+    for c in &f.input.cards {
+        let open_due = c.due_now.saturating_sub(c.due_covered).max(0);
+        let open_next = c.next_bill_est.saturating_sub(c.next_covered).max(0);
+        let total = open_due.saturating_add(open_next);
+        if total == 0 {
+            continue;
+        }
+        let key = |due: Option<Date>| format!("{}:{}", c.card_id, due.map_or("none".to_string(), |d| d.to_string()));
+        let parts: Vec<LedgerPart> = [(open_due, c.due_date), (open_next, c.next_due_date)]
+            .into_iter()
+            .filter(|(open, _)| *open > 0)
+            .map(|(open, due)| LedgerPart { key: key(due), amount_paise: open })
+            .collect();
+        let due = if open_due > 0 { c.due_date } else { c.next_due_date };
+        let by = due.map_or(String::new(), |d| format!(", pay by {}", short_date(d)));
+        let what = match (open_due > 0, open_next > 0) {
+            (true, true) => format!("{}'s bill ({}) and spends since ({})", c.name, format_inr(open_due), format_inr(open_next)),
+            (true, false) => format!("{}'s current bill", c.name),
+            _ => format!("{}'s spends so far", c.name),
+        };
+        actions.push(Action {
+            text: format!("Move {} {} → {} for {}{}", format_inr(total), sn, rn, what, by),
+            severity: urgency(today, due),
+            ledger: Some(LedgerAction {
+                kind: "card_bill",
+                key: parts[0].key.clone(),
+                amount_paise: total,
+                from_account_id: f.accts.spend.first().map(|a| a.id.clone()),
+                to_account_id: c.pay_from.clone().or_else(|| f.accts.reserve.first().map(|a| a.id.clone())),
+                skippable_paise: 0,
+                parts: if parts.len() > 1 { parts } else { Vec::new() },
+            }),
+        });
+    }
+}
+
+/// The savings top-up to the reserve: what to move, by when, and what can be skipped.
+fn allocation_action(f: &ActionsIn) -> Action {
+    let (sn, rn, cash) = (f.sn(), f.rn(), f.cash);
+    let start = f.period.start;
+    let day = f.input.settings.allocation_day;
+    let alloc_date = clamped(start.year(), start.month(), day);
+    // A top-up day that falls on payday is due that payday, not a month later.
+    let alloc_date = if alloc_date < start { day_in_month_offset(start, 1, day) } else { alloc_date };
+    let when = match (alloc_date == start, f.input.today > alloc_date) {
+        (true, false) => "Today, payday".to_string(),
+        (true, true) => format!("Now (due on payday, {})", short_date(alloc_date)),
+        _ => format!("By {}", short_date(alloc_date)),
+    };
+    let text = if cash.alloc_to_move == 0 {
+        format!(
+            "Savings top-up of {} {} → {} is due by {}, but nothing is free in {}. Skip it this month, or move money in first",
+            format_inr(cash.alloc_remaining),
+            sn,
+            rn,
+            short_date(alloc_date),
+            sn
+        )
+    } else if cash.alloc_to_move < cash.alloc_remaining {
+        format!(
+            "{when}: move {} {} → {} (savings and set-asides). The plan is {}, but only {} is free this month",
+            format_inr(cash.alloc_to_move),
+            sn,
+            rn,
+            format_inr(cash.alloc_remaining),
+            format_inr(cash.alloc_to_move)
+        )
+    } else {
+        let what = if cash.alloc_to_move == f.budget.allocation_paise { allocation_parts(f.budget) } else { "the rest of savings and set-asides".into() };
+        format!("{when}: move {} {} → {} ({what})", format_inr(cash.alloc_to_move), sn, rn)
+    };
+    // The one payday number: this top-up and the card lines above it, together.
+    let cards = f.bills.uncovered;
+    let text = if cards > 0 && cash.alloc_to_move > 0 {
+        format!("{text}. With the card bills, {} in all", format_inr(cash.alloc_to_move.saturating_add(cards)))
+    } else {
+        text
+    };
+    Action {
+        text,
+        severity: urgency(f.input.today, Some(alloc_date)),
+        ledger: Some(LedgerAction {
+            kind: "allocation",
+            key: start.to_string(),
+            amount_paise: cash.alloc_to_move,
+            from_account_id: f.accts.spend.first().map(|a| a.id.clone()),
+            to_account_id: f.accts.reserve.first().map(|a| a.id.clone()),
+            skippable_paise: cash.alloc_remaining - cash.alloc_to_move,
+            parts: Vec::new(),
+        }),
+    }
+}
+
+/// Ledger buttons first, then warnings.
+pub fn actions(f: &ActionsIn) -> Vec<Action> {
+    let mut actions = Vec::new();
+    if !f.accts.have_reserve() {
+        return actions;
+    }
+    let (sn, rn, spend_bal, leaving) = (f.sn(), f.rn(), f.accts.spend_balance(), f.from_spending);
+    card_bill_actions(f, &mut actions);
+    if f.cash.alloc_remaining > 0 {
+        actions.push(allocation_action(f));
+    }
+    if spend_bal < leaving {
+        actions.push(Action {
+            text: format!(
+                "{sn} holds {} but {} leaves it before {}: move {} {rn} → {sn}",
+                format_inr(spend_bal),
+                format_inr(leaving),
+                short_date(f.period.payday1),
+                format_inr(leaving.saturating_sub(spend_bal))
+            ),
+            severity: "urgent",
+            ledger: None,
+        });
+    }
+    let reserve = f.accts.reserve.first().and_then(|r| f.accounts.iter().find(|a| a.account_id == r.id));
+    if let Some(r) = reserve {
+        if let Some(gap) = &r.gap {
+            actions.push(Action {
+                text: format!(
+                    "{rn} is {} short of what it holds for goals and bills ({}). Say what each withdrawal was for, or move {} {sn} → {rn} when you can",
+                    format_inr(gap.paise),
+                    gap.text,
+                    format_inr(gap.paise)
+                ),
+                severity: "warn",
+                ledger: None,
+            });
+        }
+        // Below the floor is said only while nothing is short: a gap already says more.
+        let floor = f.input.settings.savings_floor.unwrap_or(0);
+        if r.gap.is_none() && r.free.paise < floor {
+            actions.push(Action {
+                text: format!("{rn} free savings are {}, below your {} floor", format_inr(r.free.paise), format_inr(floor)),
+                severity: "warn",
+                ledger: None,
+            });
+        }
+    }
+    actions
+}

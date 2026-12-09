@@ -124,3 +124,75 @@ pub fn fixture() -> PlanInput {
         questions: vec![],
     }
 }
+
+/// The owner's shape: ₹28,460 wants = ₹16,000 Dates + ₹5,064 want goals + ₹1,999 of wants paid as
+/// fixed payments + ₹5,397 personal.
+pub fn owner_shape() -> PlanInput {
+    let mut i = fixture();
+    i.partner = PartnerIn { amount: 600_000 };
+    i.settings.spending = Some(2_246_000);
+    i.dates = Some(DatesIn { budget: 1_600_000, partner_covers: 600_000, spent: 0 });
+    // Two want goals of ₹2,532 a month: ₹15,192 by March is six months from October.
+    i.goals = vec![want("Want A", 15_192, 0, Some(date!(2027 - 03 - 31))), want("Want B", 15_192, 0, Some(date!(2027 - 03 - 31)))];
+    for c in &mut i.commitments {
+        if c.label == "Spotify" {
+            c.amount = 199_900;
+        }
+    }
+    i
+}
+
+/// 10 Dec 2026: the reserve holds ₹19,424 for Emergency (₹20,000, priority 1), Backup (₹6,345,
+/// priority 2) and ₹958 put toward Insurance due in January. Two withdrawals nobody has explained
+/// yet: ₹2,450 on 8 Dec and ₹32,910 on 9 Dec. The second took ₹7,879 of goal money.
+pub fn gold() -> PlanInput {
+    let today = date!(2026 - 12 - 10);
+    let mut insurance = commitment("Insurance", 11_496, 12, Some(KOTAK), Bucket::Needs);
+    insurance.id = "insurance".into();
+    insurance.freq = Freq::Yearly;
+    insurance.due_month = Some(1);
+    // Saving for it starts in January: only the money put toward it is there.
+    insurance.start_month = Some(super::calendar::month_index(date!(2027 - 01 - 01)));
+    let mut rent = commitment("Rent", 22_000, 3, Some(HDFC), Bucket::Needs);
+    rent.id = "rent".into();
+    let mut sip = commitment("SIP", 30_000, 7, Some(HDFC), Bucket::Savings);
+    sip.id = "sip".into();
+    let question = |txn: &str, on: Date, amount: i64, merchant: &str| QuestionIn {
+        txn_id: txn.into(),
+        account_id: KOTAK.into(),
+        merchant: Some(merchant.into()),
+        on,
+        amount,
+        answered: 0,
+    };
+    PlanInput {
+        today,
+        accounts: vec![acct(HDFC, "HDFC", 3_500_000, false, Role::Spending), acct(KOTAK, "Kotak", 1_942_400, false, Role::Reserve)],
+        incomes: vec![IncomeIn { label: "Salary".into(), amount: 9_500_000, day: 30, account_id: Some(HDFC.into()) }],
+        commitments: vec![rent, sip, insurance],
+        cards: vec![],
+        settings: SettingsIn {
+            spending: Some(1_900_000),
+            spending_bps: None,
+            allocation_day: 2,
+            savings_floor: None,
+            recovery_months: 3,
+            household: Household::default(),
+        },
+        allocation: AllocationState { moved: 0, skipped: 0 },
+        planned_dates: vec![],
+        goals: vec![
+            GoalIn { id: "emergency".into(), name: "Emergency".into(), ..need("emergency", 100_000, 20_000, None, 1) },
+            GoalIn { id: "backup".into(), name: "Backup".into(), saved: 634_500, saved_before: 634_500, ..need("backup", 100_000, 0, None, 2) },
+        ],
+        bank_rows: vec![],
+        answered_bills: vec![],
+        partner: PartnerIn::default(),
+        dates: None,
+        bill_set_asides: vec![BillSetAside { commitment_id: "insurance".into(), due: date!(2027 - 01 - 12), amount: 95_800 }],
+        questions: vec![
+            question("t-gift", date!(2026 - 12 - 08), 245_000, "Merchant A"),
+            question("t-gold", date!(2026 - 12 - 09), 3_291_000, "Merchant B"),
+        ],
+    }
+}

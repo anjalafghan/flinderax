@@ -1,0 +1,170 @@
+//! The old `planner/spend.rs` tests (values unchanged), then spread payments across accounts (D3)
+//! and the PF9 rule that an answered withdrawal counts once.
+
+use super::*;
+use crate::rules::money::input::{AnsweredBill, Bucket};
+use crate::rules::money::test_fixtures::{commitment, fixture, HDFC, KOTAK};
+use time::macros::date;
+
+fn bill(id: &str, paise: i64, day: u8, account: &str) -> CommitmentIn {
+    CommitmentIn { id: id.into(), amount: paise, ..commitment(id, 0, day, Some(account), Bucket::Needs) }
+}
+
+fn row(on: Date, amount: i64) -> BankRow {
+    tagged(on, amount, "uncategorized")
+}
+
+fn tagged(on: Date, amount: i64, category: &str) -> BankRow {
+    BankRow {
+        txn_id: format!("{on}-{amount}-{category}"),
+        on,
+        amount,
+        debit: true,
+        account_id: HDFC.into(),
+        role: Role::Spending,
+        category: category.into(),
+        pass_through: false,
+    }
+}
+
+fn in_kotak(r: BankRow) -> BankRow {
+    BankRow { account_id: KOTAK.into(), role: Role::Reserve, txn_id: format!("k-{}", r.txn_id), ..r }
+}
+
+fn seen(rows: Vec<BankRow>, commitments: Vec<CommitmentIn>, from: Date, to: Date) -> SpendSeen {
+    let mut i = fixture();
+    i.bank_rows = rows;
+    i.commitments = commitments;
+    spend_seen(&i, from, to)
+}
+
+fn spread(id: &str, paise: i64, category: &str) -> CommitmentIn {
+    CommitmentIn { spread: true, category: category.into(), ..bill(id, paise, 1, HDFC) }
+}
+
+#[test]
+fn a_tagged_purchase_is_never_taken_for_a_fixed_payment() {
+    let rows = vec![tagged(date!(2026 - 12 - 01), 100_000, "shopping"), tagged(date!(2026 - 12 - 02), 5_000, "donation")];
+    let s = seen(rows, vec![bill("donation", 100_000, 1, HDFC)], date!(2026 - 11 - 30), date!(2026 - 12 - 06));
+    assert_eq!(s.spent, 100_000);
+    assert!(s.paid.is_empty());
+}
+
+#[test]
+fn a_spread_payment_is_paid_down_by_its_category_and_only_the_excess_is_spending() {
+    let rows = vec![
+        tagged(date!(2026 - 12 - 01), 150_000, "transport"),
+        tagged(date!(2026 - 12 - 03), 80_000, "transport"),
+        tagged(date!(2026 - 12 - 02), 5_000, "donation"),
+        tagged(date!(2026 - 12 - 03), 10_000, "donation"),
+        tagged(date!(2026 - 12 - 04), 30_000, "food"),
+    ];
+    let s = seen(rows, vec![spread("travel", 200_000, "transport"), spread("donation", 100_000, "donation")], date!(2026 - 11 - 30), date!(2026 - 12 - 07));
+    assert_eq!(s.spent, 60_000);
+    assert_eq!(s.spread_paid, vec![("travel".into(), 200_000), ("donation".into(), 15_000)]);
+    assert_eq!(s.paid, vec!["travel".to_string()], "the donation is ₹150 of ₹1,000 so far");
+}
+
+#[test]
+fn a_hospital_bill_is_an_emergency_not_this_months_spending() {
+    let rows = vec![tagged(date!(2026 - 12 - 07), 4_000_000, "health"), tagged(date!(2026 - 12 - 02), 20_200, "health")];
+    assert_eq!(seen(rows, vec![], date!(2026 - 11 - 30), date!(2026 - 12 - 07)).spent, 20_200);
+}
+
+#[test]
+fn a_debit_tagged_bills_still_marks_its_fixed_payment_paid() {
+    let rows = vec![tagged(date!(2026 - 12 - 01), 400_000, "bills"), tagged(date!(2026 - 12 - 01), 72_800, "food")];
+    let s = seen(rows, vec![bill("house", 400_000, 1, HDFC)], date!(2026 - 11 - 30), date!(2026 - 12 - 06));
+    assert_eq!(s.spent, 72_800);
+    assert_eq!(s.paid, vec!["house".to_string()]);
+}
+
+#[test]
+fn a_bill_paid_on_its_day_is_not_spending() {
+    let rows = vec![row(date!(2026 - 12 - 01), 400_000), row(date!(2026 - 12 - 01), 72_800), row(date!(2026 - 12 - 03), 63_000)];
+    let s = seen(rows, vec![bill("house", 400_000, 1, HDFC)], date!(2026 - 11 - 30), date!(2026 - 12 - 06));
+    assert_eq!(s.spent, 72_800 + 63_000);
+}
+
+#[test]
+fn only_one_payment_per_due_date_and_only_near_it() {
+    let rows = vec![
+        BankRow { txn_id: "a".into(), ..row(date!(2026 - 12 - 02), 400_000) },
+        BankRow { txn_id: "b".into(), ..row(date!(2026 - 12 - 02), 400_000) },
+        row(date!(2026 - 12 - 15), 200_000),
+    ];
+    let s = seen(rows, vec![bill("house", 400_000, 1, HDFC), bill("office", 200_000, 1, HDFC)], date!(2026 - 11 - 30), date!(2026 - 12 - 20));
+    assert_eq!(s.spent, 400_000 + 200_000);
+}
+
+#[test]
+fn a_bill_paid_from_the_reserve_is_never_matched_here() {
+    let s = seen(vec![row(date!(2026 - 12 - 01), 400_000)], vec![bill("house", 400_000, 1, KOTAK)], date!(2026 - 11 - 30), date!(2026 - 12 - 06));
+    assert_eq!(s.spent, 400_000);
+}
+
+#[test]
+fn refunds_come_off_and_the_total_never_goes_negative() {
+    let refund = BankRow { debit: false, category: "refund".into(), ..row(date!(2026 - 12 - 03), 25_000) };
+    assert_eq!(seen(vec![row(date!(2026 - 12 - 02), 10_000), refund], vec![], date!(2026 - 11 - 30), date!(2026 - 12 - 06)).spent, 0);
+}
+
+#[test]
+fn reserve_debits_and_other_credits_are_never_spending() {
+    let salary = BankRow { debit: false, category: "income".into(), ..row(date!(2026 - 12 - 01), 9_000_000) };
+    let rows = vec![in_kotak(tagged(date!(2026 - 12 - 02), 50_000, "food")), salary, tagged(date!(2026 - 12 - 03), 10_000, "food")];
+    assert_eq!(seen(rows, vec![], date!(2026 - 11 - 30), date!(2026 - 12 - 06)).spent, 10_000);
+}
+
+fn office() -> CommitmentIn {
+    spread("office", 200_000, "transport")
+}
+
+fn answered(txn: &str, on: Date, amount: i64) -> AnsweredBill {
+    AnsweredBill { txn_id: txn.into(), commitment_id: "office".into(), on, amount }
+}
+
+#[test]
+fn a_spread_counts_debits_from_every_own_account_and_answered_withdrawals() {
+    let mut i = fixture();
+    i.commitments = vec![office()];
+    i.bank_rows = vec![
+        tagged(date!(2026 - 12 - 02), 30_000, "transport"),
+        in_kotak(tagged(date!(2026 - 12 - 03), 45_000, "transport")),
+        // The withdrawal answered as office travel, filed under "other" by the bank.
+        BankRow { txn_id: "answered".into(), ..in_kotak(tagged(date!(2026 - 12 - 04), 20_000, "other")) },
+    ];
+    i.answered_bills = vec![answered("answered", date!(2026 - 12 - 04), 20_000)];
+    let s = spend_seen(&i, date!(2026 - 11 - 30), date!(2026 - 12 - 06));
+    assert_eq!(s.spread_paid, vec![("office".to_string(), 95_000)]);
+    assert_eq!(s.spent, 0, "the HDFC fare pays the spread; it is not spending");
+}
+
+#[test]
+fn an_answered_withdrawal_counts_once_even_in_the_spreads_category() {
+    let mut i = fixture();
+    i.commitments = vec![office()];
+    let kotak = BankRow { txn_id: "k450".into(), ..in_kotak(tagged(date!(2026 - 12 - 03), 45_000, "transport")) };
+    i.bank_rows = vec![kotak];
+    i.answered_bills = vec![answered("k450", date!(2026 - 12 - 03), 45_000)];
+    let s = spend_seen(&i, date!(2026 - 11 - 30), date!(2026 - 12 - 06));
+    assert_eq!(s.spread_paid, vec![("office".to_string(), 45_000)], "not ₹900: the debit and its answer are one payment");
+}
+
+#[test]
+fn pass_through_rows_pay_nothing_and_are_never_spending() {
+    let mut i = fixture();
+    i.commitments = vec![office()];
+    i.bank_rows = vec![
+        BankRow { pass_through: true, ..in_kotak(tagged(date!(2026 - 12 - 03), 45_000, "transport")) },
+        BankRow { pass_through: true, ..tagged(date!(2026 - 12 - 03), 70_000, "food") },
+    ];
+    let s = spend_seen(&i, date!(2026 - 11 - 30), date!(2026 - 12 - 06));
+    assert_eq!((s.spread_paid, s.spent), (vec![("office".to_string(), 0)], 0));
+}
+
+#[test]
+fn rows_outside_the_window_are_not_counted() {
+    let rows = vec![tagged(date!(2026 - 11 - 29), 10_000, "food"), tagged(date!(2026 - 12 - 07), 20_000, "food")];
+    assert_eq!(seen(rows, vec![], date!(2026 - 11 - 30), date!(2026 - 12 - 06)).spent, 0);
+}

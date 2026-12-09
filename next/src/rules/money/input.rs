@@ -278,6 +278,8 @@ pub struct BankRow {
 /// A reserve withdrawal answered as (part of) a fixed payment.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AnsweredBill {
+    /// The withdrawal: its bank row then never pays a spread payment a second time (PF9).
+    pub txn_id: String,
     pub commitment_id: String,
     pub on: Date,
     pub amount: i64,
@@ -288,6 +290,8 @@ pub struct AnsweredBill {
 pub struct QuestionIn {
     pub txn_id: String,
     pub account_id: String,
+    /// The merchant or narration the bank gave, to say what the money was.
+    pub merchant: Option<String>,
     pub on: Date,
     pub amount: i64,
     pub answered: i64,

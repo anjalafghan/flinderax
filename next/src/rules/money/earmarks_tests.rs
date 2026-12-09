@@ -1,0 +1,184 @@
+//! Earmarks through `plan()`: the gold gap, card money split by where it is (D1), goals kept in
+//! the spending account (D2), the Dates RD and locked accounts, and gaps outside the reserve.
+
+use crate::rules::money::input::{AccountIn, BankRow, CardIn, GoalIn, QuestionIn, Role};
+use crate::rules::money::plan;
+use crate::rules::money::test_fixtures::{acct, card, fixture, gold, need, HDFC, KOTAK};
+use time::macros::date;
+
+use super::*;
+
+fn account<'a>(p: &'a crate::rules::money::Plan, id: &str) -> &'a AccountEarmarks {
+    p.accounts.iter().find(|a| a.account_id == id).expect("the account")
+}
+
+fn mark(a: &AccountEarmarks, kind: EarmarkKind) -> i64 {
+    a.earmarks.iter().filter(|m| m.kind == kind).map(|m| m.paise).sum()
+}
+
+fn sums(a: &AccountEarmarks) {
+    let total: i64 = a.earmarks.iter().map(|m| m.paise).sum::<i64>() + a.free.paise;
+    assert_eq!(total, a.balance_paise, "{}: earmarks plus free are the balance", a.name);
+    assert!(a.earmarks.iter().all(|m| m.paise > 0), "{}: {:?}", a.name, a.earmarks);
+    assert!(a.free.how.sums() && a.free.how.result_paise == a.free.paise);
+}
+
+#[test]
+fn the_gold_gap() {
+    let p = plan(&gold());
+    let kotak = account(&p, KOTAK);
+    sums(kotak);
+    let kinds: Vec<(EarmarkKind, &str, i64)> = kotak.earmarks.iter().map(|m| (m.kind, m.label.as_str(), m.paise)).collect();
+    assert_eq!(
+        kinds,
+        [(EarmarkKind::NeedGoal, "Emergency", 2_000_000), (EarmarkKind::NeedGoal, "Backup", 634_500), (EarmarkKind::BillSetAside, "Insurance", 95_800)]
+    );
+    assert_eq!(kotak.free.paise, -787_900);
+    let gap = kotak.gap.as_ref().expect("a gap");
+    assert_eq!(gap.paise, 787_900);
+    assert_eq!(
+        gap.causes,
+        [GapCause { txn_id: "t-gold".into(), on: date!(2026 - 12 - 09), amount_paise: 3_291_000, took_paise: 787_900 }]
+    );
+    assert_eq!(gap.text, "₹32,910 on 9 Dec took ₹7,879 of goal money");
+    let before: Vec<(&str, i64, i64)> = p.questions.iter().map(|q| (q.txn_id.as_str(), q.free_before_paise, q.took_goal_money_paise)).collect();
+    assert_eq!(before, [("t-gift", 2_748_100, 0), ("t-gold", 2_503_100, 787_900)]);
+    assert_eq!(p.questions[0].merchant.as_deref(), Some("Merchant A"));
+    assert!(p.actions.iter().any(|a| a.text.contains("₹7,879 short")), "{:?}", p.actions);
+}
+
+#[test]
+fn an_answered_withdrawal_counts_as_before_all_the_rest() {
+    let mut i = gold();
+    i.questions[1].answered = 3_291_000;
+    let p = plan(&i);
+    // Answering moves no paise by itself (the draws do, Task 5): the gap stays, now on the 8 Dec one.
+    assert_eq!(account(&p, KOTAK).free.paise, -787_900);
+    let qs: Vec<(i64, i64)> = p.questions.iter().map(|q| (q.free_before_paise, q.took_goal_money_paise)).collect();
+    assert_eq!(qs, [(-542_900, 245_000), (-542_900, 0)]);
+    let gap = account(&p, KOTAK).gap.clone().unwrap();
+    assert_eq!(gap.text, "₹2,450 on 8 Dec took ₹2,450 of goal money; ₹5,429 more is short from before");
+}
+
+fn one_card(due: i64, covered: i64) -> CardIn {
+    CardIn { due_now: due, due_covered: covered, next_bill_est: 0, ..card("visa", "VISA", 0) }
+}
+
+#[test]
+fn uncovered_card_money_is_earmarked_in_spending() {
+    let mut i = fixture();
+    i.cards = vec![one_card(1_800_000, 600_000)];
+    let p = plan(&i);
+    let (hdfc, kotak) = (account(&p, HDFC), account(&p, KOTAK));
+    sums(hdfc);
+    sums(kotak);
+    assert_eq!(mark(kotak, EarmarkKind::CardMoney), 600_000);
+    assert_eq!(mark(hdfc, EarmarkKind::CardMoneyToMove), 1_200_000);
+    assert_eq!(p.cards[0].to_move_paise, 1_200_000);
+}
+
+#[test]
+fn a_move_bigger_than_the_bill_earmarks_only_the_bill() {
+    let mut i = fixture();
+    i.cards = vec![one_card(300_000, 500_000)];
+    let p = plan(&i);
+    assert_eq!(mark(account(&p, KOTAK), EarmarkKind::CardMoney), 300_000);
+    assert_eq!(mark(account(&p, HDFC), EarmarkKind::CardMoneyToMove), 0);
+}
+
+#[test]
+fn the_spending_account_reads_down_to_left_to_spend() {
+    let mut i = fixture();
+    i.cards = vec![];
+    let p = plan(&i);
+    let hdfc = account(&p, HDFC);
+    sums(hdfc);
+    assert_eq!(mark(hdfc, EarmarkKind::FixedPayments), 3_000_000, "the SIP on the 10th");
+    assert_eq!(mark(hdfc, EarmarkKind::LeftToSpend), p.safe_to_spend.paise);
+    assert_eq!(hdfc.free.paise, p.cash.free - p.cash.for_dates - p.safe_to_spend.paise);
+    assert!(hdfc.gap.is_none());
+}
+
+#[test]
+fn a_kept_goal_is_earmarked_in_the_spending_account_and_lowers_safe_to_spend() {
+    let mut i = fixture();
+    i.cards = vec![];
+    let before = plan(&i).safe_to_spend.paise;
+    i.goals = vec![GoalIn { keep: true, ..need("Shoes", 10_000, 9_000, None, 1) }];
+    let p = plan(&i);
+    let hdfc = account(&p, HDFC);
+    sums(hdfc);
+    assert_eq!(mark(hdfc, EarmarkKind::NeedGoal), 900_000);
+    assert_eq!(mark(account(&p, KOTAK), EarmarkKind::NeedGoal), 0);
+    assert!(p.safe_to_spend.paise < before, "D2: {} vs {before}", p.safe_to_spend.paise);
+    assert_eq!(p.safe_to_spend.how.result_paise, p.safe_to_spend.paise);
+}
+
+#[test]
+fn a_goal_with_its_own_account_sits_there_and_locked_money_is_the_rest() {
+    let mut i = fixture();
+    i.goals = vec![GoalIn { account_id: Some("fd1".into()), ..need("Emergency", 200_000, 100_000, None, 1) }];
+    let p = plan(&i);
+    let fd = account(&p, "fd1");
+    sums(fd);
+    assert_eq!(mark(fd, EarmarkKind::NeedGoal), 10_000_000);
+    assert_eq!(mark(fd, EarmarkKind::Locked), 12_165_900 - 10_000_000);
+    assert_eq!(fd.free.paise, 0);
+    let fd2 = account(&p, "fd2");
+    assert_eq!((mark(fd2, EarmarkKind::Locked), fd2.free.paise), (8_738_500, 0));
+}
+
+#[test]
+fn a_goal_bigger_than_its_locked_account_shows_a_gap() {
+    let mut i = fixture();
+    i.goals = vec![GoalIn { account_id: Some("fd2".into()), ..need("Big", 200_000, 100_000, None, 1) }];
+    let p = plan(&i);
+    let fd = account(&p, "fd2");
+    sums(fd);
+    assert_eq!(fd.free.paise, 8_738_500 - 10_000_000);
+    assert_eq!(fd.gap.as_ref().unwrap().text, "₹12,615 short");
+}
+
+#[test]
+fn the_dates_rd_is_kept_for_dates() {
+    let mut i = fixture();
+    i.accounts.push(AccountIn { dates_purpose: true, kind: "rd".into(), ..acct("trips", "Trips RD", 1_200_000, true, Role::Other) });
+    let p = plan(&i);
+    let rd = account(&p, "trips");
+    sums(rd);
+    assert_eq!((mark(rd, EarmarkKind::Dates), rd.free.paise), (1_200_000, 0));
+}
+
+#[test]
+fn a_spending_account_gap_names_its_newest_debits() {
+    let mut i = fixture();
+    i.cards = vec![];
+    let row = |txn: &str, on, amount| BankRow {
+        txn_id: txn.into(),
+        on,
+        amount,
+        debit: true,
+        account_id: HDFC.into(),
+        role: Role::Spending,
+        category: "shopping".into(),
+        pass_through: false,
+    };
+    i.bank_rows = vec![row("old", date!(2026 - 10 - 01), 1_000_000), row("new", date!(2026 - 10 - 04), 1_500_000)];
+    i.accounts[0].balance = 2_000_000;
+    let p = plan(&i);
+    let hdfc = account(&p, HDFC);
+    sums(hdfc);
+    let gap = hdfc.gap.as_ref().expect("₹30,000 of SIP with ₹20,000 there");
+    assert_eq!(gap.paise, 1_000_000);
+    assert_eq!(gap.causes.iter().map(|c| (c.txn_id.as_str(), c.took_paise)).collect::<Vec<_>>(), [("new", 1_000_000)]);
+    assert_eq!(gap.text, "₹15,000 on 4 Oct took ₹10,000 of money set aside");
+}
+
+#[test]
+fn questions_in_another_account_do_not_explain_the_reserve() {
+    let mut i = gold();
+    i.questions.push(QuestionIn { txn_id: "h".into(), account_id: HDFC.into(), merchant: None, on: date!(2026 - 12 - 09), amount: 100, answered: 0 });
+    let p = plan(&i);
+    assert_eq!(account(&p, KOTAK).gap.as_ref().unwrap().causes.len(), 1);
+    assert_eq!(p.questions.len(), 3);
+}

@@ -1,0 +1,6929 @@
+[
+  {
+    "name": "busy_mid_period",
+    "plan": {
+      "accounts": [
+        {
+          "account_id": "hdfc",
+          "balance_as_of": "2026-10-05T04:30:00Z",
+          "balance_paise": 4301699,
+          "bank_check": null,
+          "earmarks": [
+            {
+              "kind": "fixed_payments",
+              "label": "Fixed payments",
+              "paise": 3511900,
+              "ref_id": null
+            },
+            {
+              "kind": "card_money_to_move",
+              "label": "Card money to move",
+              "paise": 3506700,
+              "ref_id": null
+            }
+          ],
+          "free": {
+            "how": {
+              "result_label": "Free",
+              "result_paise": -2716901,
+              "terms": [
+                {
+                  "label": "HDFC balance",
+                  "paise": 4301699
+                },
+                {
+                  "label": "Fixed payments",
+                  "paise": -3511900
+                },
+                {
+                  "label": "Card money to move",
+                  "paise": -3506700
+                }
+              ]
+            },
+            "paise": -2716901
+          },
+          "gap": {
+            "causes": [],
+            "paise": 2716901,
+            "text": "₹27,169.01 short"
+          },
+          "name": "HDFC",
+          "role": "spending"
+        },
+        {
+          "account_id": "kotak",
+          "balance_as_of": "2026-09-20T04:30:00Z",
+          "balance_paise": 9500000,
+          "bank_check": null,
+          "earmarks": [
+            {
+              "kind": "fixed_payments",
+              "label": "Fixed payments",
+              "paise": 2700000,
+              "ref_id": null
+            },
+            {
+              "kind": "card_money",
+              "label": "Card money",
+              "paise": 1097500,
+              "ref_id": null
+            }
+          ],
+          "free": {
+            "how": {
+              "result_label": "Free",
+              "result_paise": 5702500,
+              "terms": [
+                {
+                  "label": "KOTAK balance",
+                  "paise": 9500000
+                },
+                {
+                  "label": "Fixed payments",
+                  "paise": -2700000
+                },
+                {
+                  "label": "Card money",
+                  "paise": -1097500
+                }
+              ]
+            },
+            "paise": 5702500
+          },
+          "gap": null,
+          "name": "KOTAK",
+          "role": "reserve"
+        },
+        {
+          "account_id": "fd",
+          "balance_as_of": null,
+          "balance_paise": 50000000,
+          "bank_check": null,
+          "earmarks": [
+            {
+              "kind": "locked",
+              "label": "Locked",
+              "paise": 50000000,
+              "ref_id": null
+            }
+          ],
+          "free": {
+            "how": {
+              "result_label": "Free",
+              "result_paise": 0,
+              "terms": [
+                {
+                  "label": "FD balance",
+                  "paise": 50000000
+                },
+                {
+                  "label": "Locked",
+                  "paise": -50000000
+                }
+              ]
+            },
+            "paise": 0
+          },
+          "gap": null,
+          "name": "FD",
+          "role": "other"
+        },
+        {
+          "account_id": "rd",
+          "balance_as_of": null,
+          "balance_paise": 12000000,
+          "bank_check": null,
+          "earmarks": [
+            {
+              "kind": "locked",
+              "label": "Locked",
+              "paise": 12000000,
+              "ref_id": null
+            }
+          ],
+          "free": {
+            "how": {
+              "result_label": "Free",
+              "result_paise": 0,
+              "terms": [
+                {
+                  "label": "RD balance",
+                  "paise": 12000000
+                },
+                {
+                  "label": "Locked",
+                  "paise": -12000000
+                }
+              ]
+            },
+            "paise": 0
+          },
+          "gap": null,
+          "name": "RD",
+          "role": "other"
+        }
+      ],
+      "actions": [
+        {
+          "ledger": {
+            "amount_paise": 3506700,
+            "from_account_id": "hdfc",
+            "key": "visa:2026-10-13",
+            "kind": "card_bill",
+            "parts": [
+              {
+                "amount_paise": 1200000,
+                "key": "visa:2026-10-13"
+              },
+              {
+                "amount_paise": 2306700,
+                "key": "visa:2026-11-13"
+              }
+            ],
+            "skippable_paise": 0,
+            "to_account_id": "kotak"
+          },
+          "severity": "warn",
+          "text": "Move ₹35,067 HDFC → KOTAK for VISA's bill (₹12,000) and spends since (₹23,067), pay by 13 Oct"
+        },
+        {
+          "ledger": {
+            "amount_paise": 0,
+            "from_account_id": "hdfc",
+            "key": "2026-09-30",
+            "kind": "allocation",
+            "skippable_paise": 4700000,
+            "to_account_id": "kotak"
+          },
+          "severity": "urgent",
+          "text": "Savings top-up of ₹47,000 HDFC → KOTAK is due by 2 Oct, but nothing is free in HDFC. Skip it this month, or move money in first"
+        },
+        {
+          "ledger": null,
+          "severity": "warn",
+          "text": "KOTAK free savings are ₹57,025, below your ₹80,000 floor"
+        }
+      ],
+      "budget": {
+        "allocation_paise": 7700000,
+        "goals": [],
+        "income_paise": 13500000,
+        "kept_paise": 0,
+        "needs_goals_paise": 0,
+        "needs_paise": 2800000,
+        "partner_paise": 0,
+        "personal": {
+          "how": {
+            "result_label": "Personal",
+            "result_paise": 2588100,
+            "terms": [
+              {
+                "label": "Wants",
+                "paise": 2700000
+              },
+              {
+                "label": "Wants paid as fixed payments",
+                "paise": -111900
+              }
+            ]
+          },
+          "paise": 2588100
+        },
+        "plain_savings_paise": 5000000,
+        "reserve_needs_paise": 2700000,
+        "rest_savings_paise": 5000000,
+        "savings_paise": 8000000,
+        "savings_split": [
+          {
+            "key": "sip",
+            "label": "SIP",
+            "paise": 3000000
+          },
+          {
+            "key": "need_goals",
+            "label": "Need goals",
+            "paise": 0
+          },
+          {
+            "key": "plain_savings",
+            "label": "Savings",
+            "paise": 5000000
+          }
+        ],
+        "sip_paise": 3000000,
+        "skipped_paise": 0,
+        "spending_paise": 2700000,
+        "wants_goals_paise": 0,
+        "wants_listed_paise": 111900,
+        "wants_set_aside_paise": 0
+      },
+      "cards": [
+        {
+          "card_id": "visa",
+          "due_covered_paise": 600000,
+          "due_date": "2026-10-13",
+          "due_now_paise": 1800000,
+          "last_updated": "2026-10-01",
+          "name": "VISA",
+          "next_bill_est_paise": 2306700,
+          "next_covered_paise": 0,
+          "next_due_date": "2026-11-13",
+          "pay_from_account_id": "kotak",
+          "spent_this_period_paise": 900000,
+          "to_move_paise": 3506700
+        },
+        {
+          "card_id": "upi",
+          "due_covered_paise": 0,
+          "due_date": null,
+          "due_now_paise": 0,
+          "last_updated": "2026-10-05",
+          "name": "UPI",
+          "next_bill_est_paise": 497500,
+          "next_covered_paise": 497500,
+          "next_due_date": "2026-10-28",
+          "pay_from_account_id": null,
+          "spent_this_period_paise": 250000,
+          "to_move_paise": 0
+        }
+      ],
+      "cash": {
+        "alloc_remaining": 4700000,
+        "alloc_to_move": 0,
+        "alloc_unfunded": 4700000,
+        "for_dates": 0,
+        "free": -2716901,
+        "free_before_top_up": -2716901
+      },
+      "dates_pot": null,
+      "idle_paise": 0,
+      "next_period": {
+        "arrives": "2026-10-30",
+        "committed_paise": 2200000,
+        "income_paise": 9500000,
+        "label": "November money",
+        "left_paise": 7300000
+      },
+      "order": [
+        {
+          "amount_paise": 7700000,
+          "detail": "₹47,000 still to move to KOTAK (savings ₹50,000 + yearly bills ₹27,000)",
+          "key": "save",
+          "status": "todo",
+          "title": "Save"
+        },
+        {
+          "amount_paise": 3000000,
+          "detail": "SIP ₹30,000 due 7 Oct",
+          "key": "invest",
+          "status": "todo",
+          "title": "Invest"
+        },
+        {
+          "amount_paise": 100000,
+          "detail": "Donation ₹1,000 due 28 Oct",
+          "key": "needs",
+          "status": "todo",
+          "title": "Needs"
+        },
+        {
+          "amount_paise": 411900,
+          "detail": "Spotify ₹119 due 14 Oct · Perfume ₹4,000 due 18 Oct",
+          "key": "wants",
+          "status": "todo",
+          "title": "Wants"
+        },
+        {
+          "amount_paise": 4604200,
+          "detail": "₹46,042 owed on the cards (₹11,500 spent on them this pay period); ₹10,975 already in KOTAK, move ₹35,067 more",
+          "key": "cards",
+          "status": "todo",
+          "title": "Card bills"
+        },
+        {
+          "amount_paise": 0,
+          "detail": "Safe to spend until 30 Oct",
+          "key": "spend",
+          "status": "over",
+          "title": "Spend"
+        }
+      ],
+      "per_week": {
+        "how": {
+          "result_label": "Per week",
+          "result_paise": 0,
+          "terms": [
+            {
+              "label": "Safe to spend",
+              "paise": 0
+            },
+            {
+              "label": "For the other 3 weeks",
+              "paise": 0
+            }
+          ]
+        },
+        "paise": 0
+      },
+      "period": {
+        "days_left": 25,
+        "label": "October money",
+        "next_income": {
+          "arrives": "2026-10-30",
+          "label": "November money"
+        },
+        "start": "2026-09-30",
+        "until": "2026-10-30"
+      },
+      "planned": {
+        "items": [
+          {
+            "amount_paise": 450000,
+            "kind": "date",
+            "label": "Dinner",
+            "on": "2026-10-18"
+          },
+          {
+            "amount_paise": 900000,
+            "kind": "date",
+            "label": "Far away",
+            "on": "2026-12-25"
+          }
+        ],
+        "total_paise": 1350000
+      },
+      "questions": [],
+      "recovery": {
+        "months": 3,
+        "owed_paise": 7416901,
+        "per_month_paise": 2472301
+      },
+      "safe_to_spend": {
+        "how": {
+          "result_label": "Safe to spend",
+          "result_paise": 0,
+          "terms": [
+            {
+              "label": "HDFC balance",
+              "paise": 4301699
+            },
+            {
+              "label": "Fixed payments before 30 Oct",
+              "paise": -3511900
+            },
+            {
+              "label": "Card money to move",
+              "paise": -3506700
+            },
+            {
+              "label": "Not below ₹0",
+              "paise": 2716901
+            }
+          ]
+        },
+        "paise": 0
+      },
+      "spare": {
+        "account_name": "KOTAK",
+        "kept_paise": 0,
+        "spare_paise": 0,
+        "steps": []
+      },
+      "spending": {
+        "allowance_paise": 2700000,
+        "before_tracking_paise": 720000,
+        "dates": null,
+        "left_paise": 718100,
+        "overspend_paise": 0,
+        "paid_commitments": [],
+        "personal_allowance_paise": 2700000,
+        "personal_left_paise": 718100,
+        "spent_paise": 1150000,
+        "spread_paid": [],
+        "tracked": true
+      },
+      "status": "red",
+      "today": "2026-10-05",
+      "upcoming": [
+        {
+          "amount_paise": 3000000,
+          "date": "2026-10-07",
+          "kind": "commitment",
+          "label": "SIP"
+        },
+        {
+          "amount_paise": 2400000,
+          "date": "2026-10-12",
+          "kind": "commitment",
+          "label": "Insurance"
+        },
+        {
+          "amount_paise": 1800000,
+          "date": "2026-10-13",
+          "kind": "card_due",
+          "label": "VISA bill"
+        },
+        {
+          "amount_paise": 11900,
+          "date": "2026-10-14",
+          "kind": "commitment",
+          "label": "Spotify"
+        },
+        {
+          "amount_paise": 400000,
+          "date": "2026-10-18",
+          "kind": "commitment",
+          "label": "Perfume"
+        },
+        {
+          "amount_paise": 450000,
+          "date": "2026-10-18",
+          "kind": "planned_date",
+          "label": "Dinner"
+        },
+        {
+          "amount_paise": 300000,
+          "date": "2026-10-25",
+          "kind": "commitment",
+          "label": "Maid"
+        },
+        {
+          "amount_paise": 100000,
+          "date": "2026-10-28",
+          "kind": "commitment",
+          "label": "Donation"
+        },
+        {
+          "amount_paise": 497500,
+          "date": "2026-10-28",
+          "kind": "card_bill",
+          "label": "UPI next bill (est.)"
+        },
+        {
+          "amount_paise": 2200000,
+          "date": "2026-11-03",
+          "kind": "commitment",
+          "label": "Rent"
+        }
+      ]
+    }
+  },
+  {
+    "name": "busy_on_a_payday",
+    "plan": {
+      "accounts": [
+        {
+          "account_id": "hdfc",
+          "balance_as_of": "2026-10-30T04:30:00Z",
+          "balance_paise": 4301699,
+          "bank_check": null,
+          "earmarks": [
+            {
+              "kind": "card_money_to_move",
+              "label": "Card money to move",
+              "paise": 3506700,
+              "ref_id": null
+            },
+            {
+              "kind": "left_to_spend",
+              "label": "Left to spend",
+              "paise": 794999,
+              "ref_id": null
+            }
+          ],
+          "free": {
+            "how": {
+              "result_label": "Free",
+              "result_paise": 0,
+              "terms": [
+                {
+                  "label": "HDFC balance",
+                  "paise": 4301699
+                },
+                {
+                  "label": "Card money to move",
+                  "paise": -3506700
+                },
+                {
+                  "label": "Left to spend",
+                  "paise": -794999
+                }
+              ]
+            },
+            "paise": 0
+          },
+          "gap": null,
+          "name": "HDFC",
+          "role": "spending"
+        },
+        {
+          "account_id": "kotak",
+          "balance_as_of": "2026-09-20T04:30:00Z",
+          "balance_paise": 9500000,
+          "bank_check": null,
+          "earmarks": [
+            {
+              "kind": "bill_set_aside",
+              "label": "Insurance",
+              "paise": 200000,
+              "ref_id": ""
+            },
+            {
+              "kind": "fixed_payments",
+              "label": "Fixed payments",
+              "paise": 2200000,
+              "ref_id": null
+            },
+            {
+              "kind": "card_money",
+              "label": "Card money",
+              "paise": 1097500,
+              "ref_id": null
+            }
+          ],
+          "free": {
+            "how": {
+              "result_label": "Free",
+              "result_paise": 6002500,
+              "terms": [
+                {
+                  "label": "KOTAK balance",
+                  "paise": 9500000
+                },
+                {
+                  "label": "Insurance",
+                  "paise": -200000
+                },
+                {
+                  "label": "Fixed payments",
+                  "paise": -2200000
+                },
+                {
+                  "label": "Card money",
+                  "paise": -1097500
+                }
+              ]
+            },
+            "paise": 6002500
+          },
+          "gap": null,
+          "name": "KOTAK",
+          "role": "reserve"
+        },
+        {
+          "account_id": "fd",
+          "balance_as_of": null,
+          "balance_paise": 50000000,
+          "bank_check": null,
+          "earmarks": [
+            {
+              "kind": "locked",
+              "label": "Locked",
+              "paise": 50000000,
+              "ref_id": null
+            }
+          ],
+          "free": {
+            "how": {
+              "result_label": "Free",
+              "result_paise": 0,
+              "terms": [
+                {
+                  "label": "FD balance",
+                  "paise": 50000000
+                },
+                {
+                  "label": "Locked",
+                  "paise": -50000000
+                }
+              ]
+            },
+            "paise": 0
+          },
+          "gap": null,
+          "name": "FD",
+          "role": "other"
+        },
+        {
+          "account_id": "rd",
+          "balance_as_of": null,
+          "balance_paise": 12000000,
+          "bank_check": null,
+          "earmarks": [
+            {
+              "kind": "locked",
+              "label": "Locked",
+              "paise": 12000000,
+              "ref_id": null
+            }
+          ],
+          "free": {
+            "how": {
+              "result_label": "Free",
+              "result_paise": 0,
+              "terms": [
+                {
+                  "label": "RD balance",
+                  "paise": 12000000
+                },
+                {
+                  "label": "Locked",
+                  "paise": -12000000
+                }
+              ]
+            },
+            "paise": 0
+          },
+          "gap": null,
+          "name": "RD",
+          "role": "other"
+        }
+      ],
+      "actions": [
+        {
+          "ledger": {
+            "amount_paise": 3506700,
+            "from_account_id": "hdfc",
+            "key": "visa:2026-10-13",
+            "kind": "card_bill",
+            "parts": [
+              {
+                "amount_paise": 1200000,
+                "key": "visa:2026-10-13"
+              },
+              {
+                "amount_paise": 2306700,
+                "key": "visa:2026-11-13"
+              }
+            ],
+            "skippable_paise": 0,
+            "to_account_id": "kotak"
+          },
+          "severity": "urgent",
+          "text": "Move ₹35,067 HDFC → KOTAK for VISA's bill (₹12,000) and spends since (₹23,067), pay by 13 Oct"
+        },
+        {
+          "ledger": {
+            "amount_paise": 0,
+            "from_account_id": "hdfc",
+            "key": "2026-10-05",
+            "kind": "allocation",
+            "skippable_paise": 4700000,
+            "to_account_id": "kotak"
+          },
+          "severity": "urgent",
+          "text": "Savings top-up of ₹47,000 HDFC → KOTAK is due by 2 Nov, but nothing is free in HDFC. Skip it this month, or move money in first"
+        },
+        {
+          "ledger": null,
+          "severity": "warn",
+          "text": "KOTAK free savings are ₹60,025, below your ₹80,000 floor"
+        }
+      ],
+      "budget": {
+        "allocation_paise": 7700000,
+        "goals": [],
+        "income_paise": 13500000,
+        "kept_paise": 0,
+        "needs_goals_paise": 0,
+        "needs_paise": 2800000,
+        "partner_paise": 0,
+        "personal": {
+          "how": {
+            "result_label": "Personal",
+            "result_paise": 2588100,
+            "terms": [
+              {
+                "label": "Wants",
+                "paise": 2700000
+              },
+              {
+                "label": "Wants paid as fixed payments",
+                "paise": -111900
+              }
+            ]
+          },
+          "paise": 2588100
+        },
+        "plain_savings_paise": 5000000,
+        "reserve_needs_paise": 2700000,
+        "rest_savings_paise": 5000000,
+        "savings_paise": 8000000,
+        "savings_split": [
+          {
+            "key": "sip",
+            "label": "SIP",
+            "paise": 3000000
+          },
+          {
+            "key": "need_goals",
+            "label": "Need goals",
+            "paise": 0
+          },
+          {
+            "key": "plain_savings",
+            "label": "Savings",
+            "paise": 5000000
+          }
+        ],
+        "sip_paise": 3000000,
+        "skipped_paise": 0,
+        "spending_paise": 2700000,
+        "wants_goals_paise": 0,
+        "wants_listed_paise": 111900,
+        "wants_set_aside_paise": 0
+      },
+      "cards": [
+        {
+          "card_id": "visa",
+          "due_covered_paise": 600000,
+          "due_date": "2026-10-13",
+          "due_now_paise": 1800000,
+          "last_updated": "2026-10-01",
+          "name": "VISA",
+          "next_bill_est_paise": 2306700,
+          "next_covered_paise": 0,
+          "next_due_date": "2026-11-13",
+          "pay_from_account_id": "kotak",
+          "spent_this_period_paise": 900000,
+          "to_move_paise": 3506700
+        },
+        {
+          "card_id": "upi",
+          "due_covered_paise": 0,
+          "due_date": null,
+          "due_now_paise": 0,
+          "last_updated": "2026-10-30",
+          "name": "UPI",
+          "next_bill_est_paise": 497500,
+          "next_covered_paise": 497500,
+          "next_due_date": "2026-10-28",
+          "pay_from_account_id": null,
+          "spent_this_period_paise": 250000,
+          "to_move_paise": 0
+        }
+      ],
+      "cash": {
+        "alloc_remaining": 4700000,
+        "alloc_to_move": 0,
+        "alloc_unfunded": 4700000,
+        "for_dates": 0,
+        "free": 794999,
+        "free_before_top_up": 794999
+      },
+      "dates_pot": null,
+      "idle_paise": 0,
+      "next_period": {
+        "arrives": "2026-11-05",
+        "committed_paise": 3711900,
+        "income_paise": 4000000,
+        "label": "November money",
+        "left_paise": 288100
+      },
+      "order": [
+        {
+          "amount_paise": 7700000,
+          "detail": "₹47,000 still to move to KOTAK (savings ₹50,000 + yearly bills ₹27,000)",
+          "key": "save",
+          "status": "todo",
+          "title": "Save"
+        },
+        {
+          "amount_paise": 3000000,
+          "detail": "SIP ₹30,000 due 7 Oct",
+          "key": "invest",
+          "status": "late",
+          "title": "Invest"
+        },
+        {
+          "amount_paise": 100000,
+          "detail": "Donation ₹1,000 due 28 Oct",
+          "key": "needs",
+          "status": "late",
+          "title": "Needs"
+        },
+        {
+          "amount_paise": 411900,
+          "detail": "Spotify ₹119 due 14 Oct · Perfume ₹4,000 due 18 Oct",
+          "key": "wants",
+          "status": "late",
+          "title": "Wants"
+        },
+        {
+          "amount_paise": 4604200,
+          "detail": "₹46,042 owed on the cards (₹11,500 spent on them this pay period); ₹10,975 already in KOTAK, move ₹35,067 more",
+          "key": "cards",
+          "status": "late",
+          "title": "Card bills"
+        },
+        {
+          "amount_paise": 794999,
+          "detail": "Safe to spend until 5 Nov",
+          "key": "spend",
+          "status": "ok",
+          "title": "Spend"
+        }
+      ],
+      "per_week": {
+        "how": {
+          "result_label": "Per week",
+          "result_paise": 794999,
+          "terms": [
+            {
+              "label": "Safe to spend",
+              "paise": 794999
+            }
+          ]
+        },
+        "paise": 794999
+      },
+      "period": {
+        "days_left": 6,
+        "label": "October money",
+        "next_income": {
+          "arrives": "2026-11-05",
+          "label": "November money"
+        },
+        "start": "2026-10-05",
+        "until": "2026-11-05"
+      },
+      "planned": {
+        "items": [
+          {
+            "amount_paise": 900000,
+            "kind": "date",
+            "label": "Far away",
+            "on": "2026-12-25"
+          }
+        ],
+        "total_paise": 900000
+      },
+      "questions": [],
+      "recovery": {
+        "months": 3,
+        "owed_paise": 4700000,
+        "per_month_paise": 1566667
+      },
+      "safe_to_spend": {
+        "how": {
+          "result_label": "Safe to spend",
+          "result_paise": 794999,
+          "terms": [
+            {
+              "label": "HDFC balance",
+              "paise": 4301699
+            },
+            {
+              "label": "Card money to move",
+              "paise": -3506700
+            }
+          ]
+        },
+        "paise": 794999
+      },
+      "spare": {
+        "account_name": "KOTAK",
+        "kept_paise": 0,
+        "spare_paise": 0,
+        "steps": []
+      },
+      "spending": {
+        "allowance_paise": 2700000,
+        "before_tracking_paise": 261290,
+        "dates": null,
+        "left_paise": 1176810,
+        "overspend_paise": 0,
+        "paid_commitments": [],
+        "personal_allowance_paise": 2700000,
+        "personal_left_paise": 1176810,
+        "spent_paise": 1150000,
+        "spread_paid": [],
+        "tracked": true
+      },
+      "status": "green",
+      "today": "2026-10-30",
+      "upcoming": [
+        {
+          "amount_paise": 1800000,
+          "date": "2026-10-30",
+          "kind": "card_due",
+          "label": "VISA bill"
+        },
+        {
+          "amount_paise": 2200000,
+          "date": "2026-11-03",
+          "kind": "commitment",
+          "label": "Rent"
+        },
+        {
+          "amount_paise": 3000000,
+          "date": "2026-11-07",
+          "kind": "commitment",
+          "label": "SIP"
+        },
+        {
+          "amount_paise": 2306700,
+          "date": "2026-11-13",
+          "kind": "card_bill",
+          "label": "VISA next bill (est.)"
+        },
+        {
+          "amount_paise": 11900,
+          "date": "2026-11-14",
+          "kind": "commitment",
+          "label": "Spotify"
+        },
+        {
+          "amount_paise": 300000,
+          "date": "2026-11-22",
+          "kind": "commitment",
+          "label": "Course"
+        },
+        {
+          "amount_paise": 300000,
+          "date": "2026-11-25",
+          "kind": "commitment",
+          "label": "Maid"
+        },
+        {
+          "amount_paise": 100000,
+          "date": "2026-11-28",
+          "kind": "commitment",
+          "label": "Donation"
+        }
+      ]
+    }
+  },
+  {
+    "name": "busy_day_before_payday",
+    "plan": {
+      "accounts": [
+        {
+          "account_id": "hdfc",
+          "balance_as_of": "2026-10-29T04:30:00Z",
+          "balance_paise": 4301699,
+          "bank_check": null,
+          "earmarks": [
+            {
+              "kind": "card_money_to_move",
+              "label": "Card money to move",
+              "paise": 3506700,
+              "ref_id": null
+            },
+            {
+              "kind": "savings_to_move",
+              "label": "Savings to move",
+              "paise": 76899,
+              "ref_id": null
+            },
+            {
+              "kind": "left_to_spend",
+              "label": "Left to spend",
+              "paise": 718100,
+              "ref_id": null
+            }
+          ],
+          "free": {
+            "how": {
+              "result_label": "Free",
+              "result_paise": 0,
+              "terms": [
+                {
+                  "label": "HDFC balance",
+                  "paise": 4301699
+                },
+                {
+                  "label": "Card money to move",
+                  "paise": -3506700
+                },
+                {
+                  "label": "Savings to move",
+                  "paise": -76899
+                },
+                {
+                  "label": "Left to spend",
+                  "paise": -718100
+                }
+              ]
+            },
+            "paise": 0
+          },
+          "gap": null,
+          "name": "HDFC",
+          "role": "spending"
+        },
+        {
+          "account_id": "kotak",
+          "balance_as_of": "2026-09-20T04:30:00Z",
+          "balance_paise": 9500000,
+          "bank_check": null,
+          "earmarks": [
+            {
+              "kind": "bill_set_aside",
+              "label": "Insurance",
+              "paise": 200000,
+              "ref_id": ""
+            },
+            {
+              "kind": "card_money",
+              "label": "Card money",
+              "paise": 1097500,
+              "ref_id": null
+            }
+          ],
+          "free": {
+            "how": {
+              "result_label": "Free",
+              "result_paise": 8202500,
+              "terms": [
+                {
+                  "label": "KOTAK balance",
+                  "paise": 9500000
+                },
+                {
+                  "label": "Insurance",
+                  "paise": -200000
+                },
+                {
+                  "label": "Card money",
+                  "paise": -1097500
+                }
+              ]
+            },
+            "paise": 8202500
+          },
+          "gap": null,
+          "name": "KOTAK",
+          "role": "reserve"
+        },
+        {
+          "account_id": "fd",
+          "balance_as_of": null,
+          "balance_paise": 50000000,
+          "bank_check": null,
+          "earmarks": [
+            {
+              "kind": "locked",
+              "label": "Locked",
+              "paise": 50000000,
+              "ref_id": null
+            }
+          ],
+          "free": {
+            "how": {
+              "result_label": "Free",
+              "result_paise": 0,
+              "terms": [
+                {
+                  "label": "FD balance",
+                  "paise": 50000000
+                },
+                {
+                  "label": "Locked",
+                  "paise": -50000000
+                }
+              ]
+            },
+            "paise": 0
+          },
+          "gap": null,
+          "name": "FD",
+          "role": "other"
+        },
+        {
+          "account_id": "rd",
+          "balance_as_of": null,
+          "balance_paise": 12000000,
+          "bank_check": null,
+          "earmarks": [
+            {
+              "kind": "locked",
+              "label": "Locked",
+              "paise": 12000000,
+              "ref_id": null
+            }
+          ],
+          "free": {
+            "how": {
+              "result_label": "Free",
+              "result_paise": 0,
+              "terms": [
+                {
+                  "label": "RD balance",
+                  "paise": 12000000
+                },
+                {
+                  "label": "Locked",
+                  "paise": -12000000
+                }
+              ]
+            },
+            "paise": 0
+          },
+          "gap": null,
+          "name": "RD",
+          "role": "other"
+        }
+      ],
+      "actions": [
+        {
+          "ledger": {
+            "amount_paise": 3506700,
+            "from_account_id": "hdfc",
+            "key": "visa:2026-10-13",
+            "kind": "card_bill",
+            "parts": [
+              {
+                "amount_paise": 1200000,
+                "key": "visa:2026-10-13"
+              },
+              {
+                "amount_paise": 2306700,
+                "key": "visa:2026-11-13"
+              }
+            ],
+            "skippable_paise": 0,
+            "to_account_id": "kotak"
+          },
+          "severity": "urgent",
+          "text": "Move ₹35,067 HDFC → KOTAK for VISA's bill (₹12,000) and spends since (₹23,067), pay by 13 Oct"
+        },
+        {
+          "ledger": {
+            "amount_paise": 76899,
+            "from_account_id": "hdfc",
+            "key": "2026-09-30",
+            "kind": "allocation",
+            "skippable_paise": 4623101,
+            "to_account_id": "kotak"
+          },
+          "severity": "urgent",
+          "text": "By 2 Oct: move ₹768.99 HDFC → KOTAK (savings and set-asides). The plan is ₹47,000, but only ₹768.99 is free this month. With the card bills, ₹35,835.99 in all"
+        }
+      ],
+      "budget": {
+        "allocation_paise": 7700000,
+        "goals": [],
+        "income_paise": 13500000,
+        "kept_paise": 0,
+        "needs_goals_paise": 0,
+        "needs_paise": 2800000,
+        "partner_paise": 0,
+        "personal": {
+          "how": {
+            "result_label": "Personal",
+            "result_paise": 2588100,
+            "terms": [
+              {
+                "label": "Wants",
+                "paise": 2700000
+              },
+              {
+                "label": "Wants paid as fixed payments",
+                "paise": -111900
+              }
+            ]
+          },
+          "paise": 2588100
+        },
+        "plain_savings_paise": 5000000,
+        "reserve_needs_paise": 2700000,
+        "rest_savings_paise": 5000000,
+        "savings_paise": 8000000,
+        "savings_split": [
+          {
+            "key": "sip",
+            "label": "SIP",
+            "paise": 3000000
+          },
+          {
+            "key": "need_goals",
+            "label": "Need goals",
+            "paise": 0
+          },
+          {
+            "key": "plain_savings",
+            "label": "Savings",
+            "paise": 5000000
+          }
+        ],
+        "sip_paise": 3000000,
+        "skipped_paise": 0,
+        "spending_paise": 2700000,
+        "wants_goals_paise": 0,
+        "wants_listed_paise": 111900,
+        "wants_set_aside_paise": 0
+      },
+      "cards": [
+        {
+          "card_id": "visa",
+          "due_covered_paise": 600000,
+          "due_date": "2026-10-13",
+          "due_now_paise": 1800000,
+          "last_updated": "2026-10-01",
+          "name": "VISA",
+          "next_bill_est_paise": 2306700,
+          "next_covered_paise": 0,
+          "next_due_date": "2026-11-13",
+          "pay_from_account_id": "kotak",
+          "spent_this_period_paise": 900000,
+          "to_move_paise": 3506700
+        },
+        {
+          "card_id": "upi",
+          "due_covered_paise": 0,
+          "due_date": null,
+          "due_now_paise": 0,
+          "last_updated": "2026-10-29",
+          "name": "UPI",
+          "next_bill_est_paise": 497500,
+          "next_covered_paise": 497500,
+          "next_due_date": "2026-10-28",
+          "pay_from_account_id": null,
+          "spent_this_period_paise": 250000,
+          "to_move_paise": 0
+        }
+      ],
+      "cash": {
+        "alloc_remaining": 4700000,
+        "alloc_to_move": 76899,
+        "alloc_unfunded": 4623101,
+        "for_dates": 0,
+        "free": 718100,
+        "free_before_top_up": 794999
+      },
+      "dates_pot": null,
+      "idle_paise": 0,
+      "next_period": {
+        "arrives": "2026-10-30",
+        "committed_paise": 2200000,
+        "income_paise": 9500000,
+        "label": "November money",
+        "left_paise": 7300000
+      },
+      "order": [
+        {
+          "amount_paise": 7700000,
+          "detail": "₹47,000 still to move to KOTAK (savings ₹50,000 + yearly bills ₹27,000)",
+          "key": "save",
+          "status": "todo",
+          "title": "Save"
+        },
+        {
+          "amount_paise": 3000000,
+          "detail": "SIP ₹30,000 due 7 Oct",
+          "key": "invest",
+          "status": "late",
+          "title": "Invest"
+        },
+        {
+          "amount_paise": 100000,
+          "detail": "Donation ₹1,000 due 28 Oct",
+          "key": "needs",
+          "status": "late",
+          "title": "Needs"
+        },
+        {
+          "amount_paise": 411900,
+          "detail": "Spotify ₹119 due 14 Oct · Perfume ₹4,000 due 18 Oct",
+          "key": "wants",
+          "status": "late",
+          "title": "Wants"
+        },
+        {
+          "amount_paise": 4604200,
+          "detail": "₹46,042 owed on the cards (₹11,500 spent on them this pay period); ₹10,975 already in KOTAK, move ₹35,067 more",
+          "key": "cards",
+          "status": "late",
+          "title": "Card bills"
+        },
+        {
+          "amount_paise": 718100,
+          "detail": "Safe to spend until 30 Oct",
+          "key": "spend",
+          "status": "ok",
+          "title": "Spend"
+        }
+      ],
+      "per_week": {
+        "how": {
+          "result_label": "Per week",
+          "result_paise": 718100,
+          "terms": [
+            {
+              "label": "Safe to spend",
+              "paise": 718100
+            }
+          ]
+        },
+        "paise": 718100
+      },
+      "period": {
+        "days_left": 1,
+        "label": "October money",
+        "next_income": {
+          "arrives": "2026-10-30",
+          "label": "November money"
+        },
+        "start": "2026-09-30",
+        "until": "2026-10-30"
+      },
+      "planned": {
+        "items": [
+          {
+            "amount_paise": 900000,
+            "kind": "date",
+            "label": "Far away",
+            "on": "2026-12-25"
+          }
+        ],
+        "total_paise": 900000
+      },
+      "questions": [],
+      "recovery": {
+        "months": 3,
+        "owed_paise": 4623101,
+        "per_month_paise": 1541034
+      },
+      "safe_to_spend": {
+        "how": {
+          "result_label": "Safe to spend",
+          "result_paise": 718100,
+          "terms": [
+            {
+              "label": "HDFC balance",
+              "paise": 4301699
+            },
+            {
+              "label": "Card money to move",
+              "paise": -3506700
+            },
+            {
+              "label": "Savings to move",
+              "paise": -76899
+            }
+          ]
+        },
+        "paise": 718100
+      },
+      "spare": {
+        "account_name": "KOTAK",
+        "kept_paise": 202500,
+        "spare_paise": 202500,
+        "steps": []
+      },
+      "spending": {
+        "allowance_paise": 2700000,
+        "before_tracking_paise": 720000,
+        "dates": null,
+        "left_paise": 718100,
+        "overspend_paise": 0,
+        "paid_commitments": [],
+        "personal_allowance_paise": 2700000,
+        "personal_left_paise": 718100,
+        "spent_paise": 1150000,
+        "spread_paid": [],
+        "tracked": true
+      },
+      "status": "green",
+      "today": "2026-10-29",
+      "upcoming": [
+        {
+          "amount_paise": 1800000,
+          "date": "2026-10-29",
+          "kind": "card_due",
+          "label": "VISA bill"
+        },
+        {
+          "amount_paise": 2200000,
+          "date": "2026-11-03",
+          "kind": "commitment",
+          "label": "Rent"
+        }
+      ]
+    }
+  },
+  {
+    "name": "busy_month_end_year_end",
+    "plan": {
+      "accounts": [
+        {
+          "account_id": "hdfc",
+          "balance_as_of": "2026-12-31T04:30:00Z",
+          "balance_paise": 4301699,
+          "bank_check": null,
+          "earmarks": [
+            {
+              "kind": "card_money_to_move",
+              "label": "Card money to move",
+              "paise": 3506700,
+              "ref_id": null
+            },
+            {
+              "kind": "left_to_spend",
+              "label": "Left to spend",
+              "paise": 794999,
+              "ref_id": null
+            }
+          ],
+          "free": {
+            "how": {
+              "result_label": "Free",
+              "result_paise": 0,
+              "terms": [
+                {
+                  "label": "HDFC balance",
+                  "paise": 4301699
+                },
+                {
+                  "label": "Card money to move",
+                  "paise": -3506700
+                },
+                {
+                  "label": "Left to spend",
+                  "paise": -794999
+                }
+              ]
+            },
+            "paise": 0
+          },
+          "gap": null,
+          "name": "HDFC",
+          "role": "spending"
+        },
+        {
+          "account_id": "kotak",
+          "balance_as_of": "2026-09-20T04:30:00Z",
+          "balance_paise": 9500000,
+          "bank_check": null,
+          "earmarks": [
+            {
+              "kind": "bill_set_aside",
+              "label": "Insurance",
+              "paise": 600000,
+              "ref_id": ""
+            },
+            {
+              "kind": "fixed_payments",
+              "label": "Fixed payments",
+              "paise": 2200000,
+              "ref_id": null
+            },
+            {
+              "kind": "card_money",
+              "label": "Card money",
+              "paise": 1097500,
+              "ref_id": null
+            }
+          ],
+          "free": {
+            "how": {
+              "result_label": "Free",
+              "result_paise": 5602500,
+              "terms": [
+                {
+                  "label": "KOTAK balance",
+                  "paise": 9500000
+                },
+                {
+                  "label": "Insurance",
+                  "paise": -600000
+                },
+                {
+                  "label": "Fixed payments",
+                  "paise": -2200000
+                },
+                {
+                  "label": "Card money",
+                  "paise": -1097500
+                }
+              ]
+            },
+            "paise": 5602500
+          },
+          "gap": null,
+          "name": "KOTAK",
+          "role": "reserve"
+        },
+        {
+          "account_id": "fd",
+          "balance_as_of": null,
+          "balance_paise": 50000000,
+          "bank_check": null,
+          "earmarks": [
+            {
+              "kind": "locked",
+              "label": "Locked",
+              "paise": 50000000,
+              "ref_id": null
+            }
+          ],
+          "free": {
+            "how": {
+              "result_label": "Free",
+              "result_paise": 0,
+              "terms": [
+                {
+                  "label": "FD balance",
+                  "paise": 50000000
+                },
+                {
+                  "label": "Locked",
+                  "paise": -50000000
+                }
+              ]
+            },
+            "paise": 0
+          },
+          "gap": null,
+          "name": "FD",
+          "role": "other"
+        },
+        {
+          "account_id": "rd",
+          "balance_as_of": null,
+          "balance_paise": 12000000,
+          "bank_check": null,
+          "earmarks": [
+            {
+              "kind": "locked",
+              "label": "Locked",
+              "paise": 12000000,
+              "ref_id": null
+            }
+          ],
+          "free": {
+            "how": {
+              "result_label": "Free",
+              "result_paise": 0,
+              "terms": [
+                {
+                  "label": "RD balance",
+                  "paise": 12000000
+                },
+                {
+                  "label": "Locked",
+                  "paise": -12000000
+                }
+              ]
+            },
+            "paise": 0
+          },
+          "gap": null,
+          "name": "RD",
+          "role": "other"
+        }
+      ],
+      "actions": [
+        {
+          "ledger": {
+            "amount_paise": 3506700,
+            "from_account_id": "hdfc",
+            "key": "visa:2026-10-13",
+            "kind": "card_bill",
+            "parts": [
+              {
+                "amount_paise": 1200000,
+                "key": "visa:2026-10-13"
+              },
+              {
+                "amount_paise": 2306700,
+                "key": "visa:2026-11-13"
+              }
+            ],
+            "skippable_paise": 0,
+            "to_account_id": "kotak"
+          },
+          "severity": "urgent",
+          "text": "Move ₹35,067 HDFC → KOTAK for VISA's bill (₹12,000) and spends since (₹23,067), pay by 13 Oct"
+        },
+        {
+          "ledger": {
+            "amount_paise": 0,
+            "from_account_id": "hdfc",
+            "key": "2026-12-05",
+            "kind": "allocation",
+            "skippable_paise": 4400000,
+            "to_account_id": "kotak"
+          },
+          "severity": "urgent",
+          "text": "Savings top-up of ₹44,000 HDFC → KOTAK is due by 2 Jan, but nothing is free in HDFC. Skip it this month, or move money in first"
+        },
+        {
+          "ledger": null,
+          "severity": "warn",
+          "text": "KOTAK free savings are ₹56,025, below your ₹80,000 floor"
+        }
+      ],
+      "budget": {
+        "allocation_paise": 7400000,
+        "goals": [],
+        "income_paise": 13500000,
+        "kept_paise": 0,
+        "needs_goals_paise": 0,
+        "needs_paise": 3100000,
+        "partner_paise": 0,
+        "personal": {
+          "how": {
+            "result_label": "Personal",
+            "result_paise": 2588100,
+            "terms": [
+              {
+                "label": "Wants",
+                "paise": 2700000
+              },
+              {
+                "label": "Wants paid as fixed payments",
+                "paise": -111900
+              }
+            ]
+          },
+          "paise": 2588100
+        },
+        "plain_savings_paise": 4700000,
+        "reserve_needs_paise": 2700000,
+        "rest_savings_paise": 4700000,
+        "savings_paise": 7700000,
+        "savings_split": [
+          {
+            "key": "sip",
+            "label": "SIP",
+            "paise": 3000000
+          },
+          {
+            "key": "need_goals",
+            "label": "Need goals",
+            "paise": 0
+          },
+          {
+            "key": "plain_savings",
+            "label": "Savings",
+            "paise": 4700000
+          }
+        ],
+        "sip_paise": 3000000,
+        "skipped_paise": 0,
+        "spending_paise": 2700000,
+        "wants_goals_paise": 0,
+        "wants_listed_paise": 111900,
+        "wants_set_aside_paise": 0
+      },
+      "cards": [
+        {
+          "card_id": "visa",
+          "due_covered_paise": 600000,
+          "due_date": "2026-10-13",
+          "due_now_paise": 1800000,
+          "last_updated": "2026-10-01",
+          "name": "VISA",
+          "next_bill_est_paise": 2306700,
+          "next_covered_paise": 0,
+          "next_due_date": "2026-11-13",
+          "pay_from_account_id": "kotak",
+          "spent_this_period_paise": 900000,
+          "to_move_paise": 3506700
+        },
+        {
+          "card_id": "upi",
+          "due_covered_paise": 0,
+          "due_date": null,
+          "due_now_paise": 0,
+          "last_updated": "2026-12-31",
+          "name": "UPI",
+          "next_bill_est_paise": 497500,
+          "next_covered_paise": 497500,
+          "next_due_date": "2026-10-28",
+          "pay_from_account_id": null,
+          "spent_this_period_paise": 250000,
+          "to_move_paise": 0
+        }
+      ],
+      "cash": {
+        "alloc_remaining": 4400000,
+        "alloc_to_move": 0,
+        "alloc_unfunded": 4400000,
+        "for_dates": 0,
+        "free": 794999,
+        "free_before_top_up": 794999
+      },
+      "dates_pot": null,
+      "idle_paise": 0,
+      "next_period": {
+        "arrives": "2027-01-05",
+        "committed_paise": 3711900,
+        "income_paise": 4000000,
+        "label": "January money",
+        "left_paise": 288100
+      },
+      "order": [
+        {
+          "amount_paise": 7400000,
+          "detail": "₹44,000 still to move to KOTAK (savings ₹47,000 + yearly bills ₹27,000)",
+          "key": "save",
+          "status": "todo",
+          "title": "Save"
+        },
+        {
+          "amount_paise": 3000000,
+          "detail": "SIP ₹30,000 due 7 Dec",
+          "key": "invest",
+          "status": "late",
+          "title": "Invest"
+        },
+        {
+          "amount_paise": 400000,
+          "detail": "Donation ₹1,000 due 28 Dec · Course ₹3,000 due 22 Dec",
+          "key": "needs",
+          "status": "late",
+          "title": "Needs"
+        },
+        {
+          "amount_paise": 11900,
+          "detail": "Spotify ₹119 due 14 Dec",
+          "key": "wants",
+          "status": "late",
+          "title": "Wants"
+        },
+        {
+          "amount_paise": 4604200,
+          "detail": "₹46,042 owed on the cards (₹11,500 spent on them this pay period); ₹10,975 already in KOTAK, move ₹35,067 more",
+          "key": "cards",
+          "status": "late",
+          "title": "Card bills"
+        },
+        {
+          "amount_paise": 794999,
+          "detail": "Safe to spend until 5 Jan",
+          "key": "spend",
+          "status": "ok",
+          "title": "Spend"
+        }
+      ],
+      "per_week": {
+        "how": {
+          "result_label": "Per week",
+          "result_paise": 794999,
+          "terms": [
+            {
+              "label": "Safe to spend",
+              "paise": 794999
+            }
+          ]
+        },
+        "paise": 794999
+      },
+      "period": {
+        "days_left": 5,
+        "label": "December money",
+        "next_income": {
+          "arrives": "2027-01-05",
+          "label": "January money"
+        },
+        "start": "2026-12-05",
+        "until": "2027-01-05"
+      },
+      "planned": {
+        "items": [],
+        "total_paise": 0
+      },
+      "questions": [],
+      "recovery": {
+        "months": 3,
+        "owed_paise": 4400000,
+        "per_month_paise": 1466667
+      },
+      "safe_to_spend": {
+        "how": {
+          "result_label": "Safe to spend",
+          "result_paise": 794999,
+          "terms": [
+            {
+              "label": "HDFC balance",
+              "paise": 4301699
+            },
+            {
+              "label": "Card money to move",
+              "paise": -3506700
+            }
+          ]
+        },
+        "paise": 794999
+      },
+      "spare": {
+        "account_name": "KOTAK",
+        "kept_paise": 0,
+        "spare_paise": 0,
+        "steps": []
+      },
+      "spending": {
+        "allowance_paise": 2700000,
+        "before_tracking_paise": 0,
+        "dates": null,
+        "left_paise": 1438100,
+        "overspend_paise": 0,
+        "paid_commitments": [],
+        "personal_allowance_paise": 2700000,
+        "personal_left_paise": 1438100,
+        "spent_paise": 1150000,
+        "spread_paid": [],
+        "tracked": true
+      },
+      "status": "green",
+      "today": "2026-12-31",
+      "upcoming": [
+        {
+          "amount_paise": 1800000,
+          "date": "2026-12-31",
+          "kind": "card_due",
+          "label": "VISA bill"
+        },
+        {
+          "amount_paise": 2200000,
+          "date": "2027-01-03",
+          "kind": "commitment",
+          "label": "Rent"
+        },
+        {
+          "amount_paise": 3000000,
+          "date": "2027-01-07",
+          "kind": "commitment",
+          "label": "SIP"
+        },
+        {
+          "amount_paise": 11900,
+          "date": "2027-01-14",
+          "kind": "commitment",
+          "label": "Spotify"
+        },
+        {
+          "amount_paise": 300000,
+          "date": "2027-01-22",
+          "kind": "commitment",
+          "label": "Course"
+        },
+        {
+          "amount_paise": 300000,
+          "date": "2027-01-25",
+          "kind": "commitment",
+          "label": "Maid"
+        },
+        {
+          "amount_paise": 100000,
+          "date": "2027-01-28",
+          "kind": "commitment",
+          "label": "Donation"
+        }
+      ]
+    }
+  },
+  {
+    "name": "busy_after_late_stale",
+    "plan": {
+      "accounts": [
+        {
+          "account_id": "hdfc",
+          "balance_as_of": "2027-02-28T04:30:00Z",
+          "balance_paise": 4301699,
+          "bank_check": null,
+          "earmarks": [
+            {
+              "kind": "fixed_payments",
+              "label": "Fixed payments",
+              "paise": 100000,
+              "ref_id": null
+            },
+            {
+              "kind": "card_money_to_move",
+              "label": "Card money to move",
+              "paise": 3506700,
+              "ref_id": null
+            },
+            {
+              "kind": "left_to_spend",
+              "label": "Left to spend",
+              "paise": 694999,
+              "ref_id": null
+            }
+          ],
+          "free": {
+            "how": {
+              "result_label": "Free",
+              "result_paise": 0,
+              "terms": [
+                {
+                  "label": "HDFC balance",
+                  "paise": 4301699
+                },
+                {
+                  "label": "Fixed payments",
+                  "paise": -100000
+                },
+                {
+                  "label": "Card money to move",
+                  "paise": -3506700
+                },
+                {
+                  "label": "Left to spend",
+                  "paise": -694999
+                }
+              ]
+            },
+            "paise": 0
+          },
+          "gap": null,
+          "name": "HDFC",
+          "role": "spending"
+        },
+        {
+          "account_id": "kotak",
+          "balance_as_of": "2026-09-20T04:30:00Z",
+          "balance_paise": 9500000,
+          "bank_check": null,
+          "earmarks": [
+            {
+              "kind": "bill_set_aside",
+              "label": "Insurance",
+              "paise": 1000000,
+              "ref_id": ""
+            },
+            {
+              "kind": "fixed_payments",
+              "label": "Fixed payments",
+              "paise": 2200000,
+              "ref_id": null
+            },
+            {
+              "kind": "card_money",
+              "label": "Card money",
+              "paise": 1097500,
+              "ref_id": null
+            }
+          ],
+          "free": {
+            "how": {
+              "result_label": "Free",
+              "result_paise": 5202500,
+              "terms": [
+                {
+                  "label": "KOTAK balance",
+                  "paise": 9500000
+                },
+                {
+                  "label": "Insurance",
+                  "paise": -1000000
+                },
+                {
+                  "label": "Fixed payments",
+                  "paise": -2200000
+                },
+                {
+                  "label": "Card money",
+                  "paise": -1097500
+                }
+              ]
+            },
+            "paise": 5202500
+          },
+          "gap": null,
+          "name": "KOTAK",
+          "role": "reserve"
+        },
+        {
+          "account_id": "fd",
+          "balance_as_of": null,
+          "balance_paise": 50000000,
+          "bank_check": null,
+          "earmarks": [
+            {
+              "kind": "locked",
+              "label": "Locked",
+              "paise": 50000000,
+              "ref_id": null
+            }
+          ],
+          "free": {
+            "how": {
+              "result_label": "Free",
+              "result_paise": 0,
+              "terms": [
+                {
+                  "label": "FD balance",
+                  "paise": 50000000
+                },
+                {
+                  "label": "Locked",
+                  "paise": -50000000
+                }
+              ]
+            },
+            "paise": 0
+          },
+          "gap": null,
+          "name": "FD",
+          "role": "other"
+        },
+        {
+          "account_id": "rd",
+          "balance_as_of": null,
+          "balance_paise": 12000000,
+          "bank_check": null,
+          "earmarks": [
+            {
+              "kind": "locked",
+              "label": "Locked",
+              "paise": 12000000,
+              "ref_id": null
+            }
+          ],
+          "free": {
+            "how": {
+              "result_label": "Free",
+              "result_paise": 0,
+              "terms": [
+                {
+                  "label": "RD balance",
+                  "paise": 12000000
+                },
+                {
+                  "label": "Locked",
+                  "paise": -12000000
+                }
+              ]
+            },
+            "paise": 0
+          },
+          "gap": null,
+          "name": "RD",
+          "role": "other"
+        }
+      ],
+      "actions": [
+        {
+          "ledger": {
+            "amount_paise": 3506700,
+            "from_account_id": "hdfc",
+            "key": "visa:2026-10-13",
+            "kind": "card_bill",
+            "parts": [
+              {
+                "amount_paise": 1200000,
+                "key": "visa:2026-10-13"
+              },
+              {
+                "amount_paise": 2306700,
+                "key": "visa:2026-11-13"
+              }
+            ],
+            "skippable_paise": 0,
+            "to_account_id": "kotak"
+          },
+          "severity": "urgent",
+          "text": "Move ₹35,067 HDFC → KOTAK for VISA's bill (₹12,000) and spends since (₹23,067), pay by 13 Oct"
+        },
+        {
+          "ledger": {
+            "amount_paise": 0,
+            "from_account_id": "hdfc",
+            "key": "2027-02-05",
+            "kind": "allocation",
+            "skippable_paise": 4400000,
+            "to_account_id": "kotak"
+          },
+          "severity": "urgent",
+          "text": "Savings top-up of ₹44,000 HDFC → KOTAK is due by 2 Mar, but nothing is free in HDFC. Skip it this month, or move money in first"
+        },
+        {
+          "ledger": null,
+          "severity": "warn",
+          "text": "KOTAK free savings are ₹52,025, below your ₹80,000 floor"
+        }
+      ],
+      "budget": {
+        "allocation_paise": 7400000,
+        "goals": [],
+        "income_paise": 13500000,
+        "kept_paise": 0,
+        "needs_goals_paise": 0,
+        "needs_paise": 3100000,
+        "partner_paise": 0,
+        "personal": {
+          "how": {
+            "result_label": "Personal",
+            "result_paise": 2588100,
+            "terms": [
+              {
+                "label": "Wants",
+                "paise": 2700000
+              },
+              {
+                "label": "Wants paid as fixed payments",
+                "paise": -111900
+              }
+            ]
+          },
+          "paise": 2588100
+        },
+        "plain_savings_paise": 4700000,
+        "reserve_needs_paise": 2700000,
+        "rest_savings_paise": 4700000,
+        "savings_paise": 7700000,
+        "savings_split": [
+          {
+            "key": "sip",
+            "label": "SIP",
+            "paise": 3000000
+          },
+          {
+            "key": "need_goals",
+            "label": "Need goals",
+            "paise": 0
+          },
+          {
+            "key": "plain_savings",
+            "label": "Savings",
+            "paise": 4700000
+          }
+        ],
+        "sip_paise": 3000000,
+        "skipped_paise": 0,
+        "spending_paise": 2700000,
+        "wants_goals_paise": 0,
+        "wants_listed_paise": 111900,
+        "wants_set_aside_paise": 0
+      },
+      "cards": [
+        {
+          "card_id": "visa",
+          "due_covered_paise": 600000,
+          "due_date": "2026-10-13",
+          "due_now_paise": 1800000,
+          "last_updated": "2026-10-01",
+          "name": "VISA",
+          "next_bill_est_paise": 2306700,
+          "next_covered_paise": 0,
+          "next_due_date": "2026-11-13",
+          "pay_from_account_id": "kotak",
+          "spent_this_period_paise": 900000,
+          "to_move_paise": 3506700
+        },
+        {
+          "card_id": "upi",
+          "due_covered_paise": 0,
+          "due_date": null,
+          "due_now_paise": 0,
+          "last_updated": "2027-02-28",
+          "name": "UPI",
+          "next_bill_est_paise": 497500,
+          "next_covered_paise": 497500,
+          "next_due_date": "2026-10-28",
+          "pay_from_account_id": null,
+          "spent_this_period_paise": 250000,
+          "to_move_paise": 0
+        }
+      ],
+      "cash": {
+        "alloc_remaining": 4400000,
+        "alloc_to_move": 0,
+        "alloc_unfunded": 4400000,
+        "for_dates": 0,
+        "free": 694999,
+        "free_before_top_up": 694999
+      },
+      "dates_pot": null,
+      "idle_paise": 0,
+      "next_period": {
+        "arrives": "2027-03-05",
+        "committed_paise": 3411900,
+        "income_paise": 4000000,
+        "label": "March money",
+        "left_paise": 588100
+      },
+      "order": [
+        {
+          "amount_paise": 7400000,
+          "detail": "₹44,000 still to move to KOTAK (savings ₹47,000 + yearly bills ₹27,000)",
+          "key": "save",
+          "status": "todo",
+          "title": "Save"
+        },
+        {
+          "amount_paise": 3000000,
+          "detail": "SIP ₹30,000 due 7 Feb",
+          "key": "invest",
+          "status": "late",
+          "title": "Invest"
+        },
+        {
+          "amount_paise": 400000,
+          "detail": "Donation ₹1,000 due 28 Feb · Course ₹3,000 due 22 Feb",
+          "key": "needs",
+          "status": "late",
+          "title": "Needs"
+        },
+        {
+          "amount_paise": 411900,
+          "detail": "Spotify ₹119 due 14 Feb · Perfume ₹4,000 due 18 Feb",
+          "key": "wants",
+          "status": "late",
+          "title": "Wants"
+        },
+        {
+          "amount_paise": 4604200,
+          "detail": "₹46,042 owed on the cards (₹11,500 spent on them this pay period); ₹10,975 already in KOTAK, move ₹35,067 more",
+          "key": "cards",
+          "status": "late",
+          "title": "Card bills"
+        },
+        {
+          "amount_paise": 694999,
+          "detail": "Safe to spend until 5 Mar",
+          "key": "spend",
+          "status": "ok",
+          "title": "Spend"
+        }
+      ],
+      "per_week": {
+        "how": {
+          "result_label": "Per week",
+          "result_paise": 694999,
+          "terms": [
+            {
+              "label": "Safe to spend",
+              "paise": 694999
+            }
+          ]
+        },
+        "paise": 694999
+      },
+      "period": {
+        "days_left": 5,
+        "label": "February money",
+        "next_income": {
+          "arrives": "2027-03-05",
+          "label": "March money"
+        },
+        "start": "2027-02-05",
+        "until": "2027-03-05"
+      },
+      "planned": {
+        "items": [],
+        "total_paise": 0
+      },
+      "questions": [],
+      "recovery": {
+        "months": 3,
+        "owed_paise": 4400000,
+        "per_month_paise": 1466667
+      },
+      "safe_to_spend": {
+        "how": {
+          "result_label": "Safe to spend",
+          "result_paise": 694999,
+          "terms": [
+            {
+              "label": "HDFC balance",
+              "paise": 4301699
+            },
+            {
+              "label": "Fixed payments before 5 Mar",
+              "paise": -100000
+            },
+            {
+              "label": "Card money to move",
+              "paise": -3506700
+            }
+          ]
+        },
+        "paise": 694999
+      },
+      "spare": {
+        "account_name": "KOTAK",
+        "kept_paise": 0,
+        "spare_paise": 0,
+        "steps": []
+      },
+      "spending": {
+        "allowance_paise": 2700000,
+        "before_tracking_paise": 0,
+        "dates": null,
+        "left_paise": 1438100,
+        "overspend_paise": 0,
+        "paid_commitments": [],
+        "personal_allowance_paise": 2700000,
+        "personal_left_paise": 1438100,
+        "spent_paise": 1150000,
+        "spread_paid": [],
+        "tracked": true
+      },
+      "status": "green",
+      "today": "2027-02-28",
+      "upcoming": [
+        {
+          "amount_paise": 100000,
+          "date": "2027-02-28",
+          "kind": "commitment",
+          "label": "Donation"
+        },
+        {
+          "amount_paise": 1800000,
+          "date": "2027-02-28",
+          "kind": "card_due",
+          "label": "VISA bill"
+        },
+        {
+          "amount_paise": 2200000,
+          "date": "2027-03-03",
+          "kind": "commitment",
+          "label": "Rent"
+        },
+        {
+          "amount_paise": 3000000,
+          "date": "2027-03-07",
+          "kind": "commitment",
+          "label": "SIP"
+        },
+        {
+          "amount_paise": 11900,
+          "date": "2027-03-14",
+          "kind": "commitment",
+          "label": "Spotify"
+        },
+        {
+          "amount_paise": 300000,
+          "date": "2027-03-25",
+          "kind": "commitment",
+          "label": "Maid"
+        },
+        {
+          "amount_paise": 100000,
+          "date": "2027-03-28",
+          "kind": "commitment",
+          "label": "Donation"
+        }
+      ]
+    }
+  },
+  {
+    "name": "no_reserve_account",
+    "plan": {
+      "accounts": [
+        {
+          "account_id": "hdfc",
+          "balance_as_of": "2026-10-05T04:30:00Z",
+          "balance_paise": 2000000,
+          "bank_check": null,
+          "earmarks": [
+            {
+              "kind": "fixed_payments",
+              "label": "Fixed payments",
+              "paise": 6211900,
+              "ref_id": null
+            },
+            {
+              "kind": "card_money",
+              "label": "Card bills",
+              "paise": 4604200,
+              "ref_id": null
+            }
+          ],
+          "free": {
+            "how": {
+              "result_label": "Free",
+              "result_paise": -8816100,
+              "terms": [
+                {
+                  "label": "HDFC balance",
+                  "paise": 2000000
+                },
+                {
+                  "label": "Fixed payments",
+                  "paise": -6211900
+                },
+                {
+                  "label": "Card bills",
+                  "paise": -4604200
+                }
+              ]
+            },
+            "paise": -8816100
+          },
+          "gap": {
+            "causes": [],
+            "paise": 8816100,
+            "text": "₹88,161 short"
+          },
+          "name": "HDFC",
+          "role": "other"
+        },
+        {
+          "account_id": "fd",
+          "balance_as_of": null,
+          "balance_paise": 9000000,
+          "bank_check": null,
+          "earmarks": [
+            {
+              "kind": "locked",
+              "label": "Locked",
+              "paise": 9000000,
+              "ref_id": null
+            }
+          ],
+          "free": {
+            "how": {
+              "result_label": "Free",
+              "result_paise": 0,
+              "terms": [
+                {
+                  "label": "FD balance",
+                  "paise": 9000000
+                },
+                {
+                  "label": "Locked",
+                  "paise": -9000000
+                }
+              ]
+            },
+            "paise": 0
+          },
+          "gap": null,
+          "name": "FD",
+          "role": "other"
+        }
+      ],
+      "actions": [],
+      "budget": {
+        "allocation_paise": 7800000,
+        "goals": [],
+        "income_paise": 13500000,
+        "kept_paise": 0,
+        "needs_goals_paise": 0,
+        "needs_paise": 2800000,
+        "partner_paise": 0,
+        "personal": {
+          "how": {
+            "result_label": "Personal",
+            "result_paise": 2588100,
+            "terms": [
+              {
+                "label": "Wants",
+                "paise": 2700000
+              },
+              {
+                "label": "Wants paid as fixed payments",
+                "paise": -111900
+              }
+            ]
+          },
+          "paise": 2588100
+        },
+        "plain_savings_paise": 5000000,
+        "reserve_needs_paise": 2800000,
+        "rest_savings_paise": 5000000,
+        "savings_paise": 8000000,
+        "savings_split": [
+          {
+            "key": "sip",
+            "label": "SIP",
+            "paise": 3000000
+          },
+          {
+            "key": "need_goals",
+            "label": "Need goals",
+            "paise": 0
+          },
+          {
+            "key": "plain_savings",
+            "label": "Savings",
+            "paise": 5000000
+          }
+        ],
+        "sip_paise": 3000000,
+        "skipped_paise": 0,
+        "spending_paise": 2700000,
+        "wants_goals_paise": 0,
+        "wants_listed_paise": 111900,
+        "wants_set_aside_paise": 0
+      },
+      "cards": [
+        {
+          "card_id": "visa",
+          "due_covered_paise": 600000,
+          "due_date": "2026-10-13",
+          "due_now_paise": 1800000,
+          "last_updated": "2026-10-01",
+          "name": "VISA",
+          "next_bill_est_paise": 2306700,
+          "next_covered_paise": 0,
+          "next_due_date": "2026-11-13",
+          "pay_from_account_id": "kotak",
+          "spent_this_period_paise": 900000,
+          "to_move_paise": 3506700
+        },
+        {
+          "card_id": "upi",
+          "due_covered_paise": 0,
+          "due_date": null,
+          "due_now_paise": 0,
+          "last_updated": "2026-10-05",
+          "name": "UPI",
+          "next_bill_est_paise": 497500,
+          "next_covered_paise": 497500,
+          "next_due_date": "2026-10-28",
+          "pay_from_account_id": null,
+          "spent_this_period_paise": 250000,
+          "to_move_paise": 0
+        }
+      ],
+      "cash": {
+        "alloc_remaining": 0,
+        "alloc_to_move": 0,
+        "alloc_unfunded": 0,
+        "for_dates": 0,
+        "free": -8816100,
+        "free_before_top_up": -8816100
+      },
+      "dates_pot": null,
+      "idle_paise": 0,
+      "next_period": {
+        "arrives": "2026-10-30",
+        "committed_paise": 2200000,
+        "income_paise": 9500000,
+        "label": "November money",
+        "left_paise": 7300000
+      },
+      "order": [
+        {
+          "amount_paise": 3000000,
+          "detail": "SIP ₹30,000 due 7 Oct",
+          "key": "invest",
+          "status": "todo",
+          "title": "Invest"
+        },
+        {
+          "amount_paise": 4700000,
+          "detail": "Rent ₹22,000 due 3 Oct · Donation ₹1,000 due 28 Oct · Insurance ₹24,000 due 12 Oct",
+          "key": "needs",
+          "status": "late",
+          "title": "Needs"
+        },
+        {
+          "amount_paise": 411900,
+          "detail": "Spotify ₹119 due 14 Oct · Perfume ₹4,000 due 18 Oct",
+          "key": "wants",
+          "status": "todo",
+          "title": "Wants"
+        },
+        {
+          "amount_paise": 0,
+          "detail": "Safe to spend until 30 Oct",
+          "key": "spend",
+          "status": "over",
+          "title": "Spend"
+        }
+      ],
+      "per_week": {
+        "how": {
+          "result_label": "Per week",
+          "result_paise": 0,
+          "terms": [
+            {
+              "label": "Safe to spend",
+              "paise": 0
+            },
+            {
+              "label": "For the other 3 weeks",
+              "paise": 0
+            }
+          ]
+        },
+        "paise": 0
+      },
+      "period": {
+        "days_left": 25,
+        "label": "October money",
+        "next_income": {
+          "arrives": "2026-10-30",
+          "label": "November money"
+        },
+        "start": "2026-09-30",
+        "until": "2026-10-30"
+      },
+      "planned": {
+        "items": [
+          {
+            "amount_paise": 450000,
+            "kind": "date",
+            "label": "Dinner",
+            "on": "2026-10-18"
+          },
+          {
+            "amount_paise": 900000,
+            "kind": "date",
+            "label": "Far away",
+            "on": "2026-12-25"
+          }
+        ],
+        "total_paise": 1350000
+      },
+      "questions": [],
+      "recovery": {
+        "months": 3,
+        "owed_paise": 8816100,
+        "per_month_paise": 2938700
+      },
+      "safe_to_spend": {
+        "how": {
+          "result_label": "Safe to spend",
+          "result_paise": 0,
+          "terms": [
+            {
+              "label": "HDFC balance",
+              "paise": 2000000
+            },
+            {
+              "label": "Fixed payments before 30 Oct",
+              "paise": -6211900
+            },
+            {
+              "label": "Card bills",
+              "paise": -4604200
+            },
+            {
+              "label": "Not below ₹0",
+              "paise": 8816100
+            }
+          ]
+        },
+        "paise": 0
+      },
+      "spare": {
+        "account_name": "",
+        "kept_paise": 0,
+        "spare_paise": 0,
+        "steps": []
+      },
+      "spending": {
+        "allowance_paise": 2700000,
+        "before_tracking_paise": 720000,
+        "dates": null,
+        "left_paise": 718100,
+        "overspend_paise": 0,
+        "paid_commitments": [],
+        "personal_allowance_paise": 2700000,
+        "personal_left_paise": 718100,
+        "spent_paise": 1150000,
+        "spread_paid": [],
+        "tracked": true
+      },
+      "status": "red",
+      "today": "2026-10-05",
+      "upcoming": [
+        {
+          "amount_paise": 3000000,
+          "date": "2026-10-07",
+          "kind": "commitment",
+          "label": "SIP"
+        },
+        {
+          "amount_paise": 2400000,
+          "date": "2026-10-12",
+          "kind": "commitment",
+          "label": "Insurance"
+        },
+        {
+          "amount_paise": 1800000,
+          "date": "2026-10-13",
+          "kind": "card_due",
+          "label": "VISA bill"
+        },
+        {
+          "amount_paise": 11900,
+          "date": "2026-10-14",
+          "kind": "commitment",
+          "label": "Spotify"
+        },
+        {
+          "amount_paise": 400000,
+          "date": "2026-10-18",
+          "kind": "commitment",
+          "label": "Perfume"
+        },
+        {
+          "amount_paise": 450000,
+          "date": "2026-10-18",
+          "kind": "planned_date",
+          "label": "Dinner"
+        },
+        {
+          "amount_paise": 300000,
+          "date": "2026-10-25",
+          "kind": "commitment",
+          "label": "Maid"
+        },
+        {
+          "amount_paise": 100000,
+          "date": "2026-10-28",
+          "kind": "commitment",
+          "label": "Donation"
+        },
+        {
+          "amount_paise": 497500,
+          "date": "2026-10-28",
+          "kind": "card_bill",
+          "label": "UPI next bill (est.)"
+        },
+        {
+          "amount_paise": 2200000,
+          "date": "2026-11-03",
+          "kind": "commitment",
+          "label": "Rent"
+        }
+      ]
+    }
+  },
+  {
+    "name": "overspent_and_short",
+    "plan": {
+      "accounts": [
+        {
+          "account_id": "hdfc",
+          "balance_as_of": "2026-10-05T04:30:00Z",
+          "balance_paise": 150000,
+          "bank_check": null,
+          "earmarks": [
+            {
+              "kind": "fixed_payments",
+              "label": "Fixed payments",
+              "paise": 3511900,
+              "ref_id": null
+            },
+            {
+              "kind": "card_money_to_move",
+              "label": "Card money to move",
+              "paise": 3506700,
+              "ref_id": null
+            }
+          ],
+          "free": {
+            "how": {
+              "result_label": "Free",
+              "result_paise": -6868600,
+              "terms": [
+                {
+                  "label": "HDFC balance",
+                  "paise": 150000
+                },
+                {
+                  "label": "Fixed payments",
+                  "paise": -3511900
+                },
+                {
+                  "label": "Card money to move",
+                  "paise": -3506700
+                }
+              ]
+            },
+            "paise": -6868600
+          },
+          "gap": {
+            "causes": [],
+            "paise": 6868600,
+            "text": "₹68,686 short"
+          },
+          "name": "HDFC",
+          "role": "spending"
+        },
+        {
+          "account_id": "kotak",
+          "balance_as_of": "2026-09-20T04:30:00Z",
+          "balance_paise": 9500000,
+          "bank_check": null,
+          "earmarks": [
+            {
+              "kind": "fixed_payments",
+              "label": "Fixed payments",
+              "paise": 2700000,
+              "ref_id": null
+            },
+            {
+              "kind": "card_money",
+              "label": "Card money",
+              "paise": 1097500,
+              "ref_id": null
+            }
+          ],
+          "free": {
+            "how": {
+              "result_label": "Free",
+              "result_paise": 5702500,
+              "terms": [
+                {
+                  "label": "KOTAK balance",
+                  "paise": 9500000
+                },
+                {
+                  "label": "Fixed payments",
+                  "paise": -2700000
+                },
+                {
+                  "label": "Card money",
+                  "paise": -1097500
+                }
+              ]
+            },
+            "paise": 5702500
+          },
+          "gap": null,
+          "name": "KOTAK",
+          "role": "reserve"
+        },
+        {
+          "account_id": "fd",
+          "balance_as_of": null,
+          "balance_paise": 50000000,
+          "bank_check": null,
+          "earmarks": [
+            {
+              "kind": "locked",
+              "label": "Locked",
+              "paise": 50000000,
+              "ref_id": null
+            }
+          ],
+          "free": {
+            "how": {
+              "result_label": "Free",
+              "result_paise": 0,
+              "terms": [
+                {
+                  "label": "FD balance",
+                  "paise": 50000000
+                },
+                {
+                  "label": "Locked",
+                  "paise": -50000000
+                }
+              ]
+            },
+            "paise": 0
+          },
+          "gap": null,
+          "name": "FD",
+          "role": "other"
+        },
+        {
+          "account_id": "rd",
+          "balance_as_of": null,
+          "balance_paise": 12000000,
+          "bank_check": null,
+          "earmarks": [
+            {
+              "kind": "locked",
+              "label": "Locked",
+              "paise": 12000000,
+              "ref_id": null
+            }
+          ],
+          "free": {
+            "how": {
+              "result_label": "Free",
+              "result_paise": 0,
+              "terms": [
+                {
+                  "label": "RD balance",
+                  "paise": 12000000
+                },
+                {
+                  "label": "Locked",
+                  "paise": -12000000
+                }
+              ]
+            },
+            "paise": 0
+          },
+          "gap": null,
+          "name": "RD",
+          "role": "other"
+        }
+      ],
+      "actions": [
+        {
+          "ledger": {
+            "amount_paise": 3506700,
+            "from_account_id": "hdfc",
+            "key": "visa:2026-10-13",
+            "kind": "card_bill",
+            "parts": [
+              {
+                "amount_paise": 1200000,
+                "key": "visa:2026-10-13"
+              },
+              {
+                "amount_paise": 2306700,
+                "key": "visa:2026-11-13"
+              }
+            ],
+            "skippable_paise": 0,
+            "to_account_id": "kotak"
+          },
+          "severity": "warn",
+          "text": "Move ₹35,067 HDFC → KOTAK for VISA's bill (₹12,000) and spends since (₹23,067), pay by 13 Oct"
+        },
+        {
+          "ledger": {
+            "amount_paise": 0,
+            "from_account_id": "hdfc",
+            "key": "2026-09-30",
+            "kind": "allocation",
+            "skippable_paise": 7200000,
+            "to_account_id": "kotak"
+          },
+          "severity": "urgent",
+          "text": "Savings top-up of ₹72,000 HDFC → KOTAK is due by 2 Oct, but nothing is free in HDFC. Skip it this month, or move money in first"
+        },
+        {
+          "ledger": null,
+          "severity": "urgent",
+          "text": "HDFC holds ₹1,500 but ₹35,119 leaves it before 30 Oct: move ₹33,619 KOTAK → HDFC"
+        },
+        {
+          "ledger": null,
+          "severity": "warn",
+          "text": "KOTAK free savings are ₹57,025, below your ₹5,00,000 floor"
+        }
+      ],
+      "budget": {
+        "allocation_paise": 7700000,
+        "goals": [],
+        "income_paise": 13500000,
+        "kept_paise": 0,
+        "needs_goals_paise": 0,
+        "needs_paise": 2800000,
+        "partner_paise": 0,
+        "personal": {
+          "how": {
+            "result_label": "Personal",
+            "result_paise": 2588100,
+            "terms": [
+              {
+                "label": "Wants",
+                "paise": 2700000
+              },
+              {
+                "label": "Wants paid as fixed payments",
+                "paise": -111900
+              }
+            ]
+          },
+          "paise": 2588100
+        },
+        "plain_savings_paise": 5000000,
+        "reserve_needs_paise": 2700000,
+        "rest_savings_paise": 5000000,
+        "savings_paise": 8000000,
+        "savings_split": [
+          {
+            "key": "sip",
+            "label": "SIP",
+            "paise": 3000000
+          },
+          {
+            "key": "need_goals",
+            "label": "Need goals",
+            "paise": 0
+          },
+          {
+            "key": "plain_savings",
+            "label": "Savings",
+            "paise": 5000000
+          }
+        ],
+        "sip_paise": 3000000,
+        "skipped_paise": 0,
+        "spending_paise": 2700000,
+        "wants_goals_paise": 0,
+        "wants_listed_paise": 111900,
+        "wants_set_aside_paise": 0
+      },
+      "cards": [
+        {
+          "card_id": "visa",
+          "due_covered_paise": 600000,
+          "due_date": "2026-10-13",
+          "due_now_paise": 1800000,
+          "last_updated": "2026-10-01",
+          "name": "VISA",
+          "next_bill_est_paise": 2306700,
+          "next_covered_paise": 0,
+          "next_due_date": "2026-11-13",
+          "pay_from_account_id": "kotak",
+          "spent_this_period_paise": 9500000,
+          "to_move_paise": 3506700
+        },
+        {
+          "card_id": "upi",
+          "due_covered_paise": 0,
+          "due_date": null,
+          "due_now_paise": 0,
+          "last_updated": "2026-10-05",
+          "name": "UPI",
+          "next_bill_est_paise": 497500,
+          "next_covered_paise": 497500,
+          "next_due_date": "2026-10-28",
+          "pay_from_account_id": null,
+          "spent_this_period_paise": 250000,
+          "to_move_paise": 0
+        }
+      ],
+      "cash": {
+        "alloc_remaining": 7200000,
+        "alloc_to_move": 0,
+        "alloc_unfunded": 7200000,
+        "for_dates": 0,
+        "free": -6868600,
+        "free_before_top_up": -6868600
+      },
+      "dates_pot": null,
+      "idle_paise": 0,
+      "next_period": {
+        "arrives": "2026-10-30",
+        "committed_paise": 2200000,
+        "income_paise": 9500000,
+        "label": "November money",
+        "left_paise": 7300000
+      },
+      "order": [
+        {
+          "amount_paise": 7700000,
+          "detail": "₹72,000 still to move to KOTAK (savings ₹50,000 + yearly bills ₹27,000)",
+          "key": "save",
+          "status": "todo",
+          "title": "Save"
+        },
+        {
+          "amount_paise": 3000000,
+          "detail": "SIP ₹30,000 due 7 Oct",
+          "key": "invest",
+          "status": "todo",
+          "title": "Invest"
+        },
+        {
+          "amount_paise": 100000,
+          "detail": "Donation ₹1,000 due 28 Oct",
+          "key": "needs",
+          "status": "todo",
+          "title": "Needs"
+        },
+        {
+          "amount_paise": 411900,
+          "detail": "Spotify ₹119 due 14 Oct · Perfume ₹4,000 due 18 Oct",
+          "key": "wants",
+          "status": "todo",
+          "title": "Wants"
+        },
+        {
+          "amount_paise": 4604200,
+          "detail": "₹46,042 owed on the cards (₹97,500 spent on them this pay period); ₹10,975 already in KOTAK, move ₹35,067 more",
+          "key": "cards",
+          "status": "todo",
+          "title": "Card bills"
+        },
+        {
+          "amount_paise": 0,
+          "detail": "Safe to spend until 30 Oct",
+          "key": "spend",
+          "status": "over",
+          "title": "Spend"
+        }
+      ],
+      "per_week": {
+        "how": {
+          "result_label": "Per week",
+          "result_paise": 0,
+          "terms": [
+            {
+              "label": "Safe to spend",
+              "paise": 0
+            },
+            {
+              "label": "For the other 3 weeks",
+              "paise": 0
+            }
+          ]
+        },
+        "paise": 0
+      },
+      "period": {
+        "days_left": 25,
+        "label": "October money",
+        "next_income": {
+          "arrives": "2026-10-30",
+          "label": "November money"
+        },
+        "start": "2026-09-30",
+        "until": "2026-10-30"
+      },
+      "planned": {
+        "items": [
+          {
+            "amount_paise": 450000,
+            "kind": "date",
+            "label": "Dinner",
+            "on": "2026-10-18"
+          },
+          {
+            "amount_paise": 900000,
+            "kind": "date",
+            "label": "Far away",
+            "on": "2026-12-25"
+          }
+        ],
+        "total_paise": 1350000
+      },
+      "questions": [],
+      "recovery": {
+        "months": 3,
+        "owed_paise": 14568600,
+        "per_month_paise": 4856200
+      },
+      "safe_to_spend": {
+        "how": {
+          "result_label": "Safe to spend",
+          "result_paise": 0,
+          "terms": [
+            {
+              "label": "HDFC balance",
+              "paise": 150000
+            },
+            {
+              "label": "Fixed payments before 30 Oct",
+              "paise": -3511900
+            },
+            {
+              "label": "Card money to move",
+              "paise": -3506700
+            },
+            {
+              "label": "Not below ₹0",
+              "paise": 6868600
+            }
+          ]
+        },
+        "paise": 0
+      },
+      "spare": {
+        "account_name": "KOTAK",
+        "kept_paise": 0,
+        "spare_paise": 0,
+        "steps": []
+      },
+      "spending": {
+        "allowance_paise": 2700000,
+        "before_tracking_paise": 720000,
+        "dates": null,
+        "left_paise": 0,
+        "overspend_paise": 7881900,
+        "paid_commitments": [],
+        "personal_allowance_paise": 2700000,
+        "personal_left_paise": 0,
+        "spent_paise": 9750000,
+        "spread_paid": [],
+        "tracked": true
+      },
+      "status": "red",
+      "today": "2026-10-05",
+      "upcoming": [
+        {
+          "amount_paise": 3000000,
+          "date": "2026-10-07",
+          "kind": "commitment",
+          "label": "SIP"
+        },
+        {
+          "amount_paise": 2400000,
+          "date": "2026-10-12",
+          "kind": "commitment",
+          "label": "Insurance"
+        },
+        {
+          "amount_paise": 1800000,
+          "date": "2026-10-13",
+          "kind": "card_due",
+          "label": "VISA bill"
+        },
+        {
+          "amount_paise": 11900,
+          "date": "2026-10-14",
+          "kind": "commitment",
+          "label": "Spotify"
+        },
+        {
+          "amount_paise": 400000,
+          "date": "2026-10-18",
+          "kind": "commitment",
+          "label": "Perfume"
+        },
+        {
+          "amount_paise": 450000,
+          "date": "2026-10-18",
+          "kind": "planned_date",
+          "label": "Dinner"
+        },
+        {
+          "amount_paise": 300000,
+          "date": "2026-10-25",
+          "kind": "commitment",
+          "label": "Maid"
+        },
+        {
+          "amount_paise": 100000,
+          "date": "2026-10-28",
+          "kind": "commitment",
+          "label": "Donation"
+        },
+        {
+          "amount_paise": 497500,
+          "date": "2026-10-28",
+          "kind": "card_bill",
+          "label": "UPI next bill (est.)"
+        },
+        {
+          "amount_paise": 2200000,
+          "date": "2026-11-03",
+          "kind": "commitment",
+          "label": "Rent"
+        }
+      ]
+    }
+  },
+  {
+    "name": "untracked_cards_bps_allowance",
+    "plan": {
+      "accounts": [
+        {
+          "account_id": "hdfc",
+          "balance_as_of": "2026-10-05T04:30:00Z",
+          "balance_paise": 4301699,
+          "bank_check": null,
+          "earmarks": [
+            {
+              "kind": "fixed_payments",
+              "label": "Fixed payments",
+              "paise": 3511900,
+              "ref_id": null
+            },
+            {
+              "kind": "card_money_to_move",
+              "label": "Card money to move",
+              "paise": 3506700,
+              "ref_id": null
+            }
+          ],
+          "free": {
+            "how": {
+              "result_label": "Free",
+              "result_paise": -2716901,
+              "terms": [
+                {
+                  "label": "HDFC balance",
+                  "paise": 4301699
+                },
+                {
+                  "label": "Fixed payments",
+                  "paise": -3511900
+                },
+                {
+                  "label": "Card money to move",
+                  "paise": -3506700
+                }
+              ]
+            },
+            "paise": -2716901
+          },
+          "gap": {
+            "causes": [],
+            "paise": 2716901,
+            "text": "₹27,169.01 short"
+          },
+          "name": "HDFC",
+          "role": "spending"
+        },
+        {
+          "account_id": "kotak",
+          "balance_as_of": "2026-09-20T04:30:00Z",
+          "balance_paise": 9500000,
+          "bank_check": null,
+          "earmarks": [
+            {
+              "kind": "fixed_payments",
+              "label": "Fixed payments",
+              "paise": 2700000,
+              "ref_id": null
+            },
+            {
+              "kind": "card_money",
+              "label": "Card money",
+              "paise": 1097500,
+              "ref_id": null
+            }
+          ],
+          "free": {
+            "how": {
+              "result_label": "Free",
+              "result_paise": 5702500,
+              "terms": [
+                {
+                  "label": "KOTAK balance",
+                  "paise": 9500000
+                },
+                {
+                  "label": "Fixed payments",
+                  "paise": -2700000
+                },
+                {
+                  "label": "Card money",
+                  "paise": -1097500
+                }
+              ]
+            },
+            "paise": 5702500
+          },
+          "gap": null,
+          "name": "KOTAK",
+          "role": "reserve"
+        },
+        {
+          "account_id": "fd",
+          "balance_as_of": null,
+          "balance_paise": 50000000,
+          "bank_check": null,
+          "earmarks": [
+            {
+              "kind": "locked",
+              "label": "Locked",
+              "paise": 50000000,
+              "ref_id": null
+            }
+          ],
+          "free": {
+            "how": {
+              "result_label": "Free",
+              "result_paise": 0,
+              "terms": [
+                {
+                  "label": "FD balance",
+                  "paise": 50000000
+                },
+                {
+                  "label": "Locked",
+                  "paise": -50000000
+                }
+              ]
+            },
+            "paise": 0
+          },
+          "gap": null,
+          "name": "FD",
+          "role": "other"
+        },
+        {
+          "account_id": "rd",
+          "balance_as_of": null,
+          "balance_paise": 12000000,
+          "bank_check": null,
+          "earmarks": [
+            {
+              "kind": "locked",
+              "label": "Locked",
+              "paise": 12000000,
+              "ref_id": null
+            }
+          ],
+          "free": {
+            "how": {
+              "result_label": "Free",
+              "result_paise": 0,
+              "terms": [
+                {
+                  "label": "RD balance",
+                  "paise": 12000000
+                },
+                {
+                  "label": "Locked",
+                  "paise": -12000000
+                }
+              ]
+            },
+            "paise": 0
+          },
+          "gap": null,
+          "name": "RD",
+          "role": "other"
+        }
+      ],
+      "actions": [
+        {
+          "ledger": {
+            "amount_paise": 3506700,
+            "from_account_id": "hdfc",
+            "key": "visa:2026-10-13",
+            "kind": "card_bill",
+            "parts": [
+              {
+                "amount_paise": 1200000,
+                "key": "visa:2026-10-13"
+              },
+              {
+                "amount_paise": 2306700,
+                "key": "visa:2026-11-13"
+              }
+            ],
+            "skippable_paise": 0,
+            "to_account_id": "kotak"
+          },
+          "severity": "warn",
+          "text": "Move ₹35,067 HDFC → KOTAK for VISA's bill (₹12,000) and spends since (₹23,067), pay by 13 Oct"
+        },
+        {
+          "ledger": {
+            "amount_paise": 0,
+            "from_account_id": "hdfc",
+            "key": "2026-09-30",
+            "kind": "allocation",
+            "skippable_paise": 4025000,
+            "to_account_id": "kotak"
+          },
+          "severity": "urgent",
+          "text": "Savings top-up of ₹40,250 HDFC → KOTAK is due by 2 Oct, but nothing is free in HDFC. Skip it this month, or move money in first"
+        }
+      ],
+      "budget": {
+        "allocation_paise": 7025000,
+        "goals": [],
+        "income_paise": 13500000,
+        "kept_paise": 0,
+        "needs_goals_paise": 0,
+        "needs_paise": 2800000,
+        "partner_paise": 0,
+        "personal": {
+          "how": {
+            "result_label": "Personal",
+            "result_paise": 3263100,
+            "terms": [
+              {
+                "label": "Wants",
+                "paise": 3375000
+              },
+              {
+                "label": "Wants paid as fixed payments",
+                "paise": -111900
+              }
+            ]
+          },
+          "paise": 3263100
+        },
+        "plain_savings_paise": 4325000,
+        "reserve_needs_paise": 2700000,
+        "rest_savings_paise": 4325000,
+        "savings_paise": 7325000,
+        "savings_split": [
+          {
+            "key": "sip",
+            "label": "SIP",
+            "paise": 3000000
+          },
+          {
+            "key": "need_goals",
+            "label": "Need goals",
+            "paise": 0
+          },
+          {
+            "key": "plain_savings",
+            "label": "Savings",
+            "paise": 4325000
+          }
+        ],
+        "sip_paise": 3000000,
+        "skipped_paise": 0,
+        "spending_paise": 3375000,
+        "wants_goals_paise": 0,
+        "wants_listed_paise": 111900,
+        "wants_set_aside_paise": 0
+      },
+      "cards": [
+        {
+          "card_id": "visa",
+          "due_covered_paise": 600000,
+          "due_date": "2026-10-13",
+          "due_now_paise": 1800000,
+          "last_updated": "2026-10-01",
+          "name": "VISA",
+          "next_bill_est_paise": 2306700,
+          "next_covered_paise": 0,
+          "next_due_date": "2026-11-13",
+          "pay_from_account_id": "kotak",
+          "spent_this_period_paise": 900000,
+          "to_move_paise": 3506700
+        },
+        {
+          "card_id": "upi",
+          "due_covered_paise": 0,
+          "due_date": null,
+          "due_now_paise": 0,
+          "last_updated": "2026-10-05",
+          "name": "UPI",
+          "next_bill_est_paise": 497500,
+          "next_covered_paise": 497500,
+          "next_due_date": "2026-10-28",
+          "pay_from_account_id": null,
+          "spent_this_period_paise": null,
+          "to_move_paise": 0
+        }
+      ],
+      "cash": {
+        "alloc_remaining": 4025000,
+        "alloc_to_move": 0,
+        "alloc_unfunded": 4025000,
+        "for_dates": 0,
+        "free": -2716901,
+        "free_before_top_up": -2716901
+      },
+      "dates_pot": null,
+      "idle_paise": 0,
+      "next_period": {
+        "arrives": "2026-10-30",
+        "committed_paise": 2200000,
+        "income_paise": 9500000,
+        "label": "November money",
+        "left_paise": 7300000
+      },
+      "order": [
+        {
+          "amount_paise": 7025000,
+          "detail": "₹40,250 still to move to KOTAK (savings ₹43,250 + yearly bills ₹27,000)",
+          "key": "save",
+          "status": "todo",
+          "title": "Save"
+        },
+        {
+          "amount_paise": 3000000,
+          "detail": "SIP ₹30,000 due 7 Oct",
+          "key": "invest",
+          "status": "todo",
+          "title": "Invest"
+        },
+        {
+          "amount_paise": 100000,
+          "detail": "Donation ₹1,000 due 28 Oct",
+          "key": "needs",
+          "status": "todo",
+          "title": "Needs"
+        },
+        {
+          "amount_paise": 411900,
+          "detail": "Spotify ₹119 due 14 Oct · Perfume ₹4,000 due 18 Oct",
+          "key": "wants",
+          "status": "todo",
+          "title": "Wants"
+        },
+        {
+          "amount_paise": 4604200,
+          "detail": "₹46,042 owed on the cards (₹9,000 spent on them this pay period); ₹10,975 already in KOTAK, move ₹35,067 more",
+          "key": "cards",
+          "status": "todo",
+          "title": "Card bills"
+        },
+        {
+          "amount_paise": 0,
+          "detail": "Safe to spend until 30 Oct",
+          "key": "spend",
+          "status": "over",
+          "title": "Spend"
+        }
+      ],
+      "per_week": {
+        "how": {
+          "result_label": "Per week",
+          "result_paise": 0,
+          "terms": [
+            {
+              "label": "Safe to spend",
+              "paise": 0
+            },
+            {
+              "label": "For the other 3 weeks",
+              "paise": 0
+            }
+          ]
+        },
+        "paise": 0
+      },
+      "period": {
+        "days_left": 25,
+        "label": "October money",
+        "next_income": {
+          "arrives": "2026-10-30",
+          "label": "November money"
+        },
+        "start": "2026-09-30",
+        "until": "2026-10-30"
+      },
+      "planned": {
+        "items": [
+          {
+            "amount_paise": 450000,
+            "kind": "date",
+            "label": "Dinner",
+            "on": "2026-10-18"
+          },
+          {
+            "amount_paise": 900000,
+            "kind": "date",
+            "label": "Far away",
+            "on": "2026-12-25"
+          }
+        ],
+        "total_paise": 1350000
+      },
+      "questions": [],
+      "recovery": {
+        "months": 1,
+        "owed_paise": 6741901,
+        "per_month_paise": 6741901
+      },
+      "safe_to_spend": {
+        "how": {
+          "result_label": "Safe to spend",
+          "result_paise": 0,
+          "terms": [
+            {
+              "label": "HDFC balance",
+              "paise": 4301699
+            },
+            {
+              "label": "Fixed payments before 30 Oct",
+              "paise": -3511900
+            },
+            {
+              "label": "Card money to move",
+              "paise": -3506700
+            },
+            {
+              "label": "Not below ₹0",
+              "paise": 2716901
+            }
+          ]
+        },
+        "paise": 0
+      },
+      "spare": {
+        "account_name": "KOTAK",
+        "kept_paise": 5702500,
+        "spare_paise": 5702500,
+        "steps": []
+      },
+      "spending": {
+        "allowance_paise": 3375000,
+        "before_tracking_paise": 0,
+        "dates": null,
+        "left_paise": 2400600,
+        "overspend_paise": 0,
+        "paid_commitments": [],
+        "personal_allowance_paise": 3375000,
+        "personal_left_paise": 2400600,
+        "spent_paise": 900000,
+        "spread_paid": [],
+        "tracked": false
+      },
+      "status": "red",
+      "today": "2026-10-05",
+      "upcoming": [
+        {
+          "amount_paise": 3000000,
+          "date": "2026-10-07",
+          "kind": "commitment",
+          "label": "SIP"
+        },
+        {
+          "amount_paise": 2400000,
+          "date": "2026-10-12",
+          "kind": "commitment",
+          "label": "Insurance"
+        },
+        {
+          "amount_paise": 1800000,
+          "date": "2026-10-13",
+          "kind": "card_due",
+          "label": "VISA bill"
+        },
+        {
+          "amount_paise": 11900,
+          "date": "2026-10-14",
+          "kind": "commitment",
+          "label": "Spotify"
+        },
+        {
+          "amount_paise": 400000,
+          "date": "2026-10-18",
+          "kind": "commitment",
+          "label": "Perfume"
+        },
+        {
+          "amount_paise": 450000,
+          "date": "2026-10-18",
+          "kind": "planned_date",
+          "label": "Dinner"
+        },
+        {
+          "amount_paise": 300000,
+          "date": "2026-10-25",
+          "kind": "commitment",
+          "label": "Maid"
+        },
+        {
+          "amount_paise": 100000,
+          "date": "2026-10-28",
+          "kind": "commitment",
+          "label": "Donation"
+        },
+        {
+          "amount_paise": 497500,
+          "date": "2026-10-28",
+          "kind": "card_bill",
+          "label": "UPI next bill (est.)"
+        },
+        {
+          "amount_paise": 2200000,
+          "date": "2026-11-03",
+          "kind": "commitment",
+          "label": "Rent"
+        }
+      ]
+    }
+  },
+  {
+    "name": "fixed_allowance_late_alloc_day",
+    "plan": {
+      "accounts": [
+        {
+          "account_id": "hdfc",
+          "balance_as_of": "2026-10-05T04:30:00Z",
+          "balance_paise": 4301699,
+          "bank_check": null,
+          "earmarks": [
+            {
+              "kind": "fixed_payments",
+              "label": "Fixed payments",
+              "paise": 3511900,
+              "ref_id": null
+            },
+            {
+              "kind": "card_money_to_move",
+              "label": "Card money to move",
+              "paise": 3506700,
+              "ref_id": null
+            }
+          ],
+          "free": {
+            "how": {
+              "result_label": "Free",
+              "result_paise": -2716901,
+              "terms": [
+                {
+                  "label": "HDFC balance",
+                  "paise": 4301699
+                },
+                {
+                  "label": "Fixed payments",
+                  "paise": -3511900
+                },
+                {
+                  "label": "Card money to move",
+                  "paise": -3506700
+                }
+              ]
+            },
+            "paise": -2716901
+          },
+          "gap": {
+            "causes": [],
+            "paise": 2716901,
+            "text": "₹27,169.01 short"
+          },
+          "name": "HDFC",
+          "role": "spending"
+        },
+        {
+          "account_id": "kotak",
+          "balance_as_of": "2026-09-20T04:30:00Z",
+          "balance_paise": 9500000,
+          "bank_check": null,
+          "earmarks": [
+            {
+              "kind": "fixed_payments",
+              "label": "Fixed payments",
+              "paise": 2700000,
+              "ref_id": null
+            },
+            {
+              "kind": "card_money",
+              "label": "Card money",
+              "paise": 1097500,
+              "ref_id": null
+            }
+          ],
+          "free": {
+            "how": {
+              "result_label": "Free",
+              "result_paise": 5702500,
+              "terms": [
+                {
+                  "label": "KOTAK balance",
+                  "paise": 9500000
+                },
+                {
+                  "label": "Fixed payments",
+                  "paise": -2700000
+                },
+                {
+                  "label": "Card money",
+                  "paise": -1097500
+                }
+              ]
+            },
+            "paise": 5702500
+          },
+          "gap": null,
+          "name": "KOTAK",
+          "role": "reserve"
+        },
+        {
+          "account_id": "fd",
+          "balance_as_of": null,
+          "balance_paise": 50000000,
+          "bank_check": null,
+          "earmarks": [
+            {
+              "kind": "locked",
+              "label": "Locked",
+              "paise": 50000000,
+              "ref_id": null
+            }
+          ],
+          "free": {
+            "how": {
+              "result_label": "Free",
+              "result_paise": 0,
+              "terms": [
+                {
+                  "label": "FD balance",
+                  "paise": 50000000
+                },
+                {
+                  "label": "Locked",
+                  "paise": -50000000
+                }
+              ]
+            },
+            "paise": 0
+          },
+          "gap": null,
+          "name": "FD",
+          "role": "other"
+        },
+        {
+          "account_id": "rd",
+          "balance_as_of": null,
+          "balance_paise": 12000000,
+          "bank_check": null,
+          "earmarks": [
+            {
+              "kind": "locked",
+              "label": "Locked",
+              "paise": 12000000,
+              "ref_id": null
+            }
+          ],
+          "free": {
+            "how": {
+              "result_label": "Free",
+              "result_paise": 0,
+              "terms": [
+                {
+                  "label": "RD balance",
+                  "paise": 12000000
+                },
+                {
+                  "label": "Locked",
+                  "paise": -12000000
+                }
+              ]
+            },
+            "paise": 0
+          },
+          "gap": null,
+          "name": "RD",
+          "role": "other"
+        }
+      ],
+      "actions": [
+        {
+          "ledger": {
+            "amount_paise": 3506700,
+            "from_account_id": "hdfc",
+            "key": "visa:2026-10-13",
+            "kind": "card_bill",
+            "parts": [
+              {
+                "amount_paise": 1200000,
+                "key": "visa:2026-10-13"
+              },
+              {
+                "amount_paise": 2306700,
+                "key": "visa:2026-11-13"
+              }
+            ],
+            "skippable_paise": 0,
+            "to_account_id": "kotak"
+          },
+          "severity": "warn",
+          "text": "Move ₹35,067 HDFC → KOTAK for VISA's bill (₹12,000) and spends since (₹23,067), pay by 13 Oct"
+        },
+        {
+          "ledger": {
+            "amount_paise": 0,
+            "from_account_id": "hdfc",
+            "key": "2026-09-30",
+            "kind": "allocation",
+            "skippable_paise": 4400000,
+            "to_account_id": "kotak"
+          },
+          "severity": "urgent",
+          "text": "Savings top-up of ₹44,000 HDFC → KOTAK is due by 30 Sep, but nothing is free in HDFC. Skip it this month, or move money in first"
+        },
+        {
+          "ledger": null,
+          "severity": "warn",
+          "text": "KOTAK free savings are ₹57,025, below your ₹80,000 floor"
+        }
+      ],
+      "budget": {
+        "allocation_paise": 7400000,
+        "goals": [],
+        "income_paise": 13500000,
+        "kept_paise": 0,
+        "needs_goals_paise": 0,
+        "needs_paise": 2800000,
+        "partner_paise": 0,
+        "personal": {
+          "how": {
+            "result_label": "Personal",
+            "result_paise": 2888100,
+            "terms": [
+              {
+                "label": "Wants",
+                "paise": 3000000
+              },
+              {
+                "label": "Wants paid as fixed payments",
+                "paise": -111900
+              }
+            ]
+          },
+          "paise": 2888100
+        },
+        "plain_savings_paise": 4700000,
+        "reserve_needs_paise": 2700000,
+        "rest_savings_paise": 4700000,
+        "savings_paise": 7700000,
+        "savings_split": [
+          {
+            "key": "sip",
+            "label": "SIP",
+            "paise": 3000000
+          },
+          {
+            "key": "need_goals",
+            "label": "Need goals",
+            "paise": 0
+          },
+          {
+            "key": "plain_savings",
+            "label": "Savings",
+            "paise": 4700000
+          }
+        ],
+        "sip_paise": 3000000,
+        "skipped_paise": 0,
+        "spending_paise": 3000000,
+        "wants_goals_paise": 0,
+        "wants_listed_paise": 111900,
+        "wants_set_aside_paise": 0
+      },
+      "cards": [
+        {
+          "card_id": "visa",
+          "due_covered_paise": 600000,
+          "due_date": "2026-10-13",
+          "due_now_paise": 1800000,
+          "last_updated": "2026-10-01",
+          "name": "VISA",
+          "next_bill_est_paise": 2306700,
+          "next_covered_paise": 0,
+          "next_due_date": "2026-11-13",
+          "pay_from_account_id": "kotak",
+          "spent_this_period_paise": 900000,
+          "to_move_paise": 3506700
+        },
+        {
+          "card_id": "upi",
+          "due_covered_paise": 0,
+          "due_date": null,
+          "due_now_paise": 0,
+          "last_updated": "2026-10-05",
+          "name": "UPI",
+          "next_bill_est_paise": 497500,
+          "next_covered_paise": 497500,
+          "next_due_date": "2026-10-28",
+          "pay_from_account_id": null,
+          "spent_this_period_paise": 250000,
+          "to_move_paise": 0
+        }
+      ],
+      "cash": {
+        "alloc_remaining": 4400000,
+        "alloc_to_move": 0,
+        "alloc_unfunded": 4400000,
+        "for_dates": 0,
+        "free": -2716901,
+        "free_before_top_up": -2716901
+      },
+      "dates_pot": null,
+      "idle_paise": 0,
+      "next_period": {
+        "arrives": "2026-10-30",
+        "committed_paise": 2200000,
+        "income_paise": 9500000,
+        "label": "November money",
+        "left_paise": 7300000
+      },
+      "order": [
+        {
+          "amount_paise": 7400000,
+          "detail": "₹44,000 still to move to KOTAK (savings ₹47,000 + yearly bills ₹27,000)",
+          "key": "save",
+          "status": "todo",
+          "title": "Save"
+        },
+        {
+          "amount_paise": 3000000,
+          "detail": "SIP ₹30,000 due 7 Oct",
+          "key": "invest",
+          "status": "todo",
+          "title": "Invest"
+        },
+        {
+          "amount_paise": 100000,
+          "detail": "Donation ₹1,000 due 28 Oct",
+          "key": "needs",
+          "status": "todo",
+          "title": "Needs"
+        },
+        {
+          "amount_paise": 411900,
+          "detail": "Spotify ₹119 due 14 Oct · Perfume ₹4,000 due 18 Oct",
+          "key": "wants",
+          "status": "todo",
+          "title": "Wants"
+        },
+        {
+          "amount_paise": 4604200,
+          "detail": "₹46,042 owed on the cards (₹11,500 spent on them this pay period); ₹10,975 already in KOTAK, move ₹35,067 more",
+          "key": "cards",
+          "status": "todo",
+          "title": "Card bills"
+        },
+        {
+          "amount_paise": 0,
+          "detail": "Safe to spend until 30 Oct",
+          "key": "spend",
+          "status": "over",
+          "title": "Spend"
+        }
+      ],
+      "per_week": {
+        "how": {
+          "result_label": "Per week",
+          "result_paise": 0,
+          "terms": [
+            {
+              "label": "Safe to spend",
+              "paise": 0
+            },
+            {
+              "label": "For the other 3 weeks",
+              "paise": 0
+            }
+          ]
+        },
+        "paise": 0
+      },
+      "period": {
+        "days_left": 25,
+        "label": "October money",
+        "next_income": {
+          "arrives": "2026-10-30",
+          "label": "November money"
+        },
+        "start": "2026-09-30",
+        "until": "2026-10-30"
+      },
+      "planned": {
+        "items": [
+          {
+            "amount_paise": 450000,
+            "kind": "date",
+            "label": "Dinner",
+            "on": "2026-10-18"
+          },
+          {
+            "amount_paise": 900000,
+            "kind": "date",
+            "label": "Far away",
+            "on": "2026-12-25"
+          }
+        ],
+        "total_paise": 1350000
+      },
+      "questions": [],
+      "recovery": {
+        "months": 3,
+        "owed_paise": 7116901,
+        "per_month_paise": 2372301
+      },
+      "safe_to_spend": {
+        "how": {
+          "result_label": "Safe to spend",
+          "result_paise": 0,
+          "terms": [
+            {
+              "label": "HDFC balance",
+              "paise": 4301699
+            },
+            {
+              "label": "Fixed payments before 30 Oct",
+              "paise": -3511900
+            },
+            {
+              "label": "Card money to move",
+              "paise": -3506700
+            },
+            {
+              "label": "Not below ₹0",
+              "paise": 2716901
+            }
+          ]
+        },
+        "paise": 0
+      },
+      "spare": {
+        "account_name": "KOTAK",
+        "kept_paise": 0,
+        "spare_paise": 0,
+        "steps": []
+      },
+      "spending": {
+        "allowance_paise": 3000000,
+        "before_tracking_paise": 800000,
+        "dates": null,
+        "left_paise": 938100,
+        "overspend_paise": 0,
+        "paid_commitments": [],
+        "personal_allowance_paise": 3000000,
+        "personal_left_paise": 938100,
+        "spent_paise": 1150000,
+        "spread_paid": [],
+        "tracked": true
+      },
+      "status": "red",
+      "today": "2026-10-05",
+      "upcoming": [
+        {
+          "amount_paise": 3000000,
+          "date": "2026-10-07",
+          "kind": "commitment",
+          "label": "SIP"
+        },
+        {
+          "amount_paise": 2400000,
+          "date": "2026-10-12",
+          "kind": "commitment",
+          "label": "Insurance"
+        },
+        {
+          "amount_paise": 1800000,
+          "date": "2026-10-13",
+          "kind": "card_due",
+          "label": "VISA bill"
+        },
+        {
+          "amount_paise": 11900,
+          "date": "2026-10-14",
+          "kind": "commitment",
+          "label": "Spotify"
+        },
+        {
+          "amount_paise": 400000,
+          "date": "2026-10-18",
+          "kind": "commitment",
+          "label": "Perfume"
+        },
+        {
+          "amount_paise": 450000,
+          "date": "2026-10-18",
+          "kind": "planned_date",
+          "label": "Dinner"
+        },
+        {
+          "amount_paise": 300000,
+          "date": "2026-10-25",
+          "kind": "commitment",
+          "label": "Maid"
+        },
+        {
+          "amount_paise": 100000,
+          "date": "2026-10-28",
+          "kind": "commitment",
+          "label": "Donation"
+        },
+        {
+          "amount_paise": 497500,
+          "date": "2026-10-28",
+          "kind": "card_bill",
+          "label": "UPI next bill (est.)"
+        },
+        {
+          "amount_paise": 2200000,
+          "date": "2026-11-03",
+          "kind": "commitment",
+          "label": "Rent"
+        }
+      ]
+    }
+  },
+  {
+    "name": "nothing_set_up",
+    "plan": {
+      "accounts": [],
+      "actions": [],
+      "budget": {
+        "allocation_paise": 0,
+        "goals": [],
+        "income_paise": 0,
+        "kept_paise": 0,
+        "needs_goals_paise": 0,
+        "needs_paise": 0,
+        "partner_paise": 0,
+        "personal": {
+          "how": {
+            "result_label": "Personal",
+            "result_paise": 0,
+            "terms": [
+              {
+                "label": "Wants",
+                "paise": 0
+              }
+            ]
+          },
+          "paise": 0
+        },
+        "plain_savings_paise": 0,
+        "reserve_needs_paise": 0,
+        "rest_savings_paise": 0,
+        "savings_paise": 0,
+        "savings_split": [
+          {
+            "key": "sip",
+            "label": "SIP",
+            "paise": 0
+          },
+          {
+            "key": "need_goals",
+            "label": "Need goals",
+            "paise": 0
+          },
+          {
+            "key": "plain_savings",
+            "label": "Savings",
+            "paise": 0
+          }
+        ],
+        "sip_paise": 0,
+        "skipped_paise": 0,
+        "spending_paise": 0,
+        "wants_goals_paise": 0,
+        "wants_listed_paise": 0,
+        "wants_set_aside_paise": 0
+      },
+      "cards": [],
+      "cash": {
+        "alloc_remaining": 0,
+        "alloc_to_move": 0,
+        "alloc_unfunded": 0,
+        "for_dates": 0,
+        "free": 0,
+        "free_before_top_up": 0
+      },
+      "dates_pot": null,
+      "idle_paise": 0,
+      "next_period": null,
+      "order": [
+        {
+          "amount_paise": 0,
+          "detail": "Safe to spend until 4 Nov",
+          "key": "spend",
+          "status": "over",
+          "title": "Spend"
+        }
+      ],
+      "per_week": {
+        "how": {
+          "result_label": "Per week",
+          "result_paise": 0,
+          "terms": [
+            {
+              "label": "Safe to spend",
+              "paise": 0
+            },
+            {
+              "label": "For the other 4 weeks",
+              "paise": 0
+            }
+          ]
+        },
+        "paise": 0
+      },
+      "period": {
+        "days_left": 30,
+        "label": null,
+        "next_income": null,
+        "start": "2026-10-05",
+        "until": "2026-11-04"
+      },
+      "planned": {
+        "items": [],
+        "total_paise": 0
+      },
+      "questions": [],
+      "recovery": null,
+      "safe_to_spend": {
+        "how": {
+          "result_label": "Safe to spend",
+          "result_paise": 0,
+          "terms": [
+            {
+              "label": "Spending account balance",
+              "paise": 0
+            }
+          ]
+        },
+        "paise": 0
+      },
+      "spare": {
+        "account_name": "",
+        "kept_paise": 0,
+        "spare_paise": 0,
+        "steps": []
+      },
+      "spending": {
+        "allowance_paise": 0,
+        "before_tracking_paise": 0,
+        "dates": null,
+        "left_paise": 0,
+        "overspend_paise": 0,
+        "paid_commitments": [],
+        "personal_allowance_paise": 0,
+        "personal_left_paise": 0,
+        "spent_paise": 0,
+        "spread_paid": [],
+        "tracked": false
+      },
+      "status": "red",
+      "today": "2026-10-05",
+      "upcoming": []
+    }
+  },
+  {
+    "name": "plenty_of_cash",
+    "plan": {
+      "accounts": [
+        {
+          "account_id": "hdfc",
+          "balance_as_of": "2026-10-05T04:30:00Z",
+          "balance_paise": 90000000,
+          "bank_check": null,
+          "earmarks": [
+            {
+              "kind": "fixed_payments",
+              "label": "Fixed payments",
+              "paise": 3511900,
+              "ref_id": null
+            },
+            {
+              "kind": "card_money_to_move",
+              "label": "Card money to move",
+              "paise": 3506700,
+              "ref_id": null
+            },
+            {
+              "kind": "left_to_spend",
+              "label": "Left to spend",
+              "paise": 718100,
+              "ref_id": null
+            }
+          ],
+          "free": {
+            "how": {
+              "result_label": "Free",
+              "result_paise": 82263300,
+              "terms": [
+                {
+                  "label": "HDFC balance",
+                  "paise": 90000000
+                },
+                {
+                  "label": "Fixed payments",
+                  "paise": -3511900
+                },
+                {
+                  "label": "Card money to move",
+                  "paise": -3506700
+                },
+                {
+                  "label": "Left to spend",
+                  "paise": -718100
+                }
+              ]
+            },
+            "paise": 82263300
+          },
+          "gap": null,
+          "name": "HDFC",
+          "role": "spending"
+        },
+        {
+          "account_id": "kotak",
+          "balance_as_of": "2026-09-20T04:30:00Z",
+          "balance_paise": 9500000,
+          "bank_check": null,
+          "earmarks": [
+            {
+              "kind": "fixed_payments",
+              "label": "Fixed payments",
+              "paise": 2700000,
+              "ref_id": null
+            },
+            {
+              "kind": "card_money",
+              "label": "Card money",
+              "paise": 1097500,
+              "ref_id": null
+            }
+          ],
+          "free": {
+            "how": {
+              "result_label": "Free",
+              "result_paise": 5702500,
+              "terms": [
+                {
+                  "label": "KOTAK balance",
+                  "paise": 9500000
+                },
+                {
+                  "label": "Fixed payments",
+                  "paise": -2700000
+                },
+                {
+                  "label": "Card money",
+                  "paise": -1097500
+                }
+              ]
+            },
+            "paise": 5702500
+          },
+          "gap": null,
+          "name": "KOTAK",
+          "role": "reserve"
+        },
+        {
+          "account_id": "fd",
+          "balance_as_of": null,
+          "balance_paise": 50000000,
+          "bank_check": null,
+          "earmarks": [
+            {
+              "kind": "locked",
+              "label": "Locked",
+              "paise": 50000000,
+              "ref_id": null
+            }
+          ],
+          "free": {
+            "how": {
+              "result_label": "Free",
+              "result_paise": 0,
+              "terms": [
+                {
+                  "label": "FD balance",
+                  "paise": 50000000
+                },
+                {
+                  "label": "Locked",
+                  "paise": -50000000
+                }
+              ]
+            },
+            "paise": 0
+          },
+          "gap": null,
+          "name": "FD",
+          "role": "other"
+        },
+        {
+          "account_id": "rd",
+          "balance_as_of": null,
+          "balance_paise": 12000000,
+          "bank_check": null,
+          "earmarks": [
+            {
+              "kind": "locked",
+              "label": "Locked",
+              "paise": 12000000,
+              "ref_id": null
+            }
+          ],
+          "free": {
+            "how": {
+              "result_label": "Free",
+              "result_paise": 0,
+              "terms": [
+                {
+                  "label": "RD balance",
+                  "paise": 12000000
+                },
+                {
+                  "label": "Locked",
+                  "paise": -12000000
+                }
+              ]
+            },
+            "paise": 0
+          },
+          "gap": null,
+          "name": "RD",
+          "role": "other"
+        }
+      ],
+      "actions": [
+        {
+          "ledger": {
+            "amount_paise": 3506700,
+            "from_account_id": "hdfc",
+            "key": "visa:2026-10-13",
+            "kind": "card_bill",
+            "parts": [
+              {
+                "amount_paise": 1200000,
+                "key": "visa:2026-10-13"
+              },
+              {
+                "amount_paise": 2306700,
+                "key": "visa:2026-11-13"
+              }
+            ],
+            "skippable_paise": 0,
+            "to_account_id": "kotak"
+          },
+          "severity": "warn",
+          "text": "Move ₹35,067 HDFC → KOTAK for VISA's bill (₹12,000) and spends since (₹23,067), pay by 13 Oct"
+        },
+        {
+          "ledger": null,
+          "severity": "warn",
+          "text": "KOTAK free savings are ₹57,025, below your ₹80,000 floor"
+        }
+      ],
+      "budget": {
+        "allocation_paise": 7700000,
+        "goals": [],
+        "income_paise": 13500000,
+        "kept_paise": 0,
+        "needs_goals_paise": 0,
+        "needs_paise": 2800000,
+        "partner_paise": 0,
+        "personal": {
+          "how": {
+            "result_label": "Personal",
+            "result_paise": 2588100,
+            "terms": [
+              {
+                "label": "Wants",
+                "paise": 2700000
+              },
+              {
+                "label": "Wants paid as fixed payments",
+                "paise": -111900
+              }
+            ]
+          },
+          "paise": 2588100
+        },
+        "plain_savings_paise": 5000000,
+        "reserve_needs_paise": 2700000,
+        "rest_savings_paise": 5000000,
+        "savings_paise": 8000000,
+        "savings_split": [
+          {
+            "key": "sip",
+            "label": "SIP",
+            "paise": 3000000
+          },
+          {
+            "key": "need_goals",
+            "label": "Need goals",
+            "paise": 0
+          },
+          {
+            "key": "plain_savings",
+            "label": "Savings",
+            "paise": 5000000
+          }
+        ],
+        "sip_paise": 3000000,
+        "skipped_paise": 0,
+        "spending_paise": 2700000,
+        "wants_goals_paise": 0,
+        "wants_listed_paise": 111900,
+        "wants_set_aside_paise": 0
+      },
+      "cards": [
+        {
+          "card_id": "visa",
+          "due_covered_paise": 600000,
+          "due_date": "2026-10-13",
+          "due_now_paise": 1800000,
+          "last_updated": "2026-10-01",
+          "name": "VISA",
+          "next_bill_est_paise": 2306700,
+          "next_covered_paise": 0,
+          "next_due_date": "2026-11-13",
+          "pay_from_account_id": "kotak",
+          "spent_this_period_paise": 900000,
+          "to_move_paise": 3506700
+        },
+        {
+          "card_id": "upi",
+          "due_covered_paise": 0,
+          "due_date": null,
+          "due_now_paise": 0,
+          "last_updated": "2026-10-05",
+          "name": "UPI",
+          "next_bill_est_paise": 497500,
+          "next_covered_paise": 497500,
+          "next_due_date": "2026-10-28",
+          "pay_from_account_id": null,
+          "spent_this_period_paise": 250000,
+          "to_move_paise": 0
+        }
+      ],
+      "cash": {
+        "alloc_remaining": 0,
+        "alloc_to_move": 0,
+        "alloc_unfunded": 0,
+        "for_dates": 0,
+        "free": 82981400,
+        "free_before_top_up": 82981400
+      },
+      "dates_pot": null,
+      "idle_paise": 82263300,
+      "next_period": {
+        "arrives": "2026-10-30",
+        "committed_paise": 2200000,
+        "income_paise": 9500000,
+        "label": "November money",
+        "left_paise": 7300000
+      },
+      "order": [
+        {
+          "amount_paise": 7700000,
+          "detail": "Moved to KOTAK: savings ₹50,000 + yearly bills ₹27,000",
+          "key": "save",
+          "status": "done",
+          "title": "Save"
+        },
+        {
+          "amount_paise": 3000000,
+          "detail": "SIP ₹30,000 due 7 Oct",
+          "key": "invest",
+          "status": "todo",
+          "title": "Invest"
+        },
+        {
+          "amount_paise": 100000,
+          "detail": "Donation ₹1,000 due 28 Oct",
+          "key": "needs",
+          "status": "todo",
+          "title": "Needs"
+        },
+        {
+          "amount_paise": 411900,
+          "detail": "Spotify ₹119 due 14 Oct · Perfume ₹4,000 due 18 Oct",
+          "key": "wants",
+          "status": "todo",
+          "title": "Wants"
+        },
+        {
+          "amount_paise": 4604200,
+          "detail": "₹46,042 owed on the cards (₹11,500 spent on them this pay period); ₹10,975 already in KOTAK, move ₹35,067 more",
+          "key": "cards",
+          "status": "todo",
+          "title": "Card bills"
+        },
+        {
+          "amount_paise": 718100,
+          "detail": "Safe to spend until 30 Oct",
+          "key": "spend",
+          "status": "ok",
+          "title": "Spend"
+        }
+      ],
+      "per_week": {
+        "how": {
+          "result_label": "Per week",
+          "result_paise": 179525,
+          "terms": [
+            {
+              "label": "Safe to spend",
+              "paise": 718100
+            },
+            {
+              "label": "For the other 3 weeks",
+              "paise": -538575
+            }
+          ]
+        },
+        "paise": 179525
+      },
+      "period": {
+        "days_left": 25,
+        "label": "October money",
+        "next_income": {
+          "arrives": "2026-10-30",
+          "label": "November money"
+        },
+        "start": "2026-09-30",
+        "until": "2026-10-30"
+      },
+      "planned": {
+        "items": [
+          {
+            "amount_paise": 450000,
+            "kind": "date",
+            "label": "Dinner",
+            "on": "2026-10-18"
+          },
+          {
+            "amount_paise": 900000,
+            "kind": "date",
+            "label": "Far away",
+            "on": "2026-12-25"
+          }
+        ],
+        "total_paise": 1350000
+      },
+      "questions": [],
+      "recovery": null,
+      "safe_to_spend": {
+        "how": {
+          "result_label": "Safe to spend",
+          "result_paise": 718100,
+          "terms": [
+            {
+              "label": "HDFC balance",
+              "paise": 90000000
+            },
+            {
+              "label": "Fixed payments before 30 Oct",
+              "paise": -3511900
+            },
+            {
+              "label": "Card money to move",
+              "paise": -3506700
+            },
+            {
+              "label": "Held back to fit your allowance",
+              "paise": -82263300
+            }
+          ]
+        },
+        "paise": 718100
+      },
+      "spare": {
+        "account_name": "KOTAK",
+        "kept_paise": 0,
+        "spare_paise": 0,
+        "steps": []
+      },
+      "spending": {
+        "allowance_paise": 2700000,
+        "before_tracking_paise": 720000,
+        "dates": null,
+        "left_paise": 718100,
+        "overspend_paise": 0,
+        "paid_commitments": [],
+        "personal_allowance_paise": 2700000,
+        "personal_left_paise": 718100,
+        "spent_paise": 1150000,
+        "spread_paid": [],
+        "tracked": true
+      },
+      "status": "yellow",
+      "today": "2026-10-05",
+      "upcoming": [
+        {
+          "amount_paise": 3000000,
+          "date": "2026-10-07",
+          "kind": "commitment",
+          "label": "SIP"
+        },
+        {
+          "amount_paise": 2400000,
+          "date": "2026-10-12",
+          "kind": "commitment",
+          "label": "Insurance"
+        },
+        {
+          "amount_paise": 1800000,
+          "date": "2026-10-13",
+          "kind": "card_due",
+          "label": "VISA bill"
+        },
+        {
+          "amount_paise": 11900,
+          "date": "2026-10-14",
+          "kind": "commitment",
+          "label": "Spotify"
+        },
+        {
+          "amount_paise": 400000,
+          "date": "2026-10-18",
+          "kind": "commitment",
+          "label": "Perfume"
+        },
+        {
+          "amount_paise": 450000,
+          "date": "2026-10-18",
+          "kind": "planned_date",
+          "label": "Dinner"
+        },
+        {
+          "amount_paise": 300000,
+          "date": "2026-10-25",
+          "kind": "commitment",
+          "label": "Maid"
+        },
+        {
+          "amount_paise": 100000,
+          "date": "2026-10-28",
+          "kind": "commitment",
+          "label": "Donation"
+        },
+        {
+          "amount_paise": 497500,
+          "date": "2026-10-28",
+          "kind": "card_bill",
+          "label": "UPI next bill (est.)"
+        },
+        {
+          "amount_paise": 2200000,
+          "date": "2026-11-03",
+          "kind": "commitment",
+          "label": "Rent"
+        }
+      ]
+    }
+  },
+  {
+    "name": "top_up_fully_funded",
+    "plan": {
+      "accounts": [
+        {
+          "account_id": "hdfc",
+          "balance_as_of": "2026-10-05T04:30:00Z",
+          "balance_paise": 90000000,
+          "bank_check": null,
+          "earmarks": [
+            {
+              "kind": "fixed_payments",
+              "label": "Fixed payments",
+              "paise": 3511900,
+              "ref_id": null
+            },
+            {
+              "kind": "card_money_to_move",
+              "label": "Card money to move",
+              "paise": 3506700,
+              "ref_id": null
+            },
+            {
+              "kind": "savings_to_move",
+              "label": "Savings to move",
+              "paise": 7700000,
+              "ref_id": null
+            },
+            {
+              "kind": "left_to_spend",
+              "label": "Left to spend",
+              "paise": 718100,
+              "ref_id": null
+            }
+          ],
+          "free": {
+            "how": {
+              "result_label": "Free",
+              "result_paise": 74563300,
+              "terms": [
+                {
+                  "label": "HDFC balance",
+                  "paise": 90000000
+                },
+                {
+                  "label": "Fixed payments",
+                  "paise": -3511900
+                },
+                {
+                  "label": "Card money to move",
+                  "paise": -3506700
+                },
+                {
+                  "label": "Savings to move",
+                  "paise": -7700000
+                },
+                {
+                  "label": "Left to spend",
+                  "paise": -718100
+                }
+              ]
+            },
+            "paise": 74563300
+          },
+          "gap": null,
+          "name": "HDFC",
+          "role": "spending"
+        },
+        {
+          "account_id": "kotak",
+          "balance_as_of": "2026-09-20T04:30:00Z",
+          "balance_paise": 9500000,
+          "bank_check": null,
+          "earmarks": [
+            {
+              "kind": "fixed_payments",
+              "label": "Fixed payments",
+              "paise": 2700000,
+              "ref_id": null
+            },
+            {
+              "kind": "card_money",
+              "label": "Card money",
+              "paise": 1097500,
+              "ref_id": null
+            }
+          ],
+          "free": {
+            "how": {
+              "result_label": "Free",
+              "result_paise": 5702500,
+              "terms": [
+                {
+                  "label": "KOTAK balance",
+                  "paise": 9500000
+                },
+                {
+                  "label": "Fixed payments",
+                  "paise": -2700000
+                },
+                {
+                  "label": "Card money",
+                  "paise": -1097500
+                }
+              ]
+            },
+            "paise": 5702500
+          },
+          "gap": null,
+          "name": "KOTAK",
+          "role": "reserve"
+        },
+        {
+          "account_id": "fd",
+          "balance_as_of": null,
+          "balance_paise": 50000000,
+          "bank_check": null,
+          "earmarks": [
+            {
+              "kind": "locked",
+              "label": "Locked",
+              "paise": 50000000,
+              "ref_id": null
+            }
+          ],
+          "free": {
+            "how": {
+              "result_label": "Free",
+              "result_paise": 0,
+              "terms": [
+                {
+                  "label": "FD balance",
+                  "paise": 50000000
+                },
+                {
+                  "label": "Locked",
+                  "paise": -50000000
+                }
+              ]
+            },
+            "paise": 0
+          },
+          "gap": null,
+          "name": "FD",
+          "role": "other"
+        },
+        {
+          "account_id": "rd",
+          "balance_as_of": null,
+          "balance_paise": 12000000,
+          "bank_check": null,
+          "earmarks": [
+            {
+              "kind": "locked",
+              "label": "Locked",
+              "paise": 12000000,
+              "ref_id": null
+            }
+          ],
+          "free": {
+            "how": {
+              "result_label": "Free",
+              "result_paise": 0,
+              "terms": [
+                {
+                  "label": "RD balance",
+                  "paise": 12000000
+                },
+                {
+                  "label": "Locked",
+                  "paise": -12000000
+                }
+              ]
+            },
+            "paise": 0
+          },
+          "gap": null,
+          "name": "RD",
+          "role": "other"
+        }
+      ],
+      "actions": [
+        {
+          "ledger": {
+            "amount_paise": 3506700,
+            "from_account_id": "hdfc",
+            "key": "visa:2026-10-13",
+            "kind": "card_bill",
+            "parts": [
+              {
+                "amount_paise": 1200000,
+                "key": "visa:2026-10-13"
+              },
+              {
+                "amount_paise": 2306700,
+                "key": "visa:2026-11-13"
+              }
+            ],
+            "skippable_paise": 0,
+            "to_account_id": "kotak"
+          },
+          "severity": "warn",
+          "text": "Move ₹35,067 HDFC → KOTAK for VISA's bill (₹12,000) and spends since (₹23,067), pay by 13 Oct"
+        },
+        {
+          "ledger": {
+            "amount_paise": 7700000,
+            "from_account_id": "hdfc",
+            "key": "2026-09-30",
+            "kind": "allocation",
+            "skippable_paise": 0,
+            "to_account_id": "kotak"
+          },
+          "severity": "urgent",
+          "text": "By 2 Oct: move ₹77,000 HDFC → KOTAK (savings ₹50,000 + yearly bills ₹27,000). With the card bills, ₹1,12,067 in all"
+        },
+        {
+          "ledger": null,
+          "severity": "warn",
+          "text": "KOTAK free savings are ₹57,025, below your ₹80,000 floor"
+        }
+      ],
+      "budget": {
+        "allocation_paise": 7700000,
+        "goals": [],
+        "income_paise": 13500000,
+        "kept_paise": 0,
+        "needs_goals_paise": 0,
+        "needs_paise": 2800000,
+        "partner_paise": 0,
+        "personal": {
+          "how": {
+            "result_label": "Personal",
+            "result_paise": 2588100,
+            "terms": [
+              {
+                "label": "Wants",
+                "paise": 2700000
+              },
+              {
+                "label": "Wants paid as fixed payments",
+                "paise": -111900
+              }
+            ]
+          },
+          "paise": 2588100
+        },
+        "plain_savings_paise": 5000000,
+        "reserve_needs_paise": 2700000,
+        "rest_savings_paise": 5000000,
+        "savings_paise": 8000000,
+        "savings_split": [
+          {
+            "key": "sip",
+            "label": "SIP",
+            "paise": 3000000
+          },
+          {
+            "key": "need_goals",
+            "label": "Need goals",
+            "paise": 0
+          },
+          {
+            "key": "plain_savings",
+            "label": "Savings",
+            "paise": 5000000
+          }
+        ],
+        "sip_paise": 3000000,
+        "skipped_paise": 0,
+        "spending_paise": 2700000,
+        "wants_goals_paise": 0,
+        "wants_listed_paise": 111900,
+        "wants_set_aside_paise": 0
+      },
+      "cards": [
+        {
+          "card_id": "visa",
+          "due_covered_paise": 600000,
+          "due_date": "2026-10-13",
+          "due_now_paise": 1800000,
+          "last_updated": "2026-10-01",
+          "name": "VISA",
+          "next_bill_est_paise": 2306700,
+          "next_covered_paise": 0,
+          "next_due_date": "2026-11-13",
+          "pay_from_account_id": "kotak",
+          "spent_this_period_paise": 900000,
+          "to_move_paise": 3506700
+        },
+        {
+          "card_id": "upi",
+          "due_covered_paise": 0,
+          "due_date": null,
+          "due_now_paise": 0,
+          "last_updated": "2026-10-05",
+          "name": "UPI",
+          "next_bill_est_paise": 497500,
+          "next_covered_paise": 497500,
+          "next_due_date": "2026-10-28",
+          "pay_from_account_id": null,
+          "spent_this_period_paise": 250000,
+          "to_move_paise": 0
+        }
+      ],
+      "cash": {
+        "alloc_remaining": 7700000,
+        "alloc_to_move": 7700000,
+        "alloc_unfunded": 0,
+        "for_dates": 0,
+        "free": 75281400,
+        "free_before_top_up": 82981400
+      },
+      "dates_pot": null,
+      "idle_paise": 74563300,
+      "next_period": {
+        "arrives": "2026-10-30",
+        "committed_paise": 2200000,
+        "income_paise": 9500000,
+        "label": "November money",
+        "left_paise": 7300000
+      },
+      "order": [
+        {
+          "amount_paise": 7700000,
+          "detail": "₹77,000 still to move to KOTAK (savings ₹50,000 + yearly bills ₹27,000)",
+          "key": "save",
+          "status": "todo",
+          "title": "Save"
+        },
+        {
+          "amount_paise": 3000000,
+          "detail": "SIP ₹30,000 due 7 Oct",
+          "key": "invest",
+          "status": "todo",
+          "title": "Invest"
+        },
+        {
+          "amount_paise": 100000,
+          "detail": "Donation ₹1,000 due 28 Oct",
+          "key": "needs",
+          "status": "todo",
+          "title": "Needs"
+        },
+        {
+          "amount_paise": 411900,
+          "detail": "Spotify ₹119 due 14 Oct · Perfume ₹4,000 due 18 Oct",
+          "key": "wants",
+          "status": "todo",
+          "title": "Wants"
+        },
+        {
+          "amount_paise": 4604200,
+          "detail": "₹46,042 owed on the cards (₹11,500 spent on them this pay period); ₹10,975 already in KOTAK, move ₹35,067 more",
+          "key": "cards",
+          "status": "todo",
+          "title": "Card bills"
+        },
+        {
+          "amount_paise": 718100,
+          "detail": "Safe to spend until 30 Oct",
+          "key": "spend",
+          "status": "ok",
+          "title": "Spend"
+        }
+      ],
+      "per_week": {
+        "how": {
+          "result_label": "Per week",
+          "result_paise": 179525,
+          "terms": [
+            {
+              "label": "Safe to spend",
+              "paise": 718100
+            },
+            {
+              "label": "For the other 3 weeks",
+              "paise": -538575
+            }
+          ]
+        },
+        "paise": 179525
+      },
+      "period": {
+        "days_left": 25,
+        "label": "October money",
+        "next_income": {
+          "arrives": "2026-10-30",
+          "label": "November money"
+        },
+        "start": "2026-09-30",
+        "until": "2026-10-30"
+      },
+      "planned": {
+        "items": [
+          {
+            "amount_paise": 450000,
+            "kind": "date",
+            "label": "Dinner",
+            "on": "2026-10-18"
+          },
+          {
+            "amount_paise": 900000,
+            "kind": "date",
+            "label": "Far away",
+            "on": "2026-12-25"
+          }
+        ],
+        "total_paise": 1350000
+      },
+      "questions": [],
+      "recovery": null,
+      "safe_to_spend": {
+        "how": {
+          "result_label": "Safe to spend",
+          "result_paise": 718100,
+          "terms": [
+            {
+              "label": "HDFC balance",
+              "paise": 90000000
+            },
+            {
+              "label": "Fixed payments before 30 Oct",
+              "paise": -3511900
+            },
+            {
+              "label": "Card money to move",
+              "paise": -3506700
+            },
+            {
+              "label": "Savings to move",
+              "paise": -7700000
+            },
+            {
+              "label": "Held back to fit your allowance",
+              "paise": -74563300
+            }
+          ]
+        },
+        "paise": 718100
+      },
+      "spare": {
+        "account_name": "KOTAK",
+        "kept_paise": 0,
+        "spare_paise": 0,
+        "steps": []
+      },
+      "spending": {
+        "allowance_paise": 2700000,
+        "before_tracking_paise": 720000,
+        "dates": null,
+        "left_paise": 718100,
+        "overspend_paise": 0,
+        "paid_commitments": [],
+        "personal_allowance_paise": 2700000,
+        "personal_left_paise": 718100,
+        "spent_paise": 1150000,
+        "spread_paid": [],
+        "tracked": true
+      },
+      "status": "yellow",
+      "today": "2026-10-05",
+      "upcoming": [
+        {
+          "amount_paise": 3000000,
+          "date": "2026-10-07",
+          "kind": "commitment",
+          "label": "SIP"
+        },
+        {
+          "amount_paise": 2400000,
+          "date": "2026-10-12",
+          "kind": "commitment",
+          "label": "Insurance"
+        },
+        {
+          "amount_paise": 1800000,
+          "date": "2026-10-13",
+          "kind": "card_due",
+          "label": "VISA bill"
+        },
+        {
+          "amount_paise": 11900,
+          "date": "2026-10-14",
+          "kind": "commitment",
+          "label": "Spotify"
+        },
+        {
+          "amount_paise": 400000,
+          "date": "2026-10-18",
+          "kind": "commitment",
+          "label": "Perfume"
+        },
+        {
+          "amount_paise": 450000,
+          "date": "2026-10-18",
+          "kind": "planned_date",
+          "label": "Dinner"
+        },
+        {
+          "amount_paise": 300000,
+          "date": "2026-10-25",
+          "kind": "commitment",
+          "label": "Maid"
+        },
+        {
+          "amount_paise": 100000,
+          "date": "2026-10-28",
+          "kind": "commitment",
+          "label": "Donation"
+        },
+        {
+          "amount_paise": 497500,
+          "date": "2026-10-28",
+          "kind": "card_bill",
+          "label": "UPI next bill (est.)"
+        },
+        {
+          "amount_paise": 2200000,
+          "date": "2026-11-03",
+          "kind": "commitment",
+          "label": "Rent"
+        }
+      ]
+    }
+  },
+  {
+    "name": "top_up_nothing_free",
+    "plan": {
+      "accounts": [
+        {
+          "account_id": "hdfc",
+          "balance_as_of": "2026-10-05T04:30:00Z",
+          "balance_paise": 10000,
+          "bank_check": null,
+          "earmarks": [
+            {
+              "kind": "fixed_payments",
+              "label": "Fixed payments",
+              "paise": 3511900,
+              "ref_id": null
+            },
+            {
+              "kind": "card_money_to_move",
+              "label": "Card money to move",
+              "paise": 3506700,
+              "ref_id": null
+            }
+          ],
+          "free": {
+            "how": {
+              "result_label": "Free",
+              "result_paise": -7008600,
+              "terms": [
+                {
+                  "label": "HDFC balance",
+                  "paise": 10000
+                },
+                {
+                  "label": "Fixed payments",
+                  "paise": -3511900
+                },
+                {
+                  "label": "Card money to move",
+                  "paise": -3506700
+                }
+              ]
+            },
+            "paise": -7008600
+          },
+          "gap": {
+            "causes": [],
+            "paise": 7008600,
+            "text": "₹70,086 short"
+          },
+          "name": "HDFC",
+          "role": "spending"
+        },
+        {
+          "account_id": "kotak",
+          "balance_as_of": "2026-09-20T04:30:00Z",
+          "balance_paise": 9500000,
+          "bank_check": null,
+          "earmarks": [
+            {
+              "kind": "fixed_payments",
+              "label": "Fixed payments",
+              "paise": 2700000,
+              "ref_id": null
+            },
+            {
+              "kind": "card_money",
+              "label": "Card money",
+              "paise": 1097500,
+              "ref_id": null
+            }
+          ],
+          "free": {
+            "how": {
+              "result_label": "Free",
+              "result_paise": 5702500,
+              "terms": [
+                {
+                  "label": "KOTAK balance",
+                  "paise": 9500000
+                },
+                {
+                  "label": "Fixed payments",
+                  "paise": -2700000
+                },
+                {
+                  "label": "Card money",
+                  "paise": -1097500
+                }
+              ]
+            },
+            "paise": 5702500
+          },
+          "gap": null,
+          "name": "KOTAK",
+          "role": "reserve"
+        },
+        {
+          "account_id": "fd",
+          "balance_as_of": null,
+          "balance_paise": 50000000,
+          "bank_check": null,
+          "earmarks": [
+            {
+              "kind": "locked",
+              "label": "Locked",
+              "paise": 50000000,
+              "ref_id": null
+            }
+          ],
+          "free": {
+            "how": {
+              "result_label": "Free",
+              "result_paise": 0,
+              "terms": [
+                {
+                  "label": "FD balance",
+                  "paise": 50000000
+                },
+                {
+                  "label": "Locked",
+                  "paise": -50000000
+                }
+              ]
+            },
+            "paise": 0
+          },
+          "gap": null,
+          "name": "FD",
+          "role": "other"
+        },
+        {
+          "account_id": "rd",
+          "balance_as_of": null,
+          "balance_paise": 12000000,
+          "bank_check": null,
+          "earmarks": [
+            {
+              "kind": "locked",
+              "label": "Locked",
+              "paise": 12000000,
+              "ref_id": null
+            }
+          ],
+          "free": {
+            "how": {
+              "result_label": "Free",
+              "result_paise": 0,
+              "terms": [
+                {
+                  "label": "RD balance",
+                  "paise": 12000000
+                },
+                {
+                  "label": "Locked",
+                  "paise": -12000000
+                }
+              ]
+            },
+            "paise": 0
+          },
+          "gap": null,
+          "name": "RD",
+          "role": "other"
+        }
+      ],
+      "actions": [
+        {
+          "ledger": {
+            "amount_paise": 3506700,
+            "from_account_id": "hdfc",
+            "key": "visa:2026-10-13",
+            "kind": "card_bill",
+            "parts": [
+              {
+                "amount_paise": 1200000,
+                "key": "visa:2026-10-13"
+              },
+              {
+                "amount_paise": 2306700,
+                "key": "visa:2026-11-13"
+              }
+            ],
+            "skippable_paise": 0,
+            "to_account_id": "kotak"
+          },
+          "severity": "warn",
+          "text": "Move ₹35,067 HDFC → KOTAK for VISA's bill (₹12,000) and spends since (₹23,067), pay by 13 Oct"
+        },
+        {
+          "ledger": {
+            "amount_paise": 0,
+            "from_account_id": "hdfc",
+            "key": "2026-09-30",
+            "kind": "allocation",
+            "skippable_paise": 7700000,
+            "to_account_id": "kotak"
+          },
+          "severity": "urgent",
+          "text": "Savings top-up of ₹77,000 HDFC → KOTAK is due by 2 Oct, but nothing is free in HDFC. Skip it this month, or move money in first"
+        },
+        {
+          "ledger": null,
+          "severity": "urgent",
+          "text": "HDFC holds ₹100 but ₹35,119 leaves it before 30 Oct: move ₹35,019 KOTAK → HDFC"
+        },
+        {
+          "ledger": null,
+          "severity": "warn",
+          "text": "KOTAK free savings are ₹57,025, below your ₹80,000 floor"
+        }
+      ],
+      "budget": {
+        "allocation_paise": 7700000,
+        "goals": [],
+        "income_paise": 13500000,
+        "kept_paise": 0,
+        "needs_goals_paise": 0,
+        "needs_paise": 2800000,
+        "partner_paise": 0,
+        "personal": {
+          "how": {
+            "result_label": "Personal",
+            "result_paise": 2588100,
+            "terms": [
+              {
+                "label": "Wants",
+                "paise": 2700000
+              },
+              {
+                "label": "Wants paid as fixed payments",
+                "paise": -111900
+              }
+            ]
+          },
+          "paise": 2588100
+        },
+        "plain_savings_paise": 5000000,
+        "reserve_needs_paise": 2700000,
+        "rest_savings_paise": 5000000,
+        "savings_paise": 8000000,
+        "savings_split": [
+          {
+            "key": "sip",
+            "label": "SIP",
+            "paise": 3000000
+          },
+          {
+            "key": "need_goals",
+            "label": "Need goals",
+            "paise": 0
+          },
+          {
+            "key": "plain_savings",
+            "label": "Savings",
+            "paise": 5000000
+          }
+        ],
+        "sip_paise": 3000000,
+        "skipped_paise": 0,
+        "spending_paise": 2700000,
+        "wants_goals_paise": 0,
+        "wants_listed_paise": 111900,
+        "wants_set_aside_paise": 0
+      },
+      "cards": [
+        {
+          "card_id": "visa",
+          "due_covered_paise": 600000,
+          "due_date": "2026-10-13",
+          "due_now_paise": 1800000,
+          "last_updated": "2026-10-01",
+          "name": "VISA",
+          "next_bill_est_paise": 2306700,
+          "next_covered_paise": 0,
+          "next_due_date": "2026-11-13",
+          "pay_from_account_id": "kotak",
+          "spent_this_period_paise": 900000,
+          "to_move_paise": 3506700
+        },
+        {
+          "card_id": "upi",
+          "due_covered_paise": 0,
+          "due_date": null,
+          "due_now_paise": 0,
+          "last_updated": "2026-10-05",
+          "name": "UPI",
+          "next_bill_est_paise": 497500,
+          "next_covered_paise": 497500,
+          "next_due_date": "2026-10-28",
+          "pay_from_account_id": null,
+          "spent_this_period_paise": 250000,
+          "to_move_paise": 0
+        }
+      ],
+      "cash": {
+        "alloc_remaining": 7700000,
+        "alloc_to_move": 0,
+        "alloc_unfunded": 7700000,
+        "for_dates": 0,
+        "free": -7008600,
+        "free_before_top_up": -7008600
+      },
+      "dates_pot": null,
+      "idle_paise": 0,
+      "next_period": {
+        "arrives": "2026-10-30",
+        "committed_paise": 2200000,
+        "income_paise": 9500000,
+        "label": "November money",
+        "left_paise": 7300000
+      },
+      "order": [
+        {
+          "amount_paise": 7700000,
+          "detail": "₹77,000 still to move to KOTAK (savings ₹50,000 + yearly bills ₹27,000)",
+          "key": "save",
+          "status": "todo",
+          "title": "Save"
+        },
+        {
+          "amount_paise": 3000000,
+          "detail": "SIP ₹30,000 due 7 Oct",
+          "key": "invest",
+          "status": "todo",
+          "title": "Invest"
+        },
+        {
+          "amount_paise": 100000,
+          "detail": "Donation ₹1,000 due 28 Oct",
+          "key": "needs",
+          "status": "todo",
+          "title": "Needs"
+        },
+        {
+          "amount_paise": 411900,
+          "detail": "Spotify ₹119 due 14 Oct · Perfume ₹4,000 due 18 Oct",
+          "key": "wants",
+          "status": "todo",
+          "title": "Wants"
+        },
+        {
+          "amount_paise": 4604200,
+          "detail": "₹46,042 owed on the cards (₹11,500 spent on them this pay period); ₹10,975 already in KOTAK, move ₹35,067 more",
+          "key": "cards",
+          "status": "todo",
+          "title": "Card bills"
+        },
+        {
+          "amount_paise": 0,
+          "detail": "Safe to spend until 30 Oct",
+          "key": "spend",
+          "status": "over",
+          "title": "Spend"
+        }
+      ],
+      "per_week": {
+        "how": {
+          "result_label": "Per week",
+          "result_paise": 0,
+          "terms": [
+            {
+              "label": "Safe to spend",
+              "paise": 0
+            },
+            {
+              "label": "For the other 3 weeks",
+              "paise": 0
+            }
+          ]
+        },
+        "paise": 0
+      },
+      "period": {
+        "days_left": 25,
+        "label": "October money",
+        "next_income": {
+          "arrives": "2026-10-30",
+          "label": "November money"
+        },
+        "start": "2026-09-30",
+        "until": "2026-10-30"
+      },
+      "planned": {
+        "items": [
+          {
+            "amount_paise": 450000,
+            "kind": "date",
+            "label": "Dinner",
+            "on": "2026-10-18"
+          },
+          {
+            "amount_paise": 900000,
+            "kind": "date",
+            "label": "Far away",
+            "on": "2026-12-25"
+          }
+        ],
+        "total_paise": 1350000
+      },
+      "questions": [],
+      "recovery": {
+        "months": 3,
+        "owed_paise": 14708600,
+        "per_month_paise": 4902867
+      },
+      "safe_to_spend": {
+        "how": {
+          "result_label": "Safe to spend",
+          "result_paise": 0,
+          "terms": [
+            {
+              "label": "HDFC balance",
+              "paise": 10000
+            },
+            {
+              "label": "Fixed payments before 30 Oct",
+              "paise": -3511900
+            },
+            {
+              "label": "Card money to move",
+              "paise": -3506700
+            },
+            {
+              "label": "Not below ₹0",
+              "paise": 7008600
+            }
+          ]
+        },
+        "paise": 0
+      },
+      "spare": {
+        "account_name": "KOTAK",
+        "kept_paise": 0,
+        "spare_paise": 0,
+        "steps": []
+      },
+      "spending": {
+        "allowance_paise": 2700000,
+        "before_tracking_paise": 720000,
+        "dates": null,
+        "left_paise": 718100,
+        "overspend_paise": 0,
+        "paid_commitments": [],
+        "personal_allowance_paise": 2700000,
+        "personal_left_paise": 718100,
+        "spent_paise": 1150000,
+        "spread_paid": [],
+        "tracked": true
+      },
+      "status": "red",
+      "today": "2026-10-05",
+      "upcoming": [
+        {
+          "amount_paise": 3000000,
+          "date": "2026-10-07",
+          "kind": "commitment",
+          "label": "SIP"
+        },
+        {
+          "amount_paise": 2400000,
+          "date": "2026-10-12",
+          "kind": "commitment",
+          "label": "Insurance"
+        },
+        {
+          "amount_paise": 1800000,
+          "date": "2026-10-13",
+          "kind": "card_due",
+          "label": "VISA bill"
+        },
+        {
+          "amount_paise": 11900,
+          "date": "2026-10-14",
+          "kind": "commitment",
+          "label": "Spotify"
+        },
+        {
+          "amount_paise": 400000,
+          "date": "2026-10-18",
+          "kind": "commitment",
+          "label": "Perfume"
+        },
+        {
+          "amount_paise": 450000,
+          "date": "2026-10-18",
+          "kind": "planned_date",
+          "label": "Dinner"
+        },
+        {
+          "amount_paise": 300000,
+          "date": "2026-10-25",
+          "kind": "commitment",
+          "label": "Maid"
+        },
+        {
+          "amount_paise": 100000,
+          "date": "2026-10-28",
+          "kind": "commitment",
+          "label": "Donation"
+        },
+        {
+          "amount_paise": 497500,
+          "date": "2026-10-28",
+          "kind": "card_bill",
+          "label": "UPI next bill (est.)"
+        },
+        {
+          "amount_paise": 2200000,
+          "date": "2026-11-03",
+          "kind": "commitment",
+          "label": "Rent"
+        }
+      ]
+    }
+  },
+  {
+    "name": "wants_split",
+    "plan": {
+      "accounts": [
+        {
+          "account_id": "hdfc",
+          "balance_as_of": null,
+          "balance_paise": 4301699,
+          "bank_check": null,
+          "earmarks": [
+            {
+              "kind": "fixed_payments",
+              "label": "Fixed payments",
+              "paise": 3000000,
+              "ref_id": null
+            },
+            {
+              "kind": "card_money_to_move",
+              "label": "Card money to move",
+              "paise": 2804200,
+              "ref_id": null
+            }
+          ],
+          "free": {
+            "how": {
+              "result_label": "Free",
+              "result_paise": -1502501,
+              "terms": [
+                {
+                  "label": "HDFC balance",
+                  "paise": 4301699
+                },
+                {
+                  "label": "Fixed payments",
+                  "paise": -3000000
+                },
+                {
+                  "label": "Card money to move",
+                  "paise": -2804200
+                }
+              ]
+            },
+            "paise": -1502501
+          },
+          "gap": {
+            "causes": [],
+            "paise": 1502501,
+            "text": "₹15,025.01 short"
+          },
+          "name": "HDFC",
+          "role": "spending"
+        },
+        {
+          "account_id": "kotak",
+          "balance_as_of": null,
+          "balance_paise": 6914400,
+          "bank_check": null,
+          "earmarks": [
+            {
+              "kind": "fixed_payments",
+              "label": "Fixed payments",
+              "paise": 200000,
+              "ref_id": null
+            }
+          ],
+          "free": {
+            "how": {
+              "result_label": "Free",
+              "result_paise": 6714400,
+              "terms": [
+                {
+                  "label": "Kotak balance",
+                  "paise": 6914400
+                },
+                {
+                  "label": "Fixed payments",
+                  "paise": -200000
+                }
+              ]
+            },
+            "paise": 6714400
+          },
+          "gap": null,
+          "name": "Kotak",
+          "role": "reserve"
+        },
+        {
+          "account_id": "fd1",
+          "balance_as_of": null,
+          "balance_paise": 12165900,
+          "bank_check": null,
+          "earmarks": [
+            {
+              "kind": "locked",
+              "label": "Locked",
+              "paise": 12165900,
+              "ref_id": null
+            }
+          ],
+          "free": {
+            "how": {
+              "result_label": "Free",
+              "result_paise": 0,
+              "terms": [
+                {
+                  "label": "Emergency Fund balance",
+                  "paise": 12165900
+                },
+                {
+                  "label": "Locked",
+                  "paise": -12165900
+                }
+              ]
+            },
+            "paise": 0
+          },
+          "gap": null,
+          "name": "Emergency Fund",
+          "role": "other"
+        },
+        {
+          "account_id": "fd2",
+          "balance_as_of": null,
+          "balance_paise": 8738500,
+          "bank_check": null,
+          "earmarks": [
+            {
+              "kind": "locked",
+              "label": "Locked",
+              "paise": 8738500,
+              "ref_id": null
+            }
+          ],
+          "free": {
+            "how": {
+              "result_label": "Free",
+              "result_paise": 0,
+              "terms": [
+                {
+                  "label": "iPhone saving balance",
+                  "paise": 8738500
+                },
+                {
+                  "label": "Locked",
+                  "paise": -8738500
+                }
+              ]
+            },
+            "paise": 0
+          },
+          "gap": null,
+          "name": "iPhone saving",
+          "role": "other"
+        }
+      ],
+      "actions": [
+        {
+          "ledger": {
+            "amount_paise": 2306700,
+            "from_account_id": "hdfc",
+            "key": "c1:2026-11-13",
+            "kind": "card_bill",
+            "skippable_paise": 0,
+            "to_account_id": "kotak"
+          },
+          "severity": "warn",
+          "text": "Move ₹23,067 HDFC → Kotak for Main HDFC's spends so far, pay by 13 Nov"
+        },
+        {
+          "ledger": {
+            "amount_paise": 497500,
+            "from_account_id": "hdfc",
+            "key": "c2:2026-11-13",
+            "kind": "card_bill",
+            "skippable_paise": 0,
+            "to_account_id": "kotak"
+          },
+          "severity": "warn",
+          "text": "Move ₹4,975 HDFC → Kotak for HDFC UPI's spends so far, pay by 13 Nov"
+        },
+        {
+          "ledger": {
+            "amount_paise": 0,
+            "from_account_id": "hdfc",
+            "key": "2026-09-30",
+            "kind": "allocation",
+            "skippable_paise": 2210300,
+            "to_account_id": "kotak"
+          },
+          "severity": "warn",
+          "text": "Savings top-up of ₹22,103 HDFC → Kotak is due by 10 Oct, but nothing is free in HDFC. Skip it this month, or move money in first"
+        }
+      ],
+      "budget": {
+        "allocation_paise": 2210300,
+        "goals": [
+          {
+            "account_id": null,
+            "back_on_track_by": null,
+            "bucket": "wants",
+            "drawn_paise": 0,
+            "fixes": [],
+            "id": "Want A",
+            "keep": false,
+            "months_left": 6,
+            "name": "Want A",
+            "needs_monthly_paise": 253200,
+            "reached_by": null,
+            "ready": false,
+            "ready_by": "2027-03-31",
+            "saved_paise": 0,
+            "skipped_paise": 0,
+            "status": "on_track",
+            "target_paise": 1519200,
+            "this_month_paise": 253200,
+            "untaken_paise": 0
+          },
+          {
+            "account_id": null,
+            "back_on_track_by": null,
+            "bucket": "wants",
+            "drawn_paise": 0,
+            "fixes": [],
+            "id": "Want B",
+            "keep": false,
+            "months_left": 6,
+            "name": "Want B",
+            "needs_monthly_paise": 253200,
+            "reached_by": null,
+            "ready": false,
+            "ready_by": "2027-03-31",
+            "saved_paise": 0,
+            "skipped_paise": 0,
+            "status": "on_track",
+            "target_paise": 1519200,
+            "this_month_paise": 253200,
+            "untaken_paise": 0
+          }
+        ],
+        "income_paise": 7549900,
+        "kept_paise": 0,
+        "needs_goals_paise": 0,
+        "needs_paise": 700000,
+        "partner_paise": 600000,
+        "personal": {
+          "how": {
+            "result_label": "Personal",
+            "result_paise": 539700,
+            "terms": [
+              {
+                "label": "Wants",
+                "paise": 2846000
+              },
+              {
+                "label": "Dates",
+                "paise": -1600000
+              },
+              {
+                "label": "Want goals",
+                "paise": -506400
+              },
+              {
+                "label": "Wants paid as fixed payments",
+                "paise": -199900
+              }
+            ]
+          },
+          "paise": 539700
+        },
+        "plain_savings_paise": 1003900,
+        "reserve_needs_paise": 700000,
+        "rest_savings_paise": 1003900,
+        "savings_paise": 4003900,
+        "savings_split": [
+          {
+            "key": "sip",
+            "label": "SIP",
+            "paise": 3000000
+          },
+          {
+            "key": "need_goals",
+            "label": "Need goals",
+            "paise": 0
+          },
+          {
+            "key": "plain_savings",
+            "label": "Savings",
+            "paise": 1003900
+          }
+        ],
+        "sip_paise": 3000000,
+        "skipped_paise": 0,
+        "spending_paise": 2846000,
+        "wants_goals_paise": 506400,
+        "wants_listed_paise": 199900,
+        "wants_set_aside_paise": 0
+      },
+      "cards": [
+        {
+          "card_id": "c1",
+          "due_covered_paise": 0,
+          "due_date": "2026-10-13",
+          "due_now_paise": 0,
+          "last_updated": "2026-10-05",
+          "name": "Main HDFC",
+          "next_bill_est_paise": 2306700,
+          "next_covered_paise": 0,
+          "next_due_date": "2026-11-13",
+          "pay_from_account_id": "kotak",
+          "spent_this_period_paise": 0,
+          "to_move_paise": 2306700
+        },
+        {
+          "card_id": "c2",
+          "due_covered_paise": 0,
+          "due_date": "2026-10-13",
+          "due_now_paise": 0,
+          "last_updated": "2026-10-05",
+          "name": "HDFC UPI",
+          "next_bill_est_paise": 497500,
+          "next_covered_paise": 0,
+          "next_due_date": "2026-11-13",
+          "pay_from_account_id": "kotak",
+          "spent_this_period_paise": 0,
+          "to_move_paise": 497500
+        }
+      ],
+      "cash": {
+        "alloc_remaining": 2210300,
+        "alloc_to_move": 0,
+        "alloc_unfunded": 2210300,
+        "for_dates": 0,
+        "free": -1502501,
+        "free_before_top_up": -1502501
+      },
+      "dates_pot": {
+        "budget_paise": 1600000,
+        "left_paise": 1600000,
+        "partner_paise": 600000,
+        "planned_paise": 0,
+        "spent_paise": 0,
+        "your_budget_paise": 1000000
+      },
+      "idle_paise": 0,
+      "next_period": {
+        "arrives": "2026-10-30",
+        "committed_paise": 3899900,
+        "income_paise": 7549900,
+        "label": "November money",
+        "left_paise": 3650000
+      },
+      "order": [
+        {
+          "amount_paise": 2210300,
+          "detail": "₹22,103 still to move to Kotak (savings ₹10,039 + yearly bills ₹7,000 + Want A ₹2,532 + Want B ₹2,532)",
+          "key": "save",
+          "status": "todo",
+          "title": "Save"
+        },
+        {
+          "amount_paise": 3000000,
+          "detail": "SIP ₹30,000 due 10 Oct",
+          "key": "invest",
+          "status": "todo",
+          "title": "Invest"
+        },
+        {
+          "amount_paise": 199900,
+          "detail": "Spotify ₹1,999 due 1 Oct",
+          "key": "wants",
+          "status": "late",
+          "title": "Wants"
+        },
+        {
+          "amount_paise": 1600000,
+          "detail": "₹16,000 left of ₹16,000 (₹0 spent, ₹0 of it planned)",
+          "key": "dates",
+          "status": "ok",
+          "title": "Dates"
+        },
+        {
+          "amount_paise": 2804200,
+          "detail": "₹28,042 owed on the cards; ₹0 already in Kotak, move ₹28,042 more",
+          "key": "cards",
+          "status": "todo",
+          "title": "Card bills"
+        },
+        {
+          "amount_paise": 0,
+          "detail": "Safe to spend until 30 Oct",
+          "key": "spend",
+          "status": "over",
+          "title": "Spend"
+        }
+      ],
+      "per_week": {
+        "how": {
+          "result_label": "Per week",
+          "result_paise": 0,
+          "terms": [
+            {
+              "label": "Safe to spend",
+              "paise": 0
+            },
+            {
+              "label": "For the other 3 weeks",
+              "paise": 0
+            }
+          ]
+        },
+        "paise": 0
+      },
+      "period": {
+        "days_left": 25,
+        "label": "October money",
+        "next_income": {
+          "arrives": "2026-10-30",
+          "label": "November money"
+        },
+        "start": "2026-09-30",
+        "until": "2026-10-30"
+      },
+      "planned": {
+        "items": [],
+        "total_paise": 0
+      },
+      "questions": [],
+      "recovery": {
+        "months": 3,
+        "owed_paise": 3712801,
+        "per_month_paise": 1237601
+      },
+      "safe_to_spend": {
+        "how": {
+          "result_label": "Safe to spend",
+          "result_paise": 0,
+          "terms": [
+            {
+              "label": "HDFC balance",
+              "paise": 4301699
+            },
+            {
+              "label": "Fixed payments before 30 Oct",
+              "paise": -3000000
+            },
+            {
+              "label": "Card money to move",
+              "paise": -2804200
+            },
+            {
+              "label": "Not below ₹0",
+              "paise": 1502501
+            }
+          ]
+        },
+        "paise": 0
+      },
+      "spare": {
+        "account_name": "Kotak",
+        "kept_paise": 2604200,
+        "spare_paise": 2604200,
+        "steps": []
+      },
+      "spending": {
+        "allowance_paise": 2846000,
+        "before_tracking_paise": 123266,
+        "dates": {
+          "allowance_paise": 1600000,
+          "left_paise": 1600000,
+          "spent_paise": 0
+        },
+        "left_paise": 2016434,
+        "overspend_paise": 0,
+        "paid_commitments": [],
+        "personal_allowance_paise": 739600,
+        "personal_left_paise": 416434,
+        "spent_paise": 0,
+        "spread_paid": [],
+        "tracked": true
+      },
+      "status": "red",
+      "today": "2026-10-05",
+      "upcoming": [
+        {
+          "amount_paise": 3000000,
+          "date": "2026-10-10",
+          "kind": "commitment",
+          "label": "SIP"
+        },
+        {
+          "amount_paise": 200000,
+          "date": "2026-10-20",
+          "kind": "commitment",
+          "label": "Office travel"
+        },
+        {
+          "amount_paise": 100000,
+          "date": "2026-10-31",
+          "kind": "commitment",
+          "label": "Donation"
+        },
+        {
+          "amount_paise": 400000,
+          "date": "2026-11-01",
+          "kind": "commitment",
+          "label": "House"
+        },
+        {
+          "amount_paise": 199900,
+          "date": "2026-11-01",
+          "kind": "commitment",
+          "label": "Spotify"
+        },
+        {
+          "amount_paise": 3000000,
+          "date": "2026-11-10",
+          "kind": "commitment",
+          "label": "SIP"
+        },
+        {
+          "amount_paise": 2306700,
+          "date": "2026-11-13",
+          "kind": "card_bill",
+          "label": "Main HDFC next bill (est.)"
+        },
+        {
+          "amount_paise": 497500,
+          "date": "2026-11-13",
+          "kind": "card_bill",
+          "label": "HDFC UPI next bill (est.)"
+        },
+        {
+          "amount_paise": 200000,
+          "date": "2026-11-20",
+          "kind": "commitment",
+          "label": "Office travel"
+        }
+      ]
+    }
+  },
+  {
+    "name": "the_gold_gap",
+    "plan": {
+      "accounts": [
+        {
+          "account_id": "hdfc",
+          "balance_as_of": null,
+          "balance_paise": 3500000,
+          "bank_check": null,
+          "earmarks": [
+            {
+              "kind": "savings_to_move",
+              "label": "Savings to move",
+              "paise": 2233334,
+              "ref_id": null
+            },
+            {
+              "kind": "left_to_spend",
+              "label": "Left to spend",
+              "paise": 1266666,
+              "ref_id": null
+            }
+          ],
+          "free": {
+            "how": {
+              "result_label": "Free",
+              "result_paise": 0,
+              "terms": [
+                {
+                  "label": "HDFC balance",
+                  "paise": 3500000
+                },
+                {
+                  "label": "Savings to move",
+                  "paise": -2233334
+                },
+                {
+                  "label": "Left to spend",
+                  "paise": -1266666
+                }
+              ]
+            },
+            "paise": 0
+          },
+          "gap": null,
+          "name": "HDFC",
+          "role": "spending"
+        },
+        {
+          "account_id": "kotak",
+          "balance_as_of": null,
+          "balance_paise": 1942400,
+          "bank_check": null,
+          "earmarks": [
+            {
+              "kind": "need_goal",
+              "label": "Emergency",
+              "paise": 2000000,
+              "ref_id": "emergency"
+            },
+            {
+              "kind": "need_goal",
+              "label": "Backup",
+              "paise": 634500,
+              "ref_id": "backup"
+            },
+            {
+              "kind": "bill_set_aside",
+              "label": "Insurance",
+              "paise": 95800,
+              "ref_id": "insurance"
+            }
+          ],
+          "free": {
+            "how": {
+              "result_label": "Free",
+              "result_paise": -787900,
+              "terms": [
+                {
+                  "label": "Kotak balance",
+                  "paise": 1942400
+                },
+                {
+                  "label": "Emergency",
+                  "paise": -2000000
+                },
+                {
+                  "label": "Backup",
+                  "paise": -634500
+                },
+                {
+                  "label": "Insurance",
+                  "paise": -95800
+                }
+              ]
+            },
+            "paise": -787900
+          },
+          "gap": {
+            "causes": [
+              {
+                "amount_paise": 3291000,
+                "on": "2026-12-09",
+                "took_paise": 787900,
+                "txn_id": "t-gold"
+              }
+            ],
+            "paise": 787900,
+            "text": "₹32,910 on 9 Dec took ₹7,879 of goal money"
+          },
+          "name": "Kotak",
+          "role": "reserve"
+        }
+      ],
+      "actions": [
+        {
+          "ledger": {
+            "amount_paise": 2233334,
+            "from_account_id": "hdfc",
+            "key": "2026-11-30",
+            "kind": "allocation",
+            "skippable_paise": 166666,
+            "to_account_id": "kotak"
+          },
+          "severity": "urgent",
+          "text": "By 2 Dec: move ₹22,333.34 HDFC → Kotak (savings and set-asides). The plan is ₹24,000, but only ₹22,333.34 is free this month"
+        },
+        {
+          "ledger": null,
+          "severity": "warn",
+          "text": "Kotak is ₹7,879 short of what it holds for goals and bills (₹32,910 on 9 Dec took ₹7,879 of goal money). Say what each withdrawal was for, or move ₹7,879 HDFC → Kotak when you can"
+        }
+      ],
+      "budget": {
+        "allocation_paise": 2400000,
+        "goals": [
+          {
+            "account_id": null,
+            "back_on_track_by": null,
+            "bucket": "needs",
+            "drawn_paise": 0,
+            "fixes": [],
+            "id": "emergency",
+            "keep": false,
+            "months_left": 0,
+            "name": "Emergency",
+            "needs_monthly_paise": 0,
+            "reached_by": null,
+            "ready": false,
+            "ready_by": null,
+            "saved_paise": 2000000,
+            "skipped_paise": 0,
+            "status": "open",
+            "target_paise": 10000000,
+            "this_month_paise": 2400000,
+            "untaken_paise": 0
+          },
+          {
+            "account_id": null,
+            "back_on_track_by": null,
+            "bucket": "needs",
+            "drawn_paise": 0,
+            "fixes": [],
+            "id": "backup",
+            "keep": false,
+            "months_left": 0,
+            "name": "Backup",
+            "needs_monthly_paise": 0,
+            "reached_by": null,
+            "ready": false,
+            "ready_by": null,
+            "saved_paise": 634500,
+            "skipped_paise": 0,
+            "status": "waiting",
+            "target_paise": 10000000,
+            "this_month_paise": 0,
+            "untaken_paise": 0
+          }
+        ],
+        "income_paise": 9500000,
+        "kept_paise": 0,
+        "needs_goals_paise": 2400000,
+        "needs_paise": 2200000,
+        "partner_paise": 0,
+        "personal": {
+          "how": {
+            "result_label": "Personal",
+            "result_paise": 1900000,
+            "terms": [
+              {
+                "label": "Wants",
+                "paise": 1900000
+              }
+            ]
+          },
+          "paise": 1900000
+        },
+        "plain_savings_paise": 0,
+        "reserve_needs_paise": 0,
+        "rest_savings_paise": 2400000,
+        "savings_paise": 5400000,
+        "savings_split": [
+          {
+            "key": "sip",
+            "label": "SIP",
+            "paise": 3000000
+          },
+          {
+            "key": "need_goals",
+            "label": "Need goals",
+            "paise": 2400000
+          },
+          {
+            "key": "plain_savings",
+            "label": "Savings",
+            "paise": 0
+          }
+        ],
+        "sip_paise": 3000000,
+        "skipped_paise": 0,
+        "spending_paise": 1900000,
+        "wants_goals_paise": 0,
+        "wants_listed_paise": 0,
+        "wants_set_aside_paise": 0
+      },
+      "cards": [],
+      "cash": {
+        "alloc_remaining": 2400000,
+        "alloc_to_move": 2233334,
+        "alloc_unfunded": 166666,
+        "for_dates": 0,
+        "free": 1266666,
+        "free_before_top_up": 3500000
+      },
+      "dates_pot": null,
+      "idle_paise": 0,
+      "next_period": {
+        "arrives": "2026-12-30",
+        "committed_paise": 6349600,
+        "income_paise": 9500000,
+        "label": "January money",
+        "left_paise": 3150400
+      },
+      "order": [
+        {
+          "amount_paise": 2400000,
+          "detail": "₹24,000 still to move to Kotak (Emergency ₹24,000)",
+          "key": "save",
+          "status": "todo",
+          "title": "Save"
+        },
+        {
+          "amount_paise": 3000000,
+          "detail": "SIP ₹30,000 due 7 Dec",
+          "key": "invest",
+          "status": "late",
+          "title": "Invest"
+        },
+        {
+          "amount_paise": 2200000,
+          "detail": "Rent ₹22,000 due 3 Dec",
+          "key": "needs",
+          "status": "late",
+          "title": "Needs"
+        },
+        {
+          "amount_paise": 1266666,
+          "detail": "Safe to spend until 30 Dec",
+          "key": "spend",
+          "status": "ok",
+          "title": "Spend"
+        }
+      ],
+      "per_week": {
+        "how": {
+          "result_label": "Per week",
+          "result_paise": 422222,
+          "terms": [
+            {
+              "label": "Safe to spend",
+              "paise": 1266666
+            },
+            {
+              "label": "For the other 2 weeks",
+              "paise": -844444
+            }
+          ]
+        },
+        "paise": 422222
+      },
+      "period": {
+        "days_left": 20,
+        "label": "December money",
+        "next_income": {
+          "arrives": "2026-12-30",
+          "label": "January money"
+        },
+        "start": "2026-11-30",
+        "until": "2026-12-30"
+      },
+      "planned": {
+        "items": [],
+        "total_paise": 0
+      },
+      "questions": [
+        {
+          "account_id": "kotak",
+          "amount_paise": 245000,
+          "answered_paise": 0,
+          "free_before_paise": 2748100,
+          "merchant": "Merchant A",
+          "on": "2026-12-08",
+          "took_goal_money_paise": 0,
+          "txn_id": "t-gift"
+        },
+        {
+          "account_id": "kotak",
+          "amount_paise": 3291000,
+          "answered_paise": 0,
+          "free_before_paise": 2503100,
+          "merchant": "Merchant B",
+          "on": "2026-12-09",
+          "took_goal_money_paise": 787900,
+          "txn_id": "t-gold"
+        }
+      ],
+      "recovery": {
+        "months": 3,
+        "owed_paise": 166666,
+        "per_month_paise": 55556
+      },
+      "safe_to_spend": {
+        "how": {
+          "result_label": "Safe to spend",
+          "result_paise": 1266666,
+          "terms": [
+            {
+              "label": "HDFC balance",
+              "paise": 3500000
+            },
+            {
+              "label": "Savings to move",
+              "paise": -2233334
+            }
+          ]
+        },
+        "paise": 1266666
+      },
+      "spare": {
+        "account_name": "Kotak",
+        "kept_paise": 0,
+        "spare_paise": 0,
+        "steps": []
+      },
+      "spending": {
+        "allowance_paise": 1900000,
+        "before_tracking_paise": 0,
+        "dates": null,
+        "left_paise": 1266666,
+        "overspend_paise": 0,
+        "paid_commitments": [],
+        "personal_allowance_paise": 1900000,
+        "personal_left_paise": 1266666,
+        "spent_paise": 0,
+        "spread_paid": [],
+        "tracked": false
+      },
+      "status": "green",
+      "today": "2026-12-10",
+      "upcoming": [
+        {
+          "amount_paise": 2200000,
+          "date": "2027-01-03",
+          "kind": "commitment",
+          "label": "Rent"
+        },
+        {
+          "amount_paise": 3000000,
+          "date": "2027-01-07",
+          "kind": "commitment",
+          "label": "SIP"
+        },
+        {
+          "amount_paise": 1149600,
+          "date": "2027-01-12",
+          "kind": "commitment",
+          "label": "Insurance"
+        }
+      ]
+    }
+  }
+]
