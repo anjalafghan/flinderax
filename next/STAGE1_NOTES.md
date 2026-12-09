@@ -37,3 +37,15 @@ Nothing needed fixing.
 `GET /api/export` is new in this stage (the plan had left it out). It follows the old export's
 shape for the tables the new schema has, and tightens one thing: put-backs, draws and pairs of a
 slip still sealed for you are left out too (the old export sent them with the slip's id).
+
+## Schema notes
+
+- The baseline migration's header (`migrations/20270101000000_baseline.sql`, line 8) says
+  `joy_checkins` is left out; migration `20270101000002_joy_checkins.sql` adds it back. Migrations
+  are checksummed, so the header stays as it is.
+- Migration `20270101000003_balance_moves.sql` (the freshness model, R17): `accounts.base_paise` is
+  the real figure at `balance_as_of`, `balance_moves` the amount-only moves; `balance_paise` is the
+  real figure plus the moves dated after it. The importer starts every account with its old
+  balance as the real figure and no moves.
+
+Items left for cutover are in `CUTOVER.md`.

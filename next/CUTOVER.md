@@ -1,0 +1,60 @@
+# Cutover checklist (Stage 5)
+
+What has to be true before the rebuilt app (`next/`) replaces the old one in production. Each item
+was left out of Stage 1 on purpose; tick it off when it lands.
+
+## Housekeeping the old app did that next does not yet
+
+- [ ] **Schedule `idempotency::prune`** (`src/http/idempotency.rs`): keys are meant to be kept 7 days,
+      but nothing calls `prune` yet, so `idempotency_keys` only grows. Run it daily (the old app's
+      scheduled housekeeping), passing the app clock's `now`.
+- [ ] **Backups**: the old app wrote rotating backups to `BACKUP_DIR`, keeping `BACKUP_KEEP` of them.
+      next has no backup task: port it (and its restore test) or replace it with volume snapshots.
+- [ ] **A `server_errors` writer**: the table exists (and is on the export deny list) but nothing
+      counts per-route 5xx into it yet.
+
+## Environment
+
+- [ ] Settings the old app reads that next ignores today, each to be ported or dropped on purpose:
+      `VAPID_PRIVATE_KEY`, `VAPID_CONTACT`, `PUSH_RUN_TOKEN` (push digests), `JOY_MCP_ENTRY`,
+      `JOY_MCP_BUN`, `JOY_MCP_PORT` (the MCP proxy), `BACKUP_DIR`, `BACKUP_KEEP` (backups).
+- [ ] **A next `Dockerfile` and Fly config** that set **both** `TZ=Asia/Kolkata` and
+      `JOY_UTC_OFFSET_MINUTES=330`. `serve` refuses to start when the process time zone and the
+      offset disagree (the Date Jar's SQL still reads `'localtime'`).
+
+## Importer
+
+- [ ] `fsync` the archive directory after writing `removed-<day>.json` / `pending-<day>.json` (the
+      files are written before the commit, but the directory entry is not synced).
+- [ ] Refuse (or at least warn) when `<from>-journal` exists beside the old database: a hot rollback
+      journal means the copy was taken mid-transaction.
+- [ ] Fail on a non-finite REAL (NaN, ±inf) instead of copying it.
+- [ ] Fail on export decode errors: `http/export.rs` `rows()` currently turns a value it cannot
+      decode into `null`; the export should fail (or report) instead.
+- [ ] Re-import the PENDING tables the later stages need from the old database: `analyses`,
+      `reminder_feeds`, `dismissed_recurring` (today only recorded in `pending-<day>.json`).
+
+## Privacy
+
+- [ ] **Export**: `dates.nights` rows (`joy_regular_visits`) carry `history_id` and `plan_b`, which
+      may name a date still sealed for the person exporting. Null those ids (or drop the rows) when
+      the date they point at is sealed for the exporter, as the other Dates tables do.
+
+## Time
+
+- [ ] Replace the Date Jar's `'localtime'` SQL (`jar/db/*`, `jar/api/year.rs`, `month.rs`,
+      `middle.rs`, `pending.rs`, `money.rs`, `txn_link.rs`) with day parameters from
+      `AppState::today` / the configured offset, so nothing depends on the process `TZ`; then the
+      startup TZ check can go.
+
+## Carried from Stage 1 (see `STAGE1_NOTES.md`)
+
+- [ ] `dates_saving` (the trips RD's monthly payment) comes back with commitments in Stage 2;
+      `/api/joy/summary` and `/api/joy/settle` differ from the old app by exactly that until then.
+- [ ] `money::dates_month` and the Dates money pieces that read commitments.
+- [ ] `card_emis`: booking the EMI itself when a card buy is converted (today only the purchase is
+      re-filed `emi_purchase`).
+- [ ] Holder names (`user_settings.holder_names`): `db::ingest::holder_names` returns none until the
+      settings come over, so money to or from the holder's own name is not yet a transfer.
+- [ ] Scoped API tokens (`api_tokens`, `/api/tokens`, the MCP): the table and audit log are imported
+      but next has no token management or per-prefix scope decisions yet.
