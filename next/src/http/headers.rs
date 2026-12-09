@@ -11,7 +11,7 @@ use axum::{
 
 const HSTS: &str = "max-age=31536000; includeSubDomains";
 /// What a page may load: our own scripts plus the one inline theme script (by hash, from
-/// web/index.html; update it if that script changes: `csp_header_present_with_index_hash` says
+/// next/web/index.html; update it if that script changes: `csp_header_present_with_index_hash` says
 /// which hash), styles from us (inline styles are used by React), fonts, images (photos come from
 /// our own signed links; uploads are previewed as blob:), and API calls only to ourselves. Nothing
 /// may frame the app. A script injected by some future bug can't run, and couldn't send a token

@@ -37,3 +37,26 @@ async fn each_test_database_is_migrated_and_independent() {
     assert_eq!(migrations as usize, sqlx::migrate!().iter().count());
     assert_eq!(a.scalar("PRAGMA foreign_keys").await, 1, "foreign keys stay on in a copy");
 }
+
+#[tokio::test]
+async fn old_envelope_links_move_to_joy_for_good() {
+    let app = app().await;
+    let res = app.get("/e/abc_DEF-123").await;
+    assert_eq!(res.status, StatusCode::PERMANENT_REDIRECT);
+    assert_eq!(res.headers["location"], "/joy/e/abc_DEF-123");
+    for bad in ["/e/a.b", "/e/%2F%2Fevil.example", "/e/a%20b"] {
+        assert_eq!(app.get(bad).await.status, StatusCode::NOT_FOUND, "{bad}");
+    }
+}
+
+#[tokio::test]
+async fn the_spa_answers_pages_from_index_html_and_404s_missing_files() {
+    let dir = std::env::temp_dir().join(format!("joy-next-spa-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("index.html"), "<!doctype html><title>joy</title>").unwrap();
+    let app = crate::common::app_with(|mut s| { s.static_dir = dir.clone(); s }, |_| axum::Router::new()).await;
+    let page = app.get("/joy/slips").await;
+    assert_eq!(page.status, StatusCode::OK);
+    assert!(page.text.contains("<title>joy</title>"));
+    assert_eq!(app.get("/missing-12345678.js").await.status, StatusCode::NOT_FOUND);
+}

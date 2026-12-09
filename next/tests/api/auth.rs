@@ -354,10 +354,9 @@ async fn registration_is_rate_limited() {
 }
 
 /// The web app's `index.html`: `next/web/` once Task 7 copies it there, the old one until then.
+/// The new web app's page (`next/web/index.html`); the old tree is never read.
 fn index_html() -> String {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let new = root.join("web/index.html");
-    std::fs::read_to_string(if new.exists() { new } else { root.join("../web/index.html") }).unwrap()
+    std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("web/index.html")).unwrap()
 }
 
 #[tokio::test]
