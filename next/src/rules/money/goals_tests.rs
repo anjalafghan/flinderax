@@ -201,9 +201,48 @@ fn draws_add_up_their_refill_months_from_the_earliest() {
 }
 
 #[test]
-fn a_huge_draw_saturates_and_never_panics() {
-    let goal = GoalIn { draws: vec![GoalDraw { amount: i64::MAX, on: date!(2026 - 12 - 09), refill_monthly: 1 }, GoalDraw { amount: i64::MAX, on: date!(2026 - 12 - 09), refill_monthly: 1 }], ..g("x", 100, 50, Some(date!(2027 - 06 - 01)), 1) };
+fn a_draw_larger_than_the_goal_takes_only_what_it_holds() {
+    // Backup holds ₹6,345; a ₹32,910 withdrawal is drawn on it with a ₹3,000 refill.
+    let goal = GoalIn { draws: vec![draw(32_910, date!(2026 - 12 - 09), 3_000)], ..g("Backup", 100_000, 6_345, Some(date!(2027 - 06 - 01)), 2) };
+    let p = goal_plan(&[goal], 0, date!(2026 - 12 - 10));
+    assert_eq!((p[0].saved_paise, p[0].drawn_paise, p[0].untaken_paise), (0, 634_500, 3_291_000 - 634_500));
+    // Refill months come from the ₹6,345 taken: ceil(6,345 / 3,000) = 3.
+    assert_eq!(p[0].ready_by, Some(date!(2027 - 09 - 01)));
+    assert_eq!(p[0].back_on_track_by, Some(date!(2027 - 03 - 01)));
+    // Nothing is still owed beyond the target.
+    assert_eq!(p[0].months_left, 10);
+    assert_eq!(p[0].needs_monthly_paise, 1_000_000);
+}
+
+#[test]
+fn draws_take_oldest_first_until_the_goal_is_empty() {
+    let goal = GoalIn {
+        draws: vec![draw(500, date!(2026 - 12 - 20), 0), draw(800, date!(2026 - 11 - 03), 100)],
+        ..g("x", 10_000, 1_000, None, 1)
+    };
+    let p = goal_plan(&[goal], 0, date!(2026 - 12 - 21));
+    // November's ₹800 is taken whole, then ₹200 of December's ₹500.
+    assert_eq!((p[0].saved_paise, p[0].drawn_paise, p[0].untaken_paise), (0, 100_000, 30_000));
+    // December's draw has no refill pace: no date.
+    assert_eq!(p[0].back_on_track_by, None);
+    let only_paced = GoalIn { draws: vec![draw(800, date!(2026 - 11 - 03), 100), draw(500, date!(2026 - 12 - 20), 0)], ..g("y", 10_000, 800, None, 1) };
+    let p = goal_plan(&[only_paced], 0, date!(2026 - 12 - 21));
+    assert_eq!((p[0].drawn_paise, p[0].untaken_paise), (80_000, 50_000));
+    assert_eq!(p[0].back_on_track_by, Some(date!(2027 - 07 - 01)), "8 months after November; the untaken draw takes nothing");
+}
+
+#[test]
+fn a_huge_draw_takes_only_what_the_goal_holds_and_never_panics() {
+    let goal = GoalIn {
+        draws: vec![
+            GoalDraw { amount: i64::MAX, on: date!(2026 - 12 - 09), refill_monthly: 1 },
+            GoalDraw { amount: i64::MAX, on: date!(2026 - 12 - 09), refill_monthly: 1 },
+        ],
+        ..g("x", 100, 50, Some(date!(2027 - 06 - 01)), 1)
+    };
     let p = goal_plan(&[goal], 1_000, date!(2026 - 12 - 10));
-    assert_eq!(p[0].drawn_paise, i64::MAX);
+    assert_eq!((p[0].saved_paise, p[0].drawn_paise, p[0].untaken_paise), (0, 5_000, i64::MAX - 5_000));
     assert!(p[0].this_month_paise >= 0);
+    // 5,000 paise at 1 paisa a month is capped at the planner's horizon.
+    assert_eq!(p[0].ready_by.map(|d| d.year()), Some(2127));
 }

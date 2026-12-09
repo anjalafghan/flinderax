@@ -72,7 +72,7 @@ pub fn budget(input: &PlanInput, month: i32) -> Budget {
     };
     let income = input.incomes.iter().map(|i| i.amount).fold(0i64, i64::saturating_add);
     // A percentage allowance is a share of your own pay; the partner's spending part is added on top.
-    let own_income = (income - input.partner.amount).max(0);
+    let own_income = income.saturating_sub(input.partner.amount).max(0);
     let (needs, sip, wants_listed) = (sum_bucket(Bucket::Needs), sum_bucket(Bucket::Savings), sum_bucket(Bucket::Wants));
     // What the reserve pays is what moves to it. Without a reserve every need counts.
     let accts = Accounts::of(&input.accounts);
@@ -89,11 +89,11 @@ pub fn budget(input: &PlanInput, month: i32) -> Budget {
     let st = &input.settings;
     let allowance = st
         .spending
-        .or_else(|| st.spending_bps.map(|bps| own_income * bps / 10_000))
-        .unwrap_or(own_income * DEFAULT_SPENDING_PCT / 100)
-        + input.partner.spending();
-    let savings_total = (income - needs - allowance).max(0);
-    let rest_savings = (savings_total - sip).max(0);
+        .or_else(|| st.spending_bps.map(|bps| share(own_income, bps, 10_000)))
+        .unwrap_or_else(|| share(own_income, DEFAULT_SPENDING_PCT, 100))
+        .saturating_add(input.partner.spending());
+    let savings_total = income.saturating_sub(needs).saturating_sub(allowance).max(0);
+    let rest_savings = savings_total.saturating_sub(sip).max(0);
     let goals = goal_plan(&input.goals, rest_savings, input.today);
     let goal_sum = |b: GoalBucket| {
         goals.iter().filter(|g| g.bucket == b).map(|g| g.this_month_paise).fold(0i64, i64::saturating_add)
@@ -105,7 +105,7 @@ pub fn budget(input: &PlanInput, month: i32) -> Budget {
         .map(|g| g.skipped_paise)
         .fold(0i64, i64::saturating_add);
     let kept = goals.iter().filter(|g| g.keep).map(|g| g.this_month_paise).fold(0i64, i64::saturating_add);
-    let plain_savings = rest_savings - needs_goals - skipped;
+    let plain_savings = rest_savings.saturating_sub(needs_goals).saturating_sub(skipped);
     let savings_split = vec![
         SplitLine { key: "sip", label: "SIP".into(), paise: sip },
         SplitLine { key: "need_goals", label: "Need goals".into(), paise: needs_goals },
@@ -122,7 +122,10 @@ pub fn budget(input: &PlanInput, month: i32) -> Budget {
         rest_savings_paise: rest_savings,
         reserve_needs_paise: reserve_needs,
         wants_set_aside_paise: wants_set_aside,
-        allocation_paise: (rest_savings - skipped + reserve_needs + wants_set_aside)
+        allocation_paise: rest_savings
+            .saturating_sub(skipped)
+            .saturating_add(reserve_needs)
+            .saturating_add(wants_set_aside)
             .saturating_add(wants_goals)
             .saturating_sub(kept)
             .max(0),
@@ -136,6 +139,11 @@ pub fn budget(input: &PlanInput, month: i32) -> Budget {
         savings_split,
         personal,
     }
+}
+
+/// `amount * num / den` without overflow, clamped into i64 (`den > 0`).
+fn share(amount: i64, num: i64, den: i64) -> i64 {
+    (i128::from(amount) * i128::from(num) / i128::from(den)).clamp(i128::from(i64::MIN), i128::from(i64::MAX)) as i64
 }
 
 /// The Dates part of the allowance this month: your share of the Dates budget and everything the

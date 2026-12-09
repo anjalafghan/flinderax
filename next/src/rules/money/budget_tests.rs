@@ -189,3 +189,20 @@ fn personal_never_counts_the_allowance_below_nothing_before_fixed_wants() {
     assert_eq!(got.personal.paise, -199_900, "0 less the wants paid as fixed payments (D8)");
     assert!(got.personal.how.sums());
 }
+
+#[test]
+fn extreme_amounts_saturate_instead_of_wrapping() {
+    let mut i = fixture();
+    i.incomes[0].amount = i64::MAX;
+    i.partner = PartnerIn { amount: i64::MIN };
+    i.settings.spending = None;
+    i.settings.spending_bps = Some(i64::MAX);
+    let got = b(&i);
+    assert_eq!(got.spending_paise, i64::MAX);
+    assert_eq!(got.savings_paise, 0);
+    assert!(got.allocation_paise >= 0);
+    i.settings.spending_bps = None;
+    i.commitments.push(commitment("Huge", i64::MAX / 100, 1, Some(KOTAK), Bucket::Needs));
+    let got = b(&i);
+    assert!(got.savings_paise >= 0 && got.rest_savings_paise >= 0);
+}

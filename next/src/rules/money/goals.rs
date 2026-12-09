@@ -59,8 +59,10 @@ pub struct GoalPlan {
     pub keep: bool,
     /// The account it is kept in.
     pub account_id: Option<String>,
-    /// Taken out by answered withdrawals.
+    /// Taken out by answered withdrawals: never more than the goal held.
     pub drawn_paise: i64,
+    /// What withdrawals asked of this goal beyond what it held (for the plan's dip order).
+    pub untaken_paise: i64,
     /// The date it is planned to be reached: its own date, moved later by its draws' refill months.
     pub ready_by: Option<Date>,
     /// After a draw: the first of the month it is whole again at its refill pace, while that is
@@ -85,26 +87,50 @@ fn per_month(remaining: i64, months: i64) -> i64 {
     if remaining <= 0 { 0 } else { (remaining - 1) / months.max(1) + 1 }
 }
 
-/// What a goal's draws say: how much they took, the months its refill takes (capped at the
-/// planner's horizon), and whether any draw has no refill pace.
+/// What a goal's draws took. A draw takes at most what the goal holds (S2-R5: saved money never
+/// goes below zero): draws are taken oldest first up to `max(saved, 0)`, and only what was taken
+/// counts for `drawn_paise` and the refill months. The rest is `untaken`, for the plan's dip order
+/// to put elsewhere.
 struct Drawn {
+    /// Taken from `saved`.
     total: i64,
+    /// Taken from `saved_before` (the same draws, capped at what was there before this period).
+    before: i64,
+    /// Asked of this goal beyond what it held.
+    untaken: i64,
     refill_months: i64,
     unpaced: bool,
     earliest: Option<Date>,
 }
 
 fn drawn(g: &GoalIn) -> Drawn {
-    let draws = g.draws.iter().filter(|d| d.amount > 0);
-    let total = draws.clone().map(|d| d.amount).fold(0i64, i64::saturating_add);
-    let refill_months = draws
-        .clone()
-        .filter(|d| d.refill_monthly > 0)
-        .map(|d| per_month(d.amount, d.refill_monthly))
-        .fold(0i64, i64::saturating_add)
-        .min(validate::MAX_MONTHS);
-    let unpaced = draws.clone().any(|d| d.refill_monthly <= 0);
-    Drawn { total, refill_months, unpaced, earliest: draws.map(|d| d.on).min() }
+    let mut draws: Vec<_> = g.draws.iter().filter(|d| d.amount > 0).collect();
+    draws.sort_by_key(|d| d.on);
+    let asked = draws.iter().map(|d| d.amount).fold(0i64, i64::saturating_add);
+    let mut room = g.saved.max(0);
+    let (mut total, mut refill_months, mut unpaced, mut earliest) = (0i64, 0i64, false, None);
+    for d in draws {
+        let took = d.amount.min(room);
+        if took <= 0 {
+            break;
+        }
+        room -= took;
+        total = total.saturating_add(took);
+        earliest = earliest.or(Some(d.on));
+        if d.refill_monthly > 0 {
+            refill_months = refill_months.saturating_add(per_month(took, d.refill_monthly));
+        } else {
+            unpaced = true;
+        }
+    }
+    Drawn {
+        total,
+        before: asked.min(g.saved_before.max(0)),
+        untaken: asked.saturating_sub(total),
+        refill_months: refill_months.min(validate::MAX_MONTHS),
+        unpaced,
+        earliest,
+    }
 }
 
 /// This month for every goal. Needs share `savings` (this month's savings after the SIP) in two
@@ -130,7 +156,7 @@ pub fn goal_plan(goals: &[GoalIn], savings: i64, today: Date) -> Vec<GoalPlan> {
         .map(|g| {
             let d = drawn(g);
             let by = g.by.map(|by| add(by, d.refill_months));
-            let remaining = g.target.saturating_sub(g.saved_before.saturating_sub(d.total)).max(0);
+            let remaining = g.target.saturating_sub(g.saved_before.saturating_sub(d.before)).max(0);
             let months_left = by.map_or(0, |by| months_until(today, by));
             let pace = if by.is_some() { per_month(remaining, months_left) } else { 0 };
             Row { g, d, by, remaining, months_left, pace }
@@ -214,6 +240,7 @@ pub fn goal_plan(goals: &[GoalIn], savings: i64, today: Date) -> Vec<GoalPlan> {
             keep: g.keep,
             account_id: g.account_id.clone(),
             drawn_paise: d.total,
+            untaken_paise: d.untaken,
             ready_by: by,
             back_on_track_by,
         });

@@ -33,15 +33,20 @@ pub fn card_amounts(n: CardNumbers) -> CardAmounts {
             let unbilled = unbilled.max(0);
             CardAmounts {
                 due_now_paise: n.total_due,
-                next_bill_est_paise: unbilled + n.pending_charges,
-                loan_not_due_paise: (n.outstanding - n.total_due - unbilled).max(0),
+                next_bill_est_paise: unbilled.saturating_add(n.pending_charges),
+                loan_not_due_paise: n.outstanding.saturating_sub(n.total_due).saturating_sub(unbilled).max(0),
             }
         }
         None => CardAmounts {
             due_now_paise: n.total_due,
-            next_bill_est_paise: (n.outstanding - n.total_due - n.emi_remaining + n.emi_monthly + n.pending_charges)
+            next_bill_est_paise: n
+                .outstanding
+                .saturating_sub(n.total_due)
+                .saturating_sub(n.emi_remaining)
+                .saturating_add(n.emi_monthly)
+                .saturating_add(n.pending_charges)
                 .max(0),
-            loan_not_due_paise: (n.emi_remaining - n.emi_monthly).max(0),
+            loan_not_due_paise: n.emi_remaining.saturating_sub(n.emi_monthly).max(0),
         },
     }
 }
@@ -49,10 +54,10 @@ pub fn card_amounts(n: CardNumbers) -> CardAmounts {
 /// The figures were read before a statement that has since closed: the bank billed what was
 /// unbilled then, so it is due now rather than "next bill". Charges not yet posted stay for the next.
 pub fn after_statement(a: CardAmounts, pending_charges: i64) -> CardAmounts {
-    let billed = (a.next_bill_est_paise - pending_charges).max(0);
+    let billed = a.next_bill_est_paise.saturating_sub(pending_charges).max(0);
     CardAmounts {
-        due_now_paise: a.due_now_paise + billed,
-        next_bill_est_paise: a.next_bill_est_paise - billed,
+        due_now_paise: a.due_now_paise.saturating_add(billed),
+        next_bill_est_paise: a.next_bill_est_paise.saturating_sub(billed),
         loan_not_due_paise: a.loan_not_due_paise,
     }
 }
@@ -62,8 +67,8 @@ pub fn after_statement(a: CardAmounts, pending_charges: i64) -> CardAmounts {
 /// linearly. Returns `(monthly, remaining, months_left)`; a finished EMI is all zeros so it stops
 /// counting toward the next bill.
 pub fn emi_effective(monthly: i64, remaining: i64, months_left: i64, as_of_month: i32, month: i32) -> (i64, i64, i64) {
-    let elapsed = i64::from((month - as_of_month).max(0));
-    let left = (months_left - elapsed).max(0);
+    let elapsed = i64::from(month.saturating_sub(as_of_month).max(0));
+    let left = months_left.saturating_sub(elapsed).max(0);
     if left == 0 || months_left == 0 {
         return (0, 0, 0);
     }
@@ -128,6 +133,18 @@ mod tests {
     fn card_with_credit_balance_never_goes_negative() {
         assert_eq!(card_amounts(CardNumbers { outstanding: -50_000, ..Default::default() }).next_bill_est_paise, 0);
         assert_eq!(card_amounts(CardNumbers { unbilled_net: Some(-9_000), ..Default::default() }).next_bill_est_paise, 0);
+    }
+
+    #[test]
+    fn extreme_figures_saturate_instead_of_wrapping() {
+        let max = CardNumbers { total_due: i64::MIN, outstanding: i64::MAX, unbilled_net: Some(i64::MAX), pending_charges: i64::MAX, ..Default::default() };
+        let a = card_amounts(max);
+        assert_eq!((a.next_bill_est_paise, a.loan_not_due_paise), (i64::MAX, 0));
+        let a = card_amounts(CardNumbers { outstanding: i64::MAX, emi_monthly: i64::MAX, total_due: i64::MIN, ..Default::default() });
+        assert_eq!(a.next_bill_est_paise, i64::MAX);
+        let rolled = after_statement(CardAmounts { due_now_paise: i64::MAX, next_bill_est_paise: i64::MAX, loan_not_due_paise: 0 }, i64::MIN);
+        assert_eq!((rolled.due_now_paise, rolled.next_bill_est_paise), (i64::MAX, 0));
+        assert_eq!(emi_effective(1, 1, 1, i32::MIN, i32::MAX), (0, 0, 0));
     }
 
     #[test]
