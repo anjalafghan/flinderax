@@ -49,3 +49,6 @@ local-data/
 
 # Open work list (names security items; the repo is public)
 OPEN_ITEMS.md
+
+# rebuild workspace scratch
+.superpowers/
