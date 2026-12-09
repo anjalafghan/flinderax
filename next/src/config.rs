@@ -26,6 +26,12 @@ pub fn parse_paseto_key(text: &str) -> anyhow::Result<[u8; 32]> {
     <[u8; 32]>::try_from(bytes.as_slice()).map_err(|_| anyhow::anyhow!("PASETO_KEY must decode to exactly 32 bytes"))
 }
 
+/// Minutes local time is ahead of UTC: `JOY_UTC_OFFSET_MINUTES`, else the older
+/// `FLINDERAX_UTC_OFFSET_MINUTES`, else +330 (IST).
+pub fn utc_offset_minutes(get: impl Fn(&str) -> Option<String>) -> i64 {
+    ["JOY_UTC_OFFSET_MINUTES", "FLINDERAX_UTC_OFFSET_MINUTES"].iter().find_map(|k| get(k).and_then(|v| v.parse().ok())).unwrap_or(330)
+}
+
 impl Config {
     pub fn from_env() -> anyhow::Result<Self> {
         Self::from_lookup(|k| std::env::var(k).ok())
@@ -38,10 +44,7 @@ impl Config {
             Some(p) => p.parse().map_err(|_| anyhow::anyhow!("PORT must be a port number, not {p:?}"))?,
             None => 3000,
         };
-        let utc_offset_minutes = ["JOY_UTC_OFFSET_MINUTES", "FLINDERAX_UTC_OFFSET_MINUTES"]
-            .iter()
-            .find_map(|k| get(k).and_then(|v| v.parse().ok()))
-            .unwrap_or(330);
+        let utc_offset_minutes = utc_offset_minutes(&get);
         let paseto_key = parse_paseto_key(&get("PASETO_KEY").ok_or_else(|| anyhow::anyhow!("PASETO_KEY missing"))?)?;
         Ok(Config {
             paseto_key,

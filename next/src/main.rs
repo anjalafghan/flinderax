@@ -1,5 +1,8 @@
-//! `joy [serve]` runs the server; `joy import --from <old.db> --to <new.db>` copies the old app's
-//! data into a new database (Stage 1, later task).
+//! `joy [serve]` runs the server; `joy import --from <old.db> --to <new.db> [--archive <dir>]`
+//! copies the old app's data into a new database, archiving what it does not copy into `<dir>`
+//! (default: `backups` beside the new database).
+
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, bail};
 use joy_next::{config::Config, db, http, state::AppState};
@@ -8,7 +11,7 @@ use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
 enum Command {
     Serve,
-    Import { from: String, to: String },
+    Import { from: PathBuf, to: PathBuf, archive: PathBuf },
 }
 
 fn parse_args(args: &[String]) -> anyhow::Result<Command> {
@@ -18,9 +21,14 @@ fn parse_args(args: &[String]) -> anyhow::Result<Command> {
             let value = |flag: &str| {
                 args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1)).cloned().with_context(|| format!("import needs {flag} <file>"))
             };
-            Ok(Command::Import { from: value("--from")?, to: value("--to")? })
+            let to = PathBuf::from(value("--to")?);
+            let archive = match args.iter().any(|a| a == "--archive") {
+                true => PathBuf::from(value("--archive")?),
+                false => to.parent().unwrap_or(Path::new(".")).join("backups"),
+            };
+            Ok(Command::Import { from: value("--from")?.into(), to, archive })
         }
-        Some(other) => bail!("unknown command {other:?}; use `serve` or `import --from <old.db> --to <new.db>`"),
+        Some(other) => bail!("unknown command {other:?}; use `serve` or `import --from <old.db> --to <new.db> [--archive <dir>]`"),
     }
 }
 
@@ -69,7 +77,11 @@ async fn main() -> anyhow::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match parse_args(&args)? {
         Command::Serve => serve().await,
-        Command::Import { from, to } => bail!("import is not built yet (from {from} to {to})"),
+        Command::Import { from, to, archive } => {
+            let report = joy_next::import::run(&from, &to, &archive).await?;
+            println!("Imported {} into {}\n\n{report}", from.display(), to.display());
+            Ok(())
+        }
     }
 }
 
@@ -85,8 +97,11 @@ mod tests {
     fn commands() {
         assert!(matches!(parse(&[]), Ok(Command::Serve)));
         assert!(matches!(parse(&["serve"]), Ok(Command::Serve)));
-        let Ok(Command::Import { from, to }) = parse(&["import", "--to", "new.db", "--from", "old.db"]) else { panic!() };
-        assert_eq!((from.as_str(), to.as_str()), ("old.db", "new.db"));
+        let Ok(Command::Import { from, to, archive }) = parse(&["import", "--to", "data/new.db", "--from", "old.db"]) else { panic!() };
+        assert_eq!((from.to_str().unwrap(), to.to_str().unwrap(), archive.to_str().unwrap()), ("old.db", "data/new.db", "data/backups"));
+        let Ok(Command::Import { archive, .. }) = parse(&["import", "--from", "o.db", "--to", "n.db", "--archive", "/b"]) else { panic!() };
+        assert_eq!(archive.to_str().unwrap(), "/b");
+        assert!(parse(&["import", "--from", "o.db", "--to", "n.db", "--archive"]).is_err());
         assert!(parse(&["import", "--from", "old.db"]).is_err());
         assert!(parse(&["backfill"]).is_err());
     }

@@ -1,0 +1,420 @@
+//! What the importer does with every table of the old database: one `TableMap` per table the new
+//! schema keeps (each of its columns copied, converted or dropped with a reason), and the names of
+//! the tables whose rows go to the archive instead. A table in none of these lists stops the import.
+
+/// How one old value becomes the new one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Conv {
+    /// As stored, type and all.
+    Copy,
+    /// Old `CURRENT_TIMESTAMP` text (`YYYY-MM-DD HH:MM:SS`, UTC) to `YYYY-MM-DDTHH:MM:SSZ`.
+    OldTs,
+    /// Unix seconds (an INTEGER) to `YYYY-MM-DDTHH:MM:SSZ`.
+    UnixTs,
+}
+
+/// One column of a new table and where it comes from.
+#[derive(Clone, Copy, Debug)]
+pub struct Col {
+    /// The old column of the same row, or (when `derived`) an SQL expression over the old row.
+    pub old: &'static str,
+    pub new: &'static str,
+    pub conv: Conv,
+    /// `old` is an expression, not a column, so it accounts for no old column by itself.
+    pub derived: bool,
+    /// The old column only exists in newer copies of the old database; when it is missing the new
+    /// column keeps its default.
+    pub optional: bool,
+}
+
+const fn col(old: &'static str, new: &'static str, conv: Conv, derived: bool, optional: bool) -> Col {
+    Col { old, new, conv, derived, optional }
+}
+/// Copied as stored.
+const fn c(name: &'static str) -> Col {
+    col(name, name, Conv::Copy, false, false)
+}
+/// An old `CURRENT_TIMESTAMP` instant, made `…Z`.
+const fn ts(name: &'static str) -> Col {
+    col(name, name, Conv::OldTs, false, false)
+}
+/// Unix seconds, made `…Z`.
+const fn unix(name: &'static str) -> Col {
+    col(name, name, Conv::UnixTs, false, false)
+}
+
+pub struct TableMap {
+    pub old: &'static str,
+    pub new: &'static str,
+    pub columns: &'static [Col],
+    /// Old columns with no new home, and why. Their values are written to the archive.
+    pub dropped: &'static [(&'static str, &'static str)],
+}
+
+const fn copy_all(name: &'static str, columns: &'static [Col]) -> TableMap {
+    TableMap { old: name, new: name, columns, dropped: &[] }
+}
+
+// An account's freshness comes from its latest balance snapshot: newest `created_at`, then the last
+// one written. Its source maps typed -> typed, statement -> statement, anything else -> estimate. With
+// no snapshot it is the account's `updated_at`, as an estimate.
+const ACCOUNT_BALANCE_AS_OF: &str = concat!(
+    "COALESCE((SELECT s.created_at ",
+    "FROM balance_snapshots s WHERE s.account_id = accounts.account_id ORDER BY s.created_at DESC, s.rowid DESC LIMIT 1",
+    "), accounts.updated_at)"
+);
+const ACCOUNT_BALANCE_SOURCE: &str = concat!(
+    "CASE WHEN EXISTS (SELECT 1 FROM balance_snapshots s WHERE s.account_id = accounts.account_id) THEN ",
+    "(SELECT CASE s.source WHEN 'typed' THEN 'typed' WHEN 'statement' THEN 'statement' ELSE 'estimate' END ",
+    "FROM balance_snapshots s WHERE s.account_id = accounts.account_id ORDER BY s.created_at DESC, s.rowid DESC LIMIT 1",
+    ") WHEN accounts.updated_at IS NOT NULL THEN 'estimate' END"
+);
+
+/// Every table of the new schema, parent before child.
+pub const KEPT: &[TableMap] = &[
+    copy_all("users", &[c("user_id"), c("user_name"), c("user_password"), c("user_role"), ts("created_at"), c("token_version")]),
+    copy_all("couples", &[c("couple_id"), c("user_0"), c("user_1"), c("created_at")]),
+    copy_all("couple_invites", &[c("code_hash"), c("couple_id"), c("expires_at"), c("used_at")]),
+    copy_all(
+        "api_tokens",
+        &[c("id"), c("user_id"), c("name"), c("token_hash"), c("scopes"), unix("created_at"), unix("last_used_at"), unix("expires_at"), unix("revoked_at")],
+    ),
+    copy_all("audit_log", &[c("id"), c("token_id"), c("user_id"), c("method"), c("route"), c("status"), unix("created_at")]),
+    copy_all("push_subscriptions", &[c("id"), c("user_id"), c("endpoint"), c("p256dh"), c("auth"), ts("created_at")]),
+    copy_all("idempotency_keys", &[c("user_id"), c("key"), c("status"), c("body"), ts("created_at")]),
+    copy_all("server_errors", &[c("day"), c("route"), c("status"), c("count")]),
+    copy_all("ingest_keys", &[c("user_id"), c("key_hash"), ts("created_at"), ts("last_used_at")]),
+    TableMap {
+        old: "accounts",
+        new: "accounts",
+        columns: &[
+            c("account_id"),
+            c("user_id"),
+            c("name"),
+            c("kind"),
+            c("balance_paise"),
+            c("locked"),
+            c("interest_bps"),
+            c("maturity_date"),
+            c("role"),
+            c("institution"),
+            c("renewal"),
+            c("payout_account_id"),
+            c("last_4_digits"),
+            // Old migration 20261127000013; older copies have no such column.
+            col("purpose", "purpose", Conv::Copy, false, true),
+            col(ACCOUNT_BALANCE_AS_OF, "balance_as_of", Conv::OldTs, true, false),
+            col(ACCOUNT_BALANCE_SOURCE, "balance_source", Conv::Copy, true, false),
+        ],
+        dropped: &[
+            ("updated_at", "replaced by balance_as_of: the latest balance snapshot's created_at, or updated_at when there is none"),
+            ("balance_set_on", "a bare day; replaced by balance_as_of, an instant"),
+        ],
+    },
+    copy_all("balance_history", &[c("history_id"), c("account_id"), c("balance_paise"), ts("recorded_at")]),
+    copy_all(
+        "cards",
+        &[
+            c("card_id"),
+            c("user_id"),
+            c("card_name"),
+            c("card_bank"),
+            c("card_primary_color"),
+            c("card_secondary_color"),
+            c("last_4_digits"),
+            ts("created_at"),
+            c("statement_day"),
+            c("due_day"),
+            c("credit_limit_paise"),
+            c("pay_from_account_id"),
+        ],
+    ),
+    copy_all(
+        "transactions",
+        &[
+            c("txn_id"),
+            c("user_id"),
+            c("occurred_on"),
+            c("direction"),
+            c("amount_paise"),
+            c("merchant"),
+            c("category"),
+            c("card_id"),
+            c("account_id"),
+            c("last4"),
+            c("source"),
+            c("raw_text"),
+            c("dedupe_key"),
+            ts("created_at"),
+            c("category_locked"),
+            c("rrn"),
+            c("on_statement"),
+            unix("transfer_confirmed_at"),
+            c("occurred_time"),
+        ],
+    ),
+    copy_all("merchant_rules", &[c("user_id"), c("pattern"), c("category"), ts("created_at"), ts("updated_at"), c("hits")]),
+    copy_all("unrecognized_alerts", &[c("alert_id"), c("user_id"), c("text"), c("source"), ts("received_at")]),
+    copy_all(
+        "statement_imports",
+        &[
+            c("import_id"),
+            c("user_id"),
+            c("account_id"),
+            c("card_id"),
+            c("first_date"),
+            c("last_date"),
+            c("rows"),
+            c("opening_paise"),
+            c("closing_paise"),
+            c("chain_ok"),
+            ts("imported_at"),
+        ],
+    ),
+    copy_all("statement_profiles", &[c("user_id"), c("signature"), c("mapping_json"), c("label"), ts("created_at")]),
+    copy_all("balance_snapshots", &[c("snapshot_id"), c("user_id"), c("account_id"), c("as_of"), c("balance_paise"), c("source"), ts("created_at")]),
+    // The Date Jar: verbatim, its own timestamps (DATETIME text, unix seconds) included.
+    copy_all(
+        "joy_seed_activities",
+        &[
+            c("id"),
+            c("title"),
+            c("notes"),
+            c("est_cost"),
+            c("setting"),
+            c("area"),
+            c("venue"),
+            c("lat"),
+            c("lng"),
+            c("duration"),
+            c("tags"),
+            c("energy"),
+            c("added_by"),
+            c("generated"),
+            c("closed_days"),
+            c("season_from"),
+            c("season_to"),
+            c("hours"),
+            c("best_time"),
+            c("minutes"),
+            c("booking"),
+            c("book_ahead_days"),
+            c("cover"),
+            c("bring"),
+            c("station"),
+            c("station_walk_min"),
+            c("pack"),
+        ],
+    ),
+    copy_all("joy_settings", &[c("couple_id"), c("key"), c("value")]),
+    copy_all(
+        "joy_activities",
+        &[
+            c("id"),
+            c("couple_id"),
+            c("title"),
+            c("notes"),
+            c("est_cost"),
+            c("setting"),
+            c("area"),
+            c("venue"),
+            c("lat"),
+            c("lng"),
+            c("duration"),
+            c("tags"),
+            c("energy"),
+            c("added_by"),
+            c("archived"),
+            c("times_done"),
+            c("last_done_at"),
+            c("last_skipped_at"),
+            c("created_at"),
+            c("generated"),
+            c("closed_days"),
+            c("season_from"),
+            c("season_to"),
+            c("est_from_actual"),
+            c("hours"),
+            c("best_time"),
+            c("minutes"),
+            c("booking"),
+            c("book_ahead_days"),
+            c("cover"),
+            c("bring"),
+            c("station"),
+            c("station_walk_min"),
+            c("share_token"),
+            c("custom"),
+            c("share_expires_at"),
+            c("url"),
+            c("verified_at"),
+            c("starter"),
+        ],
+    ),
+    copy_all("joy_pairs", &[c("a_id"), c("b_id")]),
+    TableMap {
+        old: "joy_history",
+        new: "joy_history",
+        columns: &[
+            c("id"),
+            c("couple_id"),
+            c("activity_id"),
+            c("picked_at"),
+            c("outcome"),
+            c("rating"),
+            c("note"),
+            c("drawn_by"),
+            c("planned_at"),
+            c("surprise"),
+            c("revealed"),
+            c("has_photo"),
+            c("est_cost"),
+            c("actual_cost"),
+            c("cab_fare_0"),
+            c("cab_est_0"),
+            c("cab_fare_1"),
+            c("cab_est_1"),
+            c("plan_b"),
+            c("day_kind"),
+            c("share_token"),
+            c("confirmed_at"),
+            c("share_expires_at"),
+            c("hero_photo_id"),
+        ],
+        dropped: &[("from_savings", "the Dates savings jar is removed (joy_savings goes to the archive)")],
+    },
+    copy_all("joy_history_photos", &[c("id"), c("history_id"), c("file"), c("added_at")]),
+    copy_all("joy_history_txns", &[c("history_id"), c("txn_id"), c("linked_at")]),
+    copy_all("joy_memories", &[c("history_id"), c("who"), c("line"), c("at")]),
+    copy_all("joy_month_budget", &[c("couple_id"), c("month"), c("base"), c("carry")]),
+    copy_all("joy_other_spending", &[c("id"), c("couple_id"), c("amount"), c("note"), c("spent_on")]),
+    copy_all("joy_peeks", &[c("id"), c("couple_id"), c("activity_id"), c("who"), c("reason"), c("at")]),
+    copy_all("joy_draws", &[c("id"), c("couple_id"), c("activity_id"), c("who"), c("probability"), c("pool_size"), c("at")]),
+    copy_all("joy_regulars", &[c("id"), c("couple_id"), c("title"), c("place"), c("maps_url"), c("weekdays"), c("usual_cost"), c("active"), c("since")]),
+    copy_all("joy_regular_visits", &[c("id"), c("regular_id"), c("day"), c("status"), c("place"), c("amount"), c("has_photo"), c("history_id")]),
+    copy_all("joy_settlements", &[c("id"), c("couple_id"), c("payer"), c("amount_paise"), c("on_day"), c("note"), c("created_at")]),
+    copy_all("joy_tasks", &[c("id"), c("history_id"), c("who"), c("task"), c("due"), c("done_at")]),
+];
+
+/// Removed features: their rows go to `removed-<day>.json` and nowhere else.
+pub const REMOVED: &[&str] = &[
+    "education_plan",
+    "job_leads",
+    "joy_savings",
+    "joy_wants",
+    "joy_vetoes",
+    "goal_items",
+    "goal_milestones",
+    "couple_goals",
+    "couple_goal_contributions",
+    "life_profiles",
+    "life_choices",
+    "whatif_scenarios",
+    "reward_months",
+    "reward_claims",
+    "reward_settings",
+    "rewards",
+    "activity_log",
+    "tax_entries",
+    "planned_outflows",
+    "gifts",
+    "gift_seasons",
+    "checkins",
+    "joy_checkins",
+];
+pub const REMOVED_PREFIXES: &[&str] = &["discipline"];
+
+/// Tables later stages import from the old database again; `pending-<day>.json` is only a record.
+/// `analyses` (the MCP's saved analyses), `reminder_feeds` (the bills calendar feed) and
+/// `dismissed_recurring` are not named in the plan; they are kept as pending so nothing is lost
+/// before a later stage decides.
+pub const PENDING: &[&str] = &[
+    "commitments",
+    "goals",
+    "goal_contributions",
+    "goal_skips",
+    "income_sources",
+    "moves",
+    "pending_charges",
+    "auto_postings",
+    "bill_set_asides",
+    "settings",
+    "user_settings",
+    "touches",
+    "followups",
+    "health_marks",
+    "analyses",
+    "reminder_feeds",
+    "dismissed_recurring",
+];
+pub const PENDING_PREFIXES: &[&str] = &["card_", "people", "person_", "diet_"];
+
+/// SQLite's and sqlx's own tables, never data.
+pub fn is_internal(name: &str) -> bool {
+    name == "_sqlx_migrations" || name == "sqlite_sequence" || name.starts_with("sqlite_stat")
+}
+
+/// Where the old table `name` goes.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Fate {
+    Kept,
+    Removed,
+    Pending,
+    Internal,
+    Unknown,
+}
+
+pub fn fate(name: &str) -> Fate {
+    let listed = |names: &[&str], prefixes: &[&str]| names.contains(&name) || prefixes.iter().any(|p| name.starts_with(p));
+    if KEPT.iter().any(|m| m.old == name) {
+        Fate::Kept
+    } else if is_internal(name) {
+        Fate::Internal
+    } else if listed(REMOVED, REMOVED_PREFIXES) {
+        Fate::Removed
+    } else if listed(PENDING, PENDING_PREFIXES) {
+        Fate::Pending
+    } else {
+        Fate::Unknown
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_lists_do_not_overlap() {
+        for m in KEPT {
+            assert!(!REMOVED.contains(&m.old) && !PENDING.contains(&m.old), "{} is listed twice", m.old);
+            assert!(!REMOVED_PREFIXES.iter().chain(PENDING_PREFIXES).any(|p| m.old.starts_with(p)), "{} matches an archive prefix", m.old);
+        }
+        for r in REMOVED {
+            assert!(!PENDING.contains(r) && !PENDING_PREFIXES.iter().any(|p| r.starts_with(p)), "{r} is both removed and pending");
+        }
+    }
+
+    #[test]
+    fn each_new_column_is_filled_once() {
+        for m in KEPT {
+            let mut seen = std::collections::HashSet::new();
+            for c in m.columns {
+                assert!(seen.insert(c.new), "{}.{} is filled twice", m.new, c.new);
+                assert!(!m.dropped.iter().any(|(d, _)| *d == c.old && !c.derived), "{}.{} is both copied and dropped", m.old, c.old);
+            }
+        }
+    }
+
+    #[test]
+    fn fates() {
+        assert_eq!(fate("cards"), Fate::Kept);
+        assert_eq!(fate("card_events"), Fate::Pending);
+        assert_eq!(fate("people"), Fate::Pending);
+        assert_eq!(fate("person_facts"), Fate::Pending);
+        assert_eq!(fate("discipline_perks"), Fate::Removed);
+        assert_eq!(fate("joy_wants"), Fate::Removed);
+        assert_eq!(fate("sqlite_stat4"), Fate::Internal);
+        assert_eq!(fate("sqlite_sequence"), Fate::Internal);
+        assert_eq!(fate("brand_new_feature"), Fate::Unknown);
+    }
+}

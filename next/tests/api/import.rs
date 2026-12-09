@@ -1,0 +1,350 @@
+//! The importer: the old database in, the new one out, every row accounted for.
+
+use std::path::{Path, PathBuf};
+
+use joy_next::import::{self, ImportReport, tables};
+use serde_json::Value;
+use sqlx::{SqlitePool, sqlite::SqliteConnectOptions};
+
+const FIXTURE: &str = include_str!("../fixtures/old_small.sql");
+
+/// A scratch folder of its own.
+fn scratch() -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("joy-import-{}-{}", std::process::id(), nanoid::nanoid!(8)));
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+async fn open(path: &Path) -> SqlitePool {
+    sqlx::SqlitePool::connect_with(SqliteConnectOptions::new().filename(path).create_if_missing(true)).await.unwrap()
+}
+
+/// An old database at `dir/old.db` built from `sql`, left in WAL mode like production (and closed,
+/// so no `-wal` file is left beside it).
+async fn old_db_from(dir: &Path, sql: &str) -> PathBuf {
+    let path = dir.join("old.db");
+    let pool = open(&path).await;
+    sqlx::raw_sql(sqlx::AssertSqlSafe(sql)).execute(&pool).await.unwrap();
+    sqlx::query("PRAGMA journal_mode = WAL").execute(&pool).await.unwrap();
+    pool.close().await;
+    path
+}
+
+async fn old_db(dir: &Path) -> PathBuf {
+    old_db_from(dir, FIXTURE).await
+}
+
+/// The fixture as a copy older than old migration 13 (no `accounts.purpose`).
+fn older_fixture() -> String {
+    FIXTURE.lines().filter(|l| !l.contains("-- newer-schema")).collect::<Vec<_>>().join("\n")
+}
+
+async fn alter_old(path: &Path, sql: &str) {
+    let pool = open(path).await;
+    sqlx::raw_sql(sqlx::AssertSqlSafe(sql)).execute(&pool).await.unwrap();
+    pool.close().await;
+}
+
+/// Imports a fresh copy of the fixture: (scratch dir, old path, new path, report).
+async fn imported() -> (PathBuf, PathBuf, PathBuf, ImportReport) {
+    let dir = scratch();
+    let old = old_db(&dir).await;
+    let new = dir.join("new.db");
+    let report = import::run(&old, &new, &dir.join("backups")).await.unwrap();
+    (dir, old, new, report)
+}
+
+async fn count(pool: &SqlitePool, table: &str) -> u64 {
+    sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(format!("SELECT COUNT(*) FROM \"{table}\""))).fetch_one(pool).await.unwrap() as u64
+}
+
+async fn table_names(pool: &SqlitePool) -> Vec<String> {
+    sqlx::query_scalar("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").fetch_all(pool).await.unwrap()
+}
+
+/// Every row of `table` in rowid order, each value as SQLite's `quote()` writes it (type and all).
+async fn dump(pool: &SqlitePool, table: &str) -> Vec<String> {
+    let cols: Vec<String> = sqlx::query_scalar("SELECT name FROM pragma_table_info(?) ORDER BY cid").bind(table).fetch_all(pool).await.unwrap();
+    let exprs = cols.iter().map(|c| format!("quote(\"{c}\")")).collect::<Vec<_>>().join(" || '|' || ");
+    let order = if table == "sqlite_sequence" { "name" } else { "rowid" };
+    sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT {exprs} FROM \"{table}\" ORDER BY {order}"))).fetch_all(pool).await.unwrap()
+}
+
+fn archive(report: &ImportReport, kind: &str) -> serde_json::Map<String, Value> {
+    let path = report.archive_files.iter().find(|p| p.file_name().unwrap().to_str().unwrap().starts_with(kind)).expect("archive file");
+    let name = path.file_name().unwrap().to_str().unwrap();
+    let day = name.trim_start_matches(kind).trim_start_matches('-').trim_end_matches(".json");
+    assert!(day.len() == 8 && day.chars().all(|c| c.is_ascii_digit()), "{name} is <kind>-YYYYMMDD.json");
+    serde_json::from_str::<Value>(&std::fs::read_to_string(path).unwrap()).unwrap().as_object().unwrap().clone()
+}
+
+#[tokio::test]
+async fn imports_every_kept_table() {
+    let (_dir, old, new, report) = imported().await;
+    let (old, new) = (open(&old).await, open(&new).await);
+    assert_eq!(report.tables.len(), tables::KEPT.len());
+    for m in tables::KEPT {
+        let (o, n) = (count(&old, m.old).await, count(&new, m.new).await);
+        assert!(o > 0, "the fixture has rows in {}", m.old);
+        assert_eq!(o, n, "{}", m.new);
+        assert!(report.tables.contains(&(m.new.to_string(), o, n)), "{} in the report", m.new);
+    }
+    // The new schema has no table the maps don't fill.
+    let mut kept: Vec<&str> = tables::KEPT.iter().map(|m| m.new).collect();
+    kept.sort();
+    let new_tables: Vec<String> = table_names(&new).await.into_iter().filter(|t| !tables::is_internal(t)).collect();
+    assert_eq!(new_tables, kept);
+    // Values come across exactly: money, reals, text.
+    let (paise, lat): (i64, f64) = sqlx::query_as("SELECT (SELECT SUM(amount_paise) FROM transactions), (SELECT lat FROM joy_activities WHERE id = 1)").fetch_one(&new).await.unwrap();
+    assert_eq!((paise, lat), (2045001, 19.0176));
+}
+
+#[tokio::test]
+async fn old_timestamps_become_utc() {
+    let (_dir, _old, new, _) = imported().await;
+    let new = open(&new).await;
+    let s = |sql: &'static str| {
+        let new = new.clone();
+        async move { sqlx::query_scalar::<_, Option<String>>(sql).fetch_one(&new).await.unwrap() }
+    };
+    assert_eq!(s("SELECT created_at FROM transactions WHERE txn_id = 't1'").await.as_deref(), Some("2026-12-09T04:34:25Z"));
+    assert_eq!(s("SELECT created_at FROM users WHERE user_id = 'u3'").await.as_deref(), Some("2026-11-03T23:59:59Z"));
+    assert_eq!(s("SELECT updated_at FROM merchant_rules WHERE pattern = 'uber'").await, None, "a NULL stays NULL");
+    assert_eq!(s("SELECT recorded_at FROM balance_history ORDER BY history_id LIMIT 1").await.unwrap().len(), 20);
+    // Unix seconds become instants.
+    assert_eq!(s("SELECT created_at FROM api_tokens WHERE id = 'tok1'").await.as_deref(), Some("2025-11-24T16:00:00Z"));
+    assert_eq!(s("SELECT revoked_at FROM api_tokens WHERE id = 'tok2'").await.as_deref(), Some("2025-12-06T05:46:40Z"));
+    assert_eq!(s("SELECT transfer_confirmed_at FROM transactions WHERE txn_id = 't2'").await.as_deref(), Some("2025-12-01T13:00:00Z"));
+    assert_eq!(s("SELECT created_at FROM audit_log").await.as_deref(), Some("2025-12-01T14:40:00Z"));
+    // The Jar keeps its own formats.
+    assert_eq!(s("SELECT created_at FROM couples").await.as_deref(), Some("2026-11-04 08:15:00"));
+    assert_eq!(s("SELECT created_at FROM joy_settlements").await.as_deref(), Some("2026-12-05 15:00:00"));
+    let (picked, kind): (i64, String) = sqlx::query_as("SELECT picked_at, typeof(picked_at) FROM joy_history WHERE id = 1").fetch_one(&new).await.unwrap();
+    assert_eq!((picked, kind.as_str()), (1764100000, "integer"));
+}
+
+#[tokio::test]
+async fn account_freshness_from_latest_snapshot() {
+    let (_dir, _old, new, _) = imported().await;
+    let new = open(&new).await;
+    type Freshness = (String, Option<String>, Option<String>, Option<String>);
+    let rows: Vec<Freshness> =
+        sqlx::query_as("SELECT account_id, balance_as_of, balance_source, purpose FROM accounts ORDER BY account_id").fetch_all(&new).await.unwrap();
+    let want = |id: &str, at: &str, src: &str, purpose: Option<&str>| (id.to_string(), Some(at.to_string()), Some(src.to_string()), purpose.map(String::from));
+    assert_eq!(
+        rows,
+        vec![
+            want("a_cash", "2026-11-15T10:20:30Z", "estimate", None),
+            want("a_hdfc", "2026-12-04T07:30:00Z", "typed", None),
+            want("a_kotak", "2026-12-02T06:00:00Z", "statement", None),
+            want("a_rd", "2026-12-03T12:00:00Z", "estimate", Some("dates")),
+        ]
+    );
+    let hdfc: (i64, Option<String>) = sqlx::query_as("SELECT balance_paise, payout_account_id FROM accounts WHERE account_id = 'a_hdfc'").fetch_one(&new).await.unwrap();
+    assert_eq!(hdfc, (1234567, Some("a_rd".into())));
+}
+
+#[tokio::test]
+async fn balance_history_is_copied_not_regenerated() {
+    let (_dir, old, new, _) = imported().await;
+    let (old, new) = (open(&old).await, open(&new).await);
+    // The accounts triggers must not add rows of their own during the import…
+    assert_eq!(dump(&old, "balance_history").await.len(), dump(&new, "balance_history").await.len());
+    let ids: Vec<i64> = sqlx::query_scalar("SELECT history_id FROM balance_history ORDER BY history_id").fetch_all(&new).await.unwrap();
+    let old_ids: Vec<i64> = sqlx::query_scalar("SELECT history_id FROM balance_history ORDER BY history_id").fetch_all(&old).await.unwrap();
+    assert_eq!(ids, old_ids);
+    // …and they are back afterwards.
+    let triggers: Vec<String> = sqlx::query_scalar("SELECT name FROM sqlite_master WHERE type = 'trigger' ORDER BY name").fetch_all(&new).await.unwrap();
+    assert_eq!(triggers, ["trg_accounts_balance_insert", "trg_accounts_balance_update"]);
+    sqlx::query("UPDATE accounts SET balance_paise = balance_paise + 1 WHERE account_id = 'a_cash'").execute(&new).await.unwrap();
+    assert_eq!(count(&new, "balance_history").await, old_ids.len() as u64 + 1);
+}
+
+#[tokio::test]
+async fn ids_are_never_reused() {
+    let (_dir, _old, new, report) = imported().await;
+    let new = open(&new).await;
+    let seq: Vec<(String, i64)> = sqlx::query_as("SELECT name, seq FROM sqlite_sequence WHERE name IN ('joy_history', 'push_subscriptions', 'balance_history') ORDER BY name")
+        .fetch_all(&new)
+        .await
+        .unwrap();
+    assert_eq!(seq, [("balance_history".into(), 6), ("joy_history".into(), 3), ("push_subscriptions".into(), 2)]);
+    let id: i64 = sqlx::query_scalar("INSERT INTO joy_history (couple_id, activity_id, outcome) VALUES ('c1', 1, 'did_it') RETURNING id").fetch_one(&new).await.unwrap();
+    assert_eq!(id, 4, "a deleted date's id (and any link to it) is never given to a new one");
+    assert!(report.notes.iter().any(|n| n.contains("sqlite_sequence")), "{:?}", report.notes);
+}
+
+#[tokio::test]
+async fn removed_features_go_to_archive() {
+    let (_dir, old, new, report) = imported().await;
+    let (old, new) = (open(&old).await, open(&new).await);
+    let removed = archive(&report, "removed");
+    let old_tables = table_names(&old).await;
+    let mut checked = 0;
+    for t in old_tables.iter().filter(|t| tables::fate(t) == tables::Fate::Removed) {
+        let rows = removed.get(t.as_str()).unwrap_or_else(|| panic!("{t} archived")).as_array().unwrap();
+        assert_eq!(rows.len() as u64, count(&old, t).await, "{t}");
+        assert!(report.archived.contains(&(t.clone(), rows.len() as u64)), "{t} in the report");
+        assert!(!table_names(&new).await.contains(t), "{t} is not in the new schema");
+        checked += 1;
+    }
+    for t in tables::REMOVED {
+        assert!(removed.contains_key(*t), "{t}");
+    }
+    assert!(removed.contains_key("disciplines") && removed.contains_key("discipline_checks"));
+    assert!(checked >= tables::REMOVED.len() + 2);
+    // Rows are objects keyed by column, typed as stored; a BLOB is base64 with a marker.
+    assert_eq!(removed["joy_savings"][0]["amount"], 500000);
+    assert_eq!(removed["joy_savings"][0]["note"], "trip");
+    assert_eq!(removed["joy_wants"].as_array().unwrap().len(), 2);
+    assert_eq!(removed["activity_log"][0]["ref_id"], serde_json::json!({"$base64": "AP8Q"}));
+    // Dropped columns are kept too, by row.
+    let from_savings = removed["joy_history.from_savings"].as_array().unwrap();
+    assert_eq!(from_savings.len(), 2);
+    assert_eq!(from_savings[1]["id"], 2);
+    assert_eq!(from_savings[1]["from_savings"], 300000);
+    let set_on = removed["accounts.balance_set_on"].as_array().unwrap();
+    assert_eq!(set_on.len(), 4);
+    assert_eq!(set_on[0], serde_json::json!({"account_id": "a_hdfc", "balance_set_on": "2026-12-05"}));
+    assert_eq!(set_on[3]["balance_set_on"], Value::Null);
+    assert_eq!(removed["accounts.updated_at"][0]["updated_at"], "2026-12-05 08:00:00");
+    assert!(report.archived.contains(&("accounts.updated_at".into(), 4)));
+}
+
+#[tokio::test]
+async fn money_tables_wait_for_stage_2() {
+    let (_dir, old, _new, report) = imported().await;
+    let old = open(&old).await;
+    let pending = archive(&report, "pending");
+    let mut seen = 0;
+    for t in table_names(&old).await.iter().filter(|t| tables::fate(t) == tables::Fate::Pending) {
+        let rows = pending.get(t.as_str()).unwrap_or_else(|| panic!("{t} recorded")).as_array().unwrap();
+        assert_eq!(rows.len() as u64, count(&old, t).await, "{t}");
+        assert!(report.pending.contains(&(t.clone(), rows.len() as u64)), "{t} in the report");
+        seen += 1;
+    }
+    assert!(seen > 20, "card_*, people*, person_*, diet_* and the named tables: {seen}");
+    for t in ["commitments", "goals", "goal_skips", "card_events", "card_emis", "people", "person_facts", "diet_weeks", "analyses", "reminder_feeds"] {
+        assert!(pending.contains_key(t), "{t}");
+    }
+    // Verbatim: nothing converted.
+    assert_eq!(pending["commitments"][0]["amount_paise"], 2500000);
+    assert_eq!(pending["card_events"][0]["timestamp"], "2026-12-02 10:00:00");
+    assert_eq!(pending["goal_skips"][0]["period_key"], "2026-12-01");
+}
+
+#[tokio::test]
+async fn import_is_repeatable() {
+    let dir = scratch();
+    let old = old_db(&dir).await;
+    let (a, b) = (dir.join("a.db"), dir.join("b.db"));
+    let ra = import::run(&old, &a, &dir.join("backups")).await.unwrap();
+    let rb = import::run(&old, &b, &dir.join("backups")).await.unwrap();
+    assert_eq!(ra.tables, rb.tables);
+    assert_eq!(ra.archive_files, rb.archive_files, "the same rows, the same archive file");
+    let (a, b) = (open(&a).await, open(&b).await);
+    let names = table_names(&a).await;
+    assert_eq!(names, table_names(&b).await);
+    for t in names.iter().filter(|t| *t != "_sqlx_migrations" && !t.starts_with("sqlite_stat")) {
+        assert_eq!(dump(&a, t).await, dump(&b, t).await, "{t}");
+    }
+}
+
+#[tokio::test]
+async fn refuses_non_empty_target() {
+    let (dir, old, new, _) = imported().await;
+    let err = import::run(&old, &new, &dir.join("backups")).await.unwrap_err().to_string();
+    assert!(err.contains("already holds data") && err.contains("users"), "{err}");
+    assert_eq!(count(&open(&new).await, "users").await, 3, "untouched");
+    let err = import::run(&old, &old, &dir.join("backups")).await.unwrap_err().to_string();
+    assert!(err.contains("same file"), "{err}");
+}
+
+#[tokio::test]
+async fn the_old_database_is_only_read() {
+    let dir = scratch();
+    let old = old_db(&dir).await;
+    let before = std::fs::read(&old).unwrap();
+    let report = import::run(&old, &dir.join("new.db"), &dir.join("backups")).await.unwrap();
+    assert!(report.notes[0].contains("immutable"), "{:?}", report.notes);
+    assert_eq!(std::fs::read(&old).unwrap(), before);
+    assert!(!dir.join("old.db-wal").exists() && !dir.join("old.db-shm").exists(), "nothing written beside it");
+    // A missing file is an error, never a new empty database.
+    let err = import::run(&dir.join("nope.db"), &dir.join("n2.db"), &dir.join("backups")).await.unwrap_err().to_string();
+    assert!(err.contains("nope.db"), "{err}");
+    assert!(!dir.join("nope.db").exists() && !dir.join("n2.db").exists());
+}
+
+#[tokio::test]
+async fn an_unknown_old_table_stops_the_import() {
+    let dir = scratch();
+    let old = old_db(&dir).await;
+    alter_old(&old, "CREATE TABLE brand_new_feature (x TEXT); CREATE TABLE another_one (y TEXT);").await;
+    let err = import::run(&old, &dir.join("new.db"), &dir.join("backups")).await.unwrap_err().to_string();
+    assert!(err.contains("brand_new_feature") && err.contains("another_one"), "{err}");
+    assert!(!dir.join("new.db").exists(), "nothing written");
+    assert!(!dir.join("backups").exists(), "nothing written");
+}
+
+#[tokio::test]
+async fn an_unmapped_old_column_stops_the_import() {
+    let dir = scratch();
+    let old = old_db(&dir).await;
+    alter_old(&old, "ALTER TABLE transactions ADD COLUMN note TEXT; ALTER TABLE joy_history ADD COLUMN mood TEXT;").await;
+    let err = import::run(&old, &dir.join("new.db"), &dir.join("backups")).await.unwrap_err().to_string();
+    assert!(err.contains("transactions.note") && err.contains("joy_history.mood"), "{err}");
+}
+
+#[tokio::test]
+async fn an_unfilled_new_column_stops_the_import() {
+    let dir = scratch();
+    let old = old_db(&dir).await;
+    let new = dir.join("new.db");
+    let pool = open(&new).await;
+    sqlx::migrate!().run(&pool).await.unwrap();
+    sqlx::query("ALTER TABLE users ADD COLUMN nickname TEXT").execute(&pool).await.unwrap();
+    pool.close().await;
+    let err = import::run(&old, &new, &dir.join("backups")).await.unwrap_err().to_string();
+    assert!(err.contains("users.nickname"), "{err}");
+}
+
+#[tokio::test]
+async fn a_bad_value_names_table_row_and_column() {
+    let dir = scratch();
+    let old = old_db(&dir).await;
+    alter_old(&old, "UPDATE transactions SET created_at = 'yesterday' WHERE txn_id = 't2';").await;
+    let err = import::run(&old, &dir.join("new.db"), &dir.join("backups")).await.unwrap_err().to_string();
+    assert!(err.contains("transactions") && err.contains("rowid 2") && err.contains("created_at") && err.contains("yesterday"), "{err}");
+    assert_eq!(count(&open(&dir.join("new.db")).await, "users").await, 0, "one transaction: nothing kept");
+
+    let dir = scratch();
+    let old = old_db(&dir).await;
+    alter_old(&old, "UPDATE api_tokens SET expires_at = '2027-01-01' WHERE id = 'tok1';").await;
+    let err = import::run(&old, &dir.join("new.db"), &dir.join("backups")).await.unwrap_err().to_string();
+    assert!(err.contains("api_tokens") && err.contains("rowid 1") && err.contains("expires_at"), "{err}");
+}
+
+#[tokio::test]
+async fn an_older_copy_without_purpose_imports() {
+    let dir = scratch();
+    let old = old_db_from(&dir, &older_fixture()).await;
+    let report = import::run(&old, &dir.join("new.db"), &dir.join("backups")).await.unwrap();
+    let new = open(&dir.join("new.db")).await;
+    let purposes: Vec<Option<String>> = sqlx::query_scalar("SELECT purpose FROM accounts").fetch_all(&new).await.unwrap();
+    assert!(purposes.iter().all(Option::is_none));
+    assert!(report.notes.iter().any(|n| n.contains("accounts.purpose")), "{:?}", report.notes);
+}
+
+#[tokio::test]
+async fn integrity_is_checked_and_reported() {
+    let (_dir, _old, new, report) = imported().await;
+    assert!(report.integrity.iter().any(|l| l == "foreign_key_check: ok"), "{:?}", report.integrity);
+    assert!(report.integrity.iter().any(|l| l == "integrity_check: ok"), "{:?}", report.integrity);
+    let new = open(&new).await;
+    let fk: Vec<sqlx::sqlite::SqliteRow> = sqlx::query("PRAGMA foreign_key_check").fetch_all(&new).await.unwrap();
+    assert!(fk.is_empty());
+    let printed = report.to_string();
+    assert!(printed.contains("transactions") && printed.contains("removed-"), "{printed}");
+    let line = printed.lines().find(|l| l.trim_start().starts_with("transactions ")).unwrap();
+    assert_eq!(line.split_whitespace().collect::<Vec<_>>(), ["transactions", "3", "3"]);
+}

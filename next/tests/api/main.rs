@@ -5,4 +5,5 @@ mod common;
 
 mod auth;
 mod health;
+mod import;
 mod schema;
