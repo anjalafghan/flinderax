@@ -100,7 +100,7 @@ export function Gate({ children }: { children: ReactNode }) {
           <h2 id="made-h">Your jar is ready.</h2>
           <CodeCard invite={issued} />
           <p className="soft">
-            Send this code to your partner. They sign up, open People → Us and
+            Send this code to your partner. They sign up, open Us and
             tap Join with a code. You can start writing slips now, and get a new
             code any time from the bar at the top.
           </p>
