@@ -1,0 +1,433 @@
+//! What the money engine reads: one `PlanInput`, built by the loader (`db::money::load_input`) and
+//! by tests. Money is integer paise. Ported from the old `planner/mod.rs` input types, with goal
+//! draws, bank rows and the reserve's questions added (Stage 2).
+
+use serde::Serialize;
+use time::Date;
+
+use super::calendar::{month_index, Freq};
+
+/// `per_week` at or above this is "green" (₹2,000), unless the household set its own.
+pub const GREEN_PER_WEEK_PAISE: i64 = 200_000;
+/// An income landing on or after this day pays for the *next* month ("30 Oct" -> November money),
+/// unless the household set its own.
+pub const PAYS_NEXT_MONTH_FROM_DAY: u8 = 20;
+/// Spending share of income when the user has not set an amount.
+pub const DEFAULT_SPENDING_PCT: i64 = 20;
+
+/// The household's own rules where it has set them (`user_settings`); the defaults are the
+/// constants above.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Household {
+    pub green_per_week: i64,
+    pub pays_next_month_from_day: u8,
+}
+
+impl Default for Household {
+    fn default() -> Self {
+        Household { green_per_week: GREEN_PER_WEEK_PAISE, pays_next_month_from_day: PAYS_NEXT_MONTH_FROM_DAY }
+    }
+}
+
+/// Which share of income a fixed payment is drawn from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Bucket {
+    Needs,
+    Savings,
+    Wants,
+    /// Saved for dates: a deposit into an account marked for Dates (a trips RD). Stored as a
+    /// savings payment; the engine takes it out of the Dates pot instead of the savings.
+    Dates,
+}
+
+impl Bucket {
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "needs" => Some(Self::Needs),
+            "savings" => Some(Self::Savings),
+            "wants" => Some(Self::Wants),
+            _ => None,
+        }
+    }
+}
+
+/// Default bucket for a category label (the user can override it per payment).
+pub fn default_bucket(category: &str) -> Bucket {
+    match category {
+        "sip" | "rd" | "savings" | "investment" => Bucket::Savings,
+        "subscription" | "donation" | "entertainment" | "shopping" | "dates" | "gifts" | "travel" => Bucket::Wants,
+        _ => Bucket::Needs,
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Role {
+    Spending,
+    Reserve,
+    Other,
+}
+
+impl Role {
+    pub fn parse(s: &str) -> Self {
+        match s {
+            "spending" => Self::Spending,
+            "reserve" => Self::Reserve,
+            _ => Self::Other,
+        }
+    }
+}
+
+/// Where a goal's money comes from. A need (an emergency fund, insurance) is filled from savings
+/// by priority; a want (shoes) takes a monthly amount out of the spending allowance.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GoalBucket {
+    Needs,
+    Wants,
+}
+
+impl GoalBucket {
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "needs" => Some(Self::Needs),
+            "wants" => Some(Self::Wants),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct AccountIn {
+    pub id: String,
+    pub name: String,
+    pub balance: i64,
+    pub locked: bool,
+    pub role: Role,
+    /// An account kept for Dates (`accounts.purpose = 'dates'`, a trips RD).
+    pub dates_purpose: bool,
+    /// `bank`, `fd`, `rd`, `cash`...
+    pub kind: String,
+    /// When the balance was last true (RFC 3339), R17 freshness.
+    pub balance_as_of: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct CommitmentIn {
+    /// The stored commitment's id ("" in tests that never need it).
+    pub id: String,
+    pub label: String,
+    pub amount: i64,
+    /// Day of the month it is paid.
+    pub day: u8,
+    pub account_id: Option<String>,
+    pub active: bool,
+    pub bucket: Bucket,
+    pub freq: Freq,
+    /// 1-12, for yearly bills. `None` on a yearly bill = month unknown: it is set aside monthly
+    /// but no due-date event is scheduled.
+    pub due_month: Option<u8>,
+    /// Where the money lands when this is a transfer to savings (an RD, an FD top-up...).
+    pub to_account_id: Option<String>,
+    /// Month index (`year * 12 + month0`), see [`month_index`].
+    pub start_month: Option<i32>,
+    pub end_month: Option<i32>,
+    /// Month index a payment every few months was first due before it was put off (see
+    /// [`super::calendar::put_off`]). Its money is already set aside, so nothing more is until it
+    /// falls due.
+    pub waiting_from: Option<i32>,
+    /// The category its bank debits carry (`commitments.category`): what pays a spread payment.
+    pub category: String,
+    /// Paid in bits through the month (`commitments.spread`, monthly only).
+    pub spread: bool,
+}
+
+impl CommitmentIn {
+    /// Put off and waiting in month `mi`: from the month it was first due until the month it now
+    /// falls due. Its money is already set aside.
+    pub fn is_waiting(&self, mi: i32) -> bool {
+        match (self.freq, self.waiting_from) {
+            (Freq::Every { first, .. }, Some(from)) => mi >= from && mi < first,
+            _ => false,
+        }
+    }
+
+    /// Whether month `mi` is inside its first and last month.
+    pub fn in_range(&self, mi: i32) -> bool {
+        !(self.start_month.is_some_and(|s| mi < s) || self.end_month.is_some_and(|e| mi > e))
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct IncomeIn {
+    pub label: String,
+    pub amount: i64,
+    pub day: u8,
+    pub account_id: Option<String>,
+}
+
+/// One card, with its bills, ledger coverage and (when known) spending this period.
+#[derive(Debug, Clone)]
+pub struct CardIn {
+    pub card_id: String,
+    pub name: String,
+    pub due_now: i64,
+    pub due_date: Option<Date>,
+    pub next_bill_est: i64,
+    pub next_due_date: Option<Date>,
+    pub last_updated: Option<Date>,
+    /// Account that pays this card's bill (usually the reserve).
+    pub pay_from: Option<String>,
+    /// Already moved to the reserve (or marked as already there) for the current / next bill.
+    pub due_covered: i64,
+    pub next_covered: i64,
+    /// Spent on this card since the baseline snapshot; `None` when it can't be inferred.
+    pub spent_this_period: Option<i64>,
+    /// The date that baseline was taken. Spending before it is assumed to follow the pace of the
+    /// allowance (we weren't watching yet).
+    pub tracked_since: Option<Date>,
+}
+
+#[derive(Debug, Clone)]
+pub struct SettingsIn {
+    /// Monthly spending allowance as an amount. Wins over `spending_bps`.
+    pub spending: Option<i64>,
+    /// Monthly spending allowance as a share of income, in basis points (2500 = 25%).
+    /// With neither set, the allowance is 20% of income.
+    pub spending_bps: Option<i64>,
+    /// Day of the month the savings/needs money should have reached the reserve.
+    pub allocation_day: u8,
+    /// Savings in the reserve that card bills must not eat; `None` = no floor.
+    pub savings_floor: Option<i64>,
+    /// Pay periods over which an overspend / shortfall is paid back.
+    pub recovery_months: i64,
+    pub household: Household,
+}
+
+/// What the ledger says about this period's savings top-up (needs + rest of savings -> reserve).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct AllocationState {
+    pub moved: i64,
+    pub skipped: i64,
+}
+
+/// A date from Dates that is planned for later and still unpaid.
+#[derive(Debug, Clone)]
+pub struct PlannedDateIn {
+    pub date: Date,
+    pub label: String,
+    /// Estimated cost in paise, less what the jar already covers.
+    pub amount: i64,
+}
+
+/// A goal and what is saved towards it.
+#[derive(Debug, Clone)]
+pub struct GoalIn {
+    pub id: String,
+    pub name: String,
+    pub target: i64,
+    /// Everything put in so far (contributions), this pay period's move included. Draws are not
+    /// taken off here: the plan takes them off.
+    pub saved: i64,
+    /// Put in before this pay period: this month's share is worked out from it, so moving the
+    /// money never changes what the month asks for. Draws are not taken off here either.
+    pub saved_before: i64,
+    /// `None` = no deadline. A need without one fills as savings allow; a want without one asks
+    /// nothing and waits for a date.
+    pub by: Option<Date>,
+    /// 1 = first.
+    pub priority: i64,
+    pub bucket: GoalBucket,
+    /// Something to buy once it is saved (not an emergency fund): Today says when it is ready.
+    pub to_buy: bool,
+    /// Skipped this pay period: nothing goes in, and its share is yours to spend.
+    pub skipped: bool,
+    /// Kept in the spending account rather than moved to the reserve with the payday move.
+    pub keep: bool,
+    /// The account it is kept in (`goals.account_id`).
+    pub account_id: Option<String>,
+    /// Money taken out of it by answered reserve withdrawals (`answer_draws`).
+    pub draws: Vec<GoalDraw>,
+}
+
+/// One withdrawal's draw on a goal, with the goal's monthly amount when it was answered: the goal
+/// refills at that pace.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GoalDraw {
+    pub amount: i64,
+    pub on: Date,
+    pub refill_monthly: i64,
+}
+
+/// One own-account bank row in the pay period.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BankRow {
+    pub txn_id: String,
+    pub on: Date,
+    pub amount: i64,
+    /// A debit (money out); otherwise a credit / refund coming back.
+    pub debit: bool,
+    pub account_id: String,
+    pub role: Role,
+    pub category: String,
+    /// One half of a CRED pass-through pair: money passing through, never spending.
+    pub pass_through: bool,
+}
+
+/// A reserve withdrawal answered as (part of) a fixed payment.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AnsweredBill {
+    pub commitment_id: String,
+    pub on: Date,
+    pub amount: i64,
+}
+
+/// A reserve debit that needs an answer, with what has been answered of it so far.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QuestionIn {
+    pub txn_id: String,
+    pub account_id: String,
+    pub on: Date,
+    pub amount: i64,
+    pub answered: i64,
+}
+
+/// Money put toward the bill `commitment_id` falls due on `due`, beyond what its calendar saved
+/// (already net of draws).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BillSetAside {
+    pub commitment_id: String,
+    pub due: Date,
+    pub amount: i64,
+}
+
+/// This month in Dates: the monthly budget to spend, what the partner covers of it, and what has
+/// gone on dates so far.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct DatesIn {
+    pub budget: i64,
+    pub partner_covers: i64,
+    pub spent: i64,
+}
+
+/// A partner's monthly money. All of it is for Dates: it joins the spending allowance.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PartnerIn {
+    pub amount: i64,
+}
+
+impl PartnerIn {
+    pub fn spending(&self) -> i64 {
+        self.amount.max(0)
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct PlanInput {
+    pub today: Date,
+    pub accounts: Vec<AccountIn>,
+    pub incomes: Vec<IncomeIn>,
+    pub commitments: Vec<CommitmentIn>,
+    pub cards: Vec<CardIn>,
+    pub settings: SettingsIn,
+    pub allocation: AllocationState,
+    pub planned_dates: Vec<PlannedDateIn>,
+    pub goals: Vec<GoalIn>,
+    /// Every own-account row from the period start to today.
+    pub bank_rows: Vec<BankRow>,
+    /// Reserve withdrawals answered as fixed payments.
+    pub answered_bills: Vec<AnsweredBill>,
+    pub partner: PartnerIn,
+    /// This month in Dates, when you share it.
+    pub dates: Option<DatesIn>,
+    pub bill_set_asides: Vec<BillSetAside>,
+    /// Reserve debits that are questions (answered or not).
+    pub questions: Vec<QuestionIn>,
+}
+
+impl PlanInput {
+    /// What goes each month into accounts kept for Dates (a trips RD), in month `month`.
+    pub fn dates_saving(&self, month: i32) -> i64 {
+        self.commitments
+            .iter()
+            .filter(|c| c.bucket == Bucket::Dates)
+            .map(|c| super::calendar::monthly_equivalent(c, month))
+            .fold(0i64, i64::saturating_add)
+    }
+
+    /// [`Self::dates_saving`] for today's month.
+    pub fn dates_saving_now(&self) -> i64 {
+        self.dates_saving(month_index(self.today))
+    }
+}
+
+/// The accounts that matter, by role. Accounts without a role: everything unlocked is "spending",
+/// with no reserve checks.
+pub struct Accounts<'a> {
+    pub spend: Vec<&'a AccountIn>,
+    pub reserve: Vec<&'a AccountIn>,
+    pub locked: Vec<&'a AccountIn>,
+}
+
+impl<'a> Accounts<'a> {
+    pub fn of(accounts: &'a [AccountIn]) -> Self {
+        let unlocked = || accounts.iter().filter(|a| !a.locked);
+        let reserve = unlocked().filter(|a| a.role == Role::Reserve).collect();
+        let mut spend: Vec<&AccountIn> = unlocked().filter(|a| a.role == Role::Spending).collect();
+        if spend.is_empty() {
+            spend = unlocked().filter(|a| a.role == Role::Other).collect();
+        }
+        Accounts { spend, reserve, locked: accounts.iter().filter(|a| a.locked).collect() }
+    }
+
+    pub fn have_reserve(&self) -> bool {
+        !self.reserve.is_empty()
+    }
+
+    pub fn spend_balance(&self) -> i64 {
+        self.spend.iter().map(|a| a.balance).fold(0i64, i64::saturating_add)
+    }
+
+    pub fn reserve_balance(&self) -> i64 {
+        self.reserve.iter().map(|a| a.balance).fold(0i64, i64::saturating_add)
+    }
+
+    /// Whether a fixed payment leaves the reserve: by its account, else needs when there is a reserve.
+    pub fn paid_from_reserve(&self, c: &CommitmentIn) -> bool {
+        let among = |set: &[&AccountIn]| c.account_id.as_ref().is_some_and(|id| set.iter().any(|a| &a.id == id));
+        if among(&self.reserve) {
+            true
+        } else if among(&self.spend) {
+            false
+        } else {
+            self.have_reserve() && c.bucket == Bucket::Needs
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn categories_map_to_default_buckets() {
+        assert_eq!(default_bucket("sip"), Bucket::Savings);
+        assert_eq!(default_bucket("rd"), Bucket::Savings);
+        assert_eq!(default_bucket("subscription"), Bucket::Wants);
+        assert_eq!(default_bucket("bills"), Bucket::Needs);
+        assert_eq!(default_bucket("gym"), Bucket::Needs);
+        for c in ["emi", "rent", "family", "phone", "internet", "transport", "car", "insurance", "health", "fees"] {
+            assert_eq!(default_bucket(c), Bucket::Needs, "{c}");
+        }
+        for c in ["shopping", "dates", "gifts", "travel"] {
+            assert_eq!(default_bucket(c), Bucket::Wants, "{c}");
+        }
+        assert_eq!(default_bucket("investment"), Bucket::Savings);
+        assert_eq!(Bucket::parse("wants"), Some(Bucket::Wants));
+        assert_eq!(Bucket::parse("nope"), None);
+        assert_eq!(GoalBucket::parse("wants"), Some(GoalBucket::Wants));
+        assert_eq!(Role::parse("reserve"), Role::Reserve);
+        assert_eq!(Role::parse("savings"), Role::Other);
+    }
+}

@@ -319,10 +319,10 @@ async fn money_tables_import_one_for_one() {
     for t in MONEY_TABLES {
         let cols: Vec<String> = sqlx::query_scalar("SELECT name FROM pragma_table_info(?) WHERE name LIKE '%paise%' ORDER BY cid").bind(*t).fetch_all(&new).await.unwrap();
         for c in cols {
-            let sum = format!("SELECT TOTAL(\"{c}\") FROM \"{t}\"");
-            let (a, b): (f64, f64) =
+            let sum = format!("SELECT SUM(\"{c}\") FROM \"{t}\"");
+            let (a, b): (Option<i64>, Option<i64>) =
                 (sqlx::query_scalar(sqlx::AssertSqlSafe(sum.clone())).fetch_one(&old).await.unwrap(), sqlx::query_scalar(sqlx::AssertSqlSafe(sum)).fetch_one(&new).await.unwrap());
-            assert_eq!(a.to_bits(), b.to_bits(), "{t}.{c}");
+            assert_eq!(a, b, "{t}.{c}");
         }
     }
 }

@@ -1,0 +1,243 @@
+//! Goals: an emergency fund, insurance, a pair of shoes. Needs are filled from the savings left
+//! after the SIP strictly by priority; wants take a monthly amount out of the spending allowance.
+//! A need that can't make its date says what would fix it. Ported from the old `planner/goals.rs`.
+//!
+//! New in Stage 2: draws. An answered reserve withdrawal can take money out of a goal
+//! (`GoalIn::draws`). Saved is then contributions less draws; the goal refills at the monthly
+//! amount it had when the withdrawal was answered, so a dated goal's date moves later by
+//! `ceil(draw / refill)` months for each draw, and the goal says when it is "back on track":
+//! the first of the month that many months after the earliest draw's month.
+//! Pure: amounts and dates in, a plan out.
+
+use serde::Serialize;
+use time::Date;
+
+use super::calendar::{add_months, clamped, first_of_month, month_index, short_month};
+use super::how::format_inr;
+use super::input::{GoalBucket, GoalIn};
+use crate::validate;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GoalStatus {
+    Done,
+    OnTrack,
+    Behind,
+    /// No deadline: fills from what's left.
+    Open,
+    /// Skipped this month: nothing goes in, and its date moved a month later.
+    Skipped,
+    /// A need further down the list: its turn comes once the ones above it are full. A want with
+    /// no date: it starts once it has one.
+    Waiting,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct GoalPlan {
+    pub id: String,
+    pub name: String,
+    pub bucket: GoalBucket,
+    pub target_paise: i64,
+    /// Contributions less draws.
+    pub saved_paise: i64,
+    /// What this month's move puts towards it: from savings for a need, from the spending
+    /// allowance for a want.
+    pub this_month_paise: i64,
+    /// What it needs each month from now to make its (effective) date.
+    pub needs_monthly_paise: i64,
+    pub months_left: i64,
+    pub status: GoalStatus,
+    /// Fully saved and something to buy: take it out of the reserve and buy it.
+    pub ready: bool,
+    /// For a goal that's behind: the month it would be reached at this month's pace.
+    pub reached_by: Option<Date>,
+    /// For a goal that's behind or drawn on: what to do about it, plainly.
+    pub fixes: Vec<String>,
+    /// Skipped this month: what it would have taken, now yours to spend.
+    pub skipped_paise: i64,
+    /// Its money stays in the spending account (set aside there) instead of moving to the reserve.
+    pub keep: bool,
+    /// The account it is kept in.
+    pub account_id: Option<String>,
+    /// Taken out by answered withdrawals.
+    pub drawn_paise: i64,
+    /// The date it is planned to be reached: its own date, moved later by its draws' refill months.
+    pub ready_by: Option<Date>,
+    /// After a draw: the first of the month it is whole again at its refill pace, while that is
+    /// still ahead.
+    pub back_on_track_by: Option<Date>,
+}
+
+/// Whole months from `today` to `by`, counting the current month (so a goal due this month has 1).
+pub fn months_until(today: Date, by: Date) -> i64 {
+    let m = i64::from(by.year() - today.year()) * 12 + (i64::from(by.month() as u8) - i64::from(today.month() as u8));
+    (m + 1).max(1)
+}
+
+/// `today` moved `months` forward. Callers keep `months` within `validate::MAX_MONTHS`.
+fn add(today: Date, months: i64) -> Date {
+    let (y, m) = add_months(today.year(), today.month(), months as i32);
+    clamped(y, m, today.day())
+}
+
+/// Ceiling division that cannot overflow: ceil(r / m) = (r - 1) / m + 1, for r >= 1, m >= 1.
+fn per_month(remaining: i64, months: i64) -> i64 {
+    if remaining <= 0 { 0 } else { (remaining - 1) / months.max(1) + 1 }
+}
+
+/// What a goal's draws say: how much they took, the months its refill takes (capped at the
+/// planner's horizon), and whether any draw has no refill pace.
+struct Drawn {
+    total: i64,
+    refill_months: i64,
+    unpaced: bool,
+    earliest: Option<Date>,
+}
+
+fn drawn(g: &GoalIn) -> Drawn {
+    let draws = g.draws.iter().filter(|d| d.amount > 0);
+    let total = draws.clone().map(|d| d.amount).fold(0i64, i64::saturating_add);
+    let refill_months = draws
+        .clone()
+        .filter(|d| d.refill_monthly > 0)
+        .map(|d| per_month(d.amount, d.refill_monthly))
+        .fold(0i64, i64::saturating_add)
+        .min(validate::MAX_MONTHS);
+    let unpaced = draws.clone().any(|d| d.refill_monthly <= 0);
+    Drawn { total, refill_months, unpaced, earliest: draws.map(|d| d.on).min() }
+}
+
+/// This month for every goal. Needs share `savings` (this month's savings after the SIP) in two
+/// passes: first each dated need gets its monthly share in priority order (so an early goal can't
+/// starve a later one that has a date to keep), then what is left goes strictly by priority, the
+/// first taking all it still needs before the next gets anything. Wants each take what is left to
+/// save spread over the months to their date, out of the spending allowance. All arithmetic
+/// saturates, so an absurd target can't wrap into negative money.
+pub fn goal_plan(goals: &[GoalIn], savings: i64, today: Date) -> Vec<GoalPlan> {
+    let mut order: Vec<&GoalIn> = goals.iter().collect();
+    order.sort_by_key(|g| (g.bucket == GoalBucket::Wants, g.priority, g.by.is_none(), g.by));
+    let mut left = savings.max(0);
+    struct Row<'a> {
+        g: &'a GoalIn,
+        d: Drawn,
+        by: Option<Date>,
+        remaining: i64,
+        months_left: i64,
+        pace: i64,
+    }
+    let rows: Vec<Row> = order
+        .into_iter()
+        .map(|g| {
+            let d = drawn(g);
+            let by = g.by.map(|by| add(by, d.refill_months));
+            let remaining = g.target.saturating_sub(g.saved_before.saturating_sub(d.total)).max(0);
+            let months_left = by.map_or(0, |by| months_until(today, by));
+            let pace = if by.is_some() { per_month(remaining, months_left) } else { 0 };
+            Row { g, d, by, remaining, months_left, pace }
+        })
+        .collect();
+    // Pass one: each dated need its monthly share, by priority.
+    let first: Vec<i64> = rows
+        .iter()
+        .map(|r| {
+            let share = if r.g.bucket == GoalBucket::Needs { r.pace.min(left) } else { 0 };
+            left -= share;
+            share
+        })
+        .collect();
+    let mut out = Vec::new();
+    for (Row { g, d, by, remaining, months_left, pace }, first) in rows.into_iter().zip(first) {
+        let saved = g.saved.saturating_sub(d.total);
+        let done = saved >= g.target;
+        let (mut give, needs, mut status) = match g.bucket {
+            // Never the whole price in one month: an undated want waits for a date.
+            GoalBucket::Wants if by.is_none() => (0, 0, if done { GoalStatus::Done } else { GoalStatus::Waiting }),
+            GoalBucket::Wants => (pace, pace, if done { GoalStatus::Done } else { GoalStatus::OnTrack }),
+            GoalBucket::Needs => {
+                // Pass two: what is left, strictly by priority.
+                let more = (remaining - first).min(left);
+                left -= more;
+                let give = first + more;
+                let status = if done {
+                    GoalStatus::Done
+                } else if by.is_some() {
+                    if give >= pace { GoalStatus::OnTrack } else { GoalStatus::Behind }
+                } else if give > 0 {
+                    GoalStatus::Open
+                } else {
+                    GoalStatus::Waiting
+                };
+                (give, pace, status)
+            }
+        };
+        // Skipped: worked out as usual so the goals after it get no more than they would have,
+        // then given back.
+        let skipped_paise = if g.skipped && status != GoalStatus::Done {
+            status = GoalStatus::Skipped;
+            std::mem::take(&mut give)
+        } else {
+            0
+        };
+        let mut reached_by = None;
+        let mut fixes = Vec::new();
+        if status == GoalStatus::Behind {
+            if give > 0 {
+                // Months from now at this pace; `remaining >= 1` here, so this is at least 1.
+                let months_away = (remaining - 1) / give;
+                if months_away <= validate::MAX_MONTHS {
+                    let when = add(today, months_away);
+                    reached_by = Some(when);
+                    fixes.push(format!("Move the date to {}", short_month(when)));
+                }
+            }
+            fixes.push(format!("Put in {} more a month", format_inr(needs - give)));
+            fixes.push("Move it higher in the list".to_string());
+        }
+        let back_on_track_by = back_on_track(&d, done, today);
+        if d.total > 0 && d.unpaced && !done {
+            fixes.push("Refills once the goals above it are full".to_string());
+        }
+        out.push(GoalPlan {
+            id: g.id.clone(),
+            name: g.name.clone(),
+            bucket: g.bucket,
+            target_paise: g.target,
+            saved_paise: saved,
+            this_month_paise: give,
+            needs_monthly_paise: needs,
+            months_left,
+            status,
+            ready: done && g.to_buy && g.target > 0,
+            reached_by,
+            fixes,
+            skipped_paise,
+            keep: g.keep,
+            account_id: g.account_id.clone(),
+            drawn_paise: d.total,
+            ready_by: by,
+            back_on_track_by,
+        });
+    }
+    out
+}
+
+/// The first of the month the draws are refilled: `refill_months` after the earliest draw's
+/// month. Said only while it is ahead, while the goal is not whole, and when every draw has a
+/// refill pace (one without can't say when).
+fn back_on_track(d: &Drawn, done: bool, today: Date) -> Option<Date> {
+    let earliest = d.earliest?;
+    if done || d.unpaced || d.refill_months == 0 {
+        return None;
+    }
+    let on = first_of_month(month_index(earliest).saturating_add(d.refill_months as i32));
+    (today < on).then_some(on)
+}
+
+/// How many months of costs the savings cover (one decimal, in tenths: 42 = 4.2 months).
+pub fn months_covered_tenths(savings: i64, monthly_costs: i64) -> Option<i64> {
+    (monthly_costs > 0).then(|| savings.max(0) * 10 / monthly_costs)
+}
+
+#[cfg(test)]
+#[path = "goals_tests.rs"]
+mod tests;

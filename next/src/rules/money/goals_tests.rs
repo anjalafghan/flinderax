@@ -1,0 +1,209 @@
+//! Goal plan tests: the old `planner/goals.rs` tests (values unchanged; money words now use
+//! `format_inr`), then draws and refill.
+
+use super::*;
+use crate::rules::money::input::GoalDraw;
+use crate::rules::money::test_fixtures::{need as g, want};
+use time::macros::date;
+
+fn by_id<'a>(p: &'a [GoalPlan], id: &str) -> &'a GoalPlan {
+    p.iter().find(|x| x.id == id).unwrap()
+}
+
+#[test]
+fn months_count_the_current_month() {
+    assert_eq!(months_until(date!(2026 - 11 - 08), date!(2026 - 11 - 30)), 1);
+    assert_eq!(months_until(date!(2026 - 11 - 08), date!(2027 - 04 - 01)), 6);
+}
+
+#[test]
+fn needs_fill_strictly_by_priority_the_first_takes_all_it_still_needs() {
+    let goals = [g("insurance", 30_000, 0, None, 2), g("emergency", 100_000, 90_000, None, 1), g("backup", 50_000, 0, None, 3)];
+    let p = goal_plan(&goals, 20_000 * 100, date!(2026 - 12 - 06));
+    assert_eq!(by_id(&p, "emergency").this_month_paise, 1_000_000);
+    assert_eq!((by_id(&p, "insurance").this_month_paise, by_id(&p, "insurance").status), (1_000_000, GoalStatus::Open));
+    assert_eq!((by_id(&p, "backup").this_month_paise, by_id(&p, "backup").status), (0, GoalStatus::Waiting));
+    assert_eq!(p.iter().map(|x| x.id.as_str()).collect::<Vec<_>>(), ["emergency", "insurance", "backup"]);
+}
+
+#[test]
+fn a_dated_need_lower_down_still_gets_its_monthly_share_first() {
+    let goals = [g("emergency", 100_000, 0, Some(date!(2027 - 09 - 01)), 1), g("backup", 100_000, 0, Some(date!(2027 - 07 - 30)), 2)];
+    let p = goal_plan(&goals, 15_867 * 100, date!(2026 - 12 - 07));
+    assert_eq!(by_id(&p, "emergency").this_month_paise, by_id(&p, "emergency").needs_monthly_paise);
+    assert_eq!(by_id(&p, "backup").this_month_paise, 15_867 * 100 - by_id(&p, "emergency").needs_monthly_paise);
+    assert_eq!(by_id(&p, "emergency").status, GoalStatus::OnTrack);
+}
+
+#[test]
+fn a_want_is_spread_over_the_months_to_its_date_and_takes_no_savings() {
+    let goals = [want("shoes", 5_000, 0, Some(date!(2027 - 04 - 30))), g("emergency", 100_000, 0, None, 1)];
+    let p = goal_plan(&goals, 20_000 * 100, date!(2026 - 12 - 06));
+    let shoes = by_id(&p, "shoes");
+    assert_eq!((shoes.this_month_paise, shoes.status, shoes.bucket), (100_000, GoalStatus::OnTrack, GoalBucket::Wants));
+    assert_eq!(by_id(&p, "emergency").this_month_paise, 2_000_000, "the want took none of the savings");
+    assert_eq!(p.last().unwrap().id, "shoes", "wants come after the needs");
+}
+
+#[test]
+fn this_months_share_comes_from_before_the_move_so_moving_never_changes_it() {
+    let mut shoes = want("shoes", 5_000, 0, Some(date!(2027 - 04 - 30)));
+    shoes.saved = 100_000;
+    let p = goal_plan(&[shoes], 0, date!(2026 - 12 - 06));
+    assert_eq!((p[0].this_month_paise, p[0].saved_paise), (100_000, 100_000));
+}
+
+#[test]
+fn a_saved_up_want_is_ready_to_buy_and_an_emergency_fund_never_is() {
+    let p = goal_plan(&[want("shoes", 5_000, 5_000, Some(date!(2027 - 04 - 30)))], 0, date!(2026 - 12 - 06));
+    assert_eq!((p[0].status, p[0].ready, p[0].this_month_paise), (GoalStatus::Done, true, 0));
+    let fund = GoalIn { to_buy: false, ..g("emergency", 100, 100, None, 1) };
+    assert!(!goal_plan(&[fund], 0, date!(2026 - 12 - 06))[0].ready);
+}
+
+#[test]
+fn a_dated_need_that_cant_make_it_says_what_would() {
+    let goals = [g("trip", 60_000, 0, Some(date!(2027 - 04 - 01)), 1)];
+    let p = goal_plan(&goals, 6_000 * 100, date!(2026 - 11 - 08));
+    assert_eq!(p[0].status, GoalStatus::Behind);
+    assert_eq!(p[0].reached_by, Some(date!(2027 - 08 - 08)));
+    assert_eq!(p[0].fixes, ["Move the date to Aug 2027", "Put in ₹4,000 more a month", "Move it higher in the list"]);
+    assert_eq!(p[0].ready_by, Some(date!(2027 - 04 - 01)), "no draws: its own date");
+}
+
+#[test]
+fn behind_goal_with_tiny_give_does_not_panic() {
+    let goals = [GoalIn { target: i64::MAX, ..g("x", 0, 0, Some(date!(2027 - 04 - 01)), 1) }];
+    let p = goal_plan(&goals, 1, date!(2026 - 11 - 08));
+    assert_eq!(p[0].status, GoalStatus::Behind);
+    assert_eq!(p[0].reached_by, None);
+    assert_eq!(p[0].this_month_paise, 1);
+    assert!(!p[0].fixes.iter().any(|f| f.starts_with("Move the date")));
+}
+
+#[test]
+fn i64_max_target_does_not_overflow_or_hand_out_phantom_money() {
+    let goals = [
+        GoalIn { target: i64::MAX, ..g("huge", 0, 0, Some(date!(2027 - 01 - 01)), 1) },
+        g("phone", 30_000, 0, Some(date!(2027 - 01 - 31)), 2),
+        GoalIn { target: i64::MAX, saved: -5, saved_before: -5, ..g("undated", 0, 0, None, 3) },
+        GoalIn { target: i64::MAX, ..want("big want", 0, 0, None) },
+    ];
+    let available = 2_500_000;
+    let p = goal_plan(&goals, available, date!(2026 - 11 - 08));
+    let needs: i64 = p.iter().filter(|x| x.bucket == GoalBucket::Needs).map(|x| x.this_month_paise).sum();
+    assert!(p.iter().all(|x| x.this_month_paise >= 0 && x.needs_monthly_paise >= 0));
+    assert!(needs <= available, "handed out {needs} from {available}");
+    assert_eq!(p[0].this_month_paise, available);
+    assert_eq!(p[1].this_month_paise, 0);
+    assert_eq!(p[2].this_month_paise, 0);
+    assert_eq!((p[3].this_month_paise, p[3].status), (0, GoalStatus::Waiting));
+}
+
+#[test]
+fn money_put_in_by_hand_lowers_what_the_month_asks() {
+    let p = goal_plan(&[want("shoes", 5_000, 2_000, Some(date!(2027 - 02 - 28)))], 0, date!(2026 - 12 - 06));
+    assert_eq!(p[0].this_month_paise, 100_000);
+}
+
+#[test]
+fn done_goals_take_nothing() {
+    let p = goal_plan(&[g("x", 100, 100, Some(date!(2027 - 01 - 01)), 1)], 50_000, date!(2026 - 11 - 08));
+    assert_eq!((p[0].status, p[0].this_month_paise), (GoalStatus::Done, 0));
+}
+
+#[test]
+fn emergency_cover() {
+    assert_eq!(months_covered_tenths(210_000, 50_000), Some(42));
+    assert_eq!(months_covered_tenths(1, 0), None);
+}
+
+#[test]
+fn a_skipped_goal_puts_nothing_in_and_the_next_goal_gets_no_more() {
+    let by = Some(date!(2027 - 06 - 01));
+    let goals = [g("first", 60_000, 0, by, 1), g("second", 60_000, 0, by, 2)];
+    let plain = goal_plan(&goals, 30_000 * 100, date!(2026 - 12 - 08));
+    let skipped = goal_plan(&[GoalIn { skipped: true, ..goals[0].clone() }, goals[1].clone()], 30_000 * 100, date!(2026 - 12 - 08));
+    assert_eq!((skipped[0].this_month_paise, skipped[0].status), (0, GoalStatus::Skipped));
+    assert_eq!(skipped[0].skipped_paise, plain[0].this_month_paise);
+    assert_eq!(skipped[1].this_month_paise, plain[1].this_month_paise);
+    let w = goal_plan(&[GoalIn { skipped: true, ..want("perfume", 4_000, 0, by) }], 0, date!(2026 - 12 - 08));
+    assert_eq!((w[0].this_month_paise, w[0].skipped_paise > 0), (0, true));
+}
+
+#[test]
+fn account_and_keep_pass_through() {
+    let goal = GoalIn { account_id: Some("kotak".into()), keep: true, ..g("x", 100, 0, None, 1) };
+    let p = goal_plan(&[goal], 0, date!(2026 - 12 - 08));
+    assert_eq!((p[0].account_id.as_deref(), p[0].keep, p[0].drawn_paise, p[0].ready_by), (Some("kotak"), true, 0, None));
+}
+
+// ---------- draws and refill ----------
+
+fn draw(rupees: i64, on: Date, refill_rupees: i64) -> GoalDraw {
+    GoalDraw { amount: rupees * 100, on, refill_monthly: refill_rupees * 100 }
+}
+
+#[test]
+fn a_draw_moves_a_dated_goal_later() {
+    let goal = GoalIn { draws: vec![draw(2_000, date!(2026 - 12 - 09), 1_000)], ..g("trip", 12_000, 6_000, Some(date!(2027 - 06 - 01)), 1) };
+    // Savings of exactly its monthly share: a dated need would take all it still needs otherwise.
+    let p = goal_plan(&[goal], 88_889, date!(2026 - 12 - 10));
+    assert_eq!(p[0].saved_paise, 400_000);
+    assert_eq!(p[0].drawn_paise, 200_000);
+    assert_eq!(p[0].ready_by, Some(date!(2027 - 08 - 01)));
+    assert_eq!(p[0].back_on_track_by, Some(date!(2027 - 02 - 01)));
+    assert_eq!((p[0].months_left, p[0].needs_monthly_paise), (9, 88_889), "₹8,000 over 9 months, rounded up");
+    assert_eq!(p[0].this_month_paise, 88_889);
+    assert_eq!(p[0].status, GoalStatus::OnTrack);
+}
+
+#[test]
+fn a_draw_on_an_open_need_says_when_it_is_whole() {
+    let goal = GoalIn {
+        draws: vec![GoalDraw { amount: 787_900, on: date!(2026 - 12 - 09), refill_monthly: 300_000 }],
+        ..g("Emergency", 100_000, 20_000, None, 1)
+    };
+    let p = goal_plan(&[goal], 3_000 * 100, date!(2026 - 12 - 10));
+    assert_eq!(p[0].this_month_paise, 300_000);
+    assert_eq!(p[0].back_on_track_by, Some(date!(2027 - 03 - 01)));
+    assert_ne!(p[0].status, GoalStatus::Behind);
+    assert_eq!(p[0].status, GoalStatus::Open);
+    assert_eq!(p[0].saved_paise, 2_000_000 - 787_900);
+}
+
+#[test]
+fn a_draw_with_no_refill_has_no_date() {
+    let goal = GoalIn { draws: vec![draw(2_000, date!(2026 - 12 - 09), 0)], ..g("Backup", 100_000, 6_345, None, 2) };
+    let p = goal_plan(&[goal], 0, date!(2026 - 12 - 10));
+    assert_eq!(p[0].back_on_track_by, None);
+    assert!(p[0].fixes.iter().any(|f| f == "Refills once the goals above it are full"), "{:?}", p[0].fixes);
+}
+
+#[test]
+fn back_on_track_is_said_only_while_it_is_ahead() {
+    let goal = GoalIn { draws: vec![draw(2_000, date!(2026 - 12 - 09), 1_000)], ..g("Backup", 100_000, 6_000, None, 2) };
+    let on = |today| goal_plan(std::slice::from_ref(&goal), 0, today)[0].back_on_track_by;
+    assert_eq!(on(date!(2027 - 01 - 31)), Some(date!(2027 - 02 - 01)));
+    assert_eq!(on(date!(2027 - 02 - 01)), None);
+}
+
+#[test]
+fn draws_add_up_their_refill_months_from_the_earliest() {
+    let goal = GoalIn {
+        draws: vec![draw(1_500, date!(2026 - 12 - 20), 1_000), draw(500, date!(2026 - 11 - 03), 1_000)],
+        ..g("trip", 12_000, 6_000, Some(date!(2027 - 06 - 15)), 1)
+    };
+    let p = goal_plan(&[goal], 100_000 * 100, date!(2026 - 12 - 21));
+    // ceil(1,500 / 1,000) + ceil(500 / 1,000) = 3 months.
+    assert_eq!(p[0].ready_by, Some(date!(2027 - 09 - 15)));
+    assert_eq!(p[0].back_on_track_by, Some(date!(2027 - 02 - 01)), "three months after November");
+}
+
+#[test]
+fn a_huge_draw_saturates_and_never_panics() {
+    let goal = GoalIn { draws: vec![GoalDraw { amount: i64::MAX, on: date!(2026 - 12 - 09), refill_monthly: 1 }, GoalDraw { amount: i64::MAX, on: date!(2026 - 12 - 09), refill_monthly: 1 }], ..g("x", 100, 50, Some(date!(2027 - 06 - 01)), 1) };
+    let p = goal_plan(&[goal], 1_000, date!(2026 - 12 - 10));
+    assert_eq!(p[0].drawn_paise, i64::MAX);
+    assert!(p[0].this_month_paise >= 0);
+}
