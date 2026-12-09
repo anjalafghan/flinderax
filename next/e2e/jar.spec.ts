@@ -1,0 +1,68 @@
+import { expect, test } from "./fixtures";
+import { register, startJar, uniqueName, writeSlip } from "./helpers";
+
+test("add a slip, draw it, keep it, rate it, and it shows in Kept", async ({ page }) => {
+  await register(page, uniqueName("jar"));
+  await startJar(page);
+  await writeSlip(page, "Sunset at the sea face");
+  await expect(page.getByText("Sunset at the sea face").first()).toBeVisible();
+
+  // With one slip in the jar it is the one that comes out.
+  await page.goto("/joy");
+  await page.getByRole("button", { name: "Draw a slip" }).click();
+  await expect(page.getByText("Sunset at the sea face").first()).toBeVisible();
+  await page.getByRole("button", { name: "It's a date" }).click();
+
+  // Kept lists it; four hearts are saved as you go.
+  await page.goto("/joy/kept");
+  await expect(page.getByText("Sunset at the sea face").first()).toBeVisible();
+  const [saved] = await Promise.all([
+    page.waitForResponse((r) => /\/api\/dates\/history\/\d+$/.test(r.url()) && r.request().method() === "POST"),
+    page.locator("label.k-heart[data-n='4']").first().click(),
+  ]);
+  expect(saved.ok(), await saved.text()).toBe(true);
+  await page.reload();
+  await expect(page.locator("input.k-heart-in[value='4']").first()).toBeChecked();
+});
+
+test("a surprise made by one partner is invisible to the other", async ({ page, partner }) => {
+  // A starts the jar and asks for a code; B signs up and joins with it.
+  await register(page, uniqueName("planner"));
+  await startJar(page);
+  const invite = await page.request.post("/api/couple/invite", { headers: { "X-Joy": "1" } });
+  expect(invite.ok(), await invite.text()).toBe(true);
+  const { code } = (await invite.json()) as { code: string };
+
+  await register(partner, uniqueName("partner"));
+  await partner.goto("/joy");
+  await partner.getByRole("button", { name: "Join with a code" }).click();
+  await partner.locator("#join-code").fill(code);
+  await partner.getByRole("button", { name: "Join", exact: true }).click();
+  await expect(partner.getByRole("button", { name: "Join with a code" })).toHaveCount(0);
+
+  // A writes a slip, draws it and keeps it as a surprise.
+  await writeSlip(page, "Secret rooftop supper");
+  await page.goto("/joy");
+  await page.getByRole("button", { name: "Draw a slip" }).click();
+  await expect(page.getByText("Secret rooftop supper").first()).toBeVisible();
+  const [kept] = await Promise.all([
+    page.waitForResponse((r) => r.url().includes("/api/dates/accept/") && r.request().method() === "POST"),
+    page.getByRole("button", { name: /Keep it a surprise for/ }).click(),
+  ]);
+  expect(kept.ok(), await kept.text()).toBe(true);
+  await page.goto("/joy/kept");
+  await expect(page.getByText("Secret rooftop supper").first()).toBeVisible();
+
+  // B sees a sealed surprise, never its name, on any page.
+  await partner.goto("/joy/kept");
+  await expect(partner.getByRole("heading", { name: /^A surprise (for you|from )/ })).toBeVisible();
+  for (const path of ["/joy", "/joy/slips", "/joy/kept", "/joy/museum", "/joy/year"]) {
+    await partner.goto(path);
+    await partner.waitForLoadState("networkidle");
+    await expect(partner.getByText("Secret rooftop supper")).toHaveCount(0);
+  }
+  // And the slip itself is not there for them.
+  const slips = await partner.request.get("/api/dates/slips");
+  expect(slips.ok()).toBe(true);
+  expect(await slips.text()).not.toContain("Secret rooftop supper");
+});

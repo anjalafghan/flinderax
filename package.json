@@ -18,7 +18,8 @@
     "pull-prod": "bash scripts/pull-prod.sh",
     "dev:prod": "bash scripts/dev-prod.sh",
     "next:check": "bash next/scripts/check.sh",
-    "next:dev": "cd next && DATABASE_URL=${DATABASE_URL:-sqlite://next-dev.db} PORT=${PORT:-3300} STATIC_DIR=${STATIC_DIR:-web/dist} cargo run -- serve"
+    "next:dev": "bash next/scripts/dev-prod.sh",
+    "next:e2e": "playwright test -c next/e2e/playwright.config.ts"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.1"
