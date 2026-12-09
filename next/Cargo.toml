@@ -1,0 +1,57 @@
+[package]
+name = "joy-next"
+version = "0.1.0"
+edition = "2024"
+# Not a member of the root crate's workspace: next/ has its own Cargo.lock and target/.
+publish = false
+
+[lib]
+name = "joy_next"
+path = "src/lib.rs"
+
+[[bin]]
+name = "joy"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+axum = "0.8.8"
+dotenvy = "0.15.7"
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = "1.0.149"
+sqlx = { version = "0.9.1", default-features = false, features = [
+  "sqlite",
+  "runtime-tokio",
+  "migrate",
+  "macros",
+] }
+time = { version = "0.3.36", features = ["formatting", "parsing", "macros"] }
+tokio = { version = "1.49.0", features = ["rt-multi-thread", "macros", "net", "signal", "sync"] }
+tower-http = { version = "0.7.1", features = ["trace", "fs", "catch-panic", "timeout", "compression-gzip", "compression-br"] }
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.22", features = ["env-filter"] }
+
+[dev-dependencies]
+# Tests copy one migrated template database instead of migrating per test (tests/api/common.rs).
+sqlx = { version = "0.9.1", default-features = false, features = ["sqlite-deserialize"] }
+tower = { version = "0.5", features = ["util"] }
+
+[profile.release]
+opt-level = 3
+# Fat LTO + one codegen unit: slower to build, smaller and faster binary (the deploy build is the only one that matters).
+lto = "fat"
+codegen-units = 1
+strip = true
+# unwind (not abort) so CatchPanicLayer turns a stray panic into a 500 instead of killing the server.
+panic = "unwind"
+
+# Faster deploy build: same as release but thin LTO and parallel codegen.
+[profile.deploy]
+inherits = "release"
+lto = "thin"
+codegen-units = 16
+
+# Optimise dependencies (not the crate itself) in dev and test builds: SQLite (and later argon2)
+# run in many tests and are many times slower unoptimised. Costs one slower clean build only.
+[profile.dev.package."*"]
+opt-level = 2

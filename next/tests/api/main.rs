@@ -1,0 +1,6 @@
+//! The API test suite, as one test binary: one link and one launch instead of one per file.
+//! Each area is a module; the shared harness is `common`. Add new API tests as a module here.
+
+mod common;
+
+mod health;

@@ -1,0 +1,49 @@
+//! The database: one SQLite file on a volume, one process.
+
+use std::{str::FromStr, time::Duration};
+
+use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePool, SqlitePoolOptions, SqliteSynchronous};
+
+/// WAL so reads never wait on the writer; `foreign_keys` ON, which the schema's `ON DELETE
+/// CASCADE`s rely on.
+pub fn sqlite_options(database_url: &str) -> Result<SqliteConnectOptions, sqlx::Error> {
+    Ok(SqliteConnectOptions::from_str(database_url)?
+        .create_if_missing(true)
+        .journal_mode(SqliteJournalMode::Wal)
+        .synchronous(SqliteSynchronous::Normal)
+        .foreign_keys(true)
+        .busy_timeout(Duration::from_secs(5))
+        .pragma("cache_size", "-2000") // 2 MB per connection: the DB is small; keep RSS low
+        .pragma("temp_store", "MEMORY")
+        .pragma("mmap_size", "33554432")) // 32 MB window, file-backed (reclaimable)
+}
+
+/// Opens the database at `database_url` and brings its schema up to date.
+pub async fn connect_and_migrate(database_url: &str) -> anyhow::Result<SqlitePool> {
+    // A few pooled connections: SQLite serialises writers anyway.
+    let pool = SqlitePoolOptions::new().min_connections(1).max_connections(3).connect_with(sqlite_options(database_url)?).await?;
+    sqlx::migrate!().run(&pool).await?;
+    if let Err(e) = sqlx::query("PRAGMA optimize").execute(&pool).await {
+        tracing::error!("PRAGMA optimize failed: {e}");
+    }
+    Ok(pool)
+}
+
+#[cfg(test)]
+mod tests {
+    #[tokio::test]
+    async fn a_new_file_is_created_migrated_and_keeps_foreign_keys() {
+        let dir = std::env::temp_dir().join(format!("joy-next-db-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let url = format!("sqlite://{}", dir.join("t.db").display());
+        let pool = super::connect_and_migrate(&url).await.unwrap();
+        let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM _sqlx_migrations").fetch_one(&pool).await.unwrap();
+        assert_eq!(n as usize, sqlx::migrate!().iter().count());
+        let fk: i64 = sqlx::query_scalar("PRAGMA foreign_keys").fetch_one(&pool).await.unwrap();
+        assert_eq!(fk, 1);
+        pool.close().await;
+        // Again on the same file: nothing left to apply, no error.
+        super::connect_and_migrate(&url).await.unwrap().close().await;
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}
