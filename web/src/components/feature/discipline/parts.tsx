@@ -29,8 +29,8 @@ import { Label } from "@/components/ui/label";
 import { MoneyInput } from "@/components/ui/money-input";
 import { Select } from "@/components/ui/select";
 import { Stepper } from "@/components/ui/stepper";
+import { ChipGroup } from "@/components/ui/chips";
 import { Bar, Chip, Eyebrow, Panel, SectionHead } from "@/components/ui/panel";
-import { segItemClass } from "@/components/ui/segmented";
 import { toast } from "@/components/ui/toast";
 import {
   useAddDiscipline,
@@ -46,6 +46,7 @@ import {
   useSkipWeek,
   useSpendPerk,
   useUnclaimDisciplineReward,
+  isOwed,
   type Discipline,
   type DisciplineFund,
   type DisciplineKind,
@@ -75,7 +76,7 @@ const IDEA = "rounded-pill border border-separator bg-raised px-3 py-1 text-labe
 // -------------------------------------------------------------------------------------------------
 // A dialog: the native <dialog>, so focus is trapped and Escape closes it.
 
-export function Dialog({ open, onClose, title, children }: { open: boolean; onClose: () => void; title: string; children: ReactNode }) {
+function Dialog({ open, onClose, title, children }: { open: boolean; onClose: () => void; title: string; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const d = ref.current;
@@ -153,7 +154,7 @@ function StatusPill({ d }: { d: Discipline }) {
   if (w.skipped) return <Chip className="border-accent-amber text-accent-amber">Let off</Chip>;
   return (
     <Chip shade={w.kept ? 1 : "raised"} className="whitespace-nowrap">
-      {`${Math.min(w.done, d.per_week)} / ${d.per_week}${unit}`}
+      {`${Math.min(w.done, w.need)} / ${w.need}${unit}`}
       {w.kept && " · Kept"}
     </Chip>
   );
@@ -171,8 +172,11 @@ export function DisciplineCard({ d, o }: { d: Discipline; o: DisciplineOverview 
   const w = d.this_week;
   const auto = d.kind === "abstain";
   const milestone = milestoneFor(d, o.rewards);
-  const done = Math.min(w.done, d.per_week);
+  const done = Math.min(w.done, w.need);
   const tag = auto ? "Auto · bank texts" : d.per_week === 7 ? "Daily" : "Trust";
+  const tick = (done: boolean, note?: string, then?: () => void) =>
+    check.mutate({ discipline_id: d.discipline_id, day: o.today, done, note }, { onSuccess: then });
+  const letOff = (week_start: string, on: boolean) => skip.mutate({ discipline_id: d.discipline_id, week_start, skip: on });
 
   return (
     <Panel as="article" className="flex h-full flex-col justify-between gap-4 p-5">
@@ -218,8 +222,8 @@ export function DisciplineCard({ d, o }: { d: Discipline; o: DisciplineOverview 
             Best run: {plural(d.best_run, "wk")} · {d.skips_left} let-off left
           </span>
         </div>
-        <div className="grid gap-1.5" style={{ gridTemplateColumns: `repeat(${d.per_week}, minmax(0, 1fr))` }} aria-hidden>
-          {Array.from({ length: d.per_week }, (_, i) => (
+        <div className="grid gap-1.5" style={{ gridTemplateColumns: `repeat(${w.need}, minmax(0, 1fr))` }} aria-hidden>
+          {Array.from({ length: w.need }, (_, i) => (
             <span
               key={i}
               className={cn(
@@ -236,7 +240,7 @@ export function DisciplineCard({ d, o }: { d: Discipline; o: DisciplineOverview 
           className="flex gap-2"
           onSubmit={(e) => {
             e.preventDefault();
-            check.mutate({ discipline_id: d.discipline_id, day: o.today, done: true, note }, { onSuccess: () => setNoteOpen(false) });
+            tick(true, note, () => setNoteOpen(false));
           }}
         >
           <Input
@@ -261,25 +265,34 @@ export function DisciplineCard({ d, o }: { d: Discipline; o: DisciplineOverview 
               {d.today_clean ? "Clean today so far · Auto" : "Slipped today"}
             </Chip>
           ) : d.done_today ? (
-            <ConfirmButton size="sm" confirmLabel="Tap again to untick" onConfirm={() => check.mutate({ discipline_id: d.discipline_id, day: o.today, done: false })}>
+            <ConfirmButton size="sm" confirmLabel="Tap again to untick" onConfirm={() => tick(false)}>
               <CheckCheck className="h-4 w-4 text-accent-emerald" aria-hidden />
               Done today
             </ConfirmButton>
           ) : (
-            <Button size="sm" variant="solid" disabled={check.isPending} onClick={() => check.mutate({ discipline_id: d.discipline_id, day: o.today, done: true })}>
+            <Button size="sm" variant="solid" disabled={check.isPending} onClick={() => tick(true)}>
               <Check className="h-4 w-4" aria-hidden />
               Check in today
             </Button>
           )}
           {!auto && (
-            <Button size="sm" variant="secondary" aria-expanded={noteOpen} onClick={() => setNoteOpen((v) => !v)}>
+            <Button
+              size="sm"
+              variant="secondary"
+              aria-expanded={noteOpen}
+              onClick={() => {
+                // Start from today's note as it is now, not as it was when the card first drew.
+                setNote(d.today_note);
+                setNoteOpen((v) => !v);
+              }}
+            >
               <NotebookPen className="h-4 w-4" aria-hidden />
               Note
             </Button>
           )}
         </div>
         {w.skipped ? (
-          <Button size="sm" variant="ghost" onClick={() => skip.mutate({ discipline_id: d.discipline_id, week_start: w.start, skip: false })}>
+          <Button size="sm" variant="ghost" onClick={() => letOff(w.start, false)}>
             Take the let-off back
           </Button>
         ) : (
@@ -288,7 +301,7 @@ export function DisciplineCard({ d, o }: { d: Discipline; o: DisciplineOverview 
               size="sm"
               variant="ghost"
               confirmLabel="Tap again: one a month"
-              onConfirm={() => skip.mutate({ discipline_id: d.discipline_id, week_start: w.start, skip: true })}
+              onConfirm={() => letOff(w.start, true)}
             >
               Use let-off (1/mo)
             </ConfirmButton>
@@ -311,14 +324,14 @@ export function DisciplineCard({ d, o }: { d: Discipline; o: DisciplineOverview 
             <DayRow d={d} week={w} today={o.today} label="this week" />
             {d.last_week && (
               <>
-                <Eyebrow>Last week · {d.last_week.kept ? "kept" : `${d.last_week.done} of ${d.per_week}`}</Eyebrow>
+                <Eyebrow>Last week · {d.last_week.kept ? "kept" : `${d.last_week.done} of ${d.last_week.need}`}</Eyebrow>
                 <DayRow d={d} week={d.last_week} today={o.today} label="last week" />
                 {d.last_week.can_skip && (
                   <ConfirmButton
                     size="sm"
                     className="self-start"
                     confirmLabel="Tap again: one a month"
-                    onConfirm={() => skip.mutate({ discipline_id: d.discipline_id, week_start: d.last_week!.start, skip: true })}
+                    onConfirm={() => letOff(d.last_week!.start, true)}
                   >
                     Let last week off
                   </ConfirmButton>
@@ -412,28 +425,19 @@ export function NewDisciplineDialog({ open, onClose, o }: { open: boolean; onClo
               </button>
             ))}
           </div>
-          <div role="radiogroup" aria-label="How it's counted" className="flex rounded-input border border-separator bg-card p-1">
-            {(
-              [
-                ["days", "I tick it"],
-                ["abstain", "Read from bank texts"],
-              ] as const
-            ).map(([k, label]) => (
-              <button
-                key={k}
-                type="button"
-                role="radio"
-                aria-checked={kind === k}
-                className={cn(segItemClass(kind === k), "flex-1 justify-center")}
-                onClick={() => {
-                  setKind(k);
-                  if (k === "abstain") setPerWeek(7);
-                }}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+          <ChipGroup
+            variant="segmented"
+            label="How it's counted"
+            value={kind}
+            options={[
+              { value: "days", label: "I tick it" },
+              { value: "abstain", label: "Read from bank texts" },
+            ]}
+            onChange={(k) => {
+              setKind(k);
+              if (k === "abstain") setPerWeek(7);
+            }}
+          />
           <div className="flex flex-col gap-1">
             <Label htmlFor="discipline-name">{kind === "abstain" ? "What you'll go without" : "What you'll do"}</Label>
             <Input
@@ -624,24 +628,32 @@ function MilestoneRow({ r, o, names }: { r: DisciplineReward; o: DisciplineOverv
   const navigate = useNavigate();
   const Icon = KIND_ICON[r.kind];
   const short = r.cost_paise - o.fund.balance_paise;
-  const owed = r.kind === "partner" && r.state === "claimed" && !r.done_on;
+  const owed = isOwed(r);
   const ready = r.state === "earned";
+  const head = (
+    <div className="flex min-w-0 items-center gap-3">
+      <span className={TILE} aria-hidden>
+        <Icon className={cn("h-5 w-5", ready ? "text-accent-emerald" : owed ? "text-blush" : "text-muted-foreground")} />
+      </span>
+      <div className="flex min-w-0 flex-col gap-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 className="m-0 text-card-title text-foreground">{r.name}</h3>
+          {ready && <Chip className="bg-accent-emerald py-0.5 text-background">Unlocked</Chip>}
+          {owed && <Chip className="bg-blush py-0.5 text-on-blush">Owed by {o.partner_name ?? "your partner"}</Chip>}
+          {r.state === "claimed" && !owed && <Chip className="py-0.5">Claimed {r.claimed_on ? formatDay(r.claimed_on) : ""}</Chip>}
+        </div>
+        <p className="m-0 text-body-sm text-muted-foreground">
+          {unlockLine(r, names)} · {kindLine(r, o.partner_name)}
+        </p>
+      </div>
+    </div>
+  );
 
   if (r.state === "locked") {
     return (
       <Panel as="li" className="flex flex-col gap-3 p-5">
         <div className="flex items-center justify-between gap-3">
-          <div className="flex min-w-0 items-center gap-3">
-            <span className={TILE} aria-hidden>
-              <Icon className="h-5 w-5 text-muted-foreground" />
-            </span>
-            <div className="min-w-0">
-              <h3 className="m-0 text-card-title text-foreground">{r.name}</h3>
-              <p className="m-0 text-body-sm text-muted-foreground">
-                {unlockLine(r, names)} · {kindLine(r, o.partner_name)}
-              </p>
-            </div>
-          </div>
+          {head}
           <div className="flex shrink-0 items-center gap-1">
             <span className="font-mono text-label-md tabular-nums text-foreground">
               {r.progress} / {r.weeks_target} wks
@@ -661,22 +673,7 @@ function MilestoneRow({ r, o, names }: { r: DisciplineReward; o: DisciplineOverv
       as="li"
       className={cn("flex flex-col justify-between gap-4 p-5 sm:flex-row sm:items-center", ready && "border-accent-emerald/50", owed && "border-blush/50")}
     >
-      <div className="flex min-w-0 items-start gap-3.5">
-        <span className={TILE} aria-hidden>
-          <Icon className={cn("h-5 w-5", ready ? "text-accent-emerald" : owed ? "text-blush" : "text-muted-foreground")} />
-        </span>
-        <div className="flex min-w-0 flex-col gap-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <h3 className="m-0 text-card-title text-foreground">{r.name}</h3>
-            {ready && <Chip className="bg-accent-emerald py-0.5 text-background">Unlocked</Chip>}
-            {owed && <Chip className="bg-blush py-0.5 text-on-blush">Owed by {o.partner_name ?? "your partner"}</Chip>}
-            {r.state === "claimed" && !owed && <Chip className="py-0.5">Claimed {r.claimed_on ? formatDay(r.claimed_on) : ""}</Chip>}
-          </div>
-          <p className="m-0 text-body-sm text-muted-foreground">
-            {unlockLine(r, names)} · {kindLine(r, o.partner_name)}
-          </p>
-        </div>
-      </div>
+      {head}
       <div className="flex shrink-0 items-center gap-2">
         {ready &&
           (short > 0 ? (
@@ -725,7 +722,7 @@ function MilestoneRow({ r, o, names }: { r: DisciplineReward; o: DisciplineOverv
 export function Milestones({ o, onAdd }: { o: DisciplineOverview; onAdd: () => void }) {
   const done = useRewardDone();
   const names = new Map(o.disciplines.map((d) => [d.discipline_id, d.name]));
-  const order = (r: DisciplineReward) => (r.state === "earned" ? 0 : r.kind === "partner" && r.state === "claimed" && !r.done_on ? 1 : r.state === "locked" ? 2 : 3);
+  const order = (r: DisciplineReward) => (r.state === "earned" ? 0 : isOwed(r) ? 1 : r.state === "locked" ? 2 : 3);
   const active = o.rewards.filter((r) => order(r) < 3).sort((a, b) => order(a) - order(b));
   const past = o.rewards.filter((r) => order(r) === 3);
   return (
@@ -906,7 +903,7 @@ export function StarMenu({ o }: { o: DisciplineOverview }) {
         </div>
         {s.recent.length > 0 && (
           <ul className="m-0 flex list-none flex-col gap-1 p-0 text-body-sm text-muted-foreground">
-            {s.recent.slice(0, 3).map((x) => (
+            {s.recent.map((x) => (
               <li key={x.spend_id} className="flex justify-between gap-2">
                 <span>{x.name}</span>
                 <span className="font-mono">

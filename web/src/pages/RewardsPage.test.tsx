@@ -15,13 +15,11 @@ const days = (start: number, done: number[], today: number, manual = true) =>
   });
 
 const base = {
-  started_on: "2026-11-16",
   watch_words: "",
   watch_category: null,
   last_week: null,
   run: 2,
   best_run: 3,
-  kept_weeks: 3,
   stars: 3,
   skips_left: 1,
   today_note: "",
@@ -33,7 +31,7 @@ const gym: Discipline = {
   name: "Gym",
   per_week: 4,
   kind: "days",
-  this_week: { start: "2026-12-07", days: days(7, [0, 1], 9), done: 2, kept: false, skipped: false, can_skip: true },
+  this_week: { start: "2026-12-07", days: days(7, [0, 1], 9), done: 2, need: 4, kept: false, skipped: false, can_skip: true },
   done_today: false,
   today_clean: null,
 };
@@ -45,7 +43,7 @@ const delivery: Discipline = {
   per_week: 7,
   kind: "abstain",
   watch_words: "swiggy, zomato",
-  this_week: { start: "2026-12-07", days: days(7, [0, 1], 9, false), done: 2, kept: false, skipped: false, can_skip: true },
+  this_week: { start: "2026-12-07", days: days(7, [0, 1], 9, false), done: 2, need: 7, kept: false, skipped: false, can_skip: true },
   done_today: false,
   today_clean: true,
 };
@@ -54,14 +52,11 @@ const reward = {
   claimed_on: null,
   claimed_cost_paise: null,
   done_on: null,
-  set_on: "2026-11-16",
   cost_paise: 0,
 };
 
 const overview: DisciplineOverview = {
   today: "2026-12-09",
-  this_week_start: "2026-12-07",
-  week_start: 1,
   max_active: 8,
   full_run: 2,
   quarter_kept: 7,
@@ -69,9 +64,9 @@ const overview: DisciplineOverview = {
   rewards: [
     { ...reward, reward_id: "r1", name: "New running shoes", kind: "treat", discipline_id: "gym", weeks_target: 12, progress: 3, cost_paise: 500_000, state: "locked" },
     { ...reward, reward_id: "r2", name: "Date jar wildcard", kind: "wildcard", discipline_id: "nd", weeks_target: 2, progress: 2, state: "earned" },
-    { ...reward, reward_id: "r3", name: "Back massage", kind: "partner", discipline_id: null, weeks_target: 2, progress: 2, state: "claimed", claimed_on: "2026-12-08", claimed_cost_paise: 0 },
+    { ...reward, reward_id: "r3", name: "Back massage", kind: "partner", discipline_id: null, weeks_target: 2, progress: 2, state: "claimed", claimed_on: "2026-12-08" },
   ],
-  fund: { monthly_paise: 100_000, since: "2026-11", paid_in_paise: 200_000, spent_paise: 0, balance_paise: 200_000 },
+  fund: { monthly_paise: 100_000, paid_in_paise: 200_000, spent_paise: 0, balance_paise: 200_000 },
   stars: { earned: 6, spent: 2, balance: 4, perks: [{ perk_id: "p1", name: "Lazy morning", note: "No alarms", stars: 2 }], recent: [] },
   partner_name: "diyaya",
   owed_by_me: [{ reward_id: "x1", name: "Foot rub", claimed_on: "2026-12-06" }],

@@ -1,11 +1,13 @@
 // Small helpers for the Rewards & Disciplines page.
 import type { Discipline } from "@/services/discipline";
+import { weekdayDay } from "@/services/people";
 
-export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+export { plural } from "@/utils/spending";
 
-export const weekday = (iso: string) => new Date(`${iso}T00:00:00`).toLocaleDateString("en-IN", { weekday: "narrow" });
-export const weekdayLong = (iso: string) =>
-  new Date(`${iso}T00:00:00`).toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "short" });
+/** "M" for a Monday. Read from the text, so the viewer's time zone can't move the day. */
+export const weekday = (iso: string) => weekdayDay(iso)[0];
+/** "Mon 7 Dec". */
+export const weekdayLong = weekdayDay;
 
 export type IconKey = "gym" | "read" | "sleep" | "food" | "shop" | "walk" | "other";
 

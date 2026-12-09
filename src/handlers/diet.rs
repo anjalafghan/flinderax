@@ -40,23 +40,8 @@ fn first_of_month(d: Date) -> Date {
     d - Duration::days(i64::from(d.day()) - 1)
 }
 
-/// Weekday number with Sunday as 0, the same as `user_settings.week_start`.
-fn weekday_num(d: Date) -> i64 {
-    i64::from(d.weekday().number_days_from_sunday())
-}
-
-/// The first day of the week `d` falls in.
-fn week_start_of(d: Date, week_start: i64) -> Date {
-    d - Duration::days((weekday_num(d) - week_start).rem_euclid(7))
-}
-
-async fn week_start_setting(db: &sqlx::SqlitePool, user_id: &str) -> Result<i64, AppError> {
-    let ws: Option<i64> = sqlx::query_scalar("SELECT week_start FROM user_settings WHERE user_id = ?")
-        .bind(user_id)
-        .fetch_optional(db)
-        .await?;
-    Ok(ws.unwrap_or(1))
-}
+use crate::handlers::common::week_start_setting;
+use crate::planner::dates::{week_start_of, weekday_num};
 
 // ---------------------------------------------------------------------------------------------
 // Types

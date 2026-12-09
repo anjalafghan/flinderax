@@ -155,7 +155,7 @@ export function sourceDetail(
 }
 
 /** Plural-aware count: 1 "transaction", 2 "transactions". */
-export function plural(n: number, one: string, many: string): string {
+export function plural(n: number, one: string, many = `${one}s`): string {
   return `${n} ${n === 1 ? one : many}`;
 }
 

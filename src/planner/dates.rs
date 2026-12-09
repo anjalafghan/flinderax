@@ -5,7 +5,7 @@
 //! * [`parse_ymd_prefix`] reads the first ten characters, so a stored timestamp such as
 //!   `2026-03-04 10:11:12` or `2026-03-04T10:11:12Z` yields its day.
 
-use time::{macros::format_description, Date};
+use time::{macros::format_description, Date, Duration, Month};
 
 /// Strict `YYYY-MM-DD`. `None` for anything else, including a trailing timestamp.
 pub fn parse_ymd(s: &str) -> Option<Date> {
@@ -35,6 +35,22 @@ pub fn month_key_of(d: Date) -> String {
 /// `YYYY-MM` month key of a month index (`year * 12 + month - 1`, see `planner::month_index`).
 pub fn month_key_of_index(idx: i32) -> String {
     month_key(idx.div_euclid(12), (idx.rem_euclid(12) + 1) as u8)
+}
+
+/// Weekday number with Sunday as 0, the same as `user_settings.week_start`.
+pub fn weekday_num(d: Date) -> i64 {
+    i64::from(d.weekday().number_days_from_sunday())
+}
+
+/// The first day of the week `d` falls in, for weeks starting on `week_start` (0 = Sunday).
+pub fn week_start_of(d: Date, week_start: i64) -> Date {
+    d - Duration::days((weekday_num(d) - week_start).rem_euclid(7))
+}
+
+/// The first day of the quarter `d` is in.
+pub fn quarter_start(d: Date) -> Date {
+    let m = (d.month() as u8 - 1) / 3 * 3 + 1;
+    Date::from_calendar_date(d.year(), Month::try_from(m).unwrap_or(Month::January), 1).unwrap_or(d)
 }
 
 #[cfg(test)]

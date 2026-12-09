@@ -4,6 +4,7 @@ import { BadgeCheck, Gift, ListPlus, Star } from "lucide-react";
 import { Header } from "@/components/layout/Header";
 import { PageMain } from "@/components/layout/PageMain";
 import { Retry } from "@/components/ui/retry";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { Bar, Chip, Eyebrow, Panel } from "@/components/ui/panel";
 import { segBarClass, segItemClass } from "@/components/ui/segmented";
@@ -16,10 +17,11 @@ import {
   StarMenu,
 } from "@/components/feature/discipline/parts";
 import { plural } from "@/components/feature/discipline/util";
-import { useDiscipline, type Discipline, type DisciplineOverview } from "@/services/discipline";
+import { isOwed, useDiscipline, type Discipline, type DisciplineOverview } from "@/services/discipline";
 import { useRewardFund, type FundOut } from "@/services/rewards";
 import { formatINR, formatWholeINR } from "@/utils/money";
 import { cn } from "@/utils/cn";
+import { monthShort } from "@/utils/dates";
 
 type Filter = "all" | "weekly" | "daily" | "abstain";
 
@@ -116,7 +118,7 @@ function WeeksCard({ o }: { o: DisciplineOverview }) {
 
 function ReadyCard({ o }: { o: DisciplineOverview }) {
   const ready = o.rewards.filter((r) => r.state === "earned");
-  const owedToMe = o.rewards.filter((r) => r.kind === "partner" && r.state === "claimed" && !r.done_on);
+  const owedToMe = o.rewards.filter(isOwed);
   const rows = [
     ...ready.map((r) => ({ id: r.reward_id, name: r.name, right: `${r.weeks_target}/${r.weeks_target} wks`, tone: "text-accent-emerald" })),
     ...owedToMe.map((r) => ({ id: r.reward_id, name: `${r.name} (${o.partner_name ?? "partner"})`, right: "Owed", tone: "text-blush" })),
@@ -164,7 +166,7 @@ function Overview({ o, fund }: { o: DisciplineOverview; fund: FundOut | undefine
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex flex-wrap items-center gap-3">
           <h1 className="page-title m-0">Rewards &amp; Disciplines</h1>
-          <Chip className="text-muted-foreground">Week {isoWeek(o.today)} · {new Date(`${o.today}T00:00:00`).toLocaleDateString("en-IN", { month: "short" })}</Chip>
+          <Chip className="text-muted-foreground">Week {isoWeek(o.today)} · {monthShort(o.today.slice(0, 7))}</Chip>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Button onClick={() => setNewOpen(true)}>
@@ -272,7 +274,7 @@ export default function RewardsPage() {
     <div className="min-h-screen text-foreground">
       <Header />
       <PageMain className="page stack">
-        {q.isLoading && <div className="h-64 animate-pulse rounded-card bg-raised" aria-label="Loading your rewards" />}
+        {q.isLoading && <Skeleton className="h-64 rounded-card" label="Loading your rewards" />}
         {q.isError && !q.data && <Retry message="Couldn't load your rewards." onRetry={() => void q.refetch()} />}
         {q.data && <Overview o={q.data} fund={fund.data} />}
       </PageMain>

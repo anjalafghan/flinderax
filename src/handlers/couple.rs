@@ -32,6 +32,18 @@ pub async fn couple_of(db: &sqlx::SqlitePool, user_id: &str) -> Result<Option<(S
     Ok(row.map(|r| (r.couple_id, if r.first { 0 } else { 1 })))
 }
 
+/// Your partner, when you have one: (their id, their name).
+pub async fn partner_of(db: &sqlx::SqlitePool, user_id: &str) -> Result<Option<(String, String)>, AppError> {
+    Ok(sqlx::query_as(
+        "SELECT u.user_id, u.user_name FROM couples c
+           JOIN users u ON u.user_id = CASE WHEN c.user_0 = ?1 THEN c.user_1 ELSE c.user_0 END
+          WHERE c.user_0 = ?1 OR c.user_1 = ?1",
+    )
+    .bind(user_id)
+    .fetch_optional(db)
+    .await?)
+}
+
 /// Like [`couple_of`], but a 403 for a user who isn't in a couple yet.
 pub async fn require_couple(db: &sqlx::SqlitePool, user_id: &str) -> Result<(String, usize), AppError> {
     couple_of(db, user_id)

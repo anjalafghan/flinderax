@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import api from "@/services/api";
 import { toast } from "@/components/ui/toast";
+import { keys } from "@/hooks/usePlanner";
 import { rewardError } from "@/services/rewards";
 
 export interface DisciplineDay {
@@ -15,6 +16,8 @@ export interface DisciplineWeek {
   start: string;
   days: DisciplineDay[];
   done: number;
+  /** Days it asks for: per_week, fewer in the week it started. */
+  need: number;
   kept: boolean;
   skipped: boolean;
   can_skip: boolean;
@@ -27,13 +30,11 @@ export interface Discipline {
   kind: DisciplineKind;
   watch_words: string;
   watch_category: string | null;
-  started_on: string;
   this_week: DisciplineWeek;
   last_week: DisciplineWeek | null;
   /** Kept weeks in a row. */
   run: number;
   best_run: number;
-  kept_weeks: number;
   /** One per week kept by doing it. */
   stars: number;
   /** Let-offs still free this month (0 or 1). */
@@ -62,9 +63,7 @@ export interface DisciplineReward {
   progress: number;
   cost_paise: number;
   state: DisciplineRewardState;
-  set_on: string;
   claimed_on: string | null;
-  claimed_cost_paise: number | null;
   /** A partner reward your partner has given you. */
   done_on: string | null;
 }
@@ -101,7 +100,6 @@ export interface Owed {
 export interface DisciplineFund {
   /** null until a monthly amount is set. */
   monthly_paise: number | null;
-  since: string | null;
   paid_in_paise: number;
   spent_paise: number;
   balance_paise: number;
@@ -109,9 +107,6 @@ export interface DisciplineFund {
 
 export interface DisciplineOverview {
   today: string;
-  /** The first day of the week today is in. */
-  this_week_start: string;
-  week_start: number;
   max_active: number;
   disciplines: Discipline[];
   full_run: number;
@@ -149,8 +144,6 @@ export const disciplineApi = {
   overview: () => data(api.get<DisciplineOverview>(BASE)),
   create: (b: NewDiscipline) =>
     data(api.post<{ id: string }>(`${BASE}/create`, b)),
-  update: (b: { discipline_id: string; name?: string; per_week?: number }) =>
-    data(api.post(`${BASE}/update`, b)),
   remove: (discipline_id: string) =>
     data(api.post(`${BASE}/remove`, { discipline_id })),
   check: (b: { discipline_id: string; day: string; done: boolean; note?: string }) =>
@@ -180,15 +173,29 @@ export const disciplineApi = {
 export const useDiscipline = () =>
   useQuery({ queryKey: disciplineKey, queryFn: disciplineApi.overview, retry: 1 });
 
-function useDisciplineMutation<V>(fn: (v: V) => Promise<unknown>, success?: string) {
+/** Rewards waiting on you: unlocked ones to claim, and partner rewards you owe. For the nav badge. */
+export const useDisciplineBadge = () =>
+  useQuery({
+    queryKey: disciplineKey,
+    queryFn: disciplineApi.overview,
+    retry: 1,
+    staleTime: 5 * 60_000,
+    refetchOnWindowFocus: false,
+    select: (o) => o.rewards.filter((r) => r.state === "earned").length + o.owed_by_me.length,
+  });
+
+/** A partner reward claimed and not yet given. */
+export const isOwed = (r: DisciplineReward) => r.kind === "partner" && r.state === "claimed" && !r.done_on;
+
+/** `fund`: it changes what the fund holds, which the reserve's spare money leaves alone. */
+function useDisciplineMutation<V>(fn: (v: V) => Promise<unknown>, success?: string, fund = false) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: fn,
     onSuccess: () => {
       if (success) toast.success(success);
       void qc.invalidateQueries({ queryKey: disciplineKey });
-      // The fund is held in the reserve, so the spare money there changes with it.
-      void qc.invalidateQueries({ queryKey: ["dashboard-summary", "surplus"] });
+      if (fund) void qc.invalidateQueries({ queryKey: keys.surplus });
     },
     onError: (e: unknown) => toast.error(rewardError(e)),
   });
@@ -196,22 +203,20 @@ function useDisciplineMutation<V>(fn: (v: V) => Promise<unknown>, success?: stri
 
 export const useAddDiscipline = () =>
   useDisciplineMutation(disciplineApi.create, "Added. Start this week");
-export const useUpdateDiscipline = () =>
-  useDisciplineMutation(disciplineApi.update, "Saved");
 export const useRemoveDiscipline = () =>
   useDisciplineMutation(disciplineApi.remove, "Stopped");
 export const useCheckDay = () => useDisciplineMutation(disciplineApi.check);
 export const useSkipWeek = () => useDisciplineMutation(disciplineApi.skip);
 export const useSetDisciplineFund = () =>
-  useDisciplineMutation(disciplineApi.setFund, "Fund saved");
+  useDisciplineMutation(disciplineApi.setFund, "Fund saved", true);
 export const useAddDisciplineReward = () =>
   useDisciplineMutation(disciplineApi.createReward, "Reward set");
 export const useRemoveDisciplineReward = () =>
   useDisciplineMutation(disciplineApi.removeReward, "Reward removed");
 export const useClaimDisciplineReward = () =>
-  useDisciplineMutation(disciplineApi.claimReward, "Enjoy it, you earned it!");
+  useDisciplineMutation(disciplineApi.claimReward, "Enjoy it, you earned it!", true);
 export const useUnclaimDisciplineReward = () =>
-  useDisciplineMutation(disciplineApi.unclaimReward, "Claim taken back");
+  useDisciplineMutation(disciplineApi.unclaimReward, "Claim taken back", true);
 export const useRewardDone = () =>
   useDisciplineMutation(disciplineApi.rewardDone, "Marked done");
 export const useAddPerk = () =>

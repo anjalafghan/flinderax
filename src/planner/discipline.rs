@@ -7,8 +7,10 @@
 //! 2. One skip a calendar month for each discipline (the month the week starts in), for the week
 //!    you are in or the one before, and only for a week not already kept. Being ill or away should
 //!    not undo two months of work; a skip is how it doesn't.
-//! 3. Weeks count from the week a discipline was added. This week counts once it is kept; until
-//!    then it is in progress and breaks nothing.
+//! 3. Weeks count from the week a discipline was added. That first week asks only for the days
+//!    left in it (added on a Friday, a 5-a-week one needs the 3 days to Sunday), so starting
+//!    mid-week never costs a week. This week counts once it is kept; until then it is in progress
+//!    and breaks nothing.
 //! 4. A reward unlocks after `weeks_target` kept weeks of its discipline, counted from the week it
 //!    was set (not in a row: a missed week delays it, it doesn't reset it). A reward with no
 //!    discipline counts *full weeks*: weeks in which every discipline you had then was kept.
@@ -18,22 +20,14 @@
 use serde::Serialize;
 use time::{Date, Duration};
 
-use super::dates::month_key_of;
+pub use super::dates::week_start_of;
+use super::dates::{month_key_of, month_key_of_index};
+use super::{month_index, parse_year_month};
 
 /// Most disciplines kept going at once: a few done well beats many half done.
 pub const MAX_ACTIVE: i64 = 8;
 /// Longest a reward can ask for: two years of weeks.
 pub const MAX_WEEKS_TARGET: i64 = 104;
-
-/// Weekday number with Sunday as 0, the same as `user_settings.week_start`.
-fn weekday_num(d: Date) -> i64 {
-    i64::from(d.weekday().number_days_from_sunday())
-}
-
-/// The first day of the week `d` falls in, for weeks starting on `week_start` (0 = Sunday).
-pub fn week_start_of(d: Date, week_start: i64) -> Date {
-    d - Duration::days((weekday_num(d) - week_start).rem_euclid(7))
-}
 
 /// One discipline's rows.
 #[derive(Debug, Clone)]
@@ -46,13 +40,28 @@ pub struct DisciplineIn {
     pub skips: Vec<Date>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Week {
     pub start: Date,
     /// Days done this week.
     pub done: i64,
+    /// Days it asks for: `per_week`, or fewer in the week it started (only the days left in it).
+    pub need: i64,
     pub skipped: bool,
     pub kept: bool,
+}
+
+/// Days done in the week starting `w`.
+fn done_in(d: &DisciplineIn, w: Date) -> i64 {
+    let end = w + Duration::days(7);
+    d.checks.iter().filter(|c| **c >= w && **c < end).count() as i64
+}
+
+/// Days the week starting `w` asks for: `per_week`, but in the week it started no more than the
+/// days left from its first day.
+fn need_in(d: &DisciplineIn, w: Date) -> i64 {
+    let left = (w + Duration::days(7) - d.started_on).whole_days();
+    d.per_week.min(left.max(1))
 }
 
 /// Every week from the one it started in to the one `today` is in, oldest first.
@@ -62,13 +71,18 @@ pub fn weeks(d: &DisciplineIn, today: Date, week_start: i64) -> Vec<Week> {
     let mut out = Vec::new();
     let mut w = first;
     while w <= last {
-        let end = w + Duration::days(7);
-        let done = d.checks.iter().filter(|c| **c >= w && **c < end).count() as i64;
+        let (done, need) = (done_in(d, w), need_in(d, w));
         let skipped = d.skips.contains(&w);
-        out.push(Week { start: w, done, skipped, kept: skipped || done >= d.per_week });
-        w = end;
+        out.push(Week { start: w, done, need, skipped, kept: skipped || done >= need });
+        w += Duration::days(7);
     }
     out
+}
+
+/// Whether `week` is the week `today` is in or the one before: the only ones that can change.
+pub fn is_recent_week(week: Date, today: Date, week_start: i64) -> bool {
+    let this = week_start_of(today, week_start);
+    week == this || week == this - Duration::days(7)
 }
 
 /// Kept weeks in a row, ending with the latest kept week. This week, while not yet kept, is in
@@ -90,11 +104,10 @@ pub fn kept_since(weeks: &[Week], from_week: Date) -> i64 {
 
 /// Why a week can't be let off, or `None` when it can.
 pub fn skip_refusal(d: &DisciplineIn, week: Date, today: Date, week_start: i64) -> Option<&'static str> {
-    let this = week_start_of(today, week_start);
     if week_start_of(week, week_start) != week {
         return Some("That isn't the first day of a week.");
     }
-    if week != this && week != this - Duration::days(7) {
+    if !is_recent_week(week, today, week_start) {
         return Some("Only this week or last week can be let off.");
     }
     if week < week_start_of(d.started_on, week_start) {
@@ -103,8 +116,7 @@ pub fn skip_refusal(d: &DisciplineIn, week: Date, today: Date, week_start: i64) 
     if d.skips.contains(&week) {
         return Some("That week is already let off.");
     }
-    let end = week + Duration::days(7);
-    if d.checks.iter().filter(|c| **c >= week && **c < end).count() as i64 >= d.per_week {
+    if done_in(d, week) >= need_in(d, week) {
         return Some("That week is already kept.");
     }
     let month = month_key_of(week);
@@ -112,11 +124,6 @@ pub fn skip_refusal(d: &DisciplineIn, week: Date, today: Date, week_start: i64) 
         return Some("You've let one week off this month already.");
     }
     None
-}
-
-/// Whether a week can still be let off (the same rules as `skip_refusal`).
-pub fn can_skip(d: &DisciplineIn, week: Date, today: Date, week_start: i64) -> bool {
-    skip_refusal(d, week, today, week_start).is_none()
 }
 
 /// Why a day can't be ticked or unticked, or `None` when it can: this week or last, not in the
@@ -134,28 +141,21 @@ pub fn check_refusal(started_on: Date, day: Date, today: Date, week_start: i64) 
     None
 }
 
-/// Full weeks from `from_week` to this week: weeks in which every discipline you had then (started
-/// on or before the week's last day) was kept. A week with none counts for nothing. This week only
-/// counts once it is full.
-pub fn full_weeks_since(all: &[Vec<Week>], from_week: Date, today: Date, week_start: i64) -> i64 {
+/// Full weeks, from the first week any discipline started to this one: a week is kept when every
+/// discipline you had then was kept. Feed it to `run` and `kept_since` like one discipline's weeks.
+pub fn full_weeks(all: &[&[Week]], today: Date, week_start: i64) -> Vec<Week> {
+    let Some(first) = all.iter().filter_map(|ws| ws.first().map(|w| w.start)).min() else { return Vec::new() };
     let last = week_start_of(today, week_start);
-    let mut n = 0;
-    let mut w = from_week;
+    // Each discipline's weeks run on from its first one, so a week's place is its offset from that.
+    let at = |ws: &[Week], w: Date| ws.first().and_then(|f| ws.get(usize::try_from((w - f.start).whole_weeks()).ok()?)).copied();
+    let mut out = Vec::new();
+    let mut w = first;
     while w <= last {
-        let mut any = false;
-        let mut all_kept = true;
-        for weeks in all {
-            if let Some(wk) = weeks.iter().find(|x| x.start == w) {
-                any = true;
-                all_kept &= wk.kept;
-            }
-        }
-        if any && all_kept {
-            n += 1;
-        }
+        let here: Vec<Week> = all.iter().filter_map(|ws| at(ws, w)).collect();
+        out.push(Week { start: w, done: 0, need: 0, skipped: false, kept: !here.is_empty() && here.iter().all(|x| x.kept) });
         w += Duration::days(7);
     }
-    n
+    out
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -179,27 +179,8 @@ pub fn reward_state(progress: i64, target: i64, claimed: bool) -> RewardState {
 /// The months to pay into the fund now: from `since` to this month, those not yet paid, oldest
 /// first. Months are 'YYYY-MM'.
 pub fn months_due(since: &str, today: Date, paid: &[String]) -> Vec<String> {
-    let Some(mut d) = super::dates::parse_ymd(&format!("{since}-01")) else { return Vec::new() };
-    let this = month_key_of(today);
-    let mut out = Vec::new();
-    // Bounded: a fund can't have been running for more than a hundred years.
-    for _ in 0..1200 {
-        let key = month_key_of(d);
-        if key > this {
-            break;
-        }
-        if !paid.contains(&key) {
-            out.push(key);
-        }
-        // The first of the next month.
-        d = (d + Duration::days(32)).replace_day(1).unwrap_or(d);
-    }
-    out
-}
-
-/// What the fund holds: all it was paid, less what rewards took.
-pub fn balance(paid_in: i64, spent: i64) -> i64 {
-    paid_in.saturating_sub(spent).max(0)
+    let Some(from) = parse_year_month(since) else { return Vec::new() };
+    (from..=month_index(today)).map(month_key_of_index).filter(|m| !paid.contains(m)).collect()
 }
 
 /// The longest run of kept weeks. This week, while not yet kept, is left out (it is in progress).
@@ -219,8 +200,8 @@ pub fn best_run(weeks: &[Week]) -> i64 {
 }
 
 /// Stars: one for each week kept by doing it. A let-off week keeps a run going but earns none.
-pub fn stars(weeks: &[Week], per_week: i64) -> i64 {
-    weeks.iter().filter(|w| w.done >= per_week).count() as i64
+pub fn stars(weeks: &[Week]) -> i64 {
+    weeks.iter().filter(|w| w.need > 0 && w.done >= w.need).count() as i64
 }
 
 /// Let-offs still free this month (0 or 1): one a calendar month, by the month the week starts in.
@@ -256,18 +237,27 @@ impl Watch {
     }
 }
 
-/// The clean days of an abstain discipline: every day from it starting until yesterday with no
-/// debit that breaks it. Today only counts once it is over, since a debit can still come in.
-pub fn clean_days(started_on: Date, today: Date, broken: &[Date]) -> Vec<Date> {
-    let mut out = Vec::new();
+/// A bank debit, as an abstain discipline reads it.
+pub struct Debit {
+    pub day: Date,
+    pub merchant: Option<String>,
+    pub category: String,
+}
+
+/// An abstain discipline's clean days, and whether today is clean so far. A day is clean when it is
+/// over with no debit the discipline watches for; today only counts once it is over, since a debit
+/// can still come in.
+pub fn abstain_days(watch: &Watch, started_on: Date, today: Date, debits: &[Debit]) -> (Vec<Date>, bool) {
+    let broken: Vec<Date> = debits.iter().filter(|d| watch.hits(d.merchant.as_deref(), &d.category)).map(|d| d.day).collect();
+    let mut clean = Vec::new();
     let mut d = started_on;
     while d < today {
         if !broken.contains(&d) {
-            out.push(d);
+            clean.push(d);
         }
         d += Duration::days(1);
     }
-    out
+    (clean, !broken.contains(&today))
 }
 
 #[cfg(test)]
@@ -305,6 +295,22 @@ mod tests {
     }
 
     #[test]
+    fn the_first_week_asks_only_for_the_days_left() {
+        // Started on Wednesday 9 Dec: 5 days to Sunday.
+        let daily = DisciplineIn { per_week: 7, started_on: date!(2026 - 12 - 09), checks: vec![], skips: vec![] };
+        let gym = DisciplineIn { per_week: 4, ..daily.clone() };
+        let today = date!(2026 - 12 - 16);
+        let (wd, wg) = (weeks(&daily, today, MON), weeks(&gym, today, MON));
+        assert_eq!((wd[0].need, wd[1].need), (5, 7));
+        assert_eq!((wg[0].need, wg[1].need), (4, 4));
+        // Added on the Sunday: one day is enough.
+        let late = DisciplineIn { per_week: 4, started_on: date!(2026 - 12 - 13), checks: vec![date!(2026 - 12 - 13)], skips: vec![] };
+        let w = weeks(&late, today, MON);
+        assert!(w[0].kept && w[0].need == 1);
+        assert_eq!(stars(&w), 1);
+    }
+
+    #[test]
     fn this_week_counts_once_kept() {
         let d = DisciplineIn { per_week: 1, started_on: date!(2026 - 12 - 01), checks: vec![date!(2026 - 12 - 02), date!(2026 - 12 - 08)], skips: vec![] };
         let ws = weeks(&d, date!(2026 - 12 - 09), MON);
@@ -315,13 +321,13 @@ mod tests {
     fn one_skip_a_month_for_this_week_or_last() {
         let today = date!(2026 - 12 - 09);
         let d = gym(&[], &[]);
-        assert!(can_skip(&d, date!(2026 - 12 - 07), today, MON));
-        assert!(can_skip(&d, date!(2026 - 11 - 30), today, MON));
+        assert_eq!(skip_refusal(&d, date!(2026 - 12 - 07), today, MON), None);
+        assert_eq!(skip_refusal(&d, date!(2026 - 11 - 30), today, MON), None);
         assert_eq!(skip_refusal(&d, date!(2026 - 11 - 23), today, MON), Some("Only this week or last week can be let off."));
         assert_eq!(skip_refusal(&d, date!(2026 - 12 - 08), today, MON), Some("That isn't the first day of a week."));
         // A week starting in November used November's skip; December's is still free.
         let d = gym(&[], &[date!(2026 - 11 - 30)]);
-        assert!(can_skip(&d, date!(2026 - 12 - 07), today, MON));
+        assert_eq!(skip_refusal(&d, date!(2026 - 12 - 07), today, MON), None);
         let d = gym(&[], &[date!(2026 - 12 - 07)]);
         assert_eq!(skip_refusal(&d, date!(2026 - 12 - 07), today, MON), Some("That week is already let off."));
         // A kept week needs no skip.
@@ -346,11 +352,14 @@ mod tests {
         let a = DisciplineIn { per_week: 1, started_on: date!(2026 - 11 - 23), checks: vec![date!(2026 - 11 - 24), date!(2026 - 12 - 01), date!(2026 - 12 - 08)], skips: vec![] };
         // Added the week of 30 Nov and missed that week; kept this one.
         let b = DisciplineIn { per_week: 1, started_on: date!(2026 - 11 - 30), checks: vec![date!(2026 - 12 - 07)], skips: vec![] };
-        let all = vec![weeks(&a, today, MON), weeks(&b, today, MON)];
+        let (wa, wb) = (weeks(&a, today, MON), weeks(&b, today, MON));
+        let full = full_weeks(&[&wa, &wb], today, MON);
         // 23 Nov: only a, kept. 30 Nov: b missed. 7 Dec: both kept.
-        assert_eq!(full_weeks_since(&all, date!(2026 - 11 - 23), today, MON), 2);
-        assert_eq!(full_weeks_since(&all, date!(2026 - 11 - 30), today, MON), 1);
-        assert_eq!(full_weeks_since(&[], date!(2026 - 11 - 30), today, MON), 0);
+        assert_eq!(full.iter().map(|w| w.kept).collect::<Vec<_>>(), vec![true, false, true]);
+        assert_eq!(kept_since(&full, date!(2026 - 11 - 23)), 2);
+        assert_eq!(kept_since(&full, date!(2026 - 11 - 30)), 1);
+        assert_eq!(run(&full), 1);
+        assert!(full_weeks(&[], today, MON).is_empty());
     }
 
     #[test]
@@ -367,17 +376,16 @@ mod tests {
         assert_eq!(months_due("2026-10", today, &["2026-10".into(), "2026-11".into()]), vec!["2026-12"]);
         assert!(months_due("2027-01", today, &[]).is_empty());
         assert!(months_due("nonsense", today, &[]).is_empty());
-        assert_eq!(balance(300_000, 120_000), 180_000);
-        assert_eq!(balance(100, 500), 0);
+        assert_eq!(months_due("2025-11", date!(2026 - 02 - 01), &[]), vec!["2025-11", "2025-12", "2026-01", "2026-02"]);
     }
 
     #[test]
     fn the_best_run_and_stars() {
-        let k = |kept: bool, done: i64, skipped: bool| Week { start: date!(2026 - 11 - 02), done, skipped, kept };
+        let k = |kept: bool, done: i64, skipped: bool| Week { start: date!(2026 - 11 - 02), done, need: 3, skipped, kept };
         let ws = vec![k(true, 3, false), k(true, 0, true), k(false, 1, false), k(true, 3, false), k(false, 0, false)];
         // The last week is in progress: the run of one before it stands.
         assert_eq!(best_run(&ws), 2);
-        assert_eq!(stars(&ws, 3), 2, "a let-off week earns no star");
+        assert_eq!(stars(&ws), 2, "a let-off week earns no star");
         assert_eq!(best_run(&[]), 0);
     }
 
@@ -401,7 +409,12 @@ mod tests {
         assert!(Watch::parse(" , ", Some(" ")).is_empty());
 
         let today = date!(2026 - 12 - 09);
-        let days = clean_days(date!(2026 - 12 - 05), today, &[date!(2026 - 12 - 06)]);
+        let debit = |day, merchant: &str| Debit { day, merchant: Some(merchant.into()), category: "food".into() };
+        let debits = [debit(date!(2026 - 12 - 06), "Swiggy"), debit(date!(2026 - 12 - 07), "Blue Tokai")];
+        let (days, today_clean) = abstain_days(&w, date!(2026 - 12 - 05), today, &debits);
         assert_eq!(days, vec![date!(2026 - 12 - 05), date!(2026 - 12 - 07), date!(2026 - 12 - 08)], "today isn't over yet");
+        assert!(today_clean);
+        let (_, today_clean) = abstain_days(&w, date!(2026 - 12 - 05), today, &[debit(today, "zomato")]);
+        assert!(!today_clean);
     }
 }

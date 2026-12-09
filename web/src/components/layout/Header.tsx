@@ -22,7 +22,7 @@ import { getCouple, keys as joyKeys } from "@/joy/api";
 import { useSummary } from "@/hooks/usePlanner";
 import { isBlankSummary } from "@/utils/setup";
 import { useCheckinStatus } from "@/services/checkin";
-import { disciplineApi, disciplineKey } from "@/services/discipline";
+import { useDisciplineBadge } from "@/services/discipline";
 import { useHeroPhoto } from "@/components/feature/today/useHeroPhoto";
 import { useJarHead, type JarHead } from "@/components/layout/jarHead";
 
@@ -288,11 +288,7 @@ function Sidebar({ current, inSettings }: { current: Tab | undefined; inSettings
   const { pathname } = useLocation();
   const { data: checkin } = useCheckinStatus();
   const reviewBadge = checkin?.status === "overdue" ? 1 : 0;
-  // Rewards waiting: unlocked ones to claim, and partner rewards you owe.
-  const { data: discipline } = useQuery({ queryKey: disciplineKey, queryFn: disciplineApi.overview, staleTime: 5 * 60_000, retry: false });
-  const rewardsBadge =
-    (Array.isArray(discipline?.rewards) ? discipline.rewards.filter((r) => r.state === "earned").length : 0) +
-    (Array.isArray(discipline?.owed_by_me) ? discipline.owed_by_me.length : 0);
+  const { data: rewardsBadge = 0 } = useDisciplineBadge();
   const jar = useJarHead();
   const us = current?.to === "/joy";
   return (

@@ -117,7 +117,6 @@ async fn someone_else_cannot_see_or_touch_your_disciplines() {
     let today = joy::handlers::common::today_local().to_string();
     for (path, body) in [
         ("/check", json!({"discipline_id": gym, "day": today, "done": true})),
-        ("/update", json!({"discipline_id": gym, "name": "Mine now"})),
         ("/remove", json!({"discipline_id": gym})),
         ("/rewards/claim", json!({"reward_id": r})),
         ("/rewards/remove", json!({"reward_id": r})),
@@ -265,4 +264,97 @@ async fn a_partner_reward_is_owed_by_the_partner_and_either_marks_it_done() {
     assert!(overview(&app, &b).await["owed_by_me"].as_array().unwrap().is_empty());
     assert!(reward(&overview(&app, &a).await, &massage)["done_on"].is_string());
     assert_eq!(app.post(&format!("{BASE}/rewards/unclaim"), &a, json!({"reward_id": massage})).await.status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn reading_the_fund_never_writes_and_past_months_keep_their_amount() {
+    use joy::planner::{dates::month_key_of_index, month_index};
+    let app = TestApp::new().await;
+    let me = app.user("disc-fund").await;
+    let this = month_index(joy::handlers::common::today_local());
+    ok(&app, &me, "/fund", json!({"monthly_paise": 100_000})).await;
+    let months = |data: &Value| data["discipline_fund_months"].as_array().unwrap().len();
+    // Set up two months ago: those two count at once, but reading writes nothing down.
+    app.exec(&format!("UPDATE discipline_fund SET since = '{}'", month_key_of_index(this - 2))).await;
+    for _ in 0..2 {
+        assert_eq!(overview(&app, &me).await["fund"]["paid_in_paise"], 300_000);
+    }
+    assert_eq!(app.get("/api/plan/surplus", &me).await.status, StatusCode::OK);
+    assert_eq!(months(&app.get("/api/export", &me).await.json["data"]), 1);
+
+    // A new amount applies from this month on; the two before keep ₹1,000.
+    ok(&app, &me, "/fund", json!({"monthly_paise": 250_000})).await;
+    assert_eq!(overview(&app, &me).await["fund"]["paid_in_paise"], 450_000);
+    let data = &app.get("/api/export", &me).await.json["data"];
+    assert_eq!(months(data), 3);
+    let mut paid: Vec<(String, i64)> = data["discipline_fund_months"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| (m["month"].as_str().unwrap().to_string(), m["paid_in_paise"].as_i64().unwrap()))
+        .collect();
+    paid.sort();
+    assert_eq!(paid.iter().map(|p| p.1).collect::<Vec<_>>(), vec![100_000, 100_000, 250_000]);
+}
+
+#[tokio::test]
+async fn a_note_can_be_cleared_and_removed_rewards_free_their_place() {
+    let app = TestApp::new().await;
+    let me = app.user("disc-note").await;
+    let today = joy::handlers::common::today_local().to_string();
+    let gym = ok(&app, &me, "/create", json!({"name": "Gym", "per_week": 1})).await["id"].as_str().unwrap().to_string();
+    ok(&app, &me, "/check", json!({"discipline_id": gym, "day": today, "done": true, "note": "Upper body"})).await;
+    ok(&app, &me, "/check", json!({"discipline_id": gym, "day": today, "done": true, "note": ""})).await;
+    assert_eq!(overview(&app, &me).await["disciplines"][0]["today_note"], "");
+
+    // A hundred old rewards, removed or claimed, don't stop a new one.
+    let r = ok(&app, &me, "/rewards/create", json!({"name": "Shoes", "weeks_target": 1})).await["id"].as_str().unwrap().to_string();
+    app.exec(&format!(
+        "INSERT INTO discipline_rewards (reward_id, user_id, discipline_id, kind, name, weeks_target, cost_paise, set_on, archived)
+         WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 100)
+         SELECT 'old-' || i, user_id, discipline_id, kind, name, weeks_target, cost_paise, set_on, 1 FROM n, discipline_rewards WHERE reward_id = '{r}'"
+    ))
+    .await;
+    ok(&app, &me, "/rewards/create", json!({"name": "Socks", "weeks_target": 1})).await;
+}
+
+#[tokio::test]
+async fn starting_mid_week_asks_only_for_the_days_left() {
+    let app = TestApp::new().await;
+    let me = app.user("disc-midweek").await;
+    let today = joy::handlers::common::today_local();
+    // Weeks start on Monday unless changed.
+    let left = 7 - i64::from(today.weekday().number_days_from_monday());
+    ok(&app, &me, "/create", json!({"name": "Read", "per_week": 7})).await;
+    ok(&app, &me, "/create", json!({"name": "Gym", "per_week": 3})).await;
+    let o = overview(&app, &me).await;
+    assert_eq!(o["disciplines"][0]["this_week"]["need"], left);
+    assert_eq!(o["disciplines"][1]["this_week"]["need"], left.min(3));
+}
+
+#[tokio::test]
+async fn stopping_a_missed_discipline_does_not_make_past_weeks_full() {
+    let app = TestApp::new().await;
+    let me = app.user("disc-stop").await;
+    let today = joy::handlers::common::today_local();
+    let monday = today - Duration::days(i64::from(today.weekday().number_days_from_monday()));
+    let (w1, w2) = (monday - Duration::days(14), monday - Duration::days(7));
+    let gym = ok(&app, &me, "/create", json!({"name": "Gym", "per_week": 1})).await["id"].as_str().unwrap().to_string();
+    let read = ok(&app, &me, "/create", json!({"name": "Read", "per_week": 1})).await["id"].as_str().unwrap().to_string();
+    let wild = ok(&app, &me, "/rewards/create", json!({"name": "Pick a slip", "kind": "wildcard", "weeks_target": 2})).await["id"].as_str().unwrap().to_string();
+    // Both started two weeks back; Read was kept both weeks, Gym neither.
+    app.exec(&format!("UPDATE disciplines SET started_on = '{w1}' WHERE discipline_id IN ('{gym}', '{read}')")).await;
+    app.exec(&format!("UPDATE discipline_rewards SET set_on = '{w1}' WHERE reward_id = '{wild}'")).await;
+    app.exec(&format!(
+        "INSERT INTO discipline_checks (discipline_id, user_id, day, note)
+         SELECT '{read}', user_id, d, '' FROM disciplines, (SELECT '{w1}' AS d UNION SELECT '{w2}') WHERE discipline_id = '{read}'"
+    ))
+    .await;
+    assert_eq!(reward(&overview(&app, &me).await, &wild)["progress"], 0);
+
+    ok(&app, &me, "/remove", json!({"discipline_id": gym})).await;
+    let o = overview(&app, &me).await;
+    assert_eq!(o["disciplines"][0]["best_run"], 2, "Read kept both weeks");
+    assert_eq!((reward(&o, &wild)["progress"].as_i64(), o["full_run"].as_i64()), (Some(0), Some(0)), "{o}");
+    assert_eq!(app.post(&format!("{BASE}/rewards/claim"), &me, json!({"reward_id": wild})).await.status, StatusCode::BAD_REQUEST);
 }

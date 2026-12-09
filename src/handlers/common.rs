@@ -97,6 +97,15 @@ pub fn now_local_hm() -> String {
     format!("{:02}:{:02}", t.hour(), t.minute())
 }
 
+/// The day a user's week starts on (0 = Sunday), Monday unless they changed it.
+pub async fn week_start_setting(db: &sqlx::SqlitePool, user_id: &str) -> Result<i64, AppError> {
+    let ws: Option<i64> = sqlx::query_scalar("SELECT week_start FROM user_settings WHERE user_id = ?")
+        .bind(user_id)
+        .fetch_optional(db)
+        .await?;
+    Ok(ws.unwrap_or(1))
+}
+
 pub fn today_local() -> time::Date {
     now_local().date()
 }

@@ -17,7 +17,6 @@ pub fn routes(state: AppState) -> Router {
         .route("/cap", post(rewards::set_cap))
         .route("/discipline", get(discipline::overview))
         .route("/discipline/create", post(discipline::create))
-        .route("/discipline/update", post(discipline::update))
         .route("/discipline/remove", post(discipline::remove))
         .route("/discipline/check", post(discipline::check))
         .route("/discipline/skip", post(discipline::skip))
