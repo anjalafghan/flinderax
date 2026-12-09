@@ -31,3 +31,8 @@ pub async fn db() -> SqlitePool {
         .await
         .unwrap()
 }
+
+/// The usual test state (`AppState::for_tests`) over `db`.
+pub fn state(db: SqlitePool) -> crate::state::AppState {
+    crate::state::AppState::for_tests(db)
+}

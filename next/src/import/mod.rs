@@ -23,7 +23,7 @@ use sqlx::{
 };
 
 use archive::{Val, quote_ident, typed_select};
-use tables::{Conv, Fate, KEPT, TableMap};
+use tables::{Conv, Fate, KEPT, REPLACED, TableMap};
 
 /// What an import did: per kept table, the old and new row counts; per archived table, its rows.
 #[derive(Debug, Default)]
@@ -176,6 +176,9 @@ async fn open_target(to: &Path) -> anyhow::Result<SqlitePool> {
     let checked = async {
         let mut held = Vec::new();
         for t in sqlx::query_scalar::<_, String>(USER_TABLES).fetch_all(&pool).await? {
+            if REPLACED.contains(&t.as_str()) {
+                continue;
+            }
             let n: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT COUNT(*) FROM {}", quote_ident(&t)))).fetch_one(&pool).await?;
             if n > 0 {
                 held.push(format!("{t} {n}"));
@@ -227,6 +230,9 @@ async fn copy_tables(conn: &mut SqliteConnection, old: &mut SqliteConnection, ol
         sqlx::query(sqlx::AssertSqlSafe(format!("DROP TRIGGER {}", quote_ident(name)))).execute(&mut *conn).await?;
     }
     for m in KEPT {
+        if REPLACED.contains(&m.new) {
+            sqlx::query(sqlx::AssertSqlSafe(format!("DELETE FROM {}", quote_ident(m.new)))).execute(&mut *conn).await?;
+        }
         let (old_n, new_n) = copy_table(conn, old, m, &old_cols[m.old]).await?;
         if old_n != new_n {
             bail!("{}: {old_n} old rows but {new_n} new ones", m.new);

@@ -16,7 +16,7 @@ path = "src/main.rs"
 [dependencies]
 anyhow = "1"
 argon2 = "0.5.3"
-axum = "0.8.8"
+axum = { version = "0.8.8", features = ["multipart"] }
 base64 = "0.22.1"
 dotenvy = "0.15.7"
 nanoid = "0.5.0"
@@ -32,12 +32,18 @@ sqlx = { version = "0.9.1", default-features = false, features = [
   "macros",
 ] }
 time = { version = "0.3.36", features = ["formatting", "parsing", "macros"] }
-tokio = { version = "1.49.0", features = ["rt-multi-thread", "macros", "net", "signal", "sync"] }
+tokio = { version = "1.49.0", features = ["rt-multi-thread", "macros", "net", "signal", "sync", "fs", "time"] }
 tower-http = { version = "0.7.1", features = ["trace", "fs", "catch-panic", "timeout", "compression-gzip", "compression-br"] }
 tracing = "0.1.44"
+# The Date Jar (ported): photo resizing, the weather lookup, types shared with the web.
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
+ts-rs = { version = "12", features = ["no-serde-warnings"] }
 tracing-subscriber = { version = "0.3.22", features = ["env-filter"] }
 
 [dev-dependencies]
+# The draw's property tests (ported with the Jar).
+proptest = "1"
 # Tests copy one migrated template database instead of migrating per test (tests/api/common.rs).
 sqlx = { version = "0.9.1", default-features = false, features = ["sqlite-deserialize"] }
 tower = { version = "0.5", features = ["util"] }

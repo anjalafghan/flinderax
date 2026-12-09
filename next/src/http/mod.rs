@@ -4,6 +4,7 @@ pub mod auth;
 pub mod error;
 pub mod headers;
 pub mod idempotency;
+pub mod jar;
 pub mod ratelimit;
 
 use std::path::Path;
@@ -65,10 +66,9 @@ pub fn build_router(state: AppState) -> Router {
     build_router_with(state, Router::new())
 }
 
-/// The API routes. Signed-in groups go through `auth::protected`:
-/// `.merge(Router::new().nest("/api/dates", auth::protected(state, jar::routes(state))))`.
+/// The API routes. Signed-in groups go through `auth::protected` (see `jar::routes`).
 fn api(state: &AppState) -> Router {
-    Router::new().merge(auth::routes(state))
+    Router::new().merge(auth::routes(state)).merge(jar::routes(state))
 }
 
 /// `build_router` with `extra` routes beside the API (tests mount probe routes this way), under the

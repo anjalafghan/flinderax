@@ -114,7 +114,7 @@ async fn the_jar_keeps_its_old_columns_verbatim() {
     assert_eq!((ty.as_str(), d.as_deref()), ("INTEGER", Some("unixepoch()")));
     // Dates paid from the removed savings jar are gone.
     assert!(!columns(&db, "joy_history").await.iter().any(|(c, _, _)| c == "from_savings"));
-    for kept in ["joy_seed_activities", "joy_regular_visits", "joy_history_photos", "joy_history_txns", "joy_other_spending", "joy_peeks", "joy_settings"] {
+    for kept in ["joy_seed_activities", "joy_checkins", "joy_regular_visits", "joy_history_photos", "joy_history_txns", "joy_other_spending", "joy_peeks", "joy_settings"] {
         assert!(has_table(&db, kept).await, "{kept} is kept");
     }
 }
@@ -123,7 +123,7 @@ async fn the_jar_keeps_its_old_columns_verbatim() {
 async fn removed_tables_do_not_exist() {
     let db = db().await;
     assert!(has_table(&db, "users").await, "the baseline has run");
-    for gone in ["joy_savings", "joy_wants", "joy_vetoes", "joy_checkins", "goal_items", "goal_milestones", "app_meta"] {
+    for gone in ["joy_savings", "joy_wants", "joy_vetoes", "goal_items", "goal_milestones", "app_meta"] {
         assert!(!has_table(&db, gone).await, "{gone} should not exist");
     }
 }

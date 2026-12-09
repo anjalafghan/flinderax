@@ -348,3 +348,19 @@ async fn integrity_is_checked_and_reported() {
     let line = printed.lines().find(|l| l.trim_start().starts_with("transactions ")).unwrap();
     assert_eq!(line.split_whitespace().collect::<Vec<_>>(), ["transactions", "3", "3"]);
 }
+
+#[tokio::test]
+async fn a_seeded_target_ends_with_exactly_the_old_starter_slips() {
+    let dir = scratch();
+    let old = old_db(&dir).await;
+    let new = dir.join("new.db");
+    // A freshly migrated target already holds the starter slips (migration 20270101000001).
+    let seeded = joy_next::db::connect_and_migrate(&format!("sqlite://{}?mode=rwc", new.display())).await.unwrap();
+    assert!(count(&seeded, "joy_seed_activities").await > 2, "the migration seeds the starter slips");
+    seeded.close().await;
+
+    import::run(&old, &new, &dir.join("backups")).await.unwrap();
+    let (old, new) = (open(&old).await, open(&new).await);
+    // The old database is authoritative: its rows, and only its rows.
+    assert_eq!(dump(&new, "joy_seed_activities").await, dump(&old, "joy_seed_activities").await);
+}

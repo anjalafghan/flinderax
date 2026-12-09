@@ -287,6 +287,8 @@ pub const KEPT: &[TableMap] = &[
     copy_all("joy_history_txns", &[c("history_id"), c("txn_id"), c("linked_at")]),
     copy_all("joy_memories", &[c("history_id"), c("who"), c("line"), c("at")]),
     copy_all("joy_month_budget", &[c("couple_id"), c("month"), c("base"), c("carry")]),
+    // "Meet in the middle" answers (migration 20270101000002 puts the table back).
+    copy_all("joy_checkins", &[c("couple_id"), c("who"), c("day"), c("energy"), c("budget"), c("max_duration"), c("reach"), c("vibe"), c("at")]),
     copy_all("joy_other_spending", &[c("id"), c("couple_id"), c("amount"), c("note"), c("spent_on")]),
     copy_all("joy_peeks", &[c("id"), c("couple_id"), c("activity_id"), c("who"), c("reason"), c("at")]),
     copy_all("joy_draws", &[c("id"), c("couple_id"), c("activity_id"), c("who"), c("probability"), c("pool_size"), c("at")]),
@@ -295,6 +297,11 @@ pub const KEPT: &[TableMap] = &[
     copy_all("joy_settlements", &[c("id"), c("couple_id"), c("payer"), c("amount_paise"), c("on_day"), c("note"), c("created_at")]),
     copy_all("joy_tasks", &[c("id"), c("history_id"), c("who"), c("task"), c("due"), c("done_at")]),
 ];
+
+/// Tables the migrations fill with starter data (the Jar's starter slips). The old database is
+/// authoritative: the import deletes the target's rows and copies the old ones, and a target that
+/// holds only these rows still counts as empty.
+pub const REPLACED: &[&str] = &["joy_seed_activities"];
 
 /// Removed features: their rows go to `removed-<day>.json` and nowhere else.
 pub const REMOVED: &[&str] = &[
@@ -320,7 +327,6 @@ pub const REMOVED: &[&str] = &[
     "gifts",
     "gift_seasons",
     "checkins",
-    "joy_checkins",
 ];
 pub const REMOVED_PREFIXES: &[&str] = &["discipline"];
 

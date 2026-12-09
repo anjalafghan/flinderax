@@ -18,6 +18,24 @@ use tower::ServiceExt;
 
 static TEMPLATE: OnceCell<Vec<u8>> = OnceCell::const_new();
 
+/// Numbers every sign-up in the binary, so names and client addresses never repeat across modules
+/// (the ported Jar tests sign up from `10.88.x.y` addresses built from it).
+pub static COUNTER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(1);
+
+static ENV: std::sync::Once = std::sync::Once::new();
+
+/// Process-wide settings the Jar reads per request, set once before any request reads them: the
+/// photo folder (`JOY_PHOTOS_DIR`) is a temp dir of this test process.
+pub fn init_env() {
+    ENV.call_once(|| {
+        let photos = std::env::temp_dir().join(format!("joy-next-api-tests-{}", std::process::id()));
+        // Safety: set once, before any request reads it; no test writes it again.
+        unsafe {
+            std::env::set_var("JOY_PHOTOS_DIR", photos);
+        }
+    });
+}
+
 /// A fresh, fully migrated in-memory database of its own. The migrations run once per binary into
 /// a template; every connection starts as a copy of it (SQLite serialize/deserialize), far cheaper
 /// than migrating per test, and a pool that reconnects never comes back empty.

@@ -1,5 +1,5 @@
-//! Settings from the environment, under the old app's names. Later stages add the link key, photo
-//! folder and the Jar's settings here.
+//! Settings from the environment, under the old app's names. The Jar reads its photo folder
+//! (`JOY_PHOTOS_DIR`) and `PUBLIC_URL` itself, per request, as the old app did.
 
 use std::path::PathBuf;
 
@@ -17,6 +17,10 @@ pub struct Config {
     pub paseto_key: [u8; 32],
     /// `SIGNUP_CODE`: the code a new account needs. Unset or blank closes sign-ups.
     pub signup_code: String,
+    /// The key signed links (photos, calendar invites) are signed with: `DATES_URL_KEY`, else
+    /// SHA-256 of the `PASETO_KEY` text, exactly as the old app derives it (see
+    /// `jar::api::key_from`), so links it sent keep opening.
+    pub url_key: Vec<u8>,
 }
 
 /// `PASETO_KEY` as the old app decodes it: standard base64, 32 bytes.
@@ -45,8 +49,12 @@ impl Config {
             None => 3000,
         };
         let utc_offset_minutes = utc_offset_minutes(&get);
-        let paseto_key = parse_paseto_key(&get("PASETO_KEY").ok_or_else(|| anyhow::anyhow!("PASETO_KEY missing"))?)?;
+        let paseto_text = get("PASETO_KEY").ok_or_else(|| anyhow::anyhow!("PASETO_KEY missing"))?;
+        let paseto_key = parse_paseto_key(&paseto_text)?;
+        // PASETO_KEY is set (checked above), so the derivation always yields a key.
+        let url_key = crate::jar::api::key_from(get("DATES_URL_KEY"), Some(paseto_text)).unwrap_or_default();
         Ok(Config {
+            url_key,
             paseto_key,
             signup_code: get("SIGNUP_CODE").unwrap_or_default(),
             database_url,
@@ -77,6 +85,15 @@ mod tests {
         assert_eq!((c.port, c.utc_offset_minutes, c.signup_code.as_str()), (3300, 60, "x"));
         let c = Config::from_lookup(lookup(&[("DATABASE_URL", "d"), ("PASETO_KEY", KEY), ("JOY_UTC_OFFSET_MINUTES", "0"), ("FLINDERAX_UTC_OFFSET_MINUTES", "60")])).unwrap();
         assert_eq!(c.utc_offset_minutes, 0, "the new name wins");
+    }
+
+    #[test]
+    fn the_link_key_is_dates_url_key_else_derived_from_the_login_key_text() {
+        use sha2::{Digest, Sha256};
+        let c = Config::from_lookup(lookup(&[("DATABASE_URL", "d"), ("PASETO_KEY", KEY)])).unwrap();
+        assert_eq!(c.url_key, Sha256::digest(KEY.as_bytes()).to_vec(), "the old derivation: sha256 of the key's text");
+        let c = Config::from_lookup(lookup(&[("DATABASE_URL", "d"), ("PASETO_KEY", KEY), ("DATES_URL_KEY", "links")])).unwrap();
+        assert_eq!(c.url_key, b"links");
     }
 
     #[test]

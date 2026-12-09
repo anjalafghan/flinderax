@@ -4,8 +4,11 @@ pub mod config;
 pub mod db;
 pub mod http;
 pub mod import;
+pub mod jar;
+pub mod rules;
 pub mod state;
 pub mod time;
+pub mod validate;
 
 #[cfg(test)]
 pub(crate) mod test_support;

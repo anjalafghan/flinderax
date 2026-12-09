@@ -1,4 +1,4 @@
-//! What every handler can reach. Later stages add the link key.
+//! What every handler can reach.
 
 use std::{path::PathBuf, sync::Arc};
 
@@ -24,7 +24,13 @@ pub struct AppState {
     pub signup_code: String,
     /// Sign-in and sign-up attempts per window, for this process.
     pub limiter: Arc<RateLimiter>,
+    /// Signs links that can't carry a login (photos, calendar invites): `Config::url_key`.
+    pub url_key: Arc<[u8]>,
 }
+
+/// The link key `AppState::for_tests` uses. Also the `DATES_URL_KEY` the old crate signed
+/// `tests/fixtures/old_photo_link.txt` with, so that link verifies here.
+pub const TEST_URL_KEY: &[u8] = b"joy-next-test-link-key";
 
 /// The session key `AppState::for_tests` uses: bytes 0x20..=0x3f (not the old-token fixture's key).
 pub const TEST_PASETO_KEY: [u8; 32] = {
@@ -46,11 +52,12 @@ impl AppState {
             paseto_key: key_from_bytes(config.paseto_key),
             signup_code: config.signup_code.clone(),
             limiter: Arc::default(),
+            url_key: config.url_key.clone().into(),
         }
     }
 
-    /// A state over `db` with fixed settings: IST, no web app on disk, `TEST_PASETO_KEY`, and the
-    /// sign-up code `test-signup-code`.
+    /// A state over `db` with fixed settings: IST, no web app on disk, `TEST_PASETO_KEY`,
+    /// `TEST_URL_KEY`, and the sign-up code `test-signup-code`.
     pub fn for_tests(db: SqlitePool) -> Self {
         AppState {
             db,
@@ -59,6 +66,7 @@ impl AppState {
             paseto_key: key_from_bytes(TEST_PASETO_KEY),
             signup_code: "test-signup-code".into(),
             limiter: Arc::default(),
+            url_key: TEST_URL_KEY.into(),
         }
     }
 }
