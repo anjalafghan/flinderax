@@ -1,0 +1,140 @@
+//! `GET /api/export`: everything that's yours, as one JSON file to keep or move elsewhere (the old
+//! app's export, cut to the tables the rebuilt schema has). Dates data is included only for your
+//! couple, a surprise still sealed for you stays out, and your partner's own money never comes along.
+//! `tests/api/lifecycle.rs` fails when a table is neither read here nor on its deny list.
+
+use axum::{
+    Extension, Router,
+    extract::State,
+    http::header,
+    response::{IntoResponse, Response},
+    routing::get,
+};
+use serde_json::{Map, Value, json};
+use sqlx::{Column, Row, TypeInfo};
+
+use crate::{
+    http::{auth::protected, error::AppError},
+    jar::couple::couple_of,
+    state::AppState,
+    time::today_local,
+};
+
+/// Columns that are secrets or links that grant access. They never leave in an export, whatever
+/// table they sit in (envelope share tokens, hashes of keys, tokens and codes, password hashes).
+const SECRET_COLUMNS: &[&str] = &["share_token", "token", "token_hash", "key_hash", "code_hash", "user_password"];
+
+/// Rows of `sql` (bound to `id`) as JSON objects, whatever the columns.
+async fn rows(db: &sqlx::SqlitePool, sql: &str, id: &str) -> Result<Vec<Value>, AppError> {
+    // Only ever called with the constant queries below (and `who`, a slot number 0 or 1).
+    let out = sqlx::query(sqlx::AssertSqlSafe(sql)).bind(id).fetch_all(db).await?;
+    Ok(out
+        .iter()
+        .map(|r| {
+            let mut m = Map::new();
+            for (i, c) in r.columns().iter().enumerate() {
+                if SECRET_COLUMNS.contains(&c.name()) {
+                    continue;
+                }
+                let v = match c.type_info().name() {
+                    "INTEGER" | "BOOLEAN" => r.try_get::<Option<i64>, _>(i).ok().flatten().map(Value::from),
+                    "REAL" => r.try_get::<Option<f64>, _>(i).ok().flatten().map(Value::from),
+                    _ => r
+                        .try_get::<Option<String>, _>(i)
+                        .ok()
+                        .flatten()
+                        .map(Value::from)
+                        .or_else(|| r.try_get::<Option<i64>, _>(i).ok().flatten().map(Value::from))
+                        .or_else(|| r.try_get::<Option<f64>, _>(i).ok().flatten().map(Value::from)),
+                };
+                m.insert(c.name().to_string(), v.unwrap_or(Value::Null));
+            }
+            Value::Object(m)
+        })
+        .collect())
+}
+
+/// One person's own tables, parents before children: the export key and the query that reads it.
+pub(crate) const USER_TABLES: &[(&str, &str)] = &[
+    ("accounts", "SELECT * FROM accounts WHERE user_id = ?"),
+    ("balance_snapshots", "SELECT * FROM balance_snapshots WHERE user_id = ?"),
+    ("balance_history", "SELECT h.* FROM balance_history h JOIN accounts a ON a.account_id = h.account_id WHERE a.user_id = ?"),
+    ("cards", "SELECT * FROM cards WHERE user_id = ?"),
+    ("statement_imports", "SELECT * FROM statement_imports WHERE user_id = ?"),
+    ("statement_profiles", "SELECT * FROM statement_profiles WHERE user_id = ?"),
+    // Everything, the original alert text (`raw_text`) included.
+    ("transactions", "SELECT * FROM transactions WHERE user_id = ?"),
+    ("merchant_rules", "SELECT * FROM merchant_rules WHERE user_id = ?"),
+    ("unrecognized_alerts", "SELECT * FROM unrecognized_alerts WHERE user_id = ?"),
+    // An access history is portable. API tokens themselves are deliberately denied: exporting
+    // credentials would keep a remote connector authorized.
+    ("audit_log", "SELECT * FROM audit_log WHERE user_id = ?"),
+];
+
+/// The couple's Jar tables, as seen by the partner in slot `who`: what is sealed for them is left
+/// out, and so is every row that points at it. Each query takes the couple id.
+fn dates_tables(who: usize) -> Vec<(&'static str, String)> {
+    // Dates still sealed for you, and the slips they carry.
+    let sealed = format!("SELECT id FROM joy_history WHERE surprise = 1 AND revealed = 0 AND COALESCE(drawn_by, -1) <> {who}");
+    let sealed_slips = format!("SELECT activity_id FROM joy_history WHERE surprise = 1 AND revealed = 0 AND COALESCE(drawn_by, -1) <> {who}");
+    // Which payments paid for which date: only your own (your partner's bank data is theirs).
+    let me = if who == 0 { "c.user_0" } else { "c.user_1" };
+    vec![
+        ("slips", format!("SELECT * FROM joy_activities WHERE couple_id = ? AND id NOT IN ({sealed_slips})")),
+        ("dates", format!("SELECT * FROM joy_history WHERE couple_id = ? AND id NOT IN ({sealed})")),
+        ("memories", format!("SELECT m.* FROM joy_memories m JOIN joy_history h ON h.id = m.history_id WHERE h.couple_id = ? AND m.history_id NOT IN ({sealed})")),
+        ("tasks", format!("SELECT t.* FROM joy_tasks t JOIN joy_history h ON h.id = t.history_id WHERE h.couple_id = ? AND t.history_id NOT IN ({sealed})")),
+        ("date_photos", format!("SELECT p.* FROM joy_history_photos p JOIN joy_history h ON h.id = p.history_id WHERE h.couple_id = ? AND p.history_id NOT IN ({sealed})")),
+        (
+            "date_payments",
+            format!(
+                "SELECT l.* FROM joy_history_txns l JOIN joy_history h ON h.id = l.history_id JOIN couples c ON c.couple_id = h.couple_id
+                   JOIN transactions t ON t.txn_id = l.txn_id AND t.user_id = {me}
+                  WHERE h.couple_id = ? AND l.history_id NOT IN ({sealed})"
+            ),
+        ),
+        ("checkins", "SELECT * FROM joy_checkins WHERE couple_id = ?".into()),
+        ("month_budget", "SELECT * FROM joy_month_budget WHERE couple_id = ?".into()),
+        ("settings", "SELECT * FROM joy_settings WHERE couple_id = ?".into()),
+        // The old export sent pairs, put-backs and draws of every slip; a sealed one's are left out
+        // here too, so not even its id reaches the partner it is for.
+        (
+            "pairs",
+            format!("SELECT p.* FROM joy_pairs p JOIN joy_activities a ON a.id = p.a_id WHERE a.couple_id = ? AND p.a_id NOT IN ({sealed_slips}) AND p.b_id NOT IN ({sealed_slips})"),
+        ),
+        ("other_spending", "SELECT * FROM joy_other_spending WHERE couple_id = ?".into()),
+        ("regulars", "SELECT * FROM joy_regulars WHERE couple_id = ?".into()),
+        ("nights", "SELECT v.* FROM joy_regular_visits v JOIN joy_regulars r ON r.id = v.regular_id WHERE r.couple_id = ?".into()),
+        ("peeks", format!("SELECT * FROM joy_peeks WHERE couple_id = ? AND activity_id NOT IN ({sealed_slips})")),
+        ("draws", format!("SELECT * FROM joy_draws WHERE couple_id = ? AND activity_id NOT IN ({sealed_slips})")),
+        ("settlements", "SELECT * FROM joy_settlements WHERE couple_id = ?".into()),
+    ]
+}
+
+pub async fn export(State(state): State<AppState>, Extension((user_id, _)): Extension<(String, String)>) -> Result<Response, AppError> {
+    let db = &state.db;
+    let mut out = Map::new();
+    for (name, sql) in USER_TABLES {
+        out.insert((*name).into(), Value::Array(rows(db, sql, &user_id).await?));
+    }
+    if let Some((couple, who)) = couple_of(db, &user_id).await? {
+        let mut d = Map::new();
+        for (name, sql) in dates_tables(who) {
+            d.insert(name.into(), Value::Array(rows(db, &sql, &couple).await?));
+        }
+        out.insert("dates".into(), Value::Object(d));
+    }
+    let today = today_local(state.utc_offset_minutes);
+    let body = json!({ "exported_on": today.to_string(), "data": out });
+    let name = format!("attachment; filename=\"joy-{today}.json\"");
+    Ok((
+        [(header::CONTENT_TYPE, "application/json".to_string()), (header::CONTENT_DISPOSITION, name), (header::CACHE_CONTROL, "no-store".to_string())],
+        body.to_string(),
+    )
+        .into_response())
+}
+
+/// `GET /api/export`, signed in.
+pub fn routes(state: &AppState) -> Router {
+    protected(state, Router::new().route("/api/export", get(export)).with_state(state.clone()))
+}

@@ -8,5 +8,6 @@ mod health;
 mod import;
 mod ingest;
 mod jar;
+mod lifecycle;
 mod route_contract;
 mod schema;

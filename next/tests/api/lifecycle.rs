@@ -1,0 +1,184 @@
+//! `GET /api/export`: everything a person owns leaves in one JSON file, secrets never do, a surprise
+//! still sealed for them stays out, and every table in the schema is either exported or on the
+//! deny list below with a reason.
+
+use axum::http::{Method, StatusCode};
+use serde_json::json;
+
+use crate::common::{self, Res, Session, TestApp, app};
+
+async fn get_as(t: &TestApp, path: &str, s: &Session) -> Res {
+    t.call(Method::GET, path, &[("authorization", &s.bearer())], None).await
+}
+
+/// Two people who started and joined Dates: (planner in slot 0, partner in slot 1, couple id).
+async fn couple(t: &TestApp, a: &str, b: &str) -> (Session, Session, String) {
+    let (a, b) = (t.sign_up(a).await, t.sign_up(b).await);
+    let post = |s: &Session, path: &'static str, body: serde_json::Value| {
+        let auth = s.bearer();
+        async move { t.call(Method::POST, path, &[("authorization", &auth)], Some(body)).await }
+    };
+    assert!(post(&a, "/api/couple/create", json!({})).await.status.is_success());
+    let code = post(&a, "/api/couple/invite", json!({})).await.json["code"].as_str().unwrap().to_string();
+    let joined = post(&b, "/api/couple/join", json!({"code": code})).await;
+    assert!(joined.status.is_success(), "{}", joined.text);
+    let id: String = sqlx::query_scalar("SELECT couple_id FROM couples WHERE user_0 = ?").bind(&a.user_id).fetch_one(&t.db).await.unwrap();
+    (a, b, id)
+}
+
+/// Private rows for `id` in every ledger table, secrets included.
+async fn seed_ledger(t: &TestApp, id: &str) {
+    for sql in [
+        format!("INSERT INTO accounts (account_id, user_id, name, kind) VALUES ('acc-{id}', '{id}', 'Salary', 'bank')"),
+        format!("INSERT INTO balance_snapshots (snapshot_id, user_id, account_id, as_of, balance_paise, source) VALUES ('snap-{id}', '{id}', 'acc-{id}', '2026-11-01', 100, 'typed')"),
+        format!("INSERT INTO cards (card_id, user_id, card_name, card_bank, card_primary_color, card_secondary_color) VALUES ('card-{id}', '{id}', 'Everyday', 'ACME', 1, 2)"),
+        format!("INSERT INTO transactions (txn_id, user_id, occurred_on, direction, amount_paise, merchant, source, raw_text, dedupe_key) VALUES ('t-{id}', '{id}', '2026-11-01', 'debit', 25000, 'ASHA STORES', 'sms', 'Rs 250 spent at ASHA STORES', 'k-{id}')"),
+        format!("INSERT INTO merchant_rules (user_id, pattern, category) VALUES ('{id}', 'asha', 'groceries')"),
+        format!("INSERT INTO unrecognized_alerts (alert_id, user_id, text) VALUES ('ua-{id}', '{id}', 'odd text')"),
+        format!("INSERT INTO statement_imports (import_id, user_id, rows) VALUES ('imp-{id}', '{id}', 3)"),
+        format!("INSERT INTO statement_profiles (user_id, signature, mapping_json) VALUES ('{id}', 'sig', '{{}}')"),
+        format!("INSERT INTO ingest_keys (user_id, key_hash) VALUES ('{id}', 'hash-secret-{id}')"),
+        format!("INSERT INTO api_tokens (id, user_id, name, token_hash, scopes) VALUES ('tok-{id}', '{id}', 'mcp', 'token-hash-secret-{id}', 'dates:read')"),
+        format!("INSERT INTO audit_log (token_id, user_id, method, route, status) VALUES ('tok-{id}', '{id}', 'GET', '/api/dates/jar', 200)"),
+    ] {
+        t.exec(&sql).await;
+    }
+}
+
+#[tokio::test]
+async fn export_needs_a_session() {
+    let t = app().await;
+    assert_eq!(t.get("/api/export").await.status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn export_has_every_kept_table_and_no_secrets() {
+    common::init_env();
+    let t = app().await;
+    let (a, b, couple) = couple(&t, "exporta", "exportb").await;
+    seed_ledger(&t, &a.user_id).await;
+    seed_ledger(&t, &b.user_id).await;
+    t.exec(&format!("INSERT INTO joy_activities (id, couple_id, title, setting, duration) VALUES (9001, '{couple}', 'Kite flying', 'outdoor', 'short')")).await;
+    t.exec(&format!("INSERT INTO joy_history (id, couple_id, activity_id, outcome, share_token) VALUES (9002, '{couple}', 9001, 'did_it', 'envelope-secret-token')")).await;
+    t.exec("INSERT INTO joy_memories (history_id, who, line) VALUES (9002, 0, 'the rain')").await;
+    t.exec(&format!("INSERT INTO joy_checkins (couple_id, who, day, energy) VALUES ('{couple}', 0, '2026-12-01', 'low')")).await;
+    t.exec(&format!("INSERT INTO joy_settlements (couple_id, payer, amount_paise, on_day) VALUES ('{couple}', 1, 500, '2026-12-01')")).await;
+
+    let r = get_as(&t, "/api/export", &a).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert!(r.headers["content-disposition"].to_str().unwrap().starts_with("attachment; filename=\"joy-"));
+    let data = &r.json["data"];
+    for k in [
+        "accounts", "balance_snapshots", "balance_history", "cards", "statement_imports", "statement_profiles", "transactions",
+        "merchant_rules", "unrecognized_alerts", "audit_log",
+    ] {
+        assert!(!data[k].as_array().unwrap_or_else(|| panic!("missing {k}")).is_empty(), "{k} is empty");
+    }
+    // Only their own money: the partner's account never comes along.
+    assert_eq!(data["accounts"][0]["account_id"], format!("acc-{}", a.user_id));
+    assert!(!r.text.contains(&format!("acc-{}", b.user_id)));
+    assert_eq!(data["transactions"][0]["raw_text"], "Rs 250 spent at ASHA STORES");
+    for k in [
+        "slips", "dates", "memories", "tasks", "date_photos", "date_payments", "checkins", "month_budget", "settings", "pairs",
+        "other_spending", "regulars", "nights", "peeks", "draws", "settlements",
+    ] {
+        assert!(data["dates"][k].is_array(), "missing dates.{k}");
+    }
+    assert_eq!(data["dates"]["memories"][0]["line"], "the rain");
+    assert_eq!(data["dates"]["checkins"][0]["energy"], "low");
+    assert_eq!(data["dates"]["settlements"][0]["amount_paise"], 500);
+    assert!(data["dates"]["slips"].as_array().unwrap().iter().any(|s| s["title"] == "Kite flying"));
+
+    for secret in ["envelope-secret-token", "hash-secret-", "token-hash-secret-", "$argon2", "user_password", "share_token", "key_hash", "token_hash"] {
+        assert!(!r.text.contains(secret), "export leaks {secret}");
+    }
+    for k in ["users", "ingest_keys", "api_tokens", "couple_invites", "idempotency_keys", "push_subscriptions"] {
+        assert!(data.get(k).is_none(), "{k} must not be exported");
+    }
+}
+
+#[tokio::test]
+async fn a_surprise_sealed_for_you_stays_out_of_your_export() {
+    common::init_env();
+    let t = app().await;
+    let (a, b, couple) = couple(&t, "sealeda", "sealedb").await;
+    // b (slot 1) keeps "Secret supper" as an unrevealed surprise for a.
+    t.exec(&format!("INSERT INTO joy_activities (id, couple_id, title, setting, duration) VALUES (9101, '{couple}', 'Secret supper', 'indoor', 'short')")).await;
+    t.exec(&format!("INSERT INTO joy_history (id, couple_id, activity_id, outcome, surprise, revealed, drawn_by) VALUES (9102, '{couple}', 9101, 'did_it', 1, 0, 1)")).await;
+    t.exec("INSERT INTO joy_memories (history_id, who, line) VALUES (9102, 1, 'hidden line')").await;
+    t.exec("INSERT INTO joy_tasks (history_id, who, task) VALUES (9102, 1, 'book the table')").await;
+    t.exec("INSERT INTO joy_history_photos (history_id, file) VALUES (9102, 'sealed.jpg')").await;
+    t.exec(&format!("INSERT INTO joy_peeks (couple_id, activity_id, who) VALUES ('{couple}', 9101, 1)")).await;
+    t.exec(&format!("INSERT INTO joy_draws (couple_id, activity_id, who, probability, pool_size) VALUES ('{couple}', 9101, 1, 0.5, 2)")).await;
+
+    let mine = get_as(&t, "/api/export", &a).await;
+    assert_eq!(mine.status, StatusCode::OK, "{}", mine.text);
+    for hidden in ["Secret supper", "hidden line", "book the table", "sealed.jpg"] {
+        assert!(!mine.text.contains(hidden), "a's export shows the sealed surprise: {hidden}");
+    }
+    // Nor does any row point at it (a draw or a put-back of the sealed slip).
+    for (key, rows) in mine.json["data"]["dates"].as_object().unwrap() {
+        for row in rows.as_array().unwrap() {
+            for col in ["id", "activity_id", "a_id", "b_id", "history_id", "plan_b"] {
+                let v = row.get(col).and_then(serde_json::Value::as_i64);
+                assert!(!matches!(v, Some(9101 | 9102)), "dates.{key}.{col} points at the sealed surprise");
+            }
+        }
+    }
+
+    // The one planning it has all of it.
+    let theirs = get_as(&t, "/api/export", &b).await;
+    for shown in ["Secret supper", "hidden line", "book the table", "sealed.jpg"] {
+        assert!(theirs.text.contains(shown), "b's export lacks {shown}");
+    }
+    assert_eq!(theirs.json["data"]["dates"]["peeks"].as_array().unwrap().len(), 1);
+    assert_eq!(theirs.json["data"]["dates"]["draws"].as_array().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn no_couple_means_no_dates_section() {
+    let t = app().await;
+    let s = t.sign_up("loneexport").await;
+    let r = get_as(&t, "/api/export", &s).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert!(r.json["data"]["accounts"].is_array());
+    assert!(r.json["data"].get("dates").is_none());
+}
+
+/// Tables that never leave in a download, each with why.
+const DENIED: &[(&str, &str)] = &[
+    ("_sqlx_migrations", "bookkeeping, not anyone's data"),
+    ("users", "the password hash and role; the user name is not worth the risk of the row"),
+    ("api_tokens", "credentials: exporting them would keep a remote connector authorized"),
+    ("ingest_keys", "a hash of the SMS forwarder's key"),
+    ("push_subscriptions", "device endpoints and keys, dropped on every copy"),
+    ("idempotency_keys", "replay records of recent requests, kept minutes"),
+    ("server_errors", "per-route 5xx counts, nobody's data"),
+    ("couples", "membership only; the export is already scoped by it"),
+    ("couple_invites", "hashes of join codes"),
+    ("joy_seed_activities", "the starter packs every couple shares, not owned by anyone"),
+];
+
+#[tokio::test]
+async fn every_table_is_exported_or_deliberately_left_out() {
+    let t = app().await;
+    let source = include_str!("../../src/http/export.rs");
+    let tables: Vec<String> = sqlx::query_scalar("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
+        .fetch_all(&t.db)
+        .await
+        .unwrap();
+    let mut missing = vec![];
+    for name in &tables {
+        // A table is exported when a query reads FROM it; one only JOINed to scope rows is not.
+        let exported = source.contains(&format!("FROM {name} "));
+        let denied = DENIED.iter().any(|(d, _)| d == name);
+        assert!(!(exported && denied), "{name} is both exported and denied");
+        if !exported && !denied {
+            missing.push(name.clone());
+        }
+    }
+    assert!(missing.is_empty(), "tables neither exported nor denied (export them in src/http/export.rs or deny them here with a reason): {missing:?}");
+    for (d, _) in DENIED {
+        assert!(tables.iter().any(|n| n == d), "{d} is denied but no longer exists");
+    }
+}
