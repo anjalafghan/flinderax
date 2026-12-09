@@ -3,6 +3,7 @@
 use std::{path::PathBuf, sync::Arc};
 
 use sqlx::SqlitePool;
+use time::{Date, OffsetDateTime};
 
 use crate::{
     config::Config,
@@ -12,11 +13,25 @@ use crate::{
     },
 };
 
+/// The current instant. Every handler and helper reads the time through `AppState::now` (or is
+/// handed `now` / `today`), so tests can pin it.
+pub type Clock = Arc<dyn Fn() -> OffsetDateTime + Send + Sync>;
+
+/// The real clock.
+pub fn system_clock() -> Clock {
+    Arc::new(crate::time::now_utc)
+}
+
+/// A clock stopped at `at`.
+pub fn fixed_clock(at: OffsetDateTime) -> Clock {
+    Arc::new(move || at)
+}
+
 #[derive(Clone)]
 pub struct AppState {
     pub db: SqlitePool,
     pub static_dir: PathBuf,
-    /// Minutes local time is ahead of UTC; pass to `time::today_local`.
+    /// Minutes local time is ahead of UTC (`JOY_UTC_OFFSET_MINUTES`, read once). `today` uses it.
     pub utc_offset_minutes: i64,
     /// Seals session tokens (`PASETO_KEY`).
     pub paseto_key: Arc<SessionKey>,
@@ -26,6 +41,14 @@ pub struct AppState {
     pub limiter: Arc<RateLimiter>,
     /// Signs links that can't carry a login (photos, calendar invites): `Config::url_key`.
     pub url_key: Arc<[u8]>,
+    /// The current instant (see [`Clock`]).
+    pub clock: Clock,
+    /// `PUBLIC_URL`: where the app lives, for links sent to people.
+    pub public_url: Arc<str>,
+    /// `JOY_PHOTOS_DIR`: the Dates photos, one folder per couple.
+    pub photos_dir: Arc<std::path::Path>,
+    /// `WEATHER_FAKE_PERCENT`.
+    pub weather_fake_percent: Option<u8>,
 }
 
 /// The link key `AppState::for_tests` uses. Also the `DATES_URL_KEY` the old crate signed
@@ -43,6 +66,11 @@ pub const TEST_PASETO_KEY: [u8; 32] = {
     k
 };
 
+/// The photo folder `AppState::for_tests` uses: one temp dir per test process.
+pub fn test_photos_dir() -> PathBuf {
+    std::env::temp_dir().join(format!("joy-next-tests-{}", std::process::id()))
+}
+
 impl AppState {
     pub fn new(db: SqlitePool, config: &Config) -> Self {
         AppState {
@@ -53,11 +81,16 @@ impl AppState {
             signup_code: config.signup_code.clone(),
             limiter: Arc::default(),
             url_key: config.url_key.clone().into(),
+            clock: system_clock(),
+            public_url: config.public_url.as_str().into(),
+            photos_dir: config.photos_dir.as_path().into(),
+            weather_fake_percent: config.weather_fake_percent,
         }
     }
 
     /// A state over `db` with fixed settings: IST, no web app on disk, `TEST_PASETO_KEY`,
-    /// `TEST_URL_KEY`, and the sign-up code `test-signup-code`.
+    /// `TEST_URL_KEY`, the sign-up code `test-signup-code`, photos in [`test_photos_dir`], and the
+    /// real clock (pin it with [`AppState::at`]). It never checks the process time zone.
     pub fn for_tests(db: SqlitePool) -> Self {
         AppState {
             db,
@@ -67,6 +100,37 @@ impl AppState {
             signup_code: "test-signup-code".into(),
             limiter: Arc::default(),
             url_key: TEST_URL_KEY.into(),
+            clock: system_clock(),
+            public_url: "https://joy.fly.dev".into(),
+            photos_dir: test_photos_dir().as_path().into(),
+            weather_fake_percent: None,
         }
+    }
+
+    /// This state with its clock stopped at `at`.
+    pub fn at(mut self, at: OffsetDateTime) -> Self {
+        self.clock = fixed_clock(at);
+        self
+    }
+
+    /// Now, from the clock.
+    pub fn now(&self) -> OffsetDateTime {
+        (self.clock)()
+    }
+
+    /// Today's local calendar day (under `utc_offset_minutes`), from the clock.
+    pub fn today(&self) -> Date {
+        crate::time::local_date(self.now(), self.utc_offset_minutes)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use time::macros::{date, datetime};
+
+    #[tokio::test]
+    async fn a_pinned_clock_gives_the_local_day() {
+        let s = super::AppState::for_tests(crate::test_support::db().await).at(datetime!(2026-11-05 20:00:00 UTC));
+        assert_eq!((s.now(), s.today()), (datetime!(2026-11-05 20:00:00 UTC), date!(2026-11-06)));
     }
 }

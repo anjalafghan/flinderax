@@ -88,7 +88,7 @@ fn input(csv: String, account: Option<&str>, card: Option<&str>, mapping: Option
 }
 
 async fn run_step(db: &sqlx::SqlitePool, name: &str, user: &str, input: StatementInput) -> serde_json::Value {
-    match import_statement(db, user, input, 330).await {
+    match import_statement(db, user, input, super::Received { at: crate::time::now_utc(), utc_offset_minutes: 330 }).await {
         Ok(res) => serde_json::json!({ "step": name, "ok": res }),
         Err(AppError(status, msg)) => serde_json::json!({ "step": name, "error": { "status": status.as_u16(), "message": msg } }),
     }

@@ -8,7 +8,7 @@ use time::Date;
 
 use crate::{
     jar::{
-        common::{bad_request, today_local, AppError},
+        common::{bad_request, AppError},
         couple::couple_of,
     },
     rules::joy_money::{match_dates, your_share, DateSpend, Debit},
@@ -184,20 +184,19 @@ pub async fn summary(State(state): State<AppState>, Extension((user_id, _)): Use
     let db = &state.db;
     if let Some((couple, who)) = couple_of(db, &user_id).await? {
         let p = local_payload(db, &couple, Some(who)).await?;
-        let partner = partner_covers(db, &couple, who, this_month_budget(&p, today_local())).await?;
+        let partner = partner_covers(db, &couple, who, this_month_budget(&p, state.today())).await?;
         // Settings show what they put in all told; the part that goes into a trips RD is said beside it.
         let all_in = covers(db, &couple, 1 - who).await?.unwrap_or(partner);
         let mut out = Summary { connected: true, partner_paise: all_in, dates_saving_paise: dates_saving(db, &couple).await?, ..Default::default() };
         out.labelled = label_dates(db, &user_id, &p).await?;
-        fill_month(&mut out, &p, partner);
+        fill_month(&mut out, &p, partner, state.today());
         return Ok(Json(out));
     }
     Ok(Json(Summary::default()))
 }
 
 /// This month's figures and recent entries from a payload, with your share.
-fn fill_month(out: &mut Summary, p: &JoyPayload, partner_paise: i64) {
-    let today = today_local();
+fn fill_month(out: &mut Summary, p: &JoyPayload, partner_paise: i64, today: Date) {
     let this_month = crate::rules::dates::month_key(today.year(), today.month() as u8);
     let Some(m) = p.months.iter().find(|m| m.month == this_month).or(p.months.last()) else { return };
     let budget = m.budget.map(|b| b + m.carry);
@@ -450,7 +449,7 @@ pub async fn settle_record(
     }
     let (couple, who) = crate::jar::couple::require_couple(&state.db, &user_id).await?;
     let payer = if p.you_paid { who as i64 } else { 1 - who as i64 };
-    let today = today_local().to_string();
+    let today = state.today().to_string();
     let note = p.note.unwrap_or_default();
     sqlx::query!(
         "INSERT INTO joy_settlements (couple_id, payer, amount_paise, on_day, note) VALUES (?, ?, ?, ?, ?)",

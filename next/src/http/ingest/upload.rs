@@ -37,7 +37,7 @@ pub struct StatementPayload {
 /// `POST /api/ingest/statement`: the JSON form of the import (the body carries the CSV text).
 pub async fn statement(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<StatementPayload>) -> Result<Json<StatementResult>, AppError> {
     let input = StatementInput { csv: p.csv, account_id: p.account_id, card_id: p.card_id, mapping: None };
-    Ok(Json(import_and_catch_up(&state.db, &user_id, input, state.utc_offset_minutes).await?))
+    Ok(Json(import_and_catch_up(&state.db, &user_id, input, super::received(&state)).await?))
 }
 
 fn multipart_error(e: MultipartError) -> AppError {
@@ -141,7 +141,7 @@ pub async fn statement_upload(State(state): State<AppState>, Extension((user_id,
     // Only a mapping the user sent is kept as a layout; the signature comes from this file's header.
     let to_save = explicit.filter(|_| form.save_profile).map(|m| (parser::signature(&csv, m.header_row), m));
     let input = StatementInput { csv, account_id: form.account_id, card_id: form.card_id, mapping };
-    let result = import_and_catch_up(&state.db, &user_id, input, state.utc_offset_minutes).await?;
+    let result = import_and_catch_up(&state.db, &user_id, input, super::received(&state)).await?;
     if let Some((signature, mapping)) = to_save {
         save_layout(&state.db, &user_id, &signature, &mapping, &form.label).await?;
     }

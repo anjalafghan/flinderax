@@ -5,7 +5,7 @@
 use axum::http::{Method, StatusCode};
 use serde_json::json;
 
-use crate::common::{self, Res, Session, TestApp, app};
+use crate::common::{Res, Session, TestApp, app};
 
 async fn get_as(t: &TestApp, path: &str, s: &Session) -> Res {
     t.call(Method::GET, path, &[("authorization", &s.bearer())], None).await
@@ -53,7 +53,6 @@ async fn export_needs_a_session() {
 
 #[tokio::test]
 async fn export_has_every_kept_table_and_no_secrets() {
-    common::init_env();
     let t = app().await;
     let (a, b, couple) = couple(&t, "exporta", "exportb").await;
     seed_ledger(&t, &a.user_id).await;
@@ -108,7 +107,6 @@ async fn export_has_every_kept_table_and_no_secrets() {
 
 #[tokio::test]
 async fn a_surprise_sealed_for_you_stays_out_of_your_export() {
-    common::init_env();
     let t = app().await;
     let (a, b, couple) = couple(&t, "sealeda", "sealedb").await;
     // b (slot 1) keeps "Secret supper" as an unrevealed surprise for a.

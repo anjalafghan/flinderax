@@ -90,9 +90,10 @@ fn sign_in_again() -> AppError {
     AppError(StatusCode::UNAUTHORIZED, "Please sign in again.".to_string())
 }
 
-/// An unexpired token sealed with `key`. The library's reason stays in the log; the client only
-/// learns to sign in again.
-fn parse_token(token: &str, key: &SessionKey) -> Result<Claims, AppError> {
+/// An unexpired token sealed with `key`, at `now` (the app's clock; the library also checks its
+/// expiry against the system clock). The library's reason stays in the log; the client only learns
+/// to sign in again.
+fn parse_token(token: &str, key: &SessionKey, now: OffsetDateTime) -> Result<Claims, AppError> {
     let claims = PasetoParser::<V4, Local>::default().check_claim(ExpirationClaim::default()).parse(token, key).map_err(|err| {
         error!("Error parsing token {err}");
         sign_in_again()
@@ -104,6 +105,9 @@ fn parse_token(token: &str, key: &SessionKey) -> Result<Claims, AppError> {
     // Tokens issued before versions existed have none and no longer pass.
     let version = claims["tv"].as_i64();
     let exp = claims["exp"].as_str().and_then(|e| OffsetDateTime::parse(e, &Rfc3339).ok());
+    if exp.is_some_and(|e| e <= now) {
+        return Err(sign_in_again());
+    }
     Ok(Claims { user_id, version, exp })
 }
 
@@ -111,20 +115,21 @@ fn parse_token(token: &str, key: &SessionKey) -> Result<Claims, AppError> {
 /// "sign out everywhere" and account deletion all end older tokens this way. The role comes from
 /// the database, so a demotion applies at once.
 async fn authenticate(token: &str, state: &AppState) -> Result<(String, String, i64, Option<OffsetDateTime>), AppError> {
-    let Claims { user_id, version, exp } = parse_token(token, &state.paseto_key)?;
+    let Claims { user_id, version, exp } = parse_token(token, &state.paseto_key, state.now())?;
     match users::role_and_version(&state.db, &user_id).await? {
         Some((role, current)) if version == Some(current) => Ok((user_id, role, current, exp)),
         _ => Err(sign_in_again()),
     }
 }
 
-/// A new token and its expiry (unix seconds) when the token expiring at `exp` has less than half its life left.
-fn renewal(exp: Option<OffsetDateTime>, user_id: &str, role: &str, version: i64, key: &SessionKey) -> Option<(String, i64)> {
-    let left = exp? - OffsetDateTime::now_utc();
+/// A new token and its expiry (unix seconds) when the token expiring at `exp` has less than half
+/// its life left at `now`.
+fn renewal(now: OffsetDateTime, exp: Option<OffsetDateTime>, user_id: &str, role: &str, version: i64, key: &SessionKey) -> Option<(String, i64)> {
+    let left = exp? - now;
     if left >= SESSION_LIFETIME / 2 {
         return None;
     }
-    let expiry = OffsetDateTime::now_utc() + SESSION_LIFETIME;
+    let expiry = now + SESSION_LIFETIME;
     let new = mint(user_id, role, version, expiry, key).ok()?;
     Some((new, expiry.unix_timestamp()))
 }
@@ -163,7 +168,7 @@ pub async fn require_session(State(state): State<AppState>, headers: HeaderMap, 
         return Err(AppError(StatusCode::UNAUTHORIZED, "API tokens are not accepted yet. Sign in instead.".to_string()));
     }
     let (user_id, role, version, exp) = authenticate(token, &state).await?;
-    let renewed = renewal(exp, &user_id, &role, version, &state.paseto_key);
+    let renewed = renewal(state.now(), exp, &user_id, &role, version, &state.paseto_key);
     request.extensions_mut().insert((user_id, role));
     let mut response = next.run(request).await;
     if let Some((new_token, expires_at)) = renewed {
@@ -320,7 +325,7 @@ pub async fn login(State(state): State<AppState>, headers: HeaderMap, Json(paylo
         limiter.hit(&name_key);
         return Err(e);
     }
-    let expiration = OffsetDateTime::now_utc() + SESSION_LIFETIME;
+    let expiration = state.now() + SESSION_LIFETIME;
     let token = mint(&user.user_id, &user.role, user.token_version, expiration, &state.paseto_key)?;
     Ok(login_response(&headers, token, expiration))
 }
@@ -385,26 +390,28 @@ mod tests {
         let exp = OffsetDateTime::now_utc() + Duration::days(1);
         let t = mint("u1", "user", 3, exp, &key()).ok().unwrap();
         assert!(t.starts_with("v4.local."));
-        let c = parse_token(&t, &key()).ok().unwrap();
+        let now = OffsetDateTime::now_utc();
+        let c = parse_token(&t, &key(), now).ok().unwrap();
         assert_eq!((c.user_id.as_str(), c.version), ("u1", Some(3)));
         assert_eq!(c.exp.unwrap().unix_timestamp(), exp.unix_timestamp());
-        assert!(parse_token(&t, &key_from_bytes([8; 32])).is_err(), "another key can't open it");
+        assert!(parse_token(&t, &key_from_bytes([8; 32]), now).is_err(), "another key can't open it");
+        assert!(parse_token(&t, &key(), exp + Duration::seconds(1)).is_err(), "expired by the app's clock");
     }
 
     #[test]
     fn an_expired_token_is_refused() {
         let t = mint("u1", "user", 0, OffsetDateTime::now_utc() - Duration::minutes(1), &key()).ok().unwrap();
-        assert!(parse_token(&t, &key()).is_err());
+        assert!(parse_token(&t, &key(), OffsetDateTime::now_utc() - Duration::hours(1)).is_err(), "the library checks the system clock too");
     }
 
     #[test]
     fn renewal_comes_after_halfway() {
         let now = OffsetDateTime::now_utc();
-        assert!(renewal(Some(now + Duration::days(16)), "u", "user", 0, &key()).is_none());
-        let (t, at) = renewal(Some(now + Duration::days(14)), "u", "user", 0, &key()).unwrap();
-        assert!(parse_token(&t, &key()).is_ok());
+        assert!(renewal(now, Some(now + Duration::days(16)), "u", "user", 0, &key()).is_none());
+        let (t, at) = renewal(now, Some(now + Duration::days(14)), "u", "user", 0, &key()).unwrap();
+        assert!(parse_token(&t, &key(), now).is_ok());
         assert!((at - (now + SESSION_LIFETIME).unix_timestamp()).abs() < 5);
-        assert!(renewal(None, "u", "user", 0, &key()).is_none());
+        assert!(renewal(now, None, "u", "user", 0, &key()).is_none());
     }
 
     #[test]

@@ -12,7 +12,7 @@ use nanoid::nanoid;
 use serde::Serialize;
 use sqlx::{SqliteConnection, SqlitePool};
 
-use super::text::BalanceUpdated;
+use super::text::{BalanceUpdated, Received};
 use crate::{
     db::{
         ingest as store,
@@ -312,9 +312,10 @@ async fn apply_closing_balance(
     parsed: &parser::Parsed,
     // (chain_ok, opening, closing), from `balance_chain`.
     chain: (bool, Option<i64>, Option<i64>),
-    utc_offset_minutes: i64,
+    received: Received,
     res: &mut StatementResult,
 ) -> Result<(), AppError> {
+    let utc_offset_minutes = received.utc_offset_minutes;
     let newest = parsed.rows.iter().enumerate().filter(|(_, r)| r.balance_paise.is_some()).max_by_key(|(i, r)| (r.date, *i));
     let Some((_, r)) = newest else { return Ok(()) };
     // When every balance follows from the one before, the chain's closing balance is the real last
@@ -337,7 +338,7 @@ async fn apply_closing_balance(
     }
     // The end of the last day, but never later than now: a statement ending today must not hold
     // the balance against the rest of today's texts.
-    let as_of = to_rfc3339(end_of_local_day(r.date, utc_offset_minutes).min(crate::time::now_utc()));
+    let as_of = to_rfc3339(end_of_local_day(r.date, utc_offset_minutes).min(received.at));
     if ledger::set_balance(&mut *conn, account_id, bal, &as_of, BalanceSource::Statement).await? {
         res.balance_updated = Some(BalanceUpdated { account_name: ledger::account_name(&mut *conn, account_id).await?, balance_paise: bal });
     } else if let Some((name, kept, set_on)) = store::statement::known_balance(conn, user_id, account_id, utc_offset_minutes).await?
@@ -352,7 +353,7 @@ async fn apply_closing_balance(
 /// Stores a parsed statement for `user_id`. Nothing is stored twice: a row already imported is a
 /// duplicate; a row a bank alert recorded is confirmed (kept, with the statement's reference and
 /// narration) rather than doubled; every other row is added.
-pub async fn import_statement(db: &SqlitePool, user_id: &str, input: StatementInput, utc_offset_minutes: i64) -> Result<StatementResult, AppError> {
+pub async fn import_statement(db: &SqlitePool, user_id: &str, input: StatementInput, received: Received) -> Result<StatementResult, AppError> {
     let target = Target::resolve(db, user_id, &input).await?;
     let card = target.card_id.is_some();
     let parsed = parse_statement(&input, card)?;
@@ -399,7 +400,7 @@ pub async fn import_statement(db: &SqlitePool, user_id: &str, input: StatementIn
     }
     let mut res = import.res;
     if let Some(account_id) = &target.account_id {
-        apply_closing_balance(&mut tx, user_id, account_id, &parsed, (chain_ok, opening_paise, closing_paise), utc_offset_minutes, &mut res).await?;
+        apply_closing_balance(&mut tx, user_id, account_id, &parsed, (chain_ok, opening_paise, closing_paise), received, &mut res).await?;
     }
     if let (Some(first), Some(last)) = (&res.first_date, &res.last_date) {
         res.not_on_statement =
@@ -448,8 +449,8 @@ pub async fn recategorize_rows(db: &SqlitePool, user_id: &str) -> Result<usize, 
 }
 
 /// Imports, then re-checks the user's older statement rows against the current rules and keywords.
-pub async fn import_and_catch_up(db: &SqlitePool, user_id: &str, input: StatementInput, utc_offset_minutes: i64) -> Result<StatementResult, AppError> {
-    let mut result = import_statement(db, user_id, input, utc_offset_minutes).await?;
+pub async fn import_and_catch_up(db: &SqlitePool, user_id: &str, input: StatementInput, received: Received) -> Result<StatementResult, AppError> {
+    let mut result = import_statement(db, user_id, input, received).await?;
     result.older_recategorized = recategorize_rows(db, user_id).await?;
     Ok(result)
 }

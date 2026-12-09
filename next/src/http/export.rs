@@ -17,7 +17,6 @@ use crate::{
     http::{auth::protected, error::AppError},
     jar::couple::couple_of,
     state::AppState,
-    time::today_local,
 };
 
 /// Columns that are secrets or links that grant access. They never leave in an export, whatever
@@ -127,7 +126,7 @@ pub async fn export(State(state): State<AppState>, Extension((user_id, _)): Exte
         }
         out.insert("dates".into(), Value::Object(d));
     }
-    let today = today_local(state.utc_offset_minutes);
+    let today = state.today();
     let body = json!({ "exported_on": today.to_string(), "data": out });
     let name = format!("attachment; filename=\"joy-{today}.json\"");
     Ok((

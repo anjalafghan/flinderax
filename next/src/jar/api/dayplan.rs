@@ -290,7 +290,7 @@ pub async fn build(db: &SqlitePool, couple: &str, ctx: &Ctx, row: &HistoryRow, w
         _ => None,
     };
     let rain = if date == today && a.outdoor() && !sealed {
-        weather_for(ctx).tonight().await.filter(|p| *p >= weather::LIKELY_PERCENT)
+        weather_for(ctx).tonight(ctx.today).await.filter(|p| *p >= weather::LIKELY_PERCENT)
     } else {
         None
     };

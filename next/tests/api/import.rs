@@ -8,6 +8,11 @@ use sqlx::{SqlitePool, sqlite::SqliteConnectOptions};
 
 const FIXTURE: &str = include_str!("../fixtures/old_small.sql");
 
+/// The day the archives are named after.
+fn today() -> time::Date {
+    time::macros::date!(2026-12-09)
+}
+
 /// A scratch folder of its own.
 fn scratch() -> PathBuf {
     let dir = std::env::temp_dir().join(format!("joy-import-{}-{}", std::process::id(), nanoid::nanoid!(8)));
@@ -50,7 +55,7 @@ async fn imported() -> (PathBuf, PathBuf, PathBuf, ImportReport) {
     let dir = scratch();
     let old = old_db(&dir).await;
     let new = dir.join("new.db");
-    let report = import::run(&old, &new, &dir.join("backups")).await.unwrap();
+    let report = import::run(&old, &new, &dir.join("backups"), today()).await.unwrap();
     (dir, old, new, report)
 }
 
@@ -238,8 +243,8 @@ async fn import_is_repeatable() {
     let dir = scratch();
     let old = old_db(&dir).await;
     let (a, b) = (dir.join("a.db"), dir.join("b.db"));
-    let ra = import::run(&old, &a, &dir.join("backups")).await.unwrap();
-    let rb = import::run(&old, &b, &dir.join("backups")).await.unwrap();
+    let ra = import::run(&old, &a, &dir.join("backups"), today()).await.unwrap();
+    let rb = import::run(&old, &b, &dir.join("backups"), today()).await.unwrap();
     assert_eq!(ra.tables, rb.tables);
     assert_eq!(ra.archive_files, rb.archive_files, "the same rows, the same archive file");
     let (a, b) = (open(&a).await, open(&b).await);
@@ -253,10 +258,10 @@ async fn import_is_repeatable() {
 #[tokio::test]
 async fn refuses_non_empty_target() {
     let (dir, old, new, _) = imported().await;
-    let err = import::run(&old, &new, &dir.join("backups")).await.unwrap_err().to_string();
+    let err = import::run(&old, &new, &dir.join("backups"), today()).await.unwrap_err().to_string();
     assert!(err.contains("already holds data") && err.contains("users"), "{err}");
     assert_eq!(count(&open(&new).await, "users").await, 3, "untouched");
-    let err = import::run(&old, &old, &dir.join("backups")).await.unwrap_err().to_string();
+    let err = import::run(&old, &old, &dir.join("backups"), today()).await.unwrap_err().to_string();
     assert!(err.contains("same file"), "{err}");
 }
 
@@ -265,12 +270,12 @@ async fn the_old_database_is_only_read() {
     let dir = scratch();
     let old = old_db(&dir).await;
     let before = std::fs::read(&old).unwrap();
-    let report = import::run(&old, &dir.join("new.db"), &dir.join("backups")).await.unwrap();
+    let report = import::run(&old, &dir.join("new.db"), &dir.join("backups"), today()).await.unwrap();
     assert!(report.notes[0].contains("immutable"), "{:?}", report.notes);
     assert_eq!(std::fs::read(&old).unwrap(), before);
     assert!(!dir.join("old.db-wal").exists() && !dir.join("old.db-shm").exists(), "nothing written beside it");
     // A missing file is an error, never a new empty database.
-    let err = import::run(&dir.join("nope.db"), &dir.join("n2.db"), &dir.join("backups")).await.unwrap_err().to_string();
+    let err = import::run(&dir.join("nope.db"), &dir.join("n2.db"), &dir.join("backups"), today()).await.unwrap_err().to_string();
     assert!(err.contains("nope.db"), "{err}");
     assert!(!dir.join("nope.db").exists() && !dir.join("n2.db").exists());
 }
@@ -280,7 +285,7 @@ async fn an_unknown_old_table_stops_the_import() {
     let dir = scratch();
     let old = old_db(&dir).await;
     alter_old(&old, "CREATE TABLE brand_new_feature (x TEXT); CREATE TABLE another_one (y TEXT);").await;
-    let err = import::run(&old, &dir.join("new.db"), &dir.join("backups")).await.unwrap_err().to_string();
+    let err = import::run(&old, &dir.join("new.db"), &dir.join("backups"), today()).await.unwrap_err().to_string();
     assert!(err.contains("brand_new_feature") && err.contains("another_one"), "{err}");
     assert!(!dir.join("new.db").exists(), "nothing written");
     assert!(!dir.join("backups").exists(), "nothing written");
@@ -291,7 +296,7 @@ async fn an_unmapped_old_column_stops_the_import() {
     let dir = scratch();
     let old = old_db(&dir).await;
     alter_old(&old, "ALTER TABLE transactions ADD COLUMN note TEXT; ALTER TABLE joy_history ADD COLUMN mood TEXT;").await;
-    let err = import::run(&old, &dir.join("new.db"), &dir.join("backups")).await.unwrap_err().to_string();
+    let err = import::run(&old, &dir.join("new.db"), &dir.join("backups"), today()).await.unwrap_err().to_string();
     assert!(err.contains("transactions.note") && err.contains("joy_history.mood"), "{err}");
 }
 
@@ -304,7 +309,7 @@ async fn an_unfilled_new_column_stops_the_import() {
     sqlx::migrate!().run(&pool).await.unwrap();
     sqlx::query("ALTER TABLE users ADD COLUMN nickname TEXT").execute(&pool).await.unwrap();
     pool.close().await;
-    let err = import::run(&old, &new, &dir.join("backups")).await.unwrap_err().to_string();
+    let err = import::run(&old, &new, &dir.join("backups"), today()).await.unwrap_err().to_string();
     assert!(err.contains("users.nickname"), "{err}");
 }
 
@@ -313,14 +318,14 @@ async fn a_bad_value_names_table_row_and_column() {
     let dir = scratch();
     let old = old_db(&dir).await;
     alter_old(&old, "UPDATE transactions SET created_at = 'yesterday' WHERE txn_id = 't2';").await;
-    let err = import::run(&old, &dir.join("new.db"), &dir.join("backups")).await.unwrap_err().to_string();
+    let err = import::run(&old, &dir.join("new.db"), &dir.join("backups"), today()).await.unwrap_err().to_string();
     assert!(err.contains("transactions") && err.contains("rowid 2") && err.contains("created_at") && err.contains("yesterday"), "{err}");
     assert_eq!(count(&open(&dir.join("new.db")).await, "users").await, 0, "one transaction: nothing kept");
 
     let dir = scratch();
     let old = old_db(&dir).await;
     alter_old(&old, "UPDATE api_tokens SET expires_at = '2027-01-01' WHERE id = 'tok1';").await;
-    let err = import::run(&old, &dir.join("new.db"), &dir.join("backups")).await.unwrap_err().to_string();
+    let err = import::run(&old, &dir.join("new.db"), &dir.join("backups"), today()).await.unwrap_err().to_string();
     assert!(err.contains("api_tokens") && err.contains("rowid 1") && err.contains("expires_at"), "{err}");
 }
 
@@ -328,7 +333,7 @@ async fn a_bad_value_names_table_row_and_column() {
 async fn an_older_copy_without_purpose_imports() {
     let dir = scratch();
     let old = old_db_from(&dir, &older_fixture()).await;
-    let report = import::run(&old, &dir.join("new.db"), &dir.join("backups")).await.unwrap();
+    let report = import::run(&old, &dir.join("new.db"), &dir.join("backups"), today()).await.unwrap();
     let new = open(&dir.join("new.db")).await;
     let purposes: Vec<Option<String>> = sqlx::query_scalar("SELECT purpose FROM accounts").fetch_all(&new).await.unwrap();
     assert!(purposes.iter().all(Option::is_none));
@@ -359,7 +364,7 @@ async fn a_seeded_target_ends_with_exactly_the_old_starter_slips() {
     assert!(count(&seeded, "joy_seed_activities").await > 2, "the migration seeds the starter slips");
     seeded.close().await;
 
-    import::run(&old, &new, &dir.join("backups")).await.unwrap();
+    import::run(&old, &new, &dir.join("backups"), today()).await.unwrap();
     let (old, new) = (open(&old).await, open(&new).await);
     // The old database is authoritative: its rows, and only its rows.
     assert_eq!(dump(&new, "joy_seed_activities").await, dump(&old, "joy_seed_activities").await);

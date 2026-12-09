@@ -120,16 +120,6 @@ fn looks_like_heic(b: &[u8]) -> bool {
     b.len() > 12 && &b[4..8] == b"ftyp" && matches!(&b[8..12], b"heic" | b"heix" | b"hevc" | b"hevx" | b"mif1" | b"msf1" | b"heim" | b"heis")
 }
 
-/// Where Dates photos live: `JOY_PHOTOS_DIR`, else `joy-photos` next to the database file.
-pub fn photos_root() -> std::path::PathBuf {
-    if let Ok(dir) = std::env::var("JOY_PHOTOS_DIR") {
-        return dir.into();
-    }
-    let url = std::env::var("DATABASE_URL").unwrap_or_default();
-    let file = url.trim_start_matches("sqlite:").trim_start_matches("//").split('?').next().unwrap_or("");
-    std::path::Path::new(file).parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(std::path::Path::new(".")).join("joy-photos")
-}
-
 /// Delete a photo file. One that is already gone is fine; any other failure is logged, not hidden.
 pub async fn remove_file(path: impl AsRef<std::path::Path>) {
     if let Err(e) = tokio::fs::remove_file(path).await

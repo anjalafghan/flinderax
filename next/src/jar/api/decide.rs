@@ -153,7 +153,7 @@ pub fn sealed_for(row: &db::HistoryRow, me: Option<usize>) -> bool {
 
 /// Tonight's rain chance, only when it's likely.
 async fn rain(ctx: &Ctx) -> Option<u8> {
-    weather_for(ctx).tonight().await.filter(|p| *p >= weather::LIKELY_PERCENT)
+    weather_for(ctx).tonight(ctx.today).await.filter(|p| *p >= weather::LIKELY_PERCENT)
 }
 
 /// Rain for the draw: tonight's forecast says nothing about next Saturday, so a draw for another

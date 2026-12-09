@@ -16,20 +16,6 @@ use tower::ServiceExt;
 /// (the ported Jar tests sign up from `10.88.x.y` addresses built from it).
 pub static COUNTER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(1);
 
-static ENV: std::sync::Once = std::sync::Once::new();
-
-/// Process-wide settings the Jar reads per request, set once before any request reads them: the
-/// photo folder (`JOY_PHOTOS_DIR`) is a temp dir of this test process.
-pub fn init_env() {
-    ENV.call_once(|| {
-        let photos = std::env::temp_dir().join(format!("joy-next-api-tests-{}", std::process::id()));
-        // Safety: set once, before any request reads it; no test writes it again.
-        unsafe {
-            std::env::set_var("JOY_PHOTOS_DIR", photos);
-        }
-    });
-}
-
 /// A fresh, fully migrated in-memory database of its own: the lib's one template, copied.
 pub async fn db() -> SqlitePool {
     joy_next::test_support::db().await

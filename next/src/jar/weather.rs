@@ -69,12 +69,11 @@ impl Weather {
     /// returned as is; an expired one from today is returned at once while one background task
     /// refreshes it; and with nothing at all (first look of the day) the one caller who gets there
     /// first fetches while everyone else carries on without a forecast.
-    pub async fn tonight(self: &Arc<Self>) -> Option<u8> {
+    pub async fn tonight(self: &Arc<Self>, today: Date) -> Option<u8> {
         if self.fake.is_some() {
             return self.fake;
         }
         let (lat, lng) = self.at?;
-        let today = crate::jar::common::today_local();
         let held = *self.cache.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(hit) = held.as_ref().and_then(|e| fresh(e, today, Instant::now())) {
             return hit;

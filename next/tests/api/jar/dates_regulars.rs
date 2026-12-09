@@ -30,7 +30,6 @@ struct Res {
 }
 
 async fn setup() -> T {
-    common::init_env();
     let db = common::db().await;
     let app = build_router(AppState::for_tests(db.clone()));
     T { app, db }

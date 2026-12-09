@@ -36,7 +36,6 @@ struct Res {
 }
 
 async fn setup() -> T {
-    common::init_env();
     let db = common::db().await;
     let app = build_router(AppState::for_tests(db.clone()));
     T { app, db }
@@ -804,7 +803,7 @@ async fn a_photo_has_a_small_copy_for_lists_that_goes_with_it() {
 
     // Taking the photo away takes its small copy too.
     let file: String = sqlx::query_scalar("SELECT file FROM joy_history_photos WHERE id = ?").bind(pid).fetch_one(&t.db).await.unwrap();
-    let dir = std::path::PathBuf::from(std::env::var("JOY_PHOTOS_DIR").unwrap()).join(&couple);
+    let dir = joy_next::state::test_photos_dir().join(&couple);
     assert!(dir.join(format!("{file}.t.jpg")).exists());
     t.post(&format!("/api/dates/history/{hid}/photos/{pid}/delete"), &rohit, json!({})).await;
     assert!(!dir.join(format!("{file}.t.jpg")).exists() && !dir.join(&file).exists());

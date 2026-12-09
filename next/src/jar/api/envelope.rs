@@ -66,7 +66,7 @@ pub async fn page(State(s): State<AppState>, Path(token): Path<String>) -> Resul
     let missing = || not_found("This envelope isn't here any more.");
     let Some(couple) = couple_of_token(&s.db, &token).await? else { return Err(missing()) };
     let Some(env) = db::envelope(&s.db, &token).await? else { return Err(missing()) };
-    let ctx = load_ctx(&s.db, &couple).await?;
+    let ctx = load_ctx(&s, &couple).await?;
     let view = build(&s.db, &couple, &ctx, env).await?;
     // Only those of us with the link: keep it out of search and out of other sites' logs.
     Ok((

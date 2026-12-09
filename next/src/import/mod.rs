@@ -43,8 +43,8 @@ pub struct ImportReport {
 const USER_TABLES: &str = "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name <> '_sqlx_migrations' ORDER BY name";
 
 /// Imports `from` (the old database, read-only) into `to` (created and migrated; refused unless
-/// empty), writing the archives into `archive_dir`.
-pub async fn run(from: &Path, to: &Path, archive_dir: &Path) -> anyhow::Result<ImportReport> {
+/// empty), writing the archives into `archive_dir`, named after `today` (the local day).
+pub async fn run(from: &Path, to: &Path, archive_dir: &Path, today: time::Date) -> anyhow::Result<ImportReport> {
     if !from.is_file() {
         bail!("old database {} not found", from.display());
     }
@@ -54,12 +54,12 @@ pub async fn run(from: &Path, to: &Path, archive_dir: &Path) -> anyhow::Result<I
     let mut report = ImportReport::default();
     let (old_pool, how) = open_old(from).await?;
     report.notes.push(format!("old database opened {how}"));
-    let result = import(&old_pool, to, archive_dir, &mut report).await;
+    let result = import(&old_pool, to, archive_dir, today, &mut report).await;
     old_pool.close().await;
     result.map(|()| report)
 }
 
-async fn import(old_pool: &SqlitePool, to: &Path, archive_dir: &Path, report: &mut ImportReport) -> anyhow::Result<()> {
+async fn import(old_pool: &SqlitePool, to: &Path, archive_dir: &Path, today: time::Date, report: &mut ImportReport) -> anyhow::Result<()> {
     let mut old = old_pool.acquire().await?;
 
     // 1. Every old table has a fate, and every kept table is there.
@@ -135,7 +135,7 @@ async fn import(old_pool: &SqlitePool, to: &Path, archive_dir: &Path, report: &m
         }
         // 5. The archives go to disk before the new rows are committed, so no new database
         // exists without the record of what was not copied into it.
-        let day = crate::time::today_local(crate::config::utc_offset_minutes(|k| std::env::var(k).ok())).to_string().replace('-', "");
+        let day = today.to_string().replace('-', "");
         let written = archive::write(archive_dir, "removed", &day, &Value::Object(removed))
             .and_then(|r| Ok(vec![r, archive::write(archive_dir, "pending", &day, &Value::Object(pending))?]));
         match written {
@@ -171,7 +171,8 @@ async fn open_old(from: &Path) -> anyhow::Result<(SqlitePool, &'static str)> {
 
 /// The new database at `to`: refused if any table already has rows, then migrated.
 async fn open_target(to: &Path) -> anyhow::Result<SqlitePool> {
-    let opts = crate::db::sqlite_options(&format!("sqlite://{}", to.display()))?;
+    // The path as a file name, not pasted into a URL (where `?` or `#` in it would be read as URL syntax).
+    let opts = crate::db::sqlite_file_options(to);
     let pool = SqlitePoolOptions::new().max_connections(1).connect_with(opts).await.with_context(|| format!("opening {}", to.display()))?;
     let checked = async {
         let mut held = Vec::new();

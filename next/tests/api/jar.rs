@@ -48,7 +48,6 @@ async fn slip_id(t: &TestApp, couple: &str, title: &str) -> i64 {
 
 #[tokio::test]
 async fn imported_surprise_stays_sealed() {
-    common::init_env();
     // The importer's fixture: couple c1 is asha (u1, slot 0) and ravi (u2, slot 1); ravi keeps
     // "Surprise dinner" (slip 3) as an unrevealed surprise for asha (history 2).
     let dir = std::env::temp_dir().join(format!("joy-jar-import-{}-{}", std::process::id(), nanoid::nanoid!(8)));
@@ -58,7 +57,7 @@ async fn imported_surprise_stays_sealed() {
     sqlx::raw_sql(sqlx::AssertSqlSafe(include_str!("../fixtures/old_small.sql"))).execute(&pool).await.unwrap();
     pool.close().await;
     let new = dir.join("new.db");
-    joy_next::import::run(&old, &new, &dir.join("backups")).await.unwrap();
+    joy_next::import::run(&old, &new, &dir.join("backups"), time::macros::date!(2026-12-09)).await.unwrap();
     let db = sqlx::SqlitePool::connect_with(sqlx::sqlite::SqliteConnectOptions::new().filename(&new)).await.unwrap();
     let t = TestApp { app: build_router(AppState::for_tests(db.clone())), db };
     let (asha, ravi) = (token_for("u1", "admin", 2), token_for("u2", "user", 0));
@@ -85,7 +84,6 @@ async fn imported_surprise_stays_sealed() {
 
 #[tokio::test]
 async fn old_signed_photo_link_still_opens() {
-    common::init_env();
     // A link the old crate signed with `DATES_URL_KEY` = `fixtures/old_photo_link_key.txt` (the key
     // `AppState::for_tests` signs with), for photo 1 of kept date 1, good until 2126.
     let link = include_str!("../fixtures/old_photo_link.txt").trim();
@@ -96,7 +94,7 @@ async fn old_signed_photo_link_still_opens() {
     t.exec(&format!("INSERT INTO joy_activities (id, couple_id, title, setting, duration) VALUES (1, '{couple}', 'Sunset walk', 'outdoor', 'short')")).await;
     t.exec(&format!("INSERT INTO joy_history (id, couple_id, activity_id, outcome) VALUES (1, '{couple}', 1, 'did_it')")).await;
     t.exec("INSERT INTO joy_history_photos (id, history_id, file) VALUES (1, 1, '1-old.jpg')").await;
-    let dir = joy_next::jar::photos::photos_root().join(&couple);
+    let dir = joy_next::state::test_photos_dir().join(&couple);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("1-old.jpg"), b"\xff\xd8the old photo").unwrap();
 
@@ -111,7 +109,6 @@ async fn old_signed_photo_link_still_opens() {
 
 #[tokio::test]
 async fn draw_never_offers_archived_or_sealed() {
-    common::init_env();
     let t = common::app().await;
     let (rohit, neha, c) = couple(&t, "drawrohit", "drawneha").await;
     let all: Vec<(i64, String)> = sqlx::query_as("SELECT id, title FROM joy_activities WHERE couple_id = ? ORDER BY id").bind(&c).fetch_all(&t.db).await.unwrap();
@@ -155,7 +152,6 @@ async fn draw_never_offers_archived_or_sealed() {
 
 #[tokio::test]
 async fn removed_endpoints_are_404() {
-    common::init_env();
     let t = common::app().await;
     let (rohit, _neha, c) = couple(&t, "gonerohit", "goneneha").await;
     let id = slip_id(&t, &c, "Cook together").await;

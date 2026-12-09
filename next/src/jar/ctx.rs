@@ -18,6 +18,18 @@ pub struct Ctx {
     pub schedule: Option<crate::jar::schedule::Schedule>,
     /// Where the app lives on the web, for links we send each other.
     pub public_url: String,
+    /// Today's local day, from the request's clock.
+    pub today: time::Date,
+    /// `WEATHER_FAKE_PERCENT`: pretend tonight's rain chance is this.
+    pub weather_fake: Option<u8>,
+}
+
+/// The process settings a `Ctx` is built with (from `AppState`).
+pub struct Env<'a> {
+    pub public_url: &'a str,
+    pub photos_root: &'a Path,
+    pub today: time::Date,
+    pub weather_fake: Option<u8>,
 }
 
 /// Read a couple's settings the way Joy read its environment: blank means unset, and one
@@ -32,7 +44,7 @@ fn clean(v: &str) -> Option<String> {
 }
 
 /// Build a couple's `Ctx` from their `joy_settings`.
-pub async fn load(db: &SqlitePool, couple_id: &str, public_url: &str, photos_root: &Path) -> sqlx::Result<Ctx> {
+pub async fn load(db: &SqlitePool, couple_id: &str, env: &Env<'_>) -> sqlx::Result<Ctx> {
     let rows: Vec<(String, String)> = sqlx::query_as("SELECT key, value FROM joy_settings WHERE couple_id = ?")
         .bind(couple_id)
         .fetch_all(db)
@@ -41,7 +53,9 @@ pub async fn load(db: &SqlitePool, couple_id: &str, public_url: &str, photos_roo
     let var = |k: &str| vars.get(k).cloned();
 
     Ok(Ctx {
-        public_url: public_url.trim_end_matches('/').to_string(),
+        public_url: env.public_url.trim_end_matches('/').to_string(),
+        today: env.today,
+        weather_fake: env.weather_fake,
         currency: var("CURRENCY_SYMBOL").unwrap_or_else(|| "₹".into()),
         people: [
             (var("PERSON_A").unwrap_or_else(|| "You".into()), var("HOME_A").and_then(|s| parse_latlng(&s))),
@@ -49,7 +63,7 @@ pub async fn load(db: &SqlitePool, couple_id: &str, public_url: &str, photos_roo
         ],
         areas: [var("HOME_A_AREA"), var("HOME_B_AREA")],
         schedule: crate::jar::schedule::Schedule::from_vars(var),
-        photos_dir: photos_root.join(couple_id),
+        photos_dir: env.photos_root.join(couple_id),
     })
 }
 
@@ -64,6 +78,8 @@ impl Ctx {
             schedule: None,
             public_url: "http://localhost:3000".into(),
             photos_dir: "photos".into(),
+            today: time::macros::date!(2026-11-05),
+            weather_fake: None,
         }
     }
 
@@ -198,6 +214,8 @@ mod tests {
             schedule: None,
             public_url: "http://localhost:3000".into(),
             photos_dir: "photos".into(),
+            today: time::macros::date!(2026-11-05),
+            weather_fake: None,
         }
     }
 

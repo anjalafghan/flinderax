@@ -379,7 +379,7 @@ fn day_only_label(on: &str) -> String {
 pub async fn page(State(s): State<AppState>, Extension((user_id, _)): User) -> Result<Json<HistoryView>, AppError> {
     let j = joy(&s, &user_id).await?;
     let (db, couple, ctx, who) = (&s.db, j.couple.as_str(), &j.ctx, Some(j.who));
-    let rain = super::weather_for(ctx).tonight().await.is_some_and(|p| p >= weather::LIKELY_PERCENT);
+    let rain = super::weather_for(ctx).tonight(ctx.today).await.is_some_and(|p| p >= weather::LIKELY_PERCENT);
     let (done, skipped): (Vec<_>, Vec<_>) = db::history(db, couple).await?.into_iter().partition(|r| r.outcome == "did_it");
     // A cancelled date is neither done nor a put-back.
     let skipped: Vec<_> = skipped.into_iter().filter(|r| r.outcome != "cancelled").collect();
@@ -572,7 +572,7 @@ pub async fn invite(State(s): State<AppState>, Path(id): Path<i64>, Query(q): Qu
     let who = q.who.filter(|w| *w < 2);
     let Some(couple) = couple_of_history(&s.db, id).await? else { return Err(missing()) };
     let Some(r) = db::history_row(&s.db, &couple, id).await?.filter(|r| r.planned_at.is_some()) else { return Err(missing()) };
-    let ctx = load_ctx(&s.db, &couple).await?;
+    let ctx = load_ctx(&s, &couple).await?;
     let sealed = sealed_for(&r, who);
     let from = r.drawn_by.and_then(|d| ctx.people.get(d as usize)).map(|p| p.0.as_str()).unwrap_or("us");
     let (summary, location, description) = if sealed {
@@ -767,7 +767,7 @@ pub struct DayBody {
 pub async fn set_day(State(s): State<AppState>, j: Joy, Path(id): Path<i64>, Json(f): Json<DayBody>) -> Result<Json<Go>, AppError> {
     open_row(&s.db, &j.couple, id, Some(j.who)).await?;
     let on = crate::rules::dates::parse_ymd(f.on.trim()).ok_or_else(|| unprocessable("That date didn't look right."))?;
-    if on > crate::jar::common::today_local() {
+    if on > s.today() {
         return Err(unprocessable("Pick a day that has already happened."));
     }
     if on.year() < 2000 {
@@ -900,7 +900,7 @@ pub async fn photo(State(s): State<AppState>, Path((id, photo_id)): Path<(i64, i
     if db::history_row(&s.db, &couple, id).await?.is_none_or(|r| sealed_for(&r, who)) {
         return Err(missing());
     }
-    let ctx = load_ctx(&s.db, &couple).await?;
+    let ctx = load_ctx(&s, &couple).await?;
     let Some(path) = photos::date_path(&ctx.photos_dir, &pic.file) else { return Err(missing()) };
     let bytes = if q.thumb.as_deref() == Some("1") {
         let tp = photos::thumb_path(&ctx.photos_dir, &pic.file).ok_or_else(missing)?;
@@ -1014,7 +1014,7 @@ pub async fn add_custom(State(s): State<AppState>, j: Joy, Json(f): Json<CustomB
         s if crate::jar::picker::SETTINGS.iter().any(|(k, _)| *k == s) => s,
         _ => return Err(unprocessable("That kind of date isn't one we know.")),
     };
-    let today = crate::jar::common::today_local();
+    let today = s.today();
     let on = match f.on.trim() {
         "" => today,
         d => crate::rules::dates::parse_ymd(d).ok_or_else(|| unprocessable("That date didn't look right."))?,

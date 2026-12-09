@@ -87,7 +87,7 @@ pub async fn slip(db: &SqlitePool, couple: &str, who: usize, id: i64) -> Result<
 /// The caller's couple, slot and settings. A 403 for someone who hasn't started or joined one.
 pub async fn joy(state: &AppState, user_id: &str) -> Result<Joy, AppError> {
     let (couple, who) = require_couple(&state.db, user_id).await?;
-    let ctx = load_ctx(&state.db, &couple).await?;
+    let ctx = load_ctx(state, &couple).await?;
     Ok(Joy { couple, who, ctx })
 }
 
@@ -104,10 +104,10 @@ impl axum::extract::FromRequestParts<AppState> for Joy {
     }
 }
 
-/// A couple's settings with the usual public URL and photo root.
-pub async fn load_ctx(db: &SqlitePool, couple: &str) -> Result<Ctx, AppError> {
-    let public_url = std::env::var("PUBLIC_URL").unwrap_or_else(|_| "https://joy.fly.dev".into());
-    Ok(ctx::load(db, couple, &public_url, &crate::jar::photos::photos_root()).await?)
+/// A couple's settings with the state's public URL, photo root, weather setting and today.
+pub async fn load_ctx(state: &AppState, couple: &str) -> Result<Ctx, AppError> {
+    let env = ctx::Env { public_url: &state.public_url, photos_root: &state.photos_dir, today: state.today(), weather_fake: state.weather_fake_percent };
+    Ok(ctx::load(&state.db, couple, &env).await?)
 }
 
 pub use crate::jar::common::internal;
@@ -178,8 +178,7 @@ pub fn weather_for(ctx: &Ctx) -> Arc<Weather> {
     let mut map = CACHE.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
     map.entry(key)
         .or_insert_with(|| {
-            let fake = std::env::var("WEATHER_FAKE_PERCENT").ok().and_then(|v| v.parse().ok());
-            Arc::new(Weather::new(at, fake))
+            Arc::new(Weather::new(at, ctx.weather_fake))
         })
         .clone()
 }

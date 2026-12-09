@@ -279,12 +279,12 @@ pub async fn leave_in_tx(tx: &mut sqlx::SqliteConnection, user_id: &str) -> Resu
 }
 
 /// Deletes a couple's photo folder (`<photos root>/<couple id>`). A folder that is already gone is fine.
-pub async fn remove_couple_photos(couple: &str) {
+pub async fn remove_couple_photos(photos_root: &std::path::Path, couple: &str) {
     // Couple ids are nanoids; anything else must never become part of a path.
     if couple.is_empty() || !couple.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
         return;
     }
-    let dir = crate::jar::photos::photos_root().join(couple);
+    let dir = photos_root.join(couple);
     if let Err(e) = tokio::fs::remove_dir_all(&dir).await
         && e.kind() != std::io::ErrorKind::NotFound
     {
@@ -299,7 +299,7 @@ pub async fn leave(State(state): State<AppState>, Extension((user_id, _)): User)
     let emptied = leave_in_tx(&mut tx, &user_id).await?.ok_or_else(|| not_found("You're not in Dates"))?;
     tx.commit().await?;
     if let Some(couple) = emptied {
-        remove_couple_photos(&couple).await;
+        remove_couple_photos(&state.photos_dir, &couple).await;
     }
     Ok(Json(Done { status: true }))
 }

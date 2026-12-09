@@ -58,7 +58,6 @@ impl T {
 }
 
 async fn setup() -> T {
-    common::init_env();
     let db = common::db().await;
     T { app: build_router(AppState::for_tests(db.clone())), db }
 }

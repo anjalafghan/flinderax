@@ -59,6 +59,7 @@ async fn serve() -> anyhow::Result<()> {
     let config = Config::from_env()?;
     let pool = db::connect_and_migrate(&config.database_url).await.context("opening the database")?;
     info!("Database connected and migrated");
+    db::check_process_offset(db::process_offset_minutes(&pool).await?, config.utc_offset_minutes)?;
     let app = http::build_router(AppState::new(pool.clone(), &config));
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", config.port)).await.with_context(|| format!("could not bind port {}", config.port))?;
     info!("Serving API and web app (from {}) on port {}", config.static_dir.display(), config.port);
@@ -78,7 +79,10 @@ async fn main() -> anyhow::Result<()> {
     match parse_args(&args)? {
         Command::Serve => serve().await,
         Command::Import { from, to, archive } => {
-            let report = joy_next::import::run(&from, &to, &archive).await?;
+            // The only setting the import needs: the local day that names its archives.
+            let offset = joy_next::config::utc_offset_minutes(|k| std::env::var(k).ok());
+            let today = joy_next::time::today_local(offset);
+            let report = joy_next::import::run(&from, &to, &archive, today).await?;
             println!("Imported {} into {}\n\n{report}", from.display(), to.display());
             Ok(())
         }

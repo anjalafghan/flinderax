@@ -1,5 +1,5 @@
-//! Settings from the environment, under the old app's names. The Jar reads its photo folder
-//! (`JOY_PHOTOS_DIR`) and `PUBLIC_URL` itself, per request, as the old app did.
+//! Settings from the environment, under the old app's names, read once at startup. Nothing else in
+//! the app reads the environment.
 
 use std::path::PathBuf;
 
@@ -21,6 +21,19 @@ pub struct Config {
     /// SHA-256 of the `PASETO_KEY` text, exactly as the old app derives it (see
     /// `jar::api::key_from`), so links it sent keep opening.
     pub url_key: Vec<u8>,
+    /// Where the app lives on the web, for links sent to people (`PUBLIC_URL`, default
+    /// `https://joy.fly.dev`).
+    pub public_url: String,
+    /// Where Dates photos live: `JOY_PHOTOS_DIR`, else `joy-photos` beside the database file.
+    pub photos_dir: PathBuf,
+    /// `WEATHER_FAKE_PERCENT`, for design work: pretend tonight's rain chance is this.
+    pub weather_fake_percent: Option<u8>,
+}
+
+/// `joy-photos` beside the database file a `sqlite:` URL names (`.` when it names none).
+fn photos_beside(database_url: &str) -> PathBuf {
+    let file = database_url.trim_start_matches("sqlite:").trim_start_matches("//").split('?').next().unwrap_or("");
+    std::path::Path::new(file).parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(std::path::Path::new(".")).join("joy-photos")
 }
 
 /// `PASETO_KEY` as the old app decodes it: standard base64, 32 bytes.
@@ -53,7 +66,11 @@ impl Config {
         let paseto_key = parse_paseto_key(&paseto_text)?;
         // PASETO_KEY is set (checked above), so the derivation always yields a key.
         let url_key = crate::jar::api::key_from(get("DATES_URL_KEY"), Some(paseto_text)).unwrap_or_default();
+        let photos_dir = get("JOY_PHOTOS_DIR").map(PathBuf::from).unwrap_or_else(|| photos_beside(&database_url));
         Ok(Config {
+            public_url: get("PUBLIC_URL").unwrap_or_else(|| "https://joy.fly.dev".into()),
+            photos_dir,
+            weather_fake_percent: get("WEATHER_FAKE_PERCENT").and_then(|v| v.parse().ok()),
             url_key,
             paseto_key,
             signup_code: get("SIGNUP_CODE").unwrap_or_default(),
@@ -94,6 +111,22 @@ mod tests {
         assert_eq!(c.url_key, Sha256::digest(KEY.as_bytes()).to_vec(), "the old derivation: sha256 of the key's text");
         let c = Config::from_lookup(lookup(&[("DATABASE_URL", "d"), ("PASETO_KEY", KEY), ("DATES_URL_KEY", "links")])).unwrap();
         assert_eq!(c.url_key, b"links");
+    }
+
+    #[test]
+    fn the_jar_settings_are_read_once_here() {
+        let c = Config::from_lookup(lookup(&[("DATABASE_URL", "sqlite://data/joy.db?mode=rwc"), ("PASETO_KEY", KEY)])).unwrap();
+        assert_eq!((c.public_url.as_str(), c.photos_dir.to_str().unwrap(), c.weather_fake_percent), ("https://joy.fly.dev", "data/joy-photos", None));
+        let c = Config::from_lookup(lookup(&[
+            ("DATABASE_URL", "sqlite://x.db"),
+            ("PASETO_KEY", KEY),
+            ("PUBLIC_URL", "http://localhost:3300"),
+            ("JOY_PHOTOS_DIR", "/photos"),
+            ("WEATHER_FAKE_PERCENT", "80"),
+        ]))
+        .unwrap();
+        assert_eq!((c.public_url.as_str(), c.photos_dir.to_str().unwrap(), c.weather_fake_percent), ("http://localhost:3300", "/photos", Some(80)));
+        assert_eq!(photos_beside("sqlite::memory:").to_str().unwrap(), "./joy-photos");
     }
 
     #[test]

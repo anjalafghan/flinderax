@@ -7,7 +7,7 @@ mod sms_parse_golden;
 
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
-use time::{Date, Duration};
+use time::{Date, Duration, OffsetDateTime};
 
 use crate::common::{self, COUNTER, Res, Session, TestApp};
 
@@ -56,8 +56,21 @@ async fn balance(t: &TestApp, id: &str) -> (i64, Option<String>, Option<String>)
     sqlx::query_as("SELECT balance_paise, balance_as_of, balance_source FROM accounts WHERE account_id = ?").bind(id).fetch_one(&t.db).await.unwrap()
 }
 
+/// The instant every test here runs at: noon (IST) of the day the binary started. The server's
+/// clock is pinned to it, so "today" never turns over between a test and the server (no midnight
+/// flake), and stays within hours of SQLite's own `'now'`.
+fn pinned() -> OffsetDateTime {
+    static AT: std::sync::OnceLock<OffsetDateTime> = std::sync::OnceLock::new();
+    *AT.get_or_init(|| joy_next::time::local_instant(joy_next::time::today_local(330), "12:00", 330).unwrap())
+}
+
+/// An app whose clock is stopped at [`pinned`].
+async fn app() -> TestApp {
+    common::app_with(|s| s.at(pinned()), |_| axum::Router::new()).await
+}
+
 fn today() -> Date {
-    joy_next::time::today_local(330)
+    joy_next::time::local_date(pinned(), 330)
 }
 
 /// `DD-MM-YY`, as the banks print it.
@@ -66,7 +79,7 @@ fn dmy(d: Date) -> String {
 }
 
 fn now_z() -> String {
-    joy_next::time::to_rfc3339(joy_next::time::now_utc())
+    joy_next::time::to_rfc3339(pinned())
 }
 
 /// A credit with "Avl Bal" and the bank's time of day.
@@ -86,7 +99,7 @@ fn amount_only_text(day: Date, rs: &str, payee: &str, reference: &str) -> String
 
 #[tokio::test]
 async fn same_alert_twice_is_one_row() {
-    let t = common::app().await;
+    let t = app().await;
     let s = person(&t).await;
     let key = hook_key(&t, &s).await;
     let text = amount_only_text(today(), "250.00", "RAJU STORE", "430512345678");
@@ -113,7 +126,7 @@ async fn same_alert_twice_is_one_row() {
 
 #[tokio::test]
 async fn avl_bal_text_sets_balance_and_freshness() {
-    let t = common::app().await;
+    let t = app().await;
     let s = person(&t).await;
     let id = account(&t, &s, 100, None).await;
     // With the bank's own time: that moment (IST) as UTC.
@@ -139,9 +152,9 @@ async fn avl_bal_text_sets_balance_and_freshness() {
 
 #[tokio::test]
 async fn amount_only_text_moves_estimate() {
-    let t = common::app().await;
+    let t = app().await;
     let s = person(&t).await;
-    let typed_at = joy_next::time::to_rfc3339(joy_next::time::now_utc() - Duration::hours(2));
+    let typed_at = joy_next::time::to_rfc3339(pinned() - Duration::hours(2));
     let id = account(&t, &s, 1_000_000, Some((&typed_at, "typed"))).await;
     let r = post_as(&t, &s, "/api/ingest/parse", json!({ "text": amount_only_text(today(), "500.00", "RAJU STORE", "430512345601") })).await;
     assert_eq!(r.json["status"], "created", "{}", r.text);
@@ -161,7 +174,7 @@ async fn amount_only_text_moves_estimate() {
 
 #[tokio::test]
 async fn older_text_never_overwrites_newer_balance() {
-    let t = common::app().await;
+    let t = app().await;
     let s = person(&t).await;
     let typed_at = now_z();
     let id = account(&t, &s, 777_700, Some((&typed_at, "typed"))).await;
@@ -184,7 +197,7 @@ async fn older_text_never_overwrites_newer_balance() {
 
 #[tokio::test]
 async fn unreadable_text_is_kept() {
-    let t = common::app().await;
+    let t = app().await;
     let s = person(&t).await;
     let key = hook_key(&t, &s).await;
     for (id, age) in [("old", "-31 days"), ("recent", "-29 days")] {
@@ -228,7 +241,7 @@ const R2: &str = "02/11/26,UPI-ASHA STORES-Q123456789@YBL-YESB0YBLUPI-6123456789
 
 #[tokio::test]
 async fn statement_import_adds_rows_and_balance() {
-    let t = common::app().await;
+    let t = app().await;
     let s = person(&t).await;
     let id = account(&t, &s, 100, Some(("2026-10-01T10:00:00Z", "typed"))).await;
     let csv = format!("{HEADER}{R1}\r\n{R2}");
@@ -255,7 +268,7 @@ async fn statement_import_adds_rows_and_balance() {
 
 #[tokio::test]
 async fn merchant_rule_categorises() {
-    let t = common::app().await;
+    let t = app().await;
     let s = person(&t).await;
     let first = post_as(&t, &s, "/api/ingest/parse", json!({ "text": amount_only_text(today(), "80.00", "NAVRANG HUB", "430512345611") })).await;
     assert_eq!(first.json["transaction"]["category"], "uncategorized", "{}", first.text);
@@ -286,7 +299,7 @@ async fn merchant_rule_categorises() {
 
 #[tokio::test]
 async fn hook_with_wrong_key_is_401() {
-    let t = common::app().await;
+    let t = app().await;
     let s = person(&t).await;
     let key = hook_key(&t, &s).await;
     let text = amount_only_text(today(), "250.00", "RAJU STORE", "430512345699");
@@ -317,7 +330,7 @@ async fn txn_count(t: &TestApp, s: &Session) -> i64 {
 
 #[tokio::test]
 async fn an_emi_conversion_text_is_never_a_second_spend() {
-    let t = common::app().await;
+    let t = app().await;
     let s = person(&t).await;
     let key = hook_key(&t, &s).await;
     // Unknown card: no transaction, through paste or hook; the hooked one waits in the inbox.
@@ -349,7 +362,7 @@ async fn an_emi_conversion_text_is_never_a_second_spend() {
 
 #[tokio::test]
 async fn a_statement_ending_today_gives_way_to_a_later_text() {
-    let t = common::app().await;
+    let t = app().await;
     let s = person(&t).await;
     let id = account(&t, &s, 100, None).await;
     let d = today();

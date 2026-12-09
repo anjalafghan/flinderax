@@ -22,6 +22,9 @@ echo "--> building next/web"
 bun run --cwd next/web build >/dev/null
 
 export PORT="${PORT:-3300}"
+# The Date Jar reads days through the process time zone and the rest through JOY_UTC_OFFSET_MINUTES
+# (default +330); the server refuses to start when they differ.
+export TZ="Asia/Kolkata"
 export DATABASE_URL="sqlite://local-data/next.db"
 export STATIC_DIR="next/web/dist"
 export JOY_PHOTOS_DIR="local-data/photos"

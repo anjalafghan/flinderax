@@ -41,7 +41,7 @@ const HOOK_CALLS_PER_MINUTE: u32 = 120;
 const STATEMENT_LIMIT: usize = 5 * 1024 * 1024;
 
 fn received(state: &AppState) -> Received {
-    Received { at: crate::time::now_utc(), utc_offset_minutes: state.utc_offset_minutes }
+    Received { at: state.now(), utc_offset_minutes: state.utc_offset_minutes }
 }
 
 #[derive(Serialize)]

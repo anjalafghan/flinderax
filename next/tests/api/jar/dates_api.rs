@@ -32,7 +32,6 @@ struct Res {
 }
 
 async fn setup() -> T {
-    common::init_env();
     let db = common::db().await;
     let app = build_router(AppState::for_tests(db.clone()));
     T { app, db }
@@ -1158,7 +1157,7 @@ async fn the_spends_of_a_planned_date_go_with_it_and_the_mornings_do_not() {
     let t = setup().await;
     let (rohit, _, couple) = t.couple().await;
     let id = t.id_of(&couple, PLAY).await;
-    let today = joy_next::jar::common::today_local();
+    let today = joy_next::time::today_local(330);
     let r = t.post(&format!("/api/dates/slips/{id}/plan"), &rohit, json!({"at": format!("{today}T19:00"), "cost": "1200"})).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.text);
     let spend = |rs: &str, at: &str, merchant: &str| {

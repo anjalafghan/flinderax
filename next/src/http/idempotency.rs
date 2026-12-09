@@ -5,7 +5,8 @@
 //! same key. Keys are per person and forgotten after a week.
 //!
 //! `created_at` is `…Z` text, so every comparison is against `strftime('%Y-%m-%dT%H:%M:%SZ', …)`,
-//! never `datetime(…)` (whose `' '` sorts before `'T'`).
+//! never `datetime(…)` (whose `' '` sorts before `'T'`). "Now" is the app's clock (`AppState::now`),
+//! passed in as `…Z` text.
 
 use axum::{
     body::{Body, to_bytes},
@@ -16,9 +17,12 @@ use axum::{
 };
 use sqlx::SqlitePool;
 
+use time::OffsetDateTime;
+
 use crate::{
     http::error::{AppError, bad_request, internal},
     state::AppState,
+    time::to_rfc3339,
 };
 
 const MAX_KEY: usize = 100;
@@ -27,9 +31,11 @@ const KEEP_DAYS: i64 = 7;
 /// restarted mid-request): a retry may take it over. Longer than the request timeout.
 const STALE_SECS: i64 = 120;
 
-/// Forgets keys older than a week. For the daily housekeeping, not every request.
-pub async fn prune(db: &SqlitePool) -> sqlx::Result<()> {
-    sqlx::query("DELETE FROM idempotency_keys WHERE created_at < strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ?)")
+/// Forgets keys older than a week at `now`. For the daily housekeeping, not every request (not
+/// scheduled yet: see `next/CUTOVER.md`).
+pub async fn prune(db: &SqlitePool, now: OffsetDateTime) -> sqlx::Result<()> {
+    sqlx::query("DELETE FROM idempotency_keys WHERE created_at < strftime('%Y-%m-%dT%H:%M:%SZ', ?, ?)")
+        .bind(to_rfc3339(now))
         .bind(format!("-{KEEP_DAYS} days"))
         .execute(db)
         .await?;
@@ -47,7 +53,7 @@ pub async fn layer(State(state): State<AppState>, request: Request, next: Next) 
         return Err(bad_request("Idempotency-Key is too long"));
     }
 
-    if !claim(&state.db, &user, &key).await? {
+    if !claim(&state.db, &user, &key, state.now()).await? {
         let (status, body): (i64, String) =
             sqlx::query_as("SELECT status, body FROM idempotency_keys WHERE user_id = ? AND key = ?").bind(&user).bind(&key).fetch_one(&state.db).await?;
         if status == 0 {
@@ -84,17 +90,21 @@ pub async fn layer(State(state): State<AppState>, request: Request, next: Next) 
     task.await.map_err(internal)?
 }
 
-/// Claims `key` for this request: a new key, or one whose earlier request died before answering.
-pub async fn claim(db: &SqlitePool, user: &str, key: &str) -> sqlx::Result<bool> {
-    if sqlx::query("INSERT OR IGNORE INTO idempotency_keys (user_id, key) VALUES (?, ?)").bind(user).bind(key).execute(db).await?.rows_affected() == 1 {
+/// Claims `key` for this request at `now`: a new key, or one whose earlier request died before answering.
+pub async fn claim(db: &SqlitePool, user: &str, key: &str, now: OffsetDateTime) -> sqlx::Result<bool> {
+    let now = to_rfc3339(now);
+    let inserted = sqlx::query("INSERT OR IGNORE INTO idempotency_keys (user_id, key, created_at) VALUES (?, ?, ?)").bind(user).bind(key).bind(&now).execute(db).await?;
+    if inserted.rows_affected() == 1 {
         return Ok(true);
     }
     let taken = sqlx::query(
-        "UPDATE idempotency_keys SET created_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
-          WHERE user_id = ? AND key = ? AND status = 0 AND created_at < strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ?)",
+        "UPDATE idempotency_keys SET created_at = ?
+          WHERE user_id = ? AND key = ? AND status = 0 AND created_at < strftime('%Y-%m-%dT%H:%M:%SZ', ?, ?)",
     )
+    .bind(&now)
     .bind(user)
     .bind(key)
+    .bind(&now)
     .bind(format!("-{STALE_SECS} seconds"))
     .execute(db)
     .await?;
@@ -110,6 +120,10 @@ async fn forget(db: &SqlitePool, user: &str, key: &str) -> sqlx::Result<()> {
 mod tests {
     use super::*;
 
+    fn now() -> OffsetDateTime {
+        crate::time::now_utc()
+    }
+
     async fn db_with_user() -> SqlitePool {
         let db = crate::test_support::db().await;
         sqlx::query("INSERT INTO users (user_id, user_name, user_password, user_role) VALUES ('u', 'u', 'x', 'user')").execute(&db).await.unwrap();
@@ -123,21 +137,21 @@ mod tests {
     #[tokio::test]
     async fn a_key_is_claimed_once_while_its_request_is_running() {
         let db = db_with_user().await;
-        assert!(claim(&db, "u", "k").await.unwrap());
-        assert!(!claim(&db, "u", "k").await.unwrap(), "a second claim while the first runs is refused");
-        assert!(claim(&db, "u", "other").await.unwrap(), "another key is free");
+        assert!(claim(&db, "u", "k", now()).await.unwrap());
+        assert!(!claim(&db, "u", "k", now()).await.unwrap(), "a second claim while the first runs is refused");
+        assert!(claim(&db, "u", "other", now()).await.unwrap(), "another key is free");
     }
 
     #[tokio::test]
     async fn an_unanswered_claim_is_taken_over_only_once_it_is_stale() {
         let db = db_with_user().await;
-        assert!(claim(&db, "u", "k").await.unwrap());
+        assert!(claim(&db, "u", "k", now()).await.unwrap());
         age(&db, &format!("-{} seconds", STALE_SECS - 30)).await;
-        assert!(!claim(&db, "u", "k").await.unwrap(), "still within the request timeout");
+        assert!(!claim(&db, "u", "k", now()).await.unwrap(), "still within the request timeout");
         age(&db, &format!("-{} seconds", STALE_SECS + 30)).await;
         // Same day: with `datetime('now', …)` against `…Z` text this claim would never look stale.
-        assert!(claim(&db, "u", "k").await.unwrap(), "a request that never answered gives its key up");
-        assert!(!claim(&db, "u", "k").await.unwrap(), "the takeover is a fresh claim");
+        assert!(claim(&db, "u", "k", now()).await.unwrap(), "a request that never answered gives its key up");
+        assert!(!claim(&db, "u", "k", now()).await.unwrap(), "the takeover is a fresh claim");
         let at: String = sqlx::query_scalar("SELECT created_at FROM idempotency_keys").fetch_one(&db).await.unwrap();
         assert!(at.ends_with('Z') && at.contains('T'), "the takeover writes …Z text: {at}");
     }
@@ -145,24 +159,24 @@ mod tests {
     #[tokio::test]
     async fn an_answered_key_is_never_taken_over_however_old() {
         let db = db_with_user().await;
-        assert!(claim(&db, "u", "k").await.unwrap());
+        assert!(claim(&db, "u", "k", now()).await.unwrap());
         sqlx::query("UPDATE idempotency_keys SET status = 200, body = '{}'").execute(&db).await.unwrap();
         age(&db, "-1 day").await;
-        assert!(!claim(&db, "u", "k").await.unwrap());
+        assert!(!claim(&db, "u", "k", now()).await.unwrap());
     }
 
     #[tokio::test]
     async fn forget_frees_the_key_and_prune_drops_only_old_ones() {
         let db = db_with_user().await;
-        claim(&db, "u", "k").await.unwrap();
+        claim(&db, "u", "k", now()).await.unwrap();
         forget(&db, "u", "k").await.unwrap();
-        assert!(claim(&db, "u", "k").await.unwrap(), "a failed request's key can be used again");
+        assert!(claim(&db, "u", "k", now()).await.unwrap(), "a failed request's key can be used again");
 
-        claim(&db, "u", "new").await.unwrap();
-        claim(&db, "u", "six-days").await.unwrap();
+        claim(&db, "u", "new", now()).await.unwrap();
+        claim(&db, "u", "six-days", now()).await.unwrap();
         sqlx::query("UPDATE idempotency_keys SET created_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-8 days') WHERE key = 'k'").execute(&db).await.unwrap();
         sqlx::query("UPDATE idempotency_keys SET created_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-6 days') WHERE key = 'six-days'").execute(&db).await.unwrap();
-        prune(&db).await.unwrap();
+        prune(&db, now()).await.unwrap();
         let left: Vec<String> = sqlx::query_scalar("SELECT key FROM idempotency_keys ORDER BY key").fetch_all(&db).await.unwrap();
         assert_eq!(left, ["new", "six-days"]);
     }
