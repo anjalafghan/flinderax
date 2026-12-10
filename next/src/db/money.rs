@@ -7,11 +7,13 @@
 
 pub mod answers;
 pub mod cards;
+pub mod checks;
 pub mod commitments;
 pub mod goals;
 pub mod moves;
 pub mod planned;
 pub mod settle;
+pub mod transfer_parts;
 pub mod transfer_tags;
 pub mod transfers;
 
@@ -172,6 +174,7 @@ pub async fn load_input(conn: &mut SqliteConnection, user_id: &str, today: Date,
         questions,
         answers: stored.into_iter().map(|a| a.answer).collect(),
         before_answers,
+        balance_checks: checks::latest(conn, user_id).await?,
     })
 }
 

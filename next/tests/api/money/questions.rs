@@ -322,6 +322,8 @@ async fn money_from_before_is_asked_once() {
     let q = r.json["questions"].as_array().unwrap().iter().find(|q| q["txn_id"] == before).unwrap().clone();
     assert_eq!((q["amount_paise"].as_i64(), q["answered_paise"].as_i64()), (Some(542_900), Some(542_900)), "nothing more to ask");
     assert_eq!(t.scalar(&format!("SELECT COUNT(*) FROM reserve_before_answers WHERE user_id = '{}' AND window_start = '2026-10-27'", s.user_id)).await, 1);
+    // S2-R18: it saw ₹5,429 gone with no withdrawal to show for it, and covers no more of that.
+    assert_eq!(t.scalar(&format!("SELECT undated_paise FROM reserve_before_answers WHERE user_id = '{}'", s.user_id)).await, 542_900);
     // Still listed, with its answer, so it can be seen and cleared (S2-R17); no more to answer.
     let r = get_as(&t, &s, "/api/money/questions").await;
     let b = r.json.as_array().unwrap().iter().find(|q| q["txn_id"] == before).unwrap().clone();

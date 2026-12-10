@@ -219,10 +219,14 @@ pub async fn record_import(conn: &mut SqliteConnection, user_id: &str, r: &Impor
 pub async fn rows_to_recheck(db: &mut SqliteConnection, user_id: &str) -> sqlx::Result<Vec<(String, String, String, String, bool)>> {
     sqlx::query_as(
         // The saved payee stands in for a missing narration: before the Kotak formats were read,
-        // a narration this code did not know was stored whole as the payee.
-        "SELECT txn_id, direction, COALESCE(raw_text, merchant), category, card_id IS NOT NULL FROM transactions
-         WHERE user_id = ? AND on_statement = 1 AND category_locked = 0
-           AND COALESCE(raw_text, merchant) IS NOT NULL",
+        // a narration this code did not know was stored whole as the payee. A transfer the
+        // matching found (a tap, the other half, a "Moved to HDFC" landing) is not the narration's
+        // to undo.
+        "SELECT t.txn_id, t.direction, COALESCE(t.raw_text, t.merchant), t.category, t.card_id IS NOT NULL FROM transactions t
+         WHERE t.user_id = ? AND t.on_statement = 1 AND t.category_locked = 0
+           AND COALESCE(t.raw_text, t.merchant) IS NOT NULL
+           AND NOT (t.category = 'transfer' AND (EXISTS (SELECT 1 FROM moves m WHERE m.to_txn_id = t.txn_id OR m.from_txn_id = t.txn_id)
+                                                 OR EXISTS (SELECT 1 FROM reserve_answers r WHERE r.landed_txn_id = t.txn_id)))",
     )
     .bind(user_id)
     .fetch_all(db)
@@ -235,7 +239,7 @@ pub async fn layouts(db: &SqlitePool, user_id: &str) -> sqlx::Result<Vec<(String
 }
 
 /// Keeps a layout under its header signature, replacing any saved one for it.
-pub async fn save_layout(db: &SqlitePool, user_id: &str, signature: &str, mapping_json: &str, label: &str) -> sqlx::Result<()> {
+pub async fn save_layout(db: &mut SqliteConnection, user_id: &str, signature: &str, mapping_json: &str, label: &str) -> sqlx::Result<()> {
     sqlx::query(
         "INSERT INTO statement_profiles (user_id, signature, mapping_json, label) VALUES (?, ?, ?, ?)
          ON CONFLICT (user_id, signature) DO UPDATE SET mapping_json = excluded.mapping_json, label = excluded.label",

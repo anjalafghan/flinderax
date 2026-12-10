@@ -22,6 +22,8 @@ use crate::{
     http::error::{AppError, bad_request, not_found},
     rules::{
         alerts::{Direction, categorize},
+        dates::parse_ymd_prefix,
+        money::income::is_card_payment_credit,
         ingest::{balance_chain, holder_suggestion, statement_key, statement_structure},
         narration::{self, Owner},
         statement::{self as parser, Mapping, StatementRow},
@@ -402,6 +404,10 @@ async fn import_in(tx: &mut SqliteConnection, user_id: &str, input: StatementInp
         import.row(&mut *tx, row).await?;
     }
     let mut res = import.res;
+    // Card payments passing through CRED among its rows (S2-R4).
+    if let (Some(first), Some(last)) = (res.first_date.as_deref().and_then(parse_ymd_prefix), res.last_date.as_deref().and_then(parse_ymd_prefix)) {
+        store::file_cred_pairs(&mut *tx, user_id, first, last).await?;
+    }
     // The transfers this statement shows (the spending account's or the reserve's).
     if let (Some(account_id), Some(first), Some(last)) = (&target.account_id, &res.first_date, &res.last_date)
         && transfers::moves_money_between(&mut *tx, account_id).await?
@@ -456,18 +462,34 @@ async fn recategorize_in(tx: &mut SqliteConnection, user_id: &str) -> Result<usi
         if category == current || (category == "uncategorized" && current != "uncategorized") {
             continue;
         }
+        // A card payment passing through CRED was filed `transfer` with its debit (S2-R4, and the
+        // import's repair): the narration alone does not undo it.
+        if current == "transfer" && is_card_payment_credit(&direction, None, Some(&raw)) {
+            continue;
+        }
         ledger::set_category(&mut *tx, user_id, &txn_id, &category).await?;
         changed += 1;
     }
     Ok(changed)
 }
 
+/// A column layout to keep under its header signature with the import that used it.
+pub struct Layout {
+    pub signature: String,
+    pub mapping_json: String,
+    pub label: String,
+}
+
 /// Imports, then re-checks the user's older statement rows against the current rules and
-/// keywords, both in one transaction.
-pub async fn import_and_catch_up(db: &SqlitePool, user_id: &str, input: StatementInput, received: Received) -> Result<StatementResult, AppError> {
+/// keywords, and keeps the layout it was read with when one is given: all in one transaction, so
+/// a failed import keeps no layout (R19).
+pub async fn import_and_catch_up(db: &SqlitePool, user_id: &str, input: StatementInput, received: Received, layout: Option<Layout>) -> Result<StatementResult, AppError> {
     let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
     let mut result = import_in(&mut tx, user_id, input, received).await?;
     result.older_recategorized = recategorize_in(&mut tx, user_id).await?;
+    if let Some(l) = layout {
+        store::statement::save_layout(&mut tx, user_id, &l.signature, &l.mapping_json, &l.label).await?;
+    }
     tx.commit().await?;
     Ok(result)
 }

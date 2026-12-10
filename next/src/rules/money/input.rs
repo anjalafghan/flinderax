@@ -305,6 +305,19 @@ pub struct BeforeAnswerIn {
     pub account_id: String,
     pub window_start: Date,
     pub parts: Vec<AnswerPart>,
+    /// What of the reserve's shortfall no withdrawal showed when it was given: it covers no more of
+    /// that kind of money (S2-R18), so a later "Avl Bal" correction down is asked.
+    pub undated_seen: i64,
+}
+
+/// An account's latest "Avl Bal" check: the balance joy expected at `at` (`…Z`) and the bank's own
+/// figure then, which joy took.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BalanceCheckIn {
+    pub account_id: String,
+    pub at: String,
+    pub expected: i64,
+    pub bank: i64,
 }
 
 /// A reserve debit that needs an answer, with what has been answered of it so far.
@@ -377,6 +390,8 @@ pub struct PlanInput {
     pub answers: Vec<AnswerIn>,
     /// The stored answers to each reserve's "money that went before" question, oldest first.
     pub before_answers: Vec<BeforeAnswerIn>,
+    /// Each account's latest "Avl Bal" check (PF3): `plan()` shows it when the bank disagreed.
+    pub balance_checks: Vec<BalanceCheckIn>,
 }
 
 impl PlanInput {

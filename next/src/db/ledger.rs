@@ -79,6 +79,24 @@ pub async fn set_balance(db: &mut SqliteConnection, account_id: &str, paise: i64
     Ok(Some(name_and_balance(db, account_id).await?))
 }
 
+/// The balance joy knew for `account_id` at the instant `at` (RFC 3339 UTC): its real figure plus
+/// the moves dated after it and no later than `at`. `None` while there is no real figure, or when
+/// `at` is not after it (the figure already speaks for that instant): nothing to check against.
+pub async fn expected_at(db: &mut SqliteConnection, account_id: &str, at: &str) -> sqlx::Result<Option<i64>> {
+    let row: Option<(i64, Option<String>)> = sqlx::query_as("SELECT base_paise, balance_as_of FROM accounts WHERE account_id = ?").bind(account_id).fetch_optional(&mut *db).await?;
+    let Some((base, Some(as_of))) = row else { return Ok(None) };
+    if at <= as_of.as_str() {
+        return Ok(None);
+    }
+    let moved: i64 = sqlx::query_scalar("SELECT COALESCE(SUM(amount_paise), 0) FROM balance_moves WHERE account_id = ? AND at > ? AND at <= ?")
+        .bind(account_id)
+        .bind(&as_of)
+        .bind(at)
+        .fetch_one(db)
+        .await?;
+    Ok(Some(base.saturating_add(moved)))
+}
+
 /// Moves `account_id` by `signed` for money that moved at `at` (made by `txn_id`). It counts when
 /// it is dated after the real figure (always, while there is none); one dated before is already in
 /// that figure and is kept only as a record. Returns the account's name and new balance when it counted.
@@ -411,6 +429,20 @@ mod tests {
         // A late older one is refused.
         assert_eq!(set_balance(c, "a", 1, "2026-11-06T23:00:00Z", BalanceSource::BankText).await.unwrap(), None);
         assert_eq!(state(c).await.0, 900);
+    }
+
+    #[tokio::test]
+    async fn expected_is_the_figure_plus_the_moves_up_to_then() {
+        let db = db_with_account(Some("2026-11-05T10:00:00Z")).await;
+        let c = &mut conn(&db).await;
+        add_move(c, "a", -10, "2026-11-05T11:00:00Z", None, now()).await.unwrap();
+        add_move(c, "a", -20, "2026-11-05T13:00:00Z", None, now()).await.unwrap();
+        assert_eq!(expected_at(c, "a", "2026-11-05T12:00:00Z").await.unwrap(), Some(90), "only the moves up to then");
+        assert_eq!(expected_at(c, "a", "2026-11-05T13:00:00Z").await.unwrap(), Some(70), "one at that instant counts");
+        assert_eq!(expected_at(c, "a", "2026-11-05T10:00:00Z").await.unwrap(), None, "the figure's own instant");
+        assert_eq!(expected_at(c, "a", "2026-11-05T09:00:00Z").await.unwrap(), None, "older than the figure");
+        let none = db_with_account(None).await;
+        assert_eq!(expected_at(&mut *conn(&none).await, "a", "2026-11-05T12:00:00Z").await.unwrap(), None, "no real figure yet");
     }
 
     #[test]

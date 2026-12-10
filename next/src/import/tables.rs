@@ -418,6 +418,7 @@ pub const NEW_EMPTY: &[(&str, &str)] = &[
     ),
     ("reserve_answers", "the reserve's questions are new: the old app never asked what a withdrawal was"),
     ("reserve_before_answers", "the reserve's questions are new: nothing about money from before was ever answered"),
+    ("balance_checks", "the bank texts' checks of the engine are new: the old app kept no expected balance to check against"),
 ];
 
 /// Removed features: their rows go to `removed-<day>.json` and nowhere else.

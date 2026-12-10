@@ -513,7 +513,12 @@ source: string,
 /**
  * The reserve's credit that shows this move happened.
  */
-to_txn_id: string | null, };
+to_txn_id: string | null, 
+/**
+ * What of an "I moved" tap the bank has not shown yet ("tapped, not seen yet", S2-R20): the
+ * whole tap until a bank row shows it; 0 for anything else.
+ */
+unseen_paise: number, };
 
 export type MoveId = { move_id: string, status: boolean, };
 

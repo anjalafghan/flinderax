@@ -96,6 +96,15 @@ pub async fn claim_seen(conn: &mut SqliteConnection, user_id: &str, t: &Tapped<'
             }
         }
     }
+    // Transfers smaller than the tap, seen in both banks first: parts of it (S2-R20).
+    if found.is_empty() {
+        for row in super::transfer_parts::seen_parts(conn, user_id, t, &on, now).await? {
+            if row.direction == "debit" {
+                debits_seen += row.amount;
+            }
+            found.push(row);
+        }
+    }
     if debits_seen == 0 {
         found.extend(claim_debits(conn, user_id, move_id, from, amount, &on, now).await?);
     }

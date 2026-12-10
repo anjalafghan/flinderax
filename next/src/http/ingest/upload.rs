@@ -10,7 +10,7 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 
-use super::statement::{StatementInput, StatementResult, import_and_catch_up};
+use super::statement::{Layout, StatementInput, StatementResult, import_and_catch_up};
 use crate::{
     db::ingest::statement as store,
     http::{
@@ -37,7 +37,7 @@ pub struct StatementPayload {
 /// `POST /api/ingest/statement`: the JSON form of the import (the body carries the CSV text).
 pub async fn statement(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<StatementPayload>) -> Result<Json<StatementResult>, AppError> {
     let input = StatementInput { csv: p.csv, account_id: p.account_id, card_id: p.card_id, mapping: None };
-    Ok(Json(import_and_catch_up(&state.db, &user_id, input, super::received(&state)).await?))
+    Ok(Json(import_and_catch_up(&state.db, &user_id, input, super::received(&state), None).await?))
 }
 
 fn multipart_error(e: MultipartError) -> AppError {
@@ -105,13 +105,12 @@ async fn saved_layout(db: &sqlx::SqlitePool, user_id: &str, csv: &str) -> Result
     Ok(None)
 }
 
-/// Keeps a layout under its header signature, replacing any saved one for it.
-async fn save_layout(db: &sqlx::SqlitePool, user_id: &str, signature: &str, mapping: &Mapping, label: &str) -> Result<(), AppError> {
-    let json = serde_json::to_string(mapping).map_err(internal)?;
+/// A layout to keep under its header signature (replacing any saved one for it), with its label.
+fn layout(signature: String, mapping: &Mapping, label: &str) -> Result<Layout, AppError> {
+    let mapping_json = serde_json::to_string(mapping).map_err(internal)?;
     let label: String = label.trim().chars().take(60).collect();
     let label = if label.is_empty() { "Statement layout".to_string() } else { label };
-    store::save_layout(db, user_id, signature, &json, &label).await?;
-    Ok(())
+    Ok(Layout { signature, mapping_json, label })
 }
 
 /// `POST /api/ingest/statement/upload`: multipart with `file`, optional `account_id` or `card_id`,
@@ -139,12 +138,13 @@ pub async fn statement_upload(State(state): State<AppState>, Extension((user_id,
     }
 
     // Only a mapping the user sent is kept as a layout; the signature comes from this file's header.
-    let to_save = explicit.filter(|_| form.save_profile).map(|m| (parser::signature(&csv, m.header_row), m));
+    // It is kept with the import, in one transaction: a failed import keeps no layout (R19).
+    let to_save = match explicit.filter(|_| form.save_profile) {
+        Some(m) => Some(layout(parser::signature(&csv, m.header_row), &m, &form.label)?),
+        None => None,
+    };
     let input = StatementInput { csv, account_id: form.account_id, card_id: form.card_id, mapping };
-    let result = import_and_catch_up(&state.db, &user_id, input, super::received(&state)).await?;
-    if let Some((signature, mapping)) = to_save {
-        save_layout(&state.db, &user_id, &signature, &mapping, &form.label).await?;
-    }
+    let result = import_and_catch_up(&state.db, &user_id, input, super::received(&state), to_save).await?;
     Ok(Json(result).into_response())
 }
 

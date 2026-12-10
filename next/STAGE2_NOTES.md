@@ -40,3 +40,35 @@
   `source = 'bank'` allocation moves from statement imports.
 - **Not ported (Task 6):** the old "you marked ₹X moved but Kotak doesn't show it" action
   (`unseen_taps`); it reads the process clock and belongs with the actions in Task 10.
+- **The bank's "Avl Bal" checks the engine (Task 7).** A text whose figure is dated after the
+  account's real figure keeps a `balance_checks` row: what joy expected just before it (the real
+  figure plus the moves up to the text's instant, plus the text's own amount) and the bank's figure,
+  which joy then uses. The text's hint says the difference ("Kotak says ₹19,500; joy expected
+  ₹19,400: ₹100 more than joy knew. Using the bank's figure."). The latest check of an account goes
+  into `PlanInput.balance_checks` (PF3) and is shown as `bank_check` while it differs; a later one
+  that agrees clears it. A text at or before the real figure's instant, or on an account with no
+  real figure, checks nothing. A statement's closing balance or a typed one makes no check, and
+  does not clear one (only a later text that agrees does).
+- **CRED pass-through at ingest (S2-R4, Task 7).** After a text or a statement is stored,
+  `db::ingest::file_cred_pairs` runs the engine's `questions::cred_pairs` over the rows around it:
+  a "PAID VIA CRE(D)" credit paired one to one with an equal debit from the same owner within 3 days
+  is filed `transfer` (only from `income`/`uncategorized`, never a hand-set one), whichever came
+  first. An unpaired one stays as filed. Re-checking older statement rows' categories no longer
+  undoes such a transfer, nor one the transfer matching found (a tap, the other half, a "Moved to
+  HDFC" landing); before this, every statement import put them back to `income`. Production copy:
+  84 tagged credits, 62 paired (all already `transfer`), 22 unpaired but filed `transfer` by the
+  import's plain rule (kept: the import keeps the plain rule).
+- **Holder names (Task 7).** `user_settings.holder_names` is read one per line (as the old app
+  saved them) or comma-separated (as the schema note and the brief say).
+- **A transfer smaller than a tap is part of it (S2-R20, Task 7).** A spending→reserve pair within
+  3 days of a tap the same way, no bigger than what the tap has not seen yet, becomes a zero-amount
+  cover row of the tap (`db::money::transfer_parts`), in either order (the tap first, or the pair
+  first and the tap after it). Once the bank shows any of a tap, the tap stands for no more than it
+  has shown on either side (`give_way`): ₹10,000 tapped, ₹6,000 seen in both banks → HDFC −₹6,000,
+  Kotak +₹6,000, savings moved ₹10,000 (the tap), and `MoveRow.unseen_paise` ₹4,000 ("tapped, not
+  seen yet", for Task 10). A tap with no bank row yet still moves both balances in full. A partly
+  seen tap is no longer an anchor that takes any later credit: only a tap its credits already reach
+  is (the Task 6 rule).
+- **S2-R18 (Task 7).** `reserve_before_answers.undated_paise` keeps what of the reserve's shortfall
+  no withdrawal showed when the answer was given (`replay::undated_shortfall`); in the replay an
+  answer counts no more of that kind of money than it saw. Rows from before migration 0009 read 0.

@@ -352,7 +352,7 @@ fn answers_that_validate_refuses() {
 
 /// A before-answer given when the window started `window_start`.
 fn before_answer(window_start: Date, parts: Vec<AnswerPart>) -> BeforeAnswerIn {
-    BeforeAnswerIn { account_id: KOTAK.into(), window_start, parts }
+    BeforeAnswerIn { account_id: KOTAK.into(), window_start, parts, undated_seen: i64::MAX }
 }
 
 fn open_questions(p: &Plan) -> Vec<(String, i64)> {
@@ -424,6 +424,27 @@ fn a_before_answer_explains_only_money_gone_before_its_window() {
     assert_eq!(open_questions(&p), [(replay::before_id(KOTAK), 300_000)]);
     assert_eq!(outcome(&p).1[1], ("backup".to_string(), 634_500), "no goal money taken for it");
     assert_eq!(account(&p, KOTAK).gap.as_ref().map(|g| g.paise), Some(300_000));
+}
+
+#[test]
+fn a_before_answer_covers_money_gone_undated_only_up_to_what_it_saw() {
+    // S2-R18: answered about the 20 Oct withdrawal, when nothing had gone without a withdrawal.
+    let mut i = gold_aged();
+    i.before_answers.push(BeforeAnswerIn { undated_seen: 0, ..before_answer(date!(2026 - 10 - 27), vec![part(AnswerKind::Invested, 787_900)]) });
+    assert!(open_questions(&plan(&i)).is_empty());
+    // That withdrawal is explained since (the money came back), and later the bank's figure comes
+    // in ₹3,000 lower, with no debit to show for it: that is asked, not taken by the old answer.
+    i.questions.clear();
+    i.accounts[1].balance += 787_900 - 300_000;
+    let p = plan(&i);
+    assert_eq!(open_questions(&p), [(replay::before_id(KOTAK), 300_000)]);
+    assert_eq!(question(&p, &replay::before_id(KOTAK)).before_answers[0].applied_paise, 0);
+    assert_eq!(account(&p, KOTAK).gap.as_ref().map(|g| g.paise), Some(300_000));
+    // One that saw ₹1,000 of it covers that much.
+    i.before_answers[0].undated_seen = 100_000;
+    let p = plan(&i);
+    assert_eq!(open_questions(&p), [(replay::before_id(KOTAK), 200_000)]);
+    assert_eq!(replay::undated_shortfall(&i, KOTAK), 300_000, "what an answer now would see");
 }
 
 #[test]

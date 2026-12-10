@@ -1,13 +1,18 @@
 //! One bank text into the ledger (the old `ingest_text`): read it, find its card or account, give it
 //! a category, store it once, and keep the account balance and its freshness honest.
 //!
-//! A card buy turned into an EMI is never a transaction of its own: the purchase it converts is
-//! re-filed, as before. Booking the EMI itself (`card_emis`) comes back in Stage 2.
+//! A card buy turned into an EMI is never a transaction of its own: the EMI is booked on its card
+//! (`card_emis`) and the purchase it converts is re-filed, as before.
+//!
+//! A text with "Avl Bal" dated after the account's real figure checks the engine: the balance joy
+//! expected just before it (plus the text's own money) is kept beside the bank's figure
+//! (`balance_checks`), any difference is said, and the bank's figure is used. A "PAID VIA CRED"
+//! credit with an equal debit within three days is a card payment passing through: `transfer`.
 //!
 //! A text on the spending account or the reserve is matched against the "I moved" taps and the
 //! other half of a transfer (`db::money::transfers::observe`); one a tap or an auto-posting already
-//! moved adds no balance move. Left for later Stage 2 tasks: booking EMIs, own-account pairs,
-//! fixed-payment categories, a card's dues and paybacks.
+//! moved adds no balance move. Left for later Stage 2 tasks: fixed-payment categories, a card's
+//! dues and paybacks.
 
 use nanoid::nanoid;
 use serde::Serialize;
@@ -18,7 +23,7 @@ use crate::{
     db::{
         ingest::{self as store, NewAlertTxn},
         ledger::{self, BalanceSource, TxnRow},
-        money::{settle::posting_stands_for, transfers},
+        money::{checks, settle::posting_stands_for, transfers},
     },
     http::error::{AppError, bad_request},
     rules::{
@@ -112,6 +117,22 @@ async fn category_of(db: &mut SqliteConnection, user_id: &str, text: &str, alert
     Ok(category)
 }
 
+/// What to say when the bank's figure is not the one joy expected; nothing when they agree.
+fn check_word(account: &str, expected: i64, bank: i64) -> Option<String> {
+    let diff = bank.saturating_sub(expected);
+    let how = match diff.signum() {
+        0 => return None,
+        1 => "more",
+        _ => "less",
+    };
+    Some(format!(
+        "{account} says {}; joy expected {}: {} {how} than joy knew. Using the bank's figure.",
+        format_inr(bank),
+        format_inr(expected),
+        format_inr(diff.saturating_abs())
+    ))
+}
+
 /// The old dedupe key, byte for byte: the bank reference when there is one; otherwise the day (and
 /// the bank's time, which tells two same-sized buys at the same place apart), direction, amount,
 /// last digits and normalised merchant.
@@ -132,15 +153,17 @@ pub fn dedupe_key(alert: &Alert, on: Date) -> String {
 /// How far back the purchase an EMI conversion is for may be.
 const EMI_WINDOW_DAYS: i64 = 60;
 
-/// A card buy turned into an EMI (the old `follow_up::book_emi`, without the `card_emis` row):
-/// the purchase it is for becomes `emi_purchase`, locked. `None` when no card of the user's ends
-/// with the text's digits.
-async fn emi_conversion(db: &mut SqliteConnection, user_id: &str, b: &alerts::EmiBooking, today: Date) -> Result<Option<(Option<String>, String)>, AppError> {
+/// A card buy turned into an EMI (the old `follow_up::book_emi`): the EMI is booked on the card
+/// (`card_emis`, once per card, principal and month), and the purchase it is for becomes
+/// `emi_purchase`, locked. `None` when no card of the user's ends with the text's digits.
+async fn emi_conversion(db: &mut SqliteConnection, user_id: &str, b: &alerts::EmiBooking, received: Received) -> Result<Option<(Option<String>, String)>, AppError> {
     let Some(l4) = &b.last4 else { return Ok(None) };
     let Some(card) = store::card_ending(&mut *db, user_id, l4).await? else { return Ok(None) };
+    let today = received.today();
+    let label = b.merchant.clone().unwrap_or_else(|| "EMI".into());
+    store::book_card_emi(&mut *db, &card, &label, b, &crate::rules::dates::month_key_of(today), received.at).await?;
     let since = (today - Duration::days(EMI_WINDOW_DAYS)).to_string();
     let bought = store::refile_emi_purchase(&mut *db, user_id, &card, b.principal_paise, &since).await?;
-    let label = b.merchant.clone().unwrap_or_else(|| "EMI".into());
     let hint = format!(
         "{label} is now an EMI of {} a month for {} months. joy counts the instalments, not the {} at once.",
         format_inr(b.monthly_paise),
@@ -170,7 +193,7 @@ async fn ingest_in(db: &mut SqliteConnection, user_id: &str, text: &str, source:
     // spend. The old app fell through to an ordinary debit when the card was unknown, which
     // counted the buy twice; here such a text is kept with the unread ones instead.
     if let Some(booking) = alerts::parse_emi_booking(text) {
-        return Ok(match emi_conversion(&mut *db, user_id, &booking, today).await? {
+        return Ok(match emi_conversion(&mut *db, user_id, &booking, received).await? {
             Some((bought, hint)) => {
                 let transaction = match bought {
                     Some(id) => ledger::load_txn(&mut *db, user_id, &id).await?,
@@ -238,6 +261,10 @@ async fn ingest_in(db: &mut SqliteConnection, user_id: &str, text: &str, source:
     if let Some(rrn) = narration::rrn_of(text) {
         store::set_rrn(&mut *db, user_id, &txn_id, &rrn).await?;
     }
+    // A card payment passing through CRED: this credit, or the one this debit pays back (S2-R4).
+    if account_id.is_some() {
+        store::file_cred_pairs(&mut *db, user_id, on, on).await?;
+    }
 
     // When the text speaks for: its own time, else when it came.
     let at = received.text_instant(on, alert.time.as_deref());
@@ -266,8 +293,15 @@ async fn ingest_in(db: &mut SqliteConnection, user_id: &str, text: &str, source:
         ledger::add_move(&mut *db, wallet, alert.amount_paise, &at, Some(&txn_id), received.at).await?;
     }
     // "Avl Bal" is the bank's own figure: the new real figure, unless a newer one is known. Moves
-    // dated after it still count on top.
+    // dated after it still count on top. When it is newer, it checks the engine: what joy expected
+    // just before it, with this text's own money, is kept beside it, and any difference is said.
+    let mut check_hint = None;
     if let (Some(acct), Some(bal)) = (&account_id, alert.balance_paise) {
+        if let Some(before) = ledger::expected_at(&mut *db, acct, &at).await? {
+            let expected = before.saturating_add(signed);
+            checks::record(&mut *db, &checks::NewCheck { account_id: acct, txn_id: Some(&txn_id), at: &at, expected_paise: expected, bank_paise: bal }, received.at).await?;
+            check_hint = check_word(&ledger::account_name(&mut *db, acct).await?, expected, bal);
+        }
         // Kept even when an out-of-order alert is too old to change the account balance.
         ledger::record_snapshot(&mut *db, user_id, acct, &on_s, bal, "alert").await?;
         if let Some(now) = ledger::set_balance(&mut *db, acct, bal, &at, BalanceSource::BankText).await? {
@@ -275,7 +309,9 @@ async fn ingest_in(db: &mut SqliteConnection, user_id: &str, text: &str, source:
         }
     }
 
-    let hint = if stale {
+    let hint = if check_hint.is_some() {
+        check_hint
+    } else if stale {
         Some(format!("This text is from {on_s}: it is filed on that day, and today's balances were left alone."))
     } else if cash_wallet.is_some() {
         Some(format!("{} is now in your cash wallet: what you pay from it is the spending.", format_inr(alert.amount_paise)))

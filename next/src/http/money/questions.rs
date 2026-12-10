@@ -33,7 +33,7 @@ use crate::{
         input::{GoalBucket, PlanInput, Role},
         plan,
         questions::{AnswerKind, AnswerPart},
-        replay::{before_account, validate, window_start},
+        replay::{before_account, undated_shortfall, validate, window_start},
         Plan,
     },
     state::AppState,
@@ -159,7 +159,10 @@ pub async fn answer(State(state): State<AppState>, Extension((user_id, _)): User
     }
     let now = to_rfc3339(state.now());
     match before {
-        Some(account_id) => answers::add_before_answer(&mut tx, &user_id, account_id, window_start(s.input.today), &body.parts, &now).await?,
+        Some(account_id) => {
+            let undated = undated_shortfall(&s.input, account_id);
+            answers::add_before_answer(&mut tx, &user_id, account_id, window_start(s.input.today), undated, &body.parts, &now).await?
+        }
         None => answers::write_answer(&mut tx, &user_id, &body.txn_id, &body.parts, &now).await?,
     }
     Ok(Json(replanned(&state, tx, &user_id).await?).into_response())

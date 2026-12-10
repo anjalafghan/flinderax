@@ -74,6 +74,9 @@ pub struct MoveRow {
     pub source: String,
     /// The reserve's credit that shows this move happened.
     pub to_txn_id: Option<String>,
+    /// What of an "I moved" tap the bank has not shown yet ("tapped, not seen yet", S2-R20): the
+    /// whole tap until a bank row shows it; 0 for anything else.
+    pub unseen_paise: i64,
 }
 
 /// A move as it is recorded.
@@ -170,8 +173,12 @@ pub async fn delete_move(conn: &mut SqliteConnection, user_id: &str, move_id: &s
 /// The latest 50 moves (cover rows are part of their tap, so not listed).
 pub async fn list_moves(conn: &mut SqliteConnection, user_id: &str) -> sqlx::Result<Vec<MoveRow>> {
     sqlx::query_as(
-        "SELECT move_id, kind, move_key AS key, amount_paise, mode, from_account_id, to_account_id, created_at, source, to_txn_id
-           FROM moves WHERE user_id = ? AND tap_id IS NULL ORDER BY created_at DESC, rowid DESC LIMIT 50",
+        "SELECT m.move_id, m.kind, m.move_key AS key, m.amount_paise, m.mode, m.from_account_id, m.to_account_id, m.created_at, m.source, m.to_txn_id,
+                CASE WHEN m.source = 'tap' AND m.mode = 'moved' THEN MAX(0, m.amount_paise - MAX(
+                    COALESCE((SELECT SUM(x.amount_paise) FROM transactions x WHERE x.txn_id IN (SELECT c.from_txn_id FROM moves c WHERE c.move_id = m.move_id OR c.tap_id = m.move_id)), 0),
+                    COALESCE((SELECT SUM(x.amount_paise) FROM transactions x WHERE x.txn_id IN (SELECT c.to_txn_id FROM moves c WHERE c.move_id = m.move_id OR c.tap_id = m.move_id)), 0)))
+                ELSE 0 END AS unseen_paise
+           FROM moves m WHERE m.user_id = ? AND m.tap_id IS NULL ORDER BY m.created_at DESC, m.rowid DESC LIMIT 50",
     )
     .bind(user_id)
     .fetch_all(conn)

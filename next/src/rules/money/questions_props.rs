@@ -160,7 +160,7 @@ proptest! {
                 1 => part(AnswerKind::WantFromSavings, amount),
                 _ => part(AnswerKind::Invested, amount),
             };
-            i.before_answers.push(BeforeAnswerIn { account_id: KOTAK.into(), window_start: windows[w], parts: vec![part] });
+            i.before_answers.push(BeforeAnswerIn { account_id: KOTAK.into(), window_start: windows[w], parts: vec![part], undated_seen: i64::MAX });
         }
         let p = plan(&i);
         let q = question(&p, &replay::before_id(KOTAK));

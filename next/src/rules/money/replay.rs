@@ -204,7 +204,13 @@ struct Shortfall {
 impl Shortfall {
     /// What of it went before `day`.
     fn before(&self, day: Date) -> i64 {
-        self.aged.iter().filter(|(on, _)| *on < day).map(|x| x.1).fold(self.undated, i64::saturating_add)
+        self.before_seen(day, i64::MAX)
+    }
+
+    /// What of it went before `day`, counting of the undated part no more than `undated_seen`, what
+    /// an answer saw of it when it was given (S2-R18).
+    fn before_seen(&self, day: Date, undated_seen: i64) -> i64 {
+        self.aged.iter().filter(|(on, _)| *on < day).map(|x| x.1).fold(self.undated.min(undated_seen.max(0)), i64::saturating_add)
     }
 }
 
@@ -236,6 +242,13 @@ pub fn shortfall_before(input: &PlanInput, account_id: &str, day: Date) -> i64 {
     shortfalls(&cur, &p).into_iter().find(|(id, _)| id == account_id).map_or(0, |(_, s)| s.before(day))
 }
 
+/// What of `account_id`'s shortfall no withdrawal shows (an "Avl Bal" correction down, money gone
+/// before any withdrawal joy has): what an answer about money from before given now sees of it.
+pub fn undated_shortfall(input: &PlanInput, account_id: &str) -> i64 {
+    let (cur, p, _) = with_answers(input);
+    shortfalls(&cur, &p).into_iter().find(|(id, _)| id == account_id).map_or(0, |(_, s)| s.undated)
+}
+
 /// `parts` cut to `left` in order (what does not fit is dropped).
 fn fit(parts: &[AnswerPart], left: i64) -> Vec<AnswerPart> {
     let mut left = left.max(0);
@@ -265,7 +278,8 @@ pub fn run(input: &PlanInput) -> Plan {
         let Some((_, money)) = owed.iter().find(|(id, _)| *id == b.account_id) else { continue };
         let so_far = applied.get(&b.account_id).copied().unwrap_or(0);
         // Only money that went before its window, less what earlier answers already explained.
-        let parts = fit(&b.parts, money.before(b.window_start.min(since)).saturating_sub(so_far));
+        // and of money no withdrawal shows, no more than it saw (S2-R18).
+        let parts = fit(&b.parts, money.before_seen(b.window_start.min(since), b.undated_seen).saturating_sub(so_far));
         let amount = parts.iter().map(|x| x.amount_paise).fold(0i64, i64::saturating_add);
         let mut out = BeforeAnswerOut { window_start: b.window_start, parts: b.parts.clone(), applied_paise: 0, draws: Vec::new() };
         let q = before_question(&b.account_id, amount, 0, input.today, Vec::new());

@@ -8,9 +8,15 @@ use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use rand::RngCore;
 use sha2::{Digest, Sha256};
 use sqlx::{SqliteConnection, SqliteExecutor, SqlitePool};
-use time::OffsetDateTime;
+use time::{Date, Duration, OffsetDateTime};
 
-use crate::{rules::alerts::Alert, time::to_rfc3339};
+use crate::{
+    rules::{
+        alerts::{Alert, EmiBooking},
+        money::questions::{cred_pairs, CRED_DAYS},
+    },
+    time::to_rfc3339,
+};
 
 pub mod statement;
 
@@ -62,10 +68,16 @@ pub async fn load_rules<'e>(db: impl SqliteExecutor<'e>, user_id: &str) -> sqlx:
 }
 
 /// The names the account holder goes by, so money to or from them reads as a move between their
-/// own accounts. The old app kept them in `user_settings.holder_names`, which comes over with the
-/// settings in Stage 2; until then there are none, as for a person who never saved any.
-pub async fn holder_names<'e>(_db: impl SqliteExecutor<'e>, _user_id: &str) -> sqlx::Result<Vec<String>> {
-    Ok(Vec::new())
+/// own accounts (`user_settings.holder_names`). The old app saved them one per line; the schema
+/// notes them comma-separated: either reads.
+pub async fn holder_names<'e>(db: impl SqliteExecutor<'e>, user_id: &str) -> sqlx::Result<Vec<String>> {
+    let raw: Option<String> = sqlx::query_scalar("SELECT holder_names FROM user_settings WHERE user_id = ?").bind(user_id).fetch_optional(db).await?;
+    Ok(split_names(&raw.unwrap_or_default()))
+}
+
+/// Holder names as saved: one per line or comma-separated, blanks dropped.
+pub fn split_names(raw: &str) -> Vec<String> {
+    raw.split(['\n', '\r', ',']).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string).collect()
 }
 
 /// An account's digits: its own, then any debit cards' ("4821, 5310").
@@ -175,6 +187,54 @@ pub async fn refile_emi_purchase(db: &mut SqliteConnection, user_id: &str, card_
     Ok(bought)
 }
 
+/// Books a card buy turned into an EMI (`card_emis`) on `card_id`, labelled `label`: the booking's
+/// monthly amount for its months, its principal to pay off, as of `month` (`YYYY-MM`, the text's).
+/// Once per card, principal and month: the same text forwarded twice books one. Whether it booked one.
+pub async fn book_card_emi(db: &mut SqliteConnection, card_id: &str, label: &str, b: &EmiBooking, month: &str, now: OffsetDateTime) -> sqlx::Result<bool> {
+    let done = sqlx::query(
+        "INSERT INTO card_emis (emi_id, card_id, label, monthly_paise, remaining_principal_paise, months_left, as_of_month, created_at)
+         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8
+          WHERE NOT EXISTS (SELECT 1 FROM card_emis WHERE card_id = ?2 AND remaining_principal_paise = ?5 AND as_of_month = ?7)",
+    )
+    .bind(nanoid::nanoid!())
+    .bind(card_id)
+    .bind(label)
+    .bind(b.monthly_paise)
+    .bind(b.principal_paise)
+    .bind(b.months)
+    .bind(month)
+    .bind(to_rfc3339(now))
+    .execute(db)
+    .await?;
+    Ok(done.rows_affected() == 1)
+}
+
+// ---------- a card payment passing through (CRED) ----------
+
+/// S2-R4 at ingest: a credit tagged "PAID VIA CRE(D)" with a debit of the same amount from the same
+/// owner within `CRED_DAYS` is a card payment passing through, filed `transfer`. The pairs are the
+/// engine's own (`questions::cred_pairs`, one to one), over the rows around `first..=last`; a
+/// credit with no such debit stays as it was filed (someone may pay through the CRED app), and one
+/// set by hand or filed as anything but income is left alone. How many it re-filed.
+pub async fn file_cred_pairs(db: &mut SqliteConnection, user_id: &str, first: Date, last: Date) -> sqlx::Result<u64> {
+    let near = Duration::days(CRED_DAYS);
+    let ledger = crate::db::money::answers::load_ledger(&mut *db, user_id, first - near - near, last + near + near).await?;
+    let mut filed = 0;
+    for (credit, _) in cred_pairs(&ledger) {
+        let Some(row) = ledger.iter().find(|r| r.txn_id == credit) else { continue };
+        if row.on < first - near || row.on > last + near {
+            continue;
+        }
+        filed += sqlx::query("UPDATE transactions SET category = 'transfer' WHERE txn_id = ? AND user_id = ? AND category_locked = 0 AND category IN ('income', 'uncategorized')")
+            .bind(&credit)
+            .bind(user_id)
+            .execute(&mut *db)
+            .await?
+            .rows_affected();
+    }
+    Ok(filed)
+}
+
 // ---------- texts the parser could not read ----------
 
 /// How long an unreadable alert stays in the inbox, and how many a person can have at once.
@@ -229,6 +289,14 @@ pub async fn dismiss_unrecognized(db: &SqlitePool, user_id: &str, alert_id: &str
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn holder_names_read_lines_or_commas() {
+        assert_eq!(split_names("A KUMAR"), ["A KUMAR"]);
+        assert_eq!(split_names("A KUMAR\nANJU K\r\n"), ["A KUMAR", "ANJU K"]);
+        assert_eq!(split_names(" A KUMAR , ANJU K,,"), ["A KUMAR", "ANJU K"]);
+        assert!(split_names("").is_empty());
+    }
 
     #[test]
     fn key_hash_ignores_surrounding_whitespace() {

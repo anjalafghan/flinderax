@@ -101,6 +101,15 @@ impl Ctx {
         self.open.split(amount, purpose)
     }
 
+    /// The SQLite modifier for the local day of a stored instant.
+    pub(super) fn local(&self) -> &str {
+        &self.local
+    }
+
+    pub(super) fn offset_minutes(&self) -> i64 {
+        self.offset_minutes
+    }
+
     /// Puts back what a move being replaced had taken, so the new split sees it as open again.
     pub(super) fn give_back(&mut self, kind: &str, key: &str, amount: i64) {
         if kind == "allocation" && key == self.open.alloc_key {
@@ -364,6 +373,10 @@ async fn observe_credit(conn: &mut SqliteConnection, ctx: &mut Ctx, user_id: &st
     };
     // Nothing shows the money came from the spending account: leave it (it can be tagged by hand).
     let Some(debit) = debit else { return Ok(false) };
+    // Less than a tap still waits to see: part of that tap (S2-R20).
+    if super::transfer_parts::part_of_a_tap(conn, ctx, user_id, credit, &debit, now).await? {
+        return Ok(true);
+    }
     mark_transfer(conn, user_id, &credit.txn_id).await?;
     mark_transfer(conn, user_id, &debit.txn_id).await?;
     let pieces = ctx.pieces(credit.amount, credit.on, None);
@@ -441,11 +454,14 @@ pub(super) async fn link(conn: &mut SqliteConnection, move_ids: &[String], side:
 /// the taps' own balance moves give way to them. Returns true when a tap took `credit`.
 async fn cover_taps(conn: &mut SqliteConnection, ctx: &mut Ctx, user_id: &str, credit: &Row, now: OffsetDateTime) -> Result<bool, AppError> {
     let on = credit.on.to_string();
-    // A tap that already took credits this way takes this one too.
+    // A tap that already took credits this way, enough to reach it, takes this one too (one only
+    // partly seen takes only transfers, as parts: S2-R20).
     let anchor: Option<String> = sqlx::query_scalar(
         "SELECT t.move_id FROM moves t
           WHERE t.user_id = ?1 AND t.source = 'tap' AND t.to_account_id = ?2
             AND EXISTS (SELECT 1 FROM moves c WHERE c.tap_id = t.move_id)
+            AND COALESCE((SELECT SUM(x.amount_paise) FROM transactions x
+                           WHERE x.txn_id IN (SELECT c.to_txn_id FROM moves c WHERE c.move_id = t.move_id OR c.tap_id = t.move_id)), 0) >= t.amount_paise
             AND abs(julianday(date(t.created_at, ?5)) - julianday(?3)) <= ?4
           ORDER BY abs(julianday(date(t.created_at, ?5)) - julianday(?3)), t.created_at LIMIT 1",
     )
@@ -701,7 +717,10 @@ pub async fn seen_of(conn: &mut SqliteConnection, tap_id: &str) -> Result<(i64, 
     Ok(seen)
 }
 
-/// The taps' own balance moves shrink to what their bank rows have not shown yet. A statement row
+/// The taps' own balance moves shrink to what their bank rows have not shown yet. Once the bank
+/// shows any of a tap, the tap stands for no more than it has shown on either side (S2-R20: a
+/// ₹10,000 tap seen as one ₹6,000 transfer moves nothing more; the rest is "not seen yet"); a side
+/// still unseen moves what the other side showed. A statement row
 /// moves no balance itself, so the money a tap gives way to one is moved again as of that row's
 /// day (a statement's closing figure later than it already has it). Text rows speak for
 /// themselves (their amount-only move, or their "Avl Bal").
@@ -711,8 +730,9 @@ pub async fn give_way(conn: &mut SqliteConnection, offset_minutes: i64, taps: &[
         let amount: Option<i64> = sqlx::query_scalar("SELECT amount_paise FROM moves WHERE move_id = ? AND source = 'tap' AND mode = 'moved'").bind(tap).fetch_optional(&mut *conn).await?;
         let Some(amount) = amount else { continue };
         let (seen_from, seen_to) = seen_of(conn, tap).await?;
-        from_freed += ledger::shrink_move(conn, &format!("{tap}:from"), amount.saturating_sub(seen_from)).await?;
-        to_freed += ledger::shrink_move(conn, &format!("{tap}:to"), amount.saturating_sub(seen_to)).await?;
+        let stands = if seen_from == 0 && seen_to == 0 { amount } else { amount.min(seen_from.max(seen_to)) };
+        from_freed += ledger::shrink_move(conn, &format!("{tap}:from"), stands.saturating_sub(seen_from)).await?;
+        to_freed += ledger::shrink_move(conn, &format!("{tap}:to"), stands.saturating_sub(seen_to)).await?;
     }
     for row in rows.iter().filter(|r| r.statement) {
         let freed = if row.direction == "debit" { &mut from_freed } else { &mut to_freed };

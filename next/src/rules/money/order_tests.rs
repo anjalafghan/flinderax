@@ -58,6 +58,7 @@ fn input() -> PlanInput {
         questions: vec![],
         answers: vec![],
         before_answers: vec![],
+        balance_checks: Vec::new(),
     }
 }
 

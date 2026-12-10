@@ -180,12 +180,20 @@ pub fn earmarks(f: &EarmarksIn) -> (Vec<AccountEarmarks>, Vec<QuestionOut>) {
                 earmarks: marks,
                 free,
                 gap,
-                bank_check: None,
+                bank_check: bank_check(f.input, &a.id),
             }
         })
         .collect();
     questions.sort_by(|a: &QuestionOut, b| (a.on, &a.txn_id).cmp(&(b.on, &b.txn_id)));
     (accounts, questions)
+}
+
+/// The account's latest "Avl Bal" check, when the bank's figure differed from what joy expected
+/// (a later one that agrees clears it).
+fn bank_check(input: &PlanInput, account_id: &str) -> Option<BankCheck> {
+    let c = input.balance_checks.iter().find(|c| c.account_id == account_id)?;
+    let diff = c.bank.saturating_sub(c.expected);
+    (diff != 0).then(|| BankCheck { at: c.at.clone(), expected_paise: c.expected, bank_paise: c.bank, diff_paise: diff })
 }
 
 /// The goals whose money sits in `a`, as earmarks.

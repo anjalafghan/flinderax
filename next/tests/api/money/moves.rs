@@ -580,3 +580,45 @@ async fn a_tap_after_one_credit_and_two_debits_takes_both_debits() {
     assert_eq!(tap_own_moves(&t, &id).await, [0, 0]);
     assert_eq!(categories(&t, &s).await, ["transfer", "transfer", "transfer"]);
 }
+
+/// S2-R20 (probe PE): "I moved ₹10,000", but the bank only ever shows a ₹6,000 transfer. It is the
+/// tap's, in part: each balance is what the bank showed, the savings moved stay the ₹10,000 tapped,
+/// and ₹4,000 is tapped but not seen yet. When the rest comes, it is the tap's too.
+#[tokio::test]
+async fn a_smaller_transfer_is_part_of_the_tap() {
+    let t = app().await;
+    let s = person(&t).await;
+    let p = seed(&t, &s).await;
+    let id = tap(&t, &s, &p, "allocation", "2026-12-01", 1_000_000).await;
+    paste(&t, &s, &debit_text(6000, "10Dec26", "SELF", 430512345750)).await;
+    paste(&t, &s, &credit_text(6000, "10Dec26", 430512345751)).await;
+    assert_eq!((balance(&t, &format!("{p}hdfc")).await, balance(&t, &format!("{p}kotak")).await), (HDFC - 600_000, 600_000));
+    assert_eq!(moves(&t, &s).await, [("allocation".to_string(), 0, "bank".to_string()), ("allocation".into(), 1_000_000, "tap".into())], "savings moved: the tap");
+    assert_eq!(categories(&t, &s).await, ["transfer", "transfer"]);
+    let unseen = |r: Res| r.json.as_array().unwrap().iter().find(|m| m["move_id"] == id).map(|m| m["unseen_paise"].clone());
+    assert_eq!(unseen(get_as(&t, &s, "/api/moves/list").await), Some(json!(400_000)));
+    // The rest arrives the next day.
+    paste(&t, &s, &credit_text(4000, "11Dec26", 430512345753)).await;
+    paste(&t, &s, &debit_text(4000, "11Dec26", "SELF", 430512345752)).await;
+    assert_eq!((balance(&t, &format!("{p}hdfc")).await, balance(&t, &format!("{p}kotak")).await), (HDFC - 1_000_000, 1_000_000));
+    assert_eq!(moves(&t, &s).await.iter().map(|m| m.1).sum::<i64>(), 1_000_000);
+    assert_eq!(unseen(get_as(&t, &s, "/api/moves/list").await), Some(json!(0)));
+}
+
+/// The same, the other way round: the ₹6,000 transfer is in both banks before the ₹10,000 tap.
+#[tokio::test]
+async fn a_tap_after_a_smaller_transfer_takes_it_as_part() {
+    let t = app().await;
+    let s = person(&t).await;
+    let p = seed(&t, &s).await;
+    paste(&t, &s, &debit_text(6000, "10Dec26", "SELF", 430512345760)).await;
+    paste(&t, &s, &credit_text(6000, "10Dec26", 430512345761)).await;
+    let id = tap(&t, &s, &p, "allocation", "2026-12-01", 1_000_000).await;
+    assert_eq!((balance(&t, &format!("{p}hdfc")).await, balance(&t, &format!("{p}kotak")).await), (HDFC - 600_000, 600_000));
+    assert_eq!(moves(&t, &s).await, [("allocation".to_string(), 0, "bank".to_string()), ("allocation".into(), 1_000_000, "tap".into())]);
+    assert_eq!(tap_own_moves(&t, &id).await, [0, 0]);
+    // Undone, the transfer is joy's split again.
+    post_as(&t, &s, "/api/moves/undo", json!({"move_id": id})).await;
+    assert_eq!((balance(&t, &format!("{p}hdfc")).await, balance(&t, &format!("{p}kotak")).await), (HDFC - 600_000, 600_000));
+    assert_eq!(moves(&t, &s).await.iter().map(|m| (m.1, m.2.as_str())).collect::<Vec<_>>(), [(600_000, "bank")]);
+}

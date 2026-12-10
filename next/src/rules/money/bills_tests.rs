@@ -44,6 +44,7 @@ fn input(today: Date, commitments: Vec<CommitmentIn>, cards: Vec<CardIn>) -> Pla
         questions: vec![],
         answers: vec![],
         before_answers: vec![],
+        balance_checks: Vec::new(),
     }
 }
 
