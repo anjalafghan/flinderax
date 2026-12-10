@@ -29,7 +29,7 @@ use crate::{
             moves::{self, MoveRow, NewMove},
             settle,
             transfer_tags::{self, Transfer},
-            transfers::Ctx,
+            transfers::{self, Ctx},
         },
     },
     http::{
@@ -139,6 +139,10 @@ pub async fn record(State(state): State<AppState>, Extension((user_id, _)): User
                 return Err(not_found("Account not found"));
             }
         }
+        // S2-R19: money from the reserve back to the spending account is Stage 3's take-back.
+        if moving && moves::account_role(tx, m.from_account_id).await?.as_deref() == Some("reserve") && moves::account_role(tx, m.to_account_id).await?.as_deref() == Some("spending") {
+            return Err(AppError(StatusCode::UNPROCESSABLE_ENTITY, "Money from the reserve back to the spending account can't be recorded as a move yet".into()));
+        }
         if let Some(k) = key
             && let Some((id, kind, move_key, amount, mode, from, to)) = moves::by_idempotency_key(tx, &user_id, k).await?
         {
@@ -153,13 +157,11 @@ pub async fn record(State(state): State<AppState>, Extension((user_id, _)): User
         }
         moves::insert_move(tx, &m).await?;
         if let (true, Some(from), Some(to)) = (moving, m.from_account_id, m.to_account_id) {
-            let (from_seen, to_seen) = transfer_tags::claim_seen(tx, &user_id, &move_id, from, to, p.amount_paise, state.today()).await?;
-            if !from_seen {
-                ledger::add_move_as(tx, &format!("{move_id}:from"), from, -p.amount_paise, &created_at, None, now).await?;
-            }
-            if !to_seen {
-                ledger::add_move_as(tx, &format!("{move_id}:to"), to, p.amount_paise, &created_at, None, now).await?;
-            }
+            // The tap moves both balances now; whatever the bank has already shown takes its place.
+            ledger::add_move_as(tx, &format!("{move_id}:from"), from, -p.amount_paise, &created_at, None, now).await?;
+            ledger::add_move_as(tx, &format!("{move_id}:to"), to, p.amount_paise, &created_at, None, now).await?;
+            let rows = transfer_tags::claim_seen(tx, &user_id, &transfer_tags::Tapped { move_id: &move_id, from, to, amount: p.amount_paise }, state.today(), now).await?;
+            transfers::give_way(tx, state.utc_offset_minutes, std::slice::from_ref(&move_id), &rows).await?;
         }
         move_id.clone()
     });
@@ -170,6 +172,7 @@ pub async fn record(State(state): State<AppState>, Extension((user_id, _)): User
 pub async fn undo(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<UndoMove>) -> Result<Json<Done>, AppError> {
     let now = state.now();
     write_and_settle!(state, &user_id, |tx| {
+        let seen = moves::rows_of_tap(tx, &user_id, &p.move_id).await?;
         let row = moves::delete_move(tx, &user_id, &p.move_id).await?.ok_or_else(|| not_found("Move not found"))?;
         // A move joy made from the bank's own rows never touched the balances.
         if row.mode == "moved" && row.source == "tap" {
@@ -179,20 +182,20 @@ pub async fn undo(State(state): State<AppState>, Extension((user_id, _)): User, 
             ];
             for (account, signed, seen, side) in sides {
                 let Some(account) = account else { continue };
-                let own = format!("{}:{side}", p.move_id);
-                match seen {
-                    // The bank showed this side: the money did move, so the balance stays.
-                    Some(txn) => {
-                        ledger::reattribute_move(tx, &own, txn).await?;
-                    }
-                    None => {
-                        if !ledger::remove_move(tx, &own).await? {
-                            // A tap carried over from the old app: its money is in the base it came
-                            // with, so it is taken back as of when it was tapped.
-                            ledger::add_move(tx, account, -signed, &row.created_at, None, now).await?;
-                        }
-                    }
+                // The tap's own move stands only for what the bank has not shown (the rows it
+                // showed keep their own moves): it goes.
+                if !ledger::remove_move(tx, &format!("{}:{side}", p.move_id)).await? && seen.is_none() {
+                    // A tap carried over from the old app: its money is in the base it came with,
+                    // so it is taken back as of when it was tapped.
+                    ledger::add_move(tx, account, -signed, &row.created_at, None, now).await?;
                 }
+            }
+        }
+        // The rows it had taken are looked at again: a transfer joy had split gets its split back.
+        if !seen.is_empty() {
+            let mut ctx = Ctx::load(tx, &user_id, state.today(), state.utc_offset_minutes).await?;
+            for txn in &seen {
+                transfers::observe(tx, &mut ctx, &user_id, txn, now).await?;
             }
         }
     });

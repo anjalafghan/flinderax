@@ -246,24 +246,23 @@ async fn ingest_in(db: &mut SqliteConnection, user_id: &str, text: &str, source:
         Direction::Debit => -alert.amount_paise,
     };
     let updated = |(account_name, balance_paise): (String, i64)| BalanceUpdated { account_name, balance_paise };
-    // Money between the spending account and the reserve: linked to an "I moved" tap, or recorded
-    // as what it was for. A tap already moved the balance, so this row must not move it again.
-    let tap_took_it = match &account_id {
-        Some(acct) if transfers::moves_money_between(&mut *db, acct).await? => {
-            let mut ctx = transfers::Ctx::load(&mut *db, user_id, today, received.utc_offset_minutes).await?;
-            transfers::observe(&mut *db, &mut ctx, user_id, &txn_id, received.at).await?
-        }
-        _ => false,
-    };
-    // Without "Avl Bal" the account moves by the amount, on top of its real figure, unless a tap
-    // or an auto-posting already moved it.
+    // Money between the spending account and the reserve: linked to an "I moved" tap (whose own
+    // move gives way to this row), or recorded as what it was for.
+    if let Some(acct) = &account_id
+        && transfers::moves_money_between(&mut *db, acct).await?
+    {
+        let mut ctx = transfers::Ctx::load(&mut *db, user_id, today, received.utc_offset_minutes).await?;
+        transfers::observe(&mut *db, &mut ctx, user_id, &txn_id, received.at).await?;
+    }
+    // Without "Avl Bal" the account moves by the amount, on top of its real figure, unless an
+    // auto-posting already moved it.
     let mut balance_updated = None;
-    if let (Some(acct), None, false, false) = (&account_id, alert.balance_paise, stale, tap_took_it)
+    if let (Some(acct), None, false) = (&account_id, alert.balance_paise, stale)
         && !posting_stands_for(&mut *db, user_id, acct, &txn_id, signed, &on_s).await?
     {
         balance_updated = ledger::add_move(&mut *db, acct, signed, &at, Some(&txn_id), received.at).await?.map(updated);
     }
-    if let (Some(wallet), false, false) = (&cash_wallet, stale, tap_took_it) {
+    if let (Some(wallet), false) = (&cash_wallet, stale) {
         ledger::add_move(&mut *db, wallet, alert.amount_paise, &at, Some(&txn_id), received.at).await?;
     }
     // "Avl Bal" is the bank's own figure: the new real figure, unless a newer one is known. Moves

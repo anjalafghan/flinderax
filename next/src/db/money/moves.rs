@@ -17,6 +17,7 @@ pub async fn coverage(conn: &mut SqliteConnection, user_id: &str) -> sqlx::Resul
     let rows: Vec<(String, String, i64)> = sqlx::query_as(
         "SELECT move_key, mode, SUM(amount_paise) FROM moves
           WHERE user_id = ? AND NOT (source = 'bank' AND to_txn_id IS NULL)
+            AND (to_account_id IS NULL OR to_account_id IN (SELECT account_id FROM accounts WHERE role = 'reserve'))
           GROUP BY move_key, mode",
     )
     .bind(user_id)
@@ -35,6 +36,26 @@ pub async fn coverage(conn: &mut SqliteConnection, user_id: &str) -> sqlx::Resul
 }
 
 // ---------- the "I moved" ledger ----------
+
+/// The role of `account_id` (`spending`, `reserve`, ...).
+pub async fn account_role(conn: &mut SqliteConnection, account_id: Option<&str>) -> sqlx::Result<Option<String>> {
+    let Some(id) = account_id else { return Ok(None) };
+    sqlx::query_scalar("SELECT role FROM accounts WHERE account_id = ?").bind(id).fetch_optional(conn).await
+}
+
+/// The bank rows a tap took, itself or through its cover rows: credits first.
+pub async fn rows_of_tap(conn: &mut SqliteConnection, user_id: &str, move_id: &str) -> sqlx::Result<Vec<String>> {
+    sqlx::query_scalar(
+        "SELECT txn FROM (
+            SELECT to_txn_id AS txn, 0 AS side FROM moves WHERE user_id = ?1 AND (move_id = ?2 OR tap_id = ?2)
+            UNION SELECT from_txn_id, 1 FROM moves WHERE user_id = ?1 AND (move_id = ?2 OR tap_id = ?2))
+          WHERE txn IS NOT NULL GROUP BY txn ORDER BY MIN(side), txn",
+    )
+    .bind(user_id)
+    .bind(move_id)
+    .fetch_all(conn)
+    .await
+}
 
 /// One row of the moves ledger as `/api/moves/list` shows it.
 #[derive(Debug, Clone, serde::Serialize, sqlx::FromRow, ts_rs::TS)]

@@ -131,12 +131,19 @@ fn names(p: &AnswerPart) -> (Option<&str>, Option<&str>) {
 /// Replaces the answer to `txn_id` with `parts`, made at `now` (RFC 3339). Only the parts are kept:
 /// the plan works out the draws (S2-R13).
 pub async fn write_answer(conn: &mut SqliteConnection, user_id: &str, txn_id: &str, parts: &[AnswerPart], now: &str) -> sqlx::Result<()> {
+    // The credit a "Moved to HDFC" answer landed as stays paired while it is still that answer.
+    let landed: Option<String> = sqlx::query_scalar("SELECT landed_txn_id FROM reserve_answers WHERE txn_id = ? AND user_id = ? AND landed_txn_id IS NOT NULL LIMIT 1")
+        .bind(txn_id)
+        .bind(user_id)
+        .fetch_optional(&mut *conn)
+        .await?;
+    let landed = landed.filter(|_| parts.iter().any(|p| p.kind == AnswerKind::MovedToSpending));
     clear_answer(conn, user_id, txn_id).await?;
     for (position, p) in parts.iter().enumerate() {
         let (goal_id, commitment_id) = names(p);
         sqlx::query(
-            "INSERT INTO reserve_answers (answer_id, user_id, txn_id, kind, amount_paise, goal_id, commitment_id, position, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO reserve_answers (answer_id, user_id, txn_id, kind, amount_paise, goal_id, commitment_id, position, created_at, landed_txn_id)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(nanoid::nanoid!())
         .bind(user_id)
@@ -147,6 +154,7 @@ pub async fn write_answer(conn: &mut SqliteConnection, user_id: &str, txn_id: &s
         .bind(commitment_id)
         .bind(i64::try_from(position).unwrap_or(i64::MAX))
         .bind(now)
+        .bind(if position == 0 { landed.as_deref() } else { None })
         .execute(&mut *conn)
         .await?;
     }

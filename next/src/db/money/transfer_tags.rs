@@ -7,27 +7,41 @@ use time::{Date, OffsetDateTime};
 
 use crate::{
     http::error::AppError,
-    rules::money::transfers::{could_be_own_money, Purpose, MATCH_DAYS},
+    rules::money::transfers::{could_be_own_money, cover_taps, Purpose, MATCH_DAYS},
     time::to_rfc3339,
 };
 
-use super::transfers::{drop_bank_moves, insert_bank_moves, link, load_row, mark_transfer, BankLink, Ctx, Side};
+use super::transfers::{cover_row, drop_bank_moves, free_credits, insert_bank_moves, link, load_row, mark_transfer, take, taken_rows, BankLink, Ctx, Row, Side};
 
 // ---------- a tap after its bank rows ----------
 
+/// A new "I moved" tap: `amount` from `from` to `to`.
+#[derive(Clone, Copy)]
+pub struct Tapped<'a> {
+    pub move_id: &'a str,
+    pub from: &'a str,
+    pub to: &'a str,
+    pub amount: i64,
+}
+
 /// The bank rows a new "I moved" tap `move_id` (`amount` from `from` to `to`, tapped on `today`)
-/// shows that came in before it: the credit into `to` and the debit from `from`, same amount,
-/// within `MATCH_DAYS`, that no tap has taken. They are linked to the tap (a credit's own bank
-/// moves give way to it) and filed `transfer`. Each side found has already moved its balance, so
-/// the tap must not move it again: (from seen, to seen).
-pub async fn claim_seen(conn: &mut SqliteConnection, user_id: &str, move_id: &str, from: &str, to: &str, amount: i64, today: Date) -> Result<(bool, bool), AppError> {
+/// shows that came in before it, within `MATCH_DAYS`, that no tap has taken: the credit into `to`
+/// of the same amount, else the credits that together reach it (one transfer paid as several,
+/// [`super::transfers::take`]); and the debit from `from` paired with each, else a same-amount
+/// debit that could be money sent to oneself, else the debits that together reach it. They are
+/// linked to the tap and filed `transfer` (a credit's own bank moves give way to it). The rows
+/// found, for the tap's own balance moves to give way to.
+pub async fn claim_seen(conn: &mut SqliteConnection, user_id: &str, t: &Tapped<'_>, today: Date, now: OffsetDateTime) -> Result<Vec<Row>, AppError> {
+    let Tapped { move_id, from, to, amount } = *t;
     let on = today.to_string();
+    let tap = [move_id.to_string()];
     let credits: Vec<String> = sqlx::query_scalar(
         "SELECT t.txn_id FROM transactions t
           WHERE t.user_id = ?1 AND t.account_id = ?2 AND t.direction = 'credit' AND t.amount_paise = ?3
             AND abs(julianday(t.occurred_on) - julianday(?4)) <= ?5
             AND NOT (t.category_locked = 1 AND t.category <> 'transfer')
             AND NOT EXISTS (SELECT 1 FROM moves m WHERE m.to_txn_id = t.txn_id AND (m.source = 'tap' OR m.tap_id IS NOT NULL))
+            AND NOT EXISTS (SELECT 1 FROM reserve_answers r WHERE r.landed_txn_id = t.txn_id)
           ORDER BY abs(julianday(t.occurred_on) - julianday(?4)), t.rowid",
     )
     .bind(user_id)
@@ -46,35 +60,92 @@ pub async fn claim_seen(conn: &mut SqliteConnection, user_id: &str, move_id: &st
             break;
         }
     }
-    let mut paired_debit = None;
-    if let Some(c) = &credit {
-        paired_debit = drop_bank_moves(conn, None, user_id, &c.txn_id).await?;
-        link(conn, &[move_id.to_string()], Side::To, &c.txn_id).await?;
+    let mut found: Vec<Row> = Vec::new();
+    let mut debits_seen = 0i64;
+    if let Some(c) = credit {
+        let paired = drop_bank_moves(conn, None, user_id, &c.txn_id).await?;
+        link(conn, &tap, Side::To, &c.txn_id).await?;
         mark_transfer(conn, user_id, &c.txn_id).await?;
+        found.push(c);
+        if let Some(d) = paired
+            && let Some(row) = load_row(conn, user_id, &d).await?
+        {
+            link(conn, &tap, Side::From, &d).await?;
+            mark_transfer(conn, user_id, &d).await?;
+            debits_seen += row.amount;
+            found.push(row);
+        }
+    } else {
+        // One transfer paid as several credits: the ones that reach the tap, oldest first.
+        let free = free_credits(conn, user_id, to, &on).await?;
+        let dated: Vec<(String, Date, i64)> = free.iter().map(|c| (c.txn_id.clone(), c.on, c.amount)).collect();
+        if let Some(ids) = cover_taps(amount, &dated) {
+            let chosen: Vec<Row> = ids.iter().filter_map(|id| free.iter().find(|c| &c.txn_id == id).cloned()).collect();
+            let pairs = take(conn, None, user_id, move_id, &chosen, now).await?;
+            if let Some((to_txn, _)) = pairs.first() {
+                link(conn, &tap, Side::To, to_txn).await?;
+            }
+            if let Some(d) = pairs.iter().find_map(|(_, d)| d.clone()) {
+                link(conn, &tap, Side::From, &d).await?;
+            }
+            for row in taken_rows(conn, user_id, &pairs).await? {
+                if row.direction == "debit" {
+                    debits_seen += row.amount;
+                }
+                found.push(row);
+            }
+        }
     }
-    let debit = match paired_debit {
-        Some(d) => Some(d),
-        None => sqlx::query_scalar(
-            "SELECT t.txn_id FROM transactions t
-              WHERE t.user_id = ?1 AND t.account_id = ?2 AND t.direction = 'debit' AND t.amount_paise = ?3
-                AND abs(julianday(t.occurred_on) - julianday(?4)) <= ?5
-                AND NOT (t.category_locked = 1 AND t.category <> 'transfer')
-                AND NOT EXISTS (SELECT 1 FROM moves m WHERE m.from_txn_id = t.txn_id OR m.to_txn_id = t.txn_id)
-              ORDER BY abs(julianday(t.occurred_on) - julianday(?4)), t.rowid LIMIT 1",
-        )
-        .bind(user_id)
-        .bind(from)
-        .bind(amount)
-        .bind(&on)
-        .bind(MATCH_DAYS)
-        .fetch_optional(&mut *conn)
-        .await?,
-    };
-    if let Some(d) = &debit {
-        link(conn, &[move_id.to_string()], Side::From, d).await?;
-        mark_transfer(conn, user_id, d).await?;
+    if debits_seen == 0 {
+        found.extend(claim_debits(conn, user_id, move_id, from, amount, &on, now).await?);
     }
-    Ok((debit.is_some(), credit.is_some()))
+    Ok(found)
+}
+
+/// The debit side of a tap no credit has shown: a same-amount debit that could be money sent to
+/// oneself (SELF first), else such debits that together reach the tap.
+async fn claim_debits(conn: &mut SqliteConnection, user_id: &str, move_id: &str, from: &str, amount: i64, on: &str, now: OffsetDateTime) -> Result<Vec<Row>, AppError> {
+    let ids: Vec<String> = sqlx::query_scalar(
+        "SELECT t.txn_id FROM transactions t
+          WHERE t.user_id = ?1 AND t.account_id = ?2 AND t.direction = 'debit'
+            AND abs(julianday(t.occurred_on) - julianday(?3)) <= ?4
+            AND NOT EXISTS (SELECT 1 FROM moves m WHERE m.from_txn_id = t.txn_id OR m.to_txn_id = t.txn_id)
+          ORDER BY abs(julianday(t.occurred_on) - julianday(?3)), t.rowid",
+    )
+    .bind(user_id)
+    .bind(from)
+    .bind(on)
+    .bind(MATCH_DAYS)
+    .fetch_all(&mut *conn)
+    .await?;
+    let mut debits = Vec::new();
+    for id in ids {
+        if let Some(row) = load_row(conn, user_id, &id).await?
+            && row.could_be_transfer_out()
+        {
+            debits.push(row);
+        }
+    }
+    let tap = [move_id.to_string()];
+    // `sort_by_key` is stable: the closest stay first within each.
+    debits.sort_by_key(|d| !d.says_self());
+    if let Some(d) = debits.iter().find(|d| d.amount == amount) {
+        link(conn, &tap, Side::From, &d.txn_id).await?;
+        mark_transfer(conn, user_id, &d.txn_id).await?;
+        return Ok(vec![d.clone()]);
+    }
+    let dated: Vec<(String, Date, i64)> = debits.iter().map(|d| (d.txn_id.clone(), d.on, d.amount)).collect();
+    let Some(ids) = cover_taps(amount, &dated) else { return Ok(Vec::new()) };
+    let chosen: Vec<Row> = ids.iter().filter_map(|id| debits.iter().find(|d| &d.txn_id == id).cloned()).collect();
+    for (i, d) in chosen.iter().enumerate() {
+        if i == 0 {
+            link(conn, &tap, Side::From, &d.txn_id).await?;
+        } else {
+            cover_row(conn, move_id, None, Some(&d.txn_id), now).await?;
+        }
+        mark_transfer(conn, user_id, &d.txn_id).await?;
+    }
+    Ok(chosen)
 }
 
 // ---------- the list and the tag ----------

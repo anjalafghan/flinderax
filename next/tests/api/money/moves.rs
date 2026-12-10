@@ -153,15 +153,16 @@ async fn tap_then_bank_texts_move_once() {
     let at: Vec<(String, i64, Option<String>)> =
         sqlx::query_as("SELECT at, amount_paise, txn_id FROM balance_moves WHERE move_id LIKE ? ORDER BY amount_paise").bind(format!("{id}:%")).fetch_all(&t.db).await.unwrap();
     assert_eq!(at, [("2026-12-10T04:30:00Z".to_string(), -500_000, None), ("2026-12-10T04:30:00Z".into(), 500_000, None)]);
-    // Then both banks' amount-only texts: each is the tap's, and neither moves a balance again.
+    // Then both banks' amount-only texts: each is the tap's, whose own move gives way to it, so
+    // no balance moves twice.
     let hdfc = paste(&t, &s, &debit_text(5000, "10Dec26", "SELF", 430512345606)).await;
-    assert!(hdfc["balance_updated"].is_null(), "{hdfc}");
+    assert_eq!(hdfc["balance_updated"]["balance_paise"], HDFC - 500_000, "{hdfc}");
     paste(&t, &s, &credit_text(5000, "10Dec26", 430512345605)).await;
     let linked: (Option<String>, Option<String>) = sqlx::query_as("SELECT to_txn_id, from_txn_id FROM moves WHERE move_id = ?").bind(&id).fetch_one(&t.db).await.unwrap();
     assert!(linked.0.is_some() && linked.1.is_some(), "{linked:?}");
     assert_eq!(moves(&t, &s).await.len(), 1, "no bank move next to the tap");
     assert_eq!((balance(&t, &format!("{p}hdfc")).await, balance(&t, &format!("{p}kotak")).await), (HDFC - 500_000, 500_000));
-    assert_eq!((balance_moves(&t, &format!("{p}hdfc")).await, balance_moves(&t, &format!("{p}kotak")).await), (1, 1));
+    assert_eq!(tap_own_moves(&t, &id).await, [0, 0], "the rows speak for the money now");
     assert_eq!(categories(&t, &s).await, ["transfer", "transfer"]);
 }
 
@@ -222,9 +223,9 @@ async fn one_tap_paid_as_two_credits() {
     let covers: Vec<(i64, Option<String>)> =
         sqlx::query_as("SELECT amount_paise, tap_id FROM moves WHERE user_id = ? AND tap_id IS NOT NULL").bind(&s.user_id).fetch_all(&t.db).await.unwrap();
     assert_eq!(covers, [(0, Some(id.clone())), (0, Some(id.clone()))], "two zero-amount cover rows");
-    // The balances moved only by the tap.
+    // Kotak moved once: by the credits, the tap's own move gave way to them.
     assert_eq!((balance(&t, &format!("{p}hdfc")).await, balance(&t, &format!("{p}kotak")).await), (HDFC - 1_000_000, 1_000_000));
-    assert_eq!(balance_moves(&t, &format!("{p}kotak")).await, 1);
+    assert_eq!(tap_own_moves(&t, &id).await, [-1_000_000, 0]);
     // The list shows each credit as the tap's.
     let r = get_as(&t, &s, "/api/moves/transfers").await;
     assert!(r.json.as_array().unwrap().iter().all(|x| x["tapped"] == true && x["purpose"] == "savings"), "{}", r.text);
@@ -377,27 +378,22 @@ async fn a_moved_to_hdfc_answer_stands_when_its_money_lands() {
     assert_eq!(q["parts"].as_array().unwrap().len(), 2, "{q}");
 }
 
+/// S2-R19: money from the reserve to the spending account is Stage 3's take-back; a tap that way is
+/// refused, and one carried over never counts as money moved into the reserve.
 #[tokio::test]
-async fn a_tap_from_kotak_after_its_answered_withdrawal_moves_kotak_once() {
+async fn a_tap_from_kotak_to_hdfc_is_refused_and_never_counts_as_savings_moved() {
     let t = app().await;
     let s = person(&t).await;
     let p = seed(&t, &s).await;
     exec(&t, &s, &p, "UPDATE accounts SET balance_paise = 1000000, base_paise = 1000000 WHERE account_id = '{p}kotak'").await;
-    // Kotak's text (₹3,000 out), answered "Moved to HDFC".
-    paste(&t, &s, "Rs.3000 debited from A/c X2222 on 10Dec26 trf to ANJAL Refno 430512345621.").await;
-    assert_eq!(balance(&t, &format!("{p}kotak")).await, 700_000);
-    let txn: String = sqlx::query_scalar("SELECT txn_id FROM transactions WHERE user_id = ? AND account_id = ?").bind(&s.user_id).bind(format!("{p}kotak")).fetch_one(&t.db).await.unwrap();
-    let r = post_as(&t, &s, "/api/money/questions/answer", json!({"txn_id": txn, "parts": [{"kind": "moved_to_spending", "amount_paise": 300_000}]})).await;
-    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
-    // Then "I moved ₹3,000 Kotak → HDFC": Kotak's text already moved Kotak; only HDFC moves.
     let r = post_as(&t, &s, "/api/moves/record", json!({"kind": "allocation", "key": "2026-12-01", "amount_paise": 300_000, "mode": "moved",
         "from_account_id": format!("{p}kotak"), "to_account_id": format!("{p}hdfc")})).await;
-    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
-    assert_eq!((balance(&t, &format!("{p}kotak")).await, balance(&t, &format!("{p}hdfc")).await), (700_000, HDFC + 300_000));
-    // The question stays answered.
-    let qs = get_as(&t, &s, "/api/money/questions").await;
-    let q = qs.json.as_array().unwrap().iter().find(|q| q["txn_id"] == txn).unwrap_or_else(|| panic!("{}", qs.text)).clone();
-    assert_eq!(q["parts"][0]["kind"], "moved_to_spending", "{q}");
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.text);
+    assert_eq!((balance(&t, &format!("{p}kotak")).await, balance(&t, &format!("{p}hdfc")).await), (1_000_000, HDFC));
+    let before = summary(&t, &s).await["cash"]["alloc_remaining"].clone();
+    exec(&t, &s, &p, "INSERT INTO moves (move_id, user_id, kind, move_key, amount_paise, mode, from_account_id, to_account_id, created_at)
+        VALUES ('{p}rev', '{u}', 'allocation', '2026-12-01', 300000, 'moved', '{p}kotak', '{p}hdfc', '2026-12-10T04:00:00Z')").await;
+    assert_eq!(summary(&t, &s).await["cash"]["alloc_remaining"], before, "money into HDFC covers no savings");
 }
 
 #[tokio::test]
@@ -443,4 +439,144 @@ async fn atm_refile_reverses_at_the_original_instant() {
     let ats: Vec<String> = sqlx::query_scalar("SELECT at FROM balance_moves WHERE account_id = ? ORDER BY created_at").bind(format!("{p}cash")).fetch_all(&night.db).await.unwrap();
     assert_eq!(ats, ["2026-12-10T04:30:00Z", "2026-12-10T04:30:00Z"], "the reversal is dated when the cash moved");
     assert_eq!(balance(&night, &format!("{p}cash")).await, 300_000, "the wallet is the 12:00 figure");
+}
+
+/// The tap is recorded on 11 Dec for money that moved on 10 Dec; Kotak's statement (closing end of
+/// 10 Dec, which has the credit in it) is imported after the tap.
+#[tokio::test]
+async fn a_statement_after_the_tap_does_not_count_the_money_twice() {
+    let t = app_at(None, datetime!(2026-12-11 04:30:00 UTC)).await;
+    let s = person(&t).await;
+    let p = seed(&t, &s).await;
+    tap(&t, &s, &p, "allocation", "2026-12-01", 500_000).await;
+    let csv = "\r\nDate,Narration,Value Dat,Debit Amount,Credit Amount,Chq/Ref Number,Closing Balance\r\n10/12/26,IMPS-ANJAL-SELF-612345678991,10/12/26,,5000.00,612345678991,5000.00\r\n";
+    let later = app_at(Some(t.db.clone()), datetime!(2026-12-11 06:30:00 UTC)).await;
+    let r = post_as(&later, &s, "/api/ingest/statement", json!({"csv": csv, "account_id": format!("{p}kotak")})).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(balance(&t, &format!("{p}kotak")).await, 500_000);
+    assert_eq!(balance(&t, &format!("{p}hdfc")).await, HDFC - 500_000, "HDFC's side is still the tap's");
+}
+
+/// A tap at 12:30; HDFC's text printed 10:00, with Avl Bal, arrives at 13:30.
+#[tokio::test]
+async fn a_late_avl_bal_text_after_the_tap_does_not_count_the_money_twice() {
+    let t = app_at(None, datetime!(2026-12-10 07:00:00 UTC)).await;
+    let s = person(&t).await;
+    let p = seed(&t, &s).await;
+    tap(&t, &s, &p, "allocation", "2026-12-01", 500_000).await;
+    let later = app_at(Some(t.db.clone()), datetime!(2026-12-10 08:00:00 UTC)).await;
+    let r = post_as(&later, &s, "/api/ingest/parse", json!({"text": "Rs.5000 debited from A/c X1111 on 10Dec26 10:00 trf to SELF Refno 430512345699. Avl bal Rs 95,000.00"})).await;
+    assert_eq!(r.json["status"], "created", "{}", r.text);
+    assert_eq!(balance(&t, &format!("{p}hdfc")).await, 9_500_000);
+    assert_eq!(balance(&t, &format!("{p}kotak")).await, 500_000);
+}
+
+/// One transfer paid as two, both seen in both banks, then the tap.
+#[tokio::test]
+async fn a_tap_after_two_split_transfers_takes_both() {
+    let t = app().await;
+    let s = person(&t).await;
+    let p = seed(&t, &s).await;
+    paste(&t, &s, &debit_text(6000, "09Dec26", "SELF", 430512345640)).await;
+    paste(&t, &s, &credit_text(6000, "09Dec26", 430512345641)).await;
+    paste(&t, &s, &debit_text(4000, "10Dec26", "SELF", 430512345642)).await;
+    paste(&t, &s, &credit_text(4000, "10Dec26", 430512345643)).await;
+    tap(&t, &s, &p, "allocation", "2026-12-01", 1_000_000).await;
+    assert_eq!((balance(&t, &format!("{p}hdfc")).await, balance(&t, &format!("{p}kotak")).await), (HDFC - 1_000_000, 1_000_000));
+    assert_eq!(moves(&t, &s).await, [("allocation".to_string(), 0, "bank".to_string()), ("allocation".into(), 0, "bank".into()), ("allocation".into(), 1_000_000, "tap".into())], "the savings moved once");
+}
+
+/// One "Moved to HDFC" answer of ₹1,000; two HDFC credits of ₹1,000 within three days.
+#[tokio::test]
+async fn a_moved_to_hdfc_answer_takes_one_credit() {
+    let t = app().await;
+    let s = person(&t).await;
+    let p = seed(&t, &s).await;
+    exec(&t, &s, &p, "UPDATE accounts SET balance_paise = 1000000, base_paise = 1000000 WHERE account_id = '{p}kotak'").await;
+    exec(&t, &s, &p, "INSERT INTO transactions (txn_id, user_id, occurred_on, direction, amount_paise, merchant, category, account_id, source, dedupe_key, created_at)
+        VALUES ('{p}out', '{u}', '2026-12-08', 'debit', 100000, 'Merchant A', 'uncategorized', '{p}kotak', 'sms', '{p}d1', '2026-12-08T05:00:00Z')").await;
+    let r = post_as(&t, &s, "/api/money/questions/answer", json!({"txn_id": format!("{p}out"), "parts": [{"kind": "moved_to_spending", "amount_paise": 100_000}]})).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    paste(&t, &s, "Dear User, your A/c X1111-credited by Rs.1000 on 09Dec26 transfer from ANJAL Ref No 430512345650 -BANK").await;
+    paste(&t, &s, "Dear User, your A/c X1111-credited by Rs.1000 on 10Dec26 transfer from FRIEND Ref No 430512345651 -BANK").await;
+    assert_eq!(categories(&t, &s).await, ["uncategorized", "transfer", "income"]);
+    // A re-answer keeps the link.
+    let r = post_as(&t, &s, "/api/money/questions/answer", json!({"txn_id": format!("{p}out"), "parts": [{"kind": "moved_to_spending", "amount_paise": 100_000}]})).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    paste(&t, &s, "Dear User, your A/c X1111-credited by Rs.1000 on 10Dec26 transfer from OTHER Ref No 430512345652 -BANK").await;
+    assert_eq!(categories(&t, &s).await, ["uncategorized", "transfer", "income", "income"]);
+}
+
+/// A same-amount spend on HDFC is never a tap's debit; the real transfer later is.
+#[tokio::test]
+async fn a_tap_never_takes_a_spend_or_an_atm_withdrawal() {
+    let t = app().await;
+    let s = person(&t).await;
+    let p = seed(&t, &s).await;
+    paste(&t, &s, &debit_text(5000, "09Dec26", "SWIGGY", 430512345660)).await;
+    paste(&t, &s, "Rs.5000 withdrawn at ATM S1AW0123 from A/c XX1111 on 09-12-26").await;
+    let id = tap(&t, &s, &p, "allocation", "2026-12-01", 500_000).await;
+    let from: Option<String> = sqlx::query_scalar("SELECT from_txn_id FROM moves WHERE move_id = ?").bind(&id).fetch_one(&t.db).await.unwrap();
+    assert_eq!(from, None);
+    assert_eq!(balance(&t, &format!("{p}hdfc")).await, HDFC - 1_500_000);
+    paste(&t, &s, &debit_text(5000, "10Dec26", "SELF", 430512345661)).await;
+    assert_eq!(balance(&t, &format!("{p}hdfc")).await, HDFC - 1_500_000, "the real transfer is the tap's");
+    assert_eq!(categories(&t, &s).await, ["food", "cash", "transfer"]);
+}
+
+/// Undoing a tap that took a transfer joy had split gives the split back.
+#[tokio::test]
+async fn undo_after_a_tap_took_the_bank_rows_brings_the_split_back() {
+    let t = app().await;
+    let s = person(&t).await;
+    let p = seed(&t, &s).await;
+    paste(&t, &s, &debit_text(800, "10Dec26", "SELF", 430512345670)).await;
+    paste(&t, &s, &credit_text(800, "10Dec26", 430512345671)).await;
+    let id = tap(&t, &s, &p, "allocation", "2026-12-01", 80_000).await;
+    let r = post_as(&t, &s, "/api/moves/undo", json!({"move_id": id})).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(moves(&t, &s).await, [("allocation".to_string(), 80_000, "bank".to_string())]);
+    assert_eq!((balance(&t, &format!("{p}hdfc")).await, balance(&t, &format!("{p}kotak")).await), (HDFC - 80_000, 80_000));
+}
+
+/// A tap after two credits that cover it and only the first debit: the tap moves only what HDFC has
+/// not shown, and the second debit later moves HDFC once, with or without an undo in between.
+#[tokio::test]
+async fn a_tap_with_some_debits_seen_moves_only_the_rest() {
+    for undo in [false, true] {
+        let t = app().await;
+        let s = person(&t).await;
+        let p = seed(&t, &s).await;
+        paste(&t, &s, &debit_text(6000, "09Dec26", "SELF", 430512345680)).await;
+        paste(&t, &s, &credit_text(6000, "09Dec26", 430512345681)).await;
+        paste(&t, &s, &credit_text(4000, "10Dec26", 430512345682)).await;
+        let id = tap(&t, &s, &p, "allocation", "2026-12-01", 1_000_000).await;
+        assert_eq!((balance(&t, &format!("{p}hdfc")).await, balance(&t, &format!("{p}kotak")).await), (HDFC - 1_000_000, 1_000_000));
+        if undo {
+            post_as(&t, &s, "/api/moves/undo", json!({"move_id": id})).await;
+            assert_eq!(balance(&t, &format!("{p}hdfc")).await, HDFC - 600_000);
+        }
+        paste(&t, &s, &debit_text(4000, "10Dec26", "SELF", 430512345683)).await;
+        assert_eq!((balance(&t, &format!("{p}hdfc")).await, balance(&t, &format!("{p}kotak")).await), (HDFC - 1_000_000, 1_000_000), "undo: {undo}");
+    }
+}
+
+/// What a tap's own balance moves still stand for: (from, to).
+async fn tap_own_moves(t: &TestApp, id: &str) -> Vec<i64> {
+    sqlx::query_scalar("SELECT amount_paise FROM balance_moves WHERE move_id IN (?1 || ':from', ?1 || ':to') ORDER BY move_id").bind(id).fetch_all(&t.db).await.unwrap()
+}
+
+/// One credit into Kotak, but HDFC paid it as two debits: the tap takes both debits.
+#[tokio::test]
+async fn a_tap_after_one_credit_and_two_debits_takes_both_debits() {
+    let t = app().await;
+    let s = person(&t).await;
+    let p = seed(&t, &s).await;
+    paste(&t, &s, &debit_text(6000, "09Dec26", "SELF", 430512345690)).await;
+    paste(&t, &s, &debit_text(4000, "10Dec26", "SELF", 430512345691)).await;
+    paste(&t, &s, &credit_text(10000, "10Dec26", 430512345692)).await;
+    let id = tap(&t, &s, &p, "allocation", "2026-12-01", 1_000_000).await;
+    assert_eq!((balance(&t, &format!("{p}hdfc")).await, balance(&t, &format!("{p}kotak")).await), (HDFC - 1_000_000, 1_000_000));
+    assert_eq!(tap_own_moves(&t, &id).await, [0, 0]);
+    assert_eq!(categories(&t, &s).await, ["transfer", "transfer", "transfer"]);
 }

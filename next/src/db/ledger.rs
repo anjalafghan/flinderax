@@ -122,21 +122,20 @@ pub async fn remove_move(db: &mut SqliteConnection, move_id: &str) -> sqlx::Resu
     }
 }
 
-/// Deletes every move `txn_id` made on `account_id` and brings the balance back in step: a tap
-/// that takes the row over moved that money itself. How many there were.
-pub async fn remove_moves_of(db: &mut SqliteConnection, account_id: &str, txn_id: &str) -> sqlx::Result<u64> {
-    let n = sqlx::query("DELETE FROM balance_moves WHERE account_id = ? AND txn_id = ?").bind(account_id).bind(txn_id).execute(&mut *db).await?.rows_affected();
-    if n > 0 {
-        recompute(db, account_id).await?;
+/// Shrinks the move `move_id` to `keep` (its sign stays; at 0 it stays as a zero row, so an undo
+/// still finds it) and brings its
+/// account's balance back in step: an "I moved" tap gives way to the bank rows that show its money.
+/// How much it shrank by (never negative; 0 when there is no such move).
+pub async fn shrink_move(db: &mut SqliteConnection, move_id: &str, keep: i64) -> sqlx::Result<i64> {
+    let row: Option<(String, i64)> = sqlx::query_as("SELECT account_id, amount_paise FROM balance_moves WHERE move_id = ?").bind(move_id).fetch_optional(&mut *db).await?;
+    let Some((account, amount)) = row else { return Ok(0) };
+    let keep = keep.max(0);
+    if amount.abs() <= keep {
+        return Ok(0);
     }
-    Ok(n)
-}
-
-/// Hands the move `move_id` to the transaction `txn_id` (it stays where and when it is, so no
-/// balance changes): the money a tap moved stays moved when the bank row that showed it outlives
-/// the tap. Whether there was one.
-pub async fn reattribute_move(db: &mut SqliteConnection, move_id: &str, txn_id: &str) -> sqlx::Result<bool> {
-    Ok(sqlx::query("UPDATE balance_moves SET txn_id = ? WHERE move_id = ?").bind(txn_id).bind(move_id).execute(db).await?.rows_affected() > 0)
+    sqlx::query("UPDATE balance_moves SET amount_paise = ? WHERE move_id = ?").bind(amount.signum() * keep).bind(move_id).execute(&mut *db).await?;
+    recompute(db, &account).await?;
+    Ok(amount.abs() - keep)
 }
 
 /// The instant (`at`) of the first move `txn_id` made on `account_id`, if it made one: a reversal
