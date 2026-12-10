@@ -56,6 +56,8 @@ fn input() -> PlanInput {
         partner: PartnerIn::default(),
         dates: Some(DatesIn { budget: 1_800_000, partner_covers: 600_000, spent: 63_000 }),
         questions: vec![],
+        answers: vec![],
+        before_answers: vec![],
     }
 }
 

@@ -417,7 +417,7 @@ pub const NEW_EMPTY: &[(&str, &str)] = &[
         "amount-only moves since each account's real figure; the old app folded its moves into the balance, which becomes the base",
     ),
     ("reserve_answers", "the reserve's questions are new: the old app never asked what a withdrawal was"),
-    ("answer_draws", "draws come only from answers to the reserve's questions, which start empty"),
+    ("reserve_before_answers", "the reserve's questions are new: nothing about money from before was ever answered"),
 ];
 
 /// Removed features: their rows go to `removed-<day>.json` and nowhere else.

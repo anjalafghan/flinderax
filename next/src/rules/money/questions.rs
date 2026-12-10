@@ -8,8 +8,8 @@
 //!   what was free before the withdrawal absorbs the rest, and what is still left is a dip on need
 //!   goals from the lowest priority up. Want goals are never dipped unless picked. Anything left
 //!   stays a gap.
-//! * [`apply_answers`] puts stored answers into the plan's input: questions answered, bills paid
-//!   (a spread payment counts the withdrawal, once), goal draws and set-asides net of draws.
+//! * `replay` (called by `plan()`) works the draws out from the stored answers every time, oldest
+//!   withdrawal first, so they never depend on the order the answers were given (S2-R13).
 //!
 //! Answering moves no paise: the reserve's balance stays, only what it is earmarked for changes.
 
@@ -20,7 +20,7 @@ use time::{Date, Duration};
 
 use super::earmarks::{AccountEarmarks, EarmarkKind, QuestionOut};
 use super::goals::GoalPlan;
-use super::input::{AnsweredBill, BankRow, BillSetAside, CommitmentIn, GoalBucket, GoalDraw, PlanInput, Role};
+use super::input::{BankRow, BillSetAside, CommitmentIn, GoalBucket, PlanInput, Role};
 use super::income::is_card_payment_credit;
 use super::spending::matched_payments;
 use crate::rules::{alerts::debit_kind, ingest::is_card_bill_payment};
@@ -247,6 +247,12 @@ pub enum AnswerRefusal {
     NeedNeedsABill,
     NotAWantGoal,
     NotANeed,
+    /// A need names a goal and a bill: it is one or the other.
+    GoalOrBill,
+    /// A want whose envelope is kept in another account.
+    NotInThisAccount,
+    /// The "money that went before" question takes one part.
+    NoSplit,
 }
 
 impl AnswerRefusal {
@@ -257,6 +263,9 @@ impl AnswerRefusal {
             Self::NeedNeedsABill => "Pick the bill or need it was for",
             Self::NotAWantGoal => "That is not one of your wants",
             Self::NotANeed => "That is not one of your bills or needs",
+            Self::GoalOrBill => "Pick the bill or the need goal, not both",
+            Self::NotInThisAccount => "That want's money is kept in another account",
+            Self::NoSplit => "Say what that money was in one part",
         }
     }
 }
@@ -325,7 +334,7 @@ pub fn allocate(debit: &QuestionOut, parts: &[AnswerPart], reserve: &AccountEarm
 }
 
 /// The kinds and amounts of an answer's parts.
-fn check(debit: &QuestionOut, parts: &[AnswerPart], goals: &[GoalPlan]) -> Result<(), AnswerRefusal> {
+pub(crate) fn check(debit: &QuestionOut, parts: &[AnswerPart], goals: &[GoalPlan]) -> Result<(), AnswerRefusal> {
     let sum = parts.iter().try_fold(0i64, |acc, p| if p.amount_paise > 0 { acc.checked_add(p.amount_paise) } else { None });
     if parts.is_empty() || sum != Some(debit.amount_paise) {
         return Err(AnswerRefusal::PartsDontAddUp);
@@ -336,6 +345,7 @@ fn check(debit: &QuestionOut, parts: &[AnswerPart], goals: &[GoalPlan]) -> Resul
             AnswerKind::Want if p.goal_id.is_none() => return Err(AnswerRefusal::WantNeedsAGoal),
             AnswerKind::Want if bucket(&p.goal_id) != Some(GoalBucket::Wants) => return Err(AnswerRefusal::NotAWantGoal),
             AnswerKind::Need if p.goal_id.is_none() && p.commitment_id.is_none() => return Err(AnswerRefusal::NeedNeedsABill),
+            AnswerKind::Need if p.goal_id.is_some() && p.commitment_id.is_some() => return Err(AnswerRefusal::GoalOrBill),
             AnswerKind::Need if p.goal_id.is_some() && bucket(&p.goal_id) != Some(GoalBucket::Needs) => return Err(AnswerRefusal::NotANeed),
             _ => {}
         }
@@ -381,70 +391,6 @@ pub fn held_set_asides(input: &PlanInput, plan: &super::Plan, account_id: &str) 
         out.extend(later.into_iter().filter(|s| s.amount > 0));
     }
     out
-}
-
-/// An answer as stored: its parts and the draws it made.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct StoredAnswer {
-    pub txn_id: String,
-    /// The withdrawal's day.
-    pub on: Date,
-    pub parts: Vec<AnswerPart>,
-    pub draws: Vec<DrawOut>,
-}
-
-/// Puts stored answers into the plan's input: each question's answered amount, the bills paid,
-/// goal draws, and bill set-asides net of their draws (as negative entries for the due date).
-pub fn apply_answers(input: &mut PlanInput, answers: &[StoredAnswer]) {
-    for a in answers {
-        let answered = a.parts.iter().map(|p| p.amount_paise.max(0)).fold(0i64, i64::saturating_add);
-        if let Some(q) = input.questions.iter_mut().find(|q| q.txn_id == a.txn_id) {
-            q.answered = q.answered.saturating_add(answered);
-        }
-        for p in a.parts.iter().filter(|p| p.kind == AnswerKind::Need) {
-            if let Some(cid) = &p.commitment_id {
-                input.answered_bills.push(AnsweredBill { txn_id: a.txn_id.clone(), commitment_id: cid.clone(), on: a.on, amount: p.amount_paise });
-            }
-        }
-        for d in &a.draws {
-            match (&d.goal_id, &d.commitment_id, d.due_on) {
-                (Some(g), _, _) => {
-                    if let Some(goal) = input.goals.iter_mut().find(|x| &x.id == g) {
-                        goal.draws.push(GoalDraw { amount: d.amount_paise, on: a.on, refill_monthly: d.refill_monthly_paise });
-                    }
-                }
-                (None, Some(c), Some(due)) => input.bill_set_asides.push(BillSetAside { commitment_id: c.clone(), due, amount: d.amount_paise.saturating_neg() }),
-                _ => {}
-            }
-        }
-    }
-}
-
-/// S2-R5/R8: a draw takes at most what its goal holds. When stored draws asked a goal for more
-/// than it now holds (its money was taken back since) and the account is short, the rest continues
-/// the dip order: free first (only a shortfall is dipped), then need goals placed in that account
-/// from the lowest priority up. Only answered money is dipped this way; an unanswered shortfall
-/// stays a gap (S2-R6). The input with those extra draws, when there are any.
-pub fn reroute_untaken(input: &PlanInput, plan: &super::Plan) -> Option<PlanInput> {
-    let accts = super::input::Accounts::of(&input.accounts);
-    let mut next: Option<PlanInput> = None;
-    for a in plan.accounts.iter().filter(|a| a.free.paise < 0) {
-        let here = |g: &&GoalPlan| super::earmarks::goal_account(g, &input.accounts, &accts) == Some(a.account_id.as_str());
-        let untaken = plan.budget.goals.iter().filter(here).map(|g| g.untaken_paise.max(0)).fold(0i64, i64::saturating_add);
-        let mut rest = untaken.min(a.free.paise.saturating_neg());
-        for g in plan.budget.goals.iter().rev().filter(here).filter(|g| g.bucket == GoalBucket::Needs) {
-            let take = rest.min(g.saved_paise.max(0));
-            if take <= 0 {
-                continue;
-            }
-            rest -= take;
-            let next = next.get_or_insert_with(|| input.clone());
-            if let Some(goal) = next.goals.iter_mut().find(|x| x.id == g.id) {
-                goal.draws.push(GoalDraw { amount: take, on: input.today, refill_monthly: refill_of(g) });
-            }
-        }
-    }
-    next
 }
 
 /// A goal's refill pace for a draw: this month's share, else what it needs a month.

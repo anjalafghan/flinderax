@@ -55,7 +55,8 @@ fn an_answered_withdrawal_counts_as_before_all_the_rest() {
     // Answering moves no paise by itself (the draws do, Task 5): the gap stays, now on the 8 Dec one.
     assert_eq!(account(&p, KOTAK).free.paise, -787_900);
     let qs: Vec<(i64, i64)> = p.questions.iter().map(|q| (q.free_before_paise, q.took_goal_money_paise)).collect();
-    assert_eq!(qs, [(-542_900, 245_000), (-542_900, 0)]);
+    // The ₹5,429 the 8 Dec one does not explain is asked as money from before (S2-R12).
+    assert_eq!(qs, [(-542_900, 245_000), (-542_900, 0), (0, 542_900)]);
     let gap = account(&p, KOTAK).gap.clone().unwrap();
     assert_eq!(gap.text, "₹2,450 on 8 Dec took ₹2,450 of goal money; ₹5,429 more is short from before");
 }

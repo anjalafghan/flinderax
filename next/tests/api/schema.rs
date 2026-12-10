@@ -215,9 +215,10 @@ const MONEY_TABLES: &[&str] = &[
     "pending_charges",
     "user_settings",
     "reminder_feeds",
-    // Task 5 (migration 20270101000005): the reserve's answers and their draws.
+    // Task 5 (migrations 20270101000005 and 6): the reserve's answers, and those about money that
+    // went before the questions' window.
     "reserve_answers",
-    "answer_draws",
+    "reserve_before_answers",
 ];
 
 #[tokio::test]

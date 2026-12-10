@@ -21,6 +21,7 @@ pub mod input;
 pub mod order;
 pub mod period;
 pub mod questions;
+pub mod replay;
 pub mod spare;
 pub mod spending;
 pub mod transfers;
@@ -84,15 +85,12 @@ pub struct Plan {
 }
 
 pub fn plan(input: &PlanInput) -> Plan {
-    let first = plan_once(input);
-    // A stored draw that asked a goal for more than it holds continues the dip order (S2-R8).
-    match questions::reroute_untaken(input, &first) {
-        Some(next) => plan_once(&next),
-        None => first,
-    }
+    // The reserve's stored answers are replayed into draws on every plan (S2-R13).
+    replay::run(input)
 }
 
-fn plan_once(input: &PlanInput) -> Plan {
+/// One plan of `input` as it stands (answers already worked into its draws).
+pub(crate) fn plan_once(input: &PlanInput) -> Plan {
     let period = Period::of(input.today, &input.incomes);
     let budget = budget::budget(input, month_index(input.today));
     let accts = Accounts::of(&input.accounts);

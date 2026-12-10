@@ -141,6 +141,8 @@ fn busy(today: Date) -> PlanInput {
         partner: PartnerIn::default(),
         dates: None,
         questions: Vec::new(),
+        answers: Vec::new(),
+        before_answers: Vec::new(),
     }
 }
 

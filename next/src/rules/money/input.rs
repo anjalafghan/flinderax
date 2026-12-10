@@ -6,6 +6,7 @@ use serde::Serialize;
 use time::Date;
 
 use super::calendar::{month_index, Freq};
+use super::questions::AnswerPart;
 
 /// `per_week` at or above this is "green" (₹2,000), unless the household set its own.
 pub const GREEN_PER_WEEK_PAISE: i64 = 200_000;
@@ -247,7 +248,8 @@ pub struct GoalIn {
     pub keep: bool,
     /// The account it is kept in (`goals.account_id`).
     pub account_id: Option<String>,
-    /// Money taken out of it by answered reserve withdrawals (`answer_draws`).
+    /// Money taken out of it by answered reserve withdrawals. Empty from the loader: `plan()`
+    /// derives the draws from the stored answers.
     pub draws: Vec<GoalDraw>,
 }
 
@@ -283,6 +285,23 @@ pub struct AnsweredBill {
     pub commitment_id: String,
     pub on: Date,
     pub amount: i64,
+    /// The due date it paid (a bill that is not spread, S2-R14): never held again.
+    pub due: Option<Date>,
+}
+
+/// A stored answer to one of the reserve's questions: only its parts. `plan()` works out its draws
+/// every time, replaying the answers oldest withdrawal first (S2-R13).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AnswerIn {
+    pub txn_id: String,
+    pub parts: Vec<AnswerPart>,
+}
+
+/// One answer to a reserve's "money that went before" question (S2-R12): how much of it, and what.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BeforeAnswerIn {
+    pub account_id: String,
+    pub parts: Vec<AnswerPart>,
 }
 
 /// A reserve debit that needs an answer, with what has been answered of it so far.
@@ -348,6 +367,10 @@ pub struct PlanInput {
     pub bill_set_asides: Vec<BillSetAside>,
     /// Reserve debits that are questions (answered or not).
     pub questions: Vec<QuestionIn>,
+    /// The stored answers to them (parts only).
+    pub answers: Vec<AnswerIn>,
+    /// The stored answers to each reserve's "money that went before" question, oldest first.
+    pub before_answers: Vec<BeforeAnswerIn>,
 }
 
 impl PlanInput {

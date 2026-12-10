@@ -78,12 +78,6 @@ async fn load_set_asides(conn: &mut SqliteConnection, user_id: &str) -> sqlx::Re
 /// Everything the engine needs for `user_id` as of `today` (`offset_minutes`: the app's local
 /// time, for the local day of stored instants).
 pub async fn load_input(conn: &mut SqliteConnection, user_id: &str, today: Date, offset_minutes: i64) -> Result<PlanInput, AppError> {
-    load_input_with(conn, user_id, today, offset_minutes, None).await
-}
-
-/// [`load_input`], with the answer to `unanswered` left out (its withdrawal is still a question):
-/// what a new answer to it is worked out from.
-pub async fn load_input_with(conn: &mut SqliteConnection, user_id: &str, today: Date, offset_minutes: i64, unanswered: Option<&str>) -> Result<PlanInput, AppError> {
     let accounts = load_accounts(conn, user_id).await?;
     let mut incomes: Vec<IncomeIn> = commitments::load_incomes(conn, user_id).await?.into_iter().map(|(_, i)| i).collect();
     // A partner's monthly money lands in the spending account with the main pay, so it never
@@ -144,9 +138,12 @@ pub async fn load_input_with(conn: &mut SqliteConnection, user_id: &str, today: 
         autoposts: answers::autoposted_debits(conn, user_id, ledger_from).await?,
     };
     let asked = questions::classify(&ledger, &known, today);
-    let stored = answers::load_answers(conn, user_id).await?;
+    // An answer whose withdrawal a move has since explained no longer counts (it would lower goal
+    // money twice).
+    let stored: Vec<answers::Answered> = answers::load_answers(conn, user_id).await?.into_iter().filter(|a| !known.move_txns.contains(&a.answer.txn_id)).collect();
     let questions = questions_of(&ledger, &asked, &stored, &accounts);
-    let mut input = PlanInput {
+    let before_answers = answers::load_before_answers(conn, user_id).await?;
+    Ok(PlanInput {
         today,
         accounts,
         incomes,
@@ -162,10 +159,9 @@ pub async fn load_input_with(conn: &mut SqliteConnection, user_id: &str, today: 
         dates,
         bill_set_asides,
         questions,
-    };
-    let answered: Vec<_> = stored.into_iter().map(|a| a.answer).filter(|a| Some(a.txn_id.as_str()) != unanswered).collect();
-    questions::apply_answers(&mut input, &answered);
-    Ok(input)
+        answers: stored.into_iter().map(|a| a.answer).collect(),
+        before_answers,
+    })
 }
 
 /// The reserve's questions: the withdrawals nothing explains, and every answered one, however old
@@ -182,7 +178,7 @@ fn questions_of(ledger: &[LedgerRow], asked: &[String], stored: &[answers::Answe
             continue;
         }
         if let Some(account_id) = a.account_id.as_deref().filter(|id| known(id)) {
-            out.push(QuestionIn { txn_id: a.answer.txn_id.clone(), account_id: account_id.into(), merchant: a.merchant.clone(), on: a.answer.on, amount: a.amount, answered: 0 });
+            out.push(QuestionIn { txn_id: a.answer.txn_id.clone(), account_id: account_id.into(), merchant: a.merchant.clone(), on: a.on, amount: a.amount, answered: 0 });
         }
     }
     out

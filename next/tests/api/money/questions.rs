@@ -118,10 +118,13 @@ async fn answer_and_see_the_goals_move() {
     let backup = r.json["budget"]["goals"].as_array().unwrap().iter().find(|g| g["id"] == format!("{p}bk")).unwrap();
     assert_eq!((backup["saved_paise"].as_i64(), backup["back_on_track_by"].as_str()), (Some(0), Some("2027-01-01")), "{backup}");
     assert_eq!(r.json, summary(&t, &s).await, "the answer is the plan from then on");
-    let draws: Vec<(String, i64)> = sqlx::query_as("SELECT goal_id, amount_paise FROM answer_draws ORDER BY amount_paise DESC")
-        .fetch_all(&t.db)
-        .await
-        .unwrap();
+    let question = |plan: &Value, txn: String| plan["questions"].as_array().unwrap().iter().find(|q| q["txn_id"] == txn).unwrap().clone();
+    let draws: Vec<(String, i64)> = question(&r.json, format!("{p}gold"))["draws"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| (d["goal_id"].as_str().unwrap().to_string(), d["amount_paise"].as_i64().unwrap()))
+        .collect();
     assert_eq!(draws, [(format!("{p}bk"), 634_500), (format!("{p}em"), 153_400)]);
     // Still listed, now answered.
     let r = get_as(&t, &s, "/api/money/questions").await;
@@ -144,9 +147,6 @@ async fn reanswering_replaces_draws_exactly() {
 
     let kinds: Vec<String> = sqlx::query_scalar("SELECT kind FROM reserve_answers WHERE user_id = ?").bind(&s.user_id).fetch_all(&t.db).await.unwrap();
     assert_eq!(kinds, ["moved_to_spending"]);
-    let mine = format!("SELECT COUNT(*) FROM answer_draws d JOIN reserve_answers a ON a.answer_id = d.answer_id WHERE a.user_id = '{}' AND a.kind = 'moved_to_spending'", s.user_id);
-    assert_eq!(t.scalar(&mine).await, 2);
-    assert_eq!(t.scalar(&format!("SELECT COUNT(*) FROM answer_draws d JOIN reserve_answers a ON a.answer_id = d.answer_id WHERE a.user_id = '{}'", s.user_id)).await, 2);
     let strip = |v: Vec<(String, i64)>, pre: &str| v.into_iter().map(|(id, n)| (id.trim_start_matches(pre).to_string(), n)).collect::<Vec<_>>();
     assert_eq!(strip(saved(&again.json), &p), strip(saved(&once.json), &q));
 }
@@ -164,7 +164,6 @@ async fn clearing_an_answer_restores_goal_money() {
     assert_eq!(saved(&r.json), saved(&before));
     assert_eq!(kotak(&r.json, &p)["gap"], kotak(&before, &p)["gap"], "the gap is back");
     assert_eq!(t.scalar(&format!("SELECT COUNT(*) FROM reserve_answers WHERE user_id = '{}'", s.user_id)).await, 0);
-    assert_eq!(t.scalar("SELECT COUNT(*) FROM answer_draws").await, 0);
     assert_eq!(r.json, before, "everything is as it was");
 }
 
@@ -182,8 +181,8 @@ async fn a_split_with_a_want_and_a_bill() {
     // ₹450 came out of Insurance's ₹958; the rest of the gift out of free money.
     let ins = kotak(&r.json, &p)["earmarks"].as_array().unwrap().iter().find(|m| m["kind"] == "bill_set_aside").unwrap().clone();
     assert_eq!(ins["paise"], 95_800 - 45_000);
-    let rows: Vec<(Option<String>, Option<String>, i64)> = sqlx::query_as("SELECT commitment_id, due_on, amount_paise FROM answer_draws").fetch_all(&t.db).await.unwrap();
-    assert_eq!(rows, [(Some(format!("{p}ins")), Some("2027-01-12".to_string()), 45_000)]);
+    let gift = r.json["questions"].as_array().unwrap().iter().find(|q| q["txn_id"] == format!("{p}gift")).unwrap().clone();
+    assert_eq!(gift["draws"], json!([{"goal_id": null, "commitment_id": format!("{p}ins"), "due_on": "2027-01-12", "amount_paise": 45_000, "refill_monthly_paise": 0}]));
     let positions: Vec<(i64, String)> = sqlx::query_as("SELECT position, kind FROM reserve_answers ORDER BY position").fetch_all(&t.db).await.unwrap();
     assert_eq!(positions, [(0, "want_from_savings".to_string()), (1, "need".to_string())]);
 }
@@ -277,4 +276,66 @@ async fn an_answered_debit_pays_a_spread_bill_once() {
     let r = post_as(&t, &s, "/api/money/questions/answer", body, None).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.text);
     assert_eq!(paid(&r.json), Some(45_000), "the answer's ₹450, not the whole debit as well");
+}
+
+/// Minor 2: once a move explains a withdrawal, its answer no longer lowers goal money.
+#[tokio::test]
+async fn an_answer_a_move_explains_is_ignored() {
+    let t = app().await;
+    let s = person(&t).await;
+    let p = seed_gold(&t, &s).await;
+    let before = summary(&t, &s).await;
+    let r = post_as(&t, &s, "/api/money/questions/answer", invested(&format!("{p}gold"), 3_291_000), None).await;
+    assert_ne!(saved(&r.json), saved(&before), "the answer dipped the goals");
+    exec(&t, &s, &p, "INSERT INTO moves (move_id, user_id, kind, move_key, amount_paise, mode, from_account_id, to_account_id, from_txn_id, created_at)
+        VALUES ('{p}mv', '{u}', 'card_bill', 'none:2026-12-13', 3291000, 'moved', '{p}kotak', '{p}hdfc', '{p}gold', '2026-12-09T10:00:00Z')").await;
+    let after = summary(&t, &s).await;
+    assert!(after["questions"].as_array().unwrap().iter().all(|q| q["txn_id"] != format!("{p}gold")), "no longer a question");
+    assert_eq!(saved(&after), saved(&before));
+}
+
+/// S2-R12 through the API: a withdrawal older than the window is asked as money from before, one
+/// part only; answering it dips the needs lowest priority first and only the rest stays a gap.
+#[tokio::test]
+async fn money_from_before_is_asked_once() {
+    let t = app().await;
+    let s = person(&t).await;
+    let p = seed_gold(&t, &s).await;
+    exec(&t, &s, &p, "UPDATE transactions SET occurred_on = '2026-10-20' WHERE txn_id = '{p}gold'").await;
+    let r = get_as(&t, &s, "/api/money/questions").await;
+    let list = r.json.as_array().unwrap();
+    let ids: Vec<&str> = list.iter().map(|q| q["txn_id"].as_str().unwrap()).collect();
+    let before = format!("before:{p}kotak");
+    assert_eq!(ids, [format!("{p}gift"), before.clone()]);
+    let b = &list[1];
+    assert_eq!(b["text"], "₹5,429 of Kotak money went before 27 Oct without an answer");
+    assert_eq!((b["amount_paise"].as_i64(), b["choices"]["split"].as_bool()), (Some(542_900), Some(false)));
+
+    let two = json!({"txn_id": before, "parts": [{"kind": "invested", "amount_paise": 500_000}, {"kind": "want_from_savings", "amount_paise": 42_900}]});
+    let r = post_as(&t, &s, "/api/money/questions/answer", two, None).await;
+    assert_eq!((r.status, r.json["field"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some("parts")), "{}", r.text);
+    let r = post_as(&t, &s, "/api/money/questions/answer", invested(&before, 542_900), None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(kotak(&r.json, &p)["gap"]["paise"], 245_000, "only the 8 Dec one is left");
+    let backup = saved(&r.json).into_iter().find(|(id, _)| *id == format!("{p}bk")).unwrap().1;
+    assert_eq!(backup, 634_500 - 542_900, "Backup first: the lowest priority");
+    assert!(r.json["questions"].as_array().unwrap().iter().all(|q| q["txn_id"] != before), "nothing more to ask");
+    assert_eq!(t.scalar(&format!("SELECT COUNT(*) FROM reserve_before_answers WHERE user_id = '{}'", s.user_id)).await, 1);
+    // Cleared, it is asked again.
+    let r = post_as(&t, &s, "/api/money/questions/clear", json!({"txn_id": before}), None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert!(r.json["questions"].as_array().unwrap().iter().any(|q| q["txn_id"] == before));
+    let other = post_as(&t, &s, "/api/money/questions/clear", json!({"txn_id": format!("before:{p}hdfc")}), None).await;
+    assert_eq!(other.status, StatusCode::NOT_FOUND);
+}
+
+/// Minor 5 through the API: a need naming a goal and a bill is refused.
+#[tokio::test]
+async fn a_need_is_a_goal_or_a_bill() {
+    let t = app().await;
+    let s = person(&t).await;
+    let p = seed_gold(&t, &s).await;
+    let both = json!({"txn_id": format!("{p}gold"), "parts": [{"kind": "need", "amount_paise": 3_291_000, "goal_id": format!("{p}em"), "commitment_id": format!("{p}ins")}]});
+    let r = post_as(&t, &s, "/api/money/questions/answer", both, None).await;
+    assert_eq!((r.status, r.json["field"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some("parts")), "{}", r.text);
 }

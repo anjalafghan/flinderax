@@ -1,7 +1,8 @@
-use proptest::prelude::*;
 use time::macros::date;
 
 use super::*;
+use crate::rules::money::input::{AnswerIn, BeforeAnswerIn, GoalDraw, QuestionIn};
+use crate::rules::money::replay;
 use crate::rules::money::earmarks::{AccountEarmarks, EarmarkKind};
 use crate::rules::money::input::{Bucket, GoalIn};
 use crate::rules::money::test_fixtures::{commitment, gold, need, want, HDFC, KOTAK};
@@ -43,14 +44,22 @@ fn goal_draw(id: &str, amount: i64, refill: i64) -> DrawOut {
     DrawOut { goal_id: Some(id.into()), commitment_id: None, due_on: None, amount_paise: amount, refill_monthly_paise: refill }
 }
 
-/// Answers `txn` in `input` with `parts` the way the handler does: plan, allocate, store, apply.
-fn answer(input: &PlanInput, txn: &str, parts: Vec<AnswerPart>) -> (Vec<DrawOut>, PlanInput) {
-    let p = plan(input);
-    let q = question(&p, txn);
-    let draws = allocate(q, &parts, account(&p, &q.account_id), &p.budget.goals, &held_set_asides(input, &p, &q.account_id)).unwrap();
-    let mut next = input.clone();
-    apply_answers(&mut next, &[StoredAnswer { txn_id: txn.into(), on: q.on, parts, draws: draws.clone() }]);
-    (draws, next)
+/// `input` with `txn` answered by `parts`: an answer stores only its parts (S2-R13).
+fn with_answer(mut input: PlanInput, txn: &str, parts: Vec<AnswerPart>) -> PlanInput {
+    input.answers.retain(|a| a.txn_id != txn);
+    input.answers.push(AnswerIn { txn_id: txn.into(), parts });
+    input
+}
+
+/// Answers `txn` and plans: the draws `plan()` derived for it, and the plan.
+fn answer(input: &PlanInput, txn: &str, parts: Vec<AnswerPart>) -> (Vec<DrawOut>, Plan) {
+    let p = plan(&with_answer(input.clone(), txn, parts));
+    (question(&p, txn).draws.clone(), p)
+}
+
+/// Kotak's free and every goal's saved money.
+fn outcome(p: &Plan) -> (i64, Vec<(String, i64)>) {
+    (account(p, KOTAK).free.paise, p.budget.goals.iter().map(|g| (g.id.clone(), g.saved_paise)).collect())
 }
 
 // ---------- classify ----------
@@ -116,9 +125,8 @@ fn classify_leaves_out_what_the_ledger_explains() {
 
 #[test]
 fn the_gold_answered_as_invested() {
-    let (draws, next) = answer(&gold(), "t-gold", vec![part(AnswerKind::Invested, 3_291_000)]);
+    let (draws, p) = answer(&gold(), "t-gold", vec![part(AnswerKind::Invested, 3_291_000)]);
     assert_eq!(draws, [goal_draw("backup", 634_500, 0), goal_draw("emergency", 153_400, 2_400_000)]);
-    let p = plan(&next);
     let kotak = account(&p, KOTAK);
     assert_eq!((kotak.free.paise, kotak.gap.is_none()), (0, true), "{kotak:?}");
     let saved: Vec<(&str, i64)> = p.budget.goals.iter().map(|g| (g.id.as_str(), g.saved_paise)).collect();
@@ -143,10 +151,8 @@ fn the_8_dec_split() {
         part(AnswerKind::WantFromSavings, 200_000),
         AnswerPart { commitment_id: Some("office".into()), ..part(AnswerKind::Need, 45_000) },
     ];
-    let (draws, next) = answer(&i, "t-gift", parts);
+    let (draws, p) = answer(&i, "t-gift", parts);
     assert!(draws.is_empty(), "free before was ₹27,481: {draws:?}");
-    assert_eq!(next.answered_bills, [AnsweredBill { txn_id: "t-gift".into(), commitment_id: "office".into(), on: date!(2026 - 12 - 08), amount: 45_000 }]);
-    let p = plan(&next);
     let office = p.spending.spread_paid.iter().find(|s| s.commitment_id == "office").expect("office is spread");
     assert_eq!(office.paid_paise, 45_000);
     assert_eq!(question(&p, "t-gift").answered_paise, 245_000);
@@ -172,9 +178,8 @@ fn a_set_aside_draw_lowers_its_earmark_and_moves_no_paise() {
     let i = gold();
     let p = plan(&i);
     let parts = vec![AnswerPart { commitment_id: Some("insurance".into()), ..part(AnswerKind::Need, 3_291_000) }];
-    let (draws, next) = answer(&i, "t-gold", parts);
+    let (draws, after) = answer(&i, "t-gold", parts);
     assert_eq!(draws.iter().map(|d| d.amount_paise).sum::<i64>(), 787_900);
-    let after = plan(&next);
     let (k0, k1) = (account(&p, KOTAK), account(&after, KOTAK));
     assert_eq!(k1.balance_paise, k0.balance_paise);
     assert!(k1.earmarks.iter().all(|m| m.kind != EarmarkKind::BillSetAside), "{:?}", k1.earmarks);
@@ -234,17 +239,21 @@ fn answers_that_cannot_be_taken() {
 
 #[test]
 fn an_untaken_draw_dips_the_next_need() {
-    // A stored draw asks Backup for more than it now holds (its money was taken back since): the
-    // rest continues the dip order (S2-R5/R8) instead of leaving a gap.
+    // A draw asks Backup for more than it now holds (its money was taken back since): the rest
+    // continues the dip order (S2-R5/R8) instead of leaving a gap.
     let mut i = gold();
     i.questions[1].answered = 3_291_000;
     i.questions[0].answered = 245_000;
-    i.goals[1].draws = vec![GoalDraw { amount: 787_900, on: date!(2026 - 12 - 09), refill_monthly: 0 }];
+    i.goals[1].draws = vec![GoalDraw { amount: 787_900, on: date!(2026 - 11 - 09), refill_monthly: 0 }];
     let p = plan(&i);
     let kotak = account(&p, KOTAK);
     assert_eq!((kotak.free.paise, kotak.gap.is_none()), (0, true), "{kotak:?}");
     let saved: Vec<(&str, i64, i64)> = p.budget.goals.iter().map(|g| (g.id.as_str(), g.saved_paise, g.untaken_paise)).collect();
     assert_eq!(saved, [("emergency", 1_846_600, 0), ("backup", 0, 153_400)]);
+    // The extra draw keeps the original draw's day, so "back on track" does not slide with today.
+    let first = crate::rules::money::plan_once(&i);
+    let next = replay::reroute_untaken(&i, &first).expect("a dip");
+    assert_eq!(next.goals[0].draws, [GoalDraw { amount: 153_400, on: date!(2026 - 11 - 09), refill_monthly: 2_400_000 }]);
 }
 
 #[test]
@@ -255,106 +264,136 @@ fn an_unanswered_shortfall_is_never_dipped() {
     assert!(p.budget.goals.iter().all(|g| g.drawn_paise == 0));
 }
 
-// ---------- property ----------
+// ---------- answers replayed by plan() (S2-R13) ----------
 
-const KINDS: [AnswerKind; 5] = AnswerKind::ALL;
-
-prop_compose! {
-    fn a_part()(kind in 0usize..5, pick in 0usize..3, weight in 1i64..100) -> (AnswerKind, usize, i64) {
-        (KINDS[kind], pick, weight)
-    }
+fn with_shoes() -> PlanInput {
+    let mut i = gold();
+    i.goals.push(GoalIn { id: "shoes".into(), saved: 500_000, saved_before: 500_000, ..want("shoes", 20_000, 0, Some(date!(2027 - 06 - 30))) });
+    i
 }
 
-/// Splits `total` into parts by weight (each at least 1 paisa), naming goals and the bill.
-fn parts_of(total: i64, raw: &[(AnswerKind, usize, i64)]) -> Vec<AnswerPart> {
-    let n = raw.len().min(usize::try_from(total).unwrap_or(1)).max(1);
-    let raw = &raw[..n];
-    let weights: i64 = raw.iter().map(|r| r.2).sum();
-    let mut left = total;
-    raw.iter()
-        .enumerate()
-        .map(|(i, &(kind, pick, w))| {
-            let amount = if i + 1 == n { left } else { (total * w / weights).clamp(1, left - (n - i - 1) as i64) };
-            left -= amount;
-            let (goal_id, commitment_id) = match kind {
-                AnswerKind::Want => (Some("shoes".to_string()), None),
-                AnswerKind::Need if pick == 0 => (None, Some("insurance".to_string())),
-                AnswerKind::Need => (Some(["emergency", "backup", "emergency"][pick].to_string()), None),
-                _ => (None, None),
-            };
-            AnswerPart { kind, amount_paise: amount, goal_id, commitment_id }
-        })
-        .collect()
+fn from_shoes(amount: i64) -> Vec<AnswerPart> {
+    vec![AnswerPart { goal_id: Some("shoes".into()), ..part(AnswerKind::Want, amount) }]
 }
 
-fn total(a: &AccountEarmarks) -> i64 {
-    a.earmarks.iter().map(|m| m.paise).sum()
+#[test]
+fn answers_in_any_order_give_the_same_plan() {
+    let gold_first = with_answer(with_answer(with_shoes(), "t-gold", vec![part(AnswerKind::Invested, 3_291_000)]), "t-gift", from_shoes(245_000));
+    let gift_first = with_answer(with_answer(with_shoes(), "t-gift", from_shoes(245_000)), "t-gold", vec![part(AnswerKind::Invested, 3_291_000)]);
+    let (a, b) = (plan(&gold_first), plan(&gift_first));
+    assert_eq!(serde_json::to_value(&a).unwrap(), serde_json::to_value(&b).unwrap());
+    // Replayed oldest withdrawal first: the gift comes out of Shoes, then the gold out of what was
+    // free and the needs, lowest priority first.
+    let shoes = outcome(&a).1.into_iter().find(|(id, _)| id == "shoes").unwrap().1;
+    assert_eq!((account(&a, KOTAK).free.paise, shoes), (0, 255_000));
+    assert_eq!(outcome(&a).1[0], ("emergency".to_string(), 1_591_600));
 }
 
-proptest! {
-    #![proptest_config(ProptestConfig::with_cases(256))]
-
-    /// Answering moves no paise: every balance stays, the reserve's earmarks fall by exactly the
-    /// draws and its free rises by the same, each draw takes at most what its earmark held, no goal
-    /// is left below zero, and money is left a gap only when no need goal has any left.
-    #[test]
-    fn prop_draws_move_no_paise(
-        balance in 0i64..10_000_000,
-        emergency in 0i64..5_000_000,
-        backup in 0i64..2_000_000,
-        shoes in 0i64..1_000_000,
-        set_aside in 0i64..2_000_000,
-        amount in 1i64..6_000_000,
-        first in any::<bool>(),
-        raw in prop::collection::vec(a_part(), 1..4),
-    ) {
-        let mut i = gold();
-        i.accounts[1].balance = balance;
-        i.goals[0].saved = emergency;
-        i.goals[0].saved_before = emergency;
-        i.goals[1].saved = backup;
-        i.goals[1].saved_before = backup;
-        i.goals.push(GoalIn { id: "shoes".into(), ..want("shoes", 20_000, 0, Some(date!(2027 - 06 - 30))) });
-        i.goals[2].saved = shoes;
-        i.goals[2].saved_before = shoes;
-        i.bill_set_asides[0].amount = set_aside;
-        let txn = if first { "t-gift" } else { "t-gold" };
-        let q = i.questions.iter_mut().find(|q| q.txn_id == txn).unwrap();
-        q.amount = amount;
-        let parts = parts_of(amount, &raw);
-
-        let p = plan(&i);
-        let k0 = account(&p, KOTAK);
-        let q = question(&p, txn).clone();
-        let held = held_set_asides(&i, &p, KOTAK);
-        let draws = allocate(&q, &parts, k0, &p.budget.goals, &held).unwrap();
-        let drawn: i64 = draws.iter().map(|d| d.amount_paise).sum();
-        prop_assert!(drawn <= amount);
-        for d in &draws {
-            prop_assert!(d.amount_paise > 0);
-            let held_by = match (&d.goal_id, &d.commitment_id) {
-                (Some(g), None) => k0.earmarks.iter().filter(|m| m.ref_id.as_deref() == Some(g.as_str())).map(|m| m.paise).sum::<i64>(),
-                (None, Some(c)) => held.iter().filter(|s| &s.commitment_id == c && Some(s.due) == d.due_on).map(|s| s.amount).sum(),
-                _ => -1,
-            };
-            prop_assert!(d.amount_paise <= held_by, "{d:?} holds {held_by}");
-        }
-        let mut next = i.clone();
-        apply_answers(&mut next, &[StoredAnswer { txn_id: txn.into(), on: q.on, parts, draws }]);
-        let after = plan(&next);
-        for (a, b) in p.accounts.iter().zip(&after.accounts) {
-            prop_assert_eq!(a.balance_paise, b.balance_paise);
-            prop_assert_eq!(total(b) + b.free.paise, b.balance_paise);
-        }
-        let k1 = account(&after, KOTAK);
-        prop_assert_eq!(total(k0) - total(k1), drawn, "{:?} -> {:?}", k0.earmarks, k1.earmarks);
-        prop_assert_eq!(k1.free.paise - k0.free.paise, drawn);
-        prop_assert!(after.budget.goals.iter().all(|g| g.saved_paise >= 0));
-        // Left as a gap only when the need goals here are empty.
-        if drawn < amount - q.free_before_paise.max(0) {
-            for g in after.budget.goals.iter().filter(|g| g.bucket == GoalBucket::Needs) {
-                prop_assert_eq!(g.saved_paise, 0, "{} still holds money", g.id);
-            }
-        }
-    }
+#[test]
+fn clearing_an_earlier_answer_recomputes_the_later_ones() {
+    let both = with_answer(with_answer(with_shoes(), "t-gift", from_shoes(245_000)), "t-gold", vec![part(AnswerKind::Invested, 3_291_000)]);
+    let mut cleared = both.clone();
+    cleared.answers.retain(|a| a.txn_id != "t-gift");
+    let only_gold = with_answer(with_shoes(), "t-gold", vec![part(AnswerKind::Invested, 3_291_000)]);
+    assert_eq!(outcome(&plan(&cleared)), outcome(&plan(&only_gold)));
+    assert_ne!(outcome(&plan(&cleared)), outcome(&plan(&both)));
 }
+
+#[test]
+fn an_answer_whose_question_is_gone_is_ignored() {
+    let mut i = with_answer(gold(), "t-gold", vec![part(AnswerKind::Invested, 3_291_000)]);
+    i.questions.retain(|q| q.txn_id != "t-gold");
+    i.answers.push(AnswerIn { txn_id: "nowhere".into(), parts: vec![part(AnswerKind::Invested, 1)] });
+    let p = plan(&i);
+    assert!(p.budget.goals.iter().all(|g| g.drawn_paise == 0));
+}
+
+#[test]
+fn a_bill_answered_from_its_set_aside_is_held_once() {
+    // S2-R14: the withdrawal paid Insurance's 12 Jan bill. Once that date is in the pay period, the
+    // bill is not held again as a fixed payment.
+    let mut i = gold();
+    i.questions.retain(|q| q.txn_id == "t-gold");
+    let parts = vec![
+        AnswerPart { commitment_id: Some("insurance".into()), ..part(AnswerKind::Need, 95_800) },
+        part(AnswerKind::Invested, 3_291_000 - 95_800),
+    ];
+    let i = with_answer(i, "t-gold", parts);
+    let now = plan(&i);
+    assert_eq!(question(&now, "t-gold").draws[0].due_on, Some(date!(2027 - 01 - 12)));
+    assert!(account(&now, KOTAK).gap.is_none());
+    let later = plan(&PlanInput { today: date!(2027 - 01 - 05), ..i });
+    let kotak = account(&later, KOTAK);
+    assert!(kotak.earmarks.iter().all(|m| m.kind != EarmarkKind::FixedPayments), "{:?}", kotak.earmarks);
+    assert!(kotak.gap.is_none(), "{kotak:?}");
+    assert_eq!(kotak.free.paise, 0);
+}
+
+#[test]
+fn answers_that_validate_refuses() {
+    let i = with_shoes();
+    let p = plan(&i);
+    let q = question(&p, "t-gold");
+    let go = |parts: Vec<AnswerPart>| replay::validate(&i, &p, q, &parts).err();
+    let both = AnswerPart { goal_id: Some("emergency".into()), commitment_id: Some("insurance".into()), ..part(AnswerKind::Need, 3_291_000) };
+    assert_eq!(go(vec![both]), Some(AnswerRefusal::GoalOrBill));
+    let unknown = AnswerPart { commitment_id: Some("someone-elses".into()), ..part(AnswerKind::Need, 3_291_000) };
+    assert_eq!(go(vec![unknown]), Some(AnswerRefusal::NotANeed));
+    assert_eq!(go(from_shoes(3_291_000)), None);
+    // Shoes' money kept in HDFC: not this account's envelope.
+    let mut kept = i.clone();
+    kept.goals[2].keep = true;
+    let pk = plan(&kept);
+    assert_eq!(replay::validate(&kept, &pk, question(&pk, "t-gold"), &from_shoes(3_291_000)).err(), Some(AnswerRefusal::NotInThisAccount));
+}
+
+// ---------- money that went before the window (S2-R12) ----------
+
+#[test]
+fn an_aged_out_withdrawal_is_asked_as_money_from_before() {
+    let mut i = gold();
+    i.questions.clear();
+    let p = plan(&i);
+    let before = question(&p, &replay::before_id(KOTAK));
+    assert_eq!((before.amount_paise, before.free_before_paise, before.on), (787_900, 0, date!(2026 - 10 - 26)));
+    assert_eq!(p.questions.len(), 1);
+    i.before_answers.push(BeforeAnswerIn { account_id: KOTAK.into(), parts: vec![part(AnswerKind::Invested, 787_900)] });
+    let p = plan(&i);
+    assert!(account(&p, KOTAK).gap.is_none());
+    assert_eq!(outcome(&p).1, [("emergency".to_string(), 1_846_600), ("backup".to_string(), 0)]);
+    assert!(p.questions.is_empty(), "nothing left to ask: {:?}", p.questions);
+}
+
+#[test]
+fn the_window_sliding_never_counts_money_twice() {
+    // 9 Dec has aged out; 8 Dec is still asked and explains ₹2,450 of the gap.
+    let mut i = gold();
+    i.questions.retain(|q| q.txn_id == "t-gift");
+    let p = plan(&i);
+    assert_eq!(question(&p, &replay::before_id(KOTAK)).amount_paise, 787_900 - 245_000);
+    i.before_answers.push(BeforeAnswerIn { account_id: KOTAK.into(), parts: vec![part(AnswerKind::Invested, 542_900)] });
+    assert_eq!(account(&plan(&i), KOTAK).free.paise, -245_000, "only the 8 Dec one is left");
+    // Now 8 Dec ages out unanswered: only its ₹2,450 is asked.
+    let mut slid = i.clone();
+    slid.questions.clear();
+    let p = plan(&slid);
+    assert_eq!(question(&p, &replay::before_id(KOTAK)).amount_paise, 245_000);
+    // Answered before it aged out, it stays a question and nothing more is asked.
+    let answered = with_answer(i, "t-gift", vec![part(AnswerKind::WantFromSavings, 245_000)]);
+    let p = plan(&answered);
+    assert!(p.questions.iter().all(|q| q.txn_id != replay::before_id(KOTAK)), "{:?}", p.questions);
+    assert!(account(&p, KOTAK).gap.is_none());
+}
+
+#[test]
+fn a_before_answer_is_one_part() {
+    let mut i = gold();
+    i.questions.clear();
+    let p = plan(&i);
+    let q = question(&p, &replay::before_id(KOTAK));
+    let two = vec![part(AnswerKind::Invested, 700_000), part(AnswerKind::WantFromSavings, 87_900)];
+    assert_eq!(replay::validate(&i, &p, q, &two).err(), Some(AnswerRefusal::NoSplit));
+}
+
+#[path = "questions_props.rs"]
+mod props;

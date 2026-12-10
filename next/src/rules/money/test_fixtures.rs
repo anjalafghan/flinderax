@@ -122,6 +122,8 @@ pub fn fixture() -> PlanInput {
         dates: None,
         bill_set_asides: vec![],
         questions: vec![],
+        answers: vec![],
+        before_answers: vec![],
     }
 }
 
@@ -194,5 +196,7 @@ pub fn gold() -> PlanInput {
             question("t-gift", date!(2026 - 12 - 08), 245_000, "Merchant A"),
             question("t-gold", date!(2026 - 12 - 09), 3_291_000, "Merchant B"),
         ],
+        answers: vec![],
+        before_answers: vec![],
     }
 }

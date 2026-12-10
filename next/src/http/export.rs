@@ -85,9 +85,10 @@ pub(crate) const USER_TABLES: &[(&str, &str)] = &[
     ("user_settings", "SELECT * FROM user_settings WHERE user_id = ?"),
     // When the bills feed was made; its link (`token`) is a secret column and never leaves.
     ("reminder_feeds", "SELECT * FROM reminder_feeds WHERE user_id = ?"),
-    // What each reserve withdrawal was, and the earmarks it drew on.
+    // What each reserve withdrawal was (the plan works out what it drew on), and what money that
+    // went before the questions' window was.
     ("reserve_answers", "SELECT * FROM reserve_answers WHERE user_id = ?"),
-    ("answer_draws", "SELECT d.* FROM answer_draws d JOIN reserve_answers r ON r.answer_id = d.answer_id WHERE r.user_id = ?"),
+    ("reserve_before_answers", "SELECT * FROM reserve_before_answers WHERE user_id = ?"),
 ];
 
 /// The couple's Jar tables, as seen by the partner in slot `who`: what is sealed for them is left

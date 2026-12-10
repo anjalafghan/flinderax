@@ -308,12 +308,17 @@ to_move_paise: number, spent_this_period_paise: number | null, last_updated: str
 export type QuestionOut = { txn_id: string, account_id: string, on: string, merchant: string | null, amount_paise: number, answered_paise: number, 
 /**
  * What the account had free just before it, replaying unanswered withdrawals oldest first.
+ * For an answered one: what was free before it when its answer was worked out.
  */
 free_before_paise: number, 
 /**
  * The goal money (or other promised money) it took.
  */
-took_goal_money_paise: number, };
+took_goal_money_paise: number, 
+/**
+ * What its answer took out of goals and set-asides (worked out by `plan()`, S2-R13).
+ */
+draws: Array<DrawOut>, };
 
 export type DatesPot = { budget_paise: number, partner_paise: number, your_budget_paise: number, spent_paise: number, planned_paise: number, left_paise: number, };
 
@@ -419,12 +424,17 @@ text: string,
 parts: Array<AnswerPart>, choices: Choices, txn_id: string, account_id: string, on: string, merchant: string | null, amount_paise: number, answered_paise: number, 
 /**
  * What the account had free just before it, replaying unanswered withdrawals oldest first.
+ * For an answered one: what was free before it when its answer was worked out.
  */
 free_before_paise: number, 
 /**
  * The goal money (or other promised money) it took.
  */
-took_goal_money_paise: number, };
+took_goal_money_paise: number, 
+/**
+ * What its answer took out of goals and set-asides (worked out by `plan()`, S2-R13).
+ */
+draws: Array<DrawOut>, };
 
 export type Choices = { kinds: Array<AnswerKind>, 
 /**
@@ -461,3 +471,9 @@ goal_id: string | null,
  * The bill it was (a `need`).
  */
 commitment_id: string | null, };
+
+export type DrawOut = { goal_id: string | null, commitment_id: string | null, due_on: string | null, amount_paise: number, 
+/**
+ * The goal refills at this a month (0 for a set-aside).
+ */
+refill_monthly_paise: number, };

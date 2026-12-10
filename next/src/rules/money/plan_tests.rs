@@ -87,7 +87,7 @@ fn office_input() -> PlanInput {
         row("k450", KOTAK, Role::Reserve, 45_000, "transport"),
         row("k200", KOTAK, Role::Reserve, 20_000, "other"),
     ];
-    i.answered_bills = vec![AnsweredBill { txn_id: "k200".into(), commitment_id: "office".into(), on: date!(2026 - 10 - 02), amount: 20_000 }];
+    i.answered_bills = vec![AnsweredBill { txn_id: "k200".into(), commitment_id: "office".into(), on: date!(2026 - 10 - 02), amount: 20_000, due: None }];
     i
 }
 

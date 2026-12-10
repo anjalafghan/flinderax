@@ -121,7 +121,7 @@ fn office() -> CommitmentIn {
 }
 
 fn answered(txn: &str, on: Date, amount: i64) -> AnsweredBill {
-    AnsweredBill { txn_id: txn.into(), commitment_id: "office".into(), on, amount }
+    AnsweredBill { txn_id: txn.into(), commitment_id: "office".into(), on, amount, due: None }
 }
 
 #[test]

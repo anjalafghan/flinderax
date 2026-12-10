@@ -22,6 +22,7 @@ use super::goals::GoalPlan;
 use super::how::{format_inr, Figure, How, Term};
 use super::input::{AccountIn, Accounts, GoalBucket, PlanInput, Role};
 use super::period::Period;
+use super::questions::DrawOut;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ts_rs::TS)]
 #[serde(rename_all = "snake_case")]
@@ -103,9 +104,12 @@ pub struct QuestionOut {
     pub amount_paise: i64,
     pub answered_paise: i64,
     /// What the account had free just before it, replaying unanswered withdrawals oldest first.
+    /// For an answered one: what was free before it when its answer was worked out.
     pub free_before_paise: i64,
     /// The goal money (or other promised money) it took.
     pub took_goal_money_paise: i64,
+    /// What its answer took out of goals and set-asides (worked out by `plan()`, S2-R13).
+    pub draws: Vec<DrawOut>,
 }
 
 /// What the earmarks are worked out from.
@@ -367,6 +371,7 @@ fn gap_of(f: &EarmarksIn, a: &AccountIn, marks: &[Earmark], free: i64) -> (Optio
             answered_paise: q.answered,
             free_before_paise: before,
             took_goal_money_paise: took,
+            draws: Vec::new(),
         });
     }
     if free >= 0 {

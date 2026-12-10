@@ -1,11 +1,13 @@
 //! The reserve's questions: "₹2,450 left Kotak on 8 Dec. What was it?"
 //!
 //! * `GET /api/money/questions`: every withdrawal still to answer, and those answered in the last
-//!   [`QUESTION_DAYS`], each with its answer so far and the choices (want envelopes, need goals,
+//!   45 days (`QUESTION_DAYS`), each with its answer so far and the choices (want envelopes, need goals,
 //!   bills, the spending account it may have gone to; a split is allowed).
-//! * `POST /api/money/questions/answer {txn_id, parts}`: answers it (replacing any earlier answer)
-//!   and returns the new plan. The draws are worked out from the plan without its old answer, in
-//!   one write transaction.
+//!   A reserve's gap that no question in the window explains is one more question,
+//!   `before:<account>` ("₹X of Kotak money went before 27 Oct without an answer"), one part only.
+//! * `POST /api/money/questions/answer {txn_id, parts}`: answers it (replacing any earlier answer;
+//!   for money from before, adding to what was said) and returns the new plan. Only the parts are
+//!   stored: the plan works out the draws every time (S2-R13).
 //! * `POST /api/money/questions/clear {txn_id}`: forgets the answer; the goal money comes back.
 //!
 //! A transaction that is not one of the caller's questions answers 404; parts that can't be taken
@@ -17,10 +19,9 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use serde::{Deserialize, Serialize};
-use time::Duration;
 
 use crate::{
-    db::money::{answers, load_input, load_input_with, open_plan, settled, Mode},
+    db::money::{answers, load_input, open_plan, settled, Mode, Settled},
     http::{
         auth::User,
         error::{internal, invalid_field, not_found, AppError},
@@ -31,7 +32,8 @@ use crate::{
         how::format_inr,
         input::{GoalBucket, PlanInput, Role},
         plan,
-        questions::{allocate, held_set_asides, AnswerKind, AnswerPart, AnswerRefusal, QUESTION_DAYS},
+        questions::{AnswerKind, AnswerPart},
+        replay::{before_account, validate, window_start},
         Plan,
     },
     state::AppState,
@@ -94,72 +96,78 @@ fn choices(input: &PlanInput, plan: &Plan) -> Choices {
 }
 
 pub async fn list(State(state): State<AppState>, Extension((user_id, _)): User) -> Result<Json<Vec<QuestionView>>, AppError> {
-    let mut p = open_plan(&state, &user_id).await?;
-    let stored = answers::load_answers(&mut p.tx, &user_id).await?;
+    let p = open_plan(&state, &user_id).await?;
     p.tx.commit().await?;
     let (input, plan) = (p.input, p.plan);
     let choices = choices(&input, &plan);
-    let since = input.today - Duration::days(QUESTION_DAYS - 1);
+    let since = window_start(input.today);
     let out = plan
         .questions
         .iter()
         .filter(|q| q.answered_paise < q.amount_paise || q.on >= since)
         .map(|q| {
             let account_name = input.accounts.iter().find(|a| a.id == q.account_id).map_or_else(String::new, |a| a.name.clone());
+            let before = before_account(&q.txn_id).is_some();
             QuestionView {
-                text: format!("{} left {account_name} on {}. What was it?", format_inr(q.amount_paise), short_date(q.on)),
-                parts: stored.iter().find(|a| a.answer.txn_id == q.txn_id).map(|a| a.answer.parts.clone()).unwrap_or_default(),
+                text: if before {
+                    format!("{} of {account_name} money went before {} without an answer", format_inr(q.amount_paise), short_date(since))
+                } else {
+                    format!("{} left {account_name} on {}. What was it?", format_inr(q.amount_paise), short_date(q.on))
+                },
+                parts: input.answers.iter().find(|a| a.txn_id == q.txn_id).map(|a| a.parts.clone()).unwrap_or_default(),
                 account_name,
                 question: q.clone(),
-                choices: choices.clone(),
+                choices: Choices { split: !before, ..choices.clone() },
             }
         })
         .collect();
     Ok(Json(out))
 }
 
-fn refused(r: AnswerRefusal) -> Response {
-    invalid_field("parts", r.message())
+/// The write transaction an answer or a clear runs in, settled first.
+async fn begin(state: &AppState, user_id: &str) -> Result<(sqlx::Transaction<'static, sqlx::Sqlite>, Settled), AppError> {
+    let mut tx = state.db.begin_with("BEGIN IMMEDIATE").await?;
+    let s = settled(&mut tx, user_id, state.today(), state.now(), state.utc_offset_minutes, Mode::Write)
+        .await?
+        .ok_or_else(|| internal("settling wrote nothing it was asked to"))?;
+    Ok((tx, s))
+}
+
+/// The plan after a change, committed.
+async fn replanned(state: &AppState, mut tx: sqlx::Transaction<'static, sqlx::Sqlite>, user_id: &str) -> Result<Plan, AppError> {
+    let after = plan(&load_input(&mut tx, user_id, state.today(), state.utc_offset_minutes).await?);
+    tx.commit().await?;
+    Ok(after)
 }
 
 pub async fn answer(State(state): State<AppState>, Extension((user_id, _)): User, Json(body): Json<AnswerBody>) -> Result<Response, AppError> {
-    let (today, now, offset) = (state.today(), state.now(), state.utc_offset_minutes);
-    let mut tx = state.db.begin_with("BEGIN IMMEDIATE").await?;
-    let s = settled(&mut tx, &user_id, today, now, offset, Mode::Write).await?.ok_or_else(|| internal("settling wrote nothing it was asked to"))?;
-    if !s.input.questions.iter().any(|q| q.txn_id == body.txn_id) {
-        return Err(not_found("No such question"));
+    let (mut tx, s) = begin(&state, &user_id).await?;
+    let Some(q) = s.plan.questions.iter().find(|q| q.txn_id == body.txn_id) else { return Err(not_found("No such question")) };
+    // The draws are the plan's to work out (S2-R13): here only whether the parts can answer it.
+    if let Err(r) = validate(&s.input, &s.plan, q, &body.parts) {
+        return Ok(invalid_field("parts", r.message()));
     }
-    // The plan without this withdrawal's old answer: what the new one is worked out from.
-    let input = load_input_with(&mut tx, &user_id, today, offset, Some(&body.txn_id)).await?;
-    let before = plan(&input);
-    let q = before.questions.iter().find(|q| q.txn_id == body.txn_id).ok_or_else(|| not_found("No such question"))?;
-    let Some(reserve) = before.accounts.iter().find(|a| a.account_id == q.account_id) else { return Err(not_found("No such question")) };
-    let bill_known = |id: &str| input.commitments.iter().any(|c| c.id == id && c.active);
-    if body.parts.iter().any(|p| p.kind == AnswerKind::Need && p.goal_id.is_none() && p.commitment_id.as_deref().is_some_and(|c| !bill_known(c))) {
-        return Ok(refused(AnswerRefusal::NotANeed));
+    let now = to_rfc3339(state.now());
+    match before_account(&q.txn_id) {
+        Some(account_id) => answers::add_before_answer(&mut tx, &user_id, account_id, &body.parts, &now).await?,
+        None => answers::write_answer(&mut tx, &user_id, &body.txn_id, &body.parts, &now).await?,
     }
-    let draws = match allocate(q, &body.parts, reserve, &before.budget.goals, &held_set_asides(&input, &before, &q.account_id)) {
-        Ok(d) => d,
-        Err(r) => return Ok(refused(r)),
-    };
-    answers::write_answer(&mut tx, &user_id, &body.txn_id, q.on, &body.parts, &draws, &to_rfc3339(now)).await?;
-    let after = plan(&load_input(&mut tx, &user_id, today, offset).await?);
-    tx.commit().await?;
-    Ok(Json(after).into_response())
+    Ok(Json(replanned(&state, tx, &user_id).await?).into_response())
 }
 
 pub async fn clear(State(state): State<AppState>, Extension((user_id, _)): User, Json(body): Json<ClearBody>) -> Result<Json<Plan>, AppError> {
-    let (today, now, offset) = (state.today(), state.now(), state.utc_offset_minutes);
-    let mut tx = state.db.begin_with("BEGIN IMMEDIATE").await?;
-    let s = settled(&mut tx, &user_id, today, now, offset, Mode::Write).await?.ok_or_else(|| internal("settling wrote nothing it was asked to"))?;
-    if !s.input.questions.iter().any(|q| q.txn_id == body.txn_id) {
-        return Err(not_found("No such question"));
-    }
-    if answers::clear_answer(&mut tx, &user_id, &body.txn_id).await? == 0 {
+    let (mut tx, s) = begin(&state, &user_id).await?;
+    let cleared = match before_account(&body.txn_id) {
+        // Money from before can be cleared once it is all answered, while no question is left.
+        Some(account_id) if s.input.accounts.iter().any(|a| a.id == account_id && a.role == Role::Reserve) => {
+            answers::clear_before_answers(&mut tx, &user_id, account_id).await?
+        }
+        None if s.input.questions.iter().any(|q| q.txn_id == body.txn_id) => answers::clear_answer(&mut tx, &user_id, &body.txn_id).await?,
+        _ => return Err(not_found("No such question")),
+    };
+    if cleared == 0 {
         tx.commit().await?;
         return Ok(Json(s.plan));
     }
-    let after = plan(&load_input(&mut tx, &user_id, today, offset).await?);
-    tx.commit().await?;
-    Ok(Json(after))
+    Ok(Json(replanned(&state, tx, &user_id).await?))
 }

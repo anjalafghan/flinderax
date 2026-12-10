@@ -58,7 +58,7 @@ async fn seed_ledger(t: &TestApp, id: &str) {
         format!("INSERT INTO user_settings (user_id, holder_names) VALUES ('{id}', 'A KUMAR')"),
         format!("INSERT INTO reminder_feeds (user_id, token, created_at) VALUES ('{id}', 'feed-secret-{id}', '{AT}')"),
         format!("INSERT INTO reserve_answers (answer_id, user_id, txn_id, kind, amount_paise, goal_id, position, created_at) VALUES ('ra-{id}', '{id}', 't-{id}', 'want', 25000, 'g-{id}', 0, '{AT}')"),
-        format!("INSERT INTO answer_draws (draw_id, answer_id, goal_id, amount_paise, refill_monthly_paise, on_day, created_at) VALUES ('ad-{id}', 'ra-{id}', 'g-{id}', 100, 0, '2026-11-01', '{AT}')"),
+        format!("INSERT INTO reserve_before_answers (answer_id, user_id, account_id, batch_id, kind, amount_paise, position, created_at) VALUES ('rb-{id}', '{id}', 'acc-{id}', 'b-{id}', 'invested', 100, 0, '{AT}')"),
     ] {
         t.exec(&sql).await;
     }
@@ -92,7 +92,7 @@ async fn export_has_every_kept_table_and_no_secrets() {
         "accounts", "balance_snapshots", "balance_history", "balance_moves", "cards", "statement_imports", "statement_profiles", "transactions",
         "merchant_rules", "unrecognized_alerts", "audit_log", "income_sources", "commitments", "goals", "goal_contributions", "goal_skips",
         "bill_set_asides", "moves", "auto_postings", "card_snapshots", "card_emis", "pending_charges", "user_settings", "reminder_feeds",
-        "reserve_answers", "answer_draws",
+        "reserve_answers", "reserve_before_answers",
     ] {
         assert!(!data[k].as_array().unwrap_or_else(|| panic!("missing {k}")).is_empty(), "{k} is empty");
     }
@@ -121,7 +121,7 @@ async fn export_has_every_kept_table_and_no_secrets() {
     // The feed link is a secret; the row (when it was made) is not.
     assert_eq!(data["reminder_feeds"][0]["created_at"], AT);
     assert!(data["reminder_feeds"][0].get("token").is_none());
-    for id in ["inc", "com", "g", "bsa", "m", "cs", "emi", "pc", "ra", "ad"] {
+    for id in ["inc", "com", "g", "bsa", "m", "cs", "emi", "pc", "ra", "rb"] {
         assert!(!r.text.contains(&format!("\"{id}-{}\"", b.user_id)), "{id}: the partner's money never comes along");
     }
     assert_eq!(data["user_settings"].as_array().unwrap().len(), 1);

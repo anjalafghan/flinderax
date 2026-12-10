@@ -1,5 +1,6 @@
 //! The reserve's questions and answers as stored: the ledger rows the questions are read from, what
-//! the ledger already explains (moves, auto-postings), and the answers with their draws.
+//! the ledger already explains (moves, auto-postings), and the answers (parts only: the plan works
+//! out their draws, S2-R13), with the answers about money that went before the window (S2-R12).
 
 use std::collections::HashSet;
 
@@ -9,8 +10,8 @@ use time::Date;
 use crate::rules::{
     dates::parse_ymd_prefix,
     money::{
-        input::Role,
-        questions::{AnswerKind, AnswerPart, DrawOut, LedgerRow, StoredAnswer},
+        input::{AnswerIn, BeforeAnswerIn, Role},
+        questions::{AnswerKind, AnswerPart, LedgerRow},
     },
 };
 
@@ -76,79 +77,68 @@ pub async fn autoposted_debits(conn: &mut SqliteConnection, user_id: &str, from:
 /// A stored answer with the withdrawal it answers.
 #[derive(Debug, Clone)]
 pub struct Answered {
-    pub answer: StoredAnswer,
+    pub answer: AnswerIn,
+    pub on: Date,
     pub account_id: Option<String>,
     pub amount: i64,
     pub merchant: Option<String>,
 }
 
-/// txn id, day, account, amount, merchant (or narration), answer id, kind, amount, goal, commitment.
-type PartRow = (String, String, Option<String>, i64, Option<String>, String, String, i64, Option<String>, Option<String>);
-/// answer id, goal, commitment, due date, amount, refill.
-type DrawRow = (String, Option<String>, Option<String>, Option<String>, i64, i64);
+/// txn id, day, account, amount, merchant (or narration), kind, amount, goal, commitment.
+type PartRow = (String, String, Option<String>, i64, Option<String>, String, i64, Option<String>, Option<String>);
+
+fn part(kind: &str, amount_paise: i64, goal_id: Option<String>, commitment_id: Option<String>) -> Option<AnswerPart> {
+    Some(AnswerPart { kind: AnswerKind::parse(kind)?, amount_paise, goal_id, commitment_id })
+}
 
 /// Every answer of the user, with the withdrawal it answers, in the withdrawals' order.
 pub async fn load_answers(conn: &mut SqliteConnection, user_id: &str) -> sqlx::Result<Vec<Answered>> {
     let parts: Vec<PartRow> = sqlx::query_as(
         "SELECT t.txn_id, t.occurred_on, t.account_id, t.amount_paise, COALESCE(NULLIF(TRIM(t.merchant), ''), t.raw_text),
-                r.answer_id, r.kind, r.amount_paise, r.goal_id, r.commitment_id
+                r.kind, r.amount_paise, r.goal_id, r.commitment_id
            FROM reserve_answers r JOIN transactions t ON t.txn_id = r.txn_id
           WHERE r.user_id = ?1 AND t.user_id = ?1
           ORDER BY t.occurred_on, t.txn_id, r.position",
     )
     .bind(user_id)
-    .fetch_all(&mut *conn)
-    .await?;
-    let draws: Vec<DrawRow> = sqlx::query_as(
-        "SELECT d.answer_id, d.goal_id, d.commitment_id, d.due_on, d.amount_paise, d.refill_monthly_paise
-           FROM answer_draws d JOIN reserve_answers r ON r.answer_id = d.answer_id
-          WHERE r.user_id = ? ORDER BY d.rowid",
-    )
-    .bind(user_id)
-    .fetch_all(&mut *conn)
+    .fetch_all(conn)
     .await?;
     let mut out: Vec<Answered> = Vec::new();
-    for (txn_id, on, account_id, amount, merchant, answer_id, kind, part_amount, goal_id, commitment_id) in parts {
-        let Some(on) = parse_ymd_prefix(&on) else { continue };
-        let Some(kind) = AnswerKind::parse(&kind) else { continue };
+    for (txn_id, on, account_id, amount, merchant, kind, part_amount, goal_id, commitment_id) in parts {
+        let (Some(on), Some(p)) = (parse_ymd_prefix(&on), part(&kind, part_amount, goal_id, commitment_id)) else { continue };
         if out.last().is_none_or(|a| a.answer.txn_id != txn_id) {
-            out.push(Answered { answer: StoredAnswer { txn_id: txn_id.clone(), on, parts: Vec::new(), draws: Vec::new() }, account_id, amount, merchant });
+            out.push(Answered { answer: AnswerIn { txn_id, parts: Vec::new() }, on, account_id, amount, merchant });
         }
-        let a = out.last_mut().expect("just pushed");
-        a.answer.parts.push(AnswerPart { kind, amount_paise: part_amount, goal_id, commitment_id });
-        a.answer.draws.extend(draws.iter().filter(|d| d.0 == answer_id).map(|(_, goal_id, commitment_id, due, amount, refill)| DrawOut {
-            goal_id: goal_id.clone(),
-            commitment_id: commitment_id.clone(),
-            due_on: due.as_deref().and_then(parse_ymd_prefix),
-            amount_paise: *amount,
-            refill_monthly_paise: *refill,
-        }));
+        out.last_mut().expect("just pushed").answer.parts.push(p);
     }
     Ok(out)
 }
 
-/// Removes the answer to `txn_id` (its draws go with it). How many parts it had.
+/// Removes the answer to `txn_id`. How many parts it had.
 pub async fn clear_answer(conn: &mut SqliteConnection, user_id: &str, txn_id: &str) -> sqlx::Result<u64> {
     Ok(sqlx::query("DELETE FROM reserve_answers WHERE user_id = ? AND txn_id = ?").bind(user_id).bind(txn_id).execute(conn).await?.rows_affected())
 }
 
-/// Replaces the answer to `txn_id` with `parts` and its `draws` (all kept with the first part),
-/// dated `on` (the withdrawal's day) and made at `now` (RFC 3339).
-pub async fn write_answer(conn: &mut SqliteConnection, user_id: &str, txn_id: &str, on: Date, parts: &[AnswerPart], draws: &[DrawOut], now: &str) -> sqlx::Result<()> {
+/// What a part stores: a want's envelope, or a need's goal or bill (one of them).
+fn names(p: &AnswerPart) -> (Option<&str>, Option<&str>) {
+    match p.kind {
+        AnswerKind::Want => (p.goal_id.as_deref(), None),
+        AnswerKind::Need => (p.goal_id.as_deref(), if p.goal_id.is_some() { None } else { p.commitment_id.as_deref() }),
+        _ => (None, None),
+    }
+}
+
+/// Replaces the answer to `txn_id` with `parts`, made at `now` (RFC 3339). Only the parts are kept:
+/// the plan works out the draws (S2-R13).
+pub async fn write_answer(conn: &mut SqliteConnection, user_id: &str, txn_id: &str, parts: &[AnswerPart], now: &str) -> sqlx::Result<()> {
     clear_answer(conn, user_id, txn_id).await?;
-    let mut first: Option<String> = None;
     for (position, p) in parts.iter().enumerate() {
-        let id = nanoid::nanoid!();
-        let (goal_id, commitment_id) = match p.kind {
-            AnswerKind::Want => (p.goal_id.as_deref(), None),
-            AnswerKind::Need => (p.goal_id.as_deref(), if p.goal_id.is_some() { None } else { p.commitment_id.as_deref() }),
-            _ => (None, None),
-        };
+        let (goal_id, commitment_id) = names(p);
         sqlx::query(
             "INSERT INTO reserve_answers (answer_id, user_id, txn_id, kind, amount_paise, goal_id, commitment_id, position, created_at)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
-        .bind(&id)
+        .bind(nanoid::nanoid!())
         .bind(user_id)
         .bind(txn_id)
         .bind(p.kind.as_str())
@@ -159,25 +149,59 @@ pub async fn write_answer(conn: &mut SqliteConnection, user_id: &str, txn_id: &s
         .bind(now)
         .execute(&mut *conn)
         .await?;
-        first.get_or_insert(id);
     }
-    let Some(answer_id) = first else { return Ok(()) };
-    for d in draws {
+    Ok(())
+}
+
+/// account, batch, kind, amount, goal, commitment.
+type BeforeRow = (String, String, String, i64, Option<String>, Option<String>);
+
+/// The answers about money that went before the window, one per batch, oldest first.
+pub async fn load_before_answers(conn: &mut SqliteConnection, user_id: &str) -> sqlx::Result<Vec<BeforeAnswerIn>> {
+    let rows: Vec<BeforeRow> = sqlx::query_as(
+        "SELECT account_id, batch_id, kind, amount_paise, goal_id, commitment_id FROM reserve_before_answers
+          WHERE user_id = ? ORDER BY created_at, batch_id, position",
+    )
+    .bind(user_id)
+    .fetch_all(conn)
+    .await?;
+    let mut out: Vec<(String, BeforeAnswerIn)> = Vec::new();
+    for (account_id, batch, kind, amount, goal_id, commitment_id) in rows {
+        let Some(p) = part(&kind, amount, goal_id, commitment_id) else { continue };
+        if out.last().is_none_or(|(b, _)| *b != batch) {
+            out.push((batch, BeforeAnswerIn { account_id, parts: Vec::new() }));
+        }
+        out.last_mut().expect("just pushed").1.parts.push(p);
+    }
+    Ok(out.into_iter().map(|(_, a)| a).collect())
+}
+
+/// Adds an answer about money that went before the window in `account_id`.
+pub async fn add_before_answer(conn: &mut SqliteConnection, user_id: &str, account_id: &str, parts: &[AnswerPart], now: &str) -> sqlx::Result<()> {
+    let batch = nanoid::nanoid!();
+    for (position, p) in parts.iter().enumerate() {
+        let (goal_id, commitment_id) = names(p);
         sqlx::query(
-            "INSERT INTO answer_draws (draw_id, answer_id, goal_id, commitment_id, due_on, amount_paise, refill_monthly_paise, on_day, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO reserve_before_answers (answer_id, user_id, account_id, batch_id, kind, amount_paise, goal_id, commitment_id, position, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(nanoid::nanoid!())
-        .bind(&answer_id)
-        .bind(d.goal_id.as_deref())
-        .bind(d.commitment_id.as_deref())
-        .bind(d.due_on.map(|d| d.to_string()))
-        .bind(d.amount_paise)
-        .bind(d.refill_monthly_paise)
-        .bind(on.to_string())
+        .bind(user_id)
+        .bind(account_id)
+        .bind(&batch)
+        .bind(p.kind.as_str())
+        .bind(p.amount_paise)
+        .bind(goal_id)
+        .bind(commitment_id)
+        .bind(i64::try_from(position).unwrap_or(i64::MAX))
         .bind(now)
         .execute(&mut *conn)
         .await?;
     }
     Ok(())
+}
+
+/// Forgets every answer about money that went before the window in `account_id`.
+pub async fn clear_before_answers(conn: &mut SqliteConnection, user_id: &str, account_id: &str) -> sqlx::Result<u64> {
+    Ok(sqlx::query("DELETE FROM reserve_before_answers WHERE user_id = ? AND account_id = ?").bind(user_id).bind(account_id).execute(conn).await?.rows_affected())
 }
