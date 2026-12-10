@@ -123,11 +123,14 @@
     two snapshots. On the production copy the old history had 18 entries and the snapshots are
     12: the 6 typed by hand before snapshots existed are not shown until Stage 5 imports
     `card_events`.
-  - S2-R33: the old app's `delete_transaction` never touched `card_snapshots`; here it deletes a
-    snapshot, so it must not make the card fall back to "added at zero" (which counted everything
-    owed as this period's spending). Deleting a card's starting snapshot makes its next-oldest the
-    start (from there it is spent ₹0 this period, never history re-counted); deleting a card's
-    only snapshot is refused with 422 (reset is the way to clear it); any other one can go.
+  - S2-R34: the old app's `delete_transaction` never touched `card_snapshots`; here it deletes a
+    snapshot, so it must never move the balance spending is counted from (that would count
+    history, or everything owed, as this period's spending, or hide real spending). A card's only
+    snapshot, its starting one and this pay period's base (the latest on or before the period
+    start, by its UTC day as the spending reads it) are refused with 422 ("the balance the card's
+    spending is counted from"); reset is the way to clear them. Any other snapshot can go; deleting
+    the latest one steps the card back to the one before, so this period's card spending falls to
+    what that one shows (correcting a wrong entry).
   - The kept PF10 routes' `last_total_due_paise` / `last_delta_paise` are the latest snapshot's
     outstanding and its change, not the plan's card money (the breakdown has that).
   - `POST /api/card/breakdown` is the plan's `CardOut` (so it is the summary's card, with what is

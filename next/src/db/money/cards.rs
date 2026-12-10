@@ -359,36 +359,31 @@ pub async fn reset(conn: &mut SqliteConnection, card_id: &str) -> sqlx::Result<(
 pub enum SnapshotDeleted {
     Deleted,
     NotFound,
-    /// It is the card's only snapshot: refused, so the card never falls back to "added at zero".
+    /// It is the card's only snapshot.
     OnlyOne,
+    /// It is the balance the card's spending is counted from: the starting one, or the base of the
+    /// pay period starting `period_start` (the latest on or before it, as [`spent_for_card`] reads it).
+    Base,
 }
 
-/// Deletes one snapshot of a card (S2-R33). A card's only snapshot is not deleted. Deleting the
-/// starting snapshot makes the next-oldest one the start, so what was owed then is never counted
-/// as spending since the card was added.
-pub async fn delete_snapshot(conn: &mut SqliteConnection, card_id: &str, snapshot_id: &str) -> sqlx::Result<SnapshotDeleted> {
-    let Some(starting) = sqlx::query_scalar::<_, bool>("SELECT is_starting FROM card_snapshots WHERE snapshot_id = ? AND card_id = ?")
-        .bind(snapshot_id)
+/// Deletes one snapshot of a card (S2-R34), unless it is the card's only one or the balance its
+/// spending is counted from: deleting either would make spending be counted from an older or a
+/// zero balance, so history would read as this period's spending.
+pub async fn delete_snapshot(conn: &mut SqliteConnection, card_id: &str, snapshot_id: &str, period_start: Date) -> sqlx::Result<SnapshotDeleted> {
+    let snaps: Vec<(String, bool, String)> = sqlx::query_as("SELECT snapshot_id, is_starting, created_at FROM card_snapshots WHERE card_id = ? ORDER BY created_at, rowid")
         .bind(card_id)
-        .fetch_optional(&mut *conn)
-        .await?
-    else {
-        return Ok(SnapshotDeleted::NotFound);
-    };
-    let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM card_snapshots WHERE card_id = ?").bind(card_id).fetch_one(&mut *conn).await?;
-    if n <= 1 {
+        .fetch_all(&mut *conn)
+        .await?;
+    let Some(at) = snaps.iter().position(|s| s.0 == snapshot_id) else { return Ok(SnapshotDeleted::NotFound) };
+    if snaps.len() == 1 {
         return Ok(SnapshotDeleted::OnlyOne);
     }
-    sqlx::query("DELETE FROM card_snapshots WHERE snapshot_id = ? AND card_id = ?").bind(snapshot_id).bind(card_id).execute(&mut *conn).await?;
-    if starting {
-        sqlx::query(
-            "UPDATE card_snapshots SET is_starting = 1 WHERE snapshot_id = (
-                 SELECT snapshot_id FROM card_snapshots WHERE card_id = ? ORDER BY created_at, rowid LIMIT 1)",
-        )
-        .bind(card_id)
-        .execute(conn)
-        .await?;
+    // The snapshot's UTC day, as `spent_this_period` reads it.
+    let base = snaps.iter().rposition(|s| parse_ymd_prefix(&s.2).is_some_and(|d| d <= period_start));
+    if snaps[at].1 || base == Some(at) {
+        return Ok(SnapshotDeleted::Base);
     }
+    sqlx::query("DELETE FROM card_snapshots WHERE snapshot_id = ? AND card_id = ?").bind(snapshot_id).bind(card_id).execute(conn).await?;
     Ok(SnapshotDeleted::Deleted)
 }
 

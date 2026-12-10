@@ -187,6 +187,7 @@ async fn card_totals_are_exact_to_the_paisa() {
 async fn deleting_a_card_entry_steps_back_and_reset_clears_all() {
     let t = app().await;
     let me = person(&t).await;
+    pay_on_the_first(&t, &me).await;
     let id = card(&t, &me, None, None).await;
     snapshot(&t, &me, &id, json!({"total_due_paise": 10_000, "outstanding_paise": 10_000})).await;
     let tid = snapshot(&t, &me, &id, json!({"total_due_paise": 25_000, "outstanding_paise": 25_000})).await["transaction_id"].as_str().unwrap().to_string();
@@ -427,43 +428,78 @@ async fn the_link_is_made_once_and_reset_stops_the_old_one() {
     assert_eq!(t.get("/api/reminders/link").await.status, StatusCode::UNAUTHORIZED, "the link itself needs a sign-in");
 }
 
-// ---------- fix round 1 (S2-R33): deleting a history entry never re-counts history ----------
+// ---------- S2-R34: the balance spending is counted from stays ----------
 
 fn card_spent(summary: &Value, card_id: &str) -> Option<i64> {
     summary["cards"].as_array().unwrap().iter().find(|c| c["card_id"] == card_id).unwrap()["spent_this_period_paise"].as_i64()
 }
 
-#[tokio::test]
-async fn deleting_the_starting_snapshot_passes_the_start_on() {
-    let t = app().await;
-    let me = person(&t).await;
-    let hdfc = account(&t, &me, "HDFC", "spending", 10_000_000).await;
+/// HDFC with pay on the 1st, so this pay period started on 1 Oct.
+async fn pay_on_the_first(t: &TestApp, me: &Session) {
+    let hdfc = account(t, me, "HDFC", "spending", 10_000_000).await;
     t.exec(&format!(
         "INSERT INTO income_sources (income_id, user_id, label, amount_paise, day_of_month, account_id, created_at)
          VALUES ('pay-{hdfc}', '{}', 'Salary', 10000000, 1, '{hdfc}', '2026-01-01T00:00:00Z')",
         me.user_id
     ))
     .await;
-    let id = card(&t, &me, None, None).await;
-    t.exec(&format!("UPDATE cards SET created_at = '2026-09-01T06:00:00Z' WHERE card_id = '{id}'")).await;
-    let start = snapshot(&t, &me, &id, json!({"total_due_paise": 5_000_000, "outstanding_paise": 5_000_000})).await["transaction_id"].as_str().unwrap().to_string();
-    t.exec(&format!("UPDATE card_snapshots SET created_at = '2026-09-02T06:00:00Z' WHERE snapshot_id = '{start}'")).await;
-    snapshot(&t, &me, &id, json!({"total_due_paise": 6_000_000, "outstanding_paise": 6_000_000})).await;
-    let before = summary(&t, &me).await;
-    assert_eq!(card_spent(&before, &id), Some(1_000_000), "₹10,000 spent since the base");
+}
 
-    ok(&t, &me, "/api/card/delete_transaction", json!({"card_id": id, "transaction_id": start})).await;
-    let after = summary(&t, &me).await;
-    assert_eq!(card_spent(&after, &id), Some(0), "the next snapshot is the new start: history is not counted as spending");
-    assert!(after["safe_to_spend"]["paise"].as_i64() >= before["safe_to_spend"]["paise"].as_i64(), "Safe to Spend never drops for it: {} -> {}", before["safe_to_spend"], after["safe_to_spend"]);
-    let starting: i64 = t.scalar(&format!("SELECT COUNT(*) FROM card_snapshots WHERE card_id = '{id}' AND is_starting = 1")).await;
-    assert_eq!(starting, 1);
+/// HDFC with pay on the 1st (this period starts 1 Oct) and a card added on 1 Aug; a snapshot of
+/// `owed` paise on each `(day, owed)`, the first one starting. The card and the snapshot ids.
+async fn card_with_history(t: &TestApp, me: &Session, snaps: &[(&str, i64)]) -> (String, Vec<String>) {
+    pay_on_the_first(t, me).await;
+    let id = card(t, me, None, None).await;
+    t.exec(&format!("UPDATE cards SET created_at = '2026-08-01T06:00:00Z' WHERE card_id = '{id}'")).await;
+    let mut ids = Vec::new();
+    for (day, owed) in snaps {
+        let s = snapshot(t, me, &id, json!({"total_due_paise": owed, "outstanding_paise": owed})).await["transaction_id"].as_str().unwrap().to_string();
+        t.exec(&format!("UPDATE card_snapshots SET created_at = '{day}T06:00:00Z' WHERE snapshot_id = '{s}'")).await;
+        ids.push(s);
+    }
+    (id, ids)
+}
+
+/// Safe to Spend and the card's spending this period.
+async fn figures(t: &TestApp, me: &Session, card_id: &str) -> (i64, Option<i64>) {
+    let s = summary(t, me).await;
+    (s["safe_to_spend"]["paise"].as_i64().unwrap(), card_spent(&s, card_id))
+}
+
+#[tokio::test]
+async fn the_balance_spending_is_counted_from_cannot_be_deleted() {
+    let t = app().await;
+    // The probe: added 1 Sep, ₹50,000 owed when tracking began on 2 Sep, ₹60,000 on 5 Oct.
+    let me = person(&t).await;
+    let (id, ids) = card_with_history(&t, &me, &[("2026-09-02", 5_000_000), ("2026-10-05", 6_000_000)]).await;
+    let before = figures(&t, &me, &id).await;
+    assert_eq!(before.1, Some(1_000_000), "₹10,000 spent since the base");
+    let r = post_as(&t, &me, "/api/card/delete_transaction", json!({"card_id": id, "transaction_id": ids[0]})).await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.text);
+    assert!(r.json["message"].as_str().unwrap().contains("counted from"), "{}", r.text);
+    assert_eq!(figures(&t, &me, &id).await, before, "nothing changed");
+
+    // Starting on 2 Aug, the base on 20 Sep (the latest on or before 1 Oct), the latest on 5 Oct.
+    let me = person(&t).await;
+    let (id, ids) = card_with_history(&t, &me, &[("2026-08-02", 3_000_000), ("2026-09-20", 4_000_000), ("2026-10-05", 4_500_000)]).await;
+    let before = figures(&t, &me, &id).await;
+    assert_eq!(before.1, Some(500_000));
+    for (n, what) in [(0, "the starting one"), (1, "the base")] {
+        let r = post_as(&t, &me, "/api/card/delete_transaction", json!({"card_id": id, "transaction_id": ids[n]})).await;
+        assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{what}: {}", r.text);
+    }
+    assert_eq!(figures(&t, &me, &id).await, before, "nothing changed");
+    assert_eq!(t.scalar(&format!("SELECT COUNT(*) FROM card_snapshots WHERE card_id = '{id}' AND is_starting = 1")).await, 1, "the start never moves");
+    // The latest one is an entry like any other: it can go (the card steps back to the base).
+    ok(&t, &me, "/api/card/delete_transaction", json!({"card_id": id, "transaction_id": ids[2]})).await;
+    assert_eq!(figures(&t, &me, &id).await.1, Some(0));
 }
 
 #[tokio::test]
 async fn a_cards_only_snapshot_cannot_be_deleted() {
     let t = app().await;
     let me = person(&t).await;
+    pay_on_the_first(&t, &me).await;
     let id = card(&t, &me, None, None).await;
     let only = snapshot(&t, &me, &id, json!({"total_due_paise": 10_000, "outstanding_paise": 10_000})).await["transaction_id"].as_str().unwrap().to_string();
     let r = post_as(&t, &me, "/api/card/delete_transaction", json!({"card_id": id, "transaction_id": only})).await;
