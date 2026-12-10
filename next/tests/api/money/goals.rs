@@ -299,3 +299,59 @@ async fn spare_applied_twice_with_one_key_is_once() {
     assert_eq!(a.json, b.json);
     assert_eq!(t.scalar(&format!("SELECT COUNT(*) FROM bill_set_asides WHERE commitment_id = '{bill}'")).await, 1);
 }
+
+/// S2-R28: "Bought" after this period's move spends what the goal holds, this period's moved share
+/// included. In the period of a Bought its row is frozen at what was already moved (the sync never
+/// works it out again, up or down), and the restarted cycle takes its first share next period.
+#[tokio::test]
+async fn bought_after_the_move_spends_this_periods_share() {
+    let t = app().await;
+    let s = person(&t).await;
+    let p = seed(&t, &s).await;
+    let id = create(&t, &s, json!({"name": "Perfume", "target_paise": 400_000, "target_date": "2027-02-01", "account_id": format!("{p}kotak"), "repeat_months": 4})).await;
+    let other = create(&t, &s, json!({"name": "Backup", "target_paise": 50_000_000, "target_date": "2027-06-01", "account_id": format!("{p}kotak"), "priority": 2})).await;
+    let summary = get_as(&t, &s, "/api/dashboard/summary").await.json;
+    let start = summary["period"]["start"].as_str().unwrap().to_string();
+    let allocation = summary["budget"]["allocation_paise"].as_i64().unwrap();
+    ok(&t, &s, "/api/moves/record", json!({"kind": "allocation", "key": start, "amount_paise": allocation, "mode": "moved",
+        "from_account_id": format!("{p}hdfc"), "to_account_id": format!("{p}kotak")})).await;
+    ok(&t, &s, "/api/goals/contribute", json!({"goal_id": id, "amount_paise": 200_000})).await;
+    let row = format!("SELECT COALESCE(SUM(amount_paise), 0) FROM goal_contributions WHERE goal_id = '{id}' AND period_key = '{start}'");
+    let before = goals(&t, &s).await;
+    let moved = t.scalar(&row).await;
+    assert!(moved > 0, "the move gave it this period's share: {before}");
+    let held = find(&before, &id)["saved_paise"].as_i64().unwrap();
+    assert_eq!(held, moved + 200_000);
+
+    ok(&t, &s, "/api/goals/bought", json!({"goal_id": id})).await;
+    let after = goals(&t, &s).await;
+    let g = find(&after, &id);
+    assert_eq!(g["saved_paise"], 0, "{g}");
+    assert_ne!(g["status"], "done", "{g}");
+    assert_eq!(g["target_date"], "2027-06-01");
+    assert_eq!(t.scalar(&row).await, moved, "this period's row stays what was moved");
+    assert_eq!(t.scalar(&format!("SELECT amount_paise FROM goal_contributions WHERE goal_id = '{id}' AND note = 'Bought'")).await, -held);
+    assert_eq!(find(&after, &other)["this_month_paise"], find(&before, &other)["this_month_paise"], "other goals' shares are unchanged");
+    // A later look settles nothing more.
+    assert_eq!(find(&goals(&t, &s).await, &id)["saved_paise"], 0);
+}
+
+/// S2-R29: in the period it is skipped, a goal's share is worked out at its date before the skip:
+/// that is `skipped_paise`, and no other goal gets more (the skip moved its date a month later).
+#[tokio::test]
+async fn skipping_a_need_gives_no_other_goal_more() {
+    let t = app().await;
+    let s = person(&t).await;
+    let p = seed(&t, &s).await;
+    let a = create(&t, &s, json!({"name": "A", "target_paise": 5_000_000, "target_date": "2027-03-01", "account_id": format!("{p}kotak"), "priority": 1})).await;
+    let b = create(&t, &s, json!({"name": "B", "target_paise": 50_000_000, "target_date": "2027-03-01", "account_id": format!("{p}kotak"), "priority": 2})).await;
+    let g0 = goals(&t, &s).await;
+    let share = find(&g0, &a)["this_month_paise"].as_i64().unwrap();
+    assert_eq!(share, 833_334, "₹50,000 over six months");
+    assert!(find(&g0, &b)["status"] == "behind", "savings run out at B: {g0}");
+    ok(&t, &s, "/api/goals/skip", json!({"goal_id": a, "skip": true})).await;
+    let g1 = goals(&t, &s).await;
+    assert_eq!(find(&g1, &a)["target_date"], "2027-04-01");
+    assert_eq!(find(&g1, &a)["skipped_paise"], share, "{g1}");
+    assert_eq!(find(&g1, &b)["this_month_paise"], find(&g0, &b)["this_month_paise"], "B is unchanged");
+}

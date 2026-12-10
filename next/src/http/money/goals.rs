@@ -232,10 +232,19 @@ pub async fn unarchive(State(state): State<AppState>, Extension((user_id, _)): U
     set_archived(&state, &user_id, &p.goal_id, false).await
 }
 
-/// `GET /api/goals/archived`: the goals put away, so any of them can come back.
+/// `GET /api/goals/archived`: the goals put away, so any of them can come back. What each holds is
+/// the plan's figure (S2-R30): its contributions less what answered withdrawals drew from it.
 pub async fn archived(State(state): State<AppState>, Extension((user_id, _)): User) -> Result<Json<Vec<ArchivedGoal>>, AppError> {
-    let mut conn = state.db.acquire().await?;
-    Ok(Json(db::archived(&mut conn, &user_id).await?))
+    let mut p = open_plan(&state, &user_id).await?;
+    let mut list = db::archived(&mut p.tx, &user_id).await?;
+    p.tx.commit().await?;
+    let draws = p.plan.questions.iter().flat_map(|q| q.draws.iter().chain(q.before_answers.iter().flat_map(|b| b.draws.iter())));
+    for d in draws {
+        if let Some(g) = d.goal_id.as_deref().and_then(|id| list.iter_mut().find(|g| g.goal_id == id)) {
+            g.saved_paise = g.saved_paise.saturating_sub(d.amount_paise).max(0);
+        }
+    }
+    Ok(Json(list))
 }
 
 #[derive(Deserialize)]
@@ -322,7 +331,7 @@ pub async fn bought(State(state): State<AppState>, Extension((user_id, _)): User
     // What it holds: its contributions less what answered withdrawals drew from it.
     let saved = plan.budget.goals.iter().find(|g| g.id == p.goal_id).map_or(0, |g| g.saved_paise);
     if saved > 0 {
-        db::contribute(&mut tx, &p.goal_id, -saved, today, "Bought", state.now()).await?;
+        db::contribute(&mut tx, &p.goal_id, -saved, today, db::BOUGHT, state.now()).await?;
     }
     // The next one is due `months` after this one; a date already behind us counts from today.
     let base = goal.target_date.as_deref().and_then(parse_ymd_prefix).filter(|d| *d >= today).unwrap_or(today);

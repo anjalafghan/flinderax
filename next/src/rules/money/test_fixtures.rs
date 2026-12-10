@@ -73,6 +73,7 @@ pub fn need(id: &str, target: i64, saved: i64, by: Option<Date>, priority: i64) 
         bucket: GoalBucket::Needs,
         to_buy: true,
         skipped: false,
+        bought: false,
         keep: false,
         account_id: None,
         draws: Vec::new(),

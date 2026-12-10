@@ -45,6 +45,7 @@ prop_compose! {
             bucket: if want { GoalBucket::Wants } else { GoalBucket::Needs },
             to_buy: false,
             skipped: false,
+            bought: false,
             keep,
             account_id: (place < 5).then(|| format!("a{place}")),
             draws: draws.into_iter().map(|(amount, back, refill)| GoalDraw { amount, on: date!(2026 - 10 - 05) - Duration::days(back), refill_monthly: refill }).collect(),

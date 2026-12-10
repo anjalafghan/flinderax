@@ -244,6 +244,9 @@ pub struct GoalIn {
     pub to_buy: bool,
     /// Skipped this pay period: nothing goes in, and its share is yours to spend.
     pub skipped: bool,
+    /// Bought this pay period (a "Bought" restarted it): its share this period is what was already
+    /// moved for it, and its new cycle starts next period (S2-R28).
+    pub bought: bool,
     /// Kept in the spending account rather than moved to the reserve with the payday move.
     pub keep: bool,
     /// The account it is kept in (`goals.account_id`).

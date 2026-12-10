@@ -10,8 +10,11 @@ use crate::rules::{
 };
 
 /// id, name, kind, bucket, target, date, priority, account, saved, saved before this period, hold,
-/// skipped this period.
-type GoalRow = (String, String, String, String, i64, Option<String>, i64, Option<String>, i64, i64, String, bool);
+/// skipped this period, bought this period.
+type GoalRow = (String, String, String, String, i64, Option<String>, i64, Option<String>, i64, i64, String, bool, bool);
+
+/// The note of the negative contribution `POST /api/goals/bought` writes: what the goal held, spent.
+pub const BOUGHT: &str = "Bought";
 
 /// Goals not put away, by priority then name. Saved before: everything but this pay period's move
 /// (money logged by hand, whenever, and earlier periods' moves), so this month's share never moves
@@ -23,16 +26,19 @@ pub async fn load_goals(conn: &mut SqliteConnection, user_id: &str, period_start
                 COALESCE((SELECT SUM(amount_paise) FROM goal_contributions c WHERE c.goal_id = g.goal_id
                            AND (c.period_key IS NULL OR c.period_key < ?2)), 0),
                 g.hold,
-                EXISTS (SELECT 1 FROM goal_skips k WHERE k.goal_id = g.goal_id AND k.period_key = ?2)
+                EXISTS (SELECT 1 FROM goal_skips k WHERE k.goal_id = g.goal_id AND k.period_key = ?2),
+                EXISTS (SELECT 1 FROM goal_contributions c WHERE c.goal_id = g.goal_id AND c.period_key IS NULL
+                          AND c.note = ?3 AND c.amount_paise < 0 AND c.on_day >= ?2)
            FROM goals g WHERE g.user_id = ?1 AND g.archived = 0 ORDER BY g.priority, g.name, g.goal_id",
     )
     .bind(user_id)
     .bind(period_start.to_string())
+    .bind(BOUGHT)
     .fetch_all(conn)
     .await?;
     Ok(rows
         .into_iter()
-        .map(|(id, name, kind, bucket, target, date, priority, account_id, saved, before, hold, skipped)| GoalIn {
+        .map(|(id, name, kind, bucket, target, date, priority, account_id, saved, before, hold, skipped, bought)| GoalIn {
             id,
             name,
             target,
@@ -43,6 +49,7 @@ pub async fn load_goals(conn: &mut SqliteConnection, user_id: &str, period_start
             bucket: GoalBucket::parse(&bucket).unwrap_or(GoalBucket::Needs),
             to_buy: kind != "emergency",
             skipped,
+            bought,
             keep: hold == "keep",
             account_id,
             draws: Vec::new(),

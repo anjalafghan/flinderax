@@ -214,9 +214,18 @@ async fn sync_goals(conn: &mut SqliteConnection, user_id: &str, input: &PlanInpu
         .saturating_sub(b.wants_set_aside_paise)
         .saturating_sub(to_archived)
         .max(0);
+    let have = goals::period_money(conn, user_id, &key).await?;
+    let bought = |id: &str| input.goals.iter().any(|g| g.id == id && g.bought);
     let mut want: Vec<(String, i64, bool)> = Vec::new();
     for g in &b.goals {
-        let give = if g.keep { g.this_month_paise } else { g.this_month_paise.min(left) };
+        let give = if bought(&g.id) {
+            // S2-R28: in the period of a Bought its row stays what was already moved.
+            have.iter().find(|(id, _)| *id == g.id).map_or(0, |h| h.1)
+        } else if g.keep {
+            g.this_month_paise
+        } else {
+            g.this_month_paise.min(left)
+        };
         if !g.keep {
             left = left.saturating_sub(give);
         }
@@ -225,7 +234,6 @@ async fn sync_goals(conn: &mut SqliteConnection, user_id: &str, input: &PlanInpu
         }
     }
     want.sort();
-    let have = goals::period_money(conn, user_id, &key).await?;
     let wanted: Vec<(String, i64)> = want.iter().map(|(id, a, _)| (id.clone(), *a)).collect();
     if have == wanted {
         return Ok(Some(false));

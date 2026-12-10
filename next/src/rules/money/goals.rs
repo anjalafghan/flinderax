@@ -144,7 +144,9 @@ fn drawn(g: &GoalIn) -> Drawn {
 /// saturates, so an absurd target can't wrap into negative money.
 pub fn goal_plan(goals: &[GoalIn], savings: i64, today: Date) -> Vec<GoalPlan> {
     let mut order: Vec<&GoalIn> = goals.iter().collect();
-    order.sort_by_key(|g| (g.bucket == GoalBucket::Wants, g.priority, g.by.is_none(), g.by));
+    // A skipped goal keeps its place: it is ordered by its date before the skip (S2-R29).
+    let date_of = |g: &GoalIn| if g.skipped { g.by.map(|by| add(by, -1)) } else { g.by };
+    order.sort_by_key(|g| (g.bucket == GoalBucket::Wants, g.priority, g.by.is_none(), date_of(g)));
     let mut left = savings.max(0);
     struct Row<'a> {
         g: &'a GoalIn,
@@ -159,8 +161,11 @@ pub fn goal_plan(goals: &[GoalIn], savings: i64, today: Date) -> Vec<GoalPlan> {
         .map(|g| {
             let d = drawn(g);
             let by = g.by.map(|by| add(by, d.refill_months));
+            // S2-R29: skipping moved its date a month later, but in the period it is skipped its
+            // share is worked out at the date before the skip, so no other goal gets more.
+            let share_by = if g.skipped { by.map(|by| add(by, -1)) } else { by };
             let remaining = g.target.saturating_sub(g.saved_before.saturating_sub(d.before)).max(0);
-            let months_left = by.map_or(0, |by| months_until(today, by));
+            let months_left = share_by.map_or(0, |by| months_until(today, by));
             let pace = if by.is_some() { per_month(remaining, months_left) } else { 0 };
             Row { g, d, by, remaining, months_left, pace }
         })
@@ -169,7 +174,12 @@ pub fn goal_plan(goals: &[GoalIn], savings: i64, today: Date) -> Vec<GoalPlan> {
     let first: Vec<i64> = rows
         .iter()
         .map(|r| {
-            let share = if r.g.bucket == GoalBucket::Needs { r.pace.min(left) } else { 0 };
+            let share = match (r.g.bucket, r.g.bought) {
+                // S2-R28: bought this period: what was already moved for it, and no more.
+                (GoalBucket::Needs, true) => r.g.saved.saturating_sub(r.g.saved_before).max(0).min(left),
+                (GoalBucket::Needs, false) => r.pace.min(left),
+                (GoalBucket::Wants, _) => 0,
+            };
             left -= share;
             share
         })
@@ -181,7 +191,10 @@ pub fn goal_plan(goals: &[GoalIn], savings: i64, today: Date) -> Vec<GoalPlan> {
         let (mut give, needs, mut status) = match g.bucket {
             // Never the whole price in one month: an undated want waits for a date.
             GoalBucket::Wants if by.is_none() => (0, 0, if done { GoalStatus::Done } else { GoalStatus::Waiting }),
+            // Bought this period: it keeps what was moved; the new cycle starts next period.
+            GoalBucket::Wants if g.bought => (g.saved.saturating_sub(g.saved_before).max(0), pace, if done { GoalStatus::Done } else { GoalStatus::OnTrack }),
             GoalBucket::Wants => (pace, pace, if done { GoalStatus::Done } else { GoalStatus::OnTrack }),
+            GoalBucket::Needs if g.bought => (first, pace, if done { GoalStatus::Done } else if by.is_some() { GoalStatus::OnTrack } else { GoalStatus::Open }),
             GoalBucket::Needs => {
                 // Pass two: what is left, strictly by priority.
                 let more = (remaining - first).min(left);

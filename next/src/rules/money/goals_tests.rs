@@ -246,3 +246,65 @@ fn a_huge_draw_takes_only_what_the_goal_holds_and_never_panics() {
     // 5,000 paise at 1 paisa a month is capped at the planner's horizon.
     assert_eq!(p[0].ready_by.map(|d| d.year()), Some(2127));
 }
+
+/// S2-R29: the skip moved its date a month later; this period its share is worked out at the date
+/// before, so the next goal gets no more and `skipped_paise` is the share it would have had.
+#[test]
+fn a_skipped_need_is_planned_at_its_date_before_the_skip() {
+    let today = date!(2026 - 10 - 05);
+    let by = Some(date!(2027 - 03 - 01));
+    let goals = [g("a", 50_000, 0, by, 1), g("b", 500_000, 0, by, 2)];
+    let plain = goal_plan(&goals, 80_000 * 100, today);
+    let moved = GoalIn { skipped: true, by: Some(date!(2027 - 04 - 01)), ..goals[0].clone() };
+    let skipped = goal_plan(&[moved, goals[1].clone()], 80_000 * 100, today);
+    assert_eq!(plain[0].this_month_paise, 833_334);
+    assert_eq!((skipped[0].this_month_paise, skipped[0].skipped_paise), (0, 833_334));
+    assert_eq!(skipped[1].this_month_paise, plain[1].this_month_paise);
+    assert_eq!(skipped[0].ready_by, Some(date!(2027 - 04 - 01)), "its date is the moved one");
+}
+
+/// S2-R28: bought this period, a goal takes what was already moved for it and nothing more; it is
+/// not done, and the goals after it get what they had.
+#[test]
+fn a_goal_bought_this_period_keeps_only_what_was_moved() {
+    let today = date!(2026 - 10 - 05);
+    let by = Some(date!(2027 - 06 - 01));
+    // ₹2,000 moved this period (saved − saved_before), ₹4,000 spent by the "Bought".
+    let bought = GoalIn { saved: 0, saved_before: -200_000, bought: true, ..g("perfume", 4_000, 0, by, 1) };
+    let p = goal_plan(&[bought, g("backup", 500_000, 0, by, 2)], 80_000 * 100, today);
+    assert_eq!((p[0].this_month_paise, p[0].saved_paise, p[0].status), (200_000, 0, GoalStatus::OnTrack));
+    assert_eq!(p[1].this_month_paise, 80_000 * 100 - 200_000, "the rest goes on down the list");
+}
+
+proptest::proptest! {
+    /// Skipping a goal (its date moved a month later, as `POST /api/goals/skip` does) never changes
+    /// another goal's share this period.
+    #[test]
+    fn skipping_never_changes_another_goals_share(
+        goals in proptest::collection::vec((1i64..2_000_000, 0i64..1_000_000, proptest::option::of(0i64..30), 1i64..4, proptest::bool::ANY), 1..5),
+        savings in 0i64..200_000_000,
+        pick in 0usize..5,
+    ) {
+        let today = date!(2026 - 10 - 05);
+        let goals: Vec<GoalIn> = goals
+            .into_iter()
+            .enumerate()
+            .map(|(i, (target, saved, months, priority, want))| {
+                let by = months.map(|m| add(today, m));
+                let goal = g(&format!("g{i}"), target, saved.min(target), by, priority);
+                if want && by.is_some() { GoalIn { bucket: GoalBucket::Wants, ..goal } } else { goal }
+            })
+            .collect();
+        let pick = pick % goals.len();
+        let plain = goal_plan(&goals, savings, today);
+        let mut skipped = goals.clone();
+        skipped[pick].skipped = true;
+        skipped[pick].by = skipped[pick].by.map(|b| add(b, 1));
+        let after = goal_plan(&skipped, savings, today);
+        for (a, b) in plain.iter().zip(&after) {
+            if a.id != goals[pick].id {
+                proptest::prop_assert_eq!(a.this_month_paise, b.this_month_paise, "{}", a.id);
+            }
+        }
+    }
+}

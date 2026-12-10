@@ -102,3 +102,26 @@
   same principal stay two.
 - **`transfers.rs` split (Task 7 fix).** The cover-row and give-way code is in
   `db/money/transfer_cover.rs`; the S2-R20/R23 parts in `db/money/transfer_parts.rs`.
+- **Goals, fixed payments, income, settings and spare (Task 8).** Old paths and bodies (amounts are
+  integer paise, as the old bodies sent them). Values that can't be used answer 422 (the old app
+  said 400); an account that isn't theirs stays 400; someone else's goal, payment or income is 404.
+  A payment every few months can also be `spread` (the old app allowed it: only a yearly one is
+  refused). Spare apply with nothing to apply stays 400 (the old answer); a stale `spare_paise` is
+  409. `/api/goals/archived` shows what each goal holds as the plan counts it (contributions less
+  answered draws, S2-R30). `/api/bills` is Task 9's: the "every four months" check reads the
+  engine's bill calendar until then.
+
+## Intended differences from the old app
+
+- **D1 (S2-R28): "Bought" after this period's move.** The old app spent what the goal held, then
+  its sync worked the period's row out again for the restarted goal, so a ₹4,000 perfume bought
+  after the move showed ₹4,000 saved again (row ₹2,000 → ₹6,000) and "done". Now in the period of a
+  Bought (a negative `Bought` contribution dated in the period) the goal's share is frozen at what
+  was already moved for it, the sync leaves its row as it is, and the restarted cycle takes its
+  first share next period: saved ₹0, not done, other goals' shares unchanged.
+- **D2 (S2-R29): a skipped need gives no other goal more.** The old app moved a skipped goal's date
+  a month later and worked its share out at the new date, so part of its share went to the next
+  goal (₹71,666.66 → ₹72,857.14 in the probe). Now, in the period it is skipped, a goal is ordered
+  and its share worked out at its date before the skip; that share is `skipped_paise`, and no other
+  goal's share changes (property `skipping_never_changes_another_goals_share`). From the next period
+  on, the moved date counts.
