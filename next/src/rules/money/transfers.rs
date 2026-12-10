@@ -5,6 +5,8 @@
 //! Pure: what is still open goes in, the pieces come out. Ported from the old `planner/transfers.rs`;
 //! `cover_taps` is the pure half of the old handler's rule for one tap paid as several credits.
 
+use time::Date;
+
 /// How far apart (in days) a tap, the debit and the credit of one transfer may be.
 pub const MATCH_DAYS: i64 = 3;
 
@@ -97,16 +99,18 @@ pub fn could_be_own_money(category: &str, text: Option<&str>) -> bool {
 }
 
 
-/// One "I moved" tap of `tap` paise seen in the bank as several credits (`(txn_id, amount)`, oldest
-/// first): the smallest run of credits, oldest first, whose sum reaches the tap. `None` when all of
-/// them together are less than the tap (or the tap is nothing).
-pub fn cover_taps(tap: i64, credits: &[(String, i64)]) -> Option<Vec<String>> {
+/// One "I moved" tap of `tap` paise seen in the bank as several credits `(txn_id, on, amount)`:
+/// the smallest run of credits, oldest first (sorted here), whose sum reaches the tap. `None` when
+/// all of them together are less than the tap (or the tap is nothing).
+pub fn cover_taps(tap: i64, credits: &[(String, Date, i64)]) -> Option<Vec<String>> {
     if tap <= 0 {
         return None;
     }
+    let mut sorted: Vec<&(String, Date, i64)> = credits.iter().filter(|(_, _, a)| *a > 0).collect();
+    sorted.sort_by_key(|(_, on, _)| *on);
     let mut sum = 0i64;
     let mut taken = Vec::new();
-    for (id, amount) in credits.iter().filter(|(_, a)| *a > 0) {
+    for (id, _, amount) in sorted {
         sum = sum.saturating_add(*amount);
         taken.push(id.clone());
         if sum >= tap {
@@ -171,8 +175,9 @@ mod tests {
         assert_eq!(o.split(500, Some(Purpose::Card)), vec![piece("allocation", "2026-12-01", 500)]);
     }
 
-    fn credits(list: &[(&str, i64)]) -> Vec<(String, i64)> {
-        list.iter().map(|(id, a)| ((*id).to_string(), *a)).collect()
+    fn credits(list: &[(&str, i64)]) -> Vec<(String, time::Date, i64)> {
+        let day = time::macros::date!(2026 - 12 - 01);
+        list.iter().enumerate().map(|(n, (id, a))| ((*id).to_string(), day + time::Duration::days(n as i64), *a)).collect()
     }
 
     #[test]
@@ -183,6 +188,10 @@ mod tests {
         assert_eq!(cover_taps(2_000_000, &c), None, "not enough yet");
         assert_eq!(cover_taps(0, &c), None);
         assert_eq!(cover_taps(100, &credits(&[("z", 0), ("y", 100)])), Some(vec!["y".to_string()]));
+        // Given newest first, the oldest are still taken first.
+        let mut c = credits(&[("a", 600_000), ("b", 400_000), ("c", 100_000)]);
+        c.reverse();
+        assert_eq!(cover_taps(1_000_000, &c), Some(vec!["a".to_string(), "b".to_string()]));
     }
 
     #[test]

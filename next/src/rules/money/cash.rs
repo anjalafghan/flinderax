@@ -146,7 +146,7 @@ impl Cash {
         };
         let beyond_pot = free_before_top_up.saturating_sub(free_before_top_up.max(0).min(spending_left)).max(0);
         let alloc_to_move = alloc_remaining.min(beyond_pot);
-        let free = free_before_top_up - alloc_to_move;
+        let free = free_before_top_up.saturating_sub(alloc_to_move);
         let safe_cash = free.max(0);
         let dates_left = spending.dates.map_or(0, |d| d.left_paise.max(0));
         let for_dates = dates_left.min(safe_cash);
@@ -154,11 +154,11 @@ impl Cash {
             free_before_top_up,
             alloc_remaining,
             alloc_to_move,
-            alloc_unfunded: alloc_remaining - alloc_to_move,
+            alloc_unfunded: alloc_remaining.saturating_sub(alloc_to_move),
             free,
             safe_cash,
             for_dates,
-            safe: (safe_cash - for_dates).min(spending.personal_left_paise),
+            safe: safe_cash.saturating_sub(for_dates).min(spending.personal_left_paise),
             kept_goals,
         }
     }
@@ -167,8 +167,13 @@ impl Cash {
 /// Safe to spend with its working: the spending account's balance less what is earmarked in it,
 /// then held to what is left of your personal allowance.
 pub fn safe_to_spend(accts: &Accounts, out: &Outflows, card_charge: i64, cash: &Cash, payday: Date) -> Figure {
-    let name = accts.spend.first().map_or("Spending account", |a| a.name.as_str());
-    let mut how = How::new(Term::new(format!("{name} balance"), accts.spend_balance()));
+    // The cash is the whole spending pool's: name every account in it.
+    let first = match accts.spend.as_slice() {
+        [] => "Spending account balance".to_string(),
+        [one] => format!("{} balance", one.name),
+        many => format!("in {}", many.iter().map(|a| a.name.as_str()).collect::<Vec<_>>().join(" + ")),
+    };
+    let mut how = How::new(Term::new(first, accts.spend_balance()));
     let card_label = if accts.have_reserve() { "Card money to move" } else { "Card bills" };
     for (label, paise) in [
         (format!("Fixed payments before {}", short_date(payday)), out.from_spending),
@@ -186,7 +191,7 @@ pub fn safe_to_spend(accts: &Accounts, out: &Outflows, card_charge: i64, cash: &
     if cash.for_dates != 0 {
         how = how.minus("Kept for Dates", cash.for_dates);
     }
-    let held = cash.safe_cash - cash.for_dates - cash.safe;
+    let held = cash.safe_cash.saturating_sub(cash.for_dates).saturating_sub(cash.safe);
     if held != 0 {
         how = how.minus("Held back to fit your allowance", held);
     }
@@ -199,7 +204,7 @@ pub fn per_week(safe: i64, days_left: i64) -> Figure {
     let per = safe / weeks;
     let mut how = How::new(Term::new("Safe to spend", safe));
     if weeks > 1 {
-        how = how.minus(format!("For the other {} weeks", weeks - 1), safe - per);
+        how = how.minus(format!("For the other {} weeks", weeks - 1), safe.saturating_sub(per));
     }
     Figure::of(how.equals("Per week"))
 }

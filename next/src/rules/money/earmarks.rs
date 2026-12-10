@@ -150,15 +150,18 @@ fn item(kind: EarmarkKind, label: impl Into<String>, paise: i64, ref_id: Option<
 /// Every account's earmarks, in the input's order, and the questions with their replay.
 pub fn earmarks(f: &EarmarksIn) -> (Vec<AccountEarmarks>, Vec<QuestionOut>) {
     let mut questions = Vec::new();
+    let pool = pool_marks(f);
     let accounts = f
         .input
         .accounts
         .iter()
         .map(|a| {
-            let items = items_of(f, a);
-            let marks = settle(a.balance, items);
+            let marks = match pool.iter().find(|(id, _)| *id == a.id) {
+                Some((_, marks)) => marks.clone(),
+                None => settle(a.balance, items_of(f, a)),
+            };
             let free = free_of(a, &marks);
-            let (gap, mut qs) = gap_of(f, a, free.paise);
+            let (gap, mut qs) = gap_of(f, a, &marks, free.paise);
             questions.append(&mut qs);
             AccountEarmarks {
                 account_id: a.id.clone(),
@@ -177,40 +180,79 @@ pub fn earmarks(f: &EarmarksIn) -> (Vec<AccountEarmarks>, Vec<QuestionOut>) {
     (accounts, questions)
 }
 
-/// The earmarks of one account, in their order, before cutting.
+/// The goals whose money sits in `a`, as earmarks.
+fn goal_marks(f: &EarmarksIn, a: &AccountIn) -> Vec<Earmark> {
+    f.goals
+        .iter()
+        .filter(|g| goal_account(g, &f.input.accounts, f.accts) == Some(a.id.as_str()) && g.saved_paise > 0)
+        .map(|g| {
+            let kind = if g.bucket == GoalBucket::Needs { EarmarkKind::NeedGoal } else { EarmarkKind::WantGoal };
+            Earmark { kind, label: g.name.clone(), paise: g.saved_paise, ref_id: Some(g.id.clone()) }
+        })
+        .collect()
+}
+
+/// The spending pool (every spending account, or every open account when none has a role): the
+/// cash figures are worked out over the pool, so its earmarks are laid over its accounts in order,
+/// an earmark split across accounts when one runs out. Each account first holds its own goals.
+/// A promise that does not fit stays whole on the first account (its gap); a share of what is left
+/// always fits, because it was worked out from what the pool holds.
+fn pool_marks(f: &EarmarksIn) -> Vec<(String, Vec<Earmark>)> {
+    let pool = &f.accts.spend;
+    if pool.is_empty() {
+        return Vec::new();
+    }
+    let goals: Vec<Vec<Earmark>> = pool.iter().map(|a| goal_marks(f, a)).collect();
+    let mut room: Vec<i64> = pool
+        .iter()
+        .zip(&goals)
+        .map(|(a, g)| a.balance.saturating_sub(g.iter().map(|m| m.paise).fold(0i64, i64::saturating_add)).max(0))
+        .collect();
+    let (mut before, mut after) = (vec![Vec::new(); pool.len()], vec![Vec::new(); pool.len()]);
+    let card = if f.accts.have_reserve() { (EarmarkKind::CardMoneyToMove, "Card money to move") } else { (EarmarkKind::CardMoney, "Card bills") };
+    lay(&mut before, &mut room, (EarmarkKind::FixedPayments, "Fixed payments"), f.out.from_spending, false);
+    lay(&mut before, &mut room, card, f.card_charge, false);
+    lay(&mut before, &mut room, (EarmarkKind::SavingsToMove, "Savings to move"), f.cash.alloc_to_move, true);
+    lay(&mut after, &mut room, (EarmarkKind::Dates, "Kept for Dates"), f.cash.for_dates, true);
+    lay(&mut after, &mut room, (EarmarkKind::LeftToSpend, "Left to spend"), f.cash.safe, true);
+    pool.iter()
+        .zip(before.into_iter().zip(goals).zip(after))
+        .map(|(a, ((b, g), z))| (a.id.clone(), b.into_iter().chain(g).chain(z).collect()))
+        .collect()
+}
+
+/// Lays `paise` over the accounts' room in order. What does not fit is dropped for a share
+/// (`cut`) and put whole on the first account for a promise.
+fn lay(out: &mut [Vec<Earmark>], room: &mut [i64], (kind, label): (EarmarkKind, &str), paise: i64, cut: bool) {
+    let mut left = paise.max(0);
+    for (marks, r) in out.iter_mut().zip(room.iter_mut()) {
+        let take = left.min(*r);
+        if take > 0 {
+            add(marks, kind, label, take);
+            *r = r.saturating_sub(take);
+            left = left.saturating_sub(take);
+        }
+    }
+    if left > 0 && !cut {
+        add(&mut out[0], kind, label, left);
+    }
+}
+
+fn add(marks: &mut Vec<Earmark>, kind: EarmarkKind, label: &str, paise: i64) {
+    match marks.iter_mut().find(|m| m.kind == kind) {
+        Some(m) => m.paise = m.paise.saturating_add(paise),
+        None => marks.push(Earmark { kind, label: label.into(), paise, ref_id: None }),
+    }
+}
+
+/// The earmarks of an account outside the spending pool, in their order, before cutting.
 fn items_of(f: &EarmarksIn, a: &AccountIn) -> Vec<Item> {
     let (input, accts) = (f.input, f.accts);
     let is = |set: &[&AccountIn]| set.first().is_some_and(|x| x.id == a.id);
-    let goals: Vec<Item> = f
-        .goals
-        .iter()
-        .filter(|g| goal_account(g, &input.accounts, accts) == Some(a.id.as_str()) && g.saved_paise > 0)
-        .map(|g| {
-            let kind = if g.bucket == GoalBucket::Needs { EarmarkKind::NeedGoal } else { EarmarkKind::WantGoal };
-            item(kind, g.name.clone(), g.saved_paise, Some(g.id.clone()), false)
-        })
-        .collect();
-    let mut out = Vec::new();
-    if is(&accts.spend) {
-        out.push(item(EarmarkKind::FixedPayments, "Fixed payments", f.out.from_spending, None, false));
-        if accts.have_reserve() {
-            out.push(item(EarmarkKind::CardMoneyToMove, "Card money to move", f.card_charge, None, false));
-        } else {
-            out.push(item(EarmarkKind::CardMoney, "Card bills", f.card_charge, None, false));
-        }
-        out.push(item(EarmarkKind::SavingsToMove, "Savings to move", f.cash.alloc_to_move, None, true));
-        out.extend(goals);
-        out.push(item(EarmarkKind::Dates, "Kept for Dates", f.cash.for_dates, None, true));
-        out.push(item(EarmarkKind::LeftToSpend, "Left to spend", f.cash.safe, None, true));
-        return out;
-    }
-    out.extend(goals);
-    if a.dates_purpose {
-        out.push(item(EarmarkKind::Dates, "Kept for Dates", a.balance, None, true));
-        return out;
-    }
+    let mut out: Vec<Item> = goal_marks(f, a).into_iter().map(|mark| Item { mark, cut: false }).collect();
     if a.locked {
-        out.push(item(EarmarkKind::Locked, "Locked", a.balance, None, true));
+        let (kind, label) = if a.dates_purpose { (EarmarkKind::Dates, "Kept for Dates") } else { (EarmarkKind::Locked, "Locked") };
+        out.push(item(kind, label, a.balance, None, true));
         return out;
     }
     if accts.have_reserve() {
@@ -229,14 +271,19 @@ fn items_of(f: &EarmarksIn, a: &AccountIn) -> Vec<Item> {
             .fold(0i64, i64::saturating_add);
         out.push(item(EarmarkKind::CardMoney, "Card money", covered, None, false));
     }
+    // An account kept for Dates holds the rest for Dates, after anything it holds as the reserve.
+    if a.dates_purpose {
+        out.push(item(EarmarkKind::Dates, "Kept for Dates", a.balance, None, true));
+    }
     out
 }
 
-/// Where a card's covered money sits: its pay-from account when that is an open account, else the
-/// reserve.
-fn card_home<'a>(pay_from: Option<&str>, input: &'a PlanInput, accts: &Accounts<'a>) -> Option<&'a str> {
+/// Where a card's bill is paid from, so where its money is moved to and sits: its pay-from account
+/// when that is open, not kept for Dates and not in the spending pool; else the reserve. The move
+/// button and the earmark both use this.
+pub fn card_home<'a>(pay_from: Option<&str>, input: &'a PlanInput, accts: &Accounts<'a>) -> Option<&'a str> {
     match pay_from.and_then(|id| input.accounts.iter().find(|a| a.id == id && !a.locked && !a.dates_purpose)) {
-        Some(a) if accts.spend.first().is_none_or(|s| s.id != a.id) => Some(a.id.as_str()),
+        Some(a) if !accts.spend.iter().any(|s| s.id == a.id) => Some(a.id.as_str()),
         _ => accts.reserve.first().map(|a| a.id.as_str()),
     }
 }
@@ -284,7 +331,7 @@ fn free_of(a: &AccountIn, marks: &[Earmark]) -> Figure {
 }
 
 /// The gap below zero and its causes, and the account's questions replayed.
-fn gap_of(f: &EarmarksIn, a: &AccountIn, free: i64) -> (Option<Gap>, Vec<QuestionOut>) {
+fn gap_of(f: &EarmarksIn, a: &AccountIn, marks: &[Earmark], free: i64) -> (Option<Gap>, Vec<QuestionOut>) {
     let mut asked: Vec<_> = f.input.questions.iter().filter(|q| q.account_id == a.id).collect();
     asked.sort_by(|x, y| (x.on, &x.txn_id).cmp(&(y.on, &y.txn_id)));
     let open = |q: &&super::input::QuestionIn| q.amount.saturating_sub(q.answered.max(0)).max(0);
@@ -315,19 +362,17 @@ fn gap_of(f: &EarmarksIn, a: &AccountIn, free: i64) -> (Option<Gap>, Vec<Questio
         return (None, questions);
     }
     let short = free.saturating_neg();
-    let causes: Vec<GapCause> = if asked.is_empty() {
-        debit_causes(f, a, short)
-    } else {
-        let mut c: Vec<GapCause> = questions
-            .iter()
-            .filter(|q| q.took_goal_money_paise > 0)
-            .map(|q| GapCause { txn_id: q.txn_id.clone(), on: q.on, amount_paise: q.amount_paise, took_paise: q.took_goal_money_paise })
-            .collect();
-        c.reverse();
-        c
-    };
-    let what = if a.role == Role::Reserve { "goal money" } else { "money set aside" };
-    let text = gap_text(short, &causes, what);
+    let mut causes: Vec<GapCause> = questions
+        .iter()
+        .filter(|q| q.took_goal_money_paise > 0)
+        .map(|q| GapCause { txn_id: q.txn_id.clone(), on: q.on, amount_paise: q.amount_paise, took_paise: q.took_goal_money_paise })
+        .collect();
+    causes.reverse();
+    // No withdrawal took any of it: the account's own debits say where it went.
+    if causes.is_empty() {
+        causes = debit_causes(f, a, short);
+    }
+    let text = gap_text(short, &causes, &what_is_short(marks, short));
     (Some(Gap { paise: short, causes, text }), questions)
 }
 
@@ -347,10 +392,35 @@ fn debit_causes(f: &EarmarksIn, a: &AccountIn, short: i64) -> Vec<GapCause> {
             break;
         }
         let took = r.amount.min(left);
-        left -= took;
+        left = left.saturating_sub(took);
         out.push(GapCause { txn_id: r.txn_id.clone(), on: r.on, amount_paise: r.amount, took_paise: took });
     }
     out
+}
+
+/// What a gap of `short` leaves without money, in the order withdrawals dip into it: goal money
+/// first, then set-asides, card money and fixed payments. "goal money and card money".
+fn what_is_short(marks: &[Earmark], short: i64) -> String {
+    let order: [(&[EarmarkKind], &str); 4] = [
+        (&[EarmarkKind::NeedGoal, EarmarkKind::WantGoal], "goal money"),
+        (&[EarmarkKind::BillSetAside], "bill set-asides"),
+        (&[EarmarkKind::CardMoney, EarmarkKind::CardMoneyToMove], "card money"),
+        (&[EarmarkKind::FixedPayments], "fixed payments"),
+    ];
+    let mut left = short;
+    let mut words = Vec::new();
+    for (kinds, word) in order {
+        let held = marks.iter().filter(|m| kinds.contains(&m.kind)).map(|m| m.paise).fold(0i64, i64::saturating_add);
+        if left > 0 && held > 0 {
+            words.push(word);
+            left = left.saturating_sub(held);
+        }
+    }
+    match words.split_last() {
+        None => "money set aside".into(),
+        Some((last, [])) => (*last).into(),
+        Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
+    }
 }
 
 fn gap_text(short: i64, causes: &[GapCause], what: &str) -> String {
@@ -363,7 +433,7 @@ fn gap_text(short: i64, causes: &[GapCause], what: &str) -> String {
         .collect();
     let explained = causes.iter().map(|c| c.took_paise).fold(0i64, i64::saturating_add);
     if explained < short {
-        parts.push(format!("{} more is short from before", format_inr(short - explained)));
+        parts.push(format!("{} more is short from before", format_inr(short.saturating_sub(explained))));
     }
     parts.join("; ")
 }

@@ -10,7 +10,7 @@ use time::Date;
 use super::budget::Budget;
 use super::calendar::{clamped, day_in_month_offset, short_date};
 use super::cash::{CardBills, Cash};
-use super::earmarks::AccountEarmarks;
+use super::earmarks::{card_home, AccountEarmarks};
 use super::how::format_inr;
 use super::input::{Accounts, PlanInput};
 use super::order::allocation_parts;
@@ -110,7 +110,7 @@ fn card_bill_actions(f: &ActionsIn, actions: &mut Vec<Action>) {
                 key: parts[0].key.clone(),
                 amount_paise: total,
                 from_account_id: f.accts.spend.first().map(|a| a.id.clone()),
-                to_account_id: c.pay_from.clone().or_else(|| f.accts.reserve.first().map(|a| a.id.clone())),
+                to_account_id: card_home(c.pay_from.as_deref(), f.input, f.accts).map(str::to_string),
                 skippable_paise: 0,
                 parts: if parts.len() > 1 { parts } else { Vec::new() },
             }),

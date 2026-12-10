@@ -171,7 +171,20 @@ fn a_spending_account_gap_names_its_newest_debits() {
     let gap = hdfc.gap.as_ref().expect("₹30,000 of SIP with ₹20,000 there");
     assert_eq!(gap.paise, 1_000_000);
     assert_eq!(gap.causes.iter().map(|c| (c.txn_id.as_str(), c.took_paise)).collect::<Vec<_>>(), [("new", 1_000_000)]);
-    assert_eq!(gap.text, "₹15,000 on 4 Oct took ₹10,000 of money set aside");
+    assert_eq!(gap.text, "₹15,000 on 4 Oct took ₹10,000 of fixed payments");
+    // A question that is answered took nothing: the debits still explain the gap.
+    i.questions.push(QuestionIn { txn_id: "q".into(), account_id: HDFC.into(), merchant: None, on: date!(2026 - 10 - 03), amount: 50_000, answered: 50_000 });
+    let p = plan(&i);
+    assert_eq!(account(&p, HDFC).gap.as_ref().unwrap().text, "₹15,000 on 4 Oct took ₹10,000 of fixed payments");
+}
+
+#[test]
+fn a_gap_names_every_kind_of_money_it_leaves_short() {
+    let mut i = gold();
+    i.accounts[1].balance = 0;
+    let p = plan(&i);
+    let text = &account(&p, KOTAK).gap.as_ref().unwrap().text;
+    assert!(text.ends_with("of goal money and bill set-asides"), "{text}");
 }
 
 #[test]
@@ -181,4 +194,43 @@ fn questions_in_another_account_do_not_explain_the_reserve() {
     let p = plan(&i);
     assert_eq!(account(&p, KOTAK).gap.as_ref().unwrap().causes.len(), 1);
     assert_eq!(p.questions.len(), 3);
+}
+
+fn left_to_spend(p: &crate::rules::money::Plan) -> i64 {
+    p.accounts.iter().map(|a| mark(a, EarmarkKind::LeftToSpend)).sum()
+}
+
+#[test]
+fn accounts_without_roles_are_earmarked_as_one_pool() {
+    let mut i = fixture();
+    i.accounts[0].role = Role::Other;
+    i.accounts[1].role = Role::Other;
+    let p = plan(&i);
+    let (hdfc, kotak) = (account(&p, HDFC), account(&p, KOTAK));
+    sums(hdfc);
+    sums(kotak);
+    assert_eq!(left_to_spend(&p), p.safe_to_spend.paise);
+    assert_eq!(hdfc.free.paise + kotak.free.paise, p.cash.free - p.cash.for_dates - p.safe_to_spend.paise);
+    assert!(hdfc.gap.is_none() && kotak.gap.is_none(), "the pool holds every promise: {:?}", hdfc.gap);
+    assert_eq!(mark(hdfc, EarmarkKind::FixedPayments) + mark(kotak, EarmarkKind::FixedPayments), 3_200_000);
+    assert_eq!(mark(hdfc, EarmarkKind::CardMoney) + mark(kotak, EarmarkKind::CardMoney), 2_804_200);
+    assert_eq!(p.safe_to_spend.how.terms[0].label, "in HDFC + Kotak");
+    assert_eq!(p.safe_to_spend.how.terms[0].paise, 4_301_699 + 6_914_400);
+}
+
+#[test]
+fn a_second_spending_account_shares_the_earmarks() {
+    let mut i = fixture();
+    i.cards[0].next_covered = 2_306_700;
+    i.cards[1].next_covered = 497_500;
+    i.allocation = crate::rules::money::input::AllocationState { moved: 0, skipped: 2_662_400 };
+    i.accounts.push(acct("icici", "ICICI", 5_000_000, false, Role::Spending));
+    let p = plan(&i);
+    let (hdfc, icici) = (account(&p, HDFC), account(&p, "icici"));
+    sums(hdfc);
+    sums(icici);
+    assert_eq!(left_to_spend(&p), p.safe_to_spend.paise);
+    assert_eq!(hdfc.free.paise + icici.free.paise, p.cash.free - p.cash.for_dates - p.safe_to_spend.paise);
+    assert!(icici.free.paise < 5_000_000, "ICICI's money funds the pool, it is not free twice");
+    assert_eq!(p.safe_to_spend.how.terms[0].label, "in HDFC + ICICI");
 }

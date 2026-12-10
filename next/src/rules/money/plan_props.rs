@@ -8,7 +8,11 @@ use time::Duration;
 
 use super::calendar::Freq;
 use super::input::*;
+use super::cash::Outflows;
+use super::earmarks::EarmarkKind;
+use super::period::Period;
 use super::plan;
+use super::spending::spend_seen;
 use super::test_fixtures::{acct, card, commitment, fixture};
 
 const ROLES: [Role; 3] = [Role::Spending, Role::Reserve, Role::Other];
@@ -71,9 +75,25 @@ prop_compose! {
         questions in prop::collection::vec((amount(), 0u32..=100, 0i64..30, 0usize..5), 0..4),
         moved in amount(),
         floor in prop::option::of(amount()),
+        shape in 0u8..3,
     ) -> PlanInput {
         let mut i = fixture();
         i.accounts = accounts;
+        match shape {
+            // No roles at all: every open account is one spending pool.
+            1 => i.accounts.iter_mut().for_each(|a| a.role = Role::Other),
+            // Two open spending accounts (and a reserve when there is room).
+            2 => {
+                for (n, a) in i.accounts.iter_mut().enumerate() {
+                    if n < 2 {
+                        (a.role, a.locked) = (Role::Spending, false);
+                    } else if n == 2 {
+                        (a.role, a.locked) = (Role::Reserve, false);
+                    }
+                }
+            }
+            _ => {}
+        }
         i.goals = goals;
         i.cards = cards;
         i.allocation = AllocationState { moved, skipped: 0 };
@@ -117,6 +137,48 @@ proptest! {
         }
         prop_assert!(p.safe_to_spend.how.sums() && p.safe_to_spend.how.result_paise == p.safe_to_spend.paise);
         prop_assert!(p.safe_to_spend.paise >= 0);
+    }
+
+    /// What the earmarks must add up to, worked out without looking at any free figure.
+    #[test]
+    fn prop_earmarks_hold_what_the_plan_promises(i in input()) {
+        let p = plan(&i);
+        let sum = |kinds: &[EarmarkKind]| -> i128 {
+            p.accounts.iter().flat_map(|a| &a.earmarks).filter(|m| kinds.contains(&m.kind)).map(|m| i128::from(m.paise)).sum()
+        };
+        let open = |a: &&AccountIn| !a.locked;
+        let spending: Vec<&AccountIn> = i.accounts.iter().filter(open).filter(|a| a.role == Role::Spending).collect();
+        let pool: Vec<&AccountIn> = if spending.is_empty() { i.accounts.iter().filter(open).filter(|a| a.role == Role::Other).collect() } else { spending };
+        let have_reserve = i.accounts.iter().any(|a| !a.locked && a.role == Role::Reserve);
+
+        prop_assert_eq!(sum(&[EarmarkKind::LeftToSpend]), i128::from(p.safe_to_spend.paise));
+
+        let placed = |g: &GoalIn| g.account_id.as_deref().is_some_and(|id| i.accounts.iter().any(|a| a.id == id)) || i.accounts.iter().any(|a| !a.locked);
+        let mut ids: Vec<&str> = i.goals.iter().map(|g| g.id.as_str()).collect();
+        ids.sort();
+        let mut planned: Vec<&str> = p.budget.goals.iter().map(|g| g.id.as_str()).collect();
+        planned.sort();
+        prop_assert_eq!(ids, planned);
+        let saved_by_id: i128 = p.budget.goals.iter().filter(|g| i.goals.iter().any(|x| x.id == g.id && placed(x))).map(|g| i128::from(g.saved_paise.max(0))).sum();
+        prop_assert_eq!(sum(&[EarmarkKind::NeedGoal, EarmarkKind::WantGoal]), saved_by_id);
+
+        if !pool.is_empty() {
+            let period = Period::of(i.today, &i.incomes);
+            let accts = Accounts::of(&i.accounts);
+            let out = Outflows::of(&i, &accts, &period, &spend_seen(&i, period.start, i.today));
+            prop_assert_eq!(sum(&[EarmarkKind::FixedPayments]), i128::from(out.from_spending) + i128::from(out.from_reserve));
+            if have_reserve {
+                let bills: i128 = i.cards.iter().map(|c| i128::from(c.due_now.max(0)) + i128::from(c.next_bill_est.max(0))).sum();
+                prop_assert_eq!(sum(&[EarmarkKind::CardMoney, EarmarkKind::CardMoneyToMove]), bills);
+            }
+            let pool_free: i128 = p.accounts.iter().filter(|a| pool.iter().any(|x| x.id == a.account_id)).map(|a| i128::from(a.free.paise)).sum();
+            prop_assert_eq!(pool_free, i128::from(p.cash.free) - i128::from(p.cash.for_dates) - i128::from(p.safe_to_spend.paise));
+        }
+        for a in &p.accounts {
+            if let Some(gap) = &a.gap {
+                prop_assert!(gap.causes.iter().map(|c| c.took_paise).sum::<i64>() <= gap.paise);
+            }
+        }
     }
 
     #[test]
