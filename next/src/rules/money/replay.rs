@@ -7,7 +7,7 @@
 //! 1. each bill it names is paid on one due date: the first one on or after the withdrawal, within a
 //!    cycle, that earlier answers have not paid (S2-R14). What the reserve holds for that date (a
 //!    set-aside, or a fixed payment before payday) is the part's own earmark;
-//! 2. [`allocate`] gives its draws;
+//! 2. [`allocate_among`] gives its draws (a goal put away since the answer still counts, S2-R31);
 //! 3. they go into the input: goal draws, the question answered, what nothing could cover (it stays
 //!    a gap labelled with the withdrawal, S2-R17), and the bills paid toward their due dates. A due
 //!    date is paid once answers paid all of it; less lowers what it still needs (S2-R16).
@@ -28,7 +28,7 @@ use super::calendar::{add_months, clamped, commitment_dates};
 use super::earmarks::{goal_account, QuestionOut};
 use super::goals::GoalPlan;
 use super::input::{Accounts, AnswerIn, AnsweredBill, BeforeAnswerIn, BillSetAside, GoalBucket, GoalDraw, PlanInput};
-use super::questions::{allocate, check, held_set_asides, refill_of, AnswerKind, AnswerPart, AnswerRefusal, BeforeAnswerOut, DrawOut, QUESTION_DAYS};
+use super::questions::{allocate_among, check, held_set_asides, refill_of, AnswerKind, AnswerPart, AnswerRefusal, BeforeAnswerOut, DrawOut, QUESTION_DAYS};
 use super::{plan_once, Plan};
 
 const BEFORE: &str = "before:";
@@ -68,10 +68,32 @@ fn before_question(account_id: &str, open: i64, applied: i64, today: Date, answe
 /// Whether `parts` can answer `q`: [`check`], plus a bill that is one of yours, a want envelope kept
 /// in the account the money left, and one part for money that went before.
 pub fn validate(input: &PlanInput, plan: &Plan, q: &QuestionOut, parts: &[AnswerPart]) -> Result<(), AnswerRefusal> {
+    validate_among(input, &plan.budget.goals, q, parts)
+}
+
+/// The goals an answer already given may name: the live ones, and those put away since (S2-R31),
+/// at what they hold after the draws replayed so far. A new answer may name only live ones.
+fn given_targets(input: &PlanInput, plan: &Plan) -> Vec<GoalPlan> {
+    let mut all = plan.budget.goals.clone();
+    all.extend(super::goals::goal_plan(&input.archived_goals, 0, input.today));
+    all
+}
+
+/// The goals put away that hold money in `account_id`, for an answer already given (S2-R31).
+fn archived_in(input: &PlanInput, account_id: &str) -> Vec<GoalPlan> {
+    let accts = Accounts::of(&input.accounts);
+    super::goals::goal_plan(&input.archived_goals, 0, input.today)
+        .into_iter()
+        .filter(|g| goal_account(g, &input.accounts, &accts) == Some(account_id))
+        .collect()
+}
+
+/// [`validate`] against `goals`.
+fn validate_among(input: &PlanInput, goals: &[GoalPlan], q: &QuestionOut, parts: &[AnswerPart]) -> Result<(), AnswerRefusal> {
     if before_account(&q.txn_id).is_some() && parts.len() > 1 {
         return Err(AnswerRefusal::NoSplit);
     }
-    check(q, parts, &plan.budget.goals)?;
+    check(q, parts, goals)?;
     let accts = Accounts::of(&input.accounts);
     for p in parts {
         match p.kind {
@@ -83,7 +105,7 @@ pub fn validate(input: &PlanInput, plan: &Plan, q: &QuestionOut, parts: &[Answer
                 }
             }
             AnswerKind::Want => {
-                if let Some(g) = p.goal_id.as_deref().and_then(|id| plan.budget.goals.iter().find(|g| g.id == id))
+                if let Some(g) = p.goal_id.as_deref().and_then(|id| goals.iter().find(|g| g.id == id))
                     && goal_account(g, &input.accounts, &accts) != Some(q.account_id.as_str())
                 {
                     return Err(AnswerRefusal::NotInThisAccount);
@@ -147,7 +169,8 @@ fn apply(input: &mut PlanInput, q: &QuestionOut, parts: &[AnswerPart], draws: &[
         x.uncovered = uncovered;
     }
     for d in draws {
-        if let Some(goal) = d.goal_id.as_ref().and_then(|g| input.goals.iter_mut().find(|x| &x.id == g)) {
+        let goals = input.goals.iter_mut().chain(input.archived_goals.iter_mut());
+        if let Some(goal) = d.goal_id.as_ref().and_then(|g| goals.into_iter().find(|x| &x.id == g)) {
             goal.draws.push(GoalDraw { amount: d.amount_paise, on: q.on, refill_monthly: d.refill_monthly_paise });
         }
     }
@@ -170,13 +193,13 @@ fn with_answers(input: &PlanInput) -> (PlanInput, Plan, Done) {
     let mut p = plan_once(&cur);
     for a in answers {
         let Some(q) = p.questions.iter().find(|q| q.txn_id == a.txn_id && q.answered_paise == 0) else { continue };
-        if validate(&cur, &p, q, &a.parts).is_err() {
+        if validate_among(&cur, &given_targets(&cur, &p), q, &a.parts).is_err() {
             continue;
         }
         let Some(reserve) = p.accounts.iter().find(|x| x.account_id == q.account_id) else { continue };
         let bills = bills_paid(&cur, &a.parts, q.on);
         let holds = bill_holds(&cur, &p, &q.account_id, &bills);
-        let Ok(draws) = allocate(q, &a.parts, reserve, &p.budget.goals, &holds) else { continue };
+        let Ok(draws) = allocate_among(q, &a.parts, reserve, &p.budget.goals, &archived_in(&cur, &q.account_id), &holds) else { continue };
         let covered = draws.iter().map(|d| d.amount_paise).fold(q.free_before_paise.max(0), i64::saturating_add);
         let q = q.clone();
         apply(&mut cur, &q, &a.parts, &draws, q.amount_paise.saturating_sub(covered).max(0));
@@ -300,9 +323,9 @@ pub fn run(input: &PlanInput) -> Plan {
         let q = before_question(&b.account_id, amount, 0, input.today, Vec::new());
         // One that no longer holds (its goal deleted) counts nothing: that money is asked again.
         if amount > 0
-            && validate(&cur, &p, &before_question(&b.account_id, total(&b.parts), 0, input.today, Vec::new()), &b.parts).is_ok()
+            && validate_among(&cur, &given_targets(&cur, &p), &before_question(&b.account_id, total(&b.parts), 0, input.today, Vec::new()), &b.parts).is_ok()
             && let Some(reserve) = p.accounts.iter().find(|x| x.account_id == b.account_id)
-            && let Ok(draws) = allocate(&q, &parts, reserve, &p.budget.goals, &[])
+            && let Ok(draws) = allocate_among(&q, &parts, reserve, &p.budget.goals, &archived_in(&cur, &b.account_id), &[])
         {
             apply(&mut cur, &q, &parts, &draws, 0);
             applied.insert(b.account_id.clone(), so_far.saturating_add(amount));

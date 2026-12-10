@@ -395,6 +395,9 @@ pub struct PlanInput {
     pub before_answers: Vec<BeforeAnswerIn>,
     /// Each account's latest "Avl Bal" check (PF3): `plan()` shows it when the bank disagreed.
     pub balance_checks: Vec<BalanceCheckIn>,
+    /// Goals put away. They take no share and hold no earmark, but an answer given while one was
+    /// live still draws on it (S2-R31): archiving never re-opens an answered withdrawal.
+    pub archived_goals: Vec<GoalIn>,
 }
 
 impl PlanInput {

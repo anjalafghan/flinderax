@@ -266,6 +266,11 @@ pub async fn contribute(State(state): State<AppState>, Extension((user_id, _)): 
     if note.chars().count() > 200 {
         return Err(unprocessable("The note is too long"));
     }
+    // "Bought" marks the money a bought goal spent (S2-R31): only `POST /api/goals/bought` writes it.
+    let plain: String = note.chars().filter(|c| !c.is_whitespace()).collect::<String>().to_lowercase();
+    if plain == db::BOUGHT.to_lowercase() {
+        return Err(unprocessable("Use \"Bought\" on the goal itself to say it was bought"));
+    }
     let (mut tx, _) = begin_write(&state, &user_id).await?;
     if !db::is_theirs(&mut tx, &user_id, &p.goal_id).await? {
         return Err(not_found("Goal not found"));

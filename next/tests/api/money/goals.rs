@@ -355,3 +355,24 @@ async fn skipping_a_need_gives_no_other_goal_more() {
     assert_eq!(find(&g1, &a)["skipped_paise"], share, "{g1}");
     assert_eq!(find(&g1, &b)["this_month_paise"], find(&g0, &b)["this_month_paise"], "B is unchanged");
 }
+
+/// S2-R31: a note that reads "Bought" is refused by hand (any case, any spaces), and a "Bought" row
+/// on a goal that doesn't come round again never freezes its share.
+#[tokio::test]
+async fn bought_is_not_a_hand_note() {
+    let t = app().await;
+    let s = person(&t).await;
+    let p = seed(&t, &s).await;
+    let id = create(&t, &s, json!({"name": "Backup", "target_paise": 500_000_000, "target_date": "2027-03-01", "account_id": format!("{p}kotak")})).await;
+    for note in ["Bought", " bought ", "B OUGHT", "bOuGhT"] {
+        let r = post_as(&t, &s, "/api/goals/contribute", json!({"goal_id": id, "amount_paise": -100, "note": note})).await;
+        assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{note:?}: {}", r.text);
+    }
+    let before = find(&goals(&t, &s).await, &id).clone();
+    assert_eq!(before["status"], "behind", "{before}");
+    // An imported old row that says "Bought" on a goal that does not repeat.
+    t.exec(&format!("INSERT INTO goal_contributions (goal_id, amount_paise, on_day, note, created_at) VALUES ('{id}', -100, '2026-10-05', 'Bought', '2026-10-05T04:00:00Z')")).await;
+    let after = find(&goals(&t, &s).await, &id).clone();
+    assert_eq!(after["status"], "behind", "{after}");
+    assert!(!after["fixes"].as_array().unwrap().is_empty(), "{after}");
+}

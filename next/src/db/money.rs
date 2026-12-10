@@ -176,6 +176,7 @@ pub async fn load_input(conn: &mut SqliteConnection, user_id: &str, today: Date,
         answers: stored.into_iter().map(|a| a.answer).collect(),
         before_answers,
         balance_checks: checks::latest(conn, user_id).await?,
+        archived_goals: goals::load_goals_where(conn, user_id, period.start, true).await?,
     })
 }
 

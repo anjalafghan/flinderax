@@ -125,3 +125,16 @@
   and its share worked out at its date before the skip; that share is `skipped_paise`, and no other
   goal's share changes (property `skipping_never_changes_another_goals_share`). From the next period
   on, the moved date counts.
+  The "date before the skip" is the stored date a month back, so a month-end date can come back up
+  to 3 days early (31 Jan → 28 Feb → 28 Jan); shares count whole months, so no figure changes.
+- **Bought, then the payday move undone (S2-R28).** The goal's period row stays frozen at what
+  was moved before the Bought, even if the move is undone afterwards; the goal's saved money never
+  goes below zero for it. A note reading "Bought" (any case or spacing) is refused on
+  `/api/goals/contribute` (S2-R31: only `/api/goals/bought` writes it), and a "Bought" row counts
+  only on a goal that comes round again (`repeat_months`), so an imported old row on a one-off goal
+  freezes nothing.
+- **Goals put away keep their answers (S2-R31).** An answer already given that drew on a goal
+  still holds after the goal is put away: the replay keeps goals put away as valid targets for
+  answers already given (`PlanInput.archived_goals`), at what they saved, never dipped and with no
+  share or earmark; a new answer can name only live goals. So archiving never re-opens an answered
+  withdrawal, and `/api/goals/archived` shows contributions less those draws.

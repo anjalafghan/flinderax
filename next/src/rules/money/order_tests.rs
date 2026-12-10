@@ -59,6 +59,7 @@ fn input() -> PlanInput {
         answers: vec![],
         before_answers: vec![],
         balance_checks: Vec::new(),
+        archived_goals: Vec::new(),
     }
 }
 

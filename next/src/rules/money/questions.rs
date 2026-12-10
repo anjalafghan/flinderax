@@ -286,10 +286,25 @@ impl AnswerRefusal {
 /// the bills it names, per due date (a set-aside, or a fixed payment before payday); `goals` is the
 /// plan's goals in priority order.
 pub fn allocate(debit: &QuestionOut, parts: &[AnswerPart], reserve: &AccountEarmarks, goals: &[GoalPlan], set_asides: &[BillSetAside]) -> Result<Vec<DrawOut>, AnswerRefusal> {
-    check(debit, parts, goals)?;
-    let goal = |id: &str| goals.iter().find(|g| g.id == id);
+    allocate_among(debit, parts, reserve, goals, &[], set_asides)
+}
+
+/// [`allocate`] for an answer already given: it may also name a goal put away since (`archived`,
+/// those kept in this reserve), which holds what it saved (it has no earmark) and is never dipped
+/// (S2-R31).
+pub(crate) fn allocate_among(
+    debit: &QuestionOut,
+    parts: &[AnswerPart],
+    reserve: &AccountEarmarks,
+    goals: &[GoalPlan],
+    archived: &[GoalPlan],
+    set_asides: &[BillSetAside],
+) -> Result<Vec<DrawOut>, AnswerRefusal> {
+    let all: Vec<GoalPlan> = goals.iter().chain(archived).cloned().collect();
+    check(debit, parts, &all)?;
+    let goal = |id: &str| goals.iter().chain(archived).find(|g| g.id == id);
     // What each goal holds here, and each bill's set-aside per due date (soonest first).
-    let mut held: HashMap<&str, i64> = HashMap::new();
+    let mut held: HashMap<&str, i64> = archived.iter().map(|g| (g.id.as_str(), g.saved_paise.max(0))).collect();
     for m in reserve.earmarks.iter().filter(|m| matches!(m.kind, EarmarkKind::NeedGoal | EarmarkKind::WantGoal)) {
         if let Some(id) = m.ref_id.as_deref() {
             *held.entry(id).or_default() += m.paise.max(0);

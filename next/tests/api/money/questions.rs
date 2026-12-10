@@ -451,3 +451,33 @@ async fn money_gone_after_a_before_answers_window_is_asked() {
     assert_eq!(b["before_answers"][0]["applied_paise"], 0);
     assert!(r.json.as_array().unwrap().iter().all(|q| q["txn_id"] != format!("{p}gift")), "aged out: asked only as money from before");
 }
+
+/// S2-R31: a goal put away stays a valid draw target for answers already given: archiving it never
+/// re-opens an answered withdrawal, and `/api/goals/archived` shows what it holds less that draw.
+#[tokio::test]
+async fn archiving_a_drawn_goal_keeps_the_answer() {
+    let t = app().await;
+    let s = person(&t).await;
+    let p = seed_gold(&t, &s).await;
+    let gift = format!("{p}gift");
+    let body = json!({"txn_id": gift, "parts": [{"kind": "need", "goal_id": format!("{p}em"), "amount_paise": 245_000}]});
+    let r = post_as(&t, &s, "/api/money/questions/answer", body, None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    let answered = |plan: &Value| plan["questions"].as_array().unwrap().iter().find(|q| q["txn_id"] == gift.as_str()).map(|q| q["answered_paise"].as_i64().unwrap());
+    assert_eq!(answered(&r.json), Some(245_000));
+    let em = |plan: &Value| saved(plan).into_iter().find(|g| g.0 == format!("{p}em")).map(|g| g.1);
+    assert_eq!(em(&r.json), Some(2_000_000 - 245_000));
+
+    let r = post_as(&t, &s, "/api/goals/archive", json!({"goal_id": format!("{p}em")}), None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    let plan = summary(&t, &s).await;
+    assert_eq!(answered(&plan), Some(245_000), "the answer still holds: {}", plan["questions"]);
+    let open = get_as(&t, &s, "/api/money/questions").await.json;
+    assert!(!open.as_array().unwrap().iter().any(|q| q["txn_id"] == gift.as_str() && q["answered_paise"] == 0), "{open}");
+    let archived = get_as(&t, &s, "/api/goals/archived").await.json;
+    assert_eq!(archived[0]["saved_paise"], 2_000_000 - 245_000, "{archived}");
+
+    let r = post_as(&t, &s, "/api/goals/unarchive", json!({"goal_id": format!("{p}em")}), None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(em(&summary(&t, &s).await), Some(2_000_000 - 245_000));
+}
