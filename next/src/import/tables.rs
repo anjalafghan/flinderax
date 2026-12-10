@@ -411,10 +411,14 @@ pub const KEPT: &[TableMap] = &[
 pub const REPLACED: &[&str] = &["joy_seed_activities"];
 
 /// Tables new in this app that start empty on import, each with why nothing fills them.
-pub const NEW_EMPTY: &[(&str, &str)] = &[(
-    "balance_moves",
-    "amount-only moves since each account's real figure; the old app folded its moves into the balance, which becomes the base",
-)];
+pub const NEW_EMPTY: &[(&str, &str)] = &[
+    (
+        "balance_moves",
+        "amount-only moves since each account's real figure; the old app folded its moves into the balance, which becomes the base",
+    ),
+    ("reserve_answers", "the reserve's questions are new: the old app never asked what a withdrawal was"),
+    ("answer_draws", "draws come only from answers to the reserve's questions, which start empty"),
+];
 
 /// Removed features: their rows go to `removed-<day>.json` and nowhere else.
 pub const REMOVED: &[&str] = &[

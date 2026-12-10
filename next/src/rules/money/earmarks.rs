@@ -298,12 +298,21 @@ fn set_asides(f: &EarmarksIn, a: &AccountIn) -> Vec<Item> {
         .filter(|fund| fund.account_id.as_deref() == Some(a.id.as_str()))
         .filter_map(|fund| {
             let calendar = if fund.due >= f.period.payday1 { fund.saved_paise } else { 0 };
-            let later = f
-                .input
-                .bill_set_asides
-                .iter()
-                .filter(|s| s.commitment_id == fund.commitment_id && s.due > fund.due)
-                .map(|s| s.amount.max(0))
+            // Later due dates: what was put toward each, net of the draws on it, never below zero.
+            let mut dues: Vec<Date> = f.input.bill_set_asides.iter().filter(|s| s.commitment_id == fund.commitment_id && s.due > fund.due).map(|s| s.due).collect();
+            dues.sort();
+            dues.dedup();
+            let later = dues
+                .into_iter()
+                .map(|due| {
+                    f.input
+                        .bill_set_asides
+                        .iter()
+                        .filter(|s| s.commitment_id == fund.commitment_id && s.due == due)
+                        .map(|s| s.amount)
+                        .fold(0i64, i64::saturating_add)
+                        .max(0)
+                })
                 .fold(0i64, i64::saturating_add);
             let paise = calendar.saturating_add(later);
             (paise > 0).then(|| item(EarmarkKind::BillSetAside, fund.label.clone(), paise, Some(fund.commitment_id.clone()), false))

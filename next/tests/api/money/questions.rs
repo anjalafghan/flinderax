@@ -1,0 +1,280 @@
+//! Money leaving the reserve gets one question: `GET /api/money/questions` lists them with their
+//! choices, an answer draws on the goals in the dip order, re-answering replaces the draws, clearing
+//! gives the goal money back, and no answer moves a paisa.
+
+use axum::http::{Method, StatusCode};
+use joy_next::{http::build_router_with, state::AppState};
+use serde_json::{Value, json};
+use time::macros::datetime;
+
+use crate::common::{app_with, Res, Session, TestApp, COUNTER};
+
+async fn app() -> TestApp {
+    // 10 Dec 2026, 10:00 in India.
+    app_with(|s| s.at(datetime!(2026-12-10 04:30:00 UTC)), |_| axum::Router::new()).await
+}
+
+async fn person(t: &TestApp) -> Session {
+    let real = TestApp { app: build_router_with(AppState::for_tests(t.db.clone()), axum::Router::new()), db: t.db.clone() };
+    real.sign_up(&format!("ask{}", COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed))).await
+}
+
+async fn get_as(t: &TestApp, s: &Session, path: &str) -> Res {
+    t.call(Method::GET, path, &[("authorization", &s.bearer())], None).await
+}
+
+async fn post_as(t: &TestApp, s: &Session, path: &str, body: Value, key: Option<&str>) -> Res {
+    let auth = s.bearer();
+    let mut headers = vec![("authorization", auth.as_str())];
+    if let Some(k) = key {
+        headers.push(("idempotency-key", k));
+    }
+    t.call(Method::POST, path, &headers, Some(body)).await
+}
+
+async fn exec(t: &TestApp, s: &Session, p: &str, sql: &str) {
+    t.exec(&sql.replace("{u}", &s.user_id).replace("{p}", p)).await;
+}
+
+/// The gold fixture (`rules::money::test_fixtures::gold`) in the database: HDFC ₹35,000 and Kotak
+/// ₹19,424, both known this morning; Kotak holds Emergency ₹20,000 (priority 1, of ₹30,000, so
+/// Backup gets a monthly share too), Backup ₹6,345 (priority 2) and ₹958 toward Insurance due in
+/// January. Kotak debits ₹2,450 on 8 Dec and ₹32,910 on 9 Dec; an HDFC debit too. Returns the prefix.
+async fn seed_gold(t: &TestApp, s: &Session) -> String {
+    let p = format!("g{}", COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+    exec(t, s, &p, "INSERT INTO accounts (account_id, user_id, name, kind, balance_paise, base_paise, role, locked, balance_as_of, balance_source) VALUES
+        ('{p}hdfc', '{u}', 'HDFC', 'bank', 3500000, 3500000, 'spending', 0, '2026-12-10T00:00:00Z', 'typed'),
+        ('{p}kotak', '{u}', 'Kotak', 'bank', 1942400, 1942400, 'reserve', 0, '2026-12-10T00:00:00Z', 'typed')").await;
+    exec(t, s, &p, "INSERT INTO income_sources (income_id, user_id, label, amount_paise, day_of_month, account_id, created_at)
+        VALUES ('{p}pay', '{u}', 'Salary', 9500000, 30, '{p}hdfc', '2026-01-01T00:00:00Z')").await;
+    exec(t, s, &p, "INSERT INTO commitments (commitment_id, user_id, label, amount_paise, day_of_month, account_id, category, bucket, frequency, due_month, start_month, created_at) VALUES
+        ('{p}rent', '{u}', 'Rent', 2200000, 3, '{p}hdfc', 'rent', 'needs', 'monthly', NULL, NULL, '2026-01-01T00:00:00Z'),
+        ('{p}sip', '{u}', 'SIP', 3000000, 7, '{p}hdfc', 'sip', 'savings', 'monthly', NULL, NULL, '2026-01-01T00:00:00Z'),
+        ('{p}ins', '{u}', 'Insurance', 1149600, 12, '{p}kotak', 'insurance', 'needs', 'yearly', 1, '2027-01', '2026-01-01T00:00:00Z')").await;
+    exec(t, s, &p, "INSERT INTO user_settings (user_id, spending_paise, allocation_day) VALUES ('{u}', 1900000, 2)").await;
+    exec(t, s, &p, "INSERT INTO goals (goal_id, user_id, name, kind, target_paise, priority, created_at, bucket) VALUES
+        ('{p}em', '{u}', 'Emergency', 'emergency', 3000000, 1, '2026-01-01T00:00:00Z', 'needs'),
+        ('{p}bk', '{u}', 'Backup', 'emergency', 10000000, 2, '2026-01-01T00:00:00Z', 'needs'),
+        ('{p}shoes', '{u}', 'Want A', 'custom', 1000000, 3, '2026-01-01T00:00:00Z', 'wants')").await;
+    exec(t, s, &p, "INSERT INTO goal_contributions (goal_id, amount_paise, on_day, created_at) VALUES
+        ('{p}em', 2000000, '2026-08-01', '2026-08-01T00:00:00Z'), ('{p}bk', 634500, '2026-08-01', '2026-08-01T00:00:00Z')").await;
+    exec(t, s, &p, "INSERT INTO bill_set_asides (set_aside_id, user_id, commitment_id, due_on, amount_paise, created_at)
+        VALUES ('{p}sa', '{u}', '{p}ins', '2027-01-12', 95800, '2026-11-01T00:00:00Z')").await;
+    exec(t, s, &p, "INSERT INTO transactions (txn_id, user_id, occurred_on, direction, amount_paise, merchant, category, account_id, source, dedupe_key) VALUES
+        ('{p}gift', '{u}', '2026-12-08', 'debit', 245000, 'Merchant A', 'uncategorized', '{p}kotak', 'sms', '{p}k1'),
+        ('{p}gold', '{u}', '2026-12-09', 'debit', 3291000, 'Merchant B', 'uncategorized', '{p}kotak', 'sms', '{p}k2'),
+        ('{p}food', '{u}', '2026-12-09', 'debit', 50000, 'Merchant C', 'food', '{p}hdfc', 'sms', '{p}k3')").await;
+    p
+}
+
+fn invested(txn: &str, amount: i64) -> Value {
+    json!({"txn_id": txn, "parts": [{"kind": "invested", "amount_paise": amount}]})
+}
+
+fn kotak<'a>(plan: &'a Value, p: &str) -> &'a Value {
+    plan["accounts"].as_array().unwrap().iter().find(|a| a["account_id"] == format!("{p}kotak")).unwrap()
+}
+
+/// (goal id, saved) of every goal in the plan.
+fn saved(plan: &Value) -> Vec<(String, i64)> {
+    plan["budget"]["goals"].as_array().unwrap().iter().map(|g| (g["id"].as_str().unwrap().to_string(), g["saved_paise"].as_i64().unwrap())).collect()
+}
+
+async fn summary(t: &TestApp, s: &Session) -> Value {
+    let r = get_as(t, s, "/api/dashboard/summary").await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    r.json
+}
+
+#[tokio::test]
+async fn answer_and_see_the_goals_move() {
+    let t = app().await;
+    let s = person(&t).await;
+    let p = seed_gold(&t, &s).await;
+    let before = summary(&t, &s).await;
+    assert_eq!(kotak(&before, &p)["gap"]["paise"], 787_900, "{}", kotak(&before, &p));
+
+    let r = get_as(&t, &s, "/api/money/questions").await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    let list = r.json.as_array().unwrap();
+    let ids: Vec<&str> = list.iter().map(|q| q["txn_id"].as_str().unwrap()).collect();
+    assert_eq!(ids, [format!("{p}gift"), format!("{p}gold")]);
+    assert_eq!(list[0]["text"], "₹2,450 left Kotak on 8 Dec. What was it?");
+    assert_eq!(list[1]["merchant"], "Merchant B");
+    assert_eq!(list[1]["amount_paise"], 3_291_000);
+    let choices = &list[0]["choices"];
+    assert_eq!(choices["want_goals"], json!([{"id": format!("{p}shoes"), "name": "Want A"}]));
+    assert_eq!(choices["need_goals"].as_array().unwrap().len(), 2);
+    assert!(choices["bills"].as_array().unwrap().iter().any(|b| b["id"] == format!("{p}ins") && b["name"] == "Insurance"), "{choices}");
+    assert_eq!(choices["spending_account"], "HDFC");
+    assert_eq!(choices["split"], true);
+
+    let r = post_as(&t, &s, "/api/money/questions/answer", invested(&format!("{p}gold"), 3_291_000), None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    let k = kotak(&r.json, &p);
+    assert!(k["gap"].is_null(), "{k}");
+    assert_eq!(k["free"]["paise"], 0);
+    assert_eq!(k["balance_paise"], 1_942_400, "no paise moved");
+    let backup = r.json["budget"]["goals"].as_array().unwrap().iter().find(|g| g["id"] == format!("{p}bk")).unwrap();
+    assert_eq!((backup["saved_paise"].as_i64(), backup["back_on_track_by"].as_str()), (Some(0), Some("2027-01-01")), "{backup}");
+    assert_eq!(r.json, summary(&t, &s).await, "the answer is the plan from then on");
+    let draws: Vec<(String, i64)> = sqlx::query_as("SELECT goal_id, amount_paise FROM answer_draws ORDER BY amount_paise DESC")
+        .fetch_all(&t.db)
+        .await
+        .unwrap();
+    assert_eq!(draws, [(format!("{p}bk"), 634_500), (format!("{p}em"), 153_400)]);
+    // Still listed, now answered.
+    let r = get_as(&t, &s, "/api/money/questions").await;
+    let gold = r.json.as_array().unwrap().iter().find(|q| q["txn_id"] == format!("{p}gold")).unwrap().clone();
+    assert_eq!(gold["answered_paise"], 3_291_000);
+    assert_eq!(gold["parts"], json!([{"kind": "invested", "amount_paise": 3_291_000, "goal_id": null, "commitment_id": null}]));
+}
+
+#[tokio::test]
+async fn reanswering_replaces_draws_exactly() {
+    let t = app().await;
+    let (s, fresh) = (person(&t).await, person(&t).await);
+    let (p, q) = (seed_gold(&t, &s).await, seed_gold(&t, &fresh).await);
+    let moved = |txn: String| json!({"txn_id": txn, "parts": [{"kind": "moved_to_spending", "amount_paise": 3_291_000}]});
+    assert_eq!(post_as(&t, &s, "/api/money/questions/answer", invested(&format!("{p}gold"), 3_291_000), None).await.status, StatusCode::OK);
+    let again = post_as(&t, &s, "/api/money/questions/answer", moved(format!("{p}gold")), None).await;
+    assert_eq!(again.status, StatusCode::OK, "{}", again.text);
+    let once = post_as(&t, &fresh, "/api/money/questions/answer", moved(format!("{q}gold")), None).await;
+    assert_eq!(once.status, StatusCode::OK);
+
+    let kinds: Vec<String> = sqlx::query_scalar("SELECT kind FROM reserve_answers WHERE user_id = ?").bind(&s.user_id).fetch_all(&t.db).await.unwrap();
+    assert_eq!(kinds, ["moved_to_spending"]);
+    let mine = format!("SELECT COUNT(*) FROM answer_draws d JOIN reserve_answers a ON a.answer_id = d.answer_id WHERE a.user_id = '{}' AND a.kind = 'moved_to_spending'", s.user_id);
+    assert_eq!(t.scalar(&mine).await, 2);
+    assert_eq!(t.scalar(&format!("SELECT COUNT(*) FROM answer_draws d JOIN reserve_answers a ON a.answer_id = d.answer_id WHERE a.user_id = '{}'", s.user_id)).await, 2);
+    let strip = |v: Vec<(String, i64)>, pre: &str| v.into_iter().map(|(id, n)| (id.trim_start_matches(pre).to_string(), n)).collect::<Vec<_>>();
+    assert_eq!(strip(saved(&again.json), &p), strip(saved(&once.json), &q));
+}
+
+#[tokio::test]
+async fn clearing_an_answer_restores_goal_money() {
+    let t = app().await;
+    let s = person(&t).await;
+    let p = seed_gold(&t, &s).await;
+    let before = summary(&t, &s).await;
+    let r = post_as(&t, &s, "/api/money/questions/answer", invested(&format!("{p}gold"), 3_291_000), None).await;
+    assert_ne!(saved(&r.json), saved(&before));
+    let r = post_as(&t, &s, "/api/money/questions/clear", json!({"txn_id": format!("{p}gold")}), None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(saved(&r.json), saved(&before));
+    assert_eq!(kotak(&r.json, &p)["gap"], kotak(&before, &p)["gap"], "the gap is back");
+    assert_eq!(t.scalar(&format!("SELECT COUNT(*) FROM reserve_answers WHERE user_id = '{}'", s.user_id)).await, 0);
+    assert_eq!(t.scalar("SELECT COUNT(*) FROM answer_draws").await, 0);
+    assert_eq!(r.json, before, "everything is as it was");
+}
+
+#[tokio::test]
+async fn a_split_with_a_want_and_a_bill() {
+    let t = app().await;
+    let s = person(&t).await;
+    let p = seed_gold(&t, &s).await;
+    let body = json!({"txn_id": format!("{p}gift"), "parts": [
+        {"kind": "want_from_savings", "amount_paise": 200_000},
+        {"kind": "need", "amount_paise": 45_000, "commitment_id": format!("{p}ins")},
+    ]});
+    let r = post_as(&t, &s, "/api/money/questions/answer", body, None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    // ₹450 came out of Insurance's ₹958; the rest of the gift out of free money.
+    let ins = kotak(&r.json, &p)["earmarks"].as_array().unwrap().iter().find(|m| m["kind"] == "bill_set_aside").unwrap().clone();
+    assert_eq!(ins["paise"], 95_800 - 45_000);
+    let rows: Vec<(Option<String>, Option<String>, i64)> = sqlx::query_as("SELECT commitment_id, due_on, amount_paise FROM answer_draws").fetch_all(&t.db).await.unwrap();
+    assert_eq!(rows, [(Some(format!("{p}ins")), Some("2027-01-12".to_string()), 45_000)]);
+    let positions: Vec<(i64, String)> = sqlx::query_as("SELECT position, kind FROM reserve_answers ORDER BY position").fetch_all(&t.db).await.unwrap();
+    assert_eq!(positions, [(0, "want_from_savings".to_string()), (1, "need".to_string())]);
+}
+
+#[tokio::test]
+async fn parts_must_add_up() {
+    let t = app().await;
+    let s = person(&t).await;
+    let p = seed_gold(&t, &s).await;
+    let r = post_as(&t, &s, "/api/money/questions/answer", invested(&format!("{p}gold"), 3_290_000), None).await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.text);
+    assert_eq!(r.json["field"], "parts");
+    assert_eq!(r.json["code"], "invalid");
+    let want = json!({"txn_id": format!("{p}gold"), "parts": [{"kind": "want", "amount_paise": 3_291_000, "goal_id": format!("{p}em")}]});
+    let r = post_as(&t, &s, "/api/money/questions/answer", want, None).await;
+    assert_eq!((r.status, r.json["field"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some("parts")), "{}", r.text);
+    let bill = json!({"txn_id": format!("{p}gold"), "parts": [{"kind": "need", "amount_paise": 3_291_000, "commitment_id": "someone-elses"}]});
+    let r = post_as(&t, &s, "/api/money/questions/answer", bill, None).await;
+    assert_eq!((r.status, r.json["field"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some("parts")), "{}", r.text);
+    assert_eq!(t.scalar(&format!("SELECT COUNT(*) FROM reserve_answers WHERE user_id = '{}'", s.user_id)).await, 0);
+}
+
+#[tokio::test]
+async fn not_my_question_is_404() {
+    let t = app().await;
+    let (s, other) = (person(&t).await, person(&t).await);
+    let p = seed_gold(&t, &s).await;
+    let q = seed_gold(&t, &other).await;
+    let theirs = post_as(&t, &s, "/api/money/questions/answer", invested(&format!("{q}gold"), 3_291_000), None).await;
+    assert_eq!(theirs.status, StatusCode::NOT_FOUND, "{}", theirs.text);
+    let hdfc = post_as(&t, &s, "/api/money/questions/answer", invested(&format!("{p}food"), 50_000), None).await;
+    assert_eq!(hdfc.status, StatusCode::NOT_FOUND, "{}", hdfc.text);
+    let clear = post_as(&t, &s, "/api/money/questions/clear", json!({"txn_id": format!("{q}gold")}), None).await;
+    assert_eq!(clear.status, StatusCode::NOT_FOUND);
+    assert_eq!(t.scalar("SELECT COUNT(*) FROM reserve_answers").await, 0);
+    assert_eq!(t.get("/api/money/questions").await.status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn same_answer_twice_with_one_key_is_one() {
+    let t = app().await;
+    let s = person(&t).await;
+    let p = seed_gold(&t, &s).await;
+    let body = invested(&format!("{p}gold"), 3_291_000);
+    let a = post_as(&t, &s, "/api/money/questions/answer", body.clone(), Some("answer-1")).await;
+    let b = post_as(&t, &s, "/api/money/questions/answer", body, Some("answer-1")).await;
+    assert_eq!((a.status, b.status), (StatusCode::OK, StatusCode::OK), "{}", b.text);
+    assert_eq!(b.headers.get("idempotent-replay").map(|v| v.to_str().unwrap()), Some("true"));
+    assert_eq!(a.json, b.json);
+    let ids: Vec<String> = sqlx::query_scalar("SELECT answer_id FROM reserve_answers WHERE user_id = ?").bind(&s.user_id).fetch_all(&t.db).await.unwrap();
+    assert_eq!(ids.len(), 1);
+    let at: String = sqlx::query_scalar("SELECT created_at FROM reserve_answers").fetch_one(&t.db).await.unwrap();
+    assert_eq!(at, "2026-12-10T04:30:00Z", "created_at is the app's clock");
+}
+
+#[tokio::test]
+async fn a_cred_pass_through_is_never_asked() {
+    let t = app().await;
+    let s = person(&t).await;
+    let p = seed_gold(&t, &s).await;
+    exec(&t, &s, &p, "INSERT INTO transactions (txn_id, user_id, occurred_on, direction, amount_paise, merchant, category, account_id, source, dedupe_key) VALUES
+        ('{p}cc', '{u}', '2026-12-03', 'credit', 123400, 'UPI-ACME-1-PAID VIA CRE', 'transfer', '{p}kotak', 'sms', '{p}k4'),
+        ('{p}cd', '{u}', '2026-12-04', 'debit', 123400, 'Merchant D', 'uncategorized', '{p}kotak', 'sms', '{p}k5')").await;
+    let r = get_as(&t, &s, "/api/money/questions").await;
+    let ids: Vec<&str> = r.json.as_array().unwrap().iter().map(|q| q["txn_id"].as_str().unwrap()).collect();
+    assert_eq!(ids, [format!("{p}gift"), format!("{p}gold")], "the CRED pair is not a question");
+    let input = {
+        let mut conn = t.db.acquire().await.unwrap();
+        joy_next::db::money::load_input(&mut conn, &s.user_id, time::macros::date!(2026 - 12 - 10), 330).await.unwrap_or_else(|e| panic!("{}", e.1))
+    };
+    let pass: Vec<&str> = input.bank_rows.iter().filter(|r| r.pass_through).map(|r| r.txn_id.as_str()).collect();
+    assert_eq!(pass, [format!("{p}cc"), format!("{p}cd")]);
+}
+
+/// PF9: a Kotak debit answered as a spread bill pays it once, through its answer, never again as a
+/// bank row of the bill's category.
+#[tokio::test]
+async fn an_answered_debit_pays_a_spread_bill_once() {
+    let t = app().await;
+    let s = person(&t).await;
+    let p = seed_gold(&t, &s).await;
+    exec(&t, &s, &p, "INSERT INTO commitments (commitment_id, user_id, label, amount_paise, day_of_month, account_id, category, bucket, spread, created_at)
+        VALUES ('{p}office', '{u}', 'Office travel', 200000, 1, '{p}hdfc', 'transport', 'needs', 1, '2026-01-01T00:00:00Z')").await;
+    exec(&t, &s, &p, "UPDATE transactions SET category = 'transport' WHERE txn_id = '{p}gift'").await;
+    let paid = |plan: &Value| plan["spending"]["spread_paid"].as_array().unwrap().iter().find(|x| x["commitment_id"] == format!("{p}office")).unwrap()["paid_paise"].as_i64();
+    assert_eq!(paid(&summary(&t, &s).await), Some(200_000), "unanswered, the transport debit pays it");
+    let body = json!({"txn_id": format!("{p}gift"), "parts": [
+        {"kind": "want_from_savings", "amount_paise": 200_000},
+        {"kind": "need", "amount_paise": 45_000, "commitment_id": format!("{p}office")},
+    ]});
+    let r = post_as(&t, &s, "/api/money/questions/answer", body, None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(paid(&r.json), Some(45_000), "the answer's ₹450, not the whole debit as well");
+}

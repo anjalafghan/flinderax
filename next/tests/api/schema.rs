@@ -215,6 +215,9 @@ const MONEY_TABLES: &[&str] = &[
     "pending_charges",
     "user_settings",
     "reminder_feeds",
+    // Task 5 (migration 20270101000005): the reserve's answers and their draws.
+    "reserve_answers",
+    "answer_draws",
 ];
 
 #[tokio::test]

@@ -407,3 +407,57 @@ balance_as_of: string | null, earmarks: Array<Earmark>,
  * Balance less every earmark; below zero it is the gap.
  */
 free: Figure, gap: Gap | null, bank_check: BankCheck | null, };
+
+export type QuestionView = { account_name: string, 
+/**
+ * "₹2,450 left Kotak on 8 Dec. What was it?"
+ */
+text: string, 
+/**
+ * The answer so far (empty when unanswered).
+ */
+parts: Array<AnswerPart>, choices: Choices, txn_id: string, account_id: string, on: string, merchant: string | null, amount_paise: number, answered_paise: number, 
+/**
+ * What the account had free just before it, replaying unanswered withdrawals oldest first.
+ */
+free_before_paise: number, 
+/**
+ * The goal money (or other promised money) it took.
+ */
+took_goal_money_paise: number, };
+
+export type Choices = { kinds: Array<AnswerKind>, 
+/**
+ * Want envelopes (a `want` names one).
+ */
+want_goals: Array<Choice>, 
+/**
+ * Need goals (a `need` may name one).
+ */
+need_goals: Array<Choice>, 
+/**
+ * Bills and fixed payments (a `need` may name one; a spread one counts the withdrawal).
+ */
+bills: Array<Choice>, 
+/**
+ * Where "Moved to …" money went.
+ */
+spending_account: string | null, 
+/**
+ * One withdrawal may be answered in parts.
+ */
+split: boolean, };
+
+export type Choice = { id: string, name: string, };
+
+export type AnswerKind = "want" | "want_from_savings" | "need" | "invested" | "moved_to_spending";
+
+export type AnswerPart = { kind: AnswerKind, amount_paise: number, 
+/**
+ * The want goal (a `want`) or need goal (a `need`) it was for.
+ */
+goal_id: string | null, 
+/**
+ * The bill it was (a `need`).
+ */
+commitment_id: string | null, };

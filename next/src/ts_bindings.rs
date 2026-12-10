@@ -78,6 +78,12 @@ types!(
     SpareStep,
     // `GET /api/accounts`
     crate::http::accounts::AccountOut,
+    // `GET /api/money/questions` and its answers
+    crate::http::money::questions::QuestionView,
+    crate::http::money::questions::Choices,
+    crate::http::money::questions::Choice,
+    crate::rules::money::questions::AnswerKind,
+    crate::rules::money::questions::AnswerPart,
 );
 
 fn config() -> Config {

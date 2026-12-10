@@ -5,6 +5,7 @@
 //! Money SQL here never reads the clock: every day it compares with is bound from `today`, so the
 //! checker can replay past days.
 
+pub mod answers;
 pub mod cards;
 pub mod commitments;
 pub mod goals;
@@ -12,8 +13,10 @@ pub mod moves;
 pub mod planned;
 pub mod settle;
 
+use std::collections::HashSet;
+
 use sqlx::SqliteConnection;
-use time::Date;
+use time::{Date, Duration};
 
 use crate::{
     http::error::AppError,
@@ -22,7 +25,8 @@ use crate::{
         dates::parse_ymd_prefix,
         money::{
             calendar::pay_period,
-            input::{AccountIn, AllocationState, BankRow, BillSetAside, CardIn, IncomeIn, PartnerIn, PlanInput, Role},
+            input::{AccountIn, AllocationState, BillSetAside, CardIn, IncomeIn, PartnerIn, PlanInput, QuestionIn, Role},
+            questions::{self, Known, LedgerRow, CRED_DAYS, QUESTION_DAYS, TRANSFER_DAYS},
             Plan,
         },
     },
@@ -56,39 +60,6 @@ async fn load_accounts(conn: &mut SqliteConnection, user_id: &str) -> sqlx::Resu
         .collect())
 }
 
-type BankRowIn = (String, String, String, i64, String, String, String);
-
-/// Every row on one of the user's own accounts from `from` to `today`, oldest first.
-async fn load_bank_rows(conn: &mut SqliteConnection, user_id: &str, from: Date, today: Date) -> sqlx::Result<Vec<BankRow>> {
-    let rows: Vec<BankRowIn> = sqlx::query_as(
-        "SELECT t.txn_id, t.occurred_on, t.direction, t.amount_paise, t.account_id, a.role, t.category
-           FROM transactions t JOIN accounts a ON a.account_id = t.account_id
-          WHERE t.user_id = ?1 AND a.user_id = ?1 AND t.occurred_on >= ?2 AND t.occurred_on <= ?3
-          ORDER BY t.occurred_on, t.created_at, t.txn_id",
-    )
-    .bind(user_id)
-    .bind(from.to_string())
-    .bind(today.to_string())
-    .fetch_all(conn)
-    .await?;
-    Ok(rows
-        .into_iter()
-        .filter_map(|(txn_id, on, direction, amount, account_id, role, category)| {
-            Some(BankRow {
-                txn_id,
-                on: parse_ymd_prefix(&on)?,
-                amount,
-                debit: direction == "debit",
-                account_id,
-                role: Role::parse(&role),
-                category,
-                // CRED pairs are found with the reserve's questions (Task 5).
-                pass_through: false,
-            })
-        })
-        .collect())
-}
-
 /// Money set aside toward one due date of a bill, summed per due date.
 async fn load_set_asides(conn: &mut SqliteConnection, user_id: &str) -> sqlx::Result<Vec<BillSetAside>> {
     let rows: Vec<(String, String, i64)> = sqlx::query_as(
@@ -107,6 +78,12 @@ async fn load_set_asides(conn: &mut SqliteConnection, user_id: &str) -> sqlx::Re
 /// Everything the engine needs for `user_id` as of `today` (`offset_minutes`: the app's local
 /// time, for the local day of stored instants).
 pub async fn load_input(conn: &mut SqliteConnection, user_id: &str, today: Date, offset_minutes: i64) -> Result<PlanInput, AppError> {
+    load_input_with(conn, user_id, today, offset_minutes, None).await
+}
+
+/// [`load_input`], with the answer to `unanswered` left out (its withdrawal is still a question):
+/// what a new answer to it is worked out from.
+pub async fn load_input_with(conn: &mut SqliteConnection, user_id: &str, today: Date, offset_minutes: i64, unanswered: Option<&str>) -> Result<PlanInput, AppError> {
     let accounts = load_accounts(conn, user_id).await?;
     let mut incomes: Vec<IncomeIn> = commitments::load_incomes(conn, user_id).await?.into_iter().map(|(_, i)| i).collect();
     // A partner's monthly money lands in the spending account with the main pay, so it never
@@ -145,7 +122,12 @@ pub async fn load_input(conn: &mut SqliteConnection, user_id: &str, today: Date,
         .collect();
     let planned_dates = planned::planned_dates(conn, user_id, today, offset_minutes).await?;
     let goals = goals::load_goals(conn, user_id, period.start).await?;
-    let bank_rows = load_bank_rows(conn, user_id, period.start, today).await?;
+    // The ledger behind the period's bank rows and the reserve's questions (with room either side
+    // for the pairs a question is checked against).
+    let ledger_from = period.start.min(today - Duration::days(QUESTION_DAYS + TRANSFER_DAYS.max(CRED_DAYS)));
+    let ledger = answers::load_ledger(conn, user_id, ledger_from, today).await?;
+    let pass: HashSet<String> = questions::cred_pairs(&ledger).into_iter().flat_map(|(c, d)| [c, d]).collect();
+    let bank_rows = ledger.iter().filter(|r| r.on >= period.start).map(|r| r.bank_row(pass.contains(&r.txn_id))).collect();
     // Dates is a nice-to-have here: a Dates problem must never take Safe to Spend down with it.
     let dates = dates::dates_month(conn, user_id, today).await.unwrap_or_else(|_| {
         tracing::warn!("dates month for the money engine failed");
@@ -154,7 +136,17 @@ pub async fn load_input(conn: &mut SqliteConnection, user_id: &str, today: Date,
     let settings = commitments::load_settings(conn, user_id).await?.plan;
     let (moved, skipped) = cov.get(&period.start.to_string()).copied().unwrap_or((0, 0));
     let bill_set_asides = load_set_asides(conn, user_id).await?;
-    Ok(PlanInput {
+    let reserves: Vec<&str> = accounts.iter().filter(|a| a.role == Role::Reserve && !a.locked).map(|a| a.id.as_str()).collect();
+    let known = Known {
+        move_txns: answers::move_txns(conn, user_id).await?,
+        card_dues: cards.iter().filter_map(|c| Some((c.due_now, c.due_date?))).collect(),
+        reserve_commitments: commitments.iter().filter(|c| c.account_id.as_deref().is_some_and(|a| reserves.contains(&a))).cloned().collect(),
+        autoposts: answers::autoposted_debits(conn, user_id, ledger_from).await?,
+    };
+    let asked = questions::classify(&ledger, &known, today);
+    let stored = answers::load_answers(conn, user_id).await?;
+    let questions = questions_of(&ledger, &asked, &stored, &accounts);
+    let mut input = PlanInput {
         today,
         accounts,
         incomes,
@@ -169,8 +161,31 @@ pub async fn load_input(conn: &mut SqliteConnection, user_id: &str, today: Date,
         partner,
         dates,
         bill_set_asides,
-        questions: Vec::new(),
-    })
+        questions,
+    };
+    let answered: Vec<_> = stored.into_iter().map(|a| a.answer).filter(|a| Some(a.txn_id.as_str()) != unanswered).collect();
+    questions::apply_answers(&mut input, &answered);
+    Ok(input)
+}
+
+/// The reserve's questions: the withdrawals nothing explains, and every answered one, however old
+/// (an answer stands and its draws stay), as long as its account is still there.
+fn questions_of(ledger: &[LedgerRow], asked: &[String], stored: &[answers::Answered], accounts: &[AccountIn]) -> Vec<QuestionIn> {
+    let mut out: Vec<QuestionIn> = asked
+        .iter()
+        .filter_map(|id| ledger.iter().find(|r| &r.txn_id == id))
+        .map(|r| QuestionIn { txn_id: r.txn_id.clone(), account_id: r.account_id.clone(), merchant: r.text().map(str::to_string), on: r.on, amount: r.amount, answered: 0 })
+        .collect();
+    let known = |id: &str| accounts.iter().any(|a| a.id == id);
+    for a in stored {
+        if out.iter().any(|q| q.txn_id == a.answer.txn_id) {
+            continue;
+        }
+        if let Some(account_id) = a.account_id.as_deref().filter(|id| known(id)) {
+            out.push(QuestionIn { txn_id: a.answer.txn_id.clone(), account_id: account_id.into(), merchant: a.merchant.clone(), on: a.answer.on, amount: a.amount, answered: 0 });
+        }
+    }
+    out
 }
 
 /// A settled plan with its transaction still open, so a route can read more from the same

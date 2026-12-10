@@ -55,6 +55,13 @@ pub fn unprocessable(msg: impl Into<String>) -> AppError {
     AppError(StatusCode::UNPROCESSABLE_ENTITY, msg.into())
 }
 
+/// A 422 about one input of a form: the body names it in `field`, so the form can show the message
+/// beside it.
+pub fn invalid_field(field: &str, msg: impl Into<String>) -> Response {
+    let status = StatusCode::UNPROCESSABLE_ENTITY;
+    (status, Json(serde_json::json!({ "code": error_code(status), "message": msg.into(), "field": field }))).into_response()
+}
+
 pub fn not_found(msg: impl Into<String>) -> AppError {
     AppError(StatusCode::NOT_FOUND, msg.into())
 }

@@ -175,14 +175,18 @@ pub fn sinking_funds(input: &PlanInput, budget: &Budget) -> Vec<SinkingFund> {
             let in_reserve = c.account_id.as_deref().is_some_and(|id| reserve_ids.contains(&id));
             let this_month = i64::from(moved_this_month && in_reserve && today_mi >= from);
             let months_saved = (i64::from(today_mi - from).max(0) + this_month).min(period);
-            let ahead = input
-                .bill_set_asides
-                .iter()
-                .filter(|s| s.commitment_id == c.id && s.due == due)
-                .map(|s| s.amount)
-                .fold(0i64, i64::saturating_add);
+            // Money put toward this due date, and (negative) what answered withdrawals drew on it.
+            let toward = |drawn: bool| {
+                input
+                    .bill_set_asides
+                    .iter()
+                    .filter(|s| s.commitment_id == c.id && s.due == due && (s.amount < 0) == drawn)
+                    .map(|s| s.amount)
+                    .fold(0i64, i64::saturating_add)
+            };
             let calendar = (i128::from(c.amount) * i128::from(months_saved) / i128::from(period)) as i64;
-            let saved = calendar.saturating_add(ahead).min(c.amount);
+            // Draws come off what it holds, after the cap, so a draw lowers it by exactly its amount.
+            let saved = calendar.saturating_add(toward(false)).min(c.amount).saturating_add(toward(true)).max(0);
             Some(SinkingFund {
                 label: c.label.clone(),
                 amount_paise: c.amount,
