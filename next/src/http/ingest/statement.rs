@@ -17,7 +17,7 @@ use crate::{
     db::{
         ingest as store,
         ledger::{self, BalanceSource},
-        money::transfers,
+        money::{checks, transfers},
     },
     http::error::{AppError, bad_request, not_found},
     rules::{
@@ -175,6 +175,9 @@ struct Importer<'a> {
     seen: BTreeMap<String, u32>,
     /// Rows this import has already confirmed or added: a second identical row must not claim them.
     claimed: HashSet<String>,
+    /// The rows this import added (day, signed amount): their money is in the closing balance but
+    /// moved no balance in joy, so the bank check adds them to what joy expected (S2-R24).
+    added_rows: Vec<(time::Date, i64)>,
     res: StatementResult,
 }
 
@@ -296,11 +299,16 @@ impl Importer<'_> {
             rrn: p.rrn.as_deref(),
         };
         store::statement::insert(conn, self.user_id, &new).await?;
+        let signed = if p.credit { row.amount_paise } else { -row.amount_paise };
+        self.added_rows.push((row.date, signed));
         self.claimed.insert(txn_id);
         self.res.added += 1;
         Ok(())
     }
 }
+
+/// (chain_ok, opening, closing), from `balance_chain`.
+type Chain = (bool, Option<i64>, Option<i64>);
 
 /// The statement's own balance, from its newest line, becomes the account balance unless a newer one is known.
 async fn apply_closing_balance(
@@ -308,8 +316,8 @@ async fn apply_closing_balance(
     user_id: &str,
     account_id: &str,
     parsed: &parser::Parsed,
-    // (chain_ok, opening, closing), from `balance_chain`.
-    chain: (bool, Option<i64>, Option<i64>),
+    // (chain_ok, opening, closing) from `balance_chain`, and the rows this import added.
+    (chain, added_rows): (Chain, &[(time::Date, i64)]),
     received: Received,
     res: &mut StatementResult,
 ) -> Result<(), AppError> {
@@ -337,7 +345,14 @@ async fn apply_closing_balance(
     // The end of the last day, but never later than now: a statement ending today must not hold
     // the balance against the rest of today's texts.
     let as_of = to_rfc3339(end_of_local_day(r.date, utc_offset_minutes).min(received.at));
+    let expected = statement_expectation(conn, account_id, &as_of, added_rows, utc_offset_minutes).await?;
     if let Some((account_name, balance_paise)) = ledger::set_balance(&mut *conn, account_id, bal, &as_of, BalanceSource::Statement).await? {
+        // S2-R24: the closing figure is checked against what joy expected; agreeing clears an
+        // open check, a difference is recorded.
+        if let Some(expected_paise) = expected {
+            let check = checks::NewCheck { account_id, txn_id: None, at: &as_of, expected_paise, bank_paise: bal };
+            checks::record(&mut *conn, &check, received.at).await?;
+        }
         // The closing balance, plus any move dated after the statement's end.
         res.balance_updated = Some(BalanceUpdated { account_name, balance_paise });
     } else if let Some((name, kept, set_on)) = store::statement::known_balance(conn, user_id, account_id, utc_offset_minutes).await?
@@ -349,12 +364,27 @@ async fn apply_closing_balance(
     Ok(())
 }
 
+/// What joy expected the account to hold at `as_of` (S2-R24): its real figure plus the moves since,
+/// plus the net of the rows this import added dated after that figure (they moved no balance).
+/// `None` when there is no earlier real figure, or when an added row falls on the figure's own
+/// local day (whether it came before or after the figure is unknown, so no exact expectation).
+async fn statement_expectation(conn: &mut SqliteConnection, account_id: &str, as_of: &str, added: &[(time::Date, i64)], offset_minutes: i64) -> Result<Option<i64>, AppError> {
+    let Some(before) = ledger::expected_at(&mut *conn, account_id, as_of).await? else { return Ok(None) };
+    let prev: Option<String> = sqlx::query_scalar("SELECT balance_as_of FROM accounts WHERE account_id = ?").bind(account_id).fetch_one(&mut *conn).await?;
+    let Some(prev_day) = prev.as_deref().and_then(|p| crate::db::money::cards::local_day_of(p, offset_minutes)) else { return Ok(None) };
+    if added.iter().any(|(d, _)| *d == prev_day) {
+        return Ok(None);
+    }
+    Ok(Some(added.iter().filter(|(d, _)| *d > prev_day).fold(before, |sum, (_, s)| sum.saturating_add(*s))))
+}
+
 /// Stores a parsed statement for `user_id`, in one transaction. Nothing is stored twice: a row
 /// already imported is a duplicate; a row a bank alert recorded is confirmed (kept, with the
 /// statement's reference and narration) rather than doubled; every other row is added.
 pub async fn import_statement(db: &SqlitePool, user_id: &str, input: StatementInput, received: Received) -> Result<StatementResult, AppError> {
     let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
     let res = import_in(&mut tx, user_id, input, received).await?;
+    crate::db::money::settle::lower_undated_for(&mut tx, user_id, received.today(), received.utc_offset_minutes).await?;
     tx.commit().await?;
     Ok(res)
 }
@@ -377,6 +407,7 @@ async fn import_in(tx: &mut SqliteConnection, user_id: &str, input: StatementInp
         owner: &owner,
         seen: BTreeMap::new(),
         claimed: HashSet::new(),
+        added_rows: Vec::new(),
         res: StatementResult {
             total: parsed.rows.len(),
             added: 0,
@@ -403,6 +434,7 @@ async fn import_in(tx: &mut SqliteConnection, user_id: &str, input: StatementInp
     for row in &parsed.rows {
         import.row(&mut *tx, row).await?;
     }
+    let added_rows = std::mem::take(&mut import.added_rows);
     let mut res = import.res;
     // Card payments passing through CRED among its rows (S2-R4).
     if let (Some(first), Some(last)) = (res.first_date.as_deref().and_then(parse_ymd_prefix), res.last_date.as_deref().and_then(parse_ymd_prefix)) {
@@ -416,7 +448,7 @@ async fn import_in(tx: &mut SqliteConnection, user_id: &str, input: StatementInp
         transfers::observe_range(&mut *tx, &mut ctx, user_id, account_id, first, last, received.at).await?;
     }
     if let Some(account_id) = &target.account_id {
-        apply_closing_balance(&mut *tx, user_id, account_id, &parsed, (chain_ok, opening_paise, closing_paise), received, &mut res).await?;
+        apply_closing_balance(&mut *tx, user_id, account_id, &parsed, ((chain_ok, opening_paise, closing_paise), &added_rows), received, &mut res).await?;
     }
     if let (Some(first), Some(last)) = (&res.first_date, &res.last_date) {
         res.not_on_statement =
@@ -487,6 +519,9 @@ pub async fn import_and_catch_up(db: &SqlitePool, user_id: &str, input: Statemen
     let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
     let mut result = import_in(&mut tx, user_id, input, received).await?;
     result.older_recategorized = recategorize_in(&mut tx, user_id).await?;
+    // S2-R25: a closing balance or matched transfers that closed a reserve gap lower what
+    // before-answers saw, in this transaction.
+    crate::db::money::settle::lower_undated_for(&mut tx, user_id, received.today(), received.utc_offset_minutes).await?;
     if let Some(l) = layout {
         store::statement::save_layout(&mut tx, user_id, &l.signature, &l.mapping_json, &l.label).await?;
     }

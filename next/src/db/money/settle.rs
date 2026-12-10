@@ -82,6 +82,18 @@ async fn lower_undated(conn: &mut SqliteConnection, user_id: &str, input: &PlanI
     Ok(Some(true))
 }
 
+/// S2-R25: [`lower_undated`] for a write that can close a reserve gap (a bank text, a statement,
+/// a tap), run in that write's own transaction so a loss written right after is asked even with
+/// no look at the plan between. Cheap when the user has no before-answers. Whether it lowered any.
+pub async fn lower_undated_for(conn: &mut SqliteConnection, user_id: &str, today: Date, offset_minutes: i64) -> Result<bool, AppError> {
+    let any: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM reserve_before_answers WHERE user_id = ? AND undated_paise > 0)").bind(user_id).fetch_one(&mut *conn).await?;
+    if !any {
+        return Ok(false);
+    }
+    let input = load_input(conn, user_id, today, offset_minutes).await?;
+    Ok(lower_undated(conn, user_id, &input, Mode::Write).await?.unwrap_or(false))
+}
+
 /// Settles `user_id` as of `today`, writing what is due. Returns whether anything was written.
 pub async fn settle(conn: &mut SqliteConnection, user_id: &str, today: Date, now: OffsetDateTime, offset_minutes: i64) -> Result<bool, AppError> {
     Ok(settled(conn, user_id, today, now, offset_minutes, Mode::Write).await?.is_some_and(|s| s.wrote))

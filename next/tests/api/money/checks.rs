@@ -169,21 +169,36 @@ async fn a_text_an_auto_posting_already_moved_checks_without_its_money_twice() {
     assert!(account(&summary(&later, &s).await, &format!("{p}hdfc"))["bank_check"].is_null());
 }
 
-/// S2-R21: a newer real figure from a statement supersedes an open check, whether it agrees with
-/// what joy expected or not.
+/// S2-R21/S2-R24: a newer statement figure is checked like a text's. joy expected its last real
+/// figure plus the moves since, plus the rows this import added after that figure (they moved no
+/// balance). Agreeing clears the open check; a difference replaces it.
 #[tokio::test]
-async fn a_newer_statement_figure_clears_an_open_check() {
-    for closing in ["19,800.00", "19,000.00"] {
+async fn a_newer_statement_figure_is_checked() {
+    let zepto = "10/12/26,UPI-ZEPTO-ZEPTO@YBL-YESB0000001-612345678930-X,10/12/26,100.00,,612345678930";
+    let swiggy = "11/12/26,UPI-SWIGGY-SWIGGY@YBL-YESB0000001-612345678931-X,11/12/26,500.00,,612345678931";
+    // (rows besides the matched text, closing, the check shown after)
+    let cases: [(&[&str], &str, Option<i64>); 4] = [
+        (&[], "19800.00", None),
+        (&[], "19000.00", Some(-80_000)),
+        (&[swiggy], "19300.00", None),
+        (&[swiggy], "19000.00", Some(-30_000)),
+    ];
+    for (more, closing, shown) in cases {
         let t = app_at(None, NOW).await;
         let s = person(&t).await;
         let p = seed(&t, &s).await;
         paste(&t, &s, &kotak_debit("100", "10:00", "ZEPTO", 430512340030, Some("19,800.00"))).await;
         assert_eq!(account(&summary(&t, &s).await, &format!("{p}kotak"))["bank_check"]["diff_paise"], -10_000);
-        let csv = format!("{HEADER}10/12/26,UPI-ZEPTO-ZEPTO@YBL-YESB0000001-612345678930-X,10/12/26,100.00,,612345678930,{}\r\n", closing.replace(',', ""));
-        let r = post_as(&t, &s, "/api/ingest/statement", json!({ "csv": csv, "account_id": format!("{p}kotak") })).await;
+        let mut lines = vec![format!("{zepto},{}", if more.is_empty() { closing } else { "19800.00" })];
+        lines.extend(more.iter().map(|l| format!("{l},{closing}")));
+        let csv = format!("{HEADER}{}\r\n", lines.join("\r\n"));
+        let later = app_at(Some(t.db.clone()), datetime!(2026-12-12 05:30:00 UTC)).await;
+        let r = post_as(&later, &s, "/api/ingest/statement", json!({ "csv": csv, "account_id": format!("{p}kotak") })).await;
         assert_eq!(r.status, StatusCode::OK, "{}", r.text);
         assert!(r.json["balance_updated"].is_object(), "the statement's figure is the newer one: {}", r.text);
-        assert!(account(&summary(&t, &s).await, &format!("{p}kotak"))["bank_check"].is_null(), "closing {closing}");
+        let plan = summary(&later, &s).await;
+        let check = &account(&plan, &format!("{p}kotak"))["bank_check"];
+        assert_eq!(check["diff_paise"].as_i64(), shown, "rows {more:?}, closing {closing}: {check}");
     }
 }
 

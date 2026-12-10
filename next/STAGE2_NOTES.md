@@ -49,9 +49,13 @@
   that agrees clears it. A text at or before the real figure's instant, or on an account with no
   real figure, checks nothing. A text an auto-posting already moved is checked without its own
   amount (the posting is in what joy expected). S2-R21: any newer real figure supersedes an open
-  check (`checks::latest` ignores checks older than `balance_as_of`): a statement's closing balance
-  or a typed one clears it whether it agrees or not, and makes no check itself (a statement's new
-  rows move no balance, so joy has no exact expectation to compare it with).
+  check (`checks::latest` ignores checks older than `balance_as_of`). S2-R24: a statement's closing
+  figure is checked too, with expected = `expected_at(as_of)` + the net of the rows this import
+  added dated after the previous real figure (they moved no balance); agreeing clears the open
+  check, a difference is recorded. No check when an added row falls on the previous figure's own
+  local day (before or after it is unknown). **Requirement for typed balances:** nothing writes a
+  typed balance yet; the writer, when it comes, must record (or replace) a check the same way and
+  run the S2-R25 ratchet in its transaction, with tests.
 - **CRED pass-through at ingest (S2-R4, Task 7).** After a text or a statement is stored,
   `db::ingest::file_cred_pairs` runs the engine's `questions::cred_pairs` over the rows around it:
   a "PAID VIA CRE(D)" credit paired one to one with an equal debit from the same owner within 3 days
@@ -83,8 +87,12 @@
   answer counts no more of that kind of money than it saw. Rows from before migration 0009 read 0.
   S2-R22: settling (in its write transaction) lowers the stored amount to the reserve's undated
   shortfall now whenever that is smaller (`replay::undated_ratchet`), never raises it, so once the
-  gap closes a later loss with no debit row is asked rather than taken by the old answer. A gap
-  that closes and reopens between two looks at the plan is not seen as closed.
+  gap closes a later loss with no debit row is asked rather than taken by the old answer. S2-R25:
+  the same ratchet (`settle::lower_undated_for`, a no-op without before-answers) runs inside every
+  write that can close a reserve gap: text ingest, statement import (both routes) and, through
+  `settle`, tap record and undo; so a close and a new loss with no look at the plan between still
+  ask. The ratchet also lowers when a withdrawal in the answer's window explains part of the
+  undated shortfall: it errs toward asking again, which is safe.
 - **EMI booking key (Task 7).** `card_emis` is booked once per card, principal, monthly amount and
   months (the old rule), not per month: a forward a month later books nothing, and two EMIs of the
   same principal stay two.

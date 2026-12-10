@@ -368,6 +368,37 @@ async fn a_closed_gap_lowers_what_a_before_answer_covers() {
     assert_eq!(stored().await, 0, "never raised");
 }
 
+/// S2-R25 (the re-review's probe): the gap closes and a new loss comes, both by bank texts, with
+/// no look at the plan between them. The text that closes the gap lowers what the answer saw in
+/// its own transaction, so the later loss is asked and Backup keeps its money.
+#[tokio::test]
+async fn a_gap_closed_by_a_text_lowers_the_answer_before_the_next_text() {
+    let t = app().await;
+    let s = person(&t).await;
+    let p = seed_gold(&t, &s).await;
+    exec(&t, &s, &p, "UPDATE transactions SET occurred_on = '2026-10-20' WHERE txn_id = '{p}gold'").await;
+    exec(&t, &s, &p, "UPDATE accounts SET last_4_digits = '2222' WHERE account_id = '{p}kotak'").await;
+    let before = format!("before:{p}kotak");
+    let r = post_as(&t, &s, "/api/money/questions/answer", invested(&before, 542_900), None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    let stored = || async { t.scalar(&format!("SELECT undated_paise FROM reserve_before_answers WHERE user_id = '{}'", s.user_id)).await };
+    let later = TestApp { app: joy_next::http::build_router_with(joy_next::state::AppState::for_tests(t.db.clone()).at(time::macros::datetime!(2026-12-10 08:30:00 UTC)), axum::Router::new()), db: t.db.clone() };
+    let bal: i64 = t.scalar(&format!("SELECT balance_paise FROM accounts WHERE account_id = '{p}kotak'")).await;
+    let up = (bal + 542_900) / 100;
+    let r = post_as(&later, &s, "/api/ingest/parse", json!({"text": format!("INR 5,429.00 credited to A/c no. XX2222 on 10-12-26 11:00:00 REFUND Cr from DEMO CORP. Avl Bal INR {up}.00 - Axis Bank")}), None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(stored().await, 0, "lowered with the text that closed the gap");
+    let down = up + 1 - 3000;
+    let r = post_as(&later, &s, "/api/ingest/parse", json!({"text": format!("INR 1.00 credited to A/c no. XX2222 on 10-12-26 12:00:00 REFUND Cr from DEMO CORP. Avl Bal INR {down}.00 - Axis Bank")}), None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    let plan = get_as(&later, &s, "/api/dashboard/summary").await.json;
+    let q = plan["questions"].as_array().unwrap().iter().find(|q| q["txn_id"] == before).cloned().expect("asked");
+    let open = q["amount_paise"].as_i64().unwrap() - q["answered_paise"].as_i64().unwrap();
+    assert!((299_900..=300_000).contains(&open), "{q}");
+    assert_eq!(saved(&plan).into_iter().find(|(id, _)| *id == format!("{p}bk")).unwrap().1, 634_500);
+    assert_eq!(stored().await, 0);
+}
+
 /// Minor 5 through the API: a need naming a goal and a bill is refused.
 #[tokio::test]
 async fn a_need_is_a_goal_or_a_bill() {

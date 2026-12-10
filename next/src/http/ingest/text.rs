@@ -183,6 +183,8 @@ pub async fn ingest_text(db: &SqlitePool, user_id: &str, text: &str, source: &st
     // IMMEDIATE: take the write lock up front, so a read-then-write never fails to upgrade.
     let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
     let out = ingest_in(&mut tx, user_id, text, source, received).await?;
+    // S2-R25: a text that closed a reserve gap lowers what before-answers saw, in this transaction.
+    crate::db::money::settle::lower_undated_for(&mut tx, user_id, received.today(), received.utc_offset_minutes).await?;
     tx.commit().await?;
     Ok(out)
 }
