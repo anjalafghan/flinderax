@@ -67,7 +67,8 @@ fn from_spending<'a>(input: &'a PlanInput, accts: &Accounts, period: &Period, se
         .flat_map(|c| {
             let paid = seen.paid.contains(&c.id);
             let spread = seen.spread_of(c);
-            commitment_dates(c, period.start, period.payday1).into_iter().map(move |d| (c, d, paid, spread))
+            // A due date answered as paid from the reserve is not to pay again (S2-R16).
+            commitment_dates(c, period.start, period.payday1).into_iter().filter(|d| input.still_due(c, *d) > 0).map(move |d| (c, d, paid, spread))
         })
         .collect()
 }

@@ -104,13 +104,17 @@ pub async fn list(State(state): State<AppState>, Extension((user_id, _)): User) 
     let out = plan
         .questions
         .iter()
-        .filter(|q| q.answered_paise < q.amount_paise || q.on >= since)
+        // Money from before is listed with its answers, so they can be seen and cleared (S2-R17).
+        .filter(|q| q.answered_paise < q.amount_paise || q.on >= since || before_account(&q.txn_id).is_some())
         .map(|q| {
             let account_name = input.accounts.iter().find(|a| a.id == q.account_id).map_or_else(String::new, |a| a.name.clone());
             let before = before_account(&q.txn_id).is_some();
+            let open = q.amount_paise.saturating_sub(q.answered_paise);
             QuestionView {
-                text: if before {
-                    format!("{} of {account_name} money went before {} without an answer", format_inr(q.amount_paise), short_date(since))
+                text: if before && open > 0 {
+                    format!("{} of {account_name} money went before {} without an answer", format_inr(open), short_date(since))
+                } else if before {
+                    format!("{} of {account_name} money that went before {} is answered", format_inr(q.answered_paise), short_date(since))
                 } else {
                     format!("{} left {account_name} on {}. What was it?", format_inr(q.amount_paise), short_date(q.on))
                 },
@@ -143,13 +147,19 @@ async fn replanned(state: &AppState, mut tx: sqlx::Transaction<'static, sqlx::Sq
 pub async fn answer(State(state): State<AppState>, Extension((user_id, _)): User, Json(body): Json<AnswerBody>) -> Result<Response, AppError> {
     let (mut tx, s) = begin(&state, &user_id).await?;
     let Some(q) = s.plan.questions.iter().find(|q| q.txn_id == body.txn_id) else { return Err(not_found("No such question")) };
+    // Money from before is answered for what is still open of it, and only while some is.
+    let open = QuestionOut { amount_paise: q.amount_paise.saturating_sub(q.answered_paise), answered_paise: 0, ..q.clone() };
+    let before = before_account(&q.txn_id);
+    if before.is_some() && open.amount_paise == 0 {
+        return Err(not_found("No such question"));
+    }
     // The draws are the plan's to work out (S2-R13): here only whether the parts can answer it.
-    if let Err(r) = validate(&s.input, &s.plan, q, &body.parts) {
+    if let Err(r) = validate(&s.input, &s.plan, if before.is_some() { &open } else { q }, &body.parts) {
         return Ok(invalid_field("parts", r.message()));
     }
     let now = to_rfc3339(state.now());
-    match before_account(&q.txn_id) {
-        Some(account_id) => answers::add_before_answer(&mut tx, &user_id, account_id, &body.parts, &now).await?,
+    match before {
+        Some(account_id) => answers::add_before_answer(&mut tx, &user_id, account_id, window_start(s.input.today), &body.parts, &now).await?,
         None => answers::write_answer(&mut tx, &user_id, &body.txn_id, &body.parts, &now).await?,
     }
     Ok(Json(replanned(&state, tx, &user_id).await?).into_response())

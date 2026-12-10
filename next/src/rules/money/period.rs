@@ -156,7 +156,7 @@ pub fn next_period_of(input: &PlanInput, period: &Period) -> (Option<NextIncome>
     let committed = input
         .commitments
         .iter()
-        .map(|c| (commitment_dates(c, p1, period.payday2).len() as i64).saturating_mul(c.amount))
+        .map(|c| commitment_dates(c, p1, period.payday2).into_iter().map(|d| input.still_due(c, d)).fold(0i64, i64::saturating_add))
         .fold(0i64, i64::saturating_add);
     (
         Some(NextIncome { label: label(p1), arrives: p1 }),

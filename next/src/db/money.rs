@@ -26,7 +26,8 @@ use crate::{
         money::{
             calendar::pay_period,
             input::{AccountIn, AllocationState, BillSetAside, CardIn, IncomeIn, PartnerIn, PlanInput, QuestionIn, Role},
-            questions::{self, Known, LedgerRow, CRED_DAYS, QUESTION_DAYS, TRANSFER_DAYS},
+            questions::{self, Known, LedgerRow, CRED_DAYS, TRANSFER_DAYS},
+            replay::window_start,
             Plan,
         },
     },
@@ -118,7 +119,11 @@ pub async fn load_input(conn: &mut SqliteConnection, user_id: &str, today: Date,
     let goals = goals::load_goals(conn, user_id, period.start).await?;
     // The ledger behind the period's bank rows and the reserve's questions (with room either side
     // for the pairs a question is checked against).
-    let ledger_from = period.start.min(today - Duration::days(QUESTION_DAYS + TRANSFER_DAYS.max(CRED_DAYS)));
+    // Answers about money from before the window explain only money gone before the window they
+    // were given in, so withdrawals since the oldest of those windows are read too (S2-R17).
+    let before_answers = answers::load_before_answers(conn, user_id).await?;
+    let asked_from = before_answers.iter().map(|b| b.window_start).fold(window_start(today), Date::min);
+    let ledger_from = period.start.min(asked_from - Duration::days(1 + TRANSFER_DAYS.max(CRED_DAYS)));
     let ledger = answers::load_ledger(conn, user_id, ledger_from, today).await?;
     let pass: HashSet<String> = questions::cred_pairs(&ledger).into_iter().flat_map(|(c, d)| [c, d]).collect();
     let bank_rows = ledger.iter().filter(|r| r.on >= period.start).map(|r| r.bank_row(pass.contains(&r.txn_id))).collect();
@@ -137,12 +142,11 @@ pub async fn load_input(conn: &mut SqliteConnection, user_id: &str, today: Date,
         reserve_commitments: commitments.iter().filter(|c| c.account_id.as_deref().is_some_and(|a| reserves.contains(&a))).cloned().collect(),
         autoposts: answers::autoposted_debits(conn, user_id, ledger_from).await?,
     };
-    let asked = questions::classify(&ledger, &known, today);
+    let asked = questions::classify(&ledger, &known, asked_from, today);
     // An answer whose withdrawal a move has since explained no longer counts (it would lower goal
     // money twice).
     let stored: Vec<answers::Answered> = answers::load_answers(conn, user_id).await?.into_iter().filter(|a| !known.move_txns.contains(&a.answer.txn_id)).collect();
     let questions = questions_of(&ledger, &asked, &stored, &accounts);
-    let before_answers = answers::load_before_answers(conn, user_id).await?;
     Ok(PlanInput {
         today,
         accounts,
@@ -170,7 +174,7 @@ fn questions_of(ledger: &[LedgerRow], asked: &[String], stored: &[answers::Answe
     let mut out: Vec<QuestionIn> = asked
         .iter()
         .filter_map(|id| ledger.iter().find(|r| &r.txn_id == id))
-        .map(|r| QuestionIn { txn_id: r.txn_id.clone(), account_id: r.account_id.clone(), merchant: r.text().map(str::to_string), on: r.on, amount: r.amount, answered: 0 })
+        .map(|r| QuestionIn { txn_id: r.txn_id.clone(), account_id: r.account_id.clone(), merchant: r.text().map(str::to_string), on: r.on, amount: r.amount, answered: 0, uncovered: 0 })
         .collect();
     let known = |id: &str| accounts.iter().any(|a| a.id == id);
     for a in stored {
@@ -178,7 +182,7 @@ fn questions_of(ledger: &[LedgerRow], asked: &[String], stored: &[answers::Answe
             continue;
         }
         if let Some(account_id) = a.account_id.as_deref().filter(|id| known(id)) {
-            out.push(QuestionIn { txn_id: a.answer.txn_id.clone(), account_id: account_id.into(), merchant: a.merchant.clone(), on: a.on, amount: a.amount, answered: 0 });
+            out.push(QuestionIn { txn_id: a.answer.txn_id.clone(), account_id: account_id.into(), merchant: a.merchant.clone(), on: a.on, amount: a.amount, answered: 0, uncovered: 0 });
         }
     }
     out

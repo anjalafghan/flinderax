@@ -174,7 +174,7 @@ fn a_spending_account_gap_names_its_newest_debits() {
     assert_eq!(gap.causes.iter().map(|c| (c.txn_id.as_str(), c.took_paise)).collect::<Vec<_>>(), [("new", 1_000_000)]);
     assert_eq!(gap.text, "₹15,000 on 4 Oct took ₹10,000 of fixed payments");
     // A question that is answered took nothing: the debits still explain the gap.
-    i.questions.push(QuestionIn { txn_id: "q".into(), account_id: HDFC.into(), merchant: None, on: date!(2026 - 10 - 03), amount: 50_000, answered: 50_000 });
+    i.questions.push(QuestionIn { txn_id: "q".into(), account_id: HDFC.into(), merchant: None, on: date!(2026 - 10 - 03), amount: 50_000, answered: 50_000, uncovered: 0 });
     let p = plan(&i);
     assert_eq!(account(&p, HDFC).gap.as_ref().unwrap().text, "₹15,000 on 4 Oct took ₹10,000 of fixed payments");
 }
@@ -191,7 +191,7 @@ fn a_gap_names_every_kind_of_money_it_leaves_short() {
 #[test]
 fn questions_in_another_account_do_not_explain_the_reserve() {
     let mut i = gold();
-    i.questions.push(QuestionIn { txn_id: "h".into(), account_id: HDFC.into(), merchant: None, on: date!(2026 - 12 - 09), amount: 100, answered: 0 });
+    i.questions.push(QuestionIn { txn_id: "h".into(), account_id: HDFC.into(), merchant: None, on: date!(2026 - 12 - 09), amount: 100, answered: 0, uncovered: 0 });
     let p = plan(&i);
     assert_eq!(account(&p, KOTAK).gap.as_ref().unwrap().causes.len(), 1);
     assert_eq!(p.questions.len(), 3);

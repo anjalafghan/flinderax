@@ -318,7 +318,11 @@ took_goal_money_paise: number,
 /**
  * What its answer took out of goals and set-asides (worked out by `plan()`, S2-R13).
  */
-draws: Array<DrawOut>, };
+draws: Array<DrawOut>, 
+/**
+ * For a reserve's "money that went before" question: its answers so far.
+ */
+before_answers: Array<BeforeAnswerOut>, };
 
 export type DatesPot = { budget_paise: number, partner_paise: number, your_budget_paise: number, spent_paise: number, planned_paise: number, left_paise: number, };
 
@@ -434,7 +438,11 @@ took_goal_money_paise: number,
 /**
  * What its answer took out of goals and set-asides (worked out by `plan()`, S2-R13).
  */
-draws: Array<DrawOut>, };
+draws: Array<DrawOut>, 
+/**
+ * For a reserve's "money that went before" question: its answers so far.
+ */
+before_answers: Array<BeforeAnswerOut>, };
 
 export type Choices = { kinds: Array<AnswerKind>, 
 /**
@@ -477,3 +485,14 @@ export type DrawOut = { goal_id: string | null, commitment_id: string | null, du
  * The goal refills at this a month (0 for a set-aside).
  */
 refill_monthly_paise: number, };
+
+export type BeforeAnswerOut = { 
+/**
+ * It explains only money that left before this day.
+ */
+window_start: string, parts: Array<AnswerPart>, 
+/**
+ * What of it counts: never more than went before `window_start` and is not otherwise
+ * explained; 0 for one that no longer holds (its goal deleted), which then asks again.
+ */
+applied_paise: number, draws: Array<DrawOut>, };

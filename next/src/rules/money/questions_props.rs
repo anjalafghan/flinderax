@@ -1,4 +1,5 @@
-//! Property tests for the reserve's answers: no paise move, and the order of answers never matters.
+//! Property tests for the reserve's answers: no paise move, the order of answers never matters,
+//! and answers about money from before never count more than went before their window.
 
 use proptest::prelude::*;
 use time::macros::date;
@@ -135,5 +136,45 @@ proptest! {
             }
         }
         prop_assert_eq!(outcome(&plan(&live)), outcome(&plan(&fresh)));
+    }
+
+    /// S2-R17: answers about money from before, taken in their windows' order, never count more
+    /// than went before each one's window; what they count plus what is still asked is all of it.
+    #[test]
+    fn prop_before_answers_count_only_money_gone_before_their_window(
+        i in reserve(),
+        aged in prop::array::uniform3(prop::option::of(0i64..40)),
+        answers in prop::collection::vec((0usize..4, 1i64..2_000_000, 0usize..3), 1..4),
+    ) {
+        let mut i = i;
+        // Some withdrawals went before the window (from 1 Oct), unanswered.
+        for (q, back) in i.questions.iter_mut().zip(aged) {
+            if let Some(d) = back {
+                q.on = date!(2026 - 10 - 26) - time::Duration::days(d);
+            }
+        }
+        let windows = [date!(2026 - 09 - 01), date!(2026 - 10 - 10), date!(2026 - 10 - 20), date!(2026 - 10 - 27)];
+        for &(w, amount, kind) in &answers {
+            let part = match kind {
+                0 => AnswerPart { goal_id: Some("backup".into()), ..part(AnswerKind::Need, amount) },
+                1 => part(AnswerKind::WantFromSavings, amount),
+                _ => part(AnswerKind::Invested, amount),
+            };
+            i.before_answers.push(BeforeAnswerIn { account_id: KOTAK.into(), window_start: windows[w], parts: vec![part] });
+        }
+        let p = plan(&i);
+        let q = question(&p, &replay::before_id(KOTAK));
+        let mut sorted: Vec<&BeforeAnswerIn> = i.before_answers.iter().collect();
+        sorted.sort_by_key(|b| b.window_start);
+        let mut so_far = 0;
+        for (b, out) in sorted.iter().zip(&q.before_answers) {
+            prop_assert_eq!(b.window_start, out.window_start);
+            so_far += out.applied_paise;
+            prop_assert!(out.applied_paise <= b.parts[0].amount_paise);
+            prop_assert!(so_far <= replay::shortfall_before(&i, KOTAK, b.window_start), "{} by {}", so_far, b.window_start);
+        }
+        prop_assert_eq!(q.answered_paise, so_far);
+        prop_assert_eq!(q.amount_paise, replay::shortfall_before(&i, KOTAK, replay::window_start(i.today)));
+        prop_assert!(p.budget.goals.iter().all(|g| g.saved_paise >= 0));
     }
 }

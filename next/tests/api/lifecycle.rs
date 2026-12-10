@@ -58,7 +58,7 @@ async fn seed_ledger(t: &TestApp, id: &str) {
         format!("INSERT INTO user_settings (user_id, holder_names) VALUES ('{id}', 'A KUMAR')"),
         format!("INSERT INTO reminder_feeds (user_id, token, created_at) VALUES ('{id}', 'feed-secret-{id}', '{AT}')"),
         format!("INSERT INTO reserve_answers (answer_id, user_id, txn_id, kind, amount_paise, goal_id, position, created_at) VALUES ('ra-{id}', '{id}', 't-{id}', 'want', 25000, 'g-{id}', 0, '{AT}')"),
-        format!("INSERT INTO reserve_before_answers (answer_id, user_id, account_id, batch_id, kind, amount_paise, position, created_at) VALUES ('rb-{id}', '{id}', 'acc-{id}', 'b-{id}', 'invested', 100, 0, '{AT}')"),
+        format!("INSERT INTO reserve_before_answers (answer_id, user_id, account_id, batch_id, window_start, kind, amount_paise, position, created_at) VALUES ('rb-{id}', '{id}', 'acc-{id}', 'b-{id}', '2026-10-27', 'invested', 100, 0, '{AT}')"),
     ] {
         t.exec(&sql).await;
     }

@@ -165,7 +165,7 @@ pub fn gold() -> PlanInput {
         merchant: Some(merchant.into()),
         on,
         amount,
-        answered: 0,
+        answered: 0, uncovered: 0,
     };
     PlanInput {
         today,

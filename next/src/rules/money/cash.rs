@@ -23,9 +23,8 @@ impl Outflows {
     pub fn of(input: &PlanInput, accts: &Accounts, period: &Period, seen: &SpendSeen) -> Self {
         let mut out = Outflows { from_spending: 0, from_reserve: 0, wants_in_period: 0 };
         for c in &input.commitments {
-            // A due date a reserve withdrawal was answered as paying is not held again (S2-R14).
-            let paid = |d: &Date| input.answered_bills.iter().any(|b| b.commitment_id == c.id && b.due == Some(*d));
-            let times = |from: Date| (commitment_dates(c, from, period.payday1).iter().filter(|d| !paid(d)).count() as i64).saturating_mul(c.amount);
+            // What answered reserve withdrawals paid toward a due date is not held again (S2-R14/R16).
+            let times = |from: Date| commitment_dates(c, from, period.payday1).into_iter().map(|d| input.still_due(c, d)).fold(0i64, i64::saturating_add);
             // A spread payment is paid in bits all period: what has not paid it yet is still to go,
             // whatever its day.
             let due = match seen.spread_of(c) {

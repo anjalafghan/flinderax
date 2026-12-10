@@ -16,7 +16,7 @@
 use std::collections::{HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
-use time::{Date, Duration};
+use time::Date;
 
 use super::earmarks::{AccountEarmarks, EarmarkKind, QuestionOut};
 use super::goals::GoalPlan;
@@ -129,8 +129,7 @@ fn pair_up(wanted: &[usize], rows: &[LedgerRow], days: i64, fits: impl Fn(&Ledge
 }
 
 /// The reserve debits of the last [`QUESTION_DAYS`] that nothing explains, oldest first.
-pub fn classify(rows: &[LedgerRow], known: &Known, today: Date) -> Vec<String> {
-    let from = today - Duration::days(QUESTION_DAYS - 1);
+pub fn classify(rows: &[LedgerRow], known: &Known, from: Date, today: Date) -> Vec<String> {
     let cred: HashSet<String> = cred_pairs(rows).into_iter().flat_map(|(c, d)| [c, d]).collect();
     let mut asked: Vec<usize> = (0..rows.len())
         .filter(|&i| {
@@ -239,6 +238,19 @@ pub struct DrawOut {
     pub refill_monthly_paise: i64,
 }
 
+/// One answer about a reserve's money that went before the window, and what of it counts (S2-R17).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
+pub struct BeforeAnswerOut {
+    /// It explains only money that left before this day.
+    #[ts(type = "string")]
+    pub window_start: Date,
+    pub parts: Vec<AnswerPart>,
+    /// What of it counts: never more than went before `window_start` and is not otherwise
+    /// explained; 0 for one that no longer holds (its goal deleted), which then asks again.
+    pub applied_paise: i64,
+    pub draws: Vec<DrawOut>,
+}
+
 /// Why an answer can't be taken.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AnswerRefusal {
@@ -270,8 +282,9 @@ impl AnswerRefusal {
     }
 }
 
-/// The draws an answer makes on `reserve`'s earmarks. `set_asides` is what each bill's set-aside
-/// holds there per due date ([`held_set_asides`]); `goals` is the plan's goals in priority order.
+/// The draws an answer makes on `reserve`'s earmarks. `set_asides` is what the reserve holds for
+/// the bills it names, per due date (a set-aside, or a fixed payment before payday); `goals` is the
+/// plan's goals in priority order.
 pub fn allocate(debit: &QuestionOut, parts: &[AnswerPart], reserve: &AccountEarmarks, goals: &[GoalPlan], set_asides: &[BillSetAside]) -> Result<Vec<DrawOut>, AnswerRefusal> {
     check(debit, parts, goals)?;
     let goal = |id: &str| goals.iter().find(|g| g.id == id);
@@ -282,15 +295,10 @@ pub fn allocate(debit: &QuestionOut, parts: &[AnswerPart], reserve: &AccountEarm
             *held.entry(id).or_default() += m.paise.max(0);
         }
     }
+    // What the reserve holds for each bill's due date (a set-aside, or a fixed payment before
+    // payday), soonest first.
     let mut sa: Vec<(&str, Date, i64)> = set_asides.iter().filter(|s| s.amount > 0).map(|s| (s.commitment_id.as_str(), s.due, s.amount)).collect();
     sa.sort_by_key(|s| s.1);
-    // Never more than the reserve's earmark for the bill.
-    let mut room: HashMap<&str, i64> = HashMap::new();
-    for m in reserve.earmarks.iter().filter(|m| m.kind == EarmarkKind::BillSetAside) {
-        if let Some(id) = m.ref_id.as_deref() {
-            *room.entry(id).or_default() += m.paise.max(0);
-        }
-    }
 
     let mut draws: Vec<DrawOut> = Vec::new();
     let mut lefts: Vec<i64> = Vec::with_capacity(parts.len());
@@ -302,11 +310,9 @@ pub fn allocate(debit: &QuestionOut, parts: &[AnswerPart], reserve: &AccountEarm
             left -= take_goal(&mut draws, &mut held, g, left);
         } else if let Some(cid) = p.commitment_id.as_deref().filter(|_| p.kind == AnswerKind::Need) {
             for s in sa.iter_mut().filter(|s| s.0 == cid) {
-                let r = room.entry(cid).or_default();
-                let take = left.min(s.2).min(*r);
+                let take = left.min(s.2);
                 if take > 0 {
                     s.2 -= take;
-                    *r -= take;
                     left -= take;
                     push(&mut draws, DrawOut { goal_id: None, commitment_id: Some(cid.to_string()), due_on: Some(s.1), amount_paise: take, refill_monthly_paise: 0 });
                 }
@@ -388,6 +394,9 @@ pub fn held_set_asides(input: &PlanInput, plan: &super::Plan, account_id: &str) 
             }
         }
         later.sort_by_key(|s| s.due);
+        for s in &mut later {
+            s.amount = s.amount.saturating_sub(input.paid_toward(&s.commitment_id, s.due));
+        }
         out.extend(later.into_iter().filter(|s| s.amount > 0));
     }
     out

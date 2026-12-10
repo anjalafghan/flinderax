@@ -153,42 +153,43 @@ pub async fn write_answer(conn: &mut SqliteConnection, user_id: &str, txn_id: &s
     Ok(())
 }
 
-/// account, batch, kind, amount, goal, commitment.
-type BeforeRow = (String, String, String, i64, Option<String>, Option<String>);
+/// account, batch, window start, kind, amount, goal, commitment.
+type BeforeRow = (String, String, String, String, i64, Option<String>, Option<String>);
 
 /// The answers about money that went before the window, one per batch, oldest first.
 pub async fn load_before_answers(conn: &mut SqliteConnection, user_id: &str) -> sqlx::Result<Vec<BeforeAnswerIn>> {
     let rows: Vec<BeforeRow> = sqlx::query_as(
-        "SELECT account_id, batch_id, kind, amount_paise, goal_id, commitment_id FROM reserve_before_answers
+        "SELECT account_id, batch_id, window_start, kind, amount_paise, goal_id, commitment_id FROM reserve_before_answers
           WHERE user_id = ? ORDER BY created_at, batch_id, position",
     )
     .bind(user_id)
     .fetch_all(conn)
     .await?;
     let mut out: Vec<(String, BeforeAnswerIn)> = Vec::new();
-    for (account_id, batch, kind, amount, goal_id, commitment_id) in rows {
-        let Some(p) = part(&kind, amount, goal_id, commitment_id) else { continue };
+    for (account_id, batch, window_start, kind, amount, goal_id, commitment_id) in rows {
+        let (Some(p), Some(window_start)) = (part(&kind, amount, goal_id, commitment_id), parse_ymd_prefix(&window_start)) else { continue };
         if out.last().is_none_or(|(b, _)| *b != batch) {
-            out.push((batch, BeforeAnswerIn { account_id, parts: Vec::new() }));
+            out.push((batch, BeforeAnswerIn { account_id, window_start, parts: Vec::new() }));
         }
         out.last_mut().expect("just pushed").1.parts.push(p);
     }
     Ok(out.into_iter().map(|(_, a)| a).collect())
 }
 
-/// Adds an answer about money that went before the window in `account_id`.
-pub async fn add_before_answer(conn: &mut SqliteConnection, user_id: &str, account_id: &str, parts: &[AnswerPart], now: &str) -> sqlx::Result<()> {
+/// Adds an answer about money that went before the window starting `window_start` in `account_id`.
+pub async fn add_before_answer(conn: &mut SqliteConnection, user_id: &str, account_id: &str, window_start: Date, parts: &[AnswerPart], now: &str) -> sqlx::Result<()> {
     let batch = nanoid::nanoid!();
     for (position, p) in parts.iter().enumerate() {
         let (goal_id, commitment_id) = names(p);
         sqlx::query(
-            "INSERT INTO reserve_before_answers (answer_id, user_id, account_id, batch_id, kind, amount_paise, goal_id, commitment_id, position, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO reserve_before_answers (answer_id, user_id, account_id, batch_id, window_start, kind, amount_paise, goal_id, commitment_id, position, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(nanoid::nanoid!())
         .bind(user_id)
         .bind(account_id)
         .bind(&batch)
+        .bind(window_start.to_string())
         .bind(p.kind.as_str())
         .bind(p.amount_paise)
         .bind(goal_id)

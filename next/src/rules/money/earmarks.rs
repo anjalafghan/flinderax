@@ -22,7 +22,7 @@ use super::goals::GoalPlan;
 use super::how::{format_inr, Figure, How, Term};
 use super::input::{AccountIn, Accounts, GoalBucket, PlanInput, Role};
 use super::period::Period;
-use super::questions::DrawOut;
+use super::questions::{BeforeAnswerOut, DrawOut};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ts_rs::TS)]
 #[serde(rename_all = "snake_case")]
@@ -110,6 +110,8 @@ pub struct QuestionOut {
     pub took_goal_money_paise: i64,
     /// What its answer took out of goals and set-asides (worked out by `plan()`, S2-R13).
     pub draws: Vec<DrawOut>,
+    /// For a reserve's "money that went before" question: its answers so far.
+    pub before_answers: Vec<BeforeAnswerOut>,
 }
 
 /// What the earmarks are worked out from.
@@ -302,7 +304,8 @@ fn set_asides(f: &EarmarksIn, a: &AccountIn) -> Vec<Item> {
         .filter(|fund| fund.account_id.as_deref() == Some(a.id.as_str()))
         .filter_map(|fund| {
             let calendar = if fund.due >= f.period.payday1 { fund.saved_paise } else { 0 };
-            // Later due dates: what was put toward each, net of the draws on it, never below zero.
+            // Later due dates: what was put toward each, net of the draws on it and of what answers
+            // paid toward it (S2-R16), never below zero.
             let mut dues: Vec<Date> = f.input.bill_set_asides.iter().filter(|s| s.commitment_id == fund.commitment_id && s.due > fund.due).map(|s| s.due).collect();
             dues.sort();
             dues.dedup();
@@ -315,6 +318,7 @@ fn set_asides(f: &EarmarksIn, a: &AccountIn) -> Vec<Item> {
                         .filter(|s| s.commitment_id == fund.commitment_id && s.due == due)
                         .map(|s| s.amount)
                         .fold(0i64, i64::saturating_add)
+                        .saturating_sub(f.input.paid_toward(&fund.commitment_id, due))
                         .max(0)
                 })
                 .fold(0i64, i64::saturating_add);
@@ -372,7 +376,18 @@ fn gap_of(f: &EarmarksIn, a: &AccountIn, marks: &[Earmark], free: i64) -> (Optio
             free_before_paise: before,
             took_goal_money_paise: took,
             draws: Vec::new(),
+            before_answers: Vec::new(),
         });
+    }
+    // What answered withdrawals' answers could not cover takes what is still short after the
+    // unanswered ones, oldest first: that much of the gap stays theirs (S2-R17).
+    let mut unclaimed = free.saturating_neg().max(0).saturating_sub(questions.iter().map(|q| q.took_goal_money_paise).fold(0i64, i64::saturating_add)).max(0);
+    for (q, out) in asked.iter().zip(questions.iter_mut()) {
+        if open(q) == 0 && q.uncovered > 0 {
+            let took = q.uncovered.min(unclaimed);
+            out.took_goal_money_paise = took;
+            unclaimed -= took;
+        }
     }
     if free >= 0 {
         return (None, questions);

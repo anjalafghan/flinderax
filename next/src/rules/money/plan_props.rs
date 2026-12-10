@@ -116,6 +116,7 @@ prop_compose! {
                 on: date!(2026 - 10 - 05) - Duration::days(back),
                 amount,
                 answered: amount * i64::from(answered) / 100,
+                uncovered: 0,
             });
         }
         i

@@ -298,9 +298,12 @@ pub struct AnswerIn {
 }
 
 /// One answer to a reserve's "money that went before" question (S2-R12): how much of it, and what.
+/// It explains only money that left before `window_start`, the start of the questions' window when
+/// it was given (S2-R17).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BeforeAnswerIn {
     pub account_id: String,
+    pub window_start: Date,
     pub parts: Vec<AnswerPart>,
 }
 
@@ -314,6 +317,9 @@ pub struct QuestionIn {
     pub on: Date,
     pub amount: i64,
     pub answered: i64,
+    /// What of its answer nothing could cover (set by `plan()`; 0 from the loader): it stays a gap
+    /// labelled with this withdrawal (S2-R17).
+    pub uncovered: i64,
 }
 
 /// Money put toward the bill `commitment_id` falls due on `due`, beyond what its calendar saved
@@ -374,6 +380,18 @@ pub struct PlanInput {
 }
 
 impl PlanInput {
+    /// What answered reserve withdrawals paid toward bill `commitment_id`'s due date `due`.
+    pub fn paid_toward(&self, commitment_id: &str, due: Date) -> i64 {
+        self.answered_bills.iter().filter(|b| b.commitment_id == commitment_id && b.due == Some(due)).map(|b| b.amount.max(0)).fold(0i64, i64::saturating_add)
+    }
+
+    /// What `c` still needs on `due` (S2-R16): its amount less what answers paid toward that due
+    /// date. 0 once it is paid; a due date that is paid is held nowhere (set-aside, fixed payments,
+    /// upcoming, the next period's committed money).
+    pub fn still_due(&self, c: &CommitmentIn, due: Date) -> i64 {
+        c.amount.saturating_sub(self.paid_toward(&c.id, due)).max(0)
+    }
+
     /// What goes each month into accounts kept for Dates (a trips RD), in month `month`.
     pub fn dates_saving(&self, month: i32) -> i64 {
         self.commitments

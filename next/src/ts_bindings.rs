@@ -85,6 +85,7 @@ types!(
     crate::rules::money::questions::AnswerKind,
     crate::rules::money::questions::AnswerPart,
     crate::rules::money::questions::DrawOut,
+    crate::rules::money::questions::BeforeAnswerOut,
 );
 
 fn config() -> Config {

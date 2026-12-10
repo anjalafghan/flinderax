@@ -70,13 +70,14 @@ pub fn calendar(input: &PlanInput, from: Date, to: Date) -> Vec<Bill> {
                 date,
                 label: c.label.clone(),
                 amount_paise: c.amount,
+                // What answered reserve withdrawals already paid toward it (S2-R16).
+                covered_paise: input.paid_toward(&c.id, date).min(c.amount),
                 kind: match c.freq {
                     Freq::Monthly => BillKind::Monthly,
                     Freq::Yearly => BillKind::Yearly,
                     Freq::Every { .. } => BillKind::Periodic,
                 },
                 account_id: c.account_id.clone(),
-                covered_paise: 0,
                 commitment_id: Some(c.id.clone()),
             });
         }
@@ -117,8 +118,12 @@ pub fn upcoming(input: &PlanInput, payday2: Date) -> Vec<Upcoming> {
     let today = input.today;
     let mut out: Vec<Upcoming> = Vec::new();
     for c in &input.commitments {
+        // A due date answered as paid is not coming up; one partly paid shows what is left (S2-R16).
         for d in commitment_dates(c, today, payday2) {
-            out.push(Upcoming { date: d, label: c.label.clone(), amount_paise: c.amount, kind: "commitment" });
+            let left = input.still_due(c, d);
+            if left > 0 {
+                out.push(Upcoming { date: d, label: c.label.clone(), amount_paise: left, kind: "commitment" });
+            }
         }
     }
     for d in input.planned_dates.iter().filter(|d| d.date >= today && d.date < payday2 && d.amount > 0) {
@@ -158,11 +163,14 @@ pub fn sinking_funds(input: &PlanInput, budget: &Budget) -> Vec<SinkingFund> {
         .iter()
         .filter(|c| c.active && c.freq != Freq::Monthly)
         .filter_map(|c| {
+            // The next due date not yet paid by answered reserve withdrawals (S2-R16), so a cycle
+            // further than the soonest one is looked at.
             let horizon = {
-                let (y, m) = add_months(today.year(), today.month(), 13);
+                let (y, m) = add_months(today.year(), today.month(), 13 + i32::try_from(c.freq.period_months()).unwrap_or(12));
                 Date::from_calendar_date(y, m, 1).ok()?
             };
-            let due = commitment_dates(c, today, horizon).into_iter().next()?;
+            let due = commitment_dates(c, today, horizon).into_iter().find(|d| input.still_due(c, *d) > 0)?;
+            let paid = input.paid_toward(&c.id, due);
             // Put off: the saving still runs to the month it was first due.
             let saved_by = match (c.freq, c.waiting_from) {
                 (Freq::Every { first, .. }, Some(from)) if today_mi < first => from,
@@ -186,10 +194,12 @@ pub fn sinking_funds(input: &PlanInput, budget: &Budget) -> Vec<SinkingFund> {
             };
             let calendar = (i128::from(c.amount) * i128::from(months_saved) / i128::from(period)) as i64;
             // Draws come off what it holds, after the cap, so a draw lowers it by exactly its amount.
-            let saved = calendar.saturating_add(toward(false)).min(c.amount).saturating_add(toward(true)).max(0);
+            // What answers already paid toward this due date lowers what it still needs (S2-R16):
+            // the saving keeps its pace and stops at what is left.
+            let saved = calendar.saturating_add(toward(false)).min(c.amount).saturating_add(toward(true)).saturating_sub(paid).max(0);
             Some(SinkingFund {
                 label: c.label.clone(),
-                amount_paise: c.amount,
+                amount_paise: c.amount.saturating_sub(paid),
                 due,
                 saved_paise: saved,
                 account_id: c.account_id.clone(),

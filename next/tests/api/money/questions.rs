@@ -319,12 +319,21 @@ async fn money_from_before_is_asked_once() {
     assert_eq!(kotak(&r.json, &p)["gap"]["paise"], 245_000, "only the 8 Dec one is left");
     let backup = saved(&r.json).into_iter().find(|(id, _)| *id == format!("{p}bk")).unwrap().1;
     assert_eq!(backup, 634_500 - 542_900, "Backup first: the lowest priority");
-    assert!(r.json["questions"].as_array().unwrap().iter().all(|q| q["txn_id"] != before), "nothing more to ask");
-    assert_eq!(t.scalar(&format!("SELECT COUNT(*) FROM reserve_before_answers WHERE user_id = '{}'", s.user_id)).await, 1);
+    let q = r.json["questions"].as_array().unwrap().iter().find(|q| q["txn_id"] == before).unwrap().clone();
+    assert_eq!((q["amount_paise"].as_i64(), q["answered_paise"].as_i64()), (Some(542_900), Some(542_900)), "nothing more to ask");
+    assert_eq!(t.scalar(&format!("SELECT COUNT(*) FROM reserve_before_answers WHERE user_id = '{}' AND window_start = '2026-10-27'", s.user_id)).await, 1);
+    // Still listed, with its answer, so it can be seen and cleared (S2-R17); no more to answer.
+    let r = get_as(&t, &s, "/api/money/questions").await;
+    let b = r.json.as_array().unwrap().iter().find(|q| q["txn_id"] == before).unwrap().clone();
+    assert_eq!(b["text"], "₹5,429 of Kotak money that went before 27 Oct is answered");
+    assert_eq!(b["before_answers"][0]["applied_paise"], 542_900);
+    assert_eq!(b["before_answers"][0]["parts"][0]["kind"], "invested");
+    let again = post_as(&t, &s, "/api/money/questions/answer", invested(&before, 542_900), None).await;
+    assert_eq!(again.status, StatusCode::NOT_FOUND);
     // Cleared, it is asked again.
     let r = post_as(&t, &s, "/api/money/questions/clear", json!({"txn_id": before}), None).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.text);
-    assert!(r.json["questions"].as_array().unwrap().iter().any(|q| q["txn_id"] == before));
+    assert!(r.json["questions"].as_array().unwrap().iter().any(|q| q["txn_id"] == before && q["answered_paise"] == 0));
     let other = post_as(&t, &s, "/api/money/questions/clear", json!({"txn_id": format!("before:{p}hdfc")}), None).await;
     assert_eq!(other.status, StatusCode::NOT_FOUND);
 }
@@ -338,4 +347,25 @@ async fn a_need_is_a_goal_or_a_bill() {
     let both = json!({"txn_id": format!("{p}gold"), "parts": [{"kind": "need", "amount_paise": 3_291_000, "goal_id": format!("{p}em"), "commitment_id": format!("{p}ins")}]});
     let r = post_as(&t, &s, "/api/money/questions/answer", both, None).await;
     assert_eq!((r.status, r.json["field"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some("parts")), "{}", r.text);
+}
+
+/// S2-R17 through the loader: withdrawals that aged out after a before-answer's window are read
+/// back and asked, never taken by that answer.
+#[tokio::test]
+async fn money_gone_after_a_before_answers_window_is_asked() {
+    let t = app().await;
+    let s = person(&t).await;
+    let p = seed_gold(&t, &s).await;
+    exec(&t, &s, &p, "UPDATE transactions SET occurred_on = '2026-10-20' WHERE txn_id = '{p}gold'").await;
+    let before = format!("before:{p}kotak");
+    let r = post_as(&t, &s, "/api/money/questions/answer", invested(&before, 542_900), None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    // Had it been given with the window starting 15 Oct, 20 Oct's withdrawals went after it.
+    exec(&t, &s, &p, "UPDATE reserve_before_answers SET window_start = '2026-10-15' WHERE user_id = '{u}'").await;
+    exec(&t, &s, &p, "UPDATE transactions SET occurred_on = '2026-10-20' WHERE txn_id = '{p}gift'").await;
+    let r = get_as(&t, &s, "/api/money/questions").await;
+    let b = r.json.as_array().unwrap().iter().find(|q| q["txn_id"] == before).unwrap().clone();
+    assert_eq!((b["amount_paise"].as_i64(), b["answered_paise"].as_i64()), (Some(787_900), Some(0)), "{b}");
+    assert_eq!(b["before_answers"][0]["applied_paise"], 0);
+    assert!(r.json.as_array().unwrap().iter().all(|q| q["txn_id"] != format!("{p}gift")), "aged out: asked only as money from before");
 }
