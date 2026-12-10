@@ -1,0 +1,247 @@
+//! `GET /api/dashboard/summary` and `GET /api/accounts` read the one engine; settling on GET writes
+//! once; the Dates money counts the trips RD.
+
+use axum::http::{Method, StatusCode};
+use joy_next::{db::money::load_input, http::build_router_with, rules::money::plan, state::AppState};
+use serde_json::Value;
+use time::macros::{date, datetime};
+
+use crate::common::{app_with, Res, Session, TestApp, COUNTER};
+
+/// 5 Oct 2026, 10:00 in India.
+const TODAY: time::Date = date!(2026 - 10 - 05);
+
+async fn app() -> TestApp {
+    app_with(|s| s.at(datetime!(2026-10-05 04:30:00 UTC)), |_| axum::Router::new()).await
+}
+
+/// A new person, signed up on the real clock (the token library checks expiry against the system
+/// clock too), then used against the pinned app over the same database.
+async fn person(t: &TestApp) -> Session {
+    let real = TestApp { app: build_router_with(AppState::for_tests(t.db.clone()), axum::Router::new()), db: t.db.clone() };
+    real.sign_up(&format!("money{}", COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed))).await
+}
+
+async fn get_as(t: &TestApp, s: &Session, path: &str) -> Res {
+    t.call(Method::GET, path, &[("authorization", &s.bearer())], None).await
+}
+
+/// Inserts `sql` with every `{u}` replaced by the user id and `{p}` by a unique prefix.
+async fn exec(t: &TestApp, s: &Session, prefix: &str, sql: &str) {
+    t.exec(&sql.replace("{u}", &s.user_id).replace("{p}", prefix)).await;
+}
+
+/// HDFC spending ₹43,016.99 and Kotak reserve ₹95,000 (both known on 1 Oct), an FD locked, income
+/// ₹95,000 on the 30th, Rent ₹22,000 on the 3rd from Kotak (due to auto-post), SIP ₹30,000 on the
+/// 10th from HDFC into the FD, a Visa card paid from Kotak with a snapshot, and one need goal
+/// kept in Kotak. Returns the account id prefix.
+async fn seed_money(t: &TestApp, s: &Session) -> String {
+    let p = format!("m{}", COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+    exec(t, s, &p, "INSERT INTO accounts (account_id, user_id, name, kind, balance_paise, base_paise, role, locked, balance_as_of, balance_source) VALUES
+        ('{p}hdfc', '{u}', 'HDFC', 'bank', 4301699, 4301699, 'spending', 0, '2026-10-01T04:00:00Z', 'typed'),
+        ('{p}kotak', '{u}', 'Kotak', 'bank', 9500000, 9500000, 'reserve', 0, '2026-10-01T04:00:00Z', 'typed'),
+        ('{p}fd', '{u}', 'FD', 'fd', 20000000, 20000000, 'other', 1, NULL, NULL)").await;
+    exec(t, s, &p, "INSERT INTO income_sources (income_id, user_id, label, amount_paise, day_of_month, account_id, created_at)
+        VALUES ('{p}pay', '{u}', 'Salary', 9500000, 30, '{p}hdfc', '2026-01-01T00:00:00Z')").await;
+    exec(t, s, &p, "INSERT INTO commitments (commitment_id, user_id, label, amount_paise, day_of_month, account_id, to_account_id, category, bucket, created_at) VALUES
+        ('{p}rent', '{u}', 'Rent', 2200000, 3, '{p}kotak', NULL, 'rent', 'needs', '2026-01-01T00:00:00Z'),
+        ('{p}sip', '{u}', 'SIP', 3000000, 10, '{p}hdfc', '{p}fd', 'sip', 'savings', '2026-01-01T00:00:00Z')").await;
+    exec(t, s, &p, "INSERT INTO cards (card_id, user_id, card_name, card_bank, card_primary_color, card_secondary_color, statement_day, due_day, pay_from_account_id)
+        VALUES ('{p}visa', '{u}', 'Visa', 'HDFC', 0, 0, 15, 5, '{p}kotak')").await;
+    exec(t, s, &p, "INSERT INTO card_snapshots (snapshot_id, card_id, total_due_paise, outstanding_paise, unbilled_spent_paise, unbilled_credit_paise, created_at, is_starting)
+        VALUES ('{p}snap', '{p}visa', 1200000, 1500000, 300000, 0, '2026-09-25T06:00:00Z', 1)").await;
+    exec(t, s, &p, "INSERT INTO goals (goal_id, user_id, name, kind, target_paise, priority, account_id, created_at, bucket)
+        VALUES ('{p}ef', '{u}', 'Backup', 'emergency', 50000000, 1, '{p}kotak', '2026-01-01T00:00:00Z', 'needs')").await;
+    exec(t, s, &p, "INSERT INTO goal_contributions (goal_id, amount_paise, on_day, created_at) VALUES ('{p}ef', 2000000, '2026-08-01', '2026-08-01T00:00:00Z')").await;
+    p
+}
+
+/// The engine's plan from the loader, read straight from the database.
+async fn engine(t: &TestApp, s: &Session) -> Value {
+    let mut conn = t.db.acquire().await.unwrap();
+    let input = load_input(&mut conn, &s.user_id, TODAY, 330).await.unwrap_or_else(|e| panic!("{}", e.1));
+    serde_json::to_value(plan(&input)).unwrap()
+}
+
+#[tokio::test]
+async fn summary_is_the_engine() {
+    let t = app().await;
+    let s = person(&t).await;
+    seed_money(&t, &s).await;
+    let r = get_as(&t, &s, "/api/dashboard/summary").await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(r.json, engine(&t, &s).await);
+    assert_eq!(r.json["today"], "2026-10-05");
+    // The loader read every part: three accounts, the card, the goal, the pay period from the 30th.
+    assert_eq!(r.json["accounts"].as_array().unwrap().len(), 3, "{}", r.text);
+    assert_eq!(r.json["cards"].as_array().unwrap().len(), 1, "{}", r.text);
+    assert_eq!(r.json["budget"]["goals"][0]["saved_paise"], 2_000_000, "{}", r.text);
+    assert_eq!(r.json["period"]["start"], "2026-09-30", "{}", r.text);
+    assert_eq!(t.get("/api/dashboard/summary").await.status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn screens_agree() {
+    let t = app().await;
+    let s = person(&t).await;
+    let p = seed_money(&t, &s).await;
+    let summary = get_as(&t, &s, "/api/dashboard/summary").await.json;
+    let r = get_as(&t, &s, "/api/accounts").await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    let list = r.json.as_array().unwrap();
+    let names: Vec<&str> = list.iter().map(|a| a["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["FD", "HDFC", "Kotak"], "sorted by name");
+    for a in summary["accounts"].as_array().unwrap() {
+        let shown = list.iter().find(|x| x["account_id"] == a["account_id"]).unwrap();
+        for key in ["balance_paise", "balance_as_of", "earmarks", "free", "gap", "role", "name"] {
+            assert_eq!(shown[key], a[key], "{key} of {}", a["name"]);
+        }
+    }
+    let kotak = list.iter().find(|a| a["account_id"] == format!("{p}kotak")).unwrap();
+    // The Rent auto-posting is the one move on top of Kotak's typed figure.
+    assert_eq!((kotak["balance_source"].as_str(), kotak["moves_since"].as_i64(), kotak["balance_paise"].as_i64()), (Some("typed"), Some(1), Some(9_500_000 - 2_200_000)));
+    assert!(kotak["earmarks"].as_array().unwrap().iter().any(|e| e["kind"] == "need_goal" && e["paise"] == 2_000_000), "{kotak}");
+}
+
+#[tokio::test]
+async fn two_summaries_settle_once() {
+    let t = app().await;
+    let s = person(&t).await;
+    let p = seed_money(&t, &s).await;
+    let (a, b) = tokio::join!(get_as(&t, &s, "/api/dashboard/summary"), get_as(&t, &s, "/api/dashboard/summary"));
+    assert_eq!((a.status, b.status), (StatusCode::OK, StatusCode::OK), "{} {}", a.text, b.text);
+    assert_eq!(a.json, b.json);
+    get_as(&t, &s, "/api/accounts").await;
+    let postings = t.scalar(&format!("SELECT COUNT(*) FROM auto_postings WHERE source_id = '{p}rent'")).await;
+    let moves = t.scalar(&format!("SELECT COUNT(*) FROM balance_moves WHERE account_id = '{p}kotak'")).await;
+    assert_eq!((postings, moves), (1, 1));
+    assert_eq!(t.scalar(&format!("SELECT COUNT(*) FROM auto_postings WHERE user_id = '{}'", s.user_id)).await, 1, "only the rent is due");
+    let (on, at): (String, String) = sqlx::query_as(sqlx::AssertSqlSafe(format!("SELECT a.occurs_on, m.at FROM auto_postings a, balance_moves m WHERE a.source_id = '{p}rent' AND m.account_id = '{p}kotak'")))
+        .fetch_one(&t.db)
+        .await
+        .unwrap();
+    // The 3rd, at the end of that day in India.
+    assert_eq!((on.as_str(), at.as_str()), ("2026-10-03", "2026-10-03T18:29:59Z"));
+    assert_eq!(t.scalar(&format!("SELECT balance_paise FROM accounts WHERE account_id = '{p}kotak'")).await, 7_300_000);
+}
+
+#[tokio::test]
+async fn settle_never_posts_what_a_text_already_moved() {
+    let t = app().await;
+    let s = person(&t).await;
+    let p = seed_money(&t, &s).await;
+    // The rent left Kotak a day after its due date, as a bank text recorded.
+    exec(&t, &s, &p, "INSERT INTO transactions (txn_id, user_id, occurred_on, direction, amount_paise, category, account_id, source, dedupe_key)
+        VALUES ('{p}t1', '{u}', '2026-10-04', 'debit', 2200000, 'rent', '{p}kotak', 'sms', '{p}k1')").await;
+    assert_eq!(get_as(&t, &s, "/api/dashboard/summary").await.status, StatusCode::OK);
+    assert_eq!(t.scalar(&format!("SELECT COUNT(*) FROM auto_postings WHERE user_id = '{}'", s.user_id)).await, 0);
+    assert_eq!(t.scalar(&format!("SELECT COUNT(*) FROM balance_moves WHERE account_id = '{p}kotak'")).await, 0);
+}
+
+#[tokio::test]
+async fn settle_is_off_when_auto_posting_is_off() {
+    let t = app().await;
+    let s = person(&t).await;
+    seed_money(&t, &s).await;
+    exec(&t, &s, "", "INSERT INTO user_settings (user_id, auto_post) VALUES ('{u}', 0)").await;
+    assert_eq!(get_as(&t, &s, "/api/dashboard/summary").await.status, StatusCode::OK);
+    assert_eq!(t.scalar(&format!("SELECT COUNT(*) FROM auto_postings WHERE user_id = '{}'", s.user_id)).await, 0);
+}
+
+#[tokio::test]
+async fn the_savings_move_fills_goal_money_once_and_an_undone_move_takes_it_back() {
+    let t = app().await;
+    let s = person(&t).await;
+    let p = seed_money(&t, &s).await;
+    exec(&t, &s, &p, "INSERT INTO moves (move_id, user_id, kind, move_key, amount_paise, mode, created_at)
+        VALUES ('{p}mv', '{u}', 'allocation', '2026-09-30', 5000000, 'moved', '2026-10-01T05:00:00Z')").await;
+    let r = get_as(&t, &s, "/api/dashboard/summary").await;
+    let share = r.json["budget"]["goals"][0]["this_month_paise"].as_i64().unwrap();
+    assert!(share > 0, "{}", r.text);
+    get_as(&t, &s, "/api/dashboard/summary").await;
+    let period = format!("SELECT COUNT(*) FROM goal_contributions WHERE goal_id = '{p}ef' AND period_key = '2026-09-30'");
+    assert_eq!(t.scalar(&period).await, 1);
+    let moved = t.scalar(&format!("SELECT amount_paise FROM goal_contributions WHERE goal_id = '{p}ef' AND period_key = '2026-09-30'")).await;
+    assert!(moved > 0 && moved <= share, "{moved} of {share}");
+    t.exec(&format!("DELETE FROM moves WHERE move_id = '{p}mv'")).await;
+    get_as(&t, &s, "/api/dashboard/summary").await;
+    assert_eq!(t.scalar(&period).await, 0, "the undone move takes the goal money back");
+}
+
+// ---------- Dates money: the trips RD ----------
+
+/// A couple (`s` first, `partner` second) with a ₹16,000 Dates budget and ₹3,000 spent this month.
+async fn couple(t: &TestApp, s: &Session, partner: &Session, covers: (&str, i64)) -> String {
+    let c = format!("c{}", COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+    t.exec(&format!("INSERT INTO couples (couple_id, user_0, user_1) VALUES ('{c}', '{}', '{}')", s.user_id, partner.user_id)).await;
+    t.exec(&format!("INSERT INTO joy_settings (couple_id, key, value) VALUES ('{c}', 'monthly_budget', '1600000'), ('{c}', '{}', '{}')", covers.0, covers.1)).await;
+    t.exec(&format!("INSERT INTO joy_other_spending (couple_id, amount, note, spent_on) VALUES ('{c}', 300000, 'Dinner', '2026-10-02')")).await;
+    c
+}
+
+/// A trips RD kept for Dates with a ₹2,000 monthly payment into it from `s`'s HDFC.
+async fn trips_rd(t: &TestApp, s: &Session) {
+    let p = format!("rd{}", COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+    exec(t, s, &p, "INSERT INTO accounts (account_id, user_id, name, kind, balance_paise, base_paise, role, locked, purpose)
+        VALUES ('{p}rd', '{u}', 'Trips RD', 'rd', 1000000, 1000000, 'other', 1, 'dates'), ('{p}h', '{u}', 'HDFC', 'bank', 0, 0, 'spending', 0, NULL)").await;
+    exec(t, s, &p, "INSERT INTO commitments (commitment_id, user_id, label, amount_paise, day_of_month, account_id, to_account_id, category, bucket, created_at)
+        VALUES ('{p}c', '{u}', 'Trips RD', 200000, 7, '{p}h', '{p}rd', 'rd', 'savings', '2026-01-01T00:00:00Z')").await;
+}
+
+async fn joy_summary(t: &TestApp, s: &Session) -> Value {
+    let r = get_as(t, s, "/api/joy/summary").await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    r.json
+}
+
+/// (dates_saving, partner_paise, month.your_share_paise) with and without the trips RD.
+async fn with_and_without(covers_partner: bool) -> ((i64, i64, i64), (i64, i64, i64)) {
+    let mut out = Vec::new();
+    for rd in [false, true] {
+        let t = app().await;
+        let (s, partner) = (person(&t).await, person(&t).await);
+        // Either the partner said what they put in, or only you said what you put in.
+        let covers = if covers_partner { ("COVERS_1", 800_000) } else { ("COVERS_0", 1_000_000) };
+        couple(&t, &s, &partner, covers).await;
+        if rd {
+            trips_rd(&t, &s).await;
+        }
+        let j = joy_summary(&t, &s).await;
+        out.push((j["dates_saving_paise"].as_i64().unwrap(), j["partner_paise"].as_i64().unwrap(), j["month"]["your_share_paise"].as_i64().unwrap()));
+    }
+    (out[0], out[1])
+}
+
+/// The old rule (`partner_covers`): the trips RD's ₹2,000 comes out of what the person who covers
+/// puts in. When the partner set their amount, `partner_paise` shows it all told (no shift) and
+/// what they cover of the budget falls by ₹2,000, so your share of the ₹3,000 spent rises by
+/// 3,000 × 2,000 / 16,000 = ₹375. When only you set yours, they cover ₹2,000 more of the budget:
+/// `partner_paise` rises by exactly ₹2,000 and your share falls by ₹375.
+#[tokio::test]
+async fn joy_summary_now_counts_the_trips_rd() {
+    let (without, with) = with_and_without(true).await;
+    assert_eq!(without, (0, 800_000, 150_000));
+    assert_eq!(with, (200_000, 800_000, 187_500));
+    assert_eq!(with.2 - without.2, 300_000 * 200_000 / 1_600_000);
+
+    let (without, with) = with_and_without(false).await;
+    assert_eq!(without, (0, 600_000, 187_500));
+    assert_eq!(with, (200_000, 800_000, 150_000));
+    assert_eq!(with.1 - without.1, 200_000);
+}
+
+#[tokio::test]
+async fn the_engine_sees_dates_with_the_trips_rd_taken_out() {
+    let t = app().await;
+    let (s, partner) = (person(&t).await, person(&t).await);
+    couple(&t, &s, &partner, ("COVERS_1", 800_000)).await;
+    trips_rd(&t, &s).await;
+    let mut conn = t.db.acquire().await.unwrap();
+    let input = load_input(&mut conn, &s.user_id, TODAY, 330).await.unwrap_or_else(|e| panic!("{}", e.1));
+    let d = input.dates.unwrap();
+    assert_eq!((d.budget, d.partner_covers, d.spent), (1_600_000, 600_000, 300_000));
+    assert_eq!((input.partner.amount, input.dates_saving_now()), (800_000, 200_000));
+    drop(conn);
+    let settle = get_as(&t, &s, "/api/joy/settle").await;
+    assert_eq!(settle.json["your_share_bps"], 6_250, "{}", settle.text);
+}

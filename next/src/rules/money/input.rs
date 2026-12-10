@@ -30,7 +30,7 @@ impl Default for Household {
 }
 
 /// Which share of income a fixed payment is drawn from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ts_rs::TS)]
 #[serde(rename_all = "lowercase")]
 pub enum Bucket {
     Needs,
@@ -61,7 +61,7 @@ pub fn default_bucket(category: &str) -> Bucket {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ts_rs::TS)]
 #[serde(rename_all = "lowercase")]
 pub enum Role {
     Spending,
@@ -81,7 +81,7 @@ impl Role {
 
 /// Where a goal's money comes from. A need (an emergency fund, insurance) is filled from savings
 /// by priority; a want (shoes) takes a monthly amount out of the spending allowance.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ts_rs::TS)]
 #[serde(rename_all = "snake_case")]
 pub enum GoalBucket {
     Needs,

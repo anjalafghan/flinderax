@@ -56,7 +56,7 @@ pub struct SpareIn {
     pub goals: Vec<SpareGoal>,
 }
 
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, PartialEq, Eq, ts_rs::TS)]
 pub struct SpareStep {
     /// `bill` | `goal`
     pub kind: &'static str,
@@ -69,7 +69,7 @@ pub struct SpareStep {
     pub why: String,
 }
 
-#[derive(Debug, Clone, Serialize, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Serialize, PartialEq, Eq, Default, ts_rs::TS)]
 pub struct SparePlan {
     pub account_name: String,
     pub spare_paise: i64,

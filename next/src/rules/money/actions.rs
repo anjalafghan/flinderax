@@ -19,7 +19,7 @@ use super::period::Period;
 const URGENT_WITHIN_DAYS: i64 = 3;
 
 /// A button the user clicks after doing something in their bank.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
 pub struct LedgerAction {
     /// `card_bill` | `allocation`
     pub kind: &'static str,
@@ -35,13 +35,13 @@ pub struct LedgerAction {
     pub parts: Vec<LedgerPart>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
 pub struct LedgerPart {
     pub key: String,
     pub amount_paise: i64,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
 pub struct Action {
     pub text: String,
     /// `urgent` | `warn` | `info`

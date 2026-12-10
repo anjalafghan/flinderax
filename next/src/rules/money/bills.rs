@@ -9,7 +9,7 @@ use super::budget::Budget;
 use super::calendar::{add_months, commitment_dates, month_index, Freq};
 use super::input::{PlanInput, Role};
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
 #[serde(rename_all = "snake_case")]
 pub enum BillKind {
     Monthly,
@@ -21,8 +21,9 @@ pub enum BillKind {
     Date,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
 pub struct Bill {
+    #[ts(type = "string")]
     pub date: Date,
     pub label: String,
     pub amount_paise: i64,
@@ -35,10 +36,11 @@ pub struct Bill {
     pub commitment_id: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
 pub struct SinkingFund {
     pub label: String,
     pub amount_paise: i64,
+    #[ts(type = "string")]
     pub due: Date,
     /// What its monthly share has put aside by today since it was last paid, plus money put
     /// toward this due date ahead of the calendar (never past the bill).
@@ -50,8 +52,9 @@ pub struct SinkingFund {
 }
 
 /// One thing due before the payday after next.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
 pub struct Upcoming {
+    #[ts(type = "string")]
     pub date: Date,
     pub label: String,
     pub amount_paise: i64,

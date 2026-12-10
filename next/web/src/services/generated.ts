@@ -1,47 +1,6 @@
 // Generated from the Rust structs by `src/ts_bindings.rs`. Do not edit:
 // change the struct, then run `UPDATE_GOLDEN=1 cargo test ts_bindings`.
 
-export type PlanSettings = { 
-/**
- * Monthly spending allowance as an amount. Set this or `spending_bps`, not both.
- */
-spending_paise: number | null, 
-/**
- * Monthly spending allowance as a share of income in basis points (2500 = 25%).
- * Neither set = 20% of income.
- */
-spending_bps: number | null, 
-/**
- * Day of the month the savings and needs money should have reached the reserve account.
- */
-allocation_day: number, 
-/**
- * Savings in the reserve account that card bills must not eat. `null` = no floor.
- */
-savings_floor_paise: number | null, 
-/**
- * Pay periods over which an overspend is paid back.
- */
-recovery_months: number, 
-/**
- * 0 = Sunday .. 6 = Saturday
- */
-week_start: number, 
-/**
- * Post salary and fixed payments to balances on their dates (see `handlers::autopost`).
- */
-auto_post: boolean, 
-/**
- * Money left a week at or above this is "green". `null` = the default (₹2,000). Left out of a
- * save, the stored value stays; 0 puts the default back.
- */
-green_per_week_paise?: number | null, 
-/**
- * Pay arriving on or after this day is next month's money. `null` = the default (the 20th).
- * Left out of a save, the stored value stays; 0 puts the default back.
- */
-pays_next_month_from_day?: number | null, };
-
 export type BudgetView = { spent: string, 
 /**
  * This month's budget, including anything rolled over. Empty when none is set.
@@ -85,3 +44,366 @@ export type PastMonth = { label: string, spent: string,
  * Empty when no budget was set.
  */
 budget: string, spent_paise: number, budget_paise: number | null, };
+
+export type Plan = { today: string, period: PeriodOut, safe_to_spend: Figure, per_week: Figure, status: Status, budget: Budget, spending: Spending, cash: CashOut, accounts: Array<AccountEarmarks>, cards: Array<CardOut>, questions: Array<QuestionOut>, dates_pot: DatesPot | null, 
+/**
+ * The month in order: save, invest, needs, wants, dates, cards, spend.
+ */
+order: Array<Step>, upcoming: Array<Upcoming>, actions: Array<Action>, recovery: Recovery | null, next_period: NextPeriod | null, 
+/**
+ * Planned dates still to come: said beside Safe to Spend.
+ */
+planned: Planned, 
+/**
+ * Spare money in the reserve and the job it is given.
+ */
+spare: SparePlan, 
+/**
+ * Cash in the spending account beyond what this pay period still needs.
+ */
+idle_paise: number, };
+
+export type PeriodOut = { 
+/**
+ * The last payday (the key for this period's allocation in the ledger).
+ */
+start: string, 
+/**
+ * The next payday: the safe number covers today up to this date.
+ */
+until: string, days_left: number, 
+/**
+ * "October money".
+ */
+label: string | null, next_income: NextIncome | null, };
+
+export type NextIncome = { label: string, arrives: string, };
+
+export type Figure = { paise: number, how: How, };
+
+export type How = { terms: Array<Term>, 
+/**
+ * What the terms come to, once [`How::equals`] has closed it.
+ */
+result_paise: number, 
+/**
+ * The figure's name ("Personal"), once closed.
+ */
+result_label: string, };
+
+export type Term = { label: string, paise: number, };
+
+export type Status = "green" | "yellow" | "red";
+
+export type Budget = { income_paise: number, 
+/**
+ * Of `income_paise`, what a partner puts in (0 when there is none).
+ */
+partner_paise: number, needs_paise: number, 
+/**
+ * The spending (wants) allowance, the partner's money included.
+ */
+spending_paise: number, savings_paise: number, sip_paise: number, 
+/**
+ * Savings beyond the SIP: moves to the reserve every month.
+ */
+rest_savings_paise: number, 
+/**
+ * The monthly share of the needs the reserve pays (yearly bills, every-few-months ones).
+ */
+reserve_needs_paise: number, 
+/**
+ * The monthly share of the wants the reserve pays (a yearly subscription paid in one go).
+ */
+wants_set_aside_paise: number, 
+/**
+ * What should reach the reserve each month: the rest of savings + the reserve's needs and
+ * wants shares + the wants goals' monthly amounts, less what is skipped or kept.
+ */
+allocation_paise: number, 
+/**
+ * Of the rest of savings, what goes to needs goals by priority this month.
+ */
+needs_goals_paise: number, 
+/**
+ * Out of the spending allowance, what goes to wants goals this month.
+ */
+wants_goals_paise: number, 
+/**
+ * The rest of savings no goal takes.
+ */
+plain_savings_paise: number, 
+/**
+ * Needs goals skipped this month: their share is yours to spend.
+ */
+skipped_paise: number, 
+/**
+ * Goals kept in the spending account: this month's share stays there.
+ */
+kept_paise: number, 
+/**
+ * Every goal this month, needs first by priority, then wants.
+ */
+goals: Array<GoalPlan>, 
+/**
+ * The wants listed as fixed payments, a month's share each.
+ */
+wants_listed_paise: number, 
+/**
+ * Savings in order: the SIP, need goals, plain savings.
+ */
+savings_split: Array<SplitLine>, 
+/**
+ * The allowance less Dates, want goals and wants paid as fixed payments (skipped needs added
+ * back): yours to spend on anything else this month.
+ */
+personal: Figure, };
+
+export type SplitLine = { key: string, label: string, paise: number, };
+
+export type GoalPlan = { id: string, name: string, bucket: GoalBucket, target_paise: number, 
+/**
+ * Contributions less draws.
+ */
+saved_paise: number, 
+/**
+ * What this month's move puts towards it: from savings for a need, from the spending
+ * allowance for a want.
+ */
+this_month_paise: number, 
+/**
+ * What it needs each month from now to make its (effective) date.
+ */
+needs_monthly_paise: number, months_left: number, status: GoalStatus, 
+/**
+ * Fully saved and something to buy: take it out of the reserve and buy it.
+ */
+ready: boolean, 
+/**
+ * For a goal that's behind: the month it would be reached at this month's pace.
+ */
+reached_by: string | null, 
+/**
+ * For a goal that's behind or drawn on: what to do about it, plainly.
+ */
+fixes: Array<string>, 
+/**
+ * Skipped this month: what it would have taken, now yours to spend.
+ */
+skipped_paise: number, 
+/**
+ * Its money stays in the spending account (set aside there) instead of moving to the reserve.
+ */
+keep: boolean, 
+/**
+ * The account it is kept in.
+ */
+account_id: string | null, 
+/**
+ * Taken out by answered withdrawals: never more than the goal held.
+ */
+drawn_paise: number, 
+/**
+ * What withdrawals asked of this goal beyond what it held (for the plan's dip order).
+ */
+untaken_paise: number, 
+/**
+ * The date it is planned to be reached: its own date, moved later by its draws' refill months.
+ */
+ready_by: string | null, 
+/**
+ * After a draw: the first of the month it is whole again at its refill pace, while that is
+ * still ahead.
+ */
+back_on_track_by: string | null, };
+
+export type GoalStatus = "done" | "on_track" | "behind" | "open" | "skipped" | "waiting";
+
+export type GoalBucket = "needs" | "wants";
+
+export type Spending = { 
+/**
+ * False when card snapshots can't tell us, so `spent_paise` is unknown.
+ */
+tracked: boolean, spent_paise: number, 
+/**
+ * Allowance assumed used before tracking started, at an even pace.
+ */
+before_tracking_paise: number, allowance_paise: number, 
+/**
+ * Personal left plus Dates left, each counted from zero.
+ */
+left_paise: number, overspend_paise: number, 
+/**
+ * The allowance less your share of Dates and want goals (skipped needs added back).
+ */
+personal_allowance_paise: number, personal_left_paise: number, 
+/**
+ * The Dates part, when you share Dates.
+ */
+dates: DatesSpending | null, 
+/**
+ * Fixed payments seen paid this period.
+ */
+paid_commitments: Array<string>, 
+/**
+ * Spread payments and what has paid them so far.
+ */
+spread_paid: Array<SpreadPaid>, };
+
+export type SpreadPaid = { commitment_id: string, paid_paise: number, };
+
+export type DatesSpending = { allowance_paise: number, spent_paise: number, left_paise: number, };
+
+export type CashOut = { free_before_top_up: number, alloc_remaining: number, alloc_to_move: number, alloc_unfunded: number, free: number, for_dates: number, };
+
+export type AccountEarmarks = { account_id: string, name: string, role: Role, balance_paise: number, 
+/**
+ * When the balance was last true (R17).
+ */
+balance_as_of: string | null, earmarks: Array<Earmark>, 
+/**
+ * Balance less every earmark; below zero it is the gap.
+ */
+free: Figure, gap: Gap | null, bank_check: BankCheck | null, };
+
+export type Earmark = { kind: EarmarkKind, label: string, paise: number, 
+/**
+ * The goal or commitment it is for.
+ */
+ref_id: string | null, };
+
+export type EarmarkKind = "need_goal" | "want_goal" | "bill_set_aside" | "fixed_payments" | "card_money" | "card_money_to_move" | "savings_to_move" | "dates" | "left_to_spend" | "locked";
+
+export type Gap = { paise: number, 
+/**
+ * Newest first.
+ */
+causes: Array<GapCause>, 
+/**
+ * "₹32,910 on 9 Dec took ₹7,879 of goal money".
+ */
+text: string, };
+
+export type GapCause = { txn_id: string, on: string, amount_paise: number, 
+/**
+ * How much of the promised money it took.
+ */
+took_paise: number, };
+
+export type BankCheck = { at: string, expected_paise: number, bank_paise: number, diff_paise: number, };
+
+export type Role = "spending" | "reserve" | "other";
+
+export type CardOut = { card_id: string, name: string, due_now_paise: number, due_date: string | null, next_bill_est_paise: number, next_due_date: string | null, pay_from_account_id: string | null, 
+/**
+ * Already moved for the bill due / the next bill (never past the bill).
+ */
+due_covered_paise: number, next_covered_paise: number, 
+/**
+ * Still to move to the account that pays it.
+ */
+to_move_paise: number, spent_this_period_paise: number | null, last_updated: string | null, };
+
+export type QuestionOut = { txn_id: string, account_id: string, on: string, merchant: string | null, amount_paise: number, answered_paise: number, 
+/**
+ * What the account had free just before it, replaying unanswered withdrawals oldest first.
+ */
+free_before_paise: number, 
+/**
+ * The goal money (or other promised money) it took.
+ */
+took_goal_money_paise: number, };
+
+export type DatesPot = { budget_paise: number, partner_paise: number, your_budget_paise: number, spent_paise: number, planned_paise: number, left_paise: number, };
+
+export type Step = { 
+/**
+ * `save` | `invest` | `needs` | `wants` | `dates` | `cards` | `spend`
+ */
+key: string, title: string, amount_paise: number, 
+/**
+ * `done` (it has happened), `todo` (still to do, not late), `late` (its day has passed and the
+ * bank has not shown it), `ok` (a pot with money left), `over` (a pot spent past its budget).
+ */
+status: string, detail: string, };
+
+export type Upcoming = { date: string, label: string, amount_paise: number, kind: string, };
+
+export type BillKind = "monthly" | "yearly" | "periodic" | "card_bill" | "date";
+
+export type Action = { text: string, 
+/**
+ * `urgent` | `warn` | `info`
+ */
+severity: string, ledger: LedgerAction | null, };
+
+export type LedgerAction = { 
+/**
+ * `card_bill` | `allocation`
+ */
+kind: string, key: string, 
+/**
+ * How much to move now.
+ */
+amount_paise: number, from_account_id: string | null, to_account_id: string | null, 
+/**
+ * The part of the plan that cannot be moved right now (offered as "skip this month").
+ */
+skippable_paise: number, 
+/**
+ * When one move covers several ledger keys (a card's bill and its spends since), each one.
+ */
+parts: Array<LedgerPart>, };
+
+export type LedgerPart = { key: string, amount_paise: number, };
+
+export type Recovery = { owed_paise: number, months: number, per_month_paise: number, };
+
+export type NextPeriod = { label: string, arrives: string, income_paise: number, committed_paise: number, left_paise: number, };
+
+export type Planned = { total_paise: number, items: Array<PlannedItem>, };
+
+export type PlannedItem = { 
+/**
+ * `date`
+ */
+kind: string, label: string, amount_paise: number, on: string | null, };
+
+export type SparePlan = { account_name: string, spare_paise: number, steps: Array<SpareStep>, 
+/**
+ * Left in the reserve as plain savings.
+ */
+kept_paise: number, };
+
+export type SpareStep = { 
+/**
+ * `bill` | `goal`
+ */
+kind: string, 
+/**
+ * The commitment (a bill) or the goal.
+ */
+id: string, 
+/**
+ * For a bill: the due date the money is for.
+ */
+due_on: string | null, title: string, amount_paise: number, why: string, };
+
+export type AccountOut = { kind: string, institution: string | null, last_4_digits: string | null, 
+/**
+ * bank_text | statement | typed (estimate: a figure carried over from the old app).
+ */
+balance_source: string | null, 
+/**
+ * How many amount-only moves count on top of the real figure.
+ */
+moves_since: number, account_id: string, name: string, role: Role, balance_paise: number, 
+/**
+ * When the balance was last true (R17).
+ */
+balance_as_of: string | null, earmarks: Array<Earmark>, 
+/**
+ * Balance less every earmark; below zero it is the gap.
+ */
+free: Figure, gap: Gap | null, bank_check: BankCheck | null, };

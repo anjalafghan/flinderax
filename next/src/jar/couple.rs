@@ -20,7 +20,7 @@ const INVITE_DAYS: i64 = 7;
 const CODE_CHARS: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
 /// The couple a user belongs to and their slot in it (0 = started it, 1 = joined).
-pub async fn couple_of(db: &sqlx::SqlitePool, user_id: &str) -> Result<Option<(String, usize)>, AppError> {
+pub async fn couple_of<'e>(db: impl sqlx::SqliteExecutor<'e>, user_id: &str) -> Result<Option<(String, usize)>, AppError> {
     let row = sqlx::query!(
         r#"SELECT couple_id AS "couple_id!", COALESCE(user_0 = ?, 0) AS "first!: bool" FROM couples WHERE user_0 = ? OR user_1 = ?"#,
         user_id,

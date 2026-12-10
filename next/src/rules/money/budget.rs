@@ -12,7 +12,7 @@ use super::input::{Accounts, Bucket, GoalBucket, PlanInput, DEFAULT_SPENDING_PCT
 
 /// One line of the monthly savings split. Keys, in order: `sip`, `need_goals`, `plain_savings`
 /// (Stage 4 inserts `treat_jar` after `need_goals`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
 pub struct SplitLine {
     pub key: &'static str,
     pub label: String,
@@ -20,7 +20,7 @@ pub struct SplitLine {
 }
 
 /// The monthly budget in amounts.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
 pub struct Budget {
     pub income_paise: i64,
     /// Of `income_paise`, what a partner puts in (0 when there is none).

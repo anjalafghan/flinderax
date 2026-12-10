@@ -17,7 +17,7 @@ use super::how::format_inr;
 use super::input::{GoalBucket, GoalIn};
 use crate::validate;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ts_rs::TS)]
 #[serde(rename_all = "snake_case")]
 pub enum GoalStatus {
     Done,
@@ -32,7 +32,7 @@ pub enum GoalStatus {
     Waiting,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
 pub struct GoalPlan {
     pub id: String,
     pub name: String,
@@ -50,6 +50,7 @@ pub struct GoalPlan {
     /// Fully saved and something to buy: take it out of the reserve and buy it.
     pub ready: bool,
     /// For a goal that's behind: the month it would be reached at this month's pace.
+    #[ts(type = "string | null")]
     pub reached_by: Option<Date>,
     /// For a goal that's behind or drawn on: what to do about it, plainly.
     pub fixes: Vec<String>,
@@ -64,9 +65,11 @@ pub struct GoalPlan {
     /// What withdrawals asked of this goal beyond what it held (for the plan's dip order).
     pub untaken_paise: i64,
     /// The date it is planned to be reached: its own date, moved later by its draws' refill months.
+    #[ts(type = "string | null")]
     pub ready_by: Option<Date>,
     /// After a draw: the first of the month it is whole again at its refill pace, while that is
     /// still ahead.
+    #[ts(type = "string | null")]
     pub back_on_track_by: Option<Date>,
 }
 

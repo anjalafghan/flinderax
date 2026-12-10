@@ -17,7 +17,7 @@ use super::period::Period;
 use super::spending::{dates_allowance, SpendSeen};
 
 /// One step of the month.
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, PartialEq, Eq, ts_rs::TS)]
 pub struct Step {
     /// `save` | `invest` | `needs` | `wants` | `dates` | `cards` | `spend`
     pub key: &'static str,
@@ -31,7 +31,7 @@ pub struct Step {
 
 /// The Dates part this month: your share of the Dates budget plus the partner's spending money,
 /// what has gone on dates, and what is left. Planned dates are said, not taken off.
-#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq, ts_rs::TS)]
 pub struct DatesPot {
     pub budget_paise: i64,
     pub partner_paise: i64,

@@ -1,0 +1,115 @@
+//! TypeScript types generated from the Rust API structs, so the web can't drift from them. The test
+//! writes `web/src/services/generated.ts` with `UPDATE_GOLDEN=1` and fails when the file is stale.
+//! Add a struct by deriving `ts_rs::TS` on it and listing it below. Amounts are paise, well under
+//! 2^53, so `i64` is `number`; a `time::Date` is a `"YYYY-MM-DD"` string (`#[ts(type = "string")]`).
+
+use ts_rs::{Config, Dependency, TS};
+
+use crate::rules::money::{
+    actions::{Action, LedgerAction, LedgerPart},
+    bills::{BillKind, Upcoming},
+    budget::{Budget, SplitLine},
+    cash::CardOut,
+    earmarks::{AccountEarmarks, BankCheck, Earmark, EarmarkKind, Gap, GapCause, QuestionOut},
+    goals::{GoalPlan, GoalStatus},
+    how::{Figure, How, Term},
+    input::{GoalBucket, Role},
+    order::{DatesPot, Step},
+    period::{NextIncome, NextPeriod, PeriodOut, Planned, PlannedItem, Recovery, Status},
+    spare::{SparePlan, SpareStep},
+    spending::{DatesSpending, Spending, SpreadPaid},
+    CashOut, Plan,
+};
+
+const FILE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/web/src/services/generated.ts");
+
+macro_rules! types {
+    ($($t:ty),* $(,)?) => {
+        /// Each listed type: its declaration and the types it names.
+        fn listed(cfg: &Config) -> Vec<(String, String, Vec<Dependency>)> {
+            vec![$((<$t>::name(cfg), <$t>::decl(cfg), <$t>::dependencies(cfg))),*]
+        }
+    };
+}
+
+types!(
+    // The Date Jar
+    crate::jar::api::BudgetView,
+    crate::jar::api::Rollover,
+    crate::jar::api::PastMonth,
+    // Money: the plan and everything in it
+    Plan,
+    PeriodOut,
+    NextIncome,
+    Figure,
+    How,
+    Term,
+    Status,
+    Budget,
+    SplitLine,
+    GoalPlan,
+    GoalStatus,
+    GoalBucket,
+    Spending,
+    SpreadPaid,
+    DatesSpending,
+    CashOut,
+    AccountEarmarks,
+    Earmark,
+    EarmarkKind,
+    Gap,
+    GapCause,
+    BankCheck,
+    Role,
+    CardOut,
+    QuestionOut,
+    DatesPot,
+    Step,
+    Upcoming,
+    BillKind,
+    Action,
+    LedgerAction,
+    LedgerPart,
+    Recovery,
+    NextPeriod,
+    Planned,
+    PlannedItem,
+    SparePlan,
+    SpareStep,
+    // `GET /api/accounts`
+    crate::http::accounts::AccountOut,
+);
+
+fn config() -> Config {
+    Config::new().with_large_int("number")
+}
+
+fn render() -> String {
+    let mut out = String::from("// Generated from the Rust structs by `src/ts_bindings.rs`. Do not edit:\n// change the struct, then run `UPDATE_GOLDEN=1 cargo test ts_bindings`.\n\n");
+    for (_, decl, _) in listed(&config()) {
+        out += "export ";
+        out += &decl;
+        out += "\n\n";
+    }
+    out.trim_end().to_string() + "\n"
+}
+
+#[test]
+fn every_type_a_listed_type_names_is_listed_too() {
+    let all = listed(&config());
+    let names: Vec<&str> = all.iter().map(|(n, _, _)| n.as_str()).collect();
+    let missing: Vec<String> =
+        all.iter().flat_map(|(n, _, deps)| deps.iter().filter(|d| !names.contains(&d.ts_name.as_str())).map(move |d| format!("{} (in {n})", d.ts_name))).collect();
+    assert!(missing.is_empty(), "list these in ts_bindings.rs: {missing:?}");
+}
+
+#[test]
+fn generated_types_match_the_rust_structs() {
+    let now = render();
+    if std::env::var("UPDATE_GOLDEN").is_ok() {
+        std::fs::write(FILE, &now).unwrap();
+        return;
+    }
+    let pinned = std::fs::read_to_string(FILE).unwrap_or_default();
+    assert!(pinned == now, "web/src/services/generated.ts is stale; rerun with UPDATE_GOLDEN=1");
+}

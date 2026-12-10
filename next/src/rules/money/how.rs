@@ -7,7 +7,7 @@ use serde::Serialize;
 pub use crate::rules::ingest::format_inr;
 
 /// One term of a how line. Signed: what is added is positive, what is taken off negative.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
 pub struct Term {
     pub label: String,
     pub paise: i64,
@@ -20,7 +20,7 @@ impl Term {
 }
 
 /// A sum in words: terms in order, then what they come to.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
 pub struct How {
     pub terms: Vec<Term>,
     /// What the terms come to, once [`How::equals`] has closed it.
@@ -83,7 +83,7 @@ fn format_inr_abs(paise: i64) -> String {
 }
 
 /// A figure and the line that makes it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
 pub struct Figure {
     pub paise: i64,
     pub how: How,

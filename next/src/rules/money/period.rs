@@ -41,7 +41,7 @@ pub fn scale(amount: i64, num: i64, den: i64) -> i64 {
     (i128::from(amount) * i128::from(num) / i128::from(den.max(1))).clamp(i128::from(i64::MIN), i128::from(i64::MAX)) as i64
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ts_rs::TS)]
 #[serde(rename_all = "lowercase")]
 pub enum Status {
     Green,
@@ -49,18 +49,21 @@ pub enum Status {
     Red,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
 pub struct NextIncome {
     pub label: String,
+    #[ts(type = "string")]
     pub arrives: Date,
 }
 
 /// The pay period as the plan says it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
 pub struct PeriodOut {
     /// The last payday (the key for this period's allocation in the ledger).
+    #[ts(type = "string")]
     pub start: Date,
     /// The next payday: the safe number covers today up to this date.
+    #[ts(type = "string")]
     pub until: Date,
     pub days_left: i64,
     /// "October money".
@@ -69,7 +72,7 @@ pub struct PeriodOut {
 }
 
 /// How to pay back a shortfall in small monthly chunks instead of breaking an FD.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
 pub struct Recovery {
     pub owed_paise: i64,
     pub months: i64,
@@ -77,9 +80,10 @@ pub struct Recovery {
 }
 
 /// What the next pay period already has to cover, shown as a heads-up only.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
 pub struct NextPeriod {
     pub label: String,
+    #[ts(type = "string")]
     pub arrives: Date,
     pub income_paise: i64,
     pub committed_paise: i64,
@@ -88,18 +92,19 @@ pub struct NextPeriod {
 
 /// Money already earmarked out of Safe to Spend: planned dates. It is not taken off the number;
 /// it is said beside it.
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, PartialEq, Eq, ts_rs::TS)]
 pub struct Planned {
     pub total_paise: i64,
     pub items: Vec<PlannedItem>,
 }
 
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, PartialEq, Eq, ts_rs::TS)]
 pub struct PlannedItem {
     /// `date`
     pub kind: &'static str,
     pub label: String,
     pub amount_paise: i64,
+    #[ts(type = "string | null")]
     pub on: Option<Date>,
 }
 

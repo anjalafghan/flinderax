@@ -76,13 +76,15 @@ impl CardBills {
 }
 
 /// One card as the plan sees it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
 pub struct CardOut {
     pub card_id: String,
     pub name: String,
     pub due_now_paise: i64,
+    #[ts(type = "string | null")]
     pub due_date: Option<Date>,
     pub next_bill_est_paise: i64,
+    #[ts(type = "string | null")]
     pub next_due_date: Option<Date>,
     pub pay_from_account_id: Option<String>,
     /// Already moved for the bill due / the next bill (never past the bill).
@@ -91,6 +93,7 @@ pub struct CardOut {
     /// Still to move to the account that pays it.
     pub to_move_paise: i64,
     pub spent_this_period_paise: Option<i64>,
+    #[ts(type = "string | null")]
     pub last_updated: Option<Date>,
 }
 
@@ -114,7 +117,7 @@ pub fn card_out(c: &CardIn) -> CardOut {
 
 /// Cash in the spending account. The savings top-up only ever comes from cash BEYOND the spending
 /// pot you still have: it never eats it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ts_rs::TS)]
 pub struct Cash {
     /// Balance less fixed payments, card money still to move and goals kept here.
     pub free_before_top_up: i64,

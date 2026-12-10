@@ -20,7 +20,7 @@ pub struct CardNumbers {
     pub pending_charges: i64,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ts_rs::TS)]
 pub struct CardAmounts {
     pub due_now_paise: i64,
     pub next_bill_est_paise: i64,

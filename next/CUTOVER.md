@@ -53,9 +53,12 @@ was left out of Stage 1 on purpose; tick it off when it lands.
 
 ## Carried from Stage 1 (see `STAGE1_NOTES.md`)
 
-- [ ] `dates_saving` (the trips RD's monthly payment) comes back with commitments in Stage 2;
+- [x] `dates_saving` (the trips RD's monthly payment) comes back with commitments in Stage 2;
       `/api/joy/summary` and `/api/joy/settle` differ from the old app by exactly that until then.
-- [ ] `money::dates_month` and the Dates money pieces that read commitments.
+      (Stage 2 Task 4: `jar::money::dates_saving` reads commitments into accounts kept for Dates.)
+- [x] `money::dates_month` and the Dates money pieces that read commitments (Stage 2 Task 4:
+      `jar::money::{dates_month, partner_covers, planned_dates}` on one connection, read by the
+      money loader).
 - [ ] `card_emis`: booking the EMI itself when a card buy is converted (today only the purchase is
       re-filed `emi_purchase`).
 - [ ] Holder names (`user_settings.holder_names`): `db::ingest::holder_names` returns none until the

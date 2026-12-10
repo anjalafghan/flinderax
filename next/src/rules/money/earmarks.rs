@@ -23,7 +23,7 @@ use super::how::{format_inr, Figure, How, Term};
 use super::input::{AccountIn, Accounts, GoalBucket, PlanInput, Role};
 use super::period::Period;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ts_rs::TS)]
 #[serde(rename_all = "snake_case")]
 pub enum EarmarkKind {
     NeedGoal,
@@ -38,7 +38,7 @@ pub enum EarmarkKind {
     Locked,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
 pub struct Earmark {
     pub kind: EarmarkKind,
     pub label: String,
@@ -48,9 +48,10 @@ pub struct Earmark {
 }
 
 /// A withdrawal that pushed an account below what it promised.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
 pub struct GapCause {
     pub txn_id: String,
+    #[ts(type = "string")]
     pub on: Date,
     pub amount_paise: i64,
     /// How much of the promised money it took.
@@ -58,7 +59,7 @@ pub struct GapCause {
 }
 
 /// What an account is short of its earmarks.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
 pub struct Gap {
     pub paise: i64,
     /// Newest first.
@@ -68,7 +69,7 @@ pub struct Gap {
 }
 
 /// The bank's own figure disagreeing with the engine's (filled by the bank-text checks).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
 pub struct BankCheck {
     pub at: String,
     pub expected_paise: i64,
@@ -76,7 +77,7 @@ pub struct BankCheck {
     pub diff_paise: i64,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
 pub struct AccountEarmarks {
     pub account_id: String,
     pub name: String,
@@ -92,10 +93,11 @@ pub struct AccountEarmarks {
 }
 
 /// A reserve withdrawal waiting for (or with) an answer.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
 pub struct QuestionOut {
     pub txn_id: String,
     pub account_id: String,
+    #[ts(type = "string")]
     pub on: Date,
     pub merchant: Option<String>,
     pub amount_paise: i64,

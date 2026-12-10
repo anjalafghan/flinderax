@@ -10,6 +10,7 @@ pub mod autopost;
 pub mod bills;
 pub mod budget;
 pub mod calendar;
+pub mod card_spend;
 pub mod cards;
 pub mod cash;
 pub mod earmarks;
@@ -41,7 +42,7 @@ use spare::{SpareBill, SpareGoal, SpareIn, SparePlan};
 use spending::Spending;
 
 /// Cash in the spending account, as the plan works it out.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ts_rs::TS)]
 pub struct CashOut {
     pub free_before_top_up: i64,
     pub alloc_remaining: i64,
@@ -52,8 +53,9 @@ pub struct CashOut {
 }
 
 /// Everything the engine says about the money today.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
 pub struct Plan {
+    #[ts(type = "string")]
     pub today: Date,
     pub period: PeriodOut,
     pub safe_to_spend: Figure,

@@ -6,12 +6,20 @@ use axum::{extract::State, Extension, Json};
 use serde::{Deserialize, Serialize};
 use time::Date;
 
+use sqlx::SqliteConnection;
+
 use crate::{
     jar::{
         common::{bad_request, AppError},
         couple::couple_of,
     },
-    rules::joy_money::{match_dates, your_share, DateSpend, Debit},
+    rules::{
+        joy_money::{match_dates, your_share, DateSpend, Debit},
+        money::{
+            calendar::monthly_equivalent,
+            input::{Bucket, DatesIn, PlannedDateIn},
+        },
+    },
     state::AppState,
 };
 
@@ -181,18 +189,20 @@ pub struct Summary {
 
 /// `GET /api/joy/summary`: this month's date spending with your share.
 pub async fn summary(State(state): State<AppState>, Extension((user_id, _)): User) -> Result<Json<Summary>, AppError> {
-    let db = &state.db;
-    if let Some((couple, who)) = couple_of(db, &user_id).await? {
-        let p = local_payload(db, &couple, Some(who)).await?;
-        let partner = partner_covers(db, &couple, who, this_month_budget(&p, state.today())).await?;
-        // Settings show what they put in all told; the part that goes into a trips RD is said beside it.
-        let all_in = covers(db, &couple, 1 - who).await?.unwrap_or(partner);
-        let mut out = Summary { connected: true, partner_paise: all_in, dates_saving_paise: dates_saving(db, &couple).await?, ..Default::default() };
-        out.labelled = label_dates(db, &user_id, &p).await?;
-        fill_month(&mut out, &p, partner, state.today());
-        return Ok(Json(out));
-    }
-    Ok(Json(Summary::default()))
+    let today = state.today();
+    let mut conn = state.db.acquire().await?;
+    let Some((couple, who)) = couple_of(&mut *conn, &user_id).await? else { return Ok(Json(Summary::default())) };
+    let p = local_payload(&mut conn, &couple, Some(who), today).await?;
+    let partner = partner_covers(&mut conn, &couple, who, this_month_budget(&p, today), today).await?;
+    // Settings show what they put in all told; the part that goes into a trips RD is said beside it.
+    let all_in = covers(&mut conn, &couple, 1 - who).await?.unwrap_or(partner);
+    let saving = dates_saving(&mut conn, &couple, today).await?;
+    // Labelling writes through the pool: this connection goes back first.
+    drop(conn);
+    let mut out = Summary { connected: true, partner_paise: all_in, dates_saving_paise: saving, ..Default::default() };
+    out.labelled = label_dates(&state.db, &user_id, &p).await?;
+    fill_month(&mut out, &p, partner, today);
+    Ok(Json(out))
 }
 
 /// This month's figures and recent entries from a payload, with your share.
@@ -229,17 +239,18 @@ fn fill_month(out: &mut Summary, p: &JoyPayload, partner_paise: i64, today: Date
 
 const LOCAL_MONTHS: i64 = 6;
 
-/// The same figures Joy's `/api/v1/spending` gave, read from the Dates tables (whole rupees).
-pub async fn local_payload(db: &sqlx::SqlitePool, couple: &str, who: Option<usize>) -> Result<JoyPayload, AppError> {
+/// The same figures Joy's `/api/v1/spending` gave, read from the Dates tables (whole rupees), for
+/// the six months up to `today`'s.
+pub async fn local_payload(db: &mut SqliteConnection, couple: &str, who: Option<usize>, today: Date) -> Result<JoyPayload, AppError> {
     use crate::jar::db as jdb;
-    // This month from the database's local clock, as everywhere in Dates; the five before it by arithmetic.
-    let this_month = jdb::month_offset(db, 0).await?;
+    // This month from the app's clock (Stage 1 read the database's local clock); the five before it by arithmetic.
+    let this_month = crate::rules::dates::month_key_of(today);
     let months_list: Vec<String> = match crate::rules::dates::parse_year_month(&this_month) {
         Some(now) => (0..LOCAL_MONTHS as i32).rev().map(|back| crate::rules::dates::month_key_of_index(now - back)).collect(),
         None => vec![this_month],
     };
-    let standing = jdb::setting(db, couple, "monthly_budget").await?.and_then(|v| v.trim().parse::<i64>().ok()).filter(|b| *b > 0);
-    let budgets = jdb::month_budgets(db, couple).await?;
+    let standing = jdb::setting(&mut *db, couple, "monthly_budget").await?.and_then(|v| v.trim().parse::<i64>().ok()).filter(|b| *b > 0);
+    let budgets = jdb::month_budgets(&mut *db, couple).await?;
     let mut months = Vec::new();
     for m in &months_list {
         let row = budgets.get(m).copied();
@@ -247,7 +258,7 @@ pub async fn local_payload(db: &sqlx::SqlitePool, couple: &str, who: Option<usiz
             month: m.clone(),
             budget: row.map(|(base, _)| base).or(standing),
             carry: row.map_or(0, |(_, carry)| carry),
-            spent: jdb::spent_in_month(db, couple, m).await?,
+            spent: jdb::spent_in_month(&mut *db, couple, m).await?,
         });
     }
     let (oldest, newest) = (months_list[0].clone(), months_list[months_list.len() - 1].clone());
@@ -278,7 +289,7 @@ pub async fn local_payload(db: &sqlx::SqlitePool, couple: &str, who: Option<usiz
     .bind(&oldest)
     .bind(&newest)
     .bind(who.map_or(-1, |w| w as i64))
-    .fetch_all(db)
+    .fetch_all(&mut *db)
     .await?;
     let entries = rows
         .into_iter()
@@ -295,18 +306,18 @@ pub struct PartnerMoney {
     pub amount: i64,
 }
 
-async fn paise_setting(db: &sqlx::SqlitePool, couple: &str, key: &str) -> Result<Option<i64>, AppError> {
+async fn paise_setting(db: &mut SqliteConnection, couple: &str, key: &str) -> Result<Option<i64>, AppError> {
     Ok(crate::jar::db::setting(db, couple, key).await?.and_then(|v| v.trim().parse::<i64>().ok()).map(|v| v.max(0)))
 }
 
 /// What the person in `slot` puts in each month (`COVERS_<slot>`). `None` when unset. Money of
 /// theirs saved for dates (a trips RD) is an RD account marked for Dates, not a part of this.
-async fn covers(db: &sqlx::SqlitePool, couple: &str, slot: usize) -> Result<Option<i64>, AppError> {
+async fn covers(db: &mut SqliteConnection, couple: &str, slot: usize) -> Result<Option<i64>, AppError> {
     paise_setting(db, couple, &format!("COVERS_{slot}")).await
 }
 
-pub async fn partner_money(db: &sqlx::SqlitePool, user_id: &str) -> Result<Option<PartnerMoney>, AppError> {
-    let Some((couple, who)) = couple_of(db, user_id).await? else { return Ok(None) };
+pub async fn partner_money(db: &mut SqliteConnection, user_id: &str) -> Result<Option<PartnerMoney>, AppError> {
+    let Some((couple, who)) = couple_of(&mut *db, user_id).await? else { return Ok(None) };
     let Some(amount) = covers(db, &couple, 1 - who).await?.filter(|a| *a > 0) else { return Ok(None) };
     let slot = who as i64;
     let name: Option<String> = sqlx::query_scalar(
@@ -320,13 +331,65 @@ pub async fn partner_money(db: &sqlx::SqlitePool, user_id: &str) -> Result<Optio
     Ok(Some(PartnerMoney { name, amount }))
 }
 
-/// What goes into accounts kept for Dates (a trips RD) this month, from either of you: monthly
-/// payments into an RD / FD marked for Dates. It comes out of what the person who covers puts in,
-/// and is not part of the budget to spend on dates.
-pub async fn dates_saving(_db: &sqlx::SqlitePool, _couple: &str) -> Result<i64, AppError> {
-    // The money side (fixed payments, RDs marked for Dates) is rebuilt in a later stage; until
-    // then nothing goes into a trips RD, exactly as for a couple with no such RD in the old app.
-    Ok(0)
+/// What goes into accounts kept for Dates (a trips RD) in `today`'s month, from either of you:
+/// the active fixed payments into an RD / FD marked for Dates, each at its monthly equivalent. It
+/// comes out of what the person who covers puts in, and is not part of the budget to spend on dates.
+pub async fn dates_saving(db: &mut SqliteConnection, couple: &str, today: Date) -> Result<i64, AppError> {
+    let users: Vec<(Option<String>, Option<String>)> = sqlx::query_as("SELECT user_0, user_1 FROM couples WHERE couple_id = ?").bind(couple).fetch_all(&mut *db).await?;
+    let month = crate::rules::dates::month_index(today);
+    let mut total = 0i64;
+    for uid in users.into_iter().flat_map(|(a, b)| [a, b]).flatten() {
+        total = crate::db::money::commitments::load_commitments(&mut *db, &uid)
+            .await?
+            .iter()
+            .filter(|c| c.active && c.bucket == Bucket::Dates)
+            .map(|c| monthly_equivalent(c, month))
+            .fold(total, i64::saturating_add);
+    }
+    Ok(total)
+}
+
+/// This month in Dates for the money engine: the monthly budget, what the partner covers of it,
+/// and what has gone on dates. `None` outside a couple or with no budget set this month.
+pub async fn dates_month(db: &mut SqliteConnection, user_id: &str, today: Date) -> Result<Option<DatesIn>, AppError> {
+    let Some((couple, who)) = couple_of(&mut *db, user_id).await? else { return Ok(None) };
+    let p = local_payload(db, &couple, Some(who), today).await?;
+    let this_month = crate::rules::dates::month_key_of(today);
+    let Some(m) = p.months.iter().find(|m| m.month == this_month) else { return Ok(None) };
+    // Carry-over is left out: Dates money left at payday goes to savings with the monthly move.
+    let Some(budget) = m.budget.filter(|b| *b > 0) else { return Ok(None) };
+    let partner = partner_covers(db, &couple, who, budget, today).await?;
+    Ok(Some(DatesIn { budget, partner_covers: partner.min(budget), spent: m.spent }))
+}
+
+/// Dates kept for `today` or later whose cost is not yet paid: the estimate, less what linked
+/// payments already paid, in paise. A surprise still sealed from this user keeps its amount but not
+/// its name. (The old app compared with the instant now; the engine has only the day.)
+pub async fn planned_dates(db: &mut SqliteConnection, user_id: &str, today: Date) -> Result<Vec<PlannedDateIn>, AppError> {
+    let Some((couple, who)) = couple_of(&mut *db, user_id).await? else { return Ok(Vec::new()) };
+    let rows: Vec<(String, String, i64)> = sqlx::query_as(
+        "SELECT date(h.planned_at, 'unixepoch', 'localtime'),
+                CASE WHEN h.surprise = 1 AND h.revealed = 0 AND COALESCE(h.drawn_by, -1) <> ?2
+                     THEN 'A surprise date' ELSE COALESCE(a.title, 'A date') END,
+                MAX(h.est_cost
+                    - CASE WHEN EXISTS (SELECT 1 FROM joy_history_txns l WHERE l.history_id = h.id) THEN COALESCE(h.actual_cost, 0) ELSE 0 END, 0)
+           FROM joy_history h LEFT JOIN joy_activities a ON a.id = h.activity_id
+          WHERE h.couple_id = ?1 AND h.outcome = 'did_it'
+            -- A cost typed by hand is the whole cost; linked payments (an advance, say) are part of it
+            -- and already counted as spent, so only the rest is still held.
+            AND (h.actual_cost IS NULL OR EXISTS (SELECT 1 FROM joy_history_txns l WHERE l.history_id = h.id))
+            AND h.planned_at IS NOT NULL AND date(h.planned_at, 'unixepoch', 'localtime') >= ?3 AND h.est_cost > 0
+          ORDER BY h.planned_at, h.id",
+    )
+    .bind(&couple)
+    .bind(who as i64)
+    .bind(today.to_string())
+    .fetch_all(&mut *db)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|(day, label, amount)| Some(PlannedDateIn { date: crate::rules::dates::parse_ymd(&day)?, label, amount }))
+        .collect())
 }
 
 /// What the other person puts towards spending on dates each month out of `budget` (the money to
@@ -334,18 +397,18 @@ pub async fn dates_saving(_db: &sqlx::SqlitePool, _couple: &str) -> Result<i64, 
 /// when only yours is set, the rest of the budget (so the two of you always see shares that add
 /// up); else half the budget when there are two of you; else nothing. Money and Dates both use
 /// this, so the date pot is the same on both pages.
-pub async fn partner_covers(db: &sqlx::SqlitePool, couple: &str, who: usize, budget: i64) -> Result<i64, AppError> {
+pub async fn partner_covers(db: &mut SqliteConnection, couple: &str, who: usize, budget: i64, today: Date) -> Result<i64, AppError> {
     if let Some(total) = covers(db, couple, 1 - who).await? {
-        return Ok((total - dates_saving(db, couple).await?).max(0));
+        return Ok((total - dates_saving(db, couple, today).await?).max(0));
     }
     if let Some(total) = covers(db, couple, who).await? {
-        return Ok((budget - (total - dates_saving(db, couple).await?).max(0)).max(0));
+        return Ok((budget - (total - dates_saving(db, couple, today).await?).max(0)).max(0));
     }
     let two = sqlx::query_scalar!(
         r#"SELECT (user_0 IS NOT NULL AND user_1 IS NOT NULL) AS "two!: bool" FROM couples WHERE couple_id = ?"#,
         couple
     )
-    .fetch_one(db)
+    .fetch_one(&mut *db)
     .await?;
     Ok(if two { budget / 2 } else { 0 })
 }
@@ -385,9 +448,13 @@ pub struct SettleOut {
 pub async fn settle(State(state): State<AppState>, Extension((user_id, _)): User) -> Result<Json<SettleOut>, AppError> {
     let db = &state.db;
     let (couple, who) = crate::jar::couple::require_couple(db, &user_id).await?;
-    let p = local_payload(db, &couple, Some(who)).await?;
+    let (p, partner) = {
+        let mut conn = db.acquire().await?;
+        let p = local_payload(&mut conn, &couple, Some(who), state.today()).await?;
+        let partner = partner_covers(&mut conn, &couple, who, p.monthly_budget.unwrap_or(0), state.today()).await?;
+        (p, partner)
+    };
     let budget = p.monthly_budget.unwrap_or(0);
-    let partner = partner_covers(db, &couple, who, budget).await?;
     let your_share_bps = if budget > 0 { ((budget - partner).clamp(0, budget) * 10_000) / budget } else { 5_000 };
     let since = format!("{}-01", p.months.first().map(|m| m.month.as_str()).unwrap_or("1970-01"));
     let users = sqlx::query!(r#"SELECT user_0, user_1 FROM couples WHERE couple_id = ?"#, couple).fetch_one(db).await?;

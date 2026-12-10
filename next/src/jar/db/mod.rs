@@ -1191,7 +1191,7 @@ pub async fn month_offset(db: &SqlitePool, back: i64) -> sqlx::Result<String> {
 }
 
 /// Spent in the given "YYYY-MM" (see `spent_this_month`).
-pub async fn spent_in_month(db: &SqlitePool, couple: &str, month: &str) -> sqlx::Result<i64> {
+pub async fn spent_in_month<'e>(db: impl sqlx::SqliteExecutor<'e>, couple: &str, month: &str) -> sqlx::Result<i64> {
     sqlx::query_scalar(
         "SELECT
            (SELECT COALESCE(SUM(MAX(actual_cost, 0)), 0) FROM joy_history
@@ -1251,7 +1251,7 @@ pub async fn month_budget(db: &SqlitePool, couple: &str, month: &str) -> sqlx::R
 }
 
 /// Every month the couple has settled: month ("YYYY-MM") -> (base, carry).
-pub async fn month_budgets(db: &SqlitePool, couple: &str) -> sqlx::Result<std::collections::HashMap<String, (i64, i64)>> {
+pub async fn month_budgets<'e>(db: impl sqlx::SqliteExecutor<'e>, couple: &str) -> sqlx::Result<std::collections::HashMap<String, (i64, i64)>> {
     let rows: Vec<(String, i64, i64)> = sqlx::query_as("SELECT month, base, carry FROM joy_month_budget WHERE couple_id = ?")
         .bind(couple)
         .fetch_all(db)
@@ -1331,7 +1331,7 @@ pub async fn other_spending_in_month(db: &SqlitePool, couple: &str, month: &str)
     .await
 }
 
-pub async fn setting(db: &SqlitePool, couple: &str, key: &str) -> sqlx::Result<Option<String>> {
+pub async fn setting<'e>(db: impl sqlx::SqliteExecutor<'e>, couple: &str, key: &str) -> sqlx::Result<Option<String>> {
     sqlx::query_scalar("SELECT value FROM joy_settings WHERE couple_id = ? AND key = ?")
         .bind(couple)
         .bind(key)

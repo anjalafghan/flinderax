@@ -1,20 +1,55 @@
-//! `GET /api/accounts`: the signed-in person's accounts with each balance and how fresh it is: the
-//! real figure's instant and kind, and how many amount-only moves count on top of it, so a page can
-//! say "₹X · bank text 5 min ago · 2 moves since". Stage 2 builds the rest of the money engine here.
+//! `GET /api/accounts`: the signed-in person's accounts, each with its balance and earmarks from the
+//! same plan the summary shows (so the two screens always agree), plus how fresh the balance is:
+//! the real figure's kind and how many amount-only moves count on top of it, so a page can say
+//! "₹X · bank text 5 min ago · 2 moves since".
 
 use axum::{Extension, Json, Router, extract::State, routing::get};
+use serde::Serialize;
 
 use crate::{
-    db::ledger::{self, AccountRow},
+    db::{ledger, money::plan_for},
     http::{
         auth::{User, protected},
         error::AppError,
     },
+    rules::money::earmarks::AccountEarmarks,
     state::AppState,
 };
 
-pub async fn list(State(state): State<AppState>, Extension((user_id, _)): User) -> Result<Json<Vec<AccountRow>>, AppError> {
-    Ok(Json(ledger::list_accounts(&state.db, &user_id).await?))
+/// One account: the plan's earmarks and free money, and the ledger's freshness.
+#[derive(Debug, Serialize, ts_rs::TS)]
+pub struct AccountOut {
+    #[serde(flatten)]
+    pub plan: AccountEarmarks,
+    pub kind: String,
+    pub institution: Option<String>,
+    pub last_4_digits: Option<String>,
+    /// bank_text | statement | typed (estimate: a figure carried over from the old app).
+    pub balance_source: Option<String>,
+    /// How many amount-only moves count on top of the real figure.
+    pub moves_since: i64,
+}
+
+pub async fn list(State(state): State<AppState>, Extension((user_id, _)): User) -> Result<Json<Vec<AccountOut>>, AppError> {
+    let (_, plan) = plan_for(&state, &user_id).await?;
+    let rows = ledger::list_accounts(&state.db, &user_id).await?;
+    let mut out: Vec<AccountOut> = plan
+        .accounts
+        .into_iter()
+        .filter_map(|a| {
+            let row = rows.iter().find(|r| r.account_id == a.account_id)?;
+            Some(AccountOut {
+                kind: row.kind.clone(),
+                institution: row.institution.clone(),
+                last_4_digits: row.last_4_digits.clone(),
+                balance_source: row.balance_source.clone(),
+                moves_since: row.moves_since,
+                plan: a,
+            })
+        })
+        .collect();
+    out.sort_by(|a, b| (&a.plan.name, &a.plan.account_id).cmp(&(&b.plan.name, &b.plan.account_id)));
+    Ok(Json(out))
 }
 
 /// `GET /api/accounts`, signed in.

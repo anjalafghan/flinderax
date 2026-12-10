@@ -149,14 +149,14 @@ pub fn spend_seen(input: &PlanInput, from: Date, to: Date) -> SpendSeen {
 }
 
 /// One spread payment and what has paid it so far this period.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
 pub struct SpreadPaid {
     pub commitment_id: String,
     pub paid_paise: i64,
 }
 
 /// Spending so far this period against the spending allowance.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
 pub struct Spending {
     /// False when card snapshots can't tell us, so `spent_paise` is unknown.
     pub tracked: bool,
@@ -180,7 +180,7 @@ pub struct Spending {
 
 /// The Dates part of the allowance: your share of the Dates budget plus the partner's spending
 /// money, less what has gone on dates. `left_paise` is negative when dates went over.
-#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq, ts_rs::TS)]
 pub struct DatesSpending {
     pub allowance_paise: i64,
     pub spent_paise: i64,
