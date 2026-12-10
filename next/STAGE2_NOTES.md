@@ -52,8 +52,10 @@
   check (`checks::latest` ignores checks older than `balance_as_of`). S2-R24: a statement's closing
   figure is checked too, with expected = `expected_at(as_of)` + the net of the rows this import
   added dated after the previous real figure (they moved no balance); agreeing clears the open
-  check, a difference is recorded. No check when an added row falls on the previous figure's own
-  local day (before or after it is unknown). **Requirement for typed balances:** nothing writes a
+  check, a difference is recorded. S2-R26: an added row on the previous figure's own local day may
+  be before or after it, so the figure agreeing with either reading (counted or not) agrees;
+  otherwise the check is recorded with the row counted. A check is never superseded without a
+  verdict. **Requirement for typed balances:** nothing writes a
   typed balance yet; the writer, when it comes, must record (or replace) a check the same way and
   run the S2-R25 ratchet in its transaction, with tests.
 - **CRED pass-through at ingest (S2-R4, Task 7).** After a text or a statement is stored,
@@ -90,8 +92,10 @@
   gap closes a later loss with no debit row is asked rather than taken by the old answer. S2-R25:
   the same ratchet (`settle::lower_undated_for`, a no-op without before-answers) runs inside every
   write that can close a reserve gap: text ingest, statement import (both routes) and, through
-  `settle`, tap record and undo; so a close and a new loss with no look at the plan between still
-  ask. The ratchet also lowers when a withdrawal in the answer's window explains part of the
+  `settle`, tap record and undo, and a hand entry's amount or day fix
+  (`POST /api/ingest/transactions/update`); so a close and a new loss with no look at the plan
+  between still ask. **Every future balance writer must call `lower_undated_for` in its
+  transaction.** The ratchet also lowers when a withdrawal in the answer's window explains part of the
   undated shortfall: it errs toward asking again, which is safe.
 - **EMI booking key (Task 7).** `card_emis` is booked once per card, principal, monthly amount and
   months (the old rule), not per month: a forward a month later books nothing, and two EMIs of the

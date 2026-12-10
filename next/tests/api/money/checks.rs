@@ -202,6 +202,31 @@ async fn a_newer_statement_figure_is_checked() {
     }
 }
 
+/// S2-R26 (the re-review's probe): a row the statement adds on the previous figure's own local day
+/// may be before or after that figure. The bank's figure agreeing with either expectation clears
+/// the open check; otherwise a check is recorded with the row counted. Never superseded unjudged.
+#[tokio::test]
+async fn a_same_day_statement_row_still_gets_a_verdict() {
+    // (closing, the check shown after)
+    for (closing, shown) in [("14600.00", Some(-500_000)), ("19600.00", None), ("19800.00", None)] {
+        let t = app_at(None, NOW).await;
+        let s = person(&t).await;
+        let p = seed(&t, &s).await;
+        paste(&t, &s, &kotak_debit("100", "10:00", "ZEPTO", 430512349930, Some("19,800.00"))).await;
+        assert_eq!(account(&summary(&t, &s).await, &format!("{p}kotak"))["bank_check"]["diff_paise"], -10_000);
+        let csv = format!("{HEADER}10/12/26,UPI-SWIGGY-SWIGGY@YBL-YESB0000001-612345679931-X,10/12/26,200.00,,612345679931,{closing}\r\n");
+        let r = post_as(&t, &s, "/api/ingest/statement", json!({ "csv": csv, "account_id": format!("{p}kotak") })).await;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+        assert!(r.json["balance_updated"].is_object(), "{}", r.text);
+        let plan = summary(&t, &s).await;
+        let check = &account(&plan, &format!("{p}kotak"))["bank_check"];
+        assert_eq!(check["diff_paise"].as_i64(), shown, "closing {closing}: {check}");
+        if shown.is_some() {
+            assert_eq!(check["expected_paise"], 1_960_000, "the same-day row counted");
+        }
+    }
+}
+
 fn kotak_credit(rupees: &str, day: &str, from: &str, reference: u64) -> String {
     format!("Dear User, your A/c X2222-credited by Rs.{rupees} on {day} transfer from {from} Ref No {reference} -BANK")
 }

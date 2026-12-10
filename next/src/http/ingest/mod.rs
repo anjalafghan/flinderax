@@ -294,6 +294,8 @@ async fn atm_wallet_of(db: &mut SqliteConnection, user_id: &str, t: &TxnRow) -> 
 pub async fn update(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<UpdateTxn>) -> Result<Json<UpdateResult>, AppError> {
     let mut tx = state.db.begin_with("BEGIN IMMEDIATE").await?;
     let out = update_in(&mut tx, &state, &user_id, p).await?;
+    // S2-R25: a hand entry's new amount or day moves a balance, which can close a reserve gap.
+    crate::db::money::settle::lower_undated_for(&mut tx, &user_id, state.today(), state.utc_offset_minutes).await?;
     tx.commit().await?;
     Ok(Json(out))
 }

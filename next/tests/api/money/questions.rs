@@ -399,6 +399,27 @@ async fn a_gap_closed_by_a_text_lowers_the_answer_before_the_next_text() {
     assert_eq!(stored().await, 0);
 }
 
+/// S2-R25: fixing a hand entry's amount moves a balance, so it runs the ratchet in its own
+/// transaction too (here the reserve's gap had already closed with no look at the plan since).
+#[tokio::test]
+async fn fixing_a_hand_entry_lowers_what_a_before_answer_saw() {
+    let t = app().await;
+    let s = person(&t).await;
+    let p = seed_gold(&t, &s).await;
+    exec(&t, &s, &p, "UPDATE transactions SET occurred_on = '2026-10-20' WHERE txn_id = '{p}gold'").await;
+    let before = format!("before:{p}kotak");
+    let r = post_as(&t, &s, "/api/money/questions/answer", invested(&before, 542_900), None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    let stored = || async { t.scalar(&format!("SELECT undated_paise FROM reserve_before_answers WHERE user_id = '{}'", s.user_id)).await };
+    exec(&t, &s, &p, "UPDATE accounts SET base_paise = base_paise + 542900, balance_paise = balance_paise + 542900 WHERE account_id = '{p}kotak'").await;
+    exec(&t, &s, &p, "INSERT INTO transactions (txn_id, user_id, occurred_on, direction, amount_paise, merchant, category, account_id, source, dedupe_key, created_at)
+        VALUES ('{p}hand', '{u}', '2026-12-09', 'debit', 10000, 'Merchant D', 'food', '{p}kotak', 'manual', '{p}m1', '2026-12-10T00:00:00Z')").await;
+    assert_eq!(stored().await, 542_900);
+    let r = post_as(&t, &s, "/api/ingest/transactions/update", json!({"txn_id": format!("{p}hand"), "amount_paise": 20000}), None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(stored().await, 0, "lowered in the update's transaction");
+}
+
 /// Minor 5 through the API: a need naming a goal and a bill is refused.
 #[tokio::test]
 async fn a_need_is_a_goal_or_a_bill() {

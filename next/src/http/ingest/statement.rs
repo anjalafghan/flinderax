@@ -348,8 +348,11 @@ async fn apply_closing_balance(
     let expected = statement_expectation(conn, account_id, &as_of, added_rows, utc_offset_minutes).await?;
     if let Some((account_name, balance_paise)) = ledger::set_balance(&mut *conn, account_id, bal, &as_of, BalanceSource::Statement).await? {
         // S2-R24: the closing figure is checked against what joy expected; agreeing clears an
-        // open check, a difference is recorded.
-        if let Some(expected_paise) = expected {
+        // open check, a difference is recorded. S2-R26: agreeing with either reading of a
+        // same-day row agrees; a difference is recorded with the row counted. Never superseded
+        // without a verdict.
+        if let Some((counted, not_counted)) = expected {
+            let expected_paise = if bal == not_counted { not_counted } else { counted };
             let check = checks::NewCheck { account_id, txn_id: None, at: &as_of, expected_paise, bank_paise: bal };
             checks::record(&mut *conn, &check, received.at).await?;
         }
@@ -366,16 +369,15 @@ async fn apply_closing_balance(
 
 /// What joy expected the account to hold at `as_of` (S2-R24): its real figure plus the moves since,
 /// plus the net of the rows this import added dated after that figure (they moved no balance).
-/// `None` when there is no earlier real figure, or when an added row falls on the figure's own
-/// local day (whether it came before or after the figure is unknown, so no exact expectation).
-async fn statement_expectation(conn: &mut SqliteConnection, account_id: &str, as_of: &str, added: &[(time::Date, i64)], offset_minutes: i64) -> Result<Option<i64>, AppError> {
+/// A row added on the figure's own local day may have come before or after it, so there are two
+/// expectations (S2-R26): `(counted, not_counted)`, the same when no row falls on that day. `None`
+/// when there is no earlier real figure.
+async fn statement_expectation(conn: &mut SqliteConnection, account_id: &str, as_of: &str, added: &[(time::Date, i64)], offset_minutes: i64) -> Result<Option<(i64, i64)>, AppError> {
     let Some(before) = ledger::expected_at(&mut *conn, account_id, as_of).await? else { return Ok(None) };
     let prev: Option<String> = sqlx::query_scalar("SELECT balance_as_of FROM accounts WHERE account_id = ?").bind(account_id).fetch_one(&mut *conn).await?;
     let Some(prev_day) = prev.as_deref().and_then(|p| crate::db::money::cards::local_day_of(p, offset_minutes)) else { return Ok(None) };
-    if added.iter().any(|(d, _)| *d == prev_day) {
-        return Ok(None);
-    }
-    Ok(Some(added.iter().filter(|(d, _)| *d > prev_day).fold(before, |sum, (_, s)| sum.saturating_add(*s))))
+    let net = |pick: fn(time::Date, time::Date) -> bool| added.iter().filter(|(d, _)| pick(*d, prev_day)).fold(before, |sum, (_, s)| sum.saturating_add(*s));
+    Ok(Some((net(|d, prev| d >= prev), net(|d, prev| d > prev))))
 }
 
 /// Stores a parsed statement for `user_id`, in one transaction. Nothing is stored twice: a row
