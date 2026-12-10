@@ -1,5 +1,7 @@
 //! The money routes. Every one answers from `db::money::plan_for`: one settle, one load, one plan.
 
+pub mod bills;
+pub mod cards;
 pub mod goals;
 pub mod moves;
 pub mod plan;
@@ -78,6 +80,22 @@ pub fn routes(state: &AppState) -> Router {
             .route("/api/plan/settings/reset", post(plan::settings_reset))
             .route("/api/plan/surplus", get(spare::surplus))
             .route("/api/plan/spare/apply", post(spare::apply))
+            .route("/api/bills", get(bills::list))
+            .route("/api/card/create", post(cards::create))
+            .route("/api/card/update", post(cards::update))
+            .route("/api/card/delete", post(cards::delete))
+            .route("/api/card/get_all_cards", get(cards::list))
+            .route("/api/card/get_card", post(cards::get_card))
+            .route("/api/card/history", post(cards::history))
+            .route("/api/card/reset", post(cards::reset))
+            .route("/api/card/delete_transaction", post(cards::delete_entry))
+            .route("/api/card/snapshot", post(cards::snapshot))
+            .route("/api/card/breakdown", post(cards::breakdown))
+            .route("/api/card/emi/create", post(cards::emi_create))
+            .route("/api/card/emi/update", post(cards::emi_update))
+            .route("/api/card/emi/delete", post(cards::emi_delete))
+            .route("/api/card/pending/create", post(cards::pending_create))
+            .route("/api/card/pending/clear", post(cards::pending_clear))
             .with_state(state.clone()),
     )
 }

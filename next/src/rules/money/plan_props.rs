@@ -12,6 +12,7 @@ use super::cash::Outflows;
 use super::earmarks::EarmarkKind;
 use super::period::Period;
 use super::plan;
+use super::questions::{AnswerKind, AnswerPart};
 use super::spending::spend_seen;
 use super::test_fixtures::{acct, card, commitment, fixture};
 
@@ -74,6 +75,8 @@ prop_compose! {
         cards in (0usize..3).prop_flat_map(|n| (0..n).map(card_in).collect::<Vec<_>>()),
         bills in prop::collection::vec((amount(), 1u8..29, 1u8..13, 0usize..5, amount()), 0..4),
         questions in prop::collection::vec((amount(), 0u32..=100, 0i64..30, 0usize..5), 0..4),
+        archived in (0usize..3).prop_flat_map(|n| (0..n).map(|k| goal_in(10 + k)).collect::<Vec<_>>()),
+        answered in prop::collection::vec((0usize..4, 0usize..3, 1i64..=100), 0..4),
         moved in amount(),
         floor in prop::option::of(amount()),
         shape in 0u8..3,
@@ -119,6 +122,26 @@ prop_compose! {
                 answered: amount * i64::from(answered) / 100,
                 uncovered: 0,
             });
+        }
+        // Goals put away that answers given earlier still draw on (S2-R31): each answer is part a
+        // need on one of them, the rest invested.
+        i.archived_goals = archived.into_iter().map(|g| GoalIn { bucket: GoalBucket::Needs, draws: Vec::new(), ..g }).collect();
+        for (q, g, pct) in answered {
+            let (Some(question), Some(goal)) = (i.questions.get_mut(q), i.archived_goals.get_mut(g)) else { continue };
+            if question.amount <= 0 || i.answers.iter().any(|a| a.txn_id == question.txn_id) {
+                continue;
+            }
+            question.answered = 0;
+            // Kept where the money left, mostly, so the answer can draw on it.
+            if pct % 4 != 0 {
+                goal.account_id = Some(question.account_id.clone());
+            }
+            let need = (question.amount * pct / 100).max(1);
+            let mut parts = vec![AnswerPart { kind: AnswerKind::Need, amount_paise: need, goal_id: Some(goal.id.clone()), commitment_id: None }];
+            if question.amount > need {
+                parts.push(AnswerPart { kind: AnswerKind::Invested, amount_paise: question.amount - need, goal_id: None, commitment_id: None });
+            }
+            i.answers.push(AnswerIn { txn_id: question.txn_id.clone(), parts });
         }
         i
     }

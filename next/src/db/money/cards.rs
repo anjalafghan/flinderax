@@ -193,3 +193,298 @@ pub async fn spent_this_period(conn: &mut SqliteConnection, user_id: &str, perio
         .filter_map(|(card_id, c)| Some((card_id, spent_for_card(&c.snaps, c.cycle, c.card_created, period_start, today)?)))
         .collect())
 }
+
+// ---------- the card routes' SQL (`http::money::cards`) ----------
+
+/// What a card is written with (create and update).
+pub struct CardWrite<'a> {
+    pub card_name: &'a str,
+    pub card_bank: &'a str,
+    /// Packed 0xRRGGBB.
+    pub primary: i64,
+    pub secondary: i64,
+    pub last_4_digits: Option<&'a str>,
+    pub statement_day: Option<i64>,
+    pub due_day: Option<i64>,
+    pub credit_limit_paise: Option<i64>,
+    pub pay_from_account_id: Option<&'a str>,
+}
+
+pub async fn insert_card(conn: &mut SqliteConnection, user_id: &str, card_id: &str, c: &CardWrite<'_>, created_at: &str) -> sqlx::Result<()> {
+    sqlx::query(
+        "INSERT INTO cards (card_id, user_id, card_name, card_bank, card_primary_color, card_secondary_color, last_4_digits,
+                            statement_day, due_day, credit_limit_paise, pay_from_account_id, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(card_id)
+    .bind(user_id)
+    .bind(c.card_name)
+    .bind(c.card_bank)
+    .bind(c.primary)
+    .bind(c.secondary)
+    .bind(c.last_4_digits)
+    .bind(c.statement_day)
+    .bind(c.due_day)
+    .bind(c.credit_limit_paise)
+    .bind(c.pay_from_account_id)
+    .bind(created_at)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// The old update: name, bank, colours and last four always; the cycle, limit and pay-from account
+/// only when given. False when the card isn't theirs.
+pub async fn update_card(conn: &mut SqliteConnection, user_id: &str, card_id: &str, c: &CardWrite<'_>) -> sqlx::Result<bool> {
+    let res = sqlx::query(
+        "UPDATE cards SET card_name = ?, card_bank = ?, card_primary_color = ?, card_secondary_color = ?, last_4_digits = ?,
+                statement_day = COALESCE(?, statement_day), due_day = COALESCE(?, due_day),
+                credit_limit_paise = COALESCE(?, credit_limit_paise), pay_from_account_id = COALESCE(?, pay_from_account_id)
+          WHERE card_id = ? AND user_id = ?",
+    )
+    .bind(c.card_name)
+    .bind(c.card_bank)
+    .bind(c.primary)
+    .bind(c.secondary)
+    .bind(c.last_4_digits)
+    .bind(c.statement_day)
+    .bind(c.due_day)
+    .bind(c.credit_limit_paise)
+    .bind(c.pay_from_account_id)
+    .bind(card_id)
+    .bind(user_id)
+    .execute(conn)
+    .await?;
+    Ok(res.rows_affected() > 0)
+}
+
+/// Deletes a card (its snapshots, EMIs and pending charges go with it). False when it isn't theirs.
+pub async fn delete_card(conn: &mut SqliteConnection, user_id: &str, card_id: &str) -> sqlx::Result<bool> {
+    Ok(sqlx::query("DELETE FROM cards WHERE card_id = ? AND user_id = ?").bind(card_id).bind(user_id).execute(conn).await?.rows_affected() > 0)
+}
+
+/// A card as its edit form reads it, with its latest balance and the change from the one before.
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct CardRowOut {
+    pub card_id: String,
+    pub card_name: String,
+    pub card_bank: String,
+    pub card_primary_color: i64,
+    pub card_secondary_color: i64,
+    pub last_4_digits: Option<String>,
+    pub statement_day: Option<i64>,
+    pub due_day: Option<i64>,
+    pub credit_limit_paise: Option<i64>,
+    pub pay_from_account_id: Option<String>,
+    /// The latest snapshot's outstanding (0 with none): the old running total.
+    pub last_total_due_paise: i64,
+    /// The latest outstanding less the one before (the latest itself when it is the only one).
+    pub last_delta_paise: i64,
+}
+
+/// A user's cards (or only `only_card`), in the order they were added. The old running total is
+/// read from the snapshots, which the old app mirrored into it (P11: `card_events` stay behind).
+pub async fn card_rows(conn: &mut SqliteConnection, user_id: &str, only_card: Option<&str>) -> sqlx::Result<Vec<CardRowOut>> {
+    sqlx::query_as(
+        "WITH ranked AS (
+             SELECT s.card_id, s.outstanding_paise,
+                    ROW_NUMBER() OVER (PARTITION BY s.card_id ORDER BY s.created_at DESC, s.rowid DESC) AS n
+               FROM card_snapshots s JOIN cards c ON c.card_id = s.card_id WHERE c.user_id = ?1)
+         SELECT c.card_id, c.card_name, c.card_bank, c.card_primary_color, c.card_secondary_color, c.last_4_digits,
+                c.statement_day, c.due_day, c.credit_limit_paise, c.pay_from_account_id,
+                COALESCE(l.outstanding_paise, 0) AS last_total_due_paise,
+                COALESCE(l.outstanding_paise, 0) - COALESCE(p.outstanding_paise, 0) AS last_delta_paise
+           FROM cards c
+           LEFT JOIN ranked l ON l.card_id = c.card_id AND l.n = 1
+           LEFT JOIN ranked p ON p.card_id = c.card_id AND p.n = 2
+          WHERE c.user_id = ?1 AND (?2 IS NULL OR c.card_id = ?2)
+          ORDER BY c.created_at, c.rowid",
+    )
+    .bind(user_id)
+    .bind(only_card)
+    .fetch_all(conn)
+    .await
+}
+
+/// Stores the bank app's four numbers. Only a card's first snapshot can be a starting balance
+/// (default yes for the first, no afterwards). The snapshot's id.
+#[allow(clippy::too_many_arguments)]
+pub async fn insert_snapshot(
+    conn: &mut SqliteConnection,
+    card_id: &str,
+    total_due: i64,
+    outstanding: i64,
+    unbilled_spent: Option<i64>,
+    unbilled_credit: Option<i64>,
+    starting_balance: Option<bool>,
+    created_at: &str,
+) -> sqlx::Result<String> {
+    let existing: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM card_snapshots WHERE card_id = ?").bind(card_id).fetch_one(&mut *conn).await?;
+    let is_starting = existing == 0 && starting_balance.unwrap_or(true);
+    let id = nanoid::nanoid!();
+    sqlx::query(
+        "INSERT INTO card_snapshots (snapshot_id, card_id, total_due_paise, outstanding_paise, unbilled_spent_paise, unbilled_credit_paise, is_starting, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(&id)
+    .bind(card_id)
+    .bind(total_due)
+    .bind(outstanding)
+    .bind(unbilled_spent)
+    .bind(unbilled_credit)
+    .bind(is_starting)
+    .bind(created_at)
+    .execute(conn)
+    .await?;
+    Ok(id)
+}
+
+/// A card's snapshots, newest first, as the old history listed its entries:
+/// (snapshot id, outstanding, when).
+pub async fn history(conn: &mut SqliteConnection, card_id: &str) -> sqlx::Result<Vec<(String, i64, String)>> {
+    sqlx::query_as("SELECT snapshot_id, outstanding_paise, created_at FROM card_snapshots WHERE card_id = ? ORDER BY created_at DESC, rowid DESC")
+        .bind(card_id)
+        .fetch_all(conn)
+        .await
+}
+
+/// Forgets every snapshot of a card (the old reset).
+pub async fn reset(conn: &mut SqliteConnection, card_id: &str) -> sqlx::Result<()> {
+    sqlx::query("DELETE FROM card_snapshots WHERE card_id = ?").bind(card_id).execute(conn).await?;
+    Ok(())
+}
+
+/// Deletes one snapshot of a card. False when there is no such one.
+pub async fn delete_snapshot(conn: &mut SqliteConnection, card_id: &str, snapshot_id: &str) -> sqlx::Result<bool> {
+    Ok(sqlx::query("DELETE FROM card_snapshots WHERE snapshot_id = ? AND card_id = ?").bind(snapshot_id).bind(card_id).execute(conn).await?.rows_affected() > 0)
+}
+
+/// An EMI as the form shows it, aged to `today`'s month.
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
+pub struct EmiRow {
+    pub emi_id: String,
+    pub label: String,
+    /// A finished EMI keeps its monthly amount (so it can be recognised and removed) with 0 months left.
+    pub monthly_paise: i64,
+    pub remaining_principal_paise: i64,
+    pub months_left: i64,
+}
+
+/// A pending charge (a card spend not posted yet).
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
+pub struct PendingRow {
+    pub charge_id: String,
+    pub label: String,
+    pub amount_paise: i64,
+    /// Older than [`PENDING_DAYS`]: no longer counted in the next bill, still listed so it can be cleared.
+    pub stale: bool,
+}
+
+/// A card's EMIs, oldest first, each aged to `today`'s month.
+pub async fn emi_rows(conn: &mut SqliteConnection, card_id: &str, today: Date) -> sqlx::Result<Vec<EmiRow>> {
+    let rows: Vec<(String, String, i64, i64, i64, String)> = sqlx::query_as(
+        "SELECT emi_id, label, monthly_paise, remaining_principal_paise, months_left, COALESCE(as_of_month, substr(created_at, 1, 7))
+           FROM card_emis WHERE card_id = ? ORDER BY created_at, rowid",
+    )
+    .bind(card_id)
+    .fetch_all(conn)
+    .await?;
+    let now = month_index(today);
+    Ok(rows
+        .into_iter()
+        .map(|(emi_id, label, monthly, remaining, left, as_of)| {
+            let (m, remaining, left) = emi_effective(monthly, remaining, left, parse_year_month(&as_of).unwrap_or(now), now);
+            EmiRow { emi_id, label, monthly_paise: if left == 0 { monthly } else { m }, remaining_principal_paise: remaining, months_left: left }
+        })
+        .collect())
+}
+
+/// A card's pending charges not cleared, oldest first; stale ones are dated before `today - PENDING_DAYS`.
+pub async fn pending_rows(conn: &mut SqliteConnection, card_id: &str, today: Date) -> sqlx::Result<Vec<PendingRow>> {
+    let since = (today - Duration::days(PENDING_DAYS)).to_string();
+    let rows: Vec<(String, String, i64, bool)> = sqlx::query_as(
+        "SELECT charge_id, label, amount_paise, created_at < ? FROM pending_charges WHERE card_id = ? AND cleared_at IS NULL ORDER BY created_at, rowid",
+    )
+    .bind(&since)
+    .bind(card_id)
+    .fetch_all(conn)
+    .await?;
+    Ok(rows.into_iter().map(|(charge_id, label, amount_paise, stale)| PendingRow { charge_id, label, amount_paise, stale }).collect())
+}
+
+/// What an EMI is written with: true as of `as_of_month` ('YYYY-MM').
+pub struct EmiWrite<'a> {
+    pub label: &'a str,
+    pub monthly_paise: i64,
+    pub remaining_principal_paise: i64,
+    pub months_left: i64,
+    pub as_of_month: &'a str,
+}
+
+pub async fn insert_emi(conn: &mut SqliteConnection, card_id: &str, e: &EmiWrite<'_>, created_at: &str) -> sqlx::Result<String> {
+    let id = nanoid::nanoid!();
+    sqlx::query(
+        "INSERT INTO card_emis (emi_id, card_id, label, monthly_paise, remaining_principal_paise, months_left, as_of_month, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(&id)
+    .bind(card_id)
+    .bind(e.label)
+    .bind(e.monthly_paise)
+    .bind(e.remaining_principal_paise)
+    .bind(e.months_left)
+    .bind(e.as_of_month)
+    .bind(created_at)
+    .execute(conn)
+    .await?;
+    Ok(id)
+}
+
+/// False when the EMI is not on one of the user's cards.
+pub async fn update_emi(conn: &mut SqliteConnection, user_id: &str, emi_id: &str, e: &EmiWrite<'_>) -> sqlx::Result<bool> {
+    let res = sqlx::query(
+        "UPDATE card_emis SET label = ?, monthly_paise = ?, remaining_principal_paise = ?, months_left = ?, as_of_month = ?
+          WHERE emi_id = ? AND card_id IN (SELECT card_id FROM cards WHERE user_id = ?)",
+    )
+    .bind(e.label)
+    .bind(e.monthly_paise)
+    .bind(e.remaining_principal_paise)
+    .bind(e.months_left)
+    .bind(e.as_of_month)
+    .bind(emi_id)
+    .bind(user_id)
+    .execute(conn)
+    .await?;
+    Ok(res.rows_affected() > 0)
+}
+
+pub async fn delete_emi(conn: &mut SqliteConnection, user_id: &str, emi_id: &str) -> sqlx::Result<bool> {
+    let res = sqlx::query("DELETE FROM card_emis WHERE emi_id = ? AND card_id IN (SELECT card_id FROM cards WHERE user_id = ?)").bind(emi_id).bind(user_id).execute(conn).await?;
+    Ok(res.rows_affected() > 0)
+}
+
+pub async fn insert_pending(conn: &mut SqliteConnection, card_id: &str, label: &str, amount: i64, created_at: &str) -> sqlx::Result<String> {
+    let id = nanoid::nanoid!();
+    sqlx::query("INSERT INTO pending_charges (charge_id, card_id, label, amount_paise, created_at) VALUES (?, ?, ?, ?, ?)")
+        .bind(&id)
+        .bind(card_id)
+        .bind(label)
+        .bind(amount)
+        .bind(created_at)
+        .execute(conn)
+        .await?;
+    Ok(id)
+}
+
+/// Marks a pending charge posted (or dropped) as of `at`. False when it isn't theirs or was cleared.
+pub async fn clear_pending(conn: &mut SqliteConnection, user_id: &str, charge_id: &str, at: &str) -> sqlx::Result<bool> {
+    let res = sqlx::query(
+        "UPDATE pending_charges SET cleared_at = ? WHERE charge_id = ? AND cleared_at IS NULL AND card_id IN (SELECT card_id FROM cards WHERE user_id = ?)",
+    )
+    .bind(at)
+    .bind(charge_id)
+    .bind(user_id)
+    .execute(conn)
+    .await?;
+    Ok(res.rows_affected() > 0)
+}

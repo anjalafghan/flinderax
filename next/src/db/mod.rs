@@ -8,6 +8,7 @@ pub mod ingest;
 pub mod ledger;
 pub mod merchant_rules;
 pub mod money;
+pub mod reminders;
 pub mod users;
 
 /// WAL so reads never wait on the writer; `foreign_keys` ON, which the schema's `ON DELETE

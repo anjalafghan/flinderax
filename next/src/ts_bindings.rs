@@ -102,6 +102,19 @@ types!(
     crate::http::money::plan::IdOut,
     crate::http::money::plan::PutOffOut,
     crate::http::money::spare::SurplusOut,
+    // `/api/card/*`, `/api/bills`, `/api/reminders/link`
+    crate::http::money::cards::CardId,
+    crate::http::money::cards::CardList,
+    crate::http::money::cards::CardListItem,
+    crate::http::money::cards::CardDetail,
+    crate::http::money::cards::SnapshotOut,
+    crate::http::money::cards::CardBreakdownOut,
+    crate::db::money::cards::EmiRow,
+    crate::db::money::cards::PendingRow,
+    crate::http::money::cards::HistoryOut,
+    crate::http::money::cards::HistoryItem,
+    crate::rules::money::bills::Bill,
+    crate::http::reminders::LinkOut,
 );
 
 fn config() -> Config {

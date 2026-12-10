@@ -709,3 +709,75 @@ first_month: string,
 waiting_from: string | null, };
 
 export type SurplusOut = { reserve: SparePlan, };
+
+export type CardId = { card_id: string, status: boolean, };
+
+export type CardList = { cards: Array<CardListItem>, };
+
+export type CardListItem = { card_id: string, card_name: string, card_bank: string, card_primary_color: number, card_secondary_color: number, last_total_due_paise: number, last_delta_paise: number, last_4_digits: string | null, };
+
+export type CardDetail = { card_id: string, card_name: string, card_bank: string, card_primary_color: [number, number, number], card_secondary_color: [number, number, number], last_4_digits: string | null, last_total_due_paise: number, last_delta_paise: number, statement_day: number | null, due_day: number | null, credit_limit_paise: number | null, pay_from_account_id: string | null, };
+
+export type SnapshotOut = { snapshot_id: string, 
+/**
+ * The history entry's id: the snapshot's own (the old app's `card_events` mirror is gone).
+ */
+transaction_id: string, status: boolean, };
+
+export type CardBreakdownOut = { 
+/**
+ * The old breakdown's name for the card.
+ */
+card_name: string, next_statement_date: string | null, loan_not_due_paise: number, 
+/**
+ * Bank-reported unbilled spent less unbilled credit, when the snapshot has them.
+ */
+unbilled_net_paise: number | null, 
+/**
+ * When the snapshot behind these numbers was entered (`…Z`).
+ */
+snapshot_at: string | null, emis: Array<EmiRow>, pending_charges: Array<PendingRow>, 
+/**
+ * The stale pending charges, which the estimate leaves out.
+ */
+stale_pending_paise: number, card_id: string, name: string, due_now_paise: number, due_date: string | null, next_bill_est_paise: number, next_due_date: string | null, pay_from_account_id: string | null, 
+/**
+ * Already moved for the bill due / the next bill (never past the bill).
+ */
+due_covered_paise: number, next_covered_paise: number, 
+/**
+ * Still to move to the account that pays it.
+ */
+to_move_paise: number, spent_this_period_paise: number | null, last_updated: string | null, };
+
+export type EmiRow = { emi_id: string, label: string, 
+/**
+ * A finished EMI keeps its monthly amount (so it can be recognised and removed) with 0 months left.
+ */
+monthly_paise: number, remaining_principal_paise: number, months_left: number, };
+
+export type PendingRow = { charge_id: string, label: string, amount_paise: number, 
+/**
+ * Older than [`PENDING_DAYS`]: no longer counted in the next bill, still listed so it can be cleared.
+ */
+stale: boolean, };
+
+export type HistoryOut = { histories: Array<HistoryItem>, };
+
+export type HistoryItem = { transaction_id: string, total_due_input_paise: number, timestamp: string, };
+
+export type Bill = { date: string, label: string, amount_paise: number, kind: BillKind, 
+/**
+ * Account it's paid from (card bills: the card's pay-from account).
+ */
+account_id: string | null, 
+/**
+ * Card bills only: already moved to the reserve for it.
+ */
+covered_paise: number, 
+/**
+ * The fixed payment this is (None for card bills and dates), so it can be put off.
+ */
+commitment_id: string | null, };
+
+export type LinkOut = { url: string, };

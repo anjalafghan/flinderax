@@ -1,0 +1,492 @@
+//! Cards (the old `handlers/{card,card_cycle}.rs`, same paths and bodies; PF10 keeps every path the
+//! old web or MCP calls).
+//!
+//! * `POST /api/card/{create,update,delete}`, `GET /api/card/get_all_cards`, `POST /api/card/get_card`.
+//! * `POST /api/card/snapshot`: the bank app's four numbers (a `card_snapshots` row, `created_at`
+//!   from the app's clock). `POST /api/card/breakdown` → the plan's `CardOut` plus the EMIs and
+//!   pending charges behind it.
+//! * `POST /api/card/emi/{create,update,delete}`, `POST /api/card/pending/{create,clear}`.
+//! * `POST /api/card/{history,reset,delete_transaction}`: the old card page's history. The old app
+//!   kept it in `card_events`, a mirror of each snapshot's outstanding; those wait for Stage 5 (P11),
+//!   so the history here is the snapshots themselves: an entry's id is its snapshot's, reset forgets
+//!   every snapshot (as the old reset did), and deleting an entry deletes that snapshot.
+//!
+//! Every write runs in one `BEGIN IMMEDIATE` transaction that ends with a settle (so the S2-R25
+//! ratchet runs when card money changes), and honours `Idempotency-Key` (the auth layer's). Values
+//! that can't be used answer 422 (S2-R27); someone else's card is 404; a pay-from account that isn't
+//! theirs is 400.
+
+use axum::{extract::State, Extension, Json};
+use serde::{Deserialize, Serialize};
+
+use super::{begin_write, finish_write, plan::IdOut};
+use crate::{
+    db::money::{
+        cards::{self as db, CardWrite, EmiRow, EmiWrite, PendingRow},
+        moves::{account_is_theirs, card_is_theirs},
+        open_plan,
+    },
+    http::{
+        auth::User,
+        error::{bad_request, not_found, unprocessable, AppError},
+    },
+    rules::{dates::month_key_of, money::cash::CardOut},
+    state::AppState,
+    time::to_rfc3339,
+    validate,
+};
+
+const CARD_NOT_FOUND: &str = "Card not found or you don't have permission to modify it";
+
+#[derive(Debug, Serialize, ts_rs::TS)]
+pub struct CardId {
+    pub card_id: String,
+    pub status: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Done {
+    pub status: bool,
+}
+
+const DONE: Json<Done> = Json(Done { status: true });
+
+/// A card colour as one 0xRRGGBB integer.
+fn pack(c: (u8, u8, u8)) -> i64 {
+    (i64::from(c.0) << 16) | (i64::from(c.1) << 8) | i64::from(c.2)
+}
+
+fn unpack(c: i64) -> (u8, u8, u8) {
+    (((c >> 16) & 0xFF) as u8, ((c >> 8) & 0xFF) as u8, (c & 0xFF) as u8)
+}
+
+#[derive(Deserialize)]
+pub struct CardPayload {
+    /// Required for update.
+    pub card_id: Option<String>,
+    pub card_name: String,
+    pub card_bank: String,
+    pub card_primary_color: (u8, u8, u8),
+    pub card_secondary_color: (u8, u8, u8),
+    pub last_4_digits: Option<String>,
+    pub statement_day: Option<i64>,
+    pub due_day: Option<i64>,
+    pub credit_limit_paise: Option<i64>,
+    pub pay_from_account_id: Option<String>,
+}
+
+impl CardPayload {
+    /// The old checks (each a 422), and the row to write.
+    fn checked(&self) -> Result<CardWrite<'_>, AppError> {
+        if self.card_name.trim().is_empty() {
+            return Err(unprocessable("Give the card a name"));
+        }
+        for (field, day) in [("statement_day", self.statement_day), ("due_day", self.due_day)] {
+            if day.is_some_and(|d| !(1..=31).contains(&d)) {
+                return Err(unprocessable(format!("{field} must be between 1 and 31")));
+            }
+        }
+        if let Some(limit) = self.credit_limit_paise {
+            validate::non_negative_amount(limit).map_err(|e| unprocessable(format!("The credit limit: {e}")))?;
+        }
+        Ok(CardWrite {
+            card_name: self.card_name.trim(),
+            card_bank: self.card_bank.trim(),
+            primary: pack(self.card_primary_color),
+            secondary: pack(self.card_secondary_color),
+            last_4_digits: self.last_4_digits.as_deref().map(str::trim).filter(|d| !d.is_empty()),
+            statement_day: self.statement_day,
+            due_day: self.due_day,
+            credit_limit_paise: self.credit_limit_paise,
+            pay_from_account_id: self.pay_from_account_id.as_deref().filter(|a| !a.is_empty()),
+        })
+    }
+}
+
+/// `POST /api/card/create`.
+pub async fn create(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<CardPayload>) -> Result<Json<CardId>, AppError> {
+    let c = p.checked()?;
+    let (mut tx, _) = begin_write(&state, &user_id).await?;
+    if !account_is_theirs(&mut tx, &user_id, c.pay_from_account_id).await? {
+        return Err(bad_request("That account isn't one of yours"));
+    }
+    let card_id = nanoid::nanoid!();
+    db::insert_card(&mut tx, &user_id, &card_id, &c, &to_rfc3339(state.now())).await?;
+    finish_write(&state, &user_id, tx).await?;
+    Ok(Json(CardId { card_id, status: true }))
+}
+
+/// `POST /api/card/update`: someone else's card is 404 before the account is looked at.
+pub async fn update(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<CardPayload>) -> Result<Json<CardId>, AppError> {
+    let card_id = p.card_id.clone().ok_or_else(|| unprocessable("card_id is required"))?;
+    let c = p.checked()?;
+    let (mut tx, _) = begin_write(&state, &user_id).await?;
+    if !card_is_theirs(&mut tx, &user_id, &card_id).await? {
+        return Err(not_found(CARD_NOT_FOUND));
+    }
+    if !account_is_theirs(&mut tx, &user_id, c.pay_from_account_id).await? {
+        return Err(bad_request("That account isn't one of yours"));
+    }
+    db::update_card(&mut tx, &user_id, &card_id, &c).await?;
+    finish_write(&state, &user_id, tx).await?;
+    Ok(Json(CardId { card_id, status: true }))
+}
+
+#[derive(Deserialize)]
+pub struct CardRef {
+    pub card_id: String,
+}
+
+/// `POST /api/card/delete`: its snapshots, EMIs and pending charges go with it.
+pub async fn delete(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<CardRef>) -> Result<Json<CardId>, AppError> {
+    let (mut tx, _) = begin_write(&state, &user_id).await?;
+    if !db::delete_card(&mut tx, &user_id, &p.card_id).await? {
+        return Err(not_found(CARD_NOT_FOUND));
+    }
+    finish_write(&state, &user_id, tx).await?;
+    Ok(Json(CardId { card_id: p.card_id, status: true }))
+}
+
+/// One card in the list: colours packed 0xRRGGBB, the latest outstanding and its change.
+#[derive(Debug, Serialize, ts_rs::TS)]
+pub struct CardListItem {
+    pub card_id: String,
+    pub card_name: String,
+    pub card_bank: String,
+    pub card_primary_color: i64,
+    pub card_secondary_color: i64,
+    pub last_total_due_paise: i64,
+    pub last_delta_paise: i64,
+    pub last_4_digits: Option<String>,
+}
+
+#[derive(Debug, Serialize, ts_rs::TS)]
+pub struct CardList {
+    pub cards: Vec<CardListItem>,
+}
+
+/// `GET /api/card/get_all_cards`.
+pub async fn list(State(state): State<AppState>, Extension((user_id, _)): User) -> Result<Json<CardList>, AppError> {
+    let mut conn = state.db.acquire().await?;
+    let cards = db::card_rows(&mut conn, &user_id, None)
+        .await?
+        .into_iter()
+        .map(|c| CardListItem {
+            card_id: c.card_id,
+            card_name: c.card_name,
+            card_bank: c.card_bank,
+            card_primary_color: c.card_primary_color,
+            card_secondary_color: c.card_secondary_color,
+            last_total_due_paise: c.last_total_due_paise,
+            last_delta_paise: c.last_delta_paise,
+            last_4_digits: c.last_4_digits,
+        })
+        .collect();
+    Ok(Json(CardList { cards }))
+}
+
+/// One card for its page and edit form: colours as `[r, g, b]`.
+#[derive(Debug, Serialize, ts_rs::TS)]
+pub struct CardDetail {
+    pub card_id: String,
+    pub card_name: String,
+    pub card_bank: String,
+    #[ts(type = "[number, number, number]")]
+    pub card_primary_color: (u8, u8, u8),
+    #[ts(type = "[number, number, number]")]
+    pub card_secondary_color: (u8, u8, u8),
+    pub last_4_digits: Option<String>,
+    pub last_total_due_paise: i64,
+    pub last_delta_paise: i64,
+    pub statement_day: Option<i64>,
+    pub due_day: Option<i64>,
+    pub credit_limit_paise: Option<i64>,
+    pub pay_from_account_id: Option<String>,
+}
+
+/// `POST /api/card/get_card`.
+pub async fn get_card(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<CardRef>) -> Result<Json<CardDetail>, AppError> {
+    let mut conn = state.db.acquire().await?;
+    let c = db::card_rows(&mut conn, &user_id, Some(&p.card_id)).await?.into_iter().next().ok_or_else(|| not_found("Card not found or you don't have permission to view it"))?;
+    Ok(Json(CardDetail {
+        card_id: c.card_id,
+        card_name: c.card_name,
+        card_bank: c.card_bank,
+        card_primary_color: unpack(c.card_primary_color),
+        card_secondary_color: unpack(c.card_secondary_color),
+        last_4_digits: c.last_4_digits,
+        last_total_due_paise: c.last_total_due_paise,
+        last_delta_paise: c.last_delta_paise,
+        statement_day: c.statement_day,
+        due_day: c.due_day,
+        credit_limit_paise: c.credit_limit_paise,
+        pay_from_account_id: c.pay_from_account_id,
+    }))
+}
+
+#[derive(Deserialize)]
+pub struct SnapshotPayload {
+    pub card_id: String,
+    pub total_due_paise: i64,
+    pub outstanding_paise: i64,
+    pub unbilled_spent_paise: Option<i64>,
+    pub unbilled_credit_paise: Option<i64>,
+    /// For a card's first snapshot: true (default) = owed before tracking began, not new spending.
+    pub starting_balance: Option<bool>,
+}
+
+#[derive(Debug, Serialize, ts_rs::TS)]
+pub struct SnapshotOut {
+    pub snapshot_id: String,
+    /// The history entry's id: the snapshot's own (the old app's `card_events` mirror is gone).
+    pub transaction_id: String,
+    pub status: bool,
+}
+
+/// `POST /api/card/snapshot`: the bank app's four numbers for a card.
+pub async fn snapshot(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<SnapshotPayload>) -> Result<Json<SnapshotOut>, AppError> {
+    for (field, value) in [
+        ("total_due_paise", p.total_due_paise),
+        ("outstanding_paise", p.outstanding_paise),
+        ("unbilled_spent_paise", p.unbilled_spent_paise.unwrap_or(0)),
+        ("unbilled_credit_paise", p.unbilled_credit_paise.unwrap_or(0)),
+    ] {
+        validate::non_negative_amount(value).map_err(|_| unprocessable(format!("{field} must be between 0 and the supported maximum")))?;
+    }
+    let (mut tx, _) = begin_write(&state, &user_id).await?;
+    if !card_is_theirs(&mut tx, &user_id, &p.card_id).await? {
+        return Err(not_found(CARD_NOT_FOUND));
+    }
+    let id = db::insert_snapshot(&mut tx, &p.card_id, p.total_due_paise, p.outstanding_paise, p.unbilled_spent_paise, p.unbilled_credit_paise, p.starting_balance, &to_rfc3339(state.now())).await?;
+    finish_write(&state, &user_id, tx).await?;
+    Ok(Json(SnapshotOut { transaction_id: id.clone(), snapshot_id: id, status: true }))
+}
+
+/// A card's bills as the plan has them, and what is behind them.
+#[derive(Debug, Serialize, ts_rs::TS)]
+pub struct CardBreakdownOut {
+    #[serde(flatten)]
+    #[ts(flatten)]
+    pub card: CardOut,
+    /// The old breakdown's name for the card.
+    pub card_name: String,
+    #[ts(type = "string | null")]
+    pub next_statement_date: Option<time::Date>,
+    pub loan_not_due_paise: i64,
+    /// Bank-reported unbilled spent less unbilled credit, when the snapshot has them.
+    pub unbilled_net_paise: Option<i64>,
+    /// When the snapshot behind these numbers was entered (`…Z`).
+    pub snapshot_at: Option<String>,
+    pub emis: Vec<EmiRow>,
+    pub pending_charges: Vec<PendingRow>,
+    /// The stale pending charges, which the estimate leaves out.
+    pub stale_pending_paise: i64,
+}
+
+/// `POST /api/card/breakdown`: the plan's card (`plan_for`, so the figures are the summary's).
+pub async fn breakdown(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<CardRef>) -> Result<Json<CardBreakdownOut>, AppError> {
+    let mut plan = open_plan(&state, &user_id).await?;
+    let card = plan.plan.cards.iter().find(|c| c.card_id == p.card_id).cloned().ok_or_else(|| not_found("Card not found"))?;
+    let today = state.today();
+    let b = db::load_breakdowns(&mut plan.tx, &user_id, Some(&p.card_id), today, state.utc_offset_minutes).await?.into_iter().next().ok_or_else(|| not_found("Card not found"))?;
+    let emis = db::emi_rows(&mut plan.tx, &p.card_id, today).await?;
+    let pending_charges = db::pending_rows(&mut plan.tx, &p.card_id, today).await?;
+    plan.tx.commit().await?;
+    let stale_pending_paise = pending_charges.iter().filter(|c| c.stale).map(|c| c.amount_paise).fold(0i64, i64::saturating_add);
+    Ok(Json(CardBreakdownOut {
+        card_name: card.name.clone(),
+        card,
+        next_statement_date: b.next_statement_date,
+        loan_not_due_paise: b.loan_not_due_paise,
+        unbilled_net_paise: b.unbilled_net_paise,
+        snapshot_at: b.last_updated,
+        emis,
+        pending_charges,
+        stale_pending_paise,
+    }))
+}
+
+#[derive(Debug, Serialize, ts_rs::TS)]
+pub struct HistoryItem {
+    pub transaction_id: String,
+    pub total_due_input_paise: i64,
+    pub timestamp: String,
+}
+
+#[derive(Debug, Serialize, ts_rs::TS)]
+pub struct HistoryOut {
+    pub histories: Vec<HistoryItem>,
+}
+
+/// `POST /api/card/history`: the card's snapshots, newest first.
+pub async fn history(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<CardRef>) -> Result<Json<HistoryOut>, AppError> {
+    let mut conn = state.db.acquire().await?;
+    if !card_is_theirs(&mut conn, &user_id, &p.card_id).await? {
+        return Err(not_found(CARD_NOT_FOUND));
+    }
+    let histories = db::history(&mut conn, &p.card_id)
+        .await?
+        .into_iter()
+        .map(|(transaction_id, total_due_input_paise, timestamp)| HistoryItem { transaction_id, total_due_input_paise, timestamp })
+        .collect();
+    Ok(Json(HistoryOut { histories }))
+}
+
+/// `POST /api/card/reset`: forgets every snapshot of the card.
+pub async fn reset(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<CardRef>) -> Result<Json<CardId>, AppError> {
+    let (mut tx, _) = begin_write(&state, &user_id).await?;
+    if !card_is_theirs(&mut tx, &user_id, &p.card_id).await? {
+        return Err(not_found(CARD_NOT_FOUND));
+    }
+    db::reset(&mut tx, &p.card_id).await?;
+    finish_write(&state, &user_id, tx).await?;
+    Ok(Json(CardId { card_id: p.card_id, status: true }))
+}
+
+#[derive(Deserialize)]
+pub struct EntryRef {
+    pub card_id: String,
+    pub transaction_id: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct EntryDeleted {
+    pub transaction_id: String,
+    pub status: bool,
+}
+
+/// `POST /api/card/delete_transaction`: deletes one history entry (its snapshot), so the card
+/// steps back to the one before.
+pub async fn delete_entry(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<EntryRef>) -> Result<Json<EntryDeleted>, AppError> {
+    let (mut tx, _) = begin_write(&state, &user_id).await?;
+    if !card_is_theirs(&mut tx, &user_id, &p.card_id).await? {
+        return Err(not_found(CARD_NOT_FOUND));
+    }
+    if !db::delete_snapshot(&mut tx, &p.card_id, &p.transaction_id).await? {
+        return Err(not_found("Transaction not found"));
+    }
+    finish_write(&state, &user_id, tx).await?;
+    Ok(Json(EntryDeleted { transaction_id: p.transaction_id, status: true }))
+}
+
+#[derive(Deserialize)]
+pub struct EmiPayload {
+    /// Create: the card. Update: the EMI.
+    pub card_id: Option<String>,
+    pub emi_id: Option<String>,
+    pub label: String,
+    pub monthly_paise: i64,
+    pub remaining_principal_paise: i64,
+    pub months_left: i64,
+}
+
+impl EmiPayload {
+    /// The old checks (each a 422); the figures are true as of `month`.
+    fn checked<'a>(&'a self, month: &'a str) -> Result<EmiWrite<'a>, AppError> {
+        if self.label.trim().is_empty() {
+            return Err(unprocessable("label is required"));
+        }
+        validate::non_negative_amount(self.monthly_paise).map_err(unprocessable)?;
+        validate::non_negative_amount(self.remaining_principal_paise).map_err(unprocessable)?;
+        validate::months(self.months_left).map_err(unprocessable)?;
+        Ok(EmiWrite {
+            label: self.label.trim(),
+            monthly_paise: self.monthly_paise,
+            remaining_principal_paise: self.remaining_principal_paise,
+            months_left: self.months_left,
+            as_of_month: month,
+        })
+    }
+}
+
+/// `POST /api/card/emi/create`: an EMI typed by hand (a text's booking is `db::ingest::book_card_emi`).
+pub async fn emi_create(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<EmiPayload>) -> Result<Json<IdOut>, AppError> {
+    let card_id = p.card_id.clone().ok_or_else(|| unprocessable("card_id is required"))?;
+    let month = month_key_of(state.today());
+    let e = p.checked(&month)?;
+    let (mut tx, _) = begin_write(&state, &user_id).await?;
+    if !card_is_theirs(&mut tx, &user_id, &card_id).await? {
+        return Err(not_found(CARD_NOT_FOUND));
+    }
+    let id = db::insert_emi(&mut tx, &card_id, &e, &to_rfc3339(state.now())).await?;
+    finish_write(&state, &user_id, tx).await?;
+    Ok(Json(IdOut { id, status: true }))
+}
+
+/// `POST /api/card/emi/update`: the figures are true as of this month again.
+pub async fn emi_update(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<EmiPayload>) -> Result<Json<Done>, AppError> {
+    let emi_id = p.emi_id.clone().ok_or_else(|| unprocessable("emi_id is required"))?;
+    let month = month_key_of(state.today());
+    let e = p.checked(&month)?;
+    let (mut tx, _) = begin_write(&state, &user_id).await?;
+    if !db::update_emi(&mut tx, &user_id, &emi_id, &e).await? {
+        return Err(not_found("EMI not found"));
+    }
+    finish_write(&state, &user_id, tx).await?;
+    Ok(DONE)
+}
+
+#[derive(Deserialize)]
+pub struct EmiRef {
+    pub emi_id: String,
+}
+
+/// `POST /api/card/emi/delete`.
+pub async fn emi_delete(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<EmiRef>) -> Result<Json<Done>, AppError> {
+    let (mut tx, _) = begin_write(&state, &user_id).await?;
+    if !db::delete_emi(&mut tx, &user_id, &p.emi_id).await? {
+        return Err(not_found("EMI not found"));
+    }
+    finish_write(&state, &user_id, tx).await?;
+    Ok(DONE)
+}
+
+#[derive(Deserialize)]
+pub struct PendingPayload {
+    pub card_id: String,
+    pub label: String,
+    pub amount_paise: i64,
+}
+
+/// `POST /api/card/pending/create`: a card spend not posted yet.
+pub async fn pending_create(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<PendingPayload>) -> Result<Json<IdOut>, AppError> {
+    if p.label.trim().is_empty() {
+        return Err(unprocessable("label is required"));
+    }
+    validate::positive_amount(p.amount_paise).map_err(unprocessable)?;
+    let (mut tx, _) = begin_write(&state, &user_id).await?;
+    if !card_is_theirs(&mut tx, &user_id, &p.card_id).await? {
+        return Err(not_found(CARD_NOT_FOUND));
+    }
+    let id = db::insert_pending(&mut tx, &p.card_id, p.label.trim(), p.amount_paise, &to_rfc3339(state.now())).await?;
+    finish_write(&state, &user_id, tx).await?;
+    Ok(Json(IdOut { id, status: true }))
+}
+
+#[derive(Deserialize)]
+pub struct PendingRef {
+    pub charge_id: String,
+}
+
+/// `POST /api/card/pending/clear`: posted (or dropped), so it stops counting toward the next bill.
+pub async fn pending_clear(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<PendingRef>) -> Result<Json<Done>, AppError> {
+    let (mut tx, _) = begin_write(&state, &user_id).await?;
+    if !db::clear_pending(&mut tx, &user_id, &p.charge_id, &to_rfc3339(state.now())).await? {
+        return Err(not_found("Pending charge not found"));
+    }
+    finish_write(&state, &user_id, tx).await?;
+    Ok(DONE)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn colours_pack_and_unpack() {
+        assert_eq!(pack((255, 255, 255)), 0xFF_FFFF);
+        assert_eq!(pack((1, 2, 3)), 0x01_0203);
+        assert_eq!(unpack(0x01_0203), (1, 2, 3));
+        assert_eq!(unpack(pack((200, 0, 17))), (200, 0, 17));
+    }
+}

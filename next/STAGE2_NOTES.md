@@ -109,7 +109,42 @@
   refused). Spare apply with nothing to apply stays 400 (the old answer); a stale `spare_paise` is
   409. `/api/goals/archived` shows what each goal holds as the plan counts it (contributions less
   answered draws, S2-R30). `/api/bills` is Task 9's: the "every four months" check reads the
-  engine's bill calendar until then.
+  engine's bill calendar, and Task 9 repeats it through `/api/bills`.
+- **Cards, EMIs, bills and the reminders link (Task 9).** Old paths and bodies; values that
+  can't be used answer 422 (S2-R27), someone else's card, EMI or charge 404, a pay-from account
+  that isn't theirs 400. Every write runs in `begin_write`/`finish_write`, so the settle and the
+  S2-R25 ratchet run in its transaction. A card snapshot is the bank app's card figures, not an
+  account balance: it records no bank check (no account balance is typed by these routes).
+  - PF10 over the brief: `get_card`, `history`, `reset` and `delete_transaction` have callers in
+    the old web, so they are kept. `card_events` wait for Stage 5 (P11), so the history is the
+    card's snapshots (an entry's id is its snapshot's; the old app mirrored each snapshot's
+    outstanding into it), reset forgets every snapshot (as the old reset did) and deleting an
+    entry deletes that snapshot. `last_total_due_paise` / `last_delta_paise` come from the latest
+    two snapshots. On the production copy the old history had 18 entries and the snapshots are
+    12: the 6 typed by hand before snapshots existed are not shown until Stage 5 imports
+    `card_events`.
+  - `POST /api/card/breakdown` is the plan's `CardOut` (so it is the summary's card, with what is
+    covered and still to move) plus the old extras: next statement date, loan principal not due,
+    unbilled net, when the snapshot was read, the EMIs aged to this month, the pending charges
+    (stale ones listed, left out of the estimate) and their stale total.
+  - An EMI typed by hand is stored as typed (the old route); only a text's booking is once per
+    card, principal, monthly amount and months (Task 7).
+  - `GET /api/bills?from&to` answers the engine's calendar (`Vec<Bill>`, not `Upcoming`, which
+    only runs to the payday after next; the brief's `from`/`to` window needs the calendar). The old
+    caller's `?days=` still works (1 to 400; the old app clamped to 120 silently, now 422); with
+    nothing, the next 30 days. A due answered as paid stays listed with `covered_paise` equal to
+    its amount. The old body's `total_paise` and `sinking_funds`, and `/api/bills/suggestions`
+    (with dismiss and restore) are not ported: the suggestions need `dismissed_recurring`, which
+    is pending.
+  - The reminders link (S2-R2, P23): `GET /api/reminders/link` makes the token on first use (a GET
+    that writes, as before), reset replaces it, and the public feed answers a valid, empty
+    `VCALENDAR` for a known token and 404 for anything else. The production copy's one feed token
+    imports in the right shape, so its subscribed link keeps answering.
+- **A goal put away and later dips (Task 8 carry).** A goal put away shows what it held before any
+  dip from other goals' shortfalls (contributions less the answered draws named on it; it is never
+  dipped while put away). Brought back, it is a live goal again, so a shortfall it would have been
+  dipped for comes back on it then. The plan property tests now include goals put away with
+  answers drawing on them (`plan_props.rs`), so earmarks plus free still equal every balance.
 
 ## Intended differences from the old app
 
