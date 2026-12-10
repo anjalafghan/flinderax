@@ -123,6 +123,13 @@
     two snapshots. On the production copy the old history had 18 entries and the snapshots are
     12: the 6 typed by hand before snapshots existed are not shown until Stage 5 imports
     `card_events`.
+  - S2-R33: the old app's `delete_transaction` never touched `card_snapshots`; here it deletes a
+    snapshot, so it must not make the card fall back to "added at zero" (which counted everything
+    owed as this period's spending). Deleting a card's starting snapshot makes its next-oldest the
+    start (from there it is spent ₹0 this period, never history re-counted); deleting a card's
+    only snapshot is refused with 422 (reset is the way to clear it); any other one can go.
+  - The kept PF10 routes' `last_total_due_paise` / `last_delta_paise` are the latest snapshot's
+    outstanding and its change, not the plan's card money (the breakdown has that).
   - `POST /api/card/breakdown` is the plan's `CardOut` (so it is the summary's card, with what is
     covered and still to move) plus the old extras: next statement date, loan principal not due,
     unbilled net, when the snapshot was read, the EMIs aged to this month, the pending charges
@@ -133,7 +140,7 @@
     only runs to the payday after next; the brief's `from`/`to` window needs the calendar). The old
     caller's `?days=` still works (1 to 400; the old app clamped to 120 silently, now 422); with
     nothing, the next 30 days. A due answered as paid stays listed with `covered_paise` equal to
-    its amount. The old body's `total_paise` and `sinking_funds`, and `/api/bills/suggestions`
+    its amount, so a client sums `amount_paise − covered_paise` for what is still to pay. The old body's `total_paise` and `sinking_funds`, and `/api/bills/suggestions`
     (with dismiss and restore) are not ported: the suggestions need `dismissed_recurring`, which
     is pending.
   - The reminders link (S2-R2, P23): `GET /api/reminders/link` makes the token on first use (a GET

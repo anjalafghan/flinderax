@@ -354,9 +354,42 @@ pub async fn reset(conn: &mut SqliteConnection, card_id: &str) -> sqlx::Result<(
     Ok(())
 }
 
-/// Deletes one snapshot of a card. False when there is no such one.
-pub async fn delete_snapshot(conn: &mut SqliteConnection, card_id: &str, snapshot_id: &str) -> sqlx::Result<bool> {
-    Ok(sqlx::query("DELETE FROM card_snapshots WHERE snapshot_id = ? AND card_id = ?").bind(snapshot_id).bind(card_id).execute(conn).await?.rows_affected() > 0)
+/// What deleting one snapshot of a card did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SnapshotDeleted {
+    Deleted,
+    NotFound,
+    /// It is the card's only snapshot: refused, so the card never falls back to "added at zero".
+    OnlyOne,
+}
+
+/// Deletes one snapshot of a card (S2-R33). A card's only snapshot is not deleted. Deleting the
+/// starting snapshot makes the next-oldest one the start, so what was owed then is never counted
+/// as spending since the card was added.
+pub async fn delete_snapshot(conn: &mut SqliteConnection, card_id: &str, snapshot_id: &str) -> sqlx::Result<SnapshotDeleted> {
+    let Some(starting) = sqlx::query_scalar::<_, bool>("SELECT is_starting FROM card_snapshots WHERE snapshot_id = ? AND card_id = ?")
+        .bind(snapshot_id)
+        .bind(card_id)
+        .fetch_optional(&mut *conn)
+        .await?
+    else {
+        return Ok(SnapshotDeleted::NotFound);
+    };
+    let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM card_snapshots WHERE card_id = ?").bind(card_id).fetch_one(&mut *conn).await?;
+    if n <= 1 {
+        return Ok(SnapshotDeleted::OnlyOne);
+    }
+    sqlx::query("DELETE FROM card_snapshots WHERE snapshot_id = ? AND card_id = ?").bind(snapshot_id).bind(card_id).execute(&mut *conn).await?;
+    if starting {
+        sqlx::query(
+            "UPDATE card_snapshots SET is_starting = 1 WHERE snapshot_id = (
+                 SELECT snapshot_id FROM card_snapshots WHERE card_id = ? ORDER BY created_at, rowid LIMIT 1)",
+        )
+        .bind(card_id)
+        .execute(conn)
+        .await?;
+    }
+    Ok(SnapshotDeleted::Deleted)
 }
 
 /// An EMI as the form shows it, aged to `today`'s month.

@@ -30,7 +30,9 @@ pub struct Bill {
     pub kind: BillKind,
     /// Account it's paid from (card bills: the card's pay-from account).
     pub account_id: Option<String>,
-    /// Card bills only: already moved to the reserve for it.
+    /// Already covered: for a card bill, what was moved to the reserve for it; for a fixed payment,
+    /// what answered reserve withdrawals paid toward this due date (S2-R16). A paid due stays listed
+    /// with `covered_paise == amount_paise`: what is still to pay is `amount_paise - covered_paise`.
     pub covered_paise: i64,
     /// The fixed payment this is (None for card bills and dates), so it can be put off.
     pub commitment_id: Option<String>,

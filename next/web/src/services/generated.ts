@@ -772,7 +772,9 @@ export type Bill = { date: string, label: string, amount_paise: number, kind: Bi
  */
 account_id: string | null, 
 /**
- * Card bills only: already moved to the reserve for it.
+ * Already covered: for a card bill, what was moved to the reserve for it; for a fixed payment,
+ * what answered reserve withdrawals paid toward this due date (S2-R16). A paid due stays listed
+ * with `covered_paise == amount_paise`: what is still to pay is `amount_paise - covered_paise`.
  */
 covered_paise: number, 
 /**

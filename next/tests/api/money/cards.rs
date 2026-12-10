@@ -426,3 +426,52 @@ async fn the_link_is_made_once_and_reset_stops_the_old_one() {
     assert_eq!(t.get(&format!("/api/public/reminders/{}", file_of(&url))).await.status, StatusCode::OK);
     assert_eq!(t.get("/api/reminders/link").await.status, StatusCode::UNAUTHORIZED, "the link itself needs a sign-in");
 }
+
+// ---------- fix round 1 (S2-R33): deleting a history entry never re-counts history ----------
+
+fn card_spent(summary: &Value, card_id: &str) -> Option<i64> {
+    summary["cards"].as_array().unwrap().iter().find(|c| c["card_id"] == card_id).unwrap()["spent_this_period_paise"].as_i64()
+}
+
+#[tokio::test]
+async fn deleting_the_starting_snapshot_passes_the_start_on() {
+    let t = app().await;
+    let me = person(&t).await;
+    let hdfc = account(&t, &me, "HDFC", "spending", 10_000_000).await;
+    t.exec(&format!(
+        "INSERT INTO income_sources (income_id, user_id, label, amount_paise, day_of_month, account_id, created_at)
+         VALUES ('pay-{hdfc}', '{}', 'Salary', 10000000, 1, '{hdfc}', '2026-01-01T00:00:00Z')",
+        me.user_id
+    ))
+    .await;
+    let id = card(&t, &me, None, None).await;
+    t.exec(&format!("UPDATE cards SET created_at = '2026-09-01T06:00:00Z' WHERE card_id = '{id}'")).await;
+    let start = snapshot(&t, &me, &id, json!({"total_due_paise": 5_000_000, "outstanding_paise": 5_000_000})).await["transaction_id"].as_str().unwrap().to_string();
+    t.exec(&format!("UPDATE card_snapshots SET created_at = '2026-09-02T06:00:00Z' WHERE snapshot_id = '{start}'")).await;
+    snapshot(&t, &me, &id, json!({"total_due_paise": 6_000_000, "outstanding_paise": 6_000_000})).await;
+    let before = summary(&t, &me).await;
+    assert_eq!(card_spent(&before, &id), Some(1_000_000), "₹10,000 spent since the base");
+
+    ok(&t, &me, "/api/card/delete_transaction", json!({"card_id": id, "transaction_id": start})).await;
+    let after = summary(&t, &me).await;
+    assert_eq!(card_spent(&after, &id), Some(0), "the next snapshot is the new start: history is not counted as spending");
+    assert!(after["safe_to_spend"]["paise"].as_i64() >= before["safe_to_spend"]["paise"].as_i64(), "Safe to Spend never drops for it: {} -> {}", before["safe_to_spend"], after["safe_to_spend"]);
+    let starting: i64 = t.scalar(&format!("SELECT COUNT(*) FROM card_snapshots WHERE card_id = '{id}' AND is_starting = 1")).await;
+    assert_eq!(starting, 1);
+}
+
+#[tokio::test]
+async fn a_cards_only_snapshot_cannot_be_deleted() {
+    let t = app().await;
+    let me = person(&t).await;
+    let id = card(&t, &me, None, None).await;
+    let only = snapshot(&t, &me, &id, json!({"total_due_paise": 10_000, "outstanding_paise": 10_000})).await["transaction_id"].as_str().unwrap().to_string();
+    let r = post_as(&t, &me, "/api/card/delete_transaction", json!({"card_id": id, "transaction_id": only})).await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.text);
+    assert_eq!(t.scalar(&format!("SELECT COUNT(*) FROM card_snapshots WHERE card_id = '{id}'")).await, 1);
+    // A non-starting one can still go (the latest-entry case is `deleting_a_card_entry_steps_back_and_reset_clears_all`).
+    let later = snapshot(&t, &me, &id, json!({"total_due_paise": 20_000, "outstanding_paise": 20_000})).await["transaction_id"].as_str().unwrap().to_string();
+    ok(&t, &me, "/api/card/delete_transaction", json!({"card_id": id, "transaction_id": later})).await;
+    let starting: i64 = t.scalar(&format!("SELECT is_starting FROM card_snapshots WHERE snapshot_id = '{only}'")).await;
+    assert_eq!(starting, 1, "the starting one is untouched");
+}

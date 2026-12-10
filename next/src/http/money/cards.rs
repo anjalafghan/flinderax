@@ -9,7 +9,9 @@
 //! * `POST /api/card/{history,reset,delete_transaction}`: the old card page's history. The old app
 //!   kept it in `card_events`, a mirror of each snapshot's outstanding; those wait for Stage 5 (P11),
 //!   so the history here is the snapshots themselves: an entry's id is its snapshot's, reset forgets
-//!   every snapshot (as the old reset did), and deleting an entry deletes that snapshot.
+//!   every snapshot (as the old reset did), and deleting an entry deletes that snapshot (never the
+//!   only one; the start passes to the next-oldest, S2-R33). `last_total_due_paise` /
+//!   `last_delta_paise` are the latest snapshot's outstanding, not the plan's card money.
 //!
 //! Every write runs in one `BEGIN IMMEDIATE` transaction that ends with a settle (so the S2-R25
 //! ratchet runs when card money changes), and honours `Idempotency-Key` (the auth layer's). Values
@@ -22,7 +24,7 @@ use serde::{Deserialize, Serialize};
 use super::{begin_write, finish_write, plan::IdOut};
 use crate::{
     db::money::{
-        cards::{self as db, CardWrite, EmiRow, EmiWrite, PendingRow},
+        cards::{self as db, CardWrite, EmiRow, EmiWrite, PendingRow, SnapshotDeleted},
         moves::{account_is_theirs, card_is_theirs},
         open_plan,
     },
@@ -356,14 +358,17 @@ pub struct EntryDeleted {
 }
 
 /// `POST /api/card/delete_transaction`: deletes one history entry (its snapshot), so the card
-/// steps back to the one before.
+/// steps back to the one before (S2-R33: the card's only one is refused with 422; deleting the
+/// starting one makes the next-oldest the start).
 pub async fn delete_entry(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<EntryRef>) -> Result<Json<EntryDeleted>, AppError> {
     let (mut tx, _) = begin_write(&state, &user_id).await?;
     if !card_is_theirs(&mut tx, &user_id, &p.card_id).await? {
         return Err(not_found(CARD_NOT_FOUND));
     }
-    if !db::delete_snapshot(&mut tx, &p.card_id, &p.transaction_id).await? {
-        return Err(not_found("Transaction not found"));
+    match db::delete_snapshot(&mut tx, &p.card_id, &p.transaction_id).await? {
+        SnapshotDeleted::Deleted => {}
+        SnapshotDeleted::NotFound => return Err(not_found("Transaction not found")),
+        SnapshotDeleted::OnlyOne => return Err(unprocessable("This is the card's only balance: enter a newer one before deleting it, or reset the card")),
     }
     finish_write(&state, &user_id, tx).await?;
     Ok(Json(EntryDeleted { transaction_id: p.transaction_id, status: true }))
