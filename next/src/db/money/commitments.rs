@@ -1,6 +1,7 @@
 //! Fixed payments, income and the person's money settings, as the engine reads them.
 
 use sqlx::SqliteConnection;
+use time::OffsetDateTime;
 
 use crate::rules::money::{
     calendar::{parse_year_month, Freq},
@@ -117,4 +118,335 @@ pub async fn load_settings(conn: &mut SqliteConnection, user_id: &str) -> sqlx::
         },
         auto_post,
     })
+}
+
+// ---------- the forms' reads and writes ----------
+
+/// A fixed payment as its form shows it (`GET /api/plan/commitment/list`).
+#[derive(Debug, Clone, serde::Serialize, sqlx::FromRow, ts_rs::TS)]
+pub struct CommitmentOut {
+    pub commitment_id: String,
+    pub label: String,
+    pub amount_paise: i64,
+    pub day_of_month: i64,
+    pub account_id: Option<String>,
+    pub category: String,
+    /// needs | savings | wants
+    pub bucket: String,
+    /// monthly | yearly
+    pub frequency: String,
+    /// 1-12, for a yearly bill.
+    pub due_month: Option<i64>,
+    /// 1 for a plain monthly bill; 2-11 for one due every that many months.
+    pub every_months: i64,
+    /// `2026-12`: the first month a bill every few months is due.
+    pub first_month: Option<String>,
+    /// `2026-12`: the month it was first due, while it is put off.
+    pub waiting_from: Option<String>,
+    pub to_account_id: Option<String>,
+    pub active: bool,
+    pub start_month: Option<String>,
+    pub end_month: Option<String>,
+    /// Paid in small bits through the month by the spending account's debits of its category.
+    pub spread: bool,
+}
+
+pub async fn list_commitments(conn: &mut SqliteConnection, user_id: &str) -> sqlx::Result<Vec<CommitmentOut>> {
+    sqlx::query_as(
+        "SELECT commitment_id, label, amount_paise, day_of_month, account_id, category, bucket, frequency, due_month, every_months,
+                first_month, waiting_from, to_account_id, active, start_month, end_month, spread
+           FROM commitments WHERE user_id = ? ORDER BY day_of_month, rowid",
+    )
+    .bind(user_id)
+    .fetch_all(conn)
+    .await
+}
+
+/// A fixed payment as its form saves it, already checked and resolved.
+pub struct CommitmentWrite<'a> {
+    pub label: &'a str,
+    pub amount_paise: i64,
+    pub day_of_month: i64,
+    pub account_id: Option<&'a str>,
+    pub category: &'a str,
+    pub bucket: &'a str,
+    pub frequency: &'a str,
+    pub due_month: Option<i64>,
+    pub every_months: i64,
+    pub first_month: Option<&'a str>,
+    pub to_account_id: Option<&'a str>,
+    pub active: bool,
+    pub start_month: Option<&'a str>,
+    pub end_month: Option<&'a str>,
+    pub spread: bool,
+}
+
+pub async fn insert_commitment(conn: &mut SqliteConnection, user_id: &str, id: &str, c: &CommitmentWrite<'_>, now: OffsetDateTime) -> sqlx::Result<()> {
+    sqlx::query(
+        "INSERT INTO commitments (commitment_id, user_id, label, amount_paise, day_of_month, account_id, category, bucket, frequency, due_month,
+                every_months, first_month, to_account_id, active, start_month, end_month, spread, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(id)
+    .bind(user_id)
+    .bind(c.label)
+    .bind(c.amount_paise)
+    .bind(c.day_of_month)
+    .bind(c.account_id)
+    .bind(c.category)
+    .bind(c.bucket)
+    .bind(c.frequency)
+    .bind(c.due_month)
+    .bind(c.every_months)
+    .bind(c.first_month)
+    .bind(c.to_account_id)
+    .bind(c.active)
+    .bind(c.start_month)
+    .bind(c.end_month)
+    .bind(c.spread)
+    .bind(crate::time::to_rfc3339(now))
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// A new first month is a new schedule: it is no longer waiting on one put off. Whether it was theirs.
+pub async fn update_commitment(conn: &mut SqliteConnection, user_id: &str, id: &str, c: &CommitmentWrite<'_>) -> sqlx::Result<bool> {
+    let r = sqlx::query(
+        "UPDATE commitments SET label = ?, amount_paise = ?, day_of_month = ?, account_id = ?, category = ?, bucket = ?, frequency = ?,
+                due_month = ?, every_months = ?, first_month = ?, to_account_id = ?, active = ?, start_month = ?, end_month = ?, spread = ?,
+                waiting_from = CASE WHEN first_month IS ? THEN waiting_from ELSE NULL END
+          WHERE commitment_id = ? AND user_id = ?",
+    )
+    .bind(c.label)
+    .bind(c.amount_paise)
+    .bind(c.day_of_month)
+    .bind(c.account_id)
+    .bind(c.category)
+    .bind(c.bucket)
+    .bind(c.frequency)
+    .bind(c.due_month)
+    .bind(c.every_months)
+    .bind(c.first_month)
+    .bind(c.to_account_id)
+    .bind(c.active)
+    .bind(c.start_month)
+    .bind(c.end_month)
+    .bind(c.spread)
+    .bind(c.first_month)
+    .bind(id)
+    .bind(user_id)
+    .execute(conn)
+    .await?;
+    Ok(r.rows_affected() > 0)
+}
+
+/// What an update leaves out keeps: frequency, category, active, every_months, first_month, spread.
+pub type StoredCadence = (String, String, bool, i64, Option<String>, bool);
+
+pub async fn stored_cadence(conn: &mut SqliteConnection, user_id: &str, id: &str) -> sqlx::Result<Option<StoredCadence>> {
+    sqlx::query_as("SELECT frequency, category, active, every_months, first_month, spread FROM commitments WHERE commitment_id = ? AND user_id = ?")
+        .bind(id)
+        .bind(user_id)
+        .fetch_optional(conn)
+        .await
+}
+
+/// Stores a put-off (or undone) cadence.
+pub async fn store_put_off(conn: &mut SqliteConnection, user_id: &str, id: &str, first_month: &str, waiting_from: Option<&str>) -> sqlx::Result<()> {
+    sqlx::query("UPDATE commitments SET first_month = ?, waiting_from = ? WHERE commitment_id = ? AND user_id = ?")
+        .bind(first_month)
+        .bind(waiting_from)
+        .bind(id)
+        .bind(user_id)
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
+/// Deletes a row of `table` (`commitments` or `income_sources`) by its id column. Whether it was theirs.
+pub async fn delete_row(conn: &mut SqliteConnection, user_id: &str, table: Table, id: &str) -> sqlx::Result<bool> {
+    let sql = match table {
+        Table::Commitments => "DELETE FROM commitments WHERE commitment_id = ? AND user_id = ?",
+        Table::Incomes => "DELETE FROM income_sources WHERE income_id = ? AND user_id = ?",
+    };
+    Ok(sqlx::query(sql).bind(id).bind(user_id).execute(conn).await?.rows_affected() > 0)
+}
+
+#[derive(Debug, Clone, Copy)]
+pub enum Table {
+    Commitments,
+    Incomes,
+}
+
+/// An income source as its form shows it.
+#[derive(Debug, Clone, serde::Serialize, sqlx::FromRow, ts_rs::TS)]
+pub struct IncomeOut {
+    pub income_id: String,
+    pub label: String,
+    pub amount_paise: i64,
+    pub day_of_month: i64,
+    pub account_id: Option<String>,
+}
+
+pub async fn list_incomes(conn: &mut SqliteConnection, user_id: &str) -> sqlx::Result<Vec<IncomeOut>> {
+    sqlx::query_as("SELECT income_id, label, amount_paise, day_of_month, account_id FROM income_sources WHERE user_id = ? ORDER BY day_of_month, rowid")
+        .bind(user_id)
+        .fetch_all(conn)
+        .await
+}
+
+pub async fn insert_income(conn: &mut SqliteConnection, user_id: &str, i: &IncomeOut, now: OffsetDateTime) -> sqlx::Result<()> {
+    sqlx::query("INSERT INTO income_sources (income_id, user_id, label, amount_paise, day_of_month, account_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+        .bind(&i.income_id)
+        .bind(user_id)
+        .bind(&i.label)
+        .bind(i.amount_paise)
+        .bind(i.day_of_month)
+        .bind(&i.account_id)
+        .bind(crate::time::to_rfc3339(now))
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
+pub async fn income_is_theirs(conn: &mut SqliteConnection, user_id: &str, id: &str) -> sqlx::Result<bool> {
+    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM income_sources WHERE income_id = ? AND user_id = ?)").bind(id).bind(user_id).fetch_one(conn).await
+}
+
+/// Whether it was theirs.
+pub async fn update_income(conn: &mut SqliteConnection, user_id: &str, i: &IncomeOut) -> sqlx::Result<bool> {
+    let r = sqlx::query("UPDATE income_sources SET label = ?, amount_paise = ?, day_of_month = ?, account_id = ? WHERE income_id = ? AND user_id = ?")
+        .bind(&i.label)
+        .bind(i.amount_paise)
+        .bind(i.day_of_month)
+        .bind(&i.account_id)
+        .bind(&i.income_id)
+        .bind(user_id)
+        .execute(conn)
+        .await?;
+    Ok(r.rows_affected() > 0)
+}
+
+/// The person's settings as `GET /api/plan/settings/get` shows them and `update` saves them.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, sqlx::FromRow, ts_rs::TS)]
+pub struct PlanSettings {
+    /// Monthly spending allowance as an amount. Set this or `spending_bps`, not both.
+    pub spending_paise: Option<i64>,
+    /// As a share of income in basis points (2500 = 25%). Neither set: the default share.
+    pub spending_bps: Option<i64>,
+    /// Day of the month the savings and needs money should have reached the reserve.
+    pub allocation_day: i64,
+    /// Savings in the reserve that card bills must not eat. `null` = no floor.
+    pub savings_floor_paise: Option<i64>,
+    /// Pay periods over which an overspend is paid back.
+    pub recovery_months: i64,
+    /// 0 = Sunday .. 6 = Saturday. Left out of a save: Monday.
+    #[serde(default = "monday")]
+    pub week_start: i64,
+    /// Post salary and fixed payments to balances on their dates.
+    #[serde(default = "yes")]
+    pub auto_post: bool,
+    /// Money left a week at or above this is "green". Left out of a save, the stored value stays;
+    /// 0 puts the default back.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub green_per_week_paise: Option<i64>,
+    /// Pay arriving on or after this day is next month's money. Left out of a save, the stored
+    /// value stays; 0 puts the default back.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub pays_next_month_from_day: Option<i64>,
+    /// Names on the holder's own accounts, one per line (or comma-separated): money to or from them
+    /// is a transfer. Left out of a save, the stored value stays.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub holder_names: Option<String>,
+}
+
+fn monday() -> i64 {
+    1
+}
+
+fn yes() -> bool {
+    true
+}
+
+impl Default for PlanSettings {
+    fn default() -> Self {
+        Self {
+            spending_paise: None,
+            spending_bps: None,
+            allocation_day: 10,
+            savings_floor_paise: None,
+            recovery_months: 3,
+            week_start: 1,
+            auto_post: true,
+            green_per_week_paise: None,
+            pays_next_month_from_day: None,
+            holder_names: Some(String::new()),
+        }
+    }
+}
+
+pub async fn plan_settings(conn: &mut SqliteConnection, user_id: &str) -> sqlx::Result<PlanSettings> {
+    let row: Option<PlanSettings> = sqlx::query_as(
+        "SELECT spending_paise, spending_bps, allocation_day, savings_floor_paise, recovery_months, week_start, auto_post,
+                green_per_week_paise, pays_next_month_from_day, holder_names
+           FROM user_settings WHERE user_id = ?",
+    )
+    .bind(user_id)
+    .fetch_optional(conn)
+    .await?;
+    Ok(row.unwrap_or_default())
+}
+
+/// Saves checked settings. The household rules and holder names change only when sent; a household
+/// rule of 0 puts its default back.
+pub async fn save_settings(conn: &mut SqliteConnection, user_id: &str, p: &PlanSettings) -> sqlx::Result<()> {
+    sqlx::query(
+        "INSERT INTO user_settings (user_id, spending_paise, spending_bps, allocation_day, savings_floor_paise, recovery_months, week_start, auto_post)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (user_id) DO UPDATE SET spending_paise = excluded.spending_paise, spending_bps = excluded.spending_bps,
+            allocation_day = excluded.allocation_day, savings_floor_paise = excluded.savings_floor_paise,
+            recovery_months = excluded.recovery_months, week_start = excluded.week_start, auto_post = excluded.auto_post",
+    )
+    .bind(user_id)
+    .bind(p.spending_paise)
+    .bind(p.spending_bps)
+    .bind(p.allocation_day)
+    .bind(p.savings_floor_paise)
+    .bind(p.recovery_months)
+    .bind(p.week_start)
+    .bind(p.auto_post)
+    .execute(&mut *conn)
+    .await?;
+    if let Some(g) = p.green_per_week_paise {
+        sqlx::query("UPDATE user_settings SET green_per_week_paise = NULLIF(?, 0) WHERE user_id = ?").bind(g).bind(user_id).execute(&mut *conn).await?;
+    }
+    if let Some(d) = p.pays_next_month_from_day {
+        sqlx::query("UPDATE user_settings SET pays_next_month_from_day = NULLIF(?, 0) WHERE user_id = ?").bind(d).bind(user_id).execute(&mut *conn).await?;
+    }
+    if let Some(names) = &p.holder_names {
+        sqlx::query("UPDATE user_settings SET holder_names = ? WHERE user_id = ?").bind(names).bind(user_id).execute(&mut *conn).await?;
+    }
+    Ok(())
+}
+
+/// The budget settings back to their defaults; holder names and the rest of the row stay.
+pub async fn reset_settings(conn: &mut SqliteConnection, user_id: &str) -> sqlx::Result<()> {
+    let d = PlanSettings::default();
+    sqlx::query(
+        "UPDATE user_settings SET spending_paise = NULL, spending_bps = NULL, allocation_day = ?, savings_floor_paise = NULL,
+                recovery_months = ?, week_start = ?, auto_post = ?, green_per_week_paise = NULL, pays_next_month_from_day = NULL
+          WHERE user_id = ?",
+    )
+    .bind(d.allocation_day)
+    .bind(d.recovery_months)
+    .bind(d.week_start)
+    .bind(d.auto_post)
+    .bind(user_id)
+    .execute(conn)
+    .await?;
+    Ok(())
 }

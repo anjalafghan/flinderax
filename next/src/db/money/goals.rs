@@ -112,3 +112,168 @@ pub async fn write_period_money(conn: &mut SqliteConnection, user_id: &str, peri
     }
     Ok(())
 }
+
+/// What a goal's edit form needs beside its plan, and how much of this period's move it holds.
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct GoalMeta {
+    pub goal_id: String,
+    pub kind: String,
+    pub target_date: Option<String>,
+    pub priority: i64,
+    pub repeat_months: Option<i64>,
+    pub hold: String,
+    /// This pay period's goal money (`period_key`): moved to the reserve, or kept.
+    pub moved: i64,
+    pub skipped: bool,
+}
+
+/// [`GoalMeta`] of every goal not put away (or just `goal_id`'s, when given and it is theirs).
+pub async fn goal_meta(conn: &mut SqliteConnection, user_id: &str, period_key: &str, goal_id: Option<&str>) -> sqlx::Result<Vec<GoalMeta>> {
+    sqlx::query_as(
+        "SELECT g.goal_id, g.kind, g.target_date, g.priority, g.repeat_months, g.hold,
+                COALESCE((SELECT SUM(amount_paise) FROM goal_contributions c WHERE c.goal_id = g.goal_id AND c.period_key = ?2), 0) AS moved,
+                EXISTS (SELECT 1 FROM goal_skips k WHERE k.goal_id = g.goal_id AND k.period_key = ?2) AS skipped
+           FROM goals g WHERE g.user_id = ?1 AND g.archived = 0 AND (?3 IS NULL OR g.goal_id = ?3)",
+    )
+    .bind(user_id)
+    .bind(period_key)
+    .bind(goal_id)
+    .fetch_all(conn)
+    .await
+}
+
+/// A goal as its form saves it.
+pub struct GoalWrite<'a> {
+    pub name: &'a str,
+    pub kind: &'a str,
+    pub target_paise: i64,
+    pub target_date: Option<&'a str>,
+    pub priority: i64,
+    pub account_id: Option<&'a str>,
+    pub bucket: &'a str,
+    pub repeat_months: Option<i64>,
+    pub hold: &'a str,
+}
+
+pub async fn insert_goal(conn: &mut SqliteConnection, user_id: &str, goal_id: &str, g: &GoalWrite<'_>, now: OffsetDateTime) -> sqlx::Result<()> {
+    sqlx::query(
+        "INSERT INTO goals (goal_id, user_id, name, kind, target_paise, target_date, priority, account_id, bucket, repeat_months, hold, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(goal_id)
+    .bind(user_id)
+    .bind(g.name)
+    .bind(g.kind)
+    .bind(g.target_paise)
+    .bind(g.target_date)
+    .bind(g.priority)
+    .bind(g.account_id)
+    .bind(g.bucket)
+    .bind(g.repeat_months)
+    .bind(g.hold)
+    .bind(crate::time::to_rfc3339(now))
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// Whether the goal was theirs (and so changed).
+pub async fn update_goal(conn: &mut SqliteConnection, user_id: &str, goal_id: &str, g: &GoalWrite<'_>) -> sqlx::Result<bool> {
+    let r = sqlx::query(
+        "UPDATE goals SET name = ?, kind = ?, target_paise = ?, target_date = ?, priority = ?, account_id = ?, bucket = ?, repeat_months = ?, hold = ?
+          WHERE goal_id = ? AND user_id = ?",
+    )
+    .bind(g.name)
+    .bind(g.kind)
+    .bind(g.target_paise)
+    .bind(g.target_date)
+    .bind(g.priority)
+    .bind(g.account_id)
+    .bind(g.bucket)
+    .bind(g.repeat_months)
+    .bind(g.hold)
+    .bind(goal_id)
+    .bind(user_id)
+    .execute(conn)
+    .await?;
+    Ok(r.rows_affected() > 0)
+}
+
+/// Puts a goal away (or brings it back). Whether it was theirs.
+pub async fn set_archived(conn: &mut SqliteConnection, user_id: &str, goal_id: &str, archived: bool) -> sqlx::Result<bool> {
+    let r = sqlx::query("UPDATE goals SET archived = ? WHERE goal_id = ? AND user_id = ?").bind(archived).bind(goal_id).bind(user_id).execute(conn).await?;
+    Ok(r.rows_affected() > 0)
+}
+
+/// Whether `goal_id` is one of theirs (put away or not).
+pub async fn is_theirs(conn: &mut SqliteConnection, user_id: &str, goal_id: &str) -> sqlx::Result<bool> {
+    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM goals WHERE goal_id = ? AND user_id = ?)").bind(goal_id).bind(user_id).fetch_one(conn).await
+}
+
+/// Money logged toward a goal (negative: taken back out), outside any period's move.
+pub async fn contribute(conn: &mut SqliteConnection, goal_id: &str, amount: i64, on: Date, note: &str, now: OffsetDateTime) -> sqlx::Result<()> {
+    sqlx::query("INSERT INTO goal_contributions (goal_id, amount_paise, on_day, note, created_at) VALUES (?, ?, ?, ?, ?)")
+        .bind(goal_id)
+        .bind(amount)
+        .bind(on.to_string())
+        .bind(note)
+        .bind(crate::time::to_rfc3339(now))
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
+/// Skips a goal for the period `period_key` (its money for the period goes), or puts it back.
+pub async fn set_skipped(conn: &mut SqliteConnection, goal_id: &str, period_key: &str, skip: bool, now: OffsetDateTime) -> sqlx::Result<()> {
+    if skip {
+        sqlx::query("INSERT INTO goal_skips (goal_id, period_key, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING")
+            .bind(goal_id)
+            .bind(period_key)
+            .bind(crate::time::to_rfc3339(now))
+            .execute(&mut *conn)
+            .await?;
+        sqlx::query("DELETE FROM goal_contributions WHERE goal_id = ? AND period_key = ?").bind(goal_id).bind(period_key).execute(&mut *conn).await?;
+    } else {
+        sqlx::query("DELETE FROM goal_skips WHERE goal_id = ? AND period_key = ?").bind(goal_id).bind(period_key).execute(&mut *conn).await?;
+    }
+    Ok(())
+}
+
+pub async fn set_target_date(conn: &mut SqliteConnection, goal_id: &str, date: &str) -> sqlx::Result<()> {
+    sqlx::query("UPDATE goals SET target_date = ? WHERE goal_id = ?").bind(date).bind(goal_id).execute(conn).await?;
+    Ok(())
+}
+
+/// A goal put away: what it was for and what it holds.
+#[derive(Debug, Clone, serde::Serialize, sqlx::FromRow, ts_rs::TS)]
+pub struct ArchivedGoal {
+    pub goal_id: String,
+    pub name: String,
+    pub target_paise: i64,
+    pub saved_paise: i64,
+}
+
+pub async fn archived(conn: &mut SqliteConnection, user_id: &str) -> sqlx::Result<Vec<ArchivedGoal>> {
+    sqlx::query_as(
+        "SELECT g.goal_id, g.name, g.target_paise,
+                COALESCE((SELECT SUM(amount_paise) FROM goal_contributions c WHERE c.goal_id = g.goal_id), 0) AS saved_paise
+           FROM goals g WHERE g.user_id = ? AND g.archived = 1 ORDER BY g.name, g.goal_id",
+    )
+    .bind(user_id)
+    .fetch_all(conn)
+    .await
+}
+
+/// Money from spare in the reserve, put toward one due date of a bill.
+pub async fn set_aside(conn: &mut SqliteConnection, user_id: &str, commitment_id: &str, due_on: &str, amount: i64, now: OffsetDateTime) -> sqlx::Result<()> {
+    sqlx::query("INSERT INTO bill_set_asides (set_aside_id, user_id, commitment_id, due_on, amount_paise, created_at) VALUES (?, ?, ?, ?, ?, ?)")
+        .bind(nanoid::nanoid!())
+        .bind(user_id)
+        .bind(commitment_id)
+        .bind(due_on)
+        .bind(amount)
+        .bind(crate::time::to_rfc3339(now))
+        .execute(conn)
+        .await?;
+    Ok(())
+}

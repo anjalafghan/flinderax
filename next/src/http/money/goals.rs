@@ -1,0 +1,332 @@
+//! Goals (the old `handlers/goals.rs`, same paths and bodies).
+//!
+//! * `GET /api/goals` → `{goals, reserve}`: the engine's goal plan (`plan_for`, so the figures are
+//!   the summary's), each with what its edit form needs and whether it can be skipped, and the
+//!   reserve's earmarks.
+//! * `POST /api/goals/{create,update}` (a goal), `archive` / `unarchive` / `bought` `{goal_id}`,
+//!   `skip {goal_id, skip}`, `contribute {goal_id, amount_paise, note?}`; `GET /api/goals/archived`.
+//!
+//! Every write runs in one `BEGIN IMMEDIATE` transaction that ends with a settle (goal sync), and
+//! honours `Idempotency-Key` (the auth layer's). Goal money is only recorded: no balance moves.
+
+use axum::{extract::State, http::StatusCode, Extension, Json};
+use serde::{Deserialize, Serialize};
+use time::Date;
+
+use super::{begin_write, finish_write};
+use crate::{
+    db::money::{
+        goals::{self as db, ArchivedGoal, GoalWrite},
+        moves::account_is_theirs,
+        open_plan,
+    },
+    http::{
+        auth::User,
+        error::{bad_request, not_found, unprocessable, AppError},
+    },
+    rules::{
+        dates::parse_ymd_prefix,
+        money::{
+            calendar::{add_months, clamped},
+            earmarks::AccountEarmarks,
+            goals::{GoalPlan, GoalStatus},
+            input::{GoalBucket, Role},
+            Plan,
+        },
+    },
+    state::AppState,
+    validate,
+};
+
+/// A goal's plan plus what its edit form needs.
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
+pub struct GoalOut {
+    #[serde(flatten)]
+    #[ts(flatten)]
+    pub plan: GoalPlan,
+    /// emergency | custom
+    pub kind: String,
+    pub target_date: Option<String>,
+    pub priority: i64,
+    /// Comes round again every this many months once bought (a perfume every 4); none = once.
+    pub repeat_months: Option<i64>,
+    /// move: its money goes to the reserve with the payday move; keep: it stays in the spending
+    /// account, set aside there.
+    pub hold: String,
+    /// It can be skipped (or put back) this pay period: its money has not gone to the reserve yet.
+    pub can_skip: bool,
+}
+
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
+pub struct GoalsOut {
+    pub goals: Vec<GoalOut>,
+    /// The reserve's earmarks (what it holds for the goals kept there); none without a reserve.
+    pub reserve: Option<AccountEarmarks>,
+}
+
+#[derive(Debug, Serialize, ts_rs::TS)]
+pub struct GoalId {
+    pub goal_id: String,
+    pub status: bool,
+}
+
+#[derive(Serialize)]
+pub struct Done {
+    pub status: bool,
+}
+
+const DONE: Json<Done> = Json(Done { status: true });
+
+/// The reserve's name, for words.
+fn reserve_name(plan: &Plan) -> String {
+    plan.accounts.iter().find(|a| a.role == Role::Reserve).map_or_else(|| "savings".into(), |a| a.name.clone())
+}
+
+/// `GET /api/goals`.
+pub async fn list(State(state): State<AppState>, Extension((user_id, _)): User) -> Result<Json<GoalsOut>, AppError> {
+    let mut p = open_plan(&state, &user_id).await?;
+    let meta = db::goal_meta(&mut p.tx, &user_id, &p.plan.period.start.to_string(), None).await?;
+    p.tx.commit().await?;
+    let goals = p
+        .plan
+        .budget
+        .goals
+        .iter()
+        .filter_map(|g| {
+            let m = meta.iter().find(|m| m.goal_id == g.id)?;
+            Some(GoalOut {
+                can_skip: g.status != GoalStatus::Done && (m.hold == "keep" || m.moved <= 0),
+                plan: g.clone(),
+                kind: m.kind.clone(),
+                target_date: m.target_date.clone(),
+                priority: m.priority,
+                repeat_months: m.repeat_months,
+                hold: m.hold.clone(),
+            })
+        })
+        .collect();
+    let reserve = p.plan.accounts.iter().find(|a| a.role == Role::Reserve).cloned();
+    Ok(Json(GoalsOut { goals, reserve }))
+}
+
+#[derive(Deserialize)]
+pub struct GoalPayload {
+    /// Required for update.
+    pub goal_id: Option<String>,
+    pub name: String,
+    /// emergency | custom (default)
+    pub kind: Option<String>,
+    pub target_paise: i64,
+    pub target_date: Option<String>,
+    pub priority: Option<i64>,
+    pub account_id: Option<String>,
+    /// needs (default; from savings by priority) | wants (a monthly amount from spending)
+    pub bucket: Option<String>,
+    /// Comes round again every this many months once bought (1-24); none = once.
+    #[serde(default)]
+    pub repeat_months: Option<i64>,
+    /// move (default): to the reserve with the payday move | keep: stays in the spending account.
+    #[serde(default)]
+    pub hold: Option<String>,
+}
+
+/// The old checks, each a 422.
+fn check(p: &GoalPayload) -> Result<GoalBucket, AppError> {
+    if p.name.trim().is_empty() {
+        return Err(unprocessable("Give the goal a name"));
+    }
+    validate::positive_amount(p.target_paise).map_err(|e| unprocessable(format!("The target: {e}")))?;
+    if p.kind.as_deref().is_some_and(|k| !matches!(k, "emergency" | "custom")) {
+        return Err(unprocessable("kind must be emergency or custom"));
+    }
+    let dated = p.target_date.as_deref().filter(|d| !d.is_empty());
+    if let Some(d) = dated {
+        parse_ymd_prefix(d).ok_or_else(|| unprocessable("target_date must look like 2027-04-01"))?;
+    }
+    if p.repeat_months.is_some_and(|m| !(1..=24).contains(&m)) {
+        return Err(unprocessable("A goal can come round every 1 to 24 months"));
+    }
+    if p.repeat_months.is_some() && dated.is_none() {
+        return Err(unprocessable("Say when it is next due: a goal that comes round again needs a date"));
+    }
+    if p.hold.as_deref().is_some_and(|h| !matches!(h, "move" | "keep")) {
+        return Err(unprocessable("hold must be move or keep"));
+    }
+    if p.priority.is_some_and(|n| !(0..=1000).contains(&n)) {
+        return Err(unprocessable("priority must be between 0 and 1000"));
+    }
+    let bucket = p.bucket.as_deref().map_or(Ok(GoalBucket::Needs), |b| GoalBucket::parse(b).ok_or_else(|| unprocessable("bucket must be needs or wants")))?;
+    match bucket {
+        GoalBucket::Wants if p.kind.as_deref() == Some("emergency") => Err(unprocessable("An emergency fund is a need")),
+        GoalBucket::Wants if dated.is_none() => Err(unprocessable("Say when you want it: a want is saved for month by month until then")),
+        b => Ok(b),
+    }
+}
+
+/// Checks `p` and the account it names, then writes it in a write transaction.
+async fn save(state: &AppState, user_id: &str, p: &GoalPayload, goal_id: &str, create: bool) -> Result<(), AppError> {
+    let bucket = match check(p)? {
+        GoalBucket::Needs => "needs",
+        GoalBucket::Wants => "wants",
+    };
+    let (mut tx, _) = begin_write(state, user_id).await?;
+    if !create && !db::is_theirs(&mut tx, user_id, goal_id).await? {
+        return Err(not_found("Goal not found"));
+    }
+    if !account_is_theirs(&mut tx, user_id, p.account_id.as_deref()).await? {
+        return Err(bad_request("That account isn't one of yours"));
+    }
+    let g = GoalWrite {
+        name: p.name.trim(),
+        kind: p.kind.as_deref().unwrap_or("custom"),
+        target_paise: p.target_paise,
+        target_date: p.target_date.as_deref().filter(|d| !d.is_empty()),
+        priority: p.priority.unwrap_or(1),
+        account_id: p.account_id.as_deref(),
+        bucket,
+        repeat_months: p.repeat_months,
+        hold: p.hold.as_deref().unwrap_or("move"),
+    };
+    if create {
+        db::insert_goal(&mut tx, user_id, goal_id, &g, state.now()).await?;
+    } else if !db::update_goal(&mut tx, user_id, goal_id, &g).await? {
+        return Err(not_found("Goal not found"));
+    }
+    finish_write(state, user_id, tx).await?;
+    Ok(())
+}
+
+pub async fn create(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<GoalPayload>) -> Result<Json<GoalId>, AppError> {
+    let goal_id = nanoid::nanoid!();
+    save(&state, &user_id, &p, &goal_id, true).await?;
+    Ok(Json(GoalId { goal_id, status: true }))
+}
+
+pub async fn update(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<GoalPayload>) -> Result<Json<GoalId>, AppError> {
+    let goal_id = p.goal_id.clone().ok_or_else(|| unprocessable("goal_id is required"))?;
+    save(&state, &user_id, &p, &goal_id, false).await?;
+    Ok(Json(GoalId { goal_id, status: true }))
+}
+
+#[derive(Deserialize)]
+pub struct GoalRef {
+    pub goal_id: String,
+}
+
+async fn set_archived(state: &AppState, user_id: &str, goal_id: &str, archived: bool) -> Result<Json<Done>, AppError> {
+    let (mut tx, _) = begin_write(state, user_id).await?;
+    if !db::set_archived(&mut tx, user_id, goal_id, archived).await? {
+        return Err(not_found("Goal not found"));
+    }
+    finish_write(state, user_id, tx).await?;
+    Ok(DONE)
+}
+
+/// Puts a goal away (its history stays); again with the same id is a no-op.
+pub async fn archive(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<GoalRef>) -> Result<Json<Done>, AppError> {
+    set_archived(&state, &user_id, &p.goal_id, true).await
+}
+
+/// Brings a goal put away back, with its history.
+pub async fn unarchive(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<GoalRef>) -> Result<Json<Done>, AppError> {
+    set_archived(&state, &user_id, &p.goal_id, false).await
+}
+
+/// `GET /api/goals/archived`: the goals put away, so any of them can come back.
+pub async fn archived(State(state): State<AppState>, Extension((user_id, _)): User) -> Result<Json<Vec<ArchivedGoal>>, AppError> {
+    let mut conn = state.db.acquire().await?;
+    Ok(Json(db::archived(&mut conn, &user_id).await?))
+}
+
+#[derive(Deserialize)]
+pub struct ContributePayload {
+    pub goal_id: String,
+    /// Negative takes money back out of the goal.
+    pub amount_paise: i64,
+    pub note: Option<String>,
+}
+
+/// Logs money put towards (or taken from) a goal. Moving the money in the bank is up to the person;
+/// this only records it.
+pub async fn contribute(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<ContributePayload>) -> Result<Json<Done>, AppError> {
+    if p.amount_paise == 0 {
+        return Err(unprocessable("The amount can't be zero"));
+    }
+    validate::bounded_amount(p.amount_paise).map_err(|e| unprocessable(format!("The amount: {e}")))?;
+    let note = p.note.unwrap_or_default();
+    if note.chars().count() > 200 {
+        return Err(unprocessable("The note is too long"));
+    }
+    let (mut tx, _) = begin_write(&state, &user_id).await?;
+    if !db::is_theirs(&mut tx, &user_id, &p.goal_id).await? {
+        return Err(not_found("Goal not found"));
+    }
+    db::contribute(&mut tx, &p.goal_id, p.amount_paise, state.today(), &note, state.now()).await?;
+    finish_write(&state, &user_id, tx).await?;
+    Ok(DONE)
+}
+
+/// A goal's date moved by `months` (the day kept, clamped to the month's length).
+fn shift(date: Date, months: i32) -> String {
+    let (y, m) = add_months(date.year(), date.month(), months);
+    clamped(y, m, date.day()).to_string()
+}
+
+#[derive(Deserialize)]
+pub struct SkipPayload {
+    pub goal_id: String,
+    /// true skips this pay period; false puts it back.
+    pub skip: bool,
+}
+
+/// `POST /api/goals/skip`: skip a goal for this pay period, or undo that. Skipping puts nothing in
+/// this period, moves its date a month later, and leaves its share to spend. Once this period's
+/// money for it has gone to the reserve it is saved, so it can no longer be skipped (409); a goal
+/// kept in the spending account can be, any time.
+pub async fn skip(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<SkipPayload>) -> Result<Json<Done>, AppError> {
+    // Settled first, so this period's goal money is in step with the move.
+    let (mut tx, plan) = begin_write(&state, &user_id).await?;
+    let key = plan.period.start.to_string();
+    let Some(goal) = db::goal_meta(&mut tx, &user_id, &key, Some(&p.goal_id)).await?.pop() else { return Err(not_found("Goal not found")) };
+    if goal.skipped == p.skip {
+        return Ok(DONE);
+    }
+    if goal.hold != "keep" && goal.moved > 0 {
+        return Err(AppError(
+            StatusCode::CONFLICT,
+            format!("This month's money for it is already in {}: it is saved, so there is nothing to skip", reserve_name(&plan)),
+        ));
+    }
+    db::set_skipped(&mut tx, &p.goal_id, &key, p.skip, state.now()).await?;
+    if let Some(d) = goal.target_date.as_deref().and_then(parse_ymd_prefix) {
+        db::set_target_date(&mut tx, &p.goal_id, &shift(d, if p.skip { 1 } else { -1 })).await?;
+    }
+    finish_write(&state, &user_id, tx).await?;
+    Ok(DONE)
+}
+
+/// `POST /api/goals/bought`: it was bought. A goal that comes round again (a perfume every 4
+/// months) spends what it saved (a negative "Bought" contribution) and starts over with its next
+/// date; any other goal is put away.
+pub async fn bought(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<GoalRef>) -> Result<Json<Done>, AppError> {
+    // Settled first, so what it saved includes this period's share.
+    let (mut tx, plan) = begin_write(&state, &user_id).await?;
+    let key = plan.period.start.to_string();
+    let Some(goal) = db::goal_meta(&mut tx, &user_id, &key, Some(&p.goal_id)).await?.pop() else { return Err(not_found("Goal not found")) };
+    let Some(months) = goal.repeat_months else {
+        db::set_archived(&mut tx, &user_id, &p.goal_id, true).await?;
+        finish_write(&state, &user_id, tx).await?;
+        return Ok(DONE);
+    };
+    let today = state.today();
+    // What it holds: its contributions less what answered withdrawals drew from it.
+    let saved = plan.budget.goals.iter().find(|g| g.id == p.goal_id).map_or(0, |g| g.saved_paise);
+    if saved > 0 {
+        db::contribute(&mut tx, &p.goal_id, -saved, today, "Bought", state.now()).await?;
+    }
+    // The next one is due `months` after this one; a date already behind us counts from today.
+    let base = goal.target_date.as_deref().and_then(parse_ymd_prefix).filter(|d| *d >= today).unwrap_or(today);
+    db::set_target_date(&mut tx, &p.goal_id, &shift(base, i32::try_from(months).unwrap_or(1))).await?;
+    finish_write(&state, &user_id, tx).await?;
+    Ok(DONE)
+}

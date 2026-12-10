@@ -3,6 +3,8 @@
 //! `import.rs`, `schema.rs` and `lifecycle.rs`.
 
 mod checks;
+mod goals;
 mod moves;
+mod plan;
 mod questions;
 mod summary;

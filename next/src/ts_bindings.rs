@@ -90,6 +90,18 @@ types!(
     crate::db::money::moves::MoveRow,
     crate::http::money::moves::MoveId,
     crate::db::money::transfer_tags::Transfer,
+    // `/api/goals/*`
+    crate::http::money::goals::GoalsOut,
+    crate::http::money::goals::GoalOut,
+    crate::http::money::goals::GoalId,
+    crate::db::money::goals::ArchivedGoal,
+    // `/api/plan/{commitment,income,settings}/*`, `/api/plan/surplus`, `/api/plan/spare/apply`
+    crate::db::money::commitments::CommitmentOut,
+    crate::db::money::commitments::IncomeOut,
+    crate::db::money::commitments::PlanSettings,
+    crate::http::money::plan::IdOut,
+    crate::http::money::plan::PutOffOut,
+    crate::http::money::spare::SurplusOut,
 );
 
 fn config() -> Config {

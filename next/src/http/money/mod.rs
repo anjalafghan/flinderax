@@ -1,7 +1,10 @@
 //! The money routes. Every one answers from `db::money::plan_for`: one settle, one load, one plan.
 
+pub mod goals;
 pub mod moves;
+pub mod plan;
 pub mod questions;
+pub mod spare;
 pub mod summary;
 
 use axum::{
@@ -9,7 +12,33 @@ use axum::{
     routing::{get, post},
 };
 
-use crate::{http::auth::protected, state::AppState};
+use sqlx::{Sqlite, Transaction};
+
+use crate::{
+    db::money::{settled, Mode},
+    http::{
+        auth::protected,
+        error::{internal, AppError},
+    },
+    rules::money::Plan,
+    state::AppState,
+};
+
+/// A write's transaction (`BEGIN IMMEDIATE`) and the plan as it stood before the write, settled.
+pub(crate) async fn begin_write(state: &AppState, user_id: &str) -> Result<(Transaction<'static, Sqlite>, Plan), AppError> {
+    let mut tx = state.db.begin_with("BEGIN IMMEDIATE").await?;
+    let s = settled(&mut tx, user_id, state.today(), state.now(), state.utc_offset_minutes, Mode::Write).await?.ok_or_else(|| internal("settling refused to write"))?;
+    Ok((tx, s.plan))
+}
+
+/// Ends a write: settles again in its transaction (goal sync, postings, and the S2-R22 ratchet, so a
+/// write that closes a reserve gap lowers a before-answer's undated amount at once), then commits.
+/// The plan after the write.
+pub(crate) async fn finish_write(state: &AppState, user_id: &str, mut tx: Transaction<'static, Sqlite>) -> Result<Plan, AppError> {
+    let s = settled(&mut tx, user_id, state.today(), state.now(), state.utc_offset_minutes, Mode::Write).await?.ok_or_else(|| internal("settling refused to write"))?;
+    tx.commit().await?;
+    Ok(s.plan)
+}
 
 /// The money routes, signed in.
 pub fn routes(state: &AppState) -> Router {
@@ -25,6 +54,30 @@ pub fn routes(state: &AppState) -> Router {
             .route("/api/money/questions", get(questions::list))
             .route("/api/money/questions/answer", post(questions::answer))
             .route("/api/money/questions/clear", post(questions::clear))
+            .route("/api/goals", get(goals::list))
+            .route("/api/goals/archived", get(goals::archived))
+            .route("/api/goals/create", post(goals::create))
+            .route("/api/goals/update", post(goals::update))
+            .route("/api/goals/archive", post(goals::archive))
+            .route("/api/goals/unarchive", post(goals::unarchive))
+            .route("/api/goals/skip", post(goals::skip))
+            .route("/api/goals/bought", post(goals::bought))
+            .route("/api/goals/contribute", post(goals::contribute))
+            .route("/api/plan/commitment/list", get(plan::commitment_list))
+            .route("/api/plan/commitment/create", post(plan::commitment_create))
+            .route("/api/plan/commitment/update", post(plan::commitment_update))
+            .route("/api/plan/commitment/delete", post(plan::commitment_delete))
+            .route("/api/plan/commitment/put-off", post(plan::put_off))
+            .route("/api/plan/commitment/put-off/undo", post(plan::put_off_undo))
+            .route("/api/plan/income/list", get(plan::income_list))
+            .route("/api/plan/income/create", post(plan::income_create))
+            .route("/api/plan/income/update", post(plan::income_update))
+            .route("/api/plan/income/delete", post(plan::income_delete))
+            .route("/api/plan/settings/get", get(plan::settings_get))
+            .route("/api/plan/settings/update", post(plan::settings_update))
+            .route("/api/plan/settings/reset", post(plan::settings_reset))
+            .route("/api/plan/surplus", get(spare::surplus))
+            .route("/api/plan/spare/apply", post(spare::apply))
             .with_state(state.clone()),
     )
 }

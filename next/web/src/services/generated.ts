@@ -535,3 +535,177 @@ tapped: boolean,
  * The person said what it was for (`POST /api/moves/purpose`); the card stops asking.
  */
 confirmed: boolean, };
+
+export type GoalsOut = { goals: Array<GoalOut>, 
+/**
+ * The reserve's earmarks (what it holds for the goals kept there); none without a reserve.
+ */
+reserve: AccountEarmarks | null, };
+
+export type GoalOut = { 
+/**
+ * emergency | custom
+ */
+kind: string, target_date: string | null, priority: number, 
+/**
+ * Comes round again every this many months once bought (a perfume every 4); none = once.
+ */
+repeat_months: number | null, 
+/**
+ * move: its money goes to the reserve with the payday move; keep: it stays in the spending
+ * account, set aside there.
+ */
+hold: string, 
+/**
+ * It can be skipped (or put back) this pay period: its money has not gone to the reserve yet.
+ */
+can_skip: boolean, id: string, name: string, bucket: GoalBucket, target_paise: number, 
+/**
+ * Contributions less draws.
+ */
+saved_paise: number, 
+/**
+ * What this month's move puts towards it: from savings for a need, from the spending
+ * allowance for a want.
+ */
+this_month_paise: number, 
+/**
+ * What it needs each month from now to make its (effective) date.
+ */
+needs_monthly_paise: number, months_left: number, status: GoalStatus, 
+/**
+ * Fully saved and something to buy: take it out of the reserve and buy it.
+ */
+ready: boolean, 
+/**
+ * For a goal that's behind: the month it would be reached at this month's pace.
+ */
+reached_by: string | null, 
+/**
+ * For a goal that's behind or drawn on: what to do about it, plainly.
+ */
+fixes: Array<string>, 
+/**
+ * Skipped this month: what it would have taken, now yours to spend.
+ */
+skipped_paise: number, 
+/**
+ * Its money stays in the spending account (set aside there) instead of moving to the reserve.
+ */
+keep: boolean, 
+/**
+ * The account it is kept in.
+ */
+account_id: string | null, 
+/**
+ * Taken out by answered withdrawals: never more than the goal held.
+ */
+drawn_paise: number, 
+/**
+ * What withdrawals asked of this goal beyond what it held (for the plan's dip order).
+ */
+untaken_paise: number, 
+/**
+ * The date it is planned to be reached: its own date, moved later by its draws' refill months.
+ */
+ready_by: string | null, 
+/**
+ * After a draw: the first of the month it is whole again at its refill pace, while that is
+ * still ahead.
+ */
+back_on_track_by: string | null, };
+
+export type GoalId = { goal_id: string, status: boolean, };
+
+export type ArchivedGoal = { goal_id: string, name: string, target_paise: number, saved_paise: number, };
+
+export type CommitmentOut = { commitment_id: string, label: string, amount_paise: number, day_of_month: number, account_id: string | null, category: string, 
+/**
+ * needs | savings | wants
+ */
+bucket: string, 
+/**
+ * monthly | yearly
+ */
+frequency: string, 
+/**
+ * 1-12, for a yearly bill.
+ */
+due_month: number | null, 
+/**
+ * 1 for a plain monthly bill; 2-11 for one due every that many months.
+ */
+every_months: number, 
+/**
+ * `2026-12`: the first month a bill every few months is due.
+ */
+first_month: string | null, 
+/**
+ * `2026-12`: the month it was first due, while it is put off.
+ */
+waiting_from: string | null, to_account_id: string | null, active: boolean, start_month: string | null, end_month: string | null, 
+/**
+ * Paid in small bits through the month by the spending account's debits of its category.
+ */
+spread: boolean, };
+
+export type IncomeOut = { income_id: string, label: string, amount_paise: number, day_of_month: number, account_id: string | null, };
+
+export type PlanSettings = { 
+/**
+ * Monthly spending allowance as an amount. Set this or `spending_bps`, not both.
+ */
+spending_paise: number | null, 
+/**
+ * As a share of income in basis points (2500 = 25%). Neither set: the default share.
+ */
+spending_bps: number | null, 
+/**
+ * Day of the month the savings and needs money should have reached the reserve.
+ */
+allocation_day: number, 
+/**
+ * Savings in the reserve that card bills must not eat. `null` = no floor.
+ */
+savings_floor_paise: number | null, 
+/**
+ * Pay periods over which an overspend is paid back.
+ */
+recovery_months: number, 
+/**
+ * 0 = Sunday .. 6 = Saturday. Left out of a save: Monday.
+ */
+week_start: number, 
+/**
+ * Post salary and fixed payments to balances on their dates.
+ */
+auto_post: boolean, 
+/**
+ * Money left a week at or above this is "green". Left out of a save, the stored value stays;
+ * 0 puts the default back.
+ */
+green_per_week_paise?: number | null, 
+/**
+ * Pay arriving on or after this day is next month's money. Left out of a save, the stored
+ * value stays; 0 puts the default back.
+ */
+pays_next_month_from_day?: number | null, 
+/**
+ * Names on the holder's own accounts, one per line (or comma-separated): money to or from them
+ * is a transfer. Left out of a save, the stored value stays.
+ */
+holder_names?: string | null, };
+
+export type IdOut = { id: string, status: boolean, };
+
+export type PutOffOut = { 
+/**
+ * `2027-01`: the month it now falls due.
+ */
+first_month: string, 
+/**
+ * `2026-12`: the month it was first due, while it is put off. None after the last undo.
+ */
+waiting_from: string | null, };
+
+export type SurplusOut = { reserve: SparePlan, };
