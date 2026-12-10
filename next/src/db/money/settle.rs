@@ -200,3 +200,52 @@ async fn sync_goals(conn: &mut SqliteConnection, user_id: &str, input: &PlanInpu
     goals::write_period_money(conn, user_id, &key, input.today, &want, now).await?;
     Ok(Some(true))
 }
+
+/// Whether an auto-posting already moved the balance for the bank text `txn_id` (amount-only,
+/// `signed`, dated `on`, on `account_id`): a posting of about that amount near that day, not yet
+/// stood for by another bank text (the old `move_balance` rule). Only texts count: a hand entry or a
+/// statement row never stood for a posting.
+pub async fn posting_stands_for(conn: &mut SqliteConnection, user_id: &str, account_id: &str, txn_id: &str, signed: i64, on: &str) -> sqlx::Result<bool> {
+    use crate::rules::money::autopost::tolerance;
+    let first = "CASE p.source_kind WHEN 'income' THEN ?6 ELSE ?7 END";
+    let window = "CASE p.source_kind WHEN 'income' THEN ?7 ELSE ?8 END";
+    let posted: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT COUNT(*) FROM auto_postings p
+          WHERE p.user_id = ?1 AND p.account_id = ?2 AND (p.amount_paise > 0) = (?3 > 0) AND abs(p.amount_paise - ?3) <= ?4
+            AND abs(julianday(p.occurs_on) - julianday(?5)) <= {first}"
+    )))
+    .bind(user_id)
+    .bind(account_id)
+    .bind(signed)
+    .bind(tolerance(signed))
+    .bind(on)
+    .bind(INCOME_WINDOW_DAYS)
+    .bind(MATCH_WINDOW_DAYS)
+    .fetch_one(&mut *conn)
+    .await?;
+    if posted == 0 {
+        return Ok(false);
+    }
+    let taken: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT COUNT(*) FROM transactions t
+          WHERE t.user_id = ?1 AND t.account_id = ?2 AND t.txn_id <> ?6 AND t.direction = CASE WHEN ?3 > 0 THEN 'credit' ELSE 'debit' END
+            AND abs(t.amount_paise - abs(?3)) <= ?4
+            AND t.source <> 'manual' AND t.raw_text IS NOT NULL AND t.dedupe_key NOT LIKE 'stmt:%'
+            AND EXISTS (SELECT 1 FROM auto_postings p
+                         WHERE p.user_id = t.user_id AND p.account_id = t.account_id AND (p.amount_paise > 0) = (?3 > 0)
+                           AND abs(p.amount_paise - ?3) <= ?4
+                           AND abs(julianday(p.occurs_on) - julianday(?5)) <= {window}
+                           AND abs(julianday(p.occurs_on) - julianday(t.occurred_on)) <= {window})"
+    )))
+    .bind(user_id)
+    .bind(account_id)
+    .bind(signed)
+    .bind(tolerance(signed))
+    .bind(on)
+    .bind(txn_id)
+    .bind(INCOME_WINDOW_DAYS)
+    .bind(MATCH_WINDOW_DAYS)
+    .fetch_one(&mut *conn)
+    .await?;
+    Ok(taken < posted)
+}

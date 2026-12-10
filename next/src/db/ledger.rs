@@ -83,8 +83,14 @@ pub async fn set_balance(db: &mut SqliteConnection, account_id: &str, paise: i64
 /// it is dated after the real figure (always, while there is none); one dated before is already in
 /// that figure and is kept only as a record. Returns the account's name and new balance when it counted.
 pub async fn add_move(db: &mut SqliteConnection, account_id: &str, signed: i64, at: &str, txn_id: Option<&str>, now: OffsetDateTime) -> sqlx::Result<Option<(String, i64)>> {
+    add_move_as(db, &nanoid::nanoid!(), account_id, signed, at, txn_id, now).await
+}
+
+/// [`add_move`] under a chosen id: an "I moved" tap names its two moves after itself
+/// (`<move_id>:from`, `<move_id>:to`), so undoing the tap finds them.
+pub async fn add_move_as(db: &mut SqliteConnection, move_id: &str, account_id: &str, signed: i64, at: &str, txn_id: Option<&str>, now: OffsetDateTime) -> sqlx::Result<Option<(String, i64)>> {
     sqlx::query("INSERT INTO balance_moves (move_id, account_id, at, amount_paise, txn_id, created_at) VALUES (?, ?, ?, ?, ?, ?)")
-        .bind(nanoid::nanoid!())
+        .bind(move_id)
         .bind(account_id)
         .bind(at)
         .bind(signed)
@@ -102,6 +108,45 @@ pub async fn add_move(db: &mut SqliteConnection, account_id: &str, signed: i64, 
     }
     recompute(&mut *db, account_id).await?;
     Ok(Some(name_and_balance(db, account_id).await?))
+}
+
+/// Deletes the move `move_id` and brings its account's balance back in step. Whether there was one.
+pub async fn remove_move(db: &mut SqliteConnection, move_id: &str) -> sqlx::Result<bool> {
+    let account: Option<String> = sqlx::query_scalar("DELETE FROM balance_moves WHERE move_id = ? RETURNING account_id").bind(move_id).fetch_optional(&mut *db).await?;
+    match account {
+        Some(a) => {
+            recompute(db, &a).await?;
+            Ok(true)
+        }
+        None => Ok(false),
+    }
+}
+
+/// Deletes every move `txn_id` made on `account_id` and brings the balance back in step: a tap
+/// that takes the row over moved that money itself. How many there were.
+pub async fn remove_moves_of(db: &mut SqliteConnection, account_id: &str, txn_id: &str) -> sqlx::Result<u64> {
+    let n = sqlx::query("DELETE FROM balance_moves WHERE account_id = ? AND txn_id = ?").bind(account_id).bind(txn_id).execute(&mut *db).await?.rows_affected();
+    if n > 0 {
+        recompute(db, account_id).await?;
+    }
+    Ok(n)
+}
+
+/// Hands the move `move_id` to the transaction `txn_id` (it stays where and when it is, so no
+/// balance changes): the money a tap moved stays moved when the bank row that showed it outlives
+/// the tap. Whether there was one.
+pub async fn reattribute_move(db: &mut SqliteConnection, move_id: &str, txn_id: &str) -> sqlx::Result<bool> {
+    Ok(sqlx::query("UPDATE balance_moves SET txn_id = ? WHERE move_id = ?").bind(txn_id).bind(move_id).execute(db).await?.rows_affected() > 0)
+}
+
+/// The instant (`at`) of the first move `txn_id` made on `account_id`, if it made one: a reversal
+/// is dated there, so it counts against the same real figure the move did (R19).
+pub async fn move_at_of(db: &mut SqliteConnection, account_id: &str, txn_id: &str) -> sqlx::Result<Option<String>> {
+    sqlx::query_scalar("SELECT at FROM balance_moves WHERE account_id = ? AND txn_id = ? ORDER BY created_at, rowid LIMIT 1")
+        .bind(account_id)
+        .bind(txn_id)
+        .fetch_optional(db)
+        .await
 }
 
 /// The instant an entry dated `on` (`YYYY-MM-DD`, local) and made at `entered_at` speaks for: when

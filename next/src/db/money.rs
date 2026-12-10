@@ -12,6 +12,8 @@ pub mod goals;
 pub mod moves;
 pub mod planned;
 pub mod settle;
+pub mod transfer_tags;
+pub mod transfers;
 
 use std::collections::HashSet;
 
@@ -26,7 +28,7 @@ use crate::{
         money::{
             calendar::pay_period,
             input::{AccountIn, AllocationState, BillSetAside, CardIn, IncomeIn, PartnerIn, PlanInput, QuestionIn, Role},
-            questions::{self, Known, LedgerRow, CRED_DAYS, TRANSFER_DAYS},
+            questions::{self, AnswerKind, Known, LedgerRow, CRED_DAYS, TRANSFER_DAYS},
             replay::window_start,
             Plan,
         },
@@ -144,8 +146,13 @@ pub async fn load_input(conn: &mut SqliteConnection, user_id: &str, today: Date,
     };
     let asked = questions::classify(&ledger, &known, asked_from, today);
     // An answer whose withdrawal a move has since explained no longer counts (it would lower goal
-    // money twice).
-    let stored: Vec<answers::Answered> = answers::load_answers(conn, user_id).await?.into_iter().filter(|a| !known.move_txns.contains(&a.answer.txn_id)).collect();
+    // money twice), unless it said "Moved to HDFC": the move is that money, and the answer stands
+    // (S2-R15).
+    let stored: Vec<answers::Answered> = answers::load_answers(conn, user_id)
+        .await?
+        .into_iter()
+        .filter(|a| !known.move_txns.contains(&a.answer.txn_id) || a.answer.parts.iter().all(|p| p.kind == AnswerKind::MovedToSpending))
+        .collect();
     let questions = questions_of(&ledger, &asked, &stored, &accounts);
     Ok(PlanInput {
         today,

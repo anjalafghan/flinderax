@@ -2,5 +2,6 @@
 //! plan, moves, questions, cards, checks); the tables and their import are covered by
 //! `import.rs`, `schema.rs` and `lifecycle.rs`.
 
+mod moves;
 mod questions;
 mod summary;

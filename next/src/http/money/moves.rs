@@ -1,0 +1,243 @@
+//! The moves ledger: "I moved the money", "it was already there", "skip this month" (the old
+//! `handlers/moves.rs` and the list and tag of `handlers/transfers.rs`, same paths and bodies).
+//!
+//! * `POST /api/moves/record {kind, key, amount_paise, mode, from_account_id, to_account_id,
+//!   idempotency_key?}` → `{move_id, status}`. A `moved` tap moves both balances now (two
+//!   `balance_moves` named after it, `<move_id>:from` / `:to`), except a side whose bank row came in
+//!   first: that row is linked to the tap and already moved its balance (R17).
+//! * `POST /api/moves/undo {move_id}`: deletes the move and the balance moves it made. A side a
+//!   bank row has since shown keeps its money: the tap's move is handed to that row.
+//! * `GET /api/moves/list`, `GET /api/moves/transfers?days=60`, `POST /api/moves/purpose {txn_id,
+//!   purpose: savings | card | none}`.
+//!
+//! Every POST honours `Idempotency-Key` (the auth layer's); `record` also reads the old body field.
+//! After each write the goal sync runs (`db::money::settle`) in the same transaction.
+
+use axum::{
+    Extension, Json,
+    extract::{Query, State},
+    http::StatusCode,
+};
+use serde::{Deserialize, Serialize};
+use sqlx::SqliteConnection;
+use time::Duration;
+
+use crate::{
+    db::{
+        ledger,
+        money::{
+            moves::{self, MoveRow, NewMove},
+            settle,
+            transfer_tags::{self, Transfer},
+            transfers::Ctx,
+        },
+    },
+    http::{
+        auth::User,
+        error::{bad_request, not_found, AppError},
+    },
+    rules::money::transfers::Purpose,
+    state::AppState,
+    time::to_rfc3339,
+};
+
+/// A retried or double-tapped identical move within this many seconds is the same move.
+const DOUBLE_TAP_SECS: i64 = 10;
+
+#[derive(Deserialize)]
+pub struct RecordMove {
+    /// `card_bill` | `allocation`
+    pub kind: String,
+    /// card_bill: `<card_id>:<bill due date>`; allocation: the pay period's start date
+    pub key: String,
+    pub amount_paise: i64,
+    /// `moved` (balances are adjusted) | `already_covered` | `skipped`
+    pub mode: String,
+    pub from_account_id: Option<String>,
+    pub to_account_id: Option<String>,
+    /// The old app's own key: sending it again answers with the first move.
+    #[serde(default)]
+    pub idempotency_key: Option<String>,
+}
+
+#[derive(Debug, Serialize, ts_rs::TS)]
+pub struct MoveId {
+    pub move_id: String,
+    pub status: bool,
+}
+
+#[derive(Deserialize)]
+pub struct UndoMove {
+    pub move_id: String,
+}
+
+#[derive(Serialize)]
+pub struct Done {
+    pub status: bool,
+}
+
+fn conflict(msg: &str) -> AppError {
+    AppError(StatusCode::CONFLICT, msg.into())
+}
+
+/// Runs `work` in one `BEGIN IMMEDIATE` transaction, then the goal sync, then commits.
+macro_rules! write_and_settle {
+    ($state:expr, $user:expr, |$tx:ident| $work:expr) => {{
+        let mut tx = $state.db.begin_with("BEGIN IMMEDIATE").await?;
+        let $tx: &mut SqliteConnection = &mut *tx;
+        let out = $work;
+        settle(&mut *tx, $user, $state.today(), $state.now(), $state.utc_offset_minutes).await?;
+        tx.commit().await?;
+        out
+    }};
+}
+
+/// `POST /api/moves/record`.
+pub async fn record(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<RecordMove>) -> Result<Json<MoveId>, AppError> {
+    if !matches!(p.kind.as_str(), "card_bill" | "allocation") {
+        return Err(bad_request("kind must be card_bill or allocation"));
+    }
+    if !matches!(p.mode.as_str(), "moved" | "already_covered" | "skipped") {
+        return Err(bad_request("mode must be moved, already_covered or skipped"));
+    }
+    crate::validate::positive_amount(p.amount_paise).map_err(bad_request)?;
+    if p.mode == "skipped" && p.kind == "card_bill" {
+        return Err(bad_request("card bills can't be skipped"));
+    }
+    let moving = p.mode == "moved";
+    if moving && (p.from_account_id.is_none() || p.to_account_id.is_none()) {
+        return Err(bad_request("a move needs from_account_id and to_account_id"));
+    }
+    if moving && p.from_account_id == p.to_account_id {
+        return Err(bad_request("from_account_id and to_account_id must be different"));
+    }
+    let key = p.idempotency_key.as_deref().map(str::trim).filter(|k| !k.is_empty());
+    if key.is_some_and(|k| k.len() > 100) {
+        return Err(bad_request("idempotency_key is too long"));
+    }
+    let move_id = nanoid::nanoid!();
+    let now = state.now();
+    let created_at = to_rfc3339(now);
+    let m = NewMove {
+        move_id: &move_id,
+        user_id: &user_id,
+        kind: &p.kind,
+        key: &p.key,
+        amount_paise: p.amount_paise,
+        mode: &p.mode,
+        from_account_id: p.from_account_id.as_deref(),
+        to_account_id: p.to_account_id.as_deref(),
+        idempotency_key: key,
+        created_at: &created_at,
+    };
+    let id = write_and_settle!(state, &user_id, |tx| {
+        if p.kind == "card_bill" && !moves::card_is_theirs(tx, &user_id, p.key.split(':').next().unwrap_or_default()).await? {
+            return Err(not_found("Card not found"));
+        }
+        for a in [m.from_account_id, m.to_account_id] {
+            if !moves::account_is_theirs(tx, &user_id, a).await? {
+                return Err(not_found("Account not found"));
+            }
+        }
+        if let Some(k) = key
+            && let Some((id, kind, move_key, amount, mode, from, to)) = moves::by_idempotency_key(tx, &user_id, k).await?
+        {
+            if kind != p.kind || move_key != p.key || amount != p.amount_paise || mode != p.mode || from != p.from_account_id || to != p.to_account_id {
+                return Err(conflict("Idempotency key was already used for a different move"));
+            }
+            return Ok(Json(MoveId { move_id: id, status: true }));
+        }
+        let since = to_rfc3339(now - Duration::seconds(DOUBLE_TAP_SECS));
+        if let Some(id) = moves::recent_same(tx, &m, &since).await? {
+            return Ok(Json(MoveId { move_id: id, status: true }));
+        }
+        moves::insert_move(tx, &m).await?;
+        if let (true, Some(from), Some(to)) = (moving, m.from_account_id, m.to_account_id) {
+            let (from_seen, to_seen) = transfer_tags::claim_seen(tx, &user_id, &move_id, from, to, p.amount_paise, state.today()).await?;
+            if !from_seen {
+                ledger::add_move_as(tx, &format!("{move_id}:from"), from, -p.amount_paise, &created_at, None, now).await?;
+            }
+            if !to_seen {
+                ledger::add_move_as(tx, &format!("{move_id}:to"), to, p.amount_paise, &created_at, None, now).await?;
+            }
+        }
+        move_id.clone()
+    });
+    Ok(Json(MoveId { move_id: id, status: true }))
+}
+
+/// `POST /api/moves/undo`.
+pub async fn undo(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<UndoMove>) -> Result<Json<Done>, AppError> {
+    let now = state.now();
+    write_and_settle!(state, &user_id, |tx| {
+        let row = moves::delete_move(tx, &user_id, &p.move_id).await?.ok_or_else(|| not_found("Move not found"))?;
+        // A move joy made from the bank's own rows never touched the balances.
+        if row.mode == "moved" && row.source == "tap" {
+            let sides = [
+                (row.from_account_id.as_deref(), -row.amount_paise, row.from_txn_id.as_deref(), "from"),
+                (row.to_account_id.as_deref(), row.amount_paise, row.to_txn_id.as_deref(), "to"),
+            ];
+            for (account, signed, seen, side) in sides {
+                let Some(account) = account else { continue };
+                let own = format!("{}:{side}", p.move_id);
+                match seen {
+                    // The bank showed this side: the money did move, so the balance stays.
+                    Some(txn) => {
+                        ledger::reattribute_move(tx, &own, txn).await?;
+                    }
+                    None => {
+                        if !ledger::remove_move(tx, &own).await? {
+                            // A tap carried over from the old app: its money is in the base it came
+                            // with, so it is taken back as of when it was tapped.
+                            ledger::add_move(tx, account, -signed, &row.created_at, None, now).await?;
+                        }
+                    }
+                }
+            }
+        }
+    });
+    Ok(Json(Done { status: true }))
+}
+
+/// `GET /api/moves/list`: the latest 50 moves.
+pub async fn list(State(state): State<AppState>, Extension((user_id, _)): User) -> Result<Json<Vec<MoveRow>>, AppError> {
+    let mut conn = state.db.acquire().await?;
+    Ok(Json(moves::list_moves(&mut conn, &user_id).await?))
+}
+
+#[derive(Deserialize)]
+pub struct ListQuery {
+    pub days: Option<i64>,
+}
+
+/// `GET /api/moves/transfers?days=60`: credits into the reserve and what each was for.
+pub async fn transfers(State(state): State<AppState>, Extension((user_id, _)): User, Query(q): Query<ListQuery>) -> Result<Json<Vec<Transfer>>, AppError> {
+    let since = state.today() - Duration::days(q.days.unwrap_or(60).clamp(1, 400));
+    let mut conn = state.db.acquire().await?;
+    Ok(Json(transfer_tags::load_transfers(&mut conn, &user_id, since, None).await?))
+}
+
+#[derive(Deserialize)]
+pub struct SetPurpose {
+    pub txn_id: String,
+    /// `savings` | `card` | `none` (not a transfer of mine)
+    pub purpose: String,
+}
+
+/// `POST /api/moves/purpose`: what a credit into the reserve was for.
+pub async fn purpose(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<SetPurpose>) -> Result<Json<Transfer>, AppError> {
+    let purpose = match p.purpose.as_str() {
+        "none" => None,
+        other => Some(Purpose::parse(other).ok_or_else(|| bad_request("purpose must be savings, card or none"))?),
+    };
+    let (today, now) = (state.today(), state.now());
+    write_and_settle!(state, &user_id, |tx| {
+        let mut ctx = Ctx::load(tx, &user_id, today, state.utc_offset_minutes).await?;
+        if !transfer_tags::set_purpose(tx, &mut ctx, &user_id, &p.txn_id, purpose, now).await? {
+            return Err(bad_request("only a credit into the reserve account can be tagged"));
+        }
+    });
+    let mut conn = state.db.acquire().await?;
+    let mut list = transfer_tags::load_transfers(&mut conn, &user_id, time::Date::MIN, Some(&p.txn_id)).await?;
+    list.pop().map(Json).ok_or_else(|| bad_request("transfer not found"))
+}

@@ -496,3 +496,37 @@ window_start: string, parts: Array<AnswerPart>,
  * explained; 0 for one that no longer holds (its goal deleted), which then asks again.
  */
 applied_paise: number, draws: Array<DrawOut>, };
+
+export type MoveRow = { move_id: string, 
+/**
+ * `card_bill` | `allocation`
+ */
+kind: string, key: string, amount_paise: number, 
+/**
+ * `moved` | `already_covered` | `skipped`
+ */
+mode: string, from_account_id: string | null, to_account_id: string | null, created_at: string, 
+/**
+ * `tap` ("I moved") | `bank` (made from a credit seen in the reserve)
+ */
+source: string, 
+/**
+ * The reserve's credit that shows this move happened.
+ */
+to_txn_id: string | null, };
+
+export type MoveId = { move_id: string, status: boolean, };
+
+export type Transfer = { txn_id: string, occurred_on: string, account_name: string, amount_paise: number, 
+/**
+ * `savings` | `card` | `mixed` | `none` (not counted as a transfer)
+ */
+purpose: string, savings_paise: number, card_paise: number, 
+/**
+ * An "I moved" tap is linked to it (rather than joy splitting it).
+ */
+tapped: boolean, 
+/**
+ * The person said what it was for (`POST /api/moves/purpose`); the card stops asking.
+ */
+confirmed: boolean, };

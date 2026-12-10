@@ -322,7 +322,11 @@ async fn update_in(db: &mut SqliteConnection, state: &AppState, user_id: &str, p
         && let Some(wallet) = atm_wallet_of(&mut *db, user_id, &current).await?
     {
         let into_wallet = if category == "transfer" { current.amount_paise } else { -current.amount_paise };
-        let at = entry_instant_of(state, &current.occurred_on, entered_at(&current)?)?;
+        // Dated when the text moved the cash (R19), so it counts against the same real figure.
+        let at = match ledger::move_at_of(&mut *db, &wallet, &current.txn_id).await? {
+            Some(at) => at,
+            None => entry_instant_of(state, &current.occurred_on, entered_at(&current)?)?,
+        };
         ledger::add_move(&mut *db, &wallet, into_wallet, &at, Some(&current.txn_id), state.now()).await?;
     }
     let merchant = p.merchant.map(|m| m.trim().to_string()).filter(|m| !m.is_empty()).or(current.merchant);

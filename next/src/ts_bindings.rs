@@ -86,6 +86,10 @@ types!(
     crate::rules::money::questions::AnswerPart,
     crate::rules::money::questions::DrawOut,
     crate::rules::money::questions::BeforeAnswerOut,
+    // `/api/moves/*`
+    crate::db::money::moves::MoveRow,
+    crate::http::money::moves::MoveId,
+    crate::db::money::transfer_tags::Transfer,
 );
 
 fn config() -> Config {

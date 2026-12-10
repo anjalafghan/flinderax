@@ -4,8 +4,10 @@
 //! A card buy turned into an EMI is never a transaction of its own: the purchase it converts is
 //! re-filed, as before. Booking the EMI itself (`card_emis`) comes back in Stage 2.
 //!
-//! Left for Stage 2, with the money engine: booking EMIs, the "I moved" taps and transfer matching,
-//! own-account pairs, auto-postings, fixed-payment categories, a card's dues and paybacks.
+//! A text on the spending account or the reserve is matched against the "I moved" taps and the
+//! other half of a transfer (`db::money::transfers::observe`); one a tap or an auto-posting already
+//! moved adds no balance move. Left for later Stage 2 tasks: booking EMIs, own-account pairs,
+//! fixed-payment categories, a card's dues and paybacks.
 
 use nanoid::nanoid;
 use serde::Serialize;
@@ -16,6 +18,7 @@ use crate::{
     db::{
         ingest::{self as store, NewAlertTxn},
         ledger::{self, BalanceSource, TxnRow},
+        money::{settle::posting_stands_for, transfers},
     },
     http::error::{AppError, bad_request},
     rules::{
@@ -243,12 +246,24 @@ async fn ingest_in(db: &mut SqliteConnection, user_id: &str, text: &str, source:
         Direction::Debit => -alert.amount_paise,
     };
     let updated = |(account_name, balance_paise): (String, i64)| BalanceUpdated { account_name, balance_paise };
+    // Money between the spending account and the reserve: linked to an "I moved" tap, or recorded
+    // as what it was for. A tap already moved the balance, so this row must not move it again.
+    let tap_took_it = match &account_id {
+        Some(acct) if transfers::moves_money_between(&mut *db, acct).await? => {
+            let mut ctx = transfers::Ctx::load(&mut *db, user_id, today, received.utc_offset_minutes).await?;
+            transfers::observe(&mut *db, &mut ctx, user_id, &txn_id, received.at).await?
+        }
+        _ => false,
+    };
+    // Without "Avl Bal" the account moves by the amount, on top of its real figure, unless a tap
+    // or an auto-posting already moved it.
     let mut balance_updated = None;
-    // Without "Avl Bal" the account moves by the amount, on top of its real figure.
-    if let (Some(acct), None, false) = (&account_id, alert.balance_paise, stale) {
+    if let (Some(acct), None, false, false) = (&account_id, alert.balance_paise, stale, tap_took_it)
+        && !posting_stands_for(&mut *db, user_id, acct, &txn_id, signed, &on_s).await?
+    {
         balance_updated = ledger::add_move(&mut *db, acct, signed, &at, Some(&txn_id), received.at).await?.map(updated);
     }
-    if let (Some(wallet), false) = (&cash_wallet, stale) {
+    if let (Some(wallet), false, false) = (&cash_wallet, stale, tap_took_it) {
         ledger::add_move(&mut *db, wallet, alert.amount_paise, &at, Some(&txn_id), received.at).await?;
     }
     // "Avl Bal" is the bank's own figure: the new real figure, unless a newer one is known. Moves

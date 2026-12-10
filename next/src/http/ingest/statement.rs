@@ -17,6 +17,7 @@ use crate::{
     db::{
         ingest as store,
         ledger::{self, BalanceSource},
+        money::transfers,
     },
     http::error::{AppError, bad_request, not_found},
     rules::{
@@ -401,6 +402,13 @@ async fn import_in(tx: &mut SqliteConnection, user_id: &str, input: StatementInp
         import.row(&mut *tx, row).await?;
     }
     let mut res = import.res;
+    // The transfers this statement shows (the spending account's or the reserve's).
+    if let (Some(account_id), Some(first), Some(last)) = (&target.account_id, &res.first_date, &res.last_date)
+        && transfers::moves_money_between(&mut *tx, account_id).await?
+    {
+        let mut ctx = transfers::Ctx::load(&mut *tx, user_id, received.today(), received.utc_offset_minutes).await?;
+        transfers::observe_range(&mut *tx, &mut ctx, user_id, account_id, first, last, received.at).await?;
+    }
     if let Some(account_id) = &target.account_id {
         apply_closing_balance(&mut *tx, user_id, account_id, &parsed, (chain_ok, opening_paise, closing_paise), received, &mut res).await?;
     }
