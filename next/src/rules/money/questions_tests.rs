@@ -448,6 +448,29 @@ fn a_before_answer_covers_money_gone_undated_only_up_to_what_it_saw() {
 }
 
 #[test]
+fn a_before_answer_about_undated_money_ratchets_down_when_the_gap_closes() {
+    // S2-R22 (was the review's probe_undated_stale): answered about ₹7,879 no withdrawal shows.
+    let mut i = gold();
+    i.questions.clear();
+    let seen = replay::undated_shortfall(&i, KOTAK);
+    assert_eq!(seen, 787_900);
+    i.before_answers.push(BeforeAnswerIn { undated_seen: seen, ..before_answer(date!(2026 - 10 - 27), vec![part(AnswerKind::Invested, 787_900)]) });
+    assert!(open_questions(&plan(&i)).is_empty());
+    assert!(replay::undated_ratchet(&i).is_empty(), "nothing to lower while that money is still short");
+    // The gap closes: what the answer saw comes down to what is short now.
+    i.accounts[1].balance += 787_900;
+    assert_eq!(replay::undated_ratchet(&i), [(KOTAK.to_string(), 0)]);
+    i.before_answers[0].undated_seen = 0; // what settle stores
+    // Later ₹3,000 goes with no debit to show for it: asked, and no goal money taken for it.
+    i.accounts[1].balance -= 300_000;
+    let p = plan(&i);
+    assert_eq!(open_questions(&p), [(replay::before_id(KOTAK), 300_000)]);
+    assert_eq!(outcome(&p).1[1], ("backup".to_string(), 634_500));
+    assert_eq!(account(&p, KOTAK).gap.as_ref().map(|g| g.paise), Some(300_000));
+    assert!(replay::undated_ratchet(&i).is_empty(), "never raised again");
+}
+
+#[test]
 fn a_before_answer_that_no_longer_holds_asks_again() {
     // Was probe_before_answer_with_deleted_goal: a want from Shoes, Shoes since deleted.
     let mut i = with_shoes();

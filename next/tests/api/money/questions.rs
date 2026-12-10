@@ -340,6 +340,34 @@ async fn money_from_before_is_asked_once() {
     assert_eq!(other.status, StatusCode::NOT_FOUND);
 }
 
+/// S2-R22 through the API: settling lowers what a before-answer saw of money no withdrawal shows
+/// when the gap closes, and never raises it; a later such loss is asked, goal money untouched.
+#[tokio::test]
+async fn a_closed_gap_lowers_what_a_before_answer_covers() {
+    let t = app().await;
+    let s = person(&t).await;
+    let p = seed_gold(&t, &s).await;
+    exec(&t, &s, &p, "UPDATE transactions SET occurred_on = '2026-10-20' WHERE txn_id = '{p}gold'").await;
+    let before = format!("before:{p}kotak");
+    let r = post_as(&t, &s, "/api/money/questions/answer", invested(&before, 542_900), None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    let stored = || async { t.scalar(&format!("SELECT undated_paise FROM reserve_before_answers WHERE user_id = '{}'", s.user_id)).await };
+    assert_eq!(stored().await, 542_900);
+    let shift = |by: i64| format!("UPDATE accounts SET base_paise = base_paise + {by}, balance_paise = balance_paise + {by} WHERE account_id = '{{p}}kotak'");
+    // The money comes back: the next look at the plan lowers what the answer saw.
+    exec(&t, &s, &p, &shift(542_900)).await;
+    summary(&t, &s).await;
+    assert_eq!(stored().await, 0);
+    let backup_then = saved(&summary(&t, &s).await).into_iter().find(|(id, _)| *id == format!("{p}bk")).unwrap().1;
+    // Later ₹3,000 goes with no debit row: asked, Backup untouched, and the stored amount stays 0.
+    exec(&t, &s, &p, &shift(-300_000)).await;
+    let plan = summary(&t, &s).await;
+    let q = plan["questions"].as_array().unwrap().iter().find(|q| q["txn_id"] == before).unwrap().clone();
+    assert_eq!(q["amount_paise"].as_i64().unwrap() - q["answered_paise"].as_i64().unwrap(), 300_000, "{q}");
+    assert_eq!(saved(&plan).into_iter().find(|(id, _)| *id == format!("{p}bk")).unwrap().1, backup_then);
+    assert_eq!(stored().await, 0, "never raised");
+}
+
 /// Minor 5 through the API: a need naming a goal and a bill is refused.
 #[tokio::test]
 async fn a_need_is_a_goal_or_a_bill() {

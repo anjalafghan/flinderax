@@ -15,7 +15,7 @@ use time::OffsetDateTime;
 use crate::{http::error::AppError, rules::money::transfers::MATCH_DAYS};
 
 use super::transfer_tags::Tapped;
-use super::transfers::{cover_row, give_way, load_row, mark_transfer, seen_of, take, taken_rows, Ctx, Row};
+use super::transfers::{cover_row, give_way, insert_bank_moves, load_row, mark_transfer, seen_of, take, taken_rows, BankLink, Ctx, Row};
 
 /// What of tap `tap` (of `amount`) no bank row has shown yet.
 pub async fn unseen_of(conn: &mut SqliteConnection, tap: &str, amount: i64) -> Result<i64, AppError> {
@@ -92,4 +92,44 @@ pub async fn seen_parts(conn: &mut SqliteConnection, user_id: &str, t: &Tapped<'
     }
     let pairs = take(conn, None, user_id, move_id, &chosen, now).await?;
     taken_rows(conn, user_id, &pairs).await
+}
+
+/// S2-R23: once a tap has its exact transfer (a bank row of the tap's own amount linked to it) and
+/// the bank has shown more than was tapped, the smaller transfers taken before as parts of it are
+/// transfers of their own again: their cover rows go and they are split as untapped (savings
+/// first, then card money). Their balances already moved with their rows.
+pub async fn release_parts(conn: &mut SqliteConnection, ctx: &mut Ctx, user_id: &str, taps: &[String], now: OffsetDateTime) -> Result<(), AppError> {
+    for tap in taps {
+        let exact: Option<i64> = sqlx::query_scalar(
+            "SELECT t.amount_paise FROM moves t
+              WHERE t.move_id = ?1 AND t.source = 'tap' AND t.mode = 'moved'
+                AND (EXISTS (SELECT 1 FROM transactions x WHERE x.txn_id = t.to_txn_id AND x.amount_paise = t.amount_paise)
+                     OR EXISTS (SELECT 1 FROM transactions x WHERE x.txn_id = t.from_txn_id AND x.amount_paise = t.amount_paise))",
+        )
+        .bind(tap)
+        .fetch_optional(&mut *conn)
+        .await?;
+        let Some(amount) = exact else { continue };
+        let (from, to) = seen_of(conn, tap).await?;
+        if from.max(to) <= amount {
+            continue;
+        }
+        let parts: Vec<(String, String, String)> = sqlx::query_as(
+            "SELECT c.move_id, c.to_txn_id, c.from_txn_id FROM moves c JOIN moves t ON t.move_id = c.tap_id
+              WHERE c.tap_id = ?1 AND c.to_txn_id IS NOT NULL AND c.from_txn_id IS NOT NULL
+                AND c.to_txn_id IS NOT t.to_txn_id AND c.from_txn_id IS NOT t.from_txn_id
+              ORDER BY c.rowid",
+        )
+        .bind(tap)
+        .fetch_all(&mut *conn)
+        .await?;
+        for (cover, to_txn, from_txn) in parts {
+            let (Some(credit), Some(debit)) = (load_row(conn, user_id, &to_txn).await?, load_row(conn, user_id, &from_txn).await?) else { continue };
+            sqlx::query("DELETE FROM moves WHERE move_id = ?").bind(&cover).execute(&mut *conn).await?;
+            let pieces = ctx.pieces(credit.amount, credit.on, None);
+            let link = BankLink { from_account: Some(&debit.account_id), to_account: &credit.account_id, to_txn: &credit.txn_id, from_txn: Some(&debit.txn_id) };
+            insert_bank_moves(conn, user_id, &pieces, &link, now).await?;
+        }
+    }
+    Ok(())
 }

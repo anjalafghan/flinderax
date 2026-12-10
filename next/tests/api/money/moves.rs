@@ -622,3 +622,23 @@ async fn a_tap_after_a_smaller_transfer_takes_it_as_part() {
     assert_eq!((balance(&t, &format!("{p}hdfc")).await, balance(&t, &format!("{p}kotak")).await), (HDFC - 600_000, 600_000));
     assert_eq!(moves(&t, &s).await.iter().map(|m| (m.1, m.2.as_str())).collect::<Vec<_>>(), [(600_000, "bank")]);
 }
+
+/// S2-R23: a ₹10,000 tap seen first as a ₹6,000 transfer, then as an exact ₹10,000 one. The exact
+/// one is the tap; the ₹6,000 is a transfer of its own again (split as untapped), so savings moved
+/// are ₹16,000 and each balance moved ₹16,000.
+#[tokio::test]
+async fn an_exact_transfer_after_a_part_gives_the_part_back() {
+    let t = app().await;
+    let s = person(&t).await;
+    let p = seed(&t, &s).await;
+    let id = tap(&t, &s, &p, "allocation", "2026-12-01", 1_000_000).await;
+    paste(&t, &s, &debit_text(6000, "10Dec26", "SELF", 430512399031)).await;
+    paste(&t, &s, &credit_text(6000, "10Dec26", 430512399032)).await;
+    paste(&t, &s, &debit_text(10000, "10Dec26", "SELF", 430512399033)).await;
+    paste(&t, &s, &credit_text(10000, "10Dec26", 430512399034)).await;
+    assert_eq!((balance(&t, &format!("{p}hdfc")).await, balance(&t, &format!("{p}kotak")).await), (HDFC - 1_600_000, 1_600_000));
+    assert_eq!(moves(&t, &s).await.iter().map(|m| m.1).sum::<i64>(), 1_600_000, "{:?}", moves(&t, &s).await);
+    assert_eq!(moves(&t, &s).await.iter().filter(|m| m.1 == 0).count(), 0, "no cover row left");
+    let unseen = get_as(&t, &s, "/api/moves/list").await.json.as_array().unwrap().iter().find(|m| m["move_id"] == id).map(|m| m["unseen_paise"].clone());
+    assert_eq!(unseen, Some(json!(0)));
+}

@@ -47,8 +47,11 @@
   ₹19,400: ₹100 more than joy knew. Using the bank's figure."). The latest check of an account goes
   into `PlanInput.balance_checks` (PF3) and is shown as `bank_check` while it differs; a later one
   that agrees clears it. A text at or before the real figure's instant, or on an account with no
-  real figure, checks nothing. A statement's closing balance or a typed one makes no check, and
-  does not clear one (only a later text that agrees does).
+  real figure, checks nothing. A text an auto-posting already moved is checked without its own
+  amount (the posting is in what joy expected). S2-R21: any newer real figure supersedes an open
+  check (`checks::latest` ignores checks older than `balance_as_of`): a statement's closing balance
+  or a typed one clears it whether it agrees or not, and makes no check itself (a statement's new
+  rows move no balance, so joy has no exact expectation to compare it with).
 - **CRED pass-through at ingest (S2-R4, Task 7).** After a text or a statement is stored,
   `db::ingest::file_cred_pairs` runs the engine's `questions::cred_pairs` over the rows around it:
   a "PAID VIA CRE(D)" credit paired one to one with an equal debit from the same owner within 3 days
@@ -57,7 +60,8 @@
   undoes such a transfer, nor one the transfer matching found (a tap, the other half, a "Moved to
   HDFC" landing); before this, every statement import put them back to `income`. Production copy:
   84 tagged credits, 62 paired (all already `transfer`), 22 unpaired but filed `transfer` by the
-  import's plain rule (kept: the import keeps the plain rule).
+  import's plain rule. Those 22 Kotak credits stay `transfer` pending the owner's confirmation (the
+  import keeps the plain rule; S2-R4 applies only to what comes in from now on).
 - **Holder names (Task 7).** `user_settings.holder_names` is read one per line (as the old app
   saved them) or comma-separated (as the schema note and the brief say).
 - **A transfer smaller than a tap is part of it (S2-R20, Task 7).** A spending→reserve pair within
@@ -68,7 +72,21 @@
   Kotak +₹6,000, savings moved ₹10,000 (the tap), and `MoveRow.unseen_paise` ₹4,000 ("tapped, not
   seen yet", for Task 10). A tap with no bank row yet still moves both balances in full. A partly
   seen tap is no longer an anchor that takes any later credit: only a tap its credits already reach
-  is (the Task 6 rule).
+  is (the Task 6 rule). S2-R23: once a tap has its exact transfer (a row of the tap's own amount
+  linked to it) and the bank has shown more than was tapped, the parts taken before go back to
+  being transfers of their own (`transfer_parts::release_parts`: cover row dropped, split as
+  untapped): ₹10,000 tapped, ₹6,000 then ₹10,000 seen → savings moved ₹16,000. The rest of a tap
+  arriving more than 3 days after it is not a part (outside the window): it becomes a separate
+  allocation and `unseen_paise` stays; Task 10 offers "it arrived" / clear for that.
 - **S2-R18 (Task 7).** `reserve_before_answers.undated_paise` keeps what of the reserve's shortfall
   no withdrawal showed when the answer was given (`replay::undated_shortfall`); in the replay an
   answer counts no more of that kind of money than it saw. Rows from before migration 0009 read 0.
+  S2-R22: settling (in its write transaction) lowers the stored amount to the reserve's undated
+  shortfall now whenever that is smaller (`replay::undated_ratchet`), never raises it, so once the
+  gap closes a later loss with no debit row is asked rather than taken by the old answer. A gap
+  that closes and reopens between two looks at the plan is not seen as closed.
+- **EMI booking key (Task 7).** `card_emis` is booked once per card, principal, monthly amount and
+  months (the old rule), not per month: a forward a month later books nothing, and two EMIs of the
+  same principal stay two.
+- **`transfers.rs` split (Task 7 fix).** The cover-row and give-way code is in
+  `db/money/transfer_cover.rs`; the S2-R20/R23 parts in `db/money/transfer_parts.rs`.

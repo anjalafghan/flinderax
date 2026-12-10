@@ -154,7 +154,7 @@ pub fn dedupe_key(alert: &Alert, on: Date) -> String {
 const EMI_WINDOW_DAYS: i64 = 60;
 
 /// A card buy turned into an EMI (the old `follow_up::book_emi`): the EMI is booked on the card
-/// (`card_emis`, once per card, principal and month), and the purchase it is for becomes
+/// (`card_emis`, once per card, principal, monthly amount and months), and the purchase it is for becomes
 /// `emi_purchase`, locked. `None` when no card of the user's ends with the text's digits.
 async fn emi_conversion(db: &mut SqliteConnection, user_id: &str, b: &alerts::EmiBooking, received: Received) -> Result<Option<(Option<String>, String)>, AppError> {
     let Some(l4) = &b.last4 else { return Ok(None) };
@@ -298,7 +298,9 @@ async fn ingest_in(db: &mut SqliteConnection, user_id: &str, text: &str, source:
     let mut check_hint = None;
     if let (Some(acct), Some(bal)) = (&account_id, alert.balance_paise) {
         if let Some(before) = ledger::expected_at(&mut *db, acct, &at).await? {
-            let expected = before.saturating_add(signed);
+            // The text's own money, unless an auto-posting already moved it.
+            let posted = posting_stands_for(&mut *db, user_id, acct, &txn_id, signed, &on_s).await?;
+            let expected = if posted { before } else { before.saturating_add(signed) };
             checks::record(&mut *db, &checks::NewCheck { account_id: acct, txn_id: Some(&txn_id), at: &at, expected_paise: expected, bank_paise: bal }, received.at).await?;
             check_hint = check_word(&ledger::account_name(&mut *db, acct).await?, expected, bal);
         }

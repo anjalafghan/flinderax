@@ -1,6 +1,7 @@
 //! Settling before a plan is read: salary and fixed payments due since each balance was last known
-//! are posted (`rules::money::autopost`), and this pay period's goal money is brought in step with
-//! the savings move (the old `goals::sync_moves`). Both are idempotent: run twice, or by two
+//! are posted (`rules::money::autopost`), this pay period's goal money is brought in step with the
+//! savings move (the old `goals::sync_moves`), and what the reserve's before-answers saw of money
+//! gone with no withdrawal is lowered to what is short now (S2-R22). All are idempotent: run twice, or by two
 //! requests at once inside their write transactions, they write once.
 //!
 //! [`settled`] first *looks* (in a read transaction): with nothing to write it returns the plan it
@@ -50,12 +51,35 @@ pub async fn settled(conn: &mut SqliteConnection, user_id: &str, today: Date, no
     let input = load_input(conn, user_id, today, offset_minutes).await?;
     let p = plan(&input);
     let Some(synced) = sync_goals(conn, user_id, &input, &p, now, mode).await? else { return Ok(None) };
-    if synced {
+    let Some(lowered) = lower_undated(conn, user_id, &input, mode).await? else { return Ok(None) };
+    if synced || lowered {
         let input = load_input(conn, user_id, today, offset_minutes).await?;
         let p = plan(&input);
         return Ok(Some(Settled { wrote: true, input, plan: p }));
     }
     Ok(Some(Settled { wrote: posted, input, plan: p }))
+}
+
+/// S2-R22: what the reserve's before-answers saw of money gone with no withdrawal comes down to
+/// what is short now, whenever that is less; it never goes up. Whether it lowered any (`None` in
+/// [`Mode::Look`] when it would).
+async fn lower_undated(conn: &mut SqliteConnection, user_id: &str, input: &PlanInput, mode: Mode) -> Result<Option<bool>, AppError> {
+    let lower = crate::rules::money::replay::undated_ratchet(input);
+    if lower.is_empty() {
+        return Ok(Some(false));
+    }
+    if mode == Mode::Look {
+        return Ok(None);
+    }
+    for (account_id, undated) in lower {
+        sqlx::query("UPDATE reserve_before_answers SET undated_paise = ?1 WHERE user_id = ?2 AND account_id = ?3 AND undated_paise > ?1")
+            .bind(undated.max(0))
+            .bind(user_id)
+            .bind(&account_id)
+            .execute(&mut *conn)
+            .await?;
+    }
+    Ok(Some(true))
 }
 
 /// Settles `user_id` as of `today`, writing what is due. Returns whether anything was written.

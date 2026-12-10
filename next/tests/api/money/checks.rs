@@ -152,6 +152,41 @@ async fn text_at_the_base_instant_makes_no_check() {
     assert!(account(&summary(&t, &s).await, &format!("{p}kotak"))["bank_check"].is_null());
 }
 
+/// Important 1 (review): salary posted automatically at 08:00, then its own text at 09:30 with Avl
+/// Bal: the posting already moved that money, so joy expected the bank's figure.
+#[tokio::test]
+async fn a_text_an_auto_posting_already_moved_checks_without_its_money_twice() {
+    let t = app_at(None, datetime!(2026-12-01 02:30:00 UTC)).await;
+    let s = person(&t).await;
+    let p = seed(&t, &s).await;
+    exec(&t, &s, &p, "UPDATE accounts SET balance_as_of = '2026-11-30T00:00:00Z' WHERE user_id = '{u}'").await;
+    summary(&t, &s).await;
+    assert_eq!(balance(&t, &format!("{p}hdfc")).await, 30_000_000, "the salary was posted");
+    let later = app_at(Some(t.db.clone()), datetime!(2026-12-01 04:30:00 UTC)).await;
+    let r = paste(&later, &s, "INR 2,00,000.00 credited to A/c no. XX1111 on 01-12-26 09:30:00 SALARY Cr from DEMO CORP. Avl Bal INR 3,00,000.00 - Axis Bank").await;
+    assert!(r["hint"].as_str().is_none_or(|h| !h.contains("joy expected")), "{r}");
+    assert_eq!(checks(&t, &format!("{p}hdfc")).await, [(30_000_000, 30_000_000)]);
+    assert!(account(&summary(&later, &s).await, &format!("{p}hdfc"))["bank_check"].is_null());
+}
+
+/// S2-R21: a newer real figure from a statement supersedes an open check, whether it agrees with
+/// what joy expected or not.
+#[tokio::test]
+async fn a_newer_statement_figure_clears_an_open_check() {
+    for closing in ["19,800.00", "19,000.00"] {
+        let t = app_at(None, NOW).await;
+        let s = person(&t).await;
+        let p = seed(&t, &s).await;
+        paste(&t, &s, &kotak_debit("100", "10:00", "ZEPTO", 430512340030, Some("19,800.00"))).await;
+        assert_eq!(account(&summary(&t, &s).await, &format!("{p}kotak"))["bank_check"]["diff_paise"], -10_000);
+        let csv = format!("{HEADER}10/12/26,UPI-ZEPTO-ZEPTO@YBL-YESB0000001-612345678930-X,10/12/26,100.00,,612345678930,{}\r\n", closing.replace(',', ""));
+        let r = post_as(&t, &s, "/api/ingest/statement", json!({ "csv": csv, "account_id": format!("{p}kotak") })).await;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+        assert!(r.json["balance_updated"].is_object(), "the statement's figure is the newer one: {}", r.text);
+        assert!(account(&summary(&t, &s).await, &format!("{p}kotak"))["bank_check"].is_null(), "closing {closing}");
+    }
+}
+
 fn kotak_credit(rupees: &str, day: &str, from: &str, reference: u64) -> String {
     format!("Dear User, your A/c X2222-credited by Rs.{rupees} on {day} transfer from {from} Ref No {reference} -BANK")
 }
@@ -233,6 +268,13 @@ async fn emi_conversion_books_the_emi() {
     assert_eq!(emis().await, [(format!("{p}card"), "CROMA RETAIL".to_string(), 577_500, 3_299_900, 6, Some("2026-12".to_string()), "2026-12-10T05:30:00Z".to_string())]);
     paste(&t, &s, EMI_TEXT).await;
     assert_eq!(emis().await.len(), 1, "the same text again books nothing more");
+    // Forwarded again next month: still the one EMI.
+    let next_month = app_at(Some(t.db.clone()), datetime!(2027-01-05 05:30:00 UTC)).await;
+    paste(&next_month, &s, EMI_TEXT).await;
+    assert_eq!(emis().await.len(), 1, "a later forward books nothing more");
+    // Another buy of the same price turned into a different EMI is its own.
+    paste(&t, &s, &EMI_TEXT.replace("5,775.00 for 6 months", "2,999.00 for 12 months")).await;
+    assert_eq!(emis().await.len(), 2, "two EMIs of the same principal never merge");
 }
 
 /// A multipart upload of `csv` with a column mapping to save.
@@ -276,6 +318,13 @@ async fn a_failed_statement_import_saves_no_layout() {
     let r = upload(&t, &s, csv, &format!("{p}kotak"), &wrong).await;
     assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.text);
     assert_eq!(layouts(&t, &s).await, 0);
+    // The layout fails to save: the import goes with it (R19), so nothing is half done.
+    t.exec("CREATE TRIGGER no_layouts BEFORE INSERT ON statement_profiles BEGIN SELECT RAISE(ABORT, 'refused'); END").await;
+    let r = upload(&t, &s, csv, &format!("{p}kotak"), &mapping).await;
+    assert!(r.status.is_server_error(), "{} {}", r.status, r.text);
+    let rows: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM transactions WHERE user_id = ?").bind(&s.user_id).fetch_one(&t.db).await.unwrap();
+    assert_eq!((rows, layouts(&t, &s).await), (0, 0), "no rows without their layout");
+    t.exec("DROP TRIGGER no_layouts").await;
     // A good one keeps it, in the same go.
     let r = upload(&t, &s, csv, &format!("{p}kotak"), &mapping).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.text);

@@ -13,6 +13,7 @@ pub mod goals;
 pub mod moves;
 pub mod planned;
 pub mod settle;
+pub mod transfer_cover;
 pub mod transfer_parts;
 pub mod transfer_tags;
 pub mod transfers;

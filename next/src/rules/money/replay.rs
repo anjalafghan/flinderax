@@ -249,6 +249,21 @@ pub fn undated_shortfall(input: &PlanInput, account_id: &str) -> i64 {
     shortfalls(&cur, &p).into_iter().find(|(id, _)| id == account_id).map_or(0, |(_, s)| s.undated)
 }
 
+/// S2-R22: each reserve whose before-answers saw more money gone without a withdrawal than is short
+/// now, with what is short now. Settling lowers what they saw to it (never raises it), so once the
+/// gap closes a later loss of that kind is asked rather than taken by the old answer.
+pub fn undated_ratchet(input: &PlanInput) -> Vec<(String, i64)> {
+    if input.before_answers.is_empty() {
+        return Vec::new();
+    }
+    let (cur, p, _) = with_answers(input);
+    shortfalls(&cur, &p)
+        .into_iter()
+        .filter(|(id, s)| input.before_answers.iter().any(|b| &b.account_id == id && b.undated_seen > s.undated))
+        .map(|(id, s)| (id, s.undated))
+        .collect()
+}
+
 /// `parts` cut to `left` in order (what does not fit is dropped).
 fn fit(parts: &[AnswerPart], left: i64) -> Vec<AnswerPart> {
     let mut left = left.max(0);
