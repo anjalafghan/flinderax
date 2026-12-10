@@ -9,6 +9,7 @@ pub mod cards;
 pub mod commitments;
 pub mod goals;
 pub mod moves;
+pub mod planned;
 pub mod settle;
 
 use sqlx::SqliteConnection;
@@ -22,13 +23,13 @@ use crate::{
         money::{
             calendar::pay_period,
             input::{AccountIn, AllocationState, BankRow, BillSetAside, CardIn, IncomeIn, PartnerIn, PlanInput, Role},
-            plan, Plan,
+            Plan,
         },
     },
     state::AppState,
 };
 
-pub use settle::settle;
+pub use settle::{settle, settled, Mode, Settled};
 
 type AccountRowIn = (String, String, i64, bool, String, Option<String>, String, Option<String>);
 
@@ -142,7 +143,7 @@ pub async fn load_input(conn: &mut SqliteConnection, user_id: &str, today: Date,
             pay_from: b.pay_from_account_id,
         })
         .collect();
-    let planned_dates = dates::planned_dates(conn, user_id, today).await?;
+    let planned_dates = planned::planned_dates(conn, user_id, today, offset_minutes).await?;
     let goals = goals::load_goals(conn, user_id, period.start).await?;
     let bank_rows = load_bank_rows(conn, user_id, period.start, today).await?;
     // Dates is a nice-to-have here: a Dates problem must never take Safe to Spend down with it.
@@ -172,57 +173,135 @@ pub async fn load_input(conn: &mut SqliteConnection, user_id: &str, today: Date,
     })
 }
 
-/// The plan for `user_id` now: one write transaction settles (auto-postings, goal sync), then
-/// loads and plans, so two requests at once settle once and each sees a settled state.
-pub async fn plan_for(state: &AppState, user_id: &str) -> Result<(PlanInput, Plan), AppError> {
+/// A settled plan with its transaction still open, so a route can read more from the same
+/// snapshot before committing.
+pub struct Planned {
+    pub tx: sqlx::Transaction<'static, sqlx::Sqlite>,
+    pub input: PlanInput,
+    pub plan: Plan,
+}
+
+/// The plan for `user_id` now, settled. It first looks in a read transaction; with nothing to
+/// settle that is the answer, and no write lock is taken. Otherwise one `BEGIN IMMEDIATE`
+/// transaction settles (auto-postings, goal sync), loads and plans, so two requests at once settle
+/// once and each sees a settled state.
+pub async fn open_plan(state: &AppState, user_id: &str) -> Result<Planned, AppError> {
     let (today, now, offset) = (state.today(), state.now(), state.utc_offset_minutes);
+    let mut tx = state.db.begin().await?;
+    if let Some(s) = settled(&mut tx, user_id, today, now, offset, Mode::Look).await? {
+        return Ok(Planned { tx, input: s.input, plan: s.plan });
+    }
+    tx.rollback().await?;
     // IMMEDIATE: take the write lock up front, so a read-then-write never fails to upgrade.
     let mut tx = state.db.begin_with("BEGIN IMMEDIATE").await?;
-    settle(&mut tx, user_id, today, now, offset).await?;
-    let input = load_input(&mut tx, user_id, today, offset).await?;
-    tx.commit().await?;
-    let plan = plan(&input);
-    Ok((input, plan))
+    let s = settled(&mut tx, user_id, today, now, offset, Mode::Write)
+        .await?
+        .ok_or_else(|| crate::http::error::internal("settling wrote nothing it was asked to"))?;
+    Ok(Planned { tx, input: s.input, plan: s.plan })
+}
+
+/// [`open_plan`], committed: what every money GET answers from.
+pub async fn plan_for(state: &AppState, user_id: &str) -> Result<(PlanInput, Plan), AppError> {
+    let p = open_plan(state, user_id).await?;
+    p.tx.commit().await?;
+    Ok((p.input, p.plan))
 }
 
 #[cfg(test)]
 mod tests {
     use time::macros::datetime;
 
-    /// Money SQL binds its days from `today`, so the checker can replay past days.
+    /// The text that must not appear in money SQL. Split so this file does not find itself.
+    const CLOCK: [&str; 3] = [concat!("'", "now", "'"), concat!("local", "time"), concat!("unix", "epoch()")];
+
+    /// The body of `fn name` in `text`: from its signature to the next closing brace at column 0.
+    fn body<'a>(text: &'a str, name: &str) -> &'a str {
+        let start = text.find(&format!("fn {name}(")).unwrap_or_else(|| panic!("no fn {name}"));
+        let end = text[start..].find("\n}\n").map_or(text.len(), |e| start + e);
+        &text[start..end]
+    }
+
+    /// Money SQL binds its days from `today` (and the app's offset), so the checker can replay past
+    /// days. This covers every SQL string that feeds `PlanInput`: all of `db/money*`, and the Dates
+    /// money functions the loader calls in `jar/money.rs`. Two Date Jar reads stay on the process
+    /// clock until the Jar's own SQL is moved off it (CUTOVER, Time): `local_payload` (the months'
+    /// entries) and `jar::db::spent_in_month` (`DatesIn.spent`).
     #[test]
     fn no_now_in_money_sql() {
-        let root = concat!(env!("CARGO_MANIFEST_DIR"), "/src/db");
-        let mut files = vec![std::path::PathBuf::from(format!("{root}/money.rs"))];
-        for e in std::fs::read_dir(format!("{root}/money")).unwrap() {
+        let src = concat!(env!("CARGO_MANIFEST_DIR"), "/src");
+        let mut files = vec![std::path::PathBuf::from(format!("{src}/db/money.rs"))];
+        for e in std::fs::read_dir(format!("{src}/db/money")).unwrap() {
             files.push(e.unwrap().path());
         }
         assert!(files.len() >= 6, "{files:?}");
         for f in files {
             let text = std::fs::read_to_string(&f).unwrap();
-            // This test's own needles are split so the file does not find itself.
-            for needle in [concat!("'", "now", "'"), concat!("local", "time"), concat!("unix", "epoch()")] {
+            for needle in CLOCK {
                 assert!(!text.contains(needle), "{} uses {needle}", f.display());
             }
         }
+        let jar = std::fs::read_to_string(format!("{src}/jar/money.rs")).unwrap();
+        for name in ["paise_setting", "covers", "partner_money", "dates_saving", "partner_covers", "dates_month", "planned_dates"] {
+            let Some(_) = jar.find(&format!("fn {name}(")) else { continue };
+            for needle in CLOCK {
+                assert!(!body(&jar, name).contains(needle), "jar::money::{name} uses {needle}");
+            }
+        }
+        // The loader's planned dates must be read somewhere the guard sees.
+        let loader = std::fs::read_to_string(format!("{src}/db/money.rs")).unwrap();
+        assert!(loader.contains("planned_dates("), "the loader reads planned dates");
     }
 
-    /// Two plans at once on a real file with several connections: the write transactions take
+    /// A migrated database in a file of its own under the temp dir (any left by an earlier failed
+    /// run is removed first), with several connections, as the server has.
+    async fn file_db(name: &str) -> (sqlx::SqlitePool, std::path::PathBuf) {
+        let dir = std::env::temp_dir().join(format!("joy-next-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = super::super::connect_and_migrate(&format!("sqlite://{}", dir.join("t.db").display())).await.unwrap();
+        (db, dir)
+    }
+
+    async fn seed_rent(db: &sqlx::SqlitePool, typed_at: &str) {
+        for sql in [
+            "INSERT INTO users (user_id, user_name, user_password, user_role) VALUES ('u', 'u', 'x', 'user')".to_string(),
+            format!(
+                "INSERT INTO accounts (account_id, user_id, name, kind, balance_paise, base_paise, role, balance_as_of, balance_source)
+                 VALUES ('k', 'u', 'Kotak', 'bank', 9500000, 9500000, 'reserve', '{typed_at}', 'typed')"
+            ),
+            "INSERT INTO commitments (commitment_id, user_id, label, amount_paise, day_of_month, account_id, created_at)
+             VALUES ('rent', 'u', 'Rent', 2200000, 3, 'k', '2026-01-01T00:00:00Z')"
+                .to_string(),
+        ] {
+            sqlx::query(sqlx::AssertSqlSafe(sql)).execute(db).await.unwrap();
+        }
+    }
+
+    /// With nothing due, a plan is read in a read transaction: another writer holding the lock does
+    /// not hold it up.
+    #[tokio::test]
+    async fn a_plan_with_nothing_to_settle_reads_beside_a_writer() {
+        let (db, dir) = file_db("read").await;
+        // Known on the 4th, after the rent's day: nothing to post.
+        seed_rent(&db, "2026-10-04T04:00:00Z").await;
+        let state = crate::state::AppState::for_tests(db.clone()).at(datetime!(2026-10-05 04:30:00 UTC));
+        let mut writer = db.begin_with("BEGIN IMMEDIATE").await.unwrap();
+        sqlx::query("UPDATE users SET user_name = 'w' WHERE user_id = 'u'").execute(&mut *writer).await.unwrap();
+        let started = std::time::Instant::now();
+        let (_, plan) = super::plan_for(&state, "u").await.unwrap_or_else(|e| panic!("{}", e.1));
+        assert!(started.elapsed() < std::time::Duration::from_secs(2), "waited for the writer");
+        assert_eq!(plan.accounts[0].balance_paise, 9_500_000);
+        writer.rollback().await.unwrap();
+        db.close().await;
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Four plans at once on a real file with several connections: the write transactions take
     /// turns, and the due posting is written once.
     #[tokio::test]
     async fn plans_at_once_on_a_file_settle_once() {
-        let dir = std::env::temp_dir().join(format!("joy-next-settle-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let db = super::super::connect_and_migrate(&format!("sqlite://{}", dir.join("t.db").display())).await.unwrap();
-        for sql in [
-            "INSERT INTO users (user_id, user_name, user_password, user_role) VALUES ('u', 'u', 'x', 'user')",
-            "INSERT INTO accounts (account_id, user_id, name, kind, balance_paise, base_paise, role, balance_as_of, balance_source)
-             VALUES ('k', 'u', 'Kotak', 'bank', 9500000, 9500000, 'reserve', '2026-10-01T04:00:00Z', 'typed')",
-            "INSERT INTO commitments (commitment_id, user_id, label, amount_paise, day_of_month, account_id, created_at)
-             VALUES ('rent', 'u', 'Rent', 2200000, 3, 'k', '2026-01-01T00:00:00Z')",
-        ] {
-            sqlx::query(sql).execute(&db).await.unwrap();
-        }
+        let (db, dir) = file_db("settle").await;
+        seed_rent(&db, "2026-10-01T04:00:00Z").await;
         let state = crate::state::AppState::for_tests(db.clone()).at(datetime!(2026-10-05 04:30:00 UTC));
         let p = || super::plan_for(&state, "u");
         let (a, b, c, d) = tokio::join!(p(), p(), p(), p());
@@ -234,6 +313,10 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(n, (1, 1, 7_300_000));
+        // Every answer saw the settled balance.
+        for r in [a, b, c, d] {
+            assert_eq!(r.ok().unwrap().1.accounts[0].balance_paise, 7_300_000);
+        }
         db.close().await;
         std::fs::remove_dir_all(dir).unwrap();
     }

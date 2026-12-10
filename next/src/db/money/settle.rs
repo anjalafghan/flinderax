@@ -2,6 +2,11 @@
 //! are posted (`rules::money::autopost`), and this pay period's goal money is brought in step with
 //! the savings move (the old `goals::sync_moves`). Both are idempotent: run twice, or by two
 //! requests at once inside their write transactions, they write once.
+//!
+//! [`settled`] first *looks* (in a read transaction): with nothing to write it returns the plan it
+//! loaded, so a GET with nothing to settle never takes the write lock. Otherwise the caller runs it
+//! again to *write*, under `BEGIN IMMEDIATE`; the plan is loaded again only after goal money
+//! changed, as the old `synced_summary` did.
 
 use std::collections::HashMap;
 
@@ -15,19 +20,47 @@ use crate::{
         dates::parse_ymd_prefix,
         money::{
             autopost::{due_postings, Posting, Seen, INCOME_WINDOW_DAYS, MATCH_WINDOW_DAYS, MAX_LOOKBACK_DAYS},
-            plan,
+            input::PlanInput,
+            plan, Plan,
         },
     },
 };
 
 use super::{cards::local_day_of, commitments, goals, load_input};
 
+/// Whether [`settled`] may write, or only looks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    /// Stop (`None`) at the first thing that would be written.
+    Look,
+    Write,
+}
+
+/// A settled state: its input and plan, and whether settling wrote anything.
+pub struct Settled {
+    pub wrote: bool,
+    pub input: PlanInput,
+    pub plan: Plan,
+}
+
 /// Settles `user_id` as of `today` (`now` dates the rows written; `offset_minutes` gives local
-/// days). Returns whether anything was written.
+/// days) and plans. In [`Mode::Look`], `None` when something is due to be written.
+pub async fn settled(conn: &mut SqliteConnection, user_id: &str, today: Date, now: OffsetDateTime, offset_minutes: i64, mode: Mode) -> Result<Option<Settled>, AppError> {
+    let Some(posted) = auto_post(conn, user_id, today, now, offset_minutes, mode).await? else { return Ok(None) };
+    let input = load_input(conn, user_id, today, offset_minutes).await?;
+    let p = plan(&input);
+    let Some(synced) = sync_goals(conn, user_id, &input, &p, now, mode).await? else { return Ok(None) };
+    if synced {
+        let input = load_input(conn, user_id, today, offset_minutes).await?;
+        let p = plan(&input);
+        return Ok(Some(Settled { wrote: true, input, plan: p }));
+    }
+    Ok(Some(Settled { wrote: posted, input, plan: p }))
+}
+
+/// Settles `user_id` as of `today`, writing what is due. Returns whether anything was written.
 pub async fn settle(conn: &mut SqliteConnection, user_id: &str, today: Date, now: OffsetDateTime, offset_minutes: i64) -> Result<bool, AppError> {
-    let posted = auto_post(conn, user_id, today, now, offset_minutes).await?;
-    let synced = sync_goals(conn, user_id, today, now, offset_minutes).await?;
-    Ok(posted || synced)
+    Ok(settled(conn, user_id, today, now, offset_minutes, Mode::Write).await?.is_some_and(|s| s.wrote))
 }
 
 /// Account id -> the local day its real figure is from. Accounts with none are never posted to.
@@ -42,10 +75,11 @@ async fn seen(conn: &mut SqliteConnection, user_id: &str, today: Date) -> sqlx::
     let since = (today - Duration::days(MAX_LOOKBACK_DAYS + INCOME_WINDOW_DAYS.max(MATCH_WINDOW_DAYS))).to_string();
     let rows: Vec<(String, String, String, i64)> = sqlx::query_as(
         "SELECT t.account_id, t.occurred_on, t.direction, t.amount_paise FROM transactions t JOIN accounts a ON a.account_id = t.account_id
-          WHERE t.user_id = ?1 AND a.user_id = ?1 AND t.occurred_on >= ?2",
+          WHERE t.user_id = ?1 AND a.user_id = ?1 AND t.occurred_on >= ?2 AND t.occurred_on <= ?3",
     )
     .bind(user_id)
     .bind(since)
+    .bind(today.to_string())
     .fetch_all(conn)
     .await?;
     Ok(rows
@@ -57,24 +91,23 @@ async fn seen(conn: &mut SqliteConnection, user_id: &str, today: Date) -> sqlx::
         .collect())
 }
 
-/// Records one posting and moves its account, unless it was already taken. One posting per
-/// source, account and month: a day moved after this month's was taken does not take it again.
-/// The row is written on its natural key `(source_id, occurs_on, account_id)`, so a second writer
-/// changes nothing. Returns whether it was written.
-async fn post(conn: &mut SqliteConnection, user_id: &str, p: &Posting, now: OffsetDateTime, offset_minutes: i64) -> Result<bool, AppError> {
+/// Whether a posting was already taken: its own row, or one for the same source, account and
+/// month on another day (a day moved after this month's was taken does not take it again).
+async fn taken(conn: &mut SqliteConnection, p: &Posting) -> sqlx::Result<bool> {
     let on = p.on.to_string();
-    let already: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM auto_postings WHERE source_id = ? AND account_id = ? AND substr(occurs_on, 1, 7) = ? AND occurs_on <> ?",
-    )
-    .bind(&p.source_id)
-    .bind(&p.account_id)
-    .bind(&on[..7])
-    .bind(&on)
-    .fetch_one(&mut *conn)
-    .await?;
-    if already > 0 {
-        return Ok(false);
-    }
+    let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM auto_postings WHERE source_id = ? AND account_id = ? AND substr(occurs_on, 1, 7) = ?")
+        .bind(&p.source_id)
+        .bind(&p.account_id)
+        .bind(&on[..7])
+        .fetch_one(conn)
+        .await?;
+    Ok(n > 0)
+}
+
+/// Records one posting and moves its account. The row is written on its natural key
+/// `(source_id, occurs_on, account_id)`, so a second writer changes nothing. Returns whether it
+/// was written.
+async fn post(conn: &mut SqliteConnection, user_id: &str, p: &Posting, now: OffsetDateTime, offset_minutes: i64) -> Result<bool, AppError> {
     let inserted = sqlx::query(
         "INSERT INTO auto_postings (user_id, source_kind, source_id, account_id, occurs_on, label, amount_paise, created_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
@@ -83,7 +116,7 @@ async fn post(conn: &mut SqliteConnection, user_id: &str, p: &Posting, now: Offs
     .bind(p.kind.as_str())
     .bind(&p.source_id)
     .bind(&p.account_id)
-    .bind(&on)
+    .bind(p.on.to_string())
     .bind(&p.label)
     .bind(p.amount)
     .bind(crate::time::to_rfc3339(now))
@@ -99,13 +132,14 @@ async fn post(conn: &mut SqliteConnection, user_id: &str, p: &Posting, now: Offs
 }
 
 /// Posts everything due as of `today`, unless the person turned auto-posting off.
-async fn auto_post(conn: &mut SqliteConnection, user_id: &str, today: Date, now: OffsetDateTime, offset_minutes: i64) -> Result<bool, AppError> {
+/// `None` in [`Mode::Look`] when one is due.
+async fn auto_post(conn: &mut SqliteConnection, user_id: &str, today: Date, now: OffsetDateTime, offset_minutes: i64, mode: Mode) -> Result<Option<bool>, AppError> {
     if !commitments::load_settings(conn, user_id).await?.auto_post {
-        return Ok(false);
+        return Ok(Some(false));
     }
     let base = baselines(conn, user_id, offset_minutes).await?;
     if base.is_empty() {
-        return Ok(false);
+        return Ok(Some(false));
     }
     let incomes: Vec<_> = commitments::load_incomes(conn, user_id).await?.into_iter().filter(|(_, i)| i.account_id.is_some()).collect();
     let fixed: Vec<_> = commitments::load_commitments(conn, user_id)
@@ -117,18 +151,23 @@ async fn auto_post(conn: &mut SqliteConnection, user_id: &str, today: Date, now:
     let seen = seen(conn, user_id, today).await?;
     let mut wrote = false;
     for p in due_postings(&incomes, &fixed, &base, &seen, today) {
+        if taken(conn, &p).await? {
+            continue;
+        }
+        if mode == Mode::Look {
+            return Ok(None);
+        }
         wrote |= post(conn, user_id, &p, now, offset_minutes).await?;
     }
-    Ok(wrote)
+    Ok(Some(wrote))
 }
 
 /// Keeps this pay period's goal money in step with the money moved to the reserve so far. The move
 /// fills the bills' shares first, then the goals in plan order, each up to this month's share;
 /// savings get the rest. A goal kept in the spending account is set aside there on payday, so it
 /// takes its share without a move. Earlier periods are never touched.
-async fn sync_goals(conn: &mut SqliteConnection, user_id: &str, today: Date, now: OffsetDateTime, offset_minutes: i64) -> Result<bool, AppError> {
-    let input = load_input(conn, user_id, today, offset_minutes).await?;
-    let p = plan(&input);
+/// `None` in [`Mode::Look`] when it would change anything.
+async fn sync_goals(conn: &mut SqliteConnection, user_id: &str, input: &PlanInput, p: &Plan, now: OffsetDateTime, mode: Mode) -> Result<Option<bool>, AppError> {
     let b = &p.budget;
     let key = p.period.start.to_string();
     let to_archived = goals::moved_to_archived(conn, user_id, &key).await?;
@@ -153,8 +192,11 @@ async fn sync_goals(conn: &mut SqliteConnection, user_id: &str, today: Date, now
     let have = goals::period_money(conn, user_id, &key).await?;
     let wanted: Vec<(String, i64)> = want.iter().map(|(id, a, _)| (id.clone(), *a)).collect();
     if have == wanted {
-        return Ok(false);
+        return Ok(Some(false));
     }
-    goals::write_period_money(conn, user_id, &key, today, &want, now).await?;
-    Ok(true)
+    if mode == Mode::Look {
+        return Ok(None);
+    }
+    goals::write_period_money(conn, user_id, &key, input.today, &want, now).await?;
+    Ok(Some(true))
 }

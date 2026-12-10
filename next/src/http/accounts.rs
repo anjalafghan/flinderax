@@ -7,7 +7,7 @@ use axum::{Extension, Json, Router, extract::State, routing::get};
 use serde::Serialize;
 
 use crate::{
-    db::{ledger, money::plan_for},
+    db::{ledger, money::open_plan},
     http::{
         auth::{User, protected},
         error::AppError,
@@ -31,8 +31,11 @@ pub struct AccountOut {
 }
 
 pub async fn list(State(state): State<AppState>, Extension((user_id, _)): User) -> Result<Json<Vec<AccountOut>>, AppError> {
-    let (_, plan) = plan_for(&state, &user_id).await?;
-    let rows = ledger::list_accounts(&state.db, &user_id).await?;
+    // Freshness is read in the plan's own transaction, so it and the balances are one snapshot.
+    let mut p = open_plan(&state, &user_id).await?;
+    let rows = ledger::list_accounts(&mut *p.tx, &user_id).await?;
+    p.tx.commit().await?;
+    let plan = p.plan;
     let mut out: Vec<AccountOut> = plan
         .accounts
         .into_iter()

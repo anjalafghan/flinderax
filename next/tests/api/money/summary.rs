@@ -103,6 +103,10 @@ async fn screens_agree() {
     assert!(kotak["earmarks"].as_array().unwrap().iter().any(|e| e["kind"] == "need_goal" && e["paise"] == 2_000_000), "{kotak}");
 }
 
+/// Two summaries fired together write the due posting once. The test harness's pool has one
+/// connection, so here the two requests in fact take turns: this proves a second settle finds
+/// nothing left to write. The proof under real concurrency (a file, several connections, four
+/// plans at once) is `db::money::tests::plans_at_once_on_a_file_settle_once`.
 #[tokio::test]
 async fn two_summaries_settle_once() {
     let t = app().await;
@@ -244,4 +248,21 @@ async fn the_engine_sees_dates_with_the_trips_rd_taken_out() {
     drop(conn);
     let settle = get_as(&t, &s, "/api/joy/settle").await;
     assert_eq!(settle.json["your_share_bps"], 6_250, "{}", settle.text);
+}
+
+/// A date planned for 1:30 on the 5th in India (20:00 UTC on the 4th) is still to come on the 5th
+/// there: its day is read under the app's offset, not the process time zone.
+#[tokio::test]
+async fn a_planned_date_is_placed_on_its_local_day() {
+    let t = app().await;
+    let (s, partner) = (person(&t).await, person(&t).await);
+    let c = couple(&t, &s, &partner, ("COVERS_1", 800_000)).await;
+    let at = datetime!(2026-10-04 20:00:00 UTC).unix_timestamp();
+    t.exec(&format!("INSERT INTO joy_activities (id, couple_id, title, setting, duration) VALUES (9001, '{c}', 'Picnic', 'outdoor', 'short')")).await;
+    t.exec(&format!("INSERT INTO joy_history (couple_id, activity_id, outcome, planned_at, est_cost) VALUES ('{c}', 9001, 'did_it', {at}, 500000)")).await;
+    let mut conn = t.db.acquire().await.unwrap();
+    let ist = load_input(&mut conn, &s.user_id, TODAY, 330).await.unwrap_or_else(|e| panic!("{}", e.1));
+    assert_eq!(ist.planned_dates.iter().map(|p| (p.date, p.amount)).collect::<Vec<_>>(), [(TODAY, 500_000)]);
+    let utc = load_input(&mut conn, &s.user_id, TODAY, 0).await.unwrap_or_else(|e| panic!("{}", e.1));
+    assert!(utc.planned_dates.is_empty(), "on the 4th in UTC, before today");
 }

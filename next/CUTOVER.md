@@ -50,6 +50,10 @@ was left out of Stage 1 on purpose; tick it off when it lands.
       `middle.rs`, `pending.rs`, `money.rs`, `txn_link.rs`) with day parameters from
       `AppState::today` / the configured offset, so nothing depends on the process `TZ`; then the
       startup TZ check can go.
+- [ ] The money engine still reads two Date Jar queries on the process clock: `jar::db::spent_in_month`
+      (`'localtime'`) gives `DatesIn.spent`, and `jar::money::local_payload` (`'localtime'`,
+      `unixepoch()`) gives the months behind `DatesIn.budget`. A past-day replay (the checker) sees
+      today's Dates figures until they take the day and offset as parameters.
 
 ## Carried from Stage 1 (see `STAGE1_NOTES.md`)
 
