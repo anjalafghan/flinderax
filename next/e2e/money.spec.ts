@@ -5,8 +5,9 @@ import { register, uniqueName } from "./helpers";
 // The gold fixture (`rules::money::test_fixtures::gold`), seeded through the API: HDFC ₹35,000
 // (spending) and Kotak ₹19,424 (reserve); salary on the 30th; rent, a SIP and a yearly Insurance
 // paid from Kotak in January, with ₹958 already set aside for it (the spare plan's first job, applied
-// while Kotak held just that); Emergency ₹20,000 and Backup ₹6,345; two Kotak debits two and three
-// days ago, ₹2,450 and ₹32,910. Kotak is ₹7,879 short.
+// while Kotak held just that); Emergency ₹20,000 and Backup ₹6,345; two Kotak debits, ₹2,450
+// yesterday and ₹32,910 today, after the goal money was there (S2-R45: a withdrawal draws on the
+// goals as they stood at it; the API dates goal money today). Kotak is ₹7,879 short.
 
 const IST = "Asia/Kolkata";
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -40,7 +41,8 @@ async function seedGold(request: APIRequestContext) {
   expect(surplus.reserve.spare_paise).toBe(95_800);
   expect(surplus.reserve.steps[0]).toMatchObject({ kind: "bill", amount_paise: 95_800 });
   await post(request, "/api/plan/spare/apply", { spare_paise: 95_800 });
-  await post(request, "/api/account/update_balance", { account_id: kotak, balance: "19,424" });
+  // What Kotak holds after yesterday's ₹2,450 and before today's ₹32,910 (whose text says ₹19,424).
+  await post(request, "/api/account/update_balance", { account_id: kotak, balance: "52,334" });
   const em = (await post(request, "/api/goals/create", { name: "Emergency", kind: "emergency", target_paise: 3_000_000, priority: 1, bucket: "needs" })).goal_id;
   const bk = (await post(request, "/api/goals/create", { name: "Backup", kind: "emergency", target_paise: 10_000_000, priority: 2, bucket: "needs" })).goal_id;
   // A want is saved for month by month until its date: a year from now.
@@ -48,10 +50,10 @@ async function seedGold(request: APIRequestContext) {
   await post(request, "/api/goals/create", { name: "Want A", kind: "custom", target_paise: 1_000_000, priority: 3, bucket: "wants", target_date: inAYear });
   await post(request, "/api/goals/contribute", { goal_id: em, amount_paise: 2_000_000 });
   await post(request, "/api/goals/contribute", { goal_id: bk, amount_paise: 634_500 });
-  const gift = daysAgo(3);
-  const gold = daysAgo(2);
-  await post(request, "/api/ingest/parse", { text: `Rs.2,450.00 debited from A/c X2222 on ${gift.sms} 10:00 trf to MERCHANT A Refno 430512340101.` });
-  await post(request, "/api/ingest/parse", { text: `Rs.32,910.00 debited from A/c X2222 on ${gold.sms} 10:00 trf to MERCHANT B Refno 430512340102.` });
+  const gift = daysAgo(1);
+  const gold = daysAgo(0);
+  await post(request, "/api/ingest/parse", { text: `Rs.2,450.00 debited from A/c X2222 on ${gift.sms} trf to MERCHANT A Refno 430512340101.` });
+  await post(request, "/api/ingest/parse", { text: `Rs.32,910.00 debited from A/c X2222 on ${gold.sms} trf to MERCHANT B Refno 430512340102. Avl bal Rs 19,424.00` });
   return { kotak, gold };
 }
 
