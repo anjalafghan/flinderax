@@ -60,7 +60,9 @@ pub struct Budget {
     pub personal: Figure,
 }
 
-/// The budget of month `month` (a month index). Goals are planned as of `input.today`.
+/// The budget of month `month` (a month index). Goals are planned as of `input.today`: this
+/// plans today's goals; Stage 3 Task 4 carries goal state forward (month k's shares following
+/// months 0..k-1) (S2-R49).
 pub fn budget(input: &PlanInput, month: i32) -> Budget {
     let sum_bucket = |b: Bucket| -> i64 {
         input

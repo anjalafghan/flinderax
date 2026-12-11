@@ -153,6 +153,38 @@
   dipped while put away). Brought back, it is a live goal again, so a shortfall it would have been
   dipped for comes back on it then. The plan property tests now include goals put away with
   answers drawing on them (`plan_props.rs`), so earmarks plus free still equal every balance.
+- **Final review fixes (S2-R45 to S2-R49).**
+  - *An answered withdrawal is worked out as the account stood at it (S2-R45).* Its free-before is
+    joy's balance just before it (R17: the last real figure at or before it plus the moves between;
+    with no figure that early, the first one after it reckoned back through the bank rows between)
+    less the earmarks as they stood then: goal money from contributions dated by then (a period's
+    goal row is dated by the allocation moves that paid it, split in proportion), set-asides and
+    card money put there by then, and that day's calendar. Things on the withdrawal's own day count
+    as before it, except the balance, which is compared by instant. Anything dated after it never
+    changes its draws; it lands in today's free money (a gap, or an undated before-question).
+    Superseded real figures are now kept (`balance_figures`, migration 0010, filled by triggers;
+    exported; the import starts it from each account's figure, as the old app kept no earlier
+    ones). An input without dated data (tests, goldens) plans as before. `reroute_untaken` (S2-R5)
+    is unchanged.
+  - *Settling passes until it writes nothing (S2-R46)*, at most 4 passes; a 4th that still wrote
+    stands and logs a warning naming only the route template.
+  - *An unseen tap stays where it left (S2-R47).* What of an "I moved" tap the bank has not shown
+    is a promise in the source account ("Tapped, not seen yet", `tapped_not_seen`), so Safe to
+    Spend does not rise by it; in the account it went to it explains that much of any gap first
+    (cause `tapped: true`) and is never taken from goals or asked about.
+  - *Answer and clear settle like every write (S2-R48)*, and recategorizing statement rows runs the
+    S2-R25 ratchet in its transaction.
+  - *Left by the final review (S2-R49):*
+    - M1: "Bought" frees a goal's earmark before its purchase debit lands, so that debit is asked
+      again as a question that took no goal money (no money error, a duplicate question). Stage 3's
+      bought flow links the two.
+    - M2: `savings_split` adds up to savings less skipped; when the SIP is more than savings, the SIP
+      line is more than savings. Display only.
+    - M3: the engine still reads two Dates values on the process clock (`local_payload`,
+      `spent_in_month`); a purity gap for the checker only, kept on the CUTOVER list.
+    - M4: `next/` has no `/api/import` yet; Stage 5's import must cover `reserve_answers`,
+      `reserve_before_answers` (with `undated_paise`), `balance_checks` and `balance_figures`.
+    - `budget(month)` plans today's goals; Stage 3 Task 4 carries goal state forward month by month.
 
 ## Intended differences from the old app
 

@@ -44,6 +44,12 @@ was left out of Stage 1 on purpose; tick it off when it lands.
       pull-prod`, then `bun run next:compare -- --old ../../local-data/joy.db --work
       ../../local-data/compare` exits 0 (rules in `next/compare/allow.txt`; Stage 2's run is in
       `STAGE2_NOTES.md`).
+- [ ] **Must fix: card snapshots are read by UTC day** while periods are local days (inherited
+      from the old app): a 01:30 IST snapshot counts as the day before. Read snapshot days with the
+      bound offset everywhere (`spent_for_card` and the delete base together). Both engines agree
+      today, so the checker does not show it.
+- [ ] Stage 5's `/api/import` covers `reserve_answers`, `reserve_before_answers` (with
+      `undated_paise`), `balance_checks` and `balance_figures` (S2-R49 M4).
 
 ## Privacy
 
