@@ -160,13 +160,11 @@ pub async fn record(State(state): State<AppState>, Extension((user_id, _)): User
         if let Some(id) = moves::recent_same(tx, &m, &since).await? {
             return Ok(Json(MoveId { move_id: id, status: true }));
         }
-        moves::insert_move(tx, &m).await?;
-        if let (true, Some(from), Some(to)) = (moving, m.from_account_id, m.to_account_id) {
+        if moving {
             // The tap moves both balances now; whatever the bank has already shown takes its place.
-            ledger::add_move_as(tx, &format!("{move_id}:from"), from, -p.amount_paise, &created_at, None, now).await?;
-            ledger::add_move_as(tx, &format!("{move_id}:to"), to, p.amount_paise, &created_at, None, now).await?;
-            let mut ctx = Ctx::load(tx, &user_id, state.today(), state.utc_offset_minutes).await?;
-            tap_links::relink(tx, &mut ctx, &user_id, state.today(), state.today(), &[], now).await?;
+            tap_links::record_tap(tx, &m, state.today(), state.utc_offset_minutes, now).await?;
+        } else {
+            moves::insert_move(tx, &m).await?;
         }
         move_id.clone()
     });

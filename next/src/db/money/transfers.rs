@@ -218,6 +218,14 @@ pub async fn load_row(conn: &mut SqliteConnection, user_id: &str, txn_id: &str) 
 /// `now` dates the moves it writes.
 pub async fn observe(conn: &mut SqliteConnection, ctx: &mut Ctx, user_id: &str, txn_id: &str, now: OffsetDateTime) -> Result<bool, AppError> {
     let Some(row) = load_row(conn, user_id, txn_id).await? else { return Ok(false) };
+    // A take back's "I moved it" (F-C4) is linked as a forward tap is, by the same working.
+    let back = matches!((row.role.as_str(), row.direction.as_str()), ("reserve", "debit") | ("spending", "credit"));
+    if back && take_back_near(conn, ctx, user_id, row.on).await? {
+        let held = super::tap_links::relink(conn, ctx, user_id, row.on, row.on, std::slice::from_ref(&row.txn_id), now).await?;
+        if held.contains(&row.txn_id) {
+            return Ok(true);
+        }
+    }
     match (row.role.as_str(), row.direction.as_str()) {
         ("spending", "debit") if row.atm() => Ok(false),
         ("reserve", "credit") | ("spending", "debit") => {
@@ -273,7 +281,24 @@ pub async fn observe_range(conn: &mut SqliteConnection, ctx: &mut Ctx, user_id: 
     Ok(())
 }
 
-/// A row only a tap can explain (a reserve debit, a spending credit): linked when one lines up.
+/// Whether a take back's "I moved it" was tapped within the question window of `on` (F-C4): its rows
+/// are then worked by `tap_links::relink`, as a forward tap's are.
+async fn take_back_near(conn: &mut SqliteConnection, ctx: &Ctx, user_id: &str, on: Date) -> Result<bool, AppError> {
+    let n: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM moves WHERE user_id = ? AND kind = 'take_back' AND source = 'tap' AND mode = 'moved' AND tap_id IS NULL
+            AND abs(julianday(date(created_at, ?)) - julianday(?)) <= ?",
+    )
+    .bind(user_id)
+    .bind(&ctx.local)
+    .bind(on.to_string())
+    .bind(crate::rules::money::questions::QUESTION_DAYS)
+    .fetch_one(&mut *conn)
+    .await?;
+    Ok(n > 0)
+}
+
+/// A row only a tap the other way can explain (a reserve debit, a spending credit): linked when one
+/// lines up. A take back's tap is never one of these: `tap_links::relink` works those.
 async fn observe_tapped(conn: &mut SqliteConnection, ctx: &Ctx, user_id: &str, row: &Row, side: Side) -> Result<bool, AppError> {
     if row.ruled_out() || linked(conn, &row.txn_id).await? {
         return Ok(false);
@@ -339,23 +364,23 @@ async fn linked(conn: &mut SqliteConnection, txn_id: &str) -> Result<bool, AppEr
 /// A tap its parts (cover rows) have already shown in full takes no further row (S3-R1).
 async fn find_taps(conn: &mut SqliteConnection, ctx: &Ctx, user_id: &str, side: Side, account_id: &str, amount: i64, on: Date) -> Result<Vec<String>, AppError> {
     let one_from = format!("SELECT move_id FROM moves
-        WHERE user_id = ?1 AND source = 'tap' AND mode = 'moved' AND from_account_id = ?2 AND from_txn_id IS NULL
+        WHERE user_id = ?1 AND source = 'tap' AND mode = 'moved' AND kind <> 'take_back' AND from_account_id = ?2 AND from_txn_id IS NULL
           AND {open}
           AND amount_paise = ?3 AND abs(julianday(date(created_at, ?6)) - julianday(?4)) <= ?5
         ORDER BY abs(julianday(date(created_at, ?6)) - julianday(?4)), created_at LIMIT 1", open = not_shown_in_full_sql("moves.move_id"));
     let one_to = format!("SELECT move_id FROM moves
-        WHERE user_id = ?1 AND source = 'tap' AND mode = 'moved' AND to_account_id = ?2 AND to_txn_id IS NULL
+        WHERE user_id = ?1 AND source = 'tap' AND mode = 'moved' AND kind <> 'take_back' AND to_account_id = ?2 AND to_txn_id IS NULL
           AND {open}
           AND amount_paise = ?3 AND abs(julianday(date(created_at, ?6)) - julianday(?4)) <= ?5
         ORDER BY abs(julianday(date(created_at, ?6)) - julianday(?4)), created_at LIMIT 1", open = not_shown_in_full_sql("moves.move_id"));
     let day_from = format!("SELECT group_concat(move_id) FROM moves
-        WHERE user_id = ?1 AND source = 'tap' AND mode = 'moved' AND from_account_id = ?2 AND from_txn_id IS NULL
+        WHERE user_id = ?1 AND source = 'tap' AND mode = 'moved' AND kind <> 'take_back' AND from_account_id = ?2 AND from_txn_id IS NULL
           AND {open}
         GROUP BY date(created_at, ?6)
         HAVING SUM(amount_paise) = ?3 AND abs(julianday(date(created_at, ?6)) - julianday(?4)) <= ?5
         ORDER BY abs(julianday(date(created_at, ?6)) - julianday(?4)) LIMIT 1", open = not_shown_in_full_sql("moves.move_id"));
     let day_to = format!("SELECT group_concat(move_id) FROM moves
-        WHERE user_id = ?1 AND source = 'tap' AND mode = 'moved' AND to_account_id = ?2 AND to_txn_id IS NULL
+        WHERE user_id = ?1 AND source = 'tap' AND mode = 'moved' AND kind <> 'take_back' AND to_account_id = ?2 AND to_txn_id IS NULL
           AND {open}
         GROUP BY date(created_at, ?6)
         HAVING SUM(amount_paise) = ?3 AND abs(julianday(date(created_at, ?6)) - julianday(?4)) <= ?5

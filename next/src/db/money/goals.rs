@@ -20,7 +20,9 @@ pub const BOUGHT: &str = "Bought";
 /// (money logged by hand, whenever, and earlier periods' moves), so this month's share never moves
 /// when this month's move does; nor when money is taken back out of an envelope this period (F-C1:
 /// a take back's contribution dated on or after the period start is `taken_back`, and counts as
-/// before from the next period on). Draws come with the reserve's answers (Task 5).
+/// before from the next period on). Draws come with the reserve's answers (Task 5). Bought this
+/// period: a repeating goal's "Bought" contribution, or a `bought` take back (one bought straight from
+/// the reserve spends its money through the answer's draw and has no contribution, F-I2).
 pub async fn load_goals(conn: &mut SqliteConnection, user_id: &str, period_start: Date) -> sqlx::Result<Vec<GoalIn>> {
     load_goals_where(conn, user_id, period_start, false).await
 }
@@ -37,8 +39,9 @@ pub async fn load_goals_where(conn: &mut SqliteConnection, user_id: &str, period
                            AND c.on_day >= ?2 AND EXISTS (SELECT 1 FROM take_backs t WHERE t.contribution_id = c.id)), 0),
                 g.hold,
                 EXISTS (SELECT 1 FROM goal_skips k WHERE k.goal_id = g.goal_id AND k.period_key = ?2),
-                g.repeat_months IS NOT NULL AND EXISTS (SELECT 1 FROM goal_contributions c WHERE c.goal_id = g.goal_id AND c.period_key IS NULL
-                          AND c.note = ?3 AND c.amount_paise < 0 AND c.on_day >= ?2),
+                g.repeat_months IS NOT NULL AND (EXISTS (SELECT 1 FROM goal_contributions c WHERE c.goal_id = g.goal_id AND c.period_key IS NULL
+                          AND c.note = ?3 AND c.amount_paise < 0 AND c.on_day >= ?2)
+                     OR EXISTS (SELECT 1 FROM take_backs t WHERE t.goal_id = g.goal_id AND t.reason = 'bought' AND t.on_day >= ?2)),
                 g.monthly_paise, g.repeat_months
            FROM goals g WHERE g.user_id = ?1 AND g.archived = ?4 ORDER BY g.priority, g.name, g.goal_id",
     )
