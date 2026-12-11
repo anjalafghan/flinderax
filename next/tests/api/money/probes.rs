@@ -173,6 +173,47 @@ async fn a_later_want_contribution_comes_out_of_free_money_not_a_need() {
     assert_eq!(draws_of(&b, &format!("{p}gold")), draws_of(&a, &format!("{p}gold")));
 }
 
+/// Probes 1 and P (S2-R47): the period's move tapped, the bank shows 60% of it in both banks. The
+/// rest stays earmarked in HDFC ("Tapped, not seen yet"), so Safe to Spend does not move; Kotak's
+/// goals keep their shares and Kotak shows the rest as a gap with that cause; no goal pays for it.
+#[tokio::test]
+async fn an_unseen_tap_remainder_stays_earmarked_where_it_left() {
+    let t = app_at(None, NOW).await;
+    let s = person(&t).await;
+    let p = seed(&t, &s).await;
+    exec(&t, &s, &p, "DELETE FROM transactions WHERE txn_id = '{p}gold'").await;
+    // Kotak holds exactly what is promised in it: no free money to hide the unseen part.
+    let k0 = account(&summary(&t, &s).await, &format!("{p}kotak")).clone();
+    let held = k0["balance_paise"].as_i64().unwrap() - k0["free"]["paise"].as_i64().unwrap();
+    exec(&t, &s, &p, &format!("UPDATE accounts SET balance_paise = {held}, base_paise = {held} WHERE account_id = '{{p}}kotak'")).await;
+    let s0 = summary(&t, &s).await;
+    assert_eq!(account(&s0, &format!("{p}kotak"))["free"]["paise"].as_i64(), Some(0));
+    let alloc = s0["budget"]["allocation_paise"].as_i64().unwrap();
+    let key = s0["period"]["start"].as_str().unwrap().to_string();
+    ok(&t, &s, "/api/moves/record", json!({"kind":"allocation","key":key,"amount_paise":alloc,"mode":"moved","from_account_id":format!("{p}hdfc"),"to_account_id":format!("{p}kotak")})).await;
+    let s1 = summary(&t, &s).await;
+    let part = alloc * 6 / 10 / 100;
+    let later = app_at(Some(t.db.clone()), LATER).await;
+    ok(&later, &s, "/api/ingest/parse", json!({"text": format!("Rs.{part} debited from A/c X1111 on 10Dec26 trf to SELF Refno 430599990001.")})).await;
+    ok(&later, &s, "/api/ingest/parse", json!({"text": format!("Dear User, your A/c X2222-credited by Rs.{part} on 10Dec26 transfer from ANJAL Ref No 430599990002 -BANK")})).await;
+    let s2 = summary(&later, &s).await;
+    sums_hold(&s2);
+    let unseen = alloc - part * 100;
+    assert_eq!(s2["safe_to_spend"]["paise"], s1["safe_to_spend"]["paise"], "Safe to Spend rose by the unseen part");
+    assert_eq!(s2["safe_to_spend"]["paise"].as_i64(), Some(1_066_666));
+    assert_eq!(saved(&s2), saved(&s1), "goal money moved");
+    let hdfc = account(&s2, &format!("{p}hdfc"));
+    let mark = hdfc["earmarks"].as_array().unwrap().iter().find(|m| m["kind"] == "tapped_not_seen").unwrap_or_else(|| panic!("{hdfc}"));
+    assert_eq!((mark["paise"].as_i64(), mark["label"].as_str()), (Some(unseen), Some("Tapped, not seen yet")));
+    let kotak = account(&s2, &format!("{p}kotak"));
+    assert_eq!(kotak["gap"]["paise"].as_i64(), Some(unseen), "{kotak}");
+    let causes = kotak["gap"]["causes"].as_array().unwrap();
+    assert!(causes.iter().any(|c| c["tapped"] == true && c["took_paise"].as_i64() == Some(unseen)), "{kotak}");
+    assert!(kotak["gap"]["text"].as_str().unwrap().contains("tapped, not seen yet"), "{kotak}");
+    // Nothing asks about it.
+    assert!(s2["questions"].as_array().unwrap().is_empty(), "{}", s2["questions"]);
+}
+
 /// Probe `settle_converges` (S2-R46): an answered withdrawal and taps of many sizes; once a GET has
 /// settled, the next GET writes nothing and shows the same plan.
 #[tokio::test]

@@ -120,7 +120,8 @@ pub fn card_out(c: &CardIn) -> CardOut {
 /// pot you still have: it never eats it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ts_rs::TS)]
 pub struct Cash {
-    /// Balance less fixed payments, card money still to move and goals kept here.
+    /// Balance less fixed payments, card money still to move, taps not seen leaving yet and goals
+    /// kept here.
     pub free_before_top_up: i64,
     pub alloc_remaining: i64,
     pub alloc_to_move: i64,
@@ -135,14 +136,22 @@ pub struct Cash {
     pub safe: i64,
     #[serde(skip)]
     pub kept_goals: i64,
+    #[serde(skip)]
+    pub tapped: i64,
 }
 
 impl Cash {
     /// `kept_goals` is what the goals kept in the spending account hold (D2).
     pub fn of(input: &PlanInput, accts: &Accounts, out: &Outflows, card_charge: i64, kept_goals: i64, spending: &Spending, allocation_plan: i64) -> Self {
         let spending_left = spending.left_paise;
-        let free_before_top_up =
-            accts.spend_balance().saturating_sub(out.from_spending).saturating_sub(card_charge).saturating_sub(kept_goals);
+        // What taps took out of the spending account that the bank has not shown leaving (S2-R47).
+        let tapped = accts.spend.iter().map(|a| input.tapped_from(&a.id)).fold(0i64, i64::saturating_add);
+        let free_before_top_up = accts
+            .spend_balance()
+            .saturating_sub(out.from_spending)
+            .saturating_sub(card_charge)
+            .saturating_sub(tapped)
+            .saturating_sub(kept_goals);
         let alloc_remaining = if accts.have_reserve() {
             allocation_plan.saturating_sub(input.allocation.moved).saturating_sub(input.allocation.skipped).max(0)
         } else {
@@ -164,6 +173,7 @@ impl Cash {
             for_dates,
             safe: safe_cash.saturating_sub(for_dates).min(spending.personal_left_paise),
             kept_goals,
+            tapped,
         }
     }
 }
@@ -182,6 +192,7 @@ pub fn safe_to_spend(accts: &Accounts, out: &Outflows, card_charge: i64, cash: &
     for (label, paise) in [
         (format!("Fixed payments before {}", short_date(payday)), out.from_spending),
         (card_label.to_string(), card_charge),
+        (super::input_dated::TAPPED_LABEL.to_string(), cash.tapped),
         ("Goals kept here".to_string(), cash.kept_goals),
         ("Savings to move".to_string(), cash.alloc_to_move),
     ] {

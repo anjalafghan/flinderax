@@ -258,7 +258,9 @@ fn shortfalls(input: &PlanInput, p: &Plan) -> Vec<(String, Shortfall)> {
         .map(|a| {
             let mine: Vec<&QuestionOut> = p.questions.iter().filter(|q| q.account_id == a.account_id).collect();
             let took = mine.iter().map(|q| q.took_goal_money_paise).fold(0i64, i64::saturating_add);
-            let undated = a.free.paise.saturating_neg().max(0).saturating_sub(took).max(0);
+            // A tap the bank has not shown is no loss to ask about (S2-R47).
+            let short = a.free.paise.saturating_neg().max(0);
+            let undated = short.saturating_sub(input.tapped_to(&a.account_id).min(short)).saturating_sub(took).max(0);
             let aged = mine
                 .iter()
                 .filter(|q| q.on < since && q.answered_paise == 0 && q.took_goal_money_paise > 0)

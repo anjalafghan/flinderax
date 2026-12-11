@@ -106,4 +106,22 @@ describe("EarmarkBar", () => {
     renderPage(<EarmarkBar account={kotak} unseenPaise={400_000} />);
     expect(screen.getByText("₹4,000 tapped, not seen yet")).toBeTruthy();
   });
+
+  test("a tap the bank has not shown leaving is an earmark in the account it left, with the server's label", () => {
+    const marks = [{ kind: "tapped_not_seen" as const, label: "Tapped, not seen yet", paise: 973_334, ref_id: null }, ...hdfc.earmarks];
+    const { container } = renderPage(<EarmarkBar account={{ ...hdfc, balance_paise: hdfc.balance_paise + 973_334, earmarks: marks }} />);
+    expect(container.querySelector('[data-earmark="tapped_not_seen"]')).toBeTruthy();
+    expect(screen.getByText("Tapped, not seen yet")).toBeTruthy();
+  });
+
+  test("where the unseen tap is the gap, the gap says it once and no chip repeats it", () => {
+    const gap = {
+      paise: 973_334,
+      causes: [{ txn_id: "mv1", on: "2026-12-10", amount_paise: 973_334, took_paise: 973_334, tapped: true }],
+      text: "₹9,733.34 short: ₹9,733.34 tapped, not seen yet (10 Dec)",
+    };
+    renderPage(<EarmarkBar account={{ ...kotak, gap }} unseenPaise={973_334} />);
+    expect(screen.getByText(gap.text)).toBeTruthy();
+    expect(screen.queryByText("₹9,733.34 tapped, not seen yet")).toBeNull();
+  });
 });

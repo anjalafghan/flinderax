@@ -72,7 +72,8 @@ export function EarmarkBar({ account, unseenPaise = 0 }: { account: AccountEarma
           {account.name} says {inr(check.bank_paise)}; joy expected {inr(check.expected_paise)}
         </p>
       )}
-      {unseenPaise > 0 && <Chip>{inr(unseenPaise)} tapped, not seen yet</Chip>}
+      {/* The gap already says it when the unseen tap is what it is short by (S2-R47). */}
+      {unseenPaise > 0 && !gap?.causes.some((c) => c.tapped) && <Chip>{inr(unseenPaise)} tapped, not seen yet</Chip>}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Eyebrow plain>{account.balance_as_of ? `Balance as of ${instant(account.balance_as_of)}` : "No balance from the bank yet"}</Eyebrow>
         <SetBalance accountId={account.account_id} name={account.name} />

@@ -16,11 +16,11 @@ use serde::Serialize;
 use time::Date;
 
 use super::bills::SinkingFund;
-use super::calendar::short_date;
 use super::cash::{card_parts, Cash, Outflows};
 use super::goals::GoalPlan;
-use super::how::{format_inr, Figure, How, Term};
+use super::how::{Figure, How, Term};
 use super::input::{AccountIn, Accounts, GoalBucket, PlanInput, Role};
+use super::input_dated::TAPPED_LABEL;
 use super::period::Period;
 use super::questions::{BeforeAnswerOut, DrawOut};
 
@@ -33,6 +33,8 @@ pub enum EarmarkKind {
     FixedPayments,
     CardMoney,
     CardMoneyToMove,
+    /// What of a tap the bank has not shown, kept where it left (S2-R47).
+    TappedNotSeen,
     SavingsToMove,
     Dates,
     LeftToSpend,
@@ -57,6 +59,10 @@ pub struct GapCause {
     pub amount_paise: i64,
     /// How much of the promised money it took.
     pub took_paise: i64,
+    /// Money tapped as moved here that the bank has not shown yet (S2-R47): `txn_id` is the tap.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[ts(as = "Option<bool>", optional)]
+    pub tapped: bool,
 }
 
 /// What an account is short of its earmarks.
@@ -228,6 +234,14 @@ fn pool_marks(f: &EarmarksIn) -> Vec<(String, Vec<Earmark>)> {
     let card = if f.accts.have_reserve() { (EarmarkKind::CardMoneyToMove, "Card money to move") } else { (EarmarkKind::CardMoney, "Card bills") };
     lay(&mut before, &mut room, (EarmarkKind::FixedPayments, "Fixed payments"), f.out.from_spending, false);
     lay(&mut before, &mut room, card, f.card_charge, false);
+    // What a tap took out of an account that the bank has not shown leaving: still there, promised.
+    for (i, a) in pool.iter().enumerate() {
+        let tapped = f.input.tapped_from(&a.id);
+        if tapped > 0 {
+            add(&mut before[i], EarmarkKind::TappedNotSeen, TAPPED_LABEL, tapped);
+            room[i] = room[i].saturating_sub(tapped).max(0);
+        }
+    }
     lay(&mut before, &mut room, (EarmarkKind::SavingsToMove, "Savings to move"), f.cash.alloc_to_move, true);
     lay(&mut after, &mut room, (EarmarkKind::Dates, "Kept for Dates"), f.cash.for_dates, true);
     lay(&mut after, &mut room, (EarmarkKind::LeftToSpend, "Left to spend"), f.cash.safe, true);
@@ -266,6 +280,7 @@ fn items_of(f: &EarmarksIn, a: &AccountIn) -> Vec<Item> {
     let (input, accts) = (f.input, f.accts);
     let is = |set: &[&AccountIn]| set.first().is_some_and(|x| x.id == a.id);
     let mut out: Vec<Item> = goal_marks(f, a).into_iter().map(|mark| Item { mark, cut: false }).collect();
+    out.push(item(EarmarkKind::TappedNotSeen, TAPPED_LABEL, input.tapped_from(&a.id), None, false));
     if a.locked {
         let (kind, label) = if a.dates_purpose { (EarmarkKind::Dates, "Kept for Dates") } else { (EarmarkKind::Locked, "Locked") };
         out.push(item(kind, label, a.balance, None, true));
@@ -359,11 +374,16 @@ fn free_of(a: &AccountIn, marks: &[Earmark]) -> Figure {
 
 /// The gap below zero and its causes, and the account's questions replayed.
 fn gap_of(f: &EarmarksIn, a: &AccountIn, marks: &[Earmark], free: i64) -> (Option<Gap>, Vec<QuestionOut>) {
+    // Money tapped as moved here that the bank has not shown explains the gap first (S2-R47): no
+    // withdrawal took it, and no answer is asked about it.
+    let tapped = f.input.tapped_to(&a.id).min(free.saturating_neg().max(0));
+    // The withdrawals are replayed from free money with that part of the gap set apart.
+    let rest = free.saturating_add(tapped);
     let mut asked: Vec<_> = f.input.questions.iter().filter(|q| q.account_id == a.id).collect();
     asked.sort_by(|x, y| (x.on, &x.txn_id).cmp(&(y.on, &y.txn_id)));
     let open = |q: &&super::input::QuestionIn| q.amount.saturating_sub(q.answered.max(0)).max(0);
     // Replay the unanswered withdrawals oldest first, from what was free before all of them.
-    let start = asked.iter().map(open).fold(free, i64::saturating_add);
+    let start = asked.iter().map(open).fold(rest, i64::saturating_add);
     let mut running = start;
     let mut questions = Vec::new();
     for q in &asked {
@@ -389,7 +409,7 @@ fn gap_of(f: &EarmarksIn, a: &AccountIn, marks: &[Earmark], free: i64) -> (Optio
     }
     // What answered withdrawals' answers could not cover takes what is still short after the
     // unanswered ones, oldest first: that much of the gap stays theirs (S2-R17).
-    let mut unclaimed = free.saturating_neg().max(0).saturating_sub(questions.iter().map(|q| q.took_goal_money_paise).fold(0i64, i64::saturating_add)).max(0);
+    let mut unclaimed = rest.saturating_neg().max(0).saturating_sub(questions.iter().map(|q| q.took_goal_money_paise).fold(0i64, i64::saturating_add)).max(0);
     for (q, out) in asked.iter().zip(questions.iter_mut()) {
         if open(q) == 0 && q.uncovered > 0 {
             let took = q.uncovered.min(unclaimed);
@@ -404,78 +424,23 @@ fn gap_of(f: &EarmarksIn, a: &AccountIn, marks: &[Earmark], free: i64) -> (Optio
     let mut causes: Vec<GapCause> = questions
         .iter()
         .filter(|q| q.took_goal_money_paise > 0)
-        .map(|q| GapCause { txn_id: q.txn_id.clone(), on: q.on, amount_paise: q.amount_paise, took_paise: q.took_goal_money_paise })
+        .map(|q| GapCause { txn_id: q.txn_id.clone(), on: q.on, amount_paise: q.amount_paise, took_paise: q.took_goal_money_paise, tapped: false })
         .collect();
     causes.reverse();
     // No withdrawal took any of it: the account's own debits say where it went.
-    if causes.is_empty() {
-        causes = debit_causes(f, a, short);
+    if causes.is_empty() && rest < 0 {
+        causes = debit_causes(f, a, rest.saturating_neg());
+    }
+    if tapped > 0 {
+        causes.splice(0..0, tapped_causes(f.input, &a.id, tapped));
     }
     let text = gap_text(short, &causes, &what_is_short(marks, short));
     (Some(Gap { paise: short, causes, text }), questions)
 }
 
-/// Without questions: the account's debits this period, newest first, until they cover the gap.
-fn debit_causes(f: &EarmarksIn, a: &AccountIn, short: i64) -> Vec<GapCause> {
-    let mut rows: Vec<_> = f
-        .input
-        .bank_rows
-        .iter()
-        .filter(|r| r.account_id == a.id && r.debit && !r.pass_through && r.on >= f.period.start && r.on <= f.input.today && r.amount > 0)
-        .collect();
-    rows.sort_by(|x, y| (y.on, &y.txn_id).cmp(&(x.on, &x.txn_id)));
-    let mut left = short;
-    let mut out = Vec::new();
-    for r in rows {
-        if left <= 0 {
-            break;
-        }
-        let took = r.amount.min(left);
-        left = left.saturating_sub(took);
-        out.push(GapCause { txn_id: r.txn_id.clone(), on: r.on, amount_paise: r.amount, took_paise: took });
-    }
-    out
-}
-
-/// What a gap of `short` leaves without money, in the order withdrawals dip into it: goal money
-/// first, then set-asides, card money and fixed payments. "goal money and card money".
-fn what_is_short(marks: &[Earmark], short: i64) -> String {
-    let order: [(&[EarmarkKind], &str); 4] = [
-        (&[EarmarkKind::NeedGoal, EarmarkKind::WantGoal], "goal money"),
-        (&[EarmarkKind::BillSetAside], "bill set-asides"),
-        (&[EarmarkKind::CardMoney, EarmarkKind::CardMoneyToMove], "card money"),
-        (&[EarmarkKind::FixedPayments], "fixed payments"),
-    ];
-    let mut left = short;
-    let mut words = Vec::new();
-    for (kinds, word) in order {
-        let held = marks.iter().filter(|m| kinds.contains(&m.kind)).map(|m| m.paise).fold(0i64, i64::saturating_add);
-        if left > 0 && held > 0 {
-            words.push(word);
-            left = left.saturating_sub(held);
-        }
-    }
-    match words.split_last() {
-        None => "money set aside".into(),
-        Some((last, [])) => (*last).into(),
-        Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
-    }
-}
-
-fn gap_text(short: i64, causes: &[GapCause], what: &str) -> String {
-    if causes.is_empty() {
-        return format!("{} short", format_inr(short));
-    }
-    let mut parts: Vec<String> = causes
-        .iter()
-        .map(|c| format!("{} on {} took {} of {what}", format_inr(c.amount_paise), short_date(c.on), format_inr(c.took_paise)))
-        .collect();
-    let explained = causes.iter().map(|c| c.took_paise).fold(0i64, i64::saturating_add);
-    if explained < short {
-        parts.push(format!("{} more is short from before", format_inr(short.saturating_sub(explained))));
-    }
-    parts.join("; ")
-}
+#[path = "earmarks_gap.rs"]
+mod gap;
+use gap::{debit_causes, gap_text, tapped_causes, what_is_short};
 
 #[cfg(test)]
 #[path = "earmarks_tests.rs"]

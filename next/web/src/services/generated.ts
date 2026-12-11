@@ -273,7 +273,7 @@ export type Earmark = { kind: EarmarkKind, label: string, paise: number,
  */
 ref_id: string | null, };
 
-export type EarmarkKind = "need_goal" | "want_goal" | "bill_set_aside" | "fixed_payments" | "card_money" | "card_money_to_move" | "savings_to_move" | "dates" | "left_to_spend" | "locked";
+export type EarmarkKind = "need_goal" | "want_goal" | "bill_set_aside" | "fixed_payments" | "card_money" | "card_money_to_move" | "tapped_not_seen" | "savings_to_move" | "dates" | "left_to_spend" | "locked";
 
 export type Gap = { paise: number, 
 /**
@@ -289,7 +289,11 @@ export type GapCause = { txn_id: string, on: string, amount_paise: number,
 /**
  * How much of the promised money it took.
  */
-took_paise: number, };
+took_paise: number, 
+/**
+ * Money tapped as moved here that the bank has not shown yet (S2-R47): `txn_id` is the tap.
+ */
+tapped?: boolean, };
 
 export type BankCheck = { at: string, expected_paise: number, bank_paise: number, diff_paise: number, };
 
