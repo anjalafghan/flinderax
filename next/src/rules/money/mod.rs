@@ -28,6 +28,7 @@ pub mod spare;
 pub mod spending;
 pub mod tap_cover;
 pub mod transfers;
+pub mod wants;
 
 use serde::Serialize;
 use time::Date;
