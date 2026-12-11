@@ -141,6 +141,17 @@ pub fn short_date(d: Date) -> String {
     format!("{} {}", d.day(), &month_name(d.month())[..3])
 }
 
+/// "February", "March 2028": the month's full name, with the year only when the month is 12 or
+/// more months after `today`'s, or already gone (F-I6). Every `{Month}` in Stage 3 copy.
+pub fn month_word(d: Date, today: Date) -> String {
+    let ahead = month_index(d) - month_index(today);
+    if (0..12).contains(&ahead) {
+        month_name(d.month()).to_string()
+    } else {
+        format!("{} {}", month_name(d.month()), d.year())
+    }
+}
+
 /// "Mar 2027".
 pub fn short_month(d: Date) -> String {
     format!("{} {}", &month_name(d.month())[..3], d.year())

@@ -376,3 +376,30 @@ async fn bought_is_not_a_hand_note() {
     assert_eq!(after["status"], "behind", "{after}");
     assert!(!after["fixes"].as_array().unwrap().is_empty(), "{after}");
 }
+
+/// F-C1: money taken back out of a dated envelope that follows its date (no monthly amount, as every
+/// converted envelope does) is labelled, not moved: this month's ask, the savings to move and Safe to
+/// Spend stay where they were, and the envelope holds less. Next period it counts as before.
+#[tokio::test]
+async fn a_take_back_leaves_the_month_alone() {
+    let t = app().await;
+    let s = person(&t).await;
+    let p = seed(&t, &s).await;
+    let bag = create(&t, &s, json!({"name": "Bag", "target_paise": 600_000, "target_date": "2027-03-01", "bucket": "wants"})).await;
+    ok(&t, &s, "/api/goals/contribute", json!({"goal_id": bag, "amount_paise": 300_000, "note": "birthday"})).await;
+    let figures = |summary: &Value| {
+        let g = summary["budget"]["goals"].as_array().unwrap().iter().find(|g| g["id"] == bag.as_str()).unwrap().clone();
+        (g["this_month_paise"].as_i64(), summary["budget"]["allocation_paise"].as_i64(), summary["safe_to_spend"]["paise"].as_i64(), g["saved_paise"].as_i64())
+    };
+    let before = figures(&get_as(&t, &s, "/api/dashboard/summary").await.json);
+    exec(&t, &s, &p, &format!("INSERT INTO goal_contributions (goal_id, amount_paise, on_day, note, created_at) VALUES ('{bag}', -200000, '2026-10-05', 'Taken back', '2026-10-05T04:30:00Z')")).await;
+    exec(&t, &s, &p, &format!("INSERT INTO take_backs (take_back_id, user_id, goal_id, reason, amount_paise, contribution_id, to_spending, on_day, created_at)
+        VALUES ('{{p}}tb', '{{u}}', '{bag}', 'take_back', 200000, (SELECT MAX(id) FROM goal_contributions), 1, '2026-10-05', '2026-10-05T04:30:00Z')")).await;
+    let summary = get_as(&t, &s, "/api/dashboard/summary").await.json;
+    let after = figures(&summary);
+    assert_eq!((after.0, after.1, after.2), (before.0, before.1, before.2), "the month's ask, the move and Safe to Spend");
+    assert_eq!(after.3, before.3.map(|x| x - 200_000), "the envelope holds less");
+    // The ₹2,000 waits in Kotak to move back to HDFC.
+    let kotak = summary["accounts"].as_array().unwrap().iter().find(|a| a["role"] == "reserve").unwrap();
+    assert!(kotak["earmarks"].as_array().unwrap().iter().any(|m| m["kind"] == "to_move_back" && m["paise"] == 200_000), "{kotak}");
+}

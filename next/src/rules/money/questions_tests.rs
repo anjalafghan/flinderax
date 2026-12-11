@@ -356,11 +356,14 @@ fn answers_that_validate_refuses() {
     let unknown = AnswerPart { commitment_id: Some("someone-elses".into()), ..part(AnswerKind::Need, 3_291_000) };
     assert_eq!(go(vec![unknown]), Some(AnswerRefusal::NotANeed));
     assert_eq!(go(from_shoes(3_291_000)), None);
-    // Shoes' money kept in HDFC: not this account's envelope.
+    // Shoes marked to be kept in HDFC: an envelope's money is in the reserve all the same (E1).
     let mut kept = i.clone();
     kept.goals[2].keep = true;
     let pk = plan(&kept);
-    assert_eq!(replay::validate(&kept, &pk, question(&pk, "t-gold"), &from_shoes(3_291_000)).err(), Some(AnswerRefusal::NotInThisAccount));
+    assert_eq!(replay::validate(&kept, &pk, question(&pk, "t-gold"), &from_shoes(3_291_000)).err(), None);
+    // Money that left another account: not that account's envelope.
+    let elsewhere = QuestionOut { account_id: "other-reserve".into(), ..q.clone() };
+    assert_eq!(replay::validate(&i, &p, &elsewhere, &from_shoes(3_291_000)).err(), Some(AnswerRefusal::NotInThisAccount));
 }
 
 // ---------- money that went before the window (S2-R12, S2-R17) ----------

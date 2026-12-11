@@ -31,10 +31,10 @@ async fn db() -> sqlx::SqlitePool {
 }
 
 #[tokio::test]
-async fn loads_open_and_this_period() {
+async fn loads_every_take_back_going_back_to_spending() {
     let db = db().await;
     let mut c = db.acquire().await.unwrap();
-    let got = load_take_backs(&mut c, "u", date!(2026 - 12 - 01), 330).await.unwrap();
+    let got = load_take_backs(&mut c, "u", 330).await.unwrap();
     let tb = |id: &str, goal: Option<&str>, reason, amount, on, moved_on| TakeBackIn {
         id: id.into(),
         goal_id: goal.map(str::to_string),
@@ -49,19 +49,22 @@ async fn loads_open_and_this_period() {
         vec![
             // Not moved yet, back to spending: whenever it was taken back.
             tb("open", Some("shoes"), TakeBackReason::TakeBack, 200_000, date!(2026 - 11 - 15), None),
+            // Moved before the period: the plan counts it nowhere today, but a withdrawal answered
+            // before its move sees it still waiting (F-C2).
+            tb("moved-before", Some("shoes"), TakeBackReason::TakeBack, 100_000, date!(2026 - 11 - 19), Some(date!(2026 - 11 - 20))),
             // Moved on the period's first local day.
             tb("moved-first-day", Some("shoes"), TakeBackReason::TakeBack, 100_000, date!(2026 - 11 - 30), Some(date!(2026 - 12 - 01))),
             tb("moved-later", Some("shoes"), TakeBackReason::Bought, 100_000, date!(2026 - 12 - 03), Some(date!(2026 - 12 - 05))),
             tb("treat", None, TakeBackReason::Treat, 50_000, date!(2026 - 12 - 04), None),
         ],
-        "moved before the period, left in savings, and someone else's are not read"
+        "left in savings and someone else's are not read"
     );
     // Undoing the move makes it open again.
     sqlx::query("DELETE FROM moves WHERE move_id = 'm-later'").execute(&mut *c).await.unwrap();
-    let got = load_take_backs(&mut c, "u", date!(2026 - 12 - 01), 330).await.unwrap();
+    let got = load_take_backs(&mut c, "u", 330).await.unwrap();
     assert_eq!(got.iter().find(|t| t.id == "moved-later").map(|t| t.moved_on), Some(None));
     // A move that is no longer "moved" brought nothing back.
     sqlx::query("UPDATE moves SET mode = 'skipped' WHERE move_id = 'm-first'").execute(&mut *c).await.unwrap();
-    let got = load_take_backs(&mut c, "u", date!(2026 - 12 - 01), 330).await.unwrap();
+    let got = load_take_backs(&mut c, "u", 330).await.unwrap();
     assert_eq!(got.iter().find(|t| t.id == "moved-first-day").map(|t| t.moved_on), Some(None));
 }

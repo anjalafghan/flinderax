@@ -1,6 +1,6 @@
 //! S2-R45 as a property: an answered withdrawal's draws depend only on the account as it stood at
 //! the withdrawal, so changing anything dated after it (a lower real figure, a contribution, a tap,
-//! a new set-aside, card money moved) never changes them.
+//! a new set-aside, card money moved, money taken back out of an envelope, F-C2) never changes them.
 
 use proptest::prelude::*;
 use time::macros::date;
@@ -58,6 +58,9 @@ enum Later {
     SetAside(i64),
     /// A card paid from Kotak, its bill's money moved there.
     CardMoney(i64),
+    /// Money taken back out of the Shoes envelope (F-C2), back to HDFC or left in savings, and
+    /// perhaps moved already.
+    TakeBack(i64, bool, bool),
 }
 
 fn later() -> impl Strategy<Value = Later> {
@@ -67,6 +70,7 @@ fn later() -> impl Strategy<Value = Later> {
         (1i64..4_000_000).prop_map(Later::Tap),
         (1i64..500_000).prop_map(Later::SetAside),
         (1i64..1_000_000).prop_map(Later::CardMoney),
+        (1i64..=150_000, any::<bool>(), any::<bool>()).prop_map(|(a, back, moved)| Later::TakeBack(a, back, moved)),
     ]
 }
 
@@ -99,6 +103,26 @@ fn apply(i: &mut PlanInput, change: &Later) {
             c.due_covered = a;
             i.cards.push(c);
             i.dated.card_moves.push(DatedCardMove { card_id: "visa".into(), due: Some(date!(2026 - 12 - 20)), on: today, amount: a });
+        }
+        Later::TakeBack(a, back, moved) => {
+            let shoes = i.goals.iter().position(|g| g.id == "shoes").expect("shoes");
+            let a = a.min(i.goals[shoes].saved);
+            if a <= 0 {
+                return;
+            }
+            credit(i, shoes, -a);
+            // Not in saved before: it is this period's (F-C1).
+            i.goals[shoes].taken_back += a;
+            // One left in savings is never read; one going back is, moved or not.
+            if back {
+                let n = i.take_backs.len();
+                let moved_on = moved.then_some(today);
+                if moved {
+                    i.accounts[1].balance -= a;
+                    i.accounts[0].balance += a;
+                }
+                i.take_backs.push(TakeBackIn { id: format!("tb{n}"), goal_id: Some("shoes".into()), reason: TakeBackReason::TakeBack, amount: a, on: today, to_spending: true, moved_on });
+            }
         }
     }
 }

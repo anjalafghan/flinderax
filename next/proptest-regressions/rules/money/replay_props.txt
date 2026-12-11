@@ -5,3 +5,4 @@
 # It is recommended to check this file in to source control so that
 # everyone who runs the test benefits from these saved cases.
 cc 64664e50f6beeb9f8ea35e00710af4000c1acf890435da92181a296c7976b611 # shrinks to kinds = (0, 0), wfs = (0, 0), answer_gift = false, changes = [SetAside(1)]
+cc ec9dffa8fc3ac1c5e01da9bec3b95af1fc42d0a2769d96a877d2127e016f06f7 # shrinks to kinds = (0, 0), wfs = (0, 0), answer_gift = false, changes = [TakeBack(1, true, false)]

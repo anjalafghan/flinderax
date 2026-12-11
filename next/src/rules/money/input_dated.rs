@@ -5,7 +5,7 @@
 //! expected balance then (the loader's [`BalanceBefore`], R17), less the earmarks as they stood
 //! then. [`PlanInput::as_at`] rebuilds the input as of the withdrawal's day from the dated rows
 //! here: goal money from contributions dated on or before it, set-asides made on or before it,
-//! card money moved on or before it, and the calendar (fixed payments, bill accruals) of its day.
+//! card money moved on or before it, take backs made (and moved) on or before it (F-C2), and the calendar (fixed payments, bill accruals) of its day.
 //! Anything dated after it (a lower real figure, a contribution, a tap, a new earmark) changes
 //! nothing there: it lands in today's free money, as a gap or an undated "before" question.
 //! Things of the withdrawal's own day count as before it, except the balance, which is by instant.
@@ -135,6 +135,15 @@ impl PlanInput {
         let mut at = self.clone();
         at.today = on;
         at.tapped.clear();
+        // F-C2: only the take backs made by then, each moved only if its move was made by then.
+        // With no dated goal money (a hand-built input), no take back's money is dated either.
+        if self.dated.contributions.is_empty() {
+            at.take_backs.clear();
+        }
+        at.take_backs.retain(|t| t.on <= on);
+        for t in &mut at.take_backs {
+            t.moved_on = t.moved_on.filter(|d| *d <= on);
+        }
         if let Some(a) = at.accounts.iter_mut().find(|a| a.id == account_id) {
             a.balance = before;
         }

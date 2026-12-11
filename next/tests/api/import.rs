@@ -633,3 +633,14 @@ async fn want_goals_arrive_as_envelopes_unchanged() {
     assert!(report.repairs.contains(&("want_goals_as_envelopes".to_string(), 2)), "{:?}", report.repairs);
     assert_eq!(count(&new, "take_backs").await, 0);
 }
+
+/// S3-R13 (2): an envelope put away is not counted among the envelopes the import brings.
+#[tokio::test]
+async fn archived_want_goals_are_not_counted_as_envelopes() {
+    let dir = scratch();
+    let old = old_db(&dir).await;
+    alter_old(&old, "UPDATE goals SET archived = 1 WHERE goal_id = (SELECT MIN(goal_id) FROM goals WHERE bucket = 'wants')").await;
+    let new = dir.join("new.db");
+    let report = import::run(&old, &new, &dir.join("backups"), today()).await.unwrap();
+    assert!(report.repairs.contains(&("want_goals_as_envelopes".to_string(), 1)), "{:?}", report.repairs);
+}

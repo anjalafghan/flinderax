@@ -421,9 +421,10 @@ async fn relink_taps(conn: &mut SqliteConnection, today: time::Date, report: &mu
 }
 
 /// Stage 3: every want goal is an envelope. It arrives unchanged (its monthly amount unset, so it
-/// follows its date as before); only the count is reported.
+/// follows its date as before); only the count of live ones is reported (S3-R13: one put away is
+/// no envelope).
 async fn count_envelopes(conn: &mut SqliteConnection, report: &mut ImportReport) -> anyhow::Result<()> {
-    let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM goals WHERE bucket = 'wants'").fetch_one(&mut *conn).await?;
+    let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM goals WHERE bucket = 'wants' AND archived = 0").fetch_one(&mut *conn).await?;
     report.repairs.push(("want_goals_as_envelopes".to_string(), n as u64));
     Ok(())
 }

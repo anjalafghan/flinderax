@@ -370,3 +370,26 @@ fn without_cards_bank_debits_alone_are_tracked() {
     assert!(s.tracked);
     assert_eq!(s.spent_paise, 500_000);
 }
+
+/// M11: envelopes stay out of spare money. Their money is not spare (it is earmarked), and spare
+/// money never tops one up: envelopes are dipped or filled only when picked.
+#[test]
+fn envelopes_stay_out_of_spare_money() {
+    use super::test_fixtures::{need, want};
+    let mut i = gold();
+    i.questions.clear();
+    i.bill_set_asides.clear();
+    i.accounts[1].balance = 10_000_000;
+    // A need that is behind and an envelope far from full, both first in their lists.
+    i.goals = vec![
+        need("roof", 500_000, 0, Some(date!(2027 - 01 - 31)), 1),
+        GoalIn { priority: 1, ..want("shoes", 50_000, 10_000, Some(date!(2027 - 01 - 31))) },
+    ];
+    let p = plan(&i);
+    let kotak = account(&p, KOTAK);
+    assert_eq!(mark(&p, KOTAK, EarmarkKind::Envelope), 1_000_000);
+    assert_eq!(p.spare.spare_paise, kotak.free.paise);
+    assert!(p.spare.steps.iter().any(|s| s.id == "roof"), "{:?}", p.spare.steps);
+    assert!(!p.spare.steps.iter().any(|s| s.id == "shoes"), "{:?}", p.spare.steps);
+    assert_eq!(super::spare_goal_ids(&i, &p.budget), ["roof"]);
+}

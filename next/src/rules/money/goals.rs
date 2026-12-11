@@ -13,6 +13,7 @@ use serde::Serialize;
 use time::Date;
 
 use super::calendar::{add_months, clamped, first_of_month, month_index, short_month};
+use super::envelopes;
 use super::how::format_inr;
 use super::input::{GoalBucket, GoalIn};
 use crate::validate;
@@ -86,7 +87,7 @@ fn add(today: Date, months: i64) -> Date {
 }
 
 /// Ceiling division that cannot overflow: ceil(r / m) = (r - 1) / m + 1, for r >= 1, m >= 1.
-fn per_month(remaining: i64, months: i64) -> i64 {
+pub(crate) fn per_month(remaining: i64, months: i64) -> i64 {
     if remaining <= 0 { 0 } else { (remaining - 1) / months.max(1) + 1 }
 }
 
@@ -139,8 +140,9 @@ fn drawn(g: &GoalIn) -> Drawn {
 /// This month for every goal. Needs share `savings` (this month's savings after the SIP) in two
 /// passes: first each dated need gets its monthly share in priority order (so an early goal can't
 /// starve a later one that has a date to keep), then what is left goes strictly by priority, the
-/// first taking all it still needs before the next gets anything. Wants each take what is left to
-/// save spread over the months to their date, out of the spending allowance. All arithmetic
+/// first taking all it still needs before the next gets anything. Wants (envelopes) each take their
+/// set monthly amount, or what is left to save spread over the months to their date, out of the
+/// spending allowance ([`envelopes::want_share`]). All arithmetic
 /// saturates, so an absurd target can't wrap into negative money.
 pub fn goal_plan(goals: &[GoalIn], savings: i64, today: Date) -> Vec<GoalPlan> {
     let mut order: Vec<&GoalIn> = goals.iter().collect();
@@ -176,7 +178,7 @@ pub fn goal_plan(goals: &[GoalIn], savings: i64, today: Date) -> Vec<GoalPlan> {
         .map(|r| {
             let share = match (r.g.bucket, r.g.bought) {
                 // S2-R28: bought this period: what was already moved for it, and no more.
-                (GoalBucket::Needs, true) => r.g.saved.saturating_sub(r.g.saved_before).max(0).min(left),
+                (GoalBucket::Needs, true) => r.g.moved_this_period().max(0).min(left),
                 (GoalBucket::Needs, false) => r.pace.min(left),
                 (GoalBucket::Wants, _) => 0,
             };
@@ -189,11 +191,7 @@ pub fn goal_plan(goals: &[GoalIn], savings: i64, today: Date) -> Vec<GoalPlan> {
         let saved = g.saved.saturating_sub(d.total);
         let done = saved >= g.target;
         let (mut give, needs, mut status) = match g.bucket {
-            // Never the whole price in one month: an undated want waits for a date.
-            GoalBucket::Wants if by.is_none() => (0, 0, if done { GoalStatus::Done } else { GoalStatus::Waiting }),
-            // Bought this period: it keeps what was moved; the new cycle starts next period.
-            GoalBucket::Wants if g.bought => (g.saved.saturating_sub(g.saved_before).max(0), pace, if done { GoalStatus::Done } else { GoalStatus::OnTrack }),
-            GoalBucket::Wants => (pace, pace, if done { GoalStatus::Done } else { GoalStatus::OnTrack }),
+            GoalBucket::Wants => envelopes::want_share(g, by.is_some(), remaining, pace, done),
             GoalBucket::Needs if g.bought => (first, pace, if done { GoalStatus::Done } else if by.is_some() { GoalStatus::OnTrack } else { GoalStatus::Open }),
             GoalBucket::Needs => {
                 // Pass two: what is left, strictly by priority.
@@ -213,10 +211,17 @@ pub fn goal_plan(goals: &[GoalIn], savings: i64, today: Date) -> Vec<GoalPlan> {
             }
         };
         // Skipped: worked out as usual so the goals after it get no more than they would have,
-        // then given back.
+        // then given back. A want paused after the month's move keeps what was moved (E2): the
+        // budget is unchanged, and the money comes back only through its take back.
+        let moved = g.moved_this_period();
         let skipped_paise = if g.skipped && status != GoalStatus::Done {
             status = GoalStatus::Skipped;
-            std::mem::take(&mut give)
+            if g.bucket == GoalBucket::Wants && moved > 0 {
+                give = moved;
+                0
+            } else {
+                std::mem::take(&mut give)
+            }
         } else {
             0
         };
@@ -253,11 +258,22 @@ pub fn goal_plan(goals: &[GoalIn], savings: i64, today: Date) -> Vec<GoalPlan> {
             reached_by,
             fixes,
             skipped_paise,
-            keep: g.keep,
-            account_id: g.account_id.clone(),
+            // E1 (F-I1): an envelope's money is in the reserve, whatever its hold or account, so
+            // every caller of `goal_account` (earmarks, draws, spare money, Safe to Spend, the
+            // budget's kept money, the order, the goal sync) agrees on where it is.
+            keep: g.keep && g.bucket == GoalBucket::Needs,
+            account_id: g.account_id.clone().filter(|_| g.bucket == GoalBucket::Needs),
             drawn_paise: d.total,
             untaken_paise: d.untaken,
-            ready_by: by,
+            ready_by: match (g.bucket, g.monthly) {
+                (GoalBucket::Wants, Some(m)) if m > 0 => {
+                    // What it holds after this period's take backs (F-C1): the ready month says
+                    // where the money really is.
+                    let held = g.saved_before.saturating_sub(d.before).saturating_sub(g.taken_back);
+                    envelopes::ready_month(g.target, held, m, today, g.skipped)
+                }
+                _ => by,
+            },
             back_on_track_by,
         });
     }

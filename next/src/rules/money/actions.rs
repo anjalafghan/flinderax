@@ -1,5 +1,5 @@
 //! What to do next: one ledger button per card for the money not yet moved, the savings top-up,
-//! and warnings (the spending account short of its fixed payments, the reserve short of what it
+//! each take back still to move back from the reserve, and warnings (the spending account short of its fixed payments, the reserve short of what it
 //! holds for goals and bills, free savings below the floor). Ported from the old `actions_of`; the
 //! "update the balance" reminders are gone with `stale` (D6), and the reserve's shortfall is its
 //! gap (D1).
@@ -11,6 +11,7 @@ use super::budget::Budget;
 use super::calendar::{clamped, day_in_month_offset, short_date};
 use super::cash::{CardBills, Cash};
 use super::earmarks::{card_home, AccountEarmarks};
+use super::envelopes::take_back_outs;
 use super::how::format_inr;
 use super::input::{Accounts, PlanInput};
 use super::order::allocation_parts;
@@ -21,7 +22,8 @@ const URGENT_WITHIN_DAYS: i64 = 3;
 /// A button the user clicks after doing something in their bank.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
 pub struct LedgerAction {
-    /// `card_bill` | `allocation`
+    /// `card_bill` | `allocation` | `take_back` (M6: money taken back out of an envelope, to move
+    /// from the reserve to the spending account; `key` is the take back)
     pub kind: &'static str,
     pub key: String,
     /// How much to move now.
@@ -175,6 +177,25 @@ fn allocation_action(f: &ActionsIn) -> Action {
     }
 }
 
+/// One button per take back still to move back to the spending account (M6).
+fn take_back_actions(f: &ActionsIn, actions: &mut Vec<Action>) {
+    for t in take_back_outs(f.input, f.period.start).into_iter().filter(|t| t.moved_on.is_none()) {
+        actions.push(Action {
+            text: t.text,
+            severity: "info",
+            ledger: Some(LedgerAction {
+                kind: "take_back",
+                key: t.id,
+                amount_paise: t.amount_paise,
+                from_account_id: f.accts.reserve.first().map(|a| a.id.clone()),
+                to_account_id: f.accts.spend.first().map(|a| a.id.clone()),
+                skippable_paise: 0,
+                parts: Vec::new(),
+            }),
+        });
+    }
+}
+
 /// Ledger buttons first, then warnings.
 pub fn actions(f: &ActionsIn) -> Vec<Action> {
     let mut actions = Vec::new();
@@ -186,6 +207,7 @@ pub fn actions(f: &ActionsIn) -> Vec<Action> {
     if f.cash.alloc_remaining > 0 {
         actions.push(allocation_action(f));
     }
+    take_back_actions(f, &mut actions);
     if spend_bal < leaving {
         actions.push(Action {
             text: format!(

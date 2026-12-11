@@ -48,7 +48,7 @@ pub(super) fn tapped_causes(input: &PlanInput, account_id: &str, short: i64) -> 
 /// first, then set-asides, card money and fixed payments. "goal money and card money".
 pub(super) fn what_is_short(marks: &[Earmark], short: i64) -> String {
     let order: [(&[EarmarkKind], &str); 4] = [
-        (&[EarmarkKind::NeedGoal, EarmarkKind::WantGoal], "goal money"),
+        (&[EarmarkKind::NeedGoal, EarmarkKind::Envelope, EarmarkKind::ToMoveBack], "goal money"),
         (&[EarmarkKind::BillSetAside], "bill set-asides"),
         (&[EarmarkKind::CardMoney, EarmarkKind::CardMoneyToMove], "card money"),
         (&[EarmarkKind::FixedPayments], "fixed payments"),

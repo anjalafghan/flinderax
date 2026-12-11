@@ -25,10 +25,10 @@ async fn emis_load_with_their_month_and_age_like_the_bills() {
     assert_eq!(
         emis,
         vec![
-            EmiIn { card_id: "visa".into(), monthly: 381_500, remaining: 1_100_000, months_left: 3, as_of_month: 2026 * 12 + 10 },
             EmiIn { card_id: "amex".into(), monthly: 500_000, remaining: 2_900_000, months_left: 6, as_of_month: 2026 * 12 + 9 },
+            EmiIn { card_id: "visa".into(), monthly: 381_500, remaining: 1_100_000, months_left: 3, as_of_month: 2026 * 12 + 10 },
         ],
-        "as stored, each with the month it speaks for"
+        "as stored, in the order they were added, each with the month it speaks for"
     );
     // The bills age the same rows: one query, one fallback.
     let sums = emi_sums(&mut c, "u", today).await.unwrap();
@@ -36,4 +36,9 @@ async fn emis_load_with_their_month_and_age_like_the_bills() {
         let (m, r, _) = emi_effective(e.monthly, e.remaining, e.months_left, e.as_of_month, month_index(today));
         assert_eq!(sums[&e.card_id], (m, r), "{}", e.card_id);
     }
+    // The card form reads the same query (S3-R13): one card's, aged, never someone else's.
+    let rows = emi_rows(&mut c, "u", "visa", today).await.unwrap();
+    let (m, r, left) = emi_effective(381_500, 1_100_000, 3, 2026 * 12 + 10, month_index(today));
+    assert_eq!(rows.iter().map(|x| (x.emi_id.as_str(), x.monthly_paise, x.remaining_principal_paise, x.months_left)).collect::<Vec<_>>(), [("e1", m, r, left)]);
+    assert!(emi_rows(&mut c, "u", "theirs", today).await.unwrap().is_empty());
 }

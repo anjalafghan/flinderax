@@ -235,3 +235,91 @@ fn a_second_spending_account_shares_the_earmarks() {
     assert!(icici.free.paise < 5_000_000, "ICICI's money funds the pool, it is not free twice");
     assert_eq!(p.safe_to_spend.how.terms[0].label, "in HDFC + ICICI");
 }
+
+// ---------- envelopes (Stage 3) ----------
+
+/// 10 Dec 2026: Kotak holds ₹50,000 and nothing else is promised there; envelope A (₹15,000 by
+/// June) holds ₹8,000 after ₹2,000 was taken back from it today, not moved to HDFC yet.
+fn taken_back() -> crate::rules::money::input::PlanInput {
+    use crate::rules::money::input::{TakeBackIn, TakeBackReason};
+    use crate::rules::money::test_fixtures::want;
+    let mut i = gold();
+    i.questions.clear();
+    i.bill_set_asides.clear();
+    i.accounts[1].balance = 5_000_000;
+    // The take back's −₹2,000 is in saved, not in saved before (F-C1).
+    i.goals = vec![GoalIn { saved: 800_000, saved_before: 1_000_000, taken_back: 200_000, ..want("A", 15_000, 0, Some(date!(2027 - 06 - 01))) }];
+    i.take_backs = vec![TakeBackIn {
+        id: "tb1".into(),
+        goal_id: Some("A".into()),
+        reason: TakeBackReason::TakeBack,
+        amount: 200_000,
+        on: i.today,
+        to_spending: true,
+        moved_on: None,
+    }];
+    i
+}
+
+#[test]
+fn to_move_back_is_not_spare() {
+    let i = taken_back();
+    let p = plan(&i);
+    let kotak = account(&p, KOTAK);
+    sums(kotak);
+    let kinds: Vec<(EarmarkKind, &str, i64)> = kotak.earmarks.iter().map(|m| (m.kind, m.label.as_str(), m.paise)).collect();
+    assert_eq!(kinds, [(EarmarkKind::Envelope, "A", 800_000), (EarmarkKind::ToMoveBack, "Taken back from A, to move", 200_000)]);
+    assert_eq!(kotak.earmarks[1].ref_id.as_deref(), Some("tb1"));
+    assert_eq!(kotak.free.paise, 5_000_000 - 800_000 - 200_000);
+    let mut without = i.clone();
+    without.take_backs.clear();
+    assert_eq!(plan(&without).spare.spare_paise - p.spare.spare_paise, 200_000);
+    // Moved: the money is in HDFC now, nothing waits in Kotak.
+    let mut moved = i.clone();
+    moved.take_backs[0].moved_on = Some(moved.today);
+    assert_eq!(mark(account(&plan(&moved), KOTAK), EarmarkKind::ToMoveBack), 0);
+}
+
+/// Deviation E1 (F-I1): an envelope's money is in the reserve, whatever its hold or account, and
+/// every figure agrees: no Safe to Spend held for it, no "kept" in the budget.
+#[test]
+fn envelopes_always_sit_in_the_reserve() {
+    let mut i = taken_back();
+    i.take_backs.clear();
+    i.goals[0].keep = true;
+    i.goals[0].account_id = Some(HDFC.into());
+    let p = plan(&i);
+    assert_eq!(mark(account(&p, KOTAK), EarmarkKind::Envelope), 800_000);
+    assert_eq!(mark(account(&p, HDFC), EarmarkKind::Envelope), 0);
+    let g = &p.budget.goals[0];
+    assert_eq!((g.keep, g.account_id.as_deref(), p.budget.kept_paise), (false, None, 0));
+    let mut plain = i.clone();
+    (plain.goals[0].keep, plain.goals[0].account_id) = (false, None);
+    assert_eq!(plan(&plain).safe_to_spend, p.safe_to_spend);
+}
+
+/// M10: the state "pause after the move" leaves (this period's row +m, "Paused" −m, its take back
+/// of m not moved yet): the envelope holds nothing, the m waits to move back, and personal money
+/// is what it was before the pause.
+#[test]
+fn a_pause_after_the_move_waits_in_the_reserve() {
+    use crate::rules::money::input::{TakeBackIn, TakeBackReason};
+    use crate::rules::money::test_fixtures::owner_shape;
+    let m = 253_200;
+    let mut before = owner_shape();
+    let b = before.goals.iter_mut().find(|g| g.id == "Want B").unwrap();
+    (b.saved_before, b.saved) = (0, m);
+    let plain = plan(&before);
+    let mut after = before.clone();
+    let b = after.goals.iter_mut().find(|g| g.id == "Want B").unwrap();
+    (b.saved, b.taken_back, b.skipped) = (0, m, true);
+    b.by = Some(date!(2027 - 04 - 30));
+    after.take_backs.push(TakeBackIn { id: "p1".into(), goal_id: Some("Want B".into()), reason: TakeBackReason::Pause, amount: m, on: after.today, to_spending: true, moved_on: None });
+    let p = plan(&after);
+    let kotak = account(&p, KOTAK);
+    sums(kotak);
+    assert!(!kotak.earmarks.iter().any(|e| e.kind == EarmarkKind::Envelope && e.ref_id.as_deref() == Some("Want B")), "{:?}", kotak.earmarks);
+    assert_eq!(mark(kotak, EarmarkKind::ToMoveBack), m);
+    assert_eq!(p.budget.personal.paise, plain.budget.personal.paise);
+    assert_eq!(account(&p, HDFC).free, account(&plain, HDFC).free);
+}

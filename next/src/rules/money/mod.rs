@@ -14,6 +14,7 @@ pub mod card_spend;
 pub mod cards;
 pub mod cash;
 pub mod earmarks;
+pub mod envelopes;
 pub mod goals;
 pub mod how;
 pub mod income;
@@ -37,6 +38,7 @@ use budget::Budget;
 use calendar::month_index;
 use cash::{CardBills, CardOut, Cash, Outflows};
 use earmarks::{AccountEarmarks, EarmarksIn, QuestionOut};
+use envelopes::WantsOut;
 use goals::GoalStatus;
 use how::Figure;
 use input::{Accounts, PlanInput};
@@ -84,6 +86,9 @@ pub struct Plan {
     pub spare: SparePlan,
     /// Cash in the spending account beyond what this pay period still needs.
     pub idle_paise: i64,
+    /// The month's wants: Dates, envelopes, wants paid as fixed payments, personal money, and
+    /// money taken back out of envelopes (Stage 3).
+    pub wants: WantsOut,
 }
 
 pub fn plan(input: &PlanInput) -> Plan {
@@ -141,6 +146,7 @@ pub(crate) fn plan_once(input: &PlanInput) -> Plan {
         pot: dates_pot.as_ref(),
     });
     let spare = spare_of(input, &accts, &budget, &accounts, &funds);
+    let wants = envelopes::wants(input, &budget);
 
     Plan {
         today: input.today,
@@ -168,9 +174,31 @@ pub(crate) fn plan_once(input: &PlanInput) -> Plan {
         planned: period::planned_of(input),
         spare,
         idle_paise: idle,
+        wants,
         budget,
         spending,
     }
+}
+
+/// The goals spare money in reserve `reserve_id` may top up, highest priority first: the need goals
+/// kept there. Envelopes stay out (M11): they are filled, and dipped, only when picked.
+fn spare_goals<'a>(input: &'a PlanInput, accts: &Accounts, budget: &'a Budget, reserve_id: &str) -> Vec<(&'a input::GoalIn, &'a goals::GoalPlan)> {
+    let mut goals: Vec<_> = budget
+        .goals
+        .iter()
+        .filter(|g| g.bucket == input::GoalBucket::Needs && earmarks::goal_account(g, &input.accounts, accts) == Some(reserve_id))
+        .filter_map(|g| input.goals.iter().find(|i| i.id == g.id).map(|i| (i, g)))
+        .collect();
+    goals.sort_by(|(a, _), (b, _)| (a.priority, &a.name).cmp(&(b.priority, &b.name)));
+    goals
+}
+
+/// The ids of [`spare_goals`] in the plan's reserve (tests).
+#[cfg(test)]
+fn spare_goal_ids(input: &PlanInput, budget: &Budget) -> Vec<String> {
+    let accts = Accounts::of(&input.accounts);
+    let Some(reserve) = accts.reserve.first() else { return Vec::new() };
+    spare_goals(input, &accts, budget, &reserve.id).into_iter().map(|(_, g)| g.id.clone()).collect()
 }
 
 /// Spare money in the reserve: what is free there beyond its floor, given a job.
@@ -178,13 +206,7 @@ fn spare_of(input: &PlanInput, accts: &Accounts, budget: &Budget, accounts: &[Ac
     let Some(reserve) = accts.reserve.first() else { return SparePlan::default() };
     let free = accounts.iter().find(|a| a.account_id == reserve.id).map_or(0, |a| a.free.paise);
     let floor = input.settings.savings_floor.unwrap_or(0);
-    let mut goals: Vec<_> = budget
-        .goals
-        .iter()
-        .filter(|g| earmarks::goal_account(g, &input.accounts, accts) == Some(reserve.id.as_str()))
-        .filter_map(|g| input.goals.iter().find(|i| i.id == g.id).map(|i| (i, g)))
-        .collect();
-    goals.sort_by(|(a, _), (b, _)| (a.priority, &a.name).cmp(&(b.priority, &b.name)));
+    let goals = spare_goals(input, accts, budget, &reserve.id);
     spare::plan(&SpareIn {
         today: Some(input.today),
         spare: free.saturating_sub(floor).max(0),

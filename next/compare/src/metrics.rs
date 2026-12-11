@@ -76,7 +76,7 @@ pub fn new(input: &joy_next::rules::money::input::PlanInput, p: &joy_next::rules
         .iter()
         .filter(|a| a.role == Role::Reserve && accts.reserve.iter().any(|r| r.id == a.account_id))
         .map(|a| {
-            let goals: i64 = a.earmarks.iter().filter(|e| matches!(e.kind, EarmarkKind::NeedGoal | EarmarkKind::WantGoal)).map(|e| e.paise).sum();
+            let goals: i64 = a.earmarks.iter().filter(|e| matches!(e.kind, EarmarkKind::NeedGoal | EarmarkKind::Envelope)).map(|e| e.paise).sum();
             // Each card's money to move, from the card it is (looked up by id), paid from this account.
             let to_move: i64 = p
                 .cards

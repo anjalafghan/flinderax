@@ -34,10 +34,18 @@ prop_compose! {
 
 prop_compose! {
     fn goal_in(i: usize)(target in amount(), saved in amount(), place in 0usize..8, keep in any::<bool>(), want in any::<bool>(), priority in 1i64..5,
-        draws in prop::collection::vec((amount(), 0i64..40, 0i64..1_000_000), 0..3)) -> GoalIn {
+        draws in prop::collection::vec((amount(), 0i64..40, 0i64..1_000_000), 0..3),
+        // Envelopes (Stage 3): a stored monthly amount or the date's pace, paused, money moved this
+        // period, money taken back this period.
+        by in prop::option::of(0i64..40), monthly in prop::option::of(0i64..2_000_000), skipped in any::<bool>(),
+        moved in 0i64..2_000_000, taken in 0i64..1_000_000) -> GoalIn {
         GoalIn {
             saved,
-            saved_before: saved,
+            saved_before: if want { saved - moved + taken } else { saved },
+            taken_back: if want { taken } else { 0 },
+            by: by.map(|m| date!(2026 - 10 - 05) + Duration::days(m * 30)),
+            monthly: want.then_some(monthly).flatten(),
+            skipped: want && skipped,
             to_buy: false,
             keep,
             account_id: (place < 5).then(|| format!("a{place}")),
@@ -72,6 +80,8 @@ prop_compose! {
         answered in prop::collection::vec((0usize..4, 0usize..3, 1i64..=100), 0..4),
         moved in amount(),
         floor in prop::option::of(amount()),
+        // Take backs: (goal, amount, 0 not moved / 1 moved today / 2 moved last period, left in savings).
+        take_backs in prop::collection::vec((0usize..6, amount(), 0u8..3, prop::bool::weighted(0.2)), 0..4),
         shape in 0u8..3,
     ) -> PlanInput {
         let mut i = fixture();
@@ -118,6 +128,23 @@ prop_compose! {
         }
         // Goals put away that answers given earlier still draw on (S2-R31): each answer is part a
         // need on one of them, the rest invested.
+        for (n, (g, amount, moved, left)) in take_backs.into_iter().enumerate() {
+            let on = date!(2026 - 10 - 05);
+            i.take_backs.push(TakeBackIn {
+                id: format!("tb{n}"),
+                // g5 names no goal: an envelope since put away, or a treat.
+                goal_id: (g < 5).then(|| format!("g{g}")),
+                reason: if g == 5 { TakeBackReason::Treat } else { TakeBackReason::TakeBack },
+                amount,
+                on,
+                to_spending: !left,
+                moved_on: match moved {
+                    0 => None,
+                    1 => Some(on),
+                    _ => Some(on - Duration::days(20)),
+                },
+            });
+        }
         i.archived_goals = archived.into_iter().map(|g| GoalIn { bucket: GoalBucket::Needs, draws: Vec::new(), ..g }).collect();
         for (q, g, pct) in answered {
             let (Some(question), Some(goal)) = (i.questions.get_mut(q), i.archived_goals.get_mut(g)) else { continue };
@@ -171,14 +198,28 @@ proptest! {
 
         prop_assert_eq!(sum(&[EarmarkKind::LeftToSpend]), i128::from(p.safe_to_spend.paise));
 
-        let placed = |g: &GoalIn| g.account_id.as_deref().is_some_and(|id| i.accounts.iter().any(|a| a.id == id)) || i.accounts.iter().any(|a| !a.locked);
+        // An envelope sits in the reserve, else the spending pool (E1); a need where it is kept.
+        let unlocked = i.accounts.iter().any(|a| !a.locked);
+        let placed = |g: &GoalIn| unlocked || (g.bucket == GoalBucket::Needs && g.account_id.as_deref().is_some_and(|id| i.accounts.iter().any(|a| a.id == id)));
         let mut ids: Vec<&str> = i.goals.iter().map(|g| g.id.as_str()).collect();
         ids.sort();
         let mut planned: Vec<&str> = p.budget.goals.iter().map(|g| g.id.as_str()).collect();
         planned.sort();
         prop_assert_eq!(ids, planned);
         let saved_by_id: i128 = p.budget.goals.iter().filter(|g| i.goals.iter().any(|x| x.id == g.id && placed(x))).map(|g| i128::from(g.saved_paise.max(0))).sum();
-        prop_assert_eq!(sum(&[EarmarkKind::NeedGoal, EarmarkKind::WantGoal]), saved_by_id);
+        prop_assert_eq!(sum(&[EarmarkKind::NeedGoal, EarmarkKind::Envelope]), saved_by_id);
+        // Every take back still to move back waits in the reserve, whole (a promise, never cut).
+        let to_move: i128 = i.take_backs.iter().filter(|t| t.goal_id.is_some() && t.to_spending && t.moved_on.is_none()).map(|t| i128::from(t.amount.max(0))).sum();
+        prop_assert_eq!(sum(&[EarmarkKind::ToMoveBack]), if have_reserve { to_move } else { 0 });
+        // The wants lines add up (no skipped need, no floor at ₹0 in the way).
+        let w = &p.wants;
+        prop_assert!(w.personal.how.sums());
+        if p.budget.skipped_paise == 0 && !w.personal.how.terms.iter().any(|t| t.label == "Not below ₹0") {
+            prop_assert_eq!(
+                i128::from(w.allowance_paise) + i128::from(w.back_paise),
+                i128::from(w.dates_paise) + i128::from(w.envelopes_paise) + i128::from(w.wants_listed_paise) + i128::from(w.personal.paise)
+            );
+        }
 
         if !pool.is_empty() {
             let period = Period::of(i.today, &i.incomes);

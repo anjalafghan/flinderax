@@ -232,8 +232,14 @@ pub struct GoalIn {
     /// taken off here: the plan takes them off.
     pub saved: i64,
     /// Put in before this pay period: this month's share is worked out from it, so moving the
-    /// money never changes what the month asks for. Draws are not taken off here either.
+    /// money never changes what the month asks for. Draws are not taken off here either, nor is
+    /// money taken back out of it this period (F-C1: labelling money never re-paces the month);
+    /// next period that counts as before.
     pub saved_before: i64,
+    /// Taken back out of it this pay period (the take backs' negative contributions, as a positive
+    /// amount): in `saved`, not in `saved_before` (F-C1). The period's move is then
+    /// [`GoalIn::moved_this_period`].
+    pub taken_back: i64,
     /// `None` = no deadline. A need without one fills as savings allow; a want without one asks
     /// nothing and waits for a date.
     pub by: Option<Date>,
@@ -270,6 +276,7 @@ impl GoalIn {
             target,
             saved: 0,
             saved_before: 0,
+            taken_back: 0,
             by: None,
             priority,
             bucket,
@@ -282,6 +289,14 @@ impl GoalIn {
             monthly: None,
             repeat_months: None,
         }
+    }
+}
+
+impl GoalIn {
+    /// What this pay period's move put in: `saved − saved_before`, less nothing for what was taken
+    /// back this period (F-C1 keeps that out of `saved_before`).
+    pub fn moved_this_period(&self) -> i64 {
+        self.saved.saturating_sub(self.saved_before).saturating_add(self.taken_back)
     }
 }
 
@@ -308,7 +323,7 @@ impl TakeBackReason {
     }
 }
 
-/// One take back the plan needs: not moved yet and going back to spending, or moved this period.
+/// One take back the plan needs: going back to spending, moved or not.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TakeBackIn {
     pub id: String,
@@ -483,8 +498,9 @@ pub struct PlanInput {
     pub dated: super::input_dated::DatedIn,
     /// Taps the bank has shown only part of: the rest stays earmarked where it left (S2-R47).
     pub tapped: Vec<super::input_dated::TappedIn>,
-    /// Money taken back out of envelopes: every one still to move back to spending, and every one
-    /// moved this pay period.
+    /// Money taken back out of envelopes going back to spending: every one still to move, and every
+    /// one moved (with its day; only this pay period's count as back, F-C2 keeps the rest for
+    /// answered withdrawals).
     pub take_backs: Vec<TakeBackIn>,
     /// Every card EMI, as stored.
     pub emis: Vec<EmiIn>,

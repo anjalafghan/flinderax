@@ -6,9 +6,11 @@
 use serde::Serialize;
 
 use super::calendar::monthly_equivalent;
+use super::envelopes::back_from_envelopes;
 use super::goals::{goal_plan, GoalPlan};
 use super::how::{Figure, How, Term};
 use super::input::{Accounts, Bucket, GoalBucket, PlanInput, DEFAULT_SPENDING_PCT};
+use super::period::Period;
 
 /// One line of the monthly savings split. Keys, in order: `sip`, `need_goals`, `plain_savings`
 /// (Stage 4 inserts `treat_jar` after `need_goals`).
@@ -55,14 +57,15 @@ pub struct Budget {
     pub wants_listed_paise: i64,
     /// Savings in order: the SIP, need goals, plain savings.
     pub savings_split: Vec<SplitLine>,
-    /// The allowance less Dates, want goals and wants paid as fixed payments (skipped needs added
-    /// back): yours to spend on anything else this month.
+    /// The allowance less Dates, want goals and wants paid as fixed payments (skipped needs and
+    /// money back from envelopes this period added): yours to spend on anything else this month.
     pub personal: Figure,
 }
 
 /// The budget of month `month` (a month index). Goals are planned as of `input.today`: this
 /// plans today's goals; Stage 3 Task 4 carries goal state forward (month k's shares following
-/// months 0..k-1) (S2-R49).
+/// months 0..k-1) (S2-R49). Money back from envelopes is the current pay period's (M16): a walk
+/// over later months clears `take_backs` as it clears `bought` and `skipped`.
 pub fn budget(input: &PlanInput, month: i32) -> Budget {
     let sum_bucket = |b: Bucket| -> i64 {
         input
@@ -113,7 +116,10 @@ pub fn budget(input: &PlanInput, month: i32) -> Budget {
         SplitLine { key: "need_goals", label: "Need goals".into(), paise: needs_goals },
         SplitLine { key: "plain_savings", label: "Savings".into(), paise: plain_savings },
     ];
-    let personal = Figure::of(personal_how(input, allowance, wants_goals, skipped, wants_listed));
+    // Taken back out of envelopes and moved this pay period (M16: the period, never the calendar
+    // month; M15: one helper).
+    let back = back_from_envelopes(input, Period::of(input.today, &input.incomes).start);
+    let personal = Figure::of(personal_how(input, allowance, wants_goals, skipped, back, wants_listed));
     Budget {
         income_paise: income,
         partner_paise: input.partner.amount,
@@ -156,12 +162,12 @@ pub fn dates_part(input: &PlanInput) -> i64 {
 }
 
 /// Personal = the old `personal_allowance` (allowance − Dates − want goals + skipped needs, never
-/// below 0) − wants paid as fixed payments (D8).
-fn personal_how(input: &PlanInput, allowance: i64, wants_goals: i64, skipped: i64, wants_listed: i64) -> How {
+/// below 0) − wants paid as fixed payments (D8), plus what came back from envelopes this period.
+fn personal_how(input: &PlanInput, allowance: i64, wants_goals: i64, skipped: i64, back: i64, wants_listed: i64) -> How {
     let dates = dates_part(input);
     let mut how = How::new(Term::new("Wants", allowance));
     let mut before_wants = allowance;
-    for (label, paise) in [("Dates", -dates), ("Want goals", -wants_goals), ("Skipped goals", skipped)] {
+    for (label, paise) in [("Dates", -dates), ("Want goals", -wants_goals), ("Skipped goals", skipped), ("Back from envelopes", back)] {
         if paise != 0 {
             how = how.plus(label, paise);
             before_wants = before_wants.saturating_add(paise);

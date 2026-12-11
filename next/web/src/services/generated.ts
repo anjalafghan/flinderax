@@ -61,7 +61,12 @@ spare: SparePlan,
 /**
  * Cash in the spending account beyond what this pay period still needs.
  */
-idle_paise: number, };
+idle_paise: number, 
+/**
+ * The month's wants: Dates, envelopes, wants paid as fixed payments, personal money, and
+ * money taken back out of envelopes (Stage 3).
+ */
+wants: WantsOut, };
 
 export type PeriodOut = { 
 /**
@@ -154,8 +159,8 @@ wants_listed_paise: number,
  */
 savings_split: Array<SplitLine>, 
 /**
- * The allowance less Dates, want goals and wants paid as fixed payments (skipped needs added
- * back): yours to spend on anything else this month.
+ * The allowance less Dates, want goals and wants paid as fixed payments (skipped needs and
+ * money back from envelopes this period added): yours to spend on anything else this month.
  */
 personal: Figure, };
 
@@ -223,6 +228,70 @@ export type GoalBucket = "needs" | "wants";
 
 export type TakeBackReason = "take_back" | "pause" | "bought" | "treat";
 
+export type WantsOut = { allowance_paise: number, dates_paise: number, 
+/**
+ * What the envelopes take this month.
+ */
+envelopes_paise: number, 
+/**
+ * Wants paid as fixed payments.
+ */
+wants_listed_paise: number, 
+/**
+ * Taken back out of envelopes and moved to the spending account this pay period.
+ */
+back_paise: number, 
+/**
+ * The budget's personal money, the same figure (M15).
+ */
+personal: Figure, envelopes: Array<EnvelopeOut>, take_backs: Array<TakeBackOut>, };
+
+export type EnvelopeOut = { id: string, name: string, 
+/**
+ * 1..n down the list, by (priority, name, id).
+ */
+position: number, target_paise: number, 
+/**
+ * What it holds (contributions less draws).
+ */
+saved_paise: number, 
+/**
+ * Its monthly amount: the one set, else its date's pace.
+ */
+monthly_paise: number, 
+/**
+ * Whether a monthly amount is set (otherwise it follows its date).
+ */
+monthly_set: boolean, 
+/**
+ * The date it is wished for.
+ */
+wish_by: string | null, 
+/**
+ * The first of the month it is full at its monthly amount.
+ */
+ready_by: string | null, 
+/**
+ * When it is ready after its wished-for month: "Ready in February; ₹3,000 a month makes January".
+ */
+late: string | null, status: EnvelopeStatus, this_month_paise: number, moved_this_period_paise: number, 
+/**
+ * Starts over this many months after it is bought.
+ */
+repeat_months: number | null, };
+
+export type EnvelopeStatus = "filling" | "paused" | "ready" | "waiting";
+
+export type TakeBackOut = { id: string, goal_id: string, 
+/**
+ * The envelope's name.
+ */
+name: string, reason: TakeBackReason, amount_paise: number, to_spending: boolean, moved_on: string | null, 
+/**
+ * "Move ₹2,000 from Kotak to HDFC" while it waits; "Moved ₹2,000 from Kotak to HDFC on 5 Oct".
+ */
+text: string, };
+
 export type Spending = { 
 /**
  * False when card snapshots can't tell us, so `spent_paise` is unknown.
@@ -275,7 +344,7 @@ export type Earmark = { kind: EarmarkKind, label: string, paise: number,
  */
 ref_id: string | null, };
 
-export type EarmarkKind = "need_goal" | "want_goal" | "bill_set_aside" | "fixed_payments" | "card_money" | "card_money_to_move" | "tapped_not_seen" | "savings_to_move" | "dates" | "left_to_spend" | "locked";
+export type EarmarkKind = "need_goal" | "envelope" | "to_move_back" | "bill_set_aside" | "fixed_payments" | "card_money" | "card_money_to_move" | "tapped_not_seen" | "savings_to_move" | "dates" | "left_to_spend" | "locked";
 
 export type Gap = { paise: number, 
 /**
@@ -360,7 +429,8 @@ severity: string, ledger: LedgerAction | null, };
 
 export type LedgerAction = { 
 /**
- * `card_bill` | `allocation`
+ * `card_bill` | `allocation` | `take_back` (M6: money taken back out of an envelope, to move
+ * from the reserve to the spending account; `key` is the take back)
  */
 kind: string, key: string, 
 /**

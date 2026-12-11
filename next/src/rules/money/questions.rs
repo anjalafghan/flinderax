@@ -307,7 +307,7 @@ pub(crate) fn allocate_among(
     let goal = |id: &str| goals.iter().chain(archived).find(|g| g.id == id);
     // What each goal holds here, and each bill's set-aside per due date (soonest first).
     let mut held: HashMap<&str, i64> = archived.iter().map(|g| (g.id.as_str(), g.saved_paise.max(0))).collect();
-    for m in reserve.earmarks.iter().filter(|m| matches!(m.kind, EarmarkKind::NeedGoal | EarmarkKind::WantGoal)) {
+    for m in reserve.earmarks.iter().filter(|m| matches!(m.kind, EarmarkKind::NeedGoal | EarmarkKind::Envelope)) {
         if let Some(id) = m.ref_id.as_deref() {
             *held.entry(id).or_default() += m.paise.max(0);
         }

@@ -57,6 +57,20 @@ fn the_household_can_set_its_own_month_turn() {
     assert_eq!(short_month(date!(2027 - 03 - 01)), "Mar 2027");
 }
 
+/// F-I6: the full month name; the year only for a month 12 or more months ahead, or one already
+/// gone (so last January never reads like next January).
+#[test]
+fn month_word_names_the_month_and_the_year_only_when_needed() {
+    let today = date!(2026 - 12 - 10);
+    assert_eq!(month_word(date!(2026 - 12 - 01), today), "December");
+    assert_eq!(month_word(date!(2027 - 02 - 01), today), "February");
+    assert_eq!(month_word(date!(2027 - 11 - 30), today), "November");
+    assert_eq!(month_word(date!(2027 - 12 - 01), today), "December 2027");
+    assert_eq!(month_word(date!(2028 - 03 - 01), today), "March 2028");
+    assert_eq!(month_word(date!(2026 - 11 - 15), today), "November 2026");
+    assert_eq!(month_word(date!(2026 - 01 - 15), today), "January 2026");
+}
+
 // ---------- frequencies ----------
 
 #[test]

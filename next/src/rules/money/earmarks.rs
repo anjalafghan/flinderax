@@ -2,8 +2,9 @@
 //! free. The earmarks plus free add up to the balance exactly; a negative free is a gap, shown with
 //! the withdrawals that caused it.
 //!
-//! * **Reserve:** goals kept there, bills' set-asides, fixed payments it pays before payday, and
-//!   the card money already moved there (D1: only the covered part).
+//! * **Reserve:** goals kept there and every envelope (E1), money taken back out of envelopes to
+//!   move back, bills' set-asides, fixed payments it pays before payday, and the card money already
+//!   moved there (D1: only the covered part).
 //! * **Spending account:** fixed payments before payday, card money still to move, the savings
 //!   top-up to move, goals kept there (D2), Dates, and what is left to spend.
 //! * **Dates RD:** kept for Dates. **Other locked accounts:** their goals, then locked.
@@ -28,7 +29,11 @@ use super::questions::{BeforeAnswerOut, DrawOut};
 #[serde(rename_all = "snake_case")]
 pub enum EarmarkKind {
     NeedGoal,
-    WantGoal,
+    /// A want goal's money (Stage 3: always in the reserve, E1).
+    Envelope,
+    /// Taken back out of an envelope and not moved to the spending account yet: one per take back,
+    /// a promise (never cut, never spare).
+    ToMoveBack,
     BillSetAside,
     FixedPayments,
     CardMoney,
@@ -217,7 +222,7 @@ fn goal_marks(f: &EarmarksIn, a: &AccountIn) -> Vec<Earmark> {
         .iter()
         .filter(|g| goal_account(g, &f.input.accounts, f.accts) == Some(a.id.as_str()) && g.saved_paise > 0)
         .map(|g| {
-            let kind = if g.bucket == GoalBucket::Needs { EarmarkKind::NeedGoal } else { EarmarkKind::WantGoal };
+            let kind = if g.bucket == GoalBucket::Needs { EarmarkKind::NeedGoal } else { EarmarkKind::Envelope };
             Earmark { kind, label: g.name.clone(), paise: g.saved_paise, ref_id: Some(g.id.clone()) }
         })
         .collect()
@@ -289,6 +294,10 @@ fn items_of(f: &EarmarksIn, a: &AccountIn) -> Vec<Item> {
     let (input, accts) = (f.input, f.accts);
     let is = |set: &[&AccountIn]| set.first().is_some_and(|x| x.id == a.id);
     let mut out: Vec<Item> = goal_marks(f, a).into_iter().map(|mark| Item { mark, cut: false }).collect();
+    // Money taken back out of envelopes, waiting to move back, sits where the envelopes do.
+    if is(&accts.reserve) {
+        out.extend(to_move_back(input));
+    }
     out.push(item(EarmarkKind::TappedNotSeen, TAPPED_LABEL, input.tapped_from(&a.id), None, false));
     if a.locked {
         let (kind, label) = if a.dates_purpose { (EarmarkKind::Dates, "Kept for Dates") } else { (EarmarkKind::Locked, "Locked") };
@@ -326,38 +335,6 @@ pub fn card_home<'a>(pay_from: Option<&str>, input: &'a PlanInput, accts: &Accou
         Some(a) if !accts.spend.iter().any(|s| s.id == a.id) => Some(a.id.as_str()),
         _ => accts.reserve.first().map(|a| a.id.as_str()),
     }
-}
-
-/// The set-asides of the bills paid from `a` that are not due before payday (those are fixed
-/// payments), plus money put toward a later due date of the same bill.
-fn set_asides(f: &EarmarksIn, a: &AccountIn) -> Vec<Item> {
-    f.funds
-        .iter()
-        .filter(|fund| fund.account_id.as_deref() == Some(a.id.as_str()))
-        .filter_map(|fund| {
-            let calendar = if fund.due >= f.period.payday1 { fund.saved_paise } else { 0 };
-            // Later due dates: what was put toward each, net of the draws on it and of what answers
-            // paid toward it (S2-R16), never below zero.
-            let mut dues: Vec<Date> = f.input.bill_set_asides.iter().filter(|s| s.commitment_id == fund.commitment_id && s.due > fund.due).map(|s| s.due).collect();
-            dues.sort();
-            dues.dedup();
-            let later = dues
-                .into_iter()
-                .map(|due| {
-                    f.input
-                        .bill_set_asides
-                        .iter()
-                        .filter(|s| s.commitment_id == fund.commitment_id && s.due == due)
-                        .map(|s| s.amount)
-                        .fold(0i64, i64::saturating_add)
-                        .saturating_sub(f.input.paid_toward(&fund.commitment_id, due))
-                        .max(0)
-                })
-                .fold(0i64, i64::saturating_add);
-            let paise = calendar.saturating_add(later);
-            (paise > 0).then(|| item(EarmarkKind::BillSetAside, fund.label.clone(), paise, Some(fund.commitment_id.clone()), false))
-        })
-        .collect()
 }
 
 /// Promises stay whole; shares of what is left are cut to it, in order. Zero earmarks are dropped.
@@ -446,6 +423,10 @@ fn gap_of(f: &EarmarksIn, a: &AccountIn, marks: &[Earmark], free: i64) -> (Optio
     let text = gap_text(short, &causes, &what_is_short(marks, short), None);
     (Some(Gap { paise: short, causes, text, recent_paise: 0 }), questions)
 }
+
+#[path = "earmarks_reserve.rs"]
+mod reserve;
+use reserve::{set_asides, to_move_back};
 
 #[path = "earmarks_gap.rs"]
 mod gap;

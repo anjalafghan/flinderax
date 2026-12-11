@@ -9,16 +9,18 @@ use crate::rules::{
     money::input::{GoalBucket, GoalIn},
 };
 
-/// id, name, kind, bucket, target, date, priority, account, saved, saved before this period, hold,
-/// skipped this period, bought this period, monthly amount, repeat months.
-type GoalRow = (String, String, String, String, i64, Option<String>, i64, Option<String>, i64, i64, String, bool, bool, Option<i64>, Option<i64>);
+/// id, name, kind, bucket, target, date, priority, account, saved, saved before this period, taken
+/// back this period, hold, skipped this period, bought this period, monthly amount, repeat months.
+type GoalRow = (String, String, String, String, i64, Option<String>, i64, Option<String>, i64, i64, i64, String, bool, bool, Option<i64>, Option<i64>);
 
 /// The note of the negative contribution `POST /api/goals/bought` writes: what the goal held, spent.
 pub const BOUGHT: &str = "Bought";
 
 /// Goals not put away, by priority then name. Saved before: everything but this pay period's move
 /// (money logged by hand, whenever, and earlier periods' moves), so this month's share never moves
-/// when this month's move does. Draws come with the reserve's answers (Task 5).
+/// when this month's move does; nor when money is taken back out of an envelope this period (F-C1:
+/// a take back's contribution dated on or after the period start is `taken_back`, and counts as
+/// before from the next period on). Draws come with the reserve's answers (Task 5).
 pub async fn load_goals(conn: &mut SqliteConnection, user_id: &str, period_start: Date) -> sqlx::Result<Vec<GoalIn>> {
     load_goals_where(conn, user_id, period_start, false).await
 }
@@ -29,7 +31,10 @@ pub async fn load_goals_where(conn: &mut SqliteConnection, user_id: &str, period
         "SELECT g.goal_id, g.name, g.kind, g.bucket, g.target_paise, g.target_date, g.priority, g.account_id,
                 COALESCE((SELECT SUM(amount_paise) FROM goal_contributions c WHERE c.goal_id = g.goal_id), 0),
                 COALESCE((SELECT SUM(amount_paise) FROM goal_contributions c WHERE c.goal_id = g.goal_id
-                           AND (c.period_key IS NULL OR c.period_key < ?2)), 0),
+                           AND (c.period_key IS NULL OR c.period_key < ?2)
+                           AND NOT (c.on_day >= ?2 AND EXISTS (SELECT 1 FROM take_backs t WHERE t.contribution_id = c.id))), 0),
+                COALESCE((SELECT -SUM(amount_paise) FROM goal_contributions c WHERE c.goal_id = g.goal_id
+                           AND c.on_day >= ?2 AND EXISTS (SELECT 1 FROM take_backs t WHERE t.contribution_id = c.id)), 0),
                 g.hold,
                 EXISTS (SELECT 1 FROM goal_skips k WHERE k.goal_id = g.goal_id AND k.period_key = ?2),
                 g.repeat_months IS NOT NULL AND EXISTS (SELECT 1 FROM goal_contributions c WHERE c.goal_id = g.goal_id AND c.period_key IS NULL
@@ -45,12 +50,13 @@ pub async fn load_goals_where(conn: &mut SqliteConnection, user_id: &str, period
     .await?;
     Ok(rows
         .into_iter()
-        .map(|(id, name, kind, bucket, target, date, priority, account_id, saved, before, hold, skipped, bought, monthly, repeat_months)| GoalIn {
+        .map(|(id, name, kind, bucket, target, date, priority, account_id, saved, before, taken_back, hold, skipped, bought, monthly, repeat_months)| GoalIn {
             id,
             name,
             target,
             saved,
             saved_before: before,
+            taken_back,
             by: date.as_deref().and_then(parse_ymd_prefix),
             priority,
             bucket: GoalBucket::parse(&bucket).unwrap_or(GoalBucket::Needs),

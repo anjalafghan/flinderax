@@ -48,23 +48,32 @@ pub fn local_day_of(ts: &str, offset_minutes: i64) -> Option<Date> {
     }
 }
 
-/// Every EMI of `user_id`'s cards, as stored, in the order they were added, each with the month its
-/// figures speak for: its `as_of_month`, else the month it was added, else (a month that can't be
-/// read) `today`'s. The one EMI query: the card bills ([`emi_sums`]) and the plan read it.
-pub async fn load_emis(conn: &mut SqliteConnection, user_id: &str, today: Date) -> sqlx::Result<Vec<EmiIn>> {
-    let rows: Vec<(String, i64, i64, i64, String)> = sqlx::query_as(
-        "SELECT e.card_id, e.monthly_paise, e.remaining_principal_paise, e.months_left, COALESCE(e.as_of_month, substr(e.created_at, 1, 7))
+/// Every EMI of `user_id`'s cards (or only `only_card`), as stored, in the order they were added,
+/// with its id and label: the one EMI query (S3-R13). Each comes with the month its figures speak
+/// for: its `as_of_month`, else the month it was added, else (a month that can't be read) `today`'s.
+async fn emi_query(conn: &mut SqliteConnection, user_id: &str, only_card: Option<&str>, today: Date) -> sqlx::Result<Vec<(String, String, EmiIn)>> {
+    let rows: Vec<(String, String, String, i64, i64, i64, String)> = sqlx::query_as(
+        "SELECT e.emi_id, e.label, e.card_id, e.monthly_paise, e.remaining_principal_paise, e.months_left, COALESCE(e.as_of_month, substr(e.created_at, 1, 7))
            FROM card_emis e JOIN cards c ON c.card_id = e.card_id
-          WHERE c.user_id = ? ORDER BY e.rowid",
+          WHERE c.user_id = ?1 AND (?2 IS NULL OR e.card_id = ?2) ORDER BY e.created_at, e.rowid",
     )
     .bind(user_id)
+    .bind(only_card)
     .fetch_all(conn)
     .await?;
     let now = month_index(today);
     Ok(rows
         .into_iter()
-        .map(|(card_id, monthly, remaining, months_left, as_of)| EmiIn { card_id, monthly, remaining, months_left, as_of_month: parse_year_month(&as_of).unwrap_or(now) })
+        .map(|(id, label, card_id, monthly, remaining, months_left, as_of)| {
+            (id, label, EmiIn { card_id, monthly, remaining, months_left, as_of_month: parse_year_month(&as_of).unwrap_or(now) })
+        })
         .collect())
+}
+
+/// Every EMI of `user_id`'s cards, as stored, in the order they were added ([`emi_query`]): the
+/// card bills ([`emi_sums`]), the card form ([`emi_rows`]) and the plan read it.
+pub async fn load_emis(conn: &mut SqliteConnection, user_id: &str, today: Date) -> sqlx::Result<Vec<EmiIn>> {
+    Ok(emi_query(conn, user_id, None, today).await?.into_iter().map(|(_, _, e)| e).collect())
 }
 
 /// Each card's EMIs aged to `today`'s month: card id -> (this month's instalments, principal still owed).
@@ -420,21 +429,15 @@ pub struct PendingRow {
     pub stale: bool,
 }
 
-/// A card's EMIs, oldest first, each aged to `today`'s month.
-pub async fn emi_rows(conn: &mut SqliteConnection, card_id: &str, today: Date) -> sqlx::Result<Vec<EmiRow>> {
-    let rows: Vec<(String, String, i64, i64, i64, String)> = sqlx::query_as(
-        "SELECT emi_id, label, monthly_paise, remaining_principal_paise, months_left, COALESCE(as_of_month, substr(created_at, 1, 7))
-           FROM card_emis WHERE card_id = ? ORDER BY created_at, rowid",
-    )
-    .bind(card_id)
-    .fetch_all(conn)
-    .await?;
+/// `user_id`'s card `card_id`'s EMIs, oldest first, each aged to `today`'s month ([`emi_query`]).
+pub async fn emi_rows(conn: &mut SqliteConnection, user_id: &str, card_id: &str, today: Date) -> sqlx::Result<Vec<EmiRow>> {
     let now = month_index(today);
-    Ok(rows
+    Ok(emi_query(conn, user_id, Some(card_id), today)
+        .await?
         .into_iter()
-        .map(|(emi_id, label, monthly, remaining, left, as_of)| {
-            let (m, remaining, left) = emi_effective(monthly, remaining, left, parse_year_month(&as_of).unwrap_or(now), now);
-            EmiRow { emi_id, label, monthly_paise: if left == 0 { monthly } else { m }, remaining_principal_paise: remaining, months_left: left }
+        .map(|(emi_id, label, e)| {
+            let (m, remaining, left) = emi_effective(e.monthly, e.remaining, e.months_left, e.as_of_month, now);
+            EmiRow { emi_id, label, monthly_paise: if left == 0 { e.monthly } else { m }, remaining_principal_paise: remaining, months_left: left }
         })
         .collect())
 }

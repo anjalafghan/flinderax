@@ -506,7 +506,33 @@
           "kind": "commitment",
           "label": "Rent"
         }
-      ]
+      ],
+      "wants": {
+        "allowance_paise": 2700000,
+        "back_paise": 0,
+        "dates_paise": 0,
+        "envelopes": [],
+        "envelopes_paise": 0,
+        "personal": {
+          "how": {
+            "result_label": "Personal",
+            "result_paise": 2588100,
+            "terms": [
+              {
+                "label": "Wants",
+                "paise": 2700000
+              },
+              {
+                "label": "Wants paid as fixed payments",
+                "paise": -111900
+              }
+            ]
+          },
+          "paise": 2588100
+        },
+        "take_backs": [],
+        "wants_listed_paise": 111900
+      }
     }
   },
   {
@@ -992,7 +1018,33 @@
           "kind": "commitment",
           "label": "Donation"
         }
-      ]
+      ],
+      "wants": {
+        "allowance_paise": 2700000,
+        "back_paise": 0,
+        "dates_paise": 0,
+        "envelopes": [],
+        "envelopes_paise": 0,
+        "personal": {
+          "how": {
+            "result_label": "Personal",
+            "result_paise": 2588100,
+            "terms": [
+              {
+                "label": "Wants",
+                "paise": 2700000
+              },
+              {
+                "label": "Wants paid as fixed payments",
+                "paise": -111900
+              }
+            ]
+          },
+          "paise": 2588100
+        },
+        "take_backs": [],
+        "wants_listed_paise": 111900
+      }
     }
   },
   {
@@ -1441,7 +1493,33 @@
           "kind": "commitment",
           "label": "Rent"
         }
-      ]
+      ],
+      "wants": {
+        "allowance_paise": 2700000,
+        "back_paise": 0,
+        "dates_paise": 0,
+        "envelopes": [],
+        "envelopes_paise": 0,
+        "personal": {
+          "how": {
+            "result_label": "Personal",
+            "result_paise": 2588100,
+            "terms": [
+              {
+                "label": "Wants",
+                "paise": 2700000
+              },
+              {
+                "label": "Wants paid as fixed payments",
+                "paise": -111900
+              }
+            ]
+          },
+          "paise": 2588100
+        },
+        "take_backs": [],
+        "wants_listed_paise": 111900
+      }
     }
   },
   {
@@ -1914,7 +1992,33 @@
           "kind": "commitment",
           "label": "Donation"
         }
-      ]
+      ],
+      "wants": {
+        "allowance_paise": 2700000,
+        "back_paise": 0,
+        "dates_paise": 0,
+        "envelopes": [],
+        "envelopes_paise": 0,
+        "personal": {
+          "how": {
+            "result_label": "Personal",
+            "result_paise": 2588100,
+            "terms": [
+              {
+                "label": "Wants",
+                "paise": 2700000
+              },
+              {
+                "label": "Wants paid as fixed payments",
+                "paise": -111900
+              }
+            ]
+          },
+          "paise": 2588100
+        },
+        "take_backs": [],
+        "wants_listed_paise": 111900
+      }
     }
   },
   {
@@ -2401,7 +2505,33 @@
           "kind": "commitment",
           "label": "Donation"
         }
-      ]
+      ],
+      "wants": {
+        "allowance_paise": 2700000,
+        "back_paise": 0,
+        "dates_paise": 0,
+        "envelopes": [],
+        "envelopes_paise": 0,
+        "personal": {
+          "how": {
+            "result_label": "Personal",
+            "result_paise": 2588100,
+            "terms": [
+              {
+                "label": "Wants",
+                "paise": 2700000
+              },
+              {
+                "label": "Wants paid as fixed payments",
+                "paise": -111900
+              }
+            ]
+          },
+          "paise": 2588100
+        },
+        "take_backs": [],
+        "wants_listed_paise": 111900
+      }
     }
   },
   {
@@ -2779,7 +2909,33 @@
           "kind": "commitment",
           "label": "Rent"
         }
-      ]
+      ],
+      "wants": {
+        "allowance_paise": 2700000,
+        "back_paise": 0,
+        "dates_paise": 0,
+        "envelopes": [],
+        "envelopes_paise": 0,
+        "personal": {
+          "how": {
+            "result_label": "Personal",
+            "result_paise": 2588100,
+            "terms": [
+              {
+                "label": "Wants",
+                "paise": 2700000
+              },
+              {
+                "label": "Wants paid as fixed payments",
+                "paise": -111900
+              }
+            ]
+          },
+          "paise": 2588100
+        },
+        "take_backs": [],
+        "wants_listed_paise": 111900
+      }
     }
   },
   {
@@ -3294,7 +3450,33 @@
           "kind": "commitment",
           "label": "Rent"
         }
-      ]
+      ],
+      "wants": {
+        "allowance_paise": 2700000,
+        "back_paise": 0,
+        "dates_paise": 0,
+        "envelopes": [],
+        "envelopes_paise": 0,
+        "personal": {
+          "how": {
+            "result_label": "Personal",
+            "result_paise": 2588100,
+            "terms": [
+              {
+                "label": "Wants",
+                "paise": 2700000
+              },
+              {
+                "label": "Wants paid as fixed payments",
+                "paise": -111900
+              }
+            ]
+          },
+          "paise": 2588100
+        },
+        "take_backs": [],
+        "wants_listed_paise": 111900
+      }
     }
   },
   {
@@ -3799,7 +3981,33 @@
           "kind": "commitment",
           "label": "Rent"
         }
-      ]
+      ],
+      "wants": {
+        "allowance_paise": 3375000,
+        "back_paise": 0,
+        "dates_paise": 0,
+        "envelopes": [],
+        "envelopes_paise": 0,
+        "personal": {
+          "how": {
+            "result_label": "Personal",
+            "result_paise": 3263100,
+            "terms": [
+              {
+                "label": "Wants",
+                "paise": 3375000
+              },
+              {
+                "label": "Wants paid as fixed payments",
+                "paise": -111900
+              }
+            ]
+          },
+          "paise": 3263100
+        },
+        "take_backs": [],
+        "wants_listed_paise": 111900
+      }
     }
   },
   {
@@ -4309,7 +4517,33 @@
           "kind": "commitment",
           "label": "Rent"
         }
-      ]
+      ],
+      "wants": {
+        "allowance_paise": 3000000,
+        "back_paise": 0,
+        "dates_paise": 0,
+        "envelopes": [],
+        "envelopes_paise": 0,
+        "personal": {
+          "how": {
+            "result_label": "Personal",
+            "result_paise": 2888100,
+            "terms": [
+              {
+                "label": "Wants",
+                "paise": 3000000
+              },
+              {
+                "label": "Wants paid as fixed payments",
+                "paise": -111900
+              }
+            ]
+          },
+          "paise": 2888100
+        },
+        "take_backs": [],
+        "wants_listed_paise": 111900
+      }
     }
   },
   {
@@ -4451,7 +4685,29 @@
       },
       "status": "red",
       "today": "2026-10-05",
-      "upcoming": []
+      "upcoming": [],
+      "wants": {
+        "allowance_paise": 0,
+        "back_paise": 0,
+        "dates_paise": 0,
+        "envelopes": [],
+        "envelopes_paise": 0,
+        "personal": {
+          "how": {
+            "result_label": "Personal",
+            "result_paise": 0,
+            "terms": [
+              {
+                "label": "Wants",
+                "paise": 0
+              }
+            ]
+          },
+          "paise": 0
+        },
+        "take_backs": [],
+        "wants_listed_paise": 0
+      }
     }
   },
   {
@@ -4951,7 +5207,33 @@
           "kind": "commitment",
           "label": "Rent"
         }
-      ]
+      ],
+      "wants": {
+        "allowance_paise": 2700000,
+        "back_paise": 0,
+        "dates_paise": 0,
+        "envelopes": [],
+        "envelopes_paise": 0,
+        "personal": {
+          "how": {
+            "result_label": "Personal",
+            "result_paise": 2588100,
+            "terms": [
+              {
+                "label": "Wants",
+                "paise": 2700000
+              },
+              {
+                "label": "Wants paid as fixed payments",
+                "paise": -111900
+              }
+            ]
+          },
+          "paise": 2588100
+        },
+        "take_backs": [],
+        "wants_listed_paise": 111900
+      }
     }
   },
   {
@@ -5477,7 +5759,33 @@
           "kind": "commitment",
           "label": "Rent"
         }
-      ]
+      ],
+      "wants": {
+        "allowance_paise": 2700000,
+        "back_paise": 0,
+        "dates_paise": 0,
+        "envelopes": [],
+        "envelopes_paise": 0,
+        "personal": {
+          "how": {
+            "result_label": "Personal",
+            "result_paise": 2588100,
+            "terms": [
+              {
+                "label": "Wants",
+                "paise": 2700000
+              },
+              {
+                "label": "Wants paid as fixed payments",
+                "paise": -111900
+              }
+            ]
+          },
+          "paise": 2588100
+        },
+        "take_backs": [],
+        "wants_listed_paise": 111900
+      }
     }
   },
   {
@@ -5992,7 +6300,33 @@
           "kind": "commitment",
           "label": "Rent"
         }
-      ]
+      ],
+      "wants": {
+        "allowance_paise": 2700000,
+        "back_paise": 0,
+        "dates_paise": 0,
+        "envelopes": [],
+        "envelopes_paise": 0,
+        "personal": {
+          "how": {
+            "result_label": "Personal",
+            "result_paise": 2588100,
+            "terms": [
+              {
+                "label": "Wants",
+                "paise": 2700000
+              },
+              {
+                "label": "Wants paid as fixed payments",
+                "paise": -111900
+              }
+            ]
+          },
+          "paise": 2588100
+        },
+        "take_backs": [],
+        "wants_listed_paise": 111900
+      }
     }
   },
   {
@@ -6532,7 +6866,74 @@
           "kind": "commitment",
           "label": "Office travel"
         }
-      ]
+      ],
+      "wants": {
+        "allowance_paise": 2846000,
+        "back_paise": 0,
+        "dates_paise": 1600000,
+        "envelopes": [
+          {
+            "id": "Want A",
+            "late": null,
+            "monthly_paise": 253200,
+            "monthly_set": false,
+            "moved_this_period_paise": 0,
+            "name": "Want A",
+            "position": 1,
+            "ready_by": "2027-03-31",
+            "repeat_months": null,
+            "saved_paise": 0,
+            "status": "filling",
+            "target_paise": 1519200,
+            "this_month_paise": 253200,
+            "wish_by": "2027-03-31"
+          },
+          {
+            "id": "Want B",
+            "late": null,
+            "monthly_paise": 253200,
+            "monthly_set": false,
+            "moved_this_period_paise": 0,
+            "name": "Want B",
+            "position": 2,
+            "ready_by": "2027-03-31",
+            "repeat_months": null,
+            "saved_paise": 0,
+            "status": "filling",
+            "target_paise": 1519200,
+            "this_month_paise": 253200,
+            "wish_by": "2027-03-31"
+          }
+        ],
+        "envelopes_paise": 506400,
+        "personal": {
+          "how": {
+            "result_label": "Personal",
+            "result_paise": 539700,
+            "terms": [
+              {
+                "label": "Wants",
+                "paise": 2846000
+              },
+              {
+                "label": "Dates",
+                "paise": -1600000
+              },
+              {
+                "label": "Want goals",
+                "paise": -506400
+              },
+              {
+                "label": "Wants paid as fixed payments",
+                "paise": -199900
+              }
+            ]
+          },
+          "paise": 539700
+        },
+        "take_backs": [],
+        "wants_listed_paise": 199900
+      }
     }
   },
   {
@@ -6927,7 +7328,29 @@
           "kind": "commitment",
           "label": "Insurance"
         }
-      ]
+      ],
+      "wants": {
+        "allowance_paise": 1900000,
+        "back_paise": 0,
+        "dates_paise": 0,
+        "envelopes": [],
+        "envelopes_paise": 0,
+        "personal": {
+          "how": {
+            "result_label": "Personal",
+            "result_paise": 1900000,
+            "terms": [
+              {
+                "label": "Wants",
+                "paise": 1900000
+              }
+            ]
+          },
+          "paise": 1900000
+        },
+        "take_backs": [],
+        "wants_listed_paise": 0
+      }
     }
   }
 ]

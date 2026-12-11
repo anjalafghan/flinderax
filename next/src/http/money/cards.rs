@@ -291,7 +291,7 @@ pub async fn breakdown(State(state): State<AppState>, Extension((user_id, _)): U
     let card = plan.plan.cards.iter().find(|c| c.card_id == p.card_id).cloned().ok_or_else(|| not_found("Card not found"))?;
     let today = state.today();
     let b = db::load_breakdowns(&mut plan.tx, &user_id, Some(&p.card_id), today, state.utc_offset_minutes).await?.into_iter().next().ok_or_else(|| not_found("Card not found"))?;
-    let emis = db::emi_rows(&mut plan.tx, &p.card_id, today).await?;
+    let emis = db::emi_rows(&mut plan.tx, &user_id, &p.card_id, today).await?;
     let pending_charges = db::pending_rows(&mut plan.tx, &p.card_id, today).await?;
     plan.tx.commit().await?;
     let stale_pending_paise = pending_charges.iter().filter(|c| c.stale).map(|c| c.amount_paise).fold(0i64, i64::saturating_add);
