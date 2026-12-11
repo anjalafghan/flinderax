@@ -21,17 +21,17 @@ use axum::{
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    db::money::{answers, load_input, open_plan, settled, Mode, Settled},
+    db::money::{answers, open_plan},
     http::{
         auth::User,
-        error::{internal, invalid_field, not_found, AppError},
+        error::{invalid_field, not_found, AppError},
+        money::{begin_write_settled, finish_write},
     },
     rules::money::{
         calendar::short_date,
         earmarks::QuestionOut,
         how::format_inr,
         input::{GoalBucket, PlanInput, Role},
-        plan,
         questions::{AnswerKind, AnswerPart},
         replay::{before_account, undated_shortfall, validate, window_start},
         Plan,
@@ -128,24 +128,11 @@ pub async fn list(State(state): State<AppState>, Extension((user_id, _)): User) 
     Ok(Json(out))
 }
 
-/// The write transaction an answer or a clear runs in, settled first.
-async fn begin(state: &AppState, user_id: &str) -> Result<(sqlx::Transaction<'static, sqlx::Sqlite>, Settled), AppError> {
-    let mut tx = state.db.begin_with("BEGIN IMMEDIATE").await?;
-    let s = settled(&mut tx, user_id, state.today(), state.now(), state.utc_offset_minutes, Mode::Write)
-        .await?
-        .ok_or_else(|| internal("settling wrote nothing it was asked to"))?;
-    Ok((tx, s))
-}
-
-/// The plan after a change, committed.
-async fn replanned(state: &AppState, mut tx: sqlx::Transaction<'static, sqlx::Sqlite>, user_id: &str) -> Result<Plan, AppError> {
-    let after = plan(&load_input(&mut tx, user_id, state.today(), state.utc_offset_minutes).await?);
-    tx.commit().await?;
-    Ok(after)
-}
-
+/// S2-R48: an answer (and a clear) is a write like any other: it begins settled and ends through
+/// `finish_write` (settle again, with the S2-R22 ratchet, then commit), so the plan it returns is
+/// the one the next GET shows.
 pub async fn answer(State(state): State<AppState>, Extension((user_id, _)): User, Json(body): Json<AnswerBody>) -> Result<Response, AppError> {
-    let (mut tx, s) = begin(&state, &user_id).await?;
+    let (mut tx, s) = begin_write_settled(&state, &user_id).await?;
     let Some(q) = s.plan.questions.iter().find(|q| q.txn_id == body.txn_id) else { return Err(not_found("No such question")) };
     // Money from before is answered for what is still open of it, and only while some is.
     let open = QuestionOut { amount_paise: q.amount_paise.saturating_sub(q.answered_paise), answered_paise: 0, ..q.clone() };
@@ -165,11 +152,11 @@ pub async fn answer(State(state): State<AppState>, Extension((user_id, _)): User
         }
         None => answers::write_answer(&mut tx, &user_id, &body.txn_id, &body.parts, &now).await?,
     }
-    Ok(Json(replanned(&state, tx, &user_id).await?).into_response())
+    Ok(Json(finish_write(&state, &user_id, tx).await?).into_response())
 }
 
 pub async fn clear(State(state): State<AppState>, Extension((user_id, _)): User, Json(body): Json<ClearBody>) -> Result<Json<Plan>, AppError> {
-    let (mut tx, s) = begin(&state, &user_id).await?;
+    let (mut tx, s) = begin_write_settled(&state, &user_id).await?;
     let cleared = match before_account(&body.txn_id) {
         // Money from before can be cleared once it is all answered, while no question is left.
         Some(account_id) if s.input.accounts.iter().any(|a| a.id == account_id && a.role == Role::Reserve) => {
@@ -182,5 +169,5 @@ pub async fn clear(State(state): State<AppState>, Extension((user_id, _)): User,
         tx.commit().await?;
         return Ok(Json(s.plan));
     }
-    Ok(Json(replanned(&state, tx, &user_id).await?))
+    Ok(Json(finish_write(&state, &user_id, tx).await?))
 }

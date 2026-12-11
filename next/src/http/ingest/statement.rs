@@ -487,9 +487,14 @@ async fn import_in(tx: &mut SqliteConnection, user_id: &str, input: StatementInp
 /// Re-runs the import's categories on the user's statement rows (structure, then rules and the
 /// shop keywords), so rows imported before a rule or keyword existed catch up. Rows set by hand
 /// stay as they are, and a row that already has a category is never put back to uncategorized.
-pub async fn recategorize_rows(db: &SqlitePool, user_id: &str) -> Result<usize, AppError> {
+/// A category can make a reserve row a question or not, so the S2-R25 ratchet runs in the same
+/// transaction (S2-R48); `today` and `offset_minutes` are the app's.
+pub async fn recategorize_rows(db: &SqlitePool, user_id: &str, today: time::Date, offset_minutes: i64) -> Result<usize, AppError> {
     let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
     let changed = recategorize_in(&mut tx, user_id).await?;
+    if changed > 0 {
+        crate::db::money::settle::lower_undated_for(&mut tx, user_id, today, offset_minutes).await?;
+    }
     tx.commit().await?;
     Ok(changed)
 }

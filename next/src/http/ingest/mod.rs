@@ -362,7 +362,7 @@ pub struct Recategorized {
 
 /// `POST /api/ingest/recategorize`: re-runs the import's categories on the user's statement rows.
 pub async fn recategorize(State(state): State<AppState>, Extension((user_id, _)): User) -> Result<Json<Recategorized>, AppError> {
-    Ok(Json(Recategorized { status: true, recategorized: recategorize_rows(&state.db, &user_id).await? }))
+    Ok(Json(Recategorized { status: true, recategorized: recategorize_rows(&state.db, &user_id, state.today(), state.utc_offset_minutes).await? }))
 }
 
 /// Everything behind login: mounted at `/api/ingest`.

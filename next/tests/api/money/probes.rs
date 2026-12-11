@@ -205,6 +205,37 @@ async fn settling_reaches_a_fixed_point_over_tap_sizes() {
     assert!(bad.is_empty(), "GETs kept writing or changing: {bad:?}");
 }
 
+/// S2-R48: an answer and a clear return the plan the next GET shows, and that GET writes nothing,
+/// whatever part of the period's move was tapped before.
+#[tokio::test]
+async fn an_answer_and_a_clear_return_the_plan_the_next_get_shows() {
+    for frac in [27, 55, 100] {
+        for parts in [
+            json!([{"kind": "invested", "amount_paise": 3_291_000}]),
+            json!([{"kind": "want_from_savings", "amount_paise": 1_291_000}, {"kind": "invested", "amount_paise": 2_000_000}]),
+        ] {
+            let t = app_at(None, NOW).await;
+            let s = person(&t).await;
+            let p = seed(&t, &s).await;
+            let s0 = summary(&t, &s).await;
+            let alloc = s0["budget"]["allocation_paise"].as_i64().unwrap();
+            let key = s0["period"]["start"].as_str().unwrap().to_string();
+            ok(&t, &s, "/api/moves/record", json!({"kind":"allocation","key":key,"amount_paise":alloc * frac / 100,"mode":"moved","from_account_id":format!("{p}hdfc"),"to_account_id":format!("{p}kotak")})).await;
+            summary(&t, &s).await;
+            let answered = ok(&t, &s, "/api/money/questions/answer", json!({"txn_id": format!("{p}gold"), "parts": parts})).await;
+            let c = writes(&t, &s).await;
+            let next = summary(&t, &s).await;
+            assert_eq!(writes(&t, &s).await, c, "{frac}%: the GET after the answer wrote");
+            assert_eq!(answered, next, "{frac}%: the answer's plan is not the next GET's");
+            let cleared = ok(&t, &s, "/api/money/questions/clear", json!({"txn_id": format!("{p}gold")})).await;
+            let c = writes(&t, &s).await;
+            let next = summary(&t, &s).await;
+            assert_eq!(writes(&t, &s).await, c, "{frac}%: the GET after the clear wrote");
+            assert_eq!(cleared, next, "{frac}%: the clear's plan is not the next GET's");
+        }
+    }
+}
+
 /// One random money state for [`settle_is_a_fixed_point`]: how the withdrawal is answered (none,
 /// invested, part from free savings, part from Want B), the share of the period's move tapped, the
 /// share of that tap the bank shows, and a contribution to Want B. `early`: the tap was on 5 Dec,

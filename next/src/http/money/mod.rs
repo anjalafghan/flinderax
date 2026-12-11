@@ -17,7 +17,7 @@ use axum::{
 use sqlx::{Sqlite, Transaction};
 
 use crate::{
-    db::money::{settled, Mode},
+    db::money::{settled, Mode, Settled},
     http::{
         auth::protected,
         error::{internal, AppError},
@@ -28,9 +28,15 @@ use crate::{
 
 /// A write's transaction (`BEGIN IMMEDIATE`) and the plan as it stood before the write, settled.
 pub(crate) async fn begin_write(state: &AppState, user_id: &str) -> Result<(Transaction<'static, Sqlite>, Plan), AppError> {
+    let (tx, s) = begin_write_settled(state, user_id).await?;
+    Ok((tx, s.plan))
+}
+
+/// [`begin_write`], with the settled input beside the plan.
+pub(crate) async fn begin_write_settled(state: &AppState, user_id: &str) -> Result<(Transaction<'static, Sqlite>, Settled), AppError> {
     let mut tx = state.db.begin_with("BEGIN IMMEDIATE").await?;
     let s = settled(&mut tx, user_id, state.today(), state.now(), state.utc_offset_minutes, Mode::Write).await?.ok_or_else(|| internal("settling refused to write"))?;
-    Ok((tx, s.plan))
+    Ok((tx, s))
 }
 
 /// Ends a write: settles again in its transaction (goal sync, postings, and the S2-R22 ratchet, so a
