@@ -1,0 +1,55 @@
+// Money words for the Money place, written as the engine writes them (`format_inr`, `short_date`).
+import type { How } from "@/services/generated";
+
+/** 787900 -> "₹7,879"; 150 -> "₹1.50"; -5000 -> "-₹50". Indian grouping, paise only when there are some. */
+export function inr(paise: number): string {
+  const sign = paise < 0 ? "-" : "";
+  const abs = Math.abs(paise);
+  const digits = String(Math.floor(abs / 100));
+  const grouped =
+    digits.length <= 3
+      ? digits
+      : `${digits.slice(0, -3).replace(/\B(?=(\d{2})+$)/g, ",")},${digits.slice(-3)}`;
+  const rest = abs % 100;
+  return rest === 0 ? `${sign}₹${grouped}` : `${sign}₹${grouped}.${String(rest).padStart(2, "0")}`;
+}
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const LONG_MONTHS = [
+  "January", "February", "March", "April", "May", "June",
+  "July", "August", "September", "October", "November", "December",
+];
+
+/** "2026-12-09" -> "9 Dec". */
+export function shortDate(ymd: string): string {
+  const [, m, d] = ymd.split("-").map(Number);
+  return `${d} ${MONTHS[(m ?? 1) - 1]}`;
+}
+
+/** "2027-01-01" -> "January", or "January 2028" when it is not this year or next. */
+export function monthName(ymd: string, today: string): string {
+  const [y, m] = ymd.split("-").map(Number);
+  const thisYear = Number(today.slice(0, 4));
+  const name = LONG_MONTHS[(m ?? 1) - 1]!;
+  return y === thisYear || y === thisYear + 1 ? name : `${name} ${y}`;
+}
+
+/** An instant (RFC 3339) as a plain local time: "10 Dec, 10:00". Relative wording is Stage 5. */
+export function instant(rfc3339: string): string {
+  const d = new Date(rfc3339);
+  const day = `${d.getDate()} ${MONTHS[d.getMonth()]}`;
+  const time = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  return `${day}, ${time}`;
+}
+
+/** The sum that made a figure, from its terms only: "₹28,460 Wants − ₹16,000 Dates = ₹12,460 Personal". */
+export function howText(how: How): string {
+  const terms = how.terms
+    .map((t, i) => {
+      if (i === 0) return `${inr(t.paise)} ${t.label}`;
+      const sign = t.paise < 0 ? "−" : "+";
+      return `${sign} ${inr(Math.abs(t.paise))} ${t.label}`;
+    })
+    .join(" ");
+  return `${terms} = ${inr(how.result_paise)} ${how.result_label}`;
+}

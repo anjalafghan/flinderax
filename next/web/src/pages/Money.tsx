@@ -1,5 +1,41 @@
-import { Placeholder } from "./Placeholder";
+import { useEffect } from "react";
+import { useLocation } from "react-router-dom";
 
+import { Panel, SectionHead } from "@/components/ui/panel";
+import { Bills } from "@/money/Bills";
+import { EarmarkBar } from "@/money/EarmarkBar";
+import { Goals } from "@/money/Goals";
+import { Headline } from "@/money/Headline";
+import { Questions } from "@/money/Questions";
+import { unseenByAccount, useMoves, usePlan } from "@/money/api";
+
+/** The Money place: safe to spend, the questions, each account's earmarks, goals, then bills. */
 export default function MoneyPage() {
-  return <Placeholder place="Money" />;
+  const plan = usePlan();
+  const moves = useMoves();
+  const { hash } = useLocation();
+  const ready = plan.data !== undefined;
+  // Today's red line links to an account here: bring it into view once it is drawn.
+  useEffect(() => {
+    if (ready && hash) document.getElementById(hash.slice(1))?.scrollIntoView?.({ block: "start" });
+  }, [ready, hash]);
+  return (
+    <main id="main" tabIndex={-1} className="mx-auto flex w-full max-w-[1200px] flex-col gap-6 px-4 py-6 md:px-8 md:py-8">
+      {plan.error && <Panel role="alert">{plan.error.message}</Panel>}
+      {plan.data && (
+        <>
+          <Headline plan={plan.data} />
+          <Questions />
+          <section aria-labelledby="accounts-h" className="flex flex-col gap-3">
+            <SectionHead id="accounts-h" title="Accounts" note="what each rupee is for" />
+            {plan.data.accounts.map((a) => (
+              <EarmarkBar key={a.account_id} account={a} unseenPaise={unseenByAccount(moves.data)[a.account_id] ?? 0} />
+            ))}
+          </section>
+          <Goals goals={plan.data.budget.goals} today={plan.data.today} />
+          <Bills upcoming={plan.data.upcoming} />
+        </>
+      )}
+    </main>
+  );
 }
