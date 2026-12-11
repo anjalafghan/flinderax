@@ -82,6 +82,9 @@ pub(crate) const USER_TABLES: &[(&str, &str)] = &[
     ("goal_skips", "SELECT s.* FROM goal_skips s JOIN goals g ON g.goal_id = s.goal_id WHERE g.user_id = ?"),
     ("bill_set_asides", "SELECT * FROM bill_set_asides WHERE user_id = ?"),
     ("moves", "SELECT * FROM moves WHERE user_id = ?"),
+    // What was taken back out of each envelope (Stage 3); it points at a goal's money and at the
+    // move that brought it back, so it comes after both.
+    ("take_backs", "SELECT * FROM take_backs WHERE user_id = ?"),
     ("auto_postings", "SELECT * FROM auto_postings WHERE user_id = ?"),
     ("card_snapshots", "SELECT s.* FROM card_snapshots s JOIN cards c ON c.card_id = s.card_id WHERE c.user_id = ?"),
     ("card_emis", "SELECT e.* FROM card_emis e JOIN cards c ON c.card_id = e.card_id WHERE c.user_id = ?"),

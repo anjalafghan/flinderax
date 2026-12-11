@@ -262,6 +262,7 @@ async fn copy_tables(conn: &mut SqliteConnection, old: &mut SqliteConnection, ol
     drop_phantom_credits(conn, report).await?;
     refile_cred_credits(conn, report).await?;
     relink_taps(conn, today, report).await?;
+    count_envelopes(conn, report).await?;
     for (t, why) in NEW_EMPTY {
         report.notes.push(format!("{t} starts empty ({why})"));
     }
@@ -416,6 +417,14 @@ async fn relink_taps(conn: &mut SqliteConnection, today: time::Date, report: &mu
     let now = last.as_deref().and_then(|l| time::OffsetDateTime::parse(l, &time::format_description::well_known::Rfc3339).ok()).unwrap_or(time::OffsetDateTime::UNIX_EPOCH);
     let n = crate::db::money::tap_links::relink_imported(conn, today, IMPORT_OFFSET_MINUTES, now).await.map_err(|e| anyhow::anyhow!("relinking the taps: {}", e.1))?;
     report.repairs.push(("taps_relinked".to_string(), n));
+    Ok(())
+}
+
+/// Stage 3: every want goal is an envelope. It arrives unchanged (its monthly amount unset, so it
+/// follows its date as before); only the count is reported.
+async fn count_envelopes(conn: &mut SqliteConnection, report: &mut ImportReport) -> anyhow::Result<()> {
+    let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM goals WHERE bucket = 'wants'").fetch_one(&mut *conn).await?;
+    report.repairs.push(("want_goals_as_envelopes".to_string(), n as u64));
     Ok(())
 }
 

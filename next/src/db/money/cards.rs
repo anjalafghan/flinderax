@@ -14,6 +14,7 @@ use crate::rules::{
         calendar::{due_date_for, last_statement_date, month_index, next_statement_date, parse_year_month},
         card_spend::{spent_for_card, Snap},
         cards::{after_statement, card_amounts, emi_effective, CardNumbers},
+        input::EmiIn,
     },
 };
 
@@ -47,8 +48,10 @@ pub fn local_day_of(ts: &str, offset_minutes: i64) -> Option<Date> {
     }
 }
 
-/// Each card's EMIs aged to `today`'s month: card id -> (this month's instalments, principal still owed).
-async fn emi_sums(conn: &mut SqliteConnection, user_id: &str, today: Date) -> sqlx::Result<HashMap<String, (i64, i64)>> {
+/// Every EMI of `user_id`'s cards, as stored, in the order they were added, each with the month its
+/// figures speak for: its `as_of_month`, else the month it was added, else (a month that can't be
+/// read) `today`'s. The one EMI query: the card bills ([`emi_sums`]) and the plan read it.
+pub async fn load_emis(conn: &mut SqliteConnection, user_id: &str, today: Date) -> sqlx::Result<Vec<EmiIn>> {
     let rows: Vec<(String, i64, i64, i64, String)> = sqlx::query_as(
         "SELECT e.card_id, e.monthly_paise, e.remaining_principal_paise, e.months_left, COALESCE(e.as_of_month, substr(e.created_at, 1, 7))
            FROM card_emis e JOIN cards c ON c.card_id = e.card_id
@@ -58,10 +61,19 @@ async fn emi_sums(conn: &mut SqliteConnection, user_id: &str, today: Date) -> sq
     .fetch_all(conn)
     .await?;
     let now = month_index(today);
+    Ok(rows
+        .into_iter()
+        .map(|(card_id, monthly, remaining, months_left, as_of)| EmiIn { card_id, monthly, remaining, months_left, as_of_month: parse_year_month(&as_of).unwrap_or(now) })
+        .collect())
+}
+
+/// Each card's EMIs aged to `today`'s month: card id -> (this month's instalments, principal still owed).
+async fn emi_sums(conn: &mut SqliteConnection, user_id: &str, today: Date) -> sqlx::Result<HashMap<String, (i64, i64)>> {
+    let now = month_index(today);
     let mut out: HashMap<String, (i64, i64)> = HashMap::new();
-    for (card_id, monthly, remaining, left, as_of) in rows {
-        let (monthly, remaining, _) = emi_effective(monthly, remaining, left, parse_year_month(&as_of).unwrap_or(now), now);
-        let sum = out.entry(card_id).or_default();
+    for e in load_emis(conn, user_id, today).await? {
+        let (monthly, remaining, _) = emi_effective(e.monthly, e.remaining, e.months_left, e.as_of_month, now);
+        let sum = out.entry(e.card_id).or_default();
         sum.0 = sum.0.saturating_add(monthly);
         sum.1 = sum.1.saturating_add(remaining);
     }
@@ -516,3 +528,7 @@ pub async fn clear_pending(conn: &mut SqliteConnection, user_id: &str, charge_id
     .await?;
     Ok(res.rows_affected() > 0)
 }
+
+#[cfg(test)]
+#[path = "cards_tests.rs"]
+mod tests;

@@ -336,20 +336,11 @@ mod tests {
             keep: false,
         });
         ni.goals.push(joy_next::rules::money::input::GoalIn {
-            id: "g1".into(),
-            name: "Backup".into(),
-            target: 10_000_000,
             saved: 2_000_000,
             saved_before: 2_000_000,
             by: Some(date!(2027 - 06 - 01)),
-            priority: 1,
-            bucket: joy_next::rules::money::input::GoalBucket::Needs,
             to_buy: false,
-            skipped: false,
-            bought: false,
-            keep: false,
-            account_id: None,
-            draws: Vec::new(),
+            ..joy_next::rules::money::input::GoalIn::new("g1", "Backup", 10_000_000, 1, joy_next::rules::money::input::GoalBucket::Needs)
         });
         let (o, n) = (old(&oi, &joy::planner::compute(&oi)), new(&ni, &joy_next::rules::money::plan(&ni)));
         assert!(o.contains_key("goal.g1.saved") && o.contains_key("goal.g1.this_month"));

@@ -60,3 +60,23 @@ fn the_local_day_modifier_is_signed() {
     assert_eq!(local_modifier(-300), "-300 minutes");
     assert_eq!(local_modifier(0), "+0 minutes");
 }
+
+/// S3-R12 M1: only a cover row that is a move shows its tap. A stale `already_covered` row with a
+/// `tap_id` (never written by this app, but not refused by the schema) shows nothing of it.
+#[tokio::test]
+async fn a_stale_already_covered_row_is_not_seen() {
+    let db = db().await;
+    let mut c = db.acquire().await.unwrap();
+    for q in [
+        "INSERT INTO moves (move_id, user_id, kind, move_key, amount_paise, mode, from_account_id, to_account_id, created_at, source) VALUES
+            ('tap', 'u', 'allocation', '2026-12-01', 2000000, 'moved', 'hdfc', 'kotak', '2026-12-10T05:00:00Z', 'tap')",
+        "INSERT INTO moves (move_id, user_id, kind, move_key, amount_paise, mode, created_at, source, to_txn_id, from_txn_id, tap_id, covered_paise) VALUES
+            ('stale', 'u', 'allocation', '2026-12-01', 0, 'already_covered', '2026-12-10T06:00:00Z', 'bank', 'c', 'd', 'tap', 2000000)",
+    ] {
+        sqlx::query(q).execute(&mut *c).await.unwrap();
+    }
+    assert_eq!(seen_of(&mut c, "tap").await.unwrap_or_else(|e| panic!("{}", e.1)), (0, 0));
+    // The same row as a real cover row shows it in full.
+    sqlx::query("UPDATE moves SET mode = 'moved' WHERE move_id = 'stale'").execute(&mut *c).await.unwrap();
+    assert_eq!(seen_of(&mut c, "tap").await.unwrap_or_else(|e| panic!("{}", e.1)), (2_000_000, 2_000_000));
+}

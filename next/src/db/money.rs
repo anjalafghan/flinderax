@@ -18,6 +18,7 @@ pub mod transfer_cover;
 pub mod tap_links;
 pub mod transfer_tags;
 pub mod transfers;
+pub mod wants;
 
 use std::collections::HashSet;
 
@@ -162,6 +163,8 @@ pub async fn load_input(conn: &mut SqliteConnection, user_id: &str, today: Date,
         stored.iter().filter_map(|a| questions.iter().find(|q| q.txn_id == a.answer.txn_id).map(|q| (q.txn_id.clone(), q.account_id.clone()))).collect();
     let dated = dated::load(conn, user_id, &answered, crate::rules::money::replay::window_start(today), offset_minutes).await?;
     let tapped = dated::tapped(conn, user_id, offset_minutes).await?;
+    let take_backs = wants::load_take_backs(conn, user_id, period.start, offset_minutes).await?;
+    let emis = cards::load_emis(conn, user_id, today).await?;
     Ok(PlanInput {
         today,
         accounts,
@@ -184,6 +187,8 @@ pub async fn load_input(conn: &mut SqliteConnection, user_id: &str, today: Date,
         archived_goals: goals::load_goals_where(conn, user_id, period.start, true).await?,
         dated,
         tapped,
+        take_backs,
+        emis,
     })
 }
 

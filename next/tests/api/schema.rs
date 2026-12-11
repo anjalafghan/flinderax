@@ -220,6 +220,8 @@ const MONEY_TABLES: &[&str] = &[
     // went before the questions' window.
     "reserve_answers",
     "reserve_before_answers",
+    // Stage 3 (migration 20270101000012): what was taken back out of an envelope.
+    "take_backs",
 ];
 
 #[tokio::test]
@@ -271,4 +273,208 @@ async fn no_trigger_writes_balance_figures() {
     assert!(triggers.is_empty(), "{triggers:?}");
     let sql: String = sqlx::query_scalar("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'balance_figures'").fetch_one(&db).await.unwrap();
     assert!(sql.contains("at GLOB"), "{sql}");
+}
+
+/// A user, a want goal and a contribution to it, for the take-back rows below.
+async fn with_a_want(db: &SqlitePool) {
+    for q in [
+        "INSERT INTO users (user_id, user_name, user_password, user_role) VALUES ('u', 'u', 'x', 'user')",
+        "INSERT INTO goals (goal_id, user_id, name, target_paise, bucket, created_at) VALUES ('g', 'u', 'Shoes', 400000, 'wants', '2026-12-01T10:00:00Z')",
+        "INSERT INTO goal_contributions (id, goal_id, amount_paise, on_day, created_at) VALUES (7, 'g', -100000, '2026-12-10', '2026-12-10T10:00:00Z')",
+    ] {
+        sqlx::query(q).execute(db).await.unwrap();
+    }
+}
+
+async fn insert_take_back(db: &SqlitePool, goal: Option<&str>, reason: &str, on_day: &str) -> Result<sqlx::sqlite::SqliteQueryResult, sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO take_backs (take_back_id, user_id, goal_id, reason, amount_paise, contribution_id, to_spending, on_day, created_at)
+         VALUES (?, 'u', ?, ?, 100000, NULL, 1, ?, '2026-12-10T10:00:00Z')",
+    )
+    .bind(nanoid::nanoid!(8))
+    .bind(goal)
+    .bind(reason)
+    .bind(on_day)
+    .execute(db)
+    .await
+}
+
+/// A treat is money for something that is no envelope; every other take back names its envelope.
+#[tokio::test]
+async fn take_back_reason_and_goal_agree() {
+    let db = db().await;
+    with_a_want(&db).await;
+    assert!(insert_take_back(&db, Some("g"), "treat", "2026-12-10").await.is_err(), "a treat names no envelope");
+    assert!(insert_take_back(&db, None, "pause", "2026-12-10").await.is_err(), "a pause names its envelope");
+    assert!(insert_take_back(&db, None, "treat", "2026-12-10").await.is_ok());
+    for reason in ["take_back", "pause", "bought"] {
+        assert!(insert_take_back(&db, Some("g"), reason, "2026-12-10").await.is_ok(), "{reason}");
+    }
+    assert!(insert_take_back(&db, Some("g"), "spent", "2026-12-10").await.is_err(), "unknown reason");
+    // M17: the day is a plain `YYYY-MM-DD`.
+    for bad in ["2026-12-10T10:00:00Z", "10 Dec 2026", "2026-12-1"] {
+        assert!(insert_take_back(&db, Some("g"), "take_back", bad).await.is_err(), "{bad}");
+    }
+    let bad_amount = sqlx::query(
+        "INSERT INTO take_backs (take_back_id, user_id, goal_id, reason, amount_paise, to_spending, on_day, created_at)
+         VALUES ('z', 'u', 'g', 'take_back', 0, 1, '2026-12-10', '2026-12-10T10:00:00Z')",
+    )
+    .execute(&db)
+    .await;
+    assert!(bad_amount.is_err(), "a take back takes something");
+}
+
+/// The contribution a take back wrote may go (it is then unlinked); the move that brought it back
+/// may be undone (it is then not moved); the envelope going takes its take backs with it.
+#[tokio::test]
+async fn take_backs_follow_their_contribution_move_and_goal() {
+    let db = db().await;
+    with_a_want(&db).await;
+    for q in [
+        "INSERT INTO moves (move_id, user_id, kind, move_key, amount_paise, mode, created_at) VALUES ('m', 'u', 'take_back', 'tb', 100000, 'moved', '2026-12-10T11:00:00Z')",
+        "INSERT INTO take_backs (take_back_id, user_id, goal_id, reason, amount_paise, contribution_id, to_spending, on_day, move_id, created_at)
+         VALUES ('tb', 'u', 'g', 'take_back', 100000, 7, 1, '2026-12-10', 'm', '2026-12-10T10:00:00Z')",
+        "DELETE FROM goal_contributions WHERE id = 7",
+        "DELETE FROM moves WHERE move_id = 'm'",
+    ] {
+        sqlx::query(q).execute(&db).await.unwrap();
+    }
+    let row: (Option<i64>, Option<String>) = sqlx::query_as("SELECT contribution_id, move_id FROM take_backs WHERE take_back_id = 'tb'").fetch_one(&db).await.unwrap();
+    assert_eq!(row, (None, None));
+    sqlx::query("DELETE FROM goals WHERE goal_id = 'g'").execute(&db).await.unwrap();
+    let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM take_backs").fetch_one(&db).await.unwrap();
+    assert_eq!(n, 0);
+}
+
+/// Every `CHECK (...)` clause of a `CREATE TABLE` statement, in order.
+fn checks(sql: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut rest = sql;
+    while let Some(i) = rest.find("CHECK (") {
+        let body = &rest[i + "CHECK ".len()..];
+        let mut depth = 0;
+        let end = body
+            .char_indices()
+            .find(|&(_, c)| {
+                depth += match c {
+                    '(' => 1,
+                    ')' => -1,
+                    _ => 0,
+                };
+                depth == 0
+            })
+            .map(|(j, _)| j)
+            .unwrap();
+        out.push(body[..=end].to_string());
+        rest = &body[end..];
+    }
+    out
+}
+
+/// What `moves` is, apart from its rows: columns, keys, indexes, checks and triggers.
+async fn moves_shape(db: &SqlitePool) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for q in [
+        "SELECT cid || '|' || name || '|' || type || '|' || \"notnull\" || '|' || COALESCE(dflt_value, 'NULL') || '|' || pk FROM pragma_table_info('moves') ORDER BY cid",
+        "SELECT \"table\" || '|' || \"from\" || '|' || \"to\" || '|' || on_update || '|' || on_delete FROM pragma_foreign_key_list('moves') ORDER BY id, seq",
+        "SELECT type || '|' || name || '|' || COALESCE(sql, '') FROM sqlite_master WHERE tbl_name = 'moves' AND type IN ('index', 'trigger') ORDER BY name",
+    ] {
+        out.extend(sqlx::query_scalar::<_, String>(q).fetch_all(db).await.unwrap());
+    }
+    out
+}
+
+/// F-C4: migration 12 rebuilds `moves` to let a take back's "I moved it" be a move of its own. On
+/// a seeded database the rows (rowids too), columns, keys, indexes, triggers and checks stay as
+/// they were; only the kind check widens. A take-back move then goes in, and a tap still takes
+/// its cover rows with it.
+#[tokio::test]
+async fn moves_rebuild_keeps_everything_but_the_kind_check() {
+    use std::borrow::Cow;
+    const TWELVE: i64 = 20270101000012;
+    let pool = sqlx::sqlite::SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect_with(sqlx::sqlite::SqliteConnectOptions::new().in_memory(true).foreign_keys(true))
+        .await
+        .unwrap();
+    let all = sqlx::migrate!();
+    let mut before = sqlx::migrate!();
+    before.migrations = Cow::Owned(all.migrations.iter().filter(|m| m.version < TWELVE).cloned().collect());
+    before.run(&pool).await.unwrap();
+    for q in [
+        "INSERT INTO users (user_id, user_name, user_password, user_role) VALUES ('u', 'u', 'x', 'user')",
+        "INSERT INTO accounts (account_id, user_id, name, kind, role) VALUES ('hdfc', 'u', 'HDFC', 'bank', 'spending'), ('kotak', 'u', 'Kotak', 'bank', 'reserve')",
+        "INSERT INTO transactions (txn_id, user_id, occurred_on, direction, amount_paise, category, account_id, source, dedupe_key) VALUES
+            ('d', 'u', '2026-12-10', 'debit', 600000, 'transfer', 'hdfc', 'sms', 'k1'), ('c', 'u', '2026-12-10', 'credit', 600000, 'transfer', 'kotak', 'sms', 'k2')",
+        // A cover row before its tap (rowid order), so the copy must not check keys row by row.
+        "INSERT INTO moves (move_id, user_id, kind, move_key, amount_paise, mode, from_account_id, to_account_id, created_at, idempotency_key, source, to_txn_id, from_txn_id, tap_id, covered_paise) VALUES
+            ('zz-tap', 'u', 'allocation', '2026-12-01', 1000000, 'moved', 'hdfc', 'kotak', '2026-12-10T05:00:00Z', 'idem-1', 'tap', NULL, NULL, NULL, NULL)",
+        "INSERT INTO moves (move_id, user_id, kind, move_key, amount_paise, mode, created_at, source, to_txn_id, from_txn_id, tap_id, covered_paise) VALUES
+            ('aa-cover', 'u', 'allocation', '2026-12-01', 0, 'moved', '2026-12-10T06:00:00Z', 'bank', 'c', 'd', 'zz-tap', 600000)",
+        "INSERT INTO moves (move_id, user_id, kind, move_key, amount_paise, mode, created_at, source) VALUES
+            ('bill', 'u', 'card_bill', 'visa:2026-12-14', 400000, 'already_covered', '2026-12-09T05:00:00Z', 'tap')",
+        "DELETE FROM moves WHERE move_id = 'bill'",
+        "INSERT INTO moves (move_id, user_id, kind, move_key, amount_paise, mode, created_at, source) VALUES
+            ('skip', 'u', 'allocation', '2026-11-01', 0, 'skipped', '2026-11-09T05:00:00Z', 'tap')",
+    ] {
+        sqlx::query(q).execute(&pool).await.unwrap();
+    }
+    let rows = |pool: SqlitePool| async move {
+        let r: Vec<String> = sqlx::query_scalar(
+            "SELECT rowid || '|' || quote(move_id) || '|' || quote(user_id) || '|' || quote(kind) || '|' || quote(move_key) || '|' || quote(amount_paise) || '|' || quote(mode)
+                    || '|' || quote(from_account_id) || '|' || quote(to_account_id) || '|' || quote(created_at) || '|' || quote(idempotency_key) || '|' || quote(source)
+                    || '|' || quote(to_txn_id) || '|' || quote(from_txn_id) || '|' || quote(tap_id) || '|' || quote(covered_paise)
+               FROM moves ORDER BY rowid",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        r
+    };
+    let table_sql = |pool: SqlitePool| async move {
+        let s: String = sqlx::query_scalar("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'moves'").fetch_one(&pool).await.unwrap();
+        s
+    };
+    let (rows_before, shape_before, sql_before) = (rows(pool.clone()).await, moves_shape(&pool).await, table_sql(pool.clone()).await);
+    assert_eq!(rows_before.len(), 3);
+
+    all.run(&pool).await.unwrap();
+
+    assert_eq!(rows(pool.clone()).await, rows_before, "every row, rowid and value");
+    assert_eq!(moves_shape(&pool).await, shape_before, "columns, keys, indexes and triggers");
+    let sql_after = table_sql(pool.clone()).await;
+    let widened: Vec<String> = checks(&sql_before)
+        .into_iter()
+        .map(|c| if c == "(kind IN ('card_bill', 'allocation'))" { "(kind IN ('card_bill', 'allocation', 'take_back'))".to_string() } else { c })
+        .collect();
+    assert_eq!(checks(&sql_after), widened, "{sql_after}");
+    assert!(!sql_after.contains("moves_new"), "the tap key names moves itself: {sql_after}");
+    let broken: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM pragma_foreign_key_check").fetch_one(&pool).await.unwrap();
+    assert_eq!(broken, 0);
+
+    // A take back's "I moved it" is a move of its own kind; an unknown kind still is not.
+    let insert = |kind: &'static str| {
+        let pool = pool.clone();
+        async move {
+            sqlx::query(
+                "INSERT INTO moves (move_id, user_id, kind, move_key, amount_paise, mode, from_account_id, to_account_id, created_at, source)
+                 VALUES (?, 'u', ?, 'tb-1', 200000, 'moved', 'kotak', 'hdfc', '2026-12-11T05:00:00Z', 'tap')",
+            )
+            .bind(format!("m-{kind}"))
+            .bind(kind)
+            .execute(&pool)
+            .await
+        }
+    };
+    assert!(insert("take_back").await.is_ok());
+    assert!(insert("refund").await.is_err());
+    // The idempotency key is still unique per person.
+    let dup = sqlx::query("INSERT INTO moves (move_id, user_id, kind, move_key, amount_paise, mode, created_at, idempotency_key) VALUES ('dup', 'u', 'allocation', 'x', 1, 'moved', '2026-12-11T05:00:00Z', 'idem-1')")
+        .execute(&pool)
+        .await;
+    assert!(dup.is_err(), "moves_idempotency still holds");
+    // Undoing a tap still takes its cover rows with it.
+    sqlx::query("DELETE FROM moves WHERE move_id = 'zz-tap'").execute(&pool).await.unwrap();
+    let covers: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM moves WHERE tap_id IS NOT NULL").fetch_one(&pool).await.unwrap();
+    assert_eq!(covers, 0);
 }

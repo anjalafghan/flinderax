@@ -35,9 +35,12 @@ pub(super) async fn drop_bank_moves(conn: &mut SqliteConnection, ctx: Option<&mu
 // ---------- a tap gives way to the rows that show its money ----------
 
 /// SQL: what the cover rows of the tap `tap` (an SQL expression for its id) claim of the bank rows on
-/// `side` (`to_txn_id` | `from_txn_id`): each its share of the row (S3-R4), else the whole row.
+/// `side` (`to_txn_id` | `from_txn_id`): each its share of the row (S3-R4), else the whole row. Only
+/// a cover row that is a move counts (S3-R12): a stale `already_covered` row shows nothing.
 fn covered_sql(tap: &str, side: &str) -> String {
-    format!("COALESCE((SELECT SUM(COALESCE(c.covered_paise, x.amount_paise)) FROM moves c JOIN transactions x ON x.txn_id = c.{side} WHERE c.tap_id = {tap}), 0)")
+    format!(
+        "COALESCE((SELECT SUM(COALESCE(c.covered_paise, x.amount_paise)) FROM moves c JOIN transactions x ON x.txn_id = c.{side} WHERE c.tap_id = {tap} AND c.mode = 'moved'), 0)"
+    )
 }
 
 /// SQL: what the bank rows on `side` show of the tap `tap`: its cover rows' shares, and the row
@@ -45,7 +48,7 @@ fn covered_sql(tap: &str, side: &str) -> String {
 pub(crate) fn seen_sql(tap: &str, side: &str) -> String {
     format!(
         "({} + COALESCE((SELECT x.amount_paise FROM moves o JOIN transactions x ON x.txn_id = o.{side} WHERE o.move_id = {tap}
-             AND NOT EXISTS (SELECT 1 FROM moves c WHERE c.tap_id = {tap} AND c.{side} = o.{side})), 0))",
+             AND NOT EXISTS (SELECT 1 FROM moves c WHERE c.tap_id = {tap} AND c.mode = 'moved' AND c.{side} = o.{side})), 0))",
         covered_sql(tap, side)
     )
 }

@@ -36,20 +36,13 @@ prop_compose! {
     fn goal_in(i: usize)(target in amount(), saved in amount(), place in 0usize..8, keep in any::<bool>(), want in any::<bool>(), priority in 1i64..5,
         draws in prop::collection::vec((amount(), 0i64..40, 0i64..1_000_000), 0..3)) -> GoalIn {
         GoalIn {
-            id: format!("g{i}"),
-            name: format!("Goal {i}"),
-            target,
             saved,
             saved_before: saved,
-            by: None,
-            priority,
-            bucket: if want { GoalBucket::Wants } else { GoalBucket::Needs },
             to_buy: false,
-            skipped: false,
-            bought: false,
             keep,
             account_id: (place < 5).then(|| format!("a{place}")),
             draws: draws.into_iter().map(|(amount, back, refill)| GoalDraw { amount, on: date!(2026 - 10 - 05) - Duration::days(back), refill_monthly: refill }).collect(),
+            ..GoalIn::new(&format!("g{i}"), &format!("Goal {i}"), target, priority, if want { GoalBucket::Wants } else { GoalBucket::Needs })
         }
     }
 }

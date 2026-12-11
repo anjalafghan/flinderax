@@ -221,6 +221,8 @@ export type GoalStatus = "done" | "on_track" | "behind" | "open" | "skipped" | "
 
 export type GoalBucket = "needs" | "wants";
 
+export type TakeBackReason = "take_back" | "pause" | "bought" | "treat";
+
 export type Spending = { 
 /**
  * False when card snapshots can't tell us, so `spent_paise` is unknown.

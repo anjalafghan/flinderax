@@ -48,6 +48,8 @@ fn input(today: Date, commitments: Vec<CommitmentIn>, cards: Vec<CardIn>) -> Pla
         archived_goals: Vec::new(),
         dated: Default::default(),
         tapped: Vec::new(),
+        take_backs: Vec::new(),
+        emis: Vec::new(),
     }
 }
 

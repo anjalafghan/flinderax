@@ -184,7 +184,7 @@ async fn ids_are_never_reused() {
         .fetch_all(&new)
         .await
         .unwrap();
-    assert_eq!(seq, [("balance_history".into(), 6), ("goal_contributions".into(), 3), ("joy_history".into(), 3), ("push_subscriptions".into(), 2)]);
+    assert_eq!(seq, [("balance_history".into(), 6), ("goal_contributions".into(), 5), ("joy_history".into(), 3), ("push_subscriptions".into(), 2)]);
     let id: i64 = sqlx::query_scalar("INSERT INTO joy_history (couple_id, activity_id, outcome) VALUES ('c1', 1, 'did_it') RETURNING id").fetch_one(&new).await.unwrap();
     assert_eq!(id, 4, "a deleted date's id (and any link to it) is never given to a new one");
     assert!(report.notes.iter().any(|n| n.contains("sqlite_sequence")), "{:?}", report.notes);
@@ -354,6 +354,7 @@ async fn cred_credits_are_refiled_on_import() {
             ("phantom_statement_credits_dropped".to_string(), 0),
             ("cred_credits_refiled".to_string(), 1),
             ("taps_relinked".to_string(), 1),
+            ("want_goals_as_envelopes".to_string(), 2),
         ]);
     assert!(report.notes.iter().any(|n| n.contains("locked")), "the locked one is reported: {:?}", report.notes);
     let printed = report.to_string();
@@ -605,4 +606,30 @@ async fn imported_taps_are_relinked_once_and_stay() {
     joy_next::db::money::tap_links::relink_days(&mut conn, "u1", [time::macros::date!(2026-12-05)].into_iter(), &[], today(), 330, time::macros::datetime!(2026-12-09 10:00:00 UTC)).await.map_err(|e| e.1).unwrap();
     drop(conn);
     assert_eq!(five_dec_moves(&db).await, after_import, "a write after the import changes nothing on 5 Dec");
+}
+
+/// Stage 3: every want goal arrives as an envelope, unchanged. Its target, date, priority, repeat,
+/// money and skips are the old ones; its monthly amount is unset ("follow the date", the Stage 2
+/// pace); the report only counts them.
+#[tokio::test]
+async fn want_goals_arrive_as_envelopes_unchanged() {
+    let (_dir, old, new, report) = imported().await;
+    let (old, new) = (open(&old).await, open(&new).await);
+    type Shape = (String, i64, Option<String>, i64, Option<i64>, i64);
+    const SHAPE: &str = "SELECT g.goal_id, g.target_paise, g.target_date, g.priority, g.repeat_months,
+            COALESCE((SELECT SUM(c.amount_paise) FROM goal_contributions c WHERE c.goal_id = g.goal_id), 0)
+       FROM goals g WHERE g.bucket = 'wants' ORDER BY g.goal_id";
+    let (was, now): (Vec<Shape>, Vec<Shape>) = (sqlx::query_as(SHAPE).fetch_all(&old).await.unwrap(), sqlx::query_as(SHAPE).fetch_all(&new).await.unwrap());
+    assert_eq!(was.len(), 2, "the fixture has two want goals");
+    assert!(was.iter().any(|g| g.4 == Some(4)), "one repeats every 4 months");
+    assert_eq!(now, was);
+    const SKIPS: &str = "SELECT k.goal_id, k.period_key FROM goal_skips k JOIN goals g ON g.goal_id = k.goal_id WHERE g.bucket = 'wants' ORDER BY 1, 2";
+    let was: Vec<(String, String)> = sqlx::query_as(SKIPS).fetch_all(&old).await.unwrap();
+    let now: Vec<(String, String)> = sqlx::query_as(SKIPS).fetch_all(&new).await.unwrap();
+    assert_eq!(was.len(), 2, "both envelopes have a skip");
+    assert_eq!(now, was);
+    let set: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM goals WHERE monthly_paise IS NOT NULL").fetch_one(&new).await.unwrap();
+    assert_eq!(set, 0, "every envelope follows its date");
+    assert!(report.repairs.contains(&("want_goals_as_envelopes".to_string(), 2)), "{:?}", report.repairs);
+    assert_eq!(count(&new, "take_backs").await, 0);
 }

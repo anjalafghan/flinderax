@@ -1110,14 +1110,17 @@ INSERT INTO commitments (commitment_id, user_id, label, amount_paise, day_of_mon
   ('com5', 'u1', 'Insurance', 2400000, 15, 'a_kotak', 'insurance', 0, NULL, NULL, '2026-11-12 08:04:00', 'needs', 'yearly', 3, NULL, '80D', 1, NULL, NULL, 0);
 INSERT INTO goals (goal_id, user_id, name, kind, target_paise, target_date, priority, account_id, archived, created_at, from_spending, bucket, repeat_months, hold) VALUES
   ('g1', 'u1', 'Emergency fund', 'emergency', 30000000, NULL, 1, 'a_kotak', 0, '2026-11-13 09:00:00', 0, 'needs', NULL, 'move'),
-  ('g2', 'u1', 'Want B', 'custom', 1200000, '2027-06-30', 2, 'a_hdfc', 0, '2026-11-13 09:05:00', 1, 'wants', 12, 'keep');
--- id 3 is deleted, so the next contribution is 4.
+  ('g2', 'u1', 'Want B', 'custom', 1200000, '2027-06-30', 2, 'a_hdfc', 0, '2026-11-13 09:05:00', 1, 'wants', 12, 'keep'),
+  ('g3', 'u1', 'Want C', 'custom', 400000, '2027-02-01', 3, NULL, 0, '2026-11-13 09:10:00', 1, 'wants', 4, 'move');
+-- id 3 is deleted, so the next contribution is 6.
 INSERT INTO goal_contributions (id, goal_id, amount_paise, on_day, note, created_at, period_key) VALUES
   (1, 'g1', 1000000, '2026-11-10', '', '2026-11-14 10:00:00', '2026-11-10'),
   (2, 'g2', -100000, '2026-12-01', 'Bought', '2026-12-01 10:00:00', NULL),
-  (3, 'g1', 500, '2026-12-02', 'oops', '2026-12-02 10:00:00', NULL);
+  (3, 'g1', 500, '2026-12-02', 'oops', '2026-12-02 10:00:00', NULL),
+  (4, 'g3', 100000, '2026-11-01', 'Moved to the reserve', '2026-11-01 10:00:00', '2026-11-01'),
+  (5, 'g3', 50000, '2026-11-20', '', '2026-11-20 10:00:00', NULL);
 DELETE FROM goal_contributions WHERE id = 3;
-INSERT INTO goal_skips (goal_id, period_key, created_at) VALUES ('g1', '2026-12-01', '2026-12-02 11:00:00'), ('g2', '2026-11-01', '2026-11-02 11:00:00');
+INSERT INTO goal_skips (goal_id, period_key, created_at) VALUES ('g1', '2026-12-01', '2026-12-02 11:00:00'), ('g2', '2026-11-01', '2026-11-02 11:00:00'), ('g3', '2026-12-01', '2026-12-02 11:05:00');
 INSERT INTO bill_set_asides (set_aside_id, user_id, commitment_id, due_on, amount_paise, created_at) VALUES
   ('bsa1', 'u1', 'com5', '2027-03-15', 600000, '2026-12-01 12:00:00'),
   ('bsa2', 'u1', 'com5', '2027-03-15', 400000, '2026-12-05 12:00:00');

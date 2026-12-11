@@ -62,22 +62,7 @@ pub fn card(id: &str, name: &str, next_bill: i64) -> CardIn {
 
 /// A need goal in rupees.
 pub fn need(id: &str, target: i64, saved: i64, by: Option<Date>, priority: i64) -> GoalIn {
-    GoalIn {
-        id: id.into(),
-        name: id.into(),
-        target: target * 100,
-        saved: saved * 100,
-        saved_before: saved * 100,
-        by,
-        priority,
-        bucket: GoalBucket::Needs,
-        to_buy: true,
-        skipped: false,
-        bought: false,
-        keep: false,
-        account_id: None,
-        draws: Vec::new(),
-    }
+    GoalIn { saved: saved * 100, saved_before: saved * 100, by, ..GoalIn::new(id, id, target * 100, priority, GoalBucket::Needs) }
 }
 
 /// A want goal in rupees.
@@ -129,6 +114,8 @@ pub fn fixture() -> PlanInput {
         archived_goals: Vec::new(),
         dated: Default::default(),
         tapped: Vec::new(),
+        take_backs: Vec::new(),
+        emis: Vec::new(),
     }
 }
 
@@ -207,5 +194,7 @@ pub fn gold() -> PlanInput {
         archived_goals: Vec::new(),
         dated: Default::default(),
         tapped: Vec::new(),
+        take_backs: Vec::new(),
+        emis: Vec::new(),
     }
 }

@@ -61,6 +61,8 @@ async fn seed_ledger(t: &TestApp, id: &str) {
         format!("INSERT INTO reserve_answers (answer_id, user_id, txn_id, kind, amount_paise, goal_id, position, created_at) VALUES ('ra-{id}', '{id}', 't-{id}', 'want', 25000, 'g-{id}', 0, '{AT}')"),
         format!("INSERT INTO reserve_before_answers (answer_id, user_id, account_id, batch_id, window_start, kind, amount_paise, position, created_at) VALUES ('rb-{id}', '{id}', 'acc-{id}', 'b-{id}', '2026-10-27', 'invested', 100, 0, '{AT}')"),
         format!("INSERT INTO balance_checks (check_id, account_id, txn_id, at, expected_paise, bank_paise, created_at) VALUES ('bc-{id}', 'acc-{id}', 't-{id}', '{AT}', 100, 200, '{AT}')"),
+        // Stage 3: money taken back out of an envelope, and the move that brought it back.
+        format!("INSERT INTO take_backs (take_back_id, user_id, goal_id, reason, amount_paise, contribution_id, to_spending, on_day, move_id, created_at) VALUES ('tb-{id}', '{id}', 'g-{id}', 'take_back', 100, NULL, 1, '2026-11-01', 'm-{id}', '{AT}')"),
     ] {
         t.exec(&sql).await;
     }
@@ -94,7 +96,7 @@ async fn export_has_every_kept_table_and_no_secrets() {
         "accounts", "balance_snapshots", "balance_history", "balance_figures", "balance_moves", "cards", "statement_imports", "statement_profiles", "transactions",
         "merchant_rules", "unrecognized_alerts", "audit_log", "income_sources", "commitments", "goals", "goal_contributions", "goal_skips",
         "bill_set_asides", "moves", "auto_postings", "card_snapshots", "card_emis", "pending_charges", "user_settings", "reminder_feeds",
-        "reserve_answers", "reserve_before_answers", "balance_checks",
+        "reserve_answers", "reserve_before_answers", "balance_checks", "take_backs",
     ] {
         assert!(!data[k].as_array().unwrap_or_else(|| panic!("missing {k}")).is_empty(), "{k} is empty");
     }
@@ -123,7 +125,7 @@ async fn export_has_every_kept_table_and_no_secrets() {
     // The feed link is a secret; the row (when it was made) is not.
     assert_eq!(data["reminder_feeds"][0]["created_at"], AT);
     assert!(data["reminder_feeds"][0].get("token").is_none());
-    for id in ["inc", "com", "g", "bsa", "m", "cs", "emi", "pc", "ra", "rb", "bc"] {
+    for id in ["inc", "com", "g", "bsa", "m", "cs", "emi", "pc", "ra", "rb", "bc", "tb"] {
         assert!(!r.text.contains(&format!("\"{id}-{}\"", b.user_id)), "{id}: the partner's money never comes along");
     }
     assert_eq!(data["user_settings"].as_array().unwrap().len(), 1);
@@ -225,4 +227,10 @@ async fn every_table_is_exported_or_deliberately_left_out() {
     for (d, _) in DENIED {
         assert!(tables.iter().any(|n| n == d), "{d} is denied but no longer exists");
     }
+    // Stage 3: take backs are a person's own (by `user_id`), and come after the envelopes' money and
+    // the moves they point at (parents before children).
+    let at = |needle: &str| source.find(needle).unwrap_or_else(|| panic!("export.rs reads {needle}"));
+    let take_backs = at("FROM take_backs WHERE user_id = ?");
+    assert!(take_backs > at("FROM goal_contributions "), "take_backs after goal_contributions");
+    assert!(take_backs > at("FROM moves WHERE user_id = ?"), "take_backs after moves");
 }

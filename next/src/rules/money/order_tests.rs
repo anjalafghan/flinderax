@@ -62,6 +62,8 @@ fn input() -> PlanInput {
         archived_goals: Vec::new(),
         dated: Default::default(),
         tapped: Vec::new(),
+        take_backs: Vec::new(),
+        emis: Vec::new(),
     }
 }
 

@@ -10,8 +10,8 @@ use crate::rules::{
 };
 
 /// id, name, kind, bucket, target, date, priority, account, saved, saved before this period, hold,
-/// skipped this period, bought this period.
-type GoalRow = (String, String, String, String, i64, Option<String>, i64, Option<String>, i64, i64, String, bool, bool);
+/// skipped this period, bought this period, monthly amount, repeat months.
+type GoalRow = (String, String, String, String, i64, Option<String>, i64, Option<String>, i64, i64, String, bool, bool, Option<i64>, Option<i64>);
 
 /// The note of the negative contribution `POST /api/goals/bought` writes: what the goal held, spent.
 pub const BOUGHT: &str = "Bought";
@@ -33,7 +33,8 @@ pub async fn load_goals_where(conn: &mut SqliteConnection, user_id: &str, period
                 g.hold,
                 EXISTS (SELECT 1 FROM goal_skips k WHERE k.goal_id = g.goal_id AND k.period_key = ?2),
                 g.repeat_months IS NOT NULL AND EXISTS (SELECT 1 FROM goal_contributions c WHERE c.goal_id = g.goal_id AND c.period_key IS NULL
-                          AND c.note = ?3 AND c.amount_paise < 0 AND c.on_day >= ?2)
+                          AND c.note = ?3 AND c.amount_paise < 0 AND c.on_day >= ?2),
+                g.monthly_paise, g.repeat_months
            FROM goals g WHERE g.user_id = ?1 AND g.archived = ?4 ORDER BY g.priority, g.name, g.goal_id",
     )
     .bind(user_id)
@@ -44,7 +45,7 @@ pub async fn load_goals_where(conn: &mut SqliteConnection, user_id: &str, period
     .await?;
     Ok(rows
         .into_iter()
-        .map(|(id, name, kind, bucket, target, date, priority, account_id, saved, before, hold, skipped, bought)| GoalIn {
+        .map(|(id, name, kind, bucket, target, date, priority, account_id, saved, before, hold, skipped, bought, monthly, repeat_months)| GoalIn {
             id,
             name,
             target,
@@ -59,6 +60,8 @@ pub async fn load_goals_where(conn: &mut SqliteConnection, user_id: &str, period
             keep: hold == "keep",
             account_id,
             draws: Vec::new(),
+            monthly,
+            repeat_months,
         })
         .collect())
 }

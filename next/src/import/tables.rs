@@ -221,6 +221,9 @@ pub const KEPT: &[TableMap] = &[
             c("bucket"),
             c("repeat_months"),
             c("hold"),
+            // Stage 3: every want goal arrives as an envelope that follows its date (the Stage 2
+            // pace); the old app had no monthly amount.
+            col("NULL", "monthly_paise", Conv::Copy, true, false),
         ],
     ),
     copy_all("goal_contributions", &[c("id"), c("goal_id"), c("amount_paise"), c("on_day"), c("note"), ts("created_at"), c("period_key")]),
@@ -421,6 +424,7 @@ pub const NEW_EMPTY: &[(&str, &str)] = &[
     ("reserve_answers", "the reserve's questions are new: the old app never asked what a withdrawal was"),
     ("reserve_before_answers", "the reserve's questions are new: nothing about money from before was ever answered"),
     ("balance_checks", "the bank texts' checks of the engine are new: the old app kept no expected balance to check against"),
+    ("take_backs", "taking money back out of an envelope is new: the old app's \"Bought\" stays a goal contribution"),
 ];
 
 /// Tables new in this app that the import fills from the kept ones once they are copied, each with

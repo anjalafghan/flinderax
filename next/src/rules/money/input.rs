@@ -2,7 +2,7 @@
 //! by tests. Money is integer paise. Ported from the old `planner/mod.rs` input types, with goal
 //! draws, bank rows and the reserve's questions added (Stage 2).
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use time::Date;
 
 use super::calendar::{month_index, Freq};
@@ -254,6 +254,87 @@ pub struct GoalIn {
     /// Money taken out of it by answered reserve withdrawals. Empty from the loader: `plan()`
     /// derives the draws from the stored answers.
     pub draws: Vec<GoalDraw>,
+    /// An envelope's set amount a month (`goals.monthly_paise`). `None`: it follows its date, the
+    /// Stage 2 pace (every want goal starts so).
+    pub monthly: Option<i64>,
+    /// Starts over this many months after "Bought" (`goals.repeat_months`).
+    pub repeat_months: Option<i64>,
+}
+
+impl GoalIn {
+    /// A goal with nothing saved, no date, kept nowhere special: set the rest with `..`.
+    pub fn new(id: &str, name: &str, target: i64, priority: i64, bucket: GoalBucket) -> Self {
+        GoalIn {
+            id: id.into(),
+            name: name.into(),
+            target,
+            saved: 0,
+            saved_before: 0,
+            by: None,
+            priority,
+            bucket,
+            to_buy: true,
+            skipped: false,
+            bought: false,
+            keep: false,
+            account_id: None,
+            draws: Vec::new(),
+            monthly: None,
+            repeat_months: None,
+        }
+    }
+}
+
+/// Why money came back out of an envelope (`take_backs.reason`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "snake_case")]
+pub enum TakeBackReason {
+    TakeBack,
+    Pause,
+    Bought,
+    /// From personal money for something that is no envelope: it names none.
+    Treat,
+}
+
+impl TakeBackReason {
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "take_back" => Some(Self::TakeBack),
+            "pause" => Some(Self::Pause),
+            "bought" => Some(Self::Bought),
+            "treat" => Some(Self::Treat),
+            _ => None,
+        }
+    }
+}
+
+/// One take back the plan needs: not moved yet and going back to spending, or moved this period.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TakeBackIn {
+    pub id: String,
+    /// `None` for a treat.
+    pub goal_id: Option<String>,
+    pub reason: TakeBackReason,
+    pub amount: i64,
+    /// The local day it was taken back.
+    pub on: Date,
+    /// Back to the spending account; otherwise left in savings.
+    pub to_spending: bool,
+    /// The local day its "I moved it" move was made; `None` while it waits (or once undone).
+    pub moved_on: Option<Date>,
+}
+
+/// One card EMI as stored, with the month its figures speak for (`as_of_month`, else the month it
+/// was added): the rules age it (`cards::emi_effective`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EmiIn {
+    pub card_id: String,
+    pub monthly: i64,
+    /// Principal still owed as of `as_of_month`.
+    pub remaining: i64,
+    pub months_left: i64,
+    /// Month index (`year * 12 + month0`).
+    pub as_of_month: i32,
 }
 
 /// One withdrawal's draw on a goal, with the goal's monthly amount when it was answered: the goal
@@ -402,6 +483,11 @@ pub struct PlanInput {
     pub dated: super::input_dated::DatedIn,
     /// Taps the bank has shown only part of: the rest stays earmarked where it left (S2-R47).
     pub tapped: Vec<super::input_dated::TappedIn>,
+    /// Money taken back out of envelopes: every one still to move back to spending, and every one
+    /// moved this pay period.
+    pub take_backs: Vec<TakeBackIn>,
+    /// Every card EMI, as stored.
+    pub emis: Vec<EmiIn>,
 }
 
 impl PlanInput {
