@@ -45,6 +45,11 @@ use super::transfer_cover::not_shown_in_full_sql;
 /// What is still open to move, loaded once per text or statement and used up as credits are split.
 pub struct Ctx {
     open: Open,
+    /// What was moved for this period beyond its top-up (extra savings, S3-R11): given back first,
+    /// so dropping it never makes the top-up look open again.
+    alloc_over: i64,
+    /// The import's working (S3-R11): a pair's own moves are dated when the pair was in, not now.
+    pub date_by_row: bool,
     period_start: Date,
     incomes: Vec<IncomeIn>,
     pub(super) spend_account: Option<String>,
@@ -65,6 +70,7 @@ impl Ctx {
         let input = load_input(conn, user_id, today, offset_minutes).await?;
         let p = plan(&input);
         let alloc_left = p.budget.allocation_paise.saturating_sub(input.allocation.moved).saturating_sub(input.allocation.skipped).max(0);
+        let alloc_over = input.allocation.moved.saturating_add(input.allocation.skipped).saturating_sub(p.budget.allocation_paise).max(0);
         let mut bills: Vec<(Option<Date>, OpenBill)> = Vec::new();
         for c in &input.cards {
             for (amount, covered, due) in [(c.due_now, c.due_covered, c.due_date), (c.next_bill_est, c.next_covered, c.next_due_date)] {
@@ -75,6 +81,8 @@ impl Ctx {
         bills.sort_by_key(|(due, _)| due.unwrap_or(Date::MAX));
         bills.dedup_by(|a, b| a.1.key == b.1.key);
         Ok(Ctx {
+            alloc_over,
+            date_by_row: false,
             open: Open { alloc_key: p.period.start.to_string(), alloc_left, bills: bills.into_iter().map(|(_, b)| b).collect() },
             period_start: p.period.start,
             spend_account: input.accounts.iter().find(|a| a.role == Role::Spending && !a.locked).map(|a| a.id.clone()),
@@ -87,7 +95,7 @@ impl Ctx {
     /// A context with what is open given (tests).
     #[cfg(test)]
     pub fn given(open: Open, period_start: Date, spend_account: Option<&str>, offset_minutes: i64) -> Self {
-        Ctx { open, period_start, incomes: Vec::new(), spend_account: spend_account.map(str::to_string), local: local_modifier(offset_minutes), offset_minutes }
+        Ctx { open, alloc_over: 0, date_by_row: false, period_start, incomes: Vec::new(), spend_account: spend_account.map(str::to_string), local: local_modifier(offset_minutes), offset_minutes }
     }
 
     /// A credit from before this pay period is savings for its own period (its card bills are
@@ -97,7 +105,11 @@ impl Ctx {
             let key = pay_period(on, &self.incomes).start.to_string();
             return vec![Piece { kind: "allocation", key, amount }];
         }
-        self.open.split(amount, purpose)
+        let left = self.open.alloc_left;
+        let pieces = self.open.split(amount, purpose);
+        let to_savings: i64 = pieces.iter().filter(|p| p.kind == "allocation" && p.key == self.open.alloc_key).map(|p| p.amount).sum();
+        self.alloc_over += (to_savings - (left - self.open.alloc_left)).max(0);
+        pieces
     }
 
     /// The SQLite modifier for the local day of a stored instant.
@@ -112,7 +124,9 @@ impl Ctx {
     /// Puts back what a move being replaced had taken, so the new split sees it as open again.
     pub(super) fn give_back(&mut self, kind: &str, key: &str, amount: i64) {
         if kind == "allocation" && key == self.open.alloc_key {
-            self.open.alloc_left = self.open.alloc_left.saturating_add(amount);
+            let extra = amount.min(self.alloc_over).max(0);
+            self.alloc_over -= extra;
+            self.open.alloc_left = self.open.alloc_left.saturating_add(amount - extra);
         } else if let Some(b) = self.open.bills.iter_mut().find(|b| b.key == key) {
             b.open = b.open.saturating_add(amount);
         }

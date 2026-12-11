@@ -1,6 +1,7 @@
 //! Money moved from the spending account into the reserve is for one of two things: the savings
 //! top-up, or the card spending the reserve will pay off. A credit seen in the reserve is split into
-//! ledger pieces: savings first (until this period's top-up is met), then the card bills, oldest first.
+//! ledger pieces: savings first (until this period's top-up is met), then the card bills, oldest first,
+//! then what is left is extra savings moved (S3-R11).
 //!
 //! Pure: what is still open goes in, the pieces come out. Ported from the old `planner/transfers.rs`.
 //! Which rows show which "I moved" taps is `tap_cover`.
@@ -51,8 +52,8 @@ pub struct Open {
 }
 
 impl Open {
-    /// Splits `amount`. `None` means "work it out": savings first, then the bills. `Card` puts it all
-    /// on the bills (anything past them on the newest one); `Savings` all on the top-up. With no card
+    /// Splits `amount`. `None` means "work it out": savings first, then the bills, then the rest is
+    /// extra savings (S3-R11). `Card` puts it all on the bills (anything past them on the newest one); `Savings` all on the top-up. With no card
     /// bill at all, card money has nowhere to go and becomes savings.
     pub fn split(&mut self, amount: i64, purpose: Option<Purpose>) -> Vec<Piece> {
         let mut pieces: Vec<Piece> = Vec::new();
@@ -83,9 +84,13 @@ impl Open {
             rest -= take;
             add("card_bill", &bill.key, take);
         }
-        if rest > 0 {
+        if rest > 0 && purpose == Some(Purpose::Card) {
             let last = self.bills.last().map(|b| b.key.clone()).unwrap_or_default();
             add("card_bill", &last, rest);
+        } else if rest > 0 {
+            // S3-R11: past the savings and the bills it is extra savings moved (spare money), never
+            // card money no bill asked for.
+            add("allocation", &self.alloc_key, rest);
         }
         pieces
     }
@@ -133,9 +138,20 @@ mod tests {
     }
 
     #[test]
-    fn more_than_is_open_goes_on_the_newest_bill() {
+    fn more_than_is_open_is_extra_savings() {
+        // S3-R11: worked out, what is past the savings and the bills is extra savings moved, never
+        // card money no bill asked for.
         let mut o = open(0, &[("c:2026-12-14", 100), ("c:2027-01-14", 200)]);
-        assert_eq!(o.split(1_000, None), vec![piece("card_bill", "c:2026-12-14", 100), piece("card_bill", "c:2027-01-14", 900)]);
+        assert_eq!(o.split(1_000, None), vec![piece("card_bill", "c:2026-12-14", 100), piece("card_bill", "c:2027-01-14", 200), piece("allocation", "2026-12-01", 700)]);
+        let mut o = open(0, &[("c:none", 0)]);
+        assert_eq!(o.split(2_700_000, None), vec![piece("allocation", "2026-12-01", 2_700_000)]);
+    }
+
+    #[test]
+    fn card_money_past_the_bills_goes_on_the_newest_bill() {
+        // The person said it was card money.
+        let mut o = open(0, &[("c:2026-12-14", 100), ("c:2027-01-14", 200)]);
+        assert_eq!(o.split(1_000, Some(Purpose::Card)), vec![piece("card_bill", "c:2026-12-14", 100), piece("card_bill", "c:2027-01-14", 900)]);
     }
 
     #[test]

@@ -100,16 +100,39 @@ fn a_pair_or_a_credit_first_is_the_same() {
 }
 
 #[test]
-fn credits_alone_count_only_once_they_reach_the_tap() {
-    // ₹6,000 into Kotak with no debit is not yet proof of a ₹10,000 tap.
-    assert_eq!(work(&[tap("a", 10_000)], &[credit("c6", 6_000, 0)]).seen, [(0, 0)]);
+fn a_credit_alone_shows_the_reserve_side_for_its_amount() {
+    // S3-R9: ₹6,000 into Kotak with no debit shows ₹6,000 of a ₹10,000 tap on Kotak's side, as a
+    // pair does; only HDFC's side stays unseen (S2-R20), so Kotak is the bank.
+    let o = work(&[tap("a", 10_000)], &[credit("c6", 6_000, 0)]);
+    assert_eq!((o.seen[0], o.reserve_in, o.spending_out), ((0, 600_000), 600_000, 600_000));
+    let o = work(&[tap("a", 10_000)], &[credit("c4", 4_000, 0)]);
+    assert_eq!((o.seen[0], o.reserve_in), ((0, 400_000), 400_000));
+    let o = work(&[tap("a", 10_000)], &[credit("c4", 4_000, 0), credit("c3", 3_000, 1)]);
+    assert_eq!((o.seen[0], o.reserve_in, o.spending_out), ((0, 700_000), 700_000, 700_000));
+    // A debit alone still counts only once the debits reach the tap.
     assert_eq!(work(&[tap("a", 10_000)], &[debit("d6", 6_000, 0)]).seen, [(0, 0)]);
-    // With the rest they are.
+    // With the rest the credits show it all.
     assert_eq!(work(&[tap("a", 10_000)], &[credit("c6", 6_000, 0), credit("c4", 4_000, 1)]).seen, [(0, 1_000_000)]);
+    // A credit bigger than the tap shows the tap; its excess waits for its debit (S3-R5).
+    let o = work(&[tap("a", 10_000)], &[credit("c12", 12_000, 0)]);
+    assert_eq!((o.seen[0], o.own), ((0, 1_000_000), 0));
     // A small credit beside a part and its rest is not taken: the pairs show the tap.
-    let o = work(&[tap("a", 10_000)], &[pair("p6", 6_000, 0), credit("x", 500, 1), pair("p4", 4_000, 2)]);
-    assert_eq!((o.seen[0], o.own), ((1_000_000, 1_000_000), 0));
     assert!(cover(&[tap("a", 10_000)], &[pair("p6", 6_000, 0), credit("x", 500, 1), pair("p4", 4_000, 2)]).iter().all(|s| s.row != "x"));
+}
+
+#[test]
+fn ties_break_by_the_order_given_never_by_id() {
+    // S3-R10: two taps recorded in the same second; the one stored first (its rowid, part of
+    // `order`) is worked first, whatever their ids.
+    for (first, second) in [("zz", "aa"), ("aa", "zz")] {
+        let mut a = tap(first, 10_000);
+        a.order = "2026-12-10T04:30:00Z#000000000001".into();
+        let mut b = tap(second, 5_000);
+        b.order = "2026-12-10T04:30:00Z#000000000002".into();
+        let shares = cover(&[a, b], &[pair("p12", 12_000, 0)]);
+        let of = |id: &str| shares.iter().find(|s| s.tap == id).map_or(0, |s| s.paise);
+        assert_eq!((of(first), of(second)), (1_000_000, 200_000));
+    }
 }
 
 #[test]
@@ -308,6 +331,24 @@ proptest! {
             let (from, to) = seen(t, &rows, &shares);
             let st = stands(t.amount, from, to);
             prop_assert!(st <= t.amount && st >= from.max(to).min(t.amount));
+        }
+    }
+
+    #[test]
+    fn kotak_is_the_bank_once_a_credit_is_there(taps in prop::collection::vec(arb_tap(), 0..5), rows in prop::collection::vec(arb_row(), 0..8)) {
+        // S3-R9: a tap the reserve has not shown in full leaves no credit alone near it with money
+        // free, so a credit always shows a tap's reserve side for its amount (as a pair does).
+        let (taps, rows) = named(taps, rows);
+        let shares = cover(&taps, &rows);
+        for t in &taps {
+            let (_, to) = seen(t, &rows, &shares);
+            if to >= t.amount {
+                continue;
+            }
+            for r in rows.iter().filter(|r| r.to.as_deref() == Some(t.to.as_str()) && r.from.is_none() && (r.day - t.day).whole_days().abs() <= MATCH_DAYS) {
+                let taken: i64 = shares.iter().filter(|s| s.row == r.id).map(|s| s.paise).sum();
+                prop_assert_eq!(r.amount - r.held - taken, 0, "tap {} seen {} of {} on the reserve side, credit {} has money free", t.id, to, t.amount, r.id);
+            }
         }
     }
 }

@@ -484,27 +484,13 @@ async fn import_in(tx: &mut SqliteConnection, user_id: &str, input: StatementInp
     Ok(res)
 }
 
-/// Re-runs the import's categories on the user's statement rows (structure, then rules and the
-/// shop keywords), so rows imported before a rule or keyword existed catch up. Rows set by hand
-/// stay as they are, and a row that already has a category is never put back to uncategorized.
-/// A category can make a reserve row a question or not, so the S2-R25 ratchet runs in the same
-/// transaction (S2-R48); `today` and `offset_minutes` are the app's.
-pub async fn recategorize_rows(db: &SqlitePool, user_id: &str, today: time::Date, offset_minutes: i64) -> Result<usize, AppError> {
-    let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
-    let changed = recategorize_in(&mut tx, user_id).await?;
-    if changed > 0 {
-        crate::db::money::settle::lower_undated_for(&mut tx, user_id, today, offset_minutes).await?;
-    }
-    tx.commit().await?;
-    Ok(changed)
-}
-
-async fn recategorize_in(tx: &mut SqliteConnection, user_id: &str) -> Result<usize, AppError> {
+/// Re-runs the import's categories on the statement rows; the rows changed (id, day).
+pub(super) async fn recategorize_in(tx: &mut SqliteConnection, user_id: &str) -> Result<Vec<(String, String)>, AppError> {
     let names = store::holder_names(&mut *tx, user_id).await?;
     let owner = Owner { holder_names: &names };
     let rules = store::load_rules(&mut *tx, user_id).await?;
     let rows = store::statement::rows_to_recheck(&mut *tx, user_id).await?;
-    let mut changed = 0;
+    let mut changed = Vec::new();
     for (txn_id, direction, raw, current, on_card) in rows {
         let parts = narration::parse(&raw);
         let dir = if direction == Direction::Credit.as_str() { Direction::Credit } else { Direction::Debit };
@@ -518,7 +504,8 @@ async fn recategorize_in(tx: &mut SqliteConnection, user_id: &str) -> Result<usi
             continue;
         }
         ledger::set_category(&mut *tx, user_id, &txn_id, &category).await?;
-        changed += 1;
+        let on: Option<String> = sqlx::query_scalar("SELECT occurred_on FROM transactions WHERE txn_id = ?").bind(&txn_id).fetch_optional(&mut *tx).await?;
+        changed.push((txn_id, on.unwrap_or_default()));
     }
     Ok(changed)
 }
@@ -536,7 +523,12 @@ pub struct Layout {
 pub async fn import_and_catch_up(db: &SqlitePool, user_id: &str, input: StatementInput, received: Received, layout: Option<Layout>) -> Result<StatementResult, AppError> {
     let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
     let mut result = import_in(&mut tx, user_id, input, received).await?;
-    result.older_recategorized = recategorize_in(&mut tx, user_id).await?;
+    let older = recategorize_in(&mut tx, user_id).await?;
+    result.older_recategorized = older.len();
+    // S3-R8: an older row re-filed may now be, or no longer be, a tap's.
+    let days = older.iter().filter_map(|(_, on)| crate::rules::dates::parse_ymd_prefix(on));
+    let ids: Vec<String> = older.iter().map(|(id, _)| id.clone()).collect();
+    crate::db::money::tap_links::relink_days(&mut tx, user_id, days, &ids, received.today(), received.utc_offset_minutes, received.at).await?;
     // S2-R25: a closing balance or matched transfers that closed a reserve gap lower what
     // before-answers saw, in this transaction.
     crate::db::money::settle::lower_undated_for(&mut tx, user_id, received.today(), received.utc_offset_minutes).await?;

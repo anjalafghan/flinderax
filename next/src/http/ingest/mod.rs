@@ -6,7 +6,7 @@ mod statement;
 mod text;
 mod upload;
 
-pub use statement::{StatementInput, StatementResult, import_and_catch_up, import_statement, recategorize_rows};
+pub use statement::{StatementInput, StatementResult, import_and_catch_up, import_statement};
 pub use text::{IngestResult, Received, ingest_text};
 
 use axum::{
@@ -24,6 +24,7 @@ use crate::{
         ingest as store, ledger,
         ledger::TxnRow,
         merchant_rules,
+        money::tap_links,
     },
     http::{
         auth::{User, protected},
@@ -292,13 +293,19 @@ async fn atm_wallet_of(db: &mut SqliteConnection, user_id: &str, t: &TxnRow) -> 
 /// `POST /api/ingest/transactions/update`: a category set by hand (locked, and remembered for the
 /// payee), a payee's name, or a hand entry's amount or day. All of it or none: one transaction.
 pub async fn update(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<UpdateTxn>) -> Result<Json<UpdateResult>, AppError> {
-    let mut tx = state.db.begin_with("BEGIN IMMEDIATE").await?;
+    let (mut tx, _) = crate::http::money::begin_write_settled(&state, &user_id).await?;
+    // The row's day before and after: a re-filed row may now be, or no longer be, a tap's (S3-R8).
+    let before = ledger::load_txn(&mut *tx, &user_id, &p.txn_id).await?.and_then(|t| parse_ymd_prefix(&t.occurred_on));
+    let txn_id = p.txn_id.clone();
     let out = update_in(&mut tx, &state, &user_id, p).await?;
+    let after = ledger::load_txn(&mut *tx, &user_id, &txn_id).await?.and_then(|t| parse_ymd_prefix(&t.occurred_on));
+    tap_links::relink_days(&mut tx, &user_id, before.into_iter().chain(after), &[txn_id], state.today(), state.utc_offset_minutes, state.now()).await?;
     // S2-R25: a hand entry's new amount or day moves a balance, which can close a reserve gap.
     crate::db::money::settle::lower_undated_for(&mut tx, &user_id, state.today(), state.utc_offset_minutes).await?;
-    tx.commit().await?;
+    crate::http::money::finish_write(&state, &user_id, tx).await?;
     Ok(Json(out))
 }
+
 
 async fn update_in(db: &mut SqliteConnection, state: &AppState, user_id: &str, p: UpdateTxn) -> Result<UpdateResult, AppError> {
     let current = ledger::load_txn(&mut *db, user_id, &p.txn_id).await?.ok_or_else(|| not_found("Transaction not found"))?;
@@ -362,7 +369,16 @@ pub struct Recategorized {
 
 /// `POST /api/ingest/recategorize`: re-runs the import's categories on the user's statement rows.
 pub async fn recategorize(State(state): State<AppState>, Extension((user_id, _)): User) -> Result<Json<Recategorized>, AppError> {
-    Ok(Json(Recategorized { status: true, recategorized: recategorize_rows(&state.db, &user_id, state.today(), state.utc_offset_minutes).await? }))
+    let (mut tx, _) = crate::http::money::begin_write_settled(&state, &user_id).await?;
+    let changed = statement::recategorize_in(&mut tx, &user_id).await?;
+    if !changed.is_empty() {
+        let days = changed.iter().filter_map(|(_, on)| parse_ymd_prefix(on));
+        let ids: Vec<String> = changed.iter().map(|(id, _)| id.clone()).collect();
+        tap_links::relink_days(&mut tx, &user_id, days, &ids, state.today(), state.utc_offset_minutes, state.now()).await?;
+        crate::db::money::settle::lower_undated_for(&mut tx, &user_id, state.today(), state.utc_offset_minutes).await?;
+    }
+    crate::http::money::finish_write(&state, &user_id, tx).await?;
+    Ok(Json(Recategorized { status: true, recategorized: changed.len() }))
 }
 
 /// Everything behind login: mounted at `/api/ingest`.

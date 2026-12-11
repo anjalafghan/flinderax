@@ -54,7 +54,8 @@ struct TapFact {
     from: String,
     to: String,
     day: Date,
-    created_at: String,
+    /// When it was recorded, then its rowid (S3-R10).
+    order: String,
     kind: String,
     key: String,
     to_txn: Option<String>,
@@ -74,12 +75,14 @@ struct MoveFact {
     mode: String,
 }
 
-type RowTuple = (String, String, String, String, i64, String, String, bool, Option<String>, Option<String>, String, bool, bool, bool);
+type RowTuple = (String, String, String, String, i64, String, String, bool, Option<String>, Option<String>, String, bool, bool, bool, i64);
 
 /// A bank row, with whether the person settled it themselves (a purpose given) and whether a
 /// "Moved to HDFC" answer landed on it.
 struct Seen {
     row: Row,
+    /// When it was stored, then its rowid (S3-R10: ties never break by id).
+    order: String,
     confirmed: bool,
     landed: bool,
 }
@@ -161,7 +164,7 @@ pub async fn relink(conn: &mut SqliteConnection, ctx: &mut Ctx, user_id: &str, l
             to: Some(c.row.account_id.clone()),
             from: debit.map(|d| d.row.account_id.clone()),
             day: c.row.on,
-            order: c.row.created_at.clone(),
+            order: c.order.clone(),
             amount: c.row.amount,
             held: held.get(&c.row.txn_id).copied().unwrap_or(0),
         });
@@ -176,7 +179,7 @@ pub async fn relink(conn: &mut SqliteConnection, ctx: &mut Ctx, user_id: &str, l
             to: None,
             from: Some(d.row.account_id.clone()),
             day: d.row.on,
-            order: d.row.created_at.clone(),
+            order: d.order.clone(),
             amount: d.row.amount,
             held: held.get(&d.row.txn_id).copied().unwrap_or(0),
         });
@@ -185,7 +188,7 @@ pub async fn relink(conn: &mut SqliteConnection, ctx: &mut Ctx, user_id: &str, l
         .iter()
         .map(|t| {
             let (hf, ht) = held_tap.get(&t.id).copied().unwrap_or_default();
-            tap_cover::Tap { id: t.id.clone(), day: t.day, order: t.created_at.clone(), amount: t.amount, from: t.from.clone(), to: t.to.clone(), held_from: hf, held_to: ht }
+            tap_cover::Tap { id: t.id.clone(), day: t.day, order: t.order.clone(), amount: t.amount, from: t.from.clone(), to: t.to.clone(), held_from: hf, held_to: ht }
         })
         .collect();
     let shares = cover(&pure_taps, &rows);
@@ -217,7 +220,8 @@ pub async fn relink(conn: &mut SqliteConnection, ctx: &mut Ctx, user_id: &str, l
         let mut mine: Vec<(&tap_cover::Row, i64)> = mine.iter().filter_map(|s| row_of.get(s.row.as_str()).map(|r| (*r, s.paise))).collect();
         mine.sort_by(|a, b| (a.0.day, &a.0.order, &a.0.id).cmp(&(b.0.day, &b.0.order, &b.0.id)));
         let keeps_frozen = held_tap.contains_key(&t.id);
-        let current: Vec<&MoveFact> = moves.iter().filter(|m| m.tap_id.as_deref() == Some(&t.id)).collect();
+        // The cover rows this working writes (`moved`); anything else naming the tap is left alone.
+        let current: Vec<&MoveFact> = moves.iter().filter(|m| m.tap_id.as_deref() == Some(&t.id) && m.mode == "moved").collect();
         let thawed: Vec<&&MoveFact> = current.iter().filter(|m| !m.to_txn.iter().chain(m.from_txn.iter()).any(|x| frozen.contains(x))).collect();
         let direct = !keeps_frozen && mine.len() == 1 && mine[0].1 == t.amount;
         // Desired cover rows: (to, from, share).
@@ -293,7 +297,8 @@ pub async fn relink(conn: &mut SqliteConnection, ctx: &mut Ctx, user_id: &str, l
         {
             let pieces = ctx.pieces(want, c.row.on, None);
             let link = BankLink { from_account: Some(&d.row.account_id), to_account: &c.row.account_id, to_txn: &c.row.txn_id, from_txn: Some(&d.row.txn_id) };
-            insert_bank_moves(conn, user_id, &pieces, &link, now).await?;
+            let at = if ctx.date_by_row { stored_at(&c.row.created_at).max(stored_at(&d.row.created_at)).min(now) } else { now };
+            insert_bank_moves(conn, user_id, &pieces, &link, at).await?;
             mark_transfer(conn, user_id, &c.row.txn_id).await?;
             mark_transfer(conn, user_id, &d.row.txn_id).await?;
         }
@@ -341,6 +346,67 @@ pub async fn relink(conn: &mut SqliteConnection, ctx: &mut Ctx, user_id: &str, l
     Ok(held_now)
 }
 
+/// The import's one working of every tap (S3-R11): for each user, each day a spending → reserve
+/// tap was made on, the links worked out again, with a pair's own moves dated when the pair was
+/// in. Returns how many taps there were.
+pub async fn relink_imported(conn: &mut SqliteConnection, today: Date, offset_minutes: i64, now: OffsetDateTime) -> Result<u64, AppError> {
+    let taps: Vec<(String, String)> = sqlx::query_as(
+        "SELECT m.user_id, m.created_at FROM moves m JOIN accounts f ON f.account_id = m.from_account_id JOIN accounts r ON r.account_id = m.to_account_id
+          WHERE m.source = 'tap' AND m.mode = 'moved' AND m.tap_id IS NULL AND m.amount_paise > 0 AND f.role = 'spending' AND r.role = 'reserve'
+          ORDER BY m.user_id, m.created_at, m.rowid",
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    let mut by_user: Vec<(String, Vec<Date>)> = Vec::new();
+    for (user, at) in &taps {
+        let Some(day) = local_day_of(at, offset_minutes) else { continue };
+        match by_user.last_mut() {
+            Some((u, days)) if u == user => {
+                if !days.contains(&day) {
+                    days.push(day);
+                }
+            }
+            _ => by_user.push((user.clone(), vec![day])),
+        }
+    }
+    for (user, days) in by_user {
+        for day in days {
+            let mut ctx = Ctx::load(&mut *conn, &user, today, offset_minutes).await?;
+            ctx.date_by_row = true;
+            relink(conn, &mut ctx, &user, day, day, &[], now).await?;
+        }
+    }
+    Ok(taps.len() as u64)
+}
+
+/// [`relink`] over the days `days` span (none: nothing to do), with what is open loaded fresh: for a
+/// row re-filed or re-categorised (S3-R8), which may now be, or no longer be, a tap's.
+pub async fn relink_days(
+    conn: &mut SqliteConnection,
+    user_id: &str,
+    days: impl Iterator<Item = Date>,
+    rows: &[String],
+    today: Date,
+    offset_minutes: i64,
+    now: OffsetDateTime,
+) -> Result<(), AppError> {
+    let days: Vec<Date> = days.collect();
+    let (Some(lo), Some(hi)) = (days.iter().min().copied(), days.iter().max().copied()) else { return Ok(()) };
+    let mut ctx = Ctx::load(&mut *conn, user_id, today, offset_minutes).await?;
+    relink(conn, &mut ctx, user_id, lo, hi, rows, now).await?;
+    Ok(())
+}
+
+/// When a row was stored (`now`'s epoch if unreadable).
+fn stored_at(created_at: &str) -> OffsetDateTime {
+    OffsetDateTime::parse(created_at, &time::format_description::well_known::Rfc3339).unwrap_or(OffsetDateTime::UNIX_EPOCH)
+}
+
+/// The order of a row or tap within its day: when it was stored, then its rowid (S3-R10).
+fn in_order(created_at: &str, rowid: i64) -> String {
+    format!("{created_at}#{rowid:012}")
+}
+
 /// The day an "I moved" tap was tapped on (local), if it is one.
 pub async fn tap_day(conn: &mut SqliteConnection, move_id: &str, offset_minutes: i64) -> Result<Option<Date>, AppError> {
     let at: Option<String> = sqlx::query_scalar("SELECT created_at FROM moves WHERE move_id = ?").bind(move_id).fetch_optional(&mut *conn).await?;
@@ -349,9 +415,9 @@ pub async fn tap_day(conn: &mut SqliteConnection, move_id: &str, offset_minutes:
 
 /// The user's taps from a spending account into a reserve tapped `lo..=hi` (local days).
 async fn load_taps(conn: &mut SqliteConnection, ctx: &Ctx, user_id: &str, lo: Date, hi: Date) -> Result<Vec<TapFact>, AppError> {
-    type TapTuple = (String, i64, String, String, String, String, String, Option<String>, Option<String>);
+    type TapTuple = (String, i64, String, String, String, String, String, Option<String>, Option<String>, i64);
     let rows: Vec<TapTuple> = sqlx::query_as(
-        "SELECT m.move_id, m.amount_paise, m.from_account_id, m.to_account_id, m.created_at, m.kind, m.move_key, m.to_txn_id, m.from_txn_id
+        "SELECT m.move_id, m.amount_paise, m.from_account_id, m.to_account_id, m.created_at, m.kind, m.move_key, m.to_txn_id, m.from_txn_id, m.rowid
            FROM moves m JOIN accounts f ON f.account_id = m.from_account_id JOIN accounts r ON r.account_id = m.to_account_id
           WHERE m.user_id = ?1 AND m.source = 'tap' AND m.mode = 'moved' AND m.tap_id IS NULL AND m.amount_paise > 0
             AND f.role = 'spending' AND r.role = 'reserve'
@@ -366,9 +432,9 @@ async fn load_taps(conn: &mut SqliteConnection, ctx: &Ctx, user_id: &str, lo: Da
     .await?;
     Ok(rows
         .into_iter()
-        .filter_map(|(id, amount, from, to, created_at, kind, key, to_txn, from_txn)| {
+        .filter_map(|(id, amount, from, to, created_at, kind, key, to_txn, from_txn, rowid)| {
             let day = local_day_of(&created_at, ctx.offset_minutes())?;
-            Some(TapFact { id, amount, from, to, day, created_at, kind, key, to_txn, from_txn })
+            Some(TapFact { id, amount, from, to, day, order: in_order(&created_at, rowid), kind, key, to_txn, from_txn })
         })
         .collect())
 }
@@ -378,7 +444,7 @@ async fn load_rows(conn: &mut SqliteConnection, user_id: &str, lo: Date, hi: Dat
     let rows: Vec<RowTuple> = sqlx::query_as(
         "SELECT t.txn_id, t.account_id, a.role, t.direction, t.amount_paise, t.occurred_on, t.category, t.category_locked, t.raw_text,
                 t.occurred_time, t.created_at, t.dedupe_key LIKE 'stmt:%', t.transfer_confirmed_at IS NOT NULL,
-                EXISTS (SELECT 1 FROM reserve_answers r WHERE r.landed_txn_id = t.txn_id)
+                EXISTS (SELECT 1 FROM reserve_answers r WHERE r.landed_txn_id = t.txn_id), t.rowid
            FROM transactions t JOIN accounts a ON a.account_id = t.account_id
           WHERE t.user_id = ? AND a.locked = 0 AND t.occurred_on >= ? AND t.occurred_on < ?
             AND ((a.role = 'reserve' AND t.direction = 'credit') OR (a.role = 'spending' AND t.direction = 'debit'))
@@ -391,9 +457,10 @@ async fn load_rows(conn: &mut SqliteConnection, user_id: &str, lo: Date, hi: Dat
     .await?;
     Ok(rows
         .into_iter()
-        .filter_map(|(txn_id, account_id, role, direction, amount, on, category, locked, text, time, created_at, statement, confirmed, landed)| {
+        .filter_map(|(txn_id, account_id, role, direction, amount, on, category, locked, text, time, created_at, statement, confirmed, landed, rowid)| {
+            let order = in_order(&created_at, rowid);
             let row = Row { txn_id, account_id, role, direction, amount, on: parse_ymd_prefix(&on)?, category, locked, text, time, created_at, statement };
-            Some(Seen { row, confirmed, landed })
+            Some(Seen { row, order, confirmed, landed })
         })
         .collect())
 }
@@ -444,7 +511,7 @@ fn pair(credits: &[&Seen], debits: &[&Seen], moves: &[MoveFact]) -> HashMap<Stri
         let best = debits
             .iter()
             .filter(|d| !taken.contains(&d.row.txn_id) && near(&c.row, &d.row))
-            .min_by(|a, b| ((a.row.on - c.row.on).whole_days().abs(), &a.row.created_at, &a.row.txn_id).cmp(&((b.row.on - c.row.on).whole_days().abs(), &b.row.created_at, &b.row.txn_id)));
+            .min_by(|a, b| ((a.row.on - c.row.on).whole_days().abs(), &a.order).cmp(&((b.row.on - c.row.on).whole_days().abs(), &b.order)));
         if let Some(d) = best {
             out.insert(c.row.txn_id.clone(), d.row.txn_id.clone());
             taken.insert(d.row.txn_id.clone());

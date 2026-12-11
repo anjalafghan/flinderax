@@ -311,3 +311,208 @@ async fn one_tap_shapes_agree_with_the_function() {
         agrees(name, &[10_000], steps, H).await;
     }
 }
+
+/// A tap of ₹10,000 recorded on 10 Dec from `hdfc`; the app, the person, the prefix and the tap.
+async fn one_tap(hdfc: i64) -> (TestApp, Session, String, String) {
+    let t = app_at(None, NOW).await;
+    let s = person(&t).await;
+    let p = seed(&t, &s, hdfc).await;
+    let key = get_as(&t, &s, "/api/dashboard/summary").await.json["period"]["start"].as_str().unwrap().to_string();
+    let mv = ok(&t, &s, "/api/moves/record", json!({"kind":"allocation","key":key,"amount_paise":1_000_000,"mode":"moved","from_account_id":format!("{p}hdfc"),"to_account_id":format!("{p}kotak")})).await;
+    (t, s, p, mv["move_id"].as_str().unwrap().to_string())
+}
+
+/// (HDFC, Kotak, the tap's unseen rest, Safe to Spend) as the API shows them now.
+async fn figures(a: &TestApp, s: &Session, p: &str, tap: &str) -> (i64, i64, i64, i64) {
+    let plan = get_as(a, s, "/api/dashboard/summary").await;
+    assert_eq!(plan.status, StatusCode::OK, "{}", plan.text);
+    check_invariants("figures", &plan.json);
+    let list = get_as(a, s, "/api/moves/list").await.json;
+    let unseen = list.as_array().unwrap().iter().find(|m| m["move_id"] == *tap).and_then(|m| m["unseen_paise"].as_i64()).unwrap_or(0);
+    let bal = |id: &str| format!("SELECT balance_paise FROM accounts WHERE account_id = '{p}{id}'");
+    (a.scalar(&bal("hdfc")).await, a.scalar(&bal("kotak")).await, unseen, plan.json["safe_to_spend"]["paise"].as_i64().unwrap())
+}
+
+/// S3-R8: re-filing a row by hand works the links out again in the same write. After the
+/// re-file, with no other write, the figures are already what the facts give; the same re-file again
+/// changes nothing (Safe to Spend included), and a later ₹1 text moves HDFC by ₹1 and no link.
+#[tokio::test]
+async fn refiling_a_row_relinks_at_once() {
+    // (text, re-filed as, figures after the text (HDFC, Kotak, unseen) as offsets, after the re-file)
+    type Case<'a> = (&'a str, &'a str, (i64, i64, i64), (i64, i64, i64));
+    let cases: [Case; 3] = [
+        // A ₹10,000 SELF debit shows the tap's HDFC side; as shopping it is a spend, and the tap
+        // stands on its own again.
+        ("Rs.10000 debited from A/c X1111 on 10Dec26 trf to SELF Refno 430599222222.", "shopping", (-1_000_000, 1_000_000, 0), (-2_000_000, 1_000_000, 1_000_000)),
+        // A ₹10,000 UPI payment is a spend; filed as a transfer it is the tap's HDFC side.
+        ("Rs.10000 debited from A/c X1111 on 10Dec26 to VPA shop@okaxis Refno 430599333333.", "transfer", (-2_000_000, 1_000_000, 1_000_000), (-1_000_000, 1_000_000, 0)),
+        // A ₹10,000 credit shows the tap's Kotak side; as income it is not the tap's.
+        ("Dear User, your A/c X2222-credited by Rs.10000 on 10Dec26 transfer from ANJAL Ref No 430599444444 -BANK", "income", (-1_000_000, 1_000_000, 0), (-1_000_000, 2_000_000, 1_000_000)),
+    ];
+    for h in [H, LOW] {
+        for (text, to, parsed, refiled) in cases {
+            let (t, s, p, tap) = one_tap(h).await;
+            let a = app_at(Some(t.db.clone()), datetime!(2026-12-10 06:30:00 UTC)).await;
+            ok(&a, &s, "/api/ingest/parse", json!({"text": text})).await;
+            let txn: String = sqlx::query_scalar("SELECT txn_id FROM transactions WHERE user_id = ? ORDER BY rowid DESC LIMIT 1").bind(&s.user_id).fetch_one(&t.db).await.unwrap();
+            let a = app_at(Some(t.db.clone()), datetime!(2026-12-10 08:30:00 UTC)).await;
+            let f = figures(&a, &s, &p, &tap).await;
+            assert_eq!((f.0 - h, f.1 - KOTAK, f.2), parsed, "{to} {h}: after the text");
+            ok(&a, &s, "/api/ingest/transactions/update", json!({"txn_id": txn, "category": to})).await;
+            let f = figures(&a, &s, &p, &tap).await;
+            assert_eq!((f.0 - h, f.1 - KOTAK, f.2), refiled, "{to} {h}: after the re-file, no other write");
+            // Working the links out again changes nothing, Safe to Spend included.
+            ok(&a, &s, "/api/ingest/transactions/update", json!({"txn_id": txn, "category": to})).await;
+            assert_eq!(figures(&a, &s, &p, &tap).await, f, "{to} {h}: the same re-file again");
+            ok(&a, &s, "/api/ingest/parse", json!({"text": "Rs.1 debited from A/c X1111 on 10Dec26 trf to SELF Refno 430599111111."})).await;
+            let g = figures(&a, &s, &p, &tap).await;
+            assert_eq!((g.0, g.1, g.2), (f.0 - 100, f.1, f.2), "{to} {h}: a later write changes nothing else");
+        }
+    }
+}
+
+/// S3-R9: a credit alone shows the tap's Kotak side for its amount, as a pair does; only HDFC's
+/// side stays unseen. Kotak equals the bank at every step.
+#[tokio::test]
+async fn a_credit_alone_shows_kotak_at_every_step() {
+    for credits in [vec![6_000], vec![4_000], vec![4_000, 3_000]] {
+        let (t, s, p, tap) = one_tap(H).await;
+        let mut seen = 0;
+        for (i, r) in credits.iter().enumerate() {
+            let a = app_at(Some(t.db.clone()), datetime!(2026-12-10 06:30:00 UTC) + Duration::seconds(i as i64)).await;
+            ok(&a, &s, "/api/ingest/parse", json!({"text": format!("Dear User, your A/c X2222-credited by Rs.{r} on 10Dec26 transfer from ANJAL Ref No 43059955{i:04} -BANK")})).await;
+            seen += r * 100;
+            let f = figures(&a, &s, &p, &tap).await;
+            assert_eq!(f.1, KOTAK + seen, "{credits:?} step {i}: Kotak is the bank");
+            assert_eq!((f.0, f.2), (H - seen, 1_000_000 - seen), "{credits:?} step {i}: HDFC down what the tap stands for");
+        }
+    }
+}
+
+/// S3-R10: ties break by rowid, never by an id. Taps recorded in the same second are worked in the
+/// order they were stored: the same setup always gives each tap the same share.
+#[tokio::test]
+async fn identical_setups_give_the_same_shares() {
+    for _ in 0..8 {
+        let out = run("tie", &[10_000, 5_000], &[pair(12_000, 0)], H, false).await;
+        assert_eq!(out.unseen, vec![0, 300_000], "the first tap stored takes the pair first");
+    }
+}
+
+/// Signs `s` in again on `a` (its clock may be weeks on).
+async fn relog(a: &TestApp, s: &Session) -> Session {
+    let name: String = sqlx::query_scalar("SELECT user_name FROM users WHERE user_id = ?").bind(&s.user_id).fetch_one(&a.db).await.unwrap();
+    let r = a.login(&name, crate::common::PASSWORD).await;
+    let token = r.json["access_token"].as_str().unwrap_or_else(|| panic!("login {}", r.text)).to_string();
+    Session { user_id: s.user_id.clone(), cookie: format!("joy_session={token}"), token }
+}
+
+/// The review's `probe_chain`: two ₹10,000 taps weeks apart and pairs of ₹6,000, ₹4,000 and ₹1 over
+/// 50 days, in three orders. Each tap takes the pairs within three days of it, then a pair of
+/// exactly its unseen rest within the question window (S2-R50 b); taps of one day go in the order
+/// they were stored (S3-R10). On day 51: what the taps' own balance moves add to (HDFC, Kotak) beyond
+/// the bank's rows (their unseen part), each tap's unseen rest, and savings moved.
+#[tokio::test]
+async fn taps_weeks_apart_chain_as_the_function_says() {
+    type Case<'a> = (&'a str, Vec<(i64, &'a str)>, (i64, i64), Vec<i64>);
+    let cases: [Case; 3] = [
+        // T1 sees the ₹6,000 pair; T2 (day 40) the ₹4,000 one; the ₹1 pair is its own.
+        ("in order", vec![(0, "T1"), (1, "P6"), (40, "T2"), (42, "P4"), (50, "P1")], (0, 0), vec![400_000, 600_000]),
+        ("pair before T2", vec![(0, "T1"), (1, "P6"), (42, "P4"), (42, "T2"), (50, "P1")], (0, 0), vec![400_000, 600_000]),
+        // T2 stored first on day 0 takes the ₹6,000 pair and, 42 days on, its ₹4,000 rest; T1 is
+        // not shown at all and stands for all of it.
+        ("T2 first", vec![(0, "T2"), (0, "T1"), (1, "P6"), (42, "P4"), (50, "P1")], (-1_000_000, 1_000_000), vec![1_000_000, 0]),
+    ];
+    let base = datetime!(2026-12-01 06:30:00 UTC);
+    let fmt = |n: i64| {
+        let d = (base + Duration::days(n)).date();
+        format!("{:02}{}{:02}", d.day(), ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][d.month() as usize - 1], d.year() % 100)
+    };
+    for (name, events, (dh, dk), unseen) in cases {
+        let t = app_at(None, base).await;
+        let s = person(&t).await;
+        let p = seed(&t, &s, H).await;
+        let mut taps: Vec<(&str, String)> = Vec::new();
+        for (i, (n, e)) in events.iter().enumerate() {
+            let a = app_at(Some(t.db.clone()), base + Duration::days(*n) + Duration::seconds(i as i64)).await;
+            let s = relog(&a, &s).await;
+            let pair_of = |r: i64, id: usize| {
+                [
+                    format!("Rs.{r} debited from A/c X1111 on {} trf to SELF Refno 43059955{id:04}.", fmt(*n)),
+                    format!("Dear User, your A/c X2222-credited by Rs.{r} on {} transfer from ANJAL Ref No 43059966{id:04} -BANK", fmt(*n)),
+                ]
+            };
+            match *e {
+                "T1" | "T2" => {
+                    let mv = ok(&a, &s, "/api/moves/record", json!({"kind":"allocation","key":format!("k-{e}"),"amount_paise":1_000_000,"mode":"moved","from_account_id":format!("{p}hdfc"),"to_account_id":format!("{p}kotak")})).await;
+                    taps.push((e, mv["move_id"].as_str().unwrap().to_string()));
+                }
+                pair => {
+                    let r = match pair { "P6" => 6000, "P4" => 4000, _ => 1 };
+                    for text in pair_of(r, i) {
+                        ok(&a, &s, "/api/ingest/parse", json!({"text": text})).await;
+                    }
+                }
+            }
+        }
+        let a = app_at(Some(t.db.clone()), base + Duration::days(51)).await;
+        let s = relog(&a, &s).await;
+        taps.sort();
+        let mut got = Vec::new();
+        for (_, id) in &taps {
+            got.push(figures(&a, &s, &p, id).await);
+        }
+        let tap_moves = |acct: &str| {
+            let ids = taps.iter().map(|(_, id)| format!("substr(move_id, 1, {}) = '{id}:'", id.len() + 1)).collect::<Vec<_>>().join(" OR ");
+            format!("SELECT COALESCE(SUM(amount_paise), 0) FROM balance_moves WHERE account_id = '{p}{acct}' AND ({ids})")
+        };
+        assert_eq!((a.scalar(&tap_moves("hdfc")).await, a.scalar(&tap_moves("kotak")).await), (dh, dk), "{name}: the taps' unseen part");
+        assert_eq!(got.iter().map(|f| f.2).collect::<Vec<_>>(), unseen, "{name}: unseen of T1, T2");
+        let moved = a.scalar(&format!("SELECT COALESCE(SUM(amount_paise), 0) FROM moves WHERE user_id = '{}' AND mode = 'moved' AND tap_id IS NULL AND NOT (source = 'bank' AND to_txn_id IS NULL)", s.user_id)).await;
+        assert_eq!(moved, 2_000_100, "{name}: two taps and the ₹1 pair's own");
+    }
+}
+
+/// The review's `probe_prod_relink`, on an imported copy of production (`PROBE_DB`, a copy: it is
+/// written to; every password there is `local-pass-123`): a ₹1 SELF text dated 6 Dec changes no
+/// bank move but its own, the plan is the same on every read after it, and no move is card money on
+/// a key with no bill (S3-R11). Run by hand: `PROBE_DB=… cargo test --test api prod_copy_relink -- --ignored`.
+#[tokio::test]
+#[ignore]
+async fn prod_copy_relink_changes_nothing() {
+    let url = format!("sqlite://{}?mode=rw", std::env::var("PROBE_DB").expect("PROBE_DB"));
+    let db = sqlx::sqlite::SqlitePoolOptions::new().max_connections(1).connect(&url).await.unwrap();
+    let u: String = sqlx::query_scalar("SELECT user_id FROM moves WHERE source = 'tap' LIMIT 1").fetch_one(&db).await.unwrap();
+    let name: String = sqlx::query_scalar("SELECT user_name FROM users WHERE user_id = ?").bind(&u).fetch_one(&db).await.unwrap();
+    let last4: String = sqlx::query_scalar("SELECT last_4_digits FROM accounts WHERE user_id = ? AND role = 'spending' AND last_4_digits IS NOT NULL LIMIT 1").bind(&u).fetch_one(&db).await.unwrap();
+    let a = app_at(Some(db.clone()), datetime!(2026-12-11 06:30:00 UTC)).await;
+    let r = a.login(&name, "local-pass-123").await;
+    let token = r.json["access_token"].as_str().unwrap_or_else(|| panic!("login {}", r.status)).to_string();
+    let s = Session { user_id: u.clone(), cookie: format!("joy_session={token}"), token };
+    let bank = || {
+        let db = db.clone();
+        async move {
+            sqlx::query_scalar::<_, String>(
+                "SELECT kind || ' ' || move_key || ' ' || amount_paise || ' ' || IFNULL(to_txn_id, '-') || ' ' || IFNULL(from_txn_id, '-') || ' ' || IFNULL(tap_id, '-') || ' ' || IFNULL(covered_paise, '-')
+                   FROM moves WHERE source <> 'tap' ORDER BY 1",
+            )
+            .fetch_all(&db)
+            .await
+            .unwrap()
+        }
+    };
+    let none: i64 = a.scalar("SELECT COUNT(*) FROM moves WHERE source = 'bank' AND kind = 'card_bill' AND move_key LIKE '%:none'").await;
+    assert_eq!(none, 0, "no card money on a key with no bill after the import");
+    let before = bank().await;
+    ok(&a, &s, "/api/ingest/parse", json!({"text": format!("Rs.1 debited from A/c X{last4} on 06Dec26 trf to SELF Refno 430599777777.")})).await;
+    let txn: String = sqlx::query_scalar("SELECT txn_id FROM transactions WHERE user_id = ? ORDER BY rowid DESC LIMIT 1").bind(&u).fetch_one(&db).await.unwrap();
+    let after: Vec<String> = bank().await.into_iter().filter(|m| !m.contains(&txn)).collect();
+    assert_eq!(after, before, "a ₹1 text changes no bank move but its own");
+    let mut sigs = Vec::new();
+    for _ in 0..5 {
+        let g = get_as(&a, &s, "/api/dashboard/summary").await.json;
+        sigs.push(format!("{} {}", g["safe_to_spend"], g["cash"]));
+    }
+    sigs.dedup();
+    assert_eq!(sigs.len(), 1, "the plan is the same on every read");
+}

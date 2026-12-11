@@ -94,6 +94,18 @@
   the pair or the credit came first. One cover row per tap × row with its share; a tap shown in
   full by one row is linked to it directly. Undo re-works the freed rows; the moves a tap handed to
   statement rows (`<tap>:<side>:<txn>`) go with it.
+  **Fix round 5 (S3-R8…R11):** re-filing a row (`/api/ingest/transactions/update`), `recategorize`
+  and a statement's catch-up of older rows relink the rows' days in the same write (S3-R8). A
+  credit alone shows a tap's reserve side for its amount, as a pair does; only the spending side
+  waits for its debit (S3-R9; a debit alone still counts only once the debits reach the tap).
+  Ties in `cover` break by rowid (`order` is created_at then rowid), never by an id (S3-R10). What
+  of an untapped own-money pair is past the period's savings and the open bills is extra savings
+  moved (`allocation`), never card money on the last bill or a `:none` key; only a credit the
+  person called card money goes on the newest bill (S3-R11). The importer relinks every imported
+  spending → reserve tap once (`taps_relinked`), dating a pair's own moves when the pair arrived. On
+  the production copy: 2 taps relinked, 0 cover rows left, the ₹27,000 pair and ₹2 of the ₹27,780
+  pair of 5 Dec are extra savings (2 allocation moves), 0 moves on a `:none` key; the checker's
+  allow counts are unchanged.
 - **S2-R18 (Task 7).** `reserve_before_answers.undated_paise` keeps what of the reserve's shortfall
   no withdrawal showed when the answer was given (`replay::undated_shortfall`); in the replay an
   answer counts no more of that kind of money than it saw. Rows from before migration 0009 read 0.

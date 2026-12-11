@@ -14,11 +14,10 @@
 //!    that covers them all; what it brings beyond them is its own (S3-R3).
 //! 3. **Parts** (S2-R20, S3-R3, S3-R4): taps in (day, created) order, each takes from the rows within
 //!    `MATCH_DAYS` of it what it has still not seen, on each side: first the pairs (both sides by
-//!    the same share), in (day, order) order; then credits alone (the reserve side) and debits
-//!    alone (the spending side), only when those rows reach what the tap still has to see on that
-//!    side: a credit alone is no proof of the person's own money until the tap's rest is all there
-//!    (so a small payment into the reserve is never taken). A tap shown in full takes nothing more
-//!    (S3-R1).
+//!    the same share), in (day, order) order; then credits alone, each showing the reserve side for
+//!    its amount as a pair does (S3-R9: only the spending side stays unseen, S2-R20), and debits
+//!    alone (the spending side) only when they reach what the tap still has to see on that side. A
+//!    tap shown in full takes nothing more (S3-R1).
 //! 4. **Late rest** (S2-R50 b): a tap the bank has shown part of takes a pair of exactly its unseen
 //!    rest from later in the question window.
 //!
@@ -38,7 +37,7 @@ pub struct Tap {
     pub id: String,
     /// The local day it was tapped.
     pub day: Date,
-    /// Its order within the day (when it was recorded).
+    /// Its order within the day: when it was recorded, then its rowid (S3-R10: never its id).
     pub order: String,
     pub amount: i64,
     pub from: String,
@@ -59,7 +58,7 @@ pub struct Row {
     pub from: Option<String>,
     /// The credit's day (a pair's), else the debit's.
     pub day: Date,
-    /// Its order within the day (when it was stored, then its id).
+    /// Its order within the day: when it was stored, then its rowid (S3-R10).
     pub order: String,
     pub amount: i64,
     /// What taps outside this working already hold of it.
@@ -200,7 +199,9 @@ pub fn cover(taps: &[Tap], rows: &[Row]) -> Vec<Share> {
             let alone = |r: &Row| !r.is_pair() && r.to.is_some() == credit_side && near(r);
             let still = if credit_side { open[ti].to } else { open[ti].from };
             let there: i64 = rows.iter().enumerate().filter(|(_, r)| alone(r)).map(|(ri, _)| left[ri]).sum();
-            if still <= 0 || there < still {
+            // A credit shows the reserve side for its amount (S3-R9); debits alone only once they
+            // reach what the tap still has to see on the spending side.
+            if still <= 0 || (!credit_side && there < still) {
                 continue;
             }
             for (ri, row) in rows.iter().enumerate() {

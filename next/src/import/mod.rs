@@ -131,7 +131,7 @@ async fn import(old_pool: &SqlitePool, to: &Path, archive_dir: &Path, today: tim
         let mut conn = pool.acquire().await?;
         check_new_columns(&mut conn).await?;
         sqlx::query("BEGIN IMMEDIATE").execute(&mut *conn).await?;
-        if let Err(e) = copy_tables(&mut conn, &mut old, &old_cols, report).await {
+        if let Err(e) = copy_tables(&mut conn, &mut old, &old_cols, today, report).await {
             rollback(&mut conn).await;
             return Err(e);
         }
@@ -224,7 +224,7 @@ async fn check_new_columns(conn: &mut SqliteConnection) -> anyhow::Result<()> {
     Ok(())
 }
 
-async fn copy_tables(conn: &mut SqliteConnection, old: &mut SqliteConnection, old_cols: &HashMap<&str, Vec<String>>, report: &mut ImportReport) -> anyhow::Result<()> {
+async fn copy_tables(conn: &mut SqliteConnection, old: &mut SqliteConnection, old_cols: &HashMap<&str, Vec<String>>, today: time::Date, report: &mut ImportReport) -> anyhow::Result<()> {
     // Foreign keys are checked at commit (and by foreign_key_check below), so an account may name
     // a payout account that comes after it.
     sqlx::query("PRAGMA defer_foreign_keys = ON").execute(&mut *conn).await?;
@@ -261,6 +261,7 @@ async fn copy_tables(conn: &mut SqliteConnection, old: &mut SqliteConnection, ol
     }
     drop_phantom_credits(conn, report).await?;
     refile_cred_credits(conn, report).await?;
+    relink_taps(conn, today, report).await?;
     for (t, why) in NEW_EMPTY {
         report.notes.push(format!("{t} starts empty ({why})"));
     }
@@ -403,6 +404,23 @@ async fn refile_cred_credits(conn: &mut SqliteConnection, report: &mut ImportRep
     }
     Ok(())
 }
+
+/// The links between "I moved" taps and the bank rows are worked out again from the facts once,
+/// for every imported tap (S3-R11), so the new rules (S3-R6, S3-R9, S3-R11) apply from cutover and a
+/// later write changes nothing. A pair's own moves are dated when the pair was in. Only the count of
+/// taps is reported.
+async fn relink_taps(conn: &mut SqliteConnection, today: time::Date, report: &mut ImportReport) -> anyhow::Result<()> {
+    // The plan as of the import's day, under the household's offset (the app's default); "now" is the
+    // last write in the copy, so the same copy always imports to the same rows.
+    let last: Option<String> = sqlx::query_scalar("SELECT MAX(created_at) FROM (SELECT created_at FROM moves UNION ALL SELECT created_at FROM transactions)").fetch_one(&mut *conn).await?;
+    let now = last.as_deref().and_then(|l| time::OffsetDateTime::parse(l, &time::format_description::well_known::Rfc3339).ok()).unwrap_or(time::OffsetDateTime::UNIX_EPOCH);
+    let n = crate::db::money::tap_links::relink_imported(conn, today, IMPORT_OFFSET_MINUTES, now).await.map_err(|e| anyhow::anyhow!("relinking the taps: {}", e.1))?;
+    report.repairs.push(("taps_relinked".to_string(), n));
+    Ok(())
+}
+
+/// The household's offset from UTC for the import's own working (the app's default, IST).
+const IMPORT_OFFSET_MINUTES: i64 = 330;
 
 /// AUTOINCREMENT high-water marks come across, so an id freed by a deleted row (a date someone
 /// may still hold a link to) is never given to a new row.
