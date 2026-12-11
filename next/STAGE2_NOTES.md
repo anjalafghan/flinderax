@@ -76,7 +76,9 @@
   Kotak +₹6,000, savings moved ₹10,000 (the tap), and `MoveRow.unseen_paise` ₹4,000 ("tapped, not
   seen yet", for Task 10). A tap with no bank row yet still moves both balances in full. A partly
   seen tap is no longer an anchor that takes any later credit: only a tap its credits already reach
-  is (the Task 6 rule). S2-R23: once a tap has its exact transfer (a row of the tap's own amount
+  is (the Task 6 rule). Stage 3 Task 0 ends that anchor too (S3-R1: a tap shown in full takes no
+  further row) and splits off what a tap's credits bring beyond it as untapped money (S3-R3:
+  ₹10,000 tapped, ₹6,000 + ₹6,000 or one ₹12,000 seen → savings moved ₹12,000). S2-R23: once a tap has its exact transfer (a row of the tap's own amount
   linked to it) and the bank has shown more than was tapped, the parts taken before go back to
   being transfers of their own (`transfer_parts::release_parts`: cover row dropped, split as
   untapped): ₹10,000 tapped, ₹6,000 then ₹10,000 seen → savings moved ₹16,000. The rest of a tap

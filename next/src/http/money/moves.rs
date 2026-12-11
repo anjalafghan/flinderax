@@ -198,6 +198,8 @@ pub async fn undo(State(state): State<AppState>, Extension((user_id, _)): User, 
         }
         // The rows it had taken are looked at again: a transfer joy had split gets its split back.
         if !seen.is_empty() {
+            // What they brought beyond the tap was split on its own (S3-R3): split them whole now.
+            moves::drop_untapped_of(tx, &user_id, &seen).await?;
             let mut ctx = Ctx::load(tx, &user_id, state.today(), state.utc_offset_minutes).await?;
             for txn in &seen {
                 transfers::observe(tx, &mut ctx, &user_id, txn, now).await?;

@@ -219,3 +219,17 @@ pub async fn set_amount(conn: &mut SqliteConnection, move_id: &str, amount: i64)
     sqlx::query("UPDATE moves SET amount_paise = ? WHERE move_id = ?").bind(amount).bind(move_id).execute(conn).await?;
     Ok(())
 }
+
+/// Drops the untapped bank moves made from `txns` (a tap's excess, S3-R3), so looking at the rows
+/// again splits each whole.
+pub async fn drop_untapped_of(conn: &mut SqliteConnection, user_id: &str, txns: &[String]) -> sqlx::Result<()> {
+    for txn in txns {
+        sqlx::query("DELETE FROM moves WHERE user_id = ? AND source = 'bank' AND tap_id IS NULL AND (to_txn_id = ? OR from_txn_id = ?)")
+            .bind(user_id)
+            .bind(txn)
+            .bind(txn)
+            .execute(&mut *conn)
+            .await?;
+    }
+    Ok(())
+}

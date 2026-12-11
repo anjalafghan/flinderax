@@ -255,3 +255,77 @@ async fn an_exact_pair_after_moved_less_is_its_own_allocation() {
     assert_eq!(t.scalar(&bal("kotak")).await, 5_233_400 + 2_400_000);
     assert_eq!(t.scalar(&bal("hdfc")).await, 3_500_000 - 2_400_000);
 }
+
+/// One ₹10,000 tap paid as `parts` (rupees; the first on 10 Dec, the rest on 11 Dec), as pairs in
+/// both banks or as Kotak credits only. Whatever the shape, nothing stays "tapped, not seen yet",
+/// savings moved is what reached Kotak (never less than the tap: a bigger part covers the tap's
+/// rest and only its excess is its own allocation, S3-R3), and each balance moved once.
+async fn paid_in(n: u64, name: &str, parts: &[i64], debits: bool) {
+    let t = app_at(None, NOW).await;
+    let s = person(&t).await;
+    let p = seed(&t, &s).await;
+    let key = summary(&t, &s).await["period"]["start"].as_str().unwrap().to_string();
+    let id = ok(&t, &s, "/api/moves/record", json!({"kind":"allocation","key":key,"amount_paise":1_000_000,"mode":"moved","from_account_id":format!("{p}hdfc"),"to_account_id":format!("{p}kotak")})).await["move_id"].as_str().unwrap().to_string();
+    for (i, r) in parts.iter().enumerate() {
+        let (day, at) = if i == 0 { ("10Dec26", LATER) } else { ("11Dec26", datetime!(2026-12-11 06:30:00 UTC)) };
+        let a = app_at(Some(t.db.clone()), at).await;
+        let refno = 430_599_980_000 + n * 100 + i as u64 * 2;
+        if debits {
+            ok(&a, &s, "/api/ingest/parse", json!({"text": format!("Rs.{r} debited from A/c X1111 on {day} trf to SELF Refno {refno}.")})).await;
+        }
+        ok(&a, &s, "/api/ingest/parse", json!({"text": format!("Dear User, your A/c X2222-credited by Rs.{r} on {day} transfer from ANJAL Ref No {} -BANK", refno + 1)})).await;
+    }
+    let a = app_at(Some(t.db.clone()), datetime!(2026-12-11 08:30:00 UTC)).await;
+    let total: i64 = parts.iter().sum::<i64>() * 100;
+    let plan = summary(&a, &s).await;
+    assert_eq!(unseen(&get_as(&a, &s, "/api/moves/list").await.json, &id), Some(0), "{name}");
+    assert!(!kinds(&plan).iter().any(|k| k.1 == "tapped_not_seen"), "{name}: {:?}", kinds(&plan));
+    assert!(!tapped_cause(&plan), "{name}");
+    let moved: i64 = t.scalar(&format!("SELECT COALESCE(SUM(amount_paise), 0) FROM moves WHERE user_id = '{}' AND mode = 'moved' AND NOT (source = 'bank' AND to_txn_id IS NULL)", s.user_id)).await;
+    assert_eq!(moved, total.max(1_000_000), "{name}: savings moved");
+    let bal = |id: &str| format!("SELECT balance_paise FROM accounts WHERE account_id = '{p}{id}'");
+    assert_eq!(t.scalar(&bal("kotak")).await, 5_233_400 + total.max(1_000_000), "{name}: Kotak");
+    assert_eq!(t.scalar(&bal("hdfc")).await, 3_500_000 - if debits { total } else { 1_000_000 }, "{name}: HDFC");
+}
+
+/// S3-R3 (fix round 2): a ₹10,000 tap paid as two ₹6,000 transfers within ±3 days: the second
+/// covers the ₹4,000 rest and its ₹2,000 excess is its own allocation (savings moved ₹12,000).
+#[tokio::test]
+async fn one_tap_paid_as_two_bigger_transfers() {
+    paid_in(0, "6+6 pairs", &[6000, 6000], true).await;
+    paid_in(1, "6+6 credits only", &[6000, 6000], false).await;
+}
+
+/// S3-R3: one transfer bigger than the whole tap covers it; the ₹2,000 excess is its own allocation.
+#[tokio::test]
+async fn one_transfer_bigger_than_the_tap_counts_its_excess() {
+    paid_in(2, "12 pair", &[12000], true).await;
+    paid_in(3, "12 credit only", &[12000], false).await;
+}
+
+/// The shapes that already held stay as they were (fix round 2, item 3).
+#[tokio::test]
+async fn earlier_tap_shapes_stay_counted_once() {
+    paid_in(4, "4+3+3 pairs", &[4000, 3000, 3000], true).await;
+    paid_in(5, "4+3+3 credits only", &[4000, 3000, 3000], false).await;
+    paid_in(6, "10 pair", &[10000], true).await;
+    paid_in(7, "6 then 4 pairs", &[6000, 4000], true).await;
+}
+
+/// S3-R3 and undo: a ₹10,000 tap shown by a ₹12,000 transfer (₹2,000 split off on its own), then
+/// undone: the whole ₹12,000 is joy's own split again, counted once, and the balances keep it.
+#[tokio::test]
+async fn undoing_a_tap_with_an_excess_gives_the_whole_transfer_back() {
+    let t = app_at(None, NOW).await;
+    let s = person(&t).await;
+    let p = seed(&t, &s).await;
+    let id = tap_and_see(&t, &s, &p, 1_000_000, 12000, (430_599_990_501, 430_599_990_502)).await;
+    let later = app_at(Some(t.db.clone()), LATER).await;
+    ok(&later, &s, "/api/moves/undo", json!({"move_id": id})).await;
+    let money: Vec<(i64, String)> = sqlx::query_as("SELECT amount_paise, source FROM moves WHERE user_id = ? AND amount_paise > 0 ORDER BY rowid").bind(&s.user_id).fetch_all(&t.db).await.unwrap();
+    assert_eq!(money.iter().map(|m| m.0).sum::<i64>(), 1_200_000, "{money:?}");
+    assert!(money.iter().all(|m| m.1 == "bank"), "{money:?}");
+    let bal = |id: &str| format!("SELECT balance_paise FROM accounts WHERE account_id = '{p}{id}'");
+    assert_eq!(t.scalar(&bal("kotak")).await, 5_233_400 + 1_200_000);
+    assert_eq!(t.scalar(&bal("hdfc")).await, 3_500_000 - 1_200_000);
+}

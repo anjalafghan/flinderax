@@ -10,8 +10,9 @@
 //! statement row, a move dated on its day), so a real figure dated before the tap never counts it
 //! twice (R17).
 //! One tap can also be paid as several credits, or as more than was tapped: the credits around it
-//! that add up to at least the tap are all its own (zero-amount cover rows with `tap_id`), and none
-//! of them counts again. A credit nobody tapped for becomes `source = 'bank'` moves, split by
+//! that add up to at least the tap are taken by it (zero-amount cover rows with `tap_id`), and what
+//! they bring beyond the tap is split on its own as untapped money (S3-R3). A tap shown in full
+//! takes no further row (S3-R1). A credit nobody tapped for becomes `source = 'bank'` moves, split by
 //! `rules::money::transfers::Open::split`: savings first, then card bills.
 //!
 //! The other way (S2-R15): money out of the reserve into the spending account. A reserve debit or a

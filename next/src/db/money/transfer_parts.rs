@@ -4,7 +4,9 @@
 //! savings and card money again, and the tap's own balance moves give way to it
 //! ([`super::transfers::give_way`]: once the bank shows any of a tap, the tap stands for no more
 //! than the bank has shown). The rest, ₹4,000, is "tapped, not seen yet" (`MoveRow::unseen_paise`)
-//! until another transfer shows it. A tap only takes a part it still has room for.
+//! until another transfer shows it. A tap takes a part it still has room for; a pair bigger than
+//! its rest, within `MATCH_DAYS`, covers the rest and its excess is split on its own (S3-R3). Past
+//! them, only the exact rest links (S2-R50).
 //!
 //! Either order: the pair after the tap ([`part_of_a_tap`], from `observe`), or the pair first and
 //! the tap after it ([`seen_parts`], from `claim_seen`).
@@ -29,8 +31,9 @@ pub async fn unseen_of(conn: &mut SqliteConnection, tap: &str, amount: i64) -> R
 /// The transfer `debit` → `credit` (the same amount), when an "I moved" tap the same way within
 /// `MATCH_DAYS` still has room for it, or (S2-R50) when it is exactly the unseen rest of a tap the
 /// bank has shown part of, within the question window (`QUESTION_DAYS`): linked to the closest such
-/// tap as part of it. Whether one took it.
-pub async fn part_of_a_tap(conn: &mut SqliteConnection, ctx: &Ctx, user_id: &str, credit: &Row, debit: &Row, now: OffsetDateTime) -> Result<bool, AppError> {
+/// tap as part of it; a pair bigger than such a tap's rest (within `MATCH_DAYS`) covers the rest and
+/// its excess is its own allocation (S3-R3). Whether one took it.
+pub async fn part_of_a_tap(conn: &mut SqliteConnection, ctx: &mut Ctx, user_id: &str, credit: &Row, debit: &Row, now: OffsetDateTime) -> Result<bool, AppError> {
     let taps: Vec<(String, i64, i64)> = sqlx::query_as(
         "SELECT move_id, amount_paise, CAST(abs(julianday(date(created_at, ?6)) - julianday(?4)) AS INTEGER) FROM moves
           WHERE user_id = ?1 AND source = 'tap' AND mode = 'moved' AND from_account_id = ?2 AND to_account_id = ?3
@@ -49,7 +52,9 @@ pub async fn part_of_a_tap(conn: &mut SqliteConnection, ctx: &Ctx, user_id: &str
         let unseen = unseen_of(conn, &tap, amount).await?;
         // Within the ±3 days any part fits; later, only the whole rest of a tap the bank has
         // already shown part of (S2-R50).
-        let fits = if days <= MATCH_DAYS { unseen >= credit.amount } else { unseen == credit.amount && unseen < amount };
+        // S3-R3: within them a bigger pair covers the rest of a tap the bank has shown part of,
+        // and what it brings beyond that rest is its own allocation.
+        let fits = if days <= MATCH_DAYS { unseen >= credit.amount || (unseen > 0 && unseen < amount) } else { unseen == credit.amount && unseen < amount };
         if !fits {
             continue;
         }
@@ -57,6 +62,7 @@ pub async fn part_of_a_tap(conn: &mut SqliteConnection, ctx: &Ctx, user_id: &str
         mark_transfer(conn, user_id, &credit.txn_id).await?;
         mark_transfer(conn, user_id, &debit.txn_id).await?;
         give_way(conn, ctx.offset_minutes(), std::slice::from_ref(&tap), &[credit.clone(), debit.clone()]).await?;
+        split_excess(conn, ctx, user_id, &[(credit.clone(), Some(debit.txn_id.clone()))], credit.amount.saturating_sub(unseen), now).await?;
         return Ok(true);
     }
     Ok(false)
@@ -138,6 +144,28 @@ pub async fn release_parts(conn: &mut SqliteConnection, ctx: &mut Ctx, user_id: 
             let link = BankLink { from_account: Some(&debit.account_id), to_account: &credit.account_id, to_txn: &credit.txn_id, from_txn: Some(&debit.txn_id) };
             insert_bank_moves(conn, user_id, &pieces, &link, now).await?;
         }
+    }
+    Ok(())
+}
+
+/// S3-R3: what bank rows a tap took brought beyond what the tap still had to see is not the tap's:
+/// it is split as untapped money (savings first, then card money) on those rows, the last taken
+/// first, each at most its own amount. (credit, its debit) pairs in the order taken.
+pub async fn split_excess(conn: &mut SqliteConnection, ctx: &mut Ctx, user_id: &str, taken: &[(Row, Option<String>)], excess: i64, now: OffsetDateTime) -> Result<(), AppError> {
+    let mut left = excess.max(0);
+    for (credit, debit) in taken.iter().rev() {
+        if left <= 0 {
+            break;
+        }
+        let part = left.min(credit.amount);
+        left -= part;
+        let from_account = match debit {
+            Some(d) => load_row(conn, user_id, d).await?.map(|r| r.account_id),
+            None => None,
+        };
+        let pieces = ctx.pieces(part, credit.on, None);
+        let link = BankLink { from_account: from_account.as_deref(), to_account: &credit.account_id, to_txn: &credit.txn_id, from_txn: debit.as_deref() };
+        insert_bank_moves(conn, user_id, &pieces, &link, now).await?;
     }
     Ok(())
 }

@@ -17,9 +17,10 @@ use super::transfers::{find_debit, load_row, mark_transfer, Ctx, Row};
 /// A credit no tap matches exactly may still be one: the bank can pay one "I moved" as several
 /// transfers, or as more than was tapped. The taps of one day are taken by every own-money credit
 /// within `MATCH_DAYS` of them once those credits add up to at least what was tapped
-/// (`rules::money::transfers::cover_taps`). Once they are reached, a later credit is its own
-/// transfer (S3-R1: a tap shown in full takes no further pairs). The taps stay the record of the money: the credits they take drop their bank moves, and
-/// the taps' own balance moves give way to them. Returns true when a tap took `credit`.
+/// (`rules::money::transfers::cover_taps`); what they bring beyond what the taps still had to see
+/// is untapped money, split on its own (S3-R3). Once a tap is shown in full, a later credit is its
+/// own transfer (S3-R1). The credits taken drop their bank moves, and the taps' own balance moves
+/// give way to them. Returns true when a tap took `credit`.
 pub(super) async fn cover_taps(conn: &mut SqliteConnection, ctx: &mut Ctx, user_id: &str, credit: &Row, now: OffsetDateTime) -> Result<bool, AppError> {
     let on = credit.on.to_string();
     // S3-R1: a tap the bank has shown in full takes no further credit; one shown only in part
@@ -64,6 +65,12 @@ pub(super) async fn cover_taps(conn: &mut SqliteConnection, ctx: &mut Ctx, user_
         .fetch_all(&mut *conn)
         .await?;
         let Some(anchor) = taps.first() else { continue };
+        // What the taps still had to see before these credits (S3-R3: beyond it is not theirs).
+        let mut open = 0i64;
+        for id in &taps {
+            let amount: i64 = sqlx::query_scalar("SELECT amount_paise FROM moves WHERE move_id = ?").bind(id).fetch_one(&mut *conn).await?;
+            open += super::transfer_parts::unseen_of(conn, id, amount).await?;
+        }
         // The taps' own bank rows are the transfer closest to what was tapped.
         credits.sort_by_key(|c| ((c.amount - tapped).abs(), c.on));
         let pairs = take(conn, Some(&mut *ctx), user_id, anchor, &credits, now).await?;
@@ -78,6 +85,9 @@ pub(super) async fn cover_taps(conn: &mut SqliteConnection, ctx: &mut Ctx, user_
         }
         let rows = taken_rows(conn, user_id, &pairs).await?;
         give_way(conn, ctx.offset_minutes(), &taps, &rows).await?;
+        let taken: Vec<(Row, Option<String>)> = credits.iter().cloned().zip(pairs.into_iter().map(|p| p.1)).collect();
+        let brought = credits.iter().map(|c| c.amount).fold(0i64, i64::saturating_add);
+        super::transfer_parts::split_excess(conn, ctx, user_id, &taken, brought.saturating_sub(open), now).await?;
         return Ok(true);
     }
     Ok(false)
