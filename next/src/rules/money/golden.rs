@@ -145,6 +145,8 @@ fn busy(today: Date) -> PlanInput {
         before_answers: Vec::new(),
         balance_checks: Vec::new(),
         archived_goals: Vec::new(),
+        dated: Default::default(),
+        tapped: Vec::new(),
     }
 }
 

@@ -32,6 +32,7 @@ const AT: &str = "2026-11-01T10:00:00Z";
 async fn seed_ledger(t: &TestApp, id: &str) {
     for sql in [
         format!("INSERT INTO accounts (account_id, user_id, name, kind) VALUES ('acc-{id}', '{id}', 'Salary', 'bank')"),
+        format!("INSERT INTO balance_figures (account_id, at, paise, source) VALUES ('acc-{id}', '2026-11-01T09:00:00Z', 100, 'typed')"),
         format!("INSERT INTO balance_moves (move_id, account_id, at, amount_paise) VALUES ('mv-{id}', 'acc-{id}', '2026-11-01T10:00:00Z', -500)"),
         format!("INSERT INTO balance_snapshots (snapshot_id, user_id, account_id, as_of, balance_paise, source) VALUES ('snap-{id}', '{id}', 'acc-{id}', '2026-11-01', 100, 'typed')"),
         format!("INSERT INTO cards (card_id, user_id, card_name, card_bank, card_primary_color, card_secondary_color) VALUES ('card-{id}', '{id}', 'Everyday', 'ACME', 1, 2)"),
@@ -90,7 +91,7 @@ async fn export_has_every_kept_table_and_no_secrets() {
     assert!(r.headers["content-disposition"].to_str().unwrap().starts_with("attachment; filename=\"joy-"));
     let data = &r.json["data"];
     for k in [
-        "accounts", "balance_snapshots", "balance_history", "balance_moves", "cards", "statement_imports", "statement_profiles", "transactions",
+        "accounts", "balance_snapshots", "balance_history", "balance_figures", "balance_moves", "cards", "statement_imports", "statement_profiles", "transactions",
         "merchant_rules", "unrecognized_alerts", "audit_log", "income_sources", "commitments", "goals", "goal_contributions", "goal_skips",
         "bill_set_asides", "moves", "auto_postings", "card_snapshots", "card_emis", "pending_charges", "user_settings", "reminder_feeds",
         "reserve_answers", "reserve_before_answers", "balance_checks",

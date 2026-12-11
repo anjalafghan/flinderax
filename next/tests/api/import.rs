@@ -95,11 +95,15 @@ async fn imports_every_kept_table() {
         assert!(report.tables.contains(&(m.new.to_string(), o, n)), "{} in the report", m.new);
     }
     // The new schema has no table the maps don't fill, but the new ones that start empty.
-    let mut kept: Vec<&str> = tables::KEPT.iter().map(|m| m.new).chain(tables::NEW_EMPTY.iter().map(|(t, _)| *t)).collect();
+    let mut kept: Vec<&str> =
+        tables::KEPT.iter().map(|m| m.new).chain(tables::NEW_EMPTY.iter().chain(tables::DERIVED).map(|(t, _)| *t)).collect();
     kept.sort();
     for (t, _) in tables::NEW_EMPTY {
         assert_eq!(count(&new, t).await, 0, "{t} starts empty");
     }
+    // Each account with a real figure starts its figure history with it (S2-R45).
+    let figures: (i64, i64) = sqlx::query_as("SELECT (SELECT COUNT(*) FROM balance_figures), (SELECT COUNT(*) FROM accounts WHERE balance_as_of IS NOT NULL)").fetch_one(&new).await.unwrap();
+    assert_eq!(figures.0, figures.1);
     // Every account's real figure is its old balance; no moves come over.
     let off: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM accounts WHERE base_paise <> balance_paise").fetch_one(&new).await.unwrap();
     assert_eq!(off, 0);
@@ -166,7 +170,7 @@ async fn balance_history_is_copied_not_regenerated() {
     assert_eq!(ids, old_ids);
     // …and they are back afterwards.
     let triggers: Vec<String> = sqlx::query_scalar("SELECT name FROM sqlite_master WHERE type = 'trigger' ORDER BY name").fetch_all(&new).await.unwrap();
-    assert_eq!(triggers, ["trg_accounts_balance_insert", "trg_accounts_balance_update"]);
+    assert_eq!(triggers, ["trg_accounts_balance_insert", "trg_accounts_balance_update", "trg_accounts_figure_insert", "trg_accounts_figure_update"]);
     sqlx::query("UPDATE accounts SET balance_paise = balance_paise + 1 WHERE account_id = 'a_cash'").execute(&new).await.unwrap();
     assert_eq!(count(&new, "balance_history").await, old_ids.len() as u64 + 1);
 }

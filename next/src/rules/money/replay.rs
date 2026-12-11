@@ -196,12 +196,23 @@ fn with_answers(input: &PlanInput) -> (PlanInput, Plan, Done) {
         if validate_among(&cur, &given_targets(&cur, &p), q, &a.parts).is_err() {
             continue;
         }
-        let Some(reserve) = p.accounts.iter().find(|x| x.account_id == q.account_id) else { continue };
+        // S2-R45: worked out from the account as it stood just before the withdrawal, when the
+        // loader dated it; nothing dated after it changes its draws.
+        let then = cur.as_at(&q.txn_id, &q.account_id, q.on);
+        let then_plan = then.as_ref().map(plan_once);
+        let (at_input, at_plan) = match (&then, &then_plan) {
+            (Some(i), Some(tp)) => (i, tp),
+            _ => (&cur, &p),
+        };
+        let Some(reserve) = at_plan.accounts.iter().find(|x| x.account_id == q.account_id) else { continue };
+        let mut q = q.clone();
+        if then.is_some() {
+            q.free_before_paise = reserve.free.paise;
+        }
         let bills = bills_paid(&cur, &a.parts, q.on);
-        let holds = bill_holds(&cur, &p, &q.account_id, &bills);
-        let Ok(draws) = allocate_among(q, &a.parts, reserve, &p.budget.goals, &archived_in(&cur, &q.account_id), &holds) else { continue };
+        let holds = bill_holds(at_input, at_plan, &q.account_id, &bills);
+        let Ok(draws) = allocate_among(&q, &a.parts, reserve, &at_plan.budget.goals, &archived_in(at_input, &q.account_id), &holds) else { continue };
         let covered = draws.iter().map(|d| d.amount_paise).fold(q.free_before_paise.max(0), i64::saturating_add);
-        let q = q.clone();
         apply(&mut cur, &q, &a.parts, &draws, q.amount_paise.saturating_sub(covered).max(0));
         for (cid, due, amount) in bills {
             cur.answered_bills.push(AnsweredBill { txn_id: a.txn_id.clone(), commitment_id: cid, on: q.on, amount, due });
@@ -409,3 +420,7 @@ pub fn reroute_untaken(input: &PlanInput, plan: &Plan) -> Option<PlanInput> {
     }
     next
 }
+
+#[cfg(test)]
+#[path = "replay_props.rs"]
+mod props;

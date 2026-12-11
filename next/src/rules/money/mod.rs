@@ -18,6 +18,7 @@ pub mod goals;
 pub mod how;
 pub mod income;
 pub mod input;
+pub mod input_dated;
 pub mod order;
 pub mod period;
 pub mod questions;

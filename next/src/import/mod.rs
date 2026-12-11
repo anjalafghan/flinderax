@@ -23,7 +23,7 @@ use sqlx::{
 };
 
 use archive::{Val, quote_ident, typed_select};
-use tables::{Conv, Fate, KEPT, NEW_EMPTY, REPLACED, TableMap};
+use tables::{Conv, DERIVED, Fate, KEPT, NEW_EMPTY, REPLACED, TableMap};
 
 /// What an import did: per kept table, the old and new row counts; per archived table, its rows.
 #[derive(Debug, Default)]
@@ -207,7 +207,7 @@ async fn check_new_columns(conn: &mut SqliteConnection) -> anyhow::Result<()> {
     let mut unfilled = Vec::new();
     for t in sqlx::query_scalar::<_, String>(USER_TABLES).fetch_all(&mut *conn).await? {
         let Some(m) = KEPT.iter().find(|m| m.new == t) else {
-            if !NEW_EMPTY.iter().any(|(n, _)| *n == t) {
+            if !NEW_EMPTY.iter().chain(DERIVED).any(|(n, _)| *n == t) {
                 unfilled.push(format!("table {t}"));
             }
             continue;
@@ -246,6 +246,16 @@ async fn copy_tables(conn: &mut SqliteConnection, old: &mut SqliteConnection, ol
     }
     for (_, sql) in &triggers {
         sqlx::query(sqlx::AssertSqlSafe(sql.clone())).execute(&mut *conn).await?;
+    }
+    // Each account's real figure starts its figure history (S2-R45), as migration 0010 did.
+    sqlx::query(
+        "INSERT INTO balance_figures (account_id, at, paise, source)
+         SELECT account_id, balance_as_of, base_paise, balance_source FROM accounts WHERE balance_as_of IS NOT NULL ORDER BY rowid",
+    )
+    .execute(&mut *conn)
+    .await?;
+    for (t, how) in DERIVED {
+        report.notes.push(format!("{t} is filled from the copied rows ({how})"));
     }
     drop_phantom_credits(conn, report).await?;
     refile_cred_credits(conn, report).await?;

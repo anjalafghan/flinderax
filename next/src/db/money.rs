@@ -9,6 +9,7 @@ pub mod answers;
 pub mod cards;
 pub mod checks;
 pub mod commitments;
+pub mod dated;
 pub mod goals;
 pub mod moves;
 pub mod planned;
@@ -157,6 +158,10 @@ pub async fn load_input(conn: &mut SqliteConnection, user_id: &str, today: Date,
         .filter(|a| !known.move_txns.contains(&a.answer.txn_id) || a.answer.parts.iter().all(|p| p.kind == AnswerKind::MovedToSpending))
         .collect();
     let questions = questions_of(&ledger, &asked, &stored, &accounts);
+    let answered: Vec<(String, String)> =
+        stored.iter().filter_map(|a| questions.iter().find(|q| q.txn_id == a.answer.txn_id).map(|q| (q.txn_id.clone(), q.account_id.clone()))).collect();
+    let dated = dated::load(conn, user_id, &answered, offset_minutes).await?;
+    let tapped = dated::tapped(conn, user_id, offset_minutes).await?;
     Ok(PlanInput {
         today,
         accounts,
@@ -177,6 +182,8 @@ pub async fn load_input(conn: &mut SqliteConnection, user_id: &str, today: Date,
         before_answers,
         balance_checks: checks::latest(conn, user_id).await?,
         archived_goals: goals::load_goals_where(conn, user_id, period.start, true).await?,
+        dated,
+        tapped,
     })
 }
 

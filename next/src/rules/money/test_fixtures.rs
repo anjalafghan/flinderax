@@ -127,6 +127,8 @@ pub fn fixture() -> PlanInput {
         before_answers: vec![],
         balance_checks: Vec::new(),
         archived_goals: Vec::new(),
+        dated: Default::default(),
+        tapped: Vec::new(),
     }
 }
 
@@ -203,5 +205,7 @@ pub fn gold() -> PlanInput {
         before_answers: vec![],
         balance_checks: Vec::new(),
         archived_goals: Vec::new(),
+        dated: Default::default(),
+        tapped: Vec::new(),
     }
 }

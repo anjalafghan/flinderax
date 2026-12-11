@@ -398,6 +398,10 @@ pub struct PlanInput {
     /// Goals put away. They take no share and hold no earmark, but an answer given while one was
     /// live still draws on it (S2-R31): archiving never re-opens an answered withdrawal.
     pub archived_goals: Vec<GoalIn>,
+    /// How each reserve stood at its withdrawals, from dated data (S2-R45).
+    pub dated: super::input_dated::DatedIn,
+    /// Taps the bank has shown only part of: the rest stays earmarked where it left (S2-R47).
+    pub tapped: Vec<super::input_dated::TappedIn>,
 }
 
 impl PlanInput {
@@ -473,27 +477,5 @@ impl<'a> Accounts<'a> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn categories_map_to_default_buckets() {
-        assert_eq!(default_bucket("sip"), Bucket::Savings);
-        assert_eq!(default_bucket("rd"), Bucket::Savings);
-        assert_eq!(default_bucket("subscription"), Bucket::Wants);
-        assert_eq!(default_bucket("bills"), Bucket::Needs);
-        assert_eq!(default_bucket("gym"), Bucket::Needs);
-        for c in ["emi", "rent", "family", "phone", "internet", "transport", "car", "insurance", "health", "fees"] {
-            assert_eq!(default_bucket(c), Bucket::Needs, "{c}");
-        }
-        for c in ["shopping", "dates", "gifts", "travel"] {
-            assert_eq!(default_bucket(c), Bucket::Wants, "{c}");
-        }
-        assert_eq!(default_bucket("investment"), Bucket::Savings);
-        assert_eq!(Bucket::parse("wants"), Some(Bucket::Wants));
-        assert_eq!(Bucket::parse("nope"), None);
-        assert_eq!(GoalBucket::parse("wants"), Some(GoalBucket::Wants));
-        assert_eq!(Role::parse("reserve"), Role::Reserve);
-        assert_eq!(Role::parse("savings"), Role::Other);
-    }
-}
+#[path = "input_tests.rs"]
+mod tests;

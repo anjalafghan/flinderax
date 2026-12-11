@@ -421,6 +421,13 @@ pub const NEW_EMPTY: &[(&str, &str)] = &[
     ("balance_checks", "the bank texts' checks of the engine are new: the old app kept no expected balance to check against"),
 ];
 
+/// Tables new in this app that the import fills from the kept ones once they are copied, each with
+/// how.
+pub const DERIVED: &[(&str, &str)] = &[(
+    "balance_figures",
+    "one row per account with a real figure: its base at balance_as_of (the old app kept no earlier figures)",
+)];
+
 /// Removed features: their rows go to `removed-<day>.json` and nowhere else.
 pub const REMOVED: &[&str] = &[
     "education_plan",

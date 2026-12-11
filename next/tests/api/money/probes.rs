@@ -1,0 +1,154 @@
+//! The final review's probes (Stage 2), as tests: an answered withdrawal's draws are fixed at the
+//! withdrawal (S2-R45), settling reaches a fixed point (S2-R46), a tap's unseen remainder stays
+//! earmarked where it left (S2-R47), and an answer returns the plan the next GET shows (S2-R48).
+//! The seed is the gold fixture with a want goal kept in Kotak.
+
+use axum::http::{Method, StatusCode};
+use joy_next::{http::build_router_with, state::AppState};
+use serde_json::{Value, json};
+use time::{OffsetDateTime, macros::datetime};
+
+use crate::common::{app_with, Res, Session, TestApp, COUNTER};
+
+/// 10 Dec 2026, 10:00 in India.
+const NOW: OffsetDateTime = datetime!(2026-12-10 04:30:00 UTC);
+/// Two hours later.
+const LATER: OffsetDateTime = datetime!(2026-12-10 06:30:00 UTC);
+
+async fn app_at(db: Option<sqlx::SqlitePool>, at: OffsetDateTime) -> TestApp {
+    match db {
+        None => app_with(|s| s.at(at), |_| axum::Router::new()).await,
+        Some(db) => TestApp { app: build_router_with(AppState::for_tests(db.clone()).at(at), axum::Router::new()), db },
+    }
+}
+
+async fn person(t: &TestApp) -> Session {
+    let real = TestApp { app: build_router_with(AppState::for_tests(t.db.clone()), axum::Router::new()), db: t.db.clone() };
+    real.sign_up(&format!("probe{}", COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed))).await
+}
+
+async fn get_as(t: &TestApp, s: &Session, path: &str) -> Res {
+    t.call(Method::GET, path, &[("authorization", &s.bearer())], None).await
+}
+
+async fn post_as(t: &TestApp, s: &Session, path: &str, body: Value) -> Res {
+    t.call(Method::POST, path, &[("authorization", &s.bearer())], Some(body)).await
+}
+
+async fn ok(t: &TestApp, s: &Session, path: &str, body: Value) -> Value {
+    let r = post_as(t, s, path, body.clone()).await;
+    assert!(r.status.is_success(), "{path} {body}: {} {}", r.status, r.text);
+    r.json
+}
+
+async fn exec(t: &TestApp, s: &Session, p: &str, sql: &str) {
+    t.exec(&sql.replace("{u}", &s.user_id).replace("{p}", p)).await;
+}
+
+/// The gold fixture with a want goal (Want B, ₹3,000 of ₹4,000) kept in Kotak, and one Kotak
+/// withdrawal: ₹32,910 on 9 Dec. Returns the prefix.
+async fn seed(t: &TestApp, s: &Session) -> String {
+    let p = format!("x{}", COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+    exec(t, s, &p, "INSERT INTO accounts (account_id, user_id, name, kind, balance_paise, base_paise, role, locked, balance_as_of, balance_source, last_4_digits) VALUES
+        ('{p}hdfc', '{u}', 'HDFC', 'bank', 3500000, 3500000, 'spending', 0, '2026-12-10T00:00:00Z', 'typed', '1111'),
+        ('{p}kotak', '{u}', 'Kotak', 'bank', 1942400, 1942400, 'reserve', 0, '2026-12-10T00:00:00Z', 'typed', '2222')").await;
+    exec(t, s, &p, "INSERT INTO income_sources (income_id, user_id, label, amount_paise, day_of_month, account_id, created_at)
+        VALUES ('{p}pay', '{u}', 'Salary', 9500000, 30, '{p}hdfc', '2026-01-01T00:00:00Z')").await;
+    exec(t, s, &p, "INSERT INTO commitments (commitment_id, user_id, label, amount_paise, day_of_month, account_id, category, bucket, frequency, due_month, start_month, created_at) VALUES
+        ('{p}rent', '{u}', 'Rent', 2200000, 3, '{p}hdfc', 'rent', 'needs', 'monthly', NULL, NULL, '2026-01-01T00:00:00Z'),
+        ('{p}sip', '{u}', 'SIP', 3000000, 7, '{p}hdfc', 'sip', 'savings', 'monthly', NULL, NULL, '2026-01-01T00:00:00Z'),
+        ('{p}ins', '{u}', 'Insurance', 1149600, 12, '{p}kotak', 'insurance', 'needs', 'yearly', 1, '2027-01', '2026-01-01T00:00:00Z')").await;
+    exec(t, s, &p, "INSERT INTO user_settings (user_id, spending_paise, allocation_day) VALUES ('{u}', 1900000, 2)").await;
+    exec(t, s, &p, "INSERT INTO goals (goal_id, user_id, name, kind, target_paise, priority, created_at, bucket, target_date, repeat_months) VALUES
+        ('{p}em', '{u}', 'Emergency', 'emergency', 3000000, 1, '2026-01-01T00:00:00Z', 'needs', NULL, NULL),
+        ('{p}bk', '{u}', 'Backup', 'emergency', 10000000, 2, '2026-01-01T00:00:00Z', 'needs', '2027-12-01', NULL),
+        ('{p}perf', '{u}', 'Want B', 'custom', 400000, 4, '2026-01-01T00:00:00Z', 'wants', '2027-02-01', 4)").await;
+    exec(t, s, &p, "INSERT INTO goal_contributions (goal_id, amount_paise, on_day, created_at) VALUES
+        ('{p}em', 2000000, '2026-08-01', '2026-08-01T00:00:00Z'), ('{p}bk', 634500, '2026-08-01', '2026-08-01T00:00:00Z'), ('{p}perf', 300000, '2026-08-01', '2026-08-01T00:00:00Z')").await;
+    exec(t, s, &p, "INSERT INTO bill_set_asides (set_aside_id, user_id, commitment_id, due_on, amount_paise, created_at)
+        VALUES ('{p}sa', '{u}', '{p}ins', '2027-01-12', 95800, '2026-11-01T00:00:00Z')").await;
+    exec(t, s, &p, "INSERT INTO transactions (txn_id, user_id, occurred_on, direction, amount_paise, merchant, category, account_id, source, dedupe_key) VALUES
+        ('{p}gold', '{u}', '2026-12-09', 'debit', 3291000, 'Merchant B', 'uncategorized', '{p}kotak', 'sms', '{p}k2')").await;
+    p
+}
+
+async fn summary(t: &TestApp, s: &Session) -> Value {
+    let r = get_as(t, s, "/api/dashboard/summary").await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    r.json
+}
+
+fn account<'a>(plan: &'a Value, id: &str) -> &'a Value {
+    plan["accounts"].as_array().unwrap().iter().find(|a| a["account_id"] == id).unwrap()
+}
+
+/// (goal id, saved) of every goal.
+fn saved(plan: &Value) -> Vec<(String, i64)> {
+    plan["budget"]["goals"].as_array().unwrap().iter().map(|g| (g["id"].as_str().unwrap().to_string(), g["saved_paise"].as_i64().unwrap())).collect()
+}
+
+fn saved_of(plan: &Value, id: &str) -> i64 {
+    saved(plan).into_iter().find(|(g, _)| g == id).map(|x| x.1).unwrap()
+}
+
+fn draws_of(plan: &Value, txn: &str) -> Value {
+    plan["questions"].as_array().unwrap().iter().find(|q| q["txn_id"] == txn).unwrap()["draws"].clone()
+}
+
+/// Every account's earmarks plus free are its balance, and the gap is what free is short.
+fn sums_hold(plan: &Value) {
+    for a in plan["accounts"].as_array().unwrap() {
+        let marks: i64 = a["earmarks"].as_array().unwrap().iter().map(|m| m["paise"].as_i64().unwrap()).sum();
+        let free = a["free"]["paise"].as_i64().unwrap();
+        assert_eq!(marks + free, a["balance_paise"].as_i64().unwrap(), "{a}");
+        if free < 0 {
+            assert_eq!(a["gap"]["paise"].as_i64().unwrap(), -free, "{a}");
+        }
+    }
+}
+
+/// Probe B (S2-R45): the gold withdrawal answered "invested", then Kotak typed ₹5,000 lower. The
+/// draws stay as they were; the ₹5,000 is a gap asked as money that went before.
+#[tokio::test]
+async fn a_later_lower_figure_never_changes_an_answered_withdrawal() {
+    let t = app_at(None, NOW).await;
+    let s = person(&t).await;
+    let p = seed(&t, &s).await;
+    ok(&t, &s, "/api/money/questions/answer", json!({"txn_id": format!("{p}gold"), "parts": [{"kind": "invested", "amount_paise": 3_291_000}]})).await;
+    let a = summary(&t, &s).await;
+    let kotak = format!("{p}kotak");
+    let before = account(&a, &kotak).clone();
+    let later = app_at(Some(t.db.clone()), LATER).await;
+    let typed = (before["balance_paise"].as_i64().unwrap() - 500_000) / 100;
+    ok(&later, &s, "/api/account/update_balance", json!({"account_id": kotak, "balance": typed.to_string()})).await;
+    let b = summary(&later, &s).await;
+    sums_hold(&b);
+    assert_eq!(saved(&b), saved(&a), "goal money moved after a later loss");
+    assert_eq!(draws_of(&b, &format!("{p}gold")), draws_of(&a, &format!("{p}gold")));
+    let k = account(&b, &kotak);
+    assert_eq!(k["free"]["paise"].as_i64().unwrap(), before["free"]["paise"].as_i64().unwrap() - 500_000, "{k}");
+    // The loss shows: an undated "money that went before" question for it.
+    let q = b["questions"].as_array().unwrap().iter().find(|q| q["txn_id"] == format!("before:{kotak}")).unwrap_or_else(|| panic!("{}", b["questions"]));
+    assert_eq!(q["amount_paise"].as_i64().unwrap() - q["answered_paise"].as_i64().unwrap(), 500_000, "{q}");
+}
+
+/// Probe C (S2-R45): after the answer, ₹1,000 recorded toward Want B (kept in Kotak). It comes out
+/// of free money (a gap when there is none); no need goal pays for it.
+#[tokio::test]
+async fn a_later_want_contribution_comes_out_of_free_money_not_a_need() {
+    let t = app_at(None, NOW).await;
+    let s = person(&t).await;
+    let p = seed(&t, &s).await;
+    ok(&t, &s, "/api/money/questions/answer", json!({"txn_id": format!("{p}gold"), "parts": [{"kind": "invested", "amount_paise": 3_291_000}]})).await;
+    let a = summary(&t, &s).await;
+    ok(&t, &s, "/api/goals/contribute", json!({"goal_id": format!("{p}perf"), "amount_paise": 100_000})).await;
+    let b = summary(&t, &s).await;
+    sums_hold(&b);
+    for need in ["em", "bk"] {
+        assert_eq!(saved_of(&b, &format!("{p}{need}")), saved_of(&a, &format!("{p}{need}")), "a need paid for the want");
+    }
+    assert_eq!(saved_of(&b, &format!("{p}perf")), saved_of(&a, &format!("{p}perf")) + 100_000);
+    let kotak = format!("{p}kotak");
+    assert_eq!(account(&b, &kotak)["free"]["paise"].as_i64().unwrap(), account(&a, &kotak)["free"]["paise"].as_i64().unwrap() - 100_000);
+    assert_eq!(draws_of(&b, &format!("{p}gold")), draws_of(&a, &format!("{p}gold")));
+}

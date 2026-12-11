@@ -58,6 +58,8 @@ pub(crate) const USER_TABLES: &[(&str, &str)] = &[
     ("accounts", "SELECT * FROM accounts WHERE user_id = ?"),
     ("balance_snapshots", "SELECT * FROM balance_snapshots WHERE user_id = ?"),
     ("balance_history", "SELECT h.* FROM balance_history h JOIN accounts a ON a.account_id = h.account_id WHERE a.user_id = ?"),
+    // Every real figure each account has had (S2-R45).
+    ("balance_figures", "SELECT f.* FROM balance_figures f JOIN accounts a ON a.account_id = f.account_id WHERE a.user_id = ?"),
     // The amount-only moves on top of each account's real figure (`base_paise`, in accounts).
     ("balance_moves", "SELECT m.* FROM balance_moves m JOIN accounts a ON a.account_id = m.account_id WHERE a.user_id = ?"),
     ("cards", "SELECT * FROM cards WHERE user_id = ?"),

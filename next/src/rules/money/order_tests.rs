@@ -60,6 +60,8 @@ fn input() -> PlanInput {
         before_answers: vec![],
         balance_checks: Vec::new(),
         archived_goals: Vec::new(),
+        dated: Default::default(),
+        tapped: Vec::new(),
     }
 }
 

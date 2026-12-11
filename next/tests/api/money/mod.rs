@@ -8,5 +8,6 @@ mod checks;
 mod goals;
 mod moves;
 mod plan;
+mod probes;
 mod questions;
 mod summary;
