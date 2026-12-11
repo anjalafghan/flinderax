@@ -336,17 +336,31 @@ fn convert(conv: Conv, v: Val) -> Result<Val, String> {
 /// amount and reference, both rows are statement rows, and the credit was made before the fix. They
 /// are dropped (the statement lists only the debits); only their count is reported.
 async fn drop_phantom_credits(conn: &mut SqliteConnection, report: &mut ImportReport) -> anyhow::Result<()> {
-    let dropped = sqlx::query(
-        "DELETE FROM transactions AS c
+    // Compared as instants (`datetime`), never as text, whatever the stored form of the time.
+    const PHANTOM: &str = "SELECT c.txn_id FROM transactions AS c
           WHERE c.direction = 'credit' AND c.on_statement = 1 AND c.rrn IS NOT NULL AND c.account_id IS NOT NULL
-            AND c.created_at < '2026-11-11T00:00:00Z'
+            AND datetime(c.created_at) < datetime('2026-11-11T00:00:00Z')
             AND EXISTS (SELECT 1 FROM transactions d
                          WHERE d.direction = 'debit' AND d.on_statement = 1 AND d.account_id = c.account_id
-                           AND d.occurred_on = c.occurred_on AND d.amount_paise = c.amount_paise AND d.rrn = c.rrn)",
+                           AND d.occurred_on = c.occurred_on AND d.amount_paise = c.amount_paise AND d.rrn = c.rrn)";
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE TEMP TABLE phantom_credits AS {PHANTOM}"))).execute(&mut *conn).await?;
+    // The transfer matching linked some bank allocation moves to a phantom credit. One with nothing
+    // else behind it (no debit, not part of a tap) stands only for money that never arrived, so it
+    // goes; one also linked to a real debit keeps that debit and loses the phantom link.
+    let moves_dropped = sqlx::query(
+        "DELETE FROM moves WHERE source = 'bank' AND from_txn_id IS NULL AND tap_id IS NULL
+            AND to_txn_id IN (SELECT txn_id FROM phantom_credits)
+            AND NOT EXISTS (SELECT 1 FROM moves AS part WHERE part.tap_id = moves.move_id)",
     )
     .execute(&mut *conn)
     .await?
     .rows_affected();
+    let links_cleared = sqlx::query("UPDATE moves SET to_txn_id = NULL WHERE to_txn_id IN (SELECT txn_id FROM phantom_credits)").execute(&mut *conn).await?.rows_affected()
+        + sqlx::query("UPDATE moves SET from_txn_id = NULL WHERE from_txn_id IN (SELECT txn_id FROM phantom_credits)").execute(&mut *conn).await?.rows_affected();
+    let dropped = sqlx::query("DELETE FROM transactions WHERE txn_id IN (SELECT txn_id FROM phantom_credits)").execute(&mut *conn).await?.rows_affected();
+    sqlx::query("DROP TABLE phantom_credits").execute(&mut *conn).await?;
+    report.repairs.push(("phantom_bank_moves_dropped".to_string(), moves_dropped));
+    report.repairs.push(("phantom_move_links_cleared".to_string(), links_cleared));
     report.repairs.push(("phantom_statement_credits_dropped".to_string(), dropped));
     Ok(())
 }

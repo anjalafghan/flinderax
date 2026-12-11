@@ -77,12 +77,15 @@ pub fn new(input: &joy_next::rules::money::input::PlanInput, p: &joy_next::rules
         .filter(|a| a.role == Role::Reserve && accts.reserve.iter().any(|r| r.id == a.account_id))
         .map(|a| {
             let goals: i64 = a.earmarks.iter().filter(|e| matches!(e.kind, EarmarkKind::NeedGoal | EarmarkKind::WantGoal)).map(|e| e.paise).sum();
+            // Each card's money to move, from the card it is (looked up by id), paid from this account.
             let to_move: i64 = p
                 .cards
                 .iter()
-                .zip(&input.cards)
-                .filter(|(_, c)| card_home(c.pay_from.as_deref(), input, &accts) == Some(a.account_id.as_str()))
-                .map(|(out, _)| out.to_move_paise)
+                .filter(|out| {
+                    let pay_from = input.cards.iter().find(|c| c.card_id == out.card_id).and_then(|c| c.pay_from.as_deref());
+                    card_home(pay_from, input, &accts) == Some(a.account_id.as_str())
+                })
+                .map(|out| out.to_move_paise)
                 .sum();
             a.free.paise + goals - to_move
         })
@@ -107,6 +110,15 @@ pub fn new(input: &joy_next::rules::money::input::PlanInput, p: &joy_next::rules
         put(&mut m, &format!("account.{}.balance", a.id), a.balance);
     }
     m
+}
+
+/// The old loader reads the Dates month on the real clock (`joy::local_payload` through SQLite
+/// `'localtime'`, `joy::dates_saving` through `today_local()`), so on a past day it sees today's
+/// Dates. The checker corrects that by giving the old engine the new loader's Dates month for the
+/// day compared (S2-R43): the same budget, partner share and spending, so the figures built on it
+/// are compared every day.
+pub fn old_dates(new: &joy_next::rules::money::input::PlanInput) -> Option<joy::planner::DatesIn> {
+    new.dates.map(|d| joy::planner::DatesIn { budget: d.budget, partner_covers: d.partner_covers, spent: d.spent })
 }
 
 fn put(m: &mut Metrics, key: &str, v: i64) {
@@ -339,6 +351,14 @@ mod tests {
 
     fn diff(day: Date, metric: &str) -> Diff {
         Diff { day, user: 1, metric: metric.into(), old: Some(1), new: Some(2) }
+    }
+
+    #[test]
+    fn the_old_engine_gets_the_days_dates_month() {
+        let mut ni = fixture::new::busy(fixture::OCT5);
+        assert_eq!(old_dates(&ni), None);
+        ni.dates = Some(joy_next::rules::money::input::DatesIn { budget: 1_600_000, partner_covers: 600_000, spent: 41_900 });
+        assert_eq!(old_dates(&ni), Some(joy::planner::DatesIn { budget: 1_600_000, partner_covers: 600_000, spent: 41_900 }));
     }
 
     #[test]

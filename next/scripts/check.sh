@@ -11,8 +11,8 @@ step "cargo clippy --all-targets -- -D warnings"
 cargo clippy --all-targets -- -D warnings
 # The side-by-side checker (its own crate: links the old app and next as libraries). Its unit tests
 # run here; the run on the production copy is `bun run next:compare` (STAGE2_NOTES.md).
-step "compare: cargo test (next/compare)"
-(cd compare && SQLX_OFFLINE=true cargo test)
+step "compare: cargo test, clippy (next/compare)"
+(cd compare && SQLX_OFFLINE=true cargo test && SQLX_OFFLINE=true cargo clippy --all-targets -- -D warnings)
 
 if [ -f web/package.json ]; then
   step "web typecheck"; bun run --cwd web typecheck

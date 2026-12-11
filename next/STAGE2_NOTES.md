@@ -226,25 +226,22 @@
   every user and day. Neither side settles. Its unit tests run in `next/scripts/check.sh` (PF14).
 - **Data:** the production copy pulled 2026-12-09 20:30 (S2-R39: not pulled again for this run).
   Compared 2025-11-10 (the first statement import) to 2026-12-11: **397 days x 6 users**. Exit 0.
-- **Per code** (after fix round 1):
-  - `D7`: 3,894 differences on 386 days (2025-11-10 to 2026-11-30), max |diff| ₹16,000.00. All
-    Dates figures and the figures that follow them (Dates pot, Dates left, personal, left, overspend,
-    cash free, and Safe to Spend / per week on the 30 Nov payday). Cause: the old loader reads Dates
-    on the real clock (SQLite `'localtime'` for its six-month window, `today_local()` for the trips
-    RD in `dates_saving`), so on a past day it sees December's Dates (no month before June 2026, the
-    trips RD that starts in December); the new loader binds the day compared. D7 is the plan's code
-    for exactly this cause (the old app reading the real clock where the new one takes `today`), named
-    there for pending charges; the rules say so. Proof: run once with the old engine given the new
-    loader's Dates month (`DatesIn`), every one of these differences went and only the three S2-R29
-    lines below stayed. None on any December day.
-  - `R:S2-R29`: 3 differences on 1 day (2026-11-30, the payday a need goal was skipped), max |diff|
-    ₹200.00: the allocation, the need goals' total and the next goal's share. The skipped goal's
-    share is now worked out at its date before the skip, so no other goal's share changes.
-  - `R:S2-R40`: 12 differences on 12 days (one pay period, 18-29 Aug 2026), max |diff| ₹300.00:
-    a spread payment's paid amount. The import now drops the old app's phantom statement credits
-    (below); one of them mirrored a Kotak debit of the spread payment's category, which the new
-    engine counts (D3) and the phantom had cancelled as a refund. The old engine counts the
-    spending account only.
+- **The old loader's real clock (S2-R43, fix round 2).** The old loader reads the Dates month on
+  the real clock (SQLite `'localtime'` for its six-month window in `joy::local_payload`,
+  `today_local()` in `joy::dates_saving`), so on a past day it would see today's Dates. The checker
+  corrects that: in `compare_one` the old engine is given the new loader's Dates month for the day
+  compared (`metrics::old_dates`), so every figure built on Dates (Dates pot, Dates left, personal,
+  left, overspend, cash free, Safe to Spend) is compared on every day. (Fix round 1 allowed these as
+  D7 instead: 9 rules over 386 days; they are gone.)
+- **Per code** (after fix round 2):
+  - `R:S2-R29`: 6 differences on 1 day (2026-11-30, the payday a need goal was skipped), max one-day
+    diff ₹200.00: the allocation, the need goals' total, the next goal's share, personal, personal
+    left and left. The skipped goal's share is now worked out at its date before the skip, so no
+    other goal's share changes, and the skipped share is yours to spend.
+  - `R:S2-R40`: 12 differences on 12 days (one pay period in August 2026): one spread payment's paid
+    amount. The import now drops the old app's phantom statement credits (below); one of them
+    mirrored a reserve debit of the spread payment's category, which the new engine counts (D3) and
+    the phantom had cancelled as a refund. The old engine counts the spending account only.
   - No other code was needed: every other figure (budget, Safe to Spend, statuses, goals, cards,
     spread payments, every account's balance, the reserve's free money before goals) agrees on every
     day for every user. `reserve.free_before_goals` is the new reserve's free + its goal earmarks −
@@ -259,7 +256,15 @@
   transfer), the count the old-app query gives. They ran before the CRED re-filing, and all 40
   credits that re-filing used to touch were among them: it now re-files 0. With them gone, 10 more
   Kotak debits from late October are asked (their mirrors had paired them away); none takes goal
-  money.
+  money. The cutoff is compared as an instant (`datetime(created_at)`), so a row stamped exactly
+  2026-11-11 00:00:00 is kept (fix round 2).
+- **Bank moves linked to phantom credits (fix round 2).** The old transfer matching had linked 5
+  bank allocation moves (`source = 'bank'`) to phantom credits (`to_txn_id`). The import drops the 3
+  that had nothing else behind them (no debit linked, not part of a tap): they stood only for money
+  that never arrived. The 2 also linked to a real debit are kept with the phantom link cleared (the
+  debit is real; keep what is true). Reported as `phantom_bank_moves_dropped` (3) and
+  `phantom_move_links_cleared` (2). Neither kind counts toward a period's move afterwards (a bank
+  move with no credit never does, in the old app as in next); the checker shows no difference from it.
 - **Rows a later statement leaves out (S2-R41, fix round 1).** A statement import's
   `not_on_statement` also counts the statement rows (`on_statement = 1`) of the same account or
   card inside its dates that this import did not list (added, confirmed or already there). Counted
@@ -287,7 +292,7 @@ deleted afterwards.
   same day, so the rule "an equal credit in another own account is a transfer" (P7) treated them as
   known: they were not asked, and the reserve's gap was put down to "money that went before the
   45-day window" (wrong: it went in December). Money moved to the spending account has left the
-  reserve's promises, which is what the spec's own example question ("₹2,450 left Kotak on 8 Dec")
+  reserve's promises, which is what the spec's own example question (about the 8 Dec withdrawal)
   and its "Moved to HDFC" answer are for (and S2-R15 assumes). Now only a credit into an own account
   that is not a spending account (an RD, another reserve) makes a reserve debit known
   (`questions::classify`; tests `money_moved_to_the_spending_account_is_asked`, and the Task 5/6
@@ -296,11 +301,11 @@ deleted afterwards.
 - After the fix: 3 questions (the 2 December withdrawals, and 1 earlier small one that took no goal
   money; after S2-R40, 13: 11 earlier ones, none taking goal money); 1 gap (the reserve), shown as caused by 1 withdrawal (the 9 Dec one), the same amount as
   before the fix and as the spec's facts; 0 "from before" questions.
-- Answering the 2 as the owner described (the gold as Invested; the gift as a want from savings plus
-  the transport as office travel, a split): 0 gaps, 0 unexplained; both Emergency and Backup show
-  "back on track by" (January 2027); office travel's spread payment counts the transport part. The
-  earlier ones stay open (none takes goal money): 1 before S2-R40, 11 after. Re-done after S2-R40
-  with the same result for the gap and the goals.
+- Answering the 2 as the owner described (one as Invested; the other split into a want from savings
+  and a need paid toward a spread payment): 0 gaps, 0 unexplained; both need goals that were dipped
+  show "back on track by" (January 2027); the spread payment counts its part. The earlier ones stay
+  open (none takes goal money): 1 before S2-R40, 11 after. Re-done after S2-R40 with the same result
+  for the gap and the goals.
 
 ### Size of Stage 2
 
@@ -311,8 +316,6 @@ deleted afterwards.
 
 ### Left for later stages
 
-- The D7 ranges in `allow.txt` end on 30 Nov 2026 because the old loader reads the real clock; on a
-  later pull (cutover) the month moves, so look at them again (CUTOVER.md has the line).
 - Card snapshots read by UTC day (above): bind the offset with the hand-set row looked at first.
 - Reserve → spending money is asked now; Stage 3's take-back (its own kind of move) should make such
   a tap known (S2-R19). A "Moved to HDFC" answer given after its credit has already landed was not

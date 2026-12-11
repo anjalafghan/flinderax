@@ -43,8 +43,7 @@ was left out of Stage 1 on purpose; tick it off when it lands.
 - [ ] **The side-by-side checker shows no unexplained difference on a fresh pull**: `bun run
       pull-prod`, then `bun run next:compare -- --old ../../local-data/joy.db --work
       ../../local-data/compare` exits 0 (rules in `next/compare/allow.txt`; Stage 2's run is in
-      `STAGE2_NOTES.md`). Its D7 ranges are tied to the month of the run (the old loader reads the
-      real clock): look at them again on the cutover pull.
+      `STAGE2_NOTES.md`).
 
 ## Privacy
 

@@ -341,7 +341,12 @@ async fn cred_credits_are_refiled_on_import() {
             ("t6".into(), "income".into(), 0),   // a real salary
         ]
     );
-    assert_eq!(report.repairs, vec![("phantom_statement_credits_dropped".to_string(), 0), ("cred_credits_refiled".to_string(), 1)]);
+    assert_eq!(report.repairs, vec![
+            ("phantom_bank_moves_dropped".to_string(), 0),
+            ("phantom_move_links_cleared".to_string(), 0),
+            ("phantom_statement_credits_dropped".to_string(), 0),
+            ("cred_credits_refiled".to_string(), 1),
+        ]);
     assert!(report.notes.iter().any(|n| n.contains("locked")), "the locked one is reported: {:?}", report.notes);
     let printed = report.to_string();
     assert!(printed.contains("cred_credits_refiled"), "{printed}");
@@ -360,13 +365,30 @@ async fn phantom_statement_credits_are_dropped() {
         ('pc', 'u1', '2026-10-05', 'credit', 77700, 'Shop', 'income', 'a_kotak', 'paste', 'pc', '2026-11-10 10:00:01', 'R1', 1),
         ('gc', 'u1', '2026-10-05', 'credit', 77700, 'Refund', 'income', 'a_kotak', 'paste', 'gc', '2026-11-10 10:00:02', 'R2', 1),
         ('ld', 'u1', '2026-11-20', 'debit', 88800, 'Shop', 'shopping', 'a_kotak', 'paste', 'ld', '2026-11-21 10:00:00', 'R3', 1),
-        ('lc', 'u1', '2026-11-20', 'credit', 88800, 'Shop', 'transfer', 'a_kotak', 'paste', 'lc', '2026-11-21 10:00:01', 'R3', 1)").await;
+        ('lc', 'u1', '2026-11-20', 'credit', 88800, 'Shop', 'transfer', 'a_kotak', 'paste', 'lc', '2026-11-21 10:00:01', 'R3', 1),
+        -- The cutoff: the last second of 10 Nov (UTC) is before it, midnight is not.
+        ('bd', 'u1', '2026-10-06', 'debit', 11100, 'Shop', 'shopping', 'a_kotak', 'paste', 'bd', '2026-11-10 23:59:59', 'R4', 1),
+        ('bc', 'u1', '2026-10-06', 'credit', 11100, 'Shop', 'income', 'a_kotak', 'paste', 'bc', '2026-11-10 23:59:59', 'R4', 1),
+        ('md', 'u1', '2026-10-07', 'debit', 22200, 'Shop', 'shopping', 'a_kotak', 'paste', 'md', '2026-11-11 00:00:00', 'R5', 1),
+        ('mc', 'u1', '2026-10-07', 'credit', 22200, 'Shop', 'income', 'a_kotak', 'paste', 'mc', '2026-11-11 00:00:00', 'R5', 1),
+        ('hd', 'u1', '2026-10-05', 'debit', 77700, 'Self', 'transfer', 'a_hdfc', 'paste', 'hd', '2026-11-10 10:00:03', 'R9', 1);
+      -- Bank allocation moves the transfer matching linked to a phantom credit: one with nothing else
+      -- behind it (dropped), one also linked to the HDFC debit (kept, its phantom link cleared).
+      INSERT INTO moves (move_id, user_id, kind, move_key, amount_paise, mode, from_account_id, to_account_id, created_at, source, to_txn_id, from_txn_id) VALUES
+        ('bm1', 'u1', 'allocation', '2026-09-30', 77700, 'moved', 'a_hdfc', 'a_kotak', '2026-11-10 10:00:04', 'bank', 'pc', NULL),
+        ('bm2', 'u1', 'allocation', '2026-09-30', 77700, 'moved', 'a_hdfc', 'a_kotak', '2026-11-10 10:00:05', 'bank', 'pc', 'hd')").await;
     let new = dir.join("new.db");
     let report = import::run(&old, &new, &dir.join("backups"), today()).await.unwrap();
     let new = open(&new).await;
-    let ids: Vec<String> = sqlx::query_scalar("SELECT txn_id FROM transactions WHERE txn_id IN ('pd', 'pc', 'gc', 'ld', 'lc') ORDER BY txn_id").fetch_all(&new).await.unwrap();
-    assert_eq!(ids, ["gc", "lc", "ld", "pd"]);
-    assert!(report.repairs.contains(&("phantom_statement_credits_dropped".to_string(), 1)), "{:?}", report.repairs);
+    let ids: Vec<String> =
+        sqlx::query_scalar("SELECT txn_id FROM transactions WHERE txn_id IN ('pd', 'pc', 'gc', 'ld', 'lc', 'bd', 'bc', 'md', 'mc') ORDER BY txn_id").fetch_all(&new).await.unwrap();
+    assert_eq!(ids, ["bd", "gc", "lc", "ld", "mc", "md", "pd"]);
+    assert!(report.repairs.contains(&("phantom_statement_credits_dropped".to_string(), 2)), "{:?}", report.repairs);
+    let moves: Vec<(String, Option<String>, Option<String>)> =
+        sqlx::query_as("SELECT move_id, to_txn_id, from_txn_id FROM moves WHERE move_id IN ('bm1', 'bm2') ORDER BY move_id").fetch_all(&new).await.unwrap();
+    assert_eq!(moves, [("bm2".to_string(), None, Some("hd".to_string()))]);
+    assert!(report.repairs.contains(&("phantom_bank_moves_dropped".to_string(), 1)), "{:?}", report.repairs);
+    assert!(report.repairs.contains(&("phantom_move_links_cleared".to_string(), 1)), "{:?}", report.repairs);
     let printed = report.to_string();
     assert!(printed.contains("phantom_statement_credits_dropped") && !printed.contains("Shop"), "{printed}");
 }
