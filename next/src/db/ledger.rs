@@ -179,6 +179,24 @@ pub async fn shrink_move(db: &mut SqliteConnection, move_id: &str, keep: i64) ->
     Ok(amount.abs() - keep)
 }
 
+/// Sets the move `move_id` to `signed` (an "I moved" tap's move standing for what the bank has not
+/// shown, S3-R6: it can grow back when a row is no longer the tap's) and brings its account's
+/// balance back in step. Whether there was such a move.
+pub async fn set_move(db: &mut SqliteConnection, move_id: &str, signed: i64) -> sqlx::Result<bool> {
+    let row: Option<(String, i64)> = sqlx::query_as("SELECT account_id, amount_paise FROM balance_moves WHERE move_id = ?").bind(move_id).fetch_optional(&mut *db).await?;
+    let Some((account, amount)) = row else { return Ok(false) };
+    if amount != signed {
+        sqlx::query("UPDATE balance_moves SET amount_paise = ? WHERE move_id = ?").bind(signed).bind(move_id).execute(&mut *db).await?;
+        recompute(db, &account).await?;
+    }
+    Ok(true)
+}
+
+/// The moves whose id starts with `prefix`: (move_id, amount).
+pub async fn moves_named(db: &mut SqliteConnection, prefix: &str) -> sqlx::Result<Vec<(String, i64)>> {
+    sqlx::query_as("SELECT move_id, amount_paise FROM balance_moves WHERE substr(move_id, 1, length(?1)) = ?1").bind(prefix).fetch_all(db).await
+}
+
 /// The instant (`at`) of the first move `txn_id` made on `account_id`, if it made one: a reversal
 /// is dated there, so it counts against the same real figure the move did (R19).
 pub async fn move_at_of(db: &mut SqliteConnection, account_id: &str, txn_id: &str) -> sqlx::Result<Option<String>> {

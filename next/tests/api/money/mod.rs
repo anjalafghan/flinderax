@@ -13,3 +13,4 @@ mod shortfall;
 mod questions;
 mod summary;
 mod taps;
+mod tap_shapes;

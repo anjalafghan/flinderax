@@ -392,32 +392,37 @@ async fn shape_then(n: u64, steps: &[Step], hdfc_start: i64, undo: bool) -> Shap
     Shape { unseen: unseen(&get_as(&a, &s, "/api/moves/list").await.json, &id), plan, moved, hdfc: t.scalar(&bal("hdfc")).await, kotak: t.scalar(&bal("kotak")).await }
 }
 
-/// S3-R4 (fix round 3, I-1): a ₹10,000 tap, a ₹6,000 credit with no debit, then a ₹7,000 pair. The
-/// tap takes ₹6,000 + ₹4,000 of the pair; the pair's other ₹3,000 is its own allocation (its debit
-/// is there). The tap's HDFC move shrinks by its ₹4,000 share of the pair, never by the pair's
-/// ₹7,000: HDFC ₹35,000 − ₹7,000 − ₹6,000 = ₹22,000. From ₹20,000, Safe to Spend is ₹7,000.
+/// S3-R4 (fix round 3, I-1): a ₹10,000 tap, a ₹6,000 credit with no debit, then a ₹7,000 pair.
+/// S3-R6 (fix round 4): the pair shows the tap first (its debit is seen), all ₹7,000 of it; the
+/// credit alone shows the last ₹3,000 and its other ₹3,000 waits for a debit (S3-R5). So the tap's
+/// HDFC move shrinks by its ₹7,000 share of the pair: HDFC ₹35,000 − ₹7,000 − ₹3,000 = ₹25,000,
+/// savings moved the ₹10,000 tapped. From ₹20,000, Safe to Spend is ₹10,000. (Round 3 shared the
+/// rows in the order they came, ₹6,000 + ₹4,000, which a small payment into Kotak beside a tap could
+/// take: on the production copy, nine of them around the 5 Dec taps.)
 #[tokio::test]
 async fn a_taps_share_of_a_transfer_is_what_it_gives_way_to() {
     let steps: &[Step] = &[(6000, 0, false, true), (7000, 1, true, true)];
     let s = shape(10, steps, 3_500_000).await;
     assert_eq!(s.unseen, Some(0));
-    assert_eq!(s.hdfc, 2_200_000, "HDFC");
+    assert_eq!(s.hdfc, 2_500_000, "HDFC");
     assert_eq!(s.kotak, 5_233_400 + 1_300_000, "Kotak");
-    assert_eq!(s.moved, 1_300_000, "savings moved: the tap and the pair's ₹3,000");
+    assert_eq!(s.moved, 1_000_000, "savings moved: the tap");
     assert!(!kinds(&s.plan).iter().any(|k| k.1 == "tapped_not_seen"), "{:?}", kinds(&s.plan));
     let low = shape(11, steps, 2_000_000).await;
-    assert_eq!(low.hdfc, 700_000, "HDFC from ₹20,000");
-    assert_eq!(low.plan["safe_to_spend"]["paise"], 700_000, "Safe to Spend from ₹20,000");
+    assert_eq!(low.hdfc, 1_000_000, "HDFC from ₹20,000");
+    assert_eq!(low.plan["safe_to_spend"]["paise"], 1_000_000, "Safe to Spend from ₹20,000");
 }
 
-/// S3-R4, the pair first: the ₹7,000 pair is part of the tap (all of it its share), so the tap
-/// stands for ₹7,000 and moves no more of HDFC (S2-R20); the ₹6,000 credit with no debit is not
-/// own money and is left alone (S3-R5), so ₹3,000 stays "tapped, not seen yet". HDFC moved once.
+/// S3-R4, the pair first: the ₹7,000 pair is part of the tap (all of it its share). S3-R6: the
+/// ₹6,000 credit with no debit is shared to the tap like any row, so ₹3,000 of it shows the tap's
+/// rest in Kotak (the other ₹3,000 waits for its debit, S3-R5). Nothing is "tapped, not seen yet";
+/// HDFC has not shown that ₹3,000, so the tap still moves it there: ₹35,000 − ₹7,000 − ₹3,000.
+/// (Round 3 left ₹3,000 unseen here, unlike the credit first; the function is the same either way.)
 #[tokio::test]
 async fn a_pair_then_a_credit_moves_hdfc_once() {
     let s = shape(12, &[(7000, 0, true, true), (6000, 1, false, true)], 3_500_000).await;
-    assert_eq!(s.hdfc, 2_800_000, "HDFC");
-    assert_eq!(s.unseen, Some(300_000));
+    assert_eq!(s.hdfc, 2_500_000, "HDFC");
+    assert_eq!(s.unseen, Some(0));
     assert_eq!(s.kotak, 5_233_400 + 1_300_000, "Kotak");
     assert_eq!(s.moved, 1_000_000, "savings moved: the tap");
 }
@@ -437,8 +442,10 @@ async fn a_credits_excess_counts_once_its_debit_arrives() {
     assert_eq!(six.hdfc, 3_500_000 - 1_200_000);
 }
 
-/// S3-R5: a ₹6,000 credit, then an unrelated ₹7,000 credit (no debits): the tap takes ₹4,000 of it
-/// and only that counts; when its debit comes, the other ₹3,000 is its own allocation.
+/// S3-R5: a ₹6,000 credit, then an unrelated ₹7,000 credit (no debits): together they reach the
+/// tap, which takes ₹6,000 + ₹4,000, and only that counts. S3-R6: when the ₹7,000's debit comes, that
+/// pair shows the tap first (₹7,000) and the ₹6,000 credit its last ₹3,000; the credit's other
+/// ₹3,000 waits for its own debit, and then counts (savings moved ₹13,000).
 #[tokio::test]
 async fn an_unrelated_credit_counts_only_the_taps_rest() {
     let s = shape(16, &[(6000, 0, false, true), (7000, 1, false, true)], 3_500_000).await;
@@ -447,8 +454,12 @@ async fn an_unrelated_credit_counts_only_the_taps_rest() {
     assert_eq!(s.hdfc, 3_500_000 - 1_000_000);
     assert_eq!(s.kotak, 5_233_400 + 1_300_000);
     let then = shape(17, &[(6000, 0, false, true), (7000, 1, false, true), (7000, 2, true, false)], 3_500_000).await;
-    assert_eq!(then.moved, 1_300_000);
-    assert_eq!(then.hdfc, 3_500_000 - 1_300_000);
+    assert_eq!(then.moved, 1_000_000);
+    assert_eq!(then.hdfc, 3_500_000 - 1_000_000);
+    let both = shape(19, &[(6000, 0, false, true), (7000, 1, false, true), (7000, 2, true, false), (6000, 2, true, false)], 3_500_000).await;
+    assert_eq!(both.moved, 1_300_000);
+    assert_eq!(both.hdfc, 3_500_000 - 1_300_000);
+    assert_eq!(both.kotak, 5_233_400 + 1_300_000);
 }
 
 /// S3-R4 and undo: the I-1 shape undone. The ₹7,000 pair is joy's own split again (₹7,000 moved);

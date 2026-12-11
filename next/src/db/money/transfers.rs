@@ -2,18 +2,15 @@
 //! `handlers/transfers.rs` on the new schema; CLAUDE.md "Transfers into the reserve").
 //!
 //! A credit into the reserve is money the person moved there when it lines up with a debit from the
-//! spending account (same amount, within `MATCH_DAYS`) or with an "I moved" tap. A tap that lines up
-//! is linked to the bank rows (`moves.to_txn_id` / `from_txn_id`). The tap's own balance moves
-//! (`<move_id>:from` / `:to`, made when it was tapped) stand only for what no bank row has shown
-//! yet: once a row shows the money, the tap's move gives way to it ([`give_way`]) and the row
-//! speaks for that money at its own instant (its amount-only move, its "Avl Bal", or, for a
-//! statement row, a move dated on its day), so a real figure dated before the tap never counts it
-//! twice (R17).
-//! One tap can also be paid as several credits, or as more than was tapped: the credits around it
-//! that add up to at least the tap are taken by it (zero-amount cover rows with `tap_id`), and what
-//! they bring beyond the tap is split on its own as untapped money (S3-R3). A tap shown in full
-//! takes no further row (S3-R1). A credit nobody tapped for becomes `source = 'bank'` moves, split by
-//! `rules::money::transfers::Open::split`: savings first, then card bills.
+//! spending account (same amount, within `MATCH_DAYS`) or with an "I moved" tap. Which taps the
+//! credits and debits show is one pure function, `rules::money::tap_cover::cover` (S3-R6), worked
+//! again from the facts around each write by `tap_links::relink`: a tap's share of each row is
+//! stored (cover rows, `covered_paise`), its own balance moves (`<move_id>:from` / `:to`) stand only
+//! for what no bank row has shown yet, and a row speaks for its money at its own instant (its
+//! amount-only move, its "Avl Bal", or, for a statement row, a move dated on its day), so a real
+//! figure dated before the tap never counts it twice (R17). What of a pair no tap takes becomes
+//! `source = 'bank'` moves, split by `rules::money::transfers::Open::split`: savings first, then
+//! card bills.
 //!
 //! The other way (S2-R15): money out of the reserve into the spending account. A reserve debit or a
 //! spending credit that lines up with an "I moved" tap from the reserve is linked to it the same way.
@@ -21,8 +18,8 @@
 //! arriving: it is filed `transfer` (not income), paired one to one (`reserve_answers.landed_txn_id`),
 //! and the answer stands. An ATM withdrawal is never half of a transfer.
 //!
-//! Called for each bank text (`ingest_text`), for the rows of an imported statement, and when a tap
-//! is recorded ([`claim_seen`]: the bank rows that came first).
+//! Called for each bank text (`ingest_text`) and for the rows of an imported statement; the moves
+//! routes (record, undo, "I moved less", purpose) call `tap_links::relink` themselves.
 
 use sqlx::SqliteConnection;
 use time::{Date, OffsetDateTime};
@@ -42,10 +39,8 @@ use crate::{
 };
 
 use super::{load_input, moves::bill_key};
-use super::transfer_cover::cover_taps;
 pub use super::transfer_cover::{give_way, seen_of};
 use super::transfer_cover::not_shown_in_full_sql;
-pub(super) use super::transfer_cover::{cover_row, drop_bank_moves, free_credits, take, taken_rows};
 
 /// What is still open to move, loaded once per text or statement and used up as credits are split.
 pub struct Ctx {
@@ -202,14 +197,19 @@ pub async fn load_row(conn: &mut SqliteConnection, user_id: &str, txn_id: &str) 
     }))
 }
 
-/// Looks at one bank row. Returns true when an "I moved" tap took it (the tap's own move gave way:
-/// the row moves its balance as any row does). `now` dates the moves it writes.
+/// Looks at one bank row. A reserve credit or a spending debit: the links between taps and bank rows
+/// around its day are worked out again ([`super::tap_links::relink`], S3-R6); returns true when a tap
+/// holds the row now (the tap's own move gave way: the row moves its balance as any row does). A
+/// reserve debit or a spending credit: a tap the other way, or a "Moved to HDFC" answer landing.
+/// `now` dates the moves it writes.
 pub async fn observe(conn: &mut SqliteConnection, ctx: &mut Ctx, user_id: &str, txn_id: &str, now: OffsetDateTime) -> Result<bool, AppError> {
     let Some(row) = load_row(conn, user_id, txn_id).await? else { return Ok(false) };
     match (row.role.as_str(), row.direction.as_str()) {
-        ("reserve", "credit") => observe_credit(conn, ctx, user_id, &row, None, now).await,
         ("spending", "debit") if row.atm() => Ok(false),
-        ("spending", "debit") => observe_debit(conn, ctx, user_id, &row, now).await,
+        ("reserve", "credit") | ("spending", "debit") => {
+            let held = super::tap_links::relink(conn, ctx, user_id, row.on, row.on, std::slice::from_ref(&row.txn_id), now).await?;
+            Ok(held.contains(&row.txn_id))
+        }
         ("reserve", "debit") => observe_tapped(conn, ctx, user_id, &row, Side::From).await,
         ("spending", "credit") => {
             if observe_tapped(conn, ctx, user_id, &row, Side::To).await? {
@@ -224,7 +224,8 @@ pub async fn observe(conn: &mut SqliteConnection, ctx: &mut Ctx, user_id: &str, 
     }
 }
 
-/// Every row of `account_id` dated `first..=last` that no move accounts for yet (a statement import).
+/// Every row of `account_id` dated `first..=last` that no move accounts for yet (a statement import):
+/// one working of the links for those days.
 pub async fn observe_range(conn: &mut SqliteConnection, ctx: &mut Ctx, user_id: &str, account_id: &str, first: &str, last: &str, now: OffsetDateTime) -> Result<(), AppError> {
     let ids: Vec<String> = sqlx::query_scalar(
         "SELECT t.txn_id FROM transactions t
@@ -238,7 +239,21 @@ pub async fn observe_range(conn: &mut SqliteConnection, ctx: &mut Ctx, user_id: 
     .bind(last)
     .fetch_all(&mut *conn)
     .await?;
-    for id in ids {
+    let (Some(lo), Some(hi)) = (parse_ymd_prefix(first), parse_ymd_prefix(last)) else { return Ok(()) };
+    super::tap_links::relink(conn, ctx, user_id, lo, hi, &ids, now).await?;
+    let others: Vec<String> = sqlx::query_scalar(
+        "SELECT t.txn_id FROM transactions t JOIN accounts a ON a.account_id = t.account_id
+          WHERE t.user_id = ? AND t.account_id = ? AND t.occurred_on >= ? AND t.occurred_on <= ?
+            AND ((a.role = 'reserve' AND t.direction = 'debit') OR (a.role = 'spending' AND t.direction = 'credit'))
+          ORDER BY t.occurred_on, t.rowid",
+    )
+    .bind(user_id)
+    .bind(account_id)
+    .bind(first)
+    .bind(last)
+    .fetch_all(&mut *conn)
+    .await?;
+    for id in others.into_iter().filter(|id| ids.contains(id)) {
         observe(conn, ctx, user_id, &id, now).await?;
     }
     Ok(())
@@ -289,108 +304,6 @@ async fn land_moved_out(conn: &mut SqliteConnection, user_id: &str, credit: &Row
         .execute(&mut *conn)
         .await?;
     Ok(true)
-}
-
-async fn observe_debit(conn: &mut SqliteConnection, ctx: &mut Ctx, user_id: &str, debit: &Row, now: OffsetDateTime) -> Result<bool, AppError> {
-    if linked(conn, &debit.txn_id).await? {
-        return Ok(false);
-    }
-    let taps = find_taps(conn, ctx, user_id, Side::From, &debit.account_id, debit.amount, debit.on).await?;
-    if !taps.is_empty() {
-        link(conn, &taps, Side::From, &debit.txn_id).await?;
-        mark_transfer(conn, user_id, &debit.txn_id).await?;
-        give_way(conn, ctx.offset_minutes, &taps, std::slice::from_ref(debit)).await?;
-        super::transfer_parts::release_parts(conn, ctx, user_id, &taps, now).await?;
-        return Ok(true);
-    }
-    // The credit may already be one a tap took (a tap paid as several transfers, or as more than
-    // was tapped): this debit is its other half, and the tap already moved the balance.
-    let claimed: Option<String> = sqlx::query_scalar(
-        "SELECT t.txn_id FROM transactions t JOIN accounts a ON a.account_id = t.account_id
-          WHERE t.user_id = ?1 AND a.role = 'reserve' AND t.direction = 'credit' AND t.amount_paise = ?2
-            AND abs(julianday(t.occurred_on) - julianday(?3)) <= ?4
-            AND EXISTS (SELECT 1 FROM moves m WHERE m.to_txn_id = t.txn_id AND (m.source = 'tap' OR m.tap_id IS NOT NULL))
-            AND NOT EXISTS (SELECT 1 FROM moves m WHERE m.to_txn_id = t.txn_id AND m.from_txn_id IS NOT NULL)
-          ORDER BY abs(julianday(t.occurred_on) - julianday(?3)), t.rowid LIMIT 1",
-    )
-    .bind(user_id)
-    .bind(debit.amount)
-    .bind(debit.on.to_string())
-    .bind(MATCH_DAYS)
-    .fetch_optional(&mut *conn)
-    .await?;
-    if let Some(credit) = claimed {
-        let taps: Vec<String> = sqlx::query_scalar(
-            "SELECT DISTINCT COALESCE(tap_id, move_id) FROM moves WHERE to_txn_id = ? AND from_txn_id IS NULL AND (source = 'tap' OR tap_id IS NOT NULL)",
-        )
-        .bind(&credit)
-        .fetch_all(&mut *conn)
-        .await?;
-        sqlx::query("UPDATE moves SET from_txn_id = ? WHERE to_txn_id = ? AND from_txn_id IS NULL AND (source = 'tap' OR tap_id IS NOT NULL)")
-            .bind(&debit.txn_id)
-            .bind(&credit)
-            .execute(&mut *conn)
-            .await?;
-        mark_transfer(conn, user_id, &debit.txn_id).await?;
-        give_way(conn, ctx.offset_minutes, &taps, std::slice::from_ref(debit)).await?;
-        // S3-R5: what of the credit was no tap's waited for this debit to be counted.
-        super::transfer_parts::split_rest(conn, ctx, user_id, &credit, &debit.txn_id, now).await?;
-        return Ok(true);
-    }
-    // The credit into the reserve may have come in first.
-    let credit: Option<String> = sqlx::query_scalar(
-        "SELECT t.txn_id FROM transactions t JOIN accounts a ON a.account_id = t.account_id
-          WHERE t.user_id = ?1 AND a.role = 'reserve' AND t.direction = 'credit' AND t.amount_paise = ?2
-            AND abs(julianday(t.occurred_on) - julianday(?3)) <= ?4
-            AND NOT EXISTS (SELECT 1 FROM moves m WHERE m.to_txn_id = t.txn_id)
-          ORDER BY abs(julianday(t.occurred_on) - julianday(?3)), t.rowid LIMIT 1",
-    )
-    .bind(user_id)
-    .bind(debit.amount)
-    .bind(debit.on.to_string())
-    .bind(MATCH_DAYS)
-    .fetch_optional(&mut *conn)
-    .await?;
-    if let Some(credit) = credit
-        && let Some(credit) = load_row(conn, user_id, &credit).await?
-    {
-        // A tap that takes the credit takes this debit with it, and it already moved the balance.
-        return observe_credit(conn, ctx, user_id, &credit, Some(debit), now).await;
-    }
-    Ok(false)
-}
-
-async fn observe_credit(conn: &mut SqliteConnection, ctx: &mut Ctx, user_id: &str, credit: &Row, debit: Option<&Row>, now: OffsetDateTime) -> Result<bool, AppError> {
-    if credit.ruled_out() || linked(conn, &credit.txn_id).await? || !could_be_own_money(&credit.category, credit.text.as_deref()) {
-        return Ok(false);
-    }
-    let taps = find_taps(conn, ctx, user_id, Side::To, &credit.account_id, credit.amount, credit.on).await?;
-    if !taps.is_empty() {
-        link(conn, &taps, Side::To, &credit.txn_id).await?;
-        mark_transfer(conn, user_id, &credit.txn_id).await?;
-        give_way(conn, ctx.offset_minutes, &taps, std::slice::from_ref(credit)).await?;
-        super::transfer_parts::release_parts(conn, ctx, user_id, &taps, now).await?;
-        return Ok(true);
-    }
-    if cover_taps(conn, ctx, user_id, credit, now).await? {
-        return Ok(true);
-    }
-    let debit = match debit {
-        Some(d) => Some(d.clone()),
-        None => find_debit(conn, user_id, credit).await?,
-    };
-    // Nothing shows the money came from the spending account: leave it (it can be tagged by hand).
-    let Some(debit) = debit else { return Ok(false) };
-    // Less than a tap still waits to see: part of that tap (S2-R20).
-    if super::transfer_parts::part_of_a_tap(conn, ctx, user_id, credit, &debit, now).await? {
-        return Ok(true);
-    }
-    mark_transfer(conn, user_id, &credit.txn_id).await?;
-    mark_transfer(conn, user_id, &debit.txn_id).await?;
-    let pieces = ctx.pieces(credit.amount, credit.on, None);
-    let link = BankLink { from_account: Some(&debit.account_id), to_account: &credit.account_id, to_txn: &credit.txn_id, from_txn: Some(&debit.txn_id) };
-    insert_bank_moves(conn, user_id, &pieces, &link, now).await?;
-    Ok(false)
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -457,32 +370,6 @@ pub(super) async fn link(conn: &mut SqliteConnection, move_ids: &[String], side:
         sqlx::query(sql).bind(txn_id).bind(id).execute(&mut *conn).await?;
     }
     Ok(())
-}
-
-/// The debit from a spending account that this credit is the other half of.
-pub(super) async fn find_debit(conn: &mut SqliteConnection, user_id: &str, credit: &Row) -> Result<Option<Row>, AppError> {
-    let ids: Vec<String> = sqlx::query_scalar(
-        "SELECT t.txn_id FROM transactions t JOIN accounts a ON a.account_id = t.account_id
-          WHERE t.user_id = ?1 AND a.role = 'spending' AND t.direction = 'debit' AND t.amount_paise = ?2
-            AND abs(julianday(t.occurred_on) - julianday(?3)) <= ?4
-            AND NOT EXISTS (SELECT 1 FROM moves m WHERE m.from_txn_id = t.txn_id)
-            AND NOT (t.category_locked = 1 AND t.category <> 'transfer')
-          ORDER BY abs(julianday(t.occurred_on) - julianday(?3)), t.rowid",
-    )
-    .bind(user_id)
-    .bind(credit.amount)
-    .bind(credit.on.to_string())
-    .bind(MATCH_DAYS)
-    .fetch_all(&mut *conn)
-    .await?;
-    for id in ids {
-        if let Some(row) = load_row(conn, user_id, &id).await?
-            && !row.atm()
-        {
-            return Ok(Some(row));
-        }
-    }
-    Ok(None)
 }
 
 /// Money between one's own accounts is not spending (a hand-set category is kept).

@@ -32,7 +32,7 @@ use crate::{
         ledger,
         money::{
             moves::{self, MoveRow, NewMove},
-            settle,
+            settle, tap_links,
             transfer_tags::{self, Transfer},
             transfers::{self, Ctx},
         },
@@ -165,8 +165,8 @@ pub async fn record(State(state): State<AppState>, Extension((user_id, _)): User
             // The tap moves both balances now; whatever the bank has already shown takes its place.
             ledger::add_move_as(tx, &format!("{move_id}:from"), from, -p.amount_paise, &created_at, None, now).await?;
             ledger::add_move_as(tx, &format!("{move_id}:to"), to, p.amount_paise, &created_at, None, now).await?;
-            let rows = transfer_tags::claim_seen(tx, &user_id, &transfer_tags::Tapped { move_id: &move_id, from, to, amount: p.amount_paise }, state.today(), now).await?;
-            transfers::give_way(tx, state.utc_offset_minutes, std::slice::from_ref(&move_id), &rows).await?;
+            let mut ctx = Ctx::load(tx, &user_id, state.today(), state.utc_offset_minutes).await?;
+            tap_links::relink(tx, &mut ctx, &user_id, state.today(), state.today(), &[], now).await?;
         }
         move_id.clone()
     });
@@ -178,6 +178,7 @@ pub async fn undo(State(state): State<AppState>, Extension((user_id, _)): User, 
     let now = state.now();
     write_and_settle!(state, &user_id, |tx| {
         let seen = moves::rows_of_tap(tx, &user_id, &p.move_id).await?;
+        let day = tap_links::tap_day(tx, &p.move_id, state.utc_offset_minutes).await?;
         let row = moves::delete_move(tx, &user_id, &p.move_id).await?.ok_or_else(|| not_found("Move not found"))?;
         // A move joy made from the bank's own rows never touched the balances.
         if row.mode == "moved" && row.source == "tap" {
@@ -189,6 +190,10 @@ pub async fn undo(State(state): State<AppState>, Extension((user_id, _)): User, 
                 let Some(account) = account else { continue };
                 // The tap's own move stands only for what the bank has not shown (the rows it
                 // showed keep their own moves): it goes.
+                // So do the moves it handed to statement rows (`<tap>:<side>:<txn>`).
+                for (id, _) in ledger::moves_named(tx, &format!("{}:{side}:", p.move_id)).await? {
+                    ledger::remove_move(tx, &id).await?;
+                }
                 if !ledger::remove_move(tx, &format!("{}:{side}", p.move_id)).await? && seen.is_none() {
                     // A tap carried over from the old app: its money is in the base it came with,
                     // so it is taken back as of when it was tapped.
@@ -196,14 +201,11 @@ pub async fn undo(State(state): State<AppState>, Extension((user_id, _)): User, 
                 }
             }
         }
-        // The rows it had taken are looked at again: a transfer joy had split gets its split back.
-        if !seen.is_empty() {
-            // What they brought beyond the tap was split on its own (S3-R3): split them whole now.
-            moves::drop_untapped_of(tx, &user_id, &seen).await?;
+        // The links around it are worked out again (S3-R6): the rows it had taken go to the other
+        // taps or are their own again (a transfer joy had split gets its split back).
+        if let Some(day) = day {
             let mut ctx = Ctx::load(tx, &user_id, state.today(), state.utc_offset_minutes).await?;
-            for txn in &seen {
-                transfers::observe(tx, &mut ctx, &user_id, txn, now).await?;
-            }
+            tap_links::relink(tx, &mut ctx, &user_id, day, day, &seen, now).await?;
         }
     });
     Ok(Json(Done { status: true }))
@@ -222,7 +224,10 @@ pub async fn less(State(state): State<AppState>, Extension((user_id, _)): User, 
         return Err(unprocessable("The bank has shown all of this move"));
     }
     moves::set_amount(&mut tx, &p.move_id, seen).await?;
-    transfers::give_way(&mut tx, state.utc_offset_minutes, std::slice::from_ref(&p.move_id), &[]).await?;
+    if let Some(day) = tap_links::tap_day(&mut tx, &p.move_id, state.utc_offset_minutes).await? {
+        let mut ctx = Ctx::load(&mut tx, &user_id, state.today(), state.utc_offset_minutes).await?;
+        tap_links::relink(&mut tx, &mut ctx, &user_id, day, day, &[], state.now()).await?;
+    }
     Ok(Json(finish_write(&state, &user_id, tx).await?))
 }
 
@@ -262,6 +267,10 @@ pub async fn purpose(State(state): State<AppState>, Extension((user_id, _)): Use
         let mut ctx = Ctx::load(tx, &user_id, today, state.utc_offset_minutes).await?;
         if !transfer_tags::set_purpose(tx, &mut ctx, &user_id, &p.txn_id, purpose, now).await? {
             return Err(bad_request("only a credit into the reserve account can be tagged"));
+        }
+        // The taps around it may take other rows now (a credit ruled out is nobody's).
+        if let Some(row) = transfers::load_row(tx, &user_id, &p.txn_id).await? {
+            tap_links::relink(tx, &mut ctx, &user_id, row.on, row.on, &[], now).await?;
         }
     });
     let mut conn = state.db.acquire().await?;

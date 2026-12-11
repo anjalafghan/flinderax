@@ -25,6 +25,7 @@ pub mod questions;
 pub mod replay;
 pub mod spare;
 pub mod spending;
+pub mod tap_cover;
 pub mod transfers;
 
 use serde::Serialize;

@@ -70,7 +70,7 @@
   saved them) or comma-separated (as the schema note and the brief say).
 - **A transfer smaller than a tap is part of it (S2-R20, Task 7).** A spending→reserve pair within
   3 days of a tap the same way, no bigger than what the tap has not seen yet, becomes a zero-amount
-  cover row of the tap (`db::money::transfer_parts`), in either order (the tap first, or the pair
+  cover row of the tap, in either order (the tap first, or the pair
   first and the tap after it). Once the bank shows any of a tap, the tap stands for no more than it
   has shown on either side (`give_way`): ₹10,000 tapped, ₹6,000 seen in both banks → HDFC −₹6,000,
   Kotak +₹6,000, savings moved ₹10,000 (the tap), and `MoveRow.unseen_paise` ₹4,000 ("tapped, not
@@ -80,10 +80,20 @@
   further row) and splits off what a tap's credits bring beyond it as untapped money (S3-R3:
   ₹10,000 tapped, ₹6,000 + ₹6,000 or one ₹12,000 seen → savings moved ₹12,000). S2-R23: once a tap has its exact transfer (a row of the tap's own amount
   linked to it) and the bank has shown more than was tapped, the parts taken before go back to
-  being transfers of their own (`transfer_parts::release_parts`: cover row dropped, split as
+  being transfers of their own (cover row dropped, split as
   untapped): ₹10,000 tapped, ₹6,000 then ₹10,000 seen → savings moved ₹16,000. The rest of a tap
   arriving more than 3 days after it is not a part (outside the window): it becomes a separate
   allocation and `unseen_paise` stays; Task 10 offers "it arrived" / clear for that.
+  **Stage 3 Task 0, S3-R6:** all of the above is now one pure function, `rules::money::tap_cover::
+  cover(taps, rows)`, recomputed from the facts around every write (`db::money::tap_links::relink`:
+  a text, a statement, a tap recorded, undone or shrunk, a purpose set). Taps in (day, created)
+  order; rows in (day, stored) order; an exact row first (S2-R23), then each tap takes what it has
+  not seen from the rows within ±3 days, each side on its own (a pair both sides by one share, a
+  credit alone the reserve side, a SELF debit alone the spending side), then the 45-day late rest
+  (S2-R50). A credit alone now shows part of a tap too, so the result does not depend on whether
+  the pair or the credit came first. One cover row per tap × row with its share; a tap shown in
+  full by one row is linked to it directly. Undo re-works the freed rows; the moves a tap handed to
+  statement rows (`<tap>:<side>:<txn>`) go with it.
 - **S2-R18 (Task 7).** `reserve_before_answers.undated_paise` keeps what of the reserve's shortfall
   no withdrawal showed when the answer was given (`replay::undated_shortfall`); in the replay an
   answer counts no more of that kind of money than it saw. Rows from before migration 0009 read 0.
@@ -101,7 +111,8 @@
   months (the old rule), not per month: a forward a month later books nothing, and two EMIs of the
   same principal stay two.
 - **`transfers.rs` split (Task 7 fix).** The cover-row and give-way code is in
-  `db/money/transfer_cover.rs`; the S2-R20/R23 parts in `db/money/transfer_parts.rs`.
+  `db/money/transfer_cover.rs`. Stage 3 Task 0 (S3-R6) replaced the incremental matching (cover_taps,
+  transfer_parts) with the pure `rules/money/tap_cover.rs` and `db/money/tap_links.rs::relink`.
 - **Goals, fixed payments, income, settings and spare (Task 8).** Old paths and bodies (amounts are
   integer paise, as the old bodies sent them). Values that can't be used answer 422 (the old app
   said 400); an account that isn't theirs stays 400; someone else's goal, payment or income is 404.
