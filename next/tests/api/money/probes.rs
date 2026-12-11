@@ -335,3 +335,57 @@ proptest::proptest! {
     }
 }
 
+
+/// S2-R46 on a production copy (run by hand; never point it at `local-data/joy.db`):
+/// `JOY_PROD_COPY=<scratch copy of an imported next.db> cargo test --test api production_copy -- --ignored --nocapture`.
+/// Every person who can sign in with the copy's password answers each open question "invested",
+/// then 15 GETs of the plan must show one plan and write nothing after the first. Prints counts only.
+#[tokio::test]
+#[ignore = "needs JOY_PROD_COPY, a scratch copy of the production data"]
+async fn production_copy_settles_to_one_plan() {
+    let path = std::env::var("JOY_PROD_COPY").expect("JOY_PROD_COPY");
+    assert!(!path.contains("local-data/joy.db"), "use a scratch copy");
+    let db = sqlx::sqlite::SqlitePoolOptions::new()
+        .connect_with(sqlx::sqlite::SqliteConnectOptions::new().filename(&path).foreign_keys(true))
+        .await
+        .unwrap();
+    let t = TestApp { app: build_router_with(AppState::for_tests(db.clone()), axum::Router::new()), db: db.clone() };
+    let names: Vec<(String, String)> = sqlx::query_as("SELECT user_id, user_name FROM users u WHERE EXISTS (SELECT 1 FROM accounts a WHERE a.user_id = u.user_id) ORDER BY user_id").fetch_all(&db).await.unwrap();
+    let (mut people, mut answered, mut refused) = (0, 0, 0);
+    for (i, (user_id, name)) in names.iter().enumerate() {
+        let ip = format!("10.77.0.{}", i + 1);
+        let res = t.call(Method::POST, "/api/common/login", &[("fly-client-ip", &ip)], Some(json!({"user_name": name, "user_password": "local-pass-123"}))).await;
+        if res.status != StatusCode::OK {
+            continue;
+        }
+        people += 1;
+        let token = res.json["access_token"].as_str().unwrap().to_string();
+        let s = Session { user_id: user_id.clone(), cookie: format!("joy_session={token}"), token };
+        let qs = get_as(&t, &s, "/api/money/questions").await.json;
+        for q in qs.as_array().cloned().unwrap_or_default() {
+            let open = q["amount_paise"].as_i64().unwrap() - q["answered_paise"].as_i64().unwrap().max(0);
+            if open <= 0 {
+                continue;
+            }
+            // A plain withdrawal's answer replaces the earlier one: keep its parts, add the rest.
+            let before = q["txn_id"].as_str().unwrap().starts_with("before:");
+            let mut parts = if before { vec![] } else { q["parts"].as_array().cloned().unwrap_or_default() };
+            parts.push(json!({"kind": "invested", "amount_paise": open}));
+            let r = post_as(&t, &s, "/api/money/questions/answer", json!({"txn_id": q["txn_id"], "parts": parts})).await;
+            if r.status.is_success() { answered += 1 } else { refused += 1 }
+        }
+        let mut plans = std::collections::BTreeSet::new();
+        let mut wrote_after_first = 0;
+        for n in 0..15 {
+            let w0 = writes(&t, &s).await;
+            let p = summary(&t, &s).await;
+            if n > 0 && writes(&t, &s).await != w0 {
+                wrote_after_first += 1;
+            }
+            plans.insert(p.to_string());
+        }
+        eprintln!("person {people}: answered {answered}, refused {refused}, distinct plans {}, GETs that wrote after the first {wrote_after_first}", plans.len());
+        assert_eq!((plans.len(), wrote_after_first), (1, 0));
+    }
+    assert!(people > 0, "nobody could sign in");
+}
