@@ -345,17 +345,26 @@ async fn undo_gives_back_what_the_tap_moved_and_keeps_what_the_bank_showed() {
 }
 
 #[tokio::test]
-async fn kotak_question_disappears_once_matched() {
+async fn kotak_question_goes_once_matched_by_money_kept_saved_and_stays_for_money_moved_to_hdfc() {
     let t = app().await;
     let s = person(&t).await;
     let p = seed(&t, &s).await;
+    exec(&t, &s, &p, "INSERT INTO accounts (account_id, user_id, name, kind, balance_paise, base_paise, role, locked, balance_as_of, balance_source)
+        VALUES ('{p}rd', '{u}', 'RD', 'rd', 0, 0, 'other', 1, '2026-12-01T00:00:00Z', 'typed')").await;
     exec(&t, &s, &p, "INSERT INTO transactions (txn_id, user_id, occurred_on, direction, amount_paise, merchant, category, account_id, source, dedupe_key, created_at)
-        VALUES ('{p}out', '{u}', '2026-12-08', 'debit', 300000, 'SELF', 'uncategorized', '{p}kotak', 'sms', '{p}d1', '2026-12-08T05:00:00Z')").await;
-    let asked = |r: Res| r.json.as_array().unwrap().iter().any(|q| q["txn_id"] == format!("{p}out"));
-    assert!(asked(get_as(&t, &s, "/api/money/questions").await), "a withdrawal nothing explains is asked");
+        VALUES ('{p}out', '{u}', '2026-12-08', 'debit', 300000, 'SELF', 'uncategorized', '{p}kotak', 'sms', '{p}d1', '2026-12-08T05:00:00Z'),
+               ('{p}save', '{u}', '2026-12-08', 'debit', 400000, 'SELF', 'uncategorized', '{p}kotak', 'sms', '{p}d2', '2026-12-08T05:01:00Z')").await;
+    let asked = |r: &Res, id: &str| r.json.as_array().unwrap().iter().any(|q| q["txn_id"] == format!("{p}{id}"));
+    let qs = get_as(&t, &s, "/api/money/questions").await;
+    assert!(asked(&qs, "out") && asked(&qs, "save"), "withdrawals nothing explains are asked: {}", qs.text);
     exec(&t, &s, &p, "INSERT INTO transactions (txn_id, user_id, occurred_on, direction, amount_paise, merchant, category, account_id, source, dedupe_key, created_at)
-        VALUES ('{p}in', '{u}', '2026-12-10', 'credit', 300000, 'SELF', 'income', '{p}hdfc', 'sms', '{p}c1', '2026-12-10T04:00:00Z')").await;
-    assert!(!asked(get_as(&t, &s, "/api/money/questions").await), "the HDFC credit two days later explains it");
+        VALUES ('{p}in', '{u}', '2026-12-10', 'credit', 300000, 'SELF', 'income', '{p}hdfc', 'sms', '{p}c1', '2026-12-10T04:00:00Z'),
+               ('{p}rd-in', '{u}', '2026-12-10', 'credit', 400000, 'SELF', 'income', '{p}rd', 'sms', '{p}c2', '2026-12-10T04:01:00Z')").await;
+    let qs = get_as(&t, &s, "/api/money/questions").await;
+    assert!(!asked(&qs, "save"), "the RD credit two days later explains it: the money stays saved");
+    // Money moved to the spending account has left the reserve's promises: still asked, and
+    // "Moved to HDFC" is one of the answers (Task 11, the production copy's December withdrawals).
+    assert!(asked(&qs, "out"), "{}", qs.text);
 }
 
 #[tokio::test]

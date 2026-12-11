@@ -1,7 +1,7 @@
 //! Money leaving the reserve gets one question: "₹2,450 left Kotak on 8 Dec. What was it?"
 //!
 //! * [`classify`] says which reserve debits are questions: those that are none of a known move, a
-//!   transfer to an own account, a card bill, a fixed payment, an auto-posting, or a CRED
+//!   transfer to an own savings account (money moved to the spending account is asked), a card bill, a fixed payment, an auto-posting, or a CRED
 //!   pass-through ([`cred_pairs`]).
 //! * [`allocate`] turns an answer (one part, or a split) into draws on the reserve's earmarks: each
 //!   part first on its own earmark (the want goal picked, the bill's set-aside or need goal), then
@@ -147,9 +147,11 @@ pub fn classify(rows: &[LedgerRow], known: &Known, from: Date, today: Date) -> V
         let by_due = known.card_dues.iter().any(|&(due, on)| due > 0 && due == r.amount && (r.on - on).whole_days().abs() <= CARD_DUE_DAYS);
         !(by_words || by_due)
     });
-    // A transfer to an own account: an equal credit in another of them.
+    // A transfer to an own account where the money stays saved: an equal credit in another of
+    // them. Money moved to the spending account has left the reserve's promises, so it is asked
+    // ("Moved to HDFC" is one of the answers; Task 11, the production copy's December withdrawals).
     let own = pair_up(&asked, rows, TRANSFER_DAYS, |d, c| {
-        !c.debit && c.amount == d.amount && c.account_id != d.account_id && !cred.contains(&c.txn_id)
+        !c.debit && c.amount == d.amount && c.account_id != d.account_id && c.role != Role::Spending && !cred.contains(&c.txn_id)
     });
     asked.retain(|i| !own.contains(i));
     // A fixed payment from the reserve, as the plan matches them.

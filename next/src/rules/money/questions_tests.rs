@@ -105,7 +105,8 @@ fn classify_leaves_out_what_the_ledger_explains() {
         kotak_debit("old", date!(2026 - 10 - 20), 10_000),
         kotak_debit("moved", date!(2026 - 12 - 02), 500_000),
         kotak_debit("own", date!(2026 - 12 - 05), 600_000),
-        row("own-in", HDFC, Role::Spending, date!(2026 - 12 - 06), 600_000, false, "FROM SELF"),
+        // Into another savings account (an RD): the money stays saved.
+        row("own-in", "rd", Role::Other, date!(2026 - 12 - 06), 600_000, false, "FROM SELF"),
         row("card-text", KOTAK, Role::Reserve, date!(2026 - 12 - 04), 700_000, true, "CREDIT CARD PAYMENT"),
         row("card-kind", KOTAK, Role::Reserve, date!(2026 - 12 - 04), 710_000, true, "Payment towards your credit card"),
         kotak_debit("card-due", date!(2026 - 11 - 20), 1_800_000),
@@ -119,6 +120,20 @@ fn classify_leaves_out_what_the_ledger_explains() {
         kotak_debit("own-2", date!(2026 - 12 - 05), 600_000),
     ];
     assert_eq!(classify(&rows, &known, replay::window_start(TODAY), TODAY), ["own-2", "gift", "gold"]);
+}
+
+#[test]
+fn money_moved_to_the_spending_account_is_asked() {
+    // Task 11 (production copy): the two December withdrawals each landed in HDFC the same day.
+    // Money moved to the spending account has left the reserve's promises (the spec's "Moved to
+    // HDFC" answer), so it is a question; money moved to another savings account stays saved.
+    let rows = [
+        kotak_debit("to-hdfc", date!(2026 - 12 - 09), 3_291_000),
+        row("hdfc-in", HDFC, Role::Spending, date!(2026 - 12 - 09), 3_291_000, false, "FROM SELF"),
+        kotak_debit("to-rd", date!(2026 - 12 - 05), 600_000),
+        row("rd-in", "rd", Role::Other, date!(2026 - 12 - 05), 600_000, false, "RD INSTALMENT"),
+    ];
+    assert_eq!(classify(&rows, &Known::default(), replay::window_start(TODAY), TODAY), ["to-hdfc"]);
 }
 
 // ---------- allocate ----------
