@@ -11,6 +11,7 @@ use time::{Date, Duration};
 
 use super::budget::Budget;
 use super::calendar::commitment_dates;
+use super::envelopes::back_from_envelopes;
 use super::input::{BankRow, CommitmentIn, PlanInput, Role};
 use super::period::{scale, Period};
 use crate::rules::alerts::is_spending;
@@ -215,6 +216,10 @@ pub fn spending_of(input: &PlanInput, period: &Period, budget: &Budget, seen: &S
     .saturating_sub(budget.wants_goals_paise)
     .saturating_add(budget.skipped_paise)
     .max(0);
+    // Taken back out of envelopes and moved to the spending account this period (S3-R14): it is
+    // personal money again, all of it now (it arrived in the period, so none of it is "before
+    // tracking", and it is not paced over the period).
+    let back = back_from_envelopes(input, period.start);
     let dates = split.map(|(_, all)| {
         let spent = input.dates.map_or(0, |d| d.spent.max(0));
         DatesSpending { allowance_paise: all, spent_paise: spent, left_paise: all.saturating_sub(spent) }
@@ -229,7 +234,8 @@ pub fn spending_of(input: &PlanInput, period: &Period, budget: &Budget, seen: &S
         personal.saturating_sub(wants_listed).saturating_sub(before_tracking).saturating_sub(personal_spent)
     } else {
         period.prorate(personal).saturating_sub(wants_in_period)
-    };
+    }
+    .saturating_add(back);
     let personal_left = personal_raw.max(0);
     let dates_left = dates.map_or(0, |d| d.left_paise.max(0));
     let overspend = if tracked { personal_raw.saturating_neg().max(0) } else { 0 }
@@ -241,7 +247,7 @@ pub fn spending_of(input: &PlanInput, period: &Period, budget: &Budget, seen: &S
         allowance_paise: allowance,
         left_paise: personal_left.saturating_add(dates_left),
         overspend_paise: overspend,
-        personal_allowance_paise: personal,
+        personal_allowance_paise: personal.saturating_add(back),
         personal_left_paise: personal_left,
         dates,
         paid_commitments: seen.paid.clone(),

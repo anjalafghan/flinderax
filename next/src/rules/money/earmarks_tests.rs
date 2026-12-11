@@ -323,3 +323,23 @@ fn a_pause_after_the_move_waits_in_the_reserve() {
     assert_eq!(p.budget.personal.paise, plain.budget.personal.paise);
     assert_eq!(account(&p, HDFC).free, account(&plain, HDFC).free);
 }
+
+/// S3-R14 (Minor 4): a gap that reaches money taken back and waiting to move says so, not "goal
+/// money".
+#[test]
+fn a_gap_names_money_to_move_back() {
+    let withdrawal = |amount| QuestionIn { txn_id: "w".into(), account_id: KOTAK.into(), merchant: None, on: date!(2026 - 12 - 09), amount, answered: 0, uncovered: 0 };
+    let mut i = taken_back();
+    // All of A taken back: Kotak promises only the ₹2,000 to move back; a ₹4,100 withdrawal left
+    // it holding ₹1,000.
+    (i.goals[0].saved, i.accounts[1].balance) = (0, 100_000);
+    i.questions = vec![withdrawal(410_000)];
+    let gap = account(&plan(&i), KOTAK).gap.clone().expect("a gap");
+    assert_eq!(gap.text, "₹4,100 on 9 Dec took ₹1,000 of money to move back");
+    // Short of both: goal money first (the order withdrawals dip into), then money to move back.
+    let mut i = taken_back();
+    i.accounts[1].balance = 50_000;
+    i.questions = vec![withdrawal(1_000_000)];
+    let text = account(&plan(&i), KOTAK).gap.clone().unwrap().text;
+    assert_eq!(text, "₹10,000 on 9 Dec took ₹9,500 of goal money and money to move back");
+}

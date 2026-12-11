@@ -45,10 +45,11 @@ pub(super) fn tapped_causes(input: &PlanInput, account_id: &str, short: i64) -> 
 }
 
 /// What a gap of `short` leaves without money, in the order withdrawals dip into it: goal money
-/// first, then set-asides, card money and fixed payments. "goal money and card money".
+/// first, then money taken back to move, set-asides, card money and fixed payments. "goal money and card money".
 pub(super) fn what_is_short(marks: &[Earmark], short: i64) -> String {
-    let order: [(&[EarmarkKind], &str); 4] = [
-        (&[EarmarkKind::NeedGoal, EarmarkKind::Envelope, EarmarkKind::ToMoveBack], "goal money"),
+    let order: [(&[EarmarkKind], &str); 5] = [
+        (&[EarmarkKind::NeedGoal, EarmarkKind::Envelope], "goal money"),
+        (&[EarmarkKind::ToMoveBack], "money to move back"),
         (&[EarmarkKind::BillSetAside], "bill set-asides"),
         (&[EarmarkKind::CardMoney, EarmarkKind::CardMoneyToMove], "card money"),
         (&[EarmarkKind::FixedPayments], "fixed payments"),

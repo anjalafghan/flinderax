@@ -184,11 +184,12 @@ fn split(amount: i64, parts: &[(Date, i64)]) -> Vec<(Date, i64)> {
     out
 }
 
-/// Every goal contribution with its day. A pay period's goal money is dated by the moves that
+/// Every goal contribution with its day, and whether it is a take back's. A pay period's goal money is dated by the moves that
 /// brought it to the reserve, split in proportion to what each moved (its own day when none did).
 pub async fn contributions(conn: &mut SqliteConnection, user_id: &str, offset_minutes: i64) -> sqlx::Result<Vec<DatedContribution>> {
-    let rows: Vec<(String, i64, String, Option<String>)> = sqlx::query_as(
-        "SELECT c.goal_id, c.amount_paise, c.on_day, c.period_key FROM goal_contributions c JOIN goals g ON g.goal_id = c.goal_id
+    let rows: Vec<(String, i64, String, Option<String>, bool)> = sqlx::query_as(
+        "SELECT c.goal_id, c.amount_paise, c.on_day, c.period_key, EXISTS (SELECT 1 FROM take_backs t WHERE t.contribution_id = c.id)
+           FROM goal_contributions c JOIN goals g ON g.goal_id = c.goal_id
           WHERE g.user_id = ? ORDER BY c.id",
     )
     .bind(user_id)
@@ -209,13 +210,13 @@ pub async fn contributions(conn: &mut SqliteConnection, user_id: &str, offset_mi
         }
     }
     let mut out = Vec::new();
-    for (goal_id, amount, on_day, key) in rows {
+    for (goal_id, amount, on_day, key, taken_back) in rows {
         let Some(on) = parse_ymd_prefix(&on_day) else { continue };
         let parts = key.as_deref().and_then(|k| by_key.get(k)).map(|p| split(amount, p)).unwrap_or_default();
         if parts.is_empty() {
-            out.push(DatedContribution { goal_id, on, amount });
+            out.push(DatedContribution { goal_id, on, amount, taken_back });
         } else {
-            out.extend(parts.into_iter().map(|(on, amount)| DatedContribution { goal_id: goal_id.clone(), on, amount }));
+            out.extend(parts.into_iter().map(|(on, amount)| DatedContribution { goal_id: goal_id.clone(), on, amount, taken_back }));
         }
     }
     Ok(out)

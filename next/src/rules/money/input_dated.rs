@@ -55,6 +55,8 @@ pub struct DatedContribution {
     pub goal_id: String,
     pub on: Date,
     pub amount: i64,
+    /// A take back's negative contribution (F-C1: this period's are `GoalIn::taken_back`).
+    pub taken_back: bool,
 }
 
 /// Money put toward a bill's due date, with the day it was put there.
@@ -148,10 +150,13 @@ impl PlanInput {
             a.balance = before;
         }
         let sum = |it: &mut dyn Iterator<Item = i64>| it.fold(0i64, i64::saturating_add);
+        let period_start = super::period::Period::of(self.today, &self.incomes).start;
         for g in at.goals.iter_mut().chain(at.archived_goals.iter_mut()) {
             let then = sum(&mut self.dated.contributions.iter().filter(|c| c.goal_id == g.id && c.on <= on).map(|c| c.amount));
             g.saved = then;
             g.saved_before = g.saved_before.min(then);
+            // This period's take backs made by then (F-C1, S3-R14), from the dated rows as `saved` is.
+            g.taken_back = sum(&mut self.dated.contributions.iter().filter(|c| c.goal_id == g.id && c.taken_back && c.on >= period_start && c.on <= on).map(|c| c.amount)).saturating_neg().max(0);
             // The draws here are those of the answers replayed before this one (S2-R50: earlier
             // days, and earlier instants of its own day); nothing later is in yet.
             g.draws.retain(|d| d.on <= on);

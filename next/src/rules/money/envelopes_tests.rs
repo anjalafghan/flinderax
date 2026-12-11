@@ -177,7 +177,7 @@ fn as_at_sees_only_the_take_backs_made_by_then() {
     use crate::rules::money::test_fixtures::KOTAK;
     let mut i = gold();
     i.dated.balances = vec![BalanceBefore { txn_id: "t".into(), paise: 1_000_000 }];
-    i.dated.contributions = vec![DatedContribution { goal_id: "emergency".into(), on: date!(2026 - 08 - 01), amount: 2_000_000 }];
+    i.dated.contributions = vec![DatedContribution { goal_id: "emergency".into(), on: date!(2026 - 08 - 01), amount: 2_000_000, taken_back: false }];
     let tb = |id: &str, on: Date, moved_on: Option<Date>| TakeBackIn { id: id.into(), on, moved_on, ..moved_back(on) };
     i.take_backs = vec![
         tb("open", date!(2026 - 12 - 05), None),
@@ -190,4 +190,69 @@ fn as_at_sees_only_the_take_backs_made_by_then() {
     assert_eq!(seen, [("open", None), ("moved-later", None), ("moved-then", Some(date!(2026 - 12 - 08)))]);
     i.dated.contributions.clear();
     assert!(i.as_at("t", KOTAK, date!(2026 - 12 - 08)).unwrap().take_backs.is_empty());
+}
+
+/// S3-R14: Want A held ₹6,000 before the period and ₹2,000 of it is taken back, HDFC holding `hdfc`.
+/// (confirmed, not moved; moved today: Kotak −₹2,000, HDFC +₹2,000).
+fn taken_back_from_a(hdfc: i64) -> (PlanInput, PlanInput, PlanInput) {
+    let mut plain = owner();
+    plain.accounts[0].balance = hdfc;
+    let a = goal_mut(&mut plain, "Want A");
+    (a.saved_before, a.saved) = (600_000, 600_000);
+    let mut confirmed = plain.clone();
+    let a = goal_mut(&mut confirmed, "Want A");
+    (a.saved, a.taken_back) = (400_000, 200_000);
+    confirmed.take_backs.push(TakeBackIn { moved_on: None, ..moved_back(confirmed.today) });
+    let mut moved = confirmed.clone();
+    moved.take_backs[0].moved_on = Some(moved.today);
+    moved.accounts[0].balance += 200_000;
+    moved.accounts[1].balance -= 200_000;
+    (plain, confirmed, moved)
+}
+
+#[test]
+fn money_moved_back_is_spendable_once_it_is_in_hdfc() {
+    let (plain, confirmed, moved) = taken_back_from_a(20_000_000);
+    let (p, c, m) = (plan(&plain), plan(&confirmed), plan(&moved));
+    // At confirm nothing a spender sees changes.
+    assert_eq!((c.spending.personal_left_paise, c.safe_to_spend.paise, c.budget.personal.paise), (p.spending.personal_left_paise, p.safe_to_spend.paise, p.budget.personal.paise));
+    // Once moved: personal left and Safe to Spend rise by exactly the ₹2,000.
+    assert_eq!(m.spending.personal_left_paise, p.spending.personal_left_paise + 200_000);
+    assert_eq!(m.spending.personal_allowance_paise, p.spending.personal_allowance_paise + 200_000);
+    assert_eq!(m.safe_to_spend.paise, p.safe_to_spend.paise + 200_000);
+    assert!(m.safe_to_spend.how.sums());
+}
+
+#[test]
+fn money_moved_back_is_still_capped_by_cash() {
+    // HDFC holds less than its fixed payments: even with the ₹2,000 there is nothing safe to spend.
+    let (plain, _, moved) = taken_back_from_a(0);
+    let (p, m) = (plan(&plain), plan(&moved));
+    assert_eq!(m.spending.personal_left_paise, p.spending.personal_left_paise + 200_000);
+    assert_eq!((p.safe_to_spend.paise, m.safe_to_spend.paise), (0, 0));
+}
+
+/// S3-R14 (Minor 1): as at an earlier day, an envelope holds only what was dated by then, and its
+/// take backs made later are not "taken back this period" either: a paused or bought envelope
+/// shows no move that had not happened.
+#[test]
+fn as_at_shows_no_phantom_move() {
+    use crate::rules::money::input_dated::{BalanceBefore, DatedContribution};
+    use crate::rules::money::test_fixtures::KOTAK;
+    for (skipped, bought) in [(true, false), (false, true)] {
+        let mut i = gold();
+        // ₹1,500 put in on 1 Aug; ₹500 taken back today (10 Dec), after the 9 Dec withdrawal.
+        i.goals.push(GoalIn { saved: 100_000, saved_before: 150_000, taken_back: 50_000, skipped, bought, ..want("shoes", 6_000, 0, Some(date!(2027 - 06 - 01))) });
+        i.dated.balances = vec![BalanceBefore { txn_id: "t".into(), paise: 1_000_000 }];
+        i.dated.contributions = vec![
+            DatedContribution { goal_id: "shoes".into(), on: date!(2026 - 08 - 01), amount: 150_000, taken_back: false },
+            DatedContribution { goal_id: "shoes".into(), on: i.today, amount: -50_000, taken_back: true },
+        ];
+        let at = i.as_at("t", KOTAK, date!(2026 - 12 - 09)).unwrap();
+        let s = at.goals.iter().find(|g| g.id == "shoes").unwrap();
+        assert_eq!((s.saved, s.taken_back, s.moved_this_period()), (150_000, 0, 0), "skipped {skipped}, bought {bought}");
+        // Nothing was moved by then, so it keeps nothing of a move.
+        let g = plan(&at).budget.goals.into_iter().find(|g| g.id == "shoes").unwrap();
+        assert_eq!(g.this_month_paise, 0, "skipped {skipped}, bought {bought}");
+    }
 }
