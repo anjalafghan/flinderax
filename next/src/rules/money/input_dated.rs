@@ -40,6 +40,15 @@ pub struct WindowBalance {
     pub paise: i64,
 }
 
+/// A real figure a reserve was given after the question window began, with its local day (S3-R2):
+/// one of the moments the shortfall is measured at, for its lowest since the window began.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FigureSince {
+    pub account_id: String,
+    pub on: Date,
+    pub paise: i64,
+}
+
 /// Money put toward a goal, with its day (a period's move is dated by the moves that brought it).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DatedContribution {
@@ -73,6 +82,7 @@ pub struct DatedIn {
     pub balances: Vec<BalanceBefore>,
     pub instants: Vec<WithdrawalAt>,
     pub window_balances: Vec<WindowBalance>,
+    pub figures_since: Vec<FigureSince>,
     pub contributions: Vec<DatedContribution>,
     pub set_asides: Vec<DatedSetAside>,
     pub card_moves: Vec<DatedCardMove>,
@@ -111,6 +121,12 @@ impl PlanInput {
     pub fn as_window_began(&self, account_id: &str, window_start: Date) -> Option<PlanInput> {
         let then = self.dated.window_balances.iter().find(|b| b.account_id == account_id)?.paise;
         Some(self.as_of(account_id, then, window_start.previous_day()?))
+    }
+
+    /// The input as reserve `account_id` stood just after each real figure it was given since the
+    /// window began (S3-R2), oldest first: as [`Self::as_at`] on the figure's day.
+    pub fn as_at_figures_since(&self, account_id: &str) -> Vec<PlanInput> {
+        self.dated.figures_since.iter().filter(|f| f.account_id == account_id).map(|f| self.as_of(account_id, f.paise, f.on)).collect()
     }
 
     /// The input on day `on` with `account_id` holding `balance` and goals, set-asides and card

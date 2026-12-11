@@ -106,4 +106,5 @@ pub(crate) fn say_recent_shortfall(a: &mut AccountEarmarks, questions: &[Questio
     gap.causes.retain(|c| c.tapped || questions.iter().any(|q| q.txn_id == c.txn_id && q.took_goal_money_paise > 0));
     let what = what_is_short(&a.earmarks, gap.paise);
     gap.text = gap_text(gap.paise, &gap.causes, &what, Some((&a.name, recent)));
+    gap.recent_paise = recent.min(gap.paise);
 }

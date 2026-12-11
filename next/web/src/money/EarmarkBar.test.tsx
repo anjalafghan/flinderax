@@ -133,4 +133,17 @@ describe("EarmarkBar", () => {
     expect(screen.getByRole("button", { name: "I moved less" })).toBeTruthy();
     expect(screen.queryByText("₹8,000 tapped, not seen yet")).toBeNull();
   });
+
+  test("a recent shortfall says what it is and what to do, beside Set balance", () => {
+    const gap = { paise: 100_000, causes: [], text: "Kotak holds ₹1,000 less than its goals are promised", recent_paise: 100_000 };
+    renderPage(<EarmarkBar account={{ ...kotak, gap }} />);
+    expect(screen.getByText("Kotak holds ₹1,000 less than its goals are promised")).toBeTruthy();
+    const hint = screen.getByText("Check Kotak's balance or import a statement");
+    expect(hint.parentElement!.textContent).toContain("Set balance");
+  });
+
+  test("an old shortfall has no such hint", () => {
+    renderPage(<EarmarkBar account={kotak} />);
+    expect(screen.queryByText(/import a statement/)).toBeNull();
+  });
 });

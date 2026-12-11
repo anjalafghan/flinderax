@@ -165,8 +165,14 @@ async fn a_typed_figure_closing_the_gap_lowers_the_before_answer() {
     let r = post_as(&last, &s, "/api/account/update_balance", json!({"account_id": kotak, "balance_paise": up - 300_000}), None).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.text);
     let plan = summary(&last, &s).await;
-    let q = plan["questions"].as_array().unwrap().iter().find(|q| q["txn_id"] == before).cloned().expect("asked");
-    assert_eq!(q["amount_paise"].as_i64().unwrap() - q["answered_paise"].as_i64().unwrap(), 300_000, "{q}");
+    // S3-R2: nothing was short after the typed figure inside the window, so the later ₹3,000 is not
+    // money from before (the old answer never takes it): the gap says Kotak holds less.
+    let q = plan["questions"].as_array().unwrap().iter().find(|q| q["txn_id"] == before).cloned().expect("listed with its answer");
+    assert_eq!(q["amount_paise"].as_i64().unwrap() - q["answered_paise"].as_i64().unwrap(), 0, "{q}");
+    let k = account(&plan, &kotak);
+    assert_eq!(k["gap"]["paise"].as_i64(), Some(300_000), "{k}");
+    assert_eq!(k["gap"]["text"], "Kotak holds ₹3,000 less than its goals are promised");
+    assert_eq!(stored().await, 0, "never raised");
 }
 
 /// `POST /api/account/create` (the old path the old web calls): a new account, its typed balance

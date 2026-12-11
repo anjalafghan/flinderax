@@ -372,7 +372,8 @@ async fn a_closed_gap_lowers_what_a_before_answer_covers() {
 
 /// S2-R25 (the re-review's probe): the gap closes and a new loss comes, both by bank texts, with
 /// no look at the plan between them. The text that closes the gap lowers what the answer saw in
-/// its own transaction, so the later loss is asked and Backup keeps its money.
+/// its own transaction, so the later loss never goes to the old answer and Backup keeps its money
+/// (since S3-R2 it is said as Kotak holding less, not asked as money from before).
 #[tokio::test]
 async fn a_gap_closed_by_a_text_lowers_the_answer_before_the_next_text() {
     let t = app().await;
@@ -394,9 +395,13 @@ async fn a_gap_closed_by_a_text_lowers_the_answer_before_the_next_text() {
     let r = post_as(&later, &s, "/api/ingest/parse", json!({"text": format!("INR 1.00 credited to A/c no. XX2222 on 10-12-26 12:00:00 REFUND Cr from DEMO CORP. Avl Bal INR {down}.00 - Axis Bank")}), None).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.text);
     let plan = get_as(&later, &s, "/api/dashboard/summary").await.json;
-    let q = plan["questions"].as_array().unwrap().iter().find(|q| q["txn_id"] == before).cloned().expect("asked");
-    let open = q["amount_paise"].as_i64().unwrap() - q["answered_paise"].as_i64().unwrap();
-    assert!((299_900..=300_000).contains(&open), "{q}");
+    // S3-R2: the gap was 0 after the window began, so the later loss is not money from before:
+    // the answer never takes it, and the gap says Kotak holds less than it promises.
+    let q = plan["questions"].as_array().unwrap().iter().find(|q| q["txn_id"] == before).cloned().expect("listed with its answer");
+    assert_eq!(q["amount_paise"].as_i64().unwrap() - q["answered_paise"].as_i64().unwrap(), 0, "{q}");
+    let gap = &kotak(&plan, &p)["gap"];
+    assert!((245_000 + 299_900..=245_000 + 300_000).contains(&gap["paise"].as_i64().unwrap()), "the 8 Dec withdrawal and the loss: {gap}");
+    assert!(gap["text"].as_str().unwrap().ends_with("; Kotak holds ₹2,999 less than its goals are promised"), "{gap}");
     assert_eq!(saved(&plan).into_iter().find(|(id, _)| *id == format!("{p}bk")).unwrap().1, 634_500);
     assert_eq!(stored().await, 0);
 }

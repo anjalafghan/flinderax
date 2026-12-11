@@ -405,22 +405,31 @@ async fn linked(conn: &mut SqliteConnection, txn_id: &str) -> Result<bool, AppEr
 
 /// The "I moved" taps this bank row shows: one tap of the same amount, or else the taps of one
 /// local day that add up to it (a card's bill and its spends since are two taps, but one transfer).
+/// A tap its parts (cover rows) have already shown in full takes no further row (S3-R1).
 async fn find_taps(conn: &mut SqliteConnection, ctx: &Ctx, user_id: &str, side: Side, account_id: &str, amount: i64, on: Date) -> Result<Vec<String>, AppError> {
     const ONE_FROM: &str = "SELECT move_id FROM moves
         WHERE user_id = ?1 AND source = 'tap' AND mode = 'moved' AND from_account_id = ?2 AND from_txn_id IS NULL
+          AND MAX(COALESCE((SELECT SUM(x.amount_paise) FROM transactions x WHERE x.txn_id IN (SELECT c.to_txn_id FROM moves c WHERE c.tap_id = moves.move_id)), 0),
+                  COALESCE((SELECT SUM(x.amount_paise) FROM transactions x WHERE x.txn_id IN (SELECT c.from_txn_id FROM moves c WHERE c.tap_id = moves.move_id)), 0)) < amount_paise
           AND amount_paise = ?3 AND abs(julianday(date(created_at, ?6)) - julianday(?4)) <= ?5
         ORDER BY abs(julianday(date(created_at, ?6)) - julianday(?4)), created_at LIMIT 1";
     const ONE_TO: &str = "SELECT move_id FROM moves
         WHERE user_id = ?1 AND source = 'tap' AND mode = 'moved' AND to_account_id = ?2 AND to_txn_id IS NULL
+          AND MAX(COALESCE((SELECT SUM(x.amount_paise) FROM transactions x WHERE x.txn_id IN (SELECT c.to_txn_id FROM moves c WHERE c.tap_id = moves.move_id)), 0),
+                  COALESCE((SELECT SUM(x.amount_paise) FROM transactions x WHERE x.txn_id IN (SELECT c.from_txn_id FROM moves c WHERE c.tap_id = moves.move_id)), 0)) < amount_paise
           AND amount_paise = ?3 AND abs(julianday(date(created_at, ?6)) - julianday(?4)) <= ?5
         ORDER BY abs(julianday(date(created_at, ?6)) - julianday(?4)), created_at LIMIT 1";
     const DAY_FROM: &str = "SELECT group_concat(move_id) FROM moves
         WHERE user_id = ?1 AND source = 'tap' AND mode = 'moved' AND from_account_id = ?2 AND from_txn_id IS NULL
+          AND MAX(COALESCE((SELECT SUM(x.amount_paise) FROM transactions x WHERE x.txn_id IN (SELECT c.to_txn_id FROM moves c WHERE c.tap_id = moves.move_id)), 0),
+                  COALESCE((SELECT SUM(x.amount_paise) FROM transactions x WHERE x.txn_id IN (SELECT c.from_txn_id FROM moves c WHERE c.tap_id = moves.move_id)), 0)) < amount_paise
         GROUP BY date(created_at, ?6)
         HAVING SUM(amount_paise) = ?3 AND abs(julianday(date(created_at, ?6)) - julianday(?4)) <= ?5
         ORDER BY abs(julianday(date(created_at, ?6)) - julianday(?4)) LIMIT 1";
     const DAY_TO: &str = "SELECT group_concat(move_id) FROM moves
         WHERE user_id = ?1 AND source = 'tap' AND mode = 'moved' AND to_account_id = ?2 AND to_txn_id IS NULL
+          AND MAX(COALESCE((SELECT SUM(x.amount_paise) FROM transactions x WHERE x.txn_id IN (SELECT c.to_txn_id FROM moves c WHERE c.tap_id = moves.move_id)), 0),
+                  COALESCE((SELECT SUM(x.amount_paise) FROM transactions x WHERE x.txn_id IN (SELECT c.from_txn_id FROM moves c WHERE c.tap_id = moves.move_id)), 0)) < amount_paise
         GROUP BY date(created_at, ?6)
         HAVING SUM(amount_paise) = ?3 AND abs(julianday(date(created_at, ?6)) - julianday(?4)) <= ?5
         ORDER BY abs(julianday(date(created_at, ?6)) - julianday(?4)) LIMIT 1";

@@ -65,7 +65,7 @@ export function EarmarkBar({ account, unseenPaise = 0, partlySeen = [] }: { acco
         <div className="flex flex-col gap-1">
           <p className="m-0 text-body-md font-semibold text-accent-red">{inr(gap.paise)} short</p>
           {/* One explanation (S2-R38): the engine's sentence, only when it names what caused the gap. */}
-          {gap.causes.length > 0 && <p className="m-0 text-body-sm text-accent-red">{gap.text}</p>}
+          {(gap.causes.length > 0 || (gap.recent_paise ?? 0) > 0) && <p className="m-0 text-body-sm text-accent-red">{gap.text}</p>}
         </div>
       )}
       {check && (
@@ -84,7 +84,11 @@ export function EarmarkBar({ account, unseenPaise = 0, partlySeen = [] }: { acco
       )}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Eyebrow plain>{account.balance_as_of ? `Balance as of ${instant(account.balance_as_of)}` : "No balance from the bank yet"}</Eyebrow>
-        <SetBalance accountId={account.account_id} name={account.name} />
+        <div className="flex flex-wrap items-center gap-2">
+          {/* A shortfall no withdrawal shows, new since the questions' window began (S3-R2): what to do. */}
+          {(gap?.recent_paise ?? 0) > 0 && <span className="text-body-sm text-accent-red">Check {account.name}'s balance or import a statement</span>}
+          <SetBalance accountId={account.account_id} name={account.name} />
+        </div>
       </div>
     </Panel>
   );

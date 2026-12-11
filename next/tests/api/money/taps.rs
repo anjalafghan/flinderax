@@ -194,3 +194,64 @@ async fn moved_less_needs_a_partly_seen_tap_of_yours() {
     assert_eq!(post_as(&t, &s, "/api/moves/less", json!({"move_id": "nope"})).await.status, StatusCode::NOT_FOUND);
     assert_eq!(t.scalar(&format!("SELECT amount_paise FROM moves WHERE move_id = '{id}'")).await, TAP);
 }
+
+/// HDFC's earmarks as (kind, paise).
+fn hdfc_marks(plan: &Value) -> Vec<(String, i64)> {
+    let a = plan["accounts"].as_array().unwrap().iter().find(|a| a["name"] == "HDFC").unwrap();
+    a["earmarks"].as_array().unwrap().iter().map(|m| (m["kind"].as_str().unwrap().to_string(), m["paise"].as_i64().unwrap())).collect()
+}
+
+/// S3-R1 (fix round 1, I-1): "I moved less" on a ₹20,000 tap seen as ₹12,000, then the ₹8,000 rest
+/// shows anyway, the next day and (separately) five days on. The tap, shown in full, takes no more
+/// pairs: the ₹8,000 is its own bank allocation. Savings moved ₹20,000, and the plan (Safe to
+/// Spend, HDFC's "Savings to move") is what a ₹20,000 move seen in full gives; balances are right.
+#[tokio::test]
+async fn a_rest_seen_after_moved_less_is_its_own_allocation() {
+    for (n, (day, at)) in [("11Dec26", datetime!(2026-12-11 06:30:00 UTC)), ("15Dec26", datetime!(2026-12-15 06:30:00 UTC))].into_iter().enumerate() {
+        let t = app_at(None, NOW).await;
+        let s = person(&t).await;
+        let p = seed(&t, &s).await;
+        let base = 430_599_990_300 + n as u64 * 10;
+        let id = tap_and_see(&t, &s, &p, TAP, 12000, (base, base + 1)).await;
+        ok(&app_at(Some(t.db.clone()), LATER).await, &s, "/api/moves/less", json!({"move_id": id})).await;
+        let rest = app_at(Some(t.db.clone()), at).await;
+        ok(&rest, &s, "/api/ingest/parse", json!({"text": format!("Rs.8000 debited from A/c X1111 on {day} trf to SELF Refno {}.", base + 2)})).await;
+        ok(&rest, &s, "/api/ingest/parse", json!({"text": format!("Dear User, your A/c X2222-credited by Rs.8000 on {day} transfer from ANJAL Ref No {} -BANK", base + 3)})).await;
+        let done = summary(&rest, &s).await;
+        let money: Vec<(i64, String)> = sqlx::query_as("SELECT amount_paise, source FROM moves WHERE user_id = ? AND amount_paise > 0 ORDER BY rowid").bind(&s.user_id).fetch_all(&t.db).await.unwrap();
+        assert_eq!(money.iter().map(|m| m.0).sum::<i64>(), TAP, "{day}: savings moved ₹20,000: {money:?}");
+        assert_eq!(money.iter().filter(|m| m.1 == "bank").map(|m| m.0).sum::<i64>(), 800_000, "{day}: the rest is its own allocation: {money:?}");
+        let bal = |id: &str| format!("SELECT balance_paise FROM accounts WHERE account_id = '{p}{id}'");
+        assert_eq!(t.scalar(&bal("kotak")).await, 5_233_400 + TAP, "{day}");
+        assert_eq!(t.scalar(&bal("hdfc")).await, 3_500_000 - TAP, "{day}");
+        assert!(!kinds(&done).iter().any(|k| k.1 == "tapped_not_seen"), "{day}");
+
+        // The same person had tapped ₹20,000 and the bank showed all of it.
+        let t2 = app_at(None, NOW).await;
+        let s2 = person(&t2).await;
+        let p2 = seed(&t2, &s2).await;
+        tap_and_see(&t2, &s2, &p2, TAP, 20000, (base + 4, base + 5)).await;
+        let as_if = summary(&app_at(Some(t2.db.clone()), at).await, &s2).await;
+        assert_eq!(hdfc_marks(&done), hdfc_marks(&as_if), "{day}: no savings to move for money already moved");
+        assert_eq!(done["safe_to_spend"]["paise"], as_if["safe_to_spend"]["paise"], "{day}");
+    }
+}
+
+/// S3-R1: after "I moved less" (₹20,000 tap shrunk to the ₹12,000 shown), a later transfer of
+/// exactly ₹12,000 is not the tap again: it is its own allocation.
+#[tokio::test]
+async fn an_exact_pair_after_moved_less_is_its_own_allocation() {
+    let t = app_at(None, NOW).await;
+    let s = person(&t).await;
+    let p = seed(&t, &s).await;
+    let id = tap_and_see(&t, &s, &p, TAP, 12000, (430_599_990_401, 430_599_990_402)).await;
+    let later = app_at(Some(t.db.clone()), LATER).await;
+    ok(&later, &s, "/api/moves/less", json!({"move_id": id})).await;
+    ok(&later, &s, "/api/ingest/parse", json!({"text": "Rs.12000 debited from A/c X1111 on 11Dec26 trf to SELF Refno 430599990403."})).await;
+    ok(&later, &s, "/api/ingest/parse", json!({"text": "Dear User, your A/c X2222-credited by Rs.12000 on 11Dec26 transfer from ANJAL Ref No 430599990404 -BANK"})).await;
+    let money: Vec<(i64, String)> = sqlx::query_as("SELECT amount_paise, source FROM moves WHERE user_id = ? AND amount_paise > 0 ORDER BY rowid").bind(&s.user_id).fetch_all(&t.db).await.unwrap();
+    assert_eq!(money.iter().map(|m| m.0).sum::<i64>(), 2_400_000, "{money:?}");
+    let bal = |id: &str| format!("SELECT balance_paise FROM accounts WHERE account_id = '{p}{id}'");
+    assert_eq!(t.scalar(&bal("kotak")).await, 5_233_400 + 2_400_000);
+    assert_eq!(t.scalar(&bal("hdfc")).await, 3_500_000 - 2_400_000);
+}

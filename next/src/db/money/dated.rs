@@ -10,7 +10,7 @@ use time::{format_description::well_known::Rfc3339, Date, OffsetDateTime};
 use crate::{
     rules::{
         dates::parse_ymd_prefix,
-        money::input_dated::{BalanceBefore, DatedCardMove, DatedContribution, DatedIn, DatedSetAside, TappedIn, WindowBalance, WithdrawalAt},
+        money::input_dated::{BalanceBefore, DatedCardMove, DatedContribution, DatedIn, DatedSetAside, FigureSince, TappedIn, WindowBalance, WithdrawalAt},
     },
     time::{end_of_local_day, local_instant, to_rfc3339},
 };
@@ -274,12 +274,31 @@ pub async fn tapped(conn: &mut SqliteConnection, user_id: &str, offset_minutes: 
     Ok(out)
 }
 
+/// Each unlocked reserve's real figures given since the question window began, with their local
+/// days (S3-R2).
+pub async fn figures_since(conn: &mut SqliteConnection, user_id: &str, window_start: Date, offset_minutes: i64) -> sqlx::Result<Vec<FigureSince>> {
+    let Some(start) = local_instant(window_start, "00:00", offset_minutes).map(to_rfc3339) else { return Ok(Vec::new()) };
+    let ids: Vec<String> = sqlx::query_scalar("SELECT account_id FROM accounts WHERE user_id = ? AND role = 'reserve' AND locked = 0 ORDER BY rowid").bind(user_id).fetch_all(&mut *conn).await?;
+    let mut out = Vec::new();
+    for account_id in ids {
+        for (at, paise) in figures(conn, &account_id).await? {
+            if at >= start
+                && let Some(on) = local_day_of(&at, offset_minutes)
+            {
+                out.push(FigureSince { account_id: account_id.clone(), on, paise });
+            }
+        }
+    }
+    Ok(out)
+}
+
 /// Everything above but the taps, for `load_input` (`window_start`: the question window's first day).
 pub async fn load(conn: &mut SqliteConnection, user_id: &str, answered: &[(String, String)], window_start: Date, offset_minutes: i64) -> sqlx::Result<DatedIn> {
     Ok(DatedIn {
         balances: balances_before(conn, answered, offset_minutes).await?,
         instants: instants(conn, answered, offset_minutes).await?,
         window_balances: window_balances(conn, user_id, window_start, offset_minutes).await?,
+        figures_since: figures_since(conn, user_id, window_start, offset_minutes).await?,
         contributions: contributions(conn, user_id, offset_minutes).await?,
         set_asides: set_asides(conn, user_id, offset_minutes).await?,
         card_moves: card_moves(conn, user_id, offset_minutes).await?,

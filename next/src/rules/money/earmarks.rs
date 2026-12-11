@@ -73,6 +73,15 @@ pub struct Gap {
     pub causes: Vec<GapCause>,
     /// "₹32,910 on 9 Dec took ₹7,879 of goal money".
     pub text: String,
+    /// What of it appeared since the question window began with no withdrawal to show for it
+    /// (S2-R50, S3-R2): not money from before; a balance to check or a statement to import.
+    #[serde(skip_serializing_if = "is_zero")]
+    #[ts(as = "Option<i64>", optional)]
+    pub recent_paise: i64,
+}
+
+fn is_zero(n: &i64) -> bool {
+    *n == 0
 }
 
 /// The bank's own figure disagreeing with the engine's (filled by the bank-text checks).
@@ -435,7 +444,7 @@ fn gap_of(f: &EarmarksIn, a: &AccountIn, marks: &[Earmark], free: i64) -> (Optio
         causes.splice(0..0, tapped_causes(f.input, &a.id, tapped));
     }
     let text = gap_text(short, &causes, &what_is_short(marks, short), None);
-    (Some(Gap { paise: short, causes, text }), questions)
+    (Some(Gap { paise: short, causes, text, recent_paise: 0 }), questions)
 }
 
 #[path = "earmarks_gap.rs"]

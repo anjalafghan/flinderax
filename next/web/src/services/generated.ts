@@ -283,7 +283,12 @@ causes: Array<GapCause>,
 /**
  * "₹32,910 on 9 Dec took ₹7,879 of goal money".
  */
-text: string, };
+text: string, 
+/**
+ * What of it appeared since the question window began with no withdrawal to show for it
+ * (S2-R50, S3-R2): not money from before; a balance to check or a statement to import.
+ */
+recent_paise?: number, };
 
 export type GapCause = { txn_id: string, on: string, amount_paise: number, 
 /**

@@ -17,39 +17,19 @@ use super::transfers::{find_debit, load_row, mark_transfer, Ctx, Row};
 /// A credit no tap matches exactly may still be one: the bank can pay one "I moved" as several
 /// transfers, or as more than was tapped. The taps of one day are taken by every own-money credit
 /// within `MATCH_DAYS` of them once those credits add up to at least what was tapped
-/// (`rules::money::transfers::cover_taps`); after that a later credit in the same window joins
-/// them. The taps stay the record of the money: the credits they take drop their bank moves, and
+/// (`rules::money::transfers::cover_taps`). Once they are reached, a later credit is its own
+/// transfer (S3-R1: a tap shown in full takes no further pairs). The taps stay the record of the money: the credits they take drop their bank moves, and
 /// the taps' own balance moves give way to them. Returns true when a tap took `credit`.
 pub(super) async fn cover_taps(conn: &mut SqliteConnection, ctx: &mut Ctx, user_id: &str, credit: &Row, now: OffsetDateTime) -> Result<bool, AppError> {
     let on = credit.on.to_string();
-    // A tap that already took credits this way, enough to reach it, takes this one too (one only
-    // partly seen takes only transfers, as parts: S2-R20).
-    let anchor: Option<String> = sqlx::query_scalar(
-        "SELECT t.move_id FROM moves t
-          WHERE t.user_id = ?1 AND t.source = 'tap' AND t.to_account_id = ?2
-            AND EXISTS (SELECT 1 FROM moves c WHERE c.tap_id = t.move_id)
-            AND COALESCE((SELECT SUM(x.amount_paise) FROM transactions x
-                           WHERE x.txn_id IN (SELECT c.to_txn_id FROM moves c WHERE c.move_id = t.move_id OR c.tap_id = t.move_id)), 0) >= t.amount_paise
-            AND abs(julianday(date(t.created_at, ?5)) - julianday(?3)) <= ?4
-          ORDER BY abs(julianday(date(t.created_at, ?5)) - julianday(?3)), t.created_at LIMIT 1",
-    )
-    .bind(user_id)
-    .bind(&credit.account_id)
-    .bind(&on)
-    .bind(MATCH_DAYS)
-    .bind(ctx.local())
-    .fetch_optional(&mut *conn)
-    .await?;
-    if let Some(anchor) = anchor {
-        let pairs = take(conn, Some(&mut *ctx), user_id, &anchor, std::slice::from_ref(credit), now).await?;
-        let rows = taken_rows(conn, user_id, &pairs).await?;
-        give_way(conn, ctx.offset_minutes(), &[anchor], &rows).await?;
-        return Ok(true);
-    }
-    // Taps of one day not yet seen in the bank, closest first.
+    // S3-R1: a tap the bank has shown in full takes no further credit; one shown only in part
+    // takes its rest as a part of it (`transfer_parts`), never here.
+    // Taps of one day not yet seen in the bank (none shown in full by its parts, S3-R1), closest first.
     let days: Vec<(String, i64)> = sqlx::query_as(
         "SELECT date(created_at, ?5), SUM(amount_paise) FROM moves
           WHERE user_id = ?1 AND source = 'tap' AND mode = 'moved' AND to_account_id = ?2 AND to_txn_id IS NULL
+            AND MAX(COALESCE((SELECT SUM(x.amount_paise) FROM transactions x WHERE x.txn_id IN (SELECT c.to_txn_id FROM moves c WHERE c.tap_id = moves.move_id)), 0),
+                    COALESCE((SELECT SUM(x.amount_paise) FROM transactions x WHERE x.txn_id IN (SELECT c.from_txn_id FROM moves c WHERE c.tap_id = moves.move_id)), 0)) < amount_paise
             AND abs(julianday(date(created_at, ?5)) - julianday(?3)) <= ?4
           GROUP BY date(created_at, ?5)
           ORDER BY abs(julianday(date(created_at, ?5)) - julianday(?3))",
@@ -73,6 +53,8 @@ pub(super) async fn cover_taps(conn: &mut SqliteConnection, ctx: &mut Ctx, user_
         let taps: Vec<String> = sqlx::query_scalar(
             "SELECT move_id FROM moves
               WHERE user_id = ?1 AND source = 'tap' AND mode = 'moved' AND to_account_id = ?2 AND to_txn_id IS NULL AND date(created_at, ?4) = ?3
+                AND MAX(COALESCE((SELECT SUM(x.amount_paise) FROM transactions x WHERE x.txn_id IN (SELECT c.to_txn_id FROM moves c WHERE c.tap_id = moves.move_id)), 0),
+                        COALESCE((SELECT SUM(x.amount_paise) FROM transactions x WHERE x.txn_id IN (SELECT c.from_txn_id FROM moves c WHERE c.tap_id = moves.move_id)), 0)) < amount_paise
               ORDER BY created_at, rowid",
         )
         .bind(user_id)

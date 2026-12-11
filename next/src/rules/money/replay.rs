@@ -234,12 +234,12 @@ fn with_answers(input: &PlanInput) -> (PlanInput, Plan, Done) {
 
 /// A reserve's money that went before the window, by when (S2-R17).
 struct Shortfall {
-    /// What no withdrawal explains and was already short when the window began: it went before
-    /// the window.
+    /// What no withdrawal explains and has been short all through the window so far (its floor,
+    /// S3-R2): it went before the window.
     undated: i64,
-    /// What no withdrawal explains that was not yet short when the window began (S2-R50): the
-    /// account holds less than it promises, but nothing says it went before the window, so it is
-    /// not asked as such (it is once the window has moved past when it appeared).
+    /// What no withdrawal explains beyond the lowest it has been since the window began (S2-R50,
+    /// S3-R2): the account holds less than it promises, but nothing says it went before the
+    /// window, so it is not asked as such (it is once the window has moved past when it appeared).
     recent: i64,
     /// What unanswered withdrawals older than the window took: (day, amount).
     aged: Vec<(Date, i64)>,
@@ -276,21 +276,39 @@ fn shortfalls(input: &PlanInput, p: &Plan) -> Vec<(String, Shortfall)> {
                 .filter(|q| q.on < since && q.answered_paise == 0 && q.took_goal_money_paise > 0)
                 .map(|q| (q.on, q.took_goal_money_paise))
                 .collect();
-            let old = undated.min(undated_when_window_began(input, &a.account_id, since, &aged).unwrap_or(undated));
+            let old = undated.min(undated_floor(input, &a.account_id, since, &aged).unwrap_or(undated));
             (a.account_id.clone(), Shortfall { undated: old, recent: undated - old, aged })
         })
         .collect()
 }
 
-/// S2-R50: what `account_id` was short, with no withdrawal to show for it, as the window began:
-/// the account as it stood then (its balance, the goal money, set-asides and card money put there
-/// by then), less what the withdrawals older than the window took. `None` when the loader gave no
-/// balance for then (a hand-built input): all of the shortfall is old, as before S2-R50.
-fn undated_when_window_began(input: &PlanInput, account_id: &str, since: Date, aged: &[(Date, i64)]) -> Option<i64> {
-    let then = input.as_window_began(account_id, since)?;
-    let p = plan_once(&then);
-    let short = p.accounts.iter().find(|a| a.account_id == account_id)?.free.paise.saturating_neg().max(0);
-    Some(short.saturating_sub(aged.iter().map(|x| x.1).fold(0i64, i64::saturating_add)).max(0))
+/// S3-R2: the lowest `account_id` has been short since the window began with no withdrawal to show
+/// for it (the floor): measured as the window began and just after each real figure since, each
+/// from the account as it stood then (its balance, the goal money, set-asides and card money put
+/// there by then), less what the withdrawals older than the window took and what unanswered ones in
+/// the window had taken by then. Only that much of today's shortfall can be money from before the
+/// window; once it has been 0 inside the window, none is. `None` when the loader gave no balance
+/// for the window's start (a hand-built input): all of the shortfall is old, as before S2-R50.
+fn undated_floor(input: &PlanInput, account_id: &str, since: Date, aged: &[(Date, i64)]) -> Option<i64> {
+    let aged: i64 = aged.iter().map(|x| x.1).fold(0i64, i64::saturating_add);
+    let undated_in = |then: &PlanInput| -> Option<i64> {
+        let p = plan_once(then);
+        let short = p.accounts.iter().find(|a| a.account_id == account_id)?.free.paise.saturating_neg().max(0);
+        let asked = input
+            .questions
+            .iter()
+            .filter(|q| q.account_id == account_id && q.on >= since && q.on <= then.today)
+            .map(|q| q.amount.saturating_sub(q.answered.max(0)).max(0))
+            .fold(0i64, i64::saturating_add);
+        Some(short.saturating_sub(aged).saturating_sub(asked).max(0))
+    };
+    let mut floor = undated_in(&input.as_window_began(account_id, since)?)?;
+    for then in input.as_at_figures_since(account_id) {
+        if let Some(u) = undated_in(&then) {
+            floor = floor.min(u);
+        }
+    }
+    Some(floor)
 }
 
 /// What of `account_id`'s money that went before `day` no withdrawal in the window explains: the
