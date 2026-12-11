@@ -6,8 +6,8 @@
 //!
 //! [`settled`] first *looks* (in a read transaction): with nothing to write it returns the plan it
 //! loaded, so a GET with nothing to settle never takes the write lock. Otherwise the caller runs it
-//! again to *write*, under `BEGIN IMMEDIATE`; the plan is loaded again only after goal money
-//! changed, as the old `synced_summary` did.
+//! again to *write*, under `BEGIN IMMEDIATE`, pass after pass until one writes nothing (S2-R46), so
+//! the next GET finds nothing to settle and shows the same plan.
 
 use std::collections::HashMap;
 
@@ -44,20 +44,35 @@ pub struct Settled {
     pub plan: Plan,
 }
 
+/// How many settling passes a write may take before it stops (S2-R46).
+pub const PASSES: usize = 4;
+
 /// Settles `user_id` as of `today` (`now` dates the rows written; `offset_minutes` gives local
 /// days) and plans. In [`Mode::Look`], `None` when something is due to be written.
+///
+/// S2-R46: one pass's writes can change the plan the next pass settles from (goal money moved
+/// changes the shares), so in [`Mode::Write`] it passes again until a pass writes nothing, at most
+/// [`PASSES`] times; then the last pass stands (it is committed by the caller) and a warning is
+/// logged, which names only the route template (the request's span).
 pub async fn settled(conn: &mut SqliteConnection, user_id: &str, today: Date, now: OffsetDateTime, offset_minutes: i64, mode: Mode) -> Result<Option<Settled>, AppError> {
-    let Some(posted) = auto_post(conn, user_id, today, now, offset_minutes, mode).await? else { return Ok(None) };
-    let input = load_input(conn, user_id, today, offset_minutes).await?;
-    let p = plan(&input);
-    let Some(synced) = sync_goals(conn, user_id, &input, &p, now, mode).await? else { return Ok(None) };
-    let Some(lowered) = lower_undated(conn, user_id, &input, mode).await? else { return Ok(None) };
-    if synced || lowered {
+    let mut wrote = false;
+    for pass in 1..=PASSES {
+        let Some(posted) = auto_post(conn, user_id, today, now, offset_minutes, mode).await? else { return Ok(None) };
         let input = load_input(conn, user_id, today, offset_minutes).await?;
         let p = plan(&input);
-        return Ok(Some(Settled { wrote: true, input, plan: p }));
+        let Some(synced) = sync_goals(conn, user_id, &input, &p, now, mode).await? else { return Ok(None) };
+        let Some(lowered) = lower_undated(conn, user_id, &input, mode).await? else { return Ok(None) };
+        if !(posted || synced || lowered) {
+            return Ok(Some(Settled { wrote, input, plan: p }));
+        }
+        wrote = true;
+        if pass == PASSES {
+            tracing::warn!("settling still wrote after {PASSES} passes; the last one stands");
+        }
     }
-    Ok(Some(Settled { wrote: posted, input, plan: p }))
+    let input = load_input(conn, user_id, today, offset_minutes).await?;
+    let p = plan(&input);
+    Ok(Some(Settled { wrote, input, plan: p }))
 }
 
 /// S2-R22: what the reserve's before-answers saw of money gone with no withdrawal comes down to

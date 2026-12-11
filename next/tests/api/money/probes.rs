@@ -14,6 +14,8 @@ use crate::common::{app_with, Res, Session, TestApp, COUNTER};
 const NOW: OffsetDateTime = datetime!(2026-12-10 04:30:00 UTC);
 /// Two hours later.
 const LATER: OffsetDateTime = datetime!(2026-12-10 06:30:00 UTC);
+/// 5 Dec, before the withdrawal.
+const EARLY: OffsetDateTime = datetime!(2026-12-05 04:30:00 UTC);
 
 async fn app_at(db: Option<sqlx::SqlitePool>, at: OffsetDateTime) -> TestApp {
     match db {
@@ -43,6 +45,24 @@ async fn ok(t: &TestApp, s: &Session, path: &str, body: Value) -> Value {
 
 async fn exec(t: &TestApp, s: &Session, p: &str, sql: &str) {
     t.exec(&sql.replace("{u}", &s.user_id).replace("{p}", p)).await;
+}
+
+/// What a settle could write, as counts and sums: equal before and after a GET means it wrote nothing.
+async fn writes(t: &TestApp, s: &Session) -> Vec<i64> {
+    let mut out = vec![];
+    for sql in [
+        "SELECT COUNT(*) FROM auto_postings WHERE user_id='{u}'",
+        "SELECT COUNT(*) FROM goal_contributions c JOIN goals g ON g.goal_id=c.goal_id WHERE g.user_id='{u}'",
+        "SELECT COALESCE(SUM(c.amount_paise),0) FROM goal_contributions c JOIN goals g ON g.goal_id=c.goal_id WHERE g.user_id='{u}'",
+        "SELECT COALESCE(SUM(length(c.on_day)*c.id),0) FROM goal_contributions c JOIN goals g ON g.goal_id=c.goal_id WHERE g.user_id='{u}'",
+        "SELECT COUNT(*) FROM balance_moves m JOIN accounts a ON a.account_id=m.account_id WHERE a.user_id='{u}'",
+        "SELECT COALESCE(SUM(balance_paise),0) FROM accounts WHERE user_id='{u}'",
+        "SELECT COUNT(*) FROM moves WHERE user_id='{u}'",
+        "SELECT COALESCE(SUM(undated_paise),0) FROM reserve_before_answers WHERE user_id='{u}'",
+    ] {
+        out.push(t.scalar(&sql.replace("{u}", &s.user_id)).await);
+    }
+    out
 }
 
 /// The gold fixture with a want goal (Want B, ₹3,000 of ₹4,000) kept in Kotak, and one Kotak
@@ -152,3 +172,94 @@ async fn a_later_want_contribution_comes_out_of_free_money_not_a_need() {
     assert_eq!(account(&b, &kotak)["free"]["paise"].as_i64().unwrap(), account(&a, &kotak)["free"]["paise"].as_i64().unwrap() - 100_000);
     assert_eq!(draws_of(&b, &format!("{p}gold")), draws_of(&a, &format!("{p}gold")));
 }
+
+/// Probe `settle_converges` (S2-R46): an answered withdrawal and taps of many sizes; once a GET has
+/// settled, the next GET writes nothing and shows the same plan.
+#[tokio::test]
+async fn settling_reaches_a_fixed_point_over_tap_sizes() {
+    let mut bad = vec![];
+    for frac in [5, 13, 27, 40, 55, 71, 88, 100, 120] {
+        for parts in [
+            json!([{"kind": "invested", "amount_paise": 3_291_000}]),
+            json!([{"kind": "want_from_savings", "amount_paise": 1_291_000}, {"kind": "invested", "amount_paise": 2_000_000}]),
+        ] {
+            let t = app_at(None, NOW).await;
+            let s = person(&t).await;
+            let p = seed(&t, &s).await;
+            let s0 = summary(&t, &s).await;
+            ok(&t, &s, "/api/money/questions/answer", json!({"txn_id": format!("{p}gold"), "parts": parts})).await;
+            let alloc = s0["budget"]["allocation_paise"].as_i64().unwrap();
+            let key = s0["period"]["start"].as_str().unwrap().to_string();
+            ok(&t, &s, "/api/moves/record", json!({"kind":"allocation","key":key,"amount_paise":alloc * frac / 100,"mode":"moved","from_account_id":format!("{p}hdfc"),"to_account_id":format!("{p}kotak")})).await;
+            let first = summary(&t, &s).await;
+            sums_hold(&first);
+            for round in 1..4 {
+                let c1 = writes(&t, &s).await;
+                let g = summary(&t, &s).await;
+                if c1 != writes(&t, &s).await || g != first {
+                    bad.push((frac, round));
+                }
+            }
+        }
+    }
+    assert!(bad.is_empty(), "GETs kept writing or changing: {bad:?}");
+}
+
+/// One random money state for [`settle_is_a_fixed_point`]: how the withdrawal is answered (none,
+/// invested, part from free savings, part from Want B), the share of the period's move tapped, the
+/// share of that tap the bank shows, and a contribution to Want B. `early`: the tap was on 5 Dec,
+/// before the withdrawal (its goal money then counts at the withdrawal).
+async fn random_state(answer: usize, tap_pct: i64, seen_pct: i64, contribution: i64, early: bool) -> (TestApp, Session) {
+    let t = app_at(None, NOW).await;
+    let s = person(&t).await;
+    let p = seed(&t, &s).await;
+    let s0 = summary(&t, &s).await;
+    let tapper = if early { app_at(Some(t.db.clone()), EARLY).await } else { t.clone() };
+    let gold = format!("{p}gold");
+    let parts = match answer {
+        1 => Some(json!([{"kind": "invested", "amount_paise": 3_291_000}])),
+        2 => Some(json!([{"kind": "want_from_savings", "amount_paise": 1_291_000}, {"kind": "invested", "amount_paise": 2_000_000}])),
+        3 => Some(json!([{"kind": "want", "amount_paise": 200_000, "goal_id": format!("{p}perf")}, {"kind": "invested", "amount_paise": 3_091_000}])),
+        _ => None,
+    };
+    if let Some(parts) = parts {
+        ok(&t, &s, "/api/money/questions/answer", json!({"txn_id": gold, "parts": parts})).await;
+    }
+    let alloc = s0["budget"]["allocation_paise"].as_i64().unwrap();
+    let key = s0["period"]["start"].as_str().unwrap().to_string();
+    let tapped = alloc * tap_pct / 100;
+    if tapped > 0 {
+        ok(&tapper, &s, "/api/moves/record", json!({"kind":"allocation","key":key,"amount_paise":tapped,"mode":"moved","from_account_id":format!("{p}hdfc"),"to_account_id":format!("{p}kotak")})).await;
+    }
+    if contribution > 0 {
+        ok(&t, &s, "/api/goals/contribute", json!({"goal_id": format!("{p}perf"), "amount_paise": contribution})).await;
+    }
+    let later = app_at(Some(t.db.clone()), LATER).await;
+    let rupees = tapped * seen_pct / 100 / 100;
+    if rupees > 0 {
+        ok(&later, &s, "/api/ingest/parse", json!({"text": format!("Rs.{rupees} debited from A/c X1111 on 10Dec26 trf to SELF Refno 430599990001.")})).await;
+        ok(&later, &s, "/api/ingest/parse", json!({"text": format!("Dear User, your A/c X2222-credited by Rs.{rupees} on 10Dec26 transfer from ANJAL Ref No 430599990002 -BANK")})).await;
+    }
+    (later, s)
+}
+
+proptest::proptest! {
+    #![proptest_config(proptest::prelude::ProptestConfig { cases: 24, ..Default::default() })]
+
+    /// S2-R46: over random answer, tap and goal states, once a GET has settled, a further GET
+    /// writes nothing and shows the same plan.
+    #[test]
+    fn settle_is_a_fixed_point(answer in 0usize..4, tap_pct in 0i64..150, seen_pct in 0i64..=100, contribution in proptest::sample::select(vec![0i64, 50_000, 150_000]), early in proptest::bool::ANY) {
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let bad = rt.block_on(async {
+            let (t, s) = random_state(answer, tap_pct, seen_pct, contribution, early).await;
+            let first = summary(&t, &s).await;
+            sums_hold(&first);
+            let c = writes(&t, &s).await;
+            let second = summary(&t, &s).await;
+            (writes(&t, &s).await != c, second != first)
+        });
+        proptest::prop_assert_eq!(bad, (false, false), "a settled GET wrote or changed the plan");
+    }
+}
+
