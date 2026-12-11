@@ -181,22 +181,37 @@
   answers already given (`PlanInput.archived_goals`), at what they saved, never dipped and with no
   share or earmark; a new answer can name only live goals. So archiving never re-opens an answered
   withdrawal, and `/api/goals/archived` shows contributions less those draws.
-- **The typed balance (Task 10, S2-R32).** `POST /api/account/update_balance` keeps the old path
-  (the old web and the MCP's `money_set_balance` call it) and its body (`balance_paise`), and also
-  takes `balance` as typed (through `validate::paise_from_text`). In one write transaction: the
-  figure becomes the real figure now (`BalanceSource::Typed`); what joy expected at that instant is
-  kept beside it as a bank check, so an agreeing figure clears an open check and a different one
-  records one; retyped at the same instant (a typo fixed), it replaces that check, still against
-  what joy expected before either; then `settle::lower_undated_for` (S2-R25). A figure older than
-  the stored real figure answers 409. The Money place has a "Set balance" control on each account.
-- **New accounts (Task 10).** `POST /api/account/create` (the old path, its essential fields: name,
-  kind, role, institution, last 4 digits, locked, and a typed balance) so the gold fixture can be
-  seeded through the API in the e2e. A typed balance there is the account's first real figure (no
-  check). Edit and delete of accounts wait for the Me place (Stage 5).
+- **The typed balance (Task 10, S2-R32, S2-R37).** `POST /api/account/update_balance` keeps the
+  old path (the old web and the MCP's `money_set_balance` call it) and its body (`balance_paise`),
+  and also takes `balance` as typed (through `validate::paise_from_text`); a negative figure is 422
+  on either body. In one write transaction: the figure becomes the real figure now
+  (`BalanceSource::Typed`); what joy expected at that instant is kept beside it as a bank check, so
+  an agreeing figure clears an open check and a different one records one; then
+  `settle::lower_undated_for` (S2-R25). A figure older than the stored real figure answers 409 and
+  changes nothing. S2-R37: typed over a previous *typed* figure (a typo fixed, a minute or a week
+  later), it is checked against what that figure was checked against, plus the moves since it; the
+  earlier check is removed (the new one replaces it, so there is always a verdict). When the
+  previous typed figure has no check (an account's first figure, or one carried over from the old
+  app), the usual expectation (that figure plus the moves since) is used. The Money place has a
+  "Set balance" control on each account.
+- **A typed figure in the same second as a bank text (Task 10, minor).** A typed figure at the very
+  instant of a bank text's figure takes the text's check's expectation and replaces that check (the
+  same rule as a typed-over-typed fix): the bank text's own verdict is then superseded by the typed
+  one's. A same-second clash is all but impossible by hand; noted, not handled further.
+- **New accounts (Task 10).** `POST /api/account/create` (the old path and body: name, kind, role,
+  institution, last 4 digits (3-4 digits, a few groups allowed), locked, interest_bps,
+  maturity_date, renewal, payout_account_id, purpose, and a typed balance) so the gold fixture can be
+  seeded through the API in the e2e. Checked as the old app did, as 422s (S2-R27): only an RD or FD
+  can be kept for Dates (`purpose = 'dates'`, which the plan then counts as Dates); a payout account
+  that isn't theirs is 400. A typed balance there is the account's first real figure (no check).
+  Edit and delete of accounts wait for the Me place (Stage 5).
 - **"Tapped, not seen yet" (Task 10, S2-R20).** The Money place shows each account's open taps'
   `unseen_paise` ("₹4,000 tapped, not seen yet") on the account the money went to. No route marks
   the rest as arrived or clears it, so the page offers neither; a tap's remainder that arrives after
   ±3 days stays shown until such a route exists (Stage 3 or 5).
-- **The e2e's gold fixture (Task 10).** Seeded through the API; no route writes a bill set-aside,
-  so the fixture's ₹958 Insurance set-aside is folded into Backup (₹7,303), keeping Kotak ₹7,879
-  short.
+- **The e2e's gold fixture (Task 10).** Seeded through the API, the true fixture: the ₹958
+  Insurance set-aside is written by `POST /api/plan/spare/apply` while Kotak holds only ₹958 (its
+  spare goes first to the yearly bill due within 90 days), then Kotak's balance is typed to ₹19,424.
+- **Shade tokens (Task 10, S2-R36).** The four `shade-*` tokens are four clear lightness steps in
+  each theme (light 4/20/32/44%, dark 100/84/70/56%), and the earmark bar draws a thin card-coloured
+  line between segments; `web/src/money/shades.test.ts` parses `index.css` to keep them apart.

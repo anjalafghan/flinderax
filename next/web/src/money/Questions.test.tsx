@@ -92,6 +92,38 @@ describe("Questions", () => {
     expect(posts[0]!.key).toBeTruthy();
   });
 
+  test("a split starts on the first choice", async () => {
+    renderPage(<Questions />);
+    fireEvent.click(await screen.findByRole("button", { name: "Split" }));
+    expect((screen.getByRole("combobox", { name: "What part 1 was" }) as HTMLSelectElement).value).toBe("want");
+  });
+
+  test("one key per submit: a retry after no signal reuses it, a new submit gets a new one", async () => {
+    let fails = 1;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === "POST") {
+        posts.push({ url: String(input), body: JSON.parse(String(init.body)), key: new Headers(init.headers).get("Idempotency-Key") });
+        if (fails-- > 0) throw new TypeError("Failed to fetch");
+        return new Response("{}", { status: 200 });
+      }
+      return new Response(JSON.stringify([gift]), { status: 200 });
+    }) as unknown as typeof fetch;
+    renderPage(<Questions />);
+    fireEvent.click(await screen.findByRole("button", { name: "Invested" }));
+    await waitFor(() => expect(posts.length).toBe(2), { timeout: 3000 });
+    expect(posts[1]!.key).toBe(posts[0]!.key);
+    await waitFor(() => expect((screen.getByRole("button", { name: "Invested" }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByRole("button", { name: "Invested" }));
+    await waitFor(() => expect(posts.length).toBe(3));
+    expect(posts[2]!.key).not.toBe(posts[0]!.key);
+  });
+
+  test("a failed load says so", async () => {
+    globalThis.fetch = (async () => new Response(JSON.stringify({ message: "Not now" }), { status: 500 })) as unknown as typeof fetch;
+    renderPage(<Questions />);
+    expect(await screen.findByRole("alert")).toBeTruthy();
+  });
+
   test("a want names its envelope before it is saved", async () => {
     renderPage(<Questions />);
     fireEvent.click(await screen.findByRole("button", { name: "A want" }));

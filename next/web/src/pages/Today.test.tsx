@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { cleanup, screen } from "@testing-library/react";
 
 import type { Plan } from "@/services/generated";
-import { mockApi, renderPage } from "@/test/page";
+import { failWith, mockApi, renderPage } from "@/test/page";
 import TodayPage from "./Today";
 
 afterEach(cleanup);
@@ -53,5 +53,11 @@ describe("Today", () => {
     const link = await screen.findByRole("link", { name: "Kotak is ₹7,879 short" });
     expect(link.getAttribute("href")).toBe("/money#account-kotak");
     expect(link.className).toContain("text-accent-red");
+  });
+
+  test("a failed load says so", async () => {
+    mockApi({ "/api/dashboard/summary": failWith(500, { message: "Not now" }) });
+    renderPage(<TodayPage />);
+    expect(await screen.findByRole("alert")).toBeTruthy();
   });
 });

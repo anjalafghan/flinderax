@@ -48,6 +48,12 @@ function part(kind: AnswerKind, amount_paise: number, pick: string): AnswerPart 
 export function Questions() {
   const q = useQuestions();
   const list = q.data ?? [];
+  if (q.error)
+    return (
+      <Panel role="alert" className="text-body-md text-accent-red">
+        The questions didn't load: {q.error.message}
+      </Panel>
+    );
   if (q.isPending || list.length === 0) return null;
   const open = list.filter((x) => x.answered_paise < x.amount_paise);
   const answered = list.filter((x) => x.answered_paise >= x.amount_paise);
@@ -70,7 +76,7 @@ function Question({ q }: { q: QuestionView }) {
   const [pick, setPick] = useState("");
   // Money from before is answered for what is still open of it.
   const due = q.amount_paise - q.answered_paise;
-  const send = (parts: AnswerPart[]) => answer.mutate({ txn_id: q.txn_id, parts });
+  const send = (parts: AnswerPart[]) => answer.submit({ txn_id: q.txn_id, parts });
   const choose = (kind: AnswerKind) => {
     if (kind === "want" || kind === "need") {
       setPick("");
@@ -124,7 +130,8 @@ type Row = { kind: AnswerKind; amount: string; pick: string };
 
 /** Rows of (kind, amount, pick); saved only once they add up to the debit. */
 function Split({ q, due, pending, onSave }: { q: QuestionView; due: number; pending: boolean; onSave: (p: AnswerPart[]) => void }) {
-  const [rows, setRows] = useState<Row[]>([{ kind: "want_from_savings", amount: "", pick: "" }]);
+  const first = q.choices.kinds[0] ?? "invested";
+  const [rows, setRows] = useState<Row[]>([{ kind: first, amount: "", pick: "" }]);
   const set = (i: number, r: Partial<Row>) => setRows(rows.map((x, j) => (j === i ? { ...x, ...r } : x)));
   const amounts = rows.map((r) => toPaise(r.amount));
   const sum = amounts.reduce<number>((s, a) => s + (a ?? 0), 0);
@@ -159,7 +166,7 @@ function Split({ q, due, pending, onSave }: { q: QuestionView; due: number; pend
         );
       })}
       <div className="flex flex-wrap items-center gap-2">
-        <button type="button" className={pillClass} onClick={() => setRows([...rows, { kind: "invested", amount: "", pick: "" }])}>
+        <button type="button" className={pillClass} onClick={() => setRows([...rows, { kind: first, amount: "", pick: "" }])}>
           Add a part
         </button>
         <button
@@ -187,7 +194,7 @@ function Answered({ q }: { q: QuestionView }) {
         <p className="m-0 text-body-md text-foreground">{q.text}</p>
         {said && <p className="m-0 text-body-sm text-muted-foreground">Answered: {said}</p>}
       </div>
-      <button type="button" className={pillClass} disabled={clear.isPending} onClick={() => clear.mutate({ txn_id: q.txn_id })}>
+      <button type="button" className={pillClass} disabled={clear.isPending} onClick={() => clear.submit({ txn_id: q.txn_id })}>
         Clear the answer
       </button>
     </Panel>

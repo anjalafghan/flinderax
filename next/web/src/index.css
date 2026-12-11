@@ -235,10 +235,11 @@
     --accent-emerald: 163 94% 24%;
     --accent-amber: 26 90% 37%;
     --blush: 353 96% 82%;
+    /* Four clear steps (S2-R36): the earmark bar sets them side by side. */
     --shade-1: 0 0% 4%;
-    --shade-2: 0 0% 9%;
-    --shade-3: 0 0% 15%;
-    --shade-4: 0 0% 4%;
+    --shade-2: 0 0% 20%;
+    --shade-3: 0 0% 32%;
+    --shade-4: 0 0% 44%;
     --on-shade: 0 0% 98%;
 
     --soft: 0 0% 32%;
@@ -301,9 +302,9 @@
     --accent-amber: 43 96% 56%;
     --blush: 353 96% 82%;
     --shade-1: 0 0% 100%;
-    --shade-2: 0 0% 90%;
-    --shade-3: 0 0% 83%;
-    --shade-4: 0 0% 96%;
+    --shade-2: 0 0% 84%;
+    --shade-3: 0 0% 70%;
+    --shade-4: 0 0% 56%;
     --on-shade: 0 0% 4%;
 
     --soft: 0 0% 64%;

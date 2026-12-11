@@ -8,9 +8,15 @@ import { Placeholder } from "./Placeholder";
 
 /** Today: one card, what is left to spend this period (and any gap, in red); the rest is Stage 5. */
 export default function TodayPage() {
-  const plan = usePlan().data;
+  const query = usePlan();
+  const plan = query.data;
   return (
     <main id="main" tabIndex={-1} className="mx-auto flex w-full max-w-[1200px] flex-col gap-6 px-4 py-6 md:px-8 md:py-8">
+      {query.error && (
+        <Panel role="alert" className="text-body-md text-accent-red">
+          Money didn't load: {query.error.message}
+        </Panel>
+      )}
       {plan && (
         <Panel aria-labelledby="left-h" className="surface-enter flex flex-col gap-2">
           <Eyebrow dot="emerald">Money</Eyebrow>

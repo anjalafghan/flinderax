@@ -101,7 +101,8 @@ async fn a_typed_figure_that_agrees_clears_the_open_check() {
     let s = person(&t).await;
     let p = seed(&t, &s).await;
     let kotak = format!("{p}kotak");
-    // An open check: the bank's text said ₹100 more than joy knew.
+    // An open check: the bank's text said ₹100 more than joy knew (its figure is Kotak's real one).
+    exec(&t, &s, &p, "UPDATE accounts SET balance_source = 'bank_text' WHERE account_id = '{p}kotak'").await;
     exec(&t, &s, &p, "INSERT INTO balance_checks (check_id, account_id, txn_id, at, expected_paise, bank_paise, created_at)
         VALUES ('{p}c1', '{p}kotak', NULL, '2026-12-10T00:00:00Z', 1932400, 1942400, '2026-12-10T00:00:00Z')").await;
     assert_eq!(account(&summary(&t, &s).await, &kotak)["bank_check"]["diff_paise"], 10_000);
@@ -191,4 +192,108 @@ async fn an_account_is_created_with_its_typed_balance() {
     }
     let r = post_as(&t, &s, "/api/account/create", json!({"name": "X", "kind": "bank", "balance": "abc"}), None).await;
     assert_eq!((r.status, r.json["field"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some("balance")), "{}", r.text);
+}
+
+/// A figure older than the bank's latest is refused, changes nothing, and frees its key.
+#[tokio::test]
+async fn a_typed_figure_older_than_the_banks_is_refused() {
+    let t = app_at(None, NOW).await;
+    let s = person(&t).await;
+    let p = seed(&t, &s).await;
+    let kotak = format!("{p}kotak");
+    t.exec(&format!("UPDATE accounts SET balance_as_of = '2026-12-10T05:00:00Z', balance_source = 'bank_text' WHERE account_id = '{kotak}'")).await;
+    let snaps_before = t.scalar("SELECT COUNT(*) FROM balance_snapshots").await;
+    let r = post_as(&t, &s, "/api/account/update_balance", typed(&kotak, "1"), Some("k409")).await;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.text);
+    assert!(checks(&t, &kotak).await.is_empty());
+    assert_eq!(t.scalar("SELECT COUNT(*) FROM balance_snapshots").await, snaps_before);
+    assert_eq!(t.scalar(&format!("SELECT balance_paise FROM accounts WHERE account_id = '{kotak}'")).await, 1_942_400);
+    let later = app_at(Some(t.db.clone()), datetime!(2026-12-10 06:00:00 UTC)).await;
+    let r = post_as(&later, &s, "/api/account/update_balance", typed(&kotak, "1"), Some("k409")).await;
+    assert_eq!(r.status, StatusCode::OK, "the refused key is free again: {}", r.text);
+}
+
+/// S2-R37: a typo fixed a minute later is checked against what the typo was checked against; the
+/// typo's check leaves the chain. Agreeing clears; differing records against that expectation.
+#[tokio::test]
+async fn a_typo_fixed_a_minute_later_is_checked_against_the_earlier_expectation() {
+    for (fix, want) in [("19,424", None), ("19,000", Some((1_942_400, 1_900_000)))] {
+        let t = app_at(None, NOW).await;
+        let s = person(&t).await;
+        let p = seed(&t, &s).await;
+        let kotak = format!("{p}kotak");
+        let r = post_as(&t, &s, "/api/account/update_balance", typed(&kotak, "19,524"), None).await;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+        let later = app_at(Some(t.db.clone()), datetime!(2026-12-10 04:31:00 UTC)).await;
+        let r = post_as(&later, &s, "/api/account/update_balance", typed(&kotak, fix), None).await;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+        let check = account(&summary(&later, &s).await, &kotak)["bank_check"].clone();
+        match want {
+            None => assert!(check.is_null(), "{fix}: {check}"),
+            Some((expected, bank)) => assert_eq!((check["expected_paise"].as_i64(), check["bank_paise"].as_i64()), (Some(expected), Some(bank)), "{fix}: {check}"),
+        }
+        let left = checks(&t, &kotak).await;
+        assert_eq!(left.len(), 1, "the typo's check is gone: {left:?}");
+    }
+}
+
+/// S2-R37: money that moved between the typo and its fix still counts in what joy expected.
+#[tokio::test]
+async fn a_typo_fix_counts_the_moves_since_the_typo() {
+    let t = app_at(None, NOW).await;
+    let s = person(&t).await;
+    let p = seed(&t, &s).await;
+    let kotak = format!("{p}kotak");
+    post_as(&t, &s, "/api/account/update_balance", typed(&kotak, "19,524"), None).await;
+    exec(&t, &s, &p, "INSERT INTO balance_moves (move_id, account_id, at, amount_paise, txn_id, created_at) VALUES ('{p}mv', '{p}kotak', '2026-12-10T04:30:30Z', -10000, NULL, '2026-12-10T04:30:30Z')").await;
+    let later = app_at(Some(t.db.clone()), datetime!(2026-12-10 04:31:00 UTC)).await;
+    post_as(&later, &s, "/api/account/update_balance", typed(&kotak, "19,324"), None).await;
+    assert!(account(&summary(&later, &s).await, &kotak)["bank_check"].is_null(), "₹19,424 then ₹100 out: ₹19,324 agrees");
+}
+
+#[tokio::test]
+async fn a_negative_balance_is_refused_on_both_bodies() {
+    let t = app_at(None, NOW).await;
+    let s = person(&t).await;
+    let p = seed(&t, &s).await;
+    let hdfc = format!("{p}hdfc");
+    for body in [typed(&hdfc, "-500"), json!({"account_id": hdfc, "balance_paise": -50_000})] {
+        let r = post_as(&t, &s, "/api/account/update_balance", body.clone(), None).await;
+        assert_eq!((r.status, r.json["field"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some("balance")), "{body}: {}", r.text);
+    }
+    let r = post_as(&t, &s, "/api/account/create", json!({"name": "X", "kind": "bank", "balance_paise": -1}), None).await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.text);
+}
+
+/// An account keeps every old field, checked as the old app did; an RD kept for Dates counts as Dates.
+#[tokio::test]
+async fn an_account_keeps_its_deposit_fields_and_purpose() {
+    let t = app_at(None, NOW).await;
+    let s = person(&t).await;
+    let p = seed(&t, &s).await;
+    let r = post_as(&t, &s, "/api/account/create", json!({"name": "Trips RD", "kind": "rd", "purpose": "dates", "balance": "2,000",
+        "maturity_date": "2027-03-31", "interest_bps": 725, "renewal": "renew_all", "payout_account_id": format!("{p}hdfc")}), None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    let id = r.json["account_id"].as_str().unwrap().to_string();
+    let row: (Option<String>, Option<String>, Option<i64>, String, Option<String>, bool) =
+        sqlx::query_as("SELECT purpose, maturity_date, interest_bps, renewal, payout_account_id, locked FROM accounts WHERE account_id = ?").bind(&id).fetch_one(&t.db).await.unwrap();
+    assert_eq!(row, (Some("dates".into()), Some("2027-03-31".into()), Some(725), "renew_all".into(), Some(format!("{p}hdfc")), true));
+    let plan = summary(&t, &s).await;
+    assert!(account(&plan, &id)["earmarks"].as_array().unwrap().iter().any(|e| e["kind"] == "dates"), "{}", account(&plan, &id));
+    // The old checks, now 422s; someone else's payout account is 400.
+    for bad in [
+        json!({"name": "X", "kind": "bank", "purpose": "dates"}),
+        json!({"name": "X", "kind": "rd", "purpose": "trips"}),
+        json!({"name": "X", "kind": "rd", "renewal": "forever"}),
+        json!({"name": "X", "kind": "rd", "maturity_date": "31/03/2027"}),
+    ] {
+        let r = post_as(&t, &s, "/api/account/create", bad.clone(), None).await;
+        assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{bad}: {}", r.text);
+    }
+    let other = person(&t).await;
+    let r = post_as(&t, &other, "/api/account/create", json!({"name": "X", "kind": "rd", "payout_account_id": format!("{p}hdfc")}), None).await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.text);
+    // A debit card's own digits may follow the account's (the old rule).
+    let r = post_as(&t, &s, "/api/account/create", json!({"name": "Y", "kind": "bank", "last_4_digits": "4821, 5310"}), None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
 }

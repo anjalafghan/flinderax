@@ -48,8 +48,10 @@ The mockups' own names are on the left; use the app name on the right.
 | `accent-amber` | `accent-amber` (`warn`) | #FBBF24 | #B45309 |
 | `blush` / `on-blush` | `blush` | #FDA4AF on #0A0A0A | same |
 
-The tonal chips are greys, not colours: in dark mode `shade-1` is white and `shade-3` (the mockups'
-"lavender") is #D4D4D4; in light mode they invert to black and dark greys. Text on them is `on-shade`.
+The tonal chips are greys, not colours: in dark mode `shade-1` … `shade-4` step down from white
+(100%, 84%, 70%, 56% lightness); in light mode they step up from black (4%, 20%, 32%, 44%). The four
+are kept clearly apart because the Money place's earmark bar draws them side by side (S2-R36; the
+mockups' "lavender" #D4D4D4 is no longer a step). Text on them is `on-shade`.
 
 Meaning stays fixed: red is money moving out, over and to-do; blue is spending, health and pace; emerald is done,
 good and money in; amber is "do this". Today's pillars: Money red, Circle emerald, Health blue, This week neutral.

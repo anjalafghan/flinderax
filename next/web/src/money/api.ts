@@ -11,8 +11,6 @@ export const moneyKeys = {
   moves: ["moves"] as const,
 };
 
-const keyed = () => ({ headers: { "Idempotency-Key": crypto.randomUUID() } });
-
 export const getPlan = () => api.get<Plan>("/api/dashboard/summary").then((r) => r.data);
 export const getQuestions = () => api.get<QuestionView[]>("/api/money/questions").then((r) => r.data);
 export const getMoves = () => api.get<MoveRow[]>("/api/moves/list").then((r) => r.data);
@@ -30,11 +28,20 @@ export function unseenByAccount(moves: MoveRow[] | undefined): Record<string, nu
   return out;
 }
 
-/** A write that refreshes the plan, the questions and the moves when it is done. */
-function useWrite<T>(send: (body: T) => Promise<unknown>) {
+/** A request that never reached the server (no signal): safe to send again under the same key. */
+const noSignal = (count: number, err: unknown) => count < 2 && err instanceof TypeError;
+
+/**
+ * A write that refreshes the plan, the questions and the moves when it is done. Each submit gets
+ * one Idempotency-Key, made when it is submitted: a retry after no signal sends the same key (the
+ * server does it once), a new submit a new key.
+ */
+function useWrite<T>(url: string) {
   const qc = useQueryClient();
-  return useMutation({
-    mutationFn: send,
+  const m = useMutation({
+    mutationFn: ({ body, key }: { body: T; key: string }) => api.post(url, body, { headers: { "Idempotency-Key": key } }),
+    retry: noSignal,
+    retryDelay: 300,
     onSettled: () =>
       Promise.all([
         qc.invalidateQueries({ queryKey: moneyKeys.plan }),
@@ -42,13 +49,13 @@ function useWrite<T>(send: (body: T) => Promise<unknown>) {
         qc.invalidateQueries({ queryKey: moneyKeys.moves }),
       ]),
   });
+  return {
+    isPending: m.isPending,
+    error: m.error as Error | null,
+    submit: (body: T, onSuccess?: () => void) => m.mutate({ body, key: crypto.randomUUID() }, { onSuccess }),
+  };
 }
 
-export const useAnswer = () =>
-  useWrite((b: { txn_id: string; parts: AnswerPart[] }) => api.post("/api/money/questions/answer", b, keyed()));
-
-export const useClearAnswer = () =>
-  useWrite((b: { txn_id: string }) => api.post("/api/money/questions/clear", b, keyed()));
-
-export const useSetBalance = () =>
-  useWrite((b: { account_id: string; balance: string }) => api.post("/api/account/update_balance", b, keyed()));
+export const useAnswer = () => useWrite<{ txn_id: string; parts: AnswerPart[] }>("/api/money/questions/answer");
+export const useClearAnswer = () => useWrite<{ txn_id: string }>("/api/money/questions/clear");
+export const useSetBalance = () => useWrite<{ account_id: string; balance: string }>("/api/account/update_balance");

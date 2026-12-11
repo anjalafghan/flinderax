@@ -68,8 +68,28 @@ describe("EarmarkBar", () => {
     const short = screen.getByText("₹7,879 short");
     expect(short.className).toContain("text-accent-red");
     expect(container.querySelector("[data-gap]")!.className).toContain("bg-accent-red");
+    // The engine's summary as it wrote it; each cause from its own fields.
     expect(screen.getByText("₹32,910 on 9 Dec took ₹7,879 of goal money")).toBeTruthy();
+    const cause = container.querySelector('[data-cause="gold"]')!;
+    expect(cause.textContent).toBe("9 Dec · ₹32,910 out · took ₹7,879");
     expect(screen.getByText("Kotak says ₹19,424; joy expected ₹19,324")).toBeTruthy();
+  });
+
+  test("a gap's summary shows even with no cause", () => {
+    const before = { ...kotak, gap: { paise: 787_900, causes: [], text: "₹7,879 short from before" } };
+    renderPage(<EarmarkBar account={before} />);
+    expect(screen.getByText("₹7,879 short from before")).toBeTruthy();
+  });
+
+  test("segments are set apart by a thin line, and the bar says its figures", () => {
+    const { container } = renderPage(<EarmarkBar account={kotak} />);
+    const segs = [...container.querySelectorAll<HTMLElement>("[data-earmark]")];
+    expect(segs[0]!.className).not.toContain("border-l");
+    for (const s of segs.slice(1)) expect(s.className).toContain("border-l-2 border-card");
+    expect(screen.getByRole("img").getAttribute("aria-label")).toBe(
+      "Kotak ₹19,424: Emergency ₹20,000, Backup ₹6,345, Insurance ₹958; ₹7,879 short",
+    );
+    expect(screen.getByRole("button", { name: "Set Kotak balance" })).toBeTruthy();
   });
 
   test("no hex colours in any class name", () => {

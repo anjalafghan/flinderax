@@ -5,11 +5,19 @@ import { Chip, Eyebrow, Panel, pillClass } from "@/components/ui/panel";
 import type { AccountEarmarks, EarmarkKind } from "@/services/generated";
 import { cn } from "@/utils/cn";
 import { useSetBalance } from "./api";
-import { inr, instant } from "./format";
+import { inr, instant, shortDate } from "./format";
 
 /** Monochrome shades for what is promised; only the money left to spend gets a colour (`good`). */
 const SHADES = ["bg-shade-1", "bg-shade-2", "bg-shade-3", "bg-shade-4"] as const;
 const shadeOf = (kind: EarmarkKind, i: number) => (kind === "left_to_spend" ? "bg-good" : SHADES[i % SHADES.length]);
+
+/** What the bar shows, in words: "Kotak ₹19,424: Emergency ₹20,000, Backup ₹6,345; ₹7,879 short". */
+function barLabel(a: AccountEarmarks): string {
+  const marks = a.earmarks.filter((e) => e.paise > 0).map((e) => `${e.label} ${inr(e.paise)}`);
+  const head = `${a.name} ${inr(a.balance_paise)}`;
+  const body = marks.length > 0 ? `${head}: ${marks.join(", ")}` : head;
+  return a.gap ? `${body}; ${inr(a.gap.paise)} short` : body;
+}
 
 /**
  * One account as the plan splits it: a segment per earmark, sized by its share of the balance (of
@@ -31,13 +39,13 @@ export function EarmarkBar({ account, unseenPaise = 0 }: { account: AccountEarma
         <span className="font-mono text-metric-md tabular-nums text-foreground">{inr(account.balance_paise)}</span>
       </div>
       <div className="flex items-center gap-1.5">
-        <div className="flex h-3 min-w-0 flex-1 overflow-hidden rounded-pill bg-raised" role="img" aria-label={`${account.name}: what its money is for`}>
+        <div className="flex h-3 min-w-0 flex-1 overflow-hidden rounded-pill bg-raised" role="img" aria-label={barLabel(account)}>
           {marks.map((e, i) => (
             <span
               key={`${e.kind}-${e.ref_id ?? i}`}
               data-earmark={e.kind}
               title={`${e.label} ${inr(e.paise)}`}
-              className={cn("block h-full transition-[width] duration-180 ease-state", shadeOf(e.kind, i))}
+              className={cn("block h-full transition-[width] duration-180 ease-state", shadeOf(e.kind, i), i > 0 && "border-l-2 border-card")}
               style={{ width: `${(e.paise / whole) * 100}%` }}
             />
           ))}
@@ -55,12 +63,16 @@ export function EarmarkBar({ account, unseenPaise = 0 }: { account: AccountEarma
       {gap && (
         <div className="flex flex-col gap-1">
           <p className="m-0 text-body-md font-semibold text-accent-red">{inr(gap.paise)} short</p>
-          {gap.causes.length > 0 &&
-            gap.text.split("; ").map((line) => (
-              <p key={line} className="m-0 text-body-sm text-accent-red">
-                {line}
-              </p>
-            ))}
+          <p className="m-0 text-body-sm text-accent-red">{gap.text}</p>
+          {gap.causes.length > 0 && (
+            <ul className="m-0 flex list-none flex-wrap gap-1.5 p-0">
+              {gap.causes.map((c) => (
+                <li key={c.txn_id} data-cause={c.txn_id} className="font-mono text-label-sm tabular-nums text-accent-red">
+                  {shortDate(c.on)} · {inr(c.amount_paise)} out · took {inr(c.took_paise)}
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       )}
       {check && (
@@ -84,13 +96,13 @@ function SetBalance({ accountId, name }: { accountId: string; name: string }) {
   const write = useSetBalance();
   if (!open)
     return (
-      <button type="button" className={pillClass} onClick={() => setOpen(true)}>
+      <button type="button" className={pillClass} aria-label={`Set ${name} balance`} onClick={() => setOpen(true)}>
         Set balance
       </button>
     );
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    write.mutate({ account_id: accountId, balance: text }, { onSuccess: () => setOpen(false) });
+    write.submit({ account_id: accountId, balance: text }, () => setOpen(false));
   };
   return (
     <form onSubmit={submit} className="flex flex-wrap items-center gap-2">
