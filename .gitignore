@@ -2,6 +2,7 @@
 /target
 /target/
 next/target/
+next/compare/target/
 **/*.rs.bk
 # Cargo.lock is committed: joy is an application, so builds (CI, Docker, release) use the same versions.
 

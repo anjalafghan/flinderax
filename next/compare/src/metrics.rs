@@ -1,0 +1,376 @@
+//! The figures both engines are compared on, and the allow-list that explains a difference.
+
+use std::collections::BTreeMap;
+
+use time::Date;
+
+pub type Metrics = BTreeMap<String, i64>;
+
+/// The old engine's figures.
+pub fn old(input: &joy::planner::PlanInput, s: &joy::planner::Summary) -> Metrics {
+    use joy::planner::{Bucket, Status, monthly_equivalent, month_index};
+    let mut m = Metrics::new();
+    let status = match s.status {
+        Status::Green => 0,
+        Status::Yellow => 1,
+        Status::Red => 2,
+    };
+    let b = &s.budget;
+    let mi = month_index(input.today);
+    let wants_listed: i64 = input.commitments.iter().filter(|c| c.bucket == Bucket::Wants).map(|c| monthly_equivalent(c, mi)).sum();
+    headline(&mut m, (s.safe_to_spend_paise, s.per_week_paise, status, s.days_left));
+    budget(&mut m, [b.income_paise, b.needs_paise, b.spending_paise, b.savings_paise, b.sip_paise, b.allocation_paise, b.needs_goals_paise, b.wants_goals_paise]);
+    // D8: the new personal figure takes the wants paid as fixed payments off the old allowance.
+    put(&mut m, "budget.personal", s.spending.personal_allowance_paise - wants_listed);
+    let sp = &s.spending;
+    spending(&mut m, [sp.left_paise, sp.personal_left_paise, sp.overspend_paise, sp.spent_paise], sp.dates.map(|d| d.left_paise));
+    put(&mut m, "pots.spending.free", s.pots.spending.free_paise);
+    put(&mut m, "reserve.free_before_goals", s.pots.reserve.free_savings_paise);
+    for g in &b.goals {
+        put(&mut m, &format!("goal.{}.this_month", g.id), g.this_month_paise);
+        put(&mut m, &format!("goal.{}.saved", g.id), g.saved_paise);
+    }
+    for c in &input.cards {
+        put(&mut m, &format!("card.{}.due_now", c.card_id), c.due_now);
+        put(&mut m, &format!("card.{}.next_bill_est", c.card_id), c.next_bill_est);
+    }
+    for sp in &input.spread {
+        put(&mut m, &format!("spread.{}.paid", sp.commitment_id), sp.paid);
+    }
+    if let Some(d) = &s.dates_pot {
+        put(&mut m, "dates_pot.budget", d.budget_paise);
+        put(&mut m, "dates_pot.left", d.left_paise);
+    }
+    for a in &input.accounts {
+        put(&mut m, &format!("account.{}.balance", a.id), a.balance);
+    }
+    m
+}
+
+/// The new engine's figures, under the same keys.
+pub fn new(input: &joy_next::rules::money::input::PlanInput, p: &joy_next::rules::money::Plan) -> Metrics {
+    use joy_next::rules::money::{
+        earmarks::{EarmarkKind, card_home},
+        input::{Accounts, Role},
+        period::Status,
+    };
+    let mut m = Metrics::new();
+    let status = match p.status {
+        Status::Green => 0,
+        Status::Yellow => 1,
+        Status::Red => 2,
+    };
+    let b = &p.budget;
+    headline(&mut m, (p.safe_to_spend.paise, p.per_week.paise, status, p.period.days_left));
+    budget(&mut m, [b.income_paise, b.needs_paise, b.spending_paise, b.savings_paise, b.sip_paise, b.allocation_paise, b.needs_goals_paise, b.wants_goals_paise]);
+    put(&mut m, "budget.personal", b.personal.paise);
+    let sp = &p.spending;
+    spending(&mut m, [sp.left_paise, sp.personal_left_paise, sp.overspend_paise, sp.spent_paise], sp.dates.map(|d| d.left_paise));
+    put(&mut m, "pots.spending.free", p.cash.free);
+    // D1: the old figure counted every card bill against the reserve. The new reserve earmarks only
+    // what was moved for the cards; the rest waits in the spending account as "card money to move".
+    // Taking that back off, and adding the goals' earmarks back, gives the old figure's meaning.
+    let accts = Accounts::of(&input.accounts);
+    let reserve: i64 = p
+        .accounts
+        .iter()
+        .filter(|a| a.role == Role::Reserve && accts.reserve.iter().any(|r| r.id == a.account_id))
+        .map(|a| {
+            let goals: i64 = a.earmarks.iter().filter(|e| matches!(e.kind, EarmarkKind::NeedGoal | EarmarkKind::WantGoal)).map(|e| e.paise).sum();
+            let to_move: i64 = p
+                .cards
+                .iter()
+                .zip(&input.cards)
+                .filter(|(_, c)| card_home(c.pay_from.as_deref(), input, &accts) == Some(a.account_id.as_str()))
+                .map(|(out, _)| out.to_move_paise)
+                .sum();
+            a.free.paise + goals - to_move
+        })
+        .sum();
+    put(&mut m, "reserve.free_before_goals", reserve);
+    for g in &b.goals {
+        put(&mut m, &format!("goal.{}.this_month", g.id), g.this_month_paise);
+        put(&mut m, &format!("goal.{}.saved", g.id), g.saved_paise);
+    }
+    for c in &p.cards {
+        put(&mut m, &format!("card.{}.due_now", c.card_id), c.due_now_paise);
+        put(&mut m, &format!("card.{}.next_bill_est", c.card_id), c.next_bill_est_paise);
+    }
+    for s in &sp.spread_paid {
+        put(&mut m, &format!("spread.{}.paid", s.commitment_id), s.paid_paise);
+    }
+    if let Some(d) = &p.dates_pot {
+        put(&mut m, "dates_pot.budget", d.budget_paise);
+        put(&mut m, "dates_pot.left", d.left_paise);
+    }
+    for a in &input.accounts {
+        put(&mut m, &format!("account.{}.balance", a.id), a.balance);
+    }
+    m
+}
+
+fn put(m: &mut Metrics, key: &str, v: i64) {
+    m.insert(key.to_string(), v);
+}
+
+fn headline(m: &mut Metrics, (safe, per_week, status, days_left): (i64, i64, i64, i64)) {
+    put(m, "safe_to_spend", safe);
+    put(m, "per_week", per_week);
+    put(m, "status", status);
+    put(m, "days_left", days_left);
+}
+
+fn budget(m: &mut Metrics, v: [i64; 8]) {
+    for (k, v) in ["income", "needs", "spending", "savings", "sip", "allocation", "needs_goals", "wants_goals"].into_iter().zip(v) {
+        put(m, &format!("budget.{k}"), v);
+    }
+}
+
+fn spending(m: &mut Metrics, v: [i64; 4], dates_left: Option<i64>) {
+    for (k, v) in ["left", "personal_left", "overspend", "spent"].into_iter().zip(v) {
+        put(m, &format!("spending.{k}"), v);
+    }
+    if let Some(d) = dates_left {
+        put(m, "spending.dates.left", d);
+    }
+}
+
+/// Every key either side has where the two differ.
+pub fn diffs(day: Date, user: usize, old: &Metrics, new: &Metrics) -> Vec<Diff> {
+    let mut keys: Vec<&String> = old.keys().chain(new.keys()).collect();
+    keys.sort();
+    keys.dedup();
+    keys.into_iter()
+        .filter_map(|k| {
+            let (o, n) = (old.get(k).copied(), new.get(k).copied());
+            (o != n).then(|| Diff { day, user, metric: k.clone(), old: o, new: n })
+        })
+        .collect()
+}
+
+/// One figure that differs on one day for one user (`None`: the figure is missing on that side).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Diff {
+    pub day: Date,
+    pub user: usize,
+    pub metric: String,
+    pub old: Option<i64>,
+    pub new: Option<i64>,
+}
+
+impl Diff {
+    /// New less old, a missing figure counting as 0.
+    pub fn amount(&self) -> i64 {
+        self.new.unwrap_or(0) - self.old.unwrap_or(0)
+    }
+
+    /// `<day> user#<n> <metric> old=<paise> new=<paise> diff=<paise>`.
+    pub fn line(&self) -> String {
+        let show = |v: Option<i64>| v.map_or("none".to_string(), |v| v.to_string());
+        format!("{} user#{} {} old={} new={} diff={}", self.day, self.user, self.metric, show(self.old), show(self.new), self.amount())
+    }
+}
+
+/// One allow-list line: `<metric glob>\t<from>..<to or *>\t<code>\t<reason>`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Rule {
+    pub glob: String,
+    pub from: Option<Date>,
+    pub to: Option<Date>,
+    pub code: String,
+    pub reason: String,
+}
+
+impl Rule {
+    pub fn covers(&self, d: &Diff) -> bool {
+        self.from.is_none_or(|f| d.day >= f) && self.to.is_none_or(|t| d.day <= t) && glob(&self.glob, &d.metric)
+    }
+}
+
+/// The spec's removed features (`removed:<feature>`).
+const REMOVED: &[&str] = &[
+    "forecast", "life", "lifeline", "road", "tax", "education", "work", "wedding", "couple-goals", "insights", "projection", "what-if", "quiet-marks", "vetoes",
+    "reward-fund", "checkin", "calibration",
+];
+
+/// A code is one of the plan's intended deviations (`D1`..`D8`), a removed feature
+/// (`removed:<feature>`), or a ruling made since the plan (`R:S2-R<n>`).
+fn valid_code(code: &str) -> bool {
+    if let Some(n) = code.strip_prefix('D') {
+        return matches!(n, "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8");
+    }
+    if let Some(f) = code.strip_prefix("removed:") {
+        return REMOVED.contains(&f);
+    }
+    if let Some(r) = code.strip_prefix("R:S2-R") {
+        return !r.is_empty() && r.bytes().all(|b| b.is_ascii_digit());
+    }
+    false
+}
+
+fn day_or_any(s: &str) -> anyhow::Result<Option<Date>> {
+    if s == "*" {
+        return Ok(None);
+    }
+    let fmt = time::macros::format_description!("[year]-[month]-[day]");
+    Ok(Some(Date::parse(s, fmt).map_err(|e| anyhow::anyhow!("bad day {s:?}: {e}"))?))
+}
+
+pub fn parse_rules(text: &str) -> anyhow::Result<Vec<Rule>> {
+    let mut out = Vec::new();
+    for (n, line) in text.lines().enumerate() {
+        let line = line.trim_end();
+        if line.trim().is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let bad = |why: &str| anyhow::anyhow!("allow-list line {}: {why}", n + 1);
+        let f: Vec<&str> = line.splitn(4, '\t').collect();
+        let [glob, range, code, reason] = f[..] else { return Err(bad("needs four tab-separated fields: glob, from..to, code, reason")) };
+        let (from, to) = range.split_once("..").ok_or_else(|| bad("the range is <from>..<to>"))?;
+        if !valid_code(code) {
+            return Err(bad(&format!("{code:?} is not D1-D8, removed:<feature> or R:S2-R<n>")));
+        }
+        if reason.trim().is_empty() || glob.is_empty() {
+            return Err(bad("a rule needs a glob and a reason"));
+        }
+        out.push(Rule { glob: glob.into(), from: day_or_any(from)?, to: day_or_any(to)?, code: code.into(), reason: reason.trim().into() });
+    }
+    Ok(out)
+}
+
+/// `*` matches any run of characters (dots included); everything else matches itself.
+fn glob(pattern: &str, s: &str) -> bool {
+    let parts: Vec<&str> = pattern.split('*').collect();
+    if parts.len() == 1 {
+        return pattern == s;
+    }
+    let (first, last) = (parts[0], parts[parts.len() - 1]);
+    if !s.starts_with(first) || s.len() < first.len() + last.len() || !s.ends_with(last) {
+        return false;
+    }
+    let mut rest = &s[first.len()..s.len() - last.len()];
+    for p in &parts[1..parts.len() - 1] {
+        match rest.find(p) {
+            Some(i) => rest = &rest[i + p.len()..],
+            None => return false,
+        }
+    }
+    true
+}
+
+/// The first rule that covers `d`.
+pub fn rule_for<'a>(d: &Diff, rules: &'a [Rule]) -> Option<&'a Rule> {
+    rules.iter().find(|r| r.covers(d))
+}
+
+/// Every difference with its code, or the lines no rule explains.
+pub fn classify(diffs: Vec<Diff>, rules: &[Rule]) -> Result<Vec<(Diff, String)>, String> {
+    let unexplained: Vec<String> = diffs.iter().filter(|d| rule_for(d, rules).is_none()).map(|d| format!("{} UNEXPLAINED", d.line())).collect();
+    if !unexplained.is_empty() {
+        return Err(unexplained.join("\n"));
+    }
+    Ok(diffs
+        .into_iter()
+        .map(|d| {
+            let code = rule_for(&d, rules).map(|r| r.code.clone()).unwrap_or_default();
+            (d, code)
+        })
+        .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fixture;
+    use time::macros::date;
+
+    fn keys(m: &Metrics) -> Vec<&str> {
+        m.keys().map(String::as_str).collect()
+    }
+
+    #[test]
+    fn same_fixture_same_keys() {
+        let (oi, ni) = (fixture::old::busy(fixture::OCT5), fixture::new::busy(fixture::OCT5));
+        let (o, n) = (old(&oi, &joy::planner::compute(&oi)), new(&ni, &joy_next::rules::money::plan(&ni)));
+        assert_eq!(keys(&o), keys(&n));
+        for k in ["safe_to_spend", "per_week", "status", "days_left", "budget.personal", "reserve.free_before_goals", "pots.spending.free", "card.visa.due_now", "account.kotak.balance"] {
+            assert!(o.contains_key(k), "{k} missing");
+        }
+        // The golden scenarios agree figure for figure (the new golden test lists no deviation).
+        assert_eq!(o, n);
+    }
+
+    #[test]
+    fn same_keys_with_a_goal() {
+        let (mut oi, mut ni) = (fixture::old::busy(fixture::OCT5), fixture::new::busy(fixture::OCT5));
+        oi.goals.push(joy::planner::goals::GoalIn {
+            id: "g1".into(),
+            name: "Backup".into(),
+            target: 10_000_000,
+            saved: 2_000_000,
+            saved_before: 2_000_000,
+            by: Some(date!(2027 - 06 - 01)),
+            priority: 1,
+            bucket: joy::planner::goals::GoalBucket::Needs,
+            to_buy: false,
+            skipped: false,
+            keep: false,
+        });
+        ni.goals.push(joy_next::rules::money::input::GoalIn {
+            id: "g1".into(),
+            name: "Backup".into(),
+            target: 10_000_000,
+            saved: 2_000_000,
+            saved_before: 2_000_000,
+            by: Some(date!(2027 - 06 - 01)),
+            priority: 1,
+            bucket: joy_next::rules::money::input::GoalBucket::Needs,
+            to_buy: false,
+            skipped: false,
+            bought: false,
+            keep: false,
+            account_id: None,
+            draws: Vec::new(),
+        });
+        let (o, n) = (old(&oi, &joy::planner::compute(&oi)), new(&ni, &joy_next::rules::money::plan(&ni)));
+        assert!(o.contains_key("goal.g1.saved") && o.contains_key("goal.g1.this_month"));
+        assert_eq!(keys(&o), keys(&n));
+    }
+
+    fn diff(day: Date, metric: &str) -> Diff {
+        Diff { day, user: 1, metric: metric.into(), old: Some(1), new: Some(2) }
+    }
+
+    #[test]
+    fn unexplained_fails() {
+        let rules = parse_rules("goal.*.saved\t2026-12-01..*\tD5\tanswered withdrawals draw on goals\n").unwrap();
+        let err = classify(vec![diff(date!(2026 - 12 - 09), "goal.g1.saved"), diff(date!(2026 - 12 - 09), "safe_to_spend")], &rules).unwrap_err();
+        assert!(err.contains("safe_to_spend"), "{err}");
+        assert!(!err.contains("goal.g1.saved"), "{err}");
+        let ok = classify(vec![diff(date!(2026 - 12 - 09), "goal.g1.saved")], &rules).unwrap();
+        assert_eq!(ok[0].1, "D5");
+    }
+
+    #[test]
+    fn glob_and_range_match() {
+        let rules = parse_rules("# comment\n\ngoal.*.saved\t2026-12-01..*\tD5\tdraws\n").unwrap();
+        assert_eq!(rules.len(), 1);
+        assert!(classify(vec![diff(date!(2026 - 12 - 09), "goal.g1.saved")], &rules).is_ok());
+        assert!(classify(vec![diff(date!(2026 - 11 - 30), "goal.g1.saved")], &rules).is_err());
+        assert!(classify(vec![diff(date!(2026 - 12 - 09), "goal.g1.this_month")], &rules).is_err());
+        let closed = parse_rules("account.*.balance\t2026-01-01..2026-01-31\tD1\tx\n").unwrap();
+        assert!(classify(vec![diff(date!(2026 - 01 - 31), "account.a.balance")], &closed).is_ok());
+        assert!(classify(vec![diff(date!(2026 - 02 - 01), "account.a.balance")], &closed).is_err());
+    }
+
+    #[test]
+    fn codes_are_only_the_listed_ones() {
+        for ok in ["D1", "D8", "removed:tax", "R:S2-R28"] {
+            assert!(parse_rules(&format!("x\t*..*\t{ok}\twhy\n")).is_ok(), "{ok}");
+        }
+        for bad in ["D9", "bug", "removed:", "R:", "R:whatever"] {
+            assert!(parse_rules(&format!("x\t*..*\t{bad}\twhy\n")).is_err(), "{bad}");
+        }
+        assert!(parse_rules("x\t*..*\tD1\n").is_err(), "a rule needs a reason");
+    }
+}

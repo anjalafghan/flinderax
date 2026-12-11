@@ -106,7 +106,10 @@ jobs:
           components: clippy, rustfmt
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: next
+          # next/scripts/check.sh also runs the checker's tests (next/compare, its own target).
+          workspaces: |
+            next
+            next/compare
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.1

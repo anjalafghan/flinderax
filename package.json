@@ -19,7 +19,8 @@
     "dev:prod": "bash scripts/dev-prod.sh",
     "next:check": "bash next/scripts/check.sh",
     "next:dev": "bash next/scripts/dev-prod.sh",
-    "next:e2e": "playwright test -c next/e2e/playwright.config.ts"
+    "next:e2e": "playwright test -c next/e2e/playwright.config.ts",
+    "next:compare": "cd next/compare && SQLX_OFFLINE=true cargo run --release --"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.1"

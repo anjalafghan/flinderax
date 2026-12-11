@@ -215,3 +215,89 @@
 - **Shade tokens (Task 10, S2-R36).** The four `shade-*` tokens are four clear lightness steps in
   each theme (light 4/20/32/44%, dark 100/84/70/56%), and the earmark bar draws a thin card-coloured
   line between segments; `web/src/money/shades.test.ts` parses `index.css` to keep them apart.
+
+## The side-by-side checker (Task 11)
+
+- **Command:** `bun run next:compare -- --old ../../local-data/joy.db --work ../../local-data/compare`
+  (`next/compare/`, its own crate linking the old `joy` lib and `joy_next`; rules in
+  `next/compare/allow.txt`, read by default). It copies the old database (and its WAL) into the work
+  directory, imports the copy with `joy_next::import::run`, opens both read-only, and runs the old
+  `dashboard::load_input` + `planner::compute` and the new `db::money::load_input` + `plan()` for
+  every user and day. Neither side settles. Its unit tests run in `next/scripts/check.sh` (PF14).
+- **Data:** the production copy pulled 2026-12-09 20:30 (S2-R39: not pulled again for this run).
+  Compared 2025-11-10 (the first statement import) to 2026-12-11: **397 days x 6 users**. Exit 0.
+- **Per code:**
+  - `D7`: 3,894 differences on 386 days (2025-11-10 to 2026-11-30), max |diff| ₹16,000.00. All
+    Dates figures and the figures that follow them (Dates pot, Dates left, personal, left, overspend,
+    cash free, and Safe to Spend / per week on the 30 Nov payday). Cause: the old loader reads Dates
+    on the real clock (SQLite `'localtime'` for its six-month window, `today_local()` for the trips
+    RD in `dates_saving`), so on a past day it sees December's Dates (no month before June 2026, the
+    trips RD that starts in December); the new loader binds the day compared. D7 is the plan's code
+    for exactly this cause (the old app reading the real clock where the new one takes `today`), named
+    there for pending charges; the rules say so. Proof: run once with the old engine given the new
+    loader's Dates month (`DatesIn`), every one of these differences went and only the three S2-R29
+    lines below stayed. None on any December day.
+  - `R:S2-R29`: 3 differences on 1 day (2026-11-30, the payday a need goal was skipped), max |diff|
+    ₹200.00: the allocation, the need goals' total and the next goal's share. The skipped goal's
+    share is now worked out at its date before the skip, so no other goal's share changes.
+  - No other code was needed: every other figure (budget, Safe to Spend, statuses, goals, cards,
+    spread payments, every account's balance, the reserve's free money before goals) agrees on every
+    day for every user. `reserve.free_before_goals` is the new reserve's free + its goal earmarks −
+    the card money still to move for the cards it pays (the brief wrote "+"; the old figure counted
+    that money against the reserve, so it is taken off to compare like with like; the golden
+    scenario `busy_mid_period` then agrees figure for figure, `metrics::same_fixture_same_keys`).
+- **The allow-list's codes** are D1-D8, `removed:<feature>` (the spec's removed list) and, added for
+  this task, `R:S2-R<n>` for a ruling that changes a figure on purpose. The notes' "Intended
+  differences" headings "D1 (S2-R28)" and "D2 (S2-R29)" above are not the plan's D1/D2: the checker
+  uses `R:S2-R28` / `R:S2-R29` for them.
+- **Card snapshots by UTC day (parked from Task 9).** Not shown by the checker: both engines read a
+  snapshot's day as its UTC day, so they agree. On the copy 1 of 12 snapshots falls between local
+  midnight and 05:30 (its UTC day is the local day before): it is stamped `23:59:00Z` on a payday,
+  which no code writes (set by hand as "end of that day"). Read by local day it would move to the day
+  after the payday and stop being that period's base, changing this period's card spending; so the
+  offset was not bound here. When the offset is bound (`spent_for_card` and the delete-base rule
+  together), that one row needs its time looked at first.
+
+### Hand check on the production copy (Step 3)
+
+The next server on a scratch import of the copy (port 3301), signed in as the owner, through the
+API (the browser pane was not used: it would need the password typed into a page); the copy was
+deleted afterwards.
+
+- Every account's earmarks plus free equal its balance: 4 of 4 accounts, before and after answering.
+- **Engine fix found here:** the two December withdrawals each landed in the spending account the
+  same day, so the rule "an equal credit in another own account is a transfer" (P7) treated them as
+  known: they were not asked, and the reserve's gap was put down to "money that went before the
+  45-day window" (wrong: it went in December). Money moved to the spending account has left the
+  reserve's promises, which is what the spec's own example question ("₹2,450 left Kotak on 8 Dec")
+  and its "Moved to HDFC" answer are for (and S2-R15 assumes). Now only a credit into an own account
+  that is not a spending account (an RD, another reserve) makes a reserve debit known
+  (`questions::classify`; tests `money_moved_to_the_spending_account_is_asked`, and the Task 5/6
+  tests now pair with an RD for the "known" case). In the 45-day window this adds exactly those 2
+  withdrawals.
+- After the fix: 3 questions (the 2 December withdrawals, and 1 earlier small one that took no goal
+  money); 1 gap (the reserve), shown as caused by 1 withdrawal (the 9 Dec one), the same amount as
+  before the fix and as the spec's facts; 0 "from before" questions.
+- Answering the 2 as the owner described (the gold as Invested; the gift as a want from savings plus
+  the transport as office travel, a split): 0 gaps, 0 unexplained; both Emergency and Backup show
+  "back on track by" (January 2027); office travel's spread payment counts the transport part. The
+  small one stays open (it takes no goal money).
+
+### Size of Stage 2
+
+- Rust added in `next/` (engine, loader, routes, importer, tests; the golden JSON left out): about
+  19,200 lines, plus 804 in `next/compare/`. TypeScript (the Money place and Today's card, the
+  generated types left out): about 1,100 lines.
+- Routes: 54 new paths (92 → 146 in `next/src`).
+
+### Left for later stages
+
+- The D7 ranges in `allow.txt` end on 30 Nov 2026 because the old loader reads the real clock; on a
+  later pull (cutover) the month moves, so look at them again (CUTOVER.md has the line).
+- Card snapshots read by UTC day (above): bind the offset with the hand-set row looked at first.
+- Reserve → spending money is asked now; Stage 3's take-back (its own kind of move) should make such
+  a tap known (S2-R19). A "Moved to HDFC" answer given after its credit has already landed was not
+  exercised on the copy (the owner's answers are Invested / want / need); Stage 3 should test it.
+- The checker compares today's database for each past day (P20): balances, goals and cards are
+  today's on both sides; history is covered by the golden scenarios, not by it.
+- The MCP still uses the old app (P13) until Stage 5 rebuilds it on `Plan`.
