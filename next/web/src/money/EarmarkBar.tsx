@@ -5,7 +5,7 @@ import { Chip, Eyebrow, Panel, pillClass } from "@/components/ui/panel";
 import type { AccountEarmarks, EarmarkKind } from "@/services/generated";
 import { cn } from "@/utils/cn";
 import { useSetBalance } from "./api";
-import { inr, instant, shortDate } from "./format";
+import { inr, instant } from "./format";
 
 /** Monochrome shades for what is promised; only the money left to spend gets a colour (`good`). */
 const SHADES = ["bg-shade-1", "bg-shade-2", "bg-shade-3", "bg-shade-4"] as const;
@@ -63,16 +63,8 @@ export function EarmarkBar({ account, unseenPaise = 0 }: { account: AccountEarma
       {gap && (
         <div className="flex flex-col gap-1">
           <p className="m-0 text-body-md font-semibold text-accent-red">{inr(gap.paise)} short</p>
-          <p className="m-0 text-body-sm text-accent-red">{gap.text}</p>
-          {gap.causes.length > 0 && (
-            <ul className="m-0 flex list-none flex-wrap gap-1.5 p-0">
-              {gap.causes.map((c) => (
-                <li key={c.txn_id} data-cause={c.txn_id} className="font-mono text-label-sm tabular-nums text-accent-red">
-                  {shortDate(c.on)} · {inr(c.amount_paise)} out · took {inr(c.took_paise)}
-                </li>
-              ))}
-            </ul>
-          )}
+          {/* One explanation (S2-R38): the engine's sentence, only when it names what caused the gap. */}
+          {gap.causes.length > 0 && <p className="m-0 text-body-sm text-accent-red">{gap.text}</p>}
         </div>
       )}
       {check && (

@@ -68,17 +68,19 @@ describe("EarmarkBar", () => {
     const short = screen.getByText("₹7,879 short");
     expect(short.className).toContain("text-accent-red");
     expect(container.querySelector("[data-gap]")!.className).toContain("bg-accent-red");
-    // The engine's summary as it wrote it; each cause from its own fields.
-    expect(screen.getByText("₹32,910 on 9 Dec took ₹7,879 of goal money")).toBeTruthy();
-    const cause = container.querySelector('[data-cause="gold"]')!;
-    expect(cause.textContent).toBe("9 Dec · ₹32,910 out · took ₹7,879");
+    // One explanation (S2-R38): the engine's sentence, once, and no rows repeating it.
+    expect(screen.getAllByText("₹32,910 on 9 Dec took ₹7,879 of goal money")).toHaveLength(1);
+    expect(container.querySelector("[data-cause]")).toBeNull();
+    expect(container.textContent!.match(/₹32,910/g)).toHaveLength(1);
     expect(screen.getByText("Kotak says ₹19,424; joy expected ₹19,324")).toBeTruthy();
   });
 
-  test("a gap's summary shows even with no cause", () => {
-    const before = { ...kotak, gap: { paise: 787_900, causes: [], text: "₹7,879 short from before" } };
-    renderPage(<EarmarkBar account={before} />);
-    expect(screen.getByText("₹7,879 short from before")).toBeTruthy();
+  test("a gap with no cause says so once", () => {
+    const before = { ...kotak, gap: { paise: 787_900, causes: [], text: "₹7,879 short" } };
+    const { container } = renderPage(<EarmarkBar account={before} />);
+    expect(screen.getByText("₹7,879 short").className).toContain("text-accent-red");
+    // The bar's label is not visible text; count only what is shown.
+    expect(container.textContent!.match(/short/g)).toHaveLength(1);
   });
 
   test("segments are set apart by a thin line, and the bar says its figures", () => {
