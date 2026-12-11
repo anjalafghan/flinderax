@@ -230,7 +230,9 @@
   the real clock (SQLite `'localtime'` for its six-month window in `joy::local_payload`,
   `today_local()` in `joy::dates_saving`), so on a past day it would see today's Dates. The checker
   corrects that: in `compare_one` the old engine is given the new loader's Dates month for the day
-  compared (`metrics::old_dates`), so every figure built on Dates (Dates pot, Dates left, personal,
+  compared (`metrics::old_dates`) for every day before the month the checker runs in
+  (`metrics::corrects_dates`; fix round 3). In the run's own month the old read is that month, so the
+  two Dates loaders are compared as they are (no difference on the copy's December days). Every figure built on Dates (Dates pot, Dates left, personal,
   left, overspend, cash free, Safe to Spend) is compared on every day. (Fix round 1 allowed these as
   D7 instead: 9 rules over 386 days; they are gone.)
 - **Per code** (after fix round 2):
@@ -258,13 +260,16 @@
   Kotak debits from late October are asked (their mirrors had paired them away); none takes goal
   money. The cutoff is compared as an instant (`datetime(created_at)`), so a row stamped exactly
   2026-11-11 00:00:00 is kept (fix round 2).
-- **Bank moves linked to phantom credits (fix round 2).** The old transfer matching had linked 5
-  bank allocation moves (`source = 'bank'`) to phantom credits (`to_txn_id`). The import drops the 3
-  that had nothing else behind them (no debit linked, not part of a tap): they stood only for money
-  that never arrived. The 2 also linked to a real debit are kept with the phantom link cleared (the
-  debit is real; keep what is true). Reported as `phantom_bank_moves_dropped` (3) and
-  `phantom_move_links_cleared` (2). Neither kind counts toward a period's move afterwards (a bank
-  move with no credit never does, in the old app as in next); the checker shows no difference from it.
+- **Bank moves linked to phantom credits (fix rounds 2-3, S2-R44).** The old transfer matching had
+  linked 5 bank allocation moves (`source = 'bank'`) to phantom credits. The import drops every bank
+  move linked to a phantom (reported as `phantom_bank_moves_dropped`: 5 on the copy). That includes
+  the 2 also linked to a spending-account debit: those pairings were made against the phantom (no
+  real reserve credit of the amount within ±3 days, no own-account marker), and keeping them would
+  shield the debits from the transfer matching. A tap linked to a phantom would keep the tap and
+  lose the link (`phantom_move_links_cleared`: 0 on the copy). After the import, the 2 debits are
+  spending-account debits filed `transfer` with no move. No reserve credit pairs with them, so the
+  matching leaves them unpaired. A bank move with no credit never counted toward a period's move
+  (in either app), so the checker shows no difference from this.
 - **Rows a later statement leaves out (S2-R41, fix round 1).** A statement import's
   `not_on_statement` also counts the statement rows (`on_statement = 1`) of the same account or
   card inside its dates that this import did not list (added, confirmed or already there). Counted

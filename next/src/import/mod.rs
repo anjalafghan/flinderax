@@ -344,17 +344,17 @@ async fn drop_phantom_credits(conn: &mut SqliteConnection, report: &mut ImportRe
                          WHERE d.direction = 'debit' AND d.on_statement = 1 AND d.account_id = c.account_id
                            AND d.occurred_on = c.occurred_on AND d.amount_paise = c.amount_paise AND d.rrn = c.rrn)";
     sqlx::query(sqlx::AssertSqlSafe(format!("CREATE TEMP TABLE phantom_credits AS {PHANTOM}"))).execute(&mut *conn).await?;
-    // The transfer matching linked some bank allocation moves to a phantom credit. One with nothing
-    // else behind it (no debit, not part of a tap) stands only for money that never arrived, so it
-    // goes; one also linked to a real debit keeps that debit and loses the phantom link.
+    // The transfer matching linked some bank moves to a phantom credit. Every one of them goes
+    // (S2-R44): even one also linked to a real debit was paired against the phantom, and keeping it
+    // would shield that debit from the transfer matching. The debit stays, to be matched again.
     let moves_dropped = sqlx::query(
-        "DELETE FROM moves WHERE source = 'bank' AND from_txn_id IS NULL AND tap_id IS NULL
-            AND to_txn_id IN (SELECT txn_id FROM phantom_credits)
-            AND NOT EXISTS (SELECT 1 FROM moves AS part WHERE part.tap_id = moves.move_id)",
+        "DELETE FROM moves WHERE source = 'bank'
+            AND (to_txn_id IN (SELECT txn_id FROM phantom_credits) OR from_txn_id IN (SELECT txn_id FROM phantom_credits))",
     )
     .execute(&mut *conn)
     .await?
     .rows_affected();
+    // A tap linked to one keeps the tap and loses the link.
     let links_cleared = sqlx::query("UPDATE moves SET to_txn_id = NULL WHERE to_txn_id IN (SELECT txn_id FROM phantom_credits)").execute(&mut *conn).await?.rows_affected()
         + sqlx::query("UPDATE moves SET from_txn_id = NULL WHERE from_txn_id IN (SELECT txn_id FROM phantom_credits)").execute(&mut *conn).await?.rows_affected();
     let dropped = sqlx::query("DELETE FROM transactions WHERE txn_id IN (SELECT txn_id FROM phantom_credits)").execute(&mut *conn).await?.rows_affected();

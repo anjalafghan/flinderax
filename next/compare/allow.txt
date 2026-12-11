@@ -13,8 +13,9 @@
 #
 # The old loader reads the Dates month on the real clock (SQLite 'localtime', today_local()), so on a
 # past day it would see today's Dates. joy-compare corrects that (S2-R43): the old engine is given the
-# new loader's Dates month for the day compared (metrics::old_dates), so no rule is needed for it and
-# every figure built on Dates is compared on every day.
+# new loader's Dates month for the day compared (metrics::old_dates), on days before the month the
+# checker runs in (metrics::corrects_dates); in that month the two Dates loaders are compared as they
+# are. No rule is needed for it, and every figure built on Dates is compared on every day.
 budget.allocation	2026-11-30..2026-11-30	R:S2-R29	A need goal skipped for the period from 30 Nov: its share is worked out at its date before the skip (not at its moved date, as the old app did), so the next goal no longer gets the difference.
 budget.needs_goals	2026-11-30..2026-11-30	R:S2-R29	The same skip: the need goals' total is lower by that difference because the skipped goal's share no longer flows to the next goal.
 goal.*.this_month	2026-11-30..2026-11-30	R:S2-R29	The same skip: the goal after the skipped one takes that difference less (old app handed it the skipped goal's re-dated share).

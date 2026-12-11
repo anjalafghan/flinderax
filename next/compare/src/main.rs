@@ -143,7 +143,7 @@ async fn run() -> anyhow::Result<bool> {
         days += 1;
         for (i, uid) in users.iter().enumerate() {
             let n = i + 1;
-            let found = match compare_one(&old_db, &new_db, uid, d, n).await {
+            let found = match compare_one(&old_db, &new_db, uid, (d, today), n).await {
                 Ok(found) => found,
                 Err(e) => {
                     println!("{d} user#{n} ERROR {e:#} UNEXPLAINED");
@@ -180,14 +180,18 @@ async fn run() -> anyhow::Result<bool> {
     Ok(metrics::classify(all, &rules).is_ok() && unexplained == 0)
 }
 
-async fn compare_one(old_db: &SqlitePool, new_db: &SqlitePool, uid: &str, d: Date, n: usize) -> anyhow::Result<Vec<metrics::Diff>> {
+async fn compare_one(old_db: &SqlitePool, new_db: &SqlitePool, uid: &str, (d, today): (Date, Date), n: usize) -> anyhow::Result<Vec<metrics::Diff>> {
     let mut oi = joy::handlers::dashboard::load_input(old_db, uid, d).await.map_err(|e| anyhow!("old loader: {}", e.1))?;
     let mut conn = new_db.acquire().await?;
     let ni = joy_next::db::money::load_input(&mut conn, uid, d, OFFSET_MINUTES).await.map_err(|e| anyhow!("new loader: {}", e.1))?;
     // A documented correction (S2-R43): the old loader reads the Dates month on the real clock, so
     // on a past day it would see today's Dates. The old engine gets the new loader's Dates month
     // for day `d` instead (`metrics::old_dates`); everything built on it is then compared.
-    oi.dates = metrics::old_dates(&ni);
+    // Only for days before the run's own month (`metrics::corrects_dates`): in that month the old
+    // read is the right month, and the two Dates loaders are compared as they are.
+    if metrics::corrects_dates(d, today) {
+        oi.dates = metrics::old_dates(&ni);
+    }
     let os = joy::planner::compute(&oi);
     let np = joy_next::rules::money::plan(&ni);
     Ok(metrics::diffs(d, n, &metrics::old(&oi, &os), &metrics::new(&ni, &np)))

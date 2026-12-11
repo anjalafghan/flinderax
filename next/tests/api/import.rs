@@ -373,7 +373,7 @@ async fn phantom_statement_credits_are_dropped() {
         ('mc', 'u1', '2026-10-07', 'credit', 22200, 'Shop', 'income', 'a_kotak', 'paste', 'mc', '2026-11-11 00:00:00', 'R5', 1),
         ('hd', 'u1', '2026-10-05', 'debit', 77700, 'Self', 'transfer', 'a_hdfc', 'paste', 'hd', '2026-11-10 10:00:03', 'R9', 1);
       -- Bank allocation moves the transfer matching linked to a phantom credit: one with nothing else
-      -- behind it (dropped), one also linked to the HDFC debit (kept, its phantom link cleared).
+      -- behind it, one also linked to an HDFC debit. Both are dropped (S2-R44).
       INSERT INTO moves (move_id, user_id, kind, move_key, amount_paise, mode, from_account_id, to_account_id, created_at, source, to_txn_id, from_txn_id) VALUES
         ('bm1', 'u1', 'allocation', '2026-09-30', 77700, 'moved', 'a_hdfc', 'a_kotak', '2026-11-10 10:00:04', 'bank', 'pc', NULL),
         ('bm2', 'u1', 'allocation', '2026-09-30', 77700, 'moved', 'a_hdfc', 'a_kotak', '2026-11-10 10:00:05', 'bank', 'pc', 'hd')").await;
@@ -386,9 +386,13 @@ async fn phantom_statement_credits_are_dropped() {
     assert!(report.repairs.contains(&("phantom_statement_credits_dropped".to_string(), 2)), "{:?}", report.repairs);
     let moves: Vec<(String, Option<String>, Option<String>)> =
         sqlx::query_as("SELECT move_id, to_txn_id, from_txn_id FROM moves WHERE move_id IN ('bm1', 'bm2') ORDER BY move_id").fetch_all(&new).await.unwrap();
-    assert_eq!(moves, [("bm2".to_string(), None, Some("hd".to_string()))]);
-    assert!(report.repairs.contains(&("phantom_bank_moves_dropped".to_string(), 1)), "{:?}", report.repairs);
-    assert!(report.repairs.contains(&("phantom_move_links_cleared".to_string(), 1)), "{:?}", report.repairs);
+    // S2-R44: both go, the one also linked to the HDFC debit too (that pairing was made against the
+    // phantom); the debit itself stays, for the transfer matching to look at again.
+    assert_eq!(moves, Vec::<(String, Option<String>, Option<String>)>::new());
+    let debit: i64 = sqlx::query_scalar("SELECT count(*) FROM transactions WHERE txn_id = 'hd'").fetch_one(&new).await.unwrap();
+    assert_eq!(debit, 1);
+    assert!(report.repairs.contains(&("phantom_bank_moves_dropped".to_string(), 2)), "{:?}", report.repairs);
+    assert!(report.repairs.contains(&("phantom_move_links_cleared".to_string(), 0)), "{:?}", report.repairs);
     let printed = report.to_string();
     assert!(printed.contains("phantom_statement_credits_dropped") && !printed.contains("Shop"), "{printed}");
 }

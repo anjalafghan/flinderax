@@ -117,6 +117,13 @@ pub fn new(input: &joy_next::rules::money::input::PlanInput, p: &joy_next::rules
 /// Dates. The checker corrects that by giving the old engine the new loader's Dates month for the
 /// day compared (S2-R43): the same budget, partner share and spending, so the figures built on it
 /// are compared every day.
+/// Whether day `d` needs that correction: only a day before the month the checker runs in. In the
+/// run's own month the old loader's real-clock read is that month, so the two Dates loaders are
+/// compared as they are.
+pub fn corrects_dates(d: Date, today: Date) -> bool {
+    (d.year(), d.month()) < (today.year(), today.month())
+}
+
 pub fn old_dates(new: &joy_next::rules::money::input::PlanInput) -> Option<joy::planner::DatesIn> {
     new.dates.map(|d| joy::planner::DatesIn { budget: d.budget, partner_covers: d.partner_covers, spent: d.spent })
 }
@@ -351,6 +358,16 @@ mod tests {
 
     fn diff(day: Date, metric: &str) -> Diff {
         Diff { day, user: 1, metric: metric.into(), old: Some(1), new: Some(2) }
+    }
+
+    #[test]
+    fn only_days_before_the_runs_month_get_the_new_dates_month() {
+        let today = date!(2026 - 12 - 11);
+        assert!(corrects_dates(date!(2026 - 11 - 30), today));
+        assert!(corrects_dates(date!(2025 - 12 - 15), today));
+        // In the run's own month the old loader's real-clock read is the right month: compared as is.
+        assert!(!corrects_dates(date!(2026 - 12 - 01), today));
+        assert!(!corrects_dates(date!(2026 - 12 - 11), today));
     }
 
     #[test]
