@@ -56,6 +56,7 @@ pub fn routes(state: &AppState) -> Router {
             .route("/api/dashboard/summary", get(summary::summary))
             .route("/api/moves/record", post(moves::record))
             .route("/api/moves/undo", post(moves::undo))
+            .route("/api/moves/less", post(moves::less))
             .route("/api/moves/list", get(moves::list))
             .route("/api/moves/transfers", get(moves::transfers))
             .route("/api/moves/purpose", post(moves::purpose))

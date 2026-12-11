@@ -58,8 +58,10 @@ async fn seed_gold(t: &TestApp, s: &Session) -> String {
         ('{p}shoes', '{u}', 'Want A', 'custom', 1000000, 3, '2026-01-01T00:00:00Z', 'wants')").await;
     exec(t, s, &p, "INSERT INTO goal_contributions (goal_id, amount_paise, on_day, created_at) VALUES
         ('{p}em', 2000000, '2026-08-01', '2026-08-01T00:00:00Z'), ('{p}bk', 634500, '2026-08-01', '2026-08-01T00:00:00Z')").await;
+    // Set aside before the question window began (27 Oct), so all of what Kotak is short of it is
+    // money that went before the window (S2-R50 asks only that as such).
     exec(t, s, &p, "INSERT INTO bill_set_asides (set_aside_id, user_id, commitment_id, due_on, amount_paise, created_at)
-        VALUES ('{p}sa', '{u}', '{p}ins', '2027-01-12', 95800, '2026-11-01T00:00:00Z')").await;
+        VALUES ('{p}sa', '{u}', '{p}ins', '2027-01-12', 95800, '2026-10-01T00:00:00Z')").await;
     exec(t, s, &p, "INSERT INTO transactions (txn_id, user_id, occurred_on, direction, amount_paise, merchant, category, account_id, source, dedupe_key) VALUES
         ('{p}gift', '{u}', '2026-12-08', 'debit', 245000, 'Merchant A', 'uncategorized', '{p}kotak', 'sms', '{p}k1'),
         ('{p}gold', '{u}', '2026-12-09', 'debit', 3291000, 'Merchant B', 'uncategorized', '{p}kotak', 'sms', '{p}k2'),

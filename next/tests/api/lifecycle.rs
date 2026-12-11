@@ -32,7 +32,7 @@ const AT: &str = "2026-11-01T10:00:00Z";
 async fn seed_ledger(t: &TestApp, id: &str) {
     for sql in [
         format!("INSERT INTO accounts (account_id, user_id, name, kind) VALUES ('acc-{id}', '{id}', 'Salary', 'bank')"),
-        format!("INSERT INTO balance_figures (account_id, at, paise, source) VALUES ('acc-{id}', '2026-11-01T09:00:00Z', 100, 'typed')"),
+        format!("INSERT INTO balance_figures (account_id, at, paise, source, created_at) VALUES ('acc-{id}', '2026-11-01T09:00:00Z', 100, 'typed', '2026-11-01T09:00:05Z')"),
         format!("INSERT INTO balance_moves (move_id, account_id, at, amount_paise) VALUES ('mv-{id}', 'acc-{id}', '2026-11-01T10:00:00Z', -500)"),
         format!("INSERT INTO balance_snapshots (snapshot_id, user_id, account_id, as_of, balance_paise, source) VALUES ('snap-{id}', '{id}', 'acc-{id}', '2026-11-01', 100, 'typed')"),
         format!("INSERT INTO cards (card_id, user_id, card_name, card_bank, card_primary_color, card_secondary_color) VALUES ('card-{id}', '{id}', 'Everyday', 'ACME', 1, 2)"),

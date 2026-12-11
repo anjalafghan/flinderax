@@ -2,10 +2,11 @@ import { useState, type FormEvent } from "react";
 
 import { MoneyInput } from "@/components/ui/money-input";
 import { Chip, Eyebrow, Panel, pillClass } from "@/components/ui/panel";
-import type { AccountEarmarks, EarmarkKind } from "@/services/generated";
+import type { AccountEarmarks, EarmarkKind, MoveRow } from "@/services/generated";
 import { cn } from "@/utils/cn";
 import { useSetBalance } from "./api";
 import { inr, instant } from "./format";
+import { MovedLess } from "./MovedLess";
 
 /** Monochrome shades for what is promised; only the money left to spend gets a colour (`good`). */
 const SHADES = ["bg-shade-1", "bg-shade-2", "bg-shade-3", "bg-shade-4"] as const;
@@ -24,7 +25,7 @@ function barLabel(a: AccountEarmarks): string {
  * what is promised, when that is more), the gap after the bar in red with what caused it, the
  * bank's last word when it differed from joy's, and how fresh the balance is.
  */
-export function EarmarkBar({ account, unseenPaise = 0 }: { account: AccountEarmarks; unseenPaise?: number }) {
+export function EarmarkBar({ account, unseenPaise = 0, partlySeen = [] }: { account: AccountEarmarks; unseenPaise?: number; partlySeen?: MoveRow[] }) {
   const marks = account.earmarks.filter((e) => e.paise > 0);
   const promised = marks.reduce((s, e) => s + e.paise, 0);
   const whole = Math.max(account.balance_paise, promised, 1);
@@ -73,7 +74,14 @@ export function EarmarkBar({ account, unseenPaise = 0 }: { account: AccountEarma
         </p>
       )}
       {/* The gap already says it when the unseen tap is what it is short by (S2-R47). */}
-      {unseenPaise > 0 && !gap?.causes.some((c) => c.tapped) && <Chip>{inr(unseenPaise)} tapped, not seen yet</Chip>}
+      {(unseenPaise > 0 || partlySeen.length > 0) && (
+        <div className="flex flex-wrap items-center gap-2">
+          {unseenPaise > 0 && !gap?.causes.some((c) => c.tapped) && <Chip>{inr(unseenPaise)} tapped, not seen yet</Chip>}
+          {partlySeen.map((m) => (
+            <MovedLess key={m.move_id} tap={m} name={account.name} />
+          ))}
+        </div>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Eyebrow plain>{account.balance_as_of ? `Balance as of ${instant(account.balance_as_of)}` : "No balance from the bank yet"}</Eyebrow>
         <SetBalance accountId={account.account_id} name={account.name} />

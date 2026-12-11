@@ -434,13 +434,14 @@ fn gap_of(f: &EarmarksIn, a: &AccountIn, marks: &[Earmark], free: i64) -> (Optio
     if tapped > 0 {
         causes.splice(0..0, tapped_causes(f.input, &a.id, tapped));
     }
-    let text = gap_text(short, &causes, &what_is_short(marks, short));
+    let text = gap_text(short, &causes, &what_is_short(marks, short), None);
     (Some(Gap { paise: short, causes, text }), questions)
 }
 
 #[path = "earmarks_gap.rs"]
 mod gap;
 use gap::{debit_causes, gap_text, tapped_causes, what_is_short};
+pub(crate) use gap::say_recent_shortfall;
 
 #[cfg(test)]
 #[path = "earmarks_tests.rs"]

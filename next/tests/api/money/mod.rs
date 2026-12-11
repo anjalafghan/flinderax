@@ -9,5 +9,7 @@ mod goals;
 mod moves;
 mod plan;
 mod probes;
+mod shortfall;
 mod questions;
 mod summary;
+mod taps;

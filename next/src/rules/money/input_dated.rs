@@ -23,6 +23,23 @@ pub struct BalanceBefore {
     pub paise: i64,
 }
 
+/// The instant a reserve withdrawal speaks for (RFC 3339 UTC, `…Z`): the instant of the balance move
+/// it made, else its own time that day (`db::money::dated::withdrawal_at`). Answers replay in this
+/// order within a day (S2-R50).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WithdrawalAt {
+    pub txn_id: String,
+    pub at: String,
+}
+
+/// A reserve's balance as the question window started (just before its first day's first instant),
+/// R17 as [`BalanceBefore`]: what the shortfall then is measured from (S2-R50).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WindowBalance {
+    pub account_id: String,
+    pub paise: i64,
+}
+
 /// Money put toward a goal, with its day (a period's move is dated by the moves that brought it).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DatedContribution {
@@ -54,6 +71,8 @@ pub struct DatedCardMove {
 #[derive(Debug, Clone, Default)]
 pub struct DatedIn {
     pub balances: Vec<BalanceBefore>,
+    pub instants: Vec<WithdrawalAt>,
+    pub window_balances: Vec<WindowBalance>,
     pub contributions: Vec<DatedContribution>,
     pub set_asides: Vec<DatedSetAside>,
     pub card_moves: Vec<DatedCardMove>,
@@ -83,6 +102,20 @@ impl PlanInput {
     /// money are what had been put there by then. `None` when the loader gave no balance for it.
     pub fn as_at(&self, txn_id: &str, account_id: &str, on: Date) -> Option<PlanInput> {
         let before = self.dated.balances.iter().find(|b| b.txn_id == txn_id)?.paise;
+        Some(self.as_of(account_id, before, on))
+    }
+
+    /// The input as reserve `account_id` stood when the question window began (S2-R50): as
+    /// [`Self::as_at`] at the end of the day before the window, the account at its loaded
+    /// [`WindowBalance`]. `None` when the loader gave none.
+    pub fn as_window_began(&self, account_id: &str, window_start: Date) -> Option<PlanInput> {
+        let then = self.dated.window_balances.iter().find(|b| b.account_id == account_id)?.paise;
+        Some(self.as_of(account_id, then, window_start.previous_day()?))
+    }
+
+    /// The input on day `on` with `account_id` holding `balance` and goals, set-asides and card
+    /// money as they had been put there by then.
+    fn as_of(&self, account_id: &str, before: i64, on: Date) -> PlanInput {
         let mut at = self.clone();
         at.today = on;
         at.tapped.clear();
@@ -94,6 +127,8 @@ impl PlanInput {
             let then = sum(&mut self.dated.contributions.iter().filter(|c| c.goal_id == g.id && c.on <= on).map(|c| c.amount));
             g.saved = then;
             g.saved_before = g.saved_before.min(then);
+            // The draws here are those of the answers replayed before this one (S2-R50: earlier
+            // days, and earlier instants of its own day); nothing later is in yet.
             g.draws.retain(|d| d.on <= on);
         }
         let mut set_asides: Vec<BillSetAside> = Vec::new();
@@ -109,7 +144,7 @@ impl PlanInput {
             c.due_covered = moved(c.due_date);
             c.next_covered = moved(c.next_due_date);
         }
-        Some(at)
+        at
     }
 
     /// What taps the bank has only partly shown left out of `account_id`'s balance (S2-R47).

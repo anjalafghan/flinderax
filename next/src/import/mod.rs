@@ -247,11 +247,13 @@ async fn copy_tables(conn: &mut SqliteConnection, old: &mut SqliteConnection, ol
     for (_, sql) in &triggers {
         sqlx::query(sqlx::AssertSqlSafe(sql.clone())).execute(&mut *conn).await?;
     }
-    // Each account's real figure starts its figure history (S2-R45), as migration 0010 did.
+    // Each account's real figure starts its figure history (S2-R45), as migration 0010 did; the
+    // import's own clock is when joy kept it (S2-R50: no trigger writes figures any more).
     sqlx::query(
-        "INSERT INTO balance_figures (account_id, at, paise, source)
-         SELECT account_id, balance_as_of, base_paise, balance_source FROM accounts WHERE balance_as_of IS NOT NULL ORDER BY rowid",
+        "INSERT INTO balance_figures (account_id, at, paise, source, created_at)
+         SELECT account_id, balance_as_of, base_paise, balance_source, ? FROM accounts WHERE balance_as_of IS NOT NULL ORDER BY rowid",
     )
+    .bind(crate::time::to_rfc3339(crate::time::now_utc()))
     .execute(&mut *conn)
     .await?;
     for (t, how) in DERIVED {

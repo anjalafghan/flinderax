@@ -308,7 +308,7 @@ async fn ingest_in(db: &mut SqliteConnection, user_id: &str, text: &str, source:
         }
         // Kept even when an out-of-order alert is too old to change the account balance.
         ledger::record_snapshot(&mut *db, user_id, acct, &on_s, bal, "alert").await?;
-        if let Some(now) = ledger::set_balance(&mut *db, acct, bal, &at, BalanceSource::BankText).await? {
+        if let Some(now) = ledger::set_balance(&mut *db, acct, bal, &at, BalanceSource::BankText, received.at).await? {
             balance_updated = Some(updated(now));
         }
     }

@@ -49,7 +49,8 @@ was left out of Stage 1 on purpose; tick it off when it lands.
       bound offset everywhere (`spent_for_card` and the delete base together). Both engines agree
       today, so the checker does not show it.
 - [ ] Stage 5's `/api/import` covers `reserve_answers`, `reserve_before_answers` (with
-      `undated_paise`), `balance_checks` and `balance_figures` (S2-R49 M4).
+      `undated_paise`), `balance_checks` and `balance_figures` (S2-R49 M4; `balance_figures`
+      binds `created_at` from the app clock since migration 0011, so the import writes it too).
 
 ## Privacy
 

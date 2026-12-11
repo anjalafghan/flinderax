@@ -28,6 +28,14 @@ export function unseenByAccount(moves: MoveRow[] | undefined): Record<string, nu
   return out;
 }
 
+/**
+ * The "I moved" taps into `accountId` the bank has shown part of (S2-R50): the ones "I moved less"
+ * can shrink to what was shown. Nothing shown yet is an undo, not this; all shown leaves nothing.
+ */
+export function partlySeen(moves: MoveRow[] | undefined, accountId: string): MoveRow[] {
+  return (moves ?? []).filter((m) => m.to_account_id === accountId && m.seen_paise > 0 && m.unseen_paise > 0);
+}
+
 /** A request that never reached the server (no signal): safe to send again under the same key. */
 const noSignal = (count: number, err: unknown) => count < 2 && err instanceof TypeError;
 
@@ -59,3 +67,4 @@ function useWrite<T>(url: string) {
 export const useAnswer = () => useWrite<{ txn_id: string; parts: AnswerPart[] }>("/api/money/questions/answer");
 export const useClearAnswer = () => useWrite<{ txn_id: string }>("/api/money/questions/clear");
 export const useSetBalance = () => useWrite<{ account_id: string; balance: string }>("/api/account/update_balance");
+export const useMovedLess = () => useWrite<{ move_id: string }>("/api/moves/less");

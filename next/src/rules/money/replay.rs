@@ -1,7 +1,10 @@
 //! The reserve's answers, replayed by `plan()` (S2-R13). An answer stores only its parts; its draws
-//! are worked out on every plan, replaying the stored answers oldest withdrawal first (the
-//! transaction id breaks a tie), so the result never depends on the order the answers were given,
+//! are worked out on every plan, replaying the stored answers oldest withdrawal first (by day,
+//! then instant; the transaction id breaks an exact tie), so the result never depends on the order the answers were given,
 //! cleared or given again.
+//!
+//! Within a day they replay by the withdrawal's instant (S2-R50), so two same-day answers never
+//! depend on their ids.
 //!
 //! For each answer, in that order, from the plan with the earlier answers in:
 //! 1. each bill it names is paid on one due date: the first one on or after the withdrawal, within a
@@ -185,8 +188,10 @@ fn with_answers(input: &PlanInput) -> (PlanInput, Plan, Done) {
     cur.answers.clear();
     cur.before_answers.clear();
     let on_of = |a: &AnswerIn| input.questions.iter().find(|q| q.txn_id == a.txn_id).map(|q| q.on);
+    // S2-R50: within a day, by the withdrawal's instant; the id only breaks an exact tie.
+    let at_of = |a: &AnswerIn| input.dated.instants.iter().find(|w| w.txn_id == a.txn_id).map(|w| w.at.as_str());
     let mut answers: Vec<&AnswerIn> = input.answers.iter().filter(|a| on_of(a).is_some()).collect();
-    answers.sort_by(|a, b| (on_of(a), &a.txn_id).cmp(&(on_of(b), &b.txn_id)));
+    answers.sort_by(|a, b| (on_of(a), at_of(a), &a.txn_id).cmp(&(on_of(b), at_of(b), &b.txn_id)));
     answers.dedup_by(|a, b| a.txn_id == b.txn_id);
 
     let mut done = Done::new();
@@ -229,8 +234,13 @@ fn with_answers(input: &PlanInput) -> (PlanInput, Plan, Done) {
 
 /// A reserve's money that went before the window, by when (S2-R17).
 struct Shortfall {
-    /// What no withdrawal explains: it went before any window.
+    /// What no withdrawal explains and was already short when the window began: it went before
+    /// the window.
     undated: i64,
+    /// What no withdrawal explains that was not yet short when the window began (S2-R50): the
+    /// account holds less than it promises, but nothing says it went before the window, so it is
+    /// not asked as such (it is once the window has moved past when it appeared).
+    recent: i64,
     /// What unanswered withdrawals older than the window took: (day, amount).
     aged: Vec<(Date, i64)>,
 }
@@ -261,14 +271,26 @@ fn shortfalls(input: &PlanInput, p: &Plan) -> Vec<(String, Shortfall)> {
             // A tap the bank has not shown is no loss to ask about (S2-R47).
             let short = a.free.paise.saturating_neg().max(0);
             let undated = short.saturating_sub(input.tapped_to(&a.account_id).min(short)).saturating_sub(took).max(0);
-            let aged = mine
+            let aged: Vec<(Date, i64)> = mine
                 .iter()
                 .filter(|q| q.on < since && q.answered_paise == 0 && q.took_goal_money_paise > 0)
                 .map(|q| (q.on, q.took_goal_money_paise))
                 .collect();
-            (a.account_id.clone(), Shortfall { undated, aged })
+            let old = undated.min(undated_when_window_began(input, &a.account_id, since, &aged).unwrap_or(undated));
+            (a.account_id.clone(), Shortfall { undated: old, recent: undated - old, aged })
         })
         .collect()
+}
+
+/// S2-R50: what `account_id` was short, with no withdrawal to show for it, as the window began:
+/// the account as it stood then (its balance, the goal money, set-asides and card money put there
+/// by then), less what the withdrawals older than the window took. `None` when the loader gave no
+/// balance for then (a hand-built input): all of the shortfall is old, as before S2-R50.
+fn undated_when_window_began(input: &PlanInput, account_id: &str, since: Date, aged: &[(Date, i64)]) -> Option<i64> {
+    let then = input.as_window_began(account_id, since)?;
+    let p = plan_once(&then);
+    let short = p.accounts.iter().find(|a| a.account_id == account_id)?.free.paise.saturating_neg().max(0);
+    Some(short.saturating_sub(aged.iter().map(|x| x.1).fold(0i64, i64::saturating_add)).max(0))
 }
 
 /// What of `account_id`'s money that went before `day` no withdrawal in the window explains: the
@@ -357,6 +379,13 @@ pub fn run(input: &PlanInput) -> Plan {
     }
     // A withdrawal older than the window with no answer is asked only as money from before.
     p.questions.retain(|q| q.on >= since || q.answered_paise > 0);
+    // A shortfall that appeared since the window began is said as such (S2-R50).
+    for (account_id, money) in owed.iter().filter(|(_, m)| m.recent > 0) {
+        let questions = p.questions.clone();
+        if let Some(a) = p.accounts.iter_mut().find(|a| &a.account_id == account_id) {
+            super::earmarks::say_recent_shortfall(a, &questions, money.recent);
+        }
+    }
     for (account_id, money) in owed {
         let got = applied.get(&account_id).copied().unwrap_or(0);
         let open = money.before(since).saturating_sub(got).max(0);

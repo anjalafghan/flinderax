@@ -162,9 +162,10 @@
     card money put there by then, and that day's calendar. Things on the withdrawal's own day count
     as before it, except the balance, which is compared by instant. Anything dated after it never
     changes its draws; it lands in today's free money (a gap, or an undated before-question).
-    Superseded real figures are now kept (`balance_figures`, migration 0010, filled by triggers;
-    exported; the import starts it from each account's figure, as the old app kept no earlier
-    ones). An input without dated data (tests, goldens) plans as before. `reroute_untaken` (S2-R5)
+    Superseded real figures are now kept (`balance_figures`, migration 0010; since Stage 3 Task 0,
+    migration 0011, written by `ledger::set_balance` with the app clock's `created_at`, no
+    triggers; exported; the import starts it from each account's figure, as the old app kept no
+    earlier ones). An input without dated data (tests, goldens) plans as before. `reroute_untaken` (S2-R5)
     is unchanged.
   - *Settling passes until it writes nothing (S2-R46)*, at most 4 passes; a 4th that still wrote
     stands and logs a warning naming only the route template.

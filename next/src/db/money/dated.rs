@@ -10,7 +10,7 @@ use time::{format_description::well_known::Rfc3339, Date, OffsetDateTime};
 use crate::{
     rules::{
         dates::parse_ymd_prefix,
-        money::input_dated::{BalanceBefore, DatedCardMove, DatedContribution, DatedIn, DatedSetAside, TappedIn},
+        money::input_dated::{BalanceBefore, DatedCardMove, DatedContribution, DatedIn, DatedSetAside, TappedIn, WindowBalance, WithdrawalAt},
     },
     time::{end_of_local_day, local_instant, to_rfc3339},
 };
@@ -50,28 +50,24 @@ async fn withdrawal_at(conn: &mut SqliteConnection, account_id: &str, txn_id: &s
     Ok(Some((at, amount)))
 }
 
-/// Joy's balance for `account_id` just before its withdrawal `txn_id` (R17): the last real figure at
-/// or before it plus the moves between (a figure at its very instant is the bank's word just after
-/// it: the withdrawal is added back). With no figure that early, the first figure after it,
-/// reckoned back through the bank rows between them. `None` with no figure at all.
-async fn balance_before(conn: &mut SqliteConnection, account_id: &str, txn_id: &str, offset_minutes: i64) -> sqlx::Result<Option<i64>> {
-    let Some((w_at, amount)) = withdrawal_at(conn, account_id, txn_id, offset_minutes).await? else { return Ok(None) };
-    let figures: Vec<(String, i64)> =
+/// Every real figure `account_id` has had, oldest first: the kept history (`balance_figures`), with
+/// the account's own current figure standing for its instant (the row on the account is the
+/// figure; a history row of the same instant gives way to it).
+async fn figures(conn: &mut SqliteConnection, account_id: &str) -> sqlx::Result<Vec<(String, i64)>> {
+    let mut figures: Vec<(String, i64)> =
         sqlx::query_as("SELECT at, paise FROM balance_figures WHERE account_id = ? ORDER BY at, figure_id").bind(account_id).fetch_all(&mut *conn).await?;
-    if let Some((at, paise)) = figures.iter().rev().find(|(at, _)| *at <= w_at) {
-        if *at == w_at {
-            return Ok(Some(paise.saturating_add(amount)));
-        }
-        let moved: i64 = sqlx::query_scalar("SELECT COALESCE(SUM(amount_paise), 0) FROM balance_moves WHERE account_id = ? AND at > ? AND at < ?")
-            .bind(account_id)
-            .bind(at)
-            .bind(&w_at)
-            .fetch_one(&mut *conn)
-            .await?;
-        return Ok(Some(paise.saturating_add(moved)));
+    let current: Option<(Option<String>, i64)> = sqlx::query_as("SELECT balance_as_of, base_paise FROM accounts WHERE account_id = ?").bind(account_id).fetch_optional(&mut *conn).await?;
+    if let Some((Some(as_of), base)) = current {
+        figures.retain(|(at, _)| *at != as_of);
+        let i = figures.partition_point(|(at, _)| *at < as_of);
+        figures.insert(i, (as_of, base));
     }
-    let Some((first_at, first)) = figures.first() else { return Ok(None) };
-    let (Some(from), Some(until)) = (local_day_of(&w_at, offset_minutes), local_day_of(first_at, offset_minutes)) else { return Ok(None) };
+    Ok(figures)
+}
+
+/// What `account_id`'s own bank rows dated from `from` to `until` (local days) moved, counting a
+/// row whose instant passes `keep`.
+async fn rows_between(conn: &mut SqliteConnection, account_id: &str, from: Date, until: Date, offset_minutes: i64, keep: impl Fn(&str, &str) -> bool) -> sqlx::Result<i64> {
     let rows: Vec<(String, String, Option<String>, String, String, i64)> = sqlx::query_as(
         "SELECT txn_id, occurred_on, occurred_time, created_at, direction, amount_paise FROM transactions
           WHERE account_id = ? AND occurred_on >= ? AND occurred_on <= ?",
@@ -81,16 +77,61 @@ async fn balance_before(conn: &mut SqliteConnection, account_id: &str, txn_id: &
     .bind(until.to_string())
     .fetch_all(&mut *conn)
     .await?;
-    let between = rows
+    Ok(rows
         .into_iter()
         .filter_map(|(id, on, time, created, dir, amount)| {
             let at = instant_of(parse_ymd_prefix(&on)?, time.as_deref(), &created, offset_minutes);
             Some(Txn { txn_id: id, signed: if dir == "credit" { amount } else { -amount }, at })
         })
-        .filter(|t| t.txn_id != txn_id && t.at > w_at && t.at <= *first_at)
+        .filter(|t| keep(&t.txn_id, &t.at))
         .map(|t| t.signed)
-        .fold(0i64, i64::saturating_add);
+        .fold(0i64, i64::saturating_add))
+}
+
+/// The balance moves of `account_id` dated strictly between `after` and `before`.
+async fn moved_between(conn: &mut SqliteConnection, account_id: &str, after: &str, before: &str) -> sqlx::Result<i64> {
+    sqlx::query_scalar("SELECT COALESCE(SUM(amount_paise), 0) FROM balance_moves WHERE account_id = ? AND at > ? AND at < ?")
+        .bind(account_id)
+        .bind(after)
+        .bind(before)
+        .fetch_one(&mut *conn)
+        .await
+}
+
+/// Joy's balance for `account_id` just before its withdrawal `txn_id` (R17): the last real figure at
+/// or before it plus the moves between (a figure at its very instant is the bank's word just after
+/// it: the withdrawal is added back). With no figure that early, the first figure after it,
+/// reckoned back through the bank rows between them. `None` with no figure at all.
+async fn balance_before(conn: &mut SqliteConnection, account_id: &str, txn_id: &str, offset_minutes: i64) -> sqlx::Result<Option<i64>> {
+    let Some((w_at, amount)) = withdrawal_at(conn, account_id, txn_id, offset_minutes).await? else { return Ok(None) };
+    let figures = figures(conn, account_id).await?;
+    if let Some((at, paise)) = figures.iter().rev().find(|(at, _)| *at <= w_at) {
+        if *at == w_at {
+            return Ok(Some(paise.saturating_add(amount)));
+        }
+        let moved = moved_between(conn, account_id, at, &w_at).await?;
+        return Ok(Some(paise.saturating_add(moved)));
+    }
+    let Some((first_at, first)) = figures.first() else { return Ok(None) };
+    let (Some(from), Some(until)) = (local_day_of(&w_at, offset_minutes), local_day_of(first_at, offset_minutes)) else { return Ok(None) };
+    let between = rows_between(conn, account_id, from, until, offset_minutes, |id, at| id != txn_id && at > w_at.as_str() && at <= first_at.as_str()).await?;
     Ok(Some(first.saturating_add(amount).saturating_sub(between)))
+}
+
+/// Joy's balance for `account_id` as the local day `day` began (R17, as [`balance_before`]): the
+/// last real figure at or before that instant plus the moves after it and before the instant; with
+/// none that early, the first figure after it reckoned back through the bank rows from that day on.
+async fn balance_as_day_began(conn: &mut SqliteConnection, account_id: &str, day: Date, offset_minutes: i64) -> sqlx::Result<Option<i64>> {
+    let Some(start) = local_instant(day, "00:00", offset_minutes).map(to_rfc3339) else { return Ok(None) };
+    let figures = figures(conn, account_id).await?;
+    if let Some((at, paise)) = figures.iter().rev().find(|(at, _)| *at <= start) {
+        let moved = moved_between(conn, account_id, at, &start).await?;
+        return Ok(Some(paise.saturating_add(moved)));
+    }
+    let Some((first_at, first)) = figures.first() else { return Ok(None) };
+    let Some(until) = local_day_of(first_at, offset_minutes) else { return Ok(None) };
+    let between = rows_between(conn, account_id, day, until, offset_minutes, |_, at| at >= start.as_str() && at <= first_at.as_str()).await?;
+    Ok(Some(first.saturating_sub(between)))
 }
 
 /// Each answered withdrawal's balance just before it: (txn id, account id) pairs in.
@@ -99,6 +140,29 @@ pub async fn balances_before(conn: &mut SqliteConnection, answered: &[(String, S
     for (txn_id, account_id) in answered {
         if let Some(paise) = balance_before(conn, account_id, txn_id, offset_minutes).await? {
             out.push(BalanceBefore { txn_id: txn_id.clone(), paise });
+        }
+    }
+    Ok(out)
+}
+
+/// Each answered withdrawal's instant, the order its answer replays in within its day (S2-R50).
+pub async fn instants(conn: &mut SqliteConnection, answered: &[(String, String)], offset_minutes: i64) -> sqlx::Result<Vec<WithdrawalAt>> {
+    let mut out = Vec::new();
+    for (txn_id, account_id) in answered {
+        if let Some((at, _)) = withdrawal_at(conn, account_id, txn_id, offset_minutes).await? {
+            out.push(WithdrawalAt { txn_id: txn_id.clone(), at });
+        }
+    }
+    Ok(out)
+}
+
+/// Each unlocked reserve's balance as the question window began (S2-R50).
+pub async fn window_balances(conn: &mut SqliteConnection, user_id: &str, window_start: Date, offset_minutes: i64) -> sqlx::Result<Vec<WindowBalance>> {
+    let ids: Vec<String> = sqlx::query_scalar("SELECT account_id FROM accounts WHERE user_id = ? AND role = 'reserve' AND locked = 0 ORDER BY rowid").bind(user_id).fetch_all(&mut *conn).await?;
+    let mut out = Vec::new();
+    for account_id in ids {
+        if let Some(paise) = balance_as_day_began(conn, &account_id, window_start, offset_minutes).await? {
+            out.push(WindowBalance { account_id, paise });
         }
     }
     Ok(out)
@@ -210,10 +274,12 @@ pub async fn tapped(conn: &mut SqliteConnection, user_id: &str, offset_minutes: 
     Ok(out)
 }
 
-/// Everything above but the taps, for `load_input`.
-pub async fn load(conn: &mut SqliteConnection, user_id: &str, answered: &[(String, String)], offset_minutes: i64) -> sqlx::Result<DatedIn> {
+/// Everything above but the taps, for `load_input` (`window_start`: the question window's first day).
+pub async fn load(conn: &mut SqliteConnection, user_id: &str, answered: &[(String, String)], window_start: Date, offset_minutes: i64) -> sqlx::Result<DatedIn> {
     Ok(DatedIn {
         balances: balances_before(conn, answered, offset_minutes).await?,
+        instants: instants(conn, answered, offset_minutes).await?,
+        window_balances: window_balances(conn, user_id, window_start, offset_minutes).await?,
         contributions: contributions(conn, user_id, offset_minutes).await?,
         set_asides: set_asides(conn, user_id, offset_minutes).await?,
         card_moves: card_moves(conn, user_id, offset_minutes).await?,

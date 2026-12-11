@@ -1,7 +1,7 @@
 //! How a gap is explained: the withdrawals, taps and debits that caused it, and what it leaves
 //! without money.
 
-use super::{Earmark, EarmarkKind, EarmarksIn, GapCause};
+use super::{AccountEarmarks, Earmark, EarmarkKind, EarmarksIn, GapCause, QuestionOut};
 use crate::rules::money::{calendar::short_date, how::format_inr, input::{AccountIn, PlanInput}};
 
 /// Without questions: the account's debits this period, newest first, until they cover the gap.
@@ -69,8 +69,12 @@ pub(super) fn what_is_short(marks: &[Earmark], short: i64) -> String {
     }
 }
 
-pub(super) fn gap_text(short: i64, causes: &[GapCause], what: &str) -> String {
-    if causes.is_empty() {
+/// The gap's sentence: each cause, then (S2-R50) what the account holds less than it promises
+/// with nothing to say it went before the window (`recent`: the account's name and how much), then
+/// whatever is still short from before.
+pub(super) fn gap_text(short: i64, causes: &[GapCause], what: &str, recent: Option<(&str, i64)>) -> String {
+    let recent = recent.filter(|r| r.1 > 0);
+    if causes.is_empty() && recent.is_none() {
         return format!("{} short", format_inr(short));
     }
     let mut parts: Vec<String> = causes
@@ -80,9 +84,26 @@ pub(super) fn gap_text(short: i64, causes: &[GapCause], what: &str) -> String {
             false => format!("{} on {} took {} of {what}", format_inr(c.amount_paise), short_date(c.on), format_inr(c.took_paise)),
         })
         .collect();
-    let explained = causes.iter().map(|c| c.took_paise).fold(0i64, i64::saturating_add);
+    let mut explained = causes.iter().map(|c| c.took_paise).fold(0i64, i64::saturating_add);
+    if let Some((name, paise)) = recent {
+        let paise = paise.min(short.saturating_sub(explained)).max(0);
+        let promised = if what == "goal money" { "its goals are promised".to_string() } else { format!("is promised from it ({what})") };
+        parts.push(format!("{name} holds {} less than {promised}", format_inr(paise)));
+        explained = explained.saturating_add(paise);
+    }
     if explained < short {
         parts.push(format!("{} more is short from before", format_inr(short.saturating_sub(explained))));
     }
     parts.join("; ")
+}
+
+/// S2-R50: `recent` of `a`'s gap appeared after the question window began with no withdrawal to
+/// show for it. Its sentence says the account holds that much less than it promises; the causes
+/// kept are the taps and withdrawals that took money (`questions`), not the period's debits that
+/// stood in for an unexplained gap.
+pub(crate) fn say_recent_shortfall(a: &mut AccountEarmarks, questions: &[QuestionOut], recent: i64) {
+    let Some(gap) = a.gap.as_mut() else { return };
+    gap.causes.retain(|c| c.tapped || questions.iter().any(|q| q.txn_id == c.txn_id && q.took_goal_money_paise > 0));
+    let what = what_is_short(&a.earmarks, gap.paise);
+    gap.text = gap_text(gap.paise, &gap.causes, &what, Some((&a.name, recent)));
 }

@@ -26,6 +26,7 @@ fn dated_gold() -> PlanInput {
         contributions: i.goals.iter().map(|g| DatedContribution { goal_id: g.id.clone(), on, amount: g.saved }).collect(),
         set_asides: vec![DatedSetAside { commitment_id: "insurance".into(), due: date!(2027 - 01 - 12), made_on: date!(2026 - 11 - 01), amount: 95_800 }],
         card_moves: vec![],
+        ..DatedIn::default()
     };
     i
 }

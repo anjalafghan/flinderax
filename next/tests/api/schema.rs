@@ -202,6 +202,7 @@ async fn balance_history_follows_the_account_balance() {
 /// from the app clock, so no column defaults to SQLite's own `now` (R19, PF1). `user_settings`
 /// never had a `created_at` (one row per person, rewritten in place).
 const MONEY_TABLES: &[&str] = &[
+    "balance_figures",
     "income_sources",
     "commitments",
     "goals",
@@ -259,4 +260,15 @@ async fn money_tables_bind_created_at() {
     assert!(insert(None).await.is_err(), "created_at must be bound");
     assert!(insert(Some("2026-12-09 10:00:00")).await.is_err(), "not UTC `Z`");
     assert!(insert(Some("2026-12-09T10:00:00Z")).await.is_ok());
+}
+
+/// S2-R50 / S3-PF-T0: no trigger writes the figure history (a trigger can't read the app clock);
+/// the app writes each figure, and its `at` is a `…Z` instant.
+#[tokio::test]
+async fn no_trigger_writes_balance_figures() {
+    let db = db().await;
+    let triggers: Vec<String> = sqlx::query_scalar("SELECT name FROM sqlite_master WHERE type = 'trigger' AND sql LIKE '%balance_figures%'").fetch_all(&db).await.unwrap();
+    assert!(triggers.is_empty(), "{triggers:?}");
+    let sql: String = sqlx::query_scalar("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'balance_figures'").fetch_one(&db).await.unwrap();
+    assert!(sql.contains("at GLOB"), "{sql}");
 }

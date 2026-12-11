@@ -124,4 +124,13 @@ describe("EarmarkBar", () => {
     expect(screen.getByText(gap.text)).toBeTruthy();
     expect(screen.queryByText("₹9,733.34 tapped, not seen yet")).toBeNull();
   });
+
+  test("a tap the bank showed part of offers I moved less beside the gap that says it", () => {
+    const gap = { paise: 800_000, causes: [{ txn_id: "tap1", on: "2026-12-10", amount_paise: 800_000, took_paise: 800_000, tapped: true }], text: "₹8,000 tapped, not seen yet (10 Dec)" };
+    const tap = { move_id: "tap1", kind: "allocation", key: "2026-12-02", amount_paise: 2_000_000, mode: "moved", from_account_id: "hdfc", to_account_id: "kotak",
+      created_at: "2026-12-10T04:30:00Z", source: "tap", to_txn_id: "c1", unseen_paise: 800_000, seen_paise: 1_200_000 };
+    renderPage(<EarmarkBar account={{ ...kotak, gap }} unseenPaise={800_000} partlySeen={[tap]} />);
+    expect(screen.getByRole("button", { name: "I moved less" })).toBeTruthy();
+    expect(screen.queryByText("₹8,000 tapped, not seen yet")).toBeNull();
+  });
 });

@@ -1,0 +1,196 @@
+//! A tap the bank shows in parts (S2-R50): the rest of it, seen after the ±3 days the first part
+//! has, still links to the tap within the 45-day question window; and "I moved less"
+//! (`POST /api/moves/less {move_id}`) shrinks a tap to what the bank showed.
+//! The seed is the gold fixture (as `probes.rs`) without its withdrawal.
+
+use axum::http::{Method, StatusCode};
+use joy_next::{http::build_router_with, state::AppState};
+use serde_json::{Value, json};
+use time::{OffsetDateTime, macros::datetime};
+
+use crate::common::{app_with, Res, Session, TestApp, COUNTER};
+
+/// 10 Dec 2026, 10:00 in India.
+const NOW: OffsetDateTime = datetime!(2026-12-10 04:30:00 UTC);
+/// Two hours later.
+const LATER: OffsetDateTime = datetime!(2026-12-10 06:30:00 UTC);
+const TAP: i64 = 2_000_000;
+
+async fn app_at(db: Option<sqlx::SqlitePool>, at: OffsetDateTime) -> TestApp {
+    match db {
+        None => app_with(|s| s.at(at), |_| axum::Router::new()).await,
+        Some(db) => TestApp { app: build_router_with(AppState::for_tests(db.clone()).at(at), axum::Router::new()), db },
+    }
+}
+
+async fn person(t: &TestApp) -> Session {
+    let real = TestApp { app: build_router_with(AppState::for_tests(t.db.clone()), axum::Router::new()), db: t.db.clone() };
+    real.sign_up(&format!("taps{}", COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed))).await
+}
+
+async fn get_as(t: &TestApp, s: &Session, path: &str) -> Res {
+    t.call(Method::GET, path, &[("authorization", &s.bearer())], None).await
+}
+
+async fn post_as(t: &TestApp, s: &Session, path: &str, body: Value) -> Res {
+    t.call(Method::POST, path, &[("authorization", &s.bearer())], Some(body)).await
+}
+
+async fn ok(t: &TestApp, s: &Session, path: &str, body: Value) -> Value {
+    let r = post_as(t, s, path, body.clone()).await;
+    assert!(r.status.is_success(), "{path} {body}: {} {}", r.status, r.text);
+    r.json
+}
+
+async fn exec(t: &TestApp, s: &Session, p: &str, sql: &str) {
+    t.exec(&sql.replace("{u}", &s.user_id).replace("{p}", p)).await;
+}
+
+/// The gold fixture (HDFC spending, Kotak reserve ₹52,334, three goals, a set-aside), no withdrawal.
+async fn seed(t: &TestApp, s: &Session) -> String {
+    let p = format!("t{}", COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+    exec(t, s, &p, "INSERT INTO accounts (account_id, user_id, name, kind, balance_paise, base_paise, role, locked, balance_as_of, balance_source, last_4_digits) VALUES
+        ('{p}hdfc', '{u}', 'HDFC', 'bank', 3500000, 3500000, 'spending', 0, '2026-12-10T00:00:00Z', 'typed', '1111'),
+        ('{p}kotak', '{u}', 'Kotak', 'bank', 5233400, 5233400, 'reserve', 0, '2026-12-10T00:00:00Z', 'typed', '2222')").await;
+    exec(t, s, &p, "INSERT INTO income_sources (income_id, user_id, label, amount_paise, day_of_month, account_id, created_at)
+        VALUES ('{p}pay', '{u}', 'Salary', 9500000, 30, '{p}hdfc', '2026-01-01T00:00:00Z')").await;
+    exec(t, s, &p, "INSERT INTO commitments (commitment_id, user_id, label, amount_paise, day_of_month, account_id, category, bucket, frequency, due_month, start_month, created_at) VALUES
+        ('{p}rent', '{u}', 'Rent', 2200000, 3, '{p}hdfc', 'rent', 'needs', 'monthly', NULL, NULL, '2026-01-01T00:00:00Z'),
+        ('{p}sip', '{u}', 'SIP', 3000000, 7, '{p}hdfc', 'sip', 'savings', 'monthly', NULL, NULL, '2026-01-01T00:00:00Z'),
+        ('{p}ins', '{u}', 'Insurance', 1149600, 12, '{p}kotak', 'insurance', 'needs', 'yearly', 1, '2027-01', '2026-01-01T00:00:00Z')").await;
+    exec(t, s, &p, "INSERT INTO user_settings (user_id, spending_paise, allocation_day) VALUES ('{u}', 1900000, 2)").await;
+    exec(t, s, &p, "INSERT INTO goals (goal_id, user_id, name, kind, target_paise, priority, created_at, bucket, target_date, repeat_months) VALUES
+        ('{p}em', '{u}', 'Emergency', 'emergency', 3000000, 1, '2026-01-01T00:00:00Z', 'needs', NULL, NULL),
+        ('{p}bk', '{u}', 'Backup', 'emergency', 10000000, 2, '2026-01-01T00:00:00Z', 'needs', '2027-12-01', NULL),
+        ('{p}perf', '{u}', 'Want B', 'custom', 400000, 4, '2026-01-01T00:00:00Z', 'wants', '2027-02-01', 4)").await;
+    exec(t, s, &p, "INSERT INTO goal_contributions (goal_id, amount_paise, on_day, created_at) VALUES
+        ('{p}em', 2000000, '2026-08-01', '2026-08-01T00:00:00Z'), ('{p}bk', 634500, '2026-08-01', '2026-08-01T00:00:00Z'), ('{p}perf', 300000, '2026-08-01', '2026-08-01T00:00:00Z')").await;
+    exec(t, s, &p, "INSERT INTO bill_set_asides (set_aside_id, user_id, commitment_id, due_on, amount_paise, created_at)
+        VALUES ('{p}sa', '{u}', '{p}ins', '2027-01-12', 95800, '2026-11-01T00:00:00Z')").await;
+    p
+}
+
+async fn summary(t: &TestApp, s: &Session) -> Value {
+    let r = get_as(t, s, "/api/dashboard/summary").await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    r.json
+}
+
+/// Every earmark of every account, as (account name, kind).
+fn kinds(plan: &Value) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for a in plan["accounts"].as_array().unwrap() {
+        for m in a["earmarks"].as_array().unwrap() {
+            out.push((a["name"].as_str().unwrap().to_string(), m["kind"].as_str().unwrap().to_string()));
+        }
+    }
+    out
+}
+
+fn tapped_cause(plan: &Value) -> bool {
+    plan["accounts"].as_array().unwrap().iter().any(|a| a["gap"]["causes"].as_array().is_some_and(|c| c.iter().any(|c| c["tapped"] == true)))
+}
+
+/// The period's move tapped as `amount`, then a transfer of `seen` rupees in both banks two hours
+/// later. Returns the tap's id.
+async fn tap_and_see(t: &TestApp, s: &Session, p: &str, amount: i64, seen: i64, refs: (u64, u64)) -> String {
+    let key = summary(t, s).await["period"]["start"].as_str().unwrap().to_string();
+    let r = ok(t, s, "/api/moves/record", json!({"kind":"allocation","key":key,"amount_paise":amount,"mode":"moved","from_account_id":format!("{p}hdfc"),"to_account_id":format!("{p}kotak")})).await;
+    let later = app_at(Some(t.db.clone()), LATER).await;
+    ok(&later, s, "/api/ingest/parse", json!({"text": format!("Rs.{seen} debited from A/c X1111 on 10Dec26 trf to SELF Refno {}.", refs.0)})).await;
+    ok(&later, s, "/api/ingest/parse", json!({"text": format!("Dear User, your A/c X2222-credited by Rs.{seen} on 10Dec26 transfer from ANJAL Ref No {} -BANK", refs.1)})).await;
+    r["move_id"].as_str().unwrap().to_string()
+}
+
+fn unseen(list: &Value, id: &str) -> Option<i64> {
+    list.as_array().unwrap().iter().find(|m| m["move_id"] == id).and_then(|m| m["unseen_paise"].as_i64())
+}
+
+async fn goal_money(t: &TestApp, s: &Session) -> i64 {
+    t.scalar(&format!("SELECT COALESCE(SUM(c.amount_paise), 0) FROM goal_contributions c JOIN goals g ON g.goal_id = c.goal_id WHERE g.user_id = '{}'", s.user_id)).await
+}
+
+/// S2-R50 (b), the reviewer's probe: a ₹20,000 tap, ₹12,000 seen on day 0, the ₹8,000 rest seen on
+/// day 1 and (separately) on day 5, after the ±3 days. Either way the rest is the tap's: nothing
+/// unseen, no "Tapped, not seen yet", savings moved ₹20,000 (no second ₹8,000 allocation), and the
+/// goal money the tap brought stands.
+#[tokio::test]
+async fn a_taps_rest_after_three_days_links_to_the_tap() {
+    for (n, (day, at)) in [("11Dec26", datetime!(2026-12-11 06:30:00 UTC)), ("15Dec26", datetime!(2026-12-15 06:30:00 UTC))].into_iter().enumerate() {
+        let t = app_at(None, NOW).await;
+        let s = person(&t).await;
+        let p = seed(&t, &s).await;
+        let base = 430_599_990_100 + n as u64 * 10;
+        let id = tap_and_see(&t, &s, &p, TAP, 12000, (base, base + 1)).await;
+        let later = app_at(Some(t.db.clone()), LATER).await;
+        let partly = summary(&later, &s).await;
+        assert!(kinds(&partly).iter().any(|k| k.1 == "tapped_not_seen"), "{day}: the rest is earmarked while unseen");
+        let goals_then = goal_money(&t, &s).await;
+        let rest = app_at(Some(t.db.clone()), at).await;
+        ok(&rest, &s, "/api/ingest/parse", json!({"text": format!("Rs.8000 debited from A/c X1111 on {day} trf to SELF Refno {}.", base + 2)})).await;
+        ok(&rest, &s, "/api/ingest/parse", json!({"text": format!("Dear User, your A/c X2222-credited by Rs.8000 on {day} transfer from ANJAL Ref No {} -BANK", base + 3)})).await;
+        let done = summary(&rest, &s).await;
+        assert_eq!(unseen(&get_as(&rest, &s, "/api/moves/list").await.json, &id), Some(0), "{day}");
+        assert!(!kinds(&done).iter().any(|k| k.1 == "tapped_not_seen"), "{day}: {:?}", kinds(&done));
+        assert!(!tapped_cause(&done), "{day}");
+        let money: Vec<(i64, String)> = sqlx::query_as("SELECT amount_paise, source FROM moves WHERE user_id = ? AND amount_paise > 0 ORDER BY rowid").bind(&s.user_id).fetch_all(&t.db).await.unwrap();
+        assert_eq!(money, [(TAP, "tap".to_string())], "{day}: savings moved once, by the tap");
+        assert_eq!(goal_money(&t, &s).await, goals_then, "{day}: goal sync unchanged");
+        let bal = |id: &str| format!("SELECT balance_paise FROM accounts WHERE account_id = '{p}{id}'");
+        assert_eq!(t.scalar(&bal("kotak")).await, 5_233_400 + TAP, "{day}");
+        assert_eq!(t.scalar(&bal("hdfc")).await, 3_500_000 - TAP, "{day}");
+    }
+}
+
+/// S2-R50 (b): "I moved less". A ₹20,000 tap of which the bank showed ₹12,000: the tap becomes
+/// ₹12,000, the "Tapped, not seen yet" earmark goes, and Safe to Spend is what a ₹12,000 tap seen
+/// in full gives.
+#[tokio::test]
+async fn moved_less_shrinks_the_tap() {
+    let t = app_at(None, NOW).await;
+    let s = person(&t).await;
+    let p = seed(&t, &s).await;
+    let id = tap_and_see(&t, &s, &p, TAP, 12000, (430_599_990_201, 430_599_990_202)).await;
+    let later = app_at(Some(t.db.clone()), LATER).await;
+    let auth = s.bearer();
+    let headers = [("authorization", auth.as_str()), ("idempotency-key", "less-1")];
+    let r = later.call(Method::POST, "/api/moves/less", &headers, Some(json!({"move_id": id}))).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    let amount = t.scalar(&format!("SELECT amount_paise FROM moves WHERE move_id = '{id}'")).await;
+    assert_eq!(amount, 1_200_000);
+    let after = summary(&later, &s).await;
+    assert_eq!(r.json["safe_to_spend"], after["safe_to_spend"], "the route returns the plan the next GET shows");
+    assert!(!kinds(&after).iter().any(|k| k.1 == "tapped_not_seen"), "{:?}", kinds(&after));
+    assert!(!tapped_cause(&after));
+    assert_eq!(unseen(&get_as(&later, &s, "/api/moves/list").await.json, &id), Some(0));
+    // Sent again under the same key: done once.
+    let again = later.call(Method::POST, "/api/moves/less", &headers, Some(json!({"move_id": id}))).await;
+    assert_eq!(again.status, StatusCode::OK, "{}", again.text);
+
+    // The same person had tapped ₹12,000 and the bank showed all of it.
+    let t2 = app_at(None, NOW).await;
+    let s2 = person(&t2).await;
+    let p2 = seed(&t2, &s2).await;
+    tap_and_see(&t2, &s2, &p2, 1_200_000, 12000, (430_599_990_203, 430_599_990_204)).await;
+    let as_if = summary(&app_at(Some(t2.db.clone()), LATER).await, &s2).await;
+    assert_eq!(after["safe_to_spend"]["paise"], as_if["safe_to_spend"]["paise"]);
+    let goals = |plan: &Value| plan["budget"]["goals"].as_array().unwrap().iter().map(|g| (g["name"].clone(), g["saved_paise"].clone(), g["this_month_paise"].clone())).collect::<Vec<_>>();
+    assert_eq!(goals(&after), goals(&as_if));
+}
+
+/// "I moved less" only shrinks a tap the bank has shown part of; anyone else's move is not found.
+#[tokio::test]
+async fn moved_less_needs_a_partly_seen_tap_of_yours() {
+    let t = app_at(None, NOW).await;
+    let s = person(&t).await;
+    let p = seed(&t, &s).await;
+    let key = summary(&t, &s).await["period"]["start"].as_str().unwrap().to_string();
+    let r = ok(&t, &s, "/api/moves/record", json!({"kind":"allocation","key":key,"amount_paise":TAP,"mode":"moved","from_account_id":format!("{p}hdfc"),"to_account_id":format!("{p}kotak")})).await;
+    let id = r["move_id"].as_str().unwrap().to_string();
+    let r = post_as(&t, &s, "/api/moves/less", json!({"move_id": id})).await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "nothing seen yet: undo it instead. {}", r.text);
+    let other = person(&t).await;
+    assert_eq!(post_as(&t, &other, "/api/moves/less", json!({"move_id": id})).await.status, StatusCode::NOT_FOUND);
+    assert_eq!(post_as(&t, &s, "/api/moves/less", json!({"move_id": "nope"})).await.status, StatusCode::NOT_FOUND);
+    assert_eq!(t.scalar(&format!("SELECT amount_paise FROM moves WHERE move_id = '{id}'")).await, TAP);
+}

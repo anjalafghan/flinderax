@@ -77,6 +77,9 @@ pub struct MoveRow {
     /// What of an "I moved" tap the bank has not shown yet ("tapped, not seen yet", S2-R20): the
     /// whole tap until a bank row shows it; 0 for anything else.
     pub unseen_paise: i64,
+    /// What of an "I moved" tap the bank has shown (0 for anything else): what "I moved less"
+    /// shrinks it to (S2-R50).
+    pub seen_paise: i64,
 }
 
 /// A move as it is recorded.
@@ -177,7 +180,11 @@ pub async fn list_moves(conn: &mut SqliteConnection, user_id: &str) -> sqlx::Res
                 CASE WHEN m.source = 'tap' AND m.mode = 'moved' THEN MAX(0, m.amount_paise - MAX(
                     COALESCE((SELECT SUM(x.amount_paise) FROM transactions x WHERE x.txn_id IN (SELECT c.from_txn_id FROM moves c WHERE c.move_id = m.move_id OR c.tap_id = m.move_id)), 0),
                     COALESCE((SELECT SUM(x.amount_paise) FROM transactions x WHERE x.txn_id IN (SELECT c.to_txn_id FROM moves c WHERE c.move_id = m.move_id OR c.tap_id = m.move_id)), 0)))
-                ELSE 0 END AS unseen_paise
+                ELSE 0 END AS unseen_paise,
+                CASE WHEN m.source = 'tap' AND m.mode = 'moved' THEN MIN(m.amount_paise, MAX(
+                    COALESCE((SELECT SUM(x.amount_paise) FROM transactions x WHERE x.txn_id IN (SELECT c.from_txn_id FROM moves c WHERE c.move_id = m.move_id OR c.tap_id = m.move_id)), 0),
+                    COALESCE((SELECT SUM(x.amount_paise) FROM transactions x WHERE x.txn_id IN (SELECT c.to_txn_id FROM moves c WHERE c.move_id = m.move_id OR c.tap_id = m.move_id)), 0)))
+                ELSE 0 END AS seen_paise
            FROM moves m WHERE m.user_id = ? AND m.tap_id IS NULL ORDER BY m.created_at DESC, m.rowid DESC LIMIT 50",
     )
     .bind(user_id)
@@ -196,4 +203,19 @@ pub async fn account_is_theirs(conn: &mut SqliteConnection, user_id: &str, accou
 pub async fn card_is_theirs(conn: &mut SqliteConnection, user_id: &str, card_id: &str) -> sqlx::Result<bool> {
     let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM cards WHERE card_id = ? AND user_id = ?").bind(card_id).bind(user_id).fetch_one(conn).await?;
     Ok(n > 0)
+}
+
+/// An "I moved" tap of `user_id`'s that moved money: its amount.
+pub async fn open_tap(conn: &mut SqliteConnection, user_id: &str, move_id: &str) -> sqlx::Result<Option<i64>> {
+    sqlx::query_scalar("SELECT amount_paise FROM moves WHERE move_id = ? AND user_id = ? AND source = 'tap' AND mode = 'moved' AND tap_id IS NULL")
+        .bind(move_id)
+        .bind(user_id)
+        .fetch_optional(conn)
+        .await
+}
+
+/// A tap shrunk to `amount` ("I moved less", S2-R50).
+pub async fn set_amount(conn: &mut SqliteConnection, move_id: &str, amount: i64) -> sqlx::Result<()> {
+    sqlx::query("UPDATE moves SET amount_paise = ? WHERE move_id = ?").bind(amount).bind(move_id).execute(conn).await?;
+    Ok(())
 }

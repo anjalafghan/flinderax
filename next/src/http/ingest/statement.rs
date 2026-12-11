@@ -352,7 +352,7 @@ async fn apply_closing_balance(
     // the balance against the rest of today's texts.
     let as_of = to_rfc3339(end_of_local_day(r.date, utc_offset_minutes).min(received.at));
     let expected = statement_expectation(conn, account_id, &as_of, added_rows, utc_offset_minutes).await?;
-    if let Some((account_name, balance_paise)) = ledger::set_balance(&mut *conn, account_id, bal, &as_of, BalanceSource::Statement).await? {
+    if let Some((account_name, balance_paise)) = ledger::set_balance(&mut *conn, account_id, bal, &as_of, BalanceSource::Statement, received.at).await? {
         // S2-R24: the closing figure is checked against what joy expected; agreeing clears an
         // open check, a difference is recorded. S2-R26: agreeing with either reading of a
         // same-day row agrees; a difference is recorded with the row counted. Never superseded

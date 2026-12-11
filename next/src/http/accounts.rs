@@ -109,7 +109,7 @@ pub async fn update_balance(State(state): State<AppState>, Extension((user_id, _
     let now = state.now();
     let at = to_rfc3339(now);
     let expected = typed_expectation(&mut tx, &body.account_id, &at, prev_as_of.as_deref(), prev_source.as_deref(), prev_base).await?;
-    let Some((account_name, balance_paise)) = ledger::set_balance(&mut tx, &body.account_id, paise, &at, BalanceSource::Typed).await? else {
+    let Some((account_name, balance_paise)) = ledger::set_balance(&mut tx, &body.account_id, paise, &at, BalanceSource::Typed, now).await? else {
         return Err(AppError(axum::http::StatusCode::CONFLICT, "The bank has given a newer balance than now.".into()));
     };
     if let Some(expected_paise) = expected {
@@ -269,7 +269,7 @@ pub async fn create(State(state): State<AppState>, Extension((user_id, _)): User
         .await?;
     if let Some(paise) = balance {
         let now = state.now();
-        ledger::set_balance(&mut tx, &account_id, paise, &to_rfc3339(now), BalanceSource::Typed).await?;
+        ledger::set_balance(&mut tx, &account_id, paise, &to_rfc3339(now), BalanceSource::Typed, now).await?;
         let day = local_date(now, state.utc_offset_minutes).to_string();
         ledger::record_snapshot(&mut *tx, &user_id, &account_id, &day, paise, "typed").await?;
     }

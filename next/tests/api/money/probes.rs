@@ -128,7 +128,8 @@ fn sums_hold(plan: &Value) {
 }
 
 /// Probe B (S2-R45): the gold withdrawal answered "invested", then Kotak typed ₹5,000 lower. The
-/// draws stay as they were; the ₹5,000 is a gap asked as money that went before.
+/// draws stay as they were; the ₹5,000 is a gap (since S2-R50 not asked as money from before: it
+/// appeared today).
 #[tokio::test]
 async fn a_later_lower_figure_never_changes_an_answered_withdrawal() {
     let t = app_at(None, NOW).await;
@@ -147,9 +148,11 @@ async fn a_later_lower_figure_never_changes_an_answered_withdrawal() {
     assert_eq!(draws_of(&b, &format!("{p}gold")), draws_of(&a, &format!("{p}gold")));
     let k = account(&b, &kotak);
     assert_eq!(k["free"]["paise"].as_i64().unwrap(), before["free"]["paise"].as_i64().unwrap() - 500_000, "{k}");
-    // The loss shows: an undated "money that went before" question for it.
-    let q = b["questions"].as_array().unwrap().iter().find(|q| q["txn_id"] == format!("before:{kotak}")).unwrap_or_else(|| panic!("{}", b["questions"]));
-    assert_eq!(q["amount_paise"].as_i64().unwrap() - q["answered_paise"].as_i64().unwrap(), 500_000, "{q}");
+    // The loss shows. It appeared today, after the question window began, so it is not asked as
+    // money that went before the window (S2-R50): the gap says Kotak holds less than it promises.
+    assert!(b["questions"].as_array().unwrap().iter().all(|q| q["txn_id"] != format!("before:{kotak}")), "{}", b["questions"]);
+    assert_eq!(k["gap"]["paise"].as_i64(), Some(500_000), "{k}");
+    assert_eq!(k["gap"]["text"], "Kotak holds ₹5,000 less than its goals are promised");
 }
 
 /// Probe C (S2-R45): after the answer, ₹1,000 recorded toward Want B (kept in Kotak). It comes out

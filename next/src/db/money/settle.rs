@@ -62,6 +62,8 @@ pub async fn settled(conn: &mut SqliteConnection, user_id: &str, today: Date, no
         let p = plan(&input);
         let Some(synced) = sync_goals(conn, user_id, &input, &p, now, mode).await? else { return Ok(None) };
         let Some(lowered) = lower_undated(conn, user_id, &input, mode).await? else { return Ok(None) };
+        #[cfg(test)]
+        let lowered = lowered | never_settles::pass(conn, user_id, now).await?;
         if !(posted || synced || lowered) {
             return Ok(Some(Settled { wrote, input, plan: p }));
         }
@@ -307,4 +309,71 @@ pub async fn posting_stands_for(conn: &mut SqliteConnection, user_id: &str, acco
     .fetch_one(&mut *conn)
     .await?;
     Ok(taken < posted)
+}
+
+/// A test hook: while `ON`, every settling pass writes (a ₹0.01 contribution to the user's first
+/// goal), so a settle never converges (S2-R46's cap).
+#[cfg(test)]
+pub(crate) mod never_settles {
+    use std::cell::Cell;
+
+    use sqlx::SqliteConnection;
+    use time::OffsetDateTime;
+
+    thread_local! {
+        pub static ON: Cell<bool> = const { Cell::new(false) };
+    }
+
+    pub async fn pass(conn: &mut SqliteConnection, user_id: &str, now: OffsetDateTime) -> sqlx::Result<bool> {
+        if !ON.with(Cell::get) {
+            return Ok(false);
+        }
+        sqlx::query(
+            "INSERT INTO goal_contributions (goal_id, amount_paise, on_day, created_at, note)
+             SELECT goal_id, 1, ?2, ?3, 'never settles' FROM goals WHERE user_id = ?1 ORDER BY rowid LIMIT 1",
+        )
+        .bind(user_id)
+        .bind(now.date().to_string())
+        .bind(crate::time::to_rfc3339(now))
+        .execute(conn)
+        .await?;
+        Ok(true)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use time::macros::{date, datetime};
+
+    use super::*;
+
+    /// S2-R46 / S2-R50: a settle that never converges (the test hook writes on every pass) stops
+    /// after [`PASSES`] passes, its writes are committed, and the plan it returns is the one the
+    /// database now gives.
+    #[tokio::test]
+    async fn settle_cap_commits_the_last_pass() {
+        let db = crate::test_support::db().await;
+        for sql in [
+            "INSERT INTO users (user_id, user_name, user_password, user_role) VALUES ('u', 'u', 'x', 'user')",
+            "INSERT INTO accounts (account_id, user_id, name, kind, balance_paise, base_paise, role, balance_as_of, balance_source)
+             VALUES ('k', 'u', 'Kotak', 'bank', 1000000, 1000000, 'reserve', '2026-12-01T00:00:00Z', 'typed')",
+            "INSERT INTO goals (goal_id, user_id, name, kind, target_paise, priority, created_at, bucket) VALUES ('em', 'u', 'Emergency', 'emergency', 10000000, 1, '2026-01-01T00:00:00Z', 'needs')",
+        ] {
+            sqlx::query(sqlx::AssertSqlSafe(sql)).execute(&db).await.unwrap();
+        }
+        let (today, now) = (date!(2026 - 12 - 10), datetime!(2026-12-10 04:30:00 UTC));
+        never_settles::ON.with(|on| on.set(true));
+        let mut tx = db.begin_with("BEGIN IMMEDIATE").await.unwrap();
+        let s = settled(&mut tx, "u", today, now, 330, Mode::Write).await.map_err(|e| e.1).unwrap().unwrap();
+        tx.commit().await.unwrap();
+        never_settles::ON.with(|on| on.set(false));
+        assert!(s.wrote);
+        let passes: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM goal_contributions WHERE goal_id = 'em' AND note = 'never settles'").fetch_one(&db).await.unwrap();
+        assert_eq!(passes, PASSES as i64, "stopped after the cap, every pass committed");
+        let mut conn = db.acquire().await.unwrap();
+        let fresh = plan(&load_input(&mut conn, "u", today, 330).await.map_err(|e| e.1).unwrap());
+        assert_eq!(serde_json::to_value(&s.plan).unwrap(), serde_json::to_value(&fresh).unwrap(), "the returned plan is the database's");
+        let em = fresh.budget.goals.iter().find(|g| g.id == "em").unwrap();
+        assert_eq!(em.saved_paise, PASSES as i64, "the last pass's write is in it");
+    }
 }

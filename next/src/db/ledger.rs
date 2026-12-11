@@ -58,9 +58,24 @@ async fn name_and_balance(db: &mut SqliteConnection, account_id: &str) -> sqlx::
 
 /// A real figure for `account_id`: `paise` at `as_of` (RFC 3339 UTC, `…Z`), unless the stored real
 /// figure is newer. One from the same instant is replaced (the later arrival wins, as the old app's
-/// same-day rule did). The moves dated after it still count. Returns the account's name and new
-/// balance when it was taken.
-pub async fn set_balance(db: &mut SqliteConnection, account_id: &str, paise: i64, as_of: &str, source: BalanceSource) -> sqlx::Result<Option<(String, i64)>> {
+/// same-day rule did). The moves dated after it still count. The figure joins the account's figure
+/// history (`balance_figures`, S2-R45) with `now` (the app clock) as its `created_at`. Returns the
+/// account's name and new balance when it was taken.
+pub async fn set_balance(db: &mut SqliteConnection, account_id: &str, paise: i64, as_of: &str, source: BalanceSource, now: OffsetDateTime) -> sqlx::Result<Option<(String, i64)>> {
+    let created_at = crate::time::to_rfc3339(now);
+    // The figure about to be superseded stays in the history even when it was not written here (an
+    // account given its figure some other way): kept now, as of the instant it speaks for.
+    sqlx::query(
+        "INSERT INTO balance_figures (account_id, at, paise, source, created_at)
+         SELECT a.account_id, a.balance_as_of, a.base_paise, a.balance_source, ?2 FROM accounts a
+          WHERE a.account_id = ?1 AND a.balance_as_of IS NOT NULL AND a.balance_as_of <= ?3
+            AND NOT EXISTS (SELECT 1 FROM balance_figures f WHERE f.account_id = a.account_id AND f.at = a.balance_as_of AND f.paise = a.base_paise)",
+    )
+    .bind(account_id)
+    .bind(&created_at)
+    .bind(as_of)
+    .execute(&mut *db)
+    .await?;
     let done = sqlx::query(
         "UPDATE accounts SET base_paise = ?, balance_as_of = ?, balance_source = ?
           WHERE account_id = ? AND (balance_as_of IS NULL OR balance_as_of <= ?)",
@@ -75,6 +90,14 @@ pub async fn set_balance(db: &mut SqliteConnection, account_id: &str, paise: i64
     if done.rows_affected() == 0 {
         return Ok(None);
     }
+    sqlx::query("INSERT INTO balance_figures (account_id, at, paise, source, created_at) VALUES (?, ?, ?, ?, ?)")
+        .bind(account_id)
+        .bind(as_of)
+        .bind(paise)
+        .bind(source.as_str())
+        .bind(&created_at)
+        .execute(&mut *db)
+        .await?;
     recompute(&mut *db, account_id).await?;
     Ok(Some(name_and_balance(db, account_id).await?))
 }
@@ -396,10 +419,10 @@ mod tests {
     async fn a_real_figure_gives_way_only_to_one_at_least_as_new() {
         let db = db_with_account(Some("2026-11-05T10:00:00Z")).await;
         let c = &mut conn(&db).await;
-        assert_eq!(set_balance(c, "a", 1, "2026-11-05T09:59:59Z", BalanceSource::BankText).await.unwrap(), None, "an older figure is refused");
+        assert_eq!(set_balance(c, "a", 1, "2026-11-05T09:59:59Z", BalanceSource::BankText, datetime!(2026-12-10 00:00:00 UTC)).await.unwrap(), None, "an older figure is refused");
         assert_eq!(state(c).await, (100, Some("2026-11-05T10:00:00Z".into()), Some("typed".into()), 0));
-        assert_eq!(set_balance(c, "a", 2, "2026-11-05T10:00:00Z", BalanceSource::BankText).await.unwrap(), Some(("HDFC".into(), 2)), "the later arrival of the same instant wins");
-        set_balance(c, "a", 3, "2026-11-08T18:29:59Z", BalanceSource::Statement).await.unwrap().unwrap();
+        assert_eq!(set_balance(c, "a", 2, "2026-11-05T10:00:00Z", BalanceSource::BankText, datetime!(2026-12-10 00:00:00 UTC)).await.unwrap(), Some(("HDFC".into(), 2)), "the later arrival of the same instant wins");
+        set_balance(c, "a", 3, "2026-11-08T18:29:59Z", BalanceSource::Statement, datetime!(2026-12-10 00:00:00 UTC)).await.unwrap().unwrap();
         assert_eq!(state(c).await, (3, Some("2026-11-08T18:29:59Z".into()), Some("statement".into()), 0));
     }
 
@@ -421,13 +444,13 @@ mod tests {
         add_move(c, "a", -20, "2026-11-06T11:00:00Z", None, now()).await.unwrap().unwrap();
         assert_eq!(state(c).await, (70, None, None, 2), "the estimate never dates the balance");
         // A figure printed between the two: the later move still counts on top of it.
-        assert_eq!(set_balance(c, "a", 500, "2026-11-06T09:00:00Z", BalanceSource::BankText).await.unwrap(), Some(("HDFC".into(), 480)));
+        assert_eq!(set_balance(c, "a", 500, "2026-11-06T09:00:00Z", BalanceSource::BankText, datetime!(2026-12-10 00:00:00 UTC)).await.unwrap(), Some(("HDFC".into(), 480)));
         assert_eq!(state(c).await, (480, Some("2026-11-06T09:00:00Z".into()), Some("bank_text".into()), 1));
         // A newer one supersedes it, and the earlier moves are not added again.
-        set_balance(c, "a", 900, "2026-11-07T09:00:00Z", BalanceSource::BankText).await.unwrap().unwrap();
+        set_balance(c, "a", 900, "2026-11-07T09:00:00Z", BalanceSource::BankText, datetime!(2026-12-10 00:00:00 UTC)).await.unwrap().unwrap();
         assert_eq!(state(c).await, (900, Some("2026-11-07T09:00:00Z".into()), Some("bank_text".into()), 0));
         // A late older one is refused.
-        assert_eq!(set_balance(c, "a", 1, "2026-11-06T23:00:00Z", BalanceSource::BankText).await.unwrap(), None);
+        assert_eq!(set_balance(c, "a", 1, "2026-11-06T23:00:00Z", BalanceSource::BankText, datetime!(2026-12-10 00:00:00 UTC)).await.unwrap(), None);
         assert_eq!(state(c).await.0, 900);
     }
 

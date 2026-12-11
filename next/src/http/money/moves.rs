@@ -7,6 +7,10 @@
 //!   first: that row is linked to the tap and already moved its balance (R17).
 //! * `POST /api/moves/undo {move_id}`: deletes the move and the balance moves it made. A side a
 //!   bank row has since shown keeps its money: the tap's move is handed to that row.
+//! * `POST /api/moves/less {move_id}` ("I moved less", S2-R50): a tap the bank has shown part of
+//!   was only that much; the tap shrinks to what the bank showed, so its unseen rest is no longer
+//!   earmarked. Refused (422) while the bank has shown none of it (undo it instead) or all of it.
+//!   Answers with the plan after it.
 //! * `GET /api/moves/list`, `GET /api/moves/transfers?days=60`, `POST /api/moves/purpose {txn_id,
 //!   purpose: savings | card | none}`.
 //!
@@ -22,6 +26,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::SqliteConnection;
 use time::Duration;
 
+use super::{begin_write, finish_write};
 use crate::{
     db::{
         ledger,
@@ -34,9 +39,9 @@ use crate::{
     },
     http::{
         auth::User,
-        error::{bad_request, not_found, AppError},
+        error::{bad_request, not_found, unprocessable, AppError},
     },
-    rules::money::transfers::Purpose,
+    rules::money::{transfers::Purpose, Plan},
     state::AppState,
     time::to_rfc3339,
 };
@@ -200,6 +205,23 @@ pub async fn undo(State(state): State<AppState>, Extension((user_id, _)): User, 
         }
     });
     Ok(Json(Done { status: true }))
+}
+
+/// `POST /api/moves/less`.
+pub async fn less(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<UndoMove>) -> Result<Json<Plan>, AppError> {
+    let (mut tx, _) = begin_write(&state, &user_id).await?;
+    let amount = moves::open_tap(&mut tx, &user_id, &p.move_id).await?.ok_or_else(|| not_found("Move not found"))?;
+    let (from, to) = transfers::seen_of(&mut tx, &p.move_id).await?;
+    let seen = from.max(to);
+    if seen <= 0 {
+        return Err(unprocessable("The bank hasn't shown any of this move yet: undo it instead"));
+    }
+    if seen >= amount {
+        return Err(unprocessable("The bank has shown all of this move"));
+    }
+    moves::set_amount(&mut tx, &p.move_id, seen).await?;
+    transfers::give_way(&mut tx, state.utc_offset_minutes, std::slice::from_ref(&p.move_id), &[]).await?;
+    Ok(Json(finish_write(&state, &user_id, tx).await?))
 }
 
 /// `GET /api/moves/list`: the latest 50 moves.

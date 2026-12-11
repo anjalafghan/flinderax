@@ -7,7 +7,7 @@ import { EarmarkBar } from "@/money/EarmarkBar";
 import { Goals } from "@/money/Goals";
 import { Headline } from "@/money/Headline";
 import { Questions } from "@/money/Questions";
-import { unseenByAccount, useMoves, usePlan } from "@/money/api";
+import { partlySeen, unseenByAccount, useMoves, usePlan } from "@/money/api";
 
 /** The Money place: safe to spend, the questions, each account's earmarks, goals, then bills. */
 export default function MoneyPage() {
@@ -29,7 +29,12 @@ export default function MoneyPage() {
           <section aria-labelledby="accounts-h" className="flex flex-col gap-3">
             <SectionHead id="accounts-h" title="Accounts" note="what each rupee is for" />
             {plan.data.accounts.map((a) => (
-              <EarmarkBar key={a.account_id} account={a} unseenPaise={unseenByAccount(moves.data)[a.account_id] ?? 0} />
+              <EarmarkBar
+                key={a.account_id}
+                account={a}
+                unseenPaise={unseenByAccount(moves.data)[a.account_id] ?? 0}
+                partlySeen={partlySeen(moves.data, a.account_id)}
+              />
             ))}
           </section>
           <Goals goals={plan.data.budget.goals} today={plan.data.today} />

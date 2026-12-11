@@ -12,7 +12,10 @@
 use sqlx::SqliteConnection;
 use time::OffsetDateTime;
 
-use crate::{http::error::AppError, rules::money::transfers::MATCH_DAYS};
+use crate::{
+    http::error::AppError,
+    rules::money::{questions::QUESTION_DAYS, transfers::MATCH_DAYS},
+};
 
 use super::transfer_tags::Tapped;
 use super::transfers::{cover_row, give_way, insert_bank_moves, load_row, mark_transfer, seen_of, take, taken_rows, BankLink, Ctx, Row};
@@ -24,25 +27,30 @@ pub async fn unseen_of(conn: &mut SqliteConnection, tap: &str, amount: i64) -> R
 }
 
 /// The transfer `debit` → `credit` (the same amount), when an "I moved" tap the same way within
-/// `MATCH_DAYS` still has room for it: linked to the closest such tap as part of it. Whether one
-/// took it.
+/// `MATCH_DAYS` still has room for it, or (S2-R50) when it is exactly the unseen rest of a tap the
+/// bank has shown part of, within the question window (`QUESTION_DAYS`): linked to the closest such
+/// tap as part of it. Whether one took it.
 pub async fn part_of_a_tap(conn: &mut SqliteConnection, ctx: &Ctx, user_id: &str, credit: &Row, debit: &Row, now: OffsetDateTime) -> Result<bool, AppError> {
-    let taps: Vec<(String, i64)> = sqlx::query_as(
-        "SELECT move_id, amount_paise FROM moves
+    let taps: Vec<(String, i64, i64)> = sqlx::query_as(
+        "SELECT move_id, amount_paise, CAST(abs(julianday(date(created_at, ?6)) - julianday(?4)) AS INTEGER) FROM moves
           WHERE user_id = ?1 AND source = 'tap' AND mode = 'moved' AND from_account_id = ?2 AND to_account_id = ?3
-            AND abs(julianday(date(created_at, ?6)) - julianday(?4)) <= ?5
+            AND abs(julianday(date(created_at, ?6)) - julianday(?4)) < ?5
           ORDER BY abs(julianday(date(created_at, ?6)) - julianday(?4)), created_at, rowid",
     )
     .bind(user_id)
     .bind(&debit.account_id)
     .bind(&credit.account_id)
     .bind(credit.on.to_string())
-    .bind(MATCH_DAYS)
+    .bind(QUESTION_DAYS)
     .bind(ctx.local())
     .fetch_all(&mut *conn)
     .await?;
-    for (tap, amount) in taps {
-        if unseen_of(conn, &tap, amount).await? < credit.amount {
+    for (tap, amount, days) in taps {
+        let unseen = unseen_of(conn, &tap, amount).await?;
+        // Within the ±3 days any part fits; later, only the whole rest of a tap the bank has
+        // already shown part of (S2-R50).
+        let fits = if days <= MATCH_DAYS { unseen >= credit.amount } else { unseen == credit.amount && unseen < amount };
+        if !fits {
             continue;
         }
         cover_row(conn, &tap, Some(&credit.txn_id), Some(&debit.txn_id), now).await?;

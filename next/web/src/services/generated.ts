@@ -522,7 +522,12 @@ to_txn_id: string | null,
  * What of an "I moved" tap the bank has not shown yet ("tapped, not seen yet", S2-R20): the
  * whole tap until a bank row shows it; 0 for anything else.
  */
-unseen_paise: number, };
+unseen_paise: number, 
+/**
+ * What of an "I moved" tap the bank has shown (0 for anything else): what "I moved less"
+ * shrinks it to (S2-R50).
+ */
+seen_paise: number, };
 
 export type MoveId = { move_id: string, status: boolean, };
 
