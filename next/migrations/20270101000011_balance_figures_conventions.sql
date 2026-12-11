@@ -22,3 +22,9 @@ SELECT figure_id, account_id, at, paise, source, at FROM balance_figures ORDER B
 DROP TABLE balance_figures;
 ALTER TABLE balance_figures_new RENAME TO balance_figures;
 CREATE INDEX idx_balance_figures_account ON balance_figures (account_id, at);
+
+-- S3-R4 (fix round 3): a cover row (a ₹0 move tying a bank row to an "I moved" tap, `tap_id`)
+-- records the tap's own share of that row. A transfer bigger than what the tap still had to see is
+-- covered only in part; the rest is its own allocation (or, with no debit yet, an unclaimed
+-- credit, S3-R5). NULL: the whole row (rows written before this, and rows that fit in full).
+ALTER TABLE moves ADD COLUMN covered_paise INTEGER CHECK (covered_paise IS NULL OR covered_paise >= 0);

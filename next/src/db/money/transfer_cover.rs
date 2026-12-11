@@ -8,7 +8,7 @@ use time::{Date, OffsetDateTime};
 use crate::{
     db::ledger,
     http::error::AppError,
-    rules::money::transfers::{cover_taps as covering, could_be_own_money, MATCH_DAYS},
+    rules::money::transfers::{cover_taps as covering, could_be_own_money, portions, MATCH_DAYS},
     time::to_rfc3339,
 };
 
@@ -26,15 +26,15 @@ pub(super) async fn cover_taps(conn: &mut SqliteConnection, ctx: &mut Ctx, user_
     // S3-R1: a tap the bank has shown in full takes no further credit; one shown only in part
     // takes its rest as a part of it (`transfer_parts`), never here.
     // Taps of one day not yet seen in the bank (none shown in full by its parts, S3-R1), closest first.
-    let days: Vec<(String, i64)> = sqlx::query_as(
+    let days: Vec<(String, i64)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT date(created_at, ?5), SUM(amount_paise) FROM moves
           WHERE user_id = ?1 AND source = 'tap' AND mode = 'moved' AND to_account_id = ?2 AND to_txn_id IS NULL
-            AND MAX(COALESCE((SELECT SUM(x.amount_paise) FROM transactions x WHERE x.txn_id IN (SELECT c.to_txn_id FROM moves c WHERE c.tap_id = moves.move_id)), 0),
-                    COALESCE((SELECT SUM(x.amount_paise) FROM transactions x WHERE x.txn_id IN (SELECT c.from_txn_id FROM moves c WHERE c.tap_id = moves.move_id)), 0)) < amount_paise
+            AND {open}
             AND abs(julianday(date(created_at, ?5)) - julianday(?3)) <= ?4
           GROUP BY date(created_at, ?5)
           ORDER BY abs(julianday(date(created_at, ?5)) - julianday(?3))",
-    )
+        open = not_shown_in_full_sql("moves.move_id")
+    )))
     .bind(user_id)
     .bind(&credit.account_id)
     .bind(&on)
@@ -51,13 +51,13 @@ pub(super) async fn cover_taps(conn: &mut SqliteConnection, ctx: &mut Ctx, user_
         if covering(tapped, &dated).is_none() {
             continue;
         }
-        let taps: Vec<String> = sqlx::query_scalar(
+        let taps: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
             "SELECT move_id FROM moves
               WHERE user_id = ?1 AND source = 'tap' AND mode = 'moved' AND to_account_id = ?2 AND to_txn_id IS NULL AND date(created_at, ?4) = ?3
-                AND MAX(COALESCE((SELECT SUM(x.amount_paise) FROM transactions x WHERE x.txn_id IN (SELECT c.to_txn_id FROM moves c WHERE c.tap_id = moves.move_id)), 0),
-                        COALESCE((SELECT SUM(x.amount_paise) FROM transactions x WHERE x.txn_id IN (SELECT c.from_txn_id FROM moves c WHERE c.tap_id = moves.move_id)), 0)) < amount_paise
+                AND {open}
               ORDER BY created_at, rowid",
-        )
+            open = not_shown_in_full_sql("moves.move_id")
+        )))
         .bind(user_id)
         .bind(&credit.account_id)
         .bind(&day)
@@ -71,6 +71,8 @@ pub(super) async fn cover_taps(conn: &mut SqliteConnection, ctx: &mut Ctx, user_
             let amount: i64 = sqlx::query_scalar("SELECT amount_paise FROM moves WHERE move_id = ?").bind(id).fetch_one(&mut *conn).await?;
             open += super::transfer_parts::unseen_of(conn, id, amount).await?;
         }
+        // The order they came in (the last ones bring the excess, S3-R4).
+        let came: Vec<String> = credits.iter().map(|c| c.txn_id.clone()).collect();
         // The taps' own bank rows are the transfer closest to what was tapped.
         credits.sort_by_key(|c| ((c.amount - tapped).abs(), c.on));
         let pairs = take(conn, Some(&mut *ctx), user_id, anchor, &credits, now).await?;
@@ -83,11 +85,17 @@ pub(super) async fn cover_taps(conn: &mut SqliteConnection, ctx: &mut Ctx, user_
                 .execute(&mut *conn)
                 .await?;
         }
+        // S3-R4/R5: the anchor's share of each row; the excess of rows with a debit is split.
+        let mut taken: Vec<(Row, Option<String>)> = credits.iter().cloned().zip(pairs.iter().map(|p| p.1.clone())).collect();
+        taken.sort_by_key(|(c, _)| came.iter().position(|id| id == &c.txn_id));
+        let parts = portions(&taken.iter().map(|(c, d)| (c.amount, d.is_some())).collect::<Vec<_>>(), open);
+        for ((credit, _), part) in taken.iter().zip(&parts) {
+            set_share(conn, anchor, &credit.txn_id, part.share).await?;
+        }
         let rows = taken_rows(conn, user_id, &pairs).await?;
         give_way(conn, ctx.offset_minutes(), &taps, &rows).await?;
-        let taken: Vec<(Row, Option<String>)> = credits.iter().cloned().zip(pairs.into_iter().map(|p| p.1)).collect();
-        let brought = credits.iter().map(|c| c.amount).fold(0i64, i64::saturating_add);
-        super::transfer_parts::split_excess(conn, ctx, user_id, &taken, brought.saturating_sub(open), now).await?;
+        let splits: Vec<(Row, Option<String>, i64)> = taken.into_iter().zip(parts).map(|((c, d), p)| (c, d, p.split)).collect();
+        super::transfer_parts::split_excess(conn, ctx, user_id, &splits, now).await?;
         return Ok(true);
     }
     Ok(false)
@@ -196,18 +204,39 @@ pub(super) async fn taken_rows(conn: &mut SqliteConnection, user_id: &str, pairs
     Ok(rows)
 }
 
-/// What the bank rows linked to tap `tap_id` (directly or through its cover rows) show: (debits,
-/// credits) in paise.
-pub async fn seen_of(conn: &mut SqliteConnection, tap_id: &str) -> Result<(i64, i64), AppError> {
-    let seen: (i64, i64) = sqlx::query_as(
-        "SELECT
-            COALESCE((SELECT SUM(amount_paise) FROM transactions WHERE txn_id IN (SELECT from_txn_id FROM moves WHERE move_id = ?1 OR tap_id = ?1)), 0),
-            COALESCE((SELECT SUM(amount_paise) FROM transactions WHERE txn_id IN (SELECT to_txn_id FROM moves WHERE move_id = ?1 OR tap_id = ?1)), 0)",
+/// SQL: what the cover rows of the tap `tap` (an SQL expression for its id) claim of the bank rows on
+/// `side` (`to_txn_id` | `from_txn_id`): each its share of the row (S3-R4), else the whole row.
+fn covered_sql(tap: &str, side: &str) -> String {
+    format!("COALESCE((SELECT SUM(COALESCE(c.covered_paise, x.amount_paise)) FROM moves c JOIN transactions x ON x.txn_id = c.{side} WHERE c.tap_id = {tap}), 0)")
+}
+
+/// SQL: what the bank rows on `side` show of the tap `tap`: its cover rows' shares, and the row
+/// linked to the tap itself when no cover row of it has that row.
+pub(crate) fn seen_sql(tap: &str, side: &str) -> String {
+    format!(
+        "({} + COALESCE((SELECT x.amount_paise FROM moves o JOIN transactions x ON x.txn_id = o.{side} WHERE o.move_id = {tap}
+             AND NOT EXISTS (SELECT 1 FROM moves c WHERE c.tap_id = {tap} AND c.{side} = o.{side})), 0))",
+        covered_sql(tap, side)
     )
-    .bind(tap_id)
-    .fetch_one(&mut *conn)
-    .await?;
+}
+
+/// SQL condition: the tap `tap` (of `amount_paise`) is not yet shown in full by its parts (S3-R1).
+pub(super) fn not_shown_in_full_sql(tap: &str) -> String {
+    format!("MAX({}, {}) < amount_paise", covered_sql(tap, "to_txn_id"), covered_sql(tap, "from_txn_id"))
+}
+
+/// What the bank rows linked to tap `tap_id` (directly or through its cover rows) show of it:
+/// (debits, credits) in paise, each cover row by the tap's share of its row (S3-R4).
+pub async fn seen_of(conn: &mut SqliteConnection, tap_id: &str) -> Result<(i64, i64), AppError> {
+    let sql = format!("SELECT {}, {}", seen_sql("?1", "from_txn_id"), seen_sql("?1", "to_txn_id"));
+    let seen: (i64, i64) = sqlx::query_as(sqlx::AssertSqlSafe(sql)).bind(tap_id).fetch_one(&mut *conn).await?;
     Ok(seen)
+}
+
+/// Records the tap `tap`'s share of the bank row `credit` on its cover row (S3-R4).
+pub(super) async fn set_share(conn: &mut SqliteConnection, tap: &str, credit: &str, share: i64) -> Result<(), AppError> {
+    sqlx::query("UPDATE moves SET covered_paise = ? WHERE tap_id = ? AND to_txn_id = ?").bind(share).bind(tap).bind(credit).execute(&mut *conn).await?;
+    Ok(())
 }
 
 /// The taps' own balance moves shrink to what their bank rows have not shown yet. Once the bank

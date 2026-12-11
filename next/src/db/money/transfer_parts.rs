@@ -20,6 +20,7 @@ use crate::{
 };
 
 use super::transfer_tags::Tapped;
+use super::transfer_cover::set_share;
 use super::transfers::{cover_row, give_way, insert_bank_moves, load_row, mark_transfer, seen_of, take, taken_rows, BankLink, Ctx, Row};
 
 /// What of tap `tap` (of `amount`) no bank row has shown yet.
@@ -58,11 +59,14 @@ pub async fn part_of_a_tap(conn: &mut SqliteConnection, ctx: &mut Ctx, user_id: 
         if !fits {
             continue;
         }
+        // S3-R4: the tap's share of the pair is what it still had to see.
+        let share = credit.amount.min(unseen);
         cover_row(conn, &tap, Some(&credit.txn_id), Some(&debit.txn_id), now).await?;
+        set_share(conn, &tap, &credit.txn_id, share).await?;
         mark_transfer(conn, user_id, &credit.txn_id).await?;
         mark_transfer(conn, user_id, &debit.txn_id).await?;
         give_way(conn, ctx.offset_minutes(), std::slice::from_ref(&tap), &[credit.clone(), debit.clone()]).await?;
-        split_excess(conn, ctx, user_id, &[(credit.clone(), Some(debit.txn_id.clone()))], credit.amount.saturating_sub(unseen), now).await?;
+        split_excess(conn, ctx, user_id, &[(credit.clone(), Some(debit.txn_id.clone()), credit.amount - share)], now).await?;
         return Ok(true);
     }
     Ok(false)
@@ -149,23 +153,40 @@ pub async fn release_parts(conn: &mut SqliteConnection, ctx: &mut Ctx, user_id: 
 }
 
 /// S3-R3: what bank rows a tap took brought beyond what the tap still had to see is not the tap's:
-/// it is split as untapped money (savings first, then card money) on those rows, the last taken
-/// first, each at most its own amount. (credit, its debit) pairs in the order taken.
-pub async fn split_excess(conn: &mut SqliteConnection, ctx: &mut Ctx, user_id: &str, taken: &[(Row, Option<String>)], excess: i64, now: OffsetDateTime) -> Result<(), AppError> {
-    let mut left = excess.max(0);
-    for (credit, debit) in taken.iter().rev() {
-        if left <= 0 {
-            break;
+/// each row's `split` (from [`crate::rules::money::transfers::portions`]) is untapped money, split
+/// on that row (savings first, then card money). S3-R5: only a row whose debit is seen; a credit
+/// alone keeps its excess unclaimed until its debit arrives (then [`split_rest`]).
+/// (credit, its debit, split) in the order taken.
+pub async fn split_excess(conn: &mut SqliteConnection, ctx: &mut Ctx, user_id: &str, taken: &[(Row, Option<String>, i64)], now: OffsetDateTime) -> Result<(), AppError> {
+    for (credit, debit, split) in taken {
+        let Some(debit) = debit else { continue };
+        let part = (*split).min(credit.amount);
+        if part <= 0 {
+            continue;
         }
-        let part = left.min(credit.amount);
-        left -= part;
-        let from_account = match debit {
-            Some(d) => load_row(conn, user_id, d).await?.map(|r| r.account_id),
-            None => None,
-        };
+        let from_account = load_row(conn, user_id, debit).await?.map(|r| r.account_id);
         let pieces = ctx.pieces(part, credit.on, None);
-        let link = BankLink { from_account: from_account.as_deref(), to_account: &credit.account_id, to_txn: &credit.txn_id, from_txn: debit.as_deref() };
+        let link = BankLink { from_account: from_account.as_deref(), to_account: &credit.account_id, to_txn: &credit.txn_id, from_txn: Some(debit) };
         insert_bank_moves(conn, user_id, &pieces, &link, now).await?;
     }
     Ok(())
+}
+
+/// S3-R5: the debit of a credit a tap took only part of has arrived: what of the credit is no tap's
+/// share (and not split yet) is its own allocation now.
+pub async fn split_rest(conn: &mut SqliteConnection, ctx: &mut Ctx, user_id: &str, credit: &str, debit: &str, now: OffsetDateTime) -> Result<(), AppError> {
+    let Some(row) = load_row(conn, user_id, credit).await? else { return Ok(()) };
+    let claimed: i64 = sqlx::query_scalar(
+        "SELECT COALESCE(SUM(CASE WHEN tap_id IS NOT NULL THEN COALESCE(covered_paise, ?2)
+                                  WHEN source = 'bank' THEN amount_paise
+                                  WHEN NOT EXISTS (SELECT 1 FROM moves c WHERE c.tap_id = m.move_id AND c.to_txn_id = ?1) THEN ?2
+                                  ELSE 0 END), 0)
+           FROM moves m WHERE m.to_txn_id = ?1 AND m.mode = 'moved'",
+    )
+    .bind(credit)
+    .bind(row.amount)
+    .fetch_one(&mut *conn)
+    .await?;
+    let rest = row.amount.saturating_sub(claimed).max(0);
+    split_excess(conn, ctx, user_id, &[(row, Some(debit.to_string()), rest)], now).await
 }

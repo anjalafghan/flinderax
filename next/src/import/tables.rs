@@ -242,6 +242,8 @@ pub const KEPT: &[TableMap] = &[
             c("to_txn_id"),
             c("from_txn_id"),
             c("tap_id"),
+            // The old app had no shares (S3-R4): every cover row claims its whole row.
+            col("NULL", "covered_paise", Conv::Copy, true, false),
         ],
     ),
     copy_all("auto_postings", &[c("user_id"), c("source_kind"), c("source_id"), c("account_id"), c("occurs_on"), c("label"), c("amount_paise"), ts("created_at")]),

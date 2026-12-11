@@ -175,18 +175,14 @@ pub async fn delete_move(conn: &mut SqliteConnection, user_id: &str, move_id: &s
 
 /// The latest 50 moves (cover rows are part of their tap, so not listed).
 pub async fn list_moves(conn: &mut SqliteConnection, user_id: &str) -> sqlx::Result<Vec<MoveRow>> {
-    sqlx::query_as(
+    // What the bank showed of a tap: each cover row by the tap's share of its row (S3-R4).
+    let seen = format!("MAX({}, {})", super::transfer_cover::seen_sql("m.move_id", "from_txn_id"), super::transfer_cover::seen_sql("m.move_id", "to_txn_id"));
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT m.move_id, m.kind, m.move_key AS key, m.amount_paise, m.mode, m.from_account_id, m.to_account_id, m.created_at, m.source, m.to_txn_id,
-                CASE WHEN m.source = 'tap' AND m.mode = 'moved' THEN MAX(0, m.amount_paise - MAX(
-                    COALESCE((SELECT SUM(x.amount_paise) FROM transactions x WHERE x.txn_id IN (SELECT c.from_txn_id FROM moves c WHERE c.move_id = m.move_id OR c.tap_id = m.move_id)), 0),
-                    COALESCE((SELECT SUM(x.amount_paise) FROM transactions x WHERE x.txn_id IN (SELECT c.to_txn_id FROM moves c WHERE c.move_id = m.move_id OR c.tap_id = m.move_id)), 0)))
-                ELSE 0 END AS unseen_paise,
-                CASE WHEN m.source = 'tap' AND m.mode = 'moved' THEN MIN(m.amount_paise, MAX(
-                    COALESCE((SELECT SUM(x.amount_paise) FROM transactions x WHERE x.txn_id IN (SELECT c.from_txn_id FROM moves c WHERE c.move_id = m.move_id OR c.tap_id = m.move_id)), 0),
-                    COALESCE((SELECT SUM(x.amount_paise) FROM transactions x WHERE x.txn_id IN (SELECT c.to_txn_id FROM moves c WHERE c.move_id = m.move_id OR c.tap_id = m.move_id)), 0)))
-                ELSE 0 END AS seen_paise
-           FROM moves m WHERE m.user_id = ? AND m.tap_id IS NULL ORDER BY m.created_at DESC, m.rowid DESC LIMIT 50",
-    )
+                CASE WHEN m.source = 'tap' AND m.mode = 'moved' THEN MAX(0, m.amount_paise - {seen}) ELSE 0 END AS unseen_paise,
+                CASE WHEN m.source = 'tap' AND m.mode = 'moved' THEN MIN(m.amount_paise, {seen}) ELSE 0 END AS seen_paise
+           FROM moves m WHERE m.user_id = ? AND m.tap_id IS NULL ORDER BY m.created_at DESC, m.rowid DESC LIMIT 50"
+    )))
     .bind(user_id)
     .fetch_all(conn)
     .await

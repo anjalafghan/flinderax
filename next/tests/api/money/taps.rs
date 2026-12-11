@@ -258,8 +258,9 @@ async fn an_exact_pair_after_moved_less_is_its_own_allocation() {
 
 /// One ₹10,000 tap paid as `parts` (rupees; the first on 10 Dec, the rest on 11 Dec), as pairs in
 /// both banks or as Kotak credits only. Whatever the shape, nothing stays "tapped, not seen yet",
-/// savings moved is what reached Kotak (never less than the tap: a bigger part covers the tap's
-/// rest and only its excess is its own allocation, S3-R3), and each balance moved once.
+/// and each balance moved once. As pairs, savings moved is what reached Kotak (a bigger part
+/// covers the tap's rest and its excess is its own allocation, S3-R3); as credits only it is the
+/// tap, the excess waiting for its debit (S3-R5).
 async fn paid_in(n: u64, name: &str, parts: &[i64], debits: bool) {
     let t = app_at(None, NOW).await;
     let s = person(&t).await;
@@ -282,7 +283,8 @@ async fn paid_in(n: u64, name: &str, parts: &[i64], debits: bool) {
     assert!(!kinds(&plan).iter().any(|k| k.1 == "tapped_not_seen"), "{name}: {:?}", kinds(&plan));
     assert!(!tapped_cause(&plan), "{name}");
     let moved: i64 = t.scalar(&format!("SELECT COALESCE(SUM(amount_paise), 0) FROM moves WHERE user_id = '{}' AND mode = 'moved' AND NOT (source = 'bank' AND to_txn_id IS NULL)", s.user_id)).await;
-    assert_eq!(moved, total.max(1_000_000), "{name}: savings moved");
+    // S3-R5: a credit's excess with no debit is not counted until its debit arrives.
+    assert_eq!(moved, if debits { total.max(1_000_000) } else { 1_000_000 }, "{name}: savings moved");
     let bal = |id: &str| format!("SELECT balance_paise FROM accounts WHERE account_id = '{p}{id}'");
     assert_eq!(t.scalar(&bal("kotak")).await, 5_233_400 + total.max(1_000_000), "{name}: Kotak");
     assert_eq!(t.scalar(&bal("hdfc")).await, 3_500_000 - if debits { total } else { 1_000_000 }, "{name}: HDFC");
@@ -290,13 +292,15 @@ async fn paid_in(n: u64, name: &str, parts: &[i64], debits: bool) {
 
 /// S3-R3 (fix round 2): a ₹10,000 tap paid as two ₹6,000 transfers within ±3 days: the second
 /// covers the ₹4,000 rest and its ₹2,000 excess is its own allocation (savings moved ₹12,000).
+/// S3-R5: as credits only, the excess has no debit yet and is not counted (₹10,000).
 #[tokio::test]
 async fn one_tap_paid_as_two_bigger_transfers() {
     paid_in(0, "6+6 pairs", &[6000, 6000], true).await;
     paid_in(1, "6+6 credits only", &[6000, 6000], false).await;
 }
 
-/// S3-R3: one transfer bigger than the whole tap covers it; the ₹2,000 excess is its own allocation.
+/// S3-R3: one transfer bigger than the whole tap covers it; the ₹2,000 excess is its own allocation
+/// (S3-R5: once its debit is seen; a ₹12,000 credit alone counts ₹10,000).
 #[tokio::test]
 async fn one_transfer_bigger_than_the_tap_counts_its_excess() {
     paid_in(2, "12 pair", &[12000], true).await;
@@ -328,4 +332,131 @@ async fn undoing_a_tap_with_an_excess_gives_the_whole_transfer_back() {
     let bal = |id: &str| format!("SELECT balance_paise FROM accounts WHERE account_id = '{p}{id}'");
     assert_eq!(t.scalar(&bal("kotak")).await, 5_233_400 + 1_200_000);
     assert_eq!(t.scalar(&bal("hdfc")).await, 3_500_000 - 1_200_000);
+}
+
+/// A step of a tap's transfers: rupees, day (0 = 10 Dec, 1 = 11 Dec, 2 = 12 Dec), and whether the
+/// debit and the credit are seen.
+type Step = (i64, u8, bool, bool);
+
+/// What one ₹10,000 tap and `steps` leave: the plan, savings moved, HDFC and Kotak.
+struct Shape {
+    plan: Value,
+    moved: i64,
+    hdfc: i64,
+    kotak: i64,
+    unseen: Option<i64>,
+}
+
+async fn shape(n: u64, steps: &[Step], hdfc_start: i64) -> Shape {
+    shape_then(n, steps, hdfc_start, false).await
+}
+
+/// [`shape`], the tap undone at the end when `undo`.
+async fn shape_then(n: u64, steps: &[Step], hdfc_start: i64, undo: bool) -> Shape {
+    let t = app_at(None, NOW).await;
+    let s = person(&t).await;
+    let p = seed(&t, &s).await;
+    exec(&t, &s, &p, &format!("UPDATE accounts SET balance_paise = {hdfc_start}, base_paise = {hdfc_start} WHERE account_id = '{{p}}hdfc'")).await;
+    let key = summary(&t, &s).await["period"]["start"].as_str().unwrap().to_string();
+    let id = ok(&t, &s, "/api/moves/record", json!({"kind":"allocation","key":key,"amount_paise":1_000_000,"mode":"moved","from_account_id":format!("{p}hdfc"),"to_account_id":format!("{p}kotak")})).await["move_id"].as_str().unwrap().to_string();
+    for (i, (r, d, debit, credit)) in steps.iter().enumerate() {
+        let (day, at) = match d {
+            0 => ("10Dec26", LATER),
+            1 => ("11Dec26", datetime!(2026-12-11 06:30:00 UTC)),
+            _ => ("12Dec26", datetime!(2026-12-12 06:30:00 UTC)),
+        };
+        let a = app_at(Some(t.db.clone()), at).await;
+        let refno = 430_599_970_000 + n * 100 + i as u64 * 2;
+        if *debit {
+            ok(&a, &s, "/api/ingest/parse", json!({"text": format!("Rs.{r} debited from A/c X1111 on {day} trf to SELF Refno {refno}.")})).await;
+        }
+        if *credit {
+            ok(&a, &s, "/api/ingest/parse", json!({"text": format!("Dear User, your A/c X2222-credited by Rs.{r} on {day} transfer from ANJAL Ref No {} -BANK", refno + 1)})).await;
+        }
+    }
+    let a = app_at(Some(t.db.clone()), datetime!(2026-12-12 08:30:00 UTC)).await;
+    if undo {
+        ok(&a, &s, "/api/moves/undo", json!({"move_id": id})).await;
+    }
+    let plan = summary(&a, &s).await;
+    // No bank row is claimed for more than it is: a cover row claims the tap's share of it.
+    let over: i64 = t.scalar(&format!(
+        "SELECT COUNT(*) FROM transactions t WHERE t.user_id = '{}' AND t.amount_paise < (SELECT COALESCE(SUM(CASE WHEN m.tap_id IS NULL THEN m.amount_paise ELSE COALESCE(m.covered_paise, t.amount_paise) END), 0)
+            FROM moves m WHERE m.mode = 'moved' AND m.source <> 'tap' AND (m.to_txn_id = t.txn_id OR m.from_txn_id = t.txn_id))",
+        s.user_id
+    ))
+    .await;
+    assert_eq!(over, 0, "a bank row claimed beyond its amount");
+    let moved = t.scalar(&format!("SELECT COALESCE(SUM(amount_paise), 0) FROM moves WHERE user_id = '{}' AND mode = 'moved' AND NOT (source = 'bank' AND to_txn_id IS NULL)", s.user_id)).await;
+    let bal = |id: &str| format!("SELECT balance_paise FROM accounts WHERE account_id = '{p}{id}'");
+    Shape { unseen: unseen(&get_as(&a, &s, "/api/moves/list").await.json, &id), plan, moved, hdfc: t.scalar(&bal("hdfc")).await, kotak: t.scalar(&bal("kotak")).await }
+}
+
+/// S3-R4 (fix round 3, I-1): a ₹10,000 tap, a ₹6,000 credit with no debit, then a ₹7,000 pair. The
+/// tap takes ₹6,000 + ₹4,000 of the pair; the pair's other ₹3,000 is its own allocation (its debit
+/// is there). The tap's HDFC move shrinks by its ₹4,000 share of the pair, never by the pair's
+/// ₹7,000: HDFC ₹35,000 − ₹7,000 − ₹6,000 = ₹22,000. From ₹20,000, Safe to Spend is ₹7,000.
+#[tokio::test]
+async fn a_taps_share_of_a_transfer_is_what_it_gives_way_to() {
+    let steps: &[Step] = &[(6000, 0, false, true), (7000, 1, true, true)];
+    let s = shape(10, steps, 3_500_000).await;
+    assert_eq!(s.unseen, Some(0));
+    assert_eq!(s.hdfc, 2_200_000, "HDFC");
+    assert_eq!(s.kotak, 5_233_400 + 1_300_000, "Kotak");
+    assert_eq!(s.moved, 1_300_000, "savings moved: the tap and the pair's ₹3,000");
+    assert!(!kinds(&s.plan).iter().any(|k| k.1 == "tapped_not_seen"), "{:?}", kinds(&s.plan));
+    let low = shape(11, steps, 2_000_000).await;
+    assert_eq!(low.hdfc, 700_000, "HDFC from ₹20,000");
+    assert_eq!(low.plan["safe_to_spend"]["paise"], 700_000, "Safe to Spend from ₹20,000");
+}
+
+/// S3-R4, the pair first: the ₹7,000 pair is part of the tap (all of it its share), so the tap
+/// stands for ₹7,000 and moves no more of HDFC (S2-R20); the ₹6,000 credit with no debit is not
+/// own money and is left alone (S3-R5), so ₹3,000 stays "tapped, not seen yet". HDFC moved once.
+#[tokio::test]
+async fn a_pair_then_a_credit_moves_hdfc_once() {
+    let s = shape(12, &[(7000, 0, true, true), (6000, 1, false, true)], 3_500_000).await;
+    assert_eq!(s.hdfc, 2_800_000, "HDFC");
+    assert_eq!(s.unseen, Some(300_000));
+    assert_eq!(s.kotak, 5_233_400 + 1_300_000, "Kotak");
+    assert_eq!(s.moved, 1_000_000, "savings moved: the tap");
+}
+
+/// S3-R5: a ₹12,000 credit for a ₹10,000 tap counts ₹10,000 until its debit arrives; then ₹12,000.
+#[tokio::test]
+async fn a_credits_excess_counts_once_its_debit_arrives() {
+    let only = shape(13, &[(12000, 0, false, true)], 3_500_000).await;
+    assert_eq!(only.moved, 1_000_000, "credit only");
+    assert_eq!(only.hdfc, 3_500_000 - 1_000_000);
+    let then = shape(14, &[(12000, 0, false, true), (12000, 2, true, false)], 3_500_000).await;
+    assert_eq!(then.moved, 1_200_000, "then its debit");
+    assert_eq!(then.hdfc, 3_500_000 - 1_200_000);
+    assert_eq!(then.kotak, 5_233_400 + 1_200_000);
+    let six = shape(15, &[(6000, 0, false, true), (6000, 1, false, true), (6000, 2, true, false), (6000, 2, true, false)], 3_500_000).await;
+    assert_eq!(six.moved, 1_200_000, "6+6 credits, then their debits");
+    assert_eq!(six.hdfc, 3_500_000 - 1_200_000);
+}
+
+/// S3-R5: a ₹6,000 credit, then an unrelated ₹7,000 credit (no debits): the tap takes ₹4,000 of it
+/// and only that counts; when its debit comes, the other ₹3,000 is its own allocation.
+#[tokio::test]
+async fn an_unrelated_credit_counts_only_the_taps_rest() {
+    let s = shape(16, &[(6000, 0, false, true), (7000, 1, false, true)], 3_500_000).await;
+    assert_eq!(s.unseen, Some(0));
+    assert_eq!(s.moved, 1_000_000);
+    assert_eq!(s.hdfc, 3_500_000 - 1_000_000);
+    assert_eq!(s.kotak, 5_233_400 + 1_300_000);
+    let then = shape(17, &[(6000, 0, false, true), (7000, 1, false, true), (7000, 2, true, false)], 3_500_000).await;
+    assert_eq!(then.moved, 1_300_000);
+    assert_eq!(then.hdfc, 3_500_000 - 1_300_000);
+}
+
+/// S3-R4 and undo: the I-1 shape undone. The ₹7,000 pair is joy's own split again (₹7,000 moved);
+/// the ₹6,000 credit with no debit is nobody's; each balance keeps only what the bank showed.
+#[tokio::test]
+async fn undoing_a_tap_with_shares_gives_the_rows_back() {
+    let s = shape_then(18, &[(6000, 0, false, true), (7000, 1, true, true)], 3_500_000, true).await;
+    assert_eq!(s.moved, 700_000);
+    assert_eq!(s.hdfc, 3_500_000 - 700_000);
+    assert_eq!(s.kotak, 5_233_400 + 1_300_000);
 }

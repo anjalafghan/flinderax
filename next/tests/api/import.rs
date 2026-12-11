@@ -323,7 +323,9 @@ async fn money_tables_import_one_for_one() {
     // Every money value as it was.
     for t in MONEY_TABLES {
         let cols: Vec<String> = sqlx::query_scalar("SELECT name FROM pragma_table_info(?) WHERE name LIKE '%paise%' ORDER BY cid").bind(*t).fetch_all(&new).await.unwrap();
-        for c in cols {
+        let old_cols: Vec<String> = sqlx::query_scalar("SELECT name FROM pragma_table_info(?)").bind(*t).fetch_all(&old).await.unwrap();
+        // A column the old app never had (moves.covered_paise, S3-R4) has nothing to compare.
+        for c in cols.into_iter().filter(|c| old_cols.contains(c)) {
             let sum = format!("SELECT SUM(\"{c}\") FROM \"{t}\"");
             let (a, b): (Option<i64>, Option<i64>) =
                 (sqlx::query_scalar(sqlx::AssertSqlSafe(sum.clone())).fetch_one(&old).await.unwrap(), sqlx::query_scalar(sqlx::AssertSqlSafe(sum)).fetch_one(&new).await.unwrap());

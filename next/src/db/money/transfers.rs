@@ -44,6 +44,7 @@ use crate::{
 use super::{load_input, moves::bill_key};
 use super::transfer_cover::cover_taps;
 pub use super::transfer_cover::{give_way, seen_of};
+use super::transfer_cover::not_shown_in_full_sql;
 pub(super) use super::transfer_cover::{cover_row, drop_bank_moves, free_credits, take, taken_rows};
 
 /// What is still open to move, loaded once per text or statement and used up as credits are split.
@@ -332,6 +333,8 @@ async fn observe_debit(conn: &mut SqliteConnection, ctx: &mut Ctx, user_id: &str
             .await?;
         mark_transfer(conn, user_id, &debit.txn_id).await?;
         give_way(conn, ctx.offset_minutes, &taps, std::slice::from_ref(debit)).await?;
+        // S3-R5: what of the credit was no tap's waited for this debit to be counted.
+        super::transfer_parts::split_rest(conn, ctx, user_id, &credit, &debit.txn_id, now).await?;
         return Ok(true);
     }
     // The credit into the reserve may have come in first.
@@ -408,44 +411,40 @@ async fn linked(conn: &mut SqliteConnection, txn_id: &str) -> Result<bool, AppEr
 /// local day that add up to it (a card's bill and its spends since are two taps, but one transfer).
 /// A tap its parts (cover rows) have already shown in full takes no further row (S3-R1).
 async fn find_taps(conn: &mut SqliteConnection, ctx: &Ctx, user_id: &str, side: Side, account_id: &str, amount: i64, on: Date) -> Result<Vec<String>, AppError> {
-    const ONE_FROM: &str = "SELECT move_id FROM moves
+    let one_from = format!("SELECT move_id FROM moves
         WHERE user_id = ?1 AND source = 'tap' AND mode = 'moved' AND from_account_id = ?2 AND from_txn_id IS NULL
-          AND MAX(COALESCE((SELECT SUM(x.amount_paise) FROM transactions x WHERE x.txn_id IN (SELECT c.to_txn_id FROM moves c WHERE c.tap_id = moves.move_id)), 0),
-                  COALESCE((SELECT SUM(x.amount_paise) FROM transactions x WHERE x.txn_id IN (SELECT c.from_txn_id FROM moves c WHERE c.tap_id = moves.move_id)), 0)) < amount_paise
+          AND {open}
           AND amount_paise = ?3 AND abs(julianday(date(created_at, ?6)) - julianday(?4)) <= ?5
-        ORDER BY abs(julianday(date(created_at, ?6)) - julianday(?4)), created_at LIMIT 1";
-    const ONE_TO: &str = "SELECT move_id FROM moves
+        ORDER BY abs(julianday(date(created_at, ?6)) - julianday(?4)), created_at LIMIT 1", open = not_shown_in_full_sql("moves.move_id"));
+    let one_to = format!("SELECT move_id FROM moves
         WHERE user_id = ?1 AND source = 'tap' AND mode = 'moved' AND to_account_id = ?2 AND to_txn_id IS NULL
-          AND MAX(COALESCE((SELECT SUM(x.amount_paise) FROM transactions x WHERE x.txn_id IN (SELECT c.to_txn_id FROM moves c WHERE c.tap_id = moves.move_id)), 0),
-                  COALESCE((SELECT SUM(x.amount_paise) FROM transactions x WHERE x.txn_id IN (SELECT c.from_txn_id FROM moves c WHERE c.tap_id = moves.move_id)), 0)) < amount_paise
+          AND {open}
           AND amount_paise = ?3 AND abs(julianday(date(created_at, ?6)) - julianday(?4)) <= ?5
-        ORDER BY abs(julianday(date(created_at, ?6)) - julianday(?4)), created_at LIMIT 1";
-    const DAY_FROM: &str = "SELECT group_concat(move_id) FROM moves
+        ORDER BY abs(julianday(date(created_at, ?6)) - julianday(?4)), created_at LIMIT 1", open = not_shown_in_full_sql("moves.move_id"));
+    let day_from = format!("SELECT group_concat(move_id) FROM moves
         WHERE user_id = ?1 AND source = 'tap' AND mode = 'moved' AND from_account_id = ?2 AND from_txn_id IS NULL
-          AND MAX(COALESCE((SELECT SUM(x.amount_paise) FROM transactions x WHERE x.txn_id IN (SELECT c.to_txn_id FROM moves c WHERE c.tap_id = moves.move_id)), 0),
-                  COALESCE((SELECT SUM(x.amount_paise) FROM transactions x WHERE x.txn_id IN (SELECT c.from_txn_id FROM moves c WHERE c.tap_id = moves.move_id)), 0)) < amount_paise
+          AND {open}
         GROUP BY date(created_at, ?6)
         HAVING SUM(amount_paise) = ?3 AND abs(julianday(date(created_at, ?6)) - julianday(?4)) <= ?5
-        ORDER BY abs(julianday(date(created_at, ?6)) - julianday(?4)) LIMIT 1";
-    const DAY_TO: &str = "SELECT group_concat(move_id) FROM moves
+        ORDER BY abs(julianday(date(created_at, ?6)) - julianday(?4)) LIMIT 1", open = not_shown_in_full_sql("moves.move_id"));
+    let day_to = format!("SELECT group_concat(move_id) FROM moves
         WHERE user_id = ?1 AND source = 'tap' AND mode = 'moved' AND to_account_id = ?2 AND to_txn_id IS NULL
-          AND MAX(COALESCE((SELECT SUM(x.amount_paise) FROM transactions x WHERE x.txn_id IN (SELECT c.to_txn_id FROM moves c WHERE c.tap_id = moves.move_id)), 0),
-                  COALESCE((SELECT SUM(x.amount_paise) FROM transactions x WHERE x.txn_id IN (SELECT c.from_txn_id FROM moves c WHERE c.tap_id = moves.move_id)), 0)) < amount_paise
+          AND {open}
         GROUP BY date(created_at, ?6)
         HAVING SUM(amount_paise) = ?3 AND abs(julianday(date(created_at, ?6)) - julianday(?4)) <= ?5
-        ORDER BY abs(julianday(date(created_at, ?6)) - julianday(?4)) LIMIT 1";
+        ORDER BY abs(julianday(date(created_at, ?6)) - julianday(?4)) LIMIT 1", open = not_shown_in_full_sql("moves.move_id"));
     let (one, day) = match side {
-        Side::From => (ONE_FROM, DAY_FROM),
-        Side::To => (ONE_TO, DAY_TO),
+        Side::From => (one_from, day_from),
+        Side::To => (one_to, day_to),
     };
     let on = on.to_string();
     let single: Option<String> =
-        sqlx::query_scalar(one).bind(user_id).bind(account_id).bind(amount).bind(&on).bind(MATCH_DAYS).bind(&ctx.local).fetch_optional(&mut *conn).await?;
+        sqlx::query_scalar(sqlx::AssertSqlSafe(one)).bind(user_id).bind(account_id).bind(amount).bind(&on).bind(MATCH_DAYS).bind(&ctx.local).fetch_optional(&mut *conn).await?;
     if let Some(id) = single {
         return Ok(vec![id]);
     }
     let group: Option<String> =
-        sqlx::query_scalar(day).bind(user_id).bind(account_id).bind(amount).bind(&on).bind(MATCH_DAYS).bind(&ctx.local).fetch_optional(&mut *conn).await?;
+        sqlx::query_scalar(sqlx::AssertSqlSafe(day)).bind(user_id).bind(account_id).bind(amount).bind(&on).bind(MATCH_DAYS).bind(&ctx.local).fetch_optional(&mut *conn).await?;
     Ok(group.map(|g| g.split(',').map(str::to_string).collect()).unwrap_or_default())
 }
 
