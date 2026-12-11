@@ -226,7 +226,7 @@
   every user and day. Neither side settles. Its unit tests run in `next/scripts/check.sh` (PF14).
 - **Data:** the production copy pulled 2026-12-09 20:30 (S2-R39: not pulled again for this run).
   Compared 2025-11-10 (the first statement import) to 2026-12-11: **397 days x 6 users**. Exit 0.
-- **Per code:**
+- **Per code** (after fix round 1):
   - `D7`: 3,894 differences on 386 days (2025-11-10 to 2026-11-30), max |diff| ₹16,000.00. All
     Dates figures and the figures that follow them (Dates pot, Dates left, personal, left, overspend,
     cash free, and Safe to Spend / per week on the 30 Nov payday). Cause: the old loader reads Dates
@@ -240,12 +240,30 @@
   - `R:S2-R29`: 3 differences on 1 day (2026-11-30, the payday a need goal was skipped), max |diff|
     ₹200.00: the allocation, the need goals' total and the next goal's share. The skipped goal's
     share is now worked out at its date before the skip, so no other goal's share changes.
+  - `R:S2-R40`: 12 differences on 12 days (one pay period, 18-29 Aug 2026), max |diff| ₹300.00:
+    a spread payment's paid amount. The import now drops the old app's phantom statement credits
+    (below); one of them mirrored a Kotak debit of the spread payment's category, which the new
+    engine counts (D3) and the phantom had cancelled as a refund. The old engine counts the
+    spending account only.
   - No other code was needed: every other figure (budget, Safe to Spend, statuses, goals, cards,
     spread payments, every account's balance, the reserve's free money before goals) agrees on every
     day for every user. `reserve.free_before_goals` is the new reserve's free + its goal earmarks −
     the card money still to move for the cards it pays (the brief wrote "+"; the old figure counted
     that money against the reserve, so it is taken off to compare like with like; the golden
     scenario `busy_mid_period` then agrees figure for figure, `metrics::same_fixture_same_keys`).
+- **Phantom statement credits (S2-R40, fix round 1).** The old app's 10 Nov 2026 Kotak statement
+  import (before old commit fe499c5, which fixed reading the Dr/Cr flag) left credits mirroring real
+  debits: same account, day, amount and reference, both statement rows. The importer drops a credit
+  that mirrors a debit that way when it was made before 2026-11-11T00:00:00Z, and reports only the
+  count (`phantom_statement_credits_dropped`). On the copy: 60 dropped (43 filed income, 17
+  transfer), the count the old-app query gives. They ran before the CRED re-filing, and all 40
+  credits that re-filing used to touch were among them: it now re-files 0. With them gone, 10 more
+  Kotak debits from late October are asked (their mirrors had paired them away); none takes goal
+  money.
+- **Rows a later statement leaves out (S2-R41, fix round 1).** A statement import's
+  `not_on_statement` also counts the statement rows (`on_statement = 1`) of the same account or
+  card inside its dates that this import did not list (added, confirmed or already there). Counted
+  only; nothing is deleted.
 - **The allow-list's codes** are D1-D8, `removed:<feature>` (the spec's removed list) and, added for
   this task, `R:S2-R<n>` for a ruling that changes a figure on purpose. The notes' "Intended
   differences" headings "D1 (S2-R28)" and "D2 (S2-R29)" above are not the plan's D1/D2: the checker
@@ -276,12 +294,13 @@ deleted afterwards.
   tests now pair with an RD for the "known" case). In the 45-day window this adds exactly those 2
   withdrawals.
 - After the fix: 3 questions (the 2 December withdrawals, and 1 earlier small one that took no goal
-  money); 1 gap (the reserve), shown as caused by 1 withdrawal (the 9 Dec one), the same amount as
+  money; after S2-R40, 13: 11 earlier ones, none taking goal money); 1 gap (the reserve), shown as caused by 1 withdrawal (the 9 Dec one), the same amount as
   before the fix and as the spec's facts; 0 "from before" questions.
 - Answering the 2 as the owner described (the gold as Invested; the gift as a want from savings plus
   the transport as office travel, a split): 0 gaps, 0 unexplained; both Emergency and Backup show
   "back on track by" (January 2027); office travel's spread payment counts the transport part. The
-  small one stays open (it takes no goal money).
+  earlier ones stay open (none takes goal money): 1 before S2-R40, 11 after. Re-done after S2-R40
+  with the same result for the gap and the goals.
 
 ### Size of Stage 2
 

@@ -266,6 +266,23 @@ async fn statement_import_adds_rows_and_balance() {
     assert_eq!(imports, 2);
 }
 
+/// S2-R41: a later statement of the same dates that does not list a row an earlier statement put
+/// there counts it as not on the statement (counted only; nothing is deleted).
+#[tokio::test]
+async fn a_statement_row_a_later_statement_leaves_out_is_not_on_the_statement() {
+    let t = app().await;
+    let s = person(&t).await;
+    let id = account(&t, &s, 100, Some(("2026-10-01T10:00:00Z", "typed"))).await;
+    let r2_same_day = "01/11/26,UPI-ASHA STORES-Q123456789@YBL-YESB0YBLUPI-612345678902-UPI,01/11/26,120.50,,612345678902,9629.50";
+    let a = post_as(&t, &s, "/api/ingest/statement", json!({ "csv": format!("{HEADER}{R1}\r\n{r2_same_day}"), "account_id": id })).await;
+    assert_eq!((a.json["added"].as_i64(), a.json["not_on_statement"].as_i64()), (Some(2), Some(0)), "{}", a.text);
+    let b = post_as(&t, &s, "/api/ingest/statement", json!({ "csv": format!("{HEADER}{R1}"), "account_id": id })).await;
+    assert_eq!(b.status, StatusCode::OK, "{}", b.text);
+    assert_eq!((b.json["duplicates"].as_i64(), b.json["not_on_statement"].as_i64()), (Some(1), Some(1)), "{}", b.text);
+    let rows: i64 = sqlx::query_scalar("SELECT count(*) FROM transactions WHERE user_id = ?").bind(&s.user_id).fetch_one(&t.db).await.unwrap();
+    assert_eq!(rows, 2, "counted, not deleted");
+}
+
 #[tokio::test]
 async fn merchant_rule_categorises() {
     let t = app().await;

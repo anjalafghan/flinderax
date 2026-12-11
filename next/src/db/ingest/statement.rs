@@ -183,6 +183,24 @@ pub async fn count_unconfirmed(conn: &mut SqliteConnection, user_id: &str, accou
     .await
 }
 
+/// Statement rows (`on_statement = 1`) on this account or card inside the statement's dates: a
+/// later statement of the same dates that does not list one counts it as not on the statement
+/// (S2-R41; counted only, nothing is deleted).
+pub async fn statement_rows(conn: &mut SqliteConnection, user_id: &str, account_id: Option<&str>, card_id: Option<&str>, first: &str, last: &str) -> sqlx::Result<Vec<String>> {
+    sqlx::query_scalar(
+        "SELECT txn_id FROM transactions
+         WHERE user_id = ?1 AND on_statement = 1 AND occurred_on BETWEEN ?2 AND ?3
+           AND ((?4 IS NOT NULL AND account_id = ?4) OR (?5 IS NOT NULL AND card_id = ?5))",
+    )
+    .bind(user_id)
+    .bind(first)
+    .bind(last)
+    .bind(account_id)
+    .bind(card_id)
+    .fetch_all(conn)
+    .await
+}
+
 /// One import, as `statement_imports` keeps it.
 pub struct ImportRecord<'a> {
     pub account_id: Option<&'a str>,

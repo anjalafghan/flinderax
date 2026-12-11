@@ -341,10 +341,34 @@ async fn cred_credits_are_refiled_on_import() {
             ("t6".into(), "income".into(), 0),   // a real salary
         ]
     );
-    assert_eq!(report.repairs, vec![("cred_credits_refiled".to_string(), 1)]);
+    assert_eq!(report.repairs, vec![("phantom_statement_credits_dropped".to_string(), 0), ("cred_credits_refiled".to_string(), 1)]);
     assert!(report.notes.iter().any(|n| n.contains("locked")), "the locked one is reported: {:?}", report.notes);
     let printed = report.to_string();
     assert!(printed.contains("cred_credits_refiled"), "{printed}");
+}
+
+/// S2-R40: the old app's 10 Nov 2026 statement import read the Dr/Cr flag after the balance and
+/// left credits mirroring real debits (same account, day, amount and reference, both on the
+/// statement). The import drops a mirror made before 11 Nov 2026, keeps a genuine credit with
+/// another reference and a mirror made later, and reports only the count.
+#[tokio::test]
+async fn phantom_statement_credits_are_dropped() {
+    let dir = scratch();
+    let old = old_db(&dir).await;
+    alter_old(&old, "INSERT INTO transactions (txn_id, user_id, occurred_on, direction, amount_paise, merchant, category, account_id, source, dedupe_key, created_at, rrn, on_statement) VALUES
+        ('pd', 'u1', '2026-10-05', 'debit', 77700, 'Shop', 'shopping', 'a_kotak', 'paste', 'pd', '2026-11-10 10:00:00', 'R1', 1),
+        ('pc', 'u1', '2026-10-05', 'credit', 77700, 'Shop', 'income', 'a_kotak', 'paste', 'pc', '2026-11-10 10:00:01', 'R1', 1),
+        ('gc', 'u1', '2026-10-05', 'credit', 77700, 'Refund', 'income', 'a_kotak', 'paste', 'gc', '2026-11-10 10:00:02', 'R2', 1),
+        ('ld', 'u1', '2026-11-20', 'debit', 88800, 'Shop', 'shopping', 'a_kotak', 'paste', 'ld', '2026-11-21 10:00:00', 'R3', 1),
+        ('lc', 'u1', '2026-11-20', 'credit', 88800, 'Shop', 'transfer', 'a_kotak', 'paste', 'lc', '2026-11-21 10:00:01', 'R3', 1)").await;
+    let new = dir.join("new.db");
+    let report = import::run(&old, &new, &dir.join("backups"), today()).await.unwrap();
+    let new = open(&new).await;
+    let ids: Vec<String> = sqlx::query_scalar("SELECT txn_id FROM transactions WHERE txn_id IN ('pd', 'pc', 'gc', 'ld', 'lc') ORDER BY txn_id").fetch_all(&new).await.unwrap();
+    assert_eq!(ids, ["gc", "lc", "ld", "pd"]);
+    assert!(report.repairs.contains(&("phantom_statement_credits_dropped".to_string(), 1)), "{:?}", report.repairs);
+    let printed = report.to_string();
+    assert!(printed.contains("phantom_statement_credits_dropped") && !printed.contains("Shop"), "{printed}");
 }
 
 #[tokio::test]

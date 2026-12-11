@@ -7,7 +7,8 @@
 #   removed:<feature>   a feature the spec removes (forecast, tax, reward-fund, ...);
 #   R:S2-R<n>           a ruling made since the plan that changes a figure on purpose
 #                       (S2-R28 Bought after the move, S2-R29 skipped share, S2-R5/R6 goals never
-#                       below 0 and promises never cut, S2-R14/R16 answered dues, ...).
+#                       below 0 and promises never cut, S2-R14/R16 answered dues, S2-R40 the
+#                       old app's phantom statement credits dropped at import, ...).
 # Any other cause is a bug in the new engine: fix it there, with a test in the owning module.
 #
 # D7 here: the old loader reads the real clock (as it did for pending charges), so on a past day it
@@ -28,3 +29,4 @@ pots.spending.free	*..2026-11-30	D7	Cash free after the Dates part kept back: fo
 spending.personal_left	2026-11-30..2026-11-30	D7	On the payday the Dates share (old-clock trips RD) and the S2-R29 skipped share both feed personal left.
 safe_to_spend	2026-11-30..2026-11-30	D7	On the payday the Dates part kept back follows the old-clock trips RD.
 per_week	2026-11-30..2026-11-30	D7	Safe to Spend per week, from the line above.
+spread.*.paid	2026-08-18..2026-08-29	R:S2-R40	The import drops the phantom credit that mirrored a Kotak transport debit; the new engine counts reserve debits toward a spread payment (D3), which the phantom used to cancel as a refund. The old engine counts the spending account only. One pay period.

@@ -247,6 +247,7 @@ async fn copy_tables(conn: &mut SqliteConnection, old: &mut SqliteConnection, ol
     for (_, sql) in &triggers {
         sqlx::query(sqlx::AssertSqlSafe(sql.clone())).execute(&mut *conn).await?;
     }
+    drop_phantom_credits(conn, report).await?;
     refile_cred_credits(conn, report).await?;
     for (t, why) in NEW_EMPTY {
         report.notes.push(format!("{t} starts empty ({why})"));
@@ -327,6 +328,27 @@ fn convert(conv: Conv, v: Val) -> Result<Val, String> {
         (Conv::OldTs, other) => Err(format!("{other:?} is not an old timestamp (YYYY-MM-DD HH:MM:SS)")),
         (Conv::UnixTs, other) => Err(format!("{other:?} is not unix seconds")),
     }
+}
+
+/// Before 11 Nov 2026 (old commit fe499c5) the old app's statement import read the Dr/Cr flag after
+/// the balance instead of after the amount, and its 10 Nov Kotak import left credits mirroring real
+/// debits (S2-R40). A credit is such a phantom when a debit on the same account has the same day,
+/// amount and reference, both rows are statement rows, and the credit was made before the fix. They
+/// are dropped (the statement lists only the debits); only their count is reported.
+async fn drop_phantom_credits(conn: &mut SqliteConnection, report: &mut ImportReport) -> anyhow::Result<()> {
+    let dropped = sqlx::query(
+        "DELETE FROM transactions AS c
+          WHERE c.direction = 'credit' AND c.on_statement = 1 AND c.rrn IS NOT NULL AND c.account_id IS NOT NULL
+            AND c.created_at < '2026-11-11T00:00:00Z'
+            AND EXISTS (SELECT 1 FROM transactions d
+                         WHERE d.direction = 'debit' AND d.on_statement = 1 AND d.account_id = c.account_id
+                           AND d.occurred_on = c.occurred_on AND d.amount_paise = c.amount_paise AND d.rrn = c.rrn)",
+    )
+    .execute(&mut *conn)
+    .await?
+    .rows_affected();
+    report.repairs.push(("phantom_statement_credits_dropped".to_string(), dropped));
+    Ok(())
 }
 
 /// Card bills paid through CRED come back as credits tagged "PAID VIA CRE(D)": money passing

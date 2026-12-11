@@ -175,6 +175,9 @@ struct Importer<'a> {
     seen: BTreeMap<String, u32>,
     /// Rows this import has already confirmed or added: a second identical row must not claim them.
     claimed: HashSet<String>,
+    /// Every row this statement lists (added, confirmed or already there): the statement rows of
+    /// its dates it does not list are counted as not on it (S2-R41).
+    listed: HashSet<String>,
     /// The rows this import added (day, signed amount): their money is in the closing balance but
     /// moved no balance in joy, so the bank check adds them to what joy expected (S2-R24).
     added_rows: Vec<(time::Date, i64)>,
@@ -232,6 +235,7 @@ impl Importer<'_> {
         let dedupe_key = self.dedupe_key(row);
         if let Some(txn_id) = store::statement::txn_by_key(&mut *conn, self.user_id, &dedupe_key).await? {
             self.res.duplicates += 1;
+            self.listed.insert(txn_id.clone());
             return self.link(conn, &txn_id).await;
         }
         let prepared = self.prepare(row);
@@ -257,6 +261,7 @@ impl Importer<'_> {
     /// reference and narration replace the alert's, which is kept rather than doubled.
     async fn confirm(&mut self, conn: &mut SqliteConnection, p: &Prepared, txn_id: String, on_statement: bool, existing: &str) -> Result<(), AppError> {
         self.claimed.insert(txn_id.clone());
+        self.listed.insert(txn_id.clone());
         self.link(conn, &txn_id).await?;
         if on_statement {
             // Already confirmed by an earlier import of this statement.
@@ -301,6 +306,7 @@ impl Importer<'_> {
         store::statement::insert(conn, self.user_id, &new).await?;
         let signed = if p.credit { row.amount_paise } else { -row.amount_paise };
         self.added_rows.push((row.date, signed));
+        self.listed.insert(txn_id.clone());
         self.claimed.insert(txn_id);
         self.res.added += 1;
         Ok(())
@@ -409,6 +415,7 @@ async fn import_in(tx: &mut SqliteConnection, user_id: &str, input: StatementInp
         owner: &owner,
         seen: BTreeMap::new(),
         claimed: HashSet::new(),
+        listed: HashSet::new(),
         added_rows: Vec::new(),
         res: StatementResult {
             total: parsed.rows.len(),
@@ -437,6 +444,7 @@ async fn import_in(tx: &mut SqliteConnection, user_id: &str, input: StatementInp
         import.row(&mut *tx, row).await?;
     }
     let added_rows = std::mem::take(&mut import.added_rows);
+    let listed = std::mem::take(&mut import.listed);
     let mut res = import.res;
     // Card payments passing through CRED among its rows (S2-R4).
     if let (Some(first), Some(last)) = (res.first_date.as_deref().and_then(parse_ymd_prefix), res.last_date.as_deref().and_then(parse_ymd_prefix)) {
@@ -453,8 +461,11 @@ async fn import_in(tx: &mut SqliteConnection, user_id: &str, input: StatementInp
         apply_closing_balance(&mut *tx, user_id, account_id, &parsed, ((chain_ok, opening_paise, closing_paise), &added_rows), received, &mut res).await?;
     }
     if let (Some(first), Some(last)) = (&res.first_date, &res.last_date) {
-        res.not_on_statement =
-            store::statement::count_unconfirmed(&mut *tx, user_id, target.account_id.as_deref(), target.card_id.as_deref(), first, last).await? as usize;
+        let (account, card) = (target.account_id.as_deref(), target.card_id.as_deref());
+        let alerts = store::statement::count_unconfirmed(&mut *tx, user_id, account, card, first, last).await? as usize;
+        // S2-R41: statement rows of these dates (an earlier statement's) this one does not list.
+        let unlisted = store::statement::statement_rows(&mut *tx, user_id, account, card, first, last).await?.into_iter().filter(|id| !listed.contains(id)).count();
+        res.not_on_statement = alerts + unlisted;
     }
     if holder_names.is_empty() {
         res.holder_name_suggestion = holder_suggestion(&parsed.rows);
