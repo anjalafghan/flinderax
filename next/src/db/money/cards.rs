@@ -65,7 +65,7 @@ async fn emi_query(conn: &mut SqliteConnection, user_id: &str, only_card: Option
     Ok(rows
         .into_iter()
         .map(|(id, label, card_id, monthly, remaining, months_left, as_of)| {
-            (id, label, EmiIn { card_id, monthly, remaining, months_left, as_of_month: parse_year_month(&as_of).unwrap_or(now) })
+            (id, label, EmiIn { card_id, monthly, remaining, months_left, as_of_month: parse_year_month(&as_of).unwrap_or(now), billed: 0 })
         })
         .collect())
 }
@@ -74,6 +74,47 @@ async fn emi_query(conn: &mut SqliteConnection, user_id: &str, only_card: Option
 /// card bills ([`emi_sums`]), the card form ([`emi_rows`]) and the plan read it.
 pub async fn load_emis(conn: &mut SqliteConnection, user_id: &str, today: Date) -> sqlx::Result<Vec<EmiIn>> {
     Ok(emi_query(conn, user_id, None, today).await?.into_iter().map(|(_, _, e)| e).collect())
+}
+
+/// Sets each EMI's `billed`: what of this pay period's instalment its card already shows billed
+/// (S3-R21). A card's loan part is `outstanding − (total due + unbilled spent − unbilled credit)`,
+/// read from snapshots with the bank's unbilled numbers; what it dropped from the last such snapshot
+/// on or before `period_start` (else the first one) to the latest is the period's instalments
+/// billed, shared over the card's EMIs in the order they were added, each up to its instalment this
+/// month. A card without such snapshots shows nothing billed.
+pub async fn emi_billed(conn: &mut SqliteConnection, user_id: &str, period_start: Date, today: Date, emis: &mut [EmiIn]) -> sqlx::Result<()> {
+    if emis.is_empty() {
+        return Ok(());
+    }
+    let rows: Vec<(String, i64, i64, i64, Option<i64>, String)> = sqlx::query_as(
+        "SELECT s.card_id, s.total_due_paise, s.outstanding_paise, s.unbilled_spent_paise, s.unbilled_credit_paise, s.created_at
+           FROM card_snapshots s JOIN cards c ON c.card_id = s.card_id
+          WHERE c.user_id = ? AND s.unbilled_spent_paise IS NOT NULL ORDER BY s.card_id, s.created_at, s.rowid",
+    )
+    .bind(user_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    // card -> (loan part at the baseline, loan part now)
+    let mut loans: HashMap<String, (Option<i64>, i64)> = HashMap::new();
+    for (card_id, total_due, outstanding, spent, credit, created_at) in rows {
+        // The snapshot's UTC day, as `spent_this_period` reads it.
+        let Some(day) = parse_ymd_prefix(&created_at) else { continue };
+        let loan = outstanding.saturating_sub(total_due.saturating_add(spent).saturating_sub(credit.unwrap_or(0)));
+        let entry = loans.entry(card_id).or_insert((None, loan));
+        if day <= period_start || entry.0.is_none() {
+            entry.0 = Some(loan);
+        }
+        entry.1 = loan;
+    }
+    let month = month_index(today);
+    let mut left: HashMap<String, i64> = loans.into_iter().map(|(card, (base, now))| (card, base.unwrap_or(now).saturating_sub(now).max(0))).collect();
+    for e in emis.iter_mut() {
+        let instalment = emi_effective(e.monthly, e.remaining, e.months_left, e.as_of_month, month).0.max(0);
+        let drop = left.entry(e.card_id.clone()).or_insert(0);
+        e.billed = instalment.min(*drop);
+        *drop -= e.billed;
+    }
+    Ok(())
 }
 
 /// Each card's EMIs aged to `today`'s month: card id -> (this month's instalments, principal still owed).

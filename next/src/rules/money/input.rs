@@ -350,6 +350,9 @@ pub struct EmiIn {
     pub months_left: i64,
     /// Month index (`year * 12 + month0`).
     pub as_of_month: i32,
+    /// Of this pay period's instalment, what the card already shows billed (its loan part dropped
+    /// since the period began, S3-R21). Until then the instalment is not in card spending yet.
+    pub billed: i64,
 }
 
 /// One withdrawal's draw on a goal, with the goal's monthly amount when it was answered: the goal

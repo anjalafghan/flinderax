@@ -19,12 +19,16 @@ fn owner() -> PlanInput {
         let g = i.goals.iter_mut().find(|g| g.id == id).expect("the envelope");
         (g.saved, g.saved_before, g.priority, g.monthly) = (saved, saved, priority, Some(253_200));
     }
-    i.emis = vec![EmiIn { card_id: "c1".into(), monthly: 381_500, remaining: 1_144_500, months_left: 3, as_of_month: month_index(date!(2026 - 11 - 01)) }];
+    // This period's instalment is already billed (S3-R21; the held-back case is its own test).
+    i.emis = vec![EmiIn { card_id: "c1".into(), monthly: 381_500, remaining: 1_144_500, months_left: 3, as_of_month: month_index(date!(2026 - 11 - 01)), billed: 381_500 }];
+    // HDFC holds enough for the month's savings move and card money, so a pause frees real money
+    // (S3-R23: afford plans again with it made).
+    i.accounts.iter_mut().find(|a| a.id == crate::rules::money::test_fixtures::HDFC).expect("HDFC").balance = 20_000_000;
     i
 }
 
 /// The plan, with ₹3,000 of personal money left and safe to spend (what the owner's card spending
-/// and cash come to on the day; afford reads only these two figures of them).
+/// comes to on the day; afford reads these two figures, and what a pause changes them by).
 fn owner_plan(i: &PlanInput) -> Plan {
     let mut p = plan(i);
     assert_eq!(p.budget.personal.paise, 539_700, "the owner's ₹5,397 personal");
@@ -237,8 +241,9 @@ fn nothing_fits_says_what_it_would_take() {
     let v = answer(&i, &ask(50_000_000));
     assert_eq!((v.verdict, v.headline.as_str(), v.month), (Verdict::NotWithin12, "Not within 12 months", None));
     let room: i64 = walk(&i, &owner_plan(&i), AHEAD_MONTHS).iter().map(|m| m.room_paise).sum();
-    assert_eq!(v.how.terms.first().map(|t| t.paise), Some(room));
-    assert_eq!(v.how.result_paise, room - 50_000_000);
+    // Minor 1: Price − Room = Short, a positive shortfall.
+    assert_eq!(v.how.terms.iter().map(|t| t.paise).collect::<Vec<_>>(), [50_000_000, -room]);
+    assert_eq!((v.how.result_paise, v.how.result_label.as_str()), (50_000_000 - room, "Short"));
     assert!(v.say.starts_with("It would take ₹41,666.67 a month for 12 months"), "{}", v.say);
     assert!(v.new_envelope.is_none());
 }
@@ -309,4 +314,103 @@ fn the_ask_keeps_the_old_defaults_and_ranges() {
     assert_eq!(check(&emi(0, 0, 0)).map_err(|r| r.field()), Err("months"));
     assert_eq!(check(&emi(6, 6_001, 0)).map_err(|r| r.field()), Err("rate_bps"));
     assert_eq!(check(&emi(6, 0, -1)).map_err(|r| r.field()), Err("fee_paise"));
+}
+
+#[test]
+fn an_unposted_instalment_is_held_back_now() {
+    // S3-R21: until the card shows this period's instalment billed, card spending does not hold it,
+    // so month 0 and afford "now" hold it back. Once billed it is not counted twice. Walked months
+    // are unchanged.
+    let mut i = owner();
+    i.emis[0].billed = 0;
+    let rich = |i: &PlanInput| {
+        let mut p = owner_plan(i);
+        (p.spending.personal_left_paise, p.safe_to_spend.paise) = (500_000, 500_000);
+        p
+    };
+    let free = |i: &PlanInput| afford(i, &rich(i), &ask(10_000)).how.terms[0].paise;
+    assert_eq!(free(&i), 500_000 - 381_500);
+    let p = rich(&i);
+    assert_eq!((now(&i, &p).emis_paise, now(&i, &p).room_paise), (381_500, (539_700 - 381_500) / 2));
+    assert_eq!(walk(&i, &p, 1)[0].emis_paise, 381_500);
+    // Billed in part: only the rest is held back.
+    i.emis[0].billed = 100_000;
+    assert_eq!(free(&i), 500_000 - 281_500);
+    // Billed: card spending holds it now.
+    i.emis[0].billed = 381_500;
+    let p = rich(&i);
+    assert_eq!((free(&i), now(&i, &p).emis_paise), (500_000, 0));
+    assert_eq!(walk(&i, &p, 1)[0].emis_paise, 381_500);
+    // Held back money is never more than what is free: ₹3,000 free, ₹3,815 held.
+    i.emis[0].billed = 0;
+    assert_eq!(answer(&i, &ask(10_000)).how.terms[0].paise, 0);
+}
+
+#[test]
+fn a_repeating_envelope_starts_over_in_the_walk() {
+    // S3-R22: Want A starts over every 4 months: once full and past its date it is bought, holds
+    // ₹0 again, its date moves 4 months, and it keeps taking its share. Want B does not repeat.
+    let mut i = owner();
+    i.goals.iter_mut().find(|g| g.id == "Want A").unwrap().repeat_months = Some(4);
+    let p = owner_plan(&i);
+    let w = walk(&i, &p, AHEAD_MONTHS);
+    let share = |k: usize, id: &str| w[k].envelopes.iter().find(|e| e.0 == id).map(|e| e.3).unwrap();
+    assert_eq!((0..AHEAD_MONTHS).map(|k| share(k, "Want A")).collect::<Vec<_>>(), [253_200; AHEAD_MONTHS]);
+    assert_eq!((3..AHEAD_MONTHS).map(|k| share(k, "Want B")).sum::<i64>(), 0);
+    let b = walk_budgets(&i, &p, 4);
+    assert_eq!(b[3].goals.iter().find(|g| g.id == "Want A").map(|g| g.saved_paise), Some(0), "started over in April money");
+}
+
+#[test]
+fn a_pause_that_frees_nothing_is_not_offered() {
+    // S3-R23: with HDFC too low to fund the month's savings move, Safe to Spend is ₹0 and pausing
+    // an envelope only cuts what can't be moved: free money stays ₹0, so no pause is offered.
+    let mut i = owner();
+    i.accounts.iter_mut().find(|a| a.id == crate::rules::money::test_fixtures::HDFC).unwrap().balance = 600_000;
+    for g in i.goals.iter_mut() {
+        (g.saved, g.saved_before) = (0, 0);
+    }
+    let p = plan(&i);
+    assert_eq!(p.safe_to_spend.paise.min(p.spending.personal_left_paise).max(0), 0, "nothing free");
+    let v = afford(&i, &p, &ask(200_000));
+    assert!(v.how.sums());
+    assert_ne!(v.verdict, Verdict::FitsIf, "{v:?}");
+    assert!(v.steps.iter().all(|s| !s.effect.ends_with("is ready a month later")), "{v:?}");
+    // With money in Want B, a take back covers it, and still no useless pause.
+    let b = i.goals.iter_mut().find(|g| g.id == "Want B").expect("Want B");
+    (b.saved, b.saved_before) = (700_000, 700_000);
+    let p = plan(&i);
+    let v = afford(&i, &p, &ask(200_000));
+    assert_eq!(v.verdict, Verdict::FitsIf);
+    assert_eq!(steps(&v), [(StepKind::TakeBack, "Want B", 200_000)]);
+}
+
+#[test]
+fn a_named_envelope_later_takes_x_itself() {
+    // S3-R24: FitsLater on a named envelope sets that envelope's monthly to X and its target to the
+    // price; done so, it is full by the month promised.
+    let mut i = owner();
+    let v = answer(&i, &AffordAsk { envelope_id: Some("Want B".into()), ..ask(3_000_000) });
+    assert_eq!(v.verdict, Verdict::FitsLater);
+    let e = v.new_envelope.clone().expect("the change");
+    assert_eq!((e.goal_id.as_deref(), e.target_paise), (Some("Want B"), 3_000_000));
+    let p = owner_plan(&i);
+    let w = walk(&i, &p, AHEAD_MONTHS);
+    let k = w.iter().position(|m| Some(m.start) == v.month).expect("a walked month") + 1;
+    let b = i.goals.iter_mut().find(|g| g.id == "Want B").unwrap();
+    (b.monthly, b.target) = (Some(e.monthly_paise), e.target_paise);
+    let p = owner_plan_any(&i);
+    let budgets = walk_budgets(&i, &p, k);
+    let last = budgets[k - 1].goals.iter().find(|g| g.id == "Want B").unwrap();
+    assert!(last.saved_paise + last.this_month_paise >= 3_000_000, "{} + {}", last.saved_paise, last.this_month_paise);
+    let ready = p.budget.goals.iter().find(|g| g.id == "Want B").and_then(|g| g.ready_by).unwrap();
+    assert!(month_index(ready) <= w[k - 1].month, "ready {ready} after {}", w[k - 1].label);
+}
+
+#[test]
+fn a_month_past_the_walk_is_not_within_12() {
+    // Minor 3: a month beyond the 12 walked is not answered as the 12th.
+    let i = owner();
+    let v = answer(&i, &AffordAsk { when: When::Month(month_index(date!(2028 - 06 - 01))), ..ask(3_000_000) });
+    assert_eq!((v.verdict, v.headline.as_str()), (Verdict::NotWithin12, "Not within 12 months"));
 }

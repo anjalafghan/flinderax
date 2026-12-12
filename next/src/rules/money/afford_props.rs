@@ -14,7 +14,7 @@ use crate::rules::money::plan_props::input;
 
 prop_compose! {
     /// The plan properties' inputs, with card EMIs and a pay day of any day of the month.
-    fn with_emis()(mut i in input(), emis in prop::collection::vec((0i64..2_000_000, 0i64..8, -3i32..3), 0..3), pay_day in 1u8..=31, ahead in 0i64..40) -> PlanInput {
+    fn with_emis()(mut i in input(), emis in prop::collection::vec((0i64..2_000_000, 0i64..8, -3i32..3, 0i64..2_000_000), 0..3), pay_day in 1u8..=31, ahead in 0i64..40) -> PlanInput {
         i.today += Duration::days(ahead);
         for inc in &mut i.incomes {
             inc.day = pay_day;
@@ -22,7 +22,7 @@ prop_compose! {
         i.emis = emis
             .into_iter()
             .enumerate()
-            .map(|(n, (monthly, left, from))| EmiIn { card_id: format!("c{n}"), monthly, remaining: monthly * left, months_left: left, as_of_month: month_index(i.today) + from })
+            .map(|(n, (monthly, left, from, billed))| EmiIn { card_id: format!("c{n}"), monthly, remaining: monthly * left, months_left: left, as_of_month: month_index(i.today) + from, billed })
             .collect();
         i
     }

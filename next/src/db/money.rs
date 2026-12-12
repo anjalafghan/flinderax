@@ -174,7 +174,8 @@ pub async fn load_input(conn: &mut SqliteConnection, user_id: &str, today: Date,
     let dated = dated::load(conn, user_id, &answered, crate::rules::money::replay::window_start(today), offset_minutes).await?;
     let tapped = dated::tapped(conn, user_id, offset_minutes).await?;
     let take_backs = wants::load_take_backs(conn, user_id, offset_minutes).await?;
-    let emis = cards::load_emis(conn, user_id, today).await?;
+    let mut emis = cards::load_emis(conn, user_id, today).await?;
+    cards::emi_billed(conn, user_id, period.start, today, &mut emis).await?;
     Ok(PlanInput {
         today,
         accounts,

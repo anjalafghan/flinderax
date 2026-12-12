@@ -335,7 +335,7 @@ effect: string, };
 
 export type StepKind = "pause" | "take_back";
 
-export type NewEnvelope = { name: string | null, target_paise: number, monthly_paise: number, by: string, };
+export type NewEnvelope = { goal_id: string | null, name: string | null, target_paise: number, monthly_paise: number, by: string, };
 
 export type EmiOut = { monthly_paise: number, months: number, fees_paise: number, total_paise: number, extra_paise: number, until: string, 
 /**

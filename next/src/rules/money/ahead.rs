@@ -3,7 +3,8 @@
 //!
 //! Each step starts the next pay period from the last:
 //! * goals hold what they held (the plan's figure, net of draws) plus the share the last period
-//!   still had to put in, capped at their targets; nothing is skipped, bought, drawn or taken back;
+//!   still had to put in, capped at their targets; nothing is skipped, bought, drawn or taken back,
+//!   except that a repeating envelope full and past its date starts over (S3-R22);
 //! * bank rows, questions, answers, taps and take backs are emptied, and nothing is moved yet;
 //! * its `budget()` is that of the period's money month (the month `money_label` names, F-I4), and
 //!   card EMIs still running that month come off its personal money.
@@ -15,7 +16,7 @@
 use time::{Date, Duration};
 
 use super::budget::{budget, Budget};
-use super::calendar::{first_of_month, money_label, money_month};
+use super::calendar::{add_months, clamped, first_of_month, money_label, money_month, month_index};
 use super::cards::emi_effective;
 use super::goals::GoalPlan;
 use super::input::{GoalBucket, PlanInput};
@@ -45,12 +46,22 @@ pub struct MonthAhead {
     pub envelopes: Vec<(String, String, i64, i64)>,
 }
 
-/// The current pay period, from the live plan's own figures. Its card EMIs are 0: the bank posts
-/// the month's instalment to the card, so this period's card spending (and personal money left)
-/// already holds it (F-I5). Only the months walked ahead take EMIs off.
+/// The current pay period, from the live plan's own figures. Its card EMIs are the instalments
+/// the cards do not show billed yet ([`held_now`], S3-R21): once the bank bills one, this period's
+/// card spending (and personal money left) holds it (F-I5), so it is not taken off twice.
 pub fn now(input: &PlanInput, plan: &Plan) -> MonthAhead {
-    let from = input.settings.household.pays_next_month_from_day;
-    month_ahead(input, &plan.budget, plan.period.start, money_month(plan.period.start, from), 0)
+    let month = money_month(plan.period.start, input.settings.household.pays_next_month_from_day);
+    month_ahead(input, &plan.budget, plan.period.start, month, held_now(input, month))
+}
+
+/// Of this pay period's (money month `month`'s) EMI instalments, what the cards do not show billed
+/// yet: held back from money free now until they do (S3-R21).
+pub fn held_now(input: &PlanInput, month: i32) -> i64 {
+    input
+        .emis
+        .iter()
+        .map(|e| emi_effective(e.monthly, e.remaining, e.months_left, e.as_of_month, month).0.saturating_sub(e.billed.max(0)).max(0))
+        .fold(0i64, i64::saturating_add)
 }
 
 /// The `n` pay periods after the current one.
@@ -95,6 +106,7 @@ fn next_input(prev: &PlanInput, goals: &[GoalPlan], from: u8) -> (PlanInput, Dat
     let after = Period::of(start, &prev.incomes).payday1;
     let money_starts = first_of_month(money_month(start, from));
     let today = if money_starts > start && money_starts < after { money_starts } else { start };
+    let month = money_month(start, from);
     let mut next = prev.clone();
     next.today = today;
     next.allocation = Default::default();
@@ -116,6 +128,20 @@ fn next_input(prev: &PlanInput, goals: &[GoalPlan], from: u8) -> (PlanInput, Dat
                 p.saved_paise.saturating_add(still).min(g.target.max(p.saved_paise))
             }
             None => g.saved,
+        };
+        // S3-R22: a repeating envelope full and past its date is bought, as "Bought" does: it holds
+        // nothing again and its date moves on by its repeat (from today when that is still behind).
+        let held = match (g.bucket, g.repeat_months, g.by) {
+            (GoalBucket::Wants, Some(r), Some(by)) if r > 0 && held >= g.target && month_index(by) < month => {
+                let on = |d: Date| {
+                    let (y, m) = add_months(d.year(), d.month(), r as i32);
+                    clamped(y, m, d.day())
+                };
+                let moved = on(by);
+                g.by = Some(if month_index(moved) < month { on(today) } else { moved });
+                0
+            }
+            _ => held,
         };
         (g.saved, g.saved_before, g.taken_back) = (held, held, 0);
         g.draws.clear();

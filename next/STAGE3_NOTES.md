@@ -13,22 +13,28 @@
   inside the period (pay on the 30th: the period from 30 Dec is planned as of 1 Jan), else the
   payday. With the payday itself, a goal following its date counted the payday's calendar month as
   one of its months left and came up a month short at its date (`walk_carries_goal_state_forward`).
-- **EMIs already in card spending (F-I5, Task 4).** On a copy of the production data: 1 card has
-  EMIs (1 EMI, `as_of_month` set); all 8 of its snapshots carry the bank's unbilled
-  numbers, so its spend is `total due + unbilled spent − unbilled credit`, which leaves loan
-  principal out and takes the instalment in once the bank posts it (in 2 of 7 consecutive
-  snapshot pairs unbilled spent rose by at least the instalment); its `total_due` was 0 in every
-  snapshot. So yes: this period's card spending already holds the month's instalment. The walk
-  takes EMIs off personal money only in the months it walks ahead (none of them has card spending
-  yet); month 0, the current period, takes none off, and afford's "now" reads the plan's personal
-  money left, which already holds it.
-- **FitsLater's envelope (F-I8, Task 4).** `NewEnvelope` carries `monthly_paise`: the envelope is
-  made with that set monthly amount, so it asks exactly X from next period (the date pace counts the
-  current month and would ask less). Task 4 owns no routes: `goals/create` accepting
-  `monthly_paise` for wants is Task 5's.
+- **EMIs and card spending (F-I5, S3-R21, Task 4).** Card spending counts an instalment only once
+  the bank bills it (it leaves the card's loan part, `outstanding − total due − unbilled spent +
+  unbilled credit`, and enters unbilled spent). The loader sets each EMI's `billed` from how far its
+  card's loan part dropped since the pay period began (snapshots with unbilled numbers only).
+  Month 0 and afford "now" hold back each running EMI's instalment less what is billed; the months
+  walked ahead take every running instalment off (none has card spending yet). On a copy of the
+  production data: 1 EMI; this period's instalment billed: no (so it is held back today).
+- **FitsLater's envelope (F-I8, S3-R24, Task 4).** `NewEnvelope` carries `monthly_paise`: the
+  envelope is made with that set monthly amount, so it asks exactly X from next period (the date
+  pace counts the current month and would ask less). With an envelope named it carries its
+  `goal_id`, and the tap makes no new envelope: that envelope's monthly becomes X and its target the
+  price. Task 4 owns no routes: `goals/create` accepting `monthly_paise` for wants, and applying a
+  named answer, are Tasks 5 and 6's.
+- **Repeating envelopes in the walk (S3-R22).** A repeating envelope full and past its date starts
+  over as "Bought" does: it holds ₹0, its date moves on by its repeat (from that day when still
+  behind), and it keeps taking its share.
+- **A pause in afford (S3-R23).** Each pause is decided by planning again with it made; it counts
+  for what personal money free really rises by, and one that frees nothing is not offered.
 - **Afford's month words.** "Fits in {Month}" names the money month of the last walked period (pay
   of 30 Sep is October money: "Fits in October"); `month` is that period's payday. An EMI's first
   instalment is counted in the first walked month (the next statement's: the plan has no statement
   day), so it is kept until the first of the month `months − 1` after it.
-- **Not within 12 months (F-I7).** Its how line is `Room over 12 months − Price = Short` (the short
-  shows as a negative figure); what 12 months would take is said in `say`.
+- **Not within 12 months (F-I7, Minor 1).** Its how line is `Price − Room over 12 months = Short`,
+  a positive shortfall; what 12 months would take is said in `say`. A month asked beyond the 12
+  walked answers Not within 12 months.
