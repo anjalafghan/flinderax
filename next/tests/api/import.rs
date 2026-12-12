@@ -352,6 +352,7 @@ async fn cred_credits_are_refiled_on_import() {
             ("phantom_bank_moves_dropped".to_string(), 0),
             ("phantom_move_links_cleared".to_string(), 0),
             ("phantom_statement_credits_dropped".to_string(), 0),
+            ("wallet_texts_dropped".to_string(), 0),
             ("cred_credits_refiled".to_string(), 1),
             ("taps_relinked".to_string(), 1),
             ("want_goals_as_envelopes".to_string(), 2),
@@ -404,6 +405,27 @@ async fn phantom_statement_credits_are_dropped() {
     assert!(report.repairs.contains(&("phantom_move_links_cleared".to_string(), 0)), "{:?}", report.repairs);
     let printed = report.to_string();
     assert!(printed.contains("phantom_statement_credits_dropped") && !printed.contains("Shop"), "{printed}");
+}
+
+/// The old app kept a railway wallet's own texts ("debited from your RWallet Account") as
+/// transactions with no account. They are money inside the wallet, never bank money: the import
+/// drops them. A top-up debited from a bank account, and any other row with no account, stay.
+#[tokio::test]
+async fn railway_wallet_texts_are_dropped() {
+    let dir = scratch();
+    let old = old_db(&dir).await;
+    alter_old(&old, "INSERT INTO transactions (txn_id, user_id, occurred_on, direction, amount_paise, merchant, category, account_id, source, dedupe_key, created_at, raw_text) VALUES
+        ('w1', 'u1', '2026-12-08', 'credit', 30000, NULL, 'income', NULL, 'sms', 'w1', '2026-12-08 03:55:05', 'Rs.300.00 credited to your RWallet Account on Dec  8 2026  9:25AM . Available Balance Rs.300.53. Indian Railway'),
+        ('w2', 'u1', '2026-12-08', 'debit', 3000, NULL, 'uncategorized', NULL, 'sms', 'w2', '2026-12-08 03:56:45', 'Rs.30.00 debited from your RWallet Account on Dec  8 2026  9:26AM . Available Balance Rs.270.53. Indian Railway'),
+        ('tu', 'u1', '2026-12-08', 'debit', 30000, 'Indian Railways UTS', 'transport', 'a_hdfc', 'sms', 'tu', '2026-12-08 03:55:05', 'Rs.300.00 debited from A/c XX0750 to VPA indianrailways@sbi'),
+        ('nx', 'u1', '2026-12-08', 'debit', 5000, 'Someone', 'uncategorized', NULL, 'sms', 'nx', '2026-12-08 04:00:00', 'Rs.50.00 paid to Someone')").await;
+    let new = dir.join("new.db");
+    let report = import::run(&old, &new, &dir.join("backups"), today()).await.unwrap();
+    let new = open(&new).await;
+    let ids: Vec<String> =
+        sqlx::query_scalar("SELECT txn_id FROM transactions WHERE txn_id IN ('w1', 'w2', 'tu', 'nx') ORDER BY txn_id").fetch_all(&new).await.unwrap();
+    assert_eq!(ids, ["nx", "tu"]);
+    assert!(report.repairs.contains(&("wallet_texts_dropped".to_string(), 2)), "{:?}", report.repairs);
 }
 
 #[tokio::test]

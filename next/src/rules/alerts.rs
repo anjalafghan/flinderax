@@ -342,7 +342,14 @@ pub fn is_not_a_transaction(text: &str) -> bool {
     let moved = regex!(r"(?i)\b(has been|was)\s+(debited|credited)\b|\b(debited|credited)\s+(from|to|in|with)\b|\bamount debited\b");
     let not_moved = regex!(r"(?i)\bnot\s+(been\s+)?(debited|credited|deducted)\b|\bno amount\b");
     let money_moved = moved.is_match(text) && !not_moved.is_match(text);
-    reject.is_match(text) || (offer.is_match(text) && !completed.is_match(text)) || (failed.is_match(text) && !money_moved)
+    reject.is_match(text) || (offer.is_match(text) && !completed.is_match(text)) || (failed.is_match(text) && !money_moved) || is_wallet_text(text)
+}
+
+/// A railway wallet's own text ("debited from your RWallet Account"): money moving inside the
+/// wallet, never in a bank account. Topping it up from a bank prints the account's masked digits
+/// and is not one of these.
+pub fn is_wallet_text(text: &str) -> bool {
+    regex!(r"(?i)\br-?\s?wallet\b|\birctc\s+e-?wallet\b").is_match(text) && masked_digits(text).is_empty()
 }
 
 /// Reads one alert. `None` when the text is not a completed transaction.
@@ -617,6 +624,17 @@ mod tests {
         assert_eq!((b.principal_paise, b.monthly_paise, b.months, b.last4.as_deref(), b.merchant.as_deref()), (3_299_900, 577_500, 6, Some("7420"), Some("Croma")));
         assert!(parse_emi_booking("Rs.5775.00 has been debited towards EMI on your HDFC Bank Credit Card 7420 on 07-12-26.").is_none());
         assert!(parse_emi_booking("Spent Rs.450.00 On HDFC Bank Card 1234 At SWIGGY On 2026-11-01:13:45:12").is_none());
+    }
+
+    #[test]
+    fn railway_wallet_texts_are_not_bank_money() {
+        // The wallet's own texts move money inside the railway wallet, not in a bank account.
+        assert!(parse("Rs.15.00 debited from your RWallet Account on Dec 12 2026 10:25AM . Available Balance Rs.265.53. Indian Railway").is_none());
+        assert!(parse("Rs.300.00 credited to your RWallet Account on Dec 08 2026 09:25AM . Available Balance Rs.300.53. Indian Railway").is_none());
+        assert!(parse("Rs 500 debited from your IRCTC eWallet. Available balance Rs 1200").is_none());
+        // Topping the wallet up from a bank account is real bank money and still counts.
+        let top_up = parse("Rs.300.00 debited from A/c XX0750 on 08-12-26 to VPA indianrailways@sbi Indian Railways UTS").unwrap();
+        assert_eq!(top_up.amount_paise, 30_000);
     }
 
     fn p(s: &str) -> Alert {

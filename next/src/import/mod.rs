@@ -260,6 +260,7 @@ async fn copy_tables(conn: &mut SqliteConnection, old: &mut SqliteConnection, ol
         report.notes.push(format!("{t} is filled from the copied rows ({how})"));
     }
     drop_phantom_credits(conn, report).await?;
+    drop_wallet_texts(conn, report).await?;
     refile_cred_credits(conn, report).await?;
     relink_taps(conn, today, report).await?;
     count_envelopes(conn, report).await?;
@@ -342,6 +343,27 @@ fn convert(conv: Conv, v: Val) -> Result<Val, String> {
         (Conv::OldTs, other) => Err(format!("{other:?} is not an old timestamp (YYYY-MM-DD HH:MM:SS)")),
         (Conv::UnixTs, other) => Err(format!("{other:?} is not unix seconds")),
     }
+}
+
+/// The old app kept a railway wallet's own texts as transactions with no account or card. They are
+/// money inside the wallet, never bank money, so they go; a row a move points at is left alone.
+async fn drop_wallet_texts(conn: &mut SqliteConnection, report: &mut ImportReport) -> anyhow::Result<()> {
+    let rows: Vec<(String, String)> = sqlx::query_as(
+        "SELECT txn_id, raw_text FROM transactions
+          WHERE account_id IS NULL AND card_id IS NULL AND raw_text IS NOT NULL
+            AND txn_id NOT IN (SELECT to_txn_id FROM moves WHERE to_txn_id IS NOT NULL)
+            AND txn_id NOT IN (SELECT from_txn_id FROM moves WHERE from_txn_id IS NOT NULL)",
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    let mut dropped = 0u64;
+    for (txn_id, raw) in rows {
+        if crate::rules::alerts::is_wallet_text(&raw) {
+            dropped += sqlx::query("DELETE FROM transactions WHERE txn_id = ?").bind(&txn_id).execute(&mut *conn).await?.rows_affected();
+        }
+    }
+    report.repairs.push(("wallet_texts_dropped".to_string(), dropped));
+    Ok(())
 }
 
 /// Before 11 Nov 2026 (old commit fe499c5) the old app's statement import read the Dr/Cr flag after
