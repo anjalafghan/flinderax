@@ -46,21 +46,22 @@ pub struct MonthAhead {
     pub envelopes: Vec<(String, String, i64, i64)>,
 }
 
-/// The current pay period, from the live plan's own figures. Its card EMIs are the instalments
-/// the cards do not show billed yet ([`held_now`], S3-R21): once the bank bills one, this period's
-/// card spending (and personal money left) holds it (F-I5), so it is not taken off twice.
+/// The current pay period, from the live plan's own figures. Its card EMIs are every running EMI's
+/// instalment for the period ([`held_now`], S3-R25): held back always, as the bank may not have
+/// billed it into card spending yet.
 pub fn now(input: &PlanInput, plan: &Plan) -> MonthAhead {
     let month = money_month(plan.period.start, input.settings.household.pays_next_month_from_day);
     month_ahead(input, &plan.budget, plan.period.start, month, held_now(input, month))
 }
 
-/// Of this pay period's (money month `month`'s) EMI instalments, what the cards do not show billed
-/// yet: held back from money free now until they do (S3-R21).
+/// This pay period's (money month `month`'s) EMI instalments: held back from money free now for
+/// the whole period (S3-R25). No card snapshot is read to guess whether one is billed yet: that
+/// signal moves with ordinary card spending, and a false release would overstate money free now.
 pub fn held_now(input: &PlanInput, month: i32) -> i64 {
     input
         .emis
         .iter()
-        .map(|e| emi_effective(e.monthly, e.remaining, e.months_left, e.as_of_month, month).0.saturating_sub(e.billed.max(0)).max(0))
+        .map(|e| emi_effective(e.monthly, e.remaining, e.months_left, e.as_of_month, month).0.max(0))
         .fold(0i64, i64::saturating_add)
 }
 

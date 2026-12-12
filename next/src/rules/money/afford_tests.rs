@@ -10,6 +10,7 @@ use crate::rules::money::ahead::{now, walk, walk_budgets, AHEAD_MONTHS};
 use crate::rules::money::calendar::month_index;
 use crate::rules::money::input::{EmiIn, GoalBucket, GoalIn, PlanInput};
 use crate::rules::money::test_fixtures::{need, owner_shape};
+use crate::rules::money::how::Term;
 use crate::rules::money::{plan, Plan};
 
 fn owner() -> PlanInput {
@@ -19,21 +20,24 @@ fn owner() -> PlanInput {
         let g = i.goals.iter_mut().find(|g| g.id == id).expect("the envelope");
         (g.saved, g.saved_before, g.priority, g.monthly) = (saved, saved, priority, Some(253_200));
     }
-    // This period's instalment is already billed (S3-R21; the held-back case is its own test).
-    i.emis = vec![EmiIn { card_id: "c1".into(), monthly: 381_500, remaining: 1_144_500, months_left: 3, as_of_month: month_index(date!(2026 - 11 - 01)), billed: 381_500 }];
+    i.emis = vec![EmiIn { card_id: "c1".into(), monthly: 381_500, remaining: 1_144_500, months_left: 3, as_of_month: month_index(date!(2026 - 11 - 01)) }];
     // HDFC holds enough for the month's savings move and card money, so a pause frees real money
     // (S3-R23: afford plans again with it made).
     i.accounts.iter_mut().find(|a| a.id == crate::rules::money::test_fixtures::HDFC).expect("HDFC").balance = 20_000_000;
     i
 }
 
-/// The plan, with ₹3,000 of personal money left and safe to spend (what the owner's card spending
-/// comes to on the day; afford reads these two figures, and what a pause changes them by).
+/// December's EMI instalment, held back from money free now all period (S3-R25).
+const HELD: i64 = 381_500;
+
+/// The plan, with ₹3,000 of personal money free once December's instalment is held back: ₹6,815
+/// left and safe to spend (what the owner's card spending comes to on the day; afford reads these
+/// two figures, and what a pause changes them by).
 fn owner_plan(i: &PlanInput) -> Plan {
     let mut p = plan(i);
     assert_eq!(p.budget.personal.paise, 539_700, "the owner's ₹5,397 personal");
-    p.spending.personal_left_paise = 300_000;
-    p.safe_to_spend.paise = 300_000;
+    p.spending.personal_left_paise = 300_000 + HELD;
+    p.safe_to_spend.paise = 300_000 + HELD;
     p
 }
 
@@ -136,13 +140,13 @@ fn the_walk_frees_the_emi_after_january() {
 }
 
 #[test]
-fn the_emi_this_period_is_already_card_spending() {
-    // F-I5: the bank posts the month's instalment to the card, so this period's card spending (and
-    // personal money left) already holds it. Only the months walked ahead take it off.
+fn month_zero_holds_back_this_periods_instalment() {
+    // S3-R25: December's instalment comes off month 0 whatever the card shows; January's off the
+    // first month walked.
     let i = owner();
     let p = owner_plan(&i);
     let m = now(&i, &p);
-    assert_eq!((m.emis_paise, m.personal_paise, m.room_paise), (0, 539_700, 539_700 / 2));
+    assert_eq!((m.emis_paise, m.personal_paise, m.room_paise), (HELD, 539_700, (539_700 - HELD) / 2));
     assert_eq!(walk(&i, &p, 1)[0].emis_paise, 381_500);
 }
 
@@ -180,8 +184,8 @@ fn walk_carries_goal_state_forward() {
 /// The plan with the owner's ₹3,000 left and safe to spend, whatever its personal money.
 fn owner_plan_any(i: &PlanInput) -> Plan {
     let mut p = plan(i);
-    p.spending.personal_left_paise = 300_000;
-    p.safe_to_spend.paise = 300_000;
+    p.spending.personal_left_paise = 300_000 + HELD;
+    p.safe_to_spend.paise = 300_000 + HELD;
     p
 }
 
@@ -241,7 +245,7 @@ fn nothing_fits_says_what_it_would_take() {
     let v = answer(&i, &ask(50_000_000));
     assert_eq!((v.verdict, v.headline.as_str(), v.month), (Verdict::NotWithin12, "Not within 12 months", None));
     let room: i64 = walk(&i, &owner_plan(&i), AHEAD_MONTHS).iter().map(|m| m.room_paise).sum();
-    // Minor 1: Price − Room = Short, a positive shortfall.
+    // Minor 1: 12 months of room fall short: Price − Room = Short, a positive shortfall.
     assert_eq!(v.how.terms.iter().map(|t| t.paise).collect::<Vec<_>>(), [50_000_000, -room]);
     assert_eq!((v.how.result_paise, v.how.result_label.as_str()), (50_000_000 - room, "Short"));
     assert!(v.say.starts_with("It would take ₹41,666.67 a month for 12 months"), "{}", v.say);
@@ -317,33 +321,65 @@ fn the_ask_keeps_the_old_defaults_and_ranges() {
 }
 
 #[test]
-fn an_unposted_instalment_is_held_back_now() {
-    // S3-R21: until the card shows this period's instalment billed, card spending does not hold it,
-    // so month 0 and afford "now" hold it back. Once billed it is not counted twice. Walked months
-    // are unchanged.
+fn the_instalment_is_always_held_back_now() {
+    // S3-R25: month 0 and afford "now" hold back each running EMI's instalment for the whole
+    // period, with no card snapshot read (the input carries none to read), and the how line says so.
+    let i = owner();
+    let mut p = owner_plan(&i);
+    (p.spending.personal_left_paise, p.safe_to_spend.paise) = (500_000, 500_000);
+    let v = afford(&i, &p, &ask(10_000));
+    assert!(v.how.sums());
+    assert_eq!(v.how.terms[..2], [Term::new("Personal money free", 500_000), Term::new("EMI instalment held back", -HELD)]);
+    assert_eq!(v.how.result_paise, 500_000 - HELD - 10_000);
+    // ₹1,185 free: ₹1,185 fits from personal money, ₹1,186 does not.
+    assert_eq!(afford(&i, &p, &ask(118_500)).verdict, Verdict::FitsNow);
+    assert_ne!(afford(&i, &p, &ask(118_600)).headline, "Fits from your personal money");
+    // Never below ₹0: ₹3,000 left and safe to spend, ₹3,815 held.
+    (p.spending.personal_left_paise, p.safe_to_spend.paise) = (300_000, 300_000);
+    let v = afford(&i, &p, &ask(10_000));
+    assert!(v.how.sums());
+    assert_eq!(v.how.terms[..3], [Term::new("Personal money free", 300_000), Term::new("EMI instalment held back", -HELD), Term::new("Not below ₹0", HELD - 300_000)]);
+    // No EMI running: nothing held, no term.
+    let mut j = owner();
+    j.emis.clear();
+    let v = afford(&j, &p, &ask(10_000));
+    assert_eq!(v.how.terms.len(), 2, "{:?}", v.how);
+}
+
+#[test]
+fn a_lean_month_says_which() {
+    // S3-R26: ₹40,000 is less than 12 months of room, but no plan passes: February (after January
+    // takes both pauses) has room for ₹2,698.50 against ₹3,333.34 a month. The line is that month's.
+    let i = owner();
+    let v = answer(&i, &ask(4_000_000));
+    assert_eq!((v.verdict, v.headline.as_str()), (Verdict::NotWithin12, "Not within 12 months"));
+    let room: i64 = walk(&i, &owner_plan(&i), AHEAD_MONTHS).iter().map(|m| m.room_paise).sum();
+    assert!(room >= 4_000_000);
+    assert_eq!(
+        v.how.terms,
+        [Term::new("₹3,333.34 a month", 333_334), Term::new("Room in February", -269_850)]
+    );
+    assert_eq!((v.how.result_paise, v.how.result_label.as_str()), (333_334 - 269_850, "Short"));
+    assert!(v.say.contains("February"), "{}", v.say);
+}
+
+#[test]
+fn a_pause_that_frees_part_of_its_share_counts_for_that_part() {
+    // S3-R23: with HDFC at ₹80,000 the month's savings move is only partly funded; pausing Want B
+    // (₹2,532 a month) raises personal money left by ₹2,532 but Safe to Spend by only ₹561.
     let mut i = owner();
-    i.emis[0].billed = 0;
-    let rich = |i: &PlanInput| {
-        let mut p = owner_plan(i);
-        (p.spending.personal_left_paise, p.safe_to_spend.paise) = (500_000, 500_000);
-        p
-    };
-    let free = |i: &PlanInput| afford(i, &rich(i), &ask(10_000)).how.terms[0].paise;
-    assert_eq!(free(&i), 500_000 - 381_500);
-    let p = rich(&i);
-    assert_eq!((now(&i, &p).emis_paise, now(&i, &p).room_paise), (381_500, (539_700 - 381_500) / 2));
-    assert_eq!(walk(&i, &p, 1)[0].emis_paise, 381_500);
-    // Billed in part: only the rest is held back.
-    i.emis[0].billed = 100_000;
-    assert_eq!(free(&i), 500_000 - 281_500);
-    // Billed: card spending holds it now.
-    i.emis[0].billed = 381_500;
-    let p = rich(&i);
-    assert_eq!((free(&i), now(&i, &p).emis_paise), (500_000, 0));
-    assert_eq!(walk(&i, &p, 1)[0].emis_paise, 381_500);
-    // Held back money is never more than what is free: ₹3,000 free, ₹3,815 held.
-    i.emis[0].billed = 0;
-    assert_eq!(answer(&i, &ask(10_000)).how.terms[0].paise, 0);
+    i.emis.clear();
+    i.accounts.iter_mut().find(|a| a.id == crate::rules::money::test_fixtures::HDFC).unwrap().balance = 8_000_000;
+    let p = plan(&i);
+    assert_eq!((p.spending.personal_left_paise, p.safe_to_spend.paise), (539_700, 539_700));
+    let v = afford(&i, &p, &ask(539_800));
+    assert_eq!(v.verdict, Verdict::FitsIf);
+    assert_eq!(steps(&v), [(StepKind::Pause, "Want B", 56_100)]);
+    assert!(v.how.sums());
+    // ₹561 more than it frees takes a take back too, never a second share counted twice.
+    let v = afford(&i, &p, &ask(539_700 + 56_100 + 1_000));
+    assert_eq!(steps(&v)[0], (StepKind::Pause, "Want B", 56_100));
+    assert_eq!(v.how.result_paise, 0);
 }
 
 #[test]
@@ -413,4 +449,7 @@ fn a_month_past_the_walk_is_not_within_12() {
     let i = owner();
     let v = answer(&i, &AffordAsk { when: When::Month(month_index(date!(2028 - 06 - 01))), ..ask(3_000_000) });
     assert_eq!((v.verdict, v.headline.as_str()), (Verdict::NotWithin12, "Not within 12 months"));
+    // It would fit in 12 months: the line says what covers it, never a negative "Short".
+    assert_eq!((v.how.result_label.as_str(), v.how.result_paise), ("Left over", 0));
+    assert!(v.say.starts_with("June 2028 is more than 12 months ahead"), "{}", v.say);
 }

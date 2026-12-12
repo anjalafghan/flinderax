@@ -1,8 +1,8 @@
 //! "Can I afford it?" over the next 12 pay periods, on the engine's own figures (Stage 3).
 //!
 //! 1. **Now:** from personal money that is both left and safe to spend (the live plan's figures,
-//!    money moved back from envelopes included, S3-R14), less EMI instalments the cards do not show
-//!    billed yet (S3-R21); a named envelope first; else by pausing envelopes whose money has not
+//!    money moved back from envelopes included, S3-R14), less this period's EMI instalments, held
+//!    back always (S3-R25); a named envelope first; else by pausing envelopes whose money has not
 //!    moved this month (each counted for what planning again with it made really frees, S3-R23),
 //!    then taking back from what they hold, lowest priority first.
 //! 2. **Later:** the first number of months `k` (1..=12) where putting `ceil(need / k)` a month into
@@ -248,11 +248,12 @@ pub fn with_gst(fee: i64) -> i64 {
 /// The answer to `ask` on the plan of `input`. A refused ask ([`check`]) is not answered here.
 pub fn afford(input: &PlanInput, plan: &Plan, ask: &AffordAsk) -> AffordAnswer {
     let ahead = walk(input, plan, AHEAD_MONTHS);
-    // S3-R21: an instalment the card does not show billed is not in card spending yet.
+    // S3-R25: this period's EMI instalments are held back, always.
     let held = held_now(input, money_month(plan.period.start, input.settings.household.pays_next_month_from_day));
-    let free = plan.spending.personal_left_paise.min(plan.safe_to_spend.paise).saturating_sub(held).max(0);
+    let raw = plan.spending.personal_left_paise.min(plan.safe_to_spend.paise).max(0);
+    let free = raw.saturating_sub(held).max(0);
     let named = ask.envelope_id.as_deref().and_then(|id| envelope(input, plan, id));
-    let at = Ask { input, plan, price: ask.price_paise, free, held, named, ahead: &ahead };
+    let at = Ask { input, plan, price: ask.price_paise, free, held, raw, named, ahead: &ahead };
     match ask.pay {
         Pay::Emi { months, rate_bps, fee_paise } => at.emi(months, rate_bps, fee_paise),
         Pay::Now => match ask.when {
@@ -260,7 +261,7 @@ pub fn afford(input: &PlanInput, plan: &Plan, ask: &AffordAsk) -> AffordAnswer {
             When::Month(m) if ahead.first().is_some_and(|a| m >= a.month) => match ahead.iter().position(|a| a.month >= m) {
                 Some(i) => at.later(Some(i + 1)),
                 // Beyond the months walked: not within 12 months (Minor 3), never the 12th.
-                None => at.not_within(ask.price_paise.saturating_sub(at.named_saved()).max(0)),
+                None => at.beyond(m),
             },
             _ => at.now().unwrap_or_else(|| at.later(None)),
         },
@@ -275,14 +276,19 @@ fn envelope<'a>(input: &'a PlanInput, plan: &'a Plan, id: &str) -> Option<Envelo
     Some((g, plan.budget.goals.iter().find(|p| p.id == id)?))
 }
 
+/// A pause in the plan to save up: (month, envelope id, name, share).
+type LaterPause = (usize, String, String, i64);
+
 struct Ask<'a> {
     input: &'a PlanInput,
     plan: &'a Plan,
     price: i64,
-    /// Personal money both left and safe to spend, less EMI instalments not billed yet.
+    /// Personal money both left and safe to spend, less the EMI instalments held back.
     free: i64,
-    /// This period's EMI instalments the cards do not show billed yet (S3-R21).
+    /// This period's EMI instalments, held back (S3-R25).
     held: i64,
+    /// Personal money both left and safe to spend, before the hold (never below ₹0).
+    raw: i64,
     named: Option<Envelope<'a>>,
     ahead: &'a [MonthAhead],
 }
@@ -298,8 +304,17 @@ impl Ask<'_> {
     }
 
     /// The how line's start: personal money free, and the named envelope.
+    /// Personal money free now: left and safe to spend, less the EMI instalments held back (S3-R25,
+    /// its own term so the owner sees why), never below ₹0.
     fn have(&self) -> How {
-        let how = How::new(Term::new("Personal money free", self.free));
+        let raw = self.raw;
+        let mut how = How::new(Term::new("Personal money free", raw));
+        if self.held > 0 {
+            how = how.minus("EMI instalment held back", self.held);
+            if self.held > raw {
+                how = how.plus("Not below ₹0", self.held - raw);
+            }
+        }
         match self.named {
             Some((g, p)) => how.plus(g.name.clone(), p.saved_paise.max(0)),
             None => how,
@@ -404,7 +419,7 @@ impl Ask<'_> {
         let need = self.price.saturating_sub(self.named_saved()).max(0);
         let n = self.ahead.len();
         let per = |k: usize| if need <= 0 { 0 } else { (need - 1) / k as i64 + 1 };
-        let fits = |k: usize| self.fits(k, per(k));
+        let fits = |k: usize| self.fits(k, per(k)).ok();
         if let Some(k) = asked.filter(|&k| (1..=n).contains(&k))
             && let Some(pauses) = fits(k)
         {
@@ -419,9 +434,9 @@ impl Ask<'_> {
 
     /// Whether `x` a month fits each of the first `k` months, and the pauses it takes: (month,
     /// envelope id, name, share), each envelope at most once over the whole plan, lowest priority
-    /// first.
-    fn fits(&self, k: usize, x: i64) -> Option<Vec<(usize, String, String, i64)>> {
-        let mut pauses: Vec<(usize, String, String, i64)> = Vec::new();
+    /// first. Otherwise the first month it does not fit: (month, its room, what pauses add there).
+    fn fits(&self, k: usize, x: i64) -> Result<Vec<LaterPause>, (usize, i64, i64)> {
+        let mut pauses: Vec<LaterPause> = Vec::new();
         for (j, m) in self.ahead.iter().enumerate().take(k) {
             let mut have = m.room_paise;
             let mut candidates: Vec<&(String, String, i64, i64)> = m
@@ -438,10 +453,10 @@ impl Ask<'_> {
                 pauses.push((j, e.0.clone(), e.1.clone(), e.3));
             }
             if have < x {
-                return None;
+                return Err((j, m.room_paise, have.saturating_sub(m.room_paise)));
             }
         }
-        Some(pauses)
+        Ok(pauses)
     }
 
     fn fits_later(&self, k: usize, x: i64, pauses: Vec<(usize, String, String, i64)>, prefix: String) -> AffordAnswer {
@@ -466,11 +481,47 @@ impl Ask<'_> {
         v
     }
 
-    /// Not within 12 months: price − Σ room = short (F-I7, Minor 1), and what it would take.
+    /// A month past the 12 walked: not within 12 months (Minor 3). When an even amount over the 12
+    /// would cover it, its how line says so (`Saved (12 × X) − Price = Left over`); else as
+    /// [`Self::not_within`].
+    fn beyond(&self, m: i32) -> AffordAnswer {
+        let need = self.price.saturating_sub(self.named_saved()).max(0);
+        let n = self.ahead.len().max(1);
+        let x = if need <= 0 { 0 } else { (need - 1) / n as i64 + 1 };
+        if self.fits(self.ahead.len(), x).is_err() {
+            return self.not_within(need);
+        }
+        let mut how = How::new(Term::new(format!("Saved ({n} × {})", format_inr(x)), x.saturating_mul(n as i64)));
+        if let Some((g, p)) = self.named {
+            how = how.plus(g.name.clone(), p.saved_paise.max(0));
+        }
+        let mut v = self.answer(Verdict::NotWithin12, "Not within 12 months".into(), how.minus("Price", self.price).equals("Left over"));
+        v.say = format!("{} is more than 12 months ahead; {} a month for {n} months would cover it.", self.month(m), format_inr(x));
+        v.monthly_paise = x;
+        v
+    }
+
+    /// Not within 12 months, and what it would take: price − Σ room = short when 12 months of room
+    /// fall short (F-I7, Minor 1), else the lean month's line (S3-R26). Short is always positive.
     fn not_within(&self, need: i64) -> AffordAnswer {
         let room = self.ahead.iter().map(|m| m.room_paise).fold(0i64, i64::saturating_add);
         let months = self.ahead.len().max(1) as i64;
         let x = if need <= 0 { 0 } else { (need - 1) / months + 1 };
+        // 12 months hold enough, but one month is too lean for an even amount: that month's line,
+        // `X a month − room in {Month} = short` (S3-R26).
+        if room >= need
+            && let Err((j, lean, paused)) = self.fits(self.ahead.len(), x)
+        {
+            let when = self.month(self.ahead[j].month);
+            let mut how = How::new(Term::new(format!("{} a month", format_inr(x)), x)).minus(format!("Room in {when}"), lean);
+            if paused > 0 {
+                how = how.minus(format!("Pauses in {when}"), paused);
+            }
+            let mut v = self.answer(Verdict::NotWithin12, "Not within 12 months".into(), how.equals("Short"));
+            v.say = format!("It would take {} a month for {months} months, but {when} has room for only {}.", format_inr(x), format_inr(lean.saturating_add(paused)));
+            v.monthly_paise = x;
+            return v;
+        }
         // Price − room (− the named envelope) = short, a positive shortfall (Minor 1).
         let mut how = How::new(Term::new("Price", self.price)).minus(format!("Room over {months} months"), room);
         if let Some((g, p)) = self.named {

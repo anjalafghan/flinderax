@@ -13,13 +13,13 @@
   inside the period (pay on the 30th: the period from 30 Dec is planned as of 1 Jan), else the
   payday. With the payday itself, a goal following its date counted the payday's calendar month as
   one of its months left and came up a month short at its date (`walk_carries_goal_state_forward`).
-- **EMIs and card spending (F-I5, S3-R21, Task 4).** Card spending counts an instalment only once
-  the bank bills it (it leaves the card's loan part, `outstanding − total due − unbilled spent +
-  unbilled credit`, and enters unbilled spent). The loader sets each EMI's `billed` from how far its
-  card's loan part dropped since the pay period began (snapshots with unbilled numbers only).
-  Month 0 and afford "now" hold back each running EMI's instalment less what is billed; the months
-  walked ahead take every running instalment off (none has card spending yet). On a copy of the
-  production data: 1 EMI; this period's instalment billed: no (so it is held back today).
+- **EMIs and money free now (F-I5, S3-R25, Task 4).** Card spending counts an instalment only once
+  the bank bills it, and no card snapshot tells reliably when that is: on a copy of the production
+  data the card's loan part moved with ordinary card activity in 3 of 7 snapshot pairs. So month 0
+  and afford "now" always hold back each running EMI's instalment for the current period (the how
+  line shows it as "EMI instalment held back", never below ₹0); the months walked ahead take every
+  running instalment off (none has card spending yet). After the bank bills it, afford "now" is
+  cautious by one instalment until the period ends.
 - **FitsLater's envelope (F-I8, S3-R24, Task 4).** `NewEnvelope` carries `monthly_paise`: the
   envelope is made with that set monthly amount, so it asks exactly X from next period (the date
   pace counts the current month and would ask less). With an envelope named it carries its
@@ -35,6 +35,9 @@
   of 30 Sep is October money: "Fits in October"); `month` is that period's payday. An EMI's first
   instalment is counted in the first walked month (the next statement's: the plan has no statement
   day), so it is kept until the first of the month `months − 1` after it.
-- **Not within 12 months (F-I7, Minor 1).** Its how line is `Price − Room over 12 months = Short`,
-  a positive shortfall; what 12 months would take is said in `say`. A month asked beyond the 12
-  walked answers Not within 12 months.
+- **Not within 12 months (F-I7, Minor 1, S3-R26).** When 12 months of room fall short, its how line
+  is `Price − Room over 12 months = Short`; when they would hold enough but one month is too lean
+  for an even amount, it is that month's: `₹X a month − Room in {Month} (− Pauses in {Month}) =
+  Short`. Short is always positive. What it would take is said in `say`. A month asked beyond the
+  12 walked answers Not within 12 months; when 12 even months would cover it, its line is
+  `Saved (12 × X) − Price = Left over`.
