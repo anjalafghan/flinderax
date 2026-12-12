@@ -954,7 +954,7 @@ mod tests {
     #[test]
     fn a_date_far_from_both_of_us_takes_most_of_the_day() {
         let mut cfg = Ctx::for_tests();
-        cfg.people = [("Anjal".into(), Some((19.0, 73.05))), ("Diya".into(), Some((19.28, 72.87)))];
+        cfg.people = [("Asha".into(), Some((19.0, 73.05))), ("Mira".into(), Some((19.28, 72.87)))];
         let a = Activity { setting: "local".into(), lat: Some(19.136), lng: Some(72.83), duration: "short".into(), ..Default::default() };
         let [ulwe, mira] = travel_minutes(&cfg, &a);
         assert!(ulwe.unwrap() > 60 && mira.unwrap() > 30, "{ulwe:?} {mira:?}");

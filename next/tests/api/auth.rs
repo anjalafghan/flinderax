@@ -67,7 +67,7 @@ async fn counting_app() -> (TestApp, Arc<AtomicUsize>) {
 async fn old_token_still_verifies() {
     let key = auth::key_from_bytes(hex32(OLD_KEY_HEX));
     let app = app_with(move |s| AppState { paseto_key: key, ..s }, |_| Router::new()).await;
-    app.exec("INSERT INTO users (user_id, user_name, user_password, user_role) VALUES ('u1', 'anjal', 'x', 'user')").await;
+    app.exec("INSERT INTO users (user_id, user_name, user_password, user_role) VALUES ('u1', 'asha', 'x', 'user')").await;
     let token = OLD_TOKEN.trim();
     let bearer = format!("Bearer {token}");
     let res = app.call(Method::GET, "/api/me", &[("authorization", &bearer)], None).await;
@@ -84,7 +84,7 @@ async fn old_token_still_verifies() {
 #[tokio::test]
 async fn a_token_under_another_key_is_refused() {
     let app = app().await;
-    app.exec("INSERT INTO users (user_id, user_name, user_password, user_role) VALUES ('u1', 'anjal', 'x', 'user')").await;
+    app.exec("INSERT INTO users (user_id, user_name, user_password, user_role) VALUES ('u1', 'asha', 'x', 'user')").await;
     let bearer = format!("Bearer {}", OLD_TOKEN.trim());
     let res = app.call(Method::GET, "/api/me", &[("authorization", &bearer)], None).await;
     assert_eq!(res.status, StatusCode::UNAUTHORIZED);
@@ -94,8 +94,8 @@ async fn a_token_under_another_key_is_refused() {
 #[tokio::test]
 async fn cookie_login_sets_joy_session() {
     let app = app().await;
-    assert_eq!(app.register("anjal", PASSWORD).await.json, json!({"status": true}));
-    let res = app.login("anjal", PASSWORD).await;
+    assert_eq!(app.register("asha", PASSWORD).await.json, json!({"status": true}));
+    let res = app.login("asha", PASSWORD).await;
     assert_eq!(res.status, StatusCode::OK);
     let token = res.json["access_token"].as_str().unwrap();
     assert_eq!(res.json["cookie"], true);
@@ -108,10 +108,10 @@ async fn cookie_login_sets_joy_session() {
     let cookie = format!("joy_session={token}");
     let me = app.call(Method::GET, "/api/me", &[("cookie", &cookie)], None).await;
     assert_eq!(me.status, StatusCode::OK);
-    assert_eq!((me.json["user_name"].as_str(), me.json["user_role"].as_str()), (Some("anjal"), Some("user")));
+    assert_eq!((me.json["user_name"].as_str(), me.json["user_role"].as_str()), (Some("asha"), Some("user")));
 
     // Over https (Fly says so) the cookie is Secure too.
-    let body = json!({"user_name": "anjal", "user_password": PASSWORD});
+    let body = json!({"user_name": "asha", "user_password": PASSWORD});
     let res = app.call(Method::POST, "/api/common/login", &[("x-forwarded-proto", "https")], Some(body)).await;
     assert!(set_cookies(&res)[0].ends_with("; Max-Age=2592000; Secure"));
 }
@@ -128,8 +128,8 @@ async fn logout_clears_the_cookie_without_a_session() {
 #[tokio::test]
 async fn wrong_password_and_unknown_user_answer_the_same() {
     let app = app().await;
-    app.register("anjal", PASSWORD).await;
-    for (name, pass) in [("anjal", "wrong password"), ("nobody", PASSWORD)] {
+    app.register("asha", PASSWORD).await;
+    for (name, pass) in [("asha", "wrong password"), ("nobody", PASSWORD)] {
         let res = app.login(name, pass).await;
         assert_eq!(res.status, StatusCode::UNAUTHORIZED);
         assert_eq!(res.json["message"], "Invalid username or password");
@@ -140,24 +140,24 @@ async fn wrong_password_and_unknown_user_answer_the_same() {
 async fn register_keeps_the_old_rules() {
     let app = app().await;
     let reg = |name: &str, pass: &str, code: &str| json!({"user_name": name, "user_password": pass, "signup_code": code, "user_role": "admin"});
-    let res = app.post("/api/common/register", reg("anjal", PASSWORD, "nope")).await;
+    let res = app.post("/api/common/register", reg("asha", PASSWORD, "nope")).await;
     assert_eq!((res.status, res.json["message"].as_str()), (StatusCode::FORBIDDEN, Some("That sign-up code isn't right.")));
     let res = app.post("/api/common/register", reg("a b", PASSWORD, SIGNUP_CODE)).await;
     assert_eq!(res.status, StatusCode::BAD_REQUEST);
     assert_eq!(res.json["message"], "Username must be 3-32 characters: letters, digits, '_', '-' or '.'");
-    let res = app.post("/api/common/register", reg("anjal", "short", SIGNUP_CODE)).await;
+    let res = app.post("/api/common/register", reg("asha", "short", SIGNUP_CODE)).await;
     assert_eq!((res.status, res.json["message"].as_str()), (StatusCode::BAD_REQUEST, Some("Password must be 8-128 characters")));
     // The code is compared trimmed; the client's role is ignored.
-    assert_eq!(app.post("/api/common/register", reg("anjal", PASSWORD, &format!(" {SIGNUP_CODE} "))).await.status, StatusCode::OK);
+    assert_eq!(app.post("/api/common/register", reg("asha", PASSWORD, &format!(" {SIGNUP_CODE} "))).await.status, StatusCode::OK);
     assert_eq!(app.scalar("SELECT COUNT(*) FROM users WHERE user_role = 'user'").await, 1);
-    let res = app.post("/api/common/register", reg("anjal", PASSWORD, SIGNUP_CODE)).await;
+    let res = app.post("/api/common/register", reg("asha", PASSWORD, SIGNUP_CODE)).await;
     assert_eq!((res.status, res.json["message"].as_str()), (StatusCode::CONFLICT, Some("Username is already taken")));
 }
 
 #[tokio::test]
 async fn without_a_signup_code_sign_ups_are_closed() {
     let app = app_with(|s| AppState { signup_code: "  ".into(), ..s }, |_| Router::new()).await;
-    let res = app.post("/api/common/register", json!({"user_name": "anjal", "user_password": PASSWORD})).await;
+    let res = app.post("/api/common/register", json!({"user_name": "asha", "user_password": PASSWORD})).await;
     assert_eq!(res.status, StatusCode::FORBIDDEN);
     assert_eq!(res.json["message"], "Sign-ups are closed. Ask the owner for a sign-up code.");
 }
@@ -177,7 +177,7 @@ async fn no_token_and_api_tokens_are_401() {
 #[tokio::test]
 async fn unsafe_cookie_request_without_x_joy_is_403() {
     let (app, runs) = counting_app().await;
-    let s = app.sign_up("anjal").await;
+    let s = app.sign_up("asha").await;
     let res = app.call(Method::POST, "/api/test/echo", &[("cookie", &s.cookie)], Some(json!({}))).await;
     assert_eq!(res.status, StatusCode::FORBIDDEN);
     assert_eq!(res.json["message"], "Missing request header.");
@@ -192,7 +192,7 @@ async fn unsafe_cookie_request_without_x_joy_is_403() {
 #[tokio::test]
 async fn bumped_token_version_signs_out() {
     let app = app().await;
-    let s = app.sign_up("anjal").await;
+    let s = app.sign_up("asha").await;
     assert_eq!(app.call(Method::GET, "/api/me", &[("cookie", &s.cookie)], None).await.status, StatusCode::OK);
     app.exec("UPDATE users SET token_version = token_version + 1").await;
     for h in [("cookie", s.cookie.clone()), ("authorization", s.bearer())] {
@@ -200,7 +200,7 @@ async fn bumped_token_version_signs_out() {
         assert_eq!((res.status, res.json["message"].as_str()), (StatusCode::UNAUTHORIZED, Some("Please sign in again.")));
     }
     // A new sign-in carries the new version.
-    let res = app.login("anjal", PASSWORD).await;
+    let res = app.login("asha", PASSWORD).await;
     let bearer = format!("Bearer {}", res.json["access_token"].as_str().unwrap());
     assert_eq!(app.call(Method::GET, "/api/me", &[("authorization", &bearer)], None).await.status, StatusCode::OK);
     // A deleted user's token ends too.
@@ -211,7 +211,7 @@ async fn bumped_token_version_signs_out() {
 #[tokio::test]
 async fn the_role_comes_from_the_database() {
     let app = app().await;
-    let s = app.sign_up("anjal").await;
+    let s = app.sign_up("asha").await;
     app.exec("UPDATE users SET user_role = 'admin'").await;
     let res = app.call(Method::GET, "/api/me", &[("authorization", &s.bearer())], None).await;
     assert_eq!(res.json["user_role"], "admin");
@@ -220,7 +220,7 @@ async fn the_role_comes_from_the_database() {
 #[tokio::test]
 async fn a_session_past_halfway_is_renewed() {
     let app = app().await;
-    let s = app.sign_up("anjal").await;
+    let s = app.sign_up("asha").await;
     let state_key = auth::key_from_bytes(joy_next::state::TEST_PASETO_KEY);
     let mint = |days: i64| auth::mint(&s.user_id, "user", 0, OffsetDateTime::now_utc() + Duration::days(days), &state_key).ok().unwrap();
 
@@ -246,7 +246,7 @@ async fn a_session_past_halfway_is_renewed() {
 #[tokio::test]
 async fn idempotent_post_replays_success() {
     let (app, runs) = counting_app().await;
-    let s = app.sign_up("anjal").await;
+    let s = app.sign_up("asha").await;
     let post = |key: &'static str, path: &'static str| {
         let (app, bearer) = (app.clone(), s.bearer());
         async move { app.call(Method::POST, path, &[("authorization", &bearer), ("idempotency-key", key)], Some(json!({}))).await }
@@ -298,7 +298,7 @@ async fn request_still_running_answers_409() {
         },
     )
     .await;
-    let s = app.sign_up("anjal").await;
+    let s = app.sign_up("asha").await;
     let headers = [("authorization".to_string(), s.bearer()), ("idempotency-key".to_string(), "slow-1".to_string())];
     let send = |app: TestApp| {
         let headers = headers.clone();
@@ -322,14 +322,14 @@ async fn request_still_running_answers_409() {
 #[tokio::test]
 async fn login_is_rate_limited() {
     let app = app().await;
-    app.register("anjal", PASSWORD).await;
+    app.register("asha", PASSWORD).await;
     // Ten failures per name per minute; then even the right password waits.
     for _ in 0..10 {
-        assert_eq!(app.login("anjal", "wrong password").await.status, StatusCode::UNAUTHORIZED);
+        assert_eq!(app.login("asha", "wrong password").await.status, StatusCode::UNAUTHORIZED);
     }
-    let res = app.login("anjal", PASSWORD).await;
+    let res = app.login("asha", PASSWORD).await;
     assert_eq!((res.status, res.json["message"].as_str()), (StatusCode::TOO_MANY_REQUESTS, Some("Too many attempts, try again in a minute")));
-    assert_eq!(app.login("Anjal", PASSWORD).await.status, StatusCode::TOO_MANY_REQUESTS, "names count case-blind");
+    assert_eq!(app.login("Asha", PASSWORD).await.status, StatusCode::TOO_MANY_REQUESTS, "names count case-blind");
 
     // Thirty attempts per address per minute, whatever the name (over-long names skip Argon2).
     let app = app_with(|s| s, |_| Router::new()).await;
@@ -346,7 +346,7 @@ async fn login_is_rate_limited() {
 #[tokio::test]
 async fn registration_is_rate_limited() {
     let app = app().await;
-    let wrong = json!({"user_name": "anjal", "user_password": PASSWORD, "signup_code": "nope"});
+    let wrong = json!({"user_name": "asha", "user_password": PASSWORD, "signup_code": "nope"});
     for _ in 0..5 {
         assert_eq!(app.post("/api/common/register", wrong.clone()).await.status, StatusCode::FORBIDDEN);
     }

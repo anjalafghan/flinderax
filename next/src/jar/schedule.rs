@@ -537,7 +537,7 @@ mod tests {
     fn cfg() -> Ctx {
         let mut c = Ctx::for_tests();
         // Ulwe and Mira Road.
-        c.people = [("Anjal".into(), Some((18.97, 73.03))), ("Diya".into(), Some((19.28, 72.87)))];
+        c.people = [("Asha".into(), Some((18.97, 73.03))), ("Mira".into(), Some((19.28, 72.87)))];
         c
     }
 
@@ -597,7 +597,7 @@ mod tests {
         assert_eq!((s.weeknight_start, s.weekend_start, s.weekend_end), (1170, 660, 1260));
         assert_eq!(s.latest[0].by, 22 * 60);
         assert_eq!(s.latest[0].place, "Goregaon station");
-        assert!(s.latest[1].at.is_none(), "Diya's limit is home");
+        assert!(s.latest[1].at.is_none(), "Mira's limit is home");
         assert_eq!(s.modes, ["train".to_string(), "metro".to_string()]);
         assert!(Schedule::from_vars(|_| None).is_none(), "off without DATE_DAYS");
     }
@@ -668,8 +668,8 @@ mod tests {
         assert!(fit.start > 19 * 60 + 30 && fit.start < 20 * 60 + 30, "{fit:?}");
         let a_back = fit.end + fit.back[0].unwrap().minutes;
         let b_back = fit.end + fit.back[1].unwrap().minutes;
-        assert!(a_back <= 22 * 60, "Anjal at Goregaon by 10: {a_back}");
-        assert!(b_back <= 23 * 60, "Diya home by 11: {b_back}");
+        assert!(a_back <= 22 * 60, "Asha at Goregaon by 10: {a_back}");
+        assert!(b_back <= 23 * 60, "Mira home by 11: {b_back}");
     }
 
     #[test]
@@ -717,7 +717,7 @@ mod tests {
     fn calibrates_travel_to_our_real_commutes() {
         let (s, c) = (sched(), cfg());
         let office = s.office.unwrap();
-        assert_eq!(s.home_leg(&c, 0, office).unwrap().minutes, 120, "Anjal's usual two hours");
+        assert_eq!(s.home_leg(&c, 0, office).unwrap().minutes, 120, "Asha's usual two hours");
         assert_eq!(s.home_leg(&c, 1, office).unwrap().minutes, 75);
     }
 
@@ -745,8 +745,8 @@ mod tests {
         let steps = timeline(&s, &c, &slot, &a, &fit);
         assert_eq!(steps[0].what, "Leave Cello Triumph together");
         assert_eq!(steps[0].at, "7:30 pm");
-        assert!(steps.iter().any(|st| st.what == "Anjal at Goregaon station"));
-        assert!(steps.iter().any(|st| st.what == "Diya at home"));
+        assert!(steps.iter().any(|st| st.what == "Asha at Goregaon station"));
+        assert!(steps.iter().any(|st| st.what == "Mira at home"));
         assert_eq!(slot.local(fit.start).len(), 16);
     }
 }

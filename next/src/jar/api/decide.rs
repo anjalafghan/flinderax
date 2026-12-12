@@ -778,7 +778,7 @@ async fn card(
     if let (Some(v), Some(schedule::Kind::Weeknight)) = (view.as_mut(), slot.map(|sl| sl.kind)) {
         v.door.clear();
     }
-    // "Send to Diya" sends an envelope to open, not the slip spelled out in the chat.
+    // "Send to Mira" sends an envelope to open, not the slip spelled out in the chat.
     let share = match a {
         Some(a) => envelope::wa_text(ctx, &db::slip_token(db, couple, a.id).await?, "Found one in our jar for us. Open the envelope:"),
         None => String::new(),

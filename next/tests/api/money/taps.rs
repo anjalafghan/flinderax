@@ -98,7 +98,7 @@ async fn tap_and_see(t: &TestApp, s: &Session, p: &str, amount: i64, seen: i64, 
     let r = ok(t, s, "/api/moves/record", json!({"kind":"allocation","key":key,"amount_paise":amount,"mode":"moved","from_account_id":format!("{p}hdfc"),"to_account_id":format!("{p}kotak")})).await;
     let later = app_at(Some(t.db.clone()), LATER).await;
     ok(&later, s, "/api/ingest/parse", json!({"text": format!("Rs.{seen} debited from A/c X1111 on 10Dec26 trf to SELF Refno {}.", refs.0)})).await;
-    ok(&later, s, "/api/ingest/parse", json!({"text": format!("Dear User, your A/c X2222-credited by Rs.{seen} on 10Dec26 transfer from ANJAL Ref No {} -BANK", refs.1)})).await;
+    ok(&later, s, "/api/ingest/parse", json!({"text": format!("Dear User, your A/c X2222-credited by Rs.{seen} on 10Dec26 transfer from ASHA Ref No {} -BANK", refs.1)})).await;
     r["move_id"].as_str().unwrap().to_string()
 }
 
@@ -128,7 +128,7 @@ async fn a_taps_rest_after_three_days_links_to_the_tap() {
         let goals_then = goal_money(&t, &s).await;
         let rest = app_at(Some(t.db.clone()), at).await;
         ok(&rest, &s, "/api/ingest/parse", json!({"text": format!("Rs.8000 debited from A/c X1111 on {day} trf to SELF Refno {}.", base + 2)})).await;
-        ok(&rest, &s, "/api/ingest/parse", json!({"text": format!("Dear User, your A/c X2222-credited by Rs.8000 on {day} transfer from ANJAL Ref No {} -BANK", base + 3)})).await;
+        ok(&rest, &s, "/api/ingest/parse", json!({"text": format!("Dear User, your A/c X2222-credited by Rs.8000 on {day} transfer from ASHA Ref No {} -BANK", base + 3)})).await;
         let done = summary(&rest, &s).await;
         assert_eq!(unseen(&get_as(&rest, &s, "/api/moves/list").await.json, &id), Some(0), "{day}");
         assert!(!kinds(&done).iter().any(|k| k.1 == "tapped_not_seen"), "{day}: {:?}", kinds(&done));
@@ -216,7 +216,7 @@ async fn a_rest_seen_after_moved_less_is_its_own_allocation() {
         ok(&app_at(Some(t.db.clone()), LATER).await, &s, "/api/moves/less", json!({"move_id": id})).await;
         let rest = app_at(Some(t.db.clone()), at).await;
         ok(&rest, &s, "/api/ingest/parse", json!({"text": format!("Rs.8000 debited from A/c X1111 on {day} trf to SELF Refno {}.", base + 2)})).await;
-        ok(&rest, &s, "/api/ingest/parse", json!({"text": format!("Dear User, your A/c X2222-credited by Rs.8000 on {day} transfer from ANJAL Ref No {} -BANK", base + 3)})).await;
+        ok(&rest, &s, "/api/ingest/parse", json!({"text": format!("Dear User, your A/c X2222-credited by Rs.8000 on {day} transfer from ASHA Ref No {} -BANK", base + 3)})).await;
         let done = summary(&rest, &s).await;
         let money: Vec<(i64, String)> = sqlx::query_as("SELECT amount_paise, source FROM moves WHERE user_id = ? AND amount_paise > 0 ORDER BY rowid").bind(&s.user_id).fetch_all(&t.db).await.unwrap();
         assert_eq!(money.iter().map(|m| m.0).sum::<i64>(), TAP, "{day}: savings moved ₹20,000: {money:?}");
@@ -248,7 +248,7 @@ async fn an_exact_pair_after_moved_less_is_its_own_allocation() {
     let later = app_at(Some(t.db.clone()), LATER).await;
     ok(&later, &s, "/api/moves/less", json!({"move_id": id})).await;
     ok(&later, &s, "/api/ingest/parse", json!({"text": "Rs.12000 debited from A/c X1111 on 11Dec26 trf to SELF Refno 430599990403."})).await;
-    ok(&later, &s, "/api/ingest/parse", json!({"text": "Dear User, your A/c X2222-credited by Rs.12000 on 11Dec26 transfer from ANJAL Ref No 430599990404 -BANK"})).await;
+    ok(&later, &s, "/api/ingest/parse", json!({"text": "Dear User, your A/c X2222-credited by Rs.12000 on 11Dec26 transfer from ASHA Ref No 430599990404 -BANK"})).await;
     let money: Vec<(i64, String)> = sqlx::query_as("SELECT amount_paise, source FROM moves WHERE user_id = ? AND amount_paise > 0 ORDER BY rowid").bind(&s.user_id).fetch_all(&t.db).await.unwrap();
     assert_eq!(money.iter().map(|m| m.0).sum::<i64>(), 2_400_000, "{money:?}");
     let bal = |id: &str| format!("SELECT balance_paise FROM accounts WHERE account_id = '{p}{id}'");
@@ -274,7 +274,7 @@ async fn paid_in(n: u64, name: &str, parts: &[i64], debits: bool) {
         if debits {
             ok(&a, &s, "/api/ingest/parse", json!({"text": format!("Rs.{r} debited from A/c X1111 on {day} trf to SELF Refno {refno}.")})).await;
         }
-        ok(&a, &s, "/api/ingest/parse", json!({"text": format!("Dear User, your A/c X2222-credited by Rs.{r} on {day} transfer from ANJAL Ref No {} -BANK", refno + 1)})).await;
+        ok(&a, &s, "/api/ingest/parse", json!({"text": format!("Dear User, your A/c X2222-credited by Rs.{r} on {day} transfer from ASHA Ref No {} -BANK", refno + 1)})).await;
     }
     let a = app_at(Some(t.db.clone()), datetime!(2026-12-11 08:30:00 UTC)).await;
     let total: i64 = parts.iter().sum::<i64>() * 100;
@@ -371,7 +371,7 @@ async fn shape_then(n: u64, steps: &[Step], hdfc_start: i64, undo: bool) -> Shap
             ok(&a, &s, "/api/ingest/parse", json!({"text": format!("Rs.{r} debited from A/c X1111 on {day} trf to SELF Refno {refno}.")})).await;
         }
         if *credit {
-            ok(&a, &s, "/api/ingest/parse", json!({"text": format!("Dear User, your A/c X2222-credited by Rs.{r} on {day} transfer from ANJAL Ref No {} -BANK", refno + 1)})).await;
+            ok(&a, &s, "/api/ingest/parse", json!({"text": format!("Dear User, your A/c X2222-credited by Rs.{r} on {day} transfer from ASHA Ref No {} -BANK", refno + 1)})).await;
         }
     }
     let a = app_at(Some(t.db.clone()), datetime!(2026-12-12 08:30:00 UTC)).await;

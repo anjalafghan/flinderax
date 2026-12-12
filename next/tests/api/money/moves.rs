@@ -67,7 +67,7 @@ fn debit_text(rupees: i64, day: &str, to: &str, reference: u64) -> String {
 }
 
 fn credit_text(rupees: i64, day: &str, reference: u64) -> String {
-    format!("Dear User, your A/c X2222-credited by Rs.{rupees} on {day} transfer from ANJAL Ref No {reference} -BANK")
+    format!("Dear User, your A/c X2222-credited by Rs.{rupees} on {day} transfer from ASHA Ref No {reference} -BANK")
 }
 
 async fn paste(t: &TestApp, s: &Session, text: &str) -> Value {
@@ -269,7 +269,7 @@ async fn the_purpose_can_be_changed_and_ruled_out() {
     let r = post_as(&t, &s, "/api/moves/purpose", set("none")).await;
     assert_eq!(r.json["purpose"], "none");
     // A statement that shows it again does not bring it back.
-    let csv = "\r\nDate,Narration,Value Dat,Debit Amount,Credit Amount,Chq/Ref Number,Closing Balance\r\n10/12/26,IMPS-ANJAL-SELF-612345678990,10/12/26,,800.00,612345678990,800.00\r\n";
+    let csv = "\r\nDate,Narration,Value Dat,Debit Amount,Credit Amount,Chq/Ref Number,Closing Balance\r\n10/12/26,IMPS-ASHA-SELF-612345678990,10/12/26,,800.00,612345678990,800.00\r\n";
     let r = post_as(&t, &s, "/api/ingest/statement", json!({"csv": csv, "account_id": format!("{p}kotak")})).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.text);
     assert!(moves(&t, &s).await.is_empty());
@@ -285,7 +285,7 @@ async fn a_reserve_statement_finds_the_transfers_the_alerts_missed() {
     card_with_spends(&t, &s, &p).await;
     // Only HDFC's text came in; Kotak's statement shows the money arriving.
     paste(&t, &s, &debit_text(900, "10Dec26", "SELF", 430512345616)).await;
-    let csv = "\r\nDate,Narration,Value Dat,Debit Amount,Credit Amount,Chq/Ref Number,Closing Balance\r\n10/12/26,IMPS-ANJAL-SELF-612345678999,10/12/26,,900.00,612345678999,900.00\r\n";
+    let csv = "\r\nDate,Narration,Value Dat,Debit Amount,Credit Amount,Chq/Ref Number,Closing Balance\r\n10/12/26,IMPS-ASHA-SELF-612345678999,10/12/26,,900.00,612345678999,900.00\r\n";
     let r = post_as(&t, &s, "/api/ingest/statement", json!({"csv": csv, "account_id": format!("{p}kotak")})).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.text);
     assert_eq!(moves(&t, &s).await.iter().map(|m| m.1).sum::<i64>(), 90_000);
@@ -379,7 +379,7 @@ async fn a_moved_to_hdfc_answer_stands_when_its_money_lands() {
         {"kind": "moved_to_spending", "amount_paise": 100_000}, {"kind": "invested", "amount_paise": 200_000}]})).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.text);
     // ₹1,000 of it lands in HDFC: that money arriving, not income; the answer stands.
-    let credit = paste(&t, &s, "Dear User, your A/c X1111-credited by Rs.1000 on 09Dec26 transfer from ANJAL Ref No 430512345620 -BANK").await;
+    let credit = paste(&t, &s, "Dear User, your A/c X1111-credited by Rs.1000 on 09Dec26 transfer from ASHA Ref No 430512345620 -BANK").await;
     assert_eq!(credit["transaction"]["category"], "transfer", "{credit}");
     assert_eq!(balance(&t, &format!("{p}hdfc")).await, HDFC + 100_000, "the credit moves HDFC once");
     let qs = get_as(&t, &s, "/api/money/questions").await;
@@ -458,7 +458,7 @@ async fn a_statement_after_the_tap_does_not_count_the_money_twice() {
     let s = person(&t).await;
     let p = seed(&t, &s).await;
     tap(&t, &s, &p, "allocation", "2026-12-01", 500_000).await;
-    let csv = "\r\nDate,Narration,Value Dat,Debit Amount,Credit Amount,Chq/Ref Number,Closing Balance\r\n10/12/26,IMPS-ANJAL-SELF-612345678991,10/12/26,,5000.00,612345678991,5000.00\r\n";
+    let csv = "\r\nDate,Narration,Value Dat,Debit Amount,Credit Amount,Chq/Ref Number,Closing Balance\r\n10/12/26,IMPS-ASHA-SELF-612345678991,10/12/26,,5000.00,612345678991,5000.00\r\n";
     let later = app_at(Some(t.db.clone()), datetime!(2026-12-11 06:30:00 UTC)).await;
     let r = post_as(&later, &s, "/api/ingest/statement", json!({"csv": csv, "account_id": format!("{p}kotak")})).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.text);
@@ -506,7 +506,7 @@ async fn a_moved_to_hdfc_answer_takes_one_credit() {
         VALUES ('{p}out', '{u}', '2026-12-08', 'debit', 100000, 'Merchant A', 'uncategorized', '{p}kotak', 'sms', '{p}d1', '2026-12-08T05:00:00Z')").await;
     let r = post_as(&t, &s, "/api/money/questions/answer", json!({"txn_id": format!("{p}out"), "parts": [{"kind": "moved_to_spending", "amount_paise": 100_000}]})).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.text);
-    paste(&t, &s, "Dear User, your A/c X1111-credited by Rs.1000 on 09Dec26 transfer from ANJAL Ref No 430512345650 -BANK").await;
+    paste(&t, &s, "Dear User, your A/c X1111-credited by Rs.1000 on 09Dec26 transfer from ASHA Ref No 430512345650 -BANK").await;
     paste(&t, &s, "Dear User, your A/c X1111-credited by Rs.1000 on 10Dec26 transfer from FRIEND Ref No 430512345651 -BANK").await;
     assert_eq!(categories(&t, &s).await, ["uncategorized", "transfer", "income"]);
     // A re-answer keeps the link.

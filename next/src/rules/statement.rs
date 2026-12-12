@@ -589,9 +589,9 @@ mod tests {
 
     #[test]
     fn hdfc_style_with_preamble_and_footer() {
-        let csv = "Account Statement\nCustomer,ANJAL\n\nDate,Narration,Chq./Ref.No.,Value Dt,Withdrawal Amt.,Deposit Amt.,Closing Balance\n\
+        let csv = "Account Statement\nCustomer,ASHA\n\nDate,Narration,Chq./Ref.No.,Value Dt,Withdrawal Amt.,Deposit Amt.,Closing Balance\n\
 01/11/26,UPI-SWIGGY-swiggy@icici-430512345678-Order,0000430512345678,01/11/26,\"1,450.00\",,\"98,550.00\"\n\
-02/11/26,NEFT CR-ACME CORP-ANJAL,N123456,02/11/26,,\"1,00,000.00\",\"1,98,550.00\"\n\
+02/11/26,NEFT CR-ACME CORP-ASHA,N123456,02/11/26,,\"1,00,000.00\",\"1,98,550.00\"\n\
 \nSTATEMENT SUMMARY,,,,,,\nTotal,,,,1450.00,100000.00,\n";
         let p = parse(csv).unwrap();
         assert_eq!(p.skipped, 0);
@@ -747,7 +747,7 @@ mod tests {
 
     #[test]
     fn semicolon_file_with_a_preamble_that_has_commas() {
-        let csv = "Statement for Customer, ANJAL\nDate;Details;Amount\n01/11/2026;Coffee, Pune;-120.00\n02/11/2026;Refund, Pune;45.00\n";
+        let csv = "Statement for Customer, ASHA\nDate;Details;Amount\n01/11/2026;Coffee, Pune;-120.00\n02/11/2026;Refund, Pune;45.00\n";
         let p = parse(csv).unwrap();
         assert_eq!(p.rows.len(), 2);
         assert_eq!(p.rows[0].narration, "Coffee, Pune");

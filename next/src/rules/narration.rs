@@ -73,7 +73,7 @@ pub fn same_person(a: &str, b: &str) -> bool {
     if short.len() >= 4 && long.starts_with(short.as_str()) {
         return true;
     }
-    // A first name and a cut-off surname ("ANJAL AFGH" for "ANJAL IBRAHIM AFGHAN").
+    // A first name and a cut-off surname ("RAVI SHAR" for "RAVI KUMAR SHARMA").
     let (la, lb) = (wa.last().unwrap(), wb.last().unwrap());
     let (ls, ll) = if la.len() <= lb.len() { (la, lb) } else { (lb, la) };
     wa[0] == wb[0] && ls.len() >= 4 && ll.starts_with(ls.as_str())
@@ -156,7 +156,7 @@ fn is_deposit_closure(up: &str) -> bool {
         .any(|p| up.starts_with(p))
 }
 
-/// Kotak IMPS with no separators: "SENTIMPS629422884087ANJAL AFGH" (also "RECDIMPS...").
+/// Kotak IMPS with no separators: "SENTIMPS629422884087RAVI SHAR" (also "RECDIMPS...").
 fn is_glued_imps(up: &str) -> bool {
     ["SENTIMPS", "RECDIMPS", "RCVDIMPS"].iter().any(|p| up.starts_with(p))
 }

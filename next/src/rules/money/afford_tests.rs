@@ -1,7 +1,7 @@
 //! "Can I afford it?": the owner's shape on 10 Dec 2026 (pay on the 30th, so this is December
 //! money): personal ₹5,397, of which ₹3,000 is left and safe to spend; envelopes Want A (priority 1,
 //! ₹2,532 a month, ₹5,064 saved) and Want B (priority 2, ₹2,532 a month, ₹7,000 saved); a card EMI
-//! of ₹3,815 with 3 months left as of November (November, December, January).
+//! of ₹4,000 with 3 months left as of November (November, December, January).
 
 use time::macros::date;
 
@@ -20,7 +20,7 @@ fn owner() -> PlanInput {
         let g = i.goals.iter_mut().find(|g| g.id == id).expect("the envelope");
         (g.saved, g.saved_before, g.priority, g.monthly) = (saved, saved, priority, Some(253_200));
     }
-    i.emis = vec![EmiIn { card_id: "c1".into(), monthly: 381_500, remaining: 1_144_500, months_left: 3, as_of_month: month_index(date!(2026 - 11 - 01)) }];
+    i.emis = vec![EmiIn { card_id: "c1".into(), monthly: HELD, remaining: 1_200_000, months_left: 3, as_of_month: month_index(date!(2026 - 11 - 01)) }];
     // HDFC holds enough for the month's savings move and card money, so a pause frees real money
     // (S3-R23: afford plans again with it made).
     i.accounts.iter_mut().find(|a| a.id == crate::rules::money::test_fixtures::HDFC).expect("HDFC").balance = 20_000_000;
@@ -28,9 +28,13 @@ fn owner() -> PlanInput {
 }
 
 /// December's EMI instalment, held back from money free now all period (S3-R25).
-const HELD: i64 = 381_500;
+const HELD: i64 = 400_000;
 
-/// The plan, with ₹3,000 of personal money free once December's instalment is held back: ₹6,815
+/// Personal money free in the shape short of the instalment: ₹2,500 against ₹4,000 held, so
+/// ₹1,500 is owed.
+const SHORT_FREE: i64 = 250_000;
+
+/// The plan, with ₹3,000 of personal money free once December's instalment is held back: ₹7,000
 /// left and safe to spend (what the owner's card spending comes to on the day; afford reads these
 /// two figures, and what a pause changes them by).
 fn owner_plan(i: &PlanInput) -> Plan {
@@ -133,10 +137,10 @@ fn the_walk_frees_the_emi_after_january() {
     let w = walk(&i, &owner_plan(&i), AHEAD_MONTHS);
     assert_eq!(w.len(), AHEAD_MONTHS);
     assert_eq!((w[0].label.as_str(), w[0].start), ("January money", date!(2026 - 12 - 30)));
-    assert_eq!((w[0].emis_paise, w[1].emis_paise), (381_500, 0));
+    assert_eq!((w[0].emis_paise, w[1].emis_paise), (HELD, 0));
     assert_eq!(w[0].personal_paise, w[1].personal_paise);
-    assert_eq!(w[1].room_paise - w[0].room_paise, 381_500 / 2);
-    assert_eq!(w[0].room_paise, (539_700 - 381_500) / 2);
+    assert_eq!(w[1].room_paise - w[0].room_paise, HELD / 2);
+    assert_eq!(w[0].room_paise, (539_700 - HELD) / 2);
 }
 
 #[test]
@@ -147,7 +151,7 @@ fn month_zero_holds_back_this_periods_instalment() {
     let p = owner_plan(&i);
     let m = now(&i, &p);
     assert_eq!((m.emis_paise, m.personal_paise, m.room_paise), (HELD, 539_700, (539_700 - HELD) / 2));
-    assert_eq!(walk(&i, &p, 1)[0].emis_paise, 381_500);
+    assert_eq!(walk(&i, &p, 1)[0].emis_paise, HELD);
 }
 
 #[test]
@@ -285,7 +289,7 @@ fn emi_shows_its_cost_and_is_kept() {
     assert_eq!(e.until, date!(2027 - 06 - 01));
     assert_eq!(e.kept_text, "Kept as a fixed payment: ₹2,611 a month on your card until June");
     assert!(v.steps.is_empty());
-    // The owner's January room is ₹791 (the old EMI still runs): this one is too much then.
+    // The owner's January room is ₹698.50 (the old EMI still runs): this one is too much then.
     assert_eq!(v.verdict, Verdict::EmiTooMuch);
     assert!(v.headline.contains("January"), "{}", v.headline);
     // Small enough for every month: it fits.
@@ -331,10 +335,10 @@ fn the_instalment_is_always_held_back_now() {
     assert!(v.how.sums());
     assert_eq!(v.how.terms[..2], [Term::new("Personal money free", 500_000), Term::new("EMI instalment held back", -HELD)]);
     assert_eq!(v.how.result_paise, 500_000 - HELD - 10_000);
-    // ₹1,185 free: ₹1,185 fits from personal money, ₹1,186 does not.
-    assert_eq!(afford(&i, &p, &ask(118_500)).verdict, Verdict::FitsNow);
-    assert_ne!(afford(&i, &p, &ask(118_600)).headline, "Fits from your personal money");
-    // S3-R28: no "Not below ₹0". ₹3,000 left and safe to spend, ₹3,815 held: the ₹815 the
+    // ₹1,000 free: ₹1,000 fits from personal money, ₹1,001 does not.
+    assert_eq!(afford(&i, &p, &ask(100_000)).verdict, Verdict::FitsNow);
+    assert_ne!(afford(&i, &p, &ask(100_100)).headline, "Fits from your personal money");
+    // S3-R28: no "Not below ₹0". ₹3,000 left and safe to spend, ₹4,000 held: the ₹1,000 the
     // instalment is short of is owed too, so a pause first covers it.
     (p.spending.personal_left_paise, p.safe_to_spend.paise) = (300_000, 300_000);
     let v = afford(&i, &p, &ask(10_000));
@@ -422,7 +426,7 @@ fn a_pause_that_frees_nothing_is_not_offered() {
     let p = plan(&i);
     let v = afford(&i, &p, &ask(200_000));
     assert_eq!(v.verdict, Verdict::FitsIf);
-    // S3-R28: the ₹3,815 instalment held back is owed from ₹0 free, so the take back covers it too.
+    // S3-R28: the ₹4,000 instalment held back is owed from ₹0 free, so the take back covers it too.
     assert_eq!(steps(&v), [(StepKind::TakeBack, "Want B", 200_000 + HELD)]);
     assert!(v.how.sums());
 }
@@ -462,26 +466,26 @@ fn a_month_past_the_walk_is_not_within_12() {
 
 #[test]
 fn a_pause_that_refills_the_emi_hold_says_why() {
-    // T4 note: ₹2,000 left and safe to spend against ₹3,815 held: pausing Want B (₹2,532) first
-    // refills the ₹1,815 the hold is short, so it frees ₹717, and its step says why.
+    // T4 note: ₹2,000 left and safe to spend against ₹4,000 held: pausing Want B (₹2,532) first
+    // refills the ₹2,000 the hold is short, so it frees ₹532, and its step says why.
     let i = owner();
     let mut p = owner_plan(&i);
     (p.spending.personal_left_paise, p.safe_to_spend.paise) = (200_000, 200_000);
     let v = afford(&i, &p, &ask(50_000));
     assert!(v.how.sums(), "{v:?}");
     assert_eq!(v.verdict, Verdict::FitsIf);
-    // S3-R28: the pause counts for its whole share; ₹1,815 of it only pays what is owed.
+    // S3-R28: the pause counts for its whole share; ₹2,000 of it only pays what is owed.
     assert_eq!(steps(&v), [(StepKind::Pause, "Want B", 253_200)]);
     assert_eq!(v.how.result_paise, 200_000 - HELD + 253_200 - 50_000);
-    assert_eq!(v.steps[0].effect, "Want B is ready a month later; ₹1,815 of its ₹2,532 refills the EMI instalment held back");
+    assert_eq!(v.steps[0].effect, "Want B is ready a month later; ₹2,000 of its ₹2,532 refills the EMI instalment held back");
     // With the hold already covered, a pause says only what it does.
     assert_eq!(answer(&i, &ask(400_000)).steps[0].effect, "Want B is ready a month later");
 }
 
 #[test]
 fn an_emi_shortfall_is_covered_by_the_steps_never_floored() {
-    // S3-R28, the production shape: ₹2,643.60 free against a ₹3,815 instalment; ₹4,000 from an
-    // envelope holding ₹4,285.71 is not enough once the ₹1,171.40 owed is counted, so the take
+    // S3-R28, short of the instalment: ₹2,500 free against a ₹4,000 instalment; ₹4,000 from an
+    // envelope holding ₹4,500 is not enough once the ₹1,500 owed is counted, so the take
     // back grows or the answer is not "₹0 Left".
     let mut i = owner();
     for g in i.goals.iter_mut() {
@@ -490,25 +494,25 @@ fn an_emi_shortfall_is_covered_by_the_steps_never_floored() {
     let b = i.goals.iter_mut().find(|g| g.id == "Want B").unwrap();
     (b.skipped, b.saved, b.saved_before) = (true, 600_000, 600_000);
     let mut p = plan(&i);
-    (p.spending.personal_left_paise, p.safe_to_spend.paise) = (264_360, 264_360);
+    (p.spending.personal_left_paise, p.safe_to_spend.paise) = (SHORT_FREE, SHORT_FREE);
     let v = afford(&i, &p, &ask(400_000));
     assert!(v.how.sums(), "{v:?}");
     assert!(v.how.terms.iter().all(|t| t.label != "Not below ₹0"), "{:?}", v.how);
     assert_eq!(v.verdict, Verdict::FitsIf, "{v:?}");
-    assert_eq!(steps(&v), [(StepKind::TakeBack, "Want B", 400_000 + HELD - 264_360)]);
+    assert_eq!(steps(&v), [(StepKind::TakeBack, "Want B", 400_000 + HELD - SHORT_FREE)]);
     assert_eq!(v.how.result_paise, 0);
     // An envelope too small for the price and what is owed: never "Fits".
     let b = i.goals.iter_mut().find(|g| g.id == "Want B").unwrap();
-    (b.saved, b.saved_before) = (428_571, 428_571);
+    (b.saved, b.saved_before) = (450_000, 450_000);
     let mut p = plan(&i);
-    (p.spending.personal_left_paise, p.safe_to_spend.paise) = (264_360, 264_360);
+    (p.spending.personal_left_paise, p.safe_to_spend.paise) = (SHORT_FREE, SHORT_FREE);
     let v = afford(&i, &p, &ask(400_000));
     assert!(v.how.sums(), "{v:?}");
     assert_ne!(v.verdict, Verdict::FitsIf, "{v:?}");
     assert_ne!(v.verdict, Verdict::FitsNow, "{v:?}");
 }
 
-/// The production shape: ₹2,643.60 free against the ₹3,815 instalment held back (₹1,171.40 owed).
+/// Short of the instalment: ₹2,500 free against the ₹4,000 instalment held back (₹1,500 owed).
 fn short_of_the_instalment(saved_b: i64) -> (PlanInput, Plan) {
     let mut i = owner();
     for g in i.goals.iter_mut() {
@@ -517,7 +521,7 @@ fn short_of_the_instalment(saved_b: i64) -> (PlanInput, Plan) {
     let b = i.goals.iter_mut().find(|g| g.id == "Want B").unwrap();
     (b.skipped, b.saved, b.saved_before) = (true, saved_b, saved_b);
     let mut p = plan(&i);
-    (p.spending.personal_left_paise, p.safe_to_spend.paise) = (264_360, 264_360);
+    (p.spending.personal_left_paise, p.safe_to_spend.paise) = (SHORT_FREE, SHORT_FREE);
     (i, p)
 }
 
@@ -537,8 +541,8 @@ fn a_zero_fee_emi_is_never_refused_for_its_fee() {
 #[test]
 fn every_verdict_says_what_of_the_instalment_is_owed() {
     // N2 / S3-R31: below ₹0 free, each answer says the shortfall in one sentence.
-    let owed = format_inr(HELD - 264_360);
-    assert_eq!(owed, "₹1,171.40");
+    let owed = format_inr(HELD - SHORT_FREE);
+    assert_eq!(owed, "₹1,500");
     let fits_if = format!("{owed} of what these steps free goes to the EMI instalment your personal money doesn't cover.");
     let other = format!("{owed} of this month's EMI instalment isn't covered by your personal money free.");
     let (i, p) = short_of_the_instalment(600_000);
@@ -567,11 +571,11 @@ fn every_verdict_says_what_of_the_instalment_is_owed() {
     assert!(!v.say.contains("EMI instalment"), "{v:?}");
 }
 
-/// The production shape on the owner fixture (goals as they are): ₹2,643.60 free against ₹3,815 held.
+/// Short of the instalment on the owner fixture (goals as they are): ₹2,500 free against ₹4,000 held.
 fn owner_short() -> (PlanInput, Plan) {
     let i = owner();
     let mut p = plan(&i);
-    (p.spending.personal_left_paise, p.safe_to_spend.paise) = (264_360, 264_360);
+    (p.spending.personal_left_paise, p.safe_to_spend.paise) = (SHORT_FREE, SHORT_FREE);
     (i, p)
 }
 
@@ -579,7 +583,7 @@ fn owner_short() -> (PlanInput, Plan) {
 fn owed_by_steps(v: &AffordAnswer, named: Option<&str>) {
     assert_eq!(v.verdict, Verdict::FitsIf, "{v:?}");
     let who = named.map_or("these steps".to_string(), |n| format!("{n} and these steps"));
-    assert!(v.say.starts_with(&format!("₹1,171.40 of what {who} free goes to the EMI instalment your personal money doesn't cover.")), "{v:?}");
+    assert!(v.say.starts_with(&format!("₹1,500 of what {who} free goes to the EMI instalment your personal money doesn't cover.")), "{v:?}");
     assert!(!v.say.contains("of the take back"), "{v:?}");
     assert!(v.how.sums(), "{v:?}");
     the_owed_sentence_is_true(v, named);
@@ -600,10 +604,10 @@ fn a_named_envelope_with_a_small_take_back_says_what_the_steps_free() {
     let b = i.goals.iter_mut().find(|g| g.id == "Want B").unwrap();
     (b.saved, b.saved_before) = (10_000, 10_000);
     let mut p = plan(&i);
-    (p.spending.personal_left_paise, p.safe_to_spend.paise) = (264_360, 264_360);
+    (p.spending.personal_left_paise, p.safe_to_spend.paise) = (SHORT_FREE, SHORT_FREE);
     let v = afford(&i, &p, &AffordAsk { envelope_id: Some("Want B".into()), ..ask(10_000) });
     owed_by_steps(&v, Some("Want B"));
-    // The envelope gives its ₹100 (less than the ₹1,171.40 owed); the steps free the rest.
+    // The envelope gives its ₹100 (less than the ₹1,500 owed); the steps free the rest.
     let from_b = v.how.terms.iter().find(|t| t.label == "Want B").map(|t| t.paise);
     assert_eq!(from_b, Some(10_000), "{v:?}");
     assert!(!v.steps.is_empty(), "{v:?}");
@@ -620,17 +624,17 @@ fn a_take_back_only_fits_if_says_what_the_steps_free() {
 #[test]
 fn a_named_envelope_that_pays_part_of_what_is_owed_is_named_too() {
     // S3-R31 amended again: Want B (named) holds more than the price, so its money pays part of the
-    // ₹1,171.40 owed; a small take back from Want A frees the rest, less than is owed by itself.
+    // ₹1,500 owed; a small take back from Want A frees the rest, less than is owed by itself.
     let (mut i, _) = short_of_the_instalment(450_000);
     let a = i.goals.iter_mut().find(|g| g.id == "Want A").unwrap();
     (a.saved, a.saved_before) = (300_000, 300_000);
     let mut p = plan(&i);
-    (p.spending.personal_left_paise, p.safe_to_spend.paise) = (264_360, 264_360);
+    (p.spending.personal_left_paise, p.safe_to_spend.paise) = (SHORT_FREE, SHORT_FREE);
     let v = afford(&i, &p, &AffordAsk { envelope_id: Some("Want B".into()), ..ask(400_000) });
     assert_eq!(v.verdict, Verdict::FitsIf, "{v:?}");
     let freed: i64 = v.steps.iter().map(|s| s.paise).sum();
-    assert!(freed > 0 && freed < HELD - 264_360, "the steps alone free less than is owed: {v:?}");
-    assert!(v.say.starts_with("₹1,171.40 of what Want B and these steps free goes to the EMI instalment your personal money doesn't cover."), "{v:?}");
+    assert!(freed > 0 && freed < HELD - SHORT_FREE, "the steps alone free less than is owed: {v:?}");
+    assert!(v.say.starts_with("₹1,500 of what Want B and these steps free goes to the EMI instalment your personal money doesn't cover."), "{v:?}");
     the_owed_sentence_is_true(&v, Some("Want B"));
 }
 

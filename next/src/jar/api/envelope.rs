@@ -23,9 +23,9 @@ use crate::{
 
 #[derive(Debug, Serialize)]
 pub struct EnvelopeView {
-    /// "Anjal" when we know who sent it, else empty.
+    /// "Asha" when we know who sent it, else empty.
     pub from: String,
-    /// "Diya", whoever it's for, else empty.
+    /// "Mira", whoever it's for, else empty.
     pub to: String,
     /// What the letter says first: "It's a date", "A surprise", "What about this?".
     pub kicker: String,

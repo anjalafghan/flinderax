@@ -176,7 +176,7 @@ async fn run(name: &str, taps: &[i64], steps: &[Step], hdfc: i64, undo: bool) ->
             ok(&a, &s, "/api/ingest/parse", json!({"text": format!("Rs.{r} debited from A/c X1111 on {day} trf to SELF Refno {refno}.")})).await;
         }
         if *credit {
-            ok(&a, &s, "/api/ingest/parse", json!({"text": format!("Dear User, your A/c X2222-credited by Rs.{r} on {day} transfer from ANJAL Ref No {} -BANK", refno + 1)})).await;
+            ok(&a, &s, "/api/ingest/parse", json!({"text": format!("Dear User, your A/c X2222-credited by Rs.{r} on {day} transfer from ASHA Ref No {} -BANK", refno + 1)})).await;
         }
     }
     let a = app_at(Some(t.db.clone()), datetime!(2026-12-12 08:30:00 UTC)).await;
@@ -347,7 +347,7 @@ async fn refiling_a_row_relinks_at_once() {
         // A ₹10,000 UPI payment is a spend; filed as a transfer it is the tap's HDFC side.
         ("Rs.10000 debited from A/c X1111 on 10Dec26 to VPA shop@okaxis Refno 430599333333.", "transfer", (-2_000_000, 1_000_000, 1_000_000), (-1_000_000, 1_000_000, 0)),
         // A ₹10,000 credit shows the tap's Kotak side; as income it is not the tap's.
-        ("Dear User, your A/c X2222-credited by Rs.10000 on 10Dec26 transfer from ANJAL Ref No 430599444444 -BANK", "income", (-1_000_000, 1_000_000, 0), (-1_000_000, 2_000_000, 1_000_000)),
+        ("Dear User, your A/c X2222-credited by Rs.10000 on 10Dec26 transfer from ASHA Ref No 430599444444 -BANK", "income", (-1_000_000, 1_000_000, 0), (-1_000_000, 2_000_000, 1_000_000)),
     ];
     for h in [H, LOW] {
         for (text, to, parsed, refiled) in cases {
@@ -380,7 +380,7 @@ async fn a_credit_alone_shows_kotak_at_every_step() {
         let mut seen = 0;
         for (i, r) in credits.iter().enumerate() {
             let a = app_at(Some(t.db.clone()), datetime!(2026-12-10 06:30:00 UTC) + Duration::seconds(i as i64)).await;
-            ok(&a, &s, "/api/ingest/parse", json!({"text": format!("Dear User, your A/c X2222-credited by Rs.{r} on 10Dec26 transfer from ANJAL Ref No 43059955{i:04} -BANK")})).await;
+            ok(&a, &s, "/api/ingest/parse", json!({"text": format!("Dear User, your A/c X2222-credited by Rs.{r} on 10Dec26 transfer from ASHA Ref No 43059955{i:04} -BANK")})).await;
             seen += r * 100;
             let f = figures(&a, &s, &p, &tap).await;
             assert_eq!(f.1, KOTAK + seen, "{credits:?} step {i}: Kotak is the bank");
@@ -439,7 +439,7 @@ async fn taps_weeks_apart_chain_as_the_function_says() {
             let pair_of = |r: i64, id: usize| {
                 [
                     format!("Rs.{r} debited from A/c X1111 on {} trf to SELF Refno 43059955{id:04}.", fmt(*n)),
-                    format!("Dear User, your A/c X2222-credited by Rs.{r} on {} transfer from ANJAL Ref No 43059966{id:04} -BANK", fmt(*n)),
+                    format!("Dear User, your A/c X2222-credited by Rs.{r} on {} transfer from ASHA Ref No 43059966{id:04} -BANK", fmt(*n)),
                 ]
             };
             match *e {

@@ -198,7 +198,7 @@ async fn an_unseen_tap_remainder_stays_earmarked_where_it_left() {
     let part = alloc * 6 / 10 / 100;
     let later = app_at(Some(t.db.clone()), LATER).await;
     ok(&later, &s, "/api/ingest/parse", json!({"text": format!("Rs.{part} debited from A/c X1111 on 10Dec26 trf to SELF Refno 430599990001.")})).await;
-    ok(&later, &s, "/api/ingest/parse", json!({"text": format!("Dear User, your A/c X2222-credited by Rs.{part} on 10Dec26 transfer from ANJAL Ref No 430599990002 -BANK")})).await;
+    ok(&later, &s, "/api/ingest/parse", json!({"text": format!("Dear User, your A/c X2222-credited by Rs.{part} on 10Dec26 transfer from ASHA Ref No 430599990002 -BANK")})).await;
     let s2 = summary(&later, &s).await;
     sums_hold(&s2);
     let unseen = alloc - part * 100;
@@ -313,7 +313,7 @@ async fn random_state(answer: usize, tap_pct: i64, seen_pct: i64, contribution: 
     let rupees = tapped * seen_pct / 100 / 100;
     if rupees > 0 {
         ok(&later, &s, "/api/ingest/parse", json!({"text": format!("Rs.{rupees} debited from A/c X1111 on 10Dec26 trf to SELF Refno 430599990001.")})).await;
-        ok(&later, &s, "/api/ingest/parse", json!({"text": format!("Dear User, your A/c X2222-credited by Rs.{rupees} on 10Dec26 transfer from ANJAL Ref No 430599990002 -BANK")})).await;
+        ok(&later, &s, "/api/ingest/parse", json!({"text": format!("Dear User, your A/c X2222-credited by Rs.{rupees} on 10Dec26 transfer from ASHA Ref No 430599990002 -BANK")})).await;
     }
     (later, s)
 }

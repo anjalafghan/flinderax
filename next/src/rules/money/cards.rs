@@ -102,16 +102,16 @@ mod tests {
     fn without_unbilled_numbers_the_emi_formula_is_used() {
         let n = CardNumbers {
             total_due: 0,
-            outstanding: 6_148_800,
-            emi_monthly: 381_500,
-            emi_remaining: 1_473_900,
-            pending_charges: 128_500,
+            outstanding: 6_000_000,
+            emi_monthly: 400_000,
+            emi_remaining: 1_600_000,
+            pending_charges: 100_000,
             unbilled_net: None,
         };
         let a = card_amounts(n);
-        assert_eq!(a.next_bill_est_paise, 5_184_900);
-        assert_eq!(a.loan_not_due_paise, 1_473_900 - 381_500);
-        assert_eq!(card_amounts(CardNumbers { pending_charges: 0, ..n }).next_bill_est_paise, 5_056_400);
+        assert_eq!(a.next_bill_est_paise, 4_900_000);
+        assert_eq!(a.loan_not_due_paise, 1_600_000 - 400_000);
+        assert_eq!(card_amounts(CardNumbers { pending_charges: 0, ..n }).next_bill_est_paise, 4_800_000);
     }
 
     #[test]
@@ -150,13 +150,13 @@ mod tests {
     #[test]
     fn emis_age_with_the_calendar() {
         let oct = 2026 * 12 + 9;
-        assert_eq!(emi_effective(381_500, 1_473_900, 4, oct, oct), (381_500, 1_473_900, 4));
-        assert_eq!(emi_effective(381_500, 1_473_900, 4, oct, oct + 1), (381_500, 1_105_425, 3));
-        assert_eq!(emi_effective(381_500, 1_473_900, 4, oct, oct + 3), (381_500, 368_475, 1));
-        assert_eq!(emi_effective(381_500, 1_473_900, 4, oct, oct + 4), (0, 0, 0));
-        assert_eq!(emi_effective(381_500, 1_473_900, 4, oct, oct + 20), (0, 0, 0));
+        assert_eq!(emi_effective(400_000, 1_600_000, 4, oct, oct), (400_000, 1_600_000, 4));
+        assert_eq!(emi_effective(400_000, 1_600_000, 4, oct, oct + 1), (400_000, 1_200_000, 3));
+        assert_eq!(emi_effective(400_000, 1_600_000, 4, oct, oct + 3), (400_000, 400_000, 1));
+        assert_eq!(emi_effective(400_000, 1_600_000, 4, oct, oct + 4), (0, 0, 0));
+        assert_eq!(emi_effective(400_000, 1_600_000, 4, oct, oct + 20), (0, 0, 0));
         assert_eq!(emi_effective(100, 100, 0, oct, oct), (0, 0, 0));
-        assert_eq!(emi_effective(381_500, 1_473_900, 4, oct + 2, oct), (381_500, 1_473_900, 4));
+        assert_eq!(emi_effective(400_000, 1_600_000, 4, oct + 2, oct), (400_000, 1_600_000, 4));
         assert_eq!(emi_effective(0, i64::MAX, 2, oct, oct + 1), (0, i64::MAX / 2, 1));
     }
 }

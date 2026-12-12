@@ -92,7 +92,7 @@ pub struct SlipPlanned {
     pub label: String,
     /// Signed link to the calendar invite.
     pub ics_url: String,
-    /// The other one of us ("Diya").
+    /// The other one of us ("Mira").
     pub partner: String,
     pub wa_url: String,
     pub share_text: String,

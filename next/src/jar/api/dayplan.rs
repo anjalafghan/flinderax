@@ -164,7 +164,7 @@ pub struct TaskView {
     pub task: String,
     /// "by Wed 4 Nov", "by today", or empty.
     pub due: String,
-    /// "Diya", or empty when it's mine.
+    /// "Mira", or empty when it's mine.
     pub whose: String,
     pub mine: bool,
     pub done: bool,
