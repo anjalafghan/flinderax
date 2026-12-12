@@ -46,7 +46,7 @@ pub(super) async fn load_rows(conn: &mut SqliteConnection, user_id: &str, lo: Da
         "SELECT t.txn_id, t.account_id, a.role, t.direction, t.amount_paise, t.occurred_on, t.category, t.category_locked, t.raw_text,
                 t.occurred_time, t.created_at, t.dedupe_key LIKE 'stmt:%', t.transfer_confirmed_at IS NOT NULL,
                 EXISTS (SELECT 1 FROM reserve_answers r WHERE r.landed_txn_id = t.txn_id),
-                EXISTS (SELECT 1 FROM reserve_answers r WHERE r.txn_id = t.txn_id), t.rowid
+                COALESCE((SELECT SUM(r.amount_paise) FROM reserve_answers r WHERE r.txn_id = t.txn_id AND r.kind <> 'moved_to_spending'), 0), t.rowid
            FROM transactions t JOIN accounts a ON a.account_id = t.account_id
           WHERE t.user_id = ? AND a.locked = 0 AND t.occurred_on >= ? AND t.occurred_on < ? AND a.role IN ('reserve', 'spending')
           ORDER BY t.occurred_on, t.created_at, t.rowid",
@@ -61,7 +61,7 @@ pub(super) async fn load_rows(conn: &mut SqliteConnection, user_id: &str, lo: Da
         .filter_map(|(txn_id, account_id, role, direction, amount, on, category, locked, text, time, created_at, statement, confirmed, landed, answered, rowid)| {
             let order = in_order(&created_at, rowid);
             let row = Row { txn_id, account_id, role, direction, amount, on: parse_ymd_prefix(&on)?, category, locked, text, time, created_at, statement };
-            Some(Seen { row, order, confirmed, landed, answered })
+            Some(Seen { row, order, confirmed, landed, answered_otherwise: answered })
         })
         .collect())
 }

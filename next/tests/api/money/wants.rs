@@ -550,29 +550,120 @@ async fn goals_skip_on_a_want_is_the_same_rule() {
     assert_eq!(count(&t, &format!("SELECT archived FROM goals WHERE goal_id = '{p}b'")).await, 1, "not repeating: put away");
 }
 
-/// S3-R19 Minor B: once the excess of a bigger Kotak → HDFC pair is answered, a second take back's
-/// tap may not claim that debit: the answer stays.
+/// S3-R19 Minor B with S3-R27: once the excess of a bigger Kotak → HDFC pair is answered, a second
+/// take back's tap may claim it only for the part answered "moved to spending" (the same fact told
+/// twice: the tap supersedes that part); answered any other way, the answer stays and the tap is not
+/// seen.
 #[tokio::test]
 async fn a_second_take_back_never_voids_an_answer() {
+    for kind in ["invested", "moved_to_spending"] {
+        let t = app_at(None, NOW).await;
+        let s = person(&t).await;
+        let p = seed(&t, &s).await;
+        let first = take_back(&t, &s, &p, 200_000).await;
+        ok(&t, &s, "/api/wants/take-back/moved", json!({"take_back_id": first})).await;
+        bank_shows(&t, &s, 5000, "10Dec26", LATER, 430_599_990_300, true).await;
+        let later = app_at(Some(t.db.clone()), LATER).await;
+        assert_eq!(asked(&later, &s).await, [300_000]);
+        let txn = debit_id(&t, &s).await;
+        ok(&later, &s, "/api/money/questions/answer", json!({"txn_id": txn, "parts": [{"kind": kind, "amount_paise": 300_000}]})).await;
+        let second = take_back(&later, &s, &p, 100_000).await;
+        ok(&later, &s, "/api/wants/take-back/moved", json!({"take_back_id": second})).await;
+        let q = question(&later, &s, &txn).await;
+        let (open, unseen_left) = if kind == "invested" { (300_000, 100_000) } else { (200_000, 0) };
+        assert_eq!((q["amount_paise"].as_i64(), q["answered_paise"].as_i64()), (Some(open), Some(open)), "{kind}: {q}");
+        assert_eq!(unseen(&later, &s, &second).await, Some(unseen_left), "{kind}");
+        assert_eq!((balance(&t, &p, "kotak").await, balance(&t, &p, "hdfc").await).0, KOTAK - 500_000 - (unseen_left), "{kind}: Kotak is the bank's, less a tap not seen");
+    }
+}
+
+async fn debit_id(t: &TestApp, s: &Session) -> String {
+    sqlx::query_scalar("SELECT txn_id FROM transactions WHERE user_id = ? AND direction = 'debit'").bind(&s.user_id).fetch_one(&t.db).await.unwrap()
+}
+
+/// The question about `txn` (answered or not).
+async fn question(t: &TestApp, s: &Session, txn: &str) -> Value {
+    let q = get_as(t, s, "/api/money/questions").await.json;
+    q.as_array().unwrap().iter().find(|q| q["txn_id"] == txn).cloned().unwrap_or_else(|| panic!("no {txn} in {q}"))
+}
+
+/// What of the take back `tb`'s move the bank has not shown yet.
+async fn unseen(t: &TestApp, s: &Session, tb: &str) -> Option<i64> {
+    let move_id: String = sqlx::query_scalar("SELECT move_id FROM take_backs WHERE take_back_id = ?").bind(tb).fetch_one(&t.db).await.unwrap();
+    let list = get_as(t, s, "/api/moves/list").await.json;
+    list.as_array().unwrap().iter().find(|m| m["move_id"] == move_id.as_str()).and_then(|m| m["unseen_paise"].as_i64())
+}
+
+/// A ₹2,000 take back; the bank's pair of `rupees` arrives first and its Kotak debit is answered
+/// with `parts`; then "I moved it". (take back id, debit id, the app later).
+async fn answered_then_tapped(t: &TestApp, s: &Session, p: &str, rupees: i64, parts: Value) -> (String, String, TestApp) {
+    let tb = take_back(t, s, p, 200_000).await;
+    bank_shows(t, s, rupees, "10Dec26", LATER, 430_599_990_700, true).await;
+    let later = app_at(Some(t.db.clone()), LATER).await;
+    assert_eq!(asked(&later, s).await, [rupees * 100], "the debit is asked about before the tap");
+    let txn = debit_id(t, s).await;
+    ok(&later, s, "/api/money/questions/answer", json!({"txn_id": txn, "parts": parts})).await;
+    ok(&later, s, "/api/wants/take-back/moved", json!({"take_back_id": tb})).await;
+    (tb, txn, later)
+}
+
+/// S3-R27 (I1): the debit answered "moved to spending", then tapped: each balance moves once, the
+/// question is closed, and undoing the tap gives the answer back whole.
+#[tokio::test]
+async fn a_tap_supersedes_a_moved_answer() {
     let t = app_at(None, NOW).await;
     let s = person(&t).await;
     let p = seed(&t, &s).await;
-    let first = take_back(&t, &s, &p, 200_000).await;
-    ok(&t, &s, "/api/wants/take-back/moved", json!({"take_back_id": first})).await;
-    bank_shows(&t, &s, 5000, "10Dec26", LATER, 430_599_990_300, true).await;
-    let later = app_at(Some(t.db.clone()), LATER).await;
-    assert_eq!(asked(&later, &s).await, [300_000]);
-    let txn: String = sqlx::query_scalar("SELECT txn_id FROM transactions WHERE user_id = ? AND direction = 'debit'").bind(&s.user_id).fetch_one(&t.db).await.unwrap();
-    ok(&later, &s, "/api/money/questions/answer", json!({"txn_id": txn, "parts": [{"kind": "moved_to_spending", "amount_paise": 300_000}]})).await;
-    let second = take_back(&later, &s, &p, 100_000).await;
-    ok(&later, &s, "/api/wants/take-back/moved", json!({"take_back_id": second})).await;
-    let q = get_as(&later, &s, "/api/money/questions").await.json;
-    let q = q.as_array().unwrap().iter().find(|q| q["txn_id"] == txn.as_str()).cloned().unwrap_or_else(|| panic!("{q}"));
-    assert_eq!((q["amount_paise"].as_i64(), q["answered_paise"].as_i64()), (Some(300_000), Some(300_000)), "the answer stays: {q}");
-    let move_id: String = sqlx::query_scalar("SELECT move_id FROM take_backs WHERE take_back_id = ?").bind(&second).fetch_one(&t.db).await.unwrap();
-    let list = get_as(&later, &s, "/api/moves/list").await.json;
-    let unseen = list.as_array().unwrap().iter().find(|m| m["move_id"] == move_id.as_str()).and_then(|m| m["unseen_paise"].as_i64());
-    assert_eq!(unseen, Some(100_000), "the second tap is not seen yet");
+    let (tb, txn, later) = answered_then_tapped(&t, &s, &p, 2000, json!([{"kind": "moved_to_spending", "amount_paise": 200_000}])).await;
+    assert_eq!((balance(&t, &p, "kotak").await, balance(&t, &p, "hdfc").await), (KOTAK - 200_000, HDFC + 200_000), "each balance moved once");
+    assert_eq!(unseen(&later, &s, &tb).await, Some(0));
+    assert!(asked(&later, &s).await.is_empty(), "nothing open");
+    let plan = summary(&later, &s).await;
+    assert_eq!(earmark(&plan, "Kotak", "tapped_not_seen"), 0);
+    assert_eq!(plan["wants"]["back_paise"].as_i64(), Some(200_000));
+    // Undone: the tap gives way, and the answer is whole again.
+    let move_id: String = sqlx::query_scalar("SELECT move_id FROM take_backs WHERE take_back_id = ?").bind(&tb).fetch_one(&t.db).await.unwrap();
+    ok(&later, &s, "/api/moves/undo", json!({"move_id": move_id})).await;
+    let q = question(&later, &s, &txn).await;
+    assert_eq!((q["amount_paise"].as_i64(), q["answered_paise"].as_i64()), (Some(200_000), Some(200_000)), "{q}");
+    assert_eq!(q["parts"], json!([{"kind": "moved_to_spending", "amount_paise": 200_000, "goal_id": null, "commitment_id": null}]));
+    assert_eq!((balance(&t, &p, "kotak").await, balance(&t, &p, "hdfc").await), (KOTAK - 200_000, HDFC + 200_000), "the bank's rows");
+    assert_eq!(earmark(&summary(&later, &s).await, "Kotak", "to_move_back"), 200_000, "the take back waits again");
+}
+
+/// S3-R27 / S3-R19: answered any other way, the debit is never the tap's: the answer stays and the
+/// tap waits to be seen.
+#[tokio::test]
+async fn a_tap_never_takes_a_debit_answered_otherwise() {
+    let t = app_at(None, NOW).await;
+    let s = person(&t).await;
+    let p = seed(&t, &s).await;
+    let (tb, txn, later) = answered_then_tapped(&t, &s, &p, 2000, json!([{"kind": "invested", "amount_paise": 200_000}])).await;
+    let q = question(&later, &s, &txn).await;
+    assert_eq!((q["amount_paise"].as_i64(), q["answered_paise"].as_i64()), (Some(200_000), Some(200_000)), "the answer stays: {q}");
+    assert_eq!(q["parts"][0]["kind"], "invested");
+    let move_id: String = sqlx::query_scalar("SELECT move_id FROM take_backs WHERE take_back_id = ?").bind(&tb).fetch_one(&t.db).await.unwrap();
+    let linked = count(&t, &format!("SELECT COUNT(*) FROM moves WHERE (move_id = '{move_id}' OR tap_id = '{move_id}') AND from_txn_id = '{txn}'")).await;
+    assert_eq!(linked, 0, "the tap is not linked to that debit");
+    assert_eq!(unseen(&later, &s, &tb).await, Some(200_000));
+}
+
+/// S3-R27: a ₹5,000 debit answered half "moved to spending", half "invested"; a ₹2,000 tap takes
+/// ₹2,000 of the moved part, and the invested part stays.
+#[tokio::test]
+async fn a_tap_takes_only_the_moved_part() {
+    let t = app_at(None, NOW).await;
+    let s = person(&t).await;
+    let p = seed(&t, &s).await;
+    let parts = json!([{"kind": "moved_to_spending", "amount_paise": 250_000}, {"kind": "invested", "amount_paise": 250_000}]);
+    let (tb, txn, later) = answered_then_tapped(&t, &s, &p, 5000, parts).await;
+    assert_eq!(unseen(&later, &s, &tb).await, Some(0));
+    let q = question(&later, &s, &txn).await;
+    assert_eq!((q["amount_paise"].as_i64(), q["answered_paise"].as_i64()), (Some(300_000), Some(300_000)), "{q}");
+    let kinds: Vec<(String, i64)> = q["parts"].as_array().unwrap().iter().map(|x| (x["kind"].as_str().unwrap().to_string(), x["amount_paise"].as_i64().unwrap())).collect();
+    assert_eq!(kinds, [("moved_to_spending".to_string(), 50_000), ("invested".to_string(), 250_000)]);
+    assert_eq!((balance(&t, &p, "kotak").await, balance(&t, &p, "hdfc").await), (KOTAK - 500_000, HDFC + 500_000), "the bank's, once");
+    assert!(asked(&later, &s).await.is_empty());
 }
 
 /// S3-R12 M2: `POST /api/ingest/recategorize` re-files a statement row and works the tap links out

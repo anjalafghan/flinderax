@@ -61,8 +61,11 @@
   holds is a `bought` take back to move back). `can_skip` is true for any envelope not done.
   `skip_after_the_move_is_refused` now holds for needs only. `goals/create` and `update` take a
   want's `monthly_paise` (0 to the target; 422 for a need).
-- **Answered debits stay with their taps (S3-R19 Minor B).** `tap_cover::cover_only`: a reserve
-  debit whose excess is answered can be shared only by the take-back taps that already held it.
+- **Answered debits and take-back taps (S3-R19, S3-R27).** What an answer explains as anything but
+  "moved to spending" is held from every tap (added to the row's `held` in `relink`), so it is never
+  claimed. The part answered "moved to spending" a take-back tap may take: the same fact told
+  twice. The loader then takes what the tap took off that part of the answer (`superseded`, worked
+  out on every load from the stored answer, so undoing the tap gives the answer back whole).
 - **Scoped tokens.** next/ honours no scoped API tokens yet (Stage 5), so there is no
   `required_scopes` / `TOKEN_DENIED` for the new prefix to join; Stage 5 must give `/api/wants`
   a scope decision.

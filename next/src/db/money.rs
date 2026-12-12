@@ -147,10 +147,19 @@ pub async fn load_input(conn: &mut SqliteConnection, user_id: &str, today: Date,
     // is asked about (and its answer counts) for what it brought beyond the take back.
     let mut move_txns = answers::move_txns(conn, user_id).await?;
     let mut ledger = ledger;
+    let mut rests: std::collections::HashMap<String, i64> = std::collections::HashMap::new();
     for (txn, share) in answers::take_back_shares(conn, user_id).await? {
-        if let Some(r) = ledger.iter_mut().find(|r| r.txn_id == txn && r.debit && r.amount > share) {
-            r.amount -= share;
-            move_txns.remove(&txn);
+        match ledger.iter_mut().find(|r| r.txn_id == txn && r.debit) {
+            Some(r) if r.amount > share => {
+                r.amount -= share;
+                move_txns.remove(&txn);
+                rests.insert(txn, r.amount);
+            }
+            // Taken whole by take-back shares: nothing of it is left to answer (S3-R27).
+            Some(_) => {
+                rests.insert(txn, 0);
+            }
+            None => {}
         }
     }
     let known = Known {
@@ -167,6 +176,8 @@ pub async fn load_input(conn: &mut SqliteConnection, user_id: &str, today: Date,
         .await?
         .into_iter()
         .filter(|a| !known.move_txns.contains(&a.answer.txn_id) || a.answer.parts.iter().all(|p| p.kind == AnswerKind::MovedToSpending))
+        .map(|a| superseded(a, &rests))
+        .filter(|a| !a.answer.parts.is_empty())
         .collect();
     let questions = questions_of(&ledger, &asked, &stored, &accounts);
     let answered: Vec<(String, String)> =
@@ -200,6 +211,23 @@ pub async fn load_input(conn: &mut SqliteConnection, user_id: &str, today: Date,
         take_backs,
         emis,
     })
+}
+
+/// S3-R27: what a take back's tap took of a debit answered "moved to spending" is that part of the
+/// answer told again; the tap supersedes it. With the debit's rest `rests[txn]`, the answer's
+/// "moved to spending" parts give way (the last first) until the parts fit the rest. Worked out on
+/// every load from the stored answer, so undoing the tap gives the answer back whole.
+fn superseded(mut a: answers::Answered, rests: &std::collections::HashMap<String, i64>) -> answers::Answered {
+    let Some(&rest) = rests.get(&a.answer.txn_id) else { return a };
+    let mut over = a.answer.parts.iter().map(|p| p.amount_paise).sum::<i64>() - rest;
+    for p in a.answer.parts.iter_mut().rev().filter(|p| p.kind == AnswerKind::MovedToSpending) {
+        let cut = over.min(p.amount_paise).max(0);
+        p.amount_paise -= cut;
+        over -= cut;
+    }
+    a.answer.parts.retain(|p| p.amount_paise > 0);
+    a.amount = rest;
+    a
 }
 
 /// The reserve's questions: the withdrawals nothing explains, and every answered one, however old
@@ -259,6 +287,29 @@ pub async fn plan_for(state: &AppState, user_id: &str) -> Result<(PlanInput, Pla
 #[cfg(test)]
 mod tests {
     use time::macros::datetime;
+
+    use super::{answers::Answered, superseded};
+    use crate::rules::money::{input::AnswerIn, questions::{AnswerKind, AnswerPart}};
+
+    fn answered(parts: &[(AnswerKind, i64)]) -> Answered {
+        let parts = parts.iter().map(|&(kind, amount_paise)| AnswerPart { kind, amount_paise, goal_id: None, commitment_id: None }).collect();
+        Answered { answer: AnswerIn { txn_id: "d".into(), parts }, on: time::macros::date!(2026 - 12 - 10), account_id: None, amount: 500_000, merchant: None }
+    }
+
+    /// S3-R27: a take back's tap supersedes the "moved to spending" part it took, never another kind,
+    /// and the stored answer is untouched (it is worked out on every load).
+    #[test]
+    fn a_tap_supersedes_only_the_moved_part() {
+        use AnswerKind::{Invested, MovedToSpending};
+        let rests = std::collections::HashMap::from([("d".to_string(), 300_000)]);
+        let a = superseded(answered(&[(MovedToSpending, 250_000), (Invested, 250_000)]), &rests);
+        let got: Vec<(AnswerKind, i64)> = a.answer.parts.iter().map(|p| (p.kind, p.amount_paise)).collect();
+        assert_eq!((got, a.amount), (vec![(MovedToSpending, 50_000), (Invested, 250_000)], 300_000));
+        let whole = std::collections::HashMap::from([("d".to_string(), 0)]);
+        assert!(superseded(answered(&[(MovedToSpending, 300_000)]), &whole).answer.parts.is_empty(), "taken whole: nothing left");
+        let none = std::collections::HashMap::new();
+        assert_eq!(superseded(answered(&[(MovedToSpending, 500_000)]), &none).answer.parts[0].amount_paise, 500_000, "no tap: as stored");
+    }
 
     /// The text that must not appear in money SQL. Split so this file does not find itself.
     const CLOCK: [&str; 3] = [concat!("'", "now", "'"), concat!("local", "time"), concat!("unix", "epoch()")];

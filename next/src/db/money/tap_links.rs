@@ -37,7 +37,7 @@ use crate::{
     http::error::AppError,
     rules::money::{
         questions::QUESTION_DAYS,
-        tap_cover,
+        tap_cover::{self, cover},
         transfers::{could_be_own_money, MATCH_DAYS},
     },
     time::to_rfc3339,
@@ -82,7 +82,7 @@ struct MoveFact {
     mode: String,
 }
 
-type RowTuple = (String, String, String, String, i64, String, String, bool, Option<String>, Option<String>, String, bool, bool, bool, bool, i64);
+type RowTuple = (String, String, String, String, i64, String, String, bool, Option<String>, Option<String>, String, bool, bool, bool, i64, i64);
 
 /// A bank row, with whether the person settled it themselves (a purpose given) and whether a
 /// "Moved to HDFC" answer landed on it.
@@ -92,8 +92,10 @@ struct Seen {
     order: String,
     confirmed: bool,
     landed: bool,
-    /// A reserve debit some answer explains: never a take back's.
-    answered: bool,
+    /// What of a reserve debit an answer explains as anything but "moved to spending": never a take
+    /// back's (S3-R19). The part answered "moved to spending" a take back's tap may take: the same
+    /// fact told twice, the tap supersedes it (S3-R27; the loader takes it off the answer).
+    answered_otherwise: i64,
 }
 
 /// Works the links out again for the days `lo..=hi` (see the module docs). `trigger` are the rows
@@ -169,22 +171,10 @@ pub async fn relink(conn: &mut SqliteConnection, ctx: &mut Ctx, user_id: &str, l
     // (otherwise nothing here changes). A spending credit alone is a take back's only for exactly a
     // tap's amount (HDFC sees many small credits); a reserve debit alone as a spending debit is.
     let back_amounts: HashSet<i64> = taps.iter().filter(|t| t.back).map(|t| t.amount).collect();
-    // S3-R17: a debit a take back holds a share of is asked about for the rest; its answer is for
-    // that rest, so it keeps the share.
-    let back_ids: HashSet<&str> = taps.iter().filter(|t| t.back).map(|t| t.id.as_str()).collect();
-    // S3-R19 Minor B: only the take-back taps that already hold a share of an answered debit may
-    // claim it again; a new tap never shrinks the excess under its answer.
-    let mut back_holders: HashMap<&str, HashSet<String>> = HashMap::new();
-    for m in &moves {
-        let tap = m.tap_id.as_deref().unwrap_or(m.move_id.as_str());
-        if back_ids.contains(tap)
-            && let Some(debit) = m.from_txn.as_deref()
-        {
-            back_holders.entry(debit).or_default().insert(tap.to_string());
-        }
-    }
-    let back_held: HashSet<&str> =
-        moves.iter().filter(|m| m.tap_id.as_deref().is_some_and(|t| back_ids.contains(t))).filter_map(|m| m.from_txn.as_deref()).collect();
+    // S3-R17: a debit a take back holds a share of is asked about for the rest. S3-R19 / S3-R27: what
+    // an answer explains as anything but "moved to spending" is held from every tap (`held` below);
+    // the moved part a tap may take, superseding it. An answered debit still pairs with its credit,
+    // so a credit whose debit is answered otherwise is never a take back's alone.
     let (back_credits, back_debits): (Vec<&Seen>, Vec<&Seen>) = if back_amounts.is_empty() {
         (Vec::new(), Vec::new())
     } else {
@@ -192,7 +182,7 @@ pub async fn relink(conn: &mut SqliteConnection, ctx: &mut Ctx, user_id: &str, l
             seen.iter()
                 .filter(|s| s.row.role == "spending" && s.row.direction == "credit" && !frozen.contains(&s.row.txn_id) && !s.landed && !s.row.ruled_out() && could_be_own_money(&s.row.category, s.row.text.as_deref()))
                 .collect(),
-            seen.iter().filter(|s| s.row.role == "reserve" && s.row.direction == "debit" && !frozen.contains(&s.row.txn_id) && (!s.answered || back_held.contains(s.row.txn_id.as_str())) && !s.row.atm() && !s.row.ruled_out()).collect(),
+            seen.iter().filter(|s| s.row.role == "reserve" && s.row.direction == "debit" && !frozen.contains(&s.row.txn_id) && !s.row.atm() && !s.row.ruled_out()).collect(),
         )
     };
     let back_paired = pair(&back_credits, &back_debits, &moves);
@@ -224,7 +214,7 @@ pub async fn relink(conn: &mut SqliteConnection, ctx: &mut Ctx, user_id: &str, l
             day: c.row.on,
             order: c.order.clone(),
             amount: c.row.amount,
-            held: held.get(&c.row.txn_id).copied().unwrap_or(0),
+            held: held.get(&c.row.txn_id).copied().unwrap_or(0) + debit.map_or(0, |d| d.answered_otherwise),
         });
     }
     for d in debits.iter().chain(&back_debits) {
@@ -239,7 +229,7 @@ pub async fn relink(conn: &mut SqliteConnection, ctx: &mut Ctx, user_id: &str, l
             day: d.row.on,
             order: d.order.clone(),
             amount: d.row.amount,
-            held: held.get(&d.row.txn_id).copied().unwrap_or(0),
+            held: held.get(&d.row.txn_id).copied().unwrap_or(0) + d.answered_otherwise,
         });
     }
     let pure_taps: Vec<tap_cover::Tap> = taps
@@ -249,18 +239,7 @@ pub async fn relink(conn: &mut SqliteConnection, ctx: &mut Ctx, user_id: &str, l
             tap_cover::Tap { id: t.id.clone(), day: t.day, order: t.order.clone(), amount: t.amount, from: t.from.clone(), to: t.to.clone(), held_from: hf, held_to: ht }
         })
         .collect();
-    // An answered debit held by take-back taps (alone, or in a pair under its credit's id) is theirs.
-    let mut only: HashMap<String, HashSet<String>> = HashMap::new();
-    for r in &rows {
-        let debit = if r.to.is_some() { paired.get(&r.id).map(String::as_str) } else { Some(r.id.as_str()) };
-        if let Some(d) = debit
-            && by_id.get(d).is_some_and(|s| s.answered)
-            && let Some(holders) = back_holders.get(d)
-        {
-            only.insert(r.id.clone(), holders.clone());
-        }
-    }
-    let shares = tap_cover::cover_only(&pure_taps, &rows, &only);
+    let shares = cover(&pure_taps, &rows);
     let row_of: HashMap<&str, &tap_cover::Row> = rows.iter().map(|r| (r.id.as_str(), r)).collect();
     // The bank rows of a pure row: (credit, debit).
     let txns_of = |r: &tap_cover::Row| -> (Option<String>, Option<String>) {

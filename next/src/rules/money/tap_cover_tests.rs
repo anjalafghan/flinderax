@@ -353,15 +353,25 @@ proptest! {
     }
 }
 
-/// S3-R19 Minor B: a row named in `only` shows money only of the taps it names; the others see
-/// nothing of it, and what they would have taken stays the row's own.
-#[test]
-fn a_row_kept_for_its_taps_is_not_shared() {
-    let (t1, t2) = (tap("t1", 2_000), tap("t2", 1_000));
-    let rows = [pair("p", 5_000, 0)];
-    let free = cover(&[t1.clone(), t2.clone()], &rows);
-    assert_eq!(free.iter().map(|s| s.paise).sum::<i64>(), 300_000, "both taps share the pair: {free:?}");
-    let only = HashMap::from([("p".to_string(), HashSet::from(["t1".to_string()]))]);
-    let kept = cover_only(&[t1, t2], &rows, &only);
-    assert_eq!(kept, [Share { tap: "t1".into(), row: "p".into(), paise: 200_000 }]);
+proptest! {
+    /// S3-R19 / S3-R27 (T5 Minor 1): `relink` holds what an answer explains as anything but "moved to
+    /// spending" from every tap by adding it to the row's `held`, which can then pass the row's
+    /// amount. Whatever the taps, that part is never taken, a row answered otherwise in full gives
+    /// nothing, and what a row keeps (`own`) never goes below ₹0.
+    #[test]
+    fn an_answer_otherwise_is_never_taken(taps in prop::collection::vec(arb_tap(), 0..5), rows in prop::collection::vec(arb_row(), 1..8), other in prop::collection::vec(0..45i64, 8)) {
+        let (taps, mut rows) = named(taps, rows);
+        for (r, o) in rows.iter_mut().zip(&other) {
+            r.held += (o * 50_000).min(r.amount + 100_000);
+        }
+        let shares = cover(&taps, &rows);
+        for r in &rows {
+            let taken: i64 = shares.iter().filter(|s| s.row == r.id).map(|s| s.paise).sum();
+            prop_assert!(taken <= (r.amount - r.held).max(0), "row {} took {taken} of {} with {} held", r.id, r.amount, r.held);
+            if r.held >= r.amount {
+                prop_assert_eq!(taken, 0);
+            }
+            prop_assert!(own(r, &shares) >= 0);
+        }
+    }
 }
