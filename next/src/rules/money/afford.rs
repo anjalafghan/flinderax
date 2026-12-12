@@ -268,11 +268,12 @@ pub fn afford(input: &PlanInput, plan: &Plan, ask: &AffordAsk) -> AffordAnswer {
             _ => at.now().unwrap_or_else(|| at.later(None)),
         },
     };
-    // S3-R31: below ₹0 free, the instalment is owed beyond what is free; every answer says so once.
+    // S3-R31 (amended): below ₹0 free, the instalment is owed beyond what is free; every answer says
+    // so once. A FitsIf's steps (pauses, take backs) free money that goes to it first, whatever they are.
     if free < 0 {
         let owed = format_inr(-free);
         let said = if v.verdict == Verdict::FitsIf {
-            format!("{owed} of the take back covers the EMI instalment your personal money doesn't.")
+            format!("{owed} of what these steps free goes to the EMI instalment your personal money doesn't cover.")
         } else {
             format!("{owed} of this month's EMI instalment isn't covered by your personal money free.")
         };
