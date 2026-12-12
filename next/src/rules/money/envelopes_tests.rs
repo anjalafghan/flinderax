@@ -256,3 +256,27 @@ fn as_at_shows_no_phantom_move() {
         assert_eq!(g.this_month_paise, 0, "skipped {skipped}, bought {bought}");
     }
 }
+
+#[test]
+fn an_envelope_names_its_ready_month() {
+    // F-I6: the web never formats months, so the ready month comes as the server's word.
+    let e = envelope(&plan(&shoes(date!(2027 - 06 - 01), Some(200_000))).wants, "shoes").clone();
+    assert_eq!(e.ready_word.as_deref(), Some("February"));
+    let far = envelope(&plan(&shoes(date!(2028 - 06 - 01), Some(10_000))).wants, "shoes").clone();
+    assert_eq!(far.ready_word.as_deref(), Some("November 2031"), "{:?}", far.ready_by);
+    let mut undated = gold();
+    undated.goals.push(want("undated", 6_000, 0, None));
+    let never = envelope(&plan(&undated).wants, "undated").clone();
+    assert_eq!((never.ready_by, never.ready_word), (None, None));
+}
+
+#[test]
+fn the_months_ahead_are_the_money_months_afford_takes() {
+    // 10 Dec 2026, paid on the 30th: this is December money, so "when" offers January to December
+    // 2027, as `YYYY-MM` money months with the server's words.
+    let w = plan(&gold()).wants;
+    assert_eq!(w.months.len(), 12);
+    assert_eq!((w.months[0].value.as_str(), w.months[0].word.as_str()), ("2027-01", "January"));
+    assert_eq!((w.months[10].value.as_str(), w.months[10].word.as_str()), ("2027-11", "November"));
+    assert_eq!((w.months[11].value.as_str(), w.months[11].word.as_str()), ("2027-12", "December 2027"));
+}

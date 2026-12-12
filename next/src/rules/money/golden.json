@@ -513,6 +513,56 @@
         "dates_paise": 0,
         "envelopes": [],
         "envelopes_paise": 0,
+        "months": [
+          {
+            "value": "2026-11",
+            "word": "November"
+          },
+          {
+            "value": "2026-12",
+            "word": "December"
+          },
+          {
+            "value": "2027-01",
+            "word": "January"
+          },
+          {
+            "value": "2027-02",
+            "word": "February"
+          },
+          {
+            "value": "2027-03",
+            "word": "March"
+          },
+          {
+            "value": "2027-04",
+            "word": "April"
+          },
+          {
+            "value": "2027-05",
+            "word": "May"
+          },
+          {
+            "value": "2027-06",
+            "word": "June"
+          },
+          {
+            "value": "2027-07",
+            "word": "July"
+          },
+          {
+            "value": "2027-08",
+            "word": "August"
+          },
+          {
+            "value": "2027-09",
+            "word": "September"
+          },
+          {
+            "value": "2027-10",
+            "word": "October 2027"
+          }
+        ],
         "personal": {
           "how": {
             "result_label": "Personal",
@@ -1025,6 +1075,56 @@
         "dates_paise": 0,
         "envelopes": [],
         "envelopes_paise": 0,
+        "months": [
+          {
+            "value": "2026-11",
+            "word": "November"
+          },
+          {
+            "value": "2026-12",
+            "word": "December"
+          },
+          {
+            "value": "2027-01",
+            "word": "January"
+          },
+          {
+            "value": "2027-02",
+            "word": "February"
+          },
+          {
+            "value": "2027-03",
+            "word": "March"
+          },
+          {
+            "value": "2027-04",
+            "word": "April"
+          },
+          {
+            "value": "2027-05",
+            "word": "May"
+          },
+          {
+            "value": "2027-06",
+            "word": "June"
+          },
+          {
+            "value": "2027-07",
+            "word": "July"
+          },
+          {
+            "value": "2027-08",
+            "word": "August"
+          },
+          {
+            "value": "2027-09",
+            "word": "September"
+          },
+          {
+            "value": "2027-10",
+            "word": "October 2027"
+          }
+        ],
         "personal": {
           "how": {
             "result_label": "Personal",
@@ -1500,6 +1600,56 @@
         "dates_paise": 0,
         "envelopes": [],
         "envelopes_paise": 0,
+        "months": [
+          {
+            "value": "2026-11",
+            "word": "November"
+          },
+          {
+            "value": "2026-12",
+            "word": "December"
+          },
+          {
+            "value": "2027-01",
+            "word": "January"
+          },
+          {
+            "value": "2027-02",
+            "word": "February"
+          },
+          {
+            "value": "2027-03",
+            "word": "March"
+          },
+          {
+            "value": "2027-04",
+            "word": "April"
+          },
+          {
+            "value": "2027-05",
+            "word": "May"
+          },
+          {
+            "value": "2027-06",
+            "word": "June"
+          },
+          {
+            "value": "2027-07",
+            "word": "July"
+          },
+          {
+            "value": "2027-08",
+            "word": "August"
+          },
+          {
+            "value": "2027-09",
+            "word": "September"
+          },
+          {
+            "value": "2027-10",
+            "word": "October 2027"
+          }
+        ],
         "personal": {
           "how": {
             "result_label": "Personal",
@@ -1999,6 +2149,56 @@
         "dates_paise": 0,
         "envelopes": [],
         "envelopes_paise": 0,
+        "months": [
+          {
+            "value": "2027-01",
+            "word": "January"
+          },
+          {
+            "value": "2027-02",
+            "word": "February"
+          },
+          {
+            "value": "2027-03",
+            "word": "March"
+          },
+          {
+            "value": "2027-04",
+            "word": "April"
+          },
+          {
+            "value": "2027-05",
+            "word": "May"
+          },
+          {
+            "value": "2027-06",
+            "word": "June"
+          },
+          {
+            "value": "2027-07",
+            "word": "July"
+          },
+          {
+            "value": "2027-08",
+            "word": "August"
+          },
+          {
+            "value": "2027-09",
+            "word": "September"
+          },
+          {
+            "value": "2027-10",
+            "word": "October"
+          },
+          {
+            "value": "2027-11",
+            "word": "November"
+          },
+          {
+            "value": "2027-12",
+            "word": "December 2027"
+          }
+        ],
         "personal": {
           "how": {
             "result_label": "Personal",
@@ -2512,6 +2712,56 @@
         "dates_paise": 0,
         "envelopes": [],
         "envelopes_paise": 0,
+        "months": [
+          {
+            "value": "2027-03",
+            "word": "March"
+          },
+          {
+            "value": "2027-04",
+            "word": "April"
+          },
+          {
+            "value": "2027-05",
+            "word": "May"
+          },
+          {
+            "value": "2027-06",
+            "word": "June"
+          },
+          {
+            "value": "2027-07",
+            "word": "July"
+          },
+          {
+            "value": "2027-08",
+            "word": "August"
+          },
+          {
+            "value": "2027-09",
+            "word": "September"
+          },
+          {
+            "value": "2027-10",
+            "word": "October"
+          },
+          {
+            "value": "2027-11",
+            "word": "November"
+          },
+          {
+            "value": "2027-12",
+            "word": "December"
+          },
+          {
+            "value": "2028-01",
+            "word": "January"
+          },
+          {
+            "value": "2028-02",
+            "word": "February 2028"
+          }
+        ],
         "personal": {
           "how": {
             "result_label": "Personal",
@@ -2916,6 +3166,56 @@
         "dates_paise": 0,
         "envelopes": [],
         "envelopes_paise": 0,
+        "months": [
+          {
+            "value": "2026-11",
+            "word": "November"
+          },
+          {
+            "value": "2026-12",
+            "word": "December"
+          },
+          {
+            "value": "2027-01",
+            "word": "January"
+          },
+          {
+            "value": "2027-02",
+            "word": "February"
+          },
+          {
+            "value": "2027-03",
+            "word": "March"
+          },
+          {
+            "value": "2027-04",
+            "word": "April"
+          },
+          {
+            "value": "2027-05",
+            "word": "May"
+          },
+          {
+            "value": "2027-06",
+            "word": "June"
+          },
+          {
+            "value": "2027-07",
+            "word": "July"
+          },
+          {
+            "value": "2027-08",
+            "word": "August"
+          },
+          {
+            "value": "2027-09",
+            "word": "September"
+          },
+          {
+            "value": "2027-10",
+            "word": "October 2027"
+          }
+        ],
         "personal": {
           "how": {
             "result_label": "Personal",
@@ -3457,6 +3757,56 @@
         "dates_paise": 0,
         "envelopes": [],
         "envelopes_paise": 0,
+        "months": [
+          {
+            "value": "2026-11",
+            "word": "November"
+          },
+          {
+            "value": "2026-12",
+            "word": "December"
+          },
+          {
+            "value": "2027-01",
+            "word": "January"
+          },
+          {
+            "value": "2027-02",
+            "word": "February"
+          },
+          {
+            "value": "2027-03",
+            "word": "March"
+          },
+          {
+            "value": "2027-04",
+            "word": "April"
+          },
+          {
+            "value": "2027-05",
+            "word": "May"
+          },
+          {
+            "value": "2027-06",
+            "word": "June"
+          },
+          {
+            "value": "2027-07",
+            "word": "July"
+          },
+          {
+            "value": "2027-08",
+            "word": "August"
+          },
+          {
+            "value": "2027-09",
+            "word": "September"
+          },
+          {
+            "value": "2027-10",
+            "word": "October 2027"
+          }
+        ],
         "personal": {
           "how": {
             "result_label": "Personal",
@@ -3988,6 +4338,56 @@
         "dates_paise": 0,
         "envelopes": [],
         "envelopes_paise": 0,
+        "months": [
+          {
+            "value": "2026-11",
+            "word": "November"
+          },
+          {
+            "value": "2026-12",
+            "word": "December"
+          },
+          {
+            "value": "2027-01",
+            "word": "January"
+          },
+          {
+            "value": "2027-02",
+            "word": "February"
+          },
+          {
+            "value": "2027-03",
+            "word": "March"
+          },
+          {
+            "value": "2027-04",
+            "word": "April"
+          },
+          {
+            "value": "2027-05",
+            "word": "May"
+          },
+          {
+            "value": "2027-06",
+            "word": "June"
+          },
+          {
+            "value": "2027-07",
+            "word": "July"
+          },
+          {
+            "value": "2027-08",
+            "word": "August"
+          },
+          {
+            "value": "2027-09",
+            "word": "September"
+          },
+          {
+            "value": "2027-10",
+            "word": "October 2027"
+          }
+        ],
         "personal": {
           "how": {
             "result_label": "Personal",
@@ -4524,6 +4924,56 @@
         "dates_paise": 0,
         "envelopes": [],
         "envelopes_paise": 0,
+        "months": [
+          {
+            "value": "2026-11",
+            "word": "November"
+          },
+          {
+            "value": "2026-12",
+            "word": "December"
+          },
+          {
+            "value": "2027-01",
+            "word": "January"
+          },
+          {
+            "value": "2027-02",
+            "word": "February"
+          },
+          {
+            "value": "2027-03",
+            "word": "March"
+          },
+          {
+            "value": "2027-04",
+            "word": "April"
+          },
+          {
+            "value": "2027-05",
+            "word": "May"
+          },
+          {
+            "value": "2027-06",
+            "word": "June"
+          },
+          {
+            "value": "2027-07",
+            "word": "July"
+          },
+          {
+            "value": "2027-08",
+            "word": "August"
+          },
+          {
+            "value": "2027-09",
+            "word": "September"
+          },
+          {
+            "value": "2027-10",
+            "word": "October 2027"
+          }
+        ],
         "personal": {
           "how": {
             "result_label": "Personal",
@@ -4692,6 +5142,56 @@
         "dates_paise": 0,
         "envelopes": [],
         "envelopes_paise": 0,
+        "months": [
+          {
+            "value": "2026-11",
+            "word": "November"
+          },
+          {
+            "value": "2026-12",
+            "word": "December"
+          },
+          {
+            "value": "2027-01",
+            "word": "January"
+          },
+          {
+            "value": "2027-02",
+            "word": "February"
+          },
+          {
+            "value": "2027-03",
+            "word": "March"
+          },
+          {
+            "value": "2027-04",
+            "word": "April"
+          },
+          {
+            "value": "2027-05",
+            "word": "May"
+          },
+          {
+            "value": "2027-06",
+            "word": "June"
+          },
+          {
+            "value": "2027-07",
+            "word": "July"
+          },
+          {
+            "value": "2027-08",
+            "word": "August"
+          },
+          {
+            "value": "2027-09",
+            "word": "September"
+          },
+          {
+            "value": "2027-10",
+            "word": "October 2027"
+          }
+        ],
         "personal": {
           "how": {
             "result_label": "Personal",
@@ -5214,6 +5714,56 @@
         "dates_paise": 0,
         "envelopes": [],
         "envelopes_paise": 0,
+        "months": [
+          {
+            "value": "2026-11",
+            "word": "November"
+          },
+          {
+            "value": "2026-12",
+            "word": "December"
+          },
+          {
+            "value": "2027-01",
+            "word": "January"
+          },
+          {
+            "value": "2027-02",
+            "word": "February"
+          },
+          {
+            "value": "2027-03",
+            "word": "March"
+          },
+          {
+            "value": "2027-04",
+            "word": "April"
+          },
+          {
+            "value": "2027-05",
+            "word": "May"
+          },
+          {
+            "value": "2027-06",
+            "word": "June"
+          },
+          {
+            "value": "2027-07",
+            "word": "July"
+          },
+          {
+            "value": "2027-08",
+            "word": "August"
+          },
+          {
+            "value": "2027-09",
+            "word": "September"
+          },
+          {
+            "value": "2027-10",
+            "word": "October 2027"
+          }
+        ],
         "personal": {
           "how": {
             "result_label": "Personal",
@@ -5766,6 +6316,56 @@
         "dates_paise": 0,
         "envelopes": [],
         "envelopes_paise": 0,
+        "months": [
+          {
+            "value": "2026-11",
+            "word": "November"
+          },
+          {
+            "value": "2026-12",
+            "word": "December"
+          },
+          {
+            "value": "2027-01",
+            "word": "January"
+          },
+          {
+            "value": "2027-02",
+            "word": "February"
+          },
+          {
+            "value": "2027-03",
+            "word": "March"
+          },
+          {
+            "value": "2027-04",
+            "word": "April"
+          },
+          {
+            "value": "2027-05",
+            "word": "May"
+          },
+          {
+            "value": "2027-06",
+            "word": "June"
+          },
+          {
+            "value": "2027-07",
+            "word": "July"
+          },
+          {
+            "value": "2027-08",
+            "word": "August"
+          },
+          {
+            "value": "2027-09",
+            "word": "September"
+          },
+          {
+            "value": "2027-10",
+            "word": "October 2027"
+          }
+        ],
         "personal": {
           "how": {
             "result_label": "Personal",
@@ -6307,6 +6907,56 @@
         "dates_paise": 0,
         "envelopes": [],
         "envelopes_paise": 0,
+        "months": [
+          {
+            "value": "2026-11",
+            "word": "November"
+          },
+          {
+            "value": "2026-12",
+            "word": "December"
+          },
+          {
+            "value": "2027-01",
+            "word": "January"
+          },
+          {
+            "value": "2027-02",
+            "word": "February"
+          },
+          {
+            "value": "2027-03",
+            "word": "March"
+          },
+          {
+            "value": "2027-04",
+            "word": "April"
+          },
+          {
+            "value": "2027-05",
+            "word": "May"
+          },
+          {
+            "value": "2027-06",
+            "word": "June"
+          },
+          {
+            "value": "2027-07",
+            "word": "July"
+          },
+          {
+            "value": "2027-08",
+            "word": "August"
+          },
+          {
+            "value": "2027-09",
+            "word": "September"
+          },
+          {
+            "value": "2027-10",
+            "word": "October 2027"
+          }
+        ],
         "personal": {
           "how": {
             "result_label": "Personal",
@@ -6881,6 +7531,7 @@
             "name": "Want A",
             "position": 1,
             "ready_by": "2027-03-31",
+            "ready_word": "March",
             "repeat_months": null,
             "saved_paise": 0,
             "status": "filling",
@@ -6897,6 +7548,7 @@
             "name": "Want B",
             "position": 2,
             "ready_by": "2027-03-31",
+            "ready_word": "March",
             "repeat_months": null,
             "saved_paise": 0,
             "status": "filling",
@@ -6906,6 +7558,56 @@
           }
         ],
         "envelopes_paise": 506400,
+        "months": [
+          {
+            "value": "2026-11",
+            "word": "November"
+          },
+          {
+            "value": "2026-12",
+            "word": "December"
+          },
+          {
+            "value": "2027-01",
+            "word": "January"
+          },
+          {
+            "value": "2027-02",
+            "word": "February"
+          },
+          {
+            "value": "2027-03",
+            "word": "March"
+          },
+          {
+            "value": "2027-04",
+            "word": "April"
+          },
+          {
+            "value": "2027-05",
+            "word": "May"
+          },
+          {
+            "value": "2027-06",
+            "word": "June"
+          },
+          {
+            "value": "2027-07",
+            "word": "July"
+          },
+          {
+            "value": "2027-08",
+            "word": "August"
+          },
+          {
+            "value": "2027-09",
+            "word": "September"
+          },
+          {
+            "value": "2027-10",
+            "word": "October 2027"
+          }
+        ],
         "personal": {
           "how": {
             "result_label": "Personal",
@@ -7335,6 +8037,56 @@
         "dates_paise": 0,
         "envelopes": [],
         "envelopes_paise": 0,
+        "months": [
+          {
+            "value": "2027-01",
+            "word": "January"
+          },
+          {
+            "value": "2027-02",
+            "word": "February"
+          },
+          {
+            "value": "2027-03",
+            "word": "March"
+          },
+          {
+            "value": "2027-04",
+            "word": "April"
+          },
+          {
+            "value": "2027-05",
+            "word": "May"
+          },
+          {
+            "value": "2027-06",
+            "word": "June"
+          },
+          {
+            "value": "2027-07",
+            "word": "July"
+          },
+          {
+            "value": "2027-08",
+            "word": "August"
+          },
+          {
+            "value": "2027-09",
+            "word": "September"
+          },
+          {
+            "value": "2027-10",
+            "word": "October"
+          },
+          {
+            "value": "2027-11",
+            "word": "November"
+          },
+          {
+            "value": "2027-12",
+            "word": "December 2027"
+          }
+        ],
         "personal": {
           "how": {
             "result_label": "Personal",

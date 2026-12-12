@@ -16,7 +16,7 @@ use serde::Serialize;
 use time::Date;
 
 use super::budget::{dates_part, Budget};
-use super::calendar::{first_of_month, month_index, month_word, short_date};
+use super::calendar::{first_of_month, money_month, month_index, month_word, short_date};
 use super::goals::{months_until, per_month, GoalPlan, GoalStatus};
 use super::how::{format_inr, Figure};
 use super::input::{Accounts, GoalBucket, GoalIn, PlanInput, TakeBackIn, TakeBackReason};
@@ -96,6 +96,8 @@ pub struct EnvelopeOut {
     /// The first of the month it is full at its monthly amount.
     #[ts(type = "string | null")]
     pub ready_by: Option<Date>,
+    /// `ready_by` as the month's word ("February", "May 2031"): the web never formats months (F-I6).
+    pub ready_word: Option<String>,
     /// When it is ready after its wished-for month: "Ready in February; ₹3,000 a month makes January".
     pub late: Option<String>,
     pub status: EnvelopeStatus,
@@ -138,6 +140,24 @@ pub struct WantsOut {
     pub personal: Figure,
     pub envelopes: Vec<EnvelopeOut>,
     pub take_backs: Vec<TakeBackOut>,
+    /// The 12 money months after this one, as "Can I afford it?" takes them for `when`.
+    pub months: Vec<MonthChoice>,
+}
+
+/// A money month to pick: `value` is what `/api/plan/afford` takes ("2027-03"), `word` what the
+/// page shows ("March", "March 2028").
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
+pub struct MonthChoice {
+    pub value: String,
+    pub word: String,
+}
+
+/// The 12 money months after the one `period_start` pays for.
+fn months_ahead(input: &PlanInput, period_start: Date) -> Vec<MonthChoice> {
+    let now = money_month(period_start, input.settings.household.pays_next_month_from_day);
+    (now + 1..=now + 12)
+        .map(|m| MonthChoice { value: crate::rules::dates::month_key_of_index(m), word: month_word(first_of_month(m), input.today) })
+        .collect()
 }
 
 /// What was taken back out of envelopes and moved to the spending account from `period_start`
@@ -219,6 +239,7 @@ fn envelope_out(g: &GoalPlan, i: &GoalIn, position: i64, today: Date) -> Envelop
         monthly_set: i.monthly.is_some(),
         wish_by: i.by,
         ready_by: g.ready_by,
+        ready_word: g.ready_by.map(|d| month_word(d, today)),
         late,
         status,
         this_month_paise: g.this_month_paise,
@@ -246,6 +267,7 @@ pub fn wants(input: &PlanInput, budget: &Budget) -> WantsOut {
         personal: budget.personal.clone(),
         envelopes: envelopes.into_iter().zip(1i64..).map(|((i, g), n)| envelope_out(g, i, n, input.today)).collect(),
         take_backs: take_back_outs(input, start),
+        months: months_ahead(input, start),
     }
 }
 

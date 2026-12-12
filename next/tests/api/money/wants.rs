@@ -391,6 +391,7 @@ async fn afford_rejects_zero() {
         (json!({"amount_paise": 100, "pay": {"mode": "emi", "months": 25}}), "months"),
         (json!({"amount_paise": 100, "pay": {"mode": "emi", "months": 6, "rate_bps": 6001}}), "rate_bps"),
         (json!({"amount_paise": 100, "when": "2027-13"}), "when"),
+        (json!({"amount_paise": 100, "fee": "lots", "pay": {"mode": "emi", "months": 6}}), "fee_paise"),
     ] {
         let r = post_as(&t, &s, "/api/plan/afford", body.clone()).await;
         assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{body}: {}", r.text);
@@ -409,6 +410,8 @@ async fn afford_is_the_engine() {
         (json!({"amount_paise": 5_000_000}), AffordAsk { price_paise: 5_000_000, when: When::Now, envelope_id: None, pay: Pay::Now }),
         (json!({"amount_paise": 900_000, "when": "2027-05", "envelope_id": format!("{p}a")}), AffordAsk { price_paise: 900_000, when: When::Month(2027 * 12 + 4), envelope_id: Some(format!("{p}a")), pay: Pay::Now }),
         (json!({"amount": "30,000", "pay": {"mode": "emi", "months": 6}}), AffordAsk { price_paise: 3_000_000, when: When::Now, envelope_id: None, pay: Pay::Emi { months: 6, rate_bps: 0, fee_paise: 0 } }),
+        // The EMI's fee as typed in the sheet: rupees through `paise_from_text`, never the web.
+        (json!({"amount": "30,000", "fee": "199.50", "pay": {"mode": "emi", "months": 6, "rate_bps": 1400}}), AffordAsk { price_paise: 3_000_000, when: When::Now, envelope_id: None, pay: Pay::Emi { months: 6, rate_bps: 1400, fee_paise: 19_950 } }),
     ];
     for (body, ask) in asks {
         let r = post_as(&t, &s, "/api/plan/afford", body.clone()).await;

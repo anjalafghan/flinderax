@@ -4,7 +4,7 @@ import { MoneyInput } from "@/components/ui/money-input";
 import { Panel, SectionHead, pillClass } from "@/components/ui/panel";
 import { Select } from "@/components/ui/select";
 import type { AnswerKind, AnswerPart, Choices, QuestionView } from "@/services/generated";
-import { toPaise } from "@/utils/money";
+import { paiseToInput, toPaise } from "@/utils/money";
 import { useAnswer, useClearAnswer, useQuestions } from "./api";
 import { inr } from "./format";
 
@@ -72,7 +72,9 @@ export function Questions() {
 
 function Question({ q }: { q: QuestionView }) {
   const answer = useAnswer();
-  const [mode, setMode] = useState<{ kind: AnswerKind } | "split" | null>(null);
+  // Parts kept from an answer that no longer fits (after an undo) open the split pre-filled.
+  const reopened = q.parts.length > 0;
+  const [mode, setMode] = useState<{ kind: AnswerKind } | "split" | null>(reopened ? "split" : null);
   const [pick, setPick] = useState("");
   // Money from before is answered for what is still open of it.
   const due = q.amount_paise - q.answered_paise;
@@ -85,8 +87,9 @@ function Question({ q }: { q: QuestionView }) {
   };
   const single = mode !== null && mode !== "split" ? mode.kind : null;
   return (
-    <Panel as="article" className="surface-enter flex flex-col gap-3">
+    <Panel as="article" id={`question-${q.txn_id}`} className="surface-enter flex flex-col gap-3">
       <p className="m-0 text-body-md font-semibold text-foreground">{q.text}</p>
+      {reopened && <p className="m-0 text-body-sm text-muted-foreground">Open again, earlier parts pre-filled</p>}
       {q.merchant && <p className="m-0 text-body-sm text-muted-foreground">{q.merchant}</p>}
       <div className="flex flex-wrap gap-2">
         {q.choices.kinds.map((k) => (
@@ -120,7 +123,7 @@ function Question({ q }: { q: QuestionView }) {
           </button>
         </div>
       )}
-      {mode === "split" && <Split q={q} due={due} pending={answer.isPending} onSave={send} />}
+      {mode === "split" && <Split q={q} due={due} pending={answer.isPending} onSave={send} start={q.parts} />}
       {answer.error && <p className="m-0 text-body-sm text-accent-red">{answer.error.message}</p>}
     </Panel>
   );
@@ -129,9 +132,13 @@ function Question({ q }: { q: QuestionView }) {
 type Row = { kind: AnswerKind; amount: string; pick: string };
 
 /** Rows of (kind, amount, pick); saved only once they add up to the debit. */
-function Split({ q, due, pending, onSave }: { q: QuestionView; due: number; pending: boolean; onSave: (p: AnswerPart[]) => void }) {
+function Split({ q, due, pending, onSave, start = [] }: { q: QuestionView; due: number; pending: boolean; onSave: (p: AnswerPart[]) => void; start?: AnswerPart[] }) {
   const first = q.choices.kinds[0] ?? "invested";
-  const [rows, setRows] = useState<Row[]>([{ kind: first, amount: "", pick: "" }]);
+  const [rows, setRows] = useState<Row[]>(
+    start.length > 0
+      ? start.map((p) => ({ kind: p.kind, amount: paiseToInput(p.amount_paise), pick: p.goal_id ? `goal:${p.goal_id}` : p.commitment_id ? `bill:${p.commitment_id}` : "" }))
+      : [{ kind: first, amount: "", pick: "" }],
+  );
   const set = (i: number, r: Partial<Row>) => setRows(rows.map((x, j) => (j === i ? { ...x, ...r } : x)));
   const amounts = rows.map((r) => toPaise(r.amount));
   const sum = amounts.reduce<number>((s, a) => s + (a ?? 0), 0);
@@ -189,7 +196,7 @@ function Answered({ q }: { q: QuestionView }) {
   const clear = useClearAnswer();
   const said = q.parts.map((p) => `${kindLabel(p.kind, q.choices)} ${inr(p.amount_paise)}`).join(", ");
   return (
-    <Panel as="article" className="flex flex-wrap items-center justify-between gap-2">
+    <Panel as="article" id={`question-${q.txn_id}`} className="flex flex-wrap items-center justify-between gap-2">
       <div className="flex min-w-0 flex-col gap-0.5">
         <p className="m-0 text-body-md text-foreground">{q.text}</p>
         {said && <p className="m-0 text-body-sm text-muted-foreground">Answered: {said}</p>}

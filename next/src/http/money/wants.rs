@@ -74,6 +74,9 @@ pub struct AffordBody {
     pub amount: Option<String>,
     #[serde(default)]
     pub pay: Pay,
+    /// An EMI's processing fee as typed ("199.50"), standing in for `pay.fee_paise`.
+    #[serde(default)]
+    pub fee: Option<String>,
     /// "now" (the default) or the money month "YYYY-MM".
     #[serde(default)]
     pub when: Option<String>,
@@ -213,7 +216,13 @@ fn ask_of(b: &AffordBody, input: &PlanInput) -> Result<AffordAsk, Response> {
         None | Some("" | "now") => When::Now,
         Some(m) => When::Month(parse_year_month(m).ok_or_else(|| invalid_field("when", "when is \"now\" or a month like 2027-03"))?),
     };
-    let ask = AffordAsk { price_paise: price, when, envelope_id: b.envelope_id.clone(), pay: b.pay };
+    let pay = match (b.pay, b.fee.as_deref().map(str::trim)) {
+        (Pay::Emi { months, rate_bps, .. }, Some(text)) if !text.is_empty() => {
+            Pay::Emi { months, rate_bps, fee_paise: validate::paise_from_text(text).map_err(|e| invalid_field("fee_paise", e))? }
+        }
+        (pay, _) => pay,
+    };
+    let ask = AffordAsk { price_paise: price, when, envelope_id: b.envelope_id.clone(), pay };
     check(&ask).map_err(|r| invalid_field(if r == AffordRefusal::Price { "amount_paise" } else { r.field() }, r.message()))?;
     if let Some(id) = ask.envelope_id.as_deref()
         && !input.goals.iter().any(|g| g.id == id && g.bucket == GoalBucket::Wants)

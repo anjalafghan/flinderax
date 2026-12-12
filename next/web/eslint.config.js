@@ -21,6 +21,18 @@ export default defineConfig([
     },
   },
   {
+    // Design tokens only (docs/design.md): no hex colour written into the Money place's code.
+    files: ["src/money/**/*.{ts,tsx}"],
+    ignores: ["src/money/**/*.test.{ts,tsx}"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        { selector: "Literal[value=/#[0-9a-fA-F]{3,8}\\b/]", message: "Use a design token, never a hex colour." },
+        { selector: "TemplateElement[value.raw=/#[0-9a-fA-F]{3,8}\\b/]", message: "Use a design token, never a hex colour." },
+      ],
+    },
+  },
+  {
     // React Bits (reactbits.dev), vendored as source. Their "latest settings in a ref" pattern trips the
     // React Compiler rules; keep the files close to upstream so they can be refreshed.
     files: ["src/components/bits/**/*.tsx"],

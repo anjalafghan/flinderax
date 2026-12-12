@@ -453,3 +453,19 @@ fn a_month_past_the_walk_is_not_within_12() {
     assert_eq!((v.how.result_label.as_str(), v.how.result_paise), ("Left over", 0));
     assert!(v.say.starts_with("June 2028 is more than 12 months ahead"), "{}", v.say);
 }
+
+#[test]
+fn a_pause_that_refills_the_emi_hold_says_why() {
+    // T4 note: ₹2,000 left and safe to spend against ₹3,815 held: pausing Want B (₹2,532) first
+    // refills the ₹1,815 the hold is short, so it frees ₹717, and its step says why.
+    let i = owner();
+    let mut p = owner_plan(&i);
+    (p.spending.personal_left_paise, p.safe_to_spend.paise) = (200_000, 200_000);
+    let v = afford(&i, &p, &ask(50_000));
+    assert!(v.how.sums(), "{v:?}");
+    assert_eq!(v.verdict, Verdict::FitsIf);
+    assert_eq!(steps(&v), [(StepKind::Pause, "Want B", 71_700)]);
+    assert_eq!(v.steps[0].effect, "Want B is ready a month later; ₹1,815 of its ₹2,532 refills the EMI instalment held back");
+    // With the hold already covered, a pause says only what it does.
+    assert_eq!(answer(&i, &ask(400_000)).steps[0].effect, "Want B is ready a month later");
+}

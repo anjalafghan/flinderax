@@ -132,4 +132,34 @@ describe("Questions", () => {
     await waitFor(() => expect(posts.length).toBe(1));
     expect(posts[0]!.body).toEqual({ txn_id: "gift", parts: [{ kind: "want", amount_paise: 245_000, goal_id: "shoes", commitment_id: null }] });
   });
+
+  test("a question open again after an undo reads so, with its earlier parts pre-filled", async () => {
+    // S3-R19 Minor A: the stored answer no longer fits, so nothing of it counts (answered ₹0), but
+    // its parts are still there: not an error, a question to finish.
+    const reopened: QuestionView = {
+      ...gift,
+      parts: [
+        { kind: "invested", amount_paise: 200_000, goal_id: null, commitment_id: null },
+        { kind: "moved_to_spending", amount_paise: 45_000, goal_id: null, commitment_id: null },
+      ],
+    };
+    globalThis.fetch = (async (_: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === "POST") {
+        posts.push({ url: "", body: JSON.parse(String(init.body)), key: new Headers(init.headers).get("Idempotency-Key") });
+        return new Response("{}", { status: 200 });
+      }
+      return new Response(JSON.stringify([reopened]), { status: 200 });
+    }) as unknown as typeof fetch;
+    const { container } = renderPage(<Questions />);
+    expect(await screen.findByText("Open again, earlier parts pre-filled")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(container.querySelector("#question-gift")).toBeTruthy();
+    expect((screen.getByRole("combobox", { name: "What part 1 was" }) as HTMLSelectElement).value).toBe("invested");
+    expect((screen.getByRole("textbox", { name: "Amount 1" }) as HTMLInputElement).value).toBe("2000");
+    expect((screen.getByRole("combobox", { name: "What part 2 was" }) as HTMLSelectElement).value).toBe("moved_to_spending");
+    expect((screen.getByRole("textbox", { name: "Amount 2" }) as HTMLInputElement).value).toBe("450");
+    fireEvent.click(screen.getByRole("button", { name: "Save the split" }));
+    await waitFor(() => expect(posts.length).toBe(1));
+    expect((posts[0]!.body as { parts: unknown[] }).parts).toEqual(reopened.parts);
+  });
 });

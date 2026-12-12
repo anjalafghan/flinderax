@@ -354,10 +354,14 @@ impl Ask<'_> {
         let base = raw_free(&plan_of(self.input));
         let given = raw_free(self.plan);
         let free_of = |p: &Plan| given.saturating_add(raw_free(p).saturating_sub(base)).saturating_sub(self.held).max(0);
+        // Before the hold: what a pause frees goes first to the EMI instalment held back.
+        let total_of = |p: &Plan| given.saturating_add(raw_free(p).saturating_sub(base)).max(0);
         let mut paused = self.input.clone();
         let mut paused_plan = self.plan.clone();
         let mut free = self.free;
-        let mut steps: Vec<(StepKind, Envelope, i64)> = Vec::new();
+        let mut total = self.raw;
+        // (kind, envelope, what it frees, what of its share refills the EMI hold)
+        let mut steps: Vec<(StepKind, Envelope, i64, i64)> = Vec::new();
         for &(g, p) in &envelopes {
             if price.saturating_sub(free).saturating_sub(self.named_saved()) <= 0 {
                 break;
@@ -371,8 +375,10 @@ impl Ask<'_> {
             let next_plan = plan_of(&next);
             let gain = free_of(&next_plan).saturating_sub(free);
             if gain > 0 {
-                steps.push((StepKind::Pause, (g, p), gain));
-                (paused, paused_plan, free) = (next, next_plan, free + gain);
+                let next_total = total_of(&next_plan);
+                let refill = next_total.min(self.held).saturating_sub(total.min(self.held)).max(0);
+                steps.push((StepKind::Pause, (g, p), gain, refill));
+                (paused, paused_plan, free, total) = (next, next_plan, free + gain, next_total);
             }
         }
         // Then take backs from what they hold, the last one partial.
@@ -380,7 +386,7 @@ impl Ask<'_> {
         for &(g, p) in &envelopes {
             let take = p.saved_paise.min(short).max(0);
             if take > 0 {
-                steps.push((StepKind::TakeBack, (g, p), take));
+                steps.push((StepKind::TakeBack, (g, p), take, 0));
                 short -= take;
             }
         }
@@ -390,8 +396,16 @@ impl Ask<'_> {
         // A take back's effect is the preview's, on the plan with the pauses made.
         let mut how = self.have();
         let mut out = Vec::new();
-        for (kind, (g, _), paise) in &steps {
+        for (kind, (g, gp), paise, refill) in &steps {
             let effect = match kind {
+                // T4 note: a pause that frees less than its share because part of it refills the
+                // EMI instalment held back says so.
+                StepKind::Pause if *refill > 0 => format!(
+                    "{} is ready a month later; {} of its {} refills the EMI instalment held back",
+                    g.name,
+                    format_inr(*refill),
+                    format_inr(gp.this_month_paise)
+                ),
                 StepKind::Pause => format!("{} is ready a month later", g.name),
                 StepKind::TakeBack => preview(&paused, &paused_plan, &g.id, *paise).map_or_else(|_| String::new(), |v| v.text.split_once("? ").map_or(v.text.clone(), |(_, rest)| rest.to_string())),
             };
@@ -406,7 +420,7 @@ impl Ask<'_> {
         if !pauses.is_empty() {
             parts.push(format!("pause {}", pauses.join(" and ")));
         }
-        for (_, (g, _), paise) in steps.iter().filter(|s| s.0 == StepKind::TakeBack) {
+        for (_, (g, _), paise, _) in steps.iter().filter(|s| s.0 == StepKind::TakeBack) {
             parts.push(format!("take back {} from {}", format_inr(*paise), g.name));
         }
         let mut v = self.answer(Verdict::FitsIf, format!("Fits if you {}", parts.join(" and ")), how.minus("Price", price).equals("Left"));

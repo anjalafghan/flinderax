@@ -244,7 +244,11 @@ back_paise: number,
 /**
  * The budget's personal money, the same figure (M15).
  */
-personal: Figure, envelopes: Array<EnvelopeOut>, take_backs: Array<TakeBackOut>, };
+personal: Figure, envelopes: Array<EnvelopeOut>, take_backs: Array<TakeBackOut>, 
+/**
+ * The 12 money months after this one, as "Can I afford it?" takes them for `when`.
+ */
+months: Array<MonthChoice>, };
 
 export type EnvelopeOut = { id: string, name: string, 
 /**
@@ -272,6 +276,10 @@ wish_by: string | null,
  */
 ready_by: string | null, 
 /**
+ * `ready_by` as the month's word ("February", "May 2031"): the web never formats months (F-I6).
+ */
+ready_word: string | null, 
+/**
  * When it is ready after its wished-for month: "Ready in February; ₹3,000 a month makes January".
  */
 late: string | null, status: EnvelopeStatus, this_month_paise: number, moved_this_period_paise: number, 
@@ -279,6 +287,8 @@ late: string | null, status: EnvelopeStatus, this_month_paise: number, moved_thi
  * Starts over this many months after it is bought.
  */
 repeat_months: number | null, };
+
+export type MonthChoice = { value: string, word: string, };
 
 export type EnvelopeStatus = "filling" | "paused" | "ready" | "waiting";
 
@@ -326,13 +336,21 @@ back_paise: number,
 /**
  * The budget's personal money, the same figure (M15).
  */
-personal: Figure, envelopes: Array<EnvelopeOut>, take_backs: Array<TakeBackOut>, };
+personal: Figure, envelopes: Array<EnvelopeOut>, take_backs: Array<TakeBackOut>, 
+/**
+ * The 12 money months after this one, as "Can I afford it?" takes them for `when`.
+ */
+months: Array<MonthChoice>, };
 
 export type AffordBody = { amount_paise: number | null, 
 /**
  * The price as typed ("30,000"), when `amount_paise` is not given.
  */
 amount: string | null, pay: Pay, 
+/**
+ * An EMI's processing fee as typed ("199.50"), standing in for `pay.fee_paise`.
+ */
+fee: string | null, 
 /**
  * "now" (the default) or the money month "YYYY-MM".
  */
