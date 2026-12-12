@@ -71,3 +71,83 @@
   a scope decision.
 - **Read-route sweep.** `tests/api/read_routes.rs` (new) calls every signed-in GET in the route
   files on a new account.
+
+## Task 7: proof on the production copy
+
+- **The copy.** The production copy pulled on 9 Dec 2026 (`local-data/pulled-at`), read only
+  through a fresh `sqlite3 .backup` into a scratch folder. No new `bun run pull-prod` was made: it
+  reads the live app and rewrites `local-data/joy.db`, both off limits during the rebuild.
+- **Checker** (`cd next/compare && SQLX_OFFLINE=true cargo run --release -- --old <backup> --work
+  <scratch>`): exit 0, 2025-11-10..2026-12-12, 398 days × 6 users, UNEXPLAINED 0. Differences per
+  code: R:S2-R29 6 (one day), R:S2-R40 12 (12 days), the Stage 2 baseline; E1 0, E2 0. No
+  difference on any want goal's `this_month` or `saved`, on `budget.wants_goals` or on
+  `budget.personal`, on any day. The allow list needed no new line: E1 and E2 are accepted codes
+  (`metrics::valid_code`, test `stage3_codes_are_known`) with nothing yet to explain. Import report:
+  `want_goals_as_envelopes` 4 (live ones; 5 with the archived one).
+- **Conversion proof.** On a fresh import of the backup (`joy import --from <backup> --to <new>
+  --archive <dir>`), run:
+
+  ```
+  sqlite3 -cmd ".parameter set :old '<backup>'" <new> <<'SQL'
+  ATTACH :old AS o;
+  SELECT 'want_goals', (SELECT count(*) FROM o.goals WHERE bucket='wants'), (SELECT count(*) FROM main.goals WHERE bucket='wants');
+  SELECT 'want_goals_missing', count(*) FROM o.goals g WHERE g.bucket='wants'
+    AND NOT EXISTS (SELECT 1 FROM main.goals n WHERE n.goal_id=g.goal_id AND n.bucket='wants');
+  SELECT 'want_fields_differ', count(*) FROM o.goals g JOIN main.goals n USING (goal_id) WHERE g.bucket='wants'
+    AND (g.target_paise<>n.target_paise OR g.target_date IS NOT n.target_date OR g.priority<>n.priority
+      OR g.archived<>n.archived OR g.repeat_months IS NOT n.repeat_months);
+  SELECT 'envelopes_with_monthly', count(*) FROM main.goals WHERE bucket='wants' AND monthly_paise IS NOT NULL;
+  WITH ov AS (SELECT g.goal_id, count(c.id) n, coalesce(sum(c.amount_paise),0) s FROM o.goals g
+                LEFT JOIN o.goal_contributions c USING (goal_id) WHERE g.bucket='wants' GROUP BY g.goal_id),
+       nv AS (SELECT g.goal_id, count(c.id) n, coalesce(sum(c.amount_paise),0) s FROM main.goals g
+                LEFT JOIN main.goal_contributions c USING (goal_id) WHERE g.bucket='wants' GROUP BY g.goal_id)
+  SELECT 'want_contribution_sums_differ', count(*) FROM ov JOIN nv USING (goal_id) WHERE ov.n<>nv.n OR ov.s<>nv.s;
+  SELECT 'want_skips', (SELECT count(*) FROM o.goal_skips s JOIN o.goals g USING (goal_id) WHERE g.bucket='wants'),
+    (SELECT count(*) FROM main.goal_skips s JOIN main.goals g USING (goal_id) WHERE g.bucket='wants');
+  SELECT 'account_balances_differ', count(*) FROM o.accounts a LEFT JOIN main.accounts n USING (account_id)
+    WHERE n.account_id IS NULL OR a.balance_paise<>n.balance_paise;
+  SELECT 'take_backs', count(*) FROM main.take_backs;
+  SQL
+  ```
+
+  Result: 5 want goals on both sides (4 live, 1 archived), 0 missing, 0 with a different target,
+  date, priority, archived flag or repeat, 0 with `monthly_paise` set; 5 contributions on both
+  sides and 0 goals whose count or Σ differs; 10 skips on both sides; 4 accounts, 0 balances
+  different (Σ difference 0); 0 take backs.
+- **Hand check** (the imported copy served on a scratch port, signed in as the owner, driven
+  through the API; scratch database discarded afterwards). The old side is the old engine as the
+  checker runs it on the same copy (no difference today) and the old goals' dates, not a second
+  `dev:prod` server:
+  - Wants lines: 1 of 1 checks that Dates + envelopes + fixed wants + personal − back = the
+    allowance; envelopes = `budget.wants_goals` and personal = `budget.personal` (both equal to the
+    old app's today, per the checker); 4 of 4 envelopes' monthly = their goal's `this_month`.
+  - Ready in: 4 of 4 envelopes are ready in the month of the old goal's date (0 late, 0 undated).
+  - Can I afford: 15 prices from ₹500 to ₹50,00,000, small to large: 7 answer Fits if
+    (1 or 2 steps), 6 Fits in {Month} (with pauses in later months), 2 Not within 12 months; ₹0
+    and −₹1 answer 422. 15 of 15 how lines sum exactly, 15 of 15 not-yets have their
+    `say`, and every step of all 15 names an envelope. No price fits now: personal money free is below the EMI instalment held back this period
+    (S3-R25/R28), so even ₹500 needs a step. That is the ruling's cost, not a fault.
+  - Take back ₹1,000: the preview writes nothing and reads "Take ₹1,000 from {name}? {name} is still
+    ready in {Month}, at ₹X a month from {Month}, not ₹Y." (S3-R30 text for an envelope following its
+    date). Confirm: one `to_move_back` earmark of exactly ₹1,000; the reserve's earmark total, its
+    free money, both balances, Safe to Spend and personal unchanged. The same confirm again: 409.
+    Cancel: the reserve's earmarks are back exactly (every kind, label, amount and ref), free money
+    and Safe to Spend back, the envelope holds what it held, 0 take backs left.
+- **Stage 3 in numbers** (since `18dd19a`, Tasks 0–7): 13 routes added (`POST /api/moves/less`,
+  `GET /api/wants`, `POST /api/wants/{order,monthly,pause,resume,take-back,take-back/preview,
+  take-back/cancel,take-back/moved,bought,afford/apply}`, `POST /api/plan/afford`); 2 migrations
+  (`…0011_balance_figures_conventions`, `…0012_envelopes`); about 9,850 lines of Rust and 1,900 of
+  TypeScript added (4,570 and 840 outside tests and generated types).
+
+## For Stage 4
+
+- The `treat` take-back reason (`take_backs.reason = 'treat'`, no goal) is reserved for spending a
+  money treat. Nothing in Stage 3 writes it.
+
+## For Stage 5
+
+- Today must read `plan.wants` only as "not spendable": an envelope's balance is never shown as
+  money to spend.
+- The MCP gets `wants` (the `GET /api/wants` section) and `afford` (`POST /api/plan/afford`) tools,
+  with a scope decision for `/api/wants` (above). From 25 to 60 EMI months the old MCP gets a 422
+  until then (M5).

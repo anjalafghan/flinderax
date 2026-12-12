@@ -24,6 +24,8 @@ was left out of Stage 1 on purpose; tick it off when it lands.
 
 ## Importer
 
+- Want goals arrive as envelopes with `monthly_paise` NULL; no figure changes (Stage 3 checker run).
+
 - The import relinks every imported "I moved" tap once (S3-R11, report line `taps_relinked`): the
   links between taps and bank rows are worked out from the facts (S3-R6/R9/R10), so a write after
   cutover changes nothing. On the production copy this reworks 5 Dec: 2 taps both on the ₹27,780

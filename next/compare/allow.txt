@@ -4,6 +4,10 @@
 # `*` in the glob matches anything (dots included); a day is YYYY-MM-DD, `*` is open.
 # <code> is one of:
 #   D1..D8              an intended deviation of the Stage 2 plan (Task 3's list);
+#   E1, E2              an intended deviation of the Stage 3 plan: E1 envelopes always earmark in
+#                       the reserve (`keep` / an account on a want goal is ignored); E2 pausing an
+#                       envelope after the monthly move is allowed and becomes a take back (the old
+#                       app refused it);
 #   removed:<feature>   a feature the spec removes (forecast, tax, reward-fund, ...);
 #   R:S2-R<n>           a ruling made since the plan that changes a figure on purpose
 #                       (S2-R28 Bought after the move, S2-R29 skipped share, S2-R5/R6 goals never

@@ -212,11 +212,15 @@ const REMOVED: &[&str] = &[
     "reward-fund", "checkin", "calibration",
 ];
 
-/// A code is one of the plan's intended deviations (`D1`..`D8`), a removed feature
-/// (`removed:<feature>`), or a ruling made since the plan (`R:S2-R<n>`).
+/// A code is one of the plan's intended deviations (Stage 2's `D1`..`D8`, Stage 3's `E1`
+/// envelopes always earmark in the reserve, `E2` a pause after the monthly move is a take back),
+/// a removed feature (`removed:<feature>`), or a ruling made since the plan (`R:S2-R<n>`).
 fn valid_code(code: &str) -> bool {
     if let Some(n) = code.strip_prefix('D') {
         return matches!(n, "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8");
+    }
+    if let Some(n) = code.strip_prefix('E') {
+        return matches!(n, "1" | "2");
     }
     if let Some(f) = code.strip_prefix("removed:") {
         return REMOVED.contains(&f);
@@ -247,7 +251,7 @@ pub fn parse_rules(text: &str) -> anyhow::Result<Vec<Rule>> {
         let [glob, range, code, reason] = f[..] else { return Err(bad("needs four tab-separated fields: glob, from..to, code, reason")) };
         let (from, to) = range.split_once("..").ok_or_else(|| bad("the range is <from>..<to>"))?;
         if !valid_code(code) {
-            return Err(bad(&format!("{code:?} is not D1-D8, removed:<feature> or R:S2-R<n>")));
+            return Err(bad(&format!("{code:?} is not D1-D8, E1-E2, removed:<feature> or R:S2-R<n>")));
         }
         if reason.trim().is_empty() || glob.is_empty() {
             return Err(bad("a rule needs a glob and a reason"));
@@ -400,5 +404,13 @@ mod tests {
             assert!(parse_rules(&format!("x\t*..*\t{bad}\twhy\n")).is_err(), "{bad}");
         }
         assert!(parse_rules("x\t*..*\tD1\n").is_err(), "a rule needs a reason");
+    }
+
+    #[test]
+    fn stage3_codes_are_known() {
+        let rules = parse_rules("goal.*.saved\t*..*\tE2\tpause after the move is a take back\n").expect("E2 is a Stage 3 code");
+        assert!(classify(vec![diff(date!(2026 - 12 - 01), "goal.g.saved")], &rules).is_ok());
+        assert!(parse_rules("goal.*.saved\t*..*\tE1\twhy\n").is_ok(), "E1");
+        assert!(parse_rules("goal.*.saved\t*..*\tE9\twhy\n").is_err(), "E9 is not a code");
     }
 }
