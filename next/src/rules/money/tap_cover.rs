@@ -25,7 +25,7 @@
 //! then card money); a credit's waits for its debit (S3-R5); a debit's is nobody's.
 //! Pure: no IO, no clock.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use time::Date;
 
@@ -109,6 +109,14 @@ fn fits(row: &Row, left: i64, open: Open) -> i64 {
 /// The shares of `rows` each tap of `taps` takes (see the module docs). Neither the order of
 /// `taps` nor of `rows` matters: both are put in their own order first.
 pub fn cover(taps: &[Tap], rows: &[Row]) -> Vec<Share> {
+    cover_only(taps, rows, &HashMap::new())
+}
+
+/// [`cover`], where a row named in `only` can show money only of the taps it names (S3-R19 Minor
+/// B: a Kotak debit whose excess is answered stays with the take-back taps that already held a
+/// share of it, so a new tap never shrinks the excess under its answer).
+pub fn cover_only(taps: &[Tap], rows: &[Row], only: &HashMap<String, HashSet<String>>) -> Vec<Share> {
+    let same_way = |tap: &Tap, row: &Row| same_way(tap, row) && only.get(&row.id).is_none_or(|ok| ok.contains(&tap.id));
     let mut taps: Vec<&Tap> = taps.iter().filter(|t| t.amount > 0).collect();
     taps.sort_by(|a, b| (a.day, &a.order, &a.id).cmp(&(b.day, &b.order, &b.id)));
     let mut rows: Vec<&Row> = rows.iter().filter(|r| r.amount > 0).collect();
@@ -175,7 +183,7 @@ pub fn cover(taps: &[Tap], rows: &[Row]) -> Vec<Share> {
         let best = rows
             .iter()
             .enumerate()
-            .filter(|(ri, r)| r.is_pair() && same_way(tap, r) && days_apart(r.day, tap.day) <= MATCH_DAYS && left[*ri] >= total)
+            .filter(|(ri, r)| r.is_pair() && group.iter().all(|&tj| same_way(taps[tj], r)) && days_apart(r.day, tap.day) <= MATCH_DAYS && left[*ri] >= total)
             .min_by_key(|(ri, r)| (left[*ri] - total, days_apart(r.day, tap.day), r.day, r.order.clone(), r.id.clone()))
             .map(|(ri, _)| ri);
         if let Some(ri) = best {

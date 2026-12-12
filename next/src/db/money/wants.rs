@@ -109,6 +109,9 @@ pub async fn execute(conn: &mut SqliteConnection, x: &Exec<'_>, writes: &[WantWr
             WantWrite::SetMonthly { goal_id, monthly } => {
                 sqlx::query("UPDATE goals SET monthly_paise = ? WHERE goal_id = ?").bind(monthly).bind(goal_id).execute(&mut *conn).await?;
             }
+            WantWrite::SetTarget { goal_id, target } => {
+                sqlx::query("UPDATE goals SET target_paise = ? WHERE goal_id = ?").bind(target).bind(goal_id).execute(&mut *conn).await?;
+            }
             WantWrite::AddSkip { goal_id, period_key } => add_skip(conn, goal_id, *period_key, x.now).await?,
             WantWrite::RemoveSkip { goal_id, period_key } => {
                 sqlx::query("DELETE FROM goal_skips WHERE goal_id = ? AND period_key = ?").bind(goal_id).bind(period_key.to_string()).execute(&mut *conn).await?;
@@ -207,6 +210,7 @@ fn goal_of(w: &WantWrite) -> Option<&str> {
     match w {
         WantWrite::SetPriority { goal_id, .. }
         | WantWrite::SetMonthly { goal_id, .. }
+        | WantWrite::SetTarget { goal_id, .. }
         | WantWrite::AddSkip { goal_id, .. }
         | WantWrite::RemoveSkip { goal_id, .. }
         | WantWrite::AddContribution { goal_id, .. }

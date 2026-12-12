@@ -10,5 +10,6 @@ mod ingest;
 mod jar;
 mod lifecycle;
 mod money;
+mod read_routes;
 mod route_contract;
 mod schema;

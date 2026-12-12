@@ -1,0 +1,602 @@
+//! Stage 3's Wants section and "Can I afford it?" through the API (`/api/wants/*`,
+//! `/api/plan/afford`, `/api/wants/afford/apply`). Every POST is `begin_write_settled` → `decide` →
+//! `execute` → `finish_write` (F-I10); preview and afford write nothing. A need or another person's
+//! envelope answers 404, as an unknown id does. A take back's "I moved it" is a tap on the Stage 2
+//! ledger (F-C4): the bank's texts after it move each balance once.
+
+use axum::http::{Method, StatusCode};
+use joy_next::{
+    db::money::{settled, Mode},
+    http::build_router_with,
+    rules::money::{
+        afford::{afford, AffordAsk, Pay, When},
+        input::PlanInput,
+        wants::{apply, decide, WantAction},
+        Plan,
+    },
+    state::AppState,
+};
+use serde_json::{json, Value};
+use time::{macros::datetime, OffsetDateTime};
+
+use crate::common::{app_with, Res, Session, TestApp, COUNTER};
+
+/// 10 Dec 2026, 10:00 in India.
+const NOW: OffsetDateTime = datetime!(2026-12-10 04:30:00 UTC);
+const LATER: OffsetDateTime = datetime!(2026-12-10 06:30:00 UTC);
+const KOTAK: i64 = 5_233_400;
+const HDFC: i64 = 3_500_000;
+
+async fn app_at(db: Option<sqlx::SqlitePool>, at: OffsetDateTime) -> TestApp {
+    match db {
+        None => app_with(|s| s.at(at), |_| axum::Router::new()).await,
+        Some(db) => TestApp { app: build_router_with(AppState::for_tests(db.clone()).at(at), axum::Router::new()), db },
+    }
+}
+
+async fn person(t: &TestApp) -> Session {
+    let real = TestApp { app: build_router_with(AppState::for_tests(t.db.clone()), axum::Router::new()), db: t.db.clone() };
+    real.sign_up(&format!("wants{}", COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed))).await
+}
+
+async fn get_as(t: &TestApp, s: &Session, path: &str) -> Res {
+    t.call(Method::GET, path, &[("authorization", &s.bearer())], None).await
+}
+
+async fn post_as(t: &TestApp, s: &Session, path: &str, body: Value) -> Res {
+    t.call(Method::POST, path, &[("authorization", &s.bearer())], Some(body)).await
+}
+
+async fn ok(t: &TestApp, s: &Session, path: &str, body: Value) -> Value {
+    let r = post_as(t, s, path, body.clone()).await;
+    assert_eq!(r.status, StatusCode::OK, "{path} {body}: {}", r.text);
+    r.json
+}
+
+async fn exec(t: &TestApp, s: &Session, p: &str, sql: &str) {
+    t.exec(&sql.replace("{u}", &s.user_id).replace("{p}", p)).await;
+}
+
+/// HDFC spending ₹35,000, Kotak reserve ₹52,334, pay on the 30th, the need Emergency (₹20,000 of
+/// ₹30,000) and two envelopes: Want A (₹1,000 of ₹6,000 by June) and Want B (₹3,000 of ₹4,000 by
+/// February). Returns the id prefix.
+async fn seed(t: &TestApp, s: &Session) -> String {
+    let p = format!("w{}", COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+    exec(t, s, &p, &format!("INSERT INTO accounts (account_id, user_id, name, kind, balance_paise, base_paise, role, locked, balance_as_of, balance_source, last_4_digits) VALUES
+        ('{{p}}hdfc', '{{u}}', 'HDFC', 'bank', {HDFC}, {HDFC}, 'spending', 0, '2026-12-10T00:00:00Z', 'typed', '1111'),
+        ('{{p}}kotak', '{{u}}', 'Kotak', 'bank', {KOTAK}, {KOTAK}, 'reserve', 0, '2026-12-10T00:00:00Z', 'typed', '2222')")).await;
+    exec(t, s, &p, "INSERT INTO income_sources (income_id, user_id, label, amount_paise, day_of_month, account_id, created_at)
+        VALUES ('{p}pay', '{u}', 'Salary', 9500000, 30, '{p}hdfc', '2026-01-01T00:00:00Z')").await;
+    exec(t, s, &p, "INSERT INTO user_settings (user_id, spending_paise, allocation_day) VALUES ('{u}', 1900000, 2)").await;
+    exec(t, s, &p, "INSERT INTO goals (goal_id, user_id, name, kind, target_paise, priority, created_at, bucket, target_date) VALUES
+        ('{p}em', '{u}', 'Emergency', 'emergency', 3000000, 1, '2026-01-01T00:00:00Z', 'needs', NULL),
+        ('{p}a', '{u}', 'Want A', 'custom', 600000, 1, '2026-01-01T00:00:00Z', 'wants', '2027-06-01'),
+        ('{p}b', '{u}', 'Want B', 'custom', 400000, 2, '2026-01-01T00:00:00Z', 'wants', '2027-02-01')").await;
+    exec(t, s, &p, "INSERT INTO goal_contributions (goal_id, amount_paise, on_day, created_at) VALUES
+        ('{p}em', 2000000, '2026-08-01', '2026-08-01T00:00:00Z'), ('{p}a', 100000, '2026-08-01', '2026-08-01T00:00:00Z'), ('{p}b', 300000, '2026-08-01', '2026-08-01T00:00:00Z')").await;
+    p
+}
+
+async fn summary(t: &TestApp, s: &Session) -> Value {
+    let r = get_as(t, s, "/api/dashboard/summary").await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    r.json
+}
+
+async fn balance(t: &TestApp, p: &str, id: &str) -> i64 {
+    t.scalar(&format!("SELECT balance_paise FROM accounts WHERE account_id = '{p}{id}'")).await
+}
+
+fn goal<'a>(plan: &'a Value, id: &str) -> &'a Value {
+    plan["budget"]["goals"].as_array().unwrap().iter().find(|g| g["id"] == id).unwrap_or_else(|| panic!("no {id}"))
+}
+
+fn earmark(plan: &Value, account: &str, kind: &str) -> i64 {
+    plan["accounts"].as_array().unwrap().iter().filter(|a| a["name"] == account).flat_map(|a| a["earmarks"].as_array().unwrap().iter()).filter(|e| e["kind"] == kind).map(|e| e["paise"].as_i64().unwrap()).sum()
+}
+
+/// This period's savings moved to Kotak ("I moved it" on the month's move); the goal sync fills
+/// the envelopes' shares. Returns B's moved share.
+async fn move_month(t: &TestApp, s: &Session, p: &str) -> i64 {
+    let plan = summary(t, s).await;
+    let key = plan["period"]["start"].as_str().unwrap().to_string();
+    let allocation = plan["budget"]["allocation_paise"].as_i64().unwrap();
+    assert!(allocation > 0, "{}", plan["budget"]);
+    ok(t, s, "/api/moves/record", json!({"kind": "allocation", "key": key, "amount_paise": allocation, "mode": "moved", "from_account_id": format!("{p}hdfc"), "to_account_id": format!("{p}kotak")})).await;
+    summary(t, s).await;
+    let moved = t.scalar(&format!("SELECT COALESCE(SUM(amount_paise), 0) FROM goal_contributions WHERE goal_id = '{p}b' AND period_key = '{key}'")).await;
+    assert!(moved > 0, "the move filled B's share");
+    moved
+}
+
+/// The settled input and plan, read straight from the database as the routes do.
+async fn engine(t: &TestApp, s: &Session, at: OffsetDateTime) -> (PlanInput, Plan) {
+    let mut c = t.db.acquire().await.unwrap();
+    let today = (at + time::Duration::minutes(330)).date();
+    let st = settled(&mut c, &s.user_id, today, at, 330, Mode::Write).await.unwrap_or_else(|e| panic!("{}", e.1)).unwrap();
+    (st.input, st.plan)
+}
+
+/// The bank's texts for `rupees` leaving Kotak and reaching HDFC on `day`, at `at`.
+async fn bank_shows(t: &TestApp, s: &Session, rupees: i64, day: &str, at: OffsetDateTime, refs: u64, credit: bool) {
+    let then = app_at(Some(t.db.clone()), at).await;
+    ok(&then, s, "/api/ingest/parse", json!({"text": format!("Rs.{rupees} debited from A/c X2222 on {day} trf to SELF Refno {refs}.")})).await;
+    if credit {
+        ok(&then, s, "/api/ingest/parse", json!({"text": format!("Dear User, your A/c X1111-credited by Rs.{rupees} on {day} transfer from ANJAL Ref No {} -BANK", refs + 1)})).await;
+    }
+}
+
+/// Kotak withdrawals that are questions.
+async fn asked(t: &TestApp, s: &Session) -> Vec<i64> {
+    let r = get_as(t, s, "/api/money/questions").await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    r.json.as_array().unwrap().iter().filter(|q| !q["txn_id"].as_str().unwrap().starts_with("before:")).filter(|q| q["answered_paise"].as_i64() < q["amount_paise"].as_i64()).map(|q| q["amount_paise"].as_i64().unwrap()).collect()
+}
+
+/// ₹2,000 taken back out of B to spending, through the routes; its id.
+async fn take_back(t: &TestApp, s: &Session, p: &str, amount: i64) -> String {
+    let saved = goal(&summary(t, s).await, &format!("{p}b"))["saved_paise"].as_i64().unwrap();
+    let out = ok(t, s, "/api/wants/take-back", json!({"goal_id": format!("{p}b"), "amount_paise": amount, "to_spending": true, "expect_saved_paise": saved})).await;
+    out["take_backs"].as_array().unwrap().iter().rev().find(|x| x["moved_on"].is_null()).unwrap()["id"].as_str().unwrap().to_string()
+}
+
+async fn count(t: &TestApp, sql: &str) -> i64 {
+    t.scalar(sql).await
+}
+
+#[tokio::test]
+async fn wants_reads_the_engine() {
+    let t = app_at(None, NOW).await;
+    let s = person(&t).await;
+    seed(&t, &s).await;
+    let r = get_as(&t, &s, "/api/wants").await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(r.json, summary(&t, &s).await["wants"]);
+    assert_eq!(r.json["envelopes"].as_array().unwrap().len(), 2);
+    assert_eq!(t.get("/api/wants").await.status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn a_need_is_404_everywhere() {
+    let t = app_at(None, NOW).await;
+    let s = person(&t).await;
+    let p = seed(&t, &s).await;
+    let other = person(&t).await;
+    let q = seed(&t, &other).await;
+    for id in [format!("{p}em"), format!("{q}b"), "nope".to_string()] {
+        let calls = [
+            ("/api/wants/order", json!({"goal_ids": [id, format!("{p}a"), format!("{p}b")]})),
+            ("/api/wants/monthly", json!({"goal_id": id, "monthly_paise": 1000})),
+            ("/api/wants/pause", json!({"goal_id": id})),
+            ("/api/wants/resume", json!({"goal_id": id})),
+            ("/api/wants/take-back", json!({"goal_id": id, "amount_paise": 100, "to_spending": true, "expect_saved_paise": 2_000_000})),
+            ("/api/wants/take-back/preview", json!({"goal_id": id, "amount_paise": 100})),
+            ("/api/wants/take-back/cancel", json!({"take_back_id": id})),
+            ("/api/wants/take-back/moved", json!({"take_back_id": id})),
+            ("/api/wants/bought", json!({"goal_id": id, "price_paise": 100, "paid_from": {"from": "spending"}})),
+            ("/api/plan/afford", json!({"amount_paise": 100, "envelope_id": id})),
+        ];
+        for (path, body) in calls {
+            let r = post_as(&t, &s, path, body).await;
+            assert_eq!(r.status, StatusCode::NOT_FOUND, "{path} {id}: {}", r.text);
+            assert_ne!(r.json["message"], "Not found", "{path}: the route answered, not the fallback");
+        }
+    }
+    assert_eq!(count(&t, &format!("SELECT COUNT(*) FROM goal_skips WHERE goal_id LIKE '{p}%'")).await, 0);
+    assert_eq!(count(&t, &format!("SELECT COUNT(*) FROM take_backs WHERE user_id = '{}'", s.user_id)).await, 0);
+}
+
+#[tokio::test]
+async fn take_back_end_to_end() {
+    let t = app_at(None, NOW).await;
+    let s = person(&t).await;
+    let p = seed(&t, &s).await;
+    let b = format!("{p}b");
+    let before = summary(&t, &s).await;
+    let saved = goal(&before, &b)["saved_paise"].as_i64().unwrap();
+    let preview = ok(&t, &s, "/api/wants/take-back/preview", json!({"goal_id": b, "amount_paise": 200_000})).await;
+    assert_eq!((preview["saved_now_paise"].as_i64(), preview["saved_after_paise"].as_i64()), (Some(saved), Some(saved - 200_000)), "{preview}");
+    assert!(preview["text"].as_str().unwrap().starts_with("Take ₹2,000 from Want B? Want B is"), "{preview}");
+    assert_eq!(summary(&t, &s).await, before, "the preview writes nothing");
+
+    let out = ok(&t, &s, "/api/wants/take-back", json!({"goal_id": b, "amount_paise": 200_000, "to_spending": true, "expect_saved_paise": saved})).await;
+    assert_eq!(out["say"], "Move ₹2,000 from Kotak to HDFC, then say you moved it");
+    let taken = summary(&t, &s).await;
+    assert_eq!(out["envelopes"], taken["wants"]["envelopes"], "answers with the new section");
+    assert_eq!(earmark(&taken, "Kotak", "to_move_back"), 200_000);
+    assert_eq!(goal(&taken, &b)["saved_paise"].as_i64(), Some(saved - 200_000));
+    assert_eq!(balance(&t, &p, "kotak").await, KOTAK);
+    assert_eq!(taken["safe_to_spend"], before["safe_to_spend"]);
+    assert_eq!(taken["budget"]["personal"]["paise"], before["budget"]["personal"]["paise"]);
+
+    let id = out["take_backs"][0]["id"].as_str().unwrap().to_string();
+    ok(&t, &s, "/api/wants/take-back/moved", json!({"take_back_id": id})).await;
+    let moved = summary(&t, &s).await;
+    assert_eq!((balance(&t, &p, "kotak").await, balance(&t, &p, "hdfc").await), (KOTAK - 200_000, HDFC + 200_000));
+    assert_eq!(moved["budget"]["personal"]["paise"].as_i64(), Some(before["budget"]["personal"]["paise"].as_i64().unwrap() + 200_000));
+    assert_eq!(earmark(&moved, "Kotak", "to_move_back"), 0);
+    // Moved once: again is refused.
+    assert_eq!(post_as(&t, &s, "/api/wants/take-back/moved", json!({"take_back_id": id})).await.status, StatusCode::CONFLICT);
+}
+
+#[tokio::test]
+async fn stale_take_back_is_409() {
+    let t = app_at(None, NOW).await;
+    let s = person(&t).await;
+    let p = seed(&t, &s).await;
+    let b = format!("{p}b");
+    let shown = ok(&t, &s, "/api/wants/take-back/preview", json!({"goal_id": b, "amount_paise": 50_000})).await["saved_now_paise"].as_i64().unwrap();
+    // A goal sync changes B in between: the month's move fills its share.
+    move_month(&t, &s, &p).await;
+    let rows = count(&t, &format!("SELECT COUNT(*) FROM goal_contributions WHERE goal_id = '{b}'")).await;
+    let r = post_as(&t, &s, "/api/wants/take-back", json!({"goal_id": b, "amount_paise": 50_000, "to_spending": true, "expect_saved_paise": shown})).await;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.text);
+    assert_eq!(count(&t, &format!("SELECT COUNT(*) FROM take_backs WHERE user_id = '{}'", s.user_id)).await, 0);
+    assert_eq!(count(&t, &format!("SELECT COUNT(*) FROM goal_contributions WHERE goal_id = '{b}'")).await, rows);
+}
+
+#[tokio::test]
+async fn take_back_tap_then_texts_move_once() {
+    let t = app_at(None, NOW).await;
+    let s = person(&t).await;
+    let p = seed(&t, &s).await;
+    let id = take_back(&t, &s, &p, 200_000).await;
+    ok(&t, &s, "/api/wants/take-back/moved", json!({"take_back_id": id})).await;
+    bank_shows(&t, &s, 2000, "10Dec26", LATER, 430_599_990_100, true).await;
+    assert_eq!((balance(&t, &p, "kotak").await, balance(&t, &p, "hdfc").await), (KOTAK - 200_000, HDFC + 200_000), "each balance moved once");
+    let move_id: String = sqlx::query_scalar("SELECT move_id FROM take_backs WHERE take_back_id = ?").bind(&id).fetch_one(&t.db).await.unwrap();
+    let linked = |dir: &'static str| {
+        let col = if dir == "debit" { "from_txn_id" } else { "to_txn_id" };
+        format!("SELECT COUNT(*) FROM transactions x WHERE x.user_id = '{}' AND x.direction = '{dir}' AND EXISTS (SELECT 1 FROM moves m WHERE m.{col} = x.txn_id AND (m.move_id = '{move_id}' OR m.tap_id = '{move_id}'))", s.user_id)
+    };
+    assert_eq!((count(&t, &linked("debit")).await, count(&t, &linked("credit")).await), (1, 1), "both texts linked to the move");
+    let later = app_at(Some(t.db.clone()), LATER).await;
+    assert!(asked(&later, &s).await.is_empty());
+}
+
+/// F-C4: no second matcher. The Kotak debit that arrives before "I moved it" is a withdrawal like
+/// any other until the tap; the tap then takes it (debit before tap), so it is no question after.
+#[tokio::test]
+async fn take_back_debit_is_not_a_question() {
+    let t = app_at(None, NOW).await;
+    let s = person(&t).await;
+    let p = seed(&t, &s).await;
+    let id = take_back(&t, &s, &p, 200_000).await;
+    let next_day = datetime!(2026-12-11 04:30:00 UTC);
+    bank_shows(&t, &s, 2000, "11Dec26", next_day, 430_599_990_200, false).await;
+    let then = app_at(Some(t.db.clone()), next_day).await;
+    assert_eq!(asked(&then, &s).await, [200_000], "an unmoved take back excuses nothing (F-C4)");
+    ok(&then, &s, "/api/wants/take-back/moved", json!({"take_back_id": id})).await;
+    assert!(asked(&then, &s).await.is_empty(), "the tap takes the debit");
+    let move_id: String = sqlx::query_scalar("SELECT move_id FROM take_backs WHERE take_back_id = ?").bind(&id).fetch_one(&t.db).await.unwrap();
+    let linked = count(&t, &format!("SELECT COUNT(*) FROM moves WHERE (move_id = '{move_id}' OR tap_id = '{move_id}') AND from_txn_id IS NOT NULL")).await;
+    assert_eq!(linked, 1, "the take back's move is linked to the debit");
+    assert_eq!(balance(&t, &p, "kotak").await, KOTAK - 200_000, "Kotak moved once");
+}
+
+#[tokio::test]
+async fn pause_after_move_end_to_end() {
+    let t = app_at(None, NOW).await;
+    let s = person(&t).await;
+    let p = seed(&t, &s).await;
+    let b = format!("{p}b");
+    let moved = move_month(&t, &s, &p).await;
+    let before = summary(&t, &s).await;
+    let rows = count(&t, &format!("SELECT COUNT(*) FROM goal_contributions WHERE goal_id = '{b}'")).await;
+    let out = ok(&t, &s, "/api/wants/pause", json!({"goal_id": b})).await;
+    assert!(out["say"].as_str().unwrap().starts_with("Want B is paused this month. Move"), "{out}");
+    assert_eq!(count(&t, &format!("SELECT COUNT(*) FROM goal_contributions WHERE goal_id = '{b}'")).await, rows + 1, "one row more; the period row stays");
+    let paused: (i64, String) = sqlx::query_as(sqlx::AssertSqlSafe(format!("SELECT amount_paise, note FROM goal_contributions WHERE goal_id = '{b}' AND amount_paise < 0"))).fetch_one(&t.db).await.unwrap();
+    assert_eq!(paused, (-moved, "Paused".to_string()));
+    let tb: (String, i64) = sqlx::query_as(sqlx::AssertSqlSafe(format!("SELECT reason, amount_paise FROM take_backs WHERE goal_id = '{b}'"))).fetch_one(&t.db).await.unwrap();
+    assert_eq!(tb, ("pause".to_string(), moved));
+    let after = summary(&t, &s).await;
+    assert_eq!(after["budget"]["personal"]["paise"], before["budget"]["personal"]["paise"], "personal rises only once moved back");
+    // Settle is stable: a second GET writes nothing more.
+    let state = "SELECT (SELECT COUNT(*) FROM goal_contributions) || ':' || (SELECT COALESCE(SUM(amount_paise), 0) FROM goal_contributions) || ':' || (SELECT COUNT(*) FROM take_backs) || ':' || (SELECT COUNT(*) FROM goal_skips) || ':' || (SELECT COUNT(*) FROM moves) || ':' || (SELECT COUNT(*) FROM balance_moves)";
+    let first: String = sqlx::query_scalar(state).fetch_one(&t.db).await.unwrap();
+    assert_eq!(summary(&t, &s).await, after);
+    let second: String = sqlx::query_scalar(state).fetch_one(&t.db).await.unwrap();
+    assert_eq!(first, second);
+}
+
+#[tokio::test]
+async fn same_action_twice_with_one_key_is_one() {
+    let t = app_at(None, NOW).await;
+    let s = person(&t).await;
+    let p = seed(&t, &s).await;
+    let body = json!({"goal_id": format!("{p}b"), "amount_paise": 10_000, "to_spending": true, "expect_saved_paise": 300_000});
+    let auth = s.bearer();
+    let headers = [("authorization", auth.as_str()), ("idempotency-key", "wants-once-1")];
+    let one = t.call(Method::POST, "/api/wants/take-back", &headers, Some(body.clone())).await;
+    let two = t.call(Method::POST, "/api/wants/take-back", &headers, Some(body)).await;
+    assert_eq!((one.status, two.status), (StatusCode::OK, StatusCode::OK), "{} {}", one.text, two.text);
+    assert_eq!(one.json, two.json, "the stored answer");
+    assert_eq!(count(&t, &format!("SELECT COUNT(*) FROM take_backs WHERE user_id = '{}'", s.user_id)).await, 1);
+}
+
+/// What the model compares: per goal (saved outside this period's move, taken back this period,
+/// skipped, priority, monthly, by), and the take backs' amounts and whether each is moved. This
+/// period's move rows are the goal sync's (`finish_write` settles; a new monthly amount re-shares the
+/// move, S2-R10), which the model leaves to the settle: they are compared as `saved_before`.
+type Shape = (Vec<(String, i64, i64, bool, i64, Option<i64>, Option<time::Date>)>, Vec<(i64, bool)>);
+fn shape(input: &PlanInput) -> Shape {
+    let mut goals: Vec<_> = input.goals.iter().map(|g| (g.id.clone(), g.saved_before, g.taken_back, g.skipped, g.priority, g.monthly, g.by)).collect();
+    goals.sort();
+    let mut tbs: Vec<_> = input.take_backs.iter().map(|t| (t.amount, t.moved_on.is_some())).collect();
+    tbs.sort();
+    (goals, tbs)
+}
+
+/// S3-10: for each action, what the database holds after the POST is `wants::apply` of what
+/// `decide` wrote, on the input before it.
+#[tokio::test]
+async fn writes_match_the_model() {
+    let t = app_at(None, NOW).await;
+    let s = person(&t).await;
+    let p = seed(&t, &s).await;
+    move_month(&t, &s, &p).await;
+    let (a, b) = (format!("{p}a"), format!("{p}b"));
+    let steps: Vec<(&str, Value)> = vec![
+        ("order", json!({"goal_ids": [b, a]})),
+        ("monthly", json!({"goal_id": a, "monthly_paise": 100_000})),
+        ("pause", json!({"goal_id": b})),
+        ("resume", json!({"goal_id": b})),
+        ("take-back", json!({"goal_id": a, "amount_paise": 50_000, "to_spending": true, "expect_saved_paise": "SAVED_A"})),
+        ("take-back/cancel", json!({"take_back_id": "LAST"})),
+        ("take-back", json!({"goal_id": a, "amount_paise": 20_000, "to_spending": true, "expect_saved_paise": "SAVED_A"})),
+        ("take-back/moved", json!({"take_back_id": "LAST"})),
+        ("bought", json!({"goal_id": b, "price_paise": 350_000, "paid_from": {"from": "spending"}})),
+    ];
+    let mut last = String::new();
+    for (path, mut body) in steps {
+        let (input, plan) = engine(&t, &s, NOW).await;
+        if body["expect_saved_paise"] == "SAVED_A" {
+            body["expect_saved_paise"] = plan.budget.goals.iter().find(|g| g.id == a).unwrap().saved_paise.into();
+        }
+        if body["take_back_id"] == "LAST" {
+            body["take_back_id"] = last.clone().into();
+        }
+        let tag = match path {
+            "order" => "reorder",
+            "take-back" => "take_back",
+            "take-back/cancel" => "cancel_take_back",
+            "take-back/moved" => "moved_back",
+            p => p,
+        };
+        let mut action = body.clone();
+        action["action"] = tag.into();
+        let action: WantAction = serde_json::from_value(action).unwrap();
+        let d = decide(&input, &plan, &action, &mut || "model".to_string()).unwrap_or_else(|r| panic!("{path}: {r:?}"));
+        let mut model = input.clone();
+        apply(&mut model, &d.writes);
+        let out = ok(&t, &s, &format!("/api/wants/{path}"), body).await;
+        assert_eq!(out["say"], d.say.as_str(), "{path}");
+        if let Some(id) = out["take_backs"].as_array().unwrap().iter().rev().find(|x| x["moved_on"].is_null()).and_then(|x| x["id"].as_str()) {
+            last = id.to_string();
+        }
+        let (after, _) = engine(&t, &s, NOW).await;
+        assert_eq!(shape(&after), shape(&model), "{path}");
+    }
+}
+
+#[tokio::test]
+async fn afford_rejects_zero() {
+    let t = app_at(None, NOW).await;
+    let s = person(&t).await;
+    seed(&t, &s).await;
+    for (body, field) in [
+        (json!({"amount_paise": 0}), "amount_paise"),
+        (json!({"amount_paise": -5}), "amount_paise"),
+        (json!({"amount_paise": 100, "pay": {"mode": "emi", "months": 25}}), "months"),
+        (json!({"amount_paise": 100, "pay": {"mode": "emi", "months": 6, "rate_bps": 6001}}), "rate_bps"),
+        (json!({"amount_paise": 100, "when": "2027-13"}), "when"),
+    ] {
+        let r = post_as(&t, &s, "/api/plan/afford", body.clone()).await;
+        assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{body}: {}", r.text);
+        assert_eq!(r.json["field"], field, "{body}");
+    }
+}
+
+#[tokio::test]
+async fn afford_is_the_engine() {
+    let t = app_at(None, NOW).await;
+    let s = person(&t).await;
+    let p = seed(&t, &s).await;
+    let asks = [
+        (json!({"amount_paise": 150_000, "pay": {"mode": "now"}}), AffordAsk { price_paise: 150_000, when: When::Now, envelope_id: None, pay: Pay::Now }),
+        // The old MCP's body: no `when`, no envelope.
+        (json!({"amount_paise": 5_000_000}), AffordAsk { price_paise: 5_000_000, when: When::Now, envelope_id: None, pay: Pay::Now }),
+        (json!({"amount_paise": 900_000, "when": "2027-05", "envelope_id": format!("{p}a")}), AffordAsk { price_paise: 900_000, when: When::Month(2027 * 12 + 4), envelope_id: Some(format!("{p}a")), pay: Pay::Now }),
+        (json!({"amount": "30,000", "pay": {"mode": "emi", "months": 6}}), AffordAsk { price_paise: 3_000_000, when: When::Now, envelope_id: None, pay: Pay::Emi { months: 6, rate_bps: 0, fee_paise: 0 } }),
+    ];
+    for (body, ask) in asks {
+        let r = post_as(&t, &s, "/api/plan/afford", body.clone()).await;
+        assert_eq!(r.status, StatusCode::OK, "{body}: {}", r.text);
+        let (input, plan) = engine(&t, &s, NOW).await;
+        assert_eq!(r.json, serde_json::to_value(afford(&input, &plan, &ask)).unwrap(), "{body}");
+    }
+}
+
+/// The price that just misses personal money: one rupee more than is free now.
+async fn just_over(t: &TestApp, s: &Session) -> i64 {
+    let plan = summary(t, s).await;
+    plan["spending"]["personal_left_paise"].as_i64().unwrap().min(plan["safe_to_spend"]["paise"].as_i64().unwrap()).max(0) + 100
+}
+
+#[tokio::test]
+async fn afford_apply_refuses_changed_steps() {
+    let t = app_at(None, NOW).await;
+    let s = person(&t).await;
+    seed(&t, &s).await;
+    let ask = json!({"amount_paise": just_over(&t, &s).await});
+    let answer = ok(&t, &s, "/api/plan/afford", ask.clone()).await;
+    assert_eq!(answer["verdict"], "fits_if", "{answer}");
+    let mut steps = answer["steps"].clone();
+    steps[0]["paise"] = (steps[0]["paise"].as_i64().unwrap() + 1).into();
+    let r = post_as(&t, &s, "/api/wants/afford/apply", json!({"ask": ask, "steps": steps})).await;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.text);
+    assert_eq!(count(&t, &format!("SELECT COUNT(*) FROM goal_skips WHERE goal_id IN (SELECT goal_id FROM goals WHERE user_id = '{}')", s.user_id)).await, 0);
+    assert_eq!(count(&t, &format!("SELECT COUNT(*) FROM take_backs WHERE user_id = '{}'", s.user_id)).await, 0);
+}
+
+#[tokio::test]
+async fn afford_apply_runs_the_steps() {
+    let t = app_at(None, NOW).await;
+    let s = person(&t).await;
+    let p = seed(&t, &s).await;
+    let price = just_over(&t, &s).await;
+    let ask = json!({"amount_paise": price});
+    let answer = ok(&t, &s, "/api/plan/afford", ask.clone()).await;
+    assert_eq!(answer["verdict"], "fits_if", "{answer}");
+    let out = ok(&t, &s, "/api/wants/afford/apply", json!({"ask": ask, "steps": answer["steps"]})).await;
+    assert!(out["envelopes"].is_array(), "{out}");
+    for step in answer["steps"].as_array().unwrap() {
+        let id = step["goal_id"].as_str().unwrap();
+        assert!(id.starts_with(&p) && id != format!("{p}em"), "never a need: {step}");
+        if step["kind"] == "pause" {
+            assert_eq!(count(&t, &format!("SELECT COUNT(*) FROM goal_skips WHERE goal_id = '{id}'")).await, 1, "{step}");
+        }
+    }
+    // It now fits from personal money.
+    assert_eq!(ok(&t, &s, "/api/plan/afford", ask).await["verdict"], "fits_now");
+}
+
+/// S3-R24: FitsLater with an envelope named sets that envelope (monthly X, target the price) and
+/// makes no new one; with none named, a new envelope (named in the body) asks X a month.
+#[tokio::test]
+async fn fits_later_sets_the_envelope() {
+    let t = app_at(None, NOW).await;
+    let s = person(&t).await;
+    let p = seed(&t, &s).await;
+    let a = format!("{p}a");
+    let ask = json!({"amount_paise": 2_000_000, "envelope_id": a});
+    let answer = ok(&t, &s, "/api/plan/afford", ask.clone()).await;
+    assert_eq!(answer["verdict"], "fits_later", "{answer}");
+    let x = answer["new_envelope"]["monthly_paise"].as_i64().unwrap();
+    assert_eq!(answer["new_envelope"]["goal_id"], a.as_str());
+    let goals_before = count(&t, &format!("SELECT COUNT(*) FROM goals WHERE user_id = '{}'", s.user_id)).await;
+    ok(&t, &s, "/api/wants/afford/apply", json!({"ask": ask, "steps": answer["steps"]})).await;
+    assert_eq!(count(&t, &format!("SELECT COUNT(*) FROM goals WHERE user_id = '{}'", s.user_id)).await, goals_before, "no new envelope");
+    let (target, monthly): (i64, Option<i64>) = sqlx::query_as("SELECT target_paise, monthly_paise FROM goals WHERE goal_id = ?").bind(&a).fetch_one(&t.db).await.unwrap();
+    assert_eq!((target, monthly), (2_000_000, Some(x)));
+
+    let ask = json!({"amount_paise": 2_500_000});
+    let answer = ok(&t, &s, "/api/plan/afford", ask.clone()).await;
+    assert_eq!(answer["verdict"], "fits_later", "{answer}");
+    let x = answer["new_envelope"]["monthly_paise"].as_i64().unwrap();
+    let r = post_as(&t, &s, "/api/wants/afford/apply", json!({"ask": ask, "steps": answer["steps"]})).await;
+    assert_eq!((r.status, r.json["field"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some("name")), "a new envelope needs a name: {}", r.text);
+    ok(&t, &s, "/api/wants/afford/apply", json!({"ask": ask, "steps": answer["steps"], "name": "Sofa"})).await;
+    let (target, monthly, by): (i64, Option<i64>, Option<String>) =
+        sqlx::query_as("SELECT target_paise, monthly_paise, target_date FROM goals WHERE user_id = ? AND name = 'Sofa' AND bucket = 'wants'").bind(&s.user_id).fetch_one(&t.db).await.unwrap();
+    assert_eq!((target, monthly, by.as_deref()), (2_500_000, Some(x), answer["new_envelope"]["by"].as_str()));
+}
+
+/// F-I8: `goals/create` takes a monthly amount for a want, and the envelope asks exactly that, this
+/// period and the next.
+#[tokio::test]
+async fn a_created_envelope_asks_its_monthly() {
+    let t = app_at(None, NOW).await;
+    let s = person(&t).await;
+    seed(&t, &s).await;
+    let id = ok(&t, &s, "/api/goals/create", json!({"name": "Camera", "target_paise": 4_000_000, "target_date": "2027-12-01", "bucket": "wants", "monthly_paise": 150_000})).await["goal_id"].as_str().unwrap().to_string();
+    assert_eq!(goal(&summary(&t, &s).await, &id)["this_month_paise"].as_i64(), Some(150_000));
+    let next = app_at(Some(t.db.clone()), datetime!(2027-01-05 04:30:00 UTC)).await;
+    let s2 = crate::money::wants::relog(&next, &s).await;
+    assert_eq!(goal(&summary(&next, &s2).await, &id)["this_month_paise"].as_i64(), Some(150_000), "next period");
+    let r = post_as(&t, &s, "/api/goals/create", json!({"name": "Backup", "target_paise": 100_000, "monthly_paise": 1_000})).await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "a need has no set monthly: {}", r.text);
+    let r = post_as(&t, &s, "/api/goals/create", json!({"name": "Lens", "target_paise": 100_000, "target_date": "2027-12-01", "bucket": "wants", "monthly_paise": 100_001})).await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "no more than the target: {}", r.text);
+}
+
+pub(crate) async fn relog(a: &TestApp, s: &Session) -> Session {
+    let name: String = sqlx::query_scalar("SELECT user_name FROM users WHERE user_id = ?").bind(&s.user_id).fetch_one(&a.db).await.unwrap();
+    let real = TestApp { app: build_router_with(AppState::for_tests(a.db.clone()), axum::Router::new()), db: a.db.clone() };
+    let r = real.login(&name, crate::common::PASSWORD).await;
+    let token = r.json["access_token"].as_str().unwrap_or_else(|| panic!("login {}", r.text)).to_string();
+    Session { user_id: s.user_id.clone(), cookie: format!("joy_session={token}"), token }
+}
+
+/// S3-9: `/api/goals/skip` on an envelope after the move is the envelope pause, and
+/// `/api/goals/bought` on one is the envelope's "Bought" (from spending).
+#[tokio::test]
+async fn goals_skip_on_a_want_is_the_same_rule() {
+    let t = app_at(None, NOW).await;
+    let mut seen = Vec::new();
+    for path in ["/api/goals/skip", "/api/wants/pause"] {
+        let s = person(&t).await;
+        let p = seed(&t, &s).await;
+        move_month(&t, &s, &p).await;
+        let b = format!("{p}b");
+        let body = if path == "/api/goals/skip" { json!({"goal_id": b, "skip": true}) } else { json!({"goal_id": b}) };
+        ok(&t, &s, path, body).await;
+        let contribs: Vec<(i64, Option<String>)> = sqlx::query_as("SELECT amount_paise, note FROM goal_contributions WHERE goal_id = ? ORDER BY id").bind(&b).fetch_all(&t.db).await.unwrap();
+        let tbs: Vec<(String, i64)> = sqlx::query_as("SELECT reason, amount_paise FROM take_backs WHERE goal_id = ?").bind(&b).fetch_all(&t.db).await.unwrap();
+        let skips = count(&t, &format!("SELECT COUNT(*) FROM goal_skips WHERE goal_id = '{b}'")).await;
+        let date: Option<String> = sqlx::query_scalar("SELECT target_date FROM goals WHERE goal_id = ?").bind(&b).fetch_one(&t.db).await.unwrap();
+        let plan = summary(&t, &s).await;
+        seen.push((contribs, tbs, skips, date, plan["safe_to_spend"].clone(), plan["budget"]["personal"].clone()));
+    }
+    assert_eq!(seen[0], seen[1]);
+    assert_eq!(seen[0].1.len(), 1, "a pause after the move is one take back");
+
+    let s = person(&t).await;
+    let p = seed(&t, &s).await;
+    ok(&t, &s, "/api/goals/bought", json!({"goal_id": format!("{p}b")})).await;
+    let tb: (String, i64, bool) = sqlx::query_as("SELECT reason, amount_paise, to_spending FROM take_backs WHERE goal_id = ?").bind(format!("{p}b")).fetch_one(&t.db).await.unwrap();
+    assert_eq!(tb, ("bought".to_string(), 300_000, true), "bought from spending: its money moves back");
+    assert_eq!(count(&t, &format!("SELECT archived FROM goals WHERE goal_id = '{p}b'")).await, 1, "not repeating: put away");
+}
+
+/// S3-R19 Minor B: once the excess of a bigger Kotak → HDFC pair is answered, a second take back's
+/// tap may not claim that debit: the answer stays.
+#[tokio::test]
+async fn a_second_take_back_never_voids_an_answer() {
+    let t = app_at(None, NOW).await;
+    let s = person(&t).await;
+    let p = seed(&t, &s).await;
+    let first = take_back(&t, &s, &p, 200_000).await;
+    ok(&t, &s, "/api/wants/take-back/moved", json!({"take_back_id": first})).await;
+    bank_shows(&t, &s, 5000, "10Dec26", LATER, 430_599_990_300, true).await;
+    let later = app_at(Some(t.db.clone()), LATER).await;
+    assert_eq!(asked(&later, &s).await, [300_000]);
+    let txn: String = sqlx::query_scalar("SELECT txn_id FROM transactions WHERE user_id = ? AND direction = 'debit'").bind(&s.user_id).fetch_one(&t.db).await.unwrap();
+    ok(&later, &s, "/api/money/questions/answer", json!({"txn_id": txn, "parts": [{"kind": "moved_to_spending", "amount_paise": 300_000}]})).await;
+    let second = take_back(&later, &s, &p, 100_000).await;
+    ok(&later, &s, "/api/wants/take-back/moved", json!({"take_back_id": second})).await;
+    let q = get_as(&later, &s, "/api/money/questions").await.json;
+    let q = q.as_array().unwrap().iter().find(|q| q["txn_id"] == txn.as_str()).cloned().unwrap_or_else(|| panic!("{q}"));
+    assert_eq!((q["amount_paise"].as_i64(), q["answered_paise"].as_i64()), (Some(300_000), Some(300_000)), "the answer stays: {q}");
+    let move_id: String = sqlx::query_scalar("SELECT move_id FROM take_backs WHERE take_back_id = ?").bind(&second).fetch_one(&t.db).await.unwrap();
+    let list = get_as(&later, &s, "/api/moves/list").await.json;
+    let unseen = list.as_array().unwrap().iter().find(|m| m["move_id"] == move_id.as_str()).and_then(|m| m["unseen_paise"].as_i64());
+    assert_eq!(unseen, Some(100_000), "the second tap is not seen yet");
+}
+
+/// S3-R12 M2: `POST /api/ingest/recategorize` re-files a statement row and works the tap links out
+/// again in the same write: the figures are right with no further write.
+#[tokio::test]
+async fn recategorize_relinks_at_once() {
+    let t = app_at(None, NOW).await;
+    let s = person(&t).await;
+    let p = seed(&t, &s).await;
+    let key = summary(&t, &s).await["period"]["start"].as_str().unwrap().to_string();
+    let tap = ok(&t, &s, "/api/moves/record", json!({"kind": "allocation", "key": key, "amount_paise": 1_000_000, "mode": "moved", "from_account_id": format!("{p}hdfc"), "to_account_id": format!("{p}kotak")})).await["move_id"].as_str().unwrap().to_string();
+    // A statement row filed as shopping that the payee rule says is a transfer.
+    exec(&t, &s, &p, "INSERT INTO transactions (txn_id, user_id, occurred_on, direction, amount_paise, merchant, category, account_id, source, raw_text, dedupe_key, created_at, on_statement) VALUES
+        ('{p}st', '{u}', '2026-12-10', 'debit', 1000000, 'ASHA STORES', 'shopping', '{p}hdfc', 'manual', 'UPI-ASHA STORES-Q123456789@YBL-YESB0YBLUPI-612345678902-UPI', 'stmt:{p}', '2026-12-10T05:00:00Z', 1)").await;
+    exec(&t, &s, &p, "INSERT INTO merchant_rules (user_id, pattern, category, created_at) VALUES ('{u}', 'asha stores', 'transfer', '2026-12-10T05:00:00Z')").await;
+    let unseen = |list: &Value| list.as_array().unwrap().iter().find(|m| m["move_id"] == tap.as_str()).and_then(|m| m["unseen_paise"].as_i64());
+    let later = app_at(Some(t.db.clone()), LATER).await;
+    assert_eq!(unseen(&get_as(&later, &s, "/api/moves/list").await.json), Some(1_000_000), "not seen yet");
+    let r = ok(&later, &s, "/api/ingest/recategorize", json!({})).await;
+    assert_eq!(r["recategorized"], 1, "{r}");
+    let after = (unseen(&get_as(&later, &s, "/api/moves/list").await.json), balance(&t, &p, "hdfc").await, summary(&later, &s).await["safe_to_spend"].clone());
+    assert_eq!(after.0, Some(0), "the transfer shows the tap's HDFC side at once");
+    // Working the links out again changes nothing.
+    ok(&later, &s, "/api/ingest/transactions/update", json!({"txn_id": format!("{p}st"), "category": "transfer"})).await;
+    let again = (unseen(&get_as(&later, &s, "/api/moves/list").await.json), balance(&t, &p, "hdfc").await, summary(&later, &s).await["safe_to_spend"].clone());
+    assert_eq!(after, again);
+}

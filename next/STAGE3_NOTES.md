@@ -41,3 +41,30 @@
   Short`. Short is always positive. What it would take is said in `say`. A month asked beyond the
   12 walked answers Not within 12 months; when 12 even months would cover it, its line is
   `Saved (12 × X) − Price = Left over`.
+
+## Task 5: routes
+
+- **Routes.** `GET /api/wants`; `POST /api/wants/{order,monthly,pause,resume,take-back,
+  take-back/cancel,take-back/moved,bought}` (body: the matching `WantAction` fields; a typed amount
+  may come as `amount` / `monthly` / `price` text, through `paise_from_text`), each answering
+  `WantsDone` (the new section plus `say`); `POST /api/wants/take-back/preview`; `POST
+  /api/plan/afford {amount_paise, pay?, when?: "now" | "YYYY-MM", envelope_id?}` (the old MCP body
+  parses); `POST /api/wants/afford/apply {ask, steps, name?}` (`ask` is the same body as afford).
+- **Afford apply.** FitsIf runs its steps (pause; take back to spending), settling again between
+  them in the same write. FitsLater sets the named envelope (monthly X, target the price, S3-R24),
+  or makes a new envelope called `name` (422 `name` without one). FitsLater's pauses are for later
+  months: they are not made now. Any other verdict has nothing to apply (400).
+- **No `Known.take_backs` (F-C4).** A Kotak debit that arrives before "I moved it" is asked about
+  like any withdrawal until the tap; the tap then takes it (debit before tap) and the question goes.
+- **Stage 2 goal routes on an envelope (S3-9).** `/api/goals/skip` is the envelope's pause (true)
+  or resume (false); `/api/goals/bought` is the envelope's "Bought", paid from spending (what it
+  holds is a `bought` take back to move back). `can_skip` is true for any envelope not done.
+  `skip_after_the_move_is_refused` now holds for needs only. `goals/create` and `update` take a
+  want's `monthly_paise` (0 to the target; 422 for a need).
+- **Answered debits stay with their taps (S3-R19 Minor B).** `tap_cover::cover_only`: a reserve
+  debit whose excess is answered can be shared only by the take-back taps that already held it.
+- **Scoped tokens.** next/ honours no scoped API tokens yet (Stage 5), so there is no
+  `required_scopes` / `TOKEN_DENIED` for the new prefix to join; Stage 5 must give `/api/wants`
+  a scope decision.
+- **Read-route sweep.** `tests/api/read_routes.rs` (new) calls every signed-in GET in the route
+  files on a new account.

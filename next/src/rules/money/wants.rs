@@ -38,7 +38,7 @@ pub const PAUSED: &str = "Paused";
 pub const BOUGHT: &str = "Bought";
 
 /// Where the money for something bought came from.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(tag = "from", rename_all = "snake_case")]
 pub enum PaidFrom {
     /// Paid from the spending account: the envelope's money moves back to it.
@@ -49,7 +49,7 @@ pub enum PaidFrom {
 }
 
 /// One thing the Wants section can do.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum WantAction {
     /// Every envelope, in its new order.
@@ -71,6 +71,8 @@ pub enum WantAction {
 pub enum WantWrite {
     SetPriority { goal_id: String, priority: i64 },
     SetMonthly { goal_id: String, monthly: Option<i64> },
+    /// What the envelope is for (afford's FitsLater on a named envelope, S3-R24: the price).
+    SetTarget { goal_id: String, target: i64 },
     /// Insert-only (F-I3 a): this period's goal money stays.
     AddSkip { goal_id: String, period_key: Date },
     RemoveSkip { goal_id: String, period_key: Date },

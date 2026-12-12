@@ -202,6 +202,12 @@ pub async fn insert_goal(conn: &mut SqliteConnection, user_id: &str, goal_id: &s
     Ok(())
 }
 
+/// An envelope's set monthly amount (`None` follows its date).
+pub async fn set_monthly(conn: &mut SqliteConnection, goal_id: &str, monthly: Option<i64>) -> sqlx::Result<()> {
+    sqlx::query("UPDATE goals SET monthly_paise = ? WHERE goal_id = ?").bind(monthly).bind(goal_id).execute(conn).await?;
+    Ok(())
+}
+
 /// Whether the goal was theirs (and so changed).
 pub async fn update_goal(conn: &mut SqliteConnection, user_id: &str, goal_id: &str, g: &GoalWrite<'_>) -> sqlx::Result<bool> {
     let r = sqlx::query(

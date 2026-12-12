@@ -21,6 +21,11 @@ pub fn apply(input: &mut PlanInput, writes: &[WantWrite]) {
                     g.monthly = *monthly;
                 }
             }
+            WantWrite::SetTarget { goal_id, target } => {
+                if let Some(g) = goal(input, goal_id) {
+                    g.target = *target;
+                }
+            }
             WantWrite::AddSkip { goal_id, .. } => {
                 if let Some(g) = goal(input, goal_id) {
                     g.skipped = true;

@@ -292,6 +292,62 @@ name: string, reason: TakeBackReason, amount_paise: number, to_spending: boolean
  */
 text: string, };
 
+export type WantAction = { "action": "reorder", goal_ids: Array<string>, } | { "action": "monthly", goal_id: string, monthly_paise: number | null, } | { "action": "pause", goal_id: string, } | { "action": "resume", goal_id: string, } | { "action": "take_back", goal_id: string, amount_paise: number, to_spending: boolean, expect_saved_paise: number, } | { "action": "cancel_take_back", take_back_id: string, } | { "action": "bought", goal_id: string, price_paise: number, paid_from: PaidFrom, } | { "action": "moved_back", take_back_id: string, };
+
+export type PaidFrom = { "from": "spending" } | { "from": "reserve", txn_id: string, };
+
+export type TakeBackPreview = { goal_id: string, name: string, amount_paise: number, 
+/**
+ * What it holds now (M8).
+ */
+saved_now_paise: number, saved_after_paise: number, ready_before: string | null, ready_after: string | null, 
+/**
+ * "Take ₹2,000 from Shoes? Shoes is ready in January, not December."
+ */
+text: string, from_account: string, to_account: string, };
+
+export type WantsDone = { 
+/**
+ * "Move ₹2,000 from Kotak to HDFC, then say you moved it".
+ */
+say: string, allowance_paise: number, dates_paise: number, 
+/**
+ * What the envelopes take this month.
+ */
+envelopes_paise: number, 
+/**
+ * Wants paid as fixed payments.
+ */
+wants_listed_paise: number, 
+/**
+ * Taken back out of envelopes and moved to the spending account this pay period.
+ */
+back_paise: number, 
+/**
+ * The budget's personal money, the same figure (M15).
+ */
+personal: Figure, envelopes: Array<EnvelopeOut>, take_backs: Array<TakeBackOut>, };
+
+export type AffordBody = { amount_paise: number | null, 
+/**
+ * The price as typed ("30,000"), when `amount_paise` is not given.
+ */
+amount: string | null, pay: Pay, 
+/**
+ * "now" (the default) or the money month "YYYY-MM".
+ */
+when: string | null, envelope_id: string | null, };
+
+export type AffordApply = { ask: AffordBody, 
+/**
+ * The steps as shown: they must be what the answer is now.
+ */
+steps: Array<AffordStep>, 
+/**
+ * FitsLater with no envelope named: the new envelope's name.
+ */
+name: string | null, };
+
 export type AffordAsk = { price_paise: number, when: When, envelope_id: string | null, pay: Pay, };
 
 export type When = "now" | { "month": number };

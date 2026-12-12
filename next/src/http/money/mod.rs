@@ -8,6 +8,7 @@ pub mod plan;
 pub mod questions;
 pub mod spare;
 pub mod summary;
+pub mod wants;
 
 use axum::{
     Router,
@@ -86,6 +87,18 @@ pub fn routes(state: &AppState) -> Router {
             .route("/api/plan/settings/update", post(plan::settings_update))
             .route("/api/plan/settings/reset", post(plan::settings_reset))
             .route("/api/plan/surplus", get(spare::surplus))
+            .route("/api/plan/afford", post(wants::afford))
+            .route("/api/wants", get(wants::list))
+            .route("/api/wants/order", post(wants::order))
+            .route("/api/wants/monthly", post(wants::monthly))
+            .route("/api/wants/pause", post(wants::pause))
+            .route("/api/wants/resume", post(wants::resume))
+            .route("/api/wants/take-back", post(wants::take_back))
+            .route("/api/wants/take-back/preview", post(wants::preview))
+            .route("/api/wants/take-back/cancel", post(wants::cancel))
+            .route("/api/wants/take-back/moved", post(wants::moved))
+            .route("/api/wants/bought", post(wants::bought))
+            .route("/api/wants/afford/apply", post(wants::afford_apply))
             .route("/api/plan/spare/apply", post(spare::apply))
             .route("/api/bills", get(bills::list))
             .route("/api/card/create", post(cards::create))

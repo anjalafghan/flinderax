@@ -137,7 +137,7 @@ pub enum Verdict {
 }
 
 /// Pause an envelope this month, or take money back out of one.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ts_rs::TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "snake_case")]
 pub enum StepKind {
     Pause,
@@ -145,7 +145,7 @@ pub enum StepKind {
 }
 
 /// One thing to do so it fits. Never a need.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 pub struct AffordStep {
     pub kind: StepKind,
     pub goal_id: String,

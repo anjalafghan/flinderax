@@ -163,15 +163,16 @@ async fn a_goal_is_skipped_and_put_back() {
     assert_eq!((back["target_date"].clone(), back["this_month_paise"].clone()), (before["target_date"].clone(), before["this_month_paise"].clone()));
 }
 
-/// Review focus 4: once this period's money for a goal has gone to the reserve it is saved, so it
-/// can no longer be skipped (the old rule). A goal kept in the spending account still can be.
+/// Review focus 4: once this period's money for a need goal has gone to the reserve it is saved,
+/// so it can no longer be skipped (the old rule). A need kept in the spending account still can be.
+/// (S3-9: an envelope goes through the envelope pause instead, `money::wants`.)
 #[tokio::test]
 async fn skip_after_the_move_is_refused() {
     let t = app().await;
     let s = person(&t).await;
     let p = seed(&t, &s).await;
     let id = create(&t, &s, json!({"name": "Backup", "target_paise": 5_000_000, "target_date": "2027-03-01", "account_id": format!("{p}kotak")})).await;
-    let kept = create(&t, &s, json!({"name": "Shoes", "target_paise": 300_000, "target_date": "2027-01-01", "bucket": "wants", "hold": "keep", "priority": 2})).await;
+    let kept = create(&t, &s, json!({"name": "Shoes", "target_paise": 100_000_000, "target_date": "2027-06-01", "hold": "keep", "priority": 2})).await;
     let summary = get_as(&t, &s, "/api/dashboard/summary").await.json;
     let start = summary["period"]["start"].as_str().unwrap().to_string();
     let allocation = summary["budget"]["allocation_paise"].as_i64().unwrap();
