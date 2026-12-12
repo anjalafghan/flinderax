@@ -48,7 +48,8 @@ pub async fn load_take_backs(conn: &mut SqliteConnection, user_id: &str, offset_
         if !(to_spending || moved_on.is_some()) {
             continue;
         }
-        // "I moved less" shrank its move: only that much came back; the rest stays in savings. While
+        // "I moved less" shrank its move: only that much came back (and since S3-R32 the take back
+        // shrank with it; the rest is its envelope's again). While
         // the bank has shown only part of the move, the rest is still in the reserve (S3-R18, as the
         // earmark has it): only what was shown is back.
         let amount = match (moved_on, move_id) {
@@ -62,6 +63,23 @@ pub async fn load_take_backs(conn: &mut SqliteConnection, user_id: &str, offset_
         out.push(TakeBackIn { id, goal_id, reason, amount, on, to_spending, moved_on });
     }
     Ok(out)
+}
+
+/// S3-R32: "I moved less" on a take back's move (`move_id`), which moved only `moved`: the rest never
+/// left the reserve and goes back into its envelope. The take back and its negative contribution
+/// shrink to what moved, in the same write. Nothing for any other move.
+pub async fn shrink_to_moved(conn: &mut SqliteConnection, user_id: &str, move_id: &str, moved: i64) -> sqlx::Result<()> {
+    sqlx::query(
+        "UPDATE goal_contributions SET amount_paise = -?1
+          WHERE id = (SELECT contribution_id FROM take_backs WHERE move_id = ?2 AND user_id = ?3) AND amount_paise < -?1",
+    )
+    .bind(moved)
+    .bind(move_id)
+    .bind(user_id)
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query("UPDATE take_backs SET amount_paise = ?1 WHERE move_id = ?2 AND user_id = ?3 AND amount_paise > ?1").bind(moved).bind(move_id).bind(user_id).execute(&mut *conn).await?;
+    Ok(())
 }
 
 /// Pauses `goal_id` for the period `period_key`, insert-only (F-I3 a): this period's goal money
@@ -165,7 +183,7 @@ pub async fn execute(conn: &mut SqliteConnection, x: &Exec<'_>, writes: &[WantWr
             }
             WantWrite::SetTargetDate { goal_id, by } => super::goals::set_target_date(conn, goal_id, &by.to_string()).await?,
             WantWrite::Archive { goal_id } => {
-                super::goals::set_archived(conn, x.user_id, goal_id, true).await?;
+                super::goals::set_archived(conn, x.user_id, goal_id, true, x.now).await?;
             }
             // Stage 2's own store (F-I2): the parts were validated by `decide` through `replay::validate`.
             WantWrite::Answer { txn_id, parts } => super::answers::write_answer(conn, x.user_id, txn_id, parts, &to_rfc3339(x.now)).await?,
@@ -197,8 +215,7 @@ pub async fn execute(conn: &mut SqliteConnection, x: &Exec<'_>, writes: &[WantWr
                     idempotency_key: None,
                     created_at: &created_at,
                 };
-                super::tap_links::record_tap(conn, &m, x.today, x.offset_minutes, x.now).await?;
-                sqlx::query("UPDATE take_backs SET move_id = ? WHERE take_back_id = ?").bind(&move_id).bind(take_back_id).execute(&mut *conn).await?;
+                super::tap_links::record_tap(conn, &m, Some(take_back_id), x.today, x.offset_minutes, x.now).await?;
             }
         }
     }

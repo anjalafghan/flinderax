@@ -102,7 +102,7 @@ fn expected(taps: &[i64], steps: &[Step], hdfc: i64) -> Out {
     let tap_list: Vec<tap_cover::Tap> = taps
         .iter()
         .enumerate()
-        .map(|(i, r)| tap_cover::Tap { id: format!("t{i}"), day: day0, order: format!("{i}"), amount: r * 100, from: "h".into(), to: "k".into(), held_from: 0, held_to: 0 })
+        .map(|(i, r)| tap_cover::Tap { id: format!("t{i}"), day: day0, order: format!("{i}"), amount: r * 100, from: "h".into(), to: "k".into(), held_from: 0, held_to: 0, since: None })
         .collect();
     // Credits and debits in the order they came.
     let credits: Vec<(usize, i64, i64)> = steps.iter().enumerate().filter(|s| s.1.3).map(|(i, s)| (i, s.0, s.1)).collect();

@@ -773,3 +773,76 @@ async fn each_offered_month_is_answered() {
         assert!(r.json["headline"].as_str().unwrap().contains(m["word"].as_str().unwrap()) || r.json["verdict"] == "fits_now", "{m}: {}", r.json);
     }
 }
+
+/// Kotak in the plan.
+fn kotak(plan: &Value) -> &Value {
+    plan["accounts"].as_array().unwrap().iter().find(|a| a["name"] == "Kotak").unwrap()
+}
+
+/// A ₹30,000 Kotak debit at 10:00 on 10 Dec answered "invested": free money pays what it can and
+/// Emergency the rest. Returns what Emergency was drawn.
+async fn invested_at_ten(t: &TestApp, s: &Session, p: &str) -> i64 {
+    ok(t, s, "/api/ingest/parse", json!({"text": "Rs.30000 debited from A/c X2222 on 10Dec26 trf to ZERODHA Refno 430599991000."})).await;
+    let txn = debit_id(t, s).await;
+    ok(t, s, "/api/money/questions/answer", json!({"txn_id": txn, "parts": [{"kind": "invested", "amount_paise": 3_000_000}]})).await;
+    let plan = summary(t, s).await;
+    let drawn = goal(&plan, &format!("{p}em"))["drawn_paise"].as_i64().unwrap();
+    assert!(drawn > 0, "Emergency pays what free money could not: {}", goal(&plan, &format!("{p}em")));
+    assert_eq!(kotak(&plan)["gap"]["paise"].as_i64().unwrap_or(0), 0, "{}", kotak(&plan));
+    drawn
+}
+
+/// C1 (probe P10): a take back made and moved at 12:00, after a withdrawal at 10:00 the same day was
+/// answered, is not in the balance just before the withdrawal, so it is not moved as at it either:
+/// Emergency's draw stands and Kotak shows no gap. The next day (P10b, the control) the same.
+#[tokio::test]
+async fn a_take_back_moved_later_the_same_day_keeps_an_earlier_draw() {
+    for at in [LATER, datetime!(2026-12-11 04:30:00 UTC)] {
+        let t = app_at(None, NOW).await;
+        let s = person(&t).await;
+        let p = seed(&t, &s).await;
+        let drawn = invested_at_ten(&t, &s, &p).await;
+        let then = app_at(Some(t.db.clone()), at).await;
+        let tb = take_back(&then, &s, &p, 200_000).await;
+        ok(&then, &s, "/api/wants/take-back/moved", json!({"take_back_id": tb})).await;
+        let after = summary(&then, &s).await;
+        assert_eq!(goal(&after, &format!("{p}em"))["drawn_paise"].as_i64(), Some(drawn), "{at}: a want action never changes a need's draw");
+        assert_eq!(kotak(&after)["gap"]["paise"].as_i64().unwrap_or(0), 0, "{at}: no gap without a cause: {}", kotak(&after));
+    }
+}
+
+/// C2 (probe P2d, S3-R34): on 12 Dec Want B (no repeat) is bought for what it holds from spending,
+/// or put away through the Stage 2 route. Put away after the 10 Dec withdrawal, it was live then:
+/// Emergency's draw stands, and Kotak shows no gap. Bringing it back clears when it was put away.
+#[tokio::test]
+async fn putting_an_envelope_away_later_keeps_an_earlier_draw() {
+    for how in ["bought", "archive"] {
+        let t = app_at(None, NOW).await;
+        let s = person(&t).await;
+        let p = seed(&t, &s).await;
+        let b = format!("{p}b");
+        let drawn = invested_at_ten(&t, &s, &p).await;
+        let twelfth = datetime!(2026-12-12 04:30:00 UTC);
+        let then = app_at(Some(t.db.clone()), twelfth).await;
+        if how == "bought" {
+            ok(&then, &s, "/api/wants/bought", json!({"goal_id": b, "price_paise": 300_000, "paid_from": {"from": "spending"}})).await;
+        } else {
+            ok(&then, &s, "/api/goals/archive", json!({"goal_id": b})).await;
+        }
+        let at: Option<String> = sqlx::query_scalar("SELECT archived_at FROM goals WHERE goal_id = ?").bind(&b).fetch_one(&t.db).await.unwrap();
+        assert_eq!(at.as_deref(), Some("2026-12-12T04:30:00Z"), "{how}");
+        let after = summary(&then, &s).await;
+        assert_eq!(goal(&after, &format!("{p}em"))["drawn_paise"].as_i64(), Some(drawn), "{how}: a want action never changes a need's draw");
+        assert_eq!(kotak(&after)["gap"]["paise"].as_i64().unwrap_or(0), 0, "{how}: no gap without a cause: {}", kotak(&after));
+        if how == "archive" {
+            // Again is a no-op: when it was put away stays.
+            let later = app_at(Some(t.db.clone()), datetime!(2026-12-13 04:30:00 UTC)).await;
+            ok(&later, &s, "/api/goals/archive", json!({"goal_id": b})).await;
+            let again: Option<String> = sqlx::query_scalar("SELECT archived_at FROM goals WHERE goal_id = ?").bind(&b).fetch_one(&t.db).await.unwrap();
+            assert_eq!(again, at);
+            ok(&later, &s, "/api/goals/unarchive", json!({"goal_id": b})).await;
+            let back: Option<String> = sqlx::query_scalar("SELECT archived_at FROM goals WHERE goal_id = ?").bind(&b).fetch_one(&t.db).await.unwrap();
+            assert_eq!(back, None);
+        }
+    }
+}

@@ -5,10 +5,13 @@
 //! expected balance then (the loader's [`BalanceBefore`], R17), less the earmarks as they stood
 //! then. [`PlanInput::as_at`] rebuilds the input as of the withdrawal's day from the dated rows
 //! here: goal money from contributions dated on or before it, set-asides made on or before it,
-//! card money moved on or before it, take backs made (and moved) on or before it (F-C2), and the calendar (fixed payments, bill accruals) of its day.
+//! card money moved on or before it, take backs made on or before it and moved before its instant
+//! (F-C2, C1), goals put away after its instant as live (S3-R34), and the calendar (fixed payments,
+//! bill accruals) of its day.
 //! Anything dated after it (a lower real figure, a contribution, a tap, a new earmark) changes
 //! nothing there: it lands in today's free money, as a gap or an undated "before" question.
-//! Things of the withdrawal's own day count as before it, except the balance, which is by instant.
+//! Things of the withdrawal's own day count as before it, except the balance, which is by instant,
+//! and what is dated by instant with it: a take back's move and a goal put away (C1, S3-R34).
 
 use time::Date;
 
@@ -46,7 +49,27 @@ pub struct WindowBalance {
 pub struct FigureSince {
     pub account_id: String,
     pub on: Date,
+    /// Its instant (`…Z`): a take back moved later that day is not in it (C1).
+    pub at: String,
     pub paise: i64,
+}
+
+/// When a goal was put away (S3-R34: `goals.archived_at`), with its local day: a replay as at an
+/// earlier instant counts it as live. A goal put away with no time kept (from the old app) has none
+/// and stays put away in every replay.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArchivedAt {
+    pub goal_id: String,
+    pub on: Date,
+    pub at: String,
+}
+
+/// The instant a take back's "I moved it" was made (`moves.created_at`, `…Z`): a replay as at a
+/// withdrawal earlier that day counts it as not moved yet (C1), as the balance then is by instant.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MovedAt {
+    pub take_back_id: String,
+    pub at: String,
 }
 
 /// Money put toward a goal, with its day (a period's move is dated by the moves that brought it).
@@ -88,6 +111,36 @@ pub struct DatedIn {
     pub contributions: Vec<DatedContribution>,
     pub set_asides: Vec<DatedSetAside>,
     pub card_moves: Vec<DatedCardMove>,
+    pub archived: Vec<ArchivedAt>,
+    pub moved_at: Vec<MovedAt>,
+}
+
+/// Where a replay stands within its day `on`: things of earlier days are in; of its own day, those
+/// by its instant (the balance is by instant, R17), or all of them when it stands at the day's end.
+#[derive(Debug, Clone, Copy)]
+enum Cut<'a> {
+    /// The end of the day (the window's start: the end of the day before it), or a withdrawal the
+    /// loader gave no instant for.
+    EndOfDay,
+    /// Just before a withdrawal at this instant: a move at that very instant is not in its balance
+    /// before.
+    Before(&'a str),
+    /// Just after a real figure at this instant: the figure is the bank's word with it in.
+    AtOrBefore(&'a str),
+}
+
+impl Cut<'_> {
+    /// Whether something of day `day` (at `at`, when known) happened by the cut on day `on`. Of the
+    /// cut's own day, something with no instant counts as by it, as before C1.
+    fn has(&self, on: Date, day: Date, at: Option<&str>) -> bool {
+        day < on
+            || day == on
+                && match (self, at) {
+                    (Self::EndOfDay, _) | (_, None) => true,
+                    (Self::Before(cut), Some(at)) => at < *cut,
+                    (Self::AtOrBefore(cut), Some(at)) => at <= *cut,
+                }
+    }
 }
 
 /// What of an "I moved" tap the bank has not shown, once it has shown some (S2-R20): the tap's own
@@ -114,7 +167,8 @@ impl PlanInput {
     /// money are what had been put there by then. `None` when the loader gave no balance for it.
     pub fn as_at(&self, txn_id: &str, account_id: &str, on: Date) -> Option<PlanInput> {
         let before = self.dated.balances.iter().find(|b| b.txn_id == txn_id)?.paise;
-        Some(self.as_of(account_id, before, on))
+        let cut = self.dated.instants.iter().find(|w| w.txn_id == txn_id).map_or(Cut::EndOfDay, |w| Cut::Before(&w.at));
+        Some(self.as_of(account_id, before, on, cut))
     }
 
     /// The input as reserve `account_id` stood when the question window began (S2-R50): as
@@ -122,18 +176,18 @@ impl PlanInput {
     /// [`WindowBalance`]. `None` when the loader gave none.
     pub fn as_window_began(&self, account_id: &str, window_start: Date) -> Option<PlanInput> {
         let then = self.dated.window_balances.iter().find(|b| b.account_id == account_id)?.paise;
-        Some(self.as_of(account_id, then, window_start.previous_day()?))
+        Some(self.as_of(account_id, then, window_start.previous_day()?, Cut::EndOfDay))
     }
 
     /// The input as reserve `account_id` stood just after each real figure it was given since the
     /// window began (S3-R2), oldest first: as [`Self::as_at`] on the figure's day.
     pub fn as_at_figures_since(&self, account_id: &str) -> Vec<PlanInput> {
-        self.dated.figures_since.iter().filter(|f| f.account_id == account_id).map(|f| self.as_of(account_id, f.paise, f.on)).collect()
+        self.dated.figures_since.iter().filter(|f| f.account_id == account_id).map(|f| self.as_of(account_id, f.paise, f.on, Cut::AtOrBefore(&f.at))).collect()
     }
 
-    /// The input on day `on` with `account_id` holding `balance` and goals, set-asides and card
-    /// money as they had been put there by then.
-    fn as_of(&self, account_id: &str, before: i64, on: Date) -> PlanInput {
+    /// The input on day `on` (up to `cut` within it) with `account_id` holding `balance` and goals,
+    /// set-asides and card money as they had been put there by then.
+    fn as_of(&self, account_id: &str, before: i64, on: Date, cut: Cut<'_>) -> PlanInput {
         let mut at = self.clone();
         at.today = on;
         at.tapped.clear();
@@ -143,8 +197,20 @@ impl PlanInput {
             at.take_backs.clear();
         }
         at.take_backs.retain(|t| t.on <= on);
+        // C1: moved only if its move was made by the cut (by instant on the cut's own day).
         for t in &mut at.take_backs {
-            t.moved_on = t.moved_on.filter(|d| *d <= on);
+            let moved_at = self.dated.moved_at.iter().find(|m| m.take_back_id == t.id).map(|m| m.at.as_str());
+            t.moved_on = t.moved_on.filter(|d| cut.has(on, *d, moved_at));
+        }
+        // S3-R34: a goal put away after the cut was live then.
+        let (live, still): (Vec<_>, Vec<_>) = std::mem::take(&mut at.archived_goals)
+            .into_iter()
+            .partition(|g| self.dated.archived.iter().any(|a| a.goal_id == g.id && !cut.has(on, a.on, Some(&a.at))));
+        at.archived_goals = still;
+        if !live.is_empty() {
+            at.goals.extend(live);
+            // The loader's order for live goals.
+            at.goals.sort_by(|a, b| (a.priority, &a.name, &a.id).cmp(&(b.priority, &b.name, &b.id)));
         }
         if let Some(a) = at.accounts.iter_mut().find(|a| a.id == account_id) {
             a.balance = before;

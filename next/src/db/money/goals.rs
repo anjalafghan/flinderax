@@ -231,8 +231,17 @@ pub async fn update_goal(conn: &mut SqliteConnection, user_id: &str, goal_id: &s
 }
 
 /// Puts a goal away (or brings it back). Whether it was theirs.
-pub async fn set_archived(conn: &mut SqliteConnection, user_id: &str, goal_id: &str, archived: bool) -> sqlx::Result<bool> {
-    let r = sqlx::query("UPDATE goals SET archived = ? WHERE goal_id = ? AND user_id = ?").bind(archived).bind(goal_id).bind(user_id).execute(conn).await?;
+pub async fn set_archived(conn: &mut SqliteConnection, user_id: &str, goal_id: &str, archived: bool, now: OffsetDateTime) -> sqlx::Result<bool> {
+    // S3-R34: when it was put away (kept as it was when it already was; cleared when it comes back).
+    let r = sqlx::query(
+        "UPDATE goals SET archived_at = CASE WHEN ?1 = 0 THEN NULL WHEN archived = 1 THEN archived_at ELSE ?2 END, archived = ?1 WHERE goal_id = ?3 AND user_id = ?4",
+    )
+    .bind(archived)
+    .bind(crate::time::to_rfc3339(now))
+    .bind(goal_id)
+    .bind(user_id)
+    .execute(conn)
+    .await?;
     Ok(r.rows_affected() > 0)
 }
 

@@ -10,7 +10,7 @@ use time::{format_description::well_known::Rfc3339, Date, OffsetDateTime};
 use crate::{
     rules::{
         dates::parse_ymd_prefix,
-        money::input_dated::{BalanceBefore, DatedCardMove, DatedContribution, DatedIn, DatedSetAside, FigureSince, TappedIn, WindowBalance, WithdrawalAt},
+        money::input_dated::{ArchivedAt, BalanceBefore, DatedCardMove, DatedContribution, DatedIn, DatedSetAside, FigureSince, MovedAt, TappedIn, WindowBalance, WithdrawalAt},
     },
     time::{end_of_local_day, local_instant, to_rfc3339},
 };
@@ -294,11 +294,30 @@ pub async fn figures_since(conn: &mut SqliteConnection, user_id: &str, window_st
             if at >= start
                 && let Some(on) = local_day_of(&at, offset_minutes)
             {
-                out.push(FigureSince { account_id: account_id.clone(), on, paise });
+                out.push(FigureSince { account_id: account_id.clone(), on, at, paise });
             }
         }
     }
     Ok(out)
+}
+
+/// When each goal put away was put away (S3-R34), with its local day. One put away with no time
+/// kept is not listed: it stays put away in every replay.
+pub async fn archived(conn: &mut SqliteConnection, user_id: &str, offset_minutes: i64) -> sqlx::Result<Vec<ArchivedAt>> {
+    let rows: Vec<(String, String)> =
+        sqlx::query_as("SELECT goal_id, archived_at FROM goals WHERE user_id = ? AND archived = 1 AND archived_at IS NOT NULL").bind(user_id).fetch_all(conn).await?;
+    Ok(rows.into_iter().filter_map(|(goal_id, at)| Some(ArchivedAt { goal_id, on: local_day_of(&at, offset_minutes)?, at })).collect())
+}
+
+/// The instant each take back's "I moved it" was made (C1): a `moved` move only.
+pub async fn moved_at(conn: &mut SqliteConnection, user_id: &str) -> sqlx::Result<Vec<MovedAt>> {
+    let rows: Vec<(String, String)> = sqlx::query_as(
+        "SELECT t.take_back_id, m.created_at FROM take_backs t JOIN moves m ON m.move_id = t.move_id AND m.mode = 'moved' WHERE t.user_id = ?",
+    )
+    .bind(user_id)
+    .fetch_all(conn)
+    .await?;
+    Ok(rows.into_iter().map(|(take_back_id, at)| MovedAt { take_back_id, at }).collect())
 }
 
 /// Everything above but the taps, for `load_input` (`window_start`: the question window's first day).
@@ -311,5 +330,7 @@ pub async fn load(conn: &mut SqliteConnection, user_id: &str, answered: &[(Strin
         contributions: contributions(conn, user_id, offset_minutes).await?,
         set_asides: set_asides(conn, user_id, offset_minutes).await?,
         card_moves: card_moves(conn, user_id, offset_minutes).await?,
+        archived: archived(conn, user_id, offset_minutes).await?,
+        moved_at: moved_at(conn, user_id).await?,
     })
 }

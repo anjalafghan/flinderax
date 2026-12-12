@@ -19,7 +19,7 @@
 //!   figure later than it already has it (R17).
 //!
 //! A take back's "I moved it" (F-C4: `kind = 'take_back'`, reserve → spending) is a tap the other way
-//! and is worked the same: its rows are a reserve debit and a spending credit (a credit alone only for
+//! and is worked the same (but it takes rows from the day the take back was made, S3-R33): its rows are a reserve debit and a spending credit (a credit alone only for
 //! exactly a tap's amount), and what of them it does not take is nobody's allocation.
 //!
 //! Nothing else is touched: a credit the person gave a purpose to (`transfer_confirmed_at`) keeps its
@@ -67,6 +67,8 @@ struct TapFact {
     from_txn: Option<String>,
     /// A take back's "I moved it" (F-C4): from the reserve back to the spending account.
     back: bool,
+    /// A take back's: the day it was made (S3-R33, `tap_cover::Tap::since`).
+    since: Option<Date>,
 }
 
 /// A move as the working needs it.
@@ -117,7 +119,9 @@ struct Working {
 
 async fn working(conn: &mut SqliteConnection, ctx: &Ctx, user_id: &str, lo: Date, hi: Date) -> Result<Working, AppError> {
     let taps = load_taps(conn, ctx, user_id, lo - Duration::days(QUESTION_DAYS), hi + Duration::days(MATCH_DAYS)).await?;
-    let first = taps.iter().map(|t| t.day - Duration::days(MATCH_DAYS)).min().map_or(lo, |d| d.min(lo));
+    // A take back's tap reaches back to its take back's day (S3-R33), within the question window.
+    let reach = |t: &TapFact| t.since.map_or(t.day, |s| s.max(t.day - Duration::days(QUESTION_DAYS))).min(t.day - Duration::days(MATCH_DAYS));
+    let first = taps.iter().map(reach).min().map_or(lo, |d| d.min(lo));
     let last = taps.iter().map(|t| t.day + Duration::days(QUESTION_DAYS)).max().map_or(hi, |d| d.max(hi));
     let seen = load_rows(conn, user_id, first - Duration::days(MATCH_DAYS), last + Duration::days(MATCH_DAYS)).await?;
     let by_id: HashMap<&str, &Seen> = seen.iter().map(|s| (s.row.txn_id.as_str(), s)).collect();
@@ -256,7 +260,7 @@ async fn working(conn: &mut SqliteConnection, ctx: &Ctx, user_id: &str, lo: Date
         .iter()
         .map(|t| {
             let (hf, ht) = held_tap.get(&t.id).copied().unwrap_or_default();
-            tap_cover::Tap { id: t.id.clone(), day: t.day, order: t.order.clone(), amount: t.amount, from: t.from.clone(), to: t.to.clone(), held_from: hf, held_to: ht }
+            tap_cover::Tap { id: t.id.clone(), day: t.day, order: t.order.clone(), amount: t.amount, from: t.from.clone(), to: t.to.clone(), held_from: hf, held_to: ht, since: t.since }
         })
         .collect();
     Ok(Working { taps, seen, moves, frozen, held_tap, paired, back_rows, rows, pure_taps, answered })
@@ -494,10 +498,15 @@ fn in_order(created_at: &str, rowid: i64) -> String {
 /// Records the `moved` "I moved" tap `m` (it has both accounts): the move, its two balance moves
 /// named after it (`<move_id>:from` / `:to`, as of when it was made), then the links around today
 /// worked out again, so whatever the bank has already shown takes its place. `/api/moves/record`
-/// and a take back's "I moved it" (F-C4) both record through here.
-pub async fn record_tap(conn: &mut SqliteConnection, m: &super::moves::NewMove<'_>, today: Date, offset_minutes: i64, now: OffsetDateTime) -> Result<(), AppError> {
+/// and a take back's "I moved it" (F-C4) both record through here; a take back's is linked from its
+/// take back (`take_back_id`) before the links are worked, so it reaches back to the day the take
+/// back was made (S3-R33).
+pub async fn record_tap(conn: &mut SqliteConnection, m: &super::moves::NewMove<'_>, take_back_id: Option<&str>, today: Date, offset_minutes: i64, now: OffsetDateTime) -> Result<(), AppError> {
     let (Some(from), Some(to)) = (m.from_account_id, m.to_account_id) else { return Err(crate::http::error::bad_request("a move needs from_account_id and to_account_id")) };
     super::moves::insert_move(conn, m).await?;
+    if let Some(tb) = take_back_id {
+        sqlx::query("UPDATE take_backs SET move_id = ? WHERE take_back_id = ?").bind(m.move_id).bind(tb).execute(&mut *conn).await?;
+    }
     ledger::add_move_as(conn, &format!("{}:from", m.move_id), from, -m.amount_paise, m.created_at, None, now).await?;
     ledger::add_move_as(conn, &format!("{}:to", m.move_id), to, m.amount_paise, m.created_at, None, now).await?;
     let mut ctx = Ctx::load(conn, m.user_id, today, offset_minutes).await?;

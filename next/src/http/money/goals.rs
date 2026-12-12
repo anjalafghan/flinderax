@@ -237,7 +237,7 @@ pub struct GoalRef {
 
 async fn set_archived(state: &AppState, user_id: &str, goal_id: &str, archived: bool) -> Result<Json<Done>, AppError> {
     let (mut tx, _) = begin_write(state, user_id).await?;
-    if !db::set_archived(&mut tx, user_id, goal_id, archived).await? {
+    if !db::set_archived(&mut tx, user_id, goal_id, archived, state.now()).await? {
         return Err(not_found("Goal not found"));
     }
     finish_write(state, user_id, tx).await?;
@@ -375,7 +375,7 @@ pub async fn bought(State(state): State<AppState>, Extension((user_id, _)): User
     let key = plan.period.start.to_string();
     let Some(goal) = db::goal_meta(&mut tx, &user_id, &key, Some(&p.goal_id)).await?.pop() else { return Err(not_found("Goal not found")) };
     let Some(months) = goal.repeat_months else {
-        db::set_archived(&mut tx, &user_id, &p.goal_id, true).await?;
+        db::set_archived(&mut tx, &user_id, &p.goal_id, true, state.now()).await?;
         finish_write(&state, &user_id, tx).await?;
         return Ok(DONE.into_response());
     };

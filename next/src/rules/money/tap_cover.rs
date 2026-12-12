@@ -7,7 +7,7 @@
 //! row's amount across the taps it can be, in this order:
 //!
 //! 1. **Exact** (S2-R23): a tap nothing has shown yet takes a row of exactly its amount within
-//!    `MATCH_DAYS`, whole (a pair first; else a credit for its reserve side and a debit for its
+//!    `MATCH_DAYS` (a take back's tap: or from the day the take back was made, S3-R33), whole (a pair first; else a credit for its reserve side and a debit for its
 //!    spending side). The smaller rows taken before are then nobody's part.
 //! 2. **One transfer for a day's taps**: the taps of one day nothing has shown yet (a card's bill
 //!    and its spends since are two taps, one transfer) take the smallest pair within `MATCH_DAYS`
@@ -45,6 +45,21 @@ pub struct Tap {
     /// What rows outside this working showed of it already (the spending side, the reserve side).
     pub held_from: i64,
     pub held_to: i64,
+    /// A take back's tap: the day the take back was made (S3-R33). Its money may have moved any day
+    /// from then, so it takes rows from that day (no more than `QUESTION_DAYS` before the tap) up
+    /// to `MATCH_DAYS` after the tap, as well as within `MATCH_DAYS` of the tap. `None`: within
+    /// `MATCH_DAYS` of the tap.
+    pub since: Option<Date>,
+}
+
+impl Tap {
+    /// Whether a row of day `day` is near enough to show this tap (steps 1 to 3).
+    fn near_day(&self, day: Date) -> bool {
+        if days_apart(day, self.day) <= MATCH_DAYS {
+            return true;
+        }
+        self.since.is_some_and(|since| day >= since && day <= self.day && (self.day - day).whole_days() < QUESTION_DAYS)
+    }
 }
 
 /// A bank row: a pair, a credit alone or a debit alone.
@@ -137,7 +152,7 @@ pub fn cover(taps: &[Tap], rows: &[Row]) -> Vec<Share> {
         }
         let exact = |want_to: bool, want_from: bool, left: &[i64]| {
             rows.iter().enumerate().position(|(ri, r)| {
-                r.to.is_some() == want_to && r.from.is_some() == want_from && r.amount == tap.amount && left[ri] == r.amount && same_way(tap, r) && days_apart(r.day, tap.day) <= MATCH_DAYS
+                r.to.is_some() == want_to && r.from.is_some() == want_from && r.amount == tap.amount && left[ri] == r.amount && same_way(tap, r) && tap.near_day(r.day)
             })
         };
         if let Some(ri) = exact(true, true, &left) {
@@ -175,7 +190,7 @@ pub fn cover(taps: &[Tap], rows: &[Row]) -> Vec<Share> {
         let best = rows
             .iter()
             .enumerate()
-            .filter(|(ri, r)| r.is_pair() && same_way(tap, r) && days_apart(r.day, tap.day) <= MATCH_DAYS && left[*ri] >= total)
+            .filter(|(ri, r)| r.is_pair() && same_way(tap, r) && tap.near_day(r.day) && left[*ri] >= total)
             .min_by_key(|(ri, r)| (left[*ri] - total, days_apart(r.day, tap.day), r.day, r.order.clone(), r.id.clone()))
             .map(|(ri, _)| ri);
         if let Some(ri) = best {
@@ -188,7 +203,7 @@ pub fn cover(taps: &[Tap], rows: &[Row]) -> Vec<Share> {
     // 3. Parts: each tap, in order, takes what it has not seen from the rows around it: the pairs
     // first, then rows alone that reach what it still has to see on their side.
     for (ti, tap) in taps.iter().enumerate() {
-        let near = |r: &Row| same_way(tap, r) && days_apart(r.day, tap.day) <= MATCH_DAYS;
+        let near = |r: &Row| same_way(tap, r) && tap.near_day(r.day);
         for (ri, row) in rows.iter().enumerate() {
             if row.is_pair() && near(row) {
                 let paise = fits(row, left[ri], open[ti]);

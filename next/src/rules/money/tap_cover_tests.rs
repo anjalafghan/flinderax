@@ -9,7 +9,7 @@ use super::*;
 const DAY: Date = date!(2026 - 12 - 10);
 
 fn tap(id: &str, rupees: i64) -> Tap {
-    Tap { id: id.into(), day: DAY, order: id.into(), amount: rupees * 100, from: "hdfc".into(), to: "kotak".into(), held_from: 0, held_to: 0 }
+    Tap { id: id.into(), day: DAY, order: id.into(), amount: rupees * 100, from: "hdfc".into(), to: "kotak".into(), held_from: 0, held_to: 0, since: None }
 }
 
 /// A row on day `d` (0 = the taps' day): a pair, a credit alone or a debit alone.
@@ -240,10 +240,28 @@ fn what_others_hold_is_not_free() {
     assert_eq!(shares, [Share { tap: "a".into(), row: "p".into(), paise: 400_000 }]);
 }
 
+/// S3-R33 (C3): a take back's tap takes a pair from the day the take back was made, however many
+/// days before the tap it came (within the question window); a plain tap only within MATCH_DAYS.
+#[test]
+fn a_take_backs_tap_takes_rows_from_its_take_back_day() {
+    let late = Tap { since: Some(DAY - Duration::days(5)), ..tap("tb", 2000) };
+    let shares = cover(&[late.clone()], &[pair("p", 2000, -5)]);
+    assert_eq!(shares, [Share { tap: "tb".into(), row: "p".into(), paise: 200_000 }]);
+    // A row from before the take back was made, beyond MATCH_DAYS of the tap, is not its.
+    assert!(cover(&[late.clone()], &[pair("p", 2000, -6)]).is_empty());
+    // Within MATCH_DAYS of the tap stays as it was, even before the take back.
+    assert_eq!(cover(&[Tap { since: Some(DAY), ..late.clone() }], &[pair("p", 2000, -3)]).len(), 1);
+    // Never past the question window.
+    let old = Tap { since: Some(DAY - Duration::days(QUESTION_DAYS)), ..late };
+    assert!(cover(&[old], &[pair("p", 2000, -QUESTION_DAYS)]).is_empty());
+    // A plain tap: five days is too far.
+    assert!(cover(&[tap("t", 2000)], &[pair("p", 2000, -5)]).is_empty());
+}
+
 // ---------- properties ----------
 
 fn arb_tap() -> impl Strategy<Value = Tap> {
-    (0..6i64, 0..4u8, 1..40i64, 0..2u8).prop_map(|(d, o, r, h)| Tap {
+    (0..6i64, 0..4u8, 1..40i64, 0..2u8, 0..12i64).prop_map(|(d, o, r, h, since)| Tap {
         id: String::new(),
         day: DAY + Duration::days(d),
         order: format!("{o}"),
@@ -252,6 +270,8 @@ fn arb_tap() -> impl Strategy<Value = Tap> {
         to: if h == 0 { "kotak".into() } else { "rd".into() },
         held_from: 0,
         held_to: 0,
+        // Some taps are take backs' (S3-R33): made up to 7 days before the tap.
+        since: (since >= 5).then(|| DAY + Duration::days(d) - Duration::days(since - 5)),
     })
 }
 

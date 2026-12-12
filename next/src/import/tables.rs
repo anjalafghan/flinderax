@@ -224,6 +224,9 @@ pub const KEPT: &[TableMap] = &[
             // Stage 3: every want goal arrives as an envelope that follows its date (the Stage 2
             // pace); the old app had no monthly amount.
             col("NULL", "monthly_paise", Conv::Copy, true, false),
+            // S3-R34: the old app kept no time a goal was put away: NULL, so a goal put away there
+            // stays put away in every replay, as it always was.
+            col("NULL", "archived_at", Conv::Copy, true, false),
         ],
     ),
     copy_all("goal_contributions", &[c("id"), c("goal_id"), c("amount_paise"), c("on_day"), c("note"), ts("created_at"), c("period_key")]),

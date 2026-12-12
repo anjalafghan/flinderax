@@ -9,7 +9,7 @@
 //!   bank row has since shown keeps its money: the tap's move is handed to that row.
 //! * `POST /api/moves/less {move_id}` ("I moved less", S2-R50): a tap the bank has shown part of
 //!   was only that much; the tap shrinks to what the bank showed, so its unseen rest is no longer
-//!   earmarked. Refused (422) while the bank has shown none of it (undo it instead) or all of it.
+//!   earmarked; a take back's shrinks with it and the rest is its envelope's again (S3-R32). Refused (422) while the bank has shown none of it (undo it instead) or all of it.
 //!   Answers with the plan after it.
 //! * `GET /api/moves/list`, `GET /api/moves/transfers?days=60`, `POST /api/moves/purpose {txn_id,
 //!   purpose: savings | card | none}`.
@@ -162,7 +162,7 @@ pub async fn record(State(state): State<AppState>, Extension((user_id, _)): User
         }
         if moving {
             // The tap moves both balances now; whatever the bank has already shown takes its place.
-            tap_links::record_tap(tx, &m, state.today(), state.utc_offset_minutes, now).await?;
+            tap_links::record_tap(tx, &m, None, state.today(), state.utc_offset_minutes, now).await?;
         } else {
             moves::insert_move(tx, &m).await?;
         }
@@ -222,6 +222,7 @@ pub async fn less(State(state): State<AppState>, Extension((user_id, _)): User, 
         return Err(unprocessable("The bank has shown all of this move"));
     }
     moves::set_amount(&mut tx, &p.move_id, seen).await?;
+    crate::db::money::wants::shrink_to_moved(&mut tx, &user_id, &p.move_id, seen).await?;
     if let Some(day) = tap_links::tap_day(&mut tx, &p.move_id, state.utc_offset_minutes).await? {
         let mut ctx = Ctx::load(&mut tx, &user_id, state.today(), state.utc_offset_minutes).await?;
         tap_links::relink(&mut tx, &mut ctx, &user_id, day, day, &[], state.now()).await?;

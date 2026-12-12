@@ -289,3 +289,63 @@ async fn a_take_back_seen_in_part_counts_only_what_was_seen() {
         assert_eq!(unseen(&get_as(&at, &s, "/api/moves/list").await.json, &move_id), Some(0), "{end}");
     }
 }
+
+/// C3 (probe P13, S3-R33): a ₹2,000 take back made on 5 Dec and the bank's Kotak → HDFC pair the same
+/// day; "I moved it" tapped five days later, on 10 Dec. The tap takes the pair from the take back's
+/// day: each balance moves once, the tap is seen, and the Kotak debit is no question. The same when
+/// the debit was first answered "moved to spending" (S3-R27: the tap supersedes it).
+#[tokio::test]
+async fn a_late_tap_takes_the_texts_from_the_take_back_day() {
+    for answered in [false, true] {
+        let fifth = datetime!(2026-12-05 04:30:00 UTC);
+        let t = app_at(None, fifth).await;
+        let s = person(&t).await;
+        let p = seed(&t, &s).await;
+        exec(&t, &s, &p, "UPDATE accounts SET balance_as_of = '2026-12-01T00:00:00Z' WHERE account_id LIKE '{p}%'").await;
+        let out = ok(&t, &s, "/api/wants/take-back", json!({"goal_id": format!("{p}shoes"), "amount_paise": BACK, "to_spending": true, "expect_saved_paise": 300_000})).await;
+        let tb = out["take_backs"][0]["id"].as_str().unwrap().to_string();
+        bank_shows(&t, &s, 2000, "05Dec26", datetime!(2026-12-05 06:30:00 UTC), 430_599_880_700).await;
+        if answered {
+            let then = app_at(Some(t.db.clone()), datetime!(2026-12-05 06:30:00 UTC)).await;
+            let txn: String = sqlx::query_scalar("SELECT txn_id FROM transactions WHERE user_id = ? AND direction = 'debit'").bind(&s.user_id).fetch_one(&t.db).await.unwrap();
+            ok(&then, &s, "/api/money/questions/answer", json!({"txn_id": txn, "parts": [{"kind": "moved_to_spending", "amount_paise": BACK}]})).await;
+        }
+        let tenth = app_at(Some(t.db.clone()), NOW).await;
+        ok(&tenth, &s, "/api/wants/take-back/moved", json!({"take_back_id": tb})).await;
+        assert_eq!((balance(&t, &p, "kotak").await, balance(&t, &p, "hdfc").await), (5_233_400 - BACK, 3_500_000 + BACK), "answered {answered}: each balance moved once");
+        let move_id: String = sqlx::query_scalar("SELECT move_id FROM take_backs WHERE take_back_id = ?").bind(&tb).fetch_one(&t.db).await.unwrap();
+        assert_eq!(unseen(&get_as(&tenth, &s, "/api/moves/list").await.json, &move_id), Some(0), "answered {answered}: the tap is seen");
+        let open: Vec<Value> = get_as(&tenth, &s, "/api/money/questions").await.json.as_array().unwrap().iter().filter(|q| q["answered_paise"].as_i64() < q["amount_paise"].as_i64()).cloned().collect();
+        assert!(open.is_empty(), "answered {answered}: the Kotak debit is the take back's: {open:?}");
+        assert_eq!(summary(&tenth, &s).await["wants"]["back_paise"].as_i64(), Some(BACK), "answered {answered}");
+    }
+}
+
+/// I1 (probe P3, S3-R32): ₹2,000 taken back out of Shoes (₹3,000) and tapped; the bank shows
+/// ₹1,500 and "I moved less". The ₹500 that never moved goes back into Shoes: the take back and its
+/// contribution shrink to ₹1,500, Shoes holds ₹1,500, back is ₹1,500, and Kotak's free money is what
+/// it was before the take back.
+#[tokio::test]
+async fn moved_less_on_a_take_back_returns_the_rest_to_its_envelope() {
+    let t = app_at(None, NOW).await;
+    let s = person(&t).await;
+    let p = seed(&t, &s).await;
+    let free = |plan: &Value| plan["accounts"].as_array().unwrap().iter().find(|a| a["name"] == "Kotak").unwrap()["free"]["paise"].as_i64().unwrap();
+    let before = free(&summary(&t, &s).await);
+    let (tb, move_id) = take_back_and_move(&t, &s, &p).await;
+    bank_shows(&t, &s, 1500, "10Dec26", LATER, 430_599_880_800).await;
+    let later = app_at(Some(t.db.clone()), LATER).await;
+    ok(&later, &s, "/api/moves/less", json!({"move_id": move_id})).await;
+    let plan = summary(&later, &s).await;
+    let shoes = plan["budget"]["goals"].as_array().unwrap().iter().find(|g| g["id"] == format!("{p}shoes")).unwrap();
+    assert_eq!(shoes["saved_paise"].as_i64(), Some(150_000), "{shoes}");
+    assert_eq!(plan["wants"]["back_paise"].as_i64(), Some(150_000));
+    assert_eq!(free(&plan), before, "the unmoved ₹500 is Shoes' again, not free savings");
+    let rows: (i64, i64) = sqlx::query_as("SELECT t.amount_paise, c.amount_paise FROM take_backs t JOIN goal_contributions c ON c.id = t.contribution_id WHERE t.take_back_id = ?")
+        .bind(&tb)
+        .fetch_one(&t.db)
+        .await
+        .unwrap();
+    assert_eq!(rows, (150_000, -150_000));
+    assert_eq!((balance(&t, &p, "kotak").await, balance(&t, &p, "hdfc").await), (5_233_400 - 150_000, 3_500_000 + 150_000));
+}

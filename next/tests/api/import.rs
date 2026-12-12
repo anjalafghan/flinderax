@@ -652,6 +652,8 @@ async fn want_goals_arrive_as_envelopes_unchanged() {
     assert_eq!(now, was);
     let set: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM goals WHERE monthly_paise IS NOT NULL").fetch_one(&new).await.unwrap();
     assert_eq!(set, 0, "every envelope follows its date");
+    let stamped: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM goals WHERE archived_at IS NOT NULL").fetch_one(&new).await.unwrap();
+    assert_eq!(stamped, 0, "S3-R34: the old app kept no time a goal was put away");
     assert!(report.repairs.contains(&("want_goals_as_envelopes".to_string(), 2)), "{:?}", report.repairs);
     assert_eq!(count(&new, "take_backs").await, 0);
 }

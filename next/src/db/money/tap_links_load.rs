@@ -14,9 +14,10 @@ use crate::db::money::{cards::local_day_of, transfers::{Ctx, Row}};
 /// The user's taps from a spending account into a reserve, and take backs' moves back from a reserve
 /// to a spending account (F-C4), tapped `lo..=hi` (local days).
 pub(super) async fn load_taps(conn: &mut SqliteConnection, ctx: &Ctx, user_id: &str, lo: Date, hi: Date) -> Result<Vec<TapFact>, AppError> {
-    type TapTuple = (String, i64, String, String, String, String, String, Option<String>, Option<String>, i64);
+    type TapTuple = (String, i64, String, String, String, String, String, Option<String>, Option<String>, i64, Option<String>);
     let rows: Vec<TapTuple> = sqlx::query_as(
-        "SELECT m.move_id, m.amount_paise, m.from_account_id, m.to_account_id, m.created_at, m.kind, m.move_key, m.to_txn_id, m.from_txn_id, m.rowid
+        "SELECT m.move_id, m.amount_paise, m.from_account_id, m.to_account_id, m.created_at, m.kind, m.move_key, m.to_txn_id, m.from_txn_id, m.rowid,
+                (SELECT t.on_day FROM take_backs t WHERE t.move_id = m.move_id AND m.kind = 'take_back')
            FROM moves m JOIN accounts f ON f.account_id = m.from_account_id JOIN accounts r ON r.account_id = m.to_account_id
           WHERE m.user_id = ?1 AND m.source = 'tap' AND m.mode = 'moved' AND m.tap_id IS NULL AND m.amount_paise > 0
             AND ((f.role = 'spending' AND r.role = 'reserve') OR (m.kind = 'take_back' AND f.role = 'reserve' AND r.role = 'spending'))
@@ -31,10 +32,12 @@ pub(super) async fn load_taps(conn: &mut SqliteConnection, ctx: &Ctx, user_id: &
     .await?;
     Ok(rows
         .into_iter()
-        .filter_map(|(id, amount, from, to, created_at, kind, key, to_txn, from_txn, rowid)| {
+        .filter_map(|(id, amount, from, to, created_at, kind, key, to_txn, from_txn, rowid, since)| {
             let day = local_day_of(&created_at, ctx.offset_minutes())?;
             let back = kind == "take_back";
-            Some(TapFact { id, amount, from, to, day, order: in_order(&created_at, rowid), kind, key, to_txn, from_txn, back })
+            // S3-R33: a take back's tap takes rows from the day the take back was made.
+            let since = since.as_deref().and_then(parse_ymd_prefix).filter(|_| back);
+            Some(TapFact { id, amount, from, to, day, order: in_order(&created_at, rowid), kind, key, to_txn, from_txn, back, since })
         })
         .collect())
 }
