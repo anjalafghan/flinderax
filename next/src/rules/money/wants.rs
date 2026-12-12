@@ -397,7 +397,16 @@ fn bought(input: &PlanInput, plan: &Plan, goal_id: &str, price: i64, paid_from: 
             format!("Bought {}: {} from savings is answered", g.name, format_inr(price))
         }
     };
-    writes.push(restart(input, g));
+    let next = restart(input, g);
+    // M3 / S3-R35: a one-off envelope bought for less than it holds is put away; its rest stays in
+    // the reserve as savings, and the owner is told.
+    let rest = p.saved_paise.saturating_sub(from_envelope);
+    let say = if matches!(next, WantWrite::Archive { .. }) && rest > 0 {
+        format!("{say}. The {} left in {} stays in {} as savings", format_inr(rest), g.name, names(input).0)
+    } else {
+        say
+    };
+    writes.push(next);
     let decision = Decision { writes, say };
     if matches!(paid_from, PaidFrom::Reserve { .. }) && dips_a_need(input, plan, &decision.writes) {
         return Err(WantRefusal::AnswerInQuestions);

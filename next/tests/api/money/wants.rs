@@ -122,7 +122,7 @@ async fn bank_shows(t: &TestApp, s: &Session, rupees: i64, day: &str, at: Offset
     let then = app_at(Some(t.db.clone()), at).await;
     ok(&then, s, "/api/ingest/parse", json!({"text": format!("Rs.{rupees} debited from A/c X2222 on {day} trf to SELF Refno {refs}.")})).await;
     if credit {
-        ok(&then, s, "/api/ingest/parse", json!({"text": format!("Dear User, your A/c X1111-credited by Rs.{rupees} on {day} transfer from ANJAL Ref No {} -BANK", refs + 1)})).await;
+        ok(&then, s, "/api/ingest/parse", json!({"text": format!("Dear User, your A/c X1111-credited by Rs.{rupees} on {day} transfer from ASHA Ref No {} -BANK", refs + 1)})).await;
     }
 }
 
@@ -844,5 +844,47 @@ async fn putting_an_envelope_away_later_keeps_an_earlier_draw() {
             let back: Option<String> = sqlx::query_scalar("SELECT archived_at FROM goals WHERE goal_id = ?").bind(&b).fetch_one(&t.db).await.unwrap();
             assert_eq!(back, None);
         }
+    }
+}
+
+/// M2 / S3-R35: after "Fits if you take back ₹X" is applied, the take back waits to move; asking
+/// again counts it as money already coming to personal, so it never proposes a second take back.
+#[tokio::test]
+async fn a_take_back_waiting_to_move_counts_when_asked_again() {
+    let t = app_at(None, NOW).await;
+    let s = person(&t).await;
+    let p = seed(&t, &s).await;
+    // The month's move is made: no envelope can be paused, so the answer is a take back.
+    move_month(&t, &s, &p).await;
+    let ask = json!({"amount_paise": just_over(&t, &s).await});
+    let answer = ok(&t, &s, "/api/plan/afford", ask.clone()).await;
+    assert_eq!(answer["verdict"], "fits_if", "{answer}");
+    assert!(answer["steps"].as_array().unwrap().iter().all(|x| x["kind"] == "take_back"), "{answer}");
+    ok(&t, &s, "/api/wants/afford/apply", json!({"ask": ask, "steps": answer["steps"]})).await;
+    let again = ok(&t, &s, "/api/plan/afford", ask).await;
+    assert_eq!(again["verdict"], "fits_now", "{again}");
+    assert_eq!(again["steps"], json!([]), "no second take back: {again}");
+    let terms = again["how"]["terms"].as_array().unwrap();
+    assert!(terms.iter().any(|x| x["label"] == "Coming back from envelopes"), "{again}");
+    assert!(again["say"].as_str().unwrap().contains("is on its way from Want B: move it first"), "{again}");
+}
+
+/// The S2-R50 pattern of C1 for the period's move (the final review's last triage line): the
+/// month's savings tapped at 12:00, after a 10:00 withdrawal was answered, are not in the balance
+/// just before it, so the goal money they brought is not counted there either: Emergency's draw
+/// stands (it was the whole ₹30,000 when the move's goal money was dated by day). The next day
+/// (the control) the same.
+#[tokio::test]
+async fn the_months_move_later_the_same_day_keeps_an_earlier_draw() {
+    for at in [LATER, datetime!(2026-12-11 04:30:00 UTC)] {
+        let t = app_at(None, NOW).await;
+        let s = person(&t).await;
+        let p = seed(&t, &s).await;
+        let drawn = invested_at_ten(&t, &s, &p).await;
+        let then = app_at(Some(t.db.clone()), at).await;
+        move_month(&then, &s, &p).await;
+        let after = summary(&then, &s).await;
+        assert_eq!(goal(&after, &format!("{p}em"))["drawn_paise"].as_i64(), Some(drawn), "{at}");
+        assert_eq!(kotak(&after)["gap"]["paise"].as_i64().unwrap_or(0), 0, "{at}: {}", kotak(&after));
     }
 }

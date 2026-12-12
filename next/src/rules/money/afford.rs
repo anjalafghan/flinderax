@@ -1,7 +1,8 @@
 //! "Can I afford it?" over the next 12 pay periods, on the engine's own figures (Stage 3).
 //!
 //! 1. **Now:** from personal money that is both left and safe to spend (the live plan's figures,
-//!    money moved back from envelopes included, S3-R14), less this period's EMI instalments, held
+//!    money moved back from envelopes included, S3-R14, and take backs still waiting to move, which
+//!    are on their way to it, S3-R35), less this period's EMI instalments, held
 //!    back always (S3-R25) and owed even when more than is free (S3-R28: no floor); a named envelope first; else by pausing envelopes whose money has not
 //!    moved this month (each counted for what planning again with it made really frees, S3-R23),
 //!    then taking back from what they hold, lowest priority first.
@@ -19,6 +20,7 @@ use time::Date;
 
 use super::ahead::{held_now, walk, MonthAhead, AHEAD_MONTHS};
 use super::calendar::{first_of_month, money_month, month_word};
+use super::envelopes::{envelope_name, waits_to_move};
 use super::goals::GoalPlan;
 use super::how::{format_inr, How, Term};
 use super::input::{GoalBucket, GoalIn, PlanInput};
@@ -251,12 +253,17 @@ pub fn afford(input: &PlanInput, plan: &Plan, ask: &AffordAsk) -> AffordAnswer {
     // S3-R25: this period's EMI instalments are held back, always.
     let held = held_now(input, money_month(plan.period.start, input.settings.household.pays_next_month_from_day));
     let raw = plan.spending.personal_left_paise.min(plan.safe_to_spend.paise).max(0);
+    // S3-R35 (M2): take backs still waiting to move are money already coming to personal, so asking
+    // again never proposes a second take back.
+    let waiting: Vec<&super::input::TakeBackIn> = input.take_backs.iter().filter(|t| waits_to_move(t)).collect();
+    let coming = waiting.iter().map(|t| t.amount.max(0)).fold(0i64, i64::saturating_add);
     // S3-R28: no floor. An instalment held back is owed: free below it is a shortfall the steps
     // must cover too.
-    let free = raw.saturating_sub(held);
+    let free = raw.saturating_add(coming).saturating_sub(held);
     let named = ask.envelope_id.as_deref().and_then(|id| envelope(input, plan, id));
-    let named_name = named.map(|(g, _)| g.name.clone());
-    let at = Ask { input, plan, price: ask.price_paise, free, held, raw, named, ahead: &ahead };
+    // M5 (a): the owed sentence names the envelope only when it gives more than ₹0.
+    let named_name = named.filter(|(_, p)| p.saved_paise > 0).map(|(g, _)| g.name.clone());
+    let at = Ask { input, plan, price: ask.price_paise, free, held, raw, coming, named, ahead: &ahead };
     let mut v = match ask.pay {
         Pay::Emi { months, rate_bps, fee_paise } => at.emi(months, rate_bps, fee_paise),
         Pay::Now => match ask.when {
@@ -284,6 +291,18 @@ pub fn afford(input: &PlanInput, plan: &Plan, ask: &AffordAsk) -> AffordAnswer {
         };
         v.say = if v.say.is_empty() { said } else { format!("{said} {}", v.say) };
     }
+    // S3-R35: an answer that leans on money still to move says to move it first.
+    if coming > 0 && matches!(v.verdict, Verdict::FitsNow | Verdict::FitsIf) && ask.price_paise > free.saturating_sub(coming) {
+        let mut names: Vec<&str> = Vec::new();
+        for t in &waiting {
+            let n = envelope_name(input, t);
+            if !names.contains(&n) {
+                names.push(n);
+            }
+        }
+        let said = format!("{} is on its way from {}: move it first.", format_inr(coming), names.join(" and "));
+        v.say = if v.say.is_empty() { said } else { format!("{} {said}", v.say) };
+    }
     v
 }
 
@@ -309,6 +328,8 @@ struct Ask<'a> {
     held: i64,
     /// Personal money both left and safe to spend, before the hold (never below ₹0).
     raw: i64,
+    /// Take backs still waiting to move: on their way to personal money (S3-R35). In `free`.
+    coming: i64,
     named: Option<Envelope<'a>>,
     ahead: &'a [MonthAhead],
 }
@@ -329,6 +350,9 @@ impl Ask<'_> {
     fn have(&self) -> How {
         let raw = self.raw;
         let mut how = How::new(Term::new("Personal money free", raw));
+        if self.coming > 0 {
+            how = how.plus("Coming back from envelopes", self.coming);
+        }
         if self.held > 0 {
             how = how.minus("EMI instalment held back", self.held);
         }
@@ -369,14 +393,14 @@ impl Ask<'_> {
         // nothing is not offered.
         let raw_free = |p: &Plan| p.spending.personal_left_paise.min(p.safe_to_spend.paise);
         let base = raw_free(&plan_of(self.input));
-        let given = raw_free(self.plan);
+        let given = raw_free(self.plan).saturating_add(self.coming);
         let free_of = |p: &Plan| given.saturating_add(raw_free(p).saturating_sub(base)).saturating_sub(self.held);
         // Before the hold: what a pause frees goes first to the EMI instalment held back.
         let total_of = |p: &Plan| given.saturating_add(raw_free(p).saturating_sub(base)).max(0);
         let mut paused = self.input.clone();
         let mut paused_plan = self.plan.clone();
         let mut free = self.free;
-        let mut total = self.raw;
+        let mut total = self.raw.saturating_add(self.coming);
         // (kind, envelope, what it frees, what of its share refills the EMI hold)
         let mut steps: Vec<(StepKind, Envelope, i64, i64)> = Vec::new();
         for &(g, p) in &envelopes {

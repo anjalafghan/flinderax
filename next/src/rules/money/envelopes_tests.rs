@@ -177,7 +177,7 @@ fn as_at_sees_only_the_take_backs_made_by_then() {
     use crate::rules::money::test_fixtures::KOTAK;
     let mut i = gold();
     i.dated.balances = vec![BalanceBefore { txn_id: "t".into(), paise: 1_000_000 }];
-    i.dated.contributions = vec![DatedContribution { goal_id: "emergency".into(), on: date!(2026 - 08 - 01), amount: 2_000_000, taken_back: false }];
+    i.dated.contributions = vec![DatedContribution { goal_id: "emergency".into(), on: date!(2026 - 08 - 01), at: None, amount: 2_000_000, taken_back: false }];
     let tb = |id: &str, on: Date, moved_on: Option<Date>| TakeBackIn { id: id.into(), on, moved_on, ..moved_back(on) };
     i.take_backs = vec![
         tb("open", date!(2026 - 12 - 05), None),
@@ -245,8 +245,8 @@ fn as_at_shows_no_phantom_move() {
         i.goals.push(GoalIn { saved: 100_000, saved_before: 150_000, taken_back: 50_000, skipped, bought, ..want("shoes", 6_000, 0, Some(date!(2027 - 06 - 01))) });
         i.dated.balances = vec![BalanceBefore { txn_id: "t".into(), paise: 1_000_000 }];
         i.dated.contributions = vec![
-            DatedContribution { goal_id: "shoes".into(), on: date!(2026 - 08 - 01), amount: 150_000, taken_back: false },
-            DatedContribution { goal_id: "shoes".into(), on: i.today, amount: -50_000, taken_back: true },
+            DatedContribution { goal_id: "shoes".into(), on: date!(2026 - 08 - 01), at: None, amount: 150_000, taken_back: false },
+            DatedContribution { goal_id: "shoes".into(), on: i.today, at: None, amount: -50_000, taken_back: true },
         ];
         let at = i.as_at("t", KOTAK, date!(2026 - 12 - 09)).unwrap();
         let s = at.goals.iter().find(|g| g.id == "shoes").unwrap();

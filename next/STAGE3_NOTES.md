@@ -80,8 +80,10 @@
 - **Checker** (`cd next/compare && SQLX_OFFLINE=true cargo run --release -- --old <backup> --work
   <scratch>`): exit 0, 2025-11-10..2026-12-12, 398 days × 6 users, UNEXPLAINED 0. Differences per
   code: R:S2-R29 6 (one day), R:S2-R40 12 (12 days), the Stage 2 baseline; E1 0, E2 0. No
-  difference on any want goal's `this_month` or `saved`, on `budget.wants_goals` or on
-  `budget.personal`, on any day. The allow list needed no new line: E1 and E2 are accepted codes
+  difference on any want goal's `this_month` or `saved` or on `budget.wants_goals`, on any day.
+  `budget.personal` differs on one day only, 2026-11-30, by ₹200: one of the six R:S2-R29 lines
+  (with `budget.allocation`, `budget.needs_goals`, one need goal's `this_month`, `spending.left`
+  and `spending.personal_left`), the Stage 2 baseline. The allow list needed no new line: E1 and E2 are accepted codes
   (`metrics::valid_code`, test `stage3_codes_are_known`) with nothing yet to explain. Import report:
   `want_goals_as_envelopes` 4 (live ones; 5 with the archived one).
 - **Conversion proof.** On a fresh import of the backup (`joy import --from <backup> --to <new>
@@ -138,6 +140,34 @@
   take-back/cancel,take-back/moved,bought,afford/apply}`, `POST /api/plan/afford`); 2 migrations
   (`…0011_balance_figures_conventions`, `…0012_envelopes`); about 9,850 lines of Rust and 1,900 of
   TypeScript added (4,570 and 840 outside tests and generated types).
+
+## Final fix wave (after the whole-branch review)
+
+- **Replays by instant (C1).** An answered withdrawal's as-at replay counts, of its own day, a
+  take back's move and the period's move (its goal money) only when made before the withdrawal's
+  instant, as the balance just before it is by instant (R17). A real figure since the window began
+  counts what was made at or before its instant. Things with no instant still count by day.
+- **When a goal was put away (S3-R34).** `goals.archived_at` (migration `…0013_goal_archived_at`),
+  set by `set_archived` (kept when archived again, cleared on unarchive). A replay as at an earlier
+  instant counts the goal as live. Goals the import brings put away have none (the old app kept no
+  time) and stay put away in every replay, as before.
+- **Late take-back taps (S3-R33).** A take back's "I moved it" takes bank rows from the day the
+  take back was made (no more than the question window before the tap) as well as within ±3 days
+  of the tap. The take back is linked to its move before the links are worked.
+- **"I moved less" on a take back (S3-R32)** shrinks the take back and its contribution to what
+  moved; the rest is its envelope's again.
+- **Afford (S3-R35).** Take backs still waiting to move are "Coming back from envelopes" in the how
+  line and count as personal money; an answer that leans on them says to move them first. The owed
+  sentence names a named envelope only when it gives more than ₹0. "Bought" for less than a one-off
+  envelope holds says the rest stays in the reserve as savings.
+- **M1 accepted (S3-R35).** A stranger's credit of exactly a take back's amount can be claimed first
+  and stay labelled `transfer`; balances end right. Restoring its category needs its old category
+  stored, so it was not cheap.
+- **Fixtures.** The production figures the review found (afford's short shape, the card EMI) and
+  the owner's and partner's names in Rust tests, bank-text fixtures and doc comments are synthetic
+  now.
+- **Checker** on a fresh backup of the same 9 Dec copy: exit 0, 2025-11-10..2026-12-13, 399 days ×
+  6 users, UNEXPLAINED 0, R:S2-R29 6 (one day), R:S2-R40 12 (12 days): unchanged.
 
 ## For Stage 4
 

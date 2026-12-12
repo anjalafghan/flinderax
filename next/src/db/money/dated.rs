@@ -204,9 +204,11 @@ pub async fn contributions(conn: &mut SqliteConnection, user_id: &str, offset_mi
     .fetch_all(&mut *conn)
     .await?;
     let mut by_key: HashMap<&str, Vec<(Date, i64)>> = HashMap::new();
+    let mut ats: HashMap<&str, Vec<&str>> = HashMap::new();
     for (key, amount, at) in &moved {
         if let Some(day) = local_day_of(at, offset_minutes) {
             by_key.entry(key.as_str()).or_default().push((day, *amount));
+            ats.entry(key.as_str()).or_default().push(at.as_str());
         }
     }
     let mut out = Vec::new();
@@ -214,9 +216,18 @@ pub async fn contributions(conn: &mut SqliteConnection, user_id: &str, offset_mi
         let Some(on) = parse_ymd_prefix(&on_day) else { continue };
         let parts = key.as_deref().and_then(|k| by_key.get(k)).map(|p| split(amount, p)).unwrap_or_default();
         if parts.is_empty() {
-            out.push(DatedContribution { goal_id, on, amount, taken_back });
+            out.push(DatedContribution { goal_id, on, at: None, amount, taken_back });
         } else {
-            out.extend(parts.into_iter().map(|(on, amount)| DatedContribution { goal_id: goal_id.clone(), on, amount, taken_back }));
+            // Each part with the instant of the move that brought it (C1's rule for the period's
+            // move: a move later that day is not in the balance just before a withdrawal).
+            let at = key.as_deref().and_then(|k| ats.get(k));
+            out.extend(parts.into_iter().enumerate().map(|(n, (on, amount))| DatedContribution {
+                goal_id: goal_id.clone(),
+                on,
+                at: at.and_then(|a| a.get(n)).map(|a| (*a).to_string()),
+                amount,
+                taken_back,
+            }));
         }
     }
     Ok(out)

@@ -257,6 +257,24 @@ fn bought_from_spending_restarts_a_repeat() {
     assert_eq!(writes(&late, &a).last(), Some(&WantWrite::SetTargetDate { goal_id: "shoes".into(), by: date!(2027 - 04 - 10) }));
 }
 
+/// M3 / S3-R35: bought for less than a one-off envelope holds, it is put away and the rest stays in
+/// savings: `say` says so. A repeating one keeps the rest, so nothing more is said.
+#[test]
+fn bought_for_less_says_where_the_rest_goes() {
+    let a = WantAction::Bought { goal_id: "shoes".into(), price_paise: 200_000, paid_from: PaidFrom::Spending };
+    let once = run(&full_shoes(None), &a).unwrap();
+    assert_eq!(once.say, format!("Bought Shoes. Move ₹2,000 from {} to HDFC. The ₹4,000 left in Shoes stays in {} as savings", kotak_name(), kotak_name()));
+    let repeat = run(&full_shoes(Some(4)), &a).unwrap();
+    assert!(!repeat.say.contains("left in"), "{}", repeat.say);
+    // Bought for all it holds: no rest to speak of.
+    let all = run(&full_shoes(None), &WantAction::Bought { goal_id: "shoes".into(), price_paise: 600_000, paid_from: PaidFrom::Spending }).unwrap();
+    assert!(!all.say.contains("left in"), "{}", all.say);
+}
+
+fn kotak_name() -> String {
+    gold().accounts.iter().find(|a| a.id == KOTAK).unwrap().name.clone()
+}
+
 /// A ₹6,500 withdrawal from Kotak today, a question.
 fn with_question(mut i: PlanInput) -> PlanInput {
     i.questions.push(QuestionIn { txn_id: "t-shoes".into(), account_id: KOTAK.into(), merchant: Some("Shop".into()), on: i.today, amount: 650_000, answered: 0, uncovered: 0 });

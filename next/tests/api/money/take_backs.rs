@@ -87,7 +87,7 @@ async fn take_back_and_move(t: &TestApp, s: &Session, p: &str) -> (String, Strin
 async fn bank_shows(t: &TestApp, s: &Session, rupees: i64, day: &str, at: OffsetDateTime, refs: u64) {
     let then = app_at(Some(t.db.clone()), at).await;
     ok(&then, s, "/api/ingest/parse", json!({"text": format!("Rs.{rupees} debited from A/c X2222 on {day} trf to SELF Refno {refs}.")})).await;
-    ok(&then, s, "/api/ingest/parse", json!({"text": format!("Dear User, your A/c X1111-credited by Rs.{rupees} on {day} transfer from ANJAL Ref No {} -BANK", refs + 1)})).await;
+    ok(&then, s, "/api/ingest/parse", json!({"text": format!("Dear User, your A/c X1111-credited by Rs.{rupees} on {day} transfer from ASHA Ref No {} -BANK", refs + 1)})).await;
 }
 
 async fn summary(t: &TestApp, s: &Session) -> Value {

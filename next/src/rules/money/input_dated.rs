@@ -77,6 +77,9 @@ pub struct MovedAt {
 pub struct DatedContribution {
     pub goal_id: String,
     pub on: Date,
+    /// The instant of the move that brought it (a period's move), `…Z`: within its day it counts
+    /// only by that instant, as the balance does. `None`: by its day.
+    pub at: Option<String>,
     pub amount: i64,
     /// A take back's negative contribution (F-C1: this period's are `GoalIn::taken_back`).
     pub taken_back: bool,
@@ -218,7 +221,7 @@ impl PlanInput {
         let sum = |it: &mut dyn Iterator<Item = i64>| it.fold(0i64, i64::saturating_add);
         let period_start = super::period::Period::of(self.today, &self.incomes).start;
         for g in at.goals.iter_mut().chain(at.archived_goals.iter_mut()) {
-            let then = sum(&mut self.dated.contributions.iter().filter(|c| c.goal_id == g.id && c.on <= on).map(|c| c.amount));
+            let then = sum(&mut self.dated.contributions.iter().filter(|c| c.goal_id == g.id && cut.has(on, c.on, c.at.as_deref())).map(|c| c.amount));
             g.saved = then;
             g.saved_before = g.saved_before.min(then);
             // This period's take backs made by then (F-C1, S3-R14), from the dated rows as `saved` is.

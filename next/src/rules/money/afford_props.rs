@@ -31,7 +31,9 @@ prop_compose! {
 fn an_ask() -> impl Strategy<Value = AffordAsk> {
     let pay = prop_oneof![Just(Pay::Now), (1i64..=24, 0i64..=6_000, 0i64..100_000).prop_map(|(months, rate_bps, fee_paise)| Pay::Emi { months, rate_bps, fee_paise })];
     let when = prop_oneof![Just(When::Now), (-2i32..14).prop_map(When::Month)];
-    (1i64..20_000_000_000, pay, when, prop::option::of(0usize..6)).prop_map(|(price_paise, pay, when, envelope)| AffordAsk {
+    // Prices up to ₹20 crore, and often small ones, which steps can make fit (M5 b).
+    let price = prop_oneof![1i64..20_000_000_000, 1i64..3_000_000];
+    (price, pay, when, prop::option::of(0usize..6)).prop_map(|(price_paise, pay, when, envelope)| AffordAsk {
         price_paise,
         pay,
         when,
@@ -70,8 +72,23 @@ proptest! {
     }
 
     #[test]
-    fn prop_afford_sums_and_names_only_envelopes(i in with_emis(), ask in an_ask()) {
-        let p = plan(&i);
+    fn prop_afford_sums_and_names_only_envelopes(mut i in with_emis(), ask in an_ask(), squeeze in prop::option::of((0i64..10_000, 100_000i64..2_000_000))) {
+        let mut p = plan(&i);
+        // M5 (b): in some cases personal money free is below this period's EMI instalment held
+        // back (as the owner's was), so what is owed is said and the S3-R31 sentence is checked.
+        // An EMI runs this period (one is added when none does).
+        if let Some((bps, monthly)) = squeeze {
+            let held_of = |i: &PlanInput, p: &crate::rules::money::Plan| {
+                crate::rules::money::ahead::held_now(i, crate::rules::money::calendar::money_month(p.period.start, i.settings.household.pays_next_month_from_day))
+            };
+            if held_of(&i, &p) <= 0 {
+                let month = crate::rules::money::calendar::money_month(p.period.start, i.settings.household.pays_next_month_from_day);
+                i.emis.push(EmiIn { card_id: "squeeze".into(), monthly, remaining: monthly * 3, months_left: 3, as_of_month: month });
+                p = plan(&i);
+            }
+            let left = i64::try_from(i128::from(held_of(&i, &p)) * i128::from(bps) / 10_000).unwrap_or(0);
+            (p.spending.personal_left_paise, p.safe_to_spend.paise) = (left, left);
+        }
         prop_assert_eq!(check(&ask), Ok(()));
         let v = afford(&i, &p, &ask);
         prop_assert!(v.how.sums(), "{:?}", v.how);
@@ -86,9 +103,10 @@ proptest! {
         // S3-R31: what is owed beyond personal money free is said once, and a FitsIf's sentence is
         // true: the steps (with the named envelope, when there is one) free at least that.
         let term = |l: &str| v.how.terms.iter().find(|t| t.label == l).map_or(0, |t| t.paise);
-        let owed = -(term("Personal money free") + term("EMI instalment held back"));
+        let owed = -(term("Personal money free") + term("Coming back from envelopes") + term("EMI instalment held back"));
         if owed > 0 && !matches!(v.verdict, Verdict::EmiFits | Verdict::EmiTooMuch) {
-            let named = ask.envelope_id.as_deref().and_then(|id| i.goals.iter().find(|g| g.id == id && g.bucket == GoalBucket::Wants)).map(|g| g.name.clone());
+            // M5 (a): named only when it gives more than ₹0.
+            let named = ask.envelope_id.as_deref().and_then(|id| i.goals.iter().find(|g| g.id == id && g.bucket == GoalBucket::Wants)).map(|g| g.name.clone()).filter(|n| term(n) > 0);
             if v.verdict == Verdict::FitsIf {
                 let steps: i64 = v.steps.iter().map(|s| s.paise).sum();
                 let who = named.as_deref().map_or("these steps".to_string(), |n| format!("{n} and these steps"));

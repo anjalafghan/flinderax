@@ -245,10 +245,10 @@ fn what_others_hold_is_not_free() {
 #[test]
 fn a_take_backs_tap_takes_rows_from_its_take_back_day() {
     let late = Tap { since: Some(DAY - Duration::days(5)), ..tap("tb", 2000) };
-    let shares = cover(&[late.clone()], &[pair("p", 2000, -5)]);
+    let shares = cover(std::slice::from_ref(&late), &[pair("p", 2000, -5)]);
     assert_eq!(shares, [Share { tap: "tb".into(), row: "p".into(), paise: 200_000 }]);
     // A row from before the take back was made, beyond MATCH_DAYS of the tap, is not its.
-    assert!(cover(&[late.clone()], &[pair("p", 2000, -6)]).is_empty());
+    assert!(cover(std::slice::from_ref(&late), &[pair("p", 2000, -6)]).is_empty());
     // Within MATCH_DAYS of the tap stays as it was, even before the take back.
     assert_eq!(cover(&[Tap { since: Some(DAY), ..late.clone() }], &[pair("p", 2000, -3)]).len(), 1);
     // Never past the question window.
