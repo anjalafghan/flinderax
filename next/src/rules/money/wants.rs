@@ -414,10 +414,14 @@ fn restart(input: &PlanInput, g: &GoalIn) -> WantWrite {
 }
 
 /// F-I11: whether `writes` would take money from a need goal (the rest of an answer beyond what the
-/// reserve had free dips need goals, S2-R8). Worked out by replaying the plan with them.
+/// reserve had free dips need goals, S2-R8). Worked out by replaying the plan with them, the envelope
+/// still live (S3-R16): put away in the check, its money would count as free before the withdrawal
+/// and the rest would leave need money short as a gap instead of a draw.
 fn dips_a_need(input: &PlanInput, plan: &Plan, writes: &[WantWrite]) -> bool {
     let mut next = input.clone();
-    apply(&mut next, writes);
+    let answered: Vec<WantWrite> =
+        writes.iter().filter(|w| !matches!(w, WantWrite::Archive { .. } | WantWrite::SetTargetDate { .. } | WantWrite::MoveTargetDate { .. })).cloned().collect();
+    apply(&mut next, &answered);
     let after = super::plan(&next);
     plan.budget.goals.iter().filter(|g| g.bucket == GoalBucket::Needs).any(|g| {
         after.budget.goals.iter().find(|a| a.id == g.id).is_none_or(|a| a.saved_paise != g.saved_paise || a.drawn_paise != g.drawn_paise)

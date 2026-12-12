@@ -21,11 +21,11 @@ use crate::{
     time::to_rfc3339,
 };
 
-use super::cards::local_day_of;
+use super::{cards::local_day_of, dated};
 
 /// id, goal, reason, amount, day, back to spending, when its move was made and what it moved (a
 /// `moved` move only).
-type TakeBackRow = (String, Option<String>, String, i64, String, bool, Option<String>, Option<i64>);
+type TakeBackRow = (String, Option<String>, String, i64, String, bool, Option<String>, Option<i64>, Option<String>);
 
 /// The take backs the plan needs for `user_id`: every one going back to spending, moved or not, with
 /// the local day of its move (under `offset_minutes`). The plan counts one moved before
@@ -33,25 +33,35 @@ type TakeBackRow = (String, Option<String>, String, i64, String, bool, Option<St
 /// stood then, when it may still have waited to move (F-C2). One left in savings is never moved, so
 /// it is not read. A moved one counts what its move moved (less, after "I moved less"). Oldest
 /// first.
-pub async fn load_take_backs(conn: &mut SqliteConnection, user_id: &str, offset_minutes: i64) -> sqlx::Result<Vec<TakeBackIn>> {
+pub async fn load_take_backs(conn: &mut SqliteConnection, user_id: &str, offset_minutes: i64) -> Result<Vec<TakeBackIn>, AppError> {
     let rows: Vec<TakeBackRow> = sqlx::query_as(
-        "SELECT t.take_back_id, t.goal_id, t.reason, t.amount_paise, t.on_day, t.to_spending, m.created_at, m.amount_paise
+        "SELECT t.take_back_id, t.goal_id, t.reason, t.amount_paise, t.on_day, t.to_spending, m.created_at, m.amount_paise, m.move_id
            FROM take_backs t LEFT JOIN moves m ON m.move_id = t.move_id AND m.mode = 'moved'
           WHERE t.user_id = ? ORDER BY t.on_day, t.created_at, t.rowid",
     )
     .bind(user_id)
-    .fetch_all(conn)
+    .fetch_all(&mut *conn)
     .await?;
-    Ok(rows
-        .into_iter()
-        .filter_map(|(id, goal_id, reason, amount, on_day, to_spending, moved_at, moved)| {
-            let moved_on = moved_at.as_deref().and_then(|at| local_day_of(at, offset_minutes));
-            (to_spending || moved_on.is_some()).then_some(())?;
-            // "I moved less" shrank its move: only that much came back; the rest stays in savings.
-            let amount = if moved_on.is_some() { amount.min(moved.unwrap_or(amount)) } else { amount };
-            Some(TakeBackIn { id, goal_id, reason: TakeBackReason::parse(&reason)?, amount, on: parse_ymd_prefix(&on_day)?, to_spending, moved_on })
-        })
-        .collect())
+    let mut out = Vec::new();
+    for (id, goal_id, reason, amount, on_day, to_spending, moved_at, moved, move_id) in rows {
+        let moved_on = moved_at.as_deref().and_then(|at| local_day_of(at, offset_minutes));
+        if !(to_spending || moved_on.is_some()) {
+            continue;
+        }
+        // "I moved less" shrank its move: only that much came back; the rest stays in savings. While
+        // the bank has shown only part of the move, the rest is still in the reserve (S3-R18, as the
+        // earmark has it): only what was shown is back.
+        let amount = match (moved_on, move_id) {
+            (Some(_), Some(m)) => {
+                let moved = amount.min(moved.unwrap_or(amount));
+                moved - dated::unseen_rest(conn, &m, moved).await?
+            }
+            _ => amount,
+        };
+        let (Some(reason), Some(on)) = (TakeBackReason::parse(&reason), parse_ymd_prefix(&on_day)) else { continue };
+        out.push(TakeBackIn { id, goal_id, reason, amount, on, to_spending, moved_on });
+    }
+    Ok(out)
 }
 
 /// Pauses `goal_id` for the period `period_key`, insert-only (F-I3 a): this period's goal money

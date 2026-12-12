@@ -143,8 +143,18 @@ pub async fn load_input(conn: &mut SqliteConnection, user_id: &str, today: Date,
     let (moved, skipped) = cov.get(&period.start.to_string()).copied().unwrap_or((0, 0));
     let bill_set_asides = load_set_asides(conn, user_id).await?;
     let reserves: Vec<&str> = accounts.iter().filter(|a| a.role == Role::Reserve && !a.locked).map(|a| a.id.as_str()).collect();
+    // S3-R17: a reserve debit a take back took only part of is still a withdrawal, for the rest: it
+    // is asked about (and its answer counts) for what it brought beyond the take back.
+    let mut move_txns = answers::move_txns(conn, user_id).await?;
+    let mut ledger = ledger;
+    for (txn, share) in answers::take_back_shares(conn, user_id).await? {
+        if let Some(r) = ledger.iter_mut().find(|r| r.txn_id == txn && r.debit && r.amount > share) {
+            r.amount -= share;
+            move_txns.remove(&txn);
+        }
+    }
     let known = Known {
-        move_txns: answers::move_txns(conn, user_id).await?,
+        move_txns,
         card_dues: cards.iter().filter_map(|c| Some((c.due_now, c.due_date?))).collect(),
         reserve_commitments: commitments.iter().filter(|c| c.account_id.as_deref().is_some_and(|a| reserves.contains(&a))).cloned().collect(),
         autoposts: answers::autoposted_debits(conn, user_id, ledger_from).await?,

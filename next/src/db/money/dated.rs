@@ -264,15 +264,23 @@ pub async fn tapped(conn: &mut SqliteConnection, user_id: &str, offset_minutes: 
     .await?;
     let mut out = Vec::new();
     for (move_id, from, to, amount, at) in taps {
-        let (seen_from, seen_to) = seen_of(conn, &move_id).await?;
-        let seen = seen_from.max(seen_to);
-        if seen <= 0 || seen >= amount {
+        let paise = unseen_rest(conn, &move_id, amount).await?;
+        if paise == 0 {
             continue;
         }
         let Some(on) = local_day_of(&at, offset_minutes) else { continue };
-        out.push(TappedIn { move_id, from_account_id: from, to_account_id: to, on, paise: amount - seen });
+        out.push(TappedIn { move_id, from_account_id: from, to_account_id: to, on, paise });
     }
     Ok(out)
+}
+
+/// What of a tap of `amount` the bank has not shown yet, while it has shown part of it (S2-R47):
+/// that rest is taken to be still where it left. Nothing seen yet, the tap stands whole (0).
+/// The earmark and a take back's money back (S3-R18) both read it here.
+pub async fn unseen_rest(conn: &mut SqliteConnection, move_id: &str, amount: i64) -> Result<i64, crate::http::error::AppError> {
+    let (seen_from, seen_to) = seen_of(conn, move_id).await?;
+    let seen = seen_from.max(seen_to);
+    Ok(if seen <= 0 || seen >= amount { 0 } else { amount - seen })
 }
 
 /// Each unlocked reserve's real figures given since the question window began, with their local

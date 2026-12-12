@@ -265,10 +265,11 @@ fn with_question(mut i: PlanInput) -> PlanInput {
 
 #[test]
 fn bought_from_kotak_answers_the_question() {
-    // The gold reserve holds more than it promises once its two old questions are answered.
+    // The gold reserve holds more than it promises once its two old questions are answered, by
+    // enough to pay the rest with the envelope still live (S3-R16).
     let mut i = with_question(full_shoes(None));
     i.questions.retain(|q| q.txn_id == "t-shoes");
-    i.accounts[1].balance += 600_000;
+    i.accounts[1].balance += 787_900;
     let a = WantAction::Bought { goal_id: "shoes".into(), price_paise: 650_000, paid_from: PaidFrom::Reserve { txn_id: "t-shoes".into() } };
     let w = writes(&i, &a);
     let want = |kind, amount, goal: Option<&str>| AnswerPart { kind, amount_paise: amount, goal_id: goal.map(str::to_string), commitment_id: None };
@@ -318,4 +319,22 @@ fn bought_from_kotak_never_takes_from_a_need() {
     whole.questions[0].amount = 600_000;
     let a = WantAction::Bought { goal_id: "shoes".into(), price_paise: 600_000, paid_from: PaidFrom::Reserve { txn_id: "t-shoes".into() } };
     assert!(run(&whole, &a).is_ok());
+}
+
+
+/// S3-R16: the rest is checked with the envelope still live. Put away in the check, its money would
+/// count as free and the rest would come out of need money (a gap): the boundary is the same
+/// whether it repeats or not, to the paisa.
+#[test]
+fn bought_from_kotak_is_checked_with_the_envelope_still_live() {
+    for repeat in [Some(4), None] {
+        let at = |extra: i64| {
+            let mut i = with_question(full_shoes(repeat));
+            i.questions.retain(|q| q.txn_id == "t-shoes");
+            i.accounts[1].balance += extra;
+            run(&i, &WantAction::Bought { goal_id: "shoes".into(), price_paise: 650_000, paid_from: PaidFrom::Reserve { txn_id: "t-shoes".into() } }).map(|_| ())
+        };
+        assert_eq!(at(787_899), Err(WantRefusal::AnswerInQuestions), "repeat {repeat:?}");
+        assert_eq!(at(787_900), Ok(()), "repeat {repeat:?}");
+    }
 }

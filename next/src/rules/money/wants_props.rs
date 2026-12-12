@@ -156,6 +156,15 @@ proptest! {
             apply(&mut i, &d.writes);
             let after = plan(&i);
             prop_assert_eq!(needs(&after), needs(&p));
+            // S3-R16 (repeating or not): nor is need money left short instead, as a gap. The rest
+            // came out of what was free without the withdrawal, so the reserve is no shorter than it
+            // was without it.
+            let free = |p: &Plan| p.accounts.iter().find(|a| a.account_id == KOTAK).map_or(0, |a| a.free.paise);
+            let mut without = start.clone();
+            without.questions.clear();
+            without.accounts[1].balance += q.amount_paise;
+            let floor = free(&plan(&without)).min(0);
+            prop_assert!(free(&after) >= floor, "free {} after, {} without it; repeats {:?}", free(&after), floor, envs[which % envs.len()].repeat_months);
             prop_assert_eq!(after.questions.iter().find(|q| q.txn_id == "t").map(|q| q.answered_paise), Some(q.amount_paise));
         }
     }

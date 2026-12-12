@@ -219,3 +219,73 @@ async fn undoing_a_take_back_move_unmoves_it() {
     assert_eq!(moved, None);
     assert_eq!(asked(&later, &s).await, [BACK]);
 }
+
+/// S3-R17: a bigger Kotak → HDFC pair than the take back is taken only up to the tap's rest; the
+/// excess left the reserve as a withdrawal to ask about, never silently linked.
+#[tokio::test]
+async fn a_bigger_pair_than_the_take_back_asks_about_the_excess() {
+    let t = app_at(None, NOW).await;
+    let s = person(&t).await;
+    let p = seed(&t, &s).await;
+    let (_, move_id) = take_back_and_move(&t, &s, &p).await;
+    bank_shows(&t, &s, 5000, "10Dec26", LATER, 430_599_880_500).await;
+    let later = app_at(Some(t.db.clone()), LATER).await;
+    assert_eq!(unseen(&get_as(&later, &s, "/api/moves/list").await.json, &move_id), Some(0), "the tap is seen, ₹2,000 of the pair");
+    assert_eq!(asked(&later, &s).await, [300_000], "the ₹3,000 beyond the take back is asked about");
+    assert_eq!((balance(&t, &p, "kotak").await, balance(&t, &p, "hdfc").await), (5_233_400 - 500_000, 3_500_000 + 500_000), "both are the bank's");
+    assert_eq!(summary(&later, &s).await["wants"]["back_paise"].as_i64(), Some(BACK));
+    // Answered for the ₹3,000, the take back keeps its ₹2,000 of it, through a later relink too.
+    let txn: String = sqlx::query_scalar("SELECT txn_id FROM transactions WHERE user_id = ? AND direction = 'debit'").bind(&s.user_id).fetch_one(&t.db).await.unwrap();
+    ok(&later, &s, "/api/money/questions/answer", json!({"txn_id": txn, "parts": [{"kind": "moved_to_spending", "amount_paise": 300_000}]})).await;
+    bank_shows(&t, &s, 100, "10Dec26", LATER, 430_599_880_520).await;
+    assert_eq!(unseen(&get_as(&later, &s, "/api/moves/list").await.json, &move_id), Some(0));
+    let q = get_as(&later, &s, "/api/money/questions").await.json;
+    let q = q.as_array().unwrap().iter().find(|q| q["txn_id"] == txn.as_str()).cloned().unwrap();
+    assert_eq!((q["amount_paise"].as_i64(), q["answered_paise"].as_i64()), (Some(300_000), Some(300_000)), "{q}");
+    assert_eq!(summary(&later, &s).await["wants"]["back_paise"].as_i64(), Some(BACK));
+}
+
+/// S3-R18: while the bank has shown only ₹1,500 of the ₹2,000, back is what it has shown, as the
+/// Kotak earmark has it; the rest seen later, or "I moved less", settles it.
+#[tokio::test]
+async fn a_take_back_seen_in_part_counts_only_what_was_seen() {
+    for end in ["rest", "less"] {
+        let t = app_at(None, NOW).await;
+        let s = person(&t).await;
+        let p = seed(&t, &s).await;
+        let (_, move_id) = take_back_and_move(&t, &s, &p).await;
+        bank_shows(&t, &s, 1500, "10Dec26", LATER, 430_599_880_600).await;
+        let later = app_at(Some(t.db.clone()), LATER).await;
+        let partly = summary(&later, &s).await;
+        assert_eq!(partly["wants"]["back_paise"].as_i64(), Some(150_000), "{end}");
+        assert_eq!(partly["safe_to_spend"]["paise"].as_i64(), Some(1_388_094), "{end}");
+        assert_eq!(partly["spending"]["personal_left_paise"].as_i64(), Some(1_388_094), "{end}");
+        let (at, back, safe) = if end == "rest" {
+            let rest = datetime!(2026-12-12 06:30:00 UTC);
+            bank_shows(&t, &s, 500, "12Dec26", rest, 430_599_880_610).await;
+            (app_at(Some(t.db.clone()), rest).await, BACK, None)
+        } else {
+            ok(&later, &s, "/api/moves/less", json!({"move_id": move_id})).await;
+            (later, 150_000, Some(1_388_094))
+        };
+        let done = summary(&at, &s).await;
+        assert_eq!(done["wants"]["back_paise"].as_i64(), Some(back), "{end}");
+        if let Some(safe) = safe {
+            assert_eq!(done["safe_to_spend"]["paise"].as_i64(), Some(safe), "{end}");
+            assert_eq!(done["spending"]["personal_left_paise"].as_i64(), Some(safe), "{end}");
+        } else {
+            // The rest arrived: the same as had the bank shown all ₹2,000 at once.
+            let c = app_at(None, NOW).await;
+            let cs = person(&c).await;
+            let cp = seed(&c, &cs).await;
+            take_back_and_move(&c, &cs, &cp).await;
+            bank_shows(&c, &cs, 2000, "10Dec26", LATER, 430_599_880_620).await;
+            let whole = summary(&app_at(Some(c.db.clone()), datetime!(2026-12-12 06:30:00 UTC)).await, &cs).await;
+            for k in [&["spending", "personal_left_paise"][..], &["safe_to_spend", "paise"], &["wants", "back_paise"]] {
+                let get = |v: &Value| k.iter().fold(v.clone(), |v, k| v[*k].clone());
+                assert_eq!(get(&done), get(&whole), "{end} {k:?}");
+            }
+        }
+        assert_eq!(unseen(&get_as(&at, &s, "/api/moves/list").await.json, &move_id), Some(0), "{end}");
+    }
+}

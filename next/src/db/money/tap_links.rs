@@ -169,6 +169,11 @@ pub async fn relink(conn: &mut SqliteConnection, ctx: &mut Ctx, user_id: &str, l
     // (otherwise nothing here changes). A spending credit alone is a take back's only for exactly a
     // tap's amount (HDFC sees many small credits); a reserve debit alone as a spending debit is.
     let back_amounts: HashSet<i64> = taps.iter().filter(|t| t.back).map(|t| t.amount).collect();
+    // S3-R17: a debit a take back holds a share of is asked about for the rest; its answer is for
+    // that rest, so it keeps the share.
+    let back_ids: HashSet<&str> = taps.iter().filter(|t| t.back).map(|t| t.id.as_str()).collect();
+    let back_held: HashSet<&str> =
+        moves.iter().filter(|m| m.tap_id.as_deref().is_some_and(|t| back_ids.contains(t))).filter_map(|m| m.from_txn.as_deref()).collect();
     let (back_credits, back_debits): (Vec<&Seen>, Vec<&Seen>) = if back_amounts.is_empty() {
         (Vec::new(), Vec::new())
     } else {
@@ -176,7 +181,7 @@ pub async fn relink(conn: &mut SqliteConnection, ctx: &mut Ctx, user_id: &str, l
             seen.iter()
                 .filter(|s| s.row.role == "spending" && s.row.direction == "credit" && !frozen.contains(&s.row.txn_id) && !s.landed && !s.row.ruled_out() && could_be_own_money(&s.row.category, s.row.text.as_deref()))
                 .collect(),
-            seen.iter().filter(|s| s.row.role == "reserve" && s.row.direction == "debit" && !frozen.contains(&s.row.txn_id) && !s.answered && !s.row.atm() && !s.row.ruled_out()).collect(),
+            seen.iter().filter(|s| s.row.role == "reserve" && s.row.direction == "debit" && !frozen.contains(&s.row.txn_id) && (!s.answered || back_held.contains(s.row.txn_id.as_str())) && !s.row.atm() && !s.row.ruled_out()).collect(),
         )
     };
     let back_paired = pair(&back_credits, &back_debits, &moves);
@@ -265,7 +270,9 @@ pub async fn relink(conn: &mut SqliteConnection, ctx: &mut Ctx, user_id: &str, l
         // The cover rows this working writes (`moved`); anything else naming the tap is left alone.
         let current: Vec<&MoveFact> = moves.iter().filter(|m| m.tap_id.as_deref() == Some(&t.id) && m.mode == "moved").collect();
         let thawed: Vec<&&MoveFact> = current.iter().filter(|m| !m.to_txn.iter().chain(m.from_txn.iter()).any(|x| frozen.contains(x))).collect();
-        let direct = !keeps_frozen && mine.len() == 1 && mine[0].1 == t.amount;
+        // S3-R17: a take back takes a row only up to its rest. A bigger row is a share (a cover
+        // row), so what it brings beyond the tap stays a withdrawal to ask about.
+        let direct = !keeps_frozen && mine.len() == 1 && mine[0].1 == t.amount && (!t.back || mine[0].0.amount == t.amount);
         // Desired cover rows: (to, from, share).
         let mut want: Vec<(Option<String>, Option<String>, i64)> = if direct { Vec::new() } else { mine.iter().map(|(r, p)| { let (c, d) = txns_of(r); (c, d, *p) }).collect() };
         let mut have: Vec<(Option<String>, Option<String>, i64)> = thawed

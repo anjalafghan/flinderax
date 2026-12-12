@@ -2,7 +2,7 @@
 //! the ledger already explains (moves, auto-postings), and the answers (parts only: the plan works
 //! out their draws, S2-R13), with the answers about money that went before the window (S2-R12).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use sqlx::SqliteConnection;
 use time::Date;
@@ -55,6 +55,20 @@ pub async fn move_txns(conn: &mut SqliteConnection, user_id: &str) -> sqlx::Resu
     let rows: Vec<String> = sqlx::query_scalar(
         "SELECT from_txn_id FROM moves WHERE user_id = ?1 AND from_txn_id IS NOT NULL
          UNION SELECT to_txn_id FROM moves WHERE user_id = ?1 AND to_txn_id IS NOT NULL",
+    )
+    .bind(user_id)
+    .fetch_all(conn)
+    .await?;
+    Ok(rows.into_iter().collect())
+}
+
+/// S3-R17: the part of each reserve debit a take back's tap takes as a share (its cover rows). A
+/// debit taken whole is linked straight to the tap and is not here.
+pub async fn take_back_shares(conn: &mut SqliteConnection, user_id: &str) -> sqlx::Result<HashMap<String, i64>> {
+    let rows: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT from_txn_id, SUM(covered_paise) FROM moves
+          WHERE user_id = ? AND kind = 'take_back' AND tap_id IS NOT NULL AND from_txn_id IS NOT NULL AND covered_paise IS NOT NULL
+          GROUP BY from_txn_id",
     )
     .bind(user_id)
     .fetch_all(conn)

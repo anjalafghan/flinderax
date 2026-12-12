@@ -34,7 +34,7 @@ async fn db() -> sqlx::SqlitePool {
 async fn loads_every_take_back_going_back_to_spending() {
     let db = db().await;
     let mut c = db.acquire().await.unwrap();
-    let got = load_take_backs(&mut c, "u", 330).await.unwrap();
+    let got = load_take_backs(&mut c, "u", 330).await.unwrap_or_else(|e| panic!("{}", e.1));
     let tb = |id: &str, goal: Option<&str>, reason, amount, on, moved_on| TakeBackIn {
         id: id.into(),
         goal_id: goal.map(str::to_string),
@@ -61,11 +61,11 @@ async fn loads_every_take_back_going_back_to_spending() {
     );
     // Undoing the move makes it open again.
     sqlx::query("DELETE FROM moves WHERE move_id = 'm-later'").execute(&mut *c).await.unwrap();
-    let got = load_take_backs(&mut c, "u", 330).await.unwrap();
+    let got = load_take_backs(&mut c, "u", 330).await.unwrap_or_else(|e| panic!("{}", e.1));
     assert_eq!(got.iter().find(|t| t.id == "moved-later").map(|t| t.moved_on), Some(None));
     // A move that is no longer "moved" brought nothing back.
     sqlx::query("UPDATE moves SET mode = 'skipped' WHERE move_id = 'm-first'").execute(&mut *c).await.unwrap();
-    let got = load_take_backs(&mut c, "u", 330).await.unwrap();
+    let got = load_take_backs(&mut c, "u", 330).await.unwrap_or_else(|e| panic!("{}", e.1));
     assert_eq!(got.iter().find(|t| t.id == "moved-first-day").map(|t| t.moved_on), Some(None));
 }
 
@@ -76,7 +76,7 @@ async fn a_take_back_moved_less_counts_what_moved() {
     let db = db().await;
     let mut c = db.acquire().await.unwrap();
     sqlx::query("UPDATE moves SET amount_paise = 60000 WHERE move_id = 'm-later'").execute(&mut *c).await.unwrap();
-    let got = load_take_backs(&mut c, "u", 330).await.unwrap();
+    let got = load_take_backs(&mut c, "u", 330).await.unwrap_or_else(|e| panic!("{}", e.1));
     assert_eq!(got.iter().find(|t| t.id == "moved-later").map(|t| (t.amount, t.moved_on.is_some())), Some((60_000, true)));
     assert_eq!(got.iter().find(|t| t.id == "open").map(|t| t.amount), Some(200_000), "an open one is whole");
 }
@@ -149,9 +149,17 @@ async fn execute_writes_what_apply_models() {
     let db = household().await;
     let mut c = db.acquire().await.unwrap();
     let x = Exec { user_id: "u", today: TODAY, now: NOW, offset_minutes: 330 };
+    // Hat is full, so it takes nothing this period (a pause is before the move), and its date has
+    // passed (bought, it starts over from today).
+    sqlx::query("INSERT INTO goals (goal_id, user_id, name, kind, target_paise, priority, created_at, bucket, target_date, repeat_months) VALUES ('hat', 'u', 'Hat', 'custom', 50000, 4, '2026-01-01T00:00:00Z', 'wants', '2026-11-01', 3)")
+        .execute(&mut *c)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO goal_contributions (goal_id, amount_paise, on_day, created_at) VALUES ('hat', 50000, '2026-08-01', '2026-08-01T00:00:00Z')").execute(&mut *c).await.unwrap();
+    let mut kinds: std::collections::BTreeSet<String> = Default::default();
     let mut n = 0;
     let actions: Vec<Box<MakeAction>> = vec![
-        Box::new(|_, _| WantAction::Reorder { goal_ids: vec!["bag".into(), "shoes".into(), "cap".into()] }),
+        Box::new(|_, _| WantAction::Reorder { goal_ids: vec!["bag".into(), "shoes".into(), "cap".into(), "hat".into()] }),
         Box::new(|_, _| WantAction::Monthly { goal_id: "cap".into(), monthly_paise: Some(10_000) }),
         // Shoes after the month's move: a pause take back.
         Box::new(|_, _| WantAction::Pause { goal_id: "shoes".into() }),
@@ -165,6 +173,12 @@ async fn execute_writes_what_apply_models() {
         Box::new(|_, p| WantAction::TakeBack { goal_id: "bag".into(), amount_paise: 20_000, to_spending: false, expect_saved_paise: saved(p, "bag") }),
         Box::new(|_, _| WantAction::Bought { goal_id: "shoes".into(), price_paise: 700_000, paid_from: PaidFrom::Spending }),
         Box::new(|_, _| WantAction::Bought { goal_id: "bag".into(), price_paise: 450_000, paid_from: PaidFrom::Reserve { txn_id: "w1".into() } }),
+        // Hat, full: paused before the move (a skip only), resumed, then bought past its date.
+        Box::new(|_, _| WantAction::Pause { goal_id: "hat".into() }),
+        Box::new(|_, _| WantAction::Resume { goal_id: "hat".into() }),
+        Box::new(|_, _| WantAction::Bought { goal_id: "hat".into(), price_paise: 50_000, paid_from: PaidFrom::Spending }),
+        // Cap has no date and does not repeat: bought, it is put away.
+        Box::new(|_, p| WantAction::Bought { goal_id: "cap".into(), price_paise: saved(p, "cap").max(1), paid_from: PaidFrom::Spending }),
     ];
     for make in actions {
         let s = settled(&mut c, "u", TODAY, NOW, 330, Mode::Write).await.unwrap_or_else(|e| panic!("{}", e.1)).unwrap();
@@ -174,6 +188,10 @@ async fn execute_writes_what_apply_models() {
             format!("tb{n}")
         })
         .unwrap_or_else(|r| panic!("{a:?}: {r:?}"));
+        kinds.extend(d.writes.iter().map(|w| format!("{w:?}").split([' ', '{']).next().unwrap().to_string()));
+        if matches!(a, WantAction::Resume { .. }) && !d.writes.iter().any(|w| matches!(w, WantWrite::RemoveTakeBack { .. })) {
+            kinds.insert("ResumeBeforeTheMove".into());
+        }
         let mut want = s.input.clone();
         apply(&mut want, &d.writes);
         execute(&mut c, &x, &d.writes).await.unwrap_or_else(|e| panic!("{a:?}: {}", e.1));
@@ -189,6 +207,10 @@ async fn execute_writes_what_apply_models() {
     assert!(s.input.goals.iter().any(|g| g.id == "bag" && g.bought));
     let once: Vec<Option<String>> = sqlx::query_scalar("SELECT note FROM goal_contributions WHERE goal_id = 'bag' AND note = 'Bought'").fetch_all(&mut *c).await.unwrap();
     assert!(once.is_empty());
+    // Every executor path was checked against the model.
+    for k in ["SetPriority", "SetMonthly", "AddSkip", "RemoveSkip", "AddContribution", "AddTakeBack", "RemoveTakeBack", "MoveTargetDate", "SetTargetDate", "Archive", "Answer", "RecordTap", "ResumeBeforeTheMove"] {
+        assert!(kinds.contains(k), "{k} never ran: {kinds:?}");
+    }
 }
 
 fn saved(p: &crate::rules::money::Plan, id: &str) -> i64 {
