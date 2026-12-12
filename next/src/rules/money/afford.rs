@@ -255,6 +255,7 @@ pub fn afford(input: &PlanInput, plan: &Plan, ask: &AffordAsk) -> AffordAnswer {
     // must cover too.
     let free = raw.saturating_sub(held);
     let named = ask.envelope_id.as_deref().and_then(|id| envelope(input, plan, id));
+    let named_name = named.map(|(g, _)| g.name.clone());
     let at = Ask { input, plan, price: ask.price_paise, free, held, raw, named, ahead: &ahead };
     let mut v = match ask.pay {
         Pay::Emi { months, rate_bps, fee_paise } => at.emi(months, rate_bps, fee_paise),
@@ -273,7 +274,11 @@ pub fn afford(input: &PlanInput, plan: &Plan, ask: &AffordAsk) -> AffordAnswer {
     if free < 0 {
         let owed = format_inr(-free);
         let said = if v.verdict == Verdict::FitsIf {
-            format!("{owed} of what these steps free goes to the EMI instalment your personal money doesn't cover.")
+            {
+            // A named envelope's money pays part of it too (S3-R31 amended, 2).
+            let who = named_name.map_or_else(|| "these steps".to_string(), |n| format!("{n} and these steps"));
+            format!("{owed} of what {who} free goes to the EMI instalment your personal money doesn't cover.")
+        }
         } else {
             format!("{owed} of this month's EMI instalment isn't covered by your personal money free.")
         };

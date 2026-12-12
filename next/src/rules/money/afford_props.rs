@@ -83,6 +83,21 @@ proptest! {
             prop_assert!(s.paise > 0);
             prop_assert!(ask.envelope_id.as_deref() != Some(s.goal_id.as_str()), "the named envelope is never a step");
         }
+        // S3-R31: what is owed beyond personal money free is said once, and a FitsIf's sentence is
+        // true: the steps (with the named envelope, when there is one) free at least that.
+        let term = |l: &str| v.how.terms.iter().find(|t| t.label == l).map_or(0, |t| t.paise);
+        let owed = -(term("Personal money free") + term("EMI instalment held back"));
+        if owed > 0 && !matches!(v.verdict, Verdict::EmiFits | Verdict::EmiTooMuch) {
+            let named = ask.envelope_id.as_deref().and_then(|id| i.goals.iter().find(|g| g.id == id && g.bucket == GoalBucket::Wants)).map(|g| g.name.clone());
+            if v.verdict == Verdict::FitsIf {
+                let steps: i64 = v.steps.iter().map(|s| s.paise).sum();
+                let who = named.as_deref().map_or("these steps".to_string(), |n| format!("{n} and these steps"));
+                prop_assert!(v.say.starts_with(&format!("{} of what {who} free goes to", format_inr(owed))), "{:?}", v);
+                prop_assert!(steps + named.as_deref().map_or(0, term) >= owed, "{:?}", v);
+            } else {
+                prop_assert!(v.say.starts_with(&format!("{} of this month's EMI instalment", format_inr(owed))), "{:?}", v);
+            }
+        }
         let w = walk(&i, &p, AHEAD_MONTHS);
         match v.verdict {
             Verdict::FitsLater => {

@@ -545,6 +545,7 @@ fn every_verdict_says_what_of_the_instalment_is_owed() {
     let v = afford(&i, &p, &ask(400_000));
     assert_eq!(v.verdict, Verdict::FitsIf);
     assert!(v.say.contains(&fits_if), "{v:?}");
+    the_owed_sentence_is_true(&v, None);
     assert!(!v.say.contains(&other), "{v:?}");
     let (i, p) = short_of_the_instalment(0);
     let mut seen = Vec::new();
@@ -575,18 +576,20 @@ fn owner_short() -> (PlanInput, Plan) {
 }
 
 /// S3-R31 amended: one FitsIf sentence, true whatever the steps are.
-fn owed_by_steps(v: &AffordAnswer) {
+fn owed_by_steps(v: &AffordAnswer, named: Option<&str>) {
     assert_eq!(v.verdict, Verdict::FitsIf, "{v:?}");
-    assert!(v.say.starts_with("₹1,171.40 of what these steps free goes to the EMI instalment your personal money doesn't cover."), "{v:?}");
+    let who = named.map_or("these steps".to_string(), |n| format!("{n} and these steps"));
+    assert!(v.say.starts_with(&format!("₹1,171.40 of what {who} free goes to the EMI instalment your personal money doesn't cover.")), "{v:?}");
     assert!(!v.say.contains("of the take back"), "{v:?}");
     assert!(v.how.sums(), "{v:?}");
+    the_owed_sentence_is_true(v, named);
 }
 
 #[test]
 fn a_pause_only_fits_if_says_what_the_steps_free() {
     let (i, p) = owner_short();
     let v = afford(&i, &p, &ask(100));
-    owed_by_steps(&v);
+    owed_by_steps(&v, None);
     assert!(v.steps.iter().all(|s| s.kind == StepKind::Pause), "pauses only: {v:?}");
     assert!(v.headline.contains("pause Want B"), "{v:?}");
 }
@@ -599,7 +602,7 @@ fn a_named_envelope_with_a_small_take_back_says_what_the_steps_free() {
     let mut p = plan(&i);
     (p.spending.personal_left_paise, p.safe_to_spend.paise) = (264_360, 264_360);
     let v = afford(&i, &p, &AffordAsk { envelope_id: Some("Want B".into()), ..ask(10_000) });
-    owed_by_steps(&v);
+    owed_by_steps(&v, Some("Want B"));
     // The envelope gives its ₹100 (less than the ₹1,171.40 owed); the steps free the rest.
     let from_b = v.how.terms.iter().find(|t| t.label == "Want B").map(|t| t.paise);
     assert_eq!(from_b, Some(10_000), "{v:?}");
@@ -610,6 +613,36 @@ fn a_named_envelope_with_a_small_take_back_says_what_the_steps_free() {
 fn a_take_back_only_fits_if_says_what_the_steps_free() {
     let (i, p) = short_of_the_instalment(600_000);
     let v = afford(&i, &p, &ask(400_000));
-    owed_by_steps(&v);
+    owed_by_steps(&v, None);
     assert!(v.steps.iter().all(|s| s.kind == StepKind::TakeBack), "{v:?}");
+}
+
+#[test]
+fn a_named_envelope_that_pays_part_of_what_is_owed_is_named_too() {
+    // S3-R31 amended again: Want B (named) holds more than the price, so its money pays part of the
+    // ₹1,171.40 owed; a small take back from Want A frees the rest, less than is owed by itself.
+    let (mut i, _) = short_of_the_instalment(450_000);
+    let a = i.goals.iter_mut().find(|g| g.id == "Want A").unwrap();
+    (a.saved, a.saved_before) = (300_000, 300_000);
+    let mut p = plan(&i);
+    (p.spending.personal_left_paise, p.safe_to_spend.paise) = (264_360, 264_360);
+    let v = afford(&i, &p, &AffordAsk { envelope_id: Some("Want B".into()), ..ask(400_000) });
+    assert_eq!(v.verdict, Verdict::FitsIf, "{v:?}");
+    let freed: i64 = v.steps.iter().map(|s| s.paise).sum();
+    assert!(freed > 0 && freed < HELD - 264_360, "the steps alone free less than is owed: {v:?}");
+    assert!(v.say.starts_with("₹1,171.40 of what Want B and these steps free goes to the EMI instalment your personal money doesn't cover."), "{v:?}");
+    the_owed_sentence_is_true(&v, Some("Want B"));
+}
+
+/// S3-R31: a FitsIf's owed sentence is true: the steps (and the named envelope, when there is one)
+/// free at least what is owed.
+fn the_owed_sentence_is_true(v: &AffordAnswer, named: Option<&str>) {
+    let term = |l: &str| v.how.terms.iter().find(|t| t.label == l).map_or(0, |t| t.paise);
+    let owed = -(term("Personal money free") + term("EMI instalment held back"));
+    assert!(owed > 0, "{v:?}");
+    let steps: i64 = v.steps.iter().map(|s| s.paise).sum();
+    let from_named = named.map_or(0, term);
+    assert!(steps + from_named >= owed, "{v:?}");
+    let who = named.map_or("these steps".to_string(), |n| format!("{n} and these steps"));
+    assert!(v.say.starts_with(&format!("{} of what {who} free goes to", format_inr(owed))), "{v:?}");
 }
