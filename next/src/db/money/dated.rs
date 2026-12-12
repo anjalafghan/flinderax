@@ -187,8 +187,8 @@ fn split(amount: i64, parts: &[(Date, i64)]) -> Vec<(Date, i64)> {
 /// Every goal contribution with its day, and whether it is a take back's. A pay period's goal money is dated by the moves that
 /// brought it to the reserve, split in proportion to what each moved (its own day when none did).
 pub async fn contributions(conn: &mut SqliteConnection, user_id: &str, offset_minutes: i64) -> sqlx::Result<Vec<DatedContribution>> {
-    let rows: Vec<(String, i64, String, Option<String>, bool)> = sqlx::query_as(
-        "SELECT c.goal_id, c.amount_paise, c.on_day, c.period_key, EXISTS (SELECT 1 FROM take_backs t WHERE t.contribution_id = c.id)
+    let rows: Vec<(String, i64, String, Option<String>, bool, String)> = sqlx::query_as(
+        "SELECT c.goal_id, c.amount_paise, c.on_day, c.period_key, EXISTS (SELECT 1 FROM take_backs t WHERE t.contribution_id = c.id), c.created_at
            FROM goal_contributions c JOIN goals g ON g.goal_id = c.goal_id
           WHERE g.user_id = ? ORDER BY c.id",
     )
@@ -212,11 +212,14 @@ pub async fn contributions(conn: &mut SqliteConnection, user_id: &str, offset_mi
         }
     }
     let mut out = Vec::new();
-    for (goal_id, amount, on_day, key, taken_back) in rows {
+    for (goal_id, amount, on_day, key, taken_back, created_at) in rows {
         let Some(on) = parse_ymd_prefix(&on_day) else { continue };
         let parts = key.as_deref().and_then(|k| by_key.get(k)).map(|p| split(amount, p)).unwrap_or_default();
         if parts.is_empty() {
-            out.push(DatedContribution { goal_id, on, at: None, amount, taken_back });
+            // N1: recorded on its own day, it counts by when it was recorded; dated to another day
+            // (backdated), by that day.
+            let at = Some(created_at).filter(|c| local_day_of(c, offset_minutes) == Some(on));
+            out.push(DatedContribution { goal_id, on, at, amount, taken_back });
         } else {
             // Each part with the instant of the move that brought it (C1's rule for the period's
             // move: a move later that day is not in the balance just before a withdrawal).
@@ -239,7 +242,7 @@ pub async fn set_asides(conn: &mut SqliteConnection, user_id: &str, offset_minut
         sqlx::query_as("SELECT commitment_id, due_on, amount_paise, created_at FROM bill_set_asides WHERE user_id = ?").bind(user_id).fetch_all(conn).await?;
     Ok(rows
         .into_iter()
-        .filter_map(|(commitment_id, due, amount, at)| Some(DatedSetAside { commitment_id, due: parse_ymd_prefix(&due)?, made_on: local_day_of(&at, offset_minutes)?, amount }))
+        .filter_map(|(commitment_id, due, amount, at)| Some(DatedSetAside { commitment_id, due: parse_ymd_prefix(&due)?, made_on: local_day_of(&at, offset_minutes)?, at: Some(at), amount }))
         .collect())
 }
 
@@ -256,7 +259,7 @@ pub async fn card_moves(conn: &mut SqliteConnection, user_id: &str, offset_minut
         .into_iter()
         .filter_map(|(key, amount, at)| {
             let (card_id, due) = key.rsplit_once(':')?;
-            Some(DatedCardMove { card_id: card_id.into(), due: parse_ymd_prefix(due), on: local_day_of(&at, offset_minutes)?, amount })
+            Some(DatedCardMove { card_id: card_id.into(), due: parse_ymd_prefix(due), on: local_day_of(&at, offset_minutes)?, at: Some(at.clone()), amount })
         })
         .collect())
 }
@@ -331,6 +334,12 @@ pub async fn moved_at(conn: &mut SqliteConnection, user_id: &str) -> sqlx::Resul
     Ok(rows.into_iter().map(|(take_back_id, at)| MovedAt { take_back_id, at }).collect())
 }
 
+/// When each take back was made (N1).
+pub async fn made_at(conn: &mut SqliteConnection, user_id: &str) -> sqlx::Result<Vec<MovedAt>> {
+    let rows: Vec<(String, String)> = sqlx::query_as("SELECT take_back_id, created_at FROM take_backs WHERE user_id = ?").bind(user_id).fetch_all(conn).await?;
+    Ok(rows.into_iter().map(|(take_back_id, at)| MovedAt { take_back_id, at }).collect())
+}
+
 /// Everything above but the taps, for `load_input` (`window_start`: the question window's first day).
 pub async fn load(conn: &mut SqliteConnection, user_id: &str, answered: &[(String, String)], window_start: Date, offset_minutes: i64) -> sqlx::Result<DatedIn> {
     Ok(DatedIn {
@@ -343,5 +352,6 @@ pub async fn load(conn: &mut SqliteConnection, user_id: &str, answered: &[(Strin
         card_moves: card_moves(conn, user_id, offset_minutes).await?,
         archived: archived(conn, user_id, offset_minutes).await?,
         moved_at: moved_at(conn, user_id).await?,
+        made_at: made_at(conn, user_id).await?,
     })
 }

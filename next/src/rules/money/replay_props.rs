@@ -24,7 +24,7 @@ fn dated_gold() -> PlanInput {
             BalanceBefore { txn_id: "t-gold".into(), paise: 1_942_400 + 150_000 + 3_291_000 },
         ],
         contributions: i.goals.iter().map(|g| DatedContribution { goal_id: g.id.clone(), on, at: None, amount: g.saved, taken_back: false }).collect(),
-        set_asides: vec![DatedSetAside { commitment_id: "insurance".into(), due: date!(2027 - 01 - 12), made_on: date!(2026 - 11 - 01), amount: 95_800 }],
+        set_asides: vec![DatedSetAside { commitment_id: "insurance".into(), due: date!(2027 - 01 - 12), made_on: date!(2026 - 11 - 01), at: None, amount: 95_800 }],
         card_moves: vec![],
         ..DatedIn::default()
     };
@@ -94,7 +94,7 @@ fn apply(i: &mut PlanInput, change: &Later) {
         }
         Later::SetAside(a) => {
             i.bill_set_asides[0].amount += a;
-            i.dated.set_asides.push(DatedSetAside { commitment_id: "insurance".into(), due: date!(2027 - 01 - 12), made_on: today, amount: a });
+            i.dated.set_asides.push(DatedSetAside { commitment_id: "insurance".into(), due: date!(2027 - 01 - 12), made_on: today, at: None, amount: a });
         }
         Later::CardMoney(a) => {
             let mut c = card("visa", "Visa", 0);
@@ -103,7 +103,7 @@ fn apply(i: &mut PlanInput, change: &Later) {
             c.next_due_date = Some(date!(2027 - 01 - 20));
             c.due_covered = a;
             i.cards.push(c);
-            i.dated.card_moves.push(DatedCardMove { card_id: "visa".into(), due: Some(date!(2026 - 12 - 20)), on: today, amount: a });
+            i.dated.card_moves.push(DatedCardMove { card_id: "visa".into(), due: Some(date!(2026 - 12 - 20)), on: today, at: None, amount: a });
         }
         Later::TakeBack(a, back, moved) => {
             let shoes = i.goals.iter().position(|g| g.id == "shoes").expect("shoes");

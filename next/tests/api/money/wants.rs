@@ -888,3 +888,58 @@ async fn the_months_move_later_the_same_day_keeps_an_earlier_draw() {
         assert_eq!(kotak(&after)["gap"]["paise"].as_i64().unwrap_or(0), 0, "{at}: {}", kotak(&after));
     }
 }
+
+/// N1: the seed, plus a card paid from Kotak (billed on the 2nd, ₹6,000 due on 20 Dec) and a
+/// yearly bill paid from Kotak (Insurance, due in March). Returns the prefix.
+async fn seed_with_bills(t: &TestApp, s: &Session) -> String {
+    let p = seed(t, s).await;
+    exec(t, s, &p, "INSERT INTO cards (card_id, user_id, card_name, card_bank, card_primary_color, card_secondary_color, statement_day, due_day, pay_from_account_id)
+        VALUES ('{p}visa', '{u}', 'Visa', 'HDFC', 0, 0, 2, 20, '{p}kotak')").await;
+    exec(t, s, &p, "INSERT INTO card_snapshots (snapshot_id, card_id, total_due_paise, outstanding_paise, unbilled_spent_paise, unbilled_credit_paise, created_at)
+        VALUES ('{p}snap', '{p}visa', 600000, 600000, 0, 0, '2026-12-03T06:00:00Z')").await;
+    exec(t, s, &p, "INSERT INTO commitments (commitment_id, user_id, label, amount_paise, day_of_month, account_id, category, bucket, frequency, due_month, start_month, created_at) VALUES
+        ('{p}ins', '{u}', 'Insurance', 1500000, 12, '{p}kotak', 'insurance', 'needs', 'yearly', 3, '2026-04', '2026-01-01T00:00:00Z')").await;
+    p
+}
+
+/// N1 (the re-review's four scenarios): a ₹30,000 Kotak debit at 10:00 answered "invested" draws
+/// on Emergency; at 12:00 the same day one more write follows. None of them is in the balance
+/// just before the withdrawal, so none changes its draw: a card-bill tap, a contribution to
+/// Emergency, a contribution to a want (a want never takes from a need) and a bill set-aside.
+#[tokio::test]
+async fn same_day_writes_after_an_answered_withdrawal_keep_its_draw() {
+    let mut wrong = Vec::new();
+    for what in ["card_tap", "need_contribution", "want_contribution", "set_aside"] {
+        let t = app_at(None, NOW).await;
+        let s = person(&t).await;
+        let p = seed_with_bills(&t, &s).await;
+        let drawn = invested_at_ten(&t, &s, &p).await;
+        assert_eq!(drawn, 1_166_600, "the re-review's shape: ₹11,666 from Emergency");
+        let then = app_at(Some(t.db.clone()), LATER).await;
+        let before = summary(&then, &s).await;
+        match what {
+            "card_tap" => {
+                let due = before["cards"].as_array().and_then(|c| c.first()).and_then(|c| c["due_date"].as_str()).unwrap_or("2026-12-20").to_string();
+                ok(&then, &s, "/api/moves/record", json!({"kind": "card_bill", "key": format!("{p}visa:{due}"), "amount_paise": 600_000, "mode": "moved", "from_account_id": format!("{p}hdfc"), "to_account_id": format!("{p}kotak")})).await;
+            }
+            "need_contribution" => {
+                ok(&then, &s, "/api/goals/contribute", json!({"goal_id": format!("{p}em"), "amount_paise": 500_000})).await;
+            }
+            "want_contribution" => {
+                ok(&then, &s, "/api/goals/contribute", json!({"goal_id": format!("{p}a"), "amount_paise": 500_000})).await;
+            }
+            _ => {
+                exec(&t, &s, &p, "INSERT INTO bill_set_asides (set_aside_id, user_id, commitment_id, due_on, amount_paise, created_at) VALUES ('{p}sa', '{u}', '{p}ins', '2027-03-12', 200000, '2026-12-10T06:30:00Z')").await;
+            }
+        }
+        let after = summary(&then, &s).await;
+        let now_drawn = goal(&after, &format!("{p}em"))["drawn_paise"].as_i64();
+        if now_drawn != Some(drawn) {
+            wrong.push(format!("{what}: Emergency drawn {drawn} became {now_drawn:?}"));
+        }
+        if what == "want_contribution" && goal(&after, &format!("{p}em"))["saved_paise"] != goal(&before, &format!("{p}em"))["saved_paise"] {
+            wrong.push("a want took from a need".to_string());
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}

@@ -77,8 +77,9 @@ pub struct MovedAt {
 pub struct DatedContribution {
     pub goal_id: String,
     pub on: Date,
-    /// The instant of the move that brought it (a period's move), `…Z`: within its day it counts
-    /// only by that instant, as the balance does. `None`: by its day.
+    /// The instant of the move that brought it (a period's move), else when it was recorded if that
+    /// was on its own day (N1), `…Z`: within its day it counts only by that instant, as the balance
+    /// does. `None` (a row dated to another day than it was recorded): by its day.
     pub at: Option<String>,
     pub amount: i64,
     /// A take back's negative contribution (F-C1: this period's are `GoalIn::taken_back`).
@@ -91,6 +92,8 @@ pub struct DatedSetAside {
     pub commitment_id: String,
     pub due: Date,
     pub made_on: Date,
+    /// When it was made (`…Z`): of `made_on`, it counts by this instant (N1).
+    pub at: Option<String>,
     pub amount: i64,
 }
 
@@ -100,6 +103,8 @@ pub struct DatedCardMove {
     pub card_id: String,
     pub due: Option<Date>,
     pub on: Date,
+    /// When it was moved (`…Z`): of `on`, it counts by this instant (N1).
+    pub at: Option<String>,
     pub amount: i64,
 }
 
@@ -116,6 +121,8 @@ pub struct DatedIn {
     pub card_moves: Vec<DatedCardMove>,
     pub archived: Vec<ArchivedAt>,
     pub moved_at: Vec<MovedAt>,
+    /// When each take back was made (`take_backs.created_at`): of its day, by that instant (N1).
+    pub made_at: Vec<MovedAt>,
 }
 
 /// Where a replay stands within its day `on`: things of earlier days are in; of its own day, those
@@ -199,7 +206,8 @@ impl PlanInput {
         if self.dated.contributions.is_empty() {
             at.take_backs.clear();
         }
-        at.take_backs.retain(|t| t.on <= on);
+        // N1: made by the cut (by instant on its own day, as its contribution is).
+        at.take_backs.retain(|t| cut.has(on, t.on, self.dated.made_at.iter().find(|m| m.take_back_id == t.id).map(|m| m.at.as_str())));
         // C1: moved only if its move was made by the cut (by instant on the cut's own day).
         for t in &mut at.take_backs {
             let moved_at = self.dated.moved_at.iter().find(|m| m.take_back_id == t.id).map(|m| m.at.as_str());
@@ -225,13 +233,13 @@ impl PlanInput {
             g.saved = then;
             g.saved_before = g.saved_before.min(then);
             // This period's take backs made by then (F-C1, S3-R14), from the dated rows as `saved` is.
-            g.taken_back = sum(&mut self.dated.contributions.iter().filter(|c| c.goal_id == g.id && c.taken_back && c.on >= period_start && c.on <= on).map(|c| c.amount)).saturating_neg().max(0);
+            g.taken_back = sum(&mut self.dated.contributions.iter().filter(|c| c.goal_id == g.id && c.taken_back && c.on >= period_start && cut.has(on, c.on, c.at.as_deref())).map(|c| c.amount)).saturating_neg().max(0);
             // The draws here are those of the answers replayed before this one (S2-R50: earlier
             // days, and earlier instants of its own day); nothing later is in yet.
             g.draws.retain(|d| d.on <= on);
         }
         let mut set_asides: Vec<BillSetAside> = Vec::new();
-        for s in self.dated.set_asides.iter().filter(|s| s.made_on <= on) {
+        for s in self.dated.set_asides.iter().filter(|s| cut.has(on, s.made_on, s.at.as_deref())) {
             match set_asides.iter_mut().find(|x| x.commitment_id == s.commitment_id && x.due == s.due) {
                 Some(x) => x.amount = x.amount.saturating_add(s.amount),
                 None => set_asides.push(BillSetAside { commitment_id: s.commitment_id.clone(), due: s.due, amount: s.amount }),
@@ -239,7 +247,7 @@ impl PlanInput {
         }
         at.bill_set_asides = set_asides;
         for c in &mut at.cards {
-            let moved = |due: Option<Date>| sum(&mut self.dated.card_moves.iter().filter(|m| m.card_id == c.card_id && m.due == due && m.on <= on).map(|m| m.amount));
+            let moved = |due: Option<Date>| sum(&mut self.dated.card_moves.iter().filter(|m| m.card_id == c.card_id && m.due == due && cut.has(on, m.on, m.at.as_deref())).map(|m| m.amount));
             c.due_covered = moved(c.due_date);
             c.next_covered = moved(c.next_due_date);
         }
