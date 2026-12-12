@@ -943,3 +943,31 @@ async fn same_day_writes_after_an_answered_withdrawal_keep_its_draw() {
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
+
+/// S2-R45, the re-review's draw instability: the month's move at 08:00, then at 10:00 a Kotak
+/// withdrawal ₹1,666 bigger than the free money, answered "invested". The goal sync used to
+/// re-share the move toward the drawn Emergency on each request, so the same draw read ₹14,994,
+/// then ₹21,658, then ₹21,666. Read again and again, on later days too, it stays ₹1,666.
+#[tokio::test]
+async fn a_past_withdrawals_draw_is_the_same_on_every_read() {
+    let early = datetime!(2026-12-10 02:30:00 UTC);
+    let t = app_at(None, early).await;
+    let s = person(&t).await;
+    let p = seed(&t, &s).await;
+    exec(&t, &s, &p, "UPDATE accounts SET balance_as_of = '2026-12-09T00:00:00Z' WHERE account_id LIKE '{p}%'").await;
+    move_month(&t, &s, &p).await;
+    let free = kotak(&summary(&t, &s).await)["free"]["paise"].as_i64().unwrap();
+    let w = free / 100 + 1666;
+    let at10 = app_at(Some(t.db.clone()), NOW).await;
+    ok(&at10, &s, "/api/ingest/parse", json!({"text": format!("Rs.{w} debited from A/c X2222 on 10Dec26 trf to ZERODHA Refno 430599997700.")})).await;
+    let txn = debit_id(&t, &s).await;
+    ok(&at10, &s, "/api/money/questions/answer", json!({"txn_id": txn, "parts": [{"kind": "invested", "amount_paise": w * 100}]})).await;
+    let mut seen = Vec::new();
+    for day in [NOW, datetime!(2026-12-11 04:30:00 UTC), datetime!(2026-12-12 04:30:00 UTC)] {
+        let at = app_at(Some(t.db.clone()), day).await;
+        for _ in 0..3 {
+            seen.push(goal(&summary(&at, &s).await, &format!("{p}em"))["drawn_paise"].as_i64().unwrap());
+        }
+    }
+    assert_eq!(seen, vec![166_600; 9], "the draw is fixed at the withdrawal");
+}

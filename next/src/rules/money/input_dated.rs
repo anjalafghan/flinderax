@@ -171,6 +171,18 @@ pub struct TappedIn {
 pub const TAPPED_LABEL: &str = "Tapped, not seen yet";
 
 impl PlanInput {
+    /// The input as the pay period's move was shared among the goals at `moved_at` (the period's
+    /// latest move): answers to withdrawals after that instant are left out. A withdrawal after the
+    /// move never re-shares money moved before it, so its own draws, worked out from that money,
+    /// stay what they were (S2-R45); the next move shares with it counted. An answered withdrawal
+    /// without a known instant stays in.
+    pub fn as_moved(&self, moved_at: &str) -> PlanInput {
+        let after = |txn: &str| self.dated.instants.iter().any(|w| w.txn_id == txn && w.at.as_str() > moved_at);
+        let mut at = self.clone();
+        at.answers.retain(|a| !after(&a.txn_id));
+        at
+    }
+
     /// The input as reserve `account_id` stood just before its withdrawal `txn_id` on `on`
     /// (S2-R45): `on` is today, the account holds its balance then, goals hold what was put in by
     /// then (the draws already worked out are all of earlier withdrawals), and set-asides and card

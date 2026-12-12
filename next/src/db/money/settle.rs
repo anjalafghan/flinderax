@@ -222,10 +222,17 @@ async fn auto_post(conn: &mut SqliteConnection, user_id: &str, today: Date, now:
 /// fills the bills' shares first, then the goals in plan order, each up to this month's share;
 /// savings get the rest. A goal kept in the spending account is set aside there on payday, so it
 /// takes its share without a move. Earlier periods are never touched.
+/// The shares are those of the plan as the money last moved ([`PlanInput::as_moved`]): a
+/// withdrawal answered after the move never re-shares it, or its draws, worked out from that money,
+/// would change from one request to the next (S2-R45).
 /// `None` in [`Mode::Look`] when it would change anything.
 async fn sync_goals(conn: &mut SqliteConnection, user_id: &str, input: &PlanInput, p: &Plan, now: OffsetDateTime, mode: Mode) -> Result<Option<bool>, AppError> {
-    let b = &p.budget;
     let key = p.period.start.to_string();
+    let as_moved = match super::dated::last_allocation_at(conn, user_id, &key).await? {
+        Some(at) if input.answers.iter().any(|a| input.dated.instants.iter().any(|w| w.txn_id == a.txn_id && w.at > at)) => Some(plan(&input.as_moved(&at))),
+        _ => None,
+    };
+    let b = &as_moved.as_ref().unwrap_or(p).budget;
     let to_archived = goals::moved_to_archived(conn, user_id, &key).await?;
     let mut left = input
         .allocation
