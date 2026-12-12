@@ -10,7 +10,7 @@ use crate::rules::money::ahead::{now, walk, walk_budgets, AHEAD_MONTHS};
 use crate::rules::money::calendar::month_index;
 use crate::rules::money::input::{EmiIn, GoalBucket, GoalIn, PlanInput};
 use crate::rules::money::test_fixtures::{need, owner_shape};
-use crate::rules::money::how::Term;
+use crate::rules::money::how::{format_inr, Term};
 use crate::rules::money::{plan, Plan};
 
 fn owner() -> PlanInput {
@@ -506,4 +506,62 @@ fn an_emi_shortfall_is_covered_by_the_steps_never_floored() {
     assert!(v.how.sums(), "{v:?}");
     assert_ne!(v.verdict, Verdict::FitsIf, "{v:?}");
     assert_ne!(v.verdict, Verdict::FitsNow, "{v:?}");
+}
+
+/// The production shape: ₹2,643.60 free against the ₹3,815 instalment held back (₹1,171.40 owed).
+fn short_of_the_instalment(saved_b: i64) -> (PlanInput, Plan) {
+    let mut i = owner();
+    for g in i.goals.iter_mut() {
+        (g.skipped, g.saved, g.saved_before) = (true, 0, 0);
+    }
+    let b = i.goals.iter_mut().find(|g| g.id == "Want B").unwrap();
+    (b.skipped, b.saved, b.saved_before) = (true, saved_b, saved_b);
+    let mut p = plan(&i);
+    (p.spending.personal_left_paise, p.safe_to_spend.paise) = (264_360, 264_360);
+    (i, p)
+}
+
+#[test]
+fn a_zero_fee_emi_is_never_refused_for_its_fee() {
+    // N1 / S3-R31: with personal money free below ₹0, a ₹0 fee is not "more than your personal
+    // money free"; a real fee still is.
+    let (i, p) = short_of_the_instalment(0);
+    let v = afford(&i, &p, &AffordAsk { pay: Pay::Emi { months: 12, rate_bps: 0, fee_paise: 0 }, ..ask(120_000) });
+    assert!(!v.headline.contains("fee"), "{v:?}");
+    assert_eq!(v.verdict, Verdict::EmiFits, "{v:?}");
+    let v = afford(&i, &p, &AffordAsk { pay: Pay::Emi { months: 12, rate_bps: 0, fee_paise: 19_900 }, ..ask(120_000) });
+    assert_eq!(v.verdict, Verdict::EmiTooMuch, "{v:?}");
+    assert!(v.headline.contains("its fee of"), "{v:?}");
+}
+
+#[test]
+fn every_verdict_says_what_of_the_instalment_is_owed() {
+    // N2 / S3-R31: below ₹0 free, each answer says the shortfall in one sentence.
+    let owed = format_inr(HELD - 264_360);
+    assert_eq!(owed, "₹1,171.40");
+    let fits_if = format!("{owed} of the take back covers the EMI instalment your personal money doesn't.");
+    let other = format!("{owed} of this month's EMI instalment isn't covered by your personal money free.");
+    let (i, p) = short_of_the_instalment(600_000);
+    let v = afford(&i, &p, &ask(400_000));
+    assert_eq!(v.verdict, Verdict::FitsIf);
+    assert!(v.say.contains(&fits_if), "{v:?}");
+    assert!(!v.say.contains(&other), "{v:?}");
+    let (i, p) = short_of_the_instalment(0);
+    let mut seen = Vec::new();
+    for a in [
+        ask(400_000),
+        AffordAsk { price_paise: 100_000_000, ..ask(0) },
+        AffordAsk { pay: Pay::Emi { months: 12, rate_bps: 0, fee_paise: 0 }, ..ask(120_000) },
+        AffordAsk { pay: Pay::Emi { months: 3, rate_bps: 0, fee_paise: 0 }, ..ask(10_000_000) },
+    ] {
+        let v = afford(&i, &p, &a);
+        assert!(v.say.contains(&other), "{v:?}");
+        assert_eq!(v.say.matches(&owed).count(), 1, "one sentence: {v:?}");
+        seen.push(v.verdict);
+    }
+    assert_eq!(seen, [Verdict::FitsLater, Verdict::NotWithin12, Verdict::EmiFits, Verdict::EmiTooMuch]);
+    // Free at or above ₹0: no such sentence.
+    let i = owner();
+    let v = afford(&i, &owner_plan(&i), &ask(100_000));
+    assert!(!v.say.contains("EMI instalment"), "{v:?}");
 }

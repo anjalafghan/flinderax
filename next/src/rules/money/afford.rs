@@ -256,7 +256,7 @@ pub fn afford(input: &PlanInput, plan: &Plan, ask: &AffordAsk) -> AffordAnswer {
     let free = raw.saturating_sub(held);
     let named = ask.envelope_id.as_deref().and_then(|id| envelope(input, plan, id));
     let at = Ask { input, plan, price: ask.price_paise, free, held, raw, named, ahead: &ahead };
-    match ask.pay {
+    let mut v = match ask.pay {
         Pay::Emi { months, rate_bps, fee_paise } => at.emi(months, rate_bps, fee_paise),
         Pay::Now => match ask.when {
             // A month still to come is planned for; this month (or one gone) is now.
@@ -267,7 +267,18 @@ pub fn afford(input: &PlanInput, plan: &Plan, ask: &AffordAsk) -> AffordAnswer {
             },
             _ => at.now().unwrap_or_else(|| at.later(None)),
         },
+    };
+    // S3-R31: below ₹0 free, the instalment is owed beyond what is free; every answer says so once.
+    if free < 0 {
+        let owed = format_inr(-free);
+        let said = if v.verdict == Verdict::FitsIf {
+            format!("{owed} of the take back covers the EMI instalment your personal money doesn't.")
+        } else {
+            format!("{owed} of this month's EMI instalment isn't covered by your personal money free.")
+        };
+        v.say = if v.say.is_empty() { said } else { format!("{said} {}", v.say) };
     }
+    v
 }
 
 /// A live envelope and the plan's figures for it.
@@ -562,7 +573,8 @@ impl Ask<'_> {
         let fails = self.ahead.iter().take(months.min(AHEAD_MONTHS as i64) as usize).find(|m| monthly > m.room_paise);
         let (verdict, headline) = match fails {
             Some(m) => (Verdict::EmiTooMuch, format!("Not on this EMI: {} a month is more than you could put aside in {}", format_inr(monthly), self.month(m.month))),
-            None if fees > self.free => (Verdict::EmiTooMuch, format!("Not on this EMI: its fee of {} is more than your personal money free now", format_inr(fees))),
+            // S3-R31: only a fee can be more than is free; ₹0 never is, even below ₹0 free.
+            None if fees > 0 && fees > self.free => (Verdict::EmiTooMuch, format!("Not on this EMI: its fee of {} is more than your personal money free now", format_inr(fees))),
             None => (Verdict::EmiFits, format!("Fits on EMI: {} a month for {months} months", format_inr(monthly))),
         };
         let how = How::new(Term::new(format!("EMIs ({months} × {})", format_inr(monthly)), monthly.saturating_mul(months))).plus("Fee and GST", fees).minus("Price", self.price).equals("Extra cost");
