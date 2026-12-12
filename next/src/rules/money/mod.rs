@@ -6,6 +6,8 @@
 //! the month in order, what is coming, what to do, and spare money in the reserve.
 
 pub mod actions;
+pub mod afford;
+pub mod ahead;
 pub mod autopost;
 pub mod bills;
 pub mod budget;

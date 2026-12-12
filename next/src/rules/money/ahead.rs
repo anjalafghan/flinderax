@@ -1,0 +1,150 @@
+//! The month walk: up to 12 pay periods after the current one, on the engine's own `budget()`
+//! (S2-R49: month k's goal shares follow months 0..k-1).
+//!
+//! Each step starts the next pay period from the last:
+//! * goals hold what they held (the plan's figure, net of draws) plus the share the last period
+//!   still had to put in, capped at their targets; nothing is skipped, bought, drawn or taken back;
+//! * bank rows, questions, answers, taps and take backs are emptied, and nothing is moved yet;
+//! * its `budget()` is that of the period's money month (the month `money_label` names, F-I4), and
+//!   card EMIs still running that month come off its personal money.
+//!
+//! Half of what is left is the room a month has to save up for something. Month 0 is the current
+//! period as the live plan has it ([`now`]): the walk never re-derives it.
+//! Pure: the input and its plan in, the months out.
+
+use time::{Date, Duration};
+
+use super::budget::{budget, Budget};
+use super::calendar::{first_of_month, money_label, money_month};
+use super::cards::emi_effective;
+use super::goals::GoalPlan;
+use super::input::{GoalBucket, PlanInput};
+use super::period::Period;
+use super::Plan;
+
+/// How many pay periods afford looks ahead.
+pub const AHEAD_MONTHS: usize = 12;
+/// The share of a month's personal money (after EMIs) that may go to saving up for something.
+pub const SAVE_UP_SHARE_BPS: i64 = 5_000;
+
+/// One pay period: its personal money, the card EMIs it pays, the room left to save up, and what
+/// each envelope takes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MonthAhead {
+    /// The payday that starts it.
+    pub start: Date,
+    /// Its money month (a month index): the month `label` names.
+    pub month: i32,
+    /// "January money".
+    pub label: String,
+    pub personal_paise: i64,
+    pub emis_paise: i64,
+    /// `max(0, personal − EMIs) × SAVE_UP_SHARE_BPS / 10_000`.
+    pub room_paise: i64,
+    /// Every envelope: (id, name, priority, what it takes this month), in the budget's order.
+    pub envelopes: Vec<(String, String, i64, i64)>,
+}
+
+/// The current pay period, from the live plan's own figures. Its card EMIs are 0: the bank posts
+/// the month's instalment to the card, so this period's card spending (and personal money left)
+/// already holds it (F-I5). Only the months walked ahead take EMIs off.
+pub fn now(input: &PlanInput, plan: &Plan) -> MonthAhead {
+    let from = input.settings.household.pays_next_month_from_day;
+    month_ahead(input, &plan.budget, plan.period.start, money_month(plan.period.start, from), 0)
+}
+
+/// The `n` pay periods after the current one.
+pub fn walk(input: &PlanInput, plan: &Plan, n: usize) -> Vec<MonthAhead> {
+    steps(input, plan, n).iter().map(|s| month_ahead(&s.input, &s.budget, s.start, s.month, emis_in(&s.input, s.month))).collect()
+}
+
+/// The budgets of the `n` pay periods after the current one (tests).
+#[cfg(test)]
+pub(crate) fn walk_budgets(input: &PlanInput, plan: &Plan, n: usize) -> Vec<Budget> {
+    steps(input, plan, n).into_iter().map(|s| s.budget).collect()
+}
+
+/// One walked pay period: the input it is planned from, and its budget.
+struct Step {
+    input: PlanInput,
+    start: Date,
+    month: i32,
+    budget: Budget,
+}
+
+fn steps(input: &PlanInput, plan: &Plan, n: usize) -> Vec<Step> {
+    let from = input.settings.household.pays_next_month_from_day;
+    let mut out: Vec<Step> = Vec::with_capacity(n);
+    for _ in 0..n {
+        let (prev, goals) = out.last().map_or((input, &plan.budget.goals), |s| (&s.input, &s.budget.goals));
+        let (next, start) = next_input(prev, goals, from);
+        let month = money_month(start, from);
+        let budget = budget(&next, month);
+        out.push(Step { input: next, start, month, budget });
+    }
+    out
+}
+
+/// The input of the pay period after `prev`'s, whose goals came to `goals`. Its day is inside the
+/// new period and in its money month (the payday itself when the money month starts later, so a
+/// goal's months to its date count the periods left), and the payday that starts it is returned
+/// beside it.
+fn next_input(prev: &PlanInput, goals: &[GoalPlan], from: u8) -> (PlanInput, Date) {
+    let p = Period::of(prev.today, &prev.incomes);
+    let start = if p.payday1 > prev.today { p.payday1 } else { prev.today + Duration::days(30) };
+    let after = Period::of(start, &prev.incomes).payday1;
+    let money_starts = first_of_month(money_month(start, from));
+    let today = if money_starts > start && money_starts < after { money_starts } else { start };
+    let mut next = prev.clone();
+    next.today = today;
+    next.allocation = Default::default();
+    next.bank_rows.clear();
+    next.questions.clear();
+    next.answers.clear();
+    next.before_answers.clear();
+    next.answered_bills.clear();
+    next.balance_checks.clear();
+    next.tapped.clear();
+    next.take_backs.clear();
+    next.dated = Default::default();
+    for g in &mut next.goals {
+        let held = match goals.iter().find(|p| p.id == g.id) {
+            // What it holds (net of draws), plus what the period still had to put in: the share
+            // less what its move already brought.
+            Some(p) => {
+                let still = p.this_month_paise.saturating_sub(g.moved_this_period().max(0)).max(0);
+                p.saved_paise.saturating_add(still).min(g.target.max(p.saved_paise))
+            }
+            None => g.saved,
+        };
+        (g.saved, g.saved_before, g.taken_back) = (held, held, 0);
+        g.draws.clear();
+        (g.skipped, g.bought) = (false, false);
+    }
+    (next, start)
+}
+
+/// What card EMIs still running in money month `month` take.
+pub fn emis_in(input: &PlanInput, month: i32) -> i64 {
+    input.emis.iter().map(|e| emi_effective(e.monthly, e.remaining, e.months_left, e.as_of_month, month).0.max(0)).fold(0i64, i64::saturating_add)
+}
+
+fn month_ahead(input: &PlanInput, budget: &Budget, start: Date, month: i32, emis: i64) -> MonthAhead {
+    let personal = budget.personal.paise;
+    let room = i128::from(personal.saturating_sub(emis).max(0)) * i128::from(SAVE_UP_SHARE_BPS) / 10_000;
+    let priority = |id: &str| input.goals.iter().find(|g| g.id == id).map_or(0, |g| g.priority);
+    MonthAhead {
+        start,
+        month,
+        label: money_label(start, input.settings.household.pays_next_month_from_day),
+        personal_paise: personal,
+        emis_paise: emis,
+        room_paise: room as i64,
+        envelopes: budget
+            .goals
+            .iter()
+            .filter(|g| g.bucket == GoalBucket::Wants)
+            .map(|g| (g.id.clone(), g.name.clone(), priority(&g.id), g.this_month_paise))
+            .collect(),
+    }
+}

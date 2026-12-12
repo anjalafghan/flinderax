@@ -1,0 +1,103 @@
+//! Properties of the walk and the answer: whatever the input, month 0 is the live plan's own
+//! figures, every month's room is never negative, the walk steps one pay period at a time, and
+//! afford's how line always sums and never names anything but an envelope.
+
+use proptest::prelude::*;
+use time::Duration;
+
+use super::*;
+use crate::rules::money::ahead::{now, walk, AHEAD_MONTHS, SAVE_UP_SHARE_BPS};
+use crate::rules::money::calendar::month_index;
+use crate::rules::money::input::{EmiIn, GoalBucket, PlanInput};
+use crate::rules::money::plan;
+use crate::rules::money::plan_props::input;
+
+prop_compose! {
+    /// The plan properties' inputs, with card EMIs and a pay day of any day of the month.
+    fn with_emis()(mut i in input(), emis in prop::collection::vec((0i64..2_000_000, 0i64..8, -3i32..3), 0..3), pay_day in 1u8..=31, ahead in 0i64..40) -> PlanInput {
+        i.today += Duration::days(ahead);
+        for inc in &mut i.incomes {
+            inc.day = pay_day;
+        }
+        i.emis = emis
+            .into_iter()
+            .enumerate()
+            .map(|(n, (monthly, left, from))| EmiIn { card_id: format!("c{n}"), monthly, remaining: monthly * left, months_left: left, as_of_month: month_index(i.today) + from })
+            .collect();
+        i
+    }
+}
+
+fn an_ask() -> impl Strategy<Value = AffordAsk> {
+    let pay = prop_oneof![Just(Pay::Now), (1i64..=24, 0i64..=6_000, 0i64..100_000).prop_map(|(months, rate_bps, fee_paise)| Pay::Emi { months, rate_bps, fee_paise })];
+    let when = prop_oneof![Just(When::Now), (-2i32..14).prop_map(When::Month)];
+    (1i64..20_000_000_000, pay, when, prop::option::of(0usize..6)).prop_map(|(price_paise, pay, when, envelope)| AffordAsk {
+        price_paise,
+        pay,
+        when,
+        envelope_id: envelope.map(|g| format!("g{g}")),
+    })
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(128))]
+
+    #[test]
+    fn prop_walk_month_zero_is_the_live_plan(i in with_emis()) {
+        let p = plan(&i);
+        let m = now(&i, &p);
+        prop_assert_eq!(m.personal_paise, p.budget.personal.paise);
+        prop_assert_eq!(m.start, p.period.start);
+        if let Some(label) = &p.period.label {
+            prop_assert_eq!(&m.label, label);
+        }
+        let live: Vec<(String, i64)> = p.budget.goals.iter().filter(|g| g.bucket == GoalBucket::Wants).map(|g| (g.id.clone(), g.this_month_paise)).collect();
+        prop_assert_eq!(m.envelopes.iter().map(|e| (e.0.clone(), e.3)).collect::<Vec<_>>(), live);
+        let w = walk(&i, &p, AHEAD_MONTHS);
+        prop_assert_eq!(w.len(), AHEAD_MONTHS);
+        prop_assert_eq!(w[0].start, p.period.until);
+        let mut prev = &m;
+        for month in std::iter::once(&m).chain(&w) {
+            prop_assert!(month.room_paise >= 0, "{:?}", month);
+            let room = i128::from(month.personal_paise.saturating_sub(month.emis_paise).max(0)) * i128::from(SAVE_UP_SHARE_BPS) / 10_000;
+            prop_assert_eq!(i128::from(month.room_paise), room);
+            prop_assert!(month.envelopes.iter().all(|e| e.3 >= 0));
+        }
+        for month in &w {
+            prop_assert!(month.start > prev.start && month.month > prev.month, "{:?} after {:?}", month, prev);
+            prev = month;
+        }
+    }
+
+    #[test]
+    fn prop_afford_sums_and_names_only_envelopes(i in with_emis(), ask in an_ask()) {
+        let p = plan(&i);
+        prop_assert_eq!(check(&ask), Ok(()));
+        let v = afford(&i, &p, &ask);
+        prop_assert!(v.how.sums(), "{:?}", v.how);
+        for s in &v.steps {
+            prop_assert!(i.goals.iter().any(|g| g.id == s.goal_id && g.bucket == GoalBucket::Wants), "{:?}", s);
+            prop_assert!(s.paise > 0);
+            prop_assert!(ask.envelope_id.as_deref() != Some(s.goal_id.as_str()), "the named envelope is never a step");
+        }
+        let w = walk(&i, &p, AHEAD_MONTHS);
+        match v.verdict {
+            Verdict::FitsLater => {
+                let k = w.iter().position(|m| Some(m.start) == v.month).map(|k| k + 1);
+                prop_assert!(k.is_some(), "{:?}", v.month);
+                prop_assert!(v.monthly_paise.saturating_mul(k.unwrap_or(0) as i64) >= ask.price_paise.saturating_sub(named_saved(&i, &p, &ask)));
+                prop_assert_eq!(v.new_envelope.as_ref().map(|e| (e.monthly_paise, Some(e.by))), Some((v.monthly_paise, v.month)));
+            }
+            Verdict::EmiFits | Verdict::EmiTooMuch => prop_assert!(v.steps.is_empty() && v.emi.is_some()),
+            _ => prop_assert!(v.month.is_none()),
+        }
+    }
+}
+
+fn named_saved(i: &PlanInput, p: &crate::rules::money::Plan, ask: &AffordAsk) -> i64 {
+    let Some(id) = ask.envelope_id.as_deref() else { return 0 };
+    if !i.goals.iter().any(|g| g.id == id && g.bucket == GoalBucket::Wants) {
+        return 0;
+    }
+    p.budget.goals.iter().find(|g| g.id == id).map_or(0, |g| g.saved_paise.max(0))
+}

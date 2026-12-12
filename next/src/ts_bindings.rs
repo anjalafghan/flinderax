@@ -7,6 +7,7 @@ use ts_rs::{Config, Dependency, TS};
 
 use crate::rules::money::{
     actions::{Action, LedgerAction, LedgerPart},
+    afford::{AffordAnswer, AffordAsk, AffordStep, EmiOut, NewEnvelope, Pay, StepKind, Verdict, When},
     bills::{BillKind, Upcoming},
     budget::{Budget, SplitLine},
     cash::CardOut,
@@ -56,6 +57,15 @@ types!(
     EnvelopeOut,
     EnvelopeStatus,
     TakeBackOut,
+    AffordAsk,
+    When,
+    Pay,
+    AffordAnswer,
+    Verdict,
+    AffordStep,
+    StepKind,
+    NewEnvelope,
+    EmiOut,
     Spending,
     SpreadPaid,
     DatesSpending,

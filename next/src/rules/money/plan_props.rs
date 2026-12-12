@@ -70,7 +70,7 @@ prop_compose! {
 }
 
 prop_compose! {
-    fn input()(
+    pub(crate) fn input()(
         accounts in (1usize..6).prop_flat_map(|n| (0..n).map(account_in).collect::<Vec<_>>()),
         goals in (0usize..5).prop_flat_map(|n| (0..n).map(goal_in).collect::<Vec<_>>()),
         cards in (0usize..3).prop_flat_map(|n| (0..n).map(card_in).collect::<Vec<_>>()),

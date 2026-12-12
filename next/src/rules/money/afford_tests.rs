@@ -1,0 +1,312 @@
+//! "Can I afford it?": the owner's shape on 10 Dec 2026 (pay on the 30th, so this is December
+//! money): personal ₹5,397, of which ₹3,000 is left and safe to spend; envelopes Want A (priority 1,
+//! ₹2,532 a month, ₹5,064 saved) and Want B (priority 2, ₹2,532 a month, ₹7,000 saved); a card EMI
+//! of ₹3,815 with 3 months left as of November (November, December, January).
+
+use time::macros::date;
+
+use super::*;
+use crate::rules::money::ahead::{now, walk, walk_budgets, AHEAD_MONTHS};
+use crate::rules::money::calendar::month_index;
+use crate::rules::money::input::{EmiIn, GoalBucket, GoalIn, PlanInput};
+use crate::rules::money::test_fixtures::{need, owner_shape};
+use crate::rules::money::{plan, Plan};
+
+fn owner() -> PlanInput {
+    let mut i = owner_shape();
+    i.today = date!(2026 - 12 - 10);
+    for (id, saved, priority) in [("Want A", 506_400, 1), ("Want B", 700_000, 2)] {
+        let g = i.goals.iter_mut().find(|g| g.id == id).expect("the envelope");
+        (g.saved, g.saved_before, g.priority, g.monthly) = (saved, saved, priority, Some(253_200));
+    }
+    i.emis = vec![EmiIn { card_id: "c1".into(), monthly: 381_500, remaining: 1_144_500, months_left: 3, as_of_month: month_index(date!(2026 - 11 - 01)) }];
+    i
+}
+
+/// The plan, with ₹3,000 of personal money left and safe to spend (what the owner's card spending
+/// and cash come to on the day; afford reads only these two figures of them).
+fn owner_plan(i: &PlanInput) -> Plan {
+    let mut p = plan(i);
+    assert_eq!(p.budget.personal.paise, 539_700, "the owner's ₹5,397 personal");
+    p.spending.personal_left_paise = 300_000;
+    p.safe_to_spend.paise = 300_000;
+    p
+}
+
+fn ask(price_paise: i64) -> AffordAsk {
+    AffordAsk { price_paise, when: When::Now, envelope_id: None, pay: Pay::Now }
+}
+
+fn answer(i: &PlanInput, a: &AffordAsk) -> AffordAnswer {
+    let v = afford(i, &owner_plan(i), a);
+    assert!(v.how.sums(), "{v:?}");
+    v
+}
+
+fn steps(v: &AffordAnswer) -> Vec<(StepKind, &str, i64)> {
+    v.steps.iter().map(|s| (s.kind, s.goal_id.as_str(), s.paise)).collect()
+}
+
+#[test]
+fn emi_maths_without_floats() {
+    assert_eq!(emi_monthly(10_000_000, 1_200, 12), 888_500);
+    assert_eq!(emi_monthly(1_500_000, 1_500, 6), 261_100);
+    assert_eq!(emi_monthly(1_500_000, 0, 6), 250_000);
+    assert_eq!(emi_monthly(4_000_000, 1_600, 12), 363_000);
+    assert_eq!(with_gst(19_900), 23_482);
+    // M13: a whole-rupee ceiling at 0% as well.
+    assert_eq!(emi_monthly(1_000_001, 0, 3), 333_400);
+    assert_eq!(emi_monthly(1_500_050, 0, 1), 1_500_100);
+}
+
+#[test]
+fn small_price_fits_from_personal() {
+    let v = answer(&owner(), &ask(250_000));
+    assert_eq!((v.verdict, v.headline.as_str()), (Verdict::FitsNow, "Fits from your personal money"));
+    assert!(v.steps.is_empty());
+    assert_eq!(v.how.result_paise, 50_000);
+}
+
+#[test]
+fn shoes_fit_if_you_pause_the_last_want() {
+    let v = answer(&owner(), &ask(400_000));
+    assert_eq!(v.verdict, Verdict::FitsIf);
+    assert_eq!(steps(&v), [(StepKind::Pause, "Want B", 253_200)]);
+    assert_eq!(v.headline, "Fits if you pause Want B");
+    assert_eq!(v.steps[0].effect, "Want B is ready a month later");
+}
+
+#[test]
+fn a_bag_takes_pauses_then_a_take_back() {
+    let v = answer(&owner(), &ask(1_500_000));
+    assert_eq!(v.verdict, Verdict::FitsIf);
+    assert_eq!(steps(&v), [(StepKind::Pause, "Want B", 253_200), (StepKind::Pause, "Want A", 253_200), (StepKind::TakeBack, "Want B", 693_600)]);
+    assert_eq!(v.headline, "Fits if you pause Want B and Want A and take back ₹6,936 from Want B");
+    // The take back's effect is the preview's second sentence, on the plan with the pauses made.
+    assert!(v.steps[2].effect.starts_with("Want B is ready in "), "{}", v.steps[2].effect);
+    assert_eq!(v.how.result_paise, 0);
+}
+
+#[test]
+fn a_named_envelope_pays_first() {
+    let i = owner();
+    let named = |price| AffordAsk { envelope_id: Some("Want B".into()), ..ask(price) };
+    let v = answer(&i, &named(700_000));
+    assert_eq!((v.verdict, v.headline.as_str()), (Verdict::FitsNow, "Fits from Want B"));
+    let v = answer(&i, &named(900_000));
+    assert_eq!((v.verdict, v.headline.as_str()), (Verdict::FitsNow, "Fits from Want B and your personal money"));
+    // Beyond both: the other envelope is paused, never the named one.
+    let v = answer(&i, &named(1_200_000));
+    assert_eq!(steps(&v), [(StepKind::Pause, "Want A", 253_200)]);
+    // A need named as the envelope counts for nothing.
+    let mut j = owner();
+    j.goals.push(GoalIn { name: "Emergency".into(), ..need("emergency", 100_000, 100_000, None, 1) });
+    let v = answer(&j, &AffordAsk { envelope_id: Some("emergency".into()), ..ask(250_000) });
+    assert_eq!(v.headline, "Fits from your personal money");
+}
+
+#[test]
+fn never_offers_a_need() {
+    let mut i = owner();
+    i.goals.push(GoalIn { name: "Emergency".into(), ..need("emergency", 100_000, 100_000, None, 1) });
+    // ₹50,000 fits by no plan; ₹15,000 now and ₹30,000 by June both take envelopes, never the need.
+    let none = answer(&i, &ask(5_000_000));
+    assert_eq!((none.verdict, none.steps.len()), (Verdict::NotWithin12, 0));
+    for (when, price) in [(When::Now, 1_500_000), (When::Month(month_index(date!(2027 - 06 - 01))), 3_000_000)] {
+        let v = answer(&i, &AffordAsk { when, ..ask(price) });
+        assert!(!v.steps.is_empty(), "{v:?}");
+        assert!(v.steps.iter().all(|s| s.goal_id != "emergency"), "{v:?}");
+    }
+}
+
+#[test]
+fn the_walk_frees_the_emi_after_january() {
+    let i = owner();
+    let w = walk(&i, &owner_plan(&i), AHEAD_MONTHS);
+    assert_eq!(w.len(), AHEAD_MONTHS);
+    assert_eq!((w[0].label.as_str(), w[0].start), ("January money", date!(2026 - 12 - 30)));
+    assert_eq!((w[0].emis_paise, w[1].emis_paise), (381_500, 0));
+    assert_eq!(w[0].personal_paise, w[1].personal_paise);
+    assert_eq!(w[1].room_paise - w[0].room_paise, 381_500 / 2);
+    assert_eq!(w[0].room_paise, (539_700 - 381_500) / 2);
+}
+
+#[test]
+fn the_emi_this_period_is_already_card_spending() {
+    // F-I5: the bank posts the month's instalment to the card, so this period's card spending (and
+    // personal money left) already holds it. Only the months walked ahead take it off.
+    let i = owner();
+    let p = owner_plan(&i);
+    let m = now(&i, &p);
+    assert_eq!((m.emis_paise, m.personal_paise, m.room_paise), (0, 539_700, 539_700 / 2));
+    assert_eq!(walk(&i, &p, 1)[0].emis_paise, 381_500);
+}
+
+#[test]
+fn walk_carries_goal_state_forward() {
+    // S2-R49: month k's shares follow months 0..k-1. Want A holds ₹5,064 of ₹15,192 and takes
+    // ₹2,532 now; Want B holds ₹7,000.
+    let i = owner();
+    let w = walk(&i, &owner_plan(&i), 5);
+    let share = |k: usize, id: &str| w[k].envelopes.iter().find(|e| e.0 == id).map(|e| e.3).expect("the envelope");
+    assert_eq!((0..5).map(|k| share(k, "Want A")).collect::<Vec<_>>(), [253_200, 253_200, 253_200, 0, 0]);
+    assert_eq!((0..5).map(|k| share(k, "Want B")).collect::<Vec<_>>(), [253_200, 253_200, 59_600, 0, 0]);
+    // Once full, an envelope takes nothing and personal money rises by its share.
+    assert_eq!(w[3].personal_paise - w[1].personal_paise, 2 * 253_200);
+    // A want that follows its date (no monthly set): each month's pace is worked out from what the
+    // months before put in, over the pay periods left (May money is the last before 31 May), so it
+    // is full exactly by its date.
+    let mut j = owner();
+    j.goals.push(GoalIn { by: Some(date!(2027 - 05 - 31)), ..GoalIn::new("watch", "Watch", 1_200_000, 3, GoalBucket::Wants) });
+    let p = owner_plan_any(&j);
+    let now_share = p.budget.goals.iter().find(|g| g.id == "watch").map(|g| g.this_month_paise).unwrap();
+    let w = walk(&j, &p, 6);
+    let shares: Vec<i64> = w.iter().map(|m| m.envelopes.iter().find(|e| e.0 == "watch").map_or(-1, |e| e.3)).collect();
+    assert_eq!((now_share, shares), (200_000, vec![200_000, 200_000, 200_000, 200_000, 200_000, 0]));
+    assert_eq!(w[4].label, "May money");
+    // A need is never an envelope; it still carries forward in the walk's budgets.
+    j.goals.push(GoalIn { name: "Insurance".into(), ..need("insurance", 12_000, 0, None, 1) });
+    let p = owner_plan_any(&j);
+    assert!(walk(&j, &p, 2).iter().all(|m| m.envelopes.iter().all(|e| e.0 != "insurance")));
+    let held: i64 = p.budget.goals.iter().find(|g| g.id == "insurance").map(|g| g.this_month_paise).unwrap();
+    let next = walk_budgets(&j, &p, 1);
+    assert_eq!(next[0].goals.iter().find(|g| g.id == "insurance").map(|g| g.saved_paise), Some(held));
+}
+
+/// The plan with the owner's ₹3,000 left and safe to spend, whatever its personal money.
+fn owner_plan_any(i: &PlanInput) -> Plan {
+    let mut p = plan(i);
+    p.spending.personal_left_paise = 300_000;
+    p.safe_to_spend.paise = 300_000;
+    p
+}
+
+#[test]
+fn a_bag_later_says_when_and_how_much() {
+    let i = owner();
+    let p = owner_plan(&i);
+    let v = answer(&i, &ask(3_000_000));
+    let w = walk(&i, &p, AHEAD_MONTHS);
+    assert_eq!(v.verdict, Verdict::FitsLater);
+    let x = v.monthly_paise;
+    let k = (1..=AHEAD_MONTHS).find(|k| v.month == Some(w[k - 1].start)).expect("a walked month");
+    assert!(x * k as i64 >= 3_000_000);
+    assert_eq!(x, (3_000_000 + k as i64 - 1) / k as i64);
+    let e = v.new_envelope.as_ref().expect("the envelope to make");
+    assert_eq!((e.target_paise, e.monthly_paise, e.by), (3_000_000, x, w[k - 1].start));
+    // Each pause is used once over the whole plan, and every month up to k passes.
+    let mut used = std::collections::HashSet::new();
+    for (j, m) in w.iter().enumerate().take(k) {
+        let paused: i64 = v.steps.iter().filter(|s| s.effect.ends_with(&format!(" in {}", month_name_of(&m.label)))).map(|s| s.paise).sum();
+        assert!(x <= m.room_paise + paused, "month {j}: {x} > {} + {paused}", m.room_paise);
+    }
+    for s in &v.steps {
+        assert_eq!(s.kind, StepKind::Pause);
+        assert!(used.insert(s.goal_id.clone()), "{} paused twice", s.goal_id);
+    }
+    // The owner's answer: ₹3,000 a month from January money to October money, pausing Want B in
+    // January and Want A in February.
+    assert_eq!((k, x), (10, 300_000));
+    assert_eq!(v.headline, "Fits in October if you put ₹3,000 a month, and pause Want B and Want A once");
+    assert_eq!(v.steps.iter().map(|s| s.effect.as_str()).collect::<Vec<_>>(), ["pause Want B in January", "pause Want A in February"]);
+}
+
+/// "January" from "January money".
+fn month_name_of(label: &str) -> &str {
+    label.strip_suffix(" money").unwrap_or(label)
+}
+
+#[test]
+fn a_new_envelope_asks_its_monthly_next_period() {
+    // F-I8: the envelope FitsLater's one tap makes saves X a month: made with `monthly_paise` = X,
+    // it asks X next period (the date pace would count this month and ask less).
+    let mut i = owner();
+    let v = answer(&i, &ask(3_000_000));
+    let e = v.new_envelope.clone().expect("the envelope to make");
+    i.goals.push(GoalIn { monthly: Some(e.monthly_paise), by: Some(e.by), ..GoalIn::new("bag", "Bag", e.target_paise, 3, GoalBucket::Wants) });
+    let p = plan(&i);
+    let w = walk(&i, &p, AHEAD_MONTHS);
+    let bag = |k: usize| w[k].envelopes.iter().find(|x| x.0 == "bag").map(|x| x.3).unwrap();
+    assert_eq!(bag(0), e.monthly_paise);
+    assert_eq!(bag(1), e.monthly_paise);
+}
+
+#[test]
+fn nothing_fits_says_what_it_would_take() {
+    let i = owner();
+    let v = answer(&i, &ask(50_000_000));
+    assert_eq!((v.verdict, v.headline.as_str(), v.month), (Verdict::NotWithin12, "Not within 12 months", None));
+    let room: i64 = walk(&i, &owner_plan(&i), AHEAD_MONTHS).iter().map(|m| m.room_paise).sum();
+    assert_eq!(v.how.terms.first().map(|t| t.paise), Some(room));
+    assert_eq!(v.how.result_paise, room - 50_000_000);
+    assert!(v.say.starts_with("It would take ₹41,666.67 a month for 12 months"), "{}", v.say);
+    assert!(v.new_envelope.is_none());
+}
+
+#[test]
+fn asked_for_a_month_that_is_too_soon() {
+    let i = owner();
+    let v = answer(&i, &AffordAsk { when: When::Month(month_index(date!(2027 - 01 - 01))), ..ask(3_000_000) });
+    assert_eq!(v.verdict, Verdict::FitsLater);
+    assert_eq!(v.headline, "Not by January. Fits in October if you put ₹3,000 a month, and pause Want B and Want A once");
+    // A month that passes is answered as asked, not with the earliest one.
+    let v = answer(&i, &AffordAsk { when: When::Month(month_index(date!(2027 - 12 - 01))), ..ask(3_000_000) });
+    assert_eq!(v.headline, "Fits in December 2027 if you put ₹2,500 a month, and pause Want B once");
+}
+
+#[test]
+fn a_year_ahead_names_its_year() {
+    // F-I6: 12 or more months ahead, the month carries its year.
+    let i = owner();
+    let v = answer(&i, &AffordAsk { pay: Pay::Emi { months: 13, rate_bps: 0, fee_paise: 0 }, ..ask(1_300_000) });
+    assert_eq!(v.emi.as_ref().unwrap().kept_text, "Kept as a fixed payment: ₹1,000 a month on your card until January 2028");
+}
+
+#[test]
+fn emi_shows_its_cost_and_is_kept() {
+    let i = owner();
+    let v = answer(&i, &AffordAsk { pay: Pay::Emi { months: 6, rate_bps: 1_500, fee_paise: 19_900 }, ..ask(1_500_000) });
+    let w = walk(&i, &owner_plan(&i), AHEAD_MONTHS);
+    let fits = w.iter().take(6).all(|m| 261_100 <= m.room_paise);
+    assert_eq!(v.verdict, if fits { Verdict::EmiFits } else { Verdict::EmiTooMuch });
+    let e = v.emi.as_ref().expect("the EMI");
+    assert_eq!((e.monthly_paise, e.months, e.fees_paise), (261_100, 6, 23_482));
+    assert_eq!(e.extra_paise, 261_100 * 6 + 23_482 - 1_500_000);
+    assert_eq!(e.total_paise, 261_100 * 6 + 23_482);
+    assert_eq!(e.until, date!(2027 - 06 - 01));
+    assert_eq!(e.kept_text, "Kept as a fixed payment: ₹2,611 a month on your card until June");
+    assert!(v.steps.is_empty());
+    // The owner's January room is ₹791 (the old EMI still runs): this one is too much then.
+    assert_eq!(v.verdict, Verdict::EmiTooMuch);
+    assert!(v.headline.contains("January"), "{}", v.headline);
+    // Small enough for every month: it fits.
+    let v = answer(&i, &AffordAsk { pay: Pay::Emi { months: 6, rate_bps: 0, fee_paise: 0 }, ..ask(300_000) });
+    assert_eq!(v.verdict, Verdict::EmiFits);
+}
+
+#[test]
+fn one_month_emi_is_the_price_plus_fee() {
+    let i = owner();
+    let v = answer(&i, &AffordAsk { pay: Pay::Emi { months: 1, rate_bps: 0, fee_paise: 19_900 }, ..ask(1_500_000) });
+    let e = v.emi.as_ref().expect("the EMI");
+    assert_eq!(e.total_paise, 1_500_000 + with_gst(19_900));
+}
+
+#[test]
+fn the_ask_keeps_the_old_defaults_and_ranges() {
+    // M5: rate and fee default to 0, as the old `Pay` did.
+    let a: AffordAsk = serde_json::from_str(r#"{"price_paise": 100, "pay": {"mode": "emi", "months": 6}}"#).unwrap();
+    assert_eq!(a.pay, Pay::Emi { months: 6, rate_bps: 0, fee_paise: 0 });
+    assert_eq!((a.when, a.envelope_id), (When::Now, None));
+    let a: AffordAsk = serde_json::from_str(r#"{"price_paise": 100, "when": {"month": 24300}}"#).unwrap();
+    assert_eq!((a.when, a.pay), (When::Month(24_300), Pay::Now));
+    assert_eq!(check(&ask(100)), Ok(()));
+    assert_eq!(check(&ask(0)).map_err(|r| r.field()), Err("price_paise"));
+    assert_eq!(check(&ask(-5)).map_err(|r| r.field()), Err("price_paise"));
+    let emi = |months, rate_bps, fee_paise| AffordAsk { pay: Pay::Emi { months, rate_bps, fee_paise }, ..ask(100) };
+    assert_eq!(check(&emi(24, 6_000, 0)), Ok(()));
+    assert_eq!(check(&emi(25, 0, 0)).map_err(|r| r.field()), Err("months"));
+    assert_eq!(check(&emi(0, 0, 0)).map_err(|r| r.field()), Err("months"));
+    assert_eq!(check(&emi(6, 6_001, 0)).map_err(|r| r.field()), Err("rate_bps"));
+    assert_eq!(check(&emi(6, 0, -1)).map_err(|r| r.field()), Err("fee_paise"));
+}

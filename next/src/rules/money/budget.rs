@@ -62,10 +62,12 @@ pub struct Budget {
     pub personal: Figure,
 }
 
-/// The budget of month `month` (a month index). Goals are planned as of `input.today`: this
-/// plans today's goals; Stage 3 Task 4 carries goal state forward (month k's shares following
-/// months 0..k-1) (S2-R49). Money back from envelopes is the current pay period's (M16): a walk
-/// over later months clears `take_backs` as it clears `bought` and `skipped`.
+/// The budget of month `month` (a month index; fixed payments are counted as that month's). Goals
+/// are planned as `input.goals` stand on `input.today`. The live plan passes today's goals; the
+/// month walk (`ahead::walk`, S2-R49) passes each later pay period's input, its goals carried
+/// forward from the months before it (net of draws, nothing skipped, bought or taken back) and
+/// `month` that period's money month (F-I4). Money back from envelopes is the pay period of
+/// `input.today`'s (M16): the walk clears `take_backs`.
 pub fn budget(input: &PlanInput, month: i32) -> Budget {
     let sum_bucket = |b: Bucket| -> i64 {
         input

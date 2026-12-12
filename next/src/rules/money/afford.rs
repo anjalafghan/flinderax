@@ -1,0 +1,494 @@
+//! "Can I afford it?" over the next 12 pay periods, on the engine's own figures (Stage 3).
+//!
+//! 1. **Now:** from personal money that is both left and safe to spend (the live plan's figures,
+//!    money moved back from envelopes included, S3-R14), a named envelope first; else by pausing
+//!    envelopes whose money has not moved this month, then taking back from what they hold, lowest
+//!    priority first.
+//! 2. **Later:** the first number of months `k` (1..=12) where putting `ceil(need / k)` a month into
+//!    a new envelope fits each walked month's room, pausing each envelope at most once over the
+//!    whole plan when a month needs it ([`super::ahead`]).
+//! 3. **EMI:** its monthly amount (integer maths, whole rupees) must fit the room of each month it
+//!    runs (up to 12), and its fee with GST the personal money free now.
+//!
+//! Never a need: only envelopes (`bucket = Wants`) are paused or taken from. Every answer's how line
+//! sums. Pure: the input, its plan and the ask in, the answer out.
+
+use serde::{Deserialize, Serialize};
+use time::Date;
+
+use super::ahead::{walk, MonthAhead, AHEAD_MONTHS};
+use super::calendar::{first_of_month, money_month, month_word};
+use super::goals::GoalPlan;
+use super::how::{format_inr, How, Term};
+use super::input::{GoalBucket, GoalIn, PlanInput};
+use super::wants::{apply, decide, preview, WantAction};
+use super::{plan as plan_of, Plan};
+
+/// GST on a processing fee (18%).
+const GST_BPS: i64 = 1_800;
+/// The longest EMI asked about (M5).
+pub const MAX_EMI_MONTHS: i64 = 24;
+/// The highest yearly rate asked about (60%).
+pub const MAX_RATE_BPS: i64 = 6_000;
+
+/// When the money is wanted: now, or by a money month (a month index).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "snake_case")]
+pub enum When {
+    #[default]
+    Now,
+    Month(i32),
+}
+
+/// How it is paid (serde as the old `Pay`, M5: rate and fee default to 0).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, ts_rs::TS)]
+#[serde(tag = "mode", rename_all = "snake_case")]
+pub enum Pay {
+    #[default]
+    Now,
+    Emi {
+        /// 1..=24.
+        months: i64,
+        /// Yearly interest, 0..=6000; 0 for a "no-cost" EMI.
+        #[serde(default)]
+        rate_bps: i64,
+        /// Processing fee (GST is added on top).
+        #[serde(default)]
+        fee_paise: i64,
+    },
+}
+
+/// What is asked: a price, when, an envelope saved for it, and how it is paid.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, ts_rs::TS)]
+pub struct AffordAsk {
+    pub price_paise: i64,
+    #[serde(default)]
+    pub when: When,
+    #[serde(default)]
+    pub envelope_id: Option<String>,
+    #[serde(default)]
+    pub pay: Pay,
+}
+
+/// Why an ask is refused: each is a 422 naming its field.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AffordRefusal {
+    /// The price is 0 or less.
+    Price,
+    /// An EMI's months are outside 1..=24.
+    Months,
+    /// An EMI's yearly rate is outside 0..=6000 basis points.
+    Rate,
+    /// An EMI's processing fee is below 0.
+    Fee,
+}
+
+impl AffordRefusal {
+    pub fn field(self) -> &'static str {
+        match self {
+            Self::Price => "price_paise",
+            Self::Months => "months",
+            Self::Rate => "rate_bps",
+            Self::Fee => "fee_paise",
+        }
+    }
+
+    pub fn message(self) -> &'static str {
+        match self {
+            Self::Price => "The price must be more than ₹0.",
+            Self::Months => "An EMI runs 1 to 24 months.",
+            Self::Rate => "The yearly rate must be 0% to 60%.",
+            Self::Fee => "The fee can't be below ₹0.",
+        }
+    }
+}
+
+/// Whether `ask` can be answered (M5: 25 to 60 months is refused until Stage 5's MCP).
+pub fn check(ask: &AffordAsk) -> Result<(), AffordRefusal> {
+    if ask.price_paise <= 0 {
+        return Err(AffordRefusal::Price);
+    }
+    if let Pay::Emi { months, rate_bps, fee_paise } = ask.pay {
+        if !(1..=MAX_EMI_MONTHS).contains(&months) {
+            return Err(AffordRefusal::Months);
+        }
+        if !(0..=MAX_RATE_BPS).contains(&rate_bps) {
+            return Err(AffordRefusal::Rate);
+        }
+        if fee_paise < 0 {
+            return Err(AffordRefusal::Fee);
+        }
+    }
+    Ok(())
+}
+
+/// The answer in one word.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ts_rs::TS)]
+#[serde(rename_all = "snake_case")]
+pub enum Verdict {
+    FitsNow,
+    FitsIf,
+    FitsLater,
+    #[serde(rename = "not_within_12")]
+    NotWithin12,
+    EmiFits,
+    EmiTooMuch,
+}
+
+/// Pause an envelope this month, or take money back out of one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ts_rs::TS)]
+#[serde(rename_all = "snake_case")]
+pub enum StepKind {
+    Pause,
+    TakeBack,
+}
+
+/// One thing to do so it fits. Never a need.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
+pub struct AffordStep {
+    pub kind: StepKind,
+    pub goal_id: String,
+    pub name: String,
+    pub paise: i64,
+    /// "Want B is ready in May, not March." / "Want B is ready a month later" / "pause Want B in
+    /// January".
+    pub effect: String,
+}
+
+/// The envelope FitsLater's one tap makes: it saves `monthly_paise` a month (a set monthly amount,
+/// F-I8, so it asks exactly that from next period) and is full by `by`. `name` is the named
+/// envelope's, when one was named.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
+pub struct NewEnvelope {
+    pub name: Option<String>,
+    pub target_paise: i64,
+    pub monthly_paise: i64,
+    #[ts(type = "string")]
+    pub by: Date,
+}
+
+/// What an EMI really costs, and how it is kept.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
+pub struct EmiOut {
+    pub monthly_paise: i64,
+    pub months: i64,
+    pub fees_paise: i64,
+    pub total_paise: i64,
+    pub extra_paise: i64,
+    #[ts(type = "string")]
+    pub until: Date,
+    /// "Kept as a fixed payment: ₹2,611 a month on your card until June".
+    pub kept_text: String,
+}
+
+/// The answer: what fits and how, said plainly, with the sum behind it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
+pub struct AffordAnswer {
+    pub verdict: Verdict,
+    pub headline: String,
+    /// A second sentence: what it costs, or what it would take (F-I7: never in a how line).
+    pub say: String,
+    pub how: How,
+    pub steps: Vec<AffordStep>,
+    #[ts(type = "string | null")]
+    /// FitsLater: the payday the last month's money arrives.
+    pub month: Option<Date>,
+    /// FitsLater: what to put aside a month; NotWithin12: what 12 months would take; EMI: the EMI.
+    pub monthly_paise: i64,
+    pub new_envelope: Option<NewEnvelope>,
+    pub emi: Option<EmiOut>,
+}
+
+/// The monthly EMI on `principal` over `months` at `rate_bps` a year, in integer maths: the smallest
+/// whole-rupee amount `M` such that `months` months of `balance += ceil(balance × rate / 120_000);
+/// balance −= M` end at or below 0. At 0% it is `ceil(principal / months)` to the whole rupee (M13).
+pub fn emi_monthly(principal: i64, rate_bps: i64, months: i64) -> i64 {
+    if principal <= 0 {
+        return 0;
+    }
+    let (p, n, rate) = (i128::from(principal), i128::from(months.max(1)), i128::from(rate_bps.max(0)));
+    let rupees = |paise: i128| (paise + 99) / 100;
+    let ceil_div = |a: i128, b: i128| (a + b - 1) / b;
+    let pays_off = |m_rupees: i128| {
+        let m = m_rupees * 100;
+        let mut balance = p;
+        for _ in 0..n {
+            if balance > 0 {
+                balance += ceil_div(balance * rate, 120_000);
+            }
+            balance -= m;
+        }
+        balance <= 0
+    };
+    // The 0% amount never pays off a loan with interest, and the whole loan plus a month's interest
+    // always does in the first month.
+    let (mut lo, mut hi) = (rupees(ceil_div(p, n)), rupees(p + ceil_div(p * rate, 120_000)));
+    if rate == 0 {
+        hi = lo;
+    }
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        if pays_off(mid) {
+            hi = mid;
+        } else {
+            lo = mid + 1;
+        }
+    }
+    (lo * 100).min(i128::from(i64::MAX)) as i64
+}
+
+/// What a fee costs with GST (18%).
+pub fn with_gst(fee: i64) -> i64 {
+    fee.saturating_add(fee.saturating_mul(GST_BPS) / 10_000)
+}
+
+/// The answer to `ask` on the plan of `input`. A refused ask ([`check`]) is not answered here.
+pub fn afford(input: &PlanInput, plan: &Plan, ask: &AffordAsk) -> AffordAnswer {
+    let ahead = walk(input, plan, AHEAD_MONTHS);
+    let free = plan.spending.personal_left_paise.min(plan.safe_to_spend.paise).max(0);
+    let named = ask.envelope_id.as_deref().and_then(|id| envelope(input, plan, id));
+    let at = Ask { input, plan, price: ask.price_paise, free, named, ahead: &ahead };
+    match ask.pay {
+        Pay::Emi { months, rate_bps, fee_paise } => at.emi(months, rate_bps, fee_paise),
+        Pay::Now => match ask.when {
+            // A month still to come is planned for; this month (or one gone) is now.
+            When::Month(m) if ahead.first().is_some_and(|a| m >= a.month) => {
+                let k = ahead.iter().position(|a| a.month >= m).map_or(ahead.len(), |i| i + 1);
+                at.later(Some(k))
+            }
+            _ => at.now().unwrap_or_else(|| at.later(None)),
+        },
+    }
+}
+
+/// A live envelope and the plan's figures for it.
+type Envelope<'a> = (&'a GoalIn, &'a GoalPlan);
+
+fn envelope<'a>(input: &'a PlanInput, plan: &'a Plan, id: &str) -> Option<Envelope<'a>> {
+    let g = input.goals.iter().find(|g| g.id == id && g.bucket == GoalBucket::Wants)?;
+    Some((g, plan.budget.goals.iter().find(|p| p.id == id)?))
+}
+
+struct Ask<'a> {
+    input: &'a PlanInput,
+    plan: &'a Plan,
+    price: i64,
+    /// Personal money both left and safe to spend.
+    free: i64,
+    named: Option<Envelope<'a>>,
+    ahead: &'a [MonthAhead],
+}
+
+impl Ask<'_> {
+    fn named_saved(&self) -> i64 {
+        self.named.map_or(0, |(_, p)| p.saved_paise.max(0))
+    }
+
+    /// `{Month}` for money month `m`.
+    fn month(&self, m: i32) -> String {
+        month_word(first_of_month(m), self.input.today)
+    }
+
+    /// The how line's start: personal money free, and the named envelope.
+    fn have(&self) -> How {
+        let how = How::new(Term::new("Personal money free", self.free));
+        match self.named {
+            Some((g, p)) => how.plus(g.name.clone(), p.saved_paise.max(0)),
+            None => how,
+        }
+    }
+
+    fn answer(&self, verdict: Verdict, headline: String, how: How) -> AffordAnswer {
+        AffordAnswer { verdict, headline, say: String::new(), how, steps: Vec::new(), month: None, monthly_paise: 0, new_envelope: None, emi: None }
+    }
+
+    /// Paying now, or `None` when even every envelope would not cover it.
+    fn now(&self) -> Option<AffordAnswer> {
+        let price = self.price;
+        if let Some((g, _)) = self.named
+            && price <= self.free.saturating_add(self.named_saved())
+        {
+            let headline = if price <= self.named_saved() { format!("Fits from {}", g.name) } else { format!("Fits from {} and your personal money", g.name) };
+            return Some(self.answer(Verdict::FitsNow, headline, self.have().minus("Price", price).equals("Left")));
+        }
+        if price <= self.free {
+            return Some(self.answer(Verdict::FitsNow, "Fits from your personal money".into(), self.have().minus("Price", price).equals("Left")));
+        }
+        // Envelopes lowest priority first (the last in the list first), the named one left out.
+        let mut envelopes: Vec<Envelope> = self
+            .input
+            .goals
+            .iter()
+            .filter(|g| g.bucket == GoalBucket::Wants && self.named.is_none_or(|(n, _)| n.id != g.id))
+            .filter_map(|g| envelope(self.input, self.plan, &g.id))
+            .collect();
+        envelopes.sort_by(|(a, _), (b, _)| (b.priority, &b.name, &b.id).cmp(&(a.priority, &a.name, &a.id)));
+        let mut short = price.saturating_sub(self.free).saturating_sub(self.named_saved());
+        let mut steps: Vec<(StepKind, Envelope, i64)> = Vec::new();
+        // Pauses first: an envelope whose money has not moved this month gives its share back.
+        for &(g, p) in &envelopes {
+            if short > 0 && !g.skipped && g.moved_this_period() <= 0 && p.this_month_paise > 0 {
+                steps.push((StepKind::Pause, (g, p), p.this_month_paise));
+                short -= p.this_month_paise;
+            }
+        }
+        // Then take backs from what they hold, the last one partial.
+        for &(g, p) in &envelopes {
+            let take = p.saved_paise.min(short).max(0);
+            if take > 0 {
+                steps.push((StepKind::TakeBack, (g, p), take));
+                short -= take;
+            }
+        }
+        if short > 0 {
+            return None;
+        }
+        // A take back's effect is the preview's, on the plan with the pauses made.
+        let mut paused = self.input.clone();
+        for (_, (g, _), _) in steps.iter().filter(|s| s.0 == StepKind::Pause) {
+            if let Ok(d) = decide(self.input, self.plan, &WantAction::Pause { goal_id: g.id.clone() }, &mut || String::new()) {
+                apply(&mut paused, &d.writes);
+            }
+        }
+        let paused_plan = plan_of(&paused);
+        let mut how = self.have();
+        let mut out = Vec::new();
+        for (kind, (g, _), paise) in &steps {
+            let effect = match kind {
+                StepKind::Pause => format!("{} is ready a month later", g.name),
+                StepKind::TakeBack => preview(&paused, &paused_plan, &g.id, *paise).map_or_else(|_| String::new(), |v| v.text.split_once("? ").map_or(v.text.clone(), |(_, rest)| rest.to_string())),
+            };
+            how = match kind {
+                StepKind::Pause => how.plus(format!("Pause {}", g.name), *paise),
+                StepKind::TakeBack => how.plus(format!("Take back from {}", g.name), *paise),
+            };
+            out.push(AffordStep { kind: *kind, goal_id: g.id.clone(), name: g.name.clone(), paise: *paise, effect });
+        }
+        let pauses: Vec<&str> = steps.iter().filter(|s| s.0 == StepKind::Pause).map(|s| s.1 .0.name.as_str()).collect();
+        let mut parts = Vec::new();
+        if !pauses.is_empty() {
+            parts.push(format!("pause {}", pauses.join(" and ")));
+        }
+        for (_, (g, _), paise) in steps.iter().filter(|s| s.0 == StepKind::TakeBack) {
+            parts.push(format!("take back {} from {}", format_inr(*paise), g.name));
+        }
+        let mut v = self.answer(Verdict::FitsIf, format!("Fits if you {}", parts.join(" and ")), how.minus("Price", price).equals("Left"));
+        v.steps = out;
+        Some(v)
+    }
+
+    /// Saving up: the first `k` that passes (only `asked` first, when a month was asked).
+    fn later(&self, asked: Option<usize>) -> AffordAnswer {
+        let need = self.price.saturating_sub(self.named_saved()).max(0);
+        let n = self.ahead.len();
+        let per = |k: usize| if need <= 0 { 0 } else { (need - 1) / k as i64 + 1 };
+        let fits = |k: usize| self.fits(k, per(k));
+        if let Some(k) = asked.filter(|&k| (1..=n).contains(&k))
+            && let Some(pauses) = fits(k)
+        {
+            return self.fits_later(k, per(k), pauses, String::new());
+        }
+        let prefix = asked.map(|k| format!("Not by {}. ", self.month(self.ahead[k.clamp(1, n.max(1)) - 1].month))).unwrap_or_default();
+        match (1..=n).find_map(|k| fits(k).map(|p| (k, p))) {
+            Some((k, pauses)) => self.fits_later(k, per(k), pauses, prefix),
+            None => self.not_within(need),
+        }
+    }
+
+    /// Whether `x` a month fits each of the first `k` months, and the pauses it takes: (month,
+    /// envelope id, name, share), each envelope at most once over the whole plan, lowest priority
+    /// first.
+    fn fits(&self, k: usize, x: i64) -> Option<Vec<(usize, String, String, i64)>> {
+        let mut pauses: Vec<(usize, String, String, i64)> = Vec::new();
+        for (j, m) in self.ahead.iter().enumerate().take(k) {
+            let mut have = m.room_paise;
+            let mut candidates: Vec<&(String, String, i64, i64)> = m
+                .envelopes
+                .iter()
+                .filter(|e| e.3 > 0 && self.named.is_none_or(|(g, _)| g.id != e.0) && !pauses.iter().any(|p| p.1 == e.0))
+                .collect();
+            candidates.sort_by(|a, b| (b.2, &b.1, &b.0).cmp(&(a.2, &a.1, &a.0)));
+            for e in candidates {
+                if have >= x {
+                    break;
+                }
+                have = have.saturating_add(e.3);
+                pauses.push((j, e.0.clone(), e.1.clone(), e.3));
+            }
+            if have < x {
+                return None;
+            }
+        }
+        Some(pauses)
+    }
+
+    fn fits_later(&self, k: usize, x: i64, pauses: Vec<(usize, String, String, i64)>, prefix: String) -> AffordAnswer {
+        let last = &self.ahead[k - 1];
+        let when = self.month(last.month);
+        let names: Vec<&str> = pauses.iter().map(|p| p.2.as_str()).collect();
+        let tail = if names.is_empty() { String::new() } else { format!(", and pause {} once", names.join(" and ")) };
+        let headline = format!("{prefix}Fits in {when} if you put {} a month{tail}", format_inr(x));
+        let mut how = How::new(Term::new(format!("Saved ({k} × {})", format_inr(x)), x.saturating_mul(k as i64)));
+        if let Some((g, p)) = self.named {
+            how = how.plus(g.name.clone(), p.saved_paise.max(0));
+        }
+        let mut v = self.answer(Verdict::FitsLater, headline, how.minus("Price", self.price).equals("Left over"));
+        v.say = format!("Put {} a month into a new envelope from {} to {when}.", format_inr(x), self.month(self.ahead[0].month));
+        v.steps = pauses
+            .into_iter()
+            .map(|(j, goal_id, name, paise)| AffordStep { kind: StepKind::Pause, effect: format!("pause {name} in {}", self.month(self.ahead[j].month)), goal_id, name, paise })
+            .collect();
+        v.month = Some(last.start);
+        v.monthly_paise = x;
+        v.new_envelope = Some(NewEnvelope { name: self.named.map(|(g, _)| g.name.clone()), target_paise: self.price, monthly_paise: x, by: last.start });
+        v
+    }
+
+    /// Not within 12 months: Σ room − price = short (F-I7), and what it would take.
+    fn not_within(&self, need: i64) -> AffordAnswer {
+        let room = self.ahead.iter().map(|m| m.room_paise).fold(0i64, i64::saturating_add);
+        let months = self.ahead.len().max(1) as i64;
+        let x = if need <= 0 { 0 } else { (need - 1) / months + 1 };
+        let mut how = How::new(Term::new(format!("Room over {months} months"), room));
+        if let Some((g, p)) = self.named {
+            how = how.plus(g.name.clone(), p.saved_paise.max(0));
+        }
+        let mut v = self.answer(Verdict::NotWithin12, "Not within 12 months".into(), how.minus("Price", self.price).equals("Short"));
+        v.say = format!("It would take {} a month for {months} months, against {} you could put aside in that time.", format_inr(x), format_inr(room));
+        v.monthly_paise = x;
+        v
+    }
+
+    /// On EMI: it fits when the monthly amount fits each month it runs (up to 12) and the fee fits
+    /// now. Never pauses or takes back.
+    fn emi(&self, months: i64, rate_bps: i64, fee_paise: i64) -> AffordAnswer {
+        let months = months.max(1);
+        let monthly = emi_monthly(self.price, rate_bps, months);
+        let fees = with_gst(fee_paise.max(0));
+        let total = monthly.saturating_mul(months).saturating_add(fees);
+        let extra = total.saturating_sub(self.price);
+        // The first instalment is the first walked month's (the next statement's).
+        let first = self.ahead.first().map_or_else(|| money_month(self.plan.period.until, self.input.settings.household.pays_next_month_from_day), |a| a.month);
+        let until = first_of_month(first.saturating_add(months as i32 - 1));
+        let kept_text = format!("Kept as a fixed payment: {} a month on your card until {}", format_inr(monthly), month_word(until, self.input.today));
+        let fails = self.ahead.iter().take(months.min(AHEAD_MONTHS as i64) as usize).find(|m| monthly > m.room_paise);
+        let (verdict, headline) = match fails {
+            Some(m) => (Verdict::EmiTooMuch, format!("Not on this EMI: {} a month is more than you could put aside in {}", format_inr(monthly), self.month(m.month))),
+            None if fees > self.free => (Verdict::EmiTooMuch, format!("Not on this EMI: its fee of {} is more than your personal money free now", format_inr(fees))),
+            None => (Verdict::EmiFits, format!("Fits on EMI: {} a month for {months} months", format_inr(monthly))),
+        };
+        let how = How::new(Term::new(format!("EMIs ({months} × {})", format_inr(monthly)), monthly.saturating_mul(months))).plus("Fee and GST", fees).minus("Price", self.price).equals("Extra cost");
+        let mut v = self.answer(verdict, headline, how);
+        v.say = if extra > 0 { format!("Costs {} more than paying now (interest, fee and GST)", format_inr(extra)) } else { "No extra cost over paying now".into() };
+        v.monthly_paise = monthly;
+        v.emi = Some(EmiOut { monthly_paise: monthly, months, fees_paise: fees, total_paise: total, extra_paise: extra, until, kept_text });
+        v
+    }
+}
+
+#[cfg(test)]
+#[path = "afford_tests.rs"]
+mod tests;
+#[cfg(test)]
+#[path = "afford_props.rs"]
+mod props;

@@ -292,6 +292,57 @@ name: string, reason: TakeBackReason, amount_paise: number, to_spending: boolean
  */
 text: string, };
 
+export type AffordAsk = { price_paise: number, when: When, envelope_id: string | null, pay: Pay, };
+
+export type When = "now" | { "month": number };
+
+export type Pay = { "mode": "now" } | { "mode": "emi", 
+/**
+ * 1..=24.
+ */
+months: number, 
+/**
+ * Yearly interest, 0..=6000; 0 for a "no-cost" EMI.
+ */
+rate_bps: number, 
+/**
+ * Processing fee (GST is added on top).
+ */
+fee_paise: number, };
+
+export type AffordAnswer = { verdict: Verdict, headline: string, 
+/**
+ * A second sentence: what it costs, or what it would take (F-I7: never in a how line).
+ */
+say: string, how: How, steps: Array<AffordStep>, 
+/**
+ * FitsLater: the payday the last month's money arrives.
+ */
+month: string | null, 
+/**
+ * FitsLater: what to put aside a month; NotWithin12: what 12 months would take; EMI: the EMI.
+ */
+monthly_paise: number, new_envelope: NewEnvelope | null, emi: EmiOut | null, };
+
+export type Verdict = "fits_now" | "fits_if" | "fits_later" | "not_within_12" | "emi_fits" | "emi_too_much";
+
+export type AffordStep = { kind: StepKind, goal_id: string, name: string, paise: number, 
+/**
+ * "Want B is ready in May, not March." / "Want B is ready a month later" / "pause Want B in
+ * January".
+ */
+effect: string, };
+
+export type StepKind = "pause" | "take_back";
+
+export type NewEnvelope = { name: string | null, target_paise: number, monthly_paise: number, by: string, };
+
+export type EmiOut = { monthly_paise: number, months: number, fees_paise: number, total_paise: number, extra_paise: number, until: string, 
+/**
+ * "Kept as a fixed payment: ₹2,611 a month on your card until June".
+ */
+kept_text: string, };
+
 export type Spending = { 
 /**
  * False when card snapshots can't tell us, so `spent_paise` is unknown.
