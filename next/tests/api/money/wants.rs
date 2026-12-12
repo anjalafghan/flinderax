@@ -694,3 +694,82 @@ async fn recategorize_relinks_at_once() {
     let again = (unseen(&get_as(&later, &s, "/api/moves/list").await.json), balance(&t, &p, "hdfc").await, summary(&later, &s).await["safe_to_spend"].clone());
     assert_eq!(after, again);
 }
+
+/// The take back `tb` as GET /api/wants lists it.
+async fn listed(t: &TestApp, s: &Session, tb: &str) -> Value {
+    let w = get_as(t, s, "/api/wants").await.json;
+    w["take_backs"].as_array().unwrap().iter().find(|x| x["id"] == tb).cloned().unwrap_or_else(|| panic!("{tb} not listed: {w}"))
+}
+
+/// S3-R29: a debit answered "invested" keeps the take back's tap from being seen; the server says
+/// the answer and the tap disagree and names that withdrawal.
+#[tokio::test]
+async fn an_answer_otherwise_blocks_the_tap_and_says_so() {
+    let t = app_at(None, NOW).await;
+    let s = person(&t).await;
+    let p = seed(&t, &s).await;
+    let (tb, txn, later) = answered_then_tapped(&t, &s, &p, 2000, json!([{"kind": "invested", "amount_paise": 200_000}])).await;
+    let row = listed(&later, &s, &tb).await;
+    assert_eq!(row["blocked"]["txn_id"], txn.as_str(), "{row}");
+    let text = row["blocked"]["text"].as_str().unwrap();
+    assert!(text.starts_with("Your answer to ₹2,000 leaving Kotak on "), "{text}");
+    assert!(text.contains("wasn't money moved to HDFC"), "{text}");
+    // The summary says the same (one plan).
+    let w = summary(&later, &s).await["wants"].clone();
+    assert_eq!(w, get_as(&later, &s, "/api/wants").await.json);
+}
+
+/// S3-R29: a tap whose bank text has simply not come yet is not blocked.
+#[tokio::test]
+async fn a_tap_not_seen_yet_is_not_blocked() {
+    let t = app_at(None, NOW).await;
+    let s = person(&t).await;
+    let p = seed(&t, &s).await;
+    let tb = take_back(&t, &s, &p, 200_000).await;
+    ok(&t, &s, "/api/wants/take-back/moved", json!({"take_back_id": tb})).await;
+    assert_eq!(unseen(&t, &s, &tb).await, Some(200_000));
+    assert!(listed(&t, &s, &tb).await["blocked"].is_null());
+    // A debit of another amount nearby, answered as a bill, blocks nothing either.
+    bank_shows(&t, &s, 200, "10Dec26", LATER, 430_599_990_900, false).await;
+    let other = debit_id(&t, &s).await;
+    ok(&t, &s, "/api/money/questions/answer", json!({"txn_id": other, "parts": [{"kind": "invested", "amount_paise": 20_000}]})).await;
+    assert!(listed(&t, &s, &tb).await["blocked"].is_null());
+}
+
+/// S3-R19 Minor A (M6): an answer that no longer fits leaves its question open again with the
+/// earlier parts; the server says so (`reopened`). An answered one and an unanswered one do not.
+#[tokio::test]
+async fn a_question_whose_answer_no_longer_fits_is_reopened() {
+    let t = app_at(None, NOW).await;
+    let s = person(&t).await;
+    let p = seed(&t, &s).await;
+    bank_shows(&t, &s, 2000, "10Dec26", LATER, 430_599_990_700, false).await;
+    let later = app_at(Some(t.db.clone()), LATER).await;
+    let txn = debit_id(&t, &s).await;
+    assert_eq!(question(&later, &s, &txn).await["reopened"], false, "unanswered");
+    ok(&later, &s, "/api/money/questions/answer", json!({"txn_id": txn, "parts": [{"kind": "want", "amount_paise": 200_000, "goal_id": format!("{p}b")}]})).await;
+    assert_eq!(question(&later, &s, &txn).await["reopened"], false, "answered");
+    // The stored answer no longer fits (as after an undo moved the money it counted on): here it
+    // asks more of the envelope than the withdrawal was.
+    exec(&t, &s, &p, "UPDATE reserve_answers SET amount_paise = 900000 WHERE user_id = '{u}'").await;
+    let q = question(&later, &s, &txn).await;
+    assert_eq!((q["answered_paise"].as_i64(), q["parts"].as_array().map(Vec::len)), (Some(0), Some(1)), "{q}");
+    assert_eq!(q["reopened"], true);
+}
+
+/// M5: every month the sheet offers (`months`) is one afford answers: a small price in any of them
+/// fits, never "Not within 12 months" because the month is out of range.
+#[tokio::test]
+async fn each_offered_month_is_answered() {
+    let t = app_at(None, NOW).await;
+    let s = person(&t).await;
+    seed(&t, &s).await;
+    let months = get_as(&t, &s, "/api/wants").await.json["months"].as_array().unwrap().clone();
+    assert_eq!(months.len(), 12);
+    for m in months {
+        let r = post_as(&t, &s, "/api/plan/afford", json!({"amount": "100", "when": m["value"]})).await;
+        assert_eq!(r.status, StatusCode::OK, "{m}: {}", r.text);
+        assert_ne!(r.json["verdict"], "not_within_12", "{m}: {}", r.json);
+        assert!(r.json["headline"].as_str().unwrap().contains(m["word"].as_str().unwrap()) || r.json["verdict"] == "fits_now", "{m}: {}", r.json);
+    }
+}

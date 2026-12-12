@@ -2,7 +2,7 @@
 //!
 //! 1. **Now:** from personal money that is both left and safe to spend (the live plan's figures,
 //!    money moved back from envelopes included, S3-R14), less this period's EMI instalments, held
-//!    back always (S3-R25); a named envelope first; else by pausing envelopes whose money has not
+//!    back always (S3-R25) and owed even when more than is free (S3-R28: no floor); a named envelope first; else by pausing envelopes whose money has not
 //!    moved this month (each counted for what planning again with it made really frees, S3-R23),
 //!    then taking back from what they hold, lowest priority first.
 //! 2. **Later:** the first number of months `k` (1..=12) where putting `ceil(need / k)` a month into
@@ -251,7 +251,9 @@ pub fn afford(input: &PlanInput, plan: &Plan, ask: &AffordAsk) -> AffordAnswer {
     // S3-R25: this period's EMI instalments are held back, always.
     let held = held_now(input, money_month(plan.period.start, input.settings.household.pays_next_month_from_day));
     let raw = plan.spending.personal_left_paise.min(plan.safe_to_spend.paise).max(0);
-    let free = raw.saturating_sub(held).max(0);
+    // S3-R28: no floor. An instalment held back is owed: free below it is a shortfall the steps
+    // must cover too.
+    let free = raw.saturating_sub(held);
     let named = ask.envelope_id.as_deref().and_then(|id| envelope(input, plan, id));
     let at = Ask { input, plan, price: ask.price_paise, free, held, raw, named, ahead: &ahead };
     match ask.pay {
@@ -283,7 +285,8 @@ struct Ask<'a> {
     input: &'a PlanInput,
     plan: &'a Plan,
     price: i64,
-    /// Personal money both left and safe to spend, less the EMI instalments held back.
+    /// Personal money both left and safe to spend, less the EMI instalments held back: below ₹0
+    /// when the instalment is more than is free (S3-R28, owed all the same).
     free: i64,
     /// This period's EMI instalments, held back (S3-R25).
     held: i64,
@@ -305,15 +308,12 @@ impl Ask<'_> {
 
     /// The how line's start: personal money free, and the named envelope.
     /// Personal money free now: left and safe to spend, less the EMI instalments held back (S3-R25,
-    /// its own term so the owner sees why), never below ₹0.
+    /// its own term so the owner sees why); below ₹0 when the instalment is more than is free (S3-R28).
     fn have(&self) -> How {
         let raw = self.raw;
         let mut how = How::new(Term::new("Personal money free", raw));
         if self.held > 0 {
             how = how.minus("EMI instalment held back", self.held);
-            if self.held > raw {
-                how = how.plus("Not below ₹0", self.held - raw);
-            }
         }
         match self.named {
             Some((g, p)) => how.plus(g.name.clone(), p.saved_paise.max(0)),
@@ -353,7 +353,7 @@ impl Ask<'_> {
         let raw_free = |p: &Plan| p.spending.personal_left_paise.min(p.safe_to_spend.paise);
         let base = raw_free(&plan_of(self.input));
         let given = raw_free(self.plan);
-        let free_of = |p: &Plan| given.saturating_add(raw_free(p).saturating_sub(base)).saturating_sub(self.held).max(0);
+        let free_of = |p: &Plan| given.saturating_add(raw_free(p).saturating_sub(base)).saturating_sub(self.held);
         // Before the hold: what a pause frees goes first to the EMI instalment held back.
         let total_of = |p: &Plan| given.saturating_add(raw_free(p).saturating_sub(base)).max(0);
         let mut paused = self.input.clone();

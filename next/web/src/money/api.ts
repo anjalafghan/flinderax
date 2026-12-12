@@ -1,5 +1,5 @@
 // The Money place's reads and writes. Every write sends an Idempotency-Key and, once it lands,
-// refreshes the plan and the questions (the two are one engine run apart).
+// refreshes the plan, the questions, the moves and the wants (all one engine run apart).
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import api from "@/services/api";
@@ -9,6 +9,8 @@ export const moneyKeys = {
   plan: ["plan"] as const,
   questions: ["questions"] as const,
   moves: ["moves"] as const,
+  /** The Wants section's read: an answer, a balance or a move changes it too (I2). */
+  wants: ["wants"] as const,
 };
 
 export const getPlan = () => api.get<Plan>("/api/dashboard/summary").then((r) => r.data);
@@ -40,7 +42,7 @@ export function partlySeen(moves: MoveRow[] | undefined, accountId: string): Mov
 const noSignal = (count: number, err: unknown) => count < 2 && err instanceof TypeError;
 
 /**
- * A write that refreshes the plan, the questions and the moves when it is done. Each submit gets
+ * A write that refreshes the plan, the questions, the moves and the wants when it is done. Each submit gets
  * one Idempotency-Key, made when it is submitted: a retry after no signal sends the same key (the
  * server does it once), a new submit a new key.
  */
@@ -55,6 +57,7 @@ function useWrite<T>(url: string) {
         qc.invalidateQueries({ queryKey: moneyKeys.plan }),
         qc.invalidateQueries({ queryKey: moneyKeys.questions }),
         qc.invalidateQueries({ queryKey: moneyKeys.moves }),
+        qc.invalidateQueries({ queryKey: moneyKeys.wants }),
       ]),
   });
   return {

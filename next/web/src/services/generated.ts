@@ -282,13 +282,30 @@ ready_word: string | null,
 /**
  * When it is ready after its wished-for month: "Ready in February; ₹3,000 a month makes January".
  */
-late: string | null, status: EnvelopeStatus, this_month_paise: number, moved_this_period_paise: number, 
+late: string | null, 
+/**
+ * The line under it (S3-R30): "₹2,000 a month · ready in February", `late`, "Paused this month ·
+ * ₹2,000 a month from January · ready in March", "Holds all it is for" or "Nothing goes in a
+ * month yet".
+ */
+line: string, status: EnvelopeStatus, this_month_paise: number, moved_this_period_paise: number, 
 /**
  * Starts over this many months after it is bought.
  */
 repeat_months: number | null, };
 
 export type MonthChoice = { value: string, word: string, };
+
+export type Blocked = { 
+/**
+ * The withdrawal's question.
+ */
+txn_id: string, 
+/**
+ * "Your answer to ₹2,000 leaving Kotak on 10 Dec says it wasn't money moved to HDFC; this tap
+ * says it was. The bank can't show the move until one of them changes."
+ */
+text: string, };
 
 export type EnvelopeStatus = "filling" | "paused" | "ready" | "waiting";
 
@@ -300,7 +317,12 @@ name: string, reason: TakeBackReason, amount_paise: number, to_spending: boolean
 /**
  * "Move ₹2,000 from Kotak to HDFC" while it waits; "Moved ₹2,000 from Kotak to HDFC on 5 Oct".
  */
-text: string, };
+text: string, 
+/**
+ * Moved, but a Kotak debit answered as something else keeps the bank from showing it (S3-R29):
+ * the answer and the tap disagree. Set by the loader, which decides it as the links are.
+ */
+blocked: Blocked | null, };
 
 export type WantAction = { "action": "reorder", goal_ids: Array<string>, } | { "action": "monthly", goal_id: string, monthly_paise: number | null, } | { "action": "pause", goal_id: string, } | { "action": "resume", goal_id: string, } | { "action": "take_back", goal_id: string, amount_paise: number, to_spending: boolean, expect_saved_paise: number, } | { "action": "cancel_take_back", take_back_id: string, } | { "action": "bought", goal_id: string, price_paise: number, paid_from: PaidFrom, } | { "action": "moved_back", take_back_id: string, };
 
@@ -631,7 +653,12 @@ text: string,
 /**
  * The answer so far (empty when unanswered).
  */
-parts: Array<AnswerPart>, choices: Choices, txn_id: string, account_id: string, on: string, merchant: string | null, amount_paise: number, answered_paise: number, 
+parts: Array<AnswerPart>, 
+/**
+ * An answer is stored but no longer fits (after an undo, S3-R19 Minor A): the question is open
+ * again, with the earlier parts to start from.
+ */
+reopened: boolean, choices: Choices, txn_id: string, account_id: string, on: string, merchant: string | null, amount_paise: number, answered_paise: number, 
 /**
  * What the account had free just before it, replaying unanswered withdrawals oldest first.
  * For an answered one: what was free before it when its answer was worked out.

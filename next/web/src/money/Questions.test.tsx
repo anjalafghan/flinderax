@@ -22,6 +22,7 @@ const gift: QuestionView = {
   before_answers: [],
   text: "₹2,450 left Kotak on 8 Dec. What was it?",
   parts: [],
+  reopened: false,
   choices: {
     kinds: ["want", "want_from_savings", "need", "invested", "moved_to_spending"],
     want_goals: [{ id: "shoes", name: "Want A" }],
@@ -138,6 +139,7 @@ describe("Questions", () => {
     // its parts are still there: not an error, a question to finish.
     const reopened: QuestionView = {
       ...gift,
+      reopened: true,
       parts: [
         { kind: "invested", amount_paise: 200_000, goal_id: null, commitment_id: null },
         { kind: "moved_to_spending", amount_paise: 45_000, goal_id: null, commitment_id: null },
@@ -161,5 +163,14 @@ describe("Questions", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save the split" }));
     await waitFor(() => expect(posts.length).toBe(1));
     expect((posts[0]!.body as { parts: unknown[] }).parts).toEqual(reopened.parts);
+  });
+
+  test("a part-answered question is not called open again: only the server's reopened is", async () => {
+    // M6: parts on an open question alone are not a reopened one (money from before, a part left).
+    const part: QuestionView = { ...gift, answered_paise: 100_000, parts: [{ kind: "invested", amount_paise: 100_000, goal_id: null, commitment_id: null }] };
+    globalThis.fetch = (async () => new Response(JSON.stringify([part]), { status: 200 })) as unknown as typeof fetch;
+    renderPage(<Questions />);
+    await screen.findByText(gift.text);
+    expect(screen.queryByText("Open again, earlier parts pre-filled")).toBeNull();
   });
 });

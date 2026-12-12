@@ -234,3 +234,47 @@ fn reason_str(r: TakeBackReason) -> &'static str {
 #[cfg(test)]
 #[path = "wants_tests.rs"]
 mod tests;
+
+/// S3-R29: marks each listed take back whose "I moved it" a Kotak debit answered as something else
+/// keeps from being seen ([`super::tap_links::blocked_taps`]), with the server's sentence. Reads only.
+pub async fn mark_blocked(conn: &mut SqliteConnection, user_id: &str, today: Date, offset_minutes: i64, plan: &mut crate::rules::money::Plan) -> Result<(), AppError> {
+    use crate::rules::money::{calendar::short_date, envelopes::Blocked, how::format_inr};
+    let listed: Vec<&str> = plan.wants.take_backs.iter().filter(|t| t.moved_on.is_some()).map(|t| t.id.as_str()).collect();
+    if listed.is_empty() {
+        return Ok(());
+    }
+    let moved: Vec<(String, String, String)> = sqlx::query_as(
+        "SELECT t.take_back_id, m.move_id, m.created_at FROM take_backs t JOIN moves m ON m.move_id = t.move_id AND m.mode = 'moved' WHERE t.user_id = ?",
+    )
+    .bind(user_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    let moved: Vec<(String, String, Date)> =
+        moved.into_iter().filter(|(id, ..)| listed.contains(&id.as_str())).filter_map(|(id, m, at)| Some((id, m, local_day_of(&at, offset_minutes)?))).collect();
+    let (Some(lo), Some(hi)) = (moved.iter().map(|m| m.2).min(), moved.iter().map(|m| m.2).max()) else { return Ok(()) };
+    let ctx = super::transfers::Ctx::load(conn, user_id, today, offset_minutes).await?;
+    let blocked = super::tap_links::blocked_taps(conn, &ctx, user_id, lo, hi).await?;
+    for (id, move_id, _) in &moved {
+        let Some(txn) = blocked.get(move_id) else { continue };
+        let row: Option<(i64, String, String)> = sqlx::query_as(
+            "SELECT t.amount_paise, t.occurred_on, a.name FROM transactions t JOIN accounts a ON a.account_id = t.account_id WHERE t.txn_id = ? AND t.user_id = ?",
+        )
+        .bind(txn)
+        .bind(user_id)
+        .fetch_optional(&mut *conn)
+        .await?;
+        let Some((amount, on, account)) = row else { continue };
+        let day = parse_ymd_prefix(&on).map_or(on.clone(), short_date);
+        let spend = plan.accounts.iter().find(|a| a.role == crate::rules::money::input::Role::Spending).map_or("your spending account".to_string(), |a| a.name.clone());
+        if let Some(t) = plan.wants.take_backs.iter_mut().find(|t| &t.id == id) {
+            t.blocked = Some(Blocked {
+                txn_id: txn.clone(),
+                text: format!(
+                    "Your answer to {} leaving {account} on {day} says it wasn't money moved to {spend}; this tap says it was. The bank can't show the move until one of them changes.",
+                    format_inr(amount)
+                ),
+            });
+        }
+    }
+    Ok(())
+}

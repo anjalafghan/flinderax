@@ -21,7 +21,7 @@
 use serde::{Deserialize, Serialize};
 use time::Date;
 
-use super::calendar::{add_months, clamped, month_word};
+use super::calendar::{add_months, clamped, first_of_month, month_word};
 use super::envelopes::ready_month;
 use super::goals::GoalPlan;
 use super::how::format_inr;
@@ -453,8 +453,20 @@ pub fn preview(input: &PlanInput, plan: &Plan, goal_id: &str, amount: i64) -> Re
     let ready_after = ready_when(g, p, held.saturating_sub(amount), input.today);
     let ask = format!("Take {} from {}?", format_inr(amount), g.name);
     let month = |d: Date| month_word(d, input.today);
+    // S3-R30: one that follows its date stays on its date and asks more a month from next month.
+    let pace = match (g.monthly, g.by) {
+        (None, Some(wish)) => {
+            let from = super::calendar::money_month(super::period::Period::of(input.today, &input.incomes).start, input.settings.household.pays_next_month_from_day) + 1;
+            let months = super::goals::months_until(first_of_month(from), wish);
+            let ask_with = |saved: i64| super::goals::per_month(g.target.saturating_sub(saved).max(0), months);
+            let (now, then) = (ask_with(p.saved_paise), ask_with(p.saved_paise - amount));
+            (then != now).then(|| format!(", at {} a month from {}, not {}", format_inr(then), month(first_of_month(from)), format_inr(now)))
+        }
+        _ => None,
+    }
+    .unwrap_or_default();
     let text = match (ready_before, ready_after) {
-        (Some(b), Some(a)) if b == a => format!("{ask} {} is still ready in {}.", g.name, month(a)),
+        (Some(b), Some(a)) if b == a => format!("{ask} {} is still ready in {}{pace}.", g.name, month(a)),
         (Some(b), Some(a)) => format!("{ask} {} is ready in {}, not {}.", g.name, month(a), month(b)),
         (_, Some(a)) => format!("{ask} {} is ready in {}.", g.name, month(a)),
         (Some(_), None) => format!("{ask} With nothing a month, {} won't fill again.", g.name),

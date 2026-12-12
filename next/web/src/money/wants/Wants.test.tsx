@@ -3,7 +3,7 @@ import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/re
 
 import type { MoveRow, QuestionView, TakeBackOut, WantsOut } from "@/services/generated";
 import { renderPage } from "@/test/page";
-import { envelopeB, fakeFetch, wants } from "./testData";
+import { envelopeA, envelopeB, fakeFetch, wants } from "./testData";
 import { Wants } from "./Wants";
 
 const realFetch = globalThis.fetch;
@@ -27,6 +27,7 @@ const waiting: TakeBackOut = {
   to_spending: true,
   moved_on: null,
   text: "Move ₹1,000 from Kotak to HDFC",
+  blocked: null,
 };
 
 const question = (over: Partial<QuestionView>): QuestionView => ({
@@ -43,6 +44,7 @@ const question = (over: Partial<QuestionView>): QuestionView => ({
   before_answers: [],
   text: "₹1,000 left Kotak on 10 Dec. What was it?",
   parts: [],
+  reopened: false,
   choices: { kinds: ["want", "invested"], want_goals: [{ id: "a", name: "Want A" }, { id: "b", name: "Want B" }], need_goals: [], bills: [], spending_account: "HDFC", split: true },
   ...over,
 });
@@ -57,8 +59,8 @@ describe("Wants", () => {
     expect(at.every((i) => i >= 0)).toBe(true);
     expect([...at].sort((x, y) => x - y)).toEqual(at);
     expect(within(lines).getByText("Personal")).toBeTruthy();
-    // The sum itself, from the same terms.
-    expect(screen.getByText("₹28,460 Wants − ₹16,000 Dates − ₹5,064 Want goals − ₹1,999 Wants paid as fixed payments = ₹5,397 Personal")).toBeTruthy();
+    // M1: the lines are the sum; it is not written out again below them.
+    expect(screen.queryByText(/= ₹5,397 Personal/)).toBeNull();
   });
 
   test("a skipped need and the ₹0 floor are lines too, so the lines add up", async () => {
@@ -87,6 +89,25 @@ describe("Wants", () => {
     expect(within(b).getByText("₹2,532 a month · ready in February")).toBeTruthy();
     expect(within(b).getByText("Filling")).toBeTruthy();
     expect(within(b).getByText("₹7,000 of ₹15,192")).toBeTruthy();
+  });
+
+  test("a paused envelope's line is the server's, word for word", async () => {
+    // M2: the web writes no line of its own; a paused one names when it starts again.
+    const line = "Paused this month · ₹2,532 a month from January · ready in April";
+    serve({ ...wants, envelopes: [envelopeA, { ...envelopeB, status: "paused", monthly_paise: 0, line }] });
+    renderPage(<Wants />);
+    const b = await screen.findByRole("listitem", { name: "Want B" });
+    expect(within(b).getByText(line)).toBeTruthy();
+  });
+
+  test("only the grip drags an envelope", async () => {
+    // M4: text in the card can be selected; the handle is what moves it.
+    serve();
+    renderPage(<Wants />);
+    const b = await screen.findByRole("listitem", { name: "Want B" });
+    expect(b.getAttribute("draggable")).toBeNull();
+    const grip = within(b).getByLabelText("Drag Want B");
+    expect(grip.getAttribute("draggable")).toBe("true");
   });
 
   test("Move Want B up posts the new order with an Idempotency-Key", async () => {
@@ -163,20 +184,27 @@ describe("Wants", () => {
     expect(posts[1]!).toMatchObject({ url: "/api/wants/take-back/cancel", body: { take_back_id: "tb1" } });
   });
 
-  test("a moved take back the bank can't show, because its debit was answered otherwise, says so", async () => {
-    const moved: TakeBackOut = { ...waiting, moved_on: "2026-12-10", text: "Moved ₹1,000 from Kotak to HDFC on 10 Dec" };
-    const tap: MoveRow = {
-      move_id: "m1", kind: "take_back", key: "tb1", amount_paise: 100_000, mode: "moved", from_account_id: "kotak", to_account_id: "hdfc",
-      created_at: "2026-12-10T05:00:00Z", source: "tap", to_txn_id: null, unseen_paise: 100_000, seen_paise: 0,
-    };
-    const invested = question({ answered_paise: 100_000, parts: [{ kind: "invested", amount_paise: 100_000, goal_id: null, commitment_id: null }] });
-    serve({ ...wants, take_backs: [moved] }, [tap], [invested]);
+  test("a moved take back the server marks blocked says so, in the server's words", async () => {
+    // S3-R29: the server decides it (the tap and the answer to that debit disagree); the web only
+    // shows its sentence and points to the question.
+    const text = "Your answer to ₹1,000 leaving Kotak on 10 Dec says it wasn't money moved to HDFC; this tap says it was. The bank can't show the move until one of them changes.";
+    const moved: TakeBackOut = { ...waiting, moved_on: "2026-12-10", text: "Moved ₹1,000 from Kotak to HDFC on 10 Dec", blocked: { txn_id: "debit", text } };
+    serve({ ...wants, take_backs: [moved] });
     renderPage(<Wants />);
     const row = await screen.findByRole("listitem", { name: "Take back from Want B" });
-    const note = await within(row).findByText(/disagree/);
-    expect(note.textContent).toContain("₹1,000 left Kotak on 10 Dec");
+    expect(within(row).getByText(text)).toBeTruthy();
     expect(within(row).getByRole("link", { name: "Fix it in What was it?" }).getAttribute("href")).toBe("#question-debit");
     expect(within(row).queryByRole("button", { name: "I moved it" })).toBeNull();
+  });
+
+  test("a moved take back the server does not mark says nothing more, whatever the questions hold", async () => {
+    const moved: TakeBackOut = { ...waiting, moved_on: "2026-12-10", text: "Moved ₹1,000 from Kotak to HDFC on 10 Dec" };
+    const invested = question({ answered_paise: 100_000, parts: [{ kind: "invested", amount_paise: 100_000, goal_id: null, commitment_id: null }] });
+    serve({ ...wants, take_backs: [moved] }, [], [invested]);
+    renderPage(<Wants />);
+    const row = await screen.findByRole("listitem", { name: "Take back from Want B" });
+    expect(within(row).queryByRole("link")).toBeNull();
+    expect(row.textContent).not.toMatch(/disagree|can't show/);
   });
 
   test("envelope money is never called spendable", async () => {

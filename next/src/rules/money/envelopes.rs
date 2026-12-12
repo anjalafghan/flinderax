@@ -100,6 +100,10 @@ pub struct EnvelopeOut {
     pub ready_word: Option<String>,
     /// When it is ready after its wished-for month: "Ready in February; ₹3,000 a month makes January".
     pub late: Option<String>,
+    /// The line under it (S3-R30): "₹2,000 a month · ready in February", `late`, "Paused this month ·
+    /// ₹2,000 a month from January · ready in March", "Holds all it is for" or "Nothing goes in a
+    /// month yet".
+    pub line: String,
     pub status: EnvelopeStatus,
     pub this_month_paise: i64,
     pub moved_this_period_paise: i64,
@@ -121,6 +125,19 @@ pub struct TakeBackOut {
     #[ts(type = "string | null")]
     pub moved_on: Option<Date>,
     /// "Move ₹2,000 from Kotak to HDFC" while it waits; "Moved ₹2,000 from Kotak to HDFC on 5 Oct".
+    pub text: String,
+    /// Moved, but a Kotak debit answered as something else keeps the bank from showing it (S3-R29):
+    /// the answer and the tap disagree. Set by the loader, which decides it as the links are.
+    pub blocked: Option<Blocked>,
+}
+
+/// The withdrawal whose answer disagrees with a take back's "I moved it" (S3-R29).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
+pub struct Blocked {
+    /// The withdrawal's question.
+    pub txn_id: String,
+    /// "Your answer to ₹2,000 leaving Kotak on 10 Dec says it wasn't money moved to HDFC; this tap
+    /// says it was. The bank can't show the move until one of them changes."
     pub text: String,
 }
 
@@ -204,12 +221,13 @@ pub fn take_back_outs(input: &PlanInput, period_start: Date) -> Vec<TakeBackOut>
                 None => format!("Move {} from {rn} to {sn}", format_inr(t.amount)),
                 Some(d) => format!("Moved {} from {rn} to {sn} on {}", format_inr(t.amount), short_date(d)),
             },
+            blocked: None,
         })
         .collect()
 }
 
 /// One envelope: the plan's figures `g` for the goal `i`.
-fn envelope_out(g: &GoalPlan, i: &GoalIn, position: i64, today: Date) -> EnvelopeOut {
+fn envelope_out(g: &GoalPlan, i: &GoalIn, position: i64, today: Date, next_month: &str) -> EnvelopeOut {
     let monthly = i.monthly.unwrap_or(g.needs_monthly_paise).max(0);
     let full = g.saved_paise >= g.target_paise;
     let status = if full {
@@ -229,6 +247,15 @@ fn envelope_out(g: &GoalPlan, i: &GoalIn, position: i64, today: Date) -> Envelop
         }
         _ => None,
     };
+    let ready_word = g.ready_by.map(|d| month_word(d, today));
+    let line = match (status, &late, &ready_word) {
+        (EnvelopeStatus::Ready, ..) => "Holds all it is for".to_string(),
+        (EnvelopeStatus::Paused, _, Some(r)) if monthly > 0 => format!("Paused this month · {} a month from {next_month} · ready in {r}", format_inr(monthly)),
+        (EnvelopeStatus::Paused, ..) => "Paused this month".to_string(),
+        (_, Some(l), _) => l.clone(),
+        (EnvelopeStatus::Filling, _, Some(r)) => format!("{} a month · ready in {r}", format_inr(monthly)),
+        _ => "Nothing goes in a month yet".to_string(),
+    };
     EnvelopeOut {
         id: g.id.clone(),
         name: g.name.clone(),
@@ -239,8 +266,9 @@ fn envelope_out(g: &GoalPlan, i: &GoalIn, position: i64, today: Date) -> Envelop
         monthly_set: i.monthly.is_some(),
         wish_by: i.by,
         ready_by: g.ready_by,
-        ready_word: g.ready_by.map(|d| month_word(d, today)),
+        ready_word,
         late,
+        line,
         status,
         this_month_paise: g.this_month_paise,
         moved_this_period_paise: i.moved_this_period().max(0),
@@ -258,6 +286,7 @@ pub fn wants(input: &PlanInput, budget: &Budget) -> WantsOut {
         .filter_map(|g| input.goals.iter().find(|i| i.id == g.id).map(|i| (i, g)))
         .collect();
     envelopes.sort_by(|(a, _), (b, _)| (a.priority, &a.name, &a.id).cmp(&(b.priority, &b.name, &b.id)));
+    let months = months_ahead(input, start);
     WantsOut {
         allowance_paise: budget.spending_paise,
         dates_paise: dates_part(input),
@@ -265,9 +294,9 @@ pub fn wants(input: &PlanInput, budget: &Budget) -> WantsOut {
         wants_listed_paise: budget.wants_listed_paise,
         back_paise: back_from_envelopes(input, start),
         personal: budget.personal.clone(),
-        envelopes: envelopes.into_iter().zip(1i64..).map(|((i, g), n)| envelope_out(g, i, n, input.today)).collect(),
+        envelopes: envelopes.into_iter().zip(1i64..).map(|((i, g), n)| envelope_out(g, i, n, input.today, &months[0].word)).collect(),
         take_backs: take_back_outs(input, start),
-        months: months_ahead(input, start),
+        months,
     }
 }
 

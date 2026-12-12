@@ -65,6 +65,8 @@ pub async fn settled(conn: &mut SqliteConnection, user_id: &str, today: Date, no
         #[cfg(test)]
         let lowered = lowered | never_settles::pass(conn, user_id, now).await?;
         if !(posted || synced || lowered) {
+            let mut p = p;
+            super::wants::mark_blocked(conn, user_id, today, offset_minutes, &mut p).await?;
             return Ok(Some(Settled { wrote, input, plan: p }));
         }
         wrote = true;
@@ -73,7 +75,8 @@ pub async fn settled(conn: &mut SqliteConnection, user_id: &str, today: Date, no
         }
     }
     let input = load_input(conn, user_id, today, offset_minutes).await?;
-    let p = plan(&input);
+    let mut p = plan(&input);
+    super::wants::mark_blocked(conn, user_id, today, offset_minutes, &mut p).await?;
     Ok(Some(Settled { wrote, input, plan: p }))
 }
 

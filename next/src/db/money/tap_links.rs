@@ -98,11 +98,24 @@ struct Seen {
     answered_otherwise: i64,
 }
 
-/// Works the links out again for the days `lo..=hi` (see the module docs). `trigger` are the rows
-/// being written (their own allocation is worked out even when no tap touches them). Returns the
-/// rows a tap holds now.
-pub async fn relink(conn: &mut SqliteConnection, ctx: &mut Ctx, user_id: &str, lo: Date, hi: Date, trigger: &[String], now: OffsetDateTime) -> Result<HashSet<String>, AppError> {
-    let offset = ctx.offset_minutes();
+/// What the links are worked out from for the days `lo..=hi`: the taps, the bank rows and moves
+/// around them, the pairs, and the pure rows and taps [`cover`] shares out. Reads only.
+struct Working {
+    taps: Vec<TapFact>,
+    seen: Vec<Seen>,
+    moves: Vec<MoveFact>,
+    frozen: HashSet<String>,
+    held_tap: HashMap<String, (i64, i64)>,
+    paired: HashMap<String, String>,
+    back_rows: HashSet<String>,
+    rows: Vec<tap_cover::Row>,
+    pure_taps: Vec<tap_cover::Tap>,
+    /// Of each pure row's hold, what a debit's answer explains as anything but "moved to spending"
+    /// (S3-R19): what keeps a take back's tap from it.
+    answered: HashMap<String, i64>,
+}
+
+async fn working(conn: &mut SqliteConnection, ctx: &Ctx, user_id: &str, lo: Date, hi: Date) -> Result<Working, AppError> {
     let taps = load_taps(conn, ctx, user_id, lo - Duration::days(QUESTION_DAYS), hi + Duration::days(MATCH_DAYS)).await?;
     let first = taps.iter().map(|t| t.day - Duration::days(MATCH_DAYS)).min().map_or(lo, |d| d.min(lo));
     let last = taps.iter().map(|t| t.day + Duration::days(QUESTION_DAYS)).max().map_or(hi, |d| d.max(hi));
@@ -190,6 +203,7 @@ pub async fn relink(conn: &mut SqliteConnection, ctx: &mut Ctx, user_id: &str, l
     paired.extend(back_paired);
     let partner: HashMap<&str, &str> = paired.iter().map(|(c, d)| (d.as_str(), c.as_str())).collect();
     let mut rows: Vec<tap_cover::Row> = Vec::new();
+    let mut answered: HashMap<String, i64> = HashMap::new();
     for c in &credits {
         let debit = paired.get(&c.row.txn_id).and_then(|d| by_id.get(d.as_str()));
         rows.push(tap_cover::Row {
@@ -216,6 +230,9 @@ pub async fn relink(conn: &mut SqliteConnection, ctx: &mut Ctx, user_id: &str, l
             amount: c.row.amount,
             held: held.get(&c.row.txn_id).copied().unwrap_or(0) + debit.map_or(0, |d| d.answered_otherwise),
         });
+        if let Some(d) = debit.filter(|d| d.answered_otherwise > 0) {
+            answered.insert(c.row.txn_id.clone(), d.answered_otherwise);
+        }
     }
     for d in debits.iter().chain(&back_debits) {
         // A debit alone is a tap's only when it says it went to oneself.
@@ -231,6 +248,9 @@ pub async fn relink(conn: &mut SqliteConnection, ctx: &mut Ctx, user_id: &str, l
             amount: d.row.amount,
             held: held.get(&d.row.txn_id).copied().unwrap_or(0) + d.answered_otherwise,
         });
+        if d.answered_otherwise > 0 {
+            answered.insert(d.row.txn_id.clone(), d.answered_otherwise);
+        }
     }
     let pure_taps: Vec<tap_cover::Tap> = taps
         .iter()
@@ -239,6 +259,18 @@ pub async fn relink(conn: &mut SqliteConnection, ctx: &mut Ctx, user_id: &str, l
             tap_cover::Tap { id: t.id.clone(), day: t.day, order: t.order.clone(), amount: t.amount, from: t.from.clone(), to: t.to.clone(), held_from: hf, held_to: ht }
         })
         .collect();
+    Ok(Working { taps, seen, moves, frozen, held_tap, paired, back_rows, rows, pure_taps, answered })
+}
+
+/// Works the links out again for the days `lo..=hi` (see the module docs). `trigger` are the rows
+/// being written (their own allocation is worked out even when no tap touches them). Returns the
+/// rows a tap holds now.
+pub async fn relink(conn: &mut SqliteConnection, ctx: &mut Ctx, user_id: &str, lo: Date, hi: Date, trigger: &[String], now: OffsetDateTime) -> Result<HashSet<String>, AppError> {
+    let offset = ctx.offset_minutes();
+    let Working { taps, seen, moves, frozen, held_tap, paired, back_rows, rows, pure_taps, .. } = working(conn, ctx, user_id, lo, hi).await?;
+    let by_id: HashMap<&str, &Seen> = seen.iter().map(|s| (s.row.txn_id.as_str(), s)).collect();
+    let in_set: HashSet<&str> = taps.iter().map(|t| t.id.as_str()).collect();
+    let amount_of = |txn: &str| by_id.get(txn).map(|s| s.row.amount);
     let shares = cover(&pure_taps, &rows);
     let row_of: HashMap<&str, &tap_cover::Row> = rows.iter().map(|r| (r.id.as_str(), r)).collect();
     // The bank rows of a pure row: (credit, debit).
@@ -477,4 +509,32 @@ pub async fn record_tap(conn: &mut SqliteConnection, m: &super::moves::NewMove<'
 pub async fn tap_day(conn: &mut SqliteConnection, move_id: &str, offset_minutes: i64) -> Result<Option<Date>, AppError> {
     let at: Option<String> = sqlx::query_scalar("SELECT created_at FROM moves WHERE move_id = ?").bind(move_id).fetch_optional(&mut *conn).await?;
     Ok(at.and_then(|a| local_day_of(&a, offset_minutes)))
+}
+
+/// S3-R29: the take backs' taps (`move_id`s) tapped `lo..=hi` that a debit answered as anything but
+/// "moved to spending" keeps from being seen (S3-R19), with that debit's txn id. Decided the way
+/// [`relink`] decides, by sharing the rows out with and without those answers' holds: a tap is
+/// blocked only when the answer is what stops it taking a row. A tap whose bank text simply has not
+/// come is not. Reads only.
+pub async fn blocked_taps(conn: &mut SqliteConnection, ctx: &Ctx, user_id: &str, lo: Date, hi: Date) -> Result<HashMap<String, String>, AppError> {
+    let w = working(conn, ctx, user_id, lo, hi).await?;
+    let mut out = HashMap::new();
+    if w.answered.is_empty() || !w.taps.iter().any(|t| t.back) {
+        return Ok(out);
+    }
+    let shares = cover(&w.pure_taps, &w.rows);
+    let free: Vec<tap_cover::Row> = w.rows.iter().map(|r| tap_cover::Row { held: r.held - w.answered.get(&r.id).copied().unwrap_or(0), ..r.clone() }).collect();
+    let would = cover(&w.pure_taps, &free);
+    let taken = |shares: &[tap_cover::Share], tap: &str, row: &str| shares.iter().filter(|s| s.tap == tap && s.row == row).map(|s| s.paise).sum::<i64>();
+    for t in w.taps.iter().filter(|t| t.back) {
+        let blocking = w.rows.iter().filter(|r| w.answered.contains_key(&r.id)).find(|r| taken(&would, &t.id, &r.id) > taken(&shares, &t.id, &r.id));
+        if let Some(r) = blocking {
+            // The pure row is the credit of a pair; the answered debit is its partner.
+            let debit = if r.to.is_some() { w.paired.get(&r.id).cloned() } else { Some(r.id.clone()) };
+            if let Some(d) = debit {
+                out.insert(t.id.clone(), d);
+            }
+        }
+    }
+    Ok(out)
 }

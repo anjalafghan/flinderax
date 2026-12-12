@@ -73,8 +73,8 @@ export function Questions() {
 function Question({ q }: { q: QuestionView }) {
   const answer = useAnswer();
   // Parts kept from an answer that no longer fits (after an undo) open the split pre-filled.
-  const reopened = q.parts.length > 0;
-  const [mode, setMode] = useState<{ kind: AnswerKind } | "split" | null>(reopened ? "split" : null);
+  // Earlier parts start the split; the server says when the question is open again (M6).
+  const [mode, setMode] = useState<{ kind: AnswerKind } | "split" | null>(q.parts.length > 0 ? "split" : null);
   const [pick, setPick] = useState("");
   // Money from before is answered for what is still open of it.
   const due = q.amount_paise - q.answered_paise;
@@ -89,7 +89,7 @@ function Question({ q }: { q: QuestionView }) {
   return (
     <Panel as="article" id={`question-${q.txn_id}`} className="surface-enter flex flex-col gap-3">
       <p className="m-0 text-body-md font-semibold text-foreground">{q.text}</p>
-      {reopened && <p className="m-0 text-body-sm text-muted-foreground">Open again, earlier parts pre-filled</p>}
+      {q.reopened && <p className="m-0 text-body-sm text-muted-foreground">Open again, earlier parts pre-filled</p>}
       {q.merchant && <p className="m-0 text-body-sm text-muted-foreground">{q.merchant}</p>}
       <div className="flex flex-wrap gap-2">
         {q.choices.kinds.map((k) => (

@@ -8,7 +8,7 @@ import api from "@/services/api";
 import type { AffordAnswer, AffordApply, AffordBody, PaidFrom, TakeBackPreview, WantsDone, WantsOut } from "@/services/generated";
 import { moneyKeys } from "../api";
 
-export const wantsKey = ["wants"] as const;
+export const wantsKey = moneyKeys.wants;
 
 export const useWants = () => useQuery({ queryKey: wantsKey, queryFn: () => api.get<WantsOut>("/api/wants").then((r) => r.data) });
 

@@ -7525,6 +7525,7 @@
           {
             "id": "Want A",
             "late": null,
+            "line": "₹2,532 a month · ready in March",
             "monthly_paise": 253200,
             "monthly_set": false,
             "moved_this_period_paise": 0,
@@ -7542,6 +7543,7 @@
           {
             "id": "Want B",
             "late": null,
+            "line": "₹2,532 a month · ready in March",
             "monthly_paise": 253200,
             "monthly_set": false,
             "moved_this_period_paise": 0,

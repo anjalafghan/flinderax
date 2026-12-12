@@ -334,11 +334,15 @@ fn the_instalment_is_always_held_back_now() {
     // ₹1,185 free: ₹1,185 fits from personal money, ₹1,186 does not.
     assert_eq!(afford(&i, &p, &ask(118_500)).verdict, Verdict::FitsNow);
     assert_ne!(afford(&i, &p, &ask(118_600)).headline, "Fits from your personal money");
-    // Never below ₹0: ₹3,000 left and safe to spend, ₹3,815 held.
+    // S3-R28: no "Not below ₹0". ₹3,000 left and safe to spend, ₹3,815 held: the ₹815 the
+    // instalment is short of is owed too, so a pause first covers it.
     (p.spending.personal_left_paise, p.safe_to_spend.paise) = (300_000, 300_000);
     let v = afford(&i, &p, &ask(10_000));
     assert!(v.how.sums());
-    assert_eq!(v.how.terms[..3], [Term::new("Personal money free", 300_000), Term::new("EMI instalment held back", -HELD), Term::new("Not below ₹0", HELD - 300_000)]);
+    assert!(v.how.terms.iter().all(|t| t.label != "Not below ₹0"), "{:?}", v.how);
+    assert_eq!(v.how.terms[..2], [Term::new("Personal money free", 300_000), Term::new("EMI instalment held back", -HELD)]);
+    assert_eq!(steps(&v), [(StepKind::Pause, "Want B", 253_200)]);
+    assert_eq!(v.how.result_paise, 300_000 - HELD + 253_200 - 10_000);
     // No EMI running: nothing held, no term.
     let mut j = owner();
     j.emis.clear();
@@ -418,7 +422,9 @@ fn a_pause_that_frees_nothing_is_not_offered() {
     let p = plan(&i);
     let v = afford(&i, &p, &ask(200_000));
     assert_eq!(v.verdict, Verdict::FitsIf);
-    assert_eq!(steps(&v), [(StepKind::TakeBack, "Want B", 200_000)]);
+    // S3-R28: the ₹3,815 instalment held back is owed from ₹0 free, so the take back covers it too.
+    assert_eq!(steps(&v), [(StepKind::TakeBack, "Want B", 200_000 + HELD)]);
+    assert!(v.how.sums());
 }
 
 #[test]
@@ -464,8 +470,40 @@ fn a_pause_that_refills_the_emi_hold_says_why() {
     let v = afford(&i, &p, &ask(50_000));
     assert!(v.how.sums(), "{v:?}");
     assert_eq!(v.verdict, Verdict::FitsIf);
-    assert_eq!(steps(&v), [(StepKind::Pause, "Want B", 71_700)]);
+    // S3-R28: the pause counts for its whole share; ₹1,815 of it only pays what is owed.
+    assert_eq!(steps(&v), [(StepKind::Pause, "Want B", 253_200)]);
+    assert_eq!(v.how.result_paise, 200_000 - HELD + 253_200 - 50_000);
     assert_eq!(v.steps[0].effect, "Want B is ready a month later; ₹1,815 of its ₹2,532 refills the EMI instalment held back");
     // With the hold already covered, a pause says only what it does.
     assert_eq!(answer(&i, &ask(400_000)).steps[0].effect, "Want B is ready a month later");
+}
+
+#[test]
+fn an_emi_shortfall_is_covered_by_the_steps_never_floored() {
+    // S3-R28, the production shape: ₹2,643.60 free against a ₹3,815 instalment; ₹4,000 from an
+    // envelope holding ₹4,285.71 is not enough once the ₹1,171.40 owed is counted, so the take
+    // back grows or the answer is not "₹0 Left".
+    let mut i = owner();
+    for g in i.goals.iter_mut() {
+        (g.skipped, g.saved, g.saved_before) = (true, 0, 0);
+    }
+    let b = i.goals.iter_mut().find(|g| g.id == "Want B").unwrap();
+    (b.skipped, b.saved, b.saved_before) = (true, 600_000, 600_000);
+    let mut p = plan(&i);
+    (p.spending.personal_left_paise, p.safe_to_spend.paise) = (264_360, 264_360);
+    let v = afford(&i, &p, &ask(400_000));
+    assert!(v.how.sums(), "{v:?}");
+    assert!(v.how.terms.iter().all(|t| t.label != "Not below ₹0"), "{:?}", v.how);
+    assert_eq!(v.verdict, Verdict::FitsIf, "{v:?}");
+    assert_eq!(steps(&v), [(StepKind::TakeBack, "Want B", 400_000 + HELD - 264_360)]);
+    assert_eq!(v.how.result_paise, 0);
+    // An envelope too small for the price and what is owed: never "Fits".
+    let b = i.goals.iter_mut().find(|g| g.id == "Want B").unwrap();
+    (b.saved, b.saved_before) = (428_571, 428_571);
+    let mut p = plan(&i);
+    (p.spending.personal_left_paise, p.safe_to_spend.paise) = (264_360, 264_360);
+    let v = afford(&i, &p, &ask(400_000));
+    assert!(v.how.sums(), "{v:?}");
+    assert_ne!(v.verdict, Verdict::FitsIf, "{v:?}");
+    assert_ne!(v.verdict, Verdict::FitsNow, "{v:?}");
 }

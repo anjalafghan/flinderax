@@ -280,3 +280,23 @@ fn the_months_ahead_are_the_money_months_afford_takes() {
     assert_eq!((w.months[10].value.as_str(), w.months[10].word.as_str()), ("2027-11", "November"));
     assert_eq!((w.months[11].value.as_str(), w.months[11].word.as_str()), ("2027-12", "December 2027"));
 }
+
+#[test]
+fn an_envelope_says_its_line() {
+    // S3-R30 (M2): the line under an envelope is the server's, a paused one's included.
+    let filling = envelope(&plan(&shoes(date!(2027 - 06 - 01), Some(200_000))).wants, "shoes").clone();
+    assert_eq!(filling.line, "₹2,000 a month · ready in February");
+    let mut i = shoes(date!(2027 - 06 - 01), Some(200_000));
+    goal_mut(&mut i, "shoes").skipped = true;
+    let paused = envelope(&plan(&i).wants, "shoes").clone();
+    assert_eq!(paused.status, EnvelopeStatus::Paused);
+    assert_eq!(paused.line, "Paused this month · ₹2,000 a month from January · ready in March");
+    let late = envelope(&plan(&shoes(date!(2027 - 01 - 01), Some(200_000))).wants, "shoes").clone();
+    assert_eq!(late.line, "Ready in February; ₹3,000 a month makes January");
+    let mut j = gold();
+    j.goals.push(want("full", 6_000, 6_000, None));
+    j.goals.push(want("undated", 6_000, 0, None));
+    let w = plan(&j).wants;
+    assert_eq!(envelope(&w, "full").line, "Holds all it is for");
+    assert_eq!(envelope(&w, "undated").line, "Nothing goes in a month yet");
+}

@@ -17,14 +17,6 @@ const STATUS: Record<EnvelopeStatus, string> = {
   waiting: "Waiting",
 };
 
-/** "₹2,532 a month · ready in March", or the server's own line when it is late for its date. */
-function pace(e: EnvelopeOut): string {
-  if (e.late) return e.late;
-  if (e.status === "ready") return "Holds all it is for";
-  if (e.monthly_paise <= 0 || !e.ready_word) return "Nothing goes in a month yet";
-  return `${inr(e.monthly_paise)} a month · ready in ${e.ready_word}`;
-}
-
 type Props = {
   envelope: EnvelopeOut;
   first: boolean;
@@ -35,7 +27,7 @@ type Props = {
   pending: boolean;
 };
 
-/** One envelope: what it holds, its pace, its place in the list and what can be done with it. */
+/** One envelope: what it holds, its line (the server's), its place in the list and what can be done with it. Only the grip drags it. */
 export function EnvelopeRow({ envelope: e, first, last, onMove, onDropOn, onTakeBack, pending }: Props) {
   const [open, setOpen] = useState(false);
   const [over, setOver] = useState(false);
@@ -52,11 +44,6 @@ export function EnvelopeRow({ envelope: e, first, last, onMove, onDropOn, onTake
     <Panel
       as="li"
       aria-label={e.name}
-      draggable
-      onDragStart={(ev) => {
-        ev.dataTransfer.setData("text/plain", e.id);
-        ev.dataTransfer.effectAllowed = "move";
-      }}
       onDragOver={(ev) => {
         ev.preventDefault();
         setOver(true);
@@ -66,7 +53,18 @@ export function EnvelopeRow({ envelope: e, first, last, onMove, onDropOn, onTake
       className={over ? "flex flex-col gap-2 border-foreground" : "flex flex-col gap-2"}
     >
       <div className="flex items-start gap-2">
-        <GripVertical aria-hidden className="mt-0.5 h-4 w-4 shrink-0 cursor-grab text-muted-foreground" />
+        <span
+          role="img"
+          aria-label={`Drag ${e.name}`}
+          draggable
+          onDragStart={(ev) => {
+            ev.dataTransfer.setData("text/plain", e.id);
+            ev.dataTransfer.effectAllowed = "move";
+          }}
+          className="mt-0.5 shrink-0 cursor-grab text-muted-foreground active:cursor-grabbing"
+        >
+          <GripVertical aria-hidden className="h-4 w-4" />
+        </span>
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <div className="flex items-baseline justify-between gap-3">
             <h3 className="m-0 truncate text-card-title text-foreground">{e.name}</h3>
@@ -79,7 +77,7 @@ export function EnvelopeRow({ envelope: e, first, last, onMove, onDropOn, onTake
       </div>
       <Bar pct={e.target_paise > 0 ? (e.saved_paise / e.target_paise) * 100 : 0} accent={e.status === "ready" ? "emerald" : "ink"} />
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="m-0 text-body-sm text-muted-foreground">{pace(e)}</p>
+        <p className="m-0 text-body-sm text-muted-foreground">{e.line}</p>
         <div className="flex gap-1.5">
           <button type="button" aria-label={`Move ${e.name} up`} className={pillClass} disabled={first || pending} onClick={() => onMove(-1)}>
             <ArrowUp aria-hidden className="h-3.5 w-3.5" />

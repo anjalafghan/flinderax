@@ -1,9 +1,7 @@
 import { useState } from "react";
 
 import { Panel, SectionHead, pillClass } from "@/components/ui/panel";
-import type { EnvelopeOut, MoveRow, QuestionView, TakeBackOut, Term } from "@/services/generated";
-import { useMoves, useQuestions } from "../api";
-import { HowLine } from "../HowLine";
+import type { EnvelopeOut, TakeBackOut, Term } from "@/services/generated";
 import { inr } from "../format";
 import { AffordSheet } from "./AffordSheet";
 import { EnvelopeRow } from "./EnvelopeRow";
@@ -59,7 +57,6 @@ export function Wants() {
             <span className="font-mono font-semibold tabular-nums text-foreground">{inr(w.personal.paise)}</span>
           </li>
         </ul>
-        <HowLine how={w.personal.how} />
         <p className="m-0 text-body-sm text-muted-foreground">Envelope money is kept for its want, in savings, until you take it back.</p>
         <div>
           <button type="button" className={pillClass} onClick={() => setAffording(true)}>
@@ -92,45 +89,23 @@ export function Wants() {
 }
 
 function TakeBacks({ takeBacks }: { takeBacks: TakeBackOut[] }) {
-  const moves = useMoves();
-  const questions = useQuestions();
   if (takeBacks.length === 0) return null;
   return (
     <ul aria-label="Taken back" className="m-0 flex list-none flex-col gap-3 p-0">
       {takeBacks.map((t) => (
-        <TakeBackRow key={t.id} t={t} moves={moves.data} questions={questions.data} />
+        <TakeBackRow key={t.id} t={t} />
       ))}
     </ul>
   );
 }
 
-const DAY = 86_400_000;
-const dayOf = (ymd: string) => Date.parse(`${ymd}T00:00:00Z`);
-
 /**
- * A moved take back the bank can't show because the Kotak debit it would be was answered as
- * something else (S3-R19 holds that answer): that question, if there is one within the three days
- * the bank's rows are matched over. The answer and the tap disagree; one of them is wrong.
+ * One take back: waiting to move (I moved it, or Cancel), or moved. A moved one the server marks
+ * `blocked` (S3-R29: the answer to that Kotak debit and this tap disagree) says so in its words.
  */
-function disagreement(t: TakeBackOut, moves: MoveRow[] | undefined, questions: QuestionView[] | undefined): QuestionView | null {
-  if (!t.moved_on) return null;
-  const tap = (moves ?? []).find((m) => m.key === t.id && m.source === "tap");
-  if (!tap || tap.unseen_paise <= 0) return null;
-  const on = dayOf(t.moved_on);
-  return (
-    (questions ?? []).find(
-      (q) =>
-        q.account_id === tap.from_account_id &&
-        Math.abs(dayOf(q.on) - on) <= 3 * DAY &&
-        q.parts.some((p) => p.kind !== "moved_to_spending"),
-    ) ?? null
-  );
-}
-
-function TakeBackRow({ t, moves, questions }: { t: TakeBackOut; moves: MoveRow[] | undefined; questions: QuestionView[] | undefined }) {
+function TakeBackRow({ t }: { t: TakeBackOut }) {
   const moved = useMovedBack();
   const cancel = useCancelTakeBack();
-  const odd = disagreement(t, moves, questions);
   return (
     <Panel as="li" aria-label={`Take back from ${t.name}`} className="flex flex-col gap-2">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -150,10 +125,10 @@ function TakeBackRow({ t, moves, questions }: { t: TakeBackOut; moves: MoveRow[]
           </div>
         </>
       ) : (
-        odd && (
+        t.blocked && (
           <p className="m-0 text-body-sm text-foreground">
-            Your answer to "{odd.text}" and this tap disagree: the answer says it wasn't money moved to your spending account, so the bank can't show this move.{" "}
-            <a href={`#question-${odd.txn_id}`} className="underline">
+            {t.blocked.text}{" "}
+            <a href={`#question-${t.blocked.txn_id}`} className="underline">
               Fix it in What was it?
             </a>
           </p>

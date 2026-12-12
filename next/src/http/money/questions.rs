@@ -73,6 +73,9 @@ pub struct QuestionView {
     pub text: String,
     /// The answer so far (empty when unanswered).
     pub parts: Vec<AnswerPart>,
+    /// An answer is stored but no longer fits (after an undo, S3-R19 Minor A): the question is open
+    /// again, with the earlier parts to start from.
+    pub reopened: bool,
     pub choices: Choices,
 }
 
@@ -110,6 +113,7 @@ pub async fn list(State(state): State<AppState>, Extension((user_id, _)): User) 
             let account_name = input.accounts.iter().find(|a| a.id == q.account_id).map_or_else(String::new, |a| a.name.clone());
             let before = before_account(&q.txn_id).is_some();
             let open = q.amount_paise.saturating_sub(q.answered_paise);
+            let parts = input.answers.iter().find(|a| a.txn_id == q.txn_id).map(|a| a.parts.clone()).unwrap_or_default();
             QuestionView {
                 text: if before && open > 0 {
                     format!("{} of {account_name} money went before {} without an answer", format_inr(open), short_date(since))
@@ -118,7 +122,8 @@ pub async fn list(State(state): State<AppState>, Extension((user_id, _)): User) 
                 } else {
                     format!("{} left {account_name} on {}. What was it?", format_inr(q.amount_paise), short_date(q.on))
                 },
-                parts: input.answers.iter().find(|a| a.txn_id == q.txn_id).map(|a| a.parts.clone()).unwrap_or_default(),
+                parts: parts.clone(),
+                reopened: !before && q.answered_paise == 0 && !parts.is_empty(),
                 account_name,
                 question: q.clone(),
                 choices: Choices { split: !before, ..choices.clone() },

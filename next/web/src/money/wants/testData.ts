@@ -14,13 +14,23 @@ export const envelopeA: EnvelopeOut = {
   ready_by: "2027-03-01",
   ready_word: "March",
   late: null,
+  line: "₹2,532 a month · ready in March",
   status: "filling",
   this_month_paise: 253_200,
   moved_this_period_paise: 0,
   repeat_months: null,
 };
 
-export const envelopeB: EnvelopeOut = { ...envelopeA, id: "b", name: "Want B", position: 2, saved_paise: 700_000, ready_word: "February", ready_by: "2027-02-01" };
+export const envelopeB: EnvelopeOut = {
+  ...envelopeA,
+  id: "b",
+  name: "Want B",
+  position: 2,
+  saved_paise: 700_000,
+  ready_word: "February",
+  ready_by: "2027-02-01",
+  line: "₹2,532 a month · ready in February",
+};
 
 export const wants: WantsOut = {
   allowance_paise: 2_846_000,

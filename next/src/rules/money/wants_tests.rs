@@ -338,3 +338,16 @@ fn bought_from_kotak_is_checked_with_the_envelope_still_live() {
         assert_eq!(at(787_900), Ok(()), "repeat {repeat:?}");
     }
 }
+
+#[test]
+fn a_dated_envelope_says_its_new_monthly() {
+    // S3-R30: an envelope that follows its date is still ready on its date after a take back, but
+    // asks more a month from next month: the preview says how much.
+    let mut i = gold();
+    i.goals.push(GoalIn { name: "Birthday".into(), ..want("bday", 20_000, 4_000, Some(date!(2027 - 06 - 01))) });
+    let v = preview(&i, &plan(&i), "bday", 200_000).unwrap();
+    assert_eq!(v.text, "Take ₹2,000 from Birthday? Birthday is still ready in June, at ₹3,000 a month from January, not ₹2,666.67.");
+    // A set monthly amount does not change: only the month.
+    let s = shoes();
+    assert!(!preview(&s, &plan(&s), "shoes", 200_000).unwrap().text.contains("a month from"));
+}
