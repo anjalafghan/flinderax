@@ -189,9 +189,9 @@
   instant. Something joy recorded in the very second of the withdrawal's instant counts as before it
   (the withdrawal's instant is no earlier than its text reaching joy; the e2e seeds in one second).
 - S2-R45 draw instability: the goal sync shares the month's move from the plan as it stood at the
-  latest move (`PlanInput::as_moved`, answers to later withdrawals left out), so a later withdrawal
-  never re-shares it. Caveat: a second move after such a withdrawal re-shares the whole period row,
-  and the row is split over the moves by amount, so the earlier part (and the draw) can still move
-  then.
+  period's first move (`PlanInput::as_moved`, answers to later withdrawals left out; S3-R37, part 3
+  changed latest to first after N3), so a later withdrawal never re-shares it and reads stay steady.
+  A second move after such a withdrawal re-shares the period row once (it is split over the moves
+  by amount); parked to Stage 4, which records one row per move.
 - N2: the gold fixture's withdrawals and balance are synthetic (₹2,380, ₹31,870, Kotak ₹20,464;
   short ₹6,839), keeping ₹52,334 before the 9 Dec withdrawal. Migration 0005's comment is untouched.

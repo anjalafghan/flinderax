@@ -576,25 +576,25 @@ async fn a_seeded_target_ends_with_exactly_the_old_starter_slips() {
     assert_eq!(dump(&new, "joy_seed_activities").await, dump(&old, "joy_seed_activities").await);
 }
 
-/// The production copy's 5 Dec, in small: a card bill tapped as ₹119 and the period's ₹27,659, one
-/// ₹27,780 transfer for both, and a ₹27,000 transfer the same day that the old app also gave to the
-/// ₹27,659 tap (two cover rows with no share: each the whole row).
+/// A made-up 5 Dec, in small: a card bill tapped as ₹137 and the period's ₹25,843, one
+/// ₹25,982 transfer for both, and a ₹25,000 transfer the same day that the old app also gave to the
+/// ₹25,843 tap (two cover rows with no share: each the whole row).
 const FIVE_DEC: &str = "INSERT INTO transactions (txn_id, user_id, occurred_on, direction, amount_paise, merchant, category, account_id, source, raw_text, dedupe_key, created_at) VALUES
-    ('c27000', 'u1', '2026-12-05', 'credit', 2700000, 'Self', 'transfer', 'a_kotak', 'sms', 'Rs 27000 credited transfer from A KUMAR', 'c27000', '2026-12-05 15:20:00'),
-    ('d27000', 'u1', '2026-12-05', 'debit', 2700000, 'Self', 'transfer', 'a_hdfc', 'sms', 'Rs 27000 debited trf to SELF', 'd27000', '2026-12-05 15:19:00'),
-    ('c27780', 'u1', '2026-12-05', 'credit', 2778000, 'Self', 'transfer', 'a_kotak', 'sms', 'Rs 27780 credited transfer from A KUMAR', 'c27780', '2026-12-05 15:16:00'),
-    ('d27780', 'u1', '2026-12-05', 'debit', 2778000, 'Self', 'transfer', 'a_hdfc', 'sms', 'Rs 27780 debited trf to SELF', 'd27780', '2026-12-05 15:15:00');
+    ('c25000', 'u1', '2026-12-05', 'credit', 2500000, 'Self', 'transfer', 'a_kotak', 'sms', 'Rs 25000 credited transfer from A KUMAR', 'c25000', '2026-12-05 10:48:00'),
+    ('d25000', 'u1', '2026-12-05', 'debit', 2500000, 'Self', 'transfer', 'a_hdfc', 'sms', 'Rs 25000 debited trf to SELF', 'd25000', '2026-12-05 10:47:00'),
+    ('c25982', 'u1', '2026-12-05', 'credit', 2598200, 'Self', 'transfer', 'a_kotak', 'sms', 'Rs 25982 credited transfer from A KUMAR', 'c25982', '2026-12-05 10:44:00'),
+    ('d25982', 'u1', '2026-12-05', 'debit', 2598200, 'Self', 'transfer', 'a_hdfc', 'sms', 'Rs 25982 debited trf to SELF', 'd25982', '2026-12-05 10:43:00');
   INSERT INTO moves (move_id, user_id, kind, move_key, amount_paise, mode, from_account_id, to_account_id, created_at, source, to_txn_id, from_txn_id, tap_id) VALUES
-    ('tb', 'u1', 'card_bill', 'card1:2027-01-02', 11900, 'moved', 'a_hdfc', 'a_kotak', '2026-12-05 15:13:00', 'tap', 'c27780', 'd27780', NULL),
-    ('ts', 'u1', 'allocation', '2026-12-01', 2765900, 'moved', 'a_hdfc', 'a_kotak', '2026-12-05 15:13:01', 'tap', 'c27780', 'd27780', NULL),
-    ('cv1', 'u1', 'allocation', '2026-12-01', 0, 'moved', 'a_hdfc', 'a_kotak', '2026-12-05 15:13:01', 'bank', 'c27000', 'd27000', 'ts'),
-    ('cv2', 'u1', 'allocation', '2026-12-01', 0, 'moved', 'a_hdfc', 'a_kotak', '2026-12-05 15:13:01', 'bank', 'c27780', 'd27780', 'ts');";
+    ('tb', 'u1', 'card_bill', 'card1:2027-01-02', 13700, 'moved', 'a_hdfc', 'a_kotak', '2026-12-05 10:41:00', 'tap', 'c25982', 'd25982', NULL),
+    ('ts', 'u1', 'allocation', '2026-12-01', 2584300, 'moved', 'a_hdfc', 'a_kotak', '2026-12-05 10:41:01', 'tap', 'c25982', 'd25982', NULL),
+    ('cv1', 'u1', 'allocation', '2026-12-01', 0, 'moved', 'a_hdfc', 'a_kotak', '2026-12-05 10:41:01', 'bank', 'c25000', 'd25000', 'ts'),
+    ('cv2', 'u1', 'allocation', '2026-12-01', 0, 'moved', 'a_hdfc', 'a_kotak', '2026-12-05 10:41:01', 'bank', 'c25982', 'd25982', 'ts');";
 
 /// Every move of `u1` linked to a row of 5 Dec, as text (ids aside: kind, key, amount, links, share).
 async fn five_dec_moves(db: &SqlitePool) -> Vec<String> {
     sqlx::query_scalar(
         "SELECT kind || ' ' || move_key || ' ' || amount_paise || ' ' || source || ' ' || IFNULL(to_txn_id, '-') || ' ' || IFNULL(from_txn_id, '-') || ' ' || IFNULL(tap_id, '-') || ' ' || IFNULL(covered_paise, '-') || ' ' || created_at
-           FROM moves WHERE user_id = 'u1' AND (to_txn_id LIKE '%2700%' OR to_txn_id LIKE '%2778%' OR from_txn_id LIKE '%2700%' OR from_txn_id LIKE '%2778%') ORDER BY 1",
+           FROM moves WHERE user_id = 'u1' AND (to_txn_id LIKE '%2500%' OR to_txn_id LIKE '%2598%' OR from_txn_id LIKE '%2500%' OR from_txn_id LIKE '%2598%') ORDER BY 1",
     )
     .fetch_all(db)
     .await
@@ -602,7 +602,7 @@ async fn five_dec_moves(db: &SqlitePool) -> Vec<String> {
 }
 
 /// S3-R11: the importer works the links out again for every imported tap, once, so the rework of 5
-/// Dec (the ₹27,000 transfer and the ₹2 past the taps become their own money, never card money with
+/// Dec (the ₹25,000 transfer and the ₹2 past the taps become their own money, never card money with
 /// no bill) happens at cutover; a write afterwards changes nothing there.
 #[tokio::test]
 async fn imported_taps_are_relinked_once_and_stay() {
@@ -614,13 +614,13 @@ async fn imported_taps_are_relinked_once_and_stay() {
     assert!(report.repairs.iter().any(|(n, c)| n == "taps_relinked" && *c > 0), "{:?}", report.repairs);
     let db = open(&new).await;
     let after_import = five_dec_moves(&db).await;
-    // Both taps are the ₹27,780 transfer; nothing is card money on a key with no bill.
+    // Both taps are the ₹25,982 transfer; nothing is card money on a key with no bill.
     let links: Vec<(String, Option<String>, Option<String>)> = sqlx::query_as("SELECT move_id, to_txn_id, from_txn_id FROM moves WHERE move_id IN ('tb', 'ts') ORDER BY move_id").fetch_all(&db).await.unwrap();
-    assert_eq!(links, [("tb".into(), Some("c27780".into()), Some("d27780".into())), ("ts".into(), Some("c27780".into()), Some("d27780".into()))]);
+    assert_eq!(links, [("tb".into(), Some("c25982".into()), Some("d25982".into())), ("ts".into(), Some("c25982".into()), Some("d25982".into()))]);
     let covers: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM moves WHERE tap_id IN ('tb', 'ts')").fetch_one(&db).await.unwrap();
     assert_eq!(covers, 0, "{after_import:?}");
-    let own: Vec<(String, i64)> = sqlx::query_as("SELECT to_txn_id, SUM(amount_paise) FROM moves WHERE source = 'bank' AND tap_id IS NULL AND to_txn_id IN ('c27000', 'c27780') GROUP BY 1 ORDER BY 1").fetch_all(&db).await.unwrap();
-    assert_eq!(own, [("c27000".into(), 2_700_000), ("c27780".into(), 200)]);
+    let own: Vec<(String, i64)> = sqlx::query_as("SELECT to_txn_id, SUM(amount_paise) FROM moves WHERE source = 'bank' AND tap_id IS NULL AND to_txn_id IN ('c25000', 'c25982') GROUP BY 1 ORDER BY 1").fetch_all(&db).await.unwrap();
+    assert_eq!(own, [("c25000".into(), 2_500_000), ("c25982".into(), 200)]);
     let none: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM moves WHERE move_key LIKE '%:none'").fetch_one(&db).await.unwrap();
     assert_eq!(none, 0);
     // A write afterwards works 5 Dec out again: nothing changes.

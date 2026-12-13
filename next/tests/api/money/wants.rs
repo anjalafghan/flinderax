@@ -987,3 +987,51 @@ async fn a_contribution_in_the_withdrawals_own_second_counts_before_it() {
     }
     assert_eq!(drawn[1], drawn[0], "{drawn:?}");
 }
+
+/// N3 / S3-R37: the month's move in two parts. 95% of it at 08:00, a Kotak withdrawal ₹1,666 over the
+/// free money at 10:00 answered "invested", the last 5% (or 10%) at 12:00. The goal sync shares from
+/// the plan as it stood at the period's first move, so after the second move (one change there is
+/// accepted, parked to Stage 4) the draw and Kotak's free money are the same on every read, and each
+/// read settles within the passes (it writes nothing).
+#[tokio::test]
+async fn a_second_move_of_the_month_leaves_the_reads_steady() {
+    for last in [20, 10] {
+        second_move_reads_steady(last).await;
+    }
+}
+
+/// The second move is `1/last` of the allocation.
+async fn second_move_reads_steady(last: i64) {
+    let early = datetime!(2026-12-10 02:30:00 UTC);
+    let t = app_at(None, early).await;
+    let s = person(&t).await;
+    let p = seed(&t, &s).await;
+    exec(&t, &s, &p, "UPDATE accounts SET balance_as_of = '2026-12-09T00:00:00Z' WHERE account_id LIKE '{p}%'").await;
+    let plan = summary(&t, &s).await;
+    let key = plan["period"]["start"].as_str().unwrap().to_string();
+    let alloc = plan["budget"]["allocation_paise"].as_i64().unwrap();
+    let first = alloc - alloc / last;
+    let tap = |amount: i64| json!({"kind": "allocation", "key": key, "amount_paise": amount, "mode": "moved", "from_account_id": format!("{p}hdfc"), "to_account_id": format!("{p}kotak")});
+    ok(&t, &s, "/api/moves/record", tap(first)).await;
+    let free = kotak(&summary(&t, &s).await)["free"]["paise"].as_i64().unwrap();
+    let w = free / 100 + 1666;
+    let at10 = app_at(Some(t.db.clone()), NOW).await;
+    ok(&at10, &s, "/api/ingest/parse", json!({"text": format!("Rs.{w} debited from A/c X2222 on 10Dec26 trf to ZERODHA Refno 430599997700.")})).await;
+    let txn = debit_id(&t, &s).await;
+    ok(&at10, &s, "/api/money/questions/answer", json!({"txn_id": txn, "parts": [{"kind": "invested", "amount_paise": w * 100}]})).await;
+    let later = app_at(Some(t.db.clone()), LATER).await;
+    ok(&later, &s, "/api/moves/record", tap(alloc - first)).await;
+    let mut reads = Vec::new();
+    for _ in 0..12 {
+        let before = goal_rows(&t, &p).await;
+        let plan = summary(&later, &s).await;
+        assert_eq!(goal_rows(&t, &p).await, before, "a read after settling writes nothing");
+        reads.push((goal(&plan, &format!("{p}em"))["drawn_paise"].as_i64().unwrap(), kotak(&plan)["free"]["paise"].as_i64().unwrap()));
+    }
+    assert!(reads.iter().all(|r| *r == reads[0]), "{reads:?}");
+}
+
+/// Every goal contribution row of the seed's goals.
+async fn goal_rows(t: &TestApp, p: &str) -> Vec<(String, i64, String)> {
+    sqlx::query_as("SELECT goal_id, amount_paise, on_day FROM goal_contributions WHERE goal_id LIKE ? ORDER BY id").bind(format!("{p}%")).fetch_all(&t.db).await.unwrap()
+}

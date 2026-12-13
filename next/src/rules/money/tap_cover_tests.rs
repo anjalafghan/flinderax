@@ -137,20 +137,20 @@ fn ties_break_by_the_order_given_never_by_id() {
 
 #[test]
 fn the_taps_of_a_day_take_the_transfer_that_covers_them() {
-    // The production copy, 5 Dec: a card bill tapped as ₹119 and the period's ₹27,659, one ₹27,780
-    // transfer for both, a ₹27,000 transfer the same day, and small credits around them.
-    let taps = [tap("bill", 119), tap("save", 27_659)];
-    let mut rows = vec![pair("p27000", 27_000, 0), pair("p27780", 27_780, 0)];
+    // A made-up 5 Dec: a card bill tapped as ₹137 and the period's ₹25,843, one ₹25,982
+    // transfer for both, a ₹25,000 transfer the same day, and small credits around them.
+    let taps = [tap("bill", 137), tap("save", 25_843)];
+    let mut rows = vec![pair("p25000", 25_000, 0), pair("p25982", 25_982, 0)];
     for (i, r) in [83, 180, 250, 100, 15, 580, 1, 43].iter().enumerate() {
         rows.push(credit(&format!("small{i}"), *r, i as i64 % 3 - 1));
     }
     let shares = cover(&taps, &rows);
     assert_eq!(
         shares,
-        [Share { tap: "bill".into(), row: "p27780".into(), paise: 11_900 }, Share { tap: "save".into(), row: "p27780".into(), paise: 2_765_900 }]
+        [Share { tap: "bill".into(), row: "p25982".into(), paise: 13_700 }, Share { tap: "save".into(), row: "p25982".into(), paise: 2_584_300 }]
     );
     let o = work(&taps, &rows);
-    assert_eq!(o.own, 2_700_000 + 200, "the ₹27,000 transfer and ₹2 are their own");
+    assert_eq!(o.own, 2_500_000 + 200, "the ₹25,000 transfer and ₹2 are their own");
     // One tap: the smallest pair that covers it, before parts of others.
     let shares = cover(&[tap("a", 10_000)], &[pair("p6", 6_000, 0), pair("p12", 12_000, 1)]);
     assert_eq!(shares, [Share { tap: "a".into(), row: "p12".into(), paise: 1_000_000 }]);

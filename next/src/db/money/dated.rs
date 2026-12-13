@@ -236,11 +236,11 @@ pub async fn contributions(conn: &mut SqliteConnection, user_id: &str, offset_mi
     Ok(out)
 }
 
-/// When the pay period `period_key`'s money was last moved to the reserve (the newest counted
-/// allocation move), `…Z`.
-pub async fn last_allocation_at(conn: &mut SqliteConnection, user_id: &str, period_key: &str) -> sqlx::Result<Option<String>> {
+/// When the pay period `period_key`'s money was first moved to the reserve (the oldest counted
+/// allocation move), `…Z` (S3-R37).
+pub async fn first_allocation_at(conn: &mut SqliteConnection, user_id: &str, period_key: &str) -> sqlx::Result<Option<String>> {
     sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-        "SELECT MAX(m.created_at) FROM moves m
+        "SELECT MIN(m.created_at) FROM moves m
           WHERE m.user_id = ? AND m.kind = 'allocation' AND m.move_key = ? AND m.mode <> 'skipped' AND m.amount_paise > 0 AND {COUNTED_MOVE}"
     )))
     .bind(user_id)
