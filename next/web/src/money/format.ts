@@ -26,6 +26,15 @@ export function shortDate(ymd: string): string {
   return `${d} ${MONTHS[(m ?? 1) - 1]}`;
 }
 
+/** "12 Dec", "12–13 Dec", or "31 Dec – 1 Jan" across a month end. */
+export function dayRange(first: string, last: string): string {
+  if (first === last) return shortDate(first);
+  const [a, b] = [shortDate(first), shortDate(last)];
+  const [aDay, aMon] = a.split(" ");
+  const [bDay, bMon] = b.split(" ");
+  return aMon === bMon ? `${aDay}–${bDay} ${bMon}` : `${a} – ${b}`;
+}
+
 /** "2027-01-01" -> "January", or "January 2028" when it is not this year or next. */
 export function monthName(ymd: string, today: string): string {
   const [y, m] = ymd.split("-").map(Number);

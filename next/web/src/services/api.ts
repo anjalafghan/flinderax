@@ -25,6 +25,15 @@ const isAuthEndpoint = (url: string) =>
  * A 401 on an authenticated request ends the session and redirects to /auth; the rejection still
  * settles the promise. A 401 on the login/register endpoints just rejects with the server's message.
  */
+/** A refused request: the server's message, and its status for a caller that words some itself. */
+export class ApiError extends Error {
+  readonly status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
 type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
 /** Extra request options: headers merged over the defaults (an Idempotency-Key, say). */
@@ -38,14 +47,16 @@ async function send(
   body?: unknown,
   options?: SendOptions,
 ): Promise<Response> {
-  const headers: HeadersInit = { "Content-Type": "application/json" };
+  // A form (a file upload) goes as it is: the browser writes its multipart type and boundary.
+  const form = body instanceof FormData;
+  const headers: HeadersInit = form ? {} : { "Content-Type": "application/json" };
   const token = storageGet("token");
   Object.assign(headers, authHeadersFor(token), options?.headers);
 
   const response = await fetch(url, {
     method,
     headers,
-    body: body === undefined ? undefined : JSON.stringify(body),
+    body: body === undefined ? undefined : form ? body : JSON.stringify(body),
   });
 
   adoptRenewedToken(response);
@@ -54,7 +65,7 @@ async function send(
     if (response.status === 401 && token && !isAuthEndpoint(url)) {
       handleUnauthorized();
     }
-    throw new Error(errorMessageOf(errorBody, response.status));
+    throw new ApiError(errorMessageOf(errorBody, response.status), response.status);
   }
   return response;
 }

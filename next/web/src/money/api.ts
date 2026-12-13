@@ -3,7 +3,20 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import api from "@/services/api";
-import type { AnswerPart, MoveRow, Plan, QuestionView } from "@/services/generated";
+import type {
+  AccountOut,
+  AnswerPart,
+  CardList,
+  ConfirmGroup,
+  ConfirmOut,
+  GroupsOut,
+  MoveRow,
+  Plan,
+  QuestionView,
+  SkipGroup,
+  SkipOut,
+  StatementResult,
+} from "@/services/generated";
 
 export const moneyKeys = {
   plan: ["plan"] as const,
@@ -11,7 +24,14 @@ export const moneyKeys = {
   moves: ["moves"] as const,
   /** The Wants section's read: an answer, a balance or a move changes it too (I2). */
   wants: ["wants"] as const,
+  /** "Was this one date?": a statement can file payments as Dates, a confirm or a skip settles them. */
+  groups: ["dates", "groups"] as const,
+  accounts: ["accounts"] as const,
+  cards: ["cards"] as const,
 };
+
+/** The Dates queries (Kept, the jar's budget) a confirm changes. */
+const joyKey = ["joy"] as const;
 
 export const getPlan = () => api.get<Plan>("/api/dashboard/summary").then((r) => r.data);
 export const getQuestions = () => api.get<QuestionView[]>("/api/money/questions").then((r) => r.data);
@@ -20,6 +40,11 @@ export const getMoves = () => api.get<MoveRow[]>("/api/moves/list").then((r) => 
 export const usePlan = () => useQuery({ queryKey: moneyKeys.plan, queryFn: getPlan });
 export const useQuestions = () => useQuery({ queryKey: moneyKeys.questions, queryFn: getQuestions });
 export const useMoves = () => useQuery({ queryKey: moneyKeys.moves, queryFn: getMoves });
+/** Without Dates (no jar yet) this answers 4xx: the section hides (M15), so no retry. */
+export const useDateGroups = () =>
+  useQuery({ queryKey: moneyKeys.groups, queryFn: () => api.get<GroupsOut>("/api/dates/groups").then((r) => r.data), retry: false });
+export const useAccounts = () => useQuery({ queryKey: moneyKeys.accounts, queryFn: () => api.get<AccountOut[]>("/api/accounts").then((r) => r.data) });
+export const useCards = () => useQuery({ queryKey: moneyKeys.cards, queryFn: () => api.get<CardList>("/api/card/get_all_cards").then((r) => r.data) });
 
 /** What of each account's "I moved" taps the bank has not shown yet (S2-R20), by destination. */
 export function unseenByAccount(moves: MoveRow[] | undefined): Record<string, number> {
@@ -42,14 +67,15 @@ export function partlySeen(moves: MoveRow[] | undefined, accountId: string): Mov
 const noSignal = (count: number, err: unknown) => count < 2 && err instanceof TypeError;
 
 /**
- * A write that refreshes the plan, the questions, the moves and the wants when it is done. Each submit gets
- * one Idempotency-Key, made when it is submitted: a retry after no signal sends the same key (the
- * server does it once), a new submit a new key.
+ * A write that refreshes the plan, the questions, the moves and the wants (and any `also` keys) when it
+ * is done. Each submit gets one Idempotency-Key, made when it is submitted: a retry after no signal
+ * sends the same key (the server does it once), a new submit a new key. The body may be a FormData
+ * (a file upload).
  */
-function useWrite<T>(url: string) {
+export function useWrite<T, R = unknown>(url: string, also: readonly (readonly unknown[])[] = []) {
   const qc = useQueryClient();
   const m = useMutation({
-    mutationFn: ({ body, key }: { body: T; key: string }) => api.post(url, body, { headers: { "Idempotency-Key": key } }),
+    mutationFn: ({ body, key }: { body: T; key: string }) => api.post<R>(url, body, { headers: { "Idempotency-Key": key } }).then((r) => r.data),
     retry: noSignal,
     retryDelay: 300,
     onSettled: () =>
@@ -58,12 +84,21 @@ function useWrite<T>(url: string) {
         qc.invalidateQueries({ queryKey: moneyKeys.questions }),
         qc.invalidateQueries({ queryKey: moneyKeys.moves }),
         qc.invalidateQueries({ queryKey: moneyKeys.wants }),
+        ...also.map((queryKey) => qc.invalidateQueries({ queryKey })),
       ]),
   });
   return {
     isPending: m.isPending,
     error: m.error as Error | null,
-    submit: (body: T, onSuccess?: () => void) => m.mutate({ body, key: crypto.randomUUID() }, { onSuccess }),
+    data: m.data,
+    reset: m.reset,
+    // Through the promise, so `onSuccess` still runs when the refresh has removed the asking card
+    // (a mutate-level callback is dropped once its component unmounts). A failure is in `error`.
+    submit: (body: T, onSuccess?: (data: R) => void) =>
+      void m.mutateAsync({ body, key: crypto.randomUUID() }).then(
+        (data) => onSuccess?.(data),
+        () => {},
+      ),
   };
 }
 
@@ -71,3 +106,8 @@ export const useAnswer = () => useWrite<{ txn_id: string; parts: AnswerPart[] }>
 export const useClearAnswer = () => useWrite<{ txn_id: string }>("/api/money/questions/clear");
 export const useSetBalance = () => useWrite<{ account_id: string; balance: string }>("/api/account/update_balance");
 export const useMovedLess = () => useWrite<{ move_id: string }>("/api/moves/less");
+export const useConfirmGroup = () => useWrite<ConfirmGroup, ConfirmOut>("/api/dates/groups/confirm", [moneyKeys.groups, joyKey]);
+export const useSkipGroup = () => useWrite<SkipGroup, SkipOut>("/api/dates/groups/skip", [moneyKeys.groups]);
+/** Multipart `file` and `account_id` or `card_id`; the server reads the file (no figure is read here). */
+export const useStatementUpload = () =>
+  useWrite<FormData, StatementResult>("/api/ingest/statement/upload", [moneyKeys.groups, moneyKeys.accounts, moneyKeys.cards]);

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 
-import { useAnswer, useClearAnswer, useMovedLess, useSetBalance } from "./api";
+import { useAnswer, useClearAnswer, useConfirmGroup, useMovedLess, useSetBalance, useSkipGroup, useStatementUpload } from "./api";
 
 const realFetch = globalThis.fetch;
 afterEach(() => {
@@ -51,4 +51,40 @@ describe("Money page writes", () => {
       for (const key of [["plan"], ["questions"], ["moves"], ["wants"]]) expect(got).toContain(JSON.stringify(key));
     });
   }
+
+  // A statement can file payments as Dates, and a confirm or a skip answers them: each refreshes the
+  // groups; a confirm also changes Kept and the jar's budget.
+  test("a confirm refreshes the groups and the Dates pages with the plan", async () => {
+    const got = await refreshedBy(useConfirmGroup as unknown as () => Write);
+    for (const key of [["plan"], ["dates", "groups"], ["joy"]]) expect(got).toContain(JSON.stringify(key));
+  });
+  test("a skip and a statement refresh the groups with the plan", async () => {
+    for (const hook of [useSkipGroup, useStatementUpload]) {
+      const got = await refreshedBy(hook as unknown as () => Write);
+      for (const key of [["plan"], ["questions"], ["moves"], ["wants"], ["dates", "groups"]]) expect(got).toContain(JSON.stringify(key));
+    }
+  });
+
+  // "Was this one date?" says what it linked after the refresh has removed the asking card.
+  test("a write's onSuccess still runs when its component is gone", async () => {
+    let answer: ((r: Response) => void) | null = null;
+    globalThis.fetch = (() => new Promise<Response>((r) => (answer = r))) as unknown as typeof fetch;
+    const client = new QueryClient();
+    let write: { submit: (body: unknown, onSuccess?: (d: unknown) => void) => void } | null = null;
+    function Probe() {
+      write = useSkipGroup() as unknown as typeof write;
+      return null;
+    }
+    const view = render(
+      <QueryClientProvider client={client}>
+        <Probe />
+      </QueryClientProvider>,
+    );
+    let got: unknown = null;
+    act(() => write!.submit({ txn_ids: ["a"] }, (d) => (got = d)));
+    await waitFor(() => expect(answer).not.toBeNull());
+    view.unmount();
+    answer!(new Response(JSON.stringify({ skipped: 1 }), { status: 200 }));
+    await waitFor(() => expect(got).toEqual({ skipped: 1 }));
+  });
 });

@@ -3,14 +3,19 @@ import { useLocation } from "react-router-dom";
 
 import { Panel, SectionHead } from "@/components/ui/panel";
 import { Bills } from "@/money/Bills";
+import { DateGroups } from "@/money/DateGroups";
 import { EarmarkBar } from "@/money/EarmarkBar";
 import { Goals } from "@/money/Goals";
 import { Headline } from "@/money/Headline";
 import { Questions } from "@/money/Questions";
+import { StatementImport } from "@/money/StatementImport";
 import { Wants } from "@/money/wants/Wants";
 import { partlySeen, unseenByAccount, useMoves, usePlan } from "@/money/api";
 
-/** The Money place: safe to spend, the questions, each account's earmarks, goals, wants, then bills. */
+/**
+ * The Money place: safe to spend, the questions, "Was this one date?", each account's earmarks, goals,
+ * wants, bills, then a statement import.
+ */
 export default function MoneyPage() {
   const plan = usePlan();
   const moves = useMoves();
@@ -27,6 +32,7 @@ export default function MoneyPage() {
         <>
           <Headline plan={plan.data} />
           <Questions />
+          <DateGroups />
           <section aria-labelledby="accounts-h" className="flex flex-col gap-3">
             <SectionHead id="accounts-h" title="Accounts" note="what each rupee is for" />
             {plan.data.accounts.map((a) => (
@@ -41,6 +47,7 @@ export default function MoneyPage() {
           <Goals goals={plan.data.budget.goals} today={plan.data.today} />
           <Wants />
           <Bills upcoming={plan.data.upcoming} />
+          <StatementImport />
         </>
       )}
     </main>
