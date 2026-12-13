@@ -35,6 +35,12 @@ pub fn is_emergency(category: &str, amount: i64) -> bool {
     category == "health" && amount >= EMERGENCY_PAISE
 }
 
+/// Whether a bank debit is spending out of the allowance: an allowance category and not an
+/// emergency. One classification for the month (`spend_seen`) and the week (`rules::week`).
+pub(crate) fn counts_against_allowance(r: &BankRow) -> bool {
+    r.debit && against_allowance(&r.category) && !is_emergency(&r.category, r.amount)
+}
+
 /// Whether a debit with this category can be the payment of a fixed payment: one the plan holds
 /// anyway or one nobody tagged yet. A tagged everyday spend is never taken for a bill.
 fn can_pay_commitment(category: &str) -> bool {
@@ -140,7 +146,7 @@ pub fn spend_seen(input: &PlanInput, from: Date, to: Date) -> SpendSeen {
         .iter()
         .filter(|i| !matched.contains(i))
         .map(|&i| (rows[i], covered[i]))
-        .filter(|(r, _)| !r.debit || (against_allowance(&r.category) && !is_emergency(&r.category, r.amount)))
+        .filter(|(r, _)| !r.debit || counts_against_allowance(r))
         .map(|(r, cov)| if r.debit { r.amount.saturating_sub(cov) } else { r.amount.saturating_neg() })
         .fold(0i64, i64::saturating_add)
         .max(0);

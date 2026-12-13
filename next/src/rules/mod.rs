@@ -8,3 +8,4 @@ pub mod merchant;
 pub mod money;
 pub mod narration;
 pub mod statement;
+pub mod week;

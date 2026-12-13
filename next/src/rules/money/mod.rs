@@ -234,7 +234,7 @@ fn spare_of(input: &PlanInput, accts: &Accounts, budget: &Budget, accounts: &[Ac
 }
 
 #[cfg(test)]
-mod test_fixtures;
+pub(crate) mod test_fixtures;
 #[cfg(test)]
 mod golden;
 #[cfg(test)]

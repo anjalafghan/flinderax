@@ -1,0 +1,201 @@
+//! The weekly check: three ticks (the gym, ate healthy, spent within means) decide a good week.
+//! Pure: rows, ticks and `today` in; verdicts and words out. No money engine inside it.
+//!
+//! Ported from the old `planner/discipline.rs` (`check_refusal`, `run`, `best_run`) and
+//! `planner/dates.rs` (`week_start_of`, here [`crate::rules::dates::week_start_of`]). Weeks start on
+//! `user_settings.week_start` (0 = Sunday).
+
+pub mod food;
+pub mod message;
+
+use std::collections::HashSet;
+
+use serde::{Deserialize, Serialize};
+use time::{Date, Duration};
+
+use crate::rules::dates::week_start_of;
+use crate::rules::money::input::{BankRow, CommitmentIn, Role};
+use crate::rules::money::spending::{counts_against_allowance, matched_payments};
+
+/// The two habits ticked by hand (the third tick, spending within means, is worked out).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Habit {
+    Gym,
+    Healthy,
+}
+
+/// One stored tick (`week_ticks`): a day a habit was answered, done or not.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TickIn {
+    pub day: Date,
+    pub habit: Habit,
+    pub done: bool,
+}
+
+/// One frozen week (`week_results`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WeekResultIn {
+    pub week_start: Date,
+    pub gym: i64,
+    pub healthy: i64,
+    pub spent: i64,
+    pub share: i64,
+    pub good: bool,
+}
+
+/// A spending-account or card row the week reads (F-M8: one classification, the money engine's).
+/// The rows run from the earliest of the pay period's start and the oldest week not yet frozen
+/// (F-C5) to today.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SpendRowIn {
+    pub row: BankRow,
+    /// The merchant as the categorizer read it (lowercase not required).
+    pub merchant: String,
+    /// A card's row (its spending counts like the spending account's).
+    pub from_card: bool,
+    /// Linked to a kept date: Dates money, never the week's.
+    pub dates_linked: bool,
+}
+
+/// Everything the weekly check reads (part of `PlanInput`, Task 3).
+#[derive(Debug, Clone, Default)]
+pub struct WeekIn {
+    /// `user_settings.week_start`, 0 = Sunday.
+    pub week_start_day: i64,
+    pub gym_target: i64,
+    pub healthy_target: i64,
+    pub ticks: Vec<TickIn>,
+    pub results: Vec<WeekResultIn>,
+    pub rows: Vec<SpendRowIn>,
+    /// A monthly eating-out cap in paise; `None` when not set.
+    pub eating_out_cap: Option<i64>,
+}
+
+/// Why a day can't be ticked or unticked, or `None` when it can: this week or last, never the
+/// future. (The old app's "before you started" refusal has no counterpart: the week has no start.)
+pub fn check_refusal(day: Date, today: Date, week_start: i64) -> Option<&'static str> {
+    if day > today {
+        return Some("That day hasn't happened yet.");
+    }
+    if day < week_start_of(today, week_start) - Duration::days(7) {
+        return Some("Only this week and last week can be changed.");
+    }
+    None
+}
+
+/// The week's share of the personal allowance: `personal × 7 / period_days`, floored; 0 when the
+/// period has no days. `personal_paise` must leave out the "Treat from the jar" term, because a
+/// moved treat is already left out of the week's spend (F-I2).
+pub fn share(personal_paise: i64, period_days: i64) -> i64 {
+    if period_days <= 0 {
+        return 0;
+    }
+    i64::try_from(i128::from(personal_paise.max(0)) * 7 / i128::from(period_days)).unwrap_or(i64::MAX)
+}
+
+/// Personal spending in `[from, to]`: debits that count against the allowance (the money engine's
+/// rule, so never an emergency or a plan-held category), less refunds, less treat take backs moved
+/// in the window; never below 0. Pass-through rows, Dates-linked rows and debits that pay a fixed
+/// payment (matched as the money engine matches them) are left out.
+pub fn week_spent(rows: &[SpendRowIn], commitments: &[CommitmentIn], treats_moved: &[(Date, i64)], from: Date, to: Date) -> i64 {
+    let mine: Vec<&SpendRowIn> = rows
+        .iter()
+        .filter(|s| {
+            let r = &s.row;
+            !r.pass_through
+                && !s.dates_linked
+                && r.on >= from
+                && r.on <= to
+                && (r.role == Role::Spending || s.from_card)
+                && (r.debit || r.category == "refund")
+        })
+        .collect();
+    let view: Vec<&BankRow> = mine.iter().map(|s| &s.row).collect();
+    let mut accounts: Vec<&str> = view.iter().map(|r| r.account_id.as_str()).collect();
+    accounts.sort_unstable();
+    accounts.dedup();
+    let single: Vec<&CommitmentIn> = commitments.iter().filter(|c| !c.spread).collect();
+    let matched: HashSet<usize> = matched_payments(&view, &single, &accounts, from, to).into_iter().map(|(r, _)| r).collect();
+    let spent = view
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| !matched.contains(i))
+        .map(|(_, r)| match (r.debit, counts_against_allowance(r)) {
+            (true, true) => r.amount,
+            (true, false) => 0,
+            (false, _) => r.amount.saturating_neg(),
+        })
+        .fold(0i64, i64::saturating_add);
+    let treats = treats_moved.iter().filter(|(on, _)| *on >= from && *on <= to).map(|(_, a)| (*a).max(0)).fold(0i64, i64::saturating_add);
+    spent.saturating_sub(treats).max(0)
+}
+
+/// A week's three ticks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct Verdict {
+    /// Ticks met, 0-3.
+    pub met: i64,
+    pub good: bool,
+    pub gym_met: bool,
+    pub healthy_met: bool,
+    pub within_means: bool,
+}
+
+/// The verdict on a week: each habit's days against its target, and the spend against the share.
+pub fn verdict(gym: i64, healthy: i64, spent: i64, share: i64, gym_target: i64, healthy_target: i64) -> Verdict {
+    let gym_met = gym >= gym_target;
+    let healthy_met = healthy >= healthy_target;
+    let within_means = spent <= share;
+    let met = [gym_met, healthy_met, within_means].iter().filter(|m| **m).count() as i64;
+    Verdict { met, good: met == 3, gym_met, healthy_met, within_means }
+}
+
+/// Good weeks in a row, ending with the latest good week. `weeks` is `(start, good, decided)`,
+/// oldest first. This week (not decided) counts once it is good; until then it neither counts nor
+/// breaks the run.
+pub fn run(weeks: &[(Date, bool, bool)]) -> i64 {
+    let mut ws = weeks;
+    if let Some(((_, good, decided), rest)) = ws.split_last()
+        && !good
+        && !decided
+    {
+        ws = rest;
+    }
+    ws.iter().rev().take_while(|(_, good, _)| *good).count() as i64
+}
+
+/// The longest run of good weeks; an undecided week that is not good yet breaks nothing.
+pub fn best_run(weeks: &[(Date, bool, bool)]) -> i64 {
+    let (mut best, mut cur) = (0, 0);
+    for (_, good, decided) in weeks {
+        if *good {
+            cur += 1;
+            best = best.max(cur);
+        } else if *decided {
+            cur = 0;
+        }
+    }
+    best
+}
+
+/// "second", "third"… "tenth", then "11th", "12th", "13th", "21st", "22nd", "23rd".
+pub fn ordinal(n: i64) -> String {
+    const WORDS: [&str; 10] = ["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth"];
+    if (1..=10).contains(&n) {
+        return WORDS[(n - 1) as usize].to_string();
+    }
+    let suffix = match (n.rem_euclid(100), n.rem_euclid(10)) {
+        (11..=13, _) => "th",
+        (_, 1) => "st",
+        (_, 2) => "nd",
+        (_, 3) => "rd",
+        _ => "th",
+    };
+    format!("{n}{suffix}")
+}
+
+#[cfg(test)]
+mod week_tests;
+#[cfg(test)]
+mod food_tests;
