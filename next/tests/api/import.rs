@@ -88,11 +88,14 @@ async fn imports_every_kept_table() {
     let (_dir, old, new, report) = imported().await;
     let (old, new) = (open(&old).await, open(&new).await);
     assert_eq!(report.tables.len(), tables::KEPT.len());
+    // A person's note becomes one more fact (Stage 4), after the copy.
+    let notes: u64 = sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM people WHERE trim(note) <> ''").fetch_one(&old).await.unwrap() as u64;
     for m in tables::KEPT {
         let (o, n) = (count(&old, m.old).await, count(&new, m.new).await);
         assert!(o > 0, "the fixture has rows in {}", m.old);
-        assert_eq!(o, n, "{}", m.new);
-        assert!(report.tables.contains(&(m.new.to_string(), o, n)), "{} in the report", m.new);
+        let added = if m.new == "person_facts" { notes } else { 0 };
+        assert_eq!(o + added, n, "{}", m.new);
+        assert!(report.tables.contains(&(m.new.to_string(), o, o)), "{} in the report", m.new);
     }
     // The new schema has no table the maps don't fill, but the new ones that start empty.
     let mut kept: Vec<&str> =
@@ -239,9 +242,13 @@ async fn later_tables_wait_for_their_stage() {
         assert!(report.pending.contains(&(t.clone(), rows.len() as u64)), "{t} in the report");
         seen += 1;
     }
-    assert!(seen >= 10, "people*, person_*, diet_* and the named tables: {seen}");
-    for t in ["card_events", "card_running_state", "people", "person_facts", "diet_weeks", "analyses", "dismissed_recurring"] {
+    assert!(seen >= 4, "the named tables: {seen}");
+    for t in ["card_events", "card_running_state", "analyses", "dismissed_recurring"] {
         assert!(pending.contains_key(t), "{t}");
+    }
+    // Stage 4 imports People, Health and the diet tables: nothing of theirs waits any more.
+    for t in ["people", "person_facts", "person_dates", "touches", "followups", "health_marks", "diet_weeks", "diet_habits"] {
+        assert!(!pending.contains_key(t), "{t} is no longer pending");
     }
     // Verbatim: nothing converted.
     assert_eq!(pending["card_events"][0]["timestamp"], "2026-12-02 10:00:00");
@@ -356,6 +363,21 @@ async fn cred_credits_are_refiled_on_import() {
             ("cred_credits_refiled".to_string(), 1),
             ("taps_relinked".to_string(), 1),
             ("want_goals_as_envelopes".to_string(), 2),
+            ("week_targets_from_diet".to_string(), 1),
+            ("week_ticks_from_diet".to_string(), 17),
+            ("week_targets_from_disciplines".to_string(), 0),
+            ("week_ticks_from_disciplines".to_string(), 2),
+            ("week_ticks_already_ticked".to_string(), 1),
+            ("week_ticks_after_import_day_dropped".to_string(), 2),
+            ("treats_from_rewards".to_string(), 1),
+            ("treats_from_perks".to_string(), 1),
+            ("rewards_archived_only".to_string(), 2),
+            ("treat_unlock_weeks_capped".to_string(), 0),
+            ("treat_names_cut".to_string(), 0),
+            ("person_notes_as_facts".to_string(), 1),
+            ("safety_net_goals".to_string(), 2),
+            ("treat_jars_started".to_string(), 2),
+            ("discipline_fund_left_as_savings_paise".to_string(), 150000),
         ]);
     assert!(report.notes.iter().any(|n| n.contains("locked")), "the locked one is reported: {:?}", report.notes);
     let printed = report.to_string();
@@ -667,4 +689,146 @@ async fn archived_want_goals_are_not_counted_as_envelopes() {
     let new = dir.join("new.db");
     let report = import::run(&old, &new, &dir.join("backups"), today()).await.unwrap();
     assert!(report.repairs.contains(&("want_goals_as_envelopes".to_string(), 1)), "{:?}", report.repairs);
+}
+
+/// Stage 4: People and Health come across. A touch is a catch-up (one tap: its kind and cost are
+/// archived), a person's circle and note and a date's gift budget are archived, and the note is
+/// also one fact.
+#[tokio::test]
+async fn people_and_health_come_across() {
+    let (_dir, old, new, report) = imported().await;
+    let (old, new) = (open(&old).await, open(&new).await);
+    for (o, n) in [("people", "people"), ("person_dates", "person_dates"), ("followups", "followups"), ("touches", "catch_ups"), ("health_marks", "health_marks")] {
+        assert_eq!(tables::fate(o), tables::Fate::Kept, "{o}");
+        assert_eq!(count(&old, o).await, count(&new, n).await, "{o} -> {n}");
+    }
+    let catch_up: (String, String, String) = sqlx::query_as("SELECT catch_up_id, on_day, note FROM catch_ups").fetch_one(&new).await.unwrap();
+    let touch: (String, String, String) = sqlx::query_as("SELECT touch_id, on_day, note FROM touches").fetch_one(&old).await.unwrap();
+    assert_eq!(catch_up, touch);
+    let facts: Vec<(String, String)> = sqlx::query_as("SELECT f.text, f.created_at FROM person_facts f JOIN people p USING (person_id) WHERE p.name = 'Friend A' ORDER BY f.rowid").fetch_all(&new).await.unwrap();
+    assert_eq!(facts.len(), 2, "{facts:?}");
+    assert_eq!(facts[0].0, "Has a dog");
+    assert_eq!(facts[1].0, "Likes tea", "the note is a fact");
+    assert!(facts[1].1.ends_with('Z') && facts[1].1.len() == 20, "{}", facts[1].1);
+    let none: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM person_facts f JOIN people p USING (person_id) WHERE p.name = 'Friend B'").fetch_one(&new).await.unwrap();
+    assert_eq!(none, 0, "an empty note is no fact");
+    let removed = archive(&report, "removed");
+    assert_eq!(removed["people.circle"].as_array().unwrap().len(), 2);
+    assert!(removed["people.circle"].as_array().unwrap().iter().any(|r| r["circle"] == "friend"));
+    assert!(removed["people.note"].as_array().unwrap().iter().any(|r| r["note"] == "Likes tea"));
+    assert_eq!(removed["person_dates.gift_budget_paise"][0]["gift_budget_paise"], 200000);
+    assert_eq!(removed["touches.kind"][0]["kind"], "met");
+    assert_eq!(removed["touches.cost_paise"][0]["cost_paise"], 80000);
+    let marks: Vec<(String, Option<i64>, String)> = sqlx::query_as("SELECT kind, value_x10, created_at FROM health_marks ORDER BY mark_id").fetch_all(&new).await.unwrap();
+    assert_eq!(marks, [("weight".into(), Some(725), "2026-11-15T08:00:00Z".into()), ("waist".into(), Some(840), "2026-11-15T08:01:00Z".into()), ("checkup".into(), None, "2026-10-01T12:00:00Z".into())]);
+}
+
+async fn ticks(db: &SqlitePool, habit: &str) -> Vec<String> {
+    sqlx::query_scalar("SELECT day FROM week_ticks WHERE user_id = 'u1' AND habit = ? AND done = 1 AND source = 'import' ORDER BY day").bind(habit).fetch_all(db).await.unwrap()
+}
+
+async fn targets(db: &SqlitePool) -> (i64, i64) {
+    sqlx::query_as("SELECT gym_days, healthy_days FROM user_settings WHERE user_id = 'u1'").fetch_one(db).await.unwrap()
+}
+
+/// Stage 4: the diet's workout habit and first healthy habit give the targets, each logged week's
+/// count becomes ticks on its first days (never after the import day), and a gym discipline's
+/// exact days are gym ticks too, each day once.
+#[tokio::test]
+async fn weekly_check_comes_from_diet_and_disciplines() {
+    let (_dir, _old, new, report) = imported().await;
+    let new = open(&new).await;
+    assert_eq!(targets(&new).await, (3, 5));
+    // Week 1 (23 Nov): 2 workouts; week 2 (30 Nov): 3, one of them 2 Dec, also a discipline day;
+    // week 3 (7 Dec): 5, cut at 9 Dec. The discipline adds 4 and 6 Dec.
+    assert_eq!(ticks(&new, "gym").await, ["2026-11-23", "2026-11-24", "2026-11-30", "2026-12-01", "2026-12-02", "2026-12-04", "2026-12-06", "2026-12-07", "2026-12-08", "2026-12-09"]);
+    assert_eq!(ticks(&new, "healthy").await, ["2026-11-23", "2026-11-24", "2026-11-25", "2026-11-26", "2026-11-30", "2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04"]);
+    let all: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM week_ticks").fetch_one(&new).await.unwrap();
+    assert_eq!(all, 19, "one row per habit and day, nothing else");
+    let created: Vec<String> = sqlx::query_scalar("SELECT DISTINCT created_at FROM week_ticks").fetch_all(&new).await.unwrap();
+    assert_eq!(created.len(), 1, "the import clock: {created:?}");
+    // The water habit is only in the archive, with the weeks' feel and notes.
+    let removed = archive(&report, "removed");
+    for t in ["diet_habits", "diet_weeks", "diet_week_habits", "disciplines", "discipline_checks"] {
+        assert_eq!(tables::fate(t), tables::Fate::Converted, "{t}");
+    }
+    assert_eq!(removed["diet_habits"].as_array().unwrap().len(), 3);
+    assert!(removed["diet_habits"].as_array().unwrap().iter().any(|r| r["preset_key"] == "water"));
+    assert_eq!(removed["diet_week_habits"].as_array().unwrap().len(), 7);
+    assert_eq!(removed["diet_weeks"][0]["note"], "a fine week");
+    assert_eq!(removed["discipline_checks"].as_array().unwrap().len(), 3);
+    assert!(report.archived.contains(&("diet_week_habits".to_string(), 7)), "{:?}", report.archived);
+
+    // With no workout habit, the gym discipline's own target; the healthy target is the first
+    // healthy habit's, whatever its number.
+    let dir = scratch();
+    let old = old_db(&dir).await;
+    alter_old(&old, "DELETE FROM diet_habits WHERE habit_id = 'dh1'; UPDATE diet_habits SET target_days = 6 WHERE habit_id = 'dh2';
+        INSERT INTO diet_habits (habit_id, user_id, label, preset_key, target_days, active, sort) VALUES ('dh4', 'u1', 'Fruit', 'fruit_veg', 2, 1, 9), ('dh5', 'u1', 'Early', 'early_dinner', 1, 0, -1);").await;
+    import::run(&old, &dir.join("new.db"), &dir.join("backups"), today()).await.unwrap();
+    let new = open(&dir.join("new.db")).await;
+    assert_eq!(targets(&new).await, (4, 6));
+    assert_eq!(ticks(&new, "gym").await, ["2026-12-02", "2026-12-04", "2026-12-06"]);
+}
+
+/// Stage 4: an unclaimed treat reward is a treat (money when it cost money), a perk is a free treat
+/// unlocked by its stars; partner rewards, claimed ones and the old reward fund stay archived only.
+#[tokio::test]
+async fn rewards_are_archived_and_treats_converted() {
+    let (_dir, _old, new, report) = imported().await;
+    let new = open(&new).await;
+    type Treat = (String, String, String, Option<i64>, Option<i64>, Option<i64>, i64);
+    let treats: Vec<Treat> = sqlx::query_as("SELECT user_id, name, kind, cost_paise, unlock_weeks, unlock_jar_paise, archived FROM treats ORDER BY kind DESC").fetch_all(&new).await.unwrap();
+    assert_eq!(
+        treats,
+        [("u1".into(), "Treat A".into(), "money".into(), Some(50000), Some(4), None, 0), ("u1".into(), "Perk A".into(), "free".into(), None, Some(3), None, 0)]
+    );
+    assert_eq!(count(&new, "treat_claims").await, 0);
+    assert_eq!(count(&new, "treat_jar").await, 0);
+    let removed = archive(&report, "removed");
+    for t in ["discipline_rewards", "discipline_perks"] {
+        assert_eq!(tables::fate(t), tables::Fate::Converted, "{t}");
+    }
+    assert_eq!(removed["discipline_rewards"].as_array().unwrap().len(), 3, "every reward is archived whole");
+    assert_eq!(removed["reward_months"].as_array().unwrap().len(), 1);
+    assert!(removed.contains_key("discipline_fund") && removed.contains_key("discipline_fund_months"));
+    let names: Vec<String> = sqlx::query_scalar("SELECT name FROM sqlite_master WHERE type = 'table'").fetch_all(&new).await.unwrap();
+    assert!(!names.iter().any(|t| t.starts_with("reward") || t.starts_with("discipline")), "{names:?}");
+
+    // Weeks past 52 are capped, and a long name is cut to 80 characters (whole in the archive).
+    let dir = scratch();
+    let old = old_db(&dir).await;
+    let long = "x".repeat(100);
+    alter_old(&old, &format!("UPDATE discipline_rewards SET weeks_target = 80, name = '{long}' WHERE reward_id = 'rw1'")).await;
+    let report = import::run(&old, &dir.join("new.db"), &dir.join("backups"), today()).await.unwrap();
+    let new = open(&dir.join("new.db")).await;
+    let (name, weeks): (String, i64) = sqlx::query_as("SELECT name, unlock_weeks FROM treats WHERE kind = 'money'").fetch_one(&new).await.unwrap();
+    assert_eq!((name.chars().count(), weeks), (80, 52));
+    assert!(report.repairs.contains(&("treat_unlock_weeks_capped".to_string(), 1)), "{:?}", report.repairs);
+    assert!(report.repairs.contains(&("treat_names_cut".to_string(), 1)), "{:?}", report.repairs);
+}
+
+/// Stage 4: the emergency goal and an unarchived need goal named for a backup are the safety net;
+/// each person with an income starts a treat jar at the first pay period after the import day, so
+/// no figure on or before it changes. A person with no settings row gets one.
+#[tokio::test]
+async fn safety_net_and_treat_jar_start() {
+    let (_dir, _old, new, _report) = imported().await;
+    let new = open(&new).await;
+    let net: Vec<(String, i64)> = sqlx::query_as("SELECT name, safety_net FROM goals ORDER BY goal_id").fetch_all(&new).await.unwrap();
+    assert_eq!(
+        net,
+        [("Emergency fund".into(), 1), ("Want B".into(), 0), ("Want C".into(), 0), ("Backup fund".into(), 1), ("Old backup".into(), 0)]
+    );
+    // u1 is paid on the 1st, u2 on the 15th; the import day is 9 Dec. u3 has no income.
+    let since: Vec<(String, Option<String>)> = sqlx::query_as("SELECT user_id, treat_since FROM user_settings ORDER BY user_id").fetch_all(&new).await.unwrap();
+    assert_eq!(since, [("u1".into(), Some("2027-01-01".into())), ("u2".into(), Some("2026-12-15".into()))]);
+    // The import day being a payday: the next one.
+    let dir = scratch();
+    let old = old_db(&dir).await;
+    alter_old(&old, "DELETE FROM user_settings WHERE user_id = 'u2'; UPDATE income_sources SET day_of_month = 9 WHERE income_id = 'inc2';").await;
+    import::run(&old, &dir.join("new.db"), &dir.join("backups"), today()).await.unwrap();
+    let new = open(&dir.join("new.db")).await;
+    let u2: (Option<String>, i64, i64, i64) = sqlx::query_as("SELECT treat_since, gym_days, healthy_days, treat_budget_paise FROM user_settings WHERE user_id = 'u2'").fetch_one(&new).await.unwrap();
+    assert_eq!(u2, (Some("2027-01-09".into()), 3, 5, 100000), "upserted with the defaults");
 }

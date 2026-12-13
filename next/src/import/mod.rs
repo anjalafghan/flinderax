@@ -7,6 +7,8 @@
 //! compared, and the result must pass `foreign_key_check` and `integrity_check` before it commits.
 
 pub mod archive;
+mod convert;
+mod kept;
 pub mod tables;
 
 use std::{
@@ -105,9 +107,10 @@ async fn import(old_pool: &SqlitePool, to: &Path, archive_dir: &Path, today: tim
     let (mut removed, mut pending) = (Map::new(), Map::new());
     for t in &old_tables {
         let fate = tables::fate(t);
-        if fate == Fate::Removed || fate == Fate::Pending {
+        // A converted table (Stage 4) is also archived whole: what does not convert is kept there.
+        if matches!(fate, Fate::Removed | Fate::Converted | Fate::Pending) {
             let rows = archive::rows_as_json(&mut old, t, None).await?;
-            let (list, json) = if fate == Fate::Removed { (&mut report.archived, &mut removed) } else { (&mut report.pending, &mut pending) };
+            let (list, json) = if fate == Fate::Pending { (&mut report.pending, &mut pending) } else { (&mut report.archived, &mut removed) };
             list.push((t.clone(), rows.len() as u64));
             json.insert(t.clone(), Value::Array(rows));
         }
@@ -262,8 +265,14 @@ async fn copy_tables(conn: &mut SqliteConnection, old: &mut SqliteConnection, ol
     drop_phantom_credits(conn, report).await?;
     drop_wallet_texts(conn, report).await?;
     refile_cred_credits(conn, report).await?;
-    relink_taps(conn, today, report).await?;
+    // The import's clock: the last write in the copy, so the same copy always imports to the same rows.
+    let now = import_clock(conn).await?;
+    relink_taps(conn, today, now, report).await?;
     count_envelopes(conn, report).await?;
+    convert::run(conn, old, today, &crate::time::to_rfc3339(now), report).await?;
+    for (t, how) in tables::CONVERTED {
+        report.notes.push(format!("{t} is converted ({how}) and archived whole"));
+    }
     for (t, why) in NEW_EMPTY {
         report.notes.push(format!("{t} starts empty ({why})"));
     }
@@ -432,14 +441,19 @@ async fn refile_cred_credits(conn: &mut SqliteConnection, report: &mut ImportRep
 /// for every imported tap (S3-R11), so the new rules (S3-R6, S3-R9, S3-R11) apply from cutover and a
 /// later write changes nothing. A pair's own moves are dated when the pair was in. Only the count of
 /// taps is reported.
-async fn relink_taps(conn: &mut SqliteConnection, today: time::Date, report: &mut ImportReport) -> anyhow::Result<()> {
-    // The plan as of the import's day, under the household's offset (the app's default); "now" is the
-    // last write in the copy, so the same copy always imports to the same rows.
-    let last: Option<String> = sqlx::query_scalar("SELECT MAX(created_at) FROM (SELECT created_at FROM moves UNION ALL SELECT created_at FROM transactions)").fetch_one(&mut *conn).await?;
-    let now = last.as_deref().and_then(|l| time::OffsetDateTime::parse(l, &time::format_description::well_known::Rfc3339).ok()).unwrap_or(time::OffsetDateTime::UNIX_EPOCH);
+async fn relink_taps(conn: &mut SqliteConnection, today: time::Date, now: time::OffsetDateTime, report: &mut ImportReport) -> anyhow::Result<()> {
+    // The plan as of the import's day, under the household's offset (the app's default).
     let n = crate::db::money::tap_links::relink_imported(conn, today, IMPORT_OFFSET_MINUTES, now).await.map_err(|e| anyhow::anyhow!("relinking the taps: {}", e.1))?;
     report.repairs.push(("taps_relinked".to_string(), n));
     Ok(())
+}
+
+/// The import's "now": the last write in the copy (a move or a bank row), so the same copy always
+/// imports to the same rows. Rows the import itself makes (relinked moves, Stage 4's conversions)
+/// take it as their time.
+async fn import_clock(conn: &mut SqliteConnection) -> anyhow::Result<time::OffsetDateTime> {
+    let last: Option<String> = sqlx::query_scalar("SELECT MAX(created_at) FROM (SELECT created_at FROM moves UNION ALL SELECT created_at FROM transactions)").fetch_one(&mut *conn).await?;
+    Ok(last.as_deref().and_then(|l| time::OffsetDateTime::parse(l, &time::format_description::well_known::Rfc3339).ok()).unwrap_or(time::OffsetDateTime::UNIX_EPOCH))
 }
 
 /// Stage 3: every want goal is an envelope. It arrives unchanged (its monthly amount unset, so it

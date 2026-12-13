@@ -1096,7 +1096,30 @@ INSERT INTO reward_months (user_id, month, score_bps, earned_paise, saved_paise,
 -- A BLOB, which the archive writes as base64.
 INSERT INTO activity_log (user_id, kind, day, ref_id, points) VALUES ('u1', 'txn', '2026-12-09', X'00FF10', 1);
 INSERT INTO disciplines (discipline_id, user_id, name, per_week, started_on) VALUES ('dis1', 'u1', 'Gym', 4, '2026-12-01');
-INSERT INTO discipline_checks (discipline_id, user_id, day) VALUES ('dis1', 'u1', '2026-12-02');
+-- 2 Dec is also a diet workout day (ticked once); 4 and 6 Dec only here.
+INSERT INTO discipline_checks (discipline_id, user_id, day) VALUES ('dis1', 'u1', '2026-12-02'), ('dis1', 'u1', '2026-12-04'), ('dis1', 'u1', '2026-12-06');
+
+-- Stage 4: the diet habits and the rewards become the weekly check and treats.
+INSERT INTO diet_habits (habit_id, user_id, label, preset_key, target_days, active, sort, created_at) VALUES
+  ('dh1', 'u1', 'Workout', 'workout', 3, 1, 0, '2026-11-20 09:00:00'),
+  ('dh2', 'u1', 'Home-cooked dinner', 'home_dinner', 5, 1, 1, '2026-11-20 09:00:01'),
+  ('dh3', 'u1', 'Eight glasses of water', 'water', 5, 1, 2, '2026-11-20 09:00:02');
+INSERT INTO diet_weeks (user_id, week_start, feel, note, updated_at) VALUES
+  ('u1', '2026-11-23', 4, 'a fine week', '2026-11-29 20:00:00'),
+  ('u1', '2026-11-30', 3, '', '2026-12-06 20:00:00'),
+  ('u1', '2026-12-07', NULL, '', '2026-12-09 08:00:00');
+-- Week 3's five workouts run past the import day (9 Dec): only 7-9 Dec are ticked.
+INSERT INTO diet_week_habits (user_id, week_start, habit_id, days_hit) VALUES
+  ('u1', '2026-11-23', 'dh1', 2), ('u1', '2026-11-23', 'dh2', 4), ('u1', '2026-11-23', 'dh3', 5),
+  ('u1', '2026-11-30', 'dh1', 3), ('u1', '2026-11-30', 'dh2', 5), ('u1', '2026-11-30', 'dh3', 6),
+  ('u1', '2026-12-07', 'dh1', 5);
+INSERT INTO discipline_rewards (reward_id, user_id, discipline_id, kind, name, weeks_target, cost_paise, set_on, claimed_on, claimed_cost_paise, created_at) VALUES
+  ('rw1', 'u1', 'dis1', 'treat', 'Treat A', 4, 50000, '2026-12-01', NULL, NULL, '2026-12-01 09:00:00'),
+  ('rw2', 'u1', 'dis1', 'partner', 'Partner treat', 2, 0, '2026-12-01', NULL, NULL, '2026-12-01 09:01:00'),
+  ('rw3', 'u1', 'dis1', 'treat', 'Treat B', 1, 50000, '2026-11-01', '2026-11-20', 50000, '2026-11-01 09:00:00');
+INSERT INTO discipline_perks (perk_id, user_id, name, note, stars, created_at) VALUES ('pk1', 'u1', 'Perk A', '', 3, '2026-12-01 09:02:00');
+INSERT INTO discipline_fund (user_id, monthly_paise, since, updated_at) VALUES ('u1', 100000, '2026-11', '2026-11-01 09:00:00');
+INSERT INTO discipline_fund_months (user_id, month, paid_in_paise, created_at) VALUES ('u1', '2026-11', 100000, '2026-11-20 09:00:00');
 
 -- Money tables (Stage 2): imported one for one.
 INSERT INTO income_sources (income_id, user_id, label, amount_paise, day_of_month, account_id, created_at) VALUES
@@ -1111,7 +1134,9 @@ INSERT INTO commitments (commitment_id, user_id, label, amount_paise, day_of_mon
 INSERT INTO goals (goal_id, user_id, name, kind, target_paise, target_date, priority, account_id, archived, created_at, from_spending, bucket, repeat_months, hold) VALUES
   ('g1', 'u1', 'Emergency fund', 'emergency', 30000000, NULL, 1, 'a_kotak', 0, '2026-11-13 09:00:00', 0, 'needs', NULL, 'move'),
   ('g2', 'u1', 'Want B', 'custom', 1200000, '2027-06-30', 2, 'a_hdfc', 0, '2026-11-13 09:05:00', 1, 'wants', 12, 'keep'),
-  ('g3', 'u1', 'Want C', 'custom', 400000, '2027-02-01', 3, NULL, 0, '2026-11-13 09:10:00', 1, 'wants', 4, 'move');
+  ('g3', 'u1', 'Want C', 'custom', 400000, '2027-02-01', 3, NULL, 0, '2026-11-13 09:10:00', 1, 'wants', 4, 'move'),
+  ('g4', 'u1', 'Backup fund', 'custom', 5000000, '2027-12-01', 4, 'a_kotak', 0, '2026-11-13 09:15:00', 0, 'needs', NULL, 'move'),
+  ('g5', 'u1', 'Old backup', 'custom', 1000000, NULL, 5, 'a_kotak', 1, '2026-11-13 09:20:00', 0, 'needs', NULL, 'move');
 -- id 3 is deleted, so the next contribution is 6.
 INSERT INTO goal_contributions (id, goal_id, amount_paise, on_day, note, created_at, period_key) VALUES
   (1, 'g1', 1000000, '2026-11-10', '', '2026-11-14 10:00:00', '2026-11-10'),
@@ -1145,8 +1170,23 @@ INSERT INTO user_settings (user_id, week_start, recovery_months, spending_paise,
   ('u2', 0, 6, NULL, 10, NULL, 2500, 0, '', NULL, 0, NULL, NULL);
 INSERT INTO reminder_feeds (user_id, token, created_at) VALUES ('u1', 'feedtoken1', '2026-11-20 08:00:00'), ('u2', 'feedtoken2', '2026-11-21 08:00:00');
 
--- Money and people tables that wait for later stages (recorded, not imported).
+-- Money tables that wait for later stages (recorded, not imported).
 INSERT INTO card_events (transaction_id, card_id, timestamp, total_due_input_paise) VALUES ('ce1', 'card1', '2026-12-02 10:00:00', 1500000);
 INSERT INTO card_running_state (card_id, last_total_due_paise, last_delta_paise) VALUES ('card1', 1500000, 300000);
-INSERT INTO people (person_id, user_id, name, circle) VALUES ('p1', 'u1', 'Nani', 'family');
+
+-- People and Health (Stage 4): imported.
+INSERT INTO people (person_id, user_id, name, circle, every_days, last_contact_on, note, created_at) VALUES
+  ('p1', 'u1', 'Friend B', 'close', NULL, NULL, '', '2026-11-05 09:00:00'),
+  ('p2', 'u1', 'Friend A', 'friend', 30, '2026-12-03', 'Likes tea', '2026-11-05 09:01:00');
+INSERT INTO person_dates (date_id, user_id, person_id, kind, label, month, day, year, remind_days, gift_budget_paise, created_at) VALUES
+  ('pd1', 'u1', 'p2', 'birthday', '', 4, 12, 1995, 7, 200000, '2026-11-05 09:02:00');
+INSERT INTO touches (touch_id, user_id, person_id, on_day, kind, cost_paise, note, created_at) VALUES
+  ('tc1', 'u1', 'p2', '2026-12-03', 'met', 80000, 'coffee', '2026-12-03 15:00:00');
+INSERT INTO followups (followup_id, user_id, person_id, text, due_on, done_on, created_at) VALUES
+  ('fu1', 'u1', 'p2', 'Send the photos', '2026-12-10', NULL, '2026-12-03 15:01:00');
+INSERT INTO person_facts (fact_id, user_id, person_id, text, created_at) VALUES ('pf1', 'u1', 'p2', 'Has a dog', '2026-11-05 09:03:00');
+INSERT INTO health_marks (mark_id, user_id, kind, measured_on, value_x10, note, created_at) VALUES
+  ('hm1', 'u1', 'weight', '2026-11-15', 725, '', '2026-11-15 08:00:00'),
+  ('hm2', 'u1', 'waist', '2026-11-15', 840, '', '2026-11-15 08:01:00'),
+  ('hm3', 'u1', 'checkup', '2026-10-01', NULL, 'yearly', '2026-10-01 12:00:00');
 INSERT INTO analyses (analysis_id, user_id, title, body, created_on) VALUES ('an1', 'u1', 'November', 'text', '2026-12-01');
