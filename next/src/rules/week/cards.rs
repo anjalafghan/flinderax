@@ -5,7 +5,7 @@
 //! (`spend_amount`: a debit that counts against the allowance; a refund takes off; a payment to the
 //! card never counts). The month itself counts a card from its bank-app snapshots
 //! (`card_spend::spent_for_card`), so whatever the charges miss (a purchase with no text, a
-//! cashback) is the residual between the two: when a snapshot (a day the month's figure moves)
+//! cashback) is the residual between the two: when a snapshot (only a snapshot's day, S4-R17)
 //! shows more than the charges so far,
 //! the difference goes to the week of that snapshot; when it shows less (a bill paid before its due
 //! day, a cashback with no row, a charge shown before its row) nothing is ever taken off a week
@@ -55,18 +55,19 @@ pub fn card_days(cards: &[CardWeekIn], periods: &[(Date, Date)], week_start_day:
     for &(start, last) in periods {
         let mut raw: BTreeMap<Date, i64> = BTreeMap::new();
         for card in cards.iter().filter(|c| c.snaps.snaps.first().is_some_and(|s| s.date <= last)) {
-            let (mut charged, mut shown, mut figure) = (0i64, 0i64, 0i64);
+            let (mut charged, mut shown) = (0i64, 0i64);
             let mut d = start;
             while d <= last {
                 let today_charged = card.charges.iter().filter(|(on, _)| *on == d).map(|(_, a)| *a).fold(0i64, i64::saturating_add);
                 charged = charged.saturating_add(today_charged);
-                // Only a day the month's figure moves (a snapshot, a due day) reveals anything (a
-                // refund row the snapshots haven't shown yet is not a residual), and the period's last
-                // day, so the weeks never add up to less than the month.
-                let then = std::mem::replace(&mut figure, card.snaps.spent_on(start, d));
-                let residual = figure.saturating_sub(charged);
+                // Only a snapshot's day reveals anything (S4-R17): a refund row the snapshots haven't
+                // shown yet is not a residual, nor a bill added back on its due day before a
+                // snapshot shows it paid. And the period's last day, so the weeks never add up to
+                // less than the month.
+                let snapped = card.snaps.snaps.iter().any(|s| s.date == d);
+                let residual = card.snaps.spent_on(start, d).saturating_sub(charged);
                 let mut add = today_charged;
-                if (figure != then || d == last) && residual > shown {
+                if (snapped || d == last) && residual > shown {
                     add = add.saturating_add(residual - shown);
                     shown = residual;
                 }

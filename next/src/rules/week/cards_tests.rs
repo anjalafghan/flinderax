@@ -217,3 +217,29 @@ fn a_refund_the_month_never_saw_is_put_back_at_the_end() {
     assert_eq!(w, vec![0, 400_000, 0, 0, 600_000]);
     assert_eq!(w.iter().sum::<i64>(), c.snaps.spent_on(start, last));
 }
+
+/// S4-R17 (N2): cycle (1, 14); a ₹40,000 bill paid on time; no snapshot from 2 Dec until 21 Dec;
+/// ₹5,000 charged on 16 Dec. The due day adds the bill back to the month's figure before any
+/// snapshot shows the payment; that is no new spending, so the week of 14 Dec reads its ₹5,000,
+/// not ₹45,000. Only a snapshot's day reveals a residual.
+#[test]
+fn a_due_day_without_a_snapshot_reveals_nothing() {
+    let c = CardWeekIn {
+        snaps: CardSnaps {
+            snaps: vec![
+                snap(date!(2026 - 11 - 20), 0, 0, 0),
+                snap(date!(2026 - 11 - 30), 0, 4_000_000, 0),
+                snap(date!(2026 - 12 - 02), 4_000_000, 4_000_000, 0),
+                snap(date!(2026 - 12 - 21), 0, 500_000, 0),
+            ],
+            cycle: Some((1, 14)),
+            created: Some(date!(2026 - 06 - 01)),
+        },
+        charges: vec![(date!(2026 - 11 - 30), 4_000_000), (date!(2026 - 12 - 16), 500_000)],
+    };
+    let (start, last) = (date!(2026 - 11 - 25), date!(2026 - 12 - 24));
+    assert_eq!(c.snaps.spent_on(start, date!(2026 - 12 - 14)), 8_000_000, "the month adds the bill back on its due day");
+    let w = weeks(&card_days(std::slice::from_ref(&c), &[(start, last)], 1), start, last);
+    assert_eq!(w, vec![0, 4_000_000, 0, 500_000, 0]);
+    assert!(w.iter().sum::<i64>() >= c.snaps.spent_on(start, last));
+}
