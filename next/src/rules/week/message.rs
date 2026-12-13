@@ -22,10 +22,14 @@ fn missing(v: &Verdict) -> String {
 }
 
 /// The in-app words for a week that has ended. `run` is the good weeks in a row ending with it;
-/// `jar_unlocked` the treat jar's unlocked money; `next_week_starts` the next week's first day.
-pub fn end_of_week(v: &Verdict, run: i64, jar_unlocked: i64, next_week_starts: Date) -> String {
+/// `jar_unlocked` the treat jar's unlocked money, `None` with no jar or before it starts (then the
+/// jar sentence is left out, S4-R8); `next_week_starts` the next week's first day.
+pub fn end_of_week(v: &Verdict, run: i64, jar_unlocked: Option<i64>, next_week_starts: Date) -> String {
     if v.good {
-        format!("{} Treat jar {}.", good_words(run), format_inr(jar_unlocked))
+        match jar_unlocked {
+            Some(jar) => format!("{} Treat jar {}.", good_words(run), format_inr(jar)),
+            None => good_words(run),
+        }
     } else if v.met > 0 {
         format!("{} of 3 this week, nearly there. Next week, {} makes it a good one.", v.met, missing(v))
     } else {

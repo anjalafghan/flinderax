@@ -36,9 +36,20 @@ pub fn is_emergency(category: &str, amount: i64) -> bool {
 }
 
 /// Whether a bank debit is spending out of the allowance: an allowance category and not an
-/// emergency. One classification for the month (`spend_seen`) and the week (`rules::week`).
+/// emergency.
 pub(crate) fn counts_against_allowance(r: &BankRow) -> bool {
     r.debit && against_allowance(&r.category) && !is_emergency(&r.category, r.amount)
+}
+
+/// What one spending row (not matched to a fixed payment) adds to spending: a debit that counts
+/// against the allowance, less what of it paid a spread payment (`covered`); a refund takes off.
+/// One rule for the month (`spend_seen`) and the week (`rules::week::week_spent`, S4-R7).
+pub(crate) fn spend_amount(r: &BankRow, covered: i64) -> i64 {
+    match (r.debit, counts_against_allowance(r)) {
+        (true, true) => r.amount.saturating_sub(covered),
+        (true, false) => 0,
+        (false, _) => r.amount.saturating_neg(),
+    }
 }
 
 /// Whether a debit with this category can be the payment of a fixed payment: one the plan holds
@@ -87,6 +98,8 @@ pub struct SpendSeen {
     pub paid: Vec<String>,
     /// For each spread payment: what has paid it so far, never past its amount.
     pub spread_paid: Vec<(String, i64)>,
+    /// For each bank row that paid a spread payment: (txn_id, how much of it).
+    pub covered: Vec<(String, i64)>,
 }
 
 impl SpendSeen {
@@ -146,13 +159,13 @@ pub fn spend_seen(input: &PlanInput, from: Date, to: Date) -> SpendSeen {
         .iter()
         .filter(|i| !matched.contains(i))
         .map(|&i| (rows[i], covered[i]))
-        .filter(|(r, _)| !r.debit || counts_against_allowance(r))
-        .map(|(r, cov)| if r.debit { r.amount.saturating_sub(cov) } else { r.amount.saturating_neg() })
+        .map(|(r, cov)| spend_amount(r, cov))
         .fold(0i64, i64::saturating_add)
         .max(0);
     paid.sort();
     paid.dedup();
-    SpendSeen { spent, paid, spread_paid }
+    let covered = (0..rows.len()).filter(|&i| covered[i] > 0).map(|i| (rows[i].txn_id.clone(), covered[i])).collect();
+    SpendSeen { spent, paid, spread_paid, covered }
 }
 
 /// One spread payment and what has paid it so far this period.

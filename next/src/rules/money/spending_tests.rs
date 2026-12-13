@@ -63,6 +63,11 @@ fn a_spread_payment_is_paid_down_by_its_category_and_only_the_excess_is_spending
     assert_eq!(s.spent, 60_000);
     assert_eq!(s.spread_paid, vec![("travel".into(), 200_000), ("donation".into(), 15_000)]);
     assert_eq!(s.paid, vec!["travel".to_string()], "the donation is ₹150 of ₹1,000 so far");
+    // What of each row paid a spread payment (S4-R7: the week leaves out the same money).
+    let cover = |id: &str| s.covered.iter().find(|(t, _)| t == id).map_or(0, |(_, c)| *c);
+    assert_eq!(cover("2026-12-01-150000-transport"), 150_000);
+    assert_eq!(cover("2026-12-03-80000-transport"), 50_000);
+    assert_eq!(cover("2026-12-04-30000-food"), 0);
 }
 
 #[test]

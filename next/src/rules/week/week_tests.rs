@@ -27,6 +27,7 @@ pub(super) fn row(id: &str, on: Date, paise: i64, debit: bool, category: &str, m
         merchant: merchant.into(),
         from_card: false,
         dates_linked: false,
+        spread_covered: 0,
     }
 }
 
@@ -130,18 +131,18 @@ fn ordinals() {
 fn end_of_week_copy() {
     let good = verdict(3, 5, 0, 1, 3, 5);
     let monday = date!(2026 - 12 - 21);
-    assert_eq!(end_of_week(&good, 2, 75_000, monday), "3 of 3 this week, your second good week in a row. Treat jar ₹750.");
-    assert_eq!(end_of_week(&good, 1, 75_000, monday), "3 of 3 this week: a good week. Treat jar ₹750.");
+    assert_eq!(end_of_week(&good, 2, Some(75_000), monday), "3 of 3 this week, your second good week in a row. Treat jar ₹750.");
+    assert_eq!(end_of_week(&good, 1, Some(75_000), monday), "3 of 3 this week: a good week. Treat jar ₹750.");
     let no_gym = verdict(2, 5, 0, 1, 3, 5);
-    assert_eq!(end_of_week(&no_gym, 0, 75_000, monday), "2 of 3 this week, nearly there. Next week, the gym makes it a good one.");
+    assert_eq!(end_of_week(&no_gym, 0, Some(75_000), monday), "2 of 3 this week, nearly there. Next week, the gym makes it a good one.");
     let only_gym = verdict(3, 0, 2, 1, 3, 5);
     assert_eq!(
-        end_of_week(&only_gym, 0, 0, monday),
+        end_of_week(&only_gym, 0, Some(0), monday),
         "1 of 3 this week, nearly there. Next week, eating well and spending within your means makes it a good one."
     );
     let none = verdict(0, 0, 2, 1, 3, 5);
     assert_eq!(
-        end_of_week(&none, 0, 0, monday),
+        end_of_week(&none, 0, None, monday),
         "A fresh week starts Monday. The gym, eating well and spending within your means make it a good one."
     );
     // Push: counts only, never an amount.
@@ -152,6 +153,29 @@ fn end_of_week_copy() {
     for (v, r) in [(good, 1), (good, 5), (no_gym, 0), (only_gym, 0), (none, 0)] {
         assert!(!end_of_week_push(&v, r).contains('₹'));
     }
+}
+
+#[test]
+fn week_spent_leaves_out_what_pays_a_spread_payment() {
+    // S4-R7: an office-travel-style spread payment paid by fares; the money engine says the fare
+    // pays it, so the week is still within means.
+    let (from, to) = (date!(2026 - 12 - 14), date!(2026 - 12 - 20));
+    let mut fare = row("fare", date!(2026 - 12 - 15), 60_000, true, "transport", "a cab");
+    fare.spread_covered = 50_000;
+    let rows = vec![row("food", date!(2026 - 12 - 14), 100_000, true, "food", "a cafe"), fare];
+    let spent = week_spent(&rows, &[], &[], from, to);
+    assert_eq!(spent, 100_000 + 10_000, "only the fare past the spread payment is spending");
+    assert!(verdict(3, 5, spent, share(600_000, 30), 3, 5).within_means);
+}
+
+#[test]
+fn end_of_week_without_a_jar_leaves_out_the_jar() {
+    // S4-R8: no jar, or one that hasn't started: no "Treat jar ₹0."
+    let good = verdict(3, 5, 0, 1, 3, 5);
+    let monday = date!(2026 - 12 - 21);
+    assert_eq!(end_of_week(&good, 1, None, monday), "3 of 3 this week: a good week.");
+    assert_eq!(end_of_week(&good, 3, None, monday), "3 of 3 this week, your third good week in a row.");
+    assert_eq!(end_of_week(&good, 1, Some(0), monday), "3 of 3 this week: a good week. Treat jar ₹0.");
 }
 
 proptest! {
