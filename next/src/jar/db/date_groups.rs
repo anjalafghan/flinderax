@@ -91,8 +91,9 @@ pub async fn card_rows(conn: &mut SqliteConnection, user_id: &str, since: &str, 
 
 /// The couple's kept or planned dates (`outcome = 'did_it'`) whose local day (of
 /// `COALESCE(planned_at, picked_at)` under `offset_minutes`) is from `first` to `last`, with each
-/// one's slip id, oldest first. A date sealed as a surprise from `who` is left out here; the caller
-/// also drops slips in `sealed_ids` (the one place that rule lives).
+/// one's slip id, oldest first. A date sealed as a surprise from `who` is left out here, by the
+/// same rule as `decide::sealed_for`; the caller also drops every slip in `sealed_ids`, so a slip
+/// sealed through any of its dates is never offered.
 pub async fn dates_on(
     conn: &mut SqliteConnection,
     couple: &str,

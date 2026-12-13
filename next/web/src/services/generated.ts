@@ -107,7 +107,11 @@ export type ConfirmOut = { history_id: number,
 /**
  * The date's real cost after the confirm.
  */
-total_paise: number, linked: number, 
+total_paise: number, 
+/**
+ * Payments newly linked by this confirm (a repeat on the same date links none).
+ */
+linked: number, 
 /**
  * The cost someone had typed for the kept date, now replaced by its payments (F-I14).
  */

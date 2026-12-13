@@ -186,6 +186,7 @@ async fn a_repeat_on_a_kept_date_changes_nothing() {
     assert_eq!(again.status, StatusCode::OK, "{}", again.text);
     assert_eq!(again.json["total_paise"], 550_000);
     assert!(again.json["replaced_cost_paise"].is_null());
+    assert_eq!(again.json["linked"], 0, "nothing newly linked");
     assert_eq!(count(&t, &format!("SELECT COUNT(*) FROM joy_history_txns WHERE history_id = {hid}")).await, 2);
 }
 
@@ -305,6 +306,11 @@ async fn a_bad_body_is_refused() {
         let r = confirm(&t, &p.a, body.clone()).await;
         assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{body}: {}", r.text);
     }
+    // A confirm always carries a payment (ruling T3-c1): a title alone makes no slip.
+    let slips = count(&t, "SELECT COUNT(*) FROM joy_activities").await;
+    let r = confirm(&t, &p.a, json!({"txn_ids": [], "title": "Nothing paid", "on": D})).await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.text);
+    assert_eq!(count(&t, "SELECT COUNT(*) FROM joy_activities").await, slips, "no slip");
     // A date that isn't ours, or was cancelled, is not found.
     assert_eq!(confirm(&t, &p.a, json!({"txn_ids": ["ga1"], "history_id": 999_999})).await.status, StatusCode::NOT_FOUND);
     t.exec(&format!("UPDATE joy_history SET outcome = 'cancelled' WHERE id = {hid}")).await;

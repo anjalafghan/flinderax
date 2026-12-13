@@ -92,6 +92,7 @@ pub struct ConfirmOut {
     pub history_id: i64,
     /// The date's real cost after the confirm.
     pub total_paise: i64,
+    /// Payments newly linked by this confirm (a repeat on the same date links none).
     pub linked: usize,
     /// The cost someone had typed for the kept date, now replaced by its payments (F-I14).
     pub replaced_cost_paise: Option<i64>,
@@ -183,43 +184,55 @@ fn new_date(title: &str, on: Option<&str>, place: Option<&str>, today: Date) -> 
     Ok(NewDate { title: title.to_string(), on, place: place.to_string() })
 }
 
+/// What a confirm links its payments to.
+enum Target {
+    New(NewDate),
+    Kept(i64),
+}
+
 /// `POST /groups/confirm`
 pub async fn confirm(State(s): State<AppState>, Extension((user_id, _)): User, j: Joy, Json(b): Json<ConfirmGroup>) -> Result<Json<ConfirmOut>, AppError> {
-    let new = match (b.history_id, b.title.as_deref()) {
-        (Some(_), None) => None,
-        (None, Some(title)) => Some(new_date(title, b.on.as_deref(), b.place.as_deref(), s.today())?),
+    let target = match (b.history_id, b.title.as_deref()) {
+        (Some(id), None) => Target::Kept(id),
+        (None, Some(title)) => Target::New(new_date(title, b.on.as_deref(), b.place.as_deref(), s.today())?),
         _ => return Err(refused(BodyRefusal::OneOfDateOrTitle)),
     };
-    check_ids(&b.txn_ids, new.is_none()).map_err(refused)?;
-    if let Some(id) = b.history_id {
+    // A confirm always carries at least one payment (ruling T3-c1).
+    check_ids(&b.txn_ids, true).map_err(refused)?;
+    if let Target::Kept(id) = target {
         // Not ours: 404; a surprise sealed for the caller: 403 (Kept shows them a sealed card for it).
         open_row(&s.db, &j.couple, id, Some(j.who)).await?;
     }
 
     let (mut tx, _) = begin_write_settled(&s, &user_id).await?;
     // Decide: the date's day, and every payment's, before anything is written.
-    let (day, replaced) = match (&new, b.history_id) {
-        (Some(n), _) => (n.on, None),
-        (None, Some(id)) => {
-            let (day, typed) = store::kept_day(&mut tx, &j.couple, id, s.utc_offset_minutes).await?.ok_or_else(no_date)?;
+    let (day, replaced) = match &target {
+        Target::New(n) => (n.on, None),
+        Target::Kept(id) => {
+            let (day, typed) = store::kept_day(&mut tx, &j.couple, *id, s.utc_offset_minutes).await?.ok_or_else(no_date)?;
             (parse_ymd(&day).ok_or_else(no_date)?, typed)
         }
-        (None, None) => return Err(refused(BodyRefusal::OneOfDateOrTitle)),
     };
+    let kept = match target {
+        Target::Kept(id) => Some(id),
+        Target::New(_) => None,
+    };
+    let mut linked = 0;
     for txn_id in &b.txn_ids {
-        let (on, linked) = store::own_debit(&mut tx, &user_id, txn_id).await?.ok_or_else(no_txn)?;
-        if linked.is_some_and(|h| Some(h) != b.history_id) {
-            return Err(conflict());
+        let (on, link) = store::own_debit(&mut tx, &user_id, txn_id).await?.ok_or_else(no_txn)?;
+        match link {
+            None => linked += 1,
+            Some(h) if Some(h) == kept => {}
+            Some(_) => return Err(conflict()),
         }
         if !parse_ymd(&on).is_some_and(|on| within_reach(day, on)) {
             return Err(unprocessable("That payment is too far from the date's day."));
         }
     }
     // Execute: the date, then every link. Any refusal drops `tx`, which rolls all of it back.
-    let history_id = match (&new, b.history_id) {
-        (Some(n), _) => db::keep_custom_in(&mut tx, &j.couple, Some(j.who), &n.title, &n.place, "local", &fmt_ymd(n.on), None).await?,
-        (None, Some(id)) => id,
-        (None, None) => return Err(refused(BodyRefusal::OneOfDateOrTitle)),
+    let history_id = match &target {
+        Target::New(n) => db::keep_custom_in(&mut tx, &j.couple, Some(j.who), &n.title, &n.place, "local", &fmt_ymd(n.on), None).await?,
+        Target::Kept(id) => *id,
     };
     for txn_id in &b.txn_ids {
         match db::link_txn(&mut tx, &j.couple, &user_id, history_id, txn_id).await? {
@@ -231,8 +244,7 @@ pub async fn confirm(State(s): State<AppState>, Extension((user_id, _)): User, j
     }
     let total_paise = store::cost_of(&mut tx, history_id).await?;
     finish_write(&s, &user_id, tx).await?;
-    let replaced_cost_paise = if b.txn_ids.is_empty() { None } else { replaced };
-    Ok(Json(ConfirmOut { history_id, total_paise, linked: b.txn_ids.len(), replaced_cost_paise }))
+    Ok(Json(ConfirmOut { history_id, total_paise, linked, replaced_cost_paise: replaced }))
 }
 
 /// `POST /groups/skip`
