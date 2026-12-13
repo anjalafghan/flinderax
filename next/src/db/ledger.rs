@@ -297,22 +297,27 @@ pub struct TxnRow {
     pub created_at: String,
     /// The category was set by hand, so automatic re-checks leave it alone.
     pub category_locked: bool,
-    /// The person's own UPI note ("CAB RIDE TO METRO"), read from the statement narration. Never the
-    /// narration itself (it carries the payee's VPA).
+    /// The person's own UPI note ("CAB RIDE TO METRO"): the `note` column a statement filled, else
+    /// the remark in the row's raw narration. Never the narration itself (it carries the payee's VPA).
     pub note: Option<String>,
+    /// The raw text the row was read from, only to find a remark when `note` is blank. Never sent.
+    #[serde(skip)]
+    pub raw: Option<String>,
 }
 
 impl TxnRow {
-    /// Turns the raw narration selected into `note` into just the person's remark.
+    /// Keeps the `note` column when set, else the remark parsed from the raw narration (D1).
     fn with_note(mut self) -> Self {
-        self.note = self.note.as_deref().and_then(|raw| crate::rules::narration::parse(raw).remark);
+        if self.note.is_none() {
+            self.note = self.raw.as_deref().and_then(|raw| crate::rules::narration::parse(raw).remark);
+        }
         self
     }
 }
 
 const TXN_COLS: &str = "SELECT t.txn_id, t.occurred_on, t.direction, t.amount_paise, t.merchant, t.category,
         t.card_id, t.account_id, COALESCE(c.card_name, a.name) AS source_name, t.last4, t.source,
-        t.created_at, t.category_locked, t.raw_text AS note
+        t.created_at, t.category_locked, t.note AS note, t.raw_text AS raw
    FROM transactions t
    LEFT JOIN cards c ON c.card_id = t.card_id
    LEFT JOIN accounts a ON a.account_id = t.account_id";
@@ -484,6 +489,36 @@ mod tests {
         assert_eq!(expected_at(c, "a", "2026-11-05T09:00:00Z").await.unwrap(), None, "older than the figure");
         let none = db_with_account(None).await;
         assert_eq!(expected_at(&mut *conn(&none).await, "a", "2026-11-05T12:00:00Z").await.unwrap(), None, "no real figure yet");
+    }
+
+    #[tokio::test]
+    async fn a_row_shows_its_own_note_else_the_remark_in_its_raw_text() {
+        let db = db_with_account(None).await;
+        for (id, raw, note) in [
+            ("t1", "UPI-CAFE EXAMPLE-CAFE.EXAMPLE@OKBANK-BANK0000001-600000000001-FOR WATCH", None),
+            ("t2", "UPI-CAFE EXAMPLE-CAFE.EXAMPLE@OKBANK-BANK0000001-600000000002-FOR WATCH", Some("DATE FOOD")),
+            ("t3", "Rs 250 spent at CAFE EXAMPLE", None),
+        ] {
+            sqlx::query(
+                "INSERT INTO transactions (txn_id, user_id, occurred_on, direction, amount_paise, source, raw_text, dedupe_key, note)
+                 VALUES (?, 'u', '2026-11-05', 'debit', 10000, 'sms', ?, ?, ?)",
+            )
+            .bind(id)
+            .bind(raw)
+            .bind(id)
+            .bind(note)
+            .execute(&db)
+            .await
+            .unwrap();
+        }
+        let note = async |id: &str| load_txn(&db, "u", id).await.unwrap().unwrap().note;
+        assert_eq!(note("t1").await.as_deref(), Some("FOR WATCH"), "no note yet: the remark in the raw text");
+        assert_eq!(note("t2").await.as_deref(), Some("DATE FOOD"), "the note column wins");
+        assert_eq!(note("t3").await, None, "a bank text has no remark");
+        let listed: Vec<_> = list_txns(&db, "u", "2026-11-01", "2026-12-01").await.unwrap().into_iter().map(|t| (t.txn_id, t.note)).collect();
+        assert!(listed.contains(&("t2".into(), Some("DATE FOOD".into()))));
+        let json = serde_json::to_value(load_txn(&db, "u", "t2").await.unwrap().unwrap()).unwrap();
+        assert!(json.get("raw").is_none(), "the raw text never goes out with a row");
     }
 
     #[test]

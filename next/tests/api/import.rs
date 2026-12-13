@@ -115,6 +115,9 @@ async fn imports_every_kept_table() {
     // Values come across exactly: money, reals, text.
     let (paise, lat): (i64, f64) = sqlx::query_as("SELECT (SELECT SUM(amount_paise) FROM transactions), (SELECT lat FROM joy_activities WHERE id = 1)").fetch_one(&new).await.unwrap();
     assert_eq!((paise, lat), (17845001, 19.0176));
+    // The old app kept no note (money-first cutover, D1): every imported row's note starts blank.
+    let notes: (i64, i64) = sqlx::query_as("SELECT COUNT(*), COUNT(note) FROM transactions").fetch_one(&new).await.unwrap();
+    assert!(notes.0 > 0 && notes.1 == 0, "{notes:?}");
 }
 
 #[tokio::test]

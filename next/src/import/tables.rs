@@ -79,6 +79,8 @@ pub const NEW_EMPTY: &[(&str, &str)] = &[
     ("treat_claims", "the jar starts at the first pay period after the import"),
     ("treat_months", "the jar starts at the first pay period after the import"),
     ("treat_jar", "the jar starts at the first pay period after the import"),
+    // Money-first cutover (D7).
+    ("date_group_skips", "new: nobody has answered \"Was this one date?\" yet"),
 ];
 
 /// Tables new in this app that the import fills from the kept ones once they are copied, each with

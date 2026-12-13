@@ -101,6 +101,10 @@ pub const KEPT: &[TableMap] = &[
             c("on_statement"),
             unix("transfer_confirmed_at"),
             c("occurred_time"),
+            // Money-first cutover (D1): the old app kept no note, and wiped `raw_text` once a
+            // statement confirmed a row. Left blank; `TxnRow.note` falls back to the remark in
+            // `raw_text`, and re-importing a statement fills it.
+            col("NULL", "note", Conv::Copy, true, false),
         ],
     ),
     copy_all("merchant_rules", &[c("user_id"), c("pattern"), c("category"), ts("created_at"), ts("updated_at"), c("hits")]),

@@ -63,6 +63,8 @@ async fn seed_ledger(t: &TestApp, id: &str) {
         format!("INSERT INTO balance_checks (check_id, account_id, txn_id, at, expected_paise, bank_paise, created_at) VALUES ('bc-{id}', 'acc-{id}', 't-{id}', '{AT}', 100, 200, '{AT}')"),
         // Stage 3: money taken back out of an envelope, and the move that brought it back.
         format!("INSERT INTO take_backs (take_back_id, user_id, goal_id, reason, amount_paise, contribution_id, to_spending, on_day, move_id, created_at) VALUES ('tb-{id}', '{id}', 'g-{id}', 'take_back', 100, NULL, 1, '2026-11-01', 'm-{id}', '{AT}')"),
+        // Money-first cutover: a Dates payment the person said was not one date (D7).
+        format!("INSERT INTO date_group_skips (user_id, txn_id, created_at) VALUES ('{id}', 't-{id}', '{AT}')"),
     ] {
         t.exec(&sql).await;
     }
@@ -96,7 +98,7 @@ async fn export_has_every_kept_table_and_no_secrets() {
         "accounts", "balance_snapshots", "balance_history", "balance_figures", "balance_moves", "cards", "statement_imports", "statement_profiles", "transactions",
         "merchant_rules", "unrecognized_alerts", "audit_log", "income_sources", "commitments", "goals", "goal_contributions", "goal_skips",
         "bill_set_asides", "moves", "auto_postings", "card_snapshots", "card_emis", "pending_charges", "user_settings", "reminder_feeds",
-        "reserve_answers", "reserve_before_answers", "balance_checks", "take_backs",
+        "reserve_answers", "reserve_before_answers", "balance_checks", "take_backs", "date_group_skips",
     ] {
         assert!(!data[k].as_array().unwrap_or_else(|| panic!("missing {k}")).is_empty(), "{k} is empty");
     }
@@ -104,6 +106,9 @@ async fn export_has_every_kept_table_and_no_secrets() {
     assert_eq!(data["accounts"][0]["account_id"], format!("acc-{}", a.user_id));
     assert!(!r.text.contains(&format!("acc-{}", b.user_id)));
     assert_eq!(data["transactions"][0]["raw_text"], "Rs 250 spent at ASHA STORES");
+    // The person's own note is a column of the row (money-first cutover, D1); blank until a statement fills it.
+    assert!(data["transactions"][0].get("note").is_some_and(|n| n.is_null()), "transactions.note is exported");
+    assert_eq!(data["date_group_skips"][0]["txn_id"], format!("t-{}", a.user_id));
     for k in [
         "slips", "dates", "memories", "tasks", "date_photos", "date_payments", "checkins", "month_budget", "settings", "pairs",
         "other_spending", "regulars", "nights", "peeks", "draws", "settlements",
@@ -125,7 +130,7 @@ async fn export_has_every_kept_table_and_no_secrets() {
     // The feed link is a secret; the row (when it was made) is not.
     assert_eq!(data["reminder_feeds"][0]["created_at"], AT);
     assert!(data["reminder_feeds"][0].get("token").is_none());
-    for id in ["inc", "com", "g", "bsa", "m", "cs", "emi", "pc", "ra", "rb", "bc", "tb"] {
+    for id in ["inc", "com", "g", "bsa", "m", "cs", "emi", "pc", "ra", "rb", "bc", "tb", "t"] {
         assert!(!r.text.contains(&format!("\"{id}-{}\"", b.user_id)), "{id}: the partner's money never comes along");
     }
     assert_eq!(data["user_settings"].as_array().unwrap().len(), 1);
@@ -237,6 +242,9 @@ async fn every_table_is_exported_or_deliberately_left_out() {
     for t in ["week_ticks", "week_results", "treats", "treat_claims", "treat_months", "treat_jar", "people", "person_dates", "person_facts", "followups", "catch_ups", "health_marks"] {
         at(&format!("FROM {t} WHERE user_id = ?"));
     }
+    // Money-first cutover: the "Not one date" answers are a person's own, after the transactions
+    // they point at.
+    assert!(at("FROM date_group_skips WHERE user_id = ?") > at("FROM transactions WHERE user_id = ?"), "date_group_skips after transactions");
     let people = at("FROM people WHERE user_id = ?");
     for child in ["person_dates", "person_facts", "followups", "catch_ups"] {
         assert!(at(&format!("FROM {child} WHERE user_id = ?")) > people, "{child} after people");

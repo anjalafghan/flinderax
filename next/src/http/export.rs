@@ -67,6 +67,8 @@ pub(crate) const USER_TABLES: &[(&str, &str)] = &[
     ("statement_profiles", "SELECT * FROM statement_profiles WHERE user_id = ?"),
     // Everything, the original alert text (`raw_text`) included.
     ("transactions", "SELECT * FROM transactions WHERE user_id = ?"),
+    // "Not one date": the Dates payments the person said were not one date (money-first cutover, D7).
+    ("date_group_skips", "SELECT * FROM date_group_skips WHERE user_id = ?"),
     // What each bank text's "Avl Bal" said beside what joy expected then (Stage 2, Task 7).
     ("balance_checks", "SELECT c.* FROM balance_checks c JOIN accounts a ON a.account_id = c.account_id WHERE a.user_id = ?"),
     ("merchant_rules", "SELECT * FROM merchant_rules WHERE user_id = ?"),
