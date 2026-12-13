@@ -67,6 +67,22 @@ fn cap_line_says_when_it_starts_again() {
 }
 
 #[test]
+fn a_refunded_order_leaves_the_cap() {
+    let rows = vec![
+        row("a", date!(2026 - 12 - 02), 300_000, true, "food", "a cafe"),
+        row("b", date!(2026 - 12 - 03), 150_000, true, "uncategorized", "Swiggy"),
+        // The Swiggy order came back, filed as a refund; a food credit counts the same.
+        row("b back", date!(2026 - 12 - 04), 150_000, false, "refund", "Swiggy"),
+        row("a part", date!(2026 - 12 - 05), 50_000, false, "food", "a cafe"),
+        // A shop's refund is not eating out.
+        row("shop back", date!(2026 - 12 - 05), 90_000, false, "refund", "a shop"),
+    ];
+    assert_eq!(cap_line(&rows, Some(400_000), &december(), date!(2026 - 12 - 30)).as_deref(), Some("Eating out ₹2,500 of your ₹4,000 this month"));
+    // Never below ₹0.
+    assert_eq!(cap_line(&rows[2..], Some(400_000), &december(), date!(2026 - 12 - 30)).as_deref(), Some("Eating out ₹0 of your ₹4,000 this month"));
+}
+
+#[test]
 fn cap_line_leaves_out_dates_and_pass_through() {
     let mut date_night = row("d", date!(2026 - 12 - 05), 300_000, true, "food", "a cafe");
     date_night.dates_linked = true;

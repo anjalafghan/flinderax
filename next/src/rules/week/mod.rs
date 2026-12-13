@@ -8,14 +8,12 @@
 pub mod food;
 pub mod message;
 
-use std::collections::HashSet;
-
 use serde::{Deserialize, Serialize};
 use time::{Date, Duration};
 
 use crate::rules::dates::week_start_of;
-use crate::rules::money::input::{BankRow, CommitmentIn, Role};
-use crate::rules::money::spending::{matched_payments, spend_amount};
+use crate::rules::money::input::{BankRow, Role};
+use crate::rules::money::spending::spend_amount;
 
 /// The two habits ticked by hand (the third tick, spending within means, is worked out).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -59,6 +57,9 @@ pub struct SpendRowIn {
     /// What of this debit pays a spread fixed payment (`SpendSeen::covered`, worked out over the
     /// pay period by the money engine): never the week's spending (S4-R7).
     pub spread_covered: i64,
+    /// The money engine matched this debit to a fixed payment (`SpendSeen::matched`, worked out per
+    /// pay period): never the week's spending. The week never matches payments itself (S4-R9).
+    pub matched: bool,
 }
 
 /// Everything the weekly check reads (part of `PlanInput`, Task 3).
@@ -100,32 +101,22 @@ pub fn share(personal_paise: i64, period_days: i64) -> i64 {
 /// Personal spending in `[from, to]`: each row as `spending::spend_amount` counts it for the month
 /// (never an emergency or a plan-held category; what paid a spread payment left out; refunds take
 /// off, S4-R7), less treat take backs moved in the window; never below 0. Pass-through rows,
-/// Dates-linked rows and debits that pay a fixed payment (matched as the money engine matches
-/// them) are left out.
-pub fn week_spent(rows: &[SpendRowIn], commitments: &[CommitmentIn], treats_moved: &[(Date, i64)], from: Date, to: Date) -> i64 {
-    let mine: Vec<&SpendRowIn> = rows
+/// Dates-linked rows and rows the money engine matched to a fixed payment are left out: the week
+/// never matches payments itself (S4-R9), so it counts exactly what the month counts.
+pub fn week_spent(rows: &[SpendRowIn], treats_moved: &[(Date, i64)], from: Date, to: Date) -> i64 {
+    let spent = rows
         .iter()
         .filter(|s| {
             let r = &s.row;
             !r.pass_through
                 && !s.dates_linked
+                && !s.matched
                 && r.on >= from
                 && r.on <= to
                 && (r.role == Role::Spending || s.from_card)
                 && (r.debit || r.category == "refund")
         })
-        .collect();
-    let view: Vec<&BankRow> = mine.iter().map(|s| &s.row).collect();
-    let mut accounts: Vec<&str> = view.iter().map(|r| r.account_id.as_str()).collect();
-    accounts.sort_unstable();
-    accounts.dedup();
-    let single: Vec<&CommitmentIn> = commitments.iter().filter(|c| !c.spread).collect();
-    let matched: HashSet<usize> = matched_payments(&view, &single, &accounts, from, to).into_iter().map(|(r, _)| r).collect();
-    let spent = mine
-        .iter()
-        .enumerate()
-        .filter(|(i, _)| !matched.contains(i))
-        .map(|(_, s)| spend_amount(&s.row, s.spread_covered.max(0)))
+        .map(|s| spend_amount(&s.row, s.spread_covered.max(0)))
         .fold(0i64, i64::saturating_add);
     let treats = treats_moved.iter().filter(|(on, _)| *on >= from && *on <= to).map(|(_, a)| (*a).max(0)).fold(0i64, i64::saturating_add);
     spent.saturating_sub(treats).max(0)

@@ -30,6 +30,15 @@ fn eating_out_debit(s: &SpendRowIn) -> bool {
     s.row.debit && !s.row.pass_through && is_eating_out(&s.row.category, &s.merchant)
 }
 
+/// Money back on an eating-out order: a credit filed as eating out, or a refund from a delivery
+/// merchant.
+fn eating_out_refund(s: &SpendRowIn) -> bool {
+    let r = &s.row;
+    !r.debit
+        && !r.pass_through
+        && (is_eating_out(&r.category, &s.merchant) || (r.category == "refund" && is_eating_out("other", &s.merchant)))
+}
+
 /// "Was Tuesday healthy?" for a day with eating out and no healthy answer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FoodNudge {
@@ -57,16 +66,25 @@ pub fn day_mon(d: Date) -> String {
     format!("{} {}", d.day(), month.get(..3).unwrap_or(&month))
 }
 
-/// The eating-out line against a monthly cap: eating-out debits since the period's start (Dates
-/// and pass-through rows left out), or how far over, and when it starts again (`next_start`, the
+/// The eating-out line against a monthly cap: eating-out debits since the period's start less
+/// refunded orders, never below 0 (Dates and pass-through rows left out), or how far over, and when it starts again (`next_start`, the
 /// next period's first day). `None` without a cap.
 pub fn cap_line(rows: &[SpendRowIn], cap: Option<i64>, period: &Period, next_start: Date) -> Option<String> {
     let cap = cap.filter(|c| *c > 0)?;
     let eaten = rows
         .iter()
-        .filter(|s| eating_out_debit(s) && !s.dates_linked && s.row.on >= period.start && s.row.on < next_start)
-        .map(|s| s.row.amount)
-        .fold(0i64, i64::saturating_add);
+        .filter(|s| !s.dates_linked && s.row.on >= period.start && s.row.on < next_start)
+        .map(|s| {
+            if eating_out_debit(s) {
+                s.row.amount
+            } else if eating_out_refund(s) {
+                s.row.amount.saturating_neg()
+            } else {
+                0
+            }
+        })
+        .fold(0i64, i64::saturating_add)
+        .max(0);
     Some(if eaten > cap {
         format!("Eating out is {} over your {} this month; it starts again on {}.", format_inr(eaten - cap), format_inr(cap), day_mon(next_start))
     } else {

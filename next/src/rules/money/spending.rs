@@ -100,6 +100,8 @@ pub struct SpendSeen {
     pub spread_paid: Vec<(String, i64)>,
     /// For each bank row that paid a spread payment: (txn_id, how much of it).
     pub covered: Vec<(String, i64)>,
+    /// The bank rows matched to a fixed payment (txn_ids): never spending.
+    pub matched: Vec<String>,
 }
 
 impl SpendSeen {
@@ -165,7 +167,9 @@ pub fn spend_seen(input: &PlanInput, from: Date, to: Date) -> SpendSeen {
     paid.sort();
     paid.dedup();
     let covered = (0..rows.len()).filter(|&i| covered[i] > 0).map(|i| (rows[i].txn_id.clone(), covered[i])).collect();
-    SpendSeen { spent, paid, spread_paid, covered }
+    let mut matched: Vec<String> = matched.iter().map(|&i| rows[i].txn_id.clone()).collect();
+    matched.sort();
+    SpendSeen { spent, paid, spread_paid, covered, matched }
 }
 
 /// One spread payment and what has paid it so far this period.

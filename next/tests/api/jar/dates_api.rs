@@ -1020,9 +1020,14 @@ async fn envelope_links_expire_can_be_stopped_and_do_not_outlive_their_slip() {
     t.post(&format!("/api/dates/slips/{slip}/archive"), &rohit, json!({})).await;
     assert_eq!(status(&t, &fresh).await, StatusCode::NOT_FOUND);
 
-    // A kept date's link lasts until a week after the day.
-    let cook = t.id_of(&couple, "Cook together").await;
-    t.post(&format!("/api/dates/accept/{cook}"), &rohit, json!({})).await;
+    // A kept date's link lasts until a week after the day. Keep a slip other than the drawn one,
+    // which was just archived (the draw is random).
+    let mut cook = t.id_of(&couple, "Cook together").await;
+    if cook == slip {
+        cook = t.id_of(&couple, "Play Pokémon Emerald together").await;
+    }
+    let r = t.post(&format!("/api/dates/accept/{cook}"), &rohit, json!({})).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
     let hid = t.scalar(&format!("SELECT max(id) FROM joy_history WHERE activity_id = {cook}")).await;
     t.exec(&format!("UPDATE joy_history SET planned_at = unixepoch('now', '+2 days') WHERE id = {hid}")).await;
     let dtok = joy_next::jar::db::date_token(&t.db, &couple, hid).await.unwrap();
