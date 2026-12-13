@@ -76,7 +76,7 @@ pub struct Gap {
     pub paise: i64,
     /// Newest first.
     pub causes: Vec<GapCause>,
-    /// "₹32,910 on 9 Dec took ₹7,879 of goal money".
+    /// "₹31,870 on 9 Dec took ₹6,839 of goal money".
     pub text: String,
     /// What of it appeared since the question window began with no withdrawal to show for it
     /// (S2-R50, S3-R2): not money from before; a balance to check or a statement to import.

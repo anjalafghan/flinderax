@@ -151,6 +151,16 @@ impl Cut<'_> {
                     (Self::AtOrBefore(cut), Some(at)) => at <= *cut,
                 }
     }
+
+    /// [`Cut::has`] for something joy recorded itself (a contribution, a set-aside, card money, a
+    /// take back made): recorded in the very second of a withdrawal's instant, it was recorded
+    /// first, since a withdrawal's instant is no earlier than its text reaching joy (N1).
+    fn has_recorded(&self, on: Date, day: Date, at: Option<&str>) -> bool {
+        match self {
+            Self::Before(cut) => Self::AtOrBefore(cut).has(on, day, at),
+            _ => self.has(on, day, at),
+        }
+    }
 }
 
 /// What of an "I moved" tap the bank has not shown, once it has shown some (S2-R20): the tap's own
@@ -219,7 +229,7 @@ impl PlanInput {
             at.take_backs.clear();
         }
         // N1: made by the cut (by instant on its own day, as its contribution is).
-        at.take_backs.retain(|t| cut.has(on, t.on, self.dated.made_at.iter().find(|m| m.take_back_id == t.id).map(|m| m.at.as_str())));
+        at.take_backs.retain(|t| cut.has_recorded(on, t.on, self.dated.made_at.iter().find(|m| m.take_back_id == t.id).map(|m| m.at.as_str())));
         // C1: moved only if its move was made by the cut (by instant on the cut's own day).
         for t in &mut at.take_backs {
             let moved_at = self.dated.moved_at.iter().find(|m| m.take_back_id == t.id).map(|m| m.at.as_str());
@@ -241,17 +251,17 @@ impl PlanInput {
         let sum = |it: &mut dyn Iterator<Item = i64>| it.fold(0i64, i64::saturating_add);
         let period_start = super::period::Period::of(self.today, &self.incomes).start;
         for g in at.goals.iter_mut().chain(at.archived_goals.iter_mut()) {
-            let then = sum(&mut self.dated.contributions.iter().filter(|c| c.goal_id == g.id && cut.has(on, c.on, c.at.as_deref())).map(|c| c.amount));
+            let then = sum(&mut self.dated.contributions.iter().filter(|c| c.goal_id == g.id && cut.has_recorded(on, c.on, c.at.as_deref())).map(|c| c.amount));
             g.saved = then;
             g.saved_before = g.saved_before.min(then);
             // This period's take backs made by then (F-C1, S3-R14), from the dated rows as `saved` is.
-            g.taken_back = sum(&mut self.dated.contributions.iter().filter(|c| c.goal_id == g.id && c.taken_back && c.on >= period_start && cut.has(on, c.on, c.at.as_deref())).map(|c| c.amount)).saturating_neg().max(0);
+            g.taken_back = sum(&mut self.dated.contributions.iter().filter(|c| c.goal_id == g.id && c.taken_back && c.on >= period_start && cut.has_recorded(on, c.on, c.at.as_deref())).map(|c| c.amount)).saturating_neg().max(0);
             // The draws here are those of the answers replayed before this one (S2-R50: earlier
             // days, and earlier instants of its own day); nothing later is in yet.
             g.draws.retain(|d| d.on <= on);
         }
         let mut set_asides: Vec<BillSetAside> = Vec::new();
-        for s in self.dated.set_asides.iter().filter(|s| cut.has(on, s.made_on, s.at.as_deref())) {
+        for s in self.dated.set_asides.iter().filter(|s| cut.has_recorded(on, s.made_on, s.at.as_deref())) {
             match set_asides.iter_mut().find(|x| x.commitment_id == s.commitment_id && x.due == s.due) {
                 Some(x) => x.amount = x.amount.saturating_add(s.amount),
                 None => set_asides.push(BillSetAside { commitment_id: s.commitment_id.clone(), due: s.due, amount: s.amount }),
@@ -259,7 +269,7 @@ impl PlanInput {
         }
         at.bill_set_asides = set_asides;
         for c in &mut at.cards {
-            let moved = |due: Option<Date>| sum(&mut self.dated.card_moves.iter().filter(|m| m.card_id == c.card_id && m.due == due && cut.has(on, m.on, m.at.as_deref())).map(|m| m.amount));
+            let moved = |due: Option<Date>| sum(&mut self.dated.card_moves.iter().filter(|m| m.card_id == c.card_id && m.due == due && cut.has_recorded(on, m.on, m.at.as_deref())).map(|m| m.amount));
             c.due_covered = moved(c.due_date);
             c.next_covered = moved(c.next_due_date);
         }

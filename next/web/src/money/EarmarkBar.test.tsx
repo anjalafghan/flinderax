@@ -26,25 +26,25 @@ const hdfc: AccountEarmarks = {
   bank_check: null,
 };
 
-/** The gold fixture's Kotak: ₹19,424 against ₹27,303 promised. */
+/** The gold fixture's Kotak: ₹20,464 against ₹27,303 promised. */
 const kotak: AccountEarmarks = {
   account_id: "kotak",
   name: "Kotak",
   role: "reserve",
-  balance_paise: 1_942_400,
+  balance_paise: 2_046_400,
   balance_as_of: "2026-12-10T00:00:00Z",
   earmarks: [
     { kind: "need_goal", label: "Emergency", paise: 2_000_000, ref_id: "em" },
     { kind: "need_goal", label: "Backup", paise: 634_500, ref_id: "bk" },
     { kind: "bill_set_aside", label: "Insurance", paise: 95_800, ref_id: "ins" },
   ],
-  free: { paise: -787_900, how: how(-787_900) },
+  free: { paise: -683_900, how: how(-683_900) },
   gap: {
-    paise: 787_900,
-    causes: [{ txn_id: "gold", on: "2026-12-09", amount_paise: 3_291_000, took_paise: 787_900 }],
-    text: "₹32,910 on 9 Dec took ₹7,879 of goal money",
+    paise: 683_900,
+    causes: [{ txn_id: "gold", on: "2026-12-09", amount_paise: 3_187_000, took_paise: 683_900 }],
+    text: "₹31,870 on 9 Dec took ₹6,839 of goal money",
   },
-  bank_check: { at: "2026-12-10T05:30:00Z", expected_paise: 1_932_400, bank_paise: 1_942_400, diff_paise: 10_000 },
+  bank_check: { at: "2026-12-10T05:30:00Z", expected_paise: 2_036_400, bank_paise: 2_046_400, diff_paise: 10_000 },
 };
 
 const widths = (c: HTMLElement) =>
@@ -61,24 +61,24 @@ describe("EarmarkBar", () => {
 
   test("a gap is drawn in red after the bar, with each cause", () => {
     const { container } = renderPage(<EarmarkBar account={kotak} />);
-    // Promised ₹27,303 is more than the ₹19,424 held: shares of what is promised, still in proportion.
+    // Promised ₹27,303 is more than the ₹20,464 held: shares of what is promised, still in proportion.
     const w = widths(container);
     expect(w[0]! / w[1]!).toBeCloseTo(2_000_000 / 634_500, 5);
     expect(w.reduce((a, b) => a + b, 0)).toBeCloseTo(100, 5);
-    const short = screen.getByText("₹7,879 short");
+    const short = screen.getByText("₹6,839 short");
     expect(short.className).toContain("text-accent-red");
     expect(container.querySelector("[data-gap]")!.className).toContain("bg-accent-red");
     // One explanation (S2-R38): the engine's sentence, once, and no rows repeating it.
-    expect(screen.getAllByText("₹32,910 on 9 Dec took ₹7,879 of goal money")).toHaveLength(1);
+    expect(screen.getAllByText("₹31,870 on 9 Dec took ₹6,839 of goal money")).toHaveLength(1);
     expect(container.querySelector("[data-cause]")).toBeNull();
-    expect(container.textContent!.match(/₹32,910/g)).toHaveLength(1);
-    expect(screen.getByText("Kotak says ₹19,424; joy expected ₹19,324")).toBeTruthy();
+    expect(container.textContent!.match(/₹31,870/g)).toHaveLength(1);
+    expect(screen.getByText("Kotak says ₹20,464; joy expected ₹20,364")).toBeTruthy();
   });
 
   test("a gap with no cause says so once", () => {
-    const before = { ...kotak, gap: { paise: 787_900, causes: [], text: "₹7,879 short" } };
+    const before = { ...kotak, gap: { paise: 683_900, causes: [], text: "₹6,839 short" } };
     const { container } = renderPage(<EarmarkBar account={before} />);
-    expect(screen.getByText("₹7,879 short").className).toContain("text-accent-red");
+    expect(screen.getByText("₹6,839 short").className).toContain("text-accent-red");
     // The bar's label is not visible text; count only what is shown.
     expect(container.textContent!.match(/short/g)).toHaveLength(1);
   });
@@ -89,7 +89,7 @@ describe("EarmarkBar", () => {
     expect(segs[0]!.className).not.toContain("border-l");
     for (const s of segs.slice(1)) expect(s.className).toContain("border-l-2 border-card");
     expect(screen.getByRole("img").getAttribute("aria-label")).toBe(
-      "Kotak ₹19,424: Emergency ₹20,000, Backup ₹6,345, Insurance ₹958; ₹7,879 short",
+      "Kotak ₹20,464: Emergency ₹20,000, Backup ₹6,345, Insurance ₹958; ₹6,839 short",
     );
     expect(screen.getByRole("button", { name: "Set Kotak balance" })).toBeTruthy();
   });

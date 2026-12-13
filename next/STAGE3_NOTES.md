@@ -181,3 +181,17 @@
 - The MCP gets `wants` (the `GET /api/wants` section) and `afford` (`POST /api/plan/afford`) tools,
   with a scope decision for `/api/wants` (above). From 25 to 60 EMI months the old MCP gets a 422
   until then (M5).
+
+## Final fix wave, part 2 (after the scoped re-review)
+
+- N1: an answered withdrawal's as-at replay counts, of its own day, card money moved, bill
+  set-asides, contributions recorded on the day they are dated and take backs made only by its
+  instant. Something joy recorded in the very second of the withdrawal's instant counts as before it
+  (the withdrawal's instant is no earlier than its text reaching joy; the e2e seeds in one second).
+- S2-R45 draw instability: the goal sync shares the month's move from the plan as it stood at the
+  latest move (`PlanInput::as_moved`, answers to later withdrawals left out), so a later withdrawal
+  never re-shares it. Caveat: a second move after such a withdrawal re-shares the whole period row,
+  and the row is split over the moves by amount, so the earlier part (and the draw) can still move
+  then.
+- N2: the gold fixture's withdrawals and balance are synthetic (₹2,380, ₹31,870, Kotak ₹20,464;
+  short ₹6,839), keeping ₹52,334 before the 9 Dec withdrawal. Migration 0005's comment is untouched.

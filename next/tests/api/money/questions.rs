@@ -37,14 +37,14 @@ async fn exec(t: &TestApp, s: &Session, p: &str, sql: &str) {
 }
 
 /// The gold fixture (`rules::money::test_fixtures::gold`) in the database: HDFC ₹35,000 and Kotak
-/// ₹19,424, both known this morning; Kotak holds Emergency ₹20,000 (priority 1, of ₹30,000, so
+/// ₹20,464, both known this morning; Kotak holds Emergency ₹20,000 (priority 1, of ₹30,000, so
 /// Backup gets a monthly share too), Backup ₹6,345 (priority 2) and ₹958 toward Insurance due in
-/// January. Kotak debits ₹2,450 on 8 Dec and ₹32,910 on 9 Dec; an HDFC debit too. Returns the prefix.
+/// January. Kotak debits ₹2,380 on 8 Dec and ₹31,870 on 9 Dec; an HDFC debit too. Returns the prefix.
 async fn seed_gold(t: &TestApp, s: &Session) -> String {
     let p = format!("g{}", COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
     exec(t, s, &p, "INSERT INTO accounts (account_id, user_id, name, kind, balance_paise, base_paise, role, locked, balance_as_of, balance_source) VALUES
         ('{p}hdfc', '{u}', 'HDFC', 'bank', 3500000, 3500000, 'spending', 0, '2026-12-10T00:00:00Z', 'typed'),
-        ('{p}kotak', '{u}', 'Kotak', 'bank', 1942400, 1942400, 'reserve', 0, '2026-12-10T00:00:00Z', 'typed')").await;
+        ('{p}kotak', '{u}', 'Kotak', 'bank', 2046400, 2046400, 'reserve', 0, '2026-12-10T00:00:00Z', 'typed')").await;
     exec(t, s, &p, "INSERT INTO income_sources (income_id, user_id, label, amount_paise, day_of_month, account_id, created_at)
         VALUES ('{p}pay', '{u}', 'Salary', 9500000, 30, '{p}hdfc', '2026-01-01T00:00:00Z')").await;
     exec(t, s, &p, "INSERT INTO commitments (commitment_id, user_id, label, amount_paise, day_of_month, account_id, category, bucket, frequency, due_month, start_month, created_at) VALUES
@@ -63,8 +63,8 @@ async fn seed_gold(t: &TestApp, s: &Session) -> String {
     exec(t, s, &p, "INSERT INTO bill_set_asides (set_aside_id, user_id, commitment_id, due_on, amount_paise, created_at)
         VALUES ('{p}sa', '{u}', '{p}ins', '2027-01-12', 95800, '2026-10-01T00:00:00Z')").await;
     exec(t, s, &p, "INSERT INTO transactions (txn_id, user_id, occurred_on, direction, amount_paise, merchant, category, account_id, source, dedupe_key) VALUES
-        ('{p}gift', '{u}', '2026-12-08', 'debit', 245000, 'Merchant A', 'uncategorized', '{p}kotak', 'sms', '{p}k1'),
-        ('{p}gold', '{u}', '2026-12-09', 'debit', 3291000, 'Merchant B', 'uncategorized', '{p}kotak', 'sms', '{p}k2'),
+        ('{p}gift', '{u}', '2026-12-08', 'debit', 238000, 'Merchant A', 'uncategorized', '{p}kotak', 'sms', '{p}k1'),
+        ('{p}gold', '{u}', '2026-12-09', 'debit', 3187000, 'Merchant B', 'uncategorized', '{p}kotak', 'sms', '{p}k2'),
         ('{p}food', '{u}', '2026-12-09', 'debit', 50000, 'Merchant C', 'food', '{p}hdfc', 'sms', '{p}k3')").await;
     p
 }
@@ -94,16 +94,16 @@ async fn answer_and_see_the_goals_move() {
     let s = person(&t).await;
     let p = seed_gold(&t, &s).await;
     let before = summary(&t, &s).await;
-    assert_eq!(kotak(&before, &p)["gap"]["paise"], 787_900, "{}", kotak(&before, &p));
+    assert_eq!(kotak(&before, &p)["gap"]["paise"], 683_900, "{}", kotak(&before, &p));
 
     let r = get_as(&t, &s, "/api/money/questions").await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.text);
     let list = r.json.as_array().unwrap();
     let ids: Vec<&str> = list.iter().map(|q| q["txn_id"].as_str().unwrap()).collect();
     assert_eq!(ids, [format!("{p}gift"), format!("{p}gold")]);
-    assert_eq!(list[0]["text"], "₹2,450 left Kotak on 8 Dec. What was it?");
+    assert_eq!(list[0]["text"], "₹2,380 left Kotak on 8 Dec. What was it?");
     assert_eq!(list[1]["merchant"], "Merchant B");
-    assert_eq!(list[1]["amount_paise"], 3_291_000);
+    assert_eq!(list[1]["amount_paise"], 3_187_000);
     let choices = &list[0]["choices"];
     assert_eq!(choices["want_goals"], json!([{"id": format!("{p}shoes"), "name": "Want A"}]));
     assert_eq!(choices["need_goals"].as_array().unwrap().len(), 2);
@@ -111,12 +111,12 @@ async fn answer_and_see_the_goals_move() {
     assert_eq!(choices["spending_account"], "HDFC");
     assert_eq!(choices["split"], true);
 
-    let r = post_as(&t, &s, "/api/money/questions/answer", invested(&format!("{p}gold"), 3_291_000), None).await;
+    let r = post_as(&t, &s, "/api/money/questions/answer", invested(&format!("{p}gold"), 3_187_000), None).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.text);
     let k = kotak(&r.json, &p);
     assert!(k["gap"].is_null(), "{k}");
     assert_eq!(k["free"]["paise"], 0);
-    assert_eq!(k["balance_paise"], 1_942_400, "no paise moved");
+    assert_eq!(k["balance_paise"], 2_046_400, "no paise moved");
     let backup = r.json["budget"]["goals"].as_array().unwrap().iter().find(|g| g["id"] == format!("{p}bk")).unwrap();
     assert_eq!((backup["saved_paise"].as_i64(), backup["back_on_track_by"].as_str()), (Some(0), Some("2027-01-01")), "{backup}");
     assert_eq!(r.json, summary(&t, &s).await, "the answer is the plan from then on");
@@ -127,12 +127,12 @@ async fn answer_and_see_the_goals_move() {
         .iter()
         .map(|d| (d["goal_id"].as_str().unwrap().to_string(), d["amount_paise"].as_i64().unwrap()))
         .collect();
-    assert_eq!(draws, [(format!("{p}bk"), 634_500), (format!("{p}em"), 153_400)]);
+    assert_eq!(draws, [(format!("{p}bk"), 634_500), (format!("{p}em"), 49_400)]);
     // Still listed, now answered.
     let r = get_as(&t, &s, "/api/money/questions").await;
     let gold = r.json.as_array().unwrap().iter().find(|q| q["txn_id"] == format!("{p}gold")).unwrap().clone();
-    assert_eq!(gold["answered_paise"], 3_291_000);
-    assert_eq!(gold["parts"], json!([{"kind": "invested", "amount_paise": 3_291_000, "goal_id": null, "commitment_id": null}]));
+    assert_eq!(gold["answered_paise"], 3_187_000);
+    assert_eq!(gold["parts"], json!([{"kind": "invested", "amount_paise": 3_187_000, "goal_id": null, "commitment_id": null}]));
 }
 
 #[tokio::test]
@@ -140,8 +140,8 @@ async fn reanswering_replaces_draws_exactly() {
     let t = app().await;
     let (s, fresh) = (person(&t).await, person(&t).await);
     let (p, q) = (seed_gold(&t, &s).await, seed_gold(&t, &fresh).await);
-    let moved = |txn: String| json!({"txn_id": txn, "parts": [{"kind": "moved_to_spending", "amount_paise": 3_291_000}]});
-    assert_eq!(post_as(&t, &s, "/api/money/questions/answer", invested(&format!("{p}gold"), 3_291_000), None).await.status, StatusCode::OK);
+    let moved = |txn: String| json!({"txn_id": txn, "parts": [{"kind": "moved_to_spending", "amount_paise": 3_187_000}]});
+    assert_eq!(post_as(&t, &s, "/api/money/questions/answer", invested(&format!("{p}gold"), 3_187_000), None).await.status, StatusCode::OK);
     let again = post_as(&t, &s, "/api/money/questions/answer", moved(format!("{p}gold")), None).await;
     assert_eq!(again.status, StatusCode::OK, "{}", again.text);
     let once = post_as(&t, &fresh, "/api/money/questions/answer", moved(format!("{q}gold")), None).await;
@@ -159,7 +159,7 @@ async fn clearing_an_answer_restores_goal_money() {
     let s = person(&t).await;
     let p = seed_gold(&t, &s).await;
     let before = summary(&t, &s).await;
-    let r = post_as(&t, &s, "/api/money/questions/answer", invested(&format!("{p}gold"), 3_291_000), None).await;
+    let r = post_as(&t, &s, "/api/money/questions/answer", invested(&format!("{p}gold"), 3_187_000), None).await;
     assert_ne!(saved(&r.json), saved(&before));
     let r = post_as(&t, &s, "/api/money/questions/clear", json!({"txn_id": format!("{p}gold")}), None).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.text);
@@ -175,7 +175,7 @@ async fn a_split_with_a_want_and_a_bill() {
     let s = person(&t).await;
     let p = seed_gold(&t, &s).await;
     let body = json!({"txn_id": format!("{p}gift"), "parts": [
-        {"kind": "want_from_savings", "amount_paise": 200_000},
+        {"kind": "want_from_savings", "amount_paise": 193_000},
         {"kind": "need", "amount_paise": 45_000, "commitment_id": format!("{p}ins")},
     ]});
     let r = post_as(&t, &s, "/api/money/questions/answer", body, None).await;
@@ -198,10 +198,10 @@ async fn parts_must_add_up() {
     assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.text);
     assert_eq!(r.json["field"], "parts");
     assert_eq!(r.json["code"], "invalid");
-    let want = json!({"txn_id": format!("{p}gold"), "parts": [{"kind": "want", "amount_paise": 3_291_000, "goal_id": format!("{p}em")}]});
+    let want = json!({"txn_id": format!("{p}gold"), "parts": [{"kind": "want", "amount_paise": 3_187_000, "goal_id": format!("{p}em")}]});
     let r = post_as(&t, &s, "/api/money/questions/answer", want, None).await;
     assert_eq!((r.status, r.json["field"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some("parts")), "{}", r.text);
-    let bill = json!({"txn_id": format!("{p}gold"), "parts": [{"kind": "need", "amount_paise": 3_291_000, "commitment_id": "someone-elses"}]});
+    let bill = json!({"txn_id": format!("{p}gold"), "parts": [{"kind": "need", "amount_paise": 3_187_000, "commitment_id": "someone-elses"}]});
     let r = post_as(&t, &s, "/api/money/questions/answer", bill, None).await;
     assert_eq!((r.status, r.json["field"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some("parts")), "{}", r.text);
     assert_eq!(t.scalar(&format!("SELECT COUNT(*) FROM reserve_answers WHERE user_id = '{}'", s.user_id)).await, 0);
@@ -213,7 +213,7 @@ async fn not_my_question_is_404() {
     let (s, other) = (person(&t).await, person(&t).await);
     let p = seed_gold(&t, &s).await;
     let q = seed_gold(&t, &other).await;
-    let theirs = post_as(&t, &s, "/api/money/questions/answer", invested(&format!("{q}gold"), 3_291_000), None).await;
+    let theirs = post_as(&t, &s, "/api/money/questions/answer", invested(&format!("{q}gold"), 3_187_000), None).await;
     assert_eq!(theirs.status, StatusCode::NOT_FOUND, "{}", theirs.text);
     let hdfc = post_as(&t, &s, "/api/money/questions/answer", invested(&format!("{p}food"), 50_000), None).await;
     assert_eq!(hdfc.status, StatusCode::NOT_FOUND, "{}", hdfc.text);
@@ -228,7 +228,7 @@ async fn same_answer_twice_with_one_key_is_one() {
     let t = app().await;
     let s = person(&t).await;
     let p = seed_gold(&t, &s).await;
-    let body = invested(&format!("{p}gold"), 3_291_000);
+    let body = invested(&format!("{p}gold"), 3_187_000);
     let a = post_as(&t, &s, "/api/money/questions/answer", body.clone(), Some("answer-1")).await;
     let b = post_as(&t, &s, "/api/money/questions/answer", body, Some("answer-1")).await;
     assert_eq!((a.status, b.status), (StatusCode::OK, StatusCode::OK), "{}", b.text);
@@ -272,7 +272,7 @@ async fn an_answered_debit_pays_a_spread_bill_once() {
     let paid = |plan: &Value| plan["spending"]["spread_paid"].as_array().unwrap().iter().find(|x| x["commitment_id"] == format!("{p}office")).unwrap()["paid_paise"].as_i64();
     assert_eq!(paid(&summary(&t, &s).await), Some(200_000), "unanswered, the transport debit pays it");
     let body = json!({"txn_id": format!("{p}gift"), "parts": [
-        {"kind": "want_from_savings", "amount_paise": 200_000},
+        {"kind": "want_from_savings", "amount_paise": 193_000},
         {"kind": "need", "amount_paise": 45_000, "commitment_id": format!("{p}office")},
     ]});
     let r = post_as(&t, &s, "/api/money/questions/answer", body, None).await;
@@ -287,10 +287,10 @@ async fn an_answer_a_move_explains_is_ignored() {
     let s = person(&t).await;
     let p = seed_gold(&t, &s).await;
     let before = summary(&t, &s).await;
-    let r = post_as(&t, &s, "/api/money/questions/answer", invested(&format!("{p}gold"), 3_291_000), None).await;
+    let r = post_as(&t, &s, "/api/money/questions/answer", invested(&format!("{p}gold"), 3_187_000), None).await;
     assert_ne!(saved(&r.json), saved(&before), "the answer dipped the goals");
     exec(&t, &s, &p, "INSERT INTO moves (move_id, user_id, kind, move_key, amount_paise, mode, from_account_id, to_account_id, from_txn_id, created_at)
-        VALUES ('{p}mv', '{u}', 'card_bill', 'none:2026-12-13', 3291000, 'moved', '{p}kotak', '{p}hdfc', '{p}gold', '2026-12-09T10:00:00Z')").await;
+        VALUES ('{p}mv', '{u}', 'card_bill', 'none:2026-12-13', 3187000, 'moved', '{p}kotak', '{p}hdfc', '{p}gold', '2026-12-09T10:00:00Z')").await;
     let after = summary(&t, &s).await;
     assert!(after["questions"].as_array().unwrap().iter().all(|q| q["txn_id"] != format!("{p}gold")), "no longer a question");
     assert_eq!(saved(&after), saved(&before));
@@ -310,29 +310,29 @@ async fn money_from_before_is_asked_once() {
     let before = format!("before:{p}kotak");
     assert_eq!(ids, [format!("{p}gift"), before.clone()]);
     let b = &list[1];
-    assert_eq!(b["text"], "₹5,429 of Kotak money went before 27 Oct without an answer");
-    assert_eq!((b["amount_paise"].as_i64(), b["choices"]["split"].as_bool()), (Some(542_900), Some(false)));
+    assert_eq!(b["text"], "₹4,459 of Kotak money went before 27 Oct without an answer");
+    assert_eq!((b["amount_paise"].as_i64(), b["choices"]["split"].as_bool()), (Some(445_900), Some(false)));
 
     let two = json!({"txn_id": before, "parts": [{"kind": "invested", "amount_paise": 500_000}, {"kind": "want_from_savings", "amount_paise": 42_900}]});
     let r = post_as(&t, &s, "/api/money/questions/answer", two, None).await;
     assert_eq!((r.status, r.json["field"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some("parts")), "{}", r.text);
-    let r = post_as(&t, &s, "/api/money/questions/answer", invested(&before, 542_900), None).await;
+    let r = post_as(&t, &s, "/api/money/questions/answer", invested(&before, 445_900), None).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.text);
-    assert_eq!(kotak(&r.json, &p)["gap"]["paise"], 245_000, "only the 8 Dec one is left");
+    assert_eq!(kotak(&r.json, &p)["gap"]["paise"], 238_000, "only the 8 Dec one is left");
     let backup = saved(&r.json).into_iter().find(|(id, _)| *id == format!("{p}bk")).unwrap().1;
-    assert_eq!(backup, 634_500 - 542_900, "Backup first: the lowest priority");
+    assert_eq!(backup, 634_500 - 445_900, "Backup first: the lowest priority");
     let q = r.json["questions"].as_array().unwrap().iter().find(|q| q["txn_id"] == before).unwrap().clone();
-    assert_eq!((q["amount_paise"].as_i64(), q["answered_paise"].as_i64()), (Some(542_900), Some(542_900)), "nothing more to ask");
+    assert_eq!((q["amount_paise"].as_i64(), q["answered_paise"].as_i64()), (Some(445_900), Some(445_900)), "nothing more to ask");
     assert_eq!(t.scalar(&format!("SELECT COUNT(*) FROM reserve_before_answers WHERE user_id = '{}' AND window_start = '2026-10-27'", s.user_id)).await, 1);
-    // S2-R18: it saw ₹5,429 gone with no withdrawal to show for it, and covers no more of that.
-    assert_eq!(t.scalar(&format!("SELECT undated_paise FROM reserve_before_answers WHERE user_id = '{}'", s.user_id)).await, 542_900);
+    // S2-R18: it saw ₹4,459 gone with no withdrawal to show for it, and covers no more of that.
+    assert_eq!(t.scalar(&format!("SELECT undated_paise FROM reserve_before_answers WHERE user_id = '{}'", s.user_id)).await, 445_900);
     // Still listed, with its answer, so it can be seen and cleared (S2-R17); no more to answer.
     let r = get_as(&t, &s, "/api/money/questions").await;
     let b = r.json.as_array().unwrap().iter().find(|q| q["txn_id"] == before).unwrap().clone();
-    assert_eq!(b["text"], "₹5,429 of Kotak money that went before 27 Oct is answered");
-    assert_eq!(b["before_answers"][0]["applied_paise"], 542_900);
+    assert_eq!(b["text"], "₹4,459 of Kotak money that went before 27 Oct is answered");
+    assert_eq!(b["before_answers"][0]["applied_paise"], 445_900);
     assert_eq!(b["before_answers"][0]["parts"][0]["kind"], "invested");
-    let again = post_as(&t, &s, "/api/money/questions/answer", invested(&before, 542_900), None).await;
+    let again = post_as(&t, &s, "/api/money/questions/answer", invested(&before, 445_900), None).await;
     assert_eq!(again.status, StatusCode::NOT_FOUND);
     // Cleared, it is asked again.
     let r = post_as(&t, &s, "/api/money/questions/clear", json!({"txn_id": before}), None).await;
@@ -351,13 +351,13 @@ async fn a_closed_gap_lowers_what_a_before_answer_covers() {
     let p = seed_gold(&t, &s).await;
     exec(&t, &s, &p, "UPDATE transactions SET occurred_on = '2026-10-20' WHERE txn_id = '{p}gold'").await;
     let before = format!("before:{p}kotak");
-    let r = post_as(&t, &s, "/api/money/questions/answer", invested(&before, 542_900), None).await;
+    let r = post_as(&t, &s, "/api/money/questions/answer", invested(&before, 445_900), None).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.text);
     let stored = || async { t.scalar(&format!("SELECT undated_paise FROM reserve_before_answers WHERE user_id = '{}'", s.user_id)).await };
-    assert_eq!(stored().await, 542_900);
+    assert_eq!(stored().await, 445_900);
     let shift = |by: i64| format!("UPDATE accounts SET base_paise = base_paise + {by}, balance_paise = balance_paise + {by} WHERE account_id = '{{p}}kotak'");
     // The money comes back: the next look at the plan lowers what the answer saw.
-    exec(&t, &s, &p, &shift(542_900)).await;
+    exec(&t, &s, &p, &shift(445_900)).await;
     summary(&t, &s).await;
     assert_eq!(stored().await, 0);
     let backup_then = saved(&summary(&t, &s).await).into_iter().find(|(id, _)| *id == format!("{p}bk")).unwrap().1;
@@ -382,13 +382,13 @@ async fn a_gap_closed_by_a_text_lowers_the_answer_before_the_next_text() {
     exec(&t, &s, &p, "UPDATE transactions SET occurred_on = '2026-10-20' WHERE txn_id = '{p}gold'").await;
     exec(&t, &s, &p, "UPDATE accounts SET last_4_digits = '2222' WHERE account_id = '{p}kotak'").await;
     let before = format!("before:{p}kotak");
-    let r = post_as(&t, &s, "/api/money/questions/answer", invested(&before, 542_900), None).await;
+    let r = post_as(&t, &s, "/api/money/questions/answer", invested(&before, 445_900), None).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.text);
     let stored = || async { t.scalar(&format!("SELECT undated_paise FROM reserve_before_answers WHERE user_id = '{}'", s.user_id)).await };
     let later = TestApp { app: joy_next::http::build_router_with(joy_next::state::AppState::for_tests(t.db.clone()).at(time::macros::datetime!(2026-12-10 08:30:00 UTC)), axum::Router::new()), db: t.db.clone() };
     let bal: i64 = t.scalar(&format!("SELECT balance_paise FROM accounts WHERE account_id = '{p}kotak'")).await;
-    let up = (bal + 542_900) / 100;
-    let r = post_as(&later, &s, "/api/ingest/parse", json!({"text": format!("INR 5,429.00 credited to A/c no. XX2222 on 10-12-26 11:00:00 REFUND Cr from DEMO CORP. Avl Bal INR {up}.00 - Axis Bank")}), None).await;
+    let up = (bal + 445_900) / 100;
+    let r = post_as(&later, &s, "/api/ingest/parse", json!({"text": format!("INR 4,459.00 credited to A/c no. XX2222 on 10-12-26 11:00:00 REFUND Cr from DEMO CORP. Avl Bal INR {up}.00 - Axis Bank")}), None).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.text);
     assert_eq!(stored().await, 0, "lowered with the text that closed the gap");
     let down = up + 1 - 3000;
@@ -400,7 +400,7 @@ async fn a_gap_closed_by_a_text_lowers_the_answer_before_the_next_text() {
     let q = plan["questions"].as_array().unwrap().iter().find(|q| q["txn_id"] == before).cloned().expect("listed with its answer");
     assert_eq!(q["amount_paise"].as_i64().unwrap() - q["answered_paise"].as_i64().unwrap(), 0, "{q}");
     let gap = &kotak(&plan, &p)["gap"];
-    assert!((245_000 + 299_900..=245_000 + 300_000).contains(&gap["paise"].as_i64().unwrap()), "the 8 Dec withdrawal and the loss: {gap}");
+    assert!((238_000 + 299_900..=238_000 + 300_000).contains(&gap["paise"].as_i64().unwrap()), "the 8 Dec withdrawal and the loss: {gap}");
     assert!(gap["text"].as_str().unwrap().ends_with("; Kotak holds ₹2,999 less than its goals are promised"), "{gap}");
     assert_eq!(saved(&plan).into_iter().find(|(id, _)| *id == format!("{p}bk")).unwrap().1, 634_500);
     assert_eq!(stored().await, 0);
@@ -415,13 +415,13 @@ async fn fixing_a_hand_entry_lowers_what_a_before_answer_saw() {
     let p = seed_gold(&t, &s).await;
     exec(&t, &s, &p, "UPDATE transactions SET occurred_on = '2026-10-20' WHERE txn_id = '{p}gold'").await;
     let before = format!("before:{p}kotak");
-    let r = post_as(&t, &s, "/api/money/questions/answer", invested(&before, 542_900), None).await;
+    let r = post_as(&t, &s, "/api/money/questions/answer", invested(&before, 445_900), None).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.text);
     let stored = || async { t.scalar(&format!("SELECT undated_paise FROM reserve_before_answers WHERE user_id = '{}'", s.user_id)).await };
     exec(&t, &s, &p, "UPDATE accounts SET base_paise = base_paise + 542900, balance_paise = balance_paise + 542900 WHERE account_id = '{p}kotak'").await;
     exec(&t, &s, &p, "INSERT INTO transactions (txn_id, user_id, occurred_on, direction, amount_paise, merchant, category, account_id, source, dedupe_key, created_at)
         VALUES ('{p}hand', '{u}', '2026-12-09', 'debit', 10000, 'Merchant D', 'food', '{p}kotak', 'manual', '{p}m1', '2026-12-10T00:00:00Z')").await;
-    assert_eq!(stored().await, 542_900);
+    assert_eq!(stored().await, 445_900);
     let r = post_as(&t, &s, "/api/ingest/transactions/update", json!({"txn_id": format!("{p}hand"), "amount_paise": 20000}), None).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.text);
     assert_eq!(stored().await, 0, "lowered in the update's transaction");
@@ -433,7 +433,7 @@ async fn a_need_is_a_goal_or_a_bill() {
     let t = app().await;
     let s = person(&t).await;
     let p = seed_gold(&t, &s).await;
-    let both = json!({"txn_id": format!("{p}gold"), "parts": [{"kind": "need", "amount_paise": 3_291_000, "goal_id": format!("{p}em"), "commitment_id": format!("{p}ins")}]});
+    let both = json!({"txn_id": format!("{p}gold"), "parts": [{"kind": "need", "amount_paise": 3_187_000, "goal_id": format!("{p}em"), "commitment_id": format!("{p}ins")}]});
     let r = post_as(&t, &s, "/api/money/questions/answer", both, None).await;
     assert_eq!((r.status, r.json["field"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some("parts")), "{}", r.text);
 }
@@ -447,14 +447,14 @@ async fn money_gone_after_a_before_answers_window_is_asked() {
     let p = seed_gold(&t, &s).await;
     exec(&t, &s, &p, "UPDATE transactions SET occurred_on = '2026-10-20' WHERE txn_id = '{p}gold'").await;
     let before = format!("before:{p}kotak");
-    let r = post_as(&t, &s, "/api/money/questions/answer", invested(&before, 542_900), None).await;
+    let r = post_as(&t, &s, "/api/money/questions/answer", invested(&before, 445_900), None).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.text);
     // Had it been given with the window starting 15 Oct, 20 Oct's withdrawals went after it.
     exec(&t, &s, &p, "UPDATE reserve_before_answers SET window_start = '2026-10-15' WHERE user_id = '{u}'").await;
     exec(&t, &s, &p, "UPDATE transactions SET occurred_on = '2026-10-20' WHERE txn_id = '{p}gift'").await;
     let r = get_as(&t, &s, "/api/money/questions").await;
     let b = r.json.as_array().unwrap().iter().find(|q| q["txn_id"] == before).unwrap().clone();
-    assert_eq!((b["amount_paise"].as_i64(), b["answered_paise"].as_i64()), (Some(787_900), Some(0)), "{b}");
+    assert_eq!((b["amount_paise"].as_i64(), b["answered_paise"].as_i64()), (Some(683_900), Some(0)), "{b}");
     assert_eq!(b["before_answers"][0]["applied_paise"], 0);
     assert!(r.json.as_array().unwrap().iter().all(|q| q["txn_id"] != format!("{p}gift")), "aged out: asked only as money from before");
 }
@@ -467,24 +467,24 @@ async fn archiving_a_drawn_goal_keeps_the_answer() {
     let s = person(&t).await;
     let p = seed_gold(&t, &s).await;
     let gift = format!("{p}gift");
-    let body = json!({"txn_id": gift, "parts": [{"kind": "need", "goal_id": format!("{p}em"), "amount_paise": 245_000}]});
+    let body = json!({"txn_id": gift, "parts": [{"kind": "need", "goal_id": format!("{p}em"), "amount_paise": 238_000}]});
     let r = post_as(&t, &s, "/api/money/questions/answer", body, None).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.text);
     let answered = |plan: &Value| plan["questions"].as_array().unwrap().iter().find(|q| q["txn_id"] == gift.as_str()).map(|q| q["answered_paise"].as_i64().unwrap());
-    assert_eq!(answered(&r.json), Some(245_000));
+    assert_eq!(answered(&r.json), Some(238_000));
     let em = |plan: &Value| saved(plan).into_iter().find(|g| g.0 == format!("{p}em")).map(|g| g.1);
-    assert_eq!(em(&r.json), Some(2_000_000 - 245_000));
+    assert_eq!(em(&r.json), Some(2_000_000 - 238_000));
 
     let r = post_as(&t, &s, "/api/goals/archive", json!({"goal_id": format!("{p}em")}), None).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.text);
     let plan = summary(&t, &s).await;
-    assert_eq!(answered(&plan), Some(245_000), "the answer still holds: {}", plan["questions"]);
+    assert_eq!(answered(&plan), Some(238_000), "the answer still holds: {}", plan["questions"]);
     let open = get_as(&t, &s, "/api/money/questions").await.json;
     assert!(!open.as_array().unwrap().iter().any(|q| q["txn_id"] == gift.as_str() && q["answered_paise"] == 0), "{open}");
     let archived = get_as(&t, &s, "/api/goals/archived").await.json;
-    assert_eq!(archived[0]["saved_paise"], 2_000_000 - 245_000, "{archived}");
+    assert_eq!(archived[0]["saved_paise"], 2_000_000 - 238_000, "{archived}");
 
     let r = post_as(&t, &s, "/api/goals/unarchive", json!({"goal_id": format!("{p}em")}), None).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.text);
-    assert_eq!(em(&summary(&t, &s).await), Some(2_000_000 - 245_000));
+    assert_eq!(em(&summary(&t, &s).await), Some(2_000_000 - 238_000));
 }

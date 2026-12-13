@@ -287,7 +287,7 @@ fn bought_from_kotak_answers_the_question() {
     // enough to pay the rest with the envelope still live (S3-R16).
     let mut i = with_question(full_shoes(None));
     i.questions.retain(|q| q.txn_id == "t-shoes");
-    i.accounts[1].balance += 787_900;
+    i.accounts[1].balance += 683_900;
     let a = WantAction::Bought { goal_id: "shoes".into(), price_paise: 650_000, paid_from: PaidFrom::Reserve { txn_id: "t-shoes".into() } };
     let w = writes(&i, &a);
     let want = |kind, amount, goal: Option<&str>| AnswerPart { kind, amount_paise: amount, goal_id: goal.map(str::to_string), commitment_id: None };
@@ -352,8 +352,8 @@ fn bought_from_kotak_is_checked_with_the_envelope_still_live() {
             i.accounts[1].balance += extra;
             run(&i, &WantAction::Bought { goal_id: "shoes".into(), price_paise: 650_000, paid_from: PaidFrom::Reserve { txn_id: "t-shoes".into() } }).map(|_| ())
         };
-        assert_eq!(at(787_899), Err(WantRefusal::AnswerInQuestions), "repeat {repeat:?}");
-        assert_eq!(at(787_900), Ok(()), "repeat {repeat:?}");
+        assert_eq!(at(683_899), Err(WantRefusal::AnswerInQuestions), "repeat {repeat:?}");
+        assert_eq!(at(683_900), Ok(()), "repeat {repeat:?}");
     }
 }
 

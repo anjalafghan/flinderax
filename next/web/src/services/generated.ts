@@ -499,7 +499,7 @@ export type Gap = { paise: number,
  */
 causes: Array<GapCause>, 
 /**
- * "₹32,910 on 9 Dec took ₹7,879 of goal money".
+ * "₹31,870 on 9 Dec took ₹6,839 of goal money".
  */
 text: string, 
 /**
@@ -647,7 +647,7 @@ free: Figure, gap: Gap | null, bank_check: BankCheck | null, };
 
 export type QuestionView = { account_name: string, 
 /**
- * "₹2,450 left Kotak on 8 Dec. What was it?"
+ * "₹2,380 left Kotak on 8 Dec. What was it?"
  */
 text: string, 
 /**

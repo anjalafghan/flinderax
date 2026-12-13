@@ -269,7 +269,7 @@
   ±3 days stays shown until such a route exists (Stage 3 or 5).
 - **The e2e's gold fixture (Task 10).** Seeded through the API, the true fixture: the ₹958
   Insurance set-aside is written by `POST /api/plan/spare/apply` while Kotak holds only ₹958 (its
-  spare goes first to the yearly bill due within 90 days), then Kotak's balance is typed to ₹19,424.
+  spare goes first to the yearly bill due within 90 days), then Kotak's balance is typed to ₹20,464.
 - **Shade tokens (Task 10, S2-R36).** The four `shade-*` tokens are four clear lightness steps in
   each theme (light 4/20/32/44%, dark 100/84/70/56%), and the earmark bar draws a thin card-coloured
   line between segments; `web/src/money/shades.test.ts` parses `index.css` to keep them apart.

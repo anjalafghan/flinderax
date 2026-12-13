@@ -136,9 +136,9 @@ pub fn owner_shape() -> PlanInput {
     i
 }
 
-/// 10 Dec 2026: the reserve holds ₹19,424 for Emergency (₹20,000, priority 1), Backup (₹6,345,
+/// 10 Dec 2026: the reserve holds ₹20,464 for Emergency (₹20,000, priority 1), Backup (₹6,345,
 /// priority 2) and ₹958 put toward Insurance due in January. Two withdrawals nobody has explained
-/// yet: ₹2,450 on 8 Dec and ₹32,910 on 9 Dec. The second took ₹7,879 of goal money.
+/// yet: ₹2,380 on 8 Dec and ₹31,870 on 9 Dec. The second took ₹6,839 of goal money.
 pub fn gold() -> PlanInput {
     let today = date!(2026 - 12 - 10);
     let mut insurance = commitment("Insurance", 11_496, 12, Some(KOTAK), Bucket::Needs);
@@ -161,7 +161,7 @@ pub fn gold() -> PlanInput {
     };
     PlanInput {
         today,
-        accounts: vec![acct(HDFC, "HDFC", 3_500_000, false, Role::Spending), acct(KOTAK, "Kotak", 1_942_400, false, Role::Reserve)],
+        accounts: vec![acct(HDFC, "HDFC", 3_500_000, false, Role::Spending), acct(KOTAK, "Kotak", 2_046_400, false, Role::Reserve)],
         incomes: vec![IncomeIn { label: "Salary".into(), amount: 9_500_000, day: 30, account_id: Some(HDFC.into()) }],
         commitments: vec![rent, sip, insurance],
         cards: vec![],
@@ -185,8 +185,8 @@ pub fn gold() -> PlanInput {
         dates: None,
         bill_set_asides: vec![BillSetAside { commitment_id: "insurance".into(), due: date!(2027 - 01 - 12), amount: 95_800 }],
         questions: vec![
-            question("t-gift", date!(2026 - 12 - 08), 245_000, "Merchant A"),
-            question("t-gold", date!(2026 - 12 - 09), 3_291_000, "Merchant B"),
+            question("t-gift", date!(2026 - 12 - 08), 238_000, "Merchant A"),
+            question("t-gold", date!(2026 - 12 - 09), 3_187_000, "Merchant B"),
         ],
         answers: vec![],
         before_answers: vec![],

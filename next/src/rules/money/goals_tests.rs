@@ -161,7 +161,7 @@ fn a_draw_moves_a_dated_goal_later() {
 #[test]
 fn a_draw_on_an_open_need_says_when_it_is_whole() {
     let goal = GoalIn {
-        draws: vec![GoalDraw { amount: 787_900, on: date!(2026 - 12 - 09), refill_monthly: 300_000 }],
+        draws: vec![GoalDraw { amount: 683_900, on: date!(2026 - 12 - 09), refill_monthly: 300_000 }],
         ..g("Emergency", 100_000, 20_000, None, 1)
     };
     let p = goal_plan(&[goal], 3_000 * 100, date!(2026 - 12 - 10));
@@ -169,7 +169,7 @@ fn a_draw_on_an_open_need_says_when_it_is_whole() {
     assert_eq!(p[0].back_on_track_by, Some(date!(2027 - 03 - 01)));
     assert_ne!(p[0].status, GoalStatus::Behind);
     assert_eq!(p[0].status, GoalStatus::Open);
-    assert_eq!(p[0].saved_paise, 2_000_000 - 787_900);
+    assert_eq!(p[0].saved_paise, 2_000_000 - 683_900);
 }
 
 #[test]
@@ -202,10 +202,10 @@ fn draws_add_up_their_refill_months_from_the_earliest() {
 
 #[test]
 fn a_draw_larger_than_the_goal_takes_only_what_it_holds() {
-    // Backup holds ₹6,345; a ₹32,910 withdrawal is drawn on it with a ₹3,000 refill.
-    let goal = GoalIn { draws: vec![draw(32_910, date!(2026 - 12 - 09), 3_000)], ..g("Backup", 100_000, 6_345, Some(date!(2027 - 06 - 01)), 2) };
+    // Backup holds ₹6,345; a ₹31,870 withdrawal is drawn on it with a ₹3,000 refill.
+    let goal = GoalIn { draws: vec![draw(31_870, date!(2026 - 12 - 09), 3_000)], ..g("Backup", 100_000, 6_345, Some(date!(2027 - 06 - 01)), 2) };
     let p = goal_plan(&[goal], 0, date!(2026 - 12 - 10));
-    assert_eq!((p[0].saved_paise, p[0].drawn_paise, p[0].untaken_paise), (0, 634_500, 3_291_000 - 634_500));
+    assert_eq!((p[0].saved_paise, p[0].drawn_paise, p[0].untaken_paise), (0, 634_500, 3_187_000 - 634_500));
     // Refill months come from the ₹6,345 taken: ceil(6,345 / 3,000) = 3.
     assert_eq!(p[0].ready_by, Some(date!(2027 - 09 - 01)));
     assert_eq!(p[0].back_on_track_by, Some(date!(2027 - 03 - 01)));

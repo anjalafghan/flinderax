@@ -15,7 +15,7 @@ fn insurance_in_march(bill: i64) -> PlanInput {
     let ins = i.commitments.iter_mut().find(|c| c.id == "insurance").unwrap();
     ins.due_month = Some(3);
     ins.start_month = None;
-    let parts = vec![AnswerPart { commitment_id: Some("insurance".into()), ..part(AnswerKind::Need, bill) }, part(AnswerKind::Invested, 3_291_000 - bill)];
+    let parts = vec![AnswerPart { commitment_id: Some("insurance".into()), ..part(AnswerKind::Need, bill) }, part(AnswerKind::Invested, 3_187_000 - bill)];
     with_answer(i, "t-gold", parts)
 }
 
@@ -27,11 +27,13 @@ fn insurance_held(p: &Plan) -> i64 {
 fn a_bill_paid_early_is_not_saved_for_again() {
     // Was probe_paid_early_bill_set_aside_refills. All ₹11,496 paid on 9 Dec: ₹8,622 from its
     // set-aside, the rest like the invested part.
-    let i = insurance_in_march(1_149_600);
+    let mut i = insurance_in_march(1_149_600);
+    // ₹2,000 less in Kotak, so the invested part still reaches Emergency (₹1,536 of it).
+    i.accounts[1].balance -= 200_000;
     let p = plan(&i);
     assert_eq!(question(&p, "t-gold").draws[0], DrawOut { goal_id: None, commitment_id: Some("insurance".into()), due_on: Some(date!(2027 - 03 - 12)), amount_paise: 862_200, refill_monthly_paise: 0 });
     let emergency = |p: &Plan| outcome(p).1[0].1;
-    assert_eq!(emergency(&p), 1_942_400);
+    assert_eq!(emergency(&p), 1_846_400);
     for (today, moved) in [(date!(2027 - 01 - 15), 0), (date!(2027 - 01 - 15), 100_000_000), (date!(2027 - 02 - 15), 100_000_000), (date!(2027 - 03 - 05), 100_000_000)] {
         let p = plan(&PlanInput { today, allocation: AllocationState { moved, ..i.allocation }, ..i.clone() });
         let fund = crate::rules::money::bills::sinking_funds(&replay_input(&PlanInput { today, ..i.clone() }), &p.budget).into_iter().find(|f| f.commitment_id == "insurance").unwrap();
@@ -39,7 +41,7 @@ fn a_bill_paid_early_is_not_saved_for_again() {
         // Only next year's bill is saved for, from March (the move carried March's share).
         let next_year = if today.month() == time::Month::March { 95_800 } else { 0 };
         assert_eq!(insurance_held(&p), next_year, "{today}: nothing is held again for the paid bill");
-        assert_eq!(emergency(&p), 1_942_400, "{today}");
+        assert_eq!(emergency(&p), 1_846_400, "{today}");
         assert!(p.upcoming.iter().all(|u| u.label != "Insurance"), "{today}: {:?}", p.upcoming);
     }
 }

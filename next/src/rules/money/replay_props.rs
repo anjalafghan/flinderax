@@ -20,8 +20,8 @@ fn dated_gold() -> PlanInput {
     let on = date!(2026 - 08 - 01);
     i.dated = DatedIn {
         balances: vec![
-            BalanceBefore { txn_id: "t-gift".into(), paise: 1_942_400 + 150_000 + 3_291_000 + 245_000 },
-            BalanceBefore { txn_id: "t-gold".into(), paise: 1_942_400 + 150_000 + 3_291_000 },
+            BalanceBefore { txn_id: "t-gift".into(), paise: 2_046_400 + 150_000 + 3_187_000 + 238_000 },
+            BalanceBefore { txn_id: "t-gold".into(), paise: 2_046_400 + 150_000 + 3_187_000 },
         ],
         contributions: i.goals.iter().map(|g| DatedContribution { goal_id: g.id.clone(), on, at: None, amount: g.saved, taken_back: false }).collect(),
         set_asides: vec![DatedSetAside { commitment_id: "insurance".into(), due: date!(2027 - 01 - 12), made_on: date!(2026 - 11 - 01), at: None, amount: 95_800 }],
@@ -139,9 +139,9 @@ proptest! {
         changes in prop::collection::vec(later(), 1..5),
     ) {
         let mut base = dated_gold();
-        base.answers.push(answer("t-gold", kinds.1, 3_291_000, wfs.1));
+        base.answers.push(answer("t-gold", kinds.1, 3_187_000, wfs.1));
         if answer_gift {
-            base.answers.push(answer("t-gift", kinds.0, 245_000, wfs.0));
+            base.answers.push(answer("t-gift", kinds.0, 238_000, wfs.0));
         }
         let before = plan(&base);
         let mut changed = base.clone();

@@ -44,7 +44,7 @@ function part(kind: AnswerKind, amount_paise: number, pick: string): AnswerPart 
   };
 }
 
-/** Money that left the reserve: "₹2,450 left Kotak on 8 Dec. What was it?" */
+/** Money that left the reserve: "₹2,380 left Kotak on 8 Dec. What was it?" */
 export function Questions() {
   const q = useQuestions();
   const list = q.data ?? [];

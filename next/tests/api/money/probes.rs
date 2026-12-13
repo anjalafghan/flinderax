@@ -66,12 +66,12 @@ async fn writes(t: &TestApp, s: &Session) -> Vec<i64> {
 }
 
 /// The gold fixture with a want goal (Want B, ₹3,000 of ₹4,000) kept in Kotak, and one Kotak
-/// withdrawal: ₹32,910 on 9 Dec. Returns the prefix.
+/// withdrawal: ₹31,870 on 9 Dec. Returns the prefix.
 async fn seed(t: &TestApp, s: &Session) -> String {
     let p = format!("x{}", COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
     exec(t, s, &p, "INSERT INTO accounts (account_id, user_id, name, kind, balance_paise, base_paise, role, locked, balance_as_of, balance_source, last_4_digits) VALUES
         ('{p}hdfc', '{u}', 'HDFC', 'bank', 3500000, 3500000, 'spending', 0, '2026-12-10T00:00:00Z', 'typed', '1111'),
-        ('{p}kotak', '{u}', 'Kotak', 'bank', 1942400, 1942400, 'reserve', 0, '2026-12-10T00:00:00Z', 'typed', '2222')").await;
+        ('{p}kotak', '{u}', 'Kotak', 'bank', 2046400, 2046400, 'reserve', 0, '2026-12-10T00:00:00Z', 'typed', '2222')").await;
     exec(t, s, &p, "INSERT INTO income_sources (income_id, user_id, label, amount_paise, day_of_month, account_id, created_at)
         VALUES ('{p}pay', '{u}', 'Salary', 9500000, 30, '{p}hdfc', '2026-01-01T00:00:00Z')").await;
     exec(t, s, &p, "INSERT INTO commitments (commitment_id, user_id, label, amount_paise, day_of_month, account_id, category, bucket, frequency, due_month, start_month, created_at) VALUES
@@ -88,7 +88,7 @@ async fn seed(t: &TestApp, s: &Session) -> String {
     exec(t, s, &p, "INSERT INTO bill_set_asides (set_aside_id, user_id, commitment_id, due_on, amount_paise, created_at)
         VALUES ('{p}sa', '{u}', '{p}ins', '2027-01-12', 95800, '2026-11-01T00:00:00Z')").await;
     exec(t, s, &p, "INSERT INTO transactions (txn_id, user_id, occurred_on, direction, amount_paise, merchant, category, account_id, source, dedupe_key) VALUES
-        ('{p}gold', '{u}', '2026-12-09', 'debit', 3291000, 'Merchant B', 'uncategorized', '{p}kotak', 'sms', '{p}k2')").await;
+        ('{p}gold', '{u}', '2026-12-09', 'debit', 3187000, 'Merchant B', 'uncategorized', '{p}kotak', 'sms', '{p}k2')").await;
     p
 }
 
@@ -135,7 +135,7 @@ async fn a_later_lower_figure_never_changes_an_answered_withdrawal() {
     let t = app_at(None, NOW).await;
     let s = person(&t).await;
     let p = seed(&t, &s).await;
-    ok(&t, &s, "/api/money/questions/answer", json!({"txn_id": format!("{p}gold"), "parts": [{"kind": "invested", "amount_paise": 3_291_000}]})).await;
+    ok(&t, &s, "/api/money/questions/answer", json!({"txn_id": format!("{p}gold"), "parts": [{"kind": "invested", "amount_paise": 3_187_000}]})).await;
     let a = summary(&t, &s).await;
     let kotak = format!("{p}kotak");
     let before = account(&a, &kotak).clone();
@@ -162,7 +162,7 @@ async fn a_later_want_contribution_comes_out_of_free_money_not_a_need() {
     let t = app_at(None, NOW).await;
     let s = person(&t).await;
     let p = seed(&t, &s).await;
-    ok(&t, &s, "/api/money/questions/answer", json!({"txn_id": format!("{p}gold"), "parts": [{"kind": "invested", "amount_paise": 3_291_000}]})).await;
+    ok(&t, &s, "/api/money/questions/answer", json!({"txn_id": format!("{p}gold"), "parts": [{"kind": "invested", "amount_paise": 3_187_000}]})).await;
     let a = summary(&t, &s).await;
     ok(&t, &s, "/api/goals/contribute", json!({"goal_id": format!("{p}perf"), "amount_paise": 100_000})).await;
     let b = summary(&t, &s).await;
@@ -224,8 +224,8 @@ async fn settling_reaches_a_fixed_point_over_tap_sizes() {
     let mut bad = vec![];
     for frac in [5, 13, 27, 40, 55, 71, 88, 100, 120] {
         for parts in [
-            json!([{"kind": "invested", "amount_paise": 3_291_000}]),
-            json!([{"kind": "want_from_savings", "amount_paise": 1_291_000}, {"kind": "invested", "amount_paise": 2_000_000}]),
+            json!([{"kind": "invested", "amount_paise": 3_187_000}]),
+            json!([{"kind": "want_from_savings", "amount_paise": 1_187_000}, {"kind": "invested", "amount_paise": 2_000_000}]),
         ] {
             let t = app_at(None, NOW).await;
             let s = person(&t).await;
@@ -255,8 +255,8 @@ async fn settling_reaches_a_fixed_point_over_tap_sizes() {
 async fn an_answer_and_a_clear_return_the_plan_the_next_get_shows() {
     for frac in [27, 55, 100] {
         for parts in [
-            json!([{"kind": "invested", "amount_paise": 3_291_000}]),
-            json!([{"kind": "want_from_savings", "amount_paise": 1_291_000}, {"kind": "invested", "amount_paise": 2_000_000}]),
+            json!([{"kind": "invested", "amount_paise": 3_187_000}]),
+            json!([{"kind": "want_from_savings", "amount_paise": 1_187_000}, {"kind": "invested", "amount_paise": 2_000_000}]),
         ] {
             let t = app_at(None, NOW).await;
             let s = person(&t).await;
@@ -292,9 +292,9 @@ async fn random_state(answer: usize, tap_pct: i64, seen_pct: i64, contribution: 
     let tapper = if early { app_at(Some(t.db.clone()), EARLY).await } else { t.clone() };
     let gold = format!("{p}gold");
     let parts = match answer {
-        1 => Some(json!([{"kind": "invested", "amount_paise": 3_291_000}])),
-        2 => Some(json!([{"kind": "want_from_savings", "amount_paise": 1_291_000}, {"kind": "invested", "amount_paise": 2_000_000}])),
-        3 => Some(json!([{"kind": "want", "amount_paise": 200_000, "goal_id": format!("{p}perf")}, {"kind": "invested", "amount_paise": 3_091_000}])),
+        1 => Some(json!([{"kind": "invested", "amount_paise": 3_187_000}])),
+        2 => Some(json!([{"kind": "want_from_savings", "amount_paise": 1_187_000}, {"kind": "invested", "amount_paise": 2_000_000}])),
+        3 => Some(json!([{"kind": "want", "amount_paise": 200_000, "goal_id": format!("{p}perf")}, {"kind": "invested", "amount_paise": 2_987_000}])),
         _ => None,
     };
     if let Some(parts) = parts {

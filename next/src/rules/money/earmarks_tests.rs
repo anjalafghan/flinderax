@@ -33,32 +33,32 @@ fn the_gold_gap() {
         kinds,
         [(EarmarkKind::NeedGoal, "Emergency", 2_000_000), (EarmarkKind::NeedGoal, "Backup", 634_500), (EarmarkKind::BillSetAside, "Insurance", 95_800)]
     );
-    assert_eq!(kotak.free.paise, -787_900);
+    assert_eq!(kotak.free.paise, -683_900);
     let gap = kotak.gap.as_ref().expect("a gap");
-    assert_eq!(gap.paise, 787_900);
+    assert_eq!(gap.paise, 683_900);
     assert_eq!(
         gap.causes,
-        [GapCause { txn_id: "t-gold".into(), on: date!(2026 - 12 - 09), amount_paise: 3_291_000, took_paise: 787_900, tapped: false }]
+        [GapCause { txn_id: "t-gold".into(), on: date!(2026 - 12 - 09), amount_paise: 3_187_000, took_paise: 683_900, tapped: false }]
     );
-    assert_eq!(gap.text, "₹32,910 on 9 Dec took ₹7,879 of goal money");
+    assert_eq!(gap.text, "₹31,870 on 9 Dec took ₹6,839 of goal money");
     let before: Vec<(&str, i64, i64)> = p.questions.iter().map(|q| (q.txn_id.as_str(), q.free_before_paise, q.took_goal_money_paise)).collect();
-    assert_eq!(before, [("t-gift", 2_748_100, 0), ("t-gold", 2_503_100, 787_900)]);
+    assert_eq!(before, [("t-gift", 2_741_100, 0), ("t-gold", 2_503_100, 683_900)]);
     assert_eq!(p.questions[0].merchant.as_deref(), Some("Merchant A"));
-    assert!(p.actions.iter().any(|a| a.text.contains("₹7,879 short")), "{:?}", p.actions);
+    assert!(p.actions.iter().any(|a| a.text.contains("₹6,839 short")), "{:?}", p.actions);
 }
 
 #[test]
 fn an_answered_withdrawal_counts_as_before_all_the_rest() {
     let mut i = gold();
-    i.questions[1].answered = 3_291_000;
+    i.questions[1].answered = 3_187_000;
     let p = plan(&i);
     // Answering moves no paise by itself (the draws do, Task 5): the gap stays, now on the 8 Dec one.
-    assert_eq!(account(&p, KOTAK).free.paise, -787_900);
+    assert_eq!(account(&p, KOTAK).free.paise, -683_900);
     let qs: Vec<(i64, i64)> = p.questions.iter().map(|q| (q.free_before_paise, q.took_goal_money_paise)).collect();
-    // The ₹5,429 the 8 Dec one does not explain is asked as money from before (S2-R12).
-    assert_eq!(qs, [(-542_900, 245_000), (-542_900, 0), (0, 542_900)]);
+    // The ₹4,459 the 8 Dec one does not explain is asked as money from before (S2-R12).
+    assert_eq!(qs, [(-445_900, 238_000), (-445_900, 0), (0, 445_900)]);
     let gap = account(&p, KOTAK).gap.clone().unwrap();
-    assert_eq!(gap.text, "₹2,450 on 8 Dec took ₹2,450 of goal money; ₹5,429 more is short from before");
+    assert_eq!(gap.text, "₹2,380 on 8 Dec took ₹2,380 of goal money; ₹4,459 more is short from before");
 }
 
 fn one_card(due: i64, covered: i64) -> CardIn {

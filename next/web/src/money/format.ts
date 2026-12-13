@@ -1,7 +1,7 @@
 // Money words for the Money place, written as the engine writes them (`format_inr`, `short_date`).
 import type { How } from "@/services/generated";
 
-/** 787900 -> "₹7,879"; 150 -> "₹1.50"; -5000 -> "-₹50". Indian grouping, paise only when there are some. */
+/** 683900 -> "₹6,839"; 150 -> "₹1.50"; -5000 -> "-₹50". Indian grouping, paise only when there are some. */
 export function inr(paise: number): string {
   const sign = paise < 0 ? "-" : "";
   const abs = Math.abs(paise);

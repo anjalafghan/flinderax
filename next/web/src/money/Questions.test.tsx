@@ -14,13 +14,13 @@ const gift: QuestionView = {
   account_name: "Kotak",
   on: "2026-12-08",
   merchant: "Merchant A",
-  amount_paise: 245_000,
+  amount_paise: 238_000,
   answered_paise: 0,
   free_before_paise: 0,
   took_goal_money_paise: 0,
   draws: [],
   before_answers: [],
-  text: "₹2,450 left Kotak on 8 Dec. What was it?",
+  text: "₹2,380 left Kotak on 8 Dec. What was it?",
   parts: [],
   reopened: false,
   choices: {
@@ -58,7 +58,7 @@ const kind = (n: number, value: string) =>
 describe("Questions", () => {
   test("asks in the engine's words, with the five choices and Split", async () => {
     renderPage(<Questions />);
-    expect(await screen.findByText("₹2,450 left Kotak on 8 Dec. What was it?")).toBeTruthy();
+    expect(await screen.findByText("₹2,380 left Kotak on 8 Dec. What was it?")).toBeTruthy();
     for (const name of ["A want", "A want, from savings", "A need or a bill", "Invested", "Moved to HDFC", "Split"])
       expect(screen.getByRole("button", { name })).toBeTruthy();
   });
@@ -68,7 +68,7 @@ describe("Questions", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Invested" }));
     await waitFor(() => expect(posts.length).toBe(1));
     expect(posts[0]!.url).toBe("/api/money/questions/answer");
-    expect(posts[0]!.body).toEqual({ txn_id: "gift", parts: [{ kind: "invested", amount_paise: 245_000, goal_id: null, commitment_id: null }] });
+    expect(posts[0]!.body).toEqual({ txn_id: "gift", parts: [{ kind: "invested", amount_paise: 238_000, goal_id: null, commitment_id: null }] });
     expect(posts[0]!.key).toBeTruthy();
   });
 
@@ -79,16 +79,16 @@ describe("Questions", () => {
     kind(1, "invested");
     amount(1, "2,000");
     kind(2, "want_from_savings");
-    amount(2, "400");
+    amount(2, "330");
     const save = screen.getByRole("button", { name: "Save the split" }) as HTMLButtonElement;
     expect(save.disabled).toBe(true);
     expect(screen.getByText("₹50 still to place")).toBeTruthy();
-    amount(2, "450");
+    amount(2, "380");
     expect(save.disabled).toBe(false);
     fireEvent.click(save);
     await waitFor(() => expect(posts.length).toBe(1));
     const body = posts[0]!.body as { parts: { amount_paise: number; kind: string }[] };
-    expect(body.parts.reduce((s, p) => s + p.amount_paise, 0)).toBe(245_000);
+    expect(body.parts.reduce((s, p) => s + p.amount_paise, 0)).toBe(238_000);
     expect(body.parts.map((p) => p.kind)).toEqual(["invested", "want_from_savings"]);
     expect(posts[0]!.key).toBeTruthy();
   });
@@ -131,7 +131,7 @@ describe("Questions", () => {
     fireEvent.change(screen.getByRole("combobox", { name: "Which want" }), { target: { value: "goal:shoes" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(posts.length).toBe(1));
-    expect(posts[0]!.body).toEqual({ txn_id: "gift", parts: [{ kind: "want", amount_paise: 245_000, goal_id: "shoes", commitment_id: null }] });
+    expect(posts[0]!.body).toEqual({ txn_id: "gift", parts: [{ kind: "want", amount_paise: 238_000, goal_id: "shoes", commitment_id: null }] });
   });
 
   test("a question open again after an undo reads so, with its earlier parts pre-filled", async () => {
@@ -141,7 +141,7 @@ describe("Questions", () => {
       ...gift,
       reopened: true,
       parts: [
-        { kind: "invested", amount_paise: 200_000, goal_id: null, commitment_id: null },
+        { kind: "invested", amount_paise: 193_000, goal_id: null, commitment_id: null },
         { kind: "moved_to_spending", amount_paise: 45_000, goal_id: null, commitment_id: null },
       ],
     };
@@ -157,7 +157,7 @@ describe("Questions", () => {
     expect(screen.queryByRole("alert")).toBeNull();
     expect(container.querySelector("#question-gift")).toBeTruthy();
     expect((screen.getByRole("combobox", { name: "What part 1 was" }) as HTMLSelectElement).value).toBe("invested");
-    expect((screen.getByRole("textbox", { name: "Amount 1" }) as HTMLInputElement).value).toBe("2000");
+    expect((screen.getByRole("textbox", { name: "Amount 1" }) as HTMLInputElement).value).toBe("1930");
     expect((screen.getByRole("combobox", { name: "What part 2 was" }) as HTMLSelectElement).value).toBe("moved_to_spending");
     expect((screen.getByRole("textbox", { name: "Amount 2" }) as HTMLInputElement).value).toBe("450");
     fireEvent.click(screen.getByRole("button", { name: "Save the split" }));

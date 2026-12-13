@@ -971,3 +971,19 @@ async fn a_past_withdrawals_draw_is_the_same_on_every_read() {
     }
     assert_eq!(seen, vec![166_600; 9], "the draw is fixed at the withdrawal");
 }
+
+/// N1, the e2e's case: a contribution recorded in the same second as a withdrawal's instant was
+/// recorded first (a withdrawal's instant is no earlier than its text reaching joy), so it is in the
+/// money the withdrawal drew on, as one a minute earlier is.
+#[tokio::test]
+async fn a_contribution_in_the_withdrawals_own_second_counts_before_it() {
+    let mut drawn = Vec::new();
+    for at in [datetime!(2026-12-10 04:29:00 UTC), NOW] {
+        let t = app_at(None, at).await;
+        let s = person(&t).await;
+        let p = seed_with_bills(&t, &s).await;
+        ok(&t, &s, "/api/goals/contribute", json!({"goal_id": format!("{p}em"), "amount_paise": 500_000})).await;
+        drawn.push(invested_at_ten(&app_at(Some(t.db.clone()), NOW).await, &s, &p).await);
+    }
+    assert_eq!(drawn[1], drawn[0], "{drawn:?}");
+}

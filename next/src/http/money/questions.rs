@@ -1,4 +1,4 @@
-//! The reserve's questions: "₹2,450 left Kotak on 8 Dec. What was it?"
+//! The reserve's questions: "₹2,380 left Kotak on 8 Dec. What was it?"
 //!
 //! * `GET /api/money/questions`: every withdrawal still to answer, and those answered in the last
 //!   45 days (`QUESTION_DAYS`), each with its answer so far and the choices (want envelopes, need goals,
@@ -69,7 +69,7 @@ pub struct QuestionView {
     #[serde(flatten)]
     pub question: QuestionOut,
     pub account_name: String,
-    /// "₹2,450 left Kotak on 8 Dec. What was it?"
+    /// "₹2,380 left Kotak on 8 Dec. What was it?"
     pub text: String,
     /// The answer so far (empty when unanswered).
     pub parts: Vec<AnswerPart>,

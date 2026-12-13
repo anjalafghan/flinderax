@@ -7691,7 +7691,7 @@
         {
           "account_id": "kotak",
           "balance_as_of": null,
-          "balance_paise": 1942400,
+          "balance_paise": 2046400,
           "bank_check": null,
           "earmarks": [
             {
@@ -7716,11 +7716,11 @@
           "free": {
             "how": {
               "result_label": "Free",
-              "result_paise": -787900,
+              "result_paise": -683900,
               "terms": [
                 {
                   "label": "Kotak balance",
-                  "paise": 1942400
+                  "paise": 2046400
                 },
                 {
                   "label": "Emergency",
@@ -7736,19 +7736,19 @@
                 }
               ]
             },
-            "paise": -787900
+            "paise": -683900
           },
           "gap": {
             "causes": [
               {
-                "amount_paise": 3291000,
+                "amount_paise": 3187000,
                 "on": "2026-12-09",
-                "took_paise": 787900,
+                "took_paise": 683900,
                 "txn_id": "t-gold"
               }
             ],
-            "paise": 787900,
-            "text": "₹32,910 on 9 Dec took ₹7,879 of goal money"
+            "paise": 683900,
+            "text": "₹31,870 on 9 Dec took ₹6,839 of goal money"
           },
           "name": "Kotak",
           "role": "reserve"
@@ -7770,7 +7770,7 @@
         {
           "ledger": null,
           "severity": "warn",
-          "text": "Kotak is ₹7,879 short of what it holds for goals and bills (₹32,910 on 9 Dec took ₹7,879 of goal money). Say what each withdrawal was for, or move ₹7,879 HDFC → Kotak when you can"
+          "text": "Kotak is ₹6,839 short of what it holds for goals and bills (₹31,870 on 9 Dec took ₹6,839 of goal money). Say what each withdrawal was for, or move ₹6,839 HDFC → Kotak when you can"
         }
       ],
       "budget": {
@@ -7947,11 +7947,11 @@
       "questions": [
         {
           "account_id": "kotak",
-          "amount_paise": 245000,
+          "amount_paise": 238000,
           "answered_paise": 0,
           "before_answers": [],
           "draws": [],
-          "free_before_paise": 2748100,
+          "free_before_paise": 2741100,
           "merchant": "Merchant A",
           "on": "2026-12-08",
           "took_goal_money_paise": 0,
@@ -7959,14 +7959,14 @@
         },
         {
           "account_id": "kotak",
-          "amount_paise": 3291000,
+          "amount_paise": 3187000,
           "answered_paise": 0,
           "before_answers": [],
           "draws": [],
           "free_before_paise": 2503100,
           "merchant": "Merchant B",
           "on": "2026-12-09",
-          "took_goal_money_paise": 787900,
+          "took_goal_money_paise": 683900,
           "txn_id": "t-gold"
         }
       ],

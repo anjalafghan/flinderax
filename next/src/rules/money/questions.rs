@@ -1,4 +1,4 @@
-//! Money leaving the reserve gets one question: "₹2,450 left Kotak on 8 Dec. What was it?"
+//! Money leaving the reserve gets one question: "₹2,380 left Kotak on 8 Dec. What was it?"
 //!
 //! * [`classify`] says which reserve debits are questions: those that are none of a known move, a
 //!   transfer to an own savings account (money moved to the spending account is asked), a card bill, a fixed payment, an auto-posting, or a CRED

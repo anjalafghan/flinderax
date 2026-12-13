@@ -12,7 +12,7 @@ import { MovedLess } from "./MovedLess";
 const SHADES = ["bg-shade-1", "bg-shade-2", "bg-shade-3", "bg-shade-4"] as const;
 const shadeOf = (kind: EarmarkKind, i: number) => (kind === "left_to_spend" ? "bg-good" : SHADES[i % SHADES.length]);
 
-/** What the bar shows, in words: "Kotak ₹19,424: Emergency ₹20,000, Backup ₹6,345; ₹7,879 short". */
+/** What the bar shows, in words: "Kotak ₹20,464: Emergency ₹20,000, Backup ₹6,345; ₹6,839 short". */
 function barLabel(a: AccountEarmarks): string {
   const marks = a.earmarks.filter((e) => e.paise > 0).map((e) => `${e.label} ${inr(e.paise)}`);
   const head = `${a.name} ${inr(a.balance_paise)}`;

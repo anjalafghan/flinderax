@@ -45,13 +45,13 @@ async fn exec(t: &TestApp, s: &Session, p: &str, sql: &str) {
     t.exec(&sql.replace("{u}", &s.user_id).replace("{p}", p)).await;
 }
 
-/// HDFC ₹35,000 and Kotak ₹19,424, both known at midnight UTC; Kotak holds Emergency ₹20,000 and
+/// HDFC ₹35,000 and Kotak ₹20,464, both known at midnight UTC; Kotak holds Emergency ₹20,000 and
 /// Backup ₹6,345, so Kotak is short with no debit row to show for it.
 async fn seed(t: &TestApp, s: &Session) -> String {
     let p = format!("t{}", COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
     exec(t, s, &p, "INSERT INTO accounts (account_id, user_id, name, kind, balance_paise, base_paise, role, locked, balance_as_of, balance_source) VALUES
         ('{p}hdfc', '{u}', 'HDFC', 'bank', 3500000, 3500000, 'spending', 0, '2026-12-10T00:00:00Z', 'typed'),
-        ('{p}kotak', '{u}', 'Kotak', 'bank', 1942400, 1942400, 'reserve', 0, '2026-12-10T00:00:00Z', 'typed')").await;
+        ('{p}kotak', '{u}', 'Kotak', 'bank', 2046400, 2046400, 'reserve', 0, '2026-12-10T00:00:00Z', 'typed')").await;
     exec(t, s, &p, "INSERT INTO income_sources (income_id, user_id, label, amount_paise, day_of_month, account_id, created_at)
         VALUES ('{p}pay', '{u}', 'Salary', 9500000, 30, '{p}hdfc', '2026-01-01T00:00:00Z')").await;
     exec(t, s, &p, "INSERT INTO user_settings (user_id, spending_paise, allocation_day) VALUES ('{u}', 1900000, 2)").await;
@@ -81,16 +81,16 @@ async fn a_typed_figure_that_disagrees_records_a_check() {
     let s = person(&t).await;
     let p = seed(&t, &s).await;
     let kotak = format!("{p}kotak");
-    let r = post_as(&t, &s, "/api/account/update_balance", typed(&kotak, "19,524"), Some("typed-1")).await;
+    let r = post_as(&t, &s, "/api/account/update_balance", typed(&kotak, "20,564"), Some("typed-1")).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.text);
-    assert_eq!(r.json["balance_paise"], 1_952_400, "{}", r.text);
-    assert_eq!(checks(&t, &kotak).await, [(1_942_400, 1_952_400)]);
+    assert_eq!(r.json["balance_paise"], 2_056_400, "{}", r.text);
+    assert_eq!(checks(&t, &kotak).await, [(2_046_400, 2_056_400)]);
     let source: String = sqlx::query_scalar("SELECT balance_source FROM accounts WHERE account_id = ?").bind(&kotak).fetch_one(&t.db).await.unwrap();
     assert_eq!(source, "typed");
     let check = account(&summary(&t, &s).await, &kotak)["bank_check"].clone();
-    assert_eq!((check["expected_paise"].as_i64(), check["bank_paise"].as_i64(), check["diff_paise"].as_i64()), (Some(1_942_400), Some(1_952_400), Some(10_000)), "{check}");
+    assert_eq!((check["expected_paise"].as_i64(), check["bank_paise"].as_i64(), check["diff_paise"].as_i64()), (Some(2_046_400), Some(2_056_400), Some(10_000)), "{check}");
     // The same key is the same write: replayed, not typed twice.
-    let again = post_as(&t, &s, "/api/account/update_balance", typed(&kotak, "19,524"), Some("typed-1")).await;
+    let again = post_as(&t, &s, "/api/account/update_balance", typed(&kotak, "20,564"), Some("typed-1")).await;
     assert_eq!(again.status, StatusCode::OK, "{}", again.text);
     assert_eq!(checks(&t, &kotak).await.len(), 1);
 }
@@ -104,12 +104,12 @@ async fn a_typed_figure_that_agrees_clears_the_open_check() {
     // An open check: the bank's text said ₹100 more than joy knew (its figure is Kotak's real one).
     exec(&t, &s, &p, "UPDATE accounts SET balance_source = 'bank_text' WHERE account_id = '{p}kotak'").await;
     exec(&t, &s, &p, "INSERT INTO balance_checks (check_id, account_id, txn_id, at, expected_paise, bank_paise, created_at)
-        VALUES ('{p}c1', '{p}kotak', NULL, '2026-12-10T00:00:00Z', 1932400, 1942400, '2026-12-10T00:00:00Z')").await;
+        VALUES ('{p}c1', '{p}kotak', NULL, '2026-12-10T00:00:00Z', 2036400, 2046400, '2026-12-10T00:00:00Z')").await;
     assert_eq!(account(&summary(&t, &s).await, &kotak)["bank_check"]["diff_paise"], 10_000);
-    let r = post_as(&t, &s, "/api/account/update_balance", typed(&kotak, "19424"), None).await;
+    let r = post_as(&t, &s, "/api/account/update_balance", typed(&kotak, "20464"), None).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.text);
     assert!(account(&summary(&t, &s).await, &kotak)["bank_check"].is_null(), "agreeing clears it");
-    assert_eq!(checks(&t, &kotak).await.last(), Some(&(1_942_400, 1_942_400)));
+    assert_eq!(checks(&t, &kotak).await.last(), Some(&(2_046_400, 2_046_400)));
 }
 
 #[tokio::test]
@@ -118,12 +118,12 @@ async fn retyping_at_the_same_instant_replaces_the_check() {
     let s = person(&t).await;
     let p = seed(&t, &s).await;
     let kotak = format!("{p}kotak");
-    post_as(&t, &s, "/api/account/update_balance", typed(&kotak, "19,524"), None).await;
+    post_as(&t, &s, "/api/account/update_balance", typed(&kotak, "20,564"), None).await;
     // A typo fixed in the same instant: still checked against what joy expected before either.
-    let r = post_as(&t, &s, "/api/account/update_balance", typed(&kotak, "19,424"), None).await;
+    let r = post_as(&t, &s, "/api/account/update_balance", typed(&kotak, "20,464"), None).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.text);
     assert!(account(&summary(&t, &s).await, &kotak)["bank_check"].is_null());
-    assert_eq!(checks(&t, &kotak).await, [(1_942_400, 1_942_400)]);
+    assert_eq!(checks(&t, &kotak).await, [(2_046_400, 2_046_400)]);
 }
 
 #[tokio::test]
@@ -157,7 +157,7 @@ async fn a_typed_figure_closing_the_gap_lowers_the_before_answer() {
     let stored = || async { t.scalar(&format!("SELECT undated_paise FROM reserve_before_answers WHERE user_id = '{}'", s.user_id)).await };
     assert_eq!(stored().await, gap);
     let later = app_at(Some(t.db.clone()), datetime!(2026-12-10 06:30:00 UTC)).await;
-    let up = 1_942_400 + gap;
+    let up = 2_046_400 + gap;
     let r = post_as(&later, &s, "/api/account/update_balance", json!({"account_id": kotak, "balance_paise": up}), None).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.text);
     assert_eq!(stored().await, 0, "lowered by the typed figure's own write");
@@ -181,11 +181,11 @@ async fn a_typed_figure_closing_the_gap_lowers_the_before_answer() {
 async fn an_account_is_created_with_its_typed_balance() {
     let t = app_at(None, NOW).await;
     let s = person(&t).await;
-    let r = post_as(&t, &s, "/api/account/create", json!({"name": "Kotak", "kind": "bank", "role": "reserve", "last_4_digits": "2222", "balance": "19,424"}), Some("acct-1")).await;
+    let r = post_as(&t, &s, "/api/account/create", json!({"name": "Kotak", "kind": "bank", "role": "reserve", "last_4_digits": "2222", "balance": "20,464"}), Some("acct-1")).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.text);
     let id = r.json["account_id"].as_str().unwrap().to_string();
     let row: (i64, i64, String, String, String) = sqlx::query_as("SELECT balance_paise, base_paise, balance_as_of, balance_source, role FROM accounts WHERE account_id = ?").bind(&id).fetch_one(&t.db).await.unwrap();
-    assert_eq!(row, (1_942_400, 1_942_400, "2026-12-10T04:30:00Z".to_string(), "typed".to_string(), "reserve".to_string()));
+    assert_eq!(row, (2_046_400, 2_046_400, "2026-12-10T04:30:00Z".to_string(), "typed".to_string(), "reserve".to_string()));
     assert!(checks(&t, &id).await.is_empty(), "nothing to check a first figure against");
     let r = t.call(Method::GET, "/api/accounts", &[("authorization", &s.bearer())], None).await;
     assert_eq!(r.json.as_array().unwrap().len(), 1, "{}", r.text);
@@ -213,7 +213,7 @@ async fn a_typed_figure_older_than_the_banks_is_refused() {
     assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.text);
     assert!(checks(&t, &kotak).await.is_empty());
     assert_eq!(t.scalar("SELECT COUNT(*) FROM balance_snapshots").await, snaps_before);
-    assert_eq!(t.scalar(&format!("SELECT balance_paise FROM accounts WHERE account_id = '{kotak}'")).await, 1_942_400);
+    assert_eq!(t.scalar(&format!("SELECT balance_paise FROM accounts WHERE account_id = '{kotak}'")).await, 2_046_400);
     let later = app_at(Some(t.db.clone()), datetime!(2026-12-10 06:00:00 UTC)).await;
     let r = post_as(&later, &s, "/api/account/update_balance", typed(&kotak, "1"), Some("k409")).await;
     assert_eq!(r.status, StatusCode::OK, "the refused key is free again: {}", r.text);
@@ -223,12 +223,12 @@ async fn a_typed_figure_older_than_the_banks_is_refused() {
 /// typo's check leaves the chain. Agreeing clears; differing records against that expectation.
 #[tokio::test]
 async fn a_typo_fixed_a_minute_later_is_checked_against_the_earlier_expectation() {
-    for (fix, want) in [("19,424", None), ("19,000", Some((1_942_400, 1_900_000)))] {
+    for (fix, want) in [("20,464", None), ("19,000", Some((2_046_400, 1_900_000)))] {
         let t = app_at(None, NOW).await;
         let s = person(&t).await;
         let p = seed(&t, &s).await;
         let kotak = format!("{p}kotak");
-        let r = post_as(&t, &s, "/api/account/update_balance", typed(&kotak, "19,524"), None).await;
+        let r = post_as(&t, &s, "/api/account/update_balance", typed(&kotak, "20,564"), None).await;
         assert_eq!(r.status, StatusCode::OK, "{}", r.text);
         let later = app_at(Some(t.db.clone()), datetime!(2026-12-10 04:31:00 UTC)).await;
         let r = post_as(&later, &s, "/api/account/update_balance", typed(&kotak, fix), None).await;
@@ -250,11 +250,11 @@ async fn a_typo_fix_counts_the_moves_since_the_typo() {
     let s = person(&t).await;
     let p = seed(&t, &s).await;
     let kotak = format!("{p}kotak");
-    post_as(&t, &s, "/api/account/update_balance", typed(&kotak, "19,524"), None).await;
+    post_as(&t, &s, "/api/account/update_balance", typed(&kotak, "20,564"), None).await;
     exec(&t, &s, &p, "INSERT INTO balance_moves (move_id, account_id, at, amount_paise, txn_id, created_at) VALUES ('{p}mv', '{p}kotak', '2026-12-10T04:30:30Z', -10000, NULL, '2026-12-10T04:30:30Z')").await;
     let later = app_at(Some(t.db.clone()), datetime!(2026-12-10 04:31:00 UTC)).await;
-    post_as(&later, &s, "/api/account/update_balance", typed(&kotak, "19,324"), None).await;
-    assert!(account(&summary(&later, &s).await, &kotak)["bank_check"].is_null(), "₹19,424 then ₹100 out: ₹19,324 agrees");
+    post_as(&later, &s, "/api/account/update_balance", typed(&kotak, "20,364"), None).await;
+    assert!(account(&summary(&later, &s).await, &kotak)["bank_check"].is_null(), "₹20,464 then ₹100 out: ₹20,364 agrees");
 }
 
 #[tokio::test]

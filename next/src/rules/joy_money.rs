@@ -83,7 +83,7 @@ mod tests {
         let d = [
             debit("far", date!(2026 - 11 - 09), 2_400),
             debit("off", date!(2026 - 11 - 06), 3_000),
-            debit("next-day", date!(2026 - 11 - 07), 2_450),
+            debit("next-day", date!(2026 - 11 - 07), 2_380),
         ];
         assert_eq!(match_dates(&e, &d), vec!["next-day".to_string()]);
     }

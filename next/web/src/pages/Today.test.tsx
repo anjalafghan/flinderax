@@ -27,11 +27,11 @@ const plan = {
       account_id: "kotak",
       name: "Kotak",
       role: "reserve",
-      balance_paise: 1_942_400,
+      balance_paise: 2_046_400,
       balance_as_of: null,
       earmarks: [],
-      free: { paise: -787_900, how: { terms: [], result_paise: -787_900, result_label: "Free" } },
-      gap: { paise: 787_900, causes: [], text: "₹7,879 short" },
+      free: { paise: -683_900, how: { terms: [], result_paise: -683_900, result_label: "Free" } },
+      gap: { paise: 683_900, causes: [], text: "₹6,839 short" },
       bank_check: null,
     },
   ],
@@ -50,7 +50,7 @@ describe("Today", () => {
   test("a gap shows in red with a link to its account on Money (PF6)", async () => {
     mockApi({ "/api/dashboard/summary": plan });
     renderPage(<TodayPage />);
-    const link = await screen.findByRole("link", { name: "Kotak is ₹7,879 short" });
+    const link = await screen.findByRole("link", { name: "Kotak is ₹6,839 short" });
     expect(link.getAttribute("href")).toBe("/money#account-kotak");
     expect(link.className).toContain("text-accent-red");
   });
