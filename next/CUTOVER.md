@@ -60,12 +60,20 @@ was left out of Stage 1 on purpose; tick it off when it lands.
 - [ ] Stage 5's `/api/import` covers `reserve_answers`, `reserve_before_answers` (with
       `undated_paise`), `balance_checks` and `balance_figures` (S2-R49 M4; `balance_figures`
       binds `created_at` from the app clock since migration 0011, so the import writes it too).
+- Known, accepted (preflight M2): a date counts in its own calendar month for Dates
+  (`jar::db::spent_in_month`), not in its payments' pay period. A group confirmed on 30 Nov is
+  November's Dates spending even when its payments fall in the period that began on payday. This
+  predates "Was this one date?", which makes it routine; pinned by
+  `a_group_on_the_last_of_the_month_counts_in_that_month`.
 
 ## Privacy
 
 - [ ] **Export**: `dates.nights` rows (`joy_regular_visits`) carry `history_id` and `plan_b`, which
       may name a date still sealed for the person exporting. Null those ids (or drop the rows) when
       the date they point at is sealed for the exporter, as the other Dates tables do.
+- Known, accepted (preflight M8): a `dates:read` token reads the caller's own payment notes and
+  card or account names through `GET /api/dates/groups`, as `/history/{id}/candidates` already
+  shows their payments. Never the partner's. The connector's description says so (Task 6).
 
 ## Time
 

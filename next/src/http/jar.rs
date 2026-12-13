@@ -46,6 +46,8 @@ fn dates(state: AppState) -> Router {
         .merge(jar::api::history::router())
         // Regulars, nights, month and year pages.
         .merge(jar::api::regular::router())
+        // "Was this one date?": Dates payments grouped into dates (money-first cutover).
+        .merge(jar::api::groups::router())
         .with_state(state)
 }
 

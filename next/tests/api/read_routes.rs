@@ -7,19 +7,23 @@ use axum::http::{Method, StatusCode};
 
 use crate::common::{app, COUNTER};
 
-/// (route file under `src/http`, the function whose routes sit under `prefix` or `None` for the
-/// whole file, prefix).
+/// (route file under `src/`, the function whose routes sit under `prefix` or `None` for the
+/// whole file, prefix). A router merged into another (`.merge(x::router())`) is listed on its own,
+/// under the prefix it is merged at (preflight F-I7).
 const ROUTE_FILES: &[(&str, Option<&str>, &str)] = &[
-    ("money/mod.rs", None, ""),
-    ("accounts.rs", None, ""),
-    ("export.rs", None, ""),
-    ("auth.rs", None, ""),
-    ("reminders.rs", None, ""),
-    ("week.rs", None, ""),
-    ("ingest/mod.rs", Some("signed_in"), "/api/ingest"),
-    ("jar.rs", Some("dates"), "/api/dates"),
-    ("jar.rs", Some("joy"), "/api/joy"),
-    ("jar.rs", Some("couple"), "/api/couple"),
+    ("http/money/mod.rs", None, ""),
+    ("http/accounts.rs", None, ""),
+    ("http/export.rs", None, ""),
+    ("http/auth.rs", None, ""),
+    ("http/reminders.rs", None, ""),
+    ("http/week.rs", None, ""),
+    ("http/ingest/mod.rs", Some("signed_in"), "/api/ingest"),
+    ("http/jar.rs", Some("dates"), "/api/dates"),
+    ("http/jar.rs", Some("joy"), "/api/joy"),
+    ("http/jar.rs", Some("couple"), "/api/couple"),
+    ("jar/api/history.rs", Some("router"), "/api/dates"),
+    ("jar/api/regular.rs", Some("router"), "/api/dates"),
+    ("jar/api/groups.rs", Some("router"), "/api/dates"),
 ];
 
 /// The body of `fn name` in `text`: from its signature to the next closing brace at column 0.
@@ -46,7 +50,7 @@ fn get_paths(text: &str) -> Vec<String> {
 }
 
 fn swept() -> Vec<String> {
-    let src = concat!(env!("CARGO_MANIFEST_DIR"), "/src/http/");
+    let src = concat!(env!("CARGO_MANIFEST_DIR"), "/src/");
     let mut out = Vec::new();
     for (file, func, prefix) in ROUTE_FILES {
         let text = std::fs::read_to_string(format!("{src}{file}")).unwrap_or_else(|e| panic!("{file}: {e}"));
@@ -67,7 +71,7 @@ fn swept() -> Vec<String> {
 #[tokio::test]
 async fn every_signed_in_get_answers_without_a_server_error() {
     let paths = swept();
-    for must in ["/api/wants", "/api/week", "/api/dashboard/summary", "/api/goals", "/api/ingest/transactions", "/api/dates/jar"] {
+    for must in ["/api/wants", "/api/week", "/api/dashboard/summary", "/api/goals", "/api/ingest/transactions", "/api/dates/jar", "/api/dates/groups", "/api/dates/kept"] {
         assert!(paths.iter().any(|p| p == must), "{must} is swept: {paths:?}");
     }
     let t = app().await;

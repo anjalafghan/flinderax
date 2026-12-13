@@ -6,6 +6,7 @@ use crate::jar::picker::{Candidate, Duration};
 mod learned;
 mod txn_link;
 pub use txn_link::*;
+pub mod date_groups;
 pub use learned::*;
 mod restore;
 pub use restore::*;
@@ -738,6 +739,24 @@ pub async fn keep_custom(
     cost: Option<i64>,
 ) -> sqlx::Result<i64> {
     let mut tx = db.begin().await?;
+    let id = keep_custom_in(&mut tx, couple, drawn_by, title, place, setting, on, cost).await?;
+    tx.commit().await?;
+    Ok(id)
+}
+
+/// [`keep_custom`] inside a transaction the caller holds (a confirmed date group, which links its
+/// payments in the same write).
+#[allow(clippy::too_many_arguments)]
+pub async fn keep_custom_in(
+    conn: &mut sqlx::SqliteConnection,
+    couple: &str,
+    drawn_by: Option<usize>,
+    title: &str,
+    place: &str,
+    setting: &str,
+    on: &str,
+    cost: Option<i64>,
+) -> sqlx::Result<i64> {
     let activity = sqlx::query(
         "INSERT INTO joy_activities (couple_id, title, est_cost, setting, venue, duration, added_by, archived, custom)
          VALUES (?, ?, ?, ?, ?, 'short', 'us', 1, 1)",
@@ -747,7 +766,7 @@ pub async fn keep_custom(
     .bind(cost.unwrap_or(0))
     .bind(setting)
     .bind(place)
-    .execute(&mut *tx)
+    .execute(&mut *conn)
     .await?
     .last_insert_rowid();
     let id = sqlx::query(
@@ -760,10 +779,9 @@ pub async fn keep_custom(
     .bind(drawn_by.map(|w| w as i64))
     .bind(cost.unwrap_or(0))
     .bind(cost)
-    .execute(&mut *tx)
+    .execute(&mut *conn)
     .await?
     .last_insert_rowid();
-    tx.commit().await?;
     Ok(id)
 }
 

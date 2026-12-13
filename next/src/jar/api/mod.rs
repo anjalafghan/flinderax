@@ -29,6 +29,7 @@
 pub mod dayplan;
 pub mod decide;
 pub mod envelope;
+pub mod groups;
 pub mod history;
 pub mod middle;
 pub mod month;

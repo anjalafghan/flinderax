@@ -1,0 +1,169 @@
+//! The SQL behind "Was this one date?" (money-first cutover, Task 3): the caller's own unlinked,
+//! unskipped Dates payments, their card payments of a going-out kind, the kept dates on a group's
+//! days, and "not one date". The rules are `rules::date_groups`; the handlers `jar::api::groups`.
+//! Days are local (`YYYY-MM-DD`); a kept date's day is computed with the offset passed in.
+
+use serde::Serialize;
+use sqlx::SqliteConnection;
+
+use super::txn_link::DATE_KINDS;
+
+/// One payment in a group.
+#[derive(Debug, Clone, Serialize, sqlx::FromRow, ts_rs::TS)]
+pub struct GroupTxn {
+    pub txn_id: String,
+    /// `YYYY-MM-DD`.
+    pub day: String,
+    pub merchant: Option<String>,
+    /// The person's own UPI note, else the remark in the row's raw text (D1).
+    pub note: Option<String>,
+    /// The card's or the account's name.
+    pub source_name: Option<String>,
+    pub amount_paise: i64,
+    #[serde(skip)]
+    #[ts(skip)]
+    pub raw: Option<String>,
+}
+
+impl GroupTxn {
+    fn with_note(mut self) -> Self {
+        if self.note.is_none() {
+            self.note = self.raw.as_deref().and_then(|raw| crate::rules::narration::parse(raw).remark);
+        }
+        self.raw = None;
+        self
+    }
+}
+
+/// A kept or planned date on a group's days, one the caller may see.
+#[derive(Debug, Clone, Serialize, sqlx::FromRow, ts_rs::TS)]
+pub struct GroupDate {
+    pub history_id: i64,
+    pub title: String,
+    /// `YYYY-MM-DD`, local.
+    pub day: String,
+    /// The cost typed for it while no payment is linked yet: a confirm replaces it (F-I14).
+    pub typed_cost_paise: Option<i64>,
+}
+
+const TXN_COLS: &str = "t.txn_id, t.occurred_on AS day, t.merchant, t.note, COALESCE(c.card_name, a.name) AS source_name, t.amount_paise, t.raw_text AS raw
+    FROM transactions t LEFT JOIN cards c ON c.card_id = t.card_id LEFT JOIN accounts a ON a.account_id = t.account_id";
+
+/// Payments no date has and the person has not said were not one date.
+const OPEN: &str = "t.txn_id NOT IN (SELECT txn_id FROM joy_history_txns)
+    AND t.txn_id NOT IN (SELECT txn_id FROM date_group_skips WHERE user_id = ?1)";
+
+/// The caller's own unlinked, unskipped debits filed Dates (`dates`, `date_travel`) from `since` to
+/// `until`, oldest first.
+pub async fn dates_rows(conn: &mut SqliteConnection, user_id: &str, since: &str, until: &str) -> sqlx::Result<Vec<GroupTxn>> {
+    let rows: Vec<GroupTxn> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT {TXN_COLS}
+          WHERE t.user_id = ?1 AND t.direction = 'debit' AND t.occurred_on BETWEEN ?2 AND ?3
+            AND t.category IN ('dates', 'date_travel') AND {OPEN}
+          ORDER BY t.occurred_on, t.occurred_time, t.txn_id"
+    )))
+    .bind(user_id)
+    .bind(since)
+    .bind(until)
+    .fetch_all(conn)
+    .await?;
+    Ok(rows.into_iter().map(GroupTxn::with_note).collect())
+}
+
+/// The caller's own card debits from `since` to `until` that may have gone out with a date: a
+/// going-out kind (`DATE_KINDS`, not already Dates: those are Dates rows, M7), not locked by
+/// hand, unlinked, unskipped. Oldest first.
+pub async fn card_rows(conn: &mut SqliteConnection, user_id: &str, since: &str, until: &str) -> sqlx::Result<Vec<GroupTxn>> {
+    let kinds = DATE_KINDS.iter().filter(|k| !matches!(**k, "dates" | "date_travel")).map(|k| format!("'{k}'")).collect::<Vec<_>>().join(", ");
+    let rows: Vec<GroupTxn> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT {TXN_COLS}
+          WHERE t.user_id = ?1 AND t.direction = 'debit' AND t.card_id IS NOT NULL AND t.occurred_on BETWEEN ?2 AND ?3
+            AND t.category IN ({kinds}) AND t.category_locked = 0 AND {OPEN}
+          ORDER BY t.occurred_on, t.occurred_time, t.txn_id"
+    )))
+    .bind(user_id)
+    .bind(since)
+    .bind(until)
+    .fetch_all(conn)
+    .await?;
+    Ok(rows.into_iter().map(GroupTxn::with_note).collect())
+}
+
+/// The couple's kept or planned dates (`outcome = 'did_it'`) whose local day (of
+/// `COALESCE(planned_at, picked_at)` under `offset_minutes`) is from `first` to `last`, with each
+/// one's slip id, oldest first. A date sealed as a surprise from `who` is left out here; the caller
+/// also drops slips in `sealed_ids` (the one place that rule lives).
+pub async fn dates_on(
+    conn: &mut SqliteConnection,
+    couple: &str,
+    who: usize,
+    first: &str,
+    last: &str,
+    offset_minutes: i64,
+) -> sqlx::Result<Vec<(i64, GroupDate)>> {
+    let rows: Vec<(i64, i64, String, String, Option<i64>)> = sqlx::query_as(
+        "SELECT h.activity_id, h.id, a.title, date(COALESCE(h.planned_at, h.picked_at) + ?5 * 60, 'unixepoch') AS day,
+                CASE WHEN NOT EXISTS (SELECT 1 FROM joy_history_txns l WHERE l.history_id = h.id) THEN h.actual_cost END
+           FROM joy_history h JOIN joy_activities a ON a.id = h.activity_id
+          WHERE h.couple_id = ?1 AND h.outcome = 'did_it'
+            AND date(COALESCE(h.planned_at, h.picked_at) + ?5 * 60, 'unixepoch') BETWEEN ?3 AND ?4
+            AND NOT (h.surprise = 1 AND h.revealed = 0 AND COALESCE(h.drawn_by, -1) <> ?2)
+          ORDER BY COALESCE(h.planned_at, h.picked_at), h.id",
+    )
+    .bind(couple)
+    .bind(who as i64)
+    .bind(first)
+    .bind(last)
+    .bind(offset_minutes)
+    .fetch_all(conn)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(activity, history_id, title, day, typed_cost_paise)| (activity, GroupDate { history_id, title, day, typed_cost_paise }))
+        .collect())
+}
+
+/// A kept date's local day and its typed cost while it has no payment linked (both as in
+/// [`dates_on`]), for a confirm; `None` when it is not the couple's or not kept.
+pub async fn kept_day(conn: &mut SqliteConnection, couple: &str, history_id: i64, offset_minutes: i64) -> sqlx::Result<Option<(String, Option<i64>)>> {
+    sqlx::query_as(
+        "SELECT date(COALESCE(h.planned_at, h.picked_at) + ?3 * 60, 'unixepoch'),
+                CASE WHEN NOT EXISTS (SELECT 1 FROM joy_history_txns l WHERE l.history_id = h.id) THEN h.actual_cost END
+           FROM joy_history h WHERE h.id = ?1 AND h.couple_id = ?2 AND h.outcome = 'did_it'",
+    )
+    .bind(history_id)
+    .bind(couple)
+    .bind(offset_minutes)
+    .fetch_optional(conn)
+    .await
+}
+
+/// One of the caller's own payments, as a confirm reads it: its day and the date it already pays
+/// for, if any. `None` when it is not their own debit (anyone else's is not found).
+pub async fn own_debit(conn: &mut SqliteConnection, user_id: &str, txn_id: &str) -> sqlx::Result<Option<(String, Option<i64>)>> {
+    sqlx::query_as(
+        "SELECT t.occurred_on, (SELECT l.history_id FROM joy_history_txns l WHERE l.txn_id = t.txn_id)
+           FROM transactions t WHERE t.txn_id = ? AND t.user_id = ? AND t.direction = 'debit'",
+    )
+    .bind(txn_id)
+    .bind(user_id)
+    .fetch_optional(conn)
+    .await
+}
+
+/// A date's real cost after a confirm (`actual_cost`, 0 when unknown).
+pub async fn cost_of(conn: &mut SqliteConnection, history_id: i64) -> sqlx::Result<i64> {
+    sqlx::query_scalar("SELECT COALESCE(actual_cost, 0) FROM joy_history WHERE id = ?").bind(history_id).fetch_one(conn).await
+}
+
+/// "Not one date": the payment is not offered again. `created_at` is the caller's `…Z` instant.
+/// Returns whether it was newly skipped.
+pub async fn skip(conn: &mut SqliteConnection, user_id: &str, txn_id: &str, created_at: &str) -> sqlx::Result<bool> {
+    let done = sqlx::query("INSERT OR IGNORE INTO date_group_skips (user_id, txn_id, created_at) VALUES (?, ?, ?)")
+        .bind(user_id)
+        .bind(txn_id)
+        .bind(created_at)
+        .execute(conn)
+        .await?;
+    Ok(done.rows_affected() == 1)
+}

@@ -1,0 +1,257 @@
+//! "Was this one date?" (money-first cutover, Task 3, D5–D7), under `/api/dates`:
+//!
+//! * `GET /groups` → [`GroupsOut`]: the caller's own unlinked, unskipped Dates payments of the last
+//!   60 days, in groups of one day or two days in a row, each with the caller's card payments of a
+//!   going-out kind on those days (offered unticked) and the kept or planned dates on them that
+//!   the caller may see (never one sealed as a surprise for them).
+//! * `POST /groups/confirm` [`ConfirmGroup`] → [`ConfirmOut`]: exactly one of `history_id` (a kept
+//!   date, through `open_row`: 403 for one sealed for the caller, 404 for one not theirs or
+//!   cancelled) or `title` + `on` (a new hand-marked date, `keep_custom_in`); every payment named is
+//!   linked (`link_txn`). All or nothing, in one `BEGIN IMMEDIATE` (`begin_write_settled` …
+//!   `finish_write`): a payment not the caller's own debit is 404, one already paying for another
+//!   date 409, one too far from the date's day 422, and any refusal leaves no slip and no link.
+//! * `POST /groups/skip` [`SkipGroup`] → [`SkipOut`]: "not one date"; the payments are not offered
+//!   again.
+//!
+//! Only the caller's own payments are ever read or linked; the partner's are theirs. Every POST
+//! honours `Idempotency-Key` (the auth layer's).
+
+use axum::{
+    extract::State,
+    http::StatusCode,
+    routing::{get, post},
+    Extension, Json, Router,
+};
+use serde::{Deserialize, Serialize};
+use time::{Date, Duration};
+
+use super::{history::open_row, Joy};
+use crate::{
+    http::money::{begin_write_settled, finish_write},
+    jar::{
+        common::{not_found, unprocessable, AppError, User},
+        db::{
+            self,
+            date_groups::{self as store, GroupDate, GroupTxn},
+            LinkOutcome,
+        },
+    },
+    rules::{
+        date_groups::{check_ids, default_title, windows, within_reach, BodyRefusal, LOOKBACK_DAYS},
+        dates::{fmt_ymd, parse_ymd},
+    },
+    state::AppState,
+    time::to_rfc3339,
+};
+
+/// `GET /groups`.
+#[derive(Debug, Serialize, ts_rs::TS)]
+pub struct GroupsOut {
+    pub groups: Vec<DateGroup>,
+}
+
+/// Payments on one day or two days in a row that may have been one date.
+#[derive(Debug, Serialize, ts_rs::TS)]
+pub struct DateGroup {
+    /// `YYYY-MM-DD`.
+    pub first_day: String,
+    pub last_day: String,
+    /// The name a new date gets unless one is typed ("A date on 12–13 Dec").
+    pub title: String,
+    /// The Dates payments (offered ticked).
+    pub rows: Vec<GroupTxn>,
+    /// Card payments of a going-out kind on these days (offered unticked).
+    pub card_rows: Vec<GroupTxn>,
+    /// Kept or planned dates on these days.
+    pub dates: Vec<GroupDate>,
+    /// The sum of `rows`.
+    pub total_paise: i64,
+}
+
+/// `POST /groups/confirm`: exactly one of `history_id` or `title` (with `on`).
+#[derive(Debug, Deserialize, ts_rs::TS)]
+pub struct ConfirmGroup {
+    pub txn_ids: Vec<String>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub history_id: Option<i64>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub title: Option<String>,
+    /// `YYYY-MM-DD`, today or before.
+    #[serde(default)]
+    #[ts(optional)]
+    pub on: Option<String>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub place: Option<String>,
+}
+
+#[derive(Debug, Serialize, ts_rs::TS)]
+pub struct ConfirmOut {
+    pub history_id: i64,
+    /// The date's real cost after the confirm.
+    pub total_paise: i64,
+    pub linked: usize,
+    /// The cost someone had typed for the kept date, now replaced by its payments (F-I14).
+    pub replaced_cost_paise: Option<i64>,
+}
+
+/// `POST /groups/skip`.
+#[derive(Debug, Deserialize, ts_rs::TS)]
+pub struct SkipGroup {
+    pub txn_ids: Vec<String>,
+}
+
+#[derive(Debug, Serialize, ts_rs::TS)]
+pub struct SkipOut {
+    pub skipped: usize,
+}
+
+const MAX_TEXT: usize = 80;
+
+fn conflict() -> AppError {
+    AppError(StatusCode::CONFLICT, "That payment is already linked to another date.".into())
+}
+
+fn no_txn() -> AppError {
+    not_found("No such transaction")
+}
+
+fn no_date() -> AppError {
+    not_found("That date isn't here.")
+}
+
+fn refused(r: BodyRefusal) -> AppError {
+    unprocessable(r.message())
+}
+
+/// `GET /groups`
+pub async fn list(State(s): State<AppState>, Extension((user_id, _)): User, j: Joy) -> Result<Json<GroupsOut>, AppError> {
+    let today = s.today();
+    let (since, until) = (fmt_ymd(today - Duration::days(LOOKBACK_DAYS)), fmt_ymd(today));
+    let sealed = db::sealed_ids(&s.db, &j.couple, Some(j.who)).await?;
+    let mut conn = s.db.acquire().await?;
+    let rows = store::dates_rows(&mut conn, &user_id, &since, &until).await?;
+    let mut days: Vec<Date> = rows.iter().filter_map(|r| parse_ymd(&r.day)).collect();
+    days.sort();
+    days.dedup();
+    let wins = windows(&days);
+    let (Some(first), Some(last)) = (wins.first(), wins.last()) else { return Ok(Json(GroupsOut { groups: Vec::new() })) };
+    let cards = store::card_rows(&mut conn, &user_id, &fmt_ymd(first.0), &fmt_ymd(last.1)).await?;
+    let mut groups = Vec::with_capacity(wins.len());
+    for (first, last) in wins {
+        let (a, b) = (fmt_ymd(first), fmt_ymd(last));
+        let inside = |t: &&GroupTxn| t.day >= a && t.day <= b;
+        let rows: Vec<GroupTxn> = rows.iter().filter(inside).cloned().collect();
+        let card_rows: Vec<GroupTxn> = cards.iter().filter(inside).cloned().collect();
+        let dates = store::dates_on(&mut conn, &j.couple, j.who, &a, &b, s.utc_offset_minutes)
+            .await?
+            .into_iter()
+            .filter(|(activity, _)| !sealed.contains(activity))
+            .map(|(_, d)| d)
+            .collect();
+        let total_paise = rows.iter().map(|r| r.amount_paise).sum();
+        groups.push(DateGroup { title: default_title(first, last), first_day: a, last_day: b, rows, card_rows, dates, total_paise });
+    }
+    Ok(Json(GroupsOut { groups }))
+}
+
+/// A new date's name, day and place, checked as `POST /history/custom` checks them.
+struct NewDate {
+    title: String,
+    on: Date,
+    place: String,
+}
+
+fn new_date(title: &str, on: Option<&str>, place: Option<&str>, today: Date) -> Result<NewDate, AppError> {
+    let title = title.trim();
+    if title.is_empty() || title.chars().count() > MAX_TEXT {
+        return Err(unprocessable("Give the date a name, up to 80 characters."));
+    }
+    let on = parse_ymd(on.unwrap_or("").trim()).ok_or_else(|| unprocessable("Pick the day of the date."))?;
+    if on > today {
+        return Err(unprocessable("Pick a day that has already happened. Plan future dates from the jar."));
+    }
+    if on.year() < 2000 {
+        return Err(unprocessable("That date is too far back."));
+    }
+    let place = place.unwrap_or("").trim();
+    if place.chars().count() > MAX_TEXT {
+        return Err(unprocessable("Keep the place to 80 characters."));
+    }
+    Ok(NewDate { title: title.to_string(), on, place: place.to_string() })
+}
+
+/// `POST /groups/confirm`
+pub async fn confirm(State(s): State<AppState>, Extension((user_id, _)): User, j: Joy, Json(b): Json<ConfirmGroup>) -> Result<Json<ConfirmOut>, AppError> {
+    let new = match (b.history_id, b.title.as_deref()) {
+        (Some(_), None) => None,
+        (None, Some(title)) => Some(new_date(title, b.on.as_deref(), b.place.as_deref(), s.today())?),
+        _ => return Err(refused(BodyRefusal::OneOfDateOrTitle)),
+    };
+    check_ids(&b.txn_ids, new.is_none()).map_err(refused)?;
+    if let Some(id) = b.history_id {
+        // Not ours: 404; a surprise sealed for the caller: 403 (Kept shows them a sealed card for it).
+        open_row(&s.db, &j.couple, id, Some(j.who)).await?;
+    }
+
+    let (mut tx, _) = begin_write_settled(&s, &user_id).await?;
+    // Decide: the date's day, and every payment's, before anything is written.
+    let (day, replaced) = match (&new, b.history_id) {
+        (Some(n), _) => (n.on, None),
+        (None, Some(id)) => {
+            let (day, typed) = store::kept_day(&mut tx, &j.couple, id, s.utc_offset_minutes).await?.ok_or_else(no_date)?;
+            (parse_ymd(&day).ok_or_else(no_date)?, typed)
+        }
+        (None, None) => return Err(refused(BodyRefusal::OneOfDateOrTitle)),
+    };
+    for txn_id in &b.txn_ids {
+        let (on, linked) = store::own_debit(&mut tx, &user_id, txn_id).await?.ok_or_else(no_txn)?;
+        if linked.is_some_and(|h| Some(h) != b.history_id) {
+            return Err(conflict());
+        }
+        if !parse_ymd(&on).is_some_and(|on| within_reach(day, on)) {
+            return Err(unprocessable("That payment is too far from the date's day."));
+        }
+    }
+    // Execute: the date, then every link. Any refusal drops `tx`, which rolls all of it back.
+    let history_id = match (&new, b.history_id) {
+        (Some(n), _) => db::keep_custom_in(&mut tx, &j.couple, Some(j.who), &n.title, &n.place, "local", &fmt_ymd(n.on), None).await?,
+        (None, Some(id)) => id,
+        (None, None) => return Err(refused(BodyRefusal::OneOfDateOrTitle)),
+    };
+    for txn_id in &b.txn_ids {
+        match db::link_txn(&mut tx, &j.couple, &user_id, history_id, txn_id).await? {
+            LinkOutcome::Linked => {}
+            LinkOutcome::Taken => return Err(conflict()),
+            LinkOutcome::NoSuchTransaction => return Err(no_txn()),
+            LinkOutcome::NoSuchDate => return Err(no_date()),
+        }
+    }
+    let total_paise = store::cost_of(&mut tx, history_id).await?;
+    finish_write(&s, &user_id, tx).await?;
+    let replaced_cost_paise = if b.txn_ids.is_empty() { None } else { replaced };
+    Ok(Json(ConfirmOut { history_id, total_paise, linked: b.txn_ids.len(), replaced_cost_paise }))
+}
+
+/// `POST /groups/skip`
+pub async fn skip(State(s): State<AppState>, Extension((user_id, _)): User, _j: Joy, Json(b): Json<SkipGroup>) -> Result<Json<SkipOut>, AppError> {
+    check_ids(&b.txn_ids, true).map_err(refused)?;
+    let mut tx = s.db.begin_with("BEGIN IMMEDIATE").await?;
+    for txn_id in &b.txn_ids {
+        store::own_debit(&mut tx, &user_id, txn_id).await?.ok_or_else(no_txn)?;
+    }
+    let at = to_rfc3339(s.now());
+    let mut skipped = 0;
+    for txn_id in &b.txn_ids {
+        skipped += usize::from(store::skip(&mut tx, &user_id, txn_id, &at).await?);
+    }
+    tx.commit().await?;
+    Ok(Json(SkipOut { skipped }))
+}
+
+/// Merged into `/api/dates` (`http/jar.rs::dates`).
+pub fn router() -> Router<AppState> {
+    Router::new().route("/groups", get(list)).route("/groups/confirm", post(confirm)).route("/groups/skip", post(skip))
+}

@@ -2,6 +2,7 @@
 //! `jar/`), and the tests the port adds (below).
 
 mod dates_api;
+mod dates_groups;
 mod dates_kept;
 mod dates_pages_golden;
 mod dates_regulars;

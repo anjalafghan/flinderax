@@ -39,6 +39,15 @@ types!(
     crate::jar::api::BudgetView,
     crate::jar::api::Rollover,
     crate::jar::api::PastMonth,
+    // "Was this one date?" (`/api/dates/groups*`)
+    crate::jar::api::groups::GroupsOut,
+    crate::jar::api::groups::DateGroup,
+    crate::jar::db::date_groups::GroupTxn,
+    crate::jar::db::date_groups::GroupDate,
+    crate::jar::api::groups::ConfirmGroup,
+    crate::jar::api::groups::ConfirmOut,
+    crate::jar::api::groups::SkipGroup,
+    crate::jar::api::groups::SkipOut,
     // Money: a statement import (money-first cutover)
     crate::http::ingest::StatementResult,
     crate::http::ingest::BalanceKept,

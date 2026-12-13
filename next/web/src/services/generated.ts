@@ -45,6 +45,78 @@ export type PastMonth = { label: string, spent: string,
  */
 budget: string, spent_paise: number, budget_paise: number | null, };
 
+export type GroupsOut = { groups: Array<DateGroup>, };
+
+export type DateGroup = { 
+/**
+ * `YYYY-MM-DD`.
+ */
+first_day: string, last_day: string, 
+/**
+ * The name a new date gets unless one is typed ("A date on 12–13 Dec").
+ */
+title: string, 
+/**
+ * The Dates payments (offered ticked).
+ */
+rows: Array<GroupTxn>, 
+/**
+ * Card payments of a going-out kind on these days (offered unticked).
+ */
+card_rows: Array<GroupTxn>, 
+/**
+ * Kept or planned dates on these days.
+ */
+dates: Array<GroupDate>, 
+/**
+ * The sum of `rows`.
+ */
+total_paise: number, };
+
+export type GroupTxn = { txn_id: string, 
+/**
+ * `YYYY-MM-DD`.
+ */
+day: string, merchant: string | null, 
+/**
+ * The person's own UPI note, else the remark in the row's raw text (D1).
+ */
+note: string | null, 
+/**
+ * The card's or the account's name.
+ */
+source_name: string | null, amount_paise: number, };
+
+export type GroupDate = { history_id: number, title: string, 
+/**
+ * `YYYY-MM-DD`, local.
+ */
+day: string, 
+/**
+ * The cost typed for it while no payment is linked yet: a confirm replaces it (F-I14).
+ */
+typed_cost_paise: number | null, };
+
+export type ConfirmGroup = { txn_ids: Array<string>, history_id?: number, title?: string, 
+/**
+ * `YYYY-MM-DD`, today or before.
+ */
+on?: string, place?: string, };
+
+export type ConfirmOut = { history_id: number, 
+/**
+ * The date's real cost after the confirm.
+ */
+total_paise: number, linked: number, 
+/**
+ * The cost someone had typed for the kept date, now replaced by its payments (F-I14).
+ */
+replaced_cost_paise: number | null, };
+
+export type SkipGroup = { txn_ids: Array<string>, };
+
+export type SkipOut = { skipped: number, };
+
 export type StatementResult = { total: number, added: number, 
 /**
  * Already recorded: the same file or an overlapping one imported before.

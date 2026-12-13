@@ -43,7 +43,7 @@ pub async fn txn_candidates(db: &SqlitePool, user_id: &str, history_id: i64) -> 
 
 /// Kinds of spend that go out with a date: the meal, the ride, the flowers, the ice cream after.
 /// Bills, rent, EMIs, investments and money to people stay where they are.
-const DATE_KINDS: &[&str] =
+pub(crate) const DATE_KINDS: &[&str] =
     &["food", "transport", "entertainment", "shopping", "gifts", "uncategorized", "travel", "personal_care", "dates", "date_travel"];
 /// Up to this much, a spend during a date is taken for part of it whatever the date was meant to cost.
 const AUTO_LINK_FLOOR_PAISE: i64 = 300_000;
