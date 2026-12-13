@@ -103,7 +103,7 @@
   moved (`allocation`), never card money on the last bill or a `:none` key; only a credit the
   person called card money goes on the newest bill (S3-R11). The importer relinks every imported
   spending → reserve tap once (`taps_relinked`), dating a pair's own moves when the pair arrived. On
-  the production copy: 2 taps relinked, 0 cover rows left, the ₹27,000 pair and ₹2 of the ₹27,780
+  the production copy: 2 taps relinked, 0 cover rows left, the smaller pair and ₹2 of the larger transfer
   pair of 5 Dec are extra savings (2 allocation moves), 0 moves on a `:none` key; the checker's
   allow counts are unchanged.
 - **S2-R18 (Task 7).** `reserve_before_answers.undated_paise` keeps what of the reserve's shortfall

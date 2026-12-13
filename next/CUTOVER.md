@@ -28,8 +28,8 @@ was left out of Stage 1 on purpose; tick it off when it lands.
 
 - The import relinks every imported "I moved" tap once (S3-R11, report line `taps_relinked`): the
   links between taps and bank rows are worked out from the facts (S3-R6/R9/R10), so a write after
-  cutover changes nothing. On the production copy this reworks 5 Dec: 2 taps both on the ₹27,780
-  transfer, their 2 old cover rows (no share) gone, and the ₹27,000 transfer and the ₹2 past the
+  cutover changes nothing. On the production copy this reworks 5 Dec: 2 taps both on one larger
+  transfer, their 2 old cover rows (no share) gone, and the smaller transfer and the ₹2 past the
   taps counted as extra savings moved (dated when the pair arrived), not card money. Balances do
   not change; the checker shows no figure different from the old app for it.
 
