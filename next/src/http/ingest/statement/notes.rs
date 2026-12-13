@@ -108,8 +108,9 @@ pub(super) async fn refile(conn: &mut SqliteConnection, user_id: &str, txn_id: &
 }
 
 /// The row's day, for the re-check's list of changed rows.
-pub(super) async fn day_of(conn: &mut SqliteConnection, txn_id: &str) -> Result<String, AppError> {
-    let on: Option<String> = sqlx::query_scalar("SELECT occurred_on FROM transactions WHERE txn_id = ?").bind(txn_id).fetch_optional(conn).await?;
+pub(super) async fn day_of(conn: &mut SqliteConnection, user_id: &str, txn_id: &str) -> Result<String, AppError> {
+    let on: Option<String> =
+        sqlx::query_scalar("SELECT occurred_on FROM transactions WHERE txn_id = ? AND user_id = ?").bind(txn_id).bind(user_id).fetch_optional(conn).await?;
     Ok(on.unwrap_or_default())
 }
 
@@ -146,5 +147,26 @@ impl Importer<'_> {
             ..RowFacts::default()
         };
         refile_allowed(target, &p.category, &facts).then_some(target)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::day_of;
+
+    /// Ruling T2-m1: one person's rows never answer for another's.
+    #[tokio::test]
+    async fn day_of_never_reads_another_persons_row() {
+        let db = crate::test_support::db().await;
+        for sql in [
+            "INSERT INTO users (user_id, user_name, user_password, user_role) VALUES ('ua', 'ua', 'x', 'user'), ('ub', 'ub', 'x', 'user')",
+            "INSERT INTO transactions (txn_id, user_id, occurred_on, direction, amount_paise, source, dedupe_key)
+             VALUES ('ta', 'ua', '2026-12-01', 'debit', 10000, 'sms', 'ka')",
+        ] {
+            sqlx::query(sql).execute(&db).await.unwrap();
+        }
+        let mut conn = db.acquire().await.unwrap();
+        assert_eq!(day_of(&mut conn, "ua", "ta").await.ok().unwrap(), "2026-12-01");
+        assert_eq!(day_of(&mut conn, "ub", "ta").await.ok().unwrap(), "");
     }
 }

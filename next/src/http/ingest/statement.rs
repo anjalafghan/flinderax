@@ -516,7 +516,7 @@ pub(super) async fn recategorize_in(tx: &mut SqliteConnection, user_id: &str) ->
         if let Some(by) = filing.by_note {
             // A Dates filing by the note: its refusals decide (F-C3), and nothing else moves the row.
             if notes::refile(&mut *tx, user_id, &txn_id, by, notes::Context { structural: false, note: note.as_deref(), commitments: &commitments }).await? {
-                changed.push((txn_id.clone(), notes::day_of(&mut *tx, &txn_id).await?));
+                changed.push((txn_id.clone(), notes::day_of(&mut *tx, user_id, &txn_id).await?));
             }
             continue;
         }
