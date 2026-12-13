@@ -139,12 +139,13 @@ async fn card_rows(conn: &mut SqliteConnection, user_id: &str, from: Date, today
 }
 
 /// Everything the weekly check reads for `user_id` on `today` (`period_start`: the pay period's
-/// first day; `incomes`: the plan's, which the earlier pay periods are worked out from).
+/// first day; `incomes`: the plan's, which the earlier pay periods are worked out from;
+/// `spending_account`: whether there is one, so the money is tracked, S4-R14).
 ///
 /// F-C5: the rows and ticks start at the earliest of the period's start, last week's start and the
 /// oldest week not yet frozen (the week after the newest frozen one; with none frozen, the week of
 /// the first tick or of `treat_since`), so a week is never frozen from rows that were not read.
-pub async fn load(conn: &mut SqliteConnection, user_id: &str, today: Date, period_start: Date, offset_minutes: i64, incomes: &[IncomeIn]) -> Result<WeekIn, AppError> {
+pub async fn load(conn: &mut SqliteConnection, user_id: &str, today: Date, period_start: Date, offset_minutes: i64, incomes: &[IncomeIn], spending_account: bool) -> Result<WeekIn, AppError> {
     let WeekSettings { week_start: week_start_day, gym_days: gym_target, healthy_days: healthy_target, eating_out_cap, treat_since } = settings(conn, user_id).await?;
     let results = results(conn, user_id).await?;
     let unfrozen_from = match results.last() {
@@ -193,11 +194,12 @@ pub async fn load(conn: &mut SqliteConnection, user_id: &str, today: Date, perio
             cards::CardWeekIn { snaps, charges }
         })
         .collect();
-    let card_days = cards::card_days(&cards_in, &periods, today, week_start_day);
+    let card_days = cards::card_days(&cards_in, &periods, week_start_day);
     // S4-R13: every ended week not yet frozen takes its share as planned on its own last day.
+    // With no income and no spending account no week is judged on money (S4-R14): no share needed.
     let mut shares = Vec::new();
     let mut start = unfrozen_from.unwrap_or(last_start).min(last_start);
-    while start <= last_start {
+    while (spending_account || !incomes.is_empty()) && start <= last_start {
         let at = start + Duration::days(6);
         let then = load_input_with(conn, user_id, at, offset_minutes, false).await?;
         shares.push((start, out::week_share(&then, &plan(&then).budget, start)));

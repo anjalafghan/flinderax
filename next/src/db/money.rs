@@ -192,7 +192,7 @@ pub(crate) async fn load_input_with(conn: &mut SqliteConnection, user_id: &str, 
     let tapped = dated::tapped(conn, user_id, offset_minutes).await?;
     let take_backs = wants::load_take_backs(conn, user_id, offset_minutes).await?;
     let emis = cards::load_emis(conn, user_id, today).await?;
-    let week = if with_week { Box::pin(crate::db::week::load(conn, user_id, today, period.start, offset_minutes, &incomes)).await? } else { Default::default() };
+    let week = if with_week { Box::pin(crate::db::week::load(conn, user_id, today, period.start, offset_minutes, &incomes, accounts.iter().any(|a| a.role == Role::Spending))).await? } else { Default::default() };
     Ok(PlanInput {
         today,
         accounts,

@@ -66,7 +66,7 @@ fn a_periods_weeks_add_up_to_the_months_card_spend() {
     let (start, last) = (date!(2026 - 11 - 25), date!(2026 - 12 - 24));
     let month = card.spent(start, last).unwrap().0;
     assert_eq!(month, 4_000_000);
-    let days = card_days(&[bare(card.clone())], &[(start, last)], date!(2026 - 12 - 28), 1);
+    let days = card_days(&[bare(card.clone())], &[(start, last)], 1);
     assert_eq!(card_spent(&days, start, last), month);
     let w = weeks(&days, start, last);
     assert_eq!(w.iter().sum::<i64>(), month, "{w:?}");
@@ -85,7 +85,7 @@ fn a_week_across_payday_takes_each_part_from_its_period() {
     };
     let ps = periods(date!(2026 - 12 - 20), &[pay(17)], date!(2026 - 12 - 14));
     assert_eq!(ps, vec![(date!(2026 - 11 - 17), date!(2026 - 12 - 16)), (date!(2026 - 12 - 17), date!(2026 - 12 - 20))]);
-    let days = card_days(&[bare(card.clone())], &ps, date!(2026 - 12 - 20), 1);
+    let days = card_days(&[bare(card.clone())], &ps, 1);
     // The old period: ₹4,000 on the 16th. The new one starts from the 16th's snapshot: ₹5,000 on the 18th.
     assert_eq!(card_spent(&days, date!(2026 - 12 - 14), date!(2026 - 12 - 20)), 900_000);
     assert_eq!(card_spent(&days, date!(2026 - 12 - 17), date!(2026 - 12 - 20)), card.spent(date!(2026 - 12 - 17), date!(2026 - 12 - 20)).unwrap().0);
@@ -94,7 +94,7 @@ fn a_week_across_payday_takes_each_part_from_its_period() {
 #[test]
 fn a_card_with_no_snapshot_counts_nothing() {
     let c = CardWeekIn { snaps: CardSnaps::default(), charges: vec![(date!(2026 - 12 - 02), 50_000)] };
-    let days = card_days(&[c], &[(date!(2026 - 12 - 01), date!(2026 - 12 - 20))], date!(2026 - 12 - 25), 1);
+    let days = card_days(&[c], &[(date!(2026 - 12 - 01), date!(2026 - 12 - 20))], 1);
     assert!(days.is_empty(), "{days:?}");
 }
 
@@ -121,12 +121,12 @@ fn a_bill_paid_early_leaves_the_week_its_charges() {
     let (start, last) = (date!(2026 - 11 - 25), date!(2026 - 12 - 24));
     let month = c.snaps.spent(start, last).unwrap().0;
     assert_eq!(month, 7_000_000);
-    let days = card_days(std::slice::from_ref(&c), &[(start, last)], date!(2026 - 12 - 28), 1);
+    let days = card_days(std::slice::from_ref(&c), &[(start, last)], 1);
     let w = weeks(&days, start, last);
     assert_eq!(w, vec![0, 4_000_000, 3_000_000, 0, 0]);
     assert_eq!(w.iter().sum::<i64>(), month);
     // Read on 13 Dec (before the due day), the week of 7 Dec is the same ₹30,000.
-    let days = card_days(std::slice::from_ref(&c), &[(start, date!(2026 - 12 - 13))], date!(2026 - 12 - 13), 1);
+    let days = card_days(std::slice::from_ref(&c), &[(start, date!(2026 - 12 - 13))], 1);
     assert_eq!(card_spent(&days, date!(2026 - 12 - 07), date!(2026 - 12 - 13)), 3_000_000);
 }
 
@@ -146,10 +146,74 @@ fn charges_count_in_their_own_week() {
         charges: vec![(date!(2026 - 12 - 04), 1_000_000), (date!(2026 - 12 - 15), 200_000), (date!(2026 - 12 - 16), -600_000), (date!(2026 - 12 - 22), 500_000)],
     };
     let (start, last) = (date!(2026 - 11 - 25), date!(2026 - 12 - 24));
-    let days = card_days(std::slice::from_ref(&c), &[(start, last)], date!(2026 - 12 - 28), 1);
+    let days = card_days(std::slice::from_ref(&c), &[(start, last)], 1);
     let w = weeks(&days, start, last);
     // The refund week reads 0 and carries -₹4,000 into the week of 21 Dec (₹5,000 charged); the
     // 22nd's snapshot shows nothing the charges missed. The weeks add up to the month.
     assert_eq!(w, vec![0, 1_000_000, 500_000, 0, 100_000], "{days:?}");
     assert_eq!(w.iter().sum::<i64>(), c.snaps.spent(start, last).unwrap().0);
+}
+
+/// S4-R16 (N1): pay on the 25th; cycle (10, 28); ₹40,000 billed on 10 Dec and paid early on
+/// 23 Dec, before its 28 Dec due day, which falls after the period closes; ₹30,000 charged on
+/// 22 Dec. The week of 21 Dec reads its ₹30,000 on the period's last day, after the period closes
+/// and when it freezes (4 Jan): the payment's dip is never put on a week.
+#[test]
+fn a_bill_paid_early_across_payday_never_takes_off_a_week() {
+    let c = CardWeekIn {
+        snaps: CardSnaps {
+            snaps: vec![
+                snap(date!(2026 - 11 - 20), 0, 0, 0),
+                snap(date!(2026 - 12 - 02), 0, 4_000_000, 0),
+                snap(date!(2026 - 12 - 11), 4_000_000, 4_000_000, 0),
+                snap(date!(2026 - 12 - 23), 0, 3_000_000, 0),
+            ],
+            cycle: Some((10, 28)),
+            created: Some(date!(2026 - 06 - 01)),
+        },
+        charges: vec![(date!(2026 - 12 - 01), 4_000_000), (date!(2026 - 12 - 22), 3_000_000)],
+    };
+    let (start, last) = (date!(2026 - 11 - 25), date!(2026 - 12 - 24));
+    assert_eq!(c.snaps.spent_on(start, last), 3_000_000, "the month as read on its last day");
+    for today in [last, date!(2026 - 12 - 30), date!(2027 - 01 - 04)] {
+        let days = card_days(std::slice::from_ref(&c), &[(start, last)], 1);
+        let w = weeks(&days, start, last);
+        assert_eq!(w[4], 3_000_000, "read on {today}: {w:?}");
+        assert!(w.iter().sum::<i64>() >= c.snaps.spent_on(start, last), "Σ weeks ≥ the month");
+    }
+}
+
+/// S4-R16: a snapshot on 15 Dec shows ₹5,000 before its row (dated 16 Dec) arrives; the last week
+/// charges ₹8,000. The double count stays in the week of 14 Dec; once the period closes the week
+/// of 21 Dec still reads its own ₹8,000, never less.
+#[test]
+fn a_snapshot_before_its_row_never_takes_off_a_later_week() {
+    let c = CardWeekIn {
+        snaps: CardSnaps {
+            snaps: vec![snap(date!(2026 - 11 - 20), 0, 0, 0), snap(date!(2026 - 12 - 15), 0, 500_000, 0), snap(date!(2026 - 12 - 23), 0, 1_300_000, 0)],
+            cycle: None,
+            created: None,
+        },
+        charges: vec![(date!(2026 - 12 - 16), 500_000), (date!(2026 - 12 - 22), 800_000)],
+    };
+    let (start, last) = (date!(2026 - 11 - 25), date!(2026 - 12 - 24));
+    let days = card_days(std::slice::from_ref(&c), &[(start, last)], 1);
+    let w = weeks(&days, start, last);
+    assert_eq!((w[3], w[4]), (1_000_000, 800_000), "{w:?}");
+    assert!(w.iter().sum::<i64>() >= c.snaps.spent_on(start, last));
+}
+
+/// S4-R16: a ₹6,000 refund row (3 Dec) the snapshots never show, in the same week as its ₹10,000
+/// charge: that week reads ₹4,000, and the period's last day puts back the ₹6,000 the month still
+/// counts, so Σ weeks is never below the month.
+#[test]
+fn a_refund_the_month_never_saw_is_put_back_at_the_end() {
+    let c = CardWeekIn {
+        snaps: CardSnaps { snaps: vec![snap(date!(2026 - 11 - 20), 0, 0, 0), snap(date!(2026 - 12 - 02), 0, 1_000_000, 0)], cycle: None, created: None },
+        charges: vec![(date!(2026 - 12 - 01), 1_000_000), (date!(2026 - 12 - 03), -600_000)],
+    };
+    let (start, last) = (date!(2026 - 11 - 25), date!(2026 - 12 - 24));
+    let w = weeks(&card_days(std::slice::from_ref(&c), &[(start, last)], 1), start, last);
+    assert_eq!(w, vec![0, 400_000, 0, 0, 600_000]);
+    assert_eq!(w.iter().sum::<i64>(), c.snaps.spent_on(start, last));
 }
