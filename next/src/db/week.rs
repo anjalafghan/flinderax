@@ -8,6 +8,10 @@ use sqlx::SqliteConnection;
 use time::{Date, Duration, OffsetDateTime};
 
 use super::money::{answers::load_ledger, cards::card_snaps, Mode};
+use super::money::load_input_with;
+use crate::rules::money::plan;
+use crate::rules::money::spending::spend_amount;
+use crate::rules::week::out;
 use crate::{
     http::error::AppError,
     rules::{
@@ -140,8 +144,7 @@ async fn card_rows(conn: &mut SqliteConnection, user_id: &str, from: Date, today
 /// F-C5: the rows and ticks start at the earliest of the period's start, last week's start and the
 /// oldest week not yet frozen (the week after the newest frozen one; with none frozen, the week of
 /// the first tick or of `treat_since`), so a week is never frozen from rows that were not read.
-pub async fn load(conn: &mut SqliteConnection, user_id: &str, today: Date, period_start: Date, offset_minutes: i64, incomes: &[IncomeIn]) -> sqlx::Result<WeekIn> {
-    let _ = offset_minutes; // every day here is a stored local day
+pub async fn load(conn: &mut SqliteConnection, user_id: &str, today: Date, period_start: Date, offset_minutes: i64, incomes: &[IncomeIn]) -> Result<WeekIn, AppError> {
     let WeekSettings { week_start: week_start_day, gym_days: gym_target, healthy_days: healthy_target, eating_out_cap, treat_since } = settings(conn, user_id).await?;
     let results = results(conn, user_id).await?;
     let unfrozen_from = match results.last() {
@@ -152,9 +155,13 @@ pub async fn load(conn: &mut SqliteConnection, user_id: &str, today: Date, perio
     let from = [Some(period_start), Some(last_start), unfrozen_from].into_iter().flatten().min().unwrap_or(last_start).min(today);
     let ticks = ticks(conn, user_id, from.min(last_start), today).await?;
 
-    let ledger = load_ledger(conn, user_id, from - Duration::days(1 + CRED_DAYS), today).await?;
+    // S4-R11: each pay period the window touches is read from its own start, so spread payments and
+    // matches are worked out exactly as the month did.
+    let periods = cards::periods(today, incomes, from);
+    let read_from = periods.first().map_or(from, |p| p.0).min(from);
+    let ledger = load_ledger(conn, user_id, read_from - Duration::days(1 + CRED_DAYS), today).await?;
     let pass: HashSet<String> = cred_pairs(&ledger).into_iter().flat_map(|(c, d)| [c, d]).collect();
-    let linked = dates_linked(conn, user_id, from, today).await?;
+    let linked = dates_linked(conn, user_id, read_from, today).await?;
     let mut rows: Vec<SpendRowIn> = ledger
         .iter()
         .filter(|r| r.on >= from && r.role == Role::Spending)
@@ -167,12 +174,37 @@ pub async fn load(conn: &mut SqliteConnection, user_id: &str, today: Date, perio
             matched: false,
         })
         .collect();
-    rows.extend(card_rows(conn, user_id, from, today, &linked).await?);
-    let earlier: Vec<BankRow> = ledger.iter().filter(|r| r.on >= from && r.on < period_start).map(|r| r.bank_row(pass.contains(&r.txn_id))).collect();
+    // Card rows from the first period's start, so its charges before `from` are not read as residual.
+    rows.extend(card_rows(conn, user_id, read_from, today, &linked).await?);
+    let earlier: Vec<BankRow> = ledger.iter().filter(|r| r.on >= read_from && r.on < period_start).map(|r| r.bank_row(pass.contains(&r.txn_id))).collect();
 
-    let snaps: Vec<_> = card_snaps(conn, user_id, today).await?.into_values().collect();
-    let card_days = cards::card_days(&snaps, &cards::periods(today, incomes, from));
+    // S4-R12: each card's charges, counted the month's way; a payment to the card never counts.
+    let cards_in: Vec<cards::CardWeekIn> = card_snaps(conn, user_id, today)
+        .await?
+        .into_iter()
+        .map(|(card_id, snaps)| {
+            let charges = rows
+                .iter()
+                .filter(|s| s.from_card && s.row.account_id == card_id)
+                .filter(|s| s.row.debit || s.row.category == "refund")
+                .map(|s| (s.row.on, spend_amount(&s.row, 0)))
+                .filter(|(_, a)| *a != 0)
+                .collect();
+            cards::CardWeekIn { snaps, charges }
+        })
+        .collect();
+    let card_days = cards::card_days(&cards_in, &periods, today, week_start_day);
+    // S4-R13: every ended week not yet frozen takes its share as planned on its own last day.
+    let mut shares = Vec::new();
+    let mut start = unfrozen_from.unwrap_or(last_start).min(last_start);
+    while start <= last_start {
+        let at = start + Duration::days(6);
+        let then = load_input_with(conn, user_id, at, offset_minutes, false).await?;
+        shares.push((start, out::week_share(&then, &plan(&then).budget, start)));
+        start += Duration::days(7);
+    }
     Ok(WeekIn {
+        shares,
         week_start_day,
         gym_target,
         healthy_target,

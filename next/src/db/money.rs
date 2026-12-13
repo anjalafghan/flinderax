@@ -86,6 +86,12 @@ async fn load_set_asides(conn: &mut SqliteConnection, user_id: &str) -> sqlx::Re
 /// Everything the engine needs for `user_id` as of `today` (`offset_minutes`: the app's local
 /// time, for the local day of stored instants).
 pub async fn load_input(conn: &mut SqliteConnection, user_id: &str, today: Date, offset_minutes: i64) -> Result<PlanInput, AppError> {
+    load_input_with(conn, user_id, today, offset_minutes, true).await
+}
+
+/// [`load_input`], with the week (`with_week`) or without it (`week` left at its default: the
+/// week's own loader reads past days' plans this way, S4-R13).
+pub(crate) async fn load_input_with(conn: &mut SqliteConnection, user_id: &str, today: Date, offset_minutes: i64, with_week: bool) -> Result<PlanInput, AppError> {
     let accounts = load_accounts(conn, user_id).await?;
     let mut incomes: Vec<IncomeIn> = commitments::load_incomes(conn, user_id).await?.into_iter().map(|(_, i)| i).collect();
     // A partner's monthly money lands in the spending account with the main pay, so it never
@@ -186,7 +192,7 @@ pub async fn load_input(conn: &mut SqliteConnection, user_id: &str, today: Date,
     let tapped = dated::tapped(conn, user_id, offset_minutes).await?;
     let take_backs = wants::load_take_backs(conn, user_id, offset_minutes).await?;
     let emis = cards::load_emis(conn, user_id, today).await?;
-    let week = crate::db::week::load(conn, user_id, today, period.start, offset_minutes, &incomes).await?;
+    let week = if with_week { Box::pin(crate::db::week::load(conn, user_id, today, period.start, offset_minutes, &incomes)).await? } else { Default::default() };
     Ok(PlanInput {
         today,
         accounts,

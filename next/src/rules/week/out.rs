@@ -9,10 +9,10 @@ use time::{Date, Duration};
 
 use super::food::{cap_line, is_eating_out, nudges, FoodNudge};
 use super::message::end_of_week;
-use super::{best_run, cards, check_refusal, run, share, verdict, week_spent, Habit, SpendRowIn, Verdict, WeekResultIn};
+use super::{best_run, cards, check_refusal, run, verdict, week_spent, Habit, SpendRowIn, Verdict, WeekResultIn};
 use crate::rules::dates::week_start_of;
-use crate::rules::money::budget::Budget;
-use crate::rules::money::input::{PlanInput, TakeBackReason};
+use crate::rules::money::budget::{budget as budget_of, period_money_month, Budget};
+use crate::rules::money::input::{PlanInput, Role, TakeBackReason};
 use crate::rules::money::period::Period;
 use crate::rules::money::spending::{spend_seen, spend_seen_rows};
 
@@ -45,6 +45,9 @@ pub struct WeekView {
     pub healthy_days: i64,
     pub spent_paise: i64,
     pub share_paise: i64,
+    /// False with no income and no spending account (S4-R14): within means then reads "not
+    /// tracked" and is not met, so the week can't be good.
+    pub money_tracked: bool,
     pub within_means: bool,
     pub met: i64,
     pub good: bool,
@@ -62,6 +65,7 @@ impl Default for WeekView {
             healthy_days: 0,
             spent_paise: 0,
             share_paise: 0,
+            money_tracked: true,
             within_means: true,
             met: 0,
             good: false,
@@ -135,15 +139,48 @@ pub fn flagged(input: &PlanInput, period: &Period) -> Vec<SpendRowIn> {
         .collect()
 }
 
+/// The share of the week starting `start` (S4-R13) from `input`'s plan (`budget`, its own
+/// period's): each day takes the daily share of its own pay period, `personal / period days`, the
+/// plan's own personal for its period and `budget(input, that period's month)` for another. A week
+/// in one period is `share(personal, period days)`.
+pub fn week_share(input: &PlanInput, budget: &Budget, start: Date) -> i64 {
+    let own = Period::of(input.today, &input.incomes).start;
+    let mut parts: Vec<(Period, i64)> = Vec::new();
+    for i in 0..7 {
+        let p = Period::of(start + Duration::days(i), &input.incomes);
+        match parts.last_mut() {
+            Some((last, n)) if last.start == p.start => *n += 1,
+            _ => parts.push((p, 1)),
+        }
+    }
+    parts
+        .iter()
+        .map(|(p, n)| {
+            let personal = if p.start == own { personal_for_share(budget) } else { personal_for_share(&budget_of(input, period_money_month(p, input))) };
+            if p.days_total <= 0 { 0 } else { i64::try_from(i128::from(personal.max(0)) * i128::from(*n) / i128::from(p.days_total)).unwrap_or(i64::MAX) }
+        })
+        .fold(0i64, i64::saturating_add)
+}
+
 /// What the week needs to work out any one week.
 struct Weeks<'a> {
     input: &'a PlanInput,
     rows: Vec<SpendRowIn>,
     treats: Vec<(Date, i64)>,
-    share: i64,
+    /// Today's budget (this week's share, and an ended week's when the loader gave none).
+    budget: &'a Budget,
 }
 
 impl Weeks<'_> {
+    /// The week's share: an ended week's as planned on its last day (the loader's), this week's
+    /// from today's plan.
+    fn share(&self, start: Date) -> i64 {
+        match self.input.week.shares.iter().find(|(s, _)| *s == start) {
+            Some((_, share)) => *share,
+            None => week_share(self.input, self.budget, start),
+        }
+    }
+
     fn ticked(&self, habit: Habit, day: Date) -> Option<bool> {
         self.input.week.ticks.iter().find(|t| t.habit == habit && t.day == day).map(|t| t.done)
     }
@@ -156,9 +193,19 @@ impl Weeks<'_> {
         week_spent(&self.rows, &self.input.week.card_days, &self.treats, start, start + Duration::days(6))
     }
 
+    /// Whether there is money to judge the week by (S4-R14): an income or a spending account.
+    fn tracked(&self) -> bool {
+        !self.input.incomes.is_empty() || self.input.accounts.iter().any(|a| a.role == Role::Spending)
+    }
+
     fn verdict(&self, start: Date) -> Verdict {
         let w = &self.input.week;
-        verdict(self.done(Habit::Gym, start), self.done(Habit::Healthy, start), self.spent(start), self.share, w.gym_target, w.healthy_target)
+        let (gym, healthy) = (self.done(Habit::Gym, start), self.done(Habit::Healthy, start));
+        if !self.tracked() {
+            // Not tracked: within means is not met (spent above a share of -1).
+            return verdict(gym, healthy, 0, -1, w.gym_target, w.healthy_target);
+        }
+        verdict(gym, healthy, self.spent(start), self.share(start), w.gym_target, w.healthy_target)
     }
 
     fn view(&self, start: Date) -> WeekView {
@@ -181,7 +228,8 @@ impl Weeks<'_> {
             gym_days: self.done(Habit::Gym, start),
             healthy_days: self.done(Habit::Healthy, start),
             spent_paise: self.spent(start),
-            share_paise: self.share,
+            share_paise: self.share(start),
+            money_tracked: self.tracked(),
             within_means: v.within_means,
             met: v.met,
             good: v.good,
@@ -192,18 +240,18 @@ impl Weeks<'_> {
     /// A week as it would be frozen today.
     fn result(&self, start: Date) -> WeekResultIn {
         let v = self.verdict(start);
-        WeekResultIn { week_start: start, gym: self.done(Habit::Gym, start), healthy: self.done(Habit::Healthy, start), spent: self.spent(start), share: self.share, good: v.good }
+        WeekResultIn { week_start: start, gym: self.done(Habit::Gym, start), healthy: self.done(Habit::Healthy, start), spent: self.spent(start), share: self.share(start), good: v.good }
     }
 }
 
-/// The weekly check today, from the plan's `budget` and pay `period` (the week's share is
-/// `share(personal, period days)` of this plan, for every week not yet frozen).
+/// The weekly check today, from the plan's `budget` and pay `period` (each week's share is its own,
+/// S4-R13: an ended week's as planned on its last day, `WeekIn.shares`; this week's from today's).
 pub fn week_out(input: &PlanInput, budget: &Budget, period: &Period) -> WeekOut {
     let w = &input.week;
     let today = input.today;
     let this_start = week_start_of(today, w.week_start_day);
     let last_start = this_start - Duration::days(7);
-    let weeks = Weeks { input, rows: flagged(input, period), treats: treats_moved(input), share: share(personal_for_share(budget), period.days_total) };
+    let weeks = Weeks { input, rows: flagged(input, period), treats: treats_moved(input), budget };
 
     let frozen: HashSet<Date> = w.results.iter().map(|r| r.week_start).collect();
     let mut to_freeze = Vec::new();

@@ -112,6 +112,7 @@ async fn week_reads_the_engine() {
 async fn ticks_make_a_good_week() {
     let t = app_at(None, datetime!(2026-12-20 04:30:00 UTC)).await;
     let s = person(&t).await;
+    seed(&t, &s, None).await;
     for d in ["2026-12-14", "2026-12-16", "2026-12-18"] {
         tick(&t, &s, d, "gym", true).await;
     }
@@ -260,7 +261,8 @@ async fn targets_out_of_range_are_422() {
     }
     let w = ok(&t, &s, "/api/week/targets", json!({"gym_days": 4, "healthy_days": 6})).await;
     assert_eq!((w["gym_target"].as_i64(), w["healthy_target"].as_i64()), (Some(4), Some(6)));
-    assert_eq!((w["this"]["met"].as_i64(), w["this"]["within_means"].as_bool()), (Some(1), Some(true)));
+    // S4-R14: no income and no spending account: within means is not tracked, so nothing is met.
+    assert_eq!((w["this"]["met"].as_i64(), w["this"]["within_means"].as_bool(), w["this"]["money_tracked"].as_bool()), (Some(0), Some(false), Some(false)));
 }
 
 /// F-I12: once a week is frozen, the day weeks start on can't change (the frozen weeks are keyed
@@ -353,4 +355,52 @@ async fn same_tick_twice_with_one_key_is_one() {
     assert_eq!(day(&w["this"], "2026-12-15")["healthy"], true);
     assert_eq!((w["gym_target"].as_i64(), w["healthy_target"].as_i64()), (Some(4), Some(4)));
     assert_eq!(t.scalar(&format!("SELECT COUNT(*) FROM week_ticks WHERE user_id = '{}'", s.user_id)).await, 2);
+}
+
+/// S4-R11 (C1): payday on the 18th; spread "Travel" ₹3,000, paid down by a ₹3,000 travel pass on
+/// 19 Nov; a ₹2,000 cab on 8 Dec. The week of 7 Dec lies in the period from 18 Nov, which is read
+/// from its own start: the pass already paid the spread off, so the cab is spending, and the week
+/// is frozen on 21 Dec as ₹2,000 spent, not within means.
+#[tokio::test]
+async fn a_spread_paid_before_the_window_stays_paid() {
+    let t = app_at(None, WED).await;
+    let s = person(&t).await;
+    let p = seed(&t, &s, Some(18)).await;
+    exec(&t, &s, &p, "INSERT INTO commitments (commitment_id, user_id, label, amount_paise, day_of_month, account_id, category, created_at, spread)
+        VALUES ('{p}travel', '{u}', 'Travel', 300000, 1, '{p}hdfc', 'travel', '2026-01-01T00:00:00Z', 1)").await;
+    debit(&t, &s, &p, "pass", "2026-11-19", 300_000, "travel").await;
+    debit(&t, &s, &p, "cab", "2026-12-08", 200_000, "travel").await;
+    tick(&t, &s, "2026-12-07", "gym", true).await;
+    let w = week(&t, &s).await;
+    assert_eq!((w["last"]["start"].as_str(), w["last"]["spent_paise"].as_i64()), (Some("2026-12-07"), Some(200_000)), "{}", w["last"]);
+    let later = app_at(Some(t.db.clone()), datetime!(2026-12-21 04:30:00 UTC)).await;
+    week(&later, &s).await;
+    let frozen = results(&t, &s).await;
+    assert_eq!(frozen.len(), 1, "{frozen:?}");
+    let (start, .., spent, share, good) = frozen[0].clone();
+    assert_eq!((start.as_str(), spent, good), ("2026-12-07", 200_000, 0));
+    assert!(share < spent, "not within means: share {share}");
+}
+
+/// S4-R13 (I2): a week is judged against its own share. Payday on the 18th: the week of 7 Dec lies
+/// in the 30-day period from 18 Nov; it is frozen on 21 Dec, in the 31-day period from 18 Dec,
+/// with the share it showed on its own last day (Sunday 13 Dec), not the new period's; a need
+/// skipped in the new period (its share is yours to spend then) leaves it alone too.
+#[tokio::test]
+async fn a_week_frozen_later_keeps_its_own_share() {
+    let t = app_at(None, datetime!(2026-12-13 04:30:00 UTC)).await;
+    let s = person(&t).await;
+    let p = seed(&t, &s, Some(18)).await;
+    tick(&t, &s, "2026-12-07", "gym", true).await;
+    let then = week(&t, &s).await;
+    assert_eq!(then["this"]["start"], "2026-12-07");
+    let own = then["this"]["share_paise"].as_i64().unwrap();
+    exec(&t, &s, &p, "INSERT INTO goals (goal_id, user_id, name, target_paise, target_date, priority, created_at) VALUES ('{p}g', '{u}', 'A need', 1200000, '2027-12-01', 1, '2026-12-01T00:00:00Z')").await;
+    exec(&t, &s, &p, "INSERT INTO goal_skips (goal_id, period_key, created_at) VALUES ('{p}g', '2026-12-18', '2026-12-21T04:00:00Z')").await;
+    let later = app_at(Some(t.db.clone()), datetime!(2026-12-21 04:30:00 UTC)).await;
+    let now = week(&later, &s).await;
+    assert_ne!(now["this"]["share_paise"].as_i64(), Some(own), "the new period's share differs: {}", now["this"]);
+    let frozen = results(&t, &s).await;
+    assert_eq!(frozen.len(), 1, "{frozen:?}");
+    assert_eq!((frozen[0].0.as_str(), frozen[0].6), ("2026-12-07", own));
 }

@@ -1041,7 +1041,12 @@ cap: string | null,
  */
 ended: string | null, gym_target: number, healthy_target: number, };
 
-export type WeekView = { start: string, end: string, days: Array<DayView>, gym_days: number, healthy_days: number, spent_paise: number, share_paise: number, within_means: boolean, met: number, good: boolean, 
+export type WeekView = { start: string, end: string, days: Array<DayView>, gym_days: number, healthy_days: number, spent_paise: number, share_paise: number, 
+/**
+ * False with no income and no spending account (S4-R14): within means then reads "not
+ * tracked" and is not met, so the week can't be good.
+ */
+money_tracked: boolean, within_means: boolean, met: number, good: boolean, 
 /**
  * The week has ended (its verdict can still change until it is frozen, 14 days after it starts).
  */

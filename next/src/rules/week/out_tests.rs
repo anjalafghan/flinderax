@@ -138,3 +138,41 @@ fn days_say_what_was_answered() {
     assert_eq!(w.food.len(), 1);
     assert_eq!(w.this.end, date!(2026 - 12 - 14) + Duration::days(6));
 }
+
+/// S4-R13: a week across payday (14-20 Dec, paid on the 17th) takes 3 days at the 30-day period's
+/// daily share (17 Nov to 16 Dec) and 4 at the 31-day one's, each as planned on the week's last day.
+#[test]
+fn a_week_across_payday_takes_each_days_share_from_its_own_period() {
+    let i = input(date!(2026 - 12 - 20), &[], Vec::new());
+    let old = Period::of(date!(2026 - 12 - 16), &i.incomes);
+    let new = Period::of(date!(2026 - 12 - 17), &i.incomes);
+    assert_eq!((old.days_total, new.days_total), (30, 31));
+    let personal = |p: &Period| budget::budget(&i, budget::period_money_month(p, &i)).personal.paise;
+    let want = personal(&old) * 3 / 30 + personal(&new) * 4 / 31;
+    assert_eq!(out(&i).this.share_paise, want);
+}
+
+/// S4-R14: with no income and no spending account the week's money is not tracked: within means
+/// is not met, so gym and healthy on every day still make no good week (and freeze as not good).
+#[test]
+fn with_no_money_tracked_a_week_is_never_good() {
+    let mut i = input(date!(2026 - 12 - 28), &[], Vec::new());
+    i.incomes.clear();
+    i.accounts.retain(|a| a.role != Role::Spending);
+    i.week.unfrozen_from = Some(date!(2026 - 12 - 14));
+    for d in 0..21 {
+        for habit in [Habit::Gym, Habit::Healthy] {
+            i.week.ticks.push(TickIn { day: date!(2026 - 12 - 14) + Duration::days(d), habit, done: true });
+        }
+    }
+    let w = out(&i);
+    assert!(!w.last.money_tracked && !w.last.within_means && !w.last.good, "{:?}", w.last);
+    assert_eq!(w.last.met, 2);
+    assert_eq!((w.to_freeze.len(), w.to_freeze[0].good), (1, false));
+    assert_eq!(w.run, 0);
+    // With a spending account the same week is tracked again.
+    let mut j = input(date!(2026 - 12 - 28), &[], Vec::new());
+    j.incomes.clear();
+    j.week = i.week.clone();
+    assert!(out(&j).last.money_tracked);
+}

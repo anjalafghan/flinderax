@@ -91,6 +91,9 @@ pub struct WeekIn {
     pub unfrozen_from: Option<Date>,
     /// A monthly eating-out cap in paise; `None` when not set.
     pub eating_out_cap: Option<i64>,
+    /// The share of every ended week not yet frozen (last week and the weeks due to freeze), by
+    /// its start, as planned on its last day (S4-R13, [`out::week_share`] of that day's plan).
+    pub shares: Vec<(Date, i64)>,
 }
 
 impl Default for WeekIn {
@@ -106,6 +109,7 @@ impl Default for WeekIn {
             card_days: Vec::new(),
             unfrozen_from: None,
             eating_out_cap: None,
+            shares: Vec::new(),
         }
     }
 }
