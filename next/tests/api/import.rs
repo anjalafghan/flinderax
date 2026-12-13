@@ -832,3 +832,25 @@ async fn safety_net_and_treat_jar_start() {
     let u2: (Option<String>, i64, i64, i64) = sqlx::query_as("SELECT treat_since, gym_days, healthy_days, treat_budget_paise FROM user_settings WHERE user_id = 'u2'").fetch_one(&new).await.unwrap();
     assert_eq!(u2, (Some("2027-01-09".into()), 3, 5, 100000), "upserted with the defaults");
 }
+
+/// S4-R4: an imported day is "ate healthy" when any old healthy habit was met that day (the union),
+/// one tick per day; the target is still the first healthy habit's, and a habit that is neither
+/// workout nor healthy stays in the archive only.
+#[tokio::test]
+async fn healthy_ticks_are_the_union_of_healthy_habits() {
+    let dir = scratch();
+    let old = old_db(&dir).await;
+    // Home dinner (sort 1): 4 days in week 1, 5 in week 2. No sugary drinks (sort 5): 6 and 2.
+    alter_old(&old, "INSERT INTO diet_habits (habit_id, user_id, label, preset_key, target_days, active, sort) VALUES ('dh6', 'u1', 'No sugary drinks', 'no_sugary', 6, 1, 5);
+        INSERT INTO diet_week_habits (user_id, week_start, habit_id, days_hit) VALUES ('u1', '2026-11-23', 'dh6', 6), ('u1', '2026-11-30', 'dh6', 2);").await;
+    let report = import::run(&old, &dir.join("new.db"), &dir.join("backups"), today()).await.unwrap();
+    let new = open(&dir.join("new.db")).await;
+    assert_eq!(targets(&new).await, (3, 5), "the target is still home dinner's");
+    assert_eq!(
+        ticks(&new, "healthy").await,
+        ["2026-11-23", "2026-11-24", "2026-11-25", "2026-11-26", "2026-11-27", "2026-11-28", "2026-11-30", "2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04"]
+    );
+    let water: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM week_ticks WHERE day = '2026-12-05'").fetch_one(&new).await.unwrap();
+    assert_eq!(water, 0, "the water habit (6 days in week 2) ticks nothing");
+    assert!(report.repairs.contains(&("week_ticks_from_diet".to_string(), 19)), "{:?}", report.repairs);
+}

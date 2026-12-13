@@ -86,27 +86,35 @@ async fn tick(conn: &mut SqliteConnection, user_id: &str, d: Date, habit: Target
 /// week, not which days: a count of n ticks the week's first n days. A gym discipline kept its
 /// exact days. Nothing is ticked after the import day, and each habit and day is one row.
 async fn week_ticks(conn: &mut SqliteConnection, old: &mut SqliteConnection, today: Date, now: &str, report: &mut ImportReport) -> anyhow::Result<()> {
-    // The active habits by person, lowest sort first: the first workout habit is the gym one, the
-    // first healthy preset the healthy one.
+    // The active habits by person, lowest sort first: the first workout habit is the gym one and
+    // gives the gym target; the first healthy preset gives the healthy target, and every healthy
+    // habit's days are healthy ticks (S4-R4: a day is healthy when any of them was met).
     let habits: Vec<(String, String, Option<String>, i64)> =
         sqlx::query_as("SELECT habit_id, user_id, preset_key, target_days FROM diet_habits WHERE active = 1 ORDER BY user_id, sort, rowid").fetch_all(&mut *old).await?;
     let mut chosen: BTreeMap<(String, &'static str), (String, i64, Target)> = BTreeMap::new();
+    let mut ticked: Vec<(String, String, Target)> = Vec::new();
     for (habit_id, user_id, preset, target) in habits {
         let which = match preset.as_deref() {
             Some(WORKOUT_PRESET) => Target::Gym,
             Some(p) if HEALTHY_PRESETS.contains(&p) => Target::Healthy,
             _ => continue,
         };
+        let first = !chosen.contains_key(&(user_id.clone(), which.habit()));
+        if first || matches!(which, Target::Healthy) {
+            ticked.push((user_id.clone(), habit_id.clone(), which));
+        }
         chosen.entry((user_id, which.habit())).or_insert((habit_id, target, which));
     }
     let (mut targets_users, mut from_diet, mut after) = (BTreeSet::new(), 0u64, 0u64);
     let mut has_workout = BTreeSet::new();
-    for ((user_id, _), (habit_id, target, which)) in &chosen {
+    for ((user_id, _), (_, target, which)) in &chosen {
         set_target(conn, user_id, *which, *target).await?;
         targets_users.insert(user_id.clone());
         if matches!(which, Target::Gym) {
             has_workout.insert(user_id.clone());
         }
+    }
+    for (user_id, habit_id, which) in &ticked {
         let weeks: Vec<(String, i64)> =
             sqlx::query_as("SELECT week_start, days_hit FROM diet_week_habits WHERE habit_id = ? AND user_id = ? ORDER BY week_start").bind(habit_id).bind(user_id).fetch_all(&mut *old).await?;
         for (start, hit) in weeks {
