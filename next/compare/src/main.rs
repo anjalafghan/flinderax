@@ -151,7 +151,19 @@ async fn run() -> anyhow::Result<bool> {
                     continue;
                 }
             };
+            let (found, g1) = found;
             for diff in found {
+                // S4-R3: G1 by rule. A difference the plan by money month alone makes (it is gone
+                // when the same day is planned by the calendar month) is G1; one that is still there
+                // goes to the allow lines (S4-R1 keeps a shared S2-R29 day under its line).
+                if g1.contains(&diff.metric) {
+                    println!("{} [G1]", diff.line());
+                    let t = tallies.entry("G1".into()).or_default();
+                    t.count += 1;
+                    t.days.insert(d);
+                    t.max_abs = t.max_abs.max(diff.amount().abs());
+                    continue;
+                }
                 match metrics::rule_for(&diff, &rules) {
                     Some(r) => {
                         println!("{} [{}]", diff.line(), r.code);
@@ -180,7 +192,8 @@ async fn run() -> anyhow::Result<bool> {
     Ok(metrics::classify(all, &rules).is_ok() && unexplained == 0)
 }
 
-async fn compare_one(old_db: &SqlitePool, new_db: &SqlitePool, uid: &str, (d, today): (Date, Date), n: usize) -> anyhow::Result<Vec<metrics::Diff>> {
+/// The differences of one user on one day, and the metrics among them that only G1 makes.
+async fn compare_one(old_db: &SqlitePool, new_db: &SqlitePool, uid: &str, (d, today): (Date, Date), n: usize) -> anyhow::Result<(Vec<metrics::Diff>, Vec<String>)> {
     let mut oi = joy::handlers::dashboard::load_input(old_db, uid, d).await.map_err(|e| anyhow!("old loader: {}", e.1))?;
     let mut conn = new_db.acquire().await?;
     let ni = joy_next::db::money::load_input(&mut conn, uid, d, OFFSET_MINUTES).await.map_err(|e| anyhow!("new loader: {}", e.1))?;
@@ -194,5 +207,15 @@ async fn compare_one(old_db: &SqlitePool, new_db: &SqlitePool, uid: &str, (d, to
     }
     let os = joy::planner::compute(&oi);
     let np = joy_next::rules::money::plan(&ni);
-    Ok(metrics::diffs(d, n, &metrics::old(&oi, &os), &metrics::new(&ni, &np)))
+    let old = metrics::old(&oi, &os);
+    let found = metrics::diffs(d, n, &old, &metrics::new(&ni, &np));
+    let g1 = if found.is_empty() || !metrics::is_g1_day(&ni) {
+        Vec::new()
+    } else {
+        let mut calendar = ni.clone();
+        calendar.settings.household.calendar_budget = true;
+        let without = metrics::diffs(d, n, &old, &metrics::new(&calendar, &joy_next::rules::money::plan(&calendar)));
+        found.iter().filter(|f| !without.iter().any(|w| w.metric == f.metric)).map(|f| f.metric.clone()).collect()
+    };
+    Ok((found, g1))
 }

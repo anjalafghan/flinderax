@@ -285,6 +285,14 @@ fn glob(pattern: &str, s: &str) -> bool {
     true
 }
 
+/// Whether the new engine budgets `input`'s day by a money month other than its calendar month
+/// (G1, S4-R3): the days from a payday on to the 1st (pay on the 20th or later), or from the 1st up to
+/// an earlier payday. Only such a day can carry a G1 difference.
+pub fn is_g1_day(input: &joy_next::rules::money::input::PlanInput) -> bool {
+    use joy_next::rules::money::{budget::period_money_month, calendar::month_index, period::Period};
+    period_money_month(&Period::of(input.today, &input.incomes), input) != month_index(input.today)
+}
+
 /// The first rule that covers `d`.
 pub fn rule_for<'a>(d: &Diff, rules: &'a [Rule]) -> Option<&'a Rule> {
     rules.iter().find(|r| r.covers(d))
@@ -397,6 +405,26 @@ mod tests {
         let closed = parse_rules("account.*.balance\t2026-01-01..2026-01-31\tD1\tx\n").unwrap();
         assert!(classify(vec![diff(date!(2026 - 01 - 31), "account.a.balance")], &closed).is_ok());
         assert!(classify(vec![diff(date!(2026 - 02 - 01), "account.a.balance")], &closed).is_err());
+    }
+
+    /// S4-R3: a G1 day is one the new engine budgets by another month than the calendar's.
+    #[test]
+    fn g1_days_are_the_money_month_days() {
+        let mut ni = fixture::new::busy(fixture::OCT5);
+        ni.incomes.truncate(1);
+        ni.incomes[0].day = 30;
+        for (day, g1) in [(date!(2026 - 11 - 30), true), (date!(2026 - 11 - 29), false), (date!(2026 - 12 - 01), false)] {
+            ni.today = day;
+            assert_eq!(is_g1_day(&ni), g1, "{day}");
+        }
+        ni.incomes[0].day = 5;
+        for (day, g1) in [(date!(2027 - 01 - 03), true), (date!(2027 - 01 - 05), false), (date!(2026 - 12 - 31), false)] {
+            ni.today = day;
+            assert_eq!(is_g1_day(&ni), g1, "{day}");
+        }
+        ni.incomes.clear();
+        ni.today = date!(2026 - 12 - 30);
+        assert!(!is_g1_day(&ni), "no income: the calendar month");
     }
 
     /// Stage 4: G1 (the plan by money month) and G2 (the treat line); no other G.

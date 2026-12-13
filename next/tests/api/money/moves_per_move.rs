@@ -182,3 +182,89 @@ async fn summary_look(t: &TestApp, s: &Session) -> Value {
     let input = load_input(&mut c, &s.user_id, time::macros::date!(2026 - 12 - 10), 330).await.unwrap_or_else(|e| panic!("{}", e.1));
     serde_json::to_value(joy_next::rules::money::plan(&input)).unwrap()
 }
+
+/// Move 1's rows: (goal, amount).
+async fn rows_of_move(t: &TestApp, p: &str, key: &str, move_ref: &str) -> Vec<(String, i64)> {
+    period_rows(t, p, key).await.into_iter().filter(|r| r.1 == move_ref).map(|r| (r.0, r.2)).collect()
+}
+
+/// The month's move at 08:00, then at 10:00 a Kotak withdrawal of ₹40,000 answered "invested", so
+/// the move is the record (F-C2(b)). Returns (app, person, prefix, period key, allocation, move id).
+async fn moved_then_answered(amount: Option<i64>) -> (TestApp, Session, String, String, i64, String) {
+    let (t, s, p, key, alloc) = early().await;
+    let amount = amount.unwrap_or(alloc);
+    let r = ok(&t, &s, "/api/moves/record", tap(&key, &p, amount)).await;
+    let id = r["move_id"].as_str().unwrap().to_string();
+    let at10 = app_at(Some(t.db.clone()), NOW).await;
+    ok(&at10, &s, "/api/ingest/parse", json!({"text": "Rs.40000 debited from A/c X2222 on 10Dec26 trf to ZERODHA Refno 430599997800."})).await;
+    let txn = debit_id(&t, &s).await;
+    ok(&at10, &s, "/api/money/questions/answer", json!({"txn_id": txn, "parts": [{"kind": "invested", "amount_paise": 4_000_000}]})).await;
+    (t, s, p, key, alloc, id)
+}
+
+/// S4-R2, the review's probe: a frozen move shrunk by "I moved less" (the bank showed ₹3,600 of
+/// it) never keeps goal rows for money that never moved: its rows are refilled from what it is now,
+/// and stay so on every read.
+#[tokio::test]
+async fn a_frozen_move_shrunk_by_moved_less_is_refilled() {
+    let (t, s, p, key, _alloc, id) = moved_then_answered(None).await;
+    let m1 = format!("tap:{id}");
+    assert!(rows_of_move(&t, &p, &key, &m1).await.iter().map(|r| r.1).sum::<i64>() > 360_000, "the whole move was shared");
+    let later = app_at(Some(t.db.clone()), LATER).await;
+    ok(&later, &s, "/api/ingest/parse", json!({"text": "Rs.3600 debited from A/c X1111 on 10Dec26 trf to SELF Refno 430599997801."})).await;
+    ok(&later, &s, "/api/ingest/parse", json!({"text": "Dear User, your A/c X2222-credited by Rs.3600 on 10Dec26 transfer from ASHA Ref No 430599997802 -BANK"})).await;
+    ok(&later, &s, "/api/moves/less", json!({"move_id": id})).await;
+    assert_eq!(t.scalar(&format!("SELECT amount_paise FROM moves WHERE move_id = '{id}'")).await, 360_000);
+    let mut reads = Vec::new();
+    for _ in 0..12 {
+        let plan = summary(&later, &s).await;
+        reads.push((rows_of_move(&t, &p, &key, &m1).await, goal(&plan, &format!("{p}em"))["drawn_paise"].as_i64().unwrap()));
+    }
+    let total: i64 = reads[0].0.iter().map(|r| r.1).sum();
+    assert!(total <= 360_000, "rows hold only what moved: {:?}", reads[0]);
+    assert!(reads.iter().all(|r| *r == reads[0]), "{reads:?}");
+}
+
+/// S4-R2: undoing a frozen move takes its rows with it.
+#[tokio::test]
+async fn a_frozen_move_undone_takes_its_rows() {
+    let (t, s, p, key, _alloc, id) = moved_then_answered(None).await;
+    let later = app_at(Some(t.db.clone()), LATER).await;
+    ok(&later, &s, "/api/moves/undo", json!({"move_id": id})).await;
+    summary(&later, &s).await;
+    assert!(rows_of_move(&t, &p, &key, &format!("tap:{id}")).await.is_empty());
+    assert!(period_rows(&t, &p, &key).await.is_empty(), "nothing moved, no goal money this period");
+}
+
+/// S4-R2: a move made from a Kotak credit, frozen by an answer after it, then relinked to a
+/// smaller credit (the same credit claimed only in part, or another, smaller one): its rows are
+/// refilled from what it is now.
+#[tokio::test]
+async fn a_frozen_bank_move_relinked_smaller_is_refilled() {
+    for other_credit in [false, true] {
+        let (t, s, p, key, alloc) = early().await;
+        exec(&t, &s, &p, &format!("INSERT INTO transactions (txn_id, user_id, occurred_on, occurred_time, direction, amount_paise, merchant, category, account_id, source, dedupe_key, created_at)
+            VALUES ('{{p}}c1', '{{u}}', '2026-12-10', '08:00', 'credit', {alloc}, 'SELF', 'transfer', '{{p}}kotak', 'sms', '{{p}}c1', '2026-12-10T02:30:00Z'),
+                   ('{{p}}c2', '{{u}}', '2026-12-10', '08:05', 'credit', 360000, 'SELF', 'transfer', '{{p}}kotak', 'sms', '{{p}}c2', '2026-12-10T02:35:00Z')")).await;
+        exec(&t, &s, &p, &format!("INSERT INTO moves (move_id, user_id, kind, move_key, amount_paise, mode, to_account_id, created_at, source, to_txn_id)
+            VALUES ('{{p}}bm', '{{u}}', 'allocation', '{key}', {alloc}, 'moved', '{{p}}kotak', '2026-12-10T02:31:00Z', 'bank', '{{p}}c1')")).await;
+        summary(&t, &s).await;
+        let at10 = app_at(Some(t.db.clone()), NOW).await;
+        ok(&at10, &s, "/api/ingest/parse", json!({"text": "Rs.40000 debited from A/c X2222 on 10Dec26 trf to ZERODHA Refno 430599997900."})).await;
+        let txn = debit_id(&t, &s).await;
+        ok(&at10, &s, "/api/money/questions/answer", json!({"txn_id": txn, "parts": [{"kind": "invested", "amount_paise": 4_000_000}]})).await;
+        let c1 = format!("txn:{p}c1");
+        assert!(rows_of_move(&t, &p, &key, &c1).await.iter().map(|r| r.1).sum::<i64>() > 360_000);
+        // The relink recreates the bank move, smaller.
+        let to = if other_credit { "c2" } else { "c1" };
+        exec(&t, &s, &p, "DELETE FROM moves WHERE move_id = '{p}bm'").await;
+        exec(&t, &s, &p, &format!("INSERT INTO moves (move_id, user_id, kind, move_key, amount_paise, mode, to_account_id, created_at, source, to_txn_id)
+            VALUES ('{{p}}bm2', '{{u}}', 'allocation', '{key}', 360000, 'moved', '{{p}}kotak', '2026-12-10T06:30:00Z', 'bank', '{{p}}{to}')")).await;
+        let later = app_at(Some(t.db.clone()), LATER).await;
+        summary(&later, &s).await;
+        let rows = period_rows(&t, &p, &key).await;
+        let total: i64 = rows.iter().map(|r| r.2).sum();
+        assert!(total <= 360_000, "other credit {other_credit}: {rows:?}");
+        assert!(rows.iter().all(|r| r.1 == format!("txn:{p}{to}")), "{rows:?}");
+    }
+}

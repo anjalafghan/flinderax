@@ -16,7 +16,7 @@ use serde::Serialize;
 use time::Date;
 
 use super::budget::{dates_part, Budget};
-use super::calendar::{first_of_month, money_month, month_index, month_word, short_date};
+use super::calendar::{first_of_month, month_index, month_word, short_date};
 use super::goals::{months_until, per_month, GoalPlan, GoalStatus};
 use super::how::{format_inr, Figure};
 use super::input::{Accounts, GoalBucket, GoalIn, PlanInput, TakeBackIn, TakeBackReason};
@@ -171,7 +171,7 @@ pub struct MonthChoice {
 
 /// The 12 money months after the one `period_start` pays for.
 fn months_ahead(input: &PlanInput, period_start: Date) -> Vec<MonthChoice> {
-    let now = money_month(period_start, input.settings.household.pays_next_month_from_day);
+    let now = super::budget::money_month_for(input, period_start);
     (now + 1..=now + 12)
         .map(|m| MonthChoice { value: crate::rules::dates::month_key_of_index(m), word: month_word(first_of_month(m), input.today) })
         .collect()

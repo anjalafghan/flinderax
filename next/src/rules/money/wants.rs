@@ -465,7 +465,7 @@ pub fn preview(input: &PlanInput, plan: &Plan, goal_id: &str, amount: i64) -> Re
     // S3-R30: one that follows its date stays on its date and asks more a month from next month.
     let pace = match (g.monthly, g.by) {
         (None, Some(wish)) => {
-            let from = super::calendar::money_month(super::period::Period::of(input.today, &input.incomes).start, input.settings.household.pays_next_month_from_day) + 1;
+            let from = super::budget::money_month_for(input, super::period::Period::of(input.today, &input.incomes).start) + 1;
             let months = super::goals::months_until(first_of_month(from), wish);
             let ask_with = |saved: i64| super::goals::per_month(g.target.saturating_sub(saved).max(0), months);
             let (now, then) = (ask_with(p.saved_paise), ask_with(p.saved_paise - amount));

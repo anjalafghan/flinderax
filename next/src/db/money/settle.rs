@@ -227,7 +227,8 @@ async fn auto_post(conn: &mut SqliteConnection, user_id: &str, today: Date, now:
 /// - S2-R28 / F-I3: a goal bought this period keeps its rows as they are, and the moves share only
 ///   what is left after them.
 /// - F-C2(b): once an answered withdrawal is dated at or after a move, that move's rows are the
-///   record and are never rewritten (its draws were worked out from them, S2-R45).
+///   record and are never rewritten (its draws were worked out from them, S2-R45), unless the move
+///   itself shrank below them (S4-R2: the owner corrected it; rows never hold money that never moved).
 ///
 /// `None` in [`Mode::Look`] when it would change anything.
 async fn sync_goals(conn: &mut SqliteConnection, user_id: &str, input: &PlanInput, p: &Plan, now: OffsetDateTime, offset_minutes: i64, mode: Mode) -> Result<Option<bool>, AppError> {
@@ -245,7 +246,14 @@ async fn sync_goals(conn: &mut SqliteConnection, user_id: &str, input: &PlanInpu
         }
         want.push((goal.clone(), move_ref.clone(), *amount, day(on)));
     }
-    let recorded: Vec<&str> = move_share::frozen_moves(input).into_iter().filter(|m| have.iter().any(|r| !bought(&r.0) && r.1 == *m)).collect();
+    // S4-R2: a frozen move keeps its rows only while they hold no more than it moved now; one that
+    // shrank (moved less, a relink to a smaller credit) is refilled from what it is now.
+    let held = |m: &str| have.iter().filter(|r| !bought(&r.0) && r.1 == m).map(|r| r.2).fold(0i64, i64::saturating_add);
+    let amount = |m: &str| input.allocation.moves.iter().find(|x| x.move_ref == m).map_or(0, |x| x.amount);
+    let recorded: Vec<&str> = move_share::frozen_moves(input)
+        .into_iter()
+        .filter(|m| have.iter().any(|r| !bought(&r.0) && r.1 == *m) && held(m) <= amount(m))
+        .collect();
     for (goal, move_ref, amount, on) in have.iter().filter(|r| !bought(&r.0) && recorded.contains(&r.1.as_str())) {
         want.push((goal.clone(), move_ref.clone(), *amount, day(on)));
     }

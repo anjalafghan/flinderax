@@ -128,7 +128,12 @@ fn month_name(m: Month) -> &'static str {
 /// "November money" for an income arriving on `arrives`: from `next_month_from` on, pay is for
 /// the next month.
 pub fn money_label(arrives: Date, next_month_from: u8) -> String {
-    format!("{} money", month_name(first_of_month(money_month(arrives, next_month_from)).month()))
+    month_money_label(money_month(arrives, next_month_from))
+}
+
+/// "December money": the label of money month `month` (a month index).
+pub fn month_money_label(month: i32) -> String {
+    format!("{} money", month_name(first_of_month(month).month()))
 }
 
 /// The month (a month index) that pay arriving on `arrives` is for: the month [`money_label`]

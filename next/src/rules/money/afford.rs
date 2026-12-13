@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use time::Date;
 
 use super::ahead::{held_now, walk, MonthAhead, AHEAD_MONTHS};
-use super::calendar::{first_of_month, money_month, month_word};
+use super::calendar::{first_of_month, month_word};
 use super::envelopes::{envelope_name, waits_to_move};
 use super::goals::GoalPlan;
 use super::how::{format_inr, How, Term};
@@ -251,7 +251,7 @@ pub fn with_gst(fee: i64) -> i64 {
 pub fn afford(input: &PlanInput, plan: &Plan, ask: &AffordAsk) -> AffordAnswer {
     let ahead = walk(input, plan, AHEAD_MONTHS);
     // S3-R25: this period's EMI instalments are held back, always.
-    let held = held_now(input, money_month(plan.period.start, input.settings.household.pays_next_month_from_day));
+    let held = held_now(input, super::budget::money_month_for(input, plan.period.start));
     let raw = plan.spending.personal_left_paise.min(plan.safe_to_spend.paise).max(0);
     // S3-R35 (M2): take backs still waiting to move are money already coming to personal, so asking
     // again never proposes a second take back.
@@ -597,7 +597,7 @@ impl Ask<'_> {
         let total = monthly.saturating_mul(months).saturating_add(fees);
         let extra = total.saturating_sub(self.price);
         // The first instalment is the first walked month's (the next statement's).
-        let first = self.ahead.first().map_or_else(|| money_month(self.plan.period.until, self.input.settings.household.pays_next_month_from_day), |a| a.month);
+        let first = self.ahead.first().map_or_else(|| super::budget::money_month_for(self.input, self.plan.period.until), |a| a.month);
         let until = first_of_month(first.saturating_add(months as i32 - 1));
         let kept_text = format!("Kept as a fixed payment: {} a month on your card until {}", format_inr(monthly), month_word(until, self.input.today));
         let fails = self.ahead.iter().take(months.min(AHEAD_MONTHS as i64) as usize).find(|m| monthly > m.room_paise);

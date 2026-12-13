@@ -393,3 +393,20 @@ fn envelopes_stay_out_of_spare_money() {
     assert!(!p.spare.steps.iter().any(|s| s.id == "shoes"), "{:?}", p.spare.steps);
     assert_eq!(super::spare_goal_ids(&i, &p.budget), ["roof"]);
 }
+
+/// Review minor 5 (G1): pay on the 5th, so 1–4 January are still December money and January's
+/// budget doesn't count a bill that starts in January yet. A bill first due on 2 January, paid from
+/// HDFC, is still held back from Safe to Spend by the period's own outflows.
+#[test]
+fn a_new_bill_due_before_an_early_payday_is_held_back() {
+    let mut i = fixture();
+    i.incomes[0].day = 5;
+    i.today = date!(2027 - 01 - 01);
+    let without = plan(&i);
+    let mut bill = commitment("New rent", 5_000, 2, Some(HDFC), Bucket::Needs);
+    bill.start_month = Some(month_index(date!(2027 - 01 - 01)));
+    i.commitments.push(bill);
+    let with = plan(&i);
+    assert_eq!(with.budget.needs_paise, without.budget.needs_paise, "December money: the bill is not in its needs");
+    assert_eq!(without.safe_to_spend.paise - with.safe_to_spend.paise, 500_000, "but its ₹5,000 is held back");
+}

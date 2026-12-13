@@ -215,3 +215,23 @@ fn days_after_payday_are_the_money_month() {
     let p = crate::rules::money::plan(&i);
     assert_eq!(p.budget.needs_paise, budget(&i, month_index(i.today)).needs_paise, "no income: December");
 }
+
+/// S4-R3: every engine path takes the plan's money month. With no income it is the calendar month
+/// (even from the 20th); with pay on the 30th, from payday it is next month's.
+#[test]
+fn every_path_takes_the_plans_money_month() {
+    use crate::rules::dates::month_key_of_index;
+    use crate::rules::money::{ahead, plan};
+    for (incomes, today, month) in [(false, date!(2026 - 12 - 25), date!(2026 - 12 - 01)), (true, date!(2026 - 12 - 30), date!(2027 - 01 - 01))] {
+        let mut i = fixture();
+        if !incomes {
+            i.incomes.clear();
+        }
+        i.today = today;
+        let p = plan(&i);
+        let m = month_index(month);
+        assert_eq!(super::period_money_month(&crate::rules::money::period::Period::of(today, &i.incomes), &i), m, "{today}");
+        assert_eq!(ahead::now(&i, &p).month, m, "{today}: month 0");
+        assert_eq!(p.wants.months.first().map(|c| c.value.clone()), Some(month_key_of_index(m + 1)), "{today}: the months afford offers start after it");
+    }
+}

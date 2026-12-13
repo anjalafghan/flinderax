@@ -67,10 +67,19 @@ pub struct Budget {
 /// are budgeted as December), the old app's calendar month only for a person with no income (whose
 /// period starts today).
 pub fn period_money_month(p: &Period, input: &PlanInput) -> i32 {
+    if input.settings.household.calendar_budget {
+        return super::calendar::month_index(input.today);
+    }
+    money_month_for(input, p.start)
+}
+
+/// The money month of a pay period starting on `start` for this person (S4-R3: the one rule every
+/// engine path uses): with an income, the month that pay is for; with none, the calendar month.
+pub fn money_month_for(input: &PlanInput, start: time::Date) -> i32 {
     if input.incomes.is_empty() {
-        super::calendar::month_index(input.today)
+        super::calendar::month_index(start)
     } else {
-        super::calendar::money_month(p.start, input.settings.household.pays_next_month_from_day)
+        super::calendar::money_month(start, input.settings.household.pays_next_month_from_day)
     }
 }
 

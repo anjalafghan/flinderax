@@ -22,11 +22,14 @@ pub const DEFAULT_SPENDING_PCT: i64 = 20;
 pub struct Household {
     pub green_per_week: i64,
     pub pays_next_month_from_day: u8,
+    /// Budget the plan by the calendar month of today, as before G1. Never set by the loader: the
+    /// checker replans with it to tell a G1 difference from any other (S4-R3).
+    pub calendar_budget: bool,
 }
 
 impl Default for Household {
     fn default() -> Self {
-        Household { green_per_week: GREEN_PER_WEEK_PAISE, pays_next_month_from_day: PAYS_NEXT_MONTH_FROM_DAY }
+        Household { green_per_week: GREEN_PER_WEEK_PAISE, pays_next_month_from_day: PAYS_NEXT_MONTH_FROM_DAY, calendar_budget: false }
     }
 }
 

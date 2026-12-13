@@ -16,7 +16,7 @@
 use time::{Date, Duration};
 
 use super::budget::{budget, Budget};
-use super::calendar::{add_months, clamped, first_of_month, money_label, money_month, month_index};
+use super::calendar::{add_months, clamped, first_of_month, month_index};
 use super::cards::emi_effective;
 use super::goals::GoalPlan;
 use super::input::{GoalBucket, PlanInput};
@@ -50,7 +50,7 @@ pub struct MonthAhead {
 /// instalment for the period ([`held_now`], S3-R25): held back always, as the bank may not have
 /// billed it into card spending yet.
 pub fn now(input: &PlanInput, plan: &Plan) -> MonthAhead {
-    let month = money_month(plan.period.start, input.settings.household.pays_next_month_from_day);
+    let month = super::budget::money_month_for(input, plan.period.start);
     month_ahead(input, &plan.budget, plan.period.start, month, held_now(input, month))
 }
 
@@ -85,12 +85,11 @@ struct Step {
 }
 
 fn steps(input: &PlanInput, plan: &Plan, n: usize) -> Vec<Step> {
-    let from = input.settings.household.pays_next_month_from_day;
     let mut out: Vec<Step> = Vec::with_capacity(n);
     for _ in 0..n {
         let (prev, goals) = out.last().map_or((input, &plan.budget.goals), |s| (&s.input, &s.budget.goals));
-        let (next, start) = next_input(prev, goals, from);
-        let month = money_month(start, from);
+        let (next, start) = next_input(prev, goals);
+        let month = super::budget::money_month_for(&next, start);
         let budget = budget(&next, month);
         out.push(Step { input: next, start, month, budget });
     }
@@ -101,13 +100,13 @@ fn steps(input: &PlanInput, plan: &Plan, n: usize) -> Vec<Step> {
 /// new period and in its money month (the payday itself when the money month starts later, so a
 /// goal's months to its date count the periods left), and the payday that starts it is returned
 /// beside it.
-fn next_input(prev: &PlanInput, goals: &[GoalPlan], from: u8) -> (PlanInput, Date) {
+fn next_input(prev: &PlanInput, goals: &[GoalPlan]) -> (PlanInput, Date) {
     let p = Period::of(prev.today, &prev.incomes);
     let start = if p.payday1 > prev.today { p.payday1 } else { prev.today + Duration::days(30) };
     let after = Period::of(start, &prev.incomes).payday1;
-    let money_starts = first_of_month(money_month(start, from));
+    let money_starts = first_of_month(super::budget::money_month_for(prev, start));
     let today = if money_starts > start && money_starts < after { money_starts } else { start };
-    let month = money_month(start, from);
+    let month = super::budget::money_month_for(prev, start);
     let mut next = prev.clone();
     next.today = today;
     next.allocation = Default::default();
@@ -163,7 +162,7 @@ fn month_ahead(input: &PlanInput, budget: &Budget, start: Date, month: i32, emis
     MonthAhead {
         start,
         month,
-        label: money_label(start, input.settings.household.pays_next_month_from_day),
+        label: super::calendar::month_money_label(month),
         personal_paise: personal,
         emis_paise: emis,
         room_paise: room as i64,

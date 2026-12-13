@@ -114,6 +114,7 @@ pub async fn load_settings(conn: &mut SqliteConnection, user_id: &str) -> sqlx::
             household: Household {
                 green_per_week: green.unwrap_or(d.green_per_week),
                 pays_next_month_from_day: next_from.and_then(|v| u8::try_from(v).ok()).unwrap_or(d.pays_next_month_from_day),
+                calendar_budget: false,
             },
         },
         auto_post,
