@@ -222,6 +222,10 @@ fn valid_code(code: &str) -> bool {
     if let Some(n) = code.strip_prefix('E') {
         return matches!(n, "1" | "2");
     }
+    // Stage 4: G1 the plan by money month (the days from a payday to the 1st), G2 the treat line.
+    if let Some(n) = code.strip_prefix('G') {
+        return matches!(n, "1" | "2");
+    }
     if let Some(f) = code.strip_prefix("removed:") {
         return REMOVED.contains(&f);
     }
@@ -393,6 +397,15 @@ mod tests {
         let closed = parse_rules("account.*.balance\t2026-01-01..2026-01-31\tD1\tx\n").unwrap();
         assert!(classify(vec![diff(date!(2026 - 01 - 31), "account.a.balance")], &closed).is_ok());
         assert!(classify(vec![diff(date!(2026 - 02 - 01), "account.a.balance")], &closed).is_err());
+    }
+
+    /// Stage 4: G1 (the plan by money month) and G2 (the treat line); no other G.
+    #[test]
+    fn stage4_codes_are_known() {
+        assert!(valid_code("G1") && valid_code("G2"));
+        for bad in ["G9", "G", "G12", "G0"] {
+            assert!(!valid_code(bad), "{bad}");
+        }
     }
 
     #[test]

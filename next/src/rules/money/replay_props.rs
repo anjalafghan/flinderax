@@ -23,7 +23,7 @@ fn dated_gold() -> PlanInput {
             BalanceBefore { txn_id: "t-gift".into(), paise: 2_046_400 + 150_000 + 3_187_000 + 238_000 },
             BalanceBefore { txn_id: "t-gold".into(), paise: 2_046_400 + 150_000 + 3_187_000 },
         ],
-        contributions: i.goals.iter().map(|g| DatedContribution { goal_id: g.id.clone(), on, at: None, amount: g.saved, taken_back: false }).collect(),
+        contributions: i.goals.iter().map(|g| DatedContribution { goal_id: g.id.clone(), on, at: None, amount: g.saved, taken_back: false, swept: false }).collect(),
         set_asides: vec![DatedSetAside { commitment_id: "insurance".into(), due: date!(2027 - 01 - 12), made_on: date!(2026 - 11 - 01), at: None, amount: 95_800 }],
         card_moves: vec![],
         ..DatedIn::default()
@@ -79,7 +79,7 @@ fn credit(i: &mut PlanInput, g: usize, a: i64) {
     let goal = &mut i.goals[g];
     goal.saved += a;
     // A negative one is a take back's (the only kind this property makes).
-    i.dated.contributions.push(DatedContribution { goal_id: goal.id.clone(), on: today, at: None, amount: a, taken_back: a < 0 });
+    i.dated.contributions.push(DatedContribution { goal_id: goal.id.clone(), on: today, at: None, amount: a, taken_back: a < 0, swept: false });
 }
 
 fn apply(i: &mut PlanInput, change: &Later) {

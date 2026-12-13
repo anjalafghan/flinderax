@@ -13,3 +13,5 @@ The owner recharges the Indian Railways RWallet and pays fares from it, and want
 - Open questions for when it is picked up:
   - Is the recharge or the fare the spending moment? Counting both would double count.
   - Do other wallets (Paytm, Amazon Pay) join the same kind?
+
+- Card statement day seam (S3-R25's cost, carried from Stage 3): month 0 and afford "now" hold back each running card EMI's instalment for the whole pay period, so once the bank bills it the instalment is counted twice (in the bill and in the hold) until the period ends; pessimistic, never optimistic. A reliable statement-day signal per card would release the hold on billing.

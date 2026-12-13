@@ -62,6 +62,18 @@ pub struct Budget {
     pub personal: Figure,
 }
 
+/// The month (a month index) the current pay period's money is for (G1, F-I5): the money month of
+/// the period's start (pay on the 30th of November is December money, so 30 November to 1 December
+/// are budgeted as December), the old app's calendar month only for a person with no income (whose
+/// period starts today).
+pub fn period_money_month(p: &Period, input: &PlanInput) -> i32 {
+    if input.incomes.is_empty() {
+        super::calendar::month_index(input.today)
+    } else {
+        super::calendar::money_month(p.start, input.settings.household.pays_next_month_from_day)
+    }
+}
+
 /// The budget of month `month` (a month index; fixed payments are counted as that month's). Goals
 /// are planned as `input.goals` stand on `input.today`. The live plan passes today's goals; the
 /// month walk (`ahead::walk`, S2-R49) passes each later pay period's input, its goals carried

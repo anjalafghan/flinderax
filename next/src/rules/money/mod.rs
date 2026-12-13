@@ -22,6 +22,7 @@ pub mod how;
 pub mod income;
 pub mod input;
 pub mod input_dated;
+pub mod move_share;
 pub mod order;
 pub mod period;
 pub mod questions;
@@ -38,7 +39,6 @@ use time::Date;
 use actions::{Action, ActionsIn};
 use bills::Upcoming;
 use budget::Budget;
-use calendar::month_index;
 use cash::{CardBills, CardOut, Cash, Outflows};
 use earmarks::{AccountEarmarks, EarmarksIn, QuestionOut};
 use envelopes::WantsOut;
@@ -102,7 +102,7 @@ pub fn plan(input: &PlanInput) -> Plan {
 /// One plan of `input` as it stands (answers already worked into its draws).
 pub(crate) fn plan_once(input: &PlanInput) -> Plan {
     let period = Period::of(input.today, &input.incomes);
-    let budget = budget::budget(input, month_index(input.today));
+    let budget = budget::budget(input, budget::period_money_month(&period, input));
     let accts = Accounts::of(&input.accounts);
     let seen = spending::spend_seen(input, period.start, input.today);
     let out = Outflows::of(input, &accts, &period, &seen);

@@ -7,6 +7,7 @@ mod cards;
 mod checks;
 mod goals;
 mod moves;
+mod moves_per_move;
 mod plan;
 mod probes;
 mod shortfall;

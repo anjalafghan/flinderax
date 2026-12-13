@@ -10,7 +10,10 @@ use time::{format_description::well_known::Rfc3339, Date, OffsetDateTime};
 use crate::{
     rules::{
         dates::parse_ymd_prefix,
-        money::input_dated::{ArchivedAt, BalanceBefore, DatedCardMove, DatedContribution, DatedIn, DatedSetAside, FigureSince, MovedAt, TappedIn, WindowBalance, WithdrawalAt},
+        money::{
+            input_dated::{ArchivedAt, BalanceBefore, DatedCardMove, DatedContribution, DatedIn, DatedSetAside, FigureSince, MovedAt, TappedIn, WindowBalance, WithdrawalAt},
+            move_share::MoveIn,
+        },
     },
     time::{end_of_local_day, local_instant, to_rfc3339},
 };
@@ -184,17 +187,23 @@ fn split(amount: i64, parts: &[(Date, i64)]) -> Vec<(Date, i64)> {
     out
 }
 
-/// Every goal contribution with its day, and whether it is a take back's. A pay period's goal money is dated by the moves that
-/// brought it to the reserve, split in proportion to what each moved (its own day when none did).
+/// Every goal contribution with its day, and whether it is a take back's or a sweep's. A row of one
+/// move (`move_ref` `tap:…` / `txn:…`, S3-R37) is dated at that move's instant. A whole pay period's
+/// row from before rows were kept per move (`''`) is split over the moves that brought the period's
+/// money, in proportion to what each moved (its own day when none did). A goal's share kept in the
+/// spending account (`keep`), like money logged by hand, counts by its own day (N1).
 pub async fn contributions(conn: &mut SqliteConnection, user_id: &str, offset_minutes: i64) -> sqlx::Result<Vec<DatedContribution>> {
-    let rows: Vec<(String, i64, String, Option<String>, bool, String)> = sqlx::query_as(
-        "SELECT c.goal_id, c.amount_paise, c.on_day, c.period_key, EXISTS (SELECT 1 FROM take_backs t WHERE t.contribution_id = c.id), c.created_at
+    type Row = (String, i64, String, Option<String>, String, bool, bool, String);
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT c.goal_id, c.amount_paise, c.on_day, c.period_key, c.move_ref, EXISTS (SELECT 1 FROM take_backs t WHERE t.contribution_id = c.id),
+                EXISTS (SELECT 1 FROM treat_jar j WHERE j.contribution_id = c.id AND j.kind = 'sweep'), c.created_at
            FROM goal_contributions c JOIN goals g ON g.goal_id = c.goal_id
           WHERE g.user_id = ? ORDER BY c.id",
     )
     .bind(user_id)
     .fetch_all(&mut *conn)
     .await?;
+    // The '' rows keep the dating they always had: by each move's stored time.
     let moved: Vec<(String, i64, String)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT m.move_key, m.amount_paise, m.created_at FROM moves m
           WHERE m.user_id = ? AND m.kind = 'allocation' AND m.mode <> 'skipped' AND m.amount_paise > 0 AND {COUNTED_MOVE}
@@ -211,18 +220,28 @@ pub async fn contributions(conn: &mut SqliteConnection, user_id: &str, offset_mi
             ats.entry(key.as_str()).or_default().push(at.as_str());
         }
     }
+    let per_move = counted_moves(conn, user_id, None, offset_minutes).await?;
     let mut out = Vec::new();
-    for (goal_id, amount, on_day, key, taken_back, created_at) in rows {
+    for (goal_id, amount, on_day, key, move_ref, taken_back, swept, created_at) in rows {
         let Some(on) = parse_ymd_prefix(&on_day) else { continue };
-        let parts = key.as_deref().and_then(|k| by_key.get(k)).map(|p| split(amount, p)).unwrap_or_default();
+        // N1: recorded on its own day, it counts by when it was recorded; dated to another day
+        // (backdated), by that day.
+        let own = |created_at: String| Some(created_at).filter(|c| local_day_of(c, offset_minutes) == Some(on));
+        if move_ref.starts_with("tap:") || move_ref.starts_with("txn:") {
+            // C1's rule for a move: a move later that day is not in the balance just before a
+            // withdrawal. A move since undone (its row not yet gone) counts by its own day.
+            let m = per_move.iter().find(|(k, m)| Some(k) == key.as_ref() && m.move_ref == move_ref);
+            match m.and_then(|(_, m)| Some((local_day_of(&m.at, offset_minutes)?, m.at.clone()))) {
+                Some((day, at)) => out.push(DatedContribution { goal_id, on: day, at: Some(at), amount, taken_back, swept }),
+                None => out.push(DatedContribution { goal_id, on, at: own(created_at), amount, taken_back, swept }),
+            }
+            continue;
+        }
+        let parts = if move_ref.is_empty() { key.as_deref().and_then(|k| by_key.get(k)).map(|p| split(amount, p)).unwrap_or_default() } else { Vec::new() };
         if parts.is_empty() {
-            // N1: recorded on its own day, it counts by when it was recorded; dated to another day
-            // (backdated), by that day.
-            let at = Some(created_at).filter(|c| local_day_of(c, offset_minutes) == Some(on));
-            out.push(DatedContribution { goal_id, on, at, amount, taken_back });
+            out.push(DatedContribution { goal_id, on, at: own(created_at), amount, taken_back, swept });
         } else {
-            // Each part with the instant of the move that brought it (C1's rule for the period's
-            // move: a move later that day is not in the balance just before a withdrawal).
+            // Each part with the instant of the move that brought it.
             let at = key.as_deref().and_then(|k| ats.get(k));
             out.extend(parts.into_iter().enumerate().map(|(n, (on, amount))| DatedContribution {
                 goal_id: goal_id.clone(),
@@ -230,23 +249,52 @@ pub async fn contributions(conn: &mut SqliteConnection, user_id: &str, offset_mi
                 at: at.and_then(|a| a.get(n)).map(|a| (*a).to_string()),
                 amount,
                 taken_back,
+                swept,
             }));
         }
     }
     Ok(out)
 }
 
-/// When the pay period `period_key`'s money was first moved to the reserve (the oldest counted
-/// allocation move), `…Z` (S3-R37).
-pub async fn first_allocation_at(conn: &mut SqliteConnection, user_id: &str, period_key: &str) -> sqlx::Result<Option<String>> {
-    sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-        "SELECT MIN(m.created_at) FROM moves m
-          WHERE m.user_id = ? AND m.kind = 'allocation' AND m.move_key = ? AND m.mode <> 'skipped' AND m.amount_paise > 0 AND {COUNTED_MOVE}"
+/// Every counted allocation move of the pay period `period_key`, ordered by `(at, rowid)` (S3-R37):
+/// a tap as `tap:<move_id>` at its `created_at`; a move made from a reserve credit as
+/// `txn:<to_txn_id>` at the credit row's instant (relinks recreate bank moves, so neither the move's
+/// id nor its `created_at` is stable). Two moves of one credit are one.
+pub async fn allocation_moves(conn: &mut SqliteConnection, user_id: &str, period_key: &str, offset_minutes: i64) -> sqlx::Result<Vec<MoveIn>> {
+    Ok(counted_moves(conn, user_id, Some(period_key), offset_minutes).await?.into_iter().map(|(_, m)| m).collect())
+}
+
+/// [`allocation_moves`] of one period, or of every period: (period key, move).
+async fn counted_moves(conn: &mut SqliteConnection, user_id: &str, period_key: Option<&str>, offset_minutes: i64) -> sqlx::Result<Vec<(String, MoveIn)>> {
+    type Row = (i64, String, String, String, i64, String, Option<String>, Option<String>, Option<String>, Option<String>);
+    let rows: Vec<Row> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT m.rowid, m.move_key, m.move_id, m.source, m.amount_paise, m.created_at, m.to_txn_id, t.occurred_on, t.occurred_time, t.created_at
+           FROM moves m LEFT JOIN transactions t ON t.txn_id = m.to_txn_id
+          WHERE m.user_id = ?1 AND m.kind = 'allocation' AND (?2 IS NULL OR m.move_key = ?2) AND m.mode <> 'skipped' AND m.amount_paise > 0 AND {COUNTED_MOVE}"
     )))
     .bind(user_id)
     .bind(period_key)
-    .fetch_one(conn)
-    .await
+    .fetch_all(conn)
+    .await?;
+    let mut out: Vec<(String, i64, String, MoveIn)> = Vec::new();
+    for (rowid, key, move_id, source, amount, created_at, to_txn, on, time, txn_created) in rows {
+        let (move_ref, at) = match (source.as_str(), to_txn) {
+            ("bank", Some(txn)) => {
+                let at = on
+                    .as_deref()
+                    .and_then(parse_ymd_prefix)
+                    .map_or_else(|| created_at.clone(), |d| instant_of(d, time.as_deref(), txn_created.as_deref().unwrap_or(&created_at), offset_minutes));
+                (format!("txn:{txn}"), at)
+            }
+            _ => (format!("tap:{move_id}"), created_at),
+        };
+        match out.iter_mut().find(|o| o.2 == key && o.3.move_ref == move_ref) {
+            Some(o) => o.3.amount = o.3.amount.saturating_add(amount),
+            None => out.push((at.clone(), rowid, key, MoveIn { move_ref, at, amount })),
+        }
+    }
+    out.sort_by(|a, b| (&a.0, a.1).cmp(&(&b.0, b.1)));
+    Ok(out.into_iter().map(|o| (o.2, o.3)).collect())
 }
 
 /// Every bill set-aside with the day it was made.

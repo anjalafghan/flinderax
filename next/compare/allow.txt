@@ -8,6 +8,9 @@
 #                       the reserve (`keep` / an account on a want goal is ignored); E2 pausing an
 #                       envelope after the monthly move is allowed and becomes a take back (the old
 #                       app refused it);
+#   G1, G2              an intended deviation of the Stage 4 plan: G1 the plan budgets by money month
+#                       (the days from a payday to the 1st are the month that pay is for, F-I5); G2
+#                       the treat line in the savings split (Task 4);
 #   removed:<feature>   a feature the spec removes (forecast, tax, reward-fund, ...);
 #   R:S2-R<n>           a ruling made since the plan that changes a figure on purpose
 #                       (S2-R28 Bought after the move, S2-R29 skipped share, S2-R5/R6 goals never
@@ -20,6 +23,7 @@
 # new loader's Dates month for the day compared (metrics::old_dates), on days before the month the
 # checker runs in (metrics::corrects_dates); in that month the two Dates loaders are compared as they
 # are. No rule is needed for it, and every figure built on Dates is compared on every day.
+goal.UOSuTTXvdPsmEwDOnM3Qp.this_month	2026-11-30..2026-11-30	G1	Pay on 30 Nov is December money, so the new engine budgets 30 Nov as December (the SIP and needs that start then); this goal's share differs only by that. A line for this one goal, before the S2-R29 lines, so it takes none of their differences.
 budget.allocation	2026-11-30..2026-11-30	R:S2-R29	A need goal skipped for the period from 30 Nov: its share is worked out at its date before the skip (not at its moved date, as the old app did), so the next goal no longer gets the difference.
 budget.needs_goals	2026-11-30..2026-11-30	R:S2-R29	The same skip: the need goals' total is lower by that difference because the skipped goal's share no longer flows to the next goal.
 goal.*.this_month	2026-11-30..2026-11-30	R:S2-R29	The same skip: the goal after the skipped one takes that difference less (old app handed it the skipped goal's re-dated share).
@@ -27,3 +31,8 @@ budget.personal	2026-11-30..2026-11-30	R:S2-R29	The same skip: the skipped need 
 spending.left	2026-11-30..2026-11-30	R:S2-R29	The same skip: personal left is part of what is left.
 spending.personal_left	2026-11-30..2026-11-30	R:S2-R29	The same skip: the skipped share joins personal left.
 spread.0eLdCqcJkoDsosI30lrRt.paid	2026-08-18..2026-08-29	R:S2-R40	The import drops the phantom credit that mirrored a Kotak debit of this spread payment's category; the new engine counts reserve debits toward a spread payment (D3), which the phantom used to cancel as a refund. The old engine counts the spending account only. One pay period.
+budget.needs	2026-11-30..2026-11-30	G1	Pay on 30 Nov is December money: 30 Nov is budgeted as December, whose needs include a bill that starts in December (the old app used the calendar month).
+budget.savings	2026-11-30..2026-11-30	G1	The same money month: savings are income less December's needs and allowance.
+budget.sip	2026-11-30..2026-11-30	G1	The same money month: the SIP that starts in December is in December's budget.
+safe_to_spend	2026-11-30..2026-11-30	G1	The same money month: December's budget moves what the spending account holds back.
+per_week	2026-11-30..2026-11-30	G1	The same money month: Safe to Spend per week follows it.

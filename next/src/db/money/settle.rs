@@ -1,6 +1,6 @@
 //! Settling before a plan is read: salary and fixed payments due since each balance was last known
 //! are posted (`rules::money::autopost`), this pay period's goal money is brought in step with the
-//! savings move (the old `goals::sync_moves`), and what the reserve's before-answers saw of money
+//! savings moves, one row per move (the old `goals::sync_moves`, S3-R37), and what the reserve's before-answers saw of money
 //! gone with no withdrawal is lowered to what is short now (S2-R22). All are idempotent: run twice, or by two
 //! requests at once inside their write transactions, they write once.
 //!
@@ -22,7 +22,7 @@ use crate::{
         money::{
             autopost::{due_postings, Posting, Seen, INCOME_WINDOW_DAYS, MATCH_WINDOW_DAYS, MAX_LOOKBACK_DAYS},
             input::PlanInput,
-            plan, Plan,
+            move_share, plan, Plan,
         },
     },
 };
@@ -60,7 +60,7 @@ pub async fn settled(conn: &mut SqliteConnection, user_id: &str, today: Date, no
         let Some(posted) = auto_post(conn, user_id, today, now, offset_minutes, mode).await? else { return Ok(None) };
         let input = load_input(conn, user_id, today, offset_minutes).await?;
         let p = plan(&input);
-        let Some(synced) = sync_goals(conn, user_id, &input, &p, now, mode).await? else { return Ok(None) };
+        let Some(synced) = sync_goals(conn, user_id, &input, &p, now, offset_minutes, mode).await? else { return Ok(None) };
         let Some(lowered) = lower_undated(conn, user_id, &input, mode).await? else { return Ok(None) };
         #[cfg(test)]
         let lowered = lowered | never_settles::pass(conn, user_id, now).await?;
@@ -218,58 +218,58 @@ async fn auto_post(conn: &mut SqliteConnection, user_id: &str, today: Date, now:
     Ok(Some(wrote))
 }
 
-/// Keeps this pay period's goal money in step with the money moved to the reserve so far. The move
-/// fills the bills' shares first, then the goals in plan order, each up to this month's share;
-/// savings get the rest. A goal kept in the spending account is set aside there on payday, so it
-/// takes its share without a move. Earlier periods are never touched.
-/// The shares are those of the plan as the period's money first moved ([`PlanInput::as_moved`],
-/// S3-R37): a withdrawal answered after that never re-shares it, or its draws, worked out from that
-/// money, would change from one request to the next (S2-R45). A second move re-shares once (the
-/// row is split over the moves by amount); Stage 4 records one row per move.
+/// Keeps this pay period's goal money in step with the money moved to the reserve so far, one row
+/// per goal and move (S3-R37, `rules::money::move_share`). Each move fills the bills' shares first,
+/// then the goals in plan order, each up to this month's share, on top of the moves before it, under
+/// the plan as it stood when it landed (an answer dated after it is left out); savings get the rest.
+/// A goal kept in the spending account is set aside there on payday (`keep`), so it takes its share
+/// without a move. Earlier periods are never touched.
+/// - S2-R28 / F-I3: a goal bought this period keeps its rows as they are, and the moves share only
+///   what is left after them.
+/// - F-C2(b): once an answered withdrawal is dated at or after a move, that move's rows are the
+///   record and are never rewritten (its draws were worked out from them, S2-R45).
+///
 /// `None` in [`Mode::Look`] when it would change anything.
-async fn sync_goals(conn: &mut SqliteConnection, user_id: &str, input: &PlanInput, p: &Plan, now: OffsetDateTime, mode: Mode) -> Result<Option<bool>, AppError> {
+async fn sync_goals(conn: &mut SqliteConnection, user_id: &str, input: &PlanInput, p: &Plan, now: OffsetDateTime, offset_minutes: i64, mode: Mode) -> Result<Option<bool>, AppError> {
     let key = p.period.start.to_string();
-    let as_moved = match super::dated::first_allocation_at(conn, user_id, &key).await? {
-        Some(at) if input.answers.iter().any(|a| input.dated.instants.iter().any(|w| w.txn_id == a.txn_id && w.at > at)) => Some(plan(&input.as_moved(&at))),
-        _ => None,
-    };
-    let b = &as_moved.as_ref().unwrap_or(p).budget;
     let to_archived = goals::moved_to_archived(conn, user_id, &key).await?;
-    let mut left = input
-        .allocation
-        .moved
-        .saturating_sub(b.reserve_needs_paise)
-        .saturating_sub(b.wants_set_aside_paise)
-        .saturating_sub(to_archived)
-        .max(0);
-    let have = goals::period_money(conn, user_id, &key).await?;
+    let have = goals::period_rows(conn, user_id, &key).await?;
     let bought = |id: &str| input.goals.iter().any(|g| g.id == id && g.bought);
-    let mut want: Vec<(String, i64, bool)> = Vec::new();
-    for g in &b.goals {
-        let give = if bought(&g.id) {
-            // S2-R28: in the period of a Bought its row stays what was already moved.
-            have.iter().find(|(id, _)| *id == g.id).map_or(0, |h| h.1)
-        } else if g.keep {
-            g.this_month_paise
-        } else {
-            g.this_month_paise.min(left)
-        };
-        if !g.keep {
-            left = left.saturating_sub(give);
+    let day = |s: &str| parse_ymd_prefix(s).unwrap_or(input.today);
+    let mut frozen: Vec<(String, i64)> = Vec::new();
+    let mut want: Vec<(String, String, i64, Date)> = Vec::new();
+    for (goal, move_ref, amount, on) in have.iter().filter(|r| bought(&r.0)) {
+        match frozen.iter_mut().find(|f| f.0 == *goal) {
+            Some(f) => f.1 = f.1.saturating_add(*amount),
+            None => frozen.push((goal.clone(), *amount)),
         }
-        if give > 0 {
-            want.push((g.id.clone(), give, g.keep));
+        want.push((goal.clone(), move_ref.clone(), *amount, day(on)));
+    }
+    let recorded: Vec<&str> = move_share::frozen_moves(input).into_iter().filter(|m| have.iter().any(|r| !bought(&r.0) && r.1 == *m)).collect();
+    for (goal, move_ref, amount, on) in have.iter().filter(|r| !bought(&r.0) && recorded.contains(&r.1.as_str())) {
+        want.push((goal.clone(), move_ref.clone(), *amount, day(on)));
+    }
+    for s in move_share::shares_with(input, &p.budget, to_archived, &frozen) {
+        if recorded.contains(&s.move_ref.as_str()) {
+            continue;
         }
+        let at = input.allocation.moves.iter().find(|m| m.move_ref == s.move_ref).map(|m| m.at.as_str());
+        let on = at.and_then(|a| local_day_of(a, offset_minutes)).unwrap_or(input.today);
+        let move_share::FillTarget::Goal(goal) = s.target;
+        want.push((goal, s.move_ref, s.paise, on));
+    }
+    for (goal, amount) in move_share::keep_shares(&p.budget).into_iter().filter(|(g, _)| !bought(g)) {
+        want.push((goal, "keep".into(), amount, input.today));
     }
     want.sort();
-    let wanted: Vec<(String, i64)> = want.iter().map(|(id, a, _)| (id.clone(), *a)).collect();
-    if have == wanted {
+    let same = want.len() == have.len() && want.iter().zip(&have).all(|(w, h)| w.0 == h.0 && w.1 == h.1 && w.2 == h.2);
+    if same {
         return Ok(Some(false));
     }
     if mode == Mode::Look {
         return Ok(None);
     }
-    goals::write_period_money(conn, user_id, &key, input.today, &want, now).await?;
+    goals::write_move_rows(conn, user_id, &key, &want, now).await?;
     Ok(Some(true))
 }
 

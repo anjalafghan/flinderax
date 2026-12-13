@@ -129,7 +129,7 @@ fn busy(today: Date) -> PlanInput {
             card("upi", 0, None, 4_975, Some(date!(2026 - 10 - 28)), (0, 4_975), Some(2_500), Some(today)),
         ],
         settings: SettingsIn { savings_floor: Some(8_000_000), ..settings() },
-        allocation: AllocationState { moved: 3_000_000, skipped: 0 },
+        allocation: AllocationState { moved: 3_000_000, skipped: 0, moves: Vec::new() },
         goals: vec![],
         planned_dates: vec![
             PlannedDateIn { date: date!(2026 - 10 - 18), label: "Dinner".into(), amount: 450_000 },
@@ -160,7 +160,7 @@ fn old_scenarios() -> Vec<(&'static str, PlanInput)> {
     let mut overspend = busy(oct5);
     overspend.cards[0].spent_this_period = Some(95_000 * 100);
     overspend.accounts[0].balance = 150_000;
-    overspend.allocation = AllocationState { moved: 0, skipped: 500_000 };
+    overspend.allocation = AllocationState { moved: 0, skipped: 500_000, moves: Vec::new() };
     overspend.settings.savings_floor = Some(50_000_000);
     let mut untracked = busy(oct5);
     untracked.cards[1].spent_this_period = None;
@@ -172,13 +172,13 @@ fn old_scenarios() -> Vec<(&'static str, PlanInput)> {
     (empty.accounts, empty.incomes, empty.commitments, empty.cards, empty.planned_dates) = Default::default();
     let mut rich = busy(oct5);
     rich.accounts[0].balance = 90_000_000;
-    rich.allocation = AllocationState { moved: 99_000_000, skipped: 0 };
+    rich.allocation = AllocationState { moved: 99_000_000, skipped: 0, moves: Vec::new() };
     let mut funded = busy(oct5);
     funded.accounts[0].balance = 90_000_000;
-    funded.allocation = AllocationState { moved: 0, skipped: 0 };
+    funded.allocation = AllocationState { moved: 0, skipped: 0, moves: Vec::new() };
     let mut nothing_free = busy(oct5);
     nothing_free.accounts[0].balance = 10_000;
-    nothing_free.allocation = AllocationState { moved: 0, skipped: 0 };
+    nothing_free.allocation = AllocationState { moved: 0, skipped: 0, moves: Vec::new() };
     vec![
         ("busy_mid_period", busy(oct5)),
         ("busy_on_a_payday", busy(date!(2026 - 10 - 30))),

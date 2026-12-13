@@ -96,6 +96,20 @@ pub(crate) const USER_TABLES: &[(&str, &str)] = &[
     // went before the questions' window was.
     ("reserve_answers", "SELECT * FROM reserve_answers WHERE user_id = ?"),
     ("reserve_before_answers", "SELECT * FROM reserve_before_answers WHERE user_id = ?"),
+    // Stage 4: the weekly check, the treat jar (its claims point at take backs, its ledger at goal
+    // money, so both come after those), people and health. Each is a person's own.
+    ("week_ticks", "SELECT * FROM week_ticks WHERE user_id = ?"),
+    ("week_results", "SELECT * FROM week_results WHERE user_id = ?"),
+    ("treats", "SELECT * FROM treats WHERE user_id = ?"),
+    ("treat_claims", "SELECT * FROM treat_claims WHERE user_id = ?"),
+    ("treat_months", "SELECT * FROM treat_months WHERE user_id = ?"),
+    ("treat_jar", "SELECT * FROM treat_jar WHERE user_id = ?"),
+    ("people", "SELECT * FROM people WHERE user_id = ?"),
+    ("person_dates", "SELECT * FROM person_dates WHERE user_id = ?"),
+    ("person_facts", "SELECT * FROM person_facts WHERE user_id = ?"),
+    ("followups", "SELECT * FROM followups WHERE user_id = ?"),
+    ("catch_ups", "SELECT * FROM catch_ups WHERE user_id = ?"),
+    ("health_marks", "SELECT * FROM health_marks WHERE user_id = ?"),
 ];
 
 /// The couple's Jar tables, as seen by the partner in slot `who`: what is sealed for them is left

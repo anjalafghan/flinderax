@@ -227,9 +227,26 @@ pub const KEPT: &[TableMap] = &[
             // S3-R34: the old app kept no time a goal was put away: NULL, so a goal put away there
             // stays put away in every replay, as it always was.
             col("NULL", "archived_at", Conv::Copy, true, false),
+            // Stage 4: no goal is part of the safety net until the conversion (Task 1) says so.
+            col("0", "safety_net", Conv::Copy, true, false),
         ],
     ),
-    copy_all("goal_contributions", &[c("id"), c("goal_id"), c("amount_paise"), c("on_day"), c("note"), ts("created_at"), c("period_key")]),
+    copy_all(
+        "goal_contributions",
+        &[
+            c("id"),
+            c("goal_id"),
+            c("amount_paise"),
+            c("on_day"),
+            c("note"),
+            ts("created_at"),
+            c("period_key"),
+            // Stage 4 (S3-R37): the old app kept one row per goal and period; it arrives as a
+            // whole-period row (''), split over its moves as before until the next settle in its
+            // period writes one row per move.
+            col("''", "move_ref", Conv::Copy, true, false),
+        ],
+    ),
     copy_all("goal_skips", &[c("goal_id"), c("period_key"), ts("created_at")]),
     copy_all(
         "moves",
@@ -285,6 +302,13 @@ pub const KEPT: &[TableMap] = &[
             c("feed_names"),
             c("green_per_week_paise"),
             c("pays_next_month_from_day"),
+            // Stage 4: the weekly check's and the treat jar's defaults until the conversion (Task 1)
+            // fills them; no jar yet.
+            col("3", "gym_days", Conv::Copy, true, false),
+            col("5", "healthy_days", Conv::Copy, true, false),
+            col("100000", "treat_budget_paise", Conv::Copy, true, false),
+            col("NULL", "treat_since", Conv::Copy, true, false),
+            col("NULL", "treat_answered_period", Conv::Copy, true, false),
         ],
     ),
     copy_all("reminder_feeds", &[c("user_id"), c("token"), ts("created_at")]),
@@ -428,6 +452,19 @@ pub const NEW_EMPTY: &[(&str, &str)] = &[
     ("reserve_before_answers", "the reserve's questions are new: nothing about money from before was ever answered"),
     ("balance_checks", "the bank texts' checks of the engine are new: the old app kept no expected balance to check against"),
     ("take_backs", "taking money back out of an envelope is new: the old app's \"Bought\" stays a goal contribution"),
+    // Stage 4 (F-I7): filled from Stage 4's conversion (Task 1); empty until then.
+    ("week_ticks", "filled from Stage 4's conversion (diet and disciplines)"),
+    ("week_results", "filled from Stage 4's conversion: weeks are decided by the new app"),
+    ("treats", "filled from Stage 4's conversion (rewards)"),
+    ("treat_claims", "filled from Stage 4's conversion (reward claims)"),
+    ("treat_months", "filled from Stage 4's conversion: the treat jar is new"),
+    ("treat_jar", "filled from Stage 4's conversion: the treat jar is new"),
+    ("people", "filled from Stage 4's conversion (people)"),
+    ("person_dates", "filled from Stage 4's conversion (people)"),
+    ("person_facts", "filled from Stage 4's conversion (people)"),
+    ("followups", "filled from Stage 4's conversion (people)"),
+    ("catch_ups", "filled from Stage 4's conversion (people)"),
+    ("health_marks", "filled from Stage 4's conversion (health)"),
 ];
 
 /// Tables new in this app that the import fills from the kept ones once they are copied, each with

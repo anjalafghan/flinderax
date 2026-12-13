@@ -224,7 +224,7 @@ fn a_second_spending_account_shares_the_earmarks() {
     let mut i = fixture();
     i.cards[0].next_covered = 2_306_700;
     i.cards[1].next_covered = 497_500;
-    i.allocation = crate::rules::money::input::AllocationState { moved: 0, skipped: 2_662_400 };
+    i.allocation = crate::rules::money::input::AllocationState { moved: 0, skipped: 2_662_400, moves: Vec::new() };
     i.accounts.push(acct("icici", "ICICI", 5_000_000, false, Role::Spending));
     let p = plan(&i);
     let (hdfc, icici) = (account(&p, HDFC), account(&p, "icici"));

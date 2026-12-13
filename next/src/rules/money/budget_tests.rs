@@ -189,3 +189,29 @@ fn extreme_amounts_saturate_instead_of_wrapping() {
     let got = b(&i);
     assert!(got.savings_paise >= 0 && got.rest_savings_paise >= 0);
 }
+
+/// G1 (S3 carry-over, F-I5): the days from a payday on to the 1st are budgeted as the money month
+/// that pay is for, not the calendar month; a person with no income keeps the calendar month.
+#[test]
+fn days_after_payday_are_the_money_month() {
+    let mut i = fixture();
+    i.settings.household.pays_next_month_from_day = 25;
+    let jan = month_index(date!(2027 - 01 - 01));
+    let mut c = commitment("Water", 3_000, 5, Some(KOTAK), Bucket::Needs);
+    c.freq = Freq::Every { months: 3, first: jan };
+    c.start_month = Some(jan);
+    c.end_month = Some(jan);
+    i.commitments.push(c);
+    i.today = date!(2026 - 12 - 30);
+    let p = crate::rules::money::plan(&i);
+    assert_eq!(p.budget.needs_paise, budget(&i, jan).needs_paise, "paid on the 30th: January money");
+    assert_eq!(p.budget.needs_paise, budget(&i, month_index(i.today)).needs_paise + 100_000);
+    i.today = date!(2026 - 12 - 29);
+    let p = crate::rules::money::plan(&i);
+    assert_eq!(p.budget.needs_paise, budget(&i, month_index(i.today)).needs_paise, "before payday: December");
+    // No income: the period starts today, and the calendar month stands.
+    i.incomes.clear();
+    i.today = date!(2026 - 12 - 30);
+    let p = crate::rules::money::plan(&i);
+    assert_eq!(p.budget.needs_paise, budget(&i, month_index(i.today)).needs_paise, "no income: December");
+}

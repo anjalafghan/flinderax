@@ -103,7 +103,7 @@ prop_compose! {
         }
         i.goals = goals;
         i.cards = cards;
-        i.allocation = AllocationState { moved, skipped: 0 };
+        i.allocation = AllocationState { moved, skipped: 0, moves: Vec::new() };
         i.settings.savings_floor = floor;
         for (n, (paise, day, month, account, ahead)) in bills.into_iter().enumerate() {
             let id = format!("b{n}");

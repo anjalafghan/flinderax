@@ -84,6 +84,8 @@ pub struct DatedContribution {
     pub amount: i64,
     /// A take back's negative contribution (F-C1: this period's are `GoalIn::taken_back`).
     pub taken_back: bool,
+    /// A sweep from the treat jar (F-C2(a): this period's are `GoalIn::swept`).
+    pub swept: bool,
 }
 
 /// Money put toward a bill's due date, with the day it was put there.
@@ -255,6 +257,8 @@ impl PlanInput {
             g.saved_before = g.saved_before.min(then);
             // This period's take backs made by then (F-C1, S3-R14), from the dated rows as `saved` is.
             g.taken_back = sum(&mut self.dated.contributions.iter().filter(|c| c.goal_id == g.id && c.taken_back && c.on >= period_start && cut.has_recorded(on, c.on, c.at.as_deref())).map(|c| c.amount)).saturating_neg().max(0);
+            // And the sweeps from the treat jar made by then (F-C2(a)).
+            g.swept = sum(&mut self.dated.contributions.iter().filter(|c| c.goal_id == g.id && c.swept && c.on >= period_start && cut.has_recorded(on, c.on, c.at.as_deref())).map(|c| c.amount)).max(0);
             // The draws here are those of the answers replayed before this one (S2-R50: earlier
             // days, and earlier instants of its own day); nothing later is in yet.
             g.draws.retain(|d| d.on <= on);

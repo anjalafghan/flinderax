@@ -214,7 +214,7 @@ pub mod new {
                 recovery_months: 3,
                 household: Default::default(),
             },
-            allocation: AllocationState { moved: 3_000_000, skipped: 0 },
+            allocation: AllocationState { moved: 3_000_000, skipped: 0, moves: Vec::new() },
             goals: vec![],
             planned_dates: vec![
                 PlannedDateIn { date: date!(2026 - 10 - 18), label: "Dinner".into(), amount: 450_000 },

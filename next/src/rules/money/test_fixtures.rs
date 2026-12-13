@@ -173,7 +173,7 @@ pub fn gold() -> PlanInput {
             recovery_months: 3,
             household: Household::default(),
         },
-        allocation: AllocationState { moved: 0, skipped: 0 },
+        allocation: AllocationState { moved: 0, skipped: 0, moves: Vec::new() },
         planned_dates: vec![],
         goals: vec![
             GoalIn { id: "emergency".into(), name: "Emergency".into(), ..need("emergency", 100_000, 20_000, None, 1) },

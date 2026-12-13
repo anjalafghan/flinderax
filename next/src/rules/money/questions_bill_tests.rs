@@ -35,7 +35,7 @@ fn a_bill_paid_early_is_not_saved_for_again() {
     let emergency = |p: &Plan| outcome(p).1[0].1;
     assert_eq!(emergency(&p), 1_846_400);
     for (today, moved) in [(date!(2027 - 01 - 15), 0), (date!(2027 - 01 - 15), 100_000_000), (date!(2027 - 02 - 15), 100_000_000), (date!(2027 - 03 - 05), 100_000_000)] {
-        let p = plan(&PlanInput { today, allocation: AllocationState { moved, ..i.allocation }, ..i.clone() });
+        let p = plan(&PlanInput { today, allocation: AllocationState { moved, ..i.allocation.clone() }, ..i.clone() });
         let fund = crate::rules::money::bills::sinking_funds(&replay_input(&PlanInput { today, ..i.clone() }), &p.budget).into_iter().find(|f| f.commitment_id == "insurance").unwrap();
         assert_eq!(fund.due, date!(2028 - 03 - 12), "{today}: the 12 Mar 2027 bill is paid");
         // Only next year's bill is saved for, from March (the move carried March's share).

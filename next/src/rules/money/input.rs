@@ -207,10 +207,14 @@ pub struct SettingsIn {
 }
 
 /// What the ledger says about this period's savings top-up (needs + rest of savings -> reserve).
-#[derive(Debug, Clone, Copy, Default)]
+/// Not `Copy` since Stage 4 (F-I8): it carries the period's moves.
+#[derive(Debug, Clone, Default)]
 pub struct AllocationState {
     pub moved: i64,
     pub skipped: i64,
+    /// Every counted allocation move of the current period, ordered by `(at, rowid)` (S3-R37): each
+    /// is shared among the goals on its own (`move_share`).
+    pub moves: Vec<super::move_share::MoveIn>,
 }
 
 /// A date from Dates that is planned for later and still unpaid.
@@ -240,6 +244,9 @@ pub struct GoalIn {
     /// amount): in `saved`, not in `saved_before` (F-C1). The period's move is then
     /// [`GoalIn::moved_this_period`].
     pub taken_back: i64,
+    /// Swept into it from the treat jar this pay period (F-C2(a)): in `saved`, not in
+    /// `saved_before` (a sweep never re-paces the month), and no part of this period's move.
+    pub swept: i64,
     /// `None` = no deadline. A need without one fills as savings allow; a want without one asks
     /// nothing and waits for a date.
     pub by: Option<Date>,
@@ -277,6 +284,7 @@ impl GoalIn {
             saved: 0,
             saved_before: 0,
             taken_back: 0,
+            swept: 0,
             by: None,
             priority,
             bucket,
@@ -294,9 +302,10 @@ impl GoalIn {
 
 impl GoalIn {
     /// What this pay period's move put in: `saved − saved_before`, less nothing for what was taken
-    /// back this period (F-C1 keeps that out of `saved_before`).
+    /// back this period (F-C1 keeps that out of `saved_before`), and less what was swept in from the
+    /// treat jar (F-C2(a)).
     pub fn moved_this_period(&self) -> i64 {
-        self.saved.saturating_sub(self.saved_before).saturating_add(self.taken_back)
+        self.saved.saturating_sub(self.saved_before).saturating_add(self.taken_back).saturating_sub(self.swept)
     }
 }
 

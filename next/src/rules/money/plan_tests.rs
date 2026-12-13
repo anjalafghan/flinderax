@@ -17,7 +17,7 @@ fn settled() -> PlanInput {
     let mut i = fixture();
     i.cards[0].next_covered = 2_306_700;
     i.cards[1].next_covered = 497_500;
-    i.allocation = AllocationState { moved: 0, skipped: 2_662_400 };
+    i.allocation = AllocationState { moved: 0, skipped: 2_662_400, moves: Vec::new() };
     i
 }
 

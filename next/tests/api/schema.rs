@@ -478,3 +478,79 @@ async fn moves_rebuild_keeps_everything_but_the_kind_check() {
     let covers: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM moves WHERE tap_id IS NOT NULL").fetch_one(&pool).await.unwrap();
     assert_eq!(covers, 0);
 }
+
+/// Stage 4's tables (migration 20270101000014): each binds `created_at` from the app clock (no
+/// default, `…Z`) and belongs to one person.
+const STAGE4_TABLES: &[&str] = &[
+    "week_ticks", "week_results", "treats", "treat_claims", "treat_months", "treat_jar", "people", "person_dates", "person_facts", "followups", "catch_ups", "health_marks",
+];
+
+#[tokio::test]
+async fn stage4_tables_bind_created_at() {
+    let db = db().await;
+    for t in STAGE4_TABLES {
+        assert!(has_table(&db, t).await, "{t} exists");
+        let (ty, not_null, default): (String, i64, Option<String>) = sqlx::query_as("SELECT type, \"notnull\", dflt_value FROM pragma_table_info(?) WHERE name = 'created_at'")
+            .bind(*t)
+            .fetch_one(&db)
+            .await
+            .unwrap_or_else(|_| panic!("{t}.created_at"));
+        assert_eq!((ty.as_str(), not_null, default), ("TEXT", 1, None), "{t}.created_at is TEXT NOT NULL with no default");
+        let sql: String = sqlx::query_scalar("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?").bind(*t).fetch_one(&db).await.unwrap();
+        assert!(sql.contains("created_at GLOB"), "{t}.created_at is checked");
+        let user: i64 = sqlx::query_scalar("SELECT \"notnull\" FROM pragma_table_info(?) WHERE name = 'user_id'").bind(*t).fetch_one(&db).await.unwrap();
+        assert_eq!(user, 1, "{t} is a person's own");
+    }
+    sqlx::query("INSERT INTO users (user_id, user_name, user_password, user_role) VALUES ('u', 'u', 'x', 'user')").execute(&db).await.unwrap();
+    let tick = |at: Option<&'static str>| {
+        let db = db.clone();
+        async move {
+            sqlx::query("INSERT INTO week_ticks (user_id, day, habit, done, source, created_at) VALUES ('u', ?, 'gym', 1, 'tap', ?)")
+                .bind("2026-12-09")
+                .bind(at)
+                .execute(&db)
+                .await
+        }
+    };
+    assert!(tick(None).await.is_err(), "created_at must be bound");
+    assert!(tick(Some("2026-12-09 10:00:00")).await.is_err(), "not UTC `Z`");
+    assert!(tick(Some("2026-12-09T10:00:00Z")).await.is_ok());
+    let person = |id: &'static str, at: Option<&'static str>| {
+        let db = db.clone();
+        async move { sqlx::query("INSERT INTO people (person_id, user_id, name, created_at) VALUES (?, 'u', 'Friend A', ?)").bind(id).bind(at).execute(&db).await }
+    };
+    assert!(person("p1", None).await.is_err(), "created_at must be bound");
+    assert!(person("p2", Some("2026-12-09T10:00:00Z")).await.is_ok());
+    // M10: a day column, nullable or not, is a plain `YYYY-MM-DD`.
+    let bad_day = sqlx::query("INSERT INTO followups (followup_id, user_id, person_id, text, due_on, created_at) VALUES ('f', 'u', 'p2', 'Call', '10 Dec', '2026-12-09T10:00:00Z')").execute(&db).await;
+    assert!(bad_day.is_err(), "due_on is checked");
+    let bad_since = sqlx::query("INSERT INTO user_settings (user_id, treat_since) VALUES ('u', '2026-12-1')").execute(&db).await;
+    assert!(bad_since.is_err(), "treat_since is checked");
+}
+
+async fn insert_treat(db: &SqlitePool, kind: &str, cost: Option<i64>, weeks: Option<i64>, jar: Option<i64>) -> Result<sqlx::sqlite::SqliteQueryResult, sqlx::Error> {
+    sqlx::query("INSERT INTO treats (treat_id, user_id, name, kind, cost_paise, unlock_weeks, unlock_jar_paise, created_at) VALUES (?, 'u', 'A treat', ?, ?, ?, ?, '2026-12-09T10:00:00Z')")
+        .bind(nanoid::nanoid!(8))
+        .bind(kind)
+        .bind(cost)
+        .bind(weeks)
+        .bind(jar)
+        .execute(db)
+        .await
+}
+
+/// A money treat has a cost; a free one has none and unlocks by weeks or by the jar; only a free
+/// one unlocks by the jar.
+#[tokio::test]
+async fn treat_kind_checks() {
+    let db = db().await;
+    sqlx::query("INSERT INTO users (user_id, user_name, user_password, user_role) VALUES ('u', 'u', 'x', 'user')").execute(&db).await.unwrap();
+    assert!(insert_treat(&db, "money", None, None, None).await.is_err(), "money without a cost");
+    assert!(insert_treat(&db, "free", None, None, None).await.is_err(), "free with neither unlock");
+    assert!(insert_treat(&db, "free", None, None, Some(50_000)).await.is_ok(), "free unlocked by the jar");
+    assert!(insert_treat(&db, "free", None, Some(4), None).await.is_ok(), "free unlocked by weeks");
+    assert!(insert_treat(&db, "free", Some(100), Some(4), None).await.is_err(), "free with a cost");
+    assert!(insert_treat(&db, "money", Some(50_000), None, Some(1)).await.is_err(), "money unlocked by the jar");
+    assert!(insert_treat(&db, "money", Some(50_000), Some(2), None).await.is_ok());
+    assert!(insert_treat(&db, "money", Some(50_000), Some(53), None).await.is_err(), "at most 52 weeks");
+}

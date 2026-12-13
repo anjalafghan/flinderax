@@ -166,7 +166,7 @@ fn dates_going_over_never_eats_personal() {
 fn a_skipped_move_is_not_called_moved() {
     let mut i = input();
     let planned = plan(&i).budget.allocation_paise;
-    i.allocation = AllocationState { moved: 0, skipped: planned };
+    i.allocation = AllocationState { moved: 0, skipped: planned, moves: Vec::new() };
     let p = plan(&i);
     let save = step(&p.order, "save");
     assert_eq!(save.status, "late");

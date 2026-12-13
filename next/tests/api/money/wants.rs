@@ -22,19 +22,19 @@ use time::{macros::datetime, OffsetDateTime};
 use crate::common::{app_with, Res, Session, TestApp, COUNTER};
 
 /// 10 Dec 2026, 10:00 in India.
-const NOW: OffsetDateTime = datetime!(2026-12-10 04:30:00 UTC);
-const LATER: OffsetDateTime = datetime!(2026-12-10 06:30:00 UTC);
+pub(super) const NOW: OffsetDateTime = datetime!(2026-12-10 04:30:00 UTC);
+pub(super) const LATER: OffsetDateTime = datetime!(2026-12-10 06:30:00 UTC);
 const KOTAK: i64 = 5_233_400;
 const HDFC: i64 = 3_500_000;
 
-async fn app_at(db: Option<sqlx::SqlitePool>, at: OffsetDateTime) -> TestApp {
+pub(super) async fn app_at(db: Option<sqlx::SqlitePool>, at: OffsetDateTime) -> TestApp {
     match db {
         None => app_with(|s| s.at(at), |_| axum::Router::new()).await,
         Some(db) => TestApp { app: build_router_with(AppState::for_tests(db.clone()).at(at), axum::Router::new()), db },
     }
 }
 
-async fn person(t: &TestApp) -> Session {
+pub(super) async fn person(t: &TestApp) -> Session {
     let real = TestApp { app: build_router_with(AppState::for_tests(t.db.clone()), axum::Router::new()), db: t.db.clone() };
     real.sign_up(&format!("wants{}", COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed))).await
 }
@@ -43,24 +43,24 @@ async fn get_as(t: &TestApp, s: &Session, path: &str) -> Res {
     t.call(Method::GET, path, &[("authorization", &s.bearer())], None).await
 }
 
-async fn post_as(t: &TestApp, s: &Session, path: &str, body: Value) -> Res {
+pub(super) async fn post_as(t: &TestApp, s: &Session, path: &str, body: Value) -> Res {
     t.call(Method::POST, path, &[("authorization", &s.bearer())], Some(body)).await
 }
 
-async fn ok(t: &TestApp, s: &Session, path: &str, body: Value) -> Value {
+pub(super) async fn ok(t: &TestApp, s: &Session, path: &str, body: Value) -> Value {
     let r = post_as(t, s, path, body.clone()).await;
     assert_eq!(r.status, StatusCode::OK, "{path} {body}: {}", r.text);
     r.json
 }
 
-async fn exec(t: &TestApp, s: &Session, p: &str, sql: &str) {
+pub(super) async fn exec(t: &TestApp, s: &Session, p: &str, sql: &str) {
     t.exec(&sql.replace("{u}", &s.user_id).replace("{p}", p)).await;
 }
 
 /// HDFC spending ₹35,000, Kotak reserve ₹52,334, pay on the 30th, the need Emergency (₹20,000 of
 /// ₹30,000) and two envelopes: Want A (₹1,000 of ₹6,000 by June) and Want B (₹3,000 of ₹4,000 by
 /// February). Returns the id prefix.
-async fn seed(t: &TestApp, s: &Session) -> String {
+pub(super) async fn seed(t: &TestApp, s: &Session) -> String {
     let p = format!("w{}", COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
     exec(t, s, &p, &format!("INSERT INTO accounts (account_id, user_id, name, kind, balance_paise, base_paise, role, locked, balance_as_of, balance_source, last_4_digits) VALUES
         ('{{p}}hdfc', '{{u}}', 'HDFC', 'bank', {HDFC}, {HDFC}, 'spending', 0, '2026-12-10T00:00:00Z', 'typed', '1111'),
@@ -77,7 +77,7 @@ async fn seed(t: &TestApp, s: &Session) -> String {
     p
 }
 
-async fn summary(t: &TestApp, s: &Session) -> Value {
+pub(super) async fn summary(t: &TestApp, s: &Session) -> Value {
     let r = get_as(t, s, "/api/dashboard/summary").await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.text);
     r.json
@@ -87,7 +87,7 @@ async fn balance(t: &TestApp, p: &str, id: &str) -> i64 {
     t.scalar(&format!("SELECT balance_paise FROM accounts WHERE account_id = '{p}{id}'")).await
 }
 
-fn goal<'a>(plan: &'a Value, id: &str) -> &'a Value {
+pub(super) fn goal<'a>(plan: &'a Value, id: &str) -> &'a Value {
     plan["budget"]["goals"].as_array().unwrap().iter().find(|g| g["id"] == id).unwrap_or_else(|| panic!("no {id}"))
 }
 
@@ -97,7 +97,7 @@ fn earmark(plan: &Value, account: &str, kind: &str) -> i64 {
 
 /// This period's savings moved to Kotak ("I moved it" on the month's move); the goal sync fills
 /// the envelopes' shares. Returns B's moved share.
-async fn move_month(t: &TestApp, s: &Session, p: &str) -> i64 {
+pub(super) async fn move_month(t: &TestApp, s: &Session, p: &str) -> i64 {
     let plan = summary(t, s).await;
     let key = plan["period"]["start"].as_str().unwrap().to_string();
     let allocation = plan["budget"]["allocation_paise"].as_i64().unwrap();
@@ -580,7 +580,7 @@ async fn a_second_take_back_never_voids_an_answer() {
     }
 }
 
-async fn debit_id(t: &TestApp, s: &Session) -> String {
+pub(super) async fn debit_id(t: &TestApp, s: &Session) -> String {
     sqlx::query_scalar("SELECT txn_id FROM transactions WHERE user_id = ? AND direction = 'debit'").bind(&s.user_id).fetch_one(&t.db).await.unwrap()
 }
 
@@ -775,13 +775,13 @@ async fn each_offered_month_is_answered() {
 }
 
 /// Kotak in the plan.
-fn kotak(plan: &Value) -> &Value {
+pub(super) fn kotak(plan: &Value) -> &Value {
     plan["accounts"].as_array().unwrap().iter().find(|a| a["name"] == "Kotak").unwrap()
 }
 
 /// A ₹30,000 Kotak debit at 10:00 on 10 Dec answered "invested": free money pays what it can and
 /// Emergency the rest. Returns what Emergency was drawn.
-async fn invested_at_ten(t: &TestApp, s: &Session, p: &str) -> i64 {
+pub(super) async fn invested_at_ten(t: &TestApp, s: &Session, p: &str) -> i64 {
     ok(t, s, "/api/ingest/parse", json!({"text": "Rs.30000 debited from A/c X2222 on 10Dec26 trf to ZERODHA Refno 430599991000."})).await;
     let txn = debit_id(t, s).await;
     ok(t, s, "/api/money/questions/answer", json!({"txn_id": txn, "parts": [{"kind": "invested", "amount_paise": 3_000_000}]})).await;
@@ -989,10 +989,10 @@ async fn a_contribution_in_the_withdrawals_own_second_counts_before_it() {
 }
 
 /// N3 / S3-R37: the month's move in two parts. 95% of it at 08:00, a Kotak withdrawal ₹1,666 over the
-/// free money at 10:00 answered "invested", the last 5% (or 10%) at 12:00. The goal sync shares from
-/// the plan as it stood at the period's first move, so after the second move (one change there is
-/// accepted, parked to Stage 4) the draw and Kotak's free money are the same on every read, and each
-/// read settles within the passes (it writes nothing).
+/// free money at 10:00 answered "invested", the last 5% (or 10%) at 12:00. Each move has its own rows
+/// (Stage 4 Task 0), so after the second move the draw and Kotak's free money are the same on every
+/// read, and each read settles within the passes (it writes nothing); `moves_per_move.rs` checks the
+/// draw is the one from before the second move.
 #[tokio::test]
 async fn a_second_move_of_the_month_leaves_the_reads_steady() {
     for last in [20, 10] {

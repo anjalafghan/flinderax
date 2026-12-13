@@ -233,4 +233,15 @@ async fn every_table_is_exported_or_deliberately_left_out() {
     let take_backs = at("FROM take_backs WHERE user_id = ?");
     assert!(take_backs > at("FROM goal_contributions "), "take_backs after goal_contributions");
     assert!(take_backs > at("FROM moves WHERE user_id = ?"), "take_backs after moves");
+    // Stage 4: every new table is a person's own, by `user_id`, parents before children.
+    for t in ["week_ticks", "week_results", "treats", "treat_claims", "treat_months", "treat_jar", "people", "person_dates", "person_facts", "followups", "catch_ups", "health_marks"] {
+        at(&format!("FROM {t} WHERE user_id = ?"));
+    }
+    let people = at("FROM people WHERE user_id = ?");
+    for child in ["person_dates", "person_facts", "followups", "catch_ups"] {
+        assert!(at(&format!("FROM {child} WHERE user_id = ?")) > people, "{child} after people");
+    }
+    let claims = at("FROM treat_claims WHERE user_id = ?");
+    assert!(claims > take_backs && claims > at("FROM treats WHERE user_id = ?"), "treat_claims after take_backs and treats");
+    assert!(at("FROM treat_jar WHERE user_id = ?") > at("FROM goal_contributions "), "treat_jar after goal_contributions");
 }
