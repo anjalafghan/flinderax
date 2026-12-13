@@ -17,15 +17,16 @@ use crate::{
     db::{
         ingest as store,
         ledger::{self, BalanceSource},
-        money::{checks, transfers},
+        money::{checks, commitments::load_commitments, transfers},
     },
     http::error::{AppError, bad_request, not_found},
     rules::{
-        alerts::{Direction, categorize},
+        alerts::Direction,
         dates::parse_ymd_prefix,
-        money::income::is_card_payment_credit,
-        ingest::{balance_chain, holder_suggestion, statement_key, statement_structure},
+        ingest::{balance_chain, holder_suggestion, statement_key},
+        money::{income::is_card_payment_credit, input::CommitmentIn},
         narration::{self, Owner},
+        notes::clean_note,
         statement::{self as parser, Mapping, StatementRow},
     },
     time::{end_of_local_day, to_rfc3339},
@@ -34,7 +35,7 @@ use crate::{
 pub const MAX_STATEMENT_ROWS: usize = 5_000;
 
 /// A newer balance the account already had, kept over the statement's closing balance.
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
 pub struct BalanceKept {
     pub account_name: String,
     pub balance_paise: i64,
@@ -44,7 +45,7 @@ pub struct BalanceKept {
     pub statement_on: String,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
 pub struct StatementResult {
     pub total: usize,
     pub added: usize,
@@ -79,7 +80,12 @@ pub struct StatementResult {
     pub holder_name_suggestion: Option<String>,
     /// What a card statement's summary box did to the card's bill: always empty until card bills
     /// come back in Stage 2.
+    #[ts(type = "unknown")]
     pub card_bill: Option<serde_json::Value>,
+    /// Notes this import put on rows that had none (added, confirmed or already there).
+    pub notes_added: usize,
+    /// Rows this import filed by their note ("DATE FOOD" is Dates), added or already there.
+    pub filed_by_note: usize,
 }
 
 /// What one statement import asks for. The bytes of an uploaded file are read into `csv` and dropped.
@@ -140,25 +146,16 @@ fn parse_statement(input: &StatementInput, card: bool) -> Result<parser::Parsed,
     Ok(parsed)
 }
 
-/// The category a statement row gets: its structure (own accounts, SIPs, salary, fees...), then the
-/// person's own UPI note on a payment ("CAB RIDE TO METRO"), then the user's rules and the keywords,
-/// both read from the payee alone. The raw narration is never matched, so app tags such as "PAID VIA
-/// CRED" cannot pick a category. Shared by the import and by re-checking, so both agree.
-fn row_category(narration_text: &str, direction: Direction, on_card: bool, parts: &narration::Narration, owner: &Owner, rules: &[(String, String)]) -> String {
-    let credit = direction == Direction::Credit;
-    match statement_structure(narration_text, credit, on_card, parts, owner)
-        .or_else(|| parts.remark.as_deref().and_then(narration::remark_category).filter(|_| !credit))
-    {
-        Some(c) => c.to_string(),
-        None => categorize(parts.payee.as_deref(), direction, false, rules),
-    }
-}
-
 /// What is worked out about a statement row before it is matched or stored.
 struct Prepared {
     on: String,
     credit: bool,
+    /// The row's category, a Dates filing by its note aside.
     category: String,
+    structural: bool,
+    by_note: Option<(&'static str, notes::NoteBy)>,
+    /// The person's UPI note, cleaned.
+    note: Option<String>,
     merchant: Option<String>,
     raw: String,
     rrn: Option<String>,
@@ -171,6 +168,8 @@ struct Importer<'a> {
     card: bool,
     rules: &'a [(String, String)],
     owner: &'a Owner<'a>,
+    /// The person's fixed payments: a row that may pay one is never filed by its note (F-C3).
+    commitments: &'a [CommitmentIn],
     /// How many times each statement key has appeared in this file.
     seen: BTreeMap<String, u32>,
     /// Rows this import has already confirmed or added: a second identical row must not claim them.
@@ -202,10 +201,15 @@ impl Importer<'_> {
 
     fn prepare(&self, row: &StatementRow) -> Prepared {
         let parts = narration::parse(&row.narration);
+        let note = parts.remark.as_deref().and_then(clean_note);
+        let filing = notes::row_category(&row.narration, row.direction, self.card, &parts, note.as_deref(), self.owner, self.rules);
         Prepared {
             on: row.date.to_string(),
             credit: row.direction == Direction::Credit,
-            category: row_category(&row.narration, row.direction, self.card, &parts, self.owner, self.rules),
+            category: filing.category,
+            structural: filing.structural,
+            by_note: filing.by_note,
+            note,
             merchant: parts.payee.clone().or_else(|| parser::merchant_of(&row.narration)),
             raw: row.narration.chars().take(500).collect(),
             rrn: parts.rrn,
@@ -233,12 +237,14 @@ impl Importer<'_> {
         self.res.last_date = Some(self.res.last_date.take().map_or(on.clone(), |d| d.max(on)));
 
         let dedupe_key = self.dedupe_key(row);
+        let prepared = self.prepare(row);
         if let Some(txn_id) = store::statement::txn_by_key(&mut *conn, self.user_id, &dedupe_key).await? {
             self.res.duplicates += 1;
             self.listed.insert(txn_id.clone());
-            return self.link(conn, &txn_id).await;
+            self.link(conn, &txn_id).await?;
+            // D2: a row already here still takes its note, and the note rule (never a word in it).
+            return self.annotate(conn, &txn_id, &prepared, None).await;
         }
-        let prepared = self.prepare(row);
         match self.find_existing(conn, row, prepared.rrn.as_deref()).await? {
             Some((txn_id, on_statement, existing)) => self.confirm(conn, &prepared, txn_id, on_statement == 1, &existing).await,
             None => self.insert(conn, row, &prepared, &dedupe_key).await,
@@ -266,7 +272,7 @@ impl Importer<'_> {
         if on_statement {
             // Already confirmed by an earlier import of this statement.
             self.res.duplicates += 1;
-            return Ok(());
+            return self.annotate(conn, &txn_id, p, None).await;
         }
         // A card credit is never income: the statement's category replaces an alert's, unless the user locked it.
         let forced = self.card && p.credit;
@@ -283,11 +289,13 @@ impl Importer<'_> {
         self.res.upgraded += 1;
         self.res.matched_alerts += 1;
         self.tally(kept);
-        Ok(())
+        self.annotate(conn, &txn_id, p, Some(existing)).await
     }
 
     async fn insert(&mut self, conn: &mut SqliteConnection, row: &StatementRow, p: &Prepared, dedupe_key: &str) -> Result<(), AppError> {
-        self.tally(&p.category);
+        let by_note = self.new_row_by_note(row, p);
+        let category = by_note.unwrap_or(p.category.as_str());
+        self.tally(category);
         let txn_id = nanoid!();
         let new = store::statement::NewRow {
             txn_id: &txn_id,
@@ -295,15 +303,18 @@ impl Importer<'_> {
             direction: row.direction.as_str(),
             amount_paise: row.amount_paise,
             merchant: p.merchant.as_deref(),
-            category: &p.category,
+            category,
             card_id: self.target.card_id.as_deref(),
             account_id: self.target.account_id.as_deref(),
             last4: self.target.last4.as_deref(),
             raw: &p.raw,
             dedupe_key,
             rrn: p.rrn.as_deref(),
+            note: p.note.as_deref(),
         };
         store::statement::insert(conn, self.user_id, &new).await?;
+        self.res.notes_added += usize::from(p.note.is_some());
+        self.res.filed_by_note += usize::from(by_note.is_some());
         let signed = if p.credit { row.amount_paise } else { -row.amount_paise };
         self.added_rows.push((row.date, signed));
         self.listed.insert(txn_id.clone());
@@ -405,6 +416,7 @@ async fn import_in(tx: &mut SqliteConnection, user_id: &str, input: StatementInp
     let rules = store::load_rules(&mut *tx, user_id).await?;
     let holder_names = store::holder_names(&mut *tx, user_id).await?;
     let owner = Owner { holder_names: &holder_names };
+    let commitments = load_commitments(&mut *tx, user_id).await?;
     let (chain_ok, opening_paise, closing_paise) = balance_chain(&parsed.rows);
 
     let mut import = Importer {
@@ -413,6 +425,7 @@ async fn import_in(tx: &mut SqliteConnection, user_id: &str, input: StatementInp
         card,
         rules: &rules,
         owner: &owner,
+        commitments: &commitments,
         seen: BTreeMap::new(),
         claimed: HashSet::new(),
         listed: HashSet::new(),
@@ -438,6 +451,8 @@ async fn import_in(tx: &mut SqliteConnection, user_id: &str, input: StatementInp
             not_on_statement: 0,
             holder_name_suggestion: None,
             card_bill: None,
+            notes_added: 0,
+            filed_by_note: 0,
         },
     };
     for row in &parsed.rows {
@@ -489,12 +504,23 @@ pub(super) async fn recategorize_in(tx: &mut SqliteConnection, user_id: &str) ->
     let names = store::holder_names(&mut *tx, user_id).await?;
     let owner = Owner { holder_names: &names };
     let rules = store::load_rules(&mut *tx, user_id).await?;
+    let commitments = load_commitments(&mut *tx, user_id).await?;
     let rows = store::statement::rows_to_recheck(&mut *tx, user_id).await?;
     let mut changed = Vec::new();
-    for (txn_id, direction, raw, current, on_card) in rows {
+    for (txn_id, direction, raw, current, on_card, note) in rows {
         let parts = narration::parse(&raw);
         let dir = if direction == Direction::Credit.as_str() { Direction::Credit } else { Direction::Debit };
-        let category = row_category(&raw, dir, on_card, &parts, &owner, &rules);
+        // The row's own note, else the remark in its narration (D1).
+        let note = note.or_else(|| parts.remark.as_deref().and_then(clean_note));
+        let filing = notes::row_category(&raw, dir, on_card, &parts, note.as_deref(), &owner, &rules);
+        if let Some(by) = filing.by_note {
+            // A Dates filing by the note: its refusals decide (F-C3), and nothing else moves the row.
+            if notes::refile(&mut *tx, user_id, &txn_id, by, notes::Context { structural: false, note: note.as_deref(), commitments: &commitments }).await? {
+                changed.push((txn_id.clone(), notes::day_of(&mut *tx, &txn_id).await?));
+            }
+            continue;
+        }
+        let category = filing.category;
         if category == current || (category == "uncategorized" && current != "uncategorized") {
             continue;
         }
@@ -538,6 +564,8 @@ pub async fn import_and_catch_up(db: &SqlitePool, user_id: &str, input: Statemen
     tx.commit().await?;
     Ok(result)
 }
+
+mod notes;
 
 #[cfg(test)]
 mod golden;

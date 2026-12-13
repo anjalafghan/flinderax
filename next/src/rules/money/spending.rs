@@ -12,7 +12,7 @@ use time::{Date, Duration};
 use super::budget::Budget;
 use super::calendar::commitment_dates;
 use super::envelopes::back_from_envelopes;
-use super::input::{BankRow, CommitmentIn, PlanInput, Role};
+use super::input::{BankRow, Bucket, CommitmentIn, PlanInput, Role};
 use super::period::{scale, Period};
 use crate::rules::alerts::is_spending;
 
@@ -87,6 +87,32 @@ pub fn matched_payments(rows: &[&BankRow], commitments: &[&CommitmentIn], spend_
         }
     }
     pairs
+}
+
+/// Whether a debit may be the payment of a fixed payment: a debit of a spread payment's category
+/// (any account), or one of exactly a fixed payment's amount, from its account, within
+/// [`MATCH_DAYS`] of a due day, whatever it is filed as. Wider than [`spend_seen`]'s matching (it
+/// ignores the category, which debit is nearest and the account's role), so a caller that must
+/// never turn a paid bill into spending (the note rule, F-C3) can refuse on it, and gets the same
+/// answer before and after a statement re-files the row.
+pub fn may_pay_fixed(category: &str, account_id: Option<&str>, amount: i64, on: Date, commitments: &[CommitmentIn]) -> bool {
+    let window = (on - Duration::days(MATCH_DAYS), on + Duration::days(MATCH_DAYS + 1));
+    commitments.iter().filter(|c| c.active).any(|c| {
+        if c.spread {
+            return !c.category.is_empty() && c.category == category;
+        }
+        c.amount == amount
+            && account_id.is_none_or(|a| c.account_id.as_deref() == Some(a))
+            && !commitment_dates(c, window.0, window.1).is_empty()
+    })
+}
+
+/// Whether a debit may be a payment into an account kept for Dates (a trips RD, `Bucket::Dates`):
+/// a fixed payment into one, of exactly this amount, from this account, on any day.
+pub fn may_pay_dates_rd(account_id: Option<&str>, amount: i64, commitments: &[CommitmentIn]) -> bool {
+    commitments
+        .iter()
+        .any(|c| c.bucket == Bucket::Dates && c.amount == amount && account_id.is_none_or(|a| c.account_id.as_deref() == Some(a)))
 }
 
 /// What the bank rows say about this period.

@@ -39,6 +39,10 @@ types!(
     crate::jar::api::BudgetView,
     crate::jar::api::Rollover,
     crate::jar::api::PastMonth,
+    // Money: a statement import (money-first cutover)
+    crate::http::ingest::StatementResult,
+    crate::http::ingest::BalanceKept,
+    crate::http::ingest::BalanceUpdated,
     // Money: the plan and everything in it
     Plan,
     PeriodOut,

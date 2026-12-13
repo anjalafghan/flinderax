@@ -41,7 +41,7 @@ const MAX_ALERT_AGE_DAYS: i64 = 90;
 /// Alert dates further back than this (or in the future) are misread: treated as "today".
 const MAX_ALERT_DATE_DAYS: i64 = 400;
 
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
 pub struct BalanceUpdated {
     pub account_name: String,
     pub balance_paise: i64,

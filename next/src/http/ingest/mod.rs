@@ -6,8 +6,8 @@ mod statement;
 mod text;
 mod upload;
 
-pub use statement::{StatementInput, StatementResult, import_and_catch_up, import_statement};
-pub use text::{IngestResult, Received, ingest_text};
+pub use statement::{BalanceKept, StatementInput, StatementResult, import_and_catch_up, import_statement};
+pub use text::{BalanceUpdated, IngestResult, Received, ingest_text};
 
 use axum::{
     Extension, Json, Router,

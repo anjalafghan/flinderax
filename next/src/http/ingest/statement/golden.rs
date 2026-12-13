@@ -121,8 +121,8 @@ async fn snapshot() -> String {
     // offered; without them the step is the same overlapping import, and the suggestion stays.
     out.push(run_step(&db, "holder_names_not_kept_yet", USER, input(bank_csv(&[R5, R6, "08/11/26,CHEQUE DEPOSIT,08/11/26,,100.00,,55229.50"]), Some("a1"), None, None)).await);
 
-    let txns: Vec<(String, String, i64, Option<String>, String, Option<String>, Option<String>, Option<String>, String, Option<String>, String, Option<String>, i64, i64)> = sqlx::query_as(
-        "SELECT occurred_on, direction, amount_paise, merchant, category, card_id, account_id, last4, source, raw_text, dedupe_key, rrn, on_statement, category_locked
+    let txns: Vec<(String, String, i64, Option<String>, String, Option<String>, Option<String>, Option<String>, String, Option<String>, String, Option<String>, i64, i64, Option<String>)> = sqlx::query_as(
+        "SELECT occurred_on, direction, amount_paise, merchant, category, card_id, account_id, last4, source, raw_text, dedupe_key, rrn, on_statement, category_locked, note
          FROM transactions ORDER BY user_id, occurred_on, dedupe_key, amount_paise",
     )
     .fetch_all(&db)

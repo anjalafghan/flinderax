@@ -45,6 +45,77 @@ export type PastMonth = { label: string, spent: string,
  */
 budget: string, spent_paise: number, budget_paise: number | null, };
 
+export type StatementResult = { total: number, added: number, 
+/**
+ * Already recorded: the same file or an overlapping one imported before.
+ */
+duplicates: number, 
+/**
+ * Alert rows this statement confirmed. Same number as `upgraded`; kept for older clients.
+ */
+matched_alerts: number, 
+/**
+ * Bank-alert transactions that the statement confirmed (kept, with the statement's reference and text).
+ */
+upgraded: number, 
+/**
+ * Rows already in joy with no account or card that this import put on its account or card.
+ */
+linked: number, 
+/**
+ * Rows under the header that could not be read.
+ */
+skipped: number, 
+/**
+ * Rows this import left without a category.
+ */
+uncategorized: number, 
+/**
+ * Rows this import added or confirmed that got a category from structure, rules or keywords.
+ */
+categorized: number, first_date: string | null, last_date: string | null, balance_updated: BalanceUpdated | null, 
+/**
+ * The account kept a balance known after this statement ends, so the statement's closing one wasn't applied.
+ */
+balance_kept: BalanceKept | null, 
+/**
+ * Rows from earlier imports whose category changed when this import re-checked them.
+ */
+older_recategorized: number, 
+/**
+ * Each row's balance follows from the one before it (in file order, or reversed).
+ */
+chain_ok: boolean, opening_paise: number | null, closing_paise: number | null, 
+/**
+ * Bank-alert transactions on this account or card inside the statement's dates that the statement never confirmed.
+ */
+not_on_statement: number, 
+/**
+ * A payee the user seems to pay and receive from, when no holder names are saved.
+ */
+holder_name_suggestion: string | null, 
+/**
+ * What a card statement's summary box did to the card's bill: always empty until card bills
+ * come back in Stage 2.
+ */
+card_bill: unknown, 
+/**
+ * Notes this import put on rows that had none (added, confirmed or already there).
+ */
+notes_added: number, 
+/**
+ * Rows this import filed by their note ("DATE FOOD" is Dates), added or already there.
+ */
+filed_by_note: number, };
+
+export type BalanceKept = { account_name: string, balance_paise: number, 
+/**
+ * The local day the kept balance was known (`YYYY-MM-DD`).
+ */
+set_on: string, statement_paise: number, statement_on: string, };
+
+export type BalanceUpdated = { account_name: string, balance_paise: number, };
+
 export type Plan = { today: string, period: PeriodOut, safe_to_spend: Figure, per_week: Figure, status: Status, budget: Budget, spending: Spending, cash: CashOut, accounts: Array<AccountEarmarks>, cards: Array<CardOut>, questions: Array<QuestionOut>, dates_pot: DatesPot | null, 
 /**
  * The month in order: save, invest, needs, wants, dates, cards, spend.

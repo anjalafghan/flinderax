@@ -4,6 +4,7 @@
 
 mod sms_fixtures;
 mod sms_parse_golden;
+mod statement_notes;
 
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};

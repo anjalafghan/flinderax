@@ -173,3 +173,35 @@ fn rows_outside_the_window_are_not_counted() {
     let rows = vec![tagged(date!(2026 - 11 - 29), 10_000, "food"), tagged(date!(2026 - 12 - 07), 20_000, "food")];
     assert_eq!(seen(rows, vec![], date!(2026 - 11 - 30), date!(2026 - 12 - 06)).spent, 0);
 }
+
+#[test]
+fn a_debit_that_may_pay_a_fixed_payment() {
+    let on = date!(2026 - 12 - 05);
+    let rent = bill("rent", 45_000, 6, HDFC);
+    let cs = [rent.clone()];
+    assert!(may_pay_fixed("uncategorized", Some(HDFC), 45_000, on, &cs));
+    assert!(may_pay_fixed("other", None, 45_000, on + Duration::days(3) - Duration::days(1), &cs));
+    // Whatever it is filed as: a statement may have re-filed the bank text that paid it.
+    assert!(may_pay_fixed("food", Some(HDFC), 45_000, on, &cs));
+    // Another amount, another account, too far from the day.
+    assert!(!may_pay_fixed("uncategorized", Some(HDFC), 45_001, on, &cs));
+    assert!(!may_pay_fixed("uncategorized", Some(KOTAK), 45_000, on, &cs));
+    assert!(!may_pay_fixed("uncategorized", Some(HDFC), 45_000, on + Duration::days(10), &cs));
+    // Inactive: nothing to pay.
+    assert!(!may_pay_fixed("uncategorized", Some(HDFC), 45_000, on, &[CommitmentIn { active: false, ..rent }]));
+    // A spread payment is paid by any debit of its category, any amount, any day, any account.
+    let fares = CommitmentIn { spread: true, category: "transport".into(), ..bill("fares", 300_000, 1, HDFC) };
+    assert!(may_pay_fixed("transport", Some(KOTAK), 4_500, on + Duration::days(20), std::slice::from_ref(&fares)));
+    assert!(!may_pay_fixed("food", Some(HDFC), 4_500, on, &[fares]));
+}
+
+#[test]
+fn a_debit_that_may_pay_a_dates_rd() {
+    let trips = CommitmentIn { id: "trips".into(), amount: 45_000, ..commitment("trips", 0, 28, Some(HDFC), Bucket::Dates) };
+    let cs = [trips.clone()];
+    assert!(may_pay_dates_rd(Some(HDFC), 45_000, &cs));
+    assert!(may_pay_dates_rd(None, 45_000, &cs));
+    assert!(!may_pay_dates_rd(Some(HDFC), 40_000, &cs));
+    assert!(!may_pay_dates_rd(Some(KOTAK), 45_000, &cs));
+    assert!(!may_pay_dates_rd(Some(HDFC), 45_000, &[CommitmentIn { bucket: Bucket::Needs, ..trips }]));
+}

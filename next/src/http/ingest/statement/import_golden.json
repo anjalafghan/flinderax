@@ -145,12 +145,14 @@
         "chain_ok": true,
         "closing_paise": 5512950,
         "duplicates": 0,
+        "filed_by_note": 0,
         "first_date": "2026-11-01",
         "holder_name_suggestion": "ASHA RAO",
         "last_date": "2026-11-06",
         "linked": 0,
         "matched_alerts": 3,
         "not_on_statement": 1,
+        "notes_added": 0,
         "older_recategorized": 0,
         "opening_paise": 1000000,
         "skipped": 0,
@@ -173,12 +175,14 @@
         "chain_ok": true,
         "closing_paise": 5512950,
         "duplicates": 8,
+        "filed_by_note": 0,
         "first_date": "2026-11-01",
         "holder_name_suggestion": "ASHA RAO",
         "last_date": "2026-11-06",
         "linked": 0,
         "matched_alerts": 0,
         "not_on_statement": 1,
+        "notes_added": 0,
         "older_recategorized": 0,
         "opening_paise": 1000000,
         "skipped": 0,
@@ -201,12 +205,14 @@
         "chain_ok": true,
         "closing_paise": 5512950,
         "duplicates": 8,
+        "filed_by_note": 0,
         "first_date": "2026-11-01",
         "holder_name_suggestion": "ASHA RAO",
         "last_date": "2026-11-06",
         "linked": 0,
         "matched_alerts": 0,
         "not_on_statement": 1,
+        "notes_added": 0,
         "older_recategorized": 0,
         "opening_paise": 1000000,
         "skipped": 0,
@@ -229,12 +235,14 @@
         "chain_ok": true,
         "closing_paise": 5482950,
         "duplicates": 2,
+        "filed_by_note": 0,
         "first_date": "2026-11-06",
         "holder_name_suggestion": null,
         "last_date": "2026-11-07",
         "linked": 0,
         "matched_alerts": 0,
         "not_on_statement": 0,
+        "notes_added": 0,
         "older_recategorized": 0,
         "opening_paise": 5912950,
         "skipped": 0,
@@ -260,12 +268,14 @@
         "chain_ok": true,
         "closing_paise": 962950,
         "duplicates": 2,
+        "filed_by_note": 0,
         "first_date": "2026-11-01",
         "holder_name_suggestion": null,
         "last_date": "2026-11-02",
         "linked": 0,
         "matched_alerts": 0,
         "not_on_statement": 1,
+        "notes_added": 0,
         "older_recategorized": 0,
         "opening_paise": 1000000,
         "skipped": 0,
@@ -285,12 +295,14 @@
         "chain_ok": true,
         "closing_paise": 100,
         "duplicates": 1,
+        "filed_by_note": 0,
         "first_date": "2026-11-01",
         "holder_name_suggestion": null,
         "last_date": "2026-11-01",
         "linked": 0,
         "matched_alerts": 0,
         "not_on_statement": 0,
+        "notes_added": 1,
         "older_recategorized": 0,
         "opening_paise": 25100,
         "skipped": 0,
@@ -310,12 +322,14 @@
         "chain_ok": false,
         "closing_paise": null,
         "duplicates": 0,
+        "filed_by_note": 0,
         "first_date": "2026-11-01",
         "holder_name_suggestion": null,
         "last_date": "2026-11-03",
         "linked": 0,
         "matched_alerts": 2,
         "not_on_statement": 0,
+        "notes_added": 0,
         "older_recategorized": 0,
         "opening_paise": null,
         "skipped": 0,
@@ -335,12 +349,14 @@
         "chain_ok": false,
         "closing_paise": null,
         "duplicates": 2,
+        "filed_by_note": 0,
         "first_date": "2026-11-01",
         "holder_name_suggestion": null,
         "last_date": "2026-11-02",
         "linked": 0,
         "matched_alerts": 0,
         "not_on_statement": 0,
+        "notes_added": 0,
         "older_recategorized": 0,
         "opening_paise": null,
         "skipped": 0,
@@ -395,12 +411,14 @@
         "chain_ok": true,
         "closing_paise": 962950,
         "duplicates": 0,
+        "filed_by_note": 0,
         "first_date": "2026-11-01",
         "holder_name_suggestion": null,
         "last_date": "2026-11-02",
         "linked": 0,
         "matched_alerts": 0,
         "not_on_statement": 0,
+        "notes_added": 0,
         "older_recategorized": 0,
         "opening_paise": 1000000,
         "skipped": 0,
@@ -423,12 +441,14 @@
         "chain_ok": false,
         "closing_paise": 5522950,
         "duplicates": 2,
+        "filed_by_note": 0,
         "first_date": "2026-11-05",
         "holder_name_suggestion": "ASHA RAO",
         "last_date": "2026-11-08",
         "linked": 0,
         "matched_alerts": 0,
         "not_on_statement": 3,
+        "notes_added": 0,
         "older_recategorized": 0,
         "opening_paise": 5862950,
         "skipped": 0,
@@ -454,7 +474,8 @@
       "alert:t_a2",
       null,
       0,
-      0
+      0,
+      null
     ],
     [
       "2026-11-01",
@@ -470,7 +491,8 @@
       "alert:t_card_debit",
       null,
       1,
-      0
+      0,
+      null
     ],
     [
       "2026-11-01",
@@ -486,7 +508,8 @@
       "alert:t_plain",
       "612345678901",
       1,
-      0
+      0,
+      "X"
     ],
     [
       "2026-11-02",
@@ -502,7 +525,8 @@
       "alert:t_card",
       null,
       1,
-      0
+      0,
+      null
     ],
     [
       "2026-11-02",
@@ -518,7 +542,8 @@
       "alert:t_ref",
       "612345678902",
       1,
-      0
+      0,
+      null
     ],
     [
       "2026-11-03",
@@ -534,7 +559,8 @@
       "alert:t_locked",
       "612345678903",
       1,
-      1
+      1,
+      null
     ],
     [
       "2026-11-03",
@@ -550,7 +576,8 @@
       "stmt:2026-11-03:debit:129900:amazon:1",
       null,
       1,
-      0
+      0,
+      null
     ],
     [
       "2026-11-04",
@@ -566,7 +593,8 @@
       "alert:t_orphan",
       null,
       0,
-      0
+      0,
+      null
     ],
     [
       "2026-11-04",
@@ -582,7 +610,8 @@
       "stmt:2026-11-04:credit:5000000:salaryforthemonthofoct2026:1",
       null,
       1,
-      0
+      0,
+      null
     ],
     [
       "2026-11-05",
@@ -598,7 +627,8 @@
       "stmt:2026-11-05:credit:650000:upi asha rao 98xxxxxx12 yescred kkbk0001234 612345678905 paid via cred:1",
       "612345678905",
       1,
-      0
+      0,
+      null
     ],
     [
       "2026-11-05",
@@ -614,7 +644,8 @@
       "stmt:2026-11-05:debit:600000:upi asha rao 98xxxxxx12 yescred kkbk0001234 612345678904 paid via cred:1",
       "612345678904",
       1,
-      0
+      0,
+      null
     ],
     [
       "2026-11-06",
@@ -630,7 +661,8 @@
       "stmt:2026-11-06:debit:200000:atm wdl self:1",
       null,
       1,
-      0
+      0,
+      null
     ],
     [
       "2026-11-06",
@@ -646,7 +678,8 @@
       "stmt:2026-11-06:debit:200000:atm wdl self:2",
       null,
       1,
-      0
+      0,
+      null
     ],
     [
       "2026-11-07",
@@ -662,7 +695,8 @@
       "stmt:2026-11-07:debit:30000:swiggy order:1",
       null,
       1,
-      0
+      0,
+      null
     ],
     [
       "2026-11-08",
@@ -678,7 +712,8 @@
       "stmt:2026-11-08:credit:10000:cheque deposit:1",
       null,
       1,
-      0
+      0,
+      null
     ],
     [
       "2026-11-01",
@@ -694,7 +729,8 @@
       "stmt:2026-11-01:debit:25000:upi ravi kumar ravik123 okaxis sbin0001234 612345678901 paid via cred:1",
       "612345678901",
       1,
-      0
+      0,
+      null
     ],
     [
       "2026-11-02",
@@ -710,7 +746,8 @@
       "stmt:2026-11-02:debit:12050:upi asha stores q123456789 ybl yesb0yblupi 612345678902 upi:1",
       "612345678902",
       1,
-      0
+      0,
+      null
     ]
   ]
 }
