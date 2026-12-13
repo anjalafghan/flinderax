@@ -116,9 +116,14 @@ impl SpendSeen {
 /// category from any own account, oldest first, up to its amount; a debit answered as a bill is
 /// counted only through its answer (PF9). Only spending-account debits count against the allowance.
 pub fn spend_seen(input: &PlanInput, from: Date, to: Date) -> SpendSeen {
+    spend_seen_rows(input, &input.bank_rows, from, to)
+}
+
+/// [`spend_seen`] over `bank_rows` in place of the input's own (the week reads a pay period before
+/// this one with that period's rows, S4-R9); everything else comes from `input`.
+pub fn spend_seen_rows(input: &PlanInput, bank_rows: &[BankRow], from: Date, to: Date) -> SpendSeen {
     let answered: HashSet<&str> = input.answered_bills.iter().map(|a| a.txn_id.as_str()).collect();
-    let rows: Vec<&BankRow> = input
-        .bank_rows
+    let rows: Vec<&BankRow> = bank_rows
         .iter()
         .filter(|r| !r.pass_through && r.on >= from && r.on <= to && !answered.contains(r.txn_id.as_str()))
         .collect();

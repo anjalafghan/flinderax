@@ -19,6 +19,28 @@ pub struct Snap {
     pub is_starting: bool,
 }
 
+/// One card's snapshots in time order, its billing cycle `(statement day, due day)` and the day it
+/// was added: what [`spent_for_card`] reads, kept together so the month and the week read the same.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CardSnaps {
+    pub snaps: Vec<Snap>,
+    pub cycle: Option<(u8, u8)>,
+    pub created: Option<Date>,
+}
+
+impl CardSnaps {
+    /// [`spent_for_card`] for the pay period starting `period_start`, as worked out on `today`.
+    pub fn spent(&self, period_start: Date, today: Date) -> Option<(i64, Date)> {
+        spent_for_card(&self.snaps, self.cycle, self.created, period_start, today)
+    }
+
+    /// [`Self::spent`] as it read on `day`: only the snapshots taken by then (S4-R10).
+    pub fn spent_on(&self, period_start: Date, day: Date) -> i64 {
+        let n = self.snaps.partition_point(|s| s.date <= day);
+        spent_for_card(&self.snaps[..n], self.cycle, self.created, period_start, day).map_or(0, |(s, _)| s)
+    }
+}
+
 /// `(spent, baseline date)` for one card since the baseline of the pay period starting
 /// `period_start`, or `None` when it has no snapshots:
 ///

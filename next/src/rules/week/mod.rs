@@ -5,8 +5,10 @@
 //! `planner/dates.rs` (`week_start_of`, here [`crate::rules::dates::week_start_of`]). Weeks start on
 //! `user_settings.week_start` (0 = Sunday).
 
+pub mod cards;
 pub mod food;
 pub mod message;
+pub mod out;
 
 use serde::{Deserialize, Serialize};
 use time::{Date, Duration};
@@ -62,18 +64,50 @@ pub struct SpendRowIn {
     pub matched: bool,
 }
 
-/// Everything the weekly check reads (part of `PlanInput`, Task 3).
-#[derive(Debug, Clone, Default)]
+/// Everything the weekly check reads (`PlanInput.week`, built by `db::week::load`). Its default is
+/// a person with no settings row: weeks from Monday, gym 3 days, healthy 5, nothing ticked.
+#[derive(Debug, Clone)]
 pub struct WeekIn {
     /// `user_settings.week_start`, 0 = Sunday.
     pub week_start_day: i64,
     pub gym_target: i64,
     pub healthy_target: i64,
+    /// From the earliest of last week's start and [`Self::unfrozen_from`].
     pub ticks: Vec<TickIn>,
+    /// Every frozen week, oldest first.
     pub results: Vec<WeekResultIn>,
+    /// Spending-account rows and card rows from the earliest of the pay period's start, last week's
+    /// start and [`Self::unfrozen_from`] (F-C5), to today. Their `matched` / `spread_covered` are
+    /// filled by [`out::week_out`] from the month's own `spend_seen`, per pay period (S4-R9).
     pub rows: Vec<SpendRowIn>,
+    /// Every own-account row of the same window before the pay period's start: the earlier pay
+    /// periods' `spend_seen` reads them (a spread payment is paid down from any own account).
+    pub ledger: Vec<BankRow>,
+    /// The change in the card spend of each day's own pay period, by day ([`cards::card_days`],
+    /// S4-R10): the week's card spending.
+    pub card_days: Vec<(Date, i64)>,
+    /// The first week still to be frozen: the week after the newest frozen one, else the week of
+    /// the first tick (or of `treat_since`); `None` with neither.
+    pub unfrozen_from: Option<Date>,
     /// A monthly eating-out cap in paise; `None` when not set.
     pub eating_out_cap: Option<i64>,
+}
+
+impl Default for WeekIn {
+    fn default() -> Self {
+        WeekIn {
+            week_start_day: 1,
+            gym_target: 3,
+            healthy_target: 5,
+            ticks: Vec::new(),
+            results: Vec::new(),
+            rows: Vec::new(),
+            ledger: Vec::new(),
+            card_days: Vec::new(),
+            unfrozen_from: None,
+            eating_out_cap: None,
+        }
+    }
 }
 
 /// Why a day can't be ticked or unticked, or `None` when it can: this week or last, never the
@@ -98,26 +132,30 @@ pub fn share(personal_paise: i64, period_days: i64) -> i64 {
     i64::try_from(i128::from(personal_paise.max(0)) * 7 / i128::from(period_days)).unwrap_or(i64::MAX)
 }
 
-/// Personal spending in `[from, to]`: each row as `spending::spend_amount` counts it for the month
-/// (never an emergency or a plan-held category; what paid a spread payment left out; refunds take
-/// off, S4-R7), less treat take backs moved in the window; never below 0. Pass-through rows,
-/// Dates-linked rows and rows the money engine matched to a fixed payment are left out: the week
-/// never matches payments itself (S4-R9), so it counts exactly what the month counts.
-pub fn week_spent(rows: &[SpendRowIn], treats_moved: &[(Date, i64)], from: Date, to: Date) -> i64 {
-    let spent = rows
+/// Personal spending in `[from, to]`: each spending-account row as `spending::spend_amount` counts
+/// it for the month (never an emergency or a plan-held category; what paid a spread payment left
+/// out; refunds take off, S4-R7), plus the cards' spending as the month counts it (`card_days`,
+/// S4-R10: card rows themselves never count, the card's own figure does), less treat take backs
+/// moved in the window; never below 0. Pass-through rows, Dates-linked rows and rows the money
+/// engine matched to a fixed payment are left out: the week never matches payments itself (S4-R9),
+/// so it counts exactly what the month counts.
+pub fn week_spent(rows: &[SpendRowIn], card_days: &[(Date, i64)], treats_moved: &[(Date, i64)], from: Date, to: Date) -> i64 {
+    let bank = rows
         .iter()
         .filter(|s| {
             let r = &s.row;
             !r.pass_through
                 && !s.dates_linked
                 && !s.matched
+                && !s.from_card
                 && r.on >= from
                 && r.on <= to
-                && (r.role == Role::Spending || s.from_card)
+                && r.role == Role::Spending
                 && (r.debit || r.category == "refund")
         })
         .map(|s| spend_amount(&s.row, s.spread_covered.max(0)))
         .fold(0i64, i64::saturating_add);
+    let spent = bank.saturating_add(cards::card_spent(card_days, from, to));
     let treats = treats_moved.iter().filter(|(on, _)| *on >= from && *on <= to).map(|(_, a)| (*a).max(0)).fold(0i64, i64::saturating_add);
     spent.saturating_sub(treats).max(0)
 }

@@ -1,6 +1,7 @@
 //! Settling before a plan is read: salary and fixed payments due since each balance was last known
 //! are posted (`rules::money::autopost`), this pay period's goal money is brought in step with the
-//! savings moves, one row per move (the old `goals::sync_moves`, S3-R37), and what the reserve's before-answers saw of money
+//! savings moves, one row per move (the old `goals::sync_moves`, S3-R37), weeks that can no longer change are frozen
+//! (`db::week::freeze`), and what the reserve's before-answers saw of money
 //! gone with no withdrawal is lowered to what is short now (S2-R22). All are idempotent: run twice, or by two
 //! requests at once inside their write transactions, they write once.
 //!
@@ -61,10 +62,12 @@ pub async fn settled(conn: &mut SqliteConnection, user_id: &str, today: Date, no
         let input = load_input(conn, user_id, today, offset_minutes).await?;
         let p = plan(&input);
         let Some(synced) = sync_goals(conn, user_id, &input, &p, now, offset_minutes, mode).await? else { return Ok(None) };
+        // Weeks that can no longer change are frozen, once (Stage 4).
+        let Some(froze) = crate::db::week::freeze(conn, user_id, &input, &p, now, mode).await? else { return Ok(None) };
         let Some(lowered) = lower_undated(conn, user_id, &input, mode).await? else { return Ok(None) };
         #[cfg(test)]
         let lowered = lowered | never_settles::pass(conn, user_id, now).await?;
-        if !(posted || synced || lowered) {
+        if !(posted || synced || froze || lowered) {
             let mut p = p;
             super::wants::mark_blocked(conn, user_id, today, offset_minutes, &mut p).await?;
             return Ok(Some(Settled { wrote, input, plan: p }));

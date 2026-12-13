@@ -1,0 +1,263 @@
+//! The weekly check's SQL: what `PlanInput.week` reads ([`load`]), the frozen weeks settling writes
+//! ([`freeze`]), and the week routes' writes. Every query filters by the caller's `user_id`. Days
+//! are bound from `today`; nothing here reads the clock.
+
+use std::collections::HashSet;
+
+use sqlx::SqliteConnection;
+use time::{Date, Duration, OffsetDateTime};
+
+use super::money::{answers::load_ledger, cards::card_snaps, Mode};
+use crate::{
+    http::error::AppError,
+    rules::{
+        dates::{parse_ymd_prefix, week_start_of},
+        money::{
+            input::{BankRow, IncomeIn, PlanInput, Role},
+            questions::{cred_pairs, CRED_DAYS},
+            Plan,
+        },
+        week::{cards, Habit, SpendRowIn, TickIn, WeekIn, WeekResultIn},
+    },
+};
+
+/// The weekly check's own settings. With no settings row: Monday, 3, 5, no cap, no jar.
+pub struct WeekSettings {
+    /// 0 = Sunday.
+    pub week_start: i64,
+    pub gym_days: i64,
+    pub healthy_days: i64,
+    pub eating_out_cap: Option<i64>,
+    pub treat_since: Option<Date>,
+}
+
+type SettingsRow = (i64, i64, i64, Option<i64>, Option<String>);
+
+/// [`WeekSettings`] for `user_id`.
+pub async fn settings(conn: &mut SqliteConnection, user_id: &str) -> sqlx::Result<WeekSettings> {
+    let row: Option<SettingsRow> =
+        sqlx::query_as("SELECT week_start, gym_days, healthy_days, eating_out_cap_paise, treat_since FROM user_settings WHERE user_id = ?")
+            .bind(user_id)
+            .fetch_optional(conn)
+            .await?;
+    let (week_start, gym_days, healthy_days, eating_out_cap, since) = row.unwrap_or((1, 3, 5, None, None));
+    Ok(WeekSettings { week_start, gym_days, healthy_days, eating_out_cap, treat_since: since.as_deref().and_then(parse_ymd_prefix) })
+}
+
+/// Every frozen week, oldest first.
+async fn results(conn: &mut SqliteConnection, user_id: &str) -> sqlx::Result<Vec<WeekResultIn>> {
+    let rows: Vec<(String, i64, i64, i64, i64, bool)> =
+        sqlx::query_as("SELECT week_start, gym_days, healthy_days, spent_paise, share_paise, good FROM week_results WHERE user_id = ? ORDER BY week_start")
+            .bind(user_id)
+            .fetch_all(conn)
+            .await?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|(start, gym, healthy, spent, share, good)| Some(WeekResultIn { week_start: parse_ymd_prefix(&start)?, gym, healthy, spent, share, good }))
+        .collect())
+}
+
+/// Whether `user_id` has a frozen week (F-I12: the day weeks start on is then fixed).
+pub async fn has_results(conn: &mut SqliteConnection, user_id: &str) -> sqlx::Result<bool> {
+    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM week_results WHERE user_id = ?)").bind(user_id).fetch_one(conn).await
+}
+
+/// The day of the first tick, if any.
+async fn first_tick(conn: &mut SqliteConnection, user_id: &str) -> sqlx::Result<Option<Date>> {
+    let day: Option<String> = sqlx::query_scalar("SELECT MIN(day) FROM week_ticks WHERE user_id = ?").bind(user_id).fetch_one(conn).await?;
+    Ok(day.as_deref().and_then(parse_ymd_prefix))
+}
+
+/// The ticks in `[from, today]`.
+async fn ticks(conn: &mut SqliteConnection, user_id: &str, from: Date, today: Date) -> sqlx::Result<Vec<TickIn>> {
+    let rows: Vec<(String, String, bool)> = sqlx::query_as("SELECT day, habit, done FROM week_ticks WHERE user_id = ? AND day >= ? AND day <= ? ORDER BY day, habit")
+        .bind(user_id)
+        .bind(from.to_string())
+        .bind(today.to_string())
+        .fetch_all(conn)
+        .await?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|(day, habit, done)| {
+            let habit = match habit.as_str() {
+                "gym" => Habit::Gym,
+                "healthy" => Habit::Healthy,
+                _ => return None,
+            };
+            Some(TickIn { day: parse_ymd_prefix(&day)?, habit, done })
+        })
+        .collect())
+}
+
+/// Transactions in `[from, today]` linked to a kept date (Dates money, never the week's).
+async fn dates_linked(conn: &mut SqliteConnection, user_id: &str, from: Date, today: Date) -> sqlx::Result<HashSet<String>> {
+    let ids: Vec<String> = sqlx::query_scalar(
+        "SELECT h.txn_id FROM joy_history_txns h JOIN transactions t ON t.txn_id = h.txn_id
+          WHERE t.user_id = ? AND t.occurred_on >= ? AND t.occurred_on <= ?",
+    )
+    .bind(user_id)
+    .bind(from.to_string())
+    .bind(today.to_string())
+    .fetch_all(conn)
+    .await?;
+    Ok(ids.into_iter().collect())
+}
+
+type CardRowIn = (String, String, String, i64, String, Option<String>, String);
+
+/// Card rows in `[from, today]` (a card's own alerts, on no bank account): for the food nudge and
+/// the eating-out cap only; the week's card spending is the card's own figure (S4-R10).
+async fn card_rows(conn: &mut SqliteConnection, user_id: &str, from: Date, today: Date, linked: &HashSet<String>) -> sqlx::Result<Vec<SpendRowIn>> {
+    let rows: Vec<CardRowIn> = sqlx::query_as(
+        "SELECT t.txn_id, t.occurred_on, t.direction, t.amount_paise, t.category, t.merchant, t.card_id
+           FROM transactions t JOIN cards c ON c.card_id = t.card_id
+          WHERE t.user_id = ?1 AND c.user_id = ?1 AND t.account_id IS NULL AND t.occurred_on >= ?2 AND t.occurred_on <= ?3
+          ORDER BY t.occurred_on, t.created_at, t.txn_id",
+    )
+    .bind(user_id)
+    .bind(from.to_string())
+    .bind(today.to_string())
+    .fetch_all(conn)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|(txn_id, on, direction, amount, category, merchant, card_id)| {
+            Some(SpendRowIn {
+                dates_linked: linked.contains(&txn_id),
+                row: BankRow { txn_id, on: parse_ymd_prefix(&on)?, amount, debit: direction == "debit", account_id: card_id, role: Role::Other, category, pass_through: false },
+                merchant: merchant.unwrap_or_default(),
+                from_card: true,
+                spread_covered: 0,
+                matched: false,
+            })
+        })
+        .collect())
+}
+
+/// Everything the weekly check reads for `user_id` on `today` (`period_start`: the pay period's
+/// first day; `incomes`: the plan's, which the earlier pay periods are worked out from).
+///
+/// F-C5: the rows and ticks start at the earliest of the period's start, last week's start and the
+/// oldest week not yet frozen (the week after the newest frozen one; with none frozen, the week of
+/// the first tick or of `treat_since`), so a week is never frozen from rows that were not read.
+pub async fn load(conn: &mut SqliteConnection, user_id: &str, today: Date, period_start: Date, offset_minutes: i64, incomes: &[IncomeIn]) -> sqlx::Result<WeekIn> {
+    let _ = offset_minutes; // every day here is a stored local day
+    let WeekSettings { week_start: week_start_day, gym_days: gym_target, healthy_days: healthy_target, eating_out_cap, treat_since } = settings(conn, user_id).await?;
+    let results = results(conn, user_id).await?;
+    let unfrozen_from = match results.last() {
+        Some(r) => Some(r.week_start + Duration::days(7)),
+        None => [first_tick(conn, user_id).await?, treat_since].into_iter().flatten().min().map(|d| week_start_of(d, week_start_day)),
+    };
+    let last_start = week_start_of(today, week_start_day) - Duration::days(7);
+    let from = [Some(period_start), Some(last_start), unfrozen_from].into_iter().flatten().min().unwrap_or(last_start).min(today);
+    let ticks = ticks(conn, user_id, from.min(last_start), today).await?;
+
+    let ledger = load_ledger(conn, user_id, from - Duration::days(1 + CRED_DAYS), today).await?;
+    let pass: HashSet<String> = cred_pairs(&ledger).into_iter().flat_map(|(c, d)| [c, d]).collect();
+    let linked = dates_linked(conn, user_id, from, today).await?;
+    let mut rows: Vec<SpendRowIn> = ledger
+        .iter()
+        .filter(|r| r.on >= from && r.role == Role::Spending)
+        .map(|r| SpendRowIn {
+            row: r.bank_row(pass.contains(&r.txn_id)),
+            merchant: r.merchant.clone().unwrap_or_default(),
+            from_card: false,
+            dates_linked: linked.contains(&r.txn_id),
+            spread_covered: 0,
+            matched: false,
+        })
+        .collect();
+    rows.extend(card_rows(conn, user_id, from, today, &linked).await?);
+    let earlier: Vec<BankRow> = ledger.iter().filter(|r| r.on >= from && r.on < period_start).map(|r| r.bank_row(pass.contains(&r.txn_id))).collect();
+
+    let snaps: Vec<_> = card_snaps(conn, user_id, today).await?.into_values().collect();
+    let card_days = cards::card_days(&snaps, &cards::periods(today, incomes, from));
+    Ok(WeekIn {
+        week_start_day,
+        gym_target,
+        healthy_target,
+        ticks,
+        results,
+        rows,
+        ledger: earlier,
+        card_days,
+        unfrozen_from,
+        eating_out_cap,
+    })
+}
+
+/// Freezes every week the plan says can no longer change (`plan.week.to_freeze`): one
+/// `week_results` row each, with today's targets and share, written once (`ON CONFLICT DO NOTHING`)
+/// and never rewritten. Whether it wrote any; `None` in [`Mode::Look`] when it would.
+pub async fn freeze(conn: &mut SqliteConnection, user_id: &str, input: &PlanInput, plan: &Plan, now: OffsetDateTime, mode: Mode) -> Result<Option<bool>, AppError> {
+    let due = &plan.week.to_freeze;
+    if due.is_empty() {
+        return Ok(Some(false));
+    }
+    if mode == Mode::Look {
+        return Ok(None);
+    }
+    let at = crate::time::to_rfc3339(now);
+    let mut wrote = false;
+    for r in due {
+        wrote |= sqlx::query(
+            "INSERT INTO week_results (user_id, week_start, gym_days, healthy_days, gym_target, healthy_target, spent_paise, share_paise, good, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
+        )
+        .bind(user_id)
+        .bind(r.week_start.to_string())
+        .bind(r.gym.clamp(0, 7))
+        .bind(r.healthy.clamp(0, 7))
+        .bind(input.week.gym_target.clamp(1, 7))
+        .bind(input.week.healthy_target.clamp(1, 7))
+        .bind(r.spent)
+        .bind(r.share)
+        .bind(r.good)
+        .bind(&at)
+        .execute(&mut *conn)
+        .await?
+        .rows_affected()
+            > 0;
+    }
+    Ok(Some(wrote))
+}
+
+/// Ticks `habit` on `day` (done or not), from `source` (`tap` or `food`). A day already answered
+/// takes the new answer; its first `created_at` stays.
+pub async fn set_tick(conn: &mut SqliteConnection, user_id: &str, day: Date, habit: Habit, done: bool, source: &str, now: OffsetDateTime) -> sqlx::Result<()> {
+    let habit = match habit {
+        Habit::Gym => "gym",
+        Habit::Healthy => "healthy",
+    };
+    sqlx::query(
+        "INSERT INTO week_ticks (user_id, day, habit, done, source, created_at) VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT (user_id, habit, day) DO UPDATE SET done = excluded.done, source = excluded.source",
+    )
+    .bind(user_id)
+    .bind(day.to_string())
+    .bind(habit)
+    .bind(done)
+    .bind(source)
+    .bind(crate::time::to_rfc3339(now))
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// The gym and healthy-days targets (each 1-7, checked by the caller).
+pub async fn set_targets(conn: &mut SqliteConnection, user_id: &str, gym_days: i64, healthy_days: i64) -> sqlx::Result<()> {
+    sqlx::query(
+        "INSERT INTO user_settings (user_id, gym_days, healthy_days) VALUES (?, ?, ?)
+         ON CONFLICT (user_id) DO UPDATE SET gym_days = excluded.gym_days, healthy_days = excluded.healthy_days",
+    )
+    .bind(user_id)
+    .bind(gym_days)
+    .bind(healthy_days)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+#[cfg(test)]
+#[path = "week_tests.rs"]
+mod tests;

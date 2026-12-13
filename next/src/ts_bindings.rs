@@ -139,6 +139,14 @@ types!(
     crate::http::money::cards::HistoryItem,
     crate::rules::money::bills::Bill,
     crate::http::reminders::LinkOut,
+    // The weekly check: `GET /api/week` (also the plan's `week`) and `/api/week/*`
+    crate::rules::week::out::WeekOut,
+    crate::rules::week::out::WeekView,
+    crate::rules::week::out::DayView,
+    crate::rules::week::food::FoodNudge,
+    crate::http::week::TickBody,
+    crate::http::week::FoodBody,
+    crate::http::week::TargetsBody,
 );
 
 fn config() -> Config {

@@ -145,3 +145,15 @@ if (!path.startsWith("/api/")) throw 1;
     got.sort();
     assert_eq!(got, ["/api/a/list", "/api/b/1/x", "/api/c/1", "/api/d", "/api/dates/jar", "/api/e", "/api/goals/1/budget"]);
 }
+
+/// Routes whose page is still to come (Stage 4's Me pages, Task 9) are held to the same contract
+/// now: each answers as a route, never as "no route".
+#[tokio::test]
+async fn routes_ahead_of_their_pages_reach_the_server() {
+    let app = app().await;
+    for path in ["/api/week", "/api/week/tick", "/api/week/food", "/api/week/targets"] {
+        let res = app.call(Method::OPTIONS, path, &[], None).await;
+        let no_route = res.status == axum::http::StatusCode::NOT_FOUND || res.headers.get("content-type").is_some_and(|c| c.to_str().unwrap_or("").starts_with("text/html"));
+        assert!(!no_route, "{path} has no server route ({})", res.status);
+    }
+}

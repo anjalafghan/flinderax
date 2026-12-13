@@ -15,6 +15,7 @@ const ROUTE_FILES: &[(&str, Option<&str>, &str)] = &[
     ("export.rs", None, ""),
     ("auth.rs", None, ""),
     ("reminders.rs", None, ""),
+    ("week.rs", None, ""),
     ("ingest/mod.rs", Some("signed_in"), "/api/ingest"),
     ("jar.rs", Some("dates"), "/api/dates"),
     ("jar.rs", Some("joy"), "/api/joy"),
@@ -66,7 +67,7 @@ fn swept() -> Vec<String> {
 #[tokio::test]
 async fn every_signed_in_get_answers_without_a_server_error() {
     let paths = swept();
-    for must in ["/api/wants", "/api/dashboard/summary", "/api/goals", "/api/ingest/transactions", "/api/dates/jar"] {
+    for must in ["/api/wants", "/api/week", "/api/dashboard/summary", "/api/goals", "/api/ingest/transactions", "/api/dates/jar"] {
         assert!(paths.iter().any(|p| p == must), "{must} is swept: {paths:?}");
     }
     let t = app().await;

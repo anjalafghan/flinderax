@@ -516,6 +516,8 @@ pub struct PlanInput {
     pub take_backs: Vec<TakeBackIn>,
     /// Every card EMI, as stored.
     pub emis: Vec<EmiIn>,
+    /// The weekly check's ticks, frozen weeks and rows (`db::week::load`).
+    pub week: crate::rules::week::WeekIn,
 }
 
 impl PlanInput {

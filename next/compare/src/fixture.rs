@@ -234,6 +234,7 @@ pub mod new {
             tapped: Vec::new(),
             take_backs: Vec::new(),
             emis: Vec::new(),
+            week: Default::default(),
         }
     }
 }

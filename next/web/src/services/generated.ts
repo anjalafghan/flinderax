@@ -66,7 +66,12 @@ idle_paise: number,
  * The month's wants: Dates, envelopes, wants paid as fixed payments, personal money, and
  * money taken back out of envelopes (Stage 3).
  */
-wants: WantsOut, };
+wants: WantsOut, 
+/**
+ * The weekly check: this week and last, the run, food nudges (Stage 4). Worked out on the
+ * final pass only (`replay::run`, F-M22); a replayed pass leaves it empty.
+ */
+week: WeekOut, };
 
 export type PeriodOut = { 
 /**
@@ -1021,3 +1026,57 @@ covered_paise: number,
 commitment_id: string | null, };
 
 export type LinkOut = { url: string, };
+
+export type WeekOut = { this: WeekView, last: WeekView, 
+/**
+ * Good weeks in a row, ending with the latest good week (this week counts once it is good).
+ */
+run: number, best_run: number, food: Array<FoodNudge>, 
+/**
+ * "Eating out ₹2,500 of your ₹4,000 this month", with a cap set.
+ */
+cap: string | null, 
+/**
+ * Last week's end-of-week words; `None` when last week was never ticked.
+ */
+ended: string | null, gym_target: number, healthy_target: number, };
+
+export type WeekView = { start: string, end: string, days: Array<DayView>, gym_days: number, healthy_days: number, spent_paise: number, share_paise: number, within_means: boolean, met: number, good: boolean, 
+/**
+ * The week has ended (its verdict can still change until it is frozen, 14 days after it starts).
+ */
+decided: boolean, };
+
+export type DayView = { day: string, 
+/**
+ * `None`: not answered.
+ */
+gym: boolean | null, healthy: boolean | null, 
+/**
+ * This week or last, and not in the future.
+ */
+can_change: boolean, 
+/**
+ * An eating-out debit that day.
+ */
+eating_out: boolean, };
+
+export type FoodNudge = { day: string, text: string, 
+/**
+ * Eating-out debits that day.
+ */
+orders: number, };
+
+export type TickBody = { 
+/**
+ * `YYYY-MM-DD`.
+ */
+day: string, habit: "gym" | "healthy", done: boolean, };
+
+export type FoodBody = { 
+/**
+ * `YYYY-MM-DD`.
+ */
+day: string, healthy: boolean, };
+
+export type TargetsBody = { gym_days: number, healthy_days: number, };

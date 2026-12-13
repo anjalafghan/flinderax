@@ -40,8 +40,9 @@ fn eating_out_refund(s: &SpendRowIn) -> bool {
 }
 
 /// "Was Tuesday healthy?" for a day with eating out and no healthy answer.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, ts_rs::TS)]
 pub struct FoodNudge {
+    #[ts(type = "string")]
     pub day: Date,
     pub text: String,
     /// Eating-out debits that day.

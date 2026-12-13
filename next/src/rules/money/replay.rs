@@ -412,7 +412,7 @@ pub fn run(input: &PlanInput) -> Plan {
             p.questions.push(before_question(&account_id, open, got, input.today, answers));
         }
     }
-    p
+    super::with_week(&cur, p)
 }
 
 /// What `parts` add up to.

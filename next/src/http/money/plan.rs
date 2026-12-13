@@ -10,7 +10,11 @@
 //! Every write runs in one `BEGIN IMMEDIATE` transaction that ends with a settle, and honours
 //! `Idempotency-Key`. Values that can't be used are a 422; an account that isn't theirs a 400.
 
-use axum::{extract::State, Extension, Json};
+use axum::{
+    extract::State,
+    response::{IntoResponse, Response},
+    Extension, Json,
+};
 use serde::{Deserialize, Serialize};
 
 use super::{begin_write, finish_write};
@@ -21,7 +25,7 @@ use crate::{
     },
     http::{
         auth::User,
-        error::{bad_request, not_found, unprocessable, AppError},
+        error::{bad_request, invalid_field, not_found, unprocessable, AppError},
     },
     rules::{
         dates::{month_key_of_index, parse_year_month},
@@ -383,12 +387,18 @@ fn check_settings(p: &PlanSettings) -> Result<(), AppError> {
     Ok(())
 }
 
-pub async fn settings_update(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<PlanSettings>) -> Result<Json<Done>, AppError> {
+pub async fn settings_update(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<PlanSettings>) -> Result<Response, AppError> {
     check_settings(&p)?;
     let (mut tx, _) = begin_write(&state, &user_id).await?;
+    // F-I12: frozen weeks are keyed by the day weeks start on, so it is fixed once one is frozen.
+    let week_start = crate::db::week::settings(&mut tx, &user_id).await?.week_start;
+    if p.week_start != week_start && crate::db::week::has_results(&mut tx, &user_id).await? {
+        let day = time::Weekday::Sunday.nth_next(week_start.clamp(0, 6) as u8);
+        return Ok(invalid_field("week_start", format!("Your weeks start on {day}; this keeps your good-week history right")));
+    }
     db::save_settings(&mut tx, &user_id, &p).await?;
     finish_write(&state, &user_id, tx).await?;
-    Ok(DONE)
+    Ok(Json(DONE.0).into_response())
 }
 
 /// Puts the budget settings back to their defaults (allowance by the usual share of income, top-up
@@ -396,7 +406,13 @@ pub async fn settings_update(State(state): State<AppState>, Extension((user_id, 
 /// postings on). Holder names and the rest of the row are left alone.
 pub async fn settings_reset(State(state): State<AppState>, Extension((user_id, _)): User) -> Result<Json<Done>, AppError> {
     let (mut tx, _) = begin_write(&state, &user_id).await?;
+    let week_start = crate::db::week::settings(&mut tx, &user_id).await?.week_start;
+    let keep_week = crate::db::week::has_results(&mut tx, &user_id).await?;
     db::reset_settings(&mut tx, &user_id).await?;
+    // F-I12: a frozen week keeps the day weeks start on.
+    if keep_week {
+        sqlx::query("UPDATE user_settings SET week_start = ? WHERE user_id = ?").bind(week_start).bind(&user_id).execute(&mut *tx).await?;
+    }
     finish_write(&state, &user_id, tx).await?;
     Ok(DONE)
 }

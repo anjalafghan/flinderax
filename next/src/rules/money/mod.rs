@@ -92,6 +92,9 @@ pub struct Plan {
     /// The month's wants: Dates, envelopes, wants paid as fixed payments, personal money, and
     /// money taken back out of envelopes (Stage 3).
     pub wants: WantsOut,
+    /// The weekly check: this week and last, the run, food nudges (Stage 4). Worked out on the
+    /// final pass only (`replay::run`, F-M22); a replayed pass leaves it empty.
+    pub week: crate::rules::week::out::WeekOut,
 }
 
 pub fn plan(input: &PlanInput) -> Plan {
@@ -180,7 +183,15 @@ pub(crate) fn plan_once(input: &PlanInput) -> Plan {
         wants,
         budget,
         spending,
+        week: Default::default(),
     }
+}
+
+/// [`plan_once`]'s plan with the week worked out (the final pass, F-M22).
+pub(crate) fn with_week(input: &PlanInput, mut p: Plan) -> Plan {
+    let period = Period::of(input.today, &input.incomes);
+    p.week = crate::rules::week::out::week_out(input, &p.budget, &period);
+    p
 }
 
 /// The goals spare money in reserve `reserve_id` may top up, highest priority first: the need goals

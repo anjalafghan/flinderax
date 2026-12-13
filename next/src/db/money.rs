@@ -186,6 +186,7 @@ pub async fn load_input(conn: &mut SqliteConnection, user_id: &str, today: Date,
     let tapped = dated::tapped(conn, user_id, offset_minutes).await?;
     let take_backs = wants::load_take_backs(conn, user_id, offset_minutes).await?;
     let emis = cards::load_emis(conn, user_id, today).await?;
+    let week = crate::db::week::load(conn, user_id, today, period.start, offset_minutes, &incomes).await?;
     Ok(PlanInput {
         today,
         accounts,
@@ -210,6 +211,7 @@ pub async fn load_input(conn: &mut SqliteConnection, user_id: &str, today: Date,
         tapped,
         take_backs,
         emis,
+        week,
     })
 }
 

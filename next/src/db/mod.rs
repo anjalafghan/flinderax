@@ -10,6 +10,7 @@ pub mod merchant_rules;
 pub mod money;
 pub mod reminders;
 pub mod users;
+pub mod week;
 
 /// WAL so reads never wait on the writer; `foreign_keys` ON, which the schema's `ON DELETE
 /// CASCADE`s rely on.

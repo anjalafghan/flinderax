@@ -81,7 +81,10 @@ fn week_spent_counts_only_personal() {
         fixed_row,
     ];
     let treats = [(date!(2026 - 12 - 15), 40_000), (date!(2026 - 12 - 01), 99_999)];
-    assert_eq!(week_spent(&rows, &treats, from, to), 50_000 + 70_000 - 30_000 - 40_000);
+    // The card counts by the month's card figure (S4-R10), never by its row: the row is here too
+    // and is not counted twice.
+    let card_days = [(date!(2026 - 12 - 15), 70_000), (date!(2026 - 12 - 21), 5_000)];
+    assert_eq!(week_spent(&rows, &card_days, &treats, from, to), 50_000 + 70_000 - 30_000 - 40_000);
 }
 
 #[test]
@@ -99,7 +102,7 @@ fn week_spent_leaves_out_other_weeks_pass_through_and_emergencies() {
         row("er", date!(2026 - 12 - 15), 1_000_000, true, "health", "hospital"),
         row("big refund", date!(2026 - 12 - 15), 5_000, false, "refund", "x"),
     ];
-    assert_eq!(week_spent(&rows, &[], from, to), 0, "floored at 0");
+    assert_eq!(week_spent(&rows, &[], &[], from, to), 0, "floored at 0");
 }
 
 #[test]
@@ -167,7 +170,7 @@ fn week_spent_leaves_out_what_pays_a_spread_payment() {
     let mut fare = row("fare", date!(2026 - 12 - 15), 60_000, true, "transport", "a cab");
     fare.spread_covered = 50_000;
     let rows = vec![row("food", date!(2026 - 12 - 14), 100_000, true, "food", "a cafe"), fare];
-    let spent = week_spent(&rows, &[], from, to);
+    let spent = week_spent(&rows, &[], &[], from, to);
     assert_eq!(spent, 100_000 + 10_000, "only the fare past the spread payment is spending");
     assert!(verdict(3, 5, spent, share(600_000, 30), 3, 5).within_means);
 }
@@ -189,15 +192,16 @@ fn the_week_counts_what_the_month_counts_around_a_fixed_payment() {
         .iter()
         .map(|r| SpendRowIn { matched: seen.matched.contains(&r.txn_id), ..row(&r.txn_id, r.on, r.amount, true, "uncategorized", "someone") })
         .collect();
-    assert_eq!(week_spent(&rows, &[], date!(2026 - 12 - 14), date!(2026 - 12 - 20)), 120_000);
+    assert_eq!(week_spent(&rows, &[], &[], date!(2026 - 12 - 14), date!(2026 - 12 - 20)), 120_000);
 
     // A card debit equal to a fixed payment charged to that card is the month's spending too: the
-    // month never matches card rows, so the loader never flags one.
+    // month counts the card's own figure (S4-R10), which the card days carry; the row never counts.
     let mut card = row("card", date!(2026 - 12 - 14), 120_000, true, "uncategorized", "someone");
     card.row.account_id = "card1".into();
     card.row.role = Role::Other;
     card.from_card = true;
-    assert_eq!(week_spent(&[card], &[], date!(2026 - 12 - 14), date!(2026 - 12 - 20)), 120_000);
+    assert_eq!(week_spent(std::slice::from_ref(&card), &[], &[], date!(2026 - 12 - 14), date!(2026 - 12 - 20)), 0);
+    assert_eq!(week_spent(&[card], &[(date!(2026 - 12 - 14), 120_000)], &[], date!(2026 - 12 - 14), date!(2026 - 12 - 20)), 120_000);
 }
 
 #[test]
@@ -229,11 +233,11 @@ proptest! {
             .collect();
         let treats: Vec<(Date, i64)> = treats.iter().map(|(d, a)| (start + Duration::days(*d), *a)).collect();
         let (from, to) = (date!(2026 - 12 - 14), date!(2026 - 12 - 20));
-        let s = week_spent(&rows, &treats, from, to);
+        let s = week_spent(&rows, &[], &treats, from, to);
         let debits: i64 = rows.iter().filter(|r| r.row.debit && r.row.on >= from && r.row.on <= to).map(|r| r.row.amount).sum();
         prop_assert!(s >= 0 && s <= debits);
         // A moved treat never raises the week's spend.
-        prop_assert!(week_spent(&rows, &[], from, to) >= s);
+        prop_assert!(week_spent(&rows, &[], &[], from, to) >= s);
     }
 
     #[test]

@@ -12,7 +12,7 @@ use crate::rules::{
     dates::parse_ymd_prefix,
     money::{
         calendar::{due_date_for, last_statement_date, month_index, next_statement_date, parse_year_month},
-        card_spend::{spent_for_card, Snap},
+        card_spend::{CardSnaps, Snap},
         cards::{after_statement, card_amounts, emi_effective, CardNumbers},
         input::EmiIn,
     },
@@ -168,10 +168,10 @@ pub async fn load_breakdowns(conn: &mut SqliteConnection, user_id: &str, only_ca
 
 type SnapRow = (String, i64, i64, Option<i64>, Option<i64>, String, bool, Option<i64>, Option<i64>, String);
 
-/// Spent on each card since the baseline of the pay period starting `period_start`, with that
-/// baseline's day (see [`spent_for_card`]). Cards with no snapshot at all are left out, so their
-/// spend is "not tracked".
-pub async fn spent_this_period(conn: &mut SqliteConnection, user_id: &str, period_start: Date, today: Date) -> sqlx::Result<HashMap<String, (i64, Date)>> {
+/// Every card's snapshots, with its cycle and the day it was added (card id -> them). Cards with no
+/// snapshot at all are left out, so their spend is "not tracked". A snapshot is dated by its UTC
+/// day, as the old app read it; an EMI's principal comes off its exposure as of `today`.
+pub async fn card_snaps(conn: &mut SqliteConnection, user_id: &str, today: Date) -> sqlx::Result<HashMap<String, CardSnaps>> {
     let rows: Vec<SnapRow> = sqlx::query_as(
         "SELECT s.card_id, s.total_due_paise, s.outstanding_paise, s.unbilled_spent_paise, s.unbilled_credit_paise, s.created_at,
                 s.is_starting, c.statement_day, c.due_day, c.created_at
@@ -182,21 +182,15 @@ pub async fn spent_this_period(conn: &mut SqliteConnection, user_id: &str, perio
     .fetch_all(&mut *conn)
     .await?;
     let emis = emi_sums(&mut *conn, user_id, today).await?;
-
-    struct PerCard {
-        snaps: Vec<Snap>,
-        cycle: Option<(u8, u8)>,
-        card_created: Option<Date>,
-    }
-    let mut by_card: HashMap<String, PerCard> = HashMap::new();
+    let mut by_card: HashMap<String, CardSnaps> = HashMap::new();
     for (card_id, total_due, outstanding, us, uc, created_at, is_starting, sd, dd, card_created) in rows {
         // The snapshot's UTC day, as the old app read it.
         let Some(date) = parse_ymd_prefix(&created_at) else { continue };
         let loan = emis.get(&card_id).map_or(0, |e| e.1);
-        let entry = by_card.entry(card_id).or_insert_with(|| PerCard {
+        let entry = by_card.entry(card_id).or_insert_with(|| CardSnaps {
             snaps: Vec::new(),
             cycle: sd.zip(dd).and_then(|(a, b)| Some((u8::try_from(a).ok()?, u8::try_from(b).ok()?))),
-            card_created: parse_ymd_prefix(&card_created),
+            created: parse_ymd_prefix(&card_created),
         });
         entry.snaps.push(Snap {
             date,
@@ -209,10 +203,14 @@ pub async fn spent_this_period(conn: &mut SqliteConnection, user_id: &str, perio
             is_starting,
         });
     }
-    Ok(by_card
-        .into_iter()
-        .filter_map(|(card_id, c)| Some((card_id, spent_for_card(&c.snaps, c.cycle, c.card_created, period_start, today)?)))
-        .collect())
+    Ok(by_card)
+}
+
+/// Spent on each card since the baseline of the pay period starting `period_start`, with that
+/// baseline's day (see [`CardSnaps::spent`]). Cards with no snapshot at all are left out, so their
+/// spend is "not tracked".
+pub async fn spent_this_period(conn: &mut SqliteConnection, user_id: &str, period_start: Date, today: Date) -> sqlx::Result<HashMap<String, (i64, Date)>> {
+    Ok(card_snaps(conn, user_id, today).await?.into_iter().filter_map(|(card_id, c)| Some((card_id, c.spent(period_start, today)?))).collect())
 }
 
 // ---------- the card routes' SQL (`http::money::cards`) ----------
@@ -383,7 +381,7 @@ pub enum SnapshotDeleted {
     /// It is the card's only snapshot.
     OnlyOne,
     /// It is the balance the card's spending is counted from: the starting one, or the base of the
-    /// pay period starting `period_start` (the latest on or before it, as [`spent_for_card`] reads it).
+    /// pay period starting `period_start` (the latest on or before it, as [`CardSnaps::spent`] reads it).
     Base,
 }
 

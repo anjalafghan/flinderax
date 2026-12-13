@@ -116,6 +116,7 @@ pub fn fixture() -> PlanInput {
         tapped: Vec::new(),
         take_backs: Vec::new(),
         emis: Vec::new(),
+        week: Default::default(),
     }
 }
 
@@ -196,5 +197,6 @@ pub fn gold() -> PlanInput {
         tapped: Vec::new(),
         take_backs: Vec::new(),
         emis: Vec::new(),
+        week: Default::default(),
     }
 }
