@@ -81,6 +81,12 @@ pub(crate) fn route_paths(text: &str) -> Vec<(String, Method)> {
     out
 }
 
+/// `path` nested under `prefix` as axum 0.8 joins them: a nest's `/` route is the prefix itself
+/// (`/api/couple`, which is what axum matches and `MatchedPath` reports; `/api/couple/` is a 404).
+fn nested(prefix: &str, path: &str) -> String {
+    if path == "/" && !prefix.is_empty() { prefix.to_string() } else { format!("{prefix}{path}") }
+}
+
 /// Every `(full path, method)` in the route tables of `ROUTE_FILES`, with each file's prefix.
 pub(crate) fn all_routes() -> Vec<(String, Method)> {
     let src = concat!(env!("CARGO_MANIFEST_DIR"), "/src/");
@@ -88,7 +94,7 @@ pub(crate) fn all_routes() -> Vec<(String, Method)> {
     for (file, func, prefix) in ROUTE_FILES {
         let text = std::fs::read_to_string(format!("{src}{file}")).unwrap_or_else(|e| panic!("{file}: {e}"));
         let text = func.map_or(text.as_str(), |f| body(&text, f));
-        out.extend(route_paths(text).into_iter().map(|(p, m)| (format!("{prefix}{p}"), m)));
+        out.extend(route_paths(text).into_iter().map(|(p, m)| (nested(prefix, &p), m)));
     }
     out
 }

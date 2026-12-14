@@ -139,7 +139,11 @@ export type TokenView = { id: string, name: string, scopes: Array<string>, creat
 
 export type CreatedToken = { token: string, id: string, name: string, scopes: Array<string>, created_at: string, expires_at: string | null, };
 
-export type AuditView = { id: number, token_id: string, method: string, route: string, status: number, created_at: string, };
+export type AuditView = { id: number, token_id: string, method: string, route: string, 
+/**
+ * The answer's status; 0 while the write is still running (its row is written first).
+ */
+status: number, created_at: string, };
 
 export type TokenInfo = { id: string, scopes: Array<string>, };
 

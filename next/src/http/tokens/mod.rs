@@ -74,6 +74,7 @@ pub struct AuditView {
     pub token_id: String,
     pub method: String,
     pub route: String,
+    /// The answer's status; 0 while the write is still running (its row is written first).
     pub status: i64,
     pub created_at: String,
 }

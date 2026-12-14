@@ -44,8 +44,10 @@ pub struct AuditRow<'a> {
     pub created_at: &'a str,
 }
 
-pub async fn audit(db: &SqlitePool, row: &AuditRow<'_>) -> sqlx::Result<()> {
-    sqlx::query("INSERT INTO audit_log (token_id, user_id, method, route, status, created_at) VALUES (?, ?, ?, ?, ?, ?)")
+/// Writes an audit row; its id. A write is recorded with status 0 before it runs (so a write is
+/// never left unrecorded) and given its answer's status by [`audit_status`] once it has one.
+pub async fn audit(db: &SqlitePool, row: &AuditRow<'_>) -> sqlx::Result<i64> {
+    let done = sqlx::query("INSERT INTO audit_log (token_id, user_id, method, route, status, created_at) VALUES (?, ?, ?, ?, ?, ?)")
         .bind(row.token_id)
         .bind(row.user_id)
         .bind(row.method)
@@ -54,6 +56,12 @@ pub async fn audit(db: &SqlitePool, row: &AuditRow<'_>) -> sqlx::Result<()> {
         .bind(row.created_at)
         .execute(db)
         .await?;
+    Ok(done.last_insert_rowid())
+}
+
+/// Sets the answer's status on audit row `id` (written by [`audit`] before the write ran).
+pub async fn audit_status(db: &SqlitePool, id: i64, status: u16) -> sqlx::Result<()> {
+    sqlx::query("UPDATE audit_log SET status = ? WHERE id = ?").bind(i64::from(status)).bind(id).execute(db).await?;
     Ok(())
 }
 
