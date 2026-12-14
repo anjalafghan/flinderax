@@ -58,6 +58,13 @@ types!(
     crate::http::ingest::StatementResult,
     crate::http::ingest::BalanceKept,
     crate::http::ingest::BalanceUpdated,
+    // Money: the month's transactions (`/api/ingest/transactions*`)
+    crate::db::ledger::TxnRow,
+    crate::http::ingest::UpdateTxn,
+    crate::http::ingest::UpdateResult,
+    crate::http::ingest::CreateTxn,
+    crate::http::ingest::Created,
+    crate::http::ingest::TxnId,
     // The bank-texts key (`/api/ingest/key/*`, shown on Me)
     crate::http::ingest::KeyStatus,
     crate::http::ingest::NewKey,

@@ -1,5 +1,6 @@
 import { expect, test } from "./fixtures";
 import { register, uniqueName } from "./helpers";
+import { BASE_URL } from "./playwright.config";
 
 // Me: a Claude connector token is made, read once, opens /api/token-info with the chosen scopes,
 // is revoked, and then opens nothing; the bank-texts key is shown once after a confirm.
@@ -8,7 +9,7 @@ test("a connector token is shown once, works with its scopes, and stops when rev
   await register(page, uniqueName("me"));
   await page.goto("/me");
   await expect(page.getByRole("heading", { name: "Claude connector" })).toBeVisible();
-  await expect(page.getByText(/^Connector address: http:\/\/127\.0\.0\.1:3124\/mcp$/)).toBeVisible();
+  await expect(page.getByText(`Connector address: ${BASE_URL}/mcp`, { exact: true })).toBeVisible();
 
   await page.getByLabel("Name").fill("E2E laptop");
   await page.getByRole("checkbox", { name: "Change Dates" }).uncheck();

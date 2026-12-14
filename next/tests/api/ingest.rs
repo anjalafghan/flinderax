@@ -2,6 +2,7 @@
 //! the category a correction teaches, and how fresh each balance is. The parser's own fixtures are
 //! the ported modules below.
 
+mod manual;
 mod sms_fixtures;
 mod sms_parse_golden;
 mod statement_notes;

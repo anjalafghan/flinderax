@@ -280,7 +280,7 @@ pub async fn only_cash_account<'e>(db: impl SqliteExecutor<'e>, user_id: &str) -
 // ---------- transactions ----------
 
 /// A transaction as the web shows it (the old `TxnRow`).
-#[derive(Serialize, sqlx::FromRow, Debug)]
+#[derive(Serialize, sqlx::FromRow, Debug, ts_rs::TS)]
 pub struct TxnRow {
     pub txn_id: String,
     pub occurred_on: String,
@@ -297,11 +297,14 @@ pub struct TxnRow {
     pub created_at: String,
     /// The category was set by hand, so automatic re-checks leave it alone.
     pub category_locked: bool,
+    /// A statement listed it (a bank text it confirmed, or a line it added), preflight M13.
+    pub on_statement: bool,
     /// The person's own UPI note ("CAB RIDE TO METRO"): the `note` column a statement filled, else
     /// the remark in the row's raw narration. Never the narration itself (it carries the payee's VPA).
     pub note: Option<String>,
     /// The raw text the row was read from, only to find a remark when `note` is blank. Never sent.
     #[serde(skip)]
+    #[ts(skip)]
     pub raw: Option<String>,
 }
 
@@ -317,7 +320,7 @@ impl TxnRow {
 
 const TXN_COLS: &str = "SELECT t.txn_id, t.occurred_on, t.direction, t.amount_paise, t.merchant, t.category,
         t.card_id, t.account_id, COALESCE(c.card_name, a.name) AS source_name, t.last4, t.source,
-        t.created_at, t.category_locked, t.note AS note, t.raw_text AS raw
+        t.created_at, t.category_locked, (t.on_statement = 1 OR t.dedupe_key LIKE 'stmt:%') AS on_statement, t.note AS note, t.raw_text AS raw
    FROM transactions t
    LEFT JOIN cards c ON c.card_id = t.card_id
    LEFT JOIN accounts a ON a.account_id = t.account_id";
@@ -402,6 +405,73 @@ pub async fn set_category<'e>(db: impl SqliteExecutor<'e>, user_id: &str, txn_id
         .execute(db)
         .await?
         .rows_affected())
+}
+
+/// A row typed by hand (D21): `source = 'manual'`, its category locked, made at `now`.
+pub struct NewManual<'a> {
+    pub user_id: &'a str,
+    pub occurred_on: &'a str,
+    pub direction: &'a str,
+    pub amount_paise: i64,
+    pub merchant: Option<&'a str>,
+    pub category: &'a str,
+    pub account_id: Option<&'a str>,
+    pub card_id: Option<&'a str>,
+}
+
+/// Inserts a hand-typed row; its id. The dedupe key is its own (`manual:<id>`): two equal hand
+/// entries are two payments, and a statement never matches one (`find_alert_to_confirm`).
+pub async fn insert_manual(db: &mut SqliteConnection, t: &NewManual<'_>, now: OffsetDateTime) -> sqlx::Result<String> {
+    let txn_id = nanoid::nanoid!();
+    sqlx::query(
+        "INSERT INTO transactions (txn_id, user_id, occurred_on, direction, amount_paise, merchant, category, account_id, card_id, source, dedupe_key, category_locked, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'manual', ?, 1, ?)",
+    )
+    .bind(&txn_id)
+    .bind(t.user_id)
+    .bind(t.occurred_on)
+    .bind(t.direction)
+    .bind(t.amount_paise)
+    .bind(t.merchant)
+    .bind(t.category)
+    .bind(t.account_id)
+    .bind(t.card_id)
+    .bind(format!("manual:{txn_id}"))
+    .bind(crate::time::to_rfc3339(now))
+    .execute(db)
+    .await?;
+    Ok(txn_id)
+}
+
+/// Deletes the user's row `txn_id` with every balance move it made, each account brought back in
+/// step. Whether there was such a row.
+pub async fn delete_manual(db: &mut SqliteConnection, user_id: &str, txn_id: &str) -> sqlx::Result<bool> {
+    let moves: Vec<String> = sqlx::query_scalar(
+        "SELECT m.move_id FROM balance_moves m JOIN transactions t ON t.txn_id = m.txn_id WHERE t.txn_id = ? AND t.user_id = ?",
+    )
+    .bind(txn_id)
+    .bind(user_id)
+    .fetch_all(&mut *db)
+    .await?;
+    for m in moves {
+        remove_move(&mut *db, &m).await?;
+    }
+    Ok(sqlx::query("DELETE FROM transactions WHERE txn_id = ? AND user_id = ?").bind(txn_id).bind(user_id).execute(db).await?.rows_affected() > 0)
+}
+
+/// Whether a date (`joy_history_txns`) holds the row.
+pub async fn linked_to_date<'e>(db: impl SqliteExecutor<'e>, txn_id: &str) -> sqlx::Result<bool> {
+    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM joy_history_txns WHERE txn_id = ?)").bind(txn_id).fetch_one(db).await
+}
+
+/// The kind (`bank`, `fd`, `rd`, `cash`) of the user's account, when it is theirs.
+pub async fn account_kind<'e>(db: impl SqliteExecutor<'e>, user_id: &str, account_id: &str) -> sqlx::Result<Option<String>> {
+    sqlx::query_scalar("SELECT kind FROM accounts WHERE account_id = ? AND user_id = ?").bind(account_id).bind(user_id).fetch_optional(db).await
+}
+
+/// Whether the card is the user's.
+pub async fn owns_card<'e>(db: impl SqliteExecutor<'e>, user_id: &str, card_id: &str) -> sqlx::Result<bool> {
+    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM cards WHERE card_id = ? AND user_id = ?)").bind(card_id).bind(user_id).fetch_one(db).await
 }
 
 #[cfg(test)]
