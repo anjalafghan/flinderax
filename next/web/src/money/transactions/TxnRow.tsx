@@ -1,0 +1,99 @@
+import { Lock } from "lucide-react";
+import { useState } from "react";
+
+import { Chip, pillClass } from "@/components/ui/panel";
+import { Select } from "@/components/ui/select";
+import type { TxnRow as Txn } from "@/services/generated";
+import { inr, shortDate } from "../format";
+import { payeeOf, sourceLabel, useDeleteTxn, useUpdateTxn } from "./api";
+import { CATEGORIES, categoryLabel } from "./categories";
+
+/**
+ * One transaction: the payee and its note, the amount, where it was paid from, its category (choosing
+ * one files it by hand, which locks it), what kind of row it is, and Delete for a row typed by hand.
+ */
+export function TxnRow({ t }: { t: Txn }) {
+  const update = useUpdateTxn();
+  const remove = useDeleteTxn();
+  const [asking, setAsking] = useState(false);
+  const payee = payeeOf(t);
+  // Until the list comes back, the select shows what was chosen.
+  const [chosen, setChosen] = useState<string | null>(null);
+  // A refused re-file shows the row as it is.
+  const mine = update.error ? null : chosen;
+  const category = mine ?? t.category;
+  const locked = t.category_locked || mine !== null;
+  const credit = t.direction === "credit";
+  const refile = (value: string) => {
+    setChosen(value);
+    update.submit({ txn_id: t.txn_id, category: value });
+  };
+  const error = update.error ?? remove.error;
+  return (
+    <li aria-label={payee} className="flex flex-col gap-2 border-b border-separator py-3 last:border-b-0">
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <p className="m-0 truncate text-label-md text-foreground">{payee}</p>
+          {t.note && <p className="m-0 truncate text-body-sm text-muted-foreground">{t.note}</p>}
+          <p className="m-0 flex flex-wrap gap-1.5 text-body-sm text-muted-foreground">
+            <span>{shortDate(t.occurred_on)}</span>
+            {t.source_name && (
+              <>
+                <span aria-hidden>·</span>
+                <span>{t.source_name}</span>
+              </>
+            )}
+          </p>
+        </div>
+        <p className="m-0 shrink-0 font-mono text-metric-md tabular-nums text-foreground">
+          {credit ? "+" : "−"}
+          {inr(t.amount_paise)}
+        </p>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <Select
+          aria-label={`Category for ${payee}`}
+          value={category}
+          onChange={(e) => refile(e.target.value)}
+          disabled={update.isPending}
+          className="h-9 w-auto min-w-40 text-label-md md:text-label-md"
+        >
+          {/* A category this list doesn't know is still shown as it is. */}
+          {!CATEGORIES.some((c) => c.value === category) && <option value={category}>{categoryLabel(category)}</option>}
+          {CATEGORIES.map((c) => (
+            <option key={c.value} value={c.value}>
+              {c.label}
+            </option>
+          ))}
+        </Select>
+        {locked && (
+          <span role="img" aria-label="Category fixed by hand" title="Category fixed by hand" className="inline-flex text-muted-foreground">
+            <Lock aria-hidden className="h-3.5 w-3.5" />
+          </span>
+        )}
+        <Chip>{sourceLabel(t)}</Chip>
+        {t.source === "manual" && !asking && (
+          <button type="button" className={`${pillClass} ml-auto`} onClick={() => setAsking(true)}>
+            Delete
+          </button>
+        )}
+      </div>
+      {asking && (
+        <div role="group" aria-label="Delete this transaction" className="surface-enter flex flex-wrap items-center gap-2">
+          <p className="m-0 text-body-sm text-foreground">Delete this transaction? Its balance change goes too.</p>
+          <button type="button" className={pillClass} disabled={remove.isPending} onClick={() => remove.submit({ txn_id: t.txn_id })}>
+            Yes, delete
+          </button>
+          <button type="button" className={pillClass} onClick={() => setAsking(false)}>
+            Keep it
+          </button>
+        </div>
+      )}
+      {error && (
+        <p role="alert" className="m-0 text-body-sm text-accent-red">
+          {error.message}
+        </p>
+      )}
+    </li>
+  );
+}

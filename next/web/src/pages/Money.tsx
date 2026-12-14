@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { useLocation } from "react-router-dom";
 
-import { Panel, SectionHead } from "@/components/ui/panel";
+import { Panel, PillLink, SectionHead } from "@/components/ui/panel";
 import { Bills } from "@/money/Bills";
 import { DateGroups } from "@/money/DateGroups";
 import { EarmarkBar } from "@/money/EarmarkBar";
@@ -13,8 +13,8 @@ import { Wants } from "@/money/wants/Wants";
 import { partlySeen, unseenByAccount, useMoves, usePlan } from "@/money/api";
 
 /**
- * The Money place: safe to spend, the questions, "Was this one date?", each account's earmarks, goals,
- * wants, bills, then a statement import.
+ * The Money place: safe to spend, links to Transactions and Cards, the questions, "Was this one date?",
+ * each account's earmarks, goals, wants, bills, then a statement import.
  */
 export default function MoneyPage() {
   const plan = usePlan();
@@ -31,6 +31,10 @@ export default function MoneyPage() {
       {plan.data && (
         <>
           <Headline plan={plan.data} />
+          <nav aria-label="Money pages" className="flex flex-wrap gap-2">
+            <PillLink to="/money/transactions">Transactions</PillLink>
+            <PillLink to="/money/cards">Cards</PillLink>
+          </nav>
           <Questions />
           <DateGroups />
           <section aria-labelledby="accounts-h" className="flex flex-col gap-3">

@@ -2,7 +2,8 @@ import { defineConfig } from "@playwright/test";
 
 // Browser tests of the rebuilt app (next/), against a throw-away server (see serve.sh).
 // Run from the repo root: bun run next:e2e.
-export const BASE_URL = "http://127.0.0.1:3124";
+// NEXT_E2E_PORT moves it, so worktrees can run their suites side by side.
+export const BASE_URL = `http://127.0.0.1:${process.env.NEXT_E2E_PORT ?? "3124"}`;
 
 export default defineConfig({
   testDir: ".",

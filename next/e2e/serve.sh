@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 rm -rf e2e/.tmp && mkdir -p e2e/.tmp
 bun run --cwd web build >/dev/null
 SQLX_OFFLINE=true cargo build --bin joy
-export PORT=3124
+export PORT="${NEXT_E2E_PORT:-3124}"
 export DATABASE_URL="sqlite://$PWD/e2e/.tmp/e2e.db?mode=rwc"
 export JOY_PHOTOS_DIR="$PWD/e2e/.tmp/photos"
 export PASETO_KEY="$(head -c 32 /dev/zero | base64)"

@@ -2,10 +2,12 @@
 //! (the phone's SMS forwarder, authenticated by its own long-lived key). The paths are the old
 //! app's, so its web and the Jar keep working.
 
+mod manual;
 mod statement;
 mod text;
 mod upload;
 
+pub use manual::{CreateTxn, Created, TxnId};
 pub use statement::{BalanceKept, StatementInput, StatementResult, import_and_catch_up, import_statement};
 pub use text::{BalanceUpdated, IngestResult, Received, ingest_text};
 
@@ -194,20 +196,30 @@ fn check_category(c: &str) -> Result<(), AppError> {
     if CATEGORIES.contains(&c) { Ok(()) } else { Err(bad_request("unknown category")) }
 }
 
-#[derive(Deserialize)]
+/// `POST /api/ingest/transactions/update`.
+#[derive(Deserialize, ts_rs::TS)]
 pub struct UpdateTxn {
     pub txn_id: String,
     /// Left out: the category stays (to fix only the amount or day).
+    #[serde(default)]
+    #[ts(optional)]
     pub category: Option<String>,
+    #[serde(default)]
+    #[ts(optional)]
     pub merchant: Option<String>,
     #[serde(default)]
+    #[ts(as = "Option<bool>", optional)]
     pub remember: bool,
     /// A new amount or day: only for a row typed in by hand. The bank's own rows keep the bank's.
+    #[serde(default)]
+    #[ts(optional)]
     pub amount_paise: Option<i64>,
+    #[serde(default)]
+    #[ts(optional)]
     pub occurred_on: Option<String>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
 pub struct UpdateResult {
     pub status: bool,
     /// Other uncategorised transactions the new rule also applied to.
@@ -393,6 +405,8 @@ fn signed_in(state: AppState) -> Router {
         .route("/recategorize", post(recategorize))
         .route("/transactions", get(list))
         .route("/transactions/update", post(update))
+        .route("/transactions/create", post(manual::create))
+        .route("/transactions/delete", post(manual::delete))
         .route("/unrecognized", get(unrecognized))
         .route("/unrecognized/dismiss", post(unrecognized_dismiss))
         .route("/key/status", get(key_status))
@@ -414,5 +428,16 @@ mod tests {
     fn month_bounds_cross_the_year() {
         assert_eq!(month_bounds("2026-12"), Some(("2026-12-01".into(), "2027-01-01".into())));
         assert_eq!(month_bounds("2026-13"), None);
+    }
+
+    /// The Transactions page's category select lists exactly the categories the server accepts.
+    #[test]
+    fn the_web_lists_every_category() {
+        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/web/src/money/transactions/categories.ts")).unwrap();
+        let mut listed: Vec<&str> = text.split("value: \"").skip(1).filter_map(|s| s.split('"').next()).collect();
+        let mut known = CATEGORIES.to_vec();
+        listed.sort_unstable();
+        known.sort_unstable();
+        assert_eq!(listed, known, "web/src/money/transactions/categories.ts and alerts::CATEGORIES differ");
     }
 }

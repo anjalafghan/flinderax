@@ -214,6 +214,67 @@ set_on: string, statement_paise: number, statement_on: string, };
 
 export type BalanceUpdated = { account_name: string, balance_paise: number, };
 
+export type TxnRow = { txn_id: string, occurred_on: string, direction: string, amount_paise: number, merchant: string | null, category: string, card_id: string | null, account_id: string | null, 
+/**
+ * The card's or account's name.
+ */
+source_name: string | null, last4: string | null, source: string, created_at: string, 
+/**
+ * The category was set by hand, so automatic re-checks leave it alone.
+ */
+category_locked: boolean, 
+/**
+ * A statement listed it (a bank text it confirmed, or a line it added), preflight M13.
+ */
+on_statement: boolean, 
+/**
+ * The person's own UPI note ("CAB RIDE TO METRO"): the `note` column a statement filled, else
+ * the remark in the row's raw narration. Never the narration itself (it carries the payee's VPA).
+ */
+note: string | null, };
+
+export type UpdateTxn = { txn_id: string, 
+/**
+ * Left out: the category stays (to fix only the amount or day).
+ */
+category?: string, merchant?: string, remember?: boolean, 
+/**
+ * A new amount or day: only for a row typed in by hand. The bank's own rows keep the bank's.
+ */
+amount_paise?: number, occurred_on?: string, };
+
+export type UpdateResult = { status: boolean, 
+/**
+ * Other uncategorised transactions the new rule also applied to.
+ */
+recategorized: number, };
+
+export type CreateTxn = { 
+/**
+ * `YYYY-MM-DD`: today or before, within about three years.
+ */
+occurred_on: string, 
+/**
+ * `debit` (paid) or `credit` (received).
+ */
+direction: string, 
+/**
+ * Rupees as typed ("120", "₹1,200.50"): the server turns them into paise.
+ */
+amount: string, merchant?: string, category: string, 
+/**
+ * A cash account (its balance moves). Left out with no card: the only cash account.
+ */
+account_id?: string, 
+/**
+ * A card: a record only, the card's money comes from its snapshots.
+ */
+card_id?: string, };
+
+export type Created = { txn_id: string, };
+
+export type TxnId = { txn_id: string, };
+
 export type KeyStatus = { has_key: boolean, created_at: string | null, last_used_at: string | null, };
 
 export type NewKey = { key: string, };
