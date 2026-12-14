@@ -222,7 +222,10 @@ and removes the copy. `joy-app.db` is only ever read, so it stays the rollback.
    in `logs/`), what the old app shows: Today's "Left to spend this period", each account's balance
    and each card's owed figure.
 4. **flyctl signed in:** `fly auth whoami` (else the owner runs `fly auth login`).
-5. **Production's secrets (names only):** `fly secrets list -a joy`. Expected:
+5. **Production's secrets (names only):** `fly secrets list -a joy`. On 14 Dec 2026 production had
+   `PASETO_KEY`, `DATES_URL_KEY`, `SIGNUP_CODE`, `PUSH_RUN_TOKEN` and `VAPID_PRIVATE_KEY` (plus older
+   names neither app reads), and **no `BACKUP_RUN_TOKEN`**: next's backup routes then use
+   `PUSH_RUN_TOKEN`, as the old app's do. Expected at the cutover:
    - `PASETO_KEY`: required. Sessions and (without `DATES_URL_KEY`) signed links derive from it,
      identically in both apps.
    - `DATES_URL_KEY`: if present, it carries over. If absent, do **not** set it now: both apps then
@@ -243,7 +246,9 @@ and removes the copy. `joy-app.db` is only ever read, so it stays the rollback.
    - `logs/cutover/rollback-commit.txt`: develop's commit (the old app's source);
    - `logs/cutover/machines.txt` and `volumes.txt`.
    Read the image reference back aloud (`cat logs/cutover/rollback.txt`): one line, no header.
-   Note `<machine-id>` and `<volume-id>` from its output.
+   Note `<machine-id>` and `<volume-id>` from its output. On 14 Dec 2026 (a read-only dry run) they
+   were machine `185e7ddc9ee1e8` (state `suspended`) and volume `vol_4oj831wg087z2m2r` (`joy_data`,
+   1 GB, `sin`), the one machine attached; confirm they are still the same.
 
 > ### GATE: owner's final yes
 >
@@ -263,8 +268,9 @@ and removes the copy. `joy-app.db` is only ever read, so it stays the rollback.
    `head -n -K` line on macOS before the photos; that is known (the photos come in 2.3).
 3. **Fresh pull and checker:** `bash scripts/pull-prod.sh --old` (database and photos into
    `local-data/`), then `bun run next:compare -- --old ../../local-data/joy.db --work
-   ../../local-data/compare`. Expected: exit 0, `G1 ×6`, `S2-R29 ×6`, `S2-R40 ×12`, `UNEXPLAINED 0`.
-   Anything else: stop, report, no deploy.
+   ../../local-data/compare`. Expected: exit 0 at the fresh-pull baseline (below, "Checker
+   baseline"): `G1 ×4`, `R:S2-R29 ×6`, `R:S2-R40 ×12` plus the 12 `pots.spending.free` lines allowed
+   under `R:S2-R40` (ruling T14-R1), `UNEXPLAINED 0`. Anything else: stop, report, no deploy.
 4. **Merge** (preflight M20). In the main checkout on `develop`, with nothing staged:
    - move the untracked copies aside: `mv docs/superpowers logs/cutover/untracked-docs-superpowers`
      (`.claude/launch.json` is the owner's; leave it);
@@ -282,10 +288,14 @@ and removes the copy. `joy-app.db` is only ever read, so it stays the rollback.
    `fly ssh console -a joy -C "ls -la /data"` (expect `joy-app.db`, `joy-photos/`, `backups/`; no
    `next.db`, no `next.cutover-done`, no `next-import-src/`; if any is there, stop and go to 7.4 first).
    Then stop it with time to close its pool, so no `-wal` writer is left:
-   `fly machine stop <machine-id> -a joy --signal SIGTERM --timeout 30` (check `fly machine stop
-   --help` for the flag names on this flyctl), and `fly machines list -a joy` shows it `stopped`.
+   `fly machine stop <machine-id> -a joy --signal SIGTERM --timeout 30` (`--timeout` is the seconds
+   before SIGKILL), and `fly machines list -a joy` shows it `stopped`.
    Go straight on: any request (a bank text) would start the old app again.
-3. **Logs in a second pane, saved:** `fly logs -a joy | tee logs/cutover/deploy-logs.txt`.
+3. **Logs in a second pane, saved:** `mkdir -p logs/cutover && fly logs -a joy | tee
+   logs/cutover/import-report.txt`. This file is the cutover boot's import report that
+   `next/scripts/cutover-verify.sh` reads (its default `IMPORT_REPORT`); keep the pane running until
+   step 3.4's last line, then stop it with Ctrl-C. If the pane missed the boot, `fly logs -a joy
+   --no-tail > logs/cutover/import-report.txt` fetches what Fly still buffers.
 4. **Deploy with the one-time import:**
    `cd next && fly deploy --depot=false -e JOY_CUTOVER_IMPORT=1 2>&1 | tee ../logs/cutover/deploy.txt; cd ..`.
    If the machine is left stopped, `curl -fsS --max-time 120 https://joy.fly.dev/healthz` starts it.
@@ -305,25 +315,27 @@ and removes the copy. `joy-app.db` is only ever read, so it stays the rollback.
 
 ### 4. Verify
 
-1. **The import report** (preflight F-C4: compare reports, never live table counts, which change as
-   soon as anyone signs in or a text arrives; a live count difference is never a rollback trigger).
-   - Fetch the frozen old file: `mkdir -p logs/cutover/verify && fly ssh sftp get -a joy /data/joy-app.db
-     logs/cutover/verify/joy-app.db` (and `fly ssh sftp get -a joy /data/joy-app.db-wal
-     logs/cutover/verify/joy-app.db-wal || true`).
-   - Import it here with the same code: `SQLX_OFFLINE=true cargo build --release --manifest-path
-     next/Cargo.toml --bin joy && next/target/release/joy import --from logs/cutover/verify/joy-app.db
-     --to logs/cutover/verify/local-next.db --archive logs/cutover/verify/archive >
-     logs/cutover/verify/local-report.txt`.
-   - `bash next/scripts/cutover-report-diff.sh logs/cutover/deploy-logs.txt
-     logs/cutover/verify/local-report.txt` → "the reports agree", exit 0. Its first lines give the
-     table count and how many say `MISMATCH` (must be 0).
-   - The checker on the frozen file: `bun run next:compare -- --old "$PWD/logs/cutover/verify/joy-app.db"
-     --work "$PWD/logs/cutover/verify/compare"` → exit 0 at the baseline, `UNEXPLAINED 0`.
-   - Task 14's `bun run next:cutover-verify -- logs/cutover/verify` does the above in one go (and the
-     export check on the local import) when it is on `develop`; either way, the same pass rule.
-   - The volume: `fly ssh console -a joy -C "ls -la /data /data/next-archive"`: `next.db`,
-     `next.cutover-done`, `next-archive/removed-<cutover day>.json` and `pending-<cutover day>.json`,
-     `joy-app.db` with its pre-deploy time and size, no `next-import-src/`, no `next.db.importing`.
+1. **The verification** (preflight F-C4, F-I11; Task 14): `bun run next:cutover-verify --
+   logs/cutover/verify`, run from the commit that was deployed, on the cutover day if possible. It
+   pulls `/data/joy-app.db` and `/data/next.db` read-only into `logs/cutover/verify/`, imports the
+   pulled copy locally and serves it on loopback. **Pass = exit 0 with all three of:**
+   - **the import report is equal:** the local import's report (every table's old and new count, and
+     the repairs) equals the cutover boot's in `logs/cutover/import-report.txt`, and the frozen
+     `joy-app.db`'s sha256 equals the fingerprint the boot logged;
+   - **export answers 200** for every user on the local import;
+   - **the checker exits 0** on the frozen file (at the baseline below, `UNEXPLAINED 0`).
+   Live table counts of `next.db` are printed as `INFO` only: they change as soon as anyone signs in
+   or a text arrives, and are never a rollback trigger. On another day than the cutover's, a repairs
+   difference is a `WARN` to read line by line; per-table counts must still match.
+   `bash next/scripts/cutover-report-diff.sh logs/cutover/import-report.txt <local report>` is a
+   second look at the report alone.
+   **Never point `joy import` at `/data/joy-app.db` itself** (on the volume, through `fly ssh
+   console`): opening the original can leave a `-shm` beside the rollback file, or read it while
+   something writes it. Every import reads a copy: the entrypoint's `/data/next-import-src/`, or the
+   pulled file here.
+   The volume: `fly ssh console -a joy -C "ls -la /data /data/next-archive"`: `next.db`,
+   `next.cutover-done`, `next-archive/removed-<cutover day>.json` and `pending-<cutover day>.json`,
+   `joy-app.db` with its pre-deploy time and size, no `next-import-src/`, no `next.db.importing`.
 2. **Up and signed in.** `curl -fsS https://joy.fly.dev/healthz` → `ok`. The owner signs in with
    their real password (sessions also carry over: same key). Today, Money, Transactions, Cards,
    Wants, Dates Kept and the jar load.
@@ -363,7 +375,8 @@ JOY_CUTOVER_IMPORT` → `0`.
    `dates_groups`. Until this is done the old entry keeps working through a password session
    (unscoped, unaudited): accepted for the switch-over window only.
 3. **OWNER: the daily backup pull.** Point the daily job (`<where the daily job lives: launchd plist
-   or crontab>`; none was found on this Mac) at next's script, with the secret noted in 1.5:
+   or crontab>`; none was found on this Mac) at next's script, with the secret noted in 1.5 (on
+   14 Dec production had only `PUSH_RUN_TOKEN`, so the token is its value):
    `BACKUP_RUN_TOKEN="$(security find-generic-password -s <keychain item> -w)" bash <absolute path to
    the repo>/next/scripts/pull-backup.sh <backup folder>`. Run it once by hand: it saves
    `<backup folder>/db/next-<today>.db` (integrity checked) and the photos under flat names
@@ -381,8 +394,9 @@ JOY_CUTOVER_IMPORT` → `0`.
 
 **Triggers** (any one, from step 3 on, or within the 30-day window):
 - the cutover boot crash-loops (`cutover import failed`, `changed during the import`, `refusing`);
-- 4.1 fails: the reports differ, a table says `MISMATCH`, the integrity check is not `ok`, or the
-  checker exits non-zero on the frozen file;
+- 4.1 fails: `next:cutover-verify` exits non-zero (the reports differ, a table says `MISMATCH`, the
+  frozen file's sha256 differs from the logged one, an export is not 200, or the checker exits
+  non-zero on the frozen file);
 - `/healthz` does not answer within 5 minutes of the deploy;
 - the owner cannot sign in with their real password;
 - money figures are wrong (4.3), or the owner reports a wrong figure later.
@@ -422,7 +436,7 @@ Not triggers: live table counts differing; a flyctl timeout while the logs show 
 6. **Only if the volume itself is damaged** (do this before 7.1): `fly volumes create joy_data
    --snapshot-id <snapshot-id> -a joy -r sin -s 1`, then `fly machine clone <machine-id> -a joy
    --attach-volume <new volume id>:/data`, check it serves, then stop and destroy the old machine
-   (check each command's `--help` first; this path was never rehearsed).
+   (the flags exist in flyctl as of 14 Dec 2026; this path was never rehearsed).
 
 **Cutting over again later:** after 7.4, start again from step 1 (a new rollback point, a new
 snapshot, a fresh checker run). The second cutover deploy must show `cutover import: … ->
@@ -451,6 +465,15 @@ snapshot, a fresh checker run). The second cutover deploy must show `cutover imp
    cutover is open and section 7 stands ready. The rollback window is the spec's 30 days: `/src`,
    `/web`, `/mcp`, `fly.old-app.toml` and `/data/joy-app.db` stay until it ends; deleting them and
    moving `next/` to the root is a later task.
+
+### Checker baseline
+
+On a fresh pull of production (14 Dec 2026, Task 14 and ruling T14-R1) the checker's baseline is
+exit 0 with `G1 ×4`, `R:S2-R29 ×6`, `R:S2-R40 ×12`, plus 12 `pots.spending.free` lines (user #1,
+2026-08-18..2026-08-29) allowed by `pots.spending.free 2026-08-18..2026-08-29 R:S2-R40` in
+`next/compare/allow.txt`, `UNEXPLAINED 0`. Those 12 days are the same days and cause as the
+existing `R:S2-R40` spread-paid lines: the HDFC balance re-set after 9 Dec changes which figure binds
+on replayed past days. The 9 Dec copy (`local-data/joy-2026-12-09.db`) stays at `UNEXPLAINED 0`.
 
 ### Cutover record
 
