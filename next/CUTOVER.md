@@ -35,6 +35,17 @@ was left out of Stage 1 on purpose; tick it off when it lands.
   taps counted as extra savings moved (dated when the pair arrived), not card money. Balances do
   not change; the checker shows no figure different from the old app for it.
 
+- Card figures typed for "the end of the day" (money-first cutover Task 8, owner's ruling of
+  13 Dec): an imported card snapshot stored at exactly 23:59:00 or 23:59:59 UTC is no time the old
+  app wrote on its own (statement snapshots are 18:29:59 UTC, typed ones the clock's), so it is
+  read as typed by hand for the end of that UTC day and re-dated to the end of the same calendar
+  day in local time (`…T18:29:59Z` at +05:30), where the old app counted it. Matched by that rule
+  only, never by id or amount; report line `card_snapshots_end_of_day_redated`. On the production
+  copy this is 1 snapshot (30 Nov, payday): read by local day it would have fallen on 1 Dec and
+  moved the current period's card base back to an older snapshot. If that figure really was the
+  bank's on the morning of 1 Dec, this period's card spending reads from a later base, as the old
+  app does today.
+
 - [ ] `fsync` the archive directory after writing `removed-<day>.json` / `pending-<day>.json` (the
       files are written before the commit, but the directory entry is not synced).
 - [ ] Refuse (or at least warn) when `<from>-journal` exists beside the old database: a hot rollback
@@ -55,10 +66,13 @@ was left out of Stage 1 on purpose; tick it off when it lands.
       pull-prod`, then `bun run next:compare -- --old ../../local-data/joy.db --work
       ../../local-data/compare` exits 0 (rules in `next/compare/allow.txt`; Stage 2's run is in
       `STAGE2_NOTES.md`).
-- [ ] **Must fix: card snapshots are read by UTC day** while periods are local days (inherited
+- [x] **Must fix: card snapshots are read by UTC day** while periods are local days (inherited
       from the old app): a 01:30 IST snapshot counts as the day before. Read snapshot days with the
       bound offset everywhere (`spent_for_card` and the delete base together). Both engines agree
-      today, so the checker does not show it.
+      today, so the checker does not show it. (Money-first cutover Task 8: `db::money::cards`
+      dates every snapshot, the card's added day and its last update by `local_day_of` under the
+      configured offset, in `card_snaps`, `spent_this_period`, `load_breakdowns` and the delete
+      guard; the importer re-dates end-of-day figures, below. The checker stays at its baseline.)
 - [ ] Stage 5's `/api/import` covers `reserve_answers`, `reserve_before_answers` (with
       `undated_paise`), `balance_checks` and `balance_figures` (S2-R49 M4; `balance_figures`
       binds `created_at` from the app clock since migration 0011, so the import writes it too).

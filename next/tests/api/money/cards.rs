@@ -511,3 +511,36 @@ async fn a_cards_only_snapshot_cannot_be_deleted() {
     let starting: i64 = t.scalar(&format!("SELECT is_starting FROM card_snapshots WHERE snapshot_id = '{only}'")).await;
     assert_eq!(starting, 1, "the starting one is untouched");
 }
+
+/// Snapshots are dated by their local (India) day, as pay periods are: one taken at 01:30 on
+/// 2 Dec in India (20:00 UTC on 1 Dec) is the base of the period starting 2 Dec, and one taken at
+/// 01:30 on 3 Dec is not (by UTC day it would be).
+#[tokio::test]
+async fn the_base_read_by_local_day_cannot_be_deleted() {
+    // 5 Dec 2026, 10:00 in India; pay on the 2nd, so this pay period started on 2 Dec.
+    let t = app_with(|s| s.at(datetime!(2026-12-05 04:30:00 UTC)), |_| axum::Router::new()).await;
+    let me = person(&t).await;
+    let hdfc = account(&t, &me, "HDFC", "spending", 10_000_000).await;
+    t.exec(&format!(
+        "INSERT INTO income_sources (income_id, user_id, label, amount_paise, day_of_month, account_id, created_at)
+         VALUES ('pay-{hdfc}', '{}', 'Salary', 10000000, 2, '{hdfc}', '2026-01-01T00:00:00Z')",
+        me.user_id
+    ))
+    .await;
+    let id = card(&t, &me, None, None).await;
+    t.exec(&format!("UPDATE cards SET created_at = '2026-11-01T06:00:00Z' WHERE card_id = '{id}'")).await;
+    let mut ids = Vec::new();
+    for (at, owed) in [("2026-11-10T06:00:00Z", 100_000), ("2026-12-01T20:00:00Z", 300_000), ("2026-12-02T20:00:00Z", 400_000), ("2026-12-04T06:00:00Z", 450_000)] {
+        let s = snapshot(&t, &me, &id, json!({"total_due_paise": owed, "outstanding_paise": owed})).await["transaction_id"].as_str().unwrap().to_string();
+        t.exec(&format!("UPDATE card_snapshots SET created_at = '{at}' WHERE snapshot_id = '{s}'")).await;
+        ids.push(s);
+    }
+    let before = figures(&t, &me, &id).await;
+    assert_eq!(before.1, Some(150_000), "spent since the 2 Dec 01:30 base");
+    let r = post_as(&t, &me, "/api/card/delete_transaction", json!({"card_id": id, "transaction_id": ids[1]})).await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.text);
+    assert_eq!(figures(&t, &me, &id).await, before, "nothing changed");
+    // The 3 Dec 01:30 one is an entry like any other.
+    ok(&t, &me, "/api/card/delete_transaction", json!({"card_id": id, "transaction_id": ids[2]})).await;
+    assert_eq!(figures(&t, &me, &id).await.1, Some(150_000));
+}

@@ -364,6 +364,7 @@ async fn cred_credits_are_refiled_on_import() {
             ("phantom_statement_credits_dropped".to_string(), 0),
             ("wallet_texts_dropped".to_string(), 0),
             ("cred_credits_refiled".to_string(), 1),
+            ("card_snapshots_end_of_day_redated".to_string(), 0),
             ("taps_relinked".to_string(), 1),
             ("want_goals_as_envelopes".to_string(), 2),
             ("week_targets_from_diet".to_string(), 1),
@@ -451,6 +452,40 @@ async fn railway_wallet_texts_are_dropped() {
         sqlx::query_scalar("SELECT txn_id FROM transactions WHERE txn_id IN ('w1', 'w2', 'tu', 'nx') ORDER BY txn_id").fetch_all(&new).await.unwrap();
     assert_eq!(ids, ["nx", "tu"]);
     assert!(report.repairs.contains(&("wallet_texts_dropped".to_string(), 2)), "{:?}", report.repairs);
+}
+
+/// A card figure the old app stored at 23:59 UTC (23:59:00 or 23:59:59) was typed by hand for "the
+/// end of that day" (the app's own writes are statement snapshots at 18:29:59 UTC or the clock).
+/// The import re-dates it to the end of the same calendar day in India, so it stays on that day
+/// now that snapshots are read by their local day; every other time is left as it is.
+#[tokio::test]
+async fn end_of_day_card_figures_stay_on_their_day() {
+    let dir = scratch();
+    let old = old_db(&dir).await;
+    alter_old(&old, "INSERT INTO card_snapshots (snapshot_id, card_id, total_due_paise, outstanding_paise, unbilled_spent_paise, unbilled_credit_paise, created_at, is_starting, statement_on) VALUES
+        ('e1', 'card1', 100000, 100000, NULL, NULL, '2026-11-30 23:59:00', 0, NULL),
+        ('e2', 'card1', 100000, 100000, NULL, NULL, '2026-10-31 23:59:59', 0, NULL),
+        ('k1', 'card1', 100000, 100000, NULL, NULL, '2026-11-30 23:58:59', 0, NULL),
+        ('k2', 'card1', 100000, 100000, NULL, NULL, '2026-11-30 23:59:30', 0, NULL),
+        ('k3', 'card1', 100000, 100000, NULL, NULL, '2026-11-30 20:00:00', 0, NULL)").await;
+    let new = dir.join("new.db");
+    let report = import::run(&old, &new, &dir.join("backups"), today()).await.unwrap();
+    let new = open(&new).await;
+    let at: Vec<(String, String)> =
+        sqlx::query_as("SELECT snapshot_id, created_at FROM card_snapshots WHERE snapshot_id IN ('e1', 'e2', 'k1', 'k2', 'k3', 'cs1') ORDER BY snapshot_id").fetch_all(&new).await.unwrap();
+    assert_eq!(
+        at,
+        [
+            ("cs1", "2026-11-12T18:00:00Z"),
+            ("e1", "2026-11-30T18:29:59Z"),
+            ("e2", "2026-10-31T18:29:59Z"),
+            ("k1", "2026-11-30T23:58:59Z"),
+            ("k2", "2026-11-30T23:59:30Z"),
+            ("k3", "2026-11-30T20:00:00Z"),
+        ]
+        .map(|(a, b)| (a.to_string(), b.to_string()))
+    );
+    assert!(report.repairs.contains(&("card_snapshots_end_of_day_redated".to_string(), 2)), "{:?}", report.repairs);
 }
 
 #[tokio::test]

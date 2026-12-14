@@ -180,7 +180,7 @@ pub async fn load(conn: &mut SqliteConnection, user_id: &str, today: Date, perio
     let earlier: Vec<BankRow> = ledger.iter().filter(|r| r.on >= read_from && r.on < period_start).map(|r| r.bank_row(pass.contains(&r.txn_id))).collect();
 
     // S4-R12: each card's charges, counted the month's way; a payment to the card never counts.
-    let cards_in: Vec<cards::CardWeekIn> = card_snaps(conn, user_id, today)
+    let cards_in: Vec<cards::CardWeekIn> = card_snaps(conn, user_id, today, offset_minutes)
         .await?
         .into_iter()
         .map(|(card_id, snaps)| {

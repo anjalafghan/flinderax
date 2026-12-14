@@ -109,7 +109,7 @@ pub(crate) async fn load_input_with(conn: &mut SqliteConnection, user_id: &str, 
     let period = pay_period(today, &incomes);
     let cov = moves::coverage(conn, user_id).await?;
     let covered = |key: &str| cov.get(key).map_or(0, |c| c.0);
-    let spent = cards::spent_this_period(conn, user_id, period.start, today).await?;
+    let spent = cards::spent_this_period(conn, user_id, period.start, today, offset_minutes).await?;
     let cards: Vec<CardIn> = cards::load_breakdowns(conn, user_id, None, today, offset_minutes)
         .await?
         .into_iter()

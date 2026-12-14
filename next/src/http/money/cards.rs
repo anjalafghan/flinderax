@@ -365,7 +365,7 @@ pub async fn delete_entry(State(state): State<AppState>, Extension((user_id, _))
     if !card_is_theirs(&mut tx, &user_id, &p.card_id).await? {
         return Err(not_found(CARD_NOT_FOUND));
     }
-    match db::delete_snapshot(&mut tx, &p.card_id, &p.transaction_id, plan.period.start).await? {
+    match db::delete_snapshot(&mut tx, &p.card_id, &p.transaction_id, plan.period.start, state.utc_offset_minutes).await? {
         SnapshotDeleted::Deleted => {}
         SnapshotDeleted::NotFound => return Err(not_found("Transaction not found")),
         SnapshotDeleted::OnlyOne => return Err(unprocessable("This is the card's only balance: reset the card to clear it")),

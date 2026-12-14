@@ -34,7 +34,7 @@ pub struct CardBreakdown {
     pub loan_not_due_paise: i64,
     pub pay_from_account_id: Option<String>,
     pub unbilled_net_paise: Option<i64>,
-    /// The day of the latest snapshot (its UTC day, as the old app read it).
+    /// The local day of the latest snapshot.
     pub last_updated_date: Option<Date>,
     /// The latest snapshot's instant (`…Z`).
     pub last_updated: Option<String>,
@@ -159,7 +159,7 @@ pub async fn load_breakdowns(conn: &mut SqliteConnection, user_id: &str, only_ca
                 loan_not_due_paise: amounts.loan_not_due_paise,
                 pay_from_account_id: pay_from,
                 unbilled_net_paise: unbilled_net,
-                last_updated_date: snapshot_at.as_deref().and_then(parse_ymd_prefix),
+                last_updated_date: read_on,
                 last_updated: snapshot_at,
             }
         })
@@ -169,9 +169,11 @@ pub async fn load_breakdowns(conn: &mut SqliteConnection, user_id: &str, only_ca
 type SnapRow = (String, i64, i64, Option<i64>, Option<i64>, String, bool, Option<i64>, Option<i64>, String);
 
 /// Every card's snapshots, with its cycle and the day it was added (card id -> them). Cards with no
-/// snapshot at all are left out, so their spend is "not tracked". A snapshot is dated by its UTC
-/// day, as the old app read it; an EMI's principal comes off its exposure as of `today`.
-pub async fn card_snaps(conn: &mut SqliteConnection, user_id: &str, today: Date) -> sqlx::Result<HashMap<String, CardSnaps>> {
+/// snapshot at all are left out, so their spend is "not tracked". A snapshot (and the card) is
+/// dated by its local day under `offset_minutes`, as pay periods are: one taken at 01:30 in India
+/// counts for that day, not the day before (the old app read the UTC day). An EMI's principal
+/// comes off its exposure as of `today`.
+pub async fn card_snaps(conn: &mut SqliteConnection, user_id: &str, today: Date, offset_minutes: i64) -> sqlx::Result<HashMap<String, CardSnaps>> {
     let rows: Vec<SnapRow> = sqlx::query_as(
         "SELECT s.card_id, s.total_due_paise, s.outstanding_paise, s.unbilled_spent_paise, s.unbilled_credit_paise, s.created_at,
                 s.is_starting, c.statement_day, c.due_day, c.created_at
@@ -184,13 +186,12 @@ pub async fn card_snaps(conn: &mut SqliteConnection, user_id: &str, today: Date)
     let emis = emi_sums(&mut *conn, user_id, today).await?;
     let mut by_card: HashMap<String, CardSnaps> = HashMap::new();
     for (card_id, total_due, outstanding, us, uc, created_at, is_starting, sd, dd, card_created) in rows {
-        // The snapshot's UTC day, as the old app read it.
-        let Some(date) = parse_ymd_prefix(&created_at) else { continue };
+        let Some(date) = local_day_of(&created_at, offset_minutes) else { continue };
         let loan = emis.get(&card_id).map_or(0, |e| e.1);
         let entry = by_card.entry(card_id).or_insert_with(|| CardSnaps {
             snaps: Vec::new(),
             cycle: sd.zip(dd).and_then(|(a, b)| Some((u8::try_from(a).ok()?, u8::try_from(b).ok()?))),
-            created: parse_ymd_prefix(&card_created),
+            created: local_day_of(&card_created, offset_minutes),
         });
         entry.snaps.push(Snap {
             date,
@@ -207,10 +208,10 @@ pub async fn card_snaps(conn: &mut SqliteConnection, user_id: &str, today: Date)
 }
 
 /// Spent on each card since the baseline of the pay period starting `period_start`, with that
-/// baseline's day (see [`CardSnaps::spent`]). Cards with no snapshot at all are left out, so their
+/// baseline's local day (see [`card_snaps`], [`CardSnaps::spent`]). Cards with no snapshot at all are left out, so their
 /// spend is "not tracked".
-pub async fn spent_this_period(conn: &mut SqliteConnection, user_id: &str, period_start: Date, today: Date) -> sqlx::Result<HashMap<String, (i64, Date)>> {
-    Ok(card_snaps(conn, user_id, today).await?.into_iter().filter_map(|(card_id, c)| Some((card_id, c.spent(period_start, today)?))).collect())
+pub async fn spent_this_period(conn: &mut SqliteConnection, user_id: &str, period_start: Date, today: Date, offset_minutes: i64) -> sqlx::Result<HashMap<String, (i64, Date)>> {
+    Ok(card_snaps(conn, user_id, today, offset_minutes).await?.into_iter().filter_map(|(card_id, c)| Some((card_id, c.spent(period_start, today)?))).collect())
 }
 
 // ---------- the card routes' SQL (`http::money::cards`) ----------
@@ -388,7 +389,7 @@ pub enum SnapshotDeleted {
 /// Deletes one snapshot of a card (S2-R34), unless it is the card's only one or the balance its
 /// spending is counted from: deleting either would make spending be counted from an older or a
 /// zero balance, so history would read as this period's spending.
-pub async fn delete_snapshot(conn: &mut SqliteConnection, card_id: &str, snapshot_id: &str, period_start: Date) -> sqlx::Result<SnapshotDeleted> {
+pub async fn delete_snapshot(conn: &mut SqliteConnection, card_id: &str, snapshot_id: &str, period_start: Date, offset_minutes: i64) -> sqlx::Result<SnapshotDeleted> {
     let snaps: Vec<(String, bool, String)> = sqlx::query_as("SELECT snapshot_id, is_starting, created_at FROM card_snapshots WHERE card_id = ? ORDER BY created_at, rowid")
         .bind(card_id)
         .fetch_all(&mut *conn)
@@ -397,8 +398,8 @@ pub async fn delete_snapshot(conn: &mut SqliteConnection, card_id: &str, snapsho
     if snaps.len() == 1 {
         return Ok(SnapshotDeleted::OnlyOne);
     }
-    // The snapshot's UTC day, as `spent_this_period` reads it.
-    let base = snaps.iter().rposition(|s| parse_ymd_prefix(&s.2).is_some_and(|d| d <= period_start));
+    // The snapshot's local day, as `spent_this_period` reads it.
+    let base = snaps.iter().rposition(|s| local_day_of(&s.2, offset_minutes).is_some_and(|d| d <= period_start));
     if snaps[at].1 || base == Some(at) {
         return Ok(SnapshotDeleted::Base);
     }

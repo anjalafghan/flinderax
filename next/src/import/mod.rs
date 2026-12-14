@@ -265,6 +265,7 @@ async fn copy_tables(conn: &mut SqliteConnection, old: &mut SqliteConnection, ol
     drop_phantom_credits(conn, report).await?;
     drop_wallet_texts(conn, report).await?;
     refile_cred_credits(conn, report).await?;
+    redate_end_of_day_snapshots(conn, report).await?;
     // The import's clock: the last write in the copy, so the same copy always imports to the same rows.
     let now = import_clock(conn).await?;
     relink_taps(conn, today, now, report).await?;
@@ -434,6 +435,25 @@ async fn refile_cred_credits(conn: &mut SqliteConnection, report: &mut ImportRep
     if locked > 0 {
         report.notes.push(format!("{locked} CRED credit(s) filed income and locked by hand were left as income; re-file them by hand if they were card bills"));
     }
+    Ok(())
+}
+
+/// The new app reads a card snapshot by its local day; the old app read its UTC day. A snapshot
+/// stored at exactly 23:59:00 or 23:59:59 UTC is no time the old app wrote on its own (statement
+/// snapshots are 18:29:59 UTC, typed ones the clock's): it was typed by hand for "the end of that
+/// UTC day". Read locally it would fall on the next day (05:29 in India), so it is re-dated to the
+/// end of the same calendar day in local time, where the old app counted it. Only the count is
+/// reported.
+async fn redate_end_of_day_snapshots(conn: &mut SqliteConnection, report: &mut ImportReport) -> anyhow::Result<()> {
+    let rows: Vec<(String, String)> =
+        sqlx::query_as("SELECT snapshot_id, created_at FROM card_snapshots WHERE substr(created_at, 11) IN ('T23:59:00Z', 'T23:59:59Z') ORDER BY rowid").fetch_all(&mut *conn).await?;
+    let mut n = 0u64;
+    for (id, at) in rows {
+        let Some(day) = crate::rules::dates::parse_ymd_prefix(&at) else { continue };
+        let end = crate::time::to_rfc3339(crate::time::end_of_local_day(day, IMPORT_OFFSET_MINUTES));
+        n += sqlx::query("UPDATE card_snapshots SET created_at = ? WHERE snapshot_id = ?").bind(&end).bind(&id).execute(&mut *conn).await?.rows_affected();
+    }
+    report.repairs.push(("card_snapshots_end_of_day_redated".to_string(), n));
     Ok(())
 }
 
