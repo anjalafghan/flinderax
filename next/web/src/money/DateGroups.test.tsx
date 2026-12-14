@@ -105,6 +105,13 @@ describe("Was this one date?", () => {
     expect(screen.getByRole("link", { name: "See it in Kept" }).getAttribute("href")).toBe("/joy/kept#k5");
   });
 
+  test("one payment reads as one payment", async () => {
+    serve([group], { status: 200, body: { ...confirmed, total_paise: 50_000, linked: 1 } });
+    renderPage(<DateGroups />);
+    fireEvent.click(await screen.findByRole("button", { name: "Yes, one date" }));
+    expect(await screen.findByText("Linked 1 payment to “A date on 12–13 Dec”: ₹500.")).toBeTruthy();
+  });
+
   test("Not one date skips every payment offered", async () => {
     serve([group], { status: 200, body: { skipped: 3 } });
     renderPage(<DateGroups />);
