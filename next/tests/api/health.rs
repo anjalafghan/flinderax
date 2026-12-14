@@ -74,7 +74,8 @@ async fn mcp_is_404_without_an_entry() {
 /// The deploy config (`fly.toml`) and the image's entrypoint pin what the cutover relies on: the
 /// same Fly app and volume as the old app, local time as IST both ways (serve refuses to start when
 /// they differ), next's own database file (never the old app's), and an entrypoint that imports only
-/// on the cutover boot, through a temp file renamed on success (preflight F-C2), and ends in an
+/// on the cutover boot, from a copy of the old file (T11-I1), through a temp file renamed on success
+/// (preflight F-C2), never twice (a done marker, T11-I2), and ends in an
 /// `exec` of a real binary, not of a shell function (F-I1: that exits 127).
 #[test]
 fn fly_config_matches_the_app() {
@@ -95,9 +96,12 @@ fn fly_config_matches_the_app() {
     }
 
     let entry = include_str!("../../docker-entrypoint.sh");
-    for needed in ["JOY_CUTOVER_IMPORT", "refusing to start an empty app", ".importing", "mv "] {
+    for needed in ["JOY_CUTOVER_IMPORT", "refusing to start an empty app", ".importing", "mv ", "/data/next.cutover-done", "refusing to import again", "/data/next-import-src", "--from \"$SRC\""] {
         assert!(entry.contains(needed), "the entrypoint lacks {needed:?}");
     }
+    assert!(!entry.contains("--from \"$OLD\""), "the import never opens the old file itself, only its copy");
+    assert!(!entry.contains("-shm\" \"$SRC"), "the old -shm is never copied");
+    assert!(fly.lines().any(|l| l.trim() == "kill_timeout = '30s'"), "a stop gives the server time to close its database");
     let last = entry.lines().map(str::trim).rev().find(|l| !l.is_empty() && !l.starts_with('#')).unwrap();
     assert!(last.starts_with("exec /usr/local/bin/joy"), "the last line execs the binary itself: {last:?}");
     let execs: Vec<&str> = entry.lines().map(str::trim).filter(|l| l.starts_with("exec ")).collect();

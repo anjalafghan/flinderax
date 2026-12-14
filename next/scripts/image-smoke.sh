@@ -12,6 +12,9 @@
 #   4. the flag with an import that fails: exits non-zero, leaves neither next.db nor .importing.
 #   5. an import killed mid-way: a boot without the flag then refuses (or, if the import had
 #      finished, serves a complete next.db). Never an empty app.
+#   6. a source with a -wal holding a committed row (an unclean stop): the import reads a copy of
+#      both, the row reaches next.db, and the source's files are byte-identical with no new -shm.
+#   7. the done marker, no next.db and the flag still set: refuses, never imports a second time.
 # Prints PASS/FAIL per check and exits non-zero on any FAIL. Stops only the containers it started.
 # Env: SMOKE_SKIP_BUILD=1 reuses joy-next:smoke; SMOKE_PORT (default 3399); SMOKE_SOURCE_DB (default
 # local-data/joy.db, e.g. the main checkout's copy when run from a worktree).
@@ -125,7 +128,8 @@ before_list="$(cd "$V1" && ls -A | sort)"
 c1="$(run_detached "$V1" -e JOY_CUTOVER_IMPORT=1)"
 check "serves /healthz after the import" wait_healthy "$c1" 120
 log1="$(docker logs "$c1" 2>&1)"
-check "the import ran and reported its tables" grep -q "^Imported /data/joy-app.db into /data/next.db.importing" <<<"$log1"
+check "the import read the copy, not the original, and reported its tables" grep -q "^Imported /data/next-import-src/joy-app.db into /data/next.db.importing" <<<"$log1"
+check "the import logged the old file's hashes and found them unchanged" grep -q "cutover import: the old database is unchanged" <<<"$log1"
 tables="$(awk '/^  table +old +new/{on=1; next} on && NF==0 {exit} on {n++} END {print n+0}' <<<"$log1")"
 mismatches="$(grep -c 'MISMATCH' <<<"$log1" || true)"
 echo "      import report: $tables tables, $mismatches with old != new (counts only)"
@@ -143,6 +147,7 @@ new_beside="$(comm -13 <(echo "$before_list") <(echo "$after_list") | grep -E '^
 check "no new -wal/-shm/-journal beside the source (T9-shm)${new_beside:+: $new_beside}" test -z "$new_beside"
 check "next.db is there and the .importing file is gone" test -f "$V1/next.db" -a ! -e "$V1/next.db.importing"
 check "next.db passes integrity_check" test "$(integrity "$V1/next.db")" = "ok"
+check "the done marker is written and the source copy removed" test -f "$V1/next.cutover-done" -a ! -e "$V1/next-import-src"
 
 # ---- 2. a later boot
 echo; echo "== 2. a later boot without the flag serves next.db and does not import"
@@ -173,6 +178,7 @@ code4="$(wait_exit "$c4" 30)"
 check "exits non-zero (got $code4)" test "$code4" != "running" -a "$code4" != "0" -a "$code4" != "127"
 check "says the import failed" bash -c 'docker logs "$1" 2>&1 | grep -q "cutover import failed"' _ "$c4"
 check "left neither next.db nor next.db.importing" test ! -e "$V4/next.db" -a ! -e "$V4/next.db.importing" -a ! -e "$V4/next.db.importing-wal"
+check "left no done marker and no source copy" test ! -e "$V4/next.cutover-done" -a ! -e "$V4/next-import-src"
 
 # ---- 5. an import killed mid-way
 echo; echo "== 5. an import killed mid-way, then a boot without the flag"
@@ -197,6 +203,55 @@ else
   check "a boot without the flag refuses (got $code5)" test "$code5" != "running" -a "$code5" != "0"
   check "made no next.db" test ! -e "$V5/next.db"
 fi
+
+# ---- 6. the old database left with a -wal holding a committed row
+echo; echo "== 6. a source with a -wal holding a committed row: the row arrives, the source is untouched"
+V6="$WORK/with-wal"
+make_volume "$V6"
+# A row committed into the -wal only (no checkpoint), as an old app stopped uncleanly leaves it: written
+# on a scratch twin while its connection stays open, then the twin's -wal is put beside the source.
+python3 - "$V6/joy-app.db" "$WORK/twin" <<'PY'
+import os, shutil, sqlite3, sys
+src, twin_dir = sys.argv[1], sys.argv[2]
+os.makedirs(twin_dir, exist_ok=True)
+twin = os.path.join(twin_dir, "twin.db")
+shutil.copyfile(src, twin)
+con = sqlite3.connect(twin)
+con.execute("PRAGMA wal_autocheckpoint=0")
+assert con.execute("PRAGMA journal_mode=WAL").fetchone()[0] == "wal"
+n = con.execute("INSERT INTO merchant_rules (user_id, pattern, category) SELECT user_id, 'smoke wal example', 'food' FROM users LIMIT 1").rowcount
+con.commit()
+assert n == 1, "no user to give the row to"
+shutil.copyfile(twin + "-wal", src + "-wal")
+con.close()
+PY
+rm -rf "$WORK/twin"
+main_only="$WORK/main-only.db"
+cp "$V6/joy-app.db" "$main_only"
+check "the row is not in the main file (only in the -wal)" test "$(sqlite3 "$main_only" "SELECT COUNT(*) FROM merchant_rules WHERE pattern = 'smoke wal example'")" = "0"
+rm -f "$main_only"*
+check "the source has a non-empty -wal" test -s "$V6/joy-app.db-wal"
+sums6="$(cd "$V6" && shasum -a 256 joy-app.db joy-app.db-wal)"
+list6="$(cd "$V6" && ls -A | sort)"
+c6="$(run_detached "$V6" -e JOY_CUTOVER_IMPORT=1)"
+check "serves /healthz after the import" wait_healthy "$c6" 120
+stop "$c6"
+row6="$(cp "$V6/next.db" "$WORK/n6.db"; [[ -f "$V6/next.db-wal" ]] && cp "$V6/next.db-wal" "$WORK/n6.db-wal"; sqlite3 "$WORK/n6.db" "SELECT COUNT(*) FROM merchant_rules WHERE pattern = 'smoke wal example'"; rm -f "$WORK"/n6.db*)"
+check "the -wal's committed row reached next.db (got $row6)" test "$row6" = "1"
+check "the source's main file and -wal are byte-identical" test "$(cd "$V6" && shasum -a 256 joy-app.db joy-app.db-wal)" = "$sums6"
+new6="$(comm -13 <(echo "$list6") <(cd "$V6" && ls -A | sort) | grep -E '^joy-app\.db' || true)"
+check "nothing new beside the source (no -shm)${new6:+: $new6}" test -z "$new6"
+
+# ---- 7. the cutover already done, next.db missing, the flag still set
+echo; echo "== 7. the done marker, no next.db, the flag still set: never imports again"
+V7="$WORK/done"
+make_volume "$V7"
+printf '2026-12-14T00:00:00Z\n' > "$V7/next.cutover-done"
+c7="$(run_detached "$V7" -e JOY_CUTOVER_IMPORT=1)"
+code7="$(wait_exit "$c7" 10)"
+check "exits non-zero within 10 s (got $code7)" test "$code7" != "running" -a "$code7" != "0"
+check "says the cutover is already done and it refuses to import again" bash -c 'docker logs "$1" 2>&1 | grep -q "refusing to import again"' _ "$c7"
+check "made no next.db, no .importing and no source copy" test ! -e "$V7/next.db" -a ! -e "$V7/next.db.importing" -a ! -e "$V7/next-import-src"
 
 echo
 if [[ "$FAILS" -eq 0 ]]; then echo "image smoke: all passed"; else echo "image smoke: $FAILS failed"; exit 1; fi

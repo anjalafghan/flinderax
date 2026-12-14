@@ -61,7 +61,8 @@ RUN case "$TARGETARCH" in \
     esac > /rust-target \
     && rustup target add "$(cat /rust-target)"
 
-# Same SQLite build flag as the repo's .cargo/config.toml, set before `cook` so the cached
+# The SQLite build flag the repo root's .cargo/config.toml gives local builds (next/ has no
+# .cargo/ of its own, and the build context is next/), set here before `cook` so the cached
 # dependency layer matches.
 ENV LIBSQLITE3_FLAGS=-DSQLITE_DEFAULT_MEMSTATUS=0
 COPY --from=planner /app/recipe.json recipe.json

@@ -11,6 +11,10 @@
 
 app = 'joy'
 primary_region = 'sin'
+# A stop (deploy, restart) sends SIGTERM and waits this long, so in-flight requests finish and the
+# pool closes, which checkpoints the WAL into /data/next.db (Fly's default is 5 s).
+kill_signal = 'SIGTERM'
+kill_timeout = '30s'
 
 [build]
 
