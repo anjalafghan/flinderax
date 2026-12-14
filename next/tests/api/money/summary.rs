@@ -266,3 +266,27 @@ async fn a_planned_date_is_placed_on_its_local_day() {
     let utc = load_input(&mut conn, &s.user_id, TODAY, 0).await.unwrap_or_else(|e| panic!("{}", e.1));
     assert!(utc.planned_dates.is_empty(), "on the 4th in UTC, before today");
 }
+
+/// Stage 5: the plan carries the four pots and the month in one sentence, and each account says
+/// where its balance came from.
+#[tokio::test]
+async fn the_plan_has_four_pots_and_a_month_line() {
+    let t = app().await;
+    let s = person(&t).await;
+    let p = seed_money(&t, &s).await;
+    let r = get_as(&t, &s, "/api/dashboard/summary").await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    let pots = &r.json["pots"];
+    assert_eq!(pots["myself"]["left_paise"], r.json["safe_to_spend"]["paise"], "{pots}");
+    assert_eq!(pots["myself"]["of_paise"], r.json["spending"]["personal_allowance_paise"], "{pots}");
+    assert!(pots["dates"].is_null(), "no Dates budget: {pots}");
+    assert_eq!(pots["savings"]["account_id"], format!("{p}kotak"), "{pots}");
+    assert!(!r.json["month_line"].as_str().unwrap().is_empty(), "{}", r.json["month_line"]);
+    let source = |id: String| r.json["accounts"].as_array().unwrap().iter().find(|a| a["account_id"] == id).unwrap()["balance_source"].clone();
+    assert_eq!(source(format!("{p}hdfc")), "typed");
+    assert!(source(format!("{p}fd")).is_null());
+    // `GET /api/accounts` carries the plan's account (flattened): the field is there once.
+    let r = get_as(&t, &s, "/api/accounts").await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(r.text.matches("\"balance_source\"").count(), r.json.as_array().unwrap().len(), "{}", r.text);
+}

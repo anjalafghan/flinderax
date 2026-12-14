@@ -117,27 +117,36 @@ pub async fn list(State(state): State<AppState>, Extension((user_id, _)): User) 
     Ok(Json(GoalsOut { goals, reserve }))
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, ts_rs::TS)]
 pub struct GoalPayload {
     /// Required for update.
+    #[ts(optional)]
     pub goal_id: Option<String>,
     pub name: String,
     /// emergency | custom (default)
+    #[ts(optional)]
     pub kind: Option<String>,
     pub target_paise: i64,
+    #[ts(optional)]
     pub target_date: Option<String>,
+    #[ts(optional)]
     pub priority: Option<i64>,
+    #[ts(optional)]
     pub account_id: Option<String>,
     /// needs (default; from savings by priority) | wants (a monthly amount from spending)
+    #[ts(optional)]
     pub bucket: Option<String>,
     /// Comes round again every this many months once bought (1-24); none = once.
     #[serde(default)]
+    #[ts(optional)]
     pub repeat_months: Option<i64>,
     /// move (default): to the reserve with the payday move | keep: stays in the spending account.
     #[serde(default)]
+    #[ts(optional)]
     pub hold: Option<String>,
     /// A want's set monthly amount, 0 up to its target (F-I8); none follows its date. Needs have none.
     #[serde(default)]
+    #[ts(optional)]
     pub monthly_paise: Option<i64>,
 }
 

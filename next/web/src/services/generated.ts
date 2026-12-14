@@ -289,6 +289,8 @@ export type Created = { txn_id: string, };
 
 export type TxnId = { txn_id: string, };
 
+export type ParsePayload = { text: string, };
+
 export type KeyStatus = { has_key: boolean, created_at: string | null, last_used_at: string | null, };
 
 export type NewKey = { key: string, };
@@ -327,7 +329,15 @@ wants: WantsOut,
  * The weekly check: this week and last, the run, food nudges (Stage 4). Worked out on the
  * final pass only (`replay::run`, F-M22); a replayed pass leaves it empty.
  */
-week: WeekOut, };
+week: WeekOut, 
+/**
+ * The four pots: Myself, Dates, Needs and Savings (Stage 5).
+ */
+pots: Pots, 
+/**
+ * The month in one sentence (S5-R10).
+ */
+month_line: string, };
 
 export type PeriodOut = { 
 /**
@@ -785,7 +795,11 @@ export type AccountEarmarks = { account_id: string, name: string, role: Role, ba
 /**
  * When the balance was last true (R17).
  */
-balance_as_of: string | null, earmarks: Array<Earmark>, 
+balance_as_of: string | null, 
+/**
+ * Where that balance came from: `bank_text`, `statement`, `typed`, else an estimate (S5-R11).
+ */
+balance_source: string | null, earmarks: Array<Earmark>, 
 /**
  * Balance less every earmark; below zero it is the gap.
  */
@@ -933,11 +947,45 @@ id: string,
  */
 due_on: string | null, title: string, amount_paise: number, why: string, };
 
-export type AccountOut = { kind: string, institution: string | null, last_4_digits: string | null, 
+export type Pots = { myself: PotOut, dates: PotOut | null, needs: NeedsOut, savings: SavingsOut, };
+
+export type PotOut = { left_paise: number, of_paise: number, 
 /**
- * bank_text | statement | typed (estimate: a figure carried over from the old app).
+ * `left / days_left`, rounded down; with no days left, all of it (S5-R4).
  */
-balance_source: string | null, 
+per_day_paise: number, days_left: number, 
+/**
+ * What the account holds less than the allowance left (never below 0, S5-R3).
+ */
+held_back_paise: number, };
+
+export type NeedsOut = { left_paise: number, of_paise: number, };
+
+export type SavingsOut = { gap_paise: number, 
+/**
+ * Taken out of goals that say when they are back on track.
+ */
+dipped_paise: number, 
+/**
+ * The latest of those goals' dates.
+ */
+back_on_track_by: string | null, 
+/**
+ * This month up to the month before `back_on_track_by`.
+ */
+refill: Array<RefillMonth>, 
+/**
+ * The reserve.
+ */
+account_id: string | null, };
+
+export type RefillMonth = { 
+/**
+ * `2027-01`.
+ */
+month: string, paise: number, };
+
+export type AccountOut = { kind: string, institution: string | null, last_4_digits: string | null, 
 /**
  * How many amount-only moves count on top of the real figure.
  */
@@ -945,7 +993,11 @@ moves_since: number, account_id: string, name: string, role: Role, balance_paise
 /**
  * When the balance was last true (R17).
  */
-balance_as_of: string | null, earmarks: Array<Earmark>, 
+balance_as_of: string | null, 
+/**
+ * Where that balance came from: `bank_text`, `statement`, `typed`, else an estimate (S5-R11).
+ */
+balance_source: string | null, earmarks: Array<Earmark>, 
 /**
  * Balance less every earmark; below zero it is the gap.
  */
@@ -1070,6 +1122,24 @@ seen_paise: number, };
 
 export type MoveId = { move_id: string, status: boolean, };
 
+export type RecordMove = { 
+/**
+ * `card_bill` | `allocation`
+ */
+kind: string, 
+/**
+ * card_bill: `<card_id>:<bill due date>`; allocation: the pay period's start date
+ */
+key: string, amount_paise: number, 
+/**
+ * `moved` (balances are adjusted) | `already_covered` | `skipped`
+ */
+mode: string, from_account_id?: string, to_account_id?: string, 
+/**
+ * The old app's own key: sending it again answers with the first move.
+ */
+idempotency_key?: string, };
+
 export type Transfer = { txn_id: string, occurred_on: string, account_name: string, amount_paise: number, 
 /**
  * `savings` | `card` | `mixed` | `none` (not counted as a transfer)
@@ -1165,6 +1235,32 @@ back_on_track_by: string | null, };
 
 export type GoalId = { goal_id: string, status: boolean, };
 
+export type GoalPayload = { 
+/**
+ * Required for update.
+ */
+goal_id?: string, name: string, 
+/**
+ * emergency | custom (default)
+ */
+kind?: string, target_paise: number, target_date?: string, priority?: number, account_id?: string, 
+/**
+ * needs (default; from savings by priority) | wants (a monthly amount from spending)
+ */
+bucket?: string, 
+/**
+ * Comes round again every this many months once bought (1-24); none = once.
+ */
+repeat_months?: number, 
+/**
+ * move (default): to the reserve with the payday move | keep: stays in the spending account.
+ */
+hold?: string, 
+/**
+ * A want's set monthly amount, 0 up to its target (F-I8); none follows its date. Needs have none.
+ */
+monthly_paise?: number, };
+
 export type ArchivedGoal = { goal_id: string, name: string, target_paise: number, saved_paise: number, };
 
 export type CommitmentOut = { commitment_id: string, label: string, amount_paise: number, day_of_month: number, account_id: string | null, category: string, 
@@ -1255,6 +1351,36 @@ first_month: string,
  * `2026-12`: the month it was first due, while it is put off. None after the last undo.
  */
 waiting_from: string | null, };
+
+export type CommitmentPayload = { 
+/**
+ * Required for update, ignored for create.
+ */
+commitment_id?: string, label: string, amount_paise: number, day_of_month: number, account_id?: string, category?: string, 
+/**
+ * Defaults from the category when left out.
+ */
+bucket?: string, frequency?: string, due_month?: number, 
+/**
+ * 1-11, with a monthly frequency: due every that many months. Left out on update, the stored
+ * value stays.
+ */
+every_months?: number, 
+/**
+ * `2026-12`: required with every_months above 1 (on update, the stored one stays).
+ */
+first_month?: string, to_account_id?: string, active?: boolean, start_month?: string, end_month?: string, 
+/**
+ * Paid in small bits through the month. Monthly payments only. Left out on update, the stored
+ * value stays.
+ */
+spread?: boolean, };
+
+export type IncomePayload = { 
+/**
+ * Required for update, ignored for create.
+ */
+income_id?: string, label: string, amount_paise: number, day_of_month: number, account_id?: string, };
 
 export type SurplusOut = { reserve: SparePlan, };
 

@@ -106,6 +106,8 @@ pub struct AccountEarmarks {
     pub balance_paise: i64,
     /// When the balance was last true (R17).
     pub balance_as_of: Option<String>,
+    /// Where that balance came from: `bank_text`, `statement`, `typed`, else an estimate (S5-R11).
+    pub balance_source: Option<String>,
     pub earmarks: Vec<Earmark>,
     /// Balance less every earmark; below zero it is the gap.
     pub free: Figure,
@@ -197,6 +199,7 @@ pub fn earmarks(f: &EarmarksIn) -> (Vec<AccountEarmarks>, Vec<QuestionOut>) {
                 role: a.role,
                 balance_paise: a.balance,
                 balance_as_of: a.balance_as_of.clone(),
+                balance_source: a.balance_source.clone(),
                 earmarks: marks,
                 free,
                 gap,

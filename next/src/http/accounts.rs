@@ -38,8 +38,6 @@ pub struct AccountOut {
     pub kind: String,
     pub institution: Option<String>,
     pub last_4_digits: Option<String>,
-    /// bank_text | statement | typed (estimate: a figure carried over from the old app).
-    pub balance_source: Option<String>,
     /// How many amount-only moves count on top of the real figure.
     pub moves_since: i64,
 }
@@ -59,7 +57,6 @@ pub async fn list(State(state): State<AppState>, Extension((user_id, _)): User) 
                 kind: row.kind.clone(),
                 institution: row.institution.clone(),
                 last_4_digits: row.last_4_digits.clone(),
-                balance_source: row.balance_source.clone(),
                 moves_since: row.moves_since,
                 plan: a,
             })

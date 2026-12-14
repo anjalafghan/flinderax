@@ -17,6 +17,7 @@ const hdfc: AccountEarmarks = {
   role: "spending",
   balance_paise: 4_000_000,
   balance_as_of: "2026-12-10T04:30:00Z",
+  balance_source: "bank_text",
   earmarks: [
     { kind: "fixed_payments", label: "Fixed payments", paise: 1_000_000, ref_id: null },
     { kind: "savings_to_move", label: "Savings to move", paise: 2_000_000, ref_id: null },
@@ -34,6 +35,7 @@ const kotak: AccountEarmarks = {
   role: "reserve",
   balance_paise: 2_046_400,
   balance_as_of: "2026-12-10T00:00:00Z",
+  balance_source: "bank_text",
   earmarks: [
     { kind: "need_goal", label: "Emergency", paise: 2_000_000, ref_id: "em" },
     { kind: "need_goal", label: "Backup", paise: 634_500, ref_id: "bk" },
