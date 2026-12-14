@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 
 import { useAnswer, useClearAnswer, useConfirmGroup, useMovedLess, useSetBalance, useSkipGroup, useStatementUpload } from "./api";
+import { useBought } from "./wants/api";
 
 const realFetch = globalThis.fetch;
 afterEach(() => {
@@ -65,14 +66,25 @@ describe("Money page writes", () => {
     }
   });
 
-  // "Was this one date?" says what it linked after the refresh has removed the asking card.
-  test("a write's onSuccess still runs when its component is gone", async () => {
+  // A statement can file payments as Dates (the jar's budget and Kept read them).
+  test("a statement refreshes the Dates pages", async () => {
+    const got = await refreshedBy(useStatementUpload as unknown as () => Write);
+    expect(got).toContain(JSON.stringify(["joy"]));
+  });
+
+  // "Was this one date?" says what it linked after the refresh has removed the asking card; a want's
+  // "Bought" (or any envelope action) shows what it did after its sheet has closed.
+  for (const [name, hook] of [
+    ["skip", useSkipGroup],
+    ["want", useBought],
+  ] as const)
+  test(`a ${name} write's onSuccess still runs when its component is gone`, async () => {
     let answer: ((r: Response) => void) | null = null;
     globalThis.fetch = (() => new Promise<Response>((r) => (answer = r))) as unknown as typeof fetch;
     const client = new QueryClient();
     let write: { submit: (body: unknown, onSuccess?: (d: unknown) => void) => void } | null = null;
     function Probe() {
-      write = useSkipGroup() as unknown as typeof write;
+      write = hook() as unknown as typeof write;
       return null;
     }
     const view = render(

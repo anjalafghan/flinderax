@@ -110,4 +110,4 @@ export const useConfirmGroup = () => useWrite<ConfirmGroup, ConfirmOut>("/api/da
 export const useSkipGroup = () => useWrite<SkipGroup, SkipOut>("/api/dates/groups/skip", [moneyKeys.groups]);
 /** Multipart `file` and `account_id` or `card_id`; the server reads the file (no figure is read here). */
 export const useStatementUpload = () =>
-  useWrite<FormData, StatementResult>("/api/ingest/statement/upload", [moneyKeys.groups, moneyKeys.accounts, moneyKeys.cards]);
+  useWrite<FormData, StatementResult>("/api/ingest/statement/upload", [moneyKeys.groups, moneyKeys.accounts, moneyKeys.cards, joyKey]);
