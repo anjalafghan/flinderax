@@ -34,7 +34,7 @@ use crate::{
     db::{tokens as token_db, users},
     http::{
         error::{AppError, bad_request, internal},
-        idempotency,
+        housekeeping, idempotency,
         ratelimit::client_key,
         tokens::scopes::{is_read_method, required_scopes},
     },
@@ -165,6 +165,7 @@ async fn token_request(state: &AppState, token: &str, mut request: Request, next
     let now = to_rfc3339(state.now());
     let (token_id, user_id, role, scopes) = token_db::live(&state.db, &token_db::hash_token(token), &now).await?.ok_or_else(sign_in_again)?;
     token_db::touch(&state.db, &token_id, &now).await?;
+    housekeeping::spawn_if_due(state);
     let scopes: Vec<String> = serde_json::from_str(&scopes).unwrap_or_default();
     let method = request.method().clone();
     let matched = request.extensions().get::<MatchedPath>().map(|m| m.as_str().to_string());
@@ -216,6 +217,8 @@ pub async fn require_session(State(state): State<AppState>, headers: HeaderMap, 
         return token_request(&state, token, request, next).await;
     }
     let (user_id, role, version, exp) = authenticate(token, &state).await?;
+    // The first signed-in request of the day starts the daily clean-ups, in the background.
+    housekeeping::spawn_if_due(&state);
     let renewed = renewal(state.now(), exp, &user_id, &role, version, &state.paseto_key);
     request.extensions_mut().insert((user_id, role));
     request.extensions_mut().insert(AuthContext::default());

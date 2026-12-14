@@ -35,6 +35,21 @@ pub struct Config {
     pub mcp_bun: String,
     /// `JOY_MCP_PORT`: the loopback port it listens on (default 3001).
     pub mcp_port: u16,
+    /// Where the daily on-volume copy goes (`backup.rs`): `BACKUP_DIR`, else `backups-next` beside
+    /// the database file (never the old app's `backups`); `None` for an in-memory database.
+    pub backup_dir: Option<PathBuf>,
+    /// `BACKUP_KEEP`: how many daily copies are kept (at least 1, default 7).
+    pub backup_keep: usize,
+    /// The secret the scheduled backup pull sends (`BACKUP_RUN_TOKEN`, else the old app's fallback
+    /// `PUSH_RUN_TOKEN`; at least 8 characters). Unset, the `/api/internal` routes are a 404.
+    pub backup_run_token: Option<String>,
+}
+
+/// The database file a `sqlite:` URL names, or `None` for an in-memory one.
+fn database_file(database_url: &str) -> Option<&str> {
+    let file = database_url.trim_start_matches("sqlite:").trim_start_matches("//").split('?').next().unwrap_or("");
+    let memory = file.is_empty() || file.contains(":memory:") || database_url.contains("mode=memory");
+    (!memory).then_some(file)
 }
 
 /// `joy-photos` beside the database file a `sqlite:` URL names (`.` when it names none).
@@ -81,6 +96,11 @@ impl Config {
             mcp_entry: get("JOY_MCP_ENTRY").filter(|e| !e.trim().is_empty()),
             mcp_bun: get("JOY_MCP_BUN").unwrap_or_else(|| "bun".into()),
             mcp_port: get("JOY_MCP_PORT").and_then(|p| p.parse().ok()).unwrap_or(3001),
+            backup_dir: get("BACKUP_DIR").filter(|d| !d.trim().is_empty()).map(PathBuf::from).or_else(|| {
+                database_file(&database_url).map(|f| std::path::Path::new(f).parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(std::path::Path::new(".")).join("backups-next"))
+            }),
+            backup_keep: get("BACKUP_KEEP").and_then(|v| v.parse().ok()).filter(|n| *n >= 1).unwrap_or(7),
+            backup_run_token: ["BACKUP_RUN_TOKEN", "PUSH_RUN_TOKEN"].iter().find_map(|k| get(k).filter(|t| t.len() >= 8)),
             url_key,
             paseto_key,
             signup_code: get("SIGNUP_CODE").unwrap_or_default(),
@@ -147,6 +167,25 @@ mod tests {
         assert_eq!((c.mcp_entry.as_deref(), c.mcp_bun.as_str(), c.mcp_port), (Some("/app/mcp/src/http.ts"), "/usr/local/bin/bun", 3101));
         let c = Config::from_lookup(lookup(&[("DATABASE_URL", "d"), ("PASETO_KEY", KEY), ("JOY_MCP_ENTRY", " "), ("JOY_MCP_PORT", "web")])).unwrap();
         assert_eq!((c.mcp_entry, c.mcp_port), (None, 3001), "a blank entry is off; a bad port is the default, as the old app read it");
+    }
+
+    #[test]
+    fn the_backup_settings() {
+        let c = Config::from_lookup(lookup(&[("DATABASE_URL", "sqlite:///data/next.db?mode=rwc"), ("PASETO_KEY", KEY)])).unwrap();
+        assert_eq!((c.backup_dir.as_deref().and_then(|d| d.to_str()), c.backup_keep, c.backup_run_token), (Some("/data/backups-next"), 7, None));
+        let c = Config::from_lookup(lookup(&[("DATABASE_URL", "sqlite:next.db"), ("PASETO_KEY", KEY), ("BACKUP_KEEP", "0"), ("PUSH_RUN_TOKEN", "short")])).unwrap();
+        assert_eq!((c.backup_dir.as_deref().and_then(|d| d.to_str()), c.backup_keep, c.backup_run_token), (Some("./backups-next"), 7, None), "keep is at least 1; a short secret is no secret");
+        let c = Config::from_lookup(lookup(&[
+            ("DATABASE_URL", "sqlite::memory:"),
+            ("PASETO_KEY", KEY),
+            ("BACKUP_KEEP", "3"),
+            ("BACKUP_RUN_TOKEN", "backup-secret"),
+            ("PUSH_RUN_TOKEN", "push-secret"),
+        ]))
+        .unwrap();
+        assert_eq!((c.backup_dir, c.backup_keep, c.backup_run_token.as_deref()), (None, 3, Some("backup-secret")), "in memory: no copies");
+        let c = Config::from_lookup(lookup(&[("DATABASE_URL", "sqlite::memory:"), ("PASETO_KEY", KEY), ("BACKUP_DIR", "/b"), ("PUSH_RUN_TOKEN", "push-secret")])).unwrap();
+        assert_eq!((c.backup_dir.as_deref().and_then(|d| d.to_str()), c.backup_run_token.as_deref()), (Some("/b"), Some("push-secret")), "the old fallback secret");
     }
 
     #[test]

@@ -47,8 +47,9 @@ fn not_replayed() -> String {
     .to_string()
 }
 
-/// Forgets keys older than a week at `now`. For the daily housekeeping, not every request (not
-/// scheduled yet: see `next/CUTOVER.md`).
+/// Forgets keys older than a week at `now`. Run once a day by `http::housekeeping`, not on every
+/// request. A week is far past both the 2-minute in-flight window and any client's retry, so no
+/// claim still running and no answer still worth replaying is dropped.
 pub async fn prune(db: &SqlitePool, now: OffsetDateTime) -> sqlx::Result<()> {
     sqlx::query("DELETE FROM idempotency_keys WHERE created_at < strftime('%Y-%m-%dT%H:%M:%SZ', ?, ?)")
         .bind(to_rfc3339(now))

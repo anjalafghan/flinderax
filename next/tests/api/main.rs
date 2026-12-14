@@ -4,6 +4,7 @@
 mod common;
 
 mod auth;
+mod backup;
 mod health;
 mod import;
 mod ingest;

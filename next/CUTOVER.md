@@ -5,11 +5,14 @@ was left out of Stage 1 on purpose; tick it off when it lands.
 
 ## Housekeeping the old app did that next does not yet
 
-- [ ] **Schedule `idempotency::prune`** (`src/http/idempotency.rs`): keys are meant to be kept 7 days,
-      but nothing calls `prune` yet, so `idempotency_keys` only grows. Run it daily (the old app's
-      scheduled housekeeping), passing the app clock's `now`.
-- [ ] **Backups**: the old app wrote rotating backups to `BACKUP_DIR`, keeping `BACKUP_KEEP` of them.
-      next has no backup task: port it (and its restore test) or replace it with volume snapshots.
+- [x] **Schedule `idempotency::prune`**: done (money-first cutover Task 10): `http/housekeeping.rs`
+      runs it once per local day, started by the first signed-in request.
+- [x] **Backups**: done (Task 10): the daily `VACUUM INTO` copy `next-YYYY-MM-DD.db` in `BACKUP_DIR`
+      (default `backups-next` beside the database; keep `BACKUP_KEEP`, default 7; only `next-*.db`
+      is pruned), and `/api/internal/backup/{run,photos,photos/{name}}` + `/api/internal/errors`
+      under `BACKUP_RUN_TOKEN` for `scripts/pull-backup.sh`. Fly volume snapshots stay on.
+      Open: the photo list (as in the old app) names only files directly in the photos folder,
+      but photos live in one folder per couple, so the puller fetches none; see Task 10's report.
 - [ ] **A `server_errors` writer**: the table exists (and is on the export deny list) but nothing
       counts per-route 5xx into it yet.
 
@@ -18,6 +21,7 @@ was left out of Stage 1 on purpose; tick it off when it lands.
 - [ ] Settings the old app reads that next ignores today, each to be ported or dropped on purpose:
       `VAPID_PRIVATE_KEY`, `VAPID_CONTACT`, `PUSH_RUN_TOKEN` (push digests), `JOY_MCP_ENTRY`,
       `JOY_MCP_BUN`, `JOY_MCP_PORT` (the MCP proxy), `BACKUP_DIR`, `BACKUP_KEEP` (backups).
+      `BACKUP_DIR`, `BACKUP_KEEP`, `BACKUP_RUN_TOKEN` (else `PUSH_RUN_TOKEN`) done (Task 10).
       `JOY_MCP_*` done (money-first cutover Task 6: read in `config.rs`, used by
       `http/mcp_proxy.rs`; the image must ship Bun and `next/mcp`, Task 11).
 - [ ] **A next `Dockerfile` and Fly config** that set **both** `TZ=Asia/Kolkata` and
