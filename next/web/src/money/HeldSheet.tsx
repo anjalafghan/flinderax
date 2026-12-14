@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
 
-import { pillClass } from "@/components/ui/panel";
+import { PillLink, pillClass } from "@/components/ui/panel";
 import type { HeldPart, Plan } from "@/services/generated";
 import { HowLine } from "./HowLine";
 import { inr, shortDate } from "./format";
@@ -33,7 +33,7 @@ function FixedList({ plan, highlight }: { plan: Plan; highlight: string | null }
 }
 
 /** Dates: what is left of this month's Dates budget, kept out of what is free to spend. */
-function DatesPart({ plan }: { plan: Plan }) {
+export function DatesPart({ plan }: { plan: Plan }) {
   const pot = plan.dates_pot;
   return (
     <div className="flex flex-col gap-2">
@@ -69,6 +69,26 @@ const SAYS: Record<Exclude<HeldPart["kind"], "fixed" | "dates">, string> = {
   allowance: "More than is left of your personal money this month: it stays put until payday.",
 };
 
+/** Where each explain-only held part lives in full (Minor 7): its pot on Today, its account or its page. */
+function HeldLink({ plan, kind }: { plan: Plan; kind: Exclude<HeldPart["kind"], "fixed" | "dates"> }) {
+  const savings = plan.pots.savings.account_id;
+  const at: Record<typeof kind, { to: string; label: string }> = {
+    cards: { to: "/money/cards", label: "Open Cards" },
+    tapped: { to: savings ? `/money#account-${savings}` : "/money", label: "Open the savings account" },
+    goals: { to: "/money/goals", label: "Open Goals" },
+    savings: { to: savings ? `/money#account-${savings}` : "/money", label: "Open the savings account" },
+    allowance: { to: "/", label: "See Myself on Today" },
+  };
+  const { to, label } = at[kind];
+  return (
+    <div>
+      <PillLink to={to} className="min-h-11">
+        {label}
+      </PillLink>
+    </div>
+  );
+}
+
 /** What one held part of the money in hand is (O-1); a fixed payment opens them all (O-2). */
 export function HeldSheet({ plan, part, onClose }: { plan: Plan; part: HeldPart; onClose: () => void }) {
   const title =
@@ -82,13 +102,7 @@ export function HeldSheet({ plan, part, onClose }: { plan: Plan; part: HeldPart;
       ) : (
         <div className="flex flex-col gap-2">
           <p className="m-0 text-body-md text-foreground">{SAYS[part.kind]}</p>
-          {part.kind === "cards" && (
-            <div>
-              <Link to="/money/cards" className={pillClass}>
-                Open Cards
-              </Link>
-            </div>
-          )}
+          <HeldLink plan={plan} kind={part.kind} />
         </div>
       )}
       <div className="flex flex-col gap-1 border-t border-separator pt-3">
