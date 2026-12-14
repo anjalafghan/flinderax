@@ -22,7 +22,8 @@
     "next:e2e": "playwright test -c next/e2e/playwright.config.ts",
     "next:compare": "cd next/compare && SQLX_OFFLINE=true cargo run --release --",
     "next:deploy": "cd next && fly deploy --depot=false",
-    "next:image-smoke": "bash next/scripts/image-smoke.sh"
+    "next:image-smoke": "bash next/scripts/image-smoke.sh",
+    "next:cutover-verify": "bash next/scripts/cutover-verify.sh"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.1"
