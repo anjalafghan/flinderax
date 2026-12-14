@@ -25,6 +25,7 @@ function row(over: Partial<TxnRow>): TxnRow {
     category_locked: false,
     on_statement: false,
     note: null,
+    suggested_category: null,
     ...over,
   };
 }
@@ -109,6 +110,23 @@ describe("Transactions", () => {
     await screen.findByText("TEA STALL EXAMPLE");
     fireEvent.click(screen.getByRole("button", { name: "Uncategorised" }));
     expect(screen.getByText("Nothing uncategorised this month.")).toBeTruthy();
+  });
+
+  test("a commute payee the server suggests offers Office travel? with one tap; nothing is refiled until then (O-5)", async () => {
+    const uts = row({ txn_id: "uts", merchant: "Indian Railways UTS", category: "transport", suggested_category: "office_travel" });
+    serve([uts, ROWS[3]!]);
+    renderPage(<TransactionsPage />);
+    const item = await screen.findByRole("listitem", { name: "Indian Railways UTS" });
+    expect((within(item).getByRole("combobox", { name: "Category for Indian Railways UTS" }) as HTMLSelectElement).value).toBe("transport");
+    expect(within(screen.getByRole("listitem", { name: "ZQX EXAMPLE" })).queryByRole("button", { name: /\?$/ })).toBeNull();
+    expect(posts.length).toBe(0);
+    fireEvent.click(within(item).getByRole("button", { name: "Office travel?" }));
+    await waitFor(() => expect(posts.length).toBe(1));
+    expect(posts[0]!.url).toBe("/api/ingest/transactions/update");
+    expect(posts[0]!.body).toEqual({ txn_id: "uts", category: "office_travel" });
+    expect(posts[0]!.key).toBeTruthy();
+    expect(within(item).queryByRole("button", { name: "Office travel?" })).toBeNull();
+    expect((within(item).getByRole("combobox", { name: "Category for Indian Railways UTS" }) as HTMLSelectElement).value).toBe("office_travel");
   });
 
   test("choosing a category posts update with an Idempotency-Key", async () => {

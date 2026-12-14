@@ -189,7 +189,27 @@ fn month_bounds(ym: &str) -> Option<(String, String)> {
 pub async fn list(State(state): State<AppState>, Extension((user_id, _)): User, Query(q): Query<MonthQuery>) -> Result<Json<Vec<TxnRow>>, AppError> {
     let ym = q.month.unwrap_or_else(|| month_key_of(received(&state).today()));
     let (from, to) = month_bounds(&ym).ok_or_else(|| bad_request("month must look like 2026-11"))?;
-    Ok(Json(ledger::list_txns(&state.db, &user_id, &from, &to).await?))
+    let mut rows = ledger::list_txns(&state.db, &user_id, &from, &to).await?;
+    // O-5: with an office travel fixed payment, a commute payee filed as transport (or not filed)
+    // is offered "Office travel?". A row locked by hand is the owner's word and is left alone.
+    let commute: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM commitments WHERE user_id = ? AND active = 1 AND category = ?)")
+        .bind(&user_id)
+        .bind(alerts::OFFICE_TRAVEL)
+        .fetch_one(&state.db)
+        .await?;
+    if commute {
+        for t in rows.iter_mut() {
+            t.suggested_category = office_travel_suggestion(t).map(str::to_string);
+        }
+    }
+    Ok(Json(rows))
+}
+
+/// "Office travel?" for an unlocked debit filed as transport, other or not filed whose payee reads
+/// as the commute (O-5).
+fn office_travel_suggestion(t: &TxnRow) -> Option<&'static str> {
+    let open = t.direction == "debit" && !t.category_locked && matches!(t.category.as_str(), "transport" | "other" | "uncategorized");
+    (open && t.merchant.as_deref().is_some_and(alerts::suggests_office_travel)).then_some(alerts::OFFICE_TRAVEL)
 }
 
 fn check_category(c: &str) -> Result<(), AppError> {
@@ -365,7 +385,9 @@ async fn update_in(db: &mut SqliteConnection, state: &AppState, user_id: &str, p
     if let Some(pattern) = merchant.as_deref().map(normalize).filter(|m| p.remember && !m.is_empty()) {
         merchant_rules::upsert_pattern(&mut *db, user_id, &pattern, &category, now).await?;
         let rule = [(pattern, category.clone())];
-        for (txn_id, merchant) in ledger::uncategorized_with_merchant(&mut *db, user_id).await? {
+        // Office travel pays down a spread fixed payment: older rows are never moved into it (O-5).
+        let older = if category == crate::rules::alerts::OFFICE_TRAVEL { Vec::new() } else { ledger::uncategorized_with_merchant(&mut *db, user_id).await? };
+        for (txn_id, merchant) in older {
             if categorize(Some(&merchant), Direction::Debit, false, &rule) == category {
                 recategorized += ledger::set_category(&mut *db, user_id, &txn_id, &category).await?;
             }

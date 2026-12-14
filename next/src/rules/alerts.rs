@@ -48,6 +48,7 @@ pub const CATEGORIES: &[&str] = &[
     "food", "groceries", "shopping", "transport", "fuel", "bills", "entertainment", "health", "travel", "rent",
     "emi", "cash", "dates", "people", "transfer", "income", "investments", "fees", "refund", "other", "uncategorized",
     "donation", "gifts", "subscriptions", "personal_care", "household", "education", "date_travel", "emi_purchase", "lent",
+    "office_travel",
 ];
 
 /// Categories that are not spending. A buy turned into an EMI counts through its monthly
@@ -436,6 +437,23 @@ pub fn parse(raw: &str) -> Option<Alert> {
 /// Lower-case letters and digits separated by single spaces: the form rules are matched on.
 pub fn normalize(merchant: &str) -> String {
     merchant.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ")
+}
+
+/// The commute (O-5): a category of its own, so a spread "office travel" fixed payment is paid down
+/// only by what is filed under it. Everyday spending otherwise, as `transport` is. Nothing files a
+/// row here by itself: the payees below are only *suggested* (the Transactions page offers it, and
+/// a tap remembers it for that payee's new rows); an older row is never moved into it by a re-check.
+pub const OFFICE_TRAVEL: &str = "office_travel";
+
+/// Payee words that suggest the commute: the metro, the suburban railway's UTS app, local trains and
+/// city buses. Whole words, or a part of a name for five letters or more (as the keyword rules).
+pub const OFFICE_TRAVEL_WORDS: &[&str] = &["metro", "uts", "railway", "railways", "local train", "bus", "nmmt", "bmtc", "best bus", "tsrtc"];
+
+/// Whether a payee reads as the commute (O-5): the Transactions page suggests "Office travel" for it.
+pub fn suggests_office_travel(merchant: &str) -> bool {
+    let norm = normalize(&merchant.chars().take(MAX_MATCHED_CHARS).collect::<String>());
+    let padded = format!(" {norm} ");
+    OFFICE_TRAVEL_WORDS.iter().any(|p| padded.contains(&format!(" {p} ")) || (p.len() >= 5 && norm.contains(p)))
 }
 
 const DEFAULT_RULES: &[(&str, &[&str])] = &[

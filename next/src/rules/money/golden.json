@@ -297,7 +297,82 @@
         "free_before_top_up": -2716901
       },
       "dates_pot": null,
+      "fixed": [
+        {
+          "amount_paise": 3000000,
+          "commitment_id": "",
+          "day_passed": false,
+          "label": "SIP",
+          "left_paise": 3000000,
+          "paid_paise": 0,
+          "spread": false
+        },
+        {
+          "amount_paise": 11900,
+          "commitment_id": "",
+          "day_passed": false,
+          "label": "Spotify",
+          "left_paise": 11900,
+          "paid_paise": 0,
+          "spread": false
+        },
+        {
+          "amount_paise": 100000,
+          "commitment_id": "",
+          "day_passed": false,
+          "label": "Donation",
+          "left_paise": 100000,
+          "paid_paise": 0,
+          "spread": false
+        },
+        {
+          "amount_paise": 400000,
+          "commitment_id": "",
+          "day_passed": false,
+          "label": "Perfume",
+          "left_paise": 400000,
+          "paid_paise": 0,
+          "spread": false
+        }
+      ],
       "idle_paise": 0,
+      "in_hand": {
+        "free_paise": 0,
+        "held": [
+          {
+            "kind": "cards",
+            "label": "",
+            "paise": 3506700,
+            "ref_id": null
+          },
+          {
+            "kind": "fixed",
+            "label": "SIP",
+            "paise": 3000000,
+            "ref_id": ""
+          },
+          {
+            "kind": "fixed",
+            "label": "Perfume",
+            "paise": 400000,
+            "ref_id": ""
+          },
+          {
+            "kind": "fixed",
+            "label": "Donation",
+            "paise": 100000,
+            "ref_id": ""
+          },
+          {
+            "kind": "fixed",
+            "label": "Spotify",
+            "paise": 11900,
+            "ref_id": ""
+          }
+        ],
+        "in_hand_paise": 4301699,
+        "short_paise": 2716901
+      },
       "next_period": {
         "arrives": "2026-10-30",
         "committed_paise": 2200000,
@@ -1026,7 +1101,58 @@
         "free_before_top_up": 794999
       },
       "dates_pot": null,
+      "fixed": [
+        {
+          "amount_paise": 3000000,
+          "commitment_id": "",
+          "day_passed": true,
+          "label": "SIP",
+          "left_paise": 0,
+          "paid_paise": 3000000,
+          "spread": false
+        },
+        {
+          "amount_paise": 11900,
+          "commitment_id": "",
+          "day_passed": true,
+          "label": "Spotify",
+          "left_paise": 0,
+          "paid_paise": 11900,
+          "spread": false
+        },
+        {
+          "amount_paise": 100000,
+          "commitment_id": "",
+          "day_passed": true,
+          "label": "Donation",
+          "left_paise": 0,
+          "paid_paise": 100000,
+          "spread": false
+        },
+        {
+          "amount_paise": 400000,
+          "commitment_id": "",
+          "day_passed": true,
+          "label": "Perfume",
+          "left_paise": 0,
+          "paid_paise": 400000,
+          "spread": false
+        }
+      ],
       "idle_paise": 0,
+      "in_hand": {
+        "free_paise": 794999,
+        "held": [
+          {
+            "kind": "cards",
+            "label": "",
+            "paise": 3506700,
+            "ref_id": null
+          }
+        ],
+        "in_hand_paise": 4301699,
+        "short_paise": 0
+      },
       "next_period": {
         "arrives": "2026-11-05",
         "committed_paise": 3711900,
@@ -1720,7 +1846,64 @@
         "free_before_top_up": 794999
       },
       "dates_pot": null,
+      "fixed": [
+        {
+          "amount_paise": 3000000,
+          "commitment_id": "",
+          "day_passed": true,
+          "label": "SIP",
+          "left_paise": 0,
+          "paid_paise": 3000000,
+          "spread": false
+        },
+        {
+          "amount_paise": 11900,
+          "commitment_id": "",
+          "day_passed": true,
+          "label": "Spotify",
+          "left_paise": 0,
+          "paid_paise": 11900,
+          "spread": false
+        },
+        {
+          "amount_paise": 100000,
+          "commitment_id": "",
+          "day_passed": true,
+          "label": "Donation",
+          "left_paise": 0,
+          "paid_paise": 100000,
+          "spread": false
+        },
+        {
+          "amount_paise": 400000,
+          "commitment_id": "",
+          "day_passed": true,
+          "label": "Perfume",
+          "left_paise": 0,
+          "paid_paise": 400000,
+          "spread": false
+        }
+      ],
       "idle_paise": 0,
+      "in_hand": {
+        "free_paise": 718100,
+        "held": [
+          {
+            "kind": "cards",
+            "label": "",
+            "paise": 3506700,
+            "ref_id": null
+          },
+          {
+            "kind": "savings",
+            "label": "",
+            "paise": 76899,
+            "ref_id": null
+          }
+        ],
+        "in_hand_paise": 4301699,
+        "short_paise": 0
+      },
       "next_period": {
         "arrives": "2026-10-30",
         "committed_paise": 2200000,
@@ -2387,7 +2570,58 @@
         "free_before_top_up": 794999
       },
       "dates_pot": null,
+      "fixed": [
+        {
+          "amount_paise": 3000000,
+          "commitment_id": "",
+          "day_passed": true,
+          "label": "SIP",
+          "left_paise": 0,
+          "paid_paise": 3000000,
+          "spread": false
+        },
+        {
+          "amount_paise": 11900,
+          "commitment_id": "",
+          "day_passed": true,
+          "label": "Spotify",
+          "left_paise": 0,
+          "paid_paise": 11900,
+          "spread": false
+        },
+        {
+          "amount_paise": 100000,
+          "commitment_id": "",
+          "day_passed": true,
+          "label": "Donation",
+          "left_paise": 0,
+          "paid_paise": 100000,
+          "spread": false
+        },
+        {
+          "amount_paise": 300000,
+          "commitment_id": "",
+          "day_passed": true,
+          "label": "Course",
+          "left_paise": 0,
+          "paid_paise": 300000,
+          "spread": false
+        }
+      ],
       "idle_paise": 0,
+      "in_hand": {
+        "free_paise": 794999,
+        "held": [
+          {
+            "kind": "cards",
+            "label": "",
+            "paise": 3506700,
+            "ref_id": null
+          }
+        ],
+        "in_hand_paise": 4301699,
+        "short_paise": 0
+      },
       "next_period": {
         "arrives": "2027-01-05",
         "committed_paise": 3711900,
@@ -3083,7 +3317,73 @@
         "free_before_top_up": 694999
       },
       "dates_pot": null,
+      "fixed": [
+        {
+          "amount_paise": 3000000,
+          "commitment_id": "",
+          "day_passed": true,
+          "label": "SIP",
+          "left_paise": 0,
+          "paid_paise": 3000000,
+          "spread": false
+        },
+        {
+          "amount_paise": 11900,
+          "commitment_id": "",
+          "day_passed": true,
+          "label": "Spotify",
+          "left_paise": 0,
+          "paid_paise": 11900,
+          "spread": false
+        },
+        {
+          "amount_paise": 100000,
+          "commitment_id": "",
+          "day_passed": false,
+          "label": "Donation",
+          "left_paise": 100000,
+          "paid_paise": 0,
+          "spread": false
+        },
+        {
+          "amount_paise": 400000,
+          "commitment_id": "",
+          "day_passed": true,
+          "label": "Perfume",
+          "left_paise": 0,
+          "paid_paise": 400000,
+          "spread": false
+        },
+        {
+          "amount_paise": 300000,
+          "commitment_id": "",
+          "day_passed": true,
+          "label": "Course",
+          "left_paise": 0,
+          "paid_paise": 300000,
+          "spread": false
+        }
+      ],
       "idle_paise": 0,
+      "in_hand": {
+        "free_paise": 694999,
+        "held": [
+          {
+            "kind": "cards",
+            "label": "",
+            "paise": 3506700,
+            "ref_id": null
+          },
+          {
+            "kind": "fixed",
+            "label": "Donation",
+            "paise": 100000,
+            "ref_id": ""
+          }
+        ],
+        "in_hand_paise": 4301699,
+        "short_paise": 0
+      },
       "next_period": {
         "arrives": "2027-03-05",
         "committed_paise": 3411900,
@@ -3649,7 +3949,121 @@
         "free_before_top_up": -8816100
       },
       "dates_pot": null,
+      "fixed": [
+        {
+          "amount_paise": 2200000,
+          "commitment_id": "",
+          "day_passed": true,
+          "label": "Rent",
+          "left_paise": 0,
+          "paid_paise": 2200000,
+          "spread": false
+        },
+        {
+          "amount_paise": 300000,
+          "commitment_id": "",
+          "day_passed": false,
+          "label": "Maid",
+          "left_paise": 300000,
+          "paid_paise": 0,
+          "spread": false
+        },
+        {
+          "amount_paise": 3000000,
+          "commitment_id": "",
+          "day_passed": false,
+          "label": "SIP",
+          "left_paise": 3000000,
+          "paid_paise": 0,
+          "spread": false
+        },
+        {
+          "amount_paise": 11900,
+          "commitment_id": "",
+          "day_passed": false,
+          "label": "Spotify",
+          "left_paise": 11900,
+          "paid_paise": 0,
+          "spread": false
+        },
+        {
+          "amount_paise": 100000,
+          "commitment_id": "",
+          "day_passed": false,
+          "label": "Donation",
+          "left_paise": 100000,
+          "paid_paise": 0,
+          "spread": false
+        },
+        {
+          "amount_paise": 2400000,
+          "commitment_id": "",
+          "day_passed": false,
+          "label": "Insurance",
+          "left_paise": 2400000,
+          "paid_paise": 0,
+          "spread": false
+        },
+        {
+          "amount_paise": 400000,
+          "commitment_id": "",
+          "day_passed": false,
+          "label": "Perfume",
+          "left_paise": 400000,
+          "paid_paise": 0,
+          "spread": false
+        }
+      ],
       "idle_paise": 0,
+      "in_hand": {
+        "free_paise": 0,
+        "held": [
+          {
+            "kind": "cards",
+            "label": "",
+            "paise": 4604200,
+            "ref_id": null
+          },
+          {
+            "kind": "fixed",
+            "label": "SIP",
+            "paise": 3000000,
+            "ref_id": ""
+          },
+          {
+            "kind": "fixed",
+            "label": "Insurance",
+            "paise": 2400000,
+            "ref_id": ""
+          },
+          {
+            "kind": "fixed",
+            "label": "Perfume",
+            "paise": 400000,
+            "ref_id": ""
+          },
+          {
+            "kind": "fixed",
+            "label": "Maid",
+            "paise": 300000,
+            "ref_id": ""
+          },
+          {
+            "kind": "fixed",
+            "label": "Donation",
+            "paise": 100000,
+            "ref_id": ""
+          },
+          {
+            "kind": "fixed",
+            "label": "Spotify",
+            "paise": 11900,
+            "ref_id": ""
+          }
+        ],
+        "in_hand_paise": 2000000,
+        "short_paise": 8816100
+      },
       "next_period": {
         "arrives": "2026-10-30",
         "committed_paise": 2200000,
@@ -4363,7 +4777,82 @@
         "free_before_top_up": -6868600
       },
       "dates_pot": null,
+      "fixed": [
+        {
+          "amount_paise": 3000000,
+          "commitment_id": "",
+          "day_passed": false,
+          "label": "SIP",
+          "left_paise": 3000000,
+          "paid_paise": 0,
+          "spread": false
+        },
+        {
+          "amount_paise": 11900,
+          "commitment_id": "",
+          "day_passed": false,
+          "label": "Spotify",
+          "left_paise": 11900,
+          "paid_paise": 0,
+          "spread": false
+        },
+        {
+          "amount_paise": 100000,
+          "commitment_id": "",
+          "day_passed": false,
+          "label": "Donation",
+          "left_paise": 100000,
+          "paid_paise": 0,
+          "spread": false
+        },
+        {
+          "amount_paise": 400000,
+          "commitment_id": "",
+          "day_passed": false,
+          "label": "Perfume",
+          "left_paise": 400000,
+          "paid_paise": 0,
+          "spread": false
+        }
+      ],
       "idle_paise": 0,
+      "in_hand": {
+        "free_paise": 0,
+        "held": [
+          {
+            "kind": "cards",
+            "label": "",
+            "paise": 3506700,
+            "ref_id": null
+          },
+          {
+            "kind": "fixed",
+            "label": "SIP",
+            "paise": 3000000,
+            "ref_id": ""
+          },
+          {
+            "kind": "fixed",
+            "label": "Perfume",
+            "paise": 400000,
+            "ref_id": ""
+          },
+          {
+            "kind": "fixed",
+            "label": "Donation",
+            "paise": 100000,
+            "ref_id": ""
+          },
+          {
+            "kind": "fixed",
+            "label": "Spotify",
+            "paise": 11900,
+            "ref_id": ""
+          }
+        ],
+        "in_hand_paise": 150000,
+        "short_paise": 6868600
+      },
       "next_period": {
         "arrives": "2026-10-30",
         "committed_paise": 2200000,
@@ -5081,7 +5570,82 @@
         "free_before_top_up": -2716901
       },
       "dates_pot": null,
+      "fixed": [
+        {
+          "amount_paise": 3000000,
+          "commitment_id": "",
+          "day_passed": false,
+          "label": "SIP",
+          "left_paise": 3000000,
+          "paid_paise": 0,
+          "spread": false
+        },
+        {
+          "amount_paise": 11900,
+          "commitment_id": "",
+          "day_passed": false,
+          "label": "Spotify",
+          "left_paise": 11900,
+          "paid_paise": 0,
+          "spread": false
+        },
+        {
+          "amount_paise": 100000,
+          "commitment_id": "",
+          "day_passed": false,
+          "label": "Donation",
+          "left_paise": 100000,
+          "paid_paise": 0,
+          "spread": false
+        },
+        {
+          "amount_paise": 400000,
+          "commitment_id": "",
+          "day_passed": false,
+          "label": "Perfume",
+          "left_paise": 400000,
+          "paid_paise": 0,
+          "spread": false
+        }
+      ],
       "idle_paise": 0,
+      "in_hand": {
+        "free_paise": 0,
+        "held": [
+          {
+            "kind": "cards",
+            "label": "",
+            "paise": 3506700,
+            "ref_id": null
+          },
+          {
+            "kind": "fixed",
+            "label": "SIP",
+            "paise": 3000000,
+            "ref_id": ""
+          },
+          {
+            "kind": "fixed",
+            "label": "Perfume",
+            "paise": 400000,
+            "ref_id": ""
+          },
+          {
+            "kind": "fixed",
+            "label": "Donation",
+            "paise": 100000,
+            "ref_id": ""
+          },
+          {
+            "kind": "fixed",
+            "label": "Spotify",
+            "paise": 11900,
+            "ref_id": ""
+          }
+        ],
+        "in_hand_paise": 4301699,
+        "short_paise": 2716901
+      },
       "next_period": {
         "arrives": "2026-10-30",
         "committed_paise": 2200000,
@@ -5804,7 +6368,82 @@
         "free_before_top_up": -2716901
       },
       "dates_pot": null,
+      "fixed": [
+        {
+          "amount_paise": 3000000,
+          "commitment_id": "",
+          "day_passed": false,
+          "label": "SIP",
+          "left_paise": 3000000,
+          "paid_paise": 0,
+          "spread": false
+        },
+        {
+          "amount_paise": 11900,
+          "commitment_id": "",
+          "day_passed": false,
+          "label": "Spotify",
+          "left_paise": 11900,
+          "paid_paise": 0,
+          "spread": false
+        },
+        {
+          "amount_paise": 100000,
+          "commitment_id": "",
+          "day_passed": false,
+          "label": "Donation",
+          "left_paise": 100000,
+          "paid_paise": 0,
+          "spread": false
+        },
+        {
+          "amount_paise": 400000,
+          "commitment_id": "",
+          "day_passed": false,
+          "label": "Perfume",
+          "left_paise": 400000,
+          "paid_paise": 0,
+          "spread": false
+        }
+      ],
       "idle_paise": 0,
+      "in_hand": {
+        "free_paise": 0,
+        "held": [
+          {
+            "kind": "cards",
+            "label": "",
+            "paise": 3506700,
+            "ref_id": null
+          },
+          {
+            "kind": "fixed",
+            "label": "SIP",
+            "paise": 3000000,
+            "ref_id": ""
+          },
+          {
+            "kind": "fixed",
+            "label": "Perfume",
+            "paise": 400000,
+            "ref_id": ""
+          },
+          {
+            "kind": "fixed",
+            "label": "Donation",
+            "paise": 100000,
+            "ref_id": ""
+          },
+          {
+            "kind": "fixed",
+            "label": "Spotify",
+            "paise": 11900,
+            "ref_id": ""
+          }
+        ],
+        "in_hand_paise": 4301699,
+        "short_paise": 2716901
+      },
       "next_period": {
         "arrives": "2026-10-30",
         "committed_paise": 2200000,
@@ -6293,7 +6932,14 @@
         "free_before_top_up": 0
       },
       "dates_pot": null,
+      "fixed": [],
       "idle_paise": 0,
+      "in_hand": {
+        "free_paise": 0,
+        "held": [],
+        "in_hand_paise": 0,
+        "short_paise": 0
+      },
       "next_period": null,
       "order": [
         {
@@ -6872,7 +7518,88 @@
         "free_before_top_up": 82981400
       },
       "dates_pot": null,
+      "fixed": [
+        {
+          "amount_paise": 3000000,
+          "commitment_id": "",
+          "day_passed": false,
+          "label": "SIP",
+          "left_paise": 3000000,
+          "paid_paise": 0,
+          "spread": false
+        },
+        {
+          "amount_paise": 11900,
+          "commitment_id": "",
+          "day_passed": false,
+          "label": "Spotify",
+          "left_paise": 11900,
+          "paid_paise": 0,
+          "spread": false
+        },
+        {
+          "amount_paise": 100000,
+          "commitment_id": "",
+          "day_passed": false,
+          "label": "Donation",
+          "left_paise": 100000,
+          "paid_paise": 0,
+          "spread": false
+        },
+        {
+          "amount_paise": 400000,
+          "commitment_id": "",
+          "day_passed": false,
+          "label": "Perfume",
+          "left_paise": 400000,
+          "paid_paise": 0,
+          "spread": false
+        }
+      ],
       "idle_paise": 82263300,
+      "in_hand": {
+        "free_paise": 718100,
+        "held": [
+          {
+            "kind": "allowance",
+            "label": "",
+            "paise": 82263300,
+            "ref_id": null
+          },
+          {
+            "kind": "cards",
+            "label": "",
+            "paise": 3506700,
+            "ref_id": null
+          },
+          {
+            "kind": "fixed",
+            "label": "SIP",
+            "paise": 3000000,
+            "ref_id": ""
+          },
+          {
+            "kind": "fixed",
+            "label": "Perfume",
+            "paise": 400000,
+            "ref_id": ""
+          },
+          {
+            "kind": "fixed",
+            "label": "Donation",
+            "paise": 100000,
+            "ref_id": ""
+          },
+          {
+            "kind": "fixed",
+            "label": "Spotify",
+            "paise": 11900,
+            "ref_id": ""
+          }
+        ],
+        "in_hand_paise": 90000000,
+        "short_paise": 0
+      },
       "next_period": {
         "arrives": "2026-10-30",
         "committed_paise": 2200000,
@@ -7607,7 +8334,94 @@
         "free_before_top_up": 82981400
       },
       "dates_pot": null,
+      "fixed": [
+        {
+          "amount_paise": 3000000,
+          "commitment_id": "",
+          "day_passed": false,
+          "label": "SIP",
+          "left_paise": 3000000,
+          "paid_paise": 0,
+          "spread": false
+        },
+        {
+          "amount_paise": 11900,
+          "commitment_id": "",
+          "day_passed": false,
+          "label": "Spotify",
+          "left_paise": 11900,
+          "paid_paise": 0,
+          "spread": false
+        },
+        {
+          "amount_paise": 100000,
+          "commitment_id": "",
+          "day_passed": false,
+          "label": "Donation",
+          "left_paise": 100000,
+          "paid_paise": 0,
+          "spread": false
+        },
+        {
+          "amount_paise": 400000,
+          "commitment_id": "",
+          "day_passed": false,
+          "label": "Perfume",
+          "left_paise": 400000,
+          "paid_paise": 0,
+          "spread": false
+        }
+      ],
       "idle_paise": 74563300,
+      "in_hand": {
+        "free_paise": 718100,
+        "held": [
+          {
+            "kind": "allowance",
+            "label": "",
+            "paise": 74563300,
+            "ref_id": null
+          },
+          {
+            "kind": "savings",
+            "label": "",
+            "paise": 7700000,
+            "ref_id": null
+          },
+          {
+            "kind": "cards",
+            "label": "",
+            "paise": 3506700,
+            "ref_id": null
+          },
+          {
+            "kind": "fixed",
+            "label": "SIP",
+            "paise": 3000000,
+            "ref_id": ""
+          },
+          {
+            "kind": "fixed",
+            "label": "Perfume",
+            "paise": 400000,
+            "ref_id": ""
+          },
+          {
+            "kind": "fixed",
+            "label": "Donation",
+            "paise": 100000,
+            "ref_id": ""
+          },
+          {
+            "kind": "fixed",
+            "label": "Spotify",
+            "paise": 11900,
+            "ref_id": ""
+          }
+        ],
+        "in_hand_paise": 90000000,
+        "short_paise": 0
+      },
       "next_period": {
         "arrives": "2026-10-30",
         "committed_paise": 2200000,
@@ -8335,7 +9149,82 @@
         "free_before_top_up": -7008600
       },
       "dates_pot": null,
+      "fixed": [
+        {
+          "amount_paise": 3000000,
+          "commitment_id": "",
+          "day_passed": false,
+          "label": "SIP",
+          "left_paise": 3000000,
+          "paid_paise": 0,
+          "spread": false
+        },
+        {
+          "amount_paise": 11900,
+          "commitment_id": "",
+          "day_passed": false,
+          "label": "Spotify",
+          "left_paise": 11900,
+          "paid_paise": 0,
+          "spread": false
+        },
+        {
+          "amount_paise": 100000,
+          "commitment_id": "",
+          "day_passed": false,
+          "label": "Donation",
+          "left_paise": 100000,
+          "paid_paise": 0,
+          "spread": false
+        },
+        {
+          "amount_paise": 400000,
+          "commitment_id": "",
+          "day_passed": false,
+          "label": "Perfume",
+          "left_paise": 400000,
+          "paid_paise": 0,
+          "spread": false
+        }
+      ],
       "idle_paise": 0,
+      "in_hand": {
+        "free_paise": 0,
+        "held": [
+          {
+            "kind": "cards",
+            "label": "",
+            "paise": 3506700,
+            "ref_id": null
+          },
+          {
+            "kind": "fixed",
+            "label": "SIP",
+            "paise": 3000000,
+            "ref_id": ""
+          },
+          {
+            "kind": "fixed",
+            "label": "Perfume",
+            "paise": 400000,
+            "ref_id": ""
+          },
+          {
+            "kind": "fixed",
+            "label": "Donation",
+            "paise": 100000,
+            "ref_id": ""
+          },
+          {
+            "kind": "fixed",
+            "label": "Spotify",
+            "paise": 11900,
+            "ref_id": ""
+          }
+        ],
+        "in_hand_paise": 10000,
+        "short_paise": 7008600
+      },
       "next_period": {
         "arrives": "2026-10-30",
         "committed_paise": 2200000,
@@ -9103,7 +9992,46 @@
         "spent_paise": 0,
         "your_budget_paise": 1000000
       },
+      "fixed": [
+        {
+          "amount_paise": 199900,
+          "commitment_id": "",
+          "day_passed": true,
+          "label": "Spotify",
+          "left_paise": 0,
+          "paid_paise": 199900,
+          "spread": false
+        },
+        {
+          "amount_paise": 3000000,
+          "commitment_id": "",
+          "day_passed": false,
+          "label": "SIP",
+          "left_paise": 3000000,
+          "paid_paise": 0,
+          "spread": false
+        }
+      ],
       "idle_paise": 0,
+      "in_hand": {
+        "free_paise": 0,
+        "held": [
+          {
+            "kind": "fixed",
+            "label": "SIP",
+            "paise": 3000000,
+            "ref_id": ""
+          },
+          {
+            "kind": "cards",
+            "label": "",
+            "paise": 2804200,
+            "ref_id": null
+          }
+        ],
+        "in_hand_paise": 4301699,
+        "short_paise": 1502501
+      },
       "next_period": {
         "arrives": "2026-10-30",
         "committed_paise": 3899900,
@@ -9793,7 +10721,40 @@
         "free_before_top_up": 3500000
       },
       "dates_pot": null,
+      "fixed": [
+        {
+          "amount_paise": 2200000,
+          "commitment_id": "rent",
+          "day_passed": true,
+          "label": "Rent",
+          "left_paise": 0,
+          "paid_paise": 2200000,
+          "spread": false
+        },
+        {
+          "amount_paise": 3000000,
+          "commitment_id": "sip",
+          "day_passed": true,
+          "label": "SIP",
+          "left_paise": 0,
+          "paid_paise": 3000000,
+          "spread": false
+        }
+      ],
       "idle_paise": 0,
+      "in_hand": {
+        "free_paise": 1266666,
+        "held": [
+          {
+            "kind": "savings",
+            "label": "",
+            "paise": 2233334,
+            "ref_id": null
+          }
+        ],
+        "in_hand_paise": 3500000,
+        "short_paise": 0
+      },
       "next_period": {
         "arrives": "2026-12-30",
         "committed_paise": 6349600,

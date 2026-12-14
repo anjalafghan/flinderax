@@ -5,9 +5,10 @@
 //!   bills, the spending account it may have gone to; a split is allowed).
 //!   A reserve's gap that no question in the window explains is one more question,
 //!   `before:<account>` ("₹X of Kotak money went before 27 Oct without an answer"), one part only.
-//! * `POST /api/money/questions/answer {txn_id, parts}`: answers it (replacing any earlier answer;
-//!   for money from before, adding to what was said) and returns the new plan. Only the parts are
-//!   stored: the plan works out the draws every time (S2-R13).
+//! * `POST /api/money/questions/answer {txn_id, parts, dates?}`: answers it (replacing any earlier
+//!   answer; for money from before, adding to what was said) and returns the new plan. Only the
+//!   parts are stored: the plan works out the draws every time (S2-R13). `dates: true` ("Dates",
+//!   O-4) takes `want_from_savings` parts only and files the row under Dates unless it is locked.
 //! * `POST /api/money/questions/clear {txn_id}`: forgets the answer; the goal money comes back.
 //!
 //! A transaction that is not one of the caller's questions answers 404; parts that can't be taken
@@ -76,6 +77,8 @@ pub struct QuestionView {
     /// An answer is stored but no longer fits (after an undo, S3-R19 Minor A): the question is open
     /// again, with the earlier parts to start from.
     pub reopened: bool,
+    /// The bank row's category ("dates" once it was filed as Dates, O-4); empty for money from before.
+    pub category: String,
     pub choices: Choices,
 }
 
@@ -83,6 +86,10 @@ pub struct QuestionView {
 pub struct AnswerBody {
     pub txn_id: String,
     pub parts: Vec<AnswerPart>,
+    /// "Dates" (O-4): spent from savings, and the row is filed under Dates (unless its category is
+    /// locked) so "Was this one date?" can tie it to the date. Only with `want_from_savings` parts.
+    #[serde(default)]
+    pub dates: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -104,6 +111,8 @@ pub async fn list(State(state): State<AppState>, Extension((user_id, _)): User) 
     let (input, plan) = (p.input, p.plan);
     let choices = choices(&input, &plan);
     let since = window_start(input.today);
+    let ids: Vec<&str> = plan.questions.iter().map(|q| q.txn_id.as_str()).collect();
+    let categories = row_categories(&state, &user_id, &ids).await?;
     let out = plan
         .questions
         .iter()
@@ -124,6 +133,7 @@ pub async fn list(State(state): State<AppState>, Extension((user_id, _)): User) 
                 },
                 parts: parts.clone(),
                 reopened: !before && q.answered_paise == 0 && !parts.is_empty(),
+                category: categories.iter().find(|(id, _)| *id == q.txn_id).map_or_else(String::new, |(_, c)| c.clone()),
                 account_name,
                 question: q.clone(),
                 choices: Choices { split: !before, ..choices.clone() },
@@ -131,6 +141,18 @@ pub async fn list(State(state): State<AppState>, Extension((user_id, _)): User) 
         })
         .collect();
     Ok(Json(out))
+}
+
+/// The categories of the caller's rows among `ids`.
+async fn row_categories(state: &AppState, user_id: &str, ids: &[&str]) -> Result<Vec<(String, String)>, AppError> {
+    let mut out = Vec::new();
+    for id in ids.iter().filter(|id| before_account(id).is_none()) {
+        let c: Option<String> = sqlx::query_scalar("SELECT category FROM transactions WHERE txn_id = ? AND user_id = ?").bind(id).bind(user_id).fetch_optional(&state.db).await?;
+        if let Some(c) = c {
+            out.push(((*id).to_string(), c));
+        }
+    }
+    Ok(out)
 }
 
 /// S2-R48: an answer (and a clear) is a write like any other: it begins settled and ends through
@@ -149,6 +171,9 @@ pub async fn answer(State(state): State<AppState>, Extension((user_id, _)): User
     if let Err(r) = validate(&s.input, &s.plan, if before.is_some() { &open } else { q }, &body.parts) {
         return Ok(invalid_field("parts", r.message()));
     }
+    if body.dates && (before.is_some() || body.parts.iter().any(|p| p.kind != AnswerKind::WantFromSavings)) {
+        return Ok(invalid_field("dates", "Dates is one whole answer: spent from savings"));
+    }
     let now = to_rfc3339(state.now());
     match before {
         Some(account_id) => {
@@ -156,6 +181,14 @@ pub async fn answer(State(state): State<AppState>, Extension((user_id, _)): User
             answers::add_before_answer(&mut tx, &user_id, account_id, window_start(s.input.today), undated, &body.parts, &now).await?
         }
         None => answers::write_answer(&mut tx, &user_id, &body.txn_id, &body.parts, &now).await?,
+    }
+    if body.dates {
+        // Filed, not locked: "Was this one date?" lists unlocked Dates rows (as the jar files them).
+        sqlx::query("UPDATE transactions SET category = 'dates' WHERE txn_id = ? AND user_id = ? AND category_locked = 0")
+            .bind(&body.txn_id)
+            .bind(&user_id)
+            .execute(&mut *tx)
+            .await?;
     }
     Ok(Json(finish_write(&state, &user_id, tx).await?).into_response())
 }

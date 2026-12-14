@@ -17,17 +17,40 @@ pub struct Outflows {
     pub from_spending: i64,
     pub from_reserve: i64,
     pub wants_in_period: i64,
+    /// Each fixed payment the spending account pays this pay period, one by one: its `left_paise`
+    /// add up to `from_spending` exactly.
+    pub items: Vec<FixedOut>,
+}
+
+/// One fixed payment leaving the spending account this pay period (O-2): what it comes to, what has
+/// paid it so far and what is still held for it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
+pub struct FixedOut {
+    pub commitment_id: String,
+    pub label: String,
+    /// Paid in bits through the month by debits of its category (`commitments.spread`).
+    pub spread: bool,
+    /// What falls due this pay period, every due date in it.
+    pub amount_paise: i64,
+    /// What has paid it: a spread one's debits so far, or a due date the reserve paid.
+    pub paid_paise: i64,
+    /// Still held in the spending account for it (part of "Fixed payments" in Safe to spend).
+    pub left_paise: i64,
+    /// A due date in this period has passed (it is no longer held), whether or not the bank has
+    /// shown it leaving: not a spread one.
+    pub day_passed: bool,
 }
 
 impl Outflows {
     pub fn of(input: &PlanInput, accts: &Accounts, period: &Period, seen: &SpendSeen) -> Self {
-        let mut out = Outflows { from_spending: 0, from_reserve: 0, wants_in_period: 0 };
+        let mut out = Outflows { from_spending: 0, from_reserve: 0, wants_in_period: 0, items: Vec::new() };
         for c in &input.commitments {
             // What answered reserve withdrawals paid toward a due date is not held again (S2-R14/R16).
             let times = |from: Date| commitment_dates(c, from, period.payday1).into_iter().map(|d| input.still_due(c, d)).fold(0i64, i64::saturating_add);
             // A spread payment is paid in bits all period: what has not paid it yet is still to go,
             // whatever its day.
-            let due = match seen.spread_of(c) {
+            let spread = seen.spread_of(c);
+            let due = match spread {
                 Some(paid) => times(period.start).saturating_sub(paid).max(0),
                 None => times(input.today),
             };
@@ -35,6 +58,27 @@ impl Outflows {
                 out.from_reserve = out.from_reserve.saturating_add(due);
             } else {
                 out.from_spending = out.from_spending.saturating_add(due);
+                let dates = commitment_dates(c, period.start, period.payday1);
+                let amount = (dates.len() as i64).saturating_mul(c.amount);
+                if amount > 0 {
+                    let (paid, day_passed) = match spread {
+                        Some(p) => (p.min(amount), false),
+                        None => {
+                            let passed = dates.iter().any(|d| *d < input.today);
+                            let answered = dates.iter().map(|d| c.amount.saturating_sub(input.still_due(c, *d))).fold(0i64, i64::saturating_add);
+                            (if passed { amount.saturating_sub(due) } else { answered }, passed)
+                        }
+                    };
+                    out.items.push(FixedOut {
+                        commitment_id: c.id.clone(),
+                        label: c.label.clone(),
+                        spread: spread.is_some(),
+                        amount_paise: amount,
+                        paid_paise: paid,
+                        left_paise: due,
+                        day_passed,
+                    });
+                }
             }
             if c.bucket == Bucket::Wants {
                 out.wants_in_period = out.wants_in_period.saturating_add(due);
@@ -211,6 +255,76 @@ pub fn safe_to_spend(accts: &Accounts, out: &Outflows, card_charge: i64, cash: &
         how = how.minus("Held back to fit your allowance", held);
     }
     Figure::of(how.equals("Safe to spend"))
+}
+
+/// What one held part of the spending account's money is for (O-1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ts_rs::TS)]
+#[serde(rename_all = "snake_case")]
+pub enum HeldKind {
+    /// One fixed payment still to leave before payday (`ref_id` is the commitment).
+    Fixed,
+    /// Card money still to move to the account that pays the bill (or the bills, with no reserve).
+    Cards,
+    /// Taps the bank has not shown leaving yet.
+    Tapped,
+    /// Goals kept in the spending account.
+    Goals,
+    /// This month's savings still to move.
+    Savings,
+    /// What is left of the Dates budget.
+    Dates,
+    /// Beyond what is left of your personal allowance.
+    Allowance,
+}
+
+/// One part of the money in hand that is held for something.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
+pub struct HeldPart {
+    pub kind: HeldKind,
+    /// The fixed payment's name; for the other kinds the page words it.
+    pub label: String,
+    pub paise: i64,
+    pub ref_id: Option<String>,
+}
+
+/// The money in the spending account, said as what is free and what is held (O-1): "₹0 free to
+/// spend · ₹4,522 in hand: ₹2,934 for Dates, ₹1,588 for office travel". The same figures as Safe to
+/// spend's how line: `in_hand + short = Σ held + free`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
+pub struct InHand {
+    pub in_hand_paise: i64,
+    /// Safe to spend.
+    pub free_paise: i64,
+    /// How far what is held is beyond what is in hand (0 unless the account is short).
+    pub short_paise: i64,
+    /// Largest first; a fixed payment fully paid is not held.
+    pub held: Vec<HeldPart>,
+}
+
+/// [`InHand`] from the parts [`safe_to_spend`] takes off, a fixed payment at a time.
+pub fn in_hand(accts: &Accounts, out: &Outflows, card_charge: i64, cash: &Cash, safe: i64) -> InHand {
+    let part = |kind, paise| HeldPart { kind, label: String::new(), paise, ref_id: None };
+    let mut held: Vec<HeldPart> = out
+        .items
+        .iter()
+        .filter(|f| f.left_paise > 0)
+        .map(|f| HeldPart { kind: HeldKind::Fixed, label: f.label.clone(), paise: f.left_paise, ref_id: Some(f.commitment_id.clone()) })
+        .collect();
+    let allowance = cash.safe_cash.saturating_sub(cash.for_dates).saturating_sub(cash.safe);
+    for (kind, paise) in [
+        (HeldKind::Cards, card_charge),
+        (HeldKind::Tapped, cash.tapped),
+        (HeldKind::Goals, cash.kept_goals),
+        (HeldKind::Savings, cash.alloc_to_move),
+        (HeldKind::Dates, cash.for_dates),
+        (HeldKind::Allowance, allowance),
+    ] {
+        if paise != 0 {
+            held.push(part(kind, paise));
+        }
+    }
+    held.sort_by_key(|h| std::cmp::Reverse(h.paise));
+    InHand { in_hand_paise: accts.spend_balance(), free_paise: safe, short_paise: cash.free.saturating_neg().max(0), held }
 }
 
 /// Per week: safe to spend over the weeks left (rounded down).

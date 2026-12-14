@@ -61,5 +61,5 @@ test("record a card's figures, see them owed and in the history; the base can't 
   await expect(history).toHaveCount(2);
 
   await page.goto("/money");
-  await expect(page.getByRole("heading", { name: "Safe to spend" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Free to spend" })).toBeVisible();
 });

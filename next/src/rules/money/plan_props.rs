@@ -182,6 +182,13 @@ proptest! {
         }
         prop_assert!(p.safe_to_spend.how.sums() && p.safe_to_spend.how.result_paise == p.safe_to_spend.paise);
         prop_assert!(p.safe_to_spend.paise >= 0);
+        // O-1: money in hand is what is free plus what is held, less how far it is short.
+        let h = &p.in_hand;
+        let held: i128 = h.held.iter().map(|x| i128::from(x.paise)).sum();
+        prop_assert_eq!(i128::from(h.in_hand_paise) + i128::from(h.short_paise), held + i128::from(h.free_paise));
+        prop_assert_eq!(h.free_paise, p.safe_to_spend.paise);
+        prop_assert!(h.held.iter().all(|x| x.paise > 0) && h.short_paise >= 0, "{:?}", h);
+        prop_assert!(p.fixed.iter().all(|f| f.left_paise >= 0 && f.paid_paise >= 0 && f.left_paise <= f.amount_paise));
     }
 
     /// What the earmarks must add up to, worked out without looking at any free figure.

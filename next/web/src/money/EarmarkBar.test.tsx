@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { cleanup, screen } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 
-import type { AccountEarmarks } from "@/services/generated";
+import type { AccountEarmarks, EnvelopeOut } from "@/services/generated";
 import { renderPage } from "@/test/page";
 import { EarmarkBar } from "./EarmarkBar";
+import { earmarkText } from "./words";
 
 afterEach(cleanup);
 
@@ -145,5 +146,48 @@ describe("EarmarkBar", () => {
   test("an old shortfall has no such hint", () => {
     renderPage(<EarmarkBar account={kotak} />);
     expect(screen.queryByText(/import a statement/)).toBeNull();
+  });
+
+  // O-3: "Birthday ₹1,666.66" next to "Taken back from Birthday, to move ₹2,619.05" confused the owner.
+  const birthday = { id: "bday", name: "Birthday", monthly_paise: 261_905 } as EnvelopeOut;
+  const withTakeBack: AccountEarmarks = {
+    ...kotak,
+    balance_paise: 2_000_000,
+    earmarks: [
+      { kind: "envelope", label: "Birthday", paise: 166_666, ref_id: "bday" },
+      { kind: "to_move_back", label: "Taken back from Birthday", paise: 261_905, ref_id: "tb1" },
+    ],
+    gap: null,
+    bank_check: null,
+  };
+
+  test("an envelope says what it is saving, and money taken back says it waits to move (O-3)", () => {
+    const { container } = renderPage(<EarmarkBar account={withTakeBack} envelopes={[birthday]} />);
+    expect(screen.getByText("Birthday: saving ₹1,666.66 this month")).toBeTruthy();
+    const waiting = screen.getByText("Waiting to move: ₹2,619.05 taken back from Birthday — tap");
+    expect(waiting.parentElement!.textContent).toBe("Waiting to move: ₹2,619.05 taken back from Birthday — tapI moved it");
+    expect(screen.getByRole("img").getAttribute("aria-label")).toBe(
+      "Kotak ₹20,000: Birthday: saving ₹1,666.66 this month, Waiting to move: ₹2,619.05 taken back from Birthday",
+    );
+    expect(container.textContent).not.toContain("to move ₹");
+  });
+
+  test("an envelope holding more than a month's share says what it has saved", () => {
+    expect(earmarkText({ kind: "envelope", label: "Birthday", paise: 500_000, ref_id: "bday" }, [birthday])).toBe("Birthday: ₹5,000 saved");
+    expect(earmarkText({ kind: "envelope", label: "Birthday", paise: 100_000, ref_id: "bday" }, [])).toBe("Birthday: ₹1,000 saved");
+  });
+
+  test("I moved it, from the line, records the take back's move", async () => {
+    const posts: { url: string; body: unknown; key: string | null }[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === "POST") posts.push({ url: String(input), body: JSON.parse(String(init.body)), key: new Headers(init.headers).get("Idempotency-Key") });
+      return new Response("{}", { status: 200 });
+    }) as unknown as typeof fetch;
+    renderPage(<EarmarkBar account={withTakeBack} envelopes={[birthday]} />);
+    fireEvent.click(screen.getByRole("button", { name: "I moved it" }));
+    await waitFor(() => expect(posts.length).toBe(1));
+    expect(posts[0]!.url).toBe("/api/wants/take-back/moved");
+    expect(posts[0]!.body).toEqual({ take_back_id: "tb1" });
+    expect(posts[0]!.key).toBeTruthy();
   });
 });

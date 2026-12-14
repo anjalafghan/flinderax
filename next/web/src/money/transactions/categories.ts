@@ -6,6 +6,7 @@ export const CATEGORIES: readonly { value: string; label: string }[] = [
   { value: "groceries", label: "Groceries" },
   { value: "shopping", label: "Shopping" },
   { value: "transport", label: "Transport" },
+  { value: "office_travel", label: "Office travel" },
   { value: "fuel", label: "Fuel" },
   { value: "bills", label: "Bills" },
   { value: "rent", label: "Rent" },

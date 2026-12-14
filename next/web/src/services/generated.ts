@@ -240,7 +240,12 @@ on_statement: boolean,
  * The person's own UPI note ("CAB RIDE TO METRO"): the `note` column a statement filled, else
  * the remark in the row's raw narration. Never the narration itself (it carries the payee's VPA).
  */
-note: string | null, };
+note: string | null, 
+/**
+ * A category the page offers for it with one tap (O-5: "Office travel?" for a metro, train,
+ * bus or UTS payee). Only a suggestion: nothing refiles the row until that tap.
+ */
+suggested_category: string | null, };
 
 export type UpdateTxn = { txn_id: string, 
 /**
@@ -288,7 +293,15 @@ export type KeyStatus = { has_key: boolean, created_at: string | null, last_used
 
 export type NewKey = { key: string, };
 
-export type Plan = { today: string, period: PeriodOut, safe_to_spend: Figure, per_week: Figure, status: Status, budget: Budget, spending: Spending, cash: CashOut, accounts: Array<AccountEarmarks>, cards: Array<CardOut>, questions: Array<QuestionOut>, dates_pot: DatesPot | null, 
+export type Plan = { today: string, period: PeriodOut, safe_to_spend: Figure, 
+/**
+ * Safe to spend said as money in hand, free and held (O-1).
+ */
+in_hand: InHand, 
+/**
+ * Each fixed payment the spending account pays this pay period: amount, paid so far, left (O-2).
+ */
+fixed: Array<FixedOut>, per_week: Figure, status: Status, budget: Budget, spending: Spending, cash: CashOut, accounts: Array<AccountEarmarks>, cards: Array<CardOut>, questions: Array<QuestionOut>, dates_pot: DatesPot | null, 
 /**
  * The month in order: save, invest, needs, wants, dates, cards, spend.
  */
@@ -723,6 +736,51 @@ export type DatesSpending = { allowance_paise: number, spent_paise: number, left
 
 export type CashOut = { free_before_top_up: number, alloc_remaining: number, alloc_to_move: number, alloc_unfunded: number, free: number, for_dates: number, };
 
+export type InHand = { in_hand_paise: number, 
+/**
+ * Safe to spend.
+ */
+free_paise: number, 
+/**
+ * How far what is held is beyond what is in hand (0 unless the account is short).
+ */
+short_paise: number, 
+/**
+ * Largest first; a fixed payment fully paid is not held.
+ */
+held: Array<HeldPart>, };
+
+export type HeldPart = { kind: HeldKind, 
+/**
+ * The fixed payment's name; for the other kinds the page words it.
+ */
+label: string, paise: number, ref_id: string | null, };
+
+export type HeldKind = "fixed" | "cards" | "tapped" | "goals" | "savings" | "dates" | "allowance";
+
+export type FixedOut = { commitment_id: string, label: string, 
+/**
+ * Paid in bits through the month by debits of its category (`commitments.spread`).
+ */
+spread: boolean, 
+/**
+ * What falls due this pay period, every due date in it.
+ */
+amount_paise: number, 
+/**
+ * What has paid it: a spread one's debits so far, or a due date the reserve paid.
+ */
+paid_paise: number, 
+/**
+ * Still held in the spending account for it (part of "Fixed payments" in Safe to spend).
+ */
+left_paise: number, 
+/**
+ * A due date in this period has passed (it is no longer held), whether or not the bank has
+ * shown it leaving: not a spread one.
+ */
+day_passed: boolean, };
+
 export type AccountEarmarks = { account_id: string, name: string, role: Role, balance_paise: number, 
 /**
  * When the balance was last true (R17).
@@ -906,7 +964,11 @@ parts: Array<AnswerPart>,
  * An answer is stored but no longer fits (after an undo, S3-R19 Minor A): the question is open
  * again, with the earlier parts to start from.
  */
-reopened: boolean, choices: Choices, txn_id: string, account_id: string, on: string, merchant: string | null, amount_paise: number, answered_paise: number, 
+reopened: boolean, 
+/**
+ * The bank row's category ("dates" once it was filed as Dates, O-4); empty for money from before.
+ */
+category: string, choices: Choices, txn_id: string, account_id: string, on: string, merchant: string | null, amount_paise: number, answered_paise: number, 
 /**
  * What the account had free just before it, replaying unanswered withdrawals oldest first.
  * For an answered one: what was free before it when its answer was worked out.

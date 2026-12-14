@@ -524,6 +524,11 @@ pub(super) async fn recategorize_in(tx: &mut SqliteConnection, user_id: &str) ->
         if category == current || (category == "uncategorized" && current != "uncategorized") {
             continue;
         }
+        // Office travel pays down a spread fixed payment: a re-check never moves an older row
+        // into it (O-5); only a new row, or one filed by hand, is.
+        if category == crate::rules::alerts::OFFICE_TRAVEL {
+            continue;
+        }
         // A card payment passing through CRED was filed `transfer` with its debit (S2-R4, and the
         // import's repair): the narration alone does not undo it.
         if current == "transfer" && is_card_payment_credit(&direction, None, Some(&raw)) {

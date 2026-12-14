@@ -39,7 +39,7 @@ use time::Date;
 use actions::{Action, ActionsIn};
 use bills::Upcoming;
 use budget::Budget;
-use cash::{CardBills, CardOut, Cash, Outflows};
+use cash::{CardBills, CardOut, Cash, FixedOut, InHand, Outflows};
 use earmarks::{AccountEarmarks, EarmarksIn, QuestionOut};
 use envelopes::WantsOut;
 use goals::GoalStatus;
@@ -68,6 +68,10 @@ pub struct Plan {
     pub today: Date,
     pub period: PeriodOut,
     pub safe_to_spend: Figure,
+    /// Safe to spend said as money in hand, free and held (O-1).
+    pub in_hand: InHand,
+    /// Each fixed payment the spending account pays this pay period: amount, paid so far, left (O-2).
+    pub fixed: Vec<FixedOut>,
     pub per_week: Figure,
     pub status: Status,
     pub budget: Budget,
@@ -116,6 +120,7 @@ pub(crate) fn plan_once(input: &PlanInput) -> Plan {
     let cash = Cash::of(input, &accts, &out, card_charge, kept, &spending, budget.allocation_paise);
 
     let safe_to_spend = cash::safe_to_spend(&accts, &out, card_charge, &cash, period.payday1);
+    let in_hand = cash::in_hand(&accts, &out, card_charge, &cash, safe_to_spend.paise);
     let per_week = cash::per_week(cash.safe, period.days_left);
     let recovery = period::recovery_of(input, cash.free_before_top_up, cash.alloc_unfunded);
     let (next_income, label, next_period) = period::next_period_of(input, &period);
@@ -159,6 +164,8 @@ pub(crate) fn plan_once(input: &PlanInput) -> Plan {
         period: PeriodOut { start: period.start, until: period.payday1, days_left: period.days_left, label, next_income },
         status: period::status_of(per_week.paise, cash.safe, spending.overspend_paise, input.settings.household.green_per_week),
         safe_to_spend,
+        in_hand,
+        fixed: out.items.clone(),
         per_week,
         cash: CashOut {
             free_before_top_up: cash.free_before_top_up,

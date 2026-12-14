@@ -268,7 +268,7 @@ fn to_move_back_is_not_spare() {
     let kotak = account(&p, KOTAK);
     sums(kotak);
     let kinds: Vec<(EarmarkKind, &str, i64)> = kotak.earmarks.iter().map(|m| (m.kind, m.label.as_str(), m.paise)).collect();
-    assert_eq!(kinds, [(EarmarkKind::Envelope, "A", 800_000), (EarmarkKind::ToMoveBack, "Taken back from A, to move", 200_000)]);
+    assert_eq!(kinds, [(EarmarkKind::Envelope, "A", 800_000), (EarmarkKind::ToMoveBack, "Taken back from A", 200_000)]);
     assert_eq!(kotak.earmarks[1].ref_id.as_deref(), Some("tb1"));
     assert_eq!(kotak.free.paise, 5_000_000 - 800_000 - 200_000);
     let mut without = i.clone();

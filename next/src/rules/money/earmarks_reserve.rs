@@ -7,14 +7,14 @@ use super::super::envelopes::{envelope_name, waits_to_move};
 use super::{item, EarmarkKind, EarmarksIn, Item};
 use crate::rules::money::input::{AccountIn, PlanInput};
 
-/// One promise per take back still to move back to the spending account ("Taken back from Shoes,
-/// to move"), in the order they were taken back. It is never cut and never spare (S2-R6).
+/// One promise per take back still to move back to the spending account ("Taken back from Shoes";
+/// the page says "Waiting to move: ₹X taken back from Shoes", O-3), in the order they were taken back. It is never cut and never spare (S2-R6).
 pub(super) fn to_move_back(input: &PlanInput) -> Vec<Item> {
     input
         .take_backs
         .iter()
         .filter(|t| waits_to_move(t))
-        .map(|t| item(EarmarkKind::ToMoveBack, format!("Taken back from {}, to move", envelope_name(input, t)), t.amount, Some(t.id.clone()), false))
+        .map(|t| item(EarmarkKind::ToMoveBack, format!("Taken back from {}", envelope_name(input, t)), t.amount, Some(t.id.clone()), false))
         .collect()
 }
 
