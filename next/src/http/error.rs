@@ -66,6 +66,14 @@ pub fn not_found(msg: impl Into<String>) -> AppError {
     AppError(StatusCode::NOT_FOUND, msg.into())
 }
 
+/// A 500 whose message is safe to show (it names things, never data or SQL): logged and sent, so the
+/// person can say what failed. Every other 5xx keeps its detail in the log (`into_response`).
+pub fn shown_internal(msg: impl Into<String>) -> Response {
+    let (status, msg) = (StatusCode::INTERNAL_SERVER_ERROR, msg.into());
+    error!("{status}: {msg}");
+    (status, Json(serde_json::json!({ "code": error_code(status), "message": msg, "field": null }))).into_response()
+}
+
 /// A server fault: the detail goes to the log (see `into_response`), never to the client.
 pub fn internal(e: impl std::fmt::Display) -> AppError {
     AppError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string())

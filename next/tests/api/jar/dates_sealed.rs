@@ -386,3 +386,58 @@ async fn a_surprise_that_did_not_happen_gives_the_slip_back_to_the_partner() {
     assert!(slip_ids(&t.get("/api/dates/jar", &neha).await.json).contains(&id), "a cancelled surprise seals nothing");
     assert!(t.get(&format!("/api/dates/slips/{id}"), &neha).await.status.is_success());
 }
+
+/// The rows of `dates.<key>` in `token`'s export.
+async fn exported(t: &T, token: &str, key: &str) -> Vec<Value> {
+    let r = t.get("/api/export", token).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    r.json["data"]["dates"][key].as_array().unwrap_or_else(|| panic!("no dates.{key} in {}", r.text)).clone()
+}
+
+/// The export's explicit column lists still carry every column of the table (but its secrets).
+async fn assert_every_column(t: &T, table: &str, row: &Value) {
+    let cols: Vec<String> = sqlx::query_scalar("SELECT name FROM pragma_table_info(?) ORDER BY cid").bind(table).fetch_all(&t.db).await.unwrap();
+    let mut want: Vec<&str> = cols.iter().map(String::as_str).filter(|c| *c != "share_token").collect();
+    let mut got: Vec<&str> = row.as_object().unwrap().keys().map(String::as_str).collect();
+    want.sort();
+    got.sort();
+    assert_eq!(got, want, "{table}");
+}
+
+/// A regular night that became the sealed surprise date still shows (it is the couple's), but not
+/// which date it was.
+#[tokio::test]
+async fn a_regular_night_never_names_a_sealed_date() {
+    let t = setup().await;
+    let (rohit, neha, couple, _id, hid) = t.sealed_setup().await;
+    t.exec(&format!("INSERT INTO joy_regulars (id, couple_id, title, weekdays) VALUES (9201, '{couple}', 'Friday dinner', 'fri')")).await;
+    t.exec(&format!("INSERT INTO joy_regular_visits (id, regular_id, day, status, history_id) VALUES (9202, 9201, '2026-11-27', 'went', {hid})")).await;
+    t.exec("INSERT INTO joy_regular_visits (id, regular_id, day, status, history_id) VALUES (9203, 9201, '2026-11-20', 'went', NULL)").await;
+
+    let night = |rows: &[Value], id: i64| rows.iter().find(|r| r["id"] == id).cloned().unwrap_or_else(|| panic!("no night {id}"));
+    let theirs = exported(&t, &neha, "nights").await;
+    assert_eq!(night(&theirs, 9202)["history_id"], Value::Null, "the partner's export names the sealed date");
+    assert_eq!(night(&theirs, 9202)["day"], "2026-11-27", "the night itself is still there");
+    assert_every_column(&t, "joy_regular_visits", &night(&theirs, 9202)).await;
+    let mine = exported(&t, &rohit, "nights").await;
+    assert_eq!(night(&mine, 9202)["history_id"], hid, "the planner's export keeps it");
+}
+
+/// A date whose plan B is the sealed slip still shows, but not which slip it falls back to.
+#[tokio::test]
+async fn a_plan_b_never_names_a_sealed_slip() {
+    let t = setup().await;
+    let (rohit, neha, couple, id, _hid) = t.sealed_setup().await;
+    let cook = t.keep(&couple, &neha, COOK, false).await;
+    t.exec(&format!("UPDATE joy_history SET plan_b = {id} WHERE id = {cook}")).await;
+
+    let date = |rows: &[Value]| rows.iter().find(|r| r["id"] == cook).cloned().unwrap_or_else(|| panic!("no date {cook}"));
+    let theirs = exported(&t, &neha, "dates").await;
+    assert_eq!(date(&theirs)["plan_b"], Value::Null, "the partner's export names the sealed slip");
+    assert_eq!(date(&theirs)["outcome"], "did_it");
+    assert_every_column(&t, "joy_history", &date(&theirs)).await;
+    let mine = exported(&t, &rohit, "dates").await;
+    assert_eq!(date(&mine)["plan_b"], id, "the planner's export keeps it");
+    let r = t.get("/api/export", &neha).await;
+    assert!(!r.text.contains(NEEDLE), "{}", r.text);
+}

@@ -166,7 +166,13 @@ async fn rollback(conn: &mut PoolConnection<Sqlite>) {
 /// it is opened immutable: SQLite then takes no locks and creates no `-wal` / `-shm` files next to
 /// it (a plain read-only open of a WAL database does, and leaves them behind). With a `-wal` file
 /// (a database still in use) it is opened read-only through it, so no committed row is missed.
+/// A `-journal` beside it (a rollback-journal database copied mid-transaction) is refused: an
+/// immutable open ignores the journal and would read a half-written file, and a plain open would
+/// roll the journal back, writing to the old file.
 async fn open_old(from: &Path) -> anyhow::Result<(SqlitePool, &'static str)> {
+    if PathBuf::from(format!("{}-journal", from.display())).exists() {
+        bail!("{}-journal exists beside the old database: the copy was taken mid-transaction; copy it again", from.display());
+    }
     let wal = PathBuf::from(format!("{}-wal", from.display())).exists();
     let opts = SqliteConnectOptions::new().filename(from).read_only(true).create_if_missing(false).immutable(!wal);
     let pool = SqlitePoolOptions::new().max_connections(1).connect_with(opts).await.with_context(|| format!("opening {} read-only", from.display()))?;

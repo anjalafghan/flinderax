@@ -11,10 +11,13 @@ use axum::{
     routing::get,
 };
 use serde_json::{Map, Value, json};
-use sqlx::{Column, Row, TypeInfo};
+use sqlx::{Column, Row, TypeInfo, ValueRef, sqlite::SqliteRow};
 
 use crate::{
-    http::{auth::protected, error::AppError},
+    http::{
+        auth::protected,
+        error::{AppError, shown_internal},
+    },
     jar::couple::couple_of,
     state::AppState,
 };
@@ -23,34 +26,47 @@ use crate::{
 /// table they sit in (envelope share tokens, hashes of keys, tokens and codes, password hashes).
 const SECRET_COLUMNS: &[&str] = &["share_token", "token", "token_hash", "key_hash", "code_hash", "user_password"];
 
-/// Rows of `sql` (bound to `id`) as JSON objects, whatever the columns.
-async fn rows(db: &sqlx::SqlitePool, sql: &str, id: &str) -> Result<Vec<Value>, AppError> {
+/// Rows of `sql` (bound to `id`) as JSON objects, whatever the columns. Each value is read by the
+/// type SQLite stored it as; one that has no JSON form (a BLOB, text that is not UTF-8, a non-finite
+/// number) fails the whole export with a 500 naming `table.column`, never a silent `null` in a file
+/// someone keeps as their copy.
+async fn rows(db: &sqlx::SqlitePool, table: &str, sql: &str, id: &str) -> Result<Vec<Value>, Response> {
     // Only ever called with the constant queries below (and `who`, a slot number 0 or 1).
-    let out = sqlx::query(sqlx::AssertSqlSafe(sql)).bind(id).fetch_all(db).await?;
-    Ok(out
-        .iter()
+    let out = sqlx::query(sqlx::AssertSqlSafe(sql)).bind(id).fetch_all(db).await.map_err(|e| AppError::from(e).into_response())?;
+    out.iter()
         .map(|r| {
             let mut m = Map::new();
             for (i, c) in r.columns().iter().enumerate() {
                 if SECRET_COLUMNS.contains(&c.name()) {
                     continue;
                 }
-                let v = match c.type_info().name() {
-                    "INTEGER" | "BOOLEAN" => r.try_get::<Option<i64>, _>(i).ok().flatten().map(Value::from),
-                    "REAL" => r.try_get::<Option<f64>, _>(i).ok().flatten().map(Value::from),
-                    _ => r
-                        .try_get::<Option<String>, _>(i)
-                        .ok()
-                        .flatten()
-                        .map(Value::from)
-                        .or_else(|| r.try_get::<Option<i64>, _>(i).ok().flatten().map(Value::from))
-                        .or_else(|| r.try_get::<Option<f64>, _>(i).ok().flatten().map(Value::from)),
-                };
-                m.insert(c.name().to_string(), v.unwrap_or(Value::Null));
+                let v = value(r, i).ok_or_else(|| unreadable(table, c.name()))?;
+                m.insert(c.name().to_string(), v);
             }
-            Value::Object(m)
+            Ok(Value::Object(m))
         })
-        .collect())
+        .collect()
+}
+
+/// Column `i` of `r` as JSON, or `None` when it has no JSON form.
+fn value(r: &SqliteRow, i: usize) -> Option<Value> {
+    let raw = r.try_get_raw(i).ok()?;
+    if raw.is_null() {
+        return Some(Value::Null);
+    }
+    // The stored type (a non-null value's type info is its own, not the column's declared one).
+    let kind = raw.type_info().name().to_string();
+    match kind.as_str() {
+        "INTEGER" => r.try_get::<i64, _>(i).ok().map(Value::from),
+        "REAL" => r.try_get::<f64, _>(i).ok().and_then(serde_json::Number::from_f64).map(Value::Number),
+        "TEXT" => r.try_get::<String, _>(i).ok().map(Value::from),
+        _ => None,
+    }
+}
+
+/// A 500 whose message names the column (not its value), so the owner can say which one to fix.
+fn unreadable(table: &str, column: &str) -> Response {
+    shown_internal(format!("The export could not read {table}.{column}"))
 }
 
 /// One person's own tables, parents before children: the export key and the query that reads it.
@@ -126,7 +142,18 @@ fn dates_tables(who: usize) -> Vec<(&'static str, String)> {
     let me = if who == 0 { "c.user_0" } else { "c.user_1" };
     vec![
         ("slips", format!("SELECT * FROM joy_activities WHERE couple_id = ? AND id NOT IN ({sealed_slips})")),
-        ("dates", format!("SELECT * FROM joy_history WHERE couple_id = ? AND id NOT IN ({sealed})")),
+        // A date's plan B may be the sealed slip: the date shows, not which slip it falls back to.
+        // Explicit columns (`tests/api/jar/dates_sealed.rs` checks none is missing).
+        (
+            "dates",
+            format!(
+                "SELECT id, couple_id, activity_id, picked_at, outcome, rating, note, drawn_by, planned_at, surprise, revealed, has_photo,
+                        est_cost, actual_cost, cab_fare_0, cab_est_0, cab_fare_1, cab_est_1,
+                        CASE WHEN plan_b IN ({sealed_slips}) THEN NULL ELSE plan_b END AS plan_b,
+                        day_kind, confirmed_at, share_expires_at, hero_photo_id
+                   FROM joy_history WHERE couple_id = ? AND id NOT IN ({sealed})"
+            ),
+        ),
         ("memories", format!("SELECT m.* FROM joy_memories m JOIN joy_history h ON h.id = m.history_id WHERE h.couple_id = ? AND m.history_id NOT IN ({sealed})")),
         ("tasks", format!("SELECT t.* FROM joy_tasks t JOIN joy_history h ON h.id = t.history_id WHERE h.couple_id = ? AND t.history_id NOT IN ({sealed})")),
         ("date_photos", format!("SELECT p.* FROM joy_history_photos p JOIN joy_history h ON h.id = p.history_id WHERE h.couple_id = ? AND p.history_id NOT IN ({sealed})")),
@@ -150,23 +177,31 @@ fn dates_tables(who: usize) -> Vec<(&'static str, String)> {
         ),
         ("other_spending", "SELECT * FROM joy_other_spending WHERE couple_id = ?".into()),
         ("regulars", "SELECT * FROM joy_regulars WHERE couple_id = ?".into()),
-        ("nights", "SELECT v.* FROM joy_regular_visits v JOIN joy_regulars r ON r.id = v.regular_id WHERE r.couple_id = ?".into()),
+        // A night that became the sealed date shows, not which date it was.
+        (
+            "nights",
+            format!(
+                "SELECT v.id, v.regular_id, v.day, v.status, v.place, v.amount, v.has_photo,
+                        CASE WHEN v.history_id IN ({sealed}) THEN NULL ELSE v.history_id END AS history_id
+                   FROM joy_regular_visits v JOIN joy_regulars r ON r.id = v.regular_id WHERE r.couple_id = ?"
+            ),
+        ),
         ("peeks", format!("SELECT * FROM joy_peeks WHERE couple_id = ? AND activity_id NOT IN ({sealed_slips})")),
         ("draws", format!("SELECT * FROM joy_draws WHERE couple_id = ? AND activity_id NOT IN ({sealed_slips})")),
         ("settlements", "SELECT * FROM joy_settlements WHERE couple_id = ?".into()),
     ]
 }
 
-pub async fn export(State(state): State<AppState>, Extension((user_id, _)): Extension<(String, String)>) -> Result<Response, AppError> {
+pub async fn export(State(state): State<AppState>, Extension((user_id, _)): Extension<(String, String)>) -> Result<Response, Response> {
     let db = &state.db;
     let mut out = Map::new();
     for (name, sql) in USER_TABLES {
-        out.insert((*name).into(), Value::Array(rows(db, sql, &user_id).await?));
+        out.insert((*name).into(), Value::Array(rows(db, name, sql, &user_id).await?));
     }
-    if let Some((couple, who)) = couple_of(db, &user_id).await? {
+    if let Some((couple, who)) = couple_of(db, &user_id).await.map_err(IntoResponse::into_response)? {
         let mut d = Map::new();
         for (name, sql) in dates_tables(who) {
-            d.insert(name.into(), Value::Array(rows(db, &sql, &couple).await?));
+            d.insert(name.into(), Value::Array(rows(db, &format!("dates.{name}"), &sql, &couple).await?));
         }
         out.insert("dates".into(), Value::Object(d));
     }

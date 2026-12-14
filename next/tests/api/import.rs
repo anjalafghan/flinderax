@@ -892,3 +892,42 @@ async fn healthy_ticks_are_the_union_of_healthy_habits() {
     assert_eq!(water, 0, "the water habit (6 days in week 2) ticks nothing");
     assert!(report.repairs.contains(&("week_ticks_from_diet".to_string(), 19)), "{:?}", report.repairs);
 }
+
+/// A `-journal` beside the copy means it was taken mid-transaction: an immutable open would read a
+/// half-written database, so the import refuses before it opens anything else.
+#[tokio::test]
+async fn a_hot_journal_is_refused() {
+    let dir = scratch();
+    let old = old_db(&dir).await;
+    let journal = dir.join("old.db-journal");
+    std::fs::write(&journal, b"half a transaction").unwrap();
+    let before = std::fs::read(&old).unwrap();
+    let err = import::run(&old, &dir.join("new.db"), &dir.join("backups"), today()).await.unwrap_err().to_string();
+    assert!(err.contains("-journal exists beside the old database: the copy was taken mid-transaction; copy it again"), "{err}");
+    assert!(!dir.join("new.db").exists() && !dir.join("backups").exists(), "nothing written");
+    assert_eq!(std::fs::read(&old).unwrap(), before, "the copy is untouched");
+    assert_eq!(std::fs::read(&journal).unwrap(), b"half a transaction", "the journal is untouched");
+}
+
+/// JSON has no infinity, and the read-back would compare a value that can't round-trip: a non-finite
+/// REAL stops the import, naming the table, whether the table is copied or archived.
+#[tokio::test]
+async fn a_non_finite_real_stops_the_import() {
+    let dir = scratch();
+    let old = old_db(&dir).await;
+    alter_old(&old, "UPDATE joy_activities SET lat = 9e999 WHERE id = 1;").await;
+    let err = import::run(&old, &dir.join("new.db"), &dir.join("backups"), today()).await.unwrap_err();
+    let err = format!("{err:#}");
+    assert!(err.contains("joy_activities") && err.contains("rowid 1") && err.contains("a non-finite number (NaN or infinity) in column"), "{err}");
+    assert_eq!(count(&open(&dir.join("new.db")).await, "users").await, 0, "one transaction: nothing kept");
+
+    // An archived table (its rows go to JSON) is refused the same way, before anything is written.
+    let dir = scratch();
+    let old = old_db(&dir).await;
+    assert!(tables::PENDING.contains(&"card_events"));
+    alter_old(&old, "UPDATE card_events SET total_due_input_paise = 9e999;").await;
+    assert_eq!(count(&open(&old).await, "card_events").await, 1, "the fixture has a card_events row");
+    let err = format!("{:#}", import::run(&old, &dir.join("new.db"), &dir.join("backups"), today()).await.unwrap_err());
+    assert!(err.contains("card_events") && err.contains("row 1") && err.contains("non-finite"), "{err}");
+    assert!(!dir.join("new.db").exists() && !dir.join("backups").exists(), "nothing written");
+}

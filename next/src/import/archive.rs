@@ -39,7 +39,9 @@ pub fn typed_select(exprs: &[String]) -> String {
     exprs.iter().map(|e| format!("typeof({e}), {e}")).collect::<Vec<_>>().join(", ")
 }
 
-/// The values of a row read with `typed_select`, starting at column `first`.
+/// The values of a row read with `typed_select`, starting at column `first`. A non-finite REAL is
+/// refused (JSON has no infinity, and a copy must not carry one into money figures); the caller
+/// names the table and row.
 pub fn decode(row: &SqliteRow, first: usize, n: usize) -> anyhow::Result<Vec<Val>> {
     (0..n)
         .map(|i| {
@@ -49,7 +51,10 @@ pub fn decode(row: &SqliteRow, first: usize, n: usize) -> anyhow::Result<Vec<Val
             Ok(match kind.as_str() {
                 "null" => Val::Null,
                 "integer" => Val::Int(row.try_get_unchecked(v)?),
-                "real" => Val::Real(row.try_get_unchecked(v)?),
+                "real" => match row.try_get_unchecked::<f64, _>(v)? {
+                    f if f.is_finite() => Val::Real(f),
+                    _ => anyhow::bail!("a non-finite number (NaN or infinity) in column {i}"),
+                },
                 "text" => Val::Text(row.try_get_unchecked(v)?),
                 "blob" => Val::Blob(row.try_get_unchecked(v)?),
                 other => anyhow::bail!("unknown SQLite type {other}"),
@@ -83,16 +88,17 @@ pub async fn rows_as_json(conn: &mut SqliteConnection, table: &str, cols: Option
     let sql = format!("SELECT {} FROM {} ORDER BY {order}", typed_select(&exprs), quote_ident(table));
     let rows = sqlx::query(sqlx::AssertSqlSafe(sql)).fetch_all(&mut *conn).await.with_context(|| format!("reading {table}"))?;
     rows.iter()
-        .map(|row| {
-            let vals = decode(row, 0, cols.len()).with_context(|| format!("reading {table}"))?;
+        .enumerate()
+        .map(|(n, row)| {
+            let vals = decode(row, 0, cols.len()).with_context(|| format!("reading {table} row {}", n + 1))?;
             Ok(Value::Object(cols.iter().cloned().zip(vals.iter().map(Val::to_json)).collect::<Map<_, _>>()))
         })
         .collect()
 }
 
-/// Writes `json` to `dir/<kind>-<day>.json`, atomically (a temp file, then a rename). A file of
-/// that name with the same contents is reused; one with other contents is never overwritten, the
-/// next free `-2`, `-3`… name is taken instead.
+/// Writes `json` to `dir/<kind>-<day>.json`, atomically and durably (a synced temp file, a rename,
+/// then the directory synced). A file of that name with the same contents is reused; one with other
+/// contents is never overwritten, the next free `-2`, `-3`… name is taken instead.
 pub fn write(dir: &Path, kind: &str, day: &str, json: &Value) -> anyhow::Result<PathBuf> {
     std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
     let mut bytes = serde_json::to_vec_pretty(json)?;
@@ -114,6 +120,10 @@ pub fn write(dir: &Path, kind: &str, day: &str, json: &Value) -> anyhow::Result<
             f.sync_all()?;
         }
         std::fs::rename(&tmp, &path).with_context(|| format!("renaming {} to {}", tmp.display(), path.display()))?;
+        // The rename is only durable once the directory entry is: sync the directory too, so a
+        // power cut after the import commits cannot lose the record of what was not copied.
+        #[cfg(unix)]
+        std::fs::File::open(dir).and_then(|d| d.sync_all()).with_context(|| format!("syncing {}", dir.display()))?;
         return Ok(path);
     }
     unreachable!("1.. never ends")
@@ -130,6 +140,18 @@ mod tests {
         assert_eq!(Val::Text("2026-12-02 10:00:00".into()).to_json(), serde_json::json!("2026-12-02 10:00:00"));
         assert_eq!(Val::Blob(vec![0, 255, 16]).to_json(), serde_json::json!({"$base64": "AP8Q"}));
         assert_eq!(Val::Null.to_json(), Value::Null);
+    }
+
+    #[tokio::test]
+    async fn a_non_finite_real_is_refused() {
+        use sqlx::Connection;
+        let mut conn = SqliteConnection::connect("sqlite::memory:").await.unwrap();
+        let exprs = ["1".to_string(), "9e999".to_string(), "-9e999".to_string(), "0.5".to_string()];
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!("SELECT {}", typed_select(&exprs)))).fetch_one(&mut conn).await.unwrap();
+        let err = decode(&row, 0, 4).unwrap_err().to_string();
+        assert_eq!(err, "a non-finite number (NaN or infinity) in column 1");
+        assert_eq!(decode(&row, 6, 1).unwrap(), vec![Val::Real(0.5)], "a finite real still reads");
+        assert_eq!(decode(&row, 4, 1).unwrap_err().to_string(), "a non-finite number (NaN or infinity) in column 0", "and -infinity");
     }
 
     #[test]

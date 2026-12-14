@@ -186,6 +186,21 @@ async fn a_surprise_sealed_for_you_stays_out_of_your_export() {
     assert_eq!(theirs.json["data"]["dates"]["draws"].as_array().unwrap().len(), 1);
 }
 
+/// A value the export can't turn into JSON is a 500 that names the table and column, never a
+/// silent `null` in a file someone keeps as their copy.
+#[tokio::test]
+async fn export_fails_on_a_value_it_cannot_read() {
+    let t = app().await;
+    let s = t.sign_up("badvalue").await;
+    let id = &s.user_id;
+    t.exec(&format!("INSERT INTO transactions (txn_id, user_id, occurred_on, direction, amount_paise, merchant, source, dedupe_key) VALUES ('t-{id}', '{id}', '2026-11-01', 'debit', 25000, 'CAFE EXAMPLE', 'sms', 'k-{id}')")).await;
+    assert_eq!(get_as(&t, "/api/export", &s).await.status, StatusCode::OK);
+    t.exec(&format!("UPDATE transactions SET merchant = x'00ff' WHERE txn_id = 't-{id}'")).await;
+    let r = get_as(&t, "/api/export", &s).await;
+    assert_eq!(r.status, StatusCode::INTERNAL_SERVER_ERROR, "{}", r.text);
+    assert_eq!(r.json["message"], "The export could not read transactions.merchant", "{}", r.text);
+}
+
 #[tokio::test]
 async fn no_couple_means_no_dates_section() {
     let t = app().await;
