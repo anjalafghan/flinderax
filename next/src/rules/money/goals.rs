@@ -105,6 +105,8 @@ struct Drawn {
     refill_months: i64,
     unpaced: bool,
     earliest: Option<Date>,
+    /// Each draw that took money, oldest first: what it took and its refill pace a month.
+    taken: Vec<(i64, i64)>,
 }
 
 fn drawn(g: &GoalIn) -> Drawn {
@@ -113,6 +115,7 @@ fn drawn(g: &GoalIn) -> Drawn {
     let asked = draws.iter().map(|d| d.amount).fold(0i64, i64::saturating_add);
     let mut room = g.saved.max(0);
     let (mut total, mut refill_months, mut unpaced, mut earliest) = (0i64, 0i64, false, None);
+    let mut taken = Vec::new();
     for d in draws {
         let took = d.amount.min(room);
         if took <= 0 {
@@ -121,6 +124,7 @@ fn drawn(g: &GoalIn) -> Drawn {
         room -= took;
         total = total.saturating_add(took);
         earliest = earliest.or(Some(d.on));
+        taken.push((took, d.refill_monthly));
         if d.refill_monthly > 0 {
             refill_months = refill_months.saturating_add(per_month(took, d.refill_monthly));
         } else {
@@ -134,7 +138,38 @@ fn drawn(g: &GoalIn) -> Drawn {
         refill_months: refill_months.min(validate::MAX_MONTHS),
         unpaced,
         earliest,
+        taken,
     }
+}
+
+/// A draw took money out of the goal with no refill pace, so it can't say when it is whole again.
+pub(crate) fn unpaced(g: &GoalIn) -> bool {
+    drawn(g).unpaced
+}
+
+/// What a goal's draws refill each month at their paces (S5-R6): month index and amount, from the
+/// earliest draw's month on. Draws refill one after another, oldest first, each at its own pace for
+/// the [`per_month`] months that [`back_on_track`] counts; a draw's last month takes the rest. Empty
+/// when a draw has no pace (it can't say when).
+pub(crate) fn refills(g: &GoalIn) -> Vec<(i32, i64)> {
+    let d = drawn(g);
+    let Some(earliest) = d.earliest else { return Vec::new() };
+    if d.unpaced {
+        return Vec::new();
+    }
+    let end = month_index(earliest).saturating_add(d.refill_months as i32);
+    let mut month = month_index(earliest);
+    let mut out = Vec::new();
+    for (took, pace) in d.taken {
+        let mut left = took;
+        while left > 0 && month < end {
+            let paise = left.min(pace);
+            out.push((month, paise));
+            left -= paise;
+            month += 1;
+        }
+    }
+    out
 }
 
 /// This month for every goal. Needs share `savings` (this month's savings after the SIP) in two

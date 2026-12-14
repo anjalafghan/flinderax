@@ -7,6 +7,7 @@
           "account_id": "hdfc",
           "balance_as_of": "2026-10-05T04:30:00Z",
           "balance_paise": 4301699,
+          "balance_source": null,
           "bank_check": null,
           "earmarks": [
             {
@@ -55,6 +56,7 @@
           "account_id": "kotak",
           "balance_as_of": "2026-09-20T04:30:00Z",
           "balance_paise": 9500000,
+          "balance_source": null,
           "bank_check": null,
           "earmarks": [
             {
@@ -99,6 +101,7 @@
           "account_id": "fd",
           "balance_as_of": null,
           "balance_paise": 50000000,
+          "balance_source": null,
           "bank_check": null,
           "earmarks": [
             {
@@ -133,6 +136,7 @@
           "account_id": "rd",
           "balance_as_of": null,
           "balance_paise": 12000000,
+          "balance_source": null,
           "bank_check": null,
           "earmarks": [
             {
@@ -373,6 +377,7 @@
         "in_hand_paise": 4301699,
         "short_paise": 2716901
       },
+      "month_line": "₹0 left for you until 30 Oct · ₹35,067 is held for card bills.",
       "next_period": {
         "arrives": "2026-10-30",
         "committed_paise": 2200000,
@@ -467,6 +472,29 @@
           }
         ],
         "total_paise": 1350000
+      },
+      "pots": {
+        "dates": null,
+        "myself": {
+          "days_left": 25,
+          "held_back_paise": 718100,
+          "left_paise": 0,
+          "of_paise": 2700000,
+          "per_day_paise": 0
+        },
+        "needs": {
+          "left_paise": 3511900,
+          "of_paise": 3511900
+        },
+        "savings": {
+          "account_id": "kotak",
+          "back_on_track_by": null,
+          "dipped_paise": 0,
+          "gap_paise": 0,
+          "no_refill_goal": null,
+          "no_refill_paise": 0,
+          "refill": []
+        }
       },
       "questions": [],
       "recovery": {
@@ -805,6 +833,7 @@
           "account_id": "hdfc",
           "balance_as_of": "2026-10-30T04:30:00Z",
           "balance_paise": 4301699,
+          "balance_source": null,
           "bank_check": null,
           "earmarks": [
             {
@@ -849,6 +878,7 @@
           "account_id": "kotak",
           "balance_as_of": "2026-09-20T04:30:00Z",
           "balance_paise": 9500000,
+          "balance_source": null,
           "bank_check": null,
           "earmarks": [
             {
@@ -903,6 +933,7 @@
           "account_id": "fd",
           "balance_as_of": null,
           "balance_paise": 50000000,
+          "balance_source": null,
           "bank_check": null,
           "earmarks": [
             {
@@ -937,6 +968,7 @@
           "account_id": "rd",
           "balance_as_of": null,
           "balance_paise": 12000000,
+          "balance_source": null,
           "bank_check": null,
           "earmarks": [
             {
@@ -1153,6 +1185,7 @@
         "in_hand_paise": 4301699,
         "short_paise": 0
       },
+      "month_line": "On track: ₹7,949.99 left for you until 5 Nov.",
       "next_period": {
         "arrives": "2026-11-05",
         "committed_paise": 3711900,
@@ -1237,6 +1270,29 @@
           }
         ],
         "total_paise": 900000
+      },
+      "pots": {
+        "dates": null,
+        "myself": {
+          "days_left": 6,
+          "held_back_paise": 381811,
+          "left_paise": 794999,
+          "of_paise": 2700000,
+          "per_day_paise": 132499
+        },
+        "needs": {
+          "left_paise": 0,
+          "of_paise": 3511900
+        },
+        "savings": {
+          "account_id": "kotak",
+          "back_on_track_by": null,
+          "dipped_paise": 0,
+          "gap_paise": 0,
+          "no_refill_goal": null,
+          "no_refill_paise": 0,
+          "refill": []
+        }
       },
       "questions": [],
       "recovery": {
@@ -1555,6 +1611,7 @@
           "account_id": "hdfc",
           "balance_as_of": "2026-10-29T04:30:00Z",
           "balance_paise": 4301699,
+          "balance_source": null,
           "bank_check": null,
           "earmarks": [
             {
@@ -1609,6 +1666,7 @@
           "account_id": "kotak",
           "balance_as_of": "2026-09-20T04:30:00Z",
           "balance_paise": 9500000,
+          "balance_source": null,
           "bank_check": null,
           "earmarks": [
             {
@@ -1653,6 +1711,7 @@
           "account_id": "fd",
           "balance_as_of": null,
           "balance_paise": 50000000,
+          "balance_source": null,
           "bank_check": null,
           "earmarks": [
             {
@@ -1687,6 +1746,7 @@
           "account_id": "rd",
           "balance_as_of": null,
           "balance_paise": 12000000,
+          "balance_source": null,
           "bank_check": null,
           "earmarks": [
             {
@@ -1904,6 +1964,7 @@
         "in_hand_paise": 4301699,
         "short_paise": 0
       },
+      "month_line": "On track: ₹7,181 left for you until 30 Oct.",
       "next_period": {
         "arrives": "2026-10-30",
         "committed_paise": 2200000,
@@ -1988,6 +2049,29 @@
           }
         ],
         "total_paise": 900000
+      },
+      "pots": {
+        "dates": null,
+        "myself": {
+          "days_left": 1,
+          "held_back_paise": 0,
+          "left_paise": 718100,
+          "of_paise": 2700000,
+          "per_day_paise": 718100
+        },
+        "needs": {
+          "left_paise": 0,
+          "of_paise": 3511900
+        },
+        "savings": {
+          "account_id": "kotak",
+          "back_on_track_by": null,
+          "dipped_paise": 0,
+          "gap_paise": 0,
+          "no_refill_goal": null,
+          "no_refill_paise": 0,
+          "refill": []
+        }
       },
       "questions": [],
       "recovery": {
@@ -2274,6 +2358,7 @@
           "account_id": "hdfc",
           "balance_as_of": "2026-12-31T04:30:00Z",
           "balance_paise": 4301699,
+          "balance_source": null,
           "bank_check": null,
           "earmarks": [
             {
@@ -2318,6 +2403,7 @@
           "account_id": "kotak",
           "balance_as_of": "2026-09-20T04:30:00Z",
           "balance_paise": 9500000,
+          "balance_source": null,
           "bank_check": null,
           "earmarks": [
             {
@@ -2372,6 +2458,7 @@
           "account_id": "fd",
           "balance_as_of": null,
           "balance_paise": 50000000,
+          "balance_source": null,
           "bank_check": null,
           "earmarks": [
             {
@@ -2406,6 +2493,7 @@
           "account_id": "rd",
           "balance_as_of": null,
           "balance_paise": 12000000,
+          "balance_source": null,
           "bank_check": null,
           "earmarks": [
             {
@@ -2622,6 +2710,7 @@
         "in_hand_paise": 4301699,
         "short_paise": 0
       },
+      "month_line": "On track: ₹7,949.99 left for you until 5 Jan.",
       "next_period": {
         "arrives": "2027-01-05",
         "committed_paise": 3711900,
@@ -2699,6 +2788,29 @@
       "planned": {
         "items": [],
         "total_paise": 0
+      },
+      "pots": {
+        "dates": null,
+        "myself": {
+          "days_left": 5,
+          "held_back_paise": 643101,
+          "left_paise": 794999,
+          "of_paise": 2700000,
+          "per_day_paise": 158999
+        },
+        "needs": {
+          "left_paise": 0,
+          "of_paise": 3411900
+        },
+        "savings": {
+          "account_id": "kotak",
+          "back_on_track_by": null,
+          "dipped_paise": 0,
+          "gap_paise": 0,
+          "no_refill_goal": null,
+          "no_refill_paise": 0,
+          "refill": []
+        }
       },
       "questions": [],
       "recovery": {
@@ -3011,6 +3123,7 @@
           "account_id": "hdfc",
           "balance_as_of": "2027-02-28T04:30:00Z",
           "balance_paise": 4301699,
+          "balance_source": null,
           "bank_check": null,
           "earmarks": [
             {
@@ -3065,6 +3178,7 @@
           "account_id": "kotak",
           "balance_as_of": "2026-09-20T04:30:00Z",
           "balance_paise": 9500000,
+          "balance_source": null,
           "bank_check": null,
           "earmarks": [
             {
@@ -3119,6 +3233,7 @@
           "account_id": "fd",
           "balance_as_of": null,
           "balance_paise": 50000000,
+          "balance_source": null,
           "bank_check": null,
           "earmarks": [
             {
@@ -3153,6 +3268,7 @@
           "account_id": "rd",
           "balance_as_of": null,
           "balance_paise": 12000000,
+          "balance_source": null,
           "bank_check": null,
           "earmarks": [
             {
@@ -3384,6 +3500,7 @@
         "in_hand_paise": 4301699,
         "short_paise": 0
       },
+      "month_line": "On track: ₹6,949.99 left for you until 5 Mar.",
       "next_period": {
         "arrives": "2027-03-05",
         "committed_paise": 3411900,
@@ -3461,6 +3578,29 @@
       "planned": {
         "items": [],
         "total_paise": 0
+      },
+      "pots": {
+        "dates": null,
+        "myself": {
+          "days_left": 5,
+          "held_back_paise": 743101,
+          "left_paise": 694999,
+          "of_paise": 2700000,
+          "per_day_paise": 138999
+        },
+        "needs": {
+          "left_paise": 100000,
+          "of_paise": 3811900
+        },
+        "savings": {
+          "account_id": "kotak",
+          "back_on_track_by": null,
+          "dipped_paise": 0,
+          "gap_paise": 0,
+          "no_refill_goal": null,
+          "no_refill_paise": 0,
+          "refill": []
+        }
       },
       "questions": [],
       "recovery": {
@@ -3777,6 +3917,7 @@
           "account_id": "hdfc",
           "balance_as_of": "2026-10-05T04:30:00Z",
           "balance_paise": 2000000,
+          "balance_source": null,
           "bank_check": null,
           "earmarks": [
             {
@@ -3825,6 +3966,7 @@
           "account_id": "fd",
           "balance_as_of": null,
           "balance_paise": 9000000,
+          "balance_source": null,
           "bank_check": null,
           "earmarks": [
             {
@@ -4064,6 +4206,7 @@
         "in_hand_paise": 2000000,
         "short_paise": 8816100
       },
+      "month_line": "₹0 left for you until 30 Oct · ₹46,042 is held for card bills.",
       "next_period": {
         "arrives": "2026-10-30",
         "committed_paise": 2200000,
@@ -4144,6 +4287,29 @@
           }
         ],
         "total_paise": 1350000
+      },
+      "pots": {
+        "dates": null,
+        "myself": {
+          "days_left": 25,
+          "held_back_paise": 718100,
+          "left_paise": 0,
+          "of_paise": 2700000,
+          "per_day_paise": 0
+        },
+        "needs": {
+          "left_paise": 6211900,
+          "of_paise": 8411900
+        },
+        "savings": {
+          "account_id": null,
+          "back_on_track_by": null,
+          "dipped_paise": 0,
+          "gap_paise": 0,
+          "no_refill_goal": null,
+          "no_refill_paise": 0,
+          "refill": []
+        }
       },
       "questions": [],
       "recovery": {
@@ -4482,6 +4648,7 @@
           "account_id": "hdfc",
           "balance_as_of": "2026-10-05T04:30:00Z",
           "balance_paise": 150000,
+          "balance_source": null,
           "bank_check": null,
           "earmarks": [
             {
@@ -4530,6 +4697,7 @@
           "account_id": "kotak",
           "balance_as_of": "2026-09-20T04:30:00Z",
           "balance_paise": 9500000,
+          "balance_source": null,
           "bank_check": null,
           "earmarks": [
             {
@@ -4574,6 +4742,7 @@
           "account_id": "fd",
           "balance_as_of": null,
           "balance_paise": 50000000,
+          "balance_source": null,
           "bank_check": null,
           "earmarks": [
             {
@@ -4608,6 +4777,7 @@
           "account_id": "rd",
           "balance_as_of": null,
           "balance_paise": 12000000,
+          "balance_source": null,
           "bank_check": null,
           "earmarks": [
             {
@@ -4853,6 +5023,7 @@
         "in_hand_paise": 150000,
         "short_paise": 6868600
       },
+      "month_line": "Savings are on track; spending is ₹78,819 over, and your allowance starts again on 30 Oct.",
       "next_period": {
         "arrives": "2026-10-30",
         "committed_paise": 2200000,
@@ -4947,6 +5118,29 @@
           }
         ],
         "total_paise": 1350000
+      },
+      "pots": {
+        "dates": null,
+        "myself": {
+          "days_left": 25,
+          "held_back_paise": 0,
+          "left_paise": 0,
+          "of_paise": 2700000,
+          "per_day_paise": 0
+        },
+        "needs": {
+          "left_paise": 3511900,
+          "of_paise": 3511900
+        },
+        "savings": {
+          "account_id": "kotak",
+          "back_on_track_by": null,
+          "dipped_paise": 0,
+          "gap_paise": 0,
+          "no_refill_goal": null,
+          "no_refill_paise": 0,
+          "refill": []
+        }
       },
       "questions": [],
       "recovery": {
@@ -5285,6 +5479,7 @@
           "account_id": "hdfc",
           "balance_as_of": "2026-10-05T04:30:00Z",
           "balance_paise": 4301699,
+          "balance_source": null,
           "bank_check": null,
           "earmarks": [
             {
@@ -5333,6 +5528,7 @@
           "account_id": "kotak",
           "balance_as_of": "2026-09-20T04:30:00Z",
           "balance_paise": 9500000,
+          "balance_source": null,
           "bank_check": null,
           "earmarks": [
             {
@@ -5377,6 +5573,7 @@
           "account_id": "fd",
           "balance_as_of": null,
           "balance_paise": 50000000,
+          "balance_source": null,
           "bank_check": null,
           "earmarks": [
             {
@@ -5411,6 +5608,7 @@
           "account_id": "rd",
           "balance_as_of": null,
           "balance_paise": 12000000,
+          "balance_source": null,
           "bank_check": null,
           "earmarks": [
             {
@@ -5646,6 +5844,7 @@
         "in_hand_paise": 4301699,
         "short_paise": 2716901
       },
+      "month_line": "₹0 left for you until 30 Oct · ₹35,067 is held for card bills.",
       "next_period": {
         "arrives": "2026-10-30",
         "committed_paise": 2200000,
@@ -5740,6 +5939,29 @@
           }
         ],
         "total_paise": 1350000
+      },
+      "pots": {
+        "dates": null,
+        "myself": {
+          "days_left": 25,
+          "held_back_paise": 2400600,
+          "left_paise": 0,
+          "of_paise": 3375000,
+          "per_day_paise": 0
+        },
+        "needs": {
+          "left_paise": 3511900,
+          "of_paise": 3511900
+        },
+        "savings": {
+          "account_id": "kotak",
+          "back_on_track_by": null,
+          "dipped_paise": 0,
+          "gap_paise": 0,
+          "no_refill_goal": null,
+          "no_refill_paise": 0,
+          "refill": []
+        }
       },
       "questions": [],
       "recovery": {
@@ -6078,6 +6300,7 @@
           "account_id": "hdfc",
           "balance_as_of": "2026-10-05T04:30:00Z",
           "balance_paise": 4301699,
+          "balance_source": null,
           "bank_check": null,
           "earmarks": [
             {
@@ -6126,6 +6349,7 @@
           "account_id": "kotak",
           "balance_as_of": "2026-09-20T04:30:00Z",
           "balance_paise": 9500000,
+          "balance_source": null,
           "bank_check": null,
           "earmarks": [
             {
@@ -6170,6 +6394,7 @@
           "account_id": "fd",
           "balance_as_of": null,
           "balance_paise": 50000000,
+          "balance_source": null,
           "bank_check": null,
           "earmarks": [
             {
@@ -6204,6 +6429,7 @@
           "account_id": "rd",
           "balance_as_of": null,
           "balance_paise": 12000000,
+          "balance_source": null,
           "bank_check": null,
           "earmarks": [
             {
@@ -6444,6 +6670,7 @@
         "in_hand_paise": 4301699,
         "short_paise": 2716901
       },
+      "month_line": "₹0 left for you until 30 Oct · ₹35,067 is held for card bills.",
       "next_period": {
         "arrives": "2026-10-30",
         "committed_paise": 2200000,
@@ -6538,6 +6765,29 @@
           }
         ],
         "total_paise": 1350000
+      },
+      "pots": {
+        "dates": null,
+        "myself": {
+          "days_left": 25,
+          "held_back_paise": 938100,
+          "left_paise": 0,
+          "of_paise": 3000000,
+          "per_day_paise": 0
+        },
+        "needs": {
+          "left_paise": 3511900,
+          "of_paise": 3511900
+        },
+        "savings": {
+          "account_id": "kotak",
+          "back_on_track_by": null,
+          "dipped_paise": 0,
+          "gap_paise": 0,
+          "no_refill_goal": null,
+          "no_refill_paise": 0,
+          "refill": []
+        }
       },
       "questions": [],
       "recovery": {
@@ -6940,6 +7190,7 @@
         "in_hand_paise": 0,
         "short_paise": 0
       },
+      "month_line": "₹0 left for you until 4 Nov.",
       "next_period": null,
       "order": [
         {
@@ -6977,6 +7228,29 @@
       "planned": {
         "items": [],
         "total_paise": 0
+      },
+      "pots": {
+        "dates": null,
+        "myself": {
+          "days_left": 30,
+          "held_back_paise": 0,
+          "left_paise": 0,
+          "of_paise": 0,
+          "per_day_paise": 0
+        },
+        "needs": {
+          "left_paise": 0,
+          "of_paise": 0
+        },
+        "savings": {
+          "account_id": null,
+          "back_on_track_by": null,
+          "dipped_paise": 0,
+          "gap_paise": 0,
+          "no_refill_goal": null,
+          "no_refill_paise": 0,
+          "refill": []
+        }
       },
       "questions": [],
       "recovery": null,
@@ -7234,6 +7508,7 @@
           "account_id": "hdfc",
           "balance_as_of": "2026-10-05T04:30:00Z",
           "balance_paise": 90000000,
+          "balance_source": null,
           "bank_check": null,
           "earmarks": [
             {
@@ -7288,6 +7563,7 @@
           "account_id": "kotak",
           "balance_as_of": "2026-09-20T04:30:00Z",
           "balance_paise": 9500000,
+          "balance_source": null,
           "bank_check": null,
           "earmarks": [
             {
@@ -7332,6 +7608,7 @@
           "account_id": "fd",
           "balance_as_of": null,
           "balance_paise": 50000000,
+          "balance_source": null,
           "bank_check": null,
           "earmarks": [
             {
@@ -7366,6 +7643,7 @@
           "account_id": "rd",
           "balance_as_of": null,
           "balance_paise": 12000000,
+          "balance_source": null,
           "bank_check": null,
           "earmarks": [
             {
@@ -7600,6 +7878,7 @@
         "in_hand_paise": 90000000,
         "short_paise": 0
       },
+      "month_line": "On track: ₹7,181 left for you until 30 Oct.",
       "next_period": {
         "arrives": "2026-10-30",
         "committed_paise": 2200000,
@@ -7694,6 +7973,29 @@
           }
         ],
         "total_paise": 1350000
+      },
+      "pots": {
+        "dates": null,
+        "myself": {
+          "days_left": 25,
+          "held_back_paise": 0,
+          "left_paise": 718100,
+          "of_paise": 2700000,
+          "per_day_paise": 28724
+        },
+        "needs": {
+          "left_paise": 3511900,
+          "of_paise": 3511900
+        },
+        "savings": {
+          "account_id": "kotak",
+          "back_on_track_by": null,
+          "dipped_paise": 0,
+          "gap_paise": 0,
+          "no_refill_goal": null,
+          "no_refill_paise": 0,
+          "refill": []
+        }
       },
       "questions": [],
       "recovery": null,
@@ -8028,6 +8330,7 @@
           "account_id": "hdfc",
           "balance_as_of": "2026-10-05T04:30:00Z",
           "balance_paise": 90000000,
+          "balance_source": null,
           "bank_check": null,
           "earmarks": [
             {
@@ -8092,6 +8395,7 @@
           "account_id": "kotak",
           "balance_as_of": "2026-09-20T04:30:00Z",
           "balance_paise": 9500000,
+          "balance_source": null,
           "bank_check": null,
           "earmarks": [
             {
@@ -8136,6 +8440,7 @@
           "account_id": "fd",
           "balance_as_of": null,
           "balance_paise": 50000000,
+          "balance_source": null,
           "bank_check": null,
           "earmarks": [
             {
@@ -8170,6 +8475,7 @@
           "account_id": "rd",
           "balance_as_of": null,
           "balance_paise": 12000000,
+          "balance_source": null,
           "bank_check": null,
           "earmarks": [
             {
@@ -8422,6 +8728,7 @@
         "in_hand_paise": 90000000,
         "short_paise": 0
       },
+      "month_line": "On track: ₹7,181 left for you until 30 Oct.",
       "next_period": {
         "arrives": "2026-10-30",
         "committed_paise": 2200000,
@@ -8516,6 +8823,29 @@
           }
         ],
         "total_paise": 1350000
+      },
+      "pots": {
+        "dates": null,
+        "myself": {
+          "days_left": 25,
+          "held_back_paise": 0,
+          "left_paise": 718100,
+          "of_paise": 2700000,
+          "per_day_paise": 28724
+        },
+        "needs": {
+          "left_paise": 3511900,
+          "of_paise": 3511900
+        },
+        "savings": {
+          "account_id": "kotak",
+          "back_on_track_by": null,
+          "dipped_paise": 0,
+          "gap_paise": 0,
+          "no_refill_goal": null,
+          "no_refill_paise": 0,
+          "refill": []
+        }
       },
       "questions": [],
       "recovery": null,
@@ -8854,6 +9184,7 @@
           "account_id": "hdfc",
           "balance_as_of": "2026-10-05T04:30:00Z",
           "balance_paise": 10000,
+          "balance_source": null,
           "bank_check": null,
           "earmarks": [
             {
@@ -8902,6 +9233,7 @@
           "account_id": "kotak",
           "balance_as_of": "2026-09-20T04:30:00Z",
           "balance_paise": 9500000,
+          "balance_source": null,
           "bank_check": null,
           "earmarks": [
             {
@@ -8946,6 +9278,7 @@
           "account_id": "fd",
           "balance_as_of": null,
           "balance_paise": 50000000,
+          "balance_source": null,
           "bank_check": null,
           "earmarks": [
             {
@@ -8980,6 +9313,7 @@
           "account_id": "rd",
           "balance_as_of": null,
           "balance_paise": 12000000,
+          "balance_source": null,
           "bank_check": null,
           "earmarks": [
             {
@@ -9225,6 +9559,7 @@
         "in_hand_paise": 10000,
         "short_paise": 7008600
       },
+      "month_line": "₹0 left for you until 30 Oct · ₹35,067 is held for card bills.",
       "next_period": {
         "arrives": "2026-10-30",
         "committed_paise": 2200000,
@@ -9319,6 +9654,29 @@
           }
         ],
         "total_paise": 1350000
+      },
+      "pots": {
+        "dates": null,
+        "myself": {
+          "days_left": 25,
+          "held_back_paise": 718100,
+          "left_paise": 0,
+          "of_paise": 2700000,
+          "per_day_paise": 0
+        },
+        "needs": {
+          "left_paise": 3511900,
+          "of_paise": 3511900
+        },
+        "savings": {
+          "account_id": "kotak",
+          "back_on_track_by": null,
+          "dipped_paise": 0,
+          "gap_paise": 0,
+          "no_refill_goal": null,
+          "no_refill_paise": 0,
+          "refill": []
+        }
       },
       "questions": [],
       "recovery": {
@@ -9657,6 +10015,7 @@
           "account_id": "hdfc",
           "balance_as_of": null,
           "balance_paise": 4301699,
+          "balance_source": null,
           "bank_check": null,
           "earmarks": [
             {
@@ -9705,6 +10064,7 @@
           "account_id": "kotak",
           "balance_as_of": null,
           "balance_paise": 6914400,
+          "balance_source": null,
           "bank_check": null,
           "earmarks": [
             {
@@ -9739,6 +10099,7 @@
           "account_id": "fd1",
           "balance_as_of": null,
           "balance_paise": 12165900,
+          "balance_source": null,
           "bank_check": null,
           "earmarks": [
             {
@@ -9773,6 +10134,7 @@
           "account_id": "fd2",
           "balance_as_of": null,
           "balance_paise": 8738500,
+          "balance_source": null,
           "bank_check": null,
           "earmarks": [
             {
@@ -10032,6 +10394,7 @@
         "in_hand_paise": 4301699,
         "short_paise": 1502501
       },
+      "month_line": "₹0 left for you until 30 Oct · ₹30,000 is held for SIP.",
       "next_period": {
         "arrives": "2026-10-30",
         "committed_paise": 3899900,
@@ -10113,6 +10476,35 @@
       "planned": {
         "items": [],
         "total_paise": 0
+      },
+      "pots": {
+        "dates": {
+          "days_left": 25,
+          "held_back_paise": 1600000,
+          "left_paise": 0,
+          "of_paise": 1600000,
+          "per_day_paise": 0
+        },
+        "myself": {
+          "days_left": 25,
+          "held_back_paise": 416434,
+          "left_paise": 0,
+          "of_paise": 739600,
+          "per_day_paise": 0
+        },
+        "needs": {
+          "left_paise": 3000000,
+          "of_paise": 3199900
+        },
+        "savings": {
+          "account_id": "kotak",
+          "back_on_track_by": null,
+          "dipped_paise": 0,
+          "gap_paise": 0,
+          "no_refill_goal": null,
+          "no_refill_paise": 0,
+          "refill": []
+        }
       },
       "questions": [],
       "recovery": {
@@ -10494,6 +10886,7 @@
           "account_id": "hdfc",
           "balance_as_of": null,
           "balance_paise": 3500000,
+          "balance_source": null,
           "bank_check": null,
           "earmarks": [
             {
@@ -10538,6 +10931,7 @@
           "account_id": "kotak",
           "balance_as_of": null,
           "balance_paise": 2046400,
+          "balance_source": null,
           "bank_check": null,
           "earmarks": [
             {
@@ -10755,6 +11149,7 @@
         "in_hand_paise": 3500000,
         "short_paise": 0
       },
+      "month_line": "Spending is on track; savings are ₹6,839 short of what they hold for goals and bills.",
       "next_period": {
         "arrives": "2026-12-30",
         "committed_paise": 6349600,
@@ -10822,6 +11217,29 @@
       "planned": {
         "items": [],
         "total_paise": 0
+      },
+      "pots": {
+        "dates": null,
+        "myself": {
+          "days_left": 20,
+          "held_back_paise": 0,
+          "left_paise": 1266666,
+          "of_paise": 1900000,
+          "per_day_paise": 63333
+        },
+        "needs": {
+          "left_paise": 0,
+          "of_paise": 5200000
+        },
+        "savings": {
+          "account_id": "kotak",
+          "back_on_track_by": null,
+          "dipped_paise": 0,
+          "gap_paise": 683900,
+          "no_refill_goal": null,
+          "no_refill_paise": 0,
+          "refill": []
+        }
       },
       "questions": [
         {

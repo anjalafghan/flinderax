@@ -43,19 +43,19 @@ use crate::{
 
 pub use settle::{settle, settled, Mode, Settled};
 
-type AccountRowIn = (String, String, i64, bool, String, Option<String>, String, Option<String>);
+type AccountRowIn = (String, String, i64, bool, String, Option<String>, String, Option<String>, Option<String>);
 
 /// Every account of the user, in the order they were made.
 async fn load_accounts(conn: &mut SqliteConnection, user_id: &str) -> sqlx::Result<Vec<AccountIn>> {
     let rows: Vec<AccountRowIn> = sqlx::query_as(
-        "SELECT account_id, name, balance_paise, locked, role, purpose, kind, balance_as_of FROM accounts WHERE user_id = ? ORDER BY rowid",
+        "SELECT account_id, name, balance_paise, locked, role, purpose, kind, balance_as_of, balance_source FROM accounts WHERE user_id = ? ORDER BY rowid",
     )
     .bind(user_id)
     .fetch_all(conn)
     .await?;
     Ok(rows
         .into_iter()
-        .map(|(id, name, balance, locked, role, purpose, kind, balance_as_of)| AccountIn {
+        .map(|(id, name, balance, locked, role, purpose, kind, balance_as_of, balance_source)| AccountIn {
             id,
             name,
             balance,
@@ -64,6 +64,7 @@ async fn load_accounts(conn: &mut SqliteConnection, user_id: &str) -> sqlx::Resu
             dates_purpose: purpose.as_deref() == Some("dates"),
             kind,
             balance_as_of,
+            balance_source,
         })
         .collect())
 }

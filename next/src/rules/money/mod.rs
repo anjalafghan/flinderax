@@ -25,6 +25,7 @@ pub mod input_dated;
 pub mod move_share;
 pub mod order;
 pub mod period;
+pub mod pots;
 pub mod questions;
 pub mod replay;
 pub mod spare;
@@ -99,6 +100,10 @@ pub struct Plan {
     /// The weekly check: this week and last, the run, food nudges (Stage 4). Worked out on the
     /// final pass only (`replay::run`, F-M22); a replayed pass leaves it empty.
     pub week: crate::rules::week::out::WeekOut,
+    /// The four pots: Myself, Dates, Needs and Savings (Stage 5).
+    pub pots: pots::Pots,
+    /// The month in one sentence (S5-R10).
+    pub month_line: String,
 }
 
 pub fn plan(input: &PlanInput) -> Plan {
@@ -159,7 +164,7 @@ pub(crate) fn plan_once(input: &PlanInput) -> Plan {
     let spare = spare_of(input, &accts, &budget, &accounts, &funds);
     let wants = envelopes::wants(input, &budget);
 
-    Plan {
+    let mut plan = Plan {
         today: input.today,
         period: PeriodOut { start: period.start, until: period.payday1, days_left: period.days_left, label, next_income },
         status: period::status_of(per_week.paise, cash.safe, spending.overspend_paise, input.settings.household.green_per_week),
@@ -191,7 +196,12 @@ pub(crate) fn plan_once(input: &PlanInput) -> Plan {
         budget,
         spending,
         week: Default::default(),
-    }
+        pots: Default::default(),
+        month_line: String::new(),
+    };
+    plan.pots = pots::pots(&plan, &input.goals);
+    plan.month_line = pots::month_line(&plan);
+    plan
 }
 
 /// [`plan_once`]'s plan with the week worked out (the final pass, F-M22).

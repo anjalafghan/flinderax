@@ -35,6 +35,7 @@ fn acct(id: &str, balance: i64, locked: bool, role: Role, updated: Option<Date>)
             _ => "bank".into(),
         },
         balance_as_of: updated.map(|d| format!("{d}T04:30:00Z")),
+        balance_source: None,
     }
 }
 

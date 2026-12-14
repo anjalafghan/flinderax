@@ -115,6 +115,9 @@ pub struct AccountIn {
     pub kind: String,
     /// When the balance was last true (RFC 3339), R17 freshness.
     pub balance_as_of: Option<String>,
+    /// Where that balance came from (`accounts.balance_source`: `bank_text`, `statement`,
+    /// `typed`...), for the freshness pill (S5-R11).
+    pub balance_source: Option<String>,
 }
 
 #[derive(Debug, Clone)]

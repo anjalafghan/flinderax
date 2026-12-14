@@ -18,6 +18,7 @@ use crate::rules::money::{
     input::{GoalBucket, Role, TakeBackReason},
     order::{DatesPot, Step},
     period::{NextIncome, NextPeriod, PeriodOut, Planned, PlannedItem, Recovery, Status},
+    pots::{NeedsOut, PotOut, Pots, RefillMonth, SavingsOut},
     spare::{SparePlan, SpareStep},
     spending::{DatesSpending, Spending, SpreadPaid},
     CashOut, Plan,
@@ -65,6 +66,7 @@ types!(
     crate::http::ingest::CreateTxn,
     crate::http::ingest::Created,
     crate::http::ingest::TxnId,
+    crate::http::ingest::ParsePayload,
     // The bank-texts key (`/api/ingest/key/*`, shown on Me)
     crate::http::ingest::KeyStatus,
     crate::http::ingest::NewKey,
@@ -133,6 +135,11 @@ types!(
     PlannedItem,
     SparePlan,
     SpareStep,
+    Pots,
+    PotOut,
+    NeedsOut,
+    SavingsOut,
+    RefillMonth,
     // `GET /api/accounts`
     crate::http::accounts::AccountOut,
     // `GET /api/money/questions` and its answers
@@ -146,11 +153,13 @@ types!(
     // `/api/moves/*`
     crate::db::money::moves::MoveRow,
     crate::http::money::moves::MoveId,
+    crate::http::money::moves::RecordMove,
     crate::db::money::transfer_tags::Transfer,
     // `/api/goals/*`
     crate::http::money::goals::GoalsOut,
     crate::http::money::goals::GoalOut,
     crate::http::money::goals::GoalId,
+    crate::http::money::goals::GoalPayload,
     crate::db::money::goals::ArchivedGoal,
     // `/api/plan/{commitment,income,settings}/*`, `/api/plan/surplus`, `/api/plan/spare/apply`
     crate::db::money::commitments::CommitmentOut,
@@ -158,6 +167,8 @@ types!(
     crate::db::money::commitments::PlanSettings,
     crate::http::money::plan::IdOut,
     crate::http::money::plan::PutOffOut,
+    crate::http::money::plan::CommitmentPayload,
+    crate::http::money::plan::IncomePayload,
     crate::http::money::spare::SurplusOut,
     // `/api/card/*`, `/api/bills`, `/api/reminders/link`
     crate::http::money::cards::CardId,

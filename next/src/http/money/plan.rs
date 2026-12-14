@@ -88,30 +88,43 @@ fn check_label(label: &str) -> Result<(), AppError> {
 
 // ---------- fixed payments ----------
 
-#[derive(Deserialize)]
+#[derive(Deserialize, ts_rs::TS)]
 pub struct CommitmentPayload {
     /// Required for update, ignored for create.
+    #[ts(optional)]
     pub commitment_id: Option<String>,
     pub label: String,
     pub amount_paise: i64,
     pub day_of_month: i64,
+    #[ts(optional)]
     pub account_id: Option<String>,
+    #[ts(optional)]
     pub category: Option<String>,
     /// Defaults from the category when left out.
+    #[ts(optional)]
     pub bucket: Option<String>,
+    #[ts(optional)]
     pub frequency: Option<String>,
+    #[ts(optional)]
     pub due_month: Option<i64>,
     /// 1-11, with a monthly frequency: due every that many months. Left out on update, the stored
     /// value stays.
+    #[ts(optional)]
     pub every_months: Option<i64>,
     /// `2026-12`: required with every_months above 1 (on update, the stored one stays).
+    #[ts(optional)]
     pub first_month: Option<String>,
+    #[ts(optional)]
     pub to_account_id: Option<String>,
+    #[ts(optional)]
     pub active: Option<bool>,
+    #[ts(optional)]
     pub start_month: Option<String>,
+    #[ts(optional)]
     pub end_month: Option<String>,
     /// Paid in small bits through the month. Monthly payments only. Left out on update, the stored
     /// value stays.
+    #[ts(optional)]
     pub spread: Option<bool>,
 }
 
@@ -300,13 +313,15 @@ pub async fn put_off_undo(State(state): State<AppState>, Extension((user_id, _))
 
 // ---------- income ----------
 
-#[derive(Deserialize)]
+#[derive(Deserialize, ts_rs::TS)]
 pub struct IncomePayload {
     /// Required for update, ignored for create.
+    #[ts(optional)]
     pub income_id: Option<String>,
     pub label: String,
     pub amount_paise: i64,
     pub day_of_month: i64,
+    #[ts(optional)]
     pub account_id: Option<String>,
 }
 

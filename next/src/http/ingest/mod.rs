@@ -111,7 +111,7 @@ pub async fn key_rotate(State(state): State<AppState>, Extension((user_id, _)): 
 
 // ---------- texts ----------
 
-#[derive(Deserialize)]
+#[derive(Deserialize, ts_rs::TS)]
 pub struct ParsePayload {
     pub text: String,
 }

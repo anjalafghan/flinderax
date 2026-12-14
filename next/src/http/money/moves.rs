@@ -50,7 +50,7 @@ use crate::{
 /// request carries no Idempotency-Key (a keyed one is deduplicated by its key).
 const DOUBLE_TAP_SECS: i64 = 10;
 
-#[derive(Deserialize)]
+#[derive(Deserialize, ts_rs::TS)]
 pub struct RecordMove {
     /// `card_bill` | `allocation`
     pub kind: String,
@@ -59,10 +59,13 @@ pub struct RecordMove {
     pub amount_paise: i64,
     /// `moved` (balances are adjusted) | `already_covered` | `skipped`
     pub mode: String,
+    #[ts(optional)]
     pub from_account_id: Option<String>,
+    #[ts(optional)]
     pub to_account_id: Option<String>,
     /// The old app's own key: sending it again answers with the first move.
     #[serde(default)]
+    #[ts(optional)]
     pub idempotency_key: Option<String>,
 }
 
