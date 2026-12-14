@@ -377,7 +377,7 @@
         "in_hand_paise": 4301699,
         "short_paise": 2716901
       },
-      "month_line": "On track: ₹0 left for you until 30 Oct.",
+      "month_line": "₹0 left for you until 30 Oct · ₹35,067 is held for card bills.",
       "next_period": {
         "arrives": "2026-10-30",
         "committed_paise": 2200000,
@@ -491,6 +491,8 @@
           "back_on_track_by": null,
           "dipped_paise": 0,
           "gap_paise": 0,
+          "no_refill_goal": null,
+          "no_refill_paise": 0,
           "refill": []
         }
       },
@@ -1287,6 +1289,8 @@
           "back_on_track_by": null,
           "dipped_paise": 0,
           "gap_paise": 0,
+          "no_refill_goal": null,
+          "no_refill_paise": 0,
           "refill": []
         }
       },
@@ -2064,6 +2068,8 @@
           "back_on_track_by": null,
           "dipped_paise": 0,
           "gap_paise": 0,
+          "no_refill_goal": null,
+          "no_refill_paise": 0,
           "refill": []
         }
       },
@@ -2801,6 +2807,8 @@
           "back_on_track_by": null,
           "dipped_paise": 0,
           "gap_paise": 0,
+          "no_refill_goal": null,
+          "no_refill_paise": 0,
           "refill": []
         }
       },
@@ -3589,6 +3597,8 @@
           "back_on_track_by": null,
           "dipped_paise": 0,
           "gap_paise": 0,
+          "no_refill_goal": null,
+          "no_refill_paise": 0,
           "refill": []
         }
       },
@@ -4196,7 +4206,7 @@
         "in_hand_paise": 2000000,
         "short_paise": 8816100
       },
-      "month_line": "On track: ₹0 left for you until 30 Oct.",
+      "month_line": "₹0 left for you until 30 Oct · ₹46,042 is held for card bills.",
       "next_period": {
         "arrives": "2026-10-30",
         "committed_paise": 2200000,
@@ -4296,6 +4306,8 @@
           "back_on_track_by": null,
           "dipped_paise": 0,
           "gap_paise": 0,
+          "no_refill_goal": null,
+          "no_refill_paise": 0,
           "refill": []
         }
       },
@@ -5125,6 +5137,8 @@
           "back_on_track_by": null,
           "dipped_paise": 0,
           "gap_paise": 0,
+          "no_refill_goal": null,
+          "no_refill_paise": 0,
           "refill": []
         }
       },
@@ -5830,7 +5844,7 @@
         "in_hand_paise": 4301699,
         "short_paise": 2716901
       },
-      "month_line": "On track: ₹0 left for you until 30 Oct.",
+      "month_line": "₹0 left for you until 30 Oct · ₹35,067 is held for card bills.",
       "next_period": {
         "arrives": "2026-10-30",
         "committed_paise": 2200000,
@@ -5944,6 +5958,8 @@
           "back_on_track_by": null,
           "dipped_paise": 0,
           "gap_paise": 0,
+          "no_refill_goal": null,
+          "no_refill_paise": 0,
           "refill": []
         }
       },
@@ -6654,7 +6670,7 @@
         "in_hand_paise": 4301699,
         "short_paise": 2716901
       },
-      "month_line": "On track: ₹0 left for you until 30 Oct.",
+      "month_line": "₹0 left for you until 30 Oct · ₹35,067 is held for card bills.",
       "next_period": {
         "arrives": "2026-10-30",
         "committed_paise": 2200000,
@@ -6768,6 +6784,8 @@
           "back_on_track_by": null,
           "dipped_paise": 0,
           "gap_paise": 0,
+          "no_refill_goal": null,
+          "no_refill_paise": 0,
           "refill": []
         }
       },
@@ -7172,7 +7190,7 @@
         "in_hand_paise": 0,
         "short_paise": 0
       },
-      "month_line": "On track: ₹0 left for you until 4 Nov.",
+      "month_line": "₹0 left for you until 4 Nov.",
       "next_period": null,
       "order": [
         {
@@ -7229,6 +7247,8 @@
           "back_on_track_by": null,
           "dipped_paise": 0,
           "gap_paise": 0,
+          "no_refill_goal": null,
+          "no_refill_paise": 0,
           "refill": []
         }
       },
@@ -7972,6 +7992,8 @@
           "back_on_track_by": null,
           "dipped_paise": 0,
           "gap_paise": 0,
+          "no_refill_goal": null,
+          "no_refill_paise": 0,
           "refill": []
         }
       },
@@ -8820,6 +8842,8 @@
           "back_on_track_by": null,
           "dipped_paise": 0,
           "gap_paise": 0,
+          "no_refill_goal": null,
+          "no_refill_paise": 0,
           "refill": []
         }
       },
@@ -9535,7 +9559,7 @@
         "in_hand_paise": 10000,
         "short_paise": 7008600
       },
-      "month_line": "On track: ₹0 left for you until 30 Oct.",
+      "month_line": "₹0 left for you until 30 Oct · ₹35,067 is held for card bills.",
       "next_period": {
         "arrives": "2026-10-30",
         "committed_paise": 2200000,
@@ -9649,6 +9673,8 @@
           "back_on_track_by": null,
           "dipped_paise": 0,
           "gap_paise": 0,
+          "no_refill_goal": null,
+          "no_refill_paise": 0,
           "refill": []
         }
       },
@@ -10368,7 +10394,7 @@
         "in_hand_paise": 4301699,
         "short_paise": 1502501
       },
-      "month_line": "On track: ₹0 left for you and ₹0 for Dates until 30 Oct.",
+      "month_line": "₹0 left for you until 30 Oct · ₹30,000 is held for SIP.",
       "next_period": {
         "arrives": "2026-10-30",
         "committed_paise": 3899900,
@@ -10475,6 +10501,8 @@
           "back_on_track_by": null,
           "dipped_paise": 0,
           "gap_paise": 0,
+          "no_refill_goal": null,
+          "no_refill_paise": 0,
           "refill": []
         }
       },
@@ -11208,6 +11236,8 @@
           "back_on_track_by": null,
           "dipped_paise": 0,
           "gap_paise": 683900,
+          "no_refill_goal": null,
+          "no_refill_paise": 0,
           "refill": []
         }
       },

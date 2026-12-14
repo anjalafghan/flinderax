@@ -142,6 +142,11 @@ fn drawn(g: &GoalIn) -> Drawn {
     }
 }
 
+/// A draw took money out of the goal with no refill pace, so it can't say when it is whole again.
+pub(crate) fn unpaced(g: &GoalIn) -> bool {
+    drawn(g).unpaced
+}
+
 /// What a goal's draws refill each month at their paces (S5-R6): month index and amount, from the
 /// earliest draw's month on. Draws refill one after another, oldest first, each at its own pace for
 /// the [`per_month`] months that [`back_on_track`] counts; a draw's last month takes the rest. Empty

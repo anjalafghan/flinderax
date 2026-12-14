@@ -205,6 +205,11 @@ proptest! {
         prop_assert_eq!(s.refill.is_empty(), s.back_on_track_by.is_none());
         prop_assert!(s.refill.iter().all(|r| r.paise >= 0) && s.refill.iter().map(|r| r.paise).sum::<i64>() <= s.dipped_paise);
         prop_assert!(!p.month_line.is_empty());
+        prop_assert!(s.no_refill_paise <= s.dipped_paise);
+        // Never "On track" while Myself is ₹0 or over a dip (S5-T3).
+        if pots.myself.left_paise <= 0 || s.dipped_paise > 0 {
+            prop_assert!(!p.month_line.starts_with("On track"), "{}", p.month_line);
+        }
     }
 
     /// What the earmarks must add up to, worked out without looking at any free figure.

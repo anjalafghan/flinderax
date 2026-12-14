@@ -963,11 +963,20 @@ export type NeedsOut = { left_paise: number, of_paise: number, };
 
 export type SavingsOut = { gap_paise: number, 
 /**
- * Taken out of goals that say when they are back on track.
+ * Taken out of goals and not yet back: those that say when they are back on track, and those
+ * with no refill pace (S5-T2).
  */
 dipped_paise: number, 
 /**
- * The latest of those goals' dates.
+ * The part of `dipped_paise` with no refill pace: no date can be said for it.
+ */
+no_refill_paise: number, 
+/**
+ * The first goal dipped with no refill pace, for "set one on <goal>".
+ */
+no_refill_goal: string | null, 
+/**
+ * The latest date of the goals that have one.
  */
 back_on_track_by: string | null, 
 /**

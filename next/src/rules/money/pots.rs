@@ -6,6 +6,7 @@ use serde::Serialize;
 use time::Date;
 
 use super::calendar::{first_of_month, month_index, month_word, short_date};
+use super::cash::{HeldKind, HeldPart};
 use super::goals;
 use super::how::format_inr;
 use super::input::{GoalIn, Role};
@@ -42,9 +43,14 @@ pub struct RefillMonth {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, ts_rs::TS)]
 pub struct SavingsOut {
     pub gap_paise: i64,
-    /// Taken out of goals that say when they are back on track.
+    /// Taken out of goals and not yet back: those that say when they are back on track, and those
+    /// with no refill pace (S5-T2).
     pub dipped_paise: i64,
-    /// The latest of those goals' dates.
+    /// The part of `dipped_paise` with no refill pace: no date can be said for it.
+    pub no_refill_paise: i64,
+    /// The first goal dipped with no refill pace, for "set one on <goal>".
+    pub no_refill_goal: Option<String>,
+    /// The latest date of the goals that have one.
     #[ts(type = "string | null")]
     pub back_on_track_by: Option<Date>,
     /// This month up to the month before `back_on_track_by`.
@@ -88,12 +94,22 @@ fn savings(p: &Plan, goals: &[GoalIn]) -> SavingsOut {
     let reserve = p.accounts.iter().find(|a| a.role == Role::Reserve);
     let now = month_index(p.today);
     let mut dipped = 0i64;
+    let (mut no_refill, mut no_refill_goal) = (0i64, None);
     let mut back_on_track_by: Option<Date> = None;
     let mut by_month: Vec<(i32, i64)> = Vec::new();
-    for g in p.budget.goals.iter().filter(|g| g.back_on_track_by.is_some()) {
+    for g in &p.budget.goals {
+        let Some(input) = goals.iter().find(|i| i.id == g.id) else { continue };
+        if g.back_on_track_by.is_none() {
+            // A dip with no refill pace still counts (S5-T2), while the goal is not whole.
+            if g.drawn_paise > 0 && g.saved_paise < g.target_paise && goals::unpaced(input) {
+                dipped = dipped.saturating_add(g.drawn_paise);
+                no_refill = no_refill.saturating_add(g.drawn_paise);
+                no_refill_goal = no_refill_goal.or_else(|| Some(g.name.clone()));
+            }
+            continue;
+        }
         dipped = dipped.saturating_add(g.drawn_paise);
         back_on_track_by = back_on_track_by.max(g.back_on_track_by);
-        let Some(input) = goals.iter().find(|i| i.id == g.id) else { continue };
         // Months before this one have refilled already; what is left is capped at what it lacks.
         let mut lack = g.target_paise.saturating_sub(g.saved_paise).max(0);
         for (month, paise) in goals::refills(input).into_iter().filter(|(m, _)| *m >= now) {
@@ -120,6 +136,8 @@ fn savings(p: &Plan, goals: &[GoalIn]) -> SavingsOut {
     SavingsOut {
         gap_paise: reserve.and_then(|a| a.gap.as_ref()).map_or(0, |g| g.paise),
         dipped_paise: dipped,
+        no_refill_paise: no_refill,
+        no_refill_goal,
         back_on_track_by,
         refill,
         account_id: reserve.map(|a| a.account_id.clone()),
@@ -127,28 +145,60 @@ fn savings(p: &Plan, goals: &[GoalIn]) -> SavingsOut {
 }
 
 /// The month in one sentence (S5-R10): what is fine first, then the first thing to fix and when
-/// it is fixed. Reads `p.pots`, so the pots are worked out first.
+/// it is fixed. Reads `p.pots`, so the pots are worked out first. Never "On track" while Myself is
+/// ₹0 or over a dip (S5-T3).
 pub fn month_line(p: &Plan) -> String {
     let pots = &p.pots;
     let until = short_date(p.period.until);
     let over = p.spending.overspend_paise;
     let s = &pots.savings;
     let short = s.gap_paise.saturating_add(s.dipped_paise);
-    if over <= 0 && short <= 0 {
+    let empty = pots.myself.left_paise <= 0;
+    if over <= 0 && short <= 0 && !empty {
         return match &pots.dates {
             Some(d) => format!("On track: {} left for you and {} for Dates until {until}.", format_inr(pots.myself.left_paise), format_inr(d.left_paise)),
             None => format!("On track: {} left for you until {until}.", format_inr(pots.myself.left_paise)),
         };
     }
-    let savings_fix = || match s.back_on_track_by {
-        Some(by) => format!("savings are {} short, back on track by {}.", format_inr(short), month_word(by, p.today)),
-        None => format!("savings are {} short of what they hold for goals and bills.", format_inr(short)),
+    let savings_fix = || match (s.no_refill_paise > 0, s.back_on_track_by) {
+        (true, _) => format!(
+            "savings are {} short — no refill set yet (set one on {}).",
+            format_inr(short),
+            s.no_refill_goal.as_deref().unwrap_or("the goal")
+        ),
+        (false, Some(by)) => format!("savings are {} short, back on track by {}.", format_inr(short), month_word(by, p.today)),
+        (false, None) => format!("savings are {} short of what they hold for goals and bills.", format_inr(short)),
     };
     let spending_fix = || format!("spending is {} over, and your allowance starts again on {until}.", format_inr(over));
-    match (over > 0, short > 0) {
-        (false, _) => format!("Spending is on track; {}", savings_fix()),
-        (true, false) => format!("Savings are on track; {}", spending_fix()),
-        (true, true) => capitalised(&spending_fix()),
+    if over > 0 {
+        return if short > 0 { capitalised(&spending_fix()) } else { format!("Savings are on track; {}", spending_fix()) };
+    }
+    if empty {
+        let held = held_line(p, &until);
+        return if short > 0 { format!("{}; {}", held, savings_fix()) } else { format!("{held}.") };
+    }
+    format!("Spending is on track; {}", savings_fix())
+}
+
+/// "₹0 left for you until 30 Dec · ₹4,000 is held for Rent": Myself is empty, and the largest
+/// thing the spending account holds instead.
+fn held_line(p: &Plan, until: &str) -> String {
+    let first = format!("{} left for you until {until}", format_inr(p.pots.myself.left_paise.max(0)));
+    match p.in_hand.held.iter().filter(|h| h.paise > 0).max_by_key(|h| h.paise) {
+        Some(h) => format!("{first} · {} is held for {}", format_inr(h.paise), held_word(h)),
+        None => first,
+    }
+}
+
+fn held_word(h: &HeldPart) -> String {
+    match h.kind {
+        HeldKind::Fixed => h.label.clone(),
+        HeldKind::Cards => "card bills".into(),
+        HeldKind::Tapped => "taps the bank hasn't shown yet".into(),
+        HeldKind::Goals => "goals kept here".into(),
+        HeldKind::Savings => "this month's savings move".into(),
+        HeldKind::Dates => "Dates".into(),
+        HeldKind::Allowance => "beyond your allowance".into(),
     }
 }
 
