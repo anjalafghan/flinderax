@@ -16,12 +16,14 @@ type Post = { url: string; key: string | null };
 let posts: Post[];
 let copied: string[];
 
-function serve(status: KeyStatus, reply: { status: number; body: unknown } = { status: 200, body: made }) {
+/** `"lost"`: the POST reached the server but its answer never came back (a TypeError). */
+function serve(status: KeyStatus, reply: { status: number; body: unknown } | "lost" = { status: 200, body: made }) {
   let current = status;
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     if (init?.method === "POST") {
       posts.push({ url, key: new Headers(init.headers).get("Idempotency-Key") });
+      if (reply === "lost") throw new TypeError("Load failed");
       if (reply.status < 300) current = { has_key: true, created_at: iso(0), last_used_at: null };
       return new Response(JSON.stringify(reply.body), { status: reply.status });
     }
@@ -96,5 +98,16 @@ describe("Bank texts", () => {
     fireEvent.click(screen.getByRole("button", { name: "Yes, make a new key" }));
     expect(await screen.findByRole("alert")).toBeTruthy();
     expect(screen.queryByText(/shown only once/)).toBeNull();
+  });
+
+  // A lost answer is not sent again: the retry would only meet the first one's 409 (the key is
+  // never replayed), so the person is told what may have happened instead.
+  test("a lost answer is not retried and says the key may have changed", async () => {
+    serve(used, "lost");
+    renderPage(<BankTexts />);
+    fireEvent.click(await screen.findByRole("button", { name: "Make a new key" }));
+    fireEvent.click(screen.getByRole("button", { name: "Yes, make a new key" }));
+    expect(await screen.findByText("It may have worked. If you didn't see a new key, make another: the old one may have stopped working.")).toBeTruthy();
+    expect(posts.length).toBe(1);
   });
 });

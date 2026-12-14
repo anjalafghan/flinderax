@@ -7,7 +7,7 @@ import { AddTxn } from "@/money/transactions/AddTxn";
 import { TxnRow } from "@/money/transactions/TxnRow";
 import { shiftMonth, todayIst, useTxns } from "@/money/transactions/api";
 import { isDates } from "@/money/transactions/categories";
-import { monthName } from "@/money/format";
+import { monthAndYear } from "@/money/format";
 import type { TxnRow as Txn } from "@/services/generated";
 
 const FILTERS = {
@@ -31,7 +31,7 @@ export default function TransactionsPage() {
   const [filter, setFilter] = useState<Filter>("All");
   const txns = useTxns(month);
   const shown = (txns.data ?? []).filter(FILTERS[filter].keep);
-  const name = `${monthName(`${month}-01`, `${month}-01`)} ${month.slice(0, 4)}`;
+  const name = monthAndYear(month);
   return (
     <main id="main" tabIndex={-1} className="mx-auto flex w-full max-w-[1200px] flex-col gap-6 px-4 py-6 md:px-8 md:py-8">
       <div className="flex flex-wrap items-center justify-between gap-3">

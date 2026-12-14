@@ -21,16 +21,17 @@ const isAuthEndpoint = (url: string) =>
   url === "/api/common/login" || url === "/api/common/register";
 
 /**
- * Sends a request. Always resolves with a Response or rejects with an Error, so callers never hang.
- * A 401 on an authenticated request ends the session and redirects to /auth; the rejection still
- * settles the promise. A 401 on the login/register endpoints just rejects with the server's message.
+ * A refused request: the server's message, its status for a caller that words some itself, and the
+ * parsed body when one matters (a refused slip save is a 422 that carries a FormView). The one class
+ * for every request the app makes; joy/api.ts re-exports it, so `instanceof` holds either way.
  */
-/** A refused request: the server's message, and its status for a caller that words some itself. */
-export class ApiError extends Error {
+export class ApiError<T = unknown> extends Error {
   readonly status: number;
-  constructor(message: string, status: number) {
+  readonly data: T | null;
+  constructor(status: number, message: string, data: T | null = null) {
     super(message);
     this.status = status;
+    this.data = data;
   }
 }
 
@@ -41,6 +42,11 @@ interface SendOptions {
   headers?: Record<string, string>;
 }
 
+/**
+ * Sends a request. Always resolves with a Response or rejects with an Error, so callers never hang.
+ * A 401 on an authenticated request ends the session and redirects to /auth; the rejection still
+ * settles the promise. A 401 on the login/register endpoints just rejects with the server's message.
+ */
 async function send(
   method: Method,
   url: string,
@@ -65,7 +71,7 @@ async function send(
     if (response.status === 401 && token && !isAuthEndpoint(url)) {
       handleUnauthorized();
     }
-    throw new ApiError(errorMessageOf(errorBody, response.status), response.status);
+    throw new ApiError(response.status, errorMessageOf(errorBody, response.status));
   }
   return response;
 }

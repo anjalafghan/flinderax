@@ -131,6 +131,9 @@ test("the inbox prompt clears a text only on created, never on duplicate", () =>
 test("two alerts with the same text are two parses, each cleared after its own payment (fix round 2)", async () => {
   // The server replays a key it has seen (the idempotency layer): a shared key would hand the
   // second alert the first one's `created` and clear it with no payment made.
+  // This fake answers `created` for both identical texts, which proves only that the keys differ.
+  // The real server would answer `duplicate` the second time (same text, amount and day), and the
+  // second alert would then stay in place.
   const seen = new Map<string, string>();
   let created = 0;
   const { mcp, calls } = await connect((p, init) => {

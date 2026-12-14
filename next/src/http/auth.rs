@@ -9,7 +9,8 @@
 //! looked up by its hash, never renewed, no `X-Joy` needed. Its route must be allowed for its
 //! scopes (`tokens::scopes::required_scopes`, decided on the route template), else 403. Every write
 //! it makes, and every write refused, is a row in `audit_log` with the route template (never the
-//! real path); reads only touch `last_used_at`.
+//! real path); a write whose row can't be written is refused (503) before it runs. Reads only
+//! touch `last_used_at`.
 
 use std::sync::{Arc, OnceLock};
 
@@ -173,14 +174,9 @@ async fn token_request(state: &AppState, token: &str, mut request: Request, next
     let path = matched.clone().unwrap_or_else(|| request.uri().path().to_string());
     let route = matched.unwrap_or_else(|| "unmatched".to_string());
     let write = !is_read_method(&method);
-    let audit = async |status: StatusCode| {
-        if !write {
-            return;
-        }
-        let row = token_db::AuditRow { token_id: &token_id, user_id: &user_id, method: method.as_str(), route: &route, status: status.as_u16(), created_at: &to_rfc3339(state.now()) };
-        if let Err(e) = token_db::audit(&state.db, &row).await {
-            error!("Could not write the API-token audit row: {e}");
-        }
+    let audit = async |status: u16| {
+        let row = token_db::AuditRow { token_id: &token_id, user_id: &user_id, method: method.as_str(), route: &route, status, created_at: &to_rfc3339(state.now()) };
+        token_db::audit(&state.db, &row).await.inspect_err(|e| error!("Could not write the API-token audit row: {e}"))
     };
     let refusal = match required_scopes(&path, &method) {
         None => Some("This route is not available to API tokens."),
@@ -188,13 +184,30 @@ async fn token_request(state: &AppState, token: &str, mut request: Request, next
         Some(_) => None,
     };
     if let Some(message) = refusal {
-        audit(StatusCode::FORBIDDEN).await;
+        if write {
+            // Refused either way; a failed audit row is only logged.
+            let _ = audit(StatusCode::FORBIDDEN.as_u16()).await;
+        }
         return Err(AppError(StatusCode::FORBIDDEN, message.into()));
     }
+    // Every write is audited, so a write whose row can't be written is refused before it runs
+    // (fail closed, ruling T5-m2). The row is written first with status 0, then given the answer's.
+    let audit_id = if write {
+        let Ok(id) = audit(0).await else {
+            return Err(AppError(StatusCode::SERVICE_UNAVAILABLE, "Could not record this write, so it was not made. Try again.".into()));
+        };
+        Some(id)
+    } else {
+        None
+    };
     request.extensions_mut().insert((user_id.clone(), role));
     request.extensions_mut().insert(AuthContext { token_id: Some(token_id.clone()), scopes });
     let response = next.run(request).await;
-    audit(response.status()).await;
+    if let Some(id) = audit_id
+        && let Err(e) = token_db::audit_status(&state.db, id, response.status().as_u16()).await
+    {
+        error!("Could not record the API-token write's status: {e}");
+    }
     Ok(response)
 }
 

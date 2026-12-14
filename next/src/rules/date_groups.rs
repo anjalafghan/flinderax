@@ -73,12 +73,12 @@ impl BodyRefusal {
     }
 }
 
-/// The payments named: unique, at most [`MAX_TXNS`], and at least one when `need_one`.
-pub fn check_ids(ids: &[String], need_one: bool) -> Result<(), BodyRefusal> {
+/// The payments named: unique, at most [`MAX_TXNS`], and at least one.
+pub fn check_ids(ids: &[String]) -> Result<(), BodyRefusal> {
     if ids.len() > MAX_TXNS {
         return Err(BodyRefusal::TooMany);
     }
-    if need_one && ids.is_empty() {
+    if ids.is_empty() {
         return Err(BodyRefusal::Empty);
     }
     let mut seen = std::collections::HashSet::new();
@@ -123,13 +123,12 @@ mod tests {
     }
 
     #[test]
-    fn ids_are_unique_bounded_and_present_when_needed() {
+    fn ids_are_unique_bounded_and_present() {
         let ids = |n: usize| (0..n).map(|i| format!("t{i}")).collect::<Vec<_>>();
-        assert_eq!(check_ids(&ids(1), true), Ok(()));
-        assert_eq!(check_ids(&[], false), Ok(()));
-        assert_eq!(check_ids(&[], true), Err(BodyRefusal::Empty));
-        assert_eq!(check_ids(&ids(MAX_TXNS), true), Ok(()));
-        assert_eq!(check_ids(&ids(MAX_TXNS + 1), true), Err(BodyRefusal::TooMany));
-        assert_eq!(check_ids(&["a".into(), "a".into()], true), Err(BodyRefusal::Repeated));
+        assert_eq!(check_ids(&ids(1)), Ok(()));
+        assert_eq!(check_ids(&[]), Err(BodyRefusal::Empty));
+        assert_eq!(check_ids(&ids(MAX_TXNS)), Ok(()));
+        assert_eq!(check_ids(&ids(MAX_TXNS + 1)), Err(BodyRefusal::TooMany));
+        assert_eq!(check_ids(&["a".into(), "a".into()]), Err(BodyRefusal::Repeated));
     }
 }

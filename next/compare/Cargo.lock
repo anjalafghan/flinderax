@@ -1420,6 +1420,7 @@ dependencies = [
  "base64 0.22.1",
  "dotenvy",
  "image",
+ "libc",
  "nanoid",
  "rand 0.8.8",
  "regex",

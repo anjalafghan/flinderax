@@ -1,40 +1,27 @@
-// The Wants section's reads and writes (Stage 3). Every write sends an Idempotency-Key made once
-// per submit (a retry after no signal sends the same key) and, once it lands, refreshes the wants,
-// the plan, the questions and the moves: an envelope action changes the budget, a take back's tap
-// is a move and can settle a question, and "Bought" from Kotak answers one.
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+// The Wants section's reads and writes (Stage 3). Every write goes through the Money place's
+// `useWrite`: an Idempotency-Key made once per submit (a retry after no signal sends the same key)
+// and, once it lands, a refresh of the wants, the plan, the questions and the moves: an envelope
+// action changes the budget, a take back's tap is a move and can settle a question, and "Bought"
+// from Kotak answers one.
+import { useMutation, useQuery } from "@tanstack/react-query";
 
 import api from "@/services/api";
 import type { AffordAnswer, AffordApply, AffordBody, PaidFrom, TakeBackPreview, WantsDone, WantsOut } from "@/services/generated";
-import { moneyKeys } from "../api";
+import { moneyKeys, useWrite } from "../api";
 
 export const wantsKey = moneyKeys.wants;
 
 export const useWants = () => useQuery({ queryKey: wantsKey, queryFn: () => api.get<WantsOut>("/api/wants").then((r) => r.data) });
 
-/** A request that never reached the server (no signal): safe to send again under the same key. */
-const noSignal = (count: number, err: unknown) => count < 2 && err instanceof TypeError;
-
+/** A want write through the Money place's `useWrite`, so its follow-up still runs once the sheet has gone. */
 function useWantWrite<T>(url: string) {
-  const qc = useQueryClient();
-  const m = useMutation({
-    mutationFn: ({ body, key }: { body: T; key: string }) => api.post<WantsDone>(url, body, { headers: { "Idempotency-Key": key } }).then((r) => r.data),
-    retry: noSignal,
-    retryDelay: 300,
-    onSettled: () =>
-      Promise.all([
-        qc.invalidateQueries({ queryKey: wantsKey }),
-        qc.invalidateQueries({ queryKey: moneyKeys.plan }),
-        qc.invalidateQueries({ queryKey: moneyKeys.questions }),
-        qc.invalidateQueries({ queryKey: moneyKeys.moves }),
-      ]),
-  });
+  const w = useWrite<T, WantsDone>(url);
   return {
-    isPending: m.isPending,
-    error: m.error as Error | null,
+    isPending: w.isPending,
+    error: w.error,
     /** What the server said it did ("Bought Want B. Move ₹2,000 from Kotak to HDFC"). */
-    said: m.data?.say ?? null,
-    submit: (body: T, onSuccess?: (done: WantsDone) => void) => m.mutate({ body, key: crypto.randomUUID() }, { onSuccess }),
+    said: w.data?.say ?? null,
+    submit: w.submit,
   };
 }
 

@@ -198,7 +198,7 @@ pub async fn confirm(State(s): State<AppState>, Extension((user_id, _)): User, j
         _ => return Err(refused(BodyRefusal::OneOfDateOrTitle)),
     };
     // A confirm always carries at least one payment (ruling T3-c1).
-    check_ids(&b.txn_ids, true).map_err(refused)?;
+    check_ids(&b.txn_ids).map_err(refused)?;
     if let Target::Kept(id) = target {
         // Not ours: 404; a surprise sealed for the caller: 403 (Kept shows them a sealed card for it).
         open_row(&s.db, &j.couple, id, Some(j.who)).await?;
@@ -249,7 +249,7 @@ pub async fn confirm(State(s): State<AppState>, Extension((user_id, _)): User, j
 
 /// `POST /groups/skip`
 pub async fn skip(State(s): State<AppState>, Extension((user_id, _)): User, _j: Joy, Json(b): Json<SkipGroup>) -> Result<Json<SkipOut>, AppError> {
-    check_ids(&b.txn_ids, true).map_err(refused)?;
+    check_ids(&b.txn_ids).map_err(refused)?;
     let mut tx = s.db.begin_with("BEGIN IMMEDIATE").await?;
     for txn_id in &b.txn_ids {
         store::own_debit(&mut tx, &user_id, txn_id).await?.ok_or_else(no_txn)?;

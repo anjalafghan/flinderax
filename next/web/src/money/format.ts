@@ -43,6 +43,12 @@ export function monthName(ymd: string, today: string): string {
   return y === thisYear || y === thisYear + 1 ? name : `${name} ${y}`;
 }
 
+/** "2026-12" (or "2026-12-01") -> "December 2026": a month with its year, always. */
+export function monthAndYear(ym: string): string {
+  const [y, m] = ym.split("-").map(Number);
+  return `${LONG_MONTHS[(m ?? 1) - 1]!} ${y}`;
+}
+
 /** An instant (RFC 3339) as a plain local time: "10 Dec, 10:00". Relative wording is Stage 5. */
 export function instant(rfc3339: string): string {
   const d = new Date(rfc3339);

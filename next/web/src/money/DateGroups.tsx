@@ -36,7 +36,7 @@ function DoneLine({ done }: { done: Done }) {
     <Panel role="status" className="surface-enter flex flex-wrap items-center justify-between gap-2">
       <div className="flex min-w-0 flex-col gap-0.5">
         <p className="m-0 text-body-md text-foreground">
-          Linked {done.linked} payments to “{done.title}”: {inr(done.total_paise)}.
+          Linked {done.linked} {done.linked === 1 ? "payment" : "payments"} to “{done.title}”: {inr(done.total_paise)}.
         </p>
         {done.replaced_cost_paise != null && (
           <p className="m-0 text-body-sm text-muted-foreground">It replaces the {inr(done.replaced_cost_paise)} typed for it.</p>

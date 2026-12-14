@@ -3,7 +3,7 @@
 
 use axum::http::{Method, StatusCode};
 use joy_next::{
-    http::tokens::scopes::{ALLOWED_SCOPES, TOKEN_DENIED, required_scopes},
+    http::tokens::scopes::{ALLOWED_SCOPES, TOKEN_DENIED, denied, required_scopes},
     state::AppState,
     time::to_rfc3339,
 };
@@ -15,15 +15,6 @@ use crate::{
     common::{COUNTER, Res, Session, TestApp, app, app_with},
     read_routes::{all_routes, route_paths},
 };
-
-/// `prefix` itself or anything below it (the old app's `under`).
-fn under(path: &str, prefix: &str) -> bool {
-    path.strip_prefix(prefix).is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
-}
-
-fn denied(path: &str) -> bool {
-    TOKEN_DENIED.iter().any(|p| under(path, p))
-}
 
 fn name(base: &str) -> String {
     format!("{base}{}", COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
@@ -95,9 +86,13 @@ fn every_api_route_has_a_token_decision() {
     let mut routes = all_routes();
     routes.push(("/api/token-info".into(), Method::GET));
     let api: Vec<_> = routes.iter().filter(|(p, _)| p.starts_with("/api/")).collect();
-    for must in ["/api/dates/groups", "/api/dates/kept", "/api/tokens", "/api/hook/ingest", "/api/public/dates/e/{token}", "/api/couple/", "/api/export"] {
+    for must in ["/api/dates/groups", "/api/dates/kept", "/api/tokens", "/api/hook/ingest", "/api/public/dates/e/{token}", "/api/couple", "/api/export"] {
         assert!(api.iter().any(|(p, _)| p == must), "{must} is walked");
     }
+    // The walk gives the templates axum matches (and `MatchedPath` reports): a nest's root route
+    // is the prefix itself, never the prefix with a trailing slash.
+    let slashed: Vec<_> = api.iter().filter(|(p, _)| p.ends_with('/')).collect();
+    assert!(slashed.is_empty(), "axum never matches these: {slashed:?}");
     let mut undecided = Vec::new();
     for (path, method) in &api {
         if required_scopes(path, method).is_some() == denied(path) {
@@ -113,7 +108,16 @@ fn every_api_route_has_a_token_decision() {
     }
     // A group's root and its sub-paths agree (the old `under` semantics, preflight M14).
     assert_eq!(required_scopes("/api/couple", &Method::GET), Some(&["dates:read"][..]));
-    assert_eq!(required_scopes("/api/couple/", &Method::GET), Some(&["dates:read"][..]));
+    assert_eq!(required_scopes("/api/couple/state", &Method::GET), Some(&["dates:read"][..]));
+}
+
+#[tokio::test]
+async fn a_nests_root_is_matched_without_a_trailing_slash() {
+    let t = app().await;
+    let s = t.sign_up(&name("tkroot")).await;
+    let reader = insert_token(&t, &s.user_id, &["dates:read"], None).await;
+    assert_eq!(as_token(&t, Method::GET, "/api/couple", &reader, None).await.status, StatusCode::OK);
+    assert_eq!(as_token(&t, Method::GET, "/api/couple/", &reader, None).await.status, StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]
@@ -230,6 +234,26 @@ async fn a_refused_write_is_audited_as_403() {
     let route: String = sqlx::query_scalar("SELECT route FROM audit_log ORDER BY id DESC LIMIT 1").fetch_one(&t.db).await.unwrap();
     assert_eq!(route, "/api/couple/leave");
     assert_eq!(t.scalar("SELECT COUNT(*) FROM audit_log WHERE status = 403").await, 2);
+}
+
+// "Every use is audited" (ruling T5-m2): a write whose audit row cannot be written is refused before
+// it runs, so nothing changes unrecorded. The connector can send it again.
+#[tokio::test]
+async fn a_token_write_whose_audit_fails_is_refused_and_changes_nothing() {
+    let t = app().await;
+    let (a, _b) = couple(&t).await;
+    let hid = kept_date(&t, &a).await;
+    let writer = insert_token(&t, &a.user_id, &["dates:write"], None).await;
+    let cost = format!("SELECT COALESCE(actual_cost, -1) FROM joy_history WHERE id = {hid}");
+    let before = t.scalar(&cost).await;
+    sqlx::query("CREATE TRIGGER audit_down BEFORE INSERT ON audit_log BEGIN SELECT RAISE(ABORT, 'audit down'); END").execute(&t.db).await.unwrap();
+    let r = as_token(&t, Method::POST, &format!("/api/dates/history/{hid}/cost"), &writer, Some(json!({"actual": "1500"}))).await;
+    assert_eq!(r.status, StatusCode::SERVICE_UNAVAILABLE, "{}", r.text);
+    assert_eq!(t.scalar(&cost).await, before, "the write did not run");
+    sqlx::query("DROP TRIGGER audit_down").execute(&t.db).await.unwrap();
+    let r = as_token(&t, Method::POST, &format!("/api/dates/history/{hid}/cost"), &writer, Some(json!({"actual": "1500"}))).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(t.scalar("SELECT COUNT(*) FROM audit_log WHERE status = 200").await, 1);
 }
 
 #[tokio::test]

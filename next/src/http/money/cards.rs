@@ -233,7 +233,7 @@ pub async fn get_card(State(state): State<AppState>, Extension((user_id, _)): Us
 
 /// The bank app's figures: as typed in rupees (`total_due`, `outstanding`, `unbilled_spent`,
 /// `unbilled_credit`, through `validate::paise_from_text`; F-I5), or the old body's integer paise
-/// (S2-R32). Text wins over paise; a blank text counts as not given.
+/// (S2-R32). One figure sent both ways is a 422; a blank text counts as not given.
 #[derive(Deserialize, ts_rs::TS)]
 pub struct SnapshotPayload {
     pub card_id: String,
@@ -267,13 +267,16 @@ pub struct SnapshotPayload {
     pub starting_balance: Option<bool>,
 }
 
-/// One figure of a snapshot: the typed text (named by its form label in a refusal) or the old paise.
-/// `Ok(None)` when neither is given, or the text is blank.
+/// One figure of a snapshot: the typed text or the old paise, never both (a 422). A refusal names
+/// the figure by its form label and `field` either way. `Ok(None)` when neither is given, or the
+/// text is blank.
 fn snapshot_figure(field: &str, label: &str, text: Option<&str>, paise: Option<i64>) -> Result<Option<i64>, Response> {
+    let refused = |msg: &str| invalid_field(field, format!("{label}: {msg}"));
     match (text.map(str::trim).filter(|t| !t.is_empty()), paise) {
-        (Some(t), _) => validate::paise_from_text(t).map(Some).map_err(|msg| invalid_field(field, format!("{label}: {msg}"))),
-        (None, Some(p)) => validate::non_negative_amount(p).map(Some).map_err(|_| invalid_field(field, format!("{field}_paise must be between 0 and the supported maximum"))),
-        _ => Ok(None),
+        (Some(_), Some(_)) => Err(refused("send the amount as text or paise, not both.")),
+        (Some(t), None) => validate::paise_from_text(t).map(Some).map_err(|msg| refused(&msg)),
+        (None, Some(p)) => validate::non_negative_amount(p).map(Some).map_err(|msg| refused(&msg)),
+        (None, None) => Ok(None),
     }
 }
 

@@ -16,7 +16,7 @@ use sqlx::{Column, Row, TypeInfo, ValueRef, sqlite::SqliteRow};
 use crate::{
     http::{
         auth::protected,
-        error::{AppError, shown_internal},
+        error::{AppError, SchemaName, internal, shown_internal},
     },
     jar::couple::couple_of,
     state::AppState,
@@ -65,8 +65,12 @@ fn value(r: &SqliteRow, i: usize) -> Option<Value> {
 }
 
 /// A 500 whose message names the column (not its value), so the owner can say which one to fix.
+/// A name that isn't a schema name is not shown: the detail goes to the log only.
 fn unreadable(table: &str, column: &str) -> Response {
-    shown_internal(format!("The export could not read {table}.{column}"))
+    match (SchemaName::new(table), SchemaName::new(column)) {
+        (Some(t), Some(c)) => shown_internal("The export could not read", t, c),
+        _ => internal(format!("The export could not read {table}.{column}")).into_response(),
+    }
 }
 
 /// One person's own tables, parents before children: the export key and the query that reads it.

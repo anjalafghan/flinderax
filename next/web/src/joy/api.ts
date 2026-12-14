@@ -1,6 +1,7 @@
 // Every request the Dates section makes. Same bearer-token pattern as services/api.ts, but it keeps
 // the HTTP status and parsed body, because a refused slip save is a 422 that carries a FormView.
 import { adoptRenewedToken } from "@/services/renew";
+import { ApiError } from "@/services/api";
 import type { JoySummary } from "./types";
 import { authHeadersFor, clearSession } from "@/session";
 import { sendOrQueue } from "@/offline";
@@ -220,15 +221,8 @@ export interface SettleOut {
   settlements: Settlement[];
 }
 
-export class ApiError<T = unknown> extends Error {
-  status: number;
-  data: T | null;
-  constructor(status: number, message: string, data: T | null) {
-    super(message);
-    this.status = status;
-    this.data = data;
-  }
-}
+// One error class for the whole app (services/api.ts); re-exported for the Dates files.
+export { ApiError };
 
 interface Options {
   /** false for the public envelope: no Authorization header and no 401 redirect. */
