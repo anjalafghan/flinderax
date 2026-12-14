@@ -24,9 +24,16 @@ was left out of Stage 1 on purpose; tick it off when it lands.
       `BACKUP_DIR`, `BACKUP_KEEP`, `BACKUP_RUN_TOKEN` (else `PUSH_RUN_TOKEN`) done (Task 10).
       `JOY_MCP_*` done (money-first cutover Task 6: read in `config.rs`, used by
       `http/mcp_proxy.rs`; the image must ship Bun and `next/mcp`, Task 11).
-- [ ] **A next `Dockerfile` and Fly config** that set **both** `TZ=Asia/Kolkata` and
+- [x] **A next `Dockerfile` and Fly config** that set **both** `TZ=Asia/Kolkata` and
       `JOY_UTC_OFFSET_MINUTES=330`. `serve` refuses to start when the process time zone and the
-      offset disagree (the Date Jar's SQL still reads `'localtime'`).
+      offset disagree (the Date Jar's SQL still reads `'localtime'`). Done (money-first cutover
+      Task 11): `next/Dockerfile` (native cross-build, Bun + `next/mcp` with `JOY_MCP_ENTRY`),
+      `next/fly.toml` (app `joy`, volume `joy_data`, database `/data/next.db`), and
+      `next/docker-entrypoint.sh`, which imports `/data/joy-app.db` only on the cutover boot
+      (`fly deploy -e JOY_CUTOVER_IMPORT=1`), through `next.db.importing` renamed on success, and
+      otherwise refuses to start without `/data/next.db`. `bun run next:image-smoke` boots the image
+      on a copy of the production pull. Week recording (`db::week::WEEK_FREEZE_LIVE`) ships off
+      until Stage 4 resumes.
 
 ## Importer
 

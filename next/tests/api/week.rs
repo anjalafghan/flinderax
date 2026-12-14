@@ -2,10 +2,14 @@
 //! ticks and food answers change this week and last only; a week is frozen into `week_results` once
 //! it can no longer change (14 days after it starts) and is never rewritten; the partner sees none
 //! of it. Weeks start on Monday (the default); the app clock is Wednesday 2026-12-16, 10:00 in India.
+//! Week recording ships off (`WEEK_FREEZE_LIVE`); the tests of the freeze switch it on for themselves.
 
 use axum::http::{Method, StatusCode};
 use joy_next::{
-    db::money::{settled, Mode},
+    db::{
+        money::{settled, Mode},
+        week::{with_week_freeze, WEEK_FREEZE_LIVE},
+    },
     http::build_router_with,
     state::AppState,
 };
@@ -170,80 +174,114 @@ async fn food_answer_stops_the_question() {
     assert_eq!(src, "food");
 }
 
+/// The image ships with week recording off (preflight F-I3, the cutover ruling): until Stage 4
+/// resumes, no request writes `week_results`, even for a week long decided, and a later look still
+/// finds nothing to settle. The tests of the freeze itself switch it on with `with_week_freeze`.
+#[tokio::test]
+async fn the_week_freeze_is_off_at_cutover() {
+    const { assert!(!WEEK_FREEZE_LIVE, "week recording stays off until Stage 4 resumes") };
+    let t = app_at(None, WED).await;
+    let s = person(&t).await;
+    seed(&t, &s, Some(1)).await;
+    tick(&t, &s, "2026-12-14", "gym", true).await;
+    let later = app_at(Some(t.db.clone()), datetime!(2027-01-11 04:30:00 UTC)).await;
+    for path in ["/api/dashboard/summary", "/api/week"] {
+        let r = get_as(&later, &s, path).await;
+        assert_eq!(r.status, StatusCode::OK, "{path}: {}", r.text);
+    }
+    ok(&later, &s, "/api/week/targets", json!({"gym_days": 2, "healthy_days": 2})).await;
+    assert!(results(&t, &s).await.is_empty(), "nothing is frozen while week recording is off");
+    let mut conn = t.db.acquire().await.unwrap();
+    let look = settled(&mut conn, &s.user_id, date!(2027 - 01 - 11), datetime!(2027-01-11 05:00:00 UTC), 330, Mode::Look).await.map_err(|e| e.1).unwrap();
+    assert!(look.is_some_and(|l| !l.wrote), "a GET finds nothing to settle: the freeze is not left pending");
+}
+
 /// The week of 14 Dec is frozen once the clock reaches 28 Dec (14 days after it starts): one row,
 /// written once by two summaries at once, and never rewritten afterwards.
 #[tokio::test]
 async fn a_decided_week_is_frozen_once() {
-    let t = app_at(None, WED).await;
-    let s = person(&t).await;
-    for d in ["2026-12-14", "2026-12-15", "2026-12-16"] {
-        tick(&t, &s, d, "gym", true).await;
-        tick(&t, &s, d, "healthy", true).await;
-    }
-    assert!(results(&t, &s).await.is_empty(), "nothing is frozen while the week can change");
-    // Sunday 27 Dec: the 14th's week is the week before last, but 14 + 14 = 28 > 27: not frozen yet.
-    let sun = app_at(Some(t.db.clone()), datetime!(2026-12-27 04:30:00 UTC)).await;
-    week(&sun, &s).await;
-    assert!(results(&t, &s).await.is_empty(), "not before its 14th day");
-    let later = app_at(Some(t.db.clone()), datetime!(2026-12-28 04:30:00 UTC)).await;
-    let (a, b) = tokio::join!(get_as(&later, &s, "/api/dashboard/summary"), get_as(&later, &s, "/api/week"));
-    assert_eq!((a.status, b.status), (StatusCode::OK, StatusCode::OK), "{} {}", a.text, b.text);
-    let frozen = results(&t, &s).await;
-    assert_eq!(frozen, vec![("2026-12-14".to_string(), 3, 3, 3, 5, 0, 0, 0)], "gym 3 of 3, healthy 3 of 5: not good");
-    // S2-R46 / F-M17: settled with the freeze, the next look writes nothing.
-    let mut conn = t.db.acquire().await.unwrap();
-    let look = settled(&mut conn, &s.user_id, date!(2026 - 12 - 28), datetime!(2026-12-28 05:00:00 UTC), 330, Mode::Look).await.map_err(|e| e.1).unwrap();
-    assert!(look.is_some_and(|l| !l.wrote), "nothing left to settle");
-    drop(conn);
-    // Targets change afterwards: the frozen week keeps its own.
-    ok(&later, &s, "/api/week/targets", json!({"gym_days": 2, "healthy_days": 2})).await;
-    week(&later, &s).await;
-    assert_eq!(results(&t, &s).await, frozen);
-    let created: Vec<String> = sqlx::query_scalar("SELECT created_at FROM week_results WHERE user_id = ?").bind(&s.user_id).fetch_all(&t.db).await.unwrap();
-    assert_eq!(created, vec!["2026-12-28T04:30:00Z".to_string()]);
+    // The freeze itself: on for this test (it is off in the image, WEEK_FREEZE_LIVE).
+    with_week_freeze(async {
+        let t = app_at(None, WED).await;
+        let s = person(&t).await;
+        for d in ["2026-12-14", "2026-12-15", "2026-12-16"] {
+            tick(&t, &s, d, "gym", true).await;
+            tick(&t, &s, d, "healthy", true).await;
+        }
+        assert!(results(&t, &s).await.is_empty(), "nothing is frozen while the week can change");
+        // Sunday 27 Dec: the 14th's week is the week before last, but 14 + 14 = 28 > 27: not frozen yet.
+        let sun = app_at(Some(t.db.clone()), datetime!(2026-12-27 04:30:00 UTC)).await;
+        week(&sun, &s).await;
+        assert!(results(&t, &s).await.is_empty(), "not before its 14th day");
+        let later = app_at(Some(t.db.clone()), datetime!(2026-12-28 04:30:00 UTC)).await;
+        let (a, b) = tokio::join!(get_as(&later, &s, "/api/dashboard/summary"), get_as(&later, &s, "/api/week"));
+        assert_eq!((a.status, b.status), (StatusCode::OK, StatusCode::OK), "{} {}", a.text, b.text);
+        let frozen = results(&t, &s).await;
+        assert_eq!(frozen, vec![("2026-12-14".to_string(), 3, 3, 3, 5, 0, 0, 0)], "gym 3 of 3, healthy 3 of 5: not good");
+        // S2-R46 / F-M17: settled with the freeze, the next look writes nothing.
+        let mut conn = t.db.acquire().await.unwrap();
+        let look = settled(&mut conn, &s.user_id, date!(2026 - 12 - 28), datetime!(2026-12-28 05:00:00 UTC), 330, Mode::Look).await.map_err(|e| e.1).unwrap();
+        assert!(look.is_some_and(|l| !l.wrote), "nothing left to settle");
+        drop(conn);
+        // Targets change afterwards: the frozen week keeps its own.
+        ok(&later, &s, "/api/week/targets", json!({"gym_days": 2, "healthy_days": 2})).await;
+        week(&later, &s).await;
+        assert_eq!(results(&t, &s).await, frozen);
+        let created: Vec<String> = sqlx::query_scalar("SELECT created_at FROM week_results WHERE user_id = ?").bind(&s.user_id).fetch_all(&t.db).await.unwrap();
+        assert_eq!(created, vec!["2026-12-28T04:30:00Z".to_string()]);
+    })
+    .await;
 }
 
 /// A frozen verdict is permanent: targets lowered, a big debit written into the week afterwards,
 /// a week later still: the row is the same, and the run reads it.
 #[tokio::test]
 async fn a_frozen_verdict_never_changes() {
-    let t = app_at(None, WED).await;
-    let s = person(&t).await;
-    let p = seed(&t, &s, None).await;
-    ok(&t, &s, "/api/week/targets", json!({"gym_days": 1, "healthy_days": 1})).await;
-    tick(&t, &s, "2026-12-14", "gym", true).await;
-    tick(&t, &s, "2026-12-14", "healthy", true).await;
-    let later = app_at(Some(t.db.clone()), datetime!(2026-12-28 04:30:00 UTC)).await;
-    week(&later, &s).await;
-    let frozen = results(&t, &s).await;
-    assert_eq!(frozen.len(), 1);
-    assert_eq!(frozen[0].7, 1, "good when it froze: {frozen:?}");
-    ok(&later, &s, "/api/week/targets", json!({"gym_days": 7, "healthy_days": 7})).await;
-    debit(&t, &s, &p, "late", "2026-12-15", 9_000_000, "shopping").await;
-    for at in [datetime!(2026-12-28 06:30:00 UTC), datetime!(2027-01-04 04:30:00 UTC)] {
-        let w = week(&app_at(Some(t.db.clone()), at).await, &s).await;
-        assert_eq!(results(&t, &s).await[0], frozen[0], "the row is never rewritten");
-        assert!(w["best_run"].as_i64().unwrap() >= 1, "the run reads the frozen verdict: {w}");
-    }
+    // The freeze itself: on for this test (it is off in the image, WEEK_FREEZE_LIVE).
+    with_week_freeze(async {
+        let t = app_at(None, WED).await;
+        let s = person(&t).await;
+        let p = seed(&t, &s, None).await;
+        ok(&t, &s, "/api/week/targets", json!({"gym_days": 1, "healthy_days": 1})).await;
+        tick(&t, &s, "2026-12-14", "gym", true).await;
+        tick(&t, &s, "2026-12-14", "healthy", true).await;
+        let later = app_at(Some(t.db.clone()), datetime!(2026-12-28 04:30:00 UTC)).await;
+        week(&later, &s).await;
+        let frozen = results(&t, &s).await;
+        assert_eq!(frozen.len(), 1);
+        assert_eq!(frozen[0].7, 1, "good when it froze: {frozen:?}");
+        ok(&later, &s, "/api/week/targets", json!({"gym_days": 7, "healthy_days": 7})).await;
+        debit(&t, &s, &p, "late", "2026-12-15", 9_000_000, "shopping").await;
+        for at in [datetime!(2026-12-28 06:30:00 UTC), datetime!(2027-01-04 04:30:00 UTC)] {
+            let w = week(&app_at(Some(t.db.clone()), at).await, &s).await;
+            assert_eq!(results(&t, &s).await[0], frozen[0], "the row is never rewritten");
+            assert!(w["best_run"].as_i64().unwrap() >= 1, "the run reads the frozen verdict: {w}");
+        }
+    })
+    .await;
 }
 
 /// F-C5: the week being frozen lies before the pay period (payday on the 25th, frozen on the
 /// 30th): its rows are still read, so a ₹5,000 week is frozen as not within means.
 #[tokio::test]
 async fn a_week_before_payday_is_frozen_from_its_own_rows() {
-    let t = app_at(None, WED).await;
-    let s = person(&t).await;
-    let p = seed(&t, &s, Some(25)).await;
-    tick(&t, &s, "2026-12-14", "gym", true).await;
-    debit(&t, &s, &p, "big", "2026-12-15", 500_000, "shopping").await;
-    let later = app_at(Some(t.db.clone()), datetime!(2026-12-30 04:30:00 UTC)).await;
-    let w = week(&later, &s).await;
-    assert_eq!(w["this"]["start"], "2026-12-28");
-    let frozen = results(&t, &s).await;
-    assert_eq!(frozen.len(), 1, "the week of 14 Dec (21 Dec's waits until 4 Jan): {frozen:?}");
-    let (start, .., spent, share, good) = frozen[0].clone();
-    assert_eq!((start.as_str(), spent, good), ("2026-12-14", 500_000, 0));
-    assert!(share < spent, "not within means: share {share}");
+    // The freeze itself: on for this test (it is off in the image, WEEK_FREEZE_LIVE).
+    with_week_freeze(async {
+        let t = app_at(None, WED).await;
+        let s = person(&t).await;
+        let p = seed(&t, &s, Some(25)).await;
+        tick(&t, &s, "2026-12-14", "gym", true).await;
+        debit(&t, &s, &p, "big", "2026-12-15", 500_000, "shopping").await;
+        let later = app_at(Some(t.db.clone()), datetime!(2026-12-30 04:30:00 UTC)).await;
+        let w = week(&later, &s).await;
+        assert_eq!(w["this"]["start"], "2026-12-28");
+        let frozen = results(&t, &s).await;
+        assert_eq!(frozen.len(), 1, "the week of 14 Dec (21 Dec's waits until 4 Jan): {frozen:?}");
+        let (start, .., spent, share, good) = frozen[0].clone();
+        assert_eq!((start.as_str(), spent, good), ("2026-12-14", 500_000, 0));
+        assert!(share < spent, "not within means: share {share}");
+    })
+    .await;
 }
 
 #[tokio::test]
@@ -269,65 +307,73 @@ async fn targets_out_of_range_are_422() {
 /// by it); a reset keeps it.
 #[tokio::test]
 async fn week_start_is_fixed_once_a_week_is_frozen() {
-    let t = app_at(None, WED).await;
-    let s = person(&t).await;
-    let settings = |week_start: i64| json!({"spending_paise": null, "spending_bps": null, "allocation_day": 10, "savings_floor_paise": null, "recovery_months": 3, "week_start": week_start, "auto_post": true});
-    ok(&t, &s, "/api/plan/settings/update", settings(0)).await;
-    ok(&t, &s, "/api/plan/settings/update", settings(1)).await;
-    tick(&t, &s, "2026-12-14", "gym", true).await;
-    let later = app_at(Some(t.db.clone()), datetime!(2026-12-28 04:30:00 UTC)).await;
-    week(&later, &s).await;
-    assert_eq!(results(&t, &s).await.len(), 1);
-    let r = post_as(&later, &s, "/api/plan/settings/update", settings(0)).await;
-    assert_eq!(
-        (r.status, r.json["field"].as_str(), r.json["message"].as_str()),
-        (StatusCode::UNPROCESSABLE_ENTITY, Some("week_start"), Some("Your weeks start on Monday; this keeps your good-week history right")),
-        "{}",
-        r.text
-    );
-    ok(&later, &s, "/api/plan/settings/update", settings(1)).await;
-    ok(&later, &s, "/api/plan/settings/update", json!({"spending_paise": null, "spending_bps": null, "allocation_day": 10, "savings_floor_paise": null, "recovery_months": 3, "week_start": 1, "auto_post": false})).await;
-    let r = get_as(&later, &s, "/api/plan/settings/get").await;
-    assert_eq!(r.json["week_start"], 1);
+    // The freeze itself: on for this test (it is off in the image, WEEK_FREEZE_LIVE).
+    with_week_freeze(async {
+        let t = app_at(None, WED).await;
+        let s = person(&t).await;
+        let settings = |week_start: i64| json!({"spending_paise": null, "spending_bps": null, "allocation_day": 10, "savings_floor_paise": null, "recovery_months": 3, "week_start": week_start, "auto_post": true});
+        ok(&t, &s, "/api/plan/settings/update", settings(0)).await;
+        ok(&t, &s, "/api/plan/settings/update", settings(1)).await;
+        tick(&t, &s, "2026-12-14", "gym", true).await;
+        let later = app_at(Some(t.db.clone()), datetime!(2026-12-28 04:30:00 UTC)).await;
+        week(&later, &s).await;
+        assert_eq!(results(&t, &s).await.len(), 1);
+        let r = post_as(&later, &s, "/api/plan/settings/update", settings(0)).await;
+        assert_eq!(
+            (r.status, r.json["field"].as_str(), r.json["message"].as_str()),
+            (StatusCode::UNPROCESSABLE_ENTITY, Some("week_start"), Some("Your weeks start on Monday; this keeps your good-week history right")),
+            "{}",
+            r.text
+        );
+        ok(&later, &s, "/api/plan/settings/update", settings(1)).await;
+        ok(&later, &s, "/api/plan/settings/update", json!({"spending_paise": null, "spending_bps": null, "allocation_day": 10, "savings_floor_paise": null, "recovery_months": 3, "week_start": 1, "auto_post": false})).await;
+        let r = get_as(&later, &s, "/api/plan/settings/get").await;
+        assert_eq!(r.json["week_start"], 1);
+    })
+    .await;
 }
 
 /// The partner signs in to the same app: their week is their own and empty, the owner's ticks and
 /// frozen weeks never show in it, theirs never show in the owner's, and no path names the other.
 #[tokio::test]
 async fn partner_sees_none_of_it() {
-    let t = app_at(None, WED).await;
-    let owner = person(&t).await;
-    let partner = person(&t).await;
-    exec(&t, &owner, "", &format!("INSERT INTO couples (couple_id, user_0, user_1) VALUES ('c-{}', '{{u}}', '{}')", owner.user_id, partner.user_id)).await;
-    for d in ["2026-12-14", "2026-12-15", "2026-12-16"] {
-        tick(&t, &owner, d, "gym", true).await;
-    }
-    let later = app_at(Some(t.db.clone()), datetime!(2026-12-28 04:30:00 UTC)).await;
-    week(&later, &owner).await;
-    assert_eq!(results(&t, &owner).await.len(), 1);
-    let theirs = week(&later, &partner).await;
-    assert!(results(&t, &partner).await.is_empty());
-    let answered = |w: &Value| -> usize {
-        ["this", "last"].iter().flat_map(|k| w[k]["days"].as_array().unwrap().iter()).filter(|d| !d["gym"].is_null() || !d["healthy"].is_null()).count()
-    };
-    assert_eq!(answered(&theirs), 0, "{theirs}");
-    assert_eq!((theirs["run"].as_i64(), theirs["best_run"].as_i64()), (Some(0), Some(0)));
-    // The partner's tick (with the owner's id in the body) lands on the partner only.
-    let r = post_as(&later, &partner, "/api/week/tick", json!({"day": "2026-12-28", "habit": "healthy", "done": true, "user_id": owner.user_id})).await;
-    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
-    assert_eq!(t.scalar(&format!("SELECT COUNT(*) FROM week_ticks WHERE user_id = '{}' AND habit = 'healthy'", owner.user_id)).await, 0);
-    let mine = week(&later, &owner).await;
-    assert_eq!(day(&mine["this"], "2026-12-28")["healthy"], Value::Null, "{mine}");
-    // No route names a person: the owner's id in a path is an unknown path, 404, never 403.
-    for path in [format!("/api/week/{}", owner.user_id), format!("/api/week?user_id={}", owner.user_id)] {
-        let r = get_as(&later, &partner, &path).await;
-        assert_ne!(r.status, StatusCode::FORBIDDEN, "{path}");
-        if r.status == StatusCode::OK {
-            assert_eq!(answered(&r.json), 1, "only the partner's own tick: {}", r.text);
-        } else {
-            assert_eq!(r.status, StatusCode::NOT_FOUND, "{path}: {}", r.text);
+    // The freeze itself: on for this test (it is off in the image, WEEK_FREEZE_LIVE).
+    with_week_freeze(async {
+        let t = app_at(None, WED).await;
+        let owner = person(&t).await;
+        let partner = person(&t).await;
+        exec(&t, &owner, "", &format!("INSERT INTO couples (couple_id, user_0, user_1) VALUES ('c-{}', '{{u}}', '{}')", owner.user_id, partner.user_id)).await;
+        for d in ["2026-12-14", "2026-12-15", "2026-12-16"] {
+            tick(&t, &owner, d, "gym", true).await;
         }
-    }
+        let later = app_at(Some(t.db.clone()), datetime!(2026-12-28 04:30:00 UTC)).await;
+        week(&later, &owner).await;
+        assert_eq!(results(&t, &owner).await.len(), 1);
+        let theirs = week(&later, &partner).await;
+        assert!(results(&t, &partner).await.is_empty());
+        let answered = |w: &Value| -> usize {
+            ["this", "last"].iter().flat_map(|k| w[k]["days"].as_array().unwrap().iter()).filter(|d| !d["gym"].is_null() || !d["healthy"].is_null()).count()
+        };
+        assert_eq!(answered(&theirs), 0, "{theirs}");
+        assert_eq!((theirs["run"].as_i64(), theirs["best_run"].as_i64()), (Some(0), Some(0)));
+        // The partner's tick (with the owner's id in the body) lands on the partner only.
+        let r = post_as(&later, &partner, "/api/week/tick", json!({"day": "2026-12-28", "habit": "healthy", "done": true, "user_id": owner.user_id})).await;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+        assert_eq!(t.scalar(&format!("SELECT COUNT(*) FROM week_ticks WHERE user_id = '{}' AND habit = 'healthy'", owner.user_id)).await, 0);
+        let mine = week(&later, &owner).await;
+        assert_eq!(day(&mine["this"], "2026-12-28")["healthy"], Value::Null, "{mine}");
+        // No route names a person: the owner's id in a path is an unknown path, 404, never 403.
+        for path in [format!("/api/week/{}", owner.user_id), format!("/api/week?user_id={}", owner.user_id)] {
+            let r = get_as(&later, &partner, &path).await;
+            assert_ne!(r.status, StatusCode::FORBIDDEN, "{path}");
+            if r.status == StatusCode::OK {
+                assert_eq!(answered(&r.json), 1, "only the partner's own tick: {}", r.text);
+            } else {
+                assert_eq!(r.status, StatusCode::NOT_FOUND, "{path}: {}", r.text);
+            }
+        }
+    })
+    .await;
 }
 
 /// Every week POST honours `Idempotency-Key`: the same key with a different body replays the first
@@ -363,23 +409,27 @@ async fn same_tick_twice_with_one_key_is_one() {
 /// is frozen on 21 Dec as ₹2,000 spent, not within means.
 #[tokio::test]
 async fn a_spread_paid_before_the_window_stays_paid() {
-    let t = app_at(None, WED).await;
-    let s = person(&t).await;
-    let p = seed(&t, &s, Some(18)).await;
-    exec(&t, &s, &p, "INSERT INTO commitments (commitment_id, user_id, label, amount_paise, day_of_month, account_id, category, created_at, spread)
-        VALUES ('{p}travel', '{u}', 'Travel', 300000, 1, '{p}hdfc', 'travel', '2026-01-01T00:00:00Z', 1)").await;
-    debit(&t, &s, &p, "pass", "2026-11-19", 300_000, "travel").await;
-    debit(&t, &s, &p, "cab", "2026-12-08", 200_000, "travel").await;
-    tick(&t, &s, "2026-12-07", "gym", true).await;
-    let w = week(&t, &s).await;
-    assert_eq!((w["last"]["start"].as_str(), w["last"]["spent_paise"].as_i64()), (Some("2026-12-07"), Some(200_000)), "{}", w["last"]);
-    let later = app_at(Some(t.db.clone()), datetime!(2026-12-21 04:30:00 UTC)).await;
-    week(&later, &s).await;
-    let frozen = results(&t, &s).await;
-    assert_eq!(frozen.len(), 1, "{frozen:?}");
-    let (start, .., spent, share, good) = frozen[0].clone();
-    assert_eq!((start.as_str(), spent, good), ("2026-12-07", 200_000, 0));
-    assert!(share < spent, "not within means: share {share}");
+    // The freeze itself: on for this test (it is off in the image, WEEK_FREEZE_LIVE).
+    with_week_freeze(async {
+        let t = app_at(None, WED).await;
+        let s = person(&t).await;
+        let p = seed(&t, &s, Some(18)).await;
+        exec(&t, &s, &p, "INSERT INTO commitments (commitment_id, user_id, label, amount_paise, day_of_month, account_id, category, created_at, spread)
+            VALUES ('{p}travel', '{u}', 'Travel', 300000, 1, '{p}hdfc', 'travel', '2026-01-01T00:00:00Z', 1)").await;
+        debit(&t, &s, &p, "pass", "2026-11-19", 300_000, "travel").await;
+        debit(&t, &s, &p, "cab", "2026-12-08", 200_000, "travel").await;
+        tick(&t, &s, "2026-12-07", "gym", true).await;
+        let w = week(&t, &s).await;
+        assert_eq!((w["last"]["start"].as_str(), w["last"]["spent_paise"].as_i64()), (Some("2026-12-07"), Some(200_000)), "{}", w["last"]);
+        let later = app_at(Some(t.db.clone()), datetime!(2026-12-21 04:30:00 UTC)).await;
+        week(&later, &s).await;
+        let frozen = results(&t, &s).await;
+        assert_eq!(frozen.len(), 1, "{frozen:?}");
+        let (start, .., spent, share, good) = frozen[0].clone();
+        assert_eq!((start.as_str(), spent, good), ("2026-12-07", 200_000, 0));
+        assert!(share < spent, "not within means: share {share}");
+    })
+    .await;
 }
 
 /// S4-R13 (I2): a week is judged against its own share. Payday on the 18th: the week of 7 Dec lies
@@ -388,19 +438,23 @@ async fn a_spread_paid_before_the_window_stays_paid() {
 /// skipped in the new period (its share is yours to spend then) leaves it alone too.
 #[tokio::test]
 async fn a_week_frozen_later_keeps_its_own_share() {
-    let t = app_at(None, datetime!(2026-12-13 04:30:00 UTC)).await;
-    let s = person(&t).await;
-    let p = seed(&t, &s, Some(18)).await;
-    tick(&t, &s, "2026-12-07", "gym", true).await;
-    let then = week(&t, &s).await;
-    assert_eq!(then["this"]["start"], "2026-12-07");
-    let own = then["this"]["share_paise"].as_i64().unwrap();
-    exec(&t, &s, &p, "INSERT INTO goals (goal_id, user_id, name, target_paise, target_date, priority, created_at) VALUES ('{p}g', '{u}', 'A need', 1200000, '2027-12-01', 1, '2026-12-01T00:00:00Z')").await;
-    exec(&t, &s, &p, "INSERT INTO goal_skips (goal_id, period_key, created_at) VALUES ('{p}g', '2026-12-18', '2026-12-21T04:00:00Z')").await;
-    let later = app_at(Some(t.db.clone()), datetime!(2026-12-21 04:30:00 UTC)).await;
-    let now = week(&later, &s).await;
-    assert_ne!(now["this"]["share_paise"].as_i64(), Some(own), "the new period's share differs: {}", now["this"]);
-    let frozen = results(&t, &s).await;
-    assert_eq!(frozen.len(), 1, "{frozen:?}");
-    assert_eq!((frozen[0].0.as_str(), frozen[0].6), ("2026-12-07", own));
+    // The freeze itself: on for this test (it is off in the image, WEEK_FREEZE_LIVE).
+    with_week_freeze(async {
+        let t = app_at(None, datetime!(2026-12-13 04:30:00 UTC)).await;
+        let s = person(&t).await;
+        let p = seed(&t, &s, Some(18)).await;
+        tick(&t, &s, "2026-12-07", "gym", true).await;
+        let then = week(&t, &s).await;
+        assert_eq!(then["this"]["start"], "2026-12-07");
+        let own = then["this"]["share_paise"].as_i64().unwrap();
+        exec(&t, &s, &p, "INSERT INTO goals (goal_id, user_id, name, target_paise, target_date, priority, created_at) VALUES ('{p}g', '{u}', 'A need', 1200000, '2027-12-01', 1, '2026-12-01T00:00:00Z')").await;
+        exec(&t, &s, &p, "INSERT INTO goal_skips (goal_id, period_key, created_at) VALUES ('{p}g', '2026-12-18', '2026-12-21T04:00:00Z')").await;
+        let later = app_at(Some(t.db.clone()), datetime!(2026-12-21 04:30:00 UTC)).await;
+        let now = week(&later, &s).await;
+        assert_ne!(now["this"]["share_paise"].as_i64(), Some(own), "the new period's share differs: {}", now["this"]);
+        let frozen = results(&t, &s).await;
+        assert_eq!(frozen.len(), 1, "{frozen:?}");
+        assert_eq!((frozen[0].0.as_str(), frozen[0].6), ("2026-12-07", own));
+    })
+    .await;
 }
