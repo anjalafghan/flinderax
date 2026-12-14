@@ -66,10 +66,23 @@ pub fn not_found(msg: impl Into<String>) -> AppError {
     AppError(StatusCode::NOT_FOUND, msg.into())
 }
 
-/// A 500 whose message is safe to show (it names things, never data or SQL): logged and sent, so the
-/// person can say what failed. Every other 5xx keeps its detail in the log (`into_response`).
-pub fn shown_internal(msg: impl Into<String>) -> Response {
-    let (status, msg) = (StatusCode::INTERNAL_SERVER_ERROR, msg.into());
+/// A table or column name, checked to be only that: ASCII letters, digits, `_` and `.` (a
+/// `dates.` table). No value, and no SQL, can be one.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct SchemaName<'a>(&'a str);
+
+impl<'a> SchemaName<'a> {
+    pub(crate) fn new(name: &'a str) -> Option<Self> {
+        let ok = !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'.');
+        ok.then_some(Self(name))
+    }
+}
+
+/// A 500 whose message is safe to show: a constant `what` and a table and column name, never data
+/// or SQL. Logged and sent, so the person can say what failed. Every other 5xx keeps its detail in
+/// the log (`into_response`).
+pub(crate) fn shown_internal(what: &'static str, table: SchemaName<'_>, column: SchemaName<'_>) -> Response {
+    let (status, msg) = (StatusCode::INTERNAL_SERVER_ERROR, format!("{what} {}.{}", table.0, column.0));
     error!("{status}: {msg}");
     (status, Json(serde_json::json!({ "code": error_code(status), "message": msg, "field": null }))).into_response()
 }
@@ -112,6 +125,23 @@ mod tests {
         assert_eq!(json["message"], "Internal server error");
         let (_, json) = body(AppError::from(sqlx::Error::RowNotFound)).await;
         assert_eq!(json["message"], "Internal server error");
+    }
+
+    async fn shown(res: Response) -> (StatusCode, serde_json::Value) {
+        let status = res.status();
+        (status, serde_json::from_slice(&to_bytes(res.into_body(), usize::MAX).await.unwrap()).unwrap())
+    }
+
+    #[tokio::test]
+    async fn a_shown_fault_names_a_table_and_column_and_nothing_else() {
+        let (t, c) = (SchemaName::new("dates.joy_history").unwrap(), SchemaName::new("plan_b").unwrap());
+        let (s, json) = shown(shown_internal("The export could not read", t, c)).await;
+        assert_eq!(s, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(json["message"], "The export could not read dates.joy_history.plan_b");
+        // Anything that is not a schema name (a value, SQL) is not a name.
+        for bad in ["", "x y", "a;DROP", "it's", "₹100", "a\nb"] {
+            assert!(SchemaName::new(bad).is_none(), "{bad}");
+        }
     }
 
     #[test]
