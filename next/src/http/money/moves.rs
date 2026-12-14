@@ -20,7 +20,7 @@
 use axum::{
     Extension, Json,
     extract::{Query, State},
-    http::StatusCode,
+    http::{HeaderMap, StatusCode},
 };
 use serde::{Deserialize, Serialize};
 use sqlx::SqliteConnection;
@@ -46,7 +46,8 @@ use crate::{
     time::to_rfc3339,
 };
 
-/// A retried or double-tapped identical move within this many seconds is the same move.
+/// A retried or double-tapped identical move within this many seconds is the same move, when the
+/// request carries no Idempotency-Key (a keyed one is deduplicated by its key).
 const DOUBLE_TAP_SECS: i64 = 10;
 
 #[derive(Deserialize)]
@@ -98,7 +99,7 @@ macro_rules! write_and_settle {
 }
 
 /// `POST /api/moves/record`.
-pub async fn record(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<RecordMove>) -> Result<Json<MoveId>, AppError> {
+pub async fn record(State(state): State<AppState>, Extension((user_id, _)): User, headers: HeaderMap, Json(p): Json<RecordMove>) -> Result<Json<MoveId>, AppError> {
     if !matches!(p.kind.as_str(), "card_bill" | "allocation") {
         return Err(bad_request("kind must be card_bill or allocation"));
     }
@@ -120,6 +121,11 @@ pub async fn record(State(state): State<AppState>, Extension((user_id, _)): User
     if key.is_some_and(|k| k.len() > 100) {
         return Err(bad_request("idempotency_key is too long"));
     }
+    // T7-R2: a request with its own Idempotency-Key is deduplicated by that key (`http/idempotency.rs`,
+    // or the body key below), so two keyed moves of the same amount are two moves (the web's
+    // "Already done" can be ₹X done plus ₹X skippable). Only an unkeyed request gets the double-tap guard.
+    let header_key = headers.get("idempotency-key").and_then(|v| v.to_str().ok()).is_some_and(|k| !k.trim().is_empty());
+    let keyed = header_key || key.is_some();
     let move_id = nanoid::nanoid!();
     let now = state.now();
     let created_at = to_rfc3339(now);
@@ -156,9 +162,11 @@ pub async fn record(State(state): State<AppState>, Extension((user_id, _)): User
             }
             return Ok(Json(MoveId { move_id: id, status: true }));
         }
-        let since = to_rfc3339(now - Duration::seconds(DOUBLE_TAP_SECS));
-        if let Some(id) = moves::recent_same(tx, &m, &since).await? {
-            return Ok(Json(MoveId { move_id: id, status: true }));
+        if !keyed {
+            let since = to_rfc3339(now - Duration::seconds(DOUBLE_TAP_SECS));
+            if let Some(id) = moves::recent_same(tx, &m, &since).await? {
+                return Ok(Json(MoveId { move_id: id, status: true }));
+            }
         }
         if moving {
             // The tap moves both balances now; whatever the bank has already shown takes its place.

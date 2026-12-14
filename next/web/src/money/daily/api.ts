@@ -143,8 +143,9 @@ export function useLedgerTap(ledger: LedgerAction) {
         if (ids.length === 0) throw e;
         throw new PartialTap(`Only part was recorded: ${(e as Error).message}`, ids);
       }
-      // The server answers a same move within 10 s with the first one (its double-tap guard): two
-      // equal parts would then be recorded once. Say so rather than show it as done.
+      // A guard: the server's double-tap check answers a same move within 10 s with the first one,
+      // but since T7-R2 only for an unkeyed request, so this should not happen. If it ever does, say
+      // so rather than show it as done.
       if (ids.includes(id)) throw new PartialTap("Only part was recorded: tap again in a few seconds for the rest", ids);
       ids.push(id);
     }

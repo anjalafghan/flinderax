@@ -322,6 +322,38 @@ async fn move_replay_with_body_key() {
     assert_eq!(moves(&t, &s).await.len(), 2);
 }
 
+/// T7-R2: two moves with the same figures, each under its own Idempotency-Key, within the
+/// double-tap window are two moves ("Already done": ₹X done plus ₹X skippable).
+#[tokio::test]
+async fn keyed_moves_of_the_same_amount_are_two_moves() {
+    let t = app().await;
+    let s = person(&t).await;
+    let p = seed(&t, &s).await;
+    let auth = s.bearer();
+    let body = json!({"kind": "allocation", "key": "2026-12-01", "amount_paise": 50_000, "mode": "already_covered",
+        "from_account_id": format!("{p}hdfc"), "to_account_id": format!("{p}kotak")});
+    let a = t.call(Method::POST, "/api/moves/record", &[("authorization", auth.as_str()), ("idempotency-key", "tap-x:0")], Some(body.clone())).await;
+    let b = t.call(Method::POST, "/api/moves/record", &[("authorization", auth.as_str()), ("idempotency-key", "tap-x:1")], Some(body)).await;
+    assert_eq!((a.status, b.status), (StatusCode::OK, StatusCode::OK), "{} {}", a.text, b.text);
+    assert_ne!(a.json["move_id"], b.json["move_id"]);
+    assert_eq!(moves(&t, &s).await.len(), 2);
+}
+
+/// Without a key, the same move twice within 10 s is one move (the double-tap guard).
+#[tokio::test]
+async fn unkeyed_identical_moves_within_ten_seconds_are_one() {
+    let t = app().await;
+    let s = person(&t).await;
+    let p = seed(&t, &s).await;
+    let body = json!({"kind": "allocation", "key": "2026-12-01", "amount_paise": 50_000, "mode": "already_covered",
+        "from_account_id": format!("{p}hdfc"), "to_account_id": format!("{p}kotak")});
+    let a = post_as(&t, &s, "/api/moves/record", body.clone()).await;
+    let b = post_as(&t, &s, "/api/moves/record", body).await;
+    assert_eq!((a.status, b.status), (StatusCode::OK, StatusCode::OK), "{} {}", a.text, b.text);
+    assert_eq!(a.json["move_id"], b.json["move_id"]);
+    assert_eq!(moves(&t, &s).await.len(), 1);
+}
+
 #[tokio::test]
 async fn undo_gives_back_what_the_tap_moved_and_keeps_what_the_bank_showed() {
     let t = app().await;
