@@ -140,7 +140,7 @@ impl T {
         sqlx::query_scalar(sqlx::AssertSqlSafe(sql)).fetch_one(&self.db).await.unwrap()
     }
 
-    async fn api_token(&self, username_prefix: &str, scopes: &[&str], expires_at: Option<i64>, revoked: bool) -> String {
+    async fn api_token(&self, username_prefix: &str, scopes: &[&str], expires_at: Option<&str>, revoked: bool) -> String {
         let user_id: String = sqlx::query_scalar("SELECT user_id FROM users WHERE user_name LIKE ? ORDER BY rowid DESC LIMIT 1")
             .bind(format!("{username_prefix}%"))
             .fetch_one(&self.db).await.unwrap();
@@ -154,7 +154,7 @@ impl T {
             })
             .bind(serde_json::to_string(scopes).unwrap())
             .bind(expires_at)
-            .bind(revoked.then_some(1_i64))
+            .bind(revoked.then_some("2026-01-01T00:00:00Z"))
             .execute(&self.db).await.unwrap();
         token
     }
@@ -191,7 +191,6 @@ impl T {
 }
 
 #[tokio::test]
-#[ignore = "scoped API tokens are rebuilt with the MCP (Stage 5)"]
 async fn scoped_tokens_deny_writes_reject_revoked_and_expired_and_audit_denials() {
     let t = setup().await;
     let (_rohit, _neha, _, slip_id, _) = t.sealed_setup().await;
@@ -211,7 +210,7 @@ async fn scoped_tokens_deny_writes_reject_revoked_and_expired_and_audit_denials(
     assert_eq!(sealed.status, StatusCode::NOT_FOUND, "{}", sealed.text);
     assert!(!sealed.text.contains("Zanzibar"));
 
-    let expired = t.api_token("neha", &["dates:read"], Some(time::OffsetDateTime::now_utc().unix_timestamp() - 1), false).await;
+    let expired = t.api_token("neha", &["dates:read"], Some(&joy_next::time::to_rfc3339(time::OffsetDateTime::now_utc() - time::Duration::seconds(1))), false).await;
     assert_eq!(t.get("/api/dates/jar", &expired).await.status, StatusCode::UNAUTHORIZED);
     let revoked = t.api_token("neha", &["dates:read"], None, true).await;
     assert_eq!(t.get("/api/dates/jar", &revoked).await.status, StatusCode::UNAUTHORIZED);
@@ -221,8 +220,8 @@ async fn scoped_tokens_deny_writes_reject_revoked_and_expired_and_audit_denials(
 async fn preview_draw_does_not_record_a_draw() {
     let t = setup().await;
     let (_rohit, neha, _, _, _) = t.sealed_setup().await;
-    // The old test read through a dates:read API token; those come back with the MCP (Stage 5).
-    let read_only = neha;
+    let _ = neha;
+    let read_only = t.api_token("neha", &["dates:read"], None, false).await;
     let before = t.scalar("SELECT COUNT(*) FROM joy_draws").await;
     let preview = t.get("/api/dates/preview-draw?when=2026-11-28&budget_paise=100000", &read_only).await;
     assert_eq!(preview.status, StatusCode::OK, "{}", preview.text);

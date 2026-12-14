@@ -121,6 +121,28 @@ export type SkipGroup = { txn_ids: Array<string>, };
 
 export type SkipOut = { skipped: number, };
 
+export type CreateToken = { 
+/**
+ * 1 to 80 characters, trimmed.
+ */
+name: string, 
+/**
+ * One or more of `scopes::ALLOWED_SCOPES`, each once.
+ */
+scopes: Array<string>, 
+/**
+ * Days until it stops working, 1 to 365; none means never.
+ */
+expires_in_days?: number, };
+
+export type TokenView = { id: string, name: string, scopes: Array<string>, created_at: string, last_used_at: string | null, expires_at: string | null, revoked_at: string | null, };
+
+export type CreatedToken = { token: string, id: string, name: string, scopes: Array<string>, created_at: string, expires_at: string | null, };
+
+export type AuditView = { id: number, token_id: string, method: string, route: string, status: number, created_at: string, };
+
+export type TokenInfo = { id: string, scopes: Array<string>, };
+
 export type StatementResult = { total: number, added: number, 
 /**
  * Already recorded: the same file or an overlapping one imported before.

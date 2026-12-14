@@ -9,6 +9,7 @@ pub mod ledger;
 pub mod merchant_rules;
 pub mod money;
 pub mod reminders;
+pub mod tokens;
 pub mod users;
 pub mod week;
 

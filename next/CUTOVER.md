@@ -100,5 +100,6 @@ was left out of Stage 1 on purpose; tick it off when it lands.
 - [x] Holder names (`user_settings.holder_names`): `db::ingest::holder_names` returns none until the
       settings come over, so money to or from the holder's own name is not yet a transfer. (Stage 2
       Task 7: read from `user_settings`, one per line as the old app saved them, or comma-separated.)
-- [ ] Scoped API tokens (`api_tokens`, `/api/tokens`, the MCP): the table and audit log are imported
-      but next has no token management or per-prefix scope decisions yet.
+- [x] Scoped API tokens (`api_tokens`, `/api/tokens`, the MCP): money-first cutover Task 5
+      (`http/tokens/`, the token branch of `auth::require_session`; every write audited by route
+      template; `tests/api/tokens.rs::every_api_route_has_a_token_decision` walks every route table).

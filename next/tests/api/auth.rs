@@ -163,15 +163,26 @@ async fn without_a_signup_code_sign_ups_are_closed() {
 }
 
 #[tokio::test]
-async fn no_token_and_api_tokens_are_401() {
+async fn no_token_and_unknown_api_tokens_are_401() {
     let app = app().await;
     let res = app.get("/api/me").await;
     assert_eq!((res.status, res.json["code"].as_str()), (StatusCode::UNAUTHORIZED, Some("unauthorized")));
+    // An unknown scoped token is told to sign in again, as a revoked one is (preflight F-I8).
     let res = app.call(Method::GET, "/api/me", &[("authorization", "Bearer joy_abcdef")], None).await;
-    assert_eq!(res.status, StatusCode::UNAUTHORIZED);
-    assert_eq!(res.json["message"], "API tokens are not accepted yet. Sign in instead.");
+    assert_eq!((res.status, res.json["message"].as_str()), (StatusCode::UNAUTHORIZED, Some("Please sign in again.")));
     let res = app.call(Method::GET, "/api/me", &[("authorization", "Bearer not-a-token")], None).await;
     assert_eq!((res.status, res.json["message"].as_str()), (StatusCode::UNAUTHORIZED, Some("Please sign in again.")));
+}
+
+#[tokio::test]
+async fn a_valid_api_token_cannot_read_me() {
+    let app = app().await;
+    let s = app.sign_up("asha").await;
+    let token = "joy_MeExampleToken0123456789abcdefghijklmnopqrstuvwx";
+    let hash: String = { use sha2::Digest; sha2::Sha256::digest(token.as_bytes()).iter().map(|b| format!("{b:02x}")).collect() };
+    app.exec(&format!("INSERT INTO api_tokens (id, user_id, name, token_hash, scopes, created_at) VALUES ('t1', '{}', 'x', '{hash}', '[\"money:read\",\"dates:read\"]', '2026-12-01T00:00:00Z')", s.user_id)).await;
+    let res = app.call(Method::GET, "/api/me", &[("authorization", &format!("Bearer {token}"))], None).await;
+    assert_eq!((res.status, res.json["message"].as_str()), (StatusCode::FORBIDDEN, Some("This route is not available to API tokens.")));
 }
 
 #[tokio::test]

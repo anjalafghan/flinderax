@@ -10,7 +10,8 @@ use crate::common::{app, COUNTER};
 /// (route file under `src/`, the function whose routes sit under `prefix` or `None` for the
 /// whole file, prefix). A router merged into another (`.merge(x::router())`) is listed on its own,
 /// under the prefix it is merged at (preflight F-I7).
-const ROUTE_FILES: &[(&str, Option<&str>, &str)] = &[
+pub(crate) const ROUTE_FILES: &[(&str, Option<&str>, &str)] = &[
+    ("http/tokens/mod.rs", None, ""),
     ("http/money/mod.rs", None, ""),
     ("http/accounts.rs", None, ""),
     ("http/export.rs", None, ""),
@@ -18,12 +19,17 @@ const ROUTE_FILES: &[(&str, Option<&str>, &str)] = &[
     ("http/reminders.rs", None, ""),
     ("http/week.rs", None, ""),
     ("http/ingest/mod.rs", Some("signed_in"), "/api/ingest"),
+    ("http/ingest/mod.rs", Some("routes"), ""),
     ("http/jar.rs", Some("dates"), "/api/dates"),
     ("http/jar.rs", Some("joy"), "/api/joy"),
     ("http/jar.rs", Some("couple"), "/api/couple"),
     ("jar/api/history.rs", Some("router"), "/api/dates"),
     ("jar/api/regular.rs", Some("router"), "/api/dates"),
     ("jar/api/groups.rs", Some("router"), "/api/dates"),
+    // No login: not swept (below), but the token decisions (`tokens.rs`) cover them too.
+    ("http/jar.rs", Some("public_dates"), "/api/public/dates"),
+    ("jar/api/history.rs", Some("public_router"), "/api/public/dates"),
+    ("jar/api/regular.rs", Some("public_router"), "/api/public/dates"),
 ];
 
 /// The body of `fn name` in `text`: from its signature to the next closing brace at column 0.
@@ -33,34 +39,69 @@ fn body<'a>(text: &'a str, name: &str) -> &'a str {
     &text[start..end]
 }
 
-/// The GET paths of `.route("…", get(…))` in `text`.
-fn get_paths(text: &str) -> Vec<String> {
+/// Every `(path, method)` of `.route("…", get(…).post(…))` in `text`. The method router after the
+/// path is read up to the `)` that closes `.route(`; at its own level, `get`/`post`/`put`/`patch`/
+/// `delete` name methods (so `get(a).post(b)` is two, and `post(x).layer(…)` is one).
+pub(crate) fn route_paths(text: &str) -> Vec<(String, Method)> {
     let mut out = Vec::new();
     let mut rest = text;
     while let Some(i) = rest.find(".route(\"") {
         rest = &rest[i + 8..];
         let Some(end) = rest.find('"') else { break };
-        let path = &rest[..end];
-        let after = rest[end..].trim_start_matches(['"', ',', ' ', '\n']);
-        if after.starts_with("get(") {
-            out.push(path.to_string());
+        let path = rest[..end].to_string();
+        let mut depth = 0usize;
+        let mut word = String::new();
+        for ch in rest[end + 1..].chars() {
+            match ch {
+                '(' if depth == 0 => {
+                    let method = match word.as_str() {
+                        "get" => Some(Method::GET),
+                        "post" => Some(Method::POST),
+                        "put" => Some(Method::PUT),
+                        "patch" => Some(Method::PATCH),
+                        "delete" => Some(Method::DELETE),
+                        _ => None,
+                    };
+                    out.extend(method.map(|m| (path.clone(), m)));
+                    depth = 1;
+                }
+                '(' => depth += 1,
+                ')' if depth == 0 => break,
+                ')' => depth -= 1,
+                c if depth == 0 && (c.is_ascii_alphanumeric() || c == '_') => word.push(c),
+                _ if depth == 0 => word.clear(),
+                _ => {}
+            }
+            if ch == '(' || ch == ')' {
+                word.clear();
+            }
         }
     }
     out
 }
 
-fn swept() -> Vec<String> {
+/// Every `(full path, method)` in the route tables of `ROUTE_FILES`, with each file's prefix.
+pub(crate) fn all_routes() -> Vec<(String, Method)> {
     let src = concat!(env!("CARGO_MANIFEST_DIR"), "/src/");
     let mut out = Vec::new();
     for (file, func, prefix) in ROUTE_FILES {
         let text = std::fs::read_to_string(format!("{src}{file}")).unwrap_or_else(|e| panic!("{file}: {e}"));
         let text = func.map_or(text.as_str(), |f| body(&text, f));
-        for p in get_paths(text) {
-            let path = format!("{prefix}{p}").trim_end_matches('/').to_string();
-            let path = path.split('/').map(|seg| if seg.starts_with('{') { "x" } else { seg }).collect::<Vec<_>>().join("/");
-            if path.starts_with("/api/") && !path.starts_with("/api/public/") {
-                out.push(path);
-            }
+        out.extend(route_paths(text).into_iter().map(|(p, m)| (format!("{prefix}{p}"), m)));
+    }
+    out
+}
+
+fn swept() -> Vec<String> {
+    let mut out = Vec::new();
+    for (path, method) in all_routes() {
+        if method != Method::GET {
+            continue;
+        }
+        let path = path.trim_end_matches('/').to_string();
+        let path = path.split('/').map(|seg| if seg.starts_with('{') { "x" } else { seg }).collect::<Vec<_>>().join("/");
+        if path.starts_with("/api/") && !path.starts_with("/api/public/") {
+            out.push(path);
         }
     }
     out.sort();

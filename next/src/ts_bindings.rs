@@ -48,6 +48,12 @@ types!(
     crate::jar::api::groups::ConfirmOut,
     crate::jar::api::groups::SkipGroup,
     crate::jar::api::groups::SkipOut,
+    // Scoped API tokens (`/api/tokens`, `/api/token-info`)
+    crate::http::tokens::CreateToken,
+    crate::http::tokens::TokenView,
+    crate::http::tokens::CreatedToken,
+    crate::http::tokens::AuditView,
+    crate::http::tokens::TokenInfo,
     // Money: a statement import (money-first cutover)
     crate::http::ingest::StatementResult,
     crate::http::ingest::BalanceKept,

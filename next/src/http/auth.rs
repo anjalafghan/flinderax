@@ -3,8 +3,13 @@
 //!
 //! A session is a PASETO v4 local token with claims `sub`, `role`, `tv` (the user's token version)
 //! and `exp` (RFC 3339), sealed with `PASETO_KEY`. The web app carries it in the HttpOnly
-//! `joy_session` cookie; scripts send it as `Authorization: Bearer …`. Scoped API tokens (`joy_…`)
-//! are not honoured yet (Stage 5 brings them, with their scopes and audit).
+//! `joy_session` cookie; scripts send it as `Authorization: Bearer …`.
+//!
+//! A bearer starting `joy_` is a scoped API token instead (the Claude connector; `http::tokens`):
+//! looked up by its hash, never renewed, no `X-Joy` needed. Its route must be allowed for its
+//! scopes (`tokens::scopes::required_scopes`, decided on the route template), else 403. Every write
+//! it makes, and every write refused, is a row in `audit_log` with the route template (never the
+//! real path); reads only touch `last_used_at`.
 
 use std::sync::{Arc, OnceLock};
 
@@ -14,8 +19,8 @@ use argon2::{
 };
 use axum::{
     Extension, Json, Router,
-    extract::{Request, State},
-    http::{HeaderMap, Method, StatusCode, header},
+    extract::{MatchedPath, Request, State},
+    http::{HeaderMap, StatusCode, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::{get, post},
@@ -26,13 +31,15 @@ use time::{Duration, OffsetDateTime, format_description::well_known::Rfc3339};
 use tracing::error;
 
 use crate::{
-    db::users,
+    db::{tokens as token_db, users},
     http::{
         error::{AppError, bad_request, internal},
         idempotency,
         ratelimit::client_key,
+        tokens::scopes::{is_read_method, required_scopes},
     },
     state::AppState,
+    time::to_rfc3339,
 };
 
 /// The key that seals session tokens.
@@ -144,9 +151,50 @@ fn get_token(headers: &HeaderMap) -> Option<(&str, bool)> {
     cookies.split(';').filter_map(|c| c.trim().split_once('=')).find(|(name, _)| *name == SESSION_COOKIE).map(|(_, v)| (v, true))
 }
 
-/// GET, HEAD and OPTIONS: requests that only read.
-fn is_read_method(method: &Method) -> bool {
-    matches!(*method, Method::GET | Method::HEAD | Method::OPTIONS)
+/// Who is calling, beside `(user_id, role)`: on every signed-in request. `token_id` is set only for
+/// a scoped API token, with the scopes it holds; a session has neither.
+#[derive(Clone, Debug, Default)]
+pub struct AuthContext {
+    pub token_id: Option<String>,
+    pub scopes: Vec<String>,
+}
+
+/// A request made with a scoped API token: checked against the route's scopes and, when it writes,
+/// audited by route template with the answer's status (a refused write is audited as 403).
+async fn token_request(state: &AppState, token: &str, mut request: Request, next: Next) -> Result<Response, AppError> {
+    let now = to_rfc3339(state.now());
+    let (token_id, user_id, role, scopes) = token_db::live(&state.db, &token_db::hash_token(token), &now).await?.ok_or_else(sign_in_again)?;
+    token_db::touch(&state.db, &token_id, &now).await?;
+    let scopes: Vec<String> = serde_json::from_str(&scopes).unwrap_or_default();
+    let method = request.method().clone();
+    let matched = request.extensions().get::<MatchedPath>().map(|m| m.as_str().to_string());
+    // The decision may fall back to the path; the audit never records one (preflight M9).
+    let path = matched.clone().unwrap_or_else(|| request.uri().path().to_string());
+    let route = matched.unwrap_or_else(|| "unmatched".to_string());
+    let write = !is_read_method(&method);
+    let audit = async |status: StatusCode| {
+        if !write {
+            return;
+        }
+        let row = token_db::AuditRow { token_id: &token_id, user_id: &user_id, method: method.as_str(), route: &route, status: status.as_u16(), created_at: &to_rfc3339(state.now()) };
+        if let Err(e) = token_db::audit(&state.db, &row).await {
+            error!("Could not write the API-token audit row: {e}");
+        }
+    };
+    let refusal = match required_scopes(&path, &method) {
+        None => Some("This route is not available to API tokens."),
+        Some(needed) if needed.iter().any(|n| !scopes.iter().any(|s| s == n)) => Some("This token does not have the required scope."),
+        Some(_) => None,
+    };
+    if let Some(message) = refusal {
+        audit(StatusCode::FORBIDDEN).await;
+        return Err(AppError(StatusCode::FORBIDDEN, message.into()));
+    }
+    request.extensions_mut().insert((user_id.clone(), role));
+    request.extensions_mut().insert(AuthContext { token_id: Some(token_id.clone()), scopes });
+    let response = next.run(request).await;
+    audit(response.status()).await;
+    Ok(response)
 }
 
 // ---------- the session layer ----------
@@ -165,11 +213,12 @@ pub async fn require_session(State(state): State<AppState>, headers: HeaderMap, 
         return Err(AppError(StatusCode::FORBIDDEN, "Missing request header.".to_string()));
     }
     if !from_cookie && token.starts_with("joy_") {
-        return Err(AppError(StatusCode::UNAUTHORIZED, "API tokens are not accepted yet. Sign in instead.".to_string()));
+        return token_request(&state, token, request, next).await;
     }
     let (user_id, role, version, exp) = authenticate(token, &state).await?;
     let renewed = renewal(state.now(), exp, &user_id, &role, version, &state.paseto_key);
     request.extensions_mut().insert((user_id, role));
+    request.extensions_mut().insert(AuthContext::default());
     let mut response = next.run(request).await;
     if let Some((new_token, expires_at)) = renewed {
         if from_cookie {
