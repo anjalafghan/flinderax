@@ -85,7 +85,12 @@ note: string | null,
 /**
  * The card's or the account's name.
  */
-source_name: string | null, amount_paise: number, };
+source_name: string | null, amount_paise: number, 
+/**
+ * The other row of the same payment recorded twice (a hand-typed card row and its bank text,
+ * `rules::date_groups::twins`), when both are in this group: tick one of the two, never both.
+ */
+twin_of?: string, };
 
 export type GroupDate = { history_id: number, title: string, 
 /**

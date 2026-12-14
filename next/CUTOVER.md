@@ -86,15 +86,13 @@ was left out of Stage 1 on purpose; tick it off when it lands.
       pull-prod`, then `bun run next:compare -- --old ../../local-data/joy.db --work
       ../../local-data/compare` exits 0 (rules in `next/compare/allow.txt`; Stage 2's run is in
       `STAGE2_NOTES.md`). Task 14 (14 Dec): on the 9 Dec copy, exit 0 at the baseline (`G1` ×6,
-      `R:S2-R29` ×6, `R:S2-R40` ×12, `UNEXPLAINED` 0). On the fresh pull of 14 Dec, exit 1:
-      `UNEXPLAINED` ×12, all `pots.spending.free` for one user on 18–29 Aug (the days and amount of
-      the existing `R:S2-R40` spread line), and `G1` ×4. Cause: the spending account's real balance
-      figure was re-set after 9 Dec, and past days are replayed from today's base, so on those days
-      the spending account's free money, not the pot, now decides `free`, and the R40 difference
-      shows through it; reverting only that account row gives back the exact baseline. Waiting for a
-      ruling (extend the R40 line to `pots.spending.free`, or not); allow.txt is unchanged. Task 15
-      step 3 runs the checker again right before the deploy, and `cutover-verify.sh` on the frozen
-      file after it.
+      `R:S2-R29` ×6, `R:S2-R40` ×12, `UNEXPLAINED` 0). On the fresh pull of 14 Dec the 12
+      `pots.spending.free` lines for one user on 18–29 Aug (the days and amount of the existing
+      `R:S2-R40` spread line; the spending account's balance figure was re-set after 9 Dec, and past
+      days are replayed from today's base) are allowed under `R:S2-R40` by ruling T14-R1
+      (`next/compare/allow.txt`), so the fresh pull also exits 0: the baseline is in "Checker
+      baseline" at the end of this file. Runbook step 2.3 runs the checker again right before the
+      deploy, and `cutover-verify.sh` on the frozen file after it.
 - [x] **Must fix: card snapshots are read by UTC day** while periods are local days (inherited
       from the old app): a 01:30 IST snapshot counts as the day before. Read snapshot days with the
       bound offset everywhere (`spent_for_card` and the delete base together). Both engines agree
@@ -279,25 +277,49 @@ and removes the copy. `joy-app.db` is only ever read, so it stays the rollback.
      differs or exists only in the old copy (keep both; nothing is deleted);
    - `bun install --frozen-lockfile --cwd next/web && bun install --frozen-lockfile --cwd next/mcp`;
    - `bash next/scripts/check.sh && bun run next:e2e`;
+   - **retire the old release path now, before any deploy** (final review I-1): `bash
+     next/scripts/cutover-tooling.sh` (stages, never commits): `fly.toml` becomes `fly.old-app.toml`
+     (rollback only, with a 30 s `kill_timeout`), `scripts/release.sh` refuses ("joy now deploys from
+     next/: bun run next:deploy"), and CLAUDE.md gains the "production runs next/" note, says every
+     token **write** is audited, names the pulled next database, and gives next's release order
+     (`bun run next:deploy` from `develop`, rollback per this file). Review `git diff --cached`, check
+     `bash scripts/release.sh` refuses (exit 1) and `ls fly.toml` finds nothing at the root, then
+     `git commit -m "Release from next/; the old app's Fly config kept for rollback"`. Note its sha
+     in `logs/cutover/tooling-commit.txt`. From here on, a habitual `bun run release` or a `fly deploy`
+     from the root can no longer put the old app back over next with `joy-app.db` (which would split
+     the writes between two files). The controller also updates the owner's memory note
+     "release-in-user-terminal" to next's release order;
    - `git push origin develop` (CI runs; nothing deploys from CI).
 
 ### 3. Stop the old machine cleanly, then the cutover deploy
 
-1. **Push off:** `gh workflow disable notify.yml` (its endpoint is gone in next).
+1. **Push off, and build next's image first** (final review M-2: the remote Rust build takes
+   minutes, and the old machine must not sit stopped that long, since any bank text in the window would
+   start it again). `gh workflow disable notify.yml` (its endpoint is gone in next). Then build and
+   push the image without deploying it; the running old app is not touched:
+   `cd next && fly deploy --depot=false --build-only --push --image-label cutover-<YYYYMMDD> 2>&1 |
+   tee ../logs/cutover/build.txt; cd ..`. The image is `registry.fly.io/joy:cutover-<YYYYMMDD>`;
+   check that the build log names it (`grep -F 'registry.fly.io/joy:cutover-' logs/cutover/build.txt`)
+   and write it alone into `logs/cutover/next-image.txt`. (If this flyctl names the image otherwise,
+   use the `image:` reference the build log prints.) A failed build: stop here; nothing has changed.
 2. **Look, then stop.** Wake it and list the volume: `curl -fsS https://joy.fly.dev/healthz` and
    `fly ssh console -a joy -C "ls -la /data"` (expect `joy-app.db`, `joy-photos/`, `backups/`; no
    `next.db`, no `next.cutover-done`, no `next-import-src/`; if any is there, stop and go to 7.4 first).
-   Then stop it with time to close its pool, so no `-wal` writer is left:
+   Just before the stop, `fly machines list -a joy` must show the machine `started` (a `suspended`
+   machine gets no SIGTERM and so never closes its pool: `curl` `/healthz` again until it is
+   `started`). Then stop it with time to close its pool, so no `-wal` writer is left:
    `fly machine stop <machine-id> -a joy --signal SIGTERM --timeout 30` (`--timeout` is the seconds
    before SIGKILL), and `fly machines list -a joy` shows it `stopped`.
-   Go straight on: any request (a bank text) would start the old app again.
+   Go straight on to 3.3 and 3.4 (seconds, not minutes): any request (a bank text) would start the
+   old app again.
 3. **Logs in a second pane, saved:** `mkdir -p logs/cutover && fly logs -a joy | tee
    logs/cutover/import-report.txt`. This file is the cutover boot's import report that
    `next/scripts/cutover-verify.sh` reads (its default `IMPORT_REPORT`); keep the pane running until
    step 3.4's last line, then stop it with Ctrl-C. If the pane missed the boot, `fly logs -a joy
    --no-tail > logs/cutover/import-report.txt` fetches what Fly still buffers.
-4. **Deploy with the one-time import:**
-   `cd next && fly deploy --depot=false -e JOY_CUTOVER_IMPORT=1 2>&1 | tee ../logs/cutover/deploy.txt; cd ..`.
+4. **Deploy the built image with the one-time import** (no build now; config `next/fly.toml`):
+   `cd next && fly deploy --image "$(cat ../logs/cutover/next-image.txt)" -e JOY_CUTOVER_IMPORT=1 2>&1
+   | tee ../logs/cutover/deploy.txt; cd ..`.
    If the machine is left stopped, `curl -fsS --max-time 120 https://joy.fly.dev/healthz` starts it.
    In the logs, in order:
    - `cutover import: the old database before copying:` with the size and sha256 of `joy-app.db`
@@ -396,7 +418,14 @@ JOY_CUTOVER_IMPORT` → `0`.
 - the cutover boot crash-loops (`cutover import failed`, `changed during the import`, `refusing`);
 - 4.1 fails: `next:cutover-verify` exits non-zero (the reports differ, a table says `MISMATCH`, the
   frozen file's sha256 differs from the logged one, an export is not 200, or the checker exits
-  non-zero on the frozen file);
+  non-zero on the frozen file). **When the only failure is "the reports differ"** (or "no table
+  section"), read before rolling back, since live data is at stake: `bash next/scripts/cutover-report-diff.sh
+  logs/cutover/import-report.txt logs/cutover/verify/local-import-report.txt` and the raw
+  `logs/cutover/import-report.txt` side by side. A difference that is only in how the log was read
+  (a line cut, a prefix left, a line from another boot) is not a data difference: fix the reading,
+  run 4.1 again, and do not roll back for it. A count that really differs, a `MISMATCH`, or a sha256
+  difference is a trigger. (The parsing is tested against a real `fly logs` sample's line shape,
+  `next/scripts/cutover-scripts-test.sh`; a real cutover boot's report has never been parsed.)
 - `/healthz` does not answer within 5 minutes of the deploy;
 - the owner cannot sign in with their real password;
 - money figures are wrong (4.3), or the owner reports a wrong figure later.
@@ -431,8 +460,9 @@ Not triggers: live table counts differing; a flyctl timeout while the logs show 
    day's `next-archive/*-<cutover day>.json` into `/data/next-moved-<time>/` (same volume, renames
    only). Without this a second cutover would serve the first one's stale `next.db` without
    importing, or refuse because of the marker.
-5. **Tooling back:** `gh workflow enable notify.yml`; if step 8.1 was committed, `git revert <its
-   sha>` and push `develop`. Keep `PUSH_RUN_TOKEN` and VAPID set (they were never unset).
+5. **Tooling back:** `gh workflow enable notify.yml`; if the tooling commit of step 2.4 was made,
+   `git revert "$(cat logs/cutover/tooling-commit.txt)"` and push `develop` (this brings `fly.toml`
+   and `bun run release` back for the old app). Keep `PUSH_RUN_TOKEN` and VAPID set (they were never unset).
 6. **Only if the volume itself is damaged** (do this before 7.1): `fly volumes create joy_data
    --snapshot-id <snapshot-id> -a joy -r sin -s 1`, then `fly machine clone <machine-id> -a joy
    --attach-volume <new volume id>:/data`, check it serves, then stop and destroy the old machine
@@ -444,14 +474,9 @@ snapshot, a fresh checker run). The second cutover deploy must show `cutover imp
 
 ### 8. After the cutover
 
-1. **Release tooling** (D18, F-I9, M11), once 4 and 5 passed: `bash next/scripts/cutover-tooling.sh`
-   (stages, never commits): `fly.toml` becomes `fly.old-app.toml` (rollback only, with a 30 s
-   `kill_timeout`), `scripts/release.sh` refuses ("joy now deploys from next/: bun run
-   next:deploy"), and CLAUDE.md gains the "production runs next/" note, says every token **write**
-   is audited, names the pulled next database, and gives next's release order (`bun run
-   next:deploy` from `develop`, rollback per this file). Review `git diff --cached`, then `git
-   commit -m "Release from next/; the old app's Fly config kept for rollback"` and `git push origin
-   develop`.
+1. **Release tooling** (D18, F-I9, M11): already switched in step 2.4, before the deploy (final
+   review I-1). Check it held: `bash scripts/release.sh` refuses, there is no `fly.toml` at the root,
+   and `git log -1 --format=%s "$(cat logs/cutover/tooling-commit.txt)"` names the tooling commit.
 2. **`pull-prod` now reads `next.db`.** `scripts/pull-prod.sh` checks the volume: with
    `/data/next.cutover-done` and `/data/next.db` there it pulls `/data/next.db` into
    `local-data/prod-next.db` (fallback: the newest `/data/backups-next/*.db`); `bun run next:dev --

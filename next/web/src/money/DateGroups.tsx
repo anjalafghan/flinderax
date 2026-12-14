@@ -55,16 +55,22 @@ type Target = { kind: "kept"; id: number } | { kind: "new" };
 function Group({ g, onDone }: { g: DateGroup; onDone: (d: Done) => void }) {
   const confirm = useConfirmGroup();
   const skip = useSkipGroup();
-  // Dates rows start ticked, card rows unticked (D5).
-  const [ticked, setTicked] = useState<Set<string>>(() => new Set(g.rows.map((r) => r.txn_id)));
+  // Dates rows start ticked, card rows unticked (D5); of one payment recorded twice, only one.
+  const [ticked, setTicked] = useState<Set<string>>(() => firstTicks(g.rows));
   // A date already kept on these days is the likely one; otherwise a new date.
   const [target, setTarget] = useState<Target>(g.dates[0] ? { kind: "kept", id: g.dates[0].history_id } : { kind: "new" });
   const [title, setTitle] = useState(g.title);
+  const twinOf = new Map([...g.rows, ...g.card_rows].flatMap((r) => (r.twin_of ? [[r.txn_id, r.twin_of] as const] : [])));
   const toggle = (id: string) =>
     setTicked((t) => {
       const n = new Set(t);
       if (n.has(id)) n.delete(id);
-      else n.add(id);
+      else {
+        n.add(id);
+        // A hand-typed card row and its bank text are one payment: ticking one unticks the other (M-1).
+        const twin = twinOf.get(id);
+        if (twin) n.delete(twin);
+      }
       return n;
     });
   // In the order offered: Dates rows, then card rows.
@@ -141,6 +147,13 @@ function Group({ g, onDone }: { g: DateGroup; onDone: (d: Done) => void }) {
   );
 }
 
+/** The Dates rows ticked at first: all, except the second of a payment recorded twice. */
+function firstTicks(rows: GroupTxn[]): Set<string> {
+  const out = new Set<string>();
+  for (const r of rows) if (!(r.twin_of && out.has(r.twin_of))) out.add(r.txn_id);
+  return out;
+}
+
 function Row({ r, on, toggle }: { r: GroupTxn; on: boolean; toggle: (id: string) => void }) {
   const who = r.merchant ?? "A payment";
   return (
@@ -159,6 +172,7 @@ function Row({ r, on, toggle }: { r: GroupTxn; on: boolean; toggle: (id: string)
           {(r.note || r.source_name) && (
             <span className="truncate text-body-sm text-muted-foreground">{[r.note, r.source_name].filter(Boolean).join(" · ")}</span>
           )}
+          {r.twin_of && <span className="text-body-sm text-muted-foreground">Typed by hand and sent by the bank: one payment, tick one</span>}
         </span>
         <span className="font-mono text-body-md tabular-nums text-foreground">{inr(r.amount_paise)}</span>
       </label>

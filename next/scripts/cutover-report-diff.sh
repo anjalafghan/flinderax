@@ -11,14 +11,16 @@
 # paths are blanked (their names carry the day). Prints counts only. Exit 0 when the two agree and
 # no table says MISMATCH; 1 when they differ; 2 when a report is missing.
 set -euo pipefail
+# shellcheck source=cutover-lib.sh
+source "$(dirname "$0")/cutover-lib.sh"
 PROD="${1:?usage: cutover-report-diff.sh <fly log with the cutover report> <local import report>}"
 LOCAL="${2:?usage: cutover-report-diff.sh <fly log with the cutover report> <local import report>}"
 
-# The report block of one file, normalised: fly's "<time> app[<id>] <region> [info]" prefix gone,
-# runs of spaces made one, archive paths blanked. The last report in the file wins (a crash-looped boot
-# may have printed none, or an earlier failed one).
+# The report block of one file, normalised: fly's prefix, colour codes and Fly's own lines gone
+# (cutover-lib.sh), runs of spaces made one, archive paths blanked. The last report in the file wins
+# (a crash-looped boot may have printed none, or an earlier failed one).
 extract() {
-  sed -E 's/^.*\[(info|error|warn)\] ?//' "$1" | tr -d '\r' | awk '
+  fly_log_clean "$1" | awk '
     /^ *table +old +new *$/ { n++; delete block; i = 0; on = 1 }
     on && /^ *Notes *$/ { on = 0; last = n; for (k = 1; k <= i; k++) keep[n, k] = block[k]; count[n] = i }
     on { block[++i] = $0 }

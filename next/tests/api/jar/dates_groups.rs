@@ -372,3 +372,70 @@ async fn without_dates_groups_answer_no_server_error() {
     let r = get_as(&t, "/api/dates/groups", &s.token).await;
     assert!(r.status.is_client_error(), "{}", r.text);
 }
+
+/// A card spend typed by hand (`source = 'manual'`, locked, filed `category`), as the Transactions
+/// add form makes it.
+async fn hand_card_row(t: &TestApp, user: &str, id: &str, day: &str, paise: i64, category: &str) {
+    t.exec(&format!(
+        "INSERT INTO transactions (txn_id, user_id, occurred_on, direction, amount_paise, merchant, category, card_id, source, dedupe_key, category_locked)
+         VALUES ('{id}', '{user}', '{day}', 'debit', {paise}, 'CAFE EXAMPLE', '{category}', 'card-{user}', 'manual', 'manual:{id}', 1)"
+    ))
+    .await;
+}
+
+#[tokio::test]
+async fn a_hand_card_row_and_its_bank_text_are_never_both_linked() {
+    let t = app().await;
+    let p = pair(&t).await;
+    // Typed by hand on D as Dates; the bank's text for the same spend arrives filed food.
+    hand_card_row(&t, &p.a_id, "gh1", D, 120_000, "dates").await;
+    txn(&t, &p.a_id, "gt1", D, 120_000, "food", true).await;
+    let g = groups(&t, &p.a).await;
+    assert_eq!(g.len(), 1, "{g:?}");
+    assert_eq!(g[0]["rows"][0]["txn_id"], "gh1");
+    assert_eq!(g[0]["rows"][0]["twin_of"], "gt1");
+    assert_eq!(g[0]["card_rows"][0]["txn_id"], "gt1");
+    assert_eq!(g[0]["card_rows"][0]["twin_of"], "gh1");
+    assert_eq!(g[0]["total_paise"], 120_000);
+
+    // Both ticked: refused, nothing made.
+    let slips = count(&t, "SELECT COUNT(*) FROM joy_activities").await;
+    let r = confirm(&t, &p.a, json!({"txn_ids": ["gh1", "gt1"], "title": "Lunch", "on": D})).await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.text);
+    assert!(r.text.contains("Tick only one"), "{}", r.text);
+    assert_eq!(count(&t, "SELECT COUNT(*) FROM joy_activities").await, slips, "no slip");
+    assert_eq!(count(&t, "SELECT COUNT(*) FROM joy_history_txns WHERE txn_id IN ('gh1','gt1')").await, 0);
+
+    // One of them: fine. Its twin is then refused on the same date, so the cost is never doubled.
+    let r = confirm(&t, &p.a, json!({"txn_ids": ["gh1"], "title": "Lunch", "on": D})).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    let hid = r.json["history_id"].as_i64().unwrap();
+    let r = confirm(&t, &p.a, json!({"txn_ids": ["gt1"], "history_id": hid})).await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.text);
+    assert_eq!(count(&t, &format!("SELECT actual_cost FROM joy_history WHERE id = {hid}")).await, 120_000);
+}
+
+#[tokio::test]
+async fn twins_among_the_dates_rows_count_once_and_two_bank_texts_are_two_payments() {
+    let t = app().await;
+    let p = pair(&t).await;
+    // The bank text was filed Dates too (a learned payee): both are Dates rows.
+    hand_card_row(&t, &p.a_id, "gh2", D, 80_000, "dates").await;
+    txn(&t, &p.a_id, "gt2", D, 80_000, "dates", true).await;
+    // Two bank texts of one amount on one card are two payments, not twins.
+    txn(&t, &p.a_id, "gt3", D1, 30_000, "dates", true).await;
+    txn(&t, &p.a_id, "gt4", D1, 30_000, "dates", true).await;
+    let g = groups(&t, &p.a).await;
+    assert_eq!(g.len(), 1, "{g:?}");
+    let rows = g[0]["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 4);
+    let twin = |id: &str| rows.iter().find(|r| r["txn_id"] == id).unwrap().get("twin_of").cloned();
+    assert_eq!(twin("gh2"), Some(json!("gt2")));
+    assert_eq!(twin("gt2"), Some(json!("gh2")));
+    assert_eq!(twin("gt3"), None);
+    assert_eq!(twin("gt4"), None);
+    assert_eq!(g[0]["total_paise"], 80_000 + 30_000 + 30_000);
+    let r = confirm(&t, &p.a, json!({"txn_ids": ["gt2", "gt3", "gt4"], "title": "Day out", "on": D})).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(r.json["total_paise"], 140_000);
+}

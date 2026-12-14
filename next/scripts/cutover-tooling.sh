@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Runbook step 4 (next/CUTOVER.md): switch the repository's release tooling to next/. Run it once, in
-# the main checkout on develop, right after the cutover merge and only after the owner's final yes.
-# It edits files and stages them; it does not commit, push or deploy.
+# Runbook step 2.4 (next/CUTOVER.md): switch the repository's release tooling to next/. Run it once, in
+# the main checkout on develop, right after the cutover merge and before any deploy (final review I-1:
+# until then `bun run release` or a root `fly deploy` would put the old app back over next), and only
+# after the owner's final yes. It edits files and stages them; it does not commit, push or deploy.
 #
 #   bash next/scripts/cutover-tooling.sh
 #

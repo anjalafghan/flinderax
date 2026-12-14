@@ -88,6 +88,45 @@ pub fn check_ids(ids: &[String]) -> Result<(), BodyRefusal> {
     Ok(())
 }
 
+/// A hand-typed card payment and a bank text of the same card and amount at most this many days
+/// apart are taken for one payment typed twice (final review M-1).
+pub const TWIN_DAYS: i64 = 3;
+
+/// What [`twins`] compares of one payment.
+#[derive(Debug, Clone, Copy)]
+pub struct TwinKey<'a> {
+    pub card_id: Option<&'a str>,
+    pub amount_paise: i64,
+    pub day: Date,
+    /// Typed by hand (`source = 'manual'`).
+    pub manual: bool,
+}
+
+/// Pairs of payments that are one payment recorded twice: a hand-typed card row and a row from
+/// the bank of the same card and amount, at most [`TWIN_DAYS`] apart. Each hand row takes the
+/// nearest bank row not yet taken (the earlier on a tie); a row is in at most one pair. Pairs are
+/// `(hand row, bank row)` indexes into `items`, in the hand rows' order. Two hand rows, or two bank
+/// rows, are never twins: those are two payments.
+pub fn twins(items: &[TwinKey<'_>]) -> Vec<(usize, usize)> {
+    let mut taken = vec![false; items.len()];
+    let mut out = Vec::new();
+    for (h, hand) in items.iter().enumerate() {
+        let Some(card) = hand.card_id.filter(|_| hand.manual) else { continue };
+        let best = items
+            .iter()
+            .enumerate()
+            .filter(|(b, bank)| {
+                !taken[*b] && !bank.manual && bank.card_id == Some(card) && bank.amount_paise == hand.amount_paise && (bank.day - hand.day).whole_days().abs() <= TWIN_DAYS
+            })
+            .min_by_key(|(b, bank)| ((bank.day - hand.day).whole_days().abs(), bank.day, *b));
+        if let Some((b, _)) = best {
+            taken[b] = true;
+            out.push((h, b));
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -120,6 +159,25 @@ mod tests {
         assert_eq!(default_title(date!(2026 - 12 - 12), date!(2026 - 12 - 12)), "A date on 12 Dec");
         assert_eq!(default_title(date!(2026 - 12 - 12), date!(2026 - 12 - 13)), "A date on 12–13 Dec");
         assert_eq!(default_title(date!(2026 - 12 - 31), date!(2027 - 01 - 01)), "A date on 31 Dec – 1 Jan");
+    }
+
+    #[test]
+    fn a_hand_card_row_and_its_bank_text_are_twins() {
+        let d = date!(2026 - 12 - 10);
+        let key = |card: Option<&'static str>, amount: i64, day: Date, manual: bool| TwinKey { card_id: card, amount_paise: amount, day, manual };
+        let c = Some("card-1");
+        // Same card and amount, 3 days apart: twins; 4 days: not.
+        assert_eq!(twins(&[key(c, 500, d, true), key(c, 500, d + Duration::days(3), false)]), vec![(0, 1)]);
+        assert_eq!(twins(&[key(c, 500, d, true), key(c, 500, d + Duration::days(4), false)]), vec![]);
+        // Another amount, another card, no card, two hand rows, two bank rows: never twins.
+        assert_eq!(twins(&[key(c, 500, d, true), key(c, 501, d, false)]), vec![]);
+        assert_eq!(twins(&[key(c, 500, d, true), key(Some("card-2"), 500, d, false)]), vec![]);
+        assert_eq!(twins(&[key(None, 500, d, true), key(None, 500, d, false)]), vec![]);
+        assert_eq!(twins(&[key(c, 500, d, true), key(c, 500, d, true)]), vec![]);
+        assert_eq!(twins(&[key(c, 500, d, false), key(c, 500, d, false)]), vec![]);
+        // The nearest bank row is taken, and each row pairs once.
+        let items = [key(c, 500, d + Duration::days(2), false), key(c, 500, d, true), key(c, 500, d, false), key(c, 500, d, true)];
+        assert_eq!(twins(&items), vec![(1, 2), (3, 0)]);
     }
 
     #[test]

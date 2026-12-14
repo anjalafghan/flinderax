@@ -105,6 +105,29 @@ describe("Was this one date?", () => {
     expect(screen.getByRole("link", { name: "See it in Kept" }).getAttribute("href")).toBe("/joy/kept#k5");
   });
 
+  test("a hand-typed card row and its bank text: one is ticked, and ticking the other swaps them", async () => {
+    const twins: DateGroup = {
+      ...group,
+      rows: [
+        { txn_id: "h1", day: "2026-12-12", merchant: "HAND EXAMPLE", note: null, source_name: "Example Card", amount_paise: 120_000, twin_of: "t1" },
+        { txn_id: "t1", day: "2026-12-12", merchant: "TEXT EXAMPLE", note: null, source_name: "Example Card", amount_paise: 120_000, twin_of: "h1" },
+      ],
+      card_rows: [],
+      total_paise: 120_000,
+    };
+    serve([twins], { status: 200, body: confirmed });
+    renderPage(<DateGroups />);
+    expect((await screen.findAllByText("Typed by hand and sent by the bank: one payment, tick one")).length).toBe(2);
+    expect(box(/HAND EXAMPLE/).checked).toBe(true);
+    expect(box(/TEXT EXAMPLE/).checked).toBe(false);
+    fireEvent.click(box(/TEXT EXAMPLE/));
+    expect(box(/TEXT EXAMPLE/).checked).toBe(true);
+    expect(box(/HAND EXAMPLE/).checked).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Yes, one date" }));
+    await waitFor(() => expect(posts.length).toBe(1));
+    expect((posts[0]!.body as { txn_ids: string[] }).txn_ids).toEqual(["t1"]);
+  });
+
   test("one payment reads as one payment", async () => {
     serve([group], { status: 200, body: { ...confirmed, total_paise: 50_000, linked: 1 } });
     renderPage(<DateGroups />);

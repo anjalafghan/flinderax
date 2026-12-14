@@ -7,7 +7,8 @@
 //! * `POST /groups/confirm` [`ConfirmGroup`] → [`ConfirmOut`]: exactly one of `history_id` (a kept
 //!   date, through `open_row`: 403 for one sealed for the caller, 404 for one not theirs or
 //!   cancelled) or `title` + `on` (a new hand-marked date, `keep_custom_in`); every payment named is
-//!   linked (`link_txn`). All or nothing, in one `BEGIN IMMEDIATE` (`begin_write_settled` …
+//!   linked (`link_txn`). A hand-typed card row and its bank text (one payment, `twins`) are
+//!   never both left on the date: 422 (M-1); `GET` marks them with `twin_of`. All or nothing, in one `BEGIN IMMEDIATE` (`begin_write_settled` …
 //!   `finish_write`): a payment not the caller's own debit is 404, one already paying for another
 //!   date 409, one too far from the date's day 422, and any refusal leaves no slip and no link.
 //! * `POST /groups/skip` [`SkipGroup`] → [`SkipOut`]: "not one date"; the payments are not offered
@@ -37,7 +38,7 @@ use crate::{
         },
     },
     rules::{
-        date_groups::{check_ids, default_title, windows, within_reach, BodyRefusal, LOOKBACK_DAYS},
+        date_groups::{check_ids, default_title, twins, windows, within_reach, BodyRefusal, TwinKey, LOOKBACK_DAYS},
         dates::{fmt_ymd, parse_ymd},
     },
     state::AppState,
@@ -111,6 +112,9 @@ pub struct SkipOut {
 
 const MAX_TEXT: usize = 80;
 
+/// The refusal when a confirm would link one payment twice (M-1).
+const TWINS: &str = "One of these card payments was typed by hand and also came by bank text: it is one payment. Tick only one of the two.";
+
 fn conflict() -> AppError {
     AppError(StatusCode::CONFLICT, "That payment is already linked to another date.".into())
 }
@@ -144,18 +148,53 @@ pub async fn list(State(s): State<AppState>, Extension((user_id, _)): User, j: J
     for (first, last) in wins {
         let (a, b) = (fmt_ymd(first), fmt_ymd(last));
         let inside = |t: &&GroupTxn| t.day >= a && t.day <= b;
-        let rows: Vec<GroupTxn> = rows.iter().filter(inside).cloned().collect();
-        let card_rows: Vec<GroupTxn> = cards.iter().filter(inside).cloned().collect();
+        let mut rows: Vec<GroupTxn> = rows.iter().filter(inside).cloned().collect();
+        let mut card_rows: Vec<GroupTxn> = cards.iter().filter(inside).cloned().collect();
+        let twin_rows = mark_twins(&mut rows, &mut card_rows);
         let dates = store::dates_on(&mut conn, &j.couple, j.who, &a, &b, s.utc_offset_minutes)
             .await?
             .into_iter()
             .filter(|(activity, _)| !sealed.contains(activity))
             .map(|(_, d)| d)
             .collect();
-        let total_paise = rows.iter().map(|r| r.amount_paise).sum();
+        // A payment recorded twice in the Dates rows counts once (M-1).
+        let total_paise = rows.iter().enumerate().filter(|(i, _)| !twin_rows.contains(i)).map(|(_, r)| r.amount_paise).sum();
         groups.push(DateGroup { title: default_title(first, last), first_day: a, last_day: b, rows, card_rows, dates, total_paise });
     }
     Ok(Json(GroupsOut { groups }))
+}
+
+/// Marks each payment recorded twice in a group (a hand-typed card row and its bank text, M-1) with
+/// its twin's id. Returns the indexes in `rows` of the second of a pair that is all in `rows`, which
+/// the total leaves out.
+fn mark_twins(rows: &mut [GroupTxn], card_rows: &mut [GroupTxn]) -> Vec<usize> {
+    let all: Vec<&GroupTxn> = rows.iter().chain(card_rows.iter()).collect();
+    let keyed: Vec<(usize, TwinKey<'_>)> = all.iter().enumerate().filter_map(|(i, t)| Some((i, t.twin_key()?))).collect();
+    let keys: Vec<TwinKey<'_>> = keyed.iter().map(|(_, k)| *k).collect();
+    let pairs: Vec<(usize, usize)> = twins(&keys).into_iter().map(|(a, b)| (keyed[a].0, keyed[b].0)).collect();
+    let ids: Vec<String> = all.iter().map(|t| t.txn_id.clone()).collect();
+    let n = rows.len();
+    let mut uncounted = Vec::new();
+    for (a, b) in pairs {
+        for (me, other) in [(a, b), (b, a)] {
+            let row = if me < n { &mut rows[me] } else { &mut card_rows[me - n] };
+            row.twin_of = Some(ids[other].clone());
+        }
+        if a < n && b < n {
+            uncounted.push(a.max(b));
+        }
+    }
+    uncounted
+}
+
+/// Whether a confirm would leave one payment on its date twice (M-1): `rows` as
+/// [`store::twin_candidates`] reads them.
+fn has_twins(rows: &[(String, Option<String>, i64, String, bool)]) -> bool {
+    let keys: Vec<TwinKey<'_>> = rows
+        .iter()
+        .filter_map(|(_, card, amount, day, manual)| Some(TwinKey { card_id: card.as_deref(), amount_paise: *amount, day: parse_ymd(day)?, manual: *manual }))
+        .collect();
+    !twins(&keys).is_empty()
 }
 
 /// A new date's name, day and place, checked as `POST /history/custom` checks them.
@@ -228,6 +267,10 @@ pub async fn confirm(State(s): State<AppState>, Extension((user_id, _)): User, j
         if !parse_ymd(&on).is_some_and(|on| within_reach(day, on)) {
             return Err(unprocessable("That payment is too far from the date's day."));
         }
+    }
+    // One payment typed by hand and also sent by the bank would count twice in the date's cost.
+    if has_twins(&store::twin_candidates(&mut tx, &user_id, &b.txn_ids, kept).await?) {
+        return Err(unprocessable(TWINS));
     }
     // Execute: the date, then every link. Any refusal drops `tx`, which rolls all of it back.
     let history_id = match &target {

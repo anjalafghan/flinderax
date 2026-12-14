@@ -28,4 +28,8 @@ if [ -f mcp/package.json ]; then
   step "mcp test"; bun run --cwd mcp test
 fi
 
+# The cutover scripts' reading of `fly logs` (final review M-4), against a real log's line shape.
+step "cutover scripts"
+bash scripts/cutover-scripts-test.sh
+
 printf '\nAll checks passed.\n'

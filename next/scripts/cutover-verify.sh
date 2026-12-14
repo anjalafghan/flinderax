@@ -29,6 +29,8 @@
 # (run it from the commit that was deployed).
 set -Eeuo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+# shellcheck source=cutover-lib.sh
+source "$ROOT/next/scripts/cutover-lib.sh"
 DIR_ARG="${1:?usage: cutover-verify.sh <dir>}"
 mkdir -p "$DIR_ARG"
 DIR="$(cd "$DIR_ARG" && pwd)"
@@ -70,9 +72,9 @@ main_sum="$(sha "$DIR/joy-app.db")"
 wal_sum="$(sha "$DIR/joy-app.db-wal")"
 CLEAN_REPORT="$DIR/cutover-import-report.txt"
 if [[ -f "$REPORT" ]]; then
-  # fly logs: "2026-12-14T10:00:00Z app[1234abcd] sin [info]<message>"; plus ANSI colour codes.
-  sed -E $'s/\x1b\\[[0-9;]*m//g; s/^[0-9TZ:.+-]+ +app\\[[^]]*\\] +[a-z0-9]+ +\\[[a-z]+\\] ?//' "$REPORT" > "$CLEAN_REPORT"
-  logged="$(awk '/^cutover import: the old database before copying:/{on=1; next} on && /joy-app\.db(-wal)?$/ {print $NF, ($1=="(none)" ? "(none)" : $3); n++} on && n==2 {exit}' "$CLEAN_REPORT")"
+  # fly logs' prefixes, colour codes and Fly's own (proxy, runner) lines go (cutover-lib.sh).
+  fly_log_clean "$REPORT" > "$CLEAN_REPORT"
+  logged="$(logged_fingerprint "$CLEAN_REPORT")"
   logged_main="$(awk '$1 ~ /joy-app\.db$/ {print $2}' <<<"$logged")"
   logged_wal="$(awk '$1 ~ /joy-app\.db-wal$/ {print $2}' <<<"$logged")"
   if [[ -z "$logged_main" ]]; then
@@ -123,16 +125,8 @@ if [[ -z "$new_beside" ]]; then pass "nothing new beside the import's source (T9
 if [[ "$(cd "$SRC" && shasum -a 256 $before_list | sort)" == "$before_sums" ]]; then pass "the import's source is byte-identical"; else fail "the import's source changed"; fi
 if [[ "$(pulled_list)" == "$pulled_before_list" && "$(pulled_sums)" == "$pulled_before_sums" ]]; then pass "the pulled joy-app.db files are untouched: $(tr '\n' ' ' <<<"$pulled_before_list")"; else fail "the pulled joy-app.db files changed"; fi
 
-# The "table old new" section and the repairs of a report, whitespace squeezed.
-section() {
-  awk -v want="$2" '
-    { gsub(/[ \t]+/, " "); sub(/^ /, ""); sub(/ $/, "") }
-    want == "tables" && $0 == "table old new" { on = 1; next }
-    want == "repairs" && $0 == "Repairs (rows changed while copying)" { on = 1; next }
-    on && ($0 == "" || /^(Removed features|Waiting for later|Checks on the new|Notes)/) { exit }
-    on { print }
-  ' "$1"
-}
+# The "table old new" section and the repairs of a report (cutover-lib.sh).
+section() { report_section "$@"; }
 archive_day() { grep -oE 'removed-[0-9]{8}\.json' "$1" | head -n1 | grep -oE '[0-9]{8}' || true; }
 if [[ -f "$CLEAN_REPORT" && -s "$DIR/local-import-report.txt" ]]; then
   t_cut="$(section "$CLEAN_REPORT" tables)"; t_loc="$(section "$DIR/local-import-report.txt" tables)"

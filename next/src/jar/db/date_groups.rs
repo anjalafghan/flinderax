@@ -7,6 +7,7 @@ use serde::Serialize;
 use sqlx::SqliteConnection;
 
 use super::txn_link::DATE_KINDS;
+use crate::rules::{dates::parse_ymd, date_groups::TwinKey};
 
 /// One payment in a group.
 #[derive(Debug, Clone, Serialize, sqlx::FromRow, ts_rs::TS)]
@@ -20,12 +21,30 @@ pub struct GroupTxn {
     /// The card's or the account's name.
     pub source_name: Option<String>,
     pub amount_paise: i64,
+    /// The other row of the same payment recorded twice (a hand-typed card row and its bank text,
+    /// `rules::date_groups::twins`), when both are in this group: tick one of the two, never both.
+    #[sqlx(skip)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub twin_of: Option<String>,
     #[serde(skip)]
     #[ts(skip)]
     pub raw: Option<String>,
+    #[serde(skip)]
+    #[ts(skip)]
+    pub card_id: Option<String>,
+    /// Typed by hand (`source = 'manual'`).
+    #[serde(skip)]
+    #[ts(skip)]
+    pub manual: bool,
 }
 
 impl GroupTxn {
+    /// What `rules::date_groups::twins` compares; `None` when the day does not parse.
+    pub fn twin_key(&self) -> Option<TwinKey<'_>> {
+        Some(TwinKey { card_id: self.card_id.as_deref(), amount_paise: self.amount_paise, day: parse_ymd(&self.day)?, manual: self.manual })
+    }
+
     fn with_note(mut self) -> Self {
         if self.note.is_none() {
             self.note = self.raw.as_deref().and_then(|raw| crate::rules::narration::parse(raw).remark);
@@ -46,7 +65,8 @@ pub struct GroupDate {
     pub typed_cost_paise: Option<i64>,
 }
 
-const TXN_COLS: &str = "t.txn_id, t.occurred_on AS day, t.merchant, t.note, COALESCE(c.card_name, a.name) AS source_name, t.amount_paise, t.raw_text AS raw
+const TXN_COLS: &str = "t.txn_id, t.occurred_on AS day, t.merchant, t.note, COALESCE(c.card_name, a.name) AS source_name, t.amount_paise, t.raw_text AS raw,
+    t.card_id, t.source = 'manual' AS manual
     FROM transactions t LEFT JOIN cards c ON c.card_id = t.card_id LEFT JOIN accounts a ON a.account_id = t.account_id";
 
 /// Payments no date has and the person has not said were not one date.
@@ -136,6 +156,31 @@ pub async fn kept_day(conn: &mut SqliteConnection, couple: &str, history_id: i64
     .bind(couple)
     .bind(offset_minutes)
     .fetch_optional(conn)
+    .await
+}
+
+/// The payments a confirm would leave on its date, for the twins check (M-1): the caller's own
+/// debits among `txn_ids`, and every payment already linked to `history_id` (a kept date). Each as
+/// `(txn_id, card_id, amount_paise, day, manual)`.
+pub async fn twin_candidates(
+    conn: &mut SqliteConnection,
+    user_id: &str,
+    txn_ids: &[String],
+    history_id: Option<i64>,
+) -> sqlx::Result<Vec<(String, Option<String>, i64, String, bool)>> {
+    let ids = serde_json::to_string(txn_ids).unwrap_or_else(|_| "[]".into());
+    sqlx::query_as(
+        "SELECT t.txn_id, t.card_id, t.amount_paise, t.occurred_on, t.source = 'manual'
+           FROM transactions t
+          WHERE t.direction = 'debit'
+            AND ((t.user_id = ?1 AND t.txn_id IN (SELECT value FROM json_each(?2)))
+              OR t.txn_id IN (SELECT l.txn_id FROM joy_history_txns l WHERE l.history_id = ?3))
+          ORDER BY t.occurred_on, t.txn_id",
+    )
+    .bind(user_id)
+    .bind(ids)
+    .bind(history_id)
+    .fetch_all(conn)
     .await
 }
 
