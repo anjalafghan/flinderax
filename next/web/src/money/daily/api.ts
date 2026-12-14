@@ -75,7 +75,7 @@ function useStickyWrite<T, R>(run: (body: T, key: string) => Promise<R>) {
     error: m.error as Error | null,
     data: m.data,
     reset: m.reset,
-    submit: (body: T, onSuccess?: (data: R) => void) => {
+    submit: (body: T, onSuccess?: (data: R) => void, onError?: (err: Error) => void) => {
       if (inFlight.current) return;
       inFlight.current = true;
       const sig = JSON.stringify(body);
@@ -87,7 +87,7 @@ function useStickyWrite<T, R>(run: (body: T, key: string) => Promise<R>) {
             held.current = null;
             onSuccess?.(data);
           },
-          () => {},
+          (err: Error) => onError?.(err),
         )
         .finally(() => {
           inFlight.current = false;
@@ -98,18 +98,34 @@ function useStickyWrite<T, R>(run: (body: T, key: string) => Promise<R>) {
 
 export type MoveMode = "moved" | "already_covered" | "skipped";
 
+/** One move to record: a ledger key and one of the server's own figures, as it sent it. */
+export type TapPart = { key: string; amount_paise: number };
+
 /**
- * One tap on a "Do this" line. A card's line can cover its bill and its spends since: one move per
- * ledger key, oldest first, each under its own key (`<key>:<n>`). A take back's "I moved it" is the
- * wants' route (the moves ledger refuses that kind). Answers the moves made, for Undo.
+ * A tap of several moves that failed after some had landed: `landed` names them, for Undo. A
+ * repeat tap sends the same keys, so the landed ones are replayed, not done twice.
+ */
+export class PartialTap extends Error {
+  readonly landed: string[];
+  constructor(message: string, landed: string[]) {
+    super(message);
+    this.landed = landed;
+  }
+}
+
+/**
+ * One tap on a "Do this" line: one move per part, in order, each under its own key (`<key>:<n>`
+ * when there are several). The web never adds figures: a card's line names its parts (its bill and
+ * its spends since), and "Already done" records the server's amount and its skippable part as two
+ * moves. A take back's "I moved it" is the wants' route (the moves ledger refuses that kind).
+ * Answers the moves made, for Undo.
  */
 export function useLedgerTap(ledger: LedgerAction) {
-  return useStickyWrite<{ mode: MoveMode; amount_paise: number }, string[]>(async ({ mode, amount_paise }, key) => {
+  return useStickyWrite<{ mode: MoveMode; parts: TapPart[] }, string[]>(async ({ mode, parts }, key) => {
     if (ledger.kind === "take_back") {
       await post("/api/wants/take-back/moved", { take_back_id: ledger.key }, key);
       return [];
     }
-    const parts = ledger.parts.length > 0 && amount_paise === ledger.amount_paise ? ledger.parts : [{ key: ledger.key, amount_paise }];
     const ids: string[] = [];
     for (const [i, part] of parts.entries()) {
       const body: RecordMove = {
@@ -120,12 +136,29 @@ export function useLedgerTap(ledger: LedgerAction) {
         from_account_id: ledger.from_account_id,
         to_account_id: ledger.to_account_id,
       };
-      const out = await post<MoveId>("/api/moves/record", body, parts.length > 1 ? `${key}:${i}` : key);
-      ids.push(out.move_id);
+      let id: string;
+      try {
+        id = (await post<MoveId>("/api/moves/record", body, parts.length > 1 ? `${key}:${i}` : key)).move_id;
+      } catch (e) {
+        if (ids.length === 0) throw e;
+        throw new PartialTap(`Only part was recorded: ${(e as Error).message}`, ids);
+      }
+      // The server answers a same move within 10 s with the first one (its double-tap guard): two
+      // equal parts would then be recorded once. Say so rather than show it as done.
+      if (ids.includes(id)) throw new PartialTap("Only part was recorded: tap again in a few seconds for the rest", ids);
+      ids.push(id);
     }
     return ids;
   });
 }
+
+/** The moves "I moved ₹X" records: the card's parts when it names them, else the one figure. */
+export const movedParts = (ledger: LedgerAction): TapPart[] =>
+  ledger.parts.length > 0 ? ledger.parts : [{ key: ledger.key, amount_paise: ledger.amount_paise }];
+
+/** "Already done": the amount and the skippable part, each a move of its own, zeros left out. */
+export const alreadyDoneParts = (ledger: LedgerAction): TapPart[] =>
+  [ledger.amount_paise, ledger.skippable_paise].filter((p) => p > 0).map((amount_paise) => ({ key: ledger.key, amount_paise }));
 
 /**
  * Undo from a toast: by then the line may have gone (the plan refreshed), so this is a plain call,

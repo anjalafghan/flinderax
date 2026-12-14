@@ -9,7 +9,7 @@ import { toast } from "@/components/ui/toast";
 import type { Action, LedgerAction, Plan } from "@/services/generated";
 import { cn } from "@/utils/cn";
 import { inr } from "../format";
-import { undoMoves, useLedgerTap, type MoveMode } from "./api";
+import { PartialTap, alreadyDoneParts, movedParts, undoMoves, useLedgerTap, type MoveMode, type TapPart } from "./api";
 
 /** Severity in words for a screen reader, and a dot that is ink or quiet (no colour: S5 look). */
 const SEVERITY: Record<string, { dot: string; label: string }> = {
@@ -27,9 +27,15 @@ function LedgerButtons({ ledger }: { ledger: LedgerAction }) {
   const tap = useLedgerTap(ledger);
   const isCard = ledger.kind === "card_bill";
   const isTakeBack = ledger.kind === "take_back";
-  const send = (mode: MoveMode, amount_paise: number, done: string) =>
-    tap.submit({ mode, amount_paise }, (ids) =>
-      ids.length > 0 ? toast.success(done, { action: { label: "Undo", onClick: () => void undoMoves(qc, ids).catch((e: Error) => toast.error(e.message)) } }) : toast.success(done),
+  const undo = (ids: string[]) => ({ label: "Undo", onClick: () => void undoMoves(qc, ids).catch((e: Error) => toast.error(e.message)) });
+  const send = (mode: MoveMode, parts: TapPart[], done: string) =>
+    tap.submit(
+      { mode, parts },
+      (ids) => (ids.length > 0 ? toast.success(done, { action: undo(ids) }) : toast.success(done)),
+      // Some moves landed before one failed: they can still be undone.
+      (err) => {
+        if (err instanceof PartialTap) toast.error(err.message, { action: undo(err.landed) });
+      },
     );
   const busy = tap.isPending;
   return (
@@ -40,13 +46,13 @@ function LedgerButtons({ ledger }: { ledger: LedgerAction }) {
             type="button"
             className={cn(tapClass, "border-primary bg-primary text-primary-foreground hover:bg-primary/90")}
             disabled={busy}
-            onClick={() => send("moved", ledger.amount_paise, `Recorded: you moved ${inr(ledger.amount_paise)}`)}
+            onClick={() => send("moved", movedParts(ledger), `Recorded: you moved ${inr(ledger.amount_paise)}`)}
           >
             I moved {inr(ledger.amount_paise)}
           </button>
         )}
         {isCard && (
-          <button type="button" className={tapClass} disabled={busy} onClick={() => send("already_covered", ledger.amount_paise, "Recorded: already in the reserve")}>
+          <button type="button" className={tapClass} disabled={busy} onClick={() => send("already_covered", movedParts(ledger), "Recorded: already in the reserve")}>
             Already in the reserve
           </button>
         )}
@@ -55,7 +61,7 @@ function LedgerButtons({ ledger }: { ledger: LedgerAction }) {
             type="button"
             className={tapClass}
             disabled={busy}
-            onClick={() => send("skipped", ledger.skippable_paise, `Skipped ${inr(ledger.skippable_paise)} this month`)}
+            onClick={() => send("skipped", [{ key: ledger.key, amount_paise: ledger.skippable_paise }], `Skipped ${inr(ledger.skippable_paise)} this month`)}
           >
             Skip {inr(ledger.skippable_paise)} this month
           </button>
@@ -65,7 +71,7 @@ function LedgerButtons({ ledger }: { ledger: LedgerAction }) {
             type="button"
             className={tapClass}
             disabled={busy}
-            onClick={() => send("already_covered", ledger.amount_paise + ledger.skippable_paise, "Recorded: already done")}
+            onClick={() => send("already_covered", alreadyDoneParts(ledger), "Recorded: already done")}
           >
             Already done
           </button>

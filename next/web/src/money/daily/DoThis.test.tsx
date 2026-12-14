@@ -12,17 +12,20 @@ type Post = { url: string; body: Record<string, unknown>; key: string | null };
 let posts: Post[];
 /** What the next POST does: answer, never answer, or fail with no signal (a lost connection). */
 let next: "ok" | "hang" | "fail";
+/** The POST (1-based) that fails, whatever `next` says. */
+let failOn: number | null;
 
 beforeEach(() => {
   // Toasts live in a module-level store: one test's must not answer the next one's "Undo".
   for (const t of current()) dismiss(t.id);
   posts = [];
   next = "ok";
+  failOn = null;
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     if (init?.method === "POST") {
       posts.push({ url: String(input), body: JSON.parse(String(init.body)), key: new Headers(init.headers).get("Idempotency-Key") });
       if (next === "hang") return new Promise<Response>(() => {});
-      if (next === "fail") return new Response(JSON.stringify({ error: "Try again" }), { status: 500 });
+      if (next === "fail" || failOn === posts.length) return new Response(JSON.stringify({ error: "Try again" }), { status: 500 });
       return new Response(JSON.stringify({ move_id: `m${posts.length}`, status: true }), { status: 200 });
     }
     return new Response("{}", { status: 200 });
@@ -152,5 +155,60 @@ describe("DoThis", () => {
     fireEvent.click(screen.getByRole("button", { name: "I moved ₹20,000" }));
     await waitFor(() => expect(posts.length).toBe(2));
     expect(posts[1]!.key).toBe(posts[0]!.key);
+  });
+  test("Already done records the amount and the skippable part as two moves, both undone", async () => {
+    renderPage(
+      <>
+        <Toaster />
+        <DoThis plan={plan([{ ...saveAction, ledger: { ...ledger, skippable_paise: 500_000 } }])} />
+      </>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Already done" }));
+    await waitFor(() => expect(posts.length).toBe(2));
+    expect(posts.map((p) => [p.url, p.body.mode, p.body.key, p.body.amount_paise])).toEqual([
+      ["/api/moves/record", "already_covered", "2026-12-01", 2_000_000],
+      ["/api/moves/record", "already_covered", "2026-12-01", 500_000],
+    ]);
+    expect(posts[0]!.key).not.toBe(posts[1]!.key);
+    fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(posts.length).toBe(4));
+    expect(posts.slice(2).map((p) => [p.url, p.body.move_id])).toEqual([
+      ["/api/moves/undo", "m2"],
+      ["/api/moves/undo", "m1"],
+    ]);
+  });
+
+  test("Already done with nothing skippable records one move", async () => {
+    renderPage(<DoThis plan={plan([saveAction])} />);
+    fireEvent.click(screen.getByRole("button", { name: "Already done" }));
+    await waitFor(() => expect(posts.length).toBe(1));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(posts.length).toBe(1);
+    expect(posts[0]!.body).toMatchObject({ mode: "already_covered", amount_paise: 2_000_000 });
+  });
+
+  test("a tap that fails partway offers Undo for the part that landed", async () => {
+    failOn = 2;
+    const card: LedgerAction = {
+      ...ledger,
+      kind: "card_bill",
+      key: "c1:2026-12-20",
+      amount_paise: 500_000,
+      parts: [
+        { key: "c1:2026-12-20", amount_paise: 300_000 },
+        { key: "c1:2027-01-20", amount_paise: 200_000 },
+      ],
+    };
+    renderPage(
+      <>
+        <Toaster />
+        <DoThis plan={plan([{ text: "Pay the card", severity: "urgent", ledger: card }])} />
+      </>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "I moved ₹5,000" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(posts.length).toBe(3));
+    expect(posts[2]!.url).toBe("/api/moves/undo");
+    expect(posts[2]!.body).toEqual({ move_id: "m1" });
   });
 });
