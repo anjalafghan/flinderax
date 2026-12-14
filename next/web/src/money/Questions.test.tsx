@@ -4,6 +4,7 @@ import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import type { QuestionView } from "@/services/generated";
 import { renderPage } from "@/test/page";
 import { Questions } from "./Questions";
+import { saidText } from "./words";
 
 const realFetch = globalThis.fetch;
 let posts: { url: string; body: unknown; key: string | null }[];
@@ -23,6 +24,7 @@ const gift: QuestionView = {
   text: "₹2,380 left Kotak on 8 Dec. What was it?",
   parts: [],
   reopened: false,
+  category: "uncategorized",
   choices: {
     kinds: ["want", "want_from_savings", "need", "invested", "moved_to_spending"],
     want_goals: [{ id: "shoes", name: "Want A" }],
@@ -56,11 +58,41 @@ const kind = (n: number, value: string) =>
   fireEvent.change(screen.getByRole("combobox", { name: `What part ${n} was` }), { target: { value } });
 
 describe("Questions", () => {
-  test("asks in the engine's words, with the five choices and Split", async () => {
-    renderPage(<Questions />);
+  test("asks in plain words: Just spending first and inverted, then Dates, a fixed payment, what you saved for, moved, invested, Split", async () => {
+    const { container } = renderPage(<Questions />);
     expect(await screen.findByText("₹2,380 left Kotak on 8 Dec. What was it?")).toBeTruthy();
-    for (const name of ["A want", "A want, from savings", "A need or a bill", "Invested", "Moved to HDFC", "Split"])
-      expect(screen.getByRole("button", { name })).toBeTruthy();
+    const names = ["Just spending", "Dates", "A fixed payment", "Bought what you saved for", "Money moved to HDFC", "Invested", "Split"];
+    const buttons = [...container.querySelectorAll("article button")].map((b) => b.textContent);
+    expect(buttons).toEqual(names);
+    expect(screen.getByRole("button", { name: "Just spending" }).className).toContain("bg-foreground");
+    // No want / need words (O-4).
+    expect(container.textContent).not.toMatch(/\bwant\b|\bneed\b/i);
+  });
+
+  test("Just spending is one tap: spent from savings", async () => {
+    renderPage(<Questions />);
+    fireEvent.click(await screen.findByRole("button", { name: "Just spending" }));
+    await waitFor(() => expect(posts.length).toBe(1));
+    expect(posts[0]!.body).toEqual({ txn_id: "gift", parts: [{ kind: "want_from_savings", amount_paise: 238_000, goal_id: null, commitment_id: null }] });
+    expect(posts[0]!.key).toBeTruthy();
+  });
+
+  test("Dates is one tap: spent from savings, the row filed under Dates", async () => {
+    renderPage(<Questions />);
+    fireEvent.click(await screen.findByRole("button", { name: "Dates" }));
+    await waitFor(() => expect(posts.length).toBe(1));
+    expect(posts[0]!.body).toEqual({ txn_id: "gift", dates: true, parts: [{ kind: "want_from_savings", amount_paise: 238_000, goal_id: null, commitment_id: null }] });
+  });
+
+  test("a fixed payment names the payment", async () => {
+    renderPage(<Questions />);
+    fireEvent.click(await screen.findByRole("button", { name: "A fixed payment" }));
+    const save = screen.getByRole("button", { name: "Save" }) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    fireEvent.change(screen.getByRole("combobox", { name: "Which fixed payment" }), { target: { value: "bill:ins" } });
+    fireEvent.click(save);
+    await waitFor(() => expect(posts.length).toBe(1));
+    expect(posts[0]!.body).toEqual({ txn_id: "gift", parts: [{ kind: "need", amount_paise: 238_000, goal_id: null, commitment_id: "ins" }] });
   });
 
   test("one tap answers Invested with an Idempotency-Key", async () => {
@@ -78,7 +110,7 @@ describe("Questions", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add a part" }));
     kind(1, "invested");
     amount(1, "2,000");
-    kind(2, "want_from_savings");
+    kind(2, "spending");
     amount(2, "330");
     const save = screen.getByRole("button", { name: "Save the split" }) as HTMLButtonElement;
     expect(save.disabled).toBe(true);
@@ -96,7 +128,10 @@ describe("Questions", () => {
   test("a split starts on the first choice", async () => {
     renderPage(<Questions />);
     fireEvent.click(await screen.findByRole("button", { name: "Split" }));
-    expect((screen.getByRole("combobox", { name: "What part 1 was" }) as HTMLSelectElement).value).toBe("want");
+    expect((screen.getByRole("combobox", { name: "What part 1 was" }) as HTMLSelectElement).value).toBe("spending");
+    // Dates is one whole answer: not a part.
+    const options = [...(screen.getByRole("combobox", { name: "What part 1 was" }) as HTMLSelectElement).options].map((o) => o.text);
+    expect(options).toEqual(["Just spending", "A fixed payment", "Bought what you saved for", "Money moved to HDFC", "Invested"]);
   });
 
   test("one key per submit: a retry after no signal reuses it, a new submit gets a new one", async () => {
@@ -125,13 +160,29 @@ describe("Questions", () => {
     expect(await screen.findByRole("alert")).toBeTruthy();
   });
 
-  test("a want names its envelope before it is saved", async () => {
+  test("bought what you saved for names the envelope (or a goal) before it is saved", async () => {
     renderPage(<Questions />);
-    fireEvent.click(await screen.findByRole("button", { name: "A want" }));
-    fireEvent.change(screen.getByRole("combobox", { name: "Which want" }), { target: { value: "goal:shoes" } });
+    fireEvent.click(await screen.findByRole("button", { name: "Bought what you saved for" }));
+    fireEvent.change(screen.getByRole("combobox", { name: "What you saved for" }), { target: { value: "want:shoes" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(posts.length).toBe(1));
     expect(posts[0]!.body).toEqual({ txn_id: "gift", parts: [{ kind: "want", amount_paise: 238_000, goal_id: "shoes", commitment_id: null }] });
+    fireEvent.click(await screen.findByRole("button", { name: "Bought what you saved for" }));
+    fireEvent.change(screen.getByRole("combobox", { name: "What you saved for" }), { target: { value: "need:em" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(posts.length).toBe(2));
+    expect(posts[1]!.body).toEqual({ txn_id: "gift", parts: [{ kind: "need", amount_paise: 238_000, goal_id: "em", commitment_id: null }] });
+  });
+
+  test("an answer reads in the same plain words", () => {
+    const one = (p: QuestionView["parts"][number], category = "uncategorized") => saidText({ ...gift, category, parts: [p], answered_paise: 238_000 });
+    const part = (kind: QuestionView["parts"][number]["kind"], goal_id: string | null = null, commitment_id: string | null = null) => ({ kind, amount_paise: 238_000, goal_id, commitment_id });
+    expect(one(part("want_from_savings"))).toBe("Just spending ₹2,380");
+    expect(one(part("want_from_savings"), "dates")).toBe("Dates ₹2,380");
+    expect(one(part("need", null, "ins"))).toBe("Insurance ₹2,380");
+    expect(one(part("want", "shoes"))).toBe("Bought Want A ₹2,380");
+    expect(one(part("moved_to_spending"))).toBe("Money moved to HDFC ₹2,380");
+    expect(one(part("invested"))).toBe("Invested ₹2,380");
   });
 
   test("a question open again after an undo reads so, with its earlier parts pre-filled", async () => {
@@ -158,7 +209,7 @@ describe("Questions", () => {
     expect(container.querySelector("#question-gift")).toBeTruthy();
     expect((screen.getByRole("combobox", { name: "What part 1 was" }) as HTMLSelectElement).value).toBe("invested");
     expect((screen.getByRole("textbox", { name: "Amount 1" }) as HTMLInputElement).value).toBe("1930");
-    expect((screen.getByRole("combobox", { name: "What part 2 was" }) as HTMLSelectElement).value).toBe("moved_to_spending");
+    expect((screen.getByRole("combobox", { name: "What part 2 was" }) as HTMLSelectElement).value).toBe("moved");
     expect((screen.getByRole("textbox", { name: "Amount 2" }) as HTMLInputElement).value).toBe("450");
     fireEvent.click(screen.getByRole("button", { name: "Save the split" }));
     await waitFor(() => expect(posts.length).toBe(1));

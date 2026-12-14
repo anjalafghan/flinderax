@@ -10,6 +10,7 @@ import { Headline } from "@/money/Headline";
 import { Questions } from "@/money/Questions";
 import { StatementImport } from "@/money/StatementImport";
 import { Wants } from "@/money/wants/Wants";
+import { useWants } from "@/money/wants/api";
 import { partlySeen, unseenByAccount, useMoves, usePlan } from "@/money/api";
 
 /**
@@ -19,6 +20,7 @@ import { partlySeen, unseenByAccount, useMoves, usePlan } from "@/money/api";
 export default function MoneyPage() {
   const plan = usePlan();
   const moves = useMoves();
+  const wants = useWants();
   const { hash } = useLocation();
   const ready = plan.data !== undefined;
   // Today's red line links to an account here: bring it into view once it is drawn.
@@ -45,6 +47,7 @@ export default function MoneyPage() {
                 account={a}
                 unseenPaise={unseenByAccount(moves.data)[a.account_id] ?? 0}
                 partlySeen={partlySeen(moves.data, a.account_id)}
+                envelopes={wants.data?.envelopes}
               />
             ))}
           </section>

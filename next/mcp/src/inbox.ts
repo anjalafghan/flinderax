@@ -35,6 +35,7 @@ export const CATEGORIES = [
   "date_travel",
   "emi_purchase",
   "lent",
+  "office_travel",
 ] as const;
 
 /** Card, account, phone and reference numbers: 8+ digits in a row, or a 4-4-4-4 card. Keeps the last 4. */

@@ -306,6 +306,10 @@ pub struct TxnRow {
     #[serde(skip)]
     #[ts(skip)]
     pub raw: Option<String>,
+    /// A category the page offers for it with one tap (O-5: "Office travel?" for a metro, train,
+    /// bus or UTS payee). Only a suggestion: nothing refiles the row until that tap.
+    #[sqlx(skip)]
+    pub suggested_category: Option<String>,
 }
 
 impl TxnRow {

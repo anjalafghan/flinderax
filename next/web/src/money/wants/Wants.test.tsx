@@ -45,6 +45,7 @@ const question = (over: Partial<QuestionView>): QuestionView => ({
   text: "₹1,000 left Kotak on 10 Dec. What was it?",
   parts: [],
   reopened: false,
+  category: "uncategorized",
   choices: { kinds: ["want", "invested"], want_goals: [{ id: "a", name: "Want A" }, { id: "b", name: "Want B" }], need_goals: [], bills: [], spending_account: "HDFC", split: true },
   ...over,
 });

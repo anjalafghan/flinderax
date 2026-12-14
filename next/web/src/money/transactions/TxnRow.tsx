@@ -10,7 +10,8 @@ import { CATEGORIES, categoryLabel } from "./categories";
 
 /**
  * One transaction: the payee and its note, the amount, where it was paid from, its category (choosing
- * one files it by hand, which locks it), what kind of row it is, and Delete for a row typed by hand.
+ * one files it by hand, which locks it), a one-tap suggestion when the server has one ("Office
+ * travel?"), what kind of row it is, and Delete for a row typed by hand.
  */
 export function TxnRow({ t }: { t: Txn }) {
   const update = useUpdateTxn();
@@ -66,6 +67,12 @@ export function TxnRow({ t }: { t: Txn }) {
             </option>
           ))}
         </Select>
+        {/* O-5: only a suggestion; one tap files this row (and the payee's next ones). */}
+        {t.suggested_category && mine === null && t.suggested_category !== t.category && (
+          <button type="button" className={pillClass} disabled={update.isPending} onClick={() => refile(t.suggested_category!)}>
+            {categoryLabel(t.suggested_category)}?
+          </button>
+        )}
         {locked && (
           <span role="img" aria-label="Category fixed by hand" title="Category fixed by hand" className="inline-flex text-muted-foreground">
             <Lock aria-hidden className="h-3.5 w-3.5" />

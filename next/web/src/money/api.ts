@@ -102,7 +102,8 @@ export function useWrite<T, R = unknown>(url: string, also: readonly (readonly u
   };
 }
 
-export const useAnswer = () => useWrite<{ txn_id: string; parts: AnswerPart[] }>("/api/money/questions/answer");
+/** `dates`: "Dates" (O-4), spent from savings and the row filed under Dates. */
+export const useAnswer = () => useWrite<{ txn_id: string; parts: AnswerPart[]; dates?: boolean }>("/api/money/questions/answer");
 export const useClearAnswer = () => useWrite<{ txn_id: string }>("/api/money/questions/clear");
 export const useSetBalance = () => useWrite<{ account_id: string; balance: string }>("/api/account/update_balance");
 export const useMovedLess = () => useWrite<{ move_id: string }>("/api/moves/less");

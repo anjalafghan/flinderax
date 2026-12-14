@@ -102,6 +102,50 @@ fn spread_counts_reserve_and_answered_debits() {
 }
 
 #[test]
+fn fixed_payments_list_amount_paid_and_left_o2() {
+    let p = plan(&office_input());
+    let f: Vec<_> = p.fixed.iter().map(|f| (f.label.as_str(), f.spread, f.amount_paise, f.paid_paise, f.left_paise, f.day_passed)).collect();
+    assert_eq!(f, [("Office travel", true, 200_000, 95_000, 105_000, false)]);
+    // The held part names it, at what is left.
+    let held: Vec<_> = p.in_hand.held.iter().filter(|h| h.kind == super::cash::HeldKind::Fixed).map(|h| (h.label.as_str(), h.paise, h.ref_id.as_deref())).collect();
+    assert_eq!(held, [("Office travel", 105_000, Some("office"))]);
+}
+
+#[test]
+fn in_hand_is_the_safe_to_spend_sum_said_another_way_o1() {
+    for i in [fixture(), settled(), office_input()] {
+        let p = plan(&i);
+        let h = &p.in_hand;
+        let held: i64 = h.held.iter().map(|x| x.paise).sum();
+        assert_eq!(h.in_hand_paise + h.short_paise, held + h.free_paise, "{h:?}");
+        assert_eq!(h.free_paise, p.safe_to_spend.paise);
+        assert!(h.held.windows(2).all(|w| w[0].paise >= w[1].paise), "largest first");
+        let fixed: i64 = p.fixed.iter().map(|f| f.left_paise).sum();
+        assert_eq!(fixed, h.held.iter().filter(|x| x.kind == super::cash::HeldKind::Fixed).map(|x| x.paise).sum::<i64>());
+    }
+    // The untouched period is short: what is held is more than what is in hand.
+    let p = plan(&fixture());
+    assert_eq!((p.in_hand.short_paise, p.in_hand.free_paise), (1_502_501, 0));
+}
+
+#[test]
+fn office_travel_rows_pay_only_an_office_travel_spread_o5() {
+    // Filed as office travel, a row no longer pays a transport spread: it is everyday spending.
+    let mut i = office_input();
+    i.bank_rows[0].category = "office_travel".into();
+    let p = plan(&i);
+    assert_eq!(p.spending.spread_paid[0].paid_paise, 65_000, "only Kotak's ₹450 and the answered ₹200");
+    // With the fixed payment moved to office travel, only office travel rows pay it.
+    i.commitments[0].category = "office_travel".into();
+    let p = plan(&i);
+    assert_eq!(p.spending.spread_paid[0].paid_paise, 50_000, "HDFC's ₹300 and the answered ₹200; Kotak's transport ₹450 no longer");
+    // A new category with no rows moves nothing.
+    let mut j = office_input();
+    j.commitments.push(CommitmentIn { id: "commute".into(), spread: true, category: "office_travel".into(), active: false, ..commitment("Commute", 1_000, 1, Some(HDFC), Bucket::Needs) });
+    assert_eq!(plan(&j).safe_to_spend, plan(&office_input()).safe_to_spend);
+}
+
+#[test]
 fn pass_through_debits_pay_nothing() {
     let mut i = office_input();
     i.bank_rows[1].pass_through = true;

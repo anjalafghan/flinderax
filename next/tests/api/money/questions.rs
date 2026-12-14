@@ -488,3 +488,67 @@ async fn archiving_a_drawn_goal_keeps_the_answer() {
     assert_eq!(r.status, StatusCode::OK, "{}", r.text);
     assert_eq!(em(&summary(&t, &s).await), Some(2_000_000 - 238_000));
 }
+
+/// O-4: "Dates" answers a withdrawal as spent from savings and files the row under Dates (unless
+/// it is locked), so "Was this one date?" can tie it to the date; the goals move as "Just spending"
+/// moves them; with any other kind, or for money from before, it is refused.
+#[tokio::test]
+async fn dates_answers_from_savings_and_files_the_row_o4() {
+    let t = app().await;
+    let s = person(&t).await;
+    let p = seed_gold(&t, &s).await;
+    let gift = format!("{p}gift");
+    let wrong = json!({"txn_id": gift, "dates": true, "parts": [{"kind": "invested", "amount_paise": 238_000}]});
+    let r = post_as(&t, &s, "/api/money/questions/answer", wrong, None).await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.text);
+    assert_eq!(r.json["field"], "dates");
+
+    let body = json!({"txn_id": gift, "dates": true, "parts": [{"kind": "want_from_savings", "amount_paise": 238_000}]});
+    let r = post_as(&t, &s, "/api/money/questions/answer", body, Some("dates-1")).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    let as_dates = saved(&r.json);
+    assert_eq!(t.scalar(&format!("SELECT category = 'dates' FROM transactions WHERE txn_id = '{gift}'")).await, 1);
+    assert_eq!(t.scalar(&format!("SELECT category_locked FROM transactions WHERE txn_id = '{gift}'")).await, 0, "filed, not locked");
+    let r = get_as(&t, &s, "/api/money/questions").await;
+    let q = r.json.as_array().unwrap().iter().find(|q| q["txn_id"] == gift).unwrap().clone();
+    assert_eq!(q["category"], "dates");
+
+    // The same as "Just spending" for the money.
+    let r = post_as(&t, &s, "/api/money/questions/clear", json!({"txn_id": gift}), None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    let body = json!({"txn_id": gift, "parts": [{"kind": "want_from_savings", "amount_paise": 238_000}]});
+    let r = post_as(&t, &s, "/api/money/questions/answer", body, None).await;
+    assert_eq!(saved(&r.json), as_dates);
+
+    // A locked category stays.
+    let gold = format!("{p}gold");
+    t.exec(&format!("UPDATE transactions SET category = 'shopping', category_locked = 1 WHERE txn_id = '{gold}'")).await;
+    let body = json!({"txn_id": gold, "dates": true, "parts": [{"kind": "want_from_savings", "amount_paise": 3_187_000}]});
+    let r = post_as(&t, &s, "/api/money/questions/answer", body, None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(t.scalar(&format!("SELECT category = 'shopping' FROM transactions WHERE txn_id = '{gold}'")).await, 1);
+}
+
+/// O-1, O-2: the plan says the spending account's money as free and held, and lists each fixed
+/// payment with what is paid and left; they add up to the Safe to spend sum.
+#[tokio::test]
+async fn the_plan_says_money_in_hand_and_each_fixed_payment_o1_o2() {
+    let t = app().await;
+    let s = person(&t).await;
+    let p = seed_gold(&t, &s).await;
+    // Office travel, ₹2,000 a month paid in bits by office travel debits: ₹412 so far.
+    exec(&t, &s, &p, "INSERT INTO commitments (commitment_id, user_id, label, amount_paise, day_of_month, account_id, category, bucket, frequency, spread, created_at)
+        VALUES ('{p}office', '{u}', 'office travel', 200000, 1, '{p}hdfc', 'office_travel', 'needs', 'monthly', 1, '2026-01-01T00:00:00Z')").await;
+    exec(&t, &s, &p, "INSERT INTO transactions (txn_id, user_id, occurred_on, direction, amount_paise, merchant, category, account_id, source, dedupe_key) VALUES
+        ('{p}uts', '{u}', '2026-12-08', 'debit', 41200, 'Indian Railways UTS', 'office_travel', '{p}hdfc', 'sms', '{p}k9'),
+        ('{p}cab', '{u}', '2026-12-08', 'debit', 30000, 'Uber', 'transport', '{p}hdfc', 'sms', '{p}k10')").await;
+    let plan = summary(&t, &s).await;
+    let office = plan["fixed"].as_array().unwrap().iter().find(|f| f["commitment_id"] == format!("{p}office")).unwrap().clone();
+    assert_eq!((office["amount_paise"].as_i64(), office["paid_paise"].as_i64(), office["left_paise"].as_i64()), (Some(200_000), Some(41_200), Some(158_800)), "{office}");
+    assert_eq!(office["spread"], true);
+    let h = &plan["in_hand"];
+    assert_eq!(h["free_paise"], plan["safe_to_spend"]["paise"]);
+    let held: i64 = h["held"].as_array().unwrap().iter().map(|x| x["paise"].as_i64().unwrap()).sum();
+    assert_eq!(h["in_hand_paise"].as_i64().unwrap() + h["short_paise"].as_i64().unwrap(), held + h["free_paise"].as_i64().unwrap(), "{h}");
+    assert!(h["held"].as_array().unwrap().iter().any(|x| x["kind"] == "fixed" && x["label"] == "office travel" && x["paise"] == 158_800), "{h}");
+}
