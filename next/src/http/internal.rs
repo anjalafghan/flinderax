@@ -1,9 +1,9 @@
 //! `/api/internal`: called by scheduled jobs, never by people (ported from the old app's
 //! `src/routes/internal.rs`, `src/handlers/backup.rs` and `server_errors::list`, money-first
-//! cutover D11), so `scripts/pull-backup.sh` keeps working:
+//! cutover D11), for `next/scripts/pull-backup.sh` (the old `scripts/pull-backup.sh` works too):
 //!
 //! - `POST /api/internal/backup/run`: a fresh snapshot of the database, streamed (`backup.rs`);
-//! - `POST /api/internal/backup/photos`: every photo file's name and size;
+//! - `POST /api/internal/backup/photos`: every photo file's flat name (`<couple>~<file>`) and size;
 //! - `POST /api/internal/backup/photos/{name}`: one photo file, by a name the list gave;
 //! - `POST /api/internal/errors?days=7`: 5xx counts per day and route template.
 //!
@@ -62,35 +62,88 @@ struct PhotoFile {
     size: u64,
 }
 
-/// The files directly in the photos folder whose names `jar::photos::date_path` accepts, by name.
-async fn photo_list(State(state): State<AppState>, headers: HeaderMap) -> Result<Json<Vec<PhotoFile>>, AppError> {
-    authorized(&state, &headers)?;
-    let dir = &*state.photos_dir;
+/// Photos live one folder per couple (`<photos>/<couple id>/<file>`). The puller keeps them in one
+/// flat folder, so each is named `<couple id>~<file>`: couple ids are nanoids (letters, digits,
+/// `_`, `-`), so the first `~` splits the name back. A file directly in the photos folder keeps
+/// its bare name.
+const SEP: char = '~';
+
+fn is_couple_id(part: &str) -> bool {
+    !part.is_empty() && part.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+}
+
+/// A photo file name as `jar::photos::date_path` accepts it, and without the separator.
+fn is_file_name(part: &str) -> bool {
+    !part.contains(SEP) && crate::jar::photos::date_path(std::path::Path::new(""), part).is_some() && part != ".."
+}
+
+/// The flat name back to `(couple folder or None, file)`, or `None` for a name no listed photo has.
+fn split_name(name: &str) -> Option<(Option<&str>, &str)> {
+    match name.split_once(SEP) {
+        Some((couple, file)) => (is_couple_id(couple) && is_file_name(file)).then_some((Some(couple), file)),
+        None => is_file_name(name).then_some((None, name)),
+    }
+}
+
+/// The regular files in `dir` (links and folders skipped), as `(file name, size)`.
+async fn files_in(dir: &std::path::Path) -> std::io::Result<Vec<(String, u64)>> {
     let mut out = Vec::new();
-    let mut entries = match tokio::fs::read_dir(dir).await {
-        Ok(e) => e,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Json(out)),
-        Err(e) => return Err(internal(format!("photo backup list failed: {e}"))),
-    };
-    while let Ok(Some(entry)) = entries.next_entry().await {
-        let Ok(meta) = entry.metadata().await else { continue };
-        let Some(name) = entry.file_name().to_str().map(str::to_string) else { continue };
-        if meta.is_file() && crate::jar::photos::date_path(dir, &name).is_some() {
-            out.push(PhotoFile { name, size: meta.len() });
+    let mut entries = tokio::fs::read_dir(dir).await?;
+    while let Some(entry) = entries.next_entry().await? {
+        // `DirEntry::metadata` does not follow links: a link is neither a file nor a folder here.
+        let meta = entry.metadata().await?;
+        if let Some(name) = entry.file_name().to_str()
+            && meta.is_file()
+            && is_file_name(name)
+        {
+            out.push((name.to_string(), meta.len()));
+        }
+    }
+    Ok(out)
+}
+
+async fn list_photos(root: &std::path::Path) -> std::io::Result<Vec<PhotoFile>> {
+    let mut out: Vec<PhotoFile> = files_in(root).await?.into_iter().map(|(name, size)| PhotoFile { name, size }).collect();
+    let mut entries = tokio::fs::read_dir(root).await?;
+    while let Some(entry) = entries.next_entry().await? {
+        let meta = entry.metadata().await?;
+        let Some(couple) = entry.file_name().to_str().map(str::to_string) else { continue };
+        if meta.is_dir() && is_couple_id(&couple) {
+            out.extend(files_in(&entry.path()).await?.into_iter().map(|(file, size)| PhotoFile { name: format!("{couple}{SEP}{file}"), size }));
         }
     }
     out.sort_by(|a, b| a.name.cmp(&b.name));
-    Ok(Json(out))
+    Ok(out)
 }
 
-/// One photo file, by a bare name (no `/`, `\` or leading `.`, as `date_path` checks).
+/// Every photo file, loose or in a couple folder, by its flat name. Links are never listed.
+async fn photo_list(State(state): State<AppState>, headers: HeaderMap) -> Result<Json<Vec<PhotoFile>>, AppError> {
+    authorized(&state, &headers)?;
+    match list_photos(&state.photos_dir).await {
+        Ok(out) => Ok(Json(out)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Json(Vec::new())),
+        Err(e) => Err(internal(format!("photo backup list failed: {e}"))),
+    }
+}
+
+/// One photo file, by a name `photo_list` gave. Both parts are checked, and the couple folder and
+/// the file must be a real folder and a regular file, never links.
 async fn photo_get(State(state): State<AppState>, headers: HeaderMap, Path(name): Path<String>) -> Result<impl IntoResponse, AppError> {
     authorized(&state, &headers)?;
-    let path = crate::jar::photos::date_path(&state.photos_dir, &name).ok_or_else(|| not_found("Not found"))?;
-    let file = tokio::fs::File::open(&path).await.map_err(|_| not_found("Not found"))?;
-    if !file.metadata().await.is_ok_and(|m| m.is_file()) {
-        return Err(not_found("Not found"));
+    let gone = || not_found("Not found");
+    let (couple, file) = split_name(&name).ok_or_else(gone)?;
+    let mut path = state.photos_dir.to_path_buf();
+    if let Some(couple) = couple {
+        path.push(couple);
+        if !tokio::fs::symlink_metadata(&path).await.is_ok_and(|m| m.file_type().is_dir()) {
+            return Err(gone());
+        }
     }
+    path.push(file);
+    if !tokio::fs::symlink_metadata(&path).await.is_ok_and(|m| m.file_type().is_file()) {
+        return Err(gone());
+    }
+    let file = tokio::fs::File::open(&path).await.map_err(|_| gone())?;
     Ok(file_response(file))
 }
 
@@ -126,4 +179,18 @@ pub fn routes(state: &AppState) -> Router {
         .route("/api/internal/backup/photos/{name}", post(photo_get))
         .route("/api/internal/errors", post(errors))
         .with_state(state.clone())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::split_name;
+
+    #[test]
+    fn flat_names_split_back_or_not_at_all() {
+        assert_eq!(split_name("Cpl_1-a~12-ab.jpg"), Some((Some("Cpl_1-a"), "12-ab.jpg")));
+        assert_eq!(split_name("12-ab.jpg"), Some((None, "12-ab.jpg")));
+        for bad in ["", "~x.jpg", "c~", "c~..", "..~x.jpg", "c.d~x.jpg", "c~a~b.jpg", "c~a/b.jpg", "c/d~x.jpg", "c~.x", "/etc/passwd", "a\\b", ".."] {
+            assert_eq!(split_name(bad), None, "{bad}");
+        }
+    }
 }

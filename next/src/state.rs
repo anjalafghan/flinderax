@@ -58,9 +58,18 @@ pub struct AppState {
     pub backup_keep: usize,
     /// `BACKUP_RUN_TOKEN`: the secret of the `/api/internal` routes (`None`: they are a 404).
     pub backup_run_token: Option<Arc<str>>,
-    /// The local day the daily housekeeping last started in this process (`http::housekeeping`).
-    /// Shared by every clone of the state, so it runs once a day however many requests arrive.
-    pub housekeeping_day: Arc<Mutex<Option<Date>>>,
+    /// When the daily housekeeping last ran in this process, and when a failed one may run again
+    /// (`http::housekeeping`). Shared by every clone of the state, so it runs once a day however
+    /// many requests arrive.
+    pub housekeeping_day: Arc<Mutex<HousekeepingDay>>,
+}
+
+/// The daily housekeeping's guard: the local day it last started, and, after a failed copy, the
+/// instant before which it is not tried again that day.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct HousekeepingDay {
+    pub day: Option<Date>,
+    pub retry_after: Option<OffsetDateTime>,
 }
 
 /// The link key `AppState::for_tests` uses. Also the `DATES_URL_KEY` the old crate signed

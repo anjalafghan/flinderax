@@ -275,3 +275,172 @@ async fn photo_names_cannot_escape_the_folder() {
     assert_eq!(wrong.status, StatusCode::UNAUTHORIZED);
     cleanup(&dir);
 }
+
+// ---------- fix round 1: photos in couple folders, links, leftovers, backoff ----------
+
+const COUPLE: &str = "Cpl_example-01";
+
+/// An app whose photos folder holds one photo in a couple folder and one loose file, with a
+/// secret file beside the photos folder for escapes to aim at.
+async fn photo_app(dir: &Path) -> TestApp {
+    let photos = dir.join("joy-photos");
+    std::fs::create_dir_all(photos.join(COUPLE)).unwrap();
+    std::fs::write(photos.join(COUPLE).join("12-00000000000000bb.jpg"), b"couple photo").unwrap();
+    std::fs::write(photos.join(COUPLE).join("12-00000000000000bb.jpg.t.jpg"), b"thumb").unwrap();
+    std::fs::write(dir.join("joy.db"), b"secret").unwrap();
+    let (_, clock) = movable_clock(datetime!(2026-12-14 06:00:00 UTC));
+    let backups = dir.join("backups-next");
+    file_app(dir, move |mut s: AppState| {
+        s.backup_dir = Some(backups.as_path().into());
+        s.backup_run_token = Some(SECRET.into());
+        s.photos_dir = photos.as_path().into();
+        s.clock = clock;
+        s
+    })
+    .await
+}
+
+#[tokio::test]
+async fn a_photo_in_a_couple_folder_is_listed_and_served() {
+    let dir = temp_dir("couple");
+    let t = photo_app(&dir).await;
+    let auth = format!("Bearer {SECRET}");
+    let list = t.call(Method::POST, "/api/internal/backup/photos", &[("authorization", &auth)], None).await;
+    assert_eq!(
+        (list.status, list.json.clone()),
+        (
+            StatusCode::OK,
+            serde_json::json!([
+                {"name": format!("{COUPLE}~12-00000000000000bb.jpg"), "size": 12},
+                {"name": format!("{COUPLE}~12-00000000000000bb.jpg.t.jpg"), "size": 5},
+            ])
+        )
+    );
+    for row in list.json.as_array().unwrap() {
+        let name = row["name"].as_str().unwrap();
+        assert!(!name.contains('/') && !name.contains(".."), "a flat name: {name}");
+    }
+    let one = t.call(Method::POST, &format!("/api/internal/backup/photos/{COUPLE}~12-00000000000000bb.jpg"), &[("authorization", &auth)], None).await;
+    assert_eq!((one.status, one.text.as_str()), (StatusCode::OK, "couple photo"));
+    cleanup(&dir);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn photo_names_with_dots_absolute_paths_or_links_are_refused() {
+    let dir = temp_dir("links");
+    let t = photo_app(&dir).await;
+    let photos = dir.join("joy-photos");
+    std::os::unix::fs::symlink(dir.join("joy.db"), photos.join(COUPLE).join("link.jpg")).unwrap();
+    std::os::unix::fs::symlink(dir.join("joy.db"), photos.join("loose-link.jpg")).unwrap();
+    std::os::unix::fs::symlink(photos.join(COUPLE), photos.join("LinkedCouple")).unwrap();
+    let auth = format!("Bearer {SECRET}");
+
+    let list = t.call(Method::POST, "/api/internal/backup/photos", &[("authorization", &auth)], None).await;
+    let names: Vec<&str> = list.json.as_array().unwrap().iter().map(|r| r["name"].as_str().unwrap()).collect();
+    assert!(names.iter().all(|n| !n.contains("link") && !n.contains("Linked")), "links are never listed: {names:?}");
+
+    for name in [
+        format!("{COUPLE}~link.jpg"),
+        "loose-link.jpg".to_string(),
+        "LinkedCouple~12-00000000000000bb.jpg".to_string(),
+        "..~joy.db".to_string(),
+        format!("{COUPLE}~..%2F..%2Fjoy.db"),
+        format!("{COUPLE}~.."),
+        format!("{COUPLE}%2F12-00000000000000bb.jpg"),
+        format!("{COUPLE}~sub~12-00000000000000bb.jpg"),
+        "%2Fetc%2Fpasswd".to_string(),
+        format!("%2F{COUPLE}~12-00000000000000bb.jpg"),
+        "~12-00000000000000bb.jpg".to_string(),
+        format!("{COUPLE}~"),
+        ".hidden~x.jpg".to_string(),
+    ] {
+        let r = t.call(Method::POST, &format!("/api/internal/backup/photos/{name}"), &[("authorization", &auth)], None).await;
+        assert_eq!(r.status, StatusCode::NOT_FOUND, "{name}: {}", r.text);
+        assert_ne!(r.text, "secret");
+    }
+    cleanup(&dir);
+}
+
+/// `next/scripts/pull-backup.sh` against a real server: the database and the couple's photos land
+/// in the destination under their flat names. Skipped where `curl`, `sqlite3` or `python3` is missing.
+#[tokio::test]
+async fn the_pull_script_fetches_the_database_and_the_photos() {
+    let have = |tool: &str| std::process::Command::new("sh").arg("-c").arg(format!("command -v {tool}")).output().is_ok_and(|o| o.status.success());
+    if !["curl", "sqlite3", "python3", "bash"].iter().all(|t| have(t)) {
+        eprintln!("skipped: curl, sqlite3, python3 and bash are needed");
+        return;
+    }
+    let dir = temp_dir("pull");
+    let t = photo_app(&dir).await;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = tokio::spawn(axum::serve(listener, t.app.clone().into_make_service_with_connect_info::<std::net::SocketAddr>()).into_future());
+    let dest = dir.join("pulled");
+    let script = concat!(env!("CARGO_MANIFEST_DIR"), "/scripts/pull-backup.sh");
+    let out = tokio::process::Command::new("bash")
+        .arg(script)
+        .arg(&dest)
+        .env("JOY_URL", format!("http://{addr}"))
+        .env("BACKUP_RUN_TOKEN", SECRET)
+        .output()
+        .await
+        .unwrap();
+    server.abort();
+    assert!(out.status.success(), "{}\n{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    let photo = std::fs::read(dest.join("photos").join(format!("{COUPLE}~12-00000000000000bb.jpg"))).unwrap();
+    assert_eq!(photo, b"couple photo");
+    let dbs: Vec<String> = std::fs::read_dir(dest.join("db")).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+    assert!(dbs.len() == 1 && dbs[0].starts_with("next-") && dbs[0].ends_with(".db"), "{dbs:?}");
+    cleanup(&dir);
+}
+
+#[tokio::test]
+async fn leftover_temp_files_older_than_an_hour_are_removed() {
+    let dir = temp_dir("leftovers");
+    let old = std::time::SystemTime::now() - Duration::from_secs(2 * 3600);
+    for name in ["next-2026-11-01.db.tmp", "pull-1-00000000000000aa.tmp"] {
+        let f = std::fs::File::create(dir.join(name)).unwrap();
+        f.set_modified(old).unwrap();
+    }
+    std::fs::write(dir.join("pull-2-00000000000000bb.tmp"), b"a pull still running").unwrap();
+    std::fs::File::create(dir.join("other.tmp")).unwrap().set_modified(old).unwrap();
+    let (_, clock) = movable_clock(datetime!(2026-12-14 06:00:00 UTC));
+    let t = app_in(&dir, clock, None).await;
+    let mut state = AppState::for_tests(t.db.clone()).at(datetime!(2026-12-14 06:00:00 UTC));
+    state.backup_dir = Some(dir.as_path().into());
+    housekeeping::daily_once(state).await;
+    let mut left: Vec<String> = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+    left.sort();
+    assert_eq!(left, ["next-2026-12-14.db", "other.tmp", "pull-2-00000000000000bb.tmp"]);
+    cleanup(&dir);
+}
+
+#[tokio::test]
+async fn a_failing_copy_is_retried_at_most_once_an_hour() {
+    let dir = temp_dir("failing");
+    // The backup folder is a file: every copy fails.
+    let not_a_dir = dir.join("backups-next");
+    std::fs::write(&not_a_dir, b"x").unwrap();
+    let (secs, clock) = movable_clock(datetime!(2026-12-14 04:00:00 UTC));
+    let t = app_in(&dir, clock.clone(), None).await;
+    let mut state = AppState::for_tests(t.db.clone());
+    state.backup_dir = Some(not_a_dir.as_path().into());
+    state.clock = clock;
+
+    let mut runs = 0;
+    for _ in 0..5 {
+        runs += usize::from(housekeeping::daily_once(state.clone()).await);
+        secs.fetch_add(60, Ordering::SeqCst);
+    }
+    assert_eq!(runs, 1, "five requests within the hour after a failure: one attempt");
+    secs.fetch_add(3600, Ordering::SeqCst);
+    for _ in 0..5 {
+        runs += usize::from(housekeeping::daily_once(state.clone()).await);
+    }
+    assert_eq!(runs, 2, "an hour later: one more attempt");
+    // A new local day starts afresh.
+    secs.fetch_add(24 * 3600, Ordering::SeqCst);
+    assert!(housekeeping::daily_once(state.clone()).await);
+    cleanup(&dir);
+}

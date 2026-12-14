@@ -26,6 +26,8 @@ pub fn copy_name(day: Date) -> String {
 /// copies. Returns the copy's path.
 pub async fn maybe_backup(db: &SqlitePool, dir: &Path, keep: usize, day: Date) -> Result<PathBuf, String> {
     tokio::fs::create_dir_all(dir).await.map_err(|e| e.to_string())?;
+    // First, so a crash's leftovers never stand between a full disk and today's copy.
+    remove_leftovers(dir, LEFTOVER_AGE).await.map_err(|e| e.to_string())?;
     let target = dir.join(copy_name(day));
     if !tokio::fs::try_exists(&target).await.map_err(|e| e.to_string())? {
         let tmp = dir.join(format!("{}.tmp", copy_name(day)));
@@ -57,11 +59,7 @@ async fn write_durably(db: &SqlitePool, tmp: &Path, target: &Path) -> Result<(),
 /// over one). The path is ours, built from constants and the day, never from request input; it is
 /// quoted as an SQL string literal.
 async fn vacuum_into(db: &SqlitePool, target: &Path) -> Result<(), String> {
-    match tokio::fs::remove_file(target).await {
-        Ok(()) => {}
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-        Err(e) => return Err(e.to_string()),
-    }
+    remove_if_there(target).await.map_err(|e| e.to_string())?;
     let path = target.to_string_lossy().replace('\'', "''");
     sqlx::query(sqlx::AssertSqlSafe(format!("VACUUM INTO '{path}'"))).execute(db).await.map_err(|e| e.to_string())?;
     Ok(())
@@ -82,6 +80,38 @@ pub async fn snapshot_file(db: &SqlitePool, dir: &Path) -> Result<tokio::fs::Fil
     result
 }
 
+/// Temp files older than this are leftovers of a crash (a copy or a pull takes seconds).
+const LEFTOVER_AGE: std::time::Duration = std::time::Duration::from_secs(3600);
+
+/// Removes `next-….db.tmp` and `pull-….tmp` files last written more than `age` ago (by the
+/// file's own time): each is a database-sized file a crash left behind. A younger one may belong
+/// to a copy or a pull still running, so it stays.
+async fn remove_leftovers(dir: &Path, age: std::time::Duration) -> std::io::Result<()> {
+    let mut entries = tokio::fs::read_dir(dir).await?;
+    while let Some(entry) = entries.next_entry().await? {
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else { continue };
+        let ours = (name.starts_with("next-") && name.ends_with(".db.tmp")) || (name.starts_with("pull-") && name.ends_with(".tmp"));
+        if !ours {
+            continue;
+        }
+        let meta = entry.metadata().await?;
+        let old = meta.modified().ok().and_then(|m| m.elapsed().ok()).is_some_and(|elapsed| elapsed > age);
+        if meta.is_file() && old {
+            remove_if_there(&entry.path()).await?;
+        }
+    }
+    Ok(())
+}
+
+/// `remove_file`, where a file already gone (another prune got there first) is fine.
+async fn remove_if_there(path: &Path) -> std::io::Result<()> {
+    match tokio::fs::remove_file(path).await {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        other => other,
+    }
+}
+
 /// Deletes all but the newest `keep` `next-YYYY-MM-DD.db` copies (the names sort by day). Nothing
 /// else in the folder is touched.
 async fn prune(dir: &Path, keep: usize) -> std::io::Result<()> {
@@ -96,7 +126,7 @@ async fn prune(dir: &Path, keep: usize) -> std::io::Result<()> {
     copies.sort();
     let extra = copies.len().saturating_sub(keep.max(1));
     for old in &copies[..extra] {
-        tokio::fs::remove_file(old).await?;
+        remove_if_there(old).await?;
     }
     Ok(())
 }

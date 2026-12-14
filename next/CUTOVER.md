@@ -10,9 +10,9 @@ was left out of Stage 1 on purpose; tick it off when it lands.
 - [x] **Backups**: done (Task 10): the daily `VACUUM INTO` copy `next-YYYY-MM-DD.db` in `BACKUP_DIR`
       (default `backups-next` beside the database; keep `BACKUP_KEEP`, default 7; only `next-*.db`
       is pruned), and `/api/internal/backup/{run,photos,photos/{name}}` + `/api/internal/errors`
-      under `BACKUP_RUN_TOKEN` for `scripts/pull-backup.sh`. Fly volume snapshots stay on.
-      Open: the photo list (as in the old app) names only files directly in the photos folder,
-      but photos live in one folder per couple, so the puller fetches none; see Task 10's report.
+      under `BACKUP_RUN_TOKEN`. Fly volume snapshots stay on. Photos are listed per couple folder
+      under flat names `<couple id>~<file>` (the old app listed none); pull them with
+      `next/scripts/pull-backup.sh` (Task 15 points the owner's daily job at it).
 - [ ] **A `server_errors` writer**: the table exists (and is on the export deny list) but nothing
       counts per-route 5xx into it yet.
 
