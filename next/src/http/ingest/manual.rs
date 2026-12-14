@@ -3,7 +3,9 @@
 //!
 //! - On a cash account it moves the balance by one amount-only move, as an amount-only bank text does.
 //! - On a card it is a record only: card money comes from the bank's figures (snapshots, D20).
-//! - A bank, FD or RD account is refused (preflight F-I6): a statement never matches a hand-typed row
+//!   Its card's statement confirms it (same amount, within three days) rather than adding a twin
+//!   (ruling T12-m1).
+//! - A bank, FD or RD account is refused (preflight F-I6): a bank statement never matches a hand-typed row
 //!   (`find_alert_to_confirm`), so the payment would be counted again when its statement line came.
 //! - With neither, it goes on the only cash account.
 //!

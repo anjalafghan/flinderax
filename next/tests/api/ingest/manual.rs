@@ -274,3 +274,121 @@ async fn the_same_key_creates_once() {
     send("tea-2").await;
     assert_eq!((rows_of(&t, &s).await, balance(&t, &cash).await.0), (2, -24_000));
 }
+
+// ---------- a hand-typed card row and its card statement (ruling T12-m1) ----------
+
+/// A hand-typed card payment of `rupees` on `day`, filed `food`.
+async fn on_card(t: &TestApp, s: &Session, c: &str, rupees: &str, day: time::Date) -> String {
+    let body = json!({ "occurred_on": day.to_string(), "direction": "debit", "amount": rupees, "merchant": "TEA STALL EXAMPLE", "category": "food", "card_id": c });
+    created(t, s, body).await
+}
+
+/// A card statement (`Date,Description,Amount`) with one line per (day, description, rupees).
+fn card_csv(lines: &[(time::Date, &str, &str)]) -> String {
+    let mut csv = String::from("Date,Description,Amount\n");
+    for (d, what, rupees) in lines {
+        csv.push_str(&format!("{:02}/{:02}/{:04},{what},{rupees}\n", d.day(), d.month() as u8, d.year()));
+    }
+    csv
+}
+
+async fn import_to(t: &TestApp, s: &Session, target: Value) -> Value {
+    let r = post_as(t, s, "/api/ingest/statement", target).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    r.json
+}
+
+#[tokio::test]
+async fn a_hand_typed_card_row_and_its_statement_line_are_one_row() {
+    let t = super::app().await;
+    let s = person(&t).await;
+    let c = card(&t, &s).await;
+    let typed_on = today() - Duration::days(5);
+    let txn = on_card(&t, &s, &c, "450", typed_on).await;
+    // The card posts it two days later, under the shop's own name.
+    let csv = card_csv(&[(typed_on + Duration::days(2), "TEA STALL PUNE", "450.00")]);
+    let res = import_to(&t, &s, json!({ "csv": csv, "card_id": c })).await;
+    assert_eq!((res["added"].as_i64(), res["upgraded"].as_i64()), (Some(0), Some(1)), "{res}");
+    assert_eq!(rows_of(&t, &s).await, 1, "no twin");
+    let row: (String, String, Option<String>, String, bool, bool) =
+        sqlx::query_as("SELECT occurred_on, merchant, raw_text, category, category_locked, on_statement FROM transactions WHERE txn_id = ?").bind(&txn).fetch_one(&t.db).await.unwrap();
+    // Confirmed; what the person typed stays, the statement fills only what was blank.
+    assert_eq!(row, (typed_on.to_string(), "TEA STALL EXAMPLE".into(), Some("TEA STALL PUNE".into()), "food".into(), true, true));
+    // The same statement again is all duplicates.
+    let again = import_to(&t, &s, json!({ "csv": csv, "card_id": c })).await;
+    assert_eq!((again["added"].as_i64(), again["duplicates"].as_i64()), (Some(0), Some(1)), "{again}");
+    assert_eq!(rows_of(&t, &s).await, 1);
+}
+
+#[tokio::test]
+async fn two_hand_typed_rows_of_one_amount_pair_with_their_own_lines() {
+    let t = super::app().await;
+    let s = person(&t).await;
+    let c = card(&t, &s).await;
+    let (a_on, b_on) = (today() - Duration::days(8), today() - Duration::days(6));
+    let a = on_card(&t, &s, &c, "300", a_on).await;
+    let b = on_card(&t, &s, &c, "300", b_on).await;
+    let csv = card_csv(&[(a_on, "CAFE A EXAMPLE", "300.00"), (b_on + Duration::days(1), "CAFE B EXAMPLE", "300.00")]);
+    let res = import_to(&t, &s, json!({ "csv": csv, "card_id": c })).await;
+    assert_eq!((res["added"].as_i64(), res["upgraded"].as_i64()), (Some(0), Some(2)), "{res}");
+    assert_eq!(rows_of(&t, &s).await, 2);
+    let raw = |id: String| {
+        let db = t.db.clone();
+        async move { sqlx::query_scalar::<_, Option<String>>("SELECT raw_text FROM transactions WHERE txn_id = ?").bind(id).fetch_one(&db).await.unwrap() }
+    };
+    assert_eq!(raw(a).await.as_deref(), Some("CAFE A EXAMPLE"));
+    assert_eq!(raw(b).await.as_deref(), Some("CAFE B EXAMPLE"));
+}
+
+#[tokio::test]
+async fn a_bank_statement_never_matches_a_hand_typed_card_row() {
+    let t = super::app().await;
+    let s = person(&t).await;
+    let c = card(&t, &s).await;
+    let typed = joy_next::time::to_rfc3339(super::pinned() - Duration::days(10));
+    let bank = account(&t, &s, 1_000_000, Some((&typed, "typed"))).await;
+    let d = today() - Duration::days(3);
+    let txn = on_card(&t, &s, &c, "450", d).await;
+    let slash = format!("{:02}/{:02}/{:02}", d.day(), d.month() as u8, d.year() % 100);
+    let csv = format!(
+        "\r\nDate,Narration,Value Dat,Debit Amount,Credit Amount,Chq/Ref Number,Closing Balance\r\n{slash},UPI-TEA STALL EXAMPLE-tea.example@okbank-EXMP0000001-612345678998-TEA,{slash},450.00,,0000612345678998,9550.00"
+    );
+    let res = import_to(&t, &s, json!({ "csv": csv, "account_id": bank })).await;
+    assert_eq!((res["added"].as_i64(), res["upgraded"].as_i64()), (Some(1), Some(0)), "{res}");
+    // Nor does a statement with no account or card.
+    let res = import_to(&t, &s, json!({ "csv": card_csv(&[(d, "TEA STALL PUNE", "450.00")]) })).await;
+    assert_eq!(res["upgraded"], 0, "{res}");
+    let on: bool = sqlx::query_scalar("SELECT on_statement FROM transactions WHERE txn_id = ?").bind(&txn).fetch_one(&t.db).await.unwrap();
+    assert!(!on, "the card row is still waiting for its card's statement");
+    // Too far from the day (more than 3 days) is a different payment, even on the card.
+    let s2 = person(&t).await;
+    let c2 = card(&t, &s2).await;
+    on_card(&t, &s2, &c2, "450", d - Duration::days(4)).await;
+    let res = import_to(&t, &s2, json!({ "csv": card_csv(&[(d, "TEA STALL PUNE", "450.00")]), "card_id": c2 })).await;
+    assert_eq!((res["added"].as_i64(), res["upgraded"].as_i64()), (Some(1), Some(0)), "{res}");
+}
+
+#[tokio::test]
+async fn a_hand_typed_row_linked_to_a_date_stays_linked_when_confirmed() {
+    let t = super::app().await;
+    let s = person(&t).await;
+    let c = card(&t, &s).await;
+    let d = today() - Duration::days(4);
+    let txn = on_card(&t, &s, &c, "900", d).await;
+    let couple = next_id("cp");
+    t.exec(&format!("INSERT INTO couples (couple_id) VALUES ('{couple}')")).await;
+    let activity: i64 = sqlx::query_scalar("INSERT INTO joy_activities (couple_id, title, setting, duration) VALUES (?, 'Sunset walk', 'outdoor', 'short') RETURNING id")
+        .bind(&couple)
+        .fetch_one(&t.db)
+        .await
+        .unwrap();
+    let history: i64 = sqlx::query_scalar("INSERT INTO joy_history (couple_id, activity_id, outcome) VALUES (?, ?, 'did_it') RETURNING id").bind(&couple).bind(activity).fetch_one(&t.db).await.unwrap();
+    sqlx::query("INSERT INTO joy_history_txns (history_id, txn_id) VALUES (?, ?)").bind(history).bind(&txn).execute(&t.db).await.unwrap();
+    let res = import_to(&t, &s, json!({ "csv": card_csv(&[(d + Duration::days(1), "DINNER PLACE EXAMPLE", "900.00")]), "card_id": c })).await;
+    assert_eq!((res["added"].as_i64(), res["upgraded"].as_i64()), (Some(0), Some(1)), "{res}");
+    assert_eq!(rows_of(&t, &s).await, 1);
+    let linked: Vec<String> = sqlx::query_scalar("SELECT txn_id FROM joy_history_txns WHERE history_id = ?").bind(history).fetch_all(&t.db).await.unwrap();
+    assert_eq!(linked, vec![txn.clone()], "the date keeps its one payment");
+    let on: bool = sqlx::query_scalar("SELECT on_statement FROM transactions WHERE txn_id = ?").bind(&txn).fetch_one(&t.db).await.unwrap();
+    assert!(on);
+}

@@ -8,15 +8,18 @@ use crate::rules::statement::StatementRow;
 /// Rows this statement row can confirm, nearest date first. Each is either a bank-alert row, or a
 /// row an earlier statement import confirmed from the same narration (so re-imports are duplicates).
 /// Bare rows from the statement itself (keyed 'stmt:') are never candidates: their own key already
-/// answers "seen before".
+/// answers "seen before". A hand-typed card row a card statement confirmed keeps the day typed,
+/// so it is found within three days (ruling T12-m1: a card posts a few days after the day typed).
 pub async fn find_by_reference(conn: &mut SqliteConnection, user_id: &str, row: &StatementRow, rrn: Option<&str>) -> sqlx::Result<Vec<(String, i64, String)>> {
     let on = row.date.to_string();
     sqlx::query_as(
         "SELECT txn_id, on_statement, category FROM transactions
          WHERE user_id = ?1 AND direction = ?2 AND amount_paise = ?3
-           AND occurred_on BETWEEN date(?4, '-1 day') AND date(?4, '+1 day')
-           AND dedupe_key NOT LIKE 'stmt:%' AND source != 'manual'
-           AND (rrn = ?5 OR (on_statement = 1 AND raw_text = ?6))
+           AND dedupe_key NOT LIKE 'stmt:%'
+           AND ((source != 'manual' AND occurred_on BETWEEN date(?4, '-1 day') AND date(?4, '+1 day')
+                 AND (rrn = ?5 OR (on_statement = 1 AND raw_text = ?6)))
+                OR (source = 'manual' AND on_statement = 1 AND raw_text = ?6
+                    AND occurred_on BETWEEN date(?4, '-3 day') AND date(?4, '+3 day')))
          ORDER BY on_statement ASC, ABS(julianday(occurred_on) - julianday(?4)) ASC, created_at ASC",
     )
     .bind(user_id)
@@ -31,7 +34,9 @@ pub async fn find_by_reference(conn: &mut SqliteConnection, user_id: &str, row: 
 
 /// Bank-alert rows on this card or account, same direction and amount, within a day of the row,
 /// that no statement has confirmed yet. An alert on one card must not swallow a row on another
-/// account. An import with no target matches any alert.
+/// account. An import with no target matches any alert. A card statement also confirms a row
+/// typed by hand on that card, within three days (ruling T12-m1: a card posts a few days after the day typed), so it gets no twin; no
+/// other import ever does (a bank account takes no hand-typed rows, F-I6).
 pub async fn find_alert_to_confirm(
     conn: &mut SqliteConnection,
     user_id: &str,
@@ -43,11 +48,13 @@ pub async fn find_alert_to_confirm(
     sqlx::query_as(
         "SELECT txn_id, on_statement, category FROM transactions
          WHERE user_id = ?1 AND direction = ?2 AND amount_paise = ?3
-           AND occurred_on BETWEEN date(?4, '-1 day') AND date(?4, '+1 day')
-           AND on_statement = 0 AND dedupe_key NOT LIKE 'stmt:%' AND source != 'manual'
-           -- A targeted import matches alerts on the same card/account, plus alerts that never got one.
-           AND ((?5 = '' AND ?6 = '')
-                OR ((account_id IS NULL OR account_id = ?5) AND (card_id IS NULL OR card_id = ?6)))
+           AND on_statement = 0 AND dedupe_key NOT LIKE 'stmt:%'
+           AND ((source != 'manual' AND occurred_on BETWEEN date(?4, '-1 day') AND date(?4, '+1 day')
+                 -- A targeted import matches alerts on the same card/account, plus alerts that never got one.
+                 AND ((?5 = '' AND ?6 = '')
+                      OR ((account_id IS NULL OR account_id = ?5) AND (card_id IS NULL OR card_id = ?6))))
+                OR (source = 'manual' AND ?6 <> '' AND card_id = ?6
+                    AND occurred_on BETWEEN date(?4, '-3 day') AND date(?4, '+3 day')))
          ORDER BY ABS(julianday(occurred_on) - julianday(?4)) ASC, created_at ASC",
     )
     .bind(user_id)
@@ -93,12 +100,18 @@ pub struct Confirm<'a> {
 
 pub async fn confirm(conn: &mut SqliteConnection, user_id: &str, txn_id: &str, c: &Confirm<'_>) -> sqlx::Result<()> {
     sqlx::query(
-        // The statement is the source of truth: its posting date replaces the alert's (±1 day).
-        "UPDATE transactions SET on_statement = 1, occurred_on = ?, rrn = COALESCE(?, rrn), merchant = COALESCE(?, merchant), raw_text = ?,
+        // The statement is the source of truth for a bank text: its posting date replaces the
+        // alert's (±1 day). A row typed by hand keeps its day and payee: the statement fills only
+        // what is blank (T12-m1).
+        "UPDATE transactions SET on_statement = 1,
+             occurred_on = CASE WHEN source = 'manual' THEN occurred_on ELSE ?1 END,
+             rrn = COALESCE(?2, rrn),
+             merchant = CASE WHEN source = 'manual' THEN COALESCE(merchant, ?3) ELSE COALESCE(?3, merchant) END,
+             raw_text = CASE WHEN source = 'manual' THEN COALESCE(raw_text, ?4) ELSE ?4 END,
              category = CASE WHEN category_locked = 1 THEN category
-                             WHEN ? = 0 AND category <> 'uncategorized' THEN category
-                             ELSE ? END
-         WHERE txn_id = ? AND user_id = ?",
+                             WHEN ?5 = 0 AND category <> 'uncategorized' THEN category
+                             ELSE ?6 END
+         WHERE txn_id = ?7 AND user_id = ?8",
     )
     .bind(c.on)
     .bind(c.rrn)
