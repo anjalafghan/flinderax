@@ -1143,6 +1143,7 @@ dependencies = [
  "dotenvy",
  "image",
  "joy-next",
+ "libc",
  "nanoid",
  "proptest",
  "rand 0.8.8",

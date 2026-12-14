@@ -127,7 +127,8 @@ async fn photo_list(State(state): State<AppState>, headers: HeaderMap) -> Result
 }
 
 /// One photo file, by a name `photo_list` gave. Both parts are checked, and the couple folder and
-/// the file must be a real folder and a regular file, never links.
+/// the file must be a real folder and a regular file, never links (the file through
+/// [`open_regular`]).
 async fn photo_get(State(state): State<AppState>, headers: HeaderMap, Path(name): Path<String>) -> Result<impl IntoResponse, AppError> {
     authorized(&state, &headers)?;
     let gone = || not_found("Not found");
@@ -140,11 +141,18 @@ async fn photo_get(State(state): State<AppState>, headers: HeaderMap, Path(name)
         }
     }
     path.push(file);
-    if !tokio::fs::symlink_metadata(&path).await.is_ok_and(|m| m.file_type().is_file()) {
-        return Err(gone());
-    }
-    let file = tokio::fs::File::open(&path).await.map_err(|_| gone())?;
+    let file = open_regular(&path).await.ok_or_else(gone)?;
     Ok(file_response(file))
+}
+
+/// `path` opened for reading only when it is a regular file. A link is refused by the open itself
+/// (`O_NOFOLLOW`) and the kind is read from the open handle, so nothing can be swapped in between a
+/// check and the open. `O_NONBLOCK` keeps a FIFO from holding the open (it changes nothing for a
+/// regular file).
+async fn open_regular(path: &std::path::Path) -> Option<tokio::fs::File> {
+    let flags = libc::O_NOFOLLOW | libc::O_NONBLOCK;
+    let file = tokio::fs::OpenOptions::new().read(true).custom_flags(flags).open(path).await.ok()?;
+    file.metadata().await.ok().filter(std::fs::Metadata::is_file).map(|_| file)
 }
 
 #[derive(Deserialize)]
@@ -183,7 +191,24 @@ pub fn routes(state: &AppState) -> Router {
 
 #[cfg(test)]
 mod tests {
-    use super::split_name;
+    use super::{open_regular, split_name};
+
+    #[tokio::test]
+    async fn only_a_regular_file_opens_never_a_link_or_a_folder() {
+        let dir = std::env::temp_dir().join(format!("joy-open-{}", nanoid::nanoid!(8)));
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        std::fs::write(dir.join("a.jpg"), b"jpg").unwrap();
+        std::os::unix::fs::symlink(dir.join("a.jpg"), dir.join("link.jpg")).unwrap();
+        assert!(open_regular(&dir.join("a.jpg")).await.is_some());
+        // Refused by the open itself (O_NOFOLLOW), with no check before it to race.
+        assert!(open_regular(&dir.join("link.jpg")).await.is_none());
+        assert!(open_regular(&dir.join("sub")).await.is_none());
+        assert!(open_regular(&dir.join("none.jpg")).await.is_none());
+        // A FIFO is not a photo, and opening it does not wait for a writer.
+        assert!(std::process::Command::new("mkfifo").arg(dir.join("pipe.jpg")).status().unwrap().success());
+        assert!(open_regular(&dir.join("pipe.jpg")).await.is_none());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn flat_names_split_back_or_not_at_all() {
