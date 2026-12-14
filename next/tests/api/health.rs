@@ -60,3 +60,13 @@ async fn the_spa_answers_pages_from_index_html_and_404s_missing_files() {
     assert!(page.text.contains("<title>joy</title>"));
     assert_eq!(app.get("/missing-12345678.js").await.status, StatusCode::NOT_FOUND);
 }
+
+/// `/mcp` is the connector's door, and closed unless `JOY_MCP_ENTRY` names the connector
+/// (`http/mcp_proxy.rs`): never the web app's page, never a 5xx.
+#[tokio::test]
+async fn mcp_is_404_without_an_entry() {
+    let app = app().await;
+    for res in [app.get("/mcp").await, app.post("/mcp", json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})).await] {
+        assert_eq!(res.status, StatusCode::NOT_FOUND, "{}", res.text);
+    }
+}

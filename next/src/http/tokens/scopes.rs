@@ -90,8 +90,9 @@ pub fn required_scopes(path: &str, method: &Method) -> Option<&'static [&'static
     if under(path, "/api/ingest/unrecognized") {
         return pick(MONEY_READ, INBOX_WRITE);
     }
-    // POSTs only to carry their question: they change nothing.
-    if matches!(path, "/api/plan/afford" | "/api/wants/take-back/preview") {
+    // POSTs only to carry their question: they change nothing. A card's page reads through POSTs
+    // too (the old app's paths), and a read-scoped connector must reach them (preflight T5-m3).
+    if matches!(path, "/api/plan/afford" | "/api/wants/take-back/preview" | "/api/card/get_card" | "/api/card/history" | "/api/card/breakdown") {
         return Some(MONEY_READ);
     }
     if MONEY_PREFIXES.iter().any(|p| under(path, p)) {
@@ -123,6 +124,13 @@ mod tests {
         assert_eq!(required_scopes("/api/plan/afford", &post), Some(MONEY_READ));
         assert_eq!(required_scopes("/api/wants/take-back/preview", &post), Some(MONEY_READ));
         assert_eq!(required_scopes("/api/wants/take-back", &post), Some(MONEY_WRITE));
+        // A card's page reads through POSTs that change nothing (preflight T5-m3).
+        for read in ["/api/card/get_card", "/api/card/history", "/api/card/breakdown"] {
+            assert_eq!(required_scopes(read, &post), Some(MONEY_READ), "{read}");
+        }
+        assert_eq!(required_scopes("/api/card/get_all_cards", &get), Some(MONEY_READ));
+        assert_eq!(required_scopes("/api/card/snapshot", &post), Some(MONEY_WRITE));
+        assert_eq!(required_scopes("/api/card/delete_transaction", &post), Some(MONEY_WRITE));
         assert_eq!(required_scopes("/api/plan/surplus", &get), Some(MONEY_READ));
         assert_eq!(required_scopes("/api/export", &get), Some(EXPORT_READ));
         assert_eq!(required_scopes("/api/bills", &get), Some(MONEY_READ));

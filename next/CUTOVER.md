@@ -18,6 +18,8 @@ was left out of Stage 1 on purpose; tick it off when it lands.
 - [ ] Settings the old app reads that next ignores today, each to be ported or dropped on purpose:
       `VAPID_PRIVATE_KEY`, `VAPID_CONTACT`, `PUSH_RUN_TOKEN` (push digests), `JOY_MCP_ENTRY`,
       `JOY_MCP_BUN`, `JOY_MCP_PORT` (the MCP proxy), `BACKUP_DIR`, `BACKUP_KEEP` (backups).
+      `JOY_MCP_*` done (money-first cutover Task 6: read in `config.rs`, used by
+      `http/mcp_proxy.rs`; the image must ship Bun and `next/mcp`, Task 11).
 - [ ] **A next `Dockerfile` and Fly config** that set **both** `TZ=Asia/Kolkata` and
       `JOY_UTC_OFFSET_MINUTES=330`. `serve` refuses to start when the process time zone and the
       offset disagree (the Date Jar's SQL still reads `'localtime'`).
@@ -103,3 +105,6 @@ was left out of Stage 1 on purpose; tick it off when it lands.
 - [x] Scoped API tokens (`api_tokens`, `/api/tokens`, the MCP): money-first cutover Task 5
       (`http/tokens/`, the token branch of `auth::require_session`; every write audited by route
       template; `tests/api/tokens.rs::every_api_route_has_a_token_decision` walks every route table).
+- [x] The Claude connector at `/mcp`: money-first cutover Task 6 (`http/mcp_proxy.rs`, the
+      connector ported to next's API in `next/mcp`, with `dates_groups`, `dates_create_custom` and
+      `dates_link_transactions`; the tools dropped for now are D10's).

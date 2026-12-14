@@ -40,7 +40,7 @@ sqlx = { version = "0.9.1", default-features = false, features = [
 ] }
 # serde-human-readable: dates serialise as "2026-10-05", as the old engine's JSON did.
 time = { version = "0.3.36", features = ["formatting", "parsing", "macros", "serde-human-readable"] }
-tokio = { version = "1.49.0", features = ["rt-multi-thread", "macros", "net", "signal", "sync", "fs", "time"] }
+tokio = { version = "1.49.0", features = ["rt-multi-thread", "macros", "net", "signal", "sync", "fs", "time", "process"] }
 tower-http = { version = "0.7.1", features = ["trace", "fs", "catch-panic", "timeout", "compression-gzip", "compression-br"] }
 tracing = "0.1.44"
 # The Date Jar (ported): photo resizing, the weather lookup, types shared with the web.

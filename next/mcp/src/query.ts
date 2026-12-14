@@ -3,7 +3,7 @@
 // (sealed surprises, the partner's quiet marks and money, secret columns), so nothing here filters
 // by privacy; it only masks long digit runs (account and card numbers in bank texts) and keeps the
 // database from being written or reaching anything outside itself. Rules the planner computes
-// (safe-to-spend, forecast, reconcile, the reward score) are not rows: use their own tools.
+// (Safe to Spend, the budget, spare money) are not rows: use their own tools.
 import { Database } from "bun:sqlite";
 import { z } from "zod";
 import type { JoyClient } from "./client.ts";
@@ -113,12 +113,14 @@ export function compact(r: ReturnType<typeof run>): string {
 
 export const NOTES = [
   "Amounts are integer paise (100 paise = 1 rupee); *_paise and the Dates cost columns (est_cost, actual_cost, cab_*) too. Divide by 100.0 only for display.",
-  "Money tables (no prefix) are yours alone. dates_* tables are your couple's Dates data: dates_slips are the jar's ideas (joy_activities), dates_history the kept or planned dates (joy_history), dates_peeks the slips put back.",
-  "Dates are text: occurred_on 'YYYY-MM-DD', start_month/end_month/first_month 'YYYY-MM'. Dates timestamps (picked_at, planned_at, confirmed_at) are unix seconds: date(planned_at, 'unixepoch').",
-  "transactions: direction 'debit' (out) or 'credit' (in); category 'uncategorized' when untagged; category_locked = 1 is a hand correction; source sms, email, paste or manual; raw_text is the bank text (long numbers masked).",
-  "commitments: frequency 'monthly' with every_months 1-11 from first_month (every_months 4 = every four months), or 'yearly' in due_month. active = 1 is live; start_month/end_month bound it.",
+  "Money tables (no prefix) are yours alone. dates_* tables are your couple's Dates data: dates_slips are the jar's ideas, dates_history the kept or planned dates, dates_date_payments which of your own transactions paid for which date (history_id, txn_id), dates_peeks the slips put back.",
+  "Days are text 'YYYY-MM-DD' (occurred_on); months 'YYYY-MM' (start_month, end_month, first_month). Money timestamps (created_at and the like) are UTC text 'YYYY-MM-DDTHH:MM:SSZ'. Dates timestamps (picked_at, planned_at, confirmed_at) are unix seconds: date(planned_at, 'unixepoch').",
+  "transactions: direction 'debit' (out) or 'credit' (in); category 'uncategorized' when untagged; category_locked = 1 is a hand correction; source sms, email, paste or manual; on_statement = 1 once a bank statement listed it; note is the person's own UPI note from the statement ('DATE FOOD'): it says what the money was for; raw_text is the bank text (long numbers masked).",
+  "date_group_skips: Dates payments the person said were not one date (txn_id), so \"Was this one date?\" stops asking.",
+  "Cards: cards, and card_snapshots (the figures the person recorded from the bank app: total_due_paise, outstanding_paise, created_at); card_emis and pending_charges. Accounts: accounts (base_paise is the last real figure), balance_moves on top of it, balance_figures every real figure.",
+  "commitments: frequency 'monthly' with every_months 1-11 from first_month (every_months 4 = every four months), or 'yearly' in due_month. active = 1 is live; start_month/end_month bound it. goals, goal_contributions and goal_skips are needs and wants envelopes; moves are money moved between accounts.",
   "dates_history: outcome 'did_it' (kept; it happened only once its day, planned_at or picked_at, has passed), 'cancelled', or 'skipped' (an older put-back, not a date: leave it out of counts and costs). rating 1-5. from_savings = 1 was paid from the Dates jar. A surprise still sealed for you is not in these tables.",
-  "Safe-to-spend, the forecast, reconcile and the reward score are computed by joy's planner, not stored: use money_summary, money_forecast, money_reconcile, rewards_fund for those.",
+  "Safe to Spend, the pay period's budget and spare money are worked out by joy's planner, not stored: use money_summary and money_surplus for those.",
 ];
 
 const TTL_MS = 5 * 60_000;
@@ -146,7 +148,7 @@ export async function loaded(client: JoyClient, fresh = false, now = Date.now())
 }
 
 export function registerQuery(ctx: Ctx) {
-  // The export needs both read scopes (src/app.rs), so the tools do too.
+  // The export needs both read scopes (http/tokens/scopes.rs), so the tools do too.
   tool(
     ctx,
     "query_schema",
@@ -154,7 +156,7 @@ export function registerQuery(ctx: Ctx) {
       scopes: BOTH,
       fallback: "Could not load your data.",
       description:
-        "The tables `query` can read: everything you own in joy (money, people, health, rewards, and your couple's Dates data), with row counts, columns and notes on what the columns mean. Pass table for three sample rows of one. fresh: true reloads (data is cached for five minutes). Read-only.",
+        "The tables `query` can read: everything you own in joy (money, your couple's Dates data and the rest you keep there), with row counts, columns and notes on what the columns mean. Pass table for three sample rows of one. fresh: true reloads (data is cached for five minutes). Read-only.",
       input: { table: z.string().min(1).max(80).optional(), fresh: z.boolean().optional() },
     },
     async ({ table, fresh }: { table?: string; fresh?: boolean }) => {
@@ -180,7 +182,7 @@ export function registerQuery(ctx: Ctx) {
       scopes: BOTH,
       fallback: "Could not run that query.",
       description:
-        "Run one read-only SQLite SELECT over everything you own in joy (call query_schema first for the tables and what the columns mean). Use it for any question the other tools don't answer directly: spend by payee or month, trends, first-time payees, what dates cost against the budget, and so on. Sums are exact in integer paise. Answers columns and rows (at most limit, default 200; truncated says there were more). Long digit runs in text are masked. A sealed surprise is never in the data. The planner's figures (safe-to-spend, forecast) are not stored: use their tools.",
+        "Run one read-only SQLite SELECT over everything you own in joy (call query_schema first for the tables and what the columns mean). Use it for any question the other tools don't answer directly: spend by payee or month, trends, first-time payees, what dates cost against the budget, and so on. Sums are exact in integer paise. Answers columns and rows (at most limit, default 200; truncated says there were more). Long digit runs in text are masked. A sealed surprise is never in the data. The planner's figures (Safe to Spend, spare money) are not stored: use money_summary and money_surplus.",
       input: {
         sql: z.string().min(1).max(8000),
         limit: z.number().int().min(1).max(2000).optional(),

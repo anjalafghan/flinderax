@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { JoyClient } from "./client.ts";
-import { buildServer, pace } from "./server.ts";
+import { buildServer } from "./server.ts";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 
@@ -12,60 +12,109 @@ async function connect(scopes?: string[], fetch: any = async () => json({})) {
   await server.connect(a);
   const client = new Client({ name: "t", version: "0" });
   await client.connect(b);
-  const tools = (await client.listTools()).tools.map((t) => t.name);
+  const tools = (await client.listTools()).tools.map((t) => t.name).sort();
   // With no prompt at all the server doesn't offer prompts/list.
-  const prompts = await client.listPrompts().then((r) => r.prompts.map((p) => p.name), () => [] as string[]);
+  const prompts = await client.listPrompts().then((r) => r.prompts.map((p) => p.name).sort(), () => [] as string[]);
   return { client, tools, prompts };
 }
 
-describe("a token only sees what its scopes allow", () => {
-  test("money-only: no Dates tool, nothing combined, nothing that writes", async () => {
+const MONEY_READS = [
+  "money_accounts",
+  "money_bills_upcoming",
+  "money_can_i_spend",
+  "money_cards",
+  "money_goals",
+  "money_questions",
+  "money_summary",
+  "money_surplus",
+  "money_transactions",
+  "money_transfers_in",
+  "money_unrecognized",
+  "money_wants",
+];
+const DATES_READS = [
+  "dates_custom",
+  "dates_groups",
+  "dates_jar",
+  "dates_kept",
+  "dates_month",
+  "dates_near",
+  "dates_packs",
+  "dates_regulars",
+  "dates_settle",
+  "dates_slips",
+  "dates_summary",
+  "dates_year",
+  "pending_did_it_happen",
+  "preview_draw",
+];
+const DATES_WRITES = ["dates_create_custom", "dates_dress_custom", "dates_link_transactions"];
+const MONEY_WRITES = ["money_parse_text", "money_set_balance", "money_set_category", "money_set_transfer_purpose"];
+const BOTH_READS = ["query", "query_schema"];
+const sorted = (...lists: string[][]) => lists.flat().sort();
+
+describe("a token sees exactly the tools its scopes allow", () => {
+  test("money:read: the money reads only", async () => {
     const { tools, prompts } = await connect(["money:read"]);
-    expect(tools).toContain("money_summary");
-    expect(tools).toContain("money_unrecognized");
-    for (const t of tools) {
-      expect(t.startsWith("dates_")).toBe(false);
-      expect(["get_brief", "pace_status", "query", "query_schema", "preview_draw", "save_analysis", "money_add_transaction"]).not.toContain(t);
-    }
+    expect(tools).toEqual(sorted(MONEY_READS));
     expect(prompts).toEqual([]);
   });
 
-  test("dates-only: the jar, never money", async () => {
+  test("dates:read: the dates reads only", async () => {
     const { tools, prompts } = await connect(["dates:read"]);
-    expect(tools).toContain("dates_near");
-    expect(tools).toContain("preview_draw");
-    expect(tools).toContain("pending_did_it_happen");
-    expect(tools.some((t) => t.startsWith("money_") || t.startsWith("rewards_"))).toBe(false);
+    expect(tools).toEqual(sorted(DATES_READS));
     expect(prompts).toEqual(["plan_outing"]);
   });
 
+  test("dates:read + dates:write adds the three dates writes", async () => {
+    const { tools, prompts } = await connect(["dates:read", "dates:write"]);
+    expect(tools).toEqual(sorted(DATES_READS, DATES_WRITES));
+    expect(prompts).toEqual(["dress_custom_dates", "plan_outing"]);
+  });
+
+  test("both reads add query; the writes come with their scopes", async () => {
+    expect((await connect(["money:read", "dates:read"])).tools).toEqual(sorted(MONEY_READS, DATES_READS, BOTH_READS));
+    expect((await connect(["money:read", "money:write"])).tools).toEqual(sorted(MONEY_READS, MONEY_WRITES));
+    expect((await connect(["money:read", "inbox:write"])).tools).toEqual(sorted(MONEY_READS, ["money_dismiss_unrecognized"]));
+  });
+
+  test("an old token's leftover scope (analysis:write) adds nothing", async () => {
+    expect((await connect(["money:read", "analysis:write"])).tools).toEqual(sorted(MONEY_READS));
+  });
+
   test("a prompt appears only when every tool it drives does", async () => {
-    expect((await connect(["money:read", "analysis:write"])).prompts).not.toContain("analyse_money");
-    expect((await connect(["money:read", "dates:read", "analysis:write"])).prompts).toContain("analyse_money");
     expect((await connect(["money:write", "inbox:write"])).prompts).not.toContain("sort_inbox");
     expect((await connect(["money:read", "money:write", "inbox:write"])).prompts).toContain("sort_inbox");
   });
 
-  test("locally (no scopes) everything is offered", async () => {
+  test("locally (no scopes) everything is offered, and nothing dropped comes back", async () => {
     const { tools, prompts } = await connect();
-    expect(tools).toContain("save_analysis");
-    expect(tools).toContain("dates_dress_custom");
-    expect(prompts.sort()).toEqual(["analyse_money", "dress_custom_dates", "plan_outing", "sort_inbox"]);
+    expect(tools).toEqual(sorted(MONEY_READS, DATES_READS, BOTH_READS, MONEY_WRITES, DATES_WRITES, ["money_dismiss_unrecognized"]));
+    expect(prompts).toEqual(["dress_custom_dates", "plan_outing", "sort_inbox"]);
+    // Dropped for the cutover (D10): no next endpoint, a feature that is gone, or web-only for now (D21).
+    for (const gone of [
+      "get_brief",
+      "pace_status",
+      "money_insights",
+      "money_analytics",
+      "money_forecast",
+      "money_year_outflows",
+      "money_month_review",
+      "money_checkin",
+      "money_reconcile",
+      "money_uncategorized_payees",
+      "money_categorize_payee",
+      "money_add_transaction",
+      "money_fix_transaction",
+      "money_delete_transaction",
+      "rewards_fund",
+      "rewards_list",
+      "dates_coming_up",
+      "save_analysis",
+    ])
+      expect(tools).not.toContain(gone);
+    expect(prompts).not.toContain("analyse_money");
   });
-});
-
-test("adding from an alert without inbox:write never tries to clear it", async () => {
-  const paths: string[] = [];
-  const { client } = await connect(["money:read", "money:write"], async (u: URL, init: RequestInit) => {
-    paths.push(`${init.method} ${new URL(String(u)).pathname}`);
-    return json({ txn_id: "t1" });
-  });
-  const res = (await client.callTool({
-    name: "money_add_transaction",
-    arguments: { occurred_on: "2026-11-20", direction: "debit", amount_rupees: "450", alert_id: "al1" },
-  })) as { content: { text: string }[] };
-  expect(paths).toEqual(["POST /api/ingest/transactions/create"]);
-  expect(res.content[0].text).toContain("can't clear the inbox");
 });
 
 test("a refused call shows joy's own message", async () => {
@@ -80,27 +129,51 @@ test("a refused call shows joy's own message", async () => {
   expect(res.content[0].text).toBe("Start Dates or join your partner first.");
 });
 
-test("pace is a straight line through the month", () => {
-  expect(pace("2026-11-15", 4000, 6000)).toEqual({ status: "ahead", spent_paise: 4000, expected_by_today_paise: 3000 });
-  expect(pace("2026-11-15", 3000, 6000).status).toBe("on_pace");
-  expect(pace("2026-11-30", 1, 6000).status).toBe("behind");
-  expect(pace("2026-11-30", 1, null).status).toBe("no_budget");
+test("reads go to next's own routes", async () => {
+  const calls: string[] = [];
+  const { client } = await connect(["money:read", "dates:read"], async (u: URL) => {
+    const url = new URL(String(u));
+    calls.push(url.pathname + url.search);
+    return json({});
+  });
+  for (const name of ["money_accounts", "money_cards", "money_wants", "money_questions", "dates_groups"])
+    await client.callTool({ name, arguments: {} });
+  await client.callTool({ name: "money_transactions", arguments: { month: "2026-11" } });
+  await client.callTool({ name: "money_transfers_in", arguments: { days: 30 } });
+  expect(calls).toEqual([
+    "/api/accounts",
+    "/api/card/get_all_cards",
+    "/api/wants",
+    "/api/money/questions",
+    "/api/dates/groups",
+    "/api/ingest/transactions?month=2026-11",
+    "/api/moves/transfers?days=30",
+  ]);
 });
 
-test("delete and set balance go to joy's own routes, in paise", async () => {
+test("set balance sends the rupees as typed; the server turns them into paise", async () => {
   const calls: string[] = [];
   const { client } = await connect(["money:read", "money:write"], async (u: URL, init: RequestInit) => {
     calls.push(`${new URL(String(u)).pathname} ${init.body}`);
-    return json({ status: true });
+    return json({ status: true, account_name: "Cash", balance_paise: 455500 });
   });
-  await client.callTool({ name: "money_delete_transaction", arguments: { txn_id: "t9" } });
-  await client.callTool({ name: "money_set_balance", arguments: { account_id: "cash", balance_rupees: "4,555" } });
-  await client.callTool({ name: "money_set_balance", arguments: { account_id: "cash", balance_rupees: "0" } });
+  const res = (await client.callTool({ name: "money_set_balance", arguments: { account_id: "cash", balance_rupees: "4,555" } })) as {
+    content: { text: string }[];
+  };
+  expect(calls).toEqual([`/api/account/update_balance {"account_id":"cash","balance":"4,555"}`]);
+  expect(res.content[0].text).toBe("Set Cash to ₹4,555.");
+});
+
+test("can I spend asks next's afford route with its question, changing nothing", async () => {
+  const calls: { p: string; b: unknown }[] = [];
+  const { client } = await connect(["money:read"], async (u: URL, init: RequestInit) => {
+    calls.push({ p: new URL(String(u)).pathname, b: JSON.parse(String(init.body)) });
+    return json({ verdict: "yes" });
+  });
+  await client.callTool({ name: "money_can_i_spend", arguments: { amount_paise: 500000 } });
+  await client.callTool({ name: "money_can_i_spend", arguments: { amount_paise: 500000, emi_months: 6, when: "2027-03" } });
   expect(calls).toEqual([
-    `/api/ingest/transactions/delete {"txn_id":"t9"}`,
-    `/api/account/update_balance {"account_id":"cash","balance_paise":455500}`,
-    `/api/account/update_balance {"account_id":"cash","balance_paise":0}`,
+    { p: "/api/plan/afford", b: { amount_paise: 500000, pay: { mode: "now" } } },
+    { p: "/api/plan/afford", b: { amount_paise: 500000, pay: { mode: "emi", months: 6, rate_bps: 0, fee_paise: 0 }, when: "2027-03" } },
   ]);
-  const { tools } = await connect(["money:read"]);
-  expect(tools).not.toContain("money_delete_transaction");
 });

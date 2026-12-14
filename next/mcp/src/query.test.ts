@@ -2,21 +2,21 @@ import { describe, expect, test } from "bun:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { JoyClient } from "./client.ts";
-import { load, refuse, run } from "./query.ts";
+import { NOTES, load, refuse, run } from "./query.ts";
 import { buildServer } from "./server.ts";
 
 const EXPORT = {
   exported_on: "2026-12-07",
   data: {
     transactions: [
-      { txn_id: "t1", account_id: "a1", occurred_on: "2026-11-02", direction: "debit", amount_paise: 45000, merchant: "Swiggy", raw_text: "Sent Rs.450 from A/c 123456789012 to swiggy" },
-      { txn_id: "t2", account_id: "a1", occurred_on: "2026-11-20", direction: "debit", amount_paise: 30050, merchant: "Swiggy", raw_text: null },
-      { txn_id: "t3", account_id: null, occurred_on: "2026-12-01", direction: "credit", amount_paise: 10000000, merchant: "Salary", category_locked: 1 },
+      { txn_id: "t1", account_id: "a1", occurred_on: "2026-11-02", direction: "debit", amount_paise: 45000, merchant: "CAFE EXAMPLE", raw_text: "Sent Rs.450 from A/c 123456789012 to cafe.example@okbank" },
+      { txn_id: "t2", account_id: "a1", occurred_on: "2026-11-20", direction: "debit", amount_paise: 30050, merchant: "CAFE EXAMPLE", raw_text: null, note: "DATE FOOD" },
+      { txn_id: "t3", account_id: null, occurred_on: "2026-12-01", direction: "credit", amount_paise: 10000000, merchant: "EMPLOYER EXAMPLE", category_locked: 1 },
     ],
     goals: [],
     dates: {
       dates: [{ id: 1, activity_id: 7, outcome: "did_it", actual_cost: 120000 }],
-      slips: [{ id: 7, title: "Kala Ghoda walk" }],
+      slips: [{ id: 7, title: "Example walk" }],
       wants: [],
     },
   },
@@ -33,14 +33,14 @@ describe("the export as a database", () => {
 
   test("sums are exact paise, joins across Money and Dates work", () => {
     const r = run(l, "SELECT merchant, SUM(amount_paise) FROM transactions WHERE direction = 'debit' GROUP BY merchant");
-    expect(r.rows).toEqual([["Swiggy", 75050]]);
+    expect(r.rows).toEqual([["CAFE EXAMPLE", 75050]]);
     const d = run(l, "SELECT s.title, h.actual_cost FROM dates_history h JOIN dates_slips s ON s.id = h.activity_id");
-    expect(d.rows).toEqual([["Kala Ghoda walk", 120000]]);
+    expect(d.rows).toEqual([["Example walk", 120000]]);
   });
 
   test("long digit runs are masked in text, never in keys", () => {
     const r = run(l, "SELECT raw_text, txn_id FROM transactions WHERE txn_id = 't1'");
-    expect(r.rows[0][0]).toBe("Sent Rs.450 from A/c XX9012 to swiggy");
+    expect(r.rows[0][0]).toBe("Sent Rs.450 from A/c XX9012 to cafe.example@okbank");
     expect(r.rows[0][1]).toBe("t1");
   });
 
@@ -106,4 +106,10 @@ test("through the server: one export fetch serves several queries", async () => 
 
   await call("query", { sql: "SELECT 1", fresh: true });
   expect(fetches).toBe(2);
+});
+
+test("the notes describe next's tables and name only tools that exist", () => {
+  const all = NOTES.join("\n");
+  for (const n of ["note", "date_group_skips", "dates_date_payments", "card_snapshots", "money_summary"]) expect(all).toContain(n);
+  for (const gone of ["money_forecast", "money_reconcile", "rewards_fund", "analyses"]) expect(all).not.toContain(gone);
 });

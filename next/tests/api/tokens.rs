@@ -172,6 +172,28 @@ async fn a_token_reads_with_read_scope_and_is_refused_without() {
     assert_eq!(t.scalar("SELECT COUNT(*) FROM audit_log").await, 0, "reads are not audited");
 }
 
+/// A card's page reads through POSTs that change nothing; a read-scoped connector must be able to
+/// read cards without `money:write` (preflight T5-m3), and still never change one.
+#[tokio::test]
+async fn a_money_read_token_reads_cards_but_cannot_change_them() {
+    let t = app().await;
+    let (a, _b) = couple(&t).await;
+    let card = json!({"card_name": "Example Card", "card_bank": "Example Bank", "card_primary_color": [0, 0, 0], "card_secondary_color": [255, 255, 255], "statement_day": 20, "due_day": 8});
+    let created = as_session(&t, Method::POST, "/api/card/create", &a, Some(card)).await;
+    assert_eq!(created.status, StatusCode::OK, "{}", created.text);
+    let card_id = created.json["card_id"].as_str().unwrap().to_string();
+    let reader = insert_token(&t, &a.user_id, &["money:read"], None).await;
+    let r = as_token(&t, Method::GET, "/api/card/get_all_cards", &reader, None).await;
+    assert_eq!((r.status, r.json["cards"][0]["card_id"].as_str()), (StatusCode::OK, Some(card_id.as_str())), "{}", r.text);
+    for path in ["/api/card/get_card", "/api/card/history", "/api/card/breakdown"] {
+        let r = as_token(&t, Method::POST, path, &reader, Some(json!({"card_id": card_id}))).await;
+        assert_eq!(r.status, StatusCode::OK, "{path}: {}", r.text);
+    }
+    let r = as_token(&t, Method::POST, "/api/card/snapshot", &reader, Some(json!({"card_id": card_id, "total_due_paise": 100000, "outstanding_paise": 100000}))).await;
+    assert_eq!((r.status, r.json["message"].as_str()), (StatusCode::FORBIDDEN, Some("This token does not have the required scope.")));
+    assert_eq!(t.scalar("SELECT COUNT(*) FROM card_snapshots").await, 0);
+}
+
 #[tokio::test]
 async fn a_token_write_is_audited_with_the_route_template() {
     let t = app().await;

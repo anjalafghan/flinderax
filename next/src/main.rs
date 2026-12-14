@@ -63,6 +63,9 @@ async fn serve() -> anyhow::Result<()> {
     // The unknown-user Argon2 hash, made now rather than by the first wrong name.
     tokio::task::spawn_blocking(http::auth::dummy_hash).await?;
     let app = http::build_router(AppState::new(pool.clone(), &config));
+    // The Claude connector at /mcp (a Bun child on loopback, started on first use); off unless
+    // JOY_MCP_ENTRY is set.
+    http::mcp_proxy::start(&config);
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", config.port)).await.with_context(|| format!("could not bind port {}", config.port))?;
     info!("Serving API and web app (from {}) on port {}", config.static_dir.display(), config.port);
     axum::serve(listener, app).with_graceful_shutdown(shutdown_signal()).await.context("server error")?;

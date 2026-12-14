@@ -1,5 +1,6 @@
-//! Every `/api/...` path the web app (`next/web/src`) spells out must reach a route on the server,
-//! so a renamed or removed route fails here instead of in a page (ported from the old app's test).
+//! Every `/api/...` path the web app (`next/web/src`) and the Claude connector (`next/mcp/src`)
+//! spell out must reach a route on the server, so a renamed or removed route fails here instead of
+//! in a page or a tool (ported from the old app's test).
 //!
 //! Each path is sent as `OPTIONS`, so no handler runs: a known path answers 405 (or 401 before
 //! that); an unknown one answers `api_not_found`'s 404 (or, under a nested area, the page).
@@ -97,6 +98,7 @@ async fn every_api_path_the_clients_call_reaches_a_server_route() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut files = Vec::new();
     sources(&root.join("web/src"), &mut files);
+    sources(&root.join("mcp/src"), &mut files);
 
     let mut paths: Vec<(String, String)> = Vec::new();
     for f in &files {
@@ -110,6 +112,10 @@ async fn every_api_path_the_clients_call_reaches_a_server_route() {
     assert!(paths.len() > 40, "found only {} client paths; is the scan still reading the sources?", paths.len());
     for built in ["/api/dates/kept", "/api/common/login"] {
         assert!(paths.iter().any(|(p, _)| p == built), "{built} should come from a path base; is the scan still expanding them?");
+    }
+    // The connector is scanned too: its write tools and a templated read.
+    for from_mcp in ["/api/dates/groups/confirm", "/api/dates/slips/1/dress", "/api/dates/year/1/1", "/api/card/get_all_cards"] {
+        assert!(paths.iter().any(|(p, f)| p == from_mcp && f.starts_with("mcp/")), "{from_mcp} should be found in next/mcp/src");
     }
 
     let app = app().await;

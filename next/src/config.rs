@@ -28,6 +28,13 @@ pub struct Config {
     pub photos_dir: PathBuf,
     /// `WEATHER_FAKE_PERCENT`, for design work: pretend tonight's rain chance is this.
     pub weather_fake_percent: Option<u8>,
+    /// `JOY_MCP_ENTRY`: the Claude connector's script (`mcp/src/http.ts`). Unset or blank, `/mcp`
+    /// is a 404 (`http/mcp_proxy.rs`).
+    pub mcp_entry: Option<String>,
+    /// `JOY_MCP_BUN`: the Bun that runs it (default `bun`).
+    pub mcp_bun: String,
+    /// `JOY_MCP_PORT`: the loopback port it listens on (default 3001).
+    pub mcp_port: u16,
 }
 
 /// `joy-photos` beside the database file a `sqlite:` URL names (`.` when it names none).
@@ -71,6 +78,9 @@ impl Config {
             public_url: get("PUBLIC_URL").unwrap_or_else(|| "https://joy.fly.dev".into()),
             photos_dir,
             weather_fake_percent: get("WEATHER_FAKE_PERCENT").and_then(|v| v.parse().ok()),
+            mcp_entry: get("JOY_MCP_ENTRY").filter(|e| !e.trim().is_empty()),
+            mcp_bun: get("JOY_MCP_BUN").unwrap_or_else(|| "bun".into()),
+            mcp_port: get("JOY_MCP_PORT").and_then(|p| p.parse().ok()).unwrap_or(3001),
             url_key,
             paseto_key,
             signup_code: get("SIGNUP_CODE").unwrap_or_default(),
@@ -127,6 +137,16 @@ mod tests {
         .unwrap();
         assert_eq!((c.public_url.as_str(), c.photos_dir.to_str().unwrap(), c.weather_fake_percent), ("http://localhost:3300", "/photos", Some(80)));
         assert_eq!(photos_beside("sqlite::memory:").to_str().unwrap(), "./joy-photos");
+    }
+
+    #[test]
+    fn the_connector_settings() {
+        let c = Config::from_lookup(lookup(&[("DATABASE_URL", "d"), ("PASETO_KEY", KEY)])).unwrap();
+        assert_eq!((c.mcp_entry.as_deref(), c.mcp_bun.as_str(), c.mcp_port), (None, "bun", 3001));
+        let c = Config::from_lookup(lookup(&[("DATABASE_URL", "d"), ("PASETO_KEY", KEY), ("JOY_MCP_ENTRY", "/app/mcp/src/http.ts"), ("JOY_MCP_BUN", "/usr/local/bin/bun"), ("JOY_MCP_PORT", "3101")])).unwrap();
+        assert_eq!((c.mcp_entry.as_deref(), c.mcp_bun.as_str(), c.mcp_port), (Some("/app/mcp/src/http.ts"), "/usr/local/bin/bun", 3101));
+        let c = Config::from_lookup(lookup(&[("DATABASE_URL", "d"), ("PASETO_KEY", KEY), ("JOY_MCP_ENTRY", " "), ("JOY_MCP_PORT", "web")])).unwrap();
+        assert_eq!((c.mcp_entry, c.mcp_port), (None, 3001), "a blank entry is off; a bad port is the default, as the old app read it");
     }
 
     #[test]

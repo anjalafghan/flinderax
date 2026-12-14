@@ -22,4 +22,10 @@ else
   step "web checks skipped (no next/web yet)"
 fi
 
+# The Claude connector (next/mcp, served at /mcp by http/mcp_proxy.rs).
+if [ -f mcp/package.json ]; then
+  step "mcp typecheck"; bun run --cwd mcp typecheck
+  step "mcp test"; bun run --cwd mcp test
+fi
+
 printf '\nAll checks passed.\n'

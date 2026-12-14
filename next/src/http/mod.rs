@@ -1,4 +1,5 @@
-//! The router: the API, `/healthz`, a JSON 404 for unknown API paths, and the built web app.
+//! The router: the API, `/healthz`, `/mcp` (the Claude connector), a JSON 404 for unknown API
+//! paths, and the built web app.
 
 pub mod accounts;
 pub mod auth;
@@ -8,6 +9,7 @@ pub mod headers;
 pub mod idempotency;
 pub mod ingest;
 pub mod jar;
+pub mod mcp_proxy;
 pub mod money;
 pub mod ratelimit;
 pub mod reminders;
@@ -111,6 +113,9 @@ pub fn build_router_with(state: AppState, extra: Router) -> Router {
         // Unknown API paths must 404 as JSON instead of falling through to the SPA's index.html.
         .route("/api/{*rest}", any(api_not_found))
         .route("/e/{token}", get(old_joy_envelope))
+        // The Claude connector (a Bun child on loopback); a 404 unless `JOY_MCP_ENTRY` is set.
+        // Bun checks the scoped Bearer token itself, against `/api/token-info`.
+        .route("/mcp", any(mcp_proxy::proxy))
         .with_state(state.clone())
         .merge(api(&state))
         .merge(extra)
