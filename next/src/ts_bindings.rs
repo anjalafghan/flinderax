@@ -153,6 +153,7 @@ types!(
     crate::http::money::cards::CardList,
     crate::http::money::cards::CardListItem,
     crate::http::money::cards::CardDetail,
+    crate::http::money::cards::SnapshotPayload,
     crate::http::money::cards::SnapshotOut,
     crate::http::money::cards::CardBreakdownOut,
     crate::db::money::cards::EmiRow,

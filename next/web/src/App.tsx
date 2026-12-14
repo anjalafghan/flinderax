@@ -13,6 +13,8 @@ import { SectionTheme } from "@/theme/SectionTheme";
 const AuthPage = lazy(() => import("./pages/Auth"));
 const TodayPage = lazy(() => import("./pages/Today"));
 const MoneyPage = lazy(() => import("./pages/Money"));
+const CardsPage = lazy(() => import("./pages/Cards"));
+const CardDetailPage = lazy(() => import("./pages/CardDetail"));
 const MePage = lazy(() => import("./pages/Me"));
 const DatesApp = lazy(() => import("./joy/DatesApp"));
 const EnvelopePage = lazy(() => import("./joy/pages/EnvelopePage"));
@@ -55,6 +57,8 @@ function App() {
             >
               <Route path="/" element={<TodayPage />} />
               <Route path="/money" element={<MoneyPage />} />
+              <Route path="/money/cards" element={<CardsPage />} />
+              <Route path="/money/cards/:id" element={<CardDetailPage />} />
               <Route path="/joy/*" element={<DatesApp />} />
               <Route path="/me" element={<MePage />} />
             </Route>
