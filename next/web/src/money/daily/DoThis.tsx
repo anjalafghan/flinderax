@@ -27,7 +27,14 @@ function LedgerButtons({ ledger }: { ledger: LedgerAction }) {
   const tap = useLedgerTap(ledger);
   const isCard = ledger.kind === "card_bill";
   const isTakeBack = ledger.kind === "take_back";
-  const undo = (ids: string[]) => ({ label: "Undo", onClick: () => void undoMoves(qc, ids).catch((e: Error) => toast.error(e.message)) });
+  const undo = (ids: string[]) => ({
+    label: "Undo",
+    onClick: () => {
+      // The undone moves must not be replayed by the next tap's key.
+      tap.forget();
+      void undoMoves(qc, ids).catch((e: Error) => toast.error(e.message));
+    },
+  });
   const send = (mode: MoveMode, parts: TapPart[], done: string) =>
     tap.submit(
       { mode, parts },
@@ -77,7 +84,8 @@ function LedgerButtons({ ledger }: { ledger: LedgerAction }) {
           </button>
         )}
       </div>
-      {tap.error && (
+      {/* A partial tap says so once, in its toast (which carries the Undo). */}
+      {tap.error && !(tap.error instanceof PartialTap) && (
         <p role="alert" className="m-0 text-body-sm text-accent-red">
           {tap.error.message}
         </p>

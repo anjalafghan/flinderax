@@ -206,9 +206,43 @@ describe("DoThis", () => {
       </>,
     );
     fireEvent.click(screen.getByRole("button", { name: "I moved ₹5,000" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    const undo = await screen.findByRole("button", { name: "Undo" });
+    // The failure is said once: in the toast, not again under the buttons.
+    expect(screen.getAllByText(/Only part was recorded/).length).toBe(1);
+    fireEvent.click(undo);
     await waitFor(() => expect(posts.length).toBe(3));
     expect(posts[2]!.url).toBe("/api/moves/undo");
     expect(posts[2]!.body).toEqual({ move_id: "m1" });
+  });
+
+  test("Undo after a partial tap, then a retry, records new moves under a new key", async () => {
+    failOn = 2;
+    const card: LedgerAction = {
+      ...ledger,
+      kind: "card_bill",
+      key: "c1:2026-12-20",
+      amount_paise: 500_000,
+      parts: [
+        { key: "c1:2026-12-20", amount_paise: 300_000 },
+        { key: "c1:2027-01-20", amount_paise: 200_000 },
+      ],
+    };
+    renderPage(
+      <>
+        <Toaster />
+        <DoThis plan={plan([{ text: "Pay the card", severity: "urgent", ledger: card }])} />
+      </>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "I moved ₹5,000" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(posts.length).toBe(3));
+    const button = screen.getByRole("button", { name: "I moved ₹5,000" }) as HTMLButtonElement;
+    await waitFor(() => expect(button.disabled).toBe(false));
+    fireEvent.click(button);
+    await waitFor(() => expect(posts.length).toBe(5));
+    const [first, , , again, rest] = posts as [Post, Post, Post, Post, Post];
+    expect([again.url, again.body.key, rest.body.key]).toEqual(["/api/moves/record", "c1:2026-12-20", "c1:2027-01-20"]);
+    // A new key: the server records the undone part again instead of replaying it.
+    expect(again.key).not.toBe(first.key);
   });
 });

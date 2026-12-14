@@ -75,6 +75,14 @@ function useStickyWrite<T, R>(run: (body: T, key: string) => Promise<R>) {
     error: m.error as Error | null,
     data: m.data,
     reset: m.reset,
+    /**
+     * Forget the held key: what it did has been undone, so the next tap is a new write. Without
+     * this a retry after Undo would replay the undone move under its old key.
+     */
+    forget: () => {
+      held.current = null;
+      m.reset();
+    },
     submit: (body: T, onSuccess?: (data: R) => void, onError?: (err: Error) => void) => {
       if (inFlight.current) return;
       inFlight.current = true;
@@ -103,7 +111,8 @@ export type TapPart = { key: string; amount_paise: number };
 
 /**
  * A tap of several moves that failed after some had landed: `landed` names them, for Undo. A
- * repeat tap sends the same keys, so the landed ones are replayed, not done twice.
+ * repeat tap sends the same keys, so the landed ones are replayed, not done twice (after Undo the
+ * key is forgotten, so a repeat tap records them again).
  */
 export class PartialTap extends Error {
   readonly landed: string[];
@@ -143,10 +152,9 @@ export function useLedgerTap(ledger: LedgerAction) {
         if (ids.length === 0) throw e;
         throw new PartialTap(`Only part was recorded: ${(e as Error).message}`, ids);
       }
-      // A guard: the server's double-tap check answers a same move within 10 s with the first one,
-      // but since T7-R2 only for an unkeyed request, so this should not happen. If it ever does, say
-      // so rather than show it as done.
-      if (ids.includes(id)) throw new PartialTap("Only part was recorded: tap again in a few seconds for the rest", ids);
+      // A guard that should never fire: each part has its own key, and since T7-R2 the server's
+      // double-tap check skips keyed requests. If it ever does, say so rather than show it as done.
+      if (ids.includes(id)) throw new PartialTap("Only part was recorded. Reload, check the moves, then tap again.", ids);
       ids.push(id);
     }
     return ids;
