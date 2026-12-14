@@ -19,9 +19,10 @@ The token is shown once. Keep it in your Claude settings, not in a file in this 
 
 ## Connect: local (stdio)
 
-From a checkout of this repository (run `bun install --cwd next/mcp` once):
+From a checkout of this repository (run `bun install --cwd next/mcp` once). Remove any earlier `joy` connector first, so its stored settings (the old one kept your password) go with it:
 
 ```sh
+claude mcp remove joy
 claude mcp add joy -e JOY_TOKEN=<your joy_ token> -- bun run <absolute path to the repo>/next/mcp/src/index.ts
 ```
 
@@ -35,15 +36,16 @@ joy serves the same connector at `<joy's address>/mcp` (started on the first cal
 Authorization: Bearer <your joy_ token>
 ```
 
-For example:
+For example (again removing any earlier `joy` connector first):
 
 ```sh
+claude mcp remove joy
 claude mcp add --transport http joy <joy's address>/mcp --header "Authorization: Bearer <your joy_ token>"
 ```
 
 ## Moving from the old connector
 
-The old connector (`/mcp` at the repository root) signed in with `JOY_USERNAME` and `JOY_PASSWORD`. This one does not read them: it uses only `JOY_TOKEN`. When you switch, remove `JOY_USERNAME` and `JOY_PASSWORD` from the connector's settings, so your password is no longer stored there.
+The old connector (`/mcp` at the repository root) signed in with `JOY_USERNAME` and `JOY_PASSWORD`. This one does not read them: it uses only `JOY_TOKEN`. When you switch, run `claude mcp remove joy` before adding this one (above), so `JOY_USERNAME` and `JOY_PASSWORD` are removed with the old settings and your password is no longer stored there.
 
 ## Develop
 

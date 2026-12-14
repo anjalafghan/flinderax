@@ -123,4 +123,34 @@ test("the inbox prompt clears a text only on created, never on duplicate", () =>
   expect(SORT_INBOX_PROMPT).toContain("alert_id");
   expect(SORT_INBOX_PROMPT).toContain("only when it answers created");
   expect(SORT_INBOX_PROMPT).not.toContain("created or duplicate");
+  // The server's duplicate answer does not name the transaction it matched.
+  expect(SORT_INBOX_PROMPT).not.toContain("which existing transaction");
+  expect(SORT_INBOX_PROMPT).toContain("the alert was left in place");
+});
+
+test("two alerts with the same text are two parses, each cleared after its own payment (fix round 2)", async () => {
+  // The server replays a key it has seen (the idempotency layer): a shared key would hand the
+  // second alert the first one's `created` and clear it with no payment made.
+  const seen = new Map<string, string>();
+  let created = 0;
+  const { mcp, calls } = await connect((p, init) => {
+    if (p !== "/api/ingest/parse") return json({ status: true });
+    const key = (init.headers as Record<string, string>)["idempotency-key"]!;
+    if (!seen.has(key)) seen.set(key, `tx${++created}`);
+    return json({ status: "created", transaction: { txn_id: seen.get(key) } });
+  });
+  const text = "Sent Rs.300 to CAFE EXAMPLE";
+  for (const alert_id of ["al1", "al2"]) await mcp.callTool({ name: "money_parse_text", arguments: { text, alert_id } });
+  expect(created).toBe(2);
+  const parses = calls.filter((c) => c.p === "/api/ingest/parse");
+  expect(parses[0].k).not.toBe(parses[1].k);
+  expect(calls.map((c) => [c.p, c.b.alert_id ?? null])).toEqual([
+    ["/api/ingest/parse", null],
+    ["/api/ingest/unrecognized/dismiss", "al1"],
+    ["/api/ingest/parse", null],
+    ["/api/ingest/unrecognized/dismiss", "al2"],
+  ]);
+  // The same alert again is the same parse: done once.
+  await mcp.callTool({ name: "money_parse_text", arguments: { text, alert_id: "al1" } });
+  expect(created).toBe(2);
 });

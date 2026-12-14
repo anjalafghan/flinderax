@@ -60,7 +60,7 @@ export const SORT_INBOX_PROMPT = [
   "2. For each text decide: a transaction, not a transaction (an OTP, a promo, a balance-only message, a failed or reversed payment), or unsure.",
   "3. For each transaction, write a cleaned-up copy in the shape of an ordinary bank text joy can read (the bank's wording, the amount exactly as written, the date, the account's or card's last 4 digits, the payee).",
   "4. Show me one table of what you propose (the cleaned-up texts, plus the ones you'd dismiss and why) and wait for my yes. Do not send anything before I answer.",
-  "5. After I say yes: call money_parse_text with each cleaned-up text and its alert_id. It clears the alert only when it answers created. When it answers duplicate, leave the alert and show me which existing transaction it matched, so I can say whether it really is the same payment; when it answers unrecognized, leave the alert and tell me to type that one in the app. Call money_dismiss_unrecognized for the non-transactions (after my yes). Leave the unsure ones alone.",
+  "5. After I say yes: call money_parse_text with each cleaned-up text and its alert_id. It clears the alert only when it answers created. When it answers duplicate, the alert was left in place: tell me so, and that I can check it in the app; when it answers unrecognized, leave the alert and tell me to type that one in the app. Call money_dismiss_unrecognized for the non-transactions (after my yes). Leave the unsure ones alone.",
   "6. Finally say how many were added, dismissed and left, and name any bank template that kept failing so the parser can learn it.",
   "Clear a transaction's alert only when it answers created. Never change existing transactions.",
 ].join("\n");

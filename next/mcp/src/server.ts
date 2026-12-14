@@ -143,7 +143,10 @@ function registerInbox(ctx: Ctx) {
       input: { text: z.string().min(1).max(2000), alert_id: z.string().min(1).max(80).optional() },
     },
     async ({ text, alert_id }: { text: string; alert_id?: string }) => {
-      const res = (await client.post("/api/ingest/parse", { text }, `mcp-parse:${await shortHash(text)}`)) as { status?: string };
+      // Keyed on the alert too: two alerts with the same text (two identical real spends) are two
+      // parses, so the second never replays the first's `created` and clears itself with no payment.
+      const key = `mcp-parse:${await shortHash(alert_id === undefined ? text : `${alert_id}\n${text}`)}`;
+      const res = (await client.post("/api/ingest/parse", { text }, key)) as { status?: string };
       if (!alert_id) return res;
       // Only a new transaction means the alert is done with: a duplicate may be a different
       // payment the parser matched to an old one, so the person decides (T6-I2).
