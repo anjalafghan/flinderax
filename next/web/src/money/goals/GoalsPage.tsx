@@ -1,0 +1,211 @@
+import { useState } from "react";
+
+import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
+import { MoneyInput } from "@/components/ui/money-input";
+import { Bar, Panel, SectionHead } from "@/components/ui/panel";
+import { toast } from "@/components/ui/toast";
+import type { GoalOut } from "@/services/generated";
+import { toPaise } from "@/utils/money";
+import { usePlan } from "../api";
+import { inr, monthName } from "../format";
+import { useArchiveGoal, useArchivedGoals, useBoughtGoal, useContribute, useGoals, useSkipGoal, useUnarchiveGoal } from "./api";
+import { GoalForm } from "./GoalForm";
+
+/** Today on this device, for the month words only when the plan has not loaded yet. */
+function localToday(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+/** "₹40,000 of ₹1,20,000 saved · ₹20,000 a month · ready by March": every figure is the server's. */
+function goalLine(g: GoalOut, today: string): string {
+  const parts = [`${inr(g.saved_paise)} of ${inr(g.target_paise)} saved`];
+  if (g.this_month_paise > 0) parts.push(`${inr(g.this_month_paise)} a month`);
+  if (!g.ready && g.ready_by) parts.push(`ready by ${monthName(g.ready_by, today)}`);
+  return parts.join(" · ");
+}
+
+function ContributeForm({ goal, onDone }: { goal: GoalOut; onDone: () => void }) {
+  const [amount, setAmount] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const contribute = useContribute();
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const paise = toPaise(amount);
+    if (paise === null || paise === 0) return setError("Type an amount. A minus sign takes money out.");
+    setError(null);
+    contribute.submit({ goal_id: goal.id, amount_paise: paise }, onDone);
+  };
+  return (
+    <form onSubmit={submit} noValidate className="flex flex-col gap-3 border-t border-separator pt-3">
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor={`contrib-${goal.id}`}>Amount put in</Label>
+        <MoneyInput id={`contrib-${goal.id}`} value={amount} onChange={(e) => setAmount(e.target.value)} />
+      </div>
+      {(error ?? contribute.error?.message) && (
+        <p role="alert" className="m-0 text-body-sm text-accent-red">
+          {error ?? contribute.error?.message}
+        </p>
+      )}
+      <div className="flex justify-end gap-2">
+        <Button type="button" variant="ghost" onClick={onDone}>
+          Cancel
+        </Button>
+        <Button type="submit" disabled={contribute.isPending}>
+          Save
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+function GoalItem({ goal, today }: { goal: GoalOut; today: string }) {
+  const [mode, setMode] = useState<"none" | "contribute" | "edit">("none");
+  const archive = useArchiveGoal();
+  const unarchive = useUnarchiveGoal();
+  const skip = useSkipGoal();
+  const bought = useBoughtGoal();
+  const skipped = goal.status === "skipped";
+  const pct = goal.target_paise > 0 ? Math.min(100, (goal.saved_paise / goal.target_paise) * 100) : 0;
+
+  const onArchive = () =>
+    archive.submit({ goal_id: goal.id }, () =>
+      toast(`${goal.name} put away`, { action: { label: "Undo", onClick: () => unarchive.submit({ goal_id: goal.id }) } }),
+    );
+
+  const error = archive.error ?? skip.error ?? bought.error;
+
+  return (
+    <Panel as="li" className="flex flex-col gap-3">
+      <div className="flex items-baseline justify-between gap-3">
+        <h3 className="m-0 min-w-0 truncate text-card-title text-foreground">{goal.name}</h3>
+        {goal.ready && <span className="shrink-0 text-label-sm text-foreground">Ready to buy</span>}
+        {skipped && <span className="shrink-0 text-label-sm text-muted-foreground">Skipped this month</span>}
+      </div>
+      <p className="m-0 font-mono text-body-sm tabular-nums text-foreground">{goalLine(goal, today)}</p>
+      <Bar pct={pct} accent={goal.ready ? "emerald" : "ink"} />
+      {goal.back_on_track_by && (
+        <p className="m-0 text-body-sm text-foreground">
+          {inr(goal.drawn_paise)} taken out, back on track by {monthName(goal.back_on_track_by, today)}
+        </p>
+      )}
+      {skipped && goal.skipped_paise > 0 && (
+        <p className="m-0 text-body-sm text-muted-foreground">{inr(goal.skipped_paise)} is yours to spend this month; its date moved a month later.</p>
+      )}
+      {goal.fixes.map((f) => (
+        <p key={f} className="m-0 text-body-sm text-muted-foreground">
+          {f}
+        </p>
+      ))}
+      {error && (
+        <p role="alert" className="m-0 text-body-sm text-accent-red">
+          {error.message}
+        </p>
+      )}
+      {mode === "contribute" && <ContributeForm goal={goal} onDone={() => setMode("none")} />}
+      {mode === "edit" && (
+        <div className="border-t border-separator pt-3">
+          <GoalForm initial={goal} onDone={() => setMode("none")} />
+        </div>
+      )}
+      {mode === "none" && (
+        <div className="flex flex-wrap gap-2 border-t border-separator pt-3">
+          {goal.ready ? (
+            <Button variant="solid" disabled={bought.isPending} onClick={() => bought.submit({ goal_id: goal.id })}>
+              Bought it
+            </Button>
+          ) : (
+            <Button aria-label={`Put money in ${goal.name}`} onClick={() => setMode("contribute")}>
+              Put money in
+            </Button>
+          )}
+          <Button variant="secondary" aria-label={`Edit ${goal.name}`} onClick={() => setMode("edit")}>
+            Edit
+          </Button>
+          {goal.can_skip && (
+            <Button variant="secondary" disabled={skip.isPending} onClick={() => skip.submit({ goal_id: goal.id, skip: !skipped })}>
+              {skipped ? "Put in this month" : "Skip this month"}
+            </Button>
+          )}
+          {goal.repeat_months != null && !goal.ready && (
+            <Button variant="secondary" disabled={bought.isPending} onClick={() => bought.submit({ goal_id: goal.id })}>
+              Bought it
+            </Button>
+          )}
+          <Button variant="secondary" aria-label={`Archive ${goal.name}`} disabled={archive.isPending} onClick={onArchive}>
+            Archive
+          </Button>
+        </div>
+      )}
+    </Panel>
+  );
+}
+
+/** Goals put away: any can come back, with its history. */
+function ArchivedGoals() {
+  const { data } = useArchivedGoals();
+  const restore = useUnarchiveGoal();
+  if (!data || data.length === 0) return null;
+  return (
+    <section aria-labelledby="archived-h" className="flex flex-col gap-3">
+      <SectionHead id="archived-h" title="Put away" note={`${data.length}`} />
+      <Panel as="div">
+        <ul className="m-0 flex list-none flex-col divide-y divide-separator p-0">
+          {data.map((g) => (
+            <li key={g.goal_id} className="flex items-center justify-between gap-3 py-2.5">
+              <span className="min-w-0">
+                <span className="block truncate text-body-md text-foreground">{g.name}</span>
+                <span className="block font-mono text-body-sm tabular-nums text-muted-foreground">
+                  {inr(g.saved_paise)} of {inr(g.target_paise)} saved
+                </span>
+              </span>
+              <Button variant="secondary" aria-label={`Restore ${g.name}`} disabled={restore.isPending} onClick={() => restore.submit({ goal_id: g.goal_id })}>
+                Restore
+              </Button>
+            </li>
+          ))}
+        </ul>
+      </Panel>
+    </section>
+  );
+}
+
+/** Money › Goals (`/money/goals`, S5-R12): every goal with its line, and the editor (borrow B2). */
+export default function GoalsPage() {
+  const goals = useGoals();
+  const plan = usePlan();
+  const today = plan.data?.today ?? localToday();
+  const [adding, setAdding] = useState(false);
+  const list = goals.data?.goals ?? [];
+  return (
+    <div className="mx-auto flex w-full max-w-2xl flex-col gap-6">
+      <section aria-labelledby="goals-h" className="flex flex-col gap-3">
+        <SectionHead id="goals-h" title="Goals" note={goals.data ? `${list.length}` : undefined} />
+        {goals.error && (
+          <p role="alert" className="m-0 text-body-sm text-accent-red">
+            {goals.error.message}
+          </p>
+        )}
+        {goals.data && list.length === 0 && !adding && <p className="m-0 text-body-md text-muted-foreground">No goals yet.</p>}
+        {list.length > 0 && (
+          <ul className="m-0 flex list-none flex-col gap-3 p-0">
+            {list.map((g) => (
+              <GoalItem key={g.id} goal={g} today={today} />
+            ))}
+          </ul>
+        )}
+        {adding ? (
+          <Panel>
+            <GoalForm onDone={() => setAdding(false)} />
+          </Panel>
+        ) : (
+          <Button className="self-start" onClick={() => setAdding(true)}>
+            Add a goal
+          </Button>
+        )}
+      </section>
+      <ArchivedGoals />
+    </div>
+  );
+}
