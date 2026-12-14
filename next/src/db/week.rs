@@ -220,12 +220,40 @@ pub async fn load(conn: &mut SqliteConnection, user_id: &str, today: Date, perio
     })
 }
 
+/// Whether settling freezes decided weeks into `week_results` (Stage 4's week recording). **Off at
+/// the money-first cutover** (preflight F-I3): a frozen verdict is permanent and migrations are
+/// immutable in production from cutover, so nothing is recorded until Stage 4 resumes and turns
+/// this on (its oldest-unfrozen-week loading then back-fills the weeks missed meanwhile).
+pub const WEEK_FREEZE_LIVE: bool = false;
+
+#[cfg(any(test, feature = "test-support"))]
+tokio::task_local! {
+    static WEEK_FREEZE_FOR_TESTS: bool;
+}
+
+/// Runs `f` with the week freeze on, whatever [`WEEK_FREEZE_LIVE`] says: for the tests of the
+/// freeze itself. Requests sent from inside `f` (the test harness calls the router in the same
+/// task) see it on; everything else sees [`WEEK_FREEZE_LIVE`].
+#[cfg(any(test, feature = "test-support"))]
+pub async fn with_week_freeze<F: std::future::Future>(f: F) -> F::Output {
+    WEEK_FREEZE_FOR_TESTS.scope(true, f).await
+}
+
+fn week_freeze_live() -> bool {
+    #[cfg(any(test, feature = "test-support"))]
+    if WEEK_FREEZE_FOR_TESTS.try_with(|on| *on).unwrap_or(false) {
+        return true;
+    }
+    WEEK_FREEZE_LIVE
+}
+
 /// Freezes every week the plan says can no longer change (`plan.week.to_freeze`): one
 /// `week_results` row each, with today's targets and share, written once (`ON CONFLICT DO NOTHING`)
-/// and never rewritten. Whether it wrote any; `None` in [`Mode::Look`] when it would.
+/// and never rewritten. Whether it wrote any; `None` in [`Mode::Look`] when it would. Writes nothing
+/// while week recording is off ([`WEEK_FREEZE_LIVE`]).
 pub async fn freeze(conn: &mut SqliteConnection, user_id: &str, input: &PlanInput, plan: &Plan, now: OffsetDateTime, mode: Mode) -> Result<Option<bool>, AppError> {
     let due = &plan.week.to_freeze;
-    if due.is_empty() {
+    if due.is_empty() || !week_freeze_live() {
         return Ok(Some(false));
     }
     if mode == Mode::Look {
