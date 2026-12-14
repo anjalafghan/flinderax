@@ -4,14 +4,17 @@ import { LogOut } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { pillClass } from "@/components/ui/panel";
 import { DatesSettingsCards } from "@/joy/pages/SettingsPage";
+import { BankTexts } from "@/me/BankTexts";
+import { Connector } from "@/me/Connector";
 import { cn } from "@/utils/cn";
 import "@/joy/styles/index.css";
 import "@/joy/styles/app.css";
 import { Placeholder } from "./Placeholder";
 
 /**
- * Me is mostly still to come. Until then it keeps the two things the old Settings page did that the
- * Date Jar needs: your partner and settling up (the jar's own settings cards), and signing out.
+ * Me is mostly still to come. Until then it keeps the Claude connector's tokens and the bank-texts
+ * key, the two things the old Settings page did that the Date Jar needs (your partner and settling
+ * up: the jar's own settings cards), and signing out.
  */
 export default function MePage() {
   const { logout } = useAuth();
@@ -22,6 +25,10 @@ export default function MePage() {
   };
   return (
     <Placeholder place="Me">
+      <div className="mt-6 flex flex-col gap-6">
+        <Connector />
+        <BankTexts />
+      </div>
       <section aria-label="Partner and Dates" className="mt-6 space-y-3">
         <div className="joy joy-embed">
           <DatesSettingsCards />

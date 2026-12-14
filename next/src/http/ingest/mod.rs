@@ -80,14 +80,16 @@ pub async fn hook(State(state): State<AppState>, headers: HeaderMap, Json(p): Js
 
 // ---------- key management ----------
 
-#[derive(Serialize)]
+/// The bank-texts key as Me shows it (never the key: only its hash is kept).
+#[derive(Serialize, ts_rs::TS)]
 pub struct KeyStatus {
     pub has_key: bool,
     pub created_at: Option<String>,
     pub last_used_at: Option<String>,
 }
 
-#[derive(Serialize)]
+/// A new bank-texts key: the only time it is ever shown.
+#[derive(Serialize, ts_rs::TS)]
 pub struct NewKey {
     pub key: String,
 }

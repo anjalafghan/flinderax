@@ -214,6 +214,10 @@ set_on: string, statement_paise: number, statement_on: string, };
 
 export type BalanceUpdated = { account_name: string, balance_paise: number, };
 
+export type KeyStatus = { has_key: boolean, created_at: string | null, last_used_at: string | null, };
+
+export type NewKey = { key: string, };
+
 export type Plan = { today: string, period: PeriodOut, safe_to_spend: Figure, per_week: Figure, status: Status, budget: Budget, spending: Spending, cash: CashOut, accounts: Array<AccountEarmarks>, cards: Array<CardOut>, questions: Array<QuestionOut>, dates_pot: DatesPot | null, 
 /**
  * The month in order: save, invest, needs, wants, dates, cards, spend.

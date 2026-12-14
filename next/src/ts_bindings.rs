@@ -58,6 +58,9 @@ types!(
     crate::http::ingest::StatementResult,
     crate::http::ingest::BalanceKept,
     crate::http::ingest::BalanceUpdated,
+    // The bank-texts key (`/api/ingest/key/*`, shown on Me)
+    crate::http::ingest::KeyStatus,
+    crate::http::ingest::NewKey,
     // Money: the plan and everything in it
     Plan,
     PeriodOut,
