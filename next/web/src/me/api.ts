@@ -24,20 +24,24 @@ const noSignal = (count: number, err: unknown) => count < 2 && err instanceof Ty
  * A POST with one Idempotency-Key per submit, that refreshes `refresh` when done. The answer goes
  * only to `onSuccess`: the mutation is reset as soon as it lands and is never cached (`gcTime: 0`),
  * so a secret in it lives only in the card that shows it.
+ *
+ * `lost`, for a POST that answers a secret: it is never retried, because a request that reached the
+ * server but lost its answer would be retried into a 409 (a secret's answer is never replayed), and
+ * the person sees `lost` instead of a network error.
  */
-function usePost<T, R>(refresh: readonly unknown[]) {
+function usePost<T, R>(refresh: readonly unknown[], lost?: string) {
   const qc = useQueryClient();
   const m = useMutation({
     mutationFn: ({ url, body, key }: { url: string; body: T; key: string }) =>
       api.post<R>(url, body, { headers: { "Idempotency-Key": key } }).then((r) => r.data),
-    retry: noSignal,
+    retry: lost ? false : noSignal,
     retryDelay: 300,
     gcTime: 0,
     onSettled: () => qc.invalidateQueries({ queryKey: refresh }),
   });
   return {
     isPending: m.isPending,
-    error: m.error as Error | null,
+    error: lost && m.error instanceof TypeError ? new Error(lost) : (m.error as Error | null),
     reset: m.reset,
     submit: (url: string, body: T, onSuccess?: (data: R) => void) =>
       void m.mutateAsync({ url, body, key: crypto.randomUUID() }).then(
@@ -51,7 +55,7 @@ function usePost<T, R>(refresh: readonly unknown[]) {
 }
 
 export const useCreateToken = () => {
-  const post = usePost<CreateToken, CreatedToken>(meKeys.tokens);
+  const post = usePost<CreateToken, CreatedToken>(meKeys.tokens, "It may have worked. If you didn't see a token, check the list and revoke any you don't recognise.");
   return { ...post, submit: (body: CreateToken, onSuccess: (t: CreatedToken) => void) => post.submit("/api/tokens", body, onSuccess) };
 };
 export const useRevokeToken = () => {
@@ -59,6 +63,9 @@ export const useRevokeToken = () => {
   return { ...post, submit: (id: string) => post.submit(`/api/tokens/${encodeURIComponent(id)}/revoke`, {}) };
 };
 export const useRotateKey = () => {
-  const post = usePost<Record<string, never>, NewKey>(meKeys.ingestKey);
+  const post = usePost<Record<string, never>, NewKey>(
+    meKeys.ingestKey,
+    "It may have worked. If you didn't see a new key, make another: the old one may have stopped working.",
+  );
   return { ...post, submit: (onSuccess: (k: NewKey) => void) => post.submit("/api/ingest/key/rotate", {}, onSuccess) };
 };

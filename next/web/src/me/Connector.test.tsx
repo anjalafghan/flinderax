@@ -47,12 +47,15 @@ let posts: Post[];
 let copied: string[];
 
 /** Serves the list (after a create, the new token joins it as a TokenView), the audit and the POSTs. */
-function serve(reply: { status: number; body: unknown } = { status: 201, body: made }) {
+/** `"lost"`: a POST to /api/tokens reached the server but its answer never came back (a TypeError). */
+function serve(reply: { status: number; body: unknown } | "lost" = { status: 201, body: made }) {
   let tokens: TokenView[] = [live, revoked];
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     if (init?.method === "POST") {
       posts.push({ url, body: JSON.parse(String(init.body)), key: new Headers(init.headers).get("Idempotency-Key") });
+      if (url === "/api/tokens" && reply === "lost") throw new TypeError("Load failed");
+      if (reply === "lost") return new Response("{}", { status: 404 });
       if (url === "/api/tokens" && reply.status < 300) {
         const { id, name, scopes, created_at, expires_at } = made;
         tokens = [{ id, name, scopes, created_at, expires_at, last_used_at: null, revoked_at: null }, ...tokens];
@@ -155,6 +158,17 @@ describe("Claude connector", () => {
     fireEvent.click(screen.getByRole("button", { name: "Make a token" }));
     expect(await screen.findByText("Name must be 1 to 80 characters.")).toBeTruthy();
     expect(screen.queryByText(/shown only once/)).toBeNull();
+  });
+
+  // A lost answer is not sent again: the retry would only meet the first one's 409 (the key is
+  // never replayed), and a token nobody saw may now exist.
+  test("a lost answer is not retried and says to check the list", async () => {
+    serve("lost");
+    renderPage(<Connector />);
+    fireEvent.change(await screen.findByLabelText("Name"), { target: { value: "Laptop" } });
+    fireEvent.click(screen.getByRole("button", { name: "Make a token" }));
+    expect(await screen.findByText("It may have worked. If you didn't see a token, check the list and revoke any you don't recognise.")).toBeTruthy();
+    expect(posts.length).toBe(1);
   });
 
   test("Revoke asks once more, then posts to the token's revoke with a key", async () => {
