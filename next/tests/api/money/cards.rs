@@ -544,3 +544,21 @@ async fn the_base_read_by_local_day_cannot_be_deleted() {
     ok(&t, &me, "/api/card/delete_transaction", json!({"card_id": id, "transaction_id": ids[2]})).await;
     assert_eq!(figures(&t, &me, &id).await.1, Some(150_000));
 }
+
+/// The write path dates a snapshot by the local day too: one posted at 01:00 on 2 Dec in India
+/// (19:30 UTC on 1 Dec) reads as taken on 2 Dec, without any test touching its `created_at`.
+#[tokio::test]
+async fn a_snapshot_posted_before_0530_ist_reads_by_the_local_day() {
+    let at = datetime!(2026-12-01 19:30:00 UTC);
+    let t = app_with(|s| s.at(at), |_| axum::Router::new()).await;
+    let me = person(&t).await;
+    let id = card(&t, &me, None, None).await;
+    snapshot(&t, &me, &id, json!({"total_due_paise": 100_000, "outstanding_paise": 100_000})).await;
+    let stored: String = sqlx::query_scalar("SELECT created_at FROM card_snapshots WHERE card_id = ?").bind(&id).fetch_one(&t.db).await.unwrap();
+    assert_eq!(stored, "2026-12-01T19:30:00Z", "stored as the UTC instant");
+    let b = breakdown(&t, &me, &id).await;
+    assert_eq!(b["last_updated"], "2026-12-02", "{b}");
+    let s = summary(&t, &me).await;
+    let c = s["cards"].as_array().unwrap().iter().find(|c| c["card_id"] == id).unwrap();
+    assert_eq!(c["last_updated"], "2026-12-02");
+}

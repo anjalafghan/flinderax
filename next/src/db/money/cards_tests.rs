@@ -43,7 +43,6 @@ async fn emis_load_with_their_month_and_age_like_the_bills() {
     assert!(emi_rows(&mut c, "u", "theirs", today).await.unwrap().is_empty());
 }
 
-
 /// India: the household's offset.
 const IST: i64 = 330;
 
