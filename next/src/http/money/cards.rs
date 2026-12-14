@@ -3,7 +3,8 @@
 //!
 //! * `POST /api/card/{create,update,delete}`, `GET /api/card/get_all_cards`, `POST /api/card/get_card`.
 //! * `POST /api/card/snapshot`: the bank app's four numbers (a `card_snapshots` row, `created_at`
-//!   from the app's clock). `POST /api/card/breakdown` → the plan's `CardOut` plus the EMIs and
+//!   from the app's clock), typed in rupees and read by `validate::paise_from_text` (F-I5), or the
+//!   old integer paise. `POST /api/card/breakdown` → the plan's `CardOut` plus the EMIs and
 //!   pending charges behind it.
 //! * `POST /api/card/emi/{create,update,delete}`, `POST /api/card/pending/{create,clear}`.
 //! * `POST /api/card/{history,reset,delete_transaction}`: the old card page's history. The old app
@@ -18,7 +19,11 @@
 //! that can't be used answer 422 (S2-R27); someone else's card is 404; a pay-from account that isn't
 //! theirs is 400.
 
-use axum::{extract::State, Extension, Json};
+use axum::{
+    extract::State,
+    response::{IntoResponse, Response},
+    Extension, Json,
+};
 use serde::{Deserialize, Serialize};
 
 use super::{begin_write, finish_write, plan::IdOut};
@@ -30,7 +35,7 @@ use crate::{
     },
     http::{
         auth::User,
-        error::{bad_request, not_found, unprocessable, AppError},
+        error::{bad_request, invalid_field, not_found, unprocessable, AppError},
     },
     rules::{dates::month_key_of, money::cash::CardOut},
     state::AppState,
@@ -226,15 +231,61 @@ pub async fn get_card(State(state): State<AppState>, Extension((user_id, _)): Us
     }))
 }
 
-#[derive(Deserialize)]
+/// The bank app's figures: as typed in rupees (`total_due`, `outstanding`, `unbilled_spent`,
+/// `unbilled_credit`, through `validate::paise_from_text`; F-I5), or the old body's integer paise
+/// (S2-R32). Text wins over paise; a blank text counts as not given.
+#[derive(Deserialize, ts_rs::TS)]
 pub struct SnapshotPayload {
     pub card_id: String,
-    pub total_due_paise: i64,
-    pub outstanding_paise: i64,
+    #[serde(default)]
+    #[ts(optional)]
+    pub total_due: Option<String>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub outstanding: Option<String>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub unbilled_spent: Option<String>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub unbilled_credit: Option<String>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub total_due_paise: Option<i64>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub outstanding_paise: Option<i64>,
+    #[serde(default)]
+    #[ts(optional)]
     pub unbilled_spent_paise: Option<i64>,
+    #[serde(default)]
+    #[ts(optional)]
     pub unbilled_credit_paise: Option<i64>,
     /// For a card's first snapshot: true (default) = owed before tracking began, not new spending.
+    #[serde(default)]
+    #[ts(optional)]
     pub starting_balance: Option<bool>,
+}
+
+/// One figure of a snapshot: the typed text (named by its form label in a refusal) or the old paise.
+/// `Ok(None)` when neither is given, or the text is blank.
+fn snapshot_figure(field: &str, label: &str, text: Option<&str>, paise: Option<i64>) -> Result<Option<i64>, Response> {
+    match (text.map(str::trim).filter(|t| !t.is_empty()), paise) {
+        (Some(t), _) => validate::paise_from_text(t).map(Some).map_err(|msg| invalid_field(field, format!("{label}: {msg}"))),
+        (None, Some(p)) => validate::non_negative_amount(p).map(Some).map_err(|_| invalid_field(field, format!("{field}_paise must be between 0 and the supported maximum"))),
+        _ => Ok(None),
+    }
+}
+
+impl SnapshotPayload {
+    /// (total due, outstanding, unbilled spent, unbilled credit) in paise, or the 422 to answer.
+    fn figures(&self) -> Result<(i64, i64, Option<i64>, Option<i64>), Response> {
+        let total_due = snapshot_figure("total_due", "Statement due", self.total_due.as_deref(), self.total_due_paise)?.ok_or_else(|| invalid_field("total_due", "Type the statement due."))?;
+        let outstanding = snapshot_figure("outstanding", "Outstanding", self.outstanding.as_deref(), self.outstanding_paise)?.ok_or_else(|| invalid_field("outstanding", "Type the outstanding."))?;
+        let spent = snapshot_figure("unbilled_spent", "Spent, not yet billed", self.unbilled_spent.as_deref(), self.unbilled_spent_paise)?;
+        let credit = snapshot_figure("unbilled_credit", "Credits, not yet billed", self.unbilled_credit.as_deref(), self.unbilled_credit_paise)?;
+        Ok((total_due, outstanding, spent, credit))
+    }
 }
 
 #[derive(Debug, Serialize, ts_rs::TS)]
@@ -246,22 +297,18 @@ pub struct SnapshotOut {
 }
 
 /// `POST /api/card/snapshot`: the bank app's four numbers for a card.
-pub async fn snapshot(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<SnapshotPayload>) -> Result<Json<SnapshotOut>, AppError> {
-    for (field, value) in [
-        ("total_due_paise", p.total_due_paise),
-        ("outstanding_paise", p.outstanding_paise),
-        ("unbilled_spent_paise", p.unbilled_spent_paise.unwrap_or(0)),
-        ("unbilled_credit_paise", p.unbilled_credit_paise.unwrap_or(0)),
-    ] {
-        validate::non_negative_amount(value).map_err(|_| unprocessable(format!("{field} must be between 0 and the supported maximum")))?;
-    }
+pub async fn snapshot(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<SnapshotPayload>) -> Result<Response, AppError> {
+    let (total_due, outstanding, spent, credit) = match p.figures() {
+        Ok(f) => f,
+        Err(r) => return Ok(r),
+    };
     let (mut tx, _) = begin_write(&state, &user_id).await?;
     if !card_is_theirs(&mut tx, &user_id, &p.card_id).await? {
         return Err(not_found(CARD_NOT_FOUND));
     }
-    let id = db::insert_snapshot(&mut tx, &p.card_id, p.total_due_paise, p.outstanding_paise, p.unbilled_spent_paise, p.unbilled_credit_paise, p.starting_balance, &to_rfc3339(state.now())).await?;
+    let id = db::insert_snapshot(&mut tx, &p.card_id, total_due, outstanding, spent, credit, p.starting_balance, &to_rfc3339(state.now())).await?;
     finish_write(&state, &user_id, tx).await?;
-    Ok(Json(SnapshotOut { transaction_id: id.clone(), snapshot_id: id, status: true }))
+    Ok(Json(SnapshotOut { transaction_id: id.clone(), snapshot_id: id, status: true }).into_response())
 }
 
 /// A card's bills as the plan has them, and what is behind them.

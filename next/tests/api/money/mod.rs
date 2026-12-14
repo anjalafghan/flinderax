@@ -3,6 +3,7 @@
 //! `import.rs`, `schema.rs` and `lifecycle.rs`.
 
 mod balance;
+mod card_text;
 mod cards;
 mod checks;
 mod goals;

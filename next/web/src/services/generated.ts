@@ -1134,6 +1134,12 @@ export type CardListItem = { card_id: string, card_name: string, card_bank: stri
 
 export type CardDetail = { card_id: string, card_name: string, card_bank: string, card_primary_color: [number, number, number], card_secondary_color: [number, number, number], last_4_digits: string | null, last_total_due_paise: number, last_delta_paise: number, statement_day: number | null, due_day: number | null, credit_limit_paise: number | null, pay_from_account_id: string | null, };
 
+export type SnapshotPayload = { card_id: string, total_due?: string, outstanding?: string, unbilled_spent?: string, unbilled_credit?: string, total_due_paise?: number, outstanding_paise?: number, unbilled_spent_paise?: number, unbilled_credit_paise?: number, 
+/**
+ * For a card's first snapshot: true (default) = owed before tracking began, not new spending.
+ */
+starting_balance?: boolean, };
+
 export type SnapshotOut = { snapshot_id: string, 
 /**
  * The history entry's id: the snapshot's own (the old app's `card_events` mirror is gone).
