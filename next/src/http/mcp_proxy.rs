@@ -46,6 +46,12 @@ const RESPONSE_HEADERS: [HeaderName; 4] = [
     HeaderName::from_static("mcp-session-id"),
 ];
 
+/// Everything the Bun child's environment holds: it starts from a cleared one (the server's holds
+/// `PASETO_KEY`, `DATES_URL_KEY`, `DATABASE_URL` and the job tokens, none of which the connector
+/// needs: it only calls the API back with the caller's own token). `PATH` and `HOME` are passed
+/// through for Bun itself; the rest are set here.
+const CHILD_ENV: [&str; 7] = ["PATH", "HOME", "PORT", "JOY_MCP_BIND", "JOY_URL", "JOY_MCP_HOSTS", "NODE_ENV"];
+
 /// How long Bun may sit unused before it is stopped.
 const IDLE: Duration = Duration::from_secs(10 * 60);
 /// How long a request waits for a starting Bun to listen.
@@ -86,7 +92,14 @@ impl Sidecar {
                 Err(e) => warn!("MCP: lost the process: {e}; starting again"),
             }
         }
-        let spawned = tokio::process::Command::new(&self.bun)
+        let mut command = tokio::process::Command::new(&self.bun);
+        command.env_clear();
+        for name in ["PATH", "HOME"] {
+            if let Some(value) = std::env::var_os(name) {
+                command.env(name, value);
+            }
+        }
+        command
             .arg("run")
             .arg(&self.entry)
             .env("PORT", self.port.to_string())
@@ -94,8 +107,14 @@ impl Sidecar {
             .env("JOY_URL", &self.joy_url)
             .env("JOY_MCP_HOSTS", &self.hosts)
             .env("NODE_ENV", "production")
-            .kill_on_drop(true)
-            .spawn();
+            .kill_on_drop(true);
+        // Nothing beyond the list may be added here (the environment was cleared above).
+        let extra = command.as_std().get_envs().find(|(k, _)| !CHILD_ENV.iter().any(|c| k == c)).map(|(k, _)| k.to_owned());
+        if let Some(name) = extra {
+            error!("MCP: refusing to pass {name:?} to the connector");
+            return false;
+        }
+        let spawned = command.spawn();
         match spawned {
             Ok(child) => *slot = Some(child),
             Err(e) => {
@@ -238,7 +257,8 @@ mod tests {
     /// A stand-in for `bun run <entry>`: a tiny HTTP server on `$PORT`.
     fn fake_bun(dir: &std::path::Path) -> String {
         let path = dir.join("fake-bun.sh");
-        std::fs::write(&path, "#!/bin/sh\nexec python3 -m http.server \"$PORT\" --bind 127.0.0.1\n").unwrap();
+        // It records the environment it was given, then serves.
+        std::fs::write(&path, "#!/bin/sh\nenv > \"$(dirname \"$0\")/env.txt\"\nexec python3 -m http.server \"$PORT\" --bind 127.0.0.1\n").unwrap();
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -267,6 +287,19 @@ mod tests {
         s.touch();
         assert!(s.ensure_running().await, "started on demand");
         assert!(tokio::net::TcpStream::connect(("127.0.0.1", port)).await.is_ok());
+        // The child gets a cleared environment plus only what it needs: no server secret (the
+        // login key, the link key, the database, the backup and push tokens) ever reaches it.
+        let env = std::fs::read_to_string(dir.join("env.txt")).unwrap();
+        let keys: Vec<&str> = env.lines().filter_map(|l| l.split_once('=').map(|(k, _)| k)).collect();
+        // `sh` itself adds PWD, SHLVL and `_`.
+        let shell = ["PWD", "OLDPWD", "SHLVL", "_"];
+        for k in &keys {
+            assert!(CHILD_ENV.contains(k) || shell.contains(k), "{k} reached the MCP child");
+        }
+        for secret in ["PASETO_KEY", "DATES_URL_KEY", "DATABASE_URL", "SIGNUP_CODE", "BACKUP_RUN_TOKEN", "PUSH_RUN_TOKEN", "VAPID_PRIVATE_KEY", "FLY_API_TOKEN"] {
+            assert!(!keys.contains(&secret), "{secret}");
+        }
+        assert!(env.contains("JOY_URL=http://127.0.0.1:1\n") && keys.contains(&"PATH"), "{env}");
         assert!(s.ensure_running().await, "a second request reuses it");
         // Used a moment ago: kept.
         s.stop_if_idle().await;

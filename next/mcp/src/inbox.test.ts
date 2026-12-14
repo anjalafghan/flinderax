@@ -107,3 +107,20 @@ test("the inbox prompt never asks for a tool that is gone", () => {
   expect(SORT_INBOX_PROMPT).toContain("money_dismiss_unrecognized");
   expect(SORT_INBOX_PROMPT).not.toContain("money_add_transaction");
 });
+
+test("parsing an alert clears it only when the parse answers created (T6-I2)", async () => {
+  for (const [status, cleared] of [["created", true], ["duplicate", false], ["unrecognized", false]] as const) {
+    const { mcp, calls } = await connect((p) => (p === "/api/ingest/parse" ? json({ status, transaction: null }) : json({ status: true })));
+    const r = (await mcp.callTool({ name: "money_parse_text", arguments: { text: "Sent Rs.300 to CAFE EXAMPLE", alert_id: "al7" } })) as any;
+    expect(r.isError).toBeFalsy();
+    expect(calls.map((c) => c.p)).toEqual(cleared ? ["/api/ingest/parse", "/api/ingest/unrecognized/dismiss"] : ["/api/ingest/parse"]);
+    if (cleared) expect(calls[1]).toMatchObject({ k: "mcp-dismiss:al7", b: { alert_id: "al7" } });
+    expect(r.content[0].text).toContain(cleared ? "cleared from the inbox" : "stays in the inbox");
+  }
+});
+
+test("the inbox prompt clears a text only on created, never on duplicate", () => {
+  expect(SORT_INBOX_PROMPT).toContain("alert_id");
+  expect(SORT_INBOX_PROMPT).toContain("only when it answers created");
+  expect(SORT_INBOX_PROMPT).not.toContain("created or duplicate");
+});

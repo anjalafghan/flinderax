@@ -6,7 +6,7 @@ import { NEAR_PROMPT, nearSlips, type NearArgs } from "./near.ts";
 import { registerCustomDates } from "./custom.ts";
 import { registerDateGroups, rupees } from "./dates.ts";
 import { registerQuery } from "./query.ts";
-import { DATES, MONEY, prompt, tool, type Ctx } from "./register.ts";
+import { DATES, MONEY, allowed, prompt, tool, type Ctx } from "./register.ts";
 import { CATEGORIES, SORT_INBOX_PROMPT, maskDigits, shortHash } from "./inbox.ts";
 
 /** Every tool and prompt this token may use. `scopes` undefined (local stdio) offers all of them.
@@ -94,6 +94,7 @@ const dismissKey = (alertId: string) => `mcp-dismiss:${alertId}`.slice(0, 100);
  * parser, clear them. */
 function registerInbox(ctx: Ctx) {
   const { client } = ctx;
+  const canClear = allowed(ctx, ["inbox:write"]);
 
   tool(
     ctx,
@@ -138,11 +139,24 @@ function registerInbox(ctx: Ctx) {
       write: true,
       fallback: "Could not parse it.",
       description:
-        "Run joy's own bank-text parser on one message (say a cleaned-up copy of an unrecognised text). If it reads it, the transaction is saved with the card or account matched, exactly as if the phone had forwarded it; the answer says created, duplicate or unrecognized. Sending the same text again does nothing. Ask the person first.",
-      input: { text: z.string().min(1).max(2000) },
+        "Run joy's own bank-text parser on one message (say a cleaned-up copy of an unrecognised text). If it reads it, the transaction is saved with the card or account matched, exactly as if the phone had forwarded it; the answer says created, duplicate or unrecognized. Sending the same text again does nothing. Pass alert_id (from money_unrecognized) to clear that alert from the inbox, which happens only when the answer is created: a duplicate or unrecognized answer leaves it for the person. Ask the person first.",
+      input: { text: z.string().min(1).max(2000), alert_id: z.string().min(1).max(80).optional() },
     },
-    async ({ text }: { text: string }) =>
-      client.post("/api/ingest/parse", { text }, `mcp-parse:${await shortHash(text)}`),
+    async ({ text, alert_id }: { text: string; alert_id?: string }) => {
+      const res = (await client.post("/api/ingest/parse", { text }, `mcp-parse:${await shortHash(text)}`)) as { status?: string };
+      if (!alert_id) return res;
+      // Only a new transaction means the alert is done with: a duplicate may be a different
+      // payment the parser matched to an old one, so the person decides (T6-I2).
+      let note: string;
+      if (res.status !== "created") note = `Parsed: ${res.status ?? "unknown"}. The alert stays in the inbox.`;
+      else if (!canClear) note = "Parsed: created. This token can't clear the inbox, so the alert stays in the inbox until it expires.";
+      else
+        note = await client.post("/api/ingest/unrecognized/dismiss", { alert_id }, dismissKey(alert_id)).then(
+          () => "Parsed: created. The alert is cleared from the inbox.",
+          () => "Parsed: created. The alert could not be cleared, so it stays in the inbox; clear it with money_dismiss_unrecognized.",
+        );
+      return { ...res, inbox: note };
+    },
   );
 
   prompt(
