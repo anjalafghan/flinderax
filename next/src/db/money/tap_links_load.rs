@@ -11,6 +11,7 @@ use crate::{http::error::AppError, rules::{dates::parse_ymd_prefix, money::trans
 use super::{in_order, MoveFact, RowTuple, Seen, TapFact};
 use crate::db::money::{cards::local_day_of, transfers::{Ctx, Row}};
 use crate::rules::money::account::{sql::{RESERVE, SPENDING}, Role};
+use crate::rules::pairing::{nearest_pairs, Dated};
 
 /// The user's taps from a spending account into a reserve, and take backs' moves back from a reserve
 /// to a spending account (F-C4), tapped `lo..=hi` (local days).
@@ -109,18 +110,17 @@ pub(super) fn pair(credits: &[&Seen], debits: &[&Seen], moves: &[MoveFact]) -> H
             taken.insert(d.to_string());
         }
     }
-    for c in credits {
-        if out.contains_key(&c.row.txn_id) {
-            continue;
-        }
-        let best = debits
-            .iter()
-            .filter(|d| !taken.contains(&d.row.txn_id) && near(&c.row, &d.row))
-            .min_by(|a, b| ((a.row.on - c.row.on).whole_days().abs(), &a.order).cmp(&((b.row.on - c.row.on).whole_days().abs(), &b.order)));
-        if let Some(d) = best {
-            out.insert(c.row.txn_id.clone(), d.row.txn_id.clone());
-            taken.insert(d.row.txn_id.clone());
-        }
+    // The rest, nearest first, then the debit stored first (txn ids are unique, so a row is one entry).
+    let open: Vec<&Seen> = credits.iter().copied().filter(|c| !out.contains_key(&c.row.txn_id)).collect();
+    let free: Vec<&Seen> = debits.iter().copied().filter(|d| !taken.contains(&d.row.txn_id)).collect();
+    for (c, d) in nearest_pairs(&open, &free, MATCH_DAYS, |c, d| c.row.amount == d.row.amount, |_, d| d.order.clone()) {
+        out.insert(open[c].row.txn_id.clone(), free[d].row.txn_id.clone());
     }
     out
+}
+
+impl Dated for Seen {
+    fn day(&self) -> Date {
+        self.row.on
+    }
 }
