@@ -390,13 +390,22 @@ JOY_CUTOVER_IMPORT` → `0`.
    "Authorization: Bearer <your joy_ token>"`. Then in Claude call `money_summary` and
    `dates_groups`. Until this is done the old entry keeps working through a password session
    (unscoped, unaudited): accepted for the switch-over window only.
-3. **OWNER: the daily backup pull.** Point the daily job (`<where the daily job lives: launchd plist
-   or crontab>`; none was found on this Mac) at next's script, with the secret noted in 1.5 (on
-   14 Dec production had only `PUSH_RUN_TOKEN`, so the token is its value):
-   `BACKUP_RUN_TOKEN="$(security find-generic-password -s <keychain item> -w)" bash <absolute path to
-   the repo>/next/scripts/pull-backup.sh <backup folder>`. Run it once by hand: it saves
-   `<backup folder>/db/next-<today>.db` (integrity checked) and the photos under flat names
-   `<couple id>~<file>`; to restore one, split at the first `~` into `joy-photos/<couple id>/<file>`.
+3. **OWNER: the daily backup pull** (a launchd job at 10:30, `next/scripts/backup-job/`; it wraps
+   `pull-backup.sh`). Steps, in your terminal:
+   1. Make sure Fly has the token: `fly secrets list -a joy` should show `BACKUP_RUN_TOKEN`; if not,
+      `fly secrets set BACKUP_RUN_TOKEN=<a long random value> -a joy`. (On 14 Dec production had only
+      `PUSH_RUN_TOKEN`, which next reads as the fallback: then use its value as the token below.)
+   2. Put the same value in the keychain item `joy-backup` (it prompts for the value):
+      `security add-generic-password -s joy-backup -a joy -w`.
+   3. From the repo run `bash next/scripts/backup-job/install.sh` (add `--dest DIR` to change the
+      folder; the default is `~/joy-backups`). It refuses, printing the command above, if the item is
+      missing. `--uninstall` removes the job.
+   4. Run it once now: `launchctl kickstart gui/$(id -u)/dev.joy.backup`. A missed 10:30 run (Mac
+      asleep) happens on wake.
+   5. Check it ran: `tail ~/Library/Logs/joy-backup.log` shows a line `<time> ok: done: next-<today>.db
+      ...` (or `failed: <reason>`, exit 1), and `ls ~/joy-backups/db/` has `next-<today>.db`
+      (integrity checked) with the photos in `~/joy-backups/photos/` under flat names
+      `<couple id>~<file>`; to restore one, split at the first `~` into `joy-photos/<couple id>/<file>`.
 4. **OWNER: bank texts, only if they fail.** On a 401 from the hook: Me → Bank texts → new key, and
    paste it into the iPhone shortcut. Nothing else about the shortcut changes.
 5. **OWNER: statement notes.** Money → Import a statement with the latest HDFC `.txt`: the counts
