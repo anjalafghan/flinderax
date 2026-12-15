@@ -45,7 +45,7 @@ use crate::{
 
 use super::{
     cards::local_day_of,
-    transfers::{insert_bank_moves, mark_transfer, BankLink, Ctx, Row},
+    transfers::{bills_open_at, insert_bank_moves, mark_transfer, BankLink, Ctx, Row},
 };
 
 #[path = "tap_links_load.rs"]
@@ -383,9 +383,12 @@ pub async fn relink(conn: &mut SqliteConnection, ctx: &mut Ctx, user_id: &str, l
         if want > 0
             && let (Some(c), Some(d)) = (by_id.get(credit.as_str()), debit.as_deref().and_then(|d| by_id.get(d)))
         {
-            let pieces = ctx.pieces(want, c.row.on, None);
-            let link = BankLink { from_account: Some(&d.row.account_id), to_account: &c.row.account_id, to_txn: &c.row.txn_id, from_txn: Some(&d.row.txn_id) };
             let at = if ctx.date_by_row { stored_at(&c.row.created_at).max(stored_at(&d.row.created_at)).min(now) } else { now };
+            // The import dates a pair's moves when it came in: a card bill takes no more of it than
+            // was open then (S2-R51).
+            let then = if ctx.date_by_row { Some(bills_open_at(conn, user_id, &to_rfc3339(at), offset).await?) } else { None };
+            let pieces = ctx.pieces_as_of(want, c.row.on, None, then.as_ref());
+            let link = BankLink { from_account: Some(&d.row.account_id), to_account: &c.row.account_id, to_txn: &c.row.txn_id, from_txn: Some(&d.row.txn_id) };
             insert_bank_moves(conn, user_id, &pieces, &link, at).await?;
             mark_transfer(conn, user_id, &c.row.txn_id).await?;
             mark_transfer(conn, user_id, &d.row.txn_id).await?;

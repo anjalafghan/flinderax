@@ -21,6 +21,8 @@
 //! Called for each bank text (`ingest_text`) and for the rows of an imported statement; the moves
 //! routes (record, undo, "I moved less", purpose) call `tap_links::relink` themselves.
 
+use std::collections::HashMap;
+
 use sqlx::SqliteConnection;
 use time::{Date, OffsetDateTime};
 
@@ -103,12 +105,21 @@ impl Ctx {
     /// A credit from before this pay period is savings for its own period (its card bills are
     /// gone), unless the person says it was card money.
     pub(super) fn pieces(&mut self, amount: i64, on: Date, purpose: Option<Purpose>) -> Vec<Piece> {
+        self.pieces_as_of(amount, on, purpose, None)
+    }
+
+    /// [`Ctx::pieces`], with each card bill taking no more than was open then (`then`, from
+    /// [`bills_open_at`]; S2-R51).
+    pub(super) fn pieces_as_of(&mut self, amount: i64, on: Date, purpose: Option<Purpose>, then: Option<&HashMap<String, i64>>) -> Vec<Piece> {
         if on < self.period_start && purpose != Some(Purpose::Card) {
             let key = pay_period(on, &self.incomes).start.to_string();
             return vec![Piece { kind: "allocation", key, amount }];
         }
         let left = self.open.alloc_left;
-        let pieces = self.open.split(amount, purpose);
+        let pieces = match then {
+            Some(then) => self.open.split_as_of(amount, purpose, then),
+            None => self.open.split(amount, purpose),
+        };
         let to_savings: i64 = pieces.iter().filter(|p| p.kind == "allocation" && p.key == self.open.alloc_key).map(|p| p.amount).sum();
         self.alloc_over += (to_savings - (left - self.open.alloc_left)).max(0);
         pieces
@@ -133,6 +144,37 @@ impl Ctx {
             b.open = b.open.saturating_add(amount);
         }
     }
+}
+
+/// Each card bill's open amount as it stood at the instant `at` (`…Z`): what the card was read to
+/// owe by then, less what was moved for it by then (the moves `moves::coverage` counts). The
+/// import works each pair out as of when it came in (S3-R11), so a card spend read later never
+/// takes part of it (S2-R51).
+pub async fn bills_open_at(conn: &mut SqliteConnection, user_id: &str, at: &str, offset_minutes: i64) -> Result<HashMap<String, i64>, AppError> {
+    let Some(day) = super::cards::local_day_of(at, offset_minutes) else { return Ok(HashMap::new()) };
+    let cards = super::cards::load_breakdowns_at(conn, user_id, day, at, offset_minutes).await?;
+    let covered: HashMap<String, i64> = sqlx::query_as::<_, (String, i64)>(
+        "SELECT move_key, SUM(amount_paise) FROM moves
+          WHERE user_id = ? AND kind = 'card_bill' AND mode <> 'skipped' AND created_at <= ?
+            AND NOT (source = 'bank' AND to_txn_id IS NULL)
+            AND (to_account_id IS NULL OR to_account_id IN (SELECT account_id FROM accounts WHERE role = 'reserve'))
+          GROUP BY move_key",
+    )
+    .bind(user_id)
+    .bind(at)
+    .fetch_all(&mut *conn)
+    .await?
+    .into_iter()
+    .collect();
+    let mut open: HashMap<String, i64> = HashMap::new();
+    for c in &cards {
+        for (amount, due) in [(c.due_now_paise, c.due_date), (c.next_bill_est_paise, c.next_due_date)] {
+            let key = bill_key(&c.card_id, due);
+            let left = amount.max(0).saturating_sub(covered.get(&key).copied().unwrap_or(0)).max(0);
+            open.entry(key).or_insert(left);
+        }
+    }
+    Ok(open)
 }
 
 /// Whether a row on `account_id` can be half of a transfer between the spending account and the

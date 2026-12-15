@@ -94,6 +94,24 @@ impl Open {
         }
         pieces
     }
+
+    /// Splits as [`Open::split`], with each bill open no more than it was at the instant the pieces
+    /// stand for: `then` is each bill's open amount then (a bill not in it was not open). The import
+    /// dates a pair's own moves when the pair came in (S3-R11), so a card spend read after that
+    /// never takes part of the pair as card money (S2-R51). What a bill takes still comes off its
+    /// open amount now.
+    pub fn split_as_of(&mut self, amount: i64, purpose: Option<Purpose>, then: &std::collections::HashMap<String, i64>) -> Vec<Piece> {
+        let now: Vec<i64> = self.bills.iter().map(|b| b.open).collect();
+        for b in &mut self.bills {
+            b.open = b.open.min(then.get(&b.key).copied().unwrap_or(0).max(0));
+        }
+        let capped: Vec<i64> = self.bills.iter().map(|b| b.open).collect();
+        let pieces = self.split(amount, purpose);
+        for ((b, now), capped) in self.bills.iter_mut().zip(now).zip(capped) {
+            b.open = now.saturating_sub(capped.saturating_sub(b.open));
+        }
+        pieces
+    }
 }
 
 /// Whether a credit into the reserve could be money the person moved there themselves: not a
@@ -145,6 +163,19 @@ mod tests {
         assert_eq!(o.split(1_000, None), vec![piece("card_bill", "c:2026-12-14", 100), piece("card_bill", "c:2027-01-14", 200), piece("allocation", "2026-12-01", 700)]);
         let mut o = open(0, &[("c:none", 0)]);
         assert_eq!(o.split(2_700_000, None), vec![piece("allocation", "2026-12-01", 2_700_000)]);
+    }
+
+    #[test]
+    fn a_bill_takes_no_more_than_was_open_then() {
+        // S2-R51: a ₹49 card spend read after the transfer came in is not paid by it.
+        let then: std::collections::HashMap<String, i64> = [("c:2027-01-12".to_string(), 0), ("c:2026-12-12".to_string(), 300)].into_iter().collect();
+        let mut o = open(0, &[("c:2026-12-12", 500), ("c:2027-01-12", 4_900), ("c:2027-02-12", 700)]);
+        assert_eq!(o.split_as_of(2_700_000, None, &then), vec![piece("card_bill", "c:2026-12-12", 300), piece("allocation", "2026-12-01", 2_699_700)]);
+        // What was open now stays open, less what was taken.
+        assert_eq!(o.bills.iter().map(|b| b.open).collect::<Vec<_>>(), [200, 4_900, 700]);
+        // Savings still come first.
+        let mut o = open(1_000, &[("c:2026-12-12", 500)]);
+        assert_eq!(o.split_as_of(1_200, None, &then), vec![piece("allocation", "2026-12-01", 1_000), piece("card_bill", "c:2026-12-12", 200)]);
     }
 
     #[test]
