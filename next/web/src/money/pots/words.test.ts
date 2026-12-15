@@ -40,7 +40,8 @@ describe("pot words", () => {
     expect(savingsText(pots.savings)).toBe("Savings ₹6,839 short, back on track by March");
     const unpaced: SavingsOut = { ...pots.savings, back_on_track_by: null, refill: [], no_refill_paise: 683_900, no_refill_goal: "Backup" };
     expect(savingsText(unpaced)).toBe("Savings ₹6,839 short, no refill set yet");
-    expect(savingsText({ ...unpaced, gap_paise: 0, dipped_paise: 0, no_refill_paise: 0 })).toBe("Savings on track");
+    expect(savingsText({ ...unpaced, gap_paise: 683_900, dipped_paise: 683_900, back_with_move_paise: 100_000, short_paise: 1_267_800 })).toBe("Savings ₹12,678 short, no refill set yet");
+    expect(savingsText({ ...unpaced, gap_paise: 0, dipped_paise: 0, short_paise: 0, no_refill_paise: 0 })).toBe("Savings on track");
   });
 
   test("no percentage anywhere", () => {

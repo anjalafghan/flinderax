@@ -36,6 +36,16 @@ describe("Today", () => {
     expect(last.className).toContain("text-accent-red");
   });
 
+  test("a gap that all goes back with this month's move shows no gap link and no red", async () => {
+    const savings = { ...plan.pots.savings, gap_paise: 145_000, dipped_paise: 0, back_with_move_paise: 145_000, short_paise: 0, back_on_track_by: null, refill: [] };
+    const moved = { ...plan, month_line: "Spending is on track.", pots: { ...plan.pots, savings }, accounts: plan.accounts.map((a) => (a.account_id === "kotak" ? { ...a, gap: { paise: 145_000, causes: [], text: "₹1,450 short" } } : a)) };
+    mockApi({ "/api/dashboard/summary": moved });
+    renderPage(<TodayPage />);
+    await screen.findByRole("heading", { name: "Left to spend until payday" });
+    expect(screen.queryByText(/short/)).toBeNull();
+    expect(screen.getAllByText("₹1,450 goes back to savings with this month's move").length).toBeGreaterThan(0);
+  });
+
   test("a failed load says so", async () => {
     mockApi({ "/api/dashboard/summary": failWith(500, { message: "Not now" }) });
     renderPage(<TodayPage />);

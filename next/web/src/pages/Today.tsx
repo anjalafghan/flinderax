@@ -30,10 +30,10 @@ export default function TodayPage() {
           <Freshness account={bank} updatedAt={query.dataUpdatedAt} />
           <SavingsDip savings={plan.pots.savings} accountName={reserve?.name ?? "Savings"} />
           {plan.accounts
-            .filter((a) => a.gap)
+            .filter((a) => a.gap && !(a.account_id === plan.pots.savings.account_id && plan.pots.savings.short_paise === 0))
             .map((a) => (
               <Link key={a.account_id} to={`/money#account-${a.account_id}`} viewTransition className="inline-flex min-h-11 items-center text-body-md font-semibold text-accent-red underline-offset-2 hover:underline">
-                {a.name} is {inr(a.gap!.paise)} short
+                {a.name} is {inr(a.account_id === plan.pots.savings.account_id ? plan.pots.savings.short_paise : a.gap!.paise)} short
               </Link>
             ))}
         </>
