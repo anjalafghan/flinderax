@@ -177,6 +177,70 @@ async fn a_pair_is_split_as_of_its_second_text_debit_first() {
     a_pair_is_split_as_of_its_second_text(false).await;
 }
 
+/// The top-up already met, and a Visa billed on the 20th, due on the 8th, paid from Kotak, owing
+/// `unbilled` paise on 9 Dec. Returns the next bill's key.
+async fn met_with_card(t: &TestApp, s: &Session, p: &str, unbilled: i64) -> String {
+    exec(t, s, p, "INSERT INTO moves (move_id, user_id, kind, move_key, amount_paise, mode, from_account_id, to_account_id, created_at, source)
+        VALUES ('{p}met', '{u}', 'allocation', '2026-12-01', 100000000, 'already_covered', '{p}hdfc', '{p}kotak', '2026-12-01T09:00:00Z', 'tap')").await;
+    exec(t, s, p, "INSERT INTO cards (card_id, user_id, card_name, card_bank, card_primary_color, card_secondary_color, statement_day, due_day, pay_from_account_id)
+        VALUES ('{p}visa', '{u}', 'Visa', 'HDFC', 0, 0, 20, 8, '{p}kotak')").await;
+    exec(t, s, p, &format!("INSERT INTO card_snapshots (snapshot_id, card_id, total_due_paise, outstanding_paise, unbilled_spent_paise, unbilled_credit_paise, created_at)
+        VALUES ('{{p}}snap0', '{{p}}visa', 0, {unbilled}, {unbilled}, 0, '2026-12-09T06:00:00Z')")).await;
+    format!("{p}visa:2027-01-08")
+}
+
+/// (kind, amount, created_at) of the user's own bank moves (no tap's).
+async fn own_moves(t: &TestApp, s: &Session) -> Vec<(String, i64, String)> {
+    sqlx::query_as("SELECT kind, amount_paise, created_at FROM moves WHERE user_id = ? AND source = 'bank' AND tap_id IS NULL AND amount_paise > 0 ORDER BY kind")
+        .bind(&s.user_id)
+        .fetch_all(&t.db)
+        .await
+        .unwrap()
+}
+
+/// C15-R1: a pair worked again later (a tap recorded after it takes part of it) keeps its own
+/// instant: its moves stay dated when it came in, and its card money is no more than the card
+/// owed then, whatever was spent on the card since.
+#[tokio::test]
+async fn a_pair_worked_again_later_keeps_its_instant() {
+    let t = app().await;
+    let s = person(&t).await;
+    let p = seed(&t, &s).await;
+    met_with_card(&t, &s, &p, 20_000).await;
+    paste(&t, &s, &debit_text(1_000, "10Dec26", "SELF", 430512345693)).await;
+    paste(&t, &s, &credit_text(1_000, "10Dec26", 430512345694)).await;
+    let t2 = "2026-12-10T04:30:00Z".to_string();
+    assert_eq!(own_moves(&t, &s).await, [("allocation".to_string(), 80_000, t2.clone()), ("card_bill".into(), 20_000, t2.clone())]);
+    // ₹3,000 spent on the card an hour later; then, at noon, "I moved ₹400" takes part of the pair.
+    exec(&t, &s, &p, "INSERT INTO card_snapshots (snapshot_id, card_id, total_due_paise, outstanding_paise, unbilled_spent_paise, unbilled_credit_paise, created_at)
+        VALUES ('{p}snap1', '{p}visa', 0, 320000, 320000, 0, '2026-12-10T05:30:00Z')").await;
+    let noon = app_at(Some(t.db.clone()), datetime!(2026-12-10 06:30:00 UTC)).await;
+    tap(&noon, &s, &p, "allocation", "2026-12-01", 40_000).await;
+    assert_eq!(own_moves(&t, &s).await, [("allocation".to_string(), 40_000, t2.clone()), ("card_bill".into(), 20_000, t2)]);
+}
+
+/// C15-R2: after "not a transfer of mine" frees a card tap, the tap still covers its bill, so a pair
+/// worked again then puts no card money on that bill.
+#[tokio::test]
+async fn a_pair_never_puts_card_money_on_a_bill_a_tap_covers() {
+    let t = app().await;
+    let s = person(&t).await;
+    let p = seed(&t, &s).await;
+    let bill = met_with_card(&t, &s, &p, 100_000).await;
+    tap(&t, &s, &p, "card_bill", &bill, 100_000).await;
+    let first = paste(&t, &s, &credit_text(1_000, "10Dec26", 430512345696)).await;
+    paste(&t, &s, &debit_text(1_500, "10Dec26", "SELF", 430512345697)).await;
+    paste(&t, &s, &credit_text(1_500, "10Dec26", 430512345698)).await;
+    // The tap took the ₹1,000 credit; the ₹1,500 pair is extra savings (the bill is covered).
+    let t2 = "2026-12-10T04:30:00Z".to_string();
+    assert_eq!(own_moves(&t, &s).await, [("allocation".to_string(), 150_000, t2.clone())]);
+    let txn = first["transaction"]["txn_id"].as_str().unwrap();
+    let r = post_as(&t, &s, "/api/moves/purpose", json!({"txn_id": txn, "purpose": "none"})).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    // The tap takes ₹1,000 of the ₹1,500 pair now; the rest is still savings, never card money.
+    assert_eq!(own_moves(&t, &s).await, [("allocation".to_string(), 50_000, t2)]);
+}
+
 #[tokio::test]
 async fn tap_then_bank_texts_move_once() {
     let t = app().await;
