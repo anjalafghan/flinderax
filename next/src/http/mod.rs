@@ -17,6 +17,7 @@ pub mod money;
 pub mod people;
 pub mod ratelimit;
 pub mod reminders;
+pub mod server_errors;
 pub mod tokens;
 pub mod today;
 pub mod week;
@@ -124,6 +125,7 @@ pub fn build_router_with(state: AppState, extra: Router) -> Router {
         .with_state(state.clone())
         .merge(api(&state))
         .merge(extra)
+        .route_layer(middleware::from_fn_with_state(state.clone(), server_errors::layer))
         // A route layer runs after routing, so the span can name the matched template.
         .route_layer(
             TraceLayer::new_for_http()

@@ -18,5 +18,6 @@ mod read_routes;
 mod route_contract;
 mod schema;
 mod today;
+mod server_errors;
 mod tokens;
 mod week;

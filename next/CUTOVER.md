@@ -13,9 +13,8 @@ was left out of Stage 1 on purpose; tick it off when it lands.
       under `BACKUP_RUN_TOKEN`. Fly volume snapshots stay on. Photos are listed per couple folder
       under flat names `<couple id>~<file>` (the old app listed none); pull them with
       `next/scripts/pull-backup.sh` (Task 15 points the owner's daily job at it).
-- Deferred: **a `server_errors` writer**. The table exists (and is on the export deny list) but
-      nothing counts per-route 5xx into it yet. Why safe: diagnostics only; `/api/internal/errors`
-      answers the table (empty until a writer exists), so `pull-backup.sh` still finishes.
+- [x] **A `server_errors` writer**: done (Stage 5, Task 7): every 5xx from a matched route adds one to
+      `server_errors` by day, route template and status; `/api/internal/errors` lists them.
 
 ## Environment
 
