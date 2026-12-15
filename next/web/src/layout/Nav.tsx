@@ -231,7 +231,7 @@ export function Nav() {
         </header>
       )}
       <header className="sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-separator bg-sidebar px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))] lg:hidden">
-        <Link to="/" className="inline-flex min-w-0 items-center gap-2.5 no-underline" aria-label="joy, today">
+        <Link to="/" className="inline-flex min-h-11 min-w-0 items-center gap-2.5 no-underline" aria-label="joy, today">
           <span aria-hidden className="flex h-7 w-7 shrink-0 items-center justify-center rounded-pill border border-separator bg-raised text-foreground">
             <Heart className="h-[15px] w-[15px] fill-current" />
           </span>
@@ -240,7 +240,7 @@ export function Nav() {
             <span className="ml-1.5 text-body-sm text-muted-foreground">· {todayLabel(false)}</span>
           </span>
         </Link>
-        <ModeToggle className="h-9 w-9 text-muted-foreground hover:text-foreground" />
+        <ModeToggle className="text-muted-foreground hover:text-foreground" />
       </header>
       <JarPills />
     </>

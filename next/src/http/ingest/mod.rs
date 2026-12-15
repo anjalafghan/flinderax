@@ -122,7 +122,7 @@ pub async fn parse(State(state): State<AppState>, Extension((user_id, _)): User,
     Ok(Json(ingest_text(&state.db, &user_id, &p.text, "paste", received(&state)).await?))
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
 pub struct InboxItem {
     pub alert_id: String,
     pub text: String,
@@ -130,13 +130,13 @@ pub struct InboxItem {
     pub received_at: String,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
 pub struct BankCount {
     pub bank: &'static str,
     pub count: usize,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
 pub struct Inbox {
     pub count: usize,
     pub items: Vec<InboxItem>,

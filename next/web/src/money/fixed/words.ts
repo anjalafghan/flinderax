@@ -43,12 +43,14 @@ export const byDay = (cs: CommitmentOut[]) =>
 /** The inputs of the form a refusal can be shown beside. */
 export type Field = "label" | "amount" | "day" | "every" | "first" | "due" | "category" | "account" | "spread";
 
+const FIELDS: readonly string[] = ["label", "amount", "day", "every", "first", "due", "category", "account", "spread"];
+
 /**
- * The field a refusal from the fixed payment create and update routes is about, and its words with the
- * server's field names put plainly. The server sends `field: null` for these, so the message says
- * which; one it can't place is shown under the form (`field: null`).
+ * A refusal from the fixed payment create and update routes: the input it is about (the `field` the
+ * server names, one this form has) and its words with the server's field names put plainly. A refusal
+ * with no input of its own has `field: null` and is shown under the form.
  */
-export function errorField(message: string): { field: Field | null; message: string } {
+export function errorField(message: string, field?: string | null): { field: Field | null; message: string } {
   const plain = message
     .replace(/\s*\(first_month, like 2026-12\)/, "")
     .replace(/^day_of_month\b/, "The day")
@@ -59,24 +61,5 @@ export function errorField(message: string): { field: Field | null; message: str
     .replace(/^label is required$/, "Give it a name")
     .replace(/^label is too long$/, "That name is too long")
     .replace(/end_month/g, "its last month");
-  const field: Field | null = /^label\b/.test(message)
-    ? "label"
-    : /amount/i.test(message)
-      ? "amount"
-      : /day_of_month/.test(message)
-        ? "day"
-        : /every_months/.test(message)
-          ? "every"
-          : /first_month|first due/.test(message)
-            ? "first"
-            : /due_month/.test(message)
-              ? "due"
-              : /^category\b/.test(message)
-                ? "category"
-                : /account/i.test(message)
-                  ? "account"
-                  : /through the month/.test(message)
-                    ? "spread"
-                    : null;
-  return { field, message: plain };
+  return { field: field && FIELDS.includes(field) ? (field as Field) : null, message: plain };
 }

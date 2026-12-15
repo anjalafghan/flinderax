@@ -264,10 +264,10 @@ pub struct BeforeAnswerOut {
 pub enum AnswerRefusal {
     PartsDontAddUp,
     WantNeedsAGoal,
-    NeedNeedsABill,
     NotAWantGoal,
     NotANeed,
-    /// A need names a goal and a bill: it is one or the other.
+    /// A need names a goal and a bill: it is one or the other. Naming neither is allowed ("Not one in
+    /// particular", T4-c1): it draws like an unnamed need, on the need goals in the dip order.
     GoalOrBill,
     /// A want whose envelope is kept in another account.
     NotInThisAccount,
@@ -282,7 +282,6 @@ impl AnswerRefusal {
         match self {
             Self::PartsDontAddUp => "The parts must add up to the withdrawal, each more than ₹0",
             Self::WantNeedsAGoal => "Pick the want it was for, or say it was a want from savings",
-            Self::NeedNeedsABill => "Pick the bill or need it was for",
             Self::NotAWantGoal => "That is not one of your wants",
             Self::NotANeed => "That is not one of your bills or needs",
             Self::GoalOrBill => "Pick the bill or the need goal, not both",
@@ -402,7 +401,6 @@ pub(crate) fn check(debit: &QuestionOut, parts: &[AnswerPart], goals: &[GoalPlan
         match p.kind {
             AnswerKind::Want if p.goal_id.is_none() => return Err(AnswerRefusal::WantNeedsAGoal),
             AnswerKind::Want if bucket(&p.goal_id) != Some(GoalBucket::Wants) => return Err(AnswerRefusal::NotAWantGoal),
-            AnswerKind::Need if p.goal_id.is_none() && p.commitment_id.is_none() => return Err(AnswerRefusal::NeedNeedsABill),
             AnswerKind::Need if p.goal_id.is_some() && p.commitment_id.is_some() => return Err(AnswerRefusal::GoalOrBill),
             AnswerKind::Need if p.goal_id.is_some() && bucket(&p.goal_id) != Some(GoalBucket::Needs) => return Err(AnswerRefusal::NotANeed),
             _ => {}

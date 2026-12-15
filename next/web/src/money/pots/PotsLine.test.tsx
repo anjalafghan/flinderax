@@ -43,4 +43,11 @@ describe("PotsLine", () => {
     expect(savings.getAttribute("href")).toBe("/money");
     expect(savings.className).not.toContain("text-accent-red");
   });
+
+  test("short with no refill pace links 'no refill set yet' to Goals", () => {
+    show({ ...pots, savings: { ...pots.savings, back_on_track_by: null, refill: [], no_refill_paise: 683_900, no_refill_goal: "Backup" } });
+    const savings = screen.getByRole("link", { name: "Savings ₹6,839 short" });
+    expect(savings.getAttribute("href")).toBe("/money#account-kotak");
+    expect(screen.getByRole("link", { name: "no refill set yet" }).getAttribute("href")).toBe("/money/goals");
+  });
 });

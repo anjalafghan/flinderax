@@ -12,8 +12,14 @@ import { paiseToInput, toPaise } from "@/utils/money";
 import { useAccounts } from "../api";
 import { CATEGORIES } from "../transactions/categories";
 import { todayIst } from "../transactions/api";
-import { useCreateCommitment, useUpdateCommitment, type CommitmentPayload } from "./api";
+import { useCreateCommitment, useUpdateCommitment, type CommitmentBody } from "./api";
 import { errorField, MONTHS, type Field } from "./words";
+
+/** The input a refusal names: the `field` of its body. */
+const fieldOf = (e: ApiError): string | null => {
+  const f = (e.data as { field?: unknown } | null)?.field;
+  return typeof f === "string" ? f : null;
+};
 
 type Cadence = "monthly" | "every" | "yearly";
 
@@ -51,22 +57,25 @@ export function PaymentForm({ payment, onDone }: { payment?: CommitmentOut; onDo
   const [account, setAccount] = useState(payment?.account_id ?? "");
   const [spread, setSpread] = useState(payment?.spread ?? false);
   const [paused, setPaused] = useState(payment ? !payment.active : false);
-  const [amountError, setAmountError] = useState<string | null>(null);
+  // What is wrong with the typing, found before anything is sent: the input and its words.
+  const [typed, setTyped] = useState<{ field: Field; message: string } | null>(null);
 
   // The server's refusal, placed beside its field (422), else under the form.
-  const refused = write.error ? (write.error instanceof ApiError && write.error.status === 422 ? errorField(write.error.message) : { field: null, message: write.error.message }) : null;
-  const errorFor = (f: Field) => (f === "amount" && amountError ? amountError : refused?.field === f ? refused.message : null);
+  const refused = write.error ? (write.error instanceof ApiError && write.error.status === 422 ? errorField(write.error.message, fieldOf(write.error)) : { field: null, message: write.error.message }) : null;
+  const errorFor = (f: Field) => (typed?.field === f ? typed.message : refused?.field === f ? refused.message : null);
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (write.isPending) return;
     const paise = toPaise(amount);
-    if (paise === null) return setAmountError("Type the amount in rupees, like 1,499 or 1,499.50");
-    setAmountError(null);
-    const body: CommitmentPayload = {
+    if (paise === null) return setTyped({ field: "amount", message: "Type the amount in rupees, like 1,499 or 1,499.50" });
+    const dayText = day.trim();
+    if (!/^\d{1,2}$/.test(dayText) || Number(dayText) < 1 || Number(dayText) > 31) return setTyped({ field: "day", message: "The day must be between 1 and 31" });
+    setTyped(null);
+    const body: CommitmentBody = {
       label: label.trim(),
       amount_paise: paise,
-      day_of_month: Number(day.trim() || "0"),
+      day_of_month: Number(dayText),
       account_id: account || null,
       // Not on this form: an edit sends back what is stored, as the server writes these as sent.
       to_account_id: payment?.to_account_id ?? null,
@@ -91,7 +100,17 @@ export function PaymentForm({ payment, onDone }: { payment?: CommitmentOut; onDo
   const name = payment ? `Edit ${payment.label}` : "Add a fixed payment";
   return (
     <Panel as="div" className="surface-enter">
-      <form aria-label={name} onSubmit={submit} noValidate className="flex flex-col gap-4">
+      <form
+        aria-label={name}
+        onSubmit={submit}
+        // Changing anything clears the last refusal: it was about what was typed before.
+        onChange={() => {
+          setTyped(null);
+          if (write.error) write.reset();
+        }}
+        noValidate
+        className="flex flex-col gap-4"
+      >
         <Labelled id={`${ids}-label`} label="Name" error={errorFor("label")}>
           {(p) => <Input {...p} value={label} maxLength={100} placeholder="Rent, phone bill" onChange={(e) => setLabel(e.target.value)} />}
         </Labelled>

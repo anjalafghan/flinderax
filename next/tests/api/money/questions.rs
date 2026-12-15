@@ -725,3 +725,25 @@ async fn dates_filing_undone_by_just_spending() {
     assert_eq!(r.status, StatusCode::OK, "{}", r.text);
     assert_eq!(category(&t, &gift).await, "shopping");
 }
+
+/// T4-c1: "Not one in particular" (a need naming no goal and no bill) is accepted and draws like an
+/// unnamed need: the same draws as any answer that is not for a named goal, the gap closed.
+#[tokio::test]
+async fn a_need_with_no_goal_and_no_bill_draws_like_an_unnamed_need() {
+    let t = app().await;
+    let s = person(&t).await;
+    let p = seed_gold(&t, &s).await;
+    let unnamed = json!({"txn_id": format!("{p}gold"), "parts": [{"kind": "need", "amount_paise": 3_187_000}]});
+    let r = post_as(&t, &s, "/api/money/questions/answer", unnamed, None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert!(kotak(&r.json, &p)["gap"].is_null(), "{}", kotak(&r.json, &p));
+    let gold = r.json["questions"].as_array().unwrap().iter().find(|q| q["txn_id"] == format!("{p}gold")).unwrap().clone();
+    let draws: Vec<(String, i64)> =
+        gold["draws"].as_array().unwrap().iter().map(|d| (d["goal_id"].as_str().unwrap().to_string(), d["amount_paise"].as_i64().unwrap())).collect();
+    assert_eq!(draws, [(format!("{p}bk"), 634_500), (format!("{p}em"), 49_400)], "need goals by the dip order");
+    assert_eq!(r.json, summary(&t, &s).await);
+    // It comes back as asked.
+    let r = get_as(&t, &s, "/api/money/questions").await;
+    let q = r.json.as_array().unwrap().iter().find(|q| q["txn_id"] == format!("{p}gold")).unwrap().clone();
+    assert_eq!(q["parts"], json!([{"kind": "need", "amount_paise": 3_187_000, "goal_id": null, "commitment_id": null}]));
+}

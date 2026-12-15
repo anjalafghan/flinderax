@@ -12,6 +12,7 @@
 
 use axum::{
     extract::State,
+    http::StatusCode,
     response::{IntoResponse, Response},
     Extension, Json,
 };
@@ -236,15 +237,50 @@ async fn save_commitment(state: &AppState, user_id: &str, p: &CommitmentPayload,
     Ok(())
 }
 
-pub async fn commitment_create(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<CommitmentPayload>) -> Result<Json<IdOut>, AppError> {
+/// The input of the fixed payment form a refusal's message is about (`field` in the 422 body), so
+/// the form shows it beside that input. Kept next to the messages above; a test pins each one.
+fn commitment_field(msg: &str) -> Option<&'static str> {
+    let has = |w: &str| msg.contains(w);
+    Some(if msg.starts_with("label") {
+        "label"
+    } else if has("amount") {
+        "amount"
+    } else if has("day_of_month") {
+        "day"
+    } else if has("every_months") {
+        "every"
+    } else if has("first_month") {
+        "first"
+    } else if has("due_month") {
+        "due"
+    } else if msg.starts_with("category") {
+        "category"
+    } else if has("account") {
+        "account"
+    } else if has("through the month") {
+        "spread"
+    } else {
+        return None;
+    })
+}
+
+/// A 422 from the fixed payment checks, naming its input when it has one.
+fn with_field(e: AppError) -> Response {
+    match (e.0, commitment_field(&e.1)) {
+        (StatusCode::UNPROCESSABLE_ENTITY, Some(field)) => invalid_field(field, e.1),
+        _ => e.into_response(),
+    }
+}
+
+pub async fn commitment_create(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<CommitmentPayload>) -> Result<Json<IdOut>, Response> {
     let id = nanoid::nanoid!();
-    save_commitment(&state, &user_id, &p, &id, true).await?;
+    save_commitment(&state, &user_id, &p, &id, true).await.map_err(with_field)?;
     Ok(Json(IdOut { id, status: true }))
 }
 
-pub async fn commitment_update(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<CommitmentPayload>) -> Result<Json<Done>, AppError> {
-    let id = p.commitment_id.clone().ok_or_else(|| unprocessable("commitment_id is required"))?;
-    save_commitment(&state, &user_id, &p, &id, false).await?;
+pub async fn commitment_update(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<CommitmentPayload>) -> Result<Json<Done>, Response> {
+    let id = p.commitment_id.clone().ok_or_else(|| unprocessable("commitment_id is required").into_response())?;
+    save_commitment(&state, &user_id, &p, &id, false).await.map_err(with_field)?;
     Ok(DONE)
 }
 

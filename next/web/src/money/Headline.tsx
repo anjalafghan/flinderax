@@ -31,7 +31,7 @@ export function Headline({ plan }: { plan: Plan }) {
               {i > 0 && ", "}
               <button
                 type="button"
-                className="cursor-pointer rounded-sm text-foreground underline decoration-separator underline-offset-4 transition-colors duration-180 ease-state hover:decoration-foreground"
+                className="inline-flex min-h-11 cursor-pointer items-center rounded-sm text-foreground underline decoration-separator underline-offset-4 transition-colors duration-180 ease-state hover:decoration-foreground"
                 onClick={() => setOpen(x)}
               >
                 <span className="font-mono tabular-nums">{inr(x.paise)}</span> {heldWords(x)}

@@ -245,21 +245,40 @@ describe("Fixed payments", () => {
     expect(posts[0]!.body.amount_paise).toBe(149950);
   });
 
-  test("a server 422 message is shown next to its field", async () => {
+  test("a server 422 message is shown next to the field it names", async () => {
     serve();
-    replies["/api/plan/commitment/create"] = { status: 422, body: { code: "unprocessable", message: "day_of_month must be between 1 and 31", field: null } };
+    replies["/api/plan/commitment/create"] = { status: 422, body: { code: "invalid", message: "label is too long", field: "label" } };
     show();
     await screen.findByText("Office travel");
     fireEvent.click(screen.getByRole("button", { name: "Add a fixed payment" }));
     const form = await screen.findByRole("form", { name: "Add a fixed payment" });
     fireEvent.change(within(form).getByLabelText("Name"), { target: { value: "Phone" } });
     fireEvent.change(within(form).getByLabelText("Amount (₹)"), { target: { value: "499" } });
-    fireEvent.change(within(form).getByLabelText("Day of the month"), { target: { value: "40" } });
+    fireEvent.change(within(form).getByLabelText("Day of the month"), { target: { value: "4" } });
     fireEvent.click(within(form).getByRole("button", { name: "Add" }));
-    const msg = await within(form).findByText("The day must be between 1 and 31");
-    const day = within(form).getByLabelText("Day of the month");
-    expect(day.getAttribute("aria-invalid")).toBe("true");
-    expect(day.getAttribute("aria-describedby")).toBe(msg.id);
+    const msg = await within(form).findByText("That name is too long");
+    const name = within(form).getByLabelText("Name");
+    expect(name.getAttribute("aria-invalid")).toBe("true");
+    expect(name.getAttribute("aria-describedby")).toBe(msg.id);
+    // Typing again clears it: it was about what was typed before.
+    fireEvent.change(name, { target: { value: "Phone bill" } });
+    await waitFor(() => expect(within(form).queryByText("That name is too long")).toBeNull());
+  });
+
+  test("a day that is not 1 to 31 is refused before anything is sent", async () => {
+    serve();
+    show();
+    await screen.findByText("Office travel");
+    fireEvent.click(screen.getByRole("button", { name: "Add a fixed payment" }));
+    const form = await screen.findByRole("form", { name: "Add a fixed payment" });
+    fireEvent.change(within(form).getByLabelText("Name"), { target: { value: "Phone" } });
+    fireEvent.change(within(form).getByLabelText("Amount (₹)"), { target: { value: "499" } });
+    for (const bad of ["abc", "40", "0", ""]) {
+      fireEvent.change(within(form).getByLabelText("Day of the month"), { target: { value: bad } });
+      fireEvent.click(within(form).getByRole("button", { name: "Add" }));
+      expect(await within(form).findByText("The day must be between 1 and 31")).toBeTruthy();
+    }
+    expect(posts.length).toBe(0);
   });
 
   test("a second tap on Save while it is pending sends nothing", async () => {

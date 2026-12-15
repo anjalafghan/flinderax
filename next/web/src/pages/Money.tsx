@@ -3,6 +3,10 @@ import { useLocation } from "react-router-dom";
 
 import { Panel, PillLink, SectionHead } from "@/components/ui/panel";
 import { Bills } from "@/money/Bills";
+import { DoThis } from "@/money/daily/DoThis";
+import { MonthOrder } from "@/money/daily/MonthOrder";
+import { PasteText } from "@/money/daily/PasteText";
+import { UnreadTexts } from "@/money/daily/UnreadTexts";
 import { DateGroups } from "@/money/DateGroups";
 import { EarmarkBar } from "@/money/EarmarkBar";
 import { Goals } from "@/money/Goals";
@@ -13,9 +17,18 @@ import { Wants } from "@/money/wants/Wants";
 import { useWants } from "@/money/wants/api";
 import { partlySeen, unseenByAccount, useMoves, usePlan } from "@/money/api";
 
+const NAV: [string, string][] = [
+  ["/money/transactions", "Transactions"],
+  ["/money/cards", "Cards"],
+  ["/money/fixed", "Fixed payments"],
+  ["/money/goals", "Goals"],
+  ["/money/plan", "Pay and settings"],
+];
+
 /**
- * The Money place: safe to spend, links to Transactions and Cards, the questions, "Was this one date?",
- * each account's earmarks, goals, wants, bills, then a statement import.
+ * The Money place: safe to spend, links to its pages (Transactions, Cards, Fixed payments, Goals, Pay
+ * and settings), unread texts, "Do this", the questions, "Was this one date?", each account's earmarks,
+ * the month in order, goals, wants, bills, then a pasted text and a statement import.
  */
 export default function MoneyPage() {
   const plan = usePlan();
@@ -34,9 +47,14 @@ export default function MoneyPage() {
         <>
           <Headline plan={plan.data} />
           <nav aria-label="Money pages" className="flex flex-wrap gap-2">
-            <PillLink to="/money/transactions">Transactions</PillLink>
-            <PillLink to="/money/cards">Cards</PillLink>
+            {NAV.map(([to, label]) => (
+              <PillLink key={to} to={to} className="min-h-11">
+                {label}
+              </PillLink>
+            ))}
           </nav>
+          <UnreadTexts />
+          <DoThis plan={plan.data} />
           <Questions />
           <DateGroups />
           <section aria-labelledby="accounts-h" className="flex flex-col gap-3">
@@ -51,9 +69,11 @@ export default function MoneyPage() {
               />
             ))}
           </section>
+          <MonthOrder steps={plan.data.order} />
           <Goals goals={plan.data.budget.goals} today={plan.data.today} />
           <Wants />
           <Bills upcoming={plan.data.upcoming} />
+          <PasteText />
           <StatementImport />
         </>
       )}

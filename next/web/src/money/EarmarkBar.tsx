@@ -15,7 +15,7 @@ const SHADES = ["bg-shade-1", "bg-shade-2", "bg-shade-3", "bg-shade-4"] as const
 const shadeOf = (kind: EarmarkKind, i: number) => (kind === "left_to_spend" ? "bg-good" : SHADES[i % SHADES.length]);
 
 /** What the bar shows, in words: "Kotak ₹20,464: Emergency ₹20,000, Backup ₹6,345; ₹6,839 short". */
-function barLabel(a: AccountEarmarks, envelopes: EnvelopeOut[]): string {
+function barLabel(a: AccountEarmarks, envelopes: EnvelopeOut[] | undefined): string {
   const marks = a.earmarks.filter((e) => e.paise > 0).map((e) => earmarkText(e, envelopes));
   const head = `${a.name} ${inr(a.balance_paise)}`;
   const body = marks.length > 0 ? `${head}: ${marks.join(", ")}` : head;
@@ -31,12 +31,12 @@ export function EarmarkBar({
   account,
   unseenPaise = 0,
   partlySeen = [],
-  envelopes = [],
+  envelopes,
 }: {
   account: AccountEarmarks;
   unseenPaise?: number;
   partlySeen?: MoveRow[];
-  /** The wants' envelopes: what each saves a month, for its line (O-3). */
+  /** The wants' envelopes: what each saves a month, for its line (O-3). Left out until they have loaded: an envelope then reads plainly ("Birthday ₹X"), never one wording and then another. */
   envelopes?: EnvelopeOut[];
 }) {
   const marks = account.earmarks.filter((e) => e.paise > 0);

@@ -5,6 +5,7 @@ import { usePlan } from "@/money/api";
 import { inr } from "@/money/format";
 import { Freshness } from "@/money/pots/Freshness";
 import { Hero } from "@/money/pots/Hero";
+import { MonthLine } from "@/money/pots/MonthLine";
 import { PotsLine } from "@/money/pots/PotsLine";
 import { SavingsDip } from "@/money/pots/SavingsDip";
 import { Placeholder } from "./Placeholder";
@@ -26,7 +27,7 @@ export default function TodayPage() {
         <>
           <Hero plan={plan} />
           <PotsLine pots={plan.pots} />
-          <p className="m-0 text-body-md text-foreground">{plan.month_line}</p>
+          <MonthLine text={plan.month_line} />
           <Freshness account={bank} updatedAt={query.dataUpdatedAt} />
           <SavingsDip savings={plan.pots.savings} accountName={reserve?.name ?? "Savings"} />
           {plan.accounts

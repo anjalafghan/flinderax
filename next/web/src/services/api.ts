@@ -47,6 +47,16 @@ interface SendOptions {
  * A 401 on an authenticated request ends the session and redirects to /auth; the rejection still
  * settles the promise. A 401 on the login/register endpoints just rejects with the server's message.
  */
+/** The body of a refusal when it is a JSON object (`{message, field, ...}`), else none. */
+function parsedObject(text: string): Record<string, unknown> | null {
+  try {
+    const v: unknown = JSON.parse(text);
+    return v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
 async function send(
   method: Method,
   url: string,
@@ -71,7 +81,7 @@ async function send(
     if (response.status === 401 && token && !isAuthEndpoint(url)) {
       handleUnauthorized();
     }
-    throw new ApiError(response.status, errorMessageOf(errorBody, response.status));
+    throw new ApiError(response.status, errorMessageOf(errorBody, response.status), parsedObject(errorBody));
   }
   return response;
 }

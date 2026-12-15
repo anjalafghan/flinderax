@@ -4,7 +4,8 @@
 import { useQuery } from "@tanstack/react-query";
 
 import api from "@/services/api";
-import type { IdOut, IncomeOut, PlanSettings } from "@/services/generated";
+import type { IdOut, IncomeOut, IncomePayload, PlanSettings } from "@/services/generated";
+import type { Sendable } from "@/utils/sendable";
 import { useWrite } from "../api";
 
 export const planPageKeys = {
@@ -17,15 +18,8 @@ export const useIncomes = () =>
 export const useSettings = () =>
   useQuery({ queryKey: planPageKeys.settings, queryFn: () => api.get<PlanSettings>("/api/plan/settings/get").then((r) => r.data) });
 
-// TODO(task8): use generated type (IncomePayload has no ts_rs::TS yet, PF-I10).
 /** The server's `IncomePayload`: `income_id` only on update. */
-export interface IncomeBody {
-  income_id?: string;
-  label: string;
-  amount_paise: number;
-  day_of_month: number;
-  account_id: string | null;
-}
+export type IncomeBody = Sendable<IncomePayload>;
 
 export const useCreateIncome = () => useWrite<IncomeBody, IdOut>("/api/plan/income/create", [planPageKeys.incomes]);
 export const useUpdateIncome = () => useWrite<IncomeBody>("/api/plan/income/update", [planPageKeys.incomes]);
