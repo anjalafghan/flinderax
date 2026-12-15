@@ -248,3 +248,22 @@ fn everyday_debits_adding_up_to_a_bill_do_not_pay_it() {
     i.bank_rows.extend([debit("u1", date!(2026 - 12 - 10), 1_500_000, "uncategorized"), debit("u2", date!(2026 - 12 - 10), 1_000_000, "food")]);
     assert_eq!(step(&plan(&i).order, "invest").status, "late");
 }
+
+/// Re-review F-1: an EMI and a bill that add up to the SIP neither pay it nor lose their own
+/// debits to it, whichever comes first in the list.
+#[test]
+fn other_bills_adding_up_to_the_sip_neither_pay_it_nor_lose_their_debits() {
+    let mut i = input();
+    i.today = date!(2026 - 12 - 15);
+    let mut emi = bill("emi", "Loan EMI", 15_000, 10, "hdfc", Bucket::Needs);
+    emi.category = "emi".into();
+    let mut power = bill("power", "Electricity", 10_000, 9, "hdfc", Bucket::Needs);
+    power.category = "bills".into();
+    i.commitments.extend([emi, power]);
+    i.bank_rows.extend([debit("emi-1", date!(2026 - 12 - 10), 1_500_000, "emi"), debit("power-1", date!(2026 - 12 - 09), 1_000_000, "bills")]);
+    let p = plan(&i);
+    assert_eq!(step(&p.order, "invest").status, "late", "{}", step(&p.order, "invest").detail);
+    assert!(p.spending.paid_commitments.contains(&"emi".to_string()), "{:?}", p.spending.paid_commitments);
+    assert!(p.spending.paid_commitments.contains(&"power".to_string()), "{:?}", p.spending.paid_commitments);
+    assert!(!p.spending.paid_commitments.contains(&"sip".to_string()));
+}

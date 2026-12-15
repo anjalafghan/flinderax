@@ -59,14 +59,16 @@ fn can_pay_commitment(category: &str) -> bool {
 }
 
 /// Which debits pay a fixed payment of one of `spend_accounts`: for each due date in the window,
-/// the nearest unused debit of exactly that amount within [`MATCH_DAYS`]; failing that, unused
-/// debits within [`MATCH_DAYS`] that are not everyday spending and add up to exactly that amount
-/// (final fix: a SIP taken as several debits). (row, commitment) pairs.
+/// the nearest unused debit of exactly that amount within [`MATCH_DAYS`]. Then, once every exact
+/// match is made (so a part never takes another bill's own debit, re-review F-1), a due date still
+/// unpaid may be paid by unused debits within [`MATCH_DAYS`] that add up to exactly its amount and
+/// are of its kind ([`part_of`]): a SIP taken as several ACH debits. (row, commitment) pairs.
 pub fn matched_payments(rows: &[&BankRow], commitments: &[&CommitmentIn], spend_accounts: &[&str], from: Date, to: Date) -> Vec<(usize, usize)> {
     let mut used = HashSet::new();
     let mut pairs = Vec::new();
     let window = (from - Duration::days(MATCH_DAYS), to + Duration::days(MATCH_DAYS + 1));
     let mine = |c: &CommitmentIn| c.active && c.account_id.as_deref().is_some_and(|a| spend_accounts.contains(&a));
+    let mut unpaid: Vec<(usize, Date)> = Vec::new();
     for (ci, c) in commitments.iter().enumerate().filter(|(_, c)| mine(c)) {
         for due in commitment_dates(c, window.0, window.1) {
             let best = rows
@@ -82,35 +84,47 @@ pub fn matched_payments(rows: &[&BankRow], commitments: &[&CommitmentIn], spend_
                 .map(|(i, r)| (i, (r.on - due).whole_days().abs()))
                 .filter(|(_, gap)| *gap <= MATCH_DAYS)
                 .min_by_key(|(_, gap)| *gap);
-            if let Some((i, _)) = best {
-                used.insert(i);
-                pairs.push((i, ci));
-                continue;
-            }
-            // Else several debits that add up to it exactly (a SIP taken as three ACH debits).
-            let parts: Vec<(usize, i64)> = rows
-                .iter()
-                .enumerate()
-                .filter(|(i, r)| {
-                    r.debit
-                        && !against_allowance(&r.category)
-                        && r.amount > 0
-                        && r.amount < c.amount
-                        && !used.contains(i)
-                        && c.account_id.as_deref() == Some(r.account_id.as_str())
-                        && (r.on - due).whole_days().abs() <= MATCH_DAYS
-                })
-                .map(|(i, r)| (i, r.amount))
-                .collect();
-            if let Some(found) = adding_up(&parts, c.amount) {
-                for i in found {
+            match best {
+                Some((i, _)) => {
                     used.insert(i);
                     pairs.push((i, ci));
                 }
+                None => unpaid.push((ci, due)),
+            }
+        }
+    }
+    for (ci, due) in unpaid {
+        let c = commitments[ci];
+        let parts: Vec<(usize, i64)> = rows
+            .iter()
+            .enumerate()
+            .filter(|(i, r)| {
+                r.debit
+                    && part_of(c, &r.category)
+                    && r.amount > 0
+                    && r.amount < c.amount
+                    && !used.contains(i)
+                    && c.account_id.as_deref() == Some(r.account_id.as_str())
+                    && (r.on - due).whole_days().abs() <= MATCH_DAYS
+            })
+            .map(|(i, r)| (i, r.amount))
+            .collect();
+        if let Some(found) = adding_up(&parts, c.amount) {
+            for i in found {
+                used.insert(i);
+                pairs.push((i, ci));
             }
         }
     }
     pairs
+}
+
+/// Whether a debit filed `category` can be one part of `c` paid in parts: one of its own category,
+/// or, for a payment into savings (a SIP, filed by the bank as investments), an investment. A
+/// payment with no category, or an untagged one, is never paid in parts.
+fn part_of(c: &CommitmentIn, category: &str) -> bool {
+    let own = !c.category.is_empty() && !matches!(c.category.as_str(), "uncategorized" | "other") && category == c.category;
+    own || (c.bucket == Bucket::Savings && category == "investments")
 }
 
 /// The most debits [`matched_payments`] looks at for one due date paid in parts.
