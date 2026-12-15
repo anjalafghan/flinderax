@@ -708,3 +708,20 @@ async fn transaction_rows_say_their_account_kind() {
     assert_eq!(kind(format!("{p}gift")), "reserve");
     assert_eq!(kind(format!("{p}food")), "spending");
 }
+
+/// Minor 1 with "Just spending" (review T2-4): a Dates filing is undone by a `myself` answer too.
+#[tokio::test]
+async fn dates_filing_undone_by_just_spending() {
+    let t = app().await;
+    let s = person(&t).await;
+    let p = seed_gold(&t, &s).await;
+    let gift = format!("{p}gift");
+    t.exec(&format!("UPDATE transactions SET category = 'shopping' WHERE txn_id = '{gift}'")).await;
+    let dates = json!({"txn_id": gift, "dates": true, "parts": [{"kind": "want_from_savings", "amount_paise": 238_000}]});
+    post_as(&t, &s, "/api/money/questions/answer", dates, None).await;
+    assert_eq!(category(&t, &gift).await, "dates");
+    let mine = json!({"txn_id": gift, "parts": [{"kind": "myself", "amount_paise": 238_000}]});
+    let r = post_as(&t, &s, "/api/money/questions/answer", mine, None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(category(&t, &gift).await, "shopping");
+}

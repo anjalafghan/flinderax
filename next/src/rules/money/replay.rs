@@ -233,11 +233,38 @@ fn with_answers(input: &PlanInput) -> (PlanInput, Plan, Done) {
         done.insert(a.txn_id.clone(), (draws, q.free_before_paise));
         p = plan_once(&cur);
     }
+    // T2-1: "Just spending" from a pay period that has ended is still the account's gap only for
+    // what was not moved back; the rest of a shortfall stays a gap or a question (S2-R6).
+    if moved_back(&mut cur, p.period.start) {
+        p = plan_once(&cur);
+    }
     if let Some(next) = reroute_untaken(&cur, &p) {
         cur = next;
         p = plan_once(&cur);
     }
     (cur, p, done)
+}
+
+/// Fix round 2 (T2-1): lowers each "Just spending" answer dated before `period_start` to what of
+/// it was not moved back ([`PlanInput::myself_moved_back`]): only that is its gap, and only that
+/// is dipped once its period has ended. Whether anything changed.
+fn moved_back(input: &mut PlanInput, period_start: Date) -> bool {
+    let mut accounts: Vec<String> = input.questions.iter().filter(|q| q.myself_gap > 0 && q.on < period_start).map(|q| q.account_id.clone()).collect();
+    accounts.sort();
+    accounts.dedup();
+    let mut changed = false;
+    for account in accounts {
+        for (txn, moved) in input.myself_moved_back(&account) {
+            let Some(q) = input.questions.iter_mut().find(|q| q.txn_id == txn && q.on < period_start) else { continue };
+            let gap = q.myself_gap.min(q.myself.saturating_sub(moved).max(0));
+            if gap < q.myself_gap {
+                q.uncovered = q.uncovered.saturating_sub(q.myself_gap - gap).max(0);
+                q.myself_gap = gap;
+                changed = true;
+            }
+        }
+    }
+    changed
 }
 
 /// A reserve's money that went before the window, by when (S2-R17).

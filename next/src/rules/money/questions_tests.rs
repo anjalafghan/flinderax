@@ -718,6 +718,61 @@ fn myself_not_moved_back_and_no_goal_money_says_so() {
     assert!(!p.month_line.contains("goes back"), "{}", p.month_line);
 }
 
+/// Fix round 2 (T2-1): the ₹2,450 of Just spending on 25 Nov, with nothing free before it, so all
+/// of it was Kotak's gap; `moved` of it came back with a savings move on 30 Nov (Kotak holding it).
+fn old_myself(moved: i64) -> PlanInput {
+    let mut i = myself_fixture();
+    i.questions[0].on = date!(2026 - 11 - 25);
+    i.accounts[1].balance -= 100_000;
+    if moved > 0 {
+        i.dated.reserve_moves.push(crate::rules::money::input_dated::ReserveMove { account_id: Some(KOTAK.into()), on: date!(2026 - 11 - 30), amount: moved });
+        i.accounts[1].balance += moved;
+    }
+    myself_answer(&i)
+}
+
+fn drawn(p: &Plan) -> i64 {
+    p.budget.goals.iter().map(|g| g.drawn_paise).sum()
+}
+
+#[test]
+fn old_myself_moved_back_is_never_dipped() {
+    let p = plan(&old_myself(0));
+    assert_eq!(drawn(&p), 245_000, "not moved back: all of it is a dip");
+    let p = plan(&old_myself(245_000));
+    assert_eq!(drawn(&p), 0);
+    assert!(account(&p, KOTAK).gap.is_none(), "{:?}", account(&p, KOTAK).gap);
+}
+
+#[test]
+fn old_myself_half_moved_back_is_half_dipped() {
+    let p = plan(&old_myself(122_500));
+    assert_eq!(drawn(&p), 122_500);
+    assert_eq!(p.budget.goals.iter().find(|g| g.id == "backup").unwrap().drawn_paise, 122_500);
+    assert!(account(&p, KOTAK).gap.is_none());
+}
+
+#[test]
+fn an_unrelated_shortfall_never_dips_for_an_old_myself_moved_back() {
+    // Moved back in full; then ₹300 goes with no withdrawal to show for it, and ₹500 leaves on
+    // 9 Dec unanswered. Neither is dipped under the old answer's name (S2-R6): both stay a gap.
+    let mut i = old_myself(245_000);
+    i.accounts[1].balance -= 30_000 + 50_000;
+    i.questions.push(QuestionIn { txn_id: "t-later".into(), on: date!(2026 - 12 - 09), amount: 50_000, ..i.questions[0].clone() });
+    let p = plan(&i);
+    assert_eq!(drawn(&p), 0, "{:?}", p.budget.goals);
+    let gap = account(&p, KOTAK).gap.clone().expect("a gap");
+    assert_eq!(gap.paise, 80_000);
+    assert!(gap.causes.iter().all(|c| c.txn_id != "t-gift"), "{:?}", gap.causes);
+    assert!(!gap.text.contains("taken for spending"), "{}", gap.text);
+    // The same with only half moved back: only the half not moved is dipped.
+    let mut i = old_myself(122_500);
+    i.accounts[1].balance -= 30_000;
+    let p = plan(&i);
+    assert_eq!(drawn(&p), 122_500);
+    assert_eq!(account(&p, KOTAK).gap.as_ref().map(|g| g.paise), Some(30_000));
+}
+
 #[test]
 fn month_line_says_a_myself_gap_goes_back_with_the_move() {
     // Fix round 1, ruling 3: all of Kotak's gap is this period's Just spending.

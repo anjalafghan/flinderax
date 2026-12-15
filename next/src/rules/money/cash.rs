@@ -191,9 +191,9 @@ pub struct Cash {
 
 impl Cash {
     /// `kept_goals` is what the goals kept in the spending account hold (D2).
-    #[allow(clippy::too_many_arguments)]
     /// `myself_back` is what reserve withdrawals answered "Just spending" took this pay period
     /// (S5-R1): it joins the savings still to move, so the move puts it back.
+    #[allow(clippy::too_many_arguments)]
     pub fn of(input: &PlanInput, accts: &Accounts, out: &Outflows, card_charge: i64, kept_goals: i64, spending: &Spending, allocation_plan: i64, myself_back: i64) -> Self {
         let spending_left = spending.left_paise;
         // What taps took out of the spending account that the bank has not shown leaving (S2-R47).

@@ -208,10 +208,12 @@ fn month_line_overspent_says_when_the_allowance_starts_again() {
     p.month_line = month_line(&p);
     assert_eq!(p.month_line, "Savings are on track; spending is ₹1,234 over, and your allowance starts again on 30 Oct.");
     p.pots.savings.dipped_paise = 50_000;
+    p.pots.savings.short_paise = 50_000;
     assert_eq!(month_line(&p), "Spending is ₹1,234 over, and your allowance starts again on 30 Oct.");
     p.spending.overspend_paise = 0;
     p.pots.savings.dipped_paise = 0;
     p.pots.savings.gap_paise = 70_000;
+    p.pots.savings.short_paise = 70_000;
     assert_eq!(month_line(&p), "Spending is on track; savings are ₹700 short of what they hold for goals and bills.");
 }
 
@@ -220,9 +222,11 @@ fn month_line_overspent_says_when_the_allowance_starts_again() {
 fn month_line_with_myself_empty_and_savings_short() {
     let mut p = plan(&fixture());
     p.pots.savings.gap_paise = 70_000;
+    p.pots.savings.short_paise = 70_000;
     assert_eq!(month_line(&p), "₹0 left for you until 30 Oct · ₹30,000 is held for SIP; savings are ₹700 short of what they hold for goals and bills.");
     p.in_hand.held.clear();
     p.pots.savings.gap_paise = 0;
+    p.pots.savings.short_paise = 0;
     assert_eq!(month_line(&p), "₹0 left for you until 30 Oct.", "nothing held: no held clause");
 }
 
@@ -247,4 +251,26 @@ proptest::proptest! {
             proptest::prop_assert_eq!(rows.last().map(|r| r.0 + 1), Some(crate::rules::dates::month_index(by)));
         }
     }
+}
+
+#[test]
+fn short_and_back_with_move_add_up_to_the_gap_and_the_dip() {
+    use crate::rules::money::input::QuestionIn;
+    // Unanswered, a dip, and a gap that is partly this period's Just spending.
+    let mut mine = gold();
+    mine.answers.push(AnswerIn { txn_id: "t-gift".into(), parts: vec![AnswerPart { kind: AnswerKind::Myself, amount_paise: 238_000, goal_id: None, commitment_id: None }] });
+    let mut only_mine = gold();
+    only_mine.questions.retain(|q| q.txn_id == "t-gift");
+    only_mine.accounts[1].balance -= 3_000_000;
+    let q: &QuestionIn = &only_mine.questions[0];
+    let parts = vec![AnswerPart { kind: AnswerKind::Myself, amount_paise: q.amount, goal_id: None, commitment_id: None }];
+    only_mine.answers.push(AnswerIn { txn_id: "t-gift".into(), parts });
+    for p in [plan(&gold()), gold_dipped(), plan(&mine), plan(&only_mine)] {
+        let s = &p.pots.savings;
+        assert!(s.short_paise >= 0 && s.back_with_move_paise >= 0);
+        assert!(s.back_with_move_paise <= s.gap_paise, "{s:?}");
+        assert_eq!(s.short_paise + s.back_with_move_paise, s.gap_paise + s.dipped_paise, "{s:?}");
+    }
+    let s = plan(&only_mine).pots.savings;
+    assert!(s.back_with_move_paise > 0, "{s:?}");
 }
