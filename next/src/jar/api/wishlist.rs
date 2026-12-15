@@ -136,9 +136,9 @@ pub async fn plan(
     let cost = super::history::planned_cost(ctx, &f.cost)?.unwrap_or_else(|| a.effective_cost(learned.cost));
     let who = Some(j.who);
     let hid = db::accept(db, couple, id, who, false).await?;
-    db::set_planned(db, couple, &[hid], Some(&local)).await?;
+    db::set_planned(db, couple, &[hid], Some(&local), ctx.offset_minutes).await?;
     db::set_planned_cost(db, couple, hid, cost).await?;
-    let row = db::history_row(db, couple, hid).await?;
+    let row = db::history_row(db, couple, hid, ctx.offset_minutes).await?;
     let label = row.and_then(|r| r.planned_local).as_deref().map(planned_label).unwrap_or_default();
     let view = ActivityView::new(ctx, &a, &learned);
     let share = envelope::wa_text(ctx, &db::date_token(db, couple, hid).await?, &format!("It's a date, {label}! Open the envelope:"));
@@ -246,7 +246,7 @@ async fn form(db: &SqlitePool, j: &Joy, id: Option<i64>, i: &ActivityInput, erro
         season_to_opts: month_opts(&i.season_to),
         hours: i.hours.clone(),
         hours_today: match Hours::parse(&i.hours) {
-            Some(h) => h.label(db::local_today(db).await?.2),
+            Some(h) => h.label(db::local_today(ctx.today).2),
             None => String::new(),
         },
         best_times: Opt::list(db::BEST_TIMES, std::slice::from_ref(&i.best_time)),
@@ -534,7 +534,7 @@ pub struct CustomDate {
 
 /// `GET /custom`: days we marked by hand, so their slips can be filled in like any other.
 pub async fn custom_list(State(s): State<AppState>, j: Joy) -> Result<Json<Vec<CustomDate>>, AppError> {
-    let rows = db::custom_slips(&s.db, &j.couple, j.who).await?;
+    let rows = db::custom_slips(&s.db, &j.couple, j.who, s.utc_offset_minutes).await?;
     Ok(Json(
         rows.into_iter()
             .map(|(a, days)| CustomDate {
@@ -906,7 +906,7 @@ mod tests {
     #[tokio::test]
     async fn a_hand_marked_day_is_listed_and_dressed_filling_only_blanks() {
         let (db, slip) = couple_db().await;
-        let id = db::keep_custom(&db, "C", Some(0), "The day we met", "Bandra", "local", "2026-11-20", None).await.unwrap();
+        let id = db::keep_custom(&db, "C", Some(0), "The day we met", "Bandra", "local", "2026-11-20", None, 330).await.unwrap();
         let act: i64 = sqlx::query_scalar("SELECT activity_id FROM joy_history WHERE id = ?").bind(id).fetch_one(&db).await.unwrap();
 
         let list = ok(custom_list(State(state(db.clone())), as_joy(&db, "ub").await).await).0;
@@ -946,7 +946,7 @@ mod tests {
     #[tokio::test]
     async fn a_dressed_day_can_join_the_jar() {
         let (db, _) = couple_db().await;
-        let id = db::keep_custom(&db, "C", Some(0), "Picnic at the lake", "", "local", "2026-11-01", None).await.unwrap();
+        let id = db::keep_custom(&db, "C", Some(0), "Picnic at the lake", "", "local", "2026-11-01", None, 330).await.unwrap();
         let act: i64 = sqlx::query_scalar("SELECT activity_id FROM joy_history WHERE id = ?").bind(id).fetch_one(&db).await.unwrap();
         let d = dress_as(&db, "ua", act, DressBody { notes: "Mats, mangoes, a long afternoon.".into(), in_jar: true, ..Default::default() }).await.unwrap();
         assert_eq!(d["in_jar"], true);
@@ -955,7 +955,7 @@ mod tests {
         assert!(list.is_empty(), "no longer a hand-marked one-off");
 
         // A name already in the jar is not put in twice.
-        let id2 = db::keep_custom(&db, "C", Some(0), "Sunset walk", "", "local", "2026-11-02", None).await.unwrap();
+        let id2 = db::keep_custom(&db, "C", Some(0), "Sunset walk", "", "local", "2026-11-02", None, 330).await.unwrap();
         let act2: i64 = sqlx::query_scalar("SELECT activity_id FROM joy_history WHERE id = ?").bind(id2).fetch_one(&db).await.unwrap();
         let e = dress_as(&db, "ua", act2, DressBody { in_jar: true, ..Default::default() }).await.unwrap_err();
         assert_eq!(e, StatusCode::UNPROCESSABLE_ENTITY);

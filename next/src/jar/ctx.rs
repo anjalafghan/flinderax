@@ -20,6 +20,10 @@ pub struct Ctx {
     pub public_url: String,
     /// Today's local day, from the request's clock.
     pub today: time::Date,
+    /// The request's instant and the app's UTC offset (`JOY_UTC_OFFSET_MINUTES`): every day the Date
+    /// Jar reads from a stored instant, and the time of day, comes from these, never the process `TZ`.
+    pub now: time::OffsetDateTime,
+    pub offset_minutes: i64,
     /// `WEATHER_FAKE_PERCENT`: pretend tonight's rain chance is this.
     pub weather_fake: Option<u8>,
 }
@@ -29,6 +33,8 @@ pub struct Env<'a> {
     pub public_url: &'a str,
     pub photos_root: &'a Path,
     pub today: time::Date,
+    pub now: time::OffsetDateTime,
+    pub offset_minutes: i64,
     pub weather_fake: Option<u8>,
 }
 
@@ -55,6 +61,8 @@ pub async fn load(db: &SqlitePool, couple_id: &str, env: &Env<'_>) -> sqlx::Resu
     Ok(Ctx {
         public_url: env.public_url.trim_end_matches('/').to_string(),
         today: env.today,
+        now: env.now,
+        offset_minutes: env.offset_minutes,
         weather_fake: env.weather_fake,
         currency: var("CURRENCY_SYMBOL").unwrap_or_else(|| "₹".into()),
         people: [
@@ -79,6 +87,8 @@ impl Ctx {
             public_url: "http://localhost:3000".into(),
             photos_dir: "photos".into(),
             today: time::macros::date!(2026-11-05),
+            now: time::macros::datetime!(2026-11-05 10:00 UTC),
+            offset_minutes: 330,
             weather_fake: None,
         }
     }
@@ -215,6 +225,8 @@ mod tests {
             public_url: "http://localhost:3000".into(),
             photos_dir: "photos".into(),
             today: time::macros::date!(2026-11-05),
+            now: time::macros::datetime!(2026-11-05 10:00 UTC),
+            offset_minutes: 330,
             weather_fake: None,
         }
     }

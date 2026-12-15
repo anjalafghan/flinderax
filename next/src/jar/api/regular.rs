@@ -79,8 +79,8 @@ impl Card {
 }
 
 pub async fn card(db: &SqlitePool, couple: &str, ctx: &Ctx) -> Result<Card, AppError> {
-    let (today, ..) = db::local_today(db).await?;
-    let open = db::open_nights(db, couple)
+    let (today, ..) = db::local_today(ctx.today);
+    let open = db::open_nights(db, couple, ctx.today)
         .await?
         .into_iter()
         .map(|(r, day, label)| OpenNight {
@@ -94,7 +94,7 @@ pub async fn card(db: &SqlitePool, couple: &str, ctx: &Ctx) -> Result<Card, AppE
             label,
         })
         .collect();
-    let went = db::went_today(db, couple)
+    let went = db::went_today(db, couple, ctx.today)
         .await?
         .into_iter()
         .map(|(r, v)| WentTonight {
@@ -107,7 +107,7 @@ pub async fn card(db: &SqlitePool, couple: &str, ctx: &Ctx) -> Result<Card, AppE
             photo: if v.has_photo { visit_photo_url(ctx, v.id) } else { String::new() },
         })
         .collect();
-    let ceiling = db::regulars_ceiling(db, couple).await?;
+    let ceiling = db::regulars_ceiling(db, couple, ctx.today).await?;
     let mut card = Card { open, went, ceiling: if ceiling > 0 { ctx.money(ceiling) } else { String::new() }, show: false };
     card.show = card.show();
     Ok(card)
@@ -217,7 +217,7 @@ pub async fn went(
     let place = if place.eq_ignore_ascii_case(&r.title) || place.eq_ignore_ascii_case(&r.place) { String::new() } else { place };
     // `record_visit` is false (and saves nothing) for a day in the future:
     // say so (422) rather than answering as if it was saved.
-    if !db::record_visit(&s.db, &j.couple, id, &f.day, "went", &place, amount).await? {
+    if !db::record_visit(&s.db, &j.couple, id, &f.day, "went", &place, amount, s.today(), s.utc_offset_minutes).await? {
         return Ok(refuse(REFUSED_DAY));
     }
     Ok(back_to(&f.back, "/joy").into_response())
@@ -241,7 +241,7 @@ pub async fn skip(
     Json(f): Json<SkipBody>,
 ) -> Result<Json<Go>, AppError> {
     db::regular(&s.db, &j.couple, id).await?.ok_or_else(|| not_found("No such regular"))?;
-    if !db::record_visit(&s.db, &j.couple, id, &f.day, "skipped", "", 0).await? {
+    if !db::record_visit(&s.db, &j.couple, id, &f.day, "skipped", "", 0, s.today(), s.utc_offset_minutes).await? {
         return Err(AppError(StatusCode::UNPROCESSABLE_ENTITY, REFUSED_DAY.into()));
     }
     Ok(back_to(&f.back, "/joy"))
@@ -590,7 +590,7 @@ pub async fn create(State(s): State<AppState>, j: Joy, Json(f): Json<NewRegular>
         Ok(v) => v,
         Err(res) => return Ok(res),
     };
-    let id = db::add_regular(&s.db, &j.couple, &title, &place, &maps, &weekdays, cost, &f.since).await?;
+    let id = db::add_regular(&s.db, &j.couple, &title, &place, &maps, &weekdays, cost, &f.since, s.today()).await?;
     Ok(go(spread_path(id)).into_response())
 }
 

@@ -1,3 +1,4 @@
+import { noteResponse } from "@/hooks/useOffline";
 import { adoptRenewedToken } from "@/services/renew";
 import { authHeadersFor, clearSession } from "@/session";
 import { errorMessageOf } from "./errors";
@@ -75,6 +76,7 @@ async function send(
     body: body === undefined ? undefined : form ? body : JSON.stringify(body),
   });
 
+  noteResponse(response);
   adoptRenewedToken(response);
   if (!response.ok) {
     const errorBody = await response.text().catch(() => "");

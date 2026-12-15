@@ -52,7 +52,7 @@ pub struct YearRow {
     pub stamp: String,
 }
 
-pub(crate) async fn rows(db: &sqlx::SqlitePool, couple: &str, year: i32) -> sqlx::Result<Vec<YearRow>> {
+pub(crate) async fn rows(db: &sqlx::SqlitePool, couple: &str, year: i32, offset_minutes: i64) -> sqlx::Result<Vec<YearRow>> {
     sqlx::query_as(
         "SELECT h.id, a.title, lower(trim(a.title)) AS slip_key,
                 (SELECT count(*) FROM joy_history h2 JOIN joy_activities a2 ON a2.id = h2.activity_id
@@ -64,43 +64,46 @@ pub(crate) async fn rows(db: &sqlx::SqlitePool, couple: &str, year: i32) -> sqlx
                 h.rating, h.note, h.has_photo,
                 COALESCE((SELECT group_concat(id) FROM (SELECT p.id, COALESCE(p.id = h.hero_photo_id, 0) AS hero FROM joy_history_photos p WHERE p.history_id = h.id ORDER BY hero DESC, p.id)), '') AS photo_ids,
                 COALESCE(h.est_cost, a.est_cost) AS est, h.actual_cost AS actual, h.cab_fare_0 AS cab_0, h.cab_fare_1 AS cab_1,
-                CAST(strftime('%m', COALESCE(h.planned_at, h.picked_at), 'unixepoch', 'localtime') AS INTEGER) AS month,
-                CAST(julianday(date(COALESCE(h.planned_at, h.picked_at), 'unixepoch', 'localtime')) AS INTEGER) AS jd,
-                CAST(strftime('%d', COALESCE(h.planned_at, h.picked_at), 'unixepoch', 'localtime') AS INTEGER) || ' ' ||
+                CAST(strftime('%m', COALESCE(h.planned_at, h.picked_at) + ?3 * 60, 'unixepoch') AS INTEGER) AS month,
+                CAST(julianday(date(COALESCE(h.planned_at, h.picked_at) + ?3 * 60, 'unixepoch')) AS INTEGER) AS jd,
+                CAST(strftime('%d', COALESCE(h.planned_at, h.picked_at) + ?3 * 60, 'unixepoch') AS INTEGER) || ' ' ||
                   substr('JanFebMarAprMayJunJulAugSepOctNovDec',
-                         1 + 3 * (CAST(strftime('%m', COALESCE(h.planned_at, h.picked_at), 'unixepoch', 'localtime') AS INTEGER) - 1), 3) AS day_label,
-                strftime('%d·%m·%y', COALESCE(h.planned_at, h.picked_at), 'unixepoch', 'localtime') AS stamp
+                         1 + 3 * (CAST(strftime('%m', COALESCE(h.planned_at, h.picked_at) + ?3 * 60, 'unixepoch') AS INTEGER) - 1), 3) AS day_label,
+                strftime('%d·%m·%y', COALESCE(h.planned_at, h.picked_at) + ?3 * 60, 'unixepoch') AS stamp
          FROM joy_history h JOIN joy_activities a ON a.id = h.activity_id
          WHERE h.couple_id = ?2 AND h.outcome = 'did_it'
            AND (h.surprise = 0 OR h.revealed = 1)
            AND COALESCE(h.planned_at, h.picked_at) <= unixepoch()
-           AND CAST(strftime('%Y', COALESCE(h.planned_at, h.picked_at), 'unixepoch', 'localtime') AS INTEGER) = ?1
+           AND CAST(strftime('%Y', COALESCE(h.planned_at, h.picked_at) + ?3 * 60, 'unixepoch') AS INTEGER) = ?1
          ORDER BY COALESCE(h.planned_at, h.picked_at), h.id",
     )
     .bind(year)
     .bind(couple)
+    .bind(offset_minutes)
     .fetch_all(db)
     .await
 }
 
 /// Dates this year still to come, and (for the planner only) surprises still sealed.
-async fn later(db: &sqlx::SqlitePool, couple: &str, year: i32, who: usize) -> sqlx::Result<(i64, i64)> {
+async fn later(db: &sqlx::SqlitePool, couple: &str, year: i32, who: usize, offset_minutes: i64) -> sqlx::Result<(i64, i64)> {
     let to_come: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM joy_history WHERE couple_id = ?2 AND outcome = 'did_it' AND (surprise = 0 OR revealed = 1)
            AND planned_at > unixepoch()
-           AND CAST(strftime('%Y', planned_at, 'unixepoch', 'localtime') AS INTEGER) = ?1",
+           AND CAST(strftime('%Y', planned_at + ?3 * 60, 'unixepoch') AS INTEGER) = ?1",
     )
     .bind(year)
     .bind(couple)
+    .bind(offset_minutes)
     .fetch_one(db)
     .await?;
     let sealed_mine: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM joy_history WHERE couple_id = ?3 AND outcome = 'did_it' AND surprise = 1 AND revealed = 0 AND drawn_by = ?2
-           AND CAST(strftime('%Y', COALESCE(planned_at, picked_at), 'unixepoch', 'localtime') AS INTEGER) = ?1",
+           AND CAST(strftime('%Y', COALESCE(planned_at, picked_at) + ?4 * 60, 'unixepoch') AS INTEGER) = ?1",
     )
     .bind(year)
     .bind(who as i64)
     .bind(couple)
+    .bind(offset_minutes)
     .fetch_one(db)
     .await?;
     Ok((to_come, sealed_mine))
@@ -294,23 +297,21 @@ pub(crate) use crate::jar::names::MONTHS_LONG as MONTHS;
 
 /// `GET /year` → `Go` to this year (or last year, in January when this one has barely started).
 pub async fn current(State(s): State<AppState>, Extension(_): User) -> Result<Json<Go>, AppError> {
-    let (y, m): (i32, i32) = sqlx::query_as(
-        "SELECT CAST(strftime('%Y', 'now', 'localtime') AS INTEGER), CAST(strftime('%m', 'now', 'localtime') AS INTEGER)",
-    )
-    .fetch_one(&s.db)
-    .await?;
+    let today = s.today();
+    let (y, m) = (today.year(), today.month() as i32);
     Ok(go(format!("/joy/year/{}", if m == 1 { y - 1 } else { y })))
 }
 
 /// Years with kept dates, newest first. Same rule as the recap itself: dates that happened and that
 /// both of us may see, so a year whose only date is a sealed surprise doesn't show up in the switcher.
-async fn years_with_dates(db: &sqlx::SqlitePool, couple: &str) -> Result<Vec<i32>, AppError> {
+async fn years_with_dates(db: &sqlx::SqlitePool, couple: &str, offset_minutes: i64) -> Result<Vec<i32>, AppError> {
     Ok(sqlx::query_scalar(
-        "SELECT DISTINCT CAST(strftime('%Y', COALESCE(planned_at, picked_at), 'unixepoch', 'localtime') AS INTEGER) AS y
+        "SELECT DISTINCT CAST(strftime('%Y', COALESCE(planned_at, picked_at) + ? * 60, 'unixepoch') AS INTEGER) AS y
          FROM joy_history WHERE couple_id = ? AND outcome = 'did_it' AND (surprise = 0 OR revealed = 1)
            AND COALESCE(planned_at, picked_at) <= unixepoch()
          ORDER BY y DESC",
     )
+    .bind(offset_minutes)
     .bind(couple)
     .fetch_all(db)
     .await?)
@@ -455,9 +456,9 @@ pub async fn page(State(s): State<AppState>, Extension((user_id, _)): User, Path
     }
     let j = super::joy(&s, &user_id).await?;
     let (couple, ctx) = (j.couple.as_str(), &j.ctx);
-    let rows = rows(&s.db, couple, year).await?;
-    let (to_come, sealed_mine) = later(&s.db, couple, year, j.who).await?;
-    let years = years_with_dates(&s.db, couple).await?;
+    let rows = rows(&s.db, couple, year, s.utc_offset_minutes).await?;
+    let (to_come, sealed_mine) = later(&s.db, couple, year, j.who, s.utc_offset_minutes).await?;
+    let years = years_with_dates(&s.db, couple, s.utc_offset_minutes).await?;
     let r = Recap::from(&rows);
 
     let money = money_of(ctx, &r);
@@ -473,7 +474,7 @@ pub async fn page(State(s): State<AppState>, Extension((user_id, _)): User, Path
         .unwrap_or_default();
     let (rating_line, rating_rows) = rating_lines(&r);
 
-    let spent = db::spent_by_month(&s.db, couple, year).await?;
+    let spent = db::spent_by_month(&s.db, couple, year, s.utc_offset_minutes).await?;
     let standing: Option<i64> = db::setting(&s.db, couple, "monthly_budget").await?.and_then(|v| v.parse().ok()).filter(|b: &i64| *b > 0);
     let month_blots = month_blots_of(&s.db, couple, year, ctx, &spent, standing).await?;
     let year_spent: i64 = spent.iter().sum();

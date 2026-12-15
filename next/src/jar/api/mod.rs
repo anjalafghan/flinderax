@@ -107,7 +107,7 @@ impl axum::extract::FromRequestParts<AppState> for Joy {
 
 /// A couple's settings with the state's public URL, photo root, weather setting and today.
 pub async fn load_ctx(state: &AppState, couple: &str) -> Result<Ctx, AppError> {
-    let env = ctx::Env { public_url: &state.public_url, photos_root: &state.photos_dir, today: state.today(), weather_fake: state.weather_fake_percent };
+    let env = ctx::Env { public_url: &state.public_url, photos_root: &state.photos_dir, today: state.today(), now: state.now(), offset_minutes: state.utc_offset_minutes, weather_fake: state.weather_fake_percent };
     Ok(ctx::load(&state.db, couple, &env).await?)
 }
 
@@ -491,14 +491,14 @@ pub fn standing_budget(v: Option<String>) -> Option<i64> {
 
 /// What last month left over, if it's still ours to roll over: not yet decided this month,
 /// a budget is set, and last month came in under it.
-pub async fn pending_rollover(db: &SqlitePool, couple: &str, standing: Option<i64>) -> Result<Option<(String, i64, i64, i64)>, AppError> {
+pub async fn pending_rollover(db: &SqlitePool, couple: &str, standing: Option<i64>, today: time::Date, offset_minutes: i64) -> Result<Option<(String, i64, i64, i64)>, AppError> {
     use crate::jar::db;
     let Some(standing) = standing else { return Ok(None) };
-    let (this, prev) = (db::month_offset(db, 0).await?, db::month_offset(db, 1).await?);
+    let (this, prev) = (db::month_offset(today, 0), db::month_offset(today, 1));
     if db::month_budget(db, couple, &this).await?.is_some() {
         return Ok(None);
     }
-    let spent = db::spent_in_month(db, couple, &prev).await?;
+    let spent = db::spent_in_month(db, couple, &prev, offset_minutes).await?;
     let prev_row = db::month_budget(db, couple, &prev).await?;
     if spent == 0 && prev_row.is_none() {
         return Ok(None);
@@ -508,20 +508,20 @@ pub async fn pending_rollover(db: &SqlitePool, couple: &str, standing: Option<i6
 }
 
 /// The standing monthly budget, this month ("2026-10") and what was rolled into it.
-async fn this_month_budget(db: &SqlitePool, couple: &str) -> Result<(Option<i64>, String, i64), AppError> {
+async fn this_month_budget(db: &SqlitePool, couple: &str, today: time::Date) -> Result<(Option<i64>, String, i64), AppError> {
     use crate::jar::db;
     let standing = standing_budget(db::setting(db, couple, "monthly_budget").await?);
-    let this = db::month_offset(db, 0).await?;
+    let this = db::month_offset(today, 0);
     let carry = db::month_budget(db, couple, &this).await?.map(|(_, c)| c).unwrap_or(0);
     Ok((standing, this, carry))
 }
 
 pub async fn budget_view(db: &SqlitePool, couple: &str, ctx: &Ctx) -> Result<BudgetView, AppError> {
-    let spent = crate::jar::db::spent_this_month(db, couple).await?;
-    let (standing, this, carry) = this_month_budget(db, couple).await?;
+    let spent = crate::jar::db::spent_this_month(db, couple, ctx.today, ctx.offset_minutes).await?;
+    let (standing, this, carry) = this_month_budget(db, couple, ctx.today).await?;
     let budget = standing.map(|b| b + carry);
     let year = this.get(..4).unwrap_or_default();
-    let rollover = pending_rollover(db, couple, standing).await?.map(|(prev, spent, budget, left)| Rollover {
+    let rollover = pending_rollover(db, couple, standing, ctx.today, ctx.offset_minutes).await?.map(|(prev, spent, budget, left)| Rollover {
         month: month_name(&prev, year),
         spent: ctx.money(spent),
         budget: ctx.money(budget),
@@ -548,9 +548,9 @@ pub async fn budget_view(db: &SqlitePool, couple: &str, ctx: &Ctx) -> Result<Bud
 }
 
 /// What is left of this month's date budget (can be negative), or None when no budget is set.
-pub async fn budget_left(db: &SqlitePool, couple: &str) -> Result<Option<i64>, AppError> {
-    let spent = crate::jar::db::spent_this_month(db, couple).await?;
-    let (standing, _, carry) = this_month_budget(db, couple).await?;
+pub async fn budget_left(db: &SqlitePool, couple: &str, today: time::Date, offset_minutes: i64) -> Result<Option<i64>, AppError> {
+    let spent = crate::jar::db::spent_this_month(db, couple, today, offset_minutes).await?;
+    let (standing, _, carry) = this_month_budget(db, couple, today).await?;
     Ok(standing.map(|b| b + carry - spent))
 }
 
@@ -585,11 +585,11 @@ mod budget_note_tests {
 pub async fn past_months(db: &SqlitePool, couple: &str, ctx: &Ctx) -> Result<Vec<PastMonth>, AppError> {
     use crate::jar::db as jdb;
     let standing = standing_budget(jdb::setting(db, couple, "monthly_budget").await?);
-    let this = jdb::month_offset(db, 0).await?;
+    let this = jdb::month_offset(ctx.today, 0);
     let year = this.get(..4).unwrap_or_default();
     let mut out = vec![];
     let settled = jdb::month_budgets(db, couple).await?;
-    for (month, spent) in jdb::past_months(db, couple).await? {
+    for (month, spent) in jdb::past_months(db, couple, ctx.today, ctx.offset_minutes).await? {
         let budget = settled.get(&month).map(|(b, c)| b + c).or(standing);
         out.push(PastMonth {
             label: month_name(&month, year),
@@ -612,12 +612,12 @@ pub enum Leftover {
 }
 
 /// Settle this month's start with last month's leftover. Does nothing if already decided.
-pub async fn settle_month(db: &SqlitePool, couple: &str, choice: Leftover) -> Result<(), AppError> {
+pub async fn settle_month(db: &SqlitePool, couple: &str, choice: Leftover, today: time::Date, offset_minutes: i64) -> Result<(), AppError> {
     use crate::jar::db as jdb;
     let standing = standing_budget(jdb::setting(db, couple, "monthly_budget").await?);
     let Some(base) = standing else { return Ok(()) };
-    let this = jdb::month_offset(db, 0).await?;
-    let pending = pending_rollover(db, couple, standing).await?;
+    let this = jdb::month_offset(today, 0);
+    let pending = pending_rollover(db, couple, standing, today, offset_minutes).await?;
     let carry = match pending {
         Some((_, _, _, left)) if choice == Leftover::Roll => left,
         _ => 0,

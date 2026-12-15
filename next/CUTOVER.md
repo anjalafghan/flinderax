@@ -13,9 +13,8 @@ was left out of Stage 1 on purpose; tick it off when it lands.
       under `BACKUP_RUN_TOKEN`. Fly volume snapshots stay on. Photos are listed per couple folder
       under flat names `<couple id>~<file>` (the old app listed none); pull them with
       `next/scripts/pull-backup.sh` (Task 15 points the owner's daily job at it).
-- Deferred: **a `server_errors` writer**. The table exists (and is on the export deny list) but
-      nothing counts per-route 5xx into it yet. Why safe: diagnostics only; `/api/internal/errors`
-      answers the table (empty until a writer exists), so `pull-backup.sh` still finishes.
+- [x] **A `server_errors` writer**: done (Stage 5, Task 7): every 5xx from a matched route adds one to
+      `server_errors` by day, route template and status; `/api/internal/errors` lists them.
 
 ## Environment
 
@@ -29,8 +28,7 @@ was left out of Stage 1 on purpose; tick it off when it lands.
       setting (it stays the fallback for `BACKUP_RUN_TOKEN`). Why safe: next sends no notifications,
       and Task 15 disables the GitHub `Notify` workflow so it does not fail twice a day.
 - [x] **A next `Dockerfile` and Fly config** that set **both** `TZ=Asia/Kolkata` and
-      `JOY_UTC_OFFSET_MINUTES=330`. `serve` refuses to start when the process time zone and the
-      offset disagree (the Date Jar's SQL still reads `'localtime'`). Done (money-first cutover
+      `JOY_UTC_OFFSET_MINUTES=330`. (Stage 5 Task 4 removed the start-up refusal: nothing reads the process time zone now.) Done (money-first cutover
       Task 11): `next/Dockerfile` (native cross-build, Bun + `next/mcp` with `JOY_MCP_ENTRY`),
       `next/fly.toml` (app `joy`, volume `joy_data`, database `/data/next.db`), and
       `next/docker-entrypoint.sh`, which imports `/data/joy-app.db` only on the cutover boot
@@ -122,16 +120,10 @@ was left out of Stage 1 on purpose; tick it off when it lands.
 
 ## Time
 
-- Deferred: replace the Date Jar's `'localtime'` SQL (`jar/db/*`, `jar/api/year.rs`, `month.rs`,
-      `middle.rs`, `pending.rs`, `money.rs`, `txn_link.rs`) with day parameters from
-      `AppState::today` / the configured offset, so nothing depends on the process `TZ`; then the
-      startup TZ check can go. Why safe: Fly sets `TZ=Asia/Kolkata`, and `serve` refuses to start
-      when `TZ` and `JOY_UTC_OFFSET_MINUTES` disagree, so the SQL reads the right day.
-- Deferred: the money engine still reads two Date Jar queries on the process clock: `jar::db::spent_in_month`
-      (`'localtime'`) gives `DatesIn.spent`, and `jar::money::local_payload` (`'localtime'`,
-      `unixepoch()`) gives the months behind `DatesIn.budget`. A past-day replay (the checker) sees
-      today's Dates figures until they take the day and offset as parameters. Why safe: only
-      past-day replays are affected, which the checker corrects (S2-R43); the live app reads today.
+- [x] The Date Jar's SQL reads days from the app clock (`AppState::today`, `utc_offset_minutes`), never the
+      process `TZ`; the startup TZ check is gone (Stage 5 Task 4). `TZ=Asia/Kolkata` stays in `fly.toml`, harmless.
+- [x] The money engine's two Date Jar reads (`jar::db::spent_in_month`, `jar::money::local_payload`) take the day
+      and offset, so a past-day replay reads that day's Dates figures.
 
 ## Carried from Stage 1 (see `STAGE1_NOTES.md`)
 
@@ -398,13 +390,22 @@ JOY_CUTOVER_IMPORT` → `0`.
    "Authorization: Bearer <your joy_ token>"`. Then in Claude call `money_summary` and
    `dates_groups`. Until this is done the old entry keeps working through a password session
    (unscoped, unaudited): accepted for the switch-over window only.
-3. **OWNER: the daily backup pull.** Point the daily job (`<where the daily job lives: launchd plist
-   or crontab>`; none was found on this Mac) at next's script, with the secret noted in 1.5 (on
-   14 Dec production had only `PUSH_RUN_TOKEN`, so the token is its value):
-   `BACKUP_RUN_TOKEN="$(security find-generic-password -s <keychain item> -w)" bash <absolute path to
-   the repo>/next/scripts/pull-backup.sh <backup folder>`. Run it once by hand: it saves
-   `<backup folder>/db/next-<today>.db` (integrity checked) and the photos under flat names
-   `<couple id>~<file>`; to restore one, split at the first `~` into `joy-photos/<couple id>/<file>`.
+3. **OWNER: the daily backup pull** (a launchd job at 10:30, `next/scripts/backup-job/`; it wraps
+   `pull-backup.sh`). Steps, in your terminal:
+   1. Make sure Fly has the token: `fly secrets list -a joy` should show `BACKUP_RUN_TOKEN`; if not,
+      `fly secrets set BACKUP_RUN_TOKEN=<a long random value> -a joy`. (On 14 Dec production had only
+      `PUSH_RUN_TOKEN`, which next reads as the fallback: then use its value as the token below.)
+   2. Put the same value in the keychain item `joy-backup` (it prompts for the value):
+      `security add-generic-password -s joy-backup -a joy -w`.
+   3. From the repo run `bash next/scripts/backup-job/install.sh` (add `--dest DIR` to change the
+      folder; the default is `~/joy-backups`). It refuses, printing the command above, if the item is
+      missing. `--uninstall` removes the job.
+   4. Run it once now: `launchctl kickstart gui/$(id -u)/dev.joy.backup`. A missed 10:30 run (Mac
+      asleep) happens on wake.
+   5. Check it ran: `tail ~/Library/Logs/joy-backup.log` shows a line `<time> ok: done: next-<today>.db
+      ...` (or `failed: <reason>`, exit 1), and `ls ~/joy-backups/db/` has `next-<today>.db`
+      (integrity checked) with the photos in `~/joy-backups/photos/` under flat names
+      `<couple id>~<file>`; to restore one, split at the first `~` into `joy-photos/<couple id>/<file>`.
 4. **OWNER: bank texts, only if they fail.** On a 401 from the hook: Me → Bank texts → new key, and
    paste it into the iPhone shortcut. Nothing else about the shortcut changes.
 5. **OWNER: statement notes.** Money → Import a statement with the latest HDFC `.txt`: the counts

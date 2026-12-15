@@ -20,6 +20,7 @@ pub(crate) const ROUTE_FILES: &[(&str, Option<&str>, &str)] = &[
     ("http/week.rs", None, ""),
     ("http/people.rs", None, ""),
     ("http/health.rs", None, ""),
+    ("http/today.rs", None, ""),
     ("http/internal.rs", None, ""),
     ("http/ingest/mod.rs", Some("signed_in"), "/api/ingest"),
     ("http/ingest/mod.rs", Some("routes"), ""),
@@ -101,7 +102,7 @@ pub(crate) fn all_routes() -> Vec<(String, Method)> {
     out
 }
 
-fn swept() -> Vec<String> {
+pub(crate) fn swept() -> Vec<String> {
     let mut out = Vec::new();
     for (path, method) in all_routes() {
         if method != Method::GET {

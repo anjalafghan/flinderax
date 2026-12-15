@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, screen } from "@testing-library/react";
 
+import api from "@/services/api";
+import { mockApi, renderPage } from "@/test/page";
 import { Freshness } from "./Freshness";
 import { hdfc } from "./testData";
 
@@ -10,7 +12,8 @@ describe("Freshness", () => {
   test("names the account, its source and time, then when the page was refreshed", () => {
     const d = new Date();
     d.setHours(10, 4, 0, 0);
-    render(<Freshness account={{ ...hdfc, balance_as_of: d.toISOString() }} updatedAt={Date.now() - 2 * 60_000} />);
+    mockApi({});
+    renderPage(<Freshness account={{ ...hdfc, balance_as_of: d.toISOString() }} updatedAt={Date.now() - 2 * 60_000} />);
     // Today's 10:04, or "yesterday 10:04" when the test runs before it; either way the source and clock show.
     expect(screen.getByText(/^HDFC from bank text, (10:04 today|yesterday 10:04)/)).toBeTruthy();
     expect(screen.getByText("· Refreshed 2 min ago")).toBeTruthy();
@@ -26,7 +29,8 @@ describe("Freshness", () => {
       return 1;
     }) as unknown as typeof setInterval;
     try {
-      render(<Freshness account={hdfc} updatedAt={Date.now()} />);
+      mockApi({});
+      renderPage(<Freshness account={hdfc} updatedAt={Date.now()} />);
       expect(every).toBe(60_000);
       expect(screen.getByText("· Refreshed just now")).toBeTruthy();
       const real = Date.now;
@@ -52,7 +56,35 @@ describe("Freshness", () => {
   });
 
   test("nothing without an account", () => {
-    const { container } = render(<Freshness account={undefined} updatedAt={0} />);
+    mockApi({});
+    const { container } = renderPage(<Freshness account={undefined} updatedAt={0} />);
     expect(container.textContent).toBe("");
+  });
+
+  test("estimate_names_the_texts_since", async () => {
+    const d = new Date();
+    d.setDate(d.getDate() - 3);
+    mockApi({ "/api/accounts": [{ account_id: hdfc.account_id, moves_since: 2 }] });
+    renderPage(<Freshness account={{ ...hdfc, balance_source: "statement", balance_as_of: d.toISOString() }} updatedAt={Date.now()} />);
+    expect(await screen.findByText(/^HDFC estimated: statement \d+ \w{3} \+ 2 texts since/)).toBeTruthy();
+  });
+
+  test("offline_copy_shows_its_saved_time", async () => {
+    const saved = new Date();
+    saved.setHours(9, 12, 0, 0);
+    // A copy the service worker kept (public/sw.js marks it with these two headers).
+    globalThis.fetch = (async () =>
+      new Response("[]", { status: 200, headers: { "x-joy-offline": "1", "x-joy-saved-at": String(saved.getTime()) } })) as unknown as typeof fetch;
+    await api.get("/api/accounts");
+    renderPage(<Freshness account={hdfc} updatedAt={Date.now()} />);
+    expect(screen.getByText(/^· Offline, from (09:12|yesterday 09:12)$/)).toBeTruthy();
+    expect(document.body.textContent).not.toContain("Refreshed");
+    // The next live answer ends it.
+    mockApi({});
+    globalThis.fetch = (async () => new Response("[]", { status: 200 })) as unknown as typeof fetch;
+    await act(async () => {
+      await api.get("/api/accounts");
+    });
+    expect(screen.getByText(/Refreshed just now/)).toBeTruthy();
   });
 });

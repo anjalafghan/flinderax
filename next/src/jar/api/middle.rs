@@ -9,7 +9,7 @@ use sqlx::SqlitePool;
 
 use super::{flex, joy, url_encode, AppError, Go, Opt};
 use crate::{
-    jar::{db, ctx::Ctx, picker::Duration},
+    jar::{ctx::Ctx, picker::Duration},
     state::AppState,
 };
 
@@ -106,19 +106,20 @@ impl Middle {
 }
 
 /// Today's check-ins for this couple.
-pub async fn today(db: &SqlitePool, couple: &str) -> sqlx::Result<Vec<Checkin>> {
+pub async fn today(db: &SqlitePool, couple: &str, day: time::Date) -> sqlx::Result<Vec<Checkin>> {
     sqlx::query_as(
         "SELECT who, energy, budget, max_duration, reach, vibe FROM joy_checkins
-          WHERE couple_id = ? AND day = date('now', 'localtime') ORDER BY who",
+          WHERE couple_id = ? AND day = ? ORDER BY who",
     )
     .bind(couple)
+    .bind(day.to_string())
     .fetch_all(db)
     .await
 }
 
 /// Both of tonight's check-ins, met in the middle, or None until we both have one.
-pub async fn tonight(db: &SqlitePool, couple: &str) -> sqlx::Result<Option<Middle>> {
-    let c = today(db, couple).await?;
+pub async fn tonight(db: &SqlitePool, couple: &str, day: time::Date) -> sqlx::Result<Option<Middle>> {
+    let c = today(db, couple, day).await?;
     Ok(match c.as_slice() {
         [a, b] => Some(meet(a, b)),
         _ => None,
@@ -157,7 +158,7 @@ impl MiddleView {
 }
 
 pub async fn view(db: &SqlitePool, couple: &str, ctx: &Ctx, who: Option<usize>, partner: &str) -> Result<MiddleView, AppError> {
-    let all = today(db, couple).await?;
+    let all = today(db, couple, ctx.today).await?;
     let mine = who.and_then(|w| all.iter().find(|c| c.who == w as i64).cloned());
     let partner_in = who.is_some_and(|w| all.iter().any(|c| c.who != w as i64));
     let pick = |list: &[(&str, &str)], current: &str| -> Vec<Opt> {
@@ -225,7 +226,7 @@ pub async fn check_in(
 ) -> Result<Json<Go>, AppError> {
     let j = joy(&s, &user_id).await?;
     let who = j.who;
-    let (day, ..) = db::local_today(&s.db).await?;
+    let day = s.today().to_string();
     sqlx::query("DELETE FROM joy_checkins WHERE couple_id = ? AND (day < ? OR (who = ? AND ? = '1'))")
         .bind(&j.couple)
         .bind(&day)

@@ -151,7 +151,7 @@ async fn add_regular(t: &T, token: &str) -> i64 {
 }
 
 async fn today(t: &T, offset: i64) -> String {
-    t.text(&format!("SELECT date('now', 'localtime', '{offset} days')")).await
+    t.text(&format!("SELECT date('now', '+330 minutes', '{offset} days')")).await
 }
 
 #[tokio::test]
@@ -281,7 +281,7 @@ async fn a_night_photo_uploads_and_is_served_only_to_a_valid_signature() {
     assert_eq!(bad.json["error"], "That file doesn't look like a photo.");
     let wrong = t.multipart(&format!("/api/dates/nights/{vid}/photo"), &rohit, "file", &jpeg()).await;
     assert_eq!(wrong.status, StatusCode::UNPROCESSABLE_ENTITY);
-    assert_eq!(t.scalar("SELECT has_photo FROM joy_regular_visits WHERE day = date('now', 'localtime')").await, 0);
+    assert_eq!(t.scalar("SELECT has_photo FROM joy_regular_visits WHERE day = date('now', '+330 minutes')").await, 0);
 
     let up = t.multipart(&format!("/api/dates/nights/{vid}/photo"), &rohit, "photo", &jpeg()).await;
     assert_eq!(up.status, StatusCode::OK, "{}", up.text);

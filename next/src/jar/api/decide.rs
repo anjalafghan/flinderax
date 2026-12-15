@@ -89,8 +89,8 @@ const NUDGE_AFTER_DAYS: i64 = 21;
 
 /// The gentle nudge for the jar page. A surprise sealed for this viewer shows only who it's from.
 async fn nudge(db: &SqlitePool, couple: &str, ctx: &Ctx, who: Option<usize>) -> Result<(String, bool), AppError> {
-    let (today, tomorrow, _, _) = db::local_today(db).await?;
-    let upcoming = db::upcoming(db, couple).await?;
+    let (today, tomorrow, _, _) = db::local_today(ctx.today);
+    let upcoming = db::upcoming(db, couple, ctx.today, ctx.offset_minutes).await?;
     if let Some(first) = upcoming.first() {
         let together: Vec<&db::HistoryRow> = upcoming.iter().filter(|r| r.planned_at == first.planned_at).collect();
         let local = first.planned_local.clone().unwrap_or_default();
@@ -192,13 +192,13 @@ pub async fn page(State(s): State<AppState>, Extension((user_id, _)): Extension<
     let who = Some(j.who);
     let me = Me::new(ctx, who);
     let turn = turn(db, couple).await?;
-    let memory = db::year_ago(db, couple)
+    let memory = db::year_ago(db, couple, ctx.today, ctx.offset_minutes)
         .await?
         .into_iter()
         .find(|r| !sealed_for(r, who))
         .map(|r| Memory { title: ctx.personalize(&r.title), when: format!("{} {}", r.day_label(), r.day.get(..4).unwrap_or("")) });
     let nudge = nudge(db, couple, ctx, who).await?;
-    let to_close = db::to_close(db, couple)
+    let to_close = db::to_close(db, couple, ctx.offset_minutes)
         .await?
         .into_iter()
         .find(|r| !sealed_for(r, who))
@@ -208,13 +208,12 @@ pub async fn page(State(s): State<AppState>, Extension((user_id, _)): Extension<
     let acts = &jar.acts;
     // Every day this week, so a holiday Monday or an office Saturday can be planned too. The
     // next date we usually meet is picked to start with.
-    let first = dayplan::slots(db, ctx, 1).await?.first().map(|sl| sl.key());
-    let whens: Vec<Opt> = dayplan::days(db, ctx)
-        .await?
+    let first = dayplan::slots(ctx, 1).first().map(|sl| sl.key());
+    let whens: Vec<Opt> = dayplan::days(ctx)
         .iter()
         .map(|sl| Opt { value: sl.key(), label: sl.label(), selected: Some(sl.key()) == first })
         .collect();
-    let next_plan = match db::next_planned(db, couple).await? {
+    let next_plan = match db::next_planned(db, couple, ctx.offset_minutes).await? {
         Some(r) => dayplan::build(db, couple, ctx, &r, who).await?,
         None => None,
     };
@@ -457,13 +456,13 @@ pub struct JarData {
     pub recent: Vec<(String, String)>,
 }
 
-pub async fn jar_data(db: &SqlitePool, couple: &str, _ctx: &Ctx, who: usize, slot: Option<Slot>) -> Result<JarData, AppError> {
+pub async fn jar_data(db: &SqlitePool, couple: &str, ctx: &Ctx, who: usize, slot: Option<Slot>) -> Result<JarData, AppError> {
     let acts = db::visible_list(db, couple, Some(who)).await?;
     // Closed days and seasons are about the day we're drawing for, not necessarily today.
     let today = match &slot {
         Some(sl) => Today { weekday: sl.weekday(), month: sl.month() },
         None => {
-            let (_, _, weekday, month) = db::local_today(db).await?;
+            let (_, _, weekday, month) = db::local_today(ctx.today);
             Today { weekday, month }
         }
     };
@@ -518,7 +517,7 @@ pub async fn matching(
     let f = body.map(|j| j.0).unwrap_or_default();
     let j = joy(&s, &user_id).await?;
     let (db, couple, ctx) = (&s.db, j.couple.as_str(), &j.ctx);
-    let jar = jar_data(db, couple, ctx, j.who, dayplan::slot_for(db, ctx, &f.when, f.start()).await?).await?;
+    let jar = jar_data(db, couple, ctx, j.who, dayplan::slot_for(ctx, &f.when, f.start()).await?).await?;
     let cands = jar.candidates(ctx, &f);
     let filters = jar.filters(&f, rain_for(ctx, jar.slot.as_ref()).await.is_some());
     let ids: Vec<i64> = cands.iter().filter(|c| picker::matches(c, &filters)).map(|c| c.id).collect();
@@ -718,7 +717,7 @@ async fn pick_inner(s: AppState, user_id: String, f: PickForm, record_draw: bool
     let j = joy(&s, &user_id).await?;
     let (db, couple, ctx) = (&s.db, j.couple.as_str(), &j.ctx);
     let d = drawer(ctx, j.who);
-    let middle = if f.is_middle() { middle::tonight(db, couple).await? } else { None };
+    let middle = if f.is_middle() { middle::tonight(db, couple, ctx.today).await? } else { None };
     if f.is_middle() && middle.is_none() {
         return Ok(PickCard {
             message: "Once you've both checked in for tonight, the jar draws from the middle.".into(),
@@ -732,7 +731,7 @@ async fn pick_inner(s: AppState, user_id: String, f: PickForm, record_draw: bool
     let mut excluded = f.excluded();
     set_aside(db, couple, j.who, &f, &mut excluded).await?;
 
-    let jar = jar_data(db, couple, ctx, j.who, dayplan::slot_for(db, ctx, &f.when, f.start()).await?).await?;
+    let jar = jar_data(db, couple, ctx, j.who, dayplan::slot_for(ctx, &f.when, f.start()).await?).await?;
     let mut cands = jar.candidates(ctx, &f);
     if let Some(m) = &middle {
         cands.retain(|c| m.allows(&c.energy, &c.tags));
@@ -823,7 +822,7 @@ async fn card(
         None => vec![],
     };
     let budget_note = match a {
-        Some(a) => budget_note(budget_left(db, couple).await?, a.effective_cost(learned.cost), |n| ctx.money(n)),
+        Some(a) => budget_note(budget_left(db, couple, ctx.today, ctx.offset_minutes).await?, a.effective_cost(learned.cost), |n| ctx.money(n)),
         None => String::new(),
     };
     Ok(PickCard {
@@ -1044,9 +1043,9 @@ pub async fn accept(
     }
     let paired = paired_activity.as_ref().map(|p| ActivityView::new(ctx, p, &learned));
     // Only the exact date it was drawn for: a card left open overnight shouldn't plan another day.
-    let slot = dayplan::slot_exact(db, ctx, &q.when, &q.start).await?;
+    let slot = dayplan::slot_exact(ctx, &q.when, &q.start).await?;
     dayplan::on_keep(db, couple, ctx, &ids, slot.as_ref(), who, surprise).await?;
-    let plan = match db::history_row(db, couple, ids[0]).await? {
+    let plan = match db::history_row(db, couple, ids[0], ctx.offset_minutes).await? {
         Some(r) => dayplan::build(db, couple, ctx, &r, who).await?,
         None => None,
     };
@@ -1060,7 +1059,7 @@ pub async fn accept(
     Ok(Json(PickCard {
         plan,
         done: true,
-        stamp_date: db::today(db).await?,
+        stamp_date: db::stamp_day(ctx.today),
         paired,
         surprise,
         partner: Me::new(ctx, who).partner,

@@ -1,6 +1,30 @@
 // Generated from the Rust structs by `src/ts_bindings.rs`. Do not edit:
 // change the struct, then run `UPDATE_GOLDEN=1 cargo test ts_bindings`.
 
+export type TodayOut = { alerts: Array<Alert>, week: WeekBrief, 
+/**
+ * The treat jar's unlocked money; `None` until the jar is wired in (Task 9).
+ */
+treat_jar_paise: number | null, 
+/**
+ * The People nudge; `None` until People is wired in (Task 9).
+ */
+people_nudge: string | null, 
+/**
+ * "2 of 3 this week, a good-week run of 3, and …".
+ */
+life_line: string, };
+
+export type Alert = { kind: AlertKind, count: number, text: string, to: string, };
+
+export type AlertKind = "gap" | "question" | "texts" | "did_it_happen";
+
+export type WeekBrief = { gym_days: number, gym_target: number, healthy_days: number, healthy_target: number, within_means: boolean, money_tracked: boolean, met: number, run: number, 
+/**
+ * Anything ticked this week yet.
+ */
+ticked: boolean, };
+
 export type BudgetView = { spent: string, 
 /**
  * This month's budget, including anything rolled over. Empty when none is set.

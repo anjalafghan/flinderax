@@ -65,7 +65,7 @@ async fn couple_of_token(db: &SqlitePool, token: &str) -> Result<Option<String>,
 pub async fn page(State(s): State<AppState>, Path(token): Path<String>) -> Result<Response, AppError> {
     let missing = || not_found("This envelope isn't here any more.");
     let Some(couple) = couple_of_token(&s.db, &token).await? else { return Err(missing()) };
-    let Some(env) = db::envelope(&s.db, &token).await? else { return Err(missing()) };
+    let Some(env) = db::envelope(&s.db, &token, s.utc_offset_minutes).await? else { return Err(missing()) };
     let ctx = load_ctx(&s, &couple).await?;
     let view = build(&s.db, &couple, &ctx, env).await?;
     // Only those of us with the link: keep it out of search and out of other sites' logs.
