@@ -101,7 +101,7 @@ mkdir -p "$SRC"
 # The pulled files stay as pulled; the import reads a copy with the WAL folded in, so it opens the
 # copy immutable and makes no -shm (T9-shm).
 pulled_list() { (cd "$DIR" && ls -A | grep -E '^joy-app\.db' | sort); }
-pulled_sums() { (cd "$DIR" && shasum -a 256 joy-app.db joy-app.db-wal 2>/dev/null | sort); }
+pulled_sums() { (cd "$DIR" && shasum -a 256 $(ls -A | grep -E '^joy-app\.db(-wal)?$') | sort); }
 pulled_before_list="$(pulled_list)"; pulled_before_sums="$(pulled_sums)"
 cp "$DIR/joy-app.db" "$SRC/joy-app.db"
 if [[ -s "$DIR/joy-app.db-wal" ]]; then
