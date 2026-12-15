@@ -115,6 +115,8 @@ pub async fn set_purpose(conn: &mut SqliteConnection, ctx: &mut Ctx, user_id: &s
             ctx.give_back(kind, key, *amount);
         }
     }
+    // From here the context can show a tap's bill open while the database still counts the tap
+    // against it; a pair worked again by the relink after a rule-out takes the smaller (C15-R2).
     for (_, amount, kind, key) in &taps {
         ctx.give_back(kind, key, *amount);
     }
@@ -128,7 +130,8 @@ pub async fn set_purpose(conn: &mut SqliteConnection, ctx: &mut Ctx, user_id: &s
     match purpose {
         None => rule_out(conn, user_id, &row.txn_id, &taps).await?,
         Some(purpose) if taps.is_empty() => {
-            // A purpose the person chose is split as of when they chose it: now.
+            // A purpose the person chose is split as of when they chose it (now, and the moves are
+            // dated now): capping a `Card` split at the pair's instant would only push it onto the newest bill.
             let open = ctx.open_now();
             let pieces = ctx.pieces(row.amount, row.on, Some(purpose), &open);
             let from_account: Option<String> = match &from_txn {

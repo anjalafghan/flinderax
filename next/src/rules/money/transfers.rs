@@ -60,8 +60,8 @@ impl Open {
     ///
     /// `then` is each bill's open amount at that instant (a bill not in it was not open): a bill
     /// takes no more than was open then, so a card spend read after a pair came in never takes part
-    /// of it (S2-R51). What a bill takes still comes off its open amount now. Live, the instant is
-    /// now and `then` holds what is open now.
+    /// of it (S2-R51). What a bill takes still comes off its open amount now. A pair's instant is
+    /// when its later half came in (now only on its first working, C15-R1).
     pub fn split(&mut self, amount: i64, purpose: Option<Purpose>, then: &HashMap<String, i64>) -> Vec<Piece> {
         let now: Vec<i64> = self.bills.iter().map(|b| b.open).collect();
         for b in &mut self.bills {

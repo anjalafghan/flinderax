@@ -384,8 +384,9 @@ pub async fn relink(conn: &mut SqliteConnection, ctx: &mut Ctx, user_id: &str, l
         if want > 0
             && let (Some(c), Some(d)) = (by_id.get(credit.as_str()), debit.as_deref().and_then(|d| by_id.get(d)))
         {
-            // A pair's moves are dated when it was in (live, that is now), and a card bill takes no
-            // more of it than was open then (S2-R51).
+            // A pair's moves are dated when it was in, and a card bill takes no more of it than was
+            // open then (S2-R51), at import and live, on its first working (then now) and on any
+            // later one (C15-R1).
             let at = stored_at(&c.row.created_at).max(stored_at(&d.row.created_at)).min(now);
             let then = bills_open_at(conn, user_id, &to_rfc3339(at), offset).await?;
             let pieces = ctx.pieces(want, c.row.on, None, &then);
