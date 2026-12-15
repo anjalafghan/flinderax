@@ -690,9 +690,10 @@ pub async fn recent_kinds(db: &SqlitePool, couple: &str) -> sqlx::Result<Vec<(St
 
 /// The most recent kept date whose day has passed and that nobody has confirmed, rated or priced:
 /// the "did it happen?" question. Sealed surprises are left to their planner (the caller filters).
-pub async fn to_close(db: &SqlitePool, couple: &str) -> sqlx::Result<Vec<HistoryRow>> {
+pub async fn to_close(db: &SqlitePool, couple: &str, offset_minutes: i64) -> sqlx::Result<Vec<HistoryRow>> {
+    let cols = history_cols(offset_minutes);
     sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT {HISTORY_COLS} FROM joy_history h JOIN joy_activities a ON a.id = h.activity_id
+        "SELECT {cols} FROM joy_history h JOIN joy_activities a ON a.id = h.activity_id
          WHERE h.couple_id = ? AND h.outcome = 'did_it' AND h.confirmed_at IS NULL
            AND h.rating IS NULL AND h.actual_cost IS NULL AND a.custom = 0
            AND COALESCE(h.planned_at, h.picked_at) <= unixepoch() - 3 * 3600
@@ -737,9 +738,10 @@ pub async fn keep_custom(
     setting: &str,
     on: &str,
     cost: Option<i64>,
+    offset_minutes: i64,
 ) -> sqlx::Result<i64> {
     let mut tx = db.begin().await?;
-    let id = keep_custom_in(&mut tx, couple, drawn_by, title, place, setting, on, cost).await?;
+    let id = keep_custom_in(&mut tx, couple, drawn_by, title, place, setting, on, cost, offset_minutes).await?;
     tx.commit().await?;
     Ok(id)
 }
@@ -756,6 +758,7 @@ pub async fn keep_custom_in(
     setting: &str,
     on: &str,
     cost: Option<i64>,
+    offset_minutes: i64,
 ) -> sqlx::Result<i64> {
     let activity = sqlx::query(
         "INSERT INTO joy_activities (couple_id, title, est_cost, setting, venue, duration, added_by, archived, custom)
@@ -771,11 +774,12 @@ pub async fn keep_custom_in(
     .last_insert_rowid();
     let id = sqlx::query(
         "INSERT INTO joy_history (couple_id, activity_id, picked_at, outcome, drawn_by, est_cost, actual_cost)
-         VALUES (?, ?, MIN(CAST(strftime('%s', ? || ' 12:00:00', 'utc') AS INTEGER), unixepoch()), 'did_it', ?, ?, ?)",
+         VALUES (?, ?, MIN(CAST(strftime('%s', ? || ' 12:00:00') AS INTEGER) - ? * 60, unixepoch()), 'did_it', ?, ?, ?)",
     )
     .bind(couple)
     .bind(activity)
     .bind(on)
+    .bind(offset_minutes)
     .bind(drawn_by.map(|w| w as i64))
     .bind(cost.unwrap_or(0))
     .bind(cost)
@@ -787,7 +791,7 @@ pub async fn keep_custom_in(
 
 /// The one-off slips behind days we marked by hand (`keep_custom`), newest first, with the days
 /// they were kept on. Slips sealed from `who` are left out, like everywhere else.
-pub async fn custom_slips(db: &SqlitePool, couple: &str, who: usize) -> sqlx::Result<Vec<(Activity, String)>> {
+pub async fn custom_slips(db: &SqlitePool, couple: &str, who: usize, offset_minutes: i64) -> sqlx::Result<Vec<(Activity, String)>> {
     let sealed = sealed_ids(db, couple, Some(who)).await?;
     let acts: Vec<Activity> = sqlx::query_as(sqlx::AssertSqlSafe(format!("SELECT {COLS} FROM joy_activities WHERE couple_id = ? AND custom = 1 ORDER BY id DESC")))
         .bind(couple)
@@ -795,10 +799,11 @@ pub async fn custom_slips(db: &SqlitePool, couple: &str, who: usize) -> sqlx::Re
         .await?;
     // Every kept day of every custom slip in one read, oldest first, instead of one read per slip.
     let rows: Vec<(i64, String)> = sqlx::query_as(
-        "SELECT h.activity_id, date(h.picked_at, 'unixepoch', 'localtime') FROM joy_history h
+        "SELECT h.activity_id, date(h.picked_at + ? * 60, 'unixepoch') FROM joy_history h
            JOIN joy_activities a ON a.id = h.activity_id
           WHERE h.couple_id = ? AND a.custom = 1 AND h.outcome = 'did_it' ORDER BY h.picked_at, h.id",
     )
+    .bind(offset_minutes)
     .bind(couple)
     .fetch_all(db)
     .await?;
@@ -839,15 +844,16 @@ pub async fn custom_to_jar(db: &SqlitePool, couple: &str, id: i64) -> sqlx::Resu
 
 /// Moves a kept date to the day it really happened (`on`, "YYYY-MM-DD"). False when it isn't this
 /// couple's kept date, or it is a regular night and that regular already has a night on `on`.
-pub async fn set_kept_day(db: &SqlitePool, couple: &str, id: i64, on: &str) -> sqlx::Result<bool> {
+pub async fn set_kept_day(db: &SqlitePool, couple: &str, id: i64, on: &str, offset_minutes: i64) -> sqlx::Result<bool> {
     let mut tx = db.begin().await?;
     let moved = sqlx::query(
-        "UPDATE joy_history SET picked_at = MIN(CAST(strftime('%s', ?1 || ' 12:00:00', 'utc') AS INTEGER), unixepoch()), planned_at = NULL
+        "UPDATE joy_history SET picked_at = MIN(CAST(strftime('%s', ?1 || ' 12:00:00') AS INTEGER) - ?4 * 60, unixepoch()), planned_at = NULL
           WHERE id = ?2 AND couple_id = ?3 AND outcome = 'did_it'",
     )
     .bind(on)
     .bind(id)
     .bind(couple)
+    .bind(offset_minutes)
     .execute(&mut *tx)
     .await?
     .rows_affected();
@@ -865,9 +871,9 @@ pub async fn set_kept_day(db: &SqlitePool, couple: &str, id: i64, on: &str) -> s
     Ok(true)
 }
 
-/// Today's local date for the "it's a date" stamp, e.g. "14 · 10 · 2026".
-pub async fn today(db: &SqlitePool) -> sqlx::Result<String> {
-    sqlx::query_scalar("SELECT strftime('%d · %m · %Y', 'now', 'localtime')").fetch_one(db).await
+/// A day for the "it's a date" stamp, e.g. "14 · 10 · 2026".
+pub fn stamp_day(today: time::Date) -> String {
+    format!("{:02} · {:02} · {}", today.day(), today.month() as u8, today.year())
 }
 
 #[derive(Debug, Clone, FromRow)]
@@ -931,17 +937,26 @@ impl HistoryRow {
     }
 }
 
-const HISTORY_COLS: &str = "h.id, h.activity_id, h.picked_at, a.title, a.notes, a.setting,
+/// The columns of a kept date. `offset_minutes` (the app's UTC offset, a number from the config and
+/// never request input) is written into the text: the day and the local time come from it, not from
+/// the process time zone.
+fn history_cols(offset_minutes: i64) -> String {
+    format!(
+        "h.id, h.activity_id, h.picked_at, a.title, a.notes, a.setting,
     CASE WHEN a.venue != '' THEN a.venue ELSE a.area END AS place,
     a.duration, a.energy, a.tags, COALESCE(h.est_cost, a.est_cost) AS est_cost, h.actual_cost, h.cab_fare_0, h.cab_fare_1, a.lat, a.lng,
-    date(h.picked_at, 'unixepoch', 'localtime') AS day, h.outcome, h.rating, h.note,
+    date(h.picked_at + {off} * 60, 'unixepoch') AS day, h.outcome, h.rating, h.note,
     h.drawn_by, h.planned_at,
-    strftime('%Y-%m-%d %H:%M %w', h.planned_at, 'unixepoch', 'localtime') AS planned_local,
-    h.surprise, h.revealed, h.has_photo, h.plan_b, h.day_kind";
+    strftime('%Y-%m-%d %H:%M %w', h.planned_at + {off} * 60, 'unixepoch') AS planned_local,
+    h.surprise, h.revealed, h.has_photo, h.plan_b, h.day_kind",
+        off = offset_minutes
+    )
+}
 
-pub async fn history(db: &SqlitePool, couple: &str) -> sqlx::Result<Vec<HistoryRow>> {
+pub async fn history(db: &SqlitePool, couple: &str, offset_minutes: i64) -> sqlx::Result<Vec<HistoryRow>> {
+    let cols = history_cols(offset_minutes);
     sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT {HISTORY_COLS} FROM joy_history h JOIN joy_activities a ON a.id = h.activity_id
+        "SELECT {cols} FROM joy_history h JOIN joy_activities a ON a.id = h.activity_id
          WHERE h.couple_id = ?
          ORDER BY h.picked_at DESC, h.id DESC LIMIT 300"
     )))
@@ -950,9 +965,10 @@ pub async fn history(db: &SqlitePool, couple: &str) -> sqlx::Result<Vec<HistoryR
     .await
 }
 
-pub async fn history_row(db: &SqlitePool, couple: &str, id: i64) -> sqlx::Result<Option<HistoryRow>> {
+pub async fn history_row(db: &SqlitePool, couple: &str, id: i64, offset_minutes: i64) -> sqlx::Result<Option<HistoryRow>> {
+    let cols = history_cols(offset_minutes);
     sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT {HISTORY_COLS} FROM joy_history h JOIN joy_activities a ON a.id = h.activity_id
+        "SELECT {cols} FROM joy_history h JOIN joy_activities a ON a.id = h.activity_id
          WHERE h.couple_id = ? AND h.id = ?"
     )))
         .bind(couple)
@@ -962,24 +978,29 @@ pub async fn history_row(db: &SqlitePool, couple: &str, id: i64) -> sqlx::Result
 }
 
 /// Kept dates from about this week, one year ago.
-pub async fn year_ago(db: &SqlitePool, couple: &str) -> sqlx::Result<Vec<HistoryRow>> {
+pub async fn year_ago(db: &SqlitePool, couple: &str, today: time::Date, offset_minutes: i64) -> sqlx::Result<Vec<HistoryRow>> {
+    let cols = history_cols(offset_minutes);
     sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT {HISTORY_COLS} FROM joy_history h JOIN joy_activities a ON a.id = h.activity_id
+        "SELECT {cols} FROM joy_history h JOIN joy_activities a ON a.id = h.activity_id
          WHERE h.couple_id = ? AND h.outcome = 'did_it'
-           AND date(h.picked_at, 'unixepoch', 'localtime')
-               BETWEEN date('now', 'localtime', '-1 year', '-3 days') AND date('now', 'localtime', '-1 year', '+3 days')
+           AND date(h.picked_at + ? * 60, 'unixepoch')
+               BETWEEN date(?, '-1 year', '-3 days') AND date(?, '-1 year', '+3 days')
          ORDER BY h.picked_at"
     )))
     .bind(couple)
+    .bind(offset_minutes)
+    .bind(today.to_string())
+    .bind(today.to_string())
     .fetch_all(db)
     .await
 }
 
 /// Set when these dates happen, from a local "YYYY-MM-DD HH:MM" (or clear it with None).
-pub async fn set_planned(db: &SqlitePool, couple: &str, ids: &[i64], local: Option<&str>) -> sqlx::Result<()> {
+pub async fn set_planned(db: &SqlitePool, couple: &str, ids: &[i64], local: Option<&str>, offset_minutes: i64) -> sqlx::Result<()> {
     for id in ids {
-        sqlx::query("UPDATE joy_history SET planned_at = unixepoch(?, 'utc') WHERE id = ? AND couple_id = ? AND outcome = 'did_it'")
+        sqlx::query("UPDATE joy_history SET planned_at = unixepoch(?) - ? * 60 WHERE id = ? AND couple_id = ? AND outcome = 'did_it'")
             .bind(local)
+            .bind(offset_minutes)
             .bind(id)
             .bind(couple)
             .execute(db)
@@ -1196,31 +1217,30 @@ pub async fn last_drawer(db: &SqlitePool, couple: &str) -> sqlx::Result<Option<i
 /// actual cost filled in count: a kept slip that hasn't happened yet isn't money spent.
 /// A date counts in the month it happens (its planned time), else the month it was drawn.
 /// Spending logged outside a slip counts in the month of its date.
-pub async fn spent_this_month(db: &SqlitePool, couple: &str) -> sqlx::Result<i64> {
-    spent_in_month(db, couple, &month_offset(db, 0).await?).await
+pub async fn spent_this_month(db: &SqlitePool, couple: &str, today: time::Date, offset_minutes: i64) -> sqlx::Result<i64> {
+    spent_in_month(db, couple, &month_offset(today, 0), offset_minutes).await
 }
 
 /// "YYYY-MM" of this calendar month (local time), `back` months ago.
-pub async fn month_offset(db: &SqlitePool, back: i64) -> sqlx::Result<String> {
-    sqlx::query_scalar("SELECT strftime('%Y-%m', 'now', 'localtime', 'start of month', '-' || ? || ' months')")
-        .bind(back)
-        .fetch_one(db)
-        .await
+pub fn month_offset(today: time::Date, back: i32) -> String {
+    let months = today.year() * 12 + today.month() as i32 - 1 - back;
+    format!("{:04}-{:02}", months.div_euclid(12), months.rem_euclid(12) + 1)
 }
 
 /// Spent in the given "YYYY-MM" (see `spent_this_month`).
-pub async fn spent_in_month<'e>(db: impl sqlx::SqliteExecutor<'e>, couple: &str, month: &str) -> sqlx::Result<i64> {
+pub async fn spent_in_month<'e>(db: impl sqlx::SqliteExecutor<'e>, couple: &str, month: &str, offset_minutes: i64) -> sqlx::Result<i64> {
     sqlx::query_scalar(
         "SELECT
            (SELECT COALESCE(SUM(MAX(actual_cost, 0)), 0) FROM joy_history
              WHERE couple_id = ?2 AND outcome = 'did_it' AND actual_cost IS NOT NULL
-               AND strftime('%Y-%m', COALESCE(planned_at, picked_at), 'unixepoch', 'localtime') = ?1)
+               AND strftime('%Y-%m', COALESCE(planned_at, picked_at) + ?3 * 60, 'unixepoch') = ?1)
          + (SELECT COALESCE(SUM(amount), 0) FROM joy_other_spending WHERE couple_id = ?2 AND strftime('%Y-%m', spent_on) = ?1)
          + (SELECT COALESCE(SUM(v.amount), 0) FROM joy_regular_visits v JOIN joy_regulars r ON r.id = v.regular_id
              WHERE r.couple_id = ?2 AND v.status = 'went' AND v.history_id IS NULL AND strftime('%Y-%m', v.day) = ?1)",
     )
     .bind(month)
     .bind(couple)
+    .bind(offset_minutes)
     .fetch_one(db)
     .await
 }
@@ -1228,15 +1248,15 @@ pub async fn spent_in_month<'e>(db: impl sqlx::SqliteExecutor<'e>, couple: &str,
 /// What we spent in each month of `year` (index 0 = January), for the year in review: real costs of
 /// dates both of us may see (no unrevealed surprises, nothing still to come) plus spending that
 /// wasn't a slip.
-pub async fn spent_by_month(db: &SqlitePool, couple: &str, year: i32) -> sqlx::Result<[i64; 12]> {
+pub async fn spent_by_month(db: &SqlitePool, couple: &str, year: i32, offset_minutes: i64) -> sqlx::Result<[i64; 12]> {
     let rows: Vec<(i64, i64)> = sqlx::query_as(
         "SELECT m, SUM(a) FROM (
-           SELECT CAST(strftime('%m', COALESCE(planned_at, picked_at), 'unixepoch', 'localtime') AS INTEGER) AS m,
+           SELECT CAST(strftime('%m', COALESCE(planned_at, picked_at) + ?3 * 60, 'unixepoch') AS INTEGER) AS m,
                   MAX(actual_cost, 0) AS a
              FROM joy_history
             WHERE couple_id = ?2 AND outcome = 'did_it' AND actual_cost IS NOT NULL AND (surprise = 0 OR revealed = 1)
               AND COALESCE(planned_at, picked_at) <= unixepoch()
-              AND CAST(strftime('%Y', COALESCE(planned_at, picked_at), 'unixepoch', 'localtime') AS INTEGER) = ?1
+              AND CAST(strftime('%Y', COALESCE(planned_at, picked_at) + ?3 * 60, 'unixepoch') AS INTEGER) = ?1
            UNION ALL
            SELECT CAST(strftime('%m', spent_on) AS INTEGER), amount FROM joy_other_spending
             WHERE couple_id = ?2 AND CAST(strftime('%Y', spent_on) AS INTEGER) = ?1
@@ -1248,6 +1268,7 @@ pub async fn spent_by_month(db: &SqlitePool, couple: &str, year: i32) -> sqlx::R
     )
     .bind(year)
     .bind(couple)
+    .bind(offset_minutes)
     .fetch_all(db)
     .await?;
     let mut out = [0; 12];
@@ -1291,10 +1312,10 @@ pub async fn decide_month(db: &SqlitePool, couple: &str, month: &str, base: i64,
 }
 
 /// Finished months with anything spent, newest first: (month "YYYY-MM", spent).
-pub async fn past_months(db: &SqlitePool, couple: &str) -> sqlx::Result<Vec<(String, i64)>> {
+pub async fn past_months(db: &SqlitePool, couple: &str, today: time::Date, offset_minutes: i64) -> sqlx::Result<Vec<(String, i64)>> {
     sqlx::query_as(
         "SELECT m, SUM(a) FROM (
-           SELECT strftime('%Y-%m', COALESCE(planned_at, picked_at), 'unixepoch', 'localtime') AS m,
+           SELECT strftime('%Y-%m', COALESCE(planned_at, picked_at) + ?2 * 60, 'unixepoch') AS m,
                   MAX(actual_cost, 0) AS a
              FROM joy_history WHERE couple_id = ?1 AND outcome = 'did_it' AND actual_cost IS NOT NULL
            UNION ALL
@@ -1302,20 +1323,23 @@ pub async fn past_months(db: &SqlitePool, couple: &str) -> sqlx::Result<Vec<(Str
            UNION ALL
            SELECT strftime('%Y-%m', v.day), v.amount FROM joy_regular_visits v JOIN joy_regulars r ON r.id = v.regular_id
             WHERE r.couple_id = ?1 AND v.status = 'went' AND v.history_id IS NULL
-         ) WHERE m < strftime('%Y-%m', 'now', 'localtime') GROUP BY m HAVING SUM(a) > 0 ORDER BY m DESC LIMIT 12",
+         ) WHERE m < ?3 GROUP BY m HAVING SUM(a) > 0 ORDER BY m DESC LIMIT 12",
     )
     .bind(couple)
+    .bind(offset_minutes)
+    .bind(month_offset(today, 0))
     .fetch_all(db)
     .await
 }
 
 /// Log money spent on a date that wasn't a slip. `spent_on` is "YYYY-MM-DD"; blank means today.
-pub async fn add_other_spending(db: &SqlitePool, couple: &str, amount: i64, note: &str, spent_on: &str) -> sqlx::Result<()> {
-    sqlx::query("INSERT INTO joy_other_spending (couple_id, amount, note, spent_on) VALUES (?, ?, ?, COALESCE(NULLIF(date(?), ''), date('now', 'localtime')))")
+pub async fn add_other_spending(db: &SqlitePool, couple: &str, amount: i64, note: &str, spent_on: &str, today: time::Date) -> sqlx::Result<()> {
+    sqlx::query("INSERT INTO joy_other_spending (couple_id, amount, note, spent_on) VALUES (?, ?, ?, COALESCE(NULLIF(date(?), ''), ?))")
         .bind(couple)
         .bind(amount)
         .bind(note.trim())
         .bind(spent_on.trim())
+        .bind(today.to_string())
         .execute(db)
         .await?;
     Ok(())
@@ -1327,13 +1351,14 @@ pub async fn delete_other_spending(db: &SqlitePool, couple: &str, id: i64) -> sq
 }
 
 /// This month's non-slip spending, newest first: (id, amount, note, spent_on).
-pub async fn other_spending_this_month(db: &SqlitePool, couple: &str) -> sqlx::Result<Vec<(i64, i64, String, String)>> {
+pub async fn other_spending_this_month(db: &SqlitePool, couple: &str, today: time::Date) -> sqlx::Result<Vec<(i64, i64, String, String)>> {
     sqlx::query_as(
         "SELECT id, amount, note, spent_on FROM joy_other_spending
-         WHERE couple_id = ? AND strftime('%Y-%m', spent_on) = strftime('%Y-%m', 'now', 'localtime')
+         WHERE couple_id = ? AND strftime('%Y-%m', spent_on) = ?
          ORDER BY spent_on DESC, id DESC",
     )
     .bind(couple)
+    .bind(month_offset(today, 0))
     .fetch_all(db)
     .await
 }
@@ -1524,21 +1549,22 @@ mod tests {
     #[tokio::test]
     async fn spending_ignores_the_other_couple() {
         let db = test_db().await;
-        let month = month_offset(&db, 0).await.unwrap();
-        add_other_spending(&db, "A", 700, "chai", "").await.unwrap();
-        add_other_spending(&db, "B", 9000, "dinner", "").await.unwrap();
+        let today = time::OffsetDateTime::now_utc().date();
+        let month = month_offset(today, 0);
+        add_other_spending(&db, "A", 700, "chai", "", today).await.unwrap();
+        add_other_spending(&db, "B", 9000, "dinner", "", today).await.unwrap();
         let slip_b = add_slip(&db, "B", "B's slip").await;
         let kept_b = accept(&db, "B", slip_b, Some(0), false).await.unwrap();
         set_actual(&db, "B", kept_b, Some(1200), false).await.unwrap();
 
-        assert_eq!(spent_in_month(&db, "A", &month).await.unwrap(), 700);
-        assert_eq!(spent_in_month(&db, "B", &month).await.unwrap(), 9000 + 1200);
-        assert_eq!(spent_this_month(&db, "A").await.unwrap(), 700);
-        assert_eq!(other_spending_this_month(&db, "A").await.unwrap().len(), 1);
+        assert_eq!(spent_in_month(&db, "A", &month, 0).await.unwrap(), 700);
+        assert_eq!(spent_in_month(&db, "B", &month, 0).await.unwrap(), 9000 + 1200);
+        assert_eq!(spent_this_month(&db, "A", today, 0).await.unwrap(), 700);
+        assert_eq!(other_spending_this_month(&db, "A", today).await.unwrap().len(), 1);
         // A can't delete B's row either.
-        let b_row = other_spending_this_month(&db, "B").await.unwrap()[0].0;
+        let b_row = other_spending_this_month(&db, "B", today).await.unwrap()[0].0;
         delete_other_spending(&db, "A", b_row).await.unwrap();
-        assert_eq!(other_spending_this_month(&db, "B").await.unwrap().len(), 1);
+        assert_eq!(other_spending_this_month(&db, "B", today).await.unwrap().len(), 1);
     }
 
     #[tokio::test]
@@ -1548,9 +1574,9 @@ mod tests {
         let kept = accept(&db, "B", slip, Some(1), false).await.unwrap();
         set_memory(&db, "B", kept, 0, "we laughed").await.unwrap();
         add_tasks(&db, "B", kept, &[(0, "book".into(), "".into())]).await.unwrap();
-        let reg = add_regular(&db, "B", "Blue Tokai", "", "", "2,4", 400, "2020-01-01").await.unwrap();
-        let day = sqlx::query_scalar::<_, String>("SELECT date('now', 'localtime')").fetch_one(&db).await.unwrap();
-        assert!(record_visit(&db, "B", reg, &day, "went", "", 400).await.unwrap());
+        let reg = add_regular(&db, "B", "Blue Tokai", "", "", "2,4", 400, "2020-01-01", time::OffsetDateTime::now_utc().date()).await.unwrap();
+        let day = time::OffsetDateTime::now_utc().date().to_string();
+        assert!(record_visit(&db, "B", reg, &day, "went", "", 400, time::OffsetDateTime::now_utc().date(), 0).await.unwrap());
         let visit_id = went_visits(&db, "B", reg).await.unwrap()[0].id;
         let task_id = tasks_for(&db, "B", kept).await.unwrap()[0].id;
 
@@ -1569,7 +1595,7 @@ mod tests {
         assert!(went_visits(&db, "A", reg).await.unwrap().is_empty());
         assert!(visit(&db, "A", visit_id).await.unwrap().is_none());
         assert!(visits_in_month(&db, "A", &day[..7]).await.unwrap().is_empty());
-        assert!(!record_visit(&db, "A", reg, &day, "skipped", "", 0).await.unwrap());
+        assert!(!record_visit(&db, "A", reg, &day, "skipped", "", 0, time::OffsetDateTime::now_utc().date(), 0).await.unwrap());
         set_memory(&db, "A", kept, 0, "hijack").await.unwrap();
         set_memory(&db, "A", kept, 1, "hijack").await.unwrap();
         add_tasks(&db, "A", kept + 1000, &[(0, "x".into(), "".into())]).await.unwrap();
@@ -1591,16 +1617,16 @@ mod tests {
         assert_eq!(photos_of(&db, "B", kept).await.unwrap().iter().map(|p| p.id).collect::<Vec<_>>(), vec![p1, p2]);
         assert_eq!(photo_by_id(&db, kept, p2).await.unwrap().unwrap().0, "B");
         assert!(photo_by_id(&db, kept + 1, p2).await.unwrap().is_none(), "a photo only answers to its own date");
-        assert!(history_row(&db, "B", kept).await.unwrap().unwrap().has_photo);
+        assert!(history_row(&db, "B", kept, 330).await.unwrap().unwrap().has_photo);
         assert_eq!(remove_photo(&db, "B", kept, p1).await.unwrap().as_deref(), Some("x-1.jpg"));
-        assert!(history_row(&db, "B", kept).await.unwrap().unwrap().has_photo, "one photo is still there");
+        assert!(history_row(&db, "B", kept, 330).await.unwrap().unwrap().has_photo, "one photo is still there");
         remove_photo(&db, "B", kept, p2).await.unwrap();
-        assert!(!history_row(&db, "B", kept).await.unwrap().unwrap().has_photo);
+        assert!(!history_row(&db, "B", kept, 330).await.unwrap().unwrap().has_photo);
         add_photo(&db, "B", kept, "x-3.jpg").await.unwrap().unwrap();
         // A can't delete B's kept date either.
         delete_history(&db, "A", kept).await.unwrap();
-        assert!(history_row(&db, "B", kept).await.unwrap().is_some());
-        assert!(history_row(&db, "A", kept).await.unwrap().is_none());
+        assert!(history_row(&db, "B", kept, 330).await.unwrap().is_some());
+        assert!(history_row(&db, "A", kept, 330).await.unwrap().is_none());
         // Deleting the date forgets its photos.
         delete_history(&db, "B", kept).await.unwrap();
         assert!(all_photos(&db, "B").await.unwrap().is_empty());
@@ -1609,14 +1635,14 @@ mod tests {
     #[tokio::test]
     async fn a_custom_date_is_kept_on_its_day_and_stays_out_of_the_jar() {
         let db = test_db().await;
-        let id = keep_custom(&db, "B", Some(0), "Picnic at the lake", "Powai", "local", "2026-03-14", Some(1200)).await.unwrap();
-        let row = history_row(&db, "B", id).await.unwrap().unwrap();
+        let id = keep_custom(&db, "B", Some(0), "Picnic at the lake", "Powai", "local", "2026-03-14", Some(1200), 330).await.unwrap();
+        let row = history_row(&db, "B", id, 330).await.unwrap().unwrap();
         assert_eq!((row.title.as_str(), row.day.as_str(), row.outcome.as_str()), ("Picnic at the lake", "2026-03-14", "did_it"));
         assert_eq!((row.place.as_str(), row.actual_cost, row.est_cost), ("Powai", Some(1200), 1200));
         assert!(list(&db, "B", false).await.unwrap().iter().all(|a| a.title != "Picnic at the lake"), "not a slip in the jar");
-        assert!(history_row(&db, "A", id).await.unwrap().is_none(), "the other couple never sees it");
-        let free = keep_custom(&db, "B", None, "Walk", "", "home", "2026-03-15", None).await.unwrap();
-        assert_eq!(history_row(&db, "B", free).await.unwrap().unwrap().actual_cost, None);
+        assert!(history_row(&db, "A", id, 330).await.unwrap().is_none(), "the other couple never sees it");
+        let free = keep_custom(&db, "B", None, "Walk", "", "home", "2026-03-15", None, 330).await.unwrap();
+        assert_eq!(history_row(&db, "B", free, 330).await.unwrap().unwrap().actual_cost, None);
     }
 
     #[tokio::test]
@@ -1630,4 +1656,51 @@ mod tests {
         assert!(add_photo(&db, "B", kept, "one-too-many.jpg").await.unwrap().is_none());
         assert_eq!(photos_of(&db, "B", kept).await.unwrap().len() as i64, MAX_PHOTOS_PER_DATE);
     }
+
+    /// The Date Jar reads days from the app clock (`today`, the UTC offset), never from SQLite's
+    /// local-time modifier, which follows the process `TZ`: a source scan, like `route_contract`.
+    #[test]
+    fn no_localtime_sql_left() {
+        fn walk(dir: &std::path::Path, hits: &mut Vec<String>) {
+            for e in std::fs::read_dir(dir).unwrap() {
+                let p = e.unwrap().path();
+                if p.is_dir() {
+                    walk(&p, hits);
+                } else if p.extension().is_some_and(|x| x == "rs") {
+                    let text = std::fs::read_to_string(&p).unwrap();
+                    // The scan names the word in two pieces, so it never finds itself.
+                    let n = text.lines().filter(|l| l.contains(concat!("'local", "time'"))).count();
+                    if n > 0 {
+                        hits.push(format!("{}: {n}", p.display()));
+                    }
+                }
+            }
+        }
+        let mut hits = Vec::new();
+        walk(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut hits);
+        assert!(hits.is_empty(), "local-time SQL (read the day from the app clock instead): {hits:?}");
+    }
+
+    /// 00:15 IST on 15 December is `2026-12-14T18:45:00Z`: the day is the 15th whatever the process
+    /// `TZ` is, and a date kept at 00:15 on 1 December is December's money, not November's.
+    #[tokio::test]
+    async fn a_date_kept_at_0015_ist_counts_that_day() {
+        let db = test_db().await;
+        let at = |s: &str| -> i64 {
+            time::PrimitiveDateTime::parse(s, time::macros::format_description!("[year]-[month]-[day] [hour]:[minute]:[second]")).unwrap().assume_utc().unix_timestamp()
+        };
+        let slip = add_slip(&db, "A", "Late walk").await;
+        let kept = accept(&db, "A", slip, Some(0), false).await.unwrap();
+        set_actual(&db, "A", kept, Some(5_000), false).await.unwrap();
+        sqlx::query("UPDATE joy_history SET picked_at = ?, planned_at = NULL WHERE id = ?").bind(at("2026-12-14 18:45:00")).bind(kept).execute(&db).await.unwrap();
+        let row = history_row(&db, "A", kept, 330).await.unwrap().unwrap();
+        assert_eq!(row.day, "2026-12-15");
+
+        let moved = accept(&db, "A", add_slip(&db, "A", "Month end").await, Some(0), false).await.unwrap();
+        set_actual(&db, "A", moved, Some(7_000), false).await.unwrap();
+        sqlx::query("UPDATE joy_history SET picked_at = ? WHERE id = ?").bind(at("2026-11-30 18:45:00")).bind(moved).execute(&db).await.unwrap();
+        assert_eq!(spent_in_month(&db, "A", "2026-12", 330).await.unwrap(), 5_000 + 7_000);
+        assert_eq!(spent_in_month(&db, "A", "2026-11", 330).await.unwrap(), 0);
+    }
+
 }

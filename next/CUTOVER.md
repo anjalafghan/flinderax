@@ -29,8 +29,7 @@ was left out of Stage 1 on purpose; tick it off when it lands.
       setting (it stays the fallback for `BACKUP_RUN_TOKEN`). Why safe: next sends no notifications,
       and Task 15 disables the GitHub `Notify` workflow so it does not fail twice a day.
 - [x] **A next `Dockerfile` and Fly config** that set **both** `TZ=Asia/Kolkata` and
-      `JOY_UTC_OFFSET_MINUTES=330`. `serve` refuses to start when the process time zone and the
-      offset disagree (the Date Jar's SQL still reads `'localtime'`). Done (money-first cutover
+      `JOY_UTC_OFFSET_MINUTES=330`. (Stage 5 Task 4 removed the start-up refusal: nothing reads the process time zone now.) Done (money-first cutover
       Task 11): `next/Dockerfile` (native cross-build, Bun + `next/mcp` with `JOY_MCP_ENTRY`),
       `next/fly.toml` (app `joy`, volume `joy_data`, database `/data/next.db`), and
       `next/docker-entrypoint.sh`, which imports `/data/joy-app.db` only on the cutover boot
@@ -122,16 +121,10 @@ was left out of Stage 1 on purpose; tick it off when it lands.
 
 ## Time
 
-- Deferred: replace the Date Jar's `'localtime'` SQL (`jar/db/*`, `jar/api/year.rs`, `month.rs`,
-      `middle.rs`, `pending.rs`, `money.rs`, `txn_link.rs`) with day parameters from
-      `AppState::today` / the configured offset, so nothing depends on the process `TZ`; then the
-      startup TZ check can go. Why safe: Fly sets `TZ=Asia/Kolkata`, and `serve` refuses to start
-      when `TZ` and `JOY_UTC_OFFSET_MINUTES` disagree, so the SQL reads the right day.
-- Deferred: the money engine still reads two Date Jar queries on the process clock: `jar::db::spent_in_month`
-      (`'localtime'`) gives `DatesIn.spent`, and `jar::money::local_payload` (`'localtime'`,
-      `unixepoch()`) gives the months behind `DatesIn.budget`. A past-day replay (the checker) sees
-      today's Dates figures until they take the day and offset as parameters. Why safe: only
-      past-day replays are affected, which the checker corrects (S2-R43); the live app reads today.
+- [x] The Date Jar's SQL reads days from the app clock (`AppState::today`, `utc_offset_minutes`), never the
+      process `TZ`; the startup TZ check is gone (Stage 5 Task 4). `TZ=Asia/Kolkata` stays in `fly.toml`, harmless.
+- [x] The money engine's two Date Jar reads (`jar::db::spent_in_month`, `jar::money::local_payload`) take the day
+      and offset, so a past-day replay reads that day's Dates figures.
 
 ## Carried from Stage 1 (see `STAGE1_NOTES.md`)
 

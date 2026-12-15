@@ -390,7 +390,7 @@ async fn the_budget_can_be_set_and_last_months_leftover_rolled_over() {
 
     // Last month cost ₹1,000 against the ₹6,000 budget: ₹5,000 is on offer.
     t.exec(&format!(
-        "INSERT INTO joy_other_spending (couple_id, amount, note, spent_on) VALUES ('{couple}', 100000, 'old', date('now', 'localtime', 'start of month', '-1 day'))"
+        "INSERT INTO joy_other_spending (couple_id, amount, note, spent_on) VALUES ('{couple}', 100000, 'old', date('now', '+330 minutes', 'start of month', '-1 day'))"
     ))
     .await;
     let offer = &t.get("/api/dates/kept", &rohit).await.json["budget"]["rollover"];
@@ -413,7 +413,7 @@ async fn the_budget_can_be_set_and_last_months_leftover_rolled_over() {
         let (a, _, c) = t2.couple().await;
         t2.post("/api/dates/budget", &a, json!({"amount": 6000})).await;
         t2.exec(&format!(
-            "INSERT INTO joy_other_spending (couple_id, amount, note, spent_on) VALUES ('{c}', 100000, 'old', date('now', 'localtime', 'start of month', '-1 day'))"
+            "INSERT INTO joy_other_spending (couple_id, amount, note, spent_on) VALUES ('{c}', 100000, 'old', date('now', '+330 minutes', 'start of month', '-1 day'))"
         ))
         .await;
         t2.post("/api/dates/budget/rollover", &a, json!({"choice": choice})).await;
@@ -537,7 +537,7 @@ async fn the_main_photo_we_choose_leads_in_kept_and_on_the_month_page() {
 
     // The Month page shows the hero for that date.
     let ym: String = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-        "SELECT strftime('%Y/', COALESCE(planned_at, picked_at), 'unixepoch', 'localtime') || CAST(strftime('%m', COALESCE(planned_at, picked_at), 'unixepoch', 'localtime') AS INTEGER) FROM joy_history WHERE id = {hid}"
+        "SELECT strftime('%Y/', COALESCE(planned_at, picked_at) + 19800, 'unixepoch') || CAST(strftime('%m', COALESCE(planned_at, picked_at) + 19800, 'unixepoch') AS INTEGER) FROM joy_history WHERE id = {hid}"
     )))
     .fetch_one(&t.db)
     .await
@@ -816,7 +816,7 @@ async fn a_kept_date_can_be_linked_to_the_transaction_that_paid_for_it() {
     let t = setup().await;
     let (rohit, neha, couple) = t.couple().await;
     let hid = t.keep(&couple, &rohit, COOK, false).await;
-    let day = t.text("SELECT date('now', 'localtime')").await;
+    let day = t.text("SELECT date('now', '+330 minutes')").await;
     let spend = |token: &str, merchant: &str, paise: i64| {
         let (token, merchant) = (token.to_string(), merchant.to_string());
         let day = day.clone();
@@ -887,7 +887,7 @@ async fn a_kept_date_can_be_linked_to_the_transaction_that_paid_for_it() {
 async fn a_linked_payment_is_not_taken_by_a_second_date_of_a_similar_amount() {
     let t = setup().await;
     let (rohit, _, couple) = t.couple().await;
-    let day = t.text("SELECT date('now', 'localtime')").await;
+    let day = t.text("SELECT date('now', '+330 minutes')").await;
     let mk = |paise: i64| {
         let (t, rohit, day) = (&t, rohit.clone(), day.clone());
         async move { t.manual_txn(&rohit, &day, "debit", paise, "Dinner", "food").await }

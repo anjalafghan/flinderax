@@ -48,46 +48,8 @@ pub async fn connect_and_migrate(database_url: &str) -> anyhow::Result<SqlitePoo
     Ok(pool)
 }
 
-/// Minutes the process's local time (`TZ`, as SQLite's `'localtime'` reads it) is ahead of UTC now.
-pub async fn process_offset_minutes(db: &SqlitePool) -> sqlx::Result<i64> {
-    sqlx::query_scalar("SELECT CAST(round((julianday('now', 'localtime') - julianday('now')) * 1440) AS INTEGER)").fetch_one(db).await
-}
-
-/// The Date Jar's SQL reads the day through `'localtime'` (the process `TZ`) while everything else
-/// uses `JOY_UTC_OFFSET_MINUTES`: the two must agree, or the jar and the ledger see different days
-/// for hours each night. The server refuses to start when they don't.
-pub fn check_process_offset(process_minutes: i64, configured_minutes: i64) -> anyhow::Result<()> {
-    if process_minutes == configured_minutes {
-        return Ok(());
-    }
-    let hm = |m: i64| format!("{}{:02}:{:02}", if m < 0 { '-' } else { '+' }, m.abs() / 60, m.abs() % 60);
-    anyhow::bail!(
-        "the process time zone is UTC{} but JOY_UTC_OFFSET_MINUTES says UTC{} ({configured_minutes}). Set TZ to match \
-         (TZ=Asia/Kolkata for +330) or change JOY_UTC_OFFSET_MINUTES: the Date Jar reads days through the process \
-         time zone and the rest of the app through the offset, so they must agree",
-        hm(process_minutes),
-        hm(configured_minutes)
-    )
-}
-
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn the_process_time_zone_must_match_the_configured_offset() {
-        assert!(super::check_process_offset(330, 330).is_ok());
-        let e = super::check_process_offset(0, 330).unwrap_err().to_string();
-        assert!(e.contains("UTC+00:00") && e.contains("UTC+05:30") && e.contains("TZ=Asia/Kolkata"), "{e}");
-        assert!(super::check_process_offset(-300, -300).is_ok());
-        assert!(super::check_process_offset(-300, 0).unwrap_err().to_string().contains("UTC-05:00"));
-    }
-
-    #[tokio::test]
-    async fn the_process_offset_is_read_from_sqlite() {
-        let db = crate::test_support::db().await;
-        let m = super::process_offset_minutes(&db).await.unwrap();
-        assert!((-14 * 60..=14 * 60).contains(&m), "{m}");
-    }
-
     #[tokio::test]
     async fn a_new_file_is_created_migrated_and_keeps_foreign_keys() {
         let dir = std::env::temp_dir().join(format!("joy-next-db-{}", std::process::id()));

@@ -589,7 +589,7 @@ async fn a_slip_can_be_planned_for_a_day_and_sent() {
     assert!(r.json["partner"].as_str().unwrap().starts_with("rohit"));
     let hid = r.json["history_id"].as_i64().unwrap();
     assert_eq!(r.json["to"], format!("/joy/kept#k{hid}"));
-    assert_eq!(t.text(&format!("SELECT strftime('%Y-%m-%d %H:%M', planned_at, 'unixepoch', 'localtime') FROM joy_history WHERE id = {hid}")).await, "2065-11-02 19:00");
+    assert_eq!(t.text(&format!("SELECT strftime('%Y-%m-%d %H:%M', planned_at + 19800, 'unixepoch') FROM joy_history WHERE id = {hid}")).await, "2065-11-02 19:00");
     // What goes to WhatsApp is an envelope link, not the date spelled out.
     let token = t.text(&format!("SELECT share_token FROM joy_history WHERE id = {hid}")).await;
     let share = r.json["share_text"].as_str().unwrap();

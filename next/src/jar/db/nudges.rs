@@ -6,25 +6,23 @@ use sqlx::SqlitePool;
 // ── gentle nudges ─────────────────────────────────────────────────────────
 
 /// Today and tomorrow as local "YYYY-MM-DD", plus today's weekday (0 = Sunday) and month.
-pub async fn local_today(db: &SqlitePool) -> sqlx::Result<(String, String, u8, u8)> {
-    let (today, tomorrow, wd, m): (String, String, i64, i64) = sqlx::query_as(
-        "SELECT date('now', 'localtime'), date('now', 'localtime', '+1 day'),
-                CAST(strftime('%w', 'now', 'localtime') AS INTEGER), CAST(strftime('%m', 'now', 'localtime') AS INTEGER)",
-    )
-    .fetch_one(db)
-    .await?;
-    Ok((today, tomorrow, wd as u8, m as u8))
+pub fn local_today(today: time::Date) -> (String, String, u8, u8) {
+    let tomorrow = today.next_day().unwrap_or(today);
+    (today.to_string(), tomorrow.to_string(), today.weekday().number_days_from_sunday(), today.month() as u8)
 }
 
 /// Kept dates planned from now until the end of tomorrow (local), soonest first.
-pub async fn upcoming(db: &SqlitePool, couple: &str) -> sqlx::Result<Vec<HistoryRow>> {
+pub async fn upcoming(db: &SqlitePool, couple: &str, today: time::Date, offset_minutes: i64) -> sqlx::Result<Vec<HistoryRow>> {
+    let cols = history_cols(offset_minutes);
     sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT {HISTORY_COLS} FROM joy_history h JOIN joy_activities a ON a.id = h.activity_id
+        "SELECT {cols} FROM joy_history h JOIN joy_activities a ON a.id = h.activity_id
          WHERE h.couple_id = ? AND h.outcome = 'did_it' AND h.planned_at >= unixepoch() - 3 * 3600
-           AND date(h.planned_at, 'unixepoch', 'localtime') <= date('now', 'localtime', '+1 day')
+           AND date(h.planned_at + ? * 60, 'unixepoch') <= date(?, '+1 day')
          ORDER BY h.planned_at, h.id"
     )))
     .bind(couple)
+    .bind(offset_minutes)
+    .bind(today.to_string())
     .fetch_all(db)
     .await
 }

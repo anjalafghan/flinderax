@@ -102,7 +102,7 @@ pub(crate) fn all_routes() -> Vec<(String, Method)> {
     out
 }
 
-fn swept() -> Vec<String> {
+pub(crate) fn swept() -> Vec<String> {
     let mut out = Vec::new();
     for (path, method) in all_routes() {
         if method != Method::GET {
