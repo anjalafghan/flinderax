@@ -142,6 +142,41 @@ async fn the_credit_can_come_in_before_the_debit() {
     assert_eq!(moves(&t, &s).await.iter().map(|m| m.1).sum::<i64>(), 70_000);
 }
 
+/// Live, a pair is split as of the later of its two texts, which is now: a card spend read between
+/// the two texts is card money's to take, and the moves are dated when the second text came.
+async fn a_pair_is_split_as_of_its_second_text(credit_first: bool) {
+    let t = app().await;
+    let s = person(&t).await;
+    let p = seed(&t, &s).await;
+    exec(&t, &s, &p, "INSERT INTO moves (move_id, user_id, kind, move_key, amount_paise, mode, from_account_id, to_account_id, created_at, source)
+        VALUES ('{p}met', '{u}', 'allocation', '2026-12-01', 100000000, 'already_covered', '{p}hdfc', '{p}kotak', '2026-12-01T09:00:00Z', 'tap')").await;
+    exec(&t, &s, &p, "INSERT INTO cards (card_id, user_id, card_name, card_bank, card_primary_color, card_secondary_color, statement_day, due_day, pay_from_account_id)
+        VALUES ('{p}visa', '{u}', 'Visa', 'HDFC', 0, 0, 20, 8, '{p}kotak')").await;
+    exec(&t, &s, &p, "INSERT INTO card_snapshots (snapshot_id, card_id, total_due_paise, outstanding_paise, unbilled_spent_paise, unbilled_credit_paise, created_at)
+        VALUES ('{p}snap0', '{p}visa', 0, 0, 0, 0, '2026-12-09T06:00:00Z')").await;
+    let (first, second) = (credit_text(1_000, "10Dec26", 430512345691), debit_text(1_000, "10Dec26", "SELF", 430512345692));
+    let (first, second) = if credit_first { (first, second) } else { (second, first) };
+    paste(&t, &s, &first).await;
+    // ₹3,000 spent on the card after the first text, before the second.
+    exec(&t, &s, &p, "INSERT INTO card_snapshots (snapshot_id, card_id, total_due_paise, outstanding_paise, unbilled_spent_paise, unbilled_credit_paise, created_at)
+        VALUES ('{p}snap1', '{p}visa', 0, 300000, 300000, 0, '2026-12-10T04:45:00Z')").await;
+    let later = app_at(Some(t.db.clone()), datetime!(2026-12-10 05:00:00 UTC)).await;
+    paste(&later, &s, &second).await;
+    let own: Vec<(String, i64, String)> =
+        sqlx::query_as("SELECT kind, amount_paise, created_at FROM moves WHERE user_id = ? AND source = 'bank'").bind(&s.user_id).fetch_all(&t.db).await.unwrap();
+    assert_eq!(own, [("card_bill".to_string(), 100_000, "2026-12-10T05:00:00Z".to_string())]);
+}
+
+#[tokio::test]
+async fn a_pair_is_split_as_of_its_second_text_credit_first() {
+    a_pair_is_split_as_of_its_second_text(true).await;
+}
+
+#[tokio::test]
+async fn a_pair_is_split_as_of_its_second_text_debit_first() {
+    a_pair_is_split_as_of_its_second_text(false).await;
+}
+
 #[tokio::test]
 async fn tap_then_bank_texts_move_once() {
     let t = app().await;
