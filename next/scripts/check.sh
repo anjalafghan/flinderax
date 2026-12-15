@@ -32,4 +32,12 @@ fi
 step "cutover scripts"
 bash scripts/cutover-scripts-test.sh
 
+# The owner's daily backup job (launchd), with fakes for the keychain, curl and launchctl. macOS only.
+if command -v plutil > /dev/null 2>&1; then
+  step "backup job"
+  bash scripts/backup-job/backup_job_test.sh
+else
+  step "backup job skipped (no plutil: not macOS)"
+fi
+
 printf '\nAll checks passed.\n'
