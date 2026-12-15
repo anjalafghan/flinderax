@@ -36,6 +36,11 @@ macro_rules! types {
 }
 
 types!(
+    // Today (`/api/today`)
+    crate::rules::today::TodayOut,
+    crate::rules::today::Alert,
+    crate::rules::today::AlertKind,
+    crate::rules::today::WeekBrief,
     // The Date Jar
     crate::jar::api::BudgetView,
     crate::jar::api::Rollover,
