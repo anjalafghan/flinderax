@@ -28,8 +28,25 @@ describe("SavingsDip", () => {
     expect(screen.getByText("no refill set yet")).toBeTruthy();
   });
 
+  test("no refill set yet links to Goals", () => {
+    show({ ...pots.savings, back_on_track_by: null, refill: [], no_refill_paise: 683_900, no_refill_goal: "Backup" });
+    expect(screen.getByRole("link", { name: "no refill set yet" }).getAttribute("href")).toBe("/money/goals");
+  });
+
+  test("a gap that all goes back with the move is neutral, with no red link", () => {
+    show({ ...pots.savings, gap_paise: 145_000, dipped_paise: 0, back_with_move_paise: 145_000, short_paise: 0, back_on_track_by: null, refill: [] });
+    expect(screen.getByRole("heading", { name: "₹1,450 goes back to savings with this month's move" })).toBeTruthy();
+    expect(screen.queryByText(/short/)).toBeNull();
+  });
+
+  test("the short link uses short_paise", () => {
+    show({ ...pots.savings, back_with_move_paise: 100_000, short_paise: 583_900 });
+    expect(screen.getByRole("link", { name: "Kotak is ₹5,839 short" })).toBeTruthy();
+    expect(screen.getByText("₹1,000 goes back to savings with this month's move")).toBeTruthy();
+  });
+
   test("nothing when there is no gap and no dip", () => {
-    const { container } = show({ ...pots.savings, gap_paise: 0, dipped_paise: 0, back_on_track_by: null, refill: [] });
+    const { container } = show({ ...pots.savings, gap_paise: 0, dipped_paise: 0, short_paise: 0, back_on_track_by: null, refill: [] });
     expect(container.textContent).toBe("");
   });
 });

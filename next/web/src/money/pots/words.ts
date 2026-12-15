@@ -77,9 +77,14 @@ export function needsText(left: number): string {
   return `Needs ${inr(left)} left`;
 }
 
+/** "₹1,450 goes back to savings with this month's move"; "" when none of it does. A neutral note, not a shortfall. */
+export function backText(s: SavingsOut): string {
+  return s.back_with_move_paise > 0 ? `${inr(s.back_with_move_paise)} goes back to savings with this month's move` : "";
+}
+
 /** The Savings part of the pots line: "Savings ₹6,839 short, back on track by March", or "Savings on track". */
 export function savingsText(s: SavingsOut): string {
-  const short = s.gap_paise > 0 ? s.gap_paise : s.dipped_paise;
+  const short = s.short_paise;
   if (short <= 0) return "Savings on track";
   const when = refillText(s);
   return when ? `Savings ${inr(short)} short, ${when}` : `Savings ${inr(short)} short`;
