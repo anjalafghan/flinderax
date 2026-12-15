@@ -59,7 +59,9 @@ fn can_pay_commitment(category: &str) -> bool {
 }
 
 /// Which debits pay a fixed payment of one of `spend_accounts`: for each due date in the window,
-/// the nearest unused debit of exactly that amount within [`MATCH_DAYS`]. (row, commitment) pairs.
+/// the nearest unused debit of exactly that amount within [`MATCH_DAYS`]; failing that, unused
+/// debits within [`MATCH_DAYS`] that are not everyday spending and add up to exactly that amount
+/// (final fix: a SIP taken as several debits). (row, commitment) pairs.
 pub fn matched_payments(rows: &[&BankRow], commitments: &[&CommitmentIn], spend_accounts: &[&str], from: Date, to: Date) -> Vec<(usize, usize)> {
     let mut used = HashSet::new();
     let mut pairs = Vec::new();
@@ -83,10 +85,59 @@ pub fn matched_payments(rows: &[&BankRow], commitments: &[&CommitmentIn], spend_
             if let Some((i, _)) = best {
                 used.insert(i);
                 pairs.push((i, ci));
+                continue;
+            }
+            // Else several debits that add up to it exactly (a SIP taken as three ACH debits).
+            let parts: Vec<(usize, i64)> = rows
+                .iter()
+                .enumerate()
+                .filter(|(i, r)| {
+                    r.debit
+                        && !against_allowance(&r.category)
+                        && r.amount > 0
+                        && r.amount < c.amount
+                        && !used.contains(i)
+                        && c.account_id.as_deref() == Some(r.account_id.as_str())
+                        && (r.on - due).whole_days().abs() <= MATCH_DAYS
+                })
+                .map(|(i, r)| (i, r.amount))
+                .collect();
+            if let Some(found) = adding_up(&parts, c.amount) {
+                for i in found {
+                    used.insert(i);
+                    pairs.push((i, ci));
+                }
             }
         }
     }
     pairs
+}
+
+/// The most debits [`matched_payments`] looks at for one due date paid in parts.
+const MAX_PARTS: usize = 12;
+
+/// The first set of `parts` (row, amount), in order, whose amounts add up to exactly `target`; at
+/// least two of them. Only the first [`MAX_PARTS`] are tried.
+fn adding_up(parts: &[(usize, i64)], target: i64) -> Option<Vec<usize>> {
+    fn go(parts: &[(usize, i64)], from: usize, left: i64, chosen: &mut Vec<usize>) -> bool {
+        if left == 0 {
+            return chosen.len() >= 2;
+        }
+        for k in from..parts.len() {
+            let (i, amount) = parts[k];
+            if amount <= left {
+                chosen.push(i);
+                if go(parts, k + 1, left - amount, chosen) {
+                    return true;
+                }
+                chosen.pop();
+            }
+        }
+        false
+    }
+    let parts = &parts[..parts.len().min(MAX_PARTS)];
+    let mut chosen = Vec::new();
+    go(parts, 0, target, &mut chosen).then_some(chosen)
 }
 
 /// Whether a debit may be the payment of a fixed payment: a debit of a spread payment's category
