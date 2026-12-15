@@ -58,7 +58,7 @@ const useCreateAccount = () => useWrite<Record<string, string>, { account_id: st
 const useUpdateAccount = () =>
   useWrite<{ account_id: string; text_names: string | null; default_category: string | null }>("/api/account/update", [moneyKeys.accounts]);
 
-const blank = { name: "", kind: "bank", role: "spending", last4: "", text_names: "", default_category: "" };
+const blank = { name: "", kind: "bank", role: "other", last4: "", text_names: "", default_category: "" };
 
 function AddAccount() {
   const [f, setF] = useState(blank);

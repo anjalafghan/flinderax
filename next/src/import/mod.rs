@@ -365,7 +365,8 @@ fn convert(conv: Conv, v: Val) -> Result<Val, String> {
 /// names the wallet and prints no masked digits. The import's own copy of the rule live ingest
 /// dropped (a wallet is an account now, found by `accounts.text_names`).
 fn is_old_wallet_text(text: &str) -> bool {
-    regex::Regex::new(r"(?i)\br-?\s?wallet\b|\birctc\s+e-?wallet\b").is_ok_and(|r| r.is_match(text)) && crate::rules::alerts::masked_digits(text).is_empty()
+    static WALLET: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"(?i)\br-?\s?wallet\b|\birctc\s+e-?wallet\b").expect("a fixed pattern"));
+    WALLET.is_match(text) && crate::rules::alerts::masked_digits(text).is_empty()
 }
 
 /// The old app kept a railway wallet's own texts as transactions with no account or card. They are

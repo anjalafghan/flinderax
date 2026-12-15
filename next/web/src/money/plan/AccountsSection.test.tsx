@@ -65,6 +65,16 @@ describe("AccountsSection", () => {
     expect(posts[0]!.body).toEqual({ name: "Kotak", kind: "bank", role: "reserve", last_4_digits: "2222" });
   });
 
+  test("a new bank account is neither spending nor reserve until chosen", async () => {
+    const posts = serve([hdfc]);
+    renderPage(<AccountsSection />);
+    const form = await screen.findByRole("form", { name: "Add account" });
+    fireEvent.change(within(form).getByLabelText("Name"), { target: { value: "SBI" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Add account" }));
+    await waitFor(() => expect(posts.length).toBe(1));
+    expect(posts[0]!.body).toEqual({ name: "SBI", kind: "bank", role: "other" });
+  });
+
   test("a wallet's names and category can be changed", async () => {
     const posts = serve();
     renderPage(<AccountsSection />);
