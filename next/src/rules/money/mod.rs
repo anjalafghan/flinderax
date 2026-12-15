@@ -5,6 +5,7 @@
 //! earmarks (summing exactly to its balance, a gap shown with its causes), the reserve's questions,
 //! the month in order, what is coming, what to do, and spare money in the reserve.
 
+pub mod account;
 pub mod actions;
 pub mod afford;
 pub mod ahead;

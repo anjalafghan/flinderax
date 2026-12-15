@@ -246,7 +246,7 @@ note: string | null,
  * withdrawals are answered through their question, S5-R1/R7), `card`, or `other` (an RD, a
  * locked account, none).
  */
-account_kind: string, 
+account_side: string, 
 /**
  * A category the page offers for it with one tap (O-5: "Office travel?" for a metro, train,
  * bus or UTS payee). Only a suggestion: nothing refiles the row until that tap.

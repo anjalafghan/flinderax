@@ -6,6 +6,8 @@ use std::collections::HashMap;
 use sqlx::SqliteConnection;
 use time::Date;
 
+use crate::rules::money::account::{sql::RESERVE, Role};
+
 /// The ledger key for a card's bill due on `due` (the old `dashboard::bill_key`).
 pub fn bill_key(card_id: &str, due: Option<Date>) -> String {
     format!("{}:{}", card_id, due.map_or("none".to_string(), |d| d.to_string()))
@@ -15,10 +17,10 @@ pub fn bill_key(card_id: &str, due: Option<Date>) -> String {
 /// once that credit is deleted.
 pub async fn coverage(conn: &mut SqliteConnection, user_id: &str) -> sqlx::Result<HashMap<String, (i64, i64)>> {
     let rows: Vec<(String, String, i64)> = sqlx::query_as(
-        "SELECT move_key, mode, SUM(amount_paise) FROM moves
+        sqlx::AssertSqlSafe(format!("SELECT move_key, mode, SUM(amount_paise) FROM moves
           WHERE user_id = ? AND NOT (source = 'bank' AND to_txn_id IS NULL)
-            AND (to_account_id IS NULL OR to_account_id IN (SELECT account_id FROM accounts WHERE role = 'reserve'))
-          GROUP BY move_key, mode",
+            AND (to_account_id IS NULL OR to_account_id IN (SELECT account_id FROM accounts WHERE role = {RESERVE}))
+          GROUP BY move_key, mode"))
     )
     .bind(user_id)
     .fetch_all(conn)
@@ -38,9 +40,10 @@ pub async fn coverage(conn: &mut SqliteConnection, user_id: &str) -> sqlx::Resul
 // ---------- the "I moved" ledger ----------
 
 /// The role of `account_id` (`spending`, `reserve`, ...).
-pub async fn account_role(conn: &mut SqliteConnection, account_id: Option<&str>) -> sqlx::Result<Option<String>> {
+pub async fn account_role(conn: &mut SqliteConnection, account_id: Option<&str>) -> sqlx::Result<Option<Role>> {
     let Some(id) = account_id else { return Ok(None) };
-    sqlx::query_scalar("SELECT role FROM accounts WHERE account_id = ?").bind(id).fetch_optional(conn).await
+    let role: Option<String> = sqlx::query_scalar("SELECT role FROM accounts WHERE account_id = ?").bind(id).fetch_optional(conn).await?;
+    Ok(role.as_deref().map(Role::parse))
 }
 
 /// The bank rows a tap took, itself or through its cover rows: credits first.

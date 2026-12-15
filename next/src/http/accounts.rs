@@ -24,7 +24,10 @@ use crate::{
         error::{bad_request, invalid_field, not_found, AppError},
         money::{begin_write, finish_write},
     },
-    rules::money::earmarks::AccountEarmarks,
+    rules::money::{
+        account::{Kind, Role},
+        earmarks::AccountEarmarks,
+    },
     state::AppState,
     time::{local_date, to_rfc3339},
     validate,
@@ -205,13 +208,13 @@ pub async fn create(State(state): State<AppState>, Extension((user_id, _)): User
     if name.is_empty() || name.chars().count() > 60 {
         return Ok(invalid_field("name", "Give the account a name (up to 60 letters)."));
     }
-    if !matches!(p.kind.as_str(), "bank" | "fd" | "rd" | "cash") {
+    let Some(kind) = Kind::parse(&p.kind) else {
         return Ok(invalid_field("kind", "kind must be bank, fd, rd or cash"));
-    }
+    };
     let role = p.role.as_deref().unwrap_or("other");
-    if !matches!(role, "spending" | "reserve" | "other") {
+    let Some(role) = Role::ALL.into_iter().find(|r| r.as_str() == role) else {
         return Ok(invalid_field("role", "role must be spending, reserve or other"));
-    }
+    };
     let last4 = match clean_last4(p.last_4_digits.as_deref()) {
         Ok(l) => l,
         Err(r) => return Ok(r),
@@ -222,7 +225,7 @@ pub async fn create(State(state): State<AppState>, Extension((user_id, _)): User
     }
     match p.purpose.as_deref() {
         None => {}
-        Some("dates") if matches!(p.kind.as_str(), "rd" | "fd") => {}
+        Some("dates") if matches!(kind, Kind::Rd | Kind::Fd) => {}
         Some("dates") => return Ok(invalid_field("purpose", "Only an RD or FD can be kept for Dates")),
         Some(_) => return Ok(invalid_field("purpose", "purpose must be dates")),
     }
@@ -236,7 +239,7 @@ pub async fn create(State(state): State<AppState>, Extension((user_id, _)): User
         Ok(b) => b,
         Err(r) => return Ok(r),
     };
-    let locked = p.locked.unwrap_or(matches!(p.kind.as_str(), "fd" | "rd"));
+    let locked = p.locked.unwrap_or(matches!(kind, Kind::Fd | Kind::Rd));
     let (mut tx, _) = begin_write(&state, &user_id).await?;
     if let Some(payout) = &p.payout_account_id {
         let theirs: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM accounts WHERE account_id = ? AND user_id = ?)").bind(payout).bind(&user_id).fetch_one(&mut *tx).await?;
@@ -252,8 +255,8 @@ pub async fn create(State(state): State<AppState>, Extension((user_id, _)): User
         .bind(&account_id)
         .bind(&user_id)
         .bind(name)
-        .bind(&p.kind)
-        .bind(role)
+        .bind(kind.as_str())
+        .bind(role.as_str())
         .bind(p.institution.as_deref().map(str::trim).filter(|i| !i.is_empty()))
         .bind(last4)
         .bind(locked)

@@ -8,6 +8,7 @@ use sqlx::SqliteConnection;
 
 use super::txn_link::DATE_KINDS;
 use crate::rules::{dates::parse_ymd, date_groups::TwinKey};
+use crate::rules::money::account::sql::{RESERVE, SPENDING};
 
 /// One payment in a group.
 #[derive(Debug, Clone, Serialize, sqlx::FromRow, ts_rs::TS)]
@@ -71,8 +72,12 @@ const TXN_COLS: &str = "t.txn_id, t.occurred_on AS day, t.merchant, t.note, COAL
 
 /// S5-R2: dates are paid from a spending account or a card, never the reserve (a Kotak date is a
 /// savings dip, so it is never counted in Dates too). A row typed with no account is kept.
-const NOT_RESERVE: &str = "(t.card_id IS NOT NULL OR t.account_id IS NULL
-    OR NOT EXISTS (SELECT 1 FROM accounts r WHERE r.account_id = t.account_id AND r.role = 'reserve'))";
+fn not_reserve() -> String {
+    format!(
+        "(t.card_id IS NOT NULL OR t.account_id IS NULL
+    OR NOT EXISTS (SELECT 1 FROM accounts r WHERE r.account_id = t.account_id AND r.role = {RESERVE}))"
+    )
+}
 
 /// Payments no date has and the person has not said were not one date.
 const OPEN: &str = "t.txn_id NOT IN (SELECT txn_id FROM joy_history_txns)
@@ -85,7 +90,7 @@ pub async fn dates_rows(conn: &mut SqliteConnection, user_id: &str, since: &str,
         "SELECT {TXN_COLS}
           WHERE t.user_id = ?1 AND t.direction = 'debit' AND t.occurred_on BETWEEN ?2 AND ?3
             AND t.category IN ('dates', 'date_travel') AND {NOT_RESERVE} AND {OPEN}
-          ORDER BY t.occurred_on, t.occurred_time, t.txn_id"
+          ORDER BY t.occurred_on, t.occurred_time, t.txn_id", NOT_RESERVE = not_reserve()
     )))
     .bind(user_id)
     .bind(since)
@@ -101,11 +106,11 @@ pub async fn dates_rows(conn: &mut SqliteConnection, user_id: &str, since: &str,
 /// the person said were "not one date" still count: they stay filed as Dates.
 pub async fn waiting_payments(conn: &mut SqliteConnection, user_id: &str, first: &str, last: &str) -> sqlx::Result<Vec<(String, i64)>> {
     sqlx::query_as(
-        "SELECT t.occurred_on, t.amount_paise FROM transactions t
+        sqlx::AssertSqlSafe(format!("SELECT t.occurred_on, t.amount_paise FROM transactions t
           WHERE t.user_id = ?1 AND t.direction = 'debit' AND t.occurred_on BETWEEN ?2 AND ?3
             AND t.category IN ('dates', 'date_travel')
-            AND (t.card_id IS NOT NULL OR EXISTS (SELECT 1 FROM accounts a WHERE a.account_id = t.account_id AND a.role = 'spending'))
-            AND t.txn_id NOT IN (SELECT txn_id FROM joy_history_txns)",
+            AND (t.card_id IS NOT NULL OR EXISTS (SELECT 1 FROM accounts a WHERE a.account_id = t.account_id AND a.role = {SPENDING}))
+            AND t.txn_id NOT IN (SELECT txn_id FROM joy_history_txns)"))
     )
     .bind(user_id)
     .bind(first)
@@ -241,7 +246,7 @@ pub async fn twin_candidates(
 pub async fn own_debit(conn: &mut SqliteConnection, user_id: &str, txn_id: &str) -> sqlx::Result<Option<(String, Option<i64>)>> {
     sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT t.occurred_on, (SELECT l.history_id FROM joy_history_txns l WHERE l.txn_id = t.txn_id)
-           FROM transactions t WHERE t.txn_id = ? AND t.user_id = ? AND t.direction = 'debit' AND {NOT_RESERVE}"
+           FROM transactions t WHERE t.txn_id = ? AND t.user_id = ? AND t.direction = 'debit' AND {NOT_RESERVE}", NOT_RESERVE = not_reserve()
     )))
     .bind(txn_id)
     .bind(user_id)

@@ -14,6 +14,8 @@ use serde::Serialize;
 use sqlx::{SqliteConnection, SqliteExecutor};
 use time::{Date, OffsetDateTime};
 
+use crate::rules::money::account::{sql::{CASH, RESERVE, SPENDING}, Account};
+
 /// How an account's balance came to be known (`accounts.balance_source`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BalanceSource {
@@ -270,7 +272,7 @@ pub async fn account_name<'e>(db: impl SqliteExecutor<'e>, account_id: &str) -> 
 
 /// The user's cash wallet, when they keep exactly one.
 pub async fn only_cash_account<'e>(db: impl SqliteExecutor<'e>, user_id: &str) -> sqlx::Result<Option<String>> {
-    let ids: Vec<String> = sqlx::query_scalar("SELECT account_id FROM accounts WHERE user_id = ? AND kind = 'cash' LIMIT 2")
+    let ids: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT account_id FROM accounts WHERE user_id = ? AND kind = {CASH} LIMIT 2")))
         .bind(user_id)
         .fetch_all(db)
         .await?;
@@ -309,7 +311,7 @@ pub struct TxnRow {
     /// Where the money left from or came into (PF-I9): `spending` (HDFC), `reserve` (Kotak: its
     /// withdrawals are answered through their question, S5-R1/R7), `card`, or `other` (an RD, a
     /// locked account, none).
-    pub account_kind: String,
+    pub account_side: String,
     /// A category the page offers for it with one tap (O-5: "Office travel?" for a metro, train,
     /// bus or UTS payee). Only a suggestion: nothing refiles the row until that tap.
     #[sqlx(skip)]
@@ -326,16 +328,20 @@ impl TxnRow {
     }
 }
 
-const TXN_COLS: &str = "SELECT t.txn_id, t.occurred_on, t.direction, t.amount_paise, t.merchant, t.category,
+fn txn_cols() -> String {
+    format!(
+        "SELECT t.txn_id, t.occurred_on, t.direction, t.amount_paise, t.merchant, t.category,
         t.card_id, t.account_id, COALESCE(c.card_name, a.name) AS source_name, t.last4, t.source,
         t.created_at, t.category_locked, (t.on_statement = 1 OR t.dedupe_key LIKE 'stmt:%') AS on_statement, t.note AS note, t.raw_text AS raw,
-        CASE WHEN t.card_id IS NOT NULL THEN 'card' WHEN a.role IN ('spending', 'reserve') AND a.locked = 0 THEN a.role ELSE 'other' END AS account_kind
+        CASE WHEN t.card_id IS NOT NULL THEN 'card' WHEN a.role IN ({SPENDING}, {RESERVE}) AND a.locked = 0 THEN a.role ELSE 'other' END AS account_side
    FROM transactions t
    LEFT JOIN cards c ON c.card_id = t.card_id
-   LEFT JOIN accounts a ON a.account_id = t.account_id";
+   LEFT JOIN accounts a ON a.account_id = t.account_id"
+    )
+}
 
 pub async fn load_txn<'e>(db: impl SqliteExecutor<'e>, user_id: &str, txn_id: &str) -> sqlx::Result<Option<TxnRow>> {
-    Ok(sqlx::query_as::<_, TxnRow>(sqlx::AssertSqlSafe(format!("{TXN_COLS} WHERE t.user_id = ? AND t.txn_id = ?")))
+    Ok(sqlx::query_as::<_, TxnRow>(sqlx::AssertSqlSafe(format!("{} WHERE t.user_id = ? AND t.txn_id = ?", txn_cols())))
         .bind(user_id)
         .bind(txn_id)
         .fetch_optional(db)
@@ -346,8 +352,9 @@ pub async fn load_txn<'e>(db: impl SqliteExecutor<'e>, user_id: &str, txn_id: &s
 /// The user's transactions dated in `[from, to)`, newest first.
 pub async fn list_txns<'e>(db: impl SqliteExecutor<'e>, user_id: &str, from: &str, to: &str) -> sqlx::Result<Vec<TxnRow>> {
     Ok(sqlx::query_as::<_, TxnRow>(sqlx::AssertSqlSafe(format!(
-        "{TXN_COLS} WHERE t.user_id = ? AND t.occurred_on >= ? AND t.occurred_on < ?
-          ORDER BY t.occurred_on DESC, t.created_at DESC"
+        "{} WHERE t.user_id = ? AND t.occurred_on >= ? AND t.occurred_on < ?
+          ORDER BY t.occurred_on DESC, t.created_at DESC",
+        txn_cols()
     )))
     .bind(user_id)
     .bind(from)
@@ -473,9 +480,11 @@ pub async fn linked_to_date<'e>(db: impl SqliteExecutor<'e>, txn_id: &str) -> sq
     sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM joy_history_txns WHERE txn_id = ?)").bind(txn_id).fetch_one(db).await
 }
 
-/// The kind (`bank`, `fd`, `rd`, `cash`) of the user's account, when it is theirs.
-pub async fn account_kind<'e>(db: impl SqliteExecutor<'e>, user_id: &str, account_id: &str) -> sqlx::Result<Option<String>> {
-    sqlx::query_scalar("SELECT kind FROM accounts WHERE account_id = ? AND user_id = ?").bind(account_id).bind(user_id).fetch_optional(db).await
+/// The user's account as its columns say, when it is theirs.
+pub async fn account<'e>(db: impl SqliteExecutor<'e>, user_id: &str, account_id: &str) -> sqlx::Result<Option<Account>> {
+    let row: Option<(String, String, bool, Option<String>)> =
+        sqlx::query_as("SELECT kind, role, locked, purpose FROM accounts WHERE account_id = ? AND user_id = ?").bind(account_id).bind(user_id).fetch_optional(db).await?;
+    Ok(row.map(|(kind, role, locked, purpose)| Account::from_columns(&kind, &role, locked, purpose.as_deref())))
 }
 
 /// Whether the card is the user's.

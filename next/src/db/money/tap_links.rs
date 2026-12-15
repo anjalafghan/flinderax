@@ -36,6 +36,7 @@ use crate::{
     db::ledger,
     http::error::AppError,
     rules::money::{
+        account::{sql::{RESERVE, SPENDING}, Role},
         questions::QUESTION_DAYS,
         tap_cover::{self, cover},
         transfers::{could_be_own_money, MATCH_DAYS},
@@ -179,9 +180,9 @@ async fn working(conn: &mut SqliteConnection, ctx: &Ctx, user_id: &str, lo: Date
     // The rows that can be a tap's, and the pairs.
     let credits: Vec<&Seen> = seen
         .iter()
-        .filter(|s| s.row.role == "reserve" && s.row.direction == "credit" && !frozen.contains(&s.row.txn_id) && !s.landed && !s.row.ruled_out() && could_be_own_money(&s.row.category, s.row.text.as_deref()))
+        .filter(|s| s.row.role == Role::Reserve && s.row.direction == "credit" && !frozen.contains(&s.row.txn_id) && !s.landed && !s.row.ruled_out() && could_be_own_money(&s.row.category, s.row.text.as_deref()))
         .collect();
-    let debits: Vec<&Seen> = seen.iter().filter(|s| s.row.role == "spending" && s.row.direction == "debit" && !frozen.contains(&s.row.txn_id) && !s.row.atm() && !s.row.ruled_out()).collect();
+    let debits: Vec<&Seen> = seen.iter().filter(|s| s.row.role == Role::Spending && s.row.direction == "debit" && !frozen.contains(&s.row.txn_id) && !s.row.atm() && !s.row.ruled_out()).collect();
     let mut paired = pair(&credits, &debits, &moves);
     // F-C4: a take back's move runs the other way, from the reserve to the spending account. Its rows
     // are a spending credit and a reserve debit, worked the same way; only while such a tap is around
@@ -197,9 +198,9 @@ async fn working(conn: &mut SqliteConnection, ctx: &Ctx, user_id: &str, lo: Date
     } else {
         (
             seen.iter()
-                .filter(|s| s.row.role == "spending" && s.row.direction == "credit" && !frozen.contains(&s.row.txn_id) && !s.landed && !s.row.ruled_out() && could_be_own_money(&s.row.category, s.row.text.as_deref()))
+                .filter(|s| s.row.role == Role::Spending && s.row.direction == "credit" && !frozen.contains(&s.row.txn_id) && !s.landed && !s.row.ruled_out() && could_be_own_money(&s.row.category, s.row.text.as_deref()))
                 .collect(),
-            seen.iter().filter(|s| s.row.role == "reserve" && s.row.direction == "debit" && !frozen.contains(&s.row.txn_id) && !s.row.atm() && !s.row.ruled_out()).collect(),
+            seen.iter().filter(|s| s.row.role == Role::Reserve && s.row.direction == "debit" && !frozen.contains(&s.row.txn_id) && !s.row.atm() && !s.row.ruled_out()).collect(),
         )
     };
     let back_paired = pair(&back_credits, &back_debits, &moves);
@@ -442,9 +443,9 @@ pub async fn relink(conn: &mut SqliteConnection, ctx: &mut Ctx, user_id: &str, l
 /// in. Returns how many taps there were.
 pub async fn relink_imported(conn: &mut SqliteConnection, today: Date, offset_minutes: i64, now: OffsetDateTime) -> Result<u64, AppError> {
     let taps: Vec<(String, String)> = sqlx::query_as(
-        "SELECT m.user_id, m.created_at FROM moves m JOIN accounts f ON f.account_id = m.from_account_id JOIN accounts r ON r.account_id = m.to_account_id
-          WHERE m.source = 'tap' AND m.mode = 'moved' AND m.tap_id IS NULL AND m.amount_paise > 0 AND f.role = 'spending' AND r.role = 'reserve'
-          ORDER BY m.user_id, m.created_at, m.rowid",
+        sqlx::AssertSqlSafe(format!("SELECT m.user_id, m.created_at FROM moves m JOIN accounts f ON f.account_id = m.from_account_id JOIN accounts r ON r.account_id = m.to_account_id
+          WHERE m.source = 'tap' AND m.mode = 'moved' AND m.tap_id IS NULL AND m.amount_paise > 0 AND f.role = {SPENDING} AND r.role = {RESERVE}
+          ORDER BY m.user_id, m.created_at, m.rowid"))
     )
     .fetch_all(&mut *conn)
     .await?;

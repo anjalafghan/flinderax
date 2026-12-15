@@ -41,7 +41,7 @@ use crate::{
         auth::User,
         error::{bad_request, not_found, unprocessable, AppError},
     },
-    rules::money::{transfers::Purpose, Plan},
+    rules::money::{account::Role, transfers::Purpose, Plan},
     state::AppState,
     time::to_rfc3339,
 };
@@ -154,7 +154,7 @@ pub async fn record(State(state): State<AppState>, Extension((user_id, _)): User
             }
         }
         // S2-R19: money from the reserve back to the spending account is Stage 3's take-back.
-        if moving && moves::account_role(tx, m.from_account_id).await?.as_deref() == Some("reserve") && moves::account_role(tx, m.to_account_id).await?.as_deref() == Some("spending") {
+        if moving && moves::account_role(tx, m.from_account_id).await? == Some(Role::Reserve) && moves::account_role(tx, m.to_account_id).await? == Some(Role::Spending) {
             return Err(AppError(StatusCode::UNPROCESSABLE_ENTITY, "Money from the reserve back to the spending account can't be recorded as a move yet".into()));
         }
         if let Some(k) = key

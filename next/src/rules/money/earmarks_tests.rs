@@ -1,7 +1,7 @@
 //! Earmarks through `plan()`: the gold gap, card money split by where it is (D1), goals kept in
 //! the spending account (D2), the Dates RD and locked accounts, and gaps outside the reserve.
 
-use crate::rules::money::input::{AccountIn, BankRow, CardIn, GoalIn, QuestionIn, Role};
+use crate::rules::money::input::{AccountIn, BankRow, CardIn, GoalIn, Kind, QuestionIn, Role};
 use crate::rules::money::plan;
 use crate::rules::money::test_fixtures::{acct, card, fixture, gold, need, HDFC, KOTAK};
 use time::macros::date;
@@ -143,7 +143,7 @@ fn a_goal_bigger_than_its_locked_account_shows_a_gap() {
 #[test]
 fn the_dates_rd_is_kept_for_dates() {
     let mut i = fixture();
-    i.accounts.push(AccountIn { dates_purpose: true, kind: "rd".into(), ..acct("trips", "Trips RD", 1_200_000, true, Role::Other) });
+    i.accounts.push(AccountIn { dates_purpose: true, kind: Kind::Rd, ..acct("trips", "Trips RD", 1_200_000, true, Role::Other) });
     let p = plan(&i);
     let rd = account(&p, "trips");
     sums(rd);

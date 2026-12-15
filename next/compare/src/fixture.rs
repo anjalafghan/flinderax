@@ -113,7 +113,7 @@ pub mod old {
 
 pub mod new {
     use joy_next::rules::money::calendar::{Freq, month_index};
-    use joy_next::rules::money::input::{AccountIn, AllocationState, Bucket, CardIn, CommitmentIn, IncomeIn, PartnerIn, PlanInput, PlannedDateIn, Role, SettingsIn};
+    use joy_next::rules::money::input::{AccountIn, AllocationState, Bucket, CardIn, CommitmentIn, IncomeIn, PartnerIn, PlanInput, Kind, PlannedDateIn, Role, SettingsIn};
     use time::{Date, macros::date};
 
     fn acct(id: &str, balance: i64, locked: bool, role: Role, updated: Option<Date>) -> AccountIn {
@@ -124,7 +124,11 @@ pub mod new {
             locked,
             role,
             dates_purpose: false,
-            kind: if matches!(id, "fd" | "rd") { id.into() } else { "bank".into() },
+            kind: match id {
+                "fd" => Kind::Fd,
+                "rd" => Kind::Rd,
+                _ => Kind::Bank,
+            },
             balance_as_of: updated.map(|d| format!("{d}T04:30:00Z")),
             balance_source: None,
         }

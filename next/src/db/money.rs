@@ -32,6 +32,7 @@ use crate::{
         dates::parse_ymd_prefix,
         money::{
             calendar::pay_period,
+            account::Account,
             input::{AccountIn, AllocationState, BillSetAside, CardIn, IncomeIn, PartnerIn, PlanInput, QuestionIn, Role},
             questions::{self, AnswerKind, Known, LedgerRow, CRED_DAYS, TRANSFER_DAYS},
             replay::window_start,
@@ -55,16 +56,9 @@ async fn load_accounts(conn: &mut SqliteConnection, user_id: &str) -> sqlx::Resu
     .await?;
     Ok(rows
         .into_iter()
-        .map(|(id, name, balance, locked, role, purpose, kind, balance_as_of, balance_source)| AccountIn {
-            id,
-            name,
-            balance,
-            locked,
-            role: Role::parse(&role),
-            dates_purpose: purpose.as_deref() == Some("dates"),
-            kind,
-            balance_as_of,
-            balance_source,
+        .map(|(id, name, balance, locked, role, purpose, kind, balance_as_of, balance_source)| {
+            let account = Account::from_columns(&kind, &role, locked, purpose.as_deref());
+            AccountIn { id, name, balance, locked, role: account.role, dates_purpose: account.is_dates_pot(), kind: account.kind, balance_as_of, balance_source }
         })
         .collect())
 }

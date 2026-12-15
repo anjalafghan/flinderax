@@ -19,11 +19,16 @@ use crate::{
 };
 
 use super::{cards::local_day_of, transfer_cover::seen_of};
+use crate::rules::money::account::sql::RESERVE;
 
 /// The moves the coverage counts (`moves::coverage`): a move made from a bank credit only while
 /// the credit is there, and only into a reserve.
-const COUNTED_MOVE: &str = "NOT (m.source = 'bank' AND m.to_txn_id IS NULL)
-    AND (m.to_account_id IS NULL OR m.to_account_id IN (SELECT account_id FROM accounts WHERE role = 'reserve'))";
+fn counted_move() -> String {
+    format!(
+        "NOT (m.source = 'bank' AND m.to_txn_id IS NULL)
+    AND (m.to_account_id IS NULL OR m.to_account_id IN (SELECT account_id FROM accounts WHERE role = {RESERVE}))"
+    )
+}
 
 /// One own-account transaction as the balance reckoning reads it.
 struct Txn {
@@ -161,7 +166,7 @@ pub async fn instants(conn: &mut SqliteConnection, answered: &[(String, String)]
 
 /// Each unlocked reserve's balance as the question window began (S2-R50).
 pub async fn window_balances(conn: &mut SqliteConnection, user_id: &str, window_start: Date, offset_minutes: i64) -> sqlx::Result<Vec<WindowBalance>> {
-    let ids: Vec<String> = sqlx::query_scalar("SELECT account_id FROM accounts WHERE user_id = ? AND role = 'reserve' AND locked = 0 ORDER BY rowid").bind(user_id).fetch_all(&mut *conn).await?;
+    let ids: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT account_id FROM accounts WHERE user_id = ? AND role = {RESERVE} AND locked = 0 ORDER BY rowid"))).bind(user_id).fetch_all(&mut *conn).await?;
     let mut out = Vec::new();
     for account_id in ids {
         if let Some(paise) = balance_as_day_began(conn, &account_id, window_start, offset_minutes).await? {
@@ -207,7 +212,7 @@ pub async fn contributions(conn: &mut SqliteConnection, user_id: &str, offset_mi
     let moved: Vec<(String, i64, String)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT m.move_key, m.amount_paise, m.created_at FROM moves m
           WHERE m.user_id = ? AND m.kind = 'allocation' AND m.mode <> 'skipped' AND m.amount_paise > 0 AND {COUNTED_MOVE}
-          ORDER BY m.created_at, m.rowid"
+          ORDER BY m.created_at, m.rowid", COUNTED_MOVE = counted_move()
     )))
     .bind(user_id)
     .fetch_all(&mut *conn)
@@ -270,7 +275,7 @@ async fn counted_moves(conn: &mut SqliteConnection, user_id: &str, period_key: O
     let rows: Vec<Row> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT m.rowid, m.move_key, m.move_id, m.source, m.amount_paise, m.created_at, m.to_txn_id, t.occurred_on, t.occurred_time, t.created_at
            FROM moves m LEFT JOIN transactions t ON t.txn_id = m.to_txn_id
-          WHERE m.user_id = ?1 AND m.kind = 'allocation' AND (?2 IS NULL OR m.move_key = ?2) AND m.mode <> 'skipped' AND m.amount_paise > 0 AND {COUNTED_MOVE}"
+          WHERE m.user_id = ?1 AND m.kind = 'allocation' AND (?2 IS NULL OR m.move_key = ?2) AND m.mode <> 'skipped' AND m.amount_paise > 0 AND {COUNTED_MOVE}", COUNTED_MOVE = counted_move()
     )))
     .bind(user_id)
     .bind(period_key)
@@ -311,7 +316,7 @@ pub async fn set_asides(conn: &mut SqliteConnection, user_id: &str, offset_minut
 pub async fn card_moves(conn: &mut SqliteConnection, user_id: &str, offset_minutes: i64) -> sqlx::Result<Vec<DatedCardMove>> {
     let rows: Vec<(String, i64, String)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT m.move_key, m.amount_paise, m.created_at FROM moves m
-          WHERE m.user_id = ? AND m.kind = 'card_bill' AND m.mode <> 'skipped' AND m.amount_paise > 0 AND {COUNTED_MOVE}"
+          WHERE m.user_id = ? AND m.kind = 'card_bill' AND m.mode <> 'skipped' AND m.amount_paise > 0 AND {COUNTED_MOVE}", COUNTED_MOVE = counted_move()
     )))
     .bind(user_id)
     .fetch_all(conn)
@@ -330,7 +335,7 @@ pub async fn card_moves(conn: &mut SqliteConnection, user_id: &str, offset_minut
 pub async fn reserve_moves(conn: &mut SqliteConnection, user_id: &str, offset_minutes: i64) -> sqlx::Result<Vec<ReserveMove>> {
     let rows: Vec<(Option<String>, i64, String)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT m.to_account_id, m.amount_paise, m.created_at FROM moves m
-          WHERE m.user_id = ? AND m.kind = 'allocation' AND m.mode <> 'skipped' AND m.amount_paise > 0 AND {COUNTED_MOVE}"
+          WHERE m.user_id = ? AND m.kind = 'allocation' AND m.mode <> 'skipped' AND m.amount_paise > 0 AND {COUNTED_MOVE}", COUNTED_MOVE = counted_move()
     )))
     .bind(user_id)
     .fetch_all(conn)
@@ -375,7 +380,7 @@ pub async fn unseen_rest(conn: &mut SqliteConnection, move_id: &str, amount: i64
 /// days (S3-R2).
 pub async fn figures_since(conn: &mut SqliteConnection, user_id: &str, window_start: Date, offset_minutes: i64) -> sqlx::Result<Vec<FigureSince>> {
     let Some(start) = local_instant(window_start, "00:00", offset_minutes).map(to_rfc3339) else { return Ok(Vec::new()) };
-    let ids: Vec<String> = sqlx::query_scalar("SELECT account_id FROM accounts WHERE user_id = ? AND role = 'reserve' AND locked = 0 ORDER BY rowid").bind(user_id).fetch_all(&mut *conn).await?;
+    let ids: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT account_id FROM accounts WHERE user_id = ? AND role = {RESERVE} AND locked = 0 ORDER BY rowid"))).bind(user_id).fetch_all(&mut *conn).await?;
     let mut out = Vec::new();
     for account_id in ids {
         for (at, paise) in figures(conn, &account_id).await? {

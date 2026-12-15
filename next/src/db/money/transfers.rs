@@ -32,6 +32,7 @@ use crate::{
         dates::parse_ymd_prefix,
         money::{
             calendar::pay_period,
+            account::{sql::{RESERVE, SPENDING}, Account},
             input::{IncomeIn, Role},
             plan,
             transfers::{could_be_own_money, Open, OpenBill, Piece, Purpose, MATCH_DAYS},
@@ -153,13 +154,13 @@ impl Ctx {
 pub async fn bills_open_at(conn: &mut SqliteConnection, user_id: &str, at: &str, offset_minutes: i64) -> Result<HashMap<String, i64>, AppError> {
     let Some(day) = super::cards::local_day_of(at, offset_minutes) else { return Ok(HashMap::new()) };
     let cards = super::cards::load_breakdowns_at(conn, user_id, day, at, offset_minutes).await?;
-    let covered: HashMap<String, i64> = sqlx::query_as::<_, (String, i64)>(
+    let covered: HashMap<String, i64> = sqlx::query_as::<_, (String, i64)>(sqlx::AssertSqlSafe(format!(
         "SELECT move_key, SUM(amount_paise) FROM moves
           WHERE user_id = ? AND kind = 'card_bill' AND mode <> 'skipped' AND created_at <= ?
             AND NOT (source = 'bank' AND to_txn_id IS NULL)
-            AND (to_account_id IS NULL OR to_account_id IN (SELECT account_id FROM accounts WHERE role = 'reserve'))
-          GROUP BY move_key",
-    )
+            AND (to_account_id IS NULL OR to_account_id IN (SELECT account_id FROM accounts WHERE role = {RESERVE}))
+          GROUP BY move_key"
+    )))
     .bind(user_id)
     .bind(at)
     .fetch_all(&mut *conn)
@@ -180,8 +181,9 @@ pub async fn bills_open_at(conn: &mut SqliteConnection, user_id: &str, at: &str,
 /// Whether a row on `account_id` can be half of a transfer between the spending account and the
 /// reserve (either role, not locked).
 pub async fn moves_money_between(conn: &mut SqliteConnection, account_id: &str) -> Result<bool, AppError> {
-    let role: Option<(String, bool)> = sqlx::query_as("SELECT role, locked FROM accounts WHERE account_id = ?").bind(account_id).fetch_optional(&mut *conn).await?;
-    Ok(matches!(role, Some((r, false)) if r == "spending" || r == "reserve"))
+    let row: Option<(String, String, bool, Option<String>)> =
+        sqlx::query_as("SELECT kind, role, locked, purpose FROM accounts WHERE account_id = ?").bind(account_id).fetch_optional(&mut *conn).await?;
+    Ok(row.is_some_and(|(kind, role, locked, purpose)| Account::from_columns(&kind, &role, locked, purpose.as_deref()).is_transfer_side()))
 }
 
 /// One bank row on an own account.
@@ -189,7 +191,8 @@ pub async fn moves_money_between(conn: &mut SqliteConnection, account_id: &str) 
 pub struct Row {
     pub txn_id: String,
     pub account_id: String,
-    pub role: String,
+    /// The account's stored role (not folded with `locked`).
+    pub role: Role,
     pub direction: String,
     pub amount: i64,
     pub on: Date,
@@ -251,7 +254,7 @@ pub async fn load_row(conn: &mut SqliteConnection, user_id: &str, txn_id: &str) 
     .fetch_optional(&mut *conn)
     .await?;
     Ok(row.and_then(|(txn_id, account_id, role, direction, amount, on, category, locked, text, time, created_at, statement)| {
-        Some(Row { txn_id, account_id, role, direction, amount, on: parse_ymd_prefix(&on)?, category, locked, text, time, created_at, statement })
+        Some(Row { txn_id, account_id, role: Role::parse(&role), direction, amount, on: parse_ymd_prefix(&on)?, category, locked, text, time, created_at, statement })
     }))
 }
 
@@ -263,21 +266,21 @@ pub async fn load_row(conn: &mut SqliteConnection, user_id: &str, txn_id: &str) 
 pub async fn observe(conn: &mut SqliteConnection, ctx: &mut Ctx, user_id: &str, txn_id: &str, now: OffsetDateTime) -> Result<bool, AppError> {
     let Some(row) = load_row(conn, user_id, txn_id).await? else { return Ok(false) };
     // A take back's "I moved it" (F-C4) is linked as a forward tap is, by the same working.
-    let back = matches!((row.role.as_str(), row.direction.as_str()), ("reserve", "debit") | ("spending", "credit"));
+    let back = matches!((row.role, row.direction.as_str()), (Role::Reserve, "debit") | (Role::Spending, "credit"));
     if back && take_back_near(conn, ctx, user_id, row.on).await? {
         let held = super::tap_links::relink(conn, ctx, user_id, row.on, row.on, std::slice::from_ref(&row.txn_id), now).await?;
         if held.contains(&row.txn_id) {
             return Ok(true);
         }
     }
-    match (row.role.as_str(), row.direction.as_str()) {
-        ("spending", "debit") if row.atm() => Ok(false),
-        ("reserve", "credit") | ("spending", "debit") => {
+    match (row.role, row.direction.as_str()) {
+        (Role::Spending, "debit") if row.atm() => Ok(false),
+        (Role::Reserve, "credit") | (Role::Spending, "debit") => {
             let held = super::tap_links::relink(conn, ctx, user_id, row.on, row.on, std::slice::from_ref(&row.txn_id), now).await?;
             Ok(held.contains(&row.txn_id))
         }
-        ("reserve", "debit") => observe_tapped(conn, ctx, user_id, &row, Side::From).await,
-        ("spending", "credit") => {
+        (Role::Reserve, "debit") => observe_tapped(conn, ctx, user_id, &row, Side::From).await,
+        (Role::Spending, "credit") => {
             if observe_tapped(conn, ctx, user_id, &row, Side::To).await? {
                 return Ok(true);
             }
@@ -307,12 +310,12 @@ pub async fn observe_range(conn: &mut SqliteConnection, ctx: &mut Ctx, user_id: 
     .await?;
     let (Some(lo), Some(hi)) = (parse_ymd_prefix(first), parse_ymd_prefix(last)) else { return Ok(()) };
     super::tap_links::relink(conn, ctx, user_id, lo, hi, &ids, now).await?;
-    let others: Vec<String> = sqlx::query_scalar(
+    let others: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT t.txn_id FROM transactions t JOIN accounts a ON a.account_id = t.account_id
           WHERE t.user_id = ? AND t.account_id = ? AND t.occurred_on >= ? AND t.occurred_on <= ?
-            AND ((a.role = 'reserve' AND t.direction = 'debit') OR (a.role = 'spending' AND t.direction = 'credit'))
-          ORDER BY t.occurred_on, t.rowid",
-    )
+            AND ((a.role = {RESERVE} AND t.direction = 'debit') OR (a.role = {SPENDING} AND t.direction = 'credit'))
+          ORDER BY t.occurred_on, t.rowid"
+    )))
     .bind(user_id)
     .bind(account_id)
     .bind(first)
@@ -363,15 +366,15 @@ async fn land_moved_out(conn: &mut SqliteConnection, user_id: &str, credit: &Row
     if linked(conn, &credit.txn_id).await? {
         return Ok(false);
     }
-    let debit: Option<String> = sqlx::query_scalar(
+    let debit: Option<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT t.txn_id FROM transactions t JOIN accounts a ON a.account_id = t.account_id
-          WHERE t.user_id = ?1 AND a.role = 'reserve' AND t.direction = 'debit'
+          WHERE t.user_id = ?1 AND a.role = {RESERVE} AND t.direction = 'debit'
             AND abs(julianday(t.occurred_on) - julianday(?2)) <= ?3
             AND (SELECT SUM(r.amount_paise) FROM reserve_answers r WHERE r.txn_id = t.txn_id AND r.user_id = ?1 AND r.kind = 'moved_to_spending') = ?4
             AND NOT EXISTS (SELECT 1 FROM reserve_answers r WHERE r.txn_id = t.txn_id AND r.landed_txn_id IS NOT NULL)
             AND NOT EXISTS (SELECT 1 FROM reserve_answers r WHERE r.landed_txn_id = ?5)
-          ORDER BY abs(julianday(t.occurred_on) - julianday(?2)), t.occurred_on, t.txn_id LIMIT 1",
-    )
+          ORDER BY abs(julianday(t.occurred_on) - julianday(?2)), t.occurred_on, t.txn_id LIMIT 1"
+    )))
     .bind(user_id)
     .bind(credit.on.to_string())
     .bind(MATCH_DAYS)

@@ -65,23 +65,7 @@ pub fn default_bucket(category: &str) -> Bucket {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ts_rs::TS)]
-#[serde(rename_all = "lowercase")]
-pub enum Role {
-    Spending,
-    Reserve,
-    Other,
-}
-
-impl Role {
-    pub fn parse(s: &str) -> Self {
-        match s {
-            "spending" => Self::Spending,
-            "reserve" => Self::Reserve,
-            _ => Self::Other,
-        }
-    }
-}
+pub use super::account::{Kind, Role};
 
 /// Where a goal's money comes from. A need (an emergency fund, insurance) is filled from savings
 /// by priority; a want (shoes) takes a monthly amount out of the spending allowance.
@@ -111,8 +95,7 @@ pub struct AccountIn {
     pub role: Role,
     /// An account kept for Dates (`accounts.purpose = 'dates'`, a trips RD).
     pub dates_purpose: bool,
-    /// `bank`, `fd`, `rd`, `cash`...
-    pub kind: String,
+    pub kind: Kind,
     /// When the balance was last true (RFC 3339), R17 freshness.
     pub balance_as_of: Option<String>,
     /// Where that balance came from (`accounts.balance_source`: `bank_text`, `statement`,

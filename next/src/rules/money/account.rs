@@ -1,0 +1,162 @@
+//! An account's kind, role and purpose, read in one place (`accounts.kind`, `role`, `locked`,
+//! `purpose`). Rule code carries these enums, never the stored strings; SQL spells the stored
+//! strings only through [`sql`].
+
+use serde::Serialize;
+
+/// What the account is (`accounts.kind`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Bank,
+    Fd,
+    Rd,
+    Cash,
+}
+
+impl Kind {
+    pub const ALL: [Kind; 4] = [Kind::Bank, Kind::Fd, Kind::Rd, Kind::Cash];
+
+    /// The stored kind; `None` for anything else.
+    pub fn parse(s: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|k| k.as_str() == s)
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Kind::Bank => "bank",
+            Kind::Fd => "fd",
+            Kind::Rd => "rd",
+            Kind::Cash => "cash",
+        }
+    }
+}
+
+/// What the account does in the plan (`accounts.role`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ts_rs::TS)]
+#[serde(rename_all = "lowercase")]
+pub enum Role {
+    Spending,
+    Reserve,
+    Other,
+}
+
+impl Role {
+    pub const ALL: [Role; 3] = [Role::Spending, Role::Reserve, Role::Other];
+
+    /// The stored role; anything else is `Other`.
+    pub fn parse(s: &str) -> Self {
+        match s {
+            "spending" => Self::Spending,
+            "reserve" => Self::Reserve,
+            _ => Self::Other,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Role::Spending => "spending",
+            Role::Reserve => "reserve",
+            Role::Other => "other",
+        }
+    }
+}
+
+/// One account, as its columns say.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Account {
+    pub kind: Kind,
+    pub role: Role,
+    pub locked: bool,
+    /// Kept for Dates (`purpose = 'dates'`, a trips RD).
+    pub dates: bool,
+}
+
+impl Account {
+    /// The one door from the stored columns. An unknown kind reads as a bank account (the schema's
+    /// CHECK allows none).
+    pub fn from_columns(kind: &str, role: &str, locked: bool, purpose: Option<&str>) -> Self {
+        Account { kind: Kind::parse(kind).unwrap_or(Kind::Bank), role: Role::parse(role), locked, dates: purpose == Some("dates") }
+    }
+
+    /// The side of money moved between the spending account and the reserve this account is on:
+    /// its role while unlocked; a locked account is never either (a fixed deposit is no reserve).
+    pub fn side(&self) -> Role {
+        if self.locked { Role::Other } else { self.role }
+    }
+
+    /// The spending account or the reserve (unlocked): half of a transfer between them.
+    pub fn is_transfer_side(&self) -> bool {
+        self.side() != Role::Other
+    }
+
+    /// Its debits are spending, counted against the allowance.
+    pub fn counts_spending(&self) -> bool {
+        self.side() == Role::Spending
+    }
+
+    /// Payments are typed into it by hand (a cash wallet); a bank's arrive by text or statement.
+    pub fn takes_manual_entries(&self) -> bool {
+        self.kind == Kind::Cash
+    }
+
+    /// Kept for Dates: payments into it come out of the Dates pot, not savings.
+    pub fn is_dates_pot(&self) -> bool {
+        self.dates
+    }
+}
+
+/// The stored strings, quoted for SQL: the one place a query spells a role, kind or purpose.
+/// Queries splice them in with `format!` (constants only, so `AssertSqlSafe` holds).
+pub mod sql {
+    pub const SPENDING: &str = "'spending'";
+    pub const RESERVE: &str = "'reserve'";
+    pub const CASH: &str = "'cash'";
+    pub const DATES: &str = "'dates'";
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn kinds_and_roles_read_and_write_their_stored_strings() {
+        for k in Kind::ALL {
+            assert_eq!(Kind::parse(k.as_str()), Some(k));
+        }
+        assert_eq!(Kind::parse("bank"), Some(Kind::Bank));
+        assert_eq!(Kind::parse("cash"), Some(Kind::Cash));
+        assert_eq!(Kind::parse("savings"), None);
+        for r in Role::ALL {
+            assert_eq!(Role::parse(r.as_str()), r);
+        }
+        assert_eq!(Role::parse("reserve"), Role::Reserve);
+        assert_eq!(Role::parse("nonsense"), Role::Other);
+    }
+
+    #[test]
+    fn the_sql_spellings_are_the_stored_strings() {
+        assert_eq!(sql::SPENDING, format!("'{}'", Role::Spending.as_str()));
+        assert_eq!(sql::RESERVE, format!("'{}'", Role::Reserve.as_str()));
+        assert_eq!(sql::CASH, format!("'{}'", Kind::Cash.as_str()));
+        assert_eq!(sql::DATES, "'dates'");
+    }
+
+    #[test]
+    fn the_door_answers_what_the_code_asks() {
+        let hdfc = Account::from_columns("bank", "spending", false, None);
+        assert_eq!((hdfc.side(), hdfc.is_transfer_side(), hdfc.counts_spending()), (Role::Spending, true, true));
+        let kotak = Account::from_columns("bank", "reserve", false, None);
+        assert_eq!((kotak.side(), kotak.is_transfer_side(), kotak.counts_spending()), (Role::Reserve, true, false));
+        // A locked account is on no side, whatever its role says.
+        let locked = Account::from_columns("bank", "reserve", true, None);
+        assert_eq!((locked.side(), locked.is_transfer_side(), locked.role), (Role::Other, false, Role::Reserve));
+        let locked_spending = Account::from_columns("bank", "spending", true, None);
+        assert!(!locked_spending.counts_spending());
+        let rd = Account::from_columns("rd", "other", true, Some("dates"));
+        assert_eq!((rd.kind, rd.is_dates_pot(), rd.is_transfer_side()), (Kind::Rd, true, false));
+        assert!(!Account::from_columns("fd", "other", true, None).is_dates_pot());
+        assert!(Account::from_columns("cash", "other", false, None).takes_manual_entries());
+        assert!(!hdfc.takes_manual_entries());
+        assert_eq!(Account::from_columns("odd", "other", false, None).kind, Kind::Bank);
+    }
+}
