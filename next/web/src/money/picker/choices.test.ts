@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import type { AnswerKind, Choices } from "@/services/generated";
-import { fromPart, guess, guessFrom, pickKind, potWords, saidText, step1, step2, toAnswer, toWrite } from "./choices";
+import { bankChoices, fromPart, guess, guessFrom, pickKind, potWords, saidText, step1, step2, toAnswer, toWrite } from "./choices";
 
 const c: Choices = {
   kinds: ["want", "want_from_savings", "need", "invested", "moved_to_spending", "myself"],
@@ -141,5 +141,25 @@ describe("words", () => {
     expect(one("want", "uncategorized", "shoes")).toBe("Bought Shoes ₹2,380");
     expect(one("moved_to_spending")).toBe("Money moved to HDFC ₹2,380");
     expect(one("invested")).toBe("Invested ₹2,380");
+  });
+});
+
+describe("bankChoices (final review I-2)", () => {
+  const goals = [
+    { id: "shoes", name: "Shoes", bucket: "wants" },
+    { id: "em", name: "Emergency", bucket: "needs" },
+  ];
+  const fixed = [{ label: "Insurance", category: "insurance", active: true }];
+
+  test("a bank row offers only want goals: a need goal bought from HDFC or a card would count the money twice", () => {
+    const b = bankChoices(goals, fixed);
+    expect(b.need_goals).toEqual([]);
+    expect(step2("goal", b, [], "bank")).toEqual([{ value: "want:shoes", label: "Shoes" }]);
+    expect(step1("bank", b)).toContain("goal");
+  });
+
+  test("with only need goals, a bank row offers no goal at all", () => {
+    const b = bankChoices([goals[1]!], fixed);
+    expect(step1("bank", b)).not.toContain("goal");
   });
 });

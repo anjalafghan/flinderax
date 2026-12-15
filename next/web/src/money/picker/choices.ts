@@ -202,7 +202,7 @@ export function saidText(q: {
 }
 
 /**
- * What the pot lists are built from on a bank row: the goals and the fixed payments, as `Choices`
+ * What the pot lists are built from on a bank row: the want goals and the fixed payments, as `Choices`
  * (a bank row has no server question). A fixed payment's id here is its category: the row is
  * filed under it (S5-R8); two payments of one category are one choice.
  */
@@ -215,5 +215,9 @@ export function bankChoices(goals: { id: string; name: string; bucket: string }[
     bills.push({ id: c.category, name: c.label });
   }
   const named = (b: string): Choice[] => goals.filter((g) => g.bucket === b).map((g) => ({ id: g.id, name: g.name }));
-  return { kinds: [], want_goals: named("wants"), need_goals: named("needs"), bills, spending_account: null, split: false };
+  // Only want goals (final review I-2): an envelope gets a take back, so the money spent from the
+  // spending account comes back to it. A need goal marked bought from a bank row has none, so the
+  // purchase would count against Myself while the goal's money sat free in savings. Need goals come
+  // back here once they have the same take back.
+  return { kinds: [], want_goals: named("wants"), need_goals: [], bills, spending_account: null, split: false };
 }

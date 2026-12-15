@@ -623,6 +623,41 @@ fn myself_moved_back_makes_kotak_whole() {
     assert!(account(&after, KOTAK).gap.is_none(), "{:?}", account(&after, KOTAK).gap);
 }
 
+/// Final review I-1: once the month's move is made (or skipped), nothing goes back with it, so a
+/// later shortfall in the reserve is short, never "goes back with this month's move".
+#[test]
+fn myself_after_the_move_is_made_or_skipped_is_short_not_on_its_way_back() {
+    let i = myself_answer(&myself_fixture());
+    let p = plan(&i);
+    for skip in [false, true] {
+        let mut done = i.clone();
+        if skip {
+            done.allocation.skipped = p.cash.alloc_remaining;
+        } else {
+            // The whole move lands: the allocation and the ₹1,450 reach the reserve.
+            done.allocation.moved = p.cash.alloc_remaining;
+            done.accounts[1].balance += p.cash.alloc_remaining;
+            for g in &mut done.goals {
+                g.saved += p.budget.goals.iter().find(|x| x.id == g.id).map_or(0, |x| x.this_month_paise);
+            }
+        }
+        // Moved: the reserve is then ₹300 short for another reason (a fee, a balance typed a little
+        // low) once its ₹1,000 free is used. Skipped: the ₹1,450 never went back.
+        done.accounts[1].balance -= if skip { 0 } else { 130_000 };
+        let after = plan(&done);
+        assert_eq!(after.cash.alloc_remaining, 0, "skip={skip}");
+        let gap = account(&after, KOTAK).gap.clone().expect("the reserve is short");
+        let s = &after.pots.savings;
+        assert_eq!(s.back_with_move_paise, 0, "skip={skip}: nothing left to move: {s:?}");
+        assert_eq!(s.short_paise, (s.gap_paise + s.dipped_paise - s.back_with_move_paise).max(0));
+        assert_eq!(s.short_paise, gap.paise, "skip={skip}");
+        assert_eq!(gap.paise, if skip { 145_000 } else { 30_000 }, "skip={skip}");
+        assert!(gap.causes.iter().all(|c| c.myself_paise == 0), "skip={skip}: {:?}", gap.causes);
+        assert!(!gap.text.contains("goes back with"), "skip={skip}: {}", gap.text);
+        assert!(!after.month_line.contains("goes back"), "skip={skip}: {}", after.month_line);
+    }
+}
+
 #[test]
 fn myself_answer_cleared_restores_every_figure() {
     let i = myself_fixture();

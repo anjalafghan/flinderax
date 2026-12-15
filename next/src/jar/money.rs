@@ -351,7 +351,13 @@ pub async fn dates_saving(db: &mut SqliteConnection, couple: &str, today: Date) 
 
 /// This month in Dates for the money engine: the monthly budget, what the partner covers of it,
 /// and what has gone on dates. `None` outside a couple or with no budget set this month.
-pub async fn dates_month(db: &mut SqliteConnection, user_id: &str, today: Date) -> Result<Option<DatesIn>, AppError> {
+///
+/// What has gone on dates is the Jar's month (kept dates' costs, other date spending, nights out)
+/// plus the caller's own Dates payments no date has yet (final fix): until "Was this one date?"
+/// put them on a date they were in the plan's spending but not in Dates, so they came out of
+/// Myself. A cost typed by hand on their days is the same money and is not counted twice.
+pub async fn dates_month(db: &mut SqliteConnection, user_id: &str, today: Date, offset_minutes: i64) -> Result<Option<DatesIn>, AppError> {
+    use crate::jar::db::date_groups as groups;
     let Some((couple, who)) = couple_of(&mut *db, user_id).await? else { return Ok(None) };
     let p = local_payload(db, &couple, Some(who), today).await?;
     let this_month = crate::rules::dates::month_key_of(today);
@@ -359,7 +365,14 @@ pub async fn dates_month(db: &mut SqliteConnection, user_id: &str, today: Date) 
     // Carry-over is left out: Dates money left at payday goes to savings with the monthly move.
     let Some(budget) = m.budget.filter(|b| *b > 0) else { return Ok(None) };
     let partner = partner_covers(db, &couple, who, budget, today).await?;
-    Ok(Some(DatesIn { budget, partner_covers: partner.min(budget), spent: m.spent }))
+    let first = today.replace_day(1).unwrap_or(today);
+    let last = today.replace_day(today.month().length(today.year())).unwrap_or(today);
+    let (first, last) = (crate::rules::dates::fmt_ymd(first), crate::rules::dates::fmt_ymd(last));
+    let days = |rows: Vec<(String, i64)>| rows.into_iter().filter_map(|(d, p)| Some((crate::rules::dates::parse_ymd(&d)?, p))).collect::<Vec<_>>();
+    let paid = days(groups::waiting_payments(&mut *db, user_id, &first, &last).await?);
+    let typed = days(groups::typed_costs(&mut *db, &couple, who, &first, &last, offset_minutes).await?);
+    let waiting = crate::rules::date_groups::waiting_paise(&paid, &typed);
+    Ok(Some(DatesIn { budget, partner_covers: partner.min(budget), spent: m.spent.saturating_add(waiting) }))
 }
 
 /// What the other person puts towards spending on dates each month out of `budget` (the money to

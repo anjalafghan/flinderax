@@ -95,6 +95,52 @@ pub async fn dates_rows(conn: &mut SqliteConnection, user_id: &str, since: &str,
     Ok(rows.into_iter().map(GroupTxn::with_note).collect())
 }
 
+/// The caller's own Dates debits (`dates`, `date_travel`) from `first` to `last` that no date has
+/// yet, as (day, paise), for the Dates pot (final fix). Only what the money plan counts as spent:
+/// card payments and the spending account's debits (a reserve one is a savings dip, S5-R2). Those
+/// the person said were "not one date" still count: they stay filed as Dates.
+pub async fn waiting_payments(conn: &mut SqliteConnection, user_id: &str, first: &str, last: &str) -> sqlx::Result<Vec<(String, i64)>> {
+    sqlx::query_as(
+        "SELECT t.occurred_on, t.amount_paise FROM transactions t
+          WHERE t.user_id = ?1 AND t.direction = 'debit' AND t.occurred_on BETWEEN ?2 AND ?3
+            AND t.category IN ('dates', 'date_travel')
+            AND (t.card_id IS NOT NULL OR EXISTS (SELECT 1 FROM accounts a WHERE a.account_id = t.account_id AND a.role = 'spending'))
+            AND t.txn_id NOT IN (SELECT txn_id FROM joy_history_txns)",
+    )
+    .bind(user_id)
+    .bind(first)
+    .bind(last)
+    .fetch_all(conn)
+    .await
+}
+
+/// Date costs typed by hand from `first` to `last`, as (day, paise): kept dates with no payment
+/// linked (their day under `offset_minutes`; never one sealed as a surprise for `who`), other date
+/// spending and nights out not on a date. What [`waiting_payments`] are netted against.
+pub async fn typed_costs(conn: &mut SqliteConnection, couple: &str, who: usize, first: &str, last: &str, offset_minutes: i64) -> sqlx::Result<Vec<(String, i64)>> {
+    sqlx::query_as(
+        "SELECT day, amount FROM (
+           SELECT date(COALESCE(h.planned_at, h.picked_at) + ?5 * 60, 'unixepoch') AS day, h.actual_cost AS amount
+             FROM joy_history h
+            WHERE h.couple_id = ?1 AND h.outcome = 'did_it' AND h.actual_cost > 0
+              AND NOT EXISTS (SELECT 1 FROM joy_history_txns l WHERE l.history_id = h.id)
+              AND NOT (h.surprise = 1 AND h.revealed = 0 AND COALESCE(h.drawn_by, -1) <> ?2)
+           UNION ALL
+           SELECT spent_on, amount FROM joy_other_spending WHERE couple_id = ?1
+           UNION ALL
+           SELECT v.day, v.amount FROM joy_regular_visits v JOIN joy_regulars r ON r.id = v.regular_id
+            WHERE r.couple_id = ?1 AND v.status = 'went' AND v.history_id IS NULL AND v.amount > 0
+         ) WHERE day BETWEEN ?3 AND ?4",
+    )
+    .bind(couple)
+    .bind(who as i64)
+    .bind(first)
+    .bind(last)
+    .bind(offset_minutes)
+    .fetch_all(conn)
+    .await
+}
+
 /// The caller's own card debits from `since` to `until` that may have gone out with a date: a
 /// going-out kind (`DATE_KINDS`, not already Dates: those are Dates rows, M7), not locked by
 /// hand, unlinked, unskipped. Oldest first.

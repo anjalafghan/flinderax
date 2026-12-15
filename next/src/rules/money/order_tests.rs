@@ -216,3 +216,54 @@ fn without_dates_or_a_reserve_those_steps_are_left_out() {
     let keys: Vec<&str> = plan(&i).order.iter().map(|st| st.key).collect();
     assert_eq!(keys, ["invest", "needs", "wants", "spend"]);
 }
+
+/// Final fix: a SIP taken as several debits on its day (₹9,000 + ₹8,000 + ₹8,000 for ₹25,000) is
+/// paid, as Fixed payments already says; a bigger investment the same week is not part of it.
+#[test]
+fn a_sip_paid_in_several_debits_that_add_up_is_done() {
+    let mut i = input();
+    i.today = date!(2026 - 12 - 15);
+    i.bank_rows.extend([
+        debit("other-invest", date!(2026 - 12 - 09), 3_291_000, "investments"),
+        debit("sip-a", date!(2026 - 12 - 10), 900_000, "investments"),
+        debit("sip-b", date!(2026 - 12 - 10), 800_000, "investments"),
+        debit("sip-c", date!(2026 - 12 - 10), 800_000, "investments"),
+    ]);
+    let p = plan(&i);
+    let invest = step(&p.order, "invest");
+    assert_eq!(invest.status, "done", "{}", invest.detail);
+    assert_eq!(invest.detail, "SIP ₹25,000 paid");
+    let sip = p.fixed.iter().find(|f| f.commitment_id == "sip").unwrap();
+    assert_eq!((sip.paid_paise, sip.left_paise), (2_500_000, 0));
+    // Two of the three are not enough: still late.
+    i.bank_rows.retain(|r| r.txn_id != "sip-c");
+    assert_eq!(step(&plan(&i).order, "invest").status, "late");
+}
+
+/// Everyday spending that happens to add up to a bill never pays it in parts.
+#[test]
+fn everyday_debits_adding_up_to_a_bill_do_not_pay_it() {
+    let mut i = input();
+    i.today = date!(2026 - 12 - 15);
+    i.bank_rows.extend([debit("u1", date!(2026 - 12 - 10), 1_500_000, "uncategorized"), debit("u2", date!(2026 - 12 - 10), 1_000_000, "food")]);
+    assert_eq!(step(&plan(&i).order, "invest").status, "late");
+}
+
+/// Re-review F-1: an EMI and a bill that add up to the SIP neither pay it nor lose their own
+/// debits to it, whichever comes first in the list.
+#[test]
+fn other_bills_adding_up_to_the_sip_neither_pay_it_nor_lose_their_debits() {
+    let mut i = input();
+    i.today = date!(2026 - 12 - 15);
+    let mut emi = bill("emi", "Loan EMI", 15_000, 10, "hdfc", Bucket::Needs);
+    emi.category = "emi".into();
+    let mut power = bill("power", "Electricity", 10_000, 9, "hdfc", Bucket::Needs);
+    power.category = "bills".into();
+    i.commitments.extend([emi, power]);
+    i.bank_rows.extend([debit("emi-1", date!(2026 - 12 - 10), 1_500_000, "emi"), debit("power-1", date!(2026 - 12 - 09), 1_000_000, "bills")]);
+    let p = plan(&i);
+    assert_eq!(step(&p.order, "invest").status, "late", "{}", step(&p.order, "invest").detail);
+    assert!(p.spending.paid_commitments.contains(&"emi".to_string()), "{:?}", p.spending.paid_commitments);
+    assert!(p.spending.paid_commitments.contains(&"power".to_string()), "{:?}", p.spending.paid_commitments);
+    assert!(!p.spending.paid_commitments.contains(&"sip".to_string()));
+}

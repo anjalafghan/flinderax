@@ -142,7 +142,7 @@ pub(crate) async fn load_input_with(conn: &mut SqliteConnection, user_id: &str, 
     let pass: HashSet<String> = questions::cred_pairs(&ledger).into_iter().flat_map(|(c, d)| [c, d]).collect();
     let bank_rows = ledger.iter().filter(|r| r.on >= period.start).map(|r| r.bank_row(pass.contains(&r.txn_id))).collect();
     // Dates is a nice-to-have here: a Dates problem must never take Safe to Spend down with it.
-    let dates = dates::dates_month(conn, user_id, today).await.unwrap_or_else(|_| {
+    let dates = dates::dates_month(conn, user_id, today, offset_minutes).await.unwrap_or_else(|_| {
         tracing::warn!("dates month for the money engine failed");
         None
     });
