@@ -154,3 +154,23 @@ async fn a_statement_of_the_spending_account_finds_its_top_up_debit() {
     let filed: String = sqlx::query_scalar("SELECT category FROM transactions WHERE account_id = ? AND direction = 'debit'").bind(&h).fetch_one(&t.db).await.unwrap();
     assert_eq!(filed, "transfer");
 }
+
+/// Fix round 1 (I-1): a closer debit of the same amount filed as something else (groceries), or one
+/// set by hand, is never taken for a top-up; the bank's railway payment is.
+#[tokio::test]
+async fn a_top_up_never_takes_an_unrelated_debit_of_its_amount() {
+    let t = super::app().await;
+    let s = person(&t).await;
+    hdfc(&t, &s).await;
+    wallet(&t, &s).await;
+    let real = post_as(&t, &s, "/api/ingest/parse", json!({ "text": bank_top_up(today() - Duration::days(2), "300.00", "530512345690") })).await;
+    let real = real.json["transaction"]["txn_id"].as_str().unwrap().to_string();
+    let shop = format!("Sent Rs.300.00 From HDFC Bank A/C *1111 To RAJU STORE On {} Ref 530512345691 Not You?", super::dmy(today()).replace('-', "/"));
+    let shop = post_as(&t, &s, "/api/ingest/parse", json!({ "text": shop })).await;
+    let shop = shop.json["transaction"]["txn_id"].as_str().unwrap().to_string();
+    t.exec(&format!("UPDATE transactions SET category = 'groceries' WHERE txn_id = '{shop}'")).await;
+    let credit = post_as(&t, &s, "/api/ingest/parse", json!({ "text": wallet_text(today(), "300.00", false, "521.88") })).await;
+    assert_eq!(row_of(&t, &credit).await.1, "transfer");
+    assert_eq!(category(&t, &shop).await, "groceries");
+    assert_eq!(category(&t, &real).await, "transfer");
+}

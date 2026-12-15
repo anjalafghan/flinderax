@@ -10,7 +10,7 @@ use time::Date;
 use crate::rules::{
     dates::parse_ymd_prefix,
     money::{
-        account::Account,
+        account::{Account, Kind},
         input::{AnswerIn, BeforeAnswerIn},
         questions::{AnswerKind, AnswerPart, LedgerRow},
     },
@@ -42,6 +42,7 @@ pub async fn load_ledger(conn: &mut SqliteConnection, user_id: &str, from: Date,
                 account_id,
                 role: account.side(),
                 spends: account.counts_spending(),
+                wallet: account.kind == Kind::Wallet,
                 on: parse_ymd_prefix(&on)?,
                 amount,
                 debit: direction == "debit",

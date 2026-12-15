@@ -15,7 +15,7 @@ use crate::{
         alerts::{Alert, EmiBooking},
         money::{
             account::Account,
-            questions::{cred_pairs, top_up_pairs, CRED_DAYS, TOP_UP_DAYS},
+            questions::{cred_pairs, top_up_debit, CRED_DAYS, TOP_UP_DAYS},
         },
     },
     time::to_rfc3339,
@@ -268,19 +268,30 @@ pub async fn file_cred_pairs(db: &mut SqliteConnection, user_id: &str, first: Da
 // ---------- a wallet's top-up ----------
 
 /// Section 2 at ingest: a wallet's top-up and the spending account's debit that paid it are one
-/// move of your own money, so the debit is filed `transfer` (not spending) like the credit. The
-/// pairs are `questions::top_up_pairs` over the rows around `first..=last`, whichever came first;
-/// a debit set by hand is left alone. How many it re-filed.
-pub async fn file_top_ups(db: &mut SqliteConnection, user_id: &str, first: Date, last: Date) -> sqlx::Result<u64> {
+/// move of your own money, so the debit is filed `transfer` (not spending) like the credit. Worked
+/// out for each newly read row (`txn_ids`, whichever half came first) by `questions::top_up_debit`,
+/// over the rows around its day; rows a move, tap or CRED pair holds, and rows set by hand, are
+/// never taken. How many it re-filed.
+pub async fn file_top_ups(db: &mut SqliteConnection, user_id: &str, txn_ids: &[String]) -> sqlx::Result<u64> {
     let near = Duration::days(TOP_UP_DAYS);
-    let ledger = crate::db::money::answers::load_ledger(&mut *db, user_id, first - near - near, last + near + near).await?;
+    let moved = crate::db::money::answers::move_txns(&mut *db, user_id).await?;
     let mut filed = 0;
-    for (credit, debit) in top_up_pairs(&ledger) {
-        let Some(row) = ledger.iter().find(|r| r.txn_id == credit) else { continue };
-        if row.on < first - near || row.on > last + near {
-            continue;
-        }
-        filed += sqlx::query("UPDATE transactions SET category = 'transfer' WHERE txn_id = ? AND user_id = ? AND category_locked = 0 AND category <> 'transfer'")
+    for txn_id in txn_ids {
+        let on: Option<String> = sqlx::query_scalar("SELECT occurred_on FROM transactions WHERE txn_id = ? AND user_id = ?").bind(txn_id).bind(user_id).fetch_optional(&mut *db).await?;
+        let Some(on) = on.as_deref().and_then(crate::rules::dates::parse_ymd_prefix) else { continue };
+        let (from, to) = (on - near - near, on + near + near);
+        let ledger = crate::db::money::answers::load_ledger(&mut *db, user_id, from, to).await?;
+        let mut taken = moved.clone();
+        taken.extend(cred_pairs(&ledger).into_iter().flat_map(|(c, d)| [c, d]));
+        let locked: Vec<String> = sqlx::query_scalar("SELECT txn_id FROM transactions WHERE user_id = ? AND category_locked = 1 AND occurred_on >= ? AND occurred_on <= ?")
+            .bind(user_id)
+            .bind(from.to_string())
+            .bind(to.to_string())
+            .fetch_all(&mut *db)
+            .await?;
+        taken.extend(locked);
+        let Some(debit) = top_up_debit(&ledger, txn_id, &taken) else { continue };
+        filed += sqlx::query("UPDATE transactions SET category = 'transfer' WHERE txn_id = ? AND user_id = ? AND category_locked = 0")
             .bind(&debit)
             .bind(user_id)
             .execute(&mut *db)

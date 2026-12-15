@@ -293,7 +293,7 @@ async fn ingest_in(db: &mut SqliteConnection, user_id: &str, text: &str, source:
     if account_id.is_some() {
         store::file_cred_pairs(&mut *db, user_id, on, on).await?;
         // A wallet's top-up and the spending account's debit for it, whichever came first.
-        store::file_top_ups(&mut *db, user_id, on, on).await?;
+        store::file_top_ups(&mut *db, user_id, std::slice::from_ref(&txn_id)).await?;
     }
 
     // When the text speaks for: its own time, else when it came.

@@ -1,4 +1,6 @@
-use time::macros::date;
+use std::collections::HashSet;
+
+use time::{macros::date, Date};
 
 use super::*;
 use crate::rules::money::input::{AnswerIn, BankRow, BeforeAnswerIn, GoalDraw, QuestionIn};
@@ -16,6 +18,7 @@ fn row(id: &str, account: &str, role: Role, on: Date, amount: i64, debit: bool, 
         account_id: account.into(),
         role,
         spends: role == Role::Spending,
+        wallet: false,
         on,
         amount,
         debit,
@@ -78,23 +81,57 @@ fn cred_pass_through_is_not_a_question() {
     assert_eq!(classify(&rows, &Known::default(), replay::window_start(TODAY), TODAY), ["d"]);
 }
 
-/// Section 2: a wallet's top-up (its credit, filed transfer) pairs with the spending account's
-/// debit of the same amount within three days, nearest first, one to one; a refund into the wallet,
-/// a reserve debit and a debit four days off never pair.
+fn top_up_wallet(id: &str, on: Date, amount: i64, category: &str) -> LedgerRow {
+    LedgerRow { spends: true, wallet: true, category: category.into(), ..row(id, "rwallet", Role::Other, on, amount, false, "RWallet") }
+}
+
+fn hdfc_debit(id: &str, on: Date, amount: i64, category: &str) -> LedgerRow {
+    LedgerRow { category: category.into(), ..row(id, HDFC, Role::Spending, on, amount, true, "Indian Railways") }
+}
+
+/// Section 2 (fix round 1, I-1): a wallet's top-up takes the spending account's debit of the same
+/// amount within three days that could be paying for travel (uncategorized, travel, office travel),
+/// nearest first. A closer debit filed as something else, one already a transfer, one a move, tap or
+/// CRED pair holds (`taken`), a reserve debit and one four days off are never taken.
 #[test]
-fn top_ups_pair_with_the_spending_accounts_debit() {
-    let wallet = |id: &str, on, amount, category: &str| LedgerRow { spends: true, category: category.into(), ..row(id, "rwallet", Role::Other, on, amount, false, "RWallet") };
+fn a_top_up_takes_only_a_debit_that_could_be_it() {
+    let none = HashSet::new();
     let rows = [
-        wallet("top", date!(2026 - 12 - 05), 30_000, "transfer"),
-        row("far", HDFC, Role::Spending, date!(2026 - 12 - 02), 30_000, true, "Indian Railways"),
-        row("near", HDFC, Role::Spending, date!(2026 - 12 - 06), 30_000, true, "Indian Railways"),
+        top_up_wallet("top", date!(2026 - 12 - 05), 30_000, "transfer"),
+        hdfc_debit("groceries", date!(2026 - 12 - 05), 30_000, "groceries"),
+        hdfc_debit("to kotak", date!(2026 - 12 - 05), 30_000, "transfer"),
         kotak_debit("kotak", date!(2026 - 12 - 05), 30_000),
-        wallet("refund", date!(2026 - 12 - 05), 1_500, "refund"),
-        row("fare", HDFC, Role::Spending, date!(2026 - 12 - 05), 1_500, true, "Indian Railways"),
-        wallet("late", date!(2026 - 12 - 10), 20_000, "transfer"),
-        row("too far", HDFC, Role::Spending, date!(2026 - 12 - 14), 20_000, true, "Indian Railways"),
+        hdfc_debit("far", date!(2026 - 12 - 03), 30_000, "travel"),
+        hdfc_debit("near", date!(2026 - 12 - 06), 30_000, "uncategorized"),
+        hdfc_debit("too far", date!(2026 - 12 - 09), 30_000, "travel"),
     ];
-    assert_eq!(top_up_pairs(&rows), [("top".to_string(), "near".to_string())]);
+    // "to kotak" is a move to the reserve: the move holds it.
+    let moved: HashSet<String> = ["to kotak".to_string()].into();
+    assert_eq!(top_up_debit(&rows, "top", &moved), Some("near".to_string()));
+    // The debit arriving after the credit is the one the credit takes; another is not.
+    assert_eq!(top_up_debit(&rows, "near", &moved), Some("near".to_string()));
+    assert_eq!(top_up_debit(&rows, "far", &moved), None);
+    assert_eq!(top_up_debit(&rows, "groceries", &moved), None);
+    // Held by a tap or a CRED pair, the nearest is passed over.
+    let held: HashSet<String> = ["to kotak".to_string(), "near".to_string()].into();
+    assert_eq!(top_up_debit(&rows, "top", &held), Some("far".to_string()));
+    // A refund into the wallet is no top-up.
+    let refund = [top_up_wallet("r", date!(2026 - 12 - 05), 30_000, "refund"), hdfc_debit("d", date!(2026 - 12 - 05), 30_000, "travel")];
+    assert_eq!(top_up_debit(&refund, "r", &none), None);
+}
+
+/// Once paired, a top-up takes nothing more: its debit is filed transfer and a later debit of the
+/// same amount stays spending, whichever arrives.
+#[test]
+fn a_paired_top_up_takes_no_second_debit() {
+    let none = HashSet::new();
+    let rows = [
+        top_up_wallet("top", date!(2026 - 12 - 05), 30_000, "transfer"),
+        hdfc_debit("paid", date!(2026 - 12 - 05), 30_000, "transfer"),
+        hdfc_debit("later", date!(2026 - 12 - 06), 30_000, "travel"),
+    ];
+    assert_eq!(top_up_debit(&rows, "top", &none), None);
+    assert_eq!(top_up_debit(&rows, "later", &none), None);
 }
 
 #[test]
