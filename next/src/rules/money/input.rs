@@ -447,6 +447,13 @@ pub struct QuestionIn {
     /// What of its answer nothing could cover (set by `plan()`; 0 from the loader): it stays a gap
     /// labelled with this withdrawal (S2-R17).
     pub uncovered: i64,
+    /// What of its answer is "Just spending" (`myself`, S5-R1): personal spending in the pay period
+    /// of the withdrawal, and that much more for this month's savings move. Set by `plan()`; 0 from
+    /// the loader, so it is always derived from the stored answers (PF-I6).
+    pub myself: i64,
+    /// What of `myself` free money did not cover: it stays a gap, your own money paid from the
+    /// reserve, until the savings move brings it back. Set by `plan()`; 0 from the loader.
+    pub myself_gap: i64,
 }
 
 /// Money put toward the bill `commitment_id` falls due on `due`, beyond what its calendar saved
@@ -524,6 +531,12 @@ pub struct PlanInput {
 }
 
 impl PlanInput {
+    /// S5-R1: reserve withdrawals answered "Just spending" (`myself`) whose day is in `[from, to]`:
+    /// personal spending of that pay period, and that much more for its savings move.
+    pub fn myself_spent(&self, from: Date, to: Date) -> i64 {
+        self.questions.iter().filter(|q| q.on >= from && q.on <= to).map(|q| q.myself.max(0)).fold(0i64, i64::saturating_add)
+    }
+
     /// What answered reserve withdrawals paid toward bill `commitment_id`'s due date `due`.
     pub fn paid_toward(&self, commitment_id: &str, due: Date) -> i64 {
         self.answered_bills.iter().filter(|b| b.commitment_id == commitment_id && b.due == Some(due)).map(|b| b.amount.max(0)).fold(0i64, i64::saturating_add)

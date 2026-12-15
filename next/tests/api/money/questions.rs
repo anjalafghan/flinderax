@@ -552,3 +552,159 @@ async fn the_plan_says_money_in_hand_and_each_fixed_payment_o1_o2() {
     assert_eq!(h["in_hand_paise"].as_i64().unwrap() + h["short_paise"].as_i64().unwrap(), held + h["free_paise"].as_i64().unwrap(), "{h}");
     assert!(h["held"].as_array().unwrap().iter().any(|x| x["kind"] == "fixed" && x["label"] == "office travel" && x["paise"] == 158_800), "{h}");
 }
+
+async fn category(t: &TestApp, txn: &str) -> String {
+    sqlx::query_scalar("SELECT category FROM transactions WHERE txn_id = ?").bind(txn).fetch_one(&t.db).await.unwrap()
+}
+
+/// Minor 1 (PF-I4): a "Dates" answer files the row under Dates; clearing it, or answering it as
+/// anything else, puts back the category it replaced, unless the row was locked by hand since or
+/// is no longer filed under Dates.
+#[tokio::test]
+async fn dates_filing_undone_on_clear_or_other_answer() {
+    let t = app().await;
+    let s = person(&t).await;
+    let p = seed_gold(&t, &s).await;
+    let gift = format!("{p}gift");
+    t.exec(&format!("UPDATE transactions SET category = 'shopping' WHERE txn_id = '{gift}'")).await;
+    let dates = json!({"txn_id": gift, "dates": true, "parts": [{"kind": "want_from_savings", "amount_paise": 238_000}]});
+    let spending = json!({"txn_id": gift, "parts": [{"kind": "want_from_savings", "amount_paise": 238_000}]});
+
+    // Filed, then cleared: back to shopping.
+    let r = post_as(&t, &s, "/api/money/questions/answer", dates.clone(), None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(category(&t, &gift).await, "dates");
+    // Answering Dates again keeps what it first replaced.
+    let r = post_as(&t, &s, "/api/money/questions/answer", dates.clone(), None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    let r = post_as(&t, &s, "/api/money/questions/clear", json!({"txn_id": gift}), None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(category(&t, &gift).await, "shopping");
+
+    // Filed, then answered "from savings" without Dates: back to shopping.
+    post_as(&t, &s, "/api/money/questions/answer", dates.clone(), None).await;
+    assert_eq!(category(&t, &gift).await, "dates");
+    let r = post_as(&t, &s, "/api/money/questions/answer", spending.clone(), None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(category(&t, &gift).await, "shopping");
+    // Nothing is left to put back: clearing now leaves the row alone.
+    t.exec(&format!("UPDATE transactions SET category = 'food' WHERE txn_id = '{gift}'")).await;
+    post_as(&t, &s, "/api/money/questions/clear", json!({"txn_id": gift}), None).await;
+    assert_eq!(category(&t, &gift).await, "food");
+
+    // Filed, then locked by hand under Dates: clearing leaves it.
+    post_as(&t, &s, "/api/money/questions/answer", dates.clone(), None).await;
+    t.exec(&format!("UPDATE transactions SET category_locked = 1 WHERE txn_id = '{gift}'")).await;
+    post_as(&t, &s, "/api/money/questions/clear", json!({"txn_id": gift}), None).await;
+    assert_eq!(category(&t, &gift).await, "dates");
+
+    // Filed, then re-filed by hand (unlocked) as something else: that stays too.
+    t.exec(&format!("UPDATE transactions SET category = 'food', category_locked = 0 WHERE txn_id = '{gift}'")).await;
+    post_as(&t, &s, "/api/money/questions/answer", dates, None).await;
+    t.exec(&format!("UPDATE transactions SET category = 'travel' WHERE txn_id = '{gift}'")).await;
+    post_as(&t, &s, "/api/money/questions/answer", spending, None).await;
+    assert_eq!(category(&t, &gift).await, "travel");
+}
+
+/// S5-R2: a Kotak date is a savings dip, never Dates spending: filing the row under Dates moves
+/// neither the Dates pot nor the plan's Dates figures.
+#[tokio::test]
+async fn dates_filing_leaves_dates_pot_unchanged() {
+    let t = app().await;
+    let (s, partner) = (person(&t).await, person(&t).await);
+    let p = seed_gold(&t, &s).await;
+    let c = format!("c{}", COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+    t.exec(&format!("INSERT INTO couples (couple_id, user_0, user_1) VALUES ('{c}', '{}', '{}')", s.user_id, partner.user_id)).await;
+    t.exec(&format!("INSERT INTO joy_settings (couple_id, key, value) VALUES ('{c}', 'monthly_budget', '1600000'), ('{c}', 'COVERS_1', '600000')")).await;
+    t.exec(&format!("INSERT INTO joy_other_spending (couple_id, amount, note, spent_on) VALUES ('{c}', 300000, 'Dinner', '2026-12-02')")).await;
+    let before = summary(&t, &s).await;
+    assert!(!before["pots"]["dates"].is_null(), "{}", before["pots"]);
+    assert!(!before["dates_pot"].is_null());
+    let body = json!({"txn_id": format!("{p}gift"), "dates": true, "parts": [{"kind": "want_from_savings", "amount_paise": 238_000}]});
+    let r = post_as(&t, &s, "/api/money/questions/answer", body, None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(category(&t, &format!("{p}gift")).await, "dates");
+    assert_eq!(r.json["pots"]["dates"], before["pots"]["dates"]);
+    assert_eq!(r.json["dates_pot"], before["dates_pot"]);
+    assert_eq!(r.json["spending"]["dates"], before["spending"]["dates"]);
+}
+
+/// Minor 3: every question carries its row's category (read in one query), and money from
+/// before has none.
+#[tokio::test]
+async fn questions_list_reads_categories_in_one_query() {
+    let t = app().await;
+    let s = person(&t).await;
+    let p = seed_gold(&t, &s).await;
+    t.exec(&format!("UPDATE transactions SET category = 'shopping' WHERE txn_id = '{p}gift'")).await;
+    let r = get_as(&t, &s, "/api/money/questions").await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    let cats: Vec<(String, String)> = r.json.as_array().unwrap().iter().map(|q| (q["txn_id"].as_str().unwrap().to_string(), q["category"].as_str().unwrap().to_string())).collect();
+    assert!(cats.contains(&(format!("{p}gift"), "shopping".into())), "{cats:?}");
+    assert!(cats.contains(&(format!("{p}gold"), "uncategorized".into())), "{cats:?}");
+    for (id, c) in &cats {
+        if id.starts_with("before:") {
+            assert_eq!(c, "");
+        }
+    }
+}
+
+/// S5-R1: "Just spending" from Kotak through the API: offered for a withdrawal, never for money
+/// from before; it lowers Myself and joins the savings move; clearing it puts every figure back.
+#[tokio::test]
+async fn myself_answer_round_trip() {
+    let t = app().await;
+    let s = person(&t).await;
+    let p = seed_gold(&t, &s).await;
+    let gift = format!("{p}gift");
+    let r = get_as(&t, &s, "/api/money/questions").await;
+    for q in r.json.as_array().unwrap() {
+        let kinds = q["choices"]["kinds"].as_array().unwrap();
+        let mine = kinds.iter().any(|k| k == "myself");
+        assert_eq!(mine, !q["txn_id"].as_str().unwrap().starts_with("before:"), "{q}");
+    }
+    let before = summary(&t, &s).await;
+    let body = json!({"txn_id": gift, "parts": [{"kind": "myself", "amount_paise": 238_000}]});
+    let r = post_as(&t, &s, "/api/money/questions/answer", body, Some("myself-1")).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert!(r.json["pots"]["myself"]["left_paise"].as_i64() < before["pots"]["myself"]["left_paise"].as_i64(), "{} -> {}", before["pots"]["myself"], r.json["pots"]["myself"]);
+    assert_eq!(r.json["cash"]["myself_back"], 238_000);
+    assert_eq!(r.json["cash"]["alloc_remaining"].as_i64().unwrap() - before["cash"]["alloc_remaining"].as_i64().unwrap(), 238_000);
+    assert_eq!(saved(&r.json), saved(&before), "no goal is dipped");
+    let kinds: Vec<String> = sqlx::query_scalar("SELECT kind FROM reserve_answers WHERE txn_id = ?").bind(&gift).fetch_all(&t.db).await.unwrap();
+    assert_eq!(kinds, ["myself"]);
+    let r = get_as(&t, &s, "/api/money/questions").await;
+    let q = r.json.as_array().unwrap().iter().find(|q| q["txn_id"] == gift).unwrap().clone();
+    assert_eq!(q["parts"][0]["kind"], "myself");
+
+    let r = post_as(&t, &s, "/api/money/questions/clear", json!({"txn_id": gift}), None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    for k in ["safe_to_spend", "spending", "cash", "accounts", "pots"] {
+        assert_eq!(r.json[k], before[k], "{k}");
+    }
+
+    // Money from before: refused.
+    t.exec(&format!("UPDATE transactions SET occurred_on = '2026-10-01' WHERE txn_id = '{p}gold'")).await;
+    let r = get_as(&t, &s, "/api/money/questions").await;
+    let q = r.json.as_array().unwrap().iter().find(|q| q["txn_id"].as_str().unwrap().starts_with("before:")).expect("money from before is asked").clone();
+    assert!(!q["choices"]["kinds"].as_array().unwrap().iter().any(|k| k == "myself"), "not offered for money from before: {}", q["choices"]);
+    let open = q["amount_paise"].as_i64().unwrap() - q["answered_paise"].as_i64().unwrap();
+    let body = json!({"txn_id": q["txn_id"], "parts": [{"kind": "myself", "amount_paise": open}]});
+    let r = post_as(&t, &s, "/api/money/questions/answer", body, None).await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.text);
+    assert_eq!(r.json["field"], "parts");
+}
+
+/// PF-I9: each transaction row says where the money left from, so the page gives a Kotak row its
+/// question (S5-R1) and an HDFC or card row the bank picker (S5-R7).
+#[tokio::test]
+async fn transaction_rows_say_their_account_kind() {
+    let t = app().await;
+    let s = person(&t).await;
+    let p = seed_gold(&t, &s).await;
+    let r = get_as(&t, &s, "/api/ingest/transactions?month=2026-12").await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    let kind = |id: String| r.json.as_array().unwrap().iter().find(|x| x["txn_id"] == id).unwrap()["account_kind"].clone();
+    assert_eq!(kind(format!("{p}gift")), "reserve");
+    assert_eq!(kind(format!("{p}food")), "spending");
+}

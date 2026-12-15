@@ -245,7 +245,7 @@ fn questions_of(ledger: &[LedgerRow], asked: &[String], stored: &[answers::Answe
     let mut out: Vec<QuestionIn> = asked
         .iter()
         .filter_map(|id| ledger.iter().find(|r| &r.txn_id == id))
-        .map(|r| QuestionIn { txn_id: r.txn_id.clone(), account_id: r.account_id.clone(), merchant: r.text().map(str::to_string), on: r.on, amount: r.amount, answered: 0, uncovered: 0 })
+        .map(|r| QuestionIn { txn_id: r.txn_id.clone(), account_id: r.account_id.clone(), merchant: r.text().map(str::to_string), on: r.on, amount: r.amount, answered: 0, uncovered: 0, myself: 0, myself_gap: 0 })
         .collect();
     let known = |id: &str| accounts.iter().any(|a| a.id == id);
     for a in stored {
@@ -253,7 +253,7 @@ fn questions_of(ledger: &[LedgerRow], asked: &[String], stored: &[answers::Answe
             continue;
         }
         if let Some(account_id) = a.account_id.as_deref().filter(|id| known(id)) {
-            out.push(QuestionIn { txn_id: a.answer.txn_id.clone(), account_id: account_id.into(), merchant: a.merchant.clone(), on: a.on, amount: a.amount, answered: 0, uncovered: 0 });
+            out.push(QuestionIn { txn_id: a.answer.txn_id.clone(), account_id: account_id.into(), merchant: a.merchant.clone(), on: a.on, amount: a.amount, answered: 0, uncovered: 0, myself: 0, myself_gap: 0 });
         }
     }
     out

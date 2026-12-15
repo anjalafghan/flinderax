@@ -69,6 +69,11 @@ const TXN_COLS: &str = "t.txn_id, t.occurred_on AS day, t.merchant, t.note, COAL
     t.card_id, t.source = 'manual' AS manual
     FROM transactions t LEFT JOIN cards c ON c.card_id = t.card_id LEFT JOIN accounts a ON a.account_id = t.account_id";
 
+/// S5-R2: dates are paid from a spending account or a card, never the reserve (a Kotak date is a
+/// savings dip, so it is never counted in Dates too). A row typed with no account is kept.
+const NOT_RESERVE: &str = "(t.card_id IS NOT NULL OR t.account_id IS NULL
+    OR NOT EXISTS (SELECT 1 FROM accounts r WHERE r.account_id = t.account_id AND r.role = 'reserve'))";
+
 /// Payments no date has and the person has not said were not one date.
 const OPEN: &str = "t.txn_id NOT IN (SELECT txn_id FROM joy_history_txns)
     AND t.txn_id NOT IN (SELECT txn_id FROM date_group_skips WHERE user_id = ?1)";
@@ -79,7 +84,7 @@ pub async fn dates_rows(conn: &mut SqliteConnection, user_id: &str, since: &str,
     let rows: Vec<GroupTxn> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {TXN_COLS}
           WHERE t.user_id = ?1 AND t.direction = 'debit' AND t.occurred_on BETWEEN ?2 AND ?3
-            AND t.category IN ('dates', 'date_travel') AND {OPEN}
+            AND t.category IN ('dates', 'date_travel') AND {NOT_RESERVE} AND {OPEN}
           ORDER BY t.occurred_on, t.occurred_time, t.txn_id"
     )))
     .bind(user_id)
@@ -185,12 +190,13 @@ pub async fn twin_candidates(
 }
 
 /// One of the caller's own payments, as a confirm reads it: its day and the date it already pays
-/// for, if any. `None` when it is not their own debit (anyone else's is not found).
+/// for, if any. `None` when it is not their own debit (anyone else's is not found), or is a
+/// reserve debit (S5-R2: never a date's payment).
 pub async fn own_debit(conn: &mut SqliteConnection, user_id: &str, txn_id: &str) -> sqlx::Result<Option<(String, Option<i64>)>> {
-    sqlx::query_as(
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT t.occurred_on, (SELECT l.history_id FROM joy_history_txns l WHERE l.txn_id = t.txn_id)
-           FROM transactions t WHERE t.txn_id = ? AND t.user_id = ? AND t.direction = 'debit'",
-    )
+           FROM transactions t WHERE t.txn_id = ? AND t.user_id = ? AND t.direction = 'debit' AND {NOT_RESERVE}"
+    )))
     .bind(txn_id)
     .bind(user_id)
     .fetch_optional(conn)

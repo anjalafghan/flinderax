@@ -242,6 +242,12 @@ on_statement: boolean,
  */
 note: string | null, 
 /**
+ * Where the money left from or came into (PF-I9): `spending` (HDFC), `reserve` (Kotak: its
+ * withdrawals are answered through their question, S5-R1/R7), `card`, or `other` (an RD, a
+ * locked account, none).
+ */
+account_kind: string, 
+/**
  * A category the page offers for it with one tap (O-5: "Office travel?" for a metro, train,
  * bus or UTS payee). Only a suggestion: nothing refiles the row until that tap.
  */
@@ -744,7 +750,12 @@ export type SpreadPaid = { commitment_id: string, paid_paise: number, };
 
 export type DatesSpending = { allowance_paise: number, spent_paise: number, left_paise: number, };
 
-export type CashOut = { free_before_top_up: number, alloc_remaining: number, alloc_to_move: number, alloc_unfunded: number, free: number, for_dates: number, };
+export type CashOut = { free_before_top_up: number, alloc_remaining: number, alloc_to_move: number, alloc_unfunded: number, 
+/**
+ * S5-R1: what reserve withdrawals answered "Just spending" took this pay period. It is part
+ * of `alloc_remaining` (the savings move puts it back), never of the allocation.
+ */
+myself_back: number, free: number, for_dates: number, };
 
 export type InHand = { in_hand_paise: number, 
 /**
@@ -836,7 +847,12 @@ took_paise: number,
 /**
  * Money tapped as moved here that the bank has not shown yet (S2-R47): `txn_id` is the tap.
  */
-tapped?: boolean, };
+tapped?: boolean, 
+/**
+ * What of `took_paise` is your own money paid from this account: a withdrawal answered "Just
+ * spending" that free money did not cover (S5-R1). This month's savings move puts it back.
+ */
+myself_paise?: number, };
 
 export type BankCheck = { at: string, expected_paise: number, bank_paise: number, diff_paise: number, };
 
@@ -972,7 +988,8 @@ dipped_paise: number,
  */
 no_refill_paise: number, 
 /**
- * The first goal dipped with no refill pace, for "set one on <goal>".
+ * The first goal dipped with no refill pace, for "give <goal> a date in Goals to set one": a
+ * date gives it a monthly amount, which is the pace its draws refill at (T1-c6).
  */
 no_refill_goal: string | null, 
 /**
@@ -1072,7 +1089,7 @@ split: boolean, };
 
 export type Choice = { id: string, name: string, };
 
-export type AnswerKind = "want" | "want_from_savings" | "need" | "invested" | "moved_to_spending";
+export type AnswerKind = "want" | "want_from_savings" | "need" | "invested" | "moved_to_spending" | "myself";
 
 export type AnswerPart = { kind: AnswerKind, amount_paise: number, 
 /**

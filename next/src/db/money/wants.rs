@@ -186,7 +186,11 @@ pub async fn execute(conn: &mut SqliteConnection, x: &Exec<'_>, writes: &[WantWr
                 super::goals::set_archived(conn, x.user_id, goal_id, true, x.now).await?;
             }
             // Stage 2's own store (F-I2): the parts were validated by `decide` through `replay::validate`.
-            WantWrite::Answer { txn_id, parts } => super::answers::write_answer(conn, x.user_id, txn_id, parts, &to_rfc3339(x.now)).await?,
+            WantWrite::Answer { txn_id, parts } => {
+                // Minor 1: an envelope answer is not a Dates one, so a Dates filing is undone.
+                super::answers::undo_dates_filing(conn, x.user_id, txn_id).await?;
+                super::answers::write_answer(conn, x.user_id, txn_id, parts, None, &to_rfc3339(x.now)).await?
+            }
             WantWrite::RecordTap { take_back_id, amount, from_account_id, to_account_id } => {
                 let open: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM take_backs WHERE take_back_id = ? AND user_id = ? AND to_spending = 1 AND move_id IS NULL)")
                     .bind(take_back_id)

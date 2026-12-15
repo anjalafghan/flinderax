@@ -8,8 +8,11 @@
 //! * `POST /api/money/questions/answer {txn_id, parts, dates?}`: answers it (replacing any earlier
 //!   answer; for money from before, adding to what was said) and returns the new plan. Only the
 //!   parts are stored: the plan works out the draws every time (S2-R13). `dates: true` ("Dates",
-//!   O-4) takes `want_from_savings` parts only and files the row under Dates unless it is locked.
-//! * `POST /api/money/questions/clear {txn_id}`: forgets the answer; the goal money comes back.
+//!   O-4) takes `want_from_savings` parts only and files the row under Dates unless it is locked;
+//!   any other answer puts back the category that filing replaced (Minor 1). `myself` ("Just
+//!   spending", S5-R1) is offered for a withdrawal, never for money from before.
+//! * `POST /api/money/questions/clear {txn_id}`: forgets the answer; the goal money comes back, and
+//!   a Dates filing is undone (the row unlocked and still Dates).
 //!
 //! A transaction that is not one of the caller's questions answers 404; parts that can't be taken
 //! answer 422 with `field: "parts"`. Both POSTs honour `Idempotency-Key` (the auth layer's).
@@ -136,23 +139,30 @@ pub async fn list(State(state): State<AppState>, Extension((user_id, _)): User) 
                 category: categories.iter().find(|(id, _)| *id == q.txn_id).map_or_else(String::new, |(_, c)| c.clone()),
                 account_name,
                 question: q.clone(),
-                choices: Choices { split: !before, ..choices.clone() },
+                // "Just spending" is never money from before (S5-R1, PF M-5); nor is a split.
+                choices: Choices {
+                    split: !before,
+                    kinds: choices.kinds.iter().copied().filter(|k| !(before && *k == AnswerKind::Myself)).collect(),
+                    ..choices.clone()
+                },
             }
         })
         .collect();
     Ok(Json(out))
 }
 
-/// The categories of the caller's rows among `ids`.
+/// The categories of the caller's rows among `ids`, in one query (Minor 3).
 async fn row_categories(state: &AppState, user_id: &str, ids: &[&str]) -> Result<Vec<(String, String)>, AppError> {
-    let mut out = Vec::new();
-    for id in ids.iter().filter(|id| before_account(id).is_none()) {
-        let c: Option<String> = sqlx::query_scalar("SELECT category FROM transactions WHERE txn_id = ? AND user_id = ?").bind(id).bind(user_id).fetch_optional(&state.db).await?;
-        if let Some(c) = c {
-            out.push(((*id).to_string(), c));
-        }
+    let ids: Vec<&str> = ids.iter().copied().filter(|id| before_account(id).is_none()).collect();
+    if ids.is_empty() {
+        return Ok(Vec::new());
     }
-    Ok(out)
+    let list = serde_json::json!(ids).to_string();
+    Ok(sqlx::query_as("SELECT txn_id, category FROM transactions WHERE user_id = ? AND txn_id IN (SELECT value FROM json_each(?))")
+        .bind(user_id)
+        .bind(list)
+        .fetch_all(&state.db)
+        .await?)
 }
 
 /// S2-R48: an answer (and a clear) is a write like any other: it begins settled and ends through
@@ -180,15 +190,17 @@ pub async fn answer(State(state): State<AppState>, Extension((user_id, _)): User
             let undated = undated_shortfall(&s.input, account_id);
             answers::add_before_answer(&mut tx, &user_id, account_id, window_start(s.input.today), undated, &body.parts, &now).await?
         }
-        None => answers::write_answer(&mut tx, &user_id, &body.txn_id, &body.parts, &now).await?,
-    }
-    if body.dates {
-        // Filed, not locked: "Was this one date?" lists unlocked Dates rows (as the jar files them).
-        sqlx::query("UPDATE transactions SET category = 'dates' WHERE txn_id = ? AND user_id = ? AND category_locked = 0")
-            .bind(&body.txn_id)
-            .bind(&user_id)
-            .execute(&mut *tx)
-            .await?;
+        None => {
+            // Minor 1: a Dates filing is undone by any other answer, and kept by a Dates one.
+            let kept = answers::filed_from(&mut tx, &user_id, &body.txn_id).await?;
+            let filed_from = if body.dates {
+                answers::file_as_dates(&mut tx, &user_id, &body.txn_id, kept).await?
+            } else {
+                answers::undo_dates_filing(&mut tx, &user_id, &body.txn_id).await?;
+                None
+            };
+            answers::write_answer(&mut tx, &user_id, &body.txn_id, &body.parts, filed_from.as_deref(), &now).await?
+        }
     }
     Ok(Json(finish_write(&state, &user_id, tx).await?).into_response())
 }
@@ -200,7 +212,11 @@ pub async fn clear(State(state): State<AppState>, Extension((user_id, _)): User,
         Some(account_id) if s.input.accounts.iter().any(|a| a.id == account_id && a.role == Role::Reserve) => {
             answers::clear_before_answers(&mut tx, &user_id, account_id).await?
         }
-        None if s.input.questions.iter().any(|q| q.txn_id == body.txn_id) => answers::clear_answer(&mut tx, &user_id, &body.txn_id).await?,
+        None if s.input.questions.iter().any(|q| q.txn_id == body.txn_id) => {
+            // Minor 1: the row goes back to what it was before a Dates answer filed it.
+            answers::undo_dates_filing(&mut tx, &user_id, &body.txn_id).await?;
+            answers::clear_answer(&mut tx, &user_id, &body.txn_id).await?
+        }
         _ => return Err(not_found("No such question")),
     };
     if cleared == 0 {

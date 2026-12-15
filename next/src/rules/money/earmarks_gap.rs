@@ -21,7 +21,7 @@ pub(super) fn debit_causes(f: &EarmarksIn, a: &AccountIn, short: i64) -> Vec<Gap
         }
         let took = r.amount.min(left);
         left = left.saturating_sub(took);
-        out.push(GapCause { txn_id: r.txn_id.clone(), on: r.on, amount_paise: r.amount, took_paise: took, tapped: false });
+        out.push(GapCause { txn_id: r.txn_id.clone(), on: r.on, amount_paise: r.amount, took_paise: took, tapped: false, myself_paise: 0 });
     }
     out
 }
@@ -39,7 +39,7 @@ pub(super) fn tapped_causes(input: &PlanInput, account_id: &str, short: i64) -> 
         }
         let took = t.paise.min(left);
         left -= took;
-        out.push(GapCause { txn_id: t.move_id.clone(), on: t.on, amount_paise: t.paise, took_paise: took, tapped: true });
+        out.push(GapCause { txn_id: t.move_id.clone(), on: t.on, amount_paise: t.paise, took_paise: took, tapped: true, myself_paise: 0 });
     }
     out
 }
@@ -71,22 +71,31 @@ pub(super) fn what_is_short(marks: &[Earmark], short: i64) -> String {
 }
 
 /// The gap's sentence: each cause, then (S2-R50) what the account holds less than it promises
-/// with nothing to say it went before the window (`recent`: the account's name and how much), then
-/// whatever is still short from before.
-pub(super) fn gap_text(short: i64, causes: &[GapCause], what: &str, recent: Option<(&str, i64)>) -> String {
-    let recent = recent.filter(|r| r.1 > 0);
+/// with nothing to say it went before the window (`recent`: how much), then whatever is still
+/// short from before. `account` is the account's name.
+pub(super) fn gap_text(short: i64, causes: &[GapCause], what: &str, account: &str, recent: Option<i64>) -> String {
+    let recent = recent.filter(|r| *r > 0);
     if causes.is_empty() && recent.is_none() {
         return format!("{} short", format_inr(short));
     }
     let mut parts: Vec<String> = causes
         .iter()
-        .map(|c| match c.tapped {
-            true => format!("{} tapped, not seen yet ({})", format_inr(c.took_paise), short_date(c.on)),
-            false => format!("{} on {} took {} of {what}", format_inr(c.amount_paise), short_date(c.on), format_inr(c.took_paise)),
+        .map(|c| {
+            let on = short_date(c.on);
+            // S5-R1: "Just spending" never took goal money; it is your own money until the move.
+            let own = c.myself_paise.min(c.took_paise).max(0);
+            let own_words = format!("{} is your own money paid from {account}; it goes back with this month's savings move", format_inr(own));
+            match (c.tapped, own) {
+                (true, _) => format!("{} tapped, not seen yet ({on})", format_inr(c.took_paise)),
+                (false, 0) => format!("{} on {on} took {} of {what}", format_inr(c.amount_paise), format_inr(c.took_paise)),
+                (false, own) if own == c.took_paise => format!("{} on {on}: {own_words}", format_inr(c.amount_paise)),
+                (false, own) => format!("{} on {on} took {} of {what}; {own_words}", format_inr(c.amount_paise), format_inr(c.took_paise.saturating_sub(own))),
+            }
         })
         .collect();
     let mut explained = causes.iter().map(|c| c.took_paise).fold(0i64, i64::saturating_add);
-    if let Some((name, paise)) = recent {
+    if let Some(paise) = recent {
+        let name = account;
         let paise = paise.min(short.saturating_sub(explained)).max(0);
         let promised = if what == "goal money" { "its goals are promised".to_string() } else { format!("is promised from it ({what})") };
         parts.push(format!("{name} holds {} less than {promised}", format_inr(paise)));
@@ -106,6 +115,6 @@ pub(crate) fn say_recent_shortfall(a: &mut AccountEarmarks, questions: &[Questio
     let Some(gap) = a.gap.as_mut() else { return };
     gap.causes.retain(|c| c.tapped || questions.iter().any(|q| q.txn_id == c.txn_id && q.took_goal_money_paise > 0));
     let what = what_is_short(&a.earmarks, gap.paise);
-    gap.text = gap_text(gap.paise, &gap.causes, &what, Some((&a.name, recent)));
+    gap.text = gap_text(gap.paise, &gap.causes, &what, &a.name, Some(recent));
     gap.recent_paise = recent.min(gap.paise);
 }

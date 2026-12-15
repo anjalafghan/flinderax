@@ -439,3 +439,27 @@ async fn twins_among_the_dates_rows_count_once_and_two_bank_texts_are_two_paymen
     assert_eq!(r.status, StatusCode::OK, "{}", r.text);
     assert_eq!(r.json["total_paise"], 140_000);
 }
+
+/// S5-R2 (PF-I5): dates are paid from HDFC or a card. A Kotak row filed Dates (a Kotak date is a
+/// savings dip, O-4) is never offered as one date, and a confirm naming it is refused, so it is
+/// never counted in both Dates and Savings.
+#[tokio::test]
+async fn a_reserve_row_filed_dates_is_never_a_date() {
+    let t = app().await;
+    let p = pair(&t).await;
+    two_days(&t, &p).await;
+    let u = &p.a_id;
+    t.exec(&format!("INSERT INTO accounts (account_id, user_id, name, kind, role) VALUES ('kotak-{u}', '{u}', 'Kotak', 'bank', 'reserve')")).await;
+    t.exec(&format!(
+        "INSERT INTO transactions (txn_id, user_id, occurred_on, direction, amount_paise, merchant, category, account_id, source, dedupe_key)
+         VALUES ('gk1', '{u}', '{D}', 'debit', 238000, 'Merchant A', 'dates', 'kotak-{u}', 'sms', 'k-gk1')"
+    ))
+    .await;
+    let g = groups(&t, &p.a).await;
+    assert_eq!(g.len(), 1, "{g:?}");
+    let ids: Vec<&str> = g[0]["rows"].as_array().unwrap().iter().map(|r| r["txn_id"].as_str().unwrap()).collect();
+    assert_eq!(ids, ["ga1", "ga2"], "the Kotak row is left out");
+    let r = confirm(&t, &p.a, json!({"txn_ids": ["ga1", "gk1"], "title": "Dinner", "on": D})).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.text);
+    assert_eq!(count(&t, "SELECT COUNT(*) FROM joy_history_txns WHERE txn_id IN ('ga1', 'gk1')").await, 0, "all or nothing");
+}

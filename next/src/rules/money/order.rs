@@ -140,14 +140,20 @@ pub fn steps(s: &StepsIn) -> Vec<Step> {
     let today = input.today;
     let mut out = Vec::new();
 
-    if accts.have_reserve() && budget.allocation_paise > 0 {
+    // The move also puts back what "Just spending" took from the reserve (S5-R1).
+    let to_move = budget.allocation_paise.saturating_add(cash.myself_back);
+    if accts.have_reserve() && to_move > 0 {
         let moved = input.allocation.moved.saturating_add(input.allocation.skipped);
-        let left = budget.allocation_paise.saturating_sub(moved).max(0);
+        let left = to_move.saturating_sub(moved).max(0);
         let rn = accts.reserve.first().map_or("the reserve", |a| a.name.as_str());
+        let parts = match cash.myself_back {
+            0 => allocation_parts(budget),
+            back => format!("{} + your own spending paid from {rn} {}", allocation_parts(budget), format_inr(back)),
+        };
         out.push(Step {
             key: "save",
             title: "Save",
-            amount_paise: budget.allocation_paise,
+            amount_paise: to_move,
             status: if left > 0 {
                 "todo"
             } else if input.allocation.skipped > 0 {
@@ -162,9 +168,9 @@ pub fn steps(s: &StepsIn) -> Vec<Step> {
                     format_inr(input.allocation.skipped)
                 )
             } else if left == 0 {
-                format!("Moved to {rn}: {}", allocation_parts(budget))
+                format!("Moved to {rn}: {parts}")
             } else {
-                format!("{} still to move to {rn} ({})", format_inr(left), allocation_parts(budget))
+                format!("{} still to move to {rn} ({parts})", format_inr(left))
             },
         });
     }

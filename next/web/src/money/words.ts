@@ -131,6 +131,9 @@ export function fromPart(p: AnswerPart): { choice: Choice; pick: string } {
       return { choice: "moved", pick: "" };
     case "invested":
       return { choice: "invested", pick: "" };
+    // "Just spending" from Kotak (S5-R1). Task 4's picker gives it its own choice.
+    case "myself":
+      return { choice: "spending", pick: "" };
   }
 }
 

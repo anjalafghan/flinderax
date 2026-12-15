@@ -1,7 +1,7 @@
 use time::macros::date;
 
 use super::*;
-use crate::rules::money::input::{AnswerIn, BeforeAnswerIn, GoalDraw, QuestionIn};
+use crate::rules::money::input::{AnswerIn, BankRow, BeforeAnswerIn, GoalDraw, QuestionIn};
 use crate::rules::money::replay;
 use crate::rules::money::earmarks::{AccountEarmarks, EarmarkKind};
 use crate::rules::money::input::{Bucket, GoalIn};
@@ -437,7 +437,7 @@ fn a_before_answer_explains_only_money_gone_before_its_window() {
     // A new ₹3,000 leaves on 20 Oct and ages out unanswered: it went after 1 Oct, so it is asked,
     // not taken by the old answer.
     i.accounts[1].balance -= 300_000;
-    i.questions.push(QuestionIn { txn_id: "t-new".into(), account_id: KOTAK.into(), merchant: None, on: date!(2026 - 10 - 20), amount: 300_000, answered: 0, uncovered: 0 });
+    i.questions.push(QuestionIn { txn_id: "t-new".into(), account_id: KOTAK.into(), merchant: None, on: date!(2026 - 10 - 20), amount: 300_000, answered: 0, uncovered: 0, myself: 0, myself_gap: 0 });
     let p = plan(&i);
     assert_eq!(open_questions(&p), [(replay::before_id(KOTAK), 300_000)]);
     assert_eq!(outcome(&p).1[1], ("backup".to_string(), 634_500), "no goal money taken for it");
@@ -530,6 +530,139 @@ fn a_before_answer_is_one_part() {
     let q = question(&p, &replay::before_id(KOTAK));
     let two = vec![part(AnswerKind::Invested, 700_000), part(AnswerKind::WantFromSavings, 87_900)];
     assert_eq!(replay::validate(&i, &p, q, &two).err(), Some(AnswerRefusal::NoSplit));
+}
+
+// ---------- "Just spending" from Kotak (S5-R1) ----------
+
+/// A ₹2,450 withdrawal from Kotak on 8 Dec with ₹1,000 free before it, and ₹500 spent from HDFC
+/// this pay period (so spending is tracked from the bank).
+fn myself_fixture() -> PlanInput {
+    let mut i = gold();
+    i.questions.retain(|q| q.txn_id == "t-gift");
+    i.questions[0].amount = 245_000;
+    // Kotak holds ₹1,450 less than it promises once the ₹2,450 has gone.
+    i.accounts[1].balance = 2_585_300;
+    i.bank_rows.push(BankRow {
+        txn_id: "h-lunch".into(),
+        on: date!(2026 - 12 - 05),
+        amount: 50_000,
+        debit: true,
+        account_id: HDFC.into(),
+        role: Role::Spending,
+        category: "food".into(),
+        pass_through: false,
+    });
+    i
+}
+
+fn myself_answer(i: &PlanInput) -> PlanInput {
+    with_answer(i.clone(), "t-gift", vec![part(AnswerKind::Myself, 245_000)])
+}
+
+#[test]
+fn myself_draws_free_only_and_never_dips_a_goal() {
+    let i = myself_fixture();
+    let before = plan(&i);
+    assert_eq!(question(&before, "t-gift").free_before_paise, 100_000);
+    let (draws, p) = answer(&i, "t-gift", vec![part(AnswerKind::Myself, 245_000)]);
+    assert!(draws.is_empty(), "free money only, no goal: {draws:?}");
+    assert_eq!(outcome(&p).1, outcome(&before).1, "no goal's money moves");
+    assert!(p.budget.goals.iter().all(|g| g.drawn_paise == 0));
+    let gap = account(&p, KOTAK).gap.clone().expect("the rest is a gap");
+    assert_eq!(gap.paise, 145_000);
+    assert_eq!(gap.causes.iter().map(|c| (c.txn_id.as_str(), c.took_paise, c.myself_paise)).collect::<Vec<_>>(), [("t-gift", 145_000, 145_000)]);
+    assert!(gap.text.contains("your own money paid from Kotak"), "{}", gap.text);
+    assert!(gap.text.contains("it goes back with this month's savings move"), "{}", gap.text);
+    // The same withdrawal answered "From savings" dips Backup instead (S2-R5).
+    let (draws, _) = answer(&i, "t-gift", vec![part(AnswerKind::WantFromSavings, 245_000)]);
+    assert_eq!(draws, [goal_draw("backup", 145_000, 0)]);
+}
+
+#[test]
+fn myself_counts_as_personal_spending_this_period() {
+    let i = myself_fixture();
+    let (before, after) = (plan(&i), plan(&myself_answer(&i)));
+    assert!(before.spending.tracked && after.spending.tracked);
+    assert_eq!(before.spending.personal_left_paise - after.spending.personal_left_paise, 245_000);
+    assert_eq!(after.spending.spent_paise - before.spending.spent_paise, 245_000);
+    assert_eq!(after.cash.alloc_remaining - before.cash.alloc_remaining, 245_000);
+    assert_eq!((before.cash.myself_back, after.cash.myself_back), (0, 245_000));
+    assert!(after.safe_to_spend.paise < before.safe_to_spend.paise);
+    // The month in order asks the move to bring it back.
+    let save = |p: &Plan| p.order.iter().find(|s| s.key == "save").map(|s| s.amount_paise).unwrap();
+    assert_eq!(save(&after) - save(&before), 245_000);
+    // The goal shares are unchanged: it is never part of the allocation.
+    assert_eq!(after.budget.allocation_paise, before.budget.allocation_paise);
+}
+
+#[test]
+fn myself_from_an_earlier_pay_period_is_not_this_months() {
+    let mut i = myself_fixture();
+    // Before payday (30 Nov): that period's spending, not this one's.
+    i.questions[0].on = date!(2026 - 11 - 25);
+    let (before, after) = (plan(&i), plan(&myself_answer(&i)));
+    assert_eq!(after.spending.personal_left_paise, before.spending.personal_left_paise);
+    assert_eq!(after.cash.alloc_remaining, before.cash.alloc_remaining);
+}
+
+#[test]
+fn myself_moved_back_makes_kotak_whole() {
+    let i = myself_answer(&myself_fixture());
+    let p = plan(&i);
+    // The move lands: the allocation and the ₹2,450 reach Kotak.
+    let mut moved = i.clone();
+    moved.allocation.moved = p.cash.alloc_remaining;
+    moved.accounts[1].balance += p.cash.alloc_remaining;
+    for g in &mut moved.goals {
+        let share = p.budget.goals.iter().find(|x| x.id == g.id).map_or(0, |x| x.this_month_paise);
+        g.saved += share;
+    }
+    let after = plan(&moved);
+    assert_eq!(after.cash.alloc_remaining, 0);
+    assert!(account(&after, KOTAK).gap.is_none(), "{:?}", account(&after, KOTAK).gap);
+}
+
+#[test]
+fn myself_answer_cleared_restores_every_figure() {
+    let i = myself_fixture();
+    let answered = myself_answer(&i);
+    let mut cleared = answered.clone();
+    cleared.answers.clear();
+    let figures = |p: &Plan| serde_json::to_value((&p.safe_to_spend, &p.spending, &p.cash, &p.accounts, &p.pots)).unwrap();
+    let (before, with, after) = (plan(&i), plan(&answered), plan(&cleared));
+    assert_ne!(figures(&before), figures(&with), "the answer moves the figures");
+    assert_eq!(figures(&before), figures(&after));
+}
+
+#[test]
+fn myself_is_refused_for_money_from_before() {
+    let i = gold_aged();
+    let p = plan(&i);
+    let q = question(&p, &replay::before_id(KOTAK));
+    let mine = vec![part(AnswerKind::Myself, q.amount_paise)];
+    assert_eq!(replay::validate(&i, &p, q, &mine).err(), Some(AnswerRefusal::MyselfNotBefore));
+    // A stored one (from before this rule) counts nothing.
+    let mut stored = i.clone();
+    stored.before_answers.push(BeforeAnswerIn { account_id: KOTAK.into(), window_start: replay::window_start(i.today), parts: mine, undated_seen: i64::MAX });
+    let p = plan(&stored);
+    assert_eq!(question(&p, &replay::before_id(KOTAK)).answered_paise, 0);
+}
+
+#[test]
+fn myself_in_a_split_dips_only_for_the_other_part() {
+    let i = myself_fixture();
+    // ₹1,000 free goes to the first part (₹1,000 invested); the ₹1,450 of Just spending is a gap.
+    let parts = vec![part(AnswerKind::Invested, 100_000), part(AnswerKind::Myself, 145_000)];
+    let (draws, p) = answer(&i, "t-gift", parts);
+    assert!(draws.is_empty(), "{draws:?}");
+    let gap = account(&p, KOTAK).gap.clone().unwrap();
+    assert_eq!((gap.paise, gap.causes[0].myself_paise), (145_000, 145_000));
+    // The other way round, Just spending takes the free money and the investment dips Backup.
+    let parts = vec![part(AnswerKind::Myself, 100_000), part(AnswerKind::Invested, 145_000)];
+    let (draws, p) = answer(&i, "t-gift", parts);
+    assert_eq!(draws, [goal_draw("backup", 145_000, 0)]);
+    assert!(account(&p, KOTAK).gap.is_none());
+    assert_eq!(p.cash.myself_back, 100_000);
 }
 
 #[path = "questions_bill_tests.rs"]

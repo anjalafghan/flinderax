@@ -48,7 +48,8 @@ pub struct SavingsOut {
     pub dipped_paise: i64,
     /// The part of `dipped_paise` with no refill pace: no date can be said for it.
     pub no_refill_paise: i64,
-    /// The first goal dipped with no refill pace, for "set one on <goal>".
+    /// The first goal dipped with no refill pace, for "give <goal> a date in Goals to set one": a
+    /// date gives it a monthly amount, which is the pace its draws refill at (T1-c6).
     pub no_refill_goal: Option<String>,
     /// The latest date of the goals that have one.
     #[ts(type = "string | null")]
@@ -162,7 +163,7 @@ pub fn month_line(p: &Plan) -> String {
     }
     let savings_fix = || match (s.no_refill_paise > 0, s.back_on_track_by) {
         (true, _) => format!(
-            "savings are {} short — no refill set yet (set one on {}).",
+            "savings are {} short — no refill set yet (give {} a date in Goals to set one).",
             format_inr(short),
             s.no_refill_goal.as_deref().unwrap_or("the goal")
         ),

@@ -140,7 +140,8 @@ impl SpendSeen {
 /// Spending and fixed payments seen paid in `[from, to]`. Pass-through rows (CRED pairs) are never
 /// counted. A spread payment takes, in order, the withdrawals answered as it, then debits of its
 /// category from any own account, oldest first, up to its amount; a debit answered as a bill is
-/// counted only through its answer (PF9). Only spending-account debits count against the allowance.
+/// counted only through its answer (PF9). Only spending-account debits count against the allowance,
+/// and reserve withdrawals answered "Just spending" (S5-R1).
 pub fn spend_seen(input: &PlanInput, from: Date, to: Date) -> SpendSeen {
     spend_seen_rows(input, &input.bank_rows, from, to)
 }
@@ -194,6 +195,8 @@ pub fn spend_seen_rows(input: &PlanInput, bank_rows: &[BankRow], from: Date, to:
         .map(|&i| (rows[i], covered[i]))
         .map(|(r, cov)| spend_amount(r, cov))
         .fold(0i64, i64::saturating_add)
+        // Reserve withdrawals answered "Just spending" are your own spending too (S5-R1).
+        .saturating_add(input.myself_spent(from, to))
         .max(0);
     paid.sort();
     paid.dedup();

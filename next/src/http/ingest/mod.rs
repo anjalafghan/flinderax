@@ -26,7 +26,7 @@ use crate::{
         ingest as store, ledger,
         ledger::TxnRow,
         merchant_rules,
-        money::tap_links,
+        money::{commitments::load_incomes, tap_links},
     },
     http::{
         auth::{User, protected},
@@ -37,6 +37,7 @@ use crate::{
     rules::{
         alerts::{self, CATEGORIES, Direction, categorize, normalize},
         dates::{month_key_of, month_key_of_index, parse_year_month, parse_ymd_prefix},
+        money::{input::IncomeIn, period::Period},
     },
     state::AppState,
 };
@@ -198,7 +199,11 @@ pub async fn list(State(state): State<AppState>, Extension((user_id, _)): User, 
         .fetch_one(&state.db)
         .await?;
     if commute {
-        for t in rows.iter_mut() {
+        // Minor 5: only rows of this pay period, which is what the fixed payment pays down.
+        let mut conn = state.db.acquire().await?;
+        let incomes: Vec<IncomeIn> = load_incomes(&mut conn, &user_id).await?.into_iter().map(|(_, i)| i).collect();
+        let start = Period::of(received(&state).today(), &incomes).start.to_string();
+        for t in rows.iter_mut().filter(|t| t.occurred_on.as_str() >= start.as_str()) {
             t.suggested_category = office_travel_suggestion(t).map(str::to_string);
         }
     }

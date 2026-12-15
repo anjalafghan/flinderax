@@ -37,7 +37,7 @@ fn owner_like(envelopes: &[Env], kotak: i64, withdrawal: i64) -> PlanInput {
     i.goals.push(GoalIn { name: "Backup".into(), ..need("backup", 50_000, 6_000, Some(date!(2027 - 06 - 01)), 2) });
     i.accounts[1].balance = kotak;
     if withdrawal > 0 {
-        i.questions.push(QuestionIn { txn_id: "t".into(), account_id: KOTAK.into(), merchant: None, on: i.today, amount: withdrawal, answered: 0, uncovered: 0 });
+        i.questions.push(QuestionIn { txn_id: "t".into(), account_id: KOTAK.into(), merchant: None, on: i.today, amount: withdrawal, answered: 0, uncovered: 0, myself: 0, myself_gap: 0 });
     }
     i
 }
