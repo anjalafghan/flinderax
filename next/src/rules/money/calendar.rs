@@ -118,7 +118,7 @@ pub fn due_date_for(statement_date: Date, due_day: u8) -> Date {
 
 // ---------- words ----------
 
-fn month_name(m: Month) -> &'static str {
+pub(crate) fn month_name(m: Month) -> &'static str {
     [
         "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November",
         "December",

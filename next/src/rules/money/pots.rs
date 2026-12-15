@@ -51,6 +51,9 @@ pub struct SavingsOut {
     /// The first goal dipped with no refill pace, for "give <goal> a date in Goals to set one": a
     /// date gives it a monthly amount, which is the pace its draws refill at (T1-c6).
     pub no_refill_goal: Option<String>,
+    /// What of `gap_paise` is this pay period's "Just spending" from the reserve (S5-R1): it goes
+    /// back to savings with this month's move, so it is not said as short.
+    pub back_with_move_paise: i64,
     /// The latest date of the goals that have one.
     #[ts(type = "string | null")]
     pub back_on_track_by: Option<Date>,
@@ -139,6 +142,9 @@ fn savings(p: &Plan, goals: &[GoalIn]) -> SavingsOut {
         dipped_paise: dipped,
         no_refill_paise: no_refill,
         no_refill_goal,
+        back_with_move_paise: reserve.and_then(|a| a.gap.as_ref()).map_or(0, |g| {
+            g.causes.iter().filter(|c| !c.not_moved_back).map(|c| c.myself_paise.max(0)).fold(0i64, i64::saturating_add).min(g.paise)
+        }),
         back_on_track_by,
         refill,
         account_id: reserve.map(|a| a.account_id.clone()),
@@ -153,15 +159,18 @@ pub fn month_line(p: &Plan) -> String {
     let until = short_date(p.period.until);
     let over = p.spending.overspend_paise;
     let s = &pots.savings;
-    let short = s.gap_paise.saturating_add(s.dipped_paise);
+    // This period's Just spending is on its way back with the move, not short (fix round 1).
+    let back = s.back_with_move_paise.max(0);
+    let short = s.gap_paise.saturating_add(s.dipped_paise).saturating_sub(back).max(0);
     let empty = pots.myself.left_paise <= 0;
-    if over <= 0 && short <= 0 && !empty {
+    if over <= 0 && short <= 0 && back <= 0 && !empty {
         return match &pots.dates {
             Some(d) => format!("On track: {} left for you and {} for Dates until {until}.", format_inr(pots.myself.left_paise), format_inr(d.left_paise)),
             None => format!("On track: {} left for you until {until}.", format_inr(pots.myself.left_paise)),
         };
     }
-    let savings_fix = || match (s.no_refill_paise > 0, s.back_on_track_by) {
+    let goes_back = format!("{} goes back to savings with this month's move.", format_inr(back));
+    let short_fix = || match (s.no_refill_paise > 0, s.back_on_track_by) {
         (true, _) => format!(
             "savings are {} short — no refill set yet (give {} a date in Goals to set one).",
             format_inr(short),
@@ -170,13 +179,23 @@ pub fn month_line(p: &Plan) -> String {
         (false, Some(by)) => format!("savings are {} short, back on track by {}.", format_inr(short), month_word(by, p.today)),
         (false, None) => format!("savings are {} short of what they hold for goals and bills.", format_inr(short)),
     };
+    let savings_fix = || match (short > 0, back > 0) {
+        (true, true) => format!("{} {goes_back}", short_fix()),
+        (true, false) => short_fix(),
+        (false, _) => goes_back.clone(),
+    };
+    let savings_out = short > 0 || back > 0;
     let spending_fix = || format!("spending is {} over, and your allowance starts again on {until}.", format_inr(over));
     if over > 0 {
-        return if short > 0 { capitalised(&spending_fix()) } else { format!("Savings are on track; {}", spending_fix()) };
+        return match (short > 0, back > 0) {
+            (true, _) => capitalised(&spending_fix()),
+            (false, true) => format!("{} {goes_back}", capitalised(&spending_fix())),
+            (false, false) => format!("Savings are on track; {}", spending_fix()),
+        };
     }
     if empty {
         let held = held_line(p, &until);
-        return if short > 0 { format!("{}; {}", held, savings_fix()) } else { format!("{held}.") };
+        return if savings_out { format!("{}; {}", held, savings_fix()) } else { format!("{held}.") };
     }
     format!("Spending is on track; {}", savings_fix())
 }

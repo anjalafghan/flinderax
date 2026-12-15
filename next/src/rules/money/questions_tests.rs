@@ -649,20 +649,92 @@ fn myself_is_refused_for_money_from_before() {
 }
 
 #[test]
-fn myself_in_a_split_dips_only_for_the_other_part() {
+fn myself_in_a_split_never_depends_on_the_order_of_the_parts() {
+    // Fix round 1, ruling 2: the other parts follow their own rules (free money first, then the
+    // dip), and "Just spending" comes out of Myself whatever else the split has: free money left
+    // after the other parts, then a gap until the move.
     let i = myself_fixture();
-    // ₹1,000 free goes to the first part (₹1,000 invested); the ₹1,450 of Just spending is a gap.
-    let parts = vec![part(AnswerKind::Invested, 100_000), part(AnswerKind::Myself, 145_000)];
-    let (draws, p) = answer(&i, "t-gift", parts);
-    assert!(draws.is_empty(), "{draws:?}");
-    let gap = account(&p, KOTAK).gap.clone().unwrap();
+    let figures = |p: &Plan| serde_json::to_value((&p.safe_to_spend, &p.spending, &p.cash, &p.accounts, &p.budget.goals, &p.pots, &p.month_line)).unwrap();
+    let one = vec![part(AnswerKind::Invested, 100_000), part(AnswerKind::Myself, 145_000)];
+    let two = vec![part(AnswerKind::Myself, 145_000), part(AnswerKind::Invested, 100_000)];
+    let (d1, p1) = answer(&i, "t-gift", one);
+    let (d2, p2) = answer(&i, "t-gift", two);
+    assert_eq!(d1, d2);
+    assert_eq!(figures(&p1), figures(&p2));
+    // ₹1,000 free covers the investment; the ₹1,450 of Just spending is a gap, no goal dipped.
+    assert!(d1.is_empty(), "{d1:?}");
+    let gap = account(&p1, KOTAK).gap.clone().unwrap();
     assert_eq!((gap.paise, gap.causes[0].myself_paise), (145_000, 145_000));
-    // The other way round, Just spending takes the free money and the investment dips Backup.
-    let parts = vec![part(AnswerKind::Myself, 100_000), part(AnswerKind::Invested, 145_000)];
-    let (draws, p) = answer(&i, "t-gift", parts);
-    assert_eq!(draws, [goal_draw("backup", 145_000, 0)]);
+    assert_eq!(p1.cash.myself_back, 145_000);
+    // More invested than is free: the rest of it dips Backup, in either order.
+    let three = vec![part(AnswerKind::Myself, 45_000), part(AnswerKind::Invested, 200_000)];
+    let four = vec![part(AnswerKind::Invested, 200_000), part(AnswerKind::Myself, 45_000)];
+    let (d3, p3) = answer(&i, "t-gift", three);
+    let (d4, p4) = answer(&i, "t-gift", four);
+    assert_eq!(d3, [goal_draw("backup", 100_000, 0)]);
+    assert_eq!((d3, figures(&p3)), (d4, figures(&p4)));
+}
+
+#[test]
+fn myself_not_moved_back_by_the_end_of_its_period_becomes_a_dip() {
+    // Fix round 1, ruling 1 (M-9): the same ₹2,450 on 25 Nov, before payday on 30 Nov.
+    let mut i = myself_fixture();
+    i.questions[0].on = date!(2026 - 11 - 25);
+    let p = plan(&myself_answer(&i));
+    assert_eq!(p.cash.myself_back, 0, "not this period's move");
+    assert!(account(&p, KOTAK).gap.is_none(), "{:?}", account(&p, KOTAK).gap);
+    let backup = p.budget.goals.iter().find(|g| g.id == "backup").unwrap();
+    assert_eq!(backup.drawn_paise, 145_000, "an ordinary dip on the lowest need");
+    assert_eq!(p.pots.savings.dipped_paise, 145_000);
+    // In this pay period it is still your own money on its way back: no dip.
+    let now = plan(&myself_answer(&myself_fixture()));
+    assert!(now.budget.goals.iter().all(|g| g.drawn_paise == 0));
+    assert_eq!(account(&now, KOTAK).gap.as_ref().map(|g| g.paise), Some(145_000));
+    // Moved back in its own period (Kotak holds it): nothing is dipped.
+    let mut back = i.clone();
+    back.accounts[1].balance += 145_000;
+    let p = plan(&myself_answer(&back));
+    assert!(p.budget.goals.iter().all(|g| g.drawn_paise == 0), "{:?}", p.budget.goals);
     assert!(account(&p, KOTAK).gap.is_none());
-    assert_eq!(p.cash.myself_back, 100_000);
+}
+
+#[test]
+fn myself_not_moved_back_and_no_goal_money_says_so() {
+    // Its period ended, and no need goal has money to dip: the gap says when it was spent.
+    let mut i = myself_fixture();
+    i.questions[0].on = date!(2026 - 11 - 25);
+    for g in &mut i.goals {
+        g.saved = 0;
+        g.saved_before = 0;
+    }
+    // Keep ₹1,000 free before the withdrawal.
+    let free = question(&plan(&i), "t-gift").free_before_paise;
+    i.accounts[1].balance += 100_000 - free;
+    let p = plan(&myself_answer(&i));
+    let gap = account(&p, KOTAK).gap.clone().expect("a gap");
+    assert_eq!(gap.paise, 145_000);
+    assert!(gap.text.contains("taken for spending in November, not moved back yet"), "{}", gap.text);
+    assert!(!gap.text.contains("goes back with this month's savings move"), "{}", gap.text);
+    assert!(!p.month_line.contains("goes back"), "{}", p.month_line);
+}
+
+#[test]
+fn month_line_says_a_myself_gap_goes_back_with_the_move() {
+    // Fix round 1, ruling 3: all of Kotak's gap is this period's Just spending.
+    let p = plan(&myself_answer(&myself_fixture()));
+    assert_eq!(p.pots.savings.back_with_move_paise, 145_000);
+    assert!(p.month_line.contains("₹1,450 goes back to savings with this month's move"), "{}", p.month_line);
+    assert!(!p.month_line.contains("short"), "{}", p.month_line);
+    // Part of a gap that is not (₹500 more left on 9 Dec, not answered yet): that part keeps the
+    // short wording.
+    let mut i = myself_fixture();
+    i.accounts[1].balance -= 50_000;
+    let later = QuestionIn { txn_id: "t-later".into(), on: date!(2026 - 12 - 09), amount: 50_000, ..i.questions[0].clone() };
+    i.questions.push(later);
+    let p = plan(&myself_answer(&i));
+    assert_eq!(p.pots.savings.back_with_move_paise, 145_000);
+    assert!(p.month_line.contains("savings are ₹500 short"), "{}", p.month_line);
+    assert!(p.month_line.contains("₹1,450 goes back to savings with this month's move"), "{}", p.month_line);
 }
 
 #[path = "questions_bill_tests.rs"]

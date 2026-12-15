@@ -2,7 +2,7 @@
 //! without money.
 
 use super::{AccountEarmarks, Earmark, EarmarkKind, EarmarksIn, GapCause, QuestionOut};
-use crate::rules::money::{calendar::short_date, how::format_inr, input::{AccountIn, PlanInput}};
+use crate::rules::money::{calendar::{month_name, short_date}, how::format_inr, input::{AccountIn, PlanInput}};
 
 /// Without questions: the account's debits this period, newest first, until they cover the gap.
 pub(super) fn debit_causes(f: &EarmarksIn, a: &AccountIn, short: i64) -> Vec<GapCause> {
@@ -21,7 +21,7 @@ pub(super) fn debit_causes(f: &EarmarksIn, a: &AccountIn, short: i64) -> Vec<Gap
         }
         let took = r.amount.min(left);
         left = left.saturating_sub(took);
-        out.push(GapCause { txn_id: r.txn_id.clone(), on: r.on, amount_paise: r.amount, took_paise: took, tapped: false, myself_paise: 0 });
+        out.push(GapCause { txn_id: r.txn_id.clone(), on: r.on, amount_paise: r.amount, took_paise: took, tapped: false, myself_paise: 0, not_moved_back: false });
     }
     out
 }
@@ -39,7 +39,7 @@ pub(super) fn tapped_causes(input: &PlanInput, account_id: &str, short: i64) -> 
         }
         let took = t.paise.min(left);
         left -= took;
-        out.push(GapCause { txn_id: t.move_id.clone(), on: t.on, amount_paise: t.paise, took_paise: took, tapped: true, myself_paise: 0 });
+        out.push(GapCause { txn_id: t.move_id.clone(), on: t.on, amount_paise: t.paise, took_paise: took, tapped: true, myself_paise: 0, not_moved_back: false });
     }
     out
 }
@@ -84,7 +84,10 @@ pub(super) fn gap_text(short: i64, causes: &[GapCause], what: &str, account: &st
             let on = short_date(c.on);
             // S5-R1: "Just spending" never took goal money; it is your own money until the move.
             let own = c.myself_paise.min(c.took_paise).max(0);
-            let own_words = format!("{} is your own money paid from {account}; it goes back with this month's savings move", format_inr(own));
+            let own_words = match c.not_moved_back {
+                true => format!("{} taken for spending in {}, not moved back yet", format_inr(own), month_name(c.on.month())),
+                false => format!("{} is your own money paid from {account}; it goes back with this month's savings move", format_inr(own)),
+            };
             match (c.tapped, own) {
                 (true, _) => format!("{} tapped, not seen yet ({on})", format_inr(c.took_paise)),
                 (false, 0) => format!("{} on {on} took {} of {what}", format_inr(c.amount_paise), format_inr(c.took_paise)),

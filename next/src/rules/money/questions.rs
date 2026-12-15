@@ -368,15 +368,17 @@ pub(crate) fn allocated(
         }
         lefts.push(left);
     }
-    // 2. What was free before it, shared in part order.
+    // 2. What was free before it, shared in part order; "Just spending" parts last, so the other
+    //    parts follow their own rules whatever the split has, and the order of the parts never
+    //    matters (S5-T5).
+    let myself = |k: usize| parts[k].kind == AnswerKind::Myself;
     let mut free = debit.free_before_paise.max(0);
-    for left in &mut lefts {
-        let take = (*left).min(free);
-        *left -= take;
+    for k in (0..parts.len()).filter(|&k| !myself(k)).chain((0..parts.len()).filter(|&k| myself(k))) {
+        let take = lefts[k].min(free);
+        lefts[k] -= take;
         free -= take;
     }
     // 3. A dip on need goals, the lowest priority first; a `myself` part never dips (S5-R1).
-    let myself = |k: usize| parts[k].kind == AnswerKind::Myself;
     let myself_gap: i64 = (0..parts.len()).filter(|&k| myself(k)).map(|k| lefts[k]).fold(0i64, i64::saturating_add);
     let mut rest: i64 = (0..parts.len()).filter(|&k| !myself(k)).map(|k| lefts[k]).fold(0i64, i64::saturating_add);
     for g in goals.iter().rev().filter(|g| g.bucket == GoalBucket::Needs) {

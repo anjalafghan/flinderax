@@ -850,9 +850,15 @@ took_paise: number,
 tapped?: boolean, 
 /**
  * What of `took_paise` is your own money paid from this account: a withdrawal answered "Just
- * spending" that free money did not cover (S5-R1). This month's savings move puts it back.
+ * spending" that free money did not cover (S5-R1). The savings move of its pay period puts
+ * it back.
  */
-myself_paise?: number, };
+myself_paise?: number, 
+/**
+ * `myself_paise` is from a pay period that ended without it moving back (M-9): it is no
+ * longer on its way back with this month's move, and need goals are dipped for it first.
+ */
+not_moved_back?: boolean, };
 
 export type BankCheck = { at: string, expected_paise: number, bank_paise: number, diff_paise: number, };
 
@@ -992,6 +998,11 @@ no_refill_paise: number,
  * date gives it a monthly amount, which is the pace its draws refill at (T1-c6).
  */
 no_refill_goal: string | null, 
+/**
+ * What of `gap_paise` is this pay period's "Just spending" from the reserve (S5-R1): it goes
+ * back to savings with this month's move, so it is not said as short.
+ */
+back_with_move_paise: number, 
 /**
  * The latest date of the goals that have one.
  */

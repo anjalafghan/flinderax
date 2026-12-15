@@ -490,6 +490,7 @@
         "savings": {
           "account_id": "kotak",
           "back_on_track_by": null,
+          "back_with_move_paise": 0,
           "dipped_paise": 0,
           "gap_paise": 0,
           "no_refill_goal": null,
@@ -1289,6 +1290,7 @@
         "savings": {
           "account_id": "kotak",
           "back_on_track_by": null,
+          "back_with_move_paise": 0,
           "dipped_paise": 0,
           "gap_paise": 0,
           "no_refill_goal": null,
@@ -2069,6 +2071,7 @@
         "savings": {
           "account_id": "kotak",
           "back_on_track_by": null,
+          "back_with_move_paise": 0,
           "dipped_paise": 0,
           "gap_paise": 0,
           "no_refill_goal": null,
@@ -2809,6 +2812,7 @@
         "savings": {
           "account_id": "kotak",
           "back_on_track_by": null,
+          "back_with_move_paise": 0,
           "dipped_paise": 0,
           "gap_paise": 0,
           "no_refill_goal": null,
@@ -3600,6 +3604,7 @@
         "savings": {
           "account_id": "kotak",
           "back_on_track_by": null,
+          "back_with_move_paise": 0,
           "dipped_paise": 0,
           "gap_paise": 0,
           "no_refill_goal": null,
@@ -4310,6 +4315,7 @@
         "savings": {
           "account_id": null,
           "back_on_track_by": null,
+          "back_with_move_paise": 0,
           "dipped_paise": 0,
           "gap_paise": 0,
           "no_refill_goal": null,
@@ -5142,6 +5148,7 @@
         "savings": {
           "account_id": "kotak",
           "back_on_track_by": null,
+          "back_with_move_paise": 0,
           "dipped_paise": 0,
           "gap_paise": 0,
           "no_refill_goal": null,
@@ -5964,6 +5971,7 @@
         "savings": {
           "account_id": "kotak",
           "back_on_track_by": null,
+          "back_with_move_paise": 0,
           "dipped_paise": 0,
           "gap_paise": 0,
           "no_refill_goal": null,
@@ -6791,6 +6799,7 @@
         "savings": {
           "account_id": "kotak",
           "back_on_track_by": null,
+          "back_with_move_paise": 0,
           "dipped_paise": 0,
           "gap_paise": 0,
           "no_refill_goal": null,
@@ -7255,6 +7264,7 @@
         "savings": {
           "account_id": null,
           "back_on_track_by": null,
+          "back_with_move_paise": 0,
           "dipped_paise": 0,
           "gap_paise": 0,
           "no_refill_goal": null,
@@ -8001,6 +8011,7 @@
         "savings": {
           "account_id": "kotak",
           "back_on_track_by": null,
+          "back_with_move_paise": 0,
           "dipped_paise": 0,
           "gap_paise": 0,
           "no_refill_goal": null,
@@ -8852,6 +8863,7 @@
         "savings": {
           "account_id": "kotak",
           "back_on_track_by": null,
+          "back_with_move_paise": 0,
           "dipped_paise": 0,
           "gap_paise": 0,
           "no_refill_goal": null,
@@ -9684,6 +9696,7 @@
         "savings": {
           "account_id": "kotak",
           "back_on_track_by": null,
+          "back_with_move_paise": 0,
           "dipped_paise": 0,
           "gap_paise": 0,
           "no_refill_goal": null,
@@ -10513,6 +10526,7 @@
         "savings": {
           "account_id": "kotak",
           "back_on_track_by": null,
+          "back_with_move_paise": 0,
           "dipped_paise": 0,
           "gap_paise": 0,
           "no_refill_goal": null,
@@ -11249,6 +11263,7 @@
         "savings": {
           "account_id": "kotak",
           "back_on_track_by": null,
+          "back_with_move_paise": 0,
           "dipped_paise": 0,
           "gap_paise": 683900,
           "no_refill_goal": null,

@@ -38,7 +38,7 @@ fn the_gold_gap() {
     assert_eq!(gap.paise, 683_900);
     assert_eq!(
         gap.causes,
-        [GapCause { txn_id: "t-gold".into(), on: date!(2026 - 12 - 09), amount_paise: 3_187_000, took_paise: 683_900, tapped: false, myself_paise: 0 }]
+        [GapCause { txn_id: "t-gold".into(), on: date!(2026 - 12 - 09), amount_paise: 3_187_000, took_paise: 683_900, tapped: false, myself_paise: 0, not_moved_back: false }]
     );
     assert_eq!(gap.text, "₹31,870 on 9 Dec took ₹6,839 of goal money");
     let before: Vec<(&str, i64, i64)> = p.questions.iter().map(|q| (q.txn_id.as_str(), q.free_before_paise, q.took_goal_money_paise)).collect();

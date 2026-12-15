@@ -432,8 +432,9 @@ fn total(parts: &[AnswerPart]) -> i64 {
 /// holds (its money was taken back since) and the account is short, the rest continues the dip
 /// order: free first (only a shortfall is dipped), then need goals placed in that account from the
 /// lowest priority up, each extra draw dated as the draw it continues. Only answered money is
-/// dipped this way; an unanswered shortfall stays a gap (S2-R6). The input with those extra draws,
-/// when there are any.
+/// dipped this way; an unanswered shortfall stays a gap (S2-R6). "Just spending" from a pay period
+/// that has ended without it moving back is dipped the same way (M-9). The input with those extra
+/// draws, when there are any.
 pub fn reroute_untaken(input: &PlanInput, plan: &Plan) -> Option<PlanInput> {
     let accts = Accounts::of(&input.accounts);
     let mut next: Option<PlanInput> = None;
@@ -453,6 +454,12 @@ pub fn reroute_untaken(input: &PlanInput, plan: &Plan) -> Option<PlanInput> {
                     pieces.push((d.on, d.amount - took));
                 }
             }
+        }
+        // Fix round 1 (M-9): "Just spending" free money did not cover goes back with the savings
+        // move of its own pay period. Once that period has ended and the account is still short,
+        // it is an ordinary dip, dated the withdrawal's day.
+        for q in input.questions.iter().filter(|q| q.account_id == a.account_id && q.myself_gap > 0 && q.on < plan.period.start) {
+            pieces.push((q.on, q.myself_gap));
         }
         pieces.sort();
         let mut short = a.free.paise.saturating_neg();

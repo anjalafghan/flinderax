@@ -69,10 +69,16 @@ pub struct GapCause {
     #[ts(as = "Option<bool>", optional)]
     pub tapped: bool,
     /// What of `took_paise` is your own money paid from this account: a withdrawal answered "Just
-    /// spending" that free money did not cover (S5-R1). This month's savings move puts it back.
+    /// spending" that free money did not cover (S5-R1). The savings move of its pay period puts
+    /// it back.
     #[serde(skip_serializing_if = "is_zero")]
     #[ts(as = "Option<i64>", optional)]
     pub myself_paise: i64,
+    /// `myself_paise` is from a pay period that ended without it moving back (M-9): it is no
+    /// longer on its way back with this month's move, and need goals are dipped for it first.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[ts(as = "Option<bool>", optional)]
+    pub not_moved_back: bool,
 }
 
 /// What an account is short of its earmarks.
@@ -422,7 +428,16 @@ fn gap_of(f: &EarmarksIn, a: &AccountIn, marks: &[Earmark], free: i64) -> (Optio
         .iter()
         .zip(own)
         .filter(|(q, _)| q.took_goal_money_paise > 0)
-        .map(|(q, own)| GapCause { txn_id: q.txn_id.clone(), on: q.on, amount_paise: q.amount_paise, took_paise: q.took_goal_money_paise, tapped: false, myself_paise: own })
+        .map(|(q, own)| GapCause {
+            txn_id: q.txn_id.clone(),
+            on: q.on,
+            amount_paise: q.amount_paise,
+            took_paise: q.took_goal_money_paise,
+            tapped: false,
+            myself_paise: own,
+            // M-9: its pay period ended without it moving back.
+            not_moved_back: own > 0 && q.on < f.period.start,
+        })
         .collect();
     causes.reverse();
     // No withdrawal took any of it: the account's own debits say where it went.
