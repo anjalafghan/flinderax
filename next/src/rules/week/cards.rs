@@ -9,8 +9,8 @@
 //! shows more than the charges so far,
 //! the difference goes to the week of that snapshot; when it shows less (a bill paid before its due
 //! day, a cashback with no row, a charge shown before its row) nothing is ever taken off a week
-//! (S4-R16). No week's card spending is below 0: a refund row's excess is carried into the next
-//! week of the period and dropped at its end. So over a whole pay period the weeks add up to at
+//! (S4-R16). No week's card spending is below 0: a refund row's excess is dropped at the end of its
+//! own week, never carried into the next (S4-R18). So over a whole pay period the weeks add up to at
 //! least the month's card spend, read on its last day (S4-R10, S4-R16): never more optimistic.
 
 use std::collections::BTreeMap;
@@ -79,14 +79,9 @@ pub fn card_days(cards: &[CardWeekIn], periods: &[(Date, Date)], week_start_day:
         for (d, a) in raw {
             *weeks.entry(week_start_of(d, week_start_day).max(start)).or_default() += a;
         }
-        let mut carry = 0i64;
-        for (key, a) in weeks {
-            let v = a.saturating_add(carry);
-            carry = v.min(0);
-            if v > 0 {
-                out.push((key, v));
-            }
-        }
+        // S4-R18: a week below 0 (a refund bigger than its charges) reads 0; the excess is dropped
+        // there, so a refund never lowers a later week.
+        out.extend(weeks.into_iter().filter(|(_, a)| *a > 0));
     }
     out
 }
