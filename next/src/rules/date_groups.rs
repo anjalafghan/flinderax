@@ -127,10 +127,42 @@ pub fn twins(items: &[TwinKey<'_>]) -> Vec<(usize, usize)> {
     out
 }
 
+/// Dates payments no date has yet (final fix, the Dates pot): the money is date spending from the
+/// day it leaves, not only once "Was this one date?" puts it on a date. `payments` are the
+/// caller's own unlinked Dates debits, as (day, paise); they are grouped as that question groups
+/// them ([`windows`]). A cost typed by hand on a group's days (a kept date with no payment linked,
+/// other date spending, a night out) is already counted and is the same money, so a group adds only
+/// what its payments come to beyond it.
+pub fn waiting_paise(payments: &[(Date, i64)], typed: &[(Date, i64)]) -> i64 {
+    let mut days: Vec<Date> = payments.iter().map(|(d, _)| *d).collect();
+    days.sort();
+    days.dedup();
+    let within = |list: &[(Date, i64)], (first, last): (Date, Date)| {
+        list.iter().filter(|(d, _)| *d >= first && *d <= last).map(|(_, p)| (*p).max(0)).fold(0i64, i64::saturating_add)
+    };
+    windows(&days).into_iter().map(|w| within(payments, w).saturating_sub(within(typed, w)).max(0)).fold(0i64, i64::saturating_add)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use time::macros::date;
+
+    /// The shape of the owner's December, in made-up figures: a kept date with its payments linked
+    /// (not here: it is in the Jar), then payments on two days in a row no date has yet.
+    #[test]
+    fn waiting_payments_count_beyond_what_was_typed_on_their_days() {
+        let (d12, d13, d20) = (date!(2026 - 12 - 12), date!(2026 - 12 - 13), date!(2026 - 12 - 20));
+        let pay = [(d12, 600), (d12, 350), (d13, 1_200), (d13, 33_841), (d20, 5_000)];
+        assert_eq!(waiting_paise(&pay, &[]), 40_991);
+        // A cost typed for a date on the 13th is the same money as that group's payments.
+        assert_eq!(waiting_paise(&pay, &[(d13, 30_000)]), 40_991 - 30_000);
+        // Typed beyond what the group paid: the group adds nothing, and never takes away.
+        assert_eq!(waiting_paise(&pay, &[(d20, 9_000)]), 35_991);
+        // A typed cost on a day with no waiting payment changes nothing.
+        assert_eq!(waiting_paise(&pay, &[(date!(2026 - 12 - 03), 9_000)]), 40_991);
+        assert_eq!(waiting_paise(&[], &[(d12, 9_000)]), 0);
+    }
 
     #[test]
     fn days_are_windowed_two_at_a_time() {

@@ -463,3 +463,52 @@ async fn a_reserve_row_filed_dates_is_never_a_date() {
     assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.text);
     assert_eq!(count(&t, "SELECT COUNT(*) FROM joy_history_txns WHERE txn_id IN ('ga1', 'gk1')").await, 0, "all or nothing");
 }
+
+/// What the Dates pot says is spent (`spending.dates.spent_paise` of the money summary).
+async fn dates_spent(t: &TestApp, token: &str) -> i64 {
+    let r = get_as(t, "/api/dashboard/summary", token).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    r.json["spending"]["dates"]["spent_paise"].as_i64().unwrap_or_else(|| panic!("no Dates pot: {}", r.json["spending"]))
+}
+
+/// Final fix, the owner's December in made-up figures: a kept date whose payments are linked, then
+/// payments filed Dates on two days in a row that "Was this one date?" still asks about. They are
+/// date spending now (before, they were counted in Myself and not in Dates), and answering the
+/// question leaves the figure where it was. A reserve debit filed Dates (a savings dip), the
+/// partner's payments and a cost typed on a payment's day are never counted twice.
+#[tokio::test]
+async fn the_dates_pot_counts_dates_payments_still_waiting_for_a_date() {
+    let t = app().await;
+    let p = pair(&t).await;
+    t.exec(&format!("INSERT INTO joy_settings (couple_id, key, value) VALUES ('{}', 'monthly_budget', '1600000')", p.couple)).await;
+    t.exec(&format!("INSERT INTO accounts (account_id, user_id, name, kind, role) VALUES ('res-{0}', '{0}', 'Example Savings', 'bank', 'reserve')", p.a_id)).await;
+    // 3 Dec: a kept date, its two payments linked.
+    txn(&t, &p.a_id, "w-k1", "2026-12-03", 63_000, "dates", false).await;
+    txn(&t, &p.a_id, "w-k2", "2026-12-03", 36_400, "date_travel", false).await;
+    let kept = keep(&t, &p.a, "Kept with payments", "2026-12-03", "").await;
+    assert_eq!(confirm(&t, &p.a, json!({"txn_ids": ["w-k1", "w-k2"], "history_id": kept})).await.status, StatusCode::OK);
+    assert_eq!(dates_spent(&t, &p.a).await, 99_400);
+    // 5–6 Dec: payments no date has yet, on the bank and a card.
+    txn(&t, &p.a_id, "w-1", D, 600, "dates", false).await;
+    txn(&t, &p.a_id, "w-2", D, 12_000, "date_travel", false).await;
+    txn(&t, &p.a_id, "w-3", D1, 338_410, "dates", true).await;
+    // Not counted: a reserve debit filed Dates, the partner's own, a payment from another month.
+    t.exec(&format!(
+        "INSERT INTO transactions (txn_id, user_id, occurred_on, direction, amount_paise, category, account_id, source, dedupe_key)
+         VALUES ('w-res', '{0}', '{D}', 'debit', 50000, 'dates', 'res-{0}', 'sms', 'k-w-res')",
+        p.a_id
+    ))
+    .await;
+    txn(&t, &p.b_id, "w-partner", D, 70_000, "dates", false).await;
+    txn(&t, &p.a_id, "w-nov", "2026-11-29", 80_000, "dates", false).await;
+    assert_eq!(dates_spent(&t, &p.a).await, 99_400 + 600 + 12_000 + 338_410);
+    // 9 Dec: a date kept with a cost typed by hand, and its ₹500 payment not yet on it: once.
+    keep(&t, &p.a, "Typed by hand", "2026-12-09", "500").await;
+    txn(&t, &p.a_id, "w-typed", "2026-12-09", 50_000, "dates", false).await;
+    let waiting = dates_spent(&t, &p.a).await;
+    assert_eq!(waiting, 99_400 + 600 + 12_000 + 338_410 + 50_000);
+    // "Was this one date?" answered: the payments go on the kept date, and the pot stays put.
+    let r = confirm(&t, &p.a, json!({"txn_ids": ["w-1", "w-2", "w-3"], "history_id": kept})).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(dates_spent(&t, &p.a).await, waiting);
+}
