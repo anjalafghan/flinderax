@@ -6,6 +6,7 @@
 //! Pure: what is still open goes in, the pieces come out. Ported from the old `planner/transfers.rs`.
 //! Which rows show which "I moved" taps is `tap_cover`.
 
+use std::collections::HashMap;
 
 /// How far apart (in days) a tap, the debit and the credit of one transfer may be.
 pub const MATCH_DAYS: i64 = 3;
@@ -52,10 +53,35 @@ pub struct Open {
 }
 
 impl Open {
-    /// Splits `amount`. `None` means "work it out": savings first, then the bills, then the rest is
-    /// extra savings (S3-R11). `Card` puts it all on the bills (anything past them on the newest one); `Savings` all on the top-up. With no card
-    /// bill at all, card money has nowhere to go and becomes savings.
-    pub fn split(&mut self, amount: i64, purpose: Option<Purpose>) -> Vec<Piece> {
+    /// Splits `amount` as of the instant the pieces stand for. `None` means "work it out": savings
+    /// first, then the bills, then the rest is extra savings (S3-R11). `Card` puts it all on the
+    /// bills (anything past them on the newest one); `Savings` all on the top-up. With no card bill
+    /// at all, card money has nowhere to go and becomes savings.
+    ///
+    /// `then` is each bill's open amount at that instant (a bill not in it was not open): a bill
+    /// takes no more than was open then, so a card spend read after a pair came in never takes part
+    /// of it (S2-R51). What a bill takes still comes off its open amount now. A pair's instant is
+    /// when its later half came in (now only on its first working, C15-R1).
+    pub fn split(&mut self, amount: i64, purpose: Option<Purpose>, then: &HashMap<String, i64>) -> Vec<Piece> {
+        let now: Vec<i64> = self.bills.iter().map(|b| b.open).collect();
+        for b in &mut self.bills {
+            b.open = b.open.min(then.get(&b.key).copied().unwrap_or(0).max(0));
+        }
+        let capped: Vec<i64> = self.bills.iter().map(|b| b.open).collect();
+        let pieces = self.take(amount, purpose);
+        for ((b, now), capped) in self.bills.iter_mut().zip(now).zip(capped) {
+            b.open = now.saturating_sub(capped.saturating_sub(b.open));
+        }
+        pieces
+    }
+
+    /// Each bill's open amount as it stands now: the `then` of a split as of now.
+    pub fn open_now(&self) -> HashMap<String, i64> {
+        self.bills.iter().map(|b| (b.key.clone(), b.open)).collect()
+    }
+
+    /// [`Open::split`] against what is open in `self`.
+    fn take(&mut self, amount: i64, purpose: Option<Purpose>) -> Vec<Piece> {
         let mut pieces: Vec<Piece> = Vec::new();
         let mut add = |kind: &'static str, key: &str, amount: i64| {
             if amount <= 0 {
@@ -94,24 +120,6 @@ impl Open {
         }
         pieces
     }
-
-    /// Splits as [`Open::split`], with each bill open no more than it was at the instant the pieces
-    /// stand for: `then` is each bill's open amount then (a bill not in it was not open). The import
-    /// dates a pair's own moves when the pair came in (S3-R11), so a card spend read after that
-    /// never takes part of the pair as card money (S2-R51). What a bill takes still comes off its
-    /// open amount now.
-    pub fn split_as_of(&mut self, amount: i64, purpose: Option<Purpose>, then: &std::collections::HashMap<String, i64>) -> Vec<Piece> {
-        let now: Vec<i64> = self.bills.iter().map(|b| b.open).collect();
-        for b in &mut self.bills {
-            b.open = b.open.min(then.get(&b.key).copied().unwrap_or(0).max(0));
-        }
-        let capped: Vec<i64> = self.bills.iter().map(|b| b.open).collect();
-        let pieces = self.split(amount, purpose);
-        for ((b, now), capped) in self.bills.iter_mut().zip(now).zip(capped) {
-            b.open = now.saturating_sub(capped.saturating_sub(b.open));
-        }
-        pieces
-    }
 }
 
 /// Whether a credit into the reserve could be money the person moved there themselves: not a
@@ -141,18 +149,18 @@ mod tests {
     fn savings_come_first_then_the_oldest_bill() {
         let mut o = open(15_000, &[("c:2026-12-14", 4_000), ("c:2027-01-14", 3_000)]);
         assert_eq!(
-            o.split(20_000, None),
+            o.split(20_000, None, &o.open_now()),
             vec![piece("allocation", "2026-12-01", 15_000), piece("card_bill", "c:2026-12-14", 4_000), piece("card_bill", "c:2027-01-14", 1_000)]
         );
         // What is left open carries on to the next credit.
-        assert_eq!(o.split(500, None), vec![piece("card_bill", "c:2027-01-14", 500)]);
+        assert_eq!(o.split(500, None, &o.open_now()), vec![piece("card_bill", "c:2027-01-14", 500)]);
         assert_eq!(o.alloc_left, 0);
     }
 
     #[test]
     fn once_the_top_up_is_met_small_credits_are_card_money() {
         let mut o = open(0, &[("c:2027-01-14", 3_000)]);
-        assert_eq!(o.split(300, None), vec![piece("card_bill", "c:2027-01-14", 300)]);
+        assert_eq!(o.split(300, None, &o.open_now()), vec![piece("card_bill", "c:2027-01-14", 300)]);
     }
 
     #[test]
@@ -160,44 +168,44 @@ mod tests {
         // S3-R11: worked out, what is past the savings and the bills is extra savings moved, never
         // card money no bill asked for.
         let mut o = open(0, &[("c:2026-12-14", 100), ("c:2027-01-14", 200)]);
-        assert_eq!(o.split(1_000, None), vec![piece("card_bill", "c:2026-12-14", 100), piece("card_bill", "c:2027-01-14", 200), piece("allocation", "2026-12-01", 700)]);
+        assert_eq!(o.split(1_000, None, &o.open_now()), vec![piece("card_bill", "c:2026-12-14", 100), piece("card_bill", "c:2027-01-14", 200), piece("allocation", "2026-12-01", 700)]);
         let mut o = open(0, &[("c:none", 0)]);
-        assert_eq!(o.split(2_700_000, None), vec![piece("allocation", "2026-12-01", 2_700_000)]);
+        assert_eq!(o.split(2_700_000, None, &o.open_now()), vec![piece("allocation", "2026-12-01", 2_700_000)]);
     }
 
     #[test]
     fn a_bill_takes_no_more_than_was_open_then() {
         // S2-R51: a ₹49 card spend read after the transfer came in is not paid by it.
-        let then: std::collections::HashMap<String, i64> = [("c:2027-01-12".to_string(), 0), ("c:2026-12-12".to_string(), 300)].into_iter().collect();
+        let then: HashMap<String, i64> = [("c:2027-01-12".to_string(), 0), ("c:2026-12-12".to_string(), 300)].into_iter().collect();
         let mut o = open(0, &[("c:2026-12-12", 500), ("c:2027-01-12", 4_900), ("c:2027-02-12", 700)]);
-        assert_eq!(o.split_as_of(2_700_000, None, &then), vec![piece("card_bill", "c:2026-12-12", 300), piece("allocation", "2026-12-01", 2_699_700)]);
+        assert_eq!(o.split(2_700_000, None, &then), vec![piece("card_bill", "c:2026-12-12", 300), piece("allocation", "2026-12-01", 2_699_700)]);
         // What was open now stays open, less what was taken.
         assert_eq!(o.bills.iter().map(|b| b.open).collect::<Vec<_>>(), [200, 4_900, 700]);
         // Savings still come first.
         let mut o = open(1_000, &[("c:2026-12-12", 500)]);
-        assert_eq!(o.split_as_of(1_200, None, &then), vec![piece("allocation", "2026-12-01", 1_000), piece("card_bill", "c:2026-12-12", 200)]);
+        assert_eq!(o.split(1_200, None, &then), vec![piece("allocation", "2026-12-01", 1_000), piece("card_bill", "c:2026-12-12", 200)]);
     }
 
     #[test]
     fn card_money_past_the_bills_goes_on_the_newest_bill() {
         // The person said it was card money.
         let mut o = open(0, &[("c:2026-12-14", 100), ("c:2027-01-14", 200)]);
-        assert_eq!(o.split(1_000, Some(Purpose::Card)), vec![piece("card_bill", "c:2026-12-14", 100), piece("card_bill", "c:2027-01-14", 900)]);
+        assert_eq!(o.split(1_000, Some(Purpose::Card), &o.open_now()), vec![piece("card_bill", "c:2026-12-14", 100), piece("card_bill", "c:2027-01-14", 900)]);
     }
 
     #[test]
     fn a_chosen_purpose_wins() {
         let mut o = open(15_000, &[("c:2027-01-14", 3_000)]);
-        assert_eq!(o.split(2_000, Some(Purpose::Card)), vec![piece("card_bill", "c:2027-01-14", 2_000)]);
+        assert_eq!(o.split(2_000, Some(Purpose::Card), &o.open_now()), vec![piece("card_bill", "c:2027-01-14", 2_000)]);
         assert_eq!(o.alloc_left, 15_000);
         let mut o = open(0, &[("c:2027-01-14", 3_000)]);
-        assert_eq!(o.split(2_000, Some(Purpose::Savings)), vec![piece("allocation", "2026-12-01", 2_000)]);
+        assert_eq!(o.split(2_000, Some(Purpose::Savings), &o.open_now()), vec![piece("allocation", "2026-12-01", 2_000)]);
     }
 
     #[test]
     fn with_no_card_everything_is_savings() {
         let mut o = open(100, &[]);
-        assert_eq!(o.split(500, Some(Purpose::Card)), vec![piece("allocation", "2026-12-01", 500)]);
+        assert_eq!(o.split(500, Some(Purpose::Card), &o.open_now()), vec![piece("allocation", "2026-12-01", 500)]);
     }
 
     #[test]
