@@ -96,10 +96,9 @@ pub struct WeekOut {
 }
 
 /// The personal figure the week's share comes from: the plan's personal money, less what comes
-/// from the treat jar (F-I2: a moved treat is already left out of the week's spend). The jar has no
-/// term in personal yet (Task 4), so this is the plan's personal.
+/// from the treat jar (F-I2: a moved treat is already left out of the week's spend).
 pub fn personal_for_share(budget: &Budget) -> i64 {
-    budget.personal.paise
+    budget.personal.paise.saturating_sub(budget.treat_back_paise)
 }
 
 /// Treat take backs moved to the spending account, by the day they moved.
@@ -244,9 +243,33 @@ impl Weeks<'_> {
     }
 }
 
+/// Every decided week as the treat jar reads it (Stage 4): each frozen week's verdict, then each
+/// ended week not frozen yet (from the first unfrozen week to last week), worked out as `week_out`
+/// does. Empty with no jar (nothing reads it).
+pub fn decided(input: &PlanInput) -> Vec<(Date, bool)> {
+    if input.treat.since.is_none() {
+        return Vec::new();
+    }
+    let w = &input.week;
+    let mut out: Vec<(Date, bool)> = w.results.iter().map(|r| (r.week_start, r.good)).collect();
+    let last_start = week_start_of(input.today, w.week_start_day) - Duration::days(7);
+    let Some(mut start) = w.unfrozen_from.or_else(|| w.ticks.iter().map(|t| week_start_of(t.day, w.week_start_day)).min()) else { return out };
+    let period = Period::of(input.today, &input.incomes);
+    let budget = budget_of(input, period_money_month(&period, input));
+    let weeks = Weeks { input, rows: flagged(input, &period), treats: treats_moved(input), budget: &budget };
+    while start <= last_start {
+        if !out.iter().any(|(s, _)| *s == start) {
+            out.push((start, weeks.verdict(start).good));
+        }
+        start += Duration::days(7);
+    }
+    out.sort_by_key(|x| x.0);
+    out
+}
+
 /// The weekly check today, from the plan's `budget` and pay `period` (each week's share is its own,
 /// S4-R13: an ended week's as planned on its last day, `WeekIn.shares`; this week's from today's).
-pub fn week_out(input: &PlanInput, budget: &Budget, period: &Period) -> WeekOut {
+pub fn week_out(input: &PlanInput, budget: &Budget, period: &Period, jar_unlocked: Option<i64>) -> WeekOut {
     let w = &input.week;
     let today = input.today;
     let this_start = week_start_of(today, w.week_start_day);
@@ -273,7 +296,8 @@ pub fn week_out(input: &PlanInput, budget: &Budget, period: &Period) -> WeekOut 
     list.push((this.start, this.good, false));
 
     let last_ticked = w.ticks.iter().any(|t| t.day >= last.start && t.day <= last.end);
-    let ended = last_ticked.then(|| end_of_week(&weeks.verdict(last_start), run_to_last, None, this_start));
+    // The jar's unlocked money once it has started (S4-R8: no "Treat jar ₹0." before).
+    let ended = last_ticked.then(|| end_of_week(&weeks.verdict(last_start), run_to_last, jar_unlocked, this_start));
     WeekOut {
         run: run(&list),
         best_run: best_run(&list),

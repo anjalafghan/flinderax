@@ -40,7 +40,7 @@ fn input(today: Date, rows: &[BankRow], commitments: Vec<CommitmentIn>) -> PlanI
 
 fn out(i: &PlanInput) -> WeekOut {
     let period = Period::of(i.today, &i.incomes);
-    week_out(i, &budget::budget(i, budget::period_money_month(&period, i)), &period)
+    week_out(i, &budget::budget(i, budget::period_money_month(&period, i)), &period, None)
 }
 
 /// S4-R9: the week of 14-20 Dec spans payday (17 Dec). A ₹1,200 payment due the 15th is matched in

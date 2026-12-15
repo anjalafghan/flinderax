@@ -275,6 +275,12 @@ impl PlanInput {
             // days, and earlier instants of its own day); nothing later is in yet.
             g.draws.retain(|d| d.on <= on);
         }
+        // F-C1: the treat jar holds what was recorded by the cut (fills by their move, sweeps and
+        // frozen months by when they were written), less the draws of earlier withdrawals.
+        at.treat.fills.retain(|e| cut.has_recorded(on, e.on, Some(&e.at)));
+        at.treat.sweeps.retain(|e| cut.has_recorded(on, e.on, Some(&e.at)));
+        at.treat.months.retain(|m| cut.has_recorded(on, m.on, Some(&m.at)));
+        at.treat.draws.retain(|d| d.0 <= on);
         let mut set_asides: Vec<BillSetAside> = Vec::new();
         for s in self.dated.set_asides.iter().filter(|s| cut.has_recorded(on, s.made_on, s.at.as_deref())) {
             match set_asides.iter_mut().find(|x| x.commitment_id == s.commitment_id && x.due == s.due) {

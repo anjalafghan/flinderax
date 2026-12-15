@@ -213,6 +213,7 @@ pub(crate) async fn load_input_with(conn: &mut SqliteConnection, user_id: &str, 
         take_backs,
         emis,
         week,
+        treat: Default::default(),
     })
 }
 

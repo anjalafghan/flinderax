@@ -330,7 +330,7 @@ impl AnswerRefusal {
 /// the bills it names, per due date (a set-aside, or a fixed payment before payday); `goals` is the
 /// plan's goals in priority order.
 pub fn allocate(debit: &QuestionOut, parts: &[AnswerPart], reserve: &AccountEarmarks, goals: &[GoalPlan], set_asides: &[BillSetAside]) -> Result<Vec<DrawOut>, AnswerRefusal> {
-    allocate_among(debit, parts, reserve, goals, &[], set_asides)
+    allocate_among(debit, parts, reserve, goals, &[], set_asides, 0)
 }
 
 /// [`allocate`] for an answer already given: it may also name a goal put away since (`archived`,
@@ -343,8 +343,9 @@ pub(crate) fn allocate_among(
     goals: &[GoalPlan],
     archived: &[GoalPlan],
     set_asides: &[BillSetAside],
+    jar_locked: i64,
 ) -> Result<Vec<DrawOut>, AnswerRefusal> {
-    allocated(debit, parts, reserve, goals, archived, set_asides).map(|a| a.draws)
+    allocated(debit, parts, reserve, goals, archived, set_asides, jar_locked).map(|a| a.draws)
 }
 
 /// An answer's draws, and what of its `myself` parts free money did not cover.
@@ -365,6 +366,7 @@ pub(crate) fn allocated(
     goals: &[GoalPlan],
     archived: &[GoalPlan],
     set_asides: &[BillSetAside],
+    jar_locked: i64,
 ) -> Result<Allocated, AnswerRefusal> {
     let all: Vec<GoalPlan> = goals.iter().chain(archived).cloned().collect();
     check(debit, parts, &all)?;
@@ -411,9 +413,15 @@ pub(crate) fn allocated(
         lefts[k] -= take;
         free -= take;
     }
-    // 3. A dip on need goals, the lowest priority first; a `myself` part never dips (S5-R1).
+    // 3. A dip on the treat jar's locked money (S4-M20: it would be swept to the needs anyway),
+    //    then on need goals, the lowest priority first; a `myself` part never dips (S5-R1).
     let myself_gap: i64 = (0..parts.len()).filter(|&k| myself(k)).map(|k| lefts[k]).fold(0i64, i64::saturating_add);
     let mut rest: i64 = (0..parts.len()).filter(|&k| !myself(k)).map(|k| lefts[k]).fold(0i64, i64::saturating_add);
+    let jar = rest.min(jar_locked).max(0);
+    if jar > 0 {
+        rest -= jar;
+        push(&mut draws, DrawOut { goal_id: Some(super::treat_jar::TREAT_JAR_REF.into()), commitment_id: None, due_on: None, amount_paise: jar, refill_monthly_paise: 0 });
+    }
     for g in goals.iter().rev().filter(|g| g.bucket == GoalBucket::Needs) {
         if rest <= 0 {
             break;

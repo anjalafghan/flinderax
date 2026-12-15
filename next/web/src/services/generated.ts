@@ -358,6 +358,10 @@ wants: WantsOut,
  */
 week: WeekOut, 
 /**
+ * The treat jar today (Stage 4).
+ */
+treat_jar: TreatJarOut, 
+/**
  * The four pots: Myself, Dates, Needs and Savings (Stage 5).
  */
 pots: Pots, 
@@ -843,7 +847,7 @@ export type Earmark = { kind: EarmarkKind, label: string, paise: number,
  */
 ref_id: string | null, };
 
-export type EarmarkKind = "need_goal" | "envelope" | "to_move_back" | "bill_set_aside" | "fixed_payments" | "card_money" | "card_money_to_move" | "tapped_not_seen" | "savings_to_move" | "dates" | "left_to_spend" | "locked";
+export type EarmarkKind = "need_goal" | "envelope" | "to_move_back" | "treat_jar" | "bill_set_aside" | "fixed_payments" | "card_money" | "card_money_to_move" | "tapped_not_seen" | "savings_to_move" | "dates" | "left_to_spend" | "locked";
 
 export type Gap = { paise: number, 
 /**
@@ -1593,3 +1597,40 @@ export type FoodBody = {
 day: string, healthy: boolean, };
 
 export type TargetsBody = { gym_days: number, healthy_days: number, };
+
+export type TreatJarOut = { 
+/**
+ * The jar has started (`since` on or before this period).
+ */
+on: boolean, 
+/**
+ * This period's line (the budget it was frozen at, else today's).
+ */
+budget_paise: number, 
+/**
+ * What the savings split gives it this month.
+ */
+line_paise: number, 
+/**
+ * Fills less sweeps, treats and draws: the reserve's `treat_jar` earmark plus treats still to
+ * move.
+ */
+balance_paise: number, unlocked_paise: number, 
+/**
+ * `balance − unlocked` (F-I1).
+ */
+locked_paise: number, 
+/**
+ * The most unlocked money that carries (three months' budget).
+ */
+cap_paise: number, good_weeks_this_period: number, sweeps_due: Array<SweepDue>, proposal: TreatProposal | null, how: How, };
+
+export type SweepDue = { period_key: string, amount_paise: number, parts: Array<SweepPart>, };
+
+export type SweepPart = { goal_id: string, amount_paise: number, };
+
+export type TreatProposal = { paise: number, 
+/**
+ * "January money".
+ */
+from_label: string, text: string, };

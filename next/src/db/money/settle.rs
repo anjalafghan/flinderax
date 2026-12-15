@@ -266,7 +266,7 @@ async fn sync_goals(conn: &mut SqliteConnection, user_id: &str, input: &PlanInpu
         }
         let at = input.allocation.moves.iter().find(|m| m.move_ref == s.move_ref).map(|m| m.at.as_str());
         let on = at.and_then(|a| local_day_of(a, offset_minutes)).unwrap_or(input.today);
-        let move_share::FillTarget::Goal(goal) = s.target;
+        let move_share::FillTarget::Goal(goal) = s.target else { continue };
         want.push((goal, s.move_ref, s.paise, on));
     }
     for (goal, amount) in move_share::keep_shares(&p.budget).into_iter().filter(|(g, _)| !bought(g)) {

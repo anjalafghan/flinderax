@@ -21,10 +21,13 @@ pub struct MoveIn {
     pub amount: i64,
 }
 
-/// Where a move's money goes beyond the bills' shares (Stage 4 Task 4 adds the treat jar).
+/// Where a move's money goes beyond the bills' shares.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub enum FillTarget {
     Goal(String),
+    /// The treat line (Stage 4): after every goal ordered at or before the last unfinished
+    /// safety-net goal, before every other goal (S4-11, F-C4).
+    TreatJar,
 }
 
 /// What `amount` moved so far fills under budget `b`: the reserve's bills and wants shares first,
@@ -40,10 +43,21 @@ pub fn fill(b: &Budget, amount: i64, to_archived: i64, frozen: &[(String, i64)])
         .saturating_sub(held)
         .max(0);
     let mut out = Vec::new();
-    for g in b.goals.iter().filter(|g| !g.keep && !frozen.iter().any(|f| f.0 == g.id)) {
+    for (k, g) in b.goals.iter().enumerate() {
+        if k == b.treat_fill_at && b.treat_paise > 0 {
+            let give = b.treat_paise.min(left);
+            left -= give;
+            out.push((FillTarget::TreatJar, give));
+        }
+        if g.keep || frozen.iter().any(|f| f.0 == g.id) {
+            continue;
+        }
         let give = g.this_month_paise.max(0).min(left);
         left -= give;
         out.push((FillTarget::Goal(g.id.clone()), give));
+    }
+    if b.treat_fill_at >= b.goals.len() && b.treat_paise > 0 {
+        out.push((FillTarget::TreatJar, b.treat_paise.min(left)));
     }
     out
 }

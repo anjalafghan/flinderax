@@ -34,6 +34,7 @@ struct GoalRow {
     bought: bool,
     monthly: Option<i64>,
     repeat_months: Option<i64>,
+    safety_net: bool,
 }
 
 /// The note of the negative contribution `POST /api/goals/bought` writes: what the goal held, spent.
@@ -70,7 +71,7 @@ pub async fn load_goals_where(conn: &mut SqliteConnection, user_id: &str, period
                 g.repeat_months IS NOT NULL AND (EXISTS (SELECT 1 FROM goal_contributions c WHERE c.goal_id = g.goal_id AND c.period_key IS NULL
                           AND c.note = ?3 AND c.amount_paise < 0 AND c.on_day >= ?2)
                      OR EXISTS (SELECT 1 FROM take_backs t WHERE t.goal_id = g.goal_id AND t.reason = 'bought' AND t.on_day >= ?2)) AS bought,
-                g.monthly_paise AS monthly, g.repeat_months
+                g.monthly_paise AS monthly, g.repeat_months, g.safety_net
            FROM goals g WHERE g.user_id = ?1 AND g.archived = ?4 ORDER BY g.priority, g.name, g.goal_id",
     )
     .bind(user_id)
@@ -100,6 +101,7 @@ pub async fn load_goals_where(conn: &mut SqliteConnection, user_id: &str, period
             draws: Vec::new(),
             monthly: r.monthly,
             repeat_months: r.repeat_months,
+            safety_net: r.safety_net && r.bucket == "needs",
         })
         .collect())
 }

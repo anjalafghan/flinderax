@@ -196,6 +196,11 @@ types!(
     crate::http::week::TickBody,
     crate::http::week::FoodBody,
     crate::http::week::TargetsBody,
+    // The treat jar (Stage 4)
+    crate::rules::money::treat_jar::TreatJarOut,
+    crate::rules::money::treat_jar::SweepDue,
+    crate::rules::money::treat_jar::SweepPart,
+    crate::rules::money::treat_jar::TreatProposal,
 );
 
 fn config() -> Config {

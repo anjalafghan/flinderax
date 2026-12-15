@@ -268,6 +268,9 @@ pub struct GoalIn {
     pub monthly: Option<i64>,
     /// Starts over this many months after "Bought" (`goals.repeat_months`).
     pub repeat_months: Option<i64>,
+    /// Part of the safety net (`goals.safety_net`, needs only): the treat line comes out of
+    /// savings only after these goals' monthly minimums (Stage 4).
+    pub safety_net: bool,
 }
 
 impl GoalIn {
@@ -292,6 +295,7 @@ impl GoalIn {
             draws: Vec::new(),
             monthly: None,
             repeat_months: None,
+            safety_net: false,
         }
     }
 }
@@ -520,6 +524,8 @@ pub struct PlanInput {
     pub emis: Vec<EmiIn>,
     /// The weekly check's ticks, frozen weeks and rows (`db::week::load`).
     pub week: crate::rules::week::WeekIn,
+    /// The treat jar: its settings, ledger, treats and claims (`db::money::treats::load`).
+    pub treat: super::treat_jar::TreatIn,
 }
 
 impl PlanInput {
