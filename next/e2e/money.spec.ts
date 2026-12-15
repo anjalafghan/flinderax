@@ -76,10 +76,12 @@ test("Kotak's gap, explained, answered and gone; a typed balance is checked", as
   await expect(page).toHaveURL(new RegExp(`/money#account-${kotak}$`));
 
   // Answer the ₹31,870 as Invested: it took goal money, the gap goes, a goal is drawn on.
-  const question = page.locator("article").filter({ hasText: `₹31,870 left Kotak on ${gold.short}. What was it?` });
+  const question = page.locator("article").filter({ hasText: new RegExp(`₹31,870 to .* on ${gold.short}\\. What was it\\?`) });
+  await question.getByRole("button", { name: "Saved or invested" }).click();
+  await question.getByRole("combobox", { name: "How it was saved" }).selectOption("invested");
   const [answered] = await Promise.all([
     page.waitForResponse((r) => r.url().endsWith("/api/money/questions/answer")),
-    question.getByRole("button", { name: "Invested" }).click(),
+    question.getByRole("button", { name: "Save", exact: true }).click(),
   ]);
   expect(answered.ok(), await answered.text()).toBe(true);
   await expect(account.getByText("₹6,839 short")).toHaveCount(0);

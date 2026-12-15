@@ -1,7 +1,7 @@
-// The Money place's sentences, built from the server's figures (owner test feedback O-1 to O-4):
-// what is held in hand, a fixed payment's line, an earmark's line, and the plain-word answers to
-// "What was it?". Pure: the components that show them import from here.
-import type { AnswerPart, Choices, Earmark, EnvelopeOut, FixedOut, HeldPart, Plan, QuestionView } from "@/services/generated";
+// The Money place's sentences, built from the server's figures (owner test feedback O-1 to O-3):
+// what is held in hand, a fixed payment's line and an earmark's line. The "What was it?" words live
+// in picker/choices.ts. Pure: the components that show them import from here.
+import type { Earmark, EnvelopeOut, FixedOut, HeldPart, Plan } from "@/services/generated";
 import { inr } from "./format";
 
 /** A held part in the page's words: "for Dates", "for office travel", "for card bills". */
@@ -50,107 +50,4 @@ export function earmarkText(e: Earmark, envelopes: EnvelopeOut[] = []): string {
   }
   if (e.kind === "to_move_back") return `Waiting to move: ${inr(e.paise)} ${e.label.charAt(0).toLowerCase()}${e.label.slice(1)}`;
   return `${e.label} ${inr(e.paise)}`;
-}
-
-/**
- * What the money was, in plain words (O-4), each one of the engine's answers:
- * "Just spending" is spent from savings (`want_from_savings`), and so is "Dates" (the row is then
- * filed under Dates); "A fixed payment" names a bill (`need`); "Bought what you saved for" names an
- * envelope (`want`) or a goal (`need`); "Money moved" and "Invested" are as they say.
- */
-export type Choice = "spending" | "dates" | "fixed" | "saved" | "moved" | "invested";
-
-export function choiceLabel(c: Choice, choices: Choices): string {
-  switch (c) {
-    case "spending":
-      return "Just spending";
-    case "dates":
-      return "Dates";
-    case "fixed":
-      return "A fixed payment";
-    case "saved":
-      return "Bought what you saved for";
-    case "moved":
-      return `Money moved to ${choices.spending_account ?? "spending"}`;
-    case "invested":
-      return "Invested";
-  }
-}
-
-/** The choices offered, in the owner's order: Just spending first, then Dates (one whole answer, so
- * not in a split nor for money from before)… */
-export function offered(c: Choices, noDates: boolean): Choice[] {
-  const has = (k: string) => c.kinds.includes(k as Choices["kinds"][number]);
-  const out: Choice[] = [];
-  if (has("want_from_savings")) out.push("spending");
-  if (has("want_from_savings") && !noDates) out.push("dates");
-  if (has("need") && c.bills.length > 0) out.push("fixed");
-  if ((has("want") && c.want_goals.length > 0) || (has("need") && c.need_goals.length > 0)) out.push("saved");
-  if (has("moved_to_spending")) out.push("moved");
-  if (has("invested")) out.push("invested");
-  return out;
-}
-
-/** What a choice may name: a fixed payment names a bill; "saved for" an envelope or a goal. */
-export function picks(c: Choice, q: Choices): { value: string; label: string }[] {
-  if (c === "fixed") return q.bills.map((b) => ({ value: `bill:${b.id}`, label: b.name }));
-  if (c === "saved")
-    return [...q.want_goals.map((g) => ({ value: `want:${g.id}`, label: g.name })), ...q.need_goals.map((g) => ({ value: `need:${g.id}`, label: g.name }))];
-  return [];
-}
-
-export const needsPick = (c: Choice) => c === "fixed" || c === "saved";
-
-export function part(c: Choice, amount_paise: number, pick: string): AnswerPart {
-  const id = pick.slice(pick.indexOf(":") + 1);
-  switch (c) {
-    case "spending":
-    case "dates":
-      return { kind: "want_from_savings", amount_paise, goal_id: null, commitment_id: null };
-    case "fixed":
-      return { kind: "need", amount_paise, goal_id: null, commitment_id: id };
-    case "saved":
-      return { kind: pick.startsWith("want:") ? "want" : "need", amount_paise, goal_id: id, commitment_id: null };
-    case "moved":
-      return { kind: "moved_to_spending", amount_paise, goal_id: null, commitment_id: null };
-    case "invested":
-      return { kind: "invested", amount_paise, goal_id: null, commitment_id: null };
-  }
-}
-
-/** A stored part as a choice and its pick (a reopened answer's parts, pre-filled). */
-export function fromPart(p: AnswerPart): { choice: Choice; pick: string } {
-  switch (p.kind) {
-    case "want_from_savings":
-      return { choice: "spending", pick: "" };
-    case "need":
-      return p.commitment_id ? { choice: "fixed", pick: `bill:${p.commitment_id}` } : { choice: "saved", pick: `need:${p.goal_id ?? ""}` };
-    case "want":
-      return { choice: "saved", pick: `want:${p.goal_id ?? ""}` };
-    case "moved_to_spending":
-      return { choice: "moved", pick: "" };
-    case "invested":
-      return { choice: "invested", pick: "" };
-    // "Just spending" from Kotak (S5-R1). Task 4's picker gives it its own choice.
-    case "myself":
-      return { choice: "spending", pick: "" };
-  }
-}
-
-/** An answer in plain words: "Just spending ₹2,380", "Dates ₹2,380", "office travel ₹412". */
-export function saidText(q: QuestionView): string {
-  const name = (id: string | null, list: { id: string; name: string }[]) => list.find((x) => x.id === id)?.name;
-  const dates = q.category === "dates" && q.parts.length === 1 && q.parts[0]!.kind === "want_from_savings";
-  return q.parts
-    .map((p) => {
-      const words = dates
-        ? "Dates"
-        : p.kind === "need" && p.commitment_id
-          ? (name(p.commitment_id, q.choices.bills) ?? "A fixed payment")
-          : p.kind === "want" || p.kind === "need"
-            ? `Bought ${name(p.goal_id, [...q.choices.want_goals, ...q.choices.need_goals]) ?? "what you saved for"}`
-            : choiceLabel(fromPart(p).choice, q.choices);
-      return `${words} ${inr(p.amount_paise)}`;
-    })
-    .join(", ");
 }

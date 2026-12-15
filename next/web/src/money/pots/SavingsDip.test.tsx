@@ -25,12 +25,14 @@ describe("SavingsDip", () => {
 
   test("a dip with no pace says so", () => {
     show({ ...pots.savings, back_on_track_by: null, refill: [], no_refill_paise: 683_900, no_refill_goal: "Backup" });
-    expect(screen.getByText("no refill set yet")).toBeTruthy();
+    const link = screen.getByRole("link", { name: /no refill set yet/ });
+    expect(link.textContent).toBe("no refill set yet (give Backup a date in Goals to set one)");
+    expect(link.getAttribute("href")).toBe("/money/goals");
   });
 
   test("no refill set yet links to Goals", () => {
     show({ ...pots.savings, back_on_track_by: null, refill: [], no_refill_paise: 683_900, no_refill_goal: "Backup" });
-    expect(screen.getByRole("link", { name: "no refill set yet" }).getAttribute("href")).toBe("/money/goals");
+    expect(screen.getByRole("link", { name: /^no refill set yet/ }).getAttribute("href")).toBe("/money/goals");
   });
 
   test("a gap that all goes back with the move is neutral, with no red link", () => {
