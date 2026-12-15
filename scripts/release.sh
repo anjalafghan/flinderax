@@ -1,4 +1,9 @@
 #!/usr/bin/env bash
+# Retired at the money-first cutover: this shipped the old app from the repository root. joy now
+# deploys from next/ (CLAUDE.md "Release order"); the old app is redeployed only by the rollback
+# in next/CUTOVER.md.
+echo "joy now deploys from next/: bun run next:deploy" >&2
+exit 1
 # Ship develop: checks -> push develop -> fly deploy -> /healthz. master is not touched.
 #
 #   bun run release                 start a release in the background and return at once

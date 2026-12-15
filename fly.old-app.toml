@@ -1,3 +1,8 @@
+# THE OLD APP, FOR ROLLBACK ONLY. Production runs next/ (next/fly.toml, `bun run next:deploy`) since
+# the money-first cutover. This file is used only by the rollback in next/CUTOVER.md:
+#   fly deploy --depot=false -c fly.old-app.toml --image "$(cat logs/cutover/rollback.txt)"
+# Never deploy it by habit, and never add JOY_CUTOVER_IMPORT here.
+#
 # fly.toml for joy: the one production app, at https://joy.fly.dev (Fly app `joy`). The old
 # `joy-jar` redirect app is gone (docs/adr/0001-hosting-cost.md). The database is /data/joy-app.db on the volume
 # `joy_data`; Joy's old /data/joy.db is kept next to it as the archive.
@@ -5,6 +10,10 @@
 
 app = 'joy'
 primary_region = 'sin'
+# A stop sends SIGTERM and waits this long, so the pool closes and checkpoints the WAL (Fly's
+# default is 5 s).
+kill_signal = 'SIGTERM'
+kill_timeout = '30s'
 
 [build]
 
