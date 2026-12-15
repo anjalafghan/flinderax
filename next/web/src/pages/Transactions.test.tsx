@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 
+import { current as toasts, dismiss } from "@/components/ui/toast";
 import type { TxnRow } from "@/services/generated";
 import { renderPage } from "@/test/page";
 import { shiftMonth, todayIst } from "@/money/transactions/api";
@@ -64,6 +65,8 @@ beforeEach(() => {
   gets = [];
 });
 afterEach(() => {
+  // A toast outlives its test (it sits in a module store), so another file would find its Undo.
+  for (const n of toasts()) dismiss(n.id);
   cleanup();
   globalThis.fetch = realFetch;
 });
@@ -113,12 +116,14 @@ describe("Transactions", () => {
     expect(screen.getByText("Nothing uncategorised this month.")).toBeTruthy();
   });
 
-  test("a commute payee the server suggests offers Office travel? with one tap; nothing is refiled until then (O-5)", async () => {
+  test("a commute payee the server suggests is the first category chip: Office travel? with one tap; nothing is refiled until then (O-5)", async () => {
     const uts = row({ txn_id: "uts", merchant: "Indian Railways UTS", category: "transport", suggested_category: "office_travel" });
     serve([uts, ROWS[3]!]);
     renderPage(<TransactionsPage />);
     const item = await screen.findByRole("listitem", { name: "Indian Railways UTS" });
-    expect((within(item).getByRole("combobox", { name: "Category for Indian Railways UTS" }) as HTMLSelectElement).value).toBe("transport");
+    const chips = within(within(item).getByRole("group", { name: "Categories for Indian Railways UTS" })).getAllByRole("button");
+    expect(chips[0]!.textContent).toBe("Office travel?");
+    expect(within(item).getByRole("button", { name: "Transport" }).getAttribute("aria-pressed")).toBe("true");
     expect(within(screen.getByRole("listitem", { name: "ZQX EXAMPLE" })).queryByRole("button", { name: /\?$/ })).toBeNull();
     expect(posts.length).toBe(0);
     fireEvent.click(within(item).getByRole("button", { name: "Office travel?" }));
@@ -127,17 +132,112 @@ describe("Transactions", () => {
     expect(posts[0]!.body).toEqual({ txn_id: "uts", category: "office_travel" });
     expect(posts[0]!.key).toBeTruthy();
     expect(within(item).queryByRole("button", { name: "Office travel?" })).toBeNull();
-    expect((within(item).getByRole("combobox", { name: "Category for Indian Railways UTS" }) as HTMLSelectElement).value).toBe("office_travel");
+    expect(within(item).getByRole("button", { name: "Office travel" }).getAttribute("aria-pressed")).toBe("true");
   });
 
-  test("choosing a category posts update with an Idempotency-Key", async () => {
+  test("choosing a category from More… posts update with an Idempotency-Key", async () => {
     serve();
     renderPage(<TransactionsPage />);
     await screen.findByText("ZQX EXAMPLE");
-    fireEvent.change(screen.getByRole("combobox", { name: "Category for ZQX EXAMPLE" }), { target: { value: "groceries" } });
+    const item = screen.getByRole("listitem", { name: "ZQX EXAMPLE" });
+    fireEvent.click(within(item).getByRole("button", { name: "More…" }));
+    fireEvent.change(within(item).getByRole("combobox", { name: "Category for ZQX EXAMPLE" }), { target: { value: "fuel" } });
     await waitFor(() => expect(posts.length).toBe(1));
     expect(posts[0]!.url).toBe("/api/ingest/transactions/update");
+    expect(posts[0]!.body).toEqual({ txn_id: "odd", category: "fuel" });
+    expect(posts[0]!.key).toBeTruthy();
+  });
+
+  test("an HDFC row defaults to Just spending with the category chips; a chip files it and Undo files it back", async () => {
+    serve();
+    renderPage(<TransactionsPage />);
+    const item = await screen.findByRole("listitem", { name: "ZQX EXAMPLE" });
+    const pots = within(within(item).getByRole("group", { name: "What was it? ZQX EXAMPLE" })).getAllByRole("button");
+    expect(pots.map((b) => b.textContent)).toEqual(["Just spending", "A date", "Saved or invested"]);
+    // A goal and a bill appear once there is one to name (the goals and fixed payments load).
+    expect(pots[0]!.getAttribute("aria-pressed")).toBe("true");
+    expect(within(item).getByRole("group", { name: "Categories for ZQX EXAMPLE" })).toBeTruthy();
+    fireEvent.click(within(item).getByRole("button", { name: "Groceries" }));
+    await waitFor(() => expect(posts.length).toBe(1));
     expect(posts[0]!.body).toEqual({ txn_id: "odd", category: "groceries" });
+    const note = await waitFor(() => {
+      const n = toasts().find((x) => x.title === "Filed under Groceries");
+      if (!n) throw new Error("no toast yet");
+      return n;
+    });
+    note.action!.onClick();
+    await waitFor(() => expect(posts.length).toBe(2));
+    expect(posts[1]!.body).toEqual({ txn_id: "odd", category: "uncategorized" });
+  });
+
+  test("a second tap on a chip while the filing is pending sends nothing, even after a pause", async () => {
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === "POST") {
+        posts.push({ url: String(input), body: JSON.parse(String(init.body)), key: new Headers(init.headers).get("Idempotency-Key") });
+        return new Promise<Response>(() => {});
+      }
+      return new Response(JSON.stringify([ROWS[3]!]), { status: 200 });
+    }) as unknown as typeof fetch;
+    renderPage(<TransactionsPage />);
+    const item = await screen.findByRole("listitem", { name: "ZQX EXAMPLE" });
+    fireEvent.click(within(item).getByRole("button", { name: "Groceries" }));
+    await waitFor(() => expect((within(item).getByRole("button", { name: "Shopping" }) as HTMLButtonElement).disabled).toBe(true));
+    await new Promise((r) => setTimeout(r, 400));
+    fireEvent.click(within(item).getByRole("button", { name: "Shopping" }));
+    expect(posts.length).toBe(1);
+  });
+
+  test("A date files the row under Dates; a DATE note defaults to it", async () => {
+    serve();
+    renderPage(<TransactionsPage />);
+    const item = await screen.findByRole("listitem", { name: "CAFE EXAMPLE" });
+    // This row's note says DATE FOOD.
+    expect(within(item).getByRole("button", { name: "A date" }).getAttribute("aria-pressed")).toBe("true");
+    expect(within(item).getByRole("button", { name: "Just spending" }).getAttribute("aria-pressed")).toBe("false");
+    const note = row({ txn_id: "n", merchant: "CAFE TWO", note: "DATE dinner Bastian", category: "food" });
+    cleanup();
+    serve([note]);
+    renderPage(<TransactionsPage />);
+    const two = await screen.findByRole("listitem", { name: "CAFE TWO" });
+    expect(within(two).getByRole("button", { name: "A date" }).getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(within(two).getByRole("button", { name: "A date" }));
+    await waitFor(() => expect(posts.length).toBe(1));
+    expect(posts[0]!.body).toEqual({ txn_id: "n", category: "dates" });
+  });
+
+  test("a card row behaves like an HDFC row; credits and other rows keep the plain select", async () => {
+    const card = row({ txn_id: "c", merchant: "CARD SHOP", account_kind: "card", category: "shopping" });
+    serve([card, ROWS[4]!, row({ txn_id: "rd", merchant: "RD DEBIT", account_kind: "other", category: "investments" })]);
+    renderPage(<TransactionsPage />);
+    const item = await screen.findByRole("listitem", { name: "CARD SHOP" });
+    expect(within(item).getByRole("button", { name: "Just spending" }).getAttribute("aria-pressed")).toBe("true");
+    expect(within(item).getByRole("button", { name: "Shopping" }).getAttribute("aria-pressed")).toBe("true");
+    for (const name of ["DEMO CORP", "RD DEBIT"]) {
+      const plain = screen.getByRole("listitem", { name });
+      expect(within(plain).queryByRole("button", { name: "Just spending" })).toBeNull();
+      expect(within(plain).getByRole("combobox", { name: `Category for ${name}` })).toBeTruthy();
+    }
+  });
+
+  test("a goal bought from an HDFC row marks it bought, from the spending account", async () => {
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (init?.method === "POST") {
+        posts.push({ url, body: JSON.parse(String(init.body)), key: new Headers(init.headers).get("Idempotency-Key") });
+        return new Response("{}", { status: 200 });
+      }
+      if (url.startsWith("/api/ingest/transactions")) return new Response(JSON.stringify([ROWS[3]!]), { status: 200 });
+      if (url.startsWith("/api/goals")) return new Response(JSON.stringify({ goals: [{ id: "shoes", name: "Shoes", bucket: "wants" }, { id: "em", name: "Emergency", bucket: "needs" }], reserve: null }), { status: 200 });
+      return new Response("[]", { status: 200 });
+    }) as unknown as typeof fetch;
+    renderPage(<TransactionsPage />);
+    const item = await screen.findByRole("listitem", { name: "ZQX EXAMPLE" });
+    fireEvent.click(await within(item).findByRole("button", { name: "A goal" }));
+    fireEvent.change(within(item).getByRole("combobox", { name: "What you saved for" }), { target: { value: "want:shoes" } });
+    fireEvent.click(within(item).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(posts.length).toBe(1));
+    expect(posts[0]!.url).toBe("/api/wants/bought");
+    expect(posts[0]!.body).toEqual({ goal_id: "shoes", price_paise: 5_000, paid_from: { from: "spending" } });
     expect(posts[0]!.key).toBeTruthy();
   });
 

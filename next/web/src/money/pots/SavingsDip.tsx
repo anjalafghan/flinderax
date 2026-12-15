@@ -28,7 +28,16 @@ export function SavingsDip({ savings, accountName }: { savings: SavingsOut; acco
           ))}
         </ul>
       )}
-      {when && <p className="m-0 text-body-md text-muted-foreground first-letter:uppercase">{when}</p>}
+      {when &&
+        (savings.back_on_track_by ? (
+          <p className="m-0 text-body-md text-muted-foreground first-letter:uppercase">{when}</p>
+        ) : (
+          // No pace to refill at: a date on a goal sets one, and Goals is where it is given (T1-c6).
+          <Link to="/money/goals" viewTransition className="inline-flex min-h-11 items-center text-body-md text-muted-foreground underline underline-offset-4 first-letter:uppercase">
+            {when}
+            {savings.no_refill_goal ? ` (give ${savings.no_refill_goal} a date in Goals to set one)` : ""}
+          </Link>
+        ))}
     </Panel>
   );
 }

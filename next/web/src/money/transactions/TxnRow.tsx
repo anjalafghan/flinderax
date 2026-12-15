@@ -3,8 +3,10 @@ import { useState } from "react";
 
 import { Chip, pillClass } from "@/components/ui/panel";
 import { Select } from "@/components/ui/select";
+import { toast } from "@/components/ui/toast";
 import type { TxnRow as Txn } from "@/services/generated";
 import { inr, shortDate } from "../format";
+import { RowPicker } from "../picker/RowPicker";
 import { payeeOf, sourceLabel, useDeleteTxn, useUpdateTxn } from "./api";
 import { CATEGORIES, categoryLabel } from "./categories";
 
@@ -25,10 +27,17 @@ export function TxnRow({ t }: { t: Txn }) {
   const category = mine ?? t.category;
   const locked = t.category_locked || mine !== null;
   const credit = t.direction === "credit";
-  const refile = (value: string) => {
+  // A bank row is asked "what was it?" with the picker (S5-R7); its category chips come with it.
+  const picked = !credit && (t.account_kind === "spending" || t.account_kind === "card");
+  // Filing is undone by filing the row back under what it was.
+  const fileTo = (value: string, back: string | null) => {
     setChosen(value);
-    update.submit({ txn_id: t.txn_id, category: value });
+    update.submit({ txn_id: t.txn_id, category: value }, () => {
+      if (back !== null)
+        toast(`Filed under ${categoryLabel(value)}`, { action: { label: "Undo", onClick: () => fileTo(back, null) } });
+    });
   };
+  const refile = (value: string) => fileTo(value, category);
   const error = update.error ?? remove.error;
   return (
     <li aria-label={payee} className="flex flex-col gap-2 border-b border-separator py-3 last:border-b-0">
@@ -51,24 +60,27 @@ export function TxnRow({ t }: { t: Txn }) {
           {inr(t.amount_paise)}
         </p>
       </div>
+      <RowPicker t={t} payee={payee} category={category} pending={update.isPending} onFile={refile} />
       <div className="flex flex-wrap items-center gap-2">
-        <Select
-          aria-label={`Category for ${payee}`}
-          value={category}
-          onChange={(e) => refile(e.target.value)}
-          disabled={update.isPending}
-          className="h-9 w-auto min-w-40 text-label-md md:text-label-md"
-        >
-          {/* A category this list doesn't know is still shown as it is. */}
-          {!CATEGORIES.some((c) => c.value === category) && <option value={category}>{categoryLabel(category)}</option>}
-          {CATEGORIES.map((c) => (
-            <option key={c.value} value={c.value}>
-              {c.label}
-            </option>
-          ))}
-        </Select>
+        {!picked && (
+          <Select
+            aria-label={`Category for ${payee}`}
+            value={category}
+            onChange={(e) => refile(e.target.value)}
+            disabled={update.isPending}
+            className="h-9 w-auto min-w-40 text-label-md md:text-label-md"
+          >
+            {/* A category this list doesn't know is still shown as it is. */}
+            {!CATEGORIES.some((c) => c.value === category) && <option value={category}>{categoryLabel(category)}</option>}
+            {CATEGORIES.map((c) => (
+              <option key={c.value} value={c.value}>
+                {c.label}
+              </option>
+            ))}
+          </Select>
+        )}
         {/* O-5: only a suggestion; one tap files this row (and the payee's next ones). */}
-        {t.suggested_category && mine === null && t.suggested_category !== t.category && (
+        {!picked && t.suggested_category && mine === null && t.suggested_category !== t.category && (
           <button type="button" className={pillClass} disabled={update.isPending} onClick={() => refile(t.suggested_category!)}>
             {categoryLabel(t.suggested_category)}?
           </button>

@@ -9,6 +9,7 @@ export const pots: Pots = {
   savings: {
     gap_paise: 683_900,
     dipped_paise: 683_900,
+    back_with_move_paise: 0,
     no_refill_paise: 0,
     no_refill_goal: null,
     back_on_track_by: "2027-03-01",

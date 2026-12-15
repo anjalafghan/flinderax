@@ -25,7 +25,9 @@ describe("SavingsDip", () => {
 
   test("a dip with no pace says so", () => {
     show({ ...pots.savings, back_on_track_by: null, refill: [], no_refill_paise: 683_900, no_refill_goal: "Backup" });
-    expect(screen.getByText("no refill set yet")).toBeTruthy();
+    const link = screen.getByRole("link", { name: /no refill set yet/ });
+    expect(link.textContent).toBe("no refill set yet (give Backup a date in Goals to set one)");
+    expect(link.getAttribute("href")).toBe("/money/goals");
   });
 
   test("nothing when there is no gap and no dip", () => {
