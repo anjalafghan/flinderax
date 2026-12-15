@@ -690,6 +690,40 @@ async fn imported_taps_are_relinked_once_and_stay() {
     assert_eq!(five_dec_moves(&db).await, after_import, "a write after the import changes nothing on 5 Dec");
 }
 
+/// The import works each pair out as it stood when the pair came in: a card spend read after the
+/// pair never takes part of it as card money. On 5 Dec the card's next bill (₹137) is all moved by
+/// the ₹137 tap and the top-up is met, so the ₹25,000 transfer is extra savings; a ₹49 spend read
+/// on 8 Dec leaves ₹49 still to move for that bill, not paid by the 5 Dec transfer.
+#[tokio::test]
+async fn a_later_card_spend_takes_nothing_of_an_earlier_pair() {
+    let dir = scratch();
+    let old = old_db(&dir).await;
+    alter_old(&old, FIVE_DEC).await;
+    alter_old(
+        &old,
+        "DELETE FROM card_snapshots WHERE card_id = 'card1';
+         DELETE FROM card_emis WHERE card_id = 'card1';
+         DELETE FROM pending_charges WHERE card_id = 'card1';
+         INSERT INTO card_snapshots (snapshot_id, card_id, total_due_paise, outstanding_paise, unbilled_spent_paise, unbilled_credit_paise, created_at, is_starting, statement_on) VALUES
+           ('s5', 'card1', 0, 13700, NULL, NULL, '2026-12-05 09:00:00', 1, NULL),
+           ('s8', 'card1', 0, 18600, NULL, NULL, '2026-12-08 09:00:00', 0, NULL);
+         INSERT INTO moves (move_id, user_id, kind, move_key, amount_paise, mode, from_account_id, to_account_id, created_at, source) VALUES
+           ('met', 'u1', 'allocation', '2026-12-01', 100000000, 'already_covered', 'a_hdfc', 'a_kotak', '2026-12-01 09:00:00', 'tap');",
+    )
+    .await;
+    let new = dir.join("new.db");
+    import::run(&old, &new, &dir.join("backups"), today()).await.unwrap();
+    let db = open(&new).await;
+    let own: Vec<(String, String, String, i64)> = sqlx::query_as(
+        "SELECT to_txn_id, kind, move_key, SUM(amount_paise) FROM moves WHERE source = 'bank' AND tap_id IS NULL AND to_txn_id IN ('c25000', 'c25982') GROUP BY 1, 2, 3 ORDER BY 1, 2, 3",
+    )
+    .fetch_all(&db)
+    .await
+    .unwrap();
+    let savings = |txn: &str, paise: i64| (txn.to_string(), "allocation".to_string(), "2026-12-01".to_string(), paise);
+    assert_eq!(own, [savings("c25000", 2_500_000), savings("c25982", 200)], "{:?}", five_dec_moves(&db).await);
+}
+
 /// Stage 3: every want goal arrives as an envelope, unchanged. Its target, date, priority, repeat,
 /// money and skips are the old ones; its monthly amount is unset ("follow the date", the Stage 2
 /// pace); the report only counts them.

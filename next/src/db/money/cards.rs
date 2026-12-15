@@ -93,27 +93,41 @@ type CardRow = (String, String, Option<i64>, Option<i64>, Option<String>, Option
 
 /// Breakdowns for all of a user's cards (or only `only_card`), in the order they were added.
 pub async fn load_breakdowns(conn: &mut SqliteConnection, user_id: &str, only_card: Option<&str>, today: Date, offset_minutes: i64) -> sqlx::Result<Vec<CardBreakdown>> {
+    breakdowns(conn, user_id, only_card, today, offset_minutes, None).await
+}
+
+/// Every card's breakdown as it stood at the instant `at` (`…Z`, on the local day `today`): the
+/// last figures read by then and the charges pending then (S2-R51, the import's working of a pair).
+pub async fn load_breakdowns_at(conn: &mut SqliteConnection, user_id: &str, today: Date, at: &str, offset_minutes: i64) -> sqlx::Result<Vec<CardBreakdown>> {
+    breakdowns(conn, user_id, None, today, offset_minutes, Some(at)).await
+}
+
+async fn breakdowns(conn: &mut SqliteConnection, user_id: &str, only_card: Option<&str>, today: Date, offset_minutes: i64, at: Option<&str>) -> sqlx::Result<Vec<CardBreakdown>> {
     let cards: Vec<CardRow> = sqlx::query_as(
         "SELECT c.card_id, c.card_name, c.statement_day, c.due_day, c.pay_from_account_id,
                 s.unbilled_spent_paise, s.unbilled_credit_paise, s.total_due_paise, s.outstanding_paise, s.created_at
            FROM cards c
            LEFT JOIN card_snapshots s ON s.snapshot_id = (
-               SELECT snapshot_id FROM card_snapshots WHERE card_id = c.card_id ORDER BY created_at DESC, rowid DESC LIMIT 1)
+               SELECT snapshot_id FROM card_snapshots WHERE card_id = c.card_id AND (?3 IS NULL OR created_at <= ?3) ORDER BY created_at DESC, rowid DESC LIMIT 1)
           WHERE c.user_id = ?1 AND (?2 IS NULL OR c.card_id = ?2)
           ORDER BY c.created_at, c.rowid",
     )
     .bind(user_id)
     .bind(only_card)
+    .bind(at)
     .fetch_all(&mut *conn)
     .await?;
     let emis = emi_sums(&mut *conn, user_id, today).await?;
     let since = (today - Duration::days(PENDING_DAYS)).to_string();
     let pending: HashMap<String, i64> = sqlx::query_as::<_, (String, i64)>(
         "SELECT p.card_id, SUM(p.amount_paise) FROM pending_charges p JOIN cards c ON c.card_id = p.card_id
-          WHERE c.user_id = ? AND p.cleared_at IS NULL AND p.created_at >= ? GROUP BY p.card_id",
+          WHERE c.user_id = ?1 AND p.created_at >= ?2
+            AND (?3 IS NULL AND p.cleared_at IS NULL OR ?3 IS NOT NULL AND p.created_at <= ?3 AND (p.cleared_at IS NULL OR p.cleared_at > ?3))
+          GROUP BY p.card_id",
     )
     .bind(user_id)
     .bind(&since)
+    .bind(at)
     .fetch_all(&mut *conn)
     .await?
     .into_iter()
