@@ -1177,7 +1177,8 @@ INSERT INTO card_running_state (card_id, last_total_due_paise, last_delta_paise)
 -- People and Health (Stage 4): imported.
 INSERT INTO people (person_id, user_id, name, circle, every_days, last_contact_on, note, created_at) VALUES
   ('p1', 'u1', 'Friend B', 'close', NULL, NULL, '', '2026-11-05 09:00:00'),
-  ('p2', 'u1', 'Friend A', 'friend', 30, '2026-12-03', 'Likes tea', '2026-11-05 09:01:00');
+  ('p2', 'u1', 'Friend A', 'friend', 30, '2026-12-03', 'Likes tea', '2026-11-05 09:01:00'),
+  ('p3', 'u1', 'Friend C', 'work', 30, '2026-11-20', '', '2026-11-05 09:04:00');
 INSERT INTO person_dates (date_id, user_id, person_id, kind, label, month, day, year, remind_days, gift_budget_paise, created_at) VALUES
   ('pd1', 'u1', 'p2', 'birthday', '', 4, 12, 1995, 7, 200000, '2026-11-05 09:02:00');
 INSERT INTO touches (touch_id, user_id, person_id, on_day, kind, cost_paise, note, created_at) VALUES

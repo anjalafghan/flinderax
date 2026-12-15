@@ -19,6 +19,8 @@ pub const TOKEN_DENIED: &[&str] = &[
     "/api/push",
     "/api/me",
     "/api/week",
+    "/api/people",
+    "/api/health",
     "/api/reminders",
     "/api/internal",
     "/api/hook",

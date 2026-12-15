@@ -22,6 +22,9 @@ const GoalsPage = sub("MoneyGoalsPage");
 const PlanPage = sub("MoneyPlanPage");
 const TransactionsPage = lazy(() => import("./pages/Transactions"));
 const MePage = lazy(() => import("./pages/Me"));
+const HealthPage = lazy(() => import("./me/Health"));
+const PeoplePage = lazy(() => import("./people/People"));
+const PersonPage = lazy(() => import("./people/Person"));
 const DatesApp = lazy(() => import("./joy/DatesApp"));
 const EnvelopePage = lazy(() => import("./joy/pages/EnvelopePage"));
 
@@ -71,6 +74,9 @@ function App() {
               <Route path="/money/plan" element={<PlanPage />} />
               <Route path="/joy/*" element={<DatesApp />} />
               <Route path="/me" element={<MePage />} />
+              <Route path="/me/health" element={<HealthPage />} />
+              <Route path="/people" element={<PeoplePage />} />
+              <Route path="/people/:id" element={<PersonPage />} />
             </Route>
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>

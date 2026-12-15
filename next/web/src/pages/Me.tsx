@@ -2,7 +2,7 @@ import { useNavigate } from "react-router-dom";
 import { LogOut } from "lucide-react";
 
 import { useAuth } from "@/context/AuthContext";
-import { pillClass } from "@/components/ui/panel";
+import { PillLink, pillClass } from "@/components/ui/panel";
 import { DatesSettingsCards } from "@/joy/pages/SettingsPage";
 import { BankTexts } from "@/me/BankTexts";
 import { Connector } from "@/me/Connector";
@@ -25,6 +25,10 @@ export default function MePage() {
   };
   return (
     <Placeholder place="Me">
+      <div className="mt-6 flex flex-wrap gap-2">
+        <PillLink to="/me/health">Health</PillLink>
+        <PillLink to="/people">People</PillLink>
+      </div>
       <div className="mt-6 flex flex-col gap-6">
         <Connector />
         <BankTexts />
