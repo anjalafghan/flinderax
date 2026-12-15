@@ -174,3 +174,20 @@ async fn a_top_up_never_takes_an_unrelated_debit_of_its_amount() {
     assert_eq!(category(&t, &shop).await, "groceries");
     assert_eq!(category(&t, &real).await, "transfer");
 }
+
+/// Fix round 1 (I-2): a wallet is never the spending account or the reserve (it would become half
+/// of a transfer and its top-ups would never pair), so the API refuses that role for it.
+#[tokio::test]
+async fn a_wallet_is_never_spending_or_reserve() {
+    let t = super::app().await;
+    let s = person(&t).await;
+    for role in ["spending", "reserve"] {
+        let r = post_as(&t, &s, "/api/account/create", json!({"name": "RWallet", "kind": "wallet", "role": role, "text_names": "RWallet"})).await;
+        assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{role}: {}", r.text);
+        assert_eq!(r.json["field"], "role", "{}", r.text);
+    }
+    let n: i64 = sqlx::query_scalar("SELECT count(*) FROM accounts WHERE user_id = ?").bind(&s.user_id).fetch_one(&t.db).await.unwrap();
+    assert_eq!(n, 0);
+    let ok = post_as(&t, &s, "/api/account/create", json!({"name": "RWallet", "kind": "wallet", "role": "other"})).await;
+    assert_eq!(ok.status, StatusCode::OK, "{}", ok.text);
+}

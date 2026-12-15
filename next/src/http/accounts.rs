@@ -241,6 +241,10 @@ pub async fn create(State(state): State<AppState>, Extension((user_id, _)): User
     let Some(role) = Role::ALL.into_iter().find(|r| r.as_str() == role) else {
         return Ok(invalid_field("role", "role must be spending, reserve or other"));
     };
+    // A wallet is spent from beside the spending account, never one side of a transfer.
+    if kind == Kind::Wallet && role != Role::Other {
+        return Ok(invalid_field("role", "A wallet is neither the spending account nor the reserve: role must be other"));
+    }
     let last4 = match clean_last4(p.last_4_digits.as_deref()) {
         Ok(l) => l,
         Err(r) => return Ok(r),
