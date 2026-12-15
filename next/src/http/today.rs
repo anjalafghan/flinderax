@@ -45,7 +45,7 @@ fn gaps(plan: &Plan) -> Vec<GapIn> {
 pub async fn today(State(state): State<AppState>, Extension((user_id, _)): User) -> Result<Json<TodayOut>, AppError> {
     let (_, plan) = plan_for(&state, &user_id).await?;
     let texts = store::unrecognized(&state.db, &user_id, state.now()).await?.len();
-    let did_it_happen = pending(&state.db, &user_id).await?.len();
+    let did_it_happen = pending(&state.db, &user_id, state.today(), state.utc_offset_minutes).await?.len();
     let reserve_name = plan.accounts.iter().find(|a| Some(a.account_id.as_str()) == plan.pots.savings.account_id.as_deref()).map_or_else(|| "Savings".to_string(), |a| a.name.clone());
     let counts = AlertCounts {
         gaps: gaps(&plan),
