@@ -56,3 +56,11 @@ fn typed_values_become_tenths() {
     assert_eq!(tenths("abc"), None);
     assert_eq!(tenths(".5"), None);
 }
+
+#[test]
+fn next_due_is_the_earlier_of_weight_and_waist() {
+    let r = [mark(Kind::Weight, date!(2026 - 09 - 13), Some(705)), mark(Kind::Waist, date!(2026 - 11 - 20), Some(820))];
+    assert_eq!(health_out(&r, date!(2026 - 12 - 01)).next_due, Some(date!(2026 - 12 - 13)));
+    let r = [mark(Kind::Weight, date!(2026 - 11 - 20), Some(705)), mark(Kind::Waist, date!(2026 - 09 - 13), Some(820))];
+    assert_eq!(health_out(&r, date!(2026 - 12 - 01)).next_due, Some(date!(2026 - 12 - 13)));
+}

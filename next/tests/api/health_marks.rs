@@ -44,8 +44,8 @@ async fn add_and_read_back() {
     assert_eq!(h["waist"], json!([{"on": "2026-12-01", "value_x10": 825}]));
     assert_eq!(h["last_checkup"], "2026-11-02");
     assert_eq!((h["due"].clone(), h["next_due"].clone()), (Value::Null, json!("2027-03-01")));
-    // value_x10 may be sent directly; the reading can be deleted.
-    let r = post_as(&t, &s, "/api/health/add", json!({"kind": "weight", "measured_on": "2026-12-10", "value_x10": 688})).await;
+    // A reading can be deleted.
+    let r = post_as(&t, &s, "/api/health/add", json!({"kind": "weight", "measured_on": "2026-12-10", "value": "68.8"})).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.text);
     let id: String = sqlx::query_scalar("SELECT mark_id FROM health_marks WHERE user_id = ? AND value_x10 = 688").bind(&s.user_id).fetch_one(&t.db).await.unwrap();
     let r = post_as(&t, &s, "/api/health/delete", json!({"mark_id": id})).await;

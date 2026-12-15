@@ -1682,6 +1682,6 @@ measured_on: string,
 /**
  * As typed: "70.5".
  */
-value: string | null, value_x10: number | null, note: string | null, };
+value: string | null, note: string | null, };
 
 export type DeleteBody = { mark_id: string, };

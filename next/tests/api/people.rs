@@ -145,13 +145,27 @@ async fn partner_sees_none_of_it() {
     let a = person(&t).await;
     let b = person(&t).await;
     let id = add(&t, &a, "Friend A", json!(30)).await;
-    let c = ok(&t, &a, "/api/people/caught-up", json!({"person_id": id})).await;
-    assert_eq!(c["people"].as_array().unwrap().len(), 1);
-    let cid = t.scalar(&format!("SELECT COUNT(*) FROM catch_ups WHERE person_id = '{id}'")).await;
-    assert_eq!(cid, 1);
-    let catch_up_id: String = sqlx::query_scalar("SELECT catch_up_id FROM catch_ups WHERE person_id = ?").bind(&id).fetch_one(&t.db).await.unwrap();
+    ok(&t, &a, "/api/people/caught-up", json!({"person_id": id, "on": "2026-12-10"})).await;
     ok(&t, &a, "/api/people/dates/create", json!({"person_id": id, "kind": "birthday", "month": 3, "day": 4})).await;
-    let date_id: String = sqlx::query_scalar("SELECT date_id FROM person_dates WHERE person_id = ?").bind(&id).fetch_one(&t.db).await.unwrap();
+    ok(&t, &a, "/api/people/facts/create", json!({"person_id": id, "text": "likes tea"})).await;
+    ok(&t, &a, "/api/people/followups/create", json!({"person_id": id, "text": "send the photos"})).await;
+    let one = |sql: String| {
+        let db = t.db.clone();
+        async move { sqlx::query_scalar::<_, String>(sqlx::AssertSqlSafe(sql)).fetch_one(&db).await.unwrap() }
+    };
+    let catch_up_id = one(format!("SELECT catch_up_id FROM catch_ups WHERE person_id = '{id}'")).await;
+    let date_id = one(format!("SELECT date_id FROM person_dates WHERE person_id = '{id}'")).await;
+    let fact_id = one(format!("SELECT fact_id FROM person_facts WHERE person_id = '{id}'")).await;
+    let followup_id = one(format!("SELECT followup_id FROM followups WHERE person_id = '{id}'")).await;
+    // A's follow-up is done, so its undo has something to undo.
+    ok(&t, &a, "/api/people/followups/done", json!({"followup_id": followup_id})).await;
+    let before = [
+        t.scalar(&format!("SELECT COUNT(*) FROM people WHERE person_id = '{id}' AND name = 'Friend A' AND every_days = 30 AND archived = 0")).await,
+        t.scalar("SELECT COUNT(*) FROM catch_ups").await,
+        t.scalar("SELECT COUNT(*) FROM person_dates WHERE month = 3 AND day = 4").await,
+        t.scalar("SELECT COUNT(*) FROM person_facts").await,
+        t.scalar("SELECT COUNT(*) FROM followups WHERE done_on IS NOT NULL").await,
+    ];
     assert_eq!(get_as(&t, &b, "/api/people").await.json["people"], json!([]));
     assert_eq!(get_as(&t, &b, &format!("/api/people/{id}")).await.status, StatusCode::NOT_FOUND);
     for (path, body) in [
@@ -164,15 +178,25 @@ async fn partner_sees_none_of_it() {
         ("/api/people/dates/update", json!({"date_id": date_id, "kind": "birthday", "month": 1, "day": 1})),
         ("/api/people/dates/delete", json!({"date_id": date_id})),
         ("/api/people/facts/create", json!({"person_id": id, "text": "x"})),
+        ("/api/people/facts/delete", json!({"fact_id": fact_id})),
         ("/api/people/followups/create", json!({"person_id": id, "text": "x"})),
-        ("/api/people/followups/done", json!({"followup_id": "nope"})),
+        ("/api/people/followups/done", json!({"followup_id": followup_id})),
+        ("/api/people/followups/undo", json!({"followup_id": followup_id})),
+        ("/api/people/followups/delete", json!({"followup_id": followup_id})),
     ] {
         let r = post_as(&t, &b, path, body).await;
         assert_eq!(r.status, StatusCode::NOT_FOUND, "{path}: {}", r.text);
     }
     // Nothing of A's changed.
-    assert_eq!(t.scalar(&format!("SELECT COUNT(*) FROM catch_ups WHERE person_id = '{id}'")).await, 1);
-    assert_eq!(get_as(&t, &a, "/api/people").await.json["people"][0]["name"], "Friend A");
+    let after = [
+        t.scalar(&format!("SELECT COUNT(*) FROM people WHERE person_id = '{id}' AND name = 'Friend A' AND every_days = 30 AND archived = 0")).await,
+        t.scalar("SELECT COUNT(*) FROM catch_ups").await,
+        t.scalar("SELECT COUNT(*) FROM person_dates WHERE month = 3 AND day = 4").await,
+        t.scalar("SELECT COUNT(*) FROM person_facts").await,
+        t.scalar("SELECT COUNT(*) FROM followups WHERE done_on IS NOT NULL").await,
+    ];
+    assert_eq!(before, after);
+    assert_eq!(before, [1, 1, 1, 1, 1]);
 }
 
 #[tokio::test]
@@ -185,4 +209,46 @@ async fn same_catch_up_twice_with_one_key_is_one() {
         assert_eq!(r.status, StatusCode::OK, "{}", r.text);
     }
     assert_eq!(t.scalar(&format!("SELECT COUNT(*) FROM catch_ups WHERE person_id = '{id}'")).await, 1);
+}
+
+/// Production already ran the import, so a migration gives every person with a last_contact_on a
+/// catch-up row for it: then an undo, which recomputes from the rows, keeps the imported day.
+#[tokio::test]
+async fn an_imported_last_contact_survives_an_undo() {
+    let t = app_at_wed().await;
+    let s = person(&t).await;
+    let id = add(&t, &s, "Friend A", json!(30)).await;
+    // As the import left it: a day, and no catch-up row behind it.
+    t.exec(&format!("UPDATE people SET last_contact_on = '2026-12-03' WHERE person_id = '{id}'")).await;
+    sqlx::raw_sql(include_str!("../../migrations/20270101000018_people_last_contact_rows.sql")).execute(&t.db).await.unwrap();
+    assert_eq!(t.scalar(&format!("SELECT COUNT(*) FROM catch_ups WHERE person_id = '{id}' AND on_day = '2026-12-03'")).await, 1);
+    // Running it again adds nothing.
+    sqlx::raw_sql(include_str!("../../migrations/20270101000018_people_last_contact_rows.sql")).execute(&t.db).await.unwrap();
+    assert_eq!(t.scalar(&format!("SELECT COUNT(*) FROM catch_ups WHERE person_id = '{id}'")).await, 1);
+    ok(&t, &s, "/api/people/caught-up", json!({"person_id": id, "on": "2026-12-12"})).await;
+    let detail = get_as(&t, &s, &format!("/api/people/{id}")).await.json;
+    assert_eq!(detail["person"]["last_contact_on"], "2026-12-12");
+    let newest = detail["catch_ups"][0]["catch_up_id"].clone();
+    let after = ok(&t, &s, "/api/people/caught-up/undo", json!({"catch_up_id": newest})).await;
+    assert_eq!(row(&after, &id)["last_contact_on"], "2026-12-03");
+    // A person who was never caught up stays that way.
+    let other = add(&t, &s, "Friend B", Value::Null).await;
+    sqlx::raw_sql(include_str!("../../migrations/20270101000018_people_last_contact_rows.sql")).execute(&t.db).await.unwrap();
+    assert_eq!(t.scalar(&format!("SELECT COUNT(*) FROM catch_ups WHERE person_id = '{other}'")).await, 0);
+}
+
+/// An earlier catch-up never moves a newer last_contact_on back, and undoing a catch-up that was
+/// not the latest leaves it.
+#[tokio::test]
+async fn last_contact_is_exactly_the_latest_catch_up() {
+    let t = app_at_wed().await;
+    let s = person(&t).await;
+    let id = add(&t, &s, "Friend A", json!(30)).await;
+    ok(&t, &s, "/api/people/caught-up", json!({"person_id": id, "on": "2026-12-10"})).await;
+    ok(&t, &s, "/api/people/caught-up", json!({"person_id": id, "on": "2026-12-01"})).await;
+    let detail = get_as(&t, &s, &format!("/api/people/{id}")).await.json;
+    assert_eq!(detail["person"]["last_contact_on"], "2026-12-10");
+    let older = detail["catch_ups"].as_array().unwrap().iter().find(|c| c["on_day"] == "2026-12-01").unwrap()["catch_up_id"].clone();
+    let after = ok(&t, &s, "/api/people/caught-up/undo", json!({"catch_up_id": older})).await;
+    assert_eq!(row(&after, &id)["last_contact_on"], "2026-12-10");
 }

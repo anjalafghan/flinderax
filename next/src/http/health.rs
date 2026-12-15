@@ -1,7 +1,7 @@
 //! Health (Stage 4): a weight and a waist every three months, and check-ups.
 //!
 //! * `GET /api/health` → `HealthOut`.
-//! * `POST /api/health/add {kind, measured_on, value | value_x10, note?}`: `value` is the typed
+//! * `POST /api/health/add {kind, measured_on, value, note?}`: `value` is the typed
 //!   "70.5" (705 tenths). Weight 20.0-300.0, waist 40.0-200.0 (422 `value`); a future or unreadable
 //!   day is 422 `measured_on`; a check-up takes no value. Answers `HealthOut`.
 //! * `POST /api/health/delete {mark_id}`: another person's id is 404. Answers `HealthOut`.
@@ -38,7 +38,6 @@ pub struct AddBody {
     pub measured_on: String,
     /// As typed: "70.5".
     pub value: Option<String>,
-    pub value_x10: Option<i64>,
     pub note: Option<String>,
 }
 
@@ -66,13 +65,10 @@ pub async fn add(State(state): State<AppState>, Extension((user_id, _)): User, J
         return Ok(invalid_field("note", "A note is at most 400 characters."));
     }
     let value = match kind {
-        Kind::Checkup if b.value.is_some() || b.value_x10.is_some() => return Ok(invalid_field("value", "A check-up has no value.")),
+        Kind::Checkup if b.value.is_some() => return Ok(invalid_field("value", "A check-up has no value.")),
         Kind::Checkup => None,
         _ => {
-            let typed = match (&b.value, b.value_x10) {
-                (Some(text), _) => tenths(text),
-                (None, v) => v,
-            };
+            let typed = b.value.as_deref().and_then(tenths);
             let range = if kind == Kind::Weight { 200..=3000 } else { 400..=2000 };
             match typed.filter(|v| range.contains(v)) {
                 Some(v) => Some(v),

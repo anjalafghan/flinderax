@@ -122,15 +122,7 @@ pub async fn add_catch_up(conn: &mut SqliteConnection, user_id: &str, person_id:
         .bind(crate::time::to_rfc3339(now))
         .execute(&mut *conn)
         .await?;
-    // A person's last_contact_on never goes backwards on a new catch-up: it is the latest day of
-    // their catch-ups, or the day the old app recorded, whichever is later.
-    sqlx::query("UPDATE people SET last_contact_on = ? WHERE user_id = ? AND person_id = ? AND (last_contact_on IS NULL OR last_contact_on < ?)")
-        .bind(on.to_string())
-        .bind(user_id)
-        .bind(person_id)
-        .bind(on.to_string())
-        .execute(conn)
-        .await?;
+    refresh_last_contact(conn, user_id, person_id).await?;
     Ok(())
 }
 
