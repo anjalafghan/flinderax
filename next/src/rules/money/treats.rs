@@ -167,6 +167,76 @@ pub fn decide(input: &PlanInput, plan: &Plan, action: &TreatAction, new_id: &mut
     }
 }
 
+/// One treat on the page.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
+pub struct TreatOut {
+    pub id: String,
+    pub name: String,
+    pub kind: TreatKind,
+    pub cost_paise: Option<i64>,
+    pub unlock_weeks: Option<i64>,
+    pub unlock_jar_paise: Option<i64>,
+    pub state: TreatState,
+    #[ts(type = "string | null")]
+    pub last_enjoyed: Option<Date>,
+}
+
+/// A treat enjoyed that can still be cancelled (M5: the treats' own list, never `TakeBackOut`): a
+/// money treat whose take back has not moved, or a free treat enjoyed this pay period.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
+pub struct OpenTreat {
+    pub claim_id: String,
+    pub treat_id: String,
+    pub name: String,
+    #[ts(type = "string")]
+    pub on: Date,
+    pub take_back_id: Option<String>,
+    /// What waits to move (0 for a free treat).
+    pub amount_paise: i64,
+}
+
+/// The treats page: the jar, the list (archived ones left out) and what can still be undone.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
+pub struct TreatsOut {
+    pub jar: super::treat_jar::TreatJarOut,
+    pub treats: Vec<TreatOut>,
+    pub open: Vec<OpenTreat>,
+}
+
+/// [`TreatsOut`] of the settled `input` and `plan`.
+pub fn treats_out(input: &PlanInput, plan: &Plan) -> TreatsOut {
+    let t = &input.treat;
+    let treats = t
+        .treats
+        .iter()
+        .filter(|x| !x.archived)
+        .map(|x| TreatOut {
+            id: x.id.clone(),
+            name: x.name.clone(),
+            kind: x.kind,
+            cost_paise: x.cost,
+            unlock_weeks: x.unlock_weeks,
+            unlock_jar_paise: x.unlock_jar,
+            state: state_of(input, plan, x),
+            last_enjoyed: last_enjoyed(input, &x.id),
+        })
+        .collect();
+    let open = t
+        .claims
+        .iter()
+        .filter_map(|c| {
+            let name = t.treats.iter().find(|x| x.id == c.treat_id).map_or_else(String::new, |x| x.name.clone());
+            let amount = match &c.take_back_id {
+                Some(tb) => input.take_backs.iter().find(|x| &x.id == tb && x.moved_on.is_none())?.amount,
+                None if c.on >= plan.period.start => 0,
+                None => return None,
+            };
+            Some(OpenTreat { claim_id: c.id.clone(), treat_id: c.treat_id.clone(), name, on: c.on, take_back_id: c.take_back_id.clone(), amount_paise: amount })
+        })
+        .collect();
+    TreatsOut { jar: plan.treat_jar.clone(), treats, open }
+}
+
 #[cfg(test)]
 #[path = "treats_tests.rs"]
 mod tests;

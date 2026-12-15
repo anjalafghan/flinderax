@@ -43,10 +43,15 @@ pub(crate) async fn begin_write_settled(state: &AppState, user_id: &str) -> Resu
 /// Ends a write: settles again in its transaction (goal sync, postings, and the S2-R22 ratchet, so a
 /// write that closes a reserve gap lowers a before-answer's undated amount at once), then commits.
 /// The plan after the write.
-pub(crate) async fn finish_write(state: &AppState, user_id: &str, mut tx: Transaction<'static, Sqlite>) -> Result<Plan, AppError> {
+pub(crate) async fn finish_write(state: &AppState, user_id: &str, tx: Transaction<'static, Sqlite>) -> Result<Plan, AppError> {
+    Ok(finish_write_settled(state, user_id, tx).await?.plan)
+}
+
+/// [`finish_write`], with the input it planned from.
+pub(crate) async fn finish_write_settled(state: &AppState, user_id: &str, mut tx: Transaction<'static, Sqlite>) -> Result<Settled, AppError> {
     let s = settled(&mut tx, user_id, state.today(), state.now(), state.utc_offset_minutes, Mode::Write).await?.ok_or_else(|| internal("settling refused to write"))?;
     tx.commit().await?;
-    Ok(s.plan)
+    Ok(s)
 }
 
 /// The money routes, signed in.

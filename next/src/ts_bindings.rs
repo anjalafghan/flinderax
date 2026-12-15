@@ -201,6 +201,18 @@ types!(
     crate::rules::money::treat_jar::SweepDue,
     crate::rules::money::treat_jar::SweepPart,
     crate::rules::money::treat_jar::TreatProposal,
+    crate::rules::money::treat_jar::TreatKind,
+    crate::rules::money::treats::TreatsOut,
+    crate::rules::money::treats::TreatOut,
+    crate::rules::money::treats::OpenTreat,
+    crate::rules::money::treats::TreatState,
+    crate::http::treats::TreatBody,
+    crate::http::treats::TreatIdBody,
+    crate::http::treats::EnjoyBody,
+    crate::http::treats::ClaimBody,
+    crate::http::treats::TreatMovedBody,
+    crate::http::treats::TreatBudgetBody,
+    crate::http::treats::TreatSettingsBody,
 );
 
 fn config() -> Config {

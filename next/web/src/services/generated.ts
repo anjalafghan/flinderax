@@ -1634,3 +1634,31 @@ export type TreatProposal = { paise: number,
  * "January money".
  */
 from_label: string, text: string, };
+
+export type TreatKind = "money" | "free";
+
+export type TreatsOut = { jar: TreatJarOut, treats: Array<TreatOut>, open: Array<OpenTreat>, };
+
+export type TreatOut = { id: string, name: string, kind: TreatKind, cost_paise: number | null, unlock_weeks: number | null, unlock_jar_paise: number | null, state: TreatState, last_enjoyed: string | null, };
+
+export type OpenTreat = { claim_id: string, treat_id: string, name: string, on: string, take_back_id: string | null, 
+/**
+ * What waits to move (0 for a free treat).
+ */
+amount_paise: number, };
+
+export type TreatState = "unlocked" | { "locked": string };
+
+export type TreatBody = { treat_id: string | null, name: string, kind: "money" | "free", cost_paise: number | null, unlock_weeks: number | null, unlock_jar_paise: number | null, };
+
+export type TreatIdBody = { treat_id: string, };
+
+export type EnjoyBody = { treat_id: string, expect_unlocked_paise: number, };
+
+export type ClaimBody = { claim_id: string, };
+
+export type TreatMovedBody = { take_back_id: string, };
+
+export type TreatBudgetBody = { answer: "approve" | "decline", paise: number, };
+
+export type TreatSettingsBody = { on: boolean, };

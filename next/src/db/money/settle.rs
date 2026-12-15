@@ -64,6 +64,10 @@ pub async fn settled(conn: &mut SqliteConnection, user_id: &str, today: Date, no
         let Some(synced) = sync_goals(conn, user_id, &input, &p, now, offset_minutes, mode).await? else { return Ok(None) };
         // Weeks that can no longer change are frozen, once (Stage 4).
         let Some(froze) = crate::db::week::freeze(conn, user_id, &input, &p, now, mode).await? else { return Ok(None) };
+        // The treat jar: this period's line frozen at its first move, and each due sweep, once.
+        let Some(month) = super::treats::treat_month(conn, user_id, &input, &p, now, mode == Mode::Look).await? else { return Ok(None) };
+        let Some(swept) = super::treats::sweep(conn, user_id, today, &p, now, mode == Mode::Look).await? else { return Ok(None) };
+        let froze = froze || month || swept;
         let Some(lowered) = lower_undated(conn, user_id, &input, mode).await? else { return Ok(None) };
         #[cfg(test)]
         let lowered = lowered | never_settles::pass(conn, user_id, now).await?;
@@ -240,8 +244,10 @@ async fn sync_goals(conn: &mut SqliteConnection, user_id: &str, input: &PlanInpu
     let have = goals::period_rows(conn, user_id, &key).await?;
     let bought = |id: &str| input.goals.iter().any(|g| g.id == id && g.bought);
     let day = |s: &str| parse_ymd_prefix(s).unwrap_or(input.today);
+    let fills = super::treats::fill_rows(conn, user_id, &key).await?;
     let mut frozen: Vec<(String, i64)> = Vec::new();
     let mut want: Vec<(String, String, i64, Date)> = Vec::new();
+    let mut want_fills: Vec<(String, i64, Date)> = Vec::new();
     for (goal, move_ref, amount, on) in have.iter().filter(|r| bought(&r.0)) {
         match frozen.iter_mut().find(|f| f.0 == *goal) {
             Some(f) => f.1 = f.1.saturating_add(*amount),
@@ -251,14 +257,19 @@ async fn sync_goals(conn: &mut SqliteConnection, user_id: &str, input: &PlanInpu
     }
     // S4-R2: a frozen move keeps its rows only while they hold no more than it moved now; one that
     // shrank (moved less, a relink to a smaller credit) is refilled from what it is now.
-    let held = |m: &str| have.iter().filter(|r| !bought(&r.0) && r.1 == m).map(|r| r.2).fold(0i64, i64::saturating_add);
+    // The jar's fill of a move counts with that move's goal rows (Stage 4).
+    let filled = |m: &str| fills.iter().filter(|r| r.0 == m).map(|r| r.1).fold(0i64, i64::saturating_add);
+    let held = |m: &str| have.iter().filter(|r| !bought(&r.0) && r.1 == m).map(|r| r.2).fold(0i64, i64::saturating_add).saturating_add(filled(m));
     let amount = |m: &str| input.allocation.moves.iter().find(|x| x.move_ref == m).map_or(0, |x| x.amount);
     let recorded: Vec<&str> = move_share::frozen_moves(input)
         .into_iter()
-        .filter(|m| have.iter().any(|r| !bought(&r.0) && r.1 == *m) && held(m) <= amount(m))
+        .filter(|m| (have.iter().any(|r| !bought(&r.0) && r.1 == *m) || fills.iter().any(|r| r.0 == *m)) && held(m) <= amount(m))
         .collect();
     for (goal, move_ref, amount, on) in have.iter().filter(|r| !bought(&r.0) && recorded.contains(&r.1.as_str())) {
         want.push((goal.clone(), move_ref.clone(), *amount, day(on)));
+    }
+    for (move_ref, amount, on) in fills.iter().filter(|r| recorded.contains(&r.0.as_str())) {
+        want_fills.push((move_ref.clone(), *amount, day(on)));
     }
     for s in move_share::shares_with(input, &p.budget, to_archived, &frozen) {
         if recorded.contains(&s.move_ref.as_str()) {
@@ -266,21 +277,31 @@ async fn sync_goals(conn: &mut SqliteConnection, user_id: &str, input: &PlanInpu
         }
         let at = input.allocation.moves.iter().find(|m| m.move_ref == s.move_ref).map(|m| m.at.as_str());
         let on = at.and_then(|a| local_day_of(a, offset_minutes)).unwrap_or(input.today);
-        let move_share::FillTarget::Goal(goal) = s.target else { continue };
-        want.push((goal, s.move_ref, s.paise, on));
+        match s.target {
+            move_share::FillTarget::Goal(goal) => want.push((goal, s.move_ref, s.paise, on)),
+            move_share::FillTarget::TreatJar if s.paise > 0 => want_fills.push((s.move_ref, s.paise, on)),
+            move_share::FillTarget::TreatJar => {}
+        }
     }
     for (goal, amount) in move_share::keep_shares(&p.budget).into_iter().filter(|(g, _)| !bought(g)) {
         want.push((goal, "keep".into(), amount, input.today));
     }
     want.sort();
+    want_fills.sort();
     let same = want.len() == have.len() && want.iter().zip(&have).all(|(w, h)| w.0 == h.0 && w.1 == h.1 && w.2 == h.2);
-    if same {
+    let same_fills = want_fills.len() == fills.len() && want_fills.iter().zip(&fills).all(|(w, h)| w.0 == h.0 && w.1 == h.1);
+    if same && same_fills {
         return Ok(Some(false));
     }
     if mode == Mode::Look {
         return Ok(None);
     }
-    goals::write_move_rows(conn, user_id, &key, &want, now).await?;
+    if !same {
+        goals::write_move_rows(conn, user_id, &key, &want, now).await?;
+    }
+    if !same_fills {
+        super::treats::write_fills(conn, user_id, &key, &want_fills, now).await?;
+    }
     Ok(Some(true))
 }
 
