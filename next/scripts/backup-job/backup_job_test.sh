@@ -45,7 +45,16 @@ out="$(FAKE_NO_ITEM=1 bash "$HERE/install.sh" 2>&1)"; code=$?
 
 bash "$HERE/install.sh" --dest "$DEST" > "$T/install.out" 2>&1 && ok "installs with the item" || { bad "install failed"; cat "$T/install.out"; }
 [[ -f "$PLIST" ]] && plutil -lint "$PLIST" > /dev/null && ok "plist passes plutil -lint" || bad "plist missing or invalid"
-grep -q "$REPO/next/scripts/backup-job/joy-backup.sh" "$PLIST" && ok "names the repo's script" || bad "script path missing"
+APP="$HOME/Library/Application Support/joy-backup"
+grep -qF "$APP/joy-backup.sh" "$PLIST" && ok "plist runs the installed copy" || bad "installed script path missing: $(cat "$PLIST")"
+grep -qF "$REPO" "$PLIST" && bad "plist names a repo path" || ok "plist names no repo path"
+cmp -s "$HERE/joy-backup.sh" "$APP/joy-backup.sh" && cmp -s "$HERE/../pull-backup.sh" "$APP/pull-backup.sh" && ok "both scripts copied" || bad "copies missing or different"
+echo "# stale" >> "$APP/joy-backup.sh"; echo "# stale" >> "$APP/pull-backup.sh"
+bash "$HERE/install.sh" --dest "$DEST" > /dev/null 2>&1
+cmp -s "$HERE/joy-backup.sh" "$APP/joy-backup.sh" && cmp -s "$HERE/../pull-backup.sh" "$APP/pull-backup.sh" && ok "re-running install refreshes the copies" || bad "copies not refreshed"
+mkdir -p "$T/rel" && (cd "$T/rel" && bash "$HERE/install.sh" --dest rel-dest > /dev/null 2>&1)
+grep -qF "$T/rel/rel-dest" "$PLIST" && ok "a relative --dest is written absolute" || bad "relative dest in plist"
+bash "$HERE/install.sh" --dest "$DEST" > /dev/null 2>&1
 grep -q "$DEST" "$PLIST" && ok "names the destination" || bad "destination missing"
 [[ "$(plutil -extract StartCalendarInterval.Hour raw "$PLIST")" == 10 && "$(plutil -extract StartCalendarInterval.Minute raw "$PLIST")" == 30 ]] && ok "daily at 10:30" || bad "schedule wrong"
 [[ "$(plutil -extract RunAtLoad raw "$PLIST")" == false ]] && ok "RunAtLoad false" || bad "RunAtLoad"
@@ -53,21 +62,21 @@ grep -q "bootstrap gui/$(id -u) $PLIST" "$LAUNCHCTL_CALLS" && grep -q bootout "$
 grep -q fake-token "$T/install.out" "$PLIST" && bad "token leaked" || ok "token never printed or written"
 
 echo "== joy-backup.sh"
-FAKE_CURL_FAIL=1 JOY_BACKUP_DEST="$DEST" bash "$HERE/joy-backup.sh" > "$T/run.out" 2>&1; code=$?
+FAKE_CURL_FAIL=1 JOY_BACKUP_DEST="$DEST" bash "$APP/joy-backup.sh" > "$T/run.out" 2>&1; code=$?
 [[ $code == 1 ]] && ok "curl failing: exit 1" || bad "curl failing: exit $code"
-[[ "$(grep -c 'failed:' "$LOG")" == 1 ]] && ok "one failed: line logged" || bad "log: $(cat "$LOG" 2>&1)"
+[[ "$(grep -c 'failed:' "$LOG")" == 1 && "$(grep -c 'failed:' "$T/run.out")" == 0 ]] && ok "one failed: line logged, none echoed" || bad "log: $(cat "$LOG" 2>&1)"
 grep -qE '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]+Z failed: ' "$LOG" && ok "line is dated (ISO)" || bad "log not dated"
 [[ -z "$(find "$DEST" -name '*.part' 2>/dev/null)" ]] && ok "no .part left" || bad ".part left: $(find "$DEST" -name '*.part')"
 grep -q fake-token "$LOG" "$T/run.out" && bad "token in log" || ok "token not logged"
 
 : > "$LOG"
-JOY_BACKUP_DEST="$DEST" bash "$HERE/joy-backup.sh" > "$T/run.out" 2>&1; code=$?
+JOY_BACKUP_DEST="$DEST" bash "$APP/joy-backup.sh" > "$T/run.out" 2>&1; code=$?
 [[ $code == 0 ]] && ok "success: exit 0" || { bad "success: exit $code"; cat "$T/run.out"; }
 grep -qE ' ok$| ok: ' "$LOG" && ok "ok line logged" || bad "log: $(cat "$LOG")"
 ls "$DEST"/db/next-*.db > /dev/null 2>&1 && ok "database copy saved" || bad "no db copy"
 
 : > "$LOG"
-FAKE_NO_ITEM=1 JOY_BACKUP_DEST="$DEST" bash "$HERE/joy-backup.sh" > "$T/run.out" 2>&1; code=$?
+FAKE_NO_ITEM=1 JOY_BACKUP_DEST="$DEST" bash "$APP/joy-backup.sh" > "$T/run.out" 2>&1; code=$?
 [[ $code == 1 ]] && grep -q 'failed: .*keychain' "$LOG" && ok "missing keychain item: exit 1, logged" || bad "missing item: exit $code, log: $(cat "$LOG")"
 
 echo "== uninstall"

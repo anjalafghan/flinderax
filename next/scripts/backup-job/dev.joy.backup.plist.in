@@ -7,7 +7,7 @@
   <key>ProgramArguments</key>
   <array>
     <string>/bin/bash</string>
-    <string>@REPO@/next/scripts/backup-job/joy-backup.sh</string>
+    <string>@APP@/joy-backup.sh</string>
   </array>
   <key>EnvironmentVariables</key>
   <dict>
