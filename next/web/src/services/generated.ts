@@ -1050,6 +1050,14 @@ month: string, paise: number, };
 
 export type AccountOut = { kind: string, institution: string | null, last_4_digits: string | null, 
 /**
+ * The words its texts call it by when they print no digits ("RWallet, IRCTC eWallet").
+ */
+text_names: string | null, 
+/**
+ * The category its debits take when nothing else names one (a wallet's fares).
+ */
+default_category: string | null, 
+/**
  * How many amount-only moves count on top of the real figure.
  */
 moves_since: number, account_id: string, name: string, role: Role, balance_paise: number, 

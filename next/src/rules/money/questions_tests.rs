@@ -78,6 +78,25 @@ fn cred_pass_through_is_not_a_question() {
     assert_eq!(classify(&rows, &Known::default(), replay::window_start(TODAY), TODAY), ["d"]);
 }
 
+/// Section 2: a wallet's top-up (its credit, filed transfer) pairs with the spending account's
+/// debit of the same amount within three days, nearest first, one to one; a refund into the wallet,
+/// a reserve debit and a debit four days off never pair.
+#[test]
+fn top_ups_pair_with_the_spending_accounts_debit() {
+    let wallet = |id: &str, on, amount, category: &str| LedgerRow { spends: true, category: category.into(), ..row(id, "rwallet", Role::Other, on, amount, false, "RWallet") };
+    let rows = [
+        wallet("top", date!(2026 - 12 - 05), 30_000, "transfer"),
+        row("far", HDFC, Role::Spending, date!(2026 - 12 - 02), 30_000, true, "Indian Railways"),
+        row("near", HDFC, Role::Spending, date!(2026 - 12 - 06), 30_000, true, "Indian Railways"),
+        kotak_debit("kotak", date!(2026 - 12 - 05), 30_000),
+        wallet("refund", date!(2026 - 12 - 05), 1_500, "refund"),
+        row("fare", HDFC, Role::Spending, date!(2026 - 12 - 05), 1_500, true, "Indian Railways"),
+        wallet("late", date!(2026 - 12 - 10), 20_000, "transfer"),
+        row("too far", HDFC, Role::Spending, date!(2026 - 12 - 14), 20_000, true, "Indian Railways"),
+    ];
+    assert_eq!(top_up_pairs(&rows), [("top".to_string(), "near".to_string())]);
+}
+
 #[test]
 fn cred_pairs_are_one_to_one_and_nearest_first() {
     let rows = [

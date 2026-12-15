@@ -41,6 +41,10 @@ pub struct AccountOut {
     pub kind: String,
     pub institution: Option<String>,
     pub last_4_digits: Option<String>,
+    /// The words its texts call it by when they print no digits ("RWallet, IRCTC eWallet").
+    pub text_names: Option<String>,
+    /// The category its debits take when nothing else names one (a wallet's fares).
+    pub default_category: Option<String>,
     /// How many amount-only moves count on top of the real figure.
     pub moves_since: i64,
 }
@@ -60,6 +64,8 @@ pub async fn list(State(state): State<AppState>, Extension((user_id, _)): User) 
                 kind: row.kind.clone(),
                 institution: row.institution.clone(),
                 last_4_digits: row.last_4_digits.clone(),
+                text_names: row.text_names.clone(),
+                default_category: row.default_category.clone(),
                 moves_since: row.moves_since,
                 plan: a,
             })
@@ -171,7 +177,7 @@ fn clean_last4(v: Option<&str>) -> Result<Option<String>, Response> {
 #[derive(Debug, Deserialize)]
 pub struct NewAccount {
     pub name: String,
-    /// bank | fd | rd | cash
+    /// bank | fd | rd | cash | wallet
     pub kind: String,
     /// spending | reserve | other (default)
     pub role: Option<String>,
@@ -193,6 +199,26 @@ pub struct NewAccount {
     pub balance: Option<String>,
     #[serde(default)]
     pub balance_paise: Option<i64>,
+    /// The words its texts call it by when they print no digits, comma-separated.
+    #[serde(default)]
+    pub text_names: Option<String>,
+    /// The category its debits take when nothing else names one.
+    #[serde(default)]
+    pub default_category: Option<String>,
+}
+
+/// A text's names and a default category, as typed: names trimmed (blank is none), the category
+/// one of the app's.
+fn clean_filing(text_names: Option<&str>, default_category: Option<&str>) -> Result<(Option<String>, Option<String>), Response> {
+    let names = text_names.map(|n| crate::db::ingest::split_names(n).join(", ")).filter(|n| !n.is_empty());
+    if names.as_ref().is_some_and(|n| n.chars().count() > 200) {
+        return Err(invalid_field("text_names", "Keep the names under 200 letters."));
+    }
+    let category = default_category.map(str::trim).filter(|c| !c.is_empty());
+    if category.is_some_and(|c| !crate::rules::alerts::CATEGORIES.contains(&c)) {
+        return Err(invalid_field("default_category", "default_category must be one of the categories"));
+    }
+    Ok((names, category.map(str::to_string)))
 }
 
 #[derive(Debug, Serialize)]
@@ -209,7 +235,7 @@ pub async fn create(State(state): State<AppState>, Extension((user_id, _)): User
         return Ok(invalid_field("name", "Give the account a name (up to 60 letters)."));
     }
     let Some(kind) = Kind::parse(&p.kind) else {
-        return Ok(invalid_field("kind", "kind must be bank, fd, rd or cash"));
+        return Ok(invalid_field("kind", "kind must be bank, fd, rd, cash or wallet"));
     };
     let role = p.role.as_deref().unwrap_or("other");
     let Some(role) = Role::ALL.into_iter().find(|r| r.as_str() == role) else {
@@ -235,6 +261,10 @@ pub async fn create(State(state): State<AppState>, Extension((user_id, _)): User
     if p.interest_bps.is_some_and(|b| !(0..=10_000).contains(&b)) {
         return Ok(invalid_field("interest_bps", "interest_bps must be 0 to 10000"));
     }
+    let (text_names, default_category) = match clean_filing(p.text_names.as_deref(), p.default_category.as_deref()) {
+        Ok(f) => f,
+        Err(r) => return Ok(r),
+    };
     let balance = match typed_paise(p.balance.as_deref(), p.balance_paise) {
         Ok(b) => b,
         Err(r) => return Ok(r),
@@ -249,8 +279,9 @@ pub async fn create(State(state): State<AppState>, Extension((user_id, _)): User
     }
     let account_id = nanoid::nanoid!();
     sqlx::query(
-        "INSERT INTO accounts (account_id, user_id, name, kind, role, institution, last_4_digits, locked, interest_bps, maturity_date, renewal, payout_account_id, purpose)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO accounts (account_id, user_id, name, kind, role, institution, last_4_digits, locked, interest_bps, maturity_date, renewal, payout_account_id, purpose,
+                               text_names, default_category)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
         .bind(&account_id)
         .bind(&user_id)
@@ -265,6 +296,8 @@ pub async fn create(State(state): State<AppState>, Extension((user_id, _)): User
         .bind(renewal)
         .bind(&p.payout_account_id)
         .bind(&p.purpose)
+        .bind(&text_names)
+        .bind(&default_category)
         .execute(&mut *tx)
         .await?;
     if let Some(paise) = balance {
@@ -277,10 +310,42 @@ pub async fn create(State(state): State<AppState>, Extension((user_id, _)): User
     Ok(Json(NewAccountOut { account_id, status: true }).into_response())
 }
 
+/// What its texts call an account and the category its debits take (`POST /api/account/update`).
+#[derive(Debug, Deserialize)]
+pub struct AccountFiling {
+    pub account_id: String,
+    #[serde(default)]
+    pub text_names: Option<String>,
+    #[serde(default)]
+    pub default_category: Option<String>,
+}
+
+/// `POST /api/account/update`: sets an account's text names and default category (none clears
+/// them). Rows already filed stay as they are.
+pub async fn update(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<AccountFiling>) -> Result<Response, AppError> {
+    let (text_names, default_category) = match clean_filing(p.text_names.as_deref(), p.default_category.as_deref()) {
+        Ok(f) => f,
+        Err(r) => return Ok(r),
+    };
+    let (mut tx, _) = begin_write(&state, &user_id).await?;
+    let done = sqlx::query("UPDATE accounts SET text_names = ?, default_category = ? WHERE account_id = ? AND user_id = ?")
+        .bind(&text_names)
+        .bind(&default_category)
+        .bind(&p.account_id)
+        .bind(&user_id)
+        .execute(&mut *tx)
+        .await?;
+    if done.rows_affected() == 0 {
+        return Err(not_found("Account not found"));
+    }
+    finish_write(&state, &user_id, tx).await?;
+    Ok(Json(serde_json::json!({ "status": true })).into_response())
+}
+
 /// `GET /api/accounts`, a new account and a typed balance, signed in.
 pub fn routes(state: &AppState) -> Router {
     protected(
         state,
-        Router::new().route("/api/accounts", get(list)).route("/api/account/create", post(create)).route("/api/account/update_balance", post(update_balance)).with_state(state.clone()),
+        Router::new().route("/api/accounts", get(list)).route("/api/account/create", post(create)).route("/api/account/update_balance", post(update_balance)).route("/api/account/update", post(update)).with_state(state.clone()),
     )
 }

@@ -361,6 +361,13 @@ fn convert(conv: Conv, v: Val) -> Result<Val, String> {
     }
 }
 
+/// A railway wallet's own text as the old app kept it ("debited from your RWallet Account"): it
+/// names the wallet and prints no masked digits. The import's own copy of the rule live ingest
+/// dropped (a wallet is an account now, found by `accounts.text_names`).
+fn is_old_wallet_text(text: &str) -> bool {
+    regex::Regex::new(r"(?i)\br-?\s?wallet\b|\birctc\s+e-?wallet\b").is_ok_and(|r| r.is_match(text)) && crate::rules::alerts::masked_digits(text).is_empty()
+}
+
 /// The old app kept a railway wallet's own texts as transactions with no account or card. They are
 /// money inside the wallet, never bank money, so they go; a row a move points at is left alone.
 async fn drop_wallet_texts(conn: &mut SqliteConnection, report: &mut ImportReport) -> anyhow::Result<()> {
@@ -374,7 +381,7 @@ async fn drop_wallet_texts(conn: &mut SqliteConnection, report: &mut ImportRepor
     .await?;
     let mut dropped = 0u64;
     for (txn_id, raw) in rows {
-        if crate::rules::alerts::is_wallet_text(&raw) {
+        if is_old_wallet_text(&raw) {
             dropped += sqlx::query("DELETE FROM transactions WHERE txn_id = ?").bind(&txn_id).execute(&mut *conn).await?.rows_affected();
         }
     }

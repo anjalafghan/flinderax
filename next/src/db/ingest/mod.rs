@@ -13,7 +13,10 @@ use time::{Date, Duration, OffsetDateTime};
 use crate::{
     rules::{
         alerts::{Alert, EmiBooking},
-        money::questions::{cred_pairs, CRED_DAYS},
+        money::{
+            account::Account,
+            questions::{cred_pairs, top_up_pairs, CRED_DAYS, TOP_UP_DAYS},
+        },
     },
     time::to_rfc3339,
 };
@@ -86,9 +89,10 @@ pub fn digit_groups(d: &str) -> impl Iterator<Item = &str> {
 }
 
 /// Which of the user's cards / accounts an alert is about: (card_id, account_id). Banks print 3 or
-/// 4 digits, so the stored digits only have to end with the alert's.
-pub async fn match_instrument(db: &mut SqliteConnection, user_id: &str, alert: &Alert, mentions_card: bool) -> sqlx::Result<(Option<String>, Option<String>)> {
-    let Some(l4) = alert.last4.as_deref() else { return Ok((None, None)) };
+/// 4 digits, so the stored digits only have to end with the alert's. A text that prints no digits
+/// is the account whose names (`accounts.text_names`) it says: a wallet's own texts.
+pub async fn match_instrument(db: &mut SqliteConnection, user_id: &str, alert: &Alert, text: &str, mentions_card: bool) -> sqlx::Result<(Option<String>, Option<String>)> {
+    let Some(l4) = alert.last4.as_deref() else { return Ok((None, account_named(db, user_id, text).await?)) };
     let cards: Vec<(String, Option<String>)> =
         sqlx::query_as("SELECT card_id, last_4_digits FROM cards WHERE user_id = ? AND last_4_digits IS NOT NULL").bind(user_id).fetch_all(&mut *db).await?;
     let card = cards.into_iter().find(|c| c.1.as_deref().is_some_and(|d| d.ends_with(l4))).map(|c| c.0);
@@ -100,6 +104,30 @@ pub async fn match_instrument(db: &mut SqliteConnection, user_id: &str, alert: &
         (_, Some(a)) => (None, Some(a)),
         (c, None) => (c, None),
     })
+}
+
+/// The first account (in the order they were made) one of whose `text_names` the text says.
+async fn account_named(db: &mut SqliteConnection, user_id: &str, text: &str) -> sqlx::Result<Option<String>> {
+    let named: Vec<(String, String)> =
+        sqlx::query_as("SELECT account_id, text_names FROM accounts WHERE user_id = ? AND text_names IS NOT NULL ORDER BY rowid").bind(user_id).fetch_all(db).await?;
+    Ok(named.into_iter().find(|(_, names)| split_names(names).iter().any(|n| says_name(text, n))).map(|(id, _)| id))
+}
+
+/// Whether `text` says `name` as whole words, in any case ("RWallet" in "your RWallet Account", not
+/// in "MyRWallets").
+pub fn says_name(text: &str, name: &str) -> bool {
+    let words = |s: &str| s.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_lowercase).collect::<Vec<_>>();
+    let (text, name) = (words(text), words(name));
+    !name.is_empty() && text.windows(name.len()).any(|w| w == name.as_slice())
+}
+
+/// The account's own filing: the door's reading of it and the category its debits take when
+/// nothing else names one (`accounts.default_category`).
+pub async fn account_filing(db: &mut SqliteConnection, account_id: &str) -> sqlx::Result<Option<(Account, Option<String>)>> {
+    type FilingRow = (String, String, bool, Option<String>, Option<String>);
+    let row: Option<FilingRow> =
+        sqlx::query_as("SELECT kind, role, locked, purpose, default_category FROM accounts WHERE account_id = ?").bind(account_id).fetch_optional(db).await?;
+    Ok(row.map(|(kind, role, locked, purpose, category)| (Account::from_columns(&kind, &role, locked, purpose.as_deref()), category)))
 }
 
 // ---------- storing a text ----------
@@ -237,6 +265,31 @@ pub async fn file_cred_pairs(db: &mut SqliteConnection, user_id: &str, first: Da
     Ok(filed)
 }
 
+// ---------- a wallet's top-up ----------
+
+/// Section 2 at ingest: a wallet's top-up and the spending account's debit that paid it are one
+/// move of your own money, so the debit is filed `transfer` (not spending) like the credit. The
+/// pairs are `questions::top_up_pairs` over the rows around `first..=last`, whichever came first;
+/// a debit set by hand is left alone. How many it re-filed.
+pub async fn file_top_ups(db: &mut SqliteConnection, user_id: &str, first: Date, last: Date) -> sqlx::Result<u64> {
+    let near = Duration::days(TOP_UP_DAYS);
+    let ledger = crate::db::money::answers::load_ledger(&mut *db, user_id, first - near - near, last + near + near).await?;
+    let mut filed = 0;
+    for (credit, debit) in top_up_pairs(&ledger) {
+        let Some(row) = ledger.iter().find(|r| r.txn_id == credit) else { continue };
+        if row.on < first - near || row.on > last + near {
+            continue;
+        }
+        filed += sqlx::query("UPDATE transactions SET category = 'transfer' WHERE txn_id = ? AND user_id = ? AND category_locked = 0 AND category <> 'transfer'")
+            .bind(&debit)
+            .bind(user_id)
+            .execute(&mut *db)
+            .await?
+            .rows_affected();
+    }
+    Ok(filed)
+}
+
 // ---------- texts the parser could not read ----------
 
 /// How long an unreadable alert stays in the inbox, and how many a person can have at once.
@@ -298,6 +351,18 @@ mod tests {
         assert_eq!(split_names("A KUMAR\nANJU K\r\n"), ["A KUMAR", "ANJU K"]);
         assert_eq!(split_names(" A KUMAR , ANJU K,,"), ["A KUMAR", "ANJU K"]);
         assert!(split_names("").is_empty());
+    }
+
+    #[test]
+    fn a_name_is_said_as_whole_words_in_any_case() {
+        let text = "Rs.30.00 debited from your RWallet Account on Dec 15 2026. Available Balance Rs.221.88. Indian Railway";
+        assert!(says_name(text, "RWallet"));
+        assert!(says_name(text, "rwallet"));
+        assert!(says_name(text, "Indian Railway"));
+        assert!(!says_name(text, "Wallet"));
+        assert!(!says_name("Rs 500 debited from your IRCTC eWallet", "IRCTC e"));
+        assert!(says_name("Rs 500 debited from your IRCTC eWallet", "IRCTC eWallet"));
+        assert!(!says_name(text, " , "));
     }
 
     #[test]

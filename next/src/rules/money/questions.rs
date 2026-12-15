@@ -32,6 +32,8 @@ pub const QUESTION_DAYS: i64 = 45;
 pub const TRANSFER_DAYS: i64 = 3;
 /// How far apart a CRED credit and its equal debit may be (S2-R4).
 pub const CRED_DAYS: i64 = 3;
+/// How far apart a wallet's top-up and the spending account's debit for it may be, in days.
+pub const TOP_UP_DAYS: i64 = 3;
 /// How far from a card's due date a debit of its bill's amount is still that bill.
 pub const CARD_DUE_DAYS: i64 = 10;
 /// How far from an auto-posting's day the bank row it stands for may land.
@@ -55,6 +57,11 @@ pub struct LedgerRow {
 }
 
 impl LedgerRow {
+    /// A row on a wallet: spent from, yet no side of a transfer (only a wallet is both).
+    pub fn is_wallet(&self) -> bool {
+        self.spends && self.role != Role::Spending
+    }
+
     /// The merchant, else the narration: what to show for it.
     pub fn text(&self) -> Option<&str> {
         self.merchant.as_deref().filter(|m| !m.trim().is_empty()).or(self.raw.as_deref())
@@ -114,10 +121,10 @@ pub fn cred_pairs(rows: &[LedgerRow]) -> Vec<(String, String)> {
 }
 
 /// One to one, nearest first: for each of `wanted` (in order), the closest unused row of `rows`
-/// that `fits` within `days`. The indexes of `wanted` that found one.
-fn pair_up(wanted: &[usize], rows: &[LedgerRow], days: i64, fits: impl Fn(&LedgerRow, &LedgerRow) -> bool) -> HashSet<usize> {
+/// that `fits` within `days`. The pairs (wanted, row) found.
+fn nearest_pairs(wanted: &[usize], rows: &[LedgerRow], days: i64, fits: impl Fn(&LedgerRow, &LedgerRow) -> bool) -> Vec<(usize, usize)> {
     let mut used: HashSet<usize> = HashSet::new();
-    let mut found = HashSet::new();
+    let mut pairs = Vec::new();
     for &w in wanted {
         let best = (0..rows.len())
             .filter(|i| !used.contains(i) && fits(&rows[w], &rows[*i]))
@@ -126,10 +133,27 @@ fn pair_up(wanted: &[usize], rows: &[LedgerRow], days: i64, fits: impl Fn(&Ledge
             .min_by_key(|&(i, gap)| (gap, rows[i].on, rows[i].txn_id.clone()));
         if let Some((i, _)) = best {
             used.insert(i);
-            found.insert(w);
+            pairs.push((w, i));
         }
     }
-    found
+    pairs
+}
+
+/// [`nearest_pairs`]: the indexes of `wanted` that found one.
+fn pair_up(wanted: &[usize], rows: &[LedgerRow], days: i64, fits: impl Fn(&LedgerRow, &LedgerRow) -> bool) -> HashSet<usize> {
+    nearest_pairs(wanted, rows, days, fits).into_iter().map(|(w, _)| w).collect()
+}
+
+/// Section 2: a wallet's top-up and the spending account's debit that paid it, as (credit, debit)
+/// txn ids. A top-up is a wallet's credit filed `transfer` (a refund into it is not one); its debit
+/// is the spending account's of the same amount within [`TOP_UP_DAYS`]. One to one, nearest first.
+pub fn top_up_pairs(rows: &[LedgerRow]) -> Vec<(String, String)> {
+    let mut credits: Vec<usize> = (0..rows.len()).filter(|&i| rows[i].is_wallet() && !rows[i].debit && rows[i].category == "transfer").collect();
+    credits.sort_by(|&a, &b| (rows[a].on, &rows[a].txn_id).cmp(&(rows[b].on, &rows[b].txn_id)));
+    nearest_pairs(&credits, rows, TOP_UP_DAYS, |c, d| d.debit && d.role == Role::Spending && d.amount == c.amount)
+        .into_iter()
+        .map(|(c, d)| (rows[c].txn_id.clone(), rows[d].txn_id.clone()))
+        .collect()
 }
 
 /// The reserve debits of the last [`QUESTION_DAYS`] that nothing explains, oldest first.

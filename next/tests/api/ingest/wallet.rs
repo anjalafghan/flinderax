@@ -1,0 +1,156 @@
+//! A wallet as an ordinary account (simplify review, section 2): a railway wallet's own texts print
+//! no digits, so the wallet is found by the name its texts call it (`accounts.text_names`). Its
+//! fares are spending (filed under its default category when nothing else names one); money into it
+//! is a top-up of your own money, and the spending account's debit of the same amount within three
+//! days is the other half of that move. With no wallet set up, its texts wait in the unread inbox.
+
+use axum::http::StatusCode;
+use serde_json::{Value, json};
+use time::{Date, Duration};
+
+use super::{balance, get_as, hook, hook_key, person, post_as, today};
+use crate::common::{Session, TestApp};
+
+/// "Rs.30.00 debited from your RWallet Account on Dec 15 2026 9:01AM . Available Balance Rs.221.88."
+fn wallet_text(day: Date, rs: &str, debited: bool, avl: &str) -> String {
+    let (how, prep) = if debited { ("debited", "from") } else { ("credited", "to") };
+    format!("Rs.{rs} {how} {prep} your RWallet Account on {} {} {} 9:01AM . Available Balance Rs.{avl}. Indian Railway", month(day), day.day(), day.year())
+}
+
+fn month(d: Date) -> &'static str {
+    ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][d.month() as usize - 1]
+}
+
+/// The bank's side of a top-up: a UPI debit from HDFC (ending 1111) to the railway.
+fn bank_top_up(day: Date, rs: &str, reference: &str) -> String {
+    format!("Sent Rs.{rs} From HDFC Bank A/C *1111 To Indian Railways On {:02}/{:02}/{:02} Ref {reference} Not You?", day.day(), day.month() as u8, day.year() % 100)
+}
+
+async fn create(t: &TestApp, s: &Session, body: Value) -> String {
+    let r = post_as(t, s, "/api/account/create", body).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    r.json["account_id"].as_str().unwrap().to_string()
+}
+
+async fn wallet(t: &TestApp, s: &Session) -> String {
+    create(t, s, json!({"name": "RWallet", "kind": "wallet", "text_names": "RWallet, IRCTC eWallet", "default_category": "office_travel"})).await
+}
+
+async fn hdfc(t: &TestApp, s: &Session) -> String {
+    create(t, s, json!({"name": "HDFC", "kind": "bank", "role": "spending", "last_4_digits": "1111", "balance": "10,000"})).await
+}
+
+async fn row_of(t: &TestApp, r: &super::Res) -> (Option<String>, String) {
+    assert_eq!(r.json["status"], "created", "{}", r.text);
+    let id = r.json["transaction"]["txn_id"].as_str().unwrap();
+    sqlx::query_as("SELECT account_id, category FROM transactions WHERE txn_id = ?").bind(id).fetch_one(&t.db).await.unwrap()
+}
+
+async fn category(t: &TestApp, id: &str) -> String {
+    sqlx::query_scalar("SELECT category FROM transactions WHERE txn_id = ?").bind(id).fetch_one(&t.db).await.unwrap()
+}
+
+#[tokio::test]
+async fn with_no_wallet_its_texts_wait_in_the_inbox() {
+    let t = super::app().await;
+    let s = person(&t).await;
+    hdfc(&t, &s).await;
+    let key = hook_key(&t, &s).await;
+    let text = wallet_text(today(), "30.00", true, "221.88");
+    let r = hook(&t, &key, &text).await;
+    assert_eq!(r.json["status"], "unrecognized", "{}", r.text);
+    let inbox = get_as(&t, &s, "/api/ingest/unrecognized").await;
+    assert_eq!(inbox.json["count"], 1, "{}", inbox.text);
+    assert_eq!(inbox.json["items"][0]["text"], text);
+    let rows: i64 = sqlx::query_scalar("SELECT count(*) FROM transactions WHERE user_id = ?").bind(&s.user_id).fetch_one(&t.db).await.unwrap();
+    assert_eq!(rows, 0);
+}
+
+#[tokio::test]
+async fn a_fare_is_spent_from_the_wallet_its_text_names() {
+    let t = super::app().await;
+    let s = person(&t).await;
+    hdfc(&t, &s).await;
+    let w = wallet(&t, &s).await;
+    let r = post_as(&t, &s, "/api/ingest/parse", json!({ "text": wallet_text(today(), "30.00", true, "221.88") })).await;
+    assert_eq!(row_of(&t, &r).await, (Some(w.clone()), "office_travel".to_string()));
+    // "Available Balance" is the wallet's own figure, as any account's "Avl Bal".
+    let (paise, _, source) = balance(&t, &w).await;
+    assert_eq!((paise, source.as_deref()), (22_188, Some("bank_text")));
+    assert_eq!(r.json["balance_updated"]["balance_paise"], 22_188, "{}", r.text);
+    // The listing shows it as the wallet's, which is no side of a transfer.
+    assert_eq!(r.json["transaction"]["account_side"], "other", "{}", r.text);
+}
+
+#[tokio::test]
+async fn a_top_up_is_own_money_and_files_the_banks_debit_as_a_transfer() {
+    let t = super::app().await;
+    let s = person(&t).await;
+    hdfc(&t, &s).await;
+    let w = wallet(&t, &s).await;
+    // The bank's text first: the railway payee reads as travel, until the wallet's credit lands.
+    let bank = post_as(&t, &s, "/api/ingest/parse", json!({ "text": bank_top_up(today() - Duration::days(1), "300.00", "530512345678") })).await;
+    let (on, filed) = row_of(&t, &bank).await;
+    assert_ne!(on.as_deref(), Some(w.as_str()), "digits win: the bank's text lands on HDFC");
+    assert_ne!(filed, "transfer");
+    let bank_id = bank.json["transaction"]["txn_id"].as_str().unwrap().to_string();
+    let credit = post_as(&t, &s, "/api/ingest/parse", json!({ "text": wallet_text(today(), "300.00", false, "521.88") })).await;
+    assert_eq!(row_of(&t, &credit).await, (Some(w.clone()), "transfer".to_string()));
+    assert_eq!(category(&t, &bank_id).await, "transfer");
+
+    // The other order: the wallet's credit first, then the bank's debit, two days later.
+    let credit = post_as(&t, &s, "/api/ingest/parse", json!({ "text": wallet_text(today() - Duration::days(3), "150.00", false, "671.88") })).await;
+    assert_eq!(row_of(&t, &credit).await.1, "transfer");
+    let bank = post_as(&t, &s, "/api/ingest/parse", json!({ "text": bank_top_up(today() - Duration::days(1), "150.00", "530512345679") })).await;
+    assert_eq!(row_of(&t, &bank).await.1, "transfer");
+
+    // A debit of another amount is left as it was.
+    let other = post_as(&t, &s, "/api/ingest/parse", json!({ "text": bank_top_up(today(), "99.00", "530512345680") })).await;
+    assert_ne!(row_of(&t, &other).await.1, "transfer");
+}
+
+#[tokio::test]
+async fn a_refund_into_the_wallet_is_a_refund() {
+    let t = super::app().await;
+    let s = person(&t).await;
+    let w = wallet(&t, &s).await;
+    let text = format!("Rs.30.00 credited to your RWallet Account on {} {} {} 9:01AM towards refund of ticket. Available Balance Rs.251.88. Indian Railway", month(today()), today().day(), today().year());
+    let r = post_as(&t, &s, "/api/ingest/parse", json!({ "text": text })).await;
+    assert_eq!(row_of(&t, &r).await, (Some(w), "refund".to_string()));
+}
+
+#[tokio::test]
+async fn a_wallets_names_and_category_are_checked_and_listed() {
+    let t = super::app().await;
+    let s = person(&t).await;
+    let bad = post_as(&t, &s, "/api/account/create", json!({"name": "RWallet", "kind": "wallet", "default_category": "not_a_category"})).await;
+    assert_eq!(bad.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", bad.text);
+    let w = wallet(&t, &s).await;
+    let list = get_as(&t, &s, "/api/accounts").await;
+    let mine = list.json.as_array().unwrap().iter().find(|a| a["account_id"] == w.as_str()).unwrap().clone();
+    assert_eq!((mine["kind"].as_str(), mine["text_names"].as_str(), mine["default_category"].as_str()), (Some("wallet"), Some("RWallet, IRCTC eWallet"), Some("office_travel")));
+    // Its names and category can be changed later.
+    let r = post_as(&t, &s, "/api/account/update", json!({"account_id": w, "text_names": "RWallet", "default_category": null})).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    let row: (Option<String>, Option<String>) = sqlx::query_as("SELECT text_names, default_category FROM accounts WHERE account_id = ?").bind(&w).fetch_one(&t.db).await.unwrap();
+    assert_eq!(row, (Some("RWallet".into()), None));
+}
+
+#[tokio::test]
+async fn a_statement_of_the_spending_account_finds_its_top_up_debit() {
+    let t = super::app().await;
+    let s = person(&t).await;
+    let h = hdfc(&t, &s).await;
+    wallet(&t, &s).await;
+    let day = today() - Duration::days(2);
+    let credit = post_as(&t, &s, "/api/ingest/parse", json!({ "text": wallet_text(day, "300.00", false, "521.88") })).await;
+    assert_eq!(row_of(&t, &credit).await.1, "transfer");
+    let d = format!("{:02}/{:02}/{:02}", day.day(), day.month() as u8, day.year() % 100);
+    let csv = format!(
+        "\r\nDate,Narration,Value Dat,Debit Amount,Credit Amount,Chq/Ref Number,Closing Balance\r\n{d},UPI-INDIAN RAILWAYS-INDIANRAILWAYS@SBI-SBIN0001234-612345678911-UPI,{d},300.00,,612345678911,9700.00"
+    );
+    let r = post_as(&t, &s, "/api/ingest/statement", json!({ "csv": csv, "account_id": h })).await;
+    assert_eq!((r.status, r.json["added"].as_i64()), (StatusCode::OK, Some(1)), "{}", r.text);
+    let filed: String = sqlx::query_scalar("SELECT category FROM transactions WHERE account_id = ? AND direction = 'debit'").bind(&h).fetch_one(&t.db).await.unwrap();
+    assert_eq!(filed, "transfer");
+}

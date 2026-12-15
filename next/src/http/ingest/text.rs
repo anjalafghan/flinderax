@@ -28,6 +28,7 @@ use crate::{
     http::error::{AppError, bad_request},
     rules::{
         alerts::{self, Alert, Direction, categorize, normalize},
+        money::account::{Account, Kind},
         ingest::{debit_hint, format_inr},
         narration,
     },
@@ -87,8 +88,16 @@ impl Received {
     }
 }
 
-/// The category a text gets: the user's rules and the keywords, then what its wording says.
-async fn category_of(db: &mut SqliteConnection, user_id: &str, text: &str, alert: &Alert, card_id: Option<&str>) -> Result<String, AppError> {
+/// The category a text gets: the user's rules and the keywords, then what its wording says. Money
+/// into a wallet is a top-up of your own money (`transfer`) unless it is a refund; a debit nothing
+/// else names takes its account's default category.
+async fn category_of(db: &mut SqliteConnection, user_id: &str, text: &str, alert: &Alert, card_id: Option<&str>, account: Option<&(Account, Option<String>)>) -> Result<String, AppError> {
+    if let Some((a, _)) = account
+        && a.kind == Kind::Wallet
+        && alert.direction == Direction::Credit
+    {
+        return Ok(if alerts::is_refund_text(text) { "refund" } else { "transfer" }.into());
+    }
     let mut category = categorize(alert.merchant.as_deref(), alert.direction, alert.card_payment, &store::load_rules(&mut *db, user_id).await?);
     // Money coming back for something you bought is not income; nor is any credit on a credit
     // card that is not a bill payment (a merchant's credit, a reversal).
@@ -113,6 +122,11 @@ async fn category_of(db: &mut SqliteConnection, user_id: &str, text: &str, alert
         && store::holder_names(&mut *db, user_id).await?.iter().any(|h| narration::same_person(payee, h))
     {
         category = "transfer".into();
+    }
+    if category == "uncategorized" && alert.direction == Direction::Debit
+        && let Some((_, Some(default))) = account
+    {
+        category = default.clone();
     }
     Ok(category)
 }
@@ -221,12 +235,24 @@ async fn ingest_in(db: &mut SqliteConnection, user_id: &str, text: &str, source:
         return Ok(IngestResult::bare("unrecognized"));
     };
     let mentions_card = alert.card_payment || text.to_ascii_lowercase().contains("card");
-    let (card_id, account_id) = store::match_instrument(&mut *db, user_id, &alert, mentions_card).await?;
+    let (card_id, account_id) = store::match_instrument(&mut *db, user_id, &alert, text, mentions_card).await?;
+    // No digits and no account it names (a wallet not set up yet): which money it is can't be
+    // told, so it waits with the unread texts.
+    if alert.last4.is_none() && card_id.is_none() && account_id.is_none() {
+        if source != "paste" {
+            store::keep_unrecognized(&mut *db, user_id, text, source, received.at).await?;
+        }
+        return Ok(IngestResult::bare("unrecognized"));
+    }
+    let account = match &account_id {
+        Some(a) => store::account_filing(&mut *db, a).await?,
+        None => None,
+    };
     let dated = alert.date.filter(|d| *d <= today && *d >= today - Duration::days(MAX_ALERT_DATE_DAYS));
     let on = dated.unwrap_or(today);
     // An old text forwarded late is filed on its day but leaves today's balances alone.
     let stale = dated.is_some_and(|d| d < today - Duration::days(MAX_ALERT_AGE_DAYS));
-    let mut category = category_of(&mut *db, user_id, text, &alert, card_id.as_deref()).await?;
+    let mut category = category_of(&mut *db, user_id, text, &alert, card_id.as_deref(), account.as_ref()).await?;
     // Cash from an ATM moves into the cash wallet, when there is one: the spending is what is
     // later paid from it, so the withdrawal itself is not counted twice.
     let cash_wallet = match (category.as_str(), alert.direction) {
@@ -266,6 +292,8 @@ async fn ingest_in(db: &mut SqliteConnection, user_id: &str, text: &str, source:
     // A card payment passing through CRED: this credit, or the one this debit pays back (S2-R4).
     if account_id.is_some() {
         store::file_cred_pairs(&mut *db, user_id, on, on).await?;
+        // A wallet's top-up and the spending account's debit for it, whichever came first.
+        store::file_top_ups(&mut *db, user_id, on, on).await?;
     }
 
     // When the text speaks for: its own time, else when it came.

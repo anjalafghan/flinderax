@@ -225,6 +225,10 @@ pub struct AccountRow {
     pub role: String,
     pub institution: Option<String>,
     pub last_4_digits: Option<String>,
+    /// The words its texts call it by when they print no digits (a wallet's).
+    pub text_names: Option<String>,
+    /// The category its debits take when nothing else names one.
+    pub default_category: Option<String>,
     /// The real figure plus the moves since it.
     pub balance_paise: i64,
     /// When the real figure was known (`…Z`), or none yet.
@@ -238,7 +242,7 @@ pub struct AccountRow {
 /// The user's accounts, by name.
 pub async fn list_accounts<'e>(db: impl SqliteExecutor<'e>, user_id: &str) -> sqlx::Result<Vec<AccountRow>> {
     sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT a.account_id, a.name, a.kind, a.role, a.institution, a.last_4_digits, a.balance_paise, a.balance_as_of, a.balance_source,
+        "SELECT a.account_id, a.name, a.kind, a.role, a.institution, a.last_4_digits, a.text_names, a.default_category, a.balance_paise, a.balance_as_of, a.balance_source,
                 (SELECT COUNT(*) FROM balance_moves m WHERE {COUNTED}) AS moves_since
            FROM accounts a WHERE a.user_id = ? ORDER BY a.name, a.account_id"
     )))
