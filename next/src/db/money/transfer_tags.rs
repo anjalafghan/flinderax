@@ -7,6 +7,7 @@ use sqlx::SqliteConnection;
 use time::{Date, OffsetDateTime};
 
 use crate::{http::error::AppError, rules::money::transfers::Purpose, time::to_rfc3339};
+use crate::rules::money::account::{sql::RESERVE, Role};
 
 use super::transfers::{insert_bank_moves, load_row, mark_transfer, BankLink, Ctx};
 
@@ -34,7 +35,7 @@ type TransferTuple = (String, String, String, i64, i64, i64, i64, i64, i64, bool
 /// Credits into the reserve dated `since` or later (or just `only`), newest first.
 pub async fn load_transfers(conn: &mut SqliteConnection, user_id: &str, since: Date, only: Option<&str>) -> Result<Vec<Transfer>, AppError> {
     let rows: Vec<TransferTuple> = sqlx::query_as(
-        "SELECT t.txn_id, t.occurred_on, a.name, t.amount_paise,
+        sqlx::AssertSqlSafe(format!("SELECT t.txn_id, t.occurred_on, a.name, t.amount_paise,
                 COALESCE(SUM(CASE WHEN m.kind = 'allocation' THEN m.amount_paise END), 0),
                 COALESCE(SUM(CASE WHEN m.kind = 'card_bill' THEN m.amount_paise END), 0),
                 COALESCE(MAX(m.source = 'tap' OR m.tap_id IS NOT NULL), 0),
@@ -45,11 +46,11 @@ pub async fn load_transfers(conn: &mut SqliteConnection, user_id: &str, since: D
            JOIN accounts a ON a.account_id = t.account_id
            LEFT JOIN moves m ON m.to_txn_id = t.txn_id
            LEFT JOIN moves tp ON tp.move_id = m.tap_id
-          WHERE t.user_id = ?1 AND a.role = 'reserve' AND t.direction = 'credit'
+          WHERE t.user_id = ?1 AND a.role = {RESERVE} AND t.direction = 'credit'
             AND t.occurred_on >= ?2
             AND (?3 IS NULL OR t.txn_id = ?3)
           GROUP BY t.txn_id
-          ORDER BY t.occurred_on DESC, t.rowid DESC",
+          ORDER BY t.occurred_on DESC, t.rowid DESC"))
     )
     .bind(user_id)
     .bind(since.to_string())
@@ -84,7 +85,7 @@ pub async fn load_transfers(conn: &mut SqliteConnection, user_id: &str, since: D
 /// kind. `None` unlinks it and marks the credit as not a transfer, so it is not picked up again.
 /// Refuses (`Ok(false)`) a row that is not a credit into the reserve.
 pub async fn set_purpose(conn: &mut SqliteConnection, ctx: &mut Ctx, user_id: &str, txn_id: &str, purpose: Option<Purpose>, now: OffsetDateTime) -> Result<bool, AppError> {
-    let Some(row) = load_row(conn, user_id, txn_id).await?.filter(|r| r.role == "reserve" && r.direction == "credit") else {
+    let Some(row) = load_row(conn, user_id, txn_id).await?.filter(|r| r.role == Role::Reserve && r.direction == "credit") else {
         return Ok(false);
     };
     let old: Vec<(String, String, i64, String)> = sqlx::query_as("SELECT kind, move_key, amount_paise, source FROM moves WHERE to_txn_id = ? AND user_id = ?")

@@ -4,6 +4,7 @@ use sqlx::SqliteConnection;
 use time::OffsetDateTime;
 
 use crate::rules::money::{
+    account::sql::DATES,
     calendar::{parse_year_month, Freq},
     input::{Bucket, CommitmentIn, Household, IncomeIn, SettingsIn},
 };
@@ -36,13 +37,13 @@ struct CommitmentRow {
 /// `dashboard::load_commitments`. A payment into an account kept for Dates (a trips RD) is Dates
 /// money, whatever its bucket.
 pub async fn load_commitments(conn: &mut SqliteConnection, user_id: &str) -> sqlx::Result<Vec<CommitmentIn>> {
-    let rows: Vec<CommitmentRow> = sqlx::query_as(
+    let rows: Vec<CommitmentRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT c.commitment_id, c.label, c.amount_paise, c.day_of_month, c.account_id, c.bucket, c.frequency, c.due_month,
                 c.every_months, c.first_month, c.to_account_id, c.active, c.start_month, c.end_month, c.waiting_from,
-                EXISTS (SELECT 1 FROM accounts a WHERE a.account_id = c.to_account_id AND a.purpose = 'dates') AS for_dates,
+                EXISTS (SELECT 1 FROM accounts a WHERE a.account_id = c.to_account_id AND a.purpose = {DATES}) AS for_dates,
                 c.category, c.spread
-           FROM commitments c WHERE c.user_id = ? ORDER BY c.rowid",
-    )
+           FROM commitments c WHERE c.user_id = ? ORDER BY c.rowid"
+    )))
     .bind(user_id)
     .fetch_all(conn)
     .await?;

@@ -246,7 +246,7 @@ note: string | null,
  * withdrawals are answered through their question, S5-R1/R7), `card`, or `other` (an RD, a
  * locked account, none).
  */
-account_kind: string, 
+account_side: string, 
 /**
  * A category the page offers for it with one tap (O-5: "Office travel?" for a metro, train,
  * bus or UTS payee). Only a suggestion: nothing refiles the row until that tap.
@@ -1049,6 +1049,14 @@ export type RefillMonth = {
 month: string, paise: number, };
 
 export type AccountOut = { kind: string, institution: string | null, last_4_digits: string | null, 
+/**
+ * The words its texts call it by when they print no digits ("RWallet, IRCTC eWallet").
+ */
+text_names: string | null, 
+/**
+ * The category its debits take when nothing else names one (a wallet's fares).
+ */
+default_category: string | null, 
 /**
  * How many amount-only moves count on top of the real figure.
  */

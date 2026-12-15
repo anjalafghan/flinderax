@@ -55,6 +55,9 @@ pub const KEPT: &[TableMap] = &[
             col(ACCOUNT_BALANCE_SOURCE, "balance_source", Conv::Copy, true, false),
             // The old balance is the real figure the new one starts from: no moves come over.
             col("balance_paise", "base_paise", Conv::Copy, true, false),
+            // The old app had no wallet account: no account is named by its texts, none files by default.
+            col("NULL", "text_names", Conv::Copy, true, false),
+            col("NULL", "default_category", Conv::Copy, true, false),
         ],
         dropped: &[
             ("updated_at", "replaced by balance_as_of: the latest balance snapshot's created_at, or updated_at when there is none"),

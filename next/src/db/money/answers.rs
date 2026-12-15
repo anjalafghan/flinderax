@@ -10,19 +10,20 @@ use time::Date;
 use crate::rules::{
     dates::parse_ymd_prefix,
     money::{
-        input::{AnswerIn, BeforeAnswerIn, Role},
+        account::{Account, Kind},
+        input::{AnswerIn, BeforeAnswerIn},
         questions::{AnswerKind, AnswerPart, LedgerRow},
     },
 };
 
-/// txn id, day, direction, amount, account, account role, locked, category, merchant, narration.
-type LedgerRowIn = (String, String, String, i64, String, String, bool, String, Option<String>, Option<String>);
+/// txn id, day, direction, amount, account, account kind, role, locked, category, merchant, narration.
+type LedgerRowIn = (String, String, String, i64, String, String, String, bool, String, Option<String>, Option<String>);
 
 /// Every row on one of the user's own accounts from `from` to `today`, oldest first. A locked
 /// account's rows read as `Other`: a fixed deposit is never the reserve.
 pub async fn load_ledger(conn: &mut SqliteConnection, user_id: &str, from: Date, today: Date) -> sqlx::Result<Vec<LedgerRow>> {
     let rows: Vec<LedgerRowIn> = sqlx::query_as(
-        "SELECT t.txn_id, t.occurred_on, t.direction, t.amount_paise, t.account_id, a.role, a.locked, t.category, t.merchant, t.raw_text
+        "SELECT t.txn_id, t.occurred_on, t.direction, t.amount_paise, t.account_id, a.kind, a.role, a.locked, t.category, t.merchant, t.raw_text
            FROM transactions t JOIN accounts a ON a.account_id = t.account_id
           WHERE t.user_id = ?1 AND a.user_id = ?1 AND t.occurred_on >= ?2 AND t.occurred_on <= ?3
           ORDER BY t.occurred_on, t.created_at, t.txn_id",
@@ -34,11 +35,14 @@ pub async fn load_ledger(conn: &mut SqliteConnection, user_id: &str, from: Date,
     .await?;
     Ok(rows
         .into_iter()
-        .filter_map(|(txn_id, on, direction, amount, account_id, role, locked, category, merchant, raw)| {
+        .filter_map(|(txn_id, on, direction, amount, account_id, kind, role, locked, category, merchant, raw)| {
+            let account = Account::from_columns(&kind, &role, locked, None);
             Some(LedgerRow {
                 txn_id,
                 account_id,
-                role: if locked { Role::Other } else { Role::parse(&role) },
+                role: account.side(),
+                spends: account.counts_spending(),
+                wallet: account.kind == Kind::Wallet,
                 on: parse_ymd_prefix(&on)?,
                 amount,
                 debit: direction == "debit",

@@ -10,19 +10,20 @@ use crate::{http::error::AppError, rules::{dates::parse_ymd_prefix, money::trans
 
 use super::{in_order, MoveFact, RowTuple, Seen, TapFact};
 use crate::db::money::{cards::local_day_of, transfers::{Ctx, Row}};
+use crate::rules::money::account::{sql::{RESERVE, SPENDING}, Role};
 
 /// The user's taps from a spending account into a reserve, and take backs' moves back from a reserve
 /// to a spending account (F-C4), tapped `lo..=hi` (local days).
 pub(super) async fn load_taps(conn: &mut SqliteConnection, ctx: &Ctx, user_id: &str, lo: Date, hi: Date) -> Result<Vec<TapFact>, AppError> {
     type TapTuple = (String, i64, String, String, String, String, String, Option<String>, Option<String>, i64, Option<String>);
     let rows: Vec<TapTuple> = sqlx::query_as(
-        "SELECT m.move_id, m.amount_paise, m.from_account_id, m.to_account_id, m.created_at, m.kind, m.move_key, m.to_txn_id, m.from_txn_id, m.rowid,
+        sqlx::AssertSqlSafe(format!("SELECT m.move_id, m.amount_paise, m.from_account_id, m.to_account_id, m.created_at, m.kind, m.move_key, m.to_txn_id, m.from_txn_id, m.rowid,
                 (SELECT t.on_day FROM take_backs t WHERE t.move_id = m.move_id AND m.kind = 'take_back')
            FROM moves m JOIN accounts f ON f.account_id = m.from_account_id JOIN accounts r ON r.account_id = m.to_account_id
           WHERE m.user_id = ?1 AND m.source = 'tap' AND m.mode = 'moved' AND m.tap_id IS NULL AND m.amount_paise > 0
-            AND ((f.role = 'spending' AND r.role = 'reserve') OR (m.kind = 'take_back' AND f.role = 'reserve' AND r.role = 'spending'))
+            AND ((f.role = {SPENDING} AND r.role = {RESERVE}) OR (m.kind = 'take_back' AND f.role = {RESERVE} AND r.role = {SPENDING}))
             AND date(m.created_at, ?2) >= ?3 AND date(m.created_at, ?2) <= ?4
-          ORDER BY m.created_at, m.rowid",
+          ORDER BY m.created_at, m.rowid"))
     )
     .bind(user_id)
     .bind(ctx.local())
@@ -46,13 +47,13 @@ pub(super) async fn load_taps(conn: &mut SqliteConnection, ctx: &Ctx, user_id: &
 /// move runs the other way).
 pub(super) async fn load_rows(conn: &mut SqliteConnection, user_id: &str, lo: Date, hi: Date) -> Result<Vec<Seen>, AppError> {
     let rows: Vec<RowTuple> = sqlx::query_as(
-        "SELECT t.txn_id, t.account_id, a.role, t.direction, t.amount_paise, t.occurred_on, t.category, t.category_locked, t.raw_text,
+        sqlx::AssertSqlSafe(format!("SELECT t.txn_id, t.account_id, a.role, t.direction, t.amount_paise, t.occurred_on, t.category, t.category_locked, t.raw_text,
                 t.occurred_time, t.created_at, t.dedupe_key LIKE 'stmt:%', t.transfer_confirmed_at IS NOT NULL,
                 EXISTS (SELECT 1 FROM reserve_answers r WHERE r.landed_txn_id = t.txn_id),
                 COALESCE((SELECT SUM(r.amount_paise) FROM reserve_answers r WHERE r.txn_id = t.txn_id AND r.kind <> 'moved_to_spending'), 0), t.rowid
            FROM transactions t JOIN accounts a ON a.account_id = t.account_id
-          WHERE t.user_id = ? AND a.locked = 0 AND t.occurred_on >= ? AND t.occurred_on < ? AND a.role IN ('reserve', 'spending')
-          ORDER BY t.occurred_on, t.created_at, t.rowid",
+          WHERE t.user_id = ? AND a.locked = 0 AND t.occurred_on >= ? AND t.occurred_on < ? AND a.role IN ({RESERVE}, {SPENDING})
+          ORDER BY t.occurred_on, t.created_at, t.rowid"))
     )
     .bind(user_id)
     .bind(lo.to_string())
@@ -63,7 +64,7 @@ pub(super) async fn load_rows(conn: &mut SqliteConnection, user_id: &str, lo: Da
         .into_iter()
         .filter_map(|(txn_id, account_id, role, direction, amount, on, category, locked, text, time, created_at, statement, confirmed, landed, answered, rowid)| {
             let order = in_order(&created_at, rowid);
-            let row = Row { txn_id, account_id, role, direction, amount, on: parse_ymd_prefix(&on)?, category, locked, text, time, created_at, statement };
+            let row = Row { txn_id, account_id, role: Role::parse(&role), direction, amount, on: parse_ymd_prefix(&on)?, category, locked, text, time, created_at, statement };
             Some(Seen { row, order, confirmed, landed, answered_otherwise: answered })
         })
         .collect())

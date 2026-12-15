@@ -16,8 +16,8 @@ import { type Pot, bankChoices, guessFrom, potWords, toAnswer, toWrite } from ".
  */
 export function RowPicker({ t, payee, category, pending, onFile }: { t: TxnRow; payee: string; category: string; pending: boolean; onFile: (category: string) => void }) {
   if (t.direction !== "debit") return null;
-  if (t.account_kind === "spending" || t.account_kind === "card") return <BankPicker t={t} payee={payee} category={category} filing={pending} onFile={onFile} />;
-  if (t.account_kind === "reserve") return <KotakPicker t={t} payee={payee} />;
+  if (t.account_side === "spending" || t.account_side === "card") return <BankPicker t={t} payee={payee} category={category} filing={pending} onFile={onFile} />;
+  if (t.account_side === "reserve") return <KotakPicker t={t} payee={payee} />;
   return null;
 }
 

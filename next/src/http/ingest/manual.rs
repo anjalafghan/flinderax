@@ -101,9 +101,9 @@ pub async fn create(State(state): State<AppState>, Extension((user_id, _)): User
     }
     let (mut tx, _) = begin_write_settled(&state, &user_id).await?;
     let account = match (account_id, card_id) {
-        (Some(a), _) => match ledger::account_kind(&mut *tx, &user_id, a).await?.as_deref() {
+        (Some(a), _) => match ledger::account(&mut *tx, &user_id, a).await? {
             None => return Err(not_found("Account not found")),
-            Some("cash") => Some(a.to_string()),
+            Some(acct) if acct.takes_manual_entries() => Some(a.to_string()),
             Some(_) => return Err(unprocessable("Bank payments arrive by text or statement; add a cash one, or import the statement.")),
         },
         (None, Some(c)) => {

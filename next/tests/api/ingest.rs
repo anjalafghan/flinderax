@@ -7,6 +7,7 @@ mod office_travel;
 mod sms_fixtures;
 mod sms_parse_golden;
 mod statement_notes;
+mod wallet;
 
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};

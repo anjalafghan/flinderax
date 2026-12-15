@@ -113,6 +113,11 @@ fn find_date(text: &str) -> Option<Date> {
         let m = Month::try_from(c[2].parse::<u8>().ok()?).ok()?;
         return Date::from_calendar_date(year_from(&c[3])?, m, c[1].parse().ok()?).ok();
     }
+    // Month first, with the full year: "Dec 15 2026" (a railway wallet's texts).
+    let month_first = regex!(r"(?i)\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s(\d{1,2}),?\s(\d{4})\b");
+    if let Some(c) = month_first.captures(text) {
+        return Date::from_calendar_date(year_from(&c[3])?, month_from(&c[1])?, c[2].parse().ok()?).ok();
+    }
     None
 }
 
@@ -343,14 +348,7 @@ pub fn is_not_a_transaction(text: &str) -> bool {
     let moved = regex!(r"(?i)\b(has been|was)\s+(debited|credited)\b|\b(debited|credited)\s+(from|to|in|with)\b|\bamount debited\b");
     let not_moved = regex!(r"(?i)\bnot\s+(been\s+)?(debited|credited|deducted)\b|\bno amount\b");
     let money_moved = moved.is_match(text) && !not_moved.is_match(text);
-    reject.is_match(text) || (offer.is_match(text) && !completed.is_match(text)) || (failed.is_match(text) && !money_moved) || is_wallet_text(text)
-}
-
-/// A railway wallet's own text ("debited from your RWallet Account"): money moving inside the
-/// wallet, never in a bank account. Topping it up from a bank prints the account's masked digits
-/// and is not one of these.
-pub fn is_wallet_text(text: &str) -> bool {
-    regex!(r"(?i)\br-?\s?wallet\b|\birctc\s+e-?wallet\b").is_match(text) && masked_digits(text).is_empty()
+    reject.is_match(text) || (offer.is_match(text) && !completed.is_match(text)) || (failed.is_match(text) && !money_moved)
 }
 
 /// Reads one alert. `None` when the text is not a completed transaction.
@@ -646,14 +644,23 @@ mod tests {
     }
 
     #[test]
-    fn railway_wallet_texts_are_not_bank_money() {
-        // The wallet's own texts move money inside the railway wallet, not in a bank account.
-        assert!(parse("Rs.15.00 debited from your RWallet Account on Dec 12 2026 10:25AM . Available Balance Rs.265.53. Indian Railway").is_none());
-        assert!(parse("Rs.300.00 credited to your RWallet Account on Dec 08 2026 09:25AM . Available Balance Rs.300.53. Indian Railway").is_none());
-        assert!(parse("Rs 500 debited from your IRCTC eWallet. Available balance Rs 1200").is_none());
-        // Topping the wallet up from a bank account is real bank money and still counts.
-        let top_up = parse("Rs.300.00 debited from A/c XX0750 on 08-12-26 to VPA indianrailways@sbi Indian Railways UTS").unwrap();
-        assert_eq!(top_up.amount_paise, 30_000);
+    fn a_wallets_own_texts_parse_with_no_digits() {
+        // The wallet's own texts read like any account's: the money and "Available Balance", but no
+        // digits (ingest finds the wallet by the name it is called, `accounts.text_names`).
+        let fare = p("Rs.30.00 debited from your RWallet Account on Dec 15 2026 9:01AM . Available Balance Rs.221.88. Indian Railway");
+        assert_eq!((fare.direction, fare.amount_paise, fare.balance_paise, fare.last4.as_deref()), (Direction::Debit, 3_000, Some(22_188), None));
+        assert_eq!(fare.date, Some(time::macros::date!(2026 - 12 - 15)));
+        let top_up = p("Rs.300.00 credited to your RWallet Account on Dec 08 2026 09:25AM . Available Balance Rs.300.53. Indian Railway");
+        assert_eq!((top_up.direction, top_up.amount_paise, top_up.balance_paise, top_up.last4.as_deref()), (Direction::Credit, 30_000, Some(30_053), None));
+        // Topping the wallet up from a bank account prints the account's digits.
+        let from_bank = p("Rs.300.00 debited from A/c XX0750 on 08-12-26 to VPA indianrailways@sbi Indian Railways UTS");
+        assert_eq!((from_bank.amount_paise, from_bank.last4.as_deref()), (30_000, Some("0750")));
+    }
+
+    #[test]
+    fn a_numeric_date_wins_over_a_month_first_one_later_in_the_text() {
+        let a = p("Rs.500.00 debited from A/c XX1234 on 08-12-26 to VPA shop@okaxis. Offer valid till Jan 05 2027");
+        assert_eq!(a.date, Some(time::macros::date!(2026 - 12 - 08)));
     }
 
     fn p(s: &str) -> Alert {

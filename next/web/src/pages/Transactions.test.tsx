@@ -26,7 +26,7 @@ function row(over: Partial<TxnRow>): TxnRow {
     category_locked: false,
     on_statement: false,
     note: null,
-    account_kind: "spending",
+    account_side: "spending",
     suggested_category: null,
     ...over,
   };
@@ -206,8 +206,8 @@ describe("Transactions", () => {
   });
 
   test("a card row behaves like an HDFC row; credits and other rows keep the plain select", async () => {
-    const card = row({ txn_id: "c", merchant: "CARD SHOP", account_kind: "card", category: "shopping" });
-    serve([card, ROWS[4]!, row({ txn_id: "rd", merchant: "RD DEBIT", account_kind: "other", category: "investments" })]);
+    const card = row({ txn_id: "c", merchant: "CARD SHOP", account_side: "card", category: "shopping" });
+    serve([card, ROWS[4]!, row({ txn_id: "rd", merchant: "RD DEBIT", account_side: "other", category: "investments" })]);
     renderPage(<TransactionsPage />);
     const item = await screen.findByRole("listitem", { name: "CARD SHOP" });
     expect(within(item).getByRole("button", { name: "Just spending" }).getAttribute("aria-pressed")).toBe("true");

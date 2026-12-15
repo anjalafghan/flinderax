@@ -1,7 +1,7 @@
 //! Earmarks through `plan()`: the gold gap, card money split by where it is (D1), goals kept in
 //! the spending account (D2), the Dates RD and locked accounts, and gaps outside the reserve.
 
-use crate::rules::money::input::{AccountIn, BankRow, CardIn, GoalIn, QuestionIn, Role};
+use crate::rules::money::input::{AccountIn, BankRow, CardIn, GoalIn, Kind, QuestionIn, Role};
 use crate::rules::money::plan;
 use crate::rules::money::test_fixtures::{acct, card, fixture, gold, need, HDFC, KOTAK};
 use time::macros::date;
@@ -143,7 +143,7 @@ fn a_goal_bigger_than_its_locked_account_shows_a_gap() {
 #[test]
 fn the_dates_rd_is_kept_for_dates() {
     let mut i = fixture();
-    i.accounts.push(AccountIn { dates_purpose: true, kind: "rd".into(), ..acct("trips", "Trips RD", 1_200_000, true, Role::Other) });
+    i.accounts.push(AccountIn { dates_purpose: true, kind: Kind::Rd, ..acct("trips", "Trips RD", 1_200_000, true, Role::Other) });
     let p = plan(&i);
     let rd = account(&p, "trips");
     sums(rd);
@@ -160,7 +160,7 @@ fn a_spending_account_gap_names_its_newest_debits() {
         amount,
         debit: true,
         account_id: HDFC.into(),
-        role: Role::Spending,
+        role: Role::Spending, spends: true,
         category: "shopping".into(),
         pass_through: false,
     };
@@ -342,4 +342,18 @@ fn a_gap_names_money_to_move_back() {
     i.questions = vec![withdrawal(1_000_000)];
     let text = account(&plan(&i), KOTAK).gap.clone().unwrap().text;
     assert_eq!(text, "₹10,000 on 9 Dec took ₹9,500 of goal money and money to move back");
+}
+
+/// Section 2: a wallet is spending money beside HDFC: its balance is its own, earmarked like a
+/// spending account's, and it never becomes the reserve.
+#[test]
+fn a_wallet_is_earmarked_as_spending_money() {
+    let mut i = fixture();
+    let before = plan(&i).cash.free_before_top_up;
+    i.accounts.push(AccountIn { kind: Kind::Wallet, ..acct("rwallet", "RWallet", 22_188, false, Role::Other) });
+    let p = plan(&i);
+    let w = account(&p, "rwallet");
+    sums(w);
+    assert_eq!(w.role, Role::Other);
+    assert_eq!(p.cash.free_before_top_up, before + 22_188, "its money is spending money");
 }

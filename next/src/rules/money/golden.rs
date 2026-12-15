@@ -31,8 +31,9 @@ fn acct(id: &str, balance: i64, locked: bool, role: Role, updated: Option<Date>)
         role,
         dates_purpose: false,
         kind: match id {
-            "fd" | "rd" => id.into(),
-            _ => "bank".into(),
+            "fd" => Kind::Fd,
+            "rd" => Kind::Rd,
+            _ => Kind::Bank,
         },
         balance_as_of: updated.map(|d| format!("{d}T04:30:00Z")),
         balance_source: None,

@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use time::{Date, Duration};
 
 use crate::rules::dates::week_start_of;
-use crate::rules::money::input::{BankRow, Role};
+use crate::rules::money::input::BankRow;
 use crate::rules::money::spending::spend_amount;
 
 /// The two habits ticked by hand (the third tick, spending within means, is worked out).
@@ -154,7 +154,7 @@ pub fn week_spent(rows: &[SpendRowIn], card_days: &[(Date, i64)], treats_moved: 
                 && !s.from_card
                 && r.on >= from
                 && r.on <= to
-                && r.role == Role::Spending
+                && r.spends
                 && (r.debit || r.category == "refund")
         })
         .map(|s| spend_amount(&s.row, s.spread_covered.max(0)))

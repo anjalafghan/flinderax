@@ -101,4 +101,44 @@ mod tests {
         super::connect_and_migrate(&url).await.unwrap().close().await;
         std::fs::remove_dir_all(dir).unwrap();
     }
+
+    /// Section 2: `accounts` is rebuilt to take a `wallet` kind and its text names. Every row that
+    /// points at an account (a transaction, the balance history) is still there and still points
+    /// at it, keys are on afterwards, and the balance-history trigger still fires.
+    #[tokio::test]
+    async fn the_wallet_rebuild_keeps_every_row_that_points_at_an_account() {
+        let dir = std::env::temp_dir().join(format!("joy-next-wallet-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let options = sqlx::sqlite::SqliteConnectOptions::new().filename(dir.join("t.db")).create_if_missing(true).foreign_keys(true);
+        let pool = sqlx::sqlite::SqlitePoolOptions::new().max_connections(1).connect_with(options).await.unwrap();
+        sqlx::migrate!().run_to(20270101000016, &pool).await.unwrap();
+        for sql in [
+            "INSERT INTO users (user_id, user_name, user_password, user_role) VALUES ('u', 'u', 'x', 'user')",
+            "INSERT INTO accounts (account_id, user_id, name, kind, role, balance_paise, base_paise) VALUES ('a', 'u', 'HDFC', 'bank', 'spending', 500, 500)",
+            "INSERT INTO transactions (txn_id, user_id, occurred_on, direction, amount_paise, account_id, source, dedupe_key) VALUES ('t', 'u', '2026-12-01', 'debit', 100, 'a', 'sms', 'k')",
+        ] {
+            sqlx::query(sql).execute(&pool).await.unwrap();
+        }
+        sqlx::migrate!().run(&pool).await.unwrap();
+        let kept: Option<String> = sqlx::query_scalar("SELECT account_id FROM transactions WHERE txn_id = 't'").fetch_one(&pool).await.unwrap();
+        assert_eq!(kept.as_deref(), Some("a"));
+        let history: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM balance_history WHERE account_id = 'a'").fetch_one(&pool).await.unwrap();
+        assert_eq!(history, 1);
+        let broken: Vec<(String,)> = sqlx::query_as("SELECT \"table\" FROM pragma_foreign_key_check").fetch_all(&pool).await.unwrap();
+        assert!(broken.is_empty(), "{broken:?}");
+        let fk: i64 = sqlx::query_scalar("PRAGMA foreign_keys").fetch_one(&pool).await.unwrap();
+        assert_eq!(fk, 1);
+        sqlx::query("INSERT INTO accounts (account_id, user_id, name, kind, text_names, default_category) VALUES ('w', 'u', 'RWallet', 'wallet', 'RWallet, IRCTC eWallet', 'office_travel')")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let history: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM balance_history WHERE account_id = 'w'").fetch_one(&pool).await.unwrap();
+        assert_eq!(history, 1, "the trigger came back with the table");
+        // Deleting the account still clears what points at it (the keys came back with it).
+        sqlx::query("DELETE FROM accounts WHERE account_id = 'a'").execute(&pool).await.unwrap();
+        let gone: Option<String> = sqlx::query_scalar("SELECT account_id FROM transactions WHERE txn_id = 't'").fetch_one(&pool).await.unwrap();
+        assert_eq!(gone, None);
+        pool.close().await;
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }

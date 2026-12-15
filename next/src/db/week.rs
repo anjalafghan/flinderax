@@ -128,7 +128,7 @@ async fn card_rows(conn: &mut SqliteConnection, user_id: &str, from: Date, today
         .filter_map(|(txn_id, on, direction, amount, category, merchant, card_id)| {
             Some(SpendRowIn {
                 dates_linked: linked.contains(&txn_id),
-                row: BankRow { txn_id, on: parse_ymd_prefix(&on)?, amount, debit: direction == "debit", account_id: card_id, role: Role::Other, category, pass_through: false },
+                row: BankRow { txn_id, on: parse_ymd_prefix(&on)?, amount, debit: direction == "debit", account_id: card_id, role: Role::Other, spends: false, category, pass_through: false },
                 merchant: merchant.unwrap_or_default(),
                 from_card: true,
                 spread_covered: 0,
@@ -165,7 +165,7 @@ pub async fn load(conn: &mut SqliteConnection, user_id: &str, today: Date, perio
     let linked = dates_linked(conn, user_id, read_from, today).await?;
     let mut rows: Vec<SpendRowIn> = ledger
         .iter()
-        .filter(|r| r.on >= from && r.role == Role::Spending)
+        .filter(|r| r.on >= from && r.spends)
         .map(|r| SpendRowIn {
             row: r.bank_row(pass.contains(&r.txn_id)),
             merchant: r.merchant.clone().unwrap_or_default(),

@@ -32,6 +32,8 @@ pub const QUESTION_DAYS: i64 = 45;
 pub const TRANSFER_DAYS: i64 = 3;
 /// How far apart a CRED credit and its equal debit may be (S2-R4).
 pub const CRED_DAYS: i64 = 3;
+/// How far apart a wallet's top-up and the spending account's debit for it may be, in days.
+pub const TOP_UP_DAYS: i64 = 3;
 /// How far from a card's due date a debit of its bill's amount is still that bill.
 pub const CARD_DUE_DAYS: i64 = 10;
 /// How far from an auto-posting's day the bank row it stands for may land.
@@ -44,6 +46,10 @@ pub struct LedgerRow {
     pub account_id: String,
     /// The account's role (a locked account reads as `Other`).
     pub role: Role,
+    /// Its debits are spending ([`super::account::Account::counts_spending`]).
+    pub spends: bool,
+    /// On a wallet ([`super::account::Kind::Wallet`]).
+    pub wallet: bool,
     pub on: Date,
     pub amount: i64,
     pub debit: bool,
@@ -67,6 +73,7 @@ impl LedgerRow {
             debit: self.debit,
             account_id: self.account_id.clone(),
             role: self.role,
+            spends: self.spends,
             category: self.category.clone(),
             pass_through,
         }
@@ -127,6 +134,33 @@ fn pair_up(wanted: &[usize], rows: &[LedgerRow], days: i64, fits: impl Fn(&Ledge
         }
     }
     found
+}
+
+/// Section 2: the spending account's debit that paid a wallet's top-up, worked out for one newly
+/// read row (`txn_id`, a wallet credit or a spending debit): the debit to file `transfer`, if any.
+/// A top-up is a wallet credit filed `transfer` (never a refund). It takes the nearest spending debit
+/// of its amount within [`TOP_UP_DAYS`] that could be paying for travel (uncategorized, travel,
+/// office travel) and nothing else holds (`taken`: moves, taps, CRED pairs, rows set by hand). A
+/// top-up that already has such a debit filed `transfer` takes no other, so reading more rows
+/// never files a second one.
+pub fn top_up_debit(rows: &[LedgerRow], txn_id: &str, taken: &HashSet<String>) -> Option<String> {
+    let near = |a: &LedgerRow, b: &LedgerRow| a.amount == b.amount && (a.on - b.on).whole_days().abs() <= TOP_UP_DAYS;
+    let free = |r: &LedgerRow| r.debit && r.role == Role::Spending && !taken.contains(&r.txn_id);
+    let could_pay = |r: &LedgerRow| free(r) && matches!(r.category.as_str(), "uncategorized" | "travel" | "office_travel");
+    let open_top_up = |c: &LedgerRow| c.wallet && !c.debit && c.category == "transfer" && !rows.iter().any(|d| free(d) && d.category == "transfer" && near(c, d));
+    let nearest = |c: &LedgerRow| {
+        rows.iter().filter(|d| could_pay(d) && near(c, d)).min_by_key(|d| ((d.on - c.on).whole_days().abs(), d.on, d.txn_id.clone())).map(|d| d.txn_id.clone())
+    };
+    let row = rows.iter().find(|r| r.txn_id == txn_id)?;
+    if row.wallet {
+        return if open_top_up(row) { nearest(row) } else { None };
+    }
+    if !could_pay(row) {
+        return None;
+    }
+    let mut credits: Vec<&LedgerRow> = rows.iter().filter(|c| open_top_up(c) && near(c, row)).collect();
+    credits.sort_by_key(|c| ((c.on - row.on).whole_days().abs(), c.on, c.txn_id.clone()));
+    credits.into_iter().find_map(|c| nearest(c).filter(|d| d == txn_id))
 }
 
 /// The reserve debits of the last [`QUESTION_DAYS`] that nothing explains, oldest first.

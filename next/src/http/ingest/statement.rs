@@ -465,6 +465,17 @@ async fn import_in(tx: &mut SqliteConnection, user_id: &str, input: StatementInp
     if let (Some(first), Some(last)) = (res.first_date.as_deref().and_then(parse_ymd_prefix), res.last_date.as_deref().and_then(parse_ymd_prefix)) {
         store::file_cred_pairs(&mut *tx, user_id, first, last).await?;
     }
+    // A wallet's top-ups among this account's rows (section 2).
+    if let (Some(account_id), Some(first), Some(last)) = (&target.account_id, &res.first_date, &res.last_date) {
+        let ids: Vec<String> = sqlx::query_scalar("SELECT txn_id FROM transactions WHERE user_id = ? AND account_id = ? AND occurred_on >= ? AND occurred_on <= ? ORDER BY occurred_on, rowid")
+            .bind(user_id)
+            .bind(account_id)
+            .bind(first)
+            .bind(last)
+            .fetch_all(&mut *tx)
+            .await?;
+        store::file_top_ups(&mut *tx, user_id, &ids).await?;
+    }
     // The transfers this statement shows (the spending account's or the reserve's).
     if let (Some(account_id), Some(first), Some(last)) = (&target.account_id, &res.first_date, &res.last_date)
         && transfers::moves_money_between(&mut *tx, account_id).await?

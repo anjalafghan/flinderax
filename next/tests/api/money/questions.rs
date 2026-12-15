@@ -698,15 +698,15 @@ async fn myself_answer_round_trip() {
 /// PF-I9: each transaction row says where the money left from, so the page gives a Kotak row its
 /// question (S5-R1) and an HDFC or card row the bank picker (S5-R7).
 #[tokio::test]
-async fn transaction_rows_say_their_account_kind() {
+async fn transaction_rows_say_their_account_side() {
     let t = app().await;
     let s = person(&t).await;
     let p = seed_gold(&t, &s).await;
     let r = get_as(&t, &s, "/api/ingest/transactions?month=2026-12").await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.text);
-    let kind = |id: String| r.json.as_array().unwrap().iter().find(|x| x["txn_id"] == id).unwrap()["account_kind"].clone();
-    assert_eq!(kind(format!("{p}gift")), "reserve");
-    assert_eq!(kind(format!("{p}food")), "spending");
+    let side = |id: String| r.json.as_array().unwrap().iter().find(|x| x["txn_id"] == id).unwrap()["account_side"].clone();
+    assert_eq!(side(format!("{p}gift")), "reserve");
+    assert_eq!(side(format!("{p}food")), "spending");
 }
 
 /// Minor 1 with "Just spending" (review T2-4): a Dates filing is undone by a `myself` answer too.

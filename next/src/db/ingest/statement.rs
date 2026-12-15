@@ -3,7 +3,7 @@
 
 use sqlx::{SqliteConnection, SqlitePool};
 
-use crate::rules::statement::StatementRow;
+use crate::rules::{money::account::sql::DATES, statement::StatementRow};
 
 /// Rows this statement row can confirm, nearest date first. Each is either a bank-alert row, or a
 /// row an earlier statement import confirmed from the same narration (so re-imports are duplicates).
@@ -218,16 +218,16 @@ pub struct NoteRow {
 }
 
 pub async fn note_row(conn: &mut SqliteConnection, user_id: &str, txn_id: &str) -> sqlx::Result<Option<NoteRow>> {
-    sqlx::query_as(
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT t.category, t.note, t.direction = 'debit' AS debit, t.amount_paise, t.occurred_on, t.account_id,
                 t.category_locked = 1 AS locked,
                 EXISTS (SELECT 1 FROM joy_history_txns h WHERE h.txn_id = t.txn_id) AS linked_to_date,
                 EXISTS (SELECT 1 FROM reserve_answers r WHERE r.txn_id = t.txn_id AND r.commitment_id IS NOT NULL) AS answered_as_bill,
-                (EXISTS (SELECT 1 FROM accounts a WHERE a.account_id = t.account_id AND a.purpose = 'dates')
+                (EXISTS (SELECT 1 FROM accounts a WHERE a.account_id = t.account_id AND a.purpose = {DATES})
                  OR EXISTS (SELECT 1 FROM moves m JOIN accounts a ON a.account_id = m.to_account_id
-                             WHERE m.from_txn_id = t.txn_id AND a.purpose = 'dates')) AS dates_account
-           FROM transactions t WHERE t.txn_id = ? AND t.user_id = ?",
-    )
+                             WHERE m.from_txn_id = t.txn_id AND a.purpose = {DATES})) AS dates_account
+           FROM transactions t WHERE t.txn_id = ? AND t.user_id = ?"
+    )))
     .bind(txn_id)
     .bind(user_id)
     .fetch_optional(conn)

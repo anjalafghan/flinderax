@@ -108,6 +108,10 @@ async fn export_has_every_kept_table_and_no_secrets() {
     assert_eq!(data["transactions"][0]["raw_text"], "Rs 250 spent at ASHA STORES");
     // The person's own note is a column of the row (money-first cutover, D1); blank until a statement fills it.
     assert!(data["transactions"][0].get("note").is_some_and(|n| n.is_null()), "transactions.note is exported");
+    // What a wallet's texts call it and its default category are columns of the account (section 2).
+    for c in ["text_names", "default_category"] {
+        assert!(data["accounts"][0].get(c).is_some(), "accounts.{c} is exported");
+    }
     assert_eq!(data["date_group_skips"][0]["txn_id"], format!("t-{}", a.user_id));
     for k in [
         "slips", "dates", "memories", "tasks", "date_photos", "date_payments", "checkins", "month_budget", "settings", "pairs",

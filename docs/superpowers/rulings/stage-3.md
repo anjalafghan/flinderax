@@ -64,7 +64,7 @@ Each line: what was decided — why — what it costs if wrong. F-lines and the 
 - S3-R17: reserve→spending pairing takes a row only up to the tap's unseen rest; the excess stays a Kotak withdrawal to ask about. — cost: none.
 - S3-R18: `back_from_envelopes` counts moved minus the tap's unseen rest, matching the Stage 2 earmark. — cost: none.
 - S3-R19: a new take-back tap claims an already-answered debit only if it already holds a share (done as S3-R27); an answer that no longer fits after undo reopens the question with earlier parts pre-filled (Task 6, done). — cost: none.
-- S3-R20: RWallet/IRCTC eWallet texts with no masked bank digits are not transactions, and the import drops the old ones; top-ups from a bank still count. Owner request, 12 Dec. — cost if wrong: a wallet text naming a bank account would still be read.
+- S3-R20 (superseded 15 Dec by the wallet account, simplify review section 2: a `wallet` account found by its `text_names` takes these texts; with none set up they wait in the unread inbox; the import still drops the old app's ones): RWallet/IRCTC eWallet texts with no masked bank digits are not transactions, and the import drops the old ones; top-ups from a bank still count. Owner request, 12 Dec. — cost if wrong: a wallet text naming a bank account would still be read.
 - S3-R21: replaced by S3-R25.
 - S3-R22: in the walk a repeating envelope that reaches its date starts over as "Bought" does (saved back to 0, date + repeat months) and keeps its share. — cost: none.
 - S3-R23: FitsIf is decided by re-planning with the pauses applied; it answers FitsIf only if free money after the re-plan covers the price. — cost: none.

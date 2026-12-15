@@ -28,7 +28,7 @@ export function TxnRow({ t }: { t: Txn }) {
   const locked = t.category_locked || mine !== null;
   const credit = t.direction === "credit";
   // A bank row is asked "what was it?" with the picker (S5-R7); its category chips come with it.
-  const picked = !credit && (t.account_kind === "spending" || t.account_kind === "card");
+  const picked = !credit && (t.account_side === "spending" || t.account_side === "card");
   // Filing is undone by filing the row back under what it was.
   const fileTo = (value: string, back: string | null) => {
     setChosen(value);
