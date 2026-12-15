@@ -1,58 +1,39 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { cleanup, screen } from "@testing-library/react";
 
-import type { Plan } from "@/services/generated";
+import { plan } from "@/money/pots/testData";
 import { failWith, mockApi, renderPage } from "@/test/page";
 import TodayPage from "./Today";
 
 afterEach(cleanup);
 
-/** Just what Today reads of the plan. */
-const plan = {
-  today: "2026-12-10",
-  period: { start: "2026-11-30", until: "2026-12-30", days_left: 20, label: "December money", next_income: null },
-  safe_to_spend: {
-    paise: 539_700,
-    how: {
-      terms: [
-        { label: "Personal left", paise: 639_700 },
-        { label: "Kept for later", paise: -100_000 },
-      ],
-      result_paise: 539_700,
-      result_label: "Safe to spend",
-    },
-  },
-  accounts: [
-    {
-      account_id: "kotak",
-      name: "Kotak",
-      role: "reserve",
-      balance_paise: 2_046_400,
-      balance_as_of: null,
-      earmarks: [],
-      free: { paise: -683_900, how: { terms: [], result_paise: -683_900, result_label: "Free" } },
-      gap: { paise: 683_900, causes: [], text: "₹6,839 short" },
-      bank_check: null,
-    },
-  ],
-} as unknown as Plan;
-
 describe("Today", () => {
-  test("one card: what is left to spend, its how line, until payday", async () => {
+  test("the order: hero, pots line, month line, freshness, savings dip, gaps", async () => {
     mockApi({ "/api/dashboard/summary": plan });
     renderPage(<TodayPage />);
-    expect(await screen.findByRole("heading", { name: "Left to spend this period" })).toBeTruthy();
-    expect(screen.getByText("₹5,397")).toBeTruthy();
-    expect(screen.getByText("₹6,397 Personal left − ₹1,000 Kept for later = ₹5,397 Safe to spend")).toBeTruthy();
+    await screen.findByRole("heading", { name: "Left to spend until payday" });
+    const at = (n: Node | string) => (typeof n === "string" ? document.body.textContent!.indexOf(n) : -1);
+    const order = [
+      "Left to spend until payday",
+      "Needs ₹3,000 left",
+      "Spending is on track",
+      "HDFC from bank text",
+      "taken from your goals",
+      "Kotak is ₹6,839 short",
+    ].map((t) => at(t));
+    expect(order.every((i) => i >= 0)).toBe(true);
+    expect([...order].sort((x, y) => x - y)).toEqual(order);
+    expect(screen.queryByText(/Safe to spend/)).toBeNull();
     expect(screen.getByText(/until 30 Dec/)).toBeTruthy();
   });
 
   test("a gap shows in red with a link to its account on Money (PF6)", async () => {
     mockApi({ "/api/dashboard/summary": plan });
     renderPage(<TodayPage />);
-    const link = await screen.findByRole("link", { name: "Kotak is ₹6,839 short" });
-    expect(link.getAttribute("href")).toBe("/money#account-kotak");
-    expect(link.className).toContain("text-accent-red");
+    const links = await screen.findAllByRole("link", { name: "Kotak is ₹6,839 short" });
+    const last = links[links.length - 1]!;
+    expect(last.getAttribute("href")).toBe("/money#account-kotak");
+    expect(last.className).toContain("text-accent-red");
   });
 
   test("a failed load says so", async () => {
