@@ -25,6 +25,7 @@ function row(over: Partial<TxnRow>): TxnRow {
     category_locked: false,
     on_statement: false,
     note: null,
+    account_kind: "spending",
     suggested_category: null,
     ...over,
   };

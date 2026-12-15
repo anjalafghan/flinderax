@@ -277,7 +277,7 @@ fn kotak_name() -> String {
 
 /// A ₹6,500 withdrawal from Kotak today, a question.
 fn with_question(mut i: PlanInput) -> PlanInput {
-    i.questions.push(QuestionIn { txn_id: "t-shoes".into(), account_id: KOTAK.into(), merchant: Some("Shop".into()), on: i.today, amount: 650_000, answered: 0, uncovered: 0 });
+    i.questions.push(QuestionIn { txn_id: "t-shoes".into(), account_id: KOTAK.into(), merchant: Some("Shop".into()), on: i.today, amount: 650_000, answered: 0, uncovered: 0, myself: 0, myself_gap: 0 });
     i
 }
 

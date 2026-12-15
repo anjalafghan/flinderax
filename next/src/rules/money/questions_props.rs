@@ -7,7 +7,7 @@ use time::macros::date;
 use super::*;
 
 prop_compose! {
-    fn a_part()(kind in 0usize..5, pick in 0usize..3, weight in 1i64..100) -> (AnswerKind, usize, i64) {
+    fn a_part()(kind in 0usize..AnswerKind::ALL.len(), pick in 0usize..3, weight in 1i64..100) -> (AnswerKind, usize, i64) {
         (AnswerKind::ALL[kind], pick, weight)
     }
 }
@@ -90,7 +90,9 @@ proptest! {
         prop_assert_eq!(total(k0) - total(k1), drawn, "{:?} -> {:?}", k0.earmarks, k1.earmarks);
         prop_assert_eq!(k1.free.paise - k0.free.paise, drawn);
         prop_assert!(after.budget.goals.iter().all(|g| g.saved_paise >= 0));
-        for q in after.questions.iter().filter(|q| q.answered_paise > 0) {
+        // A part answered "Just spending" never dips (S5-R1): only answers without one are checked.
+        let mine = |txn: &str| answered.answers.iter().any(|a| a.txn_id == txn && a.parts.iter().any(|p| p.kind == AnswerKind::Myself));
+        for q in after.questions.iter().filter(|q| q.answered_paise > 0 && !mine(&q.txn_id)) {
             let left = q.amount_paise - q.free_before_paise.max(0) - q.draws.iter().map(|d| d.amount_paise).sum::<i64>();
             if left > 0 {
                 for g in after.budget.goals.iter().filter(|g| g.bucket == GoalBucket::Needs) {
@@ -107,6 +109,41 @@ proptest! {
             prop_assert_eq!(total(a) + a.free.paise, a.balance_paise);
         }
         prop_assert!(p.budget.goals.iter().all(|g| g.saved_paise >= 0));
+    }
+
+    /// S5-R1: "Just spending" parts never dip a goal: an answer's draws never come to more than its
+    /// other parts, the reserve's earmarks still sum to its balance, and answering only "Just
+    /// spending" leaves every goal's money where it was.
+    #[test]
+    fn prop_myself_never_dips_a_goal(
+        i in reserve(),
+        which in prop::array::uniform3(any::<bool>()),
+        raw in prop::array::uniform3(prop::collection::vec(a_part(), 1..4)),
+    ) {
+        let unanswered = plan(&i);
+        let mut mixed = i.clone();
+        let mut only = i.clone();
+        for (k, q) in i.questions.iter().enumerate().filter(|(k, _)| which[*k]) {
+            mixed.answers.push(AnswerIn { txn_id: q.txn_id.clone(), parts: parts_of(q.amount, &raw[k]) });
+            only.answers.push(AnswerIn { txn_id: q.txn_id.clone(), parts: vec![part(AnswerKind::Myself, q.amount)] });
+        }
+        let p = plan(&mixed);
+        for a in &p.accounts {
+            prop_assert_eq!(total(a) + a.free.paise, a.balance_paise);
+        }
+        for a in &mixed.answers {
+            let others: i64 = a.parts.iter().filter(|x| x.kind != AnswerKind::Myself).map(|x| x.amount_paise).sum();
+            let drawn: i64 = question(&p, &a.txn_id).draws.iter().map(|d| d.amount_paise).sum();
+            prop_assert!(drawn <= others, "{} drew {} for {} of other parts", a.txn_id, drawn, others);
+        }
+        let p = plan(&only);
+        for (g0, g1) in unanswered.budget.goals.iter().zip(&p.budget.goals) {
+            prop_assert_eq!(g1.drawn_paise, g0.drawn_paise);
+            prop_assert_eq!(g1.saved_paise, g0.saved_paise);
+        }
+        for a in &p.accounts {
+            prop_assert_eq!(total(a) + a.free.paise, a.balance_paise);
+        }
     }
 
     /// S2-R13: the plan depends only on which answers are stored, never on the order they were

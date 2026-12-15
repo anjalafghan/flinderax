@@ -68,6 +68,17 @@ pub struct GapCause {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     #[ts(as = "Option<bool>", optional)]
     pub tapped: bool,
+    /// What of `took_paise` is your own money paid from this account: a withdrawal answered "Just
+    /// spending" that free money did not cover (S5-R1). The savings move of its pay period puts
+    /// it back.
+    #[serde(skip_serializing_if = "is_zero")]
+    #[ts(as = "Option<i64>", optional)]
+    pub myself_paise: i64,
+    /// `myself_paise` is from a pay period that ended without it moving back (M-9): it is no
+    /// longer on its way back with this month's move, and need goals are dipped for it first.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[ts(as = "Option<bool>", optional)]
+    pub not_moved_back: bool,
 }
 
 /// What an account is short of its earmarks.
@@ -399,10 +410,13 @@ fn gap_of(f: &EarmarksIn, a: &AccountIn, marks: &[Earmark], free: i64) -> (Optio
     // What answered withdrawals' answers could not cover takes what is still short after the
     // unanswered ones, oldest first: that much of the gap stays theirs (S2-R17).
     let mut unclaimed = rest.saturating_neg().max(0).saturating_sub(questions.iter().map(|q| q.took_goal_money_paise).fold(0i64, i64::saturating_add)).max(0);
-    for (q, out) in asked.iter().zip(questions.iter_mut()) {
+    // Of that, what is your own money paid from the reserve ("Just spending", S5-R1).
+    let mut own = vec![0i64; questions.len()];
+    for (k, (q, out)) in asked.iter().zip(questions.iter_mut()).enumerate() {
         if open(q) == 0 && q.uncovered > 0 {
             let took = q.uncovered.min(unclaimed);
             out.took_goal_money_paise = took;
+            own[k] = q.myself_gap.min(took).max(0);
             unclaimed -= took;
         }
     }
@@ -412,8 +426,18 @@ fn gap_of(f: &EarmarksIn, a: &AccountIn, marks: &[Earmark], free: i64) -> (Optio
     let short = free.saturating_neg();
     let mut causes: Vec<GapCause> = questions
         .iter()
-        .filter(|q| q.took_goal_money_paise > 0)
-        .map(|q| GapCause { txn_id: q.txn_id.clone(), on: q.on, amount_paise: q.amount_paise, took_paise: q.took_goal_money_paise, tapped: false })
+        .zip(own)
+        .filter(|(q, _)| q.took_goal_money_paise > 0)
+        .map(|(q, own)| GapCause {
+            txn_id: q.txn_id.clone(),
+            on: q.on,
+            amount_paise: q.amount_paise,
+            took_paise: q.took_goal_money_paise,
+            tapped: false,
+            myself_paise: own,
+            // M-9: its pay period ended without it moving back.
+            not_moved_back: own > 0 && q.on < f.period.start,
+        })
         .collect();
     causes.reverse();
     // No withdrawal took any of it: the account's own debits say where it went.
@@ -423,7 +447,7 @@ fn gap_of(f: &EarmarksIn, a: &AccountIn, marks: &[Earmark], free: i64) -> (Optio
     if tapped > 0 {
         causes.splice(0..0, tapped_causes(f.input, &a.id, tapped));
     }
-    let text = gap_text(short, &causes, &what_is_short(marks, short), None);
+    let text = gap_text(short, &causes, &what_is_short(marks, short), &a.name, None);
     (Some(Gap { paise: short, causes, text, recent_paise: 0 }), questions)
 }
 

@@ -450,10 +450,11 @@ pub const OFFICE_TRAVEL: &str = "office_travel";
 pub const OFFICE_TRAVEL_WORDS: &[&str] = &["metro", "uts", "railway", "railways", "local train", "bus", "nmmt", "bmtc", "best bus", "tsrtc"];
 
 /// Whether a payee reads as the commute (O-5): the Transactions page suggests "Office travel" for it.
+/// Whole words only (Minor 6): "Mumbai Metro One" is the metro, "Metropolis labs" is not.
 pub fn suggests_office_travel(merchant: &str) -> bool {
     let norm = normalize(&merchant.chars().take(MAX_MATCHED_CHARS).collect::<String>());
     let padded = format!(" {norm} ");
-    OFFICE_TRAVEL_WORDS.iter().any(|p| padded.contains(&format!(" {p} ")) || (p.len() >= 5 && norm.contains(p)))
+    OFFICE_TRAVEL_WORDS.iter().any(|p| padded.contains(&format!(" {p} ")))
 }
 
 const DEFAULT_RULES: &[(&str, &[&str])] = &[

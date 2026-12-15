@@ -129,3 +129,49 @@ async fn a_statement_recheck_never_moves_an_older_row_into_office_travel() {
     let new: String = sqlx::query_scalar("SELECT category FROM transactions WHERE user_id = ? AND txn_id <> ?").bind(&s.user_id).bind(&id).fetch_one(&t.db).await.unwrap();
     assert_eq!(new, "office_travel");
 }
+
+async fn listed_in(t: &TestApp, s: &Session, day: time::Date) -> Vec<Value> {
+    let month = &day.to_string()[..7];
+    let r = get_as(t, s, &format!("/api/ingest/transactions?month={month}")).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    r.json.as_array().unwrap().clone()
+}
+
+/// Minor 5: "Office travel?" is offered only in this pay period, which is what the fixed payment
+/// pays down; a commute row from before payday is left as it is.
+#[tokio::test]
+async fn suggestion_only_in_this_pay_period() {
+    let t = super::app().await;
+    let s = person(&t).await;
+    let acct = account(&t, &s, 1_000_000, None).await;
+    office_travel_commitment(&t, &s, &acct).await;
+    // Payday is today: this pay period starts today.
+    sqlx::query("INSERT INTO income_sources (income_id, user_id, label, amount_paise, day_of_month, account_id, created_at) VALUES (?, ?, 'Salary', 9500000, ?, ?, '2026-01-01T00:00:00Z')")
+        .bind(format!("i{}", s.user_id))
+        .bind(&s.user_id)
+        .bind(i64::from(today().day()))
+        .bind(&acct)
+        .execute(&t.db)
+        .await
+        .unwrap();
+    let old = row(&t, &s, &acct, "MUMBAI METRO ONE", "transport", false, 1).await;
+    let now = row(&t, &s, &acct, "MUMBAI METRO ONE", "transport", false, 0).await;
+    assert!(suggestion(&listed_in(&t, &s, today() - Duration::days(1)).await, &old).is_null(), "before this pay period");
+    assert_eq!(suggestion(&listed(&t, &s).await, &now), "office_travel");
+}
+
+/// Minor 6: the commute words match whole words only.
+#[tokio::test]
+async fn metropolis_is_not_the_metro() {
+    let t = super::app().await;
+    let s = person(&t).await;
+    let acct = account(&t, &s, 1_000_000, None).await;
+    office_travel_commitment(&t, &s, &acct).await;
+    let metro = row(&t, &s, &acct, "METRO", "uncategorized", false, 0).await;
+    let one = row(&t, &s, &acct, "Mumbai Metro One", "transport", false, 0).await;
+    let lab = row(&t, &s, &acct, "Metropolis labs", "uncategorized", false, 0).await;
+    let rows = listed(&t, &s).await;
+    assert_eq!(suggestion(&rows, &metro), "office_travel");
+    assert_eq!(suggestion(&rows, &one), "office_travel");
+    assert!(suggestion(&rows, &lab).is_null(), "a diagnostics lab is not the commute");
+}

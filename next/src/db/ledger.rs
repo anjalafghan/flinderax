@@ -306,6 +306,10 @@ pub struct TxnRow {
     #[serde(skip)]
     #[ts(skip)]
     pub raw: Option<String>,
+    /// Where the money left from or came into (PF-I9): `spending` (HDFC), `reserve` (Kotak: its
+    /// withdrawals are answered through their question, S5-R1/R7), `card`, or `other` (an RD, a
+    /// locked account, none).
+    pub account_kind: String,
     /// A category the page offers for it with one tap (O-5: "Office travel?" for a metro, train,
     /// bus or UTS payee). Only a suggestion: nothing refiles the row until that tap.
     #[sqlx(skip)]
@@ -324,7 +328,8 @@ impl TxnRow {
 
 const TXN_COLS: &str = "SELECT t.txn_id, t.occurred_on, t.direction, t.amount_paise, t.merchant, t.category,
         t.card_id, t.account_id, COALESCE(c.card_name, a.name) AS source_name, t.last4, t.source,
-        t.created_at, t.category_locked, (t.on_statement = 1 OR t.dedupe_key LIKE 'stmt:%') AS on_statement, t.note AS note, t.raw_text AS raw
+        t.created_at, t.category_locked, (t.on_statement = 1 OR t.dedupe_key LIKE 'stmt:%') AS on_statement, t.note AS note, t.raw_text AS raw,
+        CASE WHEN t.card_id IS NOT NULL THEN 'card' WHEN a.role IN ('spending', 'reserve') AND a.locked = 0 THEN a.role ELSE 'other' END AS account_kind
    FROM transactions t
    LEFT JOIN cards c ON c.card_id = t.card_id
    LEFT JOIN accounts a ON a.account_id = t.account_id";

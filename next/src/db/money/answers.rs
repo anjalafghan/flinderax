@@ -142,9 +142,54 @@ fn names(p: &AnswerPart) -> (Option<&str>, Option<&str>) {
     }
 }
 
+/// The category the answer to `txn_id` replaced when it filed the row under Dates (Minor 1).
+pub async fn filed_from(conn: &mut SqliteConnection, user_id: &str, txn_id: &str) -> sqlx::Result<Option<String>> {
+    sqlx::query_scalar("SELECT filed_from FROM reserve_answers WHERE txn_id = ? AND user_id = ? AND filed_from IS NOT NULL ORDER BY position LIMIT 1")
+        .bind(txn_id)
+        .bind(user_id)
+        .fetch_optional(conn)
+        .await
+}
+
+/// Files the row of `txn_id` under Dates unless it is locked ("Dates", O-4). The category it
+/// replaced, to keep on the answer: `kept` when an earlier Dates answer already filed it, else what
+/// the row was, or `None` when it was already Dates or is locked (nothing was filed).
+pub async fn file_as_dates(conn: &mut SqliteConnection, user_id: &str, txn_id: &str, kept: Option<String>) -> sqlx::Result<Option<String>> {
+    let row: Option<(String, bool)> = sqlx::query_as("SELECT category, category_locked FROM transactions WHERE txn_id = ? AND user_id = ?")
+        .bind(txn_id)
+        .bind(user_id)
+        .fetch_optional(&mut *conn)
+        .await?;
+    let Some((category, locked)) = row else { return Ok(None) };
+    if locked {
+        return Ok(None);
+    }
+    if category == "dates" {
+        return Ok(kept);
+    }
+    // Filed, not locked: "Was this one date?" lists unlocked Dates rows (as the jar files them).
+    sqlx::query("UPDATE transactions SET category = 'dates' WHERE txn_id = ? AND user_id = ? AND category_locked = 0").bind(txn_id).bind(user_id).execute(&mut *conn).await?;
+    Ok(Some(category))
+}
+
+/// Minor 1 (PF-I4): puts back the category the answer to `txn_id` replaced when it filed the row
+/// under Dates, while the row is unlocked and still Dates. Read before the answer is replaced or
+/// cleared. Rows filed before `filed_from` was kept have none and are left as they are.
+pub async fn undo_dates_filing(conn: &mut SqliteConnection, user_id: &str, txn_id: &str) -> sqlx::Result<()> {
+    let Some(from) = filed_from(&mut *conn, user_id, txn_id).await? else { return Ok(()) };
+    sqlx::query("UPDATE transactions SET category = ? WHERE txn_id = ? AND user_id = ? AND category_locked = 0 AND category = 'dates'")
+        .bind(from)
+        .bind(txn_id)
+        .bind(user_id)
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
 /// Replaces the answer to `txn_id` with `parts`, made at `now` (RFC 3339). Only the parts are kept:
-/// the plan works out the draws (S2-R13).
-pub async fn write_answer(conn: &mut SqliteConnection, user_id: &str, txn_id: &str, parts: &[AnswerPart], now: &str) -> sqlx::Result<()> {
+/// the plan works out the draws (S2-R13). `filed_from` is the category a Dates filing replaced,
+/// kept on the first part.
+pub async fn write_answer(conn: &mut SqliteConnection, user_id: &str, txn_id: &str, parts: &[AnswerPart], filed_from: Option<&str>, now: &str) -> sqlx::Result<()> {
     // The credit a "Moved to HDFC" answer landed as stays paired while it is still that answer.
     let landed: Option<String> = sqlx::query_scalar("SELECT landed_txn_id FROM reserve_answers WHERE txn_id = ? AND user_id = ? AND landed_txn_id IS NOT NULL LIMIT 1")
         .bind(txn_id)
@@ -156,8 +201,8 @@ pub async fn write_answer(conn: &mut SqliteConnection, user_id: &str, txn_id: &s
     for (position, p) in parts.iter().enumerate() {
         let (goal_id, commitment_id) = names(p);
         sqlx::query(
-            "INSERT INTO reserve_answers (answer_id, user_id, txn_id, kind, amount_paise, goal_id, commitment_id, position, created_at, landed_txn_id)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO reserve_answers (answer_id, user_id, txn_id, kind, amount_paise, goal_id, commitment_id, position, created_at, landed_txn_id, filed_from)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(nanoid::nanoid!())
         .bind(user_id)
@@ -169,6 +214,7 @@ pub async fn write_answer(conn: &mut SqliteConnection, user_id: &str, txn_id: &s
         .bind(i64::try_from(position).unwrap_or(i64::MAX))
         .bind(now)
         .bind(if position == 0 { landed.as_deref() } else { None })
+        .bind(if position == 0 { filed_from } else { None })
         .execute(&mut *conn)
         .await?;
     }

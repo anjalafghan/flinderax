@@ -69,8 +69,10 @@ impl Ctx {
     pub async fn load(conn: &mut SqliteConnection, user_id: &str, today: Date, offset_minutes: i64) -> Result<Self, AppError> {
         let input = load_input(conn, user_id, today, offset_minutes).await?;
         let p = plan(&input);
-        let alloc_left = p.budget.allocation_paise.saturating_sub(input.allocation.moved).saturating_sub(input.allocation.skipped).max(0);
-        let alloc_over = input.allocation.moved.saturating_add(input.allocation.skipped).saturating_sub(p.budget.allocation_paise).max(0);
+        // The savings move also puts back what "Just spending" took from the reserve (S5-R1).
+        let to_move = p.budget.allocation_paise.saturating_add(p.cash.myself_back);
+        let alloc_left = to_move.saturating_sub(input.allocation.moved).saturating_sub(input.allocation.skipped).max(0);
+        let alloc_over = input.allocation.moved.saturating_add(input.allocation.skipped).saturating_sub(to_move).max(0);
         let mut bills: Vec<(Option<Date>, OpenBill)> = Vec::new();
         for c in &input.cards {
             for (amount, covered, due) in [(c.due_now, c.due_covered, c.due_date), (c.next_bill_est, c.next_covered, c.next_due_date)] {

@@ -124,6 +124,8 @@ prop_compose! {
                 amount,
                 answered: amount * i64::from(answered) / 100,
                 uncovered: 0,
+                myself: 0,
+                myself_gap: 0,
             });
         }
         // Goals put away that answers given earlier still draw on (S2-R31): each answer is part a

@@ -298,7 +298,8 @@
         "alloc_unfunded": 4700000,
         "for_dates": 0,
         "free": -2716901,
-        "free_before_top_up": -2716901
+        "free_before_top_up": -2716901,
+        "myself_back": 0
       },
       "dates_pot": null,
       "fixed": [
@@ -489,6 +490,7 @@
         "savings": {
           "account_id": "kotak",
           "back_on_track_by": null,
+          "back_with_move_paise": 0,
           "dipped_paise": 0,
           "gap_paise": 0,
           "no_refill_goal": null,
@@ -1130,7 +1132,8 @@
         "alloc_unfunded": 4700000,
         "for_dates": 0,
         "free": 794999,
-        "free_before_top_up": 794999
+        "free_before_top_up": 794999,
+        "myself_back": 0
       },
       "dates_pot": null,
       "fixed": [
@@ -1287,6 +1290,7 @@
         "savings": {
           "account_id": "kotak",
           "back_on_track_by": null,
+          "back_with_move_paise": 0,
           "dipped_paise": 0,
           "gap_paise": 0,
           "no_refill_goal": null,
@@ -1903,7 +1907,8 @@
         "alloc_unfunded": 4623101,
         "for_dates": 0,
         "free": 718100,
-        "free_before_top_up": 794999
+        "free_before_top_up": 794999,
+        "myself_back": 0
       },
       "dates_pot": null,
       "fixed": [
@@ -2066,6 +2071,7 @@
         "savings": {
           "account_id": "kotak",
           "back_on_track_by": null,
+          "back_with_move_paise": 0,
           "dipped_paise": 0,
           "gap_paise": 0,
           "no_refill_goal": null,
@@ -2655,7 +2661,8 @@
         "alloc_unfunded": 4400000,
         "for_dates": 0,
         "free": 794999,
-        "free_before_top_up": 794999
+        "free_before_top_up": 794999,
+        "myself_back": 0
       },
       "dates_pot": null,
       "fixed": [
@@ -2805,6 +2812,7 @@
         "savings": {
           "account_id": "kotak",
           "back_on_track_by": null,
+          "back_with_move_paise": 0,
           "dipped_paise": 0,
           "gap_paise": 0,
           "no_refill_goal": null,
@@ -3430,7 +3438,8 @@
         "alloc_unfunded": 4400000,
         "for_dates": 0,
         "free": 694999,
-        "free_before_top_up": 694999
+        "free_before_top_up": 694999,
+        "myself_back": 0
       },
       "dates_pot": null,
       "fixed": [
@@ -3595,6 +3604,7 @@
         "savings": {
           "account_id": "kotak",
           "back_on_track_by": null,
+          "back_with_move_paise": 0,
           "dipped_paise": 0,
           "gap_paise": 0,
           "no_refill_goal": null,
@@ -4088,7 +4098,8 @@
         "alloc_unfunded": 0,
         "for_dates": 0,
         "free": -8816100,
-        "free_before_top_up": -8816100
+        "free_before_top_up": -8816100,
+        "myself_back": 0
       },
       "dates_pot": null,
       "fixed": [
@@ -4304,6 +4315,7 @@
         "savings": {
           "account_id": null,
           "back_on_track_by": null,
+          "back_with_move_paise": 0,
           "dipped_paise": 0,
           "gap_paise": 0,
           "no_refill_goal": null,
@@ -4944,7 +4956,8 @@
         "alloc_unfunded": 7200000,
         "for_dates": 0,
         "free": -6868600,
-        "free_before_top_up": -6868600
+        "free_before_top_up": -6868600,
+        "myself_back": 0
       },
       "dates_pot": null,
       "fixed": [
@@ -5135,6 +5148,7 @@
         "savings": {
           "account_id": "kotak",
           "back_on_track_by": null,
+          "back_with_move_paise": 0,
           "dipped_paise": 0,
           "gap_paise": 0,
           "no_refill_goal": null,
@@ -5765,7 +5779,8 @@
         "alloc_unfunded": 4025000,
         "for_dates": 0,
         "free": -2716901,
-        "free_before_top_up": -2716901
+        "free_before_top_up": -2716901,
+        "myself_back": 0
       },
       "dates_pot": null,
       "fixed": [
@@ -5956,6 +5971,7 @@
         "savings": {
           "account_id": "kotak",
           "back_on_track_by": null,
+          "back_with_move_paise": 0,
           "dipped_paise": 0,
           "gap_paise": 0,
           "no_refill_goal": null,
@@ -6591,7 +6607,8 @@
         "alloc_unfunded": 4400000,
         "for_dates": 0,
         "free": -2716901,
-        "free_before_top_up": -2716901
+        "free_before_top_up": -2716901,
+        "myself_back": 0
       },
       "dates_pot": null,
       "fixed": [
@@ -6782,6 +6799,7 @@
         "savings": {
           "account_id": "kotak",
           "back_on_track_by": null,
+          "back_with_move_paise": 0,
           "dipped_paise": 0,
           "gap_paise": 0,
           "no_refill_goal": null,
@@ -7179,7 +7197,8 @@
         "alloc_unfunded": 0,
         "for_dates": 0,
         "free": 0,
-        "free_before_top_up": 0
+        "free_before_top_up": 0,
+        "myself_back": 0
       },
       "dates_pot": null,
       "fixed": [],
@@ -7245,6 +7264,7 @@
         "savings": {
           "account_id": null,
           "back_on_track_by": null,
+          "back_with_move_paise": 0,
           "dipped_paise": 0,
           "gap_paise": 0,
           "no_refill_goal": null,
@@ -7793,7 +7813,8 @@
         "alloc_unfunded": 0,
         "for_dates": 0,
         "free": 82981400,
-        "free_before_top_up": 82981400
+        "free_before_top_up": 82981400,
+        "myself_back": 0
       },
       "dates_pot": null,
       "fixed": [
@@ -7990,6 +8011,7 @@
         "savings": {
           "account_id": "kotak",
           "back_on_track_by": null,
+          "back_with_move_paise": 0,
           "dipped_paise": 0,
           "gap_paise": 0,
           "no_refill_goal": null,
@@ -8637,7 +8659,8 @@
         "alloc_unfunded": 0,
         "for_dates": 0,
         "free": 75281400,
-        "free_before_top_up": 82981400
+        "free_before_top_up": 82981400,
+        "myself_back": 0
       },
       "dates_pot": null,
       "fixed": [
@@ -8840,6 +8863,7 @@
         "savings": {
           "account_id": "kotak",
           "back_on_track_by": null,
+          "back_with_move_paise": 0,
           "dipped_paise": 0,
           "gap_paise": 0,
           "no_refill_goal": null,
@@ -9480,7 +9504,8 @@
         "alloc_unfunded": 7700000,
         "for_dates": 0,
         "free": -7008600,
-        "free_before_top_up": -7008600
+        "free_before_top_up": -7008600,
+        "myself_back": 0
       },
       "dates_pot": null,
       "fixed": [
@@ -9671,6 +9696,7 @@
         "savings": {
           "account_id": "kotak",
           "back_on_track_by": null,
+          "back_with_move_paise": 0,
           "dipped_paise": 0,
           "gap_paise": 0,
           "no_refill_goal": null,
@@ -10344,7 +10370,8 @@
         "alloc_unfunded": 2210300,
         "for_dates": 0,
         "free": -1502501,
-        "free_before_top_up": -1502501
+        "free_before_top_up": -1502501,
+        "myself_back": 0
       },
       "dates_pot": {
         "budget_paise": 1600000,
@@ -10499,6 +10526,7 @@
         "savings": {
           "account_id": "kotak",
           "back_on_track_by": null,
+          "back_with_move_paise": 0,
           "dipped_paise": 0,
           "gap_paise": 0,
           "no_refill_goal": null,
@@ -11112,7 +11140,8 @@
         "alloc_unfunded": 166666,
         "for_dates": 0,
         "free": 1266666,
-        "free_before_top_up": 3500000
+        "free_before_top_up": 3500000,
+        "myself_back": 0
       },
       "dates_pot": null,
       "fixed": [
@@ -11234,6 +11263,7 @@
         "savings": {
           "account_id": "kotak",
           "back_on_track_by": null,
+          "back_with_move_paise": 0,
           "dipped_paise": 0,
           "gap_paise": 683900,
           "no_refill_goal": null,

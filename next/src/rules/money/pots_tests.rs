@@ -178,7 +178,25 @@ fn month_line_leads_with_good_then_first_fix() {
 
     // C3: a dip with no refill pace says so and where to set one; never "On track" over it.
     let dipped = gold_dipped();
-    assert_eq!(dipped.month_line, "Spending is on track; savings are ₹6,839 short — no refill set yet (set one on Backup).");
+    assert_eq!(dipped.month_line, "Spending is on track; savings are ₹6,839 short — no refill set yet (give Backup a date in Goals to set one).");
+}
+
+#[test]
+fn a_date_in_goals_sets_the_refill_pace_the_line_points_at() {
+    // T1-c6: the pointer leads somewhere that really sets a pace. Draws are replayed on every plan
+    // at the goal's monthly amount, so giving Backup a date (Goals, `POST /api/goals/update`
+    // `target_date`) paces its dip and the line drops "no refill set yet".
+    let mut i = gold();
+    i.answers.push(AnswerIn {
+        txn_id: "t-gold".into(),
+        parts: vec![AnswerPart { kind: AnswerKind::Invested, amount_paise: 3_187_000, goal_id: None, commitment_id: None }],
+    });
+    i.goals.iter_mut().find(|g| g.id == "backup").unwrap().by = Some(date!(2027 - 06 - 30));
+    let p = plan(&i);
+    let s = &p.pots.savings;
+    assert_eq!((s.no_refill_paise, s.no_refill_goal.as_deref()), (0, None));
+    assert!(s.back_on_track_by.is_some());
+    assert!(!p.month_line.contains("no refill"), "{}", p.month_line);
 }
 
 #[test]

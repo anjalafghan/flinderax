@@ -38,7 +38,7 @@ fn the_gold_gap() {
     assert_eq!(gap.paise, 683_900);
     assert_eq!(
         gap.causes,
-        [GapCause { txn_id: "t-gold".into(), on: date!(2026 - 12 - 09), amount_paise: 3_187_000, took_paise: 683_900, tapped: false }]
+        [GapCause { txn_id: "t-gold".into(), on: date!(2026 - 12 - 09), amount_paise: 3_187_000, took_paise: 683_900, tapped: false, myself_paise: 0, not_moved_back: false }]
     );
     assert_eq!(gap.text, "₹31,870 on 9 Dec took ₹6,839 of goal money");
     let before: Vec<(&str, i64, i64)> = p.questions.iter().map(|q| (q.txn_id.as_str(), q.free_before_paise, q.took_goal_money_paise)).collect();
@@ -174,7 +174,7 @@ fn a_spending_account_gap_names_its_newest_debits() {
     assert_eq!(gap.causes.iter().map(|c| (c.txn_id.as_str(), c.took_paise)).collect::<Vec<_>>(), [("new", 1_000_000)]);
     assert_eq!(gap.text, "₹15,000 on 4 Oct took ₹10,000 of fixed payments");
     // A question that is answered took nothing: the debits still explain the gap.
-    i.questions.push(QuestionIn { txn_id: "q".into(), account_id: HDFC.into(), merchant: None, on: date!(2026 - 10 - 03), amount: 50_000, answered: 50_000, uncovered: 0 });
+    i.questions.push(QuestionIn { txn_id: "q".into(), account_id: HDFC.into(), merchant: None, on: date!(2026 - 10 - 03), amount: 50_000, answered: 50_000, uncovered: 0, myself: 0, myself_gap: 0 });
     let p = plan(&i);
     assert_eq!(account(&p, HDFC).gap.as_ref().unwrap().text, "₹15,000 on 4 Oct took ₹10,000 of fixed payments");
 }
@@ -191,7 +191,7 @@ fn a_gap_names_every_kind_of_money_it_leaves_short() {
 #[test]
 fn questions_in_another_account_do_not_explain_the_reserve() {
     let mut i = gold();
-    i.questions.push(QuestionIn { txn_id: "h".into(), account_id: HDFC.into(), merchant: None, on: date!(2026 - 12 - 09), amount: 100, answered: 0, uncovered: 0 });
+    i.questions.push(QuestionIn { txn_id: "h".into(), account_id: HDFC.into(), merchant: None, on: date!(2026 - 12 - 09), amount: 100, answered: 0, uncovered: 0, myself: 0, myself_gap: 0 });
     let p = plan(&i);
     assert_eq!(account(&p, KOTAK).gap.as_ref().unwrap().causes.len(), 1);
     assert_eq!(p.questions.len(), 3);
@@ -328,7 +328,7 @@ fn a_pause_after_the_move_waits_in_the_reserve() {
 /// money".
 #[test]
 fn a_gap_names_money_to_move_back() {
-    let withdrawal = |amount| QuestionIn { txn_id: "w".into(), account_id: KOTAK.into(), merchant: None, on: date!(2026 - 12 - 09), amount, answered: 0, uncovered: 0 };
+    let withdrawal = |amount| QuestionIn { txn_id: "w".into(), account_id: KOTAK.into(), merchant: None, on: date!(2026 - 12 - 09), amount, answered: 0, uncovered: 0, myself: 0, myself_gap: 0 };
     let mut i = taken_back();
     // All of A taken back: Kotak promises only the ₹2,000 to move back; a ₹4,100 withdrawal left
     // it holding ₹1,000.

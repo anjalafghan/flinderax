@@ -58,6 +58,9 @@ pub struct CashOut {
     pub alloc_remaining: i64,
     pub alloc_to_move: i64,
     pub alloc_unfunded: i64,
+    /// S5-R1: what reserve withdrawals answered "Just spending" took this pay period. It is part
+    /// of `alloc_remaining` (the savings move puts it back), never of the allocation.
+    pub myself_back: i64,
     pub free: i64,
     pub for_dates: i64,
 }
@@ -122,7 +125,7 @@ pub(crate) fn plan_once(input: &PlanInput) -> Plan {
     let card_charge = bills.charge(accts.have_reserve());
     let spending = spending::spending_of(input, &period, &budget, &seen, out.wants_in_period);
     let kept = earmarks::kept_goals(input, &accts, &budget.goals);
-    let cash = Cash::of(input, &accts, &out, card_charge, kept, &spending, budget.allocation_paise);
+    let cash = Cash::of(input, &accts, &out, card_charge, kept, &spending, budget.allocation_paise, input.myself_spent(period.start, input.today));
 
     let safe_to_spend = cash::safe_to_spend(&accts, &out, card_charge, &cash, period.payday1);
     let in_hand = cash::in_hand(&accts, &out, card_charge, &cash, safe_to_spend.paise);
@@ -177,6 +180,7 @@ pub(crate) fn plan_once(input: &PlanInput) -> Plan {
             alloc_remaining: cash.alloc_remaining,
             alloc_to_move: cash.alloc_to_move,
             alloc_unfunded: cash.alloc_unfunded,
+            myself_back: cash.myself_back,
             free: cash.free,
             for_dates: cash.for_dates,
         },

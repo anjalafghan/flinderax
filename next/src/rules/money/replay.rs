@@ -31,7 +31,7 @@ use super::calendar::{add_months, clamped, commitment_dates};
 use super::earmarks::{goal_account, QuestionOut};
 use super::goals::GoalPlan;
 use super::input::{Accounts, AnswerIn, AnsweredBill, BeforeAnswerIn, BillSetAside, GoalBucket, GoalDraw, PlanInput};
-use super::questions::{allocate_among, check, held_set_asides, refill_of, AnswerKind, AnswerPart, AnswerRefusal, BeforeAnswerOut, DrawOut, QUESTION_DAYS};
+use super::questions::{allocate_among, allocated, check, Allocated, held_set_asides, refill_of, AnswerKind, AnswerPart, AnswerRefusal, BeforeAnswerOut, DrawOut, QUESTION_DAYS};
 use super::{plan_once, Plan};
 
 const BEFORE: &str = "before:";
@@ -95,6 +95,10 @@ fn archived_in(input: &PlanInput, account_id: &str) -> Vec<GoalPlan> {
 fn validate_among(input: &PlanInput, goals: &[GoalPlan], q: &QuestionOut, parts: &[AnswerPart]) -> Result<(), AnswerRefusal> {
     if before_account(&q.txn_id).is_some() && parts.len() > 1 {
         return Err(AnswerRefusal::NoSplit);
+    }
+    // S5-R1: "Just spending" is spending of the withdrawal's pay period, never money from before.
+    if before_account(&q.txn_id).is_some() && parts.iter().any(|p| p.kind == AnswerKind::Myself) {
+        return Err(AnswerRefusal::MyselfNotBefore);
     }
     check(q, parts, goals)?;
     let accts = Accounts::of(&input.accounts);
@@ -165,11 +169,15 @@ fn bill_holds(input: &PlanInput, plan: &Plan, account_id: &str, bills: &[(String
 }
 
 /// Puts an answer's goal draws into the input, dated the withdrawal's day, and answers its question.
-fn apply(input: &mut PlanInput, q: &QuestionOut, parts: &[AnswerPart], draws: &[DrawOut], uncovered: i64) {
+/// `myself_gap` is what of its "Just spending" parts free money did not cover (S5-R1).
+fn apply(input: &mut PlanInput, q: &QuestionOut, parts: &[AnswerPart], draws: &[DrawOut], uncovered: i64, myself_gap: i64) {
     let answered = parts.iter().map(|p| p.amount_paise.max(0)).fold(0i64, i64::saturating_add);
+    let myself = parts.iter().filter(|p| p.kind == AnswerKind::Myself).map(|p| p.amount_paise.max(0)).fold(0i64, i64::saturating_add);
     if let Some(x) = input.questions.iter_mut().find(|x| x.txn_id == q.txn_id) {
         x.answered = x.answered.saturating_add(answered);
         x.uncovered = uncovered;
+        x.myself = x.myself.saturating_add(myself);
+        x.myself_gap = myself_gap.min(uncovered).max(0);
     }
     for d in draws {
         let goals = input.goals.iter_mut().chain(input.archived_goals.iter_mut());
@@ -216,9 +224,9 @@ fn with_answers(input: &PlanInput) -> (PlanInput, Plan, Done) {
         }
         let bills = bills_paid(&cur, &a.parts, q.on);
         let holds = bill_holds(at_input, at_plan, &q.account_id, &bills);
-        let Ok(draws) = allocate_among(&q, &a.parts, reserve, &at_plan.budget.goals, &archived_in(at_input, &q.account_id), &holds) else { continue };
+        let Ok(Allocated { draws, myself_gap }) = allocated(&q, &a.parts, reserve, &at_plan.budget.goals, &archived_in(at_input, &q.account_id), &holds) else { continue };
         let covered = draws.iter().map(|d| d.amount_paise).fold(q.free_before_paise.max(0), i64::saturating_add);
-        apply(&mut cur, &q, &a.parts, &draws, q.amount_paise.saturating_sub(covered).max(0));
+        apply(&mut cur, &q, &a.parts, &draws, q.amount_paise.saturating_sub(covered).max(0), myself_gap);
         for (cid, due, amount) in bills {
             cur.answered_bills.push(AnsweredBill { txn_id: a.txn_id.clone(), commitment_id: cid, on: q.on, amount, due });
         }
@@ -380,7 +388,7 @@ pub fn run(input: &PlanInput) -> Plan {
             && let Some(reserve) = p.accounts.iter().find(|x| x.account_id == b.account_id)
             && let Ok(draws) = allocate_among(&q, &parts, reserve, &p.budget.goals, &archived_in(&cur, &b.account_id), &[])
         {
-            apply(&mut cur, &q, &parts, &draws, 0);
+            apply(&mut cur, &q, &parts, &draws, 0, 0);
             applied.insert(b.account_id.clone(), so_far.saturating_add(amount));
             out.applied_paise = amount;
             out.draws = draws;
@@ -424,8 +432,9 @@ fn total(parts: &[AnswerPart]) -> i64 {
 /// holds (its money was taken back since) and the account is short, the rest continues the dip
 /// order: free first (only a shortfall is dipped), then need goals placed in that account from the
 /// lowest priority up, each extra draw dated as the draw it continues. Only answered money is
-/// dipped this way; an unanswered shortfall stays a gap (S2-R6). The input with those extra draws,
-/// when there are any.
+/// dipped this way; an unanswered shortfall stays a gap (S2-R6). "Just spending" from a pay period
+/// that has ended without it moving back is dipped the same way (M-9). The input with those extra
+/// draws, when there are any.
 pub fn reroute_untaken(input: &PlanInput, plan: &Plan) -> Option<PlanInput> {
     let accts = Accounts::of(&input.accounts);
     let mut next: Option<PlanInput> = None;
@@ -445,6 +454,12 @@ pub fn reroute_untaken(input: &PlanInput, plan: &Plan) -> Option<PlanInput> {
                     pieces.push((d.on, d.amount - took));
                 }
             }
+        }
+        // Fix round 1 (M-9): "Just spending" free money did not cover goes back with the savings
+        // move of its own pay period. Once that period has ended and the account is still short,
+        // it is an ordinary dip, dated the withdrawal's day.
+        for q in input.questions.iter().filter(|q| q.account_id == a.account_id && q.myself_gap > 0 && q.on < plan.period.start) {
+            pieces.push((q.on, q.myself_gap));
         }
         pieces.sort();
         let mut short = a.free.paise.saturating_neg();

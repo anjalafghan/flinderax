@@ -167,9 +167,14 @@ pub struct Cash {
     /// Balance less fixed payments, card money still to move, taps not seen leaving yet and goals
     /// kept here.
     pub free_before_top_up: i64,
+    /// The savings still to move this pay period: the allocation not yet moved, plus `myself_back`.
     pub alloc_remaining: i64,
     pub alloc_to_move: i64,
     pub alloc_unfunded: i64,
+    /// S5-R1: reserve withdrawals answered "Just spending" this pay period; the savings move puts
+    /// them back.
+    #[serde(skip)]
+    pub myself_back: i64,
     /// What is left once the top-up has moved: below zero is how far the account is short.
     pub free: i64,
     /// Kept for what is left of the Dates budget: never part of Safe to Spend.
@@ -186,7 +191,10 @@ pub struct Cash {
 
 impl Cash {
     /// `kept_goals` is what the goals kept in the spending account hold (D2).
-    pub fn of(input: &PlanInput, accts: &Accounts, out: &Outflows, card_charge: i64, kept_goals: i64, spending: &Spending, allocation_plan: i64) -> Self {
+    #[allow(clippy::too_many_arguments)]
+    /// `myself_back` is what reserve withdrawals answered "Just spending" took this pay period
+    /// (S5-R1): it joins the savings still to move, so the move puts it back.
+    pub fn of(input: &PlanInput, accts: &Accounts, out: &Outflows, card_charge: i64, kept_goals: i64, spending: &Spending, allocation_plan: i64, myself_back: i64) -> Self {
         let spending_left = spending.left_paise;
         // What taps took out of the spending account that the bank has not shown leaving (S2-R47).
         let tapped = accts.spend.iter().map(|a| input.tapped_from(&a.id)).fold(0i64, i64::saturating_add);
@@ -197,7 +205,7 @@ impl Cash {
             .saturating_sub(tapped)
             .saturating_sub(kept_goals);
         let alloc_remaining = if accts.have_reserve() {
-            allocation_plan.saturating_sub(input.allocation.moved).saturating_sub(input.allocation.skipped).max(0)
+            allocation_plan.saturating_add(myself_back.max(0)).saturating_sub(input.allocation.moved).saturating_sub(input.allocation.skipped).max(0)
         } else {
             0
         };
@@ -212,6 +220,7 @@ impl Cash {
             alloc_remaining,
             alloc_to_move,
             alloc_unfunded: alloc_remaining.saturating_sub(alloc_to_move),
+            myself_back: if accts.have_reserve() { myself_back.max(0) } else { 0 },
             free,
             safe_cash,
             for_dates,

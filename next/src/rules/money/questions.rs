@@ -7,7 +7,8 @@
 //!   part first on its own earmark (the want goal picked, the bill's set-aside or need goal), then
 //!   what was free before the withdrawal absorbs the rest, and what is still left is a dip on need
 //!   goals from the lowest priority up. Want goals are never dipped unless picked. Anything left
-//!   stays a gap.
+//!   stays a gap. A `myself` part ("Just spending", S5-R1) takes only free money and never dips:
+//!   the rest of it is a gap until this month's savings move brings it back.
 //! * `replay` (called by `plan()`) works the draws out from the stored answers every time, oldest
 //!   withdrawal first, so they never depend on the order the answers were given (S2-R13).
 //!
@@ -194,10 +195,14 @@ pub enum AnswerKind {
     Invested,
     /// Moved to the spending account.
     MovedToSpending,
+    /// Just spending, from your own money (S5-R1): personal spending this pay period. It takes the
+    /// reserve's free money and never dips a goal; the rest stays a gap until this month's savings
+    /// move brings it back. Never an answer about money from before.
+    Myself,
 }
 
 impl AnswerKind {
-    pub const ALL: [AnswerKind; 5] = [Self::Want, Self::WantFromSavings, Self::Need, Self::Invested, Self::MovedToSpending];
+    pub const ALL: [AnswerKind; 6] = [Self::Want, Self::WantFromSavings, Self::Need, Self::Invested, Self::MovedToSpending, Self::Myself];
 
     pub fn as_str(self) -> &'static str {
         match self {
@@ -206,6 +211,7 @@ impl AnswerKind {
             Self::Need => "need",
             Self::Invested => "invested",
             Self::MovedToSpending => "moved_to_spending",
+            Self::Myself => "myself",
         }
     }
 
@@ -267,6 +273,8 @@ pub enum AnswerRefusal {
     NotInThisAccount,
     /// The "money that went before" question takes one part.
     NoSplit,
+    /// "Just spending" is this pay period's spending: never money from before (S5-R1).
+    MyselfNotBefore,
 }
 
 impl AnswerRefusal {
@@ -280,6 +288,7 @@ impl AnswerRefusal {
             Self::GoalOrBill => "Pick the bill or the need goal, not both",
             Self::NotInThisAccount => "That want's money is kept in another account",
             Self::NoSplit => "Say what that money was in one part",
+            Self::MyselfNotBefore => "Money that went before can't be just spending: say what it was",
         }
     }
 }
@@ -302,6 +311,28 @@ pub(crate) fn allocate_among(
     archived: &[GoalPlan],
     set_asides: &[BillSetAside],
 ) -> Result<Vec<DrawOut>, AnswerRefusal> {
+    allocated(debit, parts, reserve, goals, archived, set_asides).map(|a| a.draws)
+}
+
+/// An answer's draws, and what of its `myself` parts free money did not cover.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Allocated {
+    pub draws: Vec<DrawOut>,
+    /// S5-R1: a `myself` part takes only free money; the rest of it stays a gap, your own money
+    /// paid from the reserve, until this month's savings move brings it back.
+    pub myself_gap: i64,
+}
+
+/// [`allocate_among`], with what its `myself` parts leave as a gap (S5-R1: an exception to S2-R5's
+/// dip order, they skip the goals).
+pub(crate) fn allocated(
+    debit: &QuestionOut,
+    parts: &[AnswerPart],
+    reserve: &AccountEarmarks,
+    goals: &[GoalPlan],
+    archived: &[GoalPlan],
+    set_asides: &[BillSetAside],
+) -> Result<Allocated, AnswerRefusal> {
     let all: Vec<GoalPlan> = goals.iter().chain(archived).cloned().collect();
     check(debit, parts, &all)?;
     let goal = |id: &str| goals.iter().chain(archived).find(|g| g.id == id);
@@ -337,15 +368,19 @@ pub(crate) fn allocate_among(
         }
         lefts.push(left);
     }
-    // 2. What was free before it, shared in part order.
+    // 2. What was free before it, shared in part order; "Just spending" parts last, so the other
+    //    parts follow their own rules whatever the split has, and the order of the parts never
+    //    matters (S5-T5).
+    let myself = |k: usize| parts[k].kind == AnswerKind::Myself;
     let mut free = debit.free_before_paise.max(0);
-    for left in &mut lefts {
-        let take = (*left).min(free);
-        *left -= take;
+    for k in (0..parts.len()).filter(|&k| !myself(k)).chain((0..parts.len()).filter(|&k| myself(k))) {
+        let take = lefts[k].min(free);
+        lefts[k] -= take;
         free -= take;
     }
-    // 3. A dip on need goals, the lowest priority first.
-    let mut rest: i64 = lefts.iter().sum();
+    // 3. A dip on need goals, the lowest priority first; a `myself` part never dips (S5-R1).
+    let myself_gap: i64 = (0..parts.len()).filter(|&k| myself(k)).map(|k| lefts[k]).fold(0i64, i64::saturating_add);
+    let mut rest: i64 = (0..parts.len()).filter(|&k| !myself(k)).map(|k| lefts[k]).fold(0i64, i64::saturating_add);
     for g in goals.iter().rev().filter(|g| g.bucket == GoalBucket::Needs) {
         if rest <= 0 {
             break;
@@ -353,7 +388,7 @@ pub(crate) fn allocate_among(
         rest -= take_goal(&mut draws, &mut held, g, rest);
     }
     // 4. Anything left stays a gap.
-    Ok(draws)
+    Ok(Allocated { draws, myself_gap })
 }
 
 /// The kinds and amounts of an answer's parts.
