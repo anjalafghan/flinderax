@@ -147,7 +147,7 @@ async fn a_title_makes_one_custom_date_with_the_total() {
     assert_eq!(count(&t, &format!("SELECT COUNT(*) FROM joy_history_txns WHERE history_id = {hid}")).await, 3);
     assert_eq!(count(&t, "SELECT COUNT(*) FROM transactions WHERE txn_id IN ('ga1','ga2','gc1') AND category = 'dates' AND category_locked = 1").await, 3);
     assert!(groups(&t, &p.a).await.is_empty());
-    let spent = joy_next::jar::db::spent_in_month(&t.db, &p.couple, "2026-12").await.unwrap();
+    let spent = joy_next::jar::db::spent_in_month(&t.db, &p.couple, "2026-12", 330).await.unwrap();
     assert_eq!(spent, 650_000);
 }
 
@@ -360,8 +360,8 @@ async fn a_group_on_the_last_of_the_month_counts_in_that_month() {
     txn(&t, &p.a_id, "gn1", "2026-11-30", 300_000, "dates", false).await;
     let r = confirm(&t, &p.a, json!({"txn_ids": ["gn1"], "title": "End of the month", "on": "2026-11-30"})).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.text);
-    assert_eq!(joy_next::jar::db::spent_in_month(&t.db, &p.couple, "2026-11").await.unwrap(), 300_000);
-    assert_eq!(joy_next::jar::db::spent_in_month(&t.db, &p.couple, "2026-12").await.unwrap(), 0);
+    assert_eq!(joy_next::jar::db::spent_in_month(&t.db, &p.couple, "2026-11", 330).await.unwrap(), 300_000);
+    assert_eq!(joy_next::jar::db::spent_in_month(&t.db, &p.couple, "2026-12", 330).await.unwrap(), 0);
 }
 
 #[tokio::test]

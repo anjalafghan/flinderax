@@ -240,7 +240,7 @@ pub async fn confirm(State(s): State<AppState>, Extension((user_id, _)): User, j
     check_ids(&b.txn_ids).map_err(refused)?;
     if let Target::Kept(id) = target {
         // Not ours: 404; a surprise sealed for the caller: 403 (Kept shows them a sealed card for it).
-        open_row(&s.db, &j.couple, id, Some(j.who)).await?;
+        open_row(&s.db, &j.couple, id, Some(j.who), s.utc_offset_minutes).await?;
     }
 
     let (mut tx, _) = begin_write_settled(&s, &user_id).await?;
@@ -274,7 +274,7 @@ pub async fn confirm(State(s): State<AppState>, Extension((user_id, _)): User, j
     }
     // Execute: the date, then every link. Any refusal drops `tx`, which rolls all of it back.
     let history_id = match &target {
-        Target::New(n) => db::keep_custom_in(&mut tx, &j.couple, Some(j.who), &n.title, &n.place, "local", &fmt_ymd(n.on), None).await?,
+        Target::New(n) => db::keep_custom_in(&mut tx, &j.couple, Some(j.who), &n.title, &n.place, "local", &fmt_ymd(n.on), None, s.utc_offset_minutes).await?,
         Target::Kept(id) => *id,
     };
     for txn_id in &b.txn_ids {

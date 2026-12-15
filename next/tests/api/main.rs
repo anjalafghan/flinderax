@@ -7,6 +7,7 @@ mod auth;
 mod backup;
 mod health;
 mod import;
+mod instants;
 mod ingest;
 mod jar;
 mod lifecycle;

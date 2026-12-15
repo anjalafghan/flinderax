@@ -327,7 +327,7 @@ async fn ingest_in(db: &mut SqliteConnection, user_id: &str, text: &str, source:
         // Spent during a planned date (only a spend with a time of day can be placed in it): it
         // goes with the date, not personal money.
         (None, Direction::Debit) => match occurred_time {
-            Some(_) => crate::jar::db::auto_link_date(&mut *db, user_id, &txn_id).await?.map(|title| format!("Counted with your date: {title}.")),
+            Some(_) => crate::jar::db::auto_link_date(&mut *db, user_id, &txn_id, received.utc_offset_minutes).await?.map(|title| format!("Counted with your date: {title}.")),
             None => None,
         }
         .or_else(|| {
