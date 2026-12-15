@@ -50,6 +50,7 @@ tracing = "0.1.44"
 # The Date Jar (ported): photo resizing, the weather lookup, types shared with the web.
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
+web-push-native = "0.6"
 ts-rs = { version = "12", features = ["no-serde-warnings"] }
 tracing-subscriber = { version = "0.3.22", features = ["env-filter"] }
 

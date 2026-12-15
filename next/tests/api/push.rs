@@ -1,0 +1,150 @@
+//! Notifications (Stage 4): `GET /api/push`, `/api/push/subscribe`, `/api/push/unsubscribe`, and
+//! the scheduled `POST /api/internal/push/run?slot=` (its own `PUSH_RUN_TOKEN`; 404 unset, 401
+//! wrong). What is sent is counts only: never a name or an amount.
+
+use std::sync::{Arc, Mutex};
+
+use axum::http::{Method, StatusCode};
+use joy_next::http::push::{Delivery, Message, Sender, Subscription};
+use serde_json::json;
+use time::{macros::datetime, OffsetDateTime};
+
+use crate::common::{app_with, Session, TestApp, COUNTER};
+
+/// 10 Dec 2026, 07:00 in India.
+const NOW: OffsetDateTime = datetime!(2026-12-10 01:30:00 UTC);
+const TOKEN: &str = "push-run-secret";
+
+#[derive(Default)]
+struct Recording {
+    sent: Mutex<Vec<(String, String)>>,
+}
+
+impl Sender for Recording {
+    fn send<'a>(&'a self, sub: &'a Subscription, message: &'a Message) -> std::pin::Pin<Box<dyn std::future::Future<Output = Delivery> + Send + 'a>> {
+        Box::pin(async move {
+            if sub.endpoint.contains("gone") {
+                return Delivery::Gone;
+            }
+            self.sent.lock().unwrap().push((sub.endpoint.clone(), message.body.clone()));
+            Delivery::Sent
+        })
+    }
+}
+
+async fn app(token: Option<&str>, sender: Arc<Recording>) -> TestApp {
+    let token = token.map(str::to_string);
+    app_with(move |s| s.at(NOW).with_push(token.as_deref(), Some(sender)), |_| axum::Router::new()).await
+}
+
+async fn person(t: &TestApp) -> Session {
+    t.sign_up(&format!("push{}", COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed))).await
+}
+
+async fn subscribe(t: &TestApp, s: &Session, endpoint: &str) {
+    let r = t.call(Method::POST, "/api/push/subscribe", &[("authorization", &s.bearer())], Some(json!({"endpoint": endpoint, "p256dh": "BKey-1_x", "auth": "auth-1"}))).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+}
+
+async fn run(t: &TestApp, slot: &str, bearer: Option<&str>) -> crate::common::Res {
+    let auth = bearer.map(|b| format!("Bearer {b}"));
+    let headers: Vec<(&str, &str)> = auth.iter().map(|a| ("authorization", a.as_str())).collect();
+    t.call(Method::POST, &format!("/api/internal/push/run?slot={slot}"), &headers, None).await
+}
+
+/// A bill due today named "Secret Gym" for ₹4,321, and a bank text joy couldn't read.
+async fn something_due(t: &TestApp, s: &Session) {
+    let p = format!("pu{}", COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+    let sql = format!(
+        "INSERT INTO accounts (account_id, user_id, name, kind, balance_paise, base_paise, role, locked, balance_as_of, balance_source, last_4_digits) VALUES
+            ('{p}hdfc', '{u}', 'HDFC', 'bank', 3500000, 3500000, 'spending', 0, '2026-12-10T00:00:00Z', 'typed', '1111');
+         INSERT INTO income_sources (income_id, user_id, label, amount_paise, day_of_month, account_id, created_at)
+            VALUES ('{p}pay', '{u}', 'Salary', 9500000, 30, '{p}hdfc', '2026-01-01T00:00:00Z');
+         INSERT INTO commitments (commitment_id, user_id, label, amount_paise, day_of_month, account_id, created_at)
+            VALUES ('{p}gym', '{u}', 'Secret Gym', 432100, 10, '{p}hdfc', '2026-01-01T00:00:00Z');
+         INSERT INTO unrecognized_alerts (alert_id, user_id, text, received_at) VALUES ('{p}al', '{u}', 'Rs 1234 something', '2026-12-09T10:00:00Z');",
+        u = s.user_id
+    );
+    t.exec(&sql).await;
+}
+
+#[tokio::test]
+async fn run_needs_the_token() {
+    let sender = Arc::new(Recording::default());
+    let unset = app(None, sender.clone()).await;
+    assert_eq!(run(&unset, "morning", Some(TOKEN)).await.status, StatusCode::NOT_FOUND);
+    let t = app(Some(TOKEN), sender).await;
+    assert_eq!(run(&t, "morning", None).await.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(run(&t, "morning", Some("wrong-secret")).await.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(run(&t, "noon", Some(TOKEN)).await.status, StatusCode::BAD_REQUEST);
+    assert_eq!(run(&t, "morning", Some(TOKEN)).await.status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn run_sends_counts_only() {
+    let sender = Arc::new(Recording::default());
+    let t = app(Some(TOKEN), sender.clone()).await;
+    let a = person(&t).await;
+    let quiet = person(&t).await;
+    something_due(&t, &a).await;
+    subscribe(&t, &a, "https://push.example/a-phone").await;
+    subscribe(&t, &quiet, "https://push.example/quiet").await;
+    let r = run(&t, "morning", Some(TOKEN)).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(r.json["sent"], 1);
+    let sent = sender.sent.lock().unwrap().clone();
+    assert_eq!(sent.len(), 1, "one message, to the person with something to hear: {sent:?}");
+    let (endpoint, body) = &sent[0];
+    assert_eq!(endpoint, "https://push.example/a-phone");
+    assert_eq!(body, "Today: 1 bill. Needs you: 1 bank text to sort.");
+    assert!(!body.contains("Secret") && !body.contains('₹') && !body.contains("4,321") && !body.contains("1234"));
+}
+
+#[tokio::test]
+async fn gone_subscription_is_removed() {
+    let sender = Arc::new(Recording::default());
+    let t = app(Some(TOKEN), sender.clone()).await;
+    let a = person(&t).await;
+    something_due(&t, &a).await;
+    subscribe(&t, &a, "https://push.example/gone").await;
+    subscribe(&t, &a, "https://push.example/kept").await;
+    let r = run(&t, "morning", Some(TOKEN)).await;
+    assert_eq!((r.json["sent"].as_i64(), r.json["removed"].as_i64()), (Some(1), Some(1)), "{}", r.text);
+    let left: i64 = t.scalar(&format!("SELECT COUNT(*) FROM push_subscriptions WHERE user_id = '{}'", a.user_id)).await;
+    assert_eq!(left, 1);
+}
+
+#[tokio::test]
+async fn partner_gets_their_own_counts() {
+    let sender = Arc::new(Recording::default());
+    let t = app(Some(TOKEN), sender.clone()).await;
+    let a = person(&t).await;
+    let b = person(&t).await;
+    something_due(&t, &a).await;
+    t.exec(&format!("INSERT INTO unrecognized_alerts (alert_id, user_id, text, received_at) VALUES ('b1', '{u}', 'one', '2026-12-09T10:00:00Z'), ('b2', '{u}', 'two', '2026-12-09T10:00:00Z')", u = b.user_id)).await;
+    subscribe(&t, &a, "https://push.example/a").await;
+    subscribe(&t, &b, "https://push.example/b").await;
+    run(&t, "morning", Some(TOKEN)).await;
+    let mut sent = sender.sent.lock().unwrap().clone();
+    sent.sort();
+    assert_eq!(sent, vec![("https://push.example/a".to_string(), "Today: 1 bill. Needs you: 1 bank text to sort.".to_string()), ("https://push.example/b".to_string(), "Needs you: 2 bank texts to sort.".to_string())]);
+}
+
+#[tokio::test]
+async fn subscribe_checks_and_status_reads() {
+    let sender = Arc::new(Recording::default());
+    let t = app(Some(TOKEN), sender).await;
+    let a = person(&t).await;
+    let auth = a.bearer();
+    let h = [("authorization", auth.as_str())];
+    let st = t.call(Method::GET, "/api/push", &h, None).await;
+    assert_eq!((st.status, st.json["subscribed"].as_bool()), (StatusCode::OK, Some(false)), "{}", st.text);
+    for bad in [json!({"endpoint": "http://x", "p256dh": "k", "auth": "a"}), json!({"endpoint": "https://x", "p256dh": "bad key", "auth": "a"})] {
+        assert_eq!(t.call(Method::POST, "/api/push/subscribe", &h, Some(bad)).await.status, StatusCode::BAD_REQUEST);
+    }
+    subscribe(&t, &a, "https://push.example/z").await;
+    assert_eq!(t.call(Method::GET, "/api/push", &h, None).await.json["subscribed"], true);
+    let r = t.call(Method::POST, "/api/push/unsubscribe", &h, Some(json!({"endpoint": "https://push.example/z"}))).await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert_eq!(t.call(Method::GET, "/api/push", &h, None).await.json["subscribed"], false);
+}

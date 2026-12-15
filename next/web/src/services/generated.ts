@@ -1662,3 +1662,13 @@ export type TreatMovedBody = { take_back_id: string, };
 export type TreatBudgetBody = { answer: "approve" | "decline", paise: number, };
 
 export type TreatSettingsBody = { on: boolean, };
+
+export type PushStatus = { 
+/**
+ * What the browser needs to subscribe; none when the server has no VAPID key.
+ */
+public_key: string | null, subscribed: boolean, };
+
+export type SubscribeBody = { endpoint: string, p256dh: string, auth: string, };
+
+export type UnsubscribeBody = { endpoint: string, };

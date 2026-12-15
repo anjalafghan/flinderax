@@ -2,6 +2,7 @@
 
 pub mod alerts;
 pub mod date_groups;
+pub mod digest;
 pub mod dates;
 pub mod ingest;
 pub mod joy_money;

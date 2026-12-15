@@ -1,0 +1,87 @@
+//! The push digests' SQL (Stage 4): this person's counts for a slot ([`counts`], from the plan as
+//! it stands, read only), and the subscriptions.
+
+use sqlx::SqlitePool;
+use time::{Date, Duration};
+
+use crate::{
+    http::error::AppError,
+    rules::{
+        digest::{DigestCounts, KindCounts, Slot},
+        dates::week_start_of,
+        money::plan,
+        week::Verdict,
+    },
+};
+
+/// One browser's subscription.
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct Subscription {
+    pub id: i64,
+    pub user_id: String,
+    pub endpoint: String,
+    pub p256dh: String,
+    pub auth: String,
+}
+
+/// Every subscription, grouped by person.
+pub async fn subscriptions(db: &SqlitePool) -> sqlx::Result<Vec<Subscription>> {
+    sqlx::query_as("SELECT id, user_id, endpoint, p256dh, auth FROM push_subscriptions ORDER BY user_id, id").fetch_all(db).await
+}
+
+pub async fn remove(db: &SqlitePool, id: i64) -> sqlx::Result<()> {
+    sqlx::query("DELETE FROM push_subscriptions WHERE id = ?").bind(id).execute(db).await?;
+    Ok(())
+}
+
+/// Bank texts joy couldn't read, kept 30 days.
+async fn texts_to_sort(db: &SqlitePool, user_id: &str, today: Date) -> sqlx::Result<usize> {
+    let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM unrecognized_alerts WHERE user_id = ? AND received_at >= ?")
+        .bind(user_id)
+        .bind((today - Duration::days(30)).to_string())
+        .fetch_one(db)
+        .await?;
+    Ok(usize::try_from(n).unwrap_or(0))
+}
+
+/// What is on `day`, by kind, from the plan's coming-up list.
+fn on_day(p: &crate::rules::money::Plan, day: Date) -> KindCounts {
+    let on = p.upcoming.iter().filter(|u| u.date == day);
+    let (dates, bills): (Vec<_>, Vec<_>) = on.partition(|u| u.kind == "planned_date");
+    KindCounts { bills: bills.len(), dates: dates.len(), ..KindCounts::default() }
+}
+
+/// `user_id`'s counts for `slot` on `today`. The People and Health counts (birthdays, follow-ups,
+/// catch-ups, the weight and waist) join with those pages; until then they are 0.
+pub async fn counts(db: &SqlitePool, user_id: &str, slot: Slot, today: Date, offset_minutes: i64) -> Result<DigestCounts, AppError> {
+    let input = {
+        let mut conn = db.acquire().await?;
+        crate::db::money::load_input(&mut conn, user_id, today, offset_minutes).await?
+    };
+    let p = plan(&input);
+    let mut c = DigestCounts {
+        today: on_day(&p, today),
+        tomorrow: on_day(&p, today + Duration::days(1)),
+        money_moves: p.actions.iter().filter(|a| a.severity == "urgent").count(),
+        money_questions: p.questions.iter().filter(|q| q.answered_paise < q.amount_paise).count(),
+        food_questions: p.week.food.len(),
+        ..DigestCounts::default()
+    };
+    if slot == Slot::Morning {
+        c.dates_to_confirm = crate::jar::pending::pending(db, user_id).await.map_or(0, |v| v.len());
+        c.texts_to_sort = texts_to_sort(db, user_id, today).await?;
+    }
+    // M18: the evening of a week's first day carries how last week ended, as the app's `ended` does.
+    let last = &p.week.last;
+    if slot == Slot::Evening && today == week_start_of(today, input.week.week_start_day) && p.week.ended.is_some() {
+        let v = Verdict {
+            met: last.met,
+            good: last.good,
+            gym_met: last.gym_days >= p.week.gym_target,
+            healthy_met: last.healthy_days >= p.week.healthy_target,
+            within_means: last.within_means,
+        };
+        c.week_end = Some((v, p.week.run));
+    }
+    Ok(c)
+}

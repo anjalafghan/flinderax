@@ -213,6 +213,10 @@ types!(
     crate::http::treats::TreatMovedBody,
     crate::http::treats::TreatBudgetBody,
     crate::http::treats::TreatSettingsBody,
+    // Notifications (Stage 4)
+    crate::http::push::PushStatus,
+    crate::http::push::SubscribeBody,
+    crate::http::push::UnsubscribeBody,
 );
 
 fn config() -> Config {

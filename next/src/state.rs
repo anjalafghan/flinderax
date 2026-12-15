@@ -58,6 +58,10 @@ pub struct AppState {
     pub backup_keep: usize,
     /// `BACKUP_RUN_TOKEN`: the secret of the `/api/internal` routes (`None`: they are a 404).
     pub backup_run_token: Option<Arc<str>>,
+    /// `PUSH_RUN_TOKEN`: the secret of `/api/internal/push/run` (`None`: it is a 404).
+    pub push_run_token: Option<Arc<str>>,
+    /// The push sender (from `VAPID_PRIVATE_KEY`; `None`: notifications are not set up).
+    pub push_sender: Option<Arc<dyn crate::http::push::Sender>>,
     /// When the daily housekeeping last ran in this process, and when a failed one may run again
     /// (`http::housekeeping`). Shared by every clone of the state, so it runs once a day however
     /// many requests arrive.
@@ -109,6 +113,12 @@ impl AppState {
             backup_dir: config.backup_dir.as_deref().map(Into::into),
             backup_keep: config.backup_keep,
             backup_run_token: config.backup_run_token.as_deref().map(Into::into),
+            push_run_token: config.push_run_token.as_deref().map(Into::into),
+            push_sender: config
+                .vapid_private_key
+                .as_deref()
+                .and_then(|k| crate::http::push::WebPushSender::new(k, config.vapid_contact.clone()))
+                .map(|s| Arc::new(s) as Arc<dyn crate::http::push::Sender>),
             housekeeping_day: Arc::default(),
         }
     }
@@ -132,6 +142,8 @@ impl AppState {
             backup_dir: None,
             backup_keep: 7,
             backup_run_token: None,
+            push_run_token: None,
+            push_sender: None,
             housekeeping_day: Arc::default(),
         }
     }
@@ -139,6 +151,13 @@ impl AppState {
     /// This state with its clock stopped at `at`.
     pub fn at(mut self, at: OffsetDateTime) -> Self {
         self.clock = fixed_clock(at);
+        self
+    }
+
+    /// This state with the push round's secret and sender (tests).
+    pub fn with_push<S: crate::http::push::Sender + 'static>(mut self, token: Option<&str>, sender: Option<Arc<S>>) -> Self {
+        self.push_run_token = token.map(Into::into);
+        self.push_sender = sender.map(|s| s as Arc<dyn crate::http::push::Sender>);
         self
     }
 

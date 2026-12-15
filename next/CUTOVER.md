@@ -24,10 +24,14 @@ was left out of Stage 1 on purpose; tick it off when it lands.
       `JOY_MCP_BUN`, `JOY_MCP_PORT` (the MCP proxy), `BACKUP_DIR`, `BACKUP_KEEP` (backups).
       `BACKUP_DIR`, `BACKUP_KEEP`, `BACKUP_RUN_TOKEN` (else `PUSH_RUN_TOKEN`) done (Task 10).
       `JOY_MCP_*` done (money-first cutover Task 6: read in `config.rs`, used by
-      `http/mcp_proxy.rs`; the image ships Bun and `next/mcp`, Task 11). Deferred with push (the
-      owner's decision of 13 Dec): `VAPID_PRIVATE_KEY`, `VAPID_CONTACT`, `PUSH_RUN_TOKEN` as a push
-      setting (it stays the fallback for `BACKUP_RUN_TOKEN`). Why safe: next sends no notifications,
-      and Task 15 disables the GitHub `Notify` workflow so it does not fail twice a day.
+      `http/mcp_proxy.rs`; the image ships Bun and `next/mcp`, Task 11). `VAPID_PRIVATE_KEY`,
+      `VAPID_CONTACT`, `PUSH_RUN_TOKEN` done (Stage 4 Task 8: read in `config.rs`, used by
+      `http/push.rs`; `PUSH_RUN_TOKEN` also stays the fallback for `BACKUP_RUN_TOKEN`). The
+      scheduled calls are the GitHub `Notify` workflow (`.github/workflows/notify.yml`), which
+      calls `POST /api/internal/push/run?slot=` as it did for the old app; re-enable it if Task 15
+      turned it off. `push/run` is not idempotent: the workflow's `--retry 3` can send a digest
+      twice when a call times out after sending (as the old app could); a per-slot-per-day sent
+      marker is the fix if that ever shows.
 - [x] **A next `Dockerfile` and Fly config** that set **both** `TZ=Asia/Kolkata` and
       `JOY_UTC_OFFSET_MINUTES=330`. `serve` refuses to start when the process time zone and the
       offset disagree (the Date Jar's SQL still reads `'localtime'`). Done (money-first cutover
