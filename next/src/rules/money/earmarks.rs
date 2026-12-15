@@ -412,11 +412,18 @@ fn gap_of(f: &EarmarksIn, a: &AccountIn, marks: &[Earmark], free: i64) -> (Optio
     let mut unclaimed = rest.saturating_neg().max(0).saturating_sub(questions.iter().map(|q| q.took_goal_money_paise).fold(0i64, i64::saturating_add)).max(0);
     // Of that, what is your own money paid from the reserve ("Just spending", S5-R1).
     let mut own = vec![0i64; questions.len()];
+    // This period's goes back with the move, so no more of it than the move still has to bring
+    // (final review I-1): once the move is made or skipped, a shortfall is short, not on its way.
+    let mut to_move = f.cash.alloc_remaining.max(0);
     for (k, (q, out)) in asked.iter().zip(questions.iter_mut()).enumerate() {
         if open(q) == 0 && q.uncovered > 0 {
             let took = q.uncovered.min(unclaimed);
             out.took_goal_money_paise = took;
             own[k] = q.myself_gap.min(took).max(0);
+            if q.on >= f.period.start {
+                own[k] = own[k].min(to_move);
+                to_move -= own[k];
+            }
             unclaimed -= took;
         }
     }

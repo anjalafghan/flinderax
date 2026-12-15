@@ -141,10 +141,12 @@ fn savings(p: &Plan, goals: &[GoalIn]) -> SavingsOut {
         None => Vec::new(),
     };
     let gap = reserve.and_then(|a| a.gap.as_ref()).map_or(0, |g| g.paise);
-    // This period's Just spending is on its way back with the move (S5-T5).
+    // This period's Just spending is on its way back with the move (S5-T5), never more than the
+    // move still has to bring (final review I-1).
     let back = reserve.and_then(|a| a.gap.as_ref()).map_or(0, |g| {
         g.causes.iter().filter(|c| !c.not_moved_back).map(|c| c.myself_paise.max(0)).fold(0i64, i64::saturating_add).min(g.paise)
     });
+    let back = back.min(p.cash.alloc_remaining.max(0));
     SavingsOut {
         gap_paise: gap,
         dipped_paise: dipped,
