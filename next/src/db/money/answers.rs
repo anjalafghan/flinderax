@@ -36,10 +36,12 @@ pub async fn load_ledger(conn: &mut SqliteConnection, user_id: &str, from: Date,
     Ok(rows
         .into_iter()
         .filter_map(|(txn_id, on, direction, amount, account_id, kind, role, locked, category, merchant, raw)| {
+            let account = Account::from_columns(&kind, &role, locked, None);
             Some(LedgerRow {
                 txn_id,
                 account_id,
-                role: Account::from_columns(&kind, &role, locked, None).side(),
+                role: account.side(),
+                spends: account.counts_spending(),
                 on: parse_ymd_prefix(&on)?,
                 amount,
                 debit: direction == "debit",

@@ -219,7 +219,7 @@ pub fn spend_seen_rows(input: &PlanInput, bank_rows: &[BankRow], from: Date, to:
         .iter()
         .filter(|r| !r.pass_through && r.on >= from && r.on <= to && !answered.contains(r.txn_id.as_str()))
         .collect();
-    let is_spend_row = |r: &BankRow| r.role == Role::Spending && (r.debit || r.category == "refund");
+    let is_spend_row = |r: &BankRow| r.spends && (r.debit || r.category == "refund");
     let spend_rows: Vec<usize> = (0..rows.len()).filter(|&i| is_spend_row(rows[i])).collect();
     let spend_accounts: Vec<&str> = input.accounts.iter().filter(|a| a.role == Role::Spending).map(|a| a.id.as_str()).collect();
 

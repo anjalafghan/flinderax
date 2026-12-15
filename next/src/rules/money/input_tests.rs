@@ -22,3 +22,19 @@ fn categories_map_to_default_buckets() {
     assert_eq!(Role::parse("reserve"), Role::Reserve);
     assert_eq!(Role::parse("savings"), Role::Other);
 }
+
+/// Section 2: an unlocked wallet is spending money beside the spending account (a top-up moves
+/// money within the pool; a fare then spends it once), never the reserve.
+#[test]
+fn a_wallet_joins_the_spend_pool() {
+    use crate::rules::money::test_fixtures::acct;
+    let wallet = AccountIn { kind: Kind::Wallet, ..acct("rwallet", "RWallet", 22_188, false, Role::Other) };
+    let accounts = vec![acct("hdfc", "HDFC", 100_000, false, Role::Spending), acct("kotak", "Kotak", 50_000, false, Role::Reserve), acct("fd", "FD", 9_000, true, Role::Other), wallet.clone()];
+    let a = Accounts::of(&accounts);
+    assert_eq!(a.spend.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(), ["hdfc", "rwallet"]);
+    assert_eq!(a.spend_balance(), 122_188);
+    assert_eq!(a.reserve.len(), 1);
+    // With no spending account, every unlocked account without a role is spending money, as before.
+    let bare = vec![acct("sbi", "SBI", 10_000, false, Role::Other), wallet];
+    assert_eq!(Accounts::of(&bare).spend.len(), 2);
+}

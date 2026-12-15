@@ -11,10 +11,13 @@ pub enum Kind {
     Fd,
     Rd,
     Cash,
+    /// Money kept with a payee to spend there (a railway wallet): its texts name it, not digits;
+    /// what it pays out is spending, what comes in is a top-up of your own money.
+    Wallet,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 4] = [Kind::Bank, Kind::Fd, Kind::Rd, Kind::Cash];
+    pub const ALL: [Kind; 5] = [Kind::Bank, Kind::Fd, Kind::Rd, Kind::Cash, Kind::Wallet];
 
     /// The stored kind; `None` for anything else.
     pub fn parse(s: &str) -> Option<Self> {
@@ -27,6 +30,7 @@ impl Kind {
             Kind::Fd => "fd",
             Kind::Rd => "rd",
             Kind::Cash => "cash",
+            Kind::Wallet => "wallet",
         }
     }
 }
@@ -89,9 +93,10 @@ impl Account {
         self.side() != Role::Other
     }
 
-    /// Its debits are spending, counted against the allowance.
+    /// Its debits are spending, counted against the allowance: the spending account's, and an
+    /// unlocked wallet's (which keeps the `Other` role, so it is never half of a transfer).
     pub fn counts_spending(&self) -> bool {
-        self.side() == Role::Spending
+        self.side() == Role::Spending || (self.kind == Kind::Wallet && !self.locked)
     }
 
     /// Payments are typed into it by hand (a cash wallet); a bank's arrive by text or statement.
@@ -158,5 +163,16 @@ mod tests {
         assert!(Account::from_columns("cash", "other", false, None).takes_manual_entries());
         assert!(!hdfc.takes_manual_entries());
         assert_eq!(Account::from_columns("odd", "other", false, None).kind, Kind::Bank);
+    }
+
+    #[test]
+    fn a_wallet_spends_but_is_never_half_of_a_transfer() {
+        let wallet = Account::from_columns("wallet", "other", false, None);
+        assert_eq!(wallet.kind, Kind::Wallet);
+        assert!(wallet.counts_spending());
+        assert!(!wallet.is_transfer_side());
+        assert_eq!(wallet.side(), Role::Other);
+        assert!(!wallet.takes_manual_entries());
+        assert!(!Account::from_columns("wallet", "other", true, None).counts_spending(), "a locked wallet is not spent from");
     }
 }

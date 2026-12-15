@@ -79,6 +79,7 @@ fn office_input() -> PlanInput {
         debit: true,
         account_id: account.into(),
         role,
+        spends: role == Role::Spending,
         category: category.into(),
         pass_through: false,
     };
@@ -406,7 +407,7 @@ fn without_cards_bank_debits_alone_are_tracked() {
         amount: 500_000,
         debit: true,
         account_id: HDFC.into(),
-        role: Role::Spending,
+        role: Role::Spending, spends: true,
         category: "food".into(),
         pass_through: false,
     }];

@@ -65,7 +65,7 @@ pub fn default_bucket(category: &str) -> Bucket {
     }
 }
 
-pub use super::account::{Kind, Role};
+pub use super::account::{Account, Kind, Role};
 
 /// Where a goal's money comes from. A need (an emergency fund, insurance) is filled from savings
 /// by priority; a want (shoes) takes a monthly amount out of the spending allowance.
@@ -101,6 +101,13 @@ pub struct AccountIn {
     /// Where that balance came from (`accounts.balance_source`: `bank_text`, `statement`,
     /// `typed`...), for the freshness pill (S5-R11).
     pub balance_source: Option<String>,
+}
+
+impl AccountIn {
+    /// As the one door reads it.
+    pub fn account(&self) -> Account {
+        Account { kind: self.kind, role: self.role, locked: self.locked, dates: self.dates_purpose }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -369,6 +376,8 @@ pub struct BankRow {
     pub debit: bool,
     pub account_id: String,
     pub role: Role,
+    /// Its debits are spending ([`super::account::Account::counts_spending`]).
+    pub spends: bool,
     pub category: String,
     /// One half of a CRED pass-through pair: money passing through, never spending.
     pub pass_through: bool,
@@ -547,8 +556,8 @@ impl PlanInput {
     }
 }
 
-/// The accounts that matter, by role. Accounts without a role: everything unlocked is "spending",
-/// with no reserve checks.
+/// The accounts that matter, by role. The spending money is the spending account's and any unlocked
+/// wallet's. Accounts without a role: everything unlocked is "spending", with no reserve checks.
 pub struct Accounts<'a> {
     pub spend: Vec<&'a AccountIn>,
     pub reserve: Vec<&'a AccountIn>,
@@ -559,10 +568,11 @@ impl<'a> Accounts<'a> {
     pub fn of(accounts: &'a [AccountIn]) -> Self {
         let unlocked = || accounts.iter().filter(|a| !a.locked);
         let reserve = unlocked().filter(|a| a.role == Role::Reserve).collect();
-        let mut spend: Vec<&AccountIn> = unlocked().filter(|a| a.role == Role::Spending).collect();
-        if spend.is_empty() {
-            spend = unlocked().filter(|a| a.role == Role::Other).collect();
-        }
+        let spend = if unlocked().any(|a| a.role == Role::Spending) {
+            unlocked().filter(|a| a.account().counts_spending()).collect()
+        } else {
+            unlocked().filter(|a| a.role == Role::Other).collect()
+        };
         Accounts { spend, reserve, locked: accounts.iter().filter(|a| a.locked).collect() }
     }
 

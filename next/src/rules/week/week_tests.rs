@@ -6,7 +6,7 @@ use time::{Date, Duration};
 
 use super::message::{end_of_week, end_of_week_push};
 use super::*;
-use crate::rules::money::input::{Bucket, CommitmentIn};
+use crate::rules::money::input::{Bucket, CommitmentIn, Role};
 use crate::rules::money::spending::spend_seen;
 use crate::rules::money::test_fixtures::{commitment, fixture, HDFC};
 
@@ -21,7 +21,7 @@ pub(super) fn row(id: &str, on: Date, paise: i64, debit: bool, category: &str, m
             amount: paise,
             debit,
             account_id: "hdfc".into(),
-            role: Role::Spending,
+            role: Role::Spending, spends: true,
             category: category.into(),
             pass_through: false,
         },
@@ -65,7 +65,7 @@ fn week_spent_counts_only_personal() {
     let (from, to) = (date!(2026 - 12 - 14), date!(2026 - 12 - 20));
     let mut card = row("card", date!(2026 - 12 - 15), 70_000, true, "shopping", "a shop");
     card.row.account_id = "card1".into();
-    card.row.role = Role::Other;
+    (card.row.role, card.row.spends) = (Role::Other, false);
     card.from_card = true;
     let mut dates = row("date", date!(2026 - 12 - 15), 90_000, true, "food", "a cafe");
     dates.dates_linked = true;
@@ -93,7 +93,7 @@ fn week_spent_leaves_out_other_weeks_pass_through_and_emergencies() {
     let mut cred = row("cred", date!(2026 - 12 - 14), 10_000, true, "shopping", "x");
     cred.row.pass_through = true;
     let mut reserve = row("res", date!(2026 - 12 - 14), 10_000, true, "shopping", "x");
-    reserve.row.role = Role::Reserve;
+    (reserve.row.role, reserve.row.spends) = (Role::Reserve, false);
     let rows = vec![
         row("before", date!(2026 - 12 - 13), 10_000, true, "food", "x"),
         row("after", date!(2026 - 12 - 21), 10_000, true, "food", "x"),
@@ -198,7 +198,7 @@ fn the_week_counts_what_the_month_counts_around_a_fixed_payment() {
     // month counts the card's own figure (S4-R10), which the card days carry; the row never counts.
     let mut card = row("card", date!(2026 - 12 - 14), 120_000, true, "uncategorized", "someone");
     card.row.account_id = "card1".into();
-    card.row.role = Role::Other;
+    (card.row.role, card.row.spends) = (Role::Other, false);
     card.from_card = true;
     assert_eq!(week_spent(std::slice::from_ref(&card), &[], &[], date!(2026 - 12 - 14), date!(2026 - 12 - 20)), 0);
     assert_eq!(week_spent(&[card], &[(date!(2026 - 12 - 14), 120_000)], &[], date!(2026 - 12 - 14), date!(2026 - 12 - 20)), 120_000);

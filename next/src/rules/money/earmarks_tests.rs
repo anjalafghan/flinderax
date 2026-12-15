@@ -160,7 +160,7 @@ fn a_spending_account_gap_names_its_newest_debits() {
         amount,
         debit: true,
         account_id: HDFC.into(),
-        role: Role::Spending,
+        role: Role::Spending, spends: true,
         category: "shopping".into(),
         pass_through: false,
     };

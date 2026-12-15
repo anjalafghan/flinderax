@@ -21,14 +21,14 @@ fn tagged(on: Date, amount: i64, category: &str) -> BankRow {
         amount,
         debit: true,
         account_id: HDFC.into(),
-        role: Role::Spending,
+        role: Role::Spending, spends: true,
         category: category.into(),
         pass_through: false,
     }
 }
 
 fn in_kotak(r: BankRow) -> BankRow {
-    BankRow { account_id: KOTAK.into(), role: Role::Reserve, txn_id: format!("k-{}", r.txn_id), ..r }
+    BankRow { account_id: KOTAK.into(), role: Role::Reserve, spends: false, txn_id: format!("k-{}", r.txn_id), ..r }
 }
 
 fn seen(rows: Vec<BankRow>, commitments: Vec<CommitmentIn>, from: Date, to: Date) -> SpendSeen {
@@ -204,4 +204,19 @@ fn a_debit_that_may_pay_a_dates_rd() {
     assert!(!may_pay_dates_rd(Some(HDFC), 40_000, &cs));
     assert!(!may_pay_dates_rd(Some(KOTAK), 45_000, &cs));
     assert!(!may_pay_dates_rd(Some(HDFC), 45_000, &[CommitmentIn { bucket: Bucket::Needs, ..trips }]));
+}
+
+/// Section 2: a wallet's debits (a railway wallet's fares) are spending like the spending
+/// account's, and a fare filed as a spread payment's category pays it down; the wallet keeps the
+/// `Other` role, so it is never half of a transfer.
+#[test]
+fn a_wallets_debits_are_spending_and_pay_down_a_spread() {
+    let in_wallet = |r: BankRow| BankRow { account_id: "rwallet".into(), role: Role::Other, spends: true, txn_id: format!("w-{}", r.txn_id), ..r };
+    let rows = vec![
+        in_wallet(tagged(date!(2026 - 12 - 01), 3_000, "office_travel")),
+        in_wallet(tagged(date!(2026 - 12 - 02), 1_500, "food")),
+    ];
+    let s = seen(rows, vec![spread("office", 2_000, "office_travel")], date!(2026 - 11 - 30), date!(2026 - 12 - 07));
+    assert_eq!(s.spread_paid, vec![("office".into(), 2_000)]);
+    assert_eq!(s.spent, 1_000 + 1_500, "the fare past the spread, and the wallet's food");
 }

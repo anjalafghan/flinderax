@@ -44,6 +44,8 @@ pub struct LedgerRow {
     pub account_id: String,
     /// The account's role (a locked account reads as `Other`).
     pub role: Role,
+    /// Its debits are spending ([`super::account::Account::counts_spending`]).
+    pub spends: bool,
     pub on: Date,
     pub amount: i64,
     pub debit: bool,
@@ -67,6 +69,7 @@ impl LedgerRow {
             debit: self.debit,
             account_id: self.account_id.clone(),
             role: self.role,
+            spends: self.spends,
             category: self.category.clone(),
             pass_through,
         }

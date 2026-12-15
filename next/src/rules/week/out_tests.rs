@@ -10,7 +10,7 @@ use crate::rules::money::{budget, plan};
 use crate::rules::week::{TickIn, WeekIn};
 
 fn bank(id: &str, on: Date, paise: i64, category: &str) -> BankRow {
-    BankRow { txn_id: id.into(), on, amount: paise, debit: true, account_id: HDFC.into(), role: Role::Spending, category: category.into(), pass_through: false }
+    BankRow { txn_id: id.into(), on, amount: paise, debit: true, account_id: HDFC.into(), role: Role::Spending, spends: true, category: category.into(), pass_through: false }
 }
 
 fn spend(r: &BankRow) -> SpendRowIn {
