@@ -34,15 +34,39 @@ export function sourceWords(source: string | null): string {
   }
 }
 
-/** "HDFC from bank text, 10:04 today"; without a time, "HDFC from bank text". */
-export function freshness(a: AccountEarmarks, now: Date): string {
+const KNOWN_SOURCES = ["bank_text", "statement", "typed"];
+
+/** "5 Dec" from an instant, in the viewer's day. */
+const dayMonth = (at: Date) => `${at.getDate()} ${MONTHS[at.getMonth()]}`;
+
+/**
+ * Where a balance came from and when (S5-R11). `movesSince` is the server's count of amount-only texts
+ * on top of the real figure: "HDFC estimated: statement 5 Dec + 3 texts since". A source the engine
+ * does not know is carried over: "HDFC estimated: carried over, 5 Dec". Otherwise "HDFC from bank
+ * text, 10:04 today" (yesterday, or the day); without a time, "HDFC from bank text".
+ */
+export function freshness(a: AccountEarmarks, now: Date, movesSince = 0): string {
+  const at = a.balance_as_of ? new Date(a.balance_as_of) : null;
+  const when = at && !Number.isNaN(at.getTime()) ? at : null;
+  const known = a.balance_source !== null && KNOWN_SOURCES.includes(a.balance_source);
+  if (movesSince > 0) {
+    const source = known ? sourceWords(a.balance_source) : "carried over";
+    return `${a.name} estimated: ${source}${when ? ` ${dayMonth(when)}` : ""} + ${movesSince} ${movesSince === 1 ? "text" : "texts"} since`;
+  }
+  if (!known) return `${a.name} estimated: carried over${when ? `, ${dayMonth(when)}` : ""}`;
   const head = `${a.name} from ${sourceWords(a.balance_source)}`;
-  if (!a.balance_as_of) return head;
-  const at = new Date(a.balance_as_of);
-  if (Number.isNaN(at.getTime())) return head;
-  if (sameDay(at, now)) return `${head}, ${clock(at)} today`;
-  if (dayBefore(at, now)) return `${head}, yesterday ${clock(at)}`;
-  return `${head}, ${at.getDate()} ${MONTHS[at.getMonth()]}`;
+  if (!when) return head;
+  if (sameDay(when, now)) return `${head}, ${clock(when)} today`;
+  if (dayBefore(when, now)) return `${head}, yesterday ${clock(when)}`;
+  return `${head}, ${dayMonth(when)}`;
+}
+
+/** "Offline, from 09:12", "Offline, from yesterday 18:40", "Offline, from 5 Dec": when the copy on screen was saved. */
+export function offlineFrom(ms: number, now: Date): string {
+  const at = new Date(ms);
+  if (sameDay(at, now)) return `Offline, from ${clock(at)}`;
+  if (dayBefore(at, now)) return `Offline, from yesterday ${clock(at)}`;
+  return `Offline, from ${dayMonth(at)}`;
 }
 
 /** "just now", "5 min ago", "2 h ago", "yesterday 18:40", "5 Dec". */
