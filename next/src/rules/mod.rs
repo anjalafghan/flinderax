@@ -3,6 +3,7 @@
 pub mod alerts;
 pub mod date_groups;
 pub mod dates;
+pub mod health;
 pub mod ingest;
 pub mod joy_money;
 pub mod merchant;

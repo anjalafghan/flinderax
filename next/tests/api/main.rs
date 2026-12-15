@@ -6,6 +6,7 @@ mod common;
 mod auth;
 mod backup;
 mod health;
+mod health_marks;
 mod import;
 mod ingest;
 mod jar;

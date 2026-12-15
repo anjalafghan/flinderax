@@ -221,6 +221,11 @@ types!(
     crate::http::people::FactIdBody,
     crate::http::people::FollowupBody,
     crate::http::people::FollowupIdBody,
+    // Health: `GET /api/health` and `/api/health/*`
+    crate::rules::health::HealthOut,
+    crate::rules::health::Point,
+    crate::http::health::AddBody,
+    crate::http::health::DeleteBody,
 );
 
 fn config() -> Config {

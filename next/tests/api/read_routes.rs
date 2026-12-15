@@ -19,6 +19,7 @@ pub(crate) const ROUTE_FILES: &[(&str, Option<&str>, &str)] = &[
     ("http/reminders.rs", None, ""),
     ("http/week.rs", None, ""),
     ("http/people.rs", None, ""),
+    ("http/health.rs", None, ""),
     ("http/internal.rs", None, ""),
     ("http/ingest/mod.rs", Some("signed_in"), "/api/ingest"),
     ("http/ingest/mod.rs", Some("routes"), ""),

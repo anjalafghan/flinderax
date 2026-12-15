@@ -1661,3 +1661,27 @@ export type FollowupBody = { person_id: string, text: string,
 due_on: string | null, };
 
 export type FollowupIdBody = { followup_id: string, };
+
+export type HealthOut = { 
+/**
+ * Oldest first.
+ */
+weight: Array<Point>, waist: Array<Point>, last_checkup: string | null, due: string | null, 
+/**
+ * When the next weight and waist are due; `None` while either has never been taken.
+ */
+next_due: string | null, };
+
+export type Point = { on: string, value_x10: number, };
+
+export type AddBody = { kind: "weight" | "waist" | "checkup", 
+/**
+ * `YYYY-MM-DD`, not in the future.
+ */
+measured_on: string, 
+/**
+ * As typed: "70.5".
+ */
+value: string | null, value_x10: number | null, note: string | null, };
+
+export type DeleteBody = { mark_id: string, };

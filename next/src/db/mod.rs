@@ -5,6 +5,7 @@ use std::{str::FromStr, time::Duration};
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePool, SqlitePoolOptions, SqliteSynchronous};
 
 pub mod ingest;
+pub mod health;
 pub mod ledger;
 pub mod people;
 pub mod merchant_rules;
