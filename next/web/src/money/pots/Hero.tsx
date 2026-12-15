@@ -34,7 +34,7 @@ function Pot({ name, pot, bank, onOpen }: { name: string; pot: PotOut; bank: str
         role="progressbar"
         aria-label={`${name} left`}
         aria-valuemin={0}
-        aria-valuenow={pot.left_paise}
+        aria-valuenow={Math.max(0, Math.min(pot.left_paise, pot.of_paise))}
         aria-valuemax={pot.of_paise}
         aria-valuetext={potLine(pot)}
         className="block h-2 overflow-hidden rounded-pill border border-separator bg-card"

@@ -76,8 +76,19 @@ function check(f: Fields): PlanSettings | string {
   };
 }
 
-function SettingsForm({ data }: { data: PlanSettings }) {
+/**
+ * The form is filled from the server once, and again only when a save or a reset has landed (the
+ * parent starts it afresh) or when the server's settings change under a form nobody has touched. A
+ * background refetch never overwrites what is being typed.
+ */
+function SettingsForm({ data, onSaved }: { data: PlanSettings; onSaved: () => void }) {
   const [f, setF] = useState(() => fieldsFrom(data));
+  const [seen, setSeen] = useState(data);
+  if (data !== seen) {
+    const untouched = JSON.stringify(f) === JSON.stringify(fieldsFrom(seen));
+    setSeen(data);
+    if (untouched) setF(fieldsFrom(data));
+  }
   const [error, setError] = useState<string | null>(null);
   const save = useSaveSettings();
   const reset = useResetSettings();
@@ -88,7 +99,7 @@ function SettingsForm({ data }: { data: PlanSettings }) {
     const body = check(f);
     if (typeof body === "string") return setError(body);
     setError(null);
-    save.submit(body);
+    save.submit(body, onSaved);
   };
   const serverError = save.error?.message ?? reset.error?.message;
   return (
@@ -160,7 +171,7 @@ function SettingsForm({ data }: { data: PlanSettings }) {
         </p>
       )}
       <div className="flex flex-wrap justify-end gap-2">
-        <ConfirmButton type="button" disabled={reset.isPending} confirmLabel="Tap again to reset" onConfirm={() => reset.submit({})}>
+        <ConfirmButton type="button" disabled={reset.isPending} confirmLabel="Tap again to reset" onConfirm={() => reset.submit({}, onSaved)}>
           Reset to defaults
         </ConfirmButton>
         <Button type="submit" variant="solid" disabled={save.isPending}>
@@ -174,6 +185,8 @@ function SettingsForm({ data }: { data: PlanSettings }) {
 /** Settings (old `PlanPage.tsx` SettingsSection): the allowance, the savings move and the rest. */
 export function SettingsSection() {
   const { data, error } = useSettings();
+  // Bumped once a save or a reset has landed, so the form is filled again from what the server holds.
+  const [filled, setFilled] = useState(0);
   return (
     <section aria-labelledby="settings-h" className="flex flex-col gap-3">
       <SectionHead id="settings-h" title="Settings" />
@@ -183,8 +196,7 @@ export function SettingsSection() {
             {error.message}
           </p>
         )}
-        {/* Filled again from each answer the server gives (after a save or a reset). */}
-        {data && <SettingsForm key={JSON.stringify(data)} data={data} />}
+        {data && <SettingsForm key={filled} data={data} onSaved={() => setFilled((n) => n + 1)} />}
       </Panel>
     </section>
   );

@@ -39,12 +39,14 @@ export function fixedLine(f: FixedOut): string {
 }
 
 /**
- * One earmark in words (O-3). An envelope says what it is saving ("Birthday: saving ₹1,666.66 this
+ * One earmark in words (O-3). With the envelopes not loaded yet it is plain ("Birthday ₹1,667"), so the line never changes its wording once they arrive.
+ * An envelope says what it is saving ("Birthday: saving ₹1,666.66 this
  * month" while it holds no more than a month's share, else "Birthday: ₹5,000 saved"); money taken back
  * says it waits to move ("Waiting to move: ₹2,619.05 taken back from Birthday"); the rest "label ₹X".
  */
-export function earmarkText(e: Earmark, envelopes: EnvelopeOut[] = []): string {
-  if (e.kind === "envelope") {
+export function earmarkText(e: Earmark, envelopes?: EnvelopeOut[]): string {
+  // Until the wants have loaded (`envelopes` undefined) an envelope reads plainly, like any earmark.
+  if (e.kind === "envelope" && envelopes) {
     const env = envelopes.find((x) => x.id === e.ref_id);
     return env && e.paise <= env.monthly_paise ? `${e.label}: saving ${inr(e.paise)} this month` : `${e.label}: ${inr(e.paise)} saved`;
   }

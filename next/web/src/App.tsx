@@ -15,6 +15,11 @@ const TodayPage = lazy(() => import("./pages/Today"));
 const MoneyPage = lazy(() => import("./pages/Money"));
 const CardsPage = lazy(() => import("./pages/Cards"));
 const CardDetailPage = lazy(() => import("./pages/CardDetail"));
+const sub = (name: "MoneyFixedPage" | "MoneyGoalsPage" | "MoneyPlanPage") =>
+  lazy(() => import("./pages/MoneySubPages").then((m) => ({ default: m[name] })));
+const FixedPage = sub("MoneyFixedPage");
+const GoalsPage = sub("MoneyGoalsPage");
+const PlanPage = sub("MoneyPlanPage");
 const TransactionsPage = lazy(() => import("./pages/Transactions"));
 const MePage = lazy(() => import("./pages/Me"));
 const DatesApp = lazy(() => import("./joy/DatesApp"));
@@ -61,6 +66,9 @@ function App() {
               <Route path="/money/cards" element={<CardsPage />} />
               <Route path="/money/cards/:id" element={<CardDetailPage />} />
               <Route path="/money/transactions" element={<TransactionsPage />} />
+              <Route path="/money/fixed" element={<FixedPage />} />
+              <Route path="/money/goals" element={<GoalsPage />} />
+              <Route path="/money/plan" element={<PlanPage />} />
               <Route path="/joy/*" element={<DatesApp />} />
               <Route path="/me" element={<MePage />} />
             </Route>

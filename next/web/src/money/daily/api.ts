@@ -5,43 +5,13 @@ import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tansta
 import { useRef } from "react";
 
 import api from "@/services/api";
-import type { BalanceUpdated, LedgerAction, MoveId, TxnRow } from "@/services/generated";
+import type { Inbox, InboxItem, IngestResult, LedgerAction, MoveId, ParsePayload, RecordMove } from "@/services/generated";
 import { moneyKeys } from "../api";
 import { txnKeys } from "../transactions/api";
 
-// Ruling PF-I10: these request and answer shapes have no ts-rs type yet, so they are written out
-// here against the server's structs (the source of truth).
-
-/** `RecordMove` (`next/src/http/money/moves.rs`); its old `idempotency_key` body field is not sent. */
-// TODO(task8): use generated type
-export type RecordMove = {
-  /** `card_bill` | `allocation` */
-  kind: string;
-  key: string;
-  amount_paise: number;
-  mode: MoveMode;
-  from_account_id: string | null;
-  to_account_id: string | null;
-};
-
-/** `ParsePayload` (`next/src/http/ingest/mod.rs`). */
-// TODO(task8): use generated type
-export type ParsePayload = { text: string };
-
-/** `IngestResult` (`next/src/http/ingest/text.rs`). */
-// TODO(task8): use generated type
-export type ParseResult = {
-  /** created | duplicate | unrecognized */
-  status: "created" | "duplicate" | "unrecognized";
-  transaction: TxnRow | null;
-  balance_updated: BalanceUpdated | null;
-  hint: string | null;
-};
-
-/** `InboxItem` / `Inbox` (`next/src/http/ingest/mod.rs`). */
-// TODO(task8): use generated type
-export type InboxItem = { alert_id: string; text: string; source: string; received_at: string };
-export type Inbox = { count: number; items: InboxItem[]; by_bank: { bank: string; count: number }[] };
+export type { Inbox, InboxItem, ParsePayload, RecordMove };
+/** `POST /api/ingest/parse`'s answer (the server's `IngestResult`). */
+export type ParseResult = IngestResult;
 
 export const dailyKeys = { unread: ["ingest", "unrecognized"] as const };
 
@@ -142,8 +112,8 @@ export function useLedgerTap(ledger: LedgerAction) {
         key: part.key,
         amount_paise: part.amount_paise,
         mode,
-        from_account_id: ledger.from_account_id,
-        to_account_id: ledger.to_account_id,
+        from_account_id: ledger.from_account_id ?? undefined,
+        to_account_id: ledger.to_account_id ?? undefined,
       };
       let id: string;
       try {

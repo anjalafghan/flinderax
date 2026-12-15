@@ -67,6 +67,10 @@ types!(
     crate::http::ingest::Created,
     crate::http::ingest::TxnId,
     crate::http::ingest::ParsePayload,
+    crate::http::ingest::IngestResult,
+    crate::http::ingest::Inbox,
+    crate::http::ingest::InboxItem,
+    crate::http::ingest::BankCount,
     // The bank-texts key (`/api/ingest/key/*`, shown on Me)
     crate::http::ingest::KeyStatus,
     crate::http::ingest::NewKey,

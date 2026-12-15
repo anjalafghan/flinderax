@@ -264,8 +264,43 @@ async fn put_off_then_undo() {
     let other = person(&t).await;
     assert_eq!(post_as(&t, &other, off, json!({"id": id})).await.status, StatusCode::NOT_FOUND);
 
-    // Put off, then given a new first month: no longer waiting.
+    // Put off, then edited with the same first month (an edit of the amount, as the form sends it):
+    // still put off, so the page keeps saying so.
     step(off).await;
+    ok(&t, &me, "/api/plan/commitment/update", json!({"commitment_id": id, "label": "Perfume", "amount_paise": 500_000, "day_of_month": 16, "frequency": "monthly", "every_months": 4, "first_month": "2026-11"})).await;
+    assert_eq!(t.scalar(&format!("SELECT COUNT(*) FROM commitments WHERE commitment_id = '{id}' AND waiting_from = '2026-10' AND amount_paise = 500000")).await, 1);
+    // Put off, then given a new first month: no longer waiting.
     ok(&t, &me, "/api/plan/commitment/update", json!({"commitment_id": id, "label": "Perfume", "amount_paise": 400_000, "day_of_month": 16, "first_month": "2027-01"})).await;
     assert_eq!(t.scalar(&format!("SELECT COUNT(*) FROM commitments WHERE commitment_id = '{id}' AND waiting_from IS NULL AND every_months = 4")).await, 1);
+}
+
+/// A refused fixed payment names the input it is about in `field` (the form shows it beside that
+/// input), so the web never reads the message to find out.
+#[tokio::test]
+async fn a_refused_fixed_payment_names_its_field() {
+    let t = app().await;
+    let me = person(&t).await;
+    let base = json!({"label": "Rent", "amount_paise": 100_000, "day_of_month": 5});
+    let with = |k: &str, v: Value| {
+        let mut b = base.clone();
+        b[k] = v;
+        b
+    };
+    let cases = [
+        (with("label", json!("")), "label"),
+        (with("amount_paise", json!(0)), "amount"),
+        (with("day_of_month", json!(40)), "day"),
+        (with("every_months", json!(12)), "every"),
+        (with("every_months", json!(3)), "first"),
+        (with("due_month", json!(13)), "due"),
+        (with("category", json!("")), "category"),
+        (json!({"label": "R", "amount_paise": 1000, "day_of_month": 5, "frequency": "yearly", "due_month": 3, "spread": true}), "spread"),
+    ];
+    for (body, field) in cases {
+        let r = post_as(&t, &me, "/api/plan/commitment/create", body.clone()).await;
+        assert_eq!((r.status, r.json["field"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some(field)), "{body}: {}", r.text);
+    }
+    // One with no input of its own has none.
+    let r = post_as(&t, &me, "/api/plan/commitment/update", base).await;
+    assert_eq!((r.status, r.json["field"].is_null()), (StatusCode::UNPROCESSABLE_ENTITY, true), "{}", r.text);
 }

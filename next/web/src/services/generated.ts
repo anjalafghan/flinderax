@@ -297,6 +297,27 @@ export type TxnId = { txn_id: string, };
 
 export type ParsePayload = { text: string, };
 
+export type IngestResult = { 
+/**
+ * created | duplicate | unrecognized
+ */
+status: string, transaction: TxnRow | null, balance_updated: BalanceUpdated | null, 
+/**
+ * A word for the phone about what the text meant, when there is one.
+ */
+hint: string | null, };
+
+export type Inbox = { count: number, items: Array<InboxItem>, 
+/**
+ * How many unread texts name each bank, most first: the bank whose template keeps failing
+ * is the one the parser should learn next.
+ */
+by_bank: Array<BankCount>, };
+
+export type InboxItem = { alert_id: string, text: string, source: string, received_at: string, };
+
+export type BankCount = { bank: string, count: number, };
+
 export type KeyStatus = { has_key: boolean, created_at: string | null, last_used_at: string | null, };
 
 export type NewKey = { key: string, };

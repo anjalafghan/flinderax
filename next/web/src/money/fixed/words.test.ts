@@ -51,13 +51,14 @@ describe("fixed payment words", () => {
     expect(byDay(rows).map((c) => c.label)).toEqual(["Gym", "Rent", "Phone"]);
   });
 
-  test("a server refusal finds its field and is worded plainly", () => {
-    expect(errorField("day_of_month must be between 1 and 31")).toEqual({ field: "day", message: "The day must be between 1 and 31" });
-    expect(errorField("label is required")).toEqual({ field: "label", message: "Give it a name" });
-    expect(errorField("The amount: must be more than zero")).toEqual({ field: "amount", message: "The amount: must be more than zero" });
-    expect(errorField("Say which month it is first due (first_month, like 2026-12)")).toEqual({ field: "first", message: "Say which month it is first due" });
-    expect(errorField("Only a monthly payment can be paid through the month").field).toBe("spread");
-    expect(errorField("That account isn't one of yours").field).toBe("account");
-    expect(errorField("Something else went wrong").field).toBeNull();
+  test("a server refusal keeps the field it names and is worded plainly", () => {
+    expect(errorField("day_of_month must be between 1 and 31", "day")).toEqual({ field: "day", message: "The day must be between 1 and 31" });
+    expect(errorField("label is required", "label")).toEqual({ field: "label", message: "Give it a name" });
+    expect(errorField("The amount: must be more than zero", "amount")).toEqual({ field: "amount", message: "The amount: must be more than zero" });
+    expect(errorField("Say which month it is first due (first_month, like 2026-12)", "first")).toEqual({ field: "first", message: "Say which month it is first due" });
+    expect(errorField("Only a monthly payment can be paid through the month", "spread").field).toBe("spread");
+    // No field, or one this form doesn't have: shown under the form, never guessed from the words.
+    expect(errorField("day_of_month must be between 1 and 31").field).toBeNull();
+    expect(errorField("That account isn't one of yours", "nope").field).toBeNull();
   });
 });

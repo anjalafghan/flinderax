@@ -243,7 +243,8 @@ fn answers_that_cannot_be_taken() {
     assert_eq!(go(&[part(AnswerKind::Invested, 3_187_000), part(AnswerKind::Invested, 0)]), Some(AnswerRefusal::PartsDontAddUp));
     assert_eq!(go(&[]), Some(AnswerRefusal::PartsDontAddUp));
     assert_eq!(go(&[part(AnswerKind::Want, 3_187_000)]), Some(AnswerRefusal::WantNeedsAGoal));
-    assert_eq!(go(&[part(AnswerKind::Need, 3_187_000)]), Some(AnswerRefusal::NeedNeedsABill));
+    // T4-c1: a need naming neither a goal nor a bill is allowed ("Not one in particular").
+    assert_eq!(go(&[part(AnswerKind::Need, 3_187_000)]), None);
     let want_of = |g: &str| AnswerPart { goal_id: Some(g.into()), ..part(AnswerKind::Want, 3_187_000) };
     assert_eq!(go(&[want_of("emergency")]), Some(AnswerRefusal::NotAWantGoal));
     assert_eq!(go(&[want_of("nope")]), Some(AnswerRefusal::NotAWantGoal));

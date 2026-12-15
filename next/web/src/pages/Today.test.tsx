@@ -12,7 +12,9 @@ describe("Today", () => {
     mockApi({ "/api/dashboard/summary": plan });
     renderPage(<TodayPage />);
     await screen.findByRole("heading", { name: "Left to spend until payday" });
-    const at = (n: Node | string) => (typeof n === "string" ? document.body.textContent!.indexOf(n) : -1);
+    const text = document.body.textContent!;
+    // The gap links come last: take the last place the sentence appears (the dip panel says it first).
+    const at = (n: string) => (n === "Kotak is ₹6,839 short" ? text.lastIndexOf(n) : text.indexOf(n));
     const order = [
       "Left to spend until payday",
       "Needs ₹3,000 left",

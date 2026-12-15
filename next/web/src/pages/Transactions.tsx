@@ -18,7 +18,7 @@ const FILTERS = {
 type Filter = keyof typeof FILTERS;
 
 const stepClass =
-  "inline-flex h-9 w-9 items-center justify-center rounded-pill border border-foreground bg-card text-foreground transition-colors duration-180 ease-state hover:bg-raised disabled:opacity-40";
+  "inline-flex h-11 w-11 items-center md:h-9 md:w-9 justify-center rounded-pill border border-foreground bg-card text-foreground transition-colors duration-180 ease-state hover:bg-raised disabled:opacity-40";
 
 /**
  * Money › Transactions: the month's transactions, newest first, with their notes. Fix a category (it

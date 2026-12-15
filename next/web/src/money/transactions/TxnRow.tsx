@@ -68,7 +68,7 @@ export function TxnRow({ t }: { t: Txn }) {
             value={category}
             onChange={(e) => refile(e.target.value)}
             disabled={update.isPending}
-            className="h-9 w-auto min-w-40 text-label-md md:text-label-md"
+            className="h-11 w-auto min-w-40 md:h-9 text-label-md md:text-label-md"
           >
             {/* A category this list doesn't know is still shown as it is. */}
             {!CATEGORIES.some((c) => c.value === category) && <option value={category}>{categoryLabel(category)}</option>}

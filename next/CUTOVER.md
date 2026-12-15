@@ -301,7 +301,9 @@ and removes the copy. `joy-app.db` is only ever read, so it stays the rollback.
    tee ../logs/cutover/build.txt; cd ..`. The image is `registry.fly.io/joy:cutover-<YYYYMMDD>`;
    check that the build log names it (`grep -F 'registry.fly.io/joy:cutover-' logs/cutover/build.txt`)
    and write it alone into `logs/cutover/next-image.txt`. (If this flyctl names the image otherwise,
-   use the `image:` reference the build log prints.) A failed build: stop here; nothing has changed.
+   use the `image:` reference the build log prints.) A failed build: stop here; the old app is still live and
+   unchanged, but the tooling commit of 2.4 is already pushed and retires its release path: if the cutover is
+   abandoned here, run 7.5's revert, or `bun run release` keeps refusing for the old app.
 2. **Look, then stop.** Wake it and list the volume: `curl -fsS https://joy.fly.dev/healthz` and
    `fly ssh console -a joy -C "ls -la /data"` (expect `joy-app.db`, `joy-photos/`, `backups/`; no
    `next.db`, no `next.cutover-done`, no `next-import-src/`; if any is there, stop and go to 7.4 first).
@@ -407,7 +409,10 @@ JOY_CUTOVER_IMPORT` → `0`.
    paste it into the iPhone shortcut. Nothing else about the shortcut changes.
 5. **OWNER: statement notes.** Money → Import a statement with the latest HDFC `.txt`: the counts
    line shows notes added; "Was this one date?" offers the recent Dates payments; one tap links them.
-6. **OWNER, within a week:** every account's balance comes from a bank text, a statement or a typed
+6. **OWNER, first day: office travel.** Money → Fixed payments (the pill under the headline). Open
+   office travel and set it to ₹1,000, category Office travel (it was ₹2,000 as Transport in the old app). Today's
+   Needs line and "for office travel" follow the save.
+7. **OWNER, within a week:** every account's balance comes from a bank text, a statement or a typed
    figure, not the import's estimate. The image has no `sqlite3`, so check a pulled copy:
    `bun run pull-prod`, then `sqlite3 local-data/prod-next.db "SELECT balance_source, count(*) FROM
    accounts GROUP BY 1"`. Type or import a figure for any account that still reads `estimate`.

@@ -29,13 +29,31 @@ export default function FixedPage() {
   const del = useDeleteCommitment();
   const failed = putOff.error ?? undo.error ?? del.error;
 
-  const askPutOff = (c: CommitmentOut) =>
+  // A new action starts clean: an earlier refusal is not about it.
+  const fresh = () => {
+    putOff.reset();
+    undo.reset();
+    del.reset();
+  };
+
+  const askPutOff = (c: CommitmentOut) => {
+    fresh();
     putOff.submit({ id: c.commitment_id }, (out) =>
       toast(`${c.label} put off to ${monthAndYear(out.first_month)}`, {
-        action: { label: "Undo", onClick: () => undo.submit({ id: c.commitment_id }) },
+        action: {
+          label: "Undo",
+          onClick: () => {
+            fresh();
+            undo.submit({ id: c.commitment_id });
+          },
+        },
       }),
     );
-  const remove = (c: CommitmentOut) => del.submit({ id: c.commitment_id }, () => toast.success(`${c.label} deleted`));
+  };
+  const remove = (c: CommitmentOut) => {
+    fresh();
+    del.submit({ id: c.commitment_id }, () => toast.success(`${c.label} deleted`));
+  };
 
   return (
     <div className="flex flex-col gap-4">

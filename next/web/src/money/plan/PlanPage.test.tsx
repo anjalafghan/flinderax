@@ -92,6 +92,38 @@ describe("PlanPage", () => {
     expect(posts[0]!.body).toMatchObject({ spending_paise: 2_000_000, spending_bps: null, savings_floor_paise: 6_000_000, allocation_day: 10 });
   });
 
+  test("a background refetch does not overwrite an open settings edit", async () => {
+    const gets: Record<string, unknown> = {
+      "/api/plan/income/list": [salary],
+      "/api/plan/settings/get": settings,
+      "/api/accounts": [{ account_id: "hdfc", name: "HDFC", role: "spending" }],
+    };
+    globalThis.fetch = fakeFetch(gets, () => ({ status: true })).fetch;
+    renderPage(<PlanPage />);
+    await screen.findByDisplayValue("25%");
+    const floor = screen.getByLabelText(SETTING_LABELS.savings_floor_paise) as HTMLInputElement;
+    fireEvent.change(floor, { target: { value: "60,000" } });
+    // The server's settings change (say, from the other phone) and the page refetches.
+    gets["/api/plan/settings/get"] = { ...settings, recovery_months: 5 };
+    window.dispatchEvent(new Event("visibilitychange"));
+    await new Promise((r) => setTimeout(r, 50));
+    expect((screen.getByLabelText(SETTING_LABELS.savings_floor_paise) as HTMLInputElement).value).toBe("60,000");
+  });
+
+  test("a form nobody has touched follows the server's settings", async () => {
+    const gets: Record<string, unknown> = {
+      "/api/plan/income/list": [salary],
+      "/api/plan/settings/get": settings,
+      "/api/accounts": [{ account_id: "hdfc", name: "HDFC", role: "spending" }],
+    };
+    globalThis.fetch = fakeFetch(gets, () => ({ status: true })).fetch;
+    renderPage(<PlanPage />);
+    await screen.findByDisplayValue("25%");
+    gets["/api/plan/settings/get"] = { ...settings, spending_bps: 3000 };
+    window.dispatchEvent(new Event("visibilitychange"));
+    await screen.findByDisplayValue("30%");
+  });
+
   test("Reset keeps a confirmation", async () => {
     const posts = serve();
     renderPage(<PlanPage />);

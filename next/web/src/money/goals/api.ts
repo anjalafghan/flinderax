@@ -4,7 +4,8 @@
 import { useQuery } from "@tanstack/react-query";
 
 import api from "@/services/api";
-import type { ArchivedGoal, GoalBucket, GoalId, GoalsOut } from "@/services/generated";
+import type { ArchivedGoal, GoalId, GoalPayload, GoalsOut } from "@/services/generated";
+import type { Sendable } from "@/utils/sendable";
 import { useWrite } from "../api";
 
 export const goalKeys = {
@@ -16,20 +17,8 @@ export const useGoals = () => useQuery({ queryKey: goalKeys.goals, queryFn: () =
 export const useArchivedGoals = () =>
   useQuery({ queryKey: goalKeys.archived, queryFn: () => api.get<ArchivedGoal[]>("/api/goals/archived").then((r) => r.data) });
 
-// TODO(task8): use generated type (GoalPayload has no ts_rs::TS yet, PF-I10).
-/** The server's `GoalPayload`. The date field is `target_date` (PF-I11: a `by` would be dropped). `target_date` is the form's "By"; `goal_id` only on update. */
-export interface GoalBody {
-  goal_id?: string;
-  name: string;
-  target_paise: number;
-  target_date: string | null;
-  bucket: GoalBucket;
-  priority: number;
-  repeat_months: number | null;
-  hold: "move" | "keep";
-  kind?: string;
-  account_id?: string | null;
-}
+/** The server's `GoalPayload`: the form's "By" is `target_date` (PF-I11: a `by` would be dropped); `goal_id` only on update. */
+export type GoalBody = Sendable<GoalPayload>;
 
 /** Both goal lists sit under `["goals"]`, so one key refreshes them. */
 const also = [goalKeys.goals] as const;

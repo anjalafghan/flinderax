@@ -81,7 +81,7 @@ export function SectionHead({
 
 /** The outlined pill: card surface, a 1px border in the ink, 12px semibold. */
 export const pillClass =
-  "inline-flex min-h-8 shrink-0 items-center justify-center gap-1.5 rounded-pill border border-foreground bg-card px-3.5 text-label-sm text-foreground no-underline transition-colors duration-180 ease-state hover:bg-raised disabled:opacity-60";
+  "inline-flex min-h-11 shrink-0 items-center md:min-h-8 justify-center gap-1.5 rounded-pill border border-foreground bg-card px-3.5 text-label-sm text-foreground no-underline transition-colors duration-180 ease-state hover:bg-raised disabled:opacity-60";
 
 /** An outlined pill that goes somewhere ("Open Money", "See the working"). */
 export function PillLink({ to, className, children }: { to: string; className?: string; children: ReactNode }) {

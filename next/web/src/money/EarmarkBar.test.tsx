@@ -174,6 +174,22 @@ describe("EarmarkBar", () => {
     expect(container.textContent).not.toContain("to move ₹");
   });
 
+  test("envelope wording does not change once wants load", () => {
+    // Before they load: plain, and it claims neither "saved" nor "saving".
+    const first = renderPage(<EarmarkBar account={withTakeBack} />);
+    const plain = first.container.querySelector("[data-earmark=envelope]")?.getAttribute("title");
+    expect(plain).toBe("Birthday ₹1,666.66");
+    expect(first.container.textContent).not.toMatch(/saved|saving/);
+    cleanup();
+    // Loaded, the wording is the same on every render from then on (one answer, no flip back).
+    const text = (e: Parameters<typeof earmarkText>[0]) => earmarkText(e, [birthday]);
+    const env = { kind: "envelope", label: "Birthday", paise: 166_666, ref_id: "bday" } as const;
+    expect(text(env)).toBe("Birthday: saving ₹1,666.66 this month");
+    expect(text(env)).toBe(text(env));
+    const second = renderPage(<EarmarkBar account={withTakeBack} envelopes={[birthday]} />);
+    expect(second.container.querySelector("[data-earmark=envelope]")?.getAttribute("title")).toBe(text(env));
+  });
+
   test("an envelope holding more than a month's share says what it has saved", () => {
     expect(earmarkText({ kind: "envelope", label: "Birthday", paise: 500_000, ref_id: "bday" }, [birthday])).toBe("Birthday: ₹5,000 saved");
     expect(earmarkText({ kind: "envelope", label: "Birthday", paise: 100_000, ref_id: "bday" }, [])).toBe("Birthday: ₹1,000 saved");

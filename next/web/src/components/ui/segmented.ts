@@ -11,7 +11,7 @@ export const segRowClass = "min-w-0 items-center py-0";
 /** One item of the segmented bar. */
 export function segItemClass(on: boolean): string {
   return cn(
-    "inline-flex min-h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-sm px-3.5 text-label-sm no-underline transition-colors duration-180 ease-state focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+    "inline-flex min-h-11 shrink-0 md:min-h-9 items-center gap-1 whitespace-nowrap rounded-sm px-3.5 text-label-sm no-underline transition-colors duration-180 ease-state focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
     on ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground",
   );
 }

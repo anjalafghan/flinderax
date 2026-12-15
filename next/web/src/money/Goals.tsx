@@ -1,4 +1,4 @@
-import { Bar, Panel, SectionHead } from "@/components/ui/panel";
+import { Bar, Panel, PillLink, SectionHead } from "@/components/ui/panel";
 import type { GoalPlan } from "@/services/generated";
 import { inr, monthName } from "./format";
 
@@ -13,10 +13,14 @@ const STATUS: Record<GoalPlan["status"], string> = {
 
 /** Every goal this month: what it holds, its share, and when a drawn one is whole again. */
 export function Goals({ goals, today }: { goals: GoalPlan[]; today: string }) {
-  if (goals.length === 0) return null;
   return (
     <section aria-labelledby="goals-h" className="flex flex-col gap-3">
-      <SectionHead id="goals-h" title="Goals" note={`${goals.length}`} />
+      <SectionHead id="goals-h" title="Goals" note={goals.length > 0 ? `${goals.length}` : undefined} />
+      <div>
+        <PillLink to="/money/goals" className="min-h-11">
+          {goals.length > 0 ? "Manage goals" : "Add a goal"}
+        </PillLink>
+      </div>
       <ul className="m-0 grid list-none gap-3 p-0 md:grid-cols-2">
         {goals.map((g) => (
           <Panel as="li" key={g.id} className="flex flex-col gap-2">

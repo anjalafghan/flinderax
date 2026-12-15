@@ -47,7 +47,7 @@ pub struct BalanceUpdated {
     pub balance_paise: i64,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
 pub struct IngestResult {
     /// created | duplicate | unrecognized
     pub status: &'static str,
