@@ -125,6 +125,10 @@ pub fn build_router_with(state: AppState, extra: Router) -> Router {
         .with_state(state.clone())
         .merge(api(&state))
         .merge(extra)
+        // Inside the counter, so a panic becomes a 500 the counter sees (the outer CatchPanicLayer
+        // below only catches what escapes the router). 504s from the outer timeout are not counted:
+        // that layer wraps the whole router, and a counted timeout would need its own inner layer.
+        .route_layer(CatchPanicLayer::new())
         .route_layer(middleware::from_fn_with_state(state.clone(), server_errors::layer))
         // A route layer runs after routing, so the span can name the matched template.
         .route_layer(

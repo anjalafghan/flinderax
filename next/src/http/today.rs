@@ -27,9 +27,9 @@ fn gaps(plan: &Plan) -> Vec<GapIn> {
     plan.accounts
         .iter()
         .filter_map(|a| {
-            let gap = a.gap.as_ref()?;
             let reserve = savings.account_id.as_deref() == Some(a.account_id.as_str());
-            let short_paise = if reserve { savings.short_paise } else { gap.paise };
+            // The reserve can be short with no earmark gap (goal money it dipped), so it needs none.
+            let short_paise = if reserve { savings.short_paise } else { a.gap.as_ref()?.paise };
             (short_paise > 0).then(|| GapIn {
                 account_id: a.account_id.clone(),
                 name: a.name.clone(),
@@ -45,7 +45,8 @@ fn gaps(plan: &Plan) -> Vec<GapIn> {
 pub async fn today(State(state): State<AppState>, Extension((user_id, _)): User) -> Result<Json<TodayOut>, AppError> {
     let (_, plan) = plan_for(&state, &user_id).await?;
     let texts = store::unrecognized(&state.db, &user_id, state.now()).await?.len();
-    let did_it_happen = pending(&state.db, &user_id, state.today(), state.utc_offset_minutes).await?.len();
+    // A surprise sealed for this person is not theirs to confirm yet: it is left out of the count.
+    let did_it_happen = pending(&state.db, &user_id, state.today(), state.utc_offset_minutes).await?.iter().filter(|d| !d.sealed).count();
     let reserve_name = plan.accounts.iter().find(|a| Some(a.account_id.as_str()) == plan.pots.savings.account_id.as_deref()).map_or_else(|| "Savings".to_string(), |a| a.name.clone());
     let counts = AlertCounts {
         gaps: gaps(&plan),

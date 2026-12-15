@@ -26,7 +26,8 @@ pub async fn count(db: &SqlitePool, day: &str, route: &str, status: u16) {
 
 /// Middleware (after routing): counts the response when it is a 5xx.
 pub async fn layer(State(state): State<AppState>, req: Request, next: Next) -> Response {
-    let route = req.extensions().get::<MatchedPath>().map_or("fallback", MatchedPath::as_str).to_string();
+    // A route layer only runs for matched routes, so the template is always there.
+    let route = req.extensions().get::<MatchedPath>().map_or_else(|| "unmatched".to_string(), |m| m.as_str().to_string());
     let res = next.run(req).await;
     if res.status().is_server_error() {
         count(&state.db, &state.today().to_string(), &route, res.status().as_u16()).await;

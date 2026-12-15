@@ -99,10 +99,11 @@ async fn today_counts_match_their_routes() {
     let texts = get_as(&t, &owner, "/api/ingest/unrecognized").await.json["items"].as_array().unwrap().len();
     assert_eq!((texts, alert(&got, "texts").unwrap()["count"].as_u64()), (1, Some(1)));
 
-    // Each partner is told exactly what their own list holds: the sealed surprise is the
-    // partner's list too (sealed, with no title), never more.
+    // Each partner is told what their own list holds, less a surprise sealed for them (it is on
+    // the partner's list as a sealed card, but never in Today's count).
     for who in [&owner, &partner] {
-        let listed = get_as(&t, who, "/api/dates/pending-happened").await.json.as_array().unwrap().len();
+        // A surprise sealed for the caller is not "to confirm": it has not been revealed to them.
+        let listed = get_as(&t, who, "/api/dates/pending-happened").await.json.as_array().unwrap().iter().filter(|d| d["sealed"] != true).count();
         let got = today(&t, who).await;
         assert_eq!(alert(&got, "did_it_happen").map_or(0, |a| a["count"].as_u64().unwrap() as usize), listed, "{got}");
         let said = alert(&got, "did_it_happen").map_or(String::new(), |a| a["text"].to_string());
@@ -138,4 +139,22 @@ async fn new_account_today_reads_a_fresh_week() {
     assert_eq!(got["alerts"], json!([]));
     assert_eq!(got["life_line"], "A fresh week.");
     assert!(got["treat_jar_paise"].is_null() && got["people_nudge"].is_null());
+}
+
+/// A reserve short only by what its own withdrawal dipped out of goals (no earmark gap) still gets
+/// the reserve's alert: a withdrawal answered "from savings" dips Emergency and Kotak is short by that alone.
+#[tokio::test]
+async fn a_reserve_short_only_by_a_dip_gets_the_alert() {
+    let t = app().await;
+    let s = person(&t).await;
+    let p = seed_reserve(&t, &s).await;
+    exec(&t, &s, &p, "DELETE FROM transactions WHERE user_id = '{u}'").await;
+    exec(&t, &s, &p, "UPDATE accounts SET balance_paise = 1800000, base_paise = 1800000 WHERE account_id = '{p}kotak'").await;
+    exec(&t, &s, &p, "INSERT INTO transactions (txn_id, user_id, occurred_on, direction, amount_paise, merchant, category, account_id, source, dedupe_key) VALUES
+        ('{p}old', '{u}', '2026-12-09', 'debit', 238000, 'Merchant A', 'uncategorized', '{p}kotak', 'sms', '{p}k9')").await;
+    let r = post_as(&t, &s, "/api/money/questions/answer", json!({"txn_id": format!("{p}old"), "parts": [{"kind": "want_from_savings", "amount_paise": 238000}]})).await;
+    assert!(r.status.is_success(), "{}", r.text);
+    let got = today(&t, &s).await;
+    let a = alert(&got, "gap").expect("a gap alert");
+    assert_eq!(a["text"], "Kotak is ₹2,000 short, back on track by January", "{a}");
 }
