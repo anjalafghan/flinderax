@@ -5,6 +5,8 @@ export interface Place {
   to: string;
   label: string;
   icon: LucideIcon;
+  /** Other paths this place covers (People are Us, though they live at /people). */
+  also?: string[];
 }
 
 export interface SubTab {
@@ -18,7 +20,7 @@ export interface SubTab {
 export const PLACES: Place[] = [
   { to: "/", label: "Today", icon: Sun },
   { to: "/money", label: "Money", icon: Wallet },
-  { to: "/joy", label: "Us", icon: Heart },
+  { to: "/joy", label: "Us", icon: Heart, also: ["/people"] },
   { to: "/me", label: "Me", icon: UserRound },
 ];
 
@@ -37,7 +39,7 @@ const under = (pathname: string, p: string) => pathname === p || pathname.starts
 
 /** The place a path belongs to. "/" only matches exactly, so it doesn't light up everything. */
 export function placeFor(pathname: string): Place | undefined {
-  return PLACES.find((p) => (p.to === "/" ? pathname === "/" : under(pathname, p.to)));
+  return PLACES.find((p) => (p.to === "/" ? pathname === "/" : under(pathname, p.to) || (p.also ?? []).some((a) => under(pathname, a))));
 }
 
 /** The jar sub-tab a path is on, if any. */

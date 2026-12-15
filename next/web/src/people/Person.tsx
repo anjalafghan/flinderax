@@ -1,0 +1,263 @@
+import { useState, type FormEvent } from "react";
+import { Link, useParams } from "react-router-dom";
+
+import { Chip, Panel, SectionHead, pillClass } from "@/components/ui/panel";
+import { Input } from "@/components/ui/input";
+import { PageTitle } from "@/components/ui/page-title";
+import { Select } from "@/components/ui/select";
+import type { PersonOut } from "@/services/generated";
+import { dueWords, shortDay, usePerson, usePeopleWrite } from "./api";
+
+type Write = ReturnType<typeof usePeopleWrite<Record<string, unknown>>>;
+
+const KINDS = ["birthday", "anniversary", "remembrance", "other"] as const;
+
+function Edit({ out, write }: { out: PersonOut; write: Write }) {
+  const [name, setName] = useState(out.person.name);
+  const [every, setEvery] = useState(out.person.every_days?.toString() ?? "");
+  const save = (e: FormEvent) => {
+    e.preventDefault();
+    void write.send("/api/people/update", { person_id: out.person.person_id, name, every_days: every ? Number(every) : null });
+  };
+  return (
+    <Panel as="div">
+      <form onSubmit={save} className="flex flex-wrap items-end gap-3">
+        <label className="flex min-w-40 flex-1 flex-col gap-1 text-label-sm text-muted-foreground">
+          Name
+          <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} />
+        </label>
+        <label className="flex w-40 flex-col gap-1 text-label-sm text-muted-foreground">
+          Catch up every (days)
+          <Input inputMode="numeric" value={every} onChange={(e) => setEvery(e.target.value.replace(/\D/g, ""))} />
+        </label>
+        <button type="submit" className={pillClass} disabled={write.isPending}>
+          Save
+        </button>
+        <button
+          type="button"
+          className={pillClass}
+          disabled={write.isPending}
+          onClick={() => void write.send(out.person.archived ? "/api/people/unarchive" : "/api/people/archive", { person_id: out.person.person_id })}
+        >
+          {out.person.archived ? "Restore" : "Archive"}
+        </button>
+      </form>
+    </Panel>
+  );
+}
+
+function Dates({ out, write }: { out: PersonOut; write: Write }) {
+  const [kind, setKind] = useState<string>("birthday");
+  const [month, setMonth] = useState("");
+  const [day, setDay] = useState("");
+  const [year, setYear] = useState("");
+  const add = async (e: FormEvent) => {
+    e.preventDefault();
+    const body = { person_id: out.person.person_id, kind, month: Number(month), day: Number(day), year: year ? Number(year) : null };
+    if (await write.send("/api/people/dates/create", body)) {
+      setMonth("");
+      setDay("");
+      setYear("");
+    }
+  };
+  return (
+    <section aria-labelledby="dates-h" className="flex flex-col gap-3">
+      <SectionHead id="dates-h" title="Dates" />
+      <Panel as="div" className="flex flex-col gap-3">
+        <ul className="m-0 flex list-none flex-col gap-2 p-0">
+          {out.dates.map((d) => (
+            <li key={d.date_id} className="flex items-center justify-between gap-3 text-body-md text-foreground">
+              <span>
+                {d.kind} · {shortDay(d.next_on)}
+                {d.turns != null && ` (turns ${d.turns})`}
+              </span>
+              <button type="button" className={pillClass} aria-label={`Delete ${d.kind}`} onClick={() => void write.send("/api/people/dates/delete", { date_id: d.date_id })}>
+                Delete
+              </button>
+            </li>
+          ))}
+          {out.dates.length === 0 && <li className="text-body-md text-muted-foreground">No dates yet.</li>}
+        </ul>
+        <form onSubmit={add} className="flex flex-wrap items-end gap-3">
+          <label className="flex w-40 flex-col gap-1 text-label-sm text-muted-foreground">
+            Kind
+            <Select value={kind} onChange={(e) => setKind(e.target.value)}>
+              {KINDS.map((k) => (
+                <option key={k} value={k}>
+                  {k}
+                </option>
+              ))}
+            </Select>
+          </label>
+          <label className="flex w-20 flex-col gap-1 text-label-sm text-muted-foreground">
+            Day
+            <Input inputMode="numeric" value={day} onChange={(e) => setDay(e.target.value.replace(/\D/g, ""))} />
+          </label>
+          <label className="flex w-20 flex-col gap-1 text-label-sm text-muted-foreground">
+            Month
+            <Input inputMode="numeric" value={month} onChange={(e) => setMonth(e.target.value.replace(/\D/g, ""))} />
+          </label>
+          <label className="flex w-24 flex-col gap-1 text-label-sm text-muted-foreground">
+            Year (if known)
+            <Input inputMode="numeric" value={year} onChange={(e) => setYear(e.target.value.replace(/\D/g, ""))} />
+          </label>
+          <button type="submit" className={pillClass} disabled={write.isPending || !day || !month}>
+            Add date
+          </button>
+        </form>
+      </Panel>
+    </section>
+  );
+}
+
+function Facts({ out, write }: { out: PersonOut; write: Write }) {
+  const [text, setText] = useState("");
+  const add = async (e: FormEvent) => {
+    e.preventDefault();
+    if (text.trim() && (await write.send("/api/people/facts/create", { person_id: out.person.person_id, text }))) setText("");
+  };
+  return (
+    <section aria-labelledby="facts-h" className="flex flex-col gap-3">
+      <SectionHead id="facts-h" title="Remember" />
+      <Panel as="div" className="flex flex-col gap-3">
+        <ul className="m-0 flex list-none flex-col gap-2 p-0">
+          {out.facts.map((f) => (
+            <li key={f.fact_id} className="flex items-center justify-between gap-3 text-body-md text-foreground">
+              <span>{f.text}</span>
+              <button type="button" className={pillClass} aria-label={`Delete ${f.text}`} onClick={() => void write.send("/api/people/facts/delete", { fact_id: f.fact_id })}>
+                Delete
+              </button>
+            </li>
+          ))}
+          {out.facts.length === 0 && <li className="text-body-md text-muted-foreground">Nothing yet.</li>}
+        </ul>
+        <form onSubmit={add} className="flex flex-wrap items-end gap-3">
+          <label className="flex min-w-40 flex-1 flex-col gap-1 text-label-sm text-muted-foreground">
+            Something to remember
+            <Input value={text} onChange={(e) => setText(e.target.value)} maxLength={400} />
+          </label>
+          <button type="submit" className={pillClass} disabled={write.isPending}>
+            Add
+          </button>
+        </form>
+      </Panel>
+    </section>
+  );
+}
+
+function Followups({ out, write }: { out: PersonOut; write: Write }) {
+  const [text, setText] = useState("");
+  const [due, setDue] = useState("");
+  const add = async (e: FormEvent) => {
+    e.preventDefault();
+    if (text.trim() && (await write.send("/api/people/followups/create", { person_id: out.person.person_id, text, due_on: due || null }))) {
+      setText("");
+      setDue("");
+    }
+  };
+  return (
+    <section aria-labelledby="followups-h" className="flex flex-col gap-3">
+      <SectionHead id="followups-h" title="Follow up" />
+      <Panel as="div" className="flex flex-col gap-3">
+        <ul className="m-0 flex list-none flex-col gap-2 p-0">
+          {out.followups.map((f) => (
+            <li key={f.followup_id} className="flex flex-wrap items-center justify-between gap-3 text-body-md text-foreground">
+              <span className={f.done_on ? "text-muted-foreground line-through" : undefined}>
+                {f.text}
+                {f.due_on && !f.done_on && <span className="text-muted-foreground"> · by {shortDay(f.due_on)}</span>}
+              </span>
+              <span className="flex gap-2">
+                <button
+                  type="button"
+                  className={pillClass}
+                  aria-label={`${f.done_on ? "Undo" : "Done"}: ${f.text}`}
+                  onClick={() => void write.send(f.done_on ? "/api/people/followups/undo" : "/api/people/followups/done", { followup_id: f.followup_id })}
+                >
+                  {f.done_on ? "Undo" : "Done"}
+                </button>
+                <button type="button" className={pillClass} aria-label={`Delete: ${f.text}`} onClick={() => void write.send("/api/people/followups/delete", { followup_id: f.followup_id })}>
+                  Delete
+                </button>
+              </span>
+            </li>
+          ))}
+          {out.followups.length === 0 && <li className="text-body-md text-muted-foreground">Nothing to follow up.</li>}
+        </ul>
+        <form onSubmit={add} className="flex flex-wrap items-end gap-3">
+          <label className="flex min-w-40 flex-1 flex-col gap-1 text-label-sm text-muted-foreground">
+            What to follow up
+            <Input value={text} onChange={(e) => setText(e.target.value)} maxLength={400} />
+          </label>
+          <label className="flex w-44 flex-col gap-1 text-label-sm text-muted-foreground">
+            By (optional)
+            <Input type="date" value={due} onChange={(e) => setDue(e.target.value)} />
+          </label>
+          <button type="submit" className={pillClass} disabled={write.isPending}>
+            Add follow-up
+          </button>
+        </form>
+      </Panel>
+    </section>
+  );
+}
+
+function CatchUps({ out, write }: { out: PersonOut; write: Write }) {
+  return (
+    <section aria-labelledby="catch-ups-h" className="flex flex-col gap-3">
+      <SectionHead id="catch-ups-h" title="Recent catch-ups" />
+      <Panel as="div">
+        <ul className="m-0 flex list-none flex-col gap-2 p-0">
+          {out.catch_ups.map((c) => (
+            <li key={c.catch_up_id} className="flex items-center justify-between gap-3 text-body-md text-foreground">
+              <span>{shortDay(c.on_day)}</span>
+              <button type="button" className={pillClass} aria-label={`Undo catch-up on ${shortDay(c.on_day)}`} onClick={() => void write.send("/api/people/caught-up/undo", { catch_up_id: c.catch_up_id })}>
+                Undo
+              </button>
+            </li>
+          ))}
+          {out.catch_ups.length === 0 && <li className="text-body-md text-muted-foreground">None yet.</li>}
+        </ul>
+      </Panel>
+    </section>
+  );
+}
+
+/** One person: when they are due, their dates, what to remember, follow-ups and recent catch-ups. */
+export default function Person() {
+  const { id = "" } = useParams();
+  const q = usePerson(id);
+  const write = usePeopleWrite<Record<string, unknown>>();
+  const out = q.data;
+  const chip = out ? dueWords(out.person.due_in_days) : null;
+  return (
+    <main id="main" tabIndex={-1} className="mx-auto flex w-full max-w-[1200px] flex-col gap-6 px-4 py-6 md:px-8 md:py-8">
+      <Link to="/people" className="text-label-sm text-muted-foreground">
+        All people
+      </Link>
+      {q.error && <Panel role="alert">Couldn't find that person.</Panel>}
+      {out && (
+        <>
+          <PageTitle
+            title={out.person.name}
+            sub={chip && <Chip>{chip}</Chip>}
+            action={
+              <button type="button" className={pillClass} disabled={write.isPending} onClick={() => void write.send("/api/people/caught-up", { person_id: out.person.person_id })}>
+                Caught up
+              </button>
+            }
+          />
+          {write.error && (
+            <p role="alert" className="m-0 text-body-sm text-accent-red">
+              {write.error.message}
+            </p>
+          )}
+          <Edit key={`${out.person.name}-${out.person.every_days}`} out={out} write={write} />
+          <Dates out={out} write={write} />
+          <Facts out={out} write={write} />
+          <Followups out={out} write={write} />
+          <CatchUps out={out} write={write} />
+        </>
+      )}
+    </main>
+  );
+}

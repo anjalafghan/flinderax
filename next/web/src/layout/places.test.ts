@@ -16,6 +16,10 @@ describe("places", () => {
     expect(placeFor("/joy/slips/4")?.label).toBe("Us");
     expect(placeFor("/money")?.label).toBe("Money");
     expect(placeFor("/me")?.label).toBe("Me");
+    expect(placeFor("/people")?.label).toBe("Us");
+    expect(placeFor("/people/p1")?.label).toBe("Us");
+    expect(placeFor("/peopleish")).toBeUndefined();
+    expect(placeLabel("/people")).toBe("Us");
     expect(placeFor("/nowhere")).toBeUndefined();
     expect(placeFor("/joyful")).toBeUndefined();
   });

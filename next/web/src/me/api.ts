@@ -4,7 +4,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import api from "@/services/api";
-import type { AuditView, CreateToken, CreatedToken, KeyStatus, NewKey, TokenView } from "@/services/generated";
+import type { AuditView, CreateToken, CreatedToken, HealthOut, KeyStatus, NewKey, TokenView } from "@/services/generated";
 
 export const meKeys = {
   /** The token list; the audit sits under it, so a change to tokens refreshes both. */
@@ -69,3 +69,6 @@ export const useRotateKey = () => {
   );
   return { ...post, submit: (onSuccess: (k: NewKey) => void) => post.submit("/api/ingest/key/rotate", {}, onSuccess) };
 };
+
+export const healthKey = ["health"] as const;
+export const useHealth = () => useQuery({ queryKey: healthKey, queryFn: () => api.get<HealthOut>("/api/health").then((r) => r.data) });
