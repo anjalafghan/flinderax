@@ -6,6 +6,7 @@ use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePool, SqlitePo
 
 pub mod ingest;
 pub mod ledger;
+pub mod people;
 pub mod merchant_rules;
 pub mod money;
 pub mod reminders;
