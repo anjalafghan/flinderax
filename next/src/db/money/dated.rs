@@ -326,10 +326,11 @@ pub async fn card_moves(conn: &mut SqliteConnection, user_id: &str, offset_minut
 }
 
 /// Every savings move into a reserve, by its local day (T2-1: what moves "Just spending" back).
+/// "Already done" counts as moved, as in `allocation.moved` (final review M-1); a skip does not.
 pub async fn reserve_moves(conn: &mut SqliteConnection, user_id: &str, offset_minutes: i64) -> sqlx::Result<Vec<ReserveMove>> {
     let rows: Vec<(Option<String>, i64, String)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT m.to_account_id, m.amount_paise, m.created_at FROM moves m
-          WHERE m.user_id = ? AND m.kind = 'allocation' AND m.mode = 'moved' AND m.amount_paise > 0 AND {COUNTED_MOVE}"
+          WHERE m.user_id = ? AND m.kind = 'allocation' AND m.mode <> 'skipped' AND m.amount_paise > 0 AND {COUNTED_MOVE}"
     )))
     .bind(user_id)
     .fetch_all(conn)
@@ -428,4 +429,30 @@ pub async fn load(conn: &mut SqliteConnection, user_id: &str, answered: &[(Strin
         made_at: made_at(conn, user_id).await?,
         reserve_moves: reserve_moves(conn, user_id, offset_minutes).await?,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use time::macros::date;
+
+    /// Final review M-1: a savings move recorded as "Already done" moves "Just spending" back as
+    /// well as one tapped "I moved"; a skipped one does not.
+    #[tokio::test]
+    async fn reserve_moves_count_already_done_but_not_skipped() {
+        let db = crate::test_support::db().await;
+        for q in [
+            "INSERT INTO users (user_id, user_name, user_password, user_role) VALUES ('u', 'u', 'x', 'user')",
+            "INSERT INTO moves (move_id, user_id, kind, move_key, amount_paise, mode, created_at, source) VALUES
+                ('m-moved', 'u', 'allocation', '2026-11-30', 100000, 'moved', '2026-12-02T05:00:00Z', 'tap'),
+                ('m-done', 'u', 'allocation', '2026-11-30', 50000, 'already_covered', '2026-12-03T05:00:00Z', 'tap'),
+                ('m-skip', 'u', 'allocation', '2026-11-30', 70000, 'skipped', '2026-12-04T05:00:00Z', 'tap')",
+        ] {
+            sqlx::query(q).execute(&db).await.unwrap();
+        }
+        let mut c = db.acquire().await.unwrap();
+        let mut got: Vec<(Date, i64)> = reserve_moves(&mut c, "u", 330).await.unwrap().into_iter().map(|m| (m.on, m.amount)).collect();
+        got.sort();
+        assert_eq!(got, [(date!(2026 - 12 - 02), 100000), (date!(2026 - 12 - 03), 50000)]);
+    }
 }
