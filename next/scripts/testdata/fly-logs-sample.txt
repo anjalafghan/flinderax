@@ -1,0 +1,7 @@
+[2m2026-12-14T14:01:31Z[0m app[0123456789abcd] [32msin[0m [[34minfo[0m][2m2026-12-14T14:01:31.228851Z[0m [32m INFO[0m [1mrequest[0m[1m{[0m[3mmethod[0m[2m=[0mGET [3mroute[0m[2m=[0m"/healthz"[1m}[0m[2m:[0m [2mtower_http::trace::on_response[0m[2m:[0m finished processing request [3mlatency[0m[2m=[0m1 ms [3mstatus[0m[2m=[0m200
+[2m2026-12-14T13:55:25Z[0m proxy[0123456789abcd] [32msin[0m [[34minfo[0m]App joy has excess capacity, autosuspending machine 0123456789abcd. 0 out of 1 machines left running (region=sin, process group=app)
+[2m2026-12-14T13:55:26Z[0m app[0123456789abcd] [32msin[0m [[34minfo[0m]Virtual machine has been suspended
+[2m2026-12-14T14:01:30Z[0m proxy[0123456789abcd] [32msin[0m [[34minfo[0m]Starting machine
+[2m2026-12-14T14:01:30Z[0m app[0123456789abcd] [32msin[0m [[34minfo[0m]2026-12-14T14:01:30.887023311 [00000000000000000000000000:main] Running Firecracker v1.17.0
+[2m2026-12-14T14:01:31Z[0m runner[0123456789abcd] [32msin[0m [[34minfo[0m]Machine started in 683ms
+[2m2026-12-14T14:01:31Z[0m proxy[0123456789abcd] [32msin[0m [[34minfo[0m]machine became reachable in 6.291665ms

@@ -87,3 +87,49 @@ jobs:
         with:
           name: playwright-results
           path: e2e/.tmp/results
+
+  # The rebuilt app (next/): its own crate, lockfiles and target. Checks, the sqlx offline cache,
+  # and its browser tests.
+  next:
+    runs-on: ubuntu-latest
+    env:
+      SQLX_OFFLINE: "true"
+      CI: "true"
+      # The Date Jar's SQL reads days through the process time zone; the app through
+      # JOY_UTC_OFFSET_MINUTES (default +330). They must agree, in tests as in production.
+      TZ: Asia/Kolkata
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.99.1
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+        with:
+          # next/scripts/check.sh also runs the checker's tests (next/compare, its own target).
+          workspaces: |
+            next
+            next/compare
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.1
+      - run: bun install --frozen-lockfile
+      - run: bun install --frozen-lockfile --cwd next/web
+      - run: bun install --frozen-lockfile --cwd next/mcp
+      - run: bash next/scripts/check.sh
+      - name: sqlx offline cache is current (next/.sqlx)
+        working-directory: next
+        env:
+          SQLX_OFFLINE: "false"
+          DATABASE_URL: sqlite:///tmp/next-prep.db?mode=rwc
+        run: |
+          cargo install sqlx-cli --version 0.9.1 --no-default-features --features sqlite --locked
+          cargo sqlx database setup
+          cargo sqlx prepare --check -- --all-targets
+      - run: bunx playwright install --with-deps chromium
+      - run: bun run next:e2e
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: next-playwright-results
+          path: next/e2e/.tmp/results

@@ -1,0 +1,536 @@
+//! Cards as the engine reads them: each card's bill now and the next one from its latest bank-app
+//! snapshot, EMIs and pending charges (the old `card_cycle::load_breakdowns`), and what was spent
+//! on it this pay period (the old `spent_this_period`). `today` is bound; nothing reads the clock.
+
+use std::collections::HashMap;
+
+use serde::Serialize;
+use sqlx::SqliteConnection;
+use time::{format_description::well_known::Rfc3339, Date, Duration, OffsetDateTime};
+
+use crate::rules::{
+    dates::parse_ymd_prefix,
+    money::{
+        calendar::{due_date_for, last_statement_date, month_index, next_statement_date, parse_year_month},
+        card_spend::{CardSnaps, Snap},
+        cards::{after_statement, card_amounts, emi_effective, CardNumbers},
+        input::EmiIn,
+    },
+};
+
+/// Pending charges older than this no longer count (P15: from `today - 30 days`).
+pub const PENDING_DAYS: i64 = 30;
+
+/// One card's bills, as the old breakdown gave them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct CardBreakdown {
+    pub card_id: String,
+    pub card_name: String,
+    pub due_now_paise: i64,
+    pub due_date: Option<Date>,
+    pub next_bill_est_paise: i64,
+    pub next_statement_date: Option<Date>,
+    pub next_due_date: Option<Date>,
+    pub loan_not_due_paise: i64,
+    pub pay_from_account_id: Option<String>,
+    pub unbilled_net_paise: Option<i64>,
+    /// The local day of the latest snapshot.
+    pub last_updated_date: Option<Date>,
+    /// The latest snapshot's instant (`…Z`).
+    pub last_updated: Option<String>,
+}
+
+/// The local day of an instant stored as RFC 3339 (`…Z`); its first ten characters otherwise.
+pub fn local_day_of(ts: &str, offset_minutes: i64) -> Option<Date> {
+    match OffsetDateTime::parse(ts, &Rfc3339) {
+        Ok(at) => Some(crate::time::local_date(at, offset_minutes)),
+        Err(_) => parse_ymd_prefix(ts),
+    }
+}
+
+/// Every EMI of `user_id`'s cards (or only `only_card`), as stored, in the order they were added,
+/// with its id and label: the one EMI query (S3-R13). Each comes with the month its figures speak
+/// for: its `as_of_month`, else the month it was added, else (a month that can't be read) `today`'s.
+async fn emi_query(conn: &mut SqliteConnection, user_id: &str, only_card: Option<&str>, today: Date) -> sqlx::Result<Vec<(String, String, EmiIn)>> {
+    let rows: Vec<(String, String, String, i64, i64, i64, String)> = sqlx::query_as(
+        "SELECT e.emi_id, e.label, e.card_id, e.monthly_paise, e.remaining_principal_paise, e.months_left, COALESCE(e.as_of_month, substr(e.created_at, 1, 7))
+           FROM card_emis e JOIN cards c ON c.card_id = e.card_id
+          WHERE c.user_id = ?1 AND (?2 IS NULL OR e.card_id = ?2) ORDER BY e.created_at, e.rowid",
+    )
+    .bind(user_id)
+    .bind(only_card)
+    .fetch_all(conn)
+    .await?;
+    let now = month_index(today);
+    Ok(rows
+        .into_iter()
+        .map(|(id, label, card_id, monthly, remaining, months_left, as_of)| {
+            (id, label, EmiIn { card_id, monthly, remaining, months_left, as_of_month: parse_year_month(&as_of).unwrap_or(now) })
+        })
+        .collect())
+}
+
+/// Every EMI of `user_id`'s cards, as stored, in the order they were added ([`emi_query`]): the
+/// card bills ([`emi_sums`]), the card form ([`emi_rows`]) and the plan read it.
+pub async fn load_emis(conn: &mut SqliteConnection, user_id: &str, today: Date) -> sqlx::Result<Vec<EmiIn>> {
+    Ok(emi_query(conn, user_id, None, today).await?.into_iter().map(|(_, _, e)| e).collect())
+}
+
+/// Each card's EMIs aged to `today`'s month: card id -> (this month's instalments, principal still owed).
+async fn emi_sums(conn: &mut SqliteConnection, user_id: &str, today: Date) -> sqlx::Result<HashMap<String, (i64, i64)>> {
+    let now = month_index(today);
+    let mut out: HashMap<String, (i64, i64)> = HashMap::new();
+    for e in load_emis(conn, user_id, today).await? {
+        let (monthly, remaining, _) = emi_effective(e.monthly, e.remaining, e.months_left, e.as_of_month, now);
+        let sum = out.entry(e.card_id).or_default();
+        sum.0 = sum.0.saturating_add(monthly);
+        sum.1 = sum.1.saturating_add(remaining);
+    }
+    Ok(out)
+}
+
+type CardRow = (String, String, Option<i64>, Option<i64>, Option<String>, Option<i64>, Option<i64>, Option<i64>, Option<i64>, Option<String>);
+
+/// Breakdowns for all of a user's cards (or only `only_card`), in the order they were added.
+pub async fn load_breakdowns(conn: &mut SqliteConnection, user_id: &str, only_card: Option<&str>, today: Date, offset_minutes: i64) -> sqlx::Result<Vec<CardBreakdown>> {
+    let cards: Vec<CardRow> = sqlx::query_as(
+        "SELECT c.card_id, c.card_name, c.statement_day, c.due_day, c.pay_from_account_id,
+                s.unbilled_spent_paise, s.unbilled_credit_paise, s.total_due_paise, s.outstanding_paise, s.created_at
+           FROM cards c
+           LEFT JOIN card_snapshots s ON s.snapshot_id = (
+               SELECT snapshot_id FROM card_snapshots WHERE card_id = c.card_id ORDER BY created_at DESC, rowid DESC LIMIT 1)
+          WHERE c.user_id = ?1 AND (?2 IS NULL OR c.card_id = ?2)
+          ORDER BY c.created_at, c.rowid",
+    )
+    .bind(user_id)
+    .bind(only_card)
+    .fetch_all(&mut *conn)
+    .await?;
+    let emis = emi_sums(&mut *conn, user_id, today).await?;
+    let since = (today - Duration::days(PENDING_DAYS)).to_string();
+    let pending: HashMap<String, i64> = sqlx::query_as::<_, (String, i64)>(
+        "SELECT p.card_id, SUM(p.amount_paise) FROM pending_charges p JOIN cards c ON c.card_id = p.card_id
+          WHERE c.user_id = ? AND p.cleared_at IS NULL AND p.created_at >= ? GROUP BY p.card_id",
+    )
+    .bind(user_id)
+    .bind(&since)
+    .fetch_all(&mut *conn)
+    .await?
+    .into_iter()
+    .collect();
+
+    Ok(cards
+        .into_iter()
+        .map(|(card_id, card_name, statement_day, due_day, pay_from, unbilled_spent, unbilled_credit, total_due, outstanding, snapshot_at)| {
+            let (emi_monthly, emi_remaining) = emis.get(&card_id).copied().unwrap_or((0, 0));
+            let pending_charges = pending.get(&card_id).copied().unwrap_or(0);
+            let unbilled_net = unbilled_spent.map(|spent| spent.saturating_sub(unbilled_credit.unwrap_or(0)));
+            let mut amounts = card_amounts(CardNumbers {
+                total_due: total_due.unwrap_or(0),
+                outstanding: outstanding.unwrap_or(0),
+                unbilled_net,
+                emi_monthly,
+                emi_remaining,
+                pending_charges,
+            });
+            let cycle = statement_day.zip(due_day).and_then(|(sd, dd)| Some((u8::try_from(sd).ok()?, u8::try_from(dd).ok()?)));
+            // Last read before the latest statement closed: what was unbilled is now the bill.
+            let read_on = snapshot_at.as_deref().and_then(|t| local_day_of(t, offset_minutes));
+            if let (Some(sd), Some(read_on)) = (statement_day.and_then(|d| u8::try_from(d).ok()), read_on)
+                && read_on < last_statement_date(today, sd)
+            {
+                amounts = after_statement(amounts, pending_charges);
+            }
+            let (due_date, next_statement, next_due) = match cycle {
+                Some((sd, dd)) => {
+                    let next = next_statement_date(today, sd);
+                    (Some(due_date_for(last_statement_date(today, sd), dd)), Some(next), Some(due_date_for(next, dd)))
+                }
+                None => (None, None, None),
+            };
+            CardBreakdown {
+                card_id,
+                card_name,
+                due_now_paise: amounts.due_now_paise,
+                due_date,
+                next_bill_est_paise: amounts.next_bill_est_paise,
+                next_statement_date: next_statement,
+                next_due_date: next_due,
+                loan_not_due_paise: amounts.loan_not_due_paise,
+                pay_from_account_id: pay_from,
+                unbilled_net_paise: unbilled_net,
+                last_updated_date: read_on,
+                last_updated: snapshot_at,
+            }
+        })
+        .collect())
+}
+
+type SnapRow = (String, i64, i64, Option<i64>, Option<i64>, String, bool, Option<i64>, Option<i64>, String);
+
+/// Every card's snapshots, with its cycle and the day it was added (card id -> them). Cards with no
+/// snapshot at all are left out, so their spend is "not tracked". A snapshot (and the card) is
+/// dated by its local day under `offset_minutes`, as pay periods are: one taken at 01:30 in India
+/// counts for that day, not the day before (the old app read the UTC day). An EMI's principal
+/// comes off its exposure as of `today`.
+pub async fn card_snaps(conn: &mut SqliteConnection, user_id: &str, today: Date, offset_minutes: i64) -> sqlx::Result<HashMap<String, CardSnaps>> {
+    let rows: Vec<SnapRow> = sqlx::query_as(
+        "SELECT s.card_id, s.total_due_paise, s.outstanding_paise, s.unbilled_spent_paise, s.unbilled_credit_paise, s.created_at,
+                s.is_starting, c.statement_day, c.due_day, c.created_at
+           FROM card_snapshots s JOIN cards c ON c.card_id = s.card_id
+          WHERE c.user_id = ? ORDER BY s.card_id, s.created_at, s.rowid",
+    )
+    .bind(user_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    let emis = emi_sums(&mut *conn, user_id, today).await?;
+    let mut by_card: HashMap<String, CardSnaps> = HashMap::new();
+    for (card_id, total_due, outstanding, us, uc, created_at, is_starting, sd, dd, card_created) in rows {
+        let Some(date) = local_day_of(&created_at, offset_minutes) else { continue };
+        let loan = emis.get(&card_id).map_or(0, |e| e.1);
+        let entry = by_card.entry(card_id).or_insert_with(|| CardSnaps {
+            snaps: Vec::new(),
+            cycle: sd.zip(dd).and_then(|(a, b)| Some((u8::try_from(a).ok()?, u8::try_from(b).ok()?))),
+            created: local_day_of(&card_created, offset_minutes),
+        });
+        entry.snaps.push(Snap {
+            date,
+            total_due,
+            exposure: match us {
+                Some(us) => total_due.saturating_add(us).saturating_sub(uc.unwrap_or(0)),
+                None => outstanding.saturating_sub(loan).max(0),
+            },
+            credit: if us.is_some() { uc.unwrap_or(0) } else { 0 },
+            is_starting,
+        });
+    }
+    Ok(by_card)
+}
+
+/// Spent on each card since the baseline of the pay period starting `period_start`, with that
+/// baseline's local day (see [`card_snaps`], [`CardSnaps::spent`]). Cards with no snapshot at all are left out, so their
+/// spend is "not tracked".
+pub async fn spent_this_period(conn: &mut SqliteConnection, user_id: &str, period_start: Date, today: Date, offset_minutes: i64) -> sqlx::Result<HashMap<String, (i64, Date)>> {
+    Ok(card_snaps(conn, user_id, today, offset_minutes).await?.into_iter().filter_map(|(card_id, c)| Some((card_id, c.spent(period_start, today)?))).collect())
+}
+
+// ---------- the card routes' SQL (`http::money::cards`) ----------
+
+/// What a card is written with (create and update).
+pub struct CardWrite<'a> {
+    pub card_name: &'a str,
+    pub card_bank: &'a str,
+    /// Packed 0xRRGGBB.
+    pub primary: i64,
+    pub secondary: i64,
+    pub last_4_digits: Option<&'a str>,
+    pub statement_day: Option<i64>,
+    pub due_day: Option<i64>,
+    pub credit_limit_paise: Option<i64>,
+    pub pay_from_account_id: Option<&'a str>,
+}
+
+pub async fn insert_card(conn: &mut SqliteConnection, user_id: &str, card_id: &str, c: &CardWrite<'_>, created_at: &str) -> sqlx::Result<()> {
+    sqlx::query(
+        "INSERT INTO cards (card_id, user_id, card_name, card_bank, card_primary_color, card_secondary_color, last_4_digits,
+                            statement_day, due_day, credit_limit_paise, pay_from_account_id, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(card_id)
+    .bind(user_id)
+    .bind(c.card_name)
+    .bind(c.card_bank)
+    .bind(c.primary)
+    .bind(c.secondary)
+    .bind(c.last_4_digits)
+    .bind(c.statement_day)
+    .bind(c.due_day)
+    .bind(c.credit_limit_paise)
+    .bind(c.pay_from_account_id)
+    .bind(created_at)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// The old update: name, bank, colours and last four always; the cycle, limit and pay-from account
+/// only when given. False when the card isn't theirs.
+pub async fn update_card(conn: &mut SqliteConnection, user_id: &str, card_id: &str, c: &CardWrite<'_>) -> sqlx::Result<bool> {
+    let res = sqlx::query(
+        "UPDATE cards SET card_name = ?, card_bank = ?, card_primary_color = ?, card_secondary_color = ?, last_4_digits = ?,
+                statement_day = COALESCE(?, statement_day), due_day = COALESCE(?, due_day),
+                credit_limit_paise = COALESCE(?, credit_limit_paise), pay_from_account_id = COALESCE(?, pay_from_account_id)
+          WHERE card_id = ? AND user_id = ?",
+    )
+    .bind(c.card_name)
+    .bind(c.card_bank)
+    .bind(c.primary)
+    .bind(c.secondary)
+    .bind(c.last_4_digits)
+    .bind(c.statement_day)
+    .bind(c.due_day)
+    .bind(c.credit_limit_paise)
+    .bind(c.pay_from_account_id)
+    .bind(card_id)
+    .bind(user_id)
+    .execute(conn)
+    .await?;
+    Ok(res.rows_affected() > 0)
+}
+
+/// Deletes a card (its snapshots, EMIs and pending charges go with it). False when it isn't theirs.
+pub async fn delete_card(conn: &mut SqliteConnection, user_id: &str, card_id: &str) -> sqlx::Result<bool> {
+    Ok(sqlx::query("DELETE FROM cards WHERE card_id = ? AND user_id = ?").bind(card_id).bind(user_id).execute(conn).await?.rows_affected() > 0)
+}
+
+/// A card as its edit form reads it, with its latest balance and the change from the one before.
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct CardRowOut {
+    pub card_id: String,
+    pub card_name: String,
+    pub card_bank: String,
+    pub card_primary_color: i64,
+    pub card_secondary_color: i64,
+    pub last_4_digits: Option<String>,
+    pub statement_day: Option<i64>,
+    pub due_day: Option<i64>,
+    pub credit_limit_paise: Option<i64>,
+    pub pay_from_account_id: Option<String>,
+    /// The latest snapshot's outstanding (0 with none): the old running total.
+    pub last_total_due_paise: i64,
+    /// The latest outstanding less the one before (the latest itself when it is the only one).
+    pub last_delta_paise: i64,
+}
+
+/// A user's cards (or only `only_card`), in the order they were added. The old running total is
+/// read from the snapshots, which the old app mirrored into it (P11: `card_events` stay behind).
+pub async fn card_rows(conn: &mut SqliteConnection, user_id: &str, only_card: Option<&str>) -> sqlx::Result<Vec<CardRowOut>> {
+    sqlx::query_as(
+        "WITH ranked AS (
+             SELECT s.card_id, s.outstanding_paise,
+                    ROW_NUMBER() OVER (PARTITION BY s.card_id ORDER BY s.created_at DESC, s.rowid DESC) AS n
+               FROM card_snapshots s JOIN cards c ON c.card_id = s.card_id WHERE c.user_id = ?1)
+         SELECT c.card_id, c.card_name, c.card_bank, c.card_primary_color, c.card_secondary_color, c.last_4_digits,
+                c.statement_day, c.due_day, c.credit_limit_paise, c.pay_from_account_id,
+                COALESCE(l.outstanding_paise, 0) AS last_total_due_paise,
+                COALESCE(l.outstanding_paise, 0) - COALESCE(p.outstanding_paise, 0) AS last_delta_paise
+           FROM cards c
+           LEFT JOIN ranked l ON l.card_id = c.card_id AND l.n = 1
+           LEFT JOIN ranked p ON p.card_id = c.card_id AND p.n = 2
+          WHERE c.user_id = ?1 AND (?2 IS NULL OR c.card_id = ?2)
+          ORDER BY c.created_at, c.rowid",
+    )
+    .bind(user_id)
+    .bind(only_card)
+    .fetch_all(conn)
+    .await
+}
+
+/// Stores the bank app's four numbers. Only a card's first snapshot can be a starting balance
+/// (default yes for the first, no afterwards). The snapshot's id.
+#[allow(clippy::too_many_arguments)]
+pub async fn insert_snapshot(
+    conn: &mut SqliteConnection,
+    card_id: &str,
+    total_due: i64,
+    outstanding: i64,
+    unbilled_spent: Option<i64>,
+    unbilled_credit: Option<i64>,
+    starting_balance: Option<bool>,
+    created_at: &str,
+) -> sqlx::Result<String> {
+    let existing: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM card_snapshots WHERE card_id = ?").bind(card_id).fetch_one(&mut *conn).await?;
+    let is_starting = existing == 0 && starting_balance.unwrap_or(true);
+    let id = nanoid::nanoid!();
+    sqlx::query(
+        "INSERT INTO card_snapshots (snapshot_id, card_id, total_due_paise, outstanding_paise, unbilled_spent_paise, unbilled_credit_paise, is_starting, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(&id)
+    .bind(card_id)
+    .bind(total_due)
+    .bind(outstanding)
+    .bind(unbilled_spent)
+    .bind(unbilled_credit)
+    .bind(is_starting)
+    .bind(created_at)
+    .execute(conn)
+    .await?;
+    Ok(id)
+}
+
+/// A card's snapshots, newest first, as the old history listed its entries:
+/// (snapshot id, outstanding, when).
+pub async fn history(conn: &mut SqliteConnection, card_id: &str) -> sqlx::Result<Vec<(String, i64, String)>> {
+    sqlx::query_as("SELECT snapshot_id, outstanding_paise, created_at FROM card_snapshots WHERE card_id = ? ORDER BY created_at DESC, rowid DESC")
+        .bind(card_id)
+        .fetch_all(conn)
+        .await
+}
+
+/// Forgets every snapshot of a card (the old reset).
+pub async fn reset(conn: &mut SqliteConnection, card_id: &str) -> sqlx::Result<()> {
+    sqlx::query("DELETE FROM card_snapshots WHERE card_id = ?").bind(card_id).execute(conn).await?;
+    Ok(())
+}
+
+/// What deleting one snapshot of a card did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SnapshotDeleted {
+    Deleted,
+    NotFound,
+    /// It is the card's only snapshot.
+    OnlyOne,
+    /// It is the balance the card's spending is counted from: the starting one, or the base of the
+    /// pay period starting `period_start` (the latest on or before it, as [`CardSnaps::spent`] reads it).
+    Base,
+}
+
+/// Deletes one snapshot of a card (S2-R34), unless it is the card's only one or the balance its
+/// spending is counted from: deleting either would make spending be counted from an older or a
+/// zero balance, so history would read as this period's spending.
+pub async fn delete_snapshot(conn: &mut SqliteConnection, card_id: &str, snapshot_id: &str, period_start: Date, offset_minutes: i64) -> sqlx::Result<SnapshotDeleted> {
+    let snaps: Vec<(String, bool, String)> = sqlx::query_as("SELECT snapshot_id, is_starting, created_at FROM card_snapshots WHERE card_id = ? ORDER BY created_at, rowid")
+        .bind(card_id)
+        .fetch_all(&mut *conn)
+        .await?;
+    let Some(at) = snaps.iter().position(|s| s.0 == snapshot_id) else { return Ok(SnapshotDeleted::NotFound) };
+    if snaps.len() == 1 {
+        return Ok(SnapshotDeleted::OnlyOne);
+    }
+    // The snapshot's local day, as `spent_this_period` reads it.
+    let base = snaps.iter().rposition(|s| local_day_of(&s.2, offset_minutes).is_some_and(|d| d <= period_start));
+    if snaps[at].1 || base == Some(at) {
+        return Ok(SnapshotDeleted::Base);
+    }
+    sqlx::query("DELETE FROM card_snapshots WHERE snapshot_id = ? AND card_id = ?").bind(snapshot_id).bind(card_id).execute(conn).await?;
+    Ok(SnapshotDeleted::Deleted)
+}
+
+/// An EMI as the form shows it, aged to `today`'s month.
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
+pub struct EmiRow {
+    pub emi_id: String,
+    pub label: String,
+    /// A finished EMI keeps its monthly amount (so it can be recognised and removed) with 0 months left.
+    pub monthly_paise: i64,
+    pub remaining_principal_paise: i64,
+    pub months_left: i64,
+}
+
+/// A pending charge (a card spend not posted yet).
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
+pub struct PendingRow {
+    pub charge_id: String,
+    pub label: String,
+    pub amount_paise: i64,
+    /// Older than [`PENDING_DAYS`]: no longer counted in the next bill, still listed so it can be cleared.
+    pub stale: bool,
+}
+
+/// `user_id`'s card `card_id`'s EMIs, oldest first, each aged to `today`'s month ([`emi_query`]).
+pub async fn emi_rows(conn: &mut SqliteConnection, user_id: &str, card_id: &str, today: Date) -> sqlx::Result<Vec<EmiRow>> {
+    let now = month_index(today);
+    Ok(emi_query(conn, user_id, Some(card_id), today)
+        .await?
+        .into_iter()
+        .map(|(emi_id, label, e)| {
+            let (m, remaining, left) = emi_effective(e.monthly, e.remaining, e.months_left, e.as_of_month, now);
+            EmiRow { emi_id, label, monthly_paise: if left == 0 { e.monthly } else { m }, remaining_principal_paise: remaining, months_left: left }
+        })
+        .collect())
+}
+
+/// A card's pending charges not cleared, oldest first; stale ones are dated before `today - PENDING_DAYS`.
+pub async fn pending_rows(conn: &mut SqliteConnection, card_id: &str, today: Date) -> sqlx::Result<Vec<PendingRow>> {
+    let since = (today - Duration::days(PENDING_DAYS)).to_string();
+    let rows: Vec<(String, String, i64, bool)> = sqlx::query_as(
+        "SELECT charge_id, label, amount_paise, created_at < ? FROM pending_charges WHERE card_id = ? AND cleared_at IS NULL ORDER BY created_at, rowid",
+    )
+    .bind(&since)
+    .bind(card_id)
+    .fetch_all(conn)
+    .await?;
+    Ok(rows.into_iter().map(|(charge_id, label, amount_paise, stale)| PendingRow { charge_id, label, amount_paise, stale }).collect())
+}
+
+/// What an EMI is written with: true as of `as_of_month` ('YYYY-MM').
+pub struct EmiWrite<'a> {
+    pub label: &'a str,
+    pub monthly_paise: i64,
+    pub remaining_principal_paise: i64,
+    pub months_left: i64,
+    pub as_of_month: &'a str,
+}
+
+pub async fn insert_emi(conn: &mut SqliteConnection, card_id: &str, e: &EmiWrite<'_>, created_at: &str) -> sqlx::Result<String> {
+    let id = nanoid::nanoid!();
+    sqlx::query(
+        "INSERT INTO card_emis (emi_id, card_id, label, monthly_paise, remaining_principal_paise, months_left, as_of_month, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(&id)
+    .bind(card_id)
+    .bind(e.label)
+    .bind(e.monthly_paise)
+    .bind(e.remaining_principal_paise)
+    .bind(e.months_left)
+    .bind(e.as_of_month)
+    .bind(created_at)
+    .execute(conn)
+    .await?;
+    Ok(id)
+}
+
+/// False when the EMI is not on one of the user's cards.
+pub async fn update_emi(conn: &mut SqliteConnection, user_id: &str, emi_id: &str, e: &EmiWrite<'_>) -> sqlx::Result<bool> {
+    let res = sqlx::query(
+        "UPDATE card_emis SET label = ?, monthly_paise = ?, remaining_principal_paise = ?, months_left = ?, as_of_month = ?
+          WHERE emi_id = ? AND card_id IN (SELECT card_id FROM cards WHERE user_id = ?)",
+    )
+    .bind(e.label)
+    .bind(e.monthly_paise)
+    .bind(e.remaining_principal_paise)
+    .bind(e.months_left)
+    .bind(e.as_of_month)
+    .bind(emi_id)
+    .bind(user_id)
+    .execute(conn)
+    .await?;
+    Ok(res.rows_affected() > 0)
+}
+
+pub async fn delete_emi(conn: &mut SqliteConnection, user_id: &str, emi_id: &str) -> sqlx::Result<bool> {
+    let res = sqlx::query("DELETE FROM card_emis WHERE emi_id = ? AND card_id IN (SELECT card_id FROM cards WHERE user_id = ?)").bind(emi_id).bind(user_id).execute(conn).await?;
+    Ok(res.rows_affected() > 0)
+}
+
+pub async fn insert_pending(conn: &mut SqliteConnection, card_id: &str, label: &str, amount: i64, created_at: &str) -> sqlx::Result<String> {
+    let id = nanoid::nanoid!();
+    sqlx::query("INSERT INTO pending_charges (charge_id, card_id, label, amount_paise, created_at) VALUES (?, ?, ?, ?, ?)")
+        .bind(&id)
+        .bind(card_id)
+        .bind(label)
+        .bind(amount)
+        .bind(created_at)
+        .execute(conn)
+        .await?;
+    Ok(id)
+}
+
+/// Marks a pending charge posted (or dropped) as of `at`. False when it isn't theirs or was cleared.
+pub async fn clear_pending(conn: &mut SqliteConnection, user_id: &str, charge_id: &str, at: &str) -> sqlx::Result<bool> {
+    let res = sqlx::query(
+        "UPDATE pending_charges SET cleared_at = ? WHERE charge_id = ? AND cleared_at IS NULL AND card_id IN (SELECT card_id FROM cards WHERE user_id = ?)",
+    )
+    .bind(at)
+    .bind(charge_id)
+    .bind(user_id)
+    .execute(conn)
+    .await?;
+    Ok(res.rows_affected() > 0)
+}
+
+#[cfg(test)]
+#[path = "cards_tests.rs"]
+mod tests;

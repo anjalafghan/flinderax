@@ -1,0 +1,162 @@
+//! Spending on a card inferred from its bank-app snapshots (ported unchanged from the old
+//! `card_cycle::spent_for_card`). Pure: the loader reads the snapshots.
+
+use time::Date;
+
+use super::calendar::{day_in_month_offset, due_date_for, last_statement_date};
+
+/// One snapshot of a card, in time order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Snap {
+    pub date: Date,
+    pub total_due: i64,
+    /// Everything billed or unbilled on the card, loan principal excluded: the bank's
+    /// `total due + unbilled spent - unbilled credit`, or `outstanding - EMI balance` when the
+    /// snapshot has no unbilled numbers.
+    pub exposure: i64,
+    /// The bank's unbilled credit (payments and refunds not yet on a statement), 0 when unknown.
+    pub credit: i64,
+    pub is_starting: bool,
+}
+
+/// One card's snapshots in time order, its billing cycle `(statement day, due day)` and the day it
+/// was added: what [`spent_for_card`] reads, kept together so the month and the week read the same.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CardSnaps {
+    pub snaps: Vec<Snap>,
+    pub cycle: Option<(u8, u8)>,
+    pub created: Option<Date>,
+}
+
+impl CardSnaps {
+    /// [`spent_for_card`] for the pay period starting `period_start`, as worked out on `today`.
+    pub fn spent(&self, period_start: Date, today: Date) -> Option<(i64, Date)> {
+        spent_for_card(&self.snaps, self.cycle, self.created, period_start, today)
+    }
+
+    /// [`Self::spent`] as it read on `day`: only the snapshots taken by then (S4-R10).
+    pub fn spent_on(&self, period_start: Date, day: Date) -> i64 {
+        let n = self.snaps.partition_point(|s| s.date <= day);
+        spent_for_card(&self.snaps[..n], self.cycle, self.created, period_start, day).map_or(0, |(s, _)| s)
+    }
+}
+
+/// `(spent, baseline date)` for one card since the baseline of the pay period starting
+/// `period_start`, or `None` when it has no snapshots:
+///
+/// 1. the latest snapshot on or before the period start; else
+/// 2. the card's starting-balance snapshot (money owed before tracking began); else
+/// 3. an implicit zero balance on the day the card was added.
+///
+/// `exposure now - exposure then + the bills paid in between` (assumed paid in full by their due
+/// dates).
+pub fn spent_for_card(snaps: &[Snap], cycle: Option<(u8, u8)>, card_created: Option<Date>, period_start: Date, today: Date) -> Option<(i64, Date)> {
+    let latest = snaps.last()?;
+    let last_idx = snaps.len() - 1;
+    let base_idx = snaps.iter().rposition(|s| s.date <= period_start).or_else(|| snaps.iter().position(|s| s.is_starting));
+    let (base_date, base_total_due, base_exposure) = match base_idx {
+        Some(i) => (snaps[i].date, snaps[i].total_due, snaps[i].exposure),
+        // The card was added at zero: everything on it since is new spending.
+        None => (card_created.unwrap_or(snaps[0].date), 0, 0),
+    };
+    if base_idx == Some(last_idx) {
+        return Some((0, base_date));
+    }
+    let paid = bills_paid_since(snaps, base_idx, base_date, base_total_due, cycle, today);
+    Some((latest.exposure.saturating_sub(base_exposure).saturating_add(paid).max(0), base_date))
+}
+
+/// Bills paid in full between the baseline and `today`, added back so repayments don't read as
+/// negative spend.
+///
+/// With a billing cycle, every statement after the baseline whose due date falls in
+/// `(baseline, today]` counts as paid: the baseline's own bill for the first one, then the
+/// largest balance shown during that statement's window for each later one.
+///
+/// Without a cycle a repayment is any drop in `total_due`, or any rise in unbilled credit (a
+/// payment made before the statement), between consecutive snapshots since the baseline.
+fn bills_paid_since(snaps: &[Snap], base_idx: Option<usize>, base_date: Date, base_total_due: i64, cycle: Option<(u8, u8)>, today: Date) -> i64 {
+    match cycle {
+        Some((sd, dd)) => {
+            let first_stmt = last_statement_date(base_date, sd);
+            let mut paid = 0i64;
+            for k in 0..=crate::validate::MAX_MONTHS as i32 {
+                let stmt = day_in_month_offset(first_stmt, k, sd);
+                let due = due_date_for(stmt, dd);
+                if due > today {
+                    break;
+                }
+                if due > base_date {
+                    paid = paid.saturating_add(if k == 0 {
+                        base_total_due
+                    } else {
+                        let next = day_in_month_offset(first_stmt, k + 1, sd);
+                        snaps.iter().filter(|s| s.date >= stmt && s.date < next).map(|s| s.total_due).max().unwrap_or(0)
+                    });
+                }
+            }
+            paid
+        }
+        None => snaps[base_idx.unwrap_or(0)..]
+            .windows(2)
+            .map(|w| w[0].total_due.saturating_sub(w[1].total_due).max(0).saturating_add(w[1].credit.saturating_sub(w[0].credit).max(0)))
+            .fold(0i64, i64::saturating_add),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use time::macros::date;
+
+    fn snap(d: Date, total_due: i64, exposure: i64) -> Snap {
+        Snap { date: d, total_due, exposure, credit: 0, is_starting: false }
+    }
+
+    #[test]
+    fn a_payment_shown_as_unbilled_credit_does_not_hide_new_spending() {
+        let with_credit = |d, us: i64, uc: i64| Snap { date: d, total_due: 0, exposure: us - uc, credit: uc, is_starting: false };
+        let snaps = [
+            with_credit(date!(2026 - 11 - 25), 28, 0),
+            with_credit(date!(2026 - 12 - 04), 2_873, 0),
+            with_credit(date!(2026 - 12 - 05), 2_873, 58_249),
+            with_credit(date!(2026 - 12 - 07), 5_323, 58_249),
+        ];
+        let got = spent_for_card(&snaps, None, None, date!(2026 - 11 - 30), date!(2026 - 12 - 07));
+        assert_eq!(got, Some((5_295, date!(2026 - 11 - 25))));
+    }
+
+    #[test]
+    fn repayments_across_several_cycles_are_all_added_back() {
+        let snaps = [
+            snap(date!(2025 - 12 - 20), 1000, 1000),
+            snap(date!(2026 - 01 - 12), 800, 800),
+            snap(date!(2026 - 02 - 01), 0, 0),
+            snap(date!(2026 - 02 - 20), 200, 200),
+            snap(date!(2026 - 03 - 01), 0, 0),
+        ];
+        let got = spent_for_card(&snaps, Some((10, 25)), None, date!(2025 - 12 - 20), date!(2026 - 03 - 01));
+        assert_eq!(got, Some((1000, date!(2025 - 12 - 20))));
+    }
+
+    #[test]
+    fn card_without_cycle_days_does_not_read_zero_after_a_payoff() {
+        let snaps = [snap(date!(2026 - 01 - 01), 1000, 1000), snap(date!(2026 - 01 - 15), 0, 0), snap(date!(2026 - 02 - 20), 300, 300)];
+        let got = spent_for_card(&snaps, None, None, date!(2026 - 01 - 01), date!(2026 - 02 - 20));
+        assert_eq!(got, Some((300, date!(2026 - 01 - 01))));
+    }
+
+    #[test]
+    fn card_without_cycle_days_with_no_payment_counts_the_increase() {
+        let snaps = [snap(date!(2026 - 01 - 01), 100, 100), snap(date!(2026 - 01 - 20), 350, 350)];
+        let got = spent_for_card(&snaps, None, None, date!(2026 - 01 - 01), date!(2026 - 01 - 20));
+        assert_eq!(got, Some((250, date!(2026 - 01 - 01))));
+    }
+
+    #[test]
+    fn no_snapshots_is_not_tracked_and_the_latest_baseline_spends_nothing() {
+        assert_eq!(spent_for_card(&[], None, None, date!(2026 - 01 - 01), date!(2026 - 01 - 20)), None);
+        let one = [snap(date!(2025 - 12 - 28), 500, 500)];
+        assert_eq!(spent_for_card(&one, Some((10, 25)), None, date!(2026 - 01 - 01), date!(2026 - 01 - 20)), Some((0, date!(2025 - 12 - 28))));
+    }
+}

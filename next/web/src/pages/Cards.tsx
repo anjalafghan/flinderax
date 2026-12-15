@@ -1,0 +1,58 @@
+import { Link } from "react-router-dom";
+
+import { Panel } from "@/components/ui/panel";
+import type { CardListItem } from "@/services/generated";
+import { formatPaiseFixed } from "@/utils/money";
+import { delta, useCard, useCards } from "@/money/cards/api";
+import { LimitUsed } from "@/money/cards/LimitUsed";
+
+function CardRow({ card }: { card: CardListItem }) {
+  // The list has no limit; each card's own read does (a few cards, so a few small reads).
+  const detail = useCard(card.card_id);
+  return (
+    <Panel as="li" className="surface-enter flex flex-col gap-3">
+      <Link to={`/money/cards/${card.card_id}`} viewTransition className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-foreground no-underline hover:underline">
+        <span className="text-card-title">{card.card_name}</span>
+        <span className="text-body-sm text-muted-foreground">
+          {card.card_bank}
+          {card.last_4_digits && ` · •• ${card.last_4_digits}`}
+        </span>
+      </Link>
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <p className="m-0 font-mono text-metric-md tabular-nums text-foreground">Owed {formatPaiseFixed(card.last_total_due_paise)}</p>
+        {card.last_delta_paise !== 0 && (
+          <span className="font-mono text-body-sm tabular-nums text-muted-foreground">{delta(card.last_delta_paise)} since the last figure</span>
+        )}
+      </div>
+      <LimitUsed owedPaise={card.last_total_due_paise} limitPaise={detail.data?.credit_limit_paise} />
+    </Panel>
+  );
+}
+
+/** Cards: each card with what it owes (its latest outstanding), its change and its limit used. */
+export default function CardsPage() {
+  const cards = useCards();
+  const list = cards.data?.cards ?? [];
+  const total = list.reduce((sum, c) => sum + c.last_total_due_paise, 0);
+  return (
+    <main id="main" tabIndex={-1} className="mx-auto flex w-full max-w-[1200px] flex-col gap-6 px-4 py-6 md:px-8 md:py-8">
+      <header className="flex flex-col gap-1">
+        <h1 className="m-0 text-section-title text-foreground">Cards</h1>
+        {cards.data && list.length > 0 && <p className="m-0 font-mono text-body-md tabular-nums text-muted-foreground">{formatPaiseFixed(total)} due across your cards</p>}
+      </header>
+      {cards.error && <Panel role="alert">{cards.error.message}</Panel>}
+      {cards.data && list.length === 0 && (
+        <Panel>
+          <p className="m-0 text-body-md text-muted-foreground">No cards yet.</p>
+        </Panel>
+      )}
+      {list.length > 0 && (
+        <ul className="m-0 grid list-none gap-3 p-0 md:grid-cols-2">
+          {list.map((c) => (
+            <CardRow key={c.card_id} card={c} />
+          ))}
+        </ul>
+      )}
+    </main>
+  );
+}

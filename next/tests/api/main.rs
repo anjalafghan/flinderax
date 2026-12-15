@@ -1,0 +1,18 @@
+//! The API test suite, as one test binary: one link and one launch instead of one per file.
+//! Each area is a module; the shared harness is `common`. Add new API tests as a module here.
+
+mod common;
+
+mod auth;
+mod backup;
+mod health;
+mod import;
+mod ingest;
+mod jar;
+mod lifecycle;
+mod money;
+mod read_routes;
+mod route_contract;
+mod schema;
+mod tokens;
+mod week;

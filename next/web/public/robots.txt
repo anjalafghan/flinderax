@@ -1,0 +1,3 @@
+# joy is a private app for two people. Nothing here is meant for search engines.
+User-agent: *
+Disallow: /

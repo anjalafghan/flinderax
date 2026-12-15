@@ -1,0 +1,116 @@
+// A client for joy's API (next). It reads with GET, and writes only to WRITE_PATHS and WRITE_PATTERNS:
+// a transaction's category, a reserve credit's purpose, an account's balance, the bank-text parser,
+// clearing an inbox item, linking Dates payments to a date, and filling in a hand-marked day's slip.
+// No other path can be written, whatever a tool asks for. It never creates or deletes a transaction
+// (hand entry is the web's for now, money-first cutover D21).
+// Auth is the caller's own scoped API token (JOY_TOKEN, or the remote caller's Bearer): the server
+// checks its scopes per path and audits every write. There is no password sign-in.
+// Nothing here logs a path or a token.
+
+export interface ClientConfig {
+  baseUrl: string;
+  token: string;
+  fetch?: typeof fetch;
+}
+
+export class JoyError extends Error {
+  constructor(
+    message: string,
+    readonly status?: number,
+  ) {
+    super(message);
+  }
+}
+
+export function configFromEnv(
+  env: Record<string, string | undefined> = process.env,
+): ClientConfig {
+  const baseUrl = (env.JOY_URL ?? "https://joy.fly.dev").replace(/\/+$/, "");
+  if (!env.JOY_TOKEN)
+    throw new JoyError("Set JOY_TOKEN to a scoped API token (and optionally JOY_URL).");
+  return { baseUrl, token: env.JOY_TOKEN };
+}
+
+export class JoyClient {
+  private readonly doFetch: typeof fetch;
+
+  constructor(private readonly cfg: ClientConfig) {
+    this.doFetch = cfg.fetch ?? fetch;
+  }
+
+  /** Who this client reads as (server and token), for caching one person's data apart from
+   * another's. It holds the token: hash it before keeping it anywhere. */
+  get identity(): string {
+    return `${this.cfg.baseUrl}\n${this.cfg.token}`;
+  }
+
+  /** GET `path` (must start with /api/) and return the parsed JSON. */
+  async get(
+    path: string,
+    query?: Record<string, string | number | undefined>,
+  ): Promise<unknown> {
+    if (!path.startsWith("/api/"))
+      throw new JoyError("Only /api/ paths can be read.");
+    const url = new URL(this.cfg.baseUrl + path);
+    for (const [k, v] of Object.entries(query ?? {}))
+      if (v !== undefined) url.searchParams.set(k, String(v));
+    return this.send(url, { method: "GET", headers: { accept: "application/json" } });
+  }
+
+  /**
+   * POST to one of the few paths the connector may write (`writable`), always with an Idempotency-Key,
+   * so a retry or a second run is done once. Any other path is refused before a request is made.
+   */
+  async post(path: string, body: unknown, key: string): Promise<unknown> {
+    if (!writable(path)) throw new JoyError("That path cannot be written.");
+    if (!key) throw new JoyError("A write needs an idempotency key.");
+    return this.send(new URL(this.cfg.baseUrl + path), {
+      method: "POST",
+      headers: { "content-type": "application/json", "idempotency-key": key },
+      body: JSON.stringify(body),
+    });
+  }
+
+  /** Sends with the bearer token and returns the JSON. A 404 is always plain "Not found." (a sealed
+   * surprise must look like nothing); other failures carry joy's message. */
+  private async send(url: URL, init: RequestInit): Promise<unknown> {
+    const res = await this.doFetch(url, {
+      ...init,
+      headers: { ...(init.headers as Record<string, string>), authorization: `Bearer ${this.cfg.token}` },
+    });
+    if (res.status === 404) throw new JoyError("Not found.", 404);
+    if (!res.ok) {
+      const why = await res
+        .json()
+        .then((b) => (b as { message?: string } | null)?.message)
+        .catch(() => undefined);
+      throw new JoyError(why || `The joy server answered ${res.status}.`, res.status);
+    }
+    return res.json();
+  }
+}
+
+/** Everything the connector can write (preflight F-I12: the cutover's write tools, D10, plus "Can I
+ * afford it?", a POST that changes nothing). */
+export const WRITE_PATHS = [
+  // money_set_category: one transaction's category.
+  "/api/ingest/transactions/update",
+  // money_set_transfer_purpose: what a reserve credit was for.
+  "/api/moves/purpose",
+  // money_set_balance: what an account holds now.
+  "/api/account/update_balance",
+  // money_parse_text: joy's own bank-text parser.
+  "/api/ingest/parse",
+  // money_dismiss_unrecognized: clearing an inbox item.
+  "/api/ingest/unrecognized/dismiss",
+  // dates_create_custom and dates_link_transactions: Dates payments made one date.
+  "/api/dates/groups/confirm",
+  // money_can_i_spend: a question, not a change.
+  "/api/plan/afford",
+];
+/** Writes whose path carries an id: filling in a hand-marked day's slip (the server only fills blanks,
+ * and only on a day marked by hand). */
+export const WRITE_PATTERNS = [/^\/api\/dates\/slips\/\d+\/dress$/];
+
+export const writable = (path: string) =>
+  WRITE_PATHS.includes(path) || WRITE_PATTERNS.some((re) => re.test(path));

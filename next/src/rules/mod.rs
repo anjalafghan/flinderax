@@ -1,0 +1,13 @@
+//! Pure rules: no IO, `today` passed in.
+
+pub mod alerts;
+pub mod date_groups;
+pub mod dates;
+pub mod ingest;
+pub mod joy_money;
+pub mod merchant;
+pub mod money;
+pub mod narration;
+pub mod notes;
+pub mod statement;
+pub mod week;

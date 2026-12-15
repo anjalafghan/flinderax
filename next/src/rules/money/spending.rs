@@ -1,0 +1,382 @@
+//! What counts as spending, which bank lines pay a fixed payment, and the spending allowance split
+//! into Personal and Dates. Ported from the old `planner/spend.rs` and `spending_of`, with one
+//! change (D3): a fixed payment paid in bits (`spread`) is paid down by debits of its category
+//! from **any** own account, plus reserve withdrawals answered as that payment. Only the spending
+//! account's debits count against the allowance, as before.
+
+use std::collections::HashSet;
+
+use serde::Serialize;
+use time::{Date, Duration};
+
+use super::budget::Budget;
+use super::calendar::commitment_dates;
+use super::envelopes::back_from_envelopes;
+use super::input::{BankRow, Bucket, CommitmentIn, PlanInput, Role};
+use super::period::{scale, Period};
+use crate::rules::alerts::is_spending;
+
+/// How far from its due day a payment may land and still be that bill.
+pub const MATCH_DAYS: i64 = 3;
+
+/// Categories of spending the plan already holds on their own lines (bills, rent, EMIs, fees, the
+/// donation commitment), so a debit filed under one never counts against the allowance.
+pub const PLAN_HELD: [&str; 5] = ["bills", "rent", "emi", "fees", "donation"];
+
+/// Whether a debit of this category is spending out of the allowance.
+pub fn against_allowance(category: &str) -> bool {
+    is_spending(category) && !PLAN_HELD.contains(&category)
+}
+
+/// A medical bill this big is an emergency, met from the emergency fund, not the month's spending.
+pub const EMERGENCY_PAISE: i64 = 1_000_000;
+
+pub fn is_emergency(category: &str, amount: i64) -> bool {
+    category == "health" && amount >= EMERGENCY_PAISE
+}
+
+/// Whether a bank debit is spending out of the allowance: an allowance category and not an
+/// emergency.
+pub(crate) fn counts_against_allowance(r: &BankRow) -> bool {
+    r.debit && against_allowance(&r.category) && !is_emergency(&r.category, r.amount)
+}
+
+/// What one spending row (not matched to a fixed payment) adds to spending: a debit that counts
+/// against the allowance, less what of it paid a spread payment (`covered`); a refund takes off.
+/// One rule for the month (`spend_seen`) and the week (`rules::week::week_spent`, S4-R7).
+pub(crate) fn spend_amount(r: &BankRow, covered: i64) -> i64 {
+    match (r.debit, counts_against_allowance(r)) {
+        (true, true) => r.amount.saturating_sub(covered),
+        (true, false) => 0,
+        (false, _) => r.amount.saturating_neg(),
+    }
+}
+
+/// Whether a debit with this category can be the payment of a fixed payment: one the plan holds
+/// anyway or one nobody tagged yet. A tagged everyday spend is never taken for a bill.
+fn can_pay_commitment(category: &str) -> bool {
+    !against_allowance(category) || matches!(category, "uncategorized" | "other" | "people")
+}
+
+/// Which debits pay a fixed payment of one of `spend_accounts`: for each due date in the window,
+/// the nearest unused debit of exactly that amount within [`MATCH_DAYS`]. Then, once every exact
+/// match is made (so a part never takes another bill's own debit, re-review F-1), a due date still
+/// unpaid may be paid by unused debits within [`MATCH_DAYS`] that add up to exactly its amount and
+/// are of its kind ([`part_of`]): a SIP taken as several ACH debits. (row, commitment) pairs.
+pub fn matched_payments(rows: &[&BankRow], commitments: &[&CommitmentIn], spend_accounts: &[&str], from: Date, to: Date) -> Vec<(usize, usize)> {
+    let mut used = HashSet::new();
+    let mut pairs = Vec::new();
+    let window = (from - Duration::days(MATCH_DAYS), to + Duration::days(MATCH_DAYS + 1));
+    let mine = |c: &CommitmentIn| c.active && c.account_id.as_deref().is_some_and(|a| spend_accounts.contains(&a));
+    let mut unpaid: Vec<(usize, Date)> = Vec::new();
+    for (ci, c) in commitments.iter().enumerate().filter(|(_, c)| mine(c)) {
+        for due in commitment_dates(c, window.0, window.1) {
+            let best = rows
+                .iter()
+                .enumerate()
+                .filter(|(i, r)| {
+                    r.debit
+                        && can_pay_commitment(&r.category)
+                        && r.amount == c.amount
+                        && !used.contains(i)
+                        && c.account_id.as_deref() == Some(r.account_id.as_str())
+                })
+                .map(|(i, r)| (i, (r.on - due).whole_days().abs()))
+                .filter(|(_, gap)| *gap <= MATCH_DAYS)
+                .min_by_key(|(_, gap)| *gap);
+            match best {
+                Some((i, _)) => {
+                    used.insert(i);
+                    pairs.push((i, ci));
+                }
+                None => unpaid.push((ci, due)),
+            }
+        }
+    }
+    for (ci, due) in unpaid {
+        let c = commitments[ci];
+        let parts: Vec<(usize, i64)> = rows
+            .iter()
+            .enumerate()
+            .filter(|(i, r)| {
+                r.debit
+                    && part_of(c, &r.category)
+                    && r.amount > 0
+                    && r.amount < c.amount
+                    && !used.contains(i)
+                    && c.account_id.as_deref() == Some(r.account_id.as_str())
+                    && (r.on - due).whole_days().abs() <= MATCH_DAYS
+            })
+            .map(|(i, r)| (i, r.amount))
+            .collect();
+        if let Some(found) = adding_up(&parts, c.amount) {
+            for i in found {
+                used.insert(i);
+                pairs.push((i, ci));
+            }
+        }
+    }
+    pairs
+}
+
+/// Whether a debit filed `category` can be one part of `c` paid in parts: one of its own category,
+/// or, for a payment into savings (a SIP, filed by the bank as investments), an investment. A
+/// payment with no category, or an untagged one, is never paid in parts.
+fn part_of(c: &CommitmentIn, category: &str) -> bool {
+    let own = !c.category.is_empty() && !matches!(c.category.as_str(), "uncategorized" | "other") && category == c.category;
+    own || (c.bucket == Bucket::Savings && category == "investments")
+}
+
+/// The most debits [`matched_payments`] looks at for one due date paid in parts.
+const MAX_PARTS: usize = 12;
+
+/// The first set of `parts` (row, amount), in order, whose amounts add up to exactly `target`; at
+/// least two of them. Only the first [`MAX_PARTS`] are tried.
+fn adding_up(parts: &[(usize, i64)], target: i64) -> Option<Vec<usize>> {
+    fn go(parts: &[(usize, i64)], from: usize, left: i64, chosen: &mut Vec<usize>) -> bool {
+        if left == 0 {
+            return chosen.len() >= 2;
+        }
+        for k in from..parts.len() {
+            let (i, amount) = parts[k];
+            if amount <= left {
+                chosen.push(i);
+                if go(parts, k + 1, left - amount, chosen) {
+                    return true;
+                }
+                chosen.pop();
+            }
+        }
+        false
+    }
+    let parts = &parts[..parts.len().min(MAX_PARTS)];
+    let mut chosen = Vec::new();
+    go(parts, 0, target, &mut chosen).then_some(chosen)
+}
+
+/// Whether a debit may be the payment of a fixed payment: a debit of a spread payment's category
+/// (any account), or one of exactly a fixed payment's amount, from its account, within
+/// [`MATCH_DAYS`] of a due day, whatever it is filed as. Wider than [`spend_seen`]'s matching (it
+/// ignores the category, which debit is nearest and the account's role), so a caller that must
+/// never turn a paid bill into spending (the note rule, F-C3) can refuse on it, and gets the same
+/// answer before and after a statement re-files the row.
+pub fn may_pay_fixed(category: &str, account_id: Option<&str>, amount: i64, on: Date, commitments: &[CommitmentIn]) -> bool {
+    let window = (on - Duration::days(MATCH_DAYS), on + Duration::days(MATCH_DAYS + 1));
+    commitments.iter().filter(|c| c.active).any(|c| {
+        if c.spread {
+            return !c.category.is_empty() && c.category == category;
+        }
+        c.amount == amount
+            && account_id.is_none_or(|a| c.account_id.as_deref() == Some(a))
+            && !commitment_dates(c, window.0, window.1).is_empty()
+    })
+}
+
+/// Whether a debit may be a payment into an account kept for Dates (a trips RD, `Bucket::Dates`):
+/// a fixed payment into one, of exactly this amount, from this account, on any day.
+pub fn may_pay_dates_rd(account_id: Option<&str>, amount: i64, commitments: &[CommitmentIn]) -> bool {
+    commitments
+        .iter()
+        .any(|c| c.bucket == Bucket::Dates && c.amount == amount && account_id.is_none_or(|a| c.account_id.as_deref() == Some(a)))
+}
+
+/// What the bank rows say about this period.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct SpendSeen {
+    /// Spending against the allowance.
+    pub spent: i64,
+    /// Fixed payments seen paid (a spread one once its debits reach its amount).
+    pub paid: Vec<String>,
+    /// For each spread payment: what has paid it so far, never past its amount.
+    pub spread_paid: Vec<(String, i64)>,
+    /// For each bank row that paid a spread payment: (txn_id, how much of it).
+    pub covered: Vec<(String, i64)>,
+    /// The bank rows matched to a fixed payment (txn_ids): never spending.
+    pub matched: Vec<String>,
+}
+
+impl SpendSeen {
+    /// For a spread fixed payment, what has paid it so far this period.
+    pub fn spread_of(&self, c: &CommitmentIn) -> Option<i64> {
+        (c.spread && !c.id.is_empty()).then(|| self.spread_paid.iter().find(|(id, _)| *id == c.id).map_or(0, |(_, p)| *p))
+    }
+}
+
+/// Spending and fixed payments seen paid in `[from, to]`. Pass-through rows (CRED pairs) are never
+/// counted. A spread payment takes, in order, the withdrawals answered as it, then debits of its
+/// category from any own account, oldest first, up to its amount; a debit answered as a bill is
+/// counted only through its answer (PF9). Only spending-account debits count against the allowance,
+/// and reserve withdrawals answered "Just spending" (S5-R1).
+pub fn spend_seen(input: &PlanInput, from: Date, to: Date) -> SpendSeen {
+    spend_seen_rows(input, &input.bank_rows, from, to)
+}
+
+/// [`spend_seen`] over `bank_rows` in place of the input's own (the week reads a pay period before
+/// this one with that period's rows, S4-R9); everything else comes from `input`.
+pub fn spend_seen_rows(input: &PlanInput, bank_rows: &[BankRow], from: Date, to: Date) -> SpendSeen {
+    let answered: HashSet<&str> = input.answered_bills.iter().map(|a| a.txn_id.as_str()).collect();
+    let rows: Vec<&BankRow> = bank_rows
+        .iter()
+        .filter(|r| !r.pass_through && r.on >= from && r.on <= to && !answered.contains(r.txn_id.as_str()))
+        .collect();
+    let is_spend_row = |r: &BankRow| r.role == Role::Spending && (r.debit || r.category == "refund");
+    let spend_rows: Vec<usize> = (0..rows.len()).filter(|&i| is_spend_row(rows[i])).collect();
+    let spend_accounts: Vec<&str> = input.accounts.iter().filter(|a| a.role == Role::Spending).map(|a| a.id.as_str()).collect();
+
+    let single: Vec<&CommitmentIn> = input.commitments.iter().filter(|c| !c.spread).collect();
+    let spend_view: Vec<&BankRow> = spend_rows.iter().map(|&i| rows[i]).collect();
+    let pairs = matched_payments(&spend_view, &single, &spend_accounts, from, to);
+    let matched: HashSet<usize> = pairs.iter().map(|(r, _)| spend_rows[*r]).collect();
+    let mut paid: Vec<String> = pairs.into_iter().map(|(_, c)| single[c].id.clone()).collect();
+
+    let mut covered = vec![0i64; rows.len()];
+    let mut order: Vec<usize> = (0..rows.len()).collect();
+    order.sort_by_key(|&i| (rows[i].on, i));
+    let mut spread_paid = Vec::new();
+    for c in input.commitments.iter().filter(|c| c.spread && c.active && !c.id.is_empty()) {
+        let owed = (commitment_dates(c, from, to + Duration::days(1)).len().max(1) as i64).saturating_mul(c.amount);
+        let mut got = 0i64;
+        for a in input.answered_bills.iter().filter(|a| a.commitment_id == c.id && a.on >= from && a.on <= to) {
+            got = got.saturating_add(a.amount.max(0).min(owed.saturating_sub(got).max(0)));
+        }
+        for &i in &order {
+            let r = rows[i];
+            if got >= owed || matched.contains(&i) || !r.debit || c.category.is_empty() || r.category != c.category {
+                continue;
+            }
+            let take = r.amount.saturating_sub(covered[i]).min(owed.saturating_sub(got)).max(0);
+            covered[i] = covered[i].saturating_add(take);
+            got = got.saturating_add(take);
+        }
+        if got >= owed {
+            paid.push(c.id.clone());
+        }
+        spread_paid.push((c.id.clone(), got));
+    }
+
+    let spent = spend_rows
+        .iter()
+        .filter(|i| !matched.contains(i))
+        .map(|&i| (rows[i], covered[i]))
+        .map(|(r, cov)| spend_amount(r, cov))
+        .fold(0i64, i64::saturating_add)
+        // Reserve withdrawals answered "Just spending" are your own spending too (S5-R1).
+        .saturating_add(input.myself_spent(from, to))
+        .max(0);
+    paid.sort();
+    paid.dedup();
+    let covered = (0..rows.len()).filter(|&i| covered[i] > 0).map(|i| (rows[i].txn_id.clone(), covered[i])).collect();
+    let mut matched: Vec<String> = matched.iter().map(|&i| rows[i].txn_id.clone()).collect();
+    matched.sort();
+    SpendSeen { spent, paid, spread_paid, covered, matched }
+}
+
+/// One spread payment and what has paid it so far this period.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
+pub struct SpreadPaid {
+    pub commitment_id: String,
+    pub paid_paise: i64,
+}
+
+/// Spending so far this period against the spending allowance.
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
+pub struct Spending {
+    /// False when card snapshots can't tell us, so `spent_paise` is unknown.
+    pub tracked: bool,
+    pub spent_paise: i64,
+    /// Allowance assumed used before tracking started, at an even pace.
+    pub before_tracking_paise: i64,
+    pub allowance_paise: i64,
+    /// Personal left plus Dates left, each counted from zero.
+    pub left_paise: i64,
+    pub overspend_paise: i64,
+    /// The allowance less your share of Dates and want goals (skipped needs added back).
+    pub personal_allowance_paise: i64,
+    pub personal_left_paise: i64,
+    /// The Dates part, when you share Dates.
+    pub dates: Option<DatesSpending>,
+    /// Fixed payments seen paid this period.
+    pub paid_commitments: Vec<String>,
+    /// Spread payments and what has paid them so far.
+    pub spread_paid: Vec<SpreadPaid>,
+}
+
+/// The Dates part of the allowance: your share of the Dates budget plus the partner's spending
+/// money, less what has gone on dates. `left_paise` is negative when dates went over.
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq, ts_rs::TS)]
+pub struct DatesSpending {
+    pub allowance_paise: i64,
+    pub spent_paise: i64,
+    pub left_paise: i64,
+}
+
+/// The Dates part of the allowance this month: (your share, everything for Dates less what goes
+/// into a Dates RD). `None` without Dates.
+pub fn dates_allowance(input: &PlanInput) -> Option<(i64, i64)> {
+    let d = input.dates?;
+    let yours = d.budget.saturating_sub(d.partner_covers).max(0);
+    Some((yours, yours.saturating_add(input.partner.spending()).saturating_sub(input.dates_saving_now()).max(0)))
+}
+
+/// The spending allowance, split into Personal and Dates when you share Dates: actual spend when
+/// known, else an even pace over the period. Neither part going over eats the other.
+pub fn spending_of(input: &PlanInput, period: &Period, budget: &Budget, seen: &SpendSeen, wants_in_period: i64) -> Spending {
+    let allowance = budget.spending_paise;
+    let wants_listed = budget.wants_listed_paise;
+    let cards = &input.cards;
+    let bank_spent = seen.spent;
+    // With no cards, the bank's own debits are the whole picture once there are any.
+    let tracked = if cards.is_empty() { bank_spent > 0 } else { cards.iter().all(|c| c.spent_this_period.is_some()) };
+    let card_spent = cards.iter().filter_map(|c| c.spent_this_period).fold(0i64, i64::saturating_add);
+    let spent = if tracked { card_spent.saturating_add(bank_spent.max(0)) } else { card_spent };
+
+    let split = dates_allowance(input);
+    let personal = match split {
+        Some((yours, _)) => allowance.saturating_sub(input.partner.spending()).saturating_sub(yours),
+        None => allowance,
+    }
+    .saturating_sub(budget.wants_goals_paise)
+    .saturating_add(budget.skipped_paise)
+    .max(0);
+    // Taken back out of envelopes and moved to the spending account this period (S3-R14): it is
+    // personal money again, all of it now (it arrived in the period, so none of it is "before
+    // tracking", and it is not paced over the period).
+    let back = back_from_envelopes(input, period.start);
+    let dates = split.map(|(_, all)| {
+        let spent = input.dates.map_or(0, |d| d.spent.max(0));
+        DatesSpending { allowance_paise: all, spent_paise: spent, left_paise: all.saturating_sub(spent) }
+    });
+    let personal_spent = spent.saturating_sub(dates.map_or(0, |d| d.spent_paise)).max(0);
+
+    let before_tracking = match (tracked, cards.iter().filter_map(|c| c.tracked_since).min()) {
+        (true, Some(b)) => scale(personal, (b - period.start).whole_days().clamp(0, period.days_total), period.days_total),
+        _ => 0,
+    };
+    let personal_raw = if tracked {
+        personal.saturating_sub(wants_listed).saturating_sub(before_tracking).saturating_sub(personal_spent)
+    } else {
+        period.prorate(personal).saturating_sub(wants_in_period)
+    }
+    .saturating_add(back);
+    let personal_left = personal_raw.max(0);
+    let dates_left = dates.map_or(0, |d| d.left_paise.max(0));
+    let overspend = if tracked { personal_raw.saturating_neg().max(0) } else { 0 }
+        .saturating_add(dates.map_or(0, |d| d.left_paise.saturating_neg().max(0)));
+    Spending {
+        tracked,
+        spent_paise: spent,
+        before_tracking_paise: before_tracking,
+        allowance_paise: allowance,
+        left_paise: personal_left.saturating_add(dates_left),
+        overspend_paise: overspend,
+        personal_allowance_paise: personal.saturating_add(back),
+        personal_left_paise: personal_left,
+        dates,
+        paid_commitments: seen.paid.clone(),
+        spread_paid: seen.spread_paid.iter().map(|(id, p)| SpreadPaid { commitment_id: id.clone(), paid_paise: *p }).collect(),
+    }
+}
+
+#[cfg(test)]
+#[path = "spending_tests.rs"]
+mod tests;

@@ -1,0 +1,564 @@
+//! Cards, EMIs, pending charges, the bills calendar and the reminders link through the API (the old
+//! paths and bodies, `/api/card/*`, `/api/bills`, `/api/reminders/*`): a card is its owner's alone;
+//! a statement closed since the last snapshot makes the old unbilled the bill due; an EMI ages with
+//! the calendar; moving card money shifts the earmark from "to move" to the reserve; an imported feed
+//! link still answers.
+
+use axum::http::{Method, StatusCode};
+use joy_next::{http::build_router_with, state::AppState};
+use serde_json::{json, Value};
+use time::macros::datetime;
+
+use crate::common::{app_with, Res, Session, TestApp, COUNTER};
+
+async fn app() -> TestApp {
+    // 5 Oct 2026, 10:00 in India.
+    app_with(|s| s.at(datetime!(2026-10-05 04:30:00 UTC)), |_| axum::Router::new()).await
+}
+
+async fn person(t: &TestApp) -> Session {
+    let real = TestApp { app: build_router_with(AppState::for_tests(t.db.clone()), axum::Router::new()), db: t.db.clone() };
+    real.sign_up(&format!("card{}", COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed))).await
+}
+
+async fn get_as(t: &TestApp, s: &Session, path: &str) -> Res {
+    t.call(Method::GET, path, &[("authorization", &s.bearer())], None).await
+}
+
+async fn post_as(t: &TestApp, s: &Session, path: &str, body: Value) -> Res {
+    t.call(Method::POST, path, &[("authorization", &s.bearer())], Some(body)).await
+}
+
+async fn ok(t: &TestApp, s: &Session, path: &str, body: Value) -> Value {
+    let r = post_as(t, s, path, body).await;
+    assert_eq!(r.status, StatusCode::OK, "{path}: {}", r.text);
+    r.json
+}
+
+async fn account(t: &TestApp, s: &Session, name: &str, role: &str, balance: i64) -> String {
+    let id = format!("a{}", COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+    t.exec(&format!(
+        "INSERT INTO accounts (account_id, user_id, name, kind, balance_paise, base_paise, role, balance_as_of, balance_source)
+         VALUES ('{id}', '{}', '{name}', 'bank', {balance}, {balance}, '{role}', '2026-10-01T04:00:00Z', 'typed')",
+        s.user_id
+    ))
+    .await;
+    id
+}
+
+/// A card; `cycle` is (statement day, due day).
+async fn card(t: &TestApp, s: &Session, cycle: Option<(i64, i64)>, pay_from: Option<&str>) -> String {
+    let mut body = json!({"card_name": "Everyday", "card_bank": "Bank", "card_primary_color": [1, 2, 3], "card_secondary_color": [4, 5, 6], "last_4_digits": "7420"});
+    if let Some((sd, dd)) = cycle {
+        body["statement_day"] = json!(sd);
+        body["due_day"] = json!(dd);
+    }
+    if let Some(a) = pay_from {
+        body["pay_from_account_id"] = json!(a);
+    }
+    ok(t, s, "/api/card/create", body).await["card_id"].as_str().unwrap().to_string()
+}
+
+async fn snapshot(t: &TestApp, s: &Session, card_id: &str, body: Value) -> Value {
+    let mut b = body;
+    b["card_id"] = json!(card_id);
+    ok(t, s, "/api/card/snapshot", b).await
+}
+
+async fn breakdown(t: &TestApp, s: &Session, card_id: &str) -> Value {
+    ok(t, s, "/api/card/breakdown", json!({"card_id": card_id})).await
+}
+
+async fn summary(t: &TestApp, s: &Session) -> Value {
+    let r = get_as(t, s, "/api/dashboard/summary").await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    r.json
+}
+
+/// An earmark of an account in the summary, by kind.
+fn mark(summary: &Value, account_id: &str, kind: &str) -> i64 {
+    let a = summary["accounts"].as_array().unwrap().iter().find(|a| a["account_id"] == account_id).unwrap();
+    a["earmarks"].as_array().unwrap().iter().filter(|m| m["kind"] == kind).map(|m| m["paise"].as_i64().unwrap()).sum()
+}
+
+fn balance(summary: &Value, account_id: &str) -> i64 {
+    summary["accounts"].as_array().unwrap().iter().find(|a| a["account_id"] == account_id).unwrap()["balance_paise"].as_i64().unwrap()
+}
+
+// ---------- ported from the old app ----------
+
+#[tokio::test]
+async fn a_card_is_its_owners_alone() {
+    let t = app().await;
+    let (me, other) = (person(&t).await, person(&t).await);
+    let id = card(&t, &me, None, None).await;
+    snapshot(&t, &me, &id, json!({"total_due_paise": 50_000, "outstanding_paise": 50_000})).await;
+    let emi = ok(&t, &me, "/api/card/emi/create", json!({"card_id": id, "label": "Phone", "monthly_paise": 1_000, "remaining_principal_paise": 6_000, "months_left": 6})).await["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let charge = ok(&t, &me, "/api/card/pending/create", json!({"card_id": id, "label": "Hotel hold", "amount_paise": 5_000})).await["id"].as_str().unwrap().to_string();
+
+    for (path, body) in [
+        ("/api/card/get_card", json!({"card_id": id})),
+        ("/api/card/history", json!({"card_id": id})),
+        ("/api/card/reset", json!({"card_id": id})),
+        ("/api/card/delete", json!({"card_id": id})),
+        ("/api/card/delete_transaction", json!({"card_id": id, "transaction_id": "x"})),
+        ("/api/card/snapshot", json!({"card_id": id, "total_due_paise": 1, "outstanding_paise": 1})),
+        ("/api/card/breakdown", json!({"card_id": id})),
+        ("/api/card/update", json!({"card_id": id, "card_name": "Mine now", "card_bank": "B", "card_primary_color": [0, 0, 0], "card_secondary_color": [0, 0, 0]})),
+        ("/api/card/emi/create", json!({"card_id": id, "label": "X", "monthly_paise": 1, "remaining_principal_paise": 1, "months_left": 1})),
+        ("/api/card/emi/update", json!({"emi_id": emi, "label": "X", "monthly_paise": 1, "remaining_principal_paise": 1, "months_left": 1})),
+        ("/api/card/emi/delete", json!({"emi_id": emi})),
+        ("/api/card/pending/create", json!({"card_id": id, "label": "X", "amount_paise": 1})),
+        ("/api/card/pending/clear", json!({"charge_id": charge})),
+    ] {
+        assert_eq!(post_as(&t, &other, path, body).await.status, StatusCode::NOT_FOUND, "{path}");
+    }
+    let mine = get_as(&t, &me, "/api/card/get_all_cards").await.json;
+    let theirs = get_as(&t, &other, "/api/card/get_all_cards").await.json;
+    assert!(mine.to_string().contains(&id));
+    assert_eq!(theirs["cards"].as_array().unwrap().len(), 0);
+    assert_eq!(mine["cards"][0]["last_total_due_paise"], 50_000, "nothing the other person sent changed it");
+    let b = breakdown(&t, &me, &id).await;
+    assert_eq!((b["emis"].as_array().unwrap().len(), b["pending_charges"].as_array().unwrap().len()), (1, 1), "{b}");
+    assert_eq!(b["card_name"], "Everyday");
+
+    // A pay-from account that isn't theirs is refused (400, as the old app did).
+    let theirs_acct = account(&t, &other, "Theirs", "reserve", 0).await;
+    let r = post_as(&t, &me, "/api/card/create", json!({"card_name": "X", "card_bank": "B", "card_primary_color": [0, 0, 0], "card_secondary_color": [0, 0, 0], "pay_from_account_id": theirs_acct})).await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.text);
+}
+
+#[tokio::test]
+async fn card_list_colours_and_get_card() {
+    let t = app().await;
+    let me = person(&t).await;
+    let r = ok(&t, &me, "/api/card/create", json!({"card_name": "Millennia", "card_bank": "HDFC", "card_primary_color": [0, 0, 0], "card_secondary_color": [255, 255, 255], "statement_day": 20, "due_day": 8})).await;
+    let id = r["card_id"].as_str().unwrap().to_string();
+    assert_eq!(r["status"], true);
+    let list = get_as(&t, &me, "/api/card/get_all_cards").await.json;
+    let cards = list["cards"].as_array().unwrap();
+    assert_eq!(cards.len(), 1);
+    assert_eq!((cards[0]["card_name"].as_str(), cards[0]["card_primary_color"].as_i64(), cards[0]["card_secondary_color"].as_i64()), (Some("Millennia"), Some(0), Some(0xFF_FFFF)));
+    let c = ok(&t, &me, "/api/card/get_card", json!({"card_id": id})).await;
+    assert_eq!((c["statement_day"].as_i64(), c["due_day"].as_i64(), c["last_total_due_paise"].as_i64()), (Some(20), Some(8), Some(0)), "{c}");
+    assert_eq!(c["card_secondary_color"], json!([255, 255, 255]));
+
+    // Update keeps the cycle when it is left out, as the old COALESCE did.
+    ok(&t, &me, "/api/card/update", json!({"card_id": id, "card_name": "Regalia", "card_bank": "HDFC", "card_primary_color": [1, 1, 1], "card_secondary_color": [2, 2, 2]})).await;
+    let c = ok(&t, &me, "/api/card/get_card", json!({"card_id": id})).await;
+    assert_eq!((c["card_name"].as_str(), c["statement_day"].as_i64()), (Some("Regalia"), Some(20)));
+
+    for bad in [json!({"statement_day": 0}), json!({"due_day": 32}), json!({"card_name": "  "}), json!({"credit_limit_paise": -1})] {
+        let mut body = json!({"card_name": "X", "card_bank": "B", "card_primary_color": [0, 0, 0], "card_secondary_color": [0, 0, 0]});
+        for (k, v) in bad.as_object().unwrap() {
+            body[k] = v.clone();
+        }
+        assert_eq!(post_as(&t, &me, "/api/card/create", body).await.status, StatusCode::UNPROCESSABLE_ENTITY, "{bad}");
+    }
+}
+
+#[tokio::test]
+async fn card_totals_are_exact_to_the_paisa() {
+    let t = app().await;
+    let me = person(&t).await;
+    let id = card(&t, &me, None, None).await;
+    // ₹1,23,45,678.91 is more than an f32 can hold to the paisa.
+    snapshot(&t, &me, &id, json!({"total_due_paise": 0, "outstanding_paise": 1_234_567_891_i64, "unbilled_spent_paise": 0, "unbilled_credit_paise": 0})).await;
+    let b = snapshot(&t, &me, &id, json!({"total_due_paise": 0, "outstanding_paise": 1_234_567_890_i64, "unbilled_spent_paise": 0, "unbilled_credit_paise": 0})).await;
+    assert!(b["transaction_id"].is_string() && b["snapshot_id"].is_string(), "{b}");
+
+    let cards = get_as(&t, &me, "/api/card/get_all_cards").await.json;
+    assert_eq!(cards["cards"][0]["last_total_due_paise"], 1_234_567_890_i64);
+    assert_eq!(cards["cards"][0]["last_delta_paise"], -1);
+    let h = ok(&t, &me, "/api/card/history", json!({"card_id": id})).await;
+    assert_eq!(h["histories"][1]["total_due_input_paise"], 1_234_567_891_i64, "{h}");
+    for outstanding in [-1, 100_000_000_000_001_i64] {
+        let r = post_as(&t, &me, "/api/card/snapshot", json!({"card_id": id, "total_due_paise": 0, "outstanding_paise": outstanding, "unbilled_spent_paise": 0, "unbilled_credit_paise": 0})).await;
+        assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{outstanding}: {}", r.text);
+    }
+    let created: String = sqlx::query_scalar("SELECT created_at FROM card_snapshots WHERE card_id = ? ORDER BY rowid LIMIT 1").bind(&id).fetch_one(&t.db).await.unwrap();
+    assert_eq!(created, "2026-10-05T04:30:00Z", "created_at comes from the app's clock");
+}
+
+#[tokio::test]
+async fn deleting_a_card_entry_steps_back_and_reset_clears_all() {
+    let t = app().await;
+    let me = person(&t).await;
+    pay_on_the_first(&t, &me).await;
+    let id = card(&t, &me, None, None).await;
+    snapshot(&t, &me, &id, json!({"total_due_paise": 10_000, "outstanding_paise": 10_000})).await;
+    let tid = snapshot(&t, &me, &id, json!({"total_due_paise": 25_000, "outstanding_paise": 25_000})).await["transaction_id"].as_str().unwrap().to_string();
+    assert_eq!(post_as(&t, &me, "/api/card/delete_transaction", json!({"card_id": id, "transaction_id": tid})).await.status, StatusCode::OK);
+    assert_eq!(post_as(&t, &me, "/api/card/delete_transaction", json!({"card_id": id, "transaction_id": tid})).await.status, StatusCode::NOT_FOUND);
+    let list = get_as(&t, &me, "/api/card/get_all_cards").await.json;
+    assert_eq!((list["cards"][0]["last_total_due_paise"].as_i64(), list["cards"][0]["last_delta_paise"].as_i64()), (Some(10_000), Some(10_000)), "{list}");
+    assert_eq!(breakdown(&t, &me, &id).await["due_now_paise"], 10_000);
+
+    // Resetting forgets its balance snapshots, so the balance really is zero.
+    ok(&t, &me, "/api/card/reset", json!({"card_id": id})).await;
+    assert_eq!(ok(&t, &me, "/api/card/history", json!({"card_id": id})).await["histories"].as_array().unwrap().len(), 0);
+    let b = breakdown(&t, &me, &id).await;
+    assert_eq!((b["due_now_paise"].as_i64(), b["next_bill_est_paise"].as_i64()), (Some(0), Some(0)), "{b}");
+
+    assert_eq!(post_as(&t, &me, "/api/card/delete", json!({"card_id": id})).await.status, StatusCode::OK);
+    assert_eq!(post_as(&t, &me, "/api/card/delete", json!({"card_id": id})).await.status, StatusCode::NOT_FOUND);
+    assert_eq!(get_as(&t, &me, "/api/card/get_all_cards").await.json["cards"].as_array().unwrap().len(), 0);
+}
+
+#[tokio::test]
+async fn an_old_pending_charge_is_flagged_not_silently_dropped() {
+    let t = app().await;
+    let me = person(&t).await;
+    let id = card(&t, &me, Some((5, 25)), None).await;
+    ok(&t, &me, "/api/card/pending/create", json!({"card_id": id, "label": "Fresh", "amount_paise": 10_000})).await;
+    ok(&t, &me, "/api/card/pending/create", json!({"card_id": id, "label": "Old", "amount_paise": 25_000})).await;
+    t.exec("UPDATE pending_charges SET created_at = '2026-08-20T04:30:00Z' WHERE label = 'Old'").await;
+    for bad in [json!({"card_id": id, "label": " ", "amount_paise": 1}), json!({"card_id": id, "label": "X", "amount_paise": 0})] {
+        assert_eq!(post_as(&t, &me, "/api/card/pending/create", bad).await.status, StatusCode::UNPROCESSABLE_ENTITY);
+    }
+
+    let v = breakdown(&t, &me, &id).await;
+    let rows = v["pending_charges"].as_array().unwrap();
+    assert_eq!(rows.len(), 2, "the old one is still listed: {v}");
+    let old = rows.iter().find(|r| r["label"] == "Old").unwrap();
+    let fresh = rows.iter().find(|r| r["label"] == "Fresh").unwrap();
+    assert_eq!((old["stale"].as_bool(), fresh["stale"].as_bool()), (Some(true), Some(false)));
+    assert_eq!(v["stale_pending_paise"], 25_000, "and the card says how much is being left out");
+    assert_eq!(v["next_bill_est_paise"], 10_000, "the estimate still counts only the recent one");
+
+    let fresh_id = fresh["charge_id"].as_str().unwrap();
+    ok(&t, &me, "/api/card/pending/clear", json!({"charge_id": fresh_id})).await;
+    assert_eq!(post_as(&t, &me, "/api/card/pending/clear", json!({"charge_id": fresh_id})).await.status, StatusCode::NOT_FOUND, "cleared once");
+    let v = breakdown(&t, &me, &id).await;
+    assert_eq!((v["next_bill_est_paise"].as_i64(), v["pending_charges"].as_array().unwrap().len()), (Some(0), 1));
+    let cleared: String = sqlx::query_scalar("SELECT cleared_at FROM pending_charges WHERE charge_id = ?").bind(fresh_id).fetch_one(&t.db).await.unwrap();
+    assert_eq!(cleared, "2026-10-05T04:30:00Z");
+}
+
+#[tokio::test]
+async fn an_emi_is_checked_updated_and_deleted() {
+    let t = app().await;
+    let me = person(&t).await;
+    let id = card(&t, &me, None, None).await;
+    let base = json!({"card_id": id, "label": "Phone", "monthly_paise": 577_500, "remaining_principal_paise": 3_299_900, "months_left": 6});
+    for (k, v) in [("label", json!(" ")), ("monthly_paise", json!(-1)), ("months_left", json!(10_000)), ("remaining_principal_paise", json!(100_000_000_000_001_i64))] {
+        let mut b = base.clone();
+        b[k] = v;
+        assert_eq!(post_as(&t, &me, "/api/card/emi/create", b).await.status, StatusCode::UNPROCESSABLE_ENTITY, "{k}");
+    }
+    let emi = ok(&t, &me, "/api/card/emi/create", base.clone()).await["id"].as_str().unwrap().to_string();
+    let as_of: String = sqlx::query_scalar("SELECT as_of_month FROM card_emis WHERE emi_id = ?").bind(&emi).fetch_one(&t.db).await.unwrap();
+    assert_eq!(as_of, "2026-10", "the numbers typed are true as of this month");
+    t.exec(&format!("UPDATE card_emis SET as_of_month = '2026-08' WHERE emi_id = '{emi}'")).await;
+    ok(&t, &me, "/api/card/emi/update", json!({"emi_id": emi, "label": "Phone", "monthly_paise": 577_500, "remaining_principal_paise": 2_310_000, "months_left": 4})).await;
+    let row: (i64, String) = sqlx::query_as("SELECT months_left, as_of_month FROM card_emis WHERE emi_id = ?").bind(&emi).fetch_one(&t.db).await.unwrap();
+    assert_eq!(row, (4, "2026-10".into()), "an update is true as of this month again");
+    ok(&t, &me, "/api/card/emi/delete", json!({"emi_id": emi})).await;
+    assert_eq!(post_as(&t, &me, "/api/card/emi/delete", json!({"emi_id": emi})).await.status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn a_card_created_twice_with_one_key_is_once() {
+    let t = app().await;
+    let me = person(&t).await;
+    let body = json!({"card_name": "Visa", "card_bank": "HDFC", "card_primary_color": [0, 0, 0], "card_secondary_color": [0, 0, 0]});
+    let bearer = me.bearer();
+    let headers = [("authorization", bearer.as_str()), ("idempotency-key", "card-1")];
+    let a = t.call(Method::POST, "/api/card/create", &headers, Some(body.clone())).await;
+    let b = t.call(Method::POST, "/api/card/create", &headers, Some(body)).await;
+    assert_eq!((a.status, b.status), (StatusCode::OK, StatusCode::OK));
+    assert_eq!(a.json["card_id"], b.json["card_id"]);
+    assert_eq!(get_as(&t, &me, "/api/card/get_all_cards").await.json["cards"].as_array().unwrap().len(), 1);
+}
+
+// ---------- the brief's tests ----------
+
+#[tokio::test]
+async fn statement_closed_since_snapshot_moves_unbilled_to_due() {
+    let t = app().await;
+    let me = person(&t).await;
+    // Billed on the 1st, due on the 20th: on 5 Oct the last statement closed on 1 Oct.
+    let id = card(&t, &me, Some((1, 20)), None).await;
+    snapshot(&t, &me, &id, json!({"total_due_paise": 0, "outstanding_paise": 500_000, "unbilled_spent_paise": 500_000, "unbilled_credit_paise": 0})).await;
+    let b = breakdown(&t, &me, &id).await;
+    assert_eq!((b["due_now_paise"].as_i64(), b["next_bill_est_paise"].as_i64()), (Some(0), Some(500_000)), "read after the statement: still the next bill: {b}");
+    assert_eq!((b["due_date"].as_str(), b["next_due_date"].as_str(), b["next_statement_date"].as_str()), (Some("2026-10-20"), Some("2026-11-20"), Some("2026-11-01")));
+
+    // Read on 28 Sep, before the statement of 1 Oct: what was unbilled is now the bill due.
+    t.exec(&format!("UPDATE card_snapshots SET created_at = '2026-09-28T06:00:00Z' WHERE card_id = '{id}'")).await;
+    ok(&t, &me, "/api/card/pending/create", json!({"card_id": id, "label": "Not posted yet", "amount_paise": 7_000})).await;
+    let b = breakdown(&t, &me, &id).await;
+    assert_eq!((b["due_now_paise"].as_i64(), b["next_bill_est_paise"].as_i64()), (Some(500_000), Some(7_000)), "{b}");
+    // The breakdown is the plan's card.
+    let s = summary(&t, &me).await;
+    let c = s["cards"].as_array().unwrap().iter().find(|c| c["card_id"] == id.as_str()).unwrap();
+    assert_eq!((c["due_now_paise"].as_i64(), c["next_bill_est_paise"].as_i64()), (Some(500_000), Some(7_000)));
+}
+
+#[tokio::test]
+async fn emi_ages_to_this_month() {
+    let t = app().await;
+    let me = person(&t).await;
+    let id = card(&t, &me, None, None).await;
+    let emi = ok(&t, &me, "/api/card/emi/create", json!({"card_id": id, "label": "Phone", "monthly_paise": 577_500, "remaining_principal_paise": 3_465_000, "months_left": 6})).await["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    // True as of August with 6 months left; it is October now.
+    t.exec(&format!("UPDATE card_emis SET as_of_month = '2026-08' WHERE emi_id = '{emi}'")).await;
+    // The bank shows the loan principal still owed plus ₹1,000 spent; no unbilled numbers.
+    snapshot(&t, &me, &id, json!({"total_due_paise": 0, "outstanding_paise": 2_310_000 + 100_000})).await;
+    let b = breakdown(&t, &me, &id).await;
+    let e = &b["emis"][0];
+    assert_eq!((e["months_left"].as_i64(), e["remaining_principal_paise"].as_i64(), e["monthly_paise"].as_i64()), (Some(4), Some(2_310_000), Some(577_500)), "{b}");
+    assert_eq!(b["next_bill_est_paise"], 100_000 + 577_500, "the spend plus this month's instalment: {b}");
+    assert_eq!(b["loan_not_due_paise"], 2_310_000 - 577_500);
+
+    // Past its last month it stops counting, but stays listed so it can be removed.
+    t.exec(&format!("UPDATE card_emis SET as_of_month = '2026-03' WHERE emi_id = '{emi}'")).await;
+    let b = breakdown(&t, &me, &id).await;
+    assert_eq!((b["emis"][0]["months_left"].as_i64(), b["emis"][0]["monthly_paise"].as_i64()), (Some(0), Some(577_500)), "{b}");
+}
+
+#[tokio::test]
+async fn card_money_earmark_follows_covered() {
+    let t = app().await;
+    let me = person(&t).await;
+    let hdfc = account(&t, &me, "HDFC", "spending", 10_000_000).await;
+    let kotak = account(&t, &me, "Kotak", "reserve", 5_000_000).await;
+    // Billed on the 1st, due on the 20th, paid from Kotak: ₹10,000 due on 20 Oct.
+    let id = card(&t, &me, Some((1, 20)), Some(&kotak)).await;
+    snapshot(&t, &me, &id, json!({"total_due_paise": 1_000_000, "outstanding_paise": 1_000_000, "unbilled_spent_paise": 0, "unbilled_credit_paise": 0})).await;
+    let before = summary(&t, &me).await;
+    let (card_money, to_move) = (mark(&before, &kotak, "card_money"), mark(&before, &hdfc, "card_money_to_move"));
+    assert_eq!((card_money, to_move), (0, 1_000_000), "{}", before["accounts"]);
+
+    let r = post_as(&t, &me, "/api/moves/record", json!({"kind": "card_bill", "key": format!("{id}:2026-10-20"), "amount_paise": 600_000, "mode": "moved", "from_account_id": hdfc, "to_account_id": kotak})).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    let after = summary(&t, &me).await;
+    assert_eq!(mark(&after, &kotak, "card_money"), card_money + 600_000);
+    assert_eq!(mark(&after, &hdfc, "card_money_to_move"), to_move - 600_000);
+    assert_eq!(mark(&after, &kotak, "card_money") + mark(&after, &hdfc, "card_money_to_move"), card_money + to_move, "the card money in all is unchanged");
+    assert_eq!(balance(&after, &hdfc) + balance(&after, &kotak), balance(&before, &hdfc) + balance(&before, &kotak), "no paisa made or lost");
+    let c = after["cards"].as_array().unwrap().iter().find(|c| c["card_id"] == id.as_str()).unwrap();
+    assert_eq!((c["due_covered_paise"].as_i64(), c["to_move_paise"].as_i64()), (Some(600_000), Some(400_000)));
+}
+
+#[tokio::test]
+async fn perfume_every_four_months_through_the_bills_route() {
+    let t = app().await;
+    let me = person(&t).await;
+    let id = ok(&t, &me, "/api/plan/commitment/create",
+        json!({"label": "Perfume", "amount_paise": 400_000, "day_of_month": 10, "category": "shopping", "frequency": "monthly", "every_months": 4, "first_month": "2026-10"})).await["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let r = get_as(&t, &me, "/api/bills?from=2026-10-01&to=2027-07-01").await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    let dates: Vec<&str> = r.json.as_array().unwrap().iter().filter(|b| b["commitment_id"] == id.as_str()).map(|b| b["date"].as_str().unwrap()).collect();
+    assert_eq!(dates, ["2026-10-10", "2027-02-10", "2027-06-10"]);
+    assert!(r.json.as_array().unwrap().iter().all(|b| b["kind"] == "periodic"));
+
+    // The old caller's `?days=`: from today.
+    let r = get_as(&t, &me, "/api/bills?days=30").await;
+    assert_eq!(r.json.as_array().unwrap().iter().map(|b| b["date"].as_str().unwrap()).collect::<Vec<_>>(), ["2026-10-10"], "{}", r.text);
+    let r = get_as(&t, &me, "/api/bills").await;
+    assert_eq!(r.json.as_array().unwrap().len(), 1, "30 days by default");
+    for bad in ["/api/bills?from=2026-10-01&to=2026-10-01", "/api/bills?from=2026-10-01&to=2028-10-02", "/api/bills?from=Oct&to=2026-11-01", "/api/bills?days=0"] {
+        assert_eq!(get_as(&t, &me, bad).await.status, StatusCode::UNPROCESSABLE_ENTITY, "{bad}");
+    }
+}
+
+// ---------- the reminders link ----------
+
+fn file_of(url: &str) -> String {
+    url.rsplit('/').next().unwrap().to_string()
+}
+
+#[tokio::test]
+async fn old_feed_link_still_answers() {
+    let t = app().await;
+    let me = person(&t).await;
+    let token = "0123456789abcdef".repeat(4);
+    // As the importer leaves it.
+    t.exec(&format!("INSERT INTO reminder_feeds (user_id, token, created_at) VALUES ('{}', '{token}', '2026-03-01T10:00:00Z')", me.user_id)).await;
+    let r = t.get(&format!("/api/public/reminders/{token}.ics")).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(r.headers["content-type"], "text/calendar; charset=utf-8");
+    assert_eq!(r.headers["cache-control"], "private, no-store");
+    assert!(r.text.starts_with("BEGIN:VCALENDAR\r\nVERSION:2.0\r\n") && r.text.ends_with("END:VCALENDAR\r\n"), "{}", r.text);
+    assert!(!r.text.contains("BEGIN:VEVENT"), "no events until Stage 4");
+
+    let unknown = "f".repeat(64);
+    assert_eq!(t.get(&format!("/api/public/reminders/{unknown}.ics")).await.status, StatusCode::NOT_FOUND);
+    for bad in [token.clone(), format!("{}.ics", token.to_uppercase()), "not-a-token.ics".into()] {
+        assert_eq!(t.get(&format!("/api/public/reminders/{bad}")).await.status, StatusCode::NOT_FOUND, "{bad}");
+    }
+    // The link the app shows is the imported one.
+    let url = get_as(&t, &me, "/api/reminders/link").await.json["url"].as_str().unwrap().to_string();
+    assert_eq!(url, format!("https://joy.fly.dev/api/public/reminders/{token}.ics"));
+}
+
+#[tokio::test]
+async fn the_link_is_made_once_and_reset_stops_the_old_one() {
+    let t = app().await;
+    let (me, other) = (person(&t).await, person(&t).await);
+    let first = get_as(&t, &me, "/api/reminders/link").await.json["url"].as_str().unwrap().to_string();
+    let again = get_as(&t, &me, "/api/reminders/link").await.json["url"].as_str().unwrap().to_string();
+    assert_eq!(first, again);
+    let theirs = get_as(&t, &other, "/api/reminders/link").await.json["url"].as_str().unwrap().to_string();
+    assert_ne!(first, theirs);
+    let created: String = sqlx::query_scalar("SELECT created_at FROM reminder_feeds WHERE user_id = ?").bind(&me.user_id).fetch_one(&t.db).await.unwrap();
+    assert_eq!(created, "2026-10-05T04:30:00Z");
+    assert_eq!(t.get(&format!("/api/public/reminders/{}", file_of(&first))).await.status, StatusCode::OK);
+
+    let new = ok(&t, &me, "/api/reminders/link/reset", json!({})).await["url"].as_str().unwrap().to_string();
+    assert_ne!(new, first);
+    assert_eq!(t.get(&format!("/api/public/reminders/{}", file_of(&first))).await.status, StatusCode::NOT_FOUND);
+    assert_eq!(t.get(&format!("/api/public/reminders/{}", file_of(&new))).await.status, StatusCode::OK);
+    assert_eq!(get_as(&t, &me, "/api/reminders/link").await.json["url"].as_str().unwrap(), new);
+
+    // Reset with no link yet makes one.
+    let third = person(&t).await;
+    let url = ok(&t, &third, "/api/reminders/link/reset", json!({})).await["url"].as_str().unwrap().to_string();
+    assert_eq!(t.get(&format!("/api/public/reminders/{}", file_of(&url))).await.status, StatusCode::OK);
+    assert_eq!(t.get("/api/reminders/link").await.status, StatusCode::UNAUTHORIZED, "the link itself needs a sign-in");
+}
+
+// ---------- S2-R34: the balance spending is counted from stays ----------
+
+fn card_spent(summary: &Value, card_id: &str) -> Option<i64> {
+    summary["cards"].as_array().unwrap().iter().find(|c| c["card_id"] == card_id).unwrap()["spent_this_period_paise"].as_i64()
+}
+
+/// HDFC with pay on the 1st, so this pay period started on 1 Oct.
+async fn pay_on_the_first(t: &TestApp, me: &Session) {
+    let hdfc = account(t, me, "HDFC", "spending", 10_000_000).await;
+    t.exec(&format!(
+        "INSERT INTO income_sources (income_id, user_id, label, amount_paise, day_of_month, account_id, created_at)
+         VALUES ('pay-{hdfc}', '{}', 'Salary', 10000000, 1, '{hdfc}', '2026-01-01T00:00:00Z')",
+        me.user_id
+    ))
+    .await;
+}
+
+/// HDFC with pay on the 1st (this period starts 1 Oct) and a card added on 1 Aug; a snapshot of
+/// `owed` paise on each `(day, owed)`, the first one starting. The card and the snapshot ids.
+async fn card_with_history(t: &TestApp, me: &Session, snaps: &[(&str, i64)]) -> (String, Vec<String>) {
+    pay_on_the_first(t, me).await;
+    let id = card(t, me, None, None).await;
+    t.exec(&format!("UPDATE cards SET created_at = '2026-08-01T06:00:00Z' WHERE card_id = '{id}'")).await;
+    let mut ids = Vec::new();
+    for (day, owed) in snaps {
+        let s = snapshot(t, me, &id, json!({"total_due_paise": owed, "outstanding_paise": owed})).await["transaction_id"].as_str().unwrap().to_string();
+        t.exec(&format!("UPDATE card_snapshots SET created_at = '{day}T06:00:00Z' WHERE snapshot_id = '{s}'")).await;
+        ids.push(s);
+    }
+    (id, ids)
+}
+
+/// Safe to Spend and the card's spending this period.
+async fn figures(t: &TestApp, me: &Session, card_id: &str) -> (i64, Option<i64>) {
+    let s = summary(t, me).await;
+    (s["safe_to_spend"]["paise"].as_i64().unwrap(), card_spent(&s, card_id))
+}
+
+#[tokio::test]
+async fn the_balance_spending_is_counted_from_cannot_be_deleted() {
+    let t = app().await;
+    // The probe: added 1 Sep, ₹50,000 owed when tracking began on 2 Sep, ₹60,000 on 5 Oct.
+    let me = person(&t).await;
+    let (id, ids) = card_with_history(&t, &me, &[("2026-09-02", 5_000_000), ("2026-10-05", 6_000_000)]).await;
+    let before = figures(&t, &me, &id).await;
+    assert_eq!(before.1, Some(1_000_000), "₹10,000 spent since the base");
+    let r = post_as(&t, &me, "/api/card/delete_transaction", json!({"card_id": id, "transaction_id": ids[0]})).await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.text);
+    assert!(r.json["message"].as_str().unwrap().contains("counted from"), "{}", r.text);
+    assert_eq!(figures(&t, &me, &id).await, before, "nothing changed");
+
+    // Starting on 2 Aug, the base on 20 Sep (the latest on or before 1 Oct), the latest on 5 Oct.
+    let me = person(&t).await;
+    let (id, ids) = card_with_history(&t, &me, &[("2026-08-02", 3_000_000), ("2026-09-20", 4_000_000), ("2026-10-05", 4_500_000)]).await;
+    let before = figures(&t, &me, &id).await;
+    assert_eq!(before.1, Some(500_000));
+    for (n, what) in [(0, "the starting one"), (1, "the base")] {
+        let r = post_as(&t, &me, "/api/card/delete_transaction", json!({"card_id": id, "transaction_id": ids[n]})).await;
+        assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{what}: {}", r.text);
+    }
+    assert_eq!(figures(&t, &me, &id).await, before, "nothing changed");
+    assert_eq!(t.scalar(&format!("SELECT COUNT(*) FROM card_snapshots WHERE card_id = '{id}' AND is_starting = 1")).await, 1, "the start never moves");
+    // The latest one is an entry like any other: it can go (the card steps back to the base).
+    ok(&t, &me, "/api/card/delete_transaction", json!({"card_id": id, "transaction_id": ids[2]})).await;
+    assert_eq!(figures(&t, &me, &id).await.1, Some(0));
+}
+
+#[tokio::test]
+async fn a_cards_only_snapshot_cannot_be_deleted() {
+    let t = app().await;
+    let me = person(&t).await;
+    pay_on_the_first(&t, &me).await;
+    let id = card(&t, &me, None, None).await;
+    let only = snapshot(&t, &me, &id, json!({"total_due_paise": 10_000, "outstanding_paise": 10_000})).await["transaction_id"].as_str().unwrap().to_string();
+    let r = post_as(&t, &me, "/api/card/delete_transaction", json!({"card_id": id, "transaction_id": only})).await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.text);
+    assert_eq!(t.scalar(&format!("SELECT COUNT(*) FROM card_snapshots WHERE card_id = '{id}'")).await, 1);
+    // A non-starting one can still go (the latest-entry case is `deleting_a_card_entry_steps_back_and_reset_clears_all`).
+    let later = snapshot(&t, &me, &id, json!({"total_due_paise": 20_000, "outstanding_paise": 20_000})).await["transaction_id"].as_str().unwrap().to_string();
+    ok(&t, &me, "/api/card/delete_transaction", json!({"card_id": id, "transaction_id": later})).await;
+    let starting: i64 = t.scalar(&format!("SELECT is_starting FROM card_snapshots WHERE snapshot_id = '{only}'")).await;
+    assert_eq!(starting, 1, "the starting one is untouched");
+}
+
+/// Snapshots are dated by their local (India) day, as pay periods are: one taken at 01:30 on
+/// 2 Dec in India (20:00 UTC on 1 Dec) is the base of the period starting 2 Dec, and one taken at
+/// 01:30 on 3 Dec is not (by UTC day it would be).
+#[tokio::test]
+async fn the_base_read_by_local_day_cannot_be_deleted() {
+    // 5 Dec 2026, 10:00 in India; pay on the 2nd, so this pay period started on 2 Dec.
+    let t = app_with(|s| s.at(datetime!(2026-12-05 04:30:00 UTC)), |_| axum::Router::new()).await;
+    let me = person(&t).await;
+    let hdfc = account(&t, &me, "HDFC", "spending", 10_000_000).await;
+    t.exec(&format!(
+        "INSERT INTO income_sources (income_id, user_id, label, amount_paise, day_of_month, account_id, created_at)
+         VALUES ('pay-{hdfc}', '{}', 'Salary', 10000000, 2, '{hdfc}', '2026-01-01T00:00:00Z')",
+        me.user_id
+    ))
+    .await;
+    let id = card(&t, &me, None, None).await;
+    t.exec(&format!("UPDATE cards SET created_at = '2026-11-01T06:00:00Z' WHERE card_id = '{id}'")).await;
+    let mut ids = Vec::new();
+    for (at, owed) in [("2026-11-10T06:00:00Z", 100_000), ("2026-12-01T20:00:00Z", 300_000), ("2026-12-02T20:00:00Z", 400_000), ("2026-12-04T06:00:00Z", 450_000)] {
+        let s = snapshot(&t, &me, &id, json!({"total_due_paise": owed, "outstanding_paise": owed})).await["transaction_id"].as_str().unwrap().to_string();
+        t.exec(&format!("UPDATE card_snapshots SET created_at = '{at}' WHERE snapshot_id = '{s}'")).await;
+        ids.push(s);
+    }
+    let before = figures(&t, &me, &id).await;
+    assert_eq!(before.1, Some(150_000), "spent since the 2 Dec 01:30 base");
+    let r = post_as(&t, &me, "/api/card/delete_transaction", json!({"card_id": id, "transaction_id": ids[1]})).await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.text);
+    assert_eq!(figures(&t, &me, &id).await, before, "nothing changed");
+    // The 3 Dec 01:30 one is an entry like any other.
+    ok(&t, &me, "/api/card/delete_transaction", json!({"card_id": id, "transaction_id": ids[2]})).await;
+    assert_eq!(figures(&t, &me, &id).await.1, Some(150_000));
+}
+
+/// The write path dates a snapshot by the local day too: one posted at 01:00 on 2 Dec in India
+/// (19:30 UTC on 1 Dec) reads as taken on 2 Dec, without any test touching its `created_at`.
+#[tokio::test]
+async fn a_snapshot_posted_before_0530_ist_reads_by_the_local_day() {
+    let at = datetime!(2026-12-01 19:30:00 UTC);
+    let t = app_with(|s| s.at(at), |_| axum::Router::new()).await;
+    let me = person(&t).await;
+    let id = card(&t, &me, None, None).await;
+    snapshot(&t, &me, &id, json!({"total_due_paise": 100_000, "outstanding_paise": 100_000})).await;
+    let stored: String = sqlx::query_scalar("SELECT created_at FROM card_snapshots WHERE card_id = ?").bind(&id).fetch_one(&t.db).await.unwrap();
+    assert_eq!(stored, "2026-12-01T19:30:00Z", "stored as the UTC instant");
+    let b = breakdown(&t, &me, &id).await;
+    assert_eq!(b["last_updated"], "2026-12-02", "{b}");
+    let s = summary(&t, &me).await;
+    let c = s["cards"].as_array().unwrap().iter().find(|c| c["card_id"] == id).unwrap();
+    assert_eq!(c["last_updated"], "2026-12-02");
+}

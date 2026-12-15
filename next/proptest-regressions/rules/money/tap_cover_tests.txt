@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 19353a49a0c32a0a4915273d7b833b0c7b12259a8aa5c851220d408d8bccad3c # shrinks to taps = [Tap { id: "", day: 2026-12-12, order: "0", amount: 150000, from: "hdfc", to: "kotak", held_from: 0, held_to: 0 }], rows = [Row { id: "", to: Some("kotak"), from: None, day: 2026-12-10, order: "0", amount: 150000, held: 50000 }]

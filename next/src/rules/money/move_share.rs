@@ -1,0 +1,116 @@
+//! One goal-contribution row per monthly move (S3-R37, Stage 4 Task 0). The month's money reaches
+//! the reserve in one move or several; each move fills the bills' shares first, then the goals in
+//! plan order, each up to this month's share, and savings get the rest. A move's rows are what it
+//! added on top of the moves before it, under the plan as it stood when it landed: a withdrawal
+//! answered after a move never re-shares it, and a second move never re-shares the first, so an
+//! answered withdrawal's draws, worked out from the money moved before it, stay what they were
+//! (S2-R45).
+
+use super::budget::Budget;
+use super::input::PlanInput;
+use super::plan;
+
+/// One counted allocation move of the current pay period.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MoveIn {
+    /// `tap:<move_id>` for an "I moved" tap, `txn:<to_txn_id>` for a move made from a reserve credit
+    /// (stable across relinks, which recreate bank moves).
+    pub move_ref: String,
+    /// When the money moved (`…Z`): the tap's `created_at`, or a bank move's credit row's instant.
+    pub at: String,
+    pub amount: i64,
+}
+
+/// Where a move's money goes beyond the bills' shares (Stage 4 Task 4 adds the treat jar).
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub enum FillTarget {
+    Goal(String),
+}
+
+/// What `amount` moved so far fills under budget `b`: the reserve's bills and wants shares first,
+/// then what goals put away this period kept (`to_archived`) and what bought goals hold (`frozen`,
+/// S2-R28, F-I3), then each goal in plan order up to its share this month. Goals kept in the spending
+/// account take no move money, nor do frozen goals (their rows stay as they are).
+pub fn fill(b: &Budget, amount: i64, to_archived: i64, frozen: &[(String, i64)]) -> Vec<(FillTarget, i64)> {
+    let held: i64 = frozen.iter().map(|f| f.1.max(0)).fold(0i64, i64::saturating_add);
+    let mut left = amount
+        .saturating_sub(b.reserve_needs_paise)
+        .saturating_sub(b.wants_set_aside_paise)
+        .saturating_sub(to_archived)
+        .saturating_sub(held)
+        .max(0);
+    let mut out = Vec::new();
+    for g in b.goals.iter().filter(|g| !g.keep && !frozen.iter().any(|f| f.0 == g.id)) {
+        let give = g.this_month_paise.max(0).min(left);
+        left -= give;
+        out.push((FillTarget::Goal(g.id.clone()), give));
+    }
+    out
+}
+
+/// One move's share for one target.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MoveShare {
+    pub move_ref: String,
+    pub target: FillTarget,
+    pub paise: i64,
+}
+
+/// Every move's rows ([`fill`] at its cumulative amount less at the one before it), each under the
+/// plan as it stood when the move landed: [`PlanInput::as_moved`] when an answer is dated after it,
+/// else the plan as it stands. Rows of 0 are left out.
+pub fn shares(input: &PlanInput, to_archived: i64, frozen: &[(String, i64)]) -> Vec<MoveShare> {
+    shares_with(input, &plan(input).budget, to_archived, frozen)
+}
+
+/// [`shares`] with today's budget already worked out (`now`).
+pub fn shares_with(input: &PlanInput, now: &Budget, to_archived: i64, frozen: &[(String, i64)]) -> Vec<MoveShare> {
+    let mut out = Vec::new();
+    // The plan at each move, cached by how many answers it keeps (later moves keep at least as many).
+    let mut cached: Option<(usize, Budget)> = None;
+    let mut before = 0i64;
+    for m in &input.allocation.moves {
+        let after = |txn: &str| input.dated.instants.iter().any(|w| w.txn_id == txn && w.at > m.at);
+        let later = input.answers.iter().filter(|a| after(&a.txn_id)).count();
+        let b = if later == 0 {
+            now
+        } else {
+            if cached.as_ref().is_none_or(|c| c.0 != later) {
+                cached = Some((later, plan(&input.as_moved(&m.at)).budget));
+            }
+            &cached.as_ref().expect("cached").1
+        };
+        let upto = before.saturating_add(m.amount.max(0));
+        let was = fill(b, before, to_archived, frozen);
+        for (target, paise) in fill(b, upto, to_archived, frozen) {
+            let had = was.iter().find(|w| w.0 == target).map_or(0, |w| w.1);
+            let paise = paise - had;
+            if paise != 0 {
+                out.push(MoveShare { move_ref: m.move_ref.clone(), target, paise });
+            }
+        }
+        before = upto;
+    }
+    out
+}
+
+/// Goals kept in the spending account: this month's share, set aside there on payday (ref `keep`).
+pub fn keep_shares(b: &Budget) -> Vec<(String, i64)> {
+    b.goals.iter().filter(|g| g.keep && g.this_month_paise > 0).map(|g| (g.id.clone(), g.this_month_paise)).collect()
+}
+
+/// The moves whose rows are the record (F-C2): an answered withdrawal is dated at or after them
+/// (S3-R36: the same second counts as before it), so their rows are never rewritten once written.
+pub fn frozen_moves(input: &PlanInput) -> Vec<&str> {
+    input
+        .allocation
+        .moves
+        .iter()
+        .filter(|m| input.answers.iter().any(|a| input.dated.instants.iter().any(|w| w.txn_id == a.txn_id && w.at >= m.at)))
+        .map(|m| m.move_ref.as_str())
+        .collect()
+}
+
+#[cfg(test)]
+#[path = "move_share_tests.rs"]
+mod tests;

@@ -1,0 +1,41 @@
+import { expect, test } from "./fixtures";
+import { register, uniqueName } from "./helpers";
+import { seedGold } from "./gold";
+
+test("Kotak's gap, explained, answered and gone; a typed balance is checked", async ({ page }) => {
+  await register(page, uniqueName("money"));
+  const { kotak, gold } = await seedGold(page.request);
+
+  await page.goto("/money");
+  const account = page.locator(`#account-${kotak}`);
+  const backup = page.locator('section[aria-labelledby="goals-h"] li').filter({ hasText: "Backup" });
+  await expect(backup).toBeVisible();
+  await expect(backup.getByText(/Back on track by/)).toHaveCount(0);
+  await expect(account.getByText("₹6,839 short")).toBeVisible();
+  await expect(account.getByText(`₹31,870 on ${gold.short} took ₹6,839 of goal money`)).toBeVisible();
+
+  // Today says so too, in red, and links to the account.
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Left to spend until payday" })).toBeVisible();
+  await page.getByRole("link", { name: "Kotak is ₹6,839 short" }).click();
+  await expect(page).toHaveURL(new RegExp(`/money#account-${kotak}$`));
+
+  // Answer the ₹31,870 as Invested: it took goal money, the gap goes, a goal is drawn on.
+  const question = page.locator("article").filter({ hasText: new RegExp(`₹31,870 to .* on ${gold.short}\\. What was it\\?`) });
+  await question.getByRole("button", { name: "Saved or invested" }).click();
+  await question.getByRole("combobox", { name: "How it was saved" }).selectOption("invested");
+  const [answered] = await Promise.all([
+    page.waitForResponse((r) => r.url().endsWith("/api/money/questions/answer")),
+    question.getByRole("button", { name: "Save", exact: true }).click(),
+  ]);
+  expect(answered.ok(), await answered.text()).toBe(true);
+  await expect(account.getByText("₹6,839 short")).toHaveCount(0);
+  // Backup, the lowest priority, gave its money first: it says when it is whole again.
+  await expect(backup.getByText(/Back on track by/)).toBeVisible();
+
+  // The bank app says ₹100 more than joy knew: typed in, the difference is shown.
+  await account.getByRole("button", { name: "Set Kotak balance" }).click();
+  await account.getByRole("textbox", { name: "Kotak balance" }).fill("20,564");
+  await account.getByRole("button", { name: "Save" }).click();
+  await expect(account.getByText("Kotak says ₹20,564; joy expected ₹20,464")).toBeVisible();
+});

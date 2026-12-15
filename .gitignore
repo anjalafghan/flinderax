@@ -1,6 +1,8 @@
 # Rust
 /target
 /target/
+next/target/
+next/compare/target/
 **/*.rs.bk
 # Cargo.lock is committed: joy is an application, so builds (CI, Docker, release) use the same versions.
 
@@ -46,6 +48,10 @@ playwright-report/
 
 # Local copy of production (scripts/pull-prod.sh)
 local-data/
+local-data
 
 # Open work list (names security items; the repo is public)
 OPEN_ITEMS.md
+
+# rebuild workspace scratch
+.superpowers/

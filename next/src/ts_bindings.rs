@@ -1,0 +1,233 @@
+//! TypeScript types generated from the Rust API structs, so the web can't drift from them. The test
+//! writes `web/src/services/generated.ts` with `UPDATE_GOLDEN=1` and fails when the file is stale.
+//! Add a struct by deriving `ts_rs::TS` on it and listing it below. Amounts are paise, well under
+//! 2^53, so `i64` is `number`; a `time::Date` is a `"YYYY-MM-DD"` string (`#[ts(type = "string")]`).
+
+use ts_rs::{Config, Dependency, TS};
+
+use crate::rules::money::{
+    actions::{Action, LedgerAction, LedgerPart},
+    afford::{AffordAnswer, AffordAsk, AffordStep, EmiOut, NewEnvelope, Pay, StepKind, Verdict, When},
+    bills::{BillKind, Upcoming},
+    budget::{Budget, SplitLine},
+    cash::{CardOut, FixedOut, HeldKind, HeldPart, InHand},
+    earmarks::{AccountEarmarks, BankCheck, Earmark, EarmarkKind, Gap, GapCause, QuestionOut},
+    envelopes::{Blocked, EnvelopeOut, EnvelopeStatus, MonthChoice, TakeBackOut, WantsOut},
+    goals::{GoalPlan, GoalStatus},
+    how::{Figure, How, Term},
+    input::{GoalBucket, Role, TakeBackReason},
+    order::{DatesPot, Step},
+    period::{NextIncome, NextPeriod, PeriodOut, Planned, PlannedItem, Recovery, Status},
+    pots::{NeedsOut, PotOut, Pots, RefillMonth, SavingsOut},
+    spare::{SparePlan, SpareStep},
+    spending::{DatesSpending, Spending, SpreadPaid},
+    CashOut, Plan,
+};
+
+const FILE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/web/src/services/generated.ts");
+
+macro_rules! types {
+    ($($t:ty),* $(,)?) => {
+        /// Each listed type: its declaration and the types it names.
+        fn listed(cfg: &Config) -> Vec<(String, String, Vec<Dependency>)> {
+            vec![$((<$t>::name(cfg), <$t>::decl(cfg), <$t>::dependencies(cfg))),*]
+        }
+    };
+}
+
+types!(
+    // The Date Jar
+    crate::jar::api::BudgetView,
+    crate::jar::api::Rollover,
+    crate::jar::api::PastMonth,
+    // "Was this one date?" (`/api/dates/groups*`)
+    crate::jar::api::groups::GroupsOut,
+    crate::jar::api::groups::DateGroup,
+    crate::jar::db::date_groups::GroupTxn,
+    crate::jar::db::date_groups::GroupDate,
+    crate::jar::api::groups::ConfirmGroup,
+    crate::jar::api::groups::ConfirmOut,
+    crate::jar::api::groups::SkipGroup,
+    crate::jar::api::groups::SkipOut,
+    // Scoped API tokens (`/api/tokens`, `/api/token-info`)
+    crate::http::tokens::CreateToken,
+    crate::http::tokens::TokenView,
+    crate::http::tokens::CreatedToken,
+    crate::http::tokens::AuditView,
+    crate::http::tokens::TokenInfo,
+    // Money: a statement import (money-first cutover)
+    crate::http::ingest::StatementResult,
+    crate::http::ingest::BalanceKept,
+    crate::http::ingest::BalanceUpdated,
+    // Money: the month's transactions (`/api/ingest/transactions*`)
+    crate::db::ledger::TxnRow,
+    crate::http::ingest::UpdateTxn,
+    crate::http::ingest::UpdateResult,
+    crate::http::ingest::CreateTxn,
+    crate::http::ingest::Created,
+    crate::http::ingest::TxnId,
+    crate::http::ingest::ParsePayload,
+    crate::http::ingest::IngestResult,
+    crate::http::ingest::Inbox,
+    crate::http::ingest::InboxItem,
+    crate::http::ingest::BankCount,
+    // The bank-texts key (`/api/ingest/key/*`, shown on Me)
+    crate::http::ingest::KeyStatus,
+    crate::http::ingest::NewKey,
+    // Money: the plan and everything in it
+    Plan,
+    PeriodOut,
+    NextIncome,
+    Figure,
+    How,
+    Term,
+    Status,
+    Budget,
+    SplitLine,
+    GoalPlan,
+    GoalStatus,
+    GoalBucket,
+    TakeBackReason,
+    WantsOut,
+    EnvelopeOut,
+    MonthChoice,
+    Blocked,
+    EnvelopeStatus,
+    TakeBackOut,
+    crate::rules::money::wants::WantAction,
+    crate::rules::money::wants::PaidFrom,
+    crate::rules::money::wants::TakeBackPreview,
+    crate::http::money::wants::WantsDone,
+    crate::http::money::wants::AffordBody,
+    crate::http::money::wants::AffordApply,
+    AffordAsk,
+    When,
+    Pay,
+    AffordAnswer,
+    Verdict,
+    AffordStep,
+    StepKind,
+    NewEnvelope,
+    EmiOut,
+    Spending,
+    SpreadPaid,
+    DatesSpending,
+    CashOut,
+    InHand,
+    HeldPart,
+    HeldKind,
+    FixedOut,
+    AccountEarmarks,
+    Earmark,
+    EarmarkKind,
+    Gap,
+    GapCause,
+    BankCheck,
+    Role,
+    CardOut,
+    QuestionOut,
+    DatesPot,
+    Step,
+    Upcoming,
+    BillKind,
+    Action,
+    LedgerAction,
+    LedgerPart,
+    Recovery,
+    NextPeriod,
+    Planned,
+    PlannedItem,
+    SparePlan,
+    SpareStep,
+    Pots,
+    PotOut,
+    NeedsOut,
+    SavingsOut,
+    RefillMonth,
+    // `GET /api/accounts`
+    crate::http::accounts::AccountOut,
+    // `GET /api/money/questions` and its answers
+    crate::http::money::questions::QuestionView,
+    crate::http::money::questions::Choices,
+    crate::http::money::questions::Choice,
+    crate::rules::money::questions::AnswerKind,
+    crate::rules::money::questions::AnswerPart,
+    crate::rules::money::questions::DrawOut,
+    crate::rules::money::questions::BeforeAnswerOut,
+    // `/api/moves/*`
+    crate::db::money::moves::MoveRow,
+    crate::http::money::moves::MoveId,
+    crate::http::money::moves::RecordMove,
+    crate::db::money::transfer_tags::Transfer,
+    // `/api/goals/*`
+    crate::http::money::goals::GoalsOut,
+    crate::http::money::goals::GoalOut,
+    crate::http::money::goals::GoalId,
+    crate::http::money::goals::GoalPayload,
+    crate::db::money::goals::ArchivedGoal,
+    // `/api/plan/{commitment,income,settings}/*`, `/api/plan/surplus`, `/api/plan/spare/apply`
+    crate::db::money::commitments::CommitmentOut,
+    crate::db::money::commitments::IncomeOut,
+    crate::db::money::commitments::PlanSettings,
+    crate::http::money::plan::IdOut,
+    crate::http::money::plan::PutOffOut,
+    crate::http::money::plan::CommitmentPayload,
+    crate::http::money::plan::IncomePayload,
+    crate::http::money::spare::SurplusOut,
+    // `/api/card/*`, `/api/bills`, `/api/reminders/link`
+    crate::http::money::cards::CardId,
+    crate::http::money::cards::CardList,
+    crate::http::money::cards::CardListItem,
+    crate::http::money::cards::CardDetail,
+    crate::http::money::cards::SnapshotPayload,
+    crate::http::money::cards::SnapshotOut,
+    crate::http::money::cards::CardBreakdownOut,
+    crate::db::money::cards::EmiRow,
+    crate::db::money::cards::PendingRow,
+    crate::http::money::cards::HistoryOut,
+    crate::http::money::cards::HistoryItem,
+    crate::rules::money::bills::Bill,
+    crate::http::reminders::LinkOut,
+    // The weekly check: `GET /api/week` (also the plan's `week`) and `/api/week/*`
+    crate::rules::week::out::WeekOut,
+    crate::rules::week::out::WeekView,
+    crate::rules::week::out::DayView,
+    crate::rules::week::food::FoodNudge,
+    crate::http::week::TickBody,
+    crate::http::week::FoodBody,
+    crate::http::week::TargetsBody,
+);
+
+fn config() -> Config {
+    Config::new().with_large_int("number")
+}
+
+fn render() -> String {
+    let mut out = String::from("// Generated from the Rust structs by `src/ts_bindings.rs`. Do not edit:\n// change the struct, then run `UPDATE_GOLDEN=1 cargo test ts_bindings`.\n\n");
+    for (_, decl, _) in listed(&config()) {
+        out += "export ";
+        out += &decl;
+        out += "\n\n";
+    }
+    out.trim_end().to_string() + "\n"
+}
+
+#[test]
+fn every_type_a_listed_type_names_is_listed_too() {
+    let all = listed(&config());
+    let names: Vec<&str> = all.iter().map(|(n, _, _)| n.as_str()).collect();
+    let missing: Vec<String> =
+        all.iter().flat_map(|(n, _, deps)| deps.iter().filter(|d| !names.contains(&d.ts_name.as_str())).map(move |d| format!("{} (in {n})", d.ts_name))).collect();
+    assert!(missing.is_empty(), "list these in ts_bindings.rs: {missing:?}");
+}
+
+#[test]
+fn generated_types_match_the_rust_structs() {
+    let now = render();
+    if std::env::var("UPDATE_GOLDEN").is_ok() {
+        std::fs::write(FILE, &now).unwrap();
+        return;
+    }
+    let pinned = std::fs::read_to_string(FILE).unwrap_or_default();
+    assert!(pinned == now, "web/src/services/generated.ts is stale; rerun with UPDATE_GOLDEN=1");
+}

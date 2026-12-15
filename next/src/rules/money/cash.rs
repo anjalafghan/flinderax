@@ -1,0 +1,348 @@
+//! Cash in the spending account: the fixed payments leaving it, card money still to move, the
+//! savings top-up (only ever from cash beyond the spending pot), goals kept there (D2), Dates, and
+//! what is safe to spend, with its how line. Ported from the old `planner/mod.rs` (`Outflows`,
+//! `CardBills`, `Cash`); the walk-through (`breakdown`) is now `safe_to_spend.how` (D6).
+
+use serde::Serialize;
+use time::Date;
+
+use super::calendar::{commitment_dates, short_date};
+use super::how::{Figure, How, Term};
+use super::input::{Accounts, Bucket, CardIn, PlanInput};
+use super::period::Period;
+use super::spending::{SpendSeen, Spending};
+
+/// Fixed payments dated before payday, and who pays them.
+pub struct Outflows {
+    pub from_spending: i64,
+    pub from_reserve: i64,
+    pub wants_in_period: i64,
+    /// Each fixed payment the spending account pays this pay period, one by one: its `left_paise`
+    /// add up to `from_spending` exactly.
+    pub items: Vec<FixedOut>,
+}
+
+/// One fixed payment leaving the spending account this pay period (O-2): what it comes to, what has
+/// paid it so far and what is still held for it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
+pub struct FixedOut {
+    pub commitment_id: String,
+    pub label: String,
+    /// Paid in bits through the month by debits of its category (`commitments.spread`).
+    pub spread: bool,
+    /// What falls due this pay period, every due date in it.
+    pub amount_paise: i64,
+    /// What has paid it: a spread one's debits so far, or a due date the reserve paid.
+    pub paid_paise: i64,
+    /// Still held in the spending account for it (part of "Fixed payments" in Safe to spend).
+    pub left_paise: i64,
+    /// A due date in this period has passed (it is no longer held), whether or not the bank has
+    /// shown it leaving: not a spread one.
+    pub day_passed: bool,
+}
+
+impl Outflows {
+    pub fn of(input: &PlanInput, accts: &Accounts, period: &Period, seen: &SpendSeen) -> Self {
+        let mut out = Outflows { from_spending: 0, from_reserve: 0, wants_in_period: 0, items: Vec::new() };
+        for c in &input.commitments {
+            // What answered reserve withdrawals paid toward a due date is not held again (S2-R14/R16).
+            let times = |from: Date| commitment_dates(c, from, period.payday1).into_iter().map(|d| input.still_due(c, d)).fold(0i64, i64::saturating_add);
+            // A spread payment is paid in bits all period: what has not paid it yet is still to go,
+            // whatever its day.
+            let spread = seen.spread_of(c);
+            let due = match spread {
+                Some(paid) => times(period.start).saturating_sub(paid).max(0),
+                None => times(input.today),
+            };
+            if accts.paid_from_reserve(c) {
+                out.from_reserve = out.from_reserve.saturating_add(due);
+            } else {
+                out.from_spending = out.from_spending.saturating_add(due);
+                let dates = commitment_dates(c, period.start, period.payday1);
+                let amount = (dates.len() as i64).saturating_mul(c.amount);
+                if amount > 0 {
+                    let (paid, day_passed) = match spread {
+                        Some(p) => (p.min(amount), false),
+                        None => {
+                            let passed = dates.iter().any(|d| *d < input.today);
+                            let answered = dates.iter().map(|d| c.amount.saturating_sub(input.still_due(c, *d))).fold(0i64, i64::saturating_add);
+                            (if passed { amount.saturating_sub(due) } else { answered }, passed)
+                        }
+                    };
+                    out.items.push(FixedOut {
+                        commitment_id: c.id.clone(),
+                        label: c.label.clone(),
+                        spread: spread.is_some(),
+                        amount_paise: amount,
+                        paid_paise: paid,
+                        left_paise: due,
+                        day_passed,
+                    });
+                }
+            }
+            if c.bucket == Bucket::Wants {
+                out.wants_in_period = out.wants_in_period.saturating_add(due);
+            }
+        }
+        out
+    }
+}
+
+/// The covered and uncovered parts of one card's bills (the bill due and the one building up).
+pub fn card_parts(c: &CardIn) -> (i64, i64) {
+    let (due, next) = (c.due_now.max(0), c.next_bill_est.max(0));
+    let covered = c.due_covered.clamp(0, due).saturating_add(c.next_covered.clamp(0, next));
+    (covered, due.saturating_add(next).saturating_sub(covered))
+}
+
+/// Card bills, and the part the ledger does not yet cover.
+pub struct CardBills {
+    pub total: i64,
+    pub covered: i64,
+    pub uncovered: i64,
+}
+
+impl CardBills {
+    pub fn of(cards: &[CardIn]) -> Self {
+        let (mut total, mut covered, mut uncovered) = (0i64, 0i64, 0i64);
+        for c in cards {
+            let (cov, unc) = card_parts(c);
+            total = total.saturating_add(c.due_now.max(0)).saturating_add(c.next_bill_est.max(0));
+            covered = covered.saturating_add(cov);
+            uncovered = uncovered.saturating_add(unc);
+        }
+        CardBills { total, covered, uncovered }
+    }
+
+    /// With no reserve account there is nothing to move to: every bill is a charge on the pool.
+    pub fn charge(&self, have_reserve: bool) -> i64 {
+        if have_reserve { self.uncovered } else { self.total }
+    }
+}
+
+/// One card as the plan sees it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
+pub struct CardOut {
+    pub card_id: String,
+    pub name: String,
+    pub due_now_paise: i64,
+    #[ts(type = "string | null")]
+    pub due_date: Option<Date>,
+    pub next_bill_est_paise: i64,
+    #[ts(type = "string | null")]
+    pub next_due_date: Option<Date>,
+    pub pay_from_account_id: Option<String>,
+    /// Already moved for the bill due / the next bill (never past the bill).
+    pub due_covered_paise: i64,
+    pub next_covered_paise: i64,
+    /// Still to move to the account that pays it.
+    pub to_move_paise: i64,
+    pub spent_this_period_paise: Option<i64>,
+    #[ts(type = "string | null")]
+    pub last_updated: Option<Date>,
+}
+
+pub fn card_out(c: &CardIn) -> CardOut {
+    let (_, to_move) = card_parts(c);
+    CardOut {
+        card_id: c.card_id.clone(),
+        name: c.name.clone(),
+        due_now_paise: c.due_now,
+        due_date: c.due_date,
+        next_bill_est_paise: c.next_bill_est,
+        next_due_date: c.next_due_date,
+        pay_from_account_id: c.pay_from.clone(),
+        due_covered_paise: c.due_covered.clamp(0, c.due_now.max(0)),
+        next_covered_paise: c.next_covered.clamp(0, c.next_bill_est.max(0)),
+        to_move_paise: to_move,
+        spent_this_period_paise: c.spent_this_period,
+        last_updated: c.last_updated,
+    }
+}
+
+/// Cash in the spending account. The savings top-up only ever comes from cash BEYOND the spending
+/// pot you still have: it never eats it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ts_rs::TS)]
+pub struct Cash {
+    /// Balance less fixed payments, card money still to move, taps not seen leaving yet and goals
+    /// kept here.
+    pub free_before_top_up: i64,
+    /// The savings still to move this pay period: the allocation not yet moved, plus `myself_back`.
+    pub alloc_remaining: i64,
+    pub alloc_to_move: i64,
+    pub alloc_unfunded: i64,
+    /// S5-R1: reserve withdrawals answered "Just spending" this pay period; the savings move puts
+    /// them back.
+    #[serde(skip)]
+    pub myself_back: i64,
+    /// What is left once the top-up has moved: below zero is how far the account is short.
+    pub free: i64,
+    /// Kept for what is left of the Dates budget: never part of Safe to Spend.
+    pub for_dates: i64,
+    #[serde(skip)]
+    pub safe_cash: i64,
+    #[serde(skip)]
+    pub safe: i64,
+    #[serde(skip)]
+    pub kept_goals: i64,
+    #[serde(skip)]
+    pub tapped: i64,
+}
+
+impl Cash {
+    /// `kept_goals` is what the goals kept in the spending account hold (D2).
+    /// `myself_back` is what reserve withdrawals answered "Just spending" took this pay period
+    /// (S5-R1): it joins the savings still to move, so the move puts it back.
+    #[allow(clippy::too_many_arguments)]
+    pub fn of(input: &PlanInput, accts: &Accounts, out: &Outflows, card_charge: i64, kept_goals: i64, spending: &Spending, allocation_plan: i64, myself_back: i64) -> Self {
+        let spending_left = spending.left_paise;
+        // What taps took out of the spending account that the bank has not shown leaving (S2-R47).
+        let tapped = accts.spend.iter().map(|a| input.tapped_from(&a.id)).fold(0i64, i64::saturating_add);
+        let free_before_top_up = accts
+            .spend_balance()
+            .saturating_sub(out.from_spending)
+            .saturating_sub(card_charge)
+            .saturating_sub(tapped)
+            .saturating_sub(kept_goals);
+        let alloc_remaining = if accts.have_reserve() {
+            allocation_plan.saturating_add(myself_back.max(0)).saturating_sub(input.allocation.moved).saturating_sub(input.allocation.skipped).max(0)
+        } else {
+            0
+        };
+        let beyond_pot = free_before_top_up.saturating_sub(free_before_top_up.max(0).min(spending_left)).max(0);
+        let alloc_to_move = alloc_remaining.min(beyond_pot);
+        let free = free_before_top_up.saturating_sub(alloc_to_move);
+        let safe_cash = free.max(0);
+        let dates_left = spending.dates.map_or(0, |d| d.left_paise.max(0));
+        let for_dates = dates_left.min(safe_cash);
+        Cash {
+            free_before_top_up,
+            alloc_remaining,
+            alloc_to_move,
+            alloc_unfunded: alloc_remaining.saturating_sub(alloc_to_move),
+            myself_back: if accts.have_reserve() { myself_back.max(0) } else { 0 },
+            free,
+            safe_cash,
+            for_dates,
+            safe: safe_cash.saturating_sub(for_dates).min(spending.personal_left_paise),
+            kept_goals,
+            tapped,
+        }
+    }
+}
+
+/// Safe to spend with its working: the spending account's balance less what is earmarked in it,
+/// then held to what is left of your personal allowance.
+pub fn safe_to_spend(accts: &Accounts, out: &Outflows, card_charge: i64, cash: &Cash, payday: Date) -> Figure {
+    // The cash is the whole spending pool's: name every account in it.
+    let first = match accts.spend.as_slice() {
+        [] => "Spending account balance".to_string(),
+        [one] => format!("{} balance", one.name),
+        many => format!("in {}", many.iter().map(|a| a.name.as_str()).collect::<Vec<_>>().join(" + ")),
+    };
+    let mut how = How::new(Term::new(first, accts.spend_balance()));
+    let card_label = if accts.have_reserve() { "Card money to move" } else { "Card bills" };
+    for (label, paise) in [
+        (format!("Fixed payments before {}", short_date(payday)), out.from_spending),
+        (card_label.to_string(), card_charge),
+        (super::input_dated::TAPPED_LABEL.to_string(), cash.tapped),
+        ("Goals kept here".to_string(), cash.kept_goals),
+        ("Savings to move".to_string(), cash.alloc_to_move),
+    ] {
+        if paise != 0 {
+            how = how.minus(label, paise);
+        }
+    }
+    if cash.free < 0 {
+        how = how.plus("Not below ₹0", cash.free.saturating_neg());
+    }
+    if cash.for_dates != 0 {
+        how = how.minus("Kept for Dates", cash.for_dates);
+    }
+    let held = cash.safe_cash.saturating_sub(cash.for_dates).saturating_sub(cash.safe);
+    if held != 0 {
+        how = how.minus("Held back to fit your allowance", held);
+    }
+    Figure::of(how.equals("Safe to spend"))
+}
+
+/// What one held part of the spending account's money is for (O-1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ts_rs::TS)]
+#[serde(rename_all = "snake_case")]
+pub enum HeldKind {
+    /// One fixed payment still to leave before payday (`ref_id` is the commitment).
+    Fixed,
+    /// Card money still to move to the account that pays the bill (or the bills, with no reserve).
+    Cards,
+    /// Taps the bank has not shown leaving yet.
+    Tapped,
+    /// Goals kept in the spending account.
+    Goals,
+    /// This month's savings still to move.
+    Savings,
+    /// What is left of the Dates budget.
+    Dates,
+    /// Beyond what is left of your personal allowance.
+    Allowance,
+}
+
+/// One part of the money in hand that is held for something.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
+pub struct HeldPart {
+    pub kind: HeldKind,
+    /// The fixed payment's name; for the other kinds the page words it.
+    pub label: String,
+    pub paise: i64,
+    pub ref_id: Option<String>,
+}
+
+/// The money in the spending account, said as what is free and what is held (O-1): "₹0 free to
+/// spend · ₹4,522 in hand: ₹2,934 for Dates, ₹1,588 for office travel". The same figures as Safe to
+/// spend's how line: `in_hand + short = Σ held + free`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
+pub struct InHand {
+    pub in_hand_paise: i64,
+    /// Safe to spend.
+    pub free_paise: i64,
+    /// How far what is held is beyond what is in hand (0 unless the account is short).
+    pub short_paise: i64,
+    /// Largest first; a fixed payment fully paid is not held.
+    pub held: Vec<HeldPart>,
+}
+
+/// [`InHand`] from the parts [`safe_to_spend`] takes off, a fixed payment at a time.
+pub fn in_hand(accts: &Accounts, out: &Outflows, card_charge: i64, cash: &Cash, safe: i64) -> InHand {
+    let part = |kind, paise| HeldPart { kind, label: String::new(), paise, ref_id: None };
+    let mut held: Vec<HeldPart> = out
+        .items
+        .iter()
+        .filter(|f| f.left_paise > 0)
+        .map(|f| HeldPart { kind: HeldKind::Fixed, label: f.label.clone(), paise: f.left_paise, ref_id: Some(f.commitment_id.clone()) })
+        .collect();
+    let allowance = cash.safe_cash.saturating_sub(cash.for_dates).saturating_sub(cash.safe);
+    for (kind, paise) in [
+        (HeldKind::Cards, card_charge),
+        (HeldKind::Tapped, cash.tapped),
+        (HeldKind::Goals, cash.kept_goals),
+        (HeldKind::Savings, cash.alloc_to_move),
+        (HeldKind::Dates, cash.for_dates),
+        (HeldKind::Allowance, allowance),
+    ] {
+        if paise != 0 {
+            held.push(part(kind, paise));
+        }
+    }
+    held.sort_by_key(|h| std::cmp::Reverse(h.paise));
+    InHand { in_hand_paise: accts.spend_balance(), free_paise: safe, short_paise: cash.free.saturating_neg().max(0), held }
+}
+
+/// Per week: safe to spend over the weeks left (rounded down).
+pub fn per_week(safe: i64, days_left: i64) -> Figure {
+    let weeks = (days_left.saturating_add(6) / 7).max(1);
+    let per = safe / weeks;
+    let mut how = How::new(Term::new("Safe to spend", safe));
+    if weeks > 1 {
+        how = how.minus(format!("For the other {} weeks", weeks - 1), safe.saturating_sub(per));
+    }
+    Figure::of(how.equals("Per week"))
+}

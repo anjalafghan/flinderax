@@ -1,0 +1,1587 @@
+// Generated from the Rust structs by `src/ts_bindings.rs`. Do not edit:
+// change the struct, then run `UPDATE_GOLDEN=1 cargo test ts_bindings`.
+
+export type BudgetView = { spent: string, 
+/**
+ * This month's budget, including anything rolled over. Empty when none is set.
+ */
+budget: string, 
+/**
+ * Raw standing amount for the edit field ("6000" or "").
+ */
+budget_raw: string, 
+/**
+ * 0–100, for a progress bar.
+ */
+pct: number, over: boolean, 
+/**
+ * What is left of this month's budget, never below zero ("₹15,370"). Empty when none is set.
+ */
+left: string, 
+/**
+ * "includes ₹1,800 from last month", or empty.
+ */
+carry_note: string, 
+/**
+ * Last month's leftover, offered until we choose to roll it over or start fresh.
+ */
+rollover: Rollover | null, 
+/**
+ * The same figures as data, for the page to format (G3): the couple's currency symbol,
+ * spent, the budget with anything rolled over (None when none is set), what is left of it
+ * (never below zero), and what was rolled over.
+ */
+currency: string, spent_paise: number, budget_paise: number | null, left_paise: number | null, carry_paise: number, };
+
+export type Rollover = { 
+/**
+ * "October".
+ */
+month: string, spent: string, budget: string, left: string, spent_paise: number, budget_paise: number, left_paise: number, };
+
+export type PastMonth = { label: string, spent: string, 
+/**
+ * Empty when no budget was set.
+ */
+budget: string, spent_paise: number, budget_paise: number | null, };
+
+export type GroupsOut = { groups: Array<DateGroup>, };
+
+export type DateGroup = { 
+/**
+ * `YYYY-MM-DD`.
+ */
+first_day: string, last_day: string, 
+/**
+ * The name a new date gets unless one is typed ("A date on 12–13 Dec").
+ */
+title: string, 
+/**
+ * The Dates payments (offered ticked).
+ */
+rows: Array<GroupTxn>, 
+/**
+ * Card payments of a going-out kind on these days (offered unticked).
+ */
+card_rows: Array<GroupTxn>, 
+/**
+ * Kept or planned dates on these days.
+ */
+dates: Array<GroupDate>, 
+/**
+ * The sum of `rows`.
+ */
+total_paise: number, };
+
+export type GroupTxn = { txn_id: string, 
+/**
+ * `YYYY-MM-DD`.
+ */
+day: string, merchant: string | null, 
+/**
+ * The person's own UPI note, else the remark in the row's raw text (D1).
+ */
+note: string | null, 
+/**
+ * The card's or the account's name.
+ */
+source_name: string | null, amount_paise: number, 
+/**
+ * The other row of the same payment recorded twice (a hand-typed card row and its bank text,
+ * `rules::date_groups::twins`), when both are in this group: tick one of the two, never both.
+ */
+twin_of?: string, };
+
+export type GroupDate = { history_id: number, title: string, 
+/**
+ * `YYYY-MM-DD`, local.
+ */
+day: string, 
+/**
+ * The cost typed for it while no payment is linked yet: a confirm replaces it (F-I14).
+ */
+typed_cost_paise: number | null, };
+
+export type ConfirmGroup = { txn_ids: Array<string>, history_id?: number, title?: string, 
+/**
+ * `YYYY-MM-DD`, today or before.
+ */
+on?: string, place?: string, };
+
+export type ConfirmOut = { history_id: number, 
+/**
+ * The date's real cost after the confirm.
+ */
+total_paise: number, 
+/**
+ * Payments newly linked by this confirm (a repeat on the same date links none).
+ */
+linked: number, 
+/**
+ * The cost someone had typed for the kept date, now replaced by its payments (F-I14).
+ */
+replaced_cost_paise: number | null, };
+
+export type SkipGroup = { txn_ids: Array<string>, };
+
+export type SkipOut = { skipped: number, };
+
+export type CreateToken = { 
+/**
+ * 1 to 80 characters, trimmed.
+ */
+name: string, 
+/**
+ * One or more of `scopes::ALLOWED_SCOPES`, each once.
+ */
+scopes: Array<string>, 
+/**
+ * Days until it stops working, 1 to 365; none means never.
+ */
+expires_in_days?: number, };
+
+export type TokenView = { id: string, name: string, scopes: Array<string>, created_at: string, last_used_at: string | null, expires_at: string | null, revoked_at: string | null, };
+
+export type CreatedToken = { token: string, id: string, name: string, scopes: Array<string>, created_at: string, expires_at: string | null, };
+
+export type AuditView = { id: number, token_id: string, method: string, route: string, 
+/**
+ * The answer's status; 0 while the write is still running (its row is written first).
+ */
+status: number, created_at: string, };
+
+export type TokenInfo = { id: string, scopes: Array<string>, };
+
+export type StatementResult = { total: number, added: number, 
+/**
+ * Already recorded: the same file or an overlapping one imported before.
+ */
+duplicates: number, 
+/**
+ * Alert rows this statement confirmed. Same number as `upgraded`; kept for older clients.
+ */
+matched_alerts: number, 
+/**
+ * Bank-alert transactions that the statement confirmed (kept, with the statement's reference and text).
+ */
+upgraded: number, 
+/**
+ * Rows already in joy with no account or card that this import put on its account or card.
+ */
+linked: number, 
+/**
+ * Rows under the header that could not be read.
+ */
+skipped: number, 
+/**
+ * Rows this import left without a category.
+ */
+uncategorized: number, 
+/**
+ * Rows this import added or confirmed that got a category from structure, rules or keywords.
+ */
+categorized: number, first_date: string | null, last_date: string | null, balance_updated: BalanceUpdated | null, 
+/**
+ * The account kept a balance known after this statement ends, so the statement's closing one wasn't applied.
+ */
+balance_kept: BalanceKept | null, 
+/**
+ * Rows from earlier imports whose category changed when this import re-checked them.
+ */
+older_recategorized: number, 
+/**
+ * Each row's balance follows from the one before it (in file order, or reversed).
+ */
+chain_ok: boolean, opening_paise: number | null, closing_paise: number | null, 
+/**
+ * Bank-alert transactions on this account or card inside the statement's dates that the statement never confirmed.
+ */
+not_on_statement: number, 
+/**
+ * A payee the user seems to pay and receive from, when no holder names are saved.
+ */
+holder_name_suggestion: string | null, 
+/**
+ * What a card statement's summary box did to the card's bill: always empty until card bills
+ * come back in Stage 2.
+ */
+card_bill: unknown, 
+/**
+ * Notes this import put on rows that had none (added, confirmed or already there).
+ */
+notes_added: number, 
+/**
+ * Rows this import filed by their note ("DATE FOOD" is Dates), added or already there.
+ */
+filed_by_note: number, };
+
+export type BalanceKept = { account_name: string, balance_paise: number, 
+/**
+ * The local day the kept balance was known (`YYYY-MM-DD`).
+ */
+set_on: string, statement_paise: number, statement_on: string, };
+
+export type BalanceUpdated = { account_name: string, balance_paise: number, };
+
+export type TxnRow = { txn_id: string, occurred_on: string, direction: string, amount_paise: number, merchant: string | null, category: string, card_id: string | null, account_id: string | null, 
+/**
+ * The card's or account's name.
+ */
+source_name: string | null, last4: string | null, source: string, created_at: string, 
+/**
+ * The category was set by hand, so automatic re-checks leave it alone.
+ */
+category_locked: boolean, 
+/**
+ * A statement listed it (a bank text it confirmed, or a line it added), preflight M13.
+ */
+on_statement: boolean, 
+/**
+ * The person's own UPI note ("CAB RIDE TO METRO"): the `note` column a statement filled, else
+ * the remark in the row's raw narration. Never the narration itself (it carries the payee's VPA).
+ */
+note: string | null, 
+/**
+ * Where the money left from or came into (PF-I9): `spending` (HDFC), `reserve` (Kotak: its
+ * withdrawals are answered through their question, S5-R1/R7), `card`, or `other` (an RD, a
+ * locked account, none).
+ */
+account_kind: string, 
+/**
+ * A category the page offers for it with one tap (O-5: "Office travel?" for a metro, train,
+ * bus or UTS payee). Only a suggestion: nothing refiles the row until that tap.
+ */
+suggested_category: string | null, };
+
+export type UpdateTxn = { txn_id: string, 
+/**
+ * Left out: the category stays (to fix only the amount or day).
+ */
+category?: string, merchant?: string, remember?: boolean, 
+/**
+ * A new amount or day: only for a row typed in by hand. The bank's own rows keep the bank's.
+ */
+amount_paise?: number, occurred_on?: string, };
+
+export type UpdateResult = { status: boolean, 
+/**
+ * Other uncategorised transactions the new rule also applied to.
+ */
+recategorized: number, };
+
+export type CreateTxn = { 
+/**
+ * `YYYY-MM-DD`: today or before, within about three years.
+ */
+occurred_on: string, 
+/**
+ * `debit` (paid) or `credit` (received).
+ */
+direction: string, 
+/**
+ * Rupees as typed ("120", "₹1,200.50"): the server turns them into paise.
+ */
+amount: string, merchant?: string, category: string, 
+/**
+ * A cash account (its balance moves). Left out with no card: the only cash account.
+ */
+account_id?: string, 
+/**
+ * A card: a record only, the card's money comes from its snapshots.
+ */
+card_id?: string, };
+
+export type Created = { txn_id: string, };
+
+export type TxnId = { txn_id: string, };
+
+export type ParsePayload = { text: string, };
+
+export type IngestResult = { 
+/**
+ * created | duplicate | unrecognized
+ */
+status: string, transaction: TxnRow | null, balance_updated: BalanceUpdated | null, 
+/**
+ * A word for the phone about what the text meant, when there is one.
+ */
+hint: string | null, };
+
+export type Inbox = { count: number, items: Array<InboxItem>, 
+/**
+ * How many unread texts name each bank, most first: the bank whose template keeps failing
+ * is the one the parser should learn next.
+ */
+by_bank: Array<BankCount>, };
+
+export type InboxItem = { alert_id: string, text: string, source: string, received_at: string, };
+
+export type BankCount = { bank: string, count: number, };
+
+export type KeyStatus = { has_key: boolean, created_at: string | null, last_used_at: string | null, };
+
+export type NewKey = { key: string, };
+
+export type Plan = { today: string, period: PeriodOut, safe_to_spend: Figure, 
+/**
+ * Safe to spend said as money in hand, free and held (O-1).
+ */
+in_hand: InHand, 
+/**
+ * Each fixed payment the spending account pays this pay period: amount, paid so far, left (O-2).
+ */
+fixed: Array<FixedOut>, per_week: Figure, status: Status, budget: Budget, spending: Spending, cash: CashOut, accounts: Array<AccountEarmarks>, cards: Array<CardOut>, questions: Array<QuestionOut>, dates_pot: DatesPot | null, 
+/**
+ * The month in order: save, invest, needs, wants, dates, cards, spend.
+ */
+order: Array<Step>, upcoming: Array<Upcoming>, actions: Array<Action>, recovery: Recovery | null, next_period: NextPeriod | null, 
+/**
+ * Planned dates still to come: said beside Safe to Spend.
+ */
+planned: Planned, 
+/**
+ * Spare money in the reserve and the job it is given.
+ */
+spare: SparePlan, 
+/**
+ * Cash in the spending account beyond what this pay period still needs.
+ */
+idle_paise: number, 
+/**
+ * The month's wants: Dates, envelopes, wants paid as fixed payments, personal money, and
+ * money taken back out of envelopes (Stage 3).
+ */
+wants: WantsOut, 
+/**
+ * The weekly check: this week and last, the run, food nudges (Stage 4). Worked out on the
+ * final pass only (`replay::run`, F-M22); a replayed pass leaves it empty.
+ */
+week: WeekOut, 
+/**
+ * The four pots: Myself, Dates, Needs and Savings (Stage 5).
+ */
+pots: Pots, 
+/**
+ * The month in one sentence (S5-R10).
+ */
+month_line: string, };
+
+export type PeriodOut = { 
+/**
+ * The last payday (the key for this period's allocation in the ledger).
+ */
+start: string, 
+/**
+ * The next payday: the safe number covers today up to this date.
+ */
+until: string, days_left: number, 
+/**
+ * "October money".
+ */
+label: string | null, next_income: NextIncome | null, };
+
+export type NextIncome = { label: string, arrives: string, };
+
+export type Figure = { paise: number, how: How, };
+
+export type How = { terms: Array<Term>, 
+/**
+ * What the terms come to, once [`How::equals`] has closed it.
+ */
+result_paise: number, 
+/**
+ * The figure's name ("Personal"), once closed.
+ */
+result_label: string, };
+
+export type Term = { label: string, paise: number, };
+
+export type Status = "green" | "yellow" | "red";
+
+export type Budget = { income_paise: number, 
+/**
+ * Of `income_paise`, what a partner puts in (0 when there is none).
+ */
+partner_paise: number, needs_paise: number, 
+/**
+ * The spending (wants) allowance, the partner's money included.
+ */
+spending_paise: number, savings_paise: number, sip_paise: number, 
+/**
+ * Savings beyond the SIP: moves to the reserve every month.
+ */
+rest_savings_paise: number, 
+/**
+ * The monthly share of the needs the reserve pays (yearly bills, every-few-months ones).
+ */
+reserve_needs_paise: number, 
+/**
+ * The monthly share of the wants the reserve pays (a yearly subscription paid in one go).
+ */
+wants_set_aside_paise: number, 
+/**
+ * What should reach the reserve each month: the rest of savings + the reserve's needs and
+ * wants shares + the wants goals' monthly amounts, less what is skipped or kept.
+ */
+allocation_paise: number, 
+/**
+ * Of the rest of savings, what goes to needs goals by priority this month.
+ */
+needs_goals_paise: number, 
+/**
+ * Out of the spending allowance, what goes to wants goals this month.
+ */
+wants_goals_paise: number, 
+/**
+ * The rest of savings no goal takes.
+ */
+plain_savings_paise: number, 
+/**
+ * Needs goals skipped this month: their share is yours to spend.
+ */
+skipped_paise: number, 
+/**
+ * Goals kept in the spending account: this month's share stays there.
+ */
+kept_paise: number, 
+/**
+ * Every goal this month, needs first by priority, then wants.
+ */
+goals: Array<GoalPlan>, 
+/**
+ * The wants listed as fixed payments, a month's share each.
+ */
+wants_listed_paise: number, 
+/**
+ * Savings in order: the SIP, need goals, plain savings.
+ */
+savings_split: Array<SplitLine>, 
+/**
+ * The allowance less Dates, want goals and wants paid as fixed payments (skipped needs and
+ * money back from envelopes this period added): yours to spend on anything else this month.
+ */
+personal: Figure, };
+
+export type SplitLine = { key: string, label: string, paise: number, };
+
+export type GoalPlan = { id: string, name: string, bucket: GoalBucket, target_paise: number, 
+/**
+ * Contributions less draws.
+ */
+saved_paise: number, 
+/**
+ * What this month's move puts towards it: from savings for a need, from the spending
+ * allowance for a want.
+ */
+this_month_paise: number, 
+/**
+ * What it needs each month from now to make its (effective) date.
+ */
+needs_monthly_paise: number, months_left: number, status: GoalStatus, 
+/**
+ * Fully saved and something to buy: take it out of the reserve and buy it.
+ */
+ready: boolean, 
+/**
+ * For a goal that's behind: the month it would be reached at this month's pace.
+ */
+reached_by: string | null, 
+/**
+ * For a goal that's behind or drawn on: what to do about it, plainly.
+ */
+fixes: Array<string>, 
+/**
+ * Skipped this month: what it would have taken, now yours to spend.
+ */
+skipped_paise: number, 
+/**
+ * Its money stays in the spending account (set aside there) instead of moving to the reserve.
+ */
+keep: boolean, 
+/**
+ * The account it is kept in.
+ */
+account_id: string | null, 
+/**
+ * Taken out by answered withdrawals: never more than the goal held.
+ */
+drawn_paise: number, 
+/**
+ * What withdrawals asked of this goal beyond what it held (for the plan's dip order).
+ */
+untaken_paise: number, 
+/**
+ * The date it is planned to be reached: its own date, moved later by its draws' refill months.
+ */
+ready_by: string | null, 
+/**
+ * After a draw: the first of the month it is whole again at its refill pace, while that is
+ * still ahead.
+ */
+back_on_track_by: string | null, };
+
+export type GoalStatus = "done" | "on_track" | "behind" | "open" | "skipped" | "waiting";
+
+export type GoalBucket = "needs" | "wants";
+
+export type TakeBackReason = "take_back" | "pause" | "bought" | "treat";
+
+export type WantsOut = { allowance_paise: number, dates_paise: number, 
+/**
+ * What the envelopes take this month.
+ */
+envelopes_paise: number, 
+/**
+ * Wants paid as fixed payments.
+ */
+wants_listed_paise: number, 
+/**
+ * Taken back out of envelopes and moved to the spending account this pay period.
+ */
+back_paise: number, 
+/**
+ * The budget's personal money, the same figure (M15).
+ */
+personal: Figure, envelopes: Array<EnvelopeOut>, take_backs: Array<TakeBackOut>, 
+/**
+ * The 12 money months after this one, as "Can I afford it?" takes them for `when`.
+ */
+months: Array<MonthChoice>, };
+
+export type EnvelopeOut = { id: string, name: string, 
+/**
+ * 1..n down the list, by (priority, name, id).
+ */
+position: number, target_paise: number, 
+/**
+ * What it holds (contributions less draws).
+ */
+saved_paise: number, 
+/**
+ * Its monthly amount: the one set, else its date's pace.
+ */
+monthly_paise: number, 
+/**
+ * Whether a monthly amount is set (otherwise it follows its date).
+ */
+monthly_set: boolean, 
+/**
+ * The date it is wished for.
+ */
+wish_by: string | null, 
+/**
+ * The first of the month it is full at its monthly amount.
+ */
+ready_by: string | null, 
+/**
+ * `ready_by` as the month's word ("February", "May 2031"): the web never formats months (F-I6).
+ */
+ready_word: string | null, 
+/**
+ * When it is ready after its wished-for month: "Ready in February; ₹3,000 a month makes January".
+ */
+late: string | null, 
+/**
+ * The line under it (S3-R30): "₹2,000 a month · ready in February", `late`, "Paused this month ·
+ * ₹2,000 a month from January · ready in March", "Holds all it is for" or "Nothing goes in a
+ * month yet".
+ */
+line: string, status: EnvelopeStatus, this_month_paise: number, moved_this_period_paise: number, 
+/**
+ * Starts over this many months after it is bought.
+ */
+repeat_months: number | null, };
+
+export type MonthChoice = { value: string, word: string, };
+
+export type Blocked = { 
+/**
+ * The withdrawal's question.
+ */
+txn_id: string, 
+/**
+ * "Your answer to ₹2,000 leaving Kotak on 10 Dec says it wasn't money moved to HDFC; this tap
+ * says it was. The bank can't show the move until one of them changes."
+ */
+text: string, };
+
+export type EnvelopeStatus = "filling" | "paused" | "ready" | "waiting";
+
+export type TakeBackOut = { id: string, goal_id: string, 
+/**
+ * The envelope's name.
+ */
+name: string, reason: TakeBackReason, amount_paise: number, to_spending: boolean, moved_on: string | null, 
+/**
+ * "Move ₹2,000 from Kotak to HDFC" while it waits; "Moved ₹2,000 from Kotak to HDFC on 5 Oct".
+ */
+text: string, 
+/**
+ * Moved, but a Kotak debit answered as something else keeps the bank from showing it (S3-R29):
+ * the answer and the tap disagree. Set by the loader, which decides it as the links are.
+ */
+blocked: Blocked | null, };
+
+export type WantAction = { "action": "reorder", goal_ids: Array<string>, } | { "action": "monthly", goal_id: string, monthly_paise: number | null, } | { "action": "pause", goal_id: string, } | { "action": "resume", goal_id: string, } | { "action": "take_back", goal_id: string, amount_paise: number, to_spending: boolean, expect_saved_paise: number, } | { "action": "cancel_take_back", take_back_id: string, } | { "action": "bought", goal_id: string, price_paise: number, paid_from: PaidFrom, } | { "action": "moved_back", take_back_id: string, };
+
+export type PaidFrom = { "from": "spending" } | { "from": "reserve", txn_id: string, };
+
+export type TakeBackPreview = { goal_id: string, name: string, amount_paise: number, 
+/**
+ * What it holds now (M8).
+ */
+saved_now_paise: number, saved_after_paise: number, ready_before: string | null, ready_after: string | null, 
+/**
+ * "Take ₹2,000 from Shoes? Shoes is ready in January, not December."
+ */
+text: string, from_account: string, to_account: string, };
+
+export type WantsDone = { 
+/**
+ * "Move ₹2,000 from Kotak to HDFC, then say you moved it".
+ */
+say: string, allowance_paise: number, dates_paise: number, 
+/**
+ * What the envelopes take this month.
+ */
+envelopes_paise: number, 
+/**
+ * Wants paid as fixed payments.
+ */
+wants_listed_paise: number, 
+/**
+ * Taken back out of envelopes and moved to the spending account this pay period.
+ */
+back_paise: number, 
+/**
+ * The budget's personal money, the same figure (M15).
+ */
+personal: Figure, envelopes: Array<EnvelopeOut>, take_backs: Array<TakeBackOut>, 
+/**
+ * The 12 money months after this one, as "Can I afford it?" takes them for `when`.
+ */
+months: Array<MonthChoice>, };
+
+export type AffordBody = { amount_paise: number | null, 
+/**
+ * The price as typed ("30,000"), when `amount_paise` is not given.
+ */
+amount: string | null, pay: Pay, 
+/**
+ * An EMI's processing fee as typed ("199.50"), standing in for `pay.fee_paise`.
+ */
+fee: string | null, 
+/**
+ * "now" (the default) or the money month "YYYY-MM".
+ */
+when: string | null, envelope_id: string | null, };
+
+export type AffordApply = { ask: AffordBody, 
+/**
+ * The steps as shown: they must be what the answer is now.
+ */
+steps: Array<AffordStep>, 
+/**
+ * FitsLater with no envelope named: the new envelope's name.
+ */
+name: string | null, };
+
+export type AffordAsk = { price_paise: number, when: When, envelope_id: string | null, pay: Pay, };
+
+export type When = "now" | { "month": number };
+
+export type Pay = { "mode": "now" } | { "mode": "emi", 
+/**
+ * 1..=24.
+ */
+months: number, 
+/**
+ * Yearly interest, 0..=6000; 0 for a "no-cost" EMI.
+ */
+rate_bps: number, 
+/**
+ * Processing fee (GST is added on top).
+ */
+fee_paise: number, };
+
+export type AffordAnswer = { verdict: Verdict, headline: string, 
+/**
+ * A second sentence: what it costs, or what it would take (F-I7: never in a how line).
+ */
+say: string, how: How, steps: Array<AffordStep>, 
+/**
+ * FitsLater: the payday the last month's money arrives.
+ */
+month: string | null, 
+/**
+ * FitsLater: what to put aside a month; NotWithin12: what 12 months would take; EMI: the EMI.
+ */
+monthly_paise: number, new_envelope: NewEnvelope | null, emi: EmiOut | null, };
+
+export type Verdict = "fits_now" | "fits_if" | "fits_later" | "not_within_12" | "emi_fits" | "emi_too_much";
+
+export type AffordStep = { kind: StepKind, goal_id: string, name: string, paise: number, 
+/**
+ * "Want B is ready in May, not March." / "Want B is ready a month later" / "pause Want B in
+ * January".
+ */
+effect: string, };
+
+export type StepKind = "pause" | "take_back";
+
+export type NewEnvelope = { goal_id: string | null, name: string | null, target_paise: number, monthly_paise: number, by: string, };
+
+export type EmiOut = { monthly_paise: number, months: number, fees_paise: number, total_paise: number, extra_paise: number, until: string, 
+/**
+ * "Kept as a fixed payment: ₹2,611 a month on your card until June".
+ */
+kept_text: string, };
+
+export type Spending = { 
+/**
+ * False when card snapshots can't tell us, so `spent_paise` is unknown.
+ */
+tracked: boolean, spent_paise: number, 
+/**
+ * Allowance assumed used before tracking started, at an even pace.
+ */
+before_tracking_paise: number, allowance_paise: number, 
+/**
+ * Personal left plus Dates left, each counted from zero.
+ */
+left_paise: number, overspend_paise: number, 
+/**
+ * The allowance less your share of Dates and want goals (skipped needs added back).
+ */
+personal_allowance_paise: number, personal_left_paise: number, 
+/**
+ * The Dates part, when you share Dates.
+ */
+dates: DatesSpending | null, 
+/**
+ * Fixed payments seen paid this period.
+ */
+paid_commitments: Array<string>, 
+/**
+ * Spread payments and what has paid them so far.
+ */
+spread_paid: Array<SpreadPaid>, };
+
+export type SpreadPaid = { commitment_id: string, paid_paise: number, };
+
+export type DatesSpending = { allowance_paise: number, spent_paise: number, left_paise: number, };
+
+export type CashOut = { free_before_top_up: number, alloc_remaining: number, alloc_to_move: number, alloc_unfunded: number, 
+/**
+ * S5-R1: what reserve withdrawals answered "Just spending" took this pay period. It is part
+ * of `alloc_remaining` (the savings move puts it back), never of the allocation.
+ */
+myself_back: number, free: number, for_dates: number, };
+
+export type InHand = { in_hand_paise: number, 
+/**
+ * Safe to spend.
+ */
+free_paise: number, 
+/**
+ * How far what is held is beyond what is in hand (0 unless the account is short).
+ */
+short_paise: number, 
+/**
+ * Largest first; a fixed payment fully paid is not held.
+ */
+held: Array<HeldPart>, };
+
+export type HeldPart = { kind: HeldKind, 
+/**
+ * The fixed payment's name; for the other kinds the page words it.
+ */
+label: string, paise: number, ref_id: string | null, };
+
+export type HeldKind = "fixed" | "cards" | "tapped" | "goals" | "savings" | "dates" | "allowance";
+
+export type FixedOut = { commitment_id: string, label: string, 
+/**
+ * Paid in bits through the month by debits of its category (`commitments.spread`).
+ */
+spread: boolean, 
+/**
+ * What falls due this pay period, every due date in it.
+ */
+amount_paise: number, 
+/**
+ * What has paid it: a spread one's debits so far, or a due date the reserve paid.
+ */
+paid_paise: number, 
+/**
+ * Still held in the spending account for it (part of "Fixed payments" in Safe to spend).
+ */
+left_paise: number, 
+/**
+ * A due date in this period has passed (it is no longer held), whether or not the bank has
+ * shown it leaving: not a spread one.
+ */
+day_passed: boolean, };
+
+export type AccountEarmarks = { account_id: string, name: string, role: Role, balance_paise: number, 
+/**
+ * When the balance was last true (R17).
+ */
+balance_as_of: string | null, 
+/**
+ * Where that balance came from: `bank_text`, `statement`, `typed`, else an estimate (S5-R11).
+ */
+balance_source: string | null, earmarks: Array<Earmark>, 
+/**
+ * Balance less every earmark; below zero it is the gap.
+ */
+free: Figure, gap: Gap | null, bank_check: BankCheck | null, };
+
+export type Earmark = { kind: EarmarkKind, label: string, paise: number, 
+/**
+ * The goal or commitment it is for.
+ */
+ref_id: string | null, };
+
+export type EarmarkKind = "need_goal" | "envelope" | "to_move_back" | "bill_set_aside" | "fixed_payments" | "card_money" | "card_money_to_move" | "tapped_not_seen" | "savings_to_move" | "dates" | "left_to_spend" | "locked";
+
+export type Gap = { paise: number, 
+/**
+ * Newest first.
+ */
+causes: Array<GapCause>, 
+/**
+ * "₹31,870 on 9 Dec took ₹6,839 of goal money".
+ */
+text: string, 
+/**
+ * What of it appeared since the question window began with no withdrawal to show for it
+ * (S2-R50, S3-R2): not money from before; a balance to check or a statement to import.
+ */
+recent_paise?: number, };
+
+export type GapCause = { txn_id: string, on: string, amount_paise: number, 
+/**
+ * How much of the promised money it took.
+ */
+took_paise: number, 
+/**
+ * Money tapped as moved here that the bank has not shown yet (S2-R47): `txn_id` is the tap.
+ */
+tapped?: boolean, 
+/**
+ * What of `took_paise` is your own money paid from this account: a withdrawal answered "Just
+ * spending" that free money did not cover (S5-R1). The savings move of its pay period puts
+ * it back.
+ */
+myself_paise?: number, 
+/**
+ * `myself_paise` is from a pay period that ended without it moving back (M-9): it is no
+ * longer on its way back with this month's move, and need goals are dipped for it first.
+ */
+not_moved_back?: boolean, };
+
+export type BankCheck = { at: string, expected_paise: number, bank_paise: number, diff_paise: number, };
+
+export type Role = "spending" | "reserve" | "other";
+
+export type CardOut = { card_id: string, name: string, due_now_paise: number, due_date: string | null, next_bill_est_paise: number, next_due_date: string | null, pay_from_account_id: string | null, 
+/**
+ * Already moved for the bill due / the next bill (never past the bill).
+ */
+due_covered_paise: number, next_covered_paise: number, 
+/**
+ * Still to move to the account that pays it.
+ */
+to_move_paise: number, spent_this_period_paise: number | null, last_updated: string | null, };
+
+export type QuestionOut = { txn_id: string, account_id: string, on: string, merchant: string | null, amount_paise: number, answered_paise: number, 
+/**
+ * What the account had free just before it, replaying unanswered withdrawals oldest first.
+ * For an answered one: what was free before it when its answer was worked out.
+ */
+free_before_paise: number, 
+/**
+ * The goal money (or other promised money) it took.
+ */
+took_goal_money_paise: number, 
+/**
+ * What its answer took out of goals and set-asides (worked out by `plan()`, S2-R13).
+ */
+draws: Array<DrawOut>, 
+/**
+ * For a reserve's "money that went before" question: its answers so far.
+ */
+before_answers: Array<BeforeAnswerOut>, };
+
+export type DatesPot = { budget_paise: number, partner_paise: number, your_budget_paise: number, spent_paise: number, planned_paise: number, left_paise: number, };
+
+export type Step = { 
+/**
+ * `save` | `invest` | `needs` | `wants` | `dates` | `cards` | `spend`
+ */
+key: string, title: string, amount_paise: number, 
+/**
+ * `done` (it has happened), `todo` (still to do, not late), `late` (its day has passed and the
+ * bank has not shown it), `ok` (a pot with money left), `over` (a pot spent past its budget).
+ */
+status: string, detail: string, };
+
+export type Upcoming = { date: string, label: string, amount_paise: number, kind: string, };
+
+export type BillKind = "monthly" | "yearly" | "periodic" | "card_bill" | "date";
+
+export type Action = { text: string, 
+/**
+ * `urgent` | `warn` | `info`
+ */
+severity: string, ledger: LedgerAction | null, };
+
+export type LedgerAction = { 
+/**
+ * `card_bill` | `allocation` | `take_back` (M6: money taken back out of an envelope, to move
+ * from the reserve to the spending account; `key` is the take back)
+ */
+kind: string, key: string, 
+/**
+ * How much to move now.
+ */
+amount_paise: number, from_account_id: string | null, to_account_id: string | null, 
+/**
+ * The part of the plan that cannot be moved right now (offered as "skip this month").
+ */
+skippable_paise: number, 
+/**
+ * When one move covers several ledger keys (a card's bill and its spends since), each one.
+ */
+parts: Array<LedgerPart>, };
+
+export type LedgerPart = { key: string, amount_paise: number, };
+
+export type Recovery = { owed_paise: number, months: number, per_month_paise: number, };
+
+export type NextPeriod = { label: string, arrives: string, income_paise: number, committed_paise: number, left_paise: number, };
+
+export type Planned = { total_paise: number, items: Array<PlannedItem>, };
+
+export type PlannedItem = { 
+/**
+ * `date`
+ */
+kind: string, label: string, amount_paise: number, on: string | null, };
+
+export type SparePlan = { account_name: string, spare_paise: number, steps: Array<SpareStep>, 
+/**
+ * Left in the reserve as plain savings.
+ */
+kept_paise: number, };
+
+export type SpareStep = { 
+/**
+ * `bill` | `goal`
+ */
+kind: string, 
+/**
+ * The commitment (a bill) or the goal.
+ */
+id: string, 
+/**
+ * For a bill: the due date the money is for.
+ */
+due_on: string | null, title: string, amount_paise: number, why: string, };
+
+export type Pots = { myself: PotOut, dates: PotOut | null, needs: NeedsOut, savings: SavingsOut, };
+
+export type PotOut = { left_paise: number, of_paise: number, 
+/**
+ * `left / days_left`, rounded down; with no days left, all of it (S5-R4).
+ */
+per_day_paise: number, days_left: number, 
+/**
+ * What the account holds less than the allowance left (never below 0, S5-R3).
+ */
+held_back_paise: number, };
+
+export type NeedsOut = { left_paise: number, of_paise: number, };
+
+export type SavingsOut = { gap_paise: number, 
+/**
+ * Taken out of goals and not yet back: those that say when they are back on track, and those
+ * with no refill pace (S5-T2).
+ */
+dipped_paise: number, 
+/**
+ * The part of `dipped_paise` with no refill pace: no date can be said for it.
+ */
+no_refill_paise: number, 
+/**
+ * The first goal dipped with no refill pace, for "give <goal> a date in Goals to set one": a
+ * date gives it a monthly amount, which is the pace its draws refill at (T1-c6).
+ */
+no_refill_goal: string | null, 
+/**
+ * What of `gap_paise` is this pay period's "Just spending" from the reserve (S5-R1): it goes
+ * back to savings with this month's move, so it is not said as short.
+ */
+back_with_move_paise: number, 
+/**
+ * What savings are short and not on their way back: `gap + dipped − back_with_move`, never
+ * below 0. The month line says this figure; `short + back_with_move = gap + dipped`.
+ */
+short_paise: number, 
+/**
+ * The latest date of the goals that have one.
+ */
+back_on_track_by: string | null, 
+/**
+ * This month up to the month before `back_on_track_by`.
+ */
+refill: Array<RefillMonth>, 
+/**
+ * The reserve.
+ */
+account_id: string | null, };
+
+export type RefillMonth = { 
+/**
+ * `2027-01`.
+ */
+month: string, paise: number, };
+
+export type AccountOut = { kind: string, institution: string | null, last_4_digits: string | null, 
+/**
+ * How many amount-only moves count on top of the real figure.
+ */
+moves_since: number, account_id: string, name: string, role: Role, balance_paise: number, 
+/**
+ * When the balance was last true (R17).
+ */
+balance_as_of: string | null, 
+/**
+ * Where that balance came from: `bank_text`, `statement`, `typed`, else an estimate (S5-R11).
+ */
+balance_source: string | null, earmarks: Array<Earmark>, 
+/**
+ * Balance less every earmark; below zero it is the gap.
+ */
+free: Figure, gap: Gap | null, bank_check: BankCheck | null, };
+
+export type QuestionView = { account_name: string, 
+/**
+ * "₹2,380 left Kotak on 8 Dec. What was it?"
+ */
+text: string, 
+/**
+ * The answer so far (empty when unanswered).
+ */
+parts: Array<AnswerPart>, 
+/**
+ * An answer is stored but no longer fits (after an undo, S3-R19 Minor A): the question is open
+ * again, with the earlier parts to start from.
+ */
+reopened: boolean, 
+/**
+ * The bank row's category ("dates" once it was filed as Dates, O-4); empty for money from before.
+ */
+category: string, choices: Choices, txn_id: string, account_id: string, on: string, merchant: string | null, amount_paise: number, answered_paise: number, 
+/**
+ * What the account had free just before it, replaying unanswered withdrawals oldest first.
+ * For an answered one: what was free before it when its answer was worked out.
+ */
+free_before_paise: number, 
+/**
+ * The goal money (or other promised money) it took.
+ */
+took_goal_money_paise: number, 
+/**
+ * What its answer took out of goals and set-asides (worked out by `plan()`, S2-R13).
+ */
+draws: Array<DrawOut>, 
+/**
+ * For a reserve's "money that went before" question: its answers so far.
+ */
+before_answers: Array<BeforeAnswerOut>, };
+
+export type Choices = { kinds: Array<AnswerKind>, 
+/**
+ * Want envelopes (a `want` names one).
+ */
+want_goals: Array<Choice>, 
+/**
+ * Need goals (a `need` may name one).
+ */
+need_goals: Array<Choice>, 
+/**
+ * Bills and fixed payments (a `need` may name one; a spread one counts the withdrawal).
+ */
+bills: Array<Choice>, 
+/**
+ * Where "Moved to …" money went.
+ */
+spending_account: string | null, 
+/**
+ * One withdrawal may be answered in parts.
+ */
+split: boolean, };
+
+export type Choice = { id: string, name: string, };
+
+export type AnswerKind = "want" | "want_from_savings" | "need" | "invested" | "moved_to_spending" | "myself";
+
+export type AnswerPart = { kind: AnswerKind, amount_paise: number, 
+/**
+ * The want goal (a `want`) or need goal (a `need`) it was for.
+ */
+goal_id: string | null, 
+/**
+ * The bill it was (a `need`).
+ */
+commitment_id: string | null, };
+
+export type DrawOut = { goal_id: string | null, commitment_id: string | null, due_on: string | null, amount_paise: number, 
+/**
+ * The goal refills at this a month (0 for a set-aside).
+ */
+refill_monthly_paise: number, };
+
+export type BeforeAnswerOut = { 
+/**
+ * It explains only money that left before this day.
+ */
+window_start: string, parts: Array<AnswerPart>, 
+/**
+ * What of it counts: never more than went before `window_start` and is not otherwise
+ * explained; 0 for one that no longer holds (its goal deleted), which then asks again.
+ */
+applied_paise: number, draws: Array<DrawOut>, };
+
+export type MoveRow = { move_id: string, 
+/**
+ * `card_bill` | `allocation`
+ */
+kind: string, key: string, amount_paise: number, 
+/**
+ * `moved` | `already_covered` | `skipped`
+ */
+mode: string, from_account_id: string | null, to_account_id: string | null, created_at: string, 
+/**
+ * `tap` ("I moved") | `bank` (made from a credit seen in the reserve)
+ */
+source: string, 
+/**
+ * The reserve's credit that shows this move happened.
+ */
+to_txn_id: string | null, 
+/**
+ * What of an "I moved" tap the bank has not shown yet ("tapped, not seen yet", S2-R20): the
+ * whole tap until a bank row shows it; 0 for anything else.
+ */
+unseen_paise: number, 
+/**
+ * What of an "I moved" tap the bank has shown (0 for anything else): what "I moved less"
+ * shrinks it to (S2-R50).
+ */
+seen_paise: number, };
+
+export type MoveId = { move_id: string, status: boolean, };
+
+export type RecordMove = { 
+/**
+ * `card_bill` | `allocation`
+ */
+kind: string, 
+/**
+ * card_bill: `<card_id>:<bill due date>`; allocation: the pay period's start date
+ */
+key: string, amount_paise: number, 
+/**
+ * `moved` (balances are adjusted) | `already_covered` | `skipped`
+ */
+mode: string, from_account_id?: string, to_account_id?: string, 
+/**
+ * The old app's own key: sending it again answers with the first move.
+ */
+idempotency_key?: string, };
+
+export type Transfer = { txn_id: string, occurred_on: string, account_name: string, amount_paise: number, 
+/**
+ * `savings` | `card` | `mixed` | `none` (not counted as a transfer)
+ */
+purpose: string, savings_paise: number, card_paise: number, 
+/**
+ * An "I moved" tap is linked to it (rather than joy splitting it).
+ */
+tapped: boolean, 
+/**
+ * The person said what it was for (`POST /api/moves/purpose`); the card stops asking.
+ */
+confirmed: boolean, };
+
+export type GoalsOut = { goals: Array<GoalOut>, 
+/**
+ * The reserve's earmarks (what it holds for the goals kept there); none without a reserve.
+ */
+reserve: AccountEarmarks | null, };
+
+export type GoalOut = { 
+/**
+ * emergency | custom
+ */
+kind: string, target_date: string | null, priority: number, 
+/**
+ * Comes round again every this many months once bought (a perfume every 4); none = once.
+ */
+repeat_months: number | null, 
+/**
+ * move: its money goes to the reserve with the payday move; keep: it stays in the spending
+ * account, set aside there.
+ */
+hold: string, 
+/**
+ * It can be skipped (or put back) this pay period: its money has not gone to the reserve yet.
+ */
+can_skip: boolean, id: string, name: string, bucket: GoalBucket, target_paise: number, 
+/**
+ * Contributions less draws.
+ */
+saved_paise: number, 
+/**
+ * What this month's move puts towards it: from savings for a need, from the spending
+ * allowance for a want.
+ */
+this_month_paise: number, 
+/**
+ * What it needs each month from now to make its (effective) date.
+ */
+needs_monthly_paise: number, months_left: number, status: GoalStatus, 
+/**
+ * Fully saved and something to buy: take it out of the reserve and buy it.
+ */
+ready: boolean, 
+/**
+ * For a goal that's behind: the month it would be reached at this month's pace.
+ */
+reached_by: string | null, 
+/**
+ * For a goal that's behind or drawn on: what to do about it, plainly.
+ */
+fixes: Array<string>, 
+/**
+ * Skipped this month: what it would have taken, now yours to spend.
+ */
+skipped_paise: number, 
+/**
+ * Its money stays in the spending account (set aside there) instead of moving to the reserve.
+ */
+keep: boolean, 
+/**
+ * The account it is kept in.
+ */
+account_id: string | null, 
+/**
+ * Taken out by answered withdrawals: never more than the goal held.
+ */
+drawn_paise: number, 
+/**
+ * What withdrawals asked of this goal beyond what it held (for the plan's dip order).
+ */
+untaken_paise: number, 
+/**
+ * The date it is planned to be reached: its own date, moved later by its draws' refill months.
+ */
+ready_by: string | null, 
+/**
+ * After a draw: the first of the month it is whole again at its refill pace, while that is
+ * still ahead.
+ */
+back_on_track_by: string | null, };
+
+export type GoalId = { goal_id: string, status: boolean, };
+
+export type GoalPayload = { 
+/**
+ * Required for update.
+ */
+goal_id?: string, name: string, 
+/**
+ * emergency | custom (default)
+ */
+kind?: string, target_paise: number, target_date?: string, priority?: number, account_id?: string, 
+/**
+ * needs (default; from savings by priority) | wants (a monthly amount from spending)
+ */
+bucket?: string, 
+/**
+ * Comes round again every this many months once bought (1-24); none = once.
+ */
+repeat_months?: number, 
+/**
+ * move (default): to the reserve with the payday move | keep: stays in the spending account.
+ */
+hold?: string, 
+/**
+ * A want's set monthly amount, 0 up to its target (F-I8); none follows its date. Needs have none.
+ */
+monthly_paise?: number, };
+
+export type ArchivedGoal = { goal_id: string, name: string, target_paise: number, saved_paise: number, };
+
+export type CommitmentOut = { commitment_id: string, label: string, amount_paise: number, day_of_month: number, account_id: string | null, category: string, 
+/**
+ * needs | savings | wants
+ */
+bucket: string, 
+/**
+ * monthly | yearly
+ */
+frequency: string, 
+/**
+ * 1-12, for a yearly bill.
+ */
+due_month: number | null, 
+/**
+ * 1 for a plain monthly bill; 2-11 for one due every that many months.
+ */
+every_months: number, 
+/**
+ * `2026-12`: the first month a bill every few months is due.
+ */
+first_month: string | null, 
+/**
+ * `2026-12`: the month it was first due, while it is put off.
+ */
+waiting_from: string | null, to_account_id: string | null, active: boolean, start_month: string | null, end_month: string | null, 
+/**
+ * Paid in small bits through the month by the spending account's debits of its category.
+ */
+spread: boolean, };
+
+export type IncomeOut = { income_id: string, label: string, amount_paise: number, day_of_month: number, account_id: string | null, };
+
+export type PlanSettings = { 
+/**
+ * Monthly spending allowance as an amount. Set this or `spending_bps`, not both.
+ */
+spending_paise: number | null, 
+/**
+ * As a share of income in basis points (2500 = 25%). Neither set: the default share.
+ */
+spending_bps: number | null, 
+/**
+ * Day of the month the savings and needs money should have reached the reserve.
+ */
+allocation_day: number, 
+/**
+ * Savings in the reserve that card bills must not eat. `null` = no floor.
+ */
+savings_floor_paise: number | null, 
+/**
+ * Pay periods over which an overspend is paid back.
+ */
+recovery_months: number, 
+/**
+ * 0 = Sunday .. 6 = Saturday. Left out of a save: Monday.
+ */
+week_start: number, 
+/**
+ * Post salary and fixed payments to balances on their dates.
+ */
+auto_post: boolean, 
+/**
+ * Money left a week at or above this is "green". Left out of a save, the stored value stays;
+ * 0 puts the default back.
+ */
+green_per_week_paise?: number | null, 
+/**
+ * Pay arriving on or after this day is next month's money. Left out of a save, the stored
+ * value stays; 0 puts the default back.
+ */
+pays_next_month_from_day?: number | null, 
+/**
+ * Names on the holder's own accounts, one per line (or comma-separated): money to or from them
+ * is a transfer. Left out of a save, the stored value stays.
+ */
+holder_names?: string | null, };
+
+export type IdOut = { id: string, status: boolean, };
+
+export type PutOffOut = { 
+/**
+ * `2027-01`: the month it now falls due.
+ */
+first_month: string, 
+/**
+ * `2026-12`: the month it was first due, while it is put off. None after the last undo.
+ */
+waiting_from: string | null, };
+
+export type CommitmentPayload = { 
+/**
+ * Required for update, ignored for create.
+ */
+commitment_id?: string, label: string, amount_paise: number, day_of_month: number, account_id?: string, category?: string, 
+/**
+ * Defaults from the category when left out.
+ */
+bucket?: string, frequency?: string, due_month?: number, 
+/**
+ * 1-11, with a monthly frequency: due every that many months. Left out on update, the stored
+ * value stays.
+ */
+every_months?: number, 
+/**
+ * `2026-12`: required with every_months above 1 (on update, the stored one stays).
+ */
+first_month?: string, to_account_id?: string, active?: boolean, start_month?: string, end_month?: string, 
+/**
+ * Paid in small bits through the month. Monthly payments only. Left out on update, the stored
+ * value stays.
+ */
+spread?: boolean, };
+
+export type IncomePayload = { 
+/**
+ * Required for update, ignored for create.
+ */
+income_id?: string, label: string, amount_paise: number, day_of_month: number, account_id?: string, };
+
+export type SurplusOut = { reserve: SparePlan, };
+
+export type CardId = { card_id: string, status: boolean, };
+
+export type CardList = { cards: Array<CardListItem>, };
+
+export type CardListItem = { card_id: string, card_name: string, card_bank: string, card_primary_color: number, card_secondary_color: number, last_total_due_paise: number, last_delta_paise: number, last_4_digits: string | null, };
+
+export type CardDetail = { card_id: string, card_name: string, card_bank: string, card_primary_color: [number, number, number], card_secondary_color: [number, number, number], last_4_digits: string | null, last_total_due_paise: number, last_delta_paise: number, statement_day: number | null, due_day: number | null, credit_limit_paise: number | null, pay_from_account_id: string | null, };
+
+export type SnapshotPayload = { card_id: string, total_due?: string, outstanding?: string, unbilled_spent?: string, unbilled_credit?: string, total_due_paise?: number, outstanding_paise?: number, unbilled_spent_paise?: number, unbilled_credit_paise?: number, 
+/**
+ * For a card's first snapshot: true (default) = owed before tracking began, not new spending.
+ */
+starting_balance?: boolean, };
+
+export type SnapshotOut = { snapshot_id: string, 
+/**
+ * The history entry's id: the snapshot's own (the old app's `card_events` mirror is gone).
+ */
+transaction_id: string, status: boolean, };
+
+export type CardBreakdownOut = { 
+/**
+ * The old breakdown's name for the card.
+ */
+card_name: string, next_statement_date: string | null, loan_not_due_paise: number, 
+/**
+ * Bank-reported unbilled spent less unbilled credit, when the snapshot has them.
+ */
+unbilled_net_paise: number | null, 
+/**
+ * When the snapshot behind these numbers was entered (`…Z`).
+ */
+snapshot_at: string | null, emis: Array<EmiRow>, pending_charges: Array<PendingRow>, 
+/**
+ * The stale pending charges, which the estimate leaves out.
+ */
+stale_pending_paise: number, card_id: string, name: string, due_now_paise: number, due_date: string | null, next_bill_est_paise: number, next_due_date: string | null, pay_from_account_id: string | null, 
+/**
+ * Already moved for the bill due / the next bill (never past the bill).
+ */
+due_covered_paise: number, next_covered_paise: number, 
+/**
+ * Still to move to the account that pays it.
+ */
+to_move_paise: number, spent_this_period_paise: number | null, last_updated: string | null, };
+
+export type EmiRow = { emi_id: string, label: string, 
+/**
+ * A finished EMI keeps its monthly amount (so it can be recognised and removed) with 0 months left.
+ */
+monthly_paise: number, remaining_principal_paise: number, months_left: number, };
+
+export type PendingRow = { charge_id: string, label: string, amount_paise: number, 
+/**
+ * Older than [`PENDING_DAYS`]: no longer counted in the next bill, still listed so it can be cleared.
+ */
+stale: boolean, };
+
+export type HistoryOut = { histories: Array<HistoryItem>, };
+
+export type HistoryItem = { transaction_id: string, total_due_input_paise: number, timestamp: string, };
+
+export type Bill = { date: string, label: string, amount_paise: number, kind: BillKind, 
+/**
+ * Account it's paid from (card bills: the card's pay-from account).
+ */
+account_id: string | null, 
+/**
+ * Already covered: for a card bill, what was moved to the reserve for it; for a fixed payment,
+ * what answered reserve withdrawals paid toward this due date (S2-R16). A paid due stays listed
+ * with `covered_paise == amount_paise`: what is still to pay is `amount_paise - covered_paise`.
+ */
+covered_paise: number, 
+/**
+ * The fixed payment this is (None for card bills and dates), so it can be put off.
+ */
+commitment_id: string | null, };
+
+export type LinkOut = { url: string, };
+
+export type WeekOut = { this: WeekView, last: WeekView, 
+/**
+ * Good weeks in a row, ending with the latest good week (this week counts once it is good).
+ */
+run: number, best_run: number, food: Array<FoodNudge>, 
+/**
+ * "Eating out ₹2,500 of your ₹4,000 this month", with a cap set.
+ */
+cap: string | null, 
+/**
+ * Last week's end-of-week words; `None` when last week was never ticked.
+ */
+ended: string | null, gym_target: number, healthy_target: number, };
+
+export type WeekView = { start: string, end: string, days: Array<DayView>, gym_days: number, healthy_days: number, spent_paise: number, share_paise: number, 
+/**
+ * False with no income and no spending account (S4-R14): within means then reads "not
+ * tracked" and is not met, so the week can't be good.
+ */
+money_tracked: boolean, within_means: boolean, met: number, good: boolean, 
+/**
+ * The week has ended (its verdict can still change until it is frozen, 14 days after it starts).
+ */
+decided: boolean, };
+
+export type DayView = { day: string, 
+/**
+ * `None`: not answered.
+ */
+gym: boolean | null, healthy: boolean | null, 
+/**
+ * This week or last, and not in the future.
+ */
+can_change: boolean, 
+/**
+ * An eating-out debit that day.
+ */
+eating_out: boolean, };
+
+export type FoodNudge = { day: string, text: string, 
+/**
+ * Eating-out debits that day.
+ */
+orders: number, };
+
+export type TickBody = { 
+/**
+ * `YYYY-MM-DD`.
+ */
+day: string, habit: "gym" | "healthy", done: boolean, };
+
+export type FoodBody = { 
+/**
+ * `YYYY-MM-DD`.
+ */
+day: string, healthy: boolean, };
+
+export type TargetsBody = { gym_days: number, healthy_days: number, };
