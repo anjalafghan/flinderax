@@ -51,8 +51,6 @@ pub struct Ctx {
     /// What was moved for this period beyond its top-up (extra savings, S3-R11): given back first,
     /// so dropping it never makes the top-up look open again.
     alloc_over: i64,
-    /// The import's working (S3-R11): a pair's own moves are dated when the pair was in, not now.
-    pub date_by_row: bool,
     period_start: Date,
     incomes: Vec<IncomeIn>,
     pub(super) spend_account: Option<String>,
@@ -87,7 +85,6 @@ impl Ctx {
         bills.dedup_by(|a, b| a.1.key == b.1.key);
         Ok(Ctx {
             alloc_over,
-            date_by_row: false,
             open: Open { alloc_key: p.period.start.to_string(), alloc_left, bills: bills.into_iter().map(|(_, b)| b).collect() },
             period_start: p.period.start,
             spend_account: input.accounts.iter().find(|a| a.role == Role::Spending && !a.locked).map(|a| a.id.clone()),
@@ -100,30 +97,28 @@ impl Ctx {
     /// A context with what is open given (tests).
     #[cfg(test)]
     pub fn given(open: Open, period_start: Date, spend_account: Option<&str>, offset_minutes: i64) -> Self {
-        Ctx { open, alloc_over: 0, date_by_row: false, period_start, incomes: Vec::new(), spend_account: spend_account.map(str::to_string), local: local_modifier(offset_minutes), offset_minutes }
+        Ctx { open, alloc_over: 0, period_start, incomes: Vec::new(), spend_account: spend_account.map(str::to_string), local: local_modifier(offset_minutes), offset_minutes }
     }
 
     /// A credit from before this pay period is savings for its own period (its card bills are
-    /// gone), unless the person says it was card money.
-    pub(super) fn pieces(&mut self, amount: i64, on: Date, purpose: Option<Purpose>) -> Vec<Piece> {
-        self.pieces_as_of(amount, on, purpose, None)
-    }
-
-    /// [`Ctx::pieces`], with each card bill taking no more than was open then (`then`, from
+    /// gone), unless the person says it was card money. Otherwise it is split as of the instant it
+    /// stands for, each card bill taking no more than was open then (`then`, from
     /// [`bills_open_at`]; S2-R51).
-    pub(super) fn pieces_as_of(&mut self, amount: i64, on: Date, purpose: Option<Purpose>, then: Option<&HashMap<String, i64>>) -> Vec<Piece> {
+    pub(super) fn pieces(&mut self, amount: i64, on: Date, purpose: Option<Purpose>, then: &HashMap<String, i64>) -> Vec<Piece> {
         if on < self.period_start && purpose != Some(Purpose::Card) {
             let key = pay_period(on, &self.incomes).start.to_string();
             return vec![Piece { kind: "allocation", key, amount }];
         }
         let left = self.open.alloc_left;
-        let pieces = match then {
-            Some(then) => self.open.split_as_of(amount, purpose, then),
-            None => self.open.split(amount, purpose),
-        };
+        let pieces = self.open.split(amount, purpose, then);
         let to_savings: i64 = pieces.iter().filter(|p| p.kind == "allocation" && p.key == self.open.alloc_key).map(|p| p.amount).sum();
         self.alloc_over += (to_savings - (left - self.open.alloc_left)).max(0);
         pieces
+    }
+
+    /// Each card bill's open amount as this context holds it now.
+    pub(super) fn open_now(&self) -> HashMap<String, i64> {
+        self.open.open_now()
     }
 
     /// The SQLite modifier for the local day of a stored instant.
