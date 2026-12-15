@@ -1004,6 +1004,11 @@ no_refill_goal: string | null,
  */
 back_with_move_paise: number, 
 /**
+ * What savings are short and not on their way back: `gap + dipped − back_with_move`, never
+ * below 0. The month line says this figure; `short + back_with_move = gap + dipped`.
+ */
+short_paise: number, 
+/**
  * The latest date of the goals that have one.
  */
 back_on_track_by: string | null, 

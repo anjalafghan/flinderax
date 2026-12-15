@@ -54,6 +54,9 @@ pub struct SavingsOut {
     /// What of `gap_paise` is this pay period's "Just spending" from the reserve (S5-R1): it goes
     /// back to savings with this month's move, so it is not said as short.
     pub back_with_move_paise: i64,
+    /// What savings are short and not on their way back: `gap + dipped − back_with_move`, never
+    /// below 0. The month line says this figure; `short + back_with_move = gap + dipped`.
+    pub short_paise: i64,
     /// The latest date of the goals that have one.
     #[ts(type = "string | null")]
     pub back_on_track_by: Option<Date>,
@@ -137,14 +140,18 @@ fn savings(p: &Plan, goals: &[GoalIn]) -> SavingsOut {
             .collect(),
         None => Vec::new(),
     };
+    let gap = reserve.and_then(|a| a.gap.as_ref()).map_or(0, |g| g.paise);
+    // This period's Just spending is on its way back with the move (S5-T5).
+    let back = reserve.and_then(|a| a.gap.as_ref()).map_or(0, |g| {
+        g.causes.iter().filter(|c| !c.not_moved_back).map(|c| c.myself_paise.max(0)).fold(0i64, i64::saturating_add).min(g.paise)
+    });
     SavingsOut {
-        gap_paise: reserve.and_then(|a| a.gap.as_ref()).map_or(0, |g| g.paise),
+        gap_paise: gap,
         dipped_paise: dipped,
         no_refill_paise: no_refill,
         no_refill_goal,
-        back_with_move_paise: reserve.and_then(|a| a.gap.as_ref()).map_or(0, |g| {
-            g.causes.iter().filter(|c| !c.not_moved_back).map(|c| c.myself_paise.max(0)).fold(0i64, i64::saturating_add).min(g.paise)
-        }),
+        back_with_move_paise: back,
+        short_paise: gap.saturating_add(dipped).saturating_sub(back).max(0),
         back_on_track_by,
         refill,
         account_id: reserve.map(|a| a.account_id.clone()),
@@ -161,7 +168,7 @@ pub fn month_line(p: &Plan) -> String {
     let s = &pots.savings;
     // This period's Just spending is on its way back with the move, not short (fix round 1).
     let back = s.back_with_move_paise.max(0);
-    let short = s.gap_paise.saturating_add(s.dipped_paise).saturating_sub(back).max(0);
+    let short = s.short_paise;
     let empty = pots.myself.left_paise <= 0;
     if over <= 0 && short <= 0 && back <= 0 && !empty {
         return match &pots.dates {

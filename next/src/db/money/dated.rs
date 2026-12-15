@@ -11,7 +11,7 @@ use crate::{
     rules::{
         dates::parse_ymd_prefix,
         money::{
-            input_dated::{ArchivedAt, BalanceBefore, DatedCardMove, DatedContribution, DatedIn, DatedSetAside, FigureSince, MovedAt, TappedIn, WindowBalance, WithdrawalAt},
+            input_dated::{ArchivedAt, BalanceBefore, DatedCardMove, DatedContribution, DatedIn, DatedSetAside, FigureSince, MovedAt, ReserveMove, TappedIn, WindowBalance, WithdrawalAt},
             move_share::MoveIn,
         },
     },
@@ -325,6 +325,18 @@ pub async fn card_moves(conn: &mut SqliteConnection, user_id: &str, offset_minut
         .collect())
 }
 
+/// Every savings move into a reserve, by its local day (T2-1: what moves "Just spending" back).
+pub async fn reserve_moves(conn: &mut SqliteConnection, user_id: &str, offset_minutes: i64) -> sqlx::Result<Vec<ReserveMove>> {
+    let rows: Vec<(Option<String>, i64, String)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT m.to_account_id, m.amount_paise, m.created_at FROM moves m
+          WHERE m.user_id = ? AND m.kind = 'allocation' AND m.mode = 'moved' AND m.amount_paise > 0 AND {COUNTED_MOVE}"
+    )))
+    .bind(user_id)
+    .fetch_all(conn)
+    .await?;
+    Ok(rows.into_iter().filter_map(|(account_id, amount, at)| Some(ReserveMove { account_id, on: local_day_of(&at, offset_minutes)?, amount })).collect())
+}
+
 /// The taps the bank has shown part of, with what it has not (S2-R47): the tap's own balance moves
 /// gave way to what was shown (`transfer_cover::give_way`), so the rest is in neither account.
 pub async fn tapped(conn: &mut SqliteConnection, user_id: &str, offset_minutes: i64) -> Result<Vec<TappedIn>, crate::http::error::AppError> {
@@ -414,5 +426,6 @@ pub async fn load(conn: &mut SqliteConnection, user_id: &str, answered: &[(Strin
         archived: archived(conn, user_id, offset_minutes).await?,
         moved_at: moved_at(conn, user_id).await?,
         made_at: made_at(conn, user_id).await?,
+        reserve_moves: reserve_moves(conn, user_id, offset_minutes).await?,
     })
 }

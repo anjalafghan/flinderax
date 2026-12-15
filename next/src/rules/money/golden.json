@@ -495,7 +495,8 @@
           "gap_paise": 0,
           "no_refill_goal": null,
           "no_refill_paise": 0,
-          "refill": []
+          "refill": [],
+          "short_paise": 0
         }
       },
       "questions": [],
@@ -1295,7 +1296,8 @@
           "gap_paise": 0,
           "no_refill_goal": null,
           "no_refill_paise": 0,
-          "refill": []
+          "refill": [],
+          "short_paise": 0
         }
       },
       "questions": [],
@@ -2076,7 +2078,8 @@
           "gap_paise": 0,
           "no_refill_goal": null,
           "no_refill_paise": 0,
-          "refill": []
+          "refill": [],
+          "short_paise": 0
         }
       },
       "questions": [],
@@ -2817,7 +2820,8 @@
           "gap_paise": 0,
           "no_refill_goal": null,
           "no_refill_paise": 0,
-          "refill": []
+          "refill": [],
+          "short_paise": 0
         }
       },
       "questions": [],
@@ -3609,7 +3613,8 @@
           "gap_paise": 0,
           "no_refill_goal": null,
           "no_refill_paise": 0,
-          "refill": []
+          "refill": [],
+          "short_paise": 0
         }
       },
       "questions": [],
@@ -4320,7 +4325,8 @@
           "gap_paise": 0,
           "no_refill_goal": null,
           "no_refill_paise": 0,
-          "refill": []
+          "refill": [],
+          "short_paise": 0
         }
       },
       "questions": [],
@@ -5153,7 +5159,8 @@
           "gap_paise": 0,
           "no_refill_goal": null,
           "no_refill_paise": 0,
-          "refill": []
+          "refill": [],
+          "short_paise": 0
         }
       },
       "questions": [],
@@ -5976,7 +5983,8 @@
           "gap_paise": 0,
           "no_refill_goal": null,
           "no_refill_paise": 0,
-          "refill": []
+          "refill": [],
+          "short_paise": 0
         }
       },
       "questions": [],
@@ -6804,7 +6812,8 @@
           "gap_paise": 0,
           "no_refill_goal": null,
           "no_refill_paise": 0,
-          "refill": []
+          "refill": [],
+          "short_paise": 0
         }
       },
       "questions": [],
@@ -7269,7 +7278,8 @@
           "gap_paise": 0,
           "no_refill_goal": null,
           "no_refill_paise": 0,
-          "refill": []
+          "refill": [],
+          "short_paise": 0
         }
       },
       "questions": [],
@@ -8016,7 +8026,8 @@
           "gap_paise": 0,
           "no_refill_goal": null,
           "no_refill_paise": 0,
-          "refill": []
+          "refill": [],
+          "short_paise": 0
         }
       },
       "questions": [],
@@ -8868,7 +8879,8 @@
           "gap_paise": 0,
           "no_refill_goal": null,
           "no_refill_paise": 0,
-          "refill": []
+          "refill": [],
+          "short_paise": 0
         }
       },
       "questions": [],
@@ -9701,7 +9713,8 @@
           "gap_paise": 0,
           "no_refill_goal": null,
           "no_refill_paise": 0,
-          "refill": []
+          "refill": [],
+          "short_paise": 0
         }
       },
       "questions": [],
@@ -10531,7 +10544,8 @@
           "gap_paise": 0,
           "no_refill_goal": null,
           "no_refill_paise": 0,
-          "refill": []
+          "refill": [],
+          "short_paise": 0
         }
       },
       "questions": [],
@@ -11268,7 +11282,8 @@
           "gap_paise": 683900,
           "no_refill_goal": null,
           "no_refill_paise": 0,
-          "refill": []
+          "refill": [],
+          "short_paise": 683900
         }
       },
       "questions": [

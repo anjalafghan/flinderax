@@ -110,6 +110,16 @@ pub struct DatedCardMove {
     pub amount: i64,
 }
 
+/// A savings move into a reserve (`moves`, kind `allocation`, moved), by its local day. Fix round 2
+/// (T2-1): it is what moves "Just spending" back.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReserveMove {
+    /// The reserve it went to (`None`: the move named none).
+    pub account_id: Option<String>,
+    pub on: Date,
+    pub amount: i64,
+}
+
 /// The dated rows behind [`PlanInput::as_at`]. Empty (the default) when a test builds an input by
 /// hand: then an answered withdrawal is worked out from today's free money, as before S2-R45.
 #[derive(Debug, Clone, Default)]
@@ -125,6 +135,8 @@ pub struct DatedIn {
     pub moved_at: Vec<MovedAt>,
     /// When each take back was made (`take_backs.created_at`): of its day, by that instant (N1).
     pub made_at: Vec<MovedAt>,
+    /// Every savings move into a reserve, for matching "Just spending" moved back (T2-1).
+    pub reserve_moves: Vec<ReserveMove>,
 }
 
 /// Where a replay stands within its day `on`: things of earlier days are in; of its own day, those
@@ -282,6 +294,35 @@ impl PlanInput {
     /// What taps the bank has only partly shown left out of `account_id`'s balance (S2-R47).
     pub fn tapped_from(&self, account_id: &str) -> i64 {
         self.tapped.iter().filter(|t| t.from_account_id == account_id).map(|t| t.paise.max(0)).fold(0i64, i64::saturating_add)
+    }
+
+    /// Fix round 2 (T2-1): what of each "Just spending" answer in `account_id` was moved back,
+    /// (txn id, paise). A savings move into the reserve on or after the withdrawal's day counts,
+    /// up to the answer's amount; the earliest answers are matched first, and each move's money
+    /// once.
+    pub fn myself_moved_back(&self, account_id: &str) -> Vec<(String, i64)> {
+        let mut asked: Vec<&super::input::QuestionIn> = self.questions.iter().filter(|q| q.account_id == account_id && q.myself > 0).collect();
+        asked.sort_by(|a, b| (a.on, &a.txn_id).cmp(&(b.on, &b.txn_id)));
+        let mut moves: Vec<(Date, i64)> = self
+            .dated
+            .reserve_moves
+            .iter()
+            .filter(|m| m.amount > 0 && m.account_id.as_deref().is_none_or(|a| a == account_id))
+            .map(|m| (m.on, m.amount))
+            .collect();
+        moves.sort();
+        asked
+            .into_iter()
+            .map(|q| {
+                let mut got = 0i64;
+                for m in moves.iter_mut().filter(|m| m.0 >= q.on) {
+                    let take = q.myself.saturating_sub(got).min(m.1).max(0);
+                    m.1 -= take;
+                    got += take;
+                }
+                (q.txn_id.clone(), got)
+            })
+            .collect()
     }
 
     /// What taps the bank has only partly shown never brought into `account_id` (S2-R47).

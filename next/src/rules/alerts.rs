@@ -446,7 +446,7 @@ pub fn normalize(merchant: &str) -> String {
 pub const OFFICE_TRAVEL: &str = "office_travel";
 
 /// Payee words that suggest the commute: the metro, the suburban railway's UTS app, local trains and
-/// city buses. Whole words, or a part of a name for five letters or more (as the keyword rules).
+/// city buses. Whole words only (Minor 6): "Metropolis" is not the metro.
 pub const OFFICE_TRAVEL_WORDS: &[&str] = &["metro", "uts", "railway", "railways", "local train", "bus", "nmmt", "bmtc", "best bus", "tsrtc"];
 
 /// Whether a payee reads as the commute (O-5): the Transactions page suggests "Office travel" for it.
