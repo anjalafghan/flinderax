@@ -27,7 +27,7 @@ export function Questions() {
   const open = list.filter((x) => x.answered_paise < x.amount_paise);
   const answered = list.filter((x) => x.answered_paise >= x.amount_paise);
   return (
-    <section aria-labelledby="questions-h" className="flex flex-col gap-3">
+    <section id="questions" aria-labelledby="questions-h" className="flex flex-col gap-3">
       <SectionHead id="questions-h" title="What was it?" note={open.length > 0 ? `${open.length} to answer` : "All answered"} />
       {open.map((x) => (
         <Question key={x.txn_id} q={x} onUndo={() => clear.submit({ txn_id: x.txn_id })} />

@@ -4,6 +4,8 @@
 
 use time::{Date, Duration};
 
+use super::pairing::{nearest_pairs, Dated};
+
 /// How far back unlinked Dates payments are offered as a group.
 pub const LOOKBACK_DAYS: i64 = 60;
 /// The most payments one confirm or skip names.
@@ -108,23 +110,17 @@ pub struct TwinKey<'a> {
 /// `(hand row, bank row)` indexes into `items`, in the hand rows' order. Two hand rows, or two bank
 /// rows, are never twins: those are two payments.
 pub fn twins(items: &[TwinKey<'_>]) -> Vec<(usize, usize)> {
-    let mut taken = vec![false; items.len()];
-    let mut out = Vec::new();
-    for (h, hand) in items.iter().enumerate() {
-        let Some(card) = hand.card_id.filter(|_| hand.manual) else { continue };
-        let best = items
-            .iter()
-            .enumerate()
-            .filter(|(b, bank)| {
-                !taken[*b] && !bank.manual && bank.card_id == Some(card) && bank.amount_paise == hand.amount_paise && (bank.day - hand.day).whole_days().abs() <= TWIN_DAYS
-            })
-            .min_by_key(|(b, bank)| ((bank.day - hand.day).whole_days().abs(), bank.day, *b));
-        if let Some((b, _)) = best {
-            taken[b] = true;
-            out.push((h, b));
-        }
+    let fits = |hand: &TwinKey<'_>, bank: &TwinKey<'_>| {
+        hand.manual && hand.card_id.is_some() && !bank.manual && bank.card_id == hand.card_id && bank.amount_paise == hand.amount_paise
+    };
+    // Then the earlier, then the first in `items`.
+    nearest_pairs(items, items, TWIN_DAYS, fits, |_, bank| bank.day)
+}
+
+impl Dated for TwinKey<'_> {
+    fn day(&self) -> Date {
+        self.day
     }
-    out
 }
 
 /// Dates payments no date has yet (final fix, the Dates pot): the money is date spending from the
