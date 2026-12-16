@@ -1749,6 +1749,8 @@ export type CardPayload = {
  */
 card_id?: string, card_name: string, card_bank: string, card_primary_color: [number, number, number], card_secondary_color: [number, number, number], last_4_digits?: string, statement_day?: number, due_day?: number, credit_limit_paise?: number, credit_limit?: string, pay_from_account_id?: string, };
 
+export type PendingPayload = { card_id: string, label: string, amount_paise?: number, amount?: string, };
+
 export type CardList = { cards: Array<CardListItem>, 
 /**
  * What is due across every card: each card's latest outstanding added up.

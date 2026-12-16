@@ -731,3 +731,17 @@ async fn a_cards_limit_is_typed_in_rupees() {
         assert_eq!(post_as(&t, &me, "/api/card/update", bad).await.status, StatusCode::UNPROCESSABLE_ENTITY, "{limit}");
     }
 }
+
+/// A charge not billed yet is typed in rupees on the card page (restore A31): the server reads them.
+#[tokio::test]
+async fn a_pending_charge_is_typed_in_rupees() {
+    let t = app().await;
+    let me = person(&t).await;
+    let id = card(&t, &me, Some((5, 25)), None).await;
+    ok(&t, &me, "/api/card/pending/create", json!({"card_id": id, "label": "Hotel hold", "amount": "₹2,500.50"})).await;
+    let v = breakdown(&t, &me, &id).await;
+    assert_eq!(v["pending_charges"][0]["amount_paise"], 250_050, "{v}");
+    for bad in [json!({"card_id": id, "label": "X", "amount": "abc"}), json!({"card_id": id, "label": "X", "amount": "0"}), json!({"card_id": id, "label": "X", "amount": "5", "amount_paise": 500}), json!({"card_id": id, "label": "X"})] {
+        assert_eq!(post_as(&t, &me, "/api/card/pending/create", bad.clone()).await.status, StatusCode::UNPROCESSABLE_ENTITY, "{bad}");
+    }
+}

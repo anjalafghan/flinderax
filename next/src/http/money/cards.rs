@@ -528,11 +528,18 @@ pub async fn emi_delete(State(state): State<AppState>, Extension((user_id, _)): 
     Ok(DONE)
 }
 
-#[derive(Deserialize)]
+/// The amount as typed in rupees (`amount`, read by `validate::paise_from_text`) or the old integer
+/// paise, exactly one of them.
+#[derive(Deserialize, ts_rs::TS)]
 pub struct PendingPayload {
     pub card_id: String,
     pub label: String,
-    pub amount_paise: i64,
+    #[serde(default)]
+    #[ts(optional)]
+    pub amount_paise: Option<i64>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub amount: Option<String>,
 }
 
 /// `POST /api/card/pending/create`: a card spend not posted yet.
@@ -540,12 +547,17 @@ pub async fn pending_create(State(state): State<AppState>, Extension((user_id, _
     if p.label.trim().is_empty() {
         return Err(unprocessable("label is required"));
     }
-    validate::positive_amount(p.amount_paise).map_err(unprocessable)?;
+    let amount = match (p.amount_paise, p.amount.as_deref()) {
+        (Some(paise), None) => paise,
+        (None, Some(text)) => validate::paise_from_text(text).map_err(unprocessable)?,
+        _ => return Err(unprocessable("Give the amount once: amount or amount_paise")),
+    };
+    validate::positive_amount(amount).map_err(unprocessable)?;
     let (mut tx, _) = begin_write(&state, &user_id).await?;
     if !card_is_theirs(&mut tx, &user_id, &p.card_id).await? {
         return Err(not_found(CARD_NOT_FOUND));
     }
-    let id = db::insert_pending(&mut tx, &p.card_id, p.label.trim(), p.amount_paise, &to_rfc3339(state.now())).await?;
+    let id = db::insert_pending(&mut tx, &p.card_id, p.label.trim(), amount, &to_rfc3339(state.now())).await?;
     finish_write(&state, &user_id, tx).await?;
     Ok(Json(IdOut { id, status: true }))
 }

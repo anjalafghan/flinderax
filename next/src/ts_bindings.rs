@@ -208,6 +208,7 @@ types!(
     // `/api/card/*`, `/api/bills`, `/api/reminders/link`
     crate::http::money::cards::CardId,
     crate::http::money::cards::CardPayload,
+    crate::http::money::cards::PendingPayload,
     crate::http::money::cards::CardList,
     crate::http::money::cards::CardListItem,
     crate::http::money::cards::CardDetail,
