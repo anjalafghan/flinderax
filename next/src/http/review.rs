@@ -15,7 +15,7 @@ use crate::{
     rules::{
         money::{calendar::pay_period, plan},
         review::{review, MonthReview},
-        dates::{month_key_of, parse_ymd_prefix},
+        dates::parse_ymd_prefix,
     },
     state::AppState,
 };
@@ -69,14 +69,7 @@ pub async fn month(State(state): State<AppState>, Extension((user_id, _)): User,
     let input = load_input(&mut tx, &user_id, end, state.utc_offset_minutes).await?;
     let plan = plan(&input);
     let goals = store::goal_steps(&mut tx, &user_id, start, end).await?;
-    let mut out = review(&input, &plan, start, end, goals, previous, next);
-    // A surprise sealed for this person keeps its cost to itself, as Today keeps its count: the
-    // Dates month includes it (so the budget adds up), the review does not show it.
-    let sealed = store::sealed_dates_cost(&mut tx, &user_id, &month_key_of(end), state.utc_offset_minutes).await?;
-    if sealed > 0 {
-        out.dates_spent_paise = out.dates_spent_paise.map(|s| s.saturating_sub(sealed).max(0));
-    }
-    Ok(Json(out))
+    Ok(Json(review(&input, &plan, start, end, goals, previous, next)))
 }
 
 /// The review route, signed in.

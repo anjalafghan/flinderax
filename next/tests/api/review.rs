@@ -167,8 +167,8 @@ async fn came_in_is_what_actually_arrived() {
     assert_eq!(r.json["planned_income_paise"], 9_500_000);
 }
 
-/// A couple: the two reviews are each person's own, and a surprise sealed for one of them shows
-/// neither its name nor its cost to that person.
+/// A couple: the two reviews are each person's own, and a surprise sealed for one of them is
+/// counted in Dates but never named to that person.
 #[tokio::test]
 async fn a_couple_reviews_stay_their_own_and_a_sealed_surprise_stays_sealed() {
     let t = app().await;
@@ -192,8 +192,8 @@ async fn a_couple_reviews_stay_their_own_and_a_sealed_surprise_stays_sealed() {
     // Each reads their own spending and categories only.
     assert_eq!((ra.json["spent_paise"].as_i64(), rb.json["spent_paise"].as_i64()), (Some(200_000), Some(600_000)));
     assert_eq!((ra.json["top"][0]["paise"].as_i64(), rb.json["top"][0]["paise"].as_i64()), (Some(150_000), Some(450_000)));
-    // The one who drew the surprise sees its cost; the one it is for sees neither cost nor name.
+    // The Dates month counts the surprise's cost for both (the budget adds up); only its name stays hidden.
     assert_eq!(ra.json["dates_spent_paise"], 110_000, "{}", ra.text);
-    assert_eq!(rb.json["dates_spent_paise"], 20_000, "{}", rb.text);
+    assert_eq!(rb.json["dates_spent_paise"], 110_000, "{}", rb.text);
     assert!(!rb.text.contains("Hidden Gem") && !rb.text.contains("surprise"), "{}", rb.text);
 }
