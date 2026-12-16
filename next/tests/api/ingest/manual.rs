@@ -392,3 +392,26 @@ async fn a_hand_typed_row_linked_to_a_date_stays_linked_when_confirmed() {
     let on: bool = sqlx::query_scalar("SELECT on_statement FROM transactions WHERE txn_id = ?").bind(&txn).fetch_one(&t.db).await.unwrap();
     assert!(on);
 }
+
+/// Fixing a hand-typed payment (restore item 1): the amount as typed in rupees (the server turns it
+/// into paise, as create does), the day and the payee, in one write; the balance follows the amount.
+#[tokio::test]
+async fn a_hand_typed_payment_is_fixed_with_rupees_as_typed() {
+    let t = super::app().await;
+    let s = person(&t).await;
+    let cash = wallet(&t, &s, 100_000).await;
+    let txn = created(&t, &s, tea("250", Some(&cash))).await;
+    let yesterday = (today() - Duration::days(1)).to_string();
+    let r = post_as(&t, &s, "/api/ingest/transactions/update", json!({ "txn_id": txn, "amount": "₹1,200.50", "occurred_on": yesterday, "merchant": "  CORNER TEA EXAMPLE " })).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    let (amount, on, merchant, category): (i64, String, Option<String>, String) =
+        sqlx::query_as("SELECT amount_paise, occurred_on, merchant, category FROM transactions WHERE txn_id = ?").bind(&txn).fetch_one(&t.db).await.unwrap();
+    assert_eq!((amount, on.as_str(), merchant.as_deref(), category.as_str()), (120_050, yesterday.as_str(), Some("CORNER TEA EXAMPLE"), "food"));
+    assert_eq!(balance(&t, &cash).await.0, 100_000 - 120_050);
+    // Text it can't read, or both forms at once, is refused and changes nothing.
+    for body in [json!({ "txn_id": txn, "amount": "abc" }), json!({ "txn_id": txn, "amount": "0" }), json!({ "txn_id": txn, "amount": "12.345" }), json!({ "txn_id": txn, "amount": "100", "amount_paise": 10_000 })] {
+        let r = post_as(&t, &s, "/api/ingest/transactions/update", body.clone()).await;
+        assert!(r.status.is_client_error(), "{body} -> {}", r.text);
+    }
+    assert_eq!(balance(&t, &cash).await.0, 100_000 - 120_050);
+}

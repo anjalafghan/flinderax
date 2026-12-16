@@ -271,9 +271,25 @@ pub struct UpdateTxn {
     #[serde(default)]
     #[ts(optional)]
     pub amount_paise: Option<i64>,
+    /// The new amount as typed in rupees ("1,200.50"): the server turns it into paise
+    /// (`validate::paise_from_text`). Not with `amount_paise`.
+    #[serde(default)]
+    #[ts(optional)]
+    pub amount: Option<String>,
     #[serde(default)]
     #[ts(optional)]
     pub occurred_on: Option<String>,
+}
+
+impl UpdateTxn {
+    /// The new amount in paise, from `amount_paise` or the rupees typed in `amount`.
+    fn new_amount(&self) -> Result<Option<i64>, AppError> {
+        match (self.amount_paise, self.amount.as_deref().map(str::trim)) {
+            (Some(_), Some(_)) => Err(bad_request("Give the amount once: amount or amount_paise.")),
+            (paise, None) => Ok(paise),
+            (None, Some(text)) => crate::validate::paise_from_text(text).and_then(crate::validate::positive_amount).map(Some).map_err(bad_request),
+        }
+    }
 }
 
 #[derive(Serialize, ts_rs::TS)]
@@ -378,7 +394,8 @@ pub async fn update(State(state): State<AppState>, Extension((user_id, _)): User
 }
 
 
-async fn update_in(db: &mut SqliteConnection, state: &AppState, user_id: &str, p: UpdateTxn) -> Result<UpdateResult, AppError> {
+async fn update_in(db: &mut SqliteConnection, state: &AppState, user_id: &str, mut p: UpdateTxn) -> Result<UpdateResult, AppError> {
+    p.amount_paise = p.new_amount()?;
     let current = ledger::load_txn(&mut *db, user_id, &p.txn_id).await?.ok_or_else(|| not_found("Transaction not found"))?;
     let Some(category) = p.category.clone() else {
         let merchant = p.merchant.as_deref().map(str::trim).filter(|m| !m.is_empty());

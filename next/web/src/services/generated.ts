@@ -313,7 +313,12 @@ category?: string, merchant?: string, remember?: boolean,
 /**
  * A new amount or day: only for a row typed in by hand. The bank's own rows keep the bank's.
  */
-amount_paise?: number, occurred_on?: string, };
+amount_paise?: number, 
+/**
+ * The new amount as typed in rupees ("1,200.50"): the server turns it into paise
+ * (`validate::paise_from_text`). Not with `amount_paise`.
+ */
+amount?: string, occurred_on?: string, };
 
 export type UpdateResult = { status: boolean, 
 /**

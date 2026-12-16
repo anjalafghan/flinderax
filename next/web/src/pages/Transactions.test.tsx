@@ -263,6 +263,67 @@ describe("Transactions", () => {
     expect(posts[0]!.key).toBeTruthy();
   });
 
+  test("Edit fixes a hand-typed payment's amount (as typed, in rupees), day and payee in one write", async () => {
+    serve();
+    renderPage(<TransactionsPage />);
+    const tea = await screen.findByRole("listitem", { name: "TEA STALL EXAMPLE" });
+    // Only a row typed by hand (not a card entry) can be fixed.
+    expect(screen.getAllByRole("button", { name: "Edit" }).length).toBe(1);
+    fireEvent.click(within(tea).getByRole("button", { name: "Edit" }));
+    const form = within(tea).getByRole("form", { name: "Fix TEA STALL EXAMPLE" });
+    const amount = within(form).getByRole("textbox", { name: "Amount (₹)" }) as HTMLInputElement;
+    expect(amount.value).toBe("120");
+    expect((within(form).getByLabelText("Day") as HTMLInputElement).value).toBe("2026-11-12");
+    fireEvent.change(amount, { target: { value: "1,250.50" } });
+    fireEvent.change(within(form).getByLabelText("Day"), { target: { value: "2026-11-11" } });
+    fireEvent.change(within(form).getByRole("textbox", { name: "Payee" }), { target: { value: "CORNER TEA" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(posts.length).toBe(1));
+    expect(posts[0]!.url).toBe("/api/ingest/transactions/update");
+    expect(posts[0]!.body).toEqual({ txn_id: "tea", amount: "1,250.50", occurred_on: "2026-11-11", merchant: "CORNER TEA" });
+    expect(posts[0]!.key).toBeTruthy();
+    await waitFor(() => expect(within(tea).queryByRole("form")).toBeNull());
+  });
+
+  test("Edit sends only what changed, and Cancel sends nothing", async () => {
+    serve();
+    renderPage(<TransactionsPage />);
+    const tea = await screen.findByRole("listitem", { name: "TEA STALL EXAMPLE" });
+    fireEvent.click(within(tea).getByRole("button", { name: "Edit" }));
+    fireEvent.click(within(tea).getByRole("button", { name: "Cancel" }));
+    expect(within(tea).queryByRole("form")).toBeNull();
+    fireEvent.click(within(tea).getByRole("button", { name: "Edit" }));
+    fireEvent.change(within(tea).getByRole("textbox", { name: "Amount (₹)" }), { target: { value: "99" } });
+    fireEvent.click(within(tea).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(posts.length).toBe(1));
+    expect(posts[0]!.body).toEqual({ txn_id: "tea", amount: "99" });
+  });
+
+  test("Remember for this payee files with remember and says how many others it updated", async () => {
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (init?.method === "POST") {
+        posts.push({ url, body: JSON.parse(String(init.body)), key: new Headers(init.headers).get("Idempotency-Key") });
+        return new Response(JSON.stringify({ status: true, recategorized: 3 }), { status: 200 });
+      }
+      if (url.startsWith("/api/ingest/transactions")) return new Response(JSON.stringify(ROWS), { status: 200 });
+      return new Response("[]", { status: 200 });
+    }) as unknown as typeof fetch;
+    renderPage(<TransactionsPage />);
+    const item = await screen.findByRole("listitem", { name: "ZQX EXAMPLE" });
+    // No payee, nothing to remember.
+    expect(within(screen.getByRole("listitem", { name: "Unknown payee" })).queryByRole("checkbox")).toBeNull();
+    const remember = within(item).getByRole("checkbox", { name: "Remember for ZQX EXAMPLE" }) as HTMLInputElement;
+    expect(remember.checked).toBe(false);
+    fireEvent.click(remember);
+    fireEvent.click(within(item).getByRole("button", { name: "Groceries" }));
+    await waitFor(() => expect(posts.length).toBe(1));
+    expect(posts[0]!.body).toEqual({ txn_id: "odd", category: "groceries", remember: true });
+    await waitFor(() => {
+      if (!toasts().some((x) => x.title === "Filed under Groceries, and 3 others from ZQX EXAMPLE")) throw new Error("no toast yet");
+    });
+  });
+
   test("the month picker goes back, and never past this month", async () => {
     serve();
     renderPage(<TransactionsPage />);

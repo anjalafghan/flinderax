@@ -9,6 +9,7 @@ import { inr, shortDate } from "../format";
 import { RowPicker } from "../picker/RowPicker";
 import { payeeOf, sourceLabel, useDeleteTxn, useUpdateTxn } from "./api";
 import { CATEGORIES, categoryLabel } from "./categories";
+import { EditTxn } from "./EditTxn";
 
 /**
  * One transaction: the payee and its note, the amount, where it was paid from, its category (choosing
@@ -19,6 +20,8 @@ export function TxnRow({ t }: { t: Txn }) {
   const update = useUpdateTxn();
   const remove = useDeleteTxn();
   const [asking, setAsking] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [remember, setRemember] = useState(false);
   const payee = payeeOf(t);
   // Until the list comes back, the select shows what was chosen.
   const [chosen, setChosen] = useState<string | null>(null);
@@ -32,9 +35,11 @@ export function TxnRow({ t }: { t: Txn }) {
   // Filing is undone by filing the row back under what it was.
   const fileTo = (value: string, back: string | null) => {
     setChosen(value);
-    update.submit({ txn_id: t.txn_id, category: value }, () => {
-      if (back !== null)
-        toast(`Filed under ${categoryLabel(value)}`, { action: { label: "Undo", onClick: () => fileTo(back, null) } });
+    const keep = remember && back !== null;
+    update.submit({ txn_id: t.txn_id, category: value, ...(keep ? { remember: true } : {}) }, (r) => {
+      if (back === null) return;
+      const others = r.recategorized > 0 ? `, and ${r.recategorized} ${r.recategorized === 1 ? "other" : "others"} from ${payee}` : "";
+      toast(`Filed under ${categoryLabel(value)}${others}`, { action: { label: "Undo", onClick: () => fileTo(back, null) } });
     });
   };
   const refile = (value: string) => fileTo(value, category);
@@ -90,13 +95,28 @@ export function TxnRow({ t }: { t: Txn }) {
             <Lock aria-hidden className="h-3.5 w-3.5" />
           </span>
         )}
+        {t.merchant?.trim() && (
+          <label className="inline-flex items-center gap-1.5 text-body-sm text-muted-foreground">
+            <input type="checkbox" className="accent-foreground" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
+            Remember for {payee}
+          </label>
+        )}
         <Chip>{sourceLabel(t)}</Chip>
-        {t.source === "manual" && !asking && (
-          <button type="button" className={`${pillClass} ml-auto`} onClick={() => setAsking(true)}>
-            Delete
-          </button>
+        {t.source === "manual" && !asking && !editing && (
+          <span className="ml-auto flex gap-2">
+            {/* A card entry's amount comes from the card's figures: delete it and add it again. */}
+            {!t.card_id && (
+              <button type="button" className={pillClass} onClick={() => setEditing(true)}>
+                Edit
+              </button>
+            )}
+            <button type="button" className={pillClass} onClick={() => setAsking(true)}>
+              Delete
+            </button>
+          </span>
         )}
       </div>
+      {editing && <EditTxn t={t} payee={payee} onClose={() => setEditing(false)} />}
       {asking && (
         <div role="group" aria-label="Delete this transaction" className="surface-enter flex flex-wrap items-center gap-2">
           <p className="m-0 text-body-sm text-foreground">Delete this transaction? Its balance change goes too.</p>
