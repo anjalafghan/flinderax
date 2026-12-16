@@ -203,11 +203,20 @@ pub struct CardIn {
     pub tracked_since: Option<Date>,
     /// The statement the bill due now came from (`None` without the card's days).
     pub statement_date: Option<Date>,
-    /// Card EMI instalments held as card money in the pay-from account (S6-R1): this pay period's,
-    /// and the one on the bill due now while it is unpaid. Filled by `card_emis::fill`.
-    pub emi_held: i64,
-    /// The EMI instalments on the bill due now (its statement month's). Filled by `card_emis::fill`.
-    pub bill_emi: i64,
+    /// Card money held for the bill due now while it is unpaid (S6-R1): its statement month's EMI
+    /// instalments (not paused). Filled by `card_emis::fill`.
+    pub emi_held_due: i64,
+    /// The paused EMI instalments on the bill due now while it is unpaid: savings pays them.
+    pub emi_from_savings_due: i64,
+    /// Card money held for the bill due now while it is unpaid: the wants and needs the card pays,
+    /// for its statement month, and envelopes bought on the card that statement carries.
+    pub payments_held_due: i64,
+    /// Card money held for the next bill (not billed yet): this money month's instalments and
+    /// card-paid payments when no statement has carried them yet, and envelopes bought on the card
+    /// since the last statement. Never capped at what the snapshots show.
+    pub held_next: i64,
+    /// Envelopes bought on this card: (the day, what came out of the envelope). Loaded.
+    pub bought: Vec<(Date, i64)>,
     /// What of this pay period's spending on the card paid a want or need it pays (its spends of
     /// that payment's category, up to its amount): planned, so never Myself spending. Filled by
     /// `card_paid::fill`.

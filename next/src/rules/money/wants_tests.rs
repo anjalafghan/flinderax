@@ -369,3 +369,28 @@ fn a_dated_envelope_says_its_new_monthly() {
     let s = shoes();
     assert!(!preview(&s, &plan(&s), "shoes", 200_000).unwrap().text.contains("a month from"));
 }
+
+/// I4 (S6-R1): bought on a card, the envelope's money stays in Kotak as that card's money until the
+/// bill that carries the purchase; nothing is moved to the spending account.
+#[test]
+fn bought_on_a_card_holds_the_envelope_money_for_its_bill() {
+    let mut i = full_shoes(Some(4));
+    i.cards.push(crate::rules::money::test_fixtures::card("c1", "Main HDFC", 0));
+    let a = WantAction::Bought { goal_id: "shoes".into(), price_paise: 650_000, paid_from: PaidFrom::Card { card_id: "c1".into() } };
+    assert_eq!(
+        writes(&i, &a),
+        [
+            WantWrite::AddContribution { goal_id: "shoes".into(), amount: -600_000, on: i.today, note: BOUGHT },
+            WantWrite::AddTakeBack { take_back: take_back_in("tb1", "shoes", TakeBackReason::Bought, 600_000, i.today, false) },
+            WantWrite::HoldOnCard { take_back_id: "tb1".into(), card_id: "c1".into() },
+            WantWrite::MoveTargetDate { goal_id: "shoes".into(), months: 4 },
+        ]
+    );
+    let mut after = i.clone();
+    apply(&mut after, &writes(&i, &a));
+    assert_eq!(after.cards.iter().find(|c| c.card_id == "c1").unwrap().bought, vec![(i.today, 600_000)]);
+    let say = decide(&i, &plan(&i), &a, &mut || "tb1".to_string()).unwrap().say;
+    assert!(say.contains("Main HDFC") && !say.contains("Move"), "{say}");
+    // Only a card of yours.
+    assert_eq!(run(&i, &WantAction::Bought { goal_id: "shoes".into(), price_paise: 650_000, paid_from: PaidFrom::Card { card_id: "nope".into() } }), Err(WantRefusal::NoSuchCard));
+}

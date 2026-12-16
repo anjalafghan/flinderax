@@ -76,8 +76,11 @@ fn card(due: Date, due_now: i64, covered: i64) -> CardIn {
         spent_this_period: None,
         tracked_since: None,
         statement_date: None,
-        emi_held: 0,
-        bill_emi: 0,
+        emi_held_due: 0,
+        emi_from_savings_due: 0,
+        payments_held_due: 0,
+        held_next: 0,
+        bought: Vec::new(),
         planned_paid: 0,
         paid_payments: Vec::new(),
     }

@@ -679,7 +679,7 @@ blocked: Blocked | null, };
 
 export type WantAction = { "action": "reorder", goal_ids: Array<string>, } | { "action": "monthly", goal_id: string, monthly_paise: number | null, } | { "action": "pause", goal_id: string, } | { "action": "resume", goal_id: string, } | { "action": "take_back", goal_id: string, amount_paise: number, to_spending: boolean, expect_saved_paise: number, } | { "action": "cancel_take_back", take_back_id: string, } | { "action": "bought", goal_id: string, price_paise: number, paid_from: PaidFrom, } | { "action": "moved_back", take_back_id: string, };
 
-export type PaidFrom = { "from": "spending" } | { "from": "reserve", txn_id: string, };
+export type PaidFrom = { "from": "spending" } | { "from": "reserve", txn_id: string, } | { "from": "card", card_id: string, };
 
 export type TakeBackPreview = { goal_id: string, name: string, amount_paise: number, 
 /**
@@ -957,9 +957,17 @@ bill_split: BillSplit | null, };
 
 export type BillSplit = { total_due_paise: number, 
 /**
- * The EMI instalments on it: held in the pay-from account since payday.
+ * The EMI instalments on it held in the pay-from account since payday.
  */
 emi_paise: number, 
+/**
+ * The EMI instalments on it in a paused month: savings in the pay-from account pays them.
+ */
+emi_from_savings_paise: number, 
+/**
+ * The wants, needs and envelopes the card paid on it, held in the pay-from account.
+ */
+payments_held_paise: number, 
 /**
  * Everything else: spent out of wants already, to move to the pay-from account.
  */
@@ -969,7 +977,8 @@ card_spending_paise: number,
  */
 already_moved_paise: number, 
 /**
- * Card spending still to move before the due date, never below nothing.
+ * Card spending still to move before the due date, never below nothing. The card's move asks
+ * exactly this for the bill due now ([`CardFigures::to_move_due`]).
  */
 to_move_paise: number, due_date: string, };
 

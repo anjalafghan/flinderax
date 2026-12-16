@@ -224,7 +224,7 @@ async fn cards_load_their_statement_and_held_emis() {
     let input = crate::db::money::load_input(&mut c, "u", date!(2026 - 12 - 16), IST).await.map_err(|e| e.1).unwrap();
     let card = &input.cards[0];
     assert_eq!(card.statement_date, Some(date!(2026 - 11 - 23)));
-    assert_eq!((card.emi_held, card.bill_emi), (381_500, 381_500), "no bill due: this month's instalment only");
+    assert_eq!((card.emi_held_due, card.held_next), (0, 381_500), "no bill due: this month's instalment, held for the next bill");
 }
 
 /// The loader reads the cards' own spends this pay period, so a want a card pays is paid down by
@@ -245,6 +245,9 @@ async fn card_spends_pay_down_a_want_the_card_pays() {
         "INSERT INTO transactions (txn_id, user_id, occurred_on, direction, amount_paise, category, card_id, source, dedupe_key) VALUES
             ('t1', 'u', '2026-12-05', 'debit', 244400, 'subscriptions', 'main', 'sms', 'k1'),
             ('t0', 'u', '2026-11-05', 'debit', 244400, 'subscriptions', 'main', 'sms', 'k0')",
+        // Snapshots on 30 Nov (the baseline) and 10 Dec, after the spend: they count it.
+        "INSERT INTO card_snapshots (snapshot_id, card_id, total_due_paise, outstanding_paise, is_starting, created_at) VALUES
+            ('s1', 'main', 0, 0, 0, '2026-11-30T06:00:00Z'), ('s2', 'main', 0, 244400, 0, '2026-12-10T06:00:00Z')",
     ] {
         sqlx::query(q).execute(&db).await.unwrap();
     }

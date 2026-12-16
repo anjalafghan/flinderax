@@ -29,6 +29,9 @@ fn input() -> PlanInput {
     i.commitments.push(claude());
     i.cards = vec![card("c1", "Main Card", 0)];
     i.cards[0].spent_this_period = Some(0);
+    // Snapshots from the period's start to 9 Dec.
+    i.cards[0].tracked_since = Some(date!(2026 - 11 - 29));
+    i.cards[0].last_updated = Some(date!(2026 - 12 - 09));
     i
 }
 
@@ -98,17 +101,36 @@ fn spends_on_another_card_before_the_period_or_while_paused_pay_nothing() {
     assert_eq!(emi.cards[0].planned_paid, 0);
 }
 
+/// I3: a swipe counts against Myself only once a snapshot shows it, so it pays a planned payment
+/// down only then too: before, neither (no period under-counted).
 #[test]
-fn the_bill_still_asks_to_move_a_card_paid_want_it_did_not_hold() {
+fn a_swipe_after_the_last_snapshot_pays_nothing_down_yet() {
     let mut i = input();
     let from = period_start(&i);
-    let c = &mut i.cards[0];
-    c.statement_date = Some(date!(2026 - 11 - 23));
-    c.due_date = Some(date!(2026 - 12 - 13));
-    c.due_now = 244_400;
-    c.spent_this_period = Some(244_400);
+    // The 3 Dec snapshot shows ₹5,000 of other spending; Claude's text arrives on 5 Dec.
+    i.cards[0].last_updated = Some(date!(2026 - 12 - 03));
+    i.cards[0].spent_this_period = Some(500_000);
+    let before = plan(&i).spending.personal_left_paise;
     fill(&mut i, &[spend("t1", date!(2026 - 12 - 05), 244_400, "subscriptions")], from, TODAY);
-    crate::rules::money::card_emis::fill(&mut i);
-    let split = crate::rules::money::card_emis::bill_split(&i.cards[0]).expect("a split");
-    assert_eq!((split.emi_paise, split.card_spending_paise, split.to_move_paise), (0, 244_400, 244_400), "nothing of it was held in Kotak");
+    assert_eq!(i.cards[0].planned_paid, 0);
+    assert_eq!(plan(&i).spending.personal_left_paise, before, "the ₹5,000 stays Myself spending");
+    // Nor a swipe from before the card's baseline (its spending isn't in this period's figure).
+    let mut j = input();
+    j.cards[0].tracked_since = Some(date!(2026 - 12 - 06));
+    fill(&mut j, &[spend("t1", date!(2026 - 12 - 05), 244_400, "subscriptions")], from, TODAY);
+    assert_eq!(j.cards[0].planned_paid, 0);
+}
+
+/// I4: an envelope bought on a card is paid from the envelope, never Myself: once the snapshots
+/// show the purchase it comes off the card's spending.
+#[test]
+fn an_envelope_bought_on_a_card_is_not_myself_spending() {
+    let mut i = input();
+    let from = period_start(&i);
+    let before = plan(&i).spending.personal_left_paise;
+    i.cards[0].bought = vec![(date!(2026 - 12 - 06), 500_000)];
+    i.cards[0].spent_this_period = Some(500_000);
+    fill(&mut i, &[], from, TODAY);
+    assert_eq!(i.cards[0].planned_paid, 500_000);
+    assert_eq!(plan(&i).spending.personal_left_paise, before);
 }

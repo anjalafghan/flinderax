@@ -89,14 +89,12 @@ impl Outflows {
 }
 
 /// The covered and uncovered parts of one card's bills (the bill due and the one building up).
-/// Covered: what was moved for them, and the card EMIs held for them (S6-R1: their money comes
-/// with the savings, so it is never card money to move from the spending account).
+/// Covered: the card money in the pay-from account (moved, and held for the bills, S6-R1: its money
+/// came with the savings or stayed there, so it is never card money to move from the spending
+/// account). Uncovered: what is still to move ([`super::card_emis::figures`]).
 pub fn card_parts(c: &CardIn) -> (i64, i64) {
-    let (due, next) = (c.due_now.max(0), c.next_bill_est.max(0));
-    let moved = c.due_covered.clamp(0, due).saturating_add(c.next_covered.clamp(0, next));
-    let uncovered = due.saturating_add(next).saturating_sub(moved);
-    let held = c.emi_held.clamp(0, uncovered);
-    (moved.saturating_add(held), uncovered.saturating_sub(held))
+    let f = super::card_emis::figures(c);
+    (f.card_money, f.to_move_due.saturating_add(f.to_move_next))
 }
 
 /// Card bills, and the part the ledger does not yet cover.

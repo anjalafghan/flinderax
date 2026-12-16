@@ -235,7 +235,20 @@ pub async fn spent_this_period(conn: &mut SqliteConnection, user_id: &str, perio
     Ok(card_snaps(conn, user_id, today, offset_minutes).await?.into_iter().filter_map(|(card_id, c)| Some((card_id, c.spent(period_start, today)?))).collect())
 }
 
-/// The user's card spends and refunds from `from` to `to` (`card_paid::fill` reads them).
+/// Envelopes bought on each card (S6-R1): (card id, the day, what came out of the envelope).
+pub async fn bought_on_cards(conn: &mut SqliteConnection, user_id: &str) -> sqlx::Result<Vec<(String, Date, i64)>> {
+    let rows: Vec<(String, String, i64)> = sqlx::query_as(
+        "SELECT t.card_id, t.on_day, t.amount_paise FROM take_backs t JOIN cards c ON c.card_id = t.card_id
+          WHERE t.user_id = ?1 AND c.user_id = ?1 ORDER BY t.on_day, t.take_back_id",
+    )
+    .bind(user_id)
+    .fetch_all(conn)
+    .await?;
+    Ok(rows.into_iter().filter_map(|(card, on, amount)| Some((card, crate::rules::dates::parse_ymd_prefix(&on)?, amount))).collect())
+}
+
+/// The user's card transactions from `from` to `to` (`card_paid::fill` reads them; only spends pay a
+/// payment down, refunds are not netted).
 pub async fn card_spends(conn: &mut SqliteConnection, user_id: &str, from: Date, to: Date) -> sqlx::Result<Vec<crate::rules::money::input::CardRow>> {
     let rows: Vec<(String, String, String, String, i64, String)> = sqlx::query_as(
         "SELECT t.txn_id, t.card_id, t.occurred_on, t.direction, t.amount_paise, t.category

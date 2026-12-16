@@ -115,8 +115,11 @@ pub(crate) async fn load_input_with(conn: &mut SqliteConnection, user_id: &str, 
             spent_this_period: spent.get(&b.card_id).map(|s| s.0),
             tracked_since: spent.get(&b.card_id).map(|s| s.1),
             // Filled from the payments list once the input is read (`card_emis::fill`).
-            emi_held: 0,
-            bill_emi: 0,
+            emi_held_due: 0,
+            emi_from_savings_due: 0,
+            payments_held_due: 0,
+            held_next: 0,
+            bought: Vec::new(),
             planned_paid: 0,
             paid_payments: Vec::new(),
             card_id: b.card_id,
@@ -225,6 +228,11 @@ pub(crate) async fn load_input_with(conn: &mut SqliteConnection, user_id: &str, 
         treat,
     };
     treats::last_period(conn, user_id, &mut input, offset_minutes).await?;
+    for (card_id, on, amount) in cards::bought_on_cards(conn, user_id).await? {
+        if let Some(c) = input.cards.iter_mut().find(|c| c.card_id == card_id) {
+            c.bought.push((on, amount));
+        }
+    }
     crate::rules::money::card_emis::fill(&mut input);
     // A want or need a card pays is paid down by its spends, not counted as Myself (S6-R1).
     let card_rows = cards::card_spends(conn, user_id, period.start, today).await?;

@@ -5,6 +5,8 @@
 //! need is paid down by its card's spends of its category this pay period, oldest first, up to what
 //! falls due in the period; that much of the card's spending is the payment, and only what goes
 //! past it counts against Myself. Card EMIs (savings) are billed by the statement, never by spends.
+//! An envelope bought on the card is paid from the envelope, so it is not Myself spending either.
+//! Their money is held as card money for the bill (`card_emis`), so it is moved only once.
 
 use time::{Date, Duration};
 
@@ -20,11 +22,10 @@ fn owed(c: &CommitmentIn, from: Date, to: Date) -> i64 {
 }
 
 /// Fills each card's [`super::input::CardIn::planned_paid`] and `paid_payments` for the pay period
-/// `[from, to]` from its `rows`.
+/// `[from, to]` from its `rows` and its envelopes bought on it. Only what the card's snapshots
+/// already count is taken off (I3): spends after its baseline and up to its latest snapshot, so a
+/// swipe the snapshots don't show yet lowers neither Myself nor the payment.
 pub fn fill(input: &mut PlanInput, rows: &[CardRow], from: Date, to: Date) {
-    let mut order: Vec<&CardRow> = rows.iter().filter(|r| r.debit && r.on >= from && r.on <= to).collect();
-    order.sort_by(|a, b| (a.on, &a.txn_id).cmp(&(b.on, &b.txn_id)));
-    let mut used = vec![0i64; order.len()];
     let payments: Vec<&CommitmentIn> = input
         .commitments
         .iter()
@@ -33,6 +34,11 @@ pub fn fill(input: &mut PlanInput, rows: &[CardRow], from: Date, to: Date) {
     for card in &mut input.cards {
         card.planned_paid = 0;
         card.paid_payments.clear();
+        let (Some(base), Some(last)) = (card.tracked_since, card.last_updated) else { continue };
+        let seen = |on: Date| on >= from && on <= to && on > base && on <= last;
+        let mut order: Vec<&CardRow> = rows.iter().filter(|r| r.debit && r.card_id == card.card_id && seen(r.on)).collect();
+        order.sort_by(|a, b| (a.on, &a.txn_id).cmp(&(b.on, &b.txn_id)));
+        let mut used = vec![0i64; order.len()];
         for c in payments.iter().filter(|c| c.card_id.as_deref() == Some(card.card_id.as_str())) {
             let owed = owed(c, from, to);
             if owed <= 0 {
@@ -43,7 +49,7 @@ pub fn fill(input: &mut PlanInput, rows: &[CardRow], from: Date, to: Date) {
                 if got >= owed {
                     break;
                 }
-                if r.card_id != card.card_id || r.category != c.category {
+                if r.category != c.category {
                     continue;
                 }
                 let take = r.amount.saturating_sub(used[k]).min(owed - got).max(0);
@@ -55,6 +61,9 @@ pub fn fill(input: &mut PlanInput, rows: &[CardRow], from: Date, to: Date) {
                 card.paid_payments.push(c.id.clone());
             }
         }
+        // An envelope bought on the card was paid from the envelope (I4).
+        let bought: i64 = card.bought.iter().filter(|(on, _)| seen(*on)).map(|(_, a)| *a).sum();
+        card.planned_paid = card.planned_paid.saturating_add(bought);
     }
 }
 

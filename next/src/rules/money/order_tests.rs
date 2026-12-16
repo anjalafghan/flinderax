@@ -192,8 +192,11 @@ fn card(due_now: i64, due_covered: i64, next: i64, next_covered: i64) -> CardIn 
         spent_this_period: Some(next),
         tracked_since: Some(date!(2026 - 11 - 30)),
         statement_date: None,
-        emi_held: 0,
-        bill_emi: 0,
+        emi_held_due: 0,
+        emi_from_savings_due: 0,
+        payments_held_due: 0,
+        held_next: 0,
+        bought: Vec::new(),
         planned_paid: 0,
         paid_payments: Vec::new(),
     }

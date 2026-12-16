@@ -279,7 +279,9 @@
             "already_moved_paise": 600000,
             "card_spending_paise": 1800000,
             "due_date": "2026-10-13",
+            "emi_from_savings_paise": 0,
             "emi_paise": 0,
+            "payments_held_paise": 0,
             "to_move_paise": 1200000,
             "total_due_paise": 1800000
           },
@@ -1168,7 +1170,9 @@
             "already_moved_paise": 600000,
             "card_spending_paise": 1800000,
             "due_date": "2026-10-13",
+            "emi_from_savings_paise": 0,
             "emi_paise": 0,
+            "payments_held_paise": 0,
             "to_move_paise": 1200000,
             "total_due_paise": 1800000
           },
@@ -1998,7 +2002,9 @@
             "already_moved_paise": 600000,
             "card_spending_paise": 1800000,
             "due_date": "2026-10-13",
+            "emi_from_savings_paise": 0,
             "emi_paise": 0,
+            "payments_held_paise": 0,
             "to_move_paise": 1200000,
             "total_due_paise": 1800000
           },
@@ -2807,7 +2813,9 @@
             "already_moved_paise": 600000,
             "card_spending_paise": 1800000,
             "due_date": "2026-10-13",
+            "emi_from_savings_paise": 0,
             "emi_paise": 0,
+            "payments_held_paise": 0,
             "to_move_paise": 1200000,
             "total_due_paise": 1800000
           },
@@ -3639,7 +3647,9 @@
             "already_moved_paise": 600000,
             "card_spending_paise": 1800000,
             "due_date": "2026-10-13",
+            "emi_from_savings_paise": 0,
             "emi_paise": 0,
+            "payments_held_paise": 0,
             "to_move_paise": 1200000,
             "total_due_paise": 1800000
           },
@@ -4354,7 +4364,9 @@
             "already_moved_paise": 600000,
             "card_spending_paise": 1800000,
             "due_date": "2026-10-13",
+            "emi_from_savings_paise": 0,
             "emi_paise": 0,
+            "payments_held_paise": 0,
             "to_move_paise": 1200000,
             "total_due_paise": 1800000
           },
@@ -5267,7 +5279,9 @@
             "already_moved_paise": 600000,
             "card_spending_paise": 1800000,
             "due_date": "2026-10-13",
+            "emi_from_savings_paise": 0,
             "emi_paise": 0,
+            "payments_held_paise": 0,
             "to_move_paise": 1200000,
             "total_due_paise": 1800000
           },
@@ -6145,7 +6159,9 @@
             "already_moved_paise": 600000,
             "card_spending_paise": 1800000,
             "due_date": "2026-10-13",
+            "emi_from_savings_paise": 0,
             "emi_paise": 0,
+            "payments_held_paise": 0,
             "to_move_paise": 1200000,
             "total_due_paise": 1800000
           },
@@ -7028,7 +7044,9 @@
             "already_moved_paise": 600000,
             "card_spending_paise": 1800000,
             "due_date": "2026-10-13",
+            "emi_from_savings_paise": 0,
             "emi_paise": 0,
+            "payments_held_paise": 0,
             "to_move_paise": 1200000,
             "total_due_paise": 1800000
           },
@@ -8335,7 +8353,9 @@
             "already_moved_paise": 600000,
             "card_spending_paise": 1800000,
             "due_date": "2026-10-13",
+            "emi_from_savings_paise": 0,
             "emi_paise": 0,
+            "payments_held_paise": 0,
             "to_move_paise": 1200000,
             "total_due_paise": 1800000
           },
@@ -9236,7 +9256,9 @@
             "already_moved_paise": 600000,
             "card_spending_paise": 1800000,
             "due_date": "2026-10-13",
+            "emi_from_savings_paise": 0,
             "emi_paise": 0,
+            "payments_held_paise": 0,
             "to_move_paise": 1200000,
             "total_due_paise": 1800000
           },
@@ -10136,7 +10158,9 @@
             "already_moved_paise": 600000,
             "card_spending_paise": 1800000,
             "due_date": "2026-10-13",
+            "emi_from_savings_paise": 0,
             "emi_paise": 0,
+            "payments_held_paise": 0,
             "to_move_paise": 1200000,
             "total_due_paise": 1800000
           },
@@ -11057,7 +11081,9 @@
             "already_moved_paise": 0,
             "card_spending_paise": 0,
             "due_date": "2026-10-13",
+            "emi_from_savings_paise": 0,
             "emi_paise": 0,
+            "payments_held_paise": 0,
             "to_move_paise": 0,
             "total_due_paise": 0
           },
@@ -11079,7 +11105,9 @@
             "already_moved_paise": 0,
             "card_spending_paise": 0,
             "due_date": "2026-10-13",
+            "emi_from_savings_paise": 0,
             "emi_paise": 0,
+            "payments_held_paise": 0,
             "to_move_paise": 0,
             "total_due_paise": 0
           },

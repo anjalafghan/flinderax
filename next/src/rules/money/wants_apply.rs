@@ -8,6 +8,8 @@ use crate::rules::money::input::{AnswerIn, GoalIn, PlanInput, TakeBackReason};
 /// property tests run actions through.
 pub fn apply(input: &mut PlanInput, writes: &[WantWrite]) {
     let mut just_added: Option<(String, i64)> = None;
+    // The take back last added: (id, day, amount), for a hold on a card that follows it.
+    let mut last_take_back: Option<(String, time::Date, i64)> = None;
     for w in writes {
         let added = std::mem::take(&mut just_added);
         match w {
@@ -46,6 +48,7 @@ pub fn apply(input: &mut PlanInput, writes: &[WantWrite]) {
                 just_added = Some((goal_id.clone(), *amount));
             }
             WantWrite::AddTakeBack { take_back } => {
+                last_take_back = Some((take_back.id.clone(), take_back.on, take_back.amount));
                 let period_start = crate::rules::money::period::Period::of(input.today, &input.incomes).start;
                 if let Some(id) = &take_back.goal_id
                     && let Some(g) = goal(input, id)
@@ -79,6 +82,14 @@ pub fn apply(input: &mut PlanInput, writes: &[WantWrite]) {
                     } else {
                         g.saved_before = g.saved_before.saturating_add(t.amount);
                     }
+                }
+            }
+            WantWrite::HoldOnCard { take_back_id, card_id } => {
+                if let Some((id, on, amount)) = &last_take_back
+                    && id == take_back_id
+                    && let Some(c) = input.cards.iter_mut().find(|c| &c.card_id == card_id)
+                {
+                    c.bought.push((*on, *amount));
                 }
             }
             WantWrite::MoveTargetDate { goal_id, months } => {
