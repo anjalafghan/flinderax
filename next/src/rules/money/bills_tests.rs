@@ -75,6 +75,9 @@ fn card(due: Date, due_now: i64, covered: i64) -> CardIn {
         next_covered: 0,
         spent_this_period: None,
         tracked_since: None,
+        statement_date: None,
+        emi_held: 0,
+        bill_emi: 0,
     }
 }
 

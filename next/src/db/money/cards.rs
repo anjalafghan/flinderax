@@ -28,6 +28,8 @@ pub struct CardBreakdown {
     pub card_name: String,
     pub due_now_paise: i64,
     pub due_date: Option<Date>,
+    /// The statement the bill due now came from (`None` without the card's days).
+    pub statement_date: Option<Date>,
     pub next_bill_est_paise: i64,
     pub next_statement_date: Option<Date>,
     pub next_due_date: Option<Date>,
@@ -155,18 +157,19 @@ async fn breakdowns(conn: &mut SqliteConnection, user_id: &str, only_card: Optio
             {
                 amounts = after_statement(amounts, pending_charges);
             }
-            let (due_date, next_statement, next_due) = match cycle {
+            let (statement_date, due_date, next_statement, next_due) = match cycle {
                 Some((sd, dd)) => {
-                    let next = next_statement_date(today, sd);
-                    (Some(due_date_for(last_statement_date(today, sd), dd)), Some(next), Some(due_date_for(next, dd)))
+                    let (last, next) = (last_statement_date(today, sd), next_statement_date(today, sd));
+                    (Some(last), Some(due_date_for(last, dd)), Some(next), Some(due_date_for(next, dd)))
                 }
-                None => (None, None, None),
+                None => (None, None, None, None),
             };
             CardBreakdown {
                 card_id,
                 card_name,
                 due_now_paise: amounts.due_now_paise,
                 due_date,
+                statement_date,
                 next_bill_est_paise: amounts.next_bill_est_paise,
                 next_statement_date: next_statement,
                 next_due_date: next_due,
@@ -198,14 +201,18 @@ pub async fn card_snaps(conn: &mut SqliteConnection, user_id: &str, today: Date,
     .fetch_all(&mut *conn)
     .await?;
     let emis = emi_sums(&mut *conn, user_id, today).await?;
+    // S6-R1: what a statement bills of a card's EMIs is savings, never card spending.
+    let card_emis: Vec<crate::rules::money::input::CommitmentIn> =
+        super::commitments::load_commitments(&mut *conn, user_id).await?.into_iter().filter(|c| c.is_card_emi()).collect();
     let mut by_card: HashMap<String, CardSnaps> = HashMap::new();
     for (card_id, total_due, outstanding, us, uc, created_at, is_starting, sd, dd, card_created) in rows {
         let Some(date) = local_day_of(&created_at, offset_minutes) else { continue };
         let loan = emis.get(&card_id).map_or(0, |e| e.1);
-        let entry = by_card.entry(card_id).or_insert_with(|| CardSnaps {
+        let entry = by_card.entry(card_id.clone()).or_insert_with(|| CardSnaps {
             snaps: Vec::new(),
             cycle: sd.zip(dd).and_then(|(a, b)| Some((u8::try_from(a).ok()?, u8::try_from(b).ok()?))),
             created: local_day_of(&card_created, offset_minutes),
+            emis: card_emis.iter().filter(|c| c.card_id.as_deref() == Some(card_id.as_str())).cloned().collect(),
         });
         entry.snaps.push(Snap {
             date,

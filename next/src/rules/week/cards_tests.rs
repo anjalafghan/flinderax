@@ -61,7 +61,7 @@ fn a_periods_weeks_add_up_to_the_months_card_spend() {
             snap(date!(2026 - 12 - 20), 2_500_000, 5_000_000, 0),
         ],
         cycle: Some((10, 28)),
-        created: Some(date!(2026 - 06 - 01)),
+        created: Some(date!(2026 - 06 - 01)), emis: Vec::new()
     };
     let (start, last) = (date!(2026 - 11 - 25), date!(2026 - 12 - 24));
     let month = card.spent(start, last).unwrap().0;
@@ -81,7 +81,7 @@ fn a_week_across_payday_takes_each_part_from_its_period() {
     let card = CardSnaps {
         snaps: vec![snap(date!(2026 - 12 - 10), 0, 1_000_000, 0), snap(date!(2026 - 12 - 16), 0, 1_400_000, 0), snap(date!(2026 - 12 - 18), 0, 1_900_000, 0)],
         cycle: None,
-        created: None,
+        created: None, emis: Vec::new()
     };
     let ps = periods(date!(2026 - 12 - 20), &[pay(17)], date!(2026 - 12 - 14));
     assert_eq!(ps, vec![(date!(2026 - 11 - 17), date!(2026 - 12 - 16)), (date!(2026 - 12 - 17), date!(2026 - 12 - 20))]);
@@ -114,7 +114,7 @@ fn a_bill_paid_early_leaves_the_week_its_charges() {
                 snap(date!(2026 - 12 - 11), 0, 3_000_000, 4_000_000),
             ],
             cycle: Some((1, 14)),
-            created: Some(date!(2026 - 06 - 01)),
+            created: Some(date!(2026 - 06 - 01)), emis: Vec::new()
         },
         charges: vec![(date!(2026 - 11 - 30), 4_000_000), (date!(2026 - 12 - 08), 3_000_000)],
     };
@@ -140,7 +140,7 @@ fn charges_count_in_their_own_week() {
         snaps: CardSnaps {
             snaps: vec![snap(date!(2026 - 11 - 20), 0, 0, 0), snap(date!(2026 - 12 - 09), 0, 1_500_000, 0), snap(date!(2026 - 12 - 22), 0, 1_600_000, 0)],
             cycle: None,
-            created: None,
+            created: None, emis: Vec::new()
         },
         // ₹10,000 on 4 Dec, seen on the 9th along with ₹5,000 never texted; a ₹6,000 refund row on
         // 16 Dec against ₹2,000 charged that week; ₹5,000 the week after.
@@ -171,7 +171,7 @@ fn a_bill_paid_early_across_payday_never_takes_off_a_week() {
                 snap(date!(2026 - 12 - 23), 0, 3_000_000, 0),
             ],
             cycle: Some((10, 28)),
-            created: Some(date!(2026 - 06 - 01)),
+            created: Some(date!(2026 - 06 - 01)), emis: Vec::new()
         },
         charges: vec![(date!(2026 - 12 - 01), 4_000_000), (date!(2026 - 12 - 22), 3_000_000)],
     };
@@ -194,7 +194,7 @@ fn a_snapshot_before_its_row_never_takes_off_a_later_week() {
         snaps: CardSnaps {
             snaps: vec![snap(date!(2026 - 11 - 20), 0, 0, 0), snap(date!(2026 - 12 - 15), 0, 500_000, 0), snap(date!(2026 - 12 - 23), 0, 1_300_000, 0)],
             cycle: None,
-            created: None,
+            created: None, emis: Vec::new()
         },
         charges: vec![(date!(2026 - 12 - 16), 500_000), (date!(2026 - 12 - 22), 800_000)],
     };
@@ -211,7 +211,7 @@ fn a_snapshot_before_its_row_never_takes_off_a_later_week() {
 #[test]
 fn a_refund_the_month_never_saw_is_put_back_at_the_end() {
     let c = CardWeekIn {
-        snaps: CardSnaps { snaps: vec![snap(date!(2026 - 11 - 20), 0, 0, 0), snap(date!(2026 - 12 - 02), 0, 1_000_000, 0)], cycle: None, created: None },
+        snaps: CardSnaps { snaps: vec![snap(date!(2026 - 11 - 20), 0, 0, 0), snap(date!(2026 - 12 - 02), 0, 1_000_000, 0)], cycle: None, created: None , emis: Vec::new()},
         charges: vec![(date!(2026 - 12 - 01), 1_000_000), (date!(2026 - 12 - 03), -600_000)],
     };
     let (start, last) = (date!(2026 - 11 - 25), date!(2026 - 12 - 24));
@@ -235,7 +235,7 @@ fn a_due_day_without_a_snapshot_reveals_nothing() {
                 snap(date!(2026 - 12 - 21), 0, 500_000, 0),
             ],
             cycle: Some((1, 14)),
-            created: Some(date!(2026 - 06 - 01)),
+            created: Some(date!(2026 - 06 - 01)), emis: Vec::new()
         },
         charges: vec![(date!(2026 - 11 - 30), 4_000_000), (date!(2026 - 12 - 16), 500_000)],
     };

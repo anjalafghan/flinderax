@@ -948,7 +948,30 @@ due_covered_paise: number, next_covered_paise: number,
 /**
  * Still to move to the account that pays it.
  */
-to_move_paise: number, spent_this_period_paise: number | null, last_updated: string | null, };
+to_move_paise: number, spent_this_period_paise: number | null, last_updated: string | null, 
+/**
+ * The bill due now, split into its EMI part (held) and card spending (to move), S6-R1. `None`
+ * without the card's statement and due days.
+ */
+bill_split: BillSplit | null, };
+
+export type BillSplit = { total_due_paise: number, 
+/**
+ * The EMI instalments on it: held in the pay-from account since payday.
+ */
+emi_paise: number, 
+/**
+ * Everything else: spent out of wants already, to move to the pay-from account.
+ */
+card_spending_paise: number, 
+/**
+ * Already moved for this bill.
+ */
+already_moved_paise: number, 
+/**
+ * Card spending still to move before the due date, never below nothing.
+ */
+to_move_paise: number, due_date: string, };
 
 export type QuestionOut = { txn_id: string, account_id: string, on: string, merchant: string | null, amount_paise: number, answered_paise: number, 
 /**
@@ -1562,7 +1585,12 @@ due_covered_paise: number, next_covered_paise: number,
 /**
  * Still to move to the account that pays it.
  */
-to_move_paise: number, spent_this_period_paise: number | null, last_updated: string | null, };
+to_move_paise: number, spent_this_period_paise: number | null, last_updated: string | null, 
+/**
+ * The bill due now, split into its EMI part (held) and card spending (to move), S6-R1. `None`
+ * without the card's statement and due days.
+ */
+bill_split: BillSplit | null, };
 
 export type EmiRow = { emi_id: string, label: string, 
 /**

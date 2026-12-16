@@ -114,10 +114,14 @@ pub(crate) async fn load_input_with(conn: &mut SqliteConnection, user_id: &str, 
             next_covered: covered(&moves::bill_key(&b.card_id, b.next_due_date)),
             spent_this_period: spent.get(&b.card_id).map(|s| s.0),
             tracked_since: spent.get(&b.card_id).map(|s| s.1),
+            // Filled from the payments list once the input is read (`card_emis::fill`).
+            emi_held: 0,
+            bill_emi: 0,
             card_id: b.card_id,
             name: b.card_name,
             due_now: b.due_now_paise,
             due_date: b.due_date,
+            statement_date: b.statement_date,
             next_bill_est: b.next_bill_est_paise,
             next_due_date: b.next_due_date,
             last_updated: b.last_updated_date,
@@ -219,6 +223,7 @@ pub(crate) async fn load_input_with(conn: &mut SqliteConnection, user_id: &str, 
         treat,
     };
     treats::last_period(conn, user_id, &mut input, offset_minutes).await?;
+    crate::rules::money::card_emis::fill(&mut input);
     Ok(input)
 }
 

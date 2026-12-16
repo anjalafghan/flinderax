@@ -191,6 +191,9 @@ fn card(due_now: i64, due_covered: i64, next: i64, next_covered: i64) -> CardIn 
         next_covered,
         spent_this_period: Some(next),
         tracked_since: Some(date!(2026 - 11 - 30)),
+        statement_date: None,
+        emi_held: 0,
+        bill_emi: 0,
     }
 }
 

@@ -60,6 +60,9 @@ pub fn card(id: &str, name: &str, next_bill: i64) -> CardIn {
         next_covered: 0,
         spent_this_period: Some(0),
         tracked_since: Some(date!(2026 - 10 - 05)),
+        statement_date: None,
+        emi_held: 0,
+        bill_emi: 0,
     }
 }
 

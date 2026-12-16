@@ -81,6 +81,9 @@ fn card(id: &str, due: i64, due_date: Option<Date>, next: i64, next_date: Option
         next_covered: covered.1 * 100,
         spent_this_period: spent.map(|s| s * 100),
         tracked_since: Some(date!(2026 - 10 - 08)),
+        statement_date: None,
+        emi_held: 0,
+        bill_emi: 0,
     }
 }
 

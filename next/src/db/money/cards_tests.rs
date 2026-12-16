@@ -205,3 +205,24 @@ async fn the_plan_reads_card_emis_from_the_payments_list_only() {
     assert!(input.emis.is_empty(), "no hold from personal money");
     assert!(input.commitments.iter().any(|x| x.id == "ac" && x.is_card_emi()));
 }
+
+/// The loader gives each card its last statement and the card EMIs held for it (S6-R1).
+#[tokio::test]
+async fn cards_load_their_statement_and_held_emis() {
+    let db = crate::test_support::db().await;
+    for q in [
+        "INSERT INTO users (user_id, user_name, user_password, user_role) VALUES ('u', 'u', 'x', 'user')",
+        "INSERT INTO accounts (account_id, user_id, name, kind, role) VALUES ('kotak', 'u', 'Kotak', 'bank', 'reserve')",
+        "INSERT INTO cards (card_id, user_id, card_name, card_bank, card_primary_color, card_secondary_color, statement_day, due_day, pay_from_account_id) VALUES
+            ('main', 'u', 'Main Card', 'ACME', 1, 2, 23, 13, 'kotak')",
+        "INSERT INTO commitments (commitment_id, user_id, label, amount_paise, day_of_month, bucket, created_at, card_id, account_id, start_month, end_month) VALUES
+            ('ac', 'u', 'AC EMI', 381500, 13, 'savings', '2026-11-23T10:00:00Z', 'main', 'kotak', '2026-11', '2027-01')",
+    ] {
+        sqlx::query(q).execute(&db).await.unwrap();
+    }
+    let mut c = db.acquire().await.unwrap();
+    let input = crate::db::money::load_input(&mut c, "u", date!(2026 - 12 - 16), IST).await.map_err(|e| e.1).unwrap();
+    let card = &input.cards[0];
+    assert_eq!(card.statement_date, Some(date!(2026 - 11 - 23)));
+    assert_eq!((card.emi_held, card.bill_emi), (381_500, 381_500), "no bill due: this month's instalment only");
+}

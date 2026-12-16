@@ -110,7 +110,7 @@ impl AccountIn {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CommitmentIn {
     /// The stored commitment's id ("" in tests that never need it).
     pub id: String,
@@ -201,6 +201,13 @@ pub struct CardIn {
     /// The date that baseline was taken. Spending before it is assumed to follow the pace of the
     /// allowance (we weren't watching yet).
     pub tracked_since: Option<Date>,
+    /// The statement the bill due now came from (`None` without the card's days).
+    pub statement_date: Option<Date>,
+    /// Card EMI instalments held as card money in the pay-from account (S6-R1): this pay period's,
+    /// and the one on the bill due now while it is unpaid. Filled by `card_emis::fill`.
+    pub emi_held: i64,
+    /// The EMI instalments on the bill due now (its statement month's). Filled by `card_emis::fill`.
+    pub bill_emi: i64,
 }
 
 #[derive(Debug, Clone)]
