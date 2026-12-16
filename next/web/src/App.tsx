@@ -23,6 +23,7 @@ const PlanPage = sub("MoneyPlanPage");
 const TransactionsPage = lazy(() => import("./pages/Transactions"));
 const MePage = lazy(() => import("./pages/Me"));
 const HealthPage = lazy(() => import("./me/Health"));
+const ReviewPage = lazy(() => import("./me/Review"));
 const PeoplePage = lazy(() => import("./people/People"));
 const PersonPage = lazy(() => import("./people/Person"));
 const DatesApp = lazy(() => import("./joy/DatesApp"));
@@ -75,6 +76,7 @@ function App() {
               <Route path="/joy/*" element={<DatesApp />} />
               <Route path="/me" element={<MePage />} />
               <Route path="/me/health" element={<HealthPage />} />
+              <Route path="/me/review" element={<ReviewPage />} />
               <Route path="/people" element={<PeoplePage />} />
               <Route path="/people/:id" element={<PersonPage />} />
             </Route>
