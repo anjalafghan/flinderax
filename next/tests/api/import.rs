@@ -88,12 +88,17 @@ async fn imports_every_kept_table() {
     let (_dir, old, new, report) = imported().await;
     let (old, new) = (open(&old).await, open(&new).await);
     assert_eq!(report.tables.len(), tables::KEPT.len());
-    // A person's note becomes one more fact (Stage 4), after the copy.
+    // A person's note becomes one more fact, and a last_contact_on no touch backs one more catch-up
+    // (Stage 4), after the copy.
     let notes: u64 = sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM people WHERE trim(note) <> ''").fetch_one(&old).await.unwrap() as u64;
     for m in tables::KEPT {
         let (o, n) = (count(&old, m.old).await, count(&new, m.new).await);
         assert!(o > 0, "the fixture has rows in {}", m.old);
-        let added = if m.new == "person_facts" { notes } else { 0 };
+        let added = match m.new {
+            "person_facts" => notes,
+            "catch_ups" => 1,
+            _ => 0,
+        };
         assert_eq!(o + added, n, "{}", m.new);
         assert!(report.tables.contains(&(m.new.to_string(), o, o)), "{} in the report", m.new);
     }
@@ -379,6 +384,7 @@ async fn cred_credits_are_refiled_on_import() {
             ("treat_unlock_weeks_capped".to_string(), 0),
             ("treat_names_cut".to_string(), 0),
             ("person_notes_as_facts".to_string(), 1),
+            ("last_contacts_as_catch_ups".to_string(), 1),
             ("safety_net_goals".to_string(), 2),
             ("treat_jars_started".to_string(), 2),
             ("discipline_fund_left_as_savings_paise".to_string(), 150000),
@@ -770,11 +776,16 @@ async fn archived_want_goals_are_not_counted_as_envelopes() {
 async fn people_and_health_come_across() {
     let (_dir, old, new, report) = imported().await;
     let (old, new) = (open(&old).await, open(&new).await);
-    for (o, n) in [("people", "people"), ("person_dates", "person_dates"), ("followups", "followups"), ("touches", "catch_ups"), ("health_marks", "health_marks")] {
+    for (o, n) in [("people", "people"), ("person_dates", "person_dates"), ("followups", "followups"), ("health_marks", "health_marks")] {
         assert_eq!(tables::fate(o), tables::Fate::Kept, "{o}");
         assert_eq!(count(&old, o).await, count(&new, n).await, "{o} -> {n}");
     }
-    let catch_up: (String, String, String) = sqlx::query_as("SELECT catch_up_id, on_day, note FROM catch_ups").fetch_one(&new).await.unwrap();
+    // Every touch is a catch-up, and a person's last_contact_on that no touch backs (Friend C) gets
+    // one of its own, so the day survives an undo.
+    assert_eq!(count(&old, "touches").await + 1, count(&new, "catch_ups").await);
+    let backed: (String, String) = sqlx::query_as("SELECT person_id, on_day FROM catch_ups WHERE person_id = 'p3'").fetch_one(&new).await.unwrap();
+    assert_eq!(backed, ("p3".into(), "2026-11-20".into()));
+    let catch_up: (String, String, String) = sqlx::query_as("SELECT catch_up_id, on_day, note FROM catch_ups WHERE person_id = 'p2'").fetch_one(&new).await.unwrap();
     let touch: (String, String, String) = sqlx::query_as("SELECT touch_id, on_day, note FROM touches").fetch_one(&old).await.unwrap();
     assert_eq!(catch_up, touch);
     let facts: Vec<(String, String)> = sqlx::query_as("SELECT f.text, f.created_at FROM person_facts f JOIN people p USING (person_id) WHERE p.name = 'Friend A' ORDER BY f.rowid").fetch_all(&new).await.unwrap();
@@ -785,7 +796,7 @@ async fn people_and_health_come_across() {
     let none: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM person_facts f JOIN people p USING (person_id) WHERE p.name = 'Friend B'").fetch_one(&new).await.unwrap();
     assert_eq!(none, 0, "an empty note is no fact");
     let removed = archive(&report, "removed");
-    assert_eq!(removed["people.circle"].as_array().unwrap().len(), 2);
+    assert_eq!(removed["people.circle"].as_array().unwrap().len(), 3);
     assert!(removed["people.circle"].as_array().unwrap().iter().any(|r| r["circle"] == "friend"));
     assert!(removed["people.note"].as_array().unwrap().iter().any(|r| r["note"] == "Likes tea"));
     assert_eq!(removed["person_dates.gift_budget_paise"][0]["gift_budget_paise"], 200000);

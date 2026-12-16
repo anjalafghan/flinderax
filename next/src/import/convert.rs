@@ -29,6 +29,7 @@ pub async fn run(conn: &mut SqliteConnection, old: &mut SqliteConnection, today:
     week_ticks(conn, old, today, now, report).await?;
     treats_from_discipline_rewards(conn, old, now, report).await?;
     person_notes_as_facts(conn, old, now, report).await?;
+    last_contacts_as_catch_ups(conn, report).await?;
     safety_net_goals(conn, report).await?;
     treat_jars_from(conn, today, report).await?;
     discipline_fund_left_as_savings(old, today, report).await?;
@@ -226,6 +227,24 @@ async fn person_notes_as_facts(conn: &mut SqliteConnection, old: &mut SqliteConn
         n += 1;
     }
     report.repairs.push(("person_notes_as_facts".into(), n));
+    Ok(())
+}
+
+/// A person's last_contact_on that no catch-up (an old touch) is on or after gets a catch-up of its
+/// own, so `last_contact_on` is always the latest catch-up day and an undo can't lose it (the same
+/// rows migration 20270101000018 gave the people already imported).
+async fn last_contacts_as_catch_ups(conn: &mut SqliteConnection, report: &mut ImportReport) -> anyhow::Result<()> {
+    let n = sqlx::query(
+        "INSERT INTO catch_ups (catch_up_id, user_id, person_id, on_day, note, created_at)
+         SELECT 'last-contact-' || p.person_id, p.user_id, p.person_id, p.last_contact_on, '', p.created_at
+           FROM people p
+          WHERE p.last_contact_on IS NOT NULL
+            AND NOT EXISTS (SELECT 1 FROM catch_ups c WHERE c.person_id = p.person_id AND c.on_day >= p.last_contact_on)",
+    )
+    .execute(&mut *conn)
+    .await?
+    .rows_affected();
+    report.repairs.push(("last_contacts_as_catch_ups".into(), n));
     Ok(())
 }
 

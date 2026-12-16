@@ -5,6 +5,8 @@ export interface Place {
   to: string;
   label: string;
   icon: LucideIcon;
+  /** Other paths this place covers (People are Us, though they live at /people). */
+  also?: string[];
 }
 
 export interface SubTab {
@@ -12,13 +14,15 @@ export interface SubTab {
   label: string;
   /** Light up only on this exact path (the Jar would otherwise match every Dates page). */
   exact?: boolean;
+  /** Other paths that light this tab (Budget is also Fixed payments, Goals and Pay and settings). */
+  also?: string[];
 }
 
 /** The four places, in this order. */
 export const PLACES: Place[] = [
   { to: "/", label: "Today", icon: Sun },
   { to: "/money", label: "Money", icon: Wallet },
-  { to: "/joy", label: "Us", icon: Heart },
+  { to: "/joy", label: "Us", icon: Heart, also: ["/people"] },
   { to: "/me", label: "Me", icon: UserRound },
 ];
 
@@ -33,16 +37,59 @@ export const JAR_TABS: SubTab[] = [
   { to: "/joy/middle", label: "Middle" },
 ];
 
+/** Money's pages. Spending keeps the old /money/transactions path. */
+export const MONEY_TABS: SubTab[] = [
+  { to: "/money", label: "Overview", exact: true },
+  { to: "/money/transactions", label: "Spending" },
+  { to: "/money/cards", label: "Cards" },
+  { to: "/money/accounts", label: "Accounts" },
+  { to: "/money/budget", label: "Budget", also: ["/money/fixed", "/money/goals", "/money/plan"] },
+];
+
+/** Us: the jar's pages, then People (which live at /people). */
+export const US_TABS: SubTab[] = [...JAR_TABS, { to: "/people", label: "People" }];
+
+/** Me. Month review is routed before its page exists (MePlanned); This week and Treats have their own routes. */
+export const ME_TABS: SubTab[] = [
+  { to: "/me/week", label: "This week" },
+  { to: "/me/review", label: "Month review" },
+  { to: "/me/treats", label: "Treats" },
+  { to: "/me/health", label: "Health" },
+  { to: "/me", label: "Settings", exact: true },
+];
+
 const under = (pathname: string, p: string) => pathname === p || pathname.startsWith(`${p}/`);
 
 /** The place a path belongs to. "/" only matches exactly, so it doesn't light up everything. */
 export function placeFor(pathname: string): Place | undefined {
-  return PLACES.find((p) => (p.to === "/" ? pathname === "/" : under(pathname, p.to)));
+  return PLACES.find((p) => (p.to === "/" ? pathname === "/" : under(pathname, p.to) || (p.also ?? []).some((a) => under(pathname, a))));
+}
+
+/** The tabs under the place a path is on (none for Today or an unknown path). */
+export function subTabsFor(pathname: string): SubTab[] {
+  switch (placeFor(pathname)?.to) {
+    case "/money":
+      return MONEY_TABS;
+    case "/joy":
+      return US_TABS;
+    case "/me":
+      return ME_TABS;
+    default:
+      return [];
+  }
+}
+
+const lit = (t: SubTab, pathname: string) =>
+  t.exact ? pathname === t.to || pathname === `${t.to}/` : [t.to, ...(t.also ?? [])].some((p) => under(pathname, p));
+
+/** The tab a path is on, if any. */
+export function subTabFor(pathname: string): SubTab | undefined {
+  return subTabsFor(pathname).find((t) => lit(t, pathname));
 }
 
 /** The jar sub-tab a path is on, if any. */
 export function jarTabFor(pathname: string): SubTab | undefined {
-  return JAR_TABS.find((t) => (t.exact ? pathname === t.to || pathname === `${t.to}/` : under(pathname, t.to)));
+  return JAR_TABS.find((t) => lit(t, pathname));
 }
 
 /** "Mon, 7 Dec" and "Monday, 7 December" for today. */
@@ -53,14 +100,11 @@ export function todayLabel(long: boolean): string {
   return `${day}, ${date}`;
 }
 
-/** Where you are, as the top bar says it: "Us · Slips", or "Today · Monday, 7 December". */
+/** Where you are, as the top bar says it: "Us · Slips", "Money · Budget", or "Today · Monday, 7 December". */
 export function placeLabel(pathname: string): string {
   const place = placeFor(pathname);
   if (!place) return "joy";
   if (place.to === "/") return `Today · ${todayLabel(true)}`;
-  if (place.to === "/joy") {
-    const sub = jarTabFor(pathname);
-    return sub ? `${place.label} · ${sub.label}` : place.label;
-  }
-  return place.label;
+  const sub = subTabFor(pathname);
+  return sub ? `${place.label} · ${sub.label}` : place.label;
 }

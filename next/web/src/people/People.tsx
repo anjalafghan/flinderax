@@ -1,0 +1,122 @@
+import { useState, type FormEvent } from "react";
+import { Link } from "react-router-dom";
+
+import { Chip, Panel, SectionHead, pillClass } from "@/components/ui/panel";
+import { Input } from "@/components/ui/input";
+import { PageTitle } from "@/components/ui/page-title";
+import type { PersonRow } from "@/services/generated";
+import { dueWords, shortDay, usePeople, usePeopleWrite } from "./api";
+
+function AddPerson() {
+  const write = usePeopleWrite<{ name: string; every_days: number | null }>();
+  const [name, setName] = useState("");
+  const [every, setEvery] = useState("");
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!name.trim()) return;
+    if (await write.send("/api/people/create", { name, every_days: every ? Number(every) : null })) {
+      setName("");
+      setEvery("");
+    }
+  };
+  return (
+    <Panel as="div">
+      <form onSubmit={submit} className="flex flex-wrap items-end gap-3">
+        <label className="flex min-w-40 flex-1 flex-col gap-1 text-label-sm text-muted-foreground">
+          Name
+          <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} />
+        </label>
+        <label className="flex w-40 flex-col gap-1 text-label-sm text-muted-foreground">
+          Catch up every (days)
+          <Input inputMode="numeric" value={every} onChange={(e) => setEvery(e.target.value.replace(/\D/g, ""))} placeholder="30" />
+        </label>
+        <button type="submit" className={pillClass} disabled={write.isPending}>
+          Add person
+        </button>
+      </form>
+      {write.error && (
+        <p role="alert" className="m-0 mt-2 text-body-sm text-accent-red">
+          {write.error.message}
+        </p>
+      )}
+    </Panel>
+  );
+}
+
+function Row({ p }: { p: PersonRow }) {
+  const write = usePeopleWrite<{ person_id: string }>();
+  const chip = p.archived ? null : dueWords(p.due_in_days);
+  return (
+    <Panel as="li" className="surface-enter flex flex-wrap items-center justify-between gap-3">
+      <div className="flex min-w-0 flex-col gap-1">
+        <Link to={`/people/${p.person_id}`} className="text-card-title text-foreground no-underline hover:underline">
+          {p.name}
+        </Link>
+        <span className="text-body-sm text-muted-foreground">{p.last_contact_on ? `Last caught up ${shortDay(p.last_contact_on)}` : "Not caught up yet"}</span>
+      </div>
+      <div className="flex items-center gap-2">
+        {chip && <Chip shade={p.status === "overdue" ? 1 : "raised"}>{chip}</Chip>}
+        {p.archived ? (
+          <button type="button" className={pillClass} disabled={write.isPending} onClick={() => void write.send("/api/people/unarchive", { person_id: p.person_id })}>
+            Restore
+          </button>
+        ) : (
+          <button type="button" className={pillClass} aria-label={`Caught up with ${p.name}`} disabled={write.isPending} onClick={() => void write.send("/api/people/caught-up", { person_id: p.person_id })}>
+            Caught up
+          </button>
+        )}
+      </div>
+    </Panel>
+  );
+}
+
+/** People: who is due a catch-up, one tap to log it, and what to nudge about. */
+export default function People() {
+  const q = usePeople();
+  const list = q.data?.people ?? [];
+  const live = list.filter((p) => !p.archived);
+  const archived = list.filter((p) => p.archived);
+  return (
+    <main id="main" tabIndex={-1} className="mx-auto flex w-full max-w-[1200px] flex-col gap-6 px-4 py-6 md:px-8 md:py-8">
+      <PageTitle title="People" sub="Who to catch up with, and what to remember." />
+      {q.error && <Panel role="alert">{q.error.message}</Panel>}
+      {q.data && q.data.nudges.length > 0 && (
+        <section aria-labelledby="nudges-h" className="flex flex-col gap-3">
+          <SectionHead id="nudges-h" title="Coming up" />
+          <ul className="m-0 flex list-none flex-col gap-2 p-0">
+            {q.data.nudges.map((n, i) => (
+              <Panel as="li" key={`${n.kind}-${n.person_id}-${i}`} className="text-body-md text-foreground">
+                <Link to={`/people/${n.person_id}`} className="text-foreground no-underline hover:underline">
+                  {n.text}
+                </Link>
+              </Panel>
+            ))}
+          </ul>
+        </section>
+      )}
+      <AddPerson />
+      {q.data && live.length === 0 && (
+        <Panel>
+          <p className="m-0 text-body-md text-muted-foreground">No one yet.</p>
+        </Panel>
+      )}
+      {live.length > 0 && (
+        <ul className="m-0 grid list-none gap-3 p-0 md:grid-cols-2">
+          {live.map((p) => (
+            <Row key={p.person_id} p={p} />
+          ))}
+        </ul>
+      )}
+      {archived.length > 0 && (
+        <section aria-labelledby="archived-h" className="flex flex-col gap-3">
+          <SectionHead id="archived-h" title="Archived" />
+          <ul className="m-0 grid list-none gap-3 p-0 md:grid-cols-2">
+            {archived.map((p) => (
+              <Row key={p.person_id} p={p} />
+            ))}
+          </ul>
+        </section>
+      )}
+    </main>
+  );
+}

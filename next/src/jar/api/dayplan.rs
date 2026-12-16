@@ -40,35 +40,35 @@ pub fn ics_url(history_id: i64, who: Option<usize>) -> String {
 }
 
 /// Every date we could draw for right now (empty without a schedule).
-pub async fn slots(db: &SqlitePool, ctx: &Ctx, n: usize) -> Result<Vec<Slot>, AppError> {
-    let Some(sched) = &ctx.schedule else { return Ok(vec![]) };
-    let (date, minutes) = db::local_now(db).await?;
-    Ok(schedule::parse_date(&date).map(|d| sched.slots(d, minutes, n)).unwrap_or_default())
+pub fn slots(ctx: &Ctx, n: usize) -> Vec<Slot> {
+    let Some(sched) = &ctx.schedule else { return vec![] };
+    let (date, minutes) = db::local_now(ctx.now, ctx.offset_minutes);
+    schedule::parse_date(&date).map(|d| sched.slots(d, minutes, n)).unwrap_or_default()
 }
 
 /// Every day of the coming week, for plans that don't follow the usual days.
-pub async fn days(db: &SqlitePool, ctx: &Ctx) -> Result<Vec<Slot>, AppError> {
-    let Some(sched) = &ctx.schedule else { return Ok(vec![]) };
-    let (date, minutes) = db::local_now(db).await?;
-    Ok(schedule::parse_date(&date).map(|d| sched.days(d, minutes, 8)).unwrap_or_default())
+pub fn days(ctx: &Ctx) -> Vec<Slot> {
+    let Some(sched) = &ctx.schedule else { return vec![] };
+    let (date, minutes) = db::local_now(ctx.now, ctx.offset_minutes);
+    schedule::parse_date(&date).map(|d| sched.days(d, minutes, 8)).unwrap_or_default()
 }
 
 /// The date a draw is for: the one the form names, else the next one, starting from where
 /// the form says ("office", "home", or "" for the usual). "any" = no particular date.
-pub async fn slot_for(db: &SqlitePool, ctx: &Ctx, when: &str, start: &str) -> Result<Option<Slot>, AppError> {
+pub async fn slot_for(ctx: &Ctx, when: &str, start: &str) -> Result<Option<Slot>, AppError> {
     if when == "any" {
         return Ok(None);
     }
-    let slot = match days(db, ctx).await?.into_iter().find(|x| x.key() == when) {
+    let slot = match days(ctx).into_iter().find(|x| x.key() == when) {
         Some(sl) => Some(sl),
-        None => slots(db, ctx, 1).await?.into_iter().next(),
+        None => slots(ctx, 1).into_iter().next(),
     };
     Ok(slot.map(|sl| sl.starting_from(start)))
 }
 
 /// Exactly the date the form names, if it's still one we could draw for (no falling back).
-pub async fn slot_exact(db: &SqlitePool, ctx: &Ctx, when: &str, start: &str) -> Result<Option<Slot>, AppError> {
-    Ok(days(db, ctx).await?.into_iter().find(|x| x.key() == when).map(|sl| sl.starting_from(start)))
+pub async fn slot_exact(ctx: &Ctx, when: &str, start: &str) -> Result<Option<Slot>, AppError> {
+    Ok(days(ctx).into_iter().find(|x| x.key() == when).map(|sl| sl.starting_from(start)))
 }
 
 /// The kind of date a day is: what we kept it as, else what our schedule says.
@@ -274,7 +274,7 @@ pub async fn build(db: &SqlitePool, couple: &str, ctx: &Ctx, row: &HistoryRow, w
         .filter(|st| !st.what.is_empty())
         .map(|st| if sealed && st.at == schedule::at(fit.start) && !st.mine { StepView { what: "The surprise starts".into(), ..st } } else { st })
         .collect();
-    let (today_s, _) = db::local_now(db).await?;
+    let (today_s, _) = db::local_now(ctx.now, ctx.offset_minutes);
     let today = schedule::parse_date(&today_s).unwrap_or(date);
     // Only a plan with somewhere to be needs the rest of the jar (for "after").
     let after = if sealed || slot.kind == Kind::Apart || a.latlng().is_none() {
@@ -355,12 +355,12 @@ pub async fn on_keep(
     surprise: bool,
 ) -> Result<(), AppError> {
     let Some(&first) = ids.first() else { return Ok(()) };
-    let Some(row) = db::history_row(db, couple, first).await? else { return Ok(()) };
+    let Some(row) = db::history_row(db, couple, first, ctx.offset_minutes).await? else { return Ok(()) };
     let Some(a) = db::row_activity(db, couple, &row).await? else { return Ok(()) };
     if let (Some(slot), Some(sched)) = (slot, &ctx.schedule)
         && row.planned_at.is_none()
             && let Ok(fit) = sched.fit(ctx, slot, &a) {
-                db::set_planned(db, couple, ids, Some(&slot.local(fit.start))).await?;
+                db::set_planned(db, couple, ids, Some(&slot.local(fit.start)), ctx.offset_minutes).await?;
                 // Remember an office Saturday or a Monday off, so the plan stays that way.
                 db::set_day_kind(db, couple, ids, slot.kind.as_str()).await?;
             }
@@ -369,11 +369,11 @@ pub async fn on_keep(
     if row.plan_b.is_none() {
         db::set_plan_b(db, couple, first, choose_plan_b(ctx, slot, &a, &acts)).await?;
     }
-    let (today, _) = db::local_now(db).await?;
+    let (today, _) = db::local_now(ctx.now, ctx.offset_minutes);
     let today = schedule::parse_date(&today);
     let mut all_jobs = vec![];
     for id in ids {
-        let Some(r) = db::history_row(db, couple, *id).await? else { continue };
+        let Some(r) = db::history_row(db, couple, *id, ctx.offset_minutes).await? else { continue };
         let Some(act) = db::row_activity(db, couple, &r).await? else { continue };
         let place = if act.venue.is_empty() { ctx.personalize(&act.title) } else { act.venue.clone() };
         if let Some(today) = today {
@@ -421,9 +421,9 @@ pub async fn swap_plan_b(
     Path(id): Path<i64>,
 ) -> Result<Json<Option<DayPlan>>, AppError> {
     let j = joy(&s, &user_id).await?;
-    super::history::open_row(&s.db, &j.couple, id, Some(j.who)).await?;
+    super::history::open_row(&s.db, &j.couple, id, Some(j.who), s.utc_offset_minutes).await?;
     if db::swap_plan_b(&s.db, &j.couple, id).await?
-        && let Some(row) = db::history_row(&s.db, &j.couple, id).await?
+        && let Some(row) = db::history_row(&s.db, &j.couple, id, s.utc_offset_minutes).await?
     {
         redeal(&s.db, &j.couple, &j.ctx, &row).await?;
     }
@@ -433,7 +433,7 @@ pub async fn swap_plan_b(
 /// Deal the jobs for the slip a kept date now is (after a Plan B swap cleared the old ones).
 async fn redeal(db: &SqlitePool, couple: &str, ctx: &Ctx, row: &db::HistoryRow) -> Result<(), AppError> {
     let Some(act) = db::row_activity(db, couple, row).await? else { return Ok(()) };
-    let (today, _) = db::local_now(db).await?;
+    let (today, _) = db::local_now(ctx.now, ctx.offset_minutes);
     let Some(today) = schedule::parse_date(&today) else { return Ok(()) };
     let date = row.planned_local.as_deref().and_then(|l| l.get(..10)).and_then(schedule::parse_date);
     let place = if act.venue.is_empty() { ctx.personalize(&act.title) } else { act.venue.clone() };
@@ -445,7 +445,7 @@ async fn redeal(db: &SqlitePool, couple: &str, ctx: &Ctx, row: &db::HistoryRow) 
 
 /// The plan card on its own (null when the date has no time or the couple no schedule).
 async fn plan_of(s: &AppState, j: &super::Joy, history_id: i64) -> Result<Json<Option<DayPlan>>, AppError> {
-    let Some(row) = db::history_row(&s.db, &j.couple, history_id).await? else {
+    let Some(row) = db::history_row(&s.db, &j.couple, history_id, s.utc_offset_minutes).await? else {
         return Err(crate::jar::common::not_found("That date isn't here."));
     };
     Ok(Json(build(&s.db, &j.couple, &j.ctx, &row, Some(j.who)).await?))

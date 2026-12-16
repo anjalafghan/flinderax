@@ -68,7 +68,7 @@ pub async fn counts(db: &SqlitePool, user_id: &str, slot: Slot, today: Date, off
         ..DigestCounts::default()
     };
     if slot == Slot::Morning {
-        c.dates_to_confirm = crate::jar::pending::pending(db, user_id).await.map_or(0, |v| v.len());
+        c.dates_to_confirm = crate::jar::pending::pending(db, user_id, today, offset_minutes).await.map_or(0, |v| v.len());
         c.texts_to_sort = texts_to_sort(db, user_id, today).await?;
     }
     // M18: the evening of a week's first day carries how last week ended, as the app's `ended` does.

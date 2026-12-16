@@ -36,6 +36,11 @@ macro_rules! types {
 }
 
 types!(
+    // Today (`/api/today`)
+    crate::rules::today::TodayOut,
+    crate::rules::today::Alert,
+    crate::rules::today::AlertKind,
+    crate::rules::today::WeekBrief,
     // The Date Jar
     crate::jar::api::BudgetView,
     crate::jar::api::Rollover,
@@ -217,6 +222,36 @@ types!(
     crate::http::push::PushStatus,
     crate::http::push::SubscribeBody,
     crate::http::push::UnsubscribeBody,
+    // People: `GET /api/people`, `/api/people/{id}` and `/api/people/*`
+    crate::rules::people::PeopleOut,
+    crate::rules::people::PersonOut,
+    crate::rules::people::PersonRow,
+    crate::rules::people::DateRow,
+    crate::rules::people::DateKind,
+    crate::rules::people::Due,
+    crate::rules::people::NudgeKind,
+    crate::rules::people::PeopleNudge,
+    crate::rules::people::PeopleCounts,
+    crate::rules::people::FactRow,
+    crate::rules::people::FollowupRow,
+    crate::rules::people::CatchUpRow,
+    crate::http::people::PersonBody,
+    crate::http::people::PersonUpdateBody,
+    crate::http::people::PersonIdBody,
+    crate::http::people::CaughtUpBody,
+    crate::http::people::UndoCatchUpBody,
+    crate::http::people::DateBody,
+    crate::http::people::DateUpdateBody,
+    crate::http::people::DateIdBody,
+    crate::http::people::FactBody,
+    crate::http::people::FactIdBody,
+    crate::http::people::FollowupBody,
+    crate::http::people::FollowupIdBody,
+    // Health: `GET /api/health` and `/api/health/*`
+    crate::rules::health::HealthOut,
+    crate::rules::health::Point,
+    crate::http::health::AddBody,
+    crate::http::health::DeleteBody,
 );
 
 fn config() -> Config {

@@ -331,9 +331,7 @@ mod tests {
 
     /// Money SQL binds its days from `today` (and the app's offset), so the checker can replay past
     /// days. This covers every SQL string that feeds `PlanInput`: all of `db/money*`, and the Dates
-    /// money functions the loader calls in `jar/money.rs`. Two Date Jar reads stay on the process
-    /// clock until the Jar's own SQL is moved off it (CUTOVER, Time): `local_payload` (the months'
-    /// entries) and `jar::db::spent_in_month` (`DatesIn.spent`).
+    /// money functions the loader calls in `jar/money.rs`.
     #[test]
     fn no_now_in_money_sql() {
         let src = concat!(env!("CARGO_MANIFEST_DIR"), "/src");

@@ -192,7 +192,7 @@ pub async fn summary(State(state): State<AppState>, Extension((user_id, _)): Use
     let today = state.today();
     let mut conn = state.db.acquire().await?;
     let Some((couple, who)) = couple_of(&mut *conn, &user_id).await? else { return Ok(Json(Summary::default())) };
-    let p = local_payload(&mut conn, &couple, Some(who), today).await?;
+    let p = local_payload(&mut conn, &couple, Some(who), today, state.utc_offset_minutes).await?;
     let partner = partner_covers(&mut conn, &couple, who, this_month_budget(&p, today), today).await?;
     // Settings show what they put in all told; the part that goes into a trips RD is said beside it.
     let all_in = covers(&mut conn, &couple, 1 - who).await?.unwrap_or(partner);
@@ -241,7 +241,7 @@ const LOCAL_MONTHS: i64 = 6;
 
 /// The same figures Joy's `/api/v1/spending` gave, read from the Dates tables (whole rupees), for
 /// the six months up to `today`'s.
-pub async fn local_payload(db: &mut SqliteConnection, couple: &str, who: Option<usize>, today: Date) -> Result<JoyPayload, AppError> {
+pub async fn local_payload(db: &mut SqliteConnection, couple: &str, who: Option<usize>, today: Date, offset_minutes: i64) -> Result<JoyPayload, AppError> {
     use crate::jar::db as jdb;
     // This month from the app's clock (Stage 1 read the database's local clock); the five before it by arithmetic.
     let this_month = crate::rules::dates::month_key_of(today);
@@ -258,7 +258,7 @@ pub async fn local_payload(db: &mut SqliteConnection, couple: &str, who: Option<
             month: m.clone(),
             budget: row.map(|(base, _)| base).or(standing),
             carry: row.map_or(0, |(_, carry)| carry),
-            spent: jdb::spent_in_month(&mut *db, couple, m).await?,
+            spent: jdb::spent_in_month(&mut *db, couple, m, offset_minutes).await?,
         });
     }
     let (oldest, newest) = (months_list[0].clone(), months_list[months_list.len() - 1].clone());
@@ -267,15 +267,15 @@ pub async fn local_payload(db: &mut SqliteConnection, couple: &str, who: Option<
     let rows: Vec<(String, String, i64, String, String)> = sqlx::query_as(
         "SELECT 'date:' || h.id,
                 CASE WHEN h.surprise = 1 AND h.revealed = 0 AND COALESCE(h.drawn_by, -1) <> ?4
-                     THEN strftime('%Y-%m-01', COALESCE(h.planned_at, h.picked_at), 'unixepoch', 'localtime')
-                     ELSE date(COALESCE(h.planned_at, h.picked_at), 'unixepoch', 'localtime') END,
+                     THEN strftime('%Y-%m-01', COALESCE(h.planned_at, h.picked_at) + ?5 * 60, 'unixepoch')
+                     ELSE date(COALESCE(h.planned_at, h.picked_at) + ?5 * 60, 'unixepoch') END,
                 MAX(h.actual_cost, 0),
                 CASE WHEN h.surprise = 1 AND h.revealed = 0 AND COALESCE(h.drawn_by, -1) <> ?4
                      THEN 'A surprise date' ELSE COALESCE(a.title, '') END, 'date'
            FROM joy_history h LEFT JOIN joy_activities a ON a.id = h.activity_id
           WHERE h.couple_id = ?1 AND h.outcome = 'did_it' AND h.actual_cost IS NOT NULL
             AND COALESCE(h.planned_at, h.picked_at) <= unixepoch()
-            AND strftime('%Y-%m', COALESCE(h.planned_at, h.picked_at), 'unixepoch', 'localtime') BETWEEN ?2 AND ?3
+            AND strftime('%Y-%m', COALESCE(h.planned_at, h.picked_at) + ?5 * 60, 'unixepoch') BETWEEN ?2 AND ?3
          UNION ALL
          SELECT 'other:' || id, spent_on, amount, CASE WHEN trim(note) = '' THEN 'Other date spending' ELSE note END, 'other'
            FROM joy_other_spending WHERE couple_id = ?1 AND strftime('%Y-%m', spent_on) BETWEEN ?2 AND ?3
@@ -289,6 +289,7 @@ pub async fn local_payload(db: &mut SqliteConnection, couple: &str, who: Option<
     .bind(&oldest)
     .bind(&newest)
     .bind(who.map_or(-1, |w| w as i64))
+    .bind(offset_minutes)
     .fetch_all(&mut *db)
     .await?;
     let entries = rows
@@ -359,7 +360,7 @@ pub async fn dates_saving(db: &mut SqliteConnection, couple: &str, today: Date) 
 pub async fn dates_month(db: &mut SqliteConnection, user_id: &str, today: Date, offset_minutes: i64) -> Result<Option<DatesIn>, AppError> {
     use crate::jar::db::date_groups as groups;
     let Some((couple, who)) = couple_of(&mut *db, user_id).await? else { return Ok(None) };
-    let p = local_payload(db, &couple, Some(who), today).await?;
+    let p = local_payload(db, &couple, Some(who), today, offset_minutes).await?;
     let this_month = crate::rules::dates::month_key_of(today);
     let Some(m) = p.months.iter().find(|m| m.month == this_month) else { return Ok(None) };
     // Carry-over is left out: Dates money left at payday goes to savings with the monthly move.
@@ -433,7 +434,7 @@ pub async fn settle(State(state): State<AppState>, Extension((user_id, _)): User
     let (couple, who) = crate::jar::couple::require_couple(db, &user_id).await?;
     let (p, partner) = {
         let mut conn = db.acquire().await?;
-        let p = local_payload(&mut conn, &couple, Some(who), state.today()).await?;
+        let p = local_payload(&mut conn, &couple, Some(who), state.today(), state.utc_offset_minutes).await?;
         let partner = partner_covers(&mut conn, &couple, who, p.monthly_budget.unwrap_or(0), state.today()).await?;
         (p, partner)
     };

@@ -9,9 +9,15 @@ async fn db() -> sqlx::SqlitePool {
         "INSERT INTO users (user_id, user_name, user_password, user_role) VALUES ('u', 'u', 'x', 'user')",
         "INSERT INTO accounts (account_id, user_id, name, kind, role, balance_paise, base_paise) VALUES
             ('hdfc', 'u', 'HDFC', 'bank', 'spending', 10000000, 10000000), ('kotak', 'u', 'Kotak', 'bank', 'reserve', 0, 0)",
-        "INSERT INTO transactions (txn_id, user_id, occurred_on, direction, amount_paise, category, account_id, source, dedupe_key) VALUES
-            ('d', 'u', '2026-12-10', 'debit', 2000000, 'uncategorized', 'hdfc', 'sms', 'k1'),
-            ('c', 'u', '2026-12-10', 'credit', 2000000, 'income', 'kotak', 'sms', 'k2')",
+        "INSERT INTO transactions (txn_id, user_id, occurred_on, direction, amount_paise, category, account_id, source, dedupe_key, created_at) VALUES
+            ('d', 'u', '2026-12-10', 'debit', 2000000, 'uncategorized', 'hdfc', 'sms', 'k1', '2026-12-10T04:50:00Z'),
+            ('c', 'u', '2026-12-10', 'credit', 2000000, 'income', 'kotak', 'sms', 'k2', '2026-12-10T05:00:00Z')",
+        // The card the bills given below are read from: ₹4,000 billed (due 14 Dec), ₹3,000 unbilled
+        // (due 14 Jan). A pair is split as of when it came in, against what the card owed then.
+        "INSERT INTO cards (card_id, user_id, card_name, card_bank, card_primary_color, card_secondary_color, statement_day, due_day, pay_from_account_id)
+            VALUES ('visa', 'u', 'Visa', 'HDFC', 0, 0, 20, 14, 'kotak')",
+        "INSERT INTO card_snapshots (snapshot_id, card_id, total_due_paise, outstanding_paise, unbilled_spent_paise, unbilled_credit_paise, created_at)
+            VALUES ('snap', 'visa', 400000, 700000, 300000, 0, '2026-12-09T06:00:00Z')",
     ] {
         sqlx::query(q).execute(&db).await.unwrap();
     }

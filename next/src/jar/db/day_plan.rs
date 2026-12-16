@@ -149,20 +149,17 @@ pub async fn set_task_done(db: &SqlitePool, couple: &str, id: i64, done: bool) -
     Ok(())
 }
 
-/// Local now: ("YYYY-MM-DD", minutes since midnight).
-pub async fn local_now(db: &SqlitePool) -> sqlx::Result<(String, i64)> {
-    sqlx::query_as(
-        "SELECT date('now', 'localtime'),
-                CAST(strftime('%H', 'now', 'localtime') AS INTEGER) * 60 + CAST(strftime('%M', 'now', 'localtime') AS INTEGER)",
-    )
-    .fetch_one(db)
-    .await
+/// Local now under the app's offset: ("YYYY-MM-DD", minutes since midnight).
+pub fn local_now(now: time::OffsetDateTime, offset_minutes: i64) -> (String, i64) {
+    let local = now.to_offset(time::UtcOffset::UTC) + time::Duration::minutes(offset_minutes);
+    (local.date().to_string(), i64::from(local.hour()) * 60 + i64::from(local.minute()))
 }
 
 /// The next kept date still to come (from 3 hours ago), soonest first.
-pub async fn next_planned(db: &SqlitePool, couple: &str) -> sqlx::Result<Option<HistoryRow>> {
+pub async fn next_planned(db: &SqlitePool, couple: &str, offset_minutes: i64) -> sqlx::Result<Option<HistoryRow>> {
+    let cols = history_cols(offset_minutes);
     sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT {HISTORY_COLS} FROM joy_history h JOIN joy_activities a ON a.id = h.activity_id
+        "SELECT {cols} FROM joy_history h JOIN joy_activities a ON a.id = h.activity_id
          WHERE h.couple_id = ? AND h.outcome = 'did_it' AND h.planned_at >= unixepoch() - 3 * 3600
          ORDER BY h.planned_at, h.id LIMIT 1"
     )))
@@ -228,7 +225,7 @@ pub enum Envelope {
 
 /// Opened by the unguessable 24-character token alone (the recipient has no login), so this is the
 /// one lookup that isn't given a couple: the token's own row says whose it is.
-pub async fn envelope(db: &SqlitePool, token: &str) -> sqlx::Result<Option<Envelope>> {
+pub async fn envelope(db: &SqlitePool, token: &str, offset_minutes: i64) -> sqlx::Result<Option<Envelope>> {
     if token.len() != 24 || !token.chars().all(|c| c.is_ascii_alphanumeric()) {
         return Ok(None);
     }
@@ -237,7 +234,7 @@ pub async fn envelope(db: &SqlitePool, token: &str) -> sqlx::Result<Option<Envel
         .fetch_optional(db)
         .await?
     {
-        return Ok(history_row(db, &couple, id).await?.map(Envelope::Date));
+        return Ok(history_row(db, &couple, id, offset_minutes).await?.map(Envelope::Date));
     }
     match sqlx::query_as::<_, (String, i64)>("SELECT couple_id, id FROM joy_activities WHERE share_token = ? AND share_expires_at > unixepoch() AND archived = 0")
         .bind(token)

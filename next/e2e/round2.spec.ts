@@ -77,12 +77,18 @@ test("Today shows what is left to spend, Myself and Dates, at 375 px", async ({ 
   await expectTapTargets(page, "Today");
 });
 
-test("Money and its pages fit a phone: Fixed payments, Goals, Pay and settings", async ({ page }) => {
+test("Money and its pages fit a phone: Accounts, Budget, Fixed payments, Goals, Pay and settings", async ({ page }) => {
   await setUp(page);
   await page.goto("/money");
   await expect(page.getByRole("navigation", { name: "Money pages" })).toBeVisible();
   await expectNoSidewaysScroll(page, "Money");
   await expectTapTargets(page, "Money");
+  await page.goto("/money/accounts");
+  await expectNoSidewaysScroll(page, "Accounts");
+  await expectTapTargets(page, "Accounts");
+  await page.goto("/money/budget");
+  await expectNoSidewaysScroll(page, "Budget");
+  await expectTapTargets(page, "Budget");
 
   await page.getByRole("link", { name: "Fixed payments" }).click();
   await expect(page.getByRole("heading", { name: "Fixed payments", level: 1 })).toBeVisible();
@@ -120,7 +126,7 @@ test("a fixed payment added and edited shows in Today's Needs line", async ({ pa
   // A day still to come in this pay period (payday is the 30th; Rent's and SIP's days have passed).
   const d = istDay();
   const day = String(d <= 28 ? d + 1 : d === 29 ? 30 : 5);
-  await page.goto("/money");
+  await page.goto("/money/budget");
   await page.getByRole("link", { name: "Fixed payments" }).click();
   await page.getByRole("button", { name: "Add a fixed payment" }).first().click();
   const add = page.getByRole("form", { name: "Add a fixed payment" });

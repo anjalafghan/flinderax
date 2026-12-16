@@ -15,6 +15,7 @@ use super::envelopes::back_from_envelopes;
 use super::input::{BankRow, Bucket, CommitmentIn, PlanInput, Role};
 use super::period::{scale, Period};
 use crate::rules::alerts::is_spending;
+use crate::rules::pairing::{nearest_pairs, Dated};
 
 /// How far from its due day a payment may land and still be that bill.
 pub const MATCH_DAYS: i64 = 3;
@@ -52,6 +53,12 @@ pub(crate) fn spend_amount(r: &BankRow, covered: i64) -> i64 {
     }
 }
 
+impl Dated for BankRow {
+    fn day(&self) -> Date {
+        self.on
+    }
+}
+
 /// Whether a debit with this category can be the payment of a fixed payment: one the plan holds
 /// anyway or one nobody tagged yet. A tagged everyday spend is never taken for a bill.
 fn can_pay_commitment(category: &str) -> bool {
@@ -64,35 +71,24 @@ fn can_pay_commitment(category: &str) -> bool {
 /// unpaid may be paid by unused debits within [`MATCH_DAYS`] that add up to exactly its amount and
 /// are of its kind ([`part_of`]): a SIP taken as several ACH debits. (row, commitment) pairs.
 pub fn matched_payments(rows: &[&BankRow], commitments: &[&CommitmentIn], spend_accounts: &[&str], from: Date, to: Date) -> Vec<(usize, usize)> {
-    let mut used = HashSet::new();
-    let mut pairs = Vec::new();
     let window = (from - Duration::days(MATCH_DAYS), to + Duration::days(MATCH_DAYS + 1));
     let mine = |c: &CommitmentIn| c.active && c.account_id.as_deref().is_some_and(|a| spend_accounts.contains(&a));
-    let mut unpaid: Vec<(usize, Date)> = Vec::new();
-    for (ci, c) in commitments.iter().enumerate().filter(|(_, c)| mine(c)) {
-        for due in commitment_dates(c, window.0, window.1) {
-            let best = rows
-                .iter()
-                .enumerate()
-                .filter(|(i, r)| {
-                    r.debit
-                        && can_pay_commitment(&r.category)
-                        && r.amount == c.amount
-                        && !used.contains(i)
-                        && c.account_id.as_deref() == Some(r.account_id.as_str())
-                })
-                .map(|(i, r)| (i, (r.on - due).whole_days().abs()))
-                .filter(|(_, gap)| *gap <= MATCH_DAYS)
-                .min_by_key(|(_, gap)| *gap);
-            match best {
-                Some((i, _)) => {
-                    used.insert(i);
-                    pairs.push((i, ci));
-                }
-                None => unpaid.push((ci, due)),
-            }
-        }
-    }
+    // Every due date in the window, as (day, commitment), commitment by commitment.
+    let dues: Vec<(Date, usize)> = commitments
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| mine(c))
+        .flat_map(|(ci, c)| commitment_dates(c, window.0, window.1).into_iter().map(move |due| (due, ci)))
+        .collect();
+    let exact = |&(_, ci): &(Date, usize), r: &&BankRow| {
+        let c = commitments[ci];
+        r.debit && can_pay_commitment(&r.category) && r.amount == c.amount && c.account_id.as_deref() == Some(r.account_id.as_str())
+    };
+    let found = nearest_pairs(&dues, rows, MATCH_DAYS, exact, |_, _| ());
+    let mut used: HashSet<usize> = found.iter().map(|&(_, i)| i).collect();
+    let mut pairs: Vec<(usize, usize)> = found.iter().map(|&(w, i)| (i, dues[w].1)).collect();
+    let paid: HashSet<usize> = found.iter().map(|&(w, _)| w).collect();
+    let unpaid = dues.iter().enumerate().filter(|(w, _)| !paid.contains(w)).map(|(_, &(due, ci))| (ci, due));
     for (ci, due) in unpaid {
         let c = commitments[ci];
         let parts: Vec<(usize, i64)> = rows

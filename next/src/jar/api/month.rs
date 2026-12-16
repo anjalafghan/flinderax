@@ -212,13 +212,14 @@ async fn night_groups(db: &sqlx::SqlitePool, couple: &str, key: &str, ctx: &Ctx)
 }
 
 /// The months with dates either side of `key`, across every year, so the spreads read like pages.
-async fn neighbours(db: &sqlx::SqlitePool, couple: &str, key: &str) -> Result<(Option<Nav>, Option<Nav>), AppError> {
+async fn neighbours(db: &sqlx::SqlitePool, couple: &str, key: &str, offset_minutes: i64) -> Result<(Option<Nav>, Option<Nav>), AppError> {
     let kept: Vec<String> = sqlx::query_scalar(
-        "SELECT DISTINCT strftime('%Y-%m', COALESCE(planned_at, picked_at), 'unixepoch', 'localtime') AS m
+        "SELECT DISTINCT strftime('%Y-%m', COALESCE(planned_at, picked_at) + ? * 60, 'unixepoch') AS m
          FROM joy_history WHERE couple_id = ? AND outcome = 'did_it' AND (surprise = 0 OR revealed = 1)
            AND COALESCE(planned_at, picked_at) <= unixepoch()
          ORDER BY m",
     )
+    .bind(offset_minutes)
     .bind(couple)
     .fetch_all(db)
     .await?;
@@ -227,12 +228,13 @@ async fn neighbours(db: &sqlx::SqlitePool, couple: &str, key: &str) -> Result<(O
 }
 
 /// Dates this month still to come.
-async fn dates_to_come(db: &sqlx::SqlitePool, couple: &str, key: &str) -> Result<i64, AppError> {
+async fn dates_to_come(db: &sqlx::SqlitePool, couple: &str, key: &str, offset_minutes: i64) -> Result<i64, AppError> {
     Ok(sqlx::query_scalar(
         "SELECT count(*) FROM joy_history WHERE couple_id = ? AND outcome = 'did_it' AND (surprise = 0 OR revealed = 1)
-           AND planned_at > unixepoch() AND strftime('%Y-%m', planned_at, 'unixepoch', 'localtime') = ?",
+           AND planned_at > unixepoch() AND strftime('%Y-%m', planned_at + ? * 60, 'unixepoch') = ?",
     )
     .bind(couple)
+    .bind(offset_minutes)
     .bind(key)
     .fetch_one(db)
     .await?)
@@ -247,7 +249,7 @@ pub async fn page(
     let j = super::joy(&s, &user_id).await?;
     let (couple, ctx) = (j.couple.as_str(), &j.ctx);
     let key = crate::rules::dates::month_key(year, month as u8);
-    let rows: Vec<_> = rows(&s.db, couple, year).await?.into_iter().filter(|r| r.month == i64::from(month)).collect();
+    let rows: Vec<_> = rows(&s.db, couple, year, s.utc_offset_minutes).await?.into_iter().filter(|r| r.month == i64::from(month)).collect();
 
     let (best, avg_rating) = best_and_average(ctx, &rows);
     let entries = rows.iter().enumerate().map(|(i, r)| entry_of(ctx, i, r)).collect();
@@ -257,9 +259,9 @@ pub async fn page(
         .map(|(amount, note, on)| Other { amount: ctx.money(amount), note, day: day_label(&on) })
         .collect();
     let nights = night_groups(&s.db, couple, &key, ctx).await?;
-    let spent = db::spent_by_month(&s.db, couple, year).await?[month as usize - 1];
-    let (prev, next) = neighbours(&s.db, couple, &key).await?;
-    let to_come = dates_to_come(&s.db, couple, &key).await?;
+    let spent = db::spent_by_month(&s.db, couple, year, s.utc_offset_minutes).await?[month as usize - 1];
+    let (prev, next) = neighbours(&s.db, couple, &key, s.utc_offset_minutes).await?;
+    let to_come = dates_to_come(&s.db, couple, &key, s.utc_offset_minutes).await?;
 
     let month_name = MONTHS[month as usize - 1].to_string();
     Ok(Json(MonthView {

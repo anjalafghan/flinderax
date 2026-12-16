@@ -1,6 +1,30 @@
 // Generated from the Rust structs by `src/ts_bindings.rs`. Do not edit:
 // change the struct, then run `UPDATE_GOLDEN=1 cargo test ts_bindings`.
 
+export type TodayOut = { alerts: Array<Alert>, week: WeekBrief, 
+/**
+ * The treat jar's unlocked money; `None` until the jar is wired in (Task 9).
+ */
+treat_jar_paise: number | null, 
+/**
+ * The People nudge; `None` until People is wired in (Task 9).
+ */
+people_nudge: string | null, 
+/**
+ * "2 of 3 this week, a good-week run of 3, and …".
+ */
+life_line: string, };
+
+export type Alert = { kind: AlertKind, count: number, text: string, to: string, };
+
+export type AlertKind = "gap" | "question" | "texts" | "did_it_happen";
+
+export type WeekBrief = { gym_days: number, gym_target: number, healthy_days: number, healthy_target: number, within_means: boolean, money_tracked: boolean, met: number, run: number, 
+/**
+ * Anything ticked this week yet.
+ */
+ticked: boolean, };
+
 export type BudgetView = { spent: string, 
 /**
  * This month's budget, including anything rolled over. Empty when none is set.
@@ -1684,3 +1708,103 @@ public_key: string | null, subscribed: boolean, };
 export type SubscribeBody = { endpoint: string, p256dh: string, auth: string, };
 
 export type UnsubscribeBody = { endpoint: string, };
+
+export type PeopleOut = { people: Array<PersonRow>, 
+/**
+ * Dates in the next 60 days, soonest first.
+ */
+upcoming: Array<DateRow>, 
+/**
+ * Most pressing first: follow-ups due, catch-ups overdue, dates within their reminder.
+ */
+nudges: Array<PeopleNudge>, 
+/**
+ * The first nudge: Today's one People line.
+ */
+nudge: PeopleNudge | null, counts: PeopleCounts, };
+
+export type PersonOut = { person: PersonRow, dates: Array<DateRow>, facts: Array<FactRow>, followups: Array<FollowupRow>, 
+/**
+ * The last ten, newest first.
+ */
+catch_ups: Array<CatchUpRow>, };
+
+export type PersonRow = { person_id: string, name: string, every_days: number | null, last_contact_on: string | null, next_due_on: string | null, 
+/**
+ * Days until the next catch-up; negative when overdue. `None` without a cadence.
+ */
+due_in_days: number | null, status: Due | null, archived: boolean, };
+
+export type DateRow = { date_id: string, person_id: string, name: string, kind: DateKind, label: string, month: number, day: number, year: number | null, remind_days: number, next_on: string, days_away: number, turns: number | null, };
+
+export type DateKind = "birthday" | "anniversary" | "remembrance" | "other";
+
+export type Due = "overdue" | "soon" | "ok";
+
+export type NudgeKind = "followup" | "catch_up" | "date";
+
+export type PeopleNudge = { kind: NudgeKind, person_id: string, text: string, };
+
+export type PeopleCounts = { catch_ups_due: number, followups_due: number, dates_soon: number, };
+
+export type FactRow = { fact_id: string, text: string, };
+
+export type FollowupRow = { followup_id: string, text: string, due_on: string | null, done_on: string | null, };
+
+export type CatchUpRow = { catch_up_id: string, on_day: string, };
+
+export type PersonBody = { name: string, every_days: number | null, };
+
+export type PersonUpdateBody = { person_id: string, name: string, every_days: number | null, };
+
+export type PersonIdBody = { person_id: string, };
+
+export type CaughtUpBody = { person_id: string, 
+/**
+ * `YYYY-MM-DD`, today when left out; never in the future.
+ */
+on: string | null, };
+
+export type UndoCatchUpBody = { catch_up_id: string, };
+
+export type DateBody = { person_id: string, kind: string, label: string | null, month: number, day: number, year: number | null, remind_days: number | null, };
+
+export type DateUpdateBody = { date_id: string, kind: string, label: string | null, month: number, day: number, year: number | null, remind_days: number | null, };
+
+export type DateIdBody = { date_id: string, };
+
+export type FactBody = { person_id: string, text: string, };
+
+export type FactIdBody = { fact_id: string, };
+
+export type FollowupBody = { person_id: string, text: string, 
+/**
+ * `YYYY-MM-DD`.
+ */
+due_on: string | null, };
+
+export type FollowupIdBody = { followup_id: string, };
+
+export type HealthOut = { 
+/**
+ * Oldest first.
+ */
+weight: Array<Point>, waist: Array<Point>, last_checkup: string | null, due: string | null, 
+/**
+ * When the next weight and waist are due; `None` while either has never been taken.
+ */
+next_due: string | null, };
+
+export type Point = { on: string, value_x10: number, };
+
+export type AddBody = { kind: "weight" | "waist" | "checkup", 
+/**
+ * `YYYY-MM-DD`, not in the future.
+ */
+measured_on: string, 
+/**
+ * As typed: "70.5".
+ */
+value: string | null, note: string | null, };
+
+export type DeleteBody = { mark_id: string, };

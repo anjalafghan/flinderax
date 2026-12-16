@@ -61,25 +61,25 @@ fn missing() -> AppError {
 }
 
 /// One of this couple's history rows (anyone else's is a 404).
-async fn row_of(db: &SqlitePool, couple: &str, id: i64) -> Result<HistoryRow, AppError> {
-    db::history_row(db, couple, id).await?.ok_or_else(missing)
+async fn row_of(db: &SqlitePool, couple: &str, id: i64, offset_minutes: i64) -> Result<HistoryRow, AppError> {
+    db::history_row(db, couple, id, offset_minutes).await?.ok_or_else(missing)
 }
 
 /// A kept date this viewer may act on: 404 if it isn't ours, 403 if it's a surprise sealed for
 /// them. (Kept already shows the partner a sealed card for it, so its existence is no secret; its
 /// slip, title and photos are, and those answer 404.)
-pub(crate) async fn open_row(db: &SqlitePool, couple: &str, id: i64, who: Option<usize>) -> Result<HistoryRow, AppError> {
-    open_row_or(db, couple, id, who, || forbidden("That's a surprise.")).await
+pub(crate) async fn open_row(db: &SqlitePool, couple: &str, id: i64, who: Option<usize>, offset_minutes: i64) -> Result<HistoryRow, AppError> {
+    open_row_or(db, couple, id, who, offset_minutes, || forbidden("That's a surprise.")).await
 }
 
 /// Like [`open_row`], for actions that name one of the date's photos: a sealed surprise's photos
 /// are a 404 to the partner, the same answer their signed links give.
-async fn open_photo_row(db: &SqlitePool, couple: &str, id: i64, who: Option<usize>) -> Result<HistoryRow, AppError> {
-    open_row_or(db, couple, id, who, missing).await
+async fn open_photo_row(db: &SqlitePool, couple: &str, id: i64, who: Option<usize>, offset_minutes: i64) -> Result<HistoryRow, AppError> {
+    open_row_or(db, couple, id, who, offset_minutes, missing).await
 }
 
-async fn open_row_or(db: &SqlitePool, couple: &str, id: i64, who: Option<usize>, sealed: impl FnOnce() -> AppError) -> Result<HistoryRow, AppError> {
-    let row = row_of(db, couple, id).await?;
+async fn open_row_or(db: &SqlitePool, couple: &str, id: i64, who: Option<usize>, offset_minutes: i64, sealed: impl FnOnce() -> AppError) -> Result<HistoryRow, AppError> {
+    let row = row_of(db, couple, id, offset_minutes).await?;
     if sealed_for(&row, who) {
         return Err(sealed());
     }
@@ -380,7 +380,7 @@ pub async fn page(State(s): State<AppState>, Extension((user_id, _)): User) -> R
     let j = joy(&s, &user_id).await?;
     let (db, couple, ctx, who) = (&s.db, j.couple.as_str(), &j.ctx, Some(j.who));
     let rain = super::weather_for(ctx).tonight(ctx.today).await.is_some_and(|p| p >= weather::LIKELY_PERCENT);
-    let (done, skipped): (Vec<_>, Vec<_>) = db::history(db, couple).await?.into_iter().partition(|r| r.outcome == "did_it");
+    let (done, skipped): (Vec<_>, Vec<_>) = db::history(db, couple, s.utc_offset_minutes).await?.into_iter().partition(|r| r.outcome == "did_it");
     // A cancelled date is neither done nor a put-back.
     let skipped: Vec<_> = skipped.into_iter().filter(|r| r.outcome != "cancelled").collect();
     // A slip that's now a sealed surprise for this viewer mustn't show up in the
@@ -411,7 +411,7 @@ pub async fn page(State(s): State<AppState>, Extension((user_id, _)): User) -> R
             }
         }
     }
-    let other_spend = db::other_spending_this_month(db, couple)
+    let other_spend = db::other_spending_this_month(db, couple, ctx.today)
         .await?
         .into_iter()
         .map(|(id, amount, note, on)| OtherSpend {
@@ -452,7 +452,7 @@ fn flex_some<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D
 
 /// `POST /history/{id}`: stars and a note. A field left out is left as it is.
 pub async fn rate(State(s): State<AppState>, j: Joy, Path(id): Path<i64>, Json(f): Json<RateBody>) -> Result<Json<Go>, AppError> {
-    open_row(&s.db, &j.couple, id, Some(j.who)).await?;
+    open_row(&s.db, &j.couple, id, Some(j.who), s.utc_offset_minutes).await?;
     let rating = f.rating.map(|r| r.trim().parse().ok());
     db::rate(&s.db, &j.couple, id, rating, f.note.as_deref()).await?;
     Ok(go(kept_to(id)))
@@ -508,7 +508,7 @@ pub async fn when(State(s): State<AppState>, j: Joy, Json(f): Json<WhenBody>) ->
     // Every id must be ours and not a surprise sealed for us.
     let mut rows = vec![];
     for id in &ids {
-        rows.push(open_row(db, couple, *id, Some(j.who)).await?);
+        rows.push(open_row(db, couple, *id, Some(j.who), s.utc_offset_minutes).await?);
     }
     let local = super::parse_local(&f.at);
     if !f.at.trim().is_empty() && local.is_none() {
@@ -520,7 +520,7 @@ pub async fn when(State(s): State<AppState>, j: Joy, Json(f): Json<WhenBody>) ->
     if old_day != local.as_deref().and_then(|l| l.get(..10)) {
         db::set_day_kind(db, couple, &ids, "").await?;
     }
-    db::set_planned(db, couple, &ids, local.as_deref()).await?;
+    db::set_planned(db, couple, &ids, local.as_deref(), s.utc_offset_minutes).await?;
     // A pair is one outing: its cost sits on the first slip, so it is held once.
     if let Some(c) = cost {
         db::set_planned_cost(db, couple, first, c).await?;
@@ -528,7 +528,7 @@ pub async fn when(State(s): State<AppState>, j: Joy, Json(f): Json<WhenBody>) ->
             db::set_planned_cost(db, couple, *id, 0).await?;
         }
     }
-    let planned_local = db::history_row(db, couple, first).await?.and_then(|r| r.planned_local);
+    let planned_local = db::history_row(db, couple, first, s.utc_offset_minutes).await?.and_then(|r| r.planned_local);
     let planned = planned_local.is_some();
     Ok(Json(PlannedView {
         ids: f.ids,
@@ -571,7 +571,7 @@ pub async fn invite(State(s): State<AppState>, Path(id): Path<i64>, Query(q): Qu
     }
     let who = q.who.filter(|w| *w < 2);
     let Some(couple) = couple_of_history(&s.db, id).await? else { return Err(missing()) };
-    let Some(r) = db::history_row(&s.db, &couple, id).await?.filter(|r| r.planned_at.is_some()) else { return Err(missing()) };
+    let Some(r) = db::history_row(&s.db, &couple, id, s.utc_offset_minutes).await?.filter(|r| r.planned_at.is_some()) else { return Err(missing()) };
     let ctx = load_ctx(&s, &couple).await?;
     let sealed = sealed_for(&r, who);
     let from = r.drawn_by.and_then(|d| ctx.people.get(d as usize)).map(|p| p.0.as_str()).unwrap_or("us");
@@ -617,7 +617,7 @@ pub async fn invite(State(s): State<AppState>, Path(id): Path<i64>, Query(q): Qu
 
 /// `POST /history/{id}/reveal`: only whoever planned the surprise may spoil it.
 pub async fn reveal(State(s): State<AppState>, j: Joy, Path(id): Path<i64>) -> Result<Json<Go>, AppError> {
-    let row = row_of(&s.db, &j.couple, id).await?;
+    let row = row_of(&s.db, &j.couple, id, s.utc_offset_minutes).await?;
     if row.drawn_by != Some(j.who as i64) {
         return Err(forbidden("Only whoever planned it can reveal it."));
     }
@@ -639,7 +639,7 @@ pub async fn happened(
     Path(id): Path<i64>,
     Json(b): Json<HappenedBody>,
 ) -> Result<Json<Go>, AppError> {
-    open_row(&s.db, &j.couple, id, Some(j.who)).await?;
+    open_row(&s.db, &j.couple, id, Some(j.who), s.utc_offset_minutes).await?;
     let yes = matches!(b.happened.as_str(), "1" | "true" | "yes");
     if !db::set_happened(&s.db, &j.couple, id, yes).await? {
         return Err(unprocessable("That date hasn't happened yet."));
@@ -649,7 +649,7 @@ pub async fn happened(
 
 /// `POST /history/{id}/unshare`: the envelope link stops opening.
 pub async fn unshare(State(s): State<AppState>, j: Joy, Path(id): Path<i64>) -> Result<Json<Go>, AppError> {
-    open_row(&s.db, &j.couple, id, Some(j.who)).await?;
+    open_row(&s.db, &j.couple, id, Some(j.who), s.utc_offset_minutes).await?;
     db::unshare(&s.db, &j.couple, "joy_history", id).await?;
     Ok(go(kept_to(id)))
 }
@@ -657,8 +657,8 @@ pub async fn unshare(State(s): State<AppState>, j: Joy, Path(id): Path<i64>) -> 
 /// `GET /history/{id}/candidates`: your own debits around the day of the date, to link one as what it cost.
 pub async fn candidates(State(s): State<AppState>, Extension((user_id, _)): User, Path(id): Path<i64>) -> Result<Json<serde_json::Value>, AppError> {
     let j = joy(&s, &user_id).await?;
-    open_row(&s.db, &j.couple, id, Some(j.who)).await?;
-    Ok(Json(serde_json::json!({ "candidates": db::txn_candidates(&s.db, &user_id, id).await? })))
+    open_row(&s.db, &j.couple, id, Some(j.who), s.utc_offset_minutes).await?;
+    Ok(Json(serde_json::json!({ "candidates": db::txn_candidates(&s.db, &user_id, id, s.utc_offset_minutes).await? })))
 }
 
 #[derive(Deserialize)]
@@ -669,7 +669,7 @@ pub struct LinkBody {
 /// `POST /history/{id}/link`: this transaction is what the date cost.
 pub async fn link(State(s): State<AppState>, Extension((user_id, _)): User, Path(id): Path<i64>, Json(b): Json<LinkBody>) -> Result<Json<Go>, AppError> {
     let j = joy(&s, &user_id).await?;
-    open_row(&s.db, &j.couple, id, Some(j.who)).await?;
+    open_row(&s.db, &j.couple, id, Some(j.who), s.utc_offset_minutes).await?;
     match db::link_txn(&mut *s.db.acquire().await?, &j.couple, &user_id, id, &b.txn_id).await? {
         db::LinkOutcome::Linked => Ok(go(kept_to(id))),
         db::LinkOutcome::NoSuchTransaction => Err(crate::jar::common::not_found("No such transaction")),
@@ -688,7 +688,7 @@ pub struct UnlinkBody {
 /// `POST /history/{id}/unlink`: take a payment off (the rest set the cost; with none left it stays).
 pub async fn unlink(State(s): State<AppState>, Extension((user_id, _)): User, Path(id): Path<i64>, body: Option<Json<UnlinkBody>>) -> Result<Json<Go>, AppError> {
     let j = joy(&s, &user_id).await?;
-    open_row(&s.db, &j.couple, id, Some(j.who)).await?;
+    open_row(&s.db, &j.couple, id, Some(j.who), s.utc_offset_minutes).await?;
     let b = body.map(|Json(b)| b).unwrap_or_default();
     db::unlink_txn(&s.db, &j.couple, &user_id, id, b.txn_id.as_deref()).await?;
     Ok(go(kept_to(id)))
@@ -697,7 +697,7 @@ pub async fn unlink(State(s): State<AppState>, Extension((user_id, _)): User, Pa
 /// `POST /history/{id}/delete`
 pub async fn delete(State(s): State<AppState>, j: Joy, Path(id): Path<i64>) -> Result<Json<Go>, AppError> {
     // A surprise still sealed for you isn't yours to throw away.
-    open_row(&s.db, &j.couple, id, Some(j.who)).await?;
+    open_row(&s.db, &j.couple, id, Some(j.who), s.utc_offset_minutes).await?;
     let pics = db::photos_of(&s.db, &j.couple, id).await?;
     db::delete_history(&s.db, &j.couple, id).await?;
     for p in pics {
@@ -729,7 +729,7 @@ pub struct CostBody {
 /// `POST /history/{id}/cost`
 pub async fn set_cost(State(s): State<AppState>, j: Joy, Path(id): Path<i64>, Json(f): Json<CostBody>) -> Result<Json<Go>, AppError> {
     let (db, couple, ctx) = (&s.db, j.couple.as_str(), &j.ctx);
-    let row = open_row(db, couple, id, Some(j.who)).await?;
+    let row = open_row(db, couple, id, Some(j.who), s.utc_offset_minutes).await?;
     let amount = |v: &str| -> Result<Option<i64>, String> {
         let raw = v.trim().trim_start_matches(ctx.currency.as_str());
         if raw.trim().is_empty() {
@@ -765,7 +765,7 @@ pub struct DayBody {
 
 /// `POST /history/{id}/day`: backdate (or re-date) a kept date, like a journal entry.
 pub async fn set_day(State(s): State<AppState>, j: Joy, Path(id): Path<i64>, Json(f): Json<DayBody>) -> Result<Json<Go>, AppError> {
-    open_row(&s.db, &j.couple, id, Some(j.who)).await?;
+    open_row(&s.db, &j.couple, id, Some(j.who), s.utc_offset_minutes).await?;
     let on = crate::rules::dates::parse_ymd(f.on.trim()).ok_or_else(|| unprocessable("That date didn't look right."))?;
     if on > s.today() {
         return Err(unprocessable("Pick a day that has already happened."));
@@ -773,7 +773,7 @@ pub async fn set_day(State(s): State<AppState>, j: Joy, Path(id): Path<i64>, Jso
     if on.year() < 2000 {
         return Err(unprocessable("That date is too far back."));
     }
-    if !db::set_kept_day(&s.db, &j.couple, id, &on.to_string()).await? {
+    if !db::set_kept_day(&s.db, &j.couple, id, &on.to_string(), s.utc_offset_minutes).await? {
         return Err(unprocessable("That date can't move there: it may already have a night on that day."));
     }
     Ok(go(kept_to(id)))
@@ -787,7 +787,7 @@ pub struct LineBody {
 
 /// `POST /history/{id}/line`: write your own line on a kept date.
 pub async fn set_line(State(s): State<AppState>, j: Joy, Path(id): Path<i64>, Json(f): Json<LineBody>) -> Result<Json<Go>, AppError> {
-    let row = open_row(&s.db, &j.couple, id, Some(j.who)).await?;
+    let row = open_row(&s.db, &j.couple, id, Some(j.who), s.utc_offset_minutes).await?;
     if row.outcome != "did_it" {
         return Err(missing());
     }
@@ -806,7 +806,7 @@ pub async fn upload_photo(
     Path(id): Path<i64>,
     mut form: Multipart,
 ) -> Result<Json<Go>, AppError> {
-    let row = open_row(&s.db, &j.couple, id, Some(j.who)).await?;
+    let row = open_row(&s.db, &j.couple, id, Some(j.who), s.utc_offset_minutes).await?;
     if row.outcome != "did_it" {
         return Err(missing());
     }
@@ -851,7 +851,7 @@ pub async fn delete_photo(
     j: Joy,
     Path((id, photo_id)): Path<(i64, i64)>,
 ) -> Result<Json<Go>, AppError> {
-    open_photo_row(&s.db, &j.couple, id, Some(j.who)).await?;
+    open_photo_row(&s.db, &j.couple, id, Some(j.who), s.utc_offset_minutes).await?;
     if let Some(file) = db::remove_photo(&s.db, &j.couple, id, photo_id).await? {
         for path in [photos::date_path(&j.ctx.photos_dir, &file), photos::thumb_path(&j.ctx.photos_dir, &file)].into_iter().flatten() {
             photos::remove_file(path).await;
@@ -875,7 +875,7 @@ pub async fn set_hero(
     Path(id): Path<i64>,
     Json(f): Json<HeroBody>,
 ) -> Result<Json<Go>, AppError> {
-    open_photo_row(&s.db, &j.couple, id, Some(j.who)).await?;
+    open_photo_row(&s.db, &j.couple, id, Some(j.who), s.utc_offset_minutes).await?;
     let photo_id = match f.photo_id.trim() {
         "" => None,
         p => Some(p.parse::<i64>().map_err(|_| missing())?),
@@ -897,7 +897,7 @@ pub async fn photo(State(s): State<AppState>, Path((id, photo_id)): Path<(i64, i
     }
     let who = q.who.filter(|w| *w < 2);
     let Some((couple, pic)) = db::photo_by_id(&s.db, id, photo_id).await? else { return Err(missing()) };
-    if db::history_row(&s.db, &couple, id).await?.is_none_or(|r| sealed_for(&r, who)) {
+    if db::history_row(&s.db, &couple, id, s.utc_offset_minutes).await?.is_none_or(|r| sealed_for(&r, who)) {
         return Err(missing());
     }
     let ctx = load_ctx(&s, &couple).await?;
@@ -965,7 +965,7 @@ pub async fn rollover(State(s): State<AppState>, j: Joy, Json(f): Json<RolloverB
         "roll" => Leftover::Roll,
         _ => Leftover::Fresh,
     };
-    settle_month(&s.db, &j.couple, choice).await?;
+    settle_month(&s.db, &j.couple, choice, s.today(), s.utc_offset_minutes).await?;
     Ok(go("/joy/kept"))
 }
 
@@ -1026,23 +1026,23 @@ pub async fn add_custom(State(s): State<AppState>, j: Joy, Json(f): Json<CustomB
         return Err(unprocessable("That date is too far back."));
     }
     let cost = money_in(&f.cost).map_err(|e| unprocessable(&e))?;
-    let id = db::keep_custom(&s.db, &j.couple, Some(j.who), title, &place, setting, &on.to_string(), cost).await?;
+    let id = db::keep_custom(&s.db, &j.couple, Some(j.who), title, &place, setting, &on.to_string(), cost, s.utc_offset_minutes).await?;
     Ok(go(kept_to(id)))
 }
 
 /// If the body names a kept date, it must be ours and not sealed from us.
-async fn guard_history(j: &super::Joy, db: &SqlitePool, history_id: &str) -> Result<(), AppError> {
+async fn guard_history(j: &super::Joy, db: &SqlitePool, history_id: &str, offset_minutes: i64) -> Result<(), AppError> {
     match history_id.trim().parse::<i64>() {
-        Ok(id) => open_row(db, &j.couple, id, Some(j.who)).await.map(|_| ()),
+        Ok(id) => open_row(db, &j.couple, id, Some(j.who), offset_minutes).await.map(|_| ()),
         Err(_) => Ok(()),
     }
 }
 
 /// `POST /budget/spend`: money spent on a date that wasn't one of our slips.
 pub async fn add_spend(State(s): State<AppState>, j: Joy, Json(f): Json<SpendBody>) -> Result<Json<Go>, AppError> {
-    guard_history(&j, &s.db, &f.history_id).await?;
+    guard_history(&j, &s.db, &f.history_id, s.utc_offset_minutes).await?;
     if let Some(amount) = money_in(&f.amount).map_err(|e| unprocessable(&e))? {
-        db::add_other_spending(&s.db, &j.couple, amount, &f.note, &f.on).await?;
+        db::add_other_spending(&s.db, &j.couple, amount, &f.note, &f.on, s.today()).await?;
     }
     Ok(go("/joy/kept"))
 }

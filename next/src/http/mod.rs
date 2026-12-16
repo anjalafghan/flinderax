@@ -6,6 +6,7 @@ pub mod auth;
 pub mod error;
 pub mod export;
 pub mod headers;
+pub mod health;
 pub mod housekeeping;
 pub mod idempotency;
 pub mod ingest;
@@ -13,11 +14,14 @@ pub mod internal;
 pub mod jar;
 pub mod mcp_proxy;
 pub mod money;
+pub mod people;
 pub mod ratelimit;
 pub mod reminders;
+pub mod server_errors;
 pub mod tokens;
 pub mod push;
 pub mod treats;
+pub mod today;
 pub mod week;
 
 use std::path::Path;
@@ -104,7 +108,7 @@ pub fn build_router(state: AppState) -> Router {
 
 /// The API routes. Signed-in groups go through `auth::protected` (see `jar::routes`).
 fn api(state: &AppState) -> Router {
-    Router::new().merge(auth::routes(state)).merge(jar::routes(state)).merge(ingest::routes(state)).merge(export::routes(state)).merge(accounts::routes(state)).merge(money::routes(state)).merge(reminders::routes(state)).merge(week::routes(state)).merge(treats::routes(state)).merge(push::routes(state)).merge(push::internal_routes(state)).merge(tokens::routes(state)).merge(internal::routes(state))
+    Router::new().merge(auth::routes(state)).merge(jar::routes(state)).merge(ingest::routes(state)).merge(export::routes(state)).merge(accounts::routes(state)).merge(money::routes(state)).merge(reminders::routes(state)).merge(week::routes(state)).merge(people::routes(state)).merge(health::routes(state)).merge(today::routes(state)).merge(treats::routes(state)).merge(push::routes(state)).merge(push::internal_routes(state)).merge(tokens::routes(state)).merge(internal::routes(state))
 }
 
 /// `build_router` with `extra` routes beside the API (tests mount probe routes this way), under the
@@ -123,6 +127,11 @@ pub fn build_router_with(state: AppState, extra: Router) -> Router {
         .with_state(state.clone())
         .merge(api(&state))
         .merge(extra)
+        // Inside the counter, so a panic becomes a 500 the counter sees (the outer CatchPanicLayer
+        // below only catches what escapes the router). 504s from the outer timeout are not counted:
+        // that layer wraps the whole router, and a counted timeout would need its own inner layer.
+        .route_layer(CatchPanicLayer::new())
+        .route_layer(middleware::from_fn_with_state(state.clone(), server_errors::layer))
         // A route layer runs after routing, so the span can name the matched template.
         .route_layer(
             TraceLayer::new_for_http()

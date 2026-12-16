@@ -24,7 +24,7 @@ use super::goals::GoalPlan;
 use super::input::{BankRow, BillSetAside, CommitmentIn, GoalBucket, PlanInput, Role};
 use super::income::is_card_payment_credit;
 use super::spending::matched_payments;
-use crate::rules::{alerts::debit_kind, ingest::is_card_bill_payment};
+use crate::rules::{alerts::debit_kind, ingest::is_card_bill_payment, pairing::{nearest_pairs, Dated}};
 
 /// How far back a reserve debit is still asked about.
 pub const QUESTION_DAYS: i64 = 45;
@@ -56,6 +56,12 @@ pub struct LedgerRow {
     pub category: String,
     pub merchant: Option<String>,
     pub raw: Option<String>,
+}
+
+impl Dated for LedgerRow {
+    fn day(&self) -> Date {
+        self.on
+    }
 }
 
 impl LedgerRow {
@@ -97,43 +103,12 @@ pub struct Known {
 /// on any own account within [`CRED_DAYS`]. One to one, nearest first (the same account first on a
 /// tie). (credit txn id, debit txn id).
 pub fn cred_pairs(rows: &[LedgerRow]) -> Vec<(String, String)> {
-    let mut used: HashSet<usize> = HashSet::new();
-    let mut pairs = Vec::new();
-    let mut credits: Vec<usize> =
-        (0..rows.len()).filter(|&i| !rows[i].debit && is_card_payment_credit("credit", rows[i].merchant.as_deref(), rows[i].raw.as_deref())).collect();
-    credits.sort_by(|&a, &b| (rows[a].on, &rows[a].txn_id).cmp(&(rows[b].on, &rows[b].txn_id)));
-    for c in credits {
-        let credit = &rows[c];
-        let best = (0..rows.len())
-            .filter(|&i| rows[i].debit && rows[i].amount == credit.amount && !used.contains(&i))
-            .map(|i| (i, (rows[i].on - credit.on).whole_days().abs()))
-            .filter(|(_, gap)| *gap <= CRED_DAYS)
-            .min_by_key(|&(i, gap)| (gap, rows[i].account_id != credit.account_id, rows[i].on, rows[i].txn_id.clone()));
-        if let Some((d, _)) = best {
-            used.insert(d);
-            pairs.push((credit.txn_id.clone(), rows[d].txn_id.clone()));
-        }
-    }
-    pairs
-}
-
-/// One to one, nearest first: for each of `wanted` (in order), the closest unused row of `rows`
-/// that `fits` within `days`. The indexes of `wanted` that found one.
-fn pair_up(wanted: &[usize], rows: &[LedgerRow], days: i64, fits: impl Fn(&LedgerRow, &LedgerRow) -> bool) -> HashSet<usize> {
-    let mut used: HashSet<usize> = HashSet::new();
-    let mut found = HashSet::new();
-    for &w in wanted {
-        let best = (0..rows.len())
-            .filter(|i| !used.contains(i) && fits(&rows[w], &rows[*i]))
-            .map(|i| (i, (rows[i].on - rows[w].on).whole_days().abs()))
-            .filter(|(_, gap)| *gap <= days)
-            .min_by_key(|&(i, gap)| (gap, rows[i].on, rows[i].txn_id.clone()));
-        if let Some((i, _)) = best {
-            used.insert(i);
-            found.insert(w);
-        }
-    }
-    found
+    let mut credits: Vec<&LedgerRow> =
+        rows.iter().filter(|r| !r.debit && is_card_payment_credit("credit", r.merchant.as_deref(), r.raw.as_deref())).collect();
+    credits.sort_by(|a, b| (a.on, &a.txn_id).cmp(&(b.on, &b.txn_id)));
+    let fits = |credit: &&LedgerRow, d: &LedgerRow| d.debit && d.amount == credit.amount;
+    let tiebreak = |credit: &&LedgerRow, d: &LedgerRow| (d.account_id != credit.account_id, d.on, d.txn_id.clone());
+    nearest_pairs(&credits, rows, CRED_DAYS, fits, tiebreak).into_iter().map(|(c, d)| (credits[c].txn_id.clone(), rows[d].txn_id.clone())).collect()
 }
 
 /// Section 2: the spending account's debit that paid a wallet's top-up, worked out for one newly
@@ -185,9 +160,12 @@ pub fn classify(rows: &[LedgerRow], known: &Known, from: Date, today: Date) -> V
     // A transfer to an own account where the money stays saved: an equal credit in another of
     // them. Money moved to the spending account has left the reserve's promises, so it is asked
     // ("Moved to HDFC" is one of the answers; Task 11, the production copy's December withdrawals).
-    let own = pair_up(&asked, rows, TRANSFER_DAYS, |d, c| {
+    let wanted: Vec<&LedgerRow> = asked.iter().map(|&i| &rows[i]).collect();
+    let own_fits = |d: &&LedgerRow, c: &LedgerRow| {
         !c.debit && c.amount == d.amount && c.account_id != d.account_id && c.role != Role::Spending && !cred.contains(&c.txn_id)
-    });
+    };
+    let own: HashSet<usize> =
+        nearest_pairs(&wanted, rows, TRANSFER_DAYS, own_fits, |_, c| (c.on, c.txn_id.clone())).into_iter().map(|(w, _)| asked[w]).collect();
     asked.retain(|i| !own.contains(i));
     // A fixed payment from the reserve, as the plan matches them.
     let bank: Vec<BankRow> = asked.iter().map(|&i| rows[i].bank_row(false)).collect();
@@ -197,21 +175,11 @@ pub fn classify(rows: &[LedgerRow], known: &Known, from: Date, today: Date) -> V
     let paid: HashSet<usize> = matched_payments(&views, &commitments, &accounts, from, today).into_iter().map(|(r, _)| asked[r]).collect();
     asked.retain(|i| !paid.contains(i));
     // An auto-posting stands for it.
-    let mut posted = vec![false; known.autoposts.len()];
-    asked.retain(|&i| {
-        let r = &rows[i];
-        let hit = known
-            .autoposts
-            .iter()
-            .enumerate()
-            .filter(|(k, (acct, on, amount))| !posted[*k] && *acct == r.account_id && *amount == r.amount && (r.on - *on).whole_days().abs() <= AUTOPOST_DAYS)
-            .min_by_key(|(_, (_, on, _))| (r.on - *on).whole_days().abs())
-            .map(|(k, _)| k);
-        if let Some(k) = hit {
-            posted[k] = true;
-        }
-        hit.is_none()
-    });
+    let wanted: Vec<&LedgerRow> = asked.iter().map(|&i| &rows[i]).collect();
+    let posts: Vec<(Date, (&str, i64))> = known.autoposts.iter().map(|(acct, on, amount)| (*on, (acct.as_str(), *amount))).collect();
+    let post_fits = |r: &&LedgerRow, (_, (acct, amount)): &(Date, (&str, i64))| *acct == r.account_id && *amount == r.amount;
+    let posted: HashSet<usize> = nearest_pairs(&wanted, &posts, AUTOPOST_DAYS, post_fits, |_, _| ()).into_iter().map(|(w, _)| asked[w]).collect();
+    asked.retain(|i| !posted.contains(i));
     asked.into_iter().map(|i| rows[i].txn_id.clone()).collect()
 }
 

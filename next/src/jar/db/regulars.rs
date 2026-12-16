@@ -60,22 +60,23 @@ pub async fn regulars(db: &SqlitePool, couple: &str) -> sqlx::Result<Vec<Regular
 /// Days from the last week (today first) on which a regular was due and nobody has said
 /// whether we went: (regular, "YYYY-MM-DD", "Tue 3 Nov"). Nothing is assumed, so a night we never
 /// answer simply stays blank.
-pub async fn open_nights(db: &SqlitePool, couple: &str) -> sqlx::Result<Vec<(Regular, String, String)>> {
+pub async fn open_nights(db: &SqlitePool, couple: &str, today: time::Date) -> sqlx::Result<Vec<(Regular, String, String)>> {
     let rows: Vec<(i64, String, String)> = sqlx::query_as(
         "WITH RECURSIVE d(day) AS (
-           SELECT date('now', 'localtime', '-6 days')
-           UNION ALL SELECT date(day, '+1 day') FROM d WHERE day < date('now', 'localtime'))
+           SELECT date(?2, '-6 days')
+           UNION ALL SELECT date(day, '+1 day') FROM d WHERE day < ?2)
          SELECT r.id, d.day,
                 substr('SunMonTueWedThuFriSat', 1 + 3 * CAST(strftime('%w', d.day) AS INTEGER), 3) || ' ' ||
                 CAST(strftime('%d', d.day) AS INTEGER) || ' ' ||
                 substr('JanFebMarAprMayJunJulAugSepOctNovDec', 1 + 3 * (CAST(strftime('%m', d.day) AS INTEGER) - 1), 3)
-           FROM d JOIN joy_regulars r ON r.active = 1 AND r.couple_id = ?
+           FROM d JOIN joy_regulars r ON r.active = 1 AND r.couple_id = ?1
           WHERE d.day >= r.since
             AND instr(',' || r.weekdays || ',', ',' || strftime('%w', d.day) || ',') > 0
             AND NOT EXISTS (SELECT 1 FROM joy_regular_visits v WHERE v.regular_id = r.id AND v.day = d.day)
           ORDER BY d.day DESC, r.id",
     )
     .bind(couple)
+    .bind(today.to_string())
     .fetch_all(db)
     .await?;
     let by_id = regulars_by_id(db, couple).await?;
@@ -83,12 +84,13 @@ pub async fn open_nights(db: &SqlitePool, couple: &str) -> sqlx::Result<Vec<(Reg
 }
 
 /// Tonight's answered visits (we went), so the card can say so and offer a photo.
-pub async fn went_today(db: &SqlitePool, couple: &str) -> sqlx::Result<Vec<(Regular, Visit)>> {
+pub async fn went_today(db: &SqlitePool, couple: &str, today: time::Date) -> sqlx::Result<Vec<(Regular, Visit)>> {
     let visits: Vec<Visit> = sqlx::query_as(
         "SELECT v.* FROM joy_regular_visits v JOIN joy_regulars r ON r.id = v.regular_id
-          WHERE r.couple_id = ? AND v.day = date('now', 'localtime') AND v.status = 'went' AND r.active = 1 ORDER BY v.id",
+          WHERE r.couple_id = ? AND v.day = ? AND v.status = 'went' AND r.active = 1 ORDER BY v.id",
     )
     .bind(couple)
+    .bind(today.to_string())
     .fetch_all(db)
     .await?;
     let by_id = regulars_by_id(db, couple).await?;
@@ -98,15 +100,16 @@ pub async fn went_today(db: &SqlitePool, couple: &str) -> sqlx::Result<Vec<(Regu
 /// Say whether we went on `day`. `status` is "went" or "skipped"; a blank `place` means the
 /// regular's own place. Days in the future (or before 2000) are refused (false); any past day is fine, so a journal can be filled in later.
 /// Answering again changes the answer; a photo already on the night is kept.
-pub async fn record_visit(db: &SqlitePool, couple: &str, regular_id: i64, day: &str, status: &str, place: &str, amount: i64) -> sqlx::Result<bool> {
+pub async fn record_visit(db: &SqlitePool, couple: &str, regular_id: i64, day: &str, status: &str, place: &str, amount: i64, today: time::Date, offset_minutes: i64) -> sqlx::Result<bool> {
     let ok: i64 = sqlx::query_scalar(
         "SELECT date(?1) IS NOT NULL AND date(?1) = ?1
-            AND date(?1) <= date('now', 'localtime') AND date(?1) >= '2000-01-01'
+            AND date(?1) <= ?4 AND date(?1) >= '2000-01-01'
             AND EXISTS (SELECT 1 FROM joy_regulars WHERE id = ?2 AND couple_id = ?3 AND active = 1)",
     )
     .bind(day)
     .bind(regular_id)
     .bind(couple)
+    .bind(today.to_string())
     .fetch_one(db)
     .await?;
     if ok == 0 || !matches!(status, "went" | "skipped") {
@@ -124,14 +127,14 @@ pub async fn record_visit(db: &SqlitePool, couple: &str, regular_id: i64, day: &
     .bind(amount)
     .execute(db)
     .await?;
-    sync_visit_history(db, couple, regular_id, day).await?;
+    sync_visit_history(db, couple, regular_id, day, offset_minutes).await?;
     Ok(true)
 }
 
 /// Keeps the kept date behind a regular night in step with the visit: going creates it (or updates
 /// its cost and place), skipping the night removes it. After this the night is an ordinary kept
 /// date that takes photos, a rating and lines.
-pub async fn sync_visit_history(db: &SqlitePool, couple: &str, regular_id: i64, day: &str) -> sqlx::Result<()> {
+pub async fn sync_visit_history(db: &SqlitePool, couple: &str, regular_id: i64, day: &str, offset_minutes: i64) -> sqlx::Result<()> {
     let Some(v): Option<Visit> = sqlx::query_as("SELECT * FROM joy_regular_visits WHERE regular_id = ? AND day = ?")
         .bind(regular_id)
         .bind(day)
@@ -165,7 +168,7 @@ pub async fn sync_visit_history(db: &SqlitePool, couple: &str, regular_id: i64, 
                 .await?;
         }
         None => {
-            let h = keep_custom(db, couple, None, &r.title, &place, "local", day, Some(v.amount)).await?;
+            let h = keep_custom(db, couple, None, &r.title, &place, "local", day, Some(v.amount), offset_minutes).await?;
             sqlx::query("UPDATE joy_regular_visits SET history_id = ? WHERE id = ?").bind(h).bind(v.id).execute(db).await?;
         }
     }
@@ -174,7 +177,7 @@ pub async fn sync_visit_history(db: &SqlitePool, couple: &str, regular_id: i64, 
 
 /// `joy backfill-visits`, safe to repeat: gives every night we went to that has no kept date one,
 /// copying its photo across so nothing is lost.
-pub async fn backfill_visit_history(db: &SqlitePool, photos_root: &std::path::Path) -> sqlx::Result<()> {
+pub async fn backfill_visit_history(db: &SqlitePool, photos_root: &std::path::Path, offset_minutes: i64) -> sqlx::Result<()> {
     let rows: Vec<(i64, String, i64, String, bool)> = sqlx::query_as(
         "SELECT v.id, r.couple_id, v.regular_id, v.day, v.has_photo FROM joy_regular_visits v
            JOIN joy_regulars r ON r.id = v.regular_id WHERE v.status = 'went' AND v.history_id IS NULL",
@@ -182,7 +185,7 @@ pub async fn backfill_visit_history(db: &SqlitePool, photos_root: &std::path::Pa
     .fetch_all(db)
     .await?;
     for (vid, couple, regular_id, day, has_photo) in rows {
-        sync_visit_history(db, &couple, regular_id, &day).await?;
+        sync_visit_history(db, &couple, regular_id, &day, offset_minutes).await?;
         if !has_photo {
             continue;
         }
@@ -288,28 +291,29 @@ pub async fn visits_in_month(db: &SqlitePool, couple: &str, month: &str) -> sqlx
 /// The most we could still spend this month if every remaining regular night happened and cost
 /// its usual amount (today counts until it's answered). A ceiling to plan around, never taken
 /// off what's left, because most weeks we won't go to every one.
-pub async fn regulars_ceiling(db: &SqlitePool, couple: &str) -> sqlx::Result<i64> {
+pub async fn regulars_ceiling(db: &SqlitePool, couple: &str, today: time::Date) -> sqlx::Result<i64> {
     sqlx::query_scalar(
         "WITH RECURSIVE d(day) AS (
-           SELECT date('now', 'localtime')
+           SELECT date(?2)
            UNION ALL SELECT date(day, '+1 day') FROM d
-            WHERE day < date('now', 'localtime', 'start of month', '+1 month', '-1 day'))
+            WHERE day < date(?2, 'start of month', '+1 month', '-1 day'))
          SELECT COALESCE(SUM(r.usual_cost), 0)
-           FROM d JOIN joy_regulars r ON r.active = 1 AND r.couple_id = ?
+           FROM d JOIN joy_regulars r ON r.active = 1 AND r.couple_id = ?1
           WHERE d.day >= r.since
             AND instr(',' || r.weekdays || ',', ',' || strftime('%w', d.day) || ',') > 0
             AND NOT EXISTS (SELECT 1 FROM joy_regular_visits v WHERE v.regular_id = r.id AND v.day = d.day)",
     )
     .bind(couple)
+    .bind(today.to_string())
     .fetch_one(db)
     .await
 }
 
 /// Add a regular. `weekdays` is "2,4"-style (SQLite %w); `since` blank means today.
-pub async fn add_regular(db: &SqlitePool, couple: &str, title: &str, place: &str, maps_url: &str, weekdays: &str, usual_cost: i64, since: &str) -> sqlx::Result<i64> {
+pub async fn add_regular(db: &SqlitePool, couple: &str, title: &str, place: &str, maps_url: &str, weekdays: &str, usual_cost: i64, since: &str, today: time::Date) -> sqlx::Result<i64> {
     let row: (i64,) = sqlx::query_as(
         "INSERT INTO joy_regulars (couple_id, title, place, maps_url, weekdays, usual_cost, since)
-         VALUES (?, ?, ?, ?, ?, ?, COALESCE(NULLIF(date(?), ''), date('now', 'localtime'))) RETURNING id",
+         VALUES (?, ?, ?, ?, ?, ?, COALESCE(NULLIF(date(?), ''), ?)) RETURNING id",
     )
     .bind(couple)
     .bind(title)
@@ -318,6 +322,7 @@ pub async fn add_regular(db: &SqlitePool, couple: &str, title: &str, place: &str
     .bind(weekdays)
     .bind(usual_cost)
     .bind(since.trim())
+    .bind(today.to_string())
     .fetch_one(db)
     .await?;
     Ok(row.0)

@@ -21,9 +21,15 @@ const FixedPage = sub("MoneyFixedPage");
 const GoalsPage = sub("MoneyGoalsPage");
 const PlanPage = sub("MoneyPlanPage");
 const TransactionsPage = lazy(() => import("./pages/Transactions"));
+const MoneyAccountsPage = lazy(() => import("./pages/MoneyAccounts"));
+const MoneyBudgetPage = lazy(() => import("./pages/MoneyBudget"));
 const MePage = lazy(() => import("./pages/Me"));
 const WeekPage = lazy(() => import("./me/pages").then((m) => ({ default: m.WeekPage })));
 const TreatsPage = lazy(() => import("./me/pages").then((m) => ({ default: m.TreatsPage })));
+const MePlanned = lazy(() => import("./pages/MePlanned"));
+const HealthPage = lazy(() => import("./me/Health"));
+const PeoplePage = lazy(() => import("./people/People"));
+const PersonPage = lazy(() => import("./people/Person"));
 const DatesApp = lazy(() => import("./joy/DatesApp"));
 const EnvelopePage = lazy(() => import("./joy/pages/EnvelopePage"));
 
@@ -67,6 +73,8 @@ function App() {
               <Route path="/money" element={<MoneyPage />} />
               <Route path="/money/cards" element={<CardsPage />} />
               <Route path="/money/cards/:id" element={<CardDetailPage />} />
+              <Route path="/money/accounts" element={<MoneyAccountsPage />} />
+              <Route path="/money/budget" element={<MoneyBudgetPage />} />
               <Route path="/money/transactions" element={<TransactionsPage />} />
               <Route path="/money/fixed" element={<FixedPage />} />
               <Route path="/money/goals" element={<GoalsPage />} />
@@ -75,6 +83,10 @@ function App() {
               <Route path="/me" element={<MePage />} />
               <Route path="/me/week" element={<WeekPage />} />
               <Route path="/me/treats" element={<TreatsPage />} />
+              <Route path="/me/health" element={<HealthPage />} />
+              <Route path="/me/:planned" element={<MePlanned />} />
+              <Route path="/people" element={<PeoplePage />} />
+              <Route path="/people/:id" element={<PersonPage />} />
             </Route>
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>

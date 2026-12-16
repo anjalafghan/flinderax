@@ -10,9 +10,9 @@ pub const ALLOWED_SCOPES: &[&str] = &["money:read", "money:write", "dates:read",
 
 /// Prefixes a token can never reach. Account-level actions (bulk import, push registration, token
 /// management, couple membership, the bank-texts key), personal records that are not money or
-/// dates (`/api/me`, `/api/week`, `/api/treats` until Stage 5 decides its scope, `/api/reminders`), and routes that never see a token at all
-/// (sign-in, public links, the bank-text hook, the scheduled jobs). `/api/import` and `/api/push`
-/// do not exist yet: denying them now means they cannot open to tokens by accident.
+/// dates (`/api/me`, `/api/week`, `/api/today`, `/api/treats` until Stage 5 decides its scope, `/api/reminders`), and routes that never see a token at all
+/// (sign-in, public links, the bank-text hook, the scheduled jobs). `/api/import`
+/// does not exist yet: denying it now means it cannot open to tokens by accident.
 pub const TOKEN_DENIED: &[&str] = &[
     "/api/tokens",
     "/api/import",
@@ -20,6 +20,9 @@ pub const TOKEN_DENIED: &[&str] = &[
     "/api/me",
     "/api/week",
     "/api/treats",
+    "/api/people",
+    "/api/health",
+    "/api/today",
     "/api/reminders",
     "/api/internal",
     "/api/hook",
