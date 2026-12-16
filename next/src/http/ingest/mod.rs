@@ -3,11 +3,13 @@
 //! app's, so its web and the Jar keep working.
 
 mod manual;
+mod payees;
 mod statement;
 mod text;
 mod upload;
 
 pub use manual::{CreateTxn, Created, TxnId};
+pub use payees::{Categorized, CategorizePayee};
 pub use statement::{BalanceKept, StatementInput, StatementResult, import_and_catch_up, import_statement};
 pub use text::{BalanceUpdated, IngestResult, Received, ingest_text};
 
@@ -394,6 +396,24 @@ pub async fn update(State(state): State<AppState>, Extension((user_id, _)): User
 }
 
 
+/// Files `current` under `category` by hand (locked), under `merchant`. An ATM withdrawal re-filed
+/// as spending: the cash is not in the wallet after all (and back in it when filed as a transfer).
+async fn file_by_hand(db: &mut SqliteConnection, state: &AppState, user_id: &str, current: &TxnRow, category: &str, merchant: Option<&str>) -> Result<(), AppError> {
+    if (category == "transfer") != (current.category == "transfer")
+        && let Some(wallet) = atm_wallet_of(&mut *db, user_id, current).await?
+    {
+        let into_wallet = if category == "transfer" { current.amount_paise } else { -current.amount_paise };
+        // Dated when the text moved the cash (R19), so it counts against the same real figure.
+        let at = match ledger::move_at_of(&mut *db, &wallet, &current.txn_id).await? {
+            Some(at) => at,
+            None => entry_instant_of(state, &current.occurred_on, entered_at(current)?)?,
+        };
+        ledger::add_move(&mut *db, &wallet, into_wallet, &at, Some(&current.txn_id), state.now()).await?;
+    }
+    ledger::set_category_by_hand(&mut *db, user_id, &current.txn_id, category, merchant).await?;
+    Ok(())
+}
+
 async fn update_in(db: &mut SqliteConnection, state: &AppState, user_id: &str, mut p: UpdateTxn) -> Result<UpdateResult, AppError> {
     p.amount_paise = p.new_amount()?;
     let current = ledger::load_txn(&mut *db, user_id, &p.txn_id).await?.ok_or_else(|| not_found("Transaction not found"))?;
@@ -413,21 +433,8 @@ async fn update_in(db: &mut SqliteConnection, state: &AppState, user_id: &str, m
     };
     check_category(&category)?;
     fix_amount_or_day(&mut *db, state, user_id, &current, p.amount_paise, p.occurred_on.as_deref()).await?;
-    // An ATM withdrawal re-filed as spending: the cash is not in the wallet after all (and back
-    // in it when filed as a transfer again).
-    if (category == "transfer") != (current.category == "transfer")
-        && let Some(wallet) = atm_wallet_of(&mut *db, user_id, &current).await?
-    {
-        let into_wallet = if category == "transfer" { current.amount_paise } else { -current.amount_paise };
-        // Dated when the text moved the cash (R19), so it counts against the same real figure.
-        let at = match ledger::move_at_of(&mut *db, &wallet, &current.txn_id).await? {
-            Some(at) => at,
-            None => entry_instant_of(state, &current.occurred_on, entered_at(&current)?)?,
-        };
-        ledger::add_move(&mut *db, &wallet, into_wallet, &at, Some(&current.txn_id), state.now()).await?;
-    }
-    let merchant = p.merchant.map(|m| m.trim().to_string()).filter(|m| !m.is_empty()).or(current.merchant);
-    ledger::set_category_by_hand(&mut *db, user_id, &p.txn_id, &category, merchant.as_deref()).await?;
+    let merchant = p.merchant.map(|m| m.trim().to_string()).filter(|m| !m.is_empty()).or_else(|| current.merchant.clone());
+    file_by_hand(&mut *db, state, user_id, &current, &category, merchant.as_deref()).await?;
 
     // Every correction is remembered under the merchant's key, so the next text or statement line
     // from the same merchant comes in categorised. A payee with no key, or "uncategorized", is not.
@@ -483,6 +490,8 @@ fn signed_in(state: AppState) -> Router {
         .route("/transactions/update", post(update))
         .route("/transactions/create", post(manual::create))
         .route("/transactions/delete", post(manual::delete))
+        .route("/payees", get(payees::list))
+        .route("/payees/categorize", post(payees::categorize))
         .route("/unrecognized", get(unrecognized))
         .route("/unrecognized/dismiss", post(unrecognized_dismiss))
         .route("/key/status", get(key_status))

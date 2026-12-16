@@ -326,6 +326,50 @@ export type UpdateResult = { status: boolean,
  */
 recategorized: number, };
 
+export type CategorizePayee = { 
+/**
+ * The payee as the list names it (case and spaces don't matter).
+ */
+payee: string, category: string, 
+/**
+ * Also keep a rule, so the payee's next texts and statement lines come in filed.
+ */
+remember?: boolean, };
+
+export type Categorized = { 
+/**
+ * How many rows were filed.
+ */
+updated: number, };
+
+export type PayeeList = { 
+/**
+ * Every uncategorised debit counted, including payees cut off by the limit.
+ */
+total_uncategorized_paise: number, 
+/**
+ * The money in the payees listed.
+ */
+covered_paise: number, payees: Array<PayeeRow>, };
+
+export type PayeeRow = { 
+/**
+ * The name as last seen: what `POST /api/ingest/payees/categorize` takes back.
+ */
+payee: string, count: number, paise: number, last_on: string, 
+/**
+ * This payee's share of `total_uncategorized_paise`, in basis points (1/100 of a percent).
+ */
+share_bps: number, 
+/**
+ * A category from the keyword rules, else `people` for a person's name, else none.
+ */
+suggestion: string | null, 
+/**
+ * One raw narration for the payee, with long reference numbers masked.
+ */
+sample: string, };
+
 export type CreateTxn = { 
 /**
  * `YYYY-MM-DD`: today or before, within about three years.

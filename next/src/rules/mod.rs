@@ -13,6 +13,7 @@ pub mod money;
 pub mod narration;
 pub mod notes;
 pub mod pairing;
+pub mod payees;
 pub mod people;
 pub mod review;
 pub mod statement;
