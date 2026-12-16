@@ -11,7 +11,12 @@ test("add a slip, draw it, keep it, rate it, and it shows in Kept", async ({ pag
   await page.goto("/joy");
   await page.getByRole("button", { name: "Draw a slip" }).click();
   await expect(page.getByText("Sunset at the sea face").first()).toBeVisible();
-  await page.getByRole("button", { name: "It's a date" }).click();
+  // Wait for the keep to be saved before leaving: going straight to Kept could cancel it.
+  const [kept] = await Promise.all([
+    page.waitForResponse((r) => r.url().includes("/api/dates/accept/") && r.request().method() === "POST"),
+    page.getByRole("button", { name: "It's a date" }).click(),
+  ]);
+  expect(kept.ok(), await kept.text()).toBe(true);
 
   // Kept lists it; four hearts are saved as you go.
   await page.goto("/joy/kept");
