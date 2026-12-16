@@ -4,6 +4,7 @@ import { Kpi, Panel, PillLink } from "@/components/ui/panel";
 import { formatPaiseFixed } from "@/utils/money";
 import { CardSettings } from "@/money/cards/CardForm";
 import { History } from "@/money/cards/History";
+import { Pending } from "@/money/cards/Pending";
 import { SnapshotForm } from "@/money/cards/SnapshotForm";
 import { readWhen, useBreakdown, useCard, useHistory } from "@/money/cards/api";
 import { LimitUsed } from "@/money/cards/LimitUsed";
@@ -46,6 +47,7 @@ export default function CardDetailPage() {
             <LimitUsed owedPaise={card.data.last_total_due_paise} limitPaise={card.data.credit_limit_paise} />
           </Panel>
           <CardSettings key={card.data.card_id} card={card.data} />
+          {b?.pending_charges && <Pending cardId={id} charges={b.pending_charges} stalePaise={b.stale_pending_paise} />}
           {history.data && <SnapshotForm cardId={id} isFirst={history.data.histories.length === 0} />}
           <History cardId={id} />
         </>
