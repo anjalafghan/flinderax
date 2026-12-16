@@ -484,3 +484,33 @@ fn a_wallet_never_stands_in_for_the_spending_account() {
     assert!(!bills.is_empty());
     assert!(bills.iter().all(|l| (l.from_account_id.as_deref(), l.to_account_id.as_deref()) == (Some(HDFC), Some(KOTAK))));
 }
+
+/// Batch A fix round 1: Money > Spending's categories are the plan's own spending: they add up to
+/// `spending.spent_paise`, cards included, and a row the plan does not count (a transfer) is not in them.
+#[test]
+fn spent_by_category_adds_up_to_the_plans_spent() {
+    let mut i = fixture();
+    let row = |id: &str, amount: i64, category: &str| BankRow {
+        txn_id: id.into(),
+        on: i.today,
+        amount,
+        debit: true,
+        account_id: HDFC.into(),
+        role: Role::Spending,
+        spends: true,
+        category: category.into(),
+        pass_through: false,
+    };
+    i.bank_rows = vec![row("a", 40_000, "food"), row("b", 25_000, "shopping"), row("c", 1_000_000, "transfer")];
+    assert!(!i.cards.is_empty());
+    for c in &mut i.cards {
+        c.spent_this_period = Some(30_000);
+    }
+    let p = plan(&i);
+    assert!(p.spending.tracked);
+    let by = super::spending::spent_by_category(&i, &p.spending, p.period.start, i.today);
+    assert_eq!(by.iter().map(|c| c.1).sum::<i64>(), p.spending.spent_paise, "{by:?}");
+    assert!(by.iter().any(|c| c.0 == "cards"), "{by:?}");
+    assert!(by.iter().any(|c| c == &("food".to_string(), 40_000, 1)), "{by:?}");
+    assert!(!by.iter().any(|c| c.0 == "transfer"), "{by:?}");
+}

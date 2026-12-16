@@ -34,7 +34,8 @@ async fn the_breakdown_is_summed_on_the_server() {
     let t = super::app().await;
     let s = person(&t).await;
     let acct = account(&t, &s, 0, None).await;
-    // No pay yet: the period is the calendar month.
+    t.exec(&format!("UPDATE accounts SET role = 'spending' WHERE account_id = '{acct}'")).await;
+    // No pay yet: the period is the plan's (from today).
     row(&t, &s, &acct, "debit", 40_000, "food", "CAFE EXAMPLE", 0).await;
     row(&t, &s, &acct, "debit", 20_000, "food", "CAFE EXAMPLE", 0).await;
     row(&t, &s, &acct, "debit", 1_000_000, "transfer", "KOTAK", 0).await;
@@ -45,8 +46,8 @@ async fn the_breakdown_is_summed_on_the_server() {
 
     let r = get_as(&t, &s, "/api/ingest/spending").await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.text);
-    let month_start = format!("{}-01", &today().to_string()[..7]);
-    assert_eq!(r.json["start"], month_start.as_str(), "{}", r.text);
+    let plan = get_as(&t, &s, "/api/dashboard/summary").await.json;
+    assert_eq!(r.json["start"], plan["period"]["start"], "{}", r.text);
     assert_eq!((r.json["in_paise"].as_i64(), r.json["out_paise"].as_i64()), (Some(5_000_000), Some(60_000)), "{}", r.text);
     assert_eq!(r.json["categories"][0]["category"], "food");
     assert_eq!(r.json["categories"][0]["paise"], 60_000);
@@ -54,4 +55,34 @@ async fn the_breakdown_is_summed_on_the_server() {
     assert_eq!(r.json["payees"][0]["count"], 2);
     assert_eq!(r.json["months"].as_array().map(Vec::len), Some(6));
     assert_eq!(r.json["months"][5]["out_paise"], 60_000);
+}
+
+/// Batch A fix round 1: "Spent" is the plan's own spending (what the allowance is counted against),
+/// so the breakdown and the plan never disagree: a debit from the reserve, a fixed payment the plan
+/// holds and a transfer are not spent; the categories add up to it.
+#[tokio::test]
+async fn spent_is_the_plans_spending() {
+    let t = super::app().await;
+    let s = person(&t).await;
+    let hdfc = account(&t, &s, 0, None).await;
+    let kotak = account(&t, &s, 0, None).await;
+    t.exec(&format!("UPDATE accounts SET role = 'spending' WHERE account_id = '{hdfc}'")).await;
+    t.exec(&format!("UPDATE accounts SET role = 'reserve' WHERE account_id = '{kotak}'")).await;
+    row(&t, &s, &hdfc, "debit", 40_000, "food", "CAFE EXAMPLE", 0).await;
+    row(&t, &s, &hdfc, "debit", 25_000, "shopping", "SHOP EXAMPLE", 0).await;
+    row(&t, &s, &hdfc, "debit", 2_200_000, "rent", "LANDLORD", 0).await;
+    row(&t, &s, &hdfc, "debit", 1_000_000, "transfer", "KOTAK", 0).await;
+    row(&t, &s, &kotak, "debit", 70_000, "food", "BIG DINNER", 0).await;
+
+    let plan = get_as(&t, &s, "/api/dashboard/summary").await;
+    assert_eq!(plan.status, StatusCode::OK, "{}", plan.text);
+    let spent = plan.json["spending"]["spent_paise"].as_i64().unwrap();
+    assert_eq!(spent, 65_000, "the plan's own figure");
+    let r = get_as(&t, &s, "/api/ingest/spending").await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(r.json["out_paise"].as_i64(), Some(spent), "{}", r.text);
+    let by: i64 = r.json["categories"].as_array().unwrap().iter().map(|c| c["paise"].as_i64().unwrap()).sum();
+    assert_eq!(by, spent, "{}", r.text);
+    assert_eq!(r.json["categories"][0]["category"], "food");
+    assert_eq!(r.json["categories"][0]["paise"], 40_000);
 }

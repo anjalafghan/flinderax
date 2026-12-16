@@ -6,6 +6,10 @@ import { categoryLabel } from "./categories";
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const monthShort = (ym: string) => MONTHS[Number(ym.slice(5, 7)) - 1] ?? ym;
 
+/** The plan's own spending lines that are not a transaction category. */
+const SPENT_LABELS: Record<string, string> = { cards: "On cards", from_reserve: "From the reserve" };
+const spentLabel = (category: string) => SPENT_LABELS[category] ?? categoryLabel(category);
+
 const listHead = "m-0 text-label-sm uppercase tracking-wide text-muted-foreground";
 
 /**
@@ -42,9 +46,9 @@ export function Breakdown() {
             </h3>
             <ul aria-labelledby="by-category-h" className="m-0 flex list-none flex-col gap-2.5 p-0">
               {b.categories.map((c) => (
-                <li key={c.category} aria-label={`${categoryLabel(c.category)} ${inr(c.paise)}`} className="flex flex-col gap-1">
+                <li key={c.category} aria-label={`${spentLabel(c.category)} ${inr(c.paise)}`} className="flex flex-col gap-1">
                   <div className="flex items-baseline justify-between gap-3 text-body-md">
-                    <span className="truncate text-foreground">{categoryLabel(c.category)}</span>
+                    <span className="truncate text-foreground">{spentLabel(c.category)}</span>
                     <span className="shrink-0 font-mono tabular-nums text-foreground">{inr(c.paise)}</span>
                   </div>
                   <Bar pct={c.share_bps / 100} />

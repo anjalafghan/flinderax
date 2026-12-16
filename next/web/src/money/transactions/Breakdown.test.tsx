@@ -18,7 +18,9 @@ const B: SpendingBreakdown = {
   categories: [
     { category: "shopping", paise: 90_000, count: 1, share_bps: 5625 },
     { category: "food", paise: 60_000, count: 2, share_bps: 3750 },
-    { category: "uncategorized", paise: 10_000, count: 1, share_bps: 625 },
+    { category: "uncategorized", paise: 6_000, count: 1, share_bps: 375 },
+    { category: "cards", paise: 3_000, count: 0, share_bps: 187 },
+    { category: "from_reserve", paise: 1_000, count: 0, share_bps: 62 },
   ],
   payees: [
     { payee: "SHOP EXAMPLE", paise: 90_000, count: 1 },
@@ -42,7 +44,7 @@ describe("Spending breakdown", () => {
     expect(within(panel).getByText("₹50 refunded")).toBeTruthy();
     const cats = within(panel).getByRole("list", { name: "By category" });
     const items = within(cats).getAllByRole("listitem");
-    expect(items.map((li) => li.getAttribute("aria-label"))).toEqual(["Shopping ₹900", "Food ₹600", "Uncategorised ₹100"]);
+    expect(items.map((li) => li.getAttribute("aria-label"))).toEqual(["Shopping ₹900", "Food ₹600", "Uncategorised ₹60", "On cards ₹30", "From the reserve ₹10"]);
     const payees = within(panel).getByRole("list", { name: "Top payees" });
     expect(within(payees).getAllByRole("listitem").map((li) => li.getAttribute("aria-label"))).toEqual(["SHOP EXAMPLE ₹900", "CAFE EXAMPLE ₹600"]);
     const months = within(panel).getByRole("list", { name: "Last 6 months" });

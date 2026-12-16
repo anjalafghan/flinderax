@@ -267,6 +267,45 @@ pub fn spend_seen_rows(input: &PlanInput, bank_rows: &[BankRow], from: Date, to:
     SpendSeen { spent, paid, spread_paid, covered, matched }
 }
 
+/// What [`spending_of`] counts as spent from `from` to `to`, by category: (category, paise, rows).
+/// The same rows and amounts as [`spend_seen`] (bank rows only while spending is `tracked`); a
+/// reserve withdrawal answered "Just spending" is `from_reserve`, and each card's spending this
+/// period (less what paid a want or need it pays) is `cards`. Money > Spending's breakdown shows
+/// these, so it never disagrees with the plan (batch A fix round 1).
+pub fn spent_by_category(input: &PlanInput, spending: &Spending, from: Date, to: Date) -> Vec<(String, i64, i64)> {
+    let mut by: Vec<(String, i64, i64)> = Vec::new();
+    let mut add = |category: &str, paise: i64, rows: i64| match by.iter_mut().find(|c| c.0 == category) {
+        Some(c) => {
+            c.1 = c.1.saturating_add(paise);
+            c.2 += rows;
+        }
+        None => by.push((category.to_string(), paise, rows)),
+    };
+    if spending.tracked {
+        let seen = spend_seen(input, from, to);
+        let answered: HashSet<&str> = input.answered_bills.iter().map(|a| a.txn_id.as_str()).collect();
+        for r in &input.bank_rows {
+            let spend = r.spends && (r.debit || r.category == "refund");
+            if r.pass_through || !spend || r.on < from || r.on > to || answered.contains(r.txn_id.as_str()) || seen.matched.contains(&r.txn_id) {
+                continue;
+            }
+            let covered = seen.covered.iter().find(|(t, _)| *t == r.txn_id).map_or(0, |c| c.1);
+            let amount = spend_amount(r, covered);
+            if amount != 0 {
+                add(&r.category, amount, i64::from(amount > 0));
+            }
+        }
+        add("from_reserve", input.myself_spent(from, to), 0);
+    }
+    for c in &input.cards {
+        if let Some(s) = c.spent_this_period {
+            add("cards", s.saturating_sub(c.planned_paid).max(0), 0);
+        }
+    }
+    by.retain(|c| c.1 > 0);
+    by
+}
+
 /// One spread payment and what has paid it so far this period.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
 pub struct SpreadPaid {

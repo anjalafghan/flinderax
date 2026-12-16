@@ -93,28 +93,26 @@ fn bps(part: i64, whole: i64) -> i64 {
 }
 
 /// The breakdown of `rows` for the period `start..until` and the six months up to `today`. Rows
-/// after `today` are left out.
-pub fn breakdown(rows: &[Row], start: Date, until: Date, today: Date) -> SpendingBreakdown {
+/// after `today` are left out. "Spent" and its categories are the plan's own (`spent_paise` is the plan's `spending.spent_paise`; `spent`, from
+/// `rules::money::spending::spent_by_category`: (category, paise, rows)), so the page and the
+/// allowance never disagree; the payees and the six months read the rows.
+pub fn breakdown(rows: &[Row], start: Date, until: Date, today: Date, spent_paise: i64, spent: &[(String, i64, i64)]) -> SpendingBreakdown {
     let rows: Vec<&Row> = rows.iter().filter(|r| r.on <= today && r.amount_paise > 0).collect();
     let period: Vec<&Row> = rows.iter().copied().filter(|r| r.on >= start && r.on < until).collect();
     let sum = |it: &mut dyn Iterator<Item = &&Row>| it.map(|r| r.amount_paise).fold(0i64, i64::saturating_add);
     let in_paise = sum(&mut period.iter().filter(|r| is_income(r)));
-    let out_paise = sum(&mut period.iter().filter(|r| is_spend(r)));
+    let out_paise = spent_paise;
     let refunds_paise = sum(&mut period.iter().filter(|r| !r.debit && r.category == "refund"));
 
-    let mut by_category: HashMap<&str, (i64, i64)> = HashMap::new();
     let mut by_payee: HashMap<String, (String, i64, i64)> = HashMap::new();
     for r in period.iter().filter(|r| is_spend(r)) {
-        let c = by_category.entry(r.category.as_str()).or_default();
-        c.0 = c.0.saturating_add(r.amount_paise);
-        c.1 += 1;
         let Some(name) = r.payee.as_deref().map(|p| p.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|p| !p.is_empty()) else { continue };
         let p = by_payee.entry(name.to_lowercase()).or_insert_with(|| (name, 0, 0));
         p.1 = p.1.saturating_add(r.amount_paise);
         p.2 += 1;
     }
     let mut categories: Vec<CategorySpend> =
-        by_category.into_iter().map(|(c, (paise, count))| CategorySpend { category: c.to_string(), paise, count, share_bps: bps(paise, out_paise) }).collect();
+        spent.iter().map(|(c, paise, count)| CategorySpend { category: c.clone(), paise: *paise, count: *count, share_bps: bps(*paise, out_paise) }).collect();
     categories.sort_by(|a, b| b.paise.cmp(&a.paise).then_with(|| a.category.cmp(&b.category)));
     let mut payees: Vec<PayeeSpend> = by_payee.into_values().map(|(payee, paise, count)| PayeeSpend { payee, paise, count }).collect();
     payees.sort_by(|a, b| b.paise.cmp(&a.paise).then_with(|| a.payee.cmp(&b.payee)));
@@ -170,9 +168,14 @@ mod tests {
         ]
     }
 
+    /// The plan's spending for the period (`spent_by_category`), as the handler passes it.
+    fn spent() -> Vec<(String, i64, i64)> {
+        vec![("food".into(), 60_000, 2), ("uncategorized".into(), 10_000, 1), ("shopping".into(), 90_000, 1)]
+    }
+
     #[test]
     fn the_period_by_category_and_payee() {
-        let b = breakdown(&rows(), date!(2026 - 12 - 01), date!(2027 - 01 - 01), date!(2026 - 12 - 16));
+        let b = breakdown(&rows(), date!(2026 - 12 - 01), date!(2027 - 01 - 01), date!(2026 - 12 - 16), 160_000, &spent());
         assert_eq!((b.in_paise, b.out_paise, b.refunds_paise, b.net_paise), (5_000_000, 160_000, 5_000, 4_840_000));
         assert_eq!(b.end, date!(2026 - 12 - 31));
         let cats: Vec<(&str, i64, i64, i64)> = b.categories.iter().map(|c| (c.category.as_str(), c.paise, c.count, c.share_bps)).collect();
@@ -183,7 +186,7 @@ mod tests {
 
     #[test]
     fn six_months_of_in_and_out() {
-        let b = breakdown(&rows(), date!(2026 - 12 - 01), date!(2027 - 01 - 01), date!(2026 - 12 - 16));
+        let b = breakdown(&rows(), date!(2026 - 12 - 01), date!(2027 - 01 - 01), date!(2026 - 12 - 16), 160_000, &spent());
         let months: Vec<(&str, i64, i64)> = b.months.iter().map(|m| (m.month.as_str(), m.in_paise, m.out_paise)).collect();
         assert_eq!(months, vec![("2026-07", 0, 11_000), ("2026-08", 0, 0), ("2026-09", 0, 0), ("2026-10", 0, 0), ("2026-11", 0, 70_000), ("2026-12", 5_000_000, 160_000)]);
         assert_eq!((b.months[5].in_bps, b.months[5].out_bps, b.months[4].out_bps), (10_000, 320, 140));
@@ -191,7 +194,7 @@ mod tests {
 
     #[test]
     fn nothing_yet_is_all_zero() {
-        let b = breakdown(&[], date!(2026 - 12 - 01), date!(2027 - 01 - 01), date!(2026 - 12 - 16));
+        let b = breakdown(&[], date!(2026 - 12 - 01), date!(2027 - 01 - 01), date!(2026 - 12 - 16), 0, &[]);
         assert_eq!((b.out_paise, b.categories.len(), b.payees.len(), b.months.len()), (0, 0, 0, 6));
         assert!(b.months.iter().all(|m| m.in_bps == 0 && m.out_bps == 0));
     }
