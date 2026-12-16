@@ -344,8 +344,8 @@ async fn fix_amount_or_day(db: &mut SqliteConnection, state: &AppState, user_id:
         let (old, new) = (signed(&current.direction, current.amount_paise), signed(&current.direction, amount));
         let entered = entered_at(current)?;
         let (was, is) = (entry_instant_of(state, &current.occurred_on, entered)?, entry_instant_of(state, &day, entered)?);
-        ledger::add_move(&mut *db, acct, -old, &was, Some(&current.txn_id), state.now()).await?;
-        ledger::add_move(&mut *db, acct, new, &is, Some(&current.txn_id), state.now()).await?;
+        ledger::add_hand_move(&mut *db, acct, -old, &was, &current.txn_id, state.now()).await?;
+        ledger::add_hand_move(&mut *db, acct, new, &is, &current.txn_id, state.now()).await?;
     }
     Ok(())
 }

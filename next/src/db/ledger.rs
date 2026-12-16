@@ -129,12 +129,10 @@ pub async fn expected_at(db: &mut SqliteConnection, account_id: &str, at: &str) 
     Ok(Some(base.saturating_add(moved)))
 }
 
-/// Moves `account_id` by `signed` for money that moved at `at` (made by `txn_id`), recorded at `now`.
-/// It counts when it is dated after the real figure (always, while there is none); one dated before
-/// is already in that figure and is kept only as a record. One dated at the figure's very instant
-/// counts when it was recorded after the figure (`now` not before the figure's `created_at`;
-/// instants are whole seconds), unless it corrects a move of the same row at the same instant, which
-/// it follows. Returns the account's name and new balance when it counted.
+/// Moves `account_id` by `signed` for money that moved at `at` (made by `txn_id`). It counts when
+/// it is dated after the real figure (always, while there is none); one dated before, or at the
+/// figure's very instant, is already in that figure and is kept only as a record. Returns the
+/// account's name and new balance when it counted.
 pub async fn add_move(db: &mut SqliteConnection, account_id: &str, signed: i64, at: &str, txn_id: Option<&str>, now: OffsetDateTime) -> sqlx::Result<Option<(String, i64)>> {
     add_move_as(db, &nanoid::nanoid!(), account_id, signed, at, txn_id, now).await
 }
@@ -142,7 +140,17 @@ pub async fn add_move(db: &mut SqliteConnection, account_id: &str, signed: i64, 
 /// [`add_move`] under a chosen id: an "I moved" tap names its two moves after itself
 /// (`<move_id>:from`, `<move_id>:to`), so undoing the tap finds them.
 pub async fn add_move_as(db: &mut SqliteConnection, move_id: &str, account_id: &str, signed: i64, at: &str, txn_id: Option<&str>, now: OffsetDateTime) -> sqlx::Result<Option<(String, i64)>> {
-    let created_at = crate::time::to_rfc3339(now);
+    insert_move(db, move_id, account_id, signed, at, txn_id, now, false).await
+}
+
+/// A hand-typed entry's move (`txn_id`, `source = 'manual'`), recorded at `now` (the app's clock).
+/// As [`add_move`], except at the real figure's very instant (instants are whole seconds): typed in
+/// the same second the figure was set, or after it, it is not in that figure, so it counts on top
+/// (`after_figure`, ruling A-R1). A correction of the row at the same instant (an amount or day
+/// fixed) follows the row's move there, so it moves the balance by the difference only. Only hand
+/// entries do this: a bank text, a statement row, a tap or an auto-posting at a figure's instant is
+/// the bank's own word for that moment and is in the figure.
+pub async fn add_hand_move(db: &mut SqliteConnection, account_id: &str, signed: i64, at: &str, txn_id: &str, now: OffsetDateTime) -> sqlx::Result<Option<(String, i64)>> {
     let after_figure: bool = sqlx::query_scalar(
         "SELECT COALESCE(
             (SELECT after_figure FROM balance_moves WHERE account_id = ?1 AND txn_id = ?2 AND at = ?3 ORDER BY rowid LIMIT 1),
@@ -153,16 +161,21 @@ pub async fn add_move_as(db: &mut SqliteConnection, move_id: &str, account_id: &
     .bind(account_id)
     .bind(txn_id)
     .bind(at)
-    .bind(&created_at)
+    .bind(crate::time::to_rfc3339(now))
     .fetch_one(&mut *db)
     .await?;
+    insert_move(db, &nanoid::nanoid!(), account_id, signed, at, Some(txn_id), now, after_figure).await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn insert_move(db: &mut SqliteConnection, move_id: &str, account_id: &str, signed: i64, at: &str, txn_id: Option<&str>, now: OffsetDateTime, after_figure: bool) -> sqlx::Result<Option<(String, i64)>> {
     sqlx::query("INSERT INTO balance_moves (move_id, account_id, at, amount_paise, txn_id, created_at, after_figure) VALUES (?, ?, ?, ?, ?, ?, ?)")
         .bind(move_id)
         .bind(account_id)
         .bind(at)
         .bind(signed)
         .bind(txn_id)
-        .bind(&created_at)
+        .bind(crate::time::to_rfc3339(now))
         .bind(after_figure)
         .execute(&mut *db)
         .await?;

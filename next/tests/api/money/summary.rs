@@ -290,3 +290,20 @@ async fn the_plan_has_four_pots_and_a_month_line() {
     assert_eq!(r.status, StatusCode::OK, "{}", r.text);
     assert_eq!(r.text.matches("\"balance_source\"").count(), r.json.as_array().unwrap().len(), "{}", r.text);
 }
+
+/// Batch A fix round 1 (I1): Kotak's figure is for the end of 3 Oct (a statement's closing, read on
+/// the 4th) and the Rent due on the 3rd is posted on the 5th, at that same end-of-day instant. The
+/// posting is not counted on top of the bank's word for that day: only a hand-typed entry counts
+/// at a figure's own instant.
+#[tokio::test]
+async fn an_auto_posting_at_the_figures_instant_does_not_count_on_top() {
+    let t = app().await;
+    let s = person(&t).await;
+    let p = seed_money(&t, &s).await;
+    exec(&t, &s, &p, "UPDATE accounts SET base_paise = 9000000, balance_paise = 9000000, balance_as_of = '2026-10-03T18:29:59Z', balance_source = 'statement' WHERE account_id = '{p}kotak'").await;
+    exec(&t, &s, &p, "INSERT INTO balance_figures (account_id, at, paise, source, created_at) VALUES ('{p}kotak', '2026-10-03T18:29:59Z', 9000000, 'statement', '2026-10-04T04:30:00Z')").await;
+    get_as(&t, &s, "/api/dashboard/summary").await;
+    let at: String = sqlx::query_scalar("SELECT at FROM balance_moves WHERE account_id = ?").bind(format!("{p}kotak")).fetch_one(&t.db).await.unwrap();
+    assert_eq!(at, "2026-10-03T18:29:59Z", "posted at the figure's own instant");
+    assert_eq!(t.scalar(&format!("SELECT balance_paise FROM accounts WHERE account_id = '{p}kotak'")).await, 9_000_000);
+}

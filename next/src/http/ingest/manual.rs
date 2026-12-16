@@ -129,7 +129,7 @@ pub async fn create(State(state): State<AppState>, Extension((user_id, _)): User
     let txn_id = ledger::insert_manual(&mut tx, &row, now).await?;
     if let Some(acct) = &account {
         let at = ledger::entry_instant(day, now, state.utc_offset_minutes);
-        ledger::add_move(&mut tx, acct, signed(&p.direction, amount), &at, Some(&txn_id), now).await?;
+        ledger::add_hand_move(&mut tx, acct, signed(&p.direction, amount), &at, &txn_id, now).await?;
     }
     settle_after(&state, &user_id, &mut tx, day, &txn_id).await?;
     finish_write(&state, &user_id, tx).await?;

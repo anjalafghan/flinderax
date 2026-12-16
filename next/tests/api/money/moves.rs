@@ -782,3 +782,21 @@ async fn an_exact_transfer_after_a_part_gives_the_part_back() {
     let unseen = get_as(&t, &s, "/api/moves/list").await.json.as_array().unwrap().iter().find(|m| m["move_id"] == id).map(|m| m["unseen_paise"].clone());
     assert_eq!(unseen, Some(json!(0)));
 }
+
+/// Batch A fix round 1 (C1): Kotak's statement (closing end of 10 Dec, the credit in it) comes
+/// first and the tap after. The tap's share of the statement row is dated at the closing's own
+/// instant and is already in that figure: the balance is the closing, never the closing plus the
+/// transfer again (only a hand-typed entry counts at a figure's instant).
+#[tokio::test]
+async fn a_tap_after_the_statement_does_not_count_the_money_twice() {
+    let t = app_at(None, datetime!(2026-12-11 04:30:00 UTC)).await;
+    let s = person(&t).await;
+    let p = seed(&t, &s).await;
+    let csv = "\r\nDate,Narration,Value Dat,Debit Amount,Credit Amount,Chq/Ref Number,Closing Balance\r\n10/12/26,IMPS-ASHA-SELF-612345678981,10/12/26,,5000.00,612345678981,5000.00\r\n";
+    let r = post_as(&t, &s, "/api/ingest/statement", json!({"csv": csv, "account_id": format!("{p}kotak")})).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(balance(&t, &format!("{p}kotak")).await, 500_000);
+    let later = app_at(Some(t.db.clone()), datetime!(2026-12-11 06:30:00 UTC)).await;
+    tap(&later, &s, &p, "allocation", "2026-12-01", 500_000).await;
+    assert_eq!(balance(&t, &format!("{p}kotak")).await, 500_000, "the closing already has the transfer");
+}
