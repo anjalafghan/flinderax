@@ -114,6 +114,8 @@ pub const KEPT: &[TableMap] = &[
         ],
     ),
     copy_all("merchant_rules", &[c("user_id"), c("pattern"), c("category"), ts("created_at"), ts("updated_at"), c("hits")]),
+    // "Not a subscription" under Bills (restore batch B).
+    copy_all("dismissed_recurring", &[c("user_id"), c("merchant"), ts("dismissed_at")]),
     copy_all("unrecognized_alerts", &[c("alert_id"), c("user_id"), c("text"), c("source"), ts("received_at")]),
     copy_all(
         "statement_imports",

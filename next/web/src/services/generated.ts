@@ -1360,7 +1360,21 @@ unseen_paise: number,
  * What of an "I moved" tap the bank has shown (0 for anything else): what "I moved less"
  * shrinks it to (S2-R50).
  */
-seen_paise: number, };
+seen_paise: number, 
+/**
+ * The person's own "I moved", "already there" or "skipped" for a card bill or the month's
+ * move: `POST /api/moves/undo` takes it back. A move joy made from the bank's rows, or a take
+ * back (its envelope has its own cancel), is not undone from the list.
+ */
+can_undo: boolean, };
+
+export type AutoPosting = { occurs_on: string, label: string, account_name: string, 
+/**
+ * Signed: + money in, - money out.
+ */
+amount_paise: number, };
+
+export type AutoPostingsOut = { enabled: boolean, items: Array<AutoPosting>, };
 
 export type MoveId = { move_id: string, status: boolean, };
 
@@ -1753,6 +1767,123 @@ covered_paise: number,
  * The fixed payment this is (None for card bills and dates), so it can be put off.
  */
 commitment_id: string | null, };
+
+export type BillsOverview = { 
+/**
+ * Left to pay in the next 30 days.
+ */
+due_paise: number, 
+/**
+ * "3 bills across 2 weeks".
+ */
+due_note: string, 
+/**
+ * Left to pay this week (days 0-6).
+ */
+week_paise: number, 
+/**
+ * "Rent on 10 Nov and 2 more", "Nothing due this week".
+ */
+week_note: string, 
+/**
+ * What the yearly and every-few-months bills come to, and what is set aside for them.
+ */
+saving_paise: number, saved_paise: number, saving_pct: number, 
+/**
+ * "2 irregular bills · ₹8,000 set aside".
+ */
+saving_note: string, weeks: Array<BillWeek>, funds: Array<FundLine>, };
+
+export type BillWeek = { 
+/**
+ * "This week", "Next week", "Week of 29 Nov".
+ */
+label: string, start: string, left_paise: number, bills: Array<BillLine>, };
+
+export type BillLine = { bill: Bill, 
+/**
+ * `amount_paise - covered_paise`: what every total on the page adds up.
+ */
+left_paise: number, 
+/**
+ * Days from today (0 is today).
+ */
+days_away: number, 
+/**
+ * "₹10,000 of ₹24,000 moved" (a card bill), "₹500 of ₹1,000 paid" (a fixed payment), "Paid".
+ */
+covered_line: string | null, 
+/**
+ * "Not in December": set when this payment every few months can be put off a month
+ * (`POST /api/plan/commitment/put-off` with its `commitment_id`).
+ */
+put_off: string | null, };
+
+export type FundLine = { fund: SinkingFund, 
+/**
+ * Saved of its amount, 0-100.
+ */
+pct: number, };
+
+export type SinkingFund = { label: string, amount_paise: number, due: string, 
+/**
+ * What its monthly share has put aside by today since it was last paid, plus money put
+ * toward this due date ahead of the calendar (never past the bill).
+ */
+saved_paise: number, };
+
+export type Suggestions = { 
+/**
+ * Biggest first.
+ */
+spotted: Array<Recurring>, 
+/**
+ * How many were said to be "not a subscription" (what restore brings back).
+ */
+dismissed: number, };
+
+export type Recurring = { 
+/**
+ * Normalised: what a dismissal and an add name it by.
+ */
+merchant: string, label: string, every: Every, 
+/**
+ * The latest amount.
+ */
+amount_paise: number, 
+/**
+ * Day of the month it usually comes out.
+ */
+day: number, 
+/**
+ * For yearly ones, the month (1-12).
+ */
+month: number | null, last_on: string, times: number, 
+/**
+ * The amount before the latest one, when the latest is more than 2% higher.
+ */
+was_paise: number | null, 
+/**
+ * "₹649 every month, seen 3 times · went up from ₹599".
+ */
+note: string, 
+/**
+ * The category it would be filed under: the latest debit's, or `subscriptions` when that
+ * says nothing (so a card's paydown, which matches by category, lines up).
+ */
+category: string, 
+/**
+ * Every payment in the chain was on this card and it is monthly: the fixed payment is paid
+ * by the card (S6-R1), so the swipes are not counted again as spending.
+ */
+card_id: string | null, 
+/**
+ * Why it can't be added with one tap (a yearly card charge, or more than one card or
+ * account): add it by hand. None: "Add as fixed payment" is offered.
+ */
+by_hand: string | null, };
+
+export type Every = "monthly" | "yearly";
 
 export type LinkOut = { url: string, };
 

@@ -252,8 +252,8 @@ async fn later_tables_wait_for_their_stage() {
         assert!(report.pending.contains(&(t.clone(), rows.len() as u64)), "{t} in the report");
         seen += 1;
     }
-    assert!(seen >= 4, "the named tables: {seen}");
-    for t in ["card_events", "card_running_state", "analyses", "dismissed_recurring"] {
+    assert!(seen >= 3, "the named tables: {seen}");
+    for t in ["card_events", "card_running_state", "analyses"] {
         assert!(pending.contains_key(t), "{t}");
     }
     // Stage 4 imports People, Health and the diet tables: nothing of theirs waits any more.

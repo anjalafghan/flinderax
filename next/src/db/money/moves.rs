@@ -83,6 +83,10 @@ pub struct MoveRow {
     /// What of an "I moved" tap the bank has shown (0 for anything else): what "I moved less"
     /// shrinks it to (S2-R50).
     pub seen_paise: i64,
+    /// The person's own "I moved", "already there" or "skipped" for a card bill or the month's
+    /// move: `POST /api/moves/undo` takes it back. A move joy made from the bank's rows, or a take
+    /// back (its envelope has its own cancel), is not undone from the list.
+    pub can_undo: bool,
 }
 
 /// A move as it is recorded.
@@ -183,9 +187,38 @@ pub async fn list_moves(conn: &mut SqliteConnection, user_id: &str) -> sqlx::Res
     sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT m.move_id, m.kind, m.move_key AS key, m.amount_paise, m.mode, m.from_account_id, m.to_account_id, m.created_at, m.source, m.to_txn_id,
                 CASE WHEN m.source = 'tap' AND m.mode = 'moved' THEN MAX(0, m.amount_paise - {seen}) ELSE 0 END AS unseen_paise,
-                CASE WHEN m.source = 'tap' AND m.mode = 'moved' THEN MIN(m.amount_paise, {seen}) ELSE 0 END AS seen_paise
+                CASE WHEN m.source = 'tap' AND m.mode = 'moved' THEN MIN(m.amount_paise, {seen}) ELSE 0 END AS seen_paise,
+                (m.source = 'tap' AND m.kind IN ('card_bill', 'allocation')) AS can_undo
            FROM moves m WHERE m.user_id = ? AND m.tap_id IS NULL ORDER BY m.created_at DESC, m.rowid DESC LIMIT 50"
     )))
+    .bind(user_id)
+    .fetch_all(conn)
+    .await
+}
+
+/// Where a move came from (`tap` | `bank`), when it is the user's.
+pub async fn move_source(conn: &mut SqliteConnection, user_id: &str, move_id: &str) -> sqlx::Result<Option<String>> {
+    sqlx::query_scalar("SELECT source FROM moves WHERE move_id = ? AND user_id = ?").bind(move_id).bind(user_id).fetch_optional(conn).await
+}
+
+/// A balance change the app made by itself (`auto_postings`): pay and fixed payments landing on
+/// their dates.
+#[derive(Debug, Clone, serde::Serialize, sqlx::FromRow, ts_rs::TS)]
+pub struct AutoPosting {
+    pub occurs_on: String,
+    pub label: String,
+    pub account_name: String,
+    /// Signed: + money in, - money out.
+    pub amount_paise: i64,
+}
+
+/// The latest 20 automatic balance changes, newest first.
+pub async fn list_auto_postings(conn: &mut SqliteConnection, user_id: &str) -> sqlx::Result<Vec<AutoPosting>> {
+    sqlx::query_as(
+        "SELECT p.occurs_on, p.label, a.name AS account_name, p.amount_paise
+           FROM auto_postings p JOIN accounts a ON a.account_id = p.account_id
+          WHERE p.user_id = ? ORDER BY p.occurs_on DESC, p.created_at DESC, p.rowid DESC LIMIT 20",
+    )
     .bind(user_id)
     .fetch_all(conn)
     .await

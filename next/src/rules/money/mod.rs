@@ -30,6 +30,7 @@ pub mod period;
 pub mod picker;
 pub mod pots;
 pub mod questions;
+pub mod recurring;
 pub mod replay;
 pub mod spare;
 pub mod spending;

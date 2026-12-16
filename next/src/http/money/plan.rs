@@ -89,7 +89,7 @@ fn check_label(label: &str) -> Result<(), AppError> {
 
 // ---------- fixed payments ----------
 
-#[derive(Deserialize, ts_rs::TS)]
+#[derive(Deserialize, Default, ts_rs::TS)]
 pub struct CommitmentPayload {
     /// Required for update, ignored for create.
     #[ts(optional)]
@@ -211,7 +211,7 @@ fn resolve_cadence(p: &CommitmentPayload, frequency: &str, current: Option<(i64,
 }
 
 /// Checks, resolves and writes a fixed payment (on update, what it leaves out keeps the stored value).
-async fn save_commitment(state: &AppState, user_id: &str, p: &CommitmentPayload, id: &str, create: bool) -> Result<(), AppError> {
+pub(crate) async fn save_commitment(state: &AppState, user_id: &str, p: &CommitmentPayload, id: &str, create: bool) -> Result<(), AppError> {
     check_commitment(p)?;
     let (mut tx, _) = begin_write(state, user_id).await?;
     let current = if create {
@@ -303,7 +303,7 @@ fn commitment_field(msg: &str) -> Option<&'static str> {
 }
 
 /// A 422 from the fixed payment checks, naming its input when it has one.
-fn with_field(e: AppError) -> Response {
+pub(crate) fn with_field(e: AppError) -> Response {
     match (e.0, commitment_field(&e.1)) {
         (StatusCode::UNPROCESSABLE_ENTITY, Some(field)) => invalid_field(field, e.1),
         _ => e.into_response(),

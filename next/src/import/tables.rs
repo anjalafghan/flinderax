@@ -136,9 +136,10 @@ pub const REMOVED_PREFIXES: &[&str] = &["discipline"];
 
 /// Tables later stages import from the old database again; `pending-<day>.json` is only a record.
 /// `card_events` and `card_running_state` wait for Stage 5's Cards page (P11). `analyses` (the
-/// MCP's saved analyses) and `dismissed_recurring` are not named in the plan; they are kept as
-/// pending so nothing is lost before a later stage decides.
-pub const PENDING: &[&str] = &["card_events", "card_running_state", "dismissed_recurring", "analyses", "settings"];
+/// MCP's saved analyses) is not named in the plan; it is kept as pending so nothing is lost before
+/// a later stage decides. (`dismissed_recurring` is copied since the Bills page spots repeating
+/// payments again.)
+pub const PENDING: &[&str] = &["card_events", "card_running_state", "analyses", "settings"];
 pub const PENDING_PREFIXES: &[&str] = &[];
 
 /// SQLite's and sqlx's own tables, never data.

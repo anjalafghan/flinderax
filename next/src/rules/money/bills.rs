@@ -6,8 +6,9 @@ use serde::Serialize;
 use time::Date;
 
 use super::budget::Budget;
-use super::calendar::{add_months, commitment_dates, month_index, Freq};
+use super::calendar::{add_months, commitment_dates, month_index, month_word, put_off, short_date, Freq};
 use super::input::{PlanInput, Role};
+use crate::rules::ingest::format_inr;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
 #[serde(rename_all = "snake_case")]
@@ -211,6 +212,139 @@ pub fn sinking_funds(input: &PlanInput, budget: &Budget) -> Vec<SinkingFund> {
         .collect();
     out.sort_by_key(|f| f.due);
     out
+}
+
+// ---------- the Bills page (`GET /api/bills/overview`) ----------
+
+/// How far ahead the Bills page looks.
+pub const OVERVIEW_DAYS: i64 = 30;
+
+/// One bill on the Bills page, with what is left to pay and what can be done with it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
+pub struct BillLine {
+    pub bill: Bill,
+    /// `amount_paise - covered_paise`: what every total on the page adds up.
+    pub left_paise: i64,
+    /// Days from today (0 is today).
+    pub days_away: i64,
+    /// "₹10,000 of ₹24,000 moved" (a card bill), "₹500 of ₹1,000 paid" (a fixed payment), "Paid".
+    pub covered_line: Option<String>,
+    /// "Not in December": set when this payment every few months can be put off a month
+    /// (`POST /api/plan/commitment/put-off` with its `commitment_id`).
+    pub put_off: Option<String>,
+}
+
+/// A week of the next 30 days: days 0-6 are this week, 7-13 next week, and so on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
+pub struct BillWeek {
+    /// "This week", "Next week", "Week of 29 Nov".
+    pub label: String,
+    #[ts(type = "string")]
+    pub start: Date,
+    pub left_paise: i64,
+    pub bills: Vec<BillLine>,
+}
+
+/// A yearly or every-few-months bill being saved up for.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
+pub struct FundLine {
+    pub fund: SinkingFund,
+    /// Saved of its amount, 0-100.
+    pub pct: i64,
+}
+
+/// The Bills page's figures, all from here: the tiles, the weeks and the saving up.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
+pub struct BillsOverview {
+    /// Left to pay in the next 30 days.
+    pub due_paise: i64,
+    /// "3 bills across 2 weeks".
+    pub due_note: String,
+    /// Left to pay this week (days 0-6).
+    pub week_paise: i64,
+    /// "Rent on 10 Nov and 2 more", "Nothing due this week".
+    pub week_note: String,
+    /// What the yearly and every-few-months bills come to, and what is set aside for them.
+    pub saving_paise: i64,
+    pub saved_paise: i64,
+    pub saving_pct: i64,
+    /// "2 irregular bills · ₹8,000 set aside".
+    pub saving_note: String,
+    pub weeks: Vec<BillWeek>,
+    pub funds: Vec<FundLine>,
+}
+
+fn pct(part: i64, whole: i64) -> i64 {
+    if whole <= 0 {
+        return 0;
+    }
+    ((i128::from(part.max(0)) * 100 + i128::from(whole) / 2) / i128::from(whole)).min(100) as i64
+}
+
+fn count(n: usize, one: &str) -> String {
+    format!("{n} {one}{}", if n == 1 { "" } else { "s" })
+}
+
+/// The Bills page for `input.today`: bills of the next [`OVERVIEW_DAYS`] by week, and the funds
+/// (`budget` is the plan's, for how far each fund has got).
+pub fn overview(input: &PlanInput, budget: &Budget) -> BillsOverview {
+    let today = input.today;
+    let mut weeks: Vec<BillWeek> = Vec::new();
+    for bill in calendar(input, today, today + time::Duration::days(OVERVIEW_DAYS)) {
+        let days_away = (bill.date - today).whole_days();
+        let left = bill.amount_paise.saturating_sub(bill.covered_paise).max(0);
+        let covered_line = match (&bill.kind, bill.covered_paise) {
+            (_, c) if c <= 0 => None,
+            (BillKind::CardBill, c) => Some(format!("{} of {} moved", format_inr(c), format_inr(bill.amount_paise))),
+            (_, c) if c >= bill.amount_paise => Some("Paid".into()),
+            (_, c) => Some(format!("{} of {} paid", format_inr(c), format_inr(bill.amount_paise))),
+        };
+        let can_put_off = bill.kind == BillKind::Periodic
+            && bill.commitment_id.as_deref().and_then(|id| input.commitments.iter().find(|c| c.id == id)).is_some_and(|c| put_off(c, today).is_ok());
+        let line = BillLine { put_off: can_put_off.then(|| format!("Not in {}", month_word(bill.date, today))), bill, left_paise: left, days_away, covered_line };
+        let idx = days_away / 7;
+        let start = today + time::Duration::days(idx * 7);
+        match weeks.last_mut() {
+            Some(w) if w.start == start => {
+                w.left_paise = w.left_paise.saturating_add(left);
+                w.bills.push(line);
+            }
+            _ => weeks.push(BillWeek {
+                label: match idx {
+                    0 => "This week".into(),
+                    1 => "Next week".into(),
+                    _ => format!("Week of {}", short_date(start)),
+                },
+                start,
+                left_paise: left,
+                bills: vec![line],
+            }),
+        }
+    }
+    let due_paise = weeks.iter().map(|w| w.left_paise).fold(0i64, i64::saturating_add);
+    let due_count = weeks.iter().flat_map(|w| &w.bills).filter(|b| b.left_paise > 0).count();
+    let this_week: Vec<&BillLine> = weeks.first().filter(|w| w.start == today).map(|w| w.bills.iter().filter(|b| b.left_paise > 0).collect()).unwrap_or_default();
+    let week_paise = this_week.iter().map(|b| b.left_paise).fold(0i64, i64::saturating_add);
+    let week_note = match this_week.as_slice() {
+        [] => "Nothing due this week".into(),
+        [first] => format!("{} on {}", first.bill.label, short_date(first.bill.date)),
+        [first, rest @ ..] => format!("{} on {} and {} more", first.bill.label, short_date(first.bill.date), rest.len()),
+    };
+    let funds: Vec<FundLine> = sinking_funds(input, budget).into_iter().map(|f| FundLine { pct: pct(f.saved_paise, f.amount_paise), fund: f }).collect();
+    let saving_paise = funds.iter().map(|f| f.fund.amount_paise).fold(0i64, i64::saturating_add);
+    let saved_paise = funds.iter().map(|f| f.fund.saved_paise).fold(0i64, i64::saturating_add);
+    BillsOverview {
+        due_paise,
+        due_note: format!("{} across {}", count(due_count, "bill"), count(weeks.iter().filter(|w| w.left_paise > 0).count(), "week")),
+        week_paise,
+        week_note,
+        saving_paise,
+        saved_paise,
+        saving_pct: pct(saved_paise, saving_paise),
+        saving_note: format!("{} · {} set aside", count(funds.len(), "irregular bill"), format_inr(saved_paise)),
+        weeks,
+        funds,
+    }
 }
 
 #[cfg(test)]

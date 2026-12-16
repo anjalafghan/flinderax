@@ -23,6 +23,7 @@ const tap: MoveRow = {
   to_txn_id: "c1",
   unseen_paise: 800_000,
   seen_paise: 1_200_000,
+  can_undo: true,
 };
 
 beforeEach(() => {
