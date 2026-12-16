@@ -62,40 +62,50 @@ pub struct Report {
     pub sent: usize,
     pub removed: usize,
     pub failed: usize,
+    /// People whose digest for this slot already went out today.
+    pub already_sent: usize,
 }
 
-/// Sends the slot's digest to everyone subscribed who has something to hear about. A person whose
-/// counts can't be worked out is skipped rather than holding up everyone else's.
+/// Sends the slot's digest to everyone subscribed who has something to hear about, once per person,
+/// slot and local day: a second call sends nothing (`already_sent`). The day is claimed before
+/// sending and given back when no device took it. A person whose counts can't be worked out is
+/// skipped rather than holding up everyone else's.
 pub async fn run(state: &AppState, sender: &dyn Sender, slot: Slot) -> Result<Report, AppError> {
     let today = state.today();
     let mut report = Report::default();
-    let mut current: Option<(String, Option<Message>)> = None;
-    for sub in db::subscriptions(&state.db).await? {
-        let message = match &current {
-            Some((u, m)) if *u == sub.user_id => m.clone(),
-            _ => {
-                let m = match db::counts(&state.db, &sub.user_id, slot, today, state.utc_offset_minutes).await {
-                    Ok(c) => body(&c, slot).map(|body| Message { title: "joy".into(), body, url: "/".into() }),
-                    Err(_) => {
-                        tracing::warn!("push digest counts failed for one person");
-                        None
-                    }
-                };
-                if m.is_some() {
-                    report.users += 1;
-                }
-                current = Some((sub.user_id.clone(), m.clone()));
-                m
+    db::prune(&state.db, today).await?;
+    let subs = db::subscriptions(&state.db).await?;
+    for person in subs.chunk_by(|a, b| a.user_id == b.user_id) {
+        let user_id = &person[0].user_id;
+        let message = match db::counts(&state.db, user_id, slot, today, state.utc_offset_minutes).await {
+            Ok(c) => body(&c, slot).map(|body| Message { title: "joy".into(), body, url: "/".into() }),
+            Err(_) => {
+                tracing::warn!("push digest counts failed for one person");
+                None
             }
         };
         let Some(message) = message else { continue };
-        match sender.send(&sub, &message).await {
-            Delivery::Sent => report.sent += 1,
-            Delivery::Gone => {
-                db::remove(&state.db, sub.id).await?;
-                report.removed += 1;
+        if !db::claim(&state.db, user_id, slot, today, state.now()).await? {
+            report.already_sent += 1;
+            continue;
+        }
+        report.users += 1;
+        let mut delivered = false;
+        for sub in person {
+            match sender.send(sub, &message).await {
+                Delivery::Sent => {
+                    report.sent += 1;
+                    delivered = true;
+                }
+                Delivery::Gone => {
+                    db::remove(&state.db, sub.id).await?;
+                    report.removed += 1;
+                }
+                Delivery::Failed => report.failed += 1,
             }
-            Delivery::Failed => report.failed += 1,
+        }
+        if !delivered {
+            db::release(&state.db, user_id, slot, today).await?;
         }
     }
     Ok(report)

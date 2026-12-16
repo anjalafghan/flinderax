@@ -27,6 +27,14 @@ impl Slot {
             _ => None,
         }
     }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Morning => "morning",
+            Self::Evening => "evening",
+            Self::Weekly => "weekly",
+        }
+    }
 }
 
 /// What is on a day, by kind.

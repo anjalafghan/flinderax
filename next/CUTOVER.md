@@ -28,9 +28,9 @@ was left out of Stage 1 on purpose; tick it off when it lands.
       `http/push.rs`; `PUSH_RUN_TOKEN` also stays the fallback for `BACKUP_RUN_TOKEN`). The
       scheduled calls are the GitHub `Notify` workflow (`.github/workflows/notify.yml`), which
       calls `POST /api/internal/push/run?slot=` as it did for the old app; re-enable it if Task 15
-      turned it off. `push/run` is not idempotent: the workflow's `--retry 3` can send a digest
-      twice when a call times out after sending (as the old app could); a per-slot-per-day sent
-      marker is the fix if that ever shows.
+      turned it off. `push/run` sends each person's digest once per slot and local day
+      (`push_sent`, claimed before sending, given back when no device took it), so the
+      workflow's `--retry 3` cannot send a digest twice.
 - [x] **A next `Dockerfile` and Fly config** that set **both** `TZ=Asia/Kolkata` and
       `JOY_UTC_OFFSET_MINUTES=330`. (Stage 5 Task 4 removed the start-up refusal: nothing reads the process time zone now.) Done (money-first cutover
       Task 11): `next/Dockerfile` (native cross-build, Bun + `next/mcp` with `JOY_MCP_ENTRY`),

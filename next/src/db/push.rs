@@ -34,6 +34,31 @@ pub async fn remove(db: &SqlitePool, id: i64) -> sqlx::Result<()> {
     Ok(())
 }
 
+/// Claims `slot` on `day` for `user_id`: true when this call is the first, false when the digest
+/// already went out (a retried or doubled run).
+pub async fn claim(db: &SqlitePool, user_id: &str, slot: Slot, day: Date, now: time::OffsetDateTime) -> sqlx::Result<bool> {
+    let r = sqlx::query("INSERT OR IGNORE INTO push_sent (user_id, slot, day, sent_at) VALUES (?, ?, ?, ?)")
+        .bind(user_id)
+        .bind(slot.as_str())
+        .bind(day.to_string())
+        .bind(crate::time::to_rfc3339(now))
+        .execute(db)
+        .await?;
+    Ok(r.rows_affected() == 1)
+}
+
+/// Gives a claim back when no device took the digest, so a later run can try again.
+pub async fn release(db: &SqlitePool, user_id: &str, slot: Slot, day: Date) -> sqlx::Result<()> {
+    sqlx::query("DELETE FROM push_sent WHERE user_id = ? AND slot = ? AND day = ?").bind(user_id).bind(slot.as_str()).bind(day.to_string()).execute(db).await?;
+    Ok(())
+}
+
+/// Forgets records older than 14 days.
+pub async fn prune(db: &SqlitePool, today: Date) -> sqlx::Result<()> {
+    sqlx::query("DELETE FROM push_sent WHERE day < ?").bind((today - Duration::days(14)).to_string()).execute(db).await?;
+    Ok(())
+}
+
 /// Bank texts joy couldn't read, kept 30 days: received since local midnight 30 days ago.
 async fn texts_to_sort(db: &SqlitePool, user_id: &str, today: Date, offset_minutes: i64) -> sqlx::Result<usize> {
     let since = crate::time::local_instant(today - Duration::days(30), "00:00", offset_minutes).map_or_else(|| (today - Duration::days(30)).to_string(), crate::time::to_rfc3339);

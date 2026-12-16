@@ -220,3 +220,40 @@ async fn bill_on_the_11th(t: &TestApp, s: &Session) {
     ))
     .await;
 }
+
+/// A second call for the same slot on the same day sends nothing (a retried or doubled cron); the
+/// next slot, or the same slot on another day, still goes. A digest no device took is given back.
+#[tokio::test]
+async fn the_run_sends_each_slot_once_a_day() {
+    let sender = Arc::new(Recording::default());
+    let t = app(Some(TOKEN), sender.clone()).await;
+    let a = person(&t).await;
+    something_due(&t, &a).await;
+    subscribe(&t, &a, "https://push.example/once").await;
+    let first = run(&t, "morning", Some(TOKEN)).await;
+    assert_eq!(first.json["sent"], 1, "{}", first.text);
+    let again = run(&t, "morning", Some(TOKEN)).await;
+    assert_eq!((again.status, again.json["sent"].as_i64()), (StatusCode::OK, Some(0)), "{}", again.text);
+    assert_eq!(again.json["already_sent"], 1, "{}", again.text);
+    assert_eq!(sender.sent.lock().unwrap().len(), 1, "the morning digest went out once");
+    // Yesterday's record does not hold up today's evening; the evening is its own slot.
+    t.exec(&format!("INSERT INTO push_sent (user_id, slot, day, sent_at) VALUES ('{}', 'evening', '2026-12-09', '2026-12-09T13:30:00Z')", a.user_id)).await;
+    t.exec(&format!("INSERT INTO commitments (commitment_id, user_id, label, amount_paise, day_of_month, account_id, created_at) SELECT 'pe-' || user_id, user_id, 'Rent', 100000, 11, account_id, '2026-01-01T00:00:00Z' FROM accounts WHERE user_id = '{}'", a.user_id)).await;
+    assert_eq!(run(&t, "evening", Some(TOKEN)).await.json["sent"], 1);
+    assert_eq!(sender.sent.lock().unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn a_digest_no_device_took_can_go_again() {
+    let sender = Arc::new(Recording::default());
+    let t = app(Some(TOKEN), sender.clone()).await;
+    let a = person(&t).await;
+    something_due(&t, &a).await;
+    subscribe(&t, &a, "https://push.example/gone").await;
+    let r = run(&t, "morning", Some(TOKEN)).await;
+    assert_eq!((r.json["sent"].as_i64(), r.json["removed"].as_i64()), (Some(0), Some(1)), "{}", r.text);
+    let held: i64 = t.scalar(&format!("SELECT COUNT(*) FROM push_sent WHERE user_id = '{}'", a.user_id)).await;
+    assert_eq!(held, 0, "nothing was delivered, so nothing is recorded");
+    subscribe(&t, &a, "https://push.example/new-phone").await;
+    assert_eq!(run(&t, "morning", Some(TOKEN)).await.json["sent"], 1);
+}
