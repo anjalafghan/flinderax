@@ -41,9 +41,10 @@ impl BalanceSource {
     }
 }
 
-/// The moves that count on top of an account's real figure: dated after it, or all of them while
-/// there is none. `m` is `balance_moves`, `a` the account.
-const COUNTED: &str = "m.account_id = a.account_id AND (a.balance_as_of IS NULL OR m.at > a.balance_as_of)";
+/// The moves that count on top of an account's real figure: dated after it, or at its very instant
+/// and recorded after it (`after_figure`), or all of them while there is none. `m` is
+/// `balance_moves`, `a` the account.
+const COUNTED: &str = "m.account_id = a.account_id AND (a.balance_as_of IS NULL OR m.at > a.balance_as_of OR (m.at = a.balance_as_of AND m.after_figure = 1))";
 
 /// Sets `balance_paise` to the real figure plus the moves that count on top of it.
 async fn recompute(db: &mut SqliteConnection, account_id: &str) -> sqlx::Result<()> {
@@ -96,6 +97,8 @@ pub async fn set_balance(db: &mut SqliteConnection, account_id: &str, paise: i64
     if done.rows_affected() == 0 {
         return Ok(None);
     }
+    // The moves of its own instant were recorded before it: the figure has them in it.
+    sqlx::query("UPDATE balance_moves SET after_figure = 0 WHERE account_id = ? AND at = ? AND after_figure = 1").bind(account_id).bind(as_of).execute(&mut *db).await?;
     sqlx::query("INSERT INTO balance_figures (account_id, at, paise, source, created_at) VALUES (?, ?, ?, ?, ?)")
         .bind(account_id)
         .bind(as_of)
@@ -117,7 +120,7 @@ pub async fn expected_at(db: &mut SqliteConnection, account_id: &str, at: &str) 
     if at <= as_of.as_str() {
         return Ok(None);
     }
-    let moved: i64 = sqlx::query_scalar("SELECT COALESCE(SUM(amount_paise), 0) FROM balance_moves WHERE account_id = ? AND at > ? AND at <= ?")
+    let moved: i64 = sqlx::query_scalar("SELECT COALESCE(SUM(amount_paise), 0) FROM balance_moves WHERE account_id = ?1 AND (at > ?2 OR (at = ?2 AND after_figure = 1)) AND at <= ?3")
         .bind(account_id)
         .bind(&as_of)
         .bind(at)
@@ -126,9 +129,12 @@ pub async fn expected_at(db: &mut SqliteConnection, account_id: &str, at: &str) 
     Ok(Some(base.saturating_add(moved)))
 }
 
-/// Moves `account_id` by `signed` for money that moved at `at` (made by `txn_id`). It counts when
-/// it is dated after the real figure (always, while there is none); one dated before is already in
-/// that figure and is kept only as a record. Returns the account's name and new balance when it counted.
+/// Moves `account_id` by `signed` for money that moved at `at` (made by `txn_id`), recorded at `now`.
+/// It counts when it is dated after the real figure (always, while there is none); one dated before
+/// is already in that figure and is kept only as a record. One dated at the figure's very instant
+/// counts when it was recorded after the figure (`now` not before the figure's `created_at`;
+/// instants are whole seconds), unless it corrects a move of the same row at the same instant, which
+/// it follows. Returns the account's name and new balance when it counted.
 pub async fn add_move(db: &mut SqliteConnection, account_id: &str, signed: i64, at: &str, txn_id: Option<&str>, now: OffsetDateTime) -> sqlx::Result<Option<(String, i64)>> {
     add_move_as(db, &nanoid::nanoid!(), account_id, signed, at, txn_id, now).await
 }
@@ -136,17 +142,33 @@ pub async fn add_move(db: &mut SqliteConnection, account_id: &str, signed: i64, 
 /// [`add_move`] under a chosen id: an "I moved" tap names its two moves after itself
 /// (`<move_id>:from`, `<move_id>:to`), so undoing the tap finds them.
 pub async fn add_move_as(db: &mut SqliteConnection, move_id: &str, account_id: &str, signed: i64, at: &str, txn_id: Option<&str>, now: OffsetDateTime) -> sqlx::Result<Option<(String, i64)>> {
-    sqlx::query("INSERT INTO balance_moves (move_id, account_id, at, amount_paise, txn_id, created_at) VALUES (?, ?, ?, ?, ?, ?)")
+    let created_at = crate::time::to_rfc3339(now);
+    let after_figure: bool = sqlx::query_scalar(
+        "SELECT COALESCE(
+            (SELECT after_figure FROM balance_moves WHERE account_id = ?1 AND txn_id = ?2 AND at = ?3 ORDER BY rowid LIMIT 1),
+            (SELECT a.balance_as_of = ?3 AND ?4 >= (SELECT f.created_at FROM balance_figures f WHERE f.account_id = a.account_id AND f.at = a.balance_as_of ORDER BY f.rowid DESC LIMIT 1)
+               FROM accounts a WHERE a.account_id = ?1),
+            0)",
+    )
+    .bind(account_id)
+    .bind(txn_id)
+    .bind(at)
+    .bind(&created_at)
+    .fetch_one(&mut *db)
+    .await?;
+    sqlx::query("INSERT INTO balance_moves (move_id, account_id, at, amount_paise, txn_id, created_at, after_figure) VALUES (?, ?, ?, ?, ?, ?, ?)")
         .bind(move_id)
         .bind(account_id)
         .bind(at)
         .bind(signed)
         .bind(txn_id)
-        .bind(crate::time::to_rfc3339(now))
+        .bind(&created_at)
+        .bind(after_figure)
         .execute(&mut *db)
         .await?;
-    let counts: bool = sqlx::query_scalar("SELECT balance_as_of IS NULL OR balance_as_of < ? FROM accounts WHERE account_id = ?")
+    let counts: bool = sqlx::query_scalar("SELECT balance_as_of IS NULL OR balance_as_of < ? OR ? FROM accounts WHERE account_id = ?")
         .bind(at)
+        .bind(after_figure)
         .bind(account_id)
         .fetch_one(&mut *db)
         .await?;

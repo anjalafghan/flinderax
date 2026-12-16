@@ -415,3 +415,31 @@ async fn a_hand_typed_payment_is_fixed_with_rupees_as_typed() {
     }
     assert_eq!(balance(&t, &cash).await.0, 100_000 - 120_050);
 }
+
+/// Ruling (restore A, coordinator): instants are whole seconds, so a payment typed by hand in the
+/// same second its wallet's balance was typed has the figure's own instant. It was recorded after
+/// the figure, so it is not in it: it moves the balance (e2e transactions.spec.ts flaked on this).
+#[tokio::test]
+async fn a_payment_typed_in_the_same_second_as_the_balance_moves_it() {
+    let t = super::app().await;
+    let s = person(&t).await;
+    let cash = wallet(&t, &s, 0).await;
+    let r = post_as(&t, &s, "/api/account/update_balance", json!({ "account_id": cash, "balance": "1000" })).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(balance(&t, &cash).await.0, 100_000);
+    // The app's clock is pinned in these tests: the same instant as the figure.
+    let txn = created(&t, &s, tea("120", Some(&cash))).await;
+    assert_eq!(balance(&t, &cash).await.0, 88_000, "the payment came after the figure");
+    // Fixing its amount in the same second still moves the balance by the difference only.
+    let r = post_as(&t, &s, "/api/ingest/transactions/update", json!({ "txn_id": txn, "amount": "150" })).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(balance(&t, &cash).await.0, 85_000);
+    // Deleting it gives the money back.
+    assert_eq!(post_as(&t, &s, DELETE, json!({ "txn_id": txn })).await.status, StatusCode::OK);
+    assert_eq!(balance(&t, &cash).await.0, 100_000);
+    // A balance typed again in the same second speaks for everything before it.
+    created(&t, &s, tea("100", Some(&cash))).await;
+    assert_eq!(balance(&t, &cash).await.0, 90_000);
+    post_as(&t, &s, "/api/account/update_balance", json!({ "account_id": cash, "balance": "500" })).await;
+    assert_eq!(balance(&t, &cash).await.0, 50_000, "the new figure already has the payment in it");
+}
