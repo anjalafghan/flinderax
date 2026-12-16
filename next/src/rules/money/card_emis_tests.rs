@@ -112,3 +112,17 @@ fn a_paid_bill_holds_only_this_months_instalment() {
     fill(&mut i);
     assert_eq!(i.cards[0].emi_held, 381_500, "the 13 Dec bill is paid; December's waits for the 23 Dec statement");
 }
+
+#[test]
+fn the_move_action_moves_only_the_card_spending() {
+    let mut i = dec_input();
+    // Paid from savings already: only this pay period's instalment is held.
+    i.cards[0].due_now = 1_000_000;
+    i.cards[0].emi_held = 381_500;
+    let p = plan(&i);
+    let a = p.actions.iter().find(|a| a.ledger.as_ref().is_some_and(|l| l.kind == "card_bill")).expect("the card's move");
+    let l = a.ledger.as_ref().unwrap();
+    assert_eq!(l.amount_paise, 618_500, "{}", a.text);
+    assert!(a.text.starts_with("Move ₹6,185 "), "{}", a.text);
+    assert!(l.key.starts_with("c1:"), "the key names the card, so the bill can be opened from it");
+}

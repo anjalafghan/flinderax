@@ -87,6 +87,11 @@ fn card_bill_actions(f: &ActionsIn, actions: &mut Vec<Action>) {
     for c in &f.input.cards {
         let open_due = c.due_now.saturating_sub(c.due_covered).max(0);
         let open_next = c.next_bill_est.saturating_sub(c.next_covered).max(0);
+        // The card EMIs held for the bills came with the savings (S6-R1): only the card spending is
+        // moved here, the bill due first.
+        let held = c.emi_held.clamp(0, open_due.saturating_add(open_next));
+        let from_due = held.min(open_due);
+        let (open_due, open_next) = (open_due.saturating_sub(from_due), open_next.saturating_sub(held.saturating_sub(from_due)));
         let total = open_due.saturating_add(open_next);
         if total == 0 {
             continue;
