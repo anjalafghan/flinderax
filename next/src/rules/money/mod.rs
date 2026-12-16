@@ -27,6 +27,7 @@ pub mod input_dated;
 pub mod move_share;
 pub mod order;
 pub mod period;
+pub mod picker;
 pub mod pots;
 pub mod questions;
 pub mod replay;

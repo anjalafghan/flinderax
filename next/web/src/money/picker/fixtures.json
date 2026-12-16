@@ -1,0 +1,1864 @@
+{
+  "bank_odd_goals": [
+    {
+      "finish": "chips",
+      "in_split": true,
+      "label": "Just spending",
+      "options": [],
+      "pot": "myself",
+      "write": {
+        "body": {
+          "category": "uncategorized",
+          "txn_id": "odd"
+        },
+        "route": "update"
+      }
+    },
+    {
+      "finish": "none",
+      "in_split": false,
+      "label": "A date",
+      "options": [],
+      "pot": "date",
+      "write": {
+        "body": {
+          "category": "dates",
+          "txn_id": "odd"
+        },
+        "route": "update"
+      }
+    },
+    {
+      "finish": "list",
+      "in_split": true,
+      "label": "A goal",
+      "options": [
+        {
+          "label": "Shoes",
+          "value": "want:shoes",
+          "write": {
+            "body": {
+              "goal_id": "shoes",
+              "paid_from": {
+                "from": "spending"
+              },
+              "price_paise": 5000
+            },
+            "route": "envelope"
+          }
+        }
+      ],
+      "pot": "goal",
+      "write": null
+    },
+    {
+      "finish": "list",
+      "in_split": true,
+      "label": "Saved or invested",
+      "options": [
+        {
+          "label": "Invested",
+          "value": "investments",
+          "write": {
+            "body": {
+              "category": "investments",
+              "txn_id": "odd"
+            },
+            "route": "update"
+          }
+        },
+        {
+          "label": "Moved between my accounts",
+          "value": "transfer",
+          "write": {
+            "body": {
+              "category": "transfer",
+              "txn_id": "odd"
+            },
+            "route": "update"
+          }
+        }
+      ],
+      "pot": "saved",
+      "write": {
+        "body": {
+          "category": "investments",
+          "txn_id": "odd"
+        },
+        "route": "update"
+      }
+    }
+  ],
+  "bank_rows": {
+    "c": [
+      {
+        "finish": "chips",
+        "in_split": true,
+        "label": "Just spending",
+        "options": [],
+        "pot": "myself",
+        "write": {
+          "body": {
+            "category": "shopping",
+            "txn_id": "c"
+          },
+          "route": "update"
+        }
+      },
+      {
+        "finish": "none",
+        "in_split": false,
+        "label": "A date",
+        "options": [],
+        "pot": "date",
+        "write": {
+          "body": {
+            "category": "dates",
+            "txn_id": "c"
+          },
+          "route": "update"
+        }
+      },
+      {
+        "finish": "list",
+        "in_split": true,
+        "label": "Saved or invested",
+        "options": [
+          {
+            "label": "Invested",
+            "value": "investments",
+            "write": {
+              "body": {
+                "category": "investments",
+                "txn_id": "c"
+              },
+              "route": "update"
+            }
+          },
+          {
+            "label": "Moved between my accounts",
+            "value": "transfer",
+            "write": {
+              "body": {
+                "category": "transfer",
+                "txn_id": "c"
+              },
+              "route": "update"
+            }
+          }
+        ],
+        "pot": "saved",
+        "write": {
+          "body": {
+            "category": "investments",
+            "txn_id": "c"
+          },
+          "route": "update"
+        }
+      }
+    ],
+    "cab": [
+      {
+        "finish": "chips",
+        "in_split": true,
+        "label": "Just spending",
+        "options": [],
+        "pot": "myself",
+        "write": {
+          "body": {
+            "category": "date_travel",
+            "txn_id": "cab"
+          },
+          "route": "update"
+        }
+      },
+      {
+        "finish": "none",
+        "in_split": false,
+        "label": "A date",
+        "options": [],
+        "pot": "date",
+        "write": {
+          "body": {
+            "category": "dates",
+            "txn_id": "cab"
+          },
+          "route": "update"
+        }
+      },
+      {
+        "finish": "list",
+        "in_split": true,
+        "label": "Saved or invested",
+        "options": [
+          {
+            "label": "Invested",
+            "value": "investments",
+            "write": {
+              "body": {
+                "category": "investments",
+                "txn_id": "cab"
+              },
+              "route": "update"
+            }
+          },
+          {
+            "label": "Moved between my accounts",
+            "value": "transfer",
+            "write": {
+              "body": {
+                "category": "transfer",
+                "txn_id": "cab"
+              },
+              "route": "update"
+            }
+          }
+        ],
+        "pot": "saved",
+        "write": {
+          "body": {
+            "category": "investments",
+            "txn_id": "cab"
+          },
+          "route": "update"
+        }
+      }
+    ],
+    "dinner": [
+      {
+        "finish": "chips",
+        "in_split": true,
+        "label": "Just spending",
+        "options": [],
+        "pot": "myself",
+        "write": {
+          "body": {
+            "category": "dates",
+            "txn_id": "dinner"
+          },
+          "route": "update"
+        }
+      },
+      {
+        "finish": "none",
+        "in_split": false,
+        "label": "A date",
+        "options": [],
+        "pot": "date",
+        "write": {
+          "body": {
+            "category": "dates",
+            "txn_id": "dinner"
+          },
+          "route": "update"
+        }
+      },
+      {
+        "finish": "list",
+        "in_split": true,
+        "label": "Saved or invested",
+        "options": [
+          {
+            "label": "Invested",
+            "value": "investments",
+            "write": {
+              "body": {
+                "category": "investments",
+                "txn_id": "dinner"
+              },
+              "route": "update"
+            }
+          },
+          {
+            "label": "Moved between my accounts",
+            "value": "transfer",
+            "write": {
+              "body": {
+                "category": "transfer",
+                "txn_id": "dinner"
+              },
+              "route": "update"
+            }
+          }
+        ],
+        "pot": "saved",
+        "write": {
+          "body": {
+            "category": "investments",
+            "txn_id": "dinner"
+          },
+          "route": "update"
+        }
+      }
+    ],
+    "n": [
+      {
+        "finish": "chips",
+        "in_split": true,
+        "label": "Just spending",
+        "options": [],
+        "pot": "myself",
+        "write": {
+          "body": {
+            "category": "food",
+            "txn_id": "n"
+          },
+          "route": "update"
+        }
+      },
+      {
+        "finish": "none",
+        "in_split": false,
+        "label": "A date",
+        "options": [],
+        "pot": "date",
+        "write": {
+          "body": {
+            "category": "dates",
+            "txn_id": "n"
+          },
+          "route": "update"
+        }
+      },
+      {
+        "finish": "list",
+        "in_split": true,
+        "label": "Saved or invested",
+        "options": [
+          {
+            "label": "Invested",
+            "value": "investments",
+            "write": {
+              "body": {
+                "category": "investments",
+                "txn_id": "n"
+              },
+              "route": "update"
+            }
+          },
+          {
+            "label": "Moved between my accounts",
+            "value": "transfer",
+            "write": {
+              "body": {
+                "category": "transfer",
+                "txn_id": "n"
+              },
+              "route": "update"
+            }
+          }
+        ],
+        "pot": "saved",
+        "write": {
+          "body": {
+            "category": "investments",
+            "txn_id": "n"
+          },
+          "route": "update"
+        }
+      }
+    ],
+    "odd": [
+      {
+        "finish": "chips",
+        "in_split": true,
+        "label": "Just spending",
+        "options": [],
+        "pot": "myself",
+        "write": {
+          "body": {
+            "category": "uncategorized",
+            "txn_id": "odd"
+          },
+          "route": "update"
+        }
+      },
+      {
+        "finish": "none",
+        "in_split": false,
+        "label": "A date",
+        "options": [],
+        "pot": "date",
+        "write": {
+          "body": {
+            "category": "dates",
+            "txn_id": "odd"
+          },
+          "route": "update"
+        }
+      },
+      {
+        "finish": "list",
+        "in_split": true,
+        "label": "Saved or invested",
+        "options": [
+          {
+            "label": "Invested",
+            "value": "investments",
+            "write": {
+              "body": {
+                "category": "investments",
+                "txn_id": "odd"
+              },
+              "route": "update"
+            }
+          },
+          {
+            "label": "Moved between my accounts",
+            "value": "transfer",
+            "write": {
+              "body": {
+                "category": "transfer",
+                "txn_id": "odd"
+              },
+              "route": "update"
+            }
+          }
+        ],
+        "pot": "saved",
+        "write": {
+          "body": {
+            "category": "investments",
+            "txn_id": "odd"
+          },
+          "route": "update"
+        }
+      }
+    ],
+    "t": [
+      {
+        "finish": "chips",
+        "in_split": true,
+        "label": "Just spending",
+        "options": [],
+        "pot": "myself",
+        "write": {
+          "body": {
+            "category": "food",
+            "txn_id": "t"
+          },
+          "route": "update"
+        }
+      },
+      {
+        "finish": "none",
+        "in_split": false,
+        "label": "A date",
+        "options": [],
+        "pot": "date",
+        "write": {
+          "body": {
+            "category": "dates",
+            "txn_id": "t"
+          },
+          "route": "update"
+        }
+      },
+      {
+        "finish": "list",
+        "in_split": true,
+        "label": "Saved or invested",
+        "options": [
+          {
+            "label": "Invested",
+            "value": "investments",
+            "write": {
+              "body": {
+                "category": "investments",
+                "txn_id": "t"
+              },
+              "route": "update"
+            }
+          },
+          {
+            "label": "Moved between my accounts",
+            "value": "transfer",
+            "write": {
+              "body": {
+                "category": "transfer",
+                "txn_id": "t"
+              },
+              "route": "update"
+            }
+          }
+        ],
+        "pot": "saved",
+        "write": {
+          "body": {
+            "category": "investments",
+            "txn_id": "t"
+          },
+          "route": "update"
+        }
+      }
+    ],
+    "tea": [
+      {
+        "finish": "chips",
+        "in_split": true,
+        "label": "Just spending",
+        "options": [],
+        "pot": "myself",
+        "write": {
+          "body": {
+            "category": "food",
+            "txn_id": "tea"
+          },
+          "route": "update"
+        }
+      },
+      {
+        "finish": "none",
+        "in_split": false,
+        "label": "A date",
+        "options": [],
+        "pot": "date",
+        "write": {
+          "body": {
+            "category": "dates",
+            "txn_id": "tea"
+          },
+          "route": "update"
+        }
+      },
+      {
+        "finish": "list",
+        "in_split": true,
+        "label": "Saved or invested",
+        "options": [
+          {
+            "label": "Invested",
+            "value": "investments",
+            "write": {
+              "body": {
+                "category": "investments",
+                "txn_id": "tea"
+              },
+              "route": "update"
+            }
+          },
+          {
+            "label": "Moved between my accounts",
+            "value": "transfer",
+            "write": {
+              "body": {
+                "category": "transfer",
+                "txn_id": "tea"
+              },
+              "route": "update"
+            }
+          }
+        ],
+        "pot": "saved",
+        "write": {
+          "body": {
+            "category": "investments",
+            "txn_id": "tea"
+          },
+          "route": "update"
+        }
+      }
+    ],
+    "uts": [
+      {
+        "finish": "chips",
+        "in_split": true,
+        "label": "Just spending",
+        "options": [],
+        "pot": "myself",
+        "write": {
+          "body": {
+            "category": "transport",
+            "txn_id": "uts"
+          },
+          "route": "update"
+        }
+      },
+      {
+        "finish": "none",
+        "in_split": false,
+        "label": "A date",
+        "options": [],
+        "pot": "date",
+        "write": {
+          "body": {
+            "category": "dates",
+            "txn_id": "uts"
+          },
+          "route": "update"
+        }
+      },
+      {
+        "finish": "list",
+        "in_split": true,
+        "label": "Saved or invested",
+        "options": [
+          {
+            "label": "Invested",
+            "value": "investments",
+            "write": {
+              "body": {
+                "category": "investments",
+                "txn_id": "uts"
+              },
+              "route": "update"
+            }
+          },
+          {
+            "label": "Moved between my accounts",
+            "value": "transfer",
+            "write": {
+              "body": {
+                "category": "transfer",
+                "txn_id": "uts"
+              },
+              "route": "update"
+            }
+          }
+        ],
+        "pot": "saved",
+        "write": {
+          "body": {
+            "category": "investments",
+            "txn_id": "uts"
+          },
+          "route": "update"
+        }
+      }
+    ]
+  },
+  "bank_swiggy": [
+    {
+      "finish": "chips",
+      "in_split": true,
+      "label": "Just spending",
+      "options": [],
+      "pot": "myself",
+      "write": {
+        "body": {
+          "category": "food",
+          "txn_id": "s"
+        },
+        "route": "update"
+      }
+    },
+    {
+      "finish": "none",
+      "in_split": false,
+      "label": "A date",
+      "options": [],
+      "pot": "date",
+      "write": {
+        "body": {
+          "category": "dates",
+          "txn_id": "s"
+        },
+        "route": "update"
+      }
+    },
+    {
+      "finish": "list",
+      "in_split": true,
+      "label": "Saved or invested",
+      "options": [
+        {
+          "label": "Invested",
+          "value": "investments",
+          "write": {
+            "body": {
+              "category": "investments",
+              "txn_id": "s"
+            },
+            "route": "update"
+          }
+        },
+        {
+          "label": "Moved between my accounts",
+          "value": "transfer",
+          "write": {
+            "body": {
+              "category": "transfer",
+              "txn_id": "s"
+            },
+            "route": "update"
+          }
+        }
+      ],
+      "pot": "saved",
+      "write": {
+        "body": {
+          "category": "investments",
+          "txn_id": "s"
+        },
+        "route": "update"
+      }
+    }
+  ],
+  "before": [
+    {
+      "finish": "none",
+      "in_split": true,
+      "label": "From savings",
+      "options": [],
+      "pot": "savings",
+      "write": {
+        "body": {
+          "parts": [
+            {
+              "amount_paise": 238000,
+              "commitment_id": null,
+              "goal_id": null,
+              "kind": "want_from_savings"
+            }
+          ],
+          "txn_id": "before:kotak"
+        },
+        "route": "answer"
+      }
+    },
+    {
+      "finish": "list",
+      "in_split": true,
+      "label": "A goal",
+      "options": [
+        {
+          "label": "Want A",
+          "value": "want:shoes",
+          "write": {
+            "body": {
+              "parts": [
+                {
+                  "amount_paise": 238000,
+                  "commitment_id": null,
+                  "goal_id": "shoes",
+                  "kind": "want"
+                }
+              ],
+              "txn_id": "before:kotak"
+            },
+            "route": "answer"
+          }
+        },
+        {
+          "label": "Emergency",
+          "value": "need:em",
+          "write": {
+            "body": {
+              "parts": [
+                {
+                  "amount_paise": 238000,
+                  "commitment_id": null,
+                  "goal_id": "em",
+                  "kind": "need"
+                }
+              ],
+              "txn_id": "before:kotak"
+            },
+            "route": "answer"
+          }
+        }
+      ],
+      "pot": "goal",
+      "write": null
+    },
+    {
+      "finish": "list",
+      "in_split": true,
+      "label": "A bill or fixed payment",
+      "options": [
+        {
+          "label": "Insurance",
+          "value": "bill:ins",
+          "write": {
+            "body": {
+              "parts": [
+                {
+                  "amount_paise": 238000,
+                  "commitment_id": "ins",
+                  "goal_id": null,
+                  "kind": "need"
+                }
+              ],
+              "txn_id": "before:kotak"
+            },
+            "route": "answer"
+          }
+        },
+        {
+          "label": "Not one in particular",
+          "value": "need:",
+          "write": {
+            "body": {
+              "parts": [
+                {
+                  "amount_paise": 238000,
+                  "commitment_id": null,
+                  "goal_id": null,
+                  "kind": "need"
+                }
+              ],
+              "txn_id": "before:kotak"
+            },
+            "route": "answer"
+          }
+        }
+      ],
+      "pot": "bill",
+      "write": null
+    },
+    {
+      "finish": "list",
+      "in_split": true,
+      "label": "Saved or invested",
+      "options": [
+        {
+          "label": "Invested",
+          "value": "invested",
+          "write": {
+            "body": {
+              "parts": [
+                {
+                  "amount_paise": 238000,
+                  "commitment_id": null,
+                  "goal_id": null,
+                  "kind": "invested"
+                }
+              ],
+              "txn_id": "before:kotak"
+            },
+            "route": "answer"
+          }
+        },
+        {
+          "label": "Money moved to HDFC",
+          "value": "moved",
+          "write": {
+            "body": {
+              "parts": [
+                {
+                  "amount_paise": 238000,
+                  "commitment_id": null,
+                  "goal_id": null,
+                  "kind": "moved_to_spending"
+                }
+              ],
+              "txn_id": "before:kotak"
+            },
+            "route": "answer"
+          }
+        }
+      ],
+      "pot": "saved",
+      "write": {
+        "body": {
+          "parts": [
+            {
+              "amount_paise": 238000,
+              "commitment_id": null,
+              "goal_id": null,
+              "kind": "invested"
+            }
+          ],
+          "txn_id": "before:kotak"
+        },
+        "route": "answer"
+      }
+    }
+  ],
+  "gift": [
+    {
+      "finish": "none",
+      "in_split": true,
+      "label": "From savings",
+      "options": [],
+      "pot": "savings",
+      "write": {
+        "body": {
+          "parts": [
+            {
+              "amount_paise": 238000,
+              "commitment_id": null,
+              "goal_id": null,
+              "kind": "want_from_savings"
+            }
+          ],
+          "txn_id": "gift"
+        },
+        "route": "answer"
+      }
+    },
+    {
+      "finish": "none",
+      "in_split": true,
+      "label": "Just spending",
+      "options": [],
+      "pot": "myself",
+      "write": {
+        "body": {
+          "parts": [
+            {
+              "amount_paise": 238000,
+              "commitment_id": null,
+              "goal_id": null,
+              "kind": "myself"
+            }
+          ],
+          "txn_id": "gift"
+        },
+        "route": "answer"
+      }
+    },
+    {
+      "finish": "none",
+      "in_split": false,
+      "label": "A date",
+      "options": [],
+      "pot": "date",
+      "write": {
+        "body": {
+          "dates": true,
+          "parts": [
+            {
+              "amount_paise": 238000,
+              "commitment_id": null,
+              "goal_id": null,
+              "kind": "want_from_savings"
+            }
+          ],
+          "txn_id": "gift"
+        },
+        "route": "answer"
+      }
+    },
+    {
+      "finish": "list",
+      "in_split": true,
+      "label": "A goal",
+      "options": [
+        {
+          "label": "Want A",
+          "value": "want:shoes",
+          "write": {
+            "body": {
+              "parts": [
+                {
+                  "amount_paise": 238000,
+                  "commitment_id": null,
+                  "goal_id": "shoes",
+                  "kind": "want"
+                }
+              ],
+              "txn_id": "gift"
+            },
+            "route": "answer"
+          }
+        },
+        {
+          "label": "Emergency",
+          "value": "need:em",
+          "write": {
+            "body": {
+              "parts": [
+                {
+                  "amount_paise": 238000,
+                  "commitment_id": null,
+                  "goal_id": "em",
+                  "kind": "need"
+                }
+              ],
+              "txn_id": "gift"
+            },
+            "route": "answer"
+          }
+        }
+      ],
+      "pot": "goal",
+      "write": null
+    },
+    {
+      "finish": "list",
+      "in_split": true,
+      "label": "A bill or fixed payment",
+      "options": [
+        {
+          "label": "Insurance",
+          "value": "bill:ins",
+          "write": {
+            "body": {
+              "parts": [
+                {
+                  "amount_paise": 238000,
+                  "commitment_id": "ins",
+                  "goal_id": null,
+                  "kind": "need"
+                }
+              ],
+              "txn_id": "gift"
+            },
+            "route": "answer"
+          }
+        },
+        {
+          "label": "Not one in particular",
+          "value": "need:",
+          "write": {
+            "body": {
+              "parts": [
+                {
+                  "amount_paise": 238000,
+                  "commitment_id": null,
+                  "goal_id": null,
+                  "kind": "need"
+                }
+              ],
+              "txn_id": "gift"
+            },
+            "route": "answer"
+          }
+        }
+      ],
+      "pot": "bill",
+      "write": null
+    },
+    {
+      "finish": "list",
+      "in_split": true,
+      "label": "Saved or invested",
+      "options": [
+        {
+          "label": "Invested",
+          "value": "invested",
+          "write": {
+            "body": {
+              "parts": [
+                {
+                  "amount_paise": 238000,
+                  "commitment_id": null,
+                  "goal_id": null,
+                  "kind": "invested"
+                }
+              ],
+              "txn_id": "gift"
+            },
+            "route": "answer"
+          }
+        },
+        {
+          "label": "Money moved to HDFC",
+          "value": "moved",
+          "write": {
+            "body": {
+              "parts": [
+                {
+                  "amount_paise": 238000,
+                  "commitment_id": null,
+                  "goal_id": null,
+                  "kind": "moved_to_spending"
+                }
+              ],
+              "txn_id": "gift"
+            },
+            "route": "answer"
+          }
+        }
+      ],
+      "pot": "saved",
+      "write": {
+        "body": {
+          "parts": [
+            {
+              "amount_paise": 238000,
+              "commitment_id": null,
+              "goal_id": null,
+              "kind": "invested"
+            }
+          ],
+          "txn_id": "gift"
+        },
+        "route": "answer"
+      }
+    },
+    {
+      "finish": "split",
+      "in_split": false,
+      "label": "Split",
+      "options": [],
+      "pot": "split",
+      "write": null
+    }
+  ],
+  "gift_one_way": [
+    {
+      "finish": "none",
+      "in_split": true,
+      "label": "From savings",
+      "options": [],
+      "pot": "savings",
+      "write": {
+        "body": {
+          "parts": [
+            {
+              "amount_paise": 238000,
+              "commitment_id": null,
+              "goal_id": null,
+              "kind": "want_from_savings"
+            }
+          ],
+          "txn_id": "gift"
+        },
+        "route": "answer"
+      }
+    },
+    {
+      "finish": "none",
+      "in_split": false,
+      "label": "A date",
+      "options": [],
+      "pot": "date",
+      "write": {
+        "body": {
+          "dates": true,
+          "parts": [
+            {
+              "amount_paise": 238000,
+              "commitment_id": null,
+              "goal_id": null,
+              "kind": "want_from_savings"
+            }
+          ],
+          "txn_id": "gift"
+        },
+        "route": "answer"
+      }
+    },
+    {
+      "finish": "list",
+      "in_split": true,
+      "label": "A goal",
+      "options": [
+        {
+          "label": "Want A",
+          "value": "want:shoes",
+          "write": {
+            "body": {
+              "parts": [
+                {
+                  "amount_paise": 238000,
+                  "commitment_id": null,
+                  "goal_id": "shoes",
+                  "kind": "want"
+                }
+              ],
+              "txn_id": "gift"
+            },
+            "route": "answer"
+          }
+        },
+        {
+          "label": "Emergency",
+          "value": "need:em",
+          "write": {
+            "body": {
+              "parts": [
+                {
+                  "amount_paise": 238000,
+                  "commitment_id": null,
+                  "goal_id": "em",
+                  "kind": "need"
+                }
+              ],
+              "txn_id": "gift"
+            },
+            "route": "answer"
+          }
+        }
+      ],
+      "pot": "goal",
+      "write": null
+    },
+    {
+      "finish": "list",
+      "in_split": true,
+      "label": "A bill or fixed payment",
+      "options": [
+        {
+          "label": "Insurance",
+          "value": "bill:ins",
+          "write": {
+            "body": {
+              "parts": [
+                {
+                  "amount_paise": 238000,
+                  "commitment_id": "ins",
+                  "goal_id": null,
+                  "kind": "need"
+                }
+              ],
+              "txn_id": "gift"
+            },
+            "route": "answer"
+          }
+        },
+        {
+          "label": "Not one in particular",
+          "value": "need:",
+          "write": {
+            "body": {
+              "parts": [
+                {
+                  "amount_paise": 238000,
+                  "commitment_id": null,
+                  "goal_id": null,
+                  "kind": "need"
+                }
+              ],
+              "txn_id": "gift"
+            },
+            "route": "answer"
+          }
+        }
+      ],
+      "pot": "bill",
+      "write": null
+    },
+    {
+      "finish": "none",
+      "in_split": true,
+      "label": "Saved or invested",
+      "options": [
+        {
+          "label": "Invested",
+          "value": "invested",
+          "write": {
+            "body": {
+              "parts": [
+                {
+                  "amount_paise": 238000,
+                  "commitment_id": null,
+                  "goal_id": null,
+                  "kind": "invested"
+                }
+              ],
+              "txn_id": "gift"
+            },
+            "route": "answer"
+          }
+        }
+      ],
+      "pot": "saved",
+      "write": {
+        "body": {
+          "parts": [
+            {
+              "amount_paise": 238000,
+              "commitment_id": null,
+              "goal_id": null,
+              "kind": "invested"
+            }
+          ],
+          "txn_id": "gift"
+        },
+        "route": "answer"
+      }
+    },
+    {
+      "finish": "split",
+      "in_split": false,
+      "label": "Split",
+      "options": [],
+      "pot": "split",
+      "write": null
+    }
+  ],
+  "gift_part_answered": [
+    {
+      "finish": "none",
+      "in_split": true,
+      "label": "From savings",
+      "options": [],
+      "pot": "savings",
+      "write": {
+        "body": {
+          "parts": [
+            {
+              "amount_paise": 138000,
+              "commitment_id": null,
+              "goal_id": null,
+              "kind": "want_from_savings"
+            }
+          ],
+          "txn_id": "gift"
+        },
+        "route": "answer"
+      }
+    },
+    {
+      "finish": "none",
+      "in_split": true,
+      "label": "Just spending",
+      "options": [],
+      "pot": "myself",
+      "write": {
+        "body": {
+          "parts": [
+            {
+              "amount_paise": 138000,
+              "commitment_id": null,
+              "goal_id": null,
+              "kind": "myself"
+            }
+          ],
+          "txn_id": "gift"
+        },
+        "route": "answer"
+      }
+    },
+    {
+      "finish": "none",
+      "in_split": false,
+      "label": "A date",
+      "options": [],
+      "pot": "date",
+      "write": {
+        "body": {
+          "dates": true,
+          "parts": [
+            {
+              "amount_paise": 138000,
+              "commitment_id": null,
+              "goal_id": null,
+              "kind": "want_from_savings"
+            }
+          ],
+          "txn_id": "gift"
+        },
+        "route": "answer"
+      }
+    },
+    {
+      "finish": "list",
+      "in_split": true,
+      "label": "A goal",
+      "options": [
+        {
+          "label": "Want A",
+          "value": "want:shoes",
+          "write": {
+            "body": {
+              "parts": [
+                {
+                  "amount_paise": 138000,
+                  "commitment_id": null,
+                  "goal_id": "shoes",
+                  "kind": "want"
+                }
+              ],
+              "txn_id": "gift"
+            },
+            "route": "answer"
+          }
+        },
+        {
+          "label": "Emergency",
+          "value": "need:em",
+          "write": {
+            "body": {
+              "parts": [
+                {
+                  "amount_paise": 138000,
+                  "commitment_id": null,
+                  "goal_id": "em",
+                  "kind": "need"
+                }
+              ],
+              "txn_id": "gift"
+            },
+            "route": "answer"
+          }
+        }
+      ],
+      "pot": "goal",
+      "write": null
+    },
+    {
+      "finish": "list",
+      "in_split": true,
+      "label": "A bill or fixed payment",
+      "options": [
+        {
+          "label": "Insurance",
+          "value": "bill:ins",
+          "write": {
+            "body": {
+              "parts": [
+                {
+                  "amount_paise": 138000,
+                  "commitment_id": "ins",
+                  "goal_id": null,
+                  "kind": "need"
+                }
+              ],
+              "txn_id": "gift"
+            },
+            "route": "answer"
+          }
+        },
+        {
+          "label": "Not one in particular",
+          "value": "need:",
+          "write": {
+            "body": {
+              "parts": [
+                {
+                  "amount_paise": 138000,
+                  "commitment_id": null,
+                  "goal_id": null,
+                  "kind": "need"
+                }
+              ],
+              "txn_id": "gift"
+            },
+            "route": "answer"
+          }
+        }
+      ],
+      "pot": "bill",
+      "write": null
+    },
+    {
+      "finish": "list",
+      "in_split": true,
+      "label": "Saved or invested",
+      "options": [
+        {
+          "label": "Invested",
+          "value": "invested",
+          "write": {
+            "body": {
+              "parts": [
+                {
+                  "amount_paise": 138000,
+                  "commitment_id": null,
+                  "goal_id": null,
+                  "kind": "invested"
+                }
+              ],
+              "txn_id": "gift"
+            },
+            "route": "answer"
+          }
+        },
+        {
+          "label": "Money moved to HDFC",
+          "value": "moved",
+          "write": {
+            "body": {
+              "parts": [
+                {
+                  "amount_paise": 138000,
+                  "commitment_id": null,
+                  "goal_id": null,
+                  "kind": "moved_to_spending"
+                }
+              ],
+              "txn_id": "gift"
+            },
+            "route": "answer"
+          }
+        }
+      ],
+      "pot": "saved",
+      "write": {
+        "body": {
+          "parts": [
+            {
+              "amount_paise": 138000,
+              "commitment_id": null,
+              "goal_id": null,
+              "kind": "invested"
+            }
+          ],
+          "txn_id": "gift"
+        },
+        "route": "answer"
+      }
+    },
+    {
+      "finish": "split",
+      "in_split": false,
+      "label": "Split",
+      "options": [],
+      "pot": "split",
+      "write": null
+    }
+  ],
+  "picker": [
+    {
+      "finish": "none",
+      "in_split": true,
+      "label": "From savings",
+      "options": [],
+      "pot": "savings",
+      "write": {
+        "body": {
+          "parts": [
+            {
+              "amount_paise": 245000,
+              "commitment_id": null,
+              "goal_id": null,
+              "kind": "want_from_savings"
+            }
+          ],
+          "txn_id": "q"
+        },
+        "route": "answer"
+      }
+    },
+    {
+      "finish": "none",
+      "in_split": true,
+      "label": "Just spending",
+      "options": [],
+      "pot": "myself",
+      "write": {
+        "body": {
+          "parts": [
+            {
+              "amount_paise": 245000,
+              "commitment_id": null,
+              "goal_id": null,
+              "kind": "myself"
+            }
+          ],
+          "txn_id": "q"
+        },
+        "route": "answer"
+      }
+    },
+    {
+      "finish": "none",
+      "in_split": false,
+      "label": "A date",
+      "options": [],
+      "pot": "date",
+      "write": {
+        "body": {
+          "dates": true,
+          "parts": [
+            {
+              "amount_paise": 245000,
+              "commitment_id": null,
+              "goal_id": null,
+              "kind": "want_from_savings"
+            }
+          ],
+          "txn_id": "q"
+        },
+        "route": "answer"
+      }
+    },
+    {
+      "finish": "list",
+      "in_split": true,
+      "label": "A goal",
+      "options": [
+        {
+          "label": "Shoes",
+          "value": "want:shoes",
+          "write": {
+            "body": {
+              "parts": [
+                {
+                  "amount_paise": 245000,
+                  "commitment_id": null,
+                  "goal_id": "shoes",
+                  "kind": "want"
+                }
+              ],
+              "txn_id": "q"
+            },
+            "route": "answer"
+          }
+        }
+      ],
+      "pot": "goal",
+      "write": null
+    },
+    {
+      "finish": "list",
+      "in_split": true,
+      "label": "A bill or fixed payment",
+      "options": [
+        {
+          "label": "Insurance",
+          "value": "bill:ins",
+          "write": {
+            "body": {
+              "parts": [
+                {
+                  "amount_paise": 245000,
+                  "commitment_id": "ins",
+                  "goal_id": null,
+                  "kind": "need"
+                }
+              ],
+              "txn_id": "q"
+            },
+            "route": "answer"
+          }
+        },
+        {
+          "label": "Not one in particular",
+          "value": "need:",
+          "write": {
+            "body": {
+              "parts": [
+                {
+                  "amount_paise": 245000,
+                  "commitment_id": null,
+                  "goal_id": null,
+                  "kind": "need"
+                }
+              ],
+              "txn_id": "q"
+            },
+            "route": "answer"
+          }
+        }
+      ],
+      "pot": "bill",
+      "write": null
+    },
+    {
+      "finish": "list",
+      "in_split": true,
+      "label": "Saved or invested",
+      "options": [
+        {
+          "label": "Invested",
+          "value": "invested",
+          "write": {
+            "body": {
+              "parts": [
+                {
+                  "amount_paise": 245000,
+                  "commitment_id": null,
+                  "goal_id": null,
+                  "kind": "invested"
+                }
+              ],
+              "txn_id": "q"
+            },
+            "route": "answer"
+          }
+        },
+        {
+          "label": "Money moved to HDFC",
+          "value": "moved",
+          "write": {
+            "body": {
+              "parts": [
+                {
+                  "amount_paise": 245000,
+                  "commitment_id": null,
+                  "goal_id": null,
+                  "kind": "moved_to_spending"
+                }
+              ],
+              "txn_id": "q"
+            },
+            "route": "answer"
+          }
+        }
+      ],
+      "pot": "saved",
+      "write": {
+        "body": {
+          "parts": [
+            {
+              "amount_paise": 245000,
+              "commitment_id": null,
+              "goal_id": null,
+              "kind": "invested"
+            }
+          ],
+          "txn_id": "q"
+        },
+        "route": "answer"
+      }
+    },
+    {
+      "finish": "split",
+      "in_split": false,
+      "label": "Split",
+      "options": [],
+      "pot": "split",
+      "write": null
+    }
+  ],
+  "picker_one_way": [
+    {
+      "finish": "none",
+      "in_split": true,
+      "label": "From savings",
+      "options": [],
+      "pot": "savings",
+      "write": {
+        "body": {
+          "parts": [
+            {
+              "amount_paise": 245000,
+              "commitment_id": null,
+              "goal_id": null,
+              "kind": "want_from_savings"
+            }
+          ],
+          "txn_id": "q"
+        },
+        "route": "answer"
+      }
+    },
+    {
+      "finish": "none",
+      "in_split": false,
+      "label": "A date",
+      "options": [],
+      "pot": "date",
+      "write": {
+        "body": {
+          "dates": true,
+          "parts": [
+            {
+              "amount_paise": 245000,
+              "commitment_id": null,
+              "goal_id": null,
+              "kind": "want_from_savings"
+            }
+          ],
+          "txn_id": "q"
+        },
+        "route": "answer"
+      }
+    },
+    {
+      "finish": "list",
+      "in_split": true,
+      "label": "A goal",
+      "options": [
+        {
+          "label": "Shoes",
+          "value": "want:shoes",
+          "write": {
+            "body": {
+              "parts": [
+                {
+                  "amount_paise": 245000,
+                  "commitment_id": null,
+                  "goal_id": "shoes",
+                  "kind": "want"
+                }
+              ],
+              "txn_id": "q"
+            },
+            "route": "answer"
+          }
+        }
+      ],
+      "pot": "goal",
+      "write": null
+    },
+    {
+      "finish": "list",
+      "in_split": true,
+      "label": "A bill or fixed payment",
+      "options": [
+        {
+          "label": "Insurance",
+          "value": "bill:ins",
+          "write": {
+            "body": {
+              "parts": [
+                {
+                  "amount_paise": 245000,
+                  "commitment_id": "ins",
+                  "goal_id": null,
+                  "kind": "need"
+                }
+              ],
+              "txn_id": "q"
+            },
+            "route": "answer"
+          }
+        },
+        {
+          "label": "Not one in particular",
+          "value": "need:",
+          "write": {
+            "body": {
+              "parts": [
+                {
+                  "amount_paise": 245000,
+                  "commitment_id": null,
+                  "goal_id": null,
+                  "kind": "need"
+                }
+              ],
+              "txn_id": "q"
+            },
+            "route": "answer"
+          }
+        }
+      ],
+      "pot": "bill",
+      "write": null
+    },
+    {
+      "finish": "none",
+      "in_split": true,
+      "label": "Saved or invested",
+      "options": [
+        {
+          "label": "Invested",
+          "value": "invested",
+          "write": {
+            "body": {
+              "parts": [
+                {
+                  "amount_paise": 245000,
+                  "commitment_id": null,
+                  "goal_id": null,
+                  "kind": "invested"
+                }
+              ],
+              "txn_id": "q"
+            },
+            "route": "answer"
+          }
+        }
+      ],
+      "pot": "saved",
+      "write": {
+        "body": {
+          "parts": [
+            {
+              "amount_paise": 245000,
+              "commitment_id": null,
+              "goal_id": null,
+              "kind": "invested"
+            }
+          ],
+          "txn_id": "q"
+        },
+        "route": "answer"
+      }
+    },
+    {
+      "finish": "split",
+      "in_split": false,
+      "label": "Split",
+      "options": [],
+      "pot": "split",
+      "write": null
+    }
+  ]
+}

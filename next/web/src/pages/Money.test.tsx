@@ -26,6 +26,7 @@ const question = {
   answered_paise: 0, due_paise: 238_000, free_before_paise: 0, took_goal_money_paise: 0, draws: [], before_answers: [],
   text: "₹2,380 left Kotak on 8 Dec. What was it?", parts: [], reopened: false, category: "uncategorized",
   choices: { kinds: ["want"], want_goals: [], need_goals: [], bills: [], spending_account: "HDFC", split: true },
+  picker: [], guess: "savings", start: [], said: [],
 } as unknown as QuestionView;
 
 const inbox = { count: 1, items: [{ alert_id: "a1", text: "Your a/c XX12 is debited for Rs 300", source: "sms", received_at: "2026-12-12T06:00:00Z" }], by_bank: [] };

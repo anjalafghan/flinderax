@@ -793,3 +793,63 @@ async fn each_question_says_what_is_still_due() {
     let r = get_as(&t, &s, "/api/money/questions").await;
     assert_eq!((due(&r.json, &gift), due(&r.json, &before)), (json!(0), json!(0)), "{}", r.text);
 }
+
+/// The "what was it?" rules live in Rust (`rules::money::picker`): each question comes with its
+/// ready pots (words, how each is finished, what each names and the exact write), the pot to start
+/// on, a reopened answer's split rows and the answer in words.
+#[tokio::test]
+async fn each_question_comes_with_its_ready_picker() {
+    let t = app().await;
+    let s = person(&t).await;
+    let p = seed_gold(&t, &s).await;
+    let gift = format!("{p}gift");
+    let r = get_as(&t, &s, "/api/money/questions").await;
+    let q = r.json.as_array().unwrap().iter().find(|q| q["txn_id"] == gift).unwrap().clone();
+    let pots: Vec<&str> = q["picker"].as_array().unwrap().iter().map(|x| x["pot"].as_str().unwrap()).collect();
+    assert_eq!(pots, ["savings", "myself", "date", "goal", "bill", "saved", "split"], "{q}");
+    assert_eq!(q["guess"], "savings");
+    let pot = |name: &str| q["picker"].as_array().unwrap().iter().find(|x| x["pot"] == name).unwrap().clone();
+    assert_eq!(pot("date")["write"], json!({"route": "answer", "body": {"txn_id": gift, "parts": [{"kind": "want_from_savings", "amount_paise": 238_000, "goal_id": null, "commitment_id": null}], "dates": true}}));
+    assert_eq!(pot("savings")["label"], "From savings");
+    let bill = pot("bill");
+    let bills: Vec<&str> = bill["options"].as_array().unwrap().iter().map(|o| o["label"].as_str().unwrap()).collect();
+    assert_eq!(bills, ["Insurance", "Rent", "SIP", "Not one in particular"]);
+    assert_eq!(pot("bill")["options"][0]["write"]["body"]["parts"][0]["commitment_id"], format!("{p}ins"));
+
+    // Whatever a pot says it writes is taken as it is.
+    let write = pot("savings")["write"]["body"].clone();
+    let r = post_as(&t, &s, "/api/money/questions/answer", write, None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    let r = get_as(&t, &s, "/api/money/questions").await;
+    let q = r.json.as_array().unwrap().iter().find(|q| q["txn_id"] == gift).unwrap().clone();
+    assert_eq!(q["said"], json!([{"words": "From savings", "amount_paise": 238_000}]));
+    assert_eq!(q["start"], json!([{"pot": "savings", "pick": "", "amount_paise": 238_000}]));
+}
+
+/// A bank row (HDFC or card) comes with its ready picker too, and every debit row with the pot to
+/// start on; a Kotak row starts on its question's pots.
+#[tokio::test]
+async fn a_bank_row_comes_with_its_ready_picker() {
+    let t = app().await;
+    let s = person(&t).await;
+    let p = seed_gold(&t, &s).await;
+    exec(&t, &s, &p, "UPDATE transactions SET note = 'DATE FOOD' WHERE txn_id = '{p}food'").await;
+    let r = get_as(&t, &s, "/api/ingest/transactions?month=2026-12").await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    let row = |id: String| r.json.as_array().unwrap().iter().find(|x| x["txn_id"] == id).unwrap().clone();
+    let food = row(format!("{p}food"));
+    assert_eq!(food["guess"], "date", "{food}");
+    let pots: Vec<&str> = food["picker"].as_array().unwrap().iter().map(|x| x["pot"].as_str().unwrap()).collect();
+    assert_eq!(pots, ["myself", "date", "goal", "bill", "saved"], "{food}");
+    let pot = |name: &str| food["picker"].as_array().unwrap().iter().find(|x| x["pot"] == name).unwrap().clone();
+    assert_eq!((pot("myself")["finish"].as_str(), pot("myself")["write"].clone()), (Some("chips"), json!({"route": "update", "body": {"txn_id": format!("{p}food"), "category": "food"}})));
+    assert_eq!(
+        pot("goal")["options"],
+        json!([{"value": format!("want:{p}shoes"), "label": "Want A", "write": {"route": "envelope", "body": {"goal_id": format!("{p}shoes"), "price_paise": 50_000, "paid_from": {"from": "spending"}}}}])
+    );
+    let bill = pot("bill");
+    let bills: Vec<(&str, &str)> = bill["options"].as_array().unwrap().iter().map(|o| (o["value"].as_str().unwrap(), o["label"].as_str().unwrap())).collect();
+    assert_eq!(bills, [("bill:rent", "Rent"), ("bill:sip", "SIP"), ("bill:insurance", "Insurance")]);
+    let gift = row(format!("{p}gift"));
+    assert_eq!((gift["guess"].as_str(), gift["picker"].is_null()), (Some("savings"), true), "{gift}");
+}

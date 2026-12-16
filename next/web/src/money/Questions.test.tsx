@@ -5,7 +5,7 @@ import type { QuestionView } from "@/services/generated";
 import { renderPage } from "@/test/page";
 import { Questions } from "./Questions";
 import { current as toasts, dismiss } from "@/components/ui/toast";
-import { saidText } from "./picker/choices";
+import { pickers } from "./picker/fixtures";
 
 const realFetch = globalThis.fetch;
 let posts: { url: string; body: unknown; key: string | null }[];
@@ -35,6 +35,10 @@ const gift: QuestionView = {
     spending_account: "HDFC",
     split: true,
   },
+  picker: pickers.gift,
+  guess: "savings",
+  start: [],
+  said: [],
 };
 
 beforeEach(() => {
@@ -83,7 +87,7 @@ describe("Questions", () => {
   });
 
   test("a note starting with DATE guesses A date", async () => {
-    globalThis.fetch = (async () => new Response(JSON.stringify([{ ...gift, merchant: "DATE dinner Bastian" }]), { status: 200 })) as unknown as typeof fetch;
+    globalThis.fetch = (async () => new Response(JSON.stringify([{ ...gift, merchant: "DATE dinner Bastian", guess: "date" }]), { status: 200 })) as unknown as typeof fetch;
     renderPage(<Questions />);
     expect((await screen.findByRole("button", { name: "A date" })).getAttribute("aria-pressed")).toBe("true");
   });
@@ -145,7 +149,7 @@ describe("Questions", () => {
         posts.push({ url: String(input), body: JSON.parse(String(init.body)), key: new Headers(init.headers).get("Idempotency-Key") });
         return new Response("{}", { status: 200 });
       }
-      return new Response(JSON.stringify([{ ...gift, choices: { ...gift.choices, kinds: ["want_from_savings", "invested"] } }]), { status: 200 });
+      return new Response(JSON.stringify([{ ...gift, choices: { ...gift.choices, kinds: ["want_from_savings", "invested"] }, picker: pickers.gift_one_way }]), { status: 200 });
     }) as unknown as typeof fetch;
     renderPage(<Questions />);
     fireEvent.click(await screen.findByRole("button", { name: "Saved or invested" }));
@@ -154,12 +158,12 @@ describe("Questions", () => {
     expect(posts[0]!.key).toBeTruthy();
   });
 
-  test("money from before offers no A date and no Just spending, and keeps the server's sentence", async () => {
-    const old: QuestionView = { ...gift, txn_id: "before:kotak", text: "₹2,380 went before 1 Dec. What was it?", choices: { ...gift.choices, kinds: ["want", "want_from_savings", "need", "invested", "moved_to_spending"] } };
+  test("money from before offers no A date, no Just spending and no Split, and keeps the server's sentence", async () => {
+    const old: QuestionView = { ...gift, txn_id: "before:kotak", text: "₹2,380 went before 1 Dec. What was it?", picker: pickers.before };
     globalThis.fetch = (async () => new Response(JSON.stringify([old]), { status: 200 })) as unknown as typeof fetch;
     const { container } = renderPage(<Questions />);
     expect(await screen.findByText("₹2,380 went before 1 Dec. What was it?")).toBeTruthy();
-    expect([...container.querySelectorAll("article button")].map((b) => b.textContent)).toEqual(["From savings", "A goal", "A bill or fixed payment", "Saved or invested", "Split"]);
+    expect([...container.querySelectorAll("article button")].map((b) => b.textContent)).toEqual(["From savings", "A goal", "A bill or fixed payment", "Saved or invested"]);
   });
 
   test("a second tap while pending sends nothing", async () => {
@@ -266,16 +270,20 @@ describe("Questions", () => {
     expect(posts[1]!.body).toEqual({ txn_id: "gift", parts: [part("need", 238_000, "em")] });
   });
 
-  test("an answer reads in the same plain words", () => {
-    const one = (p: QuestionView["parts"][number], category = "uncategorized") => saidText({ ...gift, category, parts: [p] });
-    const k = (kind: QuestionView["parts"][number]["kind"], goal_id: string | null = null, commitment_id: string | null = null) => part(kind, 238_000, goal_id, commitment_id) as QuestionView["parts"][number];
-    expect(one(k("want_from_savings"))).toBe("From savings ₹2,380");
-    expect(one(k("want_from_savings"), "dates")).toBe("A date ₹2,380");
-    expect(one(k("myself"))).toBe("Just spending ₹2,380");
-    expect(one(k("need", null, "ins"))).toBe("Insurance ₹2,380");
-    expect(one(k("want", "shoes"))).toBe("Bought Want A ₹2,380");
-    expect(one(k("moved_to_spending"))).toBe("Money moved to HDFC ₹2,380");
-    expect(one(k("invested"))).toBe("Invested ₹2,380");
+  test("an answer reads in the server's words, each part with its amount", async () => {
+    const done: QuestionView = {
+      ...gift,
+      answered_paise: 238_000,
+      due_paise: 0,
+      parts: [part("need", 200_000, null, "ins") as QuestionView["parts"][number], part("invested", 38_000) as QuestionView["parts"][number]],
+      said: [
+        { words: "Insurance", amount_paise: 200_000 },
+        { words: "Invested", amount_paise: 38_000 },
+      ],
+    };
+    globalThis.fetch = (async () => new Response(JSON.stringify([done]), { status: 200 })) as unknown as typeof fetch;
+    renderPage(<Questions />);
+    expect(await screen.findByText("Answered: Insurance ₹2,000, Invested ₹380")).toBeTruthy();
   });
 
   test("a question open again after an undo reads so, with its earlier parts pre-filled", async () => {
@@ -288,6 +296,11 @@ describe("Questions", () => {
         { kind: "invested", amount_paise: 193_000, goal_id: null, commitment_id: null },
         { kind: "moved_to_spending", amount_paise: 45_000, goal_id: null, commitment_id: null },
       ],
+      start: [
+        { pot: "saved", pick: "invested", amount_paise: 193_000 },
+        { pot: "saved", pick: "moved", amount_paise: 45_000 },
+      ],
+      guess: "split",
     };
     globalThis.fetch = (async (_: RequestInfo | URL, init?: RequestInit) => {
       if (init?.method === "POST") {
@@ -313,7 +326,7 @@ describe("Questions", () => {
 
   test("a part-answered question is not called open again: only the server's reopened is", async () => {
     // M6: parts on an open question alone are not a reopened one (money from before, a part left).
-    const part: QuestionView = { ...gift, answered_paise: 100_000, due_paise: 138_000, parts: [{ kind: "invested", amount_paise: 100_000, goal_id: null, commitment_id: null }] };
+    const part: QuestionView = { ...gift, answered_paise: 100_000, due_paise: 138_000, picker: pickers.gift_part_answered, start: [{ pot: "saved", pick: "invested", amount_paise: 100_000 }], guess: "split", parts: [{ kind: "invested", amount_paise: 100_000, goal_id: null, commitment_id: null }] };
     globalThis.fetch = (async () => new Response(JSON.stringify([part]), { status: 200 })) as unknown as typeof fetch;
     renderPage(<Questions />);
     await screen.findByText("₹1,380 to Merchant A on 8 Dec. What was it?");

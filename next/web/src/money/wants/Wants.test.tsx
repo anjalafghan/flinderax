@@ -48,6 +48,10 @@ const question = (over: Partial<QuestionView>): QuestionView => ({
   reopened: false,
   category: "uncategorized",
   choices: { kinds: ["want", "invested"], want_goals: [{ id: "a", name: "Want A" }, { id: "b", name: "Want B" }], need_goals: [], bills: [], spending_account: "HDFC", split: true },
+  picker: [],
+  guess: "savings",
+  start: [],
+  said: [],
   ...over,
 });
 

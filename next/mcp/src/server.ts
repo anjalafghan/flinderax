@@ -19,7 +19,7 @@ export function buildServer(client: JoyClient, scopes?: string[]): McpServer {
 
   for (const t of tools)
     tool(ctx, t.name, { scopes: t.scopes, description: t.description, input: t.input }, (args) =>
-      client.get(t.path(args), t.query?.(args)),
+      client.get(t.path(args), t.query?.(args)).then((data) => (t.shape ? t.shape(data) : data)),
     );
 
   registerPlanning(ctx);

@@ -186,3 +186,15 @@ test("can I spend asks next's afford route with its question, changing nothing",
     { p: "/api/plan/afford", b: { amount_paise: 500000, pay: { mode: "emi", months: 6, rate_bps: 0, fee_paise: 0 }, when: "2027-03" } },
   ]);
 });
+
+test("the page's ready picker buttons are left out of the money reads; the figures stay", async () => {
+  const pot = { pot: "myself", label: "Just spending", finish: "chips", options: [], write: null, in_split: true };
+  const { client } = await connect(["money:read"], async (u: URL) => {
+    const path = new URL(String(u)).pathname;
+    if (path === "/api/ingest/transactions") return json([{ txn_id: "t1", amount_paise: 100, guess: "myself", picker: [pot] }]);
+    return json([{ txn_id: "q1", due_paise: 50, guess: "savings", picker: [pot], start: [], said: [{ words: "Invested", amount_paise: 50 }] }]);
+  });
+  const read = async (name: string) => JSON.parse(((await client.callTool({ name, arguments: {} })) as any).content[0].text);
+  expect(await read("money_transactions")).toEqual([{ txn_id: "t1", amount_paise: 100 }]);
+  expect(await read("money_questions")).toEqual([{ txn_id: "q1", due_paise: 50, said: [{ words: "Invested", amount_paise: 50 }] }]);
+});
