@@ -49,7 +49,7 @@ export const MONEY_TABS: SubTab[] = [
 /** Us: the jar's pages, then People (which live at /people). */
 export const US_TABS: SubTab[] = [...JAR_TABS, { to: "/people", label: "People" }];
 
-/** Me. This week, Month review and Treats are routed before their pages exist (MePlanned). */
+/** Me. Month review is routed before its page exists (MePlanned); This week and Treats have their own routes. */
 export const ME_TABS: SubTab[] = [
   { to: "/me/week", label: "This week" },
   { to: "/me/review", label: "Month review" },

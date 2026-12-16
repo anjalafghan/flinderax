@@ -34,6 +34,8 @@ pub enum EarmarkKind {
     /// Taken back out of an envelope and not moved to the spending account yet: one per take back,
     /// a promise (never cut, never spare).
     ToMoveBack,
+    /// The treat jar's money (Stage 4): a promise in the reserve, after the envelopes (S4-15).
+    TreatJar,
     BillSetAside,
     FixedPayments,
     CardMoney,
@@ -157,6 +159,7 @@ pub struct EarmarksIn<'a> {
     pub cash: &'a Cash,
     pub goals: &'a [GoalPlan],
     pub funds: &'a [SinkingFund],
+    pub jar: &'a super::treat_jar::TreatJarOut,
 }
 
 /// The account a goal's money sits in: its own account; else the spending account if it is kept
@@ -311,6 +314,9 @@ fn items_of(f: &EarmarksIn, a: &AccountIn) -> Vec<Item> {
     // Money taken back out of envelopes, waiting to move back, sits where the envelopes do.
     if is(&accts.reserve) {
         out.extend(to_move_back(input));
+        // The treat jar, and each treat still to move back (Stage 4): promises, never cut.
+        out.push(item(EarmarkKind::TreatJar, "Treat jar", f.jar.balance_paise, None, false));
+        out.extend(treat_to_move_back(input));
     }
     out.push(item(EarmarkKind::TappedNotSeen, TAPPED_LABEL, input.tapped_from(&a.id), None, false));
     if a.locked {
@@ -460,7 +466,7 @@ fn gap_of(f: &EarmarksIn, a: &AccountIn, marks: &[Earmark], free: i64) -> (Optio
 
 #[path = "earmarks_reserve.rs"]
 mod reserve;
-use reserve::{set_asides, to_move_back};
+use reserve::{set_asides, to_move_back, treat_to_move_back};
 
 #[path = "earmarks_gap.rs"]
 mod gap;

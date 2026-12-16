@@ -129,9 +129,9 @@ fn goals_split_the_savings_in_order() {
     assert_eq!(got.needs_goals_paise, got.rest_savings_paise, "an open need takes all the rest");
     assert_eq!(got.wants_goals_paise, 100_000);
     let keys: Vec<&str> = got.savings_split.iter().map(|l| l.key).collect();
-    assert_eq!(keys, ["sip", "need_goals", "plain_savings"]);
+    assert_eq!(keys, ["sip", "need_goals", "treat_jar", "plain_savings"]);
     let paise: Vec<i64> = got.savings_split.iter().map(|l| l.paise).collect();
-    assert_eq!(paise, [3_000_000, 1_962_400, 0]);
+    assert_eq!(paise, [3_000_000, 1_962_400, 0, 0]);
     assert_eq!(paise.iter().sum::<i64>(), got.savings_paise);
     assert_eq!(got.allocation_paise, 2_662_400 + 100_000, "the want goal's money moves with savings");
 }

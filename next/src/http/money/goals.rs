@@ -61,6 +61,8 @@ pub struct GoalOut {
     pub hold: String,
     /// It can be skipped (or put back) this pay period: its money has not gone to the reserve yet.
     pub can_skip: bool,
+    /// A need that is part of the safety net: the treat line waits for it (Stage 4).
+    pub safety_net: bool,
 }
 
 #[derive(Debug, Clone, Serialize, ts_rs::TS)]
@@ -110,6 +112,7 @@ pub async fn list(State(state): State<AppState>, Extension((user_id, _)): User) 
                 priority: m.priority,
                 repeat_months: m.repeat_months,
                 hold: m.hold.clone(),
+                safety_net: m.safety_net,
             })
         })
         .collect();
@@ -148,6 +151,10 @@ pub struct GoalPayload {
     #[serde(default)]
     #[ts(optional)]
     pub monthly_paise: Option<i64>,
+    /// A need that is part of the safety net (F-I15); a want can't be. None leaves it as it is.
+    #[serde(default)]
+    #[ts(optional)]
+    pub safety_net: Option<bool>,
 }
 
 /// The old checks, each a 422.
@@ -183,6 +190,9 @@ fn check(p: &GoalPayload) -> Result<GoalBucket, AppError> {
         if !(0..=p.target_paise).contains(&m) {
             return Err(unprocessable("A month's amount is from ₹0 up to what it is for"));
         }
+    }
+    if bucket == GoalBucket::Wants && p.safety_net == Some(true) {
+        return Err(unprocessable("Only a need can be part of the safety net"));
     }
     match bucket {
         GoalBucket::Wants if p.kind.as_deref() == Some("emergency") => Err(unprocessable("An emergency fund is a need")),
@@ -222,6 +232,10 @@ async fn save(state: &AppState, user_id: &str, p: &GoalPayload, goal_id: &str, c
     }
     if p.monthly_paise.is_some() {
         db::set_monthly(&mut tx, goal_id, p.monthly_paise).await?;
+    }
+    // A want is never in the safety net (moving a need to the wants takes it out).
+    if let Some(on) = p.safety_net.or((bucket == "wants").then_some(false)) {
+        db::set_safety_net(&mut tx, goal_id, on).await?;
     }
     finish_write(state, user_id, tx).await?;
     Ok(())

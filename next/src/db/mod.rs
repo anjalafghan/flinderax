@@ -10,6 +10,7 @@ pub mod ledger;
 pub mod people;
 pub mod merchant_rules;
 pub mod money;
+pub mod push;
 pub mod reminders;
 pub mod review;
 pub mod tokens;

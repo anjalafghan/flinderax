@@ -18,6 +18,22 @@ pub(super) fn to_move_back(input: &PlanInput) -> Vec<Item> {
         .collect()
 }
 
+/// A treat take back still to move to the spending account ("Treat: Perfume, to move"): a promise,
+/// like an envelope's (Stage 4).
+fn treat_waits(t: &crate::rules::money::input::TakeBackIn) -> bool {
+    t.reason == crate::rules::money::input::TakeBackReason::Treat && t.to_spending && t.moved_on.is_none()
+}
+
+/// One promise per treat still to move.
+pub(super) fn treat_to_move_back(input: &PlanInput) -> Vec<Item> {
+    input
+        .take_backs
+        .iter()
+        .filter(|t| treat_waits(t))
+        .map(|t| item(EarmarkKind::ToMoveBack, format!("Treat: {}, to move", crate::rules::money::treat_jar::treat_name(input, &t.id)), t.amount, Some(t.id.clone()), false))
+        .collect()
+}
+
 /// The set-asides of the bills paid from `a` that are not due before payday (those are fixed
 /// payments), plus money put toward a later due date of the same bill.
 pub(super) fn set_asides(f: &EarmarksIn, a: &AccountIn) -> Vec<Item> {

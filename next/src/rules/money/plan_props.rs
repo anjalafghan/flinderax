@@ -238,15 +238,16 @@ proptest! {
         prop_assert_eq!(ids, planned);
         let saved_by_id: i128 = p.budget.goals.iter().filter(|g| i.goals.iter().any(|x| x.id == g.id && placed(x))).map(|g| i128::from(g.saved_paise.max(0))).sum();
         prop_assert_eq!(sum(&[EarmarkKind::NeedGoal, EarmarkKind::Envelope]), saved_by_id);
-        // Every take back still to move back waits in the reserve, whole (a promise, never cut).
-        let to_move: i128 = i.take_backs.iter().filter(|t| t.goal_id.is_some() && t.to_spending && t.moved_on.is_none()).map(|t| i128::from(t.amount.max(0))).sum();
+        // Every take back still to move back waits in the reserve, whole (a promise, never cut):
+        // an envelope's, and a treat's (Stage 4).
+        let to_move: i128 = i.take_backs.iter().filter(|t| (t.goal_id.is_some() || t.reason == TakeBackReason::Treat) && t.to_spending && t.moved_on.is_none()).map(|t| i128::from(t.amount.max(0))).sum();
         prop_assert_eq!(sum(&[EarmarkKind::ToMoveBack]), if have_reserve { to_move } else { 0 });
         // The wants lines add up (no skipped need, no floor at ₹0 in the way).
         let w = &p.wants;
         prop_assert!(w.personal.how.sums());
         if p.budget.skipped_paise == 0 && !w.personal.how.terms.iter().any(|t| t.label == "Not below ₹0") {
             prop_assert_eq!(
-                i128::from(w.allowance_paise) + i128::from(w.back_paise),
+                i128::from(w.allowance_paise) + i128::from(w.back_paise) + i128::from(p.budget.treat_back_paise),
                 i128::from(w.dates_paise) + i128::from(w.envelopes_paise) + i128::from(w.wants_listed_paise) + i128::from(w.personal.paise)
             );
         }

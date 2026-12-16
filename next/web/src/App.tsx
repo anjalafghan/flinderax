@@ -24,6 +24,8 @@ const TransactionsPage = lazy(() => import("./pages/Transactions"));
 const MoneyAccountsPage = lazy(() => import("./pages/MoneyAccounts"));
 const MoneyBudgetPage = lazy(() => import("./pages/MoneyBudget"));
 const MePage = lazy(() => import("./pages/Me"));
+const WeekPage = lazy(() => import("./me/pages").then((m) => ({ default: m.WeekPage })));
+const TreatsPage = lazy(() => import("./me/pages").then((m) => ({ default: m.TreatsPage })));
 const MePlanned = lazy(() => import("./pages/MePlanned"));
 const HealthPage = lazy(() => import("./me/Health"));
 const ReviewPage = lazy(() => import("./me/Review"));
@@ -80,6 +82,8 @@ function App() {
               <Route path="/money/plan" element={<PlanPage />} />
               <Route path="/joy/*" element={<DatesApp />} />
               <Route path="/me" element={<MePage />} />
+              <Route path="/me/week" element={<WeekPage />} />
+              <Route path="/me/treats" element={<TreatsPage />} />
               <Route path="/me/health" element={<HealthPage />} />
               <Route path="/me/review" element={<ReviewPage />} />
               <Route path="/me/:planned" element={<MePlanned />} />

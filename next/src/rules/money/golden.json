@@ -250,6 +250,11 @@
             "paise": 0
           },
           {
+            "key": "treat_jar",
+            "label": "Treat jar",
+            "paise": 0
+          },
+          {
             "key": "plain_savings",
             "label": "Savings",
             "paise": 5000000
@@ -551,6 +556,40 @@
       },
       "status": "red",
       "today": "2026-10-05",
+      "treat_jar": {
+        "balance_paise": 0,
+        "budget_paise": 0,
+        "cap_paise": 0,
+        "good_weeks_this_period": 0,
+        "how": {
+          "result_label": "In the jar",
+          "result_paise": 0,
+          "terms": [
+            {
+              "label": "Put in",
+              "paise": 0
+            },
+            {
+              "label": "Swept to goals",
+              "paise": 0
+            },
+            {
+              "label": "Treats",
+              "paise": 0
+            },
+            {
+              "label": "Taken by withdrawals",
+              "paise": 0
+            }
+          ]
+        },
+        "line_paise": 0,
+        "locked_paise": 0,
+        "on": false,
+        "proposal": null,
+        "sweeps_due": [],
+        "unlocked_paise": 0
+      },
       "upcoming": [
         {
           "amount_paise": 3000000,
@@ -1085,6 +1124,11 @@
             "paise": 0
           },
           {
+            "key": "treat_jar",
+            "label": "Treat jar",
+            "paise": 0
+          },
+          {
             "key": "plain_savings",
             "label": "Savings",
             "paise": 5000000
@@ -1344,6 +1388,40 @@
       },
       "status": "green",
       "today": "2026-10-30",
+      "treat_jar": {
+        "balance_paise": 0,
+        "budget_paise": 0,
+        "cap_paise": 0,
+        "good_weeks_this_period": 0,
+        "how": {
+          "result_label": "In the jar",
+          "result_paise": 0,
+          "terms": [
+            {
+              "label": "Put in",
+              "paise": 0
+            },
+            {
+              "label": "Swept to goals",
+              "paise": 0
+            },
+            {
+              "label": "Treats",
+              "paise": 0
+            },
+            {
+              "label": "Taken by withdrawals",
+              "paise": 0
+            }
+          ]
+        },
+        "line_paise": 0,
+        "locked_paise": 0,
+        "on": false,
+        "proposal": null,
+        "sweeps_due": [],
+        "unlocked_paise": 0
+      },
       "upcoming": [
         {
           "amount_paise": 1800000,
@@ -1861,6 +1939,11 @@
             "paise": 0
           },
           {
+            "key": "treat_jar",
+            "label": "Treat jar",
+            "paise": 0
+          },
+          {
             "key": "plain_savings",
             "label": "Savings",
             "paise": 5000000
@@ -2130,6 +2213,40 @@
       },
       "status": "green",
       "today": "2026-10-29",
+      "treat_jar": {
+        "balance_paise": 0,
+        "budget_paise": 0,
+        "cap_paise": 0,
+        "good_weeks_this_period": 0,
+        "how": {
+          "result_label": "In the jar",
+          "result_paise": 0,
+          "terms": [
+            {
+              "label": "Put in",
+              "paise": 0
+            },
+            {
+              "label": "Swept to goals",
+              "paise": 0
+            },
+            {
+              "label": "Treats",
+              "paise": 0
+            },
+            {
+              "label": "Taken by withdrawals",
+              "paise": 0
+            }
+          ]
+        },
+        "line_paise": 0,
+        "locked_paise": 0,
+        "on": false,
+        "proposal": null,
+        "sweeps_due": [],
+        "unlocked_paise": 0
+      },
       "upcoming": [
         {
           "amount_paise": 1800000,
@@ -2616,6 +2733,11 @@
             "paise": 0
           },
           {
+            "key": "treat_jar",
+            "label": "Treat jar",
+            "paise": 0
+          },
+          {
             "key": "plain_savings",
             "label": "Savings",
             "paise": 4700000
@@ -2868,6 +2990,40 @@
       },
       "status": "green",
       "today": "2026-12-31",
+      "treat_jar": {
+        "balance_paise": 0,
+        "budget_paise": 0,
+        "cap_paise": 0,
+        "good_weeks_this_period": 0,
+        "how": {
+          "result_label": "In the jar",
+          "result_paise": 0,
+          "terms": [
+            {
+              "label": "Put in",
+              "paise": 0
+            },
+            {
+              "label": "Swept to goals",
+              "paise": 0
+            },
+            {
+              "label": "Treats",
+              "paise": 0
+            },
+            {
+              "label": "Taken by withdrawals",
+              "paise": 0
+            }
+          ]
+        },
+        "line_paise": 0,
+        "locked_paise": 0,
+        "on": false,
+        "proposal": null,
+        "sweeps_due": [],
+        "unlocked_paise": 0
+      },
       "upcoming": [
         {
           "amount_paise": 1800000,
@@ -3394,6 +3550,11 @@
             "paise": 0
           },
           {
+            "key": "treat_jar",
+            "label": "Treat jar",
+            "paise": 0
+          },
+          {
             "key": "plain_savings",
             "label": "Savings",
             "paise": 4700000
@@ -3665,6 +3826,40 @@
       },
       "status": "green",
       "today": "2027-02-28",
+      "treat_jar": {
+        "balance_paise": 0,
+        "budget_paise": 0,
+        "cap_paise": 0,
+        "good_weeks_this_period": 0,
+        "how": {
+          "result_label": "In the jar",
+          "result_paise": 0,
+          "terms": [
+            {
+              "label": "Put in",
+              "paise": 0
+            },
+            {
+              "label": "Swept to goals",
+              "paise": 0
+            },
+            {
+              "label": "Treats",
+              "paise": 0
+            },
+            {
+              "label": "Taken by withdrawals",
+              "paise": 0
+            }
+          ]
+        },
+        "line_paise": 0,
+        "locked_paise": 0,
+        "on": false,
+        "proposal": null,
+        "sweeps_due": [],
+        "unlocked_paise": 0
+      },
       "upcoming": [
         {
           "amount_paise": 100000,
@@ -4055,6 +4250,11 @@
             "paise": 0
           },
           {
+            "key": "treat_jar",
+            "label": "Treat jar",
+            "paise": 0
+          },
+          {
             "key": "plain_savings",
             "label": "Savings",
             "paise": 5000000
@@ -4381,6 +4581,40 @@
       },
       "status": "red",
       "today": "2026-10-05",
+      "treat_jar": {
+        "balance_paise": 0,
+        "budget_paise": 0,
+        "cap_paise": 0,
+        "good_weeks_this_period": 0,
+        "how": {
+          "result_label": "In the jar",
+          "result_paise": 0,
+          "terms": [
+            {
+              "label": "Put in",
+              "paise": 0
+            },
+            {
+              "label": "Swept to goals",
+              "paise": 0
+            },
+            {
+              "label": "Treats",
+              "paise": 0
+            },
+            {
+              "label": "Taken by withdrawals",
+              "paise": 0
+            }
+          ]
+        },
+        "line_paise": 0,
+        "locked_paise": 0,
+        "on": false,
+        "proposal": null,
+        "sweeps_due": [],
+        "unlocked_paise": 0
+      },
       "upcoming": [
         {
           "amount_paise": 3000000,
@@ -4914,6 +5148,11 @@
             "paise": 0
           },
           {
+            "key": "treat_jar",
+            "label": "Treat jar",
+            "paise": 0
+          },
+          {
             "key": "plain_savings",
             "label": "Savings",
             "paise": 5000000
@@ -5215,6 +5454,40 @@
       },
       "status": "red",
       "today": "2026-10-05",
+      "treat_jar": {
+        "balance_paise": 0,
+        "budget_paise": 0,
+        "cap_paise": 0,
+        "good_weeks_this_period": 0,
+        "how": {
+          "result_label": "In the jar",
+          "result_paise": 0,
+          "terms": [
+            {
+              "label": "Put in",
+              "paise": 0
+            },
+            {
+              "label": "Swept to goals",
+              "paise": 0
+            },
+            {
+              "label": "Treats",
+              "paise": 0
+            },
+            {
+              "label": "Taken by withdrawals",
+              "paise": 0
+            }
+          ]
+        },
+        "line_paise": 0,
+        "locked_paise": 0,
+        "on": false,
+        "proposal": null,
+        "sweeps_due": [],
+        "unlocked_paise": 0
+      },
       "upcoming": [
         {
           "amount_paise": 3000000,
@@ -5738,6 +6011,11 @@
             "paise": 0
           },
           {
+            "key": "treat_jar",
+            "label": "Treat jar",
+            "paise": 0
+          },
+          {
             "key": "plain_savings",
             "label": "Savings",
             "paise": 4325000
@@ -6039,6 +6317,40 @@
       },
       "status": "red",
       "today": "2026-10-05",
+      "treat_jar": {
+        "balance_paise": 0,
+        "budget_paise": 0,
+        "cap_paise": 0,
+        "good_weeks_this_period": 0,
+        "how": {
+          "result_label": "In the jar",
+          "result_paise": 0,
+          "terms": [
+            {
+              "label": "Put in",
+              "paise": 0
+            },
+            {
+              "label": "Swept to goals",
+              "paise": 0
+            },
+            {
+              "label": "Treats",
+              "paise": 0
+            },
+            {
+              "label": "Taken by withdrawals",
+              "paise": 0
+            }
+          ]
+        },
+        "line_paise": 0,
+        "locked_paise": 0,
+        "on": false,
+        "proposal": null,
+        "sweeps_due": [],
+        "unlocked_paise": 0
+      },
       "upcoming": [
         {
           "amount_paise": 3000000,
@@ -6567,6 +6879,11 @@
             "paise": 0
           },
           {
+            "key": "treat_jar",
+            "label": "Treat jar",
+            "paise": 0
+          },
+          {
             "key": "plain_savings",
             "label": "Savings",
             "paise": 4700000
@@ -6868,6 +7185,40 @@
       },
       "status": "red",
       "today": "2026-10-05",
+      "treat_jar": {
+        "balance_paise": 0,
+        "budget_paise": 0,
+        "cap_paise": 0,
+        "good_weeks_this_period": 0,
+        "how": {
+          "result_label": "In the jar",
+          "result_paise": 0,
+          "terms": [
+            {
+              "label": "Put in",
+              "paise": 0
+            },
+            {
+              "label": "Swept to goals",
+              "paise": 0
+            },
+            {
+              "label": "Treats",
+              "paise": 0
+            },
+            {
+              "label": "Taken by withdrawals",
+              "paise": 0
+            }
+          ]
+        },
+        "line_paise": 0,
+        "locked_paise": 0,
+        "on": false,
+        "proposal": null,
+        "sweeps_due": [],
+        "unlocked_paise": 0
+      },
       "upcoming": [
         {
           "amount_paise": 3000000,
@@ -7187,6 +7538,11 @@
             "paise": 0
           },
           {
+            "key": "treat_jar",
+            "label": "Treat jar",
+            "paise": 0
+          },
+          {
             "key": "plain_savings",
             "label": "Savings",
             "paise": 0
@@ -7318,6 +7674,40 @@
       },
       "status": "red",
       "today": "2026-10-05",
+      "treat_jar": {
+        "balance_paise": 0,
+        "budget_paise": 0,
+        "cap_paise": 0,
+        "good_weeks_this_period": 0,
+        "how": {
+          "result_label": "In the jar",
+          "result_paise": 0,
+          "terms": [
+            {
+              "label": "Put in",
+              "paise": 0
+            },
+            {
+              "label": "Swept to goals",
+              "paise": 0
+            },
+            {
+              "label": "Treats",
+              "paise": 0
+            },
+            {
+              "label": "Taken by withdrawals",
+              "paise": 0
+            }
+          ]
+        },
+        "line_paise": 0,
+        "locked_paise": 0,
+        "on": false,
+        "proposal": null,
+        "sweeps_due": [],
+        "unlocked_paise": 0
+      },
       "upcoming": [],
       "wants": {
         "allowance_paise": 0,
@@ -7775,6 +8165,11 @@
             "paise": 0
           },
           {
+            "key": "treat_jar",
+            "label": "Treat jar",
+            "paise": 0
+          },
+          {
             "key": "plain_savings",
             "label": "Savings",
             "paise": 5000000
@@ -8078,6 +8473,40 @@
       },
       "status": "yellow",
       "today": "2026-10-05",
+      "treat_jar": {
+        "balance_paise": 0,
+        "budget_paise": 0,
+        "cap_paise": 0,
+        "good_weeks_this_period": 0,
+        "how": {
+          "result_label": "In the jar",
+          "result_paise": 0,
+          "terms": [
+            {
+              "label": "Put in",
+              "paise": 0
+            },
+            {
+              "label": "Swept to goals",
+              "paise": 0
+            },
+            {
+              "label": "Treats",
+              "paise": 0
+            },
+            {
+              "label": "Taken by withdrawals",
+              "paise": 0
+            }
+          ]
+        },
+        "line_paise": 0,
+        "locked_paise": 0,
+        "on": false,
+        "proposal": null,
+        "sweeps_due": [],
+        "unlocked_paise": 0
+      },
       "upcoming": [
         {
           "amount_paise": 3000000,
@@ -8622,6 +9051,11 @@
             "paise": 0
           },
           {
+            "key": "treat_jar",
+            "label": "Treat jar",
+            "paise": 0
+          },
+          {
             "key": "plain_savings",
             "label": "Savings",
             "paise": 5000000
@@ -8935,6 +9369,40 @@
       },
       "status": "yellow",
       "today": "2026-10-05",
+      "treat_jar": {
+        "balance_paise": 0,
+        "budget_paise": 0,
+        "cap_paise": 0,
+        "good_weeks_this_period": 0,
+        "how": {
+          "result_label": "In the jar",
+          "result_paise": 0,
+          "terms": [
+            {
+              "label": "Put in",
+              "paise": 0
+            },
+            {
+              "label": "Swept to goals",
+              "paise": 0
+            },
+            {
+              "label": "Treats",
+              "paise": 0
+            },
+            {
+              "label": "Taken by withdrawals",
+              "paise": 0
+            }
+          ]
+        },
+        "line_paise": 0,
+        "locked_paise": 0,
+        "on": false,
+        "proposal": null,
+        "sweeps_due": [],
+        "unlocked_paise": 0
+      },
       "upcoming": [
         {
           "amount_paise": 3000000,
@@ -9468,6 +9936,11 @@
             "paise": 0
           },
           {
+            "key": "treat_jar",
+            "label": "Treat jar",
+            "paise": 0
+          },
+          {
             "key": "plain_savings",
             "label": "Savings",
             "paise": 5000000
@@ -9769,6 +10242,40 @@
       },
       "status": "red",
       "today": "2026-10-05",
+      "treat_jar": {
+        "balance_paise": 0,
+        "budget_paise": 0,
+        "cap_paise": 0,
+        "good_weeks_this_period": 0,
+        "how": {
+          "result_label": "In the jar",
+          "result_paise": 0,
+          "terms": [
+            {
+              "label": "Put in",
+              "paise": 0
+            },
+            {
+              "label": "Swept to goals",
+              "paise": 0
+            },
+            {
+              "label": "Treats",
+              "paise": 0
+            },
+            {
+              "label": "Taken by withdrawals",
+              "paise": 0
+            }
+          ]
+        },
+        "line_paise": 0,
+        "locked_paise": 0,
+        "on": false,
+        "proposal": null,
+        "sweeps_due": [],
+        "unlocked_paise": 0
+      },
       "upcoming": [
         {
           "amount_paise": 3000000,
@@ -10335,6 +10842,11 @@
             "paise": 0
           },
           {
+            "key": "treat_jar",
+            "label": "Treat jar",
+            "paise": 0
+          },
+          {
             "key": "plain_savings",
             "label": "Savings",
             "paise": 1003900
@@ -10604,6 +11116,40 @@
       },
       "status": "red",
       "today": "2026-10-05",
+      "treat_jar": {
+        "balance_paise": 0,
+        "budget_paise": 0,
+        "cap_paise": 0,
+        "good_weeks_this_period": 0,
+        "how": {
+          "result_label": "In the jar",
+          "result_paise": 0,
+          "terms": [
+            {
+              "label": "Put in",
+              "paise": 0
+            },
+            {
+              "label": "Swept to goals",
+              "paise": 0
+            },
+            {
+              "label": "Treats",
+              "paise": 0
+            },
+            {
+              "label": "Taken by withdrawals",
+              "paise": 0
+            }
+          ]
+        },
+        "line_paise": 0,
+        "locked_paise": 0,
+        "on": false,
+        "proposal": null,
+        "sweeps_due": [],
+        "unlocked_paise": 0
+      },
       "upcoming": [
         {
           "amount_paise": 3000000,
@@ -11135,6 +11681,11 @@
             "paise": 2400000
           },
           {
+            "key": "treat_jar",
+            "label": "Treat jar",
+            "paise": 0
+          },
+          {
             "key": "plain_savings",
             "label": "Savings",
             "paise": 0
@@ -11355,6 +11906,40 @@
       },
       "status": "green",
       "today": "2026-12-10",
+      "treat_jar": {
+        "balance_paise": 0,
+        "budget_paise": 0,
+        "cap_paise": 0,
+        "good_weeks_this_period": 0,
+        "how": {
+          "result_label": "In the jar",
+          "result_paise": 0,
+          "terms": [
+            {
+              "label": "Put in",
+              "paise": 0
+            },
+            {
+              "label": "Swept to goals",
+              "paise": 0
+            },
+            {
+              "label": "Treats",
+              "paise": 0
+            },
+            {
+              "label": "Taken by withdrawals",
+              "paise": 0
+            }
+          ]
+        },
+        "line_paise": 0,
+        "locked_paise": 0,
+        "on": false,
+        "proposal": null,
+        "sweeps_due": [],
+        "unlocked_paise": 0
+      },
       "upcoming": [
         {
           "amount_paise": 2200000,

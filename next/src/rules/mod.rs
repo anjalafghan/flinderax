@@ -3,6 +3,7 @@
 pub mod alerts;
 pub mod classify;
 pub mod date_groups;
+pub mod digest;
 pub mod dates;
 pub mod health;
 pub mod ingest;

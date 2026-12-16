@@ -172,28 +172,24 @@ pub(crate) fn refills(g: &GoalIn) -> Vec<(i32, i64)> {
     out
 }
 
-/// This month for every goal. Needs share `savings` (this month's savings after the SIP) in two
-/// passes: first each dated need gets its monthly share in priority order (so an early goal can't
-/// starve a later one that has a date to keep), then what is left goes strictly by priority, the
-/// first taking all it still needs before the next gets anything. Wants (envelopes) each take their
-/// set monthly amount, or what is left to save spread over the months to their date, out of the
-/// spending allowance ([`envelopes::want_share`]). All arithmetic
-/// saturates, so an absurd target can't wrap into negative money.
-pub fn goal_plan(goals: &[GoalIn], savings: i64, today: Date) -> Vec<GoalPlan> {
+/// One goal on its way through [`goal_plan`]: its draws, effective date, what it still needs and
+/// its pace a month.
+struct Row<'a> {
+    g: &'a GoalIn,
+    d: Drawn,
+    by: Option<Date>,
+    remaining: i64,
+    months_left: i64,
+    pace: i64,
+}
+
+/// Every goal in plan order (needs before wants, by priority, dated before undated, by date).
+fn rows(goals: &[GoalIn], today: Date) -> Vec<Row<'_>> {
     let mut order: Vec<&GoalIn> = goals.iter().collect();
     // A skipped goal keeps its place: it is ordered by its date before the skip (S2-R29).
     let date_of = |g: &GoalIn| if g.skipped { g.by.map(|by| add(by, -1)) } else { g.by };
     order.sort_by_key(|g| (g.bucket == GoalBucket::Wants, g.priority, g.by.is_none(), date_of(g)));
-    let mut left = savings.max(0);
-    struct Row<'a> {
-        g: &'a GoalIn,
-        d: Drawn,
-        by: Option<Date>,
-        remaining: i64,
-        months_left: i64,
-        pace: i64,
-    }
-    let rows: Vec<Row> = order
+    order
         .into_iter()
         .map(|g| {
             let d = drawn(g);
@@ -206,21 +202,69 @@ pub fn goal_plan(goals: &[GoalIn], savings: i64, today: Date) -> Vec<GoalPlan> {
             let pace = if by.is_some() { per_month(remaining, months_left) } else { 0 };
             Row { g, d, by, remaining, months_left, pace }
         })
-        .collect();
-    // Pass one: each dated need its monthly share, by priority.
-    let first: Vec<i64> = rows
-        .iter()
+        .collect()
+}
+
+/// Pass one: each dated need its monthly share, by priority, out of `left` (lowered by each).
+fn pass_one(rows: &[Row], left: &mut i64) -> Vec<i64> {
+    rows.iter()
         .map(|r| {
             let share = match (r.g.bucket, r.g.bought) {
                 // S2-R28: bought this period: what was already moved for it, and no more.
-                (GoalBucket::Needs, true) => r.g.moved_this_period().max(0).min(left),
-                (GoalBucket::Needs, false) => r.pace.min(left),
+                (GoalBucket::Needs, true) => r.g.moved_this_period().max(0).min(*left),
+                (GoalBucket::Needs, false) => r.pace.min(*left),
                 (GoalBucket::Wants, _) => 0,
             };
-            left -= share;
+            *left -= share;
             share
         })
-        .collect();
+        .collect()
+}
+
+/// One goal as the treat line sees it (F-C4): in plan order, with its pass-one share on the
+/// savings given, what it still needs this month beyond it, and whether it is done or dated.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FirstPass {
+    pub id: String,
+    pub need: bool,
+    pub safety_net: bool,
+    pub done: bool,
+    pub dated: bool,
+    pub first: i64,
+    /// What it still needs beyond `first` (pass two's most).
+    pub more: i64,
+}
+
+/// [`goal_plan`]'s order and pass one alone, on `savings` (F-C4).
+pub fn first_pass(goals: &[GoalIn], savings: i64, today: Date) -> Vec<FirstPass> {
+    let rows = rows(goals, today);
+    let mut left = savings.max(0);
+    let first = pass_one(&rows, &mut left);
+    rows.iter()
+        .zip(first)
+        .map(|(r, first)| FirstPass {
+            id: r.g.id.clone(),
+            need: r.g.bucket == GoalBucket::Needs,
+            safety_net: r.g.safety_net,
+            done: r.g.saved.saturating_sub(r.d.total) >= r.g.target,
+            dated: r.by.is_some(),
+            first,
+            more: if r.g.bucket == GoalBucket::Needs && !r.g.bought { r.remaining.saturating_sub(first).max(0) } else { 0 },
+        })
+        .collect()
+}
+
+/// This month for every goal. Needs share `savings` (this month's savings after the SIP) in two
+/// passes: first each dated need gets its monthly share in priority order (so an early goal can't
+/// starve a later one that has a date to keep), then what is left goes strictly by priority, the
+/// first taking all it still needs before the next gets anything. Wants (envelopes) each take their
+/// set monthly amount, or what is left to save spread over the months to their date, out of the
+/// spending allowance ([`envelopes::want_share`]). All arithmetic
+/// saturates, so an absurd target can't wrap into negative money.
+pub fn goal_plan(goals: &[GoalIn], savings: i64, today: Date) -> Vec<GoalPlan> {
+    let rows = rows(goals, today);
+    let mut left = savings.max(0);
+    let first = pass_one(&rows, &mut left);
     let mut out = Vec::new();
     for (Row { g, d, by, remaining, months_left, pace }, first) in rows.into_iter().zip(first) {
         let saved = g.saved.saturating_sub(d.total);

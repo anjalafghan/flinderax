@@ -91,6 +91,13 @@ fn archived_in(input: &PlanInput, account_id: &str) -> Vec<GoalPlan> {
         .collect()
 }
 
+/// The treat jar's locked money a dip in `account_id` may take: all of it in the reserve that holds
+/// the jar (the first), nothing in any other account.
+fn jar_locked_in(input: &PlanInput, plan: &Plan, account_id: &str) -> i64 {
+    let holds = Accounts::of(&input.accounts).reserve.first().is_some_and(|r| r.id == account_id);
+    if holds { plan.treat_jar.locked_paise } else { 0 }
+}
+
 /// [`validate`] against `goals`.
 fn validate_among(input: &PlanInput, goals: &[GoalPlan], q: &QuestionOut, parts: &[AnswerPart]) -> Result<(), AnswerRefusal> {
     if before_account(&q.txn_id).is_some() && parts.len() > 1 {
@@ -180,6 +187,11 @@ fn apply(input: &mut PlanInput, q: &QuestionOut, parts: &[AnswerPart], draws: &[
         x.myself_gap = myself_gap.min(uncovered).max(0);
     }
     for d in draws {
+        // S4-M20: a draw on the jar's locked money comes off the jar.
+        if d.goal_id.as_deref() == Some(super::treat_jar::TREAT_JAR_REF) {
+            input.treat.draws.push((q.on, d.amount_paise));
+            continue;
+        }
         let goals = input.goals.iter_mut().chain(input.archived_goals.iter_mut());
         if let Some(goal) = d.goal_id.as_ref().and_then(|g| goals.into_iter().find(|x| &x.id == g)) {
             goal.draws.push(GoalDraw { amount: d.amount_paise, on: q.on, refill_monthly: d.refill_monthly_paise });
@@ -193,6 +205,9 @@ type Done = HashMap<String, (Vec<DrawOut>, i64)>;
 /// The input and plan with every transaction's answer replayed (and untaken draws rerouted).
 fn with_answers(input: &PlanInput) -> (PlanInput, Plan, Done) {
     let mut cur = input.clone();
+    // The treat jar's decided weeks, once for every pass (F-M22); its draws come from the answers.
+    cur.treat.decided = crate::rules::week::out::decided(input);
+    cur.treat.draws.clear();
     cur.answers.clear();
     cur.before_answers.clear();
     let on_of = |a: &AnswerIn| input.questions.iter().find(|q| q.txn_id == a.txn_id).map(|q| q.on);
@@ -224,7 +239,7 @@ fn with_answers(input: &PlanInput) -> (PlanInput, Plan, Done) {
         }
         let bills = bills_paid(&cur, &a.parts, q.on);
         let holds = bill_holds(at_input, at_plan, &q.account_id, &bills);
-        let Ok(Allocated { draws, myself_gap }) = allocated(&q, &a.parts, reserve, &at_plan.budget.goals, &archived_in(at_input, &q.account_id), &holds) else { continue };
+        let Ok(Allocated { draws, myself_gap }) = allocated(&q, &a.parts, reserve, &at_plan.budget.goals, &archived_in(at_input, &q.account_id), &holds, jar_locked_in(at_input, at_plan, &q.account_id)) else { continue };
         let covered = draws.iter().map(|d| d.amount_paise).fold(q.free_before_paise.max(0), i64::saturating_add);
         apply(&mut cur, &q, &a.parts, &draws, q.amount_paise.saturating_sub(covered).max(0), myself_gap);
         for (cid, due, amount) in bills {
@@ -413,7 +428,7 @@ pub fn run(input: &PlanInput) -> Plan {
         if amount > 0
             && validate_among(&cur, &given_targets(&cur, &p), &before_question(&b.account_id, total(&b.parts), 0, input.today, Vec::new()), &b.parts).is_ok()
             && let Some(reserve) = p.accounts.iter().find(|x| x.account_id == b.account_id)
-            && let Ok(draws) = allocate_among(&q, &parts, reserve, &p.budget.goals, &archived_in(&cur, &b.account_id), &[])
+            && let Ok(draws) = allocate_among(&q, &parts, reserve, &p.budget.goals, &archived_in(&cur, &b.account_id), &[], jar_locked_in(&cur, &p, &b.account_id))
         {
             apply(&mut cur, &q, &parts, &draws, 0, 0);
             applied.insert(b.account_id.clone(), so_far.saturating_add(amount));

@@ -32,6 +32,9 @@ pub mod spare;
 pub mod spending;
 pub mod tap_cover;
 pub mod transfers;
+pub mod treat_jar;
+pub mod treats;
+pub mod treats_apply;
 pub mod wants;
 
 use serde::Serialize;
@@ -103,6 +106,8 @@ pub struct Plan {
     /// The weekly check: this week and last, the run, food nudges (Stage 4). Worked out on the
     /// final pass only (`replay::run`, F-M22); a replayed pass leaves it empty.
     pub week: crate::rules::week::out::WeekOut,
+    /// The treat jar today (Stage 4).
+    pub treat_jar: treat_jar::TreatJarOut,
     /// The four pots: Myself, Dates, Needs and Savings (Stage 5).
     pub pots: pots::Pots,
     /// The month in one sentence (S5-R10).
@@ -133,7 +138,9 @@ pub(crate) fn plan_once(input: &PlanInput) -> Plan {
     let recovery = period::recovery_of(input, cash.free_before_top_up, cash.alloc_unfunded);
     let (next_income, label, next_period) = period::next_period_of(input, &period);
     let funds = bills::sinking_funds(input, &budget);
+    let treat_jar = treat_jar::jar(input, &budget, &period);
     let (accounts, questions) = earmarks::earmarks(&EarmarksIn {
+        jar: &treat_jar,
         input,
         accts: &accts,
         period: &period,
@@ -200,6 +207,7 @@ pub(crate) fn plan_once(input: &PlanInput) -> Plan {
         budget,
         spending,
         week: Default::default(),
+        treat_jar,
         pots: Default::default(),
         month_line: String::new(),
     };
@@ -211,7 +219,8 @@ pub(crate) fn plan_once(input: &PlanInput) -> Plan {
 /// [`plan_once`]'s plan with the week worked out (the final pass, F-M22).
 pub(crate) fn with_week(input: &PlanInput, mut p: Plan) -> Plan {
     let period = Period::of(input.today, &input.incomes);
-    p.week = crate::rules::week::out::week_out(input, &p.budget, &period);
+    let unlocked = p.treat_jar.on.then_some(p.treat_jar.unlocked_paise);
+    p.week = crate::rules::week::out::week_out(input, &p.budget, &period, unlocked);
     p
 }
 

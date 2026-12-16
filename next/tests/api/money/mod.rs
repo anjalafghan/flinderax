@@ -15,6 +15,7 @@ mod shortfall;
 mod questions;
 mod summary;
 mod take_backs;
+mod treats;
 mod wants;
 mod taps;
 mod tap_shapes;

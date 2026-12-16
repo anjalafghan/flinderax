@@ -400,6 +400,10 @@ wants: WantsOut,
  */
 week: WeekOut, 
 /**
+ * The treat jar today (Stage 4).
+ */
+treat_jar: TreatJarOut, 
+/**
  * The four pots: Myself, Dates, Needs and Savings (Stage 5).
  */
 pots: Pots, 
@@ -885,7 +889,7 @@ export type Earmark = { kind: EarmarkKind, label: string, paise: number,
  */
 ref_id: string | null, };
 
-export type EarmarkKind = "need_goal" | "envelope" | "to_move_back" | "bill_set_aside" | "fixed_payments" | "card_money" | "card_money_to_move" | "tapped_not_seen" | "savings_to_move" | "dates" | "left_to_spend" | "locked";
+export type EarmarkKind = "need_goal" | "envelope" | "to_move_back" | "treat_jar" | "bill_set_aside" | "fixed_payments" | "card_money" | "card_money_to_move" | "tapped_not_seen" | "savings_to_move" | "dates" | "left_to_spend" | "locked";
 
 export type Gap = { paise: number, 
 /**
@@ -1290,7 +1294,11 @@ hold: string,
 /**
  * It can be skipped (or put back) this pay period: its money has not gone to the reserve yet.
  */
-can_skip: boolean, id: string, name: string, bucket: GoalBucket, target_paise: number, 
+can_skip: boolean, 
+/**
+ * A need that is part of the safety net: the treat line waits for it (Stage 4).
+ */
+safety_net: boolean, id: string, name: string, bucket: GoalBucket, target_paise: number, 
 /**
  * Contributions less draws.
  */
@@ -1372,7 +1380,11 @@ hold?: string,
 /**
  * A want's set monthly amount, 0 up to its target (F-I8); none follows its date. Needs have none.
  */
-monthly_paise?: number, };
+monthly_paise?: number, 
+/**
+ * A need that is part of the safety net (F-I15); a want can't be. None leaves it as it is.
+ */
+safety_net?: boolean, };
 
 export type ArchivedGoal = { goal_id: string, name: string, target_paise: number, saved_paise: number, };
 
@@ -1635,6 +1647,85 @@ export type FoodBody = {
 day: string, healthy: boolean, };
 
 export type TargetsBody = { gym_days: number, healthy_days: number, };
+
+export type TreatJarOut = { 
+/**
+ * The jar has started (`since` on or before this period).
+ */
+on: boolean, 
+/**
+ * This period's line (the budget it was frozen at, else today's).
+ */
+budget_paise: number, 
+/**
+ * What the savings split gives it this month.
+ */
+line_paise: number, 
+/**
+ * Fills less sweeps, treats and draws: the reserve's `treat_jar` earmark plus treats still to
+ * move.
+ */
+balance_paise: number, unlocked_paise: number, 
+/**
+ * `balance − unlocked` (F-I1).
+ */
+locked_paise: number, 
+/**
+ * The most unlocked money that carries (three months' budget).
+ */
+cap_paise: number, good_weeks_this_period: number, sweeps_due: Array<SweepDue>, proposal: TreatProposal | null, how: How, };
+
+export type SweepDue = { period_key: string, amount_paise: number, parts: Array<SweepPart>, };
+
+export type SweepPart = { goal_id: string, amount_paise: number, };
+
+export type TreatProposal = { paise: number, 
+/**
+ * "January money".
+ */
+from_label: string, text: string, };
+
+export type TreatKind = "money" | "free";
+
+export type TreatsOut = { jar: TreatJarOut, treats: Array<TreatOut>, open: Array<OpenTreat>, };
+
+export type TreatOut = { id: string, name: string, kind: TreatKind, cost_paise: number | null, unlock_weeks: number | null, unlock_jar_paise: number | null, state: TreatState, last_enjoyed: string | null, };
+
+export type OpenTreat = { claim_id: string, treat_id: string, name: string, on: string, take_back_id: string | null, 
+/**
+ * What waits to move (0 for a free treat).
+ */
+amount_paise: number, 
+/**
+ * "Move ₹250 from Kotak to HDFC", for a money treat still to move.
+ */
+move_text: string | null, };
+
+export type TreatState = "unlocked" | { "locked": string };
+
+export type TreatBody = { treat_id: string | null, name: string, kind: "money" | "free", cost_paise: number | null, unlock_weeks: number | null, unlock_jar_paise: number | null, };
+
+export type TreatIdBody = { treat_id: string, };
+
+export type EnjoyBody = { treat_id: string, expect_unlocked_paise: number, };
+
+export type ClaimBody = { claim_id: string, };
+
+export type TreatMovedBody = { take_back_id: string, };
+
+export type TreatBudgetBody = { answer: "approve" | "decline", paise: number, };
+
+export type TreatSettingsBody = { on: boolean, };
+
+export type PushStatus = { 
+/**
+ * What the browser needs to subscribe; none when the server has no VAPID key.
+ */
+public_key: string | null, subscribed: boolean, };
+
+export type SubscribeBody = { endpoint: string, p256dh: string, auth: string, };
+
+export type UnsubscribeBody = { endpoint: string, };
 
 export type PeopleOut = { people: Array<PersonRow>, 
 /**

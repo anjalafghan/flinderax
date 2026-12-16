@@ -1437,6 +1437,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "ts-rs",
+ "web-push-native",
 ]
 
 [[package]]

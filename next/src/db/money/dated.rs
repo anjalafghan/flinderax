@@ -269,6 +269,11 @@ pub async fn allocation_moves(conn: &mut SqliteConnection, user_id: &str, period
     Ok(counted_moves(conn, user_id, Some(period_key), offset_minutes).await?.into_iter().map(|(_, m)| m).collect())
 }
 
+/// [`allocation_moves`] of every period: (period key, move).
+pub async fn every_counted_move(conn: &mut SqliteConnection, user_id: &str, offset_minutes: i64) -> sqlx::Result<Vec<(String, MoveIn)>> {
+    counted_moves(conn, user_id, None, offset_minutes).await
+}
+
 /// [`allocation_moves`] of one period, or of every period: (period key, move).
 async fn counted_moves(conn: &mut SqliteConnection, user_id: &str, period_key: Option<&str>, offset_minutes: i64) -> sqlx::Result<Vec<(String, MoveIn)>> {
     type Row = (i64, String, String, String, i64, String, Option<String>, Option<String>, Option<String>, Option<String>);

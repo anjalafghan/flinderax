@@ -17,6 +17,7 @@ pub mod settle;
 pub mod transfer_cover;
 pub mod tap_links;
 pub mod transfer_tags;
+pub mod treats;
 pub mod transfers;
 pub mod wants;
 
@@ -188,7 +189,8 @@ pub(crate) async fn load_input_with(conn: &mut SqliteConnection, user_id: &str, 
     let take_backs = wants::load_take_backs(conn, user_id, offset_minutes).await?;
     let emis = cards::load_emis(conn, user_id, today).await?;
     let week = if with_week { Box::pin(crate::db::week::load(conn, user_id, today, period.start, offset_minutes, &incomes, accounts.iter().any(|a| a.role == Role::Spending))).await? } else { Default::default() };
-    Ok(PlanInput {
+    let treat = treats::load(conn, user_id, offset_minutes).await?;
+    let mut input = PlanInput {
         today,
         accounts,
         incomes,
@@ -213,7 +215,10 @@ pub(crate) async fn load_input_with(conn: &mut SqliteConnection, user_id: &str, 
         take_backs,
         emis,
         week,
-    })
+        treat,
+    };
+    treats::last_period(conn, user_id, &mut input, offset_minutes).await?;
+    Ok(input)
 }
 
 /// S3-R27: what a take back's tap took of a debit answered "moved to spending" is that part of the

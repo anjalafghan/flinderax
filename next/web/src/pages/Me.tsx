@@ -6,6 +6,8 @@ import { pillClass } from "@/components/ui/panel";
 import { DatesSettingsCards } from "@/joy/pages/SettingsPage";
 import { BankTexts } from "@/me/BankTexts";
 import { Connector } from "@/me/Connector";
+import { Notifications } from "@/me/Notifications";
+import { WeekCard } from "@/me/WeekCard";
 import { cn } from "@/utils/cn";
 import "@/joy/styles/index.css";
 import "@/joy/styles/app.css";
@@ -25,6 +27,8 @@ export default function MePage() {
     <main id="main" tabIndex={-1} className="mx-auto w-full max-w-[1200px] px-4 py-6 md:px-8 md:py-8">
       <h1 className="m-0 text-page-title text-foreground">Settings</h1>
       <div className="mt-6 flex flex-col gap-6">
+        <WeekCard />
+        <Notifications />
         <Connector />
         <BankTexts />
       </div>

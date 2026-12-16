@@ -43,6 +43,12 @@ pub struct Config {
     /// The secret the scheduled backup pull sends (`BACKUP_RUN_TOKEN`, else the old app's fallback
     /// `PUSH_RUN_TOKEN`; at least 8 characters). Unset, the `/api/internal` routes are a 404.
     pub backup_run_token: Option<String>,
+    /// `PUSH_RUN_TOKEN` (at least 8 characters): the secret of `/api/internal/push/run`. Unset,
+    /// that route is a 404.
+    pub push_run_token: Option<String>,
+    /// `VAPID_PRIVATE_KEY` (base64url) and `VAPID_CONTACT` (`mailto:…`): the push sender's key.
+    pub vapid_private_key: Option<String>,
+    pub vapid_contact: String,
 }
 
 /// The database file a `sqlite:` URL names, or `None` for an in-memory one.
@@ -101,6 +107,9 @@ impl Config {
             }),
             backup_keep: get("BACKUP_KEEP").and_then(|v| v.parse().ok()).filter(|n| *n >= 1).unwrap_or(7),
             backup_run_token: ["BACKUP_RUN_TOKEN", "PUSH_RUN_TOKEN"].iter().find_map(|k| get(k).filter(|t| t.len() >= 8)),
+            push_run_token: get("PUSH_RUN_TOKEN").filter(|t| t.len() >= 8),
+            vapid_private_key: get("VAPID_PRIVATE_KEY").filter(|k| !k.trim().is_empty()),
+            vapid_contact: get("VAPID_CONTACT").unwrap_or_else(|| "mailto:admin@joy.fly.dev".into()),
             url_key,
             paseto_key,
             signup_code: get("SIGNUP_CODE").unwrap_or_default(),

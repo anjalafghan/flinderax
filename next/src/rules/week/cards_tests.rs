@@ -132,7 +132,8 @@ fn a_bill_paid_early_leaves_the_week_its_charges() {
 
 /// A charge counts in the week it was made, though the snapshot that shows it comes the week
 /// after; a purchase with no text is counted when a snapshot shows it; a refund row takes off in
-/// its own week, and a week never reads below 0 (the rest is carried to the next week).
+/// its own week, and a week never reads below 0: the excess is dropped at the end of that week,
+/// never carried (S4-R18).
 #[test]
 fn charges_count_in_their_own_week() {
     let c = CardWeekIn {
@@ -148,10 +149,11 @@ fn charges_count_in_their_own_week() {
     let (start, last) = (date!(2026 - 11 - 25), date!(2026 - 12 - 24));
     let days = card_days(std::slice::from_ref(&c), &[(start, last)], 1);
     let w = weeks(&days, start, last);
-    // The refund week reads 0 and carries -₹4,000 into the week of 21 Dec (₹5,000 charged); the
-    // 22nd's snapshot shows nothing the charges missed. The weeks add up to the month.
-    assert_eq!(w, vec![0, 1_000_000, 500_000, 0, 100_000], "{days:?}");
-    assert_eq!(w.iter().sum::<i64>(), c.snaps.spent(start, last).unwrap().0);
+    // The refund week reads 0 and its -₹4,000 is dropped there (S4-R18): the week of 21 Dec reads
+    // its own ₹5,000. The 22nd's snapshot shows nothing the charges missed. The weeks add up to at
+    // least the month (never more optimistic).
+    assert_eq!(w, vec![0, 1_000_000, 500_000, 0, 500_000], "{days:?}");
+    assert!(w.iter().sum::<i64>() >= c.snaps.spent(start, last).unwrap().0);
 }
 
 /// S4-R16 (N1): pay on the 25th; cycle (10, 28); ₹40,000 billed on 10 Dec and paid early on

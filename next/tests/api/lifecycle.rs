@@ -222,6 +222,7 @@ const DENIED: &[(&str, &str)] = &[
     ("api_tokens", "credentials: exporting them would keep a remote connector authorized"),
     ("ingest_keys", "a hash of the SMS forwarder's key"),
     ("push_subscriptions", "device endpoints and keys, dropped on every copy"),
+    ("push_sent", "which digests went out, kept 14 days so a doubled run sends nothing"),
     ("idempotency_keys", "replay records of recent requests: kept 7 days, pruned daily by `http::housekeeping`"),
     ("server_errors", "per-route 5xx counts, nobody's data"),
     ("couples", "membership only; the export is already scoped by it"),

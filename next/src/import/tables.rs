@@ -79,6 +79,7 @@ pub const NEW_EMPTY: &[(&str, &str)] = &[
     ("treat_claims", "the jar starts at the first pay period after the import"),
     ("treat_months", "the jar starts at the first pay period after the import"),
     ("treat_jar", "the jar starts at the first pay period after the import"),
+    ("push_sent", "which digests went out today: the new app's runs record their own"),
     // Money-first cutover (D7).
     ("date_group_skips", "new: nobody has answered \"Was this one date?\" yet"),
 ];

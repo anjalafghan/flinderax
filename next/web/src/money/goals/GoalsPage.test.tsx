@@ -23,6 +23,7 @@ const goal = (over: Partial<GoalOut>): GoalOut => ({
   repeat_months: null,
   hold: "move",
   can_skip: true,
+  safety_net: false,
   target_paise: 12_000_000,
   saved_paise: 4_000_000,
   this_month_paise: 2_000_000,
@@ -166,6 +167,17 @@ describe("GoalsPage", () => {
     expect(posts[0]!.url).toBe("/api/goals/update");
     expect(posts[0]!.body).toMatchObject({ goal_id: "g1", target_date: "2027-03-01", bucket: "wants", kind: "custom", hold: "move" });
     expect(posts[0]!.body).not.toHaveProperty("by");
+  });
+
+  test("a need can join the safety net from its form (F-I15)", async () => {
+    const posts = serve([goal({ bucket: "needs", target_date: null, ready_by: null })]);
+    page();
+    fireEvent.click(await screen.findByRole("button", { name: "Edit Laptop" }));
+    const form = screen.getByRole("form", { name: "Edit Laptop" });
+    fireEvent.click(within(form).getByRole("checkbox", { name: "Part of the safety net" }));
+    fireEvent.click(within(form).getByRole("button", { name: "Save goal" }));
+    await waitFor(() => expect(posts.length).toBe(1));
+    expect(posts[0]!.body).toMatchObject({ goal_id: "g1", bucket: "needs", safety_net: true });
   });
 
   test("an archived goal can be restored", async () => {

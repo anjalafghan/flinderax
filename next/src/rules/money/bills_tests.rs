@@ -51,6 +51,7 @@ fn input(today: Date, commitments: Vec<CommitmentIn>, cards: Vec<CardIn>) -> Pla
         take_backs: Vec::new(),
         emis: Vec::new(),
         week: Default::default(),
+        treat: Default::default(),
     }
 }
 
