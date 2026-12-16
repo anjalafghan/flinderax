@@ -325,3 +325,39 @@ fn as_at_leaves_out_later_jar_entries() {
     assert_eq!(then.treat.fills.iter().map(|f| f.amount).collect::<Vec<_>>(), vec![60_000]);
     assert!(then.treat.draws.is_empty());
 }
+
+/// A dip draws on the jar only in the reserve that holds it (the first): a withdrawal from a second
+/// reserve never takes "treat_jar", and the jar keeps its locked money.
+#[test]
+fn a_dip_in_another_reserve_leaves_the_jar_alone() {
+    use crate::rules::money::input::{AnswerIn, QuestionIn, Role};
+    use crate::rules::money::questions::{AnswerKind, AnswerPart};
+    use crate::rules::money::test_fixtures::acct;
+    let mut i = gold();
+    i.accounts.push(acct("sbi", "SBI", 0, false, Role::Reserve));
+    i.goals.push(GoalIn { account_id: Some("sbi".into()), saved: 500_000, saved_before: 500_000, ..need("car", 1_000_000, 0, None, 3) });
+    i.treat = TreatIn { since: Some(NOV30), setting_paise: 100_000, fills: vec![fill(NOV30, 100_000)], ..Default::default() };
+    i.questions = vec![QuestionIn { txn_id: "t-sbi".into(), account_id: "sbi".into(), merchant: Some("Merchant C".into()), on: date!(2026 - 12 - 09), amount: 600_000, answered: 0, uncovered: 0, myself: 0, myself_gap: 0 }];
+    i.answers = vec![AnswerIn { txn_id: "t-sbi".into(), parts: vec![AnswerPart { kind: AnswerKind::Need, amount_paise: 600_000, goal_id: None, commitment_id: None }] }];
+    let p = plan(&i);
+    let q = p.questions.iter().find(|q| q.txn_id == "t-sbi").unwrap_or_else(|| panic!("the question: {:?}", p.questions));
+    assert!(q.draws.iter().all(|d| d.goal_id.as_deref() != Some(TREAT_JAR_REF)), "no jar draw: {:?}", q.draws);
+    assert!(q.draws.iter().any(|d| d.goal_id.as_deref() == Some("car")), "the dip falls on the need held there: {q:?}");
+    assert_eq!(p.treat_jar.locked_paise, 100_000);
+}
+
+/// S4-R26: turning treats off never sweeps the jar's earned (unlocked) money to the needs: a closed
+/// period with no line (budget 0) has no three-months cap to go past; the jar stays as it is.
+#[test]
+fn turning_treats_off_keeps_the_earned_money() {
+    let mut i = jar_input();
+    i.treat.since = Some(OCT30);
+    i.treat.months = vec![month(OCT30), JarMonthIn { budget: 0, ..month(NOV30) }];
+    i.treat.fills = vec![fill(OCT30, 100_000)];
+    i.treat.decided = weeks(date!(2026 - 10 - 26), &[true; 5]);
+    i.treat.setting_paise = 0;
+    i.today = date!(2027 - 01 - 20);
+    let o = out(&i);
+    assert!(o.sweeps_due.is_empty(), "nothing swept: {:?}", o.sweeps_due);
+    assert_eq!((o.balance_paise, o.unlocked_paise), (100_000, 100_000));
+}

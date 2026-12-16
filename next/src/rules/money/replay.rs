@@ -91,6 +91,13 @@ fn archived_in(input: &PlanInput, account_id: &str) -> Vec<GoalPlan> {
         .collect()
 }
 
+/// The treat jar's locked money a dip in `account_id` may take: all of it in the reserve that holds
+/// the jar (the first), nothing in any other account.
+fn jar_locked_in(input: &PlanInput, plan: &Plan, account_id: &str) -> i64 {
+    let holds = Accounts::of(&input.accounts).reserve.first().is_some_and(|r| r.id == account_id);
+    if holds { plan.treat_jar.locked_paise } else { 0 }
+}
+
 /// [`validate`] against `goals`.
 fn validate_among(input: &PlanInput, goals: &[GoalPlan], q: &QuestionOut, parts: &[AnswerPart]) -> Result<(), AnswerRefusal> {
     if before_account(&q.txn_id).is_some() && parts.len() > 1 {
@@ -232,7 +239,7 @@ fn with_answers(input: &PlanInput) -> (PlanInput, Plan, Done) {
         }
         let bills = bills_paid(&cur, &a.parts, q.on);
         let holds = bill_holds(at_input, at_plan, &q.account_id, &bills);
-        let Ok(Allocated { draws, myself_gap }) = allocated(&q, &a.parts, reserve, &at_plan.budget.goals, &archived_in(at_input, &q.account_id), &holds, at_plan.treat_jar.locked_paise) else { continue };
+        let Ok(Allocated { draws, myself_gap }) = allocated(&q, &a.parts, reserve, &at_plan.budget.goals, &archived_in(at_input, &q.account_id), &holds, jar_locked_in(at_input, at_plan, &q.account_id)) else { continue };
         let covered = draws.iter().map(|d| d.amount_paise).fold(q.free_before_paise.max(0), i64::saturating_add);
         apply(&mut cur, &q, &a.parts, &draws, q.amount_paise.saturating_sub(covered).max(0), myself_gap);
         for (cid, due, amount) in bills {
@@ -421,7 +428,7 @@ pub fn run(input: &PlanInput) -> Plan {
         if amount > 0
             && validate_among(&cur, &given_targets(&cur, &p), &before_question(&b.account_id, total(&b.parts), 0, input.today, Vec::new()), &b.parts).is_ok()
             && let Some(reserve) = p.accounts.iter().find(|x| x.account_id == b.account_id)
-            && let Ok(draws) = allocate_among(&q, &parts, reserve, &p.budget.goals, &archived_in(&cur, &b.account_id), &[], p.treat_jar.locked_paise)
+            && let Ok(draws) = allocate_among(&q, &parts, reserve, &p.budget.goals, &archived_in(&cur, &b.account_id), &[], jar_locked_in(&cur, &p, &b.account_id))
         {
             apply(&mut cur, &q, &parts, &draws, 0, 0);
             applied.insert(b.account_id.clone(), so_far.saturating_add(amount));

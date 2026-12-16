@@ -7,7 +7,7 @@
 //! the period is closed and its last week frozen is swept to the next need goal as a real
 //! contribution (F-C3: only goals held in the jar's reserve, each up to what it still needs; the
 //! rest stays free savings). Unlocked money carries for up to three months' budget; beyond that it
-//! is swept too. A money treat leaves as a `treat` take back.
+//! is swept too, except at the close of a period with no line (treats off, S4-R26). A money treat leaves as a `treat` take back.
 //!
 //! The jar moves no paise by itself: fills, unlocks and sweeps only relabel money already in the
 //! reserve; "I moved it" on a treat's take back is the only move (reserve → spending account).
@@ -336,7 +336,9 @@ pub fn jar(input: &PlanInput, b: &Budget, period: &Period) -> TreatJarOut {
         });
         let locked = filled.saturating_sub(eff).max(0);
         if closed {
-            let excess = available.saturating_sub(CAP_MONTHS.saturating_mul(budget)).max(0);
+            // S4-R26: a period with no line (treats off) has no cap to go past: the earned money
+            // stays in the jar until treats are back on or it is spent.
+            let excess = if budget > 0 { available.saturating_sub(CAP_MONTHS.saturating_mul(budget)).max(0) } else { 0 };
             available -= excess;
             let raw = locked.saturating_add(excess).saturating_sub(swept).max(0);
             // S4-M20: what withdrawals took of locked money is not swept again.
