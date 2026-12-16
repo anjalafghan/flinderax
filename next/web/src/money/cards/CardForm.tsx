@@ -10,7 +10,8 @@ import { moneyKeys, useAccounts, useWrite } from "../api";
 
 const fieldClass = "flex min-w-0 flex-col gap-1 text-label-sm text-muted-foreground";
 
-const useSaveCard = (path: "create" | "update") => useWrite<CardPayload, CardId>(`/api/card/${path}`, [moneyKeys.cards]);
+const useSaveCard = (path: "create" | "update") =>
+  useWrite<CardPayload, CardId>(path === "create" ? "/api/card/create" : "/api/card/update", [moneyKeys.cards]);
 const useDeleteCard = () => useWrite<{ card_id: string }, CardId>("/api/card/delete", [moneyKeys.cards]);
 
 type Draft = { name: string; bank: string; last4: string; statement: string; due: string; limit: string; payFrom: string };
