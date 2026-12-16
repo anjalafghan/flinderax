@@ -1,3 +1,4 @@
+import { PageTitle } from "@/components/ui/page-title";
 import { Panel, SectionHead, pillClass } from "@/components/ui/panel";
 import { inr } from "@/money/format";
 import type { DayView, WeekView } from "@/services/generated";
@@ -82,8 +83,8 @@ export function Week() {
   const w = week.data;
   if (!w) return null;
   return (
-    <section aria-labelledby="week-h" className="flex flex-col gap-4">
-      <SectionHead id="week-h" title="This week" note={`${w.run} in a row · best ${w.best_run}`} />
+    <section aria-label="This week" className="flex flex-col gap-4">
+      <PageTitle title="This week" sub={`${w.run} in a row · best ${w.best_run}`} />
       {w.food.map((f) => (
         <Panel key={f.day} as="div" className="flex items-center justify-between gap-3">
           <p className="m-0 text-body-md">{f.text}</p>

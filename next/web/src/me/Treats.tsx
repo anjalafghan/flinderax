@@ -1,6 +1,7 @@
 import { useState } from "react";
 
 import { Input } from "@/components/ui/input";
+import { PageTitle } from "@/components/ui/page-title";
 import { Panel, SectionHead, pillClass } from "@/components/ui/panel";
 import { inr } from "@/money/format";
 import { paiseToInput } from "@/utils/money";
@@ -136,8 +137,8 @@ export function Treats() {
   const t = treats.data;
   if (!t) return null;
   return (
-    <section aria-labelledby="treats-h" className="flex flex-col gap-4">
-      <SectionHead id="treats-h" title="Treats" />
+    <section aria-label="Treats" className="flex flex-col gap-4">
+      <PageTitle title="Treats" />
       <Jar t={t} />
       {t.open.map((o) => (
         <Panel key={o.claim_id} as="div" className="flex flex-col gap-2">
