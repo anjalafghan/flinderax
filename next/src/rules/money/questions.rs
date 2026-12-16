@@ -22,9 +22,9 @@ use time::Date;
 use super::earmarks::{AccountEarmarks, EarmarkKind, QuestionOut};
 use super::goals::GoalPlan;
 use super::input::{BankRow, BillSetAside, CommitmentIn, GoalBucket, PlanInput, Role};
-use super::income::is_card_payment_credit;
 use super::spending::matched_payments;
-use crate::rules::{alerts::debit_kind, ingest::is_card_bill_payment, pairing::{nearest_pairs, Dated}};
+use crate::rules::classify::{Rail, pays_card_bill};
+use crate::rules::pairing::{nearest_pairs, Dated};
 
 /// How far back a reserve debit is still asked about.
 pub const QUESTION_DAYS: i64 = 45;
@@ -56,6 +56,8 @@ pub struct LedgerRow {
     pub category: String,
     pub merchant: Option<String>,
     pub raw: Option<String>,
+    /// Its structural fact (`transactions.rail`).
+    pub rail: Option<Rail>,
 }
 
 impl Dated for LedgerRow {
@@ -104,7 +106,7 @@ pub struct Known {
 /// tie). (credit txn id, debit txn id).
 pub fn cred_pairs(rows: &[LedgerRow]) -> Vec<(String, String)> {
     let mut credits: Vec<&LedgerRow> =
-        rows.iter().filter(|r| !r.debit && is_card_payment_credit("credit", r.merchant.as_deref(), r.raw.as_deref())).collect();
+        rows.iter().filter(|r| !r.debit && r.rail == Some(Rail::CredPassThrough)).collect();
     credits.sort_by(|a, b| (a.on, &a.txn_id).cmp(&(b.on, &b.txn_id)));
     let fits = |credit: &&LedgerRow, d: &LedgerRow| d.debit && d.amount == credit.amount;
     let tiebreak = |credit: &&LedgerRow, d: &LedgerRow| (d.account_id != credit.account_id, d.on, d.txn_id.clone());
@@ -153,7 +155,7 @@ pub fn classify(rows: &[LedgerRow], known: &Known, from: Date, today: Date) -> V
     asked.retain(|&i| {
         let r = &rows[i];
         let text = [r.merchant.as_deref(), r.raw.as_deref()].into_iter().flatten();
-        let by_words = text.into_iter().any(|t| is_card_bill_payment(t) || debit_kind(t) == Some("transfer"));
+        let by_words = text.into_iter().any(pays_card_bill);
         let by_due = known.card_dues.iter().any(|&(due, on)| due > 0 && due == r.amount && (r.on - on).whole_days().abs() <= CARD_DUE_DAYS);
         !(by_words || by_due)
     });

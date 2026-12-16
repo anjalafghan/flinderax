@@ -13,6 +13,7 @@ use time::{Date, Duration, OffsetDateTime};
 use crate::{
     rules::{
         alerts::{Alert, EmiBooking},
+        classify::Rail,
         money::{
             account::Account,
             questions::{cred_pairs, top_up_debit, CRED_DAYS, TOP_UP_DAYS},
@@ -147,14 +148,16 @@ pub struct NewAlertTxn<'a> {
     pub dedupe_key: &'a str,
     /// When it was read (`…Z`, the app's clock).
     pub created_at: &'a str,
+    /// Its structural fact (`rules::classify`).
+    pub rail: Option<Rail>,
 }
 
 /// Stores the text unless one with the same dedupe key is already stored. Returns whether it was new.
 pub async fn insert_alert_txn<'e>(db: impl SqliteExecutor<'e>, t: &NewAlertTxn<'_>) -> sqlx::Result<bool> {
     let done = sqlx::query(
         "INSERT INTO transactions
-            (txn_id, user_id, occurred_on, occurred_time, direction, amount_paise, merchant, category, card_id, account_id, last4, source, raw_text, dedupe_key, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            (txn_id, user_id, occurred_on, occurred_time, direction, amount_paise, merchant, category, card_id, account_id, last4, source, raw_text, dedupe_key, created_at, rail)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (user_id, dedupe_key) DO NOTHING",
     )
     .bind(t.txn_id)
@@ -172,6 +175,7 @@ pub async fn insert_alert_txn<'e>(db: impl SqliteExecutor<'e>, t: &NewAlertTxn<'
     .bind(t.text)
     .bind(t.dedupe_key)
     .bind(t.created_at)
+    .bind(t.rail.map(Rail::as_str))
     .execute(db)
     .await?;
     Ok(done.rows_affected() == 1)

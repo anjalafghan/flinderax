@@ -8,6 +8,7 @@ use sqlx::SqliteConnection;
 use time::Date;
 
 use crate::rules::{
+    classify::Rail,
     dates::parse_ymd_prefix,
     money::{
         account::{Account, Kind},
@@ -16,14 +17,14 @@ use crate::rules::{
     },
 };
 
-/// txn id, day, direction, amount, account, account kind, role, locked, category, merchant, narration.
-type LedgerRowIn = (String, String, String, i64, String, String, String, bool, String, Option<String>, Option<String>);
+/// txn id, day, direction, amount, account, account kind, role, locked, category, merchant, narration, rail.
+type LedgerRowIn = (String, String, String, i64, String, String, String, bool, String, Option<String>, Option<String>, Option<String>);
 
 /// Every row on one of the user's own accounts from `from` to `today`, oldest first. A locked
 /// account's rows read as `Other`: a fixed deposit is never the reserve.
 pub async fn load_ledger(conn: &mut SqliteConnection, user_id: &str, from: Date, today: Date) -> sqlx::Result<Vec<LedgerRow>> {
     let rows: Vec<LedgerRowIn> = sqlx::query_as(
-        "SELECT t.txn_id, t.occurred_on, t.direction, t.amount_paise, t.account_id, a.kind, a.role, a.locked, t.category, t.merchant, t.raw_text
+        "SELECT t.txn_id, t.occurred_on, t.direction, t.amount_paise, t.account_id, a.kind, a.role, a.locked, t.category, t.merchant, t.raw_text, t.rail
            FROM transactions t JOIN accounts a ON a.account_id = t.account_id
           WHERE t.user_id = ?1 AND a.user_id = ?1 AND t.occurred_on >= ?2 AND t.occurred_on <= ?3
           ORDER BY t.occurred_on, t.created_at, t.txn_id",
@@ -35,7 +36,7 @@ pub async fn load_ledger(conn: &mut SqliteConnection, user_id: &str, from: Date,
     .await?;
     Ok(rows
         .into_iter()
-        .filter_map(|(txn_id, on, direction, amount, account_id, kind, role, locked, category, merchant, raw)| {
+        .filter_map(|(txn_id, on, direction, amount, account_id, kind, role, locked, category, merchant, raw, rail)| {
             let account = Account::from_columns(&kind, &role, locked, None);
             Some(LedgerRow {
                 txn_id,
@@ -49,6 +50,7 @@ pub async fn load_ledger(conn: &mut SqliteConnection, user_id: &str, from: Date,
                 category,
                 merchant,
                 raw,
+                rail: Rail::parse(rail.as_deref()),
             })
         })
         .collect())

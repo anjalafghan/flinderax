@@ -108,6 +108,9 @@ pub const KEPT: &[TableMap] = &[
             // statement confirmed a row. Left blank; `TxnRow.note` falls back to the remark in
             // `raw_text`, and re-importing a statement fills it.
             col("NULL", "note", Conv::Copy, true, false),
+            // Simplify review 1.2: each row's structural fact, decided from its text and payee by
+            // `rules::classify` once the rows are in (`import::fill_rails`).
+            col("NULL", "rail", Conv::Copy, true, false),
         ],
     ),
     copy_all("merchant_rules", &[c("user_id"), c("pattern"), c("category"), ts("created_at"), ts("updated_at"), c("hits")]),

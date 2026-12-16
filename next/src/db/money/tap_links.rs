@@ -180,7 +180,7 @@ async fn working(conn: &mut SqliteConnection, ctx: &Ctx, user_id: &str, lo: Date
     // The rows that can be a tap's, and the pairs.
     let credits: Vec<&Seen> = seen
         .iter()
-        .filter(|s| s.row.role == Role::Reserve && s.row.direction == "credit" && !frozen.contains(&s.row.txn_id) && !s.landed && !s.row.ruled_out() && could_be_own_money(&s.row.category, s.row.text.as_deref()))
+        .filter(|s| s.row.role == Role::Reserve && s.row.direction == "credit" && !frozen.contains(&s.row.txn_id) && !s.landed && !s.row.ruled_out() && could_be_own_money(&s.row.category, s.row.rail))
         .collect();
     let debits: Vec<&Seen> = seen.iter().filter(|s| s.row.role == Role::Spending && s.row.direction == "debit" && !frozen.contains(&s.row.txn_id) && !s.row.atm() && !s.row.ruled_out()).collect();
     let mut paired = pair(&credits, &debits, &moves);
@@ -198,7 +198,7 @@ async fn working(conn: &mut SqliteConnection, ctx: &Ctx, user_id: &str, lo: Date
     } else {
         (
             seen.iter()
-                .filter(|s| s.row.role == Role::Spending && s.row.direction == "credit" && !frozen.contains(&s.row.txn_id) && !s.landed && !s.row.ruled_out() && could_be_own_money(&s.row.category, s.row.text.as_deref()))
+                .filter(|s| s.row.role == Role::Spending && s.row.direction == "credit" && !frozen.contains(&s.row.txn_id) && !s.landed && !s.row.ruled_out() && could_be_own_money(&s.row.category, s.row.rail))
                 .collect(),
             seen.iter().filter(|s| s.row.role == Role::Reserve && s.row.direction == "debit" && !frozen.contains(&s.row.txn_id) && !s.row.atm() && !s.row.ruled_out()).collect(),
         )

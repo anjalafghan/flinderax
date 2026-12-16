@@ -27,6 +27,8 @@ use sqlx::{
 use archive::{Val, quote_ident, typed_select};
 use tables::{Conv, DERIVED, Fate, KEPT, NEW_EMPTY, REPLACED, TableMap};
 
+use crate::rules::alerts::Direction;
+
 /// What an import did: per kept table, the old and new row counts; per archived table, its rows.
 #[derive(Debug, Default)]
 pub struct ImportReport {
@@ -268,6 +270,7 @@ async fn copy_tables(conn: &mut SqliteConnection, old: &mut SqliteConnection, ol
     for (t, how) in DERIVED {
         report.notes.push(format!("{t} is filled from the copied rows ({how})"));
     }
+    fill_rails(conn).await?;
     drop_phantom_credits(conn, report).await?;
     drop_wallet_texts(conn, report).await?;
     refile_cred_credits(conn, report).await?;
@@ -425,19 +428,30 @@ async fn drop_phantom_credits(conn: &mut SqliteConnection, report: &mut ImportRe
     Ok(())
 }
 
+/// Each copied row's structural fact (`transactions.rail`), decided from its text and payee as
+/// ingest decides it (`rules::classify::rail_of`). Every later step reads it.
+async fn fill_rails(conn: &mut SqliteConnection) -> anyhow::Result<()> {
+    let rows: Vec<(String, String, Option<String>, Option<String>)> =
+        sqlx::query_as("SELECT txn_id, direction, raw_text, merchant FROM transactions ORDER BY rowid").fetch_all(&mut *conn).await?;
+    for (txn_id, direction, raw, merchant) in rows {
+        if let Some(rail) = crate::rules::classify::rail_of(Direction::parse(&direction), raw.as_deref(), merchant.as_deref()) {
+            sqlx::query("UPDATE transactions SET rail = ? WHERE txn_id = ?").bind(rail.as_str()).bind(&txn_id).execute(&mut *conn).await?;
+        }
+    }
+    Ok(())
+}
+
 /// Card bills paid through CRED come back as credits tagged "PAID VIA CRE(D)": money passing
 /// through, which the old app often filed as income. Each such credit is re-filed `transfer`, by the
-/// same rule ingest uses (`rules::money::income`); one a person locked by hand is left alone and noted.
+/// same rule ingest uses (its rail, `rules::classify`); one a person locked by hand is left alone and noted.
 async fn refile_cred_credits(conn: &mut SqliteConnection, report: &mut ImportReport) -> anyhow::Result<()> {
-    let income: Vec<(String, Option<String>, Option<String>, i64)> =
-        sqlx::query_as("SELECT txn_id, merchant, raw_text, category_locked FROM transactions WHERE direction = 'credit' AND category = 'income' ORDER BY rowid")
-            .fetch_all(&mut *conn)
-            .await?;
+    let income: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT txn_id, category_locked FROM transactions WHERE direction = 'credit' AND category = 'income' AND rail = 'cred' ORDER BY rowid",
+    )
+    .fetch_all(&mut *conn)
+    .await?;
     let (mut refiled, mut locked) = (0u64, 0u64);
-    for (txn_id, merchant, raw, is_locked) in income {
-        if !crate::rules::money::income::is_card_payment_credit("credit", merchant.as_deref(), raw.as_deref()) {
-            continue;
-        }
+    for (txn_id, is_locked) in income {
         if is_locked != 0 {
             locked += 1;
             continue;

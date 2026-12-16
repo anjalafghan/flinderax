@@ -29,6 +29,7 @@ use time::{Date, OffsetDateTime};
 use crate::{
     http::error::AppError,
     rules::{
+        classify::Rail,
         dates::parse_ymd_prefix,
         money::{
             calendar::pay_period,
@@ -193,7 +194,8 @@ pub struct Row {
     pub on: Date,
     pub category: String,
     pub locked: bool,
-    pub text: Option<String>,
+    /// Its structural fact (`transactions.rail`).
+    pub rail: Option<Rail>,
     /// The local time of day the bank printed (or the text arrived), `HH:MM`.
     pub time: Option<String>,
     /// When the row was stored (`…Z`).
@@ -215,17 +217,17 @@ impl Row {
     /// A spending-account debit that could be money sent to one's own account: never cash, never a
     /// spend filed under something else; one sent to SELF first ([`Row::says_self`]).
     pub fn could_be_transfer_out(&self) -> bool {
-        !self.atm() && !self.ruled_out() && could_be_own_money(&self.category, self.text.as_deref()) && (self.says_self() || matches!(self.category.as_str(), "transfer" | "uncategorized"))
+        !self.atm() && !self.ruled_out() && could_be_own_money(&self.category, self.rail) && (self.says_self() || matches!(self.category.as_str(), "transfer" | "uncategorized"))
     }
 
     /// The bank's text names the payee as SELF.
     pub fn says_self(&self) -> bool {
-        self.text.as_deref().is_some_and(|t| t.to_ascii_uppercase().split(|c: char| !c.is_ascii_alphanumeric()).any(|w| w == "SELF"))
+        self.rail == Some(Rail::SelfTransfer)
     }
 
     /// Cash out of an ATM: never half of a transfer.
     pub fn atm(&self) -> bool {
-        self.text.as_deref().is_some_and(crate::rules::alerts::is_atm_text)
+        self.rail == Some(Rail::Atm)
     }
 
     /// A category the person set by hand to something else says it is not a transfer.
@@ -239,7 +241,7 @@ type RowTuple = (String, String, String, String, i64, String, String, bool, Opti
 /// The bank row `txn_id` of `user_id`, on one of their accounts.
 pub async fn load_row(conn: &mut SqliteConnection, user_id: &str, txn_id: &str) -> Result<Option<Row>, AppError> {
     let row: Option<RowTuple> = sqlx::query_as(
-        "SELECT t.txn_id, t.account_id, a.role, t.direction, t.amount_paise, t.occurred_on, t.category, t.category_locked, t.raw_text,
+        "SELECT t.txn_id, t.account_id, a.role, t.direction, t.amount_paise, t.occurred_on, t.category, t.category_locked, t.rail,
                 t.occurred_time, t.created_at, t.dedupe_key LIKE 'stmt:%'
            FROM transactions t JOIN accounts a ON a.account_id = t.account_id
           WHERE t.user_id = ? AND t.txn_id = ?",
@@ -248,8 +250,8 @@ pub async fn load_row(conn: &mut SqliteConnection, user_id: &str, txn_id: &str) 
     .bind(txn_id)
     .fetch_optional(&mut *conn)
     .await?;
-    Ok(row.and_then(|(txn_id, account_id, role, direction, amount, on, category, locked, text, time, created_at, statement)| {
-        Some(Row { txn_id, account_id, role: Role::parse(&role), direction, amount, on: parse_ymd_prefix(&on)?, category, locked, text, time, created_at, statement })
+    Ok(row.and_then(|(txn_id, account_id, role, direction, amount, on, category, locked, rail, time, created_at, statement)| {
+        Some(Row { txn_id, account_id, role: Role::parse(&role), direction, amount, on: parse_ymd_prefix(&on)?, category, locked, rail: Rail::parse(rail.as_deref()), time, created_at, statement })
     }))
 }
 
@@ -279,7 +281,7 @@ pub async fn observe(conn: &mut SqliteConnection, ctx: &mut Ctx, user_id: &str, 
             if observe_tapped(conn, ctx, user_id, &row, Side::To).await? {
                 return Ok(true);
             }
-            if !row.ruled_out() && could_be_own_money(&row.category, row.text.as_deref()) && land_moved_out(conn, user_id, &row).await? {
+            if !row.ruled_out() && could_be_own_money(&row.category, row.rail) && land_moved_out(conn, user_id, &row).await? {
                 mark_transfer(conn, user_id, &row.txn_id).await?;
             }
             Ok(false)

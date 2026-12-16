@@ -23,6 +23,11 @@ impl Direction {
             Direction::Credit => "credit",
         }
     }
+
+    /// The stored direction; anything but "credit" is a debit (the schema's CHECK allows no other).
+    pub fn parse(s: &str) -> Self {
+        if s == "credit" { Direction::Credit } else { Direction::Debit }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -232,43 +237,6 @@ fn find_merchant(text: &str, direction: Direction) -> Option<String> {
     None
 }
 
-/// Does the text say this credit is money coming back (a refund, reversal or cashback)?
-pub fn is_refund_text(text: &str) -> bool {
-    regex!(r"(?i)\b(refund(ed)?|reversed|reversal|cashback)\b").is_match(text)
-}
-
-/// What a card charge with no merchant is: an EMI instalment or a fee.
-pub fn charge_category(text: &str) -> Option<&'static str> {
-    if regex!(r"(?i)\bfee\b|\bcharges?\b|\bgst\b|late payment|finance charge").is_match(text) {
-        Some("fees")
-    } else if regex!(r"(?i)\bemi\b").is_match(text) {
-        Some("emi")
-    } else {
-        None
-    }
-}
-
-/// Pay from an employer: a salary credit or a NEFT from a company, never a friend's payback.
-pub fn is_pay_text(text: &str) -> bool {
-    regex!(r"(?i)salary|\bneft\b").is_match(text)
-}
-
-/// What a bank debit is from its wording alone, when its payee names nothing a rule knows: a
-/// credit card bill paid from the account, a SIP or mutual fund buy, or cash from an ATM.
-pub fn debit_kind(text: &str) -> Option<&'static str> {
-    if regex!(r"(?i)(towards|for)\s+(the\s+)?(payment\s+of\s+)?.{0,40}credit\s*card|credit\s*card\s+(bill|payment|dues)|\bcards?\s+(and|&)\s+payment\s+services|\bcc\s+(bill|payment)\b")
-        .is_match(text)
-    {
-        Some("transfer")
-    } else if regex!(r"(?i)\bsip\b|mutual\s*fund|\biccl\b|\bbse\s*star|\bnse\s*clearing|\bcams\b|kfintech|indian\s+clearing\s+corp").is_match(text) {
-        Some("investments")
-    } else if is_atm_text(text) {
-        Some("cash")
-    } else {
-        None
-    }
-}
-
 /// What ties two bank texts to one movement of money: the same 12-digit bank reference, or the
 /// same UPI handle name on both sides ("arjun@okicici" and "arjun@okhdfc").
 pub fn same_money(a: &str, b: &str) -> bool {
@@ -287,13 +255,6 @@ pub fn same_money(a: &str, b: &str) -> bool {
 /// The masked account or card digits a text prints ("A/c XX7314", "**4821").
 pub fn masked_digits(text: &str) -> Vec<String> {
     regex!(r"(?i)(?:x+|\*+)(\d{3,4})\b").captures_iter(text).map(|c| c[1].to_string()).collect()
-}
-
-/// Cash taken out at an ATM.
-pub fn is_atm_text(text: &str) -> bool {
-    // "ATM" alone is not enough: some banks' footers say "block your card via ATM / NetBanking".
-    regex!(r"(?i)cash\s+withdrawal|\bwithdrawn\b.{0,40}\batm\b|\batm\b.{0,20}\b(wdl|withdrawal|withdrawn|cash)\b|\bat\s+(an?\s+)?atm\b|\bnwd\b")
-        .is_match(text)
 }
 
 /// A payee that is a business, not a person who could owe you: "PRIYA DESIGN STUDIO", "ACME PVT LTD".
@@ -323,11 +284,6 @@ pub fn bank_named(text: &str) -> &'static str {
     static RES: OnceLock<Vec<(Regex, &'static str)>> = OnceLock::new();
     let res = RES.get_or_init(|| BANKS.iter().map(|(p, n)| (Regex::new(p).expect("bank pattern"), *n)).collect());
     res.iter().find(|(re, _)| re.is_match(text)).map_or("Other", |(_, n)| *n)
-}
-
-/// Money sent or received over UPI (person to person, usually).
-pub fn is_upi_text(text: &str) -> bool {
-    regex!(r"(?i)\bupi\b").is_match(text)
 }
 
 /// An OTP, a declined or failed payment, a due-date reminder or an advert: a bank text that is
@@ -565,18 +521,6 @@ mod tests {
 
     use super::*;
     use time::macros::date;
-
-    #[test]
-    fn debit_wording_says_card_bill_sip_or_atm() {
-        let kind = debit_kind;
-        assert_eq!(kind("Rs.12500.00 debited from a/c **4821 on 29-06-26 towards payment of HDFC Bank Credit Card XX9031"), Some("transfer"));
-        assert_eq!(kind("INR 5,000.00 debited from A/c XX4821 to SBI CARDS AND PAYMENT SERVICES on 29-Jun-26"), Some("transfer"));
-        assert_eq!(kind("Rs 10000.00 debited from A/c XX4821 on 01-06-26 ACH-DR ICCL MUTUAL FUND SIP"), Some("investments"));
-        assert_eq!(kind("Rs.2000 withdrawn at ATM S1AW0123 from A/c XX4821 on 05-06-26"), Some("cash"));
-        assert_eq!(kind("Rs.250 spent on HDFC Bank Card XX9031 at SWIGGY on 2026-06-05"), None);
-        assert_eq!(kind("Rs.300 debited from A/c XX4821 to ZOMATO. Not you? Block your card via ATM/NetBanking"), None);
-        assert_eq!(kind("Rs.1000 debited from A/c XX4821 on 05-06-26 ATM WDL S1AW0123"), Some("cash"));
-    }
 
     #[test]
     fn business_names_are_not_people() {

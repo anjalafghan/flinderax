@@ -1,6 +1,6 @@
 //! The statement import's pure rules, ported from the old `handlers/ingest/statement.rs`: a row's
-//! identity (the dedupe key), the balance chain check, the holder-name suggestion, and the category
-//! a row gets from its structure. No IO.
+//! identity (the dedupe key), the balance chain check and the holder-name suggestion (the category
+//! a row gets from its structure is `rules::classify`). No IO.
 
 use std::collections::BTreeMap;
 
@@ -70,58 +70,6 @@ pub fn holder_suggestion(rows: &[StatementRow]) -> Option<String> {
         .filter(|(_, (debit, credit, _))| *debit && *credit)
         .max_by_key(|(_, (_, _, total))| *total)
         .map(|(name, _)| name)
-}
-
-/// Phrases that mark a credit on a card as a payment in. Anything else is a refund, reversal or cashback.
-pub const CARD_PAYMENT_PHRASES: &[&str] = &["PAYMENT", "THANK YOU", "BBPS", "NEFT", "IMPS", "UPI"];
-/// Bill payments to a card from a bank account. A bank's name alone does not make one.
-pub const CARD_BILL_PHRASES: &[&str] = &["CRED CLUB", "CREDIT CARD", "CC PAYMENT"];
-pub const CARD_ISSUERS: &[&str] = &["HDFC", "ICICI", "SBI", "AXIS", "KOTAK", "CITI", "AMEX", "HSBC", "RBL", "INDUSIND", "IDFC", "YES BANK", "STANDARD CHARTERED"];
-
-/// Whether `phrase` appears in `upper` as whole words: "UPI" is not part of "SUPIN".
-pub fn has_phrase(upper: &str, phrase: &str) -> bool {
-    upper.match_indices(phrase).any(|(i, _)| {
-        let before = upper[..i].chars().next_back().is_some_and(|c| c.is_ascii_alphanumeric());
-        let after = upper[i + phrase.len()..].chars().next().is_some_and(|c| c.is_ascii_alphanumeric());
-        !before && !after
-    })
-}
-
-/// A credit on a card is never income: a payment in is a transfer (a bill paid), anything else a refund.
-pub fn card_credit_category(narration: &str) -> &'static str {
-    let upper = narration.to_ascii_uppercase();
-    if CARD_PAYMENT_PHRASES.iter().any(|p| has_phrase(&upper, p)) {
-        "transfer"
-    } else {
-        "refund"
-    }
-}
-
-/// A debit from a bank account that pays a credit card's bill. Not spending.
-pub fn is_card_bill_payment(narration: &str) -> bool {
-    let upper = narration.to_ascii_uppercase();
-    CARD_BILL_PHRASES.iter().any(|p| has_phrase(&upper, p))
-        || (has_phrase(&upper, "BILLDESK") && has_phrase(&upper, "CARD"))
-        || (has_phrase(&upper, "CARDS") && CARD_ISSUERS.iter().any(|b| has_phrase(&upper, b)))
-}
-
-/// The category a statement row gets from its structure: a card's credits and a bank's card bill
-/// payments first, then the narration rules (own accounts, salary, fees...). `None` leaves the row
-/// to the payee rules. Shared by the import and by recategorising, so both agree.
-pub fn statement_structure(
-    narration: &str,
-    credit: bool,
-    on_card: bool,
-    parts: &crate::rules::narration::Narration,
-    owner: &crate::rules::narration::Owner,
-) -> Option<&'static str> {
-    if on_card && credit {
-        return Some(card_credit_category(narration));
-    }
-    if !on_card && !credit && is_card_bill_payment(narration) {
-        return Some("transfer");
-    }
-    crate::rules::narration::structural_category(parts, credit, owner)
 }
 
 // ---------- words for the phone ----------

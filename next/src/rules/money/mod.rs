@@ -20,7 +20,6 @@ pub mod earmarks;
 pub mod envelopes;
 pub mod goals;
 pub mod how;
-pub mod income;
 pub mod input;
 pub mod input_dated;
 pub mod move_share;

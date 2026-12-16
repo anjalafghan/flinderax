@@ -14,7 +14,11 @@ use serde::Serialize;
 use sqlx::{SqliteConnection, SqliteExecutor};
 use time::{Date, OffsetDateTime};
 
-use crate::rules::money::account::{sql::{CASH, RESERVE, SPENDING}, Account};
+use crate::rules::{
+    alerts::Direction,
+    classify::{Rail, rail_of},
+    money::account::{sql::{CASH, RESERVE, SPENDING}, Account},
+};
 
 /// How an account's balance came to be known (`accounts.balance_source`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -370,31 +374,60 @@ pub async fn list_txns<'e>(db: impl SqliteExecutor<'e>, user_id: &str, from: &st
     .collect())
 }
 
-/// The raw text a row was read from.
-pub async fn raw_text<'e>(db: impl SqliteExecutor<'e>, user_id: &str, txn_id: &str) -> sqlx::Result<Option<String>> {
-    Ok(sqlx::query_scalar("SELECT raw_text FROM transactions WHERE txn_id = ? AND user_id = ?")
-        .bind(txn_id)
-        .bind(user_id)
-        .fetch_optional(db)
-        .await?
-        .flatten())
+/// The structural fact stored on a row (`transactions.rail`, `rules::classify`).
+pub async fn rail<'e>(db: impl SqliteExecutor<'e>, user_id: &str, txn_id: &str) -> sqlx::Result<Option<Rail>> {
+    let stored: Option<String> =
+        sqlx::query_scalar("SELECT rail FROM transactions WHERE txn_id = ? AND user_id = ?").bind(txn_id).bind(user_id).fetch_optional(db).await?.flatten();
+    Ok(Rail::parse(stored.as_deref()))
+}
+
+/// Every row's rail decided again by `rules::classify::rail_of`, written only where it differs: the
+/// one authority, run when the database is opened. Migration 0030's SQL fill only approximates it,
+/// so a text stored before that deploy may carry the SQL's answer until this runs. Returns how many
+/// rows changed.
+pub async fn recompute_rails(db: &sqlx::SqlitePool) -> sqlx::Result<u64> {
+    type Stored = (String, String, Option<String>, Option<String>, Option<String>);
+    let rows: Vec<Stored> = sqlx::query_as("SELECT txn_id, direction, raw_text, merchant, rail FROM transactions").fetch_all(db).await?;
+    let mut changed = 0;
+    let mut tx = db.begin().await?;
+    for (txn_id, direction, raw, merchant, stored) in rows {
+        let rail = rail_of(Direction::parse(&direction), raw.as_deref(), merchant.as_deref());
+        if rail != Rail::parse(stored.as_deref()) {
+            sqlx::query("UPDATE transactions SET rail = ? WHERE txn_id = ?").bind(rail.map(Rail::as_str)).bind(&txn_id).execute(&mut *tx).await?;
+            changed += 1;
+        }
+    }
+    tx.commit().await?;
+    Ok(changed)
+}
+
+/// Decides a row's rail again from its stored direction, text and payee: after a statement line
+/// replaced its text, or its payee was renamed (the CRED tag is read from the payee too).
+pub async fn refresh_rail(db: &mut SqliteConnection, txn_id: &str) -> sqlx::Result<()> {
+    let row: Option<(String, Option<String>, Option<String>)> =
+        sqlx::query_as("SELECT direction, raw_text, merchant FROM transactions WHERE txn_id = ?").bind(txn_id).fetch_optional(&mut *db).await?;
+    if let Some((direction, raw, merchant)) = row {
+        let rail = rail_of(Direction::parse(&direction), raw.as_deref(), merchant.as_deref()).map(Rail::as_str);
+        sqlx::query("UPDATE transactions SET rail = ? WHERE txn_id = ?").bind(rail).bind(txn_id).execute(&mut *db).await?;
+    }
+    Ok(())
 }
 
 /// A category set by hand: locked, so automatic re-checks leave it alone.
-pub async fn set_category_by_hand<'e>(db: impl SqliteExecutor<'e>, user_id: &str, txn_id: &str, category: &str, merchant: Option<&str>) -> sqlx::Result<()> {
+pub async fn set_category_by_hand(db: &mut SqliteConnection, user_id: &str, txn_id: &str, category: &str, merchant: Option<&str>) -> sqlx::Result<()> {
     sqlx::query("UPDATE transactions SET category = ?, merchant = ?, category_locked = 1 WHERE txn_id = ? AND user_id = ?")
         .bind(category)
         .bind(merchant)
         .bind(txn_id)
         .bind(user_id)
-        .execute(db)
+        .execute(&mut *db)
         .await?;
-    Ok(())
+    refresh_rail(db, txn_id).await
 }
 
-pub async fn set_merchant<'e>(db: impl SqliteExecutor<'e>, user_id: &str, txn_id: &str, merchant: &str) -> sqlx::Result<()> {
-    sqlx::query("UPDATE transactions SET merchant = ? WHERE txn_id = ? AND user_id = ?").bind(merchant).bind(txn_id).bind(user_id).execute(db).await?;
-    Ok(())
+pub async fn set_merchant(db: &mut SqliteConnection, user_id: &str, txn_id: &str, merchant: &str) -> sqlx::Result<()> {
+    sqlx::query("UPDATE transactions SET merchant = ? WHERE txn_id = ? AND user_id = ?").bind(merchant).bind(txn_id).bind(user_id).execute(&mut *db).await?;
+    refresh_rail(db, txn_id).await
 }
 
 pub async fn set_amount_and_day<'e>(db: impl SqliteExecutor<'e>, user_id: &str, txn_id: &str, amount: i64, day: &str) -> sqlx::Result<()> {
@@ -444,8 +477,8 @@ pub struct NewManual<'a> {
 pub async fn insert_manual(db: &mut SqliteConnection, t: &NewManual<'_>, now: OffsetDateTime) -> sqlx::Result<String> {
     let txn_id = nanoid::nanoid!();
     sqlx::query(
-        "INSERT INTO transactions (txn_id, user_id, occurred_on, direction, amount_paise, merchant, category, account_id, card_id, source, dedupe_key, category_locked, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'manual', ?, 1, ?)",
+        "INSERT INTO transactions (txn_id, user_id, occurred_on, direction, amount_paise, merchant, category, account_id, card_id, source, dedupe_key, category_locked, created_at, rail)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'manual', ?, 1, ?, ?)",
     )
     .bind(&txn_id)
     .bind(t.user_id)
@@ -458,6 +491,8 @@ pub async fn insert_manual(db: &mut SqliteConnection, t: &NewManual<'_>, now: Of
     .bind(t.card_id)
     .bind(format!("manual:{txn_id}"))
     .bind(crate::time::to_rfc3339(now))
+    // A hand entry has no text: only its payee can say anything (`rules::classify::rail_of`).
+    .bind(rail_of(Direction::parse(t.direction), None, t.merchant).map(Rail::as_str))
     .execute(db)
     .await?;
     Ok(txn_id)
