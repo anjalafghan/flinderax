@@ -257,3 +257,25 @@ async fn a_digest_no_device_took_can_go_again() {
     subscribe(&t, &a, "https://push.example/new-phone").await;
     assert_eq!(run(&t, "morning", Some(TOKEN)).await.json["sent"], 1);
 }
+
+/// A database error while removing a gone device or giving back the day, for one person, is logged
+/// and the round goes on: the next person still gets their digest.
+#[tokio::test]
+async fn one_persons_db_error_does_not_stop_the_round() {
+    let sender = Arc::new(Recording::default());
+    let t = app(Some(TOKEN), sender.clone()).await;
+    let (x, y) = (person(&t).await, person(&t).await);
+    let (bad, good) = if x.user_id < y.user_id { (x, y) } else { (y, x) };
+    for s in [&bad, &good] {
+        something_due(&t, s).await;
+    }
+    subscribe(&t, &bad, "https://push.example/gone").await;
+    subscribe(&t, &good, "https://push.example/good").await;
+    for table in ["push_subscriptions", "push_sent"] {
+        t.exec(&format!("CREATE TRIGGER no_delete_{table} BEFORE DELETE ON {table} WHEN OLD.user_id = '{}' BEGIN SELECT RAISE(ABORT, 'blocked'); END", bad.user_id)).await;
+    }
+    let r = run(&t, "morning", Some(TOKEN)).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!((r.json["users"].as_i64(), r.json["sent"].as_i64()), (Some(2), Some(1)), "{}", r.text);
+    assert_eq!(sender.sent.lock().unwrap().iter().map(|(e, _)| e.as_str()).collect::<Vec<_>>(), ["https://push.example/good"]);
+}

@@ -6,8 +6,9 @@
 //! * `POST /api/internal/push/run?slot=morning|evening|weekly`: called by the scheduled job with
 //!   `Authorization: Bearer <PUSH_RUN_TOKEN>` (compared in constant time; 404 when unset, 401 when
 //!   wrong). Each subscribed person gets `rules::digest::body` of their own counts: never a name or
-//!   an amount. A subscription the push service says is gone (404/410) is deleted. Not
-//!   idempotent: a retried call sends again (as the old app did; see `CUTOVER.md`).
+//!   an amount. A subscription the push service says is gone (404/410) is deleted. Sent
+//!   once per person, slot and local day (`push_sent`, S4-R25): a retried call sends nothing new,
+//!   and a day no device took is given back so a retry can try again.
 
 use std::{future::Future, pin::Pin};
 
@@ -68,8 +69,9 @@ pub struct Report {
 
 /// Sends the slot's digest to everyone subscribed who has something to hear about, once per person,
 /// slot and local day: a second call sends nothing (`already_sent`). The day is claimed before
-/// sending and given back when no device took it. A person whose counts can't be worked out is
-/// skipped rather than holding up everyone else's.
+/// sending and given back when no device took it. A person whose counts can't be worked out, or
+/// whose gone device or undelivered day can't be written, is logged and skipped rather than
+/// holding up everyone else's.
 pub async fn run(state: &AppState, sender: &dyn Sender, slot: Slot) -> Result<Report, AppError> {
     let today = state.today();
     let mut report = Report::default();
@@ -98,14 +100,17 @@ pub async fn run(state: &AppState, sender: &dyn Sender, slot: Slot) -> Result<Re
                     delivered = true;
                 }
                 Delivery::Gone => {
-                    db::remove(&state.db, sub.id).await?;
-                    report.removed += 1;
+                    if db::remove(&state.db, sub.id).await.is_ok() {
+                        report.removed += 1;
+                    } else {
+                        tracing::warn!("push could not remove a gone subscription for one person");
+                    }
                 }
                 Delivery::Failed => report.failed += 1,
             }
         }
-        if !delivered {
-            db::release(&state.db, user_id, slot, today).await?;
+        if !delivered && db::release(&state.db, user_id, slot, today).await.is_err() {
+            tracing::warn!("push could not give back an undelivered day for one person");
         }
     }
     Ok(report)
