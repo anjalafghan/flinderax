@@ -26,13 +26,39 @@ export function scheduleLine(c: CommitmentOut): string {
   return `${amount} a month · ${ordinal(c.day_of_month)}`;
 }
 
-/** The small chips under a payment's name. */
-export function tagsOf(c: CommitmentOut): string[] {
+/** `2027-01` -> a month count, to compare months. */
+const monthIndex = (ym: string) => Number(ym.slice(0, 4)) * 12 + Number(ym.slice(5, 7)) - 1;
+
+/** Payments left up to `end` (`2027-01`), this month's included, as of `today` (`2026-12-16`). */
+export function monthsLeft(end: string, today: string): number {
+  return Math.max(0, monthIndex(end) - monthIndex(today) + 1);
+}
+
+/** The names "Paid by" can show. */
+export type PayerNames = {
+  accounts: { account_id: string; name: string }[];
+  cards: { card_id: string; card_name: string }[];
+};
+
+/** "Paid by Main Card · 1 left", "Paid from HDFC"; `null` when nothing says who pays it. */
+export function paidByLine(c: CommitmentOut, names: PayerNames, today: string): string | null {
+  const card = c.card_id ? names.cards.find((x) => x.card_id === c.card_id) : undefined;
+  const account = c.account_id ? names.accounts.find((a) => a.account_id === c.account_id) : undefined;
+  const who = c.card_id ? `Paid by ${card?.card_name ?? "a card"}` : account ? `Paid from ${account.name}` : null;
+  if (!who) return null;
+  if (!c.end_month) return who;
+  const left = monthsLeft(c.end_month, today);
+  return `${who} · ${left > 0 ? `${left} left` : "Ended"}`;
+}
+
+/** The small chips under a payment's name (`today`, `2026-12-16`, for a pause still running). */
+export function tagsOf(c: CommitmentOut, today?: string): string[] {
   const tags: string[] = [];
   if (c.spread) tags.push("Paid in bits");
   if (c.frequency !== "yearly" && c.every_months > 1) tags.push(`Every ${c.every_months} months`);
   if (c.waiting_from && c.first_month) tags.push(`Put off to ${monthAndYear(c.first_month)}`);
   if (!c.active) tags.push("Paused");
+  if (c.paused_until && (!today || monthIndex(c.paused_until) >= monthIndex(today))) tags.push(`Paused until ${monthAndYear(c.paused_until)}`);
   return tags;
 }
 
@@ -41,9 +67,9 @@ export const byDay = (cs: CommitmentOut[]) =>
   [...cs].sort((a, b) => a.day_of_month - b.day_of_month || a.label.localeCompare(b.label));
 
 /** The inputs of the form a refusal can be shown beside. */
-export type Field = "label" | "amount" | "day" | "every" | "first" | "due" | "category" | "account" | "spread";
+export type Field = "label" | "amount" | "day" | "every" | "first" | "due" | "category" | "account" | "spread" | "pause";
 
-const FIELDS: readonly string[] = ["label", "amount", "day", "every", "first", "due", "category", "account", "spread"];
+const FIELDS: readonly string[] = ["label", "amount", "day", "every", "first", "due", "category", "account", "spread", "pause"];
 
 /**
  * A refusal from the fixed payment create and update routes: the input it is about (the `field` the
@@ -60,6 +86,7 @@ export function errorField(message: string, field?: string | null): { field: Fie
     .replace(/^category\b/, "The category")
     .replace(/^label is required$/, "Give it a name")
     .replace(/^label is too long$/, "That name is too long")
+    .replace(/^paused_until\b/, "The pause")
     .replace(/end_month/g, "its last month");
   return { field: field && FIELDS.includes(field) ? (field as Field) : null, message: plain };
 }

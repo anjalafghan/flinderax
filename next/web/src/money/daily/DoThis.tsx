@@ -1,13 +1,14 @@
 // "Do this": what to do this pay period, most urgent first, each with the taps that tell joy it is
 // done (the old ActionList). "I moved ₹X" releases "Savings to move" / "Card money to move" in the
 // how line; every tap can be undone from its toast, except a take back's (the server has no undo).
-import { useId } from "react";
+import { useId, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 
 import { Panel, SectionHead, pillClass } from "@/components/ui/panel";
 import { toast } from "@/components/ui/toast";
 import type { Action, LedgerAction, Plan } from "@/services/generated";
 import { cn } from "@/utils/cn";
+import { BillSheet } from "../cards/BillSheet";
 import { inr } from "../format";
 import { PartialTap, alreadyDoneParts, movedParts, undoMoves, useLedgerTap, type MoveMode, type TapPart } from "./api";
 
@@ -45,8 +46,12 @@ function LedgerButtons({ ledger }: { ledger: LedgerAction }) {
       },
     );
   const busy = tap.isPending;
+  // A card line's key is `<card id>:<due date>`: its bill opens from it (S6-R1).
+  const [bill, setBill] = useState(false);
+  const cardId = isCard ? ledger.key.split(":")[0] : undefined;
   return (
     <div className="flex flex-col gap-2 pl-[18px]">
+      {bill && cardId && <BillSheet cardId={cardId} onClose={() => setBill(false)} />}
       <div className="flex flex-wrap gap-2">
         {ledger.amount_paise > 0 && (
           <button
@@ -61,6 +66,11 @@ function LedgerButtons({ ledger }: { ledger: LedgerAction }) {
         {isCard && (
           <button type="button" className={tapClass} disabled={busy} onClick={() => send("already_covered", movedParts(ledger), "Recorded: already in the reserve")}>
             Already in the reserve
+          </button>
+        )}
+        {cardId && (
+          <button type="button" className={tapClass} onClick={() => setBill(true)}>
+            See the bill
           </button>
         )}
         {!isCard && !isTakeBack && ledger.skippable_paise > 0 && (

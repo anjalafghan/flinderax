@@ -34,6 +34,8 @@ const row = (over: Partial<CommitmentOut>): CommitmentOut => ({
   start_month: null,
   end_month: null,
   spread: false,
+  card_id: null,
+  paused_until: null,
   ...over,
 });
 
@@ -54,6 +56,11 @@ function serve(list: CommitmentOut[] = LIST) {
       return new Response(JSON.stringify(r.body), { status: r.status });
     }
     if (url.startsWith("/api/plan/commitment/list")) return new Response(JSON.stringify(list), { status: 200 });
+    if (url.startsWith("/api/card/get_all_cards"))
+      return new Response(
+        JSON.stringify({ cards: [{ card_id: "main", card_name: "Main Card", card_bank: "HDFC", card_primary_color: 0, card_secondary_color: 0, last_total_due_paise: 0, last_delta_paise: 0, last_4_digits: "7420" }] }),
+        { status: 200 },
+      );
     if (url.startsWith("/api/accounts"))
       return new Response(
         JSON.stringify([
@@ -110,7 +117,7 @@ describe("Fixed payments", () => {
     expect(within(item("Perfume")).getByText("Every 4 months")).toBeTruthy();
     expect(within(item("Gym")).getByText("Paused")).toBeTruthy();
     // The word on the page is "fixed payment", never the server's "commitment".
-    expect(document.body.textContent).not.toMatch(/commitment|need|want/i);
+    expect(document.body.textContent).not.toMatch(/commitment/i);
   });
 
   test("editing amount and category refreshes the plan", async () => {
@@ -176,7 +183,7 @@ describe("Fixed payments", () => {
     fireEvent.change(within(form).getByLabelText("Amount (₹)"), { target: { value: "3000" } });
     fireEvent.change(within(form).getByLabelText("Day of the month"), { target: { value: "1" } });
     fireEvent.change(within(form).getByLabelText("Category"), { target: { value: "donation" } });
-    fireEvent.change(within(form).getByLabelText("Paid from"), { target: { value: "hdfc" } });
+    fireEvent.change(within(form).getByLabelText("Paid by"), { target: { value: "hdfc" } });
     fireEvent.click(within(form).getByLabelText("Paid in bits through the month"));
     fireEvent.click(within(form).getByRole("button", { name: "Add" }));
     await waitFor(() => expect(posts.length).toBe(1));
@@ -196,6 +203,8 @@ describe("Fixed payments", () => {
       spread: true,
       start_month: null,
       end_month: null,
+      card_id: "",
+      paused_until: "",
     });
   });
 
@@ -324,6 +333,46 @@ describe("Fixed payments", () => {
     fireEvent.click(within(item("Gym")).getByRole("button", { name: "Tap again to delete" }));
     await waitFor(() => expect(posts.length).toBe(1));
     expect(posts[0]).toMatchObject({ url: "/api/plan/commitment/delete", body: { id: "c4" } });
+  });
+
+  test("the form asks want or need, who pays it, when it ends and a pause", async () => {
+    serve();
+    show();
+    await screen.findByText("Office travel");
+    fireEvent.click(screen.getByRole("button", { name: "Add a fixed payment" }));
+    const form = await screen.findByRole("form", { name: "Add a fixed payment" });
+    for (const label of ["Want or need", "Paid by", "Ends after", "Pause until"]) expect(within(form).getByLabelText(label)).toBeTruthy();
+    // "Paid by" offers the accounts and the cards.
+    await waitFor(() => expect(within(form).getByRole("option", { name: "Main Card" })).toBeTruthy());
+    expect(within(form).getByRole("option", { name: "HDFC" })).toBeTruthy();
+
+    fireEvent.change(within(form).getByLabelText("Name"), { target: { value: "AC EMI" } });
+    fireEvent.change(within(form).getByLabelText("Amount (₹)"), { target: { value: "3815" } });
+    fireEvent.change(within(form).getByLabelText("Day of the month"), { target: { value: "13" } });
+    fireEvent.change(within(form).getByLabelText("Want or need"), { target: { value: "savings" } });
+    fireEvent.change(within(form).getByLabelText("Paid by"), { target: { value: "card:main" } });
+    fireEvent.change(within(form).getByLabelText("Ends after"), { target: { value: "2027-01" } });
+    fireEvent.change(within(form).getByLabelText("Pause until"), { target: { value: "2026-12" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Add" }));
+    await waitFor(() => expect(posts.length).toBe(1));
+    expect(posts[0]!.body).toMatchObject({ label: "AC EMI", amount_paise: 381500, bucket: "savings", card_id: "main", account_id: null, end_month: "2027-01", paused_until: "2026-12" });
+  });
+
+  test("the list shows who pays it and how many are left", async () => {
+    const thisMonth = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 7);
+    serve([row({ commitment_id: "emi", label: "AC EMI", amount_paise: 381500, day_of_month: 13, category: "emi", bucket: "savings", card_id: "main", account_id: "kotak", end_month: thisMonth })]);
+    show();
+    await screen.findByText("AC EMI");
+    const li = item("AC EMI");
+    expect(within(li).getByText("₹3,815 a month · 13th")).toBeTruthy();
+    expect(await within(li).findByText("Paid by Main Card · 1 left")).toBeTruthy();
+    // Editing it keeps the card.
+    fireEvent.click(within(li).getByRole("button", { name: "Edit" }));
+    const form = await screen.findByRole("form", { name: "Edit AC EMI" });
+    await waitFor(() => expect((within(form).getByLabelText("Paid by") as HTMLSelectElement).value).toBe("card:main"));
+    fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(posts.length).toBe(1));
+    expect(posts[0]!.body).toMatchObject({ commitment_id: "emi", card_id: "main", bucket: "savings", end_month: thisMonth, paused_until: "" });
   });
 
   test("no fixed payments yet", async () => {

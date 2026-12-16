@@ -9,7 +9,7 @@ import { ApiError } from "@/services/api";
 import type { CommitmentOut } from "@/services/generated";
 import { cn } from "@/utils/cn";
 import { paiseToInput, toPaise } from "@/utils/money";
-import { useAccounts } from "../api";
+import { useAccounts, useCards } from "../api";
 import { CATEGORIES } from "../transactions/categories";
 import { todayIst } from "../transactions/api";
 import { useCreateCommitment, useUpdateCommitment, type CommitmentBody } from "./api";
@@ -32,6 +32,18 @@ const CADENCES: { value: Cadence; label: string }[] = [
 const fieldClass = "flex min-w-0 flex-col gap-1 text-label-sm text-muted-foreground";
 const tall = "min-h-11";
 
+/** "Want or need": empty takes the category's. Card EMIs are on the savings side. */
+const BUCKETS: { value: string; label: string }[] = [
+  { value: "", label: "As its category says" },
+  { value: "needs", label: "Need" },
+  { value: "wants", label: "Want" },
+  { value: "savings", label: "Savings (an EMI, a SIP)" },
+];
+
+/** The "Paid by" choice: an account's id, or `card:<id>`. */
+const CARD = "card:";
+const payerOf = (c?: CommitmentOut) => (c?.card_id ? `${CARD}${c.card_id}` : (c?.account_id ?? ""));
+
 const cadenceOf = (c: CommitmentOut): Cadence => (c.frequency === "yearly" ? "yearly" : c.every_months > 1 ? "every" : "monthly");
 
 /**
@@ -41,6 +53,7 @@ const cadenceOf = (c: CommitmentOut): Cadence => (c.frequency === "yearly" ? "ye
  */
 export function PaymentForm({ payment, onDone }: { payment?: CommitmentOut; onDone: () => void }) {
   const accounts = useAccounts();
+  const cards = useCards();
   const create = useCreateCommitment();
   const update = useUpdateCommitment();
   const write = payment ? update : create;
@@ -54,7 +67,10 @@ export function PaymentForm({ payment, onDone }: { payment?: CommitmentOut; onDo
   const [first, setFirst] = useState(payment?.first_month ?? todayIst().slice(0, 7));
   const [dueMonth, setDueMonth] = useState(payment?.due_month ? String(payment.due_month) : "");
   const [category, setCategory] = useState(payment?.category ?? "bills");
-  const [account, setAccount] = useState(payment?.account_id ?? "");
+  const [payer, setPayer] = useState(payerOf(payment));
+  const [bucket, setBucket] = useState(payment?.bucket ?? "");
+  const [endMonth, setEndMonth] = useState(payment?.end_month ?? "");
+  const [pausedUntil, setPausedUntil] = useState(payment?.paused_until ?? "");
   const [spread, setSpread] = useState(payment?.spread ?? false);
   const [paused, setPaused] = useState(payment ? !payment.active : false);
   // What is wrong with the typing, found before anything is sent: the input and its words.
@@ -76,7 +92,9 @@ export function PaymentForm({ payment, onDone }: { payment?: CommitmentOut; onDo
       label: label.trim(),
       amount_paise: paise,
       day_of_month: Number(dayText),
-      account_id: account || null,
+      // Paid by a card: the server takes the card's pay-from account.
+      account_id: payer && !payer.startsWith(CARD) ? payer : null,
+      card_id: payer.startsWith(CARD) ? payer.slice(CARD.length) : "",
       // Not on this form: an edit sends back what is stored, as the server writes these as sent.
       to_account_id: payment?.to_account_id ?? null,
       category,
@@ -87,13 +105,12 @@ export function PaymentForm({ payment, onDone }: { payment?: CommitmentOut; onDo
       active: !paused,
       spread: cadence === "monthly" && spread,
       start_month: payment?.start_month ?? null,
-      end_month: payment?.end_month ?? null,
+      end_month: endMonth || null,
+      // Empty clears a pause.
+      paused_until: pausedUntil,
     };
-    if (payment) {
-      body.commitment_id = payment.commitment_id;
-      // The same category keeps its bucket; a new one takes the new category's on the server.
-      if (category === payment.category) body.bucket = payment.bucket;
-    }
+    if (bucket) body.bucket = bucket;
+    if (payment) body.commitment_id = payment.commitment_id;
     write.submit(body, onDone);
   };
 
@@ -169,7 +186,15 @@ export function PaymentForm({ payment, onDone }: { payment?: CommitmentOut; onDo
 
         <Labelled id={`${ids}-category`} label="Category" error={errorFor("category")}>
           {(p) => (
-            <Select {...p} value={category} onChange={(e) => setCategory(e.target.value)}>
+            <Select
+              {...p}
+              value={category}
+              onChange={(e) => {
+                setCategory(e.target.value);
+                // A new category takes its own want or need unless one is picked again.
+                setBucket("");
+              }}
+            >
               {CATEGORIES.map((c) => (
                 <option key={c.value} value={c.value}>
                   {c.label}
@@ -178,17 +203,45 @@ export function PaymentForm({ payment, onDone }: { payment?: CommitmentOut; onDo
             </Select>
           )}
         </Labelled>
-        <Labelled id={`${ids}-account`} label="Paid from" error={errorFor("account")}>
+        <Labelled id={`${ids}-bucket`} label="Want or need" error={null}>
           {(p) => (
-            <Select {...p} value={account} onChange={(e) => setAccount(e.target.value)}>
-              <option value="">Not set</option>
-              {(accounts.data ?? []).map((a) => (
-                <option key={a.account_id} value={a.account_id}>
-                  {a.name}
+            <Select {...p} value={bucket} onChange={(e) => setBucket(e.target.value)}>
+              {BUCKETS.map((b) => (
+                <option key={b.value} value={b.value}>
+                  {b.label}
                 </option>
               ))}
             </Select>
           )}
+        </Labelled>
+        <Labelled id={`${ids}-account`} label="Paid by" error={errorFor("account")}>
+          {(p) => (
+            <Select {...p} value={payer} onChange={(e) => setPayer(e.target.value)}>
+              <option value="">Not set</option>
+              <optgroup label="Accounts">
+                {(accounts.data ?? []).map((a) => (
+                  <option key={a.account_id} value={a.account_id}>
+                    {a.name}
+                  </option>
+                ))}
+              </optgroup>
+              {(cards.data?.cards ?? []).length > 0 && (
+                <optgroup label="Cards">
+                  {(cards.data?.cards ?? []).map((c) => (
+                    <option key={c.card_id} value={`${CARD}${c.card_id}`}>
+                      {c.card_name}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+            </Select>
+          )}
+        </Labelled>
+        <Labelled id={`${ids}-end`} label="Ends after" error={null}>
+          {(p) => <Input {...p} type="month" value={endMonth} onChange={(e) => setEndMonth(e.target.value)} />}
+        </Labelled>
+        <Labelled id={`${ids}-pause`} label="Pause until" error={errorFor("pause")}>
+          {(p) => <Input {...p} type="month" value={pausedUntil} onChange={(e) => setPausedUntil(e.target.value)} />}
         </Labelled>
 
         {cadence === "monthly" && (
