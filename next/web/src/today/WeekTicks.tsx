@@ -29,7 +29,7 @@ export function WeekTicks({ week, treatJarPaise }: { week: WeekBrief; treatJarPa
           <span className="text-muted-foreground">{!week.money_tracked ? "not tracked" : week.within_means ? "✓" : "–"}</span>
         </li>
       </ul>
-      {treatJarPaise != null && <p className="m-0 font-mono text-body-md tabular-nums text-foreground">{`Treat jar ${inr(treatJarPaise)}`}</p>}
+      {treatJarPaise != null && treatJarPaise > 0 && <p className="m-0 font-mono text-body-md tabular-nums text-foreground">{`Treat jar ${inr(treatJarPaise)}`}</p>}
     </Panel>
   );
 }

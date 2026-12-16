@@ -48,6 +48,11 @@ describe("WeekTicks", () => {
     expect(screen.queryByText(/Treat jar/)).toBeNull();
   });
 
+  test("a treat jar of nothing shows nothing", () => {
+    wrap(<WeekTicks week={week} treatJarPaise={0} />);
+    expect(screen.queryByText(/Treat jar/)).toBeNull();
+  });
+
   test("money not tracked reads so", () => {
     wrap(<WeekTicks week={{ ...week, money_tracked: false }} treatJarPaise={null} />);
     expect(screen.getByText("not tracked")).toBeTruthy();
