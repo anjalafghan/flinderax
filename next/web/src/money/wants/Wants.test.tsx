@@ -38,6 +38,7 @@ const question = (over: Partial<QuestionView>): QuestionView => ({
   merchant: null,
   amount_paise: 100_000,
   answered_paise: 0,
+  due_paise: 100_000,
   free_before_paise: 0,
   took_goal_money_paise: 0,
   draws: [],
@@ -218,7 +219,7 @@ describe("Wants", () => {
 
   test("a moved take back the server does not mark says nothing more, whatever the questions hold", async () => {
     const moved: TakeBackOut = { ...waiting, moved_on: "2026-12-10", text: "Moved ₹1,000 from Kotak to HDFC on 10 Dec" };
-    const invested = question({ answered_paise: 100_000, parts: [{ kind: "invested", amount_paise: 100_000, goal_id: null, commitment_id: null }] });
+    const invested = question({ answered_paise: 100_000, due_paise: 0, parts: [{ kind: "invested", amount_paise: 100_000, goal_id: null, commitment_id: null }] });
     serve({ ...wants, take_backs: [moved] }, [], [invested]);
     renderPage(<Wants />);
     const row = await screen.findByRole("listitem", { name: "Take back from Want B" });

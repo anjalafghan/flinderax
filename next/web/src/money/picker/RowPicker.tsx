@@ -65,9 +65,9 @@ function KotakPicker({ t, payee }: { t: TxnRow; payee: string }) {
   const questions = useQuestions();
   const answer = useAnswer();
   const clear = useClearAnswer();
-  const q = Array.isArray(questions.data) ? questions.data.find((x) => x.txn_id === t.txn_id && x.answered_paise < x.amount_paise) : undefined;
+  const q = Array.isArray(questions.data) ? questions.data.find((x) => x.txn_id === t.txn_id && x.due_paise > 0) : undefined;
   if (!q) return null;
-  const due = q.amount_paise - q.answered_paise;
+  const due = q.due_paise;
   const pick = (pot: Pot, value: string) => {
     if (pot === "split") return;
     answer.submit(pot === "date" ? { txn_id: q.txn_id, parts: [toAnswer(pot, value, due)], dates: true } : { txn_id: q.txn_id, parts: [toAnswer(pot, value, due)] }, () =>

@@ -1163,6 +1163,10 @@ free: Figure, gap: Gap | null, bank_check: BankCheck | null, };
 
 export type QuestionView = { account_name: string, 
 /**
+ * What is still to answer of it: the amount less what is answered (never below zero).
+ */
+due_paise: number, 
+/**
  * "₹2,380 left Kotak on 8 Dec. What was it?"
  */
 text: string, 

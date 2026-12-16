@@ -73,6 +73,8 @@ pub struct QuestionView {
     #[serde(flatten)]
     pub question: QuestionOut,
     pub account_name: String,
+    /// What is still to answer of it: the amount less what is answered (never below zero).
+    pub due_paise: i64,
     /// "₹2,380 left Kotak on 8 Dec. What was it?"
     pub text: String,
     /// The answer so far (empty when unanswered).
@@ -138,6 +140,7 @@ pub async fn list(State(state): State<AppState>, Extension((user_id, _)): User) 
                 reopened: !before && q.answered_paise == 0 && !parts.is_empty(),
                 category: categories.iter().find(|(id, _)| *id == q.txn_id).map_or_else(String::new, |(_, c)| c.clone()),
                 account_name,
+                due_paise: open,
                 question: q.clone(),
                 // "Just spending" is never money from before (S5-R1, PF M-5); nor is a split.
                 choices: Choices {

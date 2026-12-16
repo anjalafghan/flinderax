@@ -24,8 +24,8 @@ export function Questions() {
       </Panel>
     );
   if (q.isPending || list.length === 0) return null;
-  const open = list.filter((x) => x.answered_paise < x.amount_paise);
-  const answered = list.filter((x) => x.answered_paise >= x.amount_paise);
+  const open = list.filter((x) => x.due_paise > 0);
+  const answered = list.filter((x) => x.due_paise === 0);
   return (
     <section id="questions" aria-labelledby="questions-h" className="flex flex-col gap-3 scroll-mt-4">
       <SectionHead id="questions-h" title="What was it?" note={open.length > 0 ? `${open.length} to answer` : "All answered"} />
@@ -46,8 +46,8 @@ function Question({ q, onUndo }: { q: QuestionView; onUndo: () => void }) {
   // Parts kept from an answer that no longer fits (after an undo) open the split pre-filled.
   // Earlier parts start the split; the server says when the question is open again (M6).
   const [splitting, setSplitting] = useState(q.parts.length > 0);
-  // Money from before is answered for what is still open of it.
-  const due = q.amount_paise - q.answered_paise;
+  // Money from before is answered for what is still open of it (the server's `due_paise`).
+  const due = q.due_paise;
   const before = q.txn_id.startsWith("before:");
   const send = (parts: AnswerPart[], dates: boolean, said: string) =>
     answer.submit(dates ? { txn_id: q.txn_id, parts, dates } : { txn_id: q.txn_id, parts }, () =>

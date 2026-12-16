@@ -18,6 +18,7 @@ const gift: QuestionView = {
   merchant: "Merchant A",
   amount_paise: 238_000,
   answered_paise: 0,
+  due_paise: 238_000,
   free_before_paise: 0,
   took_goal_money_paise: 0,
   draws: [],
@@ -312,7 +313,7 @@ describe("Questions", () => {
 
   test("a part-answered question is not called open again: only the server's reopened is", async () => {
     // M6: parts on an open question alone are not a reopened one (money from before, a part left).
-    const part: QuestionView = { ...gift, answered_paise: 100_000, parts: [{ kind: "invested", amount_paise: 100_000, goal_id: null, commitment_id: null }] };
+    const part: QuestionView = { ...gift, answered_paise: 100_000, due_paise: 138_000, parts: [{ kind: "invested", amount_paise: 100_000, goal_id: null, commitment_id: null }] };
     globalThis.fetch = (async () => new Response(JSON.stringify([part]), { status: 200 })) as unknown as typeof fetch;
     renderPage(<Questions />);
     await screen.findByText("₹1,380 to Merchant A on 8 Dec. What was it?");

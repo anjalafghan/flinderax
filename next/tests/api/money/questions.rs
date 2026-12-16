@@ -772,3 +772,24 @@ async fn a_card_emi_is_offered_once() {
     ids.dedup();
     assert_eq!(ids.len(), n, "no bill twice: {bills:?}");
 }
+
+/// Money logic lives in Rust: each question says what is still due of it (`due_paise`), the
+/// amount less what is answered, so the page never works it out.
+#[tokio::test]
+async fn each_question_says_what_is_still_due() {
+    let t = app().await;
+    let s = person(&t).await;
+    let p = seed_gold(&t, &s).await;
+    exec(&t, &s, &p, "UPDATE transactions SET occurred_on = '2026-10-20' WHERE txn_id = '{p}gold'").await;
+    let due = |list: &Value, id: &str| list.as_array().unwrap().iter().find(|q| q["txn_id"] == id).map(|q| q["due_paise"].clone()).unwrap();
+    let gift = format!("{p}gift");
+    let before = format!("before:{p}kotak");
+    let r = get_as(&t, &s, "/api/money/questions").await;
+    assert_eq!((due(&r.json, &gift), due(&r.json, &before)), (json!(238_000), json!(445_900)), "{}", r.text);
+    let r = post_as(&t, &s, "/api/money/questions/answer", invested(&gift, 238_000), None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    let r = post_as(&t, &s, "/api/money/questions/answer", invested(&before, 445_900), None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    let r = get_as(&t, &s, "/api/money/questions").await;
+    assert_eq!((due(&r.json, &gift), due(&r.json, &before)), (json!(0), json!(0)), "{}", r.text);
+}

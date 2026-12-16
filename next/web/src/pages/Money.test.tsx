@@ -23,7 +23,7 @@ const plan = {
 
 const question = {
   txn_id: "t1", account_id: "kotak", account_name: "Kotak", on: "2026-12-08", merchant: "Merchant A", amount_paise: 238_000,
-  answered_paise: 0, free_before_paise: 0, took_goal_money_paise: 0, draws: [], before_answers: [],
+  answered_paise: 0, due_paise: 238_000, free_before_paise: 0, took_goal_money_paise: 0, draws: [], before_answers: [],
   text: "₹2,380 left Kotak on 8 Dec. What was it?", parts: [], reopened: false, category: "uncategorized",
   choices: { kinds: ["want"], want_goals: [], need_goals: [], bills: [], spending_account: "HDFC", split: true },
 } as unknown as QuestionView;
