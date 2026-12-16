@@ -443,3 +443,31 @@ async fn a_payment_typed_in_the_same_second_as_the_balance_moves_it() {
     post_as(&t, &s, "/api/account/update_balance", json!({ "account_id": cash, "balance": "500" })).await;
     assert_eq!(balance(&t, &cash).await.0, 50_000, "the new figure already has the payment in it");
 }
+
+/// Batch A fix round 1 (I2): a hand-typed payment linked to a kept date keeps its amount and day
+/// (the date's cost was taken from it); its payee can still be fixed.
+#[tokio::test]
+async fn a_payment_linked_to_a_date_keeps_its_amount_and_day() {
+    let t = super::app().await;
+    let s = person(&t).await;
+    let cash = wallet(&t, &s, 0).await;
+    let txn = created(&t, &s, tea("900", Some(&cash))).await;
+    let couple = next_id("cp");
+    t.exec(&format!("INSERT INTO couples (couple_id) VALUES ('{couple}')")).await;
+    let activity: i64 = sqlx::query_scalar("INSERT INTO joy_activities (couple_id, title, setting, duration) VALUES (?, 'Sunset walk', 'outdoor', 'short') RETURNING id")
+        .bind(&couple)
+        .fetch_one(&t.db)
+        .await
+        .unwrap();
+    let history: i64 = sqlx::query_scalar("INSERT INTO joy_history (couple_id, activity_id, outcome) VALUES (?, ?, 'did_it') RETURNING id").bind(&couple).bind(activity).fetch_one(&t.db).await.unwrap();
+    sqlx::query("INSERT INTO joy_history_txns (history_id, txn_id) VALUES (?, ?)").bind(history).bind(&txn).execute(&t.db).await.unwrap();
+    let yesterday = (today() - Duration::days(1)).to_string();
+    for body in [json!({ "txn_id": txn, "amount": "1200" }), json!({ "txn_id": txn, "occurred_on": yesterday }), json!({ "txn_id": txn, "amount_paise": 120_000, "category": "dates" })] {
+        let r = post_as(&t, &s, "/api/ingest/transactions/update", body.clone()).await;
+        assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{body} -> {}", r.text);
+        assert_eq!(r.json["message"], "This payment belongs to a date, so its amount and day stay. Unlink it on Kept first to change them.");
+    }
+    assert_eq!((balance(&t, &cash).await.0, moves_of(&t, &txn).await), (-90_000, 1), "nothing changed");
+    let r = post_as(&t, &s, "/api/ingest/transactions/update", json!({ "txn_id": txn, "merchant": "SUNSET CAFE" })).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+}

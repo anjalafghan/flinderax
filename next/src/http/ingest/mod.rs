@@ -322,6 +322,10 @@ async fn fix_amount_or_day(db: &mut SqliteConnection, state: &AppState, user_id:
     if current.card_id.is_some() {
         return Err(bad_request("A card entry's amount can't change: delete it and add it again."));
     }
+    // The date's cost was taken from it when it was linked (Kept), so it stays as it was.
+    if ledger::linked_to_date(&mut *db, &current.txn_id).await? {
+        return Err(crate::http::error::unprocessable("This payment belongs to a date, so its amount and day stay. Unlink it on Kept first to change them."));
+    }
     let amount = new_amount.unwrap_or(current.amount_paise);
     // A hand-typed amount and day: positive and not absurd, not in the future, not years back.
     if amount <= 0 {
