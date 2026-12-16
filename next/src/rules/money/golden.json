@@ -211,6 +211,7 @@
       ],
       "budget": {
         "allocation_paise": 7700000,
+        "card_emis_paise": 0,
         "goals": [],
         "income_paise": 13500000,
         "kept_paise": 0,
@@ -239,6 +240,11 @@
         "rest_savings_paise": 5000000,
         "savings_paise": 8000000,
         "savings_split": [
+          {
+            "key": "card_emis",
+            "label": "Card EMIs",
+            "paise": 0
+          },
           {
             "key": "sip",
             "label": "SIP",
@@ -269,6 +275,16 @@
       },
       "cards": [
         {
+          "bill_split": {
+            "already_moved_paise": 600000,
+            "card_spending_paise": 1800000,
+            "due_date": "2026-10-13",
+            "emi_from_savings_paise": 0,
+            "emi_paise": 0,
+            "payments_held_paise": 0,
+            "to_move_paise": 1200000,
+            "total_due_paise": 1800000
+          },
           "card_id": "visa",
           "due_covered_paise": 600000,
           "due_date": "2026-10-13",
@@ -283,6 +299,7 @@
           "to_move_paise": 3506700
         },
         {
+          "bill_split": null,
           "card_id": "upi",
           "due_covered_paise": 0,
           "due_date": null,
@@ -1085,6 +1102,7 @@
       ],
       "budget": {
         "allocation_paise": 7700000,
+        "card_emis_paise": 0,
         "goals": [],
         "income_paise": 13500000,
         "kept_paise": 0,
@@ -1113,6 +1131,11 @@
         "rest_savings_paise": 5000000,
         "savings_paise": 8000000,
         "savings_split": [
+          {
+            "key": "card_emis",
+            "label": "Card EMIs",
+            "paise": 0
+          },
           {
             "key": "sip",
             "label": "SIP",
@@ -1143,6 +1166,16 @@
       },
       "cards": [
         {
+          "bill_split": {
+            "already_moved_paise": 600000,
+            "card_spending_paise": 1800000,
+            "due_date": "2026-10-13",
+            "emi_from_savings_paise": 0,
+            "emi_paise": 0,
+            "payments_held_paise": 0,
+            "to_move_paise": 1200000,
+            "total_due_paise": 1800000
+          },
           "card_id": "visa",
           "due_covered_paise": 600000,
           "due_date": "2026-10-13",
@@ -1157,6 +1190,7 @@
           "to_move_paise": 3506700
         },
         {
+          "bill_split": null,
           "card_id": "upi",
           "due_covered_paise": 0,
           "due_date": null,
@@ -1900,6 +1934,7 @@
       ],
       "budget": {
         "allocation_paise": 7700000,
+        "card_emis_paise": 0,
         "goals": [],
         "income_paise": 13500000,
         "kept_paise": 0,
@@ -1928,6 +1963,11 @@
         "rest_savings_paise": 5000000,
         "savings_paise": 8000000,
         "savings_split": [
+          {
+            "key": "card_emis",
+            "label": "Card EMIs",
+            "paise": 0
+          },
           {
             "key": "sip",
             "label": "SIP",
@@ -1958,6 +1998,16 @@
       },
       "cards": [
         {
+          "bill_split": {
+            "already_moved_paise": 600000,
+            "card_spending_paise": 1800000,
+            "due_date": "2026-10-13",
+            "emi_from_savings_paise": 0,
+            "emi_paise": 0,
+            "payments_held_paise": 0,
+            "to_move_paise": 1200000,
+            "total_due_paise": 1800000
+          },
           "card_id": "visa",
           "due_covered_paise": 600000,
           "due_date": "2026-10-13",
@@ -1972,6 +2022,7 @@
           "to_move_paise": 3506700
         },
         {
+          "bill_split": null,
           "card_id": "upi",
           "due_covered_paise": 0,
           "due_date": null,
@@ -2694,6 +2745,7 @@
       ],
       "budget": {
         "allocation_paise": 7400000,
+        "card_emis_paise": 0,
         "goals": [],
         "income_paise": 13500000,
         "kept_paise": 0,
@@ -2722,6 +2774,11 @@
         "rest_savings_paise": 4700000,
         "savings_paise": 7700000,
         "savings_split": [
+          {
+            "key": "card_emis",
+            "label": "Card EMIs",
+            "paise": 0
+          },
           {
             "key": "sip",
             "label": "SIP",
@@ -2752,6 +2809,16 @@
       },
       "cards": [
         {
+          "bill_split": {
+            "already_moved_paise": 600000,
+            "card_spending_paise": 1800000,
+            "due_date": "2026-10-13",
+            "emi_from_savings_paise": 0,
+            "emi_paise": 0,
+            "payments_held_paise": 0,
+            "to_move_paise": 1200000,
+            "total_due_paise": 1800000
+          },
           "card_id": "visa",
           "due_covered_paise": 600000,
           "due_date": "2026-10-13",
@@ -2766,6 +2833,7 @@
           "to_move_paise": 3506700
         },
         {
+          "bill_split": null,
           "card_id": "upi",
           "due_covered_paise": 0,
           "due_date": null,
@@ -3511,6 +3579,7 @@
       ],
       "budget": {
         "allocation_paise": 7400000,
+        "card_emis_paise": 0,
         "goals": [],
         "income_paise": 13500000,
         "kept_paise": 0,
@@ -3539,6 +3608,11 @@
         "rest_savings_paise": 4700000,
         "savings_paise": 7700000,
         "savings_split": [
+          {
+            "key": "card_emis",
+            "label": "Card EMIs",
+            "paise": 0
+          },
           {
             "key": "sip",
             "label": "SIP",
@@ -3569,6 +3643,16 @@
       },
       "cards": [
         {
+          "bill_split": {
+            "already_moved_paise": 600000,
+            "card_spending_paise": 1800000,
+            "due_date": "2026-10-13",
+            "emi_from_savings_paise": 0,
+            "emi_paise": 0,
+            "payments_held_paise": 0,
+            "to_move_paise": 1200000,
+            "total_due_paise": 1800000
+          },
           "card_id": "visa",
           "due_covered_paise": 600000,
           "due_date": "2026-10-13",
@@ -3583,6 +3667,7 @@
           "to_move_paise": 3506700
         },
         {
+          "bill_split": null,
           "card_id": "upi",
           "due_covered_paise": 0,
           "due_date": null,
@@ -4211,6 +4296,7 @@
       "actions": [],
       "budget": {
         "allocation_paise": 7800000,
+        "card_emis_paise": 0,
         "goals": [],
         "income_paise": 13500000,
         "kept_paise": 0,
@@ -4239,6 +4325,11 @@
         "rest_savings_paise": 5000000,
         "savings_paise": 8000000,
         "savings_split": [
+          {
+            "key": "card_emis",
+            "label": "Card EMIs",
+            "paise": 0
+          },
           {
             "key": "sip",
             "label": "SIP",
@@ -4269,6 +4360,16 @@
       },
       "cards": [
         {
+          "bill_split": {
+            "already_moved_paise": 600000,
+            "card_spending_paise": 1800000,
+            "due_date": "2026-10-13",
+            "emi_from_savings_paise": 0,
+            "emi_paise": 0,
+            "payments_held_paise": 0,
+            "to_move_paise": 1200000,
+            "total_due_paise": 1800000
+          },
           "card_id": "visa",
           "due_covered_paise": 600000,
           "due_date": "2026-10-13",
@@ -4283,6 +4384,7 @@
           "to_move_paise": 3506700
         },
         {
+          "bill_split": null,
           "card_id": "upi",
           "due_covered_paise": 0,
           "due_date": null,
@@ -5109,6 +5211,7 @@
       ],
       "budget": {
         "allocation_paise": 7700000,
+        "card_emis_paise": 0,
         "goals": [],
         "income_paise": 13500000,
         "kept_paise": 0,
@@ -5137,6 +5240,11 @@
         "rest_savings_paise": 5000000,
         "savings_paise": 8000000,
         "savings_split": [
+          {
+            "key": "card_emis",
+            "label": "Card EMIs",
+            "paise": 0
+          },
           {
             "key": "sip",
             "label": "SIP",
@@ -5167,6 +5275,16 @@
       },
       "cards": [
         {
+          "bill_split": {
+            "already_moved_paise": 600000,
+            "card_spending_paise": 1800000,
+            "due_date": "2026-10-13",
+            "emi_from_savings_paise": 0,
+            "emi_paise": 0,
+            "payments_held_paise": 0,
+            "to_move_paise": 1200000,
+            "total_due_paise": 1800000
+          },
           "card_id": "visa",
           "due_covered_paise": 600000,
           "due_date": "2026-10-13",
@@ -5181,6 +5299,7 @@
           "to_move_paise": 3506700
         },
         {
+          "bill_split": null,
           "card_id": "upi",
           "due_covered_paise": 0,
           "due_date": null,
@@ -5972,6 +6091,7 @@
       ],
       "budget": {
         "allocation_paise": 7025000,
+        "card_emis_paise": 0,
         "goals": [],
         "income_paise": 13500000,
         "kept_paise": 0,
@@ -6000,6 +6120,11 @@
         "rest_savings_paise": 4325000,
         "savings_paise": 7325000,
         "savings_split": [
+          {
+            "key": "card_emis",
+            "label": "Card EMIs",
+            "paise": 0
+          },
           {
             "key": "sip",
             "label": "SIP",
@@ -6030,6 +6155,16 @@
       },
       "cards": [
         {
+          "bill_split": {
+            "already_moved_paise": 600000,
+            "card_spending_paise": 1800000,
+            "due_date": "2026-10-13",
+            "emi_from_savings_paise": 0,
+            "emi_paise": 0,
+            "payments_held_paise": 0,
+            "to_move_paise": 1200000,
+            "total_due_paise": 1800000
+          },
           "card_id": "visa",
           "due_covered_paise": 600000,
           "due_date": "2026-10-13",
@@ -6044,6 +6179,7 @@
           "to_move_paise": 3506700
         },
         {
+          "bill_split": null,
           "card_id": "upi",
           "due_covered_paise": 0,
           "due_date": null,
@@ -6840,6 +6976,7 @@
       ],
       "budget": {
         "allocation_paise": 7400000,
+        "card_emis_paise": 0,
         "goals": [],
         "income_paise": 13500000,
         "kept_paise": 0,
@@ -6868,6 +7005,11 @@
         "rest_savings_paise": 4700000,
         "savings_paise": 7700000,
         "savings_split": [
+          {
+            "key": "card_emis",
+            "label": "Card EMIs",
+            "paise": 0
+          },
           {
             "key": "sip",
             "label": "SIP",
@@ -6898,6 +7040,16 @@
       },
       "cards": [
         {
+          "bill_split": {
+            "already_moved_paise": 600000,
+            "card_spending_paise": 1800000,
+            "due_date": "2026-10-13",
+            "emi_from_savings_paise": 0,
+            "emi_paise": 0,
+            "payments_held_paise": 0,
+            "to_move_paise": 1200000,
+            "total_due_paise": 1800000
+          },
           "card_id": "visa",
           "due_covered_paise": 600000,
           "due_date": "2026-10-13",
@@ -6912,6 +7064,7 @@
           "to_move_paise": 3506700
         },
         {
+          "bill_split": null,
           "card_id": "upi",
           "due_covered_paise": 0,
           "due_date": null,
@@ -7503,6 +7656,7 @@
       "actions": [],
       "budget": {
         "allocation_paise": 0,
+        "card_emis_paise": 0,
         "goals": [],
         "income_paise": 0,
         "kept_paise": 0,
@@ -7527,6 +7681,11 @@
         "rest_savings_paise": 0,
         "savings_paise": 0,
         "savings_split": [
+          {
+            "key": "card_emis",
+            "label": "Card EMIs",
+            "paise": 0
+          },
           {
             "key": "sip",
             "label": "SIP",
@@ -8126,6 +8285,7 @@
       ],
       "budget": {
         "allocation_paise": 7700000,
+        "card_emis_paise": 0,
         "goals": [],
         "income_paise": 13500000,
         "kept_paise": 0,
@@ -8154,6 +8314,11 @@
         "rest_savings_paise": 5000000,
         "savings_paise": 8000000,
         "savings_split": [
+          {
+            "key": "card_emis",
+            "label": "Card EMIs",
+            "paise": 0
+          },
           {
             "key": "sip",
             "label": "SIP",
@@ -8184,6 +8349,16 @@
       },
       "cards": [
         {
+          "bill_split": {
+            "already_moved_paise": 600000,
+            "card_spending_paise": 1800000,
+            "due_date": "2026-10-13",
+            "emi_from_savings_paise": 0,
+            "emi_paise": 0,
+            "payments_held_paise": 0,
+            "to_move_paise": 1200000,
+            "total_due_paise": 1800000
+          },
           "card_id": "visa",
           "due_covered_paise": 600000,
           "due_date": "2026-10-13",
@@ -8198,6 +8373,7 @@
           "to_move_paise": 3506700
         },
         {
+          "bill_split": null,
           "card_id": "upi",
           "due_covered_paise": 0,
           "due_date": null,
@@ -9012,6 +9188,7 @@
       ],
       "budget": {
         "allocation_paise": 7700000,
+        "card_emis_paise": 0,
         "goals": [],
         "income_paise": 13500000,
         "kept_paise": 0,
@@ -9040,6 +9217,11 @@
         "rest_savings_paise": 5000000,
         "savings_paise": 8000000,
         "savings_split": [
+          {
+            "key": "card_emis",
+            "label": "Card EMIs",
+            "paise": 0
+          },
           {
             "key": "sip",
             "label": "SIP",
@@ -9070,6 +9252,16 @@
       },
       "cards": [
         {
+          "bill_split": {
+            "already_moved_paise": 600000,
+            "card_spending_paise": 1800000,
+            "due_date": "2026-10-13",
+            "emi_from_savings_paise": 0,
+            "emi_paise": 0,
+            "payments_held_paise": 0,
+            "to_move_paise": 1200000,
+            "total_due_paise": 1800000
+          },
           "card_id": "visa",
           "due_covered_paise": 600000,
           "due_date": "2026-10-13",
@@ -9084,6 +9276,7 @@
           "to_move_paise": 3506700
         },
         {
+          "bill_split": null,
           "card_id": "upi",
           "due_covered_paise": 0,
           "due_date": null,
@@ -9897,6 +10090,7 @@
       ],
       "budget": {
         "allocation_paise": 7700000,
+        "card_emis_paise": 0,
         "goals": [],
         "income_paise": 13500000,
         "kept_paise": 0,
@@ -9925,6 +10119,11 @@
         "rest_savings_paise": 5000000,
         "savings_paise": 8000000,
         "savings_split": [
+          {
+            "key": "card_emis",
+            "label": "Card EMIs",
+            "paise": 0
+          },
           {
             "key": "sip",
             "label": "SIP",
@@ -9955,6 +10154,16 @@
       },
       "cards": [
         {
+          "bill_split": {
+            "already_moved_paise": 600000,
+            "card_spending_paise": 1800000,
+            "due_date": "2026-10-13",
+            "emi_from_savings_paise": 0,
+            "emi_paise": 0,
+            "payments_held_paise": 0,
+            "to_move_paise": 1200000,
+            "total_due_paise": 1800000
+          },
           "card_id": "visa",
           "due_covered_paise": 600000,
           "due_date": "2026-10-13",
@@ -9969,6 +10178,7 @@
           "to_move_paise": 3506700
         },
         {
+          "bill_split": null,
           "card_id": "upi",
           "due_covered_paise": 0,
           "due_date": null,
@@ -10752,6 +10962,7 @@
       ],
       "budget": {
         "allocation_paise": 2210300,
+        "card_emis_paise": 0,
         "goals": [
           {
             "account_id": null,
@@ -10832,6 +11043,11 @@
         "savings_paise": 4003900,
         "savings_split": [
           {
+            "key": "card_emis",
+            "label": "Card EMIs",
+            "paise": 0
+          },
+          {
             "key": "sip",
             "label": "SIP",
             "paise": 3000000
@@ -10861,6 +11077,16 @@
       },
       "cards": [
         {
+          "bill_split": {
+            "already_moved_paise": 0,
+            "card_spending_paise": 0,
+            "due_date": "2026-10-13",
+            "emi_from_savings_paise": 0,
+            "emi_paise": 0,
+            "payments_held_paise": 0,
+            "to_move_paise": 0,
+            "total_due_paise": 0
+          },
           "card_id": "c1",
           "due_covered_paise": 0,
           "due_date": "2026-10-13",
@@ -10875,6 +11101,16 @@
           "to_move_paise": 2306700
         },
         {
+          "bill_split": {
+            "already_moved_paise": 0,
+            "card_spending_paise": 0,
+            "due_date": "2026-10-13",
+            "emi_from_savings_paise": 0,
+            "emi_paise": 0,
+            "payments_held_paise": 0,
+            "to_move_paise": 0,
+            "total_due_paise": 0
+          },
           "card_id": "c2",
           "due_covered_paise": 0,
           "due_date": "2026-10-13",
@@ -11603,6 +11839,7 @@
       ],
       "budget": {
         "allocation_paise": 2400000,
+        "card_emis_paise": 0,
         "goals": [
           {
             "account_id": null,
@@ -11670,6 +11907,11 @@
         "rest_savings_paise": 2400000,
         "savings_paise": 5400000,
         "savings_split": [
+          {
+            "key": "card_emis",
+            "label": "Card EMIs",
+            "paise": 0
+          },
           {
             "key": "sip",
             "label": "SIP",

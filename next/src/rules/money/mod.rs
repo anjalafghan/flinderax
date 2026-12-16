@@ -13,6 +13,8 @@ pub mod autopost;
 pub mod bills;
 pub mod budget;
 pub mod calendar;
+pub mod card_emis;
+pub mod card_paid;
 pub mod card_spend;
 pub mod cards;
 pub mod cash;

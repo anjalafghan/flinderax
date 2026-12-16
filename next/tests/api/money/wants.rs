@@ -1035,3 +1035,32 @@ async fn second_move_reads_steady(last: i64) {
 async fn goal_rows(t: &TestApp, p: &str) -> Vec<(String, i64, String)> {
     sqlx::query_as("SELECT goal_id, amount_paise, on_day FROM goal_contributions WHERE goal_id LIKE ? ORDER BY id").bind(format!("{p}%")).fetch_all(&t.db).await.unwrap()
 }
+
+/// S6-R1 (I4): an envelope bought on a card keeps its money in Kotak as that card's money; nothing
+/// moves to HDFC, and another person's card is 404.
+#[tokio::test]
+async fn bought_on_a_card_keeps_the_money_in_kotak_as_card_money() {
+    let t = app_at(None, NOW).await;
+    let s = person(&t).await;
+    let p = seed(&t, &s).await;
+    exec(&t, &s, &p, "INSERT INTO cards (card_id, user_id, card_name, card_bank, card_primary_color, card_secondary_color, statement_day, due_day, pay_from_account_id)
+        VALUES ('{p}main', '{u}', 'Main Card', 'ACME', 1, 2, 23, 13, '{p}kotak')").await;
+    let b = format!("{p}b");
+    let before = summary(&t, &s).await;
+    let saved = goal(&before, &b)["saved_paise"].as_i64().unwrap();
+    let card_money = earmark(&before, "Kotak", "card_money");
+    let other = person(&t).await;
+    let q = seed(&t, &other).await;
+    exec(&t, &other, &q, "INSERT INTO cards (card_id, user_id, card_name, card_bank, card_primary_color, card_secondary_color) VALUES ('{p}theirs', '{u}', 'Theirs', 'ACME', 1, 2)").await;
+    let r = post_as(&t, &s, "/api/wants/bought", json!({"goal_id": b, "price_paise": saved, "paid_from": {"from": "card", "card_id": format!("{q}theirs")}})).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.text);
+
+    let out = ok(&t, &s, "/api/wants/bought", json!({"goal_id": b, "price_paise": saved, "paid_from": {"from": "card", "card_id": format!("{p}main")}})).await;
+    assert!(out["say"].as_str().unwrap().contains("Main Card"), "{out}");
+    let after = summary(&t, &s).await;
+    assert_eq!(earmark(&after, "Kotak", "card_money") - card_money, saved, "held for the card's bill");
+    assert_eq!(earmark(&after, "Kotak", "to_move_back"), 0, "nothing goes back to HDFC");
+    assert_eq!(balance(&t, &p, "kotak").await, KOTAK);
+    let held: i64 = t.scalar(&format!("SELECT COUNT(*) FROM take_backs WHERE card_id = '{p}main' AND amount_paise = {saved}")).await;
+    assert_eq!(held, 1);
+}

@@ -22,6 +22,8 @@ fn commitment(label: &str, rupees: i64, day: u8, freq: Freq, due_month: Option<u
         end_month: None,
         category: "other".into(),
         spread: false,
+        card_id: None,
+        paused_until: None,
     }
 }
 
@@ -73,6 +75,14 @@ fn card(due: Date, due_now: i64, covered: i64) -> CardIn {
         next_covered: 0,
         spent_this_period: None,
         tracked_since: None,
+        statement_date: None,
+        emi_held_due: 0,
+        emi_from_savings_due: 0,
+        payments_held_due: 0,
+        held_next: 0,
+        bought: Vec::new(),
+        planned_paid: 0,
+        paid_payments: Vec::new(),
     }
 }
 

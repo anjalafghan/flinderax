@@ -57,6 +57,8 @@ fn commit(label: &str, rupees: i64, day: u8, account: Option<&str>, bucket: Buck
         end_month: None,
         category: "other".into(),
         spread: false,
+        card_id: None,
+        paused_until: None,
     }
 }
 
@@ -79,6 +81,14 @@ fn card(id: &str, due: i64, due_date: Option<Date>, next: i64, next_date: Option
         next_covered: covered.1 * 100,
         spent_this_period: spent.map(|s| s * 100),
         tracked_since: Some(date!(2026 - 10 - 08)),
+        statement_date: None,
+        emi_held_due: 0,
+        emi_from_savings_due: 0,
+        payments_held_due: 0,
+        held_next: 0,
+        bought: Vec::new(),
+        planned_paid: 0,
+        paid_payments: Vec::new(),
     }
 }
 

@@ -271,6 +271,7 @@ async fn copy_tables(conn: &mut SqliteConnection, old: &mut SqliteConnection, ol
         report.notes.push(format!("{t} is filled from the copied rows ({how})"));
     }
     fill_rails(conn).await?;
+    card_emis_to_commitments(conn, report).await?;
     drop_phantom_credits(conn, report).await?;
     drop_wallet_texts(conn, report).await?;
     refile_cred_credits(conn, report).await?;
@@ -430,6 +431,14 @@ async fn drop_phantom_credits(conn: &mut SqliteConnection, report: &mut ImportRe
 
 /// Each copied row's structural fact (`transactions.rail`), decided from its text and payee as
 /// ingest decides it (`rules::classify::rail_of`). Every later step reads it.
+/// S6-R1: every copied card EMI joins the one list of payments, as migration 0032 made the live
+/// ones (the same statement).
+async fn card_emis_to_commitments(conn: &mut SqliteConnection, report: &mut ImportReport) -> anyhow::Result<()> {
+    let n = sqlx::query(crate::db::money::commitments::CARD_EMIS_TO_COMMITMENTS).execute(&mut *conn).await?.rows_affected();
+    report.notes.push(format!("card_emis: {n} rows copied into commitments as card-paid savings payments (S6-R1)"));
+    Ok(())
+}
+
 async fn fill_rails(conn: &mut SqliteConnection) -> anyhow::Result<()> {
     let rows: Vec<(String, String, Option<String>, Option<String>)> =
         sqlx::query_as("SELECT txn_id, direction, raw_text, merchant FROM transactions ORDER BY rowid").fetch_all(&mut *conn).await?;

@@ -18,7 +18,9 @@
 #   R:S2-R<n>           a ruling made since the plan that changes a figure on purpose
 #                       (S2-R28 Bought after the move, S2-R29 skipped share, S2-R5/R6 goals never
 #                       below 0 and promises never cut, S2-R14/R16 answered dues, S2-R40 the
-#                       old app's phantom statement credits dropped at import, ...).
+#                       old app's phantom statement credits dropped at import, ...);
+#   R:S6-R<n>           a ruling of the payments model (Stage 6): S6-R1 a card EMI is a savings
+#                       payment counted first, before goals.
 # Any other cause is a bug in the new engine: fix it there, with a test in the owning module.
 #
 # The old loader reads the Dates month on the real clock (SQLite 'localtime', today_local()), so on a
@@ -34,3 +36,6 @@ spending.left	2026-11-30..2026-11-30	R:S2-R29	The same skip: personal left is pa
 spending.personal_left	2026-11-30..2026-11-30	R:S2-R29	The same skip: the skipped share joins personal left.
 spread.0eLdCqcJkoDsosI30lrRt.paid	2026-08-18..2026-08-29	R:S2-R40	The import drops the phantom credit that mirrored a Kotak debit of this spread payment's category; the new engine counts reserve debits toward a spread payment (D3), which the phantom used to cancel as a refund. The old engine counts the spending account only. One pay period.
 pots.spending.free	2026-08-18..2026-08-29	R:S2-R40	The same spread payment as the line above, seen in the spending pot's free money: since the HDFC balance was re-set after 9 Dec (fresh pull of 14 Dec), the replayed past days bind on a different figure, so the free money moves by exactly the spread-paid difference on the same 12 days (ruling T14-R1).
+budget.needs_goals	2026-11-01..2027-01-31	R:S6-R1	Card EMI counted first: the card EMI (₹3,815 a month, its last month Jan 2027) is now the first line of the savings split, paid from savings before any goal, so the need goals' total is lower by exactly that instalment in its months. The old engine left card EMIs out of the budget.
+goal.*.this_month	2026-11-01..2027-01-31	R:S6-R1	Card EMI counted first: the same instalment comes out of the first need goal still taking money that month (it fills from what savings has left after the EMI), so that goal's this-month share is lower by exactly ₹3,815.
+reserve.free_before_goals	2026-10-30..2027-01-31	R:S6-R1	Card money held until its bill (fix round 2, S6-T7): the month's card EMI instalment (₹3,815) moves to Kotak at payday and is held there as the card's money until the bill that carries it, so it is no longer spare; the reserve's free money before goals is lower by exactly that instalment. The old engine counted it only once a statement showed it.

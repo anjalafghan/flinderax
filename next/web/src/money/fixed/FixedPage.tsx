@@ -9,9 +9,11 @@ import type { CommitmentOut } from "@/services/generated";
 import { cn } from "@/utils/cn";
 import { monthAndYear } from "../format";
 import { categoryLabel } from "../transactions/categories";
+import { useAccounts, useCards } from "../api";
+import { todayIst } from "../transactions/api";
 import { useCommitments, useDeleteCommitment, usePutOff, usePutOffUndo } from "./api";
 import { PaymentForm } from "./PaymentForm";
-import { byDay, scheduleLine, tagsOf } from "./words";
+import { byDay, paidByLine, scheduleLine, tagsOf, type PayerNames } from "./words";
 
 const tall = "min-h-11 px-4";
 
@@ -22,6 +24,10 @@ const tall = "min-h-11 px-4";
  */
 export default function FixedPage() {
   const list = useCommitments();
+  const accounts = useAccounts();
+  const cards = useCards();
+  const names: PayerNames = { accounts: accounts.data ?? [], cards: cards.data?.cards ?? [] };
+  const today = todayIst();
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const putOff = usePutOff();
@@ -93,6 +99,8 @@ export default function FixedPage() {
                   <Row
                     key={c.commitment_id}
                     payment={c}
+                    paidBy={paidByLine(c, names, today)}
+                    today={today}
                     onEdit={() => (setEditing(c.commitment_id), setAdding(false))}
                     onPutOff={() => askPutOff(c)}
                     onDelete={() => remove(c)}
@@ -110,12 +118,17 @@ export default function FixedPage() {
 
 function Row({
   payment: c,
+  paidBy,
+  today,
   onEdit,
   onPutOff,
   onDelete,
   busy,
 }: {
   payment: CommitmentOut;
+  /** "Paid by Main Card · 1 left". */
+  paidBy: string | null;
+  today: string;
   onEdit: () => void;
   onPutOff: () => void;
   onDelete: () => void;
@@ -123,13 +136,14 @@ function Row({
 }) {
   // Only a payment every few months, still running, can wait a month.
   const canPutOff = c.active && c.frequency !== "yearly" && c.every_months > 1;
-  const tags = tagsOf(c);
+  const tags = tagsOf(c, today);
   return (
     <li className={cn("flex flex-col gap-3 px-4 py-4 md:px-6", !c.active && "text-muted-foreground")}>
       <div className="flex min-w-0 flex-col gap-1">
         <h3 className="m-0 break-words text-body-md font-semibold text-foreground">{c.label}</h3>
         <p className="m-0 font-mono text-body-sm tabular-nums">{scheduleLine(c)}</p>
         <p className="m-0 text-body-sm text-muted-foreground">{categoryLabel(c.category)}</p>
+        {paidBy && <p className="m-0 text-body-sm text-muted-foreground">{paidBy}</p>}
         {tags.length > 0 && (
           <div className="flex flex-wrap gap-1.5 pt-1">
             {tags.map((t) => (

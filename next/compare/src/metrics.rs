@@ -214,7 +214,8 @@ const REMOVED: &[&str] = &[
 
 /// A code is one of the plan's intended deviations (Stage 2's `D1`..`D8`, Stage 3's `E1`
 /// envelopes always earmark in the reserve, `E2` a pause after the monthly move is a take back),
-/// a removed feature (`removed:<feature>`), or a ruling made since the plan (`R:S2-R<n>`).
+/// a removed feature (`removed:<feature>`), or a ruling made since the plan (`R:S2-R<n>`, or
+/// Stage 6's `R:S6-R<n>`).
 fn valid_code(code: &str) -> bool {
     if let Some(n) = code.strip_prefix('D') {
         return matches!(n, "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8");
@@ -229,7 +230,8 @@ fn valid_code(code: &str) -> bool {
     if let Some(f) = code.strip_prefix("removed:") {
         return REMOVED.contains(&f);
     }
-    if let Some(r) = code.strip_prefix("R:S2-R") {
+    // A ruling: Stage 2's, or Stage 6's (the payments model, S6-R1 card EMIs counted first).
+    if let Some(r) = code.strip_prefix("R:S2-R").or_else(|| code.strip_prefix("R:S6-R")) {
         return !r.is_empty() && r.bytes().all(|b| b.is_ascii_digit());
     }
     false
@@ -255,7 +257,7 @@ pub fn parse_rules(text: &str) -> anyhow::Result<Vec<Rule>> {
         let [glob, range, code, reason] = f[..] else { return Err(bad("needs four tab-separated fields: glob, from..to, code, reason")) };
         let (from, to) = range.split_once("..").ok_or_else(|| bad("the range is <from>..<to>"))?;
         if !valid_code(code) {
-            return Err(bad(&format!("{code:?} is not D1-D8, E1-E2, removed:<feature> or R:S2-R<n>")));
+            return Err(bad(&format!("{code:?} is not D1-D8, E1-E2, G1-G2, removed:<feature>, R:S2-R<n> or R:S6-R<n>")));
         }
         if reason.trim().is_empty() || glob.is_empty() {
             return Err(bad("a rule needs a glob and a reason"));
@@ -445,6 +447,15 @@ mod tests {
             assert!(parse_rules(&format!("x\t*..*\t{bad}\twhy\n")).is_err(), "{bad}");
         }
         assert!(parse_rules("x\t*..*\tD1\n").is_err(), "a rule needs a reason");
+    }
+
+    /// Stage 6 (the payments model): a ruling `R:S6-R<n>`; no other stage's R prefix.
+    #[test]
+    fn stage6_ruling_codes_are_known() {
+        assert!(valid_code("R:S6-R1"));
+        for bad in ["R:S6-R", "R:S6-Rx", "R:S7-R1", "R:S6-1"] {
+            assert!(!valid_code(bad), "{bad}");
+        }
     }
 
     #[test]

@@ -114,10 +114,19 @@ pub(crate) async fn load_input_with(conn: &mut SqliteConnection, user_id: &str, 
             next_covered: covered(&moves::bill_key(&b.card_id, b.next_due_date)),
             spent_this_period: spent.get(&b.card_id).map(|s| s.0),
             tracked_since: spent.get(&b.card_id).map(|s| s.1),
+            // Filled from the payments list once the input is read (`card_emis::fill`).
+            emi_held_due: 0,
+            emi_from_savings_due: 0,
+            payments_held_due: 0,
+            held_next: 0,
+            bought: Vec::new(),
+            planned_paid: 0,
+            paid_payments: Vec::new(),
             card_id: b.card_id,
             name: b.card_name,
             due_now: b.due_now_paise,
             due_date: b.due_date,
+            statement_date: b.statement_date,
             next_bill_est: b.next_bill_est_paise,
             next_due_date: b.next_due_date,
             last_updated: b.last_updated_date,
@@ -187,7 +196,6 @@ pub(crate) async fn load_input_with(conn: &mut SqliteConnection, user_id: &str, 
     let dated = dated::load(conn, user_id, &answered, crate::rules::money::replay::window_start(today), offset_minutes).await?;
     let tapped = dated::tapped(conn, user_id, offset_minutes).await?;
     let take_backs = wants::load_take_backs(conn, user_id, offset_minutes).await?;
-    let emis = cards::load_emis(conn, user_id, today).await?;
     let week = if with_week { Box::pin(crate::db::week::load(conn, user_id, today, period.start, offset_minutes, &incomes, accounts.iter().any(|a| a.role == Role::Spending))).await? } else { Default::default() };
     let treat = treats::load(conn, user_id, offset_minutes).await?;
     let mut input = PlanInput {
@@ -213,11 +221,22 @@ pub(crate) async fn load_input_with(conn: &mut SqliteConnection, user_id: &str, 
         dated,
         tapped,
         take_backs,
-        emis,
+        // S6-R1: card EMIs are savings payments in `commitments` now, paid out of savings first;
+        // nothing of them is held back from personal money any more.
+        emis: Vec::new(),
         week,
         treat,
     };
     treats::last_period(conn, user_id, &mut input, offset_minutes).await?;
+    for (card_id, on, amount) in cards::bought_on_cards(conn, user_id).await? {
+        if let Some(c) = input.cards.iter_mut().find(|c| c.card_id == card_id) {
+            c.bought.push((on, amount));
+        }
+    }
+    crate::rules::money::card_emis::fill(&mut input);
+    // A want or need a card pays is paid down by its spends, not counted as Myself (S6-R1).
+    let card_rows = cards::card_spends(conn, user_id, period.start, today).await?;
+    crate::rules::money::card_paid::fill(&mut input, &card_rows, period.start, today);
     Ok(input)
 }
 

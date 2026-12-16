@@ -47,6 +47,8 @@ async fn seed_ledger(t: &TestApp, id: &str) {
         // Money (Stage 2): every created_at is bound, as the app does.
         format!("INSERT INTO income_sources (income_id, user_id, label, amount_paise, day_of_month, account_id, created_at) VALUES ('inc-{id}', '{id}', 'Pay', 100, 1, 'acc-{id}', '{AT}')"),
         format!("INSERT INTO commitments (commitment_id, user_id, label, amount_paise, day_of_month, account_id, created_at) VALUES ('com-{id}', '{id}', 'Rent', 100, 1, 'acc-{id}', '{AT}')"),
+        // S6-R1: a card EMI in the payments list, paused for a month.
+        format!("INSERT INTO commitments (commitment_id, user_id, label, amount_paise, day_of_month, bucket, card_id, paused_until, created_at) VALUES ('com-emi-{id}', '{id}', 'Phone EMI', 100, 1, 'savings', 'card-{id}', '2027-01', '{AT}')"),
         format!("INSERT INTO goals (goal_id, user_id, name, target_paise, created_at) VALUES ('g-{id}', '{id}', 'Backup', 1000, '{AT}')"),
         format!("INSERT INTO goal_contributions (goal_id, amount_paise, on_day, created_at) VALUES ('g-{id}', 100, '2026-11-01', '{AT}')"),
         format!("INSERT INTO goal_skips (goal_id, period_key, created_at) VALUES ('g-{id}', '2026-11-01', '{AT}')"),
@@ -63,6 +65,8 @@ async fn seed_ledger(t: &TestApp, id: &str) {
         format!("INSERT INTO balance_checks (check_id, account_id, txn_id, at, expected_paise, bank_paise, created_at) VALUES ('bc-{id}', 'acc-{id}', 't-{id}', '{AT}', 100, 200, '{AT}')"),
         // Stage 3: money taken back out of an envelope, and the move that brought it back.
         format!("INSERT INTO take_backs (take_back_id, user_id, goal_id, reason, amount_paise, contribution_id, to_spending, on_day, move_id, created_at) VALUES ('tb-{id}', '{id}', 'g-{id}', 'take_back', 100, NULL, 1, '2026-11-01', 'm-{id}', '{AT}')"),
+        // S6-R1: an envelope bought on a card, held as the card's money.
+        format!("INSERT INTO take_backs (take_back_id, user_id, goal_id, reason, amount_paise, to_spending, on_day, card_id, created_at) VALUES ('tb-card-{id}', '{id}', 'g-{id}', 'bought', 100, 0, '2026-11-02', 'card-{id}', '{AT}')"),
         // Money-first cutover: a Dates payment the person said was not one date (D7).
         format!("INSERT INTO date_group_skips (user_id, txn_id, created_at) VALUES ('{id}', 't-{id}', '{AT}')"),
     ] {
@@ -112,6 +116,11 @@ async fn export_has_every_kept_table_and_no_secrets() {
     for c in ["text_names", "default_category"] {
         assert!(data["accounts"][0].get(c).is_some(), "accounts.{c} is exported");
     }
+    // Who pays a payment and its pause are columns of the payment (S6-R1).
+    let emi = data["commitments"].as_array().unwrap().iter().find(|c| c["commitment_id"] == format!("com-emi-{}", a.user_id)).expect("the card EMI");
+    assert_eq!((emi["card_id"].as_str(), emi["paused_until"].as_str()), (Some(format!("card-{}", a.user_id).as_str()), Some("2027-01")));
+    let held = data["take_backs"].as_array().unwrap().iter().find(|t| t["take_back_id"] == format!("tb-card-{}", a.user_id)).expect("the card purchase");
+    assert_eq!(held["card_id"].as_str(), Some(format!("card-{}", a.user_id).as_str()), "take_backs.card_id is exported");
     assert_eq!(data["date_group_skips"][0]["txn_id"], format!("t-{}", a.user_id));
     for k in [
         "slips", "dates", "memories", "tasks", "date_photos", "date_payments", "checkins", "month_budget", "settings", "pairs",

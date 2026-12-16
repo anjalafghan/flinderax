@@ -161,6 +161,24 @@ describe("Wants", () => {
     expect(posts[0]!).toMatchObject({ url: "/api/wants/bought", body: { goal_id: "b", price_paise: 100_000, paid_from: { from: "reserve", txn_id: "debit" } } });
   });
 
+  test("bought on a card keeps its money in Kotak for the card's bill", async () => {
+    const plan = { accounts: [{ account_id: "hdfc", name: "HDFC", role: "spending" }, { account_id: "kotak", name: "Kotak", role: "reserve" }] };
+    const cards = { cards: [{ card_id: "main", card_name: "Main Card", card_bank: "HDFC", card_primary_color: 0, card_secondary_color: 0, last_total_due_paise: 0, last_delta_paise: 0, last_4_digits: "7420" }] };
+    const f = fakeFetch({ "/api/wants": wants, "/api/moves/list": [], "/api/money/questions": [], "/api/dashboard/summary": plan, "/api/card/get_all_cards": cards }, () => ({ ...wants, say: "Bought" }));
+    globalThis.fetch = f.fetch;
+    renderPage(<Wants />);
+    fireEvent.click(await screen.findByRole("button", { name: "More for Want B" }));
+    fireEvent.click(screen.getByRole("button", { name: "Bought Want B" }));
+    fireEvent.click(await screen.findByRole("radio", { name: "A card" }));
+    await waitFor(() => expect(screen.getByRole("option", { name: "Main Card" })).toBeTruthy());
+    fireEvent.change(screen.getByRole("combobox", { name: "Which card" }), { target: { value: "main" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Price" }), { target: { value: "4,000" } });
+    expect(screen.getByText(/stays in Kotak as the card's money/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Save bought" }));
+    await waitFor(() => expect(f.posts.length).toBe(1));
+    expect(f.posts[0]!).toMatchObject({ url: "/api/wants/bought", body: { goal_id: "b", price: "4,000", paid_from: { from: "card", card_id: "main" } } });
+  });
+
   test("bought from the spending account sends the price as typed", async () => {
     const posts = serve();
     renderPage(<Wants />);

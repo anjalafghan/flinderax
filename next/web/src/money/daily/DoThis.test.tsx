@@ -100,6 +100,27 @@ describe("DoThis", () => {
     expect(posts[0]!.key).not.toBe(posts[1]!.key);
   });
 
+  test("a card line opens its bill: the EMI part held and the card spending to move", async () => {
+    const card: LedgerAction = { ...ledger, kind: "card_bill", key: "main:2026-12-13", amount_paise: 618_500 };
+    const realPost = globalThis.fetch;
+    const asked: unknown[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).startsWith("/api/card/breakdown")) {
+        asked.push(JSON.parse(String(init?.body)));
+        const split = { total_due_paise: 1_000_000, emi_paise: 381_500, card_spending_paise: 618_500, already_moved_paise: 0, to_move_paise: 618_500, due_date: "2026-12-13" };
+        return new Response(JSON.stringify({ card_id: "main", name: "Main Card", pay_from_account_id: "kotak", bill_split: split }), { status: 200 });
+      }
+      if (String(input).startsWith("/api/accounts")) return new Response(JSON.stringify([{ account_id: "kotak", name: "Kotak", kind: "bank" }]), { status: 200 });
+      return realPost(input, init);
+    }) as unknown as typeof fetch;
+    renderPage(<DoThis plan={plan([{ text: "Move ₹6,185 HDFC → Kotak for Main Card's current bill", severity: "urgent", ledger: card }])} />);
+    fireEvent.click(screen.getByRole("button", { name: "See the bill" }));
+    expect(await screen.findByText("Card spending, to move")).toBeTruthy();
+    expect(await screen.findByText("EMI part, already in Kotak")).toBeTruthy();
+    expect(asked).toEqual([{ card_id: "main" }]);
+    expect(posts).toEqual([]);
+  });
+
   test("the toast's Undo posts moves/undo for the move made", async () => {
     renderPage(
       <>

@@ -452,7 +452,16 @@ partner_paise: number, needs_paise: number,
 /**
  * The spending (wants) allowance, the partner's money included.
  */
-spending_paise: number, savings_paise: number, sip_paise: number, 
+spending_paise: number, savings_paise: number, 
+/**
+ * Card EMI instalments this month: the first savings line (S6-R1), moved with the savings to
+ * each card's pay-from account and held there as card money until the bill.
+ */
+card_emis_paise: number, 
+/**
+ * Savings paid as fixed payments (the SIP, an RD), card EMIs left out.
+ */
+sip_paise: number, 
 /**
  * Savings beyond the SIP: moves to the reserve every month.
  */
@@ -499,7 +508,7 @@ goals: Array<GoalPlan>,
  */
 wants_listed_paise: number, 
 /**
- * Savings in order: the SIP, need goals, plain savings.
+ * Savings in order: card EMIs, the SIP, need goals, the treat jar, plain savings.
  */
 savings_split: Array<SplitLine>, 
 /**
@@ -670,7 +679,7 @@ blocked: Blocked | null, };
 
 export type WantAction = { "action": "reorder", goal_ids: Array<string>, } | { "action": "monthly", goal_id: string, monthly_paise: number | null, } | { "action": "pause", goal_id: string, } | { "action": "resume", goal_id: string, } | { "action": "take_back", goal_id: string, amount_paise: number, to_spending: boolean, expect_saved_paise: number, } | { "action": "cancel_take_back", take_back_id: string, } | { "action": "bought", goal_id: string, price_paise: number, paid_from: PaidFrom, } | { "action": "moved_back", take_back_id: string, };
 
-export type PaidFrom = { "from": "spending" } | { "from": "reserve", txn_id: string, };
+export type PaidFrom = { "from": "spending" } | { "from": "reserve", txn_id: string, } | { "from": "card", card_id: string, };
 
 export type TakeBackPreview = { goal_id: string, name: string, amount_paise: number, 
 /**
@@ -939,7 +948,39 @@ due_covered_paise: number, next_covered_paise: number,
 /**
  * Still to move to the account that pays it.
  */
-to_move_paise: number, spent_this_period_paise: number | null, last_updated: string | null, };
+to_move_paise: number, spent_this_period_paise: number | null, last_updated: string | null, 
+/**
+ * The bill due now, split into its EMI part (held) and card spending (to move), S6-R1. `None`
+ * without the card's statement and due days.
+ */
+bill_split: BillSplit | null, };
+
+export type BillSplit = { total_due_paise: number, 
+/**
+ * The EMI instalments on it held in the pay-from account since payday.
+ */
+emi_paise: number, 
+/**
+ * The EMI instalments on it in a paused month: savings in the pay-from account pays them.
+ */
+emi_from_savings_paise: number, 
+/**
+ * The wants, needs and envelopes the card paid on it, held in the pay-from account.
+ */
+payments_held_paise: number, 
+/**
+ * Everything else: spent out of wants already, to move to the pay-from account.
+ */
+card_spending_paise: number, 
+/**
+ * Already moved for this bill.
+ */
+already_moved_paise: number, 
+/**
+ * Card spending still to move before the due date, never below nothing. The card's move asks
+ * exactly this for the bill due now ([`CardFigures::to_move_due`]).
+ */
+to_move_paise: number, due_date: string, };
 
 export type QuestionOut = { txn_id: string, account_id: string, on: string, merchant: string | null, amount_paise: number, answered_paise: number, 
 /**
@@ -1416,7 +1457,15 @@ waiting_from: string | null, to_account_id: string | null, active: boolean, star
 /**
  * Paid in small bits through the month by the spending account's debits of its category.
  */
-spread: boolean, };
+spread: boolean, 
+/**
+ * The card that pays it (S6-R1): its money is the card's pay-from account's (`account_id`).
+ */
+card_id: string | null, 
+/**
+ * `2027-01`: paused up to and including that month.
+ */
+paused_until: string | null, };
 
 export type IncomeOut = { income_id: string, label: string, amount_paise: number, day_of_month: number, account_id: string | null, };
 
@@ -1499,7 +1548,17 @@ first_month?: string, to_account_id?: string, active?: boolean, start_month?: st
  * Paid in small bits through the month. Monthly payments only. Left out on update, the stored
  * value stays.
  */
-spread?: boolean, };
+spread?: boolean, 
+/**
+ * Paid by this card (S6-R1); its money is then the card's pay-from account's, whatever
+ * `account_id` says. Left out on update, the stored value stays; empty clears it.
+ */
+card_id?: string, 
+/**
+ * `2027-01`: paused up to and including that month. Left out on update, the stored value
+ * stays; empty clears it.
+ */
+paused_until?: string, };
 
 export type IncomePayload = { 
 /**
@@ -1553,7 +1612,12 @@ due_covered_paise: number, next_covered_paise: number,
 /**
  * Still to move to the account that pays it.
  */
-to_move_paise: number, spent_this_period_paise: number | null, last_updated: string | null, };
+to_move_paise: number, spent_this_period_paise: number | null, last_updated: string | null, 
+/**
+ * The bill due now, split into its EMI part (held) and card spending (to move), S6-R1. `None`
+ * without the card's statement and due days.
+ */
+bill_split: BillSplit | null, };
 
 export type EmiRow = { emi_id: string, label: string, 
 /**

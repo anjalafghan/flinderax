@@ -219,18 +219,19 @@ pub async fn refile_emi_purchase(db: &mut SqliteConnection, user_id: &str, card_
     Ok(bought)
 }
 
-/// Books a card buy turned into an EMI (`card_emis`) on `card_id`, labelled `label`: the booking's
+/// Books a card buy turned into an EMI (`card_emis`, and the payments list, S6-R1) on `card_id`, labelled `label`: the booking's
 /// monthly amount for its months, its principal to pay off, as of `month` (`YYYY-MM`, the text's).
 /// Once per card, principal, monthly amount and months (the old rule): the same text forwarded
 /// twice, even a month later, books one, and two EMIs of the same principal stay two. Whether it
 /// booked one.
 pub async fn book_card_emi(db: &mut SqliteConnection, card_id: &str, label: &str, b: &EmiBooking, month: &str, now: OffsetDateTime) -> sqlx::Result<bool> {
+    let emi_id = nanoid::nanoid!();
     let done = sqlx::query(
         "INSERT INTO card_emis (emi_id, card_id, label, monthly_paise, remaining_principal_paise, months_left, as_of_month, created_at)
          SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8
           WHERE NOT EXISTS (SELECT 1 FROM card_emis WHERE card_id = ?2 AND monthly_paise = ?4 AND remaining_principal_paise = ?5 AND months_left = ?6)",
     )
-    .bind(nanoid::nanoid!())
+    .bind(&emi_id)
     .bind(card_id)
     .bind(label)
     .bind(b.monthly_paise)
@@ -238,9 +239,14 @@ pub async fn book_card_emi(db: &mut SqliteConnection, card_id: &str, label: &str
     .bind(b.months)
     .bind(month)
     .bind(to_rfc3339(now))
-    .execute(db)
+    .execute(&mut *db)
     .await?;
-    Ok(done.rows_affected() == 1)
+    let booked = done.rows_affected() == 1;
+    // The plan reads EMIs from the payments list only (S6-R1).
+    if booked {
+        crate::db::money::commitments::mirror_card_emi(db, &emi_id).await?;
+    }
+    Ok(booked)
 }
 
 // ---------- a card payment passing through (CRED) ----------

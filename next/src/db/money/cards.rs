@@ -28,6 +28,8 @@ pub struct CardBreakdown {
     pub card_name: String,
     pub due_now_paise: i64,
     pub due_date: Option<Date>,
+    /// The statement the bill due now came from (`None` without the card's days).
+    pub statement_date: Option<Date>,
     pub next_bill_est_paise: i64,
     pub next_statement_date: Option<Date>,
     pub next_due_date: Option<Date>,
@@ -155,18 +157,19 @@ async fn breakdowns(conn: &mut SqliteConnection, user_id: &str, only_card: Optio
             {
                 amounts = after_statement(amounts, pending_charges);
             }
-            let (due_date, next_statement, next_due) = match cycle {
+            let (statement_date, due_date, next_statement, next_due) = match cycle {
                 Some((sd, dd)) => {
-                    let next = next_statement_date(today, sd);
-                    (Some(due_date_for(last_statement_date(today, sd), dd)), Some(next), Some(due_date_for(next, dd)))
+                    let (last, next) = (last_statement_date(today, sd), next_statement_date(today, sd));
+                    (Some(last), Some(due_date_for(last, dd)), Some(next), Some(due_date_for(next, dd)))
                 }
-                None => (None, None, None),
+                None => (None, None, None, None),
             };
             CardBreakdown {
                 card_id,
                 card_name,
                 due_now_paise: amounts.due_now_paise,
                 due_date,
+                statement_date,
                 next_bill_est_paise: amounts.next_bill_est_paise,
                 next_statement_date: next_statement,
                 next_due_date: next_due,
@@ -198,14 +201,18 @@ pub async fn card_snaps(conn: &mut SqliteConnection, user_id: &str, today: Date,
     .fetch_all(&mut *conn)
     .await?;
     let emis = emi_sums(&mut *conn, user_id, today).await?;
+    // S6-R1: what a statement bills of a card's EMIs is savings, never card spending.
+    let card_emis: Vec<crate::rules::money::input::CommitmentIn> =
+        super::commitments::load_commitments(&mut *conn, user_id).await?.into_iter().filter(|c| c.is_card_emi()).collect();
     let mut by_card: HashMap<String, CardSnaps> = HashMap::new();
     for (card_id, total_due, outstanding, us, uc, created_at, is_starting, sd, dd, card_created) in rows {
         let Some(date) = local_day_of(&created_at, offset_minutes) else { continue };
         let loan = emis.get(&card_id).map_or(0, |e| e.1);
-        let entry = by_card.entry(card_id).or_insert_with(|| CardSnaps {
+        let entry = by_card.entry(card_id.clone()).or_insert_with(|| CardSnaps {
             snaps: Vec::new(),
             cycle: sd.zip(dd).and_then(|(a, b)| Some((u8::try_from(a).ok()?, u8::try_from(b).ok()?))),
             created: local_day_of(&card_created, offset_minutes),
+            emis: card_emis.iter().filter(|c| c.card_id.as_deref() == Some(card_id.as_str())).cloned().collect(),
         });
         entry.snaps.push(Snap {
             date,
@@ -226,6 +233,40 @@ pub async fn card_snaps(conn: &mut SqliteConnection, user_id: &str, today: Date,
 /// spend is "not tracked".
 pub async fn spent_this_period(conn: &mut SqliteConnection, user_id: &str, period_start: Date, today: Date, offset_minutes: i64) -> sqlx::Result<HashMap<String, (i64, Date)>> {
     Ok(card_snaps(conn, user_id, today, offset_minutes).await?.into_iter().filter_map(|(card_id, c)| Some((card_id, c.spent(period_start, today)?))).collect())
+}
+
+/// Envelopes bought on each card (S6-R1): (card id, the day, what came out of the envelope).
+pub async fn bought_on_cards(conn: &mut SqliteConnection, user_id: &str) -> sqlx::Result<Vec<(String, Date, i64)>> {
+    let rows: Vec<(String, String, i64)> = sqlx::query_as(
+        "SELECT t.card_id, t.on_day, t.amount_paise FROM take_backs t JOIN cards c ON c.card_id = t.card_id
+          WHERE t.user_id = ?1 AND c.user_id = ?1 ORDER BY t.on_day, t.take_back_id",
+    )
+    .bind(user_id)
+    .fetch_all(conn)
+    .await?;
+    Ok(rows.into_iter().filter_map(|(card, on, amount)| Some((card, crate::rules::dates::parse_ymd_prefix(&on)?, amount))).collect())
+}
+
+/// The user's card transactions from `from` to `to` (`card_paid::fill` reads them; only spends pay a
+/// payment down, refunds are not netted).
+pub async fn card_spends(conn: &mut SqliteConnection, user_id: &str, from: Date, to: Date) -> sqlx::Result<Vec<crate::rules::money::input::CardRow>> {
+    let rows: Vec<(String, String, String, String, i64, String)> = sqlx::query_as(
+        "SELECT t.txn_id, t.card_id, t.occurred_on, t.direction, t.amount_paise, t.category
+           FROM transactions t JOIN cards c ON c.card_id = t.card_id
+          WHERE t.user_id = ?1 AND c.user_id = ?1 AND t.occurred_on >= ?2 AND t.occurred_on <= ?3
+          ORDER BY t.occurred_on, t.txn_id",
+    )
+    .bind(user_id)
+    .bind(from.to_string())
+    .bind(to.to_string())
+    .fetch_all(conn)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|(txn_id, card_id, on, direction, amount, category)| {
+            Some(crate::rules::money::input::CardRow { txn_id, card_id, on: crate::rules::dates::parse_ymd_prefix(&on)?, amount, debit: direction == "debit", category })
+        })
+        .collect())
 }
 
 // ---------- the card routes' SQL (`http::money::cards`) ----------

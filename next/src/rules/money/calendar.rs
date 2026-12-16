@@ -206,21 +206,23 @@ pub fn pay_period(today: Date, incomes: &[IncomeIn]) -> PayPeriod {
     PayPeriod { start, payday1, payday2 }
 }
 
-/// Dates in `[from, to)` on which `c` is paid, honouring its frequency and first/last month.
+/// Dates in `[from, to)` on which `c` is paid, honouring its frequency, first/last month and pause.
+/// A payment paid by a card has none: the card's bill pays it, so no bank debit is ever its payment
+/// and nothing is held for a day of its own (its money is the card's, S6-R1).
 pub fn commitment_dates(c: &CommitmentIn, from: Date, to: Date) -> Vec<Date> {
-    if !c.active {
+    if !c.active || c.card_id.is_some() {
         return Vec::new();
     }
     occurrences(c.day, from, to)
         .into_iter()
-        .filter(|d| c.in_range(month_index(*d)) && c.freq.due_in(*d, c.due_month))
+        .filter(|d| c.in_range(month_index(*d)) && !c.is_paused(month_index(*d)) && c.freq.due_in(*d, c.due_month))
         .collect()
 }
 
 /// What `c` costs in month `month` (a [`month_index`]): yearly bills are set aside at a twelfth a
-/// month, and nothing while a put-off payment waits.
+/// month, and nothing while a put-off payment waits or while it is paused.
 pub fn monthly_equivalent(c: &CommitmentIn, month: i32) -> i64 {
-    if !c.active || !c.in_range(month) || c.is_waiting(month) {
+    if !c.active || !c.in_range(month) || c.is_waiting(month) || c.is_paused(month) {
         return 0;
     }
     c.amount / c.freq.period_months()

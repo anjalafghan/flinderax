@@ -97,6 +97,8 @@ async fn imports_every_kept_table() {
         let added = match m.new {
             "person_facts" => notes,
             "catch_ups" => 1,
+            // S6-R1: each card EMI joins the payments list after the copy.
+            "commitments" => count(&old, "card_emis").await,
             _ => 0,
         };
         assert_eq!(o + added, n, "{}", m.new);
@@ -284,6 +286,10 @@ const MONEY_TABLES: &[&str] = &[
 async fn money_tables_import_one_for_one() {
     let (_dir, old, new, report) = imported().await;
     let (old, new) = (open(&old).await, open(&new).await);
+    // S6-R1: the card EMIs that join the payments list after the copy are not counted here
+    // (`card_emis_become_card_paid_savings_payments`).
+    let emis: Vec<String> = sqlx::query_scalar("SELECT emi_id FROM card_emis").fetch_all(&old).await.unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!("DELETE FROM commitments WHERE commitment_id IN ('{}')", emis.join("','")))).execute(&new).await.unwrap();
     for t in MONEY_TABLES {
         assert_eq!(tables::fate(t), tables::Fate::Kept, "{t}");
         let (o, n) = (count(&old, t).await, count(&new, t).await);
@@ -347,6 +353,28 @@ async fn money_tables_import_one_for_one() {
             assert_eq!(a, b, "{t}.{c}");
         }
     }
+}
+
+/// S6-R1: an old database's card EMIs join the one list of payments as the migration makes them:
+/// savings payments paid by their card, under the EMI's id, running to their last instalment. The
+/// card's own EMI table is still copied as it was.
+#[tokio::test]
+async fn card_emis_become_card_paid_savings_payments() {
+    let (_dir, _old, new, _report) = imported().await;
+    let new = open(&new).await;
+    type Emi = (String, String, i64, i64, Option<String>, String, Option<String>, Option<String>, Option<String>);
+    let rows: Vec<Emi> = sqlx::query_as(
+        "SELECT commitment_id, label, amount_paise, day_of_month, account_id, bucket, start_month, end_month, card_id
+           FROM commitments WHERE card_id IS NOT NULL ORDER BY commitment_id",
+    )
+    .fetch_all(&new)
+    .await
+    .unwrap();
+    let emi = |id: &str, label: &str, paise, start: &str, end: &str| -> Emi {
+        (id.into(), label.into(), paise, 2, Some("a_hdfc".into()), "savings".into(), Some(start.into()), Some(end.into()), Some("card1".into()))
+    };
+    assert_eq!(rows, vec![emi("emi1", "Phone", 250_000, "2026-11", "2027-04"), emi("emi2", "Laptop", 500_000, "2026-11", "2027-07")]);
+    assert_eq!(count(&new, "card_emis").await, 2);
 }
 
 #[tokio::test]

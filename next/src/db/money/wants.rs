@@ -174,6 +174,13 @@ pub async fn execute(conn: &mut SqliteConnection, x: &Exec<'_>, writes: &[WantWr
                     sqlx::query("DELETE FROM goal_contributions WHERE id = ?").bind(id).execute(&mut *conn).await?;
                 }
             }
+            WantWrite::HoldOnCard { take_back_id, card_id } => {
+                let theirs: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM cards WHERE card_id = ? AND user_id = ?)").bind(card_id).bind(x.user_id).fetch_one(&mut *conn).await?;
+                if !theirs {
+                    return Err(crate::http::error::not_found("Card not found"));
+                }
+                sqlx::query("UPDATE take_backs SET card_id = ? WHERE take_back_id = ? AND user_id = ?").bind(card_id).bind(take_back_id).bind(x.user_id).execute(&mut *conn).await?;
+            }
             WantWrite::MoveTargetDate { goal_id, months } => {
                 let by: Option<String> = sqlx::query_scalar("SELECT target_date FROM goals WHERE goal_id = ?").bind(goal_id).fetch_one(&mut *conn).await?;
                 if let Some(by) = by.as_deref().and_then(parse_ymd_prefix) {
@@ -239,7 +246,7 @@ fn goal_of(w: &WantWrite) -> Option<&str> {
         | WantWrite::SetTargetDate { goal_id, .. }
         | WantWrite::Archive { goal_id } => Some(goal_id),
         WantWrite::AddTakeBack { take_back } => take_back.goal_id.as_deref(),
-        WantWrite::RemoveTakeBack { .. } | WantWrite::Answer { .. } | WantWrite::RecordTap { .. } => None,
+        WantWrite::RemoveTakeBack { .. } | WantWrite::HoldOnCard { .. } | WantWrite::Answer { .. } | WantWrite::RecordTap { .. } => None,
     }
 }
 

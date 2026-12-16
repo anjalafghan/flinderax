@@ -323,7 +323,8 @@ pub fn spending_of(input: &PlanInput, period: &Period, budget: &Budget, seen: &S
     let bank_spent = seen.spent;
     // With no cards, the bank's own debits are the whole picture once there are any.
     let tracked = if cards.is_empty() { bank_spent > 0 } else { cards.iter().all(|c| c.spent_this_period.is_some()) };
-    let card_spent = cards.iter().filter_map(|c| c.spent_this_period).fold(0i64, i64::saturating_add);
+    // What a card's spending paid of a want or need it pays was planned: not Myself's (S6-R1).
+    let card_spent = cards.iter().filter_map(|c| c.spent_this_period.map(|s| s.saturating_sub(c.planned_paid).max(0))).fold(0i64, i64::saturating_add);
     let spent = if tracked { card_spent.saturating_add(bank_spent.max(0)) } else { card_spent };
 
     let split = dates_allowance(input);
@@ -369,7 +370,13 @@ pub fn spending_of(input: &PlanInput, period: &Period, budget: &Budget, seen: &S
         personal_allowance_paise: personal.saturating_add(back),
         personal_left_paise: personal_left,
         dates,
-        paid_commitments: seen.paid.clone(),
+        paid_commitments: {
+            let mut paid = seen.paid.clone();
+            paid.extend(cards.iter().flat_map(|c| c.paid_payments.iter().cloned()));
+            paid.sort();
+            paid.dedup();
+            paid
+        },
         spread_paid: seen.spread_paid.iter().map(|(id, p)| SpreadPaid { commitment_id: id.clone(), paid_paise: *p }).collect(),
     }
 }

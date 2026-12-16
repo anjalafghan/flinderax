@@ -133,7 +133,7 @@ test("a fixed payment added and edited shows in Today's Needs line", async ({ pa
   await add.getByLabel("Name").fill("Gym");
   await add.getByLabel("Amount (₹)").fill("1,000");
   await add.getByLabel("Day of the month").fill(day);
-  await add.getByLabel("Paid from").selectOption({ label: "HDFC" });
+  await add.getByLabel("Paid by").selectOption({ label: "HDFC" });
   await add.getByRole("button", { name: "Add" }).click();
   await expect(add).toHaveCount(0);
   await page.goto("/");

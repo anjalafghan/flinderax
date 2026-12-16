@@ -110,7 +110,7 @@ impl AccountIn {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CommitmentIn {
     /// The stored commitment's id ("" in tests that never need it).
     pub id: String,
@@ -138,6 +138,12 @@ pub struct CommitmentIn {
     pub category: String,
     /// Paid in bits through the month (`commitments.spread`, monthly only).
     pub spread: bool,
+    /// Paid by this card (`commitments.card_id`): its money is billed on the card, never taken by a
+    /// bank debit of its own. On the savings side it is a card EMI (S6-R1).
+    pub card_id: Option<String>,
+    /// Month index up to which it is paused (`commitments.paused_until`, 'YYYY-MM'): it costs
+    /// nothing and falls due nowhere in those months.
+    pub paused_until: Option<i32>,
 }
 
 impl CommitmentIn {
@@ -148,6 +154,17 @@ impl CommitmentIn {
             (Freq::Every { first, .. }, Some(from)) => mi >= from && mi < first,
             _ => false,
         }
+    }
+
+    /// Paused in month `mi`: on or before its `paused_until` month.
+    pub fn is_paused(&self, mi: i32) -> bool {
+        self.paused_until.is_some_and(|until| mi <= until)
+    }
+
+    /// A card EMI: paid by a card, on the savings side. Counted first in the savings split and
+    /// held as card money in the card's pay-from account until the bill (S6-R1).
+    pub fn is_card_emi(&self) -> bool {
+        self.card_id.is_some() && self.bucket == Bucket::Savings
     }
 
     /// Whether month `mi` is inside its first and last month.
@@ -184,6 +201,39 @@ pub struct CardIn {
     /// The date that baseline was taken. Spending before it is assumed to follow the pace of the
     /// allowance (we weren't watching yet).
     pub tracked_since: Option<Date>,
+    /// The statement the bill due now came from (`None` without the card's days).
+    pub statement_date: Option<Date>,
+    /// Card money held for the bill due now while it is unpaid (S6-R1): its statement month's EMI
+    /// instalments (not paused). Filled by `card_emis::fill`.
+    pub emi_held_due: i64,
+    /// The paused EMI instalments on the bill due now while it is unpaid: savings pays them.
+    pub emi_from_savings_due: i64,
+    /// Card money held for the bill due now while it is unpaid: the wants and needs the card pays,
+    /// for its statement month, and envelopes bought on the card that statement carries.
+    pub payments_held_due: i64,
+    /// Card money held for the next bill (not billed yet): this money month's instalments and
+    /// card-paid payments when no statement has carried them yet, and envelopes bought on the card
+    /// since the last statement. Never capped at what the snapshots show.
+    pub held_next: i64,
+    /// Envelopes bought on this card: (the day, what came out of the envelope). Loaded.
+    pub bought: Vec<(Date, i64)>,
+    /// What of this pay period's spending on the card paid a want or need it pays (its spends of
+    /// that payment's category, up to its amount): planned, so never Myself spending. Filled by
+    /// `card_paid::fill`.
+    pub planned_paid: i64,
+    /// The wants and needs this card has paid in full this pay period. Filled by `card_paid::fill`.
+    pub paid_payments: Vec<String>,
+}
+
+/// One spend or refund on a card (a transaction with its `card_id`), for [`CardIn::planned_paid`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CardRow {
+    pub txn_id: String,
+    pub card_id: String,
+    pub on: Date,
+    pub amount: i64,
+    pub debit: bool,
+    pub category: String,
 }
 
 #[derive(Debug, Clone)]
@@ -520,7 +570,9 @@ pub struct PlanInput {
     /// one moved (with its day; only this pay period's count as back, F-C2 keeps the rest for
     /// answered withdrawals).
     pub take_backs: Vec<TakeBackIn>,
-    /// Every card EMI, as stored.
+    /// Card EMIs held back from personal money (afford, S3-R25). Since S6-R1 card EMIs are savings
+    /// payments in `commitments`, paid out of savings first, so the loader leaves this empty; it
+    /// goes with `card_emis` in the later cleanup.
     pub emis: Vec<EmiIn>,
     /// The weekly check's ticks, frozen weeks and rows (`db::week::load`).
     pub week: crate::rules::week::WeekIn,

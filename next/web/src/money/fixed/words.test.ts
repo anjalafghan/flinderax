@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import type { CommitmentOut } from "@/services/generated";
-import { byDay, errorField, ordinal, scheduleLine, tagsOf } from "./words";
+import { byDay, errorField, monthsLeft, ordinal, paidByLine, scheduleLine, tagsOf } from "./words";
 
 const base: CommitmentOut = {
   commitment_id: "c1",
@@ -21,6 +21,8 @@ const base: CommitmentOut = {
   start_month: null,
   end_month: null,
   spread: false,
+  card_id: null,
+  paused_until: null,
 };
 
 describe("fixed payment words", () => {
@@ -60,5 +62,23 @@ describe("fixed payment words", () => {
     // No field, or one this form doesn't have: shown under the form, never guessed from the words.
     expect(errorField("day_of_month must be between 1 and 31").field).toBeNull();
     expect(errorField("That account isn't one of yours", "nope").field).toBeNull();
+  });
+
+  test("who pays it, and how many are left", () => {
+    const names = { accounts: [{ account_id: "hdfc", name: "HDFC" }], cards: [{ card_id: "main", card_name: "Main Card" }] };
+    const emi = { ...base, label: "AC EMI", card_id: "main", account_id: "kotak", end_month: "2027-01" };
+    expect(monthsLeft("2027-01", "2026-12-16")).toBe(2);
+    expect(monthsLeft("2027-01", "2027-01-20")).toBe(1);
+    expect(monthsLeft("2026-11", "2026-12-16")).toBe(0);
+    expect(paidByLine(emi, names, "2027-01-02")).toBe("Paid by Main Card · 1 left");
+    expect(paidByLine(emi, names, "2026-12-16")).toBe("Paid by Main Card · 2 left");
+    expect(paidByLine({ ...emi, end_month: "2026-11" }, names, "2026-12-16")).toBe("Paid by Main Card · Ended");
+    expect(paidByLine(base, names, "2026-12-16")).toBe("Paid from HDFC");
+    expect(paidByLine({ ...base, account_id: null }, names, "2026-12-16")).toBeNull();
+  });
+
+  test("a pause shows until its month", () => {
+    expect(tagsOf({ ...base, paused_until: "2027-01" }, "2026-12-16")).toContain("Paused until January 2027");
+    expect(tagsOf({ ...base, paused_until: "2026-11" }, "2026-12-16")).not.toContain("Paused until November 2026");
   });
 });

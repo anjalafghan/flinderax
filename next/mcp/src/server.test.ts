@@ -22,6 +22,7 @@ const MONEY_READS = [
   "money_accounts",
   "money_bills_upcoming",
   "money_can_i_spend",
+  "money_card_bill",
   "money_cards",
   "money_goals",
   "money_questions",
@@ -49,7 +50,15 @@ const DATES_READS = [
   "preview_draw",
 ];
 const DATES_WRITES = ["dates_create_custom", "dates_dress_custom", "dates_link_transactions"];
-const MONEY_WRITES = ["money_parse_text", "money_set_balance", "money_set_category", "money_set_transfer_purpose"];
+const MONEY_WRITES = [
+  "money_card_days",
+  "money_parse_text",
+  "money_payment_end",
+  "money_payment_save",
+  "money_set_balance",
+  "money_set_category",
+  "money_set_transfer_purpose",
+];
 const BOTH_READS = ["query", "query_schema"];
 const sorted = (...lists: string[][]) => lists.flat().sort();
 

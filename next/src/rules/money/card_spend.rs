@@ -3,7 +3,8 @@
 
 use time::Date;
 
-use super::calendar::{day_in_month_offset, due_date_for, last_statement_date};
+use super::calendar::{day_in_month_offset, due_date_for, last_statement_date, month_index};
+use super::input::CommitmentIn;
 
 /// One snapshot of a card, in time order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -26,18 +27,47 @@ pub struct CardSnaps {
     pub snaps: Vec<Snap>,
     pub cycle: Option<(u8, u8)>,
     pub created: Option<Date>,
+    /// The card's EMIs (card-paid savings payments, S6-R1): what a statement bills of them is
+    /// savings, never card spending.
+    pub emis: Vec<CommitmentIn>,
 }
 
 impl CardSnaps {
-    /// [`spent_for_card`] for the pay period starting `period_start`, as worked out on `today`.
+    /// [`spent_for_card`] for the pay period starting `period_start`, as worked out on `today`,
+    /// less the EMI instalments billed in it ([`Self::emis_billed`]).
     pub fn spent(&self, period_start: Date, today: Date) -> Option<(i64, Date)> {
-        spent_for_card(&self.snaps, self.cycle, self.created, period_start, today)
+        self.less_emis(&self.snaps, spent_for_card(&self.snaps, self.cycle, self.created, period_start, today))
     }
 
     /// [`Self::spent`] as it read on `day`: only the snapshots taken by then (S4-R10).
     pub fn spent_on(&self, period_start: Date, day: Date) -> i64 {
         let n = self.snaps.partition_point(|s| s.date <= day);
-        spent_for_card(&self.snaps[..n], self.cycle, self.created, period_start, day).map_or(0, |(s, _)| s)
+        let snaps = &self.snaps[..n];
+        self.less_emis(snaps, spent_for_card(snaps, self.cycle, self.created, period_start, day)).map_or(0, |(s, _)| s)
+    }
+
+    fn less_emis(&self, snaps: &[Snap], spent: Option<(i64, Date)>) -> Option<(i64, Date)> {
+        let (spent, base) = spent?;
+        let upto = snaps.last().map_or(base, |s| s.date);
+        Some((spent.saturating_sub(self.emis_billed(base, upto)).max(0), base))
+    }
+
+    /// The EMI instalments the statements closed in `(after, upto]` billed: each statement carries
+    /// that month's instalment of every EMI running then, paused or not (the bank bills it anyway).
+    /// Without the card's days nothing is taken off: it can't be told when one was billed.
+    pub fn emis_billed(&self, after: Date, upto: Date) -> i64 {
+        let Some((sd, _)) = self.cycle else { return 0 };
+        if self.emis.is_empty() || upto <= after {
+            return 0;
+        }
+        let mut billed = 0i64;
+        let mut stmt = last_statement_date(upto, sd);
+        while stmt > after {
+            let m = month_index(stmt);
+            billed = self.emis.iter().filter(|e| e.active && e.in_range(m)).map(|e| e.amount).fold(billed, i64::saturating_add);
+            stmt = day_in_month_offset(stmt, -1, sd);
+        }
+        billed
     }
 }
 
@@ -158,5 +188,54 @@ mod tests {
         assert_eq!(spent_for_card(&[], None, None, date!(2026 - 01 - 01), date!(2026 - 01 - 20)), None);
         let one = [snap(date!(2025 - 12 - 28), 500, 500)];
         assert_eq!(spent_for_card(&one, Some((10, 25)), None, date!(2026 - 01 - 01), date!(2026 - 01 - 20)), Some((0, date!(2025 - 12 - 28))));
+    }
+
+    // ---------- card EMIs are savings, never card spending (S6-R1) ----------
+
+    /// Main Card (statement on the 23rd, due the 13th) with the AC EMI of ₹3,815 on it, from
+    /// November to January.
+    fn main_card(snaps: Vec<Snap>) -> CardSnaps {
+        let mut emi = crate::rules::money::test_fixtures::commitment("AC EMI", 3_815, 13, None, crate::rules::money::input::Bucket::Savings);
+        emi.card_id = Some("main".into());
+        emi.start_month = Some(crate::rules::money::calendar::month_index(date!(2026 - 11 - 01)));
+        emi.end_month = Some(crate::rules::money::calendar::month_index(date!(2027 - 01 - 01)));
+        CardSnaps { snaps, cycle: Some((23, 13)), created: None, emis: vec![emi] }
+    }
+
+    #[test]
+    fn card_spend_seen_as_text_is_not_counted_twice() {
+        let card = main_card(vec![
+            snap(date!(2026 - 11 - 29), 0, 0),
+            // A ₹49 card text moves the card forward on 5 Dec.
+            snap(date!(2026 - 12 - 05), 0, 4_900),
+            // The 23 Dec statement: the ₹49 and the EMI.
+            snap(date!(2026 - 12 - 24), 4_900 + 381_500, 4_900 + 381_500),
+        ]);
+        assert_eq!(card.spent(date!(2026 - 11 - 30), date!(2026 - 12 - 24)), Some((4_900, date!(2026 - 11 - 29))), "the ₹49 once, the EMI never");
+        assert_eq!(card.spent_on(date!(2026 - 11 - 30), date!(2026 - 12 - 24)), 4_900);
+    }
+
+    #[test]
+    fn unseen_card_spending_lowers_myself_once() {
+        let card = main_card(vec![snap(date!(2026 - 11 - 29), 0, 0), snap(date!(2026 - 12 - 24), 100_000 + 381_500, 100_000 + 381_500)]);
+        assert_eq!(card.spent(date!(2026 - 11 - 30), date!(2026 - 12 - 24)).map(|s| s.0), Some(100_000), "the statement's ₹1,000 nobody saw");
+        assert_eq!(card.spent(date!(2026 - 12 - 30), date!(2027 - 01 - 05)).map(|s| s.0), Some(0), "in that pay period only");
+        // In the plan it comes off Myself once.
+        let mut i = crate::rules::money::test_fixtures::fixture();
+        let before = crate::rules::money::plan(&i).spending.personal_left_paise;
+        i.cards[0].spent_this_period = Some(100_000);
+        assert_eq!(crate::rules::money::plan(&i).spending.personal_left_paise, before - 100_000);
+    }
+
+    #[test]
+    fn an_emi_is_taken_off_only_when_a_statement_billed_it() {
+        // Read before the statement: nothing billed yet, nothing taken off.
+        let card = main_card(vec![snap(date!(2026 - 11 - 29), 0, 0), snap(date!(2026 - 12 - 20), 0, 50_000)]);
+        assert_eq!(card.spent(date!(2026 - 11 - 30), date!(2026 - 12 - 20)).map(|s| s.0), Some(50_000));
+        // Never below nothing, and a card without days takes nothing off (it can't tell when).
+        let lone = main_card(vec![snap(date!(2026 - 11 - 29), 0, 0), snap(date!(2026 - 12 - 24), 100, 100)]);
+        assert_eq!(lone.spent(date!(2026 - 11 - 30), date!(2026 - 12 - 24)).map(|s| s.0), Some(0));
+        let no_days = CardSnaps { cycle: None, ..main_card(vec![snap(date!(2026 - 11 - 29), 0, 0), snap(date!(2026 - 12 - 24), 381_500, 381_500)]) };
+        assert_eq!(no_days.spent(date!(2026 - 11 - 30), date!(2026 - 12 - 24)).map(|s| s.0), Some(381_500));
     }
 }

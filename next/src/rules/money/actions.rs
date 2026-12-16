@@ -85,8 +85,10 @@ fn urgency(today: Date, date: Option<Date>) -> &'static str {
 fn card_bill_actions(f: &ActionsIn, actions: &mut Vec<Action>) {
     let (today, sn, rn) = (f.input.today, f.sn(), f.rn());
     for c in &f.input.cards {
-        let open_due = c.due_now.saturating_sub(c.due_covered).max(0);
-        let open_next = c.next_bill_est.saturating_sub(c.next_covered).max(0);
+        // What is held for each bill came with the savings or stayed in the pay-from account
+        // (S6-R1): only the card spending not held is moved here, as the bill sheet says.
+        let fig = super::card_emis::figures(c);
+        let (open_due, open_next) = (fig.to_move_due, fig.to_move_next);
         let total = open_due.saturating_add(open_next);
         if total == 0 {
             continue;

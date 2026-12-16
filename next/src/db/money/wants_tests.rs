@@ -107,6 +107,8 @@ async fn household() -> sqlx::SqlitePool {
         "INSERT INTO income_sources (income_id, user_id, label, amount_paise, day_of_month, account_id, created_at)
             VALUES ('pay', 'u', 'Salary', 9500000, 30, 'hdfc', '2026-01-01T00:00:00Z')",
         "INSERT INTO user_settings (user_id, spending_paise, allocation_day) VALUES ('u', 1900000, 2)",
+        "INSERT INTO cards (card_id, user_id, card_name, card_bank, card_primary_color, card_secondary_color, statement_day, due_day, pay_from_account_id) VALUES
+            ('main', 'u', 'Main Card', 'ACME', 1, 2, 23, 13, 'kotak')",
         "INSERT INTO goals (goal_id, user_id, name, kind, target_paise, priority, created_at, bucket, target_date, repeat_months) VALUES
             ('em', 'u', 'Emergency', 'emergency', 3000000, 1, '2026-01-01T00:00:00Z', 'needs', NULL, NULL),
             ('shoes', 'u', 'Shoes', 'custom', 600000, 1, '2026-01-01T00:00:00Z', 'wants', '2027-03-01', 4),
@@ -138,7 +140,8 @@ fn view(i: &PlanInput) -> String {
     let mut answers: Vec<String> = i.answers.iter().map(|a| format!("{a:?}")).collect();
     answers.sort();
     let balances: Vec<String> = i.accounts.iter().map(|a| format!("{} {}", a.id, a.balance)).collect();
-    format!("goals {goals:#?}\narchived {archived:?}\ntake backs {tbs:#?}\nanswers {answers:#?}\nbalances {balances:?}")
+    let cards: Vec<String> = i.cards.iter().map(|c| format!("{} bought {:?}", c.card_id, c.bought)).collect();
+    format!("goals {goals:#?}\narchived {archived:?}\ntake backs {tbs:#?}\nanswers {answers:#?}\nbalances {balances:?}\ncards {cards:?}")
 }
 
 /// An action picked against the settled input and plan.
@@ -176,7 +179,8 @@ async fn execute_writes_what_apply_models() {
         // Hat, full: paused before the move (a skip only), resumed, then bought past its date.
         Box::new(|_, _| WantAction::Pause { goal_id: "hat".into() }),
         Box::new(|_, _| WantAction::Resume { goal_id: "hat".into() }),
-        Box::new(|_, _| WantAction::Bought { goal_id: "hat".into(), price_paise: 50_000, paid_from: PaidFrom::Spending }),
+        // Bought on a card (S6-R1): its money is held as the card's money.
+        Box::new(|_, _| WantAction::Bought { goal_id: "hat".into(), price_paise: 50_000, paid_from: PaidFrom::Card { card_id: "main".into() } }),
         // Cap has no date and does not repeat: bought, it is put away.
         Box::new(|_, p| WantAction::Bought { goal_id: "cap".into(), price_paise: saved(p, "cap").max(1), paid_from: PaidFrom::Spending }),
     ];
@@ -208,7 +212,7 @@ async fn execute_writes_what_apply_models() {
     let once: Vec<Option<String>> = sqlx::query_scalar("SELECT note FROM goal_contributions WHERE goal_id = 'bag' AND note = 'Bought'").fetch_all(&mut *c).await.unwrap();
     assert!(once.is_empty());
     // Every executor path was checked against the model.
-    for k in ["SetPriority", "SetMonthly", "AddSkip", "RemoveSkip", "AddContribution", "AddTakeBack", "RemoveTakeBack", "MoveTargetDate", "SetTargetDate", "Archive", "Answer", "RecordTap", "ResumeBeforeTheMove"] {
+    for k in ["SetPriority", "SetMonthly", "AddSkip", "RemoveSkip", "AddContribution", "AddTakeBack", "RemoveTakeBack", "MoveTargetDate", "SetTargetDate", "Archive", "Answer", "RecordTap", "HoldOnCard", "ResumeBeforeTheMove"] {
         assert!(kinds.contains(k), "{k} never ran: {kinds:?}");
     }
 }

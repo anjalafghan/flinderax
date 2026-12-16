@@ -46,6 +46,9 @@ pub enum PaidFrom {
     /// Paid straight from the reserve: the withdrawal `txn_id` is that purchase (one of its
     /// questions).
     Reserve { txn_id: String },
+    /// Bought on a card (S6-R1): the envelope's money stays in the reserve as that card's money
+    /// until the bill that carries the purchase is paid.
+    Card { card_id: String },
 }
 
 /// One thing the Wants section can do.
@@ -82,6 +85,8 @@ pub enum WantWrite {
     AddTakeBack { take_back: TakeBackIn },
     /// Also removes its contribution.
     RemoveTakeBack { take_back_id: String },
+    /// The take back just added (an envelope bought on a card) is held as `card_id`'s card money.
+    HoldOnCard { take_back_id: String, card_id: String },
     /// A dated target moved by `months` (the day kept, clamped to the month).
     MoveTargetDate { goal_id: String, months: i64 },
     /// A repeating envelope with no date ahead starts over from today (as Stage 2's "Bought").
@@ -135,12 +140,14 @@ pub enum WantRefusal {
     AnswerInQuestions,
     /// 404.
     NotAQuestion,
+    /// 404: not one of your cards.
+    NoSuchCard,
 }
 
 impl WantRefusal {
     pub fn status(&self) -> u16 {
         match self {
-            Self::NotAnEnvelope | Self::NoSuchTakeBack | Self::NotAQuestion => 404,
+            Self::NotAnEnvelope | Self::NoSuchTakeBack | Self::NotAQuestion | Self::NoSuchCard => 404,
             Self::ReorderSetDiffers | Self::AmountOutOfRange | Self::MonthlyOutOfRange | Self::PriceMismatch | Self::Answer(_) => 422,
             Self::Stale | Self::AlreadyMoved | Self::NotPaused | Self::TiedToAction | Self::NoAccounts | Self::AnswerInQuestions => 409,
         }
@@ -174,6 +181,7 @@ impl WantRefusal {
             Self::NoAccounts => "Set a spending account and a savings account first",
             Self::AnswerInQuestions => "Answer it in Questions",
             Self::NotAQuestion => "No such withdrawal to answer",
+            Self::NoSuchCard => "Card not found",
         }
     }
 }
@@ -369,6 +377,20 @@ fn bought(input: &PlanInput, plan: &Plan, goal_id: &str, price: i64, paid_from: 
                 format!("Bought {}. Move {} from {rn} to {sn}", g.name, format_inr(from_envelope))
             } else {
                 format!("Bought {}", g.name)
+            }
+        }
+        PaidFrom::Card { card_id } => {
+            let card = input.cards.iter().find(|c| &c.card_id == card_id).ok_or(WantRefusal::NoSuchCard)?;
+            if from_envelope > 0 {
+                let t = new_take_back(input, new_id, goal_id, TakeBackReason::Bought, from_envelope, false);
+                let take_back_id = t.id.clone();
+                writes.push(WantWrite::AddContribution { goal_id: goal_id.to_string(), amount: -from_envelope, on: input.today, note: BOUGHT });
+                writes.push(WantWrite::AddTakeBack { take_back: t });
+                writes.push(WantWrite::HoldOnCard { take_back_id, card_id: card_id.clone() });
+                let (rn, _) = names(input);
+                format!("Bought {} on {}. Its {} stays in {rn} for the card's bill", g.name, card.name, format_inr(from_envelope))
+            } else {
+                format!("Bought {} on {}", g.name, card.name)
             }
         }
         PaidFrom::Reserve { txn_id } => {

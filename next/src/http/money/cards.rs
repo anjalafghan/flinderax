@@ -135,6 +135,8 @@ pub async fn update(State(state): State<AppState>, Extension((user_id, _)): User
         return Err(bad_request("That account isn't one of yours"));
     }
     db::update_card(&mut tx, &user_id, &card_id, &c).await?;
+    // The payments the card pays are paid from its pay-from account (m3).
+    crate::db::money::commitments::follow_card_pay_from(&mut tx, &user_id, &card_id, c.pay_from_account_id).await?;
     finish_write(&state, &user_id, tx).await?;
     Ok(Json(CardId { card_id, status: true }))
 }
@@ -147,6 +149,8 @@ pub struct CardRef {
 /// `POST /api/card/delete`: its snapshots, EMIs and pending charges go with it.
 pub async fn delete(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<CardRef>) -> Result<Json<CardId>, AppError> {
     let (mut tx, _) = begin_write(&state, &user_id).await?;
+    // Its EMIs end in the plan first (their card is about to go, S6-R1).
+    crate::db::money::commitments::end_card_emis_of(&mut tx, &user_id, &p.card_id, &month_key_of(state.today())).await?;
     if !db::delete_card(&mut tx, &user_id, &p.card_id).await? {
         return Err(not_found(CARD_NOT_FOUND));
     }
@@ -465,6 +469,8 @@ pub async fn emi_create(State(state): State<AppState>, Extension((user_id, _)): 
         return Err(not_found(CARD_NOT_FOUND));
     }
     let id = db::insert_emi(&mut tx, &card_id, &e, &to_rfc3339(state.now())).await?;
+    // The plan reads EMIs from the payments list only (S6-R1).
+    crate::db::money::commitments::mirror_card_emi(&mut tx, &id).await?;
     finish_write(&state, &user_id, tx).await?;
     Ok(Json(IdOut { id, status: true }))
 }
@@ -478,6 +484,7 @@ pub async fn emi_update(State(state): State<AppState>, Extension((user_id, _)): 
     if !db::update_emi(&mut tx, &user_id, &emi_id, &e).await? {
         return Err(not_found("EMI not found"));
     }
+    crate::db::money::commitments::mirror_card_emi(&mut tx, &emi_id).await?;
     finish_write(&state, &user_id, tx).await?;
     Ok(DONE)
 }
@@ -493,6 +500,7 @@ pub async fn emi_delete(State(state): State<AppState>, Extension((user_id, _)): 
     if !db::delete_emi(&mut tx, &user_id, &p.emi_id).await? {
         return Err(not_found("EMI not found"));
     }
+    crate::db::money::commitments::end_card_emi(&mut tx, &user_id, &p.emi_id, &month_key_of(state.today())).await?;
     finish_write(&state, &user_id, tx).await?;
     Ok(DONE)
 }

@@ -41,6 +41,8 @@ pub fn commitment(label: &str, rupees: i64, day: u8, account: Option<&str>, buck
         end_month: None,
         category: "other".into(),
         spread: false,
+        card_id: None,
+        paused_until: None,
     }
 }
 
@@ -58,6 +60,14 @@ pub fn card(id: &str, name: &str, next_bill: i64) -> CardIn {
         next_covered: 0,
         spent_this_period: Some(0),
         tracked_since: Some(date!(2026 - 10 - 05)),
+        statement_date: None,
+        emi_held_due: 0,
+        emi_from_savings_due: 0,
+        payments_held_due: 0,
+        held_next: 0,
+        bought: Vec::new(),
+        planned_paid: 0,
+        paid_payments: Vec::new(),
     }
 }
 
