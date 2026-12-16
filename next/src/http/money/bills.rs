@@ -4,25 +4,40 @@
 //! days from today; `from` alone runs 30 days; `to` alone starts today. A window is at most
 //! [`MAX_DAYS`] long. Bad values answer 422 (S2-R27).
 //!
-//! The old body (`{bills, total_paise, sinking_funds}`) and the repeating-payment suggestions are
-//! not ported: the new shape is the list (R2), each bill with what is already covered.
+//! The old body (`{bills, total_paise, sinking_funds}`) is not ported: the new shape is the list
+//! (R2), each bill with what is already covered.
+//!
+//! `GET /api/bills/overview`: the Bills page's figures for the next 30 days (tiles, weeks, saving
+//! up), worked out by `rules::money::bills::overview`.
+//!
+//! Repeating payments that are not fixed payments yet (the old suggestions, restored):
+//! * `GET /api/bills/suggestions` → `{spotted, dismissed}` (`rules::money::recurring`).
+//! * `POST /api/bills/suggestions/add {merchant}`: the spotted one becomes a fixed payment, as the
+//!   rules say (`Recurring::as_payment`); 404 when nothing by that name is spotted any more.
+//! * `POST /api/bills/suggestions/dismiss {merchant}`: "not a subscription", never offered again.
+//! * `POST /api/bills/suggestions/restore`: brings every dismissed one back.
 
 use axum::{
     extract::{Query, State},
+    response::{IntoResponse, Response},
     Extension, Json,
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use time::{Date, Duration};
 
+use super::plan::{save_commitment, with_field, CommitmentPayload, IdOut};
 use crate::{
-    db::money::plan_for,
+    db::money::{plan_for, recurring},
     http::{
         auth::User,
-        error::{unprocessable, AppError},
+        error::{bad_request, not_found, unprocessable, AppError},
     },
     rules::{
         dates::parse_ymd,
-        money::bills::{calendar, Bill},
+        money::{
+            bills::{calendar, overview as bills_overview, Bill, BillsOverview},
+            recurring::Recurring,
+        },
     },
     state::AppState,
 };
@@ -70,6 +85,81 @@ pub async fn list(State(state): State<AppState>, Extension((user_id, _)): User, 
     let (from, to) = window(&q, state.today())?;
     let (input, _) = plan_for(&state, &user_id).await?;
     Ok(Json(calendar(&input, from, to)))
+}
+
+/// `GET /api/bills/overview`: the Bills page's figures (`rules::money::bills::overview`).
+pub async fn overview(State(state): State<AppState>, Extension((user_id, _)): User) -> Result<Json<BillsOverview>, AppError> {
+    let (input, plan) = plan_for(&state, &user_id).await?;
+    Ok(Json(bills_overview(&input, &plan.budget)))
+}
+
+/// Repeating payments that could be fixed payments.
+#[derive(Debug, Serialize, ts_rs::TS)]
+pub struct Suggestions {
+    /// Biggest first.
+    pub spotted: Vec<Recurring>,
+    /// How many were said to be "not a subscription" (what restore brings back).
+    pub dismissed: i64,
+}
+
+/// `GET /api/bills/suggestions`.
+pub async fn suggestions(State(state): State<AppState>, Extension((user_id, _)): User) -> Result<Json<Suggestions>, AppError> {
+    let mut conn = state.db.acquire().await?;
+    let spotted = recurring::spotted(&mut conn, &user_id, state.today()).await?;
+    Ok(Json(Suggestions { spotted, dismissed: recurring::dismissed_count(&mut conn, &user_id).await? }))
+}
+
+#[derive(Deserialize)]
+pub struct MerchantPayload {
+    pub merchant: String,
+}
+
+/// `POST /api/bills/suggestions/add`.
+pub async fn add_suggestion(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<MerchantPayload>) -> Result<Json<IdOut>, Response> {
+    let found = {
+        let mut conn = state.db.acquire().await.map_err(|e| AppError::from(e).into_response())?;
+        recurring::spotted(&mut conn, &user_id, state.today()).await.map_err(|e| AppError::from(e).into_response())?.into_iter().find(|r| r.merchant == p.merchant)
+    };
+    let r = found.ok_or_else(|| not_found("Nothing repeating by that name is spotted").into_response())?;
+    let n = r.as_payment();
+    let body = CommitmentPayload {
+        label: n.label,
+        amount_paise: n.amount_paise,
+        day_of_month: n.day_of_month,
+        category: Some(n.category.into()),
+        frequency: Some(n.frequency.into()),
+        due_month: n.due_month,
+        ..CommitmentPayload::default()
+    };
+    let id = nanoid::nanoid!();
+    save_commitment(&state, &user_id, &body, &id, true).await.map_err(with_field)?;
+    Ok(Json(IdOut { id, status: true }))
+}
+
+#[derive(Serialize)]
+pub struct Done {
+    pub status: bool,
+}
+
+/// `POST /api/bills/suggestions/dismiss`.
+pub async fn dismiss(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<MerchantPayload>) -> Result<Json<Done>, AppError> {
+    let mut conn = state.db.acquire().await?;
+    if !recurring::dismiss(&mut conn, &user_id, &p.merchant, state.now()).await? {
+        return Err(bad_request("merchant is required"));
+    }
+    Ok(Json(Done { status: true }))
+}
+
+#[derive(Serialize)]
+pub struct Restored {
+    pub status: bool,
+    pub restored: u64,
+}
+
+/// `POST /api/bills/suggestions/restore`.
+pub async fn restore(State(state): State<AppState>, Extension((user_id, _)): User) -> Result<Json<Restored>, AppError> {
+    let mut conn = state.db.acquire().await?;
+    Ok(Json(Restored { status: true, restored: recurring::restore(&mut conn, &user_id).await? }))
 }
 
 #[cfg(test)]

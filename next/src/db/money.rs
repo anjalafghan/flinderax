@@ -13,6 +13,7 @@ pub mod dated;
 pub mod goals;
 pub mod moves;
 pub mod planned;
+pub mod recurring;
 pub mod settle;
 pub mod transfer_cover;
 pub mod tap_links;

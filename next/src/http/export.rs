@@ -92,6 +92,7 @@ pub(crate) const USER_TABLES: &[(&str, &str)] = &[
     // What each bank text's "Avl Bal" said beside what joy expected then (Stage 2, Task 7).
     ("balance_checks", "SELECT c.* FROM balance_checks c JOIN accounts a ON a.account_id = c.account_id WHERE a.user_id = ?"),
     ("merchant_rules", "SELECT * FROM merchant_rules WHERE user_id = ?"),
+    ("dismissed_recurring", "SELECT * FROM dismissed_recurring WHERE user_id = ?"),
     ("unrecognized_alerts", "SELECT * FROM unrecognized_alerts WHERE user_id = ?"),
     // An access history is portable. API tokens themselves are deliberately denied: exporting
     // credentials would keep a remote connector authorized.

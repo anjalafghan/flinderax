@@ -155,3 +155,75 @@ fn money_put_toward_the_due_date_counts_and_never_past_the_bill() {
     i.bill_set_asides[0].amount = 900_000;
     assert_eq!(funds(&i)[0].saved_paise, 1_200_000);
 }
+
+// ---------- the Bills page's figures (`overview`) ----------
+
+fn overview_of(i: &PlanInput) -> BillsOverview {
+    overview(i, &budget(i, month_index(i.today)))
+}
+
+#[test]
+fn overview_groups_the_next_thirty_days_by_week_with_totals_from_what_is_left() {
+    let today = date!(2026 - 11 - 08);
+    let mut rent = commitment("Rent", 15_000, 10, Freq::Monthly, None);
+    rent.id = "rent".into();
+    let mut phone = commitment("Phone", 1_000, 20, Freq::Monthly, None);
+    phone.id = "phone".into();
+    // A card bill of ₹24,000 with ₹10,000 already moved: ₹14,000 left.
+    let i = input(today, vec![rent, phone], vec![card(date!(2026 - 11 - 15), 2_400_000, 1_000_000)]);
+    let o = overview_of(&i);
+    let weeks: Vec<(&str, i64, usize)> = o.weeks.iter().map(|w| (w.label.as_str(), w.left_paise, w.bills.len())).collect();
+    // 10 Nov is this week (2 days away); 15 Nov (7 days) and 20 Nov (12 days) next week; 10 Dec is
+    // past the 30 days.
+    assert_eq!(weeks, [("This week", 1_500_000, 1), ("Next week", 1_400_000 + 100_000, 2)]);
+    assert_eq!(o.due_paise, 1_500_000 + 1_400_000 + 100_000);
+    assert_eq!(o.due_note, "3 bills across 2 weeks");
+    assert_eq!((o.week_paise, o.week_note.as_str()), (1_500_000, "Rent on 10 Nov"));
+    let card_line = &o.weeks[1].bills[0];
+    assert_eq!((card_line.left_paise, card_line.covered_line.as_deref()), (1_400_000, Some("₹10,000 of ₹24,000 moved")));
+    assert_eq!(o.weeks[0].bills[0].days_away, 2);
+}
+
+#[test]
+fn overview_this_week_says_how_many_more_and_nothing_when_empty() {
+    let today = date!(2026 - 11 - 08);
+    let i = input(today, vec![commitment("Rent", 15_000, 9, Freq::Monthly, None), commitment("Gas", 800, 11, Freq::Monthly, None), commitment("Milk", 900, 12, Freq::Monthly, None)], vec![]);
+    let o = overview_of(&i);
+    assert_eq!((o.week_paise, o.week_note.as_str()), (1_670_000, "Rent on 9 Nov and 2 more"));
+    let empty = overview_of(&input(today, vec![], vec![]));
+    assert_eq!((empty.due_paise, empty.week_note.as_str(), empty.due_note.as_str()), (0, "Nothing due this week", "0 bills across 0 weeks"));
+    assert!(empty.weeks.is_empty());
+}
+
+#[test]
+fn overview_offers_put_off_only_for_a_payment_every_few_months() {
+    let today = date!(2026 - 12 - 08);
+    let mut perfume = commitment("Perfume", 6_000, 20, Freq::Every { months: 4, first: month_index(date!(2026 - 12 - 01)) }, None);
+    perfume.id = "perfume".into();
+    let mut rent = commitment("Rent", 15_000, 10, Freq::Monthly, None);
+    rent.id = "rent".into();
+    let o = overview_of(&input(today, vec![perfume, rent], vec![]));
+    assert_eq!(o.weeks.iter().map(|w| w.label.as_str()).collect::<Vec<_>>(), ["This week", "Next week"]);
+    let offers: Vec<(&str, Option<&str>)> = o.weeks.iter().flat_map(|w| &w.bills).map(|b| (b.bill.label.as_str(), b.put_off.as_deref())).collect();
+    assert_eq!(offers, [("Rent", None), ("Perfume", Some("Not in December"))]);
+}
+
+#[test]
+fn overview_saving_up_for_adds_the_funds_up_with_a_percent() {
+    let i = input(date!(2026 - 11 - 08), vec![commitment("Gym", 12_000, 5, Freq::Yearly, Some(3)), commitment("Insurance", 24_000, 5, Freq::Yearly, Some(11))], vec![]);
+    let o = overview_of(&i);
+    let f = funds(&i);
+    let (target, saved): (i64, i64) = (f.iter().map(|x| x.amount_paise).sum(), f.iter().map(|x| x.saved_paise).sum());
+    assert_eq!((o.saving_paise, o.saved_paise), (target, saved));
+    assert_eq!(o.saving_pct, ((saved * 100 + target / 2) / target).min(100));
+    assert_eq!(o.funds.len(), 2);
+    assert_eq!(o.funds[0].pct, ((f[0].saved_paise * 100 + f[0].amount_paise / 2) / f[0].amount_paise).min(100));
+    assert!(o.saving_note.starts_with("2 irregular bills · "), "{}", o.saving_note);
+}
+
+#[test]
+fn overview_names_a_later_week_by_its_first_day() {
+    let o = overview_of(&input(date!(2026 - 11 - 08), vec![commitment("Water", 500, 30, Freq::Monthly, None)], vec![]));
+    assert_eq!(o.weeks.iter().map(|w| w.label.as_str()).collect::<Vec<_>>(), ["Week of 29 Nov"]);
+    assert_eq!(o.weeks[0].start, date!(2026 - 11 - 29));
+}

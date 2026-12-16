@@ -1,5 +1,5 @@
 import { Panel, PillLink } from "@/components/ui/panel";
-import { Bills } from "@/money/Bills";
+import { BillsPanel } from "@/money/bills/BillsPanel";
 import { Goals } from "@/money/Goals";
 import { Wants } from "@/money/wants/Wants";
 import { usePlan } from "@/money/api";
@@ -28,7 +28,7 @@ export default function MoneyBudgetPage() {
         <>
           <Goals goals={plan.data.budget.goals} today={plan.data.today} />
           <Wants />
-          <Bills upcoming={plan.data.upcoming} />
+          <BillsPanel />
         </>
       )}
     </main>
