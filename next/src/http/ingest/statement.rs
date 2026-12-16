@@ -24,7 +24,8 @@ use crate::{
         alerts::Direction,
         dates::parse_ymd_prefix,
         ingest::{balance_chain, holder_suggestion, statement_key},
-        money::{income::is_card_payment_credit, input::CommitmentIn},
+        classify::Rail,
+        money::input::CommitmentIn,
         narration::{self, Owner},
         notes::clean_note,
         statement::{self as parser, Mapping, StatementRow},
@@ -518,7 +519,7 @@ pub(super) async fn recategorize_in(tx: &mut SqliteConnection, user_id: &str) ->
     let commitments = load_commitments(&mut *tx, user_id).await?;
     let rows = store::statement::rows_to_recheck(&mut *tx, user_id).await?;
     let mut changed = Vec::new();
-    for (txn_id, direction, raw, current, on_card, note) in rows {
+    for (txn_id, direction, raw, current, on_card, note, rail) in rows {
         let parts = narration::parse(&raw);
         let dir = if direction == Direction::Credit.as_str() { Direction::Credit } else { Direction::Debit };
         // The row's own note, else the remark in its narration (D1).
@@ -542,7 +543,7 @@ pub(super) async fn recategorize_in(tx: &mut SqliteConnection, user_id: &str) ->
         }
         // A card payment passing through CRED was filed `transfer` with its debit (S2-R4, and the
         // import's repair): the narration alone does not undo it.
-        if current == "transfer" && is_card_payment_credit(&direction, None, Some(&raw)) {
+        if current == "transfer" && Rail::parse(rail.as_deref()) == Some(Rail::CredPassThrough) {
             continue;
         }
         ledger::set_category(&mut *tx, user_id, &txn_id, &category).await?;

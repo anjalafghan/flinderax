@@ -245,9 +245,10 @@ async fn a_cred_pass_through_is_never_asked() {
     let t = app().await;
     let s = person(&t).await;
     let p = seed_gold(&t, &s).await;
-    exec(&t, &s, &p, "INSERT INTO transactions (txn_id, user_id, occurred_on, direction, amount_paise, merchant, category, account_id, source, dedupe_key) VALUES
-        ('{p}cc', '{u}', '2026-12-03', 'credit', 123400, 'UPI-ACME-1-PAID VIA CRE', 'transfer', '{p}kotak', 'sms', '{p}k4'),
-        ('{p}cd', '{u}', '2026-12-04', 'debit', 123400, 'Merchant D', 'uncategorized', '{p}kotak', 'sms', '{p}k5')").await;
+    // The credit's rail as ingest decides it from the payee's CRED tag (`rules::classify`).
+    exec(&t, &s, &p, "INSERT INTO transactions (txn_id, user_id, occurred_on, direction, amount_paise, merchant, category, account_id, source, dedupe_key, rail) VALUES
+        ('{p}cc', '{u}', '2026-12-03', 'credit', 123400, 'UPI-ACME-1-PAID VIA CRE', 'transfer', '{p}kotak', 'sms', '{p}k4', 'cred'),
+        ('{p}cd', '{u}', '2026-12-04', 'debit', 123400, 'Merchant D', 'uncategorized', '{p}kotak', 'sms', '{p}k5', NULL)").await;
     let r = get_as(&t, &s, "/api/money/questions").await;
     let ids: Vec<&str> = r.json.as_array().unwrap().iter().map(|q| q["txn_id"].as_str().unwrap()).collect();
     assert_eq!(ids, [format!("{p}gift"), format!("{p}gold")], "the CRED pair is not a question");

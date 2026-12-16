@@ -29,7 +29,7 @@ use crate::rules::{
 ///
 /// The order is what keeps one value enough: ATM is only asked of debits, SELF only of debits that
 /// are not cash and not interest, CRED only of credits.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Rail {
     Atm,
     Interest,

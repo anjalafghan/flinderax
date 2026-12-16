@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use sqlx::SqliteConnection;
 use time::{Date, Duration};
 
-use crate::{http::error::AppError, rules::{dates::parse_ymd_prefix, money::transfers::MATCH_DAYS}};
+use crate::{http::error::AppError, rules::{classify::Rail, dates::parse_ymd_prefix, money::transfers::MATCH_DAYS}};
 
 use super::{in_order, MoveFact, RowTuple, Seen, TapFact};
 use crate::db::money::{cards::local_day_of, transfers::{Ctx, Row}};
@@ -47,7 +47,7 @@ pub(super) async fn load_taps(conn: &mut SqliteConnection, ctx: &Ctx, user_id: &
 /// move runs the other way).
 pub(super) async fn load_rows(conn: &mut SqliteConnection, user_id: &str, lo: Date, hi: Date) -> Result<Vec<Seen>, AppError> {
     let rows: Vec<RowTuple> = sqlx::query_as(
-        sqlx::AssertSqlSafe(format!("SELECT t.txn_id, t.account_id, a.role, t.direction, t.amount_paise, t.occurred_on, t.category, t.category_locked, t.raw_text,
+        sqlx::AssertSqlSafe(format!("SELECT t.txn_id, t.account_id, a.role, t.direction, t.amount_paise, t.occurred_on, t.category, t.category_locked, t.rail,
                 t.occurred_time, t.created_at, t.dedupe_key LIKE 'stmt:%', t.transfer_confirmed_at IS NOT NULL,
                 EXISTS (SELECT 1 FROM reserve_answers r WHERE r.landed_txn_id = t.txn_id),
                 COALESCE((SELECT SUM(r.amount_paise) FROM reserve_answers r WHERE r.txn_id = t.txn_id AND r.kind <> 'moved_to_spending'), 0), t.rowid
@@ -62,9 +62,9 @@ pub(super) async fn load_rows(conn: &mut SqliteConnection, user_id: &str, lo: Da
     .await?;
     Ok(rows
         .into_iter()
-        .filter_map(|(txn_id, account_id, role, direction, amount, on, category, locked, text, time, created_at, statement, confirmed, landed, answered, rowid)| {
+        .filter_map(|(txn_id, account_id, role, direction, amount, on, category, locked, rail, time, created_at, statement, confirmed, landed, answered, rowid)| {
             let order = in_order(&created_at, rowid);
-            let row = Row { txn_id, account_id, role: Role::parse(&role), direction, amount, on: parse_ymd_prefix(&on)?, category, locked, text, time, created_at, statement };
+            let row = Row { txn_id, account_id, role: Role::parse(&role), direction, amount, on: parse_ymd_prefix(&on)?, category, locked, rail: Rail::parse(rail.as_deref()), time, created_at, statement };
             Some(Seen { row, order, confirmed, landed, answered_otherwise: answered })
         })
         .collect())

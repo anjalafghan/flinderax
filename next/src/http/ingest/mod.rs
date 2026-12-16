@@ -36,6 +36,7 @@ use crate::{
     },
     rules::{
         alerts::{self, CATEGORIES, Direction, categorize, normalize},
+        classify::Rail,
         dates::{month_key_of, month_key_of_index, parse_year_month, parse_ymd_prefix},
         money::{input::IncomeIn, period::Period},
     },
@@ -316,7 +317,7 @@ async fn atm_wallet_of(db: &mut SqliteConnection, user_id: &str, t: &TxnRow) -> 
     if t.source == "manual" || t.direction != "debit" || t.account_id.is_none() {
         return Ok(None);
     }
-    if !ledger::raw_text(&mut *db, user_id, &t.txn_id).await?.as_deref().is_some_and(alerts::is_atm_text) {
+    if ledger::rail(&mut *db, user_id, &t.txn_id).await? != Some(Rail::Atm) {
         return Ok(None);
     }
     // A stale text (filed long after its day) moved no balance.

@@ -3,7 +3,12 @@
 
 use sqlx::{SqliteConnection, SqlitePool};
 
-use crate::rules::{money::account::sql::DATES, statement::StatementRow};
+use crate::rules::{
+    alerts::Direction,
+    classify::{Rail, rail_of},
+    money::account::sql::DATES,
+    statement::StatementRow,
+};
 
 /// Rows this statement row can confirm, nearest date first. Each is either a bank-alert row, or a
 /// row an earlier statement import confirmed from the same narration (so re-imports are duplicates).
@@ -121,9 +126,10 @@ pub async fn confirm(conn: &mut SqliteConnection, user_id: &str, txn_id: &str, c
     .bind(c.category)
     .bind(txn_id)
     .bind(user_id)
-    .execute(conn)
+    .execute(&mut *conn)
     .await?;
-    Ok(())
+    // Its text (and maybe its payee) is the statement's now.
+    crate::db::ledger::refresh_rail(conn, txn_id).await
 }
 
 /// A statement line no alert recorded.
@@ -147,8 +153,8 @@ pub struct NewRow<'a> {
 pub async fn insert(conn: &mut SqliteConnection, user_id: &str, r: &NewRow<'_>) -> sqlx::Result<()> {
     sqlx::query(
         "INSERT INTO transactions
-            (txn_id, user_id, occurred_on, direction, amount_paise, merchant, category, card_id, account_id, last4, source, raw_text, dedupe_key, rrn, on_statement, note)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'paste', ?, ?, ?, 1, ?)",
+            (txn_id, user_id, occurred_on, direction, amount_paise, merchant, category, card_id, account_id, last4, source, raw_text, dedupe_key, rrn, on_statement, note, rail)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'paste', ?, ?, ?, 1, ?, ?)",
     )
     .bind(r.txn_id)
     .bind(user_id)
@@ -164,6 +170,7 @@ pub async fn insert(conn: &mut SqliteConnection, user_id: &str, r: &NewRow<'_>) 
     .bind(r.dedupe_key)
     .bind(r.rrn)
     .bind(r.note)
+    .bind(rail_of(if r.direction == Direction::Credit.as_str() { Direction::Credit } else { Direction::Debit }, Some(r.raw), r.merchant).map(Rail::as_str))
     .execute(conn)
     .await?;
     Ok(())
@@ -315,14 +322,14 @@ pub async fn record_import(conn: &mut SqliteConnection, user_id: &str, r: &Impor
 }
 
 /// The user's statement rows a re-check may change: (txn_id, direction, narration, category, on a
-/// card, note).
-pub async fn rows_to_recheck(db: &mut SqliteConnection, user_id: &str) -> sqlx::Result<Vec<(String, String, String, String, bool, Option<String>)>> {
+/// card, note, rail).
+pub async fn rows_to_recheck(db: &mut SqliteConnection, user_id: &str) -> sqlx::Result<Vec<(String, String, String, String, bool, Option<String>, Option<String>)>> {
     sqlx::query_as(
         // The saved payee stands in for a missing narration: before the Kotak formats were read,
         // a narration this code did not know was stored whole as the payee. A transfer the
         // matching found (a tap, the other half, a "Moved to HDFC" landing) is not the narration's
         // to undo.
-        "SELECT t.txn_id, t.direction, COALESCE(t.raw_text, t.merchant), t.category, t.card_id IS NOT NULL, t.note FROM transactions t
+        "SELECT t.txn_id, t.direction, COALESCE(t.raw_text, t.merchant), t.category, t.card_id IS NOT NULL, t.note, t.rail FROM transactions t
          WHERE t.user_id = ? AND t.on_statement = 1 AND t.category_locked = 0
            AND COALESCE(t.raw_text, t.merchant) IS NOT NULL
            AND NOT (t.category = 'transfer' AND (EXISTS (SELECT 1 FROM moves m WHERE m.to_txn_id = t.txn_id OR m.from_txn_id = t.txn_id)

@@ -8,6 +8,8 @@
 
 use std::collections::HashMap;
 
+use crate::rules::classify::Rail;
+
 /// How far apart (in days) a tap, the debit and the credit of one transfer may be.
 pub const MATCH_DAYS: i64 = 3;
 
@@ -124,8 +126,8 @@ impl Open {
 
 /// Whether a credit into the reserve could be money the person moved there themselves: not a
 /// refund, and not interest.
-pub fn could_be_own_money(category: &str, text: Option<&str>) -> bool {
-    category != "refund" && !text.unwrap_or_default().to_ascii_uppercase().contains("INTEREST")
+pub fn could_be_own_money(category: &str, rail: Option<Rail>) -> bool {
+    category != "refund" && rail != Some(Rail::Interest)
 }
 
 
@@ -210,8 +212,9 @@ mod tests {
 
     #[test]
     fn refunds_and_interest_are_not_own_money() {
-        assert!(could_be_own_money("income", Some("Rs 5000 credited to a/c XX12")));
+        assert!(could_be_own_money("income", None));
+        assert!(could_be_own_money("income", Some(Rail::SelfTransfer)));
         assert!(!could_be_own_money("refund", None));
-        assert!(!could_be_own_money("income", Some("Interest credited to a/c XX12")));
+        assert!(!could_be_own_money("income", Some(Rail::Interest)));
     }
 }

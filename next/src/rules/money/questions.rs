@@ -22,9 +22,8 @@ use time::Date;
 use super::earmarks::{AccountEarmarks, EarmarkKind, QuestionOut};
 use super::goals::GoalPlan;
 use super::input::{BankRow, BillSetAside, CommitmentIn, GoalBucket, PlanInput, Role};
-use super::income::is_card_payment_credit;
 use super::spending::matched_payments;
-use crate::rules::{alerts::debit_kind, ingest::is_card_bill_payment};
+use crate::rules::{alerts::debit_kind, classify::Rail, ingest::is_card_bill_payment};
 
 /// How far back a reserve debit is still asked about.
 pub const QUESTION_DAYS: i64 = 45;
@@ -56,6 +55,8 @@ pub struct LedgerRow {
     pub category: String,
     pub merchant: Option<String>,
     pub raw: Option<String>,
+    /// Its structural fact (`transactions.rail`).
+    pub rail: Option<Rail>,
 }
 
 impl LedgerRow {
@@ -100,7 +101,7 @@ pub fn cred_pairs(rows: &[LedgerRow]) -> Vec<(String, String)> {
     let mut used: HashSet<usize> = HashSet::new();
     let mut pairs = Vec::new();
     let mut credits: Vec<usize> =
-        (0..rows.len()).filter(|&i| !rows[i].debit && is_card_payment_credit("credit", rows[i].merchant.as_deref(), rows[i].raw.as_deref())).collect();
+        (0..rows.len()).filter(|&i| !rows[i].debit && rows[i].rail == Some(Rail::CredPassThrough)).collect();
     credits.sort_by(|&a, &b| (rows[a].on, &rows[a].txn_id).cmp(&(rows[b].on, &rows[b].txn_id)));
     for c in credits {
         let credit = &rows[c];

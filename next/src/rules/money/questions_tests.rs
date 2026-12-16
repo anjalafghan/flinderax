@@ -3,6 +3,7 @@ use std::collections::HashSet;
 use time::{macros::date, Date};
 
 use super::*;
+use crate::rules::alerts::Direction;
 use crate::rules::money::input::{AnswerIn, BankRow, BeforeAnswerIn, GoalDraw, QuestionIn};
 use crate::rules::money::replay;
 use crate::rules::money::earmarks::{AccountEarmarks, EarmarkKind};
@@ -25,6 +26,8 @@ fn row(id: &str, account: &str, role: Role, on: Date, amount: i64, debit: bool, 
         category: "uncategorized".into(),
         merchant: Some(merchant.into()),
         raw: None,
+        // As ingest decides it from the payee (a CRED credit's tag).
+        rail: crate::rules::classify::rail_of(if debit { Direction::Debit } else { Direction::Credit }, None, Some(merchant)),
     }
 }
 

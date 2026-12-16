@@ -14,7 +14,7 @@ use crate::{
     rules::{
         alerts::{Direction, categorize},
         dates::parse_ymd_prefix,
-        ingest::statement_structure,
+        classify::{self, Input, Wording},
         money::{
             input::CommitmentIn,
             spending::{may_pay_dates_rd, may_pay_fixed},
@@ -51,7 +51,8 @@ pub(super) struct Filing {
 /// Files a row by its structure, its `remark` (the person's note) and its payee: see [`Filing`].
 pub(super) fn row_category(narration_text: &str, direction: Direction, on_card: bool, parts: &narration::Narration, remark: Option<&str>, owner: &Owner, rules: &[(String, String)]) -> Filing {
     let credit = direction == Direction::Credit;
-    if let Some(c) = statement_structure(narration_text, credit, on_card, parts, owner) {
+    let structure = classify::structure(&Input { text: narration_text, direction, on_card, wording: Wording::Statement { parts }, owner });
+    if let Some(c) = structure.category {
         return Filing { category: c.to_string(), structural: true, by_note: None };
     }
     let remark = remark.filter(|_| !credit);

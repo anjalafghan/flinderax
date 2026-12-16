@@ -28,6 +28,7 @@ use crate::{
     http::error::{AppError, bad_request},
     rules::{
         alerts::{self, Alert, Direction, categorize, normalize},
+        classify::{self, Input, Rail, Structure, Wording},
         money::account::{Account, Kind},
         ingest::{debit_hint, format_inr},
         narration,
@@ -88,39 +89,31 @@ impl Received {
     }
 }
 
-/// The category a text gets: the user's rules and the keywords, then what its wording says. Money
-/// into a wallet is a top-up of your own money (`transfer`) unless it is a refund; a debit nothing
-/// else names takes its account's default category.
-async fn category_of(db: &mut SqliteConnection, user_id: &str, text: &str, alert: &Alert, card_id: Option<&str>, account: Option<&(Account, Option<String>)>) -> Result<String, AppError> {
+/// The category a text gets: the user's rules and the keywords, then what its structure says
+/// (`rules::classify`). Money into a wallet is a top-up of your own money (`transfer`) unless it is
+/// a refund; a debit nothing else names takes its account's default category.
+async fn category_of(db: &mut SqliteConnection, user_id: &str, s: &Structure, alert: &Alert, card_id: Option<&str>, account: Option<&(Account, Option<String>)>) -> Result<String, AppError> {
     if let Some((a, _)) = account
         && a.kind == Kind::Wallet
         && alert.direction == Direction::Credit
     {
-        return Ok(if alerts::is_refund_text(text) { "refund" } else { "transfer" }.into());
+        return Ok(if s.refund { "refund" } else { "transfer" }.into());
     }
     let mut category = categorize(alert.merchant.as_deref(), alert.direction, alert.card_payment, &store::load_rules(&mut *db, user_id).await?);
     // Money coming back for something you bought is not income; nor is any credit on a credit
     // card that is not a bill payment (a merchant's credit, a reversal).
-    if category == "income" && alert.direction == Direction::Credit && (alerts::is_refund_text(text) || card_id.is_some()) {
+    if category == "income" && alert.direction == Direction::Credit && (s.refund || card_id.is_some()) {
         category = "refund".into();
     }
-    // A card's own charges name no merchant: the month's EMI instalment, a fee.
-    if category == "uncategorized" && alert.merchant.is_none() && alert.direction == Direction::Debit
-        && let Some(c) = alerts::charge_category(text)
-    {
-        category = c.into();
-    }
-    // The wording says what the payee could not: a card bill paid from the bank, a SIP, an ATM.
+    // The wording says what the payee could not: a card's own charge (an EMI instalment, a fee),
+    // a card bill paid from the bank, a SIP, an ATM.
     if category == "uncategorized" && alert.direction == Direction::Debit
-        && let Some(c) = alerts::debit_kind(text)
+        && let Some(c) = s.category
     {
         category = c.into();
     }
     // Money to or from the account holder's own name is a move between their accounts.
-    if matches!(category.as_str(), "uncategorized" | "income" | "people")
-        && let Some(payee) = alert.merchant.as_deref()
-        && store::holder_names(&mut *db, user_id).await?.iter().any(|h| narration::same_person(payee, h))
-    {
+    if matches!(category.as_str(), "uncategorized" | "income" | "people") && s.own_name {
         category = "transfer".into();
     }
     if category == "uncategorized" && alert.direction == Direction::Debit
@@ -252,11 +245,19 @@ async fn ingest_in(db: &mut SqliteConnection, user_id: &str, text: &str, source:
     let on = dated.unwrap_or(today);
     // An old text forwarded late is filed on its day but leaves today's balances alone.
     let stale = dated.is_some_and(|d| d < today - Duration::days(MAX_ALERT_AGE_DAYS));
-    let mut category = category_of(&mut *db, user_id, text, &alert, card_id.as_deref(), account.as_ref()).await?;
+    let holders = store::holder_names(&mut *db, user_id).await?;
+    let structure = classify::structure(&Input {
+        text,
+        direction: alert.direction,
+        on_card: card_id.is_some(),
+        wording: Wording::Alert { merchant: alert.merchant.as_deref() },
+        owner: &narration::Owner { holder_names: &holders },
+    });
+    let mut category = category_of(&mut *db, user_id, &structure, &alert, card_id.as_deref(), account.as_ref()).await?;
     // Cash from an ATM moves into the cash wallet, when there is one: the spending is what is
     // later paid from it, so the withdrawal itself is not counted twice.
     let cash_wallet = match (category.as_str(), alert.direction) {
-        ("cash", Direction::Debit) if account_id.is_some() && alerts::is_atm_text(text) => ledger::only_cash_account(&mut *db, user_id).await?,
+        ("cash", Direction::Debit) if account_id.is_some() && structure.rail == Some(Rail::Atm) => ledger::only_cash_account(&mut *db, user_id).await?,
         _ => None,
     };
     if cash_wallet.is_some() {
@@ -282,6 +283,7 @@ async fn ingest_in(db: &mut SqliteConnection, user_id: &str, text: &str, source:
         text,
         dedupe_key: &dedupe_key,
         created_at: &received_at,
+        rail: structure.rail,
     };
     if !store::insert_alert_txn(&mut *db, &new).await? {
         return Ok(IngestResult::bare("duplicate"));

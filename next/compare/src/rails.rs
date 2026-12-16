@@ -1,13 +1,10 @@
 //! Same answers, new door (simplify review 1.2): every stored row of the imported copy is read by
 //! the raw-text classifiers money code used before (the old app's own where it has them) and by
-//! the rail the new app keeps on the row, and each reader must answer the same for the rows it is
-//! asked of. Prints nothing when they agree; a disagreement stops the run.
+//! the rail the new app stored on the row (`transactions.rail`), and each reader must answer the
+//! same for the rows it is asked of. Prints nothing when they agree; a disagreement stops the run.
 
 use anyhow::bail;
-use joy_next::rules::{
-    alerts::Direction,
-    classify::{Rail, rail_of},
-};
+use joy_next::rules::classify::Rail;
 use sqlx::SqlitePool;
 
 /// The text names the payee as SELF (`Row::says_self`, as it was).
@@ -30,12 +27,12 @@ fn cred_tag(text: &str) -> bool {
 
 /// Checks every row of `db`. Returns how many rows were read.
 pub async fn check(db: &SqlitePool) -> anyhow::Result<usize> {
-    type RowIn = (String, String, String, Option<String>, Option<String>);
-    let rows: Vec<RowIn> = sqlx::query_as("SELECT txn_id, direction, category, raw_text, merchant FROM transactions ORDER BY rowid").fetch_all(db).await?;
+    type RowIn = (String, String, String, Option<String>, Option<String>, Option<String>);
+    let rows: Vec<RowIn> = sqlx::query_as("SELECT txn_id, direction, category, raw_text, merchant, rail FROM transactions ORDER BY rowid").fetch_all(db).await?;
     let mut wrong = Vec::new();
-    for (txn_id, direction, category, raw, merchant) in &rows {
+    for (txn_id, direction, category, raw, merchant, stored) in &rows {
         let debit = direction == "debit";
-        let rail = rail_of(if debit { Direction::Debit } else { Direction::Credit }, raw.as_deref(), merchant.as_deref());
+        let rail = Rail::parse(stored.as_deref());
         let text = raw.as_deref();
         let old_atm = text.is_some_and(joy::alerts::is_atm_text);
         let old_own = joy::planner::transfers::could_be_own_money(category, text);

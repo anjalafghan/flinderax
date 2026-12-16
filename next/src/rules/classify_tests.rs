@@ -202,7 +202,7 @@ fn assert_readers_agree(direction: Direction, rail: Option<Rail>, text: &str, me
         assert_eq!(atm, alerts::is_atm_text(text), "atm: {text}");
         // `Row::could_be_transfer_out`: not cash, own money, and SELF or filed as a transfer.
         for category in ["transfer", "uncategorized", "food", "refund"] {
-            let old = !alerts::is_atm_text(text) && crate::rules::money::transfers::could_be_own_money(category, Some(text)) && (old::says_self(text) || matches!(category, "transfer" | "uncategorized"));
+            let old = !alerts::is_atm_text(text) && (category != "refund" && !old::interest(text)) && (old::says_self(text) || matches!(category, "transfer" | "uncategorized"));
             let new = !atm && category != "refund" && rail != Some(Rail::Interest) && (rail == Some(Rail::SelfTransfer) || matches!(category, "transfer" | "uncategorized"));
             assert_eq!(new, old, "transfer out ({category}): {text}");
         }
@@ -268,4 +268,50 @@ fn a_bank_debit_says_card_bill_sip_or_atm() {
     // With no payee, a card's own charge first.
     assert_eq!(kind("Rs 590 debited towards annual fee incl GST on your card XX9031", None), Some("fees"));
     assert_eq!(kind("EMI of Rs 2,000 debited from card XX9031", None), Some("emi"));
+}
+
+/// The migration's fill (`20270101000030_transaction_rail.sql`) spells [`rail_of`] in SQL for the
+/// rows stored before it: on every fixture, as a text and as a payee, both directions, they agree.
+#[tokio::test]
+async fn the_migration_fill_agrees_with_rail_of_on_every_fixture() {
+    let dir = std::env::temp_dir().join(format!("joy-next-rail-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let options = sqlx::sqlite::SqliteConnectOptions::new().filename(dir.join("t.db")).create_if_missing(true);
+    let pool = sqlx::sqlite::SqlitePoolOptions::new().max_connections(1).connect_with(options).await.unwrap();
+    sqlx::migrate!().run_to(20270101000018, &pool).await.unwrap();
+    sqlx::query("INSERT INTO users (user_id, user_name, user_password, user_role) VALUES ('u', 'u', 'x', 'user')").execute(&pool).await.unwrap();
+    let mut texts: Vec<&str> = sms_texts();
+    texts.extend(NARRATIONS);
+    texts.extend(["Rs 500 withdrawn  from ATM", "cash   withdrawal", "Block your card via ATM / NetBanking", "Interest credited", "to SELF", "paid at an ATM", "x NWD-1"]);
+    let mut n = 0;
+    for t in &texts {
+        for d in ["debit", "credit"] {
+            for (raw, merchant) in [(Some(*t), None), (None, Some(*t))] {
+                n += 1;
+                sqlx::query("INSERT INTO transactions (txn_id, user_id, occurred_on, direction, amount_paise, source, dedupe_key, raw_text, merchant) VALUES (?, 'u', '2026-12-01', ?, 1, 'sms', ?, ?, ?)")
+                    .bind(format!("t{n}"))
+                    .bind(d)
+                    .bind(format!("k{n}"))
+                    .bind(raw)
+                    .bind(merchant)
+                    .execute(&pool)
+                    .await
+                    .unwrap();
+            }
+        }
+    }
+    sqlx::migrate!().run(&pool).await.unwrap();
+    type Stored = (String, Option<String>, Option<String>, Option<String>);
+    let rows: Vec<Stored> =
+        sqlx::query_as("SELECT direction, raw_text, merchant, rail FROM transactions").fetch_all(&pool).await.unwrap();
+    assert_eq!(rows.len(), n);
+    let mut each = std::collections::HashSet::new();
+    for (d, raw, merchant, stored) in &rows {
+        let want = rail_of(if d == "credit" { Direction::Credit } else { Direction::Debit }, raw.as_deref(), merchant.as_deref());
+        assert_eq!(Rail::parse(stored.as_deref()), want, "{d} {raw:?} {merchant:?}");
+        each.insert(want);
+    }
+    assert_eq!(each.len(), Rail::ALL.len() + 1, "every rail, and none, is among the fixtures");
+    pool.close().await;
+    std::fs::remove_dir_all(dir).unwrap();
 }
