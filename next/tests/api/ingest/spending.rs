@@ -8,6 +8,7 @@ use time::Duration;
 use super::{account, get_as, person, today};
 use crate::common::{COUNTER, Session, TestApp};
 
+#[allow(clippy::too_many_arguments)]
 async fn row(t: &TestApp, s: &Session, acct: &str, direction: &str, paise: i64, category: &str, payee: &str, days_ago: i64) {
     let id = format!("sp{}", COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
     sqlx::query(

@@ -16,6 +16,9 @@ use crate::{
     state::AppState,
 };
 
+/// A row as read: day, direction, paise, category, merchant, raw text.
+type RowCols = (String, String, i64, String, Option<String>, Option<String>);
+
 fn first_of(idx: i32) -> Option<Date> {
     parse_ymd_prefix(&format!("{}-01", month_key_of_index(idx)))
 }
@@ -33,7 +36,7 @@ pub async fn get(State(state): State<AppState>, Extension((user_id, _)): User) -
         (p.start, p.payday1)
     };
     let since = first_of(month_index(today) - MONTHS + 1).unwrap_or(today).min(start);
-    let rows: Vec<(String, String, i64, String, Option<String>, Option<String>)> = sqlx::query_as(
+    let rows: Vec<RowCols> = sqlx::query_as(
         "SELECT occurred_on, direction, amount_paise, category, merchant, raw_text FROM transactions
          WHERE user_id = ? AND occurred_on >= ? ORDER BY occurred_on DESC, txn_id DESC",
     )

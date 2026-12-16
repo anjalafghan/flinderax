@@ -26,6 +26,9 @@ use crate::{
     state::AppState,
 };
 
+/// A row as read: id, day, paise, merchant, raw text.
+type RowCols = (String, String, i64, Option<String>, Option<String>);
+
 /// How far back the list looks.
 const DAYS: i64 = 365;
 
@@ -38,7 +41,7 @@ pub struct ListQuery {
 /// first, with their ids. A locked row stays uncategorised on purpose.
 async fn uncategorised(db: &mut SqliteConnection, state: &AppState, user_id: &str) -> Result<Vec<(String, Uncategorised)>, AppError> {
     let since = (state.today() - Duration::days(DAYS)).to_string();
-    let rows: Vec<(String, String, i64, Option<String>, Option<String>)> = sqlx::query_as(
+    let rows: Vec<RowCols> = sqlx::query_as(
         "SELECT txn_id, occurred_on, amount_paise, merchant, raw_text FROM transactions
          WHERE user_id = ? AND direction = 'debit' AND category = 'uncategorized' AND category_locked = 0 AND occurred_on >= ?
          ORDER BY occurred_on DESC, txn_id DESC",
