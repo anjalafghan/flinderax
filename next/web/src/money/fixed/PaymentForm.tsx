@@ -145,7 +145,11 @@ export function PaymentForm({ payment, onDone }: { payment?: CommitmentOut; onDo
               type="button"
               aria-pressed={cadence === c.value}
               className={cn(segItemClass(cadence === c.value), tall, "justify-center whitespace-normal px-2 text-center")}
-              onClick={() => setCadence(c.value)}
+              onClick={() => {
+                setCadence(c.value);
+                // Only a monthly payment can be paid by a card (S6-T11).
+                if (c.value !== "monthly" && payer.startsWith(CARD)) setPayer("");
+              }}
             >
               {c.label}
             </button>
@@ -225,7 +229,7 @@ export function PaymentForm({ payment, onDone }: { payment?: CommitmentOut; onDo
                   </option>
                 ))}
               </optgroup>
-              {(cards.data?.cards ?? []).length > 0 && (
+              {cadence === "monthly" && (cards.data?.cards ?? []).length > 0 && (
                 <optgroup label="Cards">
                   {(cards.data?.cards ?? []).map((c) => (
                     <option key={c.card_id} value={`${CARD}${c.card_id}`}>
@@ -237,6 +241,7 @@ export function PaymentForm({ payment, onDone }: { payment?: CommitmentOut; onDo
             </Select>
           )}
         </Labelled>
+        {cadence !== "monthly" && (cards.data?.cards ?? []).length > 0 && <p className="m-0 text-body-sm text-muted-foreground">Only monthly payments can be paid by a card for now.</p>}
         <Labelled id={`${ids}-end`} label="Ends after" error={null}>
           {(p) => <Input {...p} type="month" value={endMonth} onChange={(e) => setEndMonth(e.target.value)} />}
         </Labelled>

@@ -352,3 +352,33 @@ async fn a_card_paid_payment_with_an_end_and_a_pause() {
     let r = post_as(&t, &me, "/api/plan/commitment/update", pause).await;
     assert_eq!((r.status, r.json["field"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some("pause")), "{}", r.text);
 }
+
+/// S6-T11: only a monthly payment can be paid by a card for now (a yearly or every-few-months one
+/// would drift between the hold and the bill), on create and on update.
+#[tokio::test]
+async fn only_a_monthly_payment_can_be_paid_by_a_card() {
+    let t = app().await;
+    let me = person(&t).await;
+    let kotak = account(&t, &me, "Kotak", "reserve").await;
+    let card = format!("c{}", COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+    t.exec(&format!(
+        "INSERT INTO cards (card_id, user_id, card_name, card_bank, card_primary_color, card_secondary_color, statement_day, due_day, pay_from_account_id)
+         VALUES ('{card}', '{}', 'Main Card', 'ACME', 1, 2, 23, 13, '{kotak}')",
+        me.user_id
+    ))
+    .await;
+    let msg = "Only monthly payments can be paid by a card for now";
+    for extra in [json!({"frequency": "yearly", "due_month": 3}), json!({"frequency": "monthly", "every_months": 4, "first_month": "2027-01"})] {
+        let mut body = json!({"label": "Perfume", "amount_paise": 500_000, "day_of_month": 5, "category": "shopping", "bucket": "wants", "card_id": card});
+        body.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        let r = post_as(&t, &me, "/api/plan/commitment/create", body.clone()).await;
+        assert_eq!((r.status, r.json["message"].as_str().or(r.json["error"].as_str())), (StatusCode::UNPROCESSABLE_ENTITY, Some(msg)), "{body}: {}", r.text);
+    }
+    // A monthly one is fine; making it yearly later is refused, as is putting a yearly one on a card.
+    let id = ok(&t, &me, "/api/plan/commitment/create", json!({"label": "Claude", "amount_paise": 244_400, "day_of_month": 5, "category": "subscriptions", "bucket": "wants", "card_id": card})).await["id"].as_str().unwrap().to_string();
+    let r = post_as(&t, &me, "/api/plan/commitment/update", json!({"commitment_id": id, "label": "Claude", "amount_paise": 244_400, "day_of_month": 5, "frequency": "yearly", "due_month": 3})).await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.text);
+    let yearly = ok(&t, &me, "/api/plan/commitment/create", json!({"label": "Insurance", "amount_paise": 900_000, "day_of_month": 5, "frequency": "yearly", "due_month": 3, "account_id": kotak})).await["id"].as_str().unwrap().to_string();
+    let r = post_as(&t, &me, "/api/plan/commitment/update", json!({"commitment_id": yearly, "label": "Insurance", "amount_paise": 900_000, "day_of_month": 5, "card_id": card})).await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.text);
+}

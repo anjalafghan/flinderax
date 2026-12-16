@@ -236,6 +236,11 @@ async fn save_commitment(state: &AppState, user_id: &str, p: &CommitmentPayload,
         return Err(unprocessable("Only a monthly payment can be paid through the month"));
     }
     let (every_months, first_month) = resolve_cadence(p, &frequency, current.as_ref().map(|c| (c.3, c.4.clone())))?;
+    // A card holds a payment's money month by month until its bill (S6-T11): a yearly or
+    // every-few-months one would drift, so only a monthly one can be paid by a card for now.
+    if card_id.is_some() && (frequency != "monthly" || every_months != 1) {
+        return Err(unprocessable("Only monthly payments can be paid by a card for now"));
+    }
     let w = CommitmentWrite {
         label: p.label.trim(),
         amount_paise: p.amount_paise,

@@ -358,6 +358,25 @@ describe("Fixed payments", () => {
     expect(posts[0]!.body).toMatchObject({ label: "AC EMI", amount_paise: 381500, bucket: "savings", card_id: "main", account_id: null, end_month: "2027-01", paused_until: "2026-12" });
   });
 
+  test("only a monthly payment can be paid by a card (S6-T11)", async () => {
+    serve();
+    show();
+    await screen.findByText("Office travel");
+    fireEvent.click(screen.getByRole("button", { name: "Add a fixed payment" }));
+    const form = await screen.findByRole("form", { name: "Add a fixed payment" });
+    await waitFor(() => expect(within(form).getByRole("option", { name: "Main Card" })).toBeTruthy());
+    fireEvent.change(within(form).getByLabelText("Paid by"), { target: { value: "card:main" } });
+    const often = within(form).getByRole("group", { name: "How often" });
+    for (const cadence of ["Once a year", "Every few months"]) {
+      fireEvent.click(within(often).getByRole("button", { name: cadence }));
+      expect(within(form).queryByRole("option", { name: "Main Card" })).toBeNull();
+      expect((within(form).getByLabelText("Paid by") as HTMLSelectElement).value).toBe("");
+      expect(within(form).getByText("Only monthly payments can be paid by a card for now.")).toBeTruthy();
+    }
+    fireEvent.click(within(often).getByRole("button", { name: "Every month" }));
+    expect(within(form).getByRole("option", { name: "Main Card" })).toBeTruthy();
+  });
+
   test("the list shows who pays it and how many are left", async () => {
     const thisMonth = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 7);
     serve([row({ commitment_id: "emi", label: "AC EMI", amount_paise: 381500, day_of_month: 13, category: "emi", bucket: "savings", card_id: "main", account_id: "kotak", end_month: thisMonth })]);

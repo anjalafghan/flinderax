@@ -82,7 +82,7 @@ export function registerPayments(ctx: Ctx) {
       write: true,
       fallback: "Could not save that fixed payment.",
       description:
-        "Add a fixed payment, or change one (give commitment_id from money_summary or the payments list; what you leave out stays). amount_rupees as typed ('3,815'); bucket: needs, wants or savings (a card EMI is savings, paid by its card); category as the app files it (a card-paid want's swipes of that category pay it down); paid by an account (paid_by_account_id) or a card (paid_by_card_id), not both; end_month '2027-01' is its last payment; paused_until '2027-01' counts nothing through that month ('' clears). Ask the person first.",
+        "Add a fixed payment, or change one (give commitment_id from money_summary or the payments list; what you leave out stays). amount_rupees as typed ('3,815'); bucket: needs, wants or savings (a card EMI is savings, paid by its card); category as the app files it (a card-paid want's swipes of that category pay it down); paid by an account (paid_by_account_id) or a card (paid_by_card_id, monthly payments only), not both; end_month '2027-01' is its last payment; paused_until '2027-01' counts nothing through that month ('' clears). Ask the person first.",
       input: {
         commitment_id: z.string().min(1).max(80).optional(),
         label: z.string().min(1).max(80).optional(),
