@@ -88,7 +88,8 @@ pub fn required_scopes(path: &str, method: &Method) -> Option<&'static [&'static
         return Some(EXPORT_READ);
     }
     // Today (the connector's get_brief) holds money, the week, people and dates counts: it needs
-    // both reads, as the export (which holds all of that) does. Read only.
+    // both reads, as the export (which holds all of that) does. Read only. Whatever Today gains
+    // later (the People nudge, the treat jar are None today) reaches these tokens too: decide then.
     if under(path, "/api/today") {
         return read.then_some(EXPORT_READ);
     }

@@ -623,3 +623,40 @@ async fn untagged_payees_are_listed_and_tagged_together() {
     let r = post_as(&t, &s, "/api/ingest/payees/categorize", json!({"payee": "  ", "category": "food"})).await;
     assert_eq!(r.status, StatusCode::BAD_REQUEST);
 }
+
+/// Tagging a payee re-files exactly what the list showed: its untagged debits inside the same
+/// `days` window (365 by default). Its credits, its debits older than the window and its locked
+/// rows keep their category. Office travel and transfer are refused (O-5: older rows never move into
+/// office travel; an ATM row filed as a transfer moves the cash wallet, which only the hand path does).
+#[tokio::test]
+async fn tagging_a_payee_touches_only_the_listed_rows() {
+    let t = app().await;
+    let s = person(&t).await;
+    let today = today();
+    let day = |n: i64| (today - Duration::days(n)).to_string();
+    let rows = [
+        ("qd1", day(10), "debit", 0),
+        ("qd2", day(40), "debit", 0),
+        ("qcr", day(5), "credit", 0),
+        ("qold", day(400), "debit", 0),
+        ("qlock", day(3), "debit", 1),
+    ];
+    for (id, on, direction, locked) in rows {
+        sqlx::query("INSERT INTO transactions (txn_id, user_id, occurred_on, direction, amount_paise, merchant, category, category_locked, source, dedupe_key) VALUES (?, ?, ?, ?, 50000, 'METRO CARD', 'uncategorized', ?, 'sms', ?)")
+            .bind(id).bind(&s.user_id).bind(on).bind(direction).bind(locked).bind(format!("fp:{id}"))
+            .execute(&t.db).await.unwrap();
+    }
+    for refused in ["office_travel", "transfer"] {
+        let r = post_as(&t, &s, "/api/ingest/payees/categorize", json!({"payee": "METRO CARD", "category": refused})).await;
+        assert_eq!(r.status, StatusCode::BAD_REQUEST, "{refused}: {}", r.text);
+    }
+    let listed = get_as(&t, &s, "/api/ingest/payees?days=30").await.json;
+    assert_eq!(listed["payees"][0]["count"], 1);
+    let r = post_as(&t, &s, "/api/ingest/payees/categorize", json!({"payee": "METRO CARD", "category": "transport", "days": 30})).await;
+    assert_eq!((r.status, r.json["updated"].as_i64()), (StatusCode::OK, Some(1)), "{}", r.text);
+    let r = post_as(&t, &s, "/api/ingest/payees/categorize", json!({"payee": "METRO CARD", "category": "transport"})).await;
+    assert_eq!((r.status, r.json["updated"].as_i64()), (StatusCode::OK, Some(1)), "{}", r.text);
+    let cats: Vec<(String, String)> = sqlx::query_as("SELECT txn_id, category FROM transactions WHERE user_id = ? ORDER BY txn_id").bind(&s.user_id).fetch_all(&t.db).await.unwrap();
+    let want = [("qcr", "uncategorized"), ("qd1", "transport"), ("qd2", "transport"), ("qlock", "uncategorized"), ("qold", "uncategorized")];
+    assert_eq!(cats, want.map(|(a, b)| (a.to_string(), b.to_string())));
+}

@@ -41,9 +41,9 @@ test("add a transaction sends the rupees as typed, keyed by its words so a retry
 
 test("add from an unread text clears that alert once it is saved, when the token may", async () => {
   const { calls, call } = await connect(["money:read", "money:write", "inbox:write"], () => ({ txn_id: "t1", status: true }));
-  await call("money_add_transaction", { occurred_on: "2026-12-15", direction: "debit", amount_rupees: "99", alert_id: "a1" });
+  await call("money_add_transaction", { occurred_on: "2026-12-15", direction: "debit", amount_rupees: "99", category: "food", alert_id: "a1" });
   expect(calls.map((c) => c.p)).toEqual(["/api/ingest/transactions/create", "/api/ingest/unrecognized/dismiss"]);
-  expect((calls[0]!.b as { category: string }).category).toBe("uncategorized");
+  expect((calls[0]!.b as { category: string }).category).toBe("food");
   expect(calls[1]!.b).toEqual({ alert_id: "a1" });
 });
 
@@ -63,9 +63,9 @@ test("fix a transaction sends only what changes; the amount as paise from the ru
 test("payees: listed through next's route, and one tagged across its rows", async () => {
   const { calls, call } = await connect(["money:read", "money:write"], (p) => (p.endsWith("/categorize") ? { updated: 3 } : { payees: [] }));
   await call("money_uncategorized_payees", { days: 90, limit: 10 });
-  const res = await call("money_categorize_payee", { payee: "RAVI KUMAR", category: "people", remember: true });
+  const res = await call("money_categorize_payee", { payee: "RAVI KUMAR", category: "people", remember: true, days: 90 });
   expect(calls[0]!.p).toBe("/api/ingest/payees?status=uncategorized&days=90&limit=10");
-  expect(calls[1]!).toMatchObject({ p: "/api/ingest/payees/categorize", b: { payee: "RAVI KUMAR", category: "people", remember: true } });
+  expect(calls[1]!).toMatchObject({ p: "/api/ingest/payees/categorize", b: { payee: "RAVI KUMAR", category: "people", remember: true, days: 90 } });
   expect(calls[1]!.k).toBeTruthy();
   expect(res.content[0]!.text).toBe("Tagged 3 row(s) of RAVI KUMAR as people. Remembered for future imports.");
 });
@@ -106,4 +106,15 @@ test("dates_coming_up reads the kept list", async () => {
   const res = await call("dates_coming_up", { days: 7 });
   expect(calls.map((c) => c.p)).toEqual(["/api/dates/kept"]);
   expect(JSON.parse(res.content[0]!.text)).toEqual({ days: 7, dates: [] });
+});
+
+test("a payee is never tagged office travel or transfer, and a hand entry always says its category", async () => {
+  const { calls, call } = await connect(["money:read", "money:write"], () => ({ updated: 1, txn_id: "t" }));
+  for (const category of ["office_travel", "transfer", "uncategorized"]) {
+    const res = await call("money_categorize_payee", { payee: "METRO", category });
+    expect(res.isError).toBe(true);
+  }
+  const res = await call("money_add_transaction", { occurred_on: "2026-12-15", direction: "debit", amount_rupees: "99" });
+  expect(res.isError).toBe(true);
+  expect(calls).toEqual([]);
 });

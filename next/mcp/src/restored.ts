@@ -16,7 +16,7 @@ interface NewTxn {
   direction: "debit" | "credit";
   amount_rupees: string;
   merchant?: string;
-  category?: string;
+  category: string;
   account_id?: string;
   card_id?: string;
   alert_id?: string;
@@ -61,13 +61,13 @@ export function registerRestored(ctx: Ctx) {
       write: true,
       fallback: "Could not add the transaction.",
       description:
-        "Add one transaction typed by hand (source 'manual', its category locked). Give the amount in rupees as written (\"1,250.50\"); joy turns it into paise. Say what paid when the person says it: account_id (money_accounts; a cash account moves its balance) or card_id (money_cards; a record only, the card's statement confirms it). A bank, FD or RD account is refused: its statement will bring the row. With neither, it goes on the only cash account. Pass alert_id when it comes from money_unrecognized: the alert is cleared once it is saved. Identical calls add once; for two real identical spends on one day pass occurrence 2. Ask the person before calling this.",
+        "Add one transaction typed by hand (source 'manual', its category locked). Give the amount in rupees as written (\"1,250.50\"); joy turns it into paise. Say what paid when the person says it: account_id (money_accounts; a cash account moves its balance) or card_id (money_cards; a record only, the card's statement confirms it). A bank, FD or RD account is refused: its statement will bring the row. With neither, it goes on the only cash account. Pass alert_id when it comes from money_unrecognized: the alert is cleared once it is saved. A hand entry's category is locked, so always give one (ask the person if unsure). Identical calls add once: for two real identical spends on one day, or to add again one deleted in the app today, pass occurrence 2. Ask the person before calling this.",
       input: {
         occurred_on: day,
         direction: z.enum(["debit", "credit"]),
         amount_rupees: z.string().min(1).max(24),
         merchant: z.string().max(120).optional(),
-        category: z.enum(CATEGORIES).optional(),
+        category: z.enum(CATEGORIES).exclude(["uncategorized"]),
         account_id: z.string().min(1).max(80).optional(),
         card_id: z.string().min(1).max(80).optional(),
         alert_id: z.string().min(1).max(80).optional(),
@@ -77,7 +77,7 @@ export function registerRestored(ctx: Ctx) {
     async (t: NewTxn) => {
       const body: Record<string, unknown> = { occurred_on: t.occurred_on, direction: t.direction, amount: t.amount_rupees };
       if (t.merchant !== undefined) body.merchant = t.merchant;
-      body.category = t.category ?? "uncategorized";
+      body.category = t.category;
       if (t.account_id !== undefined) body.account_id = t.account_id;
       if (t.card_id !== undefined) body.card_id = t.card_id;
       // Keyed by what it says (and the alert), so a retry or a second identical call adds once.
@@ -143,13 +143,20 @@ export function registerRestored(ctx: Ctx) {
       write: true,
       fallback: "Could not tag that payee.",
       description:
-        "Give every untagged row of one payee (as money_uncategorized_payees names it) a category. Only blanks are filled: rows already tagged, or locked by a hand correction, are left alone. remember=true also keeps a rule so the payee's next texts and statement lines come in tagged. Answers how many rows changed. Ask the person first.",
-      input: { payee: z.string().min(1).max(120), category: z.enum(CATEGORIES).exclude(["uncategorized"]), remember: z.boolean().optional() },
+        "Give one payee's untagged spending (as money_uncategorized_payees names it, with the same days it was listed with) a category: exactly the debits that list counted. Rows already tagged, locked by a hand correction, credits and older rows are left alone. Office travel and transfer can't be given this way. remember=true also keeps a rule so the payee's next texts and statement lines come in tagged. Answers how many rows changed. Ask the person first.",
+      input: {
+        payee: z.string().min(1).max(120),
+        // Office travel and transfers are filed one row at a time in the app (the server refuses them).
+        category: z.enum(CATEGORIES).exclude(["uncategorized", "office_travel", "transfer"]),
+        remember: z.boolean().optional(),
+        days: z.number().int().min(1).max(3650).optional(),
+      },
     },
-    async ({ payee, category, remember }: { payee: string; category: string; remember?: boolean }) => {
+    async ({ payee, category, remember, days }: { payee: string; category: string; remember?: boolean; days?: number }) => {
       // Keyed by the day too: a retry today is done once; tagging again tomorrow (new rows) is fresh.
-      const key = `mcp-payee:${await shortHash(`${todayInIndia(new Date())}|${payee.trim().toLowerCase()}|${category}|${remember ? 1 : 0}`)}`;
-      const res = (await client.post("/api/ingest/payees/categorize", { payee, category, remember: !!remember }, key)) as { updated?: number };
+      const key = `mcp-payee:${await shortHash(`${todayInIndia(new Date())}|${payee.trim().toLowerCase()}|${category}|${remember ? 1 : 0}|${days ?? ""}`)}`;
+      const body = days === undefined ? { payee, category, remember: !!remember } : { payee, category, remember: !!remember, days };
+      const res = (await client.post("/api/ingest/payees/categorize", body, key)) as { updated?: number };
       return `Tagged ${res.updated ?? 0} row(s) of ${payee} as ${category}.${remember ? " Remembered for future imports." : ""}`;
     },
   );
