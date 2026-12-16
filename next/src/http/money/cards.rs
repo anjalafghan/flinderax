@@ -174,12 +174,14 @@ pub struct CardListItem {
 #[derive(Debug, Serialize, ts_rs::TS)]
 pub struct CardList {
     pub cards: Vec<CardListItem>,
+    /// What is due across every card: each card's latest outstanding added up.
+    pub total_due_paise: i64,
 }
 
 /// `GET /api/card/get_all_cards`.
 pub async fn list(State(state): State<AppState>, Extension((user_id, _)): User) -> Result<Json<CardList>, AppError> {
     let mut conn = state.db.acquire().await?;
-    let cards = db::card_rows(&mut conn, &user_id, None)
+    let cards: Vec<CardListItem> = db::card_rows(&mut conn, &user_id, None)
         .await?
         .into_iter()
         .map(|c| CardListItem {
@@ -193,7 +195,8 @@ pub async fn list(State(state): State<AppState>, Extension((user_id, _)): User) 
             last_4_digits: c.last_4_digits,
         })
         .collect();
-    Ok(Json(CardList { cards }))
+    let total_due_paise = cards.iter().map(|c| c.last_total_due_paise).fold(0i64, i64::saturating_add);
+    Ok(Json(CardList { cards, total_due_paise }))
 }
 
 /// One card for its page and edit form: colours as `[r, g, b]`.

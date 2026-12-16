@@ -1578,7 +1578,11 @@ export type SurplusOut = { reserve: SparePlan, };
 
 export type CardId = { card_id: string, status: boolean, };
 
-export type CardList = { cards: Array<CardListItem>, };
+export type CardList = { cards: Array<CardListItem>, 
+/**
+ * What is due across every card: each card's latest outstanding added up.
+ */
+total_due_paise: number, };
 
 export type CardListItem = { card_id: string, card_name: string, card_bank: string, card_primary_color: number, card_secondary_color: number, last_total_due_paise: number, last_delta_paise: number, last_4_digits: string | null, };
 

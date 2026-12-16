@@ -52,7 +52,7 @@ export const tools: ToolDef[] = [
   {
     name: "money_cards",
     scopes: MONEY,
-    description: "Credit cards: card_id, name, bank, last 4 digits, and the latest outstanding the person recorded with its change since the one before. What the plan holds back for each card is in money_summary. Amounts in paise.",
+    description: "Credit cards: card_id, name, bank, last 4 digits, and the latest outstanding the person recorded with its change since the one before; total_due_paise is that outstanding across every card. What the plan holds back for each card is in money_summary. Amounts in paise.",
     path: () => "/api/card/get_all_cards",
   },
   {
