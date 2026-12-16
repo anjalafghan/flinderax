@@ -211,6 +211,7 @@
       ],
       "budget": {
         "allocation_paise": 7700000,
+        "card_emis_paise": 0,
         "goals": [],
         "income_paise": 13500000,
         "kept_paise": 0,
@@ -239,6 +240,11 @@
         "rest_savings_paise": 5000000,
         "savings_paise": 8000000,
         "savings_split": [
+          {
+            "key": "card_emis",
+            "label": "Card EMIs",
+            "paise": 0
+          },
           {
             "key": "sip",
             "label": "SIP",
@@ -1085,6 +1091,7 @@
       ],
       "budget": {
         "allocation_paise": 7700000,
+        "card_emis_paise": 0,
         "goals": [],
         "income_paise": 13500000,
         "kept_paise": 0,
@@ -1113,6 +1120,11 @@
         "rest_savings_paise": 5000000,
         "savings_paise": 8000000,
         "savings_split": [
+          {
+            "key": "card_emis",
+            "label": "Card EMIs",
+            "paise": 0
+          },
           {
             "key": "sip",
             "label": "SIP",
@@ -1900,6 +1912,7 @@
       ],
       "budget": {
         "allocation_paise": 7700000,
+        "card_emis_paise": 0,
         "goals": [],
         "income_paise": 13500000,
         "kept_paise": 0,
@@ -1928,6 +1941,11 @@
         "rest_savings_paise": 5000000,
         "savings_paise": 8000000,
         "savings_split": [
+          {
+            "key": "card_emis",
+            "label": "Card EMIs",
+            "paise": 0
+          },
           {
             "key": "sip",
             "label": "SIP",
@@ -2694,6 +2712,7 @@
       ],
       "budget": {
         "allocation_paise": 7400000,
+        "card_emis_paise": 0,
         "goals": [],
         "income_paise": 13500000,
         "kept_paise": 0,
@@ -2722,6 +2741,11 @@
         "rest_savings_paise": 4700000,
         "savings_paise": 7700000,
         "savings_split": [
+          {
+            "key": "card_emis",
+            "label": "Card EMIs",
+            "paise": 0
+          },
           {
             "key": "sip",
             "label": "SIP",
@@ -3511,6 +3535,7 @@
       ],
       "budget": {
         "allocation_paise": 7400000,
+        "card_emis_paise": 0,
         "goals": [],
         "income_paise": 13500000,
         "kept_paise": 0,
@@ -3539,6 +3564,11 @@
         "rest_savings_paise": 4700000,
         "savings_paise": 7700000,
         "savings_split": [
+          {
+            "key": "card_emis",
+            "label": "Card EMIs",
+            "paise": 0
+          },
           {
             "key": "sip",
             "label": "SIP",
@@ -4211,6 +4241,7 @@
       "actions": [],
       "budget": {
         "allocation_paise": 7800000,
+        "card_emis_paise": 0,
         "goals": [],
         "income_paise": 13500000,
         "kept_paise": 0,
@@ -4239,6 +4270,11 @@
         "rest_savings_paise": 5000000,
         "savings_paise": 8000000,
         "savings_split": [
+          {
+            "key": "card_emis",
+            "label": "Card EMIs",
+            "paise": 0
+          },
           {
             "key": "sip",
             "label": "SIP",
@@ -5109,6 +5145,7 @@
       ],
       "budget": {
         "allocation_paise": 7700000,
+        "card_emis_paise": 0,
         "goals": [],
         "income_paise": 13500000,
         "kept_paise": 0,
@@ -5137,6 +5174,11 @@
         "rest_savings_paise": 5000000,
         "savings_paise": 8000000,
         "savings_split": [
+          {
+            "key": "card_emis",
+            "label": "Card EMIs",
+            "paise": 0
+          },
           {
             "key": "sip",
             "label": "SIP",
@@ -5972,6 +6014,7 @@
       ],
       "budget": {
         "allocation_paise": 7025000,
+        "card_emis_paise": 0,
         "goals": [],
         "income_paise": 13500000,
         "kept_paise": 0,
@@ -6000,6 +6043,11 @@
         "rest_savings_paise": 4325000,
         "savings_paise": 7325000,
         "savings_split": [
+          {
+            "key": "card_emis",
+            "label": "Card EMIs",
+            "paise": 0
+          },
           {
             "key": "sip",
             "label": "SIP",
@@ -6840,6 +6888,7 @@
       ],
       "budget": {
         "allocation_paise": 7400000,
+        "card_emis_paise": 0,
         "goals": [],
         "income_paise": 13500000,
         "kept_paise": 0,
@@ -6868,6 +6917,11 @@
         "rest_savings_paise": 4700000,
         "savings_paise": 7700000,
         "savings_split": [
+          {
+            "key": "card_emis",
+            "label": "Card EMIs",
+            "paise": 0
+          },
           {
             "key": "sip",
             "label": "SIP",
@@ -7503,6 +7557,7 @@
       "actions": [],
       "budget": {
         "allocation_paise": 0,
+        "card_emis_paise": 0,
         "goals": [],
         "income_paise": 0,
         "kept_paise": 0,
@@ -7527,6 +7582,11 @@
         "rest_savings_paise": 0,
         "savings_paise": 0,
         "savings_split": [
+          {
+            "key": "card_emis",
+            "label": "Card EMIs",
+            "paise": 0
+          },
           {
             "key": "sip",
             "label": "SIP",
@@ -8126,6 +8186,7 @@
       ],
       "budget": {
         "allocation_paise": 7700000,
+        "card_emis_paise": 0,
         "goals": [],
         "income_paise": 13500000,
         "kept_paise": 0,
@@ -8154,6 +8215,11 @@
         "rest_savings_paise": 5000000,
         "savings_paise": 8000000,
         "savings_split": [
+          {
+            "key": "card_emis",
+            "label": "Card EMIs",
+            "paise": 0
+          },
           {
             "key": "sip",
             "label": "SIP",
@@ -9012,6 +9078,7 @@
       ],
       "budget": {
         "allocation_paise": 7700000,
+        "card_emis_paise": 0,
         "goals": [],
         "income_paise": 13500000,
         "kept_paise": 0,
@@ -9040,6 +9107,11 @@
         "rest_savings_paise": 5000000,
         "savings_paise": 8000000,
         "savings_split": [
+          {
+            "key": "card_emis",
+            "label": "Card EMIs",
+            "paise": 0
+          },
           {
             "key": "sip",
             "label": "SIP",
@@ -9897,6 +9969,7 @@
       ],
       "budget": {
         "allocation_paise": 7700000,
+        "card_emis_paise": 0,
         "goals": [],
         "income_paise": 13500000,
         "kept_paise": 0,
@@ -9925,6 +9998,11 @@
         "rest_savings_paise": 5000000,
         "savings_paise": 8000000,
         "savings_split": [
+          {
+            "key": "card_emis",
+            "label": "Card EMIs",
+            "paise": 0
+          },
           {
             "key": "sip",
             "label": "SIP",
@@ -10752,6 +10830,7 @@
       ],
       "budget": {
         "allocation_paise": 2210300,
+        "card_emis_paise": 0,
         "goals": [
           {
             "account_id": null,
@@ -10831,6 +10910,11 @@
         "rest_savings_paise": 1003900,
         "savings_paise": 4003900,
         "savings_split": [
+          {
+            "key": "card_emis",
+            "label": "Card EMIs",
+            "paise": 0
+          },
           {
             "key": "sip",
             "label": "SIP",
@@ -11603,6 +11687,7 @@
       ],
       "budget": {
         "allocation_paise": 2400000,
+        "card_emis_paise": 0,
         "goals": [
           {
             "account_id": null,
@@ -11670,6 +11755,11 @@
         "rest_savings_paise": 2400000,
         "savings_paise": 5400000,
         "savings_split": [
+          {
+            "key": "card_emis",
+            "label": "Card EMIs",
+            "paise": 0
+          },
           {
             "key": "sip",
             "label": "SIP",

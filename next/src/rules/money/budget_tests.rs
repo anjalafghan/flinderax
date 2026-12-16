@@ -129,9 +129,9 @@ fn goals_split_the_savings_in_order() {
     assert_eq!(got.needs_goals_paise, got.rest_savings_paise, "an open need takes all the rest");
     assert_eq!(got.wants_goals_paise, 100_000);
     let keys: Vec<&str> = got.savings_split.iter().map(|l| l.key).collect();
-    assert_eq!(keys, ["sip", "need_goals", "treat_jar", "plain_savings"]);
+    assert_eq!(keys, ["card_emis", "sip", "need_goals", "treat_jar", "plain_savings"]);
     let paise: Vec<i64> = got.savings_split.iter().map(|l| l.paise).collect();
-    assert_eq!(paise, [3_000_000, 1_962_400, 0, 0]);
+    assert_eq!(paise, [0, 3_000_000, 1_962_400, 0, 0]);
     assert_eq!(paise.iter().sum::<i64>(), got.savings_paise);
     assert_eq!(got.allocation_paise, 2_662_400 + 100_000, "the want goal's money moves with savings");
 }
@@ -234,4 +234,81 @@ fn every_path_takes_the_plans_money_month() {
         assert_eq!(ahead::now(&i, &p).month, m, "{today}: month 0");
         assert_eq!(p.wants.months.first().map(|c| c.value.clone()), Some(month_key_of_index(m + 1)), "{today}: the months afford offers start after it");
     }
+}
+
+// ---------- card EMIs and paused payments (payments model, S6-R1) ----------
+
+/// The AC EMI: ₹3,815 a month on card `c1`, paid from Kotak, on the savings side.
+fn ac_emi(end: Option<time::Date>) -> CommitmentIn {
+    let mut c = commitment("AC EMI", 3_815, 13, Some(KOTAK), Bucket::Savings);
+    c.id = "ac-emi".into();
+    c.category = "emi".into();
+    c.card_id = Some("c1".into());
+    c.end_month = end.map(month_index);
+    c
+}
+
+#[test]
+fn card_emi_is_the_first_savings_line() {
+    let mut i = fixture();
+    i.incomes[0].amount = 8_086_700;
+    for c in &mut i.commitments {
+        if c.label == "SIP" {
+            c.amount = 2_500_000;
+        }
+    }
+    i.commitments.push(ac_emi(None));
+    let got = b(&i);
+    assert_eq!((got.savings_split[0].key, got.savings_split[0].paise), ("card_emis", 381_500));
+    assert_eq!(got.savings_split[0].label, "Card EMIs");
+    assert_eq!(got.card_emis_paise, 381_500);
+    assert_eq!(got.sip_paise, 2_500_000, "the SIP leaves card EMIs out");
+    assert_eq!(got.rest_savings_paise, got.savings_paise - 381_500 - 2_500_000);
+    assert_eq!(got.savings_split.iter().map(|l| l.paise).sum::<i64>(), got.savings_paise);
+}
+
+#[test]
+fn card_emi_moves_with_the_savings_to_the_cards_pay_from_account() {
+    let mut i = fixture();
+    let before = b(&i);
+    i.commitments.push(ac_emi(None));
+    let got = b(&i);
+    assert_eq!(got.rest_savings_paise, before.rest_savings_paise - 381_500);
+    assert_eq!(got.allocation_paise, before.allocation_paise, "the EMI still moves to Kotak, as card money");
+    assert_eq!(got.personal.paise, before.personal.paise, "Myself never pays a card EMI");
+}
+
+#[test]
+fn card_emi_ends_after_its_end_month() {
+    let mut i = fixture();
+    i.commitments.push(ac_emi(Some(date!(2027 - 01 - 01))));
+    assert_eq!(budget(&i, month_index(date!(2027 - 01 - 01))).card_emis_paise, 381_500);
+    assert_eq!(budget(&i, month_index(date!(2027 - 02 - 01))).card_emis_paise, 0);
+}
+
+#[test]
+fn paused_need_counts_nothing_until_after() {
+    let mut i = fixture();
+    let (jan, feb) = (month_index(date!(2027 - 01 - 01)), month_index(date!(2027 - 02 - 01)));
+    let (before_jan, before_feb) = (budget(&i, jan), budget(&i, feb));
+    for c in &mut i.commitments {
+        if c.label == "House" {
+            c.paused_until = Some(jan);
+        }
+    }
+    let (got_jan, got_feb) = (budget(&i, jan), budget(&i, feb));
+    assert_eq!(got_jan.needs_paise, before_jan.needs_paise - 400_000);
+    assert_eq!(got_jan.savings_paise, before_jan.savings_paise + 400_000, "savings go up by the same amount");
+    assert_eq!(got_jan.personal.paise, before_jan.personal.paise, "Myself unchanged");
+    assert_eq!(got_feb.needs_paise, before_feb.needs_paise, "back after the pause");
+}
+
+#[test]
+fn income_below_needs_and_emis_floors_savings_at_zero() {
+    let mut i = fixture();
+    i.incomes[0].amount = 500_000;
+    i.commitments.push(ac_emi(None));
+    let got = b(&i);
+    assert_eq!(got.savings_paise, 0);
+    assert!(got.rest_savings_paise >= 0 && got.card_emis_paise >= 0 && got.sip_paise >= 0 && got.allocation_paise >= 0);
 }

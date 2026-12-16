@@ -138,6 +138,12 @@ pub struct CommitmentIn {
     pub category: String,
     /// Paid in bits through the month (`commitments.spread`, monthly only).
     pub spread: bool,
+    /// Paid by this card (`commitments.card_id`): its money is billed on the card, never taken by a
+    /// bank debit of its own. On the savings side it is a card EMI (S6-R1).
+    pub card_id: Option<String>,
+    /// Month index up to which it is paused (`commitments.paused_until`, 'YYYY-MM'): it costs
+    /// nothing and falls due nowhere in those months.
+    pub paused_until: Option<i32>,
 }
 
 impl CommitmentIn {
@@ -148,6 +154,17 @@ impl CommitmentIn {
             (Freq::Every { first, .. }, Some(from)) => mi >= from && mi < first,
             _ => false,
         }
+    }
+
+    /// Paused in month `mi`: on or before its `paused_until` month.
+    pub fn is_paused(&self, mi: i32) -> bool {
+        self.paused_until.is_some_and(|until| mi <= until)
+    }
+
+    /// A card EMI: paid by a card, on the savings side. Counted first in the savings split and
+    /// held as card money in the card's pay-from account until the bill (S6-R1).
+    pub fn is_card_emi(&self) -> bool {
+        self.card_id.is_some() && self.bucket == Bucket::Savings
     }
 
     /// Whether month `mi` is inside its first and last month.
@@ -520,7 +537,9 @@ pub struct PlanInput {
     /// one moved (with its day; only this pay period's count as back, F-C2 keeps the rest for
     /// answered withdrawals).
     pub take_backs: Vec<TakeBackIn>,
-    /// Every card EMI, as stored.
+    /// Card EMIs held back from personal money (afford, S3-R25). Since S6-R1 card EMIs are savings
+    /// payments in `commitments`, paid out of savings first, so the loader leaves this empty; it
+    /// goes with `card_emis` in the later cleanup.
     pub emis: Vec<EmiIn>,
     /// The weekly check's ticks, frozen weeks and rows (`db::week::load`).
     pub week: crate::rules::week::WeekIn,

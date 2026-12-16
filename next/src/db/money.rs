@@ -187,7 +187,6 @@ pub(crate) async fn load_input_with(conn: &mut SqliteConnection, user_id: &str, 
     let dated = dated::load(conn, user_id, &answered, crate::rules::money::replay::window_start(today), offset_minutes).await?;
     let tapped = dated::tapped(conn, user_id, offset_minutes).await?;
     let take_backs = wants::load_take_backs(conn, user_id, offset_minutes).await?;
-    let emis = cards::load_emis(conn, user_id, today).await?;
     let week = if with_week { Box::pin(crate::db::week::load(conn, user_id, today, period.start, offset_minutes, &incomes, accounts.iter().any(|a| a.role == Role::Spending))).await? } else { Default::default() };
     let treat = treats::load(conn, user_id, offset_minutes).await?;
     let mut input = PlanInput {
@@ -213,7 +212,9 @@ pub(crate) async fn load_input_with(conn: &mut SqliteConnection, user_id: &str, 
         dated,
         tapped,
         take_backs,
-        emis,
+        // S6-R1: card EMIs are savings payments in `commitments` now, paid out of savings first;
+        // nothing of them is held back from personal money any more.
+        emis: Vec::new(),
         week,
         treat,
     };

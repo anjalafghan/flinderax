@@ -57,6 +57,8 @@ fn commit(label: &str, rupees: i64, day: u8, account: Option<&str>, bucket: Buck
         end_month: None,
         category: "other".into(),
         spread: false,
+        card_id: None,
+        paused_until: None,
     }
 }
 

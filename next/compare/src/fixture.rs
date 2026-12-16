@@ -151,6 +151,8 @@ pub mod new {
             end_month: None,
             category: "other".into(),
             spread: false,
+            card_id: None,
+            paused_until: None,
         }
     }
 

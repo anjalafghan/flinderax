@@ -452,7 +452,16 @@ partner_paise: number, needs_paise: number,
 /**
  * The spending (wants) allowance, the partner's money included.
  */
-spending_paise: number, savings_paise: number, sip_paise: number, 
+spending_paise: number, savings_paise: number, 
+/**
+ * Card EMI instalments this month: the first savings line (S6-R1), moved with the savings to
+ * each card's pay-from account and held there as card money until the bill.
+ */
+card_emis_paise: number, 
+/**
+ * Savings paid as fixed payments (the SIP, an RD), card EMIs left out.
+ */
+sip_paise: number, 
 /**
  * Savings beyond the SIP: moves to the reserve every month.
  */
@@ -499,7 +508,7 @@ goals: Array<GoalPlan>,
  */
 wants_listed_paise: number, 
 /**
- * Savings in order: the SIP, need goals, plain savings.
+ * Savings in order: card EMIs, the SIP, need goals, the treat jar, plain savings.
  */
 savings_split: Array<SplitLine>, 
 /**

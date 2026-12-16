@@ -9,6 +9,18 @@ use crate::rules::money::{
     input::{Bucket, CommitmentIn, Household, IncomeIn, SettingsIn},
 };
 
+/// Every card EMI (`card_emis`) as a savings payment paid by its card (S6-R1): migration 0032's
+/// statement, run by the importer after it copies an old database (a test keeps them the same).
+pub const CARD_EMIS_TO_COMMITMENTS: &str = "INSERT INTO commitments (commitment_id, user_id, label, amount_paise, day_of_month, account_id, category, active, start_month, end_month, created_at, bucket, frequency, card_id)
+SELECT e.emi_id, c.user_id, e.label, e.monthly_paise, COALESCE(c.due_day, 1), c.pay_from_account_id, 'emi', 1,
+       COALESCE(e.as_of_month, substr(e.created_at, 1, 7)),
+       printf('%04d-%02d',
+              (CAST(substr(COALESCE(e.as_of_month, substr(e.created_at, 1, 7)), 1, 4) AS INTEGER) * 12 + CAST(substr(COALESCE(e.as_of_month, substr(e.created_at, 1, 7)), 6, 2) AS INTEGER) - 1 + e.months_left - 1) / 12,
+              (CAST(substr(COALESCE(e.as_of_month, substr(e.created_at, 1, 7)), 1, 4) AS INTEGER) * 12 + CAST(substr(COALESCE(e.as_of_month, substr(e.created_at, 1, 7)), 6, 2) AS INTEGER) - 1 + e.months_left - 1) % 12 + 1),
+       e.created_at, 'savings', 'monthly', e.card_id
+  FROM card_emis e JOIN cards c ON c.card_id = e.card_id
+ WHERE NOT EXISTS (SELECT 1 FROM commitments x WHERE x.commitment_id = e.emi_id);";
+
 /// One stored commitment row.
 #[derive(sqlx::FromRow)]
 struct CommitmentRow {
@@ -31,6 +43,8 @@ struct CommitmentRow {
     for_dates: bool,
     category: String,
     spread: bool,
+    card_id: Option<String>,
+    paused_until: Option<String>,
 }
 
 /// Every fixed payment of the user (active or not), in the order they were made: the old
@@ -41,7 +55,7 @@ pub async fn load_commitments(conn: &mut SqliteConnection, user_id: &str) -> sql
         "SELECT c.commitment_id, c.label, c.amount_paise, c.day_of_month, c.account_id, c.bucket, c.frequency, c.due_month,
                 c.every_months, c.first_month, c.to_account_id, c.active, c.start_month, c.end_month, c.waiting_from,
                 EXISTS (SELECT 1 FROM accounts a WHERE a.account_id = c.to_account_id AND a.purpose = {DATES}) AS for_dates,
-                c.category, c.spread
+                c.category, c.spread, c.card_id, c.paused_until
            FROM commitments c WHERE c.user_id = ? ORDER BY c.rowid"
     )))
     .bind(user_id)
@@ -65,6 +79,8 @@ pub async fn load_commitments(conn: &mut SqliteConnection, user_id: &str) -> sql
             waiting_from: c.waiting_from.as_deref().and_then(parse_year_month),
             category: c.category,
             spread: c.spread,
+            card_id: c.card_id,
+            paused_until: c.paused_until.as_deref().and_then(parse_year_month),
         })
         .collect())
 }

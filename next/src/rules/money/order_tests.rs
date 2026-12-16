@@ -27,6 +27,8 @@ fn bill(id: &str, label: &str, rupees: i64, day: u8, account: &str, bucket: Buck
         end_month: None,
         category: "other".into(),
         spread: false,
+        card_id: None,
+        paused_until: None,
     }
 }
 

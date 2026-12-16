@@ -1,5 +1,5 @@
 //! The month's budget in amounts: needs = listed bills, spending = the allowance, savings = the
-//! rest, split into the SIP, need goals and plain savings; and the personal part of the allowance
+//! rest, split into card EMIs (first, S6-R1), the SIP, need goals and plain savings; and the personal part of the allowance
 //! with its how line. Ported from the old `planner::budget_of`, by month index so a later stage can
 //! walk months.
 
@@ -12,8 +12,8 @@ use super::how::{Figure, How, Term};
 use super::input::{Accounts, Bucket, GoalBucket, PlanInput, DEFAULT_SPENDING_PCT};
 use super::period::Period;
 
-/// One line of the monthly savings split. Keys, in order: `sip`, `need_goals`, `treat_jar`,
-/// `plain_savings`.
+/// One line of the monthly savings split. Keys, in order: `card_emis`, `sip`, `need_goals`,
+/// `treat_jar`, `plain_savings`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
 pub struct SplitLine {
     pub key: &'static str,
@@ -31,6 +31,10 @@ pub struct Budget {
     /// The spending (wants) allowance, the partner's money included.
     pub spending_paise: i64,
     pub savings_paise: i64,
+    /// Card EMI instalments this month: the first savings line (S6-R1), moved with the savings to
+    /// each card's pay-from account and held there as card money until the bill.
+    pub card_emis_paise: i64,
+    /// Savings paid as fixed payments (the SIP, an RD), card EMIs left out.
     pub sip_paise: i64,
     /// Savings beyond the SIP: moves to the reserve every month.
     pub rest_savings_paise: i64,
@@ -55,7 +59,7 @@ pub struct Budget {
     pub goals: Vec<GoalPlan>,
     /// The wants listed as fixed payments, a month's share each.
     pub wants_listed_paise: i64,
-    /// Savings in order: the SIP, need goals, plain savings.
+    /// Savings in order: card EMIs, the SIP, need goals, the treat jar, plain savings.
     pub savings_split: Vec<SplitLine>,
     /// The allowance less Dates, want goals and wants paid as fixed payments (skipped needs and
     /// money back from envelopes this period added): yours to spend on anything else this month.
@@ -103,18 +107,17 @@ pub fn money_month_for(input: &PlanInput, start: time::Date) -> i32 {
 /// `month` that period's money month (F-I4). Money back from envelopes is the pay period of
 /// `input.today`'s (M16): the walk clears `take_backs`.
 pub fn budget(input: &PlanInput, month: i32) -> Budget {
-    let sum_bucket = |b: Bucket| -> i64 {
-        input
-            .commitments
-            .iter()
-            .filter(|c| c.bucket == b)
-            .map(|c| monthly_equivalent(c, month))
-            .fold(0i64, i64::saturating_add)
+    let sum_of = |keep: &dyn Fn(&super::input::CommitmentIn) -> bool| -> i64 {
+        input.commitments.iter().filter(|c| keep(c)).map(|c| monthly_equivalent(c, month)).fold(0i64, i64::saturating_add)
     };
+    let sum_bucket = |b: Bucket| sum_of(&|c| c.bucket == b);
     let income = input.incomes.iter().map(|i| i.amount).fold(0i64, i64::saturating_add);
     // A percentage allowance is a share of your own pay; the partner's spending part is added on top.
     let own_income = income.saturating_sub(input.partner.amount).max(0);
-    let (needs, sip, wants_listed) = (sum_bucket(Bucket::Needs), sum_bucket(Bucket::Savings), sum_bucket(Bucket::Wants));
+    let (needs, wants_listed) = (sum_bucket(Bucket::Needs), sum_bucket(Bucket::Wants));
+    // Card EMIs come first on the savings side (S6-R1); the SIP is the rest of the savings payments.
+    let card_emis = sum_of(&|c| c.is_card_emi());
+    let sip = sum_of(&|c| c.bucket == Bucket::Savings && !c.is_card_emi());
     // What the reserve pays is what moves to it. Without a reserve every need counts.
     let accts = Accounts::of(&input.accounts);
     let reserve_share = |b: Bucket| -> i64 {
@@ -126,6 +129,8 @@ pub fn budget(input: &PlanInput, month: i32) -> Budget {
             .fold(0i64, i64::saturating_add)
     };
     let reserve_needs = reserve_share(Bucket::Needs);
+    // Card EMIs move to the card's pay-from account with the savings and wait there for the bill.
+    let emis_to_move = if accts.have_reserve() { card_emis } else { 0 };
     let wants_set_aside = if accts.have_reserve() { reserve_share(Bucket::Wants) } else { 0 };
     let st = &input.settings;
     let allowance = st
@@ -134,7 +139,9 @@ pub fn budget(input: &PlanInput, month: i32) -> Budget {
         .unwrap_or_else(|| share(own_income, DEFAULT_SPENDING_PCT, 100))
         .saturating_add(input.partner.spending());
     let savings_total = income.saturating_sub(needs).saturating_sub(allowance).max(0);
-    let rest_savings = savings_total.saturating_sub(sip).max(0);
+    // A card EMI is billed however small the savings are (like the SIP): the rest of the savings is
+    // never below nothing.
+    let rest_savings = savings_total.saturating_sub(card_emis).saturating_sub(sip).max(0);
     // The treat line comes out of savings only after the safety-net minimums (F-C4); need goals are
     // planned on what is left.
     let period_start = Period::of(input.today, &input.incomes).start;
@@ -154,6 +161,7 @@ pub fn budget(input: &PlanInput, month: i32) -> Budget {
     let kept = goals.iter().filter(|g| g.keep).map(|g| g.this_month_paise).fold(0i64, i64::saturating_add);
     let plain_savings = rest_savings.saturating_sub(treat).saturating_sub(needs_goals).saturating_sub(skipped);
     let savings_split = vec![
+        SplitLine { key: "card_emis", label: "Card EMIs".into(), paise: card_emis },
         SplitLine { key: "sip", label: "SIP".into(), paise: sip },
         SplitLine { key: "need_goals", label: "Need goals".into(), paise: needs_goals },
         SplitLine { key: "treat_jar", label: "Treat jar".into(), paise: treat },
@@ -170,12 +178,14 @@ pub fn budget(input: &PlanInput, month: i32) -> Budget {
         needs_paise: needs,
         spending_paise: allowance,
         savings_paise: savings_total,
+        card_emis_paise: card_emis,
         sip_paise: sip,
         rest_savings_paise: rest_savings,
         reserve_needs_paise: reserve_needs,
         wants_set_aside_paise: wants_set_aside,
         allocation_paise: rest_savings
             .saturating_sub(skipped)
+            .saturating_add(emis_to_move)
             .saturating_add(reserve_needs)
             .saturating_add(wants_set_aside)
             .saturating_add(wants_goals)

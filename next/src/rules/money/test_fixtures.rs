@@ -41,6 +41,8 @@ pub fn commitment(label: &str, rupees: i64, day: u8, account: Option<&str>, buck
         end_month: None,
         category: "other".into(),
         spread: false,
+        card_id: None,
+        paused_until: None,
     }
 }
 

@@ -66,7 +66,7 @@ fn the_treat_line_comes_after_the_safety_minimums() {
     assert_eq!(b.treat_paise, 50_000, "₹30,000 less the paces ₹29,500");
     assert_eq!(b.needs_goals_paise, 2_950_000);
     let keys: Vec<&str> = b.savings_split.iter().map(|l| l.key).collect();
-    assert_eq!(keys, ["sip", "need_goals", "treat_jar", "plain_savings"]);
+    assert_eq!(keys, ["card_emis", "sip", "need_goals", "treat_jar", "plain_savings"]);
     assert_eq!(b.savings_split.iter().map(|l| l.paise).sum::<i64>(), b.savings_paise);
     let mut rich = jar_input();
     rich.incomes[0].amount = 11_100_000;

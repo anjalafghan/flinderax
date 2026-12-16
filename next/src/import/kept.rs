@@ -158,6 +158,10 @@ pub const KEPT: &[TableMap] = &[
             c("first_month"),
             c("waiting_from"),
             c("spread"),
+            // S6-R1: the old app paid no payment by card and paused none; its card EMIs join this
+            // list after the copy (`import::card_emis_to_commitments`).
+            col("NULL", "card_id", Conv::Copy, true, false),
+            col("NULL", "paused_until", Conv::Copy, true, false),
         ],
         dropped: &[("tax_section", "tax removed")],
     },

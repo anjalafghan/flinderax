@@ -307,3 +307,27 @@ fn huge_offsets_never_panic() {
     assert_eq!(clamped(i32::MIN, Month::December, 1).year(), -9999);
     assert_eq!(first_of_month(month_index(date!(2027 - 03 - 17))), date!(2027 - 03 - 01));
 }
+
+// ---------- paused payments and card EMIs (payments model) ----------
+
+#[test]
+fn a_paused_payment_costs_nothing_and_is_not_due_until_after() {
+    let mut c = commitment("House", 4_000, 1, Some(KOTAK), Bucket::Needs);
+    c.paused_until = Some(month_index(date!(2027 - 01 - 01)));
+    assert!(c.is_paused(month_index(date!(2027 - 01 - 01))));
+    assert!(!c.is_paused(month_index(date!(2027 - 02 - 01))));
+    assert_eq!(monthly_equivalent(&c, month_index(date!(2027 - 01 - 01))), 0);
+    assert_eq!(monthly_equivalent(&c, month_index(date!(2027 - 02 - 01))), 400_000);
+    assert_eq!(commitment_dates(&c, date!(2026 - 12 - 15), date!(2027 - 03 - 01)), vec![date!(2027 - 02 - 01)]);
+}
+
+#[test]
+fn a_card_paid_payment_is_never_a_dated_bank_payment() {
+    let mut c = commitment("AC EMI", 3_815, 13, Some(KOTAK), Bucket::Savings);
+    c.card_id = Some("c1".into());
+    assert!(c.is_card_emi());
+    assert_eq!(monthly_equivalent(&c, month_index(date!(2027 - 01 - 01))), 381_500, "it still costs its month");
+    assert!(commitment_dates(&c, date!(2026 - 12 - 01), date!(2027 - 03 - 01)).is_empty(), "the card bill pays it");
+    c.bucket = Bucket::Needs;
+    assert!(!c.is_card_emi(), "a card-paid need is not an EMI");
+}

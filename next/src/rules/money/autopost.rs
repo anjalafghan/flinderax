@@ -169,6 +169,8 @@ mod tests {
                 end_month: None,
                 category: "sip".into(),
                 spread: false,
+                card_id: None,
+                paused_until: None,
             },
         )
     }
