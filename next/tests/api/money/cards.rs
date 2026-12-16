@@ -784,3 +784,18 @@ async fn a_card_in_use_is_not_deleted() {
     t.exec(&format!("DELETE FROM take_backs WHERE take_back_id = 'tb{id}'")).await;
     assert_eq!(post_as(&t, &me, "/api/card/delete", json!({"card_id": id})).await.status, StatusCode::OK);
 }
+
+/// Batch A fix round 1: card settings saved with "Paid from: Not set" (the field left out) keep
+/// the card's pay-from account, and the payments it pays keep theirs.
+#[tokio::test]
+async fn card_settings_without_paid_from_leave_its_payments_alone() {
+    let t = app().await;
+    let me = person(&t).await;
+    let kotak = account(&t, &me, "Kotak", "reserve", 0).await;
+    let id = card(&t, &me, Some((23, 13)), Some(&kotak)).await;
+    let emi = ok(&t, &me, "/api/card/emi/create", json!({"card_id": id, "label": "Phone", "monthly_paise": 100_000, "remaining_principal_paise": 600_000, "months_left": 6})).await["id"].as_str().unwrap().to_string();
+    ok(&t, &me, "/api/card/update", json!({"card_id": id, "card_name": "Renamed", "card_bank": "Bank", "card_primary_color": [1, 2, 3], "card_secondary_color": [4, 5, 6]})).await;
+    let list = get_as(&t, &me, "/api/plan/commitment/list").await.json;
+    let row = list.as_array().unwrap().iter().find(|c| c["commitment_id"] == emi.as_str()).unwrap();
+    assert_eq!(row["account_id"].as_str(), Some(kotak.as_str()));
+}
