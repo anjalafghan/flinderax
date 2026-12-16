@@ -3,6 +3,7 @@
 
 use axum::http::{Method, StatusCode};
 use joy_next::{db::money::load_input, http::build_router_with, rules::money::plan, state::AppState};
+use serde_json::json;
 use time::macros::{date, datetime};
 
 use crate::common::{app_with, Res, Session, TestApp, COUNTER};
@@ -20,6 +21,10 @@ async fn person(t: &TestApp) -> Session {
 
 async fn get_as(t: &TestApp, s: &Session, path: &str) -> Res {
     t.call(Method::GET, path, &[("authorization", &s.bearer())], None).await
+}
+
+async fn post_as(t: &TestApp, s: &Session, path: &str, body: serde_json::Value) -> Res {
+    t.call(Method::POST, path, &[("authorization", &s.bearer())], Some(body)).await
 }
 
 async fn exec(t: &TestApp, s: &Session, p: &str, sql: &str) {
@@ -143,4 +148,52 @@ async fn review_writes_nothing() {
         assert_eq!(get_as(&t, &s, path).await.status, StatusCode::OK);
     }
     assert_eq!(counts(&t).await, before);
+}
+
+#[tokio::test]
+async fn came_in_is_what_actually_arrived() {
+    let t = app().await;
+    let s = person(&t).await;
+    seed(&t, &s, 1).await;
+    // Pay came late (the 3rd) and short, with an extra credit; a refund and an own-money move are not income.
+    exec(&t, &s, "ci", "INSERT INTO transactions (txn_id, user_id, occurred_on, direction, amount_paise, merchant, category, account_id, source, dedupe_key)
+        SELECT 'ci1', '{u}', '2026-11-03', 'credit', 9000000, 'Salary', 'income', account_id, 'sms', 'ci1' FROM accounts WHERE user_id = '{u}'
+        UNION ALL SELECT 'ci2', '{u}', '2026-11-15', 'credit', 100000, 'Gift', 'income', account_id, 'sms', 'ci2' FROM accounts WHERE user_id = '{u}'
+        UNION ALL SELECT 'ci3', '{u}', '2026-11-16', 'credit', 50000, 'Shop', 'refund', account_id, 'sms', 'ci3' FROM accounts WHERE user_id = '{u}'
+        UNION ALL SELECT 'ci4', '{u}', '2026-11-30', 'credit', 9500000, 'Salary', 'income', account_id, 'sms', 'ci4' FROM accounts WHERE user_id = '{u}'").await;
+    let r = get_as(&t, &s, "/api/review/month").await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(r.json["income_paise"], 9_100_000, "what arrived in the period, not the plan");
+    assert_eq!(r.json["planned_income_paise"], 9_500_000);
+}
+
+/// A couple: the two reviews are each person's own, and a surprise sealed for one of them shows
+/// neither its name nor its cost to that person.
+#[tokio::test]
+async fn a_couple_reviews_stay_their_own_and_a_sealed_surprise_stays_sealed() {
+    let t = app().await;
+    let (a, b) = (person(&t).await, person(&t).await);
+    seed(&t, &a, 1).await;
+    seed(&t, &b, 3).await;
+    assert!(post_as(&t, &a, "/api/couple/create", json!({})).await.status.is_success());
+    let code = post_as(&t, &a, "/api/couple/invite", json!({})).await.json["code"].as_str().unwrap().to_string();
+    assert!(post_as(&t, &b, "/api/couple/join", json!({"code": code})).await.status.is_success());
+    let c: String = sqlx::query_scalar("SELECT couple_id FROM couples ORDER BY created_at DESC, rowid DESC LIMIT 1").fetch_one(&t.db).await.unwrap();
+    t.exec(&format!("INSERT INTO joy_settings (couple_id, key, value) VALUES ('{c}', 'monthly_budget', '1600000')")).await;
+    t.exec(&format!("INSERT INTO joy_activities (couple_id, title, setting, duration) VALUES ('{c}', 'Walk A', 'out', '2h'), ('{c}', 'Hidden Gem', 'out', '2h')")).await;
+    t.exec(&format!(
+        "INSERT INTO joy_history (couple_id, activity_id, picked_at, outcome, drawn_by, surprise, revealed, actual_cost) VALUES
+           ('{c}', (SELECT id FROM joy_activities WHERE title = 'Walk A'), 1794470400, 'did_it', 0, 0, 0, 20000),
+           ('{c}', (SELECT id FROM joy_activities WHERE title = 'Hidden Gem'), 1794470400, 'did_it', 0, 1, 0, 90000)"
+    ))
+    .await;
+    let (ra, rb) = (get_as(&t, &a, "/api/review/month").await, get_as(&t, &b, "/api/review/month").await);
+    assert_eq!((ra.status, rb.status), (StatusCode::OK, StatusCode::OK), "{} {}", ra.text, rb.text);
+    // Each reads their own spending and categories only.
+    assert_eq!((ra.json["spent_paise"].as_i64(), rb.json["spent_paise"].as_i64()), (Some(200_000), Some(600_000)));
+    assert_eq!((ra.json["top"][0]["paise"].as_i64(), rb.json["top"][0]["paise"].as_i64()), (Some(150_000), Some(450_000)));
+    // The one who drew the surprise sees its cost; the one it is for sees neither cost nor name.
+    assert_eq!(ra.json["dates_spent_paise"], 110_000, "{}", ra.text);
+    assert_eq!(rb.json["dates_spent_paise"], 20_000, "{}", rb.text);
+    assert!(!rb.text.contains("Hidden Gem") && !rb.text.contains("surprise"), "{}", rb.text);
 }

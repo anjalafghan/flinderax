@@ -39,7 +39,10 @@ pub struct MonthReview {
     pub start: Date,
     #[ts(type = "string")]
     pub end: Date,
+    /// What actually came in: the period's own-account credits filed as income.
     pub income_paise: i64,
+    /// What the plan expected to come in (`Planned`).
+    pub planned_income_paise: i64,
     pub spent_paise: i64,
     pub allowance_paise: i64,
     pub dates_spent_paise: Option<i64>,
@@ -83,11 +86,24 @@ pub fn sentences(r: &MonthReview) -> Vec<String> {
         }
     }
     if r.weeks > 0 {
-        let line = format!("{} good weeks of {}.", r.good_weeks, r.weeks);
+        let line = format!("{} good {} of {}.", r.good_weeks, if r.good_weeks == 1 { "week" } else { "weeks" }, r.weeks);
         if r.good_weeks > 0 { good.push(line) } else { rest.push(line) }
     }
     good.extend(rest);
     good
+}
+
+/// What actually came in during `from..=to`: the own-account credits the bank rows file as income
+/// (the category every credit gets unless it is a refund, a transfer or other own money; a CRED
+/// pass-through pair is never income, `income::is_card_payment_credit`). Late, short or extra pay
+/// is what it was.
+pub fn income_received(input: &PlanInput, from: Date, to: Date) -> i64 {
+    input
+        .bank_rows
+        .iter()
+        .filter(|r| !r.debit && !r.pass_through && r.category == "income" && r.on >= from && r.on <= to)
+        .map(|r| r.amount)
+        .fold(0i64, i64::saturating_add)
 }
 
 /// "eating_out" -> "Eating out"; nothing -> "Uncategorized".
@@ -131,7 +147,8 @@ pub fn review(input: &PlanInput, plan: &Plan, start: Date, end: Date, goals: Vec
     let mut r = MonthReview {
         start,
         end,
-        income_paise: plan.budget.income_paise,
+        income_paise: income_received(input, start, end),
+        planned_income_paise: plan.budget.income_paise,
         spent_paise: plan.spending.spent_paise,
         allowance_paise: plan.spending.allowance_paise,
         dates_spent_paise: plan.spending.dates.map(|d| d.spent_paise),

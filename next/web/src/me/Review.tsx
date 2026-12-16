@@ -50,6 +50,7 @@ export default function Review() {
               <table className="w-full border-collapse">
                 <tbody>
                   <Row label="Came in" paise={r.income_paise} />
+                  <Row label="Planned" paise={r.planned_income_paise} note="What the plan expected to come in" />
                   <Row label="Spent" paise={r.spent_paise} />
                   <Row label="Allowance" paise={r.allowance_paise} />
                   {r.dates_spent_paise != null && <Row label="Dates spent" paise={r.dates_spent_paise} />}

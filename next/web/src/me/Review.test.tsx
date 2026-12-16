@@ -10,7 +10,8 @@ afterEach(cleanup);
 const review: MonthReview = {
   start: "2026-10-30",
   end: "2026-11-29",
-  income_paise: 9_500_000,
+  income_paise: 9_100_000,
+  planned_income_paise: 9_500_000,
   spent_paise: 400_000,
   allowance_paise: 539_700,
   dates_spent_paise: 90_000,
@@ -34,7 +35,8 @@ describe("Review", () => {
     mockApi({ "/api/review/month": review });
     renderPage(<Review />);
     for (const line of review.sentences) expect(await screen.findByText(line)).toBeTruthy();
-    expect(screen.getByText("₹95,000")).toBeTruthy(); // income
+    expect(screen.getByText("₹91,000")).toBeTruthy(); // what came in
+    expect(screen.getByText("₹95,000")).toBeTruthy(); // planned
     expect(screen.getByText("₹5,397")).toBeTruthy(); // allowance
     expect(screen.getByText("Food")).toBeTruthy();
     expect(screen.getByText("Emergency")).toBeTruthy();

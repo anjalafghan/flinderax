@@ -9,6 +9,7 @@ fn base() -> MonthReview {
         start: date!(2026 - 10 - 30),
         end: date!(2026 - 11 - 29),
         income_paise: 9_500_000,
+        planned_income_paise: 9_500_000,
         spent_paise: 400_000,
         allowance_paise: 539_700,
         dates_spent_paise: None,
@@ -85,4 +86,30 @@ fn top_groups_by_category_and_keeps_five() {
     assert_eq!((top[0].category.as_str(), top[0].paise), ("Shopping", 9_000));
     assert_eq!((top[1].category.as_str(), top[1].paise), ("Eating out", 5_000));
     assert!(top.iter().all(|c| c.category != "Late" && c.category != "C1"), "{top:?}");
+}
+
+fn credit(id: &str, on: time::Date, amount: i64, category: &str, pass_through: bool) -> BankRow {
+    BankRow { debit: false, pass_through, ..row(id, on, amount, category) }
+}
+
+#[test]
+fn income_is_what_actually_came_in() {
+    let mut input = fixture();
+    let (from, to) = (date!(2026 - 10 - 30), date!(2026 - 11 - 29));
+    input.bank_rows = vec![
+        credit("late-pay", date!(2026 - 11 - 03), 9_000_000, "income", false),
+        credit("extra", date!(2026 - 11 - 15), 100_000, "income", false),
+        credit("refund", date!(2026 - 11 - 16), 50_000, "refund", false),
+        credit("own-move", date!(2026 - 11 - 17), 700_000, "transfer", false),
+        credit("cred", date!(2026 - 11 - 18), 30_000, "income", true),
+        credit("next-period", date!(2026 - 11 - 30), 9_500_000, "income", false),
+        row("spend", date!(2026 - 11 - 05), 1_000, "income"),
+    ];
+    assert_eq!(income_received(&input, from, to), 9_100_000);
+}
+
+#[test]
+fn one_good_week_is_singular() {
+    let r = MonthReview { good_weeks: 1, weeks: 4, ..base() };
+    assert!(sentences(&r).contains(&"1 good week of 4.".to_string()));
 }
