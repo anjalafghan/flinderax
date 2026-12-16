@@ -15,7 +15,7 @@ test("Kotak's gap, explained, answered and gone; a typed balance is checked", as
   await expect(backup).toBeVisible();
   await expect(backup.getByText(/Back on track by/)).toHaveCount(0);
 
-  // Today says so too, in red, and links to the account.
+  // Today says so too and links to the account.
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Left to spend until payday" })).toBeVisible();
   await page.getByRole("link", { name: "Kotak is ₹6,839 short" }).click();
