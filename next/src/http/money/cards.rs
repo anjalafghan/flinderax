@@ -135,6 +135,8 @@ pub async fn update(State(state): State<AppState>, Extension((user_id, _)): User
         return Err(bad_request("That account isn't one of yours"));
     }
     db::update_card(&mut tx, &user_id, &card_id, &c).await?;
+    // The payments the card pays are paid from its pay-from account (m3).
+    crate::db::money::commitments::follow_card_pay_from(&mut tx, &user_id, &card_id, c.pay_from_account_id).await?;
     finish_write(&state, &user_id, tx).await?;
     Ok(Json(CardId { card_id, status: true }))
 }

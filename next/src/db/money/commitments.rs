@@ -82,6 +82,38 @@ pub async fn end_card_emis_of(conn: &mut SqliteConnection, user_id: &str, card_i
     Ok(())
 }
 
+/// The payments list changed card EMI `id` (m2): the card's EMI follows, so a later edit on the card
+/// never brings back what was ended or deleted here. Ended (`end_month`, `YYYY-MM`): its months left
+/// as of its `as_of_month` run to that month, never more than it had. Deleted (`None` and
+/// `deleted`): the card's EMI goes too.
+pub async fn sync_card_emi(conn: &mut SqliteConnection, user_id: &str, id: &str, end_month: Option<&str>, deleted: bool) -> sqlx::Result<()> {
+    let owned = "card_id IN (SELECT card_id FROM cards WHERE user_id = ?2)";
+    if deleted {
+        sqlx::query(sqlx::AssertSqlSafe(format!("DELETE FROM card_emis WHERE emi_id = ?1 AND {owned}"))).bind(id).bind(user_id).execute(conn).await?;
+        return Ok(());
+    }
+    let Some(end) = end_month else { return Ok(()) };
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "UPDATE card_emis
+            SET months_left = MAX(0, MIN(months_left,
+                (CAST(substr(?3, 1, 4) AS INTEGER) * 12 + CAST(substr(?3, 6, 2) AS INTEGER))
+              - (CAST(substr(COALESCE(as_of_month, substr(created_at, 1, 7)), 1, 4) AS INTEGER) * 12 + CAST(substr(COALESCE(as_of_month, substr(created_at, 1, 7)), 6, 2) AS INTEGER)) + 1))
+          WHERE emi_id = ?1 AND {owned}"
+    )))
+    .bind(id)
+    .bind(user_id)
+    .bind(end)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// A card's pay-from account changed (m3): the payments it pays are paid from the new one.
+pub async fn follow_card_pay_from(conn: &mut SqliteConnection, user_id: &str, card_id: &str, pay_from: Option<&str>) -> sqlx::Result<()> {
+    sqlx::query("UPDATE commitments SET account_id = ?3 WHERE user_id = ?1 AND card_id = ?2").bind(user_id).bind(card_id).bind(pay_from).execute(conn).await?;
+    Ok(())
+}
+
 /// One stored commitment row.
 #[derive(sqlx::FromRow)]
 struct CommitmentRow {

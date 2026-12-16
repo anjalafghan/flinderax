@@ -116,6 +116,19 @@ describe("payment tools", () => {
     expect(c.b).toEqual({ label: "AC EMI", amount_paise: 381500, day_of_month: 13, bucket: "savings", frequency: "monthly", card_id: "main", end_month: "2027-01" });
   });
 
+  test("save takes a category, and a retry of the same new payment is keyed the same (m6, m7)", async () => {
+    const calls: Call[] = [];
+    const { call } = await connect(["money:read", "money:write"], calls);
+    const args = { label: "Claude", amount_rupees: "2,444", bucket: "wants", frequency: "monthly", day: 5, paid_by_card_id: "main", category: "subscriptions" };
+    await call("money_payment_save", args);
+    await call("money_payment_save", args);
+    await call("money_payment_save", { ...args, amount_rupees: "2,500" });
+    const [a, b, c] = posts(calls);
+    expect(a!.b).toMatchObject({ category: "subscriptions", card_id: "main" });
+    expect(a!.k).toBe(b!.k);
+    expect(c!.k).not.toBe(a!.k);
+  });
+
   test("save changes a payment, keeping what it doesn't say; a pause is a change", async () => {
     const calls: Call[] = [];
     const { call } = await connect(["money:read", "money:write"], calls);

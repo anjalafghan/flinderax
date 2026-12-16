@@ -260,6 +260,9 @@ async fn save_commitment(state: &AppState, user_id: &str, p: &CommitmentPayload,
         db::insert_commitment(&mut tx, user_id, id, &w, state.now()).await?;
     } else if !db::update_commitment(&mut tx, user_id, id, &w).await? {
         return Err(not_found("Commitment not found"));
+    } else {
+        // A card EMI ended here stays ended on the card (m2).
+        crate::db::money::commitments::sync_card_emi(&mut tx, user_id, id, w.end_month, false).await?;
     }
     finish_write(state, user_id, tx).await?;
     Ok(())
@@ -324,7 +327,14 @@ async fn delete(state: &AppState, user_id: &str, table: Table, id: &str, missing
 }
 
 pub async fn commitment_delete(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<IdPayload>) -> Result<Json<Done>, AppError> {
-    delete(&state, &user_id, Table::Commitments, &p.id, "Commitment not found").await
+    let (mut tx, _) = begin_write(&state, &user_id).await?;
+    if !db::delete_row(&mut tx, &user_id, Table::Commitments, &p.id).await? {
+        return Err(not_found("Commitment not found"));
+    }
+    // A card EMI deleted here goes from the card too, so no edit there brings it back (m2).
+    crate::db::money::commitments::sync_card_emi(&mut tx, &user_id, &p.id, None, true).await?;
+    finish_write(&state, &user_id, tx).await?;
+    Ok(DONE)
 }
 
 pub async fn commitment_list(State(state): State<AppState>, Extension((user_id, _)): User) -> Result<Json<Vec<CommitmentOut>>, AppError> {

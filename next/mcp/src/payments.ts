@@ -4,6 +4,7 @@
 // (money:write) and is keyed, so a retry is done once; the server audits it.
 import { z } from "zod";
 import { JoyError } from "./client.ts";
+import { shortHash } from "./inbox.ts";
 import { MONEY, tool, type Ctx } from "./register.ts";
 
 const WRITE = ["money:write"];
@@ -81,12 +82,13 @@ export function registerPayments(ctx: Ctx) {
       write: true,
       fallback: "Could not save that fixed payment.",
       description:
-        "Add a fixed payment, or change one (give commitment_id from money_summary or the payments list; what you leave out stays). amount_rupees as typed ('3,815'); bucket: needs, wants or savings (a card EMI is savings, paid by its card); paid by an account (paid_by_account_id) or a card (paid_by_card_id), not both; end_month '2027-01' is its last payment; paused_until '2027-01' counts nothing through that month ('' clears). Ask the person first.",
+        "Add a fixed payment, or change one (give commitment_id from money_summary or the payments list; what you leave out stays). amount_rupees as typed ('3,815'); bucket: needs, wants or savings (a card EMI is savings, paid by its card); category as the app files it (a card-paid want's swipes of that category pay it down); paid by an account (paid_by_account_id) or a card (paid_by_card_id), not both; end_month '2027-01' is its last payment; paused_until '2027-01' counts nothing through that month ('' clears). Ask the person first.",
       input: {
         commitment_id: z.string().min(1).max(80).optional(),
         label: z.string().min(1).max(80).optional(),
         amount_rupees: z.string().min(1).max(24).optional(),
         bucket: z.enum(["needs", "wants", "savings"]).optional(),
+        category: z.string().min(1).max(40).optional(),
         frequency: z.enum(["monthly", "yearly"]).optional(),
         day: z.number().int().min(1).max(31).optional(),
         paid_by_account_id: z.string().min(1).max(80).optional(),
@@ -100,6 +102,7 @@ export function registerPayments(ctx: Ctx) {
       label?: string;
       amount_rupees?: string;
       bucket?: string;
+      category?: string;
       frequency?: string;
       day?: number;
       paid_by_account_id?: string;
@@ -113,6 +116,7 @@ export function registerPayments(ctx: Ctx) {
       if (a.amount_rupees !== undefined) change.amount_paise = paiseFromRupees(a.amount_rupees);
       if (a.day !== undefined) change.day_of_month = a.day;
       if (a.bucket !== undefined) change.bucket = a.bucket;
+      if (a.category !== undefined) change.category = a.category;
       if (a.frequency !== undefined) change.frequency = a.frequency;
       if (a.paid_by_card_id) change.card_id = a.paid_by_card_id;
       if (a.paid_by_account_id) {
@@ -129,7 +133,8 @@ export function registerPayments(ctx: Ctx) {
       }
       for (const [k, name] of [["label", "label"], ["amount_paise", "amount_rupees"], ["day_of_month", "day"]] as const)
         if (change[k] === undefined) throw new JoyError(`A new payment needs ${name}.`);
-      const res = (await client.post("/api/plan/commitment/create", change, `mcp-payment:${crypto.randomUUID()}`)) as { id?: string };
+      // Keyed by what it adds, so a retry of the same call adds one (m6).
+      const res = (await client.post("/api/plan/commitment/create", change, `mcp-payment-new:${await shortHash(JSON.stringify(change))}`)) as { id?: string };
       return `Added ${String(change.label)}${res.id ? ` (${res.id})` : ""}.`;
     },
   );

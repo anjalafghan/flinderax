@@ -647,3 +647,43 @@ async fn deleting_a_card_ends_its_emis_in_the_plan() {
     assert_eq!(emi_payment(&t, &me, &emi).await, None, "an EMI of a deleted card is not paid from an account instead");
     assert_eq!(card_emis(&summary(&t, &me).await), 0);
 }
+
+/// m2: an EMI ended or deleted on the payments list stays ended when the card's EMI is edited.
+#[tokio::test]
+async fn an_emi_ended_on_the_payments_list_is_not_revived_by_the_card() {
+    let t = app().await;
+    let me = person(&t).await;
+    let id = card(&t, &me, Some((23, 13)), None).await;
+    let new_emi = |label: &str| json!({"card_id": id, "label": label, "monthly_paise": 100_000, "remaining_principal_paise": 600_000, "months_left": 6});
+    let emi = ok(&t, &me, "/api/card/emi/create", new_emi("Phone")).await["id"].as_str().unwrap().to_string();
+    let mut body = get_as(&t, &me, "/api/plan/commitment/list").await.json.as_array().unwrap().iter().find(|c| c["commitment_id"] == emi.as_str()).unwrap().clone();
+    body["end_month"] = json!("2026-11");
+    ok(&t, &me, "/api/plan/commitment/update", body).await;
+    // The card form shows the months the payments list left it, and its EMI is edited (a new
+    // label): the payment keeps its end.
+    let shown = breakdown(&t, &me, &id).await["emis"].as_array().unwrap().iter().find(|e| e["emi_id"] == emi.as_str()).unwrap()["months_left"].as_i64().unwrap();
+    assert_eq!(shown, 2, "October and November");
+    ok(&t, &me, "/api/card/emi/update", json!({"emi_id": emi, "label": "Phone EMI", "monthly_paise": 100_000, "remaining_principal_paise": 600_000, "months_left": shown})).await;
+    let p = emi_payment(&t, &me, &emi).await.unwrap();
+    assert_eq!((p.0.as_str(), p.3.as_deref()), ("Phone EMI", Some("2026-11")), "ended on the payments list, it stays ended");
+
+    // Deleted on the payments list: the card's EMI goes too, so no edit brings it back.
+    let other = ok(&t, &me, "/api/card/emi/create", new_emi("Laptop")).await["id"].as_str().unwrap().to_string();
+    ok(&t, &me, "/api/plan/commitment/delete", json!({"id": other})).await;
+    assert_eq!(post_as(&t, &me, "/api/card/emi/update", json!({"emi_id": other, "label": "Laptop", "monthly_paise": 1, "remaining_principal_paise": 1, "months_left": 1})).await.status, StatusCode::NOT_FOUND);
+    assert_eq!(emi_payment(&t, &me, &other).await, None);
+}
+
+/// m3: a card's new pay-from account is followed by the payments it pays.
+#[tokio::test]
+async fn a_cards_new_pay_from_account_is_followed_by_its_payments() {
+    let t = app().await;
+    let me = person(&t).await;
+    let (kotak, sbi) = (account(&t, &me, "Kotak", "reserve", 0).await, account(&t, &me, "SBI", "other", 0).await);
+    let id = card(&t, &me, Some((23, 13)), Some(&kotak)).await;
+    let emi = ok(&t, &me, "/api/card/emi/create", json!({"card_id": id, "label": "Phone", "monthly_paise": 100_000, "remaining_principal_paise": 600_000, "months_left": 6})).await["id"].as_str().unwrap().to_string();
+    ok(&t, &me, "/api/card/update", json!({"card_id": id, "card_name": "Everyday", "card_bank": "Bank", "card_primary_color": [1, 2, 3], "card_secondary_color": [4, 5, 6], "statement_day": 23, "due_day": 13, "pay_from_account_id": sbi})).await;
+    let list = get_as(&t, &me, "/api/plan/commitment/list").await.json;
+    let row = list.as_array().unwrap().iter().find(|c| c["commitment_id"] == emi.as_str()).unwrap();
+    assert_eq!(row["account_id"].as_str(), Some(sbi.as_str()));
+}
