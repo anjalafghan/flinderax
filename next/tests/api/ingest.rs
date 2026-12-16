@@ -574,3 +574,52 @@ async fn a_new_hook_key_is_never_kept_for_a_replay() {
     let hash: String = sqlx::query_scalar("SELECT key_hash FROM ingest_keys WHERE user_id = ?").bind(&s.user_id).fetch_one(&t.db).await.unwrap();
     assert_eq!(hash, joy_next::db::ingest::hash_key(&key), "not rotated a second time");
 }
+
+/// Untagged spending by payee (restored for the connector): grouped, biggest first, locked rows and
+/// credits and other people's rows left out; tagging a payee fills only its untagged, unlocked rows
+/// and `remember` keeps a rule for the next text.
+#[tokio::test]
+async fn untagged_payees_are_listed_and_tagged_together() {
+    let t = app().await;
+    let (s, other) = (person(&t).await, person(&t).await);
+    let today = today();
+    let day = |n: i64| (today - Duration::days(n)).to_string();
+    let rows = [
+        ("pr1", &s, day(10), 80_000, "SPARSH LEELA RESTAUR", "uncategorized", 0, "debit"),
+        ("pr2", &s, day(20), 120_000, "SPARSH LEELA RESTAUR", "uncategorized", 0, "debit"),
+        ("pp1", &s, day(5), 60_000, "RAVI KUMAR", "uncategorized", 0, "debit"),
+        ("pp2", &s, day(7), 50_000, "ravi   kumar", "uncategorized", 0, "debit"),
+        ("plock", &s, day(2), 70_000, "RAVI KUMAR", "uncategorized", 1, "debit"),
+        ("pdone", &s, day(2), 99_000, "SWIGGY", "food", 0, "debit"),
+        ("pcr", &s, day(2), 40_000, "SALARY CO", "uncategorized", 0, "credit"),
+        ("pold", &s, day(400), 900_000, "OLD PAYEE", "uncategorized", 0, "debit"),
+        ("ptheirs", &other, day(3), 500_000, "RAVI KUMAR", "uncategorized", 0, "debit"),
+    ];
+    for (id, who, on, paise, merchant, category, locked, direction) in rows {
+        sqlx::query("INSERT INTO transactions (txn_id, user_id, occurred_on, direction, amount_paise, merchant, category, category_locked, source, dedupe_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'sms', ?)")
+            .bind(id).bind(&who.user_id).bind(on).bind(direction).bind(paise).bind(merchant).bind(category).bind(locked).bind(format!("fp:{id}"))
+            .execute(&t.db).await.unwrap();
+    }
+    let r = get_as(&t, &s, "/api/ingest/payees").await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(r.json["total_uncategorized_paise"], 310_000);
+    let names: Vec<(&str, i64)> = r.json["payees"].as_array().unwrap().iter().map(|p| (p["payee"].as_str().unwrap(), p["count"].as_i64().unwrap())).collect();
+    assert_eq!(names, [("SPARSH LEELA RESTAUR", 2), ("RAVI KUMAR", 2)]);
+    assert_eq!(r.json["payees"][0]["suggestion"], "food");
+    assert_eq!(get_as(&t, &s, "/api/ingest/payees?limit=1").await.json["payees"].as_array().unwrap().len(), 1);
+    assert_eq!(get_as(&t, &s, "/api/ingest/payees?status=all").await.status, StatusCode::BAD_REQUEST);
+
+    let r = post_as(&t, &s, "/api/ingest/payees/categorize", json!({"payee": "  ravi KUMAR ", "category": "people", "remember": true})).await;
+    assert_eq!((r.status, r.json["updated"].as_i64()), (StatusCode::OK, Some(2)), "{}", r.text);
+    let cat = |id: &'static str| {
+        let db = t.db.clone();
+        async move { sqlx::query_scalar::<_, String>("SELECT category FROM transactions WHERE txn_id = ?").bind(id).fetch_one(&db).await.unwrap() }
+    };
+    assert_eq!((cat("pp1").await, cat("pp2").await, cat("plock").await, cat("ptheirs").await, cat("pr1").await), ("people".into(), "people".into(), "uncategorized".into(), "uncategorized".into(), "uncategorized".into()));
+    let rule: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM merchant_rules WHERE user_id = ? AND pattern = 'ravi kumar' AND category = 'people'").bind(&s.user_id).fetch_one(&t.db).await.unwrap();
+    assert_eq!(rule, 1);
+    let r = post_as(&t, &s, "/api/ingest/payees/categorize", json!({"payee": "RAVI KUMAR", "category": "nonsense"})).await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST);
+    let r = post_as(&t, &s, "/api/ingest/payees/categorize", json!({"payee": "  ", "category": "food"})).await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST);
+}
