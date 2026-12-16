@@ -455,3 +455,29 @@ fn a_new_bill_due_before_an_early_payday_is_held_back() {
     assert_eq!(with.budget.needs_paise, without.budget.needs_paise, "December money: the bill is not in its needs");
     assert_eq!(without.safe_to_spend.paise - with.safe_to_spend.paise, 500_000, "but its ₹5,000 is held back");
 }
+
+/// C13-R2: a wallet (role Other, counted as spending) made before the spending account, or named
+/// ahead of it, never becomes the account "Do this" moves from or back to; a card paid from the
+/// wallet is paid from the reserve.
+#[test]
+fn a_wallet_never_stands_in_for_the_spending_account() {
+    let wallet = AccountIn { kind: Kind::Wallet, ..super::test_fixtures::acct("aaa-wallet", "Amazon Pay", 50_000, false, Role::Other) };
+    let mut i = fixture();
+    i.accounts.insert(0, wallet.clone());
+    let p = plan(&i);
+    let ledgers: Vec<_> = p.actions.iter().filter_map(|a| a.ledger.as_ref()).filter(|l| matches!(l.kind, "card_bill" | "allocation")).collect();
+    assert!(ledgers.iter().any(|l| l.kind == "card_bill") && ledgers.iter().any(|l| l.kind == "allocation"));
+    for l in &ledgers {
+        assert_eq!((l.kind, l.from_account_id.as_deref(), l.to_account_id.as_deref()), (l.kind, Some(HDFC), Some(KOTAK)));
+    }
+    assert!(p.actions.iter().any(|a| a.text == "Move ₹23,067 HDFC → Kotak for Main HDFC's spends so far, pay by 13 Nov"), "named after the spending account");
+
+    // A card paid from the wallet: still moved to the reserve.
+    let mut j = fixture();
+    j.accounts.push(wallet);
+    j.cards[0].pay_from = Some("aaa-wallet".into());
+    let p = plan(&j);
+    let bills: Vec<_> = p.actions.iter().filter_map(|a| a.ledger.as_ref()).filter(|l| l.kind == "card_bill").collect();
+    assert!(!bills.is_empty());
+    assert!(bills.iter().all(|l| (l.from_account_id.as_deref(), l.to_account_id.as_deref()) == (Some(HDFC), Some(KOTAK))));
+}

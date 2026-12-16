@@ -10,7 +10,7 @@ export function SavingsDip({ savings, accountName }: { savings: SavingsOut; acco
   if (savings.gap_paise <= 0 && savings.dipped_paise <= 0) return null;
   const when = refillText(savings);
   const back = backText(savings);
-  const to = savings.account_id ? `/money#account-${savings.account_id}` : "/money";
+  const to = savings.account_id ? `/money/accounts#account-${savings.account_id}` : "/money/accounts";
   return (
     <Panel aria-labelledby="dip-h" className="surface-enter flex flex-col gap-2">
       <Eyebrow>Savings</Eyebrow>

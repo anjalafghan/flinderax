@@ -575,7 +575,11 @@ impl<'a> Accounts<'a> {
         let unlocked = || accounts.iter().filter(|a| !a.locked);
         let reserve = unlocked().filter(|a| a.role == Role::Reserve).collect();
         let spend = if unlocked().any(|a| a.role == Role::Spending) {
-            unlocked().filter(|a| a.account().counts_spending()).collect()
+            // C13-R2: the spending account itself first, then any wallet, whatever order they were
+            // made in: `spend.first()` is the account "Do this" moves from and names.
+            let mut spend: Vec<&AccountIn> = unlocked().filter(|a| a.account().counts_spending()).collect();
+            spend.sort_by_key(|a| a.role != Role::Spending);
+            spend
         } else {
             unlocked().filter(|a| a.role == Role::Other).collect()
         };

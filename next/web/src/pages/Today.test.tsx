@@ -2,46 +2,71 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { cleanup, screen } from "@testing-library/react";
 
 import { plan } from "@/money/pots/testData";
+import type { TodayOut } from "@/services/generated";
 import { failWith, mockApi, renderPage } from "@/test/page";
 import TodayPage from "./Today";
 
 afterEach(cleanup);
 
+const today: TodayOut = {
+  alerts: [
+    { kind: "gap", count: 1, text: "Kotak is ₹6,839 short: tap to see why", to: "/money/accounts#account-kotak" },
+    { kind: "question", count: 1, text: "1 withdrawal from Kotak to explain", to: "/money#questions" },
+  ],
+  week: { gym_days: 2, gym_target: 3, healthy_days: 4, healthy_target: 5, within_means: true, money_tracked: true, met: 2, run: 0, ticked: true },
+  treat_jar_paise: null,
+  people_nudge: "Friend A is due a call",
+  life_line: "2 of 3 this week.",
+};
+const answers = { "/api/dashboard/summary": plan, "/api/today": today };
+
 describe("Today", () => {
-  test("the order: hero, pots line, month line, freshness, savings dip, gaps", async () => {
-    mockApi({ "/api/dashboard/summary": plan });
+  test("the order: hero, spent, pots line, month line, freshness, savings dip, alerts, week, nudge, life line", async () => {
+    mockApi(answers);
     renderPage(<TodayPage />);
-    await screen.findByRole("heading", { name: "Left to spend until payday" });
+    await screen.findByText("2 of 3 this week.");
     const text = document.body.textContent!;
-    // The gap links come last: take the last place the sentence appears (the dip panel says it first).
-    const at = (n: string) => (n === "Kotak is ₹6,839 short" ? text.lastIndexOf(n) : text.indexOf(n));
     const order = [
       "Left to spend until payday",
+      "Spent ₹",
       "Needs ₹3,000 left",
       "Spending is on track",
       "HDFC from bank text",
       "taken from your goals",
-      "Kotak is ₹6,839 short",
-    ].map((t) => at(t));
+      "1 withdrawal from Kotak to explain",
+      "Gym 2 of 3",
+      "Friend A is due a call",
+      "2 of 3 this week.",
+    ].map((t) => text.indexOf(t));
     expect(order.every((i) => i >= 0)).toBe(true);
     expect([...order].sort((x, y) => x - y)).toEqual(order);
+    expect(text).not.toContain("Coming in the new joy");
     expect(screen.queryByText(/Safe to spend/)).toBeNull();
     expect(screen.getByText(/until 30 Dec/)).toBeTruthy();
+    expect(screen.getByText(/since 30 Nov/)).toBeTruthy();
   });
 
-  test("a gap shows in red with a link to its account on Money (PF6)", async () => {
-    mockApi({ "/api/dashboard/summary": plan });
+  test("a gap alert links to its account, the nudge to People", async () => {
+    mockApi(answers);
     renderPage(<TodayPage />);
-    const links = await screen.findAllByRole("link", { name: "Kotak is ₹6,839 short" });
-    const last = links[links.length - 1]!;
-    expect(last.getAttribute("href")).toBe("/money#account-kotak");
-    expect(last.className).toContain("text-accent-red");
+    const gap = await screen.findByRole("link", { name: "Kotak is ₹6,839 short: tap to see why" });
+    expect(gap.getAttribute("href")).toBe("/money/accounts#account-kotak");
+    expect(screen.getByRole("link", { name: "Friend A is due a call" }).getAttribute("href")).toBe("/people");
   });
 
-  test("a gap that all goes back with this month's move shows no gap link and no red", async () => {
+  test("an empty TodayOut: the ticks and the line, no alerts, no treat jar, no nudge", async () => {
+    mockApi({ ...answers, "/api/today": { alerts: [], week: { ...today.week, gym_days: 0, healthy_days: 0, met: 0, ticked: false }, treat_jar_paise: null, people_nudge: null, life_line: "A fresh week." } });
+    renderPage(<TodayPage />);
+    await screen.findByText("A fresh week.");
+    expect(screen.getByText("Gym 0 of 3")).toBeTruthy();
+    expect(screen.queryByText(/Treat jar/)).toBeNull();
+    expect(screen.queryByText(/to explain/)).toBeNull();
+  });
+
+  test("a gap that all goes back with this month's move has no alert (the server leaves it out)", async () => {
     const savings = { ...plan.pots.savings, gap_paise: 145_000, dipped_paise: 0, back_with_move_paise: 145_000, short_paise: 0, back_on_track_by: null, refill: [] };
     const moved = { ...plan, month_line: "Spending is on track.", pots: { ...plan.pots, savings }, accounts: plan.accounts.map((a) => (a.account_id === "kotak" ? { ...a, gap: { paise: 145_000, causes: [], text: "₹1,450 short" } } : a)) };
-    mockApi({ "/api/dashboard/summary": moved });
+    mockApi({ ...answers, "/api/dashboard/summary": moved, "/api/today": { ...today, alerts: [] } });
     renderPage(<TodayPage />);
     await screen.findByRole("heading", { name: "Left to spend until payday" });
     expect(screen.queryByText(/short/)).toBeNull();

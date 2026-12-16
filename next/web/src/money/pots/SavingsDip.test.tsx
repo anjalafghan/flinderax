@@ -20,7 +20,7 @@ describe("SavingsDip", () => {
     expect(screen.getByText("Jan ₹8,000")).toBeTruthy();
     expect(screen.getByText("Feb ₹8,000")).toBeTruthy();
     expect(screen.getByText("back on track by March")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Kotak is ₹6,839 short" }).getAttribute("href")).toBe("/money#account-kotak");
+    expect(screen.getByRole("link", { name: "Kotak is ₹6,839 short" }).getAttribute("href")).toBe("/money/accounts#account-kotak");
   });
 
   test("a dip with no pace says so", () => {

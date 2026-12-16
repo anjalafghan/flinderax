@@ -23,7 +23,7 @@ export function PotsLine({ pots }: { pots: Pots }) {
       <span aria-hidden className="text-muted-foreground">
         ·
       </span>
-      <Link to={at ? `/money#account-${at}` : "/money"} viewTransition className={cn(link, short && "text-accent-red")}>
+      <Link to={at ? `/money/accounts#account-${at}` : "/money/accounts"} viewTransition className={cn(link, short && "text-accent-red")}>
         {noPace ? `Savings ${inr(pots.savings.short_paise)} short` : savingsText(pots.savings)}
       </Link>
       {noPace && (
