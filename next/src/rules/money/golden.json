@@ -50,6 +50,7 @@
             "text": "₹27,169.01 short"
           },
           "name": "HDFC",
+          "promised_paise": 7018600,
           "role": "spending"
         },
         {
@@ -95,6 +96,7 @@
           },
           "gap": null,
           "name": "KOTAK",
+          "promised_paise": 3797500,
           "role": "reserve"
         },
         {
@@ -130,6 +132,7 @@
           },
           "gap": null,
           "name": "FD",
+          "promised_paise": 50000000,
           "role": "other"
         },
         {
@@ -165,6 +168,7 @@
           },
           "gap": null,
           "name": "RD",
+          "promised_paise": 12000000,
           "role": "other"
         }
       ],
@@ -362,6 +366,7 @@
           "spread": false
         }
       ],
+      "fixed_left_paise": 3511900,
       "idle_paise": 0,
       "in_hand": {
         "free_paise": 0,
@@ -931,6 +936,7 @@
           },
           "gap": null,
           "name": "HDFC",
+          "promised_paise": 4301699,
           "role": "spending"
         },
         {
@@ -986,6 +992,7 @@
           },
           "gap": null,
           "name": "KOTAK",
+          "promised_paise": 3497500,
           "role": "reserve"
         },
         {
@@ -1021,6 +1028,7 @@
           },
           "gap": null,
           "name": "FD",
+          "promised_paise": 50000000,
           "role": "other"
         },
         {
@@ -1056,6 +1064,7 @@
           },
           "gap": null,
           "name": "RD",
+          "promised_paise": 12000000,
           "role": "other"
         }
       ],
@@ -1253,6 +1262,7 @@
           "spread": false
         }
       ],
+      "fixed_left_paise": 0,
       "idle_paise": 0,
       "in_hand": {
         "free_paise": 794999,
@@ -1778,6 +1788,7 @@
           },
           "gap": null,
           "name": "HDFC",
+          "promised_paise": 4301699,
           "role": "spending"
         },
         {
@@ -1823,6 +1834,7 @@
           },
           "gap": null,
           "name": "KOTAK",
+          "promised_paise": 1297500,
           "role": "reserve"
         },
         {
@@ -1858,6 +1870,7 @@
           },
           "gap": null,
           "name": "FD",
+          "promised_paise": 50000000,
           "role": "other"
         },
         {
@@ -1893,6 +1906,7 @@
           },
           "gap": null,
           "name": "RD",
+          "promised_paise": 12000000,
           "role": "other"
         }
       ],
@@ -2085,6 +2099,7 @@
           "spread": false
         }
       ],
+      "fixed_left_paise": 0,
       "idle_paise": 0,
       "in_hand": {
         "free_paise": 718100,
@@ -2574,6 +2589,7 @@
           },
           "gap": null,
           "name": "HDFC",
+          "promised_paise": 4301699,
           "role": "spending"
         },
         {
@@ -2629,6 +2645,7 @@
           },
           "gap": null,
           "name": "KOTAK",
+          "promised_paise": 3897500,
           "role": "reserve"
         },
         {
@@ -2664,6 +2681,7 @@
           },
           "gap": null,
           "name": "FD",
+          "promised_paise": 50000000,
           "role": "other"
         },
         {
@@ -2699,6 +2717,7 @@
           },
           "gap": null,
           "name": "RD",
+          "promised_paise": 12000000,
           "role": "other"
         }
       ],
@@ -2896,6 +2915,7 @@
           "spread": false
         }
       ],
+      "fixed_left_paise": 0,
       "idle_paise": 0,
       "in_hand": {
         "free_paise": 794999,
@@ -3408,6 +3428,7 @@
           },
           "gap": null,
           "name": "HDFC",
+          "promised_paise": 4301699,
           "role": "spending"
         },
         {
@@ -3463,6 +3484,7 @@
           },
           "gap": null,
           "name": "KOTAK",
+          "promised_paise": 4297500,
           "role": "reserve"
         },
         {
@@ -3498,6 +3520,7 @@
           },
           "gap": null,
           "name": "FD",
+          "promised_paise": 50000000,
           "role": "other"
         },
         {
@@ -3533,6 +3556,7 @@
           },
           "gap": null,
           "name": "RD",
+          "promised_paise": 12000000,
           "role": "other"
         }
       ],
@@ -3739,6 +3763,7 @@
           "spread": false
         }
       ],
+      "fixed_left_paise": 100000,
       "idle_paise": 0,
       "in_hand": {
         "free_paise": 694999,
@@ -4255,6 +4280,7 @@
             "text": "₹88,161 short"
           },
           "name": "HDFC",
+          "promised_paise": 10816100,
           "role": "other"
         },
         {
@@ -4290,6 +4316,7 @@
           },
           "gap": null,
           "name": "FD",
+          "promised_paise": 9000000,
           "role": "other"
         }
       ],
@@ -4474,6 +4501,7 @@
           "spread": false
         }
       ],
+      "fixed_left_paise": 6211900,
       "idle_paise": 0,
       "in_hand": {
         "free_paise": 0,
@@ -5045,6 +5073,7 @@
             "text": "₹68,686 short"
           },
           "name": "HDFC",
+          "promised_paise": 7018600,
           "role": "spending"
         },
         {
@@ -5090,6 +5119,7 @@
           },
           "gap": null,
           "name": "KOTAK",
+          "promised_paise": 3797500,
           "role": "reserve"
         },
         {
@@ -5125,6 +5155,7 @@
           },
           "gap": null,
           "name": "FD",
+          "promised_paise": 50000000,
           "role": "other"
         },
         {
@@ -5160,6 +5191,7 @@
           },
           "gap": null,
           "name": "RD",
+          "promised_paise": 12000000,
           "role": "other"
         }
       ],
@@ -5362,6 +5394,7 @@
           "spread": false
         }
       ],
+      "fixed_left_paise": 3511900,
       "idle_paise": 0,
       "in_hand": {
         "free_paise": 0,
@@ -5935,6 +5968,7 @@
             "text": "₹27,169.01 short"
           },
           "name": "HDFC",
+          "promised_paise": 7018600,
           "role": "spending"
         },
         {
@@ -5980,6 +6014,7 @@
           },
           "gap": null,
           "name": "KOTAK",
+          "promised_paise": 3797500,
           "role": "reserve"
         },
         {
@@ -6015,6 +6050,7 @@
           },
           "gap": null,
           "name": "FD",
+          "promised_paise": 50000000,
           "role": "other"
         },
         {
@@ -6050,6 +6086,7 @@
           },
           "gap": null,
           "name": "RD",
+          "promised_paise": 12000000,
           "role": "other"
         }
       ],
@@ -6242,6 +6279,7 @@
           "spread": false
         }
       ],
+      "fixed_left_paise": 3511900,
       "idle_paise": 0,
       "in_hand": {
         "free_paise": 0,
@@ -6815,6 +6853,7 @@
             "text": "₹27,169.01 short"
           },
           "name": "HDFC",
+          "promised_paise": 7018600,
           "role": "spending"
         },
         {
@@ -6860,6 +6899,7 @@
           },
           "gap": null,
           "name": "KOTAK",
+          "promised_paise": 3797500,
           "role": "reserve"
         },
         {
@@ -6895,6 +6935,7 @@
           },
           "gap": null,
           "name": "FD",
+          "promised_paise": 50000000,
           "role": "other"
         },
         {
@@ -6930,6 +6971,7 @@
           },
           "gap": null,
           "name": "RD",
+          "promised_paise": 12000000,
           "role": "other"
         }
       ],
@@ -7127,6 +7169,7 @@
           "spread": false
         }
       ],
+      "fixed_left_paise": 3511900,
       "idle_paise": 0,
       "in_hand": {
         "free_paise": 0,
@@ -7726,6 +7769,7 @@
       },
       "dates_pot": null,
       "fixed": [],
+      "fixed_left_paise": 0,
       "idle_paise": 0,
       "in_hand": {
         "free_paise": 0,
@@ -8136,6 +8180,7 @@
           },
           "gap": null,
           "name": "HDFC",
+          "promised_paise": 7736700,
           "role": "spending"
         },
         {
@@ -8181,6 +8226,7 @@
           },
           "gap": null,
           "name": "KOTAK",
+          "promised_paise": 3797500,
           "role": "reserve"
         },
         {
@@ -8216,6 +8262,7 @@
           },
           "gap": null,
           "name": "FD",
+          "promised_paise": 50000000,
           "role": "other"
         },
         {
@@ -8251,6 +8298,7 @@
           },
           "gap": null,
           "name": "RD",
+          "promised_paise": 12000000,
           "role": "other"
         }
       ],
@@ -8436,6 +8484,7 @@
           "spread": false
         }
       ],
+      "fixed_left_paise": 3511900,
       "idle_paise": 82263300,
       "in_hand": {
         "free_paise": 718100,
@@ -9027,6 +9076,7 @@
           },
           "gap": null,
           "name": "HDFC",
+          "promised_paise": 15436700,
           "role": "spending"
         },
         {
@@ -9072,6 +9122,7 @@
           },
           "gap": null,
           "name": "KOTAK",
+          "promised_paise": 3797500,
           "role": "reserve"
         },
         {
@@ -9107,6 +9158,7 @@
           },
           "gap": null,
           "name": "FD",
+          "promised_paise": 50000000,
           "role": "other"
         },
         {
@@ -9142,6 +9194,7 @@
           },
           "gap": null,
           "name": "RD",
+          "promised_paise": 12000000,
           "role": "other"
         }
       ],
@@ -9339,6 +9392,7 @@
           "spread": false
         }
       ],
+      "fixed_left_paise": 3511900,
       "idle_paise": 74563300,
       "in_hand": {
         "free_paise": 718100,
@@ -9924,6 +9978,7 @@
             "text": "₹70,086 short"
           },
           "name": "HDFC",
+          "promised_paise": 7018600,
           "role": "spending"
         },
         {
@@ -9969,6 +10024,7 @@
           },
           "gap": null,
           "name": "KOTAK",
+          "promised_paise": 3797500,
           "role": "reserve"
         },
         {
@@ -10004,6 +10060,7 @@
           },
           "gap": null,
           "name": "FD",
+          "promised_paise": 50000000,
           "role": "other"
         },
         {
@@ -10039,6 +10096,7 @@
           },
           "gap": null,
           "name": "RD",
+          "promised_paise": 12000000,
           "role": "other"
         }
       ],
@@ -10241,6 +10299,7 @@
           "spread": false
         }
       ],
+      "fixed_left_paise": 3511900,
       "idle_paise": 0,
       "in_hand": {
         "free_paise": 0,
@@ -10814,6 +10873,7 @@
             "text": "₹15,025.01 short"
           },
           "name": "HDFC",
+          "promised_paise": 5804200,
           "role": "spending"
         },
         {
@@ -10849,6 +10909,7 @@
           },
           "gap": null,
           "name": "Kotak",
+          "promised_paise": 200000,
           "role": "reserve"
         },
         {
@@ -10884,6 +10945,7 @@
           },
           "gap": null,
           "name": "Emergency Fund",
+          "promised_paise": 12165900,
           "role": "other"
         },
         {
@@ -10919,6 +10981,7 @@
           },
           "gap": null,
           "name": "iPhone saving",
+          "promised_paise": 8738500,
           "role": "other"
         }
       ],
@@ -11162,6 +11225,7 @@
           "spread": false
         }
       ],
+      "fixed_left_paise": 3000000,
       "idle_paise": 0,
       "in_hand": {
         "free_paise": 0,
@@ -11749,6 +11813,7 @@
           },
           "gap": null,
           "name": "HDFC",
+          "promised_paise": 3500000,
           "role": "spending"
         },
         {
@@ -11815,6 +11880,7 @@
             "text": "₹31,870 on 9 Dec took ₹6,839 of goal money"
           },
           "name": "Kotak",
+          "promised_paise": 2730300,
           "role": "reserve"
         }
       ],
@@ -11971,6 +12037,7 @@
           "spread": false
         }
       ],
+      "fixed_left_paise": 0,
       "idle_paise": 0,
       "in_hand": {
         "free_paise": 1266666,

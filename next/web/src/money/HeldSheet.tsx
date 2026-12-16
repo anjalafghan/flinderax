@@ -9,7 +9,6 @@ import { fixedLine } from "./words";
 
 /** The fixed payments leaving the spending account before payday: amount, paid so far, left. */
 function FixedList({ plan, highlight }: { plan: Plan; highlight: string | null }) {
-  const left = plan.fixed.reduce((s, f) => s + f.left_paise, 0);
   return (
     <div className="flex flex-col gap-3">
       <ul aria-label="Fixed payments" className="m-0 flex list-none flex-col gap-2 p-0">
@@ -26,7 +25,7 @@ function FixedList({ plan, highlight }: { plan: Plan; highlight: string | null }
         ))}
       </ul>
       <p className="m-0 text-body-sm text-muted-foreground">
-        Held for them until payday: <span className="font-mono tabular-nums text-foreground">{inr(left)}</span>
+        Held for them until payday: <span className="font-mono tabular-nums text-foreground">{inr(plan.fixed_left_paise)}</span>
       </p>
     </div>
   );

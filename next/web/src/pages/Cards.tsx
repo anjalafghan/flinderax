@@ -33,12 +33,11 @@ function CardRow({ card }: { card: CardListItem }) {
 export default function CardsPage() {
   const cards = useCards();
   const list = cards.data?.cards ?? [];
-  const total = list.reduce((sum, c) => sum + c.last_total_due_paise, 0);
   return (
     <main id="main" tabIndex={-1} className="mx-auto flex w-full max-w-[1200px] flex-col gap-6 px-4 py-6 md:px-8 md:py-8">
       <header className="flex flex-col gap-1">
         <h1 className="m-0 text-section-title text-foreground">Cards</h1>
-        {cards.data && list.length > 0 && <p className="m-0 font-mono text-body-md tabular-nums text-muted-foreground">{formatPaiseFixed(total)} due across your cards</p>}
+        {cards.data && list.length > 0 && <p className="m-0 font-mono text-body-md tabular-nums text-muted-foreground">{formatPaiseFixed(cards.data.total_due_paise)} due across your cards</p>}
       </header>
       {cards.error && <Panel role="alert">{cards.error.message}</Panel>}
       {cards.data && list.length === 0 && (

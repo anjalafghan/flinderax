@@ -20,6 +20,7 @@ fn sums(a: &AccountEarmarks) {
     let total: i64 = a.earmarks.iter().map(|m| m.paise).sum::<i64>() + a.free.paise;
     assert_eq!(total, a.balance_paise, "{}: earmarks plus free are the balance", a.name);
     assert!(a.earmarks.iter().all(|m| m.paise > 0), "{}: {:?}", a.name, a.earmarks);
+    assert_eq!(a.promised_paise, a.earmarks.iter().map(|m| m.paise).sum::<i64>(), "{}: promised is every earmark added up", a.name);
     assert!(a.free.how.sums() && a.free.how.result_paise == a.free.paise);
 }
 
@@ -34,6 +35,7 @@ fn the_gold_gap() {
         [(EarmarkKind::NeedGoal, "Emergency", 2_000_000), (EarmarkKind::NeedGoal, "Backup", 634_500), (EarmarkKind::BillSetAside, "Insurance", 95_800)]
     );
     assert_eq!(kotak.free.paise, -683_900);
+    assert_eq!(kotak.promised_paise, 2_730_300, "Emergency, Backup and Insurance");
     let gap = kotak.gap.as_ref().expect("a gap");
     assert_eq!(gap.paise, 683_900);
     assert_eq!(

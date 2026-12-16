@@ -40,8 +40,8 @@ export function EarmarkBar({
   envelopes?: EnvelopeOut[];
 }) {
   const marks = account.earmarks.filter((e) => e.paise > 0);
-  const promised = marks.reduce((s, e) => s + e.paise, 0);
-  const whole = Math.max(account.balance_paise, promised, 1);
+  // The bar's scale only: the server adds up what is promised (`promised_paise`).
+  const whole = Math.max(account.balance_paise, account.promised_paise, 1);
   const gap = account.gap;
   const check = account.bank_check;
   return (

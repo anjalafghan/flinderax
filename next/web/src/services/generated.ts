@@ -293,7 +293,17 @@ account_side: string,
  * A category the page offers for it with one tap (O-5: "Office travel?" for a metro, train,
  * bus or UTS payee). Only a suggestion: nothing refiles the row until that tap.
  */
-suggested_category: string | null, };
+suggested_category: string | null, 
+/**
+ * A debit's "what was it?" pot to start on (`rules::money::picker::row_guess`): set by the
+ * transactions list for HDFC, card and Kotak rows.
+ */
+guess: PickerPot | null, 
+/**
+ * An HDFC or card debit's "what was it?" ready to show (`rules::money::picker::bank_picker`),
+ * set by the transactions list. A Kotak row uses its question's.
+ */
+picker: Array<PotChoice> | null, };
 
 export type UpdateTxn = { txn_id: string, 
 /**
@@ -372,7 +382,11 @@ in_hand: InHand,
 /**
  * Each fixed payment the spending account pays this pay period: amount, paid so far, left (O-2).
  */
-fixed: Array<FixedOut>, per_week: Figure, status: Status, budget: Budget, spending: Spending, cash: CashOut, accounts: Array<AccountEarmarks>, cards: Array<CardOut>, questions: Array<QuestionOut>, dates_pot: DatesPot | null, 
+fixed: Array<FixedOut>, 
+/**
+ * What those fixed payments still hold until payday: their `left_paise` added up.
+ */
+fixed_left_paise: number, per_week: Figure, status: Status, budget: Budget, spending: Spending, cash: CashOut, accounts: Array<AccountEarmarks>, cards: Array<CardOut>, questions: Array<QuestionOut>, dates_pot: DatesPot | null, 
 /**
  * The month in order: save, invest, needs, wants, dates, cards, spend.
  */
@@ -888,6 +902,10 @@ balance_as_of: string | null,
  */
 balance_source: string | null, earmarks: Array<Earmark>, 
 /**
+ * What the earmarks promise: each one above zero, added up.
+ */
+promised_paise: number, 
+/**
  * Balance less every earmark; below zero it is the gap.
  */
 free: Figure, gap: Gap | null, bank_check: BankCheck | null, };
@@ -1157,11 +1175,19 @@ balance_as_of: string | null,
  */
 balance_source: string | null, earmarks: Array<Earmark>, 
 /**
+ * What the earmarks promise: each one above zero, added up.
+ */
+promised_paise: number, 
+/**
  * Balance less every earmark; below zero it is the gap.
  */
 free: Figure, gap: Gap | null, bank_check: BankCheck | null, };
 
 export type QuestionView = { account_name: string, 
+/**
+ * What is still to answer of it: the amount less what is answered (never below zero).
+ */
+due_paise: number, 
 /**
  * "₹2,380 left Kotak on 8 Dec. What was it?"
  */
@@ -1178,7 +1204,24 @@ reopened: boolean,
 /**
  * The bank row's category ("dates" once it was filed as Dates, O-4); empty for money from before.
  */
-category: string, choices: Choices, txn_id: string, account_id: string, on: string, merchant: string | null, amount_paise: number, answered_paise: number, 
+category: string, choices: Choices, 
+/**
+ * "What was it?" ready to show (`rules::money::picker`): each pot with its words, how it is
+ * finished, what it names and the exact answer it writes (for what is still due).
+ */
+picker: Array<PotChoice>, 
+/**
+ * The pot to start on: Split for a reopened answer, else the payee's guess (S5-R9).
+ */
+guess: PickerPot, 
+/**
+ * The answer so far as split rows, to pre-fill the split.
+ */
+start: Array<SplitPart>, 
+/**
+ * The answer so far in words, part by part ("From savings", "Bought Want A").
+ */
+said: Array<SaidPart>, txn_id: string, account_id: string, on: string, merchant: string | null, amount_paise: number, answered_paise: number, 
 /**
  * What the account had free just before it, replaying unanswered withdrawals oldest first.
  * For an answered one: what was free before it when its answer was worked out.
@@ -1220,6 +1263,47 @@ spending_account: string | null,
 split: boolean, };
 
 export type Choice = { id: string, name: string, };
+
+export type PickerPot = "savings" | "myself" | "date" | "goal" | "bill" | "saved" | "split";
+
+export type PickFinish = "none" | "list" | "chips" | "split";
+
+export type AnswerWrite = { txn_id: string, parts: Array<AnswerPart>, 
+/**
+ * "A date": spent from savings and the row filed under Dates. Sent only when true.
+ */
+dates?: boolean, };
+
+export type FileWrite = { txn_id: string, category: string, };
+
+export type EnvelopeWrite = { goal_id: string, price_paise: number, paid_from: PaidFrom, };
+
+export type GoalWrite = { goal_id: string, };
+
+export type PickWrite = { "route": "answer", "body": AnswerWrite } | { "route": "update", "body": FileWrite } | { "route": "envelope", "body": EnvelopeWrite } | { "route": "goal", "body": GoalWrite };
+
+export type PickOption = { 
+/**
+ * `want:<id>`, `need:<id>`, `need:` (Not one in particular), `bill:<id>`, `invested`, `moved`,
+ * `investments`, `transfer`: what a split row's pick is kept as.
+ */
+value: string, label: string, write: PickWrite, };
+
+export type PotChoice = { pot: PickerPot, label: string, finish: PickFinish, options: Array<PickOption>, 
+/**
+ * What the pot writes with nothing picked: one tap on a `none` pot; Just spending on a bank
+ * row (the chip's category replaces `category`); Saved or invested left on no way in the
+ * split. None when something must be picked first, and for Split.
+ */
+write: PickWrite | null, 
+/**
+ * May be one part of a split (a date is one whole answer, and Split is the split).
+ */
+in_split: boolean, };
+
+export type SplitPart = { pot: PickerPot, pick: string, amount_paise: number, };
+
+export type SaidPart = { words: string, amount_paise: number, };
 
 export type AnswerKind = "want" | "want_from_savings" | "need" | "invested" | "moved_to_spending" | "myself";
 
@@ -1570,7 +1654,11 @@ export type SurplusOut = { reserve: SparePlan, };
 
 export type CardId = { card_id: string, status: boolean, };
 
-export type CardList = { cards: Array<CardListItem>, };
+export type CardList = { cards: Array<CardListItem>, 
+/**
+ * What is due across every card: each card's latest outstanding added up.
+ */
+total_due_paise: number, };
 
 export type CardListItem = { card_id: string, card_name: string, card_bank: string, card_primary_color: number, card_secondary_color: number, last_total_due_paise: number, last_delta_paise: number, last_4_digits: string | null, };
 

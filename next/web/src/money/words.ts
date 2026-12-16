@@ -1,6 +1,6 @@
 // The Money place's sentences, built from the server's figures (owner test feedback O-1 to O-3):
-// what is held in hand, a fixed payment's line and an earmark's line. The "What was it?" words live
-// in picker/choices.ts. Pure: the components that show them import from here.
+// what is held in hand, a fixed payment's line and an earmark's line. The "What was it?" words
+// come from the server (rules::money::picker). Pure: the components that show them import from here.
 import type { Earmark, EnvelopeOut, FixedOut, HeldPart, Plan } from "@/services/generated";
 import { inr } from "./format";
 

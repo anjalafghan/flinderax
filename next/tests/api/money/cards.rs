@@ -687,3 +687,18 @@ async fn a_cards_new_pay_from_account_is_followed_by_its_payments() {
     let row = list.as_array().unwrap().iter().find(|c| c["commitment_id"] == emi.as_str()).unwrap();
     assert_eq!(row["account_id"].as_str(), Some(sbi.as_str()));
 }
+
+/// Money logic lives in Rust: the list says what is due across every card (`total_due_paise`),
+/// each card's latest outstanding added up, so the page never adds them.
+#[tokio::test]
+async fn the_card_list_adds_up_what_is_due() {
+    let t = app().await;
+    let me = person(&t).await;
+    assert_eq!(get_as(&t, &me, "/api/card/get_all_cards").await.json["total_due_paise"], 0);
+    let (a, b) = (card(&t, &me, None, None).await, card(&t, &me, None, None).await);
+    snapshot(&t, &me, &a, json!({"total_due_paise": 50_000, "outstanding_paise": 50_000})).await;
+    snapshot(&t, &me, &b, json!({"total_due_paise": 12_345, "outstanding_paise": 12_345})).await;
+    let list = get_as(&t, &me, "/api/card/get_all_cards").await.json;
+    let each: i64 = list["cards"].as_array().unwrap().iter().map(|c| c["last_total_due_paise"].as_i64().unwrap()).sum();
+    assert_eq!((list["total_due_paise"].as_i64(), each), (Some(62_345), 62_345), "{list}");
+}

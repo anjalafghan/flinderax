@@ -1,27 +1,29 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 
-import type { Choices } from "@/services/generated";
+import type { PickWrite, PotChoice } from "@/services/generated";
+import { pickers } from "./fixtures";
 import { Picker, type PickerProps } from "./Picker";
 
 afterEach(cleanup);
 
-const choices: Choices = {
-  kinds: ["want", "want_from_savings", "need", "invested", "moved_to_spending", "myself"],
-  want_goals: [{ id: "shoes", name: "Shoes" }],
-  need_goals: [],
-  bills: [{ id: "ins", name: "Insurance" }],
-  spending_account: "HDFC",
-  split: true,
-};
-
 function show(over: Partial<PickerProps> = {}) {
-  const onPick = mock<(pot: string, pick: string) => void>(() => {});
+  const onPick = mock<(pot: PotChoice, write: PickWrite | null) => void>(() => {});
   const ui = (p: Partial<PickerProps>) => (
-    <Picker source="reserve" payee="Merchant A" amount={245_000} on="2026-12-08" guess="savings" choices={choices} pending={false} onPick={onPick} {...over} {...p} />
+    <Picker payee="Merchant A" amount={245_000} on="2026-12-08" guess="savings" pots={pickers.picker} pending={false} onPick={onPick} {...over} {...p} />
   );
   return { onPick, ...render(ui({})), ui };
 }
+
+/** What a call to onPick said: the pot and what it writes. */
+const said = (m: { mock: { calls: [PotChoice, PickWrite | null][] } }, i = -1) => {
+  const [pot, write] = m.mock.calls.at(i)!;
+  return { pot: pot.pot, write };
+};
+const answer = (kind: string, extra: Record<string, unknown> = {}) => ({
+  route: "answer",
+  body: { txn_id: "q", parts: [{ kind, amount_paise: 245_000, goal_id: null, commitment_id: null, ...extra }] },
+});
 
 const labels = (c: HTMLElement) => [...c.querySelectorAll("[role=group] button")].map((b) => b.textContent);
 
@@ -61,11 +63,11 @@ describe("Picker", () => {
   test("one tap on a choice that names nothing submits, the guessed one too", () => {
     const { onPick } = show();
     fireEvent.click(screen.getByRole("button", { name: "Just spending" }));
-    expect(onPick).toHaveBeenLastCalledWith("myself", "");
+    expect(said(onPick)).toEqual({ pot: "myself", write: answer("myself") as PickWrite });
     cleanup();
     const second = show();
     fireEvent.click(screen.getByRole("button", { name: "From savings" }));
-    expect(second.onPick).toHaveBeenLastCalledWith("savings", "");
+    expect(said(second.onPick)).toEqual({ pot: "savings", write: answer("want_from_savings") as PickWrite });
   });
 
   test("a goal or a bill names which one first; Save is off until it is picked", () => {
@@ -78,13 +80,13 @@ describe("Picker", () => {
     expect([...list.options].map((o) => o.text)).toEqual(["Pick the payment", "Insurance", "Not one in particular"]);
     fireEvent.change(list, { target: { value: "need:" } });
     fireEvent.click(save);
-    expect(onPick).toHaveBeenCalledWith("bill", "need:");
+    expect(said(onPick)).toEqual({ pot: "bill", write: answer("need") as PickWrite });
   });
 
   test("Saved or invested with one way is one tap; with two it asks", () => {
-    const one = show({ choices: { ...choices, kinds: ["want_from_savings", "invested"] } });
+    const one = show({ pots: pickers.picker_one_way });
     fireEvent.click(screen.getByRole("button", { name: "Saved or invested" }));
-    expect(one.onPick).toHaveBeenCalledWith("saved", "invested");
+    expect(said(one.onPick)).toEqual({ pot: "saved", write: answer("invested") as PickWrite });
     cleanup();
     const two = show();
     fireEvent.click(screen.getByRole("button", { name: "Saved or invested" }));
@@ -95,7 +97,7 @@ describe("Picker", () => {
   test("Split is chosen, not submitted as an answer", () => {
     const { onPick } = show();
     fireEvent.click(screen.getByRole("button", { name: "Split" }));
-    expect(onPick).toHaveBeenCalledWith("split", "");
+    expect(said(onPick)).toEqual({ pot: "split", write: null });
   });
 
   test("a second tap while pending sends nothing", async () => {
@@ -116,15 +118,14 @@ describe("Picker", () => {
   });
 
   test("a bank row offers no From savings and no Split, and Just spending shows the category chips", () => {
-    const onPick = mock<(pot: string, pick: string) => void>(() => {});
+    const onPick = mock<(pot: PotChoice, write: PickWrite | null) => void>(() => {});
     const { container } = render(
       <Picker
-        source="bank"
         payee="Swiggy"
         amount={30_000}
         on="2026-12-08"
         guess="myself"
-        choices={{ kinds: [], want_goals: [], need_goals: [], bills: [], spending_account: null, split: false }}
+        pots={pickers.bank_swiggy}
         category={{ current: "food", suggested: null }}
         pending={false}
         onPick={onPick}
@@ -133,7 +134,7 @@ describe("Picker", () => {
     expect(labels(container).slice(0, 3)).toEqual(["Just spending", "A date", "Saved or invested"]);
     expect(screen.getByRole("button", { name: "Just spending" }).getAttribute("aria-pressed")).toBe("true");
     fireEvent.click(screen.getByRole("button", { name: "Groceries" }));
-    expect(onPick).toHaveBeenCalledWith("myself", "groceries");
+    expect(said(onPick)).toEqual({ pot: "myself", write: { route: "update", body: { txn_id: "s", category: "groceries" } } });
   });
 
   test("every pot is at least 44 px tall", () => {

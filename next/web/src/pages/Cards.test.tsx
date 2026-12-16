@@ -12,6 +12,7 @@ const list: CardList = {
     { card_id: "c1", card_name: "Everyday Card", card_bank: "Example Bank", card_primary_color: 0, card_secondary_color: 0, last_total_due_paise: 750_000, last_delta_paise: 50_000, last_4_digits: "1234" },
     { card_id: "c2", card_name: "Travel Card", card_bank: "Other Bank", card_primary_color: 0, card_secondary_color: 0, last_total_due_paise: 250_050, last_delta_paise: -10_000, last_4_digits: null },
   ],
+  total_due_paise: 1_000_050,
 };
 
 const detail = (id: string, limit: number | null): CardDetail => ({
@@ -41,7 +42,7 @@ describe("Cards", () => {
   });
 
   test("with no cards it says so", async () => {
-    mockApi({ "/api/card/get_all_cards": { cards: [] } });
+    mockApi({ "/api/card/get_all_cards": { cards: [], total_due_paise: 0 } });
     renderPage(<CardsPage />);
     expect(await screen.findByText("No cards yet.")).toBeTruthy();
   });

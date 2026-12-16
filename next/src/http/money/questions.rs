@@ -36,6 +36,7 @@ use crate::{
         earmarks::QuestionOut,
         how::format_inr,
         input::{GoalBucket, PlanInput, Role},
+        picker::{self, PickerPot, PotChoice, SaidPart, SplitPart},
         questions::{AnswerKind, AnswerPart},
         replay::{before_account, undated_shortfall, validate, window_start},
         Plan,
@@ -44,28 +45,7 @@ use crate::{
     time::to_rfc3339,
 };
 
-/// Something a part of an answer can name.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
-pub struct Choice {
-    pub id: String,
-    pub name: String,
-}
-
-/// What an answer may say.
-#[derive(Debug, Clone, Serialize, ts_rs::TS)]
-pub struct Choices {
-    pub kinds: Vec<AnswerKind>,
-    /// Want envelopes (a `want` names one).
-    pub want_goals: Vec<Choice>,
-    /// Need goals (a `need` may name one).
-    pub need_goals: Vec<Choice>,
-    /// Bills and fixed payments (a `need` may name one; a spread one counts the withdrawal).
-    pub bills: Vec<Choice>,
-    /// Where "Moved to …" money went.
-    pub spending_account: Option<String>,
-    /// One withdrawal may be answered in parts.
-    pub split: bool,
-}
+pub use crate::rules::money::picker::{Choice, Choices};
 
 /// One question as the inbox shows it.
 #[derive(Debug, Clone, Serialize, ts_rs::TS)]
@@ -73,6 +53,8 @@ pub struct QuestionView {
     #[serde(flatten)]
     pub question: QuestionOut,
     pub account_name: String,
+    /// What is still to answer of it: the amount less what is answered (never below zero).
+    pub due_paise: i64,
     /// "₹2,380 left Kotak on 8 Dec. What was it?"
     pub text: String,
     /// The answer so far (empty when unanswered).
@@ -83,6 +65,15 @@ pub struct QuestionView {
     /// The bank row's category ("dates" once it was filed as Dates, O-4); empty for money from before.
     pub category: String,
     pub choices: Choices,
+    /// "What was it?" ready to show (`rules::money::picker`): each pot with its words, how it is
+    /// finished, what it names and the exact answer it writes (for what is still due).
+    pub picker: Vec<PotChoice>,
+    /// The pot to start on: Split for a reopened answer, else the payee's guess (S5-R9).
+    pub guess: PickerPot,
+    /// The answer so far as split rows, to pre-fill the split.
+    pub start: Vec<SplitPart>,
+    /// The answer so far in words, part by part ("From savings", "Bought Want A").
+    pub said: Vec<SaidPart>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -126,7 +117,19 @@ pub async fn list(State(state): State<AppState>, Extension((user_id, _)): User) 
             let before = before_account(&q.txn_id).is_some();
             let open = q.amount_paise.saturating_sub(q.answered_paise);
             let parts = input.answers.iter().find(|a| a.txn_id == q.txn_id).map(|a| a.parts.clone()).unwrap_or_default();
+            // "Just spending" is never money from before (S5-R1, PF M-5); nor is a split.
+            let choices = Choices {
+                split: !before,
+                kinds: choices.kinds.iter().copied().filter(|k| !(before && *k == AnswerKind::Myself)).collect(),
+                ..choices.clone()
+            };
+            let category = categories.iter().find(|(id, _)| *id == q.txn_id).map_or_else(String::new, |(_, c)| c.clone());
+            let picker = picker::question_picker(&q.txn_id, open, &choices, before);
             QuestionView {
+                guess: picker::question_guess(&picker, !parts.is_empty(), q.merchant.as_deref()),
+                start: picker::split_start(&parts),
+                said: picker::said(&category, &parts, &choices),
+                picker,
                 text: if before && open > 0 {
                     format!("{} of {account_name} money went before {} without an answer", format_inr(open), short_date(since))
                 } else if before {
@@ -136,15 +139,11 @@ pub async fn list(State(state): State<AppState>, Extension((user_id, _)): User) 
                 },
                 parts: parts.clone(),
                 reopened: !before && q.answered_paise == 0 && !parts.is_empty(),
-                category: categories.iter().find(|(id, _)| *id == q.txn_id).map_or_else(String::new, |(_, c)| c.clone()),
+                category,
                 account_name,
+                due_paise: open,
                 question: q.clone(),
-                // "Just spending" is never money from before (S5-R1, PF M-5); nor is a split.
-                choices: Choices {
-                    split: !before,
-                    kinds: choices.kinds.iter().copied().filter(|k| !(before && *k == AnswerKind::Myself)).collect(),
-                    ..choices.clone()
-                },
+                choices,
             }
         })
         .collect();

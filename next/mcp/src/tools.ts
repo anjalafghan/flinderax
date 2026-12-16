@@ -12,7 +12,14 @@ export interface ToolDef {
   path: (args: any) => string;
   query?: (args: any) => Record<string, string | number | undefined>;
   input?: z.ZodRawShape;
+  /** What of the answer the connector passes on (all of it when left out). */
+  shape?: (data: any) => unknown;
 }
+
+/** Each row without the keys the page's "What was it?" buttons use (`picker`, `guess`, `start`):
+ * ready writes for the app, many per row, and no use to the connector (answering is the app's). */
+const withoutPicker = (data: unknown) =>
+  Array.isArray(data) ? data.map((row) => (row && typeof row === "object" ? Object.fromEntries(Object.entries(row).filter(([k]) => !["picker", "guess", "start"].includes(k))) : row)) : data;
 
 const year = z.number().int().min(2000).max(2100);
 const month = z.number().int().min(1).max(12);
@@ -52,7 +59,7 @@ export const tools: ToolDef[] = [
   {
     name: "money_cards",
     scopes: MONEY,
-    description: "Credit cards: card_id, name, bank, last 4 digits, and the latest outstanding the person recorded with its change since the one before. What the plan holds back for each card is in money_summary. Amounts in paise.",
+    description: "Credit cards: card_id, name, bank, last 4 digits, and the latest outstanding the person recorded with its change since the one before; total_due_paise is that outstanding across every card. What the plan holds back for each card is in money_summary. Amounts in paise.",
     path: () => "/api/card/get_all_cards",
   },
   {
@@ -63,6 +70,7 @@ export const tools: ToolDef[] = [
     input: { month: z.string().regex(/^\d{4}-\d{2}$/).optional() },
     path: () => "/api/ingest/transactions",
     query: (a) => ({ month: a.month }),
+    shape: withoutPicker,
   },
   {
     name: "money_bills_upcoming",
@@ -85,8 +93,9 @@ export const tools: ToolDef[] = [
   {
     name: "money_questions",
     scopes: MONEY,
-    description: "Money that left the reserve and still needs saying what it was for (\"₹2,380 left the reserve on 8 Dec. What was it?\"), plus those answered in the last 45 days with their answers and the choices (want envelopes, need goals, bills). Answering is done in the app. Amounts in paise.",
+    description: "Money that left the reserve and still needs saying what it was for (\"₹2,380 left the reserve on 8 Dec. What was it?\"), plus those answered in the last 45 days with their answers (said: the answer in words, part by part), what is still due of each (due_paise) and the choices (want envelopes, need goals, bills). Answering is done in the app. Amounts in paise.",
     path: () => "/api/money/questions",
+    shape: withoutPicker,
   },
   {
     name: "money_transfers_in",

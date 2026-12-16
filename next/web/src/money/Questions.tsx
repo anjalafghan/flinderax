@@ -4,12 +4,11 @@ import { MoneyInput } from "@/components/ui/money-input";
 import { Panel, SectionHead, pillClass } from "@/components/ui/panel";
 import { Select } from "@/components/ui/select";
 import { toast } from "@/components/ui/toast";
-import type { AnswerPart, QuestionView } from "@/services/generated";
+import type { AnswerPart, AnswerWrite, PickWrite, PickerPot, PotChoice, QuestionView } from "@/services/generated";
 import { paiseToInput, toPaise } from "@/utils/money";
 import { useAnswer, useClearAnswer, useQuestions } from "./api";
 import { inr } from "./format";
 import { Picker } from "./picker/Picker";
-import { type Pot, fromPart, guessFrom, potWords, saidText, step1, step2, toAnswer } from "./picker/choices";
 
 /** Money that left the reserve: "₹2,380 to <payee> on 8 Dec. What was it?" */
 export function Questions() {
@@ -24,8 +23,8 @@ export function Questions() {
       </Panel>
     );
   if (q.isPending || list.length === 0) return null;
-  const open = list.filter((x) => x.answered_paise < x.amount_paise);
-  const answered = list.filter((x) => x.answered_paise >= x.amount_paise);
+  const open = list.filter((x) => x.due_paise > 0);
+  const answered = list.filter((x) => x.due_paise === 0);
   return (
     <section id="questions" aria-labelledby="questions-h" className="flex flex-col gap-3 scroll-mt-4">
       <SectionHead id="questions-h" title="What was it?" note={open.length > 0 ? `${open.length} to answer` : "All answered"} />
@@ -46,70 +45,72 @@ function Question({ q, onUndo }: { q: QuestionView; onUndo: () => void }) {
   // Parts kept from an answer that no longer fits (after an undo) open the split pre-filled.
   // Earlier parts start the split; the server says when the question is open again (M6).
   const [splitting, setSplitting] = useState(q.parts.length > 0);
-  // Money from before is answered for what is still open of it.
-  const due = q.amount_paise - q.answered_paise;
+  // Money from before is answered for what is still open of it (the server's `due_paise`).
+  const due = q.due_paise;
   const before = q.txn_id.startsWith("before:");
-  const send = (parts: AnswerPart[], dates: boolean, said: string) =>
-    answer.submit(dates ? { txn_id: q.txn_id, parts, dates } : { txn_id: q.txn_id, parts }, () =>
-      toast(said, { action: { label: "Undo", onClick: onUndo } }),
-    );
-  const pick = (pot: Pot, value: string) => {
-    if (pot === "split") return setSplitting(true);
+  const send = (body: AnswerWrite, said: string) => answer.submit(body, () => toast(said, { action: { label: "Undo", onClick: onUndo } }));
+  const pick = (pot: PotChoice, w: PickWrite | null) => {
+    if (pot.finish === "split") return setSplitting(true);
+    if (w?.route !== "answer") return;
     setSplitting(false);
-    send([toAnswer(pot, value, due)], pot === "date", `${potWords(pot)}: ${payeeOf(q)}`);
+    send(w.body, `${pot.label}: ${payeeOf(q)}`);
   };
   return (
     <Panel as="article" id={`question-${q.txn_id}`} className="surface-enter flex flex-col gap-3">
       <Picker
-        source="reserve"
         payee={payeeOf(q)}
         amount={due}
         on={q.on}
         heading={before ? q.text : undefined}
-        // A reopened answer is finished in the split, so that is the pot standing out.
-        guess={q.parts.length > 0 ? "split" : guessFrom("reserve", q.merchant)}
-        choices={q.choices}
-        without={before ? ["date"] : []}
+        guess={q.guess}
+        pots={q.picker}
         pending={answer.isPending}
         onPick={pick}
       />
       <p className="m-0 text-body-sm text-muted-foreground">From {q.account_name}</p>
       {q.reopened && <p className="m-0 text-body-sm text-muted-foreground">Open again, earlier parts pre-filled</p>}
-      {splitting && <Split q={q} due={due} pending={answer.isPending} onSave={(parts) => send(parts, false, `Split: ${payeeOf(q)}`)} start={q.parts} />}
+      {splitting && <Split q={q} due={due} pending={answer.isPending} onSave={(parts) => send({ txn_id: q.txn_id, parts }, `Split: ${payeeOf(q)}`)} />}
       {answer.error && <p className="m-0 text-body-sm text-accent-red">{answer.error.message}</p>}
     </Panel>
   );
 }
 
-type Row = { pot: Pot; amount: string; pick: string };
+type Row = { pot: PickerPot; amount: string; pick: string };
 
 /** A new row's pick: Saved or invested starts on its first way, the rest on nothing. */
-const firstPick = (pot: Pot, q: QuestionView) => (pot === "saved" ? (step2(pot, q.choices)[0]?.value ?? "") : "");
+const firstPick = (pot: PotChoice | undefined) => (pot?.pot === "saved" ? (pot.options[0]?.value ?? "") : "");
 
-/** Rows of (pot, amount, pick); saved only once they add up to the debit. A date is one whole answer, so not a part. */
-function Split({ q, due, pending, onSave, start = [] }: { q: QuestionView; due: number; pending: boolean; onSave: (p: AnswerPart[]) => void; start?: AnswerPart[] }) {
-  const pots = step1("reserve", q.choices).filter((p) => p !== "split" && p !== "date");
-  const first = pots[0] ?? "saved";
-  const [rows, setRows] = useState<Row[]>(
-    start.length > 0 ? start.map((p) => ({ ...fromPart(p), amount: paiseToInput(p.amount_paise) })) : [{ pot: first, amount: "", pick: firstPick(first, q) }],
-  );
+/** A row's part, as the server's pot says (its pick's write, else the pot's own), for the amount typed; null until one is picked. */
+function partOf(pot: PotChoice | undefined, pick: string, amount: number): AnswerPart | null {
+  const w = pot?.options.find((o) => o.value === pick)?.write ?? pot?.write;
+  const part = w?.route === "answer" ? w.body.parts[0] : undefined;
+  return part ? { ...part, amount_paise: amount } : null;
+}
+
+/** Rows of (pot, amount, pick); saved only once they add up to the debit. A date is one whole answer, so not a part (the server's `in_split`). */
+function Split({ q, due, pending, onSave }: { q: QuestionView; due: number; pending: boolean; onSave: (p: AnswerPart[]) => void }) {
+  const pots = q.picker.filter((p) => p.in_split);
+  const potOf = (pot: PickerPot) => pots.find((p) => p.pot === pot);
+  const first = pots[0];
+  const fresh = (): Row => ({ pot: first?.pot ?? "saved", amount: "", pick: firstPick(first) });
+  const [rows, setRows] = useState<Row[]>(q.start.length > 0 ? q.start.map((p) => ({ pot: p.pot, pick: p.pick, amount: paiseToInput(p.amount_paise) })) : [fresh()]);
   const set = (i: number, r: Partial<Row>) => setRows(rows.map((x, j) => (j === i ? { ...x, ...r } : x)));
   const amounts = rows.map((r) => toPaise(r.amount));
   const sum = amounts.reduce<number>((s, a) => s + (a ?? 0), 0);
-  const needsPick = (r: Row) => (r.pot === "goal" || r.pot === "bill") && !r.pick;
-  const valid = amounts.every((a) => a !== null && a > 0) && rows.every((r) => !needsPick(r));
+  const parts = rows.map((r, i) => partOf(potOf(r.pot), r.pick, amounts[i] ?? 0));
+  const valid = amounts.every((a) => a !== null && a > 0) && parts.every((p) => p !== null);
   const left = due - sum;
   return (
     <div className="flex flex-col gap-2">
       {rows.map((r, i) => {
         const n = i + 1;
-        const names = step2(r.pot, q.choices);
+        const names = potOf(r.pot)?.options ?? [];
         return (
           <div key={i} className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
-            <Select aria-label={`What part ${n} was`} value={r.pot} onChange={(e) => set(i, { pot: e.target.value as Pot, pick: firstPick(e.target.value as Pot, q) })} className="sm:max-w-[16rem]">
+            <Select aria-label={`What part ${n} was`} value={r.pot} onChange={(e) => set(i, { pot: e.target.value as PickerPot, pick: firstPick(potOf(e.target.value as PickerPot)) })} className="sm:max-w-[16rem]">
               {pots.map((p) => (
-                <option key={p} value={p}>
-                  {potWords(p)}
+                <option key={p.pot} value={p.pot}>
+                  {p.label}
                 </option>
               ))}
             </Select>
@@ -128,14 +129,14 @@ function Split({ q, due, pending, onSave, start = [] }: { q: QuestionView; due: 
         );
       })}
       <div className="flex flex-wrap items-center gap-2">
-        <button type="button" className={`${pillClass} min-h-11`} onClick={() => setRows([...rows, { pot: first, amount: "", pick: firstPick(first, q) }])}>
+        <button type="button" className={`${pillClass} min-h-11`} onClick={() => setRows([...rows, fresh()])}>
           Add a part
         </button>
         <button
           type="button"
           className={`${pillClass} min-h-11`}
           disabled={pending || !valid || left !== 0}
-          onClick={() => onSave(rows.map((r, i) => toAnswer(r.pot, r.pick, amounts[i]!)))}
+          onClick={() => onSave(parts.filter((p): p is AnswerPart => p !== null))}
         >
           Save the split
         </button>
@@ -149,7 +150,7 @@ function Split({ q, due, pending, onSave, start = [] }: { q: QuestionView; due: 
 
 function Answered({ q }: { q: QuestionView }) {
   const clear = useClearAnswer();
-  const said = saidText(q);
+  const said = q.said.map((p) => `${p.words} ${inr(p.amount_paise)}`).join(", ");
   return (
     <Panel as="article" id={`question-${q.txn_id}`} className="flex flex-wrap items-center justify-between gap-2">
       <div className="flex min-w-0 flex-col gap-0.5">

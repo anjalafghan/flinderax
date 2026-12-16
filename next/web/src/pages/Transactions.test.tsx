@@ -3,14 +3,16 @@ import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/re
 
 import { current as toasts, dismiss } from "@/components/ui/toast";
 import type { TxnRow } from "@/services/generated";
+import { pickers } from "@/money/picker/fixtures";
 import { renderPage } from "@/test/page";
 import { shiftMonth, todayIst } from "@/money/transactions/api";
 import TransactionsPage from "./Transactions";
 
 const realFetch = globalThis.fetch;
 
+/** A row as the server sends it: an HDFC or card debit with its ready picker (made by the Rust picker rules) and the pot it starts on. */
 function row(over: Partial<TxnRow>): TxnRow {
-  return {
+  const t: TxnRow = {
     txn_id: "t",
     occurred_on: "2026-11-10",
     direction: "debit",
@@ -28,14 +30,18 @@ function row(over: Partial<TxnRow>): TxnRow {
     note: null,
     account_side: "spending",
     suggested_category: null,
+    guess: null,
+    picker: null,
     ...over,
   };
+  const bank = t.direction === "debit" && (t.account_side === "spending" || t.account_side === "card");
+  return bank ? { ...t, guess: over.guess ?? "myself", picker: over.picker ?? pickers.bank_rows[t.txn_id] ?? null } : t;
 }
 
 // Newest first, as the server sends them.
 const ROWS: TxnRow[] = [
   row({ txn_id: "tea", occurred_on: "2026-11-12", merchant: "TEA STALL EXAMPLE", amount_paise: 12_000, source: "manual", source_name: "Wallet", category: "food", category_locked: true }),
-  row({ txn_id: "dinner", occurred_on: "2026-11-11", merchant: "CAFE EXAMPLE", amount_paise: 45_000, category: "dates", note: "DATE FOOD", on_statement: true, source: "paste" }),
+  row({ txn_id: "dinner", occurred_on: "2026-11-11", merchant: "CAFE EXAMPLE", amount_paise: 45_000, category: "dates", note: "DATE FOOD", on_statement: true, source: "paste", guess: "date" }),
   row({ txn_id: "cab", occurred_on: "2026-11-11", merchant: null, amount_paise: 30_000, category: "date_travel", source: "sms" }),
   row({ txn_id: "odd", occurred_on: "2026-11-10", merchant: "ZQX EXAMPLE", amount_paise: 5_000, category: "uncategorized", source: "paste" }),
   row({ txn_id: "pay", occurred_on: "2026-11-01", merchant: "DEMO CORP", amount_paise: 5_000_000, direction: "credit", category: "income", source: "email" }),
@@ -154,7 +160,7 @@ describe("Transactions", () => {
     const item = await screen.findByRole("listitem", { name: "ZQX EXAMPLE" });
     const pots = within(within(item).getByRole("group", { name: "What was it? ZQX EXAMPLE" })).getAllByRole("button");
     expect(pots.map((b) => b.textContent)).toEqual(["Just spending", "A date", "Saved or invested"]);
-    // A goal and a bill appear once there is one to name (the goals and fixed payments load).
+    // A goal and a bill appear once there is one to name (the server leaves them out until then).
     expect(pots[0]!.getAttribute("aria-pressed")).toBe("true");
     expect(within(item).getByRole("group", { name: "Categories for ZQX EXAMPLE" })).toBeTruthy();
     fireEvent.click(within(item).getByRole("button", { name: "Groceries" }));
@@ -194,7 +200,7 @@ describe("Transactions", () => {
     // This row's note says DATE FOOD.
     expect(within(item).getByRole("button", { name: "A date" }).getAttribute("aria-pressed")).toBe("true");
     expect(within(item).getByRole("button", { name: "Just spending" }).getAttribute("aria-pressed")).toBe("false");
-    const note = row({ txn_id: "n", merchant: "CAFE TWO", note: "DATE dinner Bastian", category: "food" });
+    const note = row({ txn_id: "n", merchant: "CAFE TWO", note: "DATE dinner Bastian", category: "food", guess: "date" });
     cleanup();
     serve([note]);
     renderPage(<TransactionsPage />);
@@ -226,8 +232,8 @@ describe("Transactions", () => {
         posts.push({ url, body: JSON.parse(String(init.body)), key: new Headers(init.headers).get("Idempotency-Key") });
         return new Response("{}", { status: 200 });
       }
-      if (url.startsWith("/api/ingest/transactions")) return new Response(JSON.stringify([ROWS[3]!]), { status: 200 });
-      if (url.startsWith("/api/goals")) return new Response(JSON.stringify({ goals: [{ id: "shoes", name: "Shoes", bucket: "wants" }, { id: "em", name: "Emergency", bucket: "needs" }], reserve: null }), { status: 200 });
+      // The server builds the goal list from the want goals (a need goal is never offered on a bank row).
+      if (url.startsWith("/api/ingest/transactions")) return new Response(JSON.stringify([{ ...ROWS[3]!, picker: pickers.bank_odd_goals }]), { status: 200 });
       return new Response("[]", { status: 200 });
     }) as unknown as typeof fetch;
     renderPage(<TransactionsPage />);

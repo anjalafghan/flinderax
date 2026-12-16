@@ -324,6 +324,14 @@ pub struct TxnRow {
     /// bus or UTS payee). Only a suggestion: nothing refiles the row until that tap.
     #[sqlx(skip)]
     pub suggested_category: Option<String>,
+    /// A debit's "what was it?" pot to start on (`rules::money::picker::row_guess`): set by the
+    /// transactions list for HDFC, card and Kotak rows.
+    #[sqlx(skip)]
+    pub guess: Option<crate::rules::money::picker::PickerPot>,
+    /// An HDFC or card debit's "what was it?" ready to show (`rules::money::picker::bank_picker`),
+    /// set by the transactions list. A Kotak row uses its question's.
+    #[sqlx(skip)]
+    pub picker: Option<Vec<crate::rules::money::picker::PotChoice>>,
 }
 
 impl TxnRow {

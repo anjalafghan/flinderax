@@ -26,7 +26,10 @@ use crate::{
         ingest as store, ledger,
         ledger::TxnRow,
         merchant_rules,
-        money::{commitments::load_incomes, tap_links},
+        money::{
+            commitments::{list_commitments, load_incomes},
+            plan_for, tap_links,
+        },
     },
     http::{
         auth::{User, protected},
@@ -38,7 +41,11 @@ use crate::{
         alerts::{self, CATEGORIES, Direction, categorize, normalize},
         classify::Rail,
         dates::{month_key_of, month_key_of_index, parse_year_month, parse_ymd_prefix},
-        money::{input::IncomeIn, period::Period},
+        money::{
+            input::{GoalBucket, IncomeIn},
+            period::Period,
+            picker,
+        },
     },
     state::AppState,
 };
@@ -208,7 +215,31 @@ pub async fn list(State(state): State<AppState>, Extension((user_id, _)): User, 
             t.suggested_category = office_travel_suggestion(t).map(str::to_string);
         }
     }
+    with_pickers(&state, &user_id, &mut rows).await?;
     Ok(Json(rows))
+}
+
+/// Each debit's "what was it?" pot to start on, and an HDFC or card debit's ready picker, built
+/// from the want goals (in plan order) and the fixed payments (in their list's order) by
+/// `rules::money::picker`. The plan is read only when a bank debit is listed.
+async fn with_pickers(state: &AppState, user_id: &str, rows: &mut [TxnRow]) -> Result<(), AppError> {
+    let bank = |t: &TxnRow| t.direction == "debit" && matches!(t.account_side.as_str(), "spending" | "card");
+    for t in rows.iter_mut().filter(|t| t.direction == "debit") {
+        t.guess = picker::row_guess(&t.account_side, t.note.as_deref(), t.merchant.as_deref());
+    }
+    if !rows.iter().any(bank) {
+        return Ok(());
+    }
+    let (_, plan) = plan_for(state, user_id).await?;
+    let mut conn = state.db.acquire().await?;
+    let commitments = list_commitments(&mut conn, user_id).await?;
+    let goals: Vec<(&str, &str, GoalBucket)> = plan.budget.goals.iter().map(|g| (g.id.as_str(), g.name.as_str(), g.bucket)).collect();
+    let fixed: Vec<(&str, &str, bool)> = commitments.iter().map(|c| (c.label.as_str(), c.category.as_str(), c.active)).collect();
+    let choices = picker::bank_choices(&goals, &fixed);
+    for t in rows.iter_mut().filter(|t| bank(t)) {
+        t.picker = Some(picker::bank_picker(&picker::BankRowRef { txn_id: &t.txn_id, category: &t.category, amount_paise: t.amount_paise }, &choices));
+    }
+    Ok(())
 }
 
 /// "Office travel?" for an unlocked debit filed as transport, other or not filed whose payee reads

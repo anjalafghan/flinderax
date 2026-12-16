@@ -40,6 +40,7 @@ const plan = {
     { commitment_id: "office", label: "office travel", spread: true, amount_paise: 200_000, paid_paise: 41_200, left_paise: 158_800, day_passed: false },
     { commitment_id: "sip", label: "SIP", spread: false, amount_paise: 2_500_000, paid_paise: 2_500_000, left_paise: 0, day_passed: true },
   ],
+  fixed_left_paise: 158_800,
   dates_pot: { budget_paise: 1_600_000, partner_paise: 800_000, your_budget_paise: 800_000, spent_paise: 1_306_600, planned_paise: 0, left_paise: 293_400 },
 } as unknown as Plan;
 
