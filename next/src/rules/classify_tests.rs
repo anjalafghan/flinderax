@@ -175,6 +175,10 @@ fn the_rail_order_keeps_each_reader_right() {
     assert_eq!(rail_of(d, Some("IMPS-612345678908-RAVI KUMAR-KKBK-XXXXXXX1234-SELF"), None), Some(Rail::SelfTransfer));
     assert_eq!(rail_of(d, Some("SELFCARE CLINIC"), None), None, "a whole word");
     assert_eq!(rail_of(d, None, None), None);
+    // Review: INTEREST is asked before CRED, so a credit that says both is interest (and loses CRED
+    // handling). Pinned so a reorder is a decision, not an accident.
+    assert_eq!(rail_of(c, Some("INTEREST PAID VIA CRED"), None), Some(Rail::Interest));
+    assert_eq!(rail_of(c, Some("Interest credited"), Some("ACME PAID VIA CRED")), Some(Rail::Interest), "the CRED tag on the payee too");
 }
 
 #[test]
@@ -232,7 +236,7 @@ async fn the_migration_fill_agrees_with_rail_of_on_every_fixture() {
     assert_eq!(rows.len(), n);
     let mut each = std::collections::HashSet::new();
     for (d, raw, merchant, stored) in &rows {
-        let want = rail_of(if d == "credit" { Direction::Credit } else { Direction::Debit }, raw.as_deref(), merchant.as_deref());
+        let want = rail_of(Direction::parse(d), raw.as_deref(), merchant.as_deref());
         assert_eq!(Rail::parse(stored.as_deref()), want, "{d} {raw:?} {merchant:?}");
         each.insert(want);
     }

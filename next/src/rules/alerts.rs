@@ -23,6 +23,11 @@ impl Direction {
             Direction::Credit => "credit",
         }
     }
+
+    /// The stored direction; anything but "credit" is a debit (the schema's CHECK allows no other).
+    pub fn parse(s: &str) -> Self {
+        if s == "credit" { Direction::Credit } else { Direction::Debit }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

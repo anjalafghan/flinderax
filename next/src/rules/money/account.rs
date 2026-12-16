@@ -94,11 +94,14 @@ impl Account {
     }
 
     /// Its debits are spending, counted against the allowance: the spending account's, and an
-    /// unlocked wallet's or cash wallet's whatever its role (a cash wallet keeps the default `Other`
-    /// role: an ATM withdrawal into it is filed `transfer`, so what is paid from it must count here,
-    /// or cash spending would never reach the allowance).
+    /// unlocked wallet's, and an unlocked cash wallet's unless it is the reserve (a cash wallet keeps
+    /// the default `Other` role: an ATM withdrawal into it is filed `transfer`, so what is paid from
+    /// it must count here, or cash spending would never reach the allowance; a reserve one is already
+    /// in `Accounts.reserve` and would be counted twice).
     pub fn counts_spending(&self) -> bool {
-        self.side() == Role::Spending || (matches!(self.kind, Kind::Wallet | Kind::Cash) && !self.locked)
+        self.side() == Role::Spending
+            || (self.kind == Kind::Wallet && !self.locked)
+            || (self.kind == Kind::Cash && !self.locked && self.role != Role::Reserve)
     }
 
     /// Payments are typed into it by hand (a cash wallet); a bank's arrive by text or statement.
@@ -179,13 +182,17 @@ mod tests {
     }
 
     #[test]
-    fn a_cash_wallet_counts_its_spending_whatever_its_role() {
+    fn a_cash_wallet_counts_its_spending_unless_it_is_the_reserve() {
         // Simplify review, "possible money bug": a cash wallet keeps the default role `other`, and
         // the ATM cash moved into it is a transfer, so its own debits are the spending.
-        for role in ["other", "spending", "reserve"] {
+        for role in ["other", "spending"] {
             let cash = Account::from_columns("cash", role, false, None);
             assert!(cash.counts_spending(), "{role}");
         }
+        // Review fix: a cash account with role reserve already sits in `Accounts.reserve`; counting
+        // its debits as spending too would count it twice.
+        let reserve_cash = Account::from_columns("cash", "reserve", false, None);
+        assert!(!reserve_cash.counts_spending(), "a reserve cash account is the reserve, not spending");
         let cash = Account::from_columns("cash", "other", false, None);
         assert!(!cash.is_transfer_side(), "never half of a transfer");
         assert!(!Account::from_columns("cash", "other", true, None).counts_spending(), "a locked cash wallet is not spent from");

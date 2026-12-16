@@ -381,14 +381,33 @@ pub async fn rail<'e>(db: impl SqliteExecutor<'e>, user_id: &str, txn_id: &str) 
     Ok(Rail::parse(stored.as_deref()))
 }
 
+/// Every row's rail decided again by `rules::classify::rail_of`, written only where it differs: the
+/// one authority, run when the database is opened. Migration 0030's SQL fill only approximates it,
+/// so a text stored before that deploy may carry the SQL's answer until this runs. Returns how many
+/// rows changed.
+pub async fn recompute_rails(db: &sqlx::SqlitePool) -> sqlx::Result<u64> {
+    type Stored = (String, String, Option<String>, Option<String>, Option<String>);
+    let rows: Vec<Stored> = sqlx::query_as("SELECT txn_id, direction, raw_text, merchant, rail FROM transactions").fetch_all(db).await?;
+    let mut changed = 0;
+    let mut tx = db.begin().await?;
+    for (txn_id, direction, raw, merchant, stored) in rows {
+        let rail = rail_of(Direction::parse(&direction), raw.as_deref(), merchant.as_deref());
+        if rail != Rail::parse(stored.as_deref()) {
+            sqlx::query("UPDATE transactions SET rail = ? WHERE txn_id = ?").bind(rail.map(Rail::as_str)).bind(&txn_id).execute(&mut *tx).await?;
+            changed += 1;
+        }
+    }
+    tx.commit().await?;
+    Ok(changed)
+}
+
 /// Decides a row's rail again from its stored direction, text and payee: after a statement line
 /// replaced its text, or its payee was renamed (the CRED tag is read from the payee too).
 pub async fn refresh_rail(db: &mut SqliteConnection, txn_id: &str) -> sqlx::Result<()> {
     let row: Option<(String, Option<String>, Option<String>)> =
         sqlx::query_as("SELECT direction, raw_text, merchant FROM transactions WHERE txn_id = ?").bind(txn_id).fetch_optional(&mut *db).await?;
     if let Some((direction, raw, merchant)) = row {
-        let direction = if direction == Direction::Credit.as_str() { Direction::Credit } else { Direction::Debit };
-        let rail = rail_of(direction, raw.as_deref(), merchant.as_deref()).map(Rail::as_str);
+        let rail = rail_of(Direction::parse(&direction), raw.as_deref(), merchant.as_deref()).map(Rail::as_str);
         sqlx::query("UPDATE transactions SET rail = ? WHERE txn_id = ?").bind(rail).bind(txn_id).execute(&mut *db).await?;
     }
     Ok(())
@@ -473,7 +492,7 @@ pub async fn insert_manual(db: &mut SqliteConnection, t: &NewManual<'_>, now: Of
     .bind(format!("manual:{txn_id}"))
     .bind(crate::time::to_rfc3339(now))
     // A hand entry has no text: only its payee can say anything (`rules::classify::rail_of`).
-    .bind(rail_of(if t.direction == Direction::Credit.as_str() { Direction::Credit } else { Direction::Debit }, None, t.merchant).map(Rail::as_str))
+    .bind(rail_of(Direction::parse(t.direction), None, t.merchant).map(Rail::as_str))
     .execute(db)
     .await?;
     Ok(txn_id)

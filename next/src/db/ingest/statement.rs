@@ -170,7 +170,7 @@ pub async fn insert(conn: &mut SqliteConnection, user_id: &str, r: &NewRow<'_>) 
     .bind(r.dedupe_key)
     .bind(r.rrn)
     .bind(r.note)
-    .bind(rail_of(if r.direction == Direction::Credit.as_str() { Direction::Credit } else { Direction::Debit }, Some(r.raw), r.merchant).map(Rail::as_str))
+    .bind(rail_of(Direction::parse(r.direction), Some(r.raw), r.merchant).map(Rail::as_str))
     .execute(conn)
     .await?;
     Ok(())

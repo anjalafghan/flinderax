@@ -42,6 +42,12 @@ pub async fn connect_and_migrate(database_url: &str) -> anyhow::Result<SqlitePoo
     // A few pooled connections: SQLite serialises writers anyway.
     let pool = SqlitePoolOptions::new().min_connections(1).max_connections(3).connect_with(sqlite_options(database_url)?).await?;
     sqlx::migrate!().run(&pool).await?;
+    // Review 1.2: `rules::classify` is the one authority on a row's rail; the migration's SQL fill
+    // only approximates it. A count only, never a row's text.
+    let corrected = ledger::recompute_rails(&pool).await?;
+    if corrected > 0 {
+        tracing::info!(corrected, "rails decided again");
+    }
     if let Err(e) = sqlx::query("PRAGMA optimize").execute(&pool).await {
         tracing::error!("PRAGMA optimize failed: {e}");
     }
@@ -102,6 +108,45 @@ mod tests {
         sqlx::query("DELETE FROM accounts WHERE account_id = 'a'").execute(&pool).await.unwrap();
         let gone: Option<String> = sqlx::query_scalar("SELECT account_id FROM transactions WHERE txn_id = 't'").fetch_one(&pool).await.unwrap();
         assert_eq!(gone, None);
+        pool.close().await;
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Review 1.2 fix: the migration's SQL fill only approximates `rules::classify::rail_of`, so a
+    /// text stored before the deploy may get the SQL's answer. Opening the database decides every
+    /// row's rail again in Rust: these four, which the SQL reads wrongly, end as `rail_of` says.
+    #[tokio::test]
+    async fn opening_the_database_corrects_rails_the_sql_fill_got_wrong() {
+        use crate::rules::{alerts::Direction, classify::{rail_of, Rail}};
+        let dir = std::env::temp_dir().join(format!("joy-next-rails-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let options = sqlx::sqlite::SqliteConnectOptions::new().filename(dir.join("t.db")).create_if_missing(true);
+        let pool = sqlx::sqlite::SqlitePoolOptions::new().max_connections(1).connect_with(options).await.unwrap();
+        sqlx::migrate!().run_to(20270101000018, &pool).await.unwrap();
+        sqlx::query("INSERT INTO users (user_id, user_name, user_password, user_role) VALUES ('u', 'u', 'x', 'user')").execute(&pool).await.unwrap();
+        let rows = [
+            ("far", "debit", "Rs 300 withdrawn from A/c XX12 via UPI to ZOMATO on 01-12-26. Not you? Block card via ATM / NetBanking", None::<Rail>),
+            ("lines", "debit", "ATM\ncash", None),
+            ("spaces", "debit", "Rs 500 paid at  ATM S1AW0123", Some(Rail::Atm)),
+            ("note", "credit", "X PAID VIA CRED(VALUE DATE: 1) (NOTE)", None),
+        ];
+        for (id, d, text, _) in &rows {
+            sqlx::query("INSERT INTO transactions (txn_id, user_id, occurred_on, direction, amount_paise, source, dedupe_key, raw_text) VALUES (?, 'u', '2026-12-01', ?, 1, 'sms', ?, ?)")
+                .bind(id).bind(d).bind(id).bind(text).execute(&pool).await.unwrap();
+        }
+        sqlx::migrate!().run(&pool).await.unwrap();
+        let sql_wrong: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM transactions WHERE (txn_id = 'spaces') = (rail IS NULL)").fetch_one(&pool).await.unwrap();
+        assert_eq!(sql_wrong, 4, "the SQL fill reads all four wrongly");
+        pool.close().await;
+        let url = format!("sqlite://{}", dir.join("t.db").display());
+        let pool = super::connect_and_migrate(&url).await.unwrap();
+        for (id, d, text, want) in &rows {
+            let stored: Option<String> = sqlx::query_scalar("SELECT rail FROM transactions WHERE txn_id = ?").bind(id).fetch_one(&pool).await.unwrap();
+            assert_eq!(rail_of(Direction::parse(d), Some(text), None), *want, "{id}");
+            assert_eq!(Rail::parse(stored.as_deref()), *want, "{id}");
+        }
+        // Again: nothing left to change.
+        assert_eq!(super::ledger::recompute_rails(&pool).await.unwrap(), 0);
         pool.close().await;
         std::fs::remove_dir_all(dir).unwrap();
     }

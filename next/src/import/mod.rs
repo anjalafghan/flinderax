@@ -434,8 +434,7 @@ async fn fill_rails(conn: &mut SqliteConnection) -> anyhow::Result<()> {
     let rows: Vec<(String, String, Option<String>, Option<String>)> =
         sqlx::query_as("SELECT txn_id, direction, raw_text, merchant FROM transactions ORDER BY rowid").fetch_all(&mut *conn).await?;
     for (txn_id, direction, raw, merchant) in rows {
-        let direction = if direction == Direction::Credit.as_str() { Direction::Credit } else { Direction::Debit };
-        if let Some(rail) = crate::rules::classify::rail_of(direction, raw.as_deref(), merchant.as_deref()) {
+        if let Some(rail) = crate::rules::classify::rail_of(Direction::parse(&direction), raw.as_deref(), merchant.as_deref()) {
             sqlx::query("UPDATE transactions SET rail = ? WHERE txn_id = ?").bind(rail.as_str()).bind(&txn_id).execute(&mut *conn).await?;
         }
     }
