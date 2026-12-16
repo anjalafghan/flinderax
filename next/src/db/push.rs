@@ -34,11 +34,12 @@ pub async fn remove(db: &SqlitePool, id: i64) -> sqlx::Result<()> {
     Ok(())
 }
 
-/// Bank texts joy couldn't read, kept 30 days.
-async fn texts_to_sort(db: &SqlitePool, user_id: &str, today: Date) -> sqlx::Result<usize> {
+/// Bank texts joy couldn't read, kept 30 days: received since local midnight 30 days ago.
+async fn texts_to_sort(db: &SqlitePool, user_id: &str, today: Date, offset_minutes: i64) -> sqlx::Result<usize> {
+    let since = crate::time::local_instant(today - Duration::days(30), "00:00", offset_minutes).map_or_else(|| (today - Duration::days(30)).to_string(), crate::time::to_rfc3339);
     let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM unrecognized_alerts WHERE user_id = ? AND received_at >= ?")
         .bind(user_id)
-        .bind((today - Duration::days(30)).to_string())
+        .bind(since)
         .fetch_one(db)
         .await?;
     Ok(usize::try_from(n).unwrap_or(0))
@@ -72,7 +73,7 @@ pub async fn counts(db: &SqlitePool, user_id: &str, slot: Slot, today: Date, off
     let mut c = with_people(c, &people, &dates, &followups, &marks, today);
     if slot == Slot::Morning {
         c.dates_to_confirm = crate::jar::pending::pending(db, user_id, today, offset_minutes).await.map_or(0, |v| v.len());
-        c.texts_to_sort = texts_to_sort(db, user_id, today).await?;
+        c.texts_to_sort = texts_to_sort(db, user_id, today, offset_minutes).await?;
     }
     // M18: the evening of a week's first day carries how last week ended, as the app's `ended` does.
     let last = &p.week.last;

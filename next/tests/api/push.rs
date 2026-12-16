@@ -33,8 +33,12 @@ impl Sender for Recording {
 }
 
 async fn app(token: Option<&str>, sender: Arc<Recording>) -> TestApp {
+    app_at(NOW, token, sender).await
+}
+
+async fn app_at(now: OffsetDateTime, token: Option<&str>, sender: Arc<Recording>) -> TestApp {
     let token = token.map(str::to_string);
-    app_with(move |s| s.at(NOW).with_push(token.as_deref(), Some(sender)), |_| axum::Router::new()).await
+    app_with(move |s| s.at(now).with_push(token.as_deref(), Some(sender)), |_| axum::Router::new()).await
 }
 
 async fn person(t: &TestApp) -> Session {
@@ -176,4 +180,43 @@ async fn people_and_health_join_the_digests_as_counts() {
         ]
     );
     assert!(bodies.iter().all(|b| !b.contains("Secret") && !b.contains("book")));
+}
+
+/// The digest's day is India's: one second before midnight there it is still the 10th (the 11th's
+/// bill is tomorrow's); at midnight, 18:30 UTC, the 11th has begun and the bill is today's.
+#[tokio::test]
+async fn the_day_turns_at_midnight_in_india_not_utc() {
+    let before = Arc::new(Recording::default());
+    let t = app_at(datetime!(2026-12-10 18:29:59 UTC), Some(TOKEN), before.clone()).await;
+    let a = person(&t).await;
+    bill_on_the_11th(&t, &a).await;
+    subscribe(&t, &a, "https://push.example/late").await;
+    run(&t, "evening", Some(TOKEN)).await;
+    run(&t, "morning", Some(TOKEN)).await;
+    let bodies: Vec<String> = before.sent.lock().unwrap().iter().map(|(_, b)| b.clone()).collect();
+    assert_eq!(bodies, vec!["Tomorrow: 1 bill.".to_string()], "the morning of the 10th has no bill today");
+
+    let after = Arc::new(Recording::default());
+    let t = app_at(datetime!(2026-12-10 18:30:00 UTC), Some(TOKEN), after.clone()).await;
+    let a = person(&t).await;
+    bill_on_the_11th(&t, &a).await;
+    subscribe(&t, &a, "https://push.example/early").await;
+    run(&t, "morning", Some(TOKEN)).await;
+    run(&t, "evening", Some(TOKEN)).await;
+    let bodies: Vec<String> = after.sent.lock().unwrap().iter().map(|(_, b)| b.clone()).collect();
+    assert_eq!(bodies, vec!["Today: 1 bill.".to_string()], "on the 11th the bill is today's, and nothing is due the 12th");
+}
+
+async fn bill_on_the_11th(t: &TestApp, s: &Session) {
+    let p = format!("pm{}", COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+    t.exec(&format!(
+        "INSERT INTO accounts (account_id, user_id, name, kind, balance_paise, base_paise, role, locked, balance_as_of, balance_source, last_4_digits) VALUES
+            ('{p}hdfc', '{u}', 'HDFC', 'bank', 3500000, 3500000, 'spending', 0, '2026-12-10T00:00:00Z', 'typed', '2222');
+         INSERT INTO income_sources (income_id, user_id, label, amount_paise, day_of_month, account_id, created_at)
+            VALUES ('{p}pay', '{u}', 'Salary', 9500000, 30, '{p}hdfc', '2026-01-01T00:00:00Z');
+         INSERT INTO commitments (commitment_id, user_id, label, amount_paise, day_of_month, account_id, created_at)
+            VALUES ('{p}bill', '{u}', 'Water', 50000, 11, '{p}hdfc', '2026-01-01T00:00:00Z');",
+        u = s.user_id
+    ))
+    .await;
 }
