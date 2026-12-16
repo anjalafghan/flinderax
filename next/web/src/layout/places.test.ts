@@ -58,6 +58,7 @@ describe("places", () => {
     expect(subTabFor("/money")?.label).toBe("Overview");
     expect(subTabFor("/money/cards/c1")?.label).toBe("Cards");
     expect(subTabFor("/money/transactions")?.label).toBe("Spending");
+    expect(subTabFor("/money/transactions/payees")?.label).toBe("Spending");
     expect(subTabsFor("/people")).toBe(US_TABS);
     expect(subTabFor("/people")?.label).toBe("People");
     expect(subTabFor("/people/p1")?.label).toBe("People");

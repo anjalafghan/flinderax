@@ -1,0 +1,96 @@
+import { useState } from "react";
+
+import { Panel, PillLink, SectionHead, pillClass } from "@/components/ui/panel";
+import { Select } from "@/components/ui/select";
+import { toast } from "@/components/ui/toast";
+import { inr, shortDate } from "@/money/format";
+import { useCategorizePayee, usePayees } from "@/money/transactions/api";
+import { CATEGORIES, categoryLabel } from "@/money/transactions/categories";
+import type { PayeeRow } from "@/services/generated";
+
+const FILED = CATEGORIES.filter((c) => c.value !== "uncategorized");
+
+function Payee({ p }: { p: PayeeRow }) {
+  const file = useCategorizePayee();
+  const [category, setCategory] = useState(p.suggestion ?? "");
+  const [remember, setRemember] = useState(true);
+  const submit = () =>
+    file.submit({ payee: p.payee, category, remember }, (r) => toast(`Filed ${r.updated} from ${p.payee} under ${categoryLabel(category)}`));
+  return (
+    <li aria-label={p.payee} className="flex flex-col gap-2 border-b border-separator py-3 last:border-b-0">
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <p className="m-0 truncate text-label-md text-foreground">{p.payee}</p>
+          <p className="m-0 text-body-sm text-muted-foreground">
+            {p.count} {p.count === 1 ? "payment" : "payments"} · last {shortDate(p.last_on)}
+          </p>
+          {p.sample && p.sample !== p.payee && <p className="m-0 truncate font-mono text-body-sm text-muted-foreground">{p.sample}</p>}
+        </div>
+        <p className="m-0 shrink-0 font-mono text-metric-md tabular-nums text-foreground">{inr(p.paise)}</p>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <Select
+          aria-label={`Category for ${p.payee}`}
+          value={category}
+          onChange={(e) => setCategory(e.target.value)}
+          disabled={file.isPending}
+          className="h-11 w-auto min-w-40 md:h-9"
+        >
+          {!category && <option value="">Pick a category</option>}
+          {FILED.map((c) => (
+            <option key={c.value} value={c.value}>
+              {c.label}
+            </option>
+          ))}
+        </Select>
+        <label className="inline-flex items-center gap-1.5 text-body-sm text-muted-foreground">
+          <input type="checkbox" className="accent-foreground" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
+          Remember for next time
+        </label>
+        <button type="button" className={`${pillClass} ml-auto`} disabled={!category || file.isPending} onClick={submit}>
+          File {p.count}
+        </button>
+      </div>
+      {file.error && (
+        <p role="alert" className="m-0 text-body-sm text-accent-red">
+          {file.error.message}
+        </p>
+      )}
+    </li>
+  );
+}
+
+/**
+ * Money › Spending › Sort by payee: the payees behind the last year's uncategorised payments, most
+ * money first, each filed in one go (every one of its rows, by hand), remembered for next time unless
+ * unticked. The list and the suggestions come from the server (`rules::payees`).
+ */
+export default function PayeesPage() {
+  const payees = usePayees();
+  const list = payees.data?.payees ?? [];
+  return (
+    <main id="main" tabIndex={-1} className="mx-auto flex w-full max-w-[1200px] flex-col gap-6 px-4 py-6 md:px-8 md:py-8">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="m-0 text-page-title text-foreground">Sort by payee</h1>
+        <PillLink to="/money/transactions">Back to Spending</PillLink>
+      </div>
+      {payees.error && <Panel role="alert">{payees.error.message}</Panel>}
+      {payees.data && (
+        <section aria-labelledby="payees-h" className="flex flex-col gap-3">
+          <SectionHead id="payees-h" title="Uncategorised payees" note={`${inr(payees.data.total_uncategorized_paise)} uncategorised in the last year`} />
+          <Panel as="div" className="py-1 md:py-2">
+            {list.length === 0 ? (
+              <p className="m-0 py-3 text-body-md text-muted-foreground">Every payment of the last year is filed.</p>
+            ) : (
+              <ul className="m-0 list-none p-0">
+                {list.map((p) => (
+                  <Payee key={p.payee} p={p} />
+                ))}
+              </ul>
+            )}
+          </Panel>
+        </section>
+      )}
+    </main>
+  );
+}

@@ -59,7 +59,10 @@ export default function TransactionsPage() {
     <main id="main" tabIndex={-1} className="mx-auto flex w-full max-w-[1200px] flex-col gap-6 px-4 py-6 md:px-8 md:py-8">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="m-0 text-page-title text-foreground">Transactions</h1>
-        <PillLink to="/money">Back to Money</PillLink>
+        <div className="flex flex-wrap gap-2">
+          <PillLink to="/money/transactions/payees">Sort by payee</PillLink>
+          <PillLink to="/money">Back to Money</PillLink>
+        </div>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">

@@ -4,12 +4,13 @@
 import { useQuery } from "@tanstack/react-query";
 
 import api from "@/services/api";
-import type { Created, CreateTxn, TxnId, TxnRow, UpdateResult, UpdateTxn } from "@/services/generated";
+import type { Categorized, CategorizePayee, Created, CreateTxn, PayeeList, TxnId, TxnRow, UpdateResult, UpdateTxn } from "@/services/generated";
 import { moneyKeys, useWrite } from "../api";
 
 export const txnKeys = {
   all: ["transactions"] as const,
   month: (month: string) => ["transactions", month] as const,
+  payees: ["transactions", "payees"] as const,
 };
 
 export const useTxns = (month: string) =>
@@ -18,10 +19,16 @@ export const useTxns = (month: string) =>
     queryFn: () => api.get<TxnRow[]>(`/api/ingest/transactions?month=${month}`).then((r) => r.data),
   });
 
+/** The payees behind the last year's uncategorised debits (`GET /api/ingest/payees`). */
+export const usePayees = () =>
+  useQuery({ queryKey: txnKeys.payees, queryFn: () => api.get<PayeeList>("/api/ingest/payees").then((r) => r.data) });
+
 const refreshed = [txnKeys.all, moneyKeys.accounts, moneyKeys.groups] as const;
 
 export const useUpdateTxn = () => useWrite<UpdateTxn, UpdateResult>("/api/ingest/transactions/update", refreshed);
 export const useCreateTxn = () => useWrite<CreateTxn, Created>("/api/ingest/transactions/create", refreshed);
+/** Files every one of a payee's listed rows (and remembers the payee when asked). */
+export const useCategorizePayee = () => useWrite<CategorizePayee, Categorized>("/api/ingest/payees/categorize", refreshed);
 export const useDeleteTxn = () => useWrite<TxnId>("/api/ingest/transactions/delete", refreshed);
 
 /** Today in India as "YYYY-MM-DD": the server's day (it runs at +05:30). */
