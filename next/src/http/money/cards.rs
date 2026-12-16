@@ -168,9 +168,31 @@ pub struct CardRef {
 
 /// `POST /api/card/delete`: its snapshots, EMIs and pending charges go with it.
 pub async fn delete(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<CardRef>) -> Result<Json<CardId>, AppError> {
-    let (mut tx, _) = begin_write(&state, &user_id).await?;
+    let (mut tx, settled) = super::begin_write_settled(&state, &user_id).await?;
+    if !card_is_theirs(&mut tx, &user_id, &p.card_id).await? {
+        return Err(not_found(CARD_NOT_FOUND));
+    }
+    // A card still in use stays (batch A fix round 1, I3): the payments it pays would lose their
+    // payer, and an unpaid bill or held card money would vanish from the plan.
+    let month = month_key_of(state.today());
+    let paying = db::payments_paid_by(&mut tx, &user_id, &p.card_id, &month).await?;
+    if !paying.is_empty() {
+        let names = paying.join(", ");
+        let verb = if paying.len() == 1 { "is" } else { "are" };
+        return Err(unprocessable(format!("{names} {verb} paid by this card. End those payments or move them to another card or account first.")));
+    }
+    if let Some(c) = settled.input.cards.iter().find(|c| c.card_id == p.card_id) {
+        if c.due_now > 0 {
+            return Err(unprocessable(format!("This card has a bill of ₹{} not paid yet. Pay it first.", validate::plain_rupees(c.due_now))));
+        }
+        let billed_to = c.statement_date.or(c.last_updated);
+        let held: i64 = c.bought.iter().filter(|(on, _)| billed_to.is_none_or(|b| *on > b)).map(|(_, paise)| paise).sum();
+        if held > 0 {
+            return Err(unprocessable(format!("This card holds ₹{} for a purchase its next bill will carry. Delete it once that bill is paid.", validate::plain_rupees(held))));
+        }
+    }
     // Its EMIs end in the plan first (their card is about to go, S6-R1).
-    crate::db::money::commitments::end_card_emis_of(&mut tx, &user_id, &p.card_id, &month_key_of(state.today())).await?;
+    crate::db::money::commitments::end_card_emis_of(&mut tx, &user_id, &p.card_id, &month).await?;
     if !db::delete_card(&mut tx, &user_id, &p.card_id).await? {
         return Err(not_found(CARD_NOT_FOUND));
     }

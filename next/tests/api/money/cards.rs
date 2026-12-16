@@ -745,3 +745,42 @@ async fn a_pending_charge_is_typed_in_rupees() {
         assert_eq!(post_as(&t, &me, "/api/card/pending/create", bad.clone()).await.status, StatusCode::UNPROCESSABLE_ENTITY, "{bad}");
     }
 }
+
+/// Batch A fix round 1 (I3): a card is not deleted while it pays an active payment, has a bill
+/// unpaid, or holds card money for a purchase not billed yet; the answer says what to do first.
+/// Its own EMIs end with it as before (`deleting_a_card_ends_its_emis_in_the_plan`).
+#[tokio::test]
+async fn a_card_in_use_is_not_deleted() {
+    let t = app().await;
+    let me = person(&t).await;
+    let kotak = account(&t, &me, "Kotak", "reserve", 0).await;
+    let refused = |r: &Res| {
+        assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.text);
+        r.json["message"].as_str().unwrap().to_string()
+    };
+    // A payment it pays.
+    let id = card(&t, &me, Some((23, 13)), Some(&kotak)).await;
+    let netflix = ok(&t, &me, "/api/plan/commitment/create", json!({"label": "Netflix", "amount_paise": 64_900, "day_of_month": 10, "category": "subscriptions", "frequency": "monthly", "card_id": id})).await["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let r = post_as(&t, &me, "/api/card/delete", json!({"card_id": id})).await;
+    assert_eq!(refused(&r), "Netflix is paid by this card. End those payments or move them to another card or account first.");
+    // Ended, it no longer holds the card.
+    t.exec(&format!("UPDATE commitments SET active = 0 WHERE commitment_id = '{netflix}'")).await;
+    // A bill not paid yet.
+    snapshot(&t, &me, &id, json!({"total_due_paise": 50_000, "outstanding_paise": 50_000})).await;
+    let r = post_as(&t, &me, "/api/card/delete", json!({"card_id": id})).await;
+    assert_eq!(refused(&r), "This card has a bill of ₹500 not paid yet. Pay it first.");
+    snapshot(&t, &me, &id, json!({"total_due_paise": 0, "outstanding_paise": 0})).await;
+    // An envelope bought on it, not billed yet.
+    t.exec(&format!(
+        "INSERT INTO take_backs (take_back_id, user_id, reason, amount_paise, to_spending, on_day, created_at, card_id) VALUES ('tb{id}', '{}', 'treat', 30000, 0, '2026-10-04', '2026-10-04T04:30:00Z', '{id}')",
+        me.user_id
+    ))
+    .await;
+    let r = post_as(&t, &me, "/api/card/delete", json!({"card_id": id})).await;
+    assert_eq!(refused(&r), "This card holds ₹300 for a purchase its next bill will carry. Delete it once that bill is paid.");
+    t.exec(&format!("DELETE FROM take_backs WHERE take_back_id = 'tb{id}'")).await;
+    assert_eq!(post_as(&t, &me, "/api/card/delete", json!({"card_id": id})).await.status, StatusCode::OK);
+}

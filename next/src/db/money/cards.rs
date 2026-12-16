@@ -271,6 +271,23 @@ pub async fn card_spends(conn: &mut SqliteConnection, user_id: &str, from: Date,
 
 // ---------- the card routes' SQL (`http::money::cards`) ----------
 
+/// The labels of the payments `card_id` pays that are still running in `month` (`YYYY-MM`), its
+/// own EMIs left out (they end with the card).
+pub async fn payments_paid_by(conn: &mut SqliteConnection, user_id: &str, card_id: &str, month: &str) -> sqlx::Result<Vec<String>> {
+    sqlx::query_scalar(
+        "SELECT label FROM commitments
+          WHERE user_id = ?1 AND card_id = ?2 AND active = 1 AND (end_month IS NULL OR end_month >= ?3)
+            AND commitment_id NOT IN (SELECT emi_id FROM card_emis WHERE card_id = ?2)
+          ORDER BY label",
+    )
+    .bind(user_id)
+    .bind(card_id)
+    .bind(month)
+    .fetch_all(conn)
+    .await
+}
+
+
 /// What a card is written with (create and update).
 pub struct CardWrite<'a> {
     pub card_name: &'a str,

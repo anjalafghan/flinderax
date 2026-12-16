@@ -139,7 +139,7 @@ export function CardSettings({ card }: { card: CardDetail }) {
         </div>
         {asking && (
           <div role="group" aria-label="Delete this card" className="surface-enter flex flex-wrap items-center gap-2">
-            <p className="m-0 text-body-sm text-foreground">Delete {card.card_name}? Its figures, EMIs and pending charges go too.</p>
+            <p className="m-0 text-body-sm text-foreground">Delete {card.card_name}? Its figures, EMIs and pending charges go too. Payments it pays must be ended or moved first, and its bill paid.</p>
             <button
               type="button"
               className={pillClass}

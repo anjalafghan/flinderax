@@ -82,7 +82,7 @@ describe("Card settings", () => {
     show(<CardSettings card={card} />);
     fireEvent.click(screen.getByRole("button", { name: "Card settings" }));
     fireEvent.click(screen.getByRole("button", { name: "Delete card" }));
-    expect(screen.getByText("Delete Everyday Card? Its figures, EMIs and pending charges go too.")).toBeTruthy();
+    expect(screen.getByText("Delete Everyday Card? Its figures, EMIs and pending charges go too. Payments it pays must be ended or moved first, and its bill paid.")).toBeTruthy();
     expect(posts.length).toBe(0);
     fireEvent.click(screen.getByRole("button", { name: "Yes, delete it" }));
     await waitFor(() => expect(posts.length).toBe(1));
