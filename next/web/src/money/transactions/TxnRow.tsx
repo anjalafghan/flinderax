@@ -96,7 +96,7 @@ export function TxnRow({ t }: { t: Txn }) {
           </span>
         )}
         {t.merchant?.trim() && (
-          <label className="inline-flex items-center gap-1.5 text-body-sm text-muted-foreground">
+          <label className="inline-flex min-h-11 items-center gap-1.5 text-body-sm text-muted-foreground md:min-h-9">
             <input type="checkbox" className="accent-foreground" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
             Remember for {payee}
           </label>

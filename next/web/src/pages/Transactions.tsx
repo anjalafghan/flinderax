@@ -127,7 +127,7 @@ export default function TransactionsPage() {
             {shown.length === 0 ? (
               <p className="m-0 py-3 text-body-md text-muted-foreground">{query || account || category ? "Nothing matches." : FILTERS[filter].empty}</p>
             ) : (
-              <ul className="m-0 list-none p-0">
+              <ul aria-label="Transactions" className="m-0 list-none p-0">
                 {shown.map((t) => (
                   <TxnRow key={t.txn_id} t={t} />
                 ))}

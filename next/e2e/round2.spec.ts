@@ -176,7 +176,8 @@ test("an HDFC row is re-filed as a date from its picker; Transactions fits a pho
   await setUp(page);
   await post(page.request, "/api/ingest/parse", { text: hdfcText("450.00", "CAFE ZED", "430512300101") });
   await page.goto("/money/transactions");
-  const row = page.getByRole("listitem", { name: /cafe zed/i });
+  // The month's list (the breakdown above it names payees too).
+  const row = page.getByRole("list", { name: "Transactions" }).getByRole("listitem", { name: /cafe zed/i });
   await expect(row).toBeVisible();
   // The five pots and the category chips under Just spending.
   const pots = row.getByRole("group", { name: /What was it\?/ });
@@ -204,7 +205,7 @@ test("a pasted HDFC text becomes a row in Transactions", async ({ page }) => {
   await page.getByRole("button", { name: "Read", exact: true }).click();
   await expect(page.getByText(/^Added: .*₹250/)).toBeVisible();
   await page.goto("/money/transactions");
-  await expect(page.getByRole("listitem", { name: /tea point/i })).toBeVisible();
+  await expect(page.getByRole("list", { name: "Transactions" }).getByRole("listitem", { name: /tea point/i })).toBeVisible();
 });
 
 test("a text joy can't read is listed with a way to dismiss it", async ({ page }) => {

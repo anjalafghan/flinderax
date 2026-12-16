@@ -33,8 +33,10 @@ test("a hand-typed cash payment: added, re-filed as Dates, deleted", async ({ pa
   await form.getByRole("button", { name: "Add" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Added." })).toBeVisible();
 
-  const tea = page.getByRole("listitem", { name: "Tea stall" });
-  await expect(page.getByRole("listitem").first()).toHaveAttribute("aria-label", "Tea stall");
+  // The month's list (the breakdown above it names payees too).
+  const list = page.getByRole("list", { name: "Transactions" });
+  const tea = list.getByRole("listitem", { name: "Tea stall" });
+  await expect(list.getByRole("listitem").first()).toHaveAttribute("aria-label", "Tea stall");
   await expect(tea.getByText("By hand")).toBeVisible();
   await expect(tea.getByText("−₹120")).toBeVisible();
   await expect(tea.getByRole("img", { name: "Category fixed by hand" })).toBeVisible();
