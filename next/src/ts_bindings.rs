@@ -172,6 +172,7 @@ types!(
     crate::db::money::transfer_tags::Transfer,
     // `/api/goals/*`
     crate::http::money::goals::GoalsOut,
+    crate::http::money::goals::GoalsSummary,
     crate::http::money::goals::GoalOut,
     crate::http::money::goals::GoalId,
     crate::http::money::goals::GoalPayload,

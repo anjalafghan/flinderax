@@ -1316,7 +1316,22 @@ export type GoalsOut = { goals: Array<GoalOut>,
 /**
  * The reserve's earmarks (what it holds for the goals kept there); none without a reserve.
  */
-reserve: AccountEarmarks | null, };
+reserve: AccountEarmarks | null, summary: GoalsSummary, };
+
+export type GoalsSummary = { 
+/**
+ * Emergency cover: the reserve's balance in months of needs plus the spending allowance, in
+ * tenths (42 = 4.2 months). None without a monthly cost.
+ */
+months_covered_tenths: number | null, 
+/**
+ * What the active goals count as saved, and their targets.
+ */
+saved_paise: number, target_paise: number, active: number, 
+/**
+ * Goal ids in the order they fill: needs by priority, then wants.
+ */
+fill_order: Array<string>, };
 
 export type GoalOut = { 
 /**
