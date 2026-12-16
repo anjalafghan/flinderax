@@ -748,3 +748,27 @@ async fn a_need_with_no_goal_and_no_bill_draws_like_an_unnamed_need() {
     let q = r.json.as_array().unwrap().iter().find(|q| q["txn_id"] == format!("{p}gold")).unwrap().clone();
     assert_eq!(q["parts"], json!([{"kind": "need", "amount_paise": 3_187_000, "goal_id": null, "commitment_id": null}]));
 }
+
+/// A card EMI is one fixed payment (S6-R1): the choices offer it once, from the payments list, under
+/// the EMI's id, whether it was typed on the card or copied there.
+#[tokio::test]
+async fn a_card_emi_is_offered_once() {
+    let t = app().await;
+    let s = person(&t).await;
+    let p = seed_gold(&t, &s).await;
+    exec(&t, &s, &p, "INSERT INTO cards (card_id, user_id, card_name, card_bank, card_primary_color, card_secondary_color, statement_day, due_day, pay_from_account_id)
+        VALUES ('{p}main', '{u}', 'Main Card', 'Bank', 1, 2, 23, 13, '{p}kotak')").await;
+    let r = post_as(&t, &s, "/api/card/emi/create", json!({"card_id": format!("{p}main"), "label": "AC EMI", "monthly_paise": 381_500, "remaining_principal_paise": 1_144_500, "months_left": 3}), None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    let emi = r.json["id"].as_str().unwrap().to_string();
+    let list = get_as(&t, &s, "/api/money/questions").await.json;
+    let bills = list[0]["choices"]["bills"].as_array().unwrap().clone();
+    let named: Vec<&Value> = bills.iter().filter(|b| b["name"] == "AC EMI").collect();
+    assert_eq!(named.len(), 1, "{bills:?}");
+    assert_eq!(named[0]["id"], emi.as_str());
+    let mut ids: Vec<&str> = bills.iter().map(|b| b["id"].as_str().unwrap()).collect();
+    let n = ids.len();
+    ids.sort();
+    ids.dedup();
+    assert_eq!(ids.len(), n, "no bill twice: {bills:?}");
+}

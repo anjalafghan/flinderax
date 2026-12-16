@@ -379,6 +379,21 @@ async fn an_emi_conversion_text_is_never_a_second_spend() {
         assert!(r.json["hint"].as_str().unwrap().contains("EMI of ₹5,775 a month for 6 months"), "{}", r.text);
     }
     assert_eq!(txn_count(&t, &s).await, 1, "the buy is counted once");
+    // The EMI it booked reaches the plan once (S6-R1): a card-paid savings payment, six months.
+    type Payment = (i64, String, Option<String>, Option<String>, Option<String>);
+    let rows: Vec<Payment> =
+        sqlx::query_as("SELECT amount_paise, bucket, card_id, start_month, end_month FROM commitments WHERE user_id = ? AND commitment_id IN (SELECT emi_id FROM card_emis)")
+            .bind(&s.user_id)
+            .fetch_all(&t.db)
+            .await
+            .unwrap();
+    let m = today();
+    let (y, mo) = (m.year(), m.month() as i32);
+    let end = (y * 12 + mo - 1) + 5;
+    assert_eq!(
+        rows,
+        vec![(577_500, "savings".into(), Some(format!("card-{}", s.user_id)), Some(format!("{y:04}-{mo:02}")), Some(format!("{:04}-{:02}", end / 12, end % 12 + 1)))]
+    );
 }
 
 #[tokio::test]

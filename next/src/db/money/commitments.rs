@@ -21,6 +21,67 @@ SELECT e.emi_id, c.user_id, e.label, e.monthly_paise, COALESCE(c.due_day, 1), c.
   FROM card_emis e JOIN cards c ON c.card_id = e.card_id
  WHERE NOT EXISTS (SELECT 1 FROM commitments x WHERE x.commitment_id = e.emi_id);";
 
+/// One card EMI (`?1`, its `emi_id`) written into the payments list as the migration writes them
+/// all, after the card form or a bank text added or changed it (S6-R1): added under the EMI's id,
+/// or, when it is there, its label, amount, last month (from `months_left` as of its
+/// `as_of_month`), card and pay-from account follow; its first month, day and anything else the
+/// person set on the payment stay.
+const MIRROR_CARD_EMI: &str = "INSERT INTO commitments (commitment_id, user_id, label, amount_paise, day_of_month, account_id, category, active, start_month, end_month, created_at, bucket, frequency, card_id)
+SELECT e.emi_id, c.user_id, e.label, e.monthly_paise, COALESCE(c.due_day, 1), c.pay_from_account_id, 'emi', 1,
+       COALESCE(e.as_of_month, substr(e.created_at, 1, 7)),
+       printf('%04d-%02d',
+              (CAST(substr(COALESCE(e.as_of_month, substr(e.created_at, 1, 7)), 1, 4) AS INTEGER) * 12 + CAST(substr(COALESCE(e.as_of_month, substr(e.created_at, 1, 7)), 6, 2) AS INTEGER) - 1 + e.months_left - 1) / 12,
+              (CAST(substr(COALESCE(e.as_of_month, substr(e.created_at, 1, 7)), 1, 4) AS INTEGER) * 12 + CAST(substr(COALESCE(e.as_of_month, substr(e.created_at, 1, 7)), 6, 2) AS INTEGER) - 1 + e.months_left - 1) % 12 + 1),
+       e.created_at, 'savings', 'monthly', e.card_id
+  FROM card_emis e JOIN cards c ON c.card_id = e.card_id
+ WHERE e.emi_id = ?1
+ON CONFLICT (commitment_id) DO UPDATE SET label = excluded.label, amount_paise = excluded.amount_paise, end_month = excluded.end_month,
+       card_id = excluded.card_id, account_id = excluded.account_id";
+
+/// Writes card EMI `emi_id` into the payments list ([`MIRROR_CARD_EMI`]).
+pub async fn mirror_card_emi(conn: &mut SqliteConnection, emi_id: &str) -> sqlx::Result<()> {
+    sqlx::query(MIRROR_CARD_EMI).bind(emi_id).execute(conn).await?;
+    Ok(())
+}
+
+/// A card EMI deleted on the card (or with its card): its payment ends the month before `month`
+/// (`YYYY-MM`, this month), so the months it was paid stay; one that never reached a past month is
+/// deleted. Only the user's own card-paid payment under that id is touched.
+pub async fn end_card_emi(conn: &mut SqliteConnection, user_id: &str, emi_id: &str, month: &str) -> sqlx::Result<()> {
+    sqlx::query("DELETE FROM commitments WHERE commitment_id = ?1 AND user_id = ?2 AND card_id IS NOT NULL AND COALESCE(start_month, ?3) >= ?3")
+        .bind(emi_id)
+        .bind(user_id)
+        .bind(month)
+        .execute(&mut *conn)
+        .await?;
+    sqlx::query(
+        "UPDATE commitments
+            SET end_month = printf('%04d-%02d', (CAST(substr(?3, 1, 4) AS INTEGER) * 12 + CAST(substr(?3, 6, 2) AS INTEGER) - 2) / 12,
+                                                (CAST(substr(?3, 1, 4) AS INTEGER) * 12 + CAST(substr(?3, 6, 2) AS INTEGER) - 2) % 12 + 1)
+          WHERE commitment_id = ?1 AND user_id = ?2 AND card_id IS NOT NULL AND (end_month IS NULL OR end_month >= ?3)",
+    )
+    .bind(emi_id)
+    .bind(user_id)
+    .bind(month)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// [`end_card_emi`] for every EMI on `card_id` (the card is being deleted): none of them is paid
+/// from an account instead.
+pub async fn end_card_emis_of(conn: &mut SqliteConnection, user_id: &str, card_id: &str, month: &str) -> sqlx::Result<()> {
+    let ids: Vec<String> = sqlx::query_scalar("SELECT e.emi_id FROM card_emis e JOIN cards c ON c.card_id = e.card_id WHERE e.card_id = ? AND c.user_id = ?")
+        .bind(card_id)
+        .bind(user_id)
+        .fetch_all(&mut *conn)
+        .await?;
+    for id in ids {
+        end_card_emi(conn, user_id, &id, month).await?;
+    }
+    Ok(())
+}
+
 /// One stored commitment row.
 #[derive(sqlx::FromRow)]
 struct CommitmentRow {
