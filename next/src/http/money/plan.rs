@@ -127,6 +127,14 @@ pub struct CommitmentPayload {
     /// value stays.
     #[ts(optional)]
     pub spread: Option<bool>,
+    /// Paid by this card (S6-R1); its money is then the card's pay-from account's, whatever
+    /// `account_id` says. Left out on update, the stored value stays; empty clears it.
+    #[ts(optional)]
+    pub card_id: Option<String>,
+    /// `2027-01`: paused up to and including that month. Left out on update, the stored value
+    /// stays; empty clears it.
+    #[ts(optional)]
+    pub paused_until: Option<String>,
 }
 
 /// The bucket asked for, else the category's.
@@ -160,7 +168,18 @@ fn check_commitment(p: &CommitmentPayload) -> Result<(), AppError> {
     month(&p.first_month, "first_month")?;
     month(&p.start_month, "start_month")?;
     month(&p.end_month, "end_month")?;
+    month(&p.paused_until, "paused_until")?;
     Ok(())
+}
+
+/// What to store from an optional field that update leaves alone when it is left out and clears
+/// when it is empty.
+fn kept_or_cleared(given: &Option<String>, stored: Option<String>) -> Option<String> {
+    match given.as_deref() {
+        Some("") => None,
+        Some(v) => Some(v.to_string()),
+        None => stored,
+    }
 }
 
 /// The cadence to store: `(every_months, first_month)`. `current` is what is stored now (update).
@@ -201,6 +220,13 @@ async fn save_commitment(state: &AppState, user_id: &str, p: &CommitmentPayload,
         Some(db::stored_cadence(&mut tx, user_id, id).await?.ok_or_else(|| not_found("Commitment not found"))?)
     };
     accounts_are_theirs(&mut tx, user_id, [p.account_id.as_deref(), p.to_account_id.as_deref()]).await?;
+    let card_id = kept_or_cleared(&p.card_id, current.as_ref().and_then(|c| c.6.clone()));
+    let paused_until = kept_or_cleared(&p.paused_until, current.as_ref().and_then(|c| c.7.clone()));
+    // Paid by a card: its money is the card's pay-from account's.
+    let account_id = match &card_id {
+        Some(card) => db::card_pay_from(&mut tx, user_id, card).await?.ok_or_else(|| not_found("Card not found"))?,
+        None => p.account_id.clone(),
+    };
     // A partial update keeps what is stored for the fields it leaves out.
     let frequency = p.frequency.clone().or_else(|| current.as_ref().map(|c| c.0.clone())).unwrap_or_else(|| "monthly".into());
     let category = p.category.clone().or_else(|| current.as_ref().map(|c| c.1.clone())).unwrap_or_else(|| "other".into());
@@ -214,7 +240,7 @@ async fn save_commitment(state: &AppState, user_id: &str, p: &CommitmentPayload,
         label: p.label.trim(),
         amount_paise: p.amount_paise,
         day_of_month: p.day_of_month,
-        account_id: p.account_id.as_deref(),
+        account_id: account_id.as_deref(),
         category: &category,
         bucket: bucket_for(p.bucket.as_deref(), &category),
         frequency: &frequency,
@@ -227,6 +253,8 @@ async fn save_commitment(state: &AppState, user_id: &str, p: &CommitmentPayload,
         end_month: month(&p.end_month, "end_month")?,
         // A payment that is not monthly is never spread.
         spread: spread && frequency == "monthly",
+        card_id: card_id.as_deref(),
+        paused_until: paused_until.as_deref(),
     };
     if create {
         db::insert_commitment(&mut tx, user_id, id, &w, state.now()).await?;
@@ -259,6 +287,8 @@ fn commitment_field(msg: &str) -> Option<&'static str> {
         "account"
     } else if has("through the month") {
         "spread"
+    } else if has("paused_until") {
+        "pause"
     } else {
         return None;
     })

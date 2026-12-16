@@ -1448,7 +1448,15 @@ waiting_from: string | null, to_account_id: string | null, active: boolean, star
 /**
  * Paid in small bits through the month by the spending account's debits of its category.
  */
-spread: boolean, };
+spread: boolean, 
+/**
+ * The card that pays it (S6-R1): its money is the card's pay-from account's (`account_id`).
+ */
+card_id: string | null, 
+/**
+ * `2027-01`: paused up to and including that month.
+ */
+paused_until: string | null, };
 
 export type IncomeOut = { income_id: string, label: string, amount_paise: number, day_of_month: number, account_id: string | null, };
 
@@ -1531,7 +1539,17 @@ first_month?: string, to_account_id?: string, active?: boolean, start_month?: st
  * Paid in small bits through the month. Monthly payments only. Left out on update, the stored
  * value stays.
  */
-spread?: boolean, };
+spread?: boolean, 
+/**
+ * Paid by this card (S6-R1); its money is then the card's pay-from account's, whatever
+ * `account_id` says. Left out on update, the stored value stays; empty clears it.
+ */
+card_id?: string, 
+/**
+ * `2027-01`: paused up to and including that month. Left out on update, the stored value
+ * stays; empty clears it.
+ */
+paused_until?: string, };
 
 export type IncomePayload = { 
 /**

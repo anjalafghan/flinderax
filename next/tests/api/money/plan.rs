@@ -304,3 +304,51 @@ async fn a_refused_fixed_payment_names_its_field() {
     let r = post_as(&t, &me, "/api/plan/commitment/update", base).await;
     assert_eq!((r.status, r.json["field"].is_null()), (StatusCode::UNPROCESSABLE_ENTITY, true), "{}", r.text);
 }
+
+/// S6-R1: a payment paid by a card (its money is the card's pay-from account's), with an end and a
+/// pause; the list shows them back. A card that is not yours, or a month that is not one, is refused.
+#[tokio::test]
+async fn a_card_paid_payment_with_an_end_and_a_pause() {
+    let t = app().await;
+    let (me, other) = (person(&t).await, person(&t).await);
+    let kotak = account(&t, &me, "Kotak", "reserve").await;
+    let card = format!("c{}", COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+    t.exec(&format!(
+        "INSERT INTO cards (card_id, user_id, card_name, card_bank, card_primary_color, card_secondary_color, statement_day, due_day, pay_from_account_id)
+         VALUES ('{card}', '{}', 'Main Card', 'ACME', 1, 2, 23, 13, '{kotak}')",
+        me.user_id
+    ))
+    .await;
+    let emi = json!({"label": "AC EMI", "amount_paise": 381_500, "day_of_month": 13, "category": "emi", "bucket": "savings", "card_id": card, "end_month": "2027-01"});
+    assert_eq!(post_as(&t, &other, "/api/plan/commitment/create", emi.clone()).await.status, StatusCode::NOT_FOUND, "not their card");
+    let id = ok(&t, &me, "/api/plan/commitment/create", emi.clone()).await["id"].as_str().unwrap().to_string();
+    let list = get_as(&t, &me, "/api/plan/commitment/list").await.json;
+    assert_eq!(
+        (list[0]["card_id"].as_str(), list[0]["account_id"].as_str(), list[0]["end_month"].as_str(), list[0]["paused_until"].clone()),
+        (Some(card.as_str()), Some(kotak.as_str()), Some("2027-01"), Value::Null),
+        "paid from the card's pay-from account: {list}"
+    );
+    // Paused through December; an update that leaves card_id out keeps the card.
+    let mut pause = emi.clone();
+    pause.as_object_mut().unwrap().remove("card_id");
+    pause["commitment_id"] = json!(id);
+    pause["paused_until"] = json!("2026-12");
+    ok(&t, &me, "/api/plan/commitment/update", pause.clone()).await;
+    let list = get_as(&t, &me, "/api/plan/commitment/list").await.json;
+    assert_eq!((list[0]["card_id"].as_str(), list[0]["paused_until"].as_str()), (Some(card.as_str()), Some("2026-12")));
+    let mut conn = t.db.acquire().await.unwrap();
+    let input = load_input(&mut conn, &me.user_id, date!(2026 - 12 - 05), 330).await.unwrap_or_else(|e| panic!("{}", e.1));
+    let c = input.commitments.iter().find(|c| c.id == id).unwrap();
+    assert!(c.is_card_emi() && c.is_paused(2026 * 12 + 11));
+    drop(conn);
+    // An empty value clears: paid from an account again, no pause.
+    pause["card_id"] = json!("");
+    pause["paused_until"] = json!("");
+    pause["account_id"] = json!(kotak);
+    ok(&t, &me, "/api/plan/commitment/update", pause.clone()).await;
+    let list = get_as(&t, &me, "/api/plan/commitment/list").await.json;
+    assert_eq!((list[0]["card_id"].clone(), list[0]["paused_until"].clone()), (Value::Null, Value::Null));
+    pause["paused_until"] = json!("December");
+    let r = post_as(&t, &me, "/api/plan/commitment/update", pause).await;
+    assert_eq!((r.status, r.json["field"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some("pause")), "{}", r.text);
+}

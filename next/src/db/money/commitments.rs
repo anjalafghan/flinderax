@@ -167,12 +167,16 @@ pub struct CommitmentOut {
     pub end_month: Option<String>,
     /// Paid in small bits through the month by the spending account's debits of its category.
     pub spread: bool,
+    /// The card that pays it (S6-R1): its money is the card's pay-from account's (`account_id`).
+    pub card_id: Option<String>,
+    /// `2027-01`: paused up to and including that month.
+    pub paused_until: Option<String>,
 }
 
 pub async fn list_commitments(conn: &mut SqliteConnection, user_id: &str) -> sqlx::Result<Vec<CommitmentOut>> {
     sqlx::query_as(
         "SELECT commitment_id, label, amount_paise, day_of_month, account_id, category, bucket, frequency, due_month, every_months,
-                first_month, waiting_from, to_account_id, active, start_month, end_month, spread
+                first_month, waiting_from, to_account_id, active, start_month, end_month, spread, card_id, paused_until
            FROM commitments WHERE user_id = ? ORDER BY day_of_month, rowid",
     )
     .bind(user_id)
@@ -197,13 +201,15 @@ pub struct CommitmentWrite<'a> {
     pub start_month: Option<&'a str>,
     pub end_month: Option<&'a str>,
     pub spread: bool,
+    pub card_id: Option<&'a str>,
+    pub paused_until: Option<&'a str>,
 }
 
 pub async fn insert_commitment(conn: &mut SqliteConnection, user_id: &str, id: &str, c: &CommitmentWrite<'_>, now: OffsetDateTime) -> sqlx::Result<()> {
     sqlx::query(
         "INSERT INTO commitments (commitment_id, user_id, label, amount_paise, day_of_month, account_id, category, bucket, frequency, due_month,
-                every_months, first_month, to_account_id, active, start_month, end_month, spread, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                every_months, first_month, to_account_id, active, start_month, end_month, spread, card_id, paused_until, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(id)
     .bind(user_id)
@@ -222,6 +228,8 @@ pub async fn insert_commitment(conn: &mut SqliteConnection, user_id: &str, id: &
     .bind(c.start_month)
     .bind(c.end_month)
     .bind(c.spread)
+    .bind(c.card_id)
+    .bind(c.paused_until)
     .bind(crate::time::to_rfc3339(now))
     .execute(conn)
     .await?;
@@ -233,6 +241,7 @@ pub async fn update_commitment(conn: &mut SqliteConnection, user_id: &str, id: &
     let r = sqlx::query(
         "UPDATE commitments SET label = ?, amount_paise = ?, day_of_month = ?, account_id = ?, category = ?, bucket = ?, frequency = ?,
                 due_month = ?, every_months = ?, first_month = ?, to_account_id = ?, active = ?, start_month = ?, end_month = ?, spread = ?,
+                card_id = ?, paused_until = ?,
                 waiting_from = CASE WHEN first_month IS ? THEN waiting_from ELSE NULL END
           WHERE commitment_id = ? AND user_id = ?",
     )
@@ -251,6 +260,8 @@ pub async fn update_commitment(conn: &mut SqliteConnection, user_id: &str, id: &
     .bind(c.start_month)
     .bind(c.end_month)
     .bind(c.spread)
+    .bind(c.card_id)
+    .bind(c.paused_until)
     .bind(c.first_month)
     .bind(id)
     .bind(user_id)
@@ -260,14 +271,20 @@ pub async fn update_commitment(conn: &mut SqliteConnection, user_id: &str, id: &
 }
 
 /// What an update leaves out keeps: frequency, category, active, every_months, first_month, spread.
-pub type StoredCadence = (String, String, bool, i64, Option<String>, bool);
+pub type StoredCadence = (String, String, bool, i64, Option<String>, bool, Option<String>, Option<String>);
 
 pub async fn stored_cadence(conn: &mut SqliteConnection, user_id: &str, id: &str) -> sqlx::Result<Option<StoredCadence>> {
-    sqlx::query_as("SELECT frequency, category, active, every_months, first_month, spread FROM commitments WHERE commitment_id = ? AND user_id = ?")
+    sqlx::query_as("SELECT frequency, category, active, every_months, first_month, spread, card_id, paused_until FROM commitments WHERE commitment_id = ? AND user_id = ?")
         .bind(id)
         .bind(user_id)
         .fetch_optional(conn)
         .await
+}
+
+/// The account that pays card `card_id`'s bill, when the card is `user_id`'s: `None` when it is not
+/// theirs, `Some(None)` when the card has no pay-from account.
+pub async fn card_pay_from(conn: &mut SqliteConnection, user_id: &str, card_id: &str) -> sqlx::Result<Option<Option<String>>> {
+    sqlx::query_scalar("SELECT pay_from_account_id FROM cards WHERE card_id = ? AND user_id = ?").bind(card_id).bind(user_id).fetch_optional(conn).await
 }
 
 /// Stores a put-off (or undone) cadence.
