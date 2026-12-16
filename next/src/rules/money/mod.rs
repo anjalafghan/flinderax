@@ -81,6 +81,8 @@ pub struct Plan {
     pub in_hand: InHand,
     /// Each fixed payment the spending account pays this pay period: amount, paid so far, left (O-2).
     pub fixed: Vec<FixedOut>,
+    /// What those fixed payments still hold until payday: their `left_paise` added up.
+    pub fixed_left_paise: i64,
     pub per_week: Figure,
     pub status: Status,
     pub budget: Budget,
@@ -182,6 +184,7 @@ pub(crate) fn plan_once(input: &PlanInput) -> Plan {
         status: period::status_of(per_week.paise, cash.safe, spending.overspend_paise, input.settings.household.green_per_week),
         safe_to_spend,
         in_hand,
+        fixed_left_paise: out.items.iter().map(|f| f.left_paise).fold(0i64, i64::saturating_add),
         fixed: out.items.clone(),
         per_week,
         cash: CashOut {

@@ -362,6 +362,7 @@
           "spread": false
         }
       ],
+      "fixed_left_paise": 3511900,
       "idle_paise": 0,
       "in_hand": {
         "free_paise": 0,
@@ -1253,6 +1254,7 @@
           "spread": false
         }
       ],
+      "fixed_left_paise": 0,
       "idle_paise": 0,
       "in_hand": {
         "free_paise": 794999,
@@ -2085,6 +2087,7 @@
           "spread": false
         }
       ],
+      "fixed_left_paise": 0,
       "idle_paise": 0,
       "in_hand": {
         "free_paise": 718100,
@@ -2896,6 +2899,7 @@
           "spread": false
         }
       ],
+      "fixed_left_paise": 0,
       "idle_paise": 0,
       "in_hand": {
         "free_paise": 794999,
@@ -3739,6 +3743,7 @@
           "spread": false
         }
       ],
+      "fixed_left_paise": 100000,
       "idle_paise": 0,
       "in_hand": {
         "free_paise": 694999,
@@ -4474,6 +4479,7 @@
           "spread": false
         }
       ],
+      "fixed_left_paise": 6211900,
       "idle_paise": 0,
       "in_hand": {
         "free_paise": 0,
@@ -5362,6 +5368,7 @@
           "spread": false
         }
       ],
+      "fixed_left_paise": 3511900,
       "idle_paise": 0,
       "in_hand": {
         "free_paise": 0,
@@ -6242,6 +6249,7 @@
           "spread": false
         }
       ],
+      "fixed_left_paise": 3511900,
       "idle_paise": 0,
       "in_hand": {
         "free_paise": 0,
@@ -7127,6 +7135,7 @@
           "spread": false
         }
       ],
+      "fixed_left_paise": 3511900,
       "idle_paise": 0,
       "in_hand": {
         "free_paise": 0,
@@ -7726,6 +7735,7 @@
       },
       "dates_pot": null,
       "fixed": [],
+      "fixed_left_paise": 0,
       "idle_paise": 0,
       "in_hand": {
         "free_paise": 0,
@@ -8436,6 +8446,7 @@
           "spread": false
         }
       ],
+      "fixed_left_paise": 3511900,
       "idle_paise": 82263300,
       "in_hand": {
         "free_paise": 718100,
@@ -9339,6 +9350,7 @@
           "spread": false
         }
       ],
+      "fixed_left_paise": 3511900,
       "idle_paise": 74563300,
       "in_hand": {
         "free_paise": 718100,
@@ -10241,6 +10253,7 @@
           "spread": false
         }
       ],
+      "fixed_left_paise": 3511900,
       "idle_paise": 0,
       "in_hand": {
         "free_paise": 0,
@@ -11162,6 +11175,7 @@
           "spread": false
         }
       ],
+      "fixed_left_paise": 3000000,
       "idle_paise": 0,
       "in_hand": {
         "free_paise": 0,
@@ -11971,6 +11985,7 @@
           "spread": false
         }
       ],
+      "fixed_left_paise": 0,
       "idle_paise": 0,
       "in_hand": {
         "free_paise": 1266666,

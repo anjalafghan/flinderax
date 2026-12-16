@@ -372,7 +372,11 @@ in_hand: InHand,
 /**
  * Each fixed payment the spending account pays this pay period: amount, paid so far, left (O-2).
  */
-fixed: Array<FixedOut>, per_week: Figure, status: Status, budget: Budget, spending: Spending, cash: CashOut, accounts: Array<AccountEarmarks>, cards: Array<CardOut>, questions: Array<QuestionOut>, dates_pot: DatesPot | null, 
+fixed: Array<FixedOut>, 
+/**
+ * What those fixed payments still hold until payday: their `left_paise` added up.
+ */
+fixed_left_paise: number, per_week: Figure, status: Status, budget: Budget, spending: Spending, cash: CashOut, accounts: Array<AccountEarmarks>, cards: Array<CardOut>, questions: Array<QuestionOut>, dates_pot: DatesPot | null, 
 /**
  * The month in order: save, invest, needs, wants, dates, cards, spend.
  */

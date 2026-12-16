@@ -107,6 +107,8 @@ fn fixed_payments_list_amount_paid_and_left_o2() {
     let p = plan(&office_input());
     let f: Vec<_> = p.fixed.iter().map(|f| (f.label.as_str(), f.spread, f.amount_paise, f.paid_paise, f.left_paise, f.day_passed)).collect();
     assert_eq!(f, [("Office travel", true, 200_000, 95_000, 105_000, false)]);
+    // What they still hold, added up on the server (the page only shows it).
+    assert_eq!(p.fixed_left_paise, 105_000);
     // The held part names it, at what is left.
     let held: Vec<_> = p.in_hand.held.iter().filter(|h| h.kind == super::cash::HeldKind::Fixed).map(|h| (h.label.as_str(), h.paise, h.ref_id.as_deref())).collect();
     assert_eq!(held, [("Office travel", 105_000, Some("office"))]);
@@ -122,6 +124,7 @@ fn in_hand_is_the_safe_to_spend_sum_said_another_way_o1() {
         assert_eq!(h.free_paise, p.safe_to_spend.paise);
         assert!(h.held.windows(2).all(|w| w[0].paise >= w[1].paise), "largest first");
         let fixed: i64 = p.fixed.iter().map(|f| f.left_paise).sum();
+        assert_eq!(p.fixed_left_paise, fixed);
         assert_eq!(fixed, h.held.iter().filter(|x| x.kind == super::cash::HeldKind::Fixed).map(|x| x.paise).sum::<i64>());
     }
     // The untouched period is short: what is held is more than what is in hand.
