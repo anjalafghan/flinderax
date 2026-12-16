@@ -3,11 +3,17 @@ import { useLocation } from "react-router-dom";
 
 import { Panel } from "@/components/ui/panel";
 import { EarmarkBar } from "@/money/EarmarkBar";
+import { RecentMoves } from "@/money/reserve/RecentMoves";
+import { SpareCard } from "@/money/reserve/SpareCard";
+import { TransfersIn } from "@/money/reserve/TransfersIn";
 import { StatementImport } from "@/money/StatementImport";
 import { partlySeen, unseenByAccount, useMoves, usePlan } from "@/money/api";
 import { useWants } from "@/money/wants/api";
 
-/** Money, Accounts: what each rupee in each account is for, then a statement import. */
+/**
+ * Money, Accounts: what each rupee in each account is for; then the reserve's cards (spare money and
+ * its plan, money moved in to name, recent moves) and a statement import.
+ */
 export default function MoneyAccountsPage() {
   const plan = usePlan();
   const moves = useMoves();
@@ -40,6 +46,9 @@ export default function MoneyAccountsPage() {
               />
             ))}
           </section>
+          <TransfersIn />
+          <SpareCard />
+          <RecentMoves />
           <StatementImport />
         </>
       )}

@@ -1,9 +1,14 @@
 import { PageTitle } from "@/components/ui/page-title";
 import { Panel, SectionHead, pillClass } from "@/components/ui/panel";
 import { inr } from "@/money/format";
-import type { DayView, WeekView } from "@/services/generated";
+import { useState, type FormEvent } from "react";
+
+import { Input } from "@/components/ui/input";
+import { MoneyInput } from "@/components/ui/money-input";
+import type { DayView, WeekSettingsOut, WeekView } from "@/services/generated";
 import { cn } from "@/utils/cn";
-import { useFood, useTick, useWeek } from "./goodWeek";
+import { paiseToInput } from "@/utils/money";
+import { useFood, useTargets, useTick, useWeek, useWeekSettings } from "./goodWeek";
 
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 /** "2026-12-15" -> "Tuesday" (the calendar day as written, never the clock). */
@@ -76,10 +81,52 @@ function WeekRows({ title, w }: { title: string; w: WeekView }) {
   );
 }
 
+const days = (text: string) => text.replace(/\D/g, "").slice(0, 1);
+
+/** The habits' targets (days a week) and the monthly eating-out limit; an empty limit is none. */
+function TargetsForm({ now }: { now: WeekSettingsOut }) {
+  const save = useTargets();
+  const [gym, setGym] = useState(String(now.gym_days));
+  const [healthy, setHealthy] = useState(String(now.healthy_days));
+  const [cap, setCap] = useState(now.eating_out_cap_paise == null ? "" : paiseToInput(now.eating_out_cap_paise));
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    save.submit({ gym_days: Number(gym), healthy_days: Number(healthy), eating_out_cap: cap.trim() });
+  };
+  return (
+    <Panel as="div" className="flex flex-col gap-3">
+      <SectionHead as="h3" title="Targets" note="A good week meets two of three" />
+      <form aria-label="Weekly targets" onSubmit={submit} className="flex flex-wrap items-end gap-3">
+        <label className="flex w-36 flex-col gap-1 text-label-sm text-muted-foreground">
+          Gym days a week
+          <Input inputMode="numeric" value={gym} onChange={(e) => setGym(days(e.target.value))} />
+        </label>
+        <label className="flex w-36 flex-col gap-1 text-label-sm text-muted-foreground">
+          Healthy days a week
+          <Input inputMode="numeric" value={healthy} onChange={(e) => setHealthy(days(e.target.value))} />
+        </label>
+        <label className="flex w-44 flex-col gap-1 text-label-sm text-muted-foreground">
+          Eating out a month (₹)
+          <MoneyInput value={cap} onChange={(e) => setCap(e.target.value)} placeholder="No limit" />
+        </label>
+        <button type="submit" className={pillClass} disabled={save.isPending || !gym || !healthy}>
+          Save targets
+        </button>
+      </form>
+      {save.error && (
+        <p role="alert" className="m-0 text-body-sm text-accent-red">
+          {save.error.message}
+        </p>
+      )}
+    </Panel>
+  );
+}
+
 /** This week: the gym and eating ticks, the spend against the week's share, last week, the run. */
 export function Week() {
   const week = useWeek();
   const food = useFood();
+  const settings = useWeekSettings();
   const w = week.data;
   if (!w) return null;
   return (
@@ -102,6 +149,7 @@ export function Week() {
       {w.cap && <p className="m-0 text-body-sm text-muted-foreground">{w.cap}</p>}
       <WeekRows title="This week" w={w.this} />
       <WeekRows title="Last week" w={w.last} />
+      {settings.data && <TargetsForm key={JSON.stringify(settings.data)} now={settings.data} />}
     </section>
   );
 }

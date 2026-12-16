@@ -114,6 +114,8 @@ pub const KEPT: &[TableMap] = &[
         ],
     ),
     copy_all("merchant_rules", &[c("user_id"), c("pattern"), c("category"), ts("created_at"), ts("updated_at"), c("hits")]),
+    // "Not a subscription" under Bills (restore batch B).
+    copy_all("dismissed_recurring", &[c("user_id"), c("merchant"), ts("dismissed_at")]),
     copy_all("unrecognized_alerts", &[c("alert_id"), c("user_id"), c("text"), c("source"), ts("received_at")]),
     copy_all(
         "statement_imports",
@@ -197,8 +199,19 @@ pub const KEPT: &[TableMap] = &[
     TableMap {
         old: "people",
         new: "people",
-        columns: &[c("person_id"), c("user_id"), c("name"), c("every_days"), c("last_contact_on"), c("archived"), ts("created_at")],
-        dropped: &[("circle", "People keep who, not which circle"), ("note", "becomes a fact")],
+        columns: &[
+            c("person_id"),
+            c("user_id"),
+            c("name"),
+            c("every_days"),
+            c("last_contact_on"),
+            c("archived"),
+            ts("created_at"),
+            c("circle"),
+            // The old note becomes a fact (convert.rs): the person's own note starts empty.
+            col("''", "note", Conv::Copy, true, false),
+        ],
+        dropped: &[("note", "becomes a fact")],
     },
     TableMap {
         old: "person_dates",
@@ -211,8 +224,17 @@ pub const KEPT: &[TableMap] = &[
     TableMap {
         old: "touches",
         new: "catch_ups",
-        columns: &[col("touch_id", "catch_up_id", Conv::Copy, false, false), c("user_id"), c("person_id"), c("on_day"), c("note"), ts("created_at")],
-        dropped: &[("kind", "a catch-up is one tap"), ("cost_paise", "a catch-up is one tap")],
+        columns: &[
+            col("touch_id", "catch_up_id", Conv::Copy, false, false),
+            c("user_id"),
+            c("person_id"),
+            c("on_day"),
+            c("note"),
+            ts("created_at"),
+            c("kind"),
+            c("cost_paise"),
+        ],
+        dropped: &[],
     },
     copy_all("health_marks", &[c("mark_id"), c("user_id"), c("kind"), c("measured_on"), c("value_x10"), c("note"), ts("created_at")]),
     copy_all(

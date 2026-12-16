@@ -7,7 +7,7 @@ use super::*;
 const TODAY: Date = date!(2026 - 12 - 13);
 
 fn person(id: &str, every: Option<i64>, last: Option<Date>) -> PersonIn {
-    PersonIn { id: id.into(), name: format!("Friend {id}"), every_days: every, last_contact_on: last, created_on: date!(2026 - 01 - 01), archived: false }
+    PersonIn { id: id.into(), name: format!("Friend {id}"), every_days: every, last_contact_on: last, created_on: date!(2026 - 01 - 01), archived: false, circle: "other".into(), note: String::new() }
 }
 
 fn pdate(id: &str, person: &str, month: u8, day: u8, year: Option<i32>, remind: i64) -> DateIn {

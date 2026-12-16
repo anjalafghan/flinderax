@@ -3,6 +3,7 @@
 //! `import.rs`, `schema.rs` and `lifecycle.rs`.
 
 mod balance;
+mod bills;
 mod card_text;
 mod cards;
 mod checks;
@@ -13,6 +14,7 @@ mod plan;
 mod probes;
 mod shortfall;
 mod questions;
+mod recent;
 mod summary;
 mod take_backs;
 mod treats;

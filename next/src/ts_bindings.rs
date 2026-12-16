@@ -187,11 +187,14 @@ types!(
     crate::rules::money::questions::BeforeAnswerOut,
     // `/api/moves/*`
     crate::db::money::moves::MoveRow,
+    crate::db::money::moves::AutoPosting,
+    crate::http::money::moves::AutoPostingsOut,
     crate::http::money::moves::MoveId,
     crate::http::money::moves::RecordMove,
     crate::db::money::transfer_tags::Transfer,
     // `/api/goals/*`
     crate::http::money::goals::GoalsOut,
+    crate::http::money::goals::GoalsSummary,
     crate::http::money::goals::GoalOut,
     crate::http::money::goals::GoalId,
     crate::http::money::goals::GoalPayload,
@@ -220,6 +223,15 @@ types!(
     crate::http::money::cards::HistoryOut,
     crate::http::money::cards::HistoryItem,
     crate::rules::money::bills::Bill,
+    // `/api/bills/overview`, `/api/bills/suggestions`
+    crate::rules::money::bills::BillsOverview,
+    crate::rules::money::bills::BillWeek,
+    crate::rules::money::bills::BillLine,
+    crate::rules::money::bills::FundLine,
+    crate::rules::money::bills::SinkingFund,
+    crate::http::money::bills::Suggestions,
+    crate::rules::money::recurring::Recurring,
+    crate::rules::money::recurring::Every,
     crate::http::reminders::LinkOut,
     // The weekly check: `GET /api/week` (also the plan's `week`) and `/api/week/*`
     crate::rules::week::out::WeekOut,
@@ -229,6 +241,7 @@ types!(
     crate::http::week::TickBody,
     crate::http::week::FoodBody,
     crate::http::week::TargetsBody,
+    crate::http::week::WeekSettingsOut,
     // The treat jar (Stage 4)
     crate::rules::money::treat_jar::TreatJarOut,
     crate::rules::money::treat_jar::SweepDue,

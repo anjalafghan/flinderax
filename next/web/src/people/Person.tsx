@@ -6,7 +6,10 @@ import { Input } from "@/components/ui/input";
 import { PageTitle } from "@/components/ui/page-title";
 import { Select } from "@/components/ui/select";
 import type { PersonOut } from "@/services/generated";
+import { MoneyInput } from "@/components/ui/money-input";
+import { inr } from "@/money/format";
 import { dueWords, shortDay, usePerson, usePeopleWrite } from "./api";
+import { CATCH_UP_KINDS, CIRCLES, kindLabel } from "./words";
 
 type Write = ReturnType<typeof usePeopleWrite<Record<string, unknown>>>;
 
@@ -15,9 +18,11 @@ const KINDS = ["birthday", "anniversary", "remembrance", "other"] as const;
 function Edit({ out, write }: { out: PersonOut; write: Write }) {
   const [name, setName] = useState(out.person.name);
   const [every, setEvery] = useState(out.person.every_days?.toString() ?? "");
+  const [circle, setCircle] = useState(out.person.circle);
+  const [note, setNote] = useState(out.person.note);
   const save = (e: FormEvent) => {
     e.preventDefault();
-    void write.send("/api/people/update", { person_id: out.person.person_id, name, every_days: every ? Number(every) : null });
+    void write.send("/api/people/update", { person_id: out.person.person_id, name, every_days: every ? Number(every) : null, circle, note });
   };
   return (
     <Panel as="div">
@@ -29,6 +34,20 @@ function Edit({ out, write }: { out: PersonOut; write: Write }) {
         <label className="flex w-40 flex-col gap-1 text-label-sm text-muted-foreground">
           Catch up every (days)
           <Input inputMode="numeric" value={every} onChange={(e) => setEvery(e.target.value.replace(/\D/g, ""))} />
+        </label>
+        <label className="flex w-40 flex-col gap-1 text-label-sm text-muted-foreground">
+          Circle
+          <Select value={circle} onChange={(e) => setCircle(e.target.value)}>
+            {CIRCLES.map((c) => (
+              <option key={c.key} value={c.key}>
+                {c.label}
+              </option>
+            ))}
+          </Select>
+        </label>
+        <label className="flex min-w-40 basis-full flex-col gap-1 text-label-sm text-muted-foreground">
+          Note
+          <Input value={note} onChange={(e) => setNote(e.target.value)} maxLength={400} />
         </label>
         <button type="submit" className={pillClass} disabled={write.isPending}>
           Save
@@ -201,15 +220,70 @@ function Followups({ out, write }: { out: PersonOut; write: Write }) {
   );
 }
 
+function LogCatchUp({ out, write }: { out: PersonOut; write: Write }) {
+  const [kind, setKind] = useState("call");
+  const [on, setOn] = useState("");
+  const [cost, setCost] = useState("");
+  const [note, setNote] = useState("");
+  const add = async (e: FormEvent) => {
+    e.preventDefault();
+    const body: Record<string, unknown> = { person_id: out.person.person_id, kind };
+    if (on) body.on = on;
+    if (cost.trim()) body.cost = cost.trim();
+    if (note.trim()) body.note = note.trim();
+    if (await write.send("/api/people/caught-up", body)) {
+      setOn("");
+      setCost("");
+      setNote("");
+    }
+  };
+  return (
+    <form aria-label="Log a catch-up" onSubmit={add} className="flex flex-wrap items-end gap-3">
+      <label className="flex w-44 flex-col gap-1 text-label-sm text-muted-foreground">
+        How
+        <Select value={kind} onChange={(e) => setKind(e.target.value)}>
+          {CATCH_UP_KINDS.map((k) => (
+            <option key={k.key} value={k.key}>
+              {k.label}
+            </option>
+          ))}
+        </Select>
+      </label>
+      <label className="flex w-44 flex-col gap-1 text-label-sm text-muted-foreground">
+        Day
+        <Input type="date" value={on} onChange={(e) => setOn(e.target.value)} />
+      </label>
+      <label className="flex w-36 flex-col gap-1 text-label-sm text-muted-foreground">
+        Cost (₹, optional)
+        <MoneyInput value={cost} onChange={(e) => setCost(e.target.value)} />
+      </label>
+      <label className="flex min-w-40 flex-1 flex-col gap-1 text-label-sm text-muted-foreground">
+        Note (optional)
+        <Input value={note} onChange={(e) => setNote(e.target.value)} maxLength={400} />
+      </label>
+      <button type="submit" className={pillClass} disabled={write.isPending}>
+        Log catch-up
+      </button>
+    </form>
+  );
+}
+
 function CatchUps({ out, write }: { out: PersonOut; write: Write }) {
   return (
     <section aria-labelledby="catch-ups-h" className="flex flex-col gap-3">
       <SectionHead id="catch-ups-h" title="Recent catch-ups" />
-      <Panel as="div">
+      <Panel as="div" className="flex flex-col gap-3">
         <ul className="m-0 flex list-none flex-col gap-2 p-0">
           {out.catch_ups.map((c) => (
             <li key={c.catch_up_id} className="flex items-center justify-between gap-3 text-body-md text-foreground">
-              <span>{shortDay(c.on_day)}</span>
+              <span className="flex flex-col">
+                <span>
+                  {shortDay(c.on_day)}
+                  {kindLabel(c.kind) && ` · ${kindLabel(c.kind)}`}
+                  {c.cost_paise != null && <span className="font-mono"> · {inr(c.cost_paise)}</span>}
+                </span>
+                {c.note && <span className="text-body-sm text-muted-foreground">{c.note}</span>}
+              </span>
               <button type="button" className={pillClass} aria-label={`Undo catch-up on ${shortDay(c.on_day)}`} onClick={() => void write.send("/api/people/caught-up/undo", { catch_up_id: c.catch_up_id })}>
                 Undo
               </button>
@@ -217,6 +291,7 @@ function CatchUps({ out, write }: { out: PersonOut; write: Write }) {
           ))}
           {out.catch_ups.length === 0 && <li className="text-body-md text-muted-foreground">None yet.</li>}
         </ul>
+        <LogCatchUp out={out} write={write} />
       </Panel>
     </section>
   );
@@ -251,7 +326,7 @@ export default function Person() {
               {write.error.message}
             </p>
           )}
-          <Edit key={`${out.person.name}-${out.person.every_days}`} out={out} write={write} />
+          <Edit key={`${out.person.name}-${out.person.every_days}-${out.person.circle}-${out.person.note}`} out={out} write={write} />
           <Dates out={out} write={write} />
           <Facts out={out} write={write} />
           <Followups out={out} write={write} />

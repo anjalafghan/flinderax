@@ -420,3 +420,28 @@ async fn a_need_joins_the_safety_net_and_a_want_cannot() {
     let r = post_as(&t, &s, "/api/goals/create", json!({"name": "Shoes", "bucket": "wants", "target_paise": 500_000, "target_date": "2027-03-01", "safety_net": true})).await;
     assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.text);
 }
+
+/// The summary tiles (restored): months of emergency cover (the reserve's balance against a month's
+/// needs and spending allowance, in tenths), what the goals count as saved of their targets, and
+/// the order they fill in (needs by priority, then wants), all the summary's own figures.
+#[tokio::test]
+async fn the_goals_summary_says_cover_saved_and_fill_order() {
+    let t = app().await;
+    let s = person(&t).await;
+    let p = seed(&t, &s).await;
+    let want = create(&t, &s, json!({"name": "Bag", "target_paise": 600_000, "target_date": "2027-03-01", "bucket": "wants", "priority": 1})).await;
+    let second = create(&t, &s, json!({"name": "Insurance", "target_paise": 5_000_000, "target_date": "2027-06-01", "priority": 2})).await;
+    let first = create(&t, &s, json!({"name": "Backup", "kind": "emergency", "target_paise": 20_000_000, "priority": 1, "account_id": format!("{p}kotak")})).await;
+    ok(&t, &s, "/api/goals/contribute", json!({"goal_id": first, "amount_paise": 1_000_000})).await;
+    let g = goals(&t, &s).await;
+    let plan = get_as(&t, &s, "/api/dashboard/summary").await.json;
+    let reserve = plan["accounts"].as_array().unwrap().iter().find(|x| x["role"] == "reserve").unwrap()["balance_paise"].as_i64().unwrap();
+    let month = plan["budget"]["needs_paise"].as_i64().unwrap() + plan["budget"]["spending_paise"].as_i64().unwrap();
+    assert!(month > 0);
+    let sum = &g["summary"];
+    assert_eq!(sum["months_covered_tenths"].as_i64(), Some(reserve * 10 / month), "{sum}");
+    let saved: i64 = g["goals"].as_array().unwrap().iter().map(|x| x["saved_paise"].as_i64().unwrap()).sum();
+    assert!(saved >= 1_000_000);
+    assert_eq!((sum["saved_paise"].as_i64(), sum["target_paise"].as_i64(), sum["active"].as_i64()), (Some(saved), Some(25_600_000), Some(3)));
+    assert_eq!(sum["fill_order"], json!([first, second, want]));
+}

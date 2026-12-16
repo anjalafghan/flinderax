@@ -13,21 +13,23 @@ fn day(s: &str) -> Option<Date> {
     parse_ymd_prefix(s)
 }
 
-type PersonRowDb = (String, String, Option<i64>, Option<String>, bool, String);
+type PersonRowDb = (String, String, Option<i64>, Option<String>, bool, String, String, String);
+/// (id, day, kind, cost in paise, note).
+type CatchUpRowDb = (String, String, Option<String>, Option<i64>, String);
 type FollowupRowDb = (String, String, String, Option<String>, Option<String>);
 
 /// Everyone the caller has added (archived included), oldest first.
 pub async fn people(conn: &mut SqliteConnection, user_id: &str, offset_minutes: i64) -> sqlx::Result<Vec<PersonIn>> {
     let rows: Vec<PersonRowDb> =
-        sqlx::query_as("SELECT person_id, name, every_days, last_contact_on, archived, created_at FROM people WHERE user_id = ? ORDER BY created_at, person_id")
+        sqlx::query_as("SELECT person_id, name, every_days, last_contact_on, archived, created_at, circle, note FROM people WHERE user_id = ? ORDER BY created_at, person_id")
             .bind(user_id)
             .fetch_all(conn)
             .await?;
     Ok(rows
         .into_iter()
-        .filter_map(|(id, name, every_days, last, archived, created)| {
+        .filter_map(|(id, name, every_days, last, archived, created, circle, note)| {
             let created_on = OffsetDateTime::parse(&created, &Rfc3339).ok().map(|t| crate::time::local_date(t, offset_minutes))?;
-            Some(PersonIn { id, name, every_days, last_contact_on: last.as_deref().and_then(day), created_on, archived })
+            Some(PersonIn { id, name, every_days, last_contact_on: last.as_deref().and_then(day), created_on, archived, circle, note })
         })
         .collect())
 }
@@ -69,23 +71,33 @@ pub async fn person_out(conn: &mut SqliteConnection, user_id: &str, person_id: &
     let facts: Vec<(String, String)> = sqlx::query_as("SELECT fact_id, text FROM person_facts WHERE user_id = ? AND person_id = ? ORDER BY created_at, fact_id").bind(user_id).bind(person_id).fetch_all(&mut *conn).await?;
     let followups: Vec<(String, String, Option<String>, Option<String>)> =
         sqlx::query_as("SELECT followup_id, text, due_on, done_on FROM followups WHERE user_id = ? AND person_id = ? ORDER BY done_on IS NOT NULL, due_on IS NULL, due_on, created_at").bind(user_id).bind(person_id).fetch_all(&mut *conn).await?;
-    let catch_ups: Vec<(String, String)> =
-        sqlx::query_as("SELECT catch_up_id, on_day FROM catch_ups WHERE user_id = ? AND person_id = ? ORDER BY on_day DESC, created_at DESC, catch_up_id LIMIT 10").bind(user_id).bind(person_id).fetch_all(&mut *conn).await?;
+    let catch_ups: Vec<CatchUpRowDb> =
+        sqlx::query_as("SELECT catch_up_id, on_day, kind, cost_paise, note FROM catch_ups WHERE user_id = ? AND person_id = ? ORDER BY on_day DESC, created_at DESC, catch_up_id LIMIT 10").bind(user_id).bind(person_id).fetch_all(&mut *conn).await?;
     Ok(Some(PersonOut {
         person: crate::rules::people::person_row(p, today),
         dates: dates.into_iter().filter_map(date_in).map(|d| date_row(&d, &p.name, today)).collect(),
         facts: facts.into_iter().map(|(fact_id, text)| FactRow { fact_id, text }).collect(),
         followups: followups.into_iter().map(|(followup_id, text, due_on, done_on)| FollowupRow { followup_id, text, due_on, done_on }).collect(),
-        catch_ups: catch_ups.into_iter().map(|(catch_up_id, on_day)| CatchUpRow { catch_up_id, on_day }).collect(),
+        catch_ups: catch_ups.into_iter().map(|(catch_up_id, on_day, kind, cost_paise, note)| CatchUpRow { catch_up_id, on_day, kind, cost_paise, note }).collect(),
     }))
 }
 
-pub async fn create_person(conn: &mut SqliteConnection, user_id: &str, id: &str, name: &str, every_days: Option<i64>, now: OffsetDateTime) -> sqlx::Result<()> {
-    sqlx::query("INSERT INTO people (person_id, user_id, name, every_days, created_at) VALUES (?, ?, ?, ?, ?)")
+/// A person's own fields as written: on an update, a `None` circle or note keeps the current one.
+pub struct PersonWrite<'a> {
+    pub name: &'a str,
+    pub every_days: Option<i64>,
+    pub circle: Option<&'a str>,
+    pub note: Option<&'a str>,
+}
+
+pub async fn create_person(conn: &mut SqliteConnection, user_id: &str, id: &str, p: &PersonWrite<'_>, now: OffsetDateTime) -> sqlx::Result<()> {
+    sqlx::query("INSERT INTO people (person_id, user_id, name, every_days, circle, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
         .bind(id)
         .bind(user_id)
-        .bind(name)
-        .bind(every_days)
+        .bind(p.name)
+        .bind(p.every_days)
+        .bind(p.circle.unwrap_or("other"))
+        .bind(p.note.unwrap_or(""))
         .bind(crate::time::to_rfc3339(now))
         .execute(conn)
         .await?;
@@ -93,8 +105,16 @@ pub async fn create_person(conn: &mut SqliteConnection, user_id: &str, id: &str,
 }
 
 /// Each returns whether a row of the caller's was changed.
-pub async fn update_person(conn: &mut SqliteConnection, user_id: &str, id: &str, name: &str, every_days: Option<i64>) -> sqlx::Result<bool> {
-    let r = sqlx::query("UPDATE people SET name = ?, every_days = ? WHERE user_id = ? AND person_id = ?").bind(name).bind(every_days).bind(user_id).bind(id).execute(conn).await?;
+pub async fn update_person(conn: &mut SqliteConnection, user_id: &str, id: &str, p: &PersonWrite<'_>) -> sqlx::Result<bool> {
+    let r = sqlx::query("UPDATE people SET name = ?, every_days = ?, circle = COALESCE(?, circle), note = COALESCE(?, note) WHERE user_id = ? AND person_id = ?")
+        .bind(p.name)
+        .bind(p.every_days)
+        .bind(p.circle)
+        .bind(p.note)
+        .bind(user_id)
+        .bind(id)
+        .execute(conn)
+        .await?;
     Ok(r.rows_affected() == 1)
 }
 
@@ -113,12 +133,23 @@ async fn refresh_last_contact(conn: &mut SqliteConnection, user_id: &str, person
     Ok(())
 }
 
-pub async fn add_catch_up(conn: &mut SqliteConnection, user_id: &str, person_id: &str, id: &str, on: Date, now: OffsetDateTime) -> sqlx::Result<()> {
-    sqlx::query("INSERT INTO catch_ups (catch_up_id, user_id, person_id, on_day, created_at) VALUES (?, ?, ?, ?, ?)")
+/// How a catch-up went: all optional; the one tap leaves them out.
+#[derive(Default)]
+pub struct CatchUpWrite<'a> {
+    pub kind: Option<&'a str>,
+    pub cost_paise: Option<i64>,
+    pub note: &'a str,
+}
+
+pub async fn add_catch_up(conn: &mut SqliteConnection, user_id: &str, person_id: &str, id: &str, on: Date, how: &CatchUpWrite<'_>, now: OffsetDateTime) -> sqlx::Result<()> {
+    sqlx::query("INSERT INTO catch_ups (catch_up_id, user_id, person_id, on_day, kind, cost_paise, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
         .bind(id)
         .bind(user_id)
         .bind(person_id)
         .bind(on.to_string())
+        .bind(how.kind)
+        .bind(how.cost_paise)
+        .bind(how.note)
         .bind(crate::time::to_rfc3339(now))
         .execute(&mut *conn)
         .await?;

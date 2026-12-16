@@ -168,7 +168,10 @@
     nothing, the next 30 days. A due answered as paid stays listed with `covered_paise` equal to
     its amount, so a client sums `amount_paise − covered_paise` for what is still to pay. The old body's `total_paise` and `sinking_funds`, and `/api/bills/suggestions`
     (with dismiss and restore) are not ported: the suggestions need `dismissed_recurring`, which
-    is pending.
+    is pending. *Restored later (restore batch B):* `/api/bills/suggestions` (+ `/add`, `/dismiss`,
+    `/restore`) over a new `dismissed_recurring` table the importer now copies, and
+    `/api/bills/overview` for the Bills page's tiles and weeks. Production's table starts empty:
+    the old dismissals wait in `pending-<day>.json` for D15's re-import (CUTOVER.md).
   - The reminders link (S2-R2, P23): `GET /api/reminders/link` makes the token on first use (a GET
     that writes, as before), reset replaces it, and the public feed answers a valid, empty
     `VCALENDAR` for a known token and 404 for anything else. The production copy's one feed token

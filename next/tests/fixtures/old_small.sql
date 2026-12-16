@@ -1054,6 +1054,7 @@ INSERT INTO transactions (txn_id, user_id, occurred_on, direction, amount_paise,
 INSERT INTO merchant_rules (user_id, pattern, category, created_at, updated_at, hits) VALUES
   ('u1', 'cafe', 'food', '2026-11-09 10:00:00', '2026-12-09 04:34:25', 4),
   ('u1', 'uber', 'transport', '2026-11-09 10:05:00', NULL, 1);
+INSERT INTO dismissed_recurring (user_id, merchant, dismissed_at) VALUES ('u1', 'gym monthly', '2026-11-20 09:00:00');
 INSERT INTO unrecognized_alerts (alert_id, user_id, text, source, received_at) VALUES ('al1', 'u1', 'Your OTP is 0000', 'sms', '2026-12-08 08:08:08');
 INSERT INTO statement_imports (import_id, user_id, account_id, card_id, first_date, last_date, rows, opening_paise, closing_paise, chain_ok, imported_at) VALUES
   ('imp1', 'u1', 'a_kotak', NULL, '2026-11-01', '2026-11-30', 12, 48000000, 50000000, 1, '2026-12-02 06:00:00');

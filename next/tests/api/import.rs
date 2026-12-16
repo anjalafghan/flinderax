@@ -252,8 +252,8 @@ async fn later_tables_wait_for_their_stage() {
         assert!(report.pending.contains(&(t.clone(), rows.len() as u64)), "{t} in the report");
         seen += 1;
     }
-    assert!(seen >= 4, "the named tables: {seen}");
-    for t in ["card_events", "card_running_state", "analyses", "dismissed_recurring"] {
+    assert!(seen >= 3, "the named tables: {seen}");
+    for t in ["card_events", "card_running_state", "analyses"] {
         assert!(pending.contains_key(t), "{t}");
     }
     // Stage 4 imports People, Health and the diet tables: nothing of theirs waits any more.
@@ -824,12 +824,20 @@ async fn people_and_health_come_across() {
     let none: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM person_facts f JOIN people p USING (person_id) WHERE p.name = 'Friend B'").fetch_one(&new).await.unwrap();
     assert_eq!(none, 0, "an empty note is no fact");
     let removed = archive(&report, "removed");
-    assert_eq!(removed["people.circle"].as_array().unwrap().len(), 3);
-    assert!(removed["people.circle"].as_array().unwrap().iter().any(|r| r["circle"] == "friend"));
+    // A person's circle and a touch's kind and cost come across (restored, batch C); the note is a
+    // fact, so the person's own note starts empty.
+    let circles: Vec<(String, String)> = sqlx::query_as("SELECT person_id, circle FROM people ORDER BY person_id").fetch_all(&old).await.unwrap();
+    let new_circles: Vec<(String, String)> = sqlx::query_as("SELECT person_id, circle FROM people ORDER BY person_id").fetch_all(&new).await.unwrap();
+    assert_eq!(circles, new_circles);
+    assert!(new_circles.iter().any(|(_, c)| c == "friend"));
+    let notes: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM people WHERE note <> ''").fetch_one(&new).await.unwrap();
+    assert_eq!(notes, 0);
+    assert!(removed.get("people.circle").is_none());
     assert!(removed["people.note"].as_array().unwrap().iter().any(|r| r["note"] == "Likes tea"));
     assert_eq!(removed["person_dates.gift_budget_paise"][0]["gift_budget_paise"], 200000);
-    assert_eq!(removed["touches.kind"][0]["kind"], "met");
-    assert_eq!(removed["touches.cost_paise"][0]["cost_paise"], 80000);
+    let how: (Option<String>, Option<i64>) = sqlx::query_as("SELECT kind, cost_paise FROM catch_ups WHERE person_id = 'p2'").fetch_one(&new).await.unwrap();
+    assert_eq!(how, (Some("met".into()), Some(80000)));
+    assert!(removed.get("touches.kind").is_none() && removed.get("touches.cost_paise").is_none());
     let marks: Vec<(String, Option<i64>, String)> = sqlx::query_as("SELECT kind, value_x10, created_at FROM health_marks ORDER BY mark_id").fetch_all(&new).await.unwrap();
     assert_eq!(marks, [("weight".into(), Some(725), "2026-11-15T08:00:00Z".into()), ("waist".into(), Some(840), "2026-11-15T08:01:00Z".into()), ("checkup".into(), None, "2026-10-01T12:00:00Z".into())]);
 }

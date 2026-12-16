@@ -3,9 +3,9 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { MoneyInput } from "@/components/ui/money-input";
-import { Bar, Panel, SectionHead } from "@/components/ui/panel";
+import { Bar, Kpi, Panel, SectionHead } from "@/components/ui/panel";
 import { toast } from "@/components/ui/toast";
-import type { GoalOut } from "@/services/generated";
+import type { GoalOut, GoalsOut } from "@/services/generated";
 import { toPaise } from "@/utils/money";
 import { usePlan } from "../api";
 import { inr, monthName } from "../format";
@@ -171,6 +171,50 @@ function ArchivedGoals() {
   );
 }
 
+/** 42 -> "4.2 months"; 10 -> "1 month". */
+function coverWords(tenths: number | null): string {
+  if (tenths == null) return "None yet";
+  const n = tenths % 10 === 0 ? String(tenths / 10) : (tenths / 10).toFixed(1);
+  return `${n} ${tenths === 10 ? "month" : "months"}`;
+}
+
+/** The tiles over the list (the old Goals panel): emergency cover, what counts as saved, and the order goals fill in. */
+function Summary({ out }: { out: GoalsOut }) {
+  const s = out.summary;
+  const byId = new Map(out.goals.map((g) => [g.id, g]));
+  const order = s.fill_order.map((id) => byId.get(id)).filter((g): g is GoalOut => g !== undefined);
+  return (
+    <>
+      <section aria-label="Goals summary" className="grid grid-cols-2 items-stretch gap-3">
+        <Kpi label="Emergency cover" dot="blue" value={coverWords(s.months_covered_tenths)} note="Your reserve, against a month of fixed payments and spending" />
+        <Kpi
+          label="Counted as saved"
+          dot="emerald"
+          value={inr(s.saved_paise)}
+          note={`of ${inr(s.target_paise)} across ${s.active} ${s.active === 1 ? "goal" : "goals"}`}
+        />
+      </section>
+      {order.length > 0 && (
+        <Panel as="div" className="flex flex-col gap-3">
+          <SectionHead as="h3" id="fill-h" title="How goals fill" />
+          <p className="m-0 text-body-sm text-muted-foreground">
+            Safety money fills from your savings first, the most important first. Saving up for something takes a little of your own spending money each month. Skip one for a month and its share is yours to spend.
+          </p>
+          <ol aria-labelledby="fill-h" className="m-0 flex list-none flex-col divide-y divide-separator p-0">
+            {order.map((g, i) => (
+              <li key={g.id} className="flex items-center gap-3 py-2">
+                <span className="w-5 font-mono text-label-sm tabular-nums text-muted-foreground">{i + 1}</span>
+                <span className="min-w-0 flex-1 truncate text-body-sm text-foreground">{g.name}</span>
+                <span className="text-label-sm text-muted-foreground">{g.bucket === "needs" ? "Safety money" : "Saving up"}</span>
+              </li>
+            ))}
+          </ol>
+        </Panel>
+      )}
+    </>
+  );
+}
+
 /** Money › Goals (`/money/goals`, S5-R12): every goal with its line, and the editor (borrow B2). */
 export default function GoalsPage() {
   const goals = useGoals();
@@ -187,6 +231,7 @@ export default function GoalsPage() {
             {goals.error.message}
           </p>
         )}
+        {goals.data && list.length > 0 && <Summary out={goals.data} />}
         {goals.data && list.length === 0 && !adding && <p className="m-0 text-body-md text-muted-foreground">No goals yet.</p>}
         {list.length > 0 && (
           <ul className="m-0 flex list-none flex-col gap-3 p-0">

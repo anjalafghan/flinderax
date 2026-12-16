@@ -54,6 +54,9 @@ describe("Sort by payee", () => {
     expect((within(ravi).getByRole("combobox", { name: "Category for RAVI KUMAR" }) as HTMLSelectElement).value).toBe("people");
     const asha = screen.getByRole("listitem", { name: "ASHA STORES" });
     expect(within(asha).getByText("1 payment · last 11 Dec")).toBeTruthy();
+    // Office travel and transfers are filed a row at a time: never offered here.
+    const options = Array.from((within(ravi).getByRole("combobox") as HTMLSelectElement).options).map((o) => o.value);
+    expect(options.includes("office_travel") || options.includes("transfer") || options.includes("uncategorized")).toBe(false);
     // No suggestion: nothing is filed until a category is picked.
     expect((within(asha).getByRole("button", { name: "File 1" }) as HTMLButtonElement).disabled).toBe(true);
   });
@@ -66,7 +69,7 @@ describe("Sort by payee", () => {
     fireEvent.click(within(ravi).getByRole("button", { name: "File 2" }));
     await waitFor(() => expect(posts.length).toBe(1));
     expect(posts[0]!.url).toBe("/api/ingest/payees/categorize");
-    expect(posts[0]!.body).toEqual({ payee: "RAVI KUMAR", category: "people", remember: true });
+    expect(posts[0]!.body).toEqual({ payee: "RAVI KUMAR", category: "people", remember: true, days: 365 });
     expect(posts[0]!.key).toBeTruthy();
     await waitFor(() => {
       if (!toasts().some((t) => t.title === "Filed 2 from RAVI KUMAR under People")) throw new Error("no toast yet");
@@ -76,7 +79,7 @@ describe("Sort by payee", () => {
     fireEvent.click(within(asha).getByRole("checkbox", { name: "Remember for next time" }));
     fireEvent.click(within(asha).getByRole("button", { name: "File 1" }));
     await waitFor(() => expect(posts.length).toBe(2));
-    expect(posts[1]!.body).toEqual({ payee: "ASHA STORES", category: "groceries", remember: false });
+    expect(posts[1]!.body).toEqual({ payee: "ASHA STORES", category: "groceries", remember: false, days: 365 });
   });
 
   test("nothing uncategorised says so", async () => {

@@ -72,6 +72,8 @@ fn people_and_health_add_counts_never_names() {
         last_contact_on: Some(date!(2026 - 10 - 01)),
         created_on: date!(2026 - 01 - 01),
         archived,
+        circle: "other".into(),
+        note: String::new(),
     };
     let day = |id: &str, p: &str, kind: DateKind, m: u8, d: u8| DateIn { date_id: id.into(), person_id: p.into(), kind, label: String::new(), month: m, day: d, year: None, remind_days: 7 };
     let fu = |id: &str, p: &str, due: Option<time::Date>, done: bool| FollowupIn { followup_id: id.into(), person_id: p.into(), text: "send the photos".into(), due_on: due, done };

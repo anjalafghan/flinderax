@@ -4,18 +4,19 @@ import { Panel, PillLink, SectionHead, pillClass } from "@/components/ui/panel";
 import { Select } from "@/components/ui/select";
 import { toast } from "@/components/ui/toast";
 import { inr, shortDate } from "@/money/format";
-import { useCategorizePayee, usePayees } from "@/money/transactions/api";
+import { PAYEE_DAYS, useCategorizePayee, usePayees } from "@/money/transactions/api";
 import { CATEGORIES, categoryLabel } from "@/money/transactions/categories";
 import type { PayeeRow } from "@/services/generated";
 
-const FILED = CATEGORIES.filter((c) => c.value !== "uncategorized");
+// Office travel and transfers are filed one row at a time (the server refuses them for a payee).
+const FILED = CATEGORIES.filter((c) => !["uncategorized", "office_travel", "transfer"].includes(c.value));
 
 function Payee({ p }: { p: PayeeRow }) {
   const file = useCategorizePayee();
-  const [category, setCategory] = useState(p.suggestion ?? "");
+  const [category, setCategory] = useState(FILED.some((c) => c.value === p.suggestion) ? p.suggestion! : "");
   const [remember, setRemember] = useState(true);
   const submit = () =>
-    file.submit({ payee: p.payee, category, remember }, (r) => toast(`Filed ${r.updated} from ${p.payee} under ${categoryLabel(category)}`));
+    file.submit({ payee: p.payee, category, remember, days: PAYEE_DAYS }, (r) => toast(`Filed ${r.updated} from ${p.payee} under ${categoryLabel(category)}`));
   return (
     <li aria-label={p.payee} className="flex flex-col gap-2 border-b border-separator py-3 last:border-b-0">
       <div className="flex items-start justify-between gap-3">
@@ -62,8 +63,8 @@ function Payee({ p }: { p: PayeeRow }) {
 
 /**
  * Money › Spending › Sort by payee: the payees behind the last year's uncategorised payments, most
- * money first, each filed in one go (every one of its rows, by hand), remembered for next time unless
- * unticked. The list and the suggestions come from the server (`rules::payees`).
+ * money first, each filed in one go (every row the list counted, in the same window), remembered for
+ * next time unless unticked. The list and the suggestions come from the server (`rules::payees`).
  */
 export default function PayeesPage() {
   const payees = usePayees();

@@ -4,14 +4,17 @@ import { useQuery } from "@tanstack/react-query";
 
 import { useWrite } from "@/money/api";
 import api from "@/services/api";
-import type { EnjoyBody, FoodBody, TickBody, TreatBudgetBody, TreatsOut, WeekOut } from "@/services/generated";
+import type { EnjoyBody, FoodBody, TargetsBody, TickBody, TreatBudgetBody, TreatsOut, WeekOut, WeekSettingsOut } from "@/services/generated";
 
-export const weekKeys = { week: ["week"] as const, treats: ["treats"] as const };
+export const weekKeys = { week: ["week"] as const, treats: ["treats"] as const, settings: ["week", "settings"] as const };
 const both = [weekKeys.week, weekKeys.treats];
 
 export const useWeek = () => useQuery({ queryKey: weekKeys.week, queryFn: () => api.get<WeekOut>("/api/week").then((r) => r.data) });
 export const useTreats = () => useQuery({ queryKey: weekKeys.treats, queryFn: () => api.get<TreatsOut>("/api/treats").then((r) => r.data) });
 
+export const useWeekSettings = () =>
+  useQuery({ queryKey: weekKeys.settings, queryFn: () => api.get<WeekSettingsOut>("/api/week/settings").then((r) => r.data) });
+export const useTargets = () => useWrite<TargetsBody, WeekOut>("/api/week/targets", both);
 export const useTick = () => useWrite<TickBody, WeekOut>("/api/week/tick", both);
 export const useFood = () => useWrite<FoodBody, WeekOut>("/api/week/food", both);
 export const useEnjoy = () => useWrite<EnjoyBody, TreatsOut>("/api/treats/enjoy", both);

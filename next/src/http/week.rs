@@ -4,7 +4,9 @@
 //! * `POST /api/week/tick {day, habit, done}`: a gym or healthy answer for a day of this week or last
 //!   (422 `day` with `check_refusal`'s words; 422 `habit`).
 //! * `POST /api/week/food {day, healthy}`: the food nudge's answer, a healthy tick from `food`.
-//! * `POST /api/week/targets {gym_days, healthy_days}`: each 1-7 (422 on the field).
+//! * `GET /api/week/settings` → `WeekSettingsOut`: the targets and the eating-out limit, to edit.
+//! * `POST /api/week/targets {gym_days, healthy_days, eating_out_cap?}`: each 1-7 (422 on the field);
+//!   the limit is rupees as typed, `""` clears it, left out keeps it.
 //!
 //! Every POST is one write that can change what a week unlocks (F-M16): `begin_write_settled` →
 //! write → `finish_write`, and answers the new `WeekOut`. Everything is the caller's own: no route
@@ -17,7 +19,7 @@ use axum::{
     routing::{get, post},
     Extension, Json, Router,
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use super::money::{begin_write_settled, finish_write};
 use crate::{
@@ -31,6 +33,7 @@ use crate::{
         week::{check_refusal, out::WeekOut, Habit},
     },
     state::AppState,
+    validate::{paise_from_text, positive_amount},
 };
 
 /// A gym or healthy answer for one day.
@@ -51,11 +54,29 @@ pub struct FoodBody {
     pub healthy: bool,
 }
 
-/// The week's two targets, days a week.
+/// The week's two targets, days a week, and the monthly eating-out limit.
 #[derive(Debug, Clone, Deserialize, ts_rs::TS)]
 pub struct TargetsBody {
     pub gym_days: i64,
     pub healthy_days: i64,
+    /// Rupees as typed ("4000", "₹4,000"); `""` means no limit; left out keeps the current one.
+    #[serde(default)]
+    #[ts(optional)]
+    pub eating_out_cap: Option<String>,
+}
+
+/// What the weekly check's settings form starts from.
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
+pub struct WeekSettingsOut {
+    pub gym_days: i64,
+    pub healthy_days: i64,
+    pub eating_out_cap_paise: Option<i64>,
+}
+
+pub async fn settings(State(state): State<AppState>, Extension((user_id, _)): User) -> Result<Json<WeekSettingsOut>, AppError> {
+    let mut conn = state.db.acquire().await?;
+    let s = db::settings(&mut conn, &user_id).await?;
+    Ok(Json(WeekSettingsOut { gym_days: s.gym_days, healthy_days: s.healthy_days, eating_out_cap_paise: s.eating_out_cap }))
 }
 
 pub async fn week(State(state): State<AppState>, Extension((user_id, _)): User) -> Result<Json<WeekOut>, AppError> {
@@ -94,8 +115,20 @@ pub async fn targets(State(state): State<AppState>, Extension((user_id, _)): Use
             return Ok(invalid_field(field, "Pick 1 to 7 days a week."));
         }
     }
+    // Some(None): clear the limit; None: keep it.
+    let cap = match b.eating_out_cap.as_deref().map(str::trim) {
+        None => None,
+        Some("") => Some(None),
+        Some(text) => match paise_from_text(text).and_then(positive_amount) {
+            Ok(p) => Some(Some(p)),
+            Err(why) => return Ok(invalid_field("eating_out_cap", why)),
+        },
+    };
     let (mut tx, _) = begin_write_settled(&state, &user_id).await?;
     db::set_targets(&mut tx, &user_id, b.gym_days, b.healthy_days).await?;
+    if let Some(cap) = cap {
+        db::set_eating_out_cap(&mut tx, &user_id, cap).await?;
+    }
     Ok(Json(finish_write(&state, &user_id, tx).await?.week).into_response())
 }
 
@@ -107,6 +140,7 @@ pub fn routes(state: &AppState) -> Router {
             .route("/api/week", get(week))
             .route("/api/week/tick", post(tick))
             .route("/api/week/food", post(food))
+            .route("/api/week/settings", get(settings))
             .route("/api/week/targets", post(targets))
             .with_state(state.clone()),
     )

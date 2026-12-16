@@ -1,7 +1,7 @@
 // The unrecognised-alert inbox: bank texts joy's parser could not read sit in `unrecognized_alerts`
 // for 30 days. These helpers let Claude help sort them: read them (masked), run a cleaned-up copy
-// through joy's own parser, then dismiss. Typing a transaction in by hand is the web app's for now
-// (money-first cutover D21). Pure functions; no IO.
+// through joy's own parser, then dismiss (money_add_transaction can also type one in, restored in
+// restored.ts). Pure functions; no IO.
 
 /** Categories the server accepts (next's `rules/alerts.rs` CATEGORIES; a test keeps them equal). */
 export const CATEGORIES = [

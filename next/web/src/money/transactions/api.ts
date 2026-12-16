@@ -25,8 +25,11 @@ export const useSpending = () =>
   useQuery({ queryKey: txnKeys.spending, queryFn: () => api.get<SpendingBreakdown>("/api/ingest/spending").then((r) => r.data) });
 
 /** The payees behind the last year's uncategorised debits (`GET /api/ingest/payees`). */
+/** The window the payee list and its filing share: the last year. */
+export const PAYEE_DAYS = 365;
+
 export const usePayees = () =>
-  useQuery({ queryKey: txnKeys.payees, queryFn: () => api.get<PayeeList>("/api/ingest/payees").then((r) => r.data) });
+  useQuery({ queryKey: txnKeys.payees, queryFn: () => api.get<PayeeList>(`/api/ingest/payees?days=${PAYEE_DAYS}`).then((r) => r.data) });
 
 const refreshed = [txnKeys.all, moneyKeys.accounts, moneyKeys.groups] as const;
 

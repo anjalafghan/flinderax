@@ -16,6 +16,8 @@ const row = (over: Partial<PersonRow> = {}): PersonRow => ({
   due_in_days: -6,
   status: "overdue",
   archived: false,
+  circle: "other",
+  note: "",
   ...over,
 });
 
@@ -74,5 +76,33 @@ describe("People", () => {
     renderPage(<People />);
     expect(await screen.findByText("Follow up with Friend A: send the photos")).toBeTruthy();
     expect(screen.queryByText(/due in|overdue by|due today/)).toBeNull();
+  });
+
+  test("people are grouped by circle, in a fixed order, empty circles left out", async () => {
+    const out = list([
+      row({ person_id: "p1", name: "Friend W", circle: "work" }),
+      row({ person_id: "p2", name: "Friend F", circle: "family", note: "Mum's side" }),
+      row({ person_id: "p3", name: "Friend O", circle: "other" }),
+    ]);
+    serve(out, out);
+    renderPage(<People />);
+    await screen.findByText("Friend W");
+    const heads = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
+    expect(heads.filter((h) => ["Family", "Close friends", "Friends", "Work", "Other"].includes(h ?? ""))).toEqual(["Family", "Work", "Other"]);
+    const family = screen.getByRole("region", { name: "Family" });
+    expect(family.textContent).toContain("Friend F");
+    expect(family.textContent).toContain("Mum's side");
+    expect(family.textContent).not.toContain("Friend W");
+  });
+
+  test("Add person sends the circle", async () => {
+    const out = list([]);
+    serve(out, out);
+    renderPage(<People />);
+    fireEvent.change(await screen.findByLabelText("Name"), { target: { value: "Friend N" } });
+    fireEvent.change(screen.getByLabelText("Circle"), { target: { value: "friend" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add person" }));
+    await waitFor(() => expect(posts.length).toBe(1));
+    expect(posts[0]!.body).toEqual({ name: "Friend N", every_days: null, circle: "friend" });
   });
 });

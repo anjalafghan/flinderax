@@ -25,9 +25,10 @@ use crate::{
     },
     rules::{
         dates::parse_ymd,
-        people::{people_out, possible_day, DateKind, PeopleOut, PersonOut},
+        people::{people_out, possible_day, DateKind, PeopleOut, PersonOut, CATCH_UP_KINDS, CIRCLES},
     },
     state::AppState,
+    validate::{paise_from_text, positive_amount},
 };
 
 const NOT_FOUND: &str = "No such person";
@@ -36,6 +37,13 @@ const NOT_FOUND: &str = "No such person";
 pub struct PersonBody {
     pub name: String,
     pub every_days: Option<i64>,
+    /// `family`, `close`, `friend`, `work` or `other` (the default).
+    #[serde(default)]
+    #[ts(optional)]
+    pub circle: Option<String>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub note: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, ts_rs::TS)]
@@ -43,6 +51,14 @@ pub struct PersonUpdateBody {
     pub person_id: String,
     pub name: String,
     pub every_days: Option<i64>,
+    /// Left out: the person keeps their circle.
+    #[serde(default)]
+    #[ts(optional)]
+    pub circle: Option<String>,
+    /// Left out: the person keeps their note.
+    #[serde(default)]
+    #[ts(optional)]
+    pub note: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, ts_rs::TS)]
@@ -55,6 +71,17 @@ pub struct CaughtUpBody {
     pub person_id: String,
     /// `YYYY-MM-DD`, today when left out; never in the future.
     pub on: Option<String>,
+    /// How: `call`, `message`, `met`, `visit`, `meal` (coffee or a meal) or `other`.
+    #[serde(default)]
+    #[ts(optional)]
+    pub kind: Option<String>,
+    /// Rupees as typed ("450", "₹1,200.50"): the server turns them into paise.
+    #[serde(default)]
+    #[ts(optional)]
+    pub cost: Option<String>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub note: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, ts_rs::TS)]
@@ -130,6 +157,43 @@ fn every_of(every: Option<i64>) -> Checked<Option<i64>> {
         Some(d) if !(7..=365).contains(&d) => Err(bad("every_days", "Catch up every 7 to 365 days, or leave it empty.")),
         e => Ok(e),
     }
+}
+
+fn circle_of(circle: Option<&str>) -> Checked<Option<String>> {
+    match circle.map(str::trim) {
+        None => Ok(None),
+        Some(c) if CIRCLES.contains(&c) => Ok(Some(c.to_string())),
+        Some(_) => Err(bad("circle", "Pick family, close friends, friends, work or other.")),
+    }
+}
+
+fn note_of(note: Option<&str>) -> Checked<Option<String>> {
+    match note.map(str::trim) {
+        Some(n) if n.chars().count() > 400 => Err(bad("note", "A note is at most 400 characters.")),
+        n => Ok(n.map(str::to_string)),
+    }
+}
+
+/// A person's fields, checked: (name, every_days, circle, note).
+type PersonFields = (String, Option<i64>, Option<String>, Option<String>);
+
+fn person_of(name: &str, every: Option<i64>, circle: Option<&str>, note: Option<&str>) -> Checked<PersonFields> {
+    Ok((name_of(name)?, every_of(every)?, circle_of(circle)?, note_of(note)?))
+}
+
+/// How a catch-up went, checked: (kind, cost in paise, note).
+fn how_of(b: &CaughtUpBody) -> Checked<(Option<String>, Option<i64>, String)> {
+    let kind = match b.kind.as_deref().map(str::trim).filter(|k| !k.is_empty()) {
+        None => None,
+        Some(k) if CATCH_UP_KINDS.contains(&k) => Some(k.to_string()),
+        Some(_) => return Err(bad("kind", "Pick a call, a message, met up, a visit, coffee or a meal, or other.")),
+    };
+    let cost = match b.cost.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
+        None => None,
+        Some(c) => Some(paise_from_text(c).and_then(positive_amount).map_err(|m| bad("cost", &m))?),
+    };
+    let note = note_of(b.note.as_deref())?.unwrap_or_default();
+    Ok((kind, cost, note))
 }
 
 fn text_of(text: &str) -> Checked<String> {
@@ -209,23 +273,25 @@ pub async fn person(State(state): State<AppState>, Extension((user_id, _)): User
 }
 
 pub async fn create(State(state): State<AppState>, Extension((user_id, _)): User, Json(b): Json<PersonBody>) -> Result<Response, AppError> {
-    let (name, every) = match name_of(&b.name).and_then(|n| every_of(b.every_days).map(|e| (n, e))) {
+    let (name, every_days, circle, note) = match person_of(&b.name, b.every_days, b.circle.as_deref(), b.note.as_deref()) {
         Ok(v) => v,
         Err(r) => return Ok(*r),
     };
+    let p = db::PersonWrite { name: &name, every_days, circle: circle.as_deref(), note: note.as_deref() };
     let mut tx = state.db.begin_with("BEGIN IMMEDIATE").await?;
-    db::create_person(&mut tx, &user_id, &nanoid!(), &name, every, state.now()).await?;
+    db::create_person(&mut tx, &user_id, &nanoid!(), &p, state.now()).await?;
     tx.commit().await?;
     Ok(Json(list(&state, &user_id).await?).into_response())
 }
 
 pub async fn update(State(state): State<AppState>, Extension((user_id, _)): User, Json(b): Json<PersonUpdateBody>) -> Result<Response, AppError> {
-    let (name, every) = match name_of(&b.name).and_then(|n| every_of(b.every_days).map(|e| (n, e))) {
+    let (name, every_days, circle, note) = match person_of(&b.name, b.every_days, b.circle.as_deref(), b.note.as_deref()) {
         Ok(v) => v,
         Err(r) => return Ok(*r),
     };
+    let p = db::PersonWrite { name: &name, every_days, circle: circle.as_deref(), note: note.as_deref() };
     let mut tx = state.db.begin_with("BEGIN IMMEDIATE").await?;
-    if !db::update_person(&mut tx, &user_id, &b.person_id, &name, every).await? {
+    if !db::update_person(&mut tx, &user_id, &b.person_id, &p).await? {
         return Err(not_found(NOT_FOUND));
     }
     tx.commit().await?;
@@ -258,11 +324,16 @@ pub async fn caught_up(State(state): State<AppState>, Extension((user_id, _)): U
     if on > today {
         return Ok(invalid_field("on", "A catch-up can't be in the future."));
     }
+    let (kind, cost_paise, note) = match how_of(&b) {
+        Ok(v) => v,
+        Err(r) => return Ok(*r),
+    };
+    let how = db::CatchUpWrite { kind: kind.as_deref(), cost_paise, note: &note };
     let mut tx = state.db.begin_with("BEGIN IMMEDIATE").await?;
     if !db::owns_person(&mut tx, &user_id, &b.person_id).await? {
         return Err(not_found(NOT_FOUND));
     }
-    db::add_catch_up(&mut tx, &user_id, &b.person_id, &nanoid!(), on, state.now()).await?;
+    db::add_catch_up(&mut tx, &user_id, &b.person_id, &nanoid!(), on, &how, state.now()).await?;
     tx.commit().await?;
     Ok(Json(list(&state, &user_id).await?).into_response())
 }

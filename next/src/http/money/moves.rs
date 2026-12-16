@@ -5,13 +5,15 @@
 //!   idempotency_key?}` → `{move_id, status}`. A `moved` tap moves both balances now (two
 //!   `balance_moves` named after it, `<move_id>:from` / `:to`), except a side whose bank row came in
 //!   first: that row is linked to the tap and already moved its balance (R17).
-//! * `POST /api/moves/undo {move_id}`: deletes the move and the balance moves it made. A side a
+//! * `POST /api/moves/undo {move_id}`: deletes the move and the balance moves it made (a move made
+//!   from the bank's rows is refused, 422). A side a
 //!   bank row has since shown keeps its money: the tap's move is handed to that row.
 //! * `POST /api/moves/less {move_id}` ("I moved less", S2-R50): a tap the bank has shown part of
 //!   was only that much; the tap shrinks to what the bank showed, so its unseen rest is no longer
 //!   earmarked; a take back's shrinks with it and the rest is its envelope's again (S3-R32). Refused (422) while the bank has shown none of it (undo it instead) or all of it.
 //!   Answers with the plan after it.
-//! * `GET /api/moves/list`, `GET /api/moves/transfers?days=60`, `POST /api/moves/purpose {txn_id,
+//! * `GET /api/moves/list` (each with `can_undo`), `GET /api/moves/auto` (the app's own balance
+//!   changes), `GET /api/moves/transfers?days=60`, `POST /api/moves/purpose {txn_id,
 //!   purpose: savings | card | none}`.
 //!
 //! Every POST honours `Idempotency-Key` (the auth layer's); `record` also reads the old body field.
@@ -31,7 +33,8 @@ use crate::{
     db::{
         ledger,
         money::{
-            moves::{self, MoveRow, NewMove},
+            commitments::load_settings,
+            moves::{self, AutoPosting, MoveRow, NewMove},
             settle, tap_links,
             transfer_tags::{self, Transfer},
             transfers::{self, Ctx},
@@ -186,6 +189,11 @@ pub async fn record(State(state): State<AppState>, Extension((user_id, _)): User
 pub async fn undo(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<UndoMove>) -> Result<Json<Done>, AppError> {
     let now = state.now();
     write_and_settle!(state, &user_id, |tx| {
+        // A move joy made from the bank's own rows is not the person's to undo (M1): saying what
+        // the credit was for (`/api/moves/purpose`) is how it changes.
+        if moves::move_source(tx, &user_id, &p.move_id).await?.as_deref() == Some("bank") {
+            return Err(unprocessable("This move was made from the bank's own rows: say what the money was for instead"));
+        }
         let seen = moves::rows_of_tap(tx, &user_id, &p.move_id).await?;
         let day = tap_links::tap_day(tx, &p.move_id, state.utc_offset_minutes).await?;
         let row = moves::delete_move(tx, &user_id, &p.move_id).await?.ok_or_else(|| not_found("Move not found"))?;
@@ -245,6 +253,21 @@ pub async fn less(State(state): State<AppState>, Extension((user_id, _)): User, 
 pub async fn list(State(state): State<AppState>, Extension((user_id, _)): User) -> Result<Json<Vec<MoveRow>>, AppError> {
     let mut conn = state.db.acquire().await?;
     Ok(Json(moves::list_moves(&mut conn, &user_id).await?))
+}
+
+/// The app's own balance changes, and whether it still makes them (Pay and settings).
+#[derive(Debug, Serialize, ts_rs::TS)]
+pub struct AutoPostingsOut {
+    pub enabled: bool,
+    pub items: Vec<AutoPosting>,
+}
+
+/// `GET /api/moves/auto`: the latest 20 balance changes the app made by itself (pay and fixed
+/// payments on their dates).
+pub async fn auto(State(state): State<AppState>, Extension((user_id, _)): User) -> Result<Json<AutoPostingsOut>, AppError> {
+    let mut conn = state.db.acquire().await?;
+    let enabled = load_settings(&mut conn, &user_id).await?.auto_post;
+    Ok(Json(AutoPostingsOut { enabled, items: moves::list_auto_postings(&mut conn, &user_id).await? }))
 }
 
 #[derive(Deserialize)]

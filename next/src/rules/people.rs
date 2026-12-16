@@ -1,5 +1,5 @@
 //! People: when a catch-up is due, which dates come round, and what to nudge about (ported from the
-//! old app's `planner/people.rs`, without circles or gifts). Pure: `today` comes in.
+//! old app's `planner/people.rs`, without gifts). Pure: `today` comes in.
 
 use serde::Serialize;
 use time::{util::is_leap_year, Date, Duration, Month};
@@ -58,6 +58,9 @@ pub struct PersonIn {
     /// The day the person was added: the clock starts here until the first catch-up.
     pub created_on: Date,
     pub archived: bool,
+    /// `family`, `close`, `friend`, `work` or `other`.
+    pub circle: String,
+    pub note: String,
 }
 
 impl PersonIn {
@@ -137,6 +140,9 @@ pub struct PersonRow {
     pub due_in_days: Option<i64>,
     pub status: Option<Due>,
     pub archived: bool,
+    /// `family`, `close` (close friends), `friend`, `work` or `other`: the list groups by it.
+    pub circle: String,
+    pub note: String,
 }
 
 /// A date and when it next comes round.
@@ -170,6 +176,11 @@ pub struct PeopleNudge {
     pub person_id: String,
     pub text: String,
 }
+
+/// The circles a person can be in, in the order the list shows them.
+pub const CIRCLES: &[&str] = &["family", "close", "friend", "work", "other"];
+/// How a catch-up can happen.
+pub const CATCH_UP_KINDS: &[&str] = &["call", "message", "met", "visit", "meal", "other"];
 
 /// What the push digest counts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ts_rs::TS)]
@@ -209,6 +220,10 @@ pub struct FollowupRow {
 pub struct CatchUpRow {
     pub catch_up_id: String,
     pub on_day: String,
+    /// How: `call`, `message`, `met`, `visit`, `meal` or `other`; `None` for a one-tap catch-up.
+    pub kind: Option<String>,
+    pub cost_paise: Option<i64>,
+    pub note: String,
 }
 
 /// One person's page.
@@ -232,6 +247,8 @@ pub fn person_row(p: &PersonIn, today: Date) -> PersonRow {
         due_in_days: p.next_due_on().map(|d| (d - today).whole_days()),
         status: p.status(today),
         archived: p.archived,
+        circle: p.circle.clone(),
+        note: p.note.clone(),
     }
 }
 
