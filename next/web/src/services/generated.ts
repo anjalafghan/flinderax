@@ -370,6 +370,42 @@ suggestion: string | null,
  */
 sample: string, };
 
+export type SpendingBreakdown = { 
+/**
+ * The pay period: its first day and the next payday (not included).
+ */
+start: string, until: string, in_paise: number, out_paise: number, refunds_paise: number, 
+/**
+ * Money in less money out (negative when more went out).
+ */
+net_paise: number, 
+/**
+ * Most spent first.
+ */
+categories: Array<CategorySpend>, payees: Array<PayeeSpend>, 
+/**
+ * Oldest first, this month last.
+ */
+months: Array<MonthFlow>, };
+
+export type CategorySpend = { category: string, paise: number, count: number, 
+/**
+ * Its share of the period's spending, in basis points (1/100 of a percent).
+ */
+share_bps: number, };
+
+export type PayeeSpend = { payee: string, paise: number, count: number, };
+
+export type MonthFlow = { 
+/**
+ * `YYYY-MM`.
+ */
+month: string, in_paise: number, out_paise: number, 
+/**
+ * The bigger of in and out across the months shown is 10 000: what each bar is drawn against.
+ */
+in_bps: number, out_bps: number, };
+
 export type CreateTxn = { 
 /**
  * `YYYY-MM-DD`: today or before, within about three years.

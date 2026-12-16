@@ -16,6 +16,7 @@ pub mod pairing;
 pub mod payees;
 pub mod people;
 pub mod review;
+pub mod spending_breakdown;
 pub mod statement;
 pub mod today;
 pub mod week;

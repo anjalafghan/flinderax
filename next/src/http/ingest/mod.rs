@@ -4,6 +4,7 @@
 
 mod manual;
 mod payees;
+mod spending;
 mod statement;
 mod text;
 mod upload;
@@ -491,6 +492,7 @@ fn signed_in(state: AppState) -> Router {
         .route("/transactions/create", post(manual::create))
         .route("/transactions/delete", post(manual::delete))
         .route("/payees", get(payees::list))
+        .route("/spending", get(spending::get))
         .route("/payees/categorize", post(payees::categorize))
         .route("/unrecognized", get(unrecognized))
         .route("/unrecognized/dismiss", post(unrecognized_dismiss))

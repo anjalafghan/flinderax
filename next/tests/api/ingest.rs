@@ -5,6 +5,7 @@
 mod manual;
 mod office_travel;
 mod payees;
+mod spending;
 mod sms_fixtures;
 mod sms_parse_golden;
 mod statement_notes;
