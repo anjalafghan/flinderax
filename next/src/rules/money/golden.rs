@@ -84,6 +84,8 @@ fn card(id: &str, due: i64, due_date: Option<Date>, next: i64, next_date: Option
         statement_date: None,
         emi_held: 0,
         bill_emi: 0,
+        planned_paid: 0,
+        paid_payments: Vec::new(),
     }
 }
 

@@ -117,6 +117,8 @@ pub(crate) async fn load_input_with(conn: &mut SqliteConnection, user_id: &str, 
             // Filled from the payments list once the input is read (`card_emis::fill`).
             emi_held: 0,
             bill_emi: 0,
+            planned_paid: 0,
+            paid_payments: Vec::new(),
             card_id: b.card_id,
             name: b.card_name,
             due_now: b.due_now_paise,
@@ -224,6 +226,9 @@ pub(crate) async fn load_input_with(conn: &mut SqliteConnection, user_id: &str, 
     };
     treats::last_period(conn, user_id, &mut input, offset_minutes).await?;
     crate::rules::money::card_emis::fill(&mut input);
+    // A want or need a card pays is paid down by its spends, not counted as Myself (S6-R1).
+    let card_rows = cards::card_spends(conn, user_id, period.start, today).await?;
+    crate::rules::money::card_paid::fill(&mut input, &card_rows, period.start, today);
     Ok(input)
 }
 

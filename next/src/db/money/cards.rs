@@ -235,6 +235,27 @@ pub async fn spent_this_period(conn: &mut SqliteConnection, user_id: &str, perio
     Ok(card_snaps(conn, user_id, today, offset_minutes).await?.into_iter().filter_map(|(card_id, c)| Some((card_id, c.spent(period_start, today)?))).collect())
 }
 
+/// The user's card spends and refunds from `from` to `to` (`card_paid::fill` reads them).
+pub async fn card_spends(conn: &mut SqliteConnection, user_id: &str, from: Date, to: Date) -> sqlx::Result<Vec<crate::rules::money::input::CardRow>> {
+    let rows: Vec<(String, String, String, String, i64, String)> = sqlx::query_as(
+        "SELECT t.txn_id, t.card_id, t.occurred_on, t.direction, t.amount_paise, t.category
+           FROM transactions t JOIN cards c ON c.card_id = t.card_id
+          WHERE t.user_id = ?1 AND c.user_id = ?1 AND t.occurred_on >= ?2 AND t.occurred_on <= ?3
+          ORDER BY t.occurred_on, t.txn_id",
+    )
+    .bind(user_id)
+    .bind(from.to_string())
+    .bind(to.to_string())
+    .fetch_all(conn)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|(txn_id, card_id, on, direction, amount, category)| {
+            Some(crate::rules::money::input::CardRow { txn_id, card_id, on: crate::rules::dates::parse_ymd_prefix(&on)?, amount, debit: direction == "debit", category })
+        })
+        .collect())
+}
+
 // ---------- the card routes' SQL (`http::money::cards`) ----------
 
 /// What a card is written with (create and update).

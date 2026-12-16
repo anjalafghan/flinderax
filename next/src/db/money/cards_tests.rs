@@ -226,3 +226,30 @@ async fn cards_load_their_statement_and_held_emis() {
     assert_eq!(card.statement_date, Some(date!(2026 - 11 - 23)));
     assert_eq!((card.emi_held, card.bill_emi), (381_500, 381_500), "no bill due: this month's instalment only");
 }
+
+/// The loader reads the cards' own spends this pay period, so a want a card pays is paid down by
+/// them (S6-R1, fix round 1): Claude on Main Card, one ₹2,444 spend of its category this period
+/// and one before it.
+#[tokio::test]
+async fn card_spends_pay_down_a_want_the_card_pays() {
+    let db = crate::test_support::db().await;
+    for q in [
+        "INSERT INTO users (user_id, user_name, user_password, user_role) VALUES ('u', 'u', 'x', 'user')",
+        "INSERT INTO accounts (account_id, user_id, name, kind, role) VALUES ('kotak', 'u', 'Kotak', 'bank', 'reserve')",
+        "INSERT INTO cards (card_id, user_id, card_name, card_bank, card_primary_color, card_secondary_color, statement_day, due_day, pay_from_account_id) VALUES
+            ('main', 'u', 'Main Card', 'ACME', 1, 2, 23, 13, 'kotak')",
+        "INSERT INTO commitments (commitment_id, user_id, label, amount_paise, day_of_month, bucket, category, created_at, card_id, account_id) VALUES
+            ('claude', 'u', 'Claude', 244400, 5, 'wants', 'subscriptions', '2026-11-01T10:00:00Z', 'main', 'kotak')",
+        // Paid on the 1st: the pay period runs from 1 Dec.
+        "INSERT INTO income_sources (income_id, user_id, label, amount_paise, day_of_month, created_at) VALUES ('pay', 'u', 'Pay', 10000000, 1, '2026-11-01T10:00:00Z')",
+        "INSERT INTO transactions (txn_id, user_id, occurred_on, direction, amount_paise, category, card_id, source, dedupe_key) VALUES
+            ('t1', 'u', '2026-12-05', 'debit', 244400, 'subscriptions', 'main', 'sms', 'k1'),
+            ('t0', 'u', '2026-11-05', 'debit', 244400, 'subscriptions', 'main', 'sms', 'k0')",
+    ] {
+        sqlx::query(q).execute(&db).await.unwrap();
+    }
+    let mut c = db.acquire().await.unwrap();
+    let input = crate::db::money::load_input(&mut c, "u", date!(2026 - 12 - 16), IST).await.map_err(|e| e.1).unwrap();
+    let card = &input.cards[0];
+    assert_eq!((card.planned_paid, card.paid_payments.clone()), (244_400, vec!["claude".to_string()]));
+}

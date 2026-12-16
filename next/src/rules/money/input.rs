@@ -208,6 +208,23 @@ pub struct CardIn {
     pub emi_held: i64,
     /// The EMI instalments on the bill due now (its statement month's). Filled by `card_emis::fill`.
     pub bill_emi: i64,
+    /// What of this pay period's spending on the card paid a want or need it pays (its spends of
+    /// that payment's category, up to its amount): planned, so never Myself spending. Filled by
+    /// `card_paid::fill`.
+    pub planned_paid: i64,
+    /// The wants and needs this card has paid in full this pay period. Filled by `card_paid::fill`.
+    pub paid_payments: Vec<String>,
+}
+
+/// One spend or refund on a card (a transaction with its `card_id`), for [`CardIn::planned_paid`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CardRow {
+    pub txn_id: String,
+    pub card_id: String,
+    pub on: Date,
+    pub amount: i64,
+    pub debit: bool,
+    pub category: String,
 }
 
 #[derive(Debug, Clone)]

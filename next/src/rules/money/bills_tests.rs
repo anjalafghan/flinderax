@@ -78,6 +78,8 @@ fn card(due: Date, due_now: i64, covered: i64) -> CardIn {
         statement_date: None,
         emi_held: 0,
         bill_emi: 0,
+        planned_paid: 0,
+        paid_payments: Vec::new(),
     }
 }
 
