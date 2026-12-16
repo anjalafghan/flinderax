@@ -25,15 +25,18 @@ const MONEY_READS = [
   "money_card_bill",
   "money_cards",
   "money_goals",
+  "money_month_review",
   "money_questions",
   "money_summary",
   "money_surplus",
   "money_transactions",
   "money_transfers_in",
+  "money_uncategorized_payees",
   "money_unrecognized",
   "money_wants",
 ];
 const DATES_READS = [
+  "dates_coming_up",
   "dates_custom",
   "dates_groups",
   "dates_jar",
@@ -51,7 +54,10 @@ const DATES_READS = [
 ];
 const DATES_WRITES = ["dates_create_custom", "dates_dress_custom", "dates_link_transactions"];
 const MONEY_WRITES = [
+  "money_add_transaction",
   "money_card_days",
+  "money_categorize_payee",
+  "money_fix_transaction",
   "money_parse_text",
   "money_payment_end",
   "money_payment_save",
@@ -59,7 +65,7 @@ const MONEY_WRITES = [
   "money_set_category",
   "money_set_transfer_purpose",
 ];
-const BOTH_READS = ["query", "query_schema"];
+const BOTH_READS = ["get_brief", "query", "query_schema"];
 const sorted = (...lists: string[][]) => lists.flat().sort();
 
 describe("a token sees exactly the tools its scopes allow", () => {
@@ -102,23 +108,16 @@ describe("a token sees exactly the tools its scopes allow", () => {
     expect(prompts).toEqual(["dress_custom_dates", "plan_outing", "sort_inbox"]);
     // Dropped for the cutover (D10): no next endpoint, a feature that is gone, or web-only for now (D21).
     for (const gone of [
-      "get_brief",
       "pace_status",
       "money_insights",
       "money_analytics",
       "money_forecast",
       "money_year_outflows",
-      "money_month_review",
       "money_checkin",
       "money_reconcile",
-      "money_uncategorized_payees",
-      "money_categorize_payee",
-      "money_add_transaction",
-      "money_fix_transaction",
       "money_delete_transaction",
       "rewards_fund",
       "rewards_list",
-      "dates_coming_up",
       "save_analysis",
     ])
       expect(tools).not.toContain(gone);

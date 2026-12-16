@@ -10,7 +10,7 @@ pub const ALLOWED_SCOPES: &[&str] = &["money:read", "money:write", "dates:read",
 
 /// Prefixes a token can never reach. Account-level actions (bulk import, push registration, token
 /// management, couple membership, the bank-texts key), personal records that are not money or
-/// dates (`/api/me`, `/api/week`, `/api/today`, `/api/treats` until Stage 5 decides its scope, `/api/reminders`), and routes that never see a token at all
+/// dates (`/api/me`, `/api/week`, `/api/treats` until Stage 5 decides its scope, `/api/reminders`), and routes that never see a token at all
 /// (sign-in, public links, the bank-text hook, the scheduled jobs). `/api/import`
 /// does not exist yet: denying it now means it cannot open to tokens by accident.
 pub const TOKEN_DENIED: &[&str] = &[
@@ -22,8 +22,6 @@ pub const TOKEN_DENIED: &[&str] = &[
     "/api/treats",
     "/api/people",
     "/api/health",
-    "/api/today",
-    "/api/review",
     "/api/reminders",
     "/api/internal",
     "/api/hook",
@@ -89,6 +87,15 @@ pub fn required_scopes(path: &str, method: &Method) -> Option<&'static [&'static
     if under(path, "/api/export") {
         return Some(EXPORT_READ);
     }
+    // Today (the connector's get_brief) holds money, the week, people and dates counts: it needs
+    // both reads, as the export (which holds all of that) does. Read only.
+    if under(path, "/api/today") {
+        return read.then_some(EXPORT_READ);
+    }
+    // The month review (money_month_review) is money in and out of a finished period. Read only.
+    if under(path, "/api/review") {
+        return read.then_some(MONEY_READ);
+    }
     if ["/api/dates", "/api/joy", "/api/couple"].into_iter().any(|p| under(path, p)) {
         return pick(DATES_READ, DATES_WRITE);
     }
@@ -138,6 +145,13 @@ mod tests {
         assert_eq!(required_scopes("/api/card/delete_transaction", &post), Some(MONEY_WRITE));
         assert_eq!(required_scopes("/api/plan/surplus", &get), Some(MONEY_READ));
         assert_eq!(required_scopes("/api/export", &get), Some(EXPORT_READ));
+        // The connector's get_brief and money_month_review (restored): reads only.
+        assert_eq!(required_scopes("/api/today", &get), Some(EXPORT_READ));
+        assert_eq!(required_scopes("/api/today", &post), None);
+        assert_eq!(required_scopes("/api/review/month", &get), Some(MONEY_READ));
+        assert_eq!(required_scopes("/api/review/month", &post), None);
+        assert_eq!(required_scopes("/api/ingest/payees", &get), Some(MONEY_READ));
+        assert_eq!(required_scopes("/api/ingest/payees/categorize", &post), Some(MONEY_WRITE));
         assert_eq!(required_scopes("/api/bills", &get), Some(MONEY_READ));
         assert_eq!(required_scopes("/api/billsx", &get), None);
         assert_eq!(required_scopes("/api/tokens", &get), None);
