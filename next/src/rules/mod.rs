@@ -10,6 +10,7 @@ pub mod merchant;
 pub mod money;
 pub mod narration;
 pub mod notes;
+pub mod pairing;
 pub mod people;
 pub mod statement;
 pub mod today;
