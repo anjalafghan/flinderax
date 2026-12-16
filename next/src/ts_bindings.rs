@@ -207,6 +207,7 @@ types!(
     crate::http::week::TickBody,
     crate::http::week::FoodBody,
     crate::http::week::TargetsBody,
+    crate::http::week::WeekSettingsOut,
     // The treat jar (Stage 4)
     crate::rules::money::treat_jar::TreatJarOut,
     crate::rules::money::treat_jar::SweepDue,

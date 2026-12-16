@@ -1710,7 +1710,13 @@ export type FoodBody = {
  */
 day: string, healthy: boolean, };
 
-export type TargetsBody = { gym_days: number, healthy_days: number, };
+export type TargetsBody = { gym_days: number, healthy_days: number, 
+/**
+ * Rupees as typed ("4000", "₹4,000"); `""` means no limit; left out keeps the current one.
+ */
+eating_out_cap?: string, };
+
+export type WeekSettingsOut = { gym_days: number, healthy_days: number, eating_out_cap_paise: number | null, };
 
 export type TreatJarOut = { 
 /**

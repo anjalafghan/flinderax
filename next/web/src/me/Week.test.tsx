@@ -45,6 +45,7 @@ function serve(posts: Post[]) {
       return new Response(JSON.stringify(week), { status: 200 });
     }
     if (url === "/api/week") return new Response(JSON.stringify(week), { status: 200 });
+    if (url === "/api/week/settings") return new Response(JSON.stringify({ gym_days: 3, healthy_days: 5, eating_out_cap_paise: 400_000 }), { status: 200 });
     return new Response("{}", { status: 404 });
   }) as unknown as typeof fetch;
 }
@@ -81,5 +82,20 @@ describe("This week", () => {
     fireEvent.click(screen.getByRole("button", { name: "No" }));
     await waitFor(() => expect(posts.length).toBe(1));
     expect(posts[0]).toMatchObject({ url: "/api/week/food", body: { day: "2026-12-15", healthy: false } });
+  });
+
+  test("the targets and the eating-out limit are edited in one form, the limit as typed", async () => {
+    const posts: Post[] = [];
+    serve(posts);
+    renderPage(<Week />);
+    const form = await screen.findByRole("form", { name: "Weekly targets" });
+    const limit = (await screen.findByLabelText("Eating out a month (₹)")) as HTMLInputElement;
+    await waitFor(() => expect(limit.value).toBe("4000"));
+    fireEvent.change(screen.getByLabelText("Gym days a week"), { target: { value: "4" } });
+    fireEvent.change(screen.getByLabelText("Healthy days a week"), { target: { value: "6" } });
+    fireEvent.change(limit, { target: { value: "3,500" } });
+    fireEvent.submit(form);
+    await waitFor(() => expect(posts.length).toBe(1));
+    expect(posts[0]).toMatchObject({ url: "/api/week/targets", body: { gym_days: 4, healthy_days: 6, eating_out_cap: "3,500" } });
   });
 });

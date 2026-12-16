@@ -307,6 +307,19 @@ pub async fn set_tick(conn: &mut SqliteConnection, user_id: &str, day: Date, hab
 }
 
 /// The gym and healthy-days targets (each 1-7, checked by the caller).
+/// Sets the eating-out limit (`None`: no limit).
+pub async fn set_eating_out_cap(conn: &mut SqliteConnection, user_id: &str, cap_paise: Option<i64>) -> sqlx::Result<()> {
+    sqlx::query(
+        "INSERT INTO user_settings (user_id, eating_out_cap_paise) VALUES (?, ?)
+         ON CONFLICT (user_id) DO UPDATE SET eating_out_cap_paise = excluded.eating_out_cap_paise",
+    )
+    .bind(user_id)
+    .bind(cap_paise)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
 pub async fn set_targets(conn: &mut SqliteConnection, user_id: &str, gym_days: i64, healthy_days: i64) -> sqlx::Result<()> {
     sqlx::query(
         "INSERT INTO user_settings (user_id, gym_days, healthy_days) VALUES (?, ?, ?)
