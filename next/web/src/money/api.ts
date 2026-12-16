@@ -84,6 +84,7 @@ export function useWrite<T, R = unknown>(url: string, also: readonly (readonly u
         qc.invalidateQueries({ queryKey: moneyKeys.questions }),
         qc.invalidateQueries({ queryKey: moneyKeys.moves }),
         qc.invalidateQueries({ queryKey: moneyKeys.wants }),
+        qc.invalidateQueries({ queryKey: ["today"] }),
         ...also.map((queryKey) => qc.invalidateQueries({ queryKey })),
       ]),
   });

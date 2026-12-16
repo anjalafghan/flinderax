@@ -14,11 +14,12 @@ test("Kotak's gap, explained, answered and gone; a typed balance is checked", as
   await expect(account.getByText("₹6,839 short")).toBeVisible();
   await expect(account.getByText(`₹31,870 on ${gold.short} took ₹6,839 of goal money`)).toBeVisible();
 
-  // Today says so too, in red, and links to the account.
+  // Today says so too and links to the account.
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Left to spend until payday" })).toBeVisible();
-  await page.getByRole("link", { name: "Kotak is ₹6,839 short" }).click();
-  await expect(page).toHaveURL(new RegExp(`/money#account-${kotak}$`));
+  // (The accounts page, /money/accounts, comes with Navigation; the link already names it.)
+  await expect(page.getByRole("link", { name: /^Kotak is ₹6,839 short/ })).toHaveAttribute("href", `/money/accounts#account-${kotak}`);
+  await page.goto("/money");
 
   // Answer the ₹31,870 as Invested: it took goal money, the gap goes, a goal is drawn on.
   const question = page.locator("article").filter({ hasText: new RegExp(`₹31,870 to .* on ${gold.short}\\. What was it\\?`) });
