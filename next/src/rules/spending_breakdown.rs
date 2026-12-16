@@ -65,6 +65,9 @@ pub struct SpendingBreakdown {
     pub start: Date,
     #[ts(type = "string")]
     pub until: Date,
+    /// The period's last day (the day before `until`).
+    #[ts(type = "string")]
+    pub end: Date,
     pub in_paise: i64,
     pub out_paise: i64,
     pub refunds_paise: i64,
@@ -134,7 +137,7 @@ pub fn breakdown(rows: &[Row], start: Date, until: Date, today: Date) -> Spendin
         .map(|(i, in_paise, out_paise)| MonthFlow { month: month_key_of_index(i), in_paise, out_paise, in_bps: bps(in_paise, top), out_bps: bps(out_paise, top) })
         .collect();
 
-    SpendingBreakdown { start, until, in_paise, out_paise, refunds_paise, net_paise: in_paise.saturating_sub(out_paise), categories, payees, months }
+    SpendingBreakdown { start, until, end: until.previous_day().unwrap_or(until), in_paise, out_paise, refunds_paise, net_paise: in_paise.saturating_sub(out_paise), categories, payees, months }
 }
 
 #[cfg(test)]
@@ -171,6 +174,7 @@ mod tests {
     fn the_period_by_category_and_payee() {
         let b = breakdown(&rows(), date!(2026 - 12 - 01), date!(2027 - 01 - 01), date!(2026 - 12 - 16));
         assert_eq!((b.in_paise, b.out_paise, b.refunds_paise, b.net_paise), (5_000_000, 160_000, 5_000, 4_840_000));
+        assert_eq!(b.end, date!(2026 - 12 - 31));
         let cats: Vec<(&str, i64, i64, i64)> = b.categories.iter().map(|c| (c.category.as_str(), c.paise, c.count, c.share_bps)).collect();
         assert_eq!(cats, vec![("shopping", 90_000, 1, 5625), ("food", 60_000, 2, 3750), ("uncategorized", 10_000, 1, 625)]);
         let payees: Vec<(&str, i64, i64)> = b.payees.iter().map(|p| (p.payee.as_str(), p.paise, p.count)).collect();

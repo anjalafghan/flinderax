@@ -6,6 +6,7 @@ import { Panel, PillLink, SectionHead } from "@/components/ui/panel";
 import { segBarClass, segItemClass } from "@/components/ui/segmented";
 import { Select } from "@/components/ui/select";
 import { AddTxn } from "@/money/transactions/AddTxn";
+import { Breakdown } from "@/money/transactions/Breakdown";
 import { TxnRow } from "@/money/transactions/TxnRow";
 import { shiftMonth, todayIst, useTxns } from "@/money/transactions/api";
 import { categoryLabel, isDates } from "@/money/transactions/categories";
@@ -36,7 +37,7 @@ const stepClass =
   "inline-flex h-11 w-11 items-center md:h-9 md:w-9 justify-center rounded-pill border border-foreground bg-card text-foreground transition-colors duration-180 ease-state hover:bg-raised disabled:opacity-40";
 
 /**
- * Money › Transactions: the month's transactions, newest first, with their notes. Fix a category (it
+ * Money › Spending: this pay period's breakdown, then the month's transactions, newest first, with their notes. Fix a category (it
  * stays fixed), add a cash payment or a card entry by hand, delete one typed by hand.
  */
 export default function TransactionsPage() {
@@ -64,6 +65,7 @@ export default function TransactionsPage() {
           <PillLink to="/money">Back to Money</PillLink>
         </div>
       </div>
+      <Breakdown />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <button type="button" aria-label="Previous month" className={stepClass} onClick={() => setMonth(shiftMonth(month, -1))}>

@@ -374,7 +374,11 @@ export type SpendingBreakdown = {
 /**
  * The pay period: its first day and the next payday (not included).
  */
-start: string, until: string, in_paise: number, out_paise: number, refunds_paise: number, 
+start: string, until: string, 
+/**
+ * The period's last day (the day before `until`).
+ */
+end: string, in_paise: number, out_paise: number, refunds_paise: number, 
 /**
  * Money in less money out (negative when more went out).
  */
