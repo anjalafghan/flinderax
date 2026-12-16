@@ -1851,7 +1851,22 @@ was_paise: number | null,
 /**
  * "₹649 every month, seen 3 times · went up from ₹599".
  */
-note: string, };
+note: string, 
+/**
+ * The category it would be filed under: the latest debit's, or `subscriptions` when that
+ * says nothing (so a card's paydown, which matches by category, lines up).
+ */
+category: string, 
+/**
+ * Every payment in the chain was on this card and it is monthly: the fixed payment is paid
+ * by the card (S6-R1), so the swipes are not counted again as spending.
+ */
+card_id: string | null, 
+/**
+ * Why it can't be added with one tap (a yearly card charge, or more than one card or
+ * account): add it by hand. None: "Add as fixed payment" is offered.
+ */
+by_hand: string | null, };
 
 export type Every = "monthly" | "yearly";
 

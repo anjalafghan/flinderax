@@ -14,18 +14,21 @@ function Row({ s }: { s: Recurring }) {
           {s.label}
         </span>
         <span className="font-mono text-body-sm tabular-nums text-muted-foreground">{s.note}</span>
+        {s.by_hand && <span className="text-body-sm text-muted-foreground">{s.by_hand}</span>}
         {error && <span className="text-body-sm text-accent-red">{error.message}</span>}
       </div>
       <div className="flex shrink-0 flex-wrap gap-2">
-        <button
-          type="button"
-          className={pillClass}
-          disabled={busy}
-          aria-label={`Add ${s.label} as a fixed payment`}
-          onClick={() => add.submit({ merchant: s.merchant })}
-        >
-          Add as fixed payment
-        </button>
+        {!s.by_hand && (
+          <button
+            type="button"
+            className={pillClass}
+            disabled={busy}
+            aria-label={`Add ${s.label} as a fixed payment`}
+            onClick={() => add.submit({ merchant: s.merchant })}
+          >
+            Add as fixed payment
+          </button>
+        )}
         <button
           type="button"
           className={pillClass}

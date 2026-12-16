@@ -196,6 +196,11 @@ pub async fn list_moves(conn: &mut SqliteConnection, user_id: &str) -> sqlx::Res
     .await
 }
 
+/// Where a move came from (`tap` | `bank`), when it is the user's.
+pub async fn move_source(conn: &mut SqliteConnection, user_id: &str, move_id: &str) -> sqlx::Result<Option<String>> {
+    sqlx::query_scalar("SELECT source FROM moves WHERE move_id = ? AND user_id = ?").bind(move_id).bind(user_id).fetch_optional(conn).await
+}
+
 /// A balance change the app made by itself (`auto_postings`): pay and fixed payments landing on
 /// their dates.
 #[derive(Debug, Clone, serde::Serialize, sqlx::FromRow, ts_rs::TS)]

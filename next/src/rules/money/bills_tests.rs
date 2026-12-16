@@ -227,3 +227,13 @@ fn overview_names_a_later_week_by_its_first_day() {
     assert_eq!(o.weeks.iter().map(|w| w.label.as_str()).collect::<Vec<_>>(), ["Week of 29 Nov"]);
     assert_eq!(o.weeks[0].start, date!(2026 - 11 - 29));
 }
+
+#[test]
+fn overview_counts_only_weeks_with_something_left_to_pay() {
+    let today = date!(2026 - 11 - 08);
+    // The card bill next week is all moved: listed, but nothing is left in its week.
+    let i = input(today, vec![commitment("Rent", 15_000, 10, Freq::Monthly, None)], vec![card(date!(2026 - 11 - 15), 2_400_000, 2_400_000)]);
+    let o = overview_of(&i);
+    assert_eq!(o.weeks.len(), 2);
+    assert_eq!(o.due_note, "1 bill across 1 week");
+}

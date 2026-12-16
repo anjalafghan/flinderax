@@ -66,3 +66,11 @@ test("auto-update off: no balance changes are listed", async () => {
   await screen.findByRole("list", { name: "What you've recorded" });
   expect(screen.queryByRole("list", { name: "Balances the app updated" })).toBeNull();
 });
+
+test("an undo refreshes the cards and the bills overview too (a card bill's moved figure)", async () => {
+  const { undoRefreshes } = await import("./api");
+  const { moneyKeys } = await import("../api");
+  const { billKeys } = await import("../bills/api");
+  expect(undoRefreshes).toContainEqual(moneyKeys.cards);
+  expect(undoRefreshes).toContainEqual(billKeys.overview);
+});

@@ -80,5 +80,11 @@ async fn a_tapped_move_can_be_undone_from_the_list() {
     assert_eq!(list[0]["can_undo"], true);
     // A move joy made from the bank's own rows is not the person's to undo here.
     t.exec(&format!("UPDATE moves SET source = 'bank' WHERE user_id = '{}'", me.user_id)).await;
-    assert_eq!(get_as(&t, &me, "/api/moves/list").await.json[0]["can_undo"], false);
+    let list = get_as(&t, &me, "/api/moves/list").await.json;
+    assert_eq!(list[0]["can_undo"], false);
+    // M1: nor through the route (a script, the connector).
+    let id = list[0]["move_id"].as_str().unwrap();
+    let r = post_as(&t, &me, "/api/moves/undo", json!({"move_id": id})).await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.text);
+    assert_eq!(t.scalar(&format!("SELECT COUNT(*) FROM moves WHERE move_id = '{id}'")).await, 1, "still there");
 }

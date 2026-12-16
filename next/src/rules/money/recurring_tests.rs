@@ -2,7 +2,17 @@ use super::*;
 use time::macros::date;
 
 fn s(m: &str, on: Date, rupees: i64) -> Seen {
-    Seen { merchant: m.into(), label: m.to_uppercase(), on, amount: rupees * 100 }
+    Seen { merchant: m.into(), label: m.to_uppercase(), on, amount: rupees * 100, category: "subscriptions".into(), card_id: None }
+}
+
+fn on_card(mut x: Seen, card: &str) -> Seen {
+    x.card_id = Some(card.into());
+    x
+}
+
+fn filed(mut x: Seen, category: &str) -> Seen {
+    x.category = category.into();
+    x
 }
 
 #[test]
@@ -78,10 +88,59 @@ fn the_biggest_comes_first() {
 #[test]
 fn the_fixed_payment_it_becomes() {
     let monthly = detect(&[s("netflix", date!(2026 - 08 - 31), 649), s("netflix", date!(2026 - 09 - 30), 649), s("netflix", date!(2026 - 10 - 31), 649)], &[]);
-    let p = monthly[0].as_payment();
+    let p = monthly[0].as_payment().expect("a bank debit can be added");
     assert_eq!((p.label.as_str(), p.amount_paise, p.day_of_month, p.frequency, p.due_month), ("NETFLIX", 64_900, 31, "monthly", None));
-    assert_eq!(p.category, "subscription");
+    assert_eq!((p.category.as_str(), p.bucket, p.card_id.as_deref()), ("subscriptions", "wants", None));
     let yearly = detect(&[s("airtel", date!(2025 - 11 - 02), 3_599), s("airtel", date!(2026 - 11 - 01), 3_599)], &[]);
-    let p = yearly[0].as_payment();
+    let p = yearly[0].as_payment().expect("a bank debit can be added");
     assert_eq!((p.frequency, p.due_month, p.day_of_month), ("yearly", Some(11), 1));
+}
+
+#[test]
+fn a_monthly_card_charge_becomes_a_payment_the_card_pays_in_the_debits_category() {
+    let d: Vec<Seen> = [date!(2026 - 08 - 05), date!(2026 - 09 - 05), date!(2026 - 10 - 05)].into_iter().map(|on| on_card(filed(s("netflix", on, 649), "entertainment"), "visa")).collect();
+    let r = detect(&d, &[]);
+    assert_eq!((r[0].card_id.as_deref(), r[0].category.as_str(), r[0].by_hand.as_deref()), (Some("visa"), "entertainment", None));
+    let p = r[0].as_payment().unwrap();
+    assert_eq!((p.card_id.as_deref(), p.category.as_str(), p.bucket), (Some("visa"), "entertainment", "wants"));
+}
+
+#[test]
+fn a_card_charge_once_a_year_or_on_mixed_cards_is_added_by_hand() {
+    let yearly = [on_card(s("adobe", date!(2025 - 11 - 02), 5_000), "visa"), on_card(s("adobe", date!(2026 - 11 - 01), 5_000), "visa")];
+    let r = detect(&yearly, &[]);
+    assert_eq!(r[0].by_hand.as_deref(), Some("Charged to a card once a year: add it by hand under Fixed payments"));
+    assert!(r[0].as_payment().is_none());
+    let mixed = [on_card(s("gym", date!(2026 - 08 - 01), 1_500), "visa"), s("gym", date!(2026 - 09 - 01), 1_500), on_card(s("gym", date!(2026 - 10 - 01), 1_500), "amex")];
+    let r = detect(&mixed, &[]);
+    assert_eq!(r[0].by_hand.as_deref(), Some("Paid from more than one card or account: add it by hand under Fixed payments"));
+    assert!(r[0].as_payment().is_none());
+}
+
+#[test]
+fn an_unfiled_debit_falls_back_to_subscriptions() {
+    let d: Vec<Seen> = [date!(2026 - 08 - 05), date!(2026 - 09 - 05), date!(2026 - 10 - 05)].into_iter().map(|on| filed(s("hotstar", on, 299), "uncategorized")).collect();
+    assert_eq!(detect(&d, &[])[0].category, "subscriptions");
+}
+
+#[test]
+fn savings_loans_and_transfers_are_never_subscriptions() {
+    let months = [date!(2026 - 08 - 05), date!(2026 - 09 - 05), date!(2026 - 10 - 05)];
+    for (m, cat) in [("zerodha", "investments"), ("hdfc loan", "emi"), ("phone", "emi_purchase"), ("self", "transfer")] {
+        let d: Vec<Seen> = months.into_iter().map(|on| filed(s(m, on, 5_000), cat)).collect();
+        assert!(detect(&d, &[]).is_empty(), "{cat}");
+    }
+    for m in ["groww sip", "kotak rd", "bajaj emi"] {
+        let d: Vec<Seen> = months.into_iter().map(|on| s(m, on, 5_000)).collect();
+        assert!(detect(&d, &[]).is_empty(), "{m}");
+    }
+}
+
+#[test]
+fn a_fixed_payment_hides_a_merchant_only_by_whole_words() {
+    let months = [date!(2026 - 08 - 05), date!(2026 - 09 - 05), date!(2026 - 10 - 05)];
+    let cardekho: Vec<Seen> = months.into_iter().map(|on| s("cardekho", on, 999)).collect();
+    assert_eq!(detect(&cardekho, &["rd".into()]).len(), 1, "\"rd\" is not a word of cardekho");
+    let gas: Vec<Seen> = months.into_iter().map(|on| s("indane gas", on, 999)).collect();
+    assert!(detect(&gas, &["gas".into()]).is_empty());
 }

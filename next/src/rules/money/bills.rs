@@ -335,7 +335,7 @@ pub fn overview(input: &PlanInput, budget: &Budget) -> BillsOverview {
     let saved_paise = funds.iter().map(|f| f.fund.saved_paise).fold(0i64, i64::saturating_add);
     BillsOverview {
         due_paise,
-        due_note: format!("{} across {}", count(due_count, "bill"), count(weeks.len(), "week")),
+        due_note: format!("{} across {}", count(due_count, "bill"), count(weeks.iter().filter(|w| w.left_paise > 0).count(), "week")),
         week_paise,
         week_note,
         saving_paise,

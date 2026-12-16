@@ -13,7 +13,8 @@
 //! Repeating payments that are not fixed payments yet (the old suggestions, restored):
 //! * `GET /api/bills/suggestions` → `{spotted, dismissed}` (`rules::money::recurring`).
 //! * `POST /api/bills/suggestions/add {merchant}`: the spotted one becomes a fixed payment, as the
-//!   rules say (`Recurring::as_payment`); 404 when nothing by that name is spotted any more.
+//!   rules say (`Recurring::as_payment`: its category, and its card when the card charged it every
+//!   month); 404 when nothing by that name is spotted any more, 422 when it must be added by hand.
 //! * `POST /api/bills/suggestions/dismiss {merchant}`: "not a subscription", never offered again.
 //! * `POST /api/bills/suggestions/restore`: brings every dismissed one back.
 
@@ -121,14 +122,17 @@ pub async fn add_suggestion(State(state): State<AppState>, Extension((user_id, _
         recurring::spotted(&mut conn, &user_id, state.today()).await.map_err(|e| AppError::from(e).into_response())?.into_iter().find(|r| r.merchant == p.merchant)
     };
     let r = found.ok_or_else(|| not_found("Nothing repeating by that name is spotted").into_response())?;
-    let n = r.as_payment();
+    let n = r.as_payment().ok_or_else(|| unprocessable(r.by_hand.clone().unwrap_or_default()).into_response())?;
     let body = CommitmentPayload {
         label: n.label,
         amount_paise: n.amount_paise,
         day_of_month: n.day_of_month,
-        category: Some(n.category.into()),
+        category: Some(n.category),
+        bucket: Some(n.bucket.into()),
         frequency: Some(n.frequency.into()),
         due_month: n.due_month,
+        // Paid by the card it was charged to: its swipes pay it down, never counted twice (S6-R1).
+        card_id: n.card_id,
         ..CommitmentPayload::default()
     };
     let id = nanoid::nanoid!();

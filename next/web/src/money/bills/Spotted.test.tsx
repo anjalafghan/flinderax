@@ -20,6 +20,9 @@ const netflix = {
   times: 3,
   was_paise: null,
   note: "₹649 every month, seen 3 times",
+  category: "entertainment",
+  card_id: null,
+  by_hand: null,
 };
 
 beforeEach(() => {
@@ -69,4 +72,12 @@ test("nothing spotted and nothing dismissed: the card says so, with no restore",
   renderPage(<Spotted />);
   expect(await screen.findByText("Nothing new spotted.")).toBeTruthy();
   expect(screen.queryByRole("button", { name: /Bring back/ })).toBeNull();
+});
+
+test("one that must be added by hand says why and offers no Add", async () => {
+  answer = { spotted: [{ ...netflix, card_id: null, by_hand: "Charged to a card once a year: add it by hand under Fixed payments" }], dismissed: 0 };
+  renderPage(<Spotted />);
+  expect(await screen.findByText("Charged to a card once a year: add it by hand under Fixed payments")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /as a fixed payment/ })).toBeNull();
+  expect(screen.getByRole("button", { name: "NETFLIX.COM is not a subscription" })).toBeTruthy();
 });

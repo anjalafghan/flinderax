@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import api from "@/services/api";
 import type { AutoPostingsOut, SurplusOut, Transfer } from "@/services/generated";
 import { moneyKeys, useWrite } from "../api";
+import { billKeys } from "../bills/api";
 
 export const reserveKeys = {
   surplus: ["surplus"] as const,
@@ -23,4 +24,6 @@ export type Purpose = "savings" | "card" | "none";
 export const useApplySpare = () => useWrite<{ spare_paise: number }, SurplusOut>("/api/plan/spare/apply", [reserveKeys.surplus]);
 export const useSetPurpose = () =>
   useWrite<{ txn_id: string; purpose: Purpose }, Transfer>("/api/moves/purpose", [reserveKeys.transfers, reserveKeys.surplus, moneyKeys.accounts]);
-export const useUndoMove = () => useWrite<{ move_id: string }>("/api/moves/undo", [reserveKeys.transfers, reserveKeys.surplus, moneyKeys.accounts]);
+/** An undone card bill move changes the card's moved figure and the Bills overview's covered line. */
+export const undoRefreshes = [reserveKeys.transfers, reserveKeys.surplus, moneyKeys.accounts, moneyKeys.cards, billKeys.overview] as const;
+export const useUndoMove = () => useWrite<{ move_id: string }>("/api/moves/undo", undoRefreshes);

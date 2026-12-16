@@ -5,7 +5,8 @@
 //!   idempotency_key?}` → `{move_id, status}`. A `moved` tap moves both balances now (two
 //!   `balance_moves` named after it, `<move_id>:from` / `:to`), except a side whose bank row came in
 //!   first: that row is linked to the tap and already moved its balance (R17).
-//! * `POST /api/moves/undo {move_id}`: deletes the move and the balance moves it made. A side a
+//! * `POST /api/moves/undo {move_id}`: deletes the move and the balance moves it made (a move made
+//!   from the bank's rows is refused, 422). A side a
 //!   bank row has since shown keeps its money: the tap's move is handed to that row.
 //! * `POST /api/moves/less {move_id}` ("I moved less", S2-R50): a tap the bank has shown part of
 //!   was only that much; the tap shrinks to what the bank showed, so its unseen rest is no longer
@@ -188,6 +189,11 @@ pub async fn record(State(state): State<AppState>, Extension((user_id, _)): User
 pub async fn undo(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<UndoMove>) -> Result<Json<Done>, AppError> {
     let now = state.now();
     write_and_settle!(state, &user_id, |tx| {
+        // A move joy made from the bank's own rows is not the person's to undo (M1): saying what
+        // the credit was for (`/api/moves/purpose`) is how it changes.
+        if moves::move_source(tx, &user_id, &p.move_id).await?.as_deref() == Some("bank") {
+            return Err(unprocessable("This move was made from the bank's own rows: say what the money was for instead"));
+        }
         let seen = moves::rows_of_tap(tx, &user_id, &p.move_id).await?;
         let day = tap_links::tap_day(tx, &p.move_id, state.utc_offset_minutes).await?;
         let row = moves::delete_move(tx, &user_id, &p.move_id).await?.ok_or_else(|| not_found("Move not found"))?;

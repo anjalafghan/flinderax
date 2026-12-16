@@ -34,10 +34,15 @@ async fn ok(t: &TestApp, s: &Session, path: &str, body: Value) -> Value {
 }
 
 async fn debit(t: &TestApp, s: &Session, on: &str, merchant: &str, paise: i64, category: &str) {
+    card_debit(t, s, on, merchant, paise, category, None).await;
+}
+
+async fn card_debit(t: &TestApp, s: &Session, on: &str, merchant: &str, paise: i64, category: &str, card: Option<&str>) {
     let n = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let card = card.map_or("NULL".to_string(), |c| format!("'{c}'"));
     t.exec(&format!(
-        "INSERT INTO transactions (txn_id, user_id, occurred_on, direction, amount_paise, merchant, category, source, dedupe_key)
-         VALUES ('t{n}', '{}', '{on}', 'debit', {paise}, '{merchant}', '{category}', 'sms', 'k{n}')",
+        "INSERT INTO transactions (txn_id, user_id, occurred_on, direction, amount_paise, merchant, category, card_id, source, dedupe_key)
+         VALUES ('t{n}', '{}', '{on}', 'debit', {paise}, '{merchant}', '{category}', {card}, 'sms', 'k{n}')",
         s.user_id
     ))
     .await;
@@ -83,7 +88,8 @@ async fn a_repeating_payment_is_spotted_and_added_as_a_fixed_payment() {
     let list = get_as(&t, &me, "/api/plan/commitment/list").await.json;
     let c = list.as_array().unwrap().iter().find(|c| c["commitment_id"] == id.as_str()).expect("the new fixed payment");
     assert_eq!((c["label"].as_str(), c["amount_paise"].as_i64(), c["day_of_month"].as_i64()), (Some("NETFLIX.COM"), Some(64_900), Some(4)));
-    assert_eq!((c["frequency"].as_str(), c["category"].as_str()), (Some("monthly"), Some("subscription")));
+    // Filed as the debits are, so a card's paydown (by category) lines up; a want.
+    assert_eq!((c["frequency"].as_str(), c["category"].as_str(), c["bucket"].as_str(), c["card_id"].as_str()), (Some("monthly"), Some("entertainment"), Some("wants"), None));
     assert!(merchants(&spotted(&t, &me).await).is_empty(), "a fixed payment now");
 
     // Nothing spotted under that name any more: 404.
@@ -133,4 +139,62 @@ async fn the_overview_is_the_servers_figures_for_the_next_thirty_days() {
     ok(&t, &me, "/api/plan/commitment/put-off", json!({"id": perfume})).await;
     let o = get_as(&t, &me, "/api/bills/overview").await.json;
     assert_eq!(o["due_paise"], 1_500_000);
+}
+
+/// I1: Netflix charged to the card every month becomes a payment the card pays, in the swipes'
+/// category, so this month's swipe is the payment and not Myself spending as well.
+#[tokio::test]
+async fn a_card_charged_subscription_becomes_a_card_paid_payment_counted_once() {
+    let t = app().await;
+    let me = person(&t).await;
+    let p = format!("b{}", COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+    t.exec(&format!(
+        "INSERT INTO accounts (account_id, user_id, name, kind, balance_paise, base_paise, role, balance_as_of, balance_source)
+         VALUES ('{p}hdfc', '{u}', 'HDFC', 'bank', 5000000, 5000000, 'spending', '2026-10-01T00:00:00Z', 'typed');
+         INSERT INTO income_sources (income_id, user_id, label, amount_paise, day_of_month, account_id, created_at)
+         VALUES ('{p}pay', '{u}', 'Salary', 20000000, 1, '{p}hdfc', '2026-01-01T00:00:00Z');
+         INSERT INTO cards (card_id, user_id, card_name, card_bank, card_primary_color, card_secondary_color, statement_day, due_day, pay_from_account_id)
+         VALUES ('{p}visa', '{u}', 'Visa', 'HDFC', 0, 0, 20, 8, '{p}hdfc');
+         INSERT INTO card_snapshots (snapshot_id, card_id, total_due_paise, outstanding_paise, unbilled_spent_paise, unbilled_credit_paise, created_at, is_starting)
+         VALUES ('{p}s1', '{p}visa', 0, 0, 0, 0, '2026-11-01T04:00:00Z', 1),
+                ('{p}s2', '{p}visa', 0, 64900, 64900, 0, '2026-11-04T12:00:00Z', 0)",
+        u = me.user_id
+    ))
+    .await;
+    let card = format!("{p}visa");
+    for on in ["2026-08-03", "2026-09-03", "2026-10-03", "2026-11-03"] {
+        card_debit(&t, &me, on, "NETFLIX.COM", 64_900, "entertainment", Some(&card)).await;
+    }
+    let s = spotted(&t, &me).await;
+    assert_eq!((s["spotted"][0]["card_id"].as_str(), s["spotted"][0]["by_hand"].clone()), (Some(card.as_str()), Value::Null), "{s}");
+
+    let planned_paid = |t: TestApp, me_id: String| async move {
+        let mut conn = t.db.acquire().await.unwrap();
+        let input = joy_next::db::money::load_input(&mut conn, &me_id, time::macros::date!(2026 - 11 - 05), 330).await.unwrap_or_else(|e| panic!("{}", e.1));
+        input.cards.iter().find(|c| c.card_id.ends_with("visa")).map(|c| c.planned_paid).unwrap()
+    };
+    assert_eq!(planned_paid(t.clone(), me.user_id.clone()).await, 0, "before: the swipe is Myself spending");
+    let id = ok(&t, &me, "/api/bills/suggestions/add", json!({"merchant": "netflix com"})).await["id"].as_str().unwrap().to_string();
+    let list = get_as(&t, &me, "/api/plan/commitment/list").await.json;
+    let c = list.as_array().unwrap().iter().find(|c| c["commitment_id"] == id.as_str()).unwrap();
+    assert_eq!((c["card_id"].as_str(), c["account_id"].as_str(), c["category"].as_str()), (Some(card.as_str()), Some(format!("{p}hdfc").as_str()), Some("entertainment")));
+    assert_eq!(planned_paid(t.clone(), me.user_id.clone()).await, 64_900, "after: the swipe is the payment, counted once");
+}
+
+#[tokio::test]
+async fn a_yearly_card_charge_must_be_added_by_hand() {
+    let t = app().await;
+    let me = person(&t).await;
+    let p = format!("y{}", COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+    t.exec(&format!(
+        "INSERT INTO cards (card_id, user_id, card_name, card_bank, card_primary_color, card_secondary_color) VALUES ('{p}visa', '{u}', 'Visa', 'HDFC', 0, 0)",
+        u = me.user_id
+    ))
+    .await;
+    for on in ["2025-11-01", "2026-11-01"] {
+        card_debit(&t, &me, on, "ADOBE", 500_000, "subscriptions", Some(&format!("{p}visa"))).await;
+    }
+    let s = spotted(&t, &me).await;
+    assert_eq!(s["spotted"][0]["by_hand"], "Charged to a card once a year: add it by hand under Fixed payments");
+    assert_eq!(post_as(&t, &me, "/api/bills/suggestions/add", json!({"merchant": "adobe"})).await.status, StatusCode::UNPROCESSABLE_ENTITY);
 }
