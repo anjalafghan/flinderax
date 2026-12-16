@@ -12,6 +12,7 @@
 mod metrics;
 #[cfg(test)]
 mod fixture;
+mod rails;
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -124,6 +125,9 @@ async fn run() -> anyhow::Result<bool> {
     }
 
     let (old_db, new_db) = (read_only(&old_path).await?, read_only(&next_path).await?);
+    // Same answers, new door (simplify review 1.2): stops the run when the rail and the old
+    // raw-text readers disagree on any row; prints nothing when they agree.
+    rails::check(&new_db).await?;
     let users: Vec<String> = sqlx::query_scalar("SELECT user_id FROM users ORDER BY created_at, user_id").fetch_all(&old_db).await?;
     let first: Option<String> = sqlx::query_scalar("SELECT MIN(first_date) FROM statement_imports").fetch_one(&old_db).await?;
     let from = match (a.from, first) {
