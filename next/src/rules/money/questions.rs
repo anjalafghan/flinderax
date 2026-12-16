@@ -23,7 +23,7 @@ use super::earmarks::{AccountEarmarks, EarmarkKind, QuestionOut};
 use super::goals::GoalPlan;
 use super::input::{BankRow, BillSetAside, CommitmentIn, GoalBucket, PlanInput, Role};
 use super::spending::matched_payments;
-use crate::rules::{alerts::debit_kind, classify::Rail, ingest::is_card_bill_payment};
+use crate::rules::classify::{Rail, pays_card_bill};
 
 /// How far back a reserve debit is still asked about.
 pub const QUESTION_DAYS: i64 = 45;
@@ -179,7 +179,7 @@ pub fn classify(rows: &[LedgerRow], known: &Known, from: Date, today: Date) -> V
     asked.retain(|&i| {
         let r = &rows[i];
         let text = [r.merchant.as_deref(), r.raw.as_deref()].into_iter().flatten();
-        let by_words = text.into_iter().any(|t| is_card_bill_payment(t) || debit_kind(t) == Some("transfer"));
+        let by_words = text.into_iter().any(pays_card_bill);
         let by_due = known.card_dues.iter().any(|&(due, on)| due > 0 && due == r.amount && (r.on - on).whole_days().abs() <= CARD_DUE_DAYS);
         !(by_words || by_due)
     });

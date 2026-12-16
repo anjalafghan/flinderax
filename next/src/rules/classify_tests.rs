@@ -134,86 +134,11 @@ fn cases() -> Vec<Case> {
     out
 }
 
-/// What the old classifiers said for each fixture: the pieces `category_of` and
-/// `statement_structure` used, and the raw-text readers of money code (`Row::atm`,
-/// `Row::says_self`, the INTEREST grep, `income::is_card_payment_credit`).
-mod old {
-    pub fn says_self(text: &str) -> bool {
-        text.to_ascii_uppercase().split(|c: char| !c.is_ascii_alphanumeric()).any(|w| w == "SELF")
-    }
-
-    pub fn interest(text: &str) -> bool {
-        text.to_ascii_uppercase().contains("INTEREST")
-    }
-}
-
-#[test]
-fn the_new_classifier_agrees_with_the_old_ones_on_every_fixture() {
-    let names = holders();
-    let owner = Owner { holder_names: &names };
-    let mut checked = 0;
-    for text in sms_texts() {
-        let reads: Vec<(Direction, Option<String>)> = match alerts::parse(text) {
-            Some(a) => vec![(a.direction, a.merchant)],
-            None => vec![(Direction::Debit, None), (Direction::Credit, None)],
-        };
-        for (direction, merchant) in reads {
-            let s = structure(&Input { text, direction, on_card: false, wording: Wording::Alert { merchant: merchant.as_deref() }, owner: &owner });
-            let debit = direction == Direction::Debit;
-            let old_category = if !debit {
-                None
-            } else if merchant.is_none() {
-                alerts::charge_category(text).or_else(|| alerts::debit_kind(text))
-            } else {
-                alerts::debit_kind(text)
-            };
-            assert_eq!(s.category, old_category, "{text}");
-            assert_eq!(s.refund, alerts::is_refund_text(text), "{text}");
-            let own = merchant.as_deref().is_some_and(|p| names.iter().any(|h| narration::same_person(p, h)));
-            assert_eq!(s.own_name, own, "{text}");
-            assert_readers_agree(direction, s.rail, text, merchant.as_deref());
-            assert_eq!(pays_card_bill(text), crate::rules::ingest::is_card_bill_payment(text) || alerts::debit_kind(text) == Some("transfer"), "{text}");
-            checked += 1;
-        }
-    }
-    for text in NARRATIONS {
-        let parts = narration::parse(text);
-        for direction in [Direction::Debit, Direction::Credit] {
-            for on_card in [false, true] {
-                let s = structure(&Input { text, direction, on_card, wording: Wording::Statement { parts: &parts }, owner: &owner });
-                let credit = direction == Direction::Credit;
-                assert_eq!(s.category, crate::rules::ingest::statement_structure(text, credit, on_card, &parts, &owner), "{text} {direction:?} {on_card}");
-                assert_readers_agree(direction, s.rail, text, parts.payee.as_deref());
-                checked += 1;
-            }
-        }
-        assert_eq!(pays_card_bill(text), crate::rules::ingest::is_card_bill_payment(text) || alerts::debit_kind(text) == Some("transfer"), "{text}");
-    }
-    assert!(checked > 100, "only {checked} cases");
-}
-
-/// Each money-code reader gives the same answer from the rail as it did from the raw text, for the
-/// rows it is asked of.
-fn assert_readers_agree(direction: Direction, rail: Option<Rail>, text: &str, merchant: Option<&str>) {
-    let debit = direction == Direction::Debit;
-    let atm = rail == Some(Rail::Atm);
-    if debit {
-        // `Row::atm`, `atm_wallet_of`: only of debits.
-        assert_eq!(atm, alerts::is_atm_text(text), "atm: {text}");
-        // `Row::could_be_transfer_out`: not cash, own money, and SELF or filed as a transfer.
-        for category in ["transfer", "uncategorized", "food", "refund"] {
-            let old = !alerts::is_atm_text(text) && (category != "refund" && !old::interest(text)) && (old::says_self(text) || matches!(category, "transfer" | "uncategorized"));
-            let new = !atm && category != "refund" && rail != Some(Rail::Interest) && (rail == Some(Rail::SelfTransfer) || matches!(category, "transfer" | "uncategorized"));
-            assert_eq!(new, old, "transfer out ({category}): {text}");
-        }
-    } else {
-        // `could_be_own_money` of credits.
-        assert_eq!(rail == Some(Rail::Interest), old::interest(text), "interest: {text}");
-        // CRED pass-through credits.
-        assert_eq!(rail == Some(Rail::CredPassThrough), crate::rules::money::income::is_card_payment_credit("credit", merchant, Some(text)), "cred: {text}");
-    }
-}
-
+/// The answers were pinned while the old classifiers (`alerts::debit_kind`, `charge_category`,
+/// `is_refund_text`, `is_atm_text`, `ingest::statement_structure`, `income::is_card_payment_credit`
+/// and the raw-text readers of money code) still stood beside the new one and agreed with it on
+/// every case here (review 1.2, step 1); the checker keeps comparing the stored rails with the
+/// old readers on every stored row (`next/compare/src/rails.rs`).
 #[test]
 fn every_fixture_reads_as_pinned() {
     let now: String = cases().iter().map(|c| line(c) + "\n").collect();
