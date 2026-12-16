@@ -94,9 +94,11 @@ impl Account {
     }
 
     /// Its debits are spending, counted against the allowance: the spending account's, and an
-    /// unlocked wallet's (which keeps the `Other` role, so it is never half of a transfer).
+    /// unlocked wallet's or cash wallet's whatever its role (a cash wallet keeps the default `Other`
+    /// role: an ATM withdrawal into it is filed `transfer`, so what is paid from it must count here,
+    /// or cash spending would never reach the allowance).
     pub fn counts_spending(&self) -> bool {
-        self.side() == Role::Spending || (self.kind == Kind::Wallet && !self.locked)
+        self.side() == Role::Spending || (matches!(self.kind, Kind::Wallet | Kind::Cash) && !self.locked)
     }
 
     /// Payments are typed into it by hand (a cash wallet); a bank's arrive by text or statement.
@@ -174,5 +176,18 @@ mod tests {
         assert_eq!(wallet.side(), Role::Other);
         assert!(!wallet.takes_manual_entries());
         assert!(!Account::from_columns("wallet", "other", true, None).counts_spending(), "a locked wallet is not spent from");
+    }
+
+    #[test]
+    fn a_cash_wallet_counts_its_spending_whatever_its_role() {
+        // Simplify review, "possible money bug": a cash wallet keeps the default role `other`, and
+        // the ATM cash moved into it is a transfer, so its own debits are the spending.
+        for role in ["other", "spending", "reserve"] {
+            let cash = Account::from_columns("cash", role, false, None);
+            assert!(cash.counts_spending(), "{role}");
+        }
+        let cash = Account::from_columns("cash", "other", false, None);
+        assert!(!cash.is_transfer_side(), "never half of a transfer");
+        assert!(!Account::from_columns("cash", "other", true, None).counts_spending(), "a locked cash wallet is not spent from");
     }
 }

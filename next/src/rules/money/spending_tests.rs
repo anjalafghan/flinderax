@@ -220,3 +220,13 @@ fn a_wallets_debits_are_spending_and_pay_down_a_spread() {
     assert_eq!(s.spread_paid, vec![("office".into(), 2_000)]);
     assert_eq!(s.spent, 1_000 + 1_500, "the fare past the spread, and the wallet's food");
 }
+
+#[test]
+fn a_cash_wallet_with_role_other_still_counts_its_spending() {
+    // Simplify review, "possible money bug": the ATM cash moved into a cash wallet is a transfer,
+    // so the wallet's own debits are the spending, whatever role it keeps (`other` by default).
+    let cash = crate::rules::money::account::Account::from_columns("cash", "other", false, None);
+    let paid_in_cash = BankRow { account_id: "cash".into(), role: cash.side(), spends: cash.counts_spending(), ..tagged(date!(2026 - 12 - 02), 40_000, "food") };
+    let s = seen(vec![paid_in_cash], vec![], date!(2026 - 11 - 30), date!(2026 - 12 - 06));
+    assert_eq!(s.spent, 40_000);
+}
