@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { JAR_TABS, PLACES, jarTabFor, placeFor, placeLabel } from "./places";
+import { JAR_TABS, ME_TABS, MONEY_TABS, PLACES, US_TABS, jarTabFor, placeFor, placeLabel, subTabFor, subTabsFor } from "./places";
 
 describe("places", () => {
   test("four places, in order", () => {
@@ -19,7 +19,7 @@ describe("places", () => {
     expect(placeFor("/people")?.label).toBe("Us");
     expect(placeFor("/people/p1")?.label).toBe("Us");
     expect(placeFor("/peopleish")).toBeUndefined();
-    expect(placeLabel("/people")).toBe("Us");
+    expect(placeLabel("/people")).toBe("Us · People");
     expect(placeFor("/nowhere")).toBeUndefined();
     expect(placeFor("/joyful")).toBeUndefined();
   });
@@ -29,6 +29,43 @@ describe("places", () => {
     expect(jarTabFor("/joy/slips/new")?.label).toBe("Slips");
     expect(jarTabFor("/joy/year/2026/3")?.label).toBe("Calendar");
     expect(placeLabel("/joy/kept")).toBe("Us · Kept");
-    expect(placeLabel("/me")).toBe("Me");
+    expect(placeLabel("/me")).toBe("Me · Settings");
+  });
+  test("each place has its tabs, in the owner's order", () => {
+    expect(MONEY_TABS.map((t) => [t.label, t.to])).toEqual([
+      ["Overview", "/money"],
+      ["Spending", "/money/transactions"],
+      ["Cards", "/money/cards"],
+      ["Accounts", "/money/accounts"],
+      ["Budget", "/money/budget"],
+    ]);
+    expect(US_TABS.map((t) => t.label)).toEqual([...JAR_TABS.map((t) => t.label), "People"]);
+    expect(ME_TABS.map((t) => [t.label, t.to])).toEqual([
+      ["This week", "/me/week"],
+      ["Month review", "/me/review"],
+      ["Treats", "/me/treats"],
+      ["Health", "/me/health"],
+      ["Settings", "/me"],
+    ]);
+    expect(subTabsFor("/")).toEqual([]);
+    expect(subTabsFor("/nowhere")).toEqual([]);
+  });
+  test("a path lights the tab of its page", () => {
+    expect(subTabsFor("/money/goals")).toBe(MONEY_TABS);
+    expect(subTabFor("/money/goals")?.label).toBe("Budget");
+    expect(subTabFor("/money/fixed")?.label).toBe("Budget");
+    expect(subTabFor("/money/plan")?.label).toBe("Budget");
+    expect(subTabFor("/money")?.label).toBe("Overview");
+    expect(subTabFor("/money/cards/c1")?.label).toBe("Cards");
+    expect(subTabFor("/money/transactions")?.label).toBe("Spending");
+    expect(subTabsFor("/people")).toBe(US_TABS);
+    expect(subTabFor("/people")?.label).toBe("People");
+    expect(subTabFor("/people/p1")?.label).toBe("People");
+    expect(subTabFor("/joy/slips")?.label).toBe("Slips");
+    expect(subTabsFor("/me/review")).toBe(ME_TABS);
+    expect(subTabFor("/me/review")?.label).toBe("Month review");
+    expect(subTabFor("/me")?.label).toBe("Settings");
+    expect(subTabFor("/me/health")?.label).toBe("Health");
+    expect(placeLabel("/money/goals")).toBe("Money · Budget");
   });
 });

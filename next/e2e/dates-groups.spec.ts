@@ -46,7 +46,7 @@ test("a statement's DATE notes become one date, linked in Kept with its cost", a
     HEADER +
     [line(first.slash, "612345670001", "DATE FOOD", "4000.00", "6000.00"), line(second.slash, "612345670002", "DATE FOOD", "1500.00", "4500.00")].join("\r\n");
 
-  await page.goto("/money");
+  await page.goto("/money/accounts");
   const panel = page.locator('section[aria-labelledby="statement-h"]');
   await expect(panel.getByRole("option", { name: "Example Bank" })).toBeAttached();
   await panel.getByLabel("Statement file").setInputFiles({ name: "statement.txt", mimeType: "text/plain", buffer: Buffer.from(statement) });
@@ -61,6 +61,7 @@ test("a statement's DATE notes become one date, linked in Kept with its cost", a
 
   // The two payments are asked about as one date.
   const days = first.mon === second.mon ? `${first.day}–${second.day} ${second.mon}` : `${first.day} ${first.mon} – ${second.day} ${second.mon}`;
+  await page.goto("/money");
   const groups = page.locator('section[aria-labelledby="date-groups-h"]');
   await expect(groups.getByRole("heading", { name: "Was this one date?" })).toBeVisible();
   await expect(groups.getByText(`2 Dates payments on ${days}, ₹5,500`)).toBeVisible();

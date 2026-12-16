@@ -20,7 +20,7 @@ test("a hand-typed cash payment: added, re-filed as Dates, deleted", async ({ pa
   expect(await wallet()).toBe(100_000);
 
   await page.goto("/money");
-  await page.getByRole("link", { name: "Transactions" }).click();
+  await page.getByRole("navigation", { name: "Money pages" }).getByRole("link", { name: "Spending" }).click();
   await expect(page).toHaveURL(/\/money\/transactions$/);
   await expect(page.getByRole("heading", { name: "Transactions", level: 1 })).toBeVisible();
 
