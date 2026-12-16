@@ -2,19 +2,17 @@ import { useNavigate } from "react-router-dom";
 import { LogOut } from "lucide-react";
 
 import { useAuth } from "@/context/AuthContext";
-import { PillLink, pillClass } from "@/components/ui/panel";
+import { pillClass } from "@/components/ui/panel";
 import { DatesSettingsCards } from "@/joy/pages/SettingsPage";
 import { BankTexts } from "@/me/BankTexts";
 import { Connector } from "@/me/Connector";
 import { cn } from "@/utils/cn";
 import "@/joy/styles/index.css";
 import "@/joy/styles/app.css";
-import { Placeholder } from "./Placeholder";
 
 /**
- * Me is mostly still to come. Until then it keeps the Claude connector's tokens and the bank-texts
- * key, the two things the old Settings page did that the Date Jar needs (your partner and settling
- * up: the jar's own settings cards), and signing out.
+ * Me, Settings (`/me`): the Claude connector's tokens, the bank-texts key, the Dates settings cards
+ * (your partner and settling up) and signing out. The rest of Me is its tabs (layout/places.ts).
  */
 export default function MePage() {
   const { logout } = useAuth();
@@ -24,11 +22,8 @@ export default function MePage() {
     navigate("/auth");
   };
   return (
-    <Placeholder place="Me">
-      <div className="mt-6 flex flex-wrap gap-2">
-        <PillLink to="/me/health">Health</PillLink>
-        <PillLink to="/people">People</PillLink>
-      </div>
+    <main id="main" tabIndex={-1} className="mx-auto w-full max-w-[1200px] px-4 py-6 md:px-8 md:py-8">
+      <h1 className="m-0 text-page-title text-foreground">Settings</h1>
       <div className="mt-6 flex flex-col gap-6">
         <Connector />
         <BankTexts />
@@ -42,6 +37,6 @@ export default function MePage() {
         <LogOut className="h-4 w-4" strokeWidth={2} aria-hidden />
         Sign out
       </button>
-    </Placeholder>
+    </main>
   );
 }

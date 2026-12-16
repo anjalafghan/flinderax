@@ -44,7 +44,7 @@ export function UnreadTexts() {
   const items = (inbox.data?.items ?? []).filter((i) => !gone.has(i.alert_id));
   if (items.length === 0) return null;
   return (
-    <Panel aria-labelledby={id} className="flex flex-col gap-2">
+    <Panel id="texts" aria-labelledby={id} className="flex flex-col gap-2">
       <SectionHead id={id} title={`${items.length} ${items.length === 1 ? "text" : "texts"} joy couldn't read`} />
       <p className="m-0 text-body-sm text-muted-foreground">These payments aren't in your plan yet. Add each one by hand, then dismiss it.</p>
       <ul className="m-0 flex list-none flex-col divide-y divide-separator p-0">

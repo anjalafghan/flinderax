@@ -6,21 +6,24 @@ test("Kotak's gap, explained, answered and gone; a typed balance is checked", as
   await register(page, uniqueName("money"));
   const { kotak, gold } = await seedGold(page.request);
 
-  await page.goto("/money");
+  await page.goto("/money/accounts");
   const account = page.locator(`#account-${kotak}`);
+  await expect(account.getByText("₹6,839 short")).toBeVisible();
+  await expect(account.getByText(`₹31,870 on ${gold.short} took ₹6,839 of goal money`)).toBeVisible();
+  await page.goto("/money/budget");
   const backup = page.locator('section[aria-labelledby="goals-h"] li').filter({ hasText: "Backup" });
   await expect(backup).toBeVisible();
   await expect(backup.getByText(/Back on track by/)).toHaveCount(0);
-  await expect(account.getByText("₹6,839 short")).toBeVisible();
-  await expect(account.getByText(`₹31,870 on ${gold.short} took ₹6,839 of goal money`)).toBeVisible();
 
   // Today says so too, in red, and links to the account.
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Left to spend until payday" })).toBeVisible();
   await page.getByRole("link", { name: "Kotak is ₹6,839 short" }).click();
-  await expect(page).toHaveURL(new RegExp(`/money#account-${kotak}$`));
+  // The old /money#account-... link lands on Accounts.
+  await expect(page).toHaveURL(new RegExp(`/money/accounts#account-${kotak}$`));
 
   // Answer the ₹31,870 as Invested: it took goal money, the gap goes, a goal is drawn on.
+  await page.goto("/money");
   const question = page.locator("article").filter({ hasText: new RegExp(`₹31,870 to .* on ${gold.short}\\. What was it\\?`) });
   await question.getByRole("button", { name: "Saved or invested" }).click();
   await question.getByRole("combobox", { name: "How it was saved" }).selectOption("invested");
@@ -29,9 +32,11 @@ test("Kotak's gap, explained, answered and gone; a typed balance is checked", as
     question.getByRole("button", { name: "Save", exact: true }).click(),
   ]);
   expect(answered.ok(), await answered.text()).toBe(true);
-  await expect(account.getByText("₹6,839 short")).toHaveCount(0);
+  await page.goto("/money/budget");
   // Backup, the lowest priority, gave its money first: it says when it is whole again.
   await expect(backup.getByText(/Back on track by/)).toBeVisible();
+  await page.goto("/money/accounts");
+  await expect(account.getByText("₹6,839 short")).toHaveCount(0);
 
   // The bank app says ₹100 more than joy knew: typed in, the difference is shown.
   await account.getByRole("button", { name: "Set Kotak balance" }).click();
