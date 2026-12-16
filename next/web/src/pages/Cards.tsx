@@ -5,6 +5,7 @@ import type { CardListItem } from "@/services/generated";
 import { formatPaiseFixed } from "@/utils/money";
 import { delta, useCard, useCards } from "@/money/cards/api";
 import { LimitUsed } from "@/money/cards/LimitUsed";
+import { AddCard } from "@/money/cards/CardForm";
 
 function CardRow({ card }: { card: CardListItem }) {
   // The list has no limit; each card's own read does (a few cards, so a few small reads).
@@ -39,6 +40,7 @@ export default function CardsPage() {
         <h1 className="m-0 text-section-title text-foreground">Cards</h1>
         {cards.data && list.length > 0 && <p className="m-0 font-mono text-body-md tabular-nums text-muted-foreground">{formatPaiseFixed(cards.data.total_due_paise)} due across your cards</p>}
       </header>
+      <AddCard />
       {cards.error && <Panel role="alert">{cards.error.message}</Panel>}
       {cards.data && list.length === 0 && (
         <Panel>

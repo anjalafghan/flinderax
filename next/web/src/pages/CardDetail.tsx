@@ -2,6 +2,7 @@ import { useParams } from "react-router-dom";
 
 import { Kpi, Panel, PillLink } from "@/components/ui/panel";
 import { formatPaiseFixed } from "@/utils/money";
+import { CardSettings } from "@/money/cards/CardForm";
 import { History } from "@/money/cards/History";
 import { SnapshotForm } from "@/money/cards/SnapshotForm";
 import { readWhen, useBreakdown, useCard, useHistory } from "@/money/cards/api";
@@ -9,7 +10,8 @@ import { LimitUsed } from "@/money/cards/LimitUsed";
 
 /**
  * One card: what it owes (its latest outstanding), the statement due and what is not yet billed as
- * the plan has them, when its figure was read; then today's figures and the history.
+ * the plan has them, when its figure was read; its settings (and Delete card); then today's figures
+ * and the history.
  */
 export default function CardDetailPage() {
   const { id = "" } = useParams();
@@ -43,6 +45,7 @@ export default function CardDetailPage() {
             </div>
             <LimitUsed owedPaise={card.data.last_total_due_paise} limitPaise={card.data.credit_limit_paise} />
           </Panel>
+          <CardSettings key={card.data.card_id} card={card.data} />
           {history.data && <SnapshotForm cardId={id} isFirst={history.data.histories.length === 0} />}
           <History cardId={id} />
         </>
