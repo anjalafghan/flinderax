@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Input } from "@/components/ui/input";
 import { Panel, SectionHead, pillClass } from "@/components/ui/panel";
 import { inr } from "@/money/format";
+import { paiseToInput } from "@/utils/money";
 import type { TreatOut, TreatsOut } from "@/services/generated";
 import { useArchiveTreat, useCancelTreat, useEnjoy, useSaveTreat, useTreatBudget, useTreatMoved, useTreats } from "./goodWeek";
 
@@ -46,8 +47,9 @@ function TreatForm({ editing, done }: { editing?: TreatOut; done: () => void }) 
   const save = useSaveTreat(!!editing);
   const [name, setName] = useState(editing?.name ?? "");
   const [kind, setKind] = useState<"money" | "free">(editing?.kind ?? "money");
-  const [cost, setCost] = useState(editing?.cost_paise ? String(editing.cost_paise / 100) : "");
+  const [cost, setCost] = useState(editing?.cost_paise != null ? paiseToInput(editing.cost_paise) : "");
   const [weeks, setWeeks] = useState(editing?.unlock_weeks ? String(editing.unlock_weeks) : "");
+  const [jar, setJar] = useState(editing?.unlock_jar_paise != null ? paiseToInput(editing.unlock_jar_paise) : "");
   const submit = () =>
     save.submit(
       {
@@ -56,6 +58,7 @@ function TreatForm({ editing, done }: { editing?: TreatOut; done: () => void }) 
         kind,
         ...(kind === "money" ? { cost } : {}),
         ...(weeks ? { unlock_weeks: Number(weeks) } : {}),
+        ...(kind === "free" && jar ? { unlock_jar: jar } : {}),
       },
       () => done(),
     );
@@ -74,6 +77,7 @@ function TreatForm({ editing, done }: { editing?: TreatOut; done: () => void }) 
       </select>
       {kind === "money" && <Input aria-label="Cost in rupees" inputMode="decimal" placeholder="250" value={cost} onChange={(e) => setCost(e.target.value)} />}
       <Input aria-label="Good weeks it waits for" inputMode="numeric" placeholder="Good weeks (optional)" value={weeks} onChange={(e) => setWeeks(e.target.value)} />
+      {kind === "free" && <Input aria-label="Rupees in the jar it waits for" inputMode="decimal" placeholder="Jar holds (optional)" value={jar} onChange={(e) => setJar(e.target.value)} />}
       {save.error && (
         <p role="alert" className="m-0 text-body-sm text-accent-red">
           {save.error.message}

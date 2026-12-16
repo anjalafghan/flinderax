@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 
 import type { TreatsOut } from "@/services/generated";
 import { renderPage } from "@/test/page";
@@ -24,6 +24,8 @@ const treats: TreatsOut = {
   },
   treats: [
     { id: "t1", name: "Treat A", kind: "money", cost_paise: 25_000, unlock_weeks: null, unlock_jar_paise: null, state: "unlocked", last_enjoyed: null },
+    { id: "t3", name: "Treat C", kind: "free", cost_paise: null, unlock_weeks: null, unlock_jar_paise: 50_000, state: { locked: "₹500 in the jar" }, last_enjoyed: null },
+    { id: "t4", name: "Treat D", kind: "money", cost_paise: 25_050, unlock_weeks: null, unlock_jar_paise: null, state: { locked: "₹250.50 more in the jar" }, last_enjoyed: null },
     { id: "t2", name: "Treat B", kind: "money", cost_paise: 50_000, unlock_weeks: null, unlock_jar_paise: null, state: { locked: "₹250 more in the jar" }, last_enjoyed: null },
   ],
   open: [],
@@ -72,5 +74,25 @@ describe("Treats", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Approve" }));
     await waitFor(() => expect(posts.length).toBe(1));
     expect(posts[0]).toEqual({ url: "/api/treats/budget", body: { answer: "approve", paise: 230_000 } });
+  });
+
+  test("editing pre-fills the cost in rupees without float money", async () => {
+    serve([]);
+    renderPage(<Treats />);
+    const d = await screen.findByRole("listitem", { name: "Treat D" });
+    fireEvent.click(within(d).getByRole("button", { name: "Edit" }));
+    expect((within(d).getByLabelText("Cost in rupees") as HTMLInputElement).value).toBe("250.5");
+  });
+
+  test("saving a free treat keeps the jar money it waits for", async () => {
+    const posts: Post[] = [];
+    serve(posts);
+    renderPage(<Treats />);
+    const c = await screen.findByRole("listitem", { name: "Treat C" });
+    fireEvent.click(within(c).getByRole("button", { name: "Edit" }));
+    expect((within(c).getByLabelText("Rupees in the jar it waits for") as HTMLInputElement).value).toBe("500");
+    fireEvent.click(within(c).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(posts.length).toBe(1));
+    expect(posts[0]).toEqual({ url: "/api/treats/update", body: { treat_id: "t3", name: "Treat C", kind: "free", unlock_jar: "500" } });
   });
 });
