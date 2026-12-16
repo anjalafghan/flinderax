@@ -1,6 +1,7 @@
-// One card bill, split (S6-R1): what is due, the EMI part already held in the account that pays the
-// card (it came with the savings at payday), and the card spending still to move there before the
-// due date. Opened from the card's "Move ₹X" line in "Do this". The figures are the engine's
+// One card bill, split (S6-R1): what is due, what is already held for it in the account that pays
+// the card (the EMI part, which came with the savings at payday, or from savings in a paused month,
+// and the payments and envelopes the card paid), and the card spending still to move there before
+// the due date. Opened from the card's "Move ₹X" line in "Do this". The figures are the engine's
 // (`CardOut.bill_split`); nothing is worked out here.
 import { useAccounts } from "@/money/api";
 import { Retry } from "@/components/ui/retry";
@@ -29,10 +30,15 @@ export function BillSheet({ cardId, onClose }: { cardId: string; onClose: () => 
               [
                 ["Total due", split.total_due_paise],
                 [`EMI part, already in ${home}`, split.emi_paise],
+                [`EMI part, from savings in ${home} this month`, split.emi_from_savings_paise],
+                [`Paid on the card, already in ${home}`, split.payments_held_paise],
                 ["Card spending, to move", split.card_spending_paise],
-                ...(split.already_moved_paise > 0 ? ([["Already moved", split.already_moved_paise]] as const) : []),
+                ["Already moved", split.already_moved_paise],
               ] as const
-            ).map(([label, paise]) => (
+            )
+              // A part that is nothing is left out (the total always shows).
+              .filter(([label, paise], i) => i === 0 || paise > 0 || label === "Card spending, to move")
+              .map(([label, paise]) => (
               <li key={label} className="flex items-baseline justify-between gap-3 text-body-md">
                 <span className="text-muted-foreground">{label}</span>
                 <span className="font-mono tabular-nums text-foreground">{inr(paise)}</span>

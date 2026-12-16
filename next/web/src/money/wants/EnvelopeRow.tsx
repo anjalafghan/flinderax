@@ -6,7 +6,7 @@ import { MoneyInput } from "@/components/ui/money-input";
 import { Bar, Chip, Panel, pillClass } from "@/components/ui/panel";
 import { Select } from "@/components/ui/select";
 import type { EnvelopeOut, EnvelopeStatus, QuestionView } from "@/services/generated";
-import { usePlan, useQuestions } from "../api";
+import { useCards, usePlan, useQuestions } from "../api";
 import { inr } from "../format";
 import { useBought, useMonthly, usePause, useResume } from "./api";
 
@@ -151,10 +151,12 @@ function withdrawals(qs: QuestionView[] | undefined, goalId: string): QuestionVi
  */
 function Bought({ envelope: e }: { envelope: EnvelopeOut }) {
   const [asking, setAsking] = useState(false);
-  const [from, setFrom] = useState<"spending" | "reserve">("spending");
+  const [from, setFrom] = useState<"spending" | "reserve" | "card">("spending");
   const [price, setPrice] = useState("");
   const [txn, setTxn] = useState("");
+  const [card, setCard] = useState("");
   const plan = usePlan();
+  const cards = useCards();
   const questions = useQuestions();
   const write = useBought();
   const name = (role: "spending" | "reserve") => plan.data?.accounts.find((a) => a.role === role)?.name ?? (role === "spending" ? "Spending account" : "Savings");
@@ -171,23 +173,47 @@ function Bought({ envelope: e }: { envelope: EnvelopeOut }) {
   const save = () =>
     from === "spending"
       ? write.submit({ goal_id: e.id, price, paid_from: { from: "spending" } }, () => setAsking(false))
-      : picked && write.submit({ goal_id: e.id, price_paise: picked.amount_paise, paid_from: { from: "reserve", txn_id: picked.txn_id } }, () => setAsking(false));
+      : from === "card"
+        ? card && write.submit({ goal_id: e.id, price, paid_from: { from: "card", card_id: card } }, () => setAsking(false))
+        : picked && write.submit({ goal_id: e.id, price_paise: picked.amount_paise, paid_from: { from: "reserve", txn_id: picked.txn_id } }, () => setAsking(false));
+  const label = (r: "spending" | "reserve" | "card") => (r === "card" ? "A card" : name(r));
+  const priceField = (
+    <>
+      <Label htmlFor={`price-${e.id}`}>Price</Label>
+      <MoneyInput id={`price-${e.id}`} value={price} onChange={(ev) => setPrice(ev.target.value)} className="w-40" />
+    </>
+  );
   return (
     <fieldset className="m-0 flex flex-col gap-2 rounded-card border border-separator p-3">
       <legend className="px-1 text-label-sm text-foreground">Bought {e.name}: paid from</legend>
       <div role="radiogroup" aria-label="Paid from" className="flex flex-wrap gap-2">
-        {(["spending", "reserve"] as const).map((r) => (
+        {(["spending", "reserve", "card"] as const).map((r) => (
           <button key={r} type="button" role="radio" aria-checked={from === r} className={from === r ? `${pillClass} bg-foreground text-background hover:bg-foreground` : pillClass} onClick={() => setFrom(r)}>
-            {name(r)}
+            {label(r)}
           </button>
         ))}
       </div>
       {from === "spending" ? (
         <div className="flex flex-col gap-1.5">
-          <Label htmlFor={`price-${e.id}`}>Price</Label>
-          <MoneyInput id={`price-${e.id}`} value={price} onChange={(ev) => setPrice(ev.target.value)} className="w-40" />
+          {priceField}
           <p className="m-0 text-body-sm text-muted-foreground">
             What {e.name} holds pays first; you then move it from {name("reserve")} to {name("spending")}.
+          </p>
+        </div>
+      ) : from === "card" ? (
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor={`card-${e.id}`}>Which card</Label>
+          <Select id={`card-${e.id}`} value={card} onChange={(ev) => setCard(ev.target.value)}>
+            <option value="">Pick it</option>
+            {(cards.data?.cards ?? []).map((c) => (
+              <option key={c.card_id} value={c.card_id}>
+                {c.card_name}
+              </option>
+            ))}
+          </Select>
+          {priceField}
+          <p className="m-0 text-body-sm text-muted-foreground">
+            What {e.name} holds stays in {name("reserve")} as the card's money until its bill is paid.
           </p>
         </div>
       ) : picks.length === 0 ? (
@@ -206,7 +232,7 @@ function Bought({ envelope: e }: { envelope: EnvelopeOut }) {
         </div>
       )}
       <div className="flex flex-wrap gap-2">
-        <button type="button" className={pillClass} disabled={write.isPending || (from === "spending" ? price.trim() === "" : !picked)} onClick={save}>
+        <button type="button" className={pillClass} disabled={write.isPending || (from === "reserve" ? !picked : price.trim() === "" || (from === "card" && !card))} onClick={save}>
           Save bought
         </button>
         <button type="button" className={pillClass} onClick={() => setAsking(false)}>

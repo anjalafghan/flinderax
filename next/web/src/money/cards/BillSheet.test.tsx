@@ -10,6 +10,8 @@ afterEach(cleanup);
 const split: BillSplit = {
   total_due_paise: 1_000_000,
   emi_paise: 381_500,
+  emi_from_savings_paise: 0,
+  payments_held_paise: 0,
   card_spending_paise: 618_500,
   already_moved_paise: 0,
   to_move_paise: 618_500,
@@ -29,6 +31,17 @@ describe("BillSheet", () => {
     expect(screen.getByText("Card spending, to move")).toBeTruthy();
     expect(screen.getAllByText("₹6,185").length).toBeGreaterThan(0);
     expect(screen.getByText("Due 13 Dec")).toBeTruthy();
+  });
+
+  test("a paused EMI is paid from savings; card-paid payments are held too", async () => {
+    const paused = { ...split, emi_paise: 0, emi_from_savings_paise: 381_500, payments_held_paise: 244_400, card_spending_paise: 374_100, to_move_paise: 374_100 };
+    mockApi({ "/api/card/breakdown": breakdown(paused), "/api/accounts": [{ account_id: "kotak", name: "Kotak", kind: "bank" }] });
+    renderPage(<BillSheet cardId="main" onClose={() => {}} />);
+    expect(await screen.findByText("EMI part, from savings in Kotak this month")).toBeTruthy();
+    expect(screen.getByText("Paid on the card, already in Kotak")).toBeTruthy();
+    expect(screen.getByText("₹2,444")).toBeTruthy();
+    expect(screen.queryByText(/EMI part, already in/)).toBeNull();
+    expect(screen.getAllByText("₹3,741").length).toBeGreaterThan(0);
   });
 
   test("a card without its days asks for them", async () => {
