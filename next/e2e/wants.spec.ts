@@ -33,7 +33,7 @@ async function personal(page: Page): Promise<number> {
 test("envelopes: reorder, afford by pausing, take back and move it to personal money", async ({ page }) => {
   await register(page, uniqueName("wants"));
   await seedWants(page.request);
-  await page.goto("/money");
+  await page.goto("/money/budget");
   const envelopes = page.getByRole("list", { name: "Envelopes" });
   await expect(envelopes.getByRole("listitem")).toHaveCount(2);
   await expect(envelopes.getByRole("listitem").first()).toHaveAccessibleName("Want A");

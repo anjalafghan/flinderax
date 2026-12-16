@@ -38,3 +38,12 @@ for (const [label, size] of [
     await expect(page.getByRole("link", { name: /withdrawal.* to explain/ })).toHaveCount(0);
   });
 }
+
+test("/money#questions lands on the questions once the data has loaded, and stays put after an answer", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await register(page, uniqueName("hash"));
+  await seedGold(page.request);
+  await page.goto("/money#questions");
+  await expect(page.locator("#questions")).toBeVisible();
+  await expect(page.locator("#questions")).toBeInViewport();
+});

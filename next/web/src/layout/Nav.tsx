@@ -1,13 +1,12 @@
-import { useLayoutEffect, useRef } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { Heart, Plus, type LucideIcon } from "lucide-react";
 
 import { cn } from "@/utils/cn";
-import { ScrollFade } from "@/components/ui/scroll-fade";
 import { ModeToggle } from "@/components/ui/mode-toggle";
 import { JoyMark } from "@/layout/JoyMark";
 import { useJarHead, type JarHead } from "@/layout/jarHead";
-import { JAR_TABS, PLACES, jarTabFor, placeFor, placeLabel, todayLabel } from "@/layout/places";
+import { SubTabs } from "@/layout/SubTabs";
+import { PLACES, placeFor, placeLabel, subTabFor, subTabsFor, todayLabel } from "@/layout/places";
 
 /** Dates' own faces, for the jar's chrome: Chewy for its titles, Sniglet for its labels. */
 const HAND = "font-chewy";
@@ -81,7 +80,8 @@ function Sidebar() {
   const current = placeFor(pathname);
   const jar = useJarHead();
   const us = current?.to === "/joy";
-  const onSub = us ? jarTabFor(pathname) : undefined;
+  const tabs = subTabsFor(pathname);
+  const onSub = subTabFor(pathname);
   return (
     <aside className="fixed inset-y-0 left-0 z-40 hidden w-60 flex-col justify-between gap-6 border-r border-separator bg-sidebar p-6 lg:flex">
       <div className="flex min-h-0 flex-col gap-8">
@@ -102,27 +102,28 @@ function Sidebar() {
           {PLACES.map((p) => {
             const open = current?.to === p.to;
             const jarPlace = p.to === "/joy";
+            const hasTabs = open && tabs.length > 0;
             return (
               <div key={p.to} className="flex flex-col gap-1">
                 <RailLink
                   to={p.to}
-                  on={open && !(jarPlace && onSub)}
+                  on={open && !onSub}
                   icon={p.icon}
                   iconClass={us && jarPlace ? "fill-current text-accent-red" : undefined}
                   labelClass={us && jarPlace ? `${SNIGLET} text-foreground` : undefined}
                 >
                   {p.label}
                 </RailLink>
-                {open && jarPlace && (
-                  <div aria-label="Dates" role="navigation" className="mb-1 ml-5 flex flex-col gap-0.5 border-l border-separator pl-4">
-                    {JAR_TABS.map((t) => (
+                {hasTabs && (
+                  <div aria-label={`${p.label} pages`} role="navigation" className="mb-1 ml-5 flex flex-col gap-0.5 border-l border-separator pl-4">
+                    {tabs.map((t) => (
                       <RailLink
                         key={t.to}
                         to={t.to}
                         on={onSub === t}
                         nested
                         count={t.to === "/joy" && jar ? jar.slips : undefined}
-                        labelClass={onSub === t ? SNIGLET : undefined}
+                        labelClass={jarPlace && onSub === t ? SNIGLET : undefined}
                       >
                         {t.label}
                       </RailLink>
@@ -136,43 +137,6 @@ function Sidebar() {
       </div>
       <CoupleFoot jar={us ? jar : null} />
     </aside>
-  );
-}
-
-/** Below lg, the jar's pages as a row of pills under the bar; the current one is the inverted pill. */
-function JarPills() {
-  const { pathname } = useLocation();
-  const on = jarTabFor(pathname);
-  const current = useRef<HTMLAnchorElement>(null);
-  useLayoutEffect(() => {
-    current.current?.scrollIntoView?.({ inline: "nearest", block: "nearest" });
-  }, [pathname]);
-  if (placeFor(pathname)?.to !== "/joy") return null;
-  return (
-    <nav aria-label="Dates" className="px-4 pt-3 md:px-8 lg:hidden">
-      <ScrollFade watch={pathname} className="-mx-4 scroll-px-4 gap-2 px-4 py-1 md:mx-0 md:px-0">
-        {JAR_TABS.map((t) => {
-          const lit = on === t;
-          return (
-            <Link
-              key={t.to}
-              ref={lit ? current : undefined}
-              to={t.to}
-              viewTransition
-              aria-current={lit ? "page" : undefined}
-              className={cn(
-                "inline-flex shrink-0 items-center whitespace-nowrap rounded-pill border px-3.5 py-1.5 text-label-sm no-underline transition-colors duration-180 ease-state",
-                lit
-                  ? "border-primary bg-primary text-primary-foreground"
-                  : "border-separator bg-card text-muted-foreground hover:text-foreground",
-              )}
-            >
-              {t.label}
-            </Link>
-          );
-        })}
-      </ScrollFade>
-    </nav>
   );
 }
 
@@ -242,7 +206,7 @@ export function Nav() {
         </Link>
         <ModeToggle className="text-muted-foreground hover:text-foreground" />
       </header>
-      <JarPills />
+      <SubTabs />
     </>
   );
 }
