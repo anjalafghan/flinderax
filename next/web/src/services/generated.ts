@@ -892,6 +892,10 @@ balance_as_of: string | null,
  */
 balance_source: string | null, earmarks: Array<Earmark>, 
 /**
+ * What the earmarks promise: each one above zero, added up.
+ */
+promised_paise: number, 
+/**
  * Balance less every earmark; below zero it is the gap.
  */
 free: Figure, gap: Gap | null, bank_check: BankCheck | null, };
@@ -1160,6 +1164,10 @@ balance_as_of: string | null,
  * Where that balance came from: `bank_text`, `statement`, `typed`, else an estimate (S5-R11).
  */
 balance_source: string | null, earmarks: Array<Earmark>, 
+/**
+ * What the earmarks promise: each one above zero, added up.
+ */
+promised_paise: number, 
 /**
  * Balance less every earmark; below zero it is the gap.
  */

@@ -30,6 +30,7 @@ export const hdfc = {
   balance_as_of: new Date(2026, 11, 10, 10, 4).toISOString(),
   balance_source: "bank_text",
   earmarks: [],
+  promised_paise: 0,
   free: { paise: 0, how: { terms: [], result_paise: 0, result_label: "Free" } },
   gap: null,
   bank_check: null,

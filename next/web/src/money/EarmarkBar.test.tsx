@@ -23,6 +23,7 @@ const hdfc: AccountEarmarks = {
     { kind: "savings_to_move", label: "Savings to move", paise: 2_000_000, ref_id: null },
     { kind: "left_to_spend", label: "Left to spend", paise: 1_000_000, ref_id: null },
   ],
+  promised_paise: 4_000_000,
   free: { paise: 0, how: how(0) },
   gap: null,
   bank_check: null,
@@ -41,6 +42,7 @@ const kotak: AccountEarmarks = {
     { kind: "need_goal", label: "Backup", paise: 634_500, ref_id: "bk" },
     { kind: "bill_set_aside", label: "Insurance", paise: 95_800, ref_id: "ins" },
   ],
+  promised_paise: 2_730_300,
   free: { paise: -683_900, how: how(-683_900) },
   gap: {
     paise: 683_900,
@@ -112,7 +114,7 @@ describe("EarmarkBar", () => {
 
   test("a tap the bank has not shown leaving is an earmark in the account it left, with the server's label", () => {
     const marks = [{ kind: "tapped_not_seen" as const, label: "Tapped, not seen yet", paise: 973_334, ref_id: null }, ...hdfc.earmarks];
-    const { container } = renderPage(<EarmarkBar account={{ ...hdfc, balance_paise: hdfc.balance_paise + 973_334, earmarks: marks }} />);
+    const { container } = renderPage(<EarmarkBar account={{ ...hdfc, balance_paise: hdfc.balance_paise + 973_334, earmarks: marks, promised_paise: hdfc.promised_paise + 973_334 }} />);
     expect(container.querySelector('[data-earmark="tapped_not_seen"]')).toBeTruthy();
     expect(screen.getByText("Tapped, not seen yet")).toBeTruthy();
   });
@@ -159,6 +161,7 @@ describe("EarmarkBar", () => {
       { kind: "envelope", label: "Birthday", paise: 166_666, ref_id: "bday" },
       { kind: "to_move_back", label: "Taken back from Birthday", paise: 261_905, ref_id: "tb1" },
     ],
+    promised_paise: 428_571,
     gap: null,
     bank_check: null,
   };
