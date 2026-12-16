@@ -114,6 +114,34 @@ describe("Transactions", () => {
     expect(rowNames().length).toBe(5);
   });
 
+  test("search finds a payee, a note or an amount; account and category narrow the list", async () => {
+    serve();
+    renderPage(<TransactionsPage />);
+    await screen.findByText("TEA STALL EXAMPLE");
+    const search = screen.getByRole("searchbox", { name: "Search payee or amount" });
+    fireEvent.change(search, { target: { value: "cafe" } });
+    expect(rowNames()).toEqual(["CAFE EXAMPLE"]);
+    fireEvent.change(search, { target: { value: "date food" } });
+    expect(rowNames()).toEqual(["CAFE EXAMPLE"]);
+    // ₹450 and ₹50,000: typed with or without commas or the rupee sign.
+    fireEvent.change(search, { target: { value: "450" } });
+    expect(rowNames()).toEqual(["CAFE EXAMPLE"]);
+    fireEvent.change(search, { target: { value: "₹50,000" } });
+    expect(rowNames()).toEqual(["DEMO CORP"]);
+    fireEvent.change(search, { target: { value: "" } });
+    const account = screen.getByRole("combobox", { name: "Account or card" }) as HTMLSelectElement;
+    expect(Array.from(account.options).map((o) => o.textContent)).toEqual(["Every account", "Example Bank", "Wallet"]);
+    fireEvent.change(account, { target: { value: "Wallet" } });
+    expect(rowNames()).toEqual(["TEA STALL EXAMPLE"]);
+    fireEvent.change(account, { target: { value: "" } });
+    const category = screen.getByRole("combobox", { name: "Category" }) as HTMLSelectElement;
+    // Only the categories this month has.
+    expect(Array.from(category.options).map((o) => o.textContent)).toEqual(["Every category", "Date travel", "Dates", "Food", "Income", "Uncategorised"]);
+    fireEvent.change(category, { target: { value: "food" } });
+    expect(rowNames()).toEqual(["TEA STALL EXAMPLE"]);
+    expect(screen.getByText("1 shown")).toBeTruthy();
+  });
+
   test("an empty filter says so", async () => {
     serve([ROWS[0]!]);
     renderPage(<TransactionsPage />);
