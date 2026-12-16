@@ -7,12 +7,13 @@ import { registerCustomDates } from "./custom.ts";
 import { registerDateGroups, rupees } from "./dates.ts";
 import { registerQuery } from "./query.ts";
 import { registerPayments } from "./payments.ts";
+import { registerRestored } from "./restored.ts";
 import { DATES, MONEY, allowed, prompt, tool, type Ctx } from "./register.ts";
 import { CATEGORIES, SORT_INBOX_PROMPT, maskDigits, shortHash } from "./inbox.ts";
 
 /** Every tool and prompt this token may use. `scopes` undefined (local stdio) offers all of them.
- * The cutover's set (money-first cutover D10): reads, a few keyed money writes, and the Dates writes.
- * Typing in, fixing or deleting a transaction is the web app's for now (D21). */
+ * The cutover's set (money-first cutover D10): reads, a few keyed money writes, and the Dates writes,
+ * plus the restored tools (restored.ts). Deleting a transaction stays the web app's. */
 export function buildServer(client: JoyClient, scopes?: string[]): McpServer {
   const server = new McpServer({ name: "joy", version: "0.2.0" });
   const ctx: Ctx = { server, client, scopes };
@@ -26,6 +27,7 @@ export function buildServer(client: JoyClient, scopes?: string[]): McpServer {
   registerInbox(ctx);
   registerMoneyWrites(ctx);
   registerPayments(ctx);
+  registerRestored(ctx);
   registerCustomDates(ctx);
   registerDateGroups(ctx);
   registerQuery(ctx);

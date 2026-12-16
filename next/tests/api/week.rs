@@ -458,3 +458,26 @@ async fn a_week_frozen_later_keeps_its_own_share() {
     })
     .await;
 }
+
+/// The weekly check's settings can be read back and the eating-out limit set (rupees typed, kept as
+/// paise), cleared with an empty text, and kept when left out. The cap line follows it.
+#[tokio::test]
+async fn the_eating_out_limit_is_set_cleared_and_kept() {
+    let t = app_at(None, WED).await;
+    let s = person(&t).await;
+    let r = get_as(&t, &s, "/api/week/settings").await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(r.json, json!({"gym_days": 3, "healthy_days": 5, "eating_out_cap_paise": null}));
+    let w = ok(&t, &s, "/api/week/targets", json!({"gym_days": 4, "healthy_days": 6, "eating_out_cap": "₹4,000"})).await;
+    assert_eq!(w["cap"], "Eating out ₹0 of your ₹4,000 this month");
+    assert_eq!(get_as(&t, &s, "/api/week/settings").await.json, json!({"gym_days": 4, "healthy_days": 6, "eating_out_cap_paise": 400_000}));
+    ok(&t, &s, "/api/week/targets", json!({"gym_days": 3, "healthy_days": 6})).await;
+    assert_eq!(get_as(&t, &s, "/api/week/settings").await.json["eating_out_cap_paise"], 400_000);
+    for bad in ["abc", "0", "-5"] {
+        let r = post_as(&t, &s, "/api/week/targets", json!({"gym_days": 3, "healthy_days": 6, "eating_out_cap": bad})).await;
+        assert_eq!((r.status, r.json["field"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some("eating_out_cap")), "{bad}: {}", r.text);
+    }
+    let w = ok(&t, &s, "/api/week/targets", json!({"gym_days": 3, "healthy_days": 6, "eating_out_cap": ""})).await;
+    assert_eq!(w["cap"], Value::Null);
+    assert_eq!(get_as(&t, &s, "/api/week/settings").await.json["eating_out_cap_paise"], Value::Null);
+}

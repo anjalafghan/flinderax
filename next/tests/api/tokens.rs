@@ -388,3 +388,46 @@ async fn a_token_post_needs_no_x_joy_header() {
     assert_eq!(r.status, StatusCode::OK, "{}", r.text);
     assert_eq!(t.scalar("SELECT COUNT(*) FROM audit_log WHERE route = '/api/dates/budget' AND status = 200").await, 1);
 }
+
+/// The restored connector tools' routes (batch C): get_brief reads Today with both reads, the month
+/// review with money:read; neither can be written. Adding, fixing and tagging transactions take
+/// money:write, and each write (refused or done) is an audit row by its route template.
+#[tokio::test]
+async fn the_restored_connector_routes_take_their_scopes_and_writes_are_audited() {
+    let t = app().await;
+    let (a, _b) = couple(&t).await;
+    let money = insert_token(&t, &a.user_id, &["money:read"], None).await;
+    let both = insert_token(&t, &a.user_id, &["money:read", "dates:read"], None).await;
+    let writer = insert_token(&t, &a.user_id, &["money:read", "money:write"], None).await;
+    assert_eq!(as_token(&t, Method::GET, "/api/today", &money, None).await.status, StatusCode::FORBIDDEN);
+    let r = as_token(&t, Method::GET, "/api/today", &both, None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    // No pay yet: the review answers 404, past the scope check.
+    assert_eq!(as_token(&t, Method::GET, "/api/review/month", &money, None).await.status, StatusCode::NOT_FOUND);
+    assert_eq!(as_token(&t, Method::GET, "/api/ingest/payees", &money, None).await.status, StatusCode::OK);
+    let r = as_token(&t, Method::POST, "/api/ingest/payees/categorize", &money, Some(json!({"payee": "X", "category": "food"}))).await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN);
+    sqlx::query("INSERT INTO accounts (account_id, user_id, name, kind, balance_paise, base_paise, role) VALUES ('cashc', ?, 'Cash', 'cash', 100000, 100000, 'spending')")
+        .bind(&a.user_id)
+        .execute(&t.db)
+        .await
+        .unwrap();
+    let day = joy_next::rules::dates::fmt_ymd(AppState::for_tests(t.db.clone()).today());
+    let r = as_token(&t, Method::POST, "/api/ingest/transactions/create", &writer, Some(json!({"occurred_on": day, "direction": "debit", "amount": "250", "category": "food", "merchant": "Tea"}))).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    let id = r.json["txn_id"].as_str().unwrap().to_string();
+    let r = as_token(&t, Method::POST, "/api/ingest/transactions/update", &writer, Some(json!({"txn_id": id, "amount_paise": 30000, "merchant": "Chai"}))).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    let r = as_token(&t, Method::POST, "/api/ingest/payees/categorize", &writer, Some(json!({"payee": "Nobody", "category": "food"}))).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    let routes: Vec<(String, i64)> = sqlx::query_as("SELECT route, status FROM audit_log ORDER BY id").fetch_all(&t.db).await.unwrap();
+    assert_eq!(
+        routes,
+        [
+            ("/api/ingest/payees/categorize".to_string(), 403),
+            ("/api/ingest/transactions/create".to_string(), 200),
+            ("/api/ingest/transactions/update".to_string(), 200),
+            ("/api/ingest/payees/categorize".to_string(), 200),
+        ]
+    );
+}

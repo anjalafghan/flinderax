@@ -252,3 +252,56 @@ async fn last_contact_is_exactly_the_latest_catch_up() {
     let after = ok(&t, &s, "/api/people/caught-up/undo", json!({"catch_up_id": older})).await;
     assert_eq!(row(&after, &id)["last_contact_on"], "2026-12-10");
 }
+
+/// A catch-up can say how (a call, a message, met up, a visit, coffee or a meal, other), cost
+/// something (rupees typed, kept as paise) and carry a note. The one tap still works without them.
+#[tokio::test]
+async fn a_catch_up_keeps_its_kind_cost_and_note() {
+    let t = app_at_wed().await;
+    let s = person(&t).await;
+    let id = add(&t, &s, "Friend A", json!(30)).await;
+    ok(&t, &s, "/api/people/caught-up", json!({"person_id": id, "on": "2026-12-12", "kind": "meal", "cost": "₹1,250.50", "note": "  dosa place  "})).await;
+    ok(&t, &s, "/api/people/caught-up", json!({"person_id": id})).await;
+    let detail = get_as(&t, &s, &format!("/api/people/{id}")).await.json;
+    let cs = detail["catch_ups"].as_array().unwrap();
+    assert_eq!(cs.len(), 2);
+    assert_eq!((cs[0]["on_day"].as_str(), &cs[0]["kind"], &cs[0]["cost_paise"], cs[0]["note"].as_str()), (Some("2026-12-16"), &Value::Null, &Value::Null, Some("")));
+    assert_eq!((cs[1]["kind"].as_str(), cs[1]["cost_paise"].as_i64(), cs[1]["note"].as_str()), (Some("meal"), Some(125_050), Some("dosa place")));
+    for (body, field) in [
+        (json!({"person_id": id, "kind": "telepathy"}), "kind"),
+        (json!({"person_id": id, "kind": "call", "cost": "abc"}), "cost"),
+        (json!({"person_id": id, "kind": "call", "cost": "0"}), "cost"),
+        (json!({"person_id": id, "note": "x".repeat(401)}), "note"),
+    ] {
+        let r = post_as(&t, &s, "/api/people/caught-up", body.clone()).await;
+        assert_eq!((r.status, r.json["field"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some(field)), "{body}: {}", r.text);
+    }
+    assert_eq!(t.scalar(&format!("SELECT COUNT(*) FROM catch_ups WHERE person_id = '{id}'")).await, 2);
+}
+
+/// A person has a circle (family, close friends, friends, work, other; other when left out) and a
+/// note. An update that leaves them out keeps what was there.
+#[tokio::test]
+async fn a_person_has_a_circle_and_a_note() {
+    let t = app_at_wed().await;
+    let s = person(&t).await;
+    let plain = add(&t, &s, "Friend A", Value::Null).await;
+    let l = get_as(&t, &s, "/api/people").await.json;
+    assert_eq!((row(&l, &plain)["circle"].as_str(), row(&l, &plain)["note"].as_str()), (Some("other"), Some("")));
+    let l = ok(&t, &s, "/api/people/create", json!({"name": "Friend B", "every_days": 30, "circle": "family", "note": "  Mum's side  "})).await;
+    let b = l["people"].as_array().unwrap().iter().find(|p| p["name"] == "Friend B").unwrap().clone();
+    assert_eq!((b["circle"].as_str(), b["note"].as_str()), (Some("family"), Some("Mum's side")));
+    let id = b["person_id"].as_str().unwrap().to_string();
+    let l = ok(&t, &s, "/api/people/update", json!({"person_id": id, "name": "Friend B", "every_days": 30, "circle": "work", "note": ""})).await;
+    assert_eq!((row(&l, &id)["circle"].as_str(), row(&l, &id)["note"].as_str()), (Some("work"), Some("")));
+    let l = ok(&t, &s, "/api/people/update", json!({"person_id": id, "name": "Friend C", "every_days": 30})).await;
+    assert_eq!((row(&l, &id)["name"].as_str(), row(&l, &id)["circle"].as_str()), (Some("Friend C"), Some("work")));
+    for (path, body, field) in [
+        ("/api/people/create", json!({"name": "X", "every_days": null, "circle": "pets"}), "circle"),
+        ("/api/people/update", json!({"person_id": id, "name": "X", "every_days": null, "circle": "pets"}), "circle"),
+        ("/api/people/create", json!({"name": "X", "every_days": null, "note": "x".repeat(401)}), "note"),
+    ] {
+        let r = post_as(&t, &s, path, body.clone()).await;
+        assert_eq!((r.status, r.json["field"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some(field)), "{body}: {}", r.text);
+    }
+}

@@ -3,18 +3,21 @@ import { Link } from "react-router-dom";
 
 import { Chip, Panel, SectionHead, pillClass } from "@/components/ui/panel";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { PageTitle } from "@/components/ui/page-title";
 import type { PersonRow } from "@/services/generated";
 import { dueWords, shortDay, usePeople, usePeopleWrite } from "./api";
+import { CIRCLES } from "./words";
 
 function AddPerson() {
-  const write = usePeopleWrite<{ name: string; every_days: number | null }>();
+  const write = usePeopleWrite<{ name: string; every_days: number | null; circle: string }>();
   const [name, setName] = useState("");
   const [every, setEvery] = useState("");
+  const [circle, setCircle] = useState("other");
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (!name.trim()) return;
-    if (await write.send("/api/people/create", { name, every_days: every ? Number(every) : null })) {
+    if (await write.send("/api/people/create", { name, every_days: every ? Number(every) : null, circle })) {
       setName("");
       setEvery("");
     }
@@ -29,6 +32,16 @@ function AddPerson() {
         <label className="flex w-40 flex-col gap-1 text-label-sm text-muted-foreground">
           Catch up every (days)
           <Input inputMode="numeric" value={every} onChange={(e) => setEvery(e.target.value.replace(/\D/g, ""))} placeholder="30" />
+        </label>
+        <label className="flex w-40 flex-col gap-1 text-label-sm text-muted-foreground">
+          Circle
+          <Select value={circle} onChange={(e) => setCircle(e.target.value)}>
+            {CIRCLES.map((c) => (
+              <option key={c.key} value={c.key}>
+                {c.label}
+              </option>
+            ))}
+          </Select>
         </label>
         <button type="submit" className={pillClass} disabled={write.isPending}>
           Add person
@@ -53,6 +66,7 @@ function Row({ p }: { p: PersonRow }) {
           {p.name}
         </Link>
         <span className="text-body-sm text-muted-foreground">{p.last_contact_on ? `Last caught up ${shortDay(p.last_contact_on)}` : "Not caught up yet"}</span>
+        {p.note && <span className="text-body-sm text-muted-foreground">{p.note}</span>}
       </div>
       <div className="flex items-center gap-2">
         {chip && <Chip shade={p.status === "overdue" ? 1 : "raised"}>{chip}</Chip>}
@@ -100,13 +114,20 @@ export default function People() {
           <p className="m-0 text-body-md text-muted-foreground">No one yet.</p>
         </Panel>
       )}
-      {live.length > 0 && (
-        <ul className="m-0 grid list-none gap-3 p-0 md:grid-cols-2">
-          {live.map((p) => (
-            <Row key={p.person_id} p={p} />
-          ))}
-        </ul>
-      )}
+      {CIRCLES.map((c) => {
+        const group = live.filter((p) => p.circle === c.key);
+        if (group.length === 0) return null;
+        return (
+          <section key={c.key} aria-labelledby={`circle-${c.key}-h`} className="flex flex-col gap-3">
+            <SectionHead id={`circle-${c.key}-h`} title={c.label} note={group.length} />
+            <ul className="m-0 grid list-none gap-3 p-0 md:grid-cols-2">
+              {group.map((p) => (
+                <Row key={p.person_id} p={p} />
+              ))}
+            </ul>
+          </section>
+        );
+      })}
       {archived.length > 0 && (
         <section aria-labelledby="archived-h" className="flex flex-col gap-3">
           <SectionHead id="archived-h" title="Archived" />

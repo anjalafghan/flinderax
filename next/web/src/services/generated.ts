@@ -1400,7 +1400,22 @@ export type GoalsOut = { goals: Array<GoalOut>,
 /**
  * The reserve's earmarks (what it holds for the goals kept there); none without a reserve.
  */
-reserve: AccountEarmarks | null, };
+reserve: AccountEarmarks | null, summary: GoalsSummary, };
+
+export type GoalsSummary = { 
+/**
+ * Emergency cover: the reserve's balance in months of needs plus the spending allowance, in
+ * tenths (42 = 4.2 months). None without a monthly cost.
+ */
+months_covered_tenths: number | null, 
+/**
+ * What the active goals count as saved, and their targets.
+ */
+saved_paise: number, target_paise: number, active: number, 
+/**
+ * Goal ids in the order they fill: needs by priority, then wants.
+ */
+fill_order: Array<string>, };
 
 export type GoalOut = { 
 /**
@@ -1798,7 +1813,13 @@ export type FoodBody = {
  */
 day: string, healthy: boolean, };
 
-export type TargetsBody = { gym_days: number, healthy_days: number, };
+export type TargetsBody = { gym_days: number, healthy_days: number, 
+/**
+ * Rupees as typed ("4000", "₹4,000"); `""` means no limit; left out keeps the current one.
+ */
+eating_out_cap?: string, };
+
+export type WeekSettingsOut = { gym_days: number, healthy_days: number, eating_out_cap_paise: number | null, };
 
 export type TreatJarOut = { 
 /**
@@ -1903,7 +1924,11 @@ export type PersonRow = { person_id: string, name: string, every_days: number | 
 /**
  * Days until the next catch-up; negative when overdue. `None` without a cadence.
  */
-due_in_days: number | null, status: Due | null, archived: boolean, };
+due_in_days: number | null, status: Due | null, archived: boolean, 
+/**
+ * `family`, `close` (close friends), `friend`, `work` or `other`: the list groups by it.
+ */
+circle: string, note: string, };
 
 export type DateRow = { date_id: string, person_id: string, name: string, kind: DateKind, label: string, month: number, day: number, year: number | null, remind_days: number, next_on: string, days_away: number, turns: number | null, };
 
@@ -1921,11 +1946,27 @@ export type FactRow = { fact_id: string, text: string, };
 
 export type FollowupRow = { followup_id: string, text: string, due_on: string | null, done_on: string | null, };
 
-export type CatchUpRow = { catch_up_id: string, on_day: string, };
+export type CatchUpRow = { catch_up_id: string, on_day: string, 
+/**
+ * How: `call`, `message`, `met`, `visit`, `meal` or `other`; `None` for a one-tap catch-up.
+ */
+kind: string | null, cost_paise: number | null, note: string, };
 
-export type PersonBody = { name: string, every_days: number | null, };
+export type PersonBody = { name: string, every_days: number | null, 
+/**
+ * `family`, `close`, `friend`, `work` or `other` (the default).
+ */
+circle?: string, note?: string, };
 
-export type PersonUpdateBody = { person_id: string, name: string, every_days: number | null, };
+export type PersonUpdateBody = { person_id: string, name: string, every_days: number | null, 
+/**
+ * Left out: the person keeps their circle.
+ */
+circle?: string, 
+/**
+ * Left out: the person keeps their note.
+ */
+note?: string, };
 
 export type PersonIdBody = { person_id: string, };
 
@@ -1933,7 +1974,15 @@ export type CaughtUpBody = { person_id: string,
 /**
  * `YYYY-MM-DD`, today when left out; never in the future.
  */
-on: string | null, };
+on: string | null, 
+/**
+ * How: `call`, `message`, `met`, `visit`, `meal` (coffee or a meal) or `other`.
+ */
+kind?: string, 
+/**
+ * Rupees as typed ("450", "₹1,200.50"): the server turns them into paise.
+ */
+cost?: string, note?: string, };
 
 export type UndoCatchUpBody = { catch_up_id: string, };
 

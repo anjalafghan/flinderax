@@ -184,6 +184,7 @@ types!(
     crate::db::money::transfer_tags::Transfer,
     // `/api/goals/*`
     crate::http::money::goals::GoalsOut,
+    crate::http::money::goals::GoalsSummary,
     crate::http::money::goals::GoalOut,
     crate::http::money::goals::GoalId,
     crate::http::money::goals::GoalPayload,
@@ -219,6 +220,7 @@ types!(
     crate::http::week::TickBody,
     crate::http::week::FoodBody,
     crate::http::week::TargetsBody,
+    crate::http::week::WeekSettingsOut,
     // The treat jar (Stage 4)
     crate::rules::money::treat_jar::TreatJarOut,
     crate::rules::money::treat_jar::SweepDue,

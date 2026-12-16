@@ -58,13 +58,15 @@ test("a write posts once with an idempotency key", async () => {
   expect(c.post("/api/ingest/parse", { text: "T" }, "")).rejects.toThrow("idempotency key");
 });
 
-test("the writable paths are exactly the cutover's write tools, the afford question (F-I12) and the payments tools (S6-R1)", () => {
+test("the writable paths are exactly the cutover's write tools, the afford question (F-I12), the payments tools (S6-R1) and the restored transaction tools", () => {
   expect([...WRITE_PATHS].sort()).toEqual(
     [
       "/api/account/update_balance",
       "/api/dates/groups/confirm",
       "/api/ingest/parse",
       "/api/ingest/transactions/update",
+      "/api/ingest/transactions/create",
+      "/api/ingest/payees/categorize",
       "/api/ingest/unrecognized/dismiss",
       "/api/moves/purpose",
       "/api/plan/afford",
@@ -75,12 +77,10 @@ test("the writable paths are exactly the cutover's write tools, the afford quest
       "/api/card/breakdown",
     ].sort(),
   );
-  // Dropped tools' paths (D10), hand entry (web-only for now, D21), and anything else.
+  // Dropped tools' paths (D10), deleting a transaction (web-only), and anything else.
   for (const p of [
     "/api/analyses",
-    "/api/ingest/transactions/create",
     "/api/ingest/transactions/delete",
-    "/api/ingest/payees/categorize",
     "/api/ingest/transactions/unlock",
     "/api/dates/groups/skip",
     "/api/tokens",
@@ -97,7 +97,7 @@ test("every path a tool posts to is writable, and every writable path has a tool
   // A tool whose path is missing from WRITE_PATHS fails at run time with "cannot be written".
   const dir = new URL(".", import.meta.url).pathname;
   const paths = new Set<string>();
-  for (const f of ["server.ts", "custom.ts", "dates.ts", "payments.ts"]) {
+  for (const f of ["server.ts", "custom.ts", "dates.ts", "payments.ts", "restored.ts"]) {
     const src = await Bun.file(dir + f).text();
     for (const m of src.matchAll(/client\.post\(\s*["`]([^"`]+)["`]/g)) paths.add(m[1]!);
   }

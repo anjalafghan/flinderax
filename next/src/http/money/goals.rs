@@ -34,7 +34,7 @@ use crate::{
         money::{
             calendar::{add_months, clamped},
             earmarks::AccountEarmarks,
-            goals::{GoalPlan, GoalStatus},
+            goals::{months_covered_tenths, GoalPlan, GoalStatus},
             input::{GoalBucket, Role},
             wants::{PaidFrom, WantAction},
             Plan,
@@ -70,6 +70,36 @@ pub struct GoalsOut {
     pub goals: Vec<GoalOut>,
     /// The reserve's earmarks (what it holds for the goals kept there); none without a reserve.
     pub reserve: Option<AccountEarmarks>,
+    pub summary: GoalsSummary,
+}
+
+/// The goals page's summary tiles (the old app's Goals panel).
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
+pub struct GoalsSummary {
+    /// Emergency cover: the reserve's balance in months of needs plus the spending allowance, in
+    /// tenths (42 = 4.2 months). None without a monthly cost.
+    pub months_covered_tenths: Option<i64>,
+    /// What the active goals count as saved, and their targets.
+    pub saved_paise: i64,
+    pub target_paise: i64,
+    pub active: i64,
+    /// Goal ids in the order they fill: needs by priority, then wants.
+    pub fill_order: Vec<String>,
+}
+
+/// The summary tiles from the plan's own figures.
+fn summary_of(plan: &Plan) -> GoalsSummary {
+    let b = &plan.budget;
+    // Money you can reach this week: the reserve, against what a month really costs.
+    let cushion: i64 = plan.accounts.iter().filter(|a| a.role == Role::Reserve).map(|a| a.balance_paise).fold(0, i64::saturating_add);
+    GoalsSummary {
+        months_covered_tenths: months_covered_tenths(cushion, b.needs_paise.saturating_add(b.spending_paise)),
+        saved_paise: b.goals.iter().map(|g| g.saved_paise).fold(0, i64::saturating_add),
+        target_paise: b.goals.iter().map(|g| g.target_paise).fold(0, i64::saturating_add),
+        active: b.goals.len() as i64,
+        // The plan lists them needs first by priority, then wants: the order they fill.
+        fill_order: b.goals.iter().map(|g| g.id.clone()).collect(),
+    }
 }
 
 #[derive(Debug, Serialize, ts_rs::TS)]
@@ -117,7 +147,8 @@ pub async fn list(State(state): State<AppState>, Extension((user_id, _)): User) 
         })
         .collect();
     let reserve = p.plan.accounts.iter().find(|a| a.role == Role::Reserve).cloned();
-    Ok(Json(GoalsOut { goals, reserve }))
+    let summary = summary_of(&p.plan);
+    Ok(Json(GoalsOut { goals, reserve, summary }))
 }
 
 #[derive(Deserialize, ts_rs::TS)]

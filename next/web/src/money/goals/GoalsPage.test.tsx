@@ -43,8 +43,10 @@ const goal = (over: Partial<GoalOut>): GoalOut => ({
   ...over,
 });
 
-function serve(goals: GoalOut[], archived: ArchivedGoal[] = []) {
-  const out: GoalsOut = { goals, reserve: null };
+const noSummary: GoalsOut["summary"] = { months_covered_tenths: null, saved_paise: 0, target_paise: 0, active: 0, fill_order: [] };
+
+function serve(goals: GoalOut[], archived: ArchivedGoal[] = [], summary: GoalsOut["summary"] = noSummary) {
+  const out: GoalsOut = { goals, reserve: null, summary };
   const f = fakeFetch(
     { "/api/goals": out, "/api/goals/archived": archived, "/api/dashboard/summary": { today: "2026-12-15" } },
     (url) => (url.endsWith("/create") ? { goal_id: "new", status: true } : { status: true }),
@@ -62,6 +64,29 @@ const page = () =>
   );
 
 describe("GoalsPage", () => {
+  test("the summary tiles: emergency cover, counted as saved, and the fill order, all the server's", async () => {
+    serve(
+      [goal({ id: "w", name: "Bag" }), goal({ id: "n", name: "Backup", bucket: "needs" })],
+      [],
+      { months_covered_tenths: 42, saved_paise: 8_000_000, target_paise: 24_000_000, active: 2, fill_order: ["n", "w"] },
+    );
+    page();
+    const tiles = await screen.findByRole("region", { name: "Goals summary" });
+    expect(tiles.textContent).toContain("4.2 months");
+    expect(tiles.textContent).toContain("₹80,000");
+    expect(tiles.textContent).toContain("of ₹2,40,000 across 2 goals");
+    const order = screen.getByRole("list", { name: "How goals fill" });
+    expect(within(order).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["1BackupSafety money", "2BagSaving up"]);
+  });
+
+  test("no monthly cost yet: the cover tile says so", async () => {
+    serve([goal({})], [], { ...noSummary, active: 1, saved_paise: 4_000_000, target_paise: 12_000_000, fill_order: ["g1"] });
+    page();
+    const tiles = await screen.findByRole("region", { name: "Goals summary" });
+    expect(tiles.textContent).toContain("None yet");
+    expect(tiles.textContent).toContain("across 1 goal");
+  });
+
   test("each goal reads saved of target, a month's share and when it is ready", async () => {
     serve([goal({})]);
     page();
@@ -81,9 +106,15 @@ describe("GoalsPage", () => {
   });
 
   test("the page never uses the words want or need", async () => {
-    serve([goal({}), goal({ id: "n", name: "Cushion", bucket: "needs", target_date: null, ready_by: null })]);
+    serve([goal({}), goal({ id: "n", name: "Cushion", bucket: "needs", target_date: null, ready_by: null })], [], {
+      months_covered_tenths: 30,
+      saved_paise: 1,
+      target_paise: 2,
+      active: 2,
+      fill_order: ["n", "g1"],
+    });
     page();
-    await screen.findByText("Cushion");
+    await screen.findByRole("heading", { name: "Cushion" });
     fireEvent.click(screen.getByRole("button", { name: "Add a goal" }));
     const text = document.body.textContent ?? "";
     expect(/\b(wants?|needs?)\b/i.test(text)).toBe(false);

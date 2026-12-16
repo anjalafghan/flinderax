@@ -1,9 +1,9 @@
 // A client for joy's API (next). It reads with GET, and writes only to WRITE_PATHS and WRITE_PATTERNS:
 // a transaction's category, a reserve credit's purpose, an account's balance, the bank-text parser,
 // clearing an inbox item, linking Dates payments to a date, filling in a hand-marked day's slip, a
-// fixed payment (added or changed, never deleted) and a card's statement and due days.
-// No other path can be written, whatever a tool asks for. It never creates or deletes a transaction
-// (hand entry is the web's for now, money-first cutover D21).
+// fixed payment (added or changed, never deleted), a card's statement and due days, a transaction
+// typed in or fixed, and a payee's untagged rows tagged. No other path can be written, whatever a
+// tool asks for. It never deletes a transaction.
 // Auth is the caller's own scoped API token (JOY_TOKEN, or the remote caller's Bearer): the server
 // checks its scopes per path and audits every write. There is no password sign-in.
 // Nothing here logs a path or a token.
@@ -94,8 +94,12 @@ export class JoyClient {
 /** Everything the connector can write (preflight F-I12: the cutover's write tools, D10, plus "Can I
  * afford it?", a POST that changes nothing). */
 export const WRITE_PATHS = [
-  // money_set_category: one transaction's category.
+  // money_set_category and money_fix_transaction: one transaction's category, amount, day or payee.
   "/api/ingest/transactions/update",
+  // money_add_transaction: one transaction typed by hand.
+  "/api/ingest/transactions/create",
+  // money_categorize_payee: a payee's untagged rows.
+  "/api/ingest/payees/categorize",
   // money_set_transfer_purpose: what a reserve credit was for.
   "/api/moves/purpose",
   // money_set_balance: what an account holds now.

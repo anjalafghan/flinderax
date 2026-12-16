@@ -3,6 +3,7 @@
 //! app's, so its web and the Jar keep working.
 
 mod manual;
+mod payees;
 mod statement;
 mod text;
 mod upload;
@@ -466,6 +467,8 @@ fn signed_in(state: AppState) -> Router {
         .route("/transactions/update", post(update))
         .route("/transactions/create", post(manual::create))
         .route("/transactions/delete", post(manual::delete))
+        .route("/payees", get(payees::list))
+        .route("/payees/categorize", post(payees::categorize))
         .route("/unrecognized", get(unrecognized))
         .route("/unrecognized/dismiss", post(unrecognized_dismiss))
         .route("/key/status", get(key_status))
