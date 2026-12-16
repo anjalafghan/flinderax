@@ -5,8 +5,11 @@ export const PASSWORD = "correct horse battery";
 export const SIGNUP_CODE = "e2e-code";
 
 let counter = Date.now() % 100000;
+// Workers run side by side and may start in the same millisecond: the worker's index keeps their
+// names apart (two digits, so worker 1's name 23 is never worker 12's name 3).
+const worker = String(Number(process.env.TEST_WORKER_INDEX ?? 0) % 100).padStart(2, "0");
 /** A username nobody has used on this throw-away server. */
-export const uniqueName = (prefix: string) => `${prefix}${counter++}`;
+export const uniqueName = (prefix: string) => `${prefix}${worker}${counter++}`;
 
 /** Creates an account through "Create an account"; registering signs you straight in. */
 export async function register(page: Page, name: string) {
