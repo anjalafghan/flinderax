@@ -9,6 +9,7 @@ import { ErrorBoundary } from "@/components/ui/error-boundary";
 import { queryClient } from "@/services/queryClient";
 import { sweepOfflineCopies } from "@/session";
 import { tick } from "@/utils/motion";
+import { trackPageActivity } from "@/utils/pageActivity";
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
@@ -66,6 +67,9 @@ if ("serviceWorker" in navigator && process.env.NODE_ENV === "production") {
     navigator.serviceWorker.register("/sw.js").catch(() => {});
   });
 }
+
+// Pause running CSS animations while the page is hidden.
+trackPageActivity();
 
 // A light tick under the finger when a button is pressed (phones only; skipped under reduced motion).
 document.addEventListener("pointerdown", (e) => {

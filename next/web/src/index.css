@@ -561,6 +561,13 @@ button:not(:disabled):active,
   animation: placeholder 1.6s ease-in-out infinite;
 }
 
+/* Nothing is seen while the page is hidden: let running animations rest (see utils/pageActivity.ts). */
+html[data-page-hidden] *,
+html[data-page-hidden] *::before,
+html[data-page-hidden] *::after {
+  animation-play-state: paused !important;
+}
+
 /* Motion (docs/design.md): state changes take 180ms and surfaces enter in 240ms, on one curve. */
 @keyframes surface-enter {
   from {
