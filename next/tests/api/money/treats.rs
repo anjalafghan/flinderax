@@ -131,6 +131,7 @@ async fn a_good_week_lets_a_treat_be_enjoyed() {
     let (kotak, hdfc) = (balance(&t, &p, "kotak").await, balance(&t, &p, "hdfc").await);
     let open = enjoy(&t, &s, &id).await;
     let tb = open["take_back_id"].as_str().unwrap().to_string();
+    assert_eq!(open["move_text"], "Move ₹250 from Kotak to HDFC");
     assert_eq!(count(&t, &format!("SELECT COUNT(*) FROM take_backs WHERE take_back_id = '{tb}' AND reason = 'treat' AND goal_id IS NULL AND amount_paise = 25000")).await, 1);
     let waiting = summary(&t, &s).await;
     assert_eq!(earmark(&waiting, "treat_jar"), 75_000);

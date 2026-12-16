@@ -404,3 +404,19 @@ async fn a_take_back_leaves_the_month_alone() {
     let kotak = summary["accounts"].as_array().unwrap().iter().find(|a| a["role"] == "reserve").unwrap();
     assert!(kotak["earmarks"].as_array().unwrap().iter().any(|m| m["kind"] == "to_move_back" && m["paise"] == 200_000), "{kotak}");
 }
+
+/// F-I15: a need can be part of the safety net (the treat line waits for it); a want can't.
+#[tokio::test]
+async fn a_need_joins_the_safety_net_and_a_want_cannot() {
+    let t = app().await;
+    let s = person(&t).await;
+    let made = ok(&t, &s, "/api/goals/create", json!({"name": "Emergency", "kind": "emergency", "target_paise": 1_000_000, "safety_net": true})).await;
+    let id = made["goal_id"].as_str().unwrap().to_string();
+    let listed = get_as(&t, &s, "/api/goals").await;
+    let g = listed.json["goals"].as_array().unwrap().iter().find(|g| g["id"] == id.as_str()).cloned().unwrap();
+    assert_eq!(g["safety_net"], true, "{g}");
+    ok(&t, &s, "/api/goals/update", json!({"goal_id": id, "name": "Emergency", "kind": "emergency", "target_paise": 1_000_000, "safety_net": false})).await;
+    assert_eq!(t.scalar(&format!("SELECT safety_net FROM goals WHERE goal_id = '{id}'")).await, 0);
+    let r = post_as(&t, &s, "/api/goals/create", json!({"name": "Shoes", "bucket": "wants", "target_paise": 500_000, "target_date": "2027-03-01", "safety_net": true})).await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.text);
+}

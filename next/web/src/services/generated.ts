@@ -1252,7 +1252,11 @@ hold: string,
 /**
  * It can be skipped (or put back) this pay period: its money has not gone to the reserve yet.
  */
-can_skip: boolean, id: string, name: string, bucket: GoalBucket, target_paise: number, 
+can_skip: boolean, 
+/**
+ * A need that is part of the safety net: the treat line waits for it (Stage 4).
+ */
+safety_net: boolean, id: string, name: string, bucket: GoalBucket, target_paise: number, 
 /**
  * Contributions less draws.
  */
@@ -1334,7 +1338,11 @@ hold?: string,
 /**
  * A want's set monthly amount, 0 up to its target (F-I8); none follows its date. Needs have none.
  */
-monthly_paise?: number, };
+monthly_paise?: number, 
+/**
+ * A need that is part of the safety net (F-I15); a want can't be. None leaves it as it is.
+ */
+safety_net?: boolean, };
 
 export type ArchivedGoal = { goal_id: string, name: string, target_paise: number, saved_paise: number, };
 
@@ -1645,7 +1653,11 @@ export type OpenTreat = { claim_id: string, treat_id: string, name: string, on: 
 /**
  * What waits to move (0 for a free treat).
  */
-amount_paise: number, };
+amount_paise: number, 
+/**
+ * "Move ₹250 from Kotak to HDFC", for a money treat still to move.
+ */
+move_text: string | null, };
 
 export type TreatState = "unlocked" | { "locked": string };
 

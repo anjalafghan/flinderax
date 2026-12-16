@@ -193,6 +193,8 @@ pub struct OpenTreat {
     pub take_back_id: Option<String>,
     /// What waits to move (0 for a free treat).
     pub amount_paise: i64,
+    /// "Move ₹250 from Kotak to HDFC", for a money treat still to move.
+    pub move_text: Option<String>,
 }
 
 /// The treats page: the jar, the list (archived ones left out) and what can still be undone.
@@ -221,6 +223,8 @@ pub fn treats_out(input: &PlanInput, plan: &Plan) -> TreatsOut {
             last_enjoyed: last_enjoyed(input, &x.id),
         })
         .collect();
+    let accts = super::input::Accounts::of(&input.accounts);
+    let between = accts.reserve.first().zip(accts.spend.first()).map(|(r, s)| (r.name.clone(), s.name.clone()));
     let open = t
         .claims
         .iter()
@@ -231,7 +235,8 @@ pub fn treats_out(input: &PlanInput, plan: &Plan) -> TreatsOut {
                 None if c.on >= plan.period.start => 0,
                 None => return None,
             };
-            Some(OpenTreat { claim_id: c.id.clone(), treat_id: c.treat_id.clone(), name, on: c.on, take_back_id: c.take_back_id.clone(), amount_paise: amount })
+            let move_text = (amount > 0).then(|| between.as_ref().map(|(r, s)| format!("Move {} from {r} to {s}", format_inr(amount)))).flatten();
+            Some(OpenTreat { claim_id: c.id.clone(), treat_id: c.treat_id.clone(), name, on: c.on, take_back_id: c.take_back_id.clone(), amount_paise: amount, move_text })
         })
         .collect();
     TreatsOut { jar: plan.treat_jar.clone(), treats, open }

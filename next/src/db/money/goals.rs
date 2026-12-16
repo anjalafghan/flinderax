@@ -192,6 +192,8 @@ pub struct GoalMeta {
     /// This pay period's goal money (`period_key`): moved to the reserve, or kept.
     pub moved: i64,
     pub skipped: bool,
+    /// Part of the safety net (Stage 4: the treat line waits for it).
+    pub safety_net: bool,
 }
 
 /// [`GoalMeta`] of every goal not put away (or just `goal_id`'s, when given and it is theirs).
@@ -199,7 +201,7 @@ pub async fn goal_meta(conn: &mut SqliteConnection, user_id: &str, period_key: &
     sqlx::query_as(
         "SELECT g.goal_id, g.kind, g.target_date, g.priority, g.repeat_months, g.hold,
                 COALESCE((SELECT SUM(amount_paise) FROM goal_contributions c WHERE c.goal_id = g.goal_id AND c.period_key = ?2), 0) AS moved,
-                EXISTS (SELECT 1 FROM goal_skips k WHERE k.goal_id = g.goal_id AND k.period_key = ?2) AS skipped
+                EXISTS (SELECT 1 FROM goal_skips k WHERE k.goal_id = g.goal_id AND k.period_key = ?2) AS skipped, g.safety_net
            FROM goals g WHERE g.user_id = ?1 AND g.archived = 0 AND (?3 IS NULL OR g.goal_id = ?3)",
     )
     .bind(user_id)
@@ -241,6 +243,12 @@ pub async fn insert_goal(conn: &mut SqliteConnection, user_id: &str, goal_id: &s
     .bind(crate::time::to_rfc3339(now))
     .execute(conn)
     .await?;
+    Ok(())
+}
+
+/// Whether a need is part of the safety net (F-I15).
+pub async fn set_safety_net(conn: &mut SqliteConnection, goal_id: &str, on: bool) -> sqlx::Result<()> {
+    sqlx::query("UPDATE goals SET safety_net = ? WHERE goal_id = ?").bind(on).bind(goal_id).execute(conn).await?;
     Ok(())
 }
 

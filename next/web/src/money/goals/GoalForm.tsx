@@ -40,6 +40,7 @@ export function GoalForm({ initial, onDone }: { initial?: GoalOut; onDone: () =>
   const [bucket, setBucket] = useState<GoalBucket>(initial?.bucket ?? "wants");
   const [repeat, setRepeat] = useState(initial?.repeat_months == null ? "" : String(initial.repeat_months));
   const [hold, setHold] = useState<"move" | "keep">(initial?.hold === "keep" ? "keep" : "move");
+  const [safetyNet, setSafetyNet] = useState(initial?.safety_net ?? false);
   const [error, setError] = useState<string | null>(null);
   const create = useCreateGoal();
   const update = useUpdateGoal();
@@ -61,6 +62,7 @@ export function GoalForm({ initial, onDone }: { initial?: GoalOut; onDone: () =>
       priority: Number(priority),
       repeat_months: repeat ? Number(repeat) : null,
       hold,
+      ...(bucket === "needs" ? { safety_net: safetyNet } : {}),
     };
     if (initial) Object.assign(body, { goal_id: initial.id, kind: initial.kind, account_id: initial.account_id });
     save.submit(body, onDone);
@@ -112,6 +114,12 @@ export function GoalForm({ initial, onDone }: { initial?: GoalOut; onDone: () =>
           </div>
         )}
       </div>
+      {bucket === "needs" && (
+        <label className="flex items-center gap-2 text-body-md">
+          <input type="checkbox" checked={safetyNet} onChange={(e) => setSafetyNet(e.target.checked)} />
+          Part of the safety net
+        </label>
+      )}
       <div className="flex flex-col gap-1.5">
         <Label id={`goal-hold-${id}`}>Where its money waits</Label>
         <ChipGroup

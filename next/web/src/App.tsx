@@ -22,6 +22,8 @@ const GoalsPage = sub("MoneyGoalsPage");
 const PlanPage = sub("MoneyPlanPage");
 const TransactionsPage = lazy(() => import("./pages/Transactions"));
 const MePage = lazy(() => import("./pages/Me"));
+const WeekPage = lazy(() => import("./me/pages").then((m) => ({ default: m.WeekPage })));
+const TreatsPage = lazy(() => import("./me/pages").then((m) => ({ default: m.TreatsPage })));
 const DatesApp = lazy(() => import("./joy/DatesApp"));
 const EnvelopePage = lazy(() => import("./joy/pages/EnvelopePage"));
 
@@ -71,6 +73,8 @@ function App() {
               <Route path="/money/plan" element={<PlanPage />} />
               <Route path="/joy/*" element={<DatesApp />} />
               <Route path="/me" element={<MePage />} />
+              <Route path="/me/week" element={<WeekPage />} />
+              <Route path="/me/treats" element={<TreatsPage />} />
             </Route>
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
