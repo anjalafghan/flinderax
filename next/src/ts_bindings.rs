@@ -41,6 +41,10 @@ types!(
     crate::rules::today::Alert,
     crate::rules::today::AlertKind,
     crate::rules::today::WeekBrief,
+    // Month review (`/api/review/month`)
+    crate::rules::review::MonthReview,
+    crate::rules::review::GoalStep,
+    crate::rules::review::CategoryAmount,
     // The Date Jar
     crate::jar::api::BudgetView,
     crate::jar::api::Rollover,

@@ -4,7 +4,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import api from "@/services/api";
-import type { AuditView, CreateToken, CreatedToken, HealthOut, KeyStatus, NewKey, TokenView } from "@/services/generated";
+import type { MonthReview, AuditView, CreateToken, CreatedToken, HealthOut, KeyStatus, NewKey, TokenView } from "@/services/generated";
 
 export const meKeys = {
   /** The token list; the audit sits under it, so a change to tokens refreshes both. */
@@ -72,3 +72,8 @@ export const useRotateKey = () => {
 
 export const healthKey = ["health"] as const;
 export const useHealth = () => useQuery({ queryKey: healthKey, queryFn: () => api.get<HealthOut>("/api/health").then((r) => r.data) });
+
+/** The review of one finished pay period (`start` is a period's first day; the last one when left out). */
+export const reviewKey = (start?: string) => ["review", start ?? "last"] as const;
+export const useReview = (start?: string) =>
+  useQuery({ queryKey: reviewKey(start), queryFn: () => api.get<MonthReview>(start ? `/api/review/month?start=${encodeURIComponent(start)}` : "/api/review/month").then((r) => r.data) });

@@ -25,6 +25,24 @@ export type WeekBrief = { gym_days: number, gym_target: number, healthy_days: nu
  */
 ticked: boolean, };
 
+export type MonthReview = { start: string, end: string, 
+/**
+ * What actually came in: the period's own-account credits filed as income.
+ */
+income_paise: number, 
+/**
+ * What the plan expected to come in (`Planned`).
+ */
+planned_income_paise: number, spent_paise: number, allowance_paise: number, dates_spent_paise: number | null, dates_allowance_paise: number | null, moved_to_savings_paise: number, planned_move_paise: number, goals: Array<GoalStep>, good_weeks: number, weeks: number, 
+/**
+ * The five categories most was spent on, biggest first.
+ */
+top: Array<CategoryAmount>, sentences: Array<string>, previous: string | null, next: string | null, };
+
+export type GoalStep = { name: string, added_paise: number, saved_paise: number, target_paise: number, };
+
+export type CategoryAmount = { category: string, paise: number, };
+
 export type BudgetView = { spent: string, 
 /**
  * This month's budget, including anything rolled over. Empty when none is set.
