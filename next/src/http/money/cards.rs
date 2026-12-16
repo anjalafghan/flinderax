@@ -67,18 +67,31 @@ fn unpack(c: i64) -> (u8, u8, u8) {
     (((c >> 16) & 0xFF) as u8, ((c >> 8) & 0xFF) as u8, (c & 0xFF) as u8)
 }
 
-#[derive(Deserialize)]
+/// `POST /api/card/create` and `/update`. The limit comes as typed in rupees (`credit_limit`, read
+/// by `validate::paise_from_text`; blank is not given) or as the old integer paise, never both.
+#[derive(Deserialize, ts_rs::TS)]
 pub struct CardPayload {
     /// Required for update.
+    #[ts(optional)]
     pub card_id: Option<String>,
     pub card_name: String,
     pub card_bank: String,
+    #[ts(type = "[number, number, number]")]
     pub card_primary_color: (u8, u8, u8),
+    #[ts(type = "[number, number, number]")]
     pub card_secondary_color: (u8, u8, u8),
+    #[ts(optional)]
     pub last_4_digits: Option<String>,
+    #[ts(optional)]
     pub statement_day: Option<i64>,
+    #[ts(optional)]
     pub due_day: Option<i64>,
+    #[ts(optional)]
     pub credit_limit_paise: Option<i64>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub credit_limit: Option<String>,
+    #[ts(optional)]
     pub pay_from_account_id: Option<String>,
 }
 
@@ -93,7 +106,14 @@ impl CardPayload {
                 return Err(unprocessable(format!("{field} must be between 1 and 31")));
             }
         }
-        if let Some(limit) = self.credit_limit_paise {
+        let typed = self.credit_limit.as_deref().map(str::trim);
+        let credit_limit_paise = match (self.credit_limit_paise, typed) {
+            (Some(_), Some(_)) => return Err(unprocessable("Give the credit limit once: credit_limit or credit_limit_paise")),
+            (_, Some("")) => None,
+            (paise, None) => paise,
+            (None, Some(text)) => Some(validate::paise_from_text(text).map_err(|e| unprocessable(format!("The credit limit: {e}")))?),
+        };
+        if let Some(limit) = credit_limit_paise {
             validate::non_negative_amount(limit).map_err(|e| unprocessable(format!("The credit limit: {e}")))?;
         }
         Ok(CardWrite {
@@ -104,7 +124,7 @@ impl CardPayload {
             last_4_digits: self.last_4_digits.as_deref().map(str::trim).filter(|d| !d.is_empty()),
             statement_day: self.statement_day,
             due_day: self.due_day,
-            credit_limit_paise: self.credit_limit_paise,
+            credit_limit_paise,
             pay_from_account_id: self.pay_from_account_id.as_deref().filter(|a| !a.is_empty()),
         })
     }

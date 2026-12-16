@@ -702,3 +702,32 @@ async fn the_card_list_adds_up_what_is_due() {
     let each: i64 = list["cards"].as_array().unwrap().iter().map(|c| c["last_total_due_paise"].as_i64().unwrap()).sum();
     assert_eq!((list["total_due_paise"].as_i64(), each), (Some(62_345), 62_345), "{list}");
 }
+
+/// The card page's settings form (restore A30) sends the limit as typed in rupees: the server reads
+/// it (`validate::paise_from_text`), as it does a snapshot's figures. Not with the paise field too.
+#[tokio::test]
+async fn a_cards_limit_is_typed_in_rupees() {
+    let t = app().await;
+    let me = person(&t).await;
+    let base = json!({"card_name": "Millennia", "card_bank": "HDFC", "card_primary_color": [0, 0, 0], "card_secondary_color": [255, 255, 255]});
+    let mut body = base.clone();
+    body["credit_limit"] = json!("₹1,50,000.50");
+    let id = ok(&t, &me, "/api/card/create", body).await["card_id"].as_str().unwrap().to_string();
+    let c = ok(&t, &me, "/api/card/get_card", json!({"card_id": id})).await;
+    assert_eq!(c["credit_limit_paise"], 15_000_050);
+    let mut up = base.clone();
+    up["card_id"] = json!(id);
+    up["credit_limit"] = json!("2,00,000");
+    ok(&t, &me, "/api/card/update", up.clone()).await;
+    assert_eq!(ok(&t, &me, "/api/card/get_card", json!({"card_id": id})).await["credit_limit_paise"], 20_000_000);
+    // A blank limit is not given: the limit stays (as the settings left out always did).
+    up["credit_limit"] = json!("  ");
+    ok(&t, &me, "/api/card/update", up.clone()).await;
+    assert_eq!(ok(&t, &me, "/api/card/get_card", json!({"card_id": id})).await["credit_limit_paise"], 20_000_000);
+    for (limit, paise) in [(json!("abc"), Value::Null), (json!("-5"), Value::Null), (json!("100"), json!(10_000))] {
+        let mut bad = up.clone();
+        bad["credit_limit"] = limit.clone();
+        bad["credit_limit_paise"] = paise;
+        assert_eq!(post_as(&t, &me, "/api/card/update", bad).await.status, StatusCode::UNPROCESSABLE_ENTITY, "{limit}");
+    }
+}
