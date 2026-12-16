@@ -14,6 +14,8 @@ fn day(s: &str) -> Option<Date> {
 }
 
 type PersonRowDb = (String, String, Option<i64>, Option<String>, bool, String, String, String);
+/// (id, day, kind, cost in paise, note).
+type CatchUpRowDb = (String, String, Option<String>, Option<i64>, String);
 type FollowupRowDb = (String, String, String, Option<String>, Option<String>);
 
 /// Everyone the caller has added (archived included), oldest first.
@@ -69,7 +71,7 @@ pub async fn person_out(conn: &mut SqliteConnection, user_id: &str, person_id: &
     let facts: Vec<(String, String)> = sqlx::query_as("SELECT fact_id, text FROM person_facts WHERE user_id = ? AND person_id = ? ORDER BY created_at, fact_id").bind(user_id).bind(person_id).fetch_all(&mut *conn).await?;
     let followups: Vec<(String, String, Option<String>, Option<String>)> =
         sqlx::query_as("SELECT followup_id, text, due_on, done_on FROM followups WHERE user_id = ? AND person_id = ? ORDER BY done_on IS NOT NULL, due_on IS NULL, due_on, created_at").bind(user_id).bind(person_id).fetch_all(&mut *conn).await?;
-    let catch_ups: Vec<(String, String, Option<String>, Option<i64>, String)> =
+    let catch_ups: Vec<CatchUpRowDb> =
         sqlx::query_as("SELECT catch_up_id, on_day, kind, cost_paise, note FROM catch_ups WHERE user_id = ? AND person_id = ? ORDER BY on_day DESC, created_at DESC, catch_up_id LIMIT 10").bind(user_id).bind(person_id).fetch_all(&mut *conn).await?;
     Ok(Some(PersonOut {
         person: crate::rules::people::person_row(p, today),
