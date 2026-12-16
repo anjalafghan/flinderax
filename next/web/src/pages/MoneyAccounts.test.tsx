@@ -17,4 +17,23 @@ describe("Money, Accounts", () => {
     }
     expect(screen.getByRole("heading", { name: /statement/i })).toBeTruthy();
   });
+
+  test("the reserve's cards: spare money, money moved in to name, recent moves", async () => {
+    mockApi({
+      "/api/dashboard/summary": plan,
+      "/api/moves/list": [],
+      "/api/wants": { envelopes: [] },
+      "/api/plan/surplus": {
+        reserve: { account_name: "Kotak", spare_paise: 100_000, steps: [{ kind: "goal", id: "g", due_on: null, title: "Put ₹1,000 toward Trip", amount_paise: 100_000, why: "Behind." }], kept_paise: 0 },
+      },
+      "/api/moves/transfers": [
+        { txn_id: "c1", occurred_on: "2026-12-02", account_name: "Kotak", amount_paise: 2_000_000, purpose: "savings", savings_paise: 2_000_000, card_paise: 0, tapped: false, confirmed: false },
+      ],
+      "/api/moves/auto": { enabled: true, items: [{ occurs_on: "2026-12-01", label: "Salary", account_name: "HDFC", amount_paise: 100 }] },
+    });
+    renderPage(<MoneyAccountsPage />);
+    expect(await screen.findByRole("heading", { name: "Spare money in Kotak" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Money moved into Kotak" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Recent moves" })).toBeTruthy();
+  });
 });

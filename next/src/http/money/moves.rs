@@ -11,7 +11,8 @@
 //!   was only that much; the tap shrinks to what the bank showed, so its unseen rest is no longer
 //!   earmarked; a take back's shrinks with it and the rest is its envelope's again (S3-R32). Refused (422) while the bank has shown none of it (undo it instead) or all of it.
 //!   Answers with the plan after it.
-//! * `GET /api/moves/list`, `GET /api/moves/transfers?days=60`, `POST /api/moves/purpose {txn_id,
+//! * `GET /api/moves/list` (each with `can_undo`), `GET /api/moves/auto` (the app's own balance
+//!   changes), `GET /api/moves/transfers?days=60`, `POST /api/moves/purpose {txn_id,
 //!   purpose: savings | card | none}`.
 //!
 //! Every POST honours `Idempotency-Key` (the auth layer's); `record` also reads the old body field.
@@ -31,7 +32,8 @@ use crate::{
     db::{
         ledger,
         money::{
-            moves::{self, MoveRow, NewMove},
+            commitments::load_settings,
+            moves::{self, AutoPosting, MoveRow, NewMove},
             settle, tap_links,
             transfer_tags::{self, Transfer},
             transfers::{self, Ctx},
@@ -245,6 +247,21 @@ pub async fn less(State(state): State<AppState>, Extension((user_id, _)): User, 
 pub async fn list(State(state): State<AppState>, Extension((user_id, _)): User) -> Result<Json<Vec<MoveRow>>, AppError> {
     let mut conn = state.db.acquire().await?;
     Ok(Json(moves::list_moves(&mut conn, &user_id).await?))
+}
+
+/// The app's own balance changes, and whether it still makes them (Pay and settings).
+#[derive(Debug, Serialize, ts_rs::TS)]
+pub struct AutoPostingsOut {
+    pub enabled: bool,
+    pub items: Vec<AutoPosting>,
+}
+
+/// `GET /api/moves/auto`: the latest 20 balance changes the app made by itself (pay and fixed
+/// payments on their dates).
+pub async fn auto(State(state): State<AppState>, Extension((user_id, _)): User) -> Result<Json<AutoPostingsOut>, AppError> {
+    let mut conn = state.db.acquire().await?;
+    let enabled = load_settings(&mut conn, &user_id).await?.auto_post;
+    Ok(Json(AutoPostingsOut { enabled, items: moves::list_auto_postings(&mut conn, &user_id).await? }))
 }
 
 #[derive(Deserialize)]

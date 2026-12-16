@@ -179,6 +179,8 @@ types!(
     crate::rules::money::questions::BeforeAnswerOut,
     // `/api/moves/*`
     crate::db::money::moves::MoveRow,
+    crate::db::money::moves::AutoPosting,
+    crate::http::money::moves::AutoPostingsOut,
     crate::http::money::moves::MoveId,
     crate::http::money::moves::RecordMove,
     crate::db::money::transfer_tags::Transfer,

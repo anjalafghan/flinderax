@@ -14,6 +14,7 @@ mod plan;
 mod probes;
 mod shortfall;
 mod questions;
+mod recent;
 mod summary;
 mod take_backs;
 mod treats;

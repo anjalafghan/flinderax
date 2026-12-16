@@ -1360,7 +1360,21 @@ unseen_paise: number,
  * What of an "I moved" tap the bank has shown (0 for anything else): what "I moved less"
  * shrinks it to (S2-R50).
  */
-seen_paise: number, };
+seen_paise: number, 
+/**
+ * The person's own "I moved", "already there" or "skipped" for a card bill or the month's
+ * move: `POST /api/moves/undo` takes it back. A move joy made from the bank's rows, or a take
+ * back (its envelope has its own cancel), is not undone from the list.
+ */
+can_undo: boolean, };
+
+export type AutoPosting = { occurs_on: string, label: string, account_name: string, 
+/**
+ * Signed: + money in, - money out.
+ */
+amount_paise: number, };
+
+export type AutoPostingsOut = { enabled: boolean, items: Array<AutoPosting>, };
 
 export type MoveId = { move_id: string, status: boolean, };
 
