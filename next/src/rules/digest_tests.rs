@@ -22,7 +22,7 @@ fn evening_on_the_last_day_carries_the_week() {
 #[test]
 fn the_morning_counts_today_and_what_needs_you() {
     let c = DigestCounts {
-        today: KindCounts { bills: 2, dates: 1, birthdays: 0, followups: 1 },
+        today: KindCounts { bills: 2, dates: 1, birthdays: 0, days: 0, followups: 1 },
         tomorrow: KindCounts { bills: 5, ..Default::default() },
         money_moves: 1,
         money_questions: 2,
@@ -57,8 +57,50 @@ fn nothing_means_no_message() {
     assert_eq!(Slot::parse("noon"), None);
 }
 
+#[test]
+fn people_and_health_add_counts_never_names() {
+    use crate::rules::{
+        health::{Kind, MarkIn},
+        people::{DateIn, DateKind, FollowupIn, PersonIn},
+    };
+    use time::macros::date;
+    let today = date!(2026 - 12 - 13);
+    let person = |id: &str, every: Option<i64>, archived: bool| PersonIn {
+        id: id.into(),
+        name: format!("Friend {id}"),
+        every_days: every,
+        last_contact_on: Some(date!(2026 - 10 - 01)),
+        created_on: date!(2026 - 01 - 01),
+        archived,
+    };
+    let day = |id: &str, p: &str, kind: DateKind, m: u8, d: u8| DateIn { date_id: id.into(), person_id: p.into(), kind, label: String::new(), month: m, day: d, year: None, remind_days: 7 };
+    let fu = |id: &str, p: &str, due: Option<time::Date>, done: bool| FollowupIn { followup_id: id.into(), person_id: p.into(), text: "send the photos".into(), due_on: due, done };
+    let people = [person("A", Some(30), false), person("B", None, false), person("Z", Some(30), true)];
+    let dates = [
+        day("d1", "A", DateKind::Birthday, 12, 13),
+        day("d2", "B", DateKind::Anniversary, 12, 13),
+        day("d3", "B", DateKind::Birthday, 12, 14),
+        day("d4", "Z", DateKind::Birthday, 12, 13),
+    ];
+    let followups = [fu("f1", "A", Some(today), false), fu("f2", "B", Some(date!(2026 - 12 - 14)), false), fu("f3", "A", Some(date!(2026 - 12 - 01)), false), fu("f4", "A", Some(today), true), fu("f5", "Z", Some(today), false)];
+    let marks = [MarkIn { kind: Kind::Weight, on: date!(2026 - 01 - 01), value_x10: Some(700) }];
+    let c = with_people(DigestCounts::default(), &people, &dates, &followups, &marks, today);
+    // Archived people (Z) count for nothing; a done follow-up neither.
+    assert_eq!(c.today, KindCounts { birthdays: 1, days: 1, followups: 1, ..Default::default() });
+    assert_eq!(c.tomorrow, KindCounts { birthdays: 1, followups: 1, ..Default::default() });
+    assert_eq!((c.catch_ups_due, c.followups_due, c.health_due), (1, 2, true));
+    let b = body(&c, Slot::Morning).unwrap();
+    assert_eq!(b, "Today: 1 birthday, 1 special day, 1 follow-up.");
+    for slot in [Slot::Morning, Slot::Evening, Slot::Weekly] {
+        let text = body(&c, slot).unwrap_or_default();
+        assert!(!text.contains("Friend") && !text.contains("photos"), "{text}");
+    }
+    let fresh = [MarkIn { kind: Kind::Weight, on: today, value_x10: Some(700) }, MarkIn { kind: Kind::Waist, on: today, value_x10: Some(800) }];
+    assert!(!with_people(DigestCounts::default(), &[], &[], &[], &fresh, today).health_due);
+}
+
 fn kinds() -> impl Strategy<Value = KindCounts> {
-    (0usize..1000, 0usize..1000, 0usize..1000, 0usize..1000).prop_map(|(bills, dates, birthdays, followups)| KindCounts { bills, dates, birthdays, followups })
+    (0usize..1000, 0usize..1000, 0usize..1000, 0usize..1000, 0usize..1000).prop_map(|(bills, dates, birthdays, days, followups)| KindCounts { bills, dates, birthdays, days, followups })
 }
 
 proptest! {

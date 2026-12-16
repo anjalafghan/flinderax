@@ -148,3 +148,32 @@ async fn subscribe_checks_and_status_reads() {
     assert_eq!(r.status, StatusCode::OK);
     assert_eq!(t.call(Method::GET, "/api/push", &h, None).await.json["subscribed"], false);
 }
+
+#[tokio::test]
+async fn people_and_health_join_the_digests_as_counts() {
+    let sender = Arc::new(Recording::default());
+    let t = app(Some(TOKEN), sender.clone()).await;
+    let a = person(&t).await;
+    let p = format!("pp{}", COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+    t.exec(&format!(
+        "INSERT INTO people (person_id, user_id, name, every_days, last_contact_on, created_at) VALUES ('{p}a', '{u}', 'Secret Friend', 30, '2026-10-01', '2026-01-01T00:00:00Z');
+         INSERT INTO person_dates (date_id, user_id, person_id, kind, month, day, created_at) VALUES ('{p}d', '{u}', '{p}a', 'birthday', 12, 10, '2026-01-01T00:00:00Z');
+         INSERT INTO followups (followup_id, user_id, person_id, text, due_on, created_at) VALUES ('{p}f', '{u}', '{p}a', 'Return the hidden book', '2026-12-11', '2026-01-01T00:00:00Z');",
+        u = a.user_id
+    ))
+    .await;
+    subscribe(&t, &a, "https://push.example/people").await;
+    for slot in ["morning", "evening", "weekly"] {
+        assert_eq!(run(&t, slot, Some(TOKEN)).await.status, StatusCode::OK);
+    }
+    let bodies: Vec<String> = sender.sent.lock().unwrap().iter().map(|(_, b)| b.clone()).collect();
+    assert_eq!(
+        bodies,
+        vec![
+            "Today: 1 birthday.".to_string(),
+            "Tomorrow: 1 follow-up.".to_string(),
+            "This week: 1 catch-up due, time for your weight and waist.".to_string()
+        ]
+    );
+    assert!(bodies.iter().all(|b| !b.contains("Secret") && !b.contains("book")));
+}

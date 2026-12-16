@@ -1,5 +1,5 @@
-//! The push digests' SQL (Stage 4): this person's counts for a slot ([`counts`], from the plan as
-//! it stands, read only), and the subscriptions.
+//! The push digests' SQL (Stage 4): this person's counts for a slot ([`counts`], from the plan,
+//! People and Health as they stand, read only), and the subscriptions.
 
 use sqlx::SqlitePool;
 use time::{Date, Duration};
@@ -7,7 +7,7 @@ use time::{Date, Duration};
 use crate::{
     http::error::AppError,
     rules::{
-        digest::{DigestCounts, KindCounts, Slot},
+        digest::{with_people, DigestCounts, KindCounts, Slot},
         dates::week_start_of,
         money::plan,
         week::Verdict,
@@ -51,15 +51,17 @@ fn on_day(p: &crate::rules::money::Plan, day: Date) -> KindCounts {
     KindCounts { bills: bills.len(), dates: dates.len(), ..KindCounts::default() }
 }
 
-/// `user_id`'s counts for `slot` on `today`. The People and Health counts (birthdays, follow-ups,
-/// catch-ups, the weight and waist) join with those pages; until then they are 0.
+/// `user_id`'s counts for `slot` on `today`, People and Health included (counts only).
 pub async fn counts(db: &SqlitePool, user_id: &str, slot: Slot, today: Date, offset_minutes: i64) -> Result<DigestCounts, AppError> {
-    let input = {
-        let mut conn = db.acquire().await?;
-        crate::db::money::load_input(&mut conn, user_id, today, offset_minutes).await?
-    };
+    let mut conn = db.acquire().await?;
+    let input = crate::db::money::load_input(&mut conn, user_id, today, offset_minutes).await?;
+    let people = crate::db::people::people(&mut conn, user_id, offset_minutes).await?;
+    let dates = crate::db::people::dates(&mut conn, user_id).await?;
+    let followups = crate::db::people::followups(&mut conn, user_id).await?;
+    let marks = crate::db::health::marks(&mut conn, user_id).await?;
+    drop(conn);
     let p = plan(&input);
-    let mut c = DigestCounts {
+    let c = DigestCounts {
         today: on_day(&p, today),
         tomorrow: on_day(&p, today + Duration::days(1)),
         money_moves: p.actions.iter().filter(|a| a.severity == "urgent").count(),
@@ -67,6 +69,7 @@ pub async fn counts(db: &SqlitePool, user_id: &str, slot: Slot, today: Date, off
         food_questions: p.week.food.len(),
         ..DigestCounts::default()
     };
+    let mut c = with_people(c, &people, &dates, &followups, &marks, today);
     if slot == Slot::Morning {
         c.dates_to_confirm = crate::jar::pending::pending(db, user_id, today, offset_minutes).await.map_or(0, |v| v.len());
         c.texts_to_sort = texts_to_sort(db, user_id, today).await?;

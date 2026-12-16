@@ -2,7 +2,13 @@
 //! a week's first day, how last week ended, M18), and a weekly one about people and health. Counts
 //! only: never a name or an amount, so a lock screen reveals nothing. Pure.
 
-use crate::rules::week::{message::end_of_week_push, Verdict};
+use time::{Date, Duration};
+
+use crate::rules::{
+    health::{self, MarkIn},
+    people::{next_occurrence, people_out, DateIn, DateKind, FollowupIn, PersonIn},
+    week::{message::end_of_week_push, Verdict},
+};
 
 /// When a digest goes out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -29,6 +35,8 @@ pub struct KindCounts {
     pub bills: usize,
     pub dates: usize,
     pub birthdays: usize,
+    /// Other yearly days (anniversaries, remembrances, the rest).
+    pub days: usize,
     pub followups: usize,
 }
 
@@ -57,7 +65,7 @@ fn count(n: usize, one: &str, many: &str) -> String {
 
 /// "Today: 2 bills, 1 date." or nothing.
 fn day_line(lead: &str, k: &KindCounts) -> Option<String> {
-    let parts: Vec<String> = [(k.bills, "bill", "bills"), (k.dates, "date", "dates"), (k.birthdays, "birthday", "birthdays"), (k.followups, "follow-up", "follow-ups")]
+    let parts: Vec<String> = [(k.bills, "bill", "bills"), (k.dates, "date", "dates"), (k.birthdays, "birthday", "birthdays"), (k.days, "special day", "special days"), (k.followups, "follow-up", "follow-ups")]
         .iter()
         .filter(|(n, ..)| *n > 0)
         .map(|(n, one, many)| count(*n, one, many))
@@ -108,6 +116,28 @@ pub fn body(c: &DigestCounts, slot: Slot) -> Option<String> {
         }
     };
     (!lines.is_empty()).then(|| lines.join(" "))
+}
+
+/// What People and Health add to `c` on `today`: today's and tomorrow's birthdays, other yearly
+/// days and follow-ups, the catch-ups and follow-ups due (as People counts them), and whether the
+/// weight and waist are due. Archived people and done follow-ups count for nothing. Counts only.
+pub fn with_people(mut c: DigestCounts, people: &[PersonIn], dates: &[DateIn], followups: &[FollowupIn], marks: &[MarkIn], today: Date) -> DigestCounts {
+    let live = |id: &str| people.iter().any(|p| p.id == id && !p.archived);
+    for (day, k) in [(today, &mut c.today), (today + Duration::days(1), &mut c.tomorrow)] {
+        for d in dates.iter().filter(|d| live(&d.person_id) && next_occurrence(d.month, d.day, day) == day) {
+            if d.kind == DateKind::Birthday {
+                k.birthdays += 1;
+            } else {
+                k.days += 1;
+            }
+        }
+        k.followups += followups.iter().filter(|f| !f.done && f.due_on == Some(day) && live(&f.person_id)).count();
+    }
+    let counts = people_out(people, dates, followups, today).counts;
+    c.catch_ups_due = usize::try_from(counts.catch_ups_due).unwrap_or(0);
+    c.followups_due = usize::try_from(counts.followups_due).unwrap_or(0);
+    c.health_due = health::due(marks, today).is_some();
+    c
 }
 
 #[cfg(test)]
