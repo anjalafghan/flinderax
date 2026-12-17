@@ -169,6 +169,8 @@ pub struct CardListItem {
     pub last_total_due_paise: i64,
     pub last_delta_paise: i64,
     pub last_4_digits: Option<String>,
+    /// So the list can show the limit used without a read per card.
+    pub credit_limit_paise: Option<i64>,
 }
 
 #[derive(Debug, Serialize, ts_rs::TS)]
@@ -193,6 +195,7 @@ pub async fn list(State(state): State<AppState>, Extension((user_id, _)): User) 
             last_total_due_paise: c.last_total_due_paise,
             last_delta_paise: c.last_delta_paise,
             last_4_digits: c.last_4_digits,
+            credit_limit_paise: c.credit_limit_paise,
         })
         .collect();
     let total_due_paise = cards.iter().map(|c| c.last_total_due_paise).fold(0i64, i64::saturating_add);

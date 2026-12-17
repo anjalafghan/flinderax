@@ -330,7 +330,7 @@ describe("Fixed payments", () => {
     fireEvent.click(save);
     await waitFor(() => expect((screen.getByRole("button", { name: "Saving…" }) as HTMLButtonElement).disabled).toBe(true));
     fireEvent.click(screen.getByRole("button", { name: "Saving…" }));
-    await new Promise((r) => setTimeout(r, 20));
+    await act(() => new Promise((r) => setTimeout(r, 20)));
     expect(posts.length).toBe(1);
   });
 

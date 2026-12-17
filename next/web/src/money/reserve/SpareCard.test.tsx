@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 
 import type { SurplusOut } from "@/services/generated";
 import { renderPage } from "@/test/page";
@@ -48,6 +48,6 @@ test("a reserve that changed since says so", async () => {
 test("no plan, no card", async () => {
   fakeApi({ "/api/plan/surplus": { reserve: { account_name: "Kotak", spare_paise: 10_000, steps: [], kept_paise: 10_000 } } });
   const { container } = renderPage(<SpareCard />);
-  await new Promise((r) => setTimeout(r, 20));
+  await act(() => new Promise((r) => setTimeout(r, 20)));
   expect(container.textContent).toBe("");
 });

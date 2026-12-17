@@ -436,12 +436,6 @@ fn proposal(input: &PlanInput, period: &Period, budget: i64) -> Option<TreatProp
     })
 }
 
-/// The month index a proposal approved today applies from (tests and the budget route).
-pub fn proposal_month(input: &PlanInput, period: &Period) -> i32 {
-    let this = super::budget::period_money_month(period, input);
-    if input.allocation.moved > 0 || !input.allocation.moves.is_empty() { this.saturating_add(1) } else { this }
-}
-
 /// What the "Treat from the jar" term adds to personal: treats moved to the spending account this
 /// pay period.
 pub fn treat_back(input: &PlanInput, period_start: Date) -> i64 {

@@ -8,8 +8,8 @@ use joy_next::db::money::load_input;
 use serde_json::{json, Value};
 use time::{macros::datetime, OffsetDateTime};
 
-use super::wants::{app_at, debit_id, exec, goal, invested_at_ten, kotak, move_month, ok, person, seed, summary, LATER, NOW};
-use crate::common::{Session, TestApp};
+use super::wants::{debit_id, exec, goal, invested_at_ten, kotak, move_month, ok, person, seed, summary, LATER, NOW};
+use crate::common::{app_at, Session, TestApp};
 
 /// Every row of the seed's goals this period: (goal, move_ref, amount, on_day), in id order.
 async fn period_rows(t: &TestApp, p: &str, key: &str) -> Vec<(String, String, i64, String)> {

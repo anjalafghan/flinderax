@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 
 import type { Transfer } from "@/services/generated";
 import { renderPage } from "@/test/page";
@@ -46,6 +46,6 @@ test("each unconfirmed credit into the reserve asks what it was for, with the se
 test("nothing to check, no card", async () => {
   fakeApi({ "/api/moves/transfers": [t({ confirmed: true })] });
   const { container } = renderPage(<TransfersIn />);
-  await new Promise((r) => setTimeout(r, 20));
+  await act(() => new Promise((r) => setTimeout(r, 20)));
   expect(container.textContent).toBe("");
 });

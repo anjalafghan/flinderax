@@ -8,7 +8,7 @@ import type { PendingRow } from "@/services/generated";
 import { cn } from "@/utils/cn";
 import { formatPaiseFixed, toPaise } from "@/utils/money";
 import { useClearPending, useCreatePending } from "./api";
-import { Labelled } from "./Field";
+import { Labelled } from "@/components/ui/labelled";
 import { buttonPad } from "./styles";
 
 function PendingForm({ cardId, onDone }: { cardId: string; onDone: () => void }) {

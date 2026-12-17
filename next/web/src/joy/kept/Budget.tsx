@@ -14,7 +14,8 @@ import {
 } from "./api";
 import { useKept } from "./ctx";
 import { useStateFrom } from "../components/useStateFrom";
-import { isBudgetHash, isoToday, type RolloverChoice } from "./helpers";
+import { todayIst } from "@/utils/day";
+import { isBudgetHash, type RolloverChoice } from "./helpers";
 import { datesMoney } from "../money";
 import { reduced } from "./motion";
 import type { HistoryView } from "./types";
@@ -214,13 +215,13 @@ export function CustomDateFold({ fold }: { fold: ReturnType<typeof useFold> }) {
   const [title, setTitle] = useState("");
   const [place, setPlace] = useState("");
   const [setting, setSetting] = useState("local");
-  const [on, setOn] = useState(isoToday);
+  const [on, setOn] = useState(todayIst);
   const [cost, setCost] = useState("");
   const reset = () => {
     setTitle("");
     setPlace("");
     setSetting("local");
-    setOn(isoToday());
+    setOn(todayIst());
     setCost("");
   };
   const submit = (e: FormEvent) => {
@@ -232,7 +233,7 @@ export function CustomDateFold({ fold }: { fold: ReturnType<typeof useFold> }) {
       await finish(go);
     });
   };
-  const today = isoToday();
+  const today = todayIst();
   return (
     <details className="k-budget-edit" id="k-add" {...fold.props}>
       <summary>Mark a day to remember</summary>

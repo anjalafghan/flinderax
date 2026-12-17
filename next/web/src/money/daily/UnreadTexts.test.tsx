@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 
 import { renderPage } from "@/test/page";
 import type { Inbox } from "./api";
@@ -61,7 +61,7 @@ describe("UnreadTexts", () => {
   test("with nothing unread, renders nothing", async () => {
     inbox = { count: 0, items: [], by_bank: [] };
     const { container } = renderPage(<UnreadTexts />);
-    await new Promise((r) => setTimeout(r, 20));
+    await act(() => new Promise((r) => setTimeout(r, 20)));
     expect(container.textContent).toBe("");
   });
 });

@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 
 import { current as toasts, dismiss } from "@/components/ui/toast";
 import type { TxnRow } from "@/services/generated";
 import { pickers } from "@/money/picker/fixtures";
 import { renderPage } from "@/test/page";
-import { shiftMonth, todayIst } from "@/money/transactions/api";
+import { shiftMonth } from "@/money/transactions/api";
+import { todayIst } from "@/utils/day";
 import TransactionsPage from "./Transactions";
 
 const realFetch = globalThis.fetch;
@@ -171,7 +172,8 @@ describe("Transactions", () => {
       if (!n) throw new Error("no toast yet");
       return n;
     });
-    note.action!.onClick();
+    // The toast's Undo runs outside a React event, so it is wrapped in act like a click would be.
+    await act(async () => note.action!.onClick());
     await waitFor(() => expect(posts.length).toBe(2));
     expect(posts[1]!.body).toEqual({ txn_id: "odd", category: "uncategorized" });
   });
@@ -188,7 +190,7 @@ describe("Transactions", () => {
     const item = await screen.findByRole("listitem", { name: "ZQX EXAMPLE" });
     fireEvent.click(within(item).getByRole("button", { name: "Groceries" }));
     await waitFor(() => expect((within(item).getByRole("button", { name: "Shopping" }) as HTMLButtonElement).disabled).toBe(true));
-    await new Promise((r) => setTimeout(r, 400));
+    await act(() => new Promise((r) => setTimeout(r, 400)));
     fireEvent.click(within(item).getByRole("button", { name: "Shopping" }));
     expect(posts.length).toBe(1);
   });

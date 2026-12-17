@@ -9,7 +9,7 @@ import { cn } from "@/utils/cn";
 import { paiseToInput, toPaise } from "@/utils/money";
 import { useAccounts } from "@/money/api";
 import { fromHex, toHex, useCreateCard, useUpdateCard, type CardBody } from "./api";
-import { Labelled } from "./Field";
+import { Labelled } from "@/components/ui/labelled";
 import { buttonPad } from "./styles";
 
 type Typed = { field: string; message: string };

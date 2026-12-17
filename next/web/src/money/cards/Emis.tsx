@@ -8,7 +8,7 @@ import type { EmiRow } from "@/services/generated";
 import { cn } from "@/utils/cn";
 import { formatPaiseFixed, paiseToInput, toPaise } from "@/utils/money";
 import { useCreateEmi, useDeleteEmi, useUpdateEmi, type EmiBody } from "./api";
-import { Labelled } from "./Field";
+import { Labelled } from "@/components/ui/labelled";
 import { buttonPad } from "./styles";
 
 function EmiForm({ cardId, emi, onDone }: { cardId: string; emi?: EmiRow; onDone: () => void }) {

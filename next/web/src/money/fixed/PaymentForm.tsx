@@ -1,6 +1,7 @@
 import { useId, useState, type FormEvent, type ReactNode } from "react";
 
 import { Input } from "@/components/ui/input";
+import { Labelled } from "@/components/ui/labelled";
 import { MoneyInput } from "@/components/ui/money-input";
 import { Panel, pillClass } from "@/components/ui/panel";
 import { segBarClass, segItemClass } from "@/components/ui/segmented";
@@ -11,7 +12,7 @@ import { cn } from "@/utils/cn";
 import { paiseToInput, toPaise } from "@/utils/money";
 import { useAccounts, useCards } from "../api";
 import { CATEGORIES } from "../transactions/categories";
-import { todayIst } from "../transactions/api";
+import { todayIst } from "@/utils/day";
 import { useCreateCommitment, useUpdateCommitment, type CommitmentBody } from "./api";
 import { errorField, MONTHS, type Field } from "./words";
 
@@ -29,7 +30,6 @@ const CADENCES: { value: Cadence; label: string }[] = [
   { value: "yearly", label: "Once a year" },
 ];
 
-const fieldClass = "flex min-w-0 flex-col gap-1 text-label-sm text-muted-foreground";
 const tall = "min-h-11";
 
 /** "Want or need": empty takes the category's. Card EMIs are on the savings side. */
@@ -291,24 +291,6 @@ export function PaymentForm({ payment, onDone }: { payment?: CommitmentOut; onDo
         </div>
       </form>
     </Panel>
-  );
-}
-
-type FieldProps = { id: string; "aria-invalid"?: boolean; "aria-describedby"?: string };
-
-/** A label over its input, and the refusal about it under it (tied by `aria-describedby`). */
-function Labelled({ id, label, error, children }: { id: string; label: string; error: string | null; children: (p: FieldProps) => ReactNode }) {
-  const errorId = `${id}-error`;
-  return (
-    <div className={fieldClass}>
-      <label htmlFor={id}>{label}</label>
-      {children({ id, ...(error ? { "aria-invalid": true, "aria-describedby": errorId } : {}) })}
-      {error && (
-        <p id={errorId} role="alert" className="m-0 text-body-sm text-accent-red">
-          {error}
-        </p>
-      )}
-    </div>
   );
 }
 

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { Route, Routes } from "react-router-dom";
 
@@ -89,6 +89,17 @@ afterEach(() => {
 
 const saves = () => calls.filter((c) => c.method === "POST");
 
+/** Sends the form without sitting through the 360 ms fold the page plays before it saves. */
+function fold(send: () => void) {
+  jest.useFakeTimers();
+  try {
+    send();
+    jest.advanceTimersByTime(360);
+  } finally {
+    jest.useRealTimers();
+  }
+}
+
 function view(path = "/joy/slips/new") {
   return renderPage(
     <Routes>
@@ -114,8 +125,8 @@ describe("SlipFormPage: writing a slip", () => {
     fireEvent.change(screen.getByLabelText("Vibes"), {
       target: { value: " romantic, chill " },
     });
-    fireEvent.click(
-      screen.getByRole("button", { name: /fold it into the jar/i }),
+    fold(() =>
+      fireEvent.click(screen.getByRole("button", { name: /fold it into the jar/i })),
     );
 
     expect(await screen.findByText("All the slips")).toBeTruthy();
@@ -141,7 +152,7 @@ describe("SlipFormPage: writing a slip", () => {
     form = blankForm({ id: 3, title: "Pottery class", est_cost: "1500" });
     view("/joy/slips/3");
     expect(await screen.findByDisplayValue("Pottery class")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: /save the slip/i }));
+    fold(() => fireEvent.click(screen.getByRole("button", { name: /save the slip/i })));
     await waitFor(() => expect(saves()).toHaveLength(1));
     expect(saves()[0]!.url).toBe("/api/dates/slips/3");
     expect(saves()[0]!.body).toMatchObject({
@@ -166,8 +177,8 @@ describe("SlipFormPage: what it refuses", () => {
       json(blankForm({ error: "Give the slip a name." }), 422);
     view();
     await screen.findByLabelText("The idea");
-    fireEvent.submit(
-      screen.getByRole("button", { name: /fold it into the jar/i }).closest("form")!,
+    fold(() =>
+      fireEvent.submit(screen.getByRole("button", { name: /fold it into the jar/i }).closest("form")!),
     );
 
     const alert = await screen.findByRole("alert");
@@ -187,8 +198,8 @@ describe("SlipFormPage: what it refuses", () => {
     const cost = screen.getByLabelText("Cost for both of us") as HTMLInputElement;
     fireEvent.change(cost, { target: { value: "-5" } });
     expect(cost.checkValidity()).toBe(false);
-    fireEvent.click(
-      screen.getByRole("button", { name: /fold it into the jar/i }),
+    fold(() =>
+      fireEvent.click(screen.getByRole("button", { name: /fold it into the jar/i })),
     );
     await act(() => new Promise((r) => setTimeout(r, 50)));
     expect(saves()).toHaveLength(0);
@@ -214,8 +225,8 @@ describe("SlipFormPage: what it refuses", () => {
       target: { value: "-5" },
     });
     // Sent past the browser's own check, as an old browser would.
-    fireEvent.submit(
-      screen.getByRole("button", { name: /fold it into the jar/i }).closest("form")!,
+    fold(() =>
+      fireEvent.submit(screen.getByRole("button", { name: /fold it into the jar/i }).closest("form")!),
     );
 
     expect((await screen.findByRole("alert")).textContent).toContain(
@@ -246,12 +257,11 @@ describe("SlipFormPage: what it refuses", () => {
     fireEvent.change(screen.getByLabelText("Cost for both of us"), {
       target: { value: "0" },
     });
-    fireEvent.click(
-      screen.getByRole("button", { name: /fold it into the jar/i }),
+    fold(() =>
+      fireEvent.click(screen.getByRole("button", { name: /fold it into the jar/i })),
     );
-    fireEvent.click(
-      await screen.findByRole("button", { name: /save it anyway/i }),
-    );
+    const anyway = await screen.findByRole("button", { name: /save it anyway/i });
+    fold(() => fireEvent.click(anyway));
     expect(await screen.findByText("All the slips")).toBeTruthy();
     expect(saves()).toHaveLength(2);
     expect(saves()[0]!.body).not.toHaveProperty("allow_duplicate");

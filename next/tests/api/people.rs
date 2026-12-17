@@ -1,11 +1,10 @@
 //! People through the API (Stage 4 Task 6). The app clock is Wednesday 2026-12-16, 10:00 in India.
 
 use axum::http::{Method, StatusCode};
-use joy_next::{http::build_router_with, state::AppState};
 use serde_json::{json, Value};
 use time::{macros::datetime, OffsetDateTime};
 
-use crate::common::{app_with, Res, Session, TestApp, COUNTER};
+use crate::common::{app_with, Res, Session, TestApp, real_person};
 
 const WED: OffsetDateTime = datetime!(2026-12-16 04:30:00 UTC);
 
@@ -14,8 +13,7 @@ async fn app_at_wed() -> TestApp {
 }
 
 async fn person(t: &TestApp) -> Session {
-    let real = TestApp { app: build_router_with(AppState::for_tests(t.db.clone()), axum::Router::new()), db: t.db.clone() };
-    real.sign_up(&format!("people{}", COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed))).await
+    real_person(t, "people").await
 }
 
 async fn get_as(t: &TestApp, s: &Session, path: &str) -> Res {

@@ -7,17 +7,12 @@ import { MoneyInput } from "@/components/ui/money-input";
 import { Bar, Kpi, Panel, SectionHead } from "@/components/ui/panel";
 import { toast } from "@/components/ui/toast";
 import type { GoalOut, GoalsOut } from "@/services/generated";
+import { localDay } from "@/utils/day";
 import { toPaise } from "@/utils/money";
 import { usePlan } from "../api";
 import { inr, monthName } from "../format";
 import { useArchiveGoal, useArchivedGoals, useBoughtGoal, useContribute, useGoals, useSkipGoal, useUnarchiveGoal } from "./api";
 import { GoalForm } from "./GoalForm";
-
-/** Today on this device, for the month words only when the plan has not loaded yet. */
-function localToday(): string {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
 
 /** "₹40,000 of ₹1,20,000 saved · ₹20,000 a month · ready by March": every figure is the server's. */
 function goalLine(g: GoalOut, today: string): string {
@@ -225,7 +220,8 @@ function Summary({ out }: { out: GoalsOut }) {
 export default function GoalsPage() {
   const goals = useGoals();
   const plan = usePlan();
-  const today = plan.data?.today ?? localToday();
+  // Today on this device, for the month words only when the plan has not loaded yet.
+  const today = plan.data?.today ?? localDay();
   const [adding, setAdding] = useState(false);
   const list = goals.data?.goals ?? [];
   return (

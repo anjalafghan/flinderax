@@ -7,6 +7,7 @@ import {
   type KeyboardEvent,
 } from "react";
 import { RollingNumber } from "@/components/ui/rolling";
+import { todayIst } from "@/utils/day";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Go } from "../api";
@@ -21,7 +22,6 @@ import { HandMarkedDays } from "../kept/Dress";
 import {
   dateWord,
   flatIds,
-  isoToday,
   moveFor,
   sinceLabel,
   splitTo,
@@ -124,7 +124,7 @@ export default function KeptPage() {
   const scenes = useMemo(() => {
     const done = (months ?? [])
       .flatMap((m) => m.items)
-      .filter((h) => !h.sealed && h.day && h.day <= isoToday());
+      .filter((h) => !h.sealed && h.day && h.day <= todayIst());
     const visits = visitsOf(done);
     return new Map(
       done.map((h) => [h.id, sceneFor(h.title, visits.get(h.id))] as const),

@@ -10,7 +10,8 @@ import type { TxnRow as Txn, UpdateTxn } from "@/services/generated";
 import { paiseToInput, toPaise } from "@/utils/money";
 import { inr, shortDate } from "../format";
 import { RowPicker } from "../picker/RowPicker";
-import { payeeOf, sourceLabel, todayIst, useDeleteTxn, useUpdateTxn } from "./api";
+import { todayIst } from "@/utils/day";
+import { payeeOf, sourceLabel, useDeleteTxn, useUpdateTxn } from "./api";
 import { CATEGORIES, categoryLabel } from "./categories";
 
 /**

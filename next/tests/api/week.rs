@@ -5,35 +5,23 @@
 //! Week recording ships off (`WEEK_FREEZE_LIVE`); the tests of the freeze switch it on for themselves.
 
 use axum::http::{Method, StatusCode};
-use joy_next::{
-    db::{
+use joy_next::db::{
         money::{settled, Mode},
         week::{with_week_freeze, WEEK_FREEZE_LIVE},
-    },
-    http::build_router_with,
-    state::AppState,
-};
+    };
 use serde_json::{json, Value};
 use time::{
     macros::{date, datetime},
     OffsetDateTime,
 };
 
-use crate::common::{app_with, Res, Session, TestApp, COUNTER};
+use crate::common::{Res, Session, TestApp, COUNTER, app_at, real_person};
 
 /// Wednesday 2026-12-16, 10:00 in India.
 const WED: OffsetDateTime = datetime!(2026-12-16 04:30:00 UTC);
 
-async fn app_at(db: Option<sqlx::SqlitePool>, at: OffsetDateTime) -> TestApp {
-    match db {
-        None => app_with(|s| s.at(at), |_| axum::Router::new()).await,
-        Some(db) => TestApp { app: build_router_with(AppState::for_tests(db.clone()).at(at), axum::Router::new()), db },
-    }
-}
-
 async fn person(t: &TestApp) -> Session {
-    let real = TestApp { app: build_router_with(AppState::for_tests(t.db.clone()), axum::Router::new()), db: t.db.clone() };
-    real.sign_up(&format!("week{}", COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed))).await
+    real_person(t, "week").await
 }
 
 async fn get_as(t: &TestApp, s: &Session, path: &str) -> Res {

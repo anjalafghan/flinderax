@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useBusy } from "../components/useBusy";
-import { isoToday } from "../kept/helpers";
+import { todayIst } from "@/utils/day";
 import { regKeys, skipTo, wentTo } from "./api";
 import { apiMessage, parseRupees, skipBody } from "./days";
 
@@ -19,7 +19,7 @@ export function PastNight({
   const [amount, setAmount] = useState(usualRaw);
   const [place, setPlace] = useState("");
   const [error, setError] = useState("");
-  const today = isoToday();
+  const today = todayIst();
   const reset = () => {
     setDay("");
     setPlace("");

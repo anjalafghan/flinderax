@@ -19,7 +19,7 @@ use joy_next::{
 use serde_json::{json, Value};
 use time::{macros::datetime, OffsetDateTime};
 
-use crate::common::{app_with, Res, Session, TestApp, COUNTER};
+use crate::common::{Res, Session, TestApp, COUNTER, app_at, real_person};
 
 /// 10 Dec 2026, 10:00 in India.
 pub(super) const NOW: OffsetDateTime = datetime!(2026-12-10 04:30:00 UTC);
@@ -27,16 +27,8 @@ pub(super) const LATER: OffsetDateTime = datetime!(2026-12-10 06:30:00 UTC);
 const KOTAK: i64 = 5_233_400;
 const HDFC: i64 = 3_500_000;
 
-pub(super) async fn app_at(db: Option<sqlx::SqlitePool>, at: OffsetDateTime) -> TestApp {
-    match db {
-        None => app_with(|s| s.at(at), |_| axum::Router::new()).await,
-        Some(db) => TestApp { app: build_router_with(AppState::for_tests(db.clone()).at(at), axum::Router::new()), db },
-    }
-}
-
 pub(super) async fn person(t: &TestApp) -> Session {
-    let real = TestApp { app: build_router_with(AppState::for_tests(t.db.clone()), axum::Router::new()), db: t.db.clone() };
-    real.sign_up(&format!("wants{}", COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed))).await
+    real_person(t, "wants").await
 }
 
 async fn get_as(t: &TestApp, s: &Session, path: &str) -> Res {

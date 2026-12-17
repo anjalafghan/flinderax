@@ -8,7 +8,7 @@ use joy_next::{http::build_router_with, state::AppState};
 use serde_json::{Value, json};
 use time::{OffsetDateTime, macros::datetime};
 
-use crate::common::{app_with, Res, Session, TestApp, COUNTER};
+use crate::common::{app_with, Res, Session, TestApp, COUNTER, real_person};
 
 /// 10 Dec 2026, 10:00 in India.
 const NOW: OffsetDateTime = datetime!(2026-12-10 04:30:00 UTC);
@@ -18,8 +18,7 @@ async fn app_at(at: OffsetDateTime) -> TestApp {
 }
 
 async fn person(t: &TestApp) -> Session {
-    let real = TestApp { app: build_router_with(AppState::for_tests(t.db.clone()), axum::Router::new()), db: t.db.clone() };
-    real.sign_up(&format!("short{}", COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed))).await
+    real_person(t, "short").await
 }
 
 async fn get_as(t: &TestApp, s: &Session, path: &str) -> Res {

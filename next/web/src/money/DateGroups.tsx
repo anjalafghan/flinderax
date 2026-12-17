@@ -7,7 +7,7 @@ import { ApiError } from "@/services/api";
 import type { ConfirmOut, DateGroup, GroupTxn } from "@/services/generated";
 import { useConfirmGroup, useDateGroups, useSkipGroup } from "./api";
 import { dayRange, inr, shortDate } from "./format";
-import { todayIst } from "./transactions/api";
+import { todayIst } from "@/utils/day";
 
 /** A confirm that landed: what the page says until the next one. */
 type Done = ConfirmOut & { title: string };

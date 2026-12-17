@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 
-import type { CardDetail, CardList } from "@/services/generated";
+import type { CardList } from "@/services/generated";
 import { mockApi, renderPage } from "@/test/page";
 import CardsPage from "./Cards";
 
@@ -9,21 +9,16 @@ afterEach(cleanup);
 
 const list: CardList = {
   cards: [
-    { card_id: "c1", card_name: "Everyday Card", card_bank: "Example Bank", card_primary_color: 0, card_secondary_color: 0, last_total_due_paise: 750_000, last_delta_paise: 50_000, last_4_digits: "1234" },
-    { card_id: "c2", card_name: "Travel Card", card_bank: "Other Bank", card_primary_color: 0, card_secondary_color: 0, last_total_due_paise: 250_050, last_delta_paise: -10_000, last_4_digits: null },
+    { card_id: "c1", card_name: "Everyday Card", card_bank: "Example Bank", card_primary_color: 0, card_secondary_color: 0, last_total_due_paise: 750_000, last_delta_paise: 50_000, last_4_digits: "1234", credit_limit_paise: 3_000_000 },
+    { card_id: "c2", card_name: "Travel Card", card_bank: "Other Bank", card_primary_color: 0, card_secondary_color: 0, last_total_due_paise: 250_050, last_delta_paise: -10_000, last_4_digits: null, credit_limit_paise: null },
   ],
   total_due_paise: 1_000_050,
 };
 
-const detail = (id: string, limit: number | null): CardDetail => ({
-  card_id: id, card_name: "", card_bank: "", card_primary_color: [0, 0, 0], card_secondary_color: [0, 0, 0], last_4_digits: null,
-  last_total_due_paise: 0, last_delta_paise: 0, statement_day: null, due_day: null, credit_limit_paise: limit, pay_from_account_id: null,
-});
-
 describe("Cards", () => {
   test("lists each card with what it owes and its change, the total, and links to its page", async () => {
-    // Both cards answer get_card with a limit only the first has (the mock is by path).
-    mockApi({ "/api/card/get_all_cards": list, "/api/card/get_card": detail("c1", 3_000_000) });
+    // The list carries each limit: no card is read on its own.
+    mockApi({ "/api/card/get_all_cards": list });
     renderPage(<CardsPage />);
     expect(await screen.findByRole("heading", { name: "Cards", level: 1 })).toBeTruthy();
     expect(await screen.findByText("₹10,000.50 due across your cards")).toBeTruthy();

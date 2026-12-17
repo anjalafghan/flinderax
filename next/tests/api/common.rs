@@ -35,6 +35,61 @@ pub async fn app_with(tweak: impl FnOnce(AppState) -> AppState, extra: impl FnOn
     TestApp { app: build_router_with(state, extra), db }
 }
 
+/// A new app with its clock stopped at `at`: over `db` when given (a second app on a test's
+/// database, at another instant), else over a database of its own.
+pub async fn app_at(db: Option<SqlitePool>, at: time::OffsetDateTime) -> TestApp {
+    match db {
+        None => app_with(|s| s.at(at), |_| Router::new()).await,
+        Some(db) => TestApp { app: build_router_with(AppState::for_tests(db.clone()).at(at), Router::new()), db },
+    }
+}
+
+/// A new person (`prefix` and a number) signed up on `t`'s database under the real clock, by an
+/// app of its own: `t`'s clock may be pinned, and a login's token is checked against the real time.
+pub async fn real_person(t: &TestApp, prefix: &str) -> Session {
+    let real = TestApp { app: build_router_with(AppState::for_tests(t.db.clone()), Router::new()), db: t.db.clone() };
+    real.sign_up(&format!("{prefix}{}", COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed))).await
+}
+
+/// The hands of a test clock: [`Hands::set`] moves it, and `None` reads the real time.
+#[derive(Clone, Default)]
+pub struct Hands(std::sync::Arc<std::sync::Mutex<Option<time::OffsetDateTime>>>);
+
+impl Hands {
+    pub fn set(&self, at: Option<time::OffsetDateTime>) {
+        *self.0.lock().unwrap() = at;
+    }
+
+    pub fn get(&self) -> Option<time::OffsetDateTime> {
+        *self.0.lock().unwrap()
+    }
+
+    /// Signs `name` up on `t` under the real clock (a login's token is checked against the real
+    /// time), then puts the hands back where they were.
+    pub async fn sign_up_real(&self, t: &TestApp, name: &str) -> Session {
+        let was = self.get();
+        self.set(None);
+        let s = t.sign_up(name).await;
+        self.set(was);
+        s
+    }
+}
+
+/// A new app over a database of its own whose clock stands at `at` until the test moves it with
+/// the returned hands. One router for a test that walks through several instants: a debug build
+/// takes ~6 ms to build each router, more than the requests of a step.
+pub async fn app_moving(at: time::OffsetDateTime) -> (TestApp, Hands) {
+    let hands = Hands::default();
+    hands.set(Some(at));
+    let h = hands.clone();
+    let t = app_with(move |mut s| {
+        s.clock = std::sync::Arc::new(move || h.get().unwrap_or_else(joy_next::time::now_utc));
+        s
+    }, |_| Router::new())
+    .await;
+    (t, hands)
+}
+
 /// The sign-up code `AppState::for_tests` expects.
 pub const SIGNUP_CODE: &str = "test-signup-code";
 pub const PASSWORD: &str = "correct horse battery";

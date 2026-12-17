@@ -8,30 +8,19 @@
 //! matcher are also checked against figures worked out by hand.
 
 use axum::http::{Method, StatusCode};
-use joy_next::{
-    http::build_router_with,
-    rules::money::tap_cover::{self, cover},
-    state::AppState,
-};
+use joy_next::rules::money::tap_cover::{self, cover};
 use serde_json::{Value, json};
 use time::{Duration, OffsetDateTime, macros::{date, datetime}};
 
-use crate::common::{app_with, Res, Session, TestApp, COUNTER};
+use crate::common::{app_moving, Hands, Res, Session, TestApp, COUNTER, app_at};
 
 /// 10 Dec 2026, 10:00 in India: the taps.
 const NOW: OffsetDateTime = datetime!(2026-12-10 04:30:00 UTC);
 const KOTAK: i64 = 5_233_400;
 
-async fn app_at(db: Option<sqlx::SqlitePool>, at: OffsetDateTime) -> TestApp {
-    match db {
-        None => app_with(|s| s.at(at), |_| axum::Router::new()).await,
-        Some(db) => TestApp { app: build_router_with(AppState::for_tests(db.clone()).at(at), axum::Router::new()), db },
-    }
-}
-
-async fn person(t: &TestApp) -> Session {
-    let real = TestApp { app: build_router_with(AppState::for_tests(t.db.clone()), axum::Router::new()), db: t.db.clone() };
-    real.sign_up(&format!("shapes{}", COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed))).await
+/// A new person, signed up under the real clock.
+async fn person(t: &TestApp, hands: &Hands) -> Session {
+    hands.sign_up_real(t, &format!("shapes{}", COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed))).await
 }
 
 async fn get_as(t: &TestApp, s: &Session, path: &str) -> Res {
@@ -153,8 +142,8 @@ fn check_invariants(name: &str, plan: &Value) {
 /// Taps (₹, the first for this period's savings, the others on keys of their own), then the
 /// steps, then the first tap undone when `undo`. The day after the last step, what the API shows.
 async fn run(name: &str, taps: &[i64], steps: &[Step], hdfc: i64, undo: bool) -> Out {
-    let t = app_at(None, NOW).await;
-    let s = person(&t).await;
+    let (t, hands) = app_moving(NOW).await;
+    let s = person(&t, &hands).await;
     let p = seed(&t, &s, hdfc).await;
     let key = get_as(&t, &s, "/api/dashboard/summary").await.json["period"]["start"].as_str().unwrap().to_string();
     let mut ids = Vec::new();
@@ -170,21 +159,22 @@ async fn run(name: &str, taps: &[i64], steps: &[Step], hdfc: i64, undo: bool) ->
             1 => ("11Dec26", datetime!(2026-12-11 06:30:00 UTC)),
             _ => ("12Dec26", datetime!(2026-12-12 06:30:00 UTC)),
         };
-        let a = app_at(Some(t.db.clone()), at + Duration::seconds(i as i64)).await;
+        hands.set(Some(at + Duration::seconds(i as i64)));
         let refno = refs + i as u64 * 2;
         if *debit {
-            ok(&a, &s, "/api/ingest/parse", json!({"text": format!("Rs.{r} debited from A/c X1111 on {day} trf to SELF Refno {refno}.")})).await;
+            ok(&t, &s, "/api/ingest/parse", json!({"text": format!("Rs.{r} debited from A/c X1111 on {day} trf to SELF Refno {refno}.")})).await;
         }
         if *credit {
-            ok(&a, &s, "/api/ingest/parse", json!({"text": format!("Dear User, your A/c X2222-credited by Rs.{r} on {day} transfer from ASHA Ref No {} -BANK", refno + 1)})).await;
+            ok(&t, &s, "/api/ingest/parse", json!({"text": format!("Dear User, your A/c X2222-credited by Rs.{r} on {day} transfer from ASHA Ref No {} -BANK", refno + 1)})).await;
         }
     }
-    let a = app_at(Some(t.db.clone()), datetime!(2026-12-12 08:30:00 UTC)).await;
+    hands.set(Some(datetime!(2026-12-12 08:30:00 UTC)));
+    let a = &t;
     if undo {
-        ok(&a, &s, "/api/moves/undo", json!({"move_id": ids[0]})).await;
+        ok(a, &s, "/api/moves/undo", json!({"move_id": ids[0]})).await;
         ids.remove(0);
     }
-    let plan = get_as(&a, &s, "/api/dashboard/summary").await;
+    let plan = get_as(a, &s, "/api/dashboard/summary").await;
     assert_eq!(plan.status, StatusCode::OK, "{name}: {}", plan.text);
     check_invariants(name, &plan.json);
     // No bank row is claimed beyond its amount: each cover row claims the tap's share of it.
@@ -197,7 +187,7 @@ async fn run(name: &str, taps: &[i64], steps: &[Step], hdfc: i64, undo: bool) ->
         .await;
     assert_eq!(over, 0, "{name}: a bank row claimed beyond its amount");
     let moved = t.scalar(&format!("SELECT COALESCE(SUM(amount_paise), 0) FROM moves WHERE user_id = '{}' AND mode = 'moved' AND tap_id IS NULL AND NOT (source = 'bank' AND to_txn_id IS NULL)", s.user_id)).await;
-    let list = get_as(&a, &s, "/api/moves/list").await.json;
+    let list = get_as(a, &s, "/api/moves/list").await.json;
     let unseen = ids.iter().map(|id| list.as_array().unwrap().iter().find(|m| m["move_id"] == *id).and_then(|m| m["unseen_paise"].as_i64()).unwrap()).collect();
     let bal = |id: &str| format!("SELECT balance_paise FROM accounts WHERE account_id = '{p}{id}'");
     Out { hdfc: t.scalar(&bal("hdfc")).await, kotak: t.scalar(&bal("kotak")).await, moved, unseen }
@@ -313,13 +303,13 @@ async fn one_tap_shapes_agree_with_the_function() {
 }
 
 /// A tap of ₹10,000 recorded on 10 Dec from `hdfc`; the app, the person, the prefix and the tap.
-async fn one_tap(hdfc: i64) -> (TestApp, Session, String, String) {
-    let t = app_at(None, NOW).await;
-    let s = person(&t).await;
+async fn one_tap(hdfc: i64) -> (TestApp, Hands, Session, String, String) {
+    let (t, hands) = app_moving(NOW).await;
+    let s = person(&t, &hands).await;
     let p = seed(&t, &s, hdfc).await;
     let key = get_as(&t, &s, "/api/dashboard/summary").await.json["period"]["start"].as_str().unwrap().to_string();
     let mv = ok(&t, &s, "/api/moves/record", json!({"kind":"allocation","key":key,"amount_paise":1_000_000,"mode":"moved","from_account_id":format!("{p}hdfc"),"to_account_id":format!("{p}kotak")})).await;
-    (t, s, p, mv["move_id"].as_str().unwrap().to_string())
+    (t, hands, s, p, mv["move_id"].as_str().unwrap().to_string())
 }
 
 /// (HDFC, Kotak, the tap's unseen rest, Safe to Spend) as the API shows them now.
@@ -351,11 +341,11 @@ async fn refiling_a_row_relinks_at_once() {
     ];
     for h in [H, LOW] {
         for (text, to, parsed, refiled) in cases {
-            let (t, s, p, tap) = one_tap(h).await;
-            let a = app_at(Some(t.db.clone()), datetime!(2026-12-10 06:30:00 UTC)).await;
+            let (a, hands, s, p, tap) = one_tap(h).await;
+            hands.set(Some(datetime!(2026-12-10 06:30:00 UTC)));
             ok(&a, &s, "/api/ingest/parse", json!({"text": text})).await;
-            let txn: String = sqlx::query_scalar("SELECT txn_id FROM transactions WHERE user_id = ? ORDER BY rowid DESC LIMIT 1").bind(&s.user_id).fetch_one(&t.db).await.unwrap();
-            let a = app_at(Some(t.db.clone()), datetime!(2026-12-10 08:30:00 UTC)).await;
+            let txn: String = sqlx::query_scalar("SELECT txn_id FROM transactions WHERE user_id = ? ORDER BY rowid DESC LIMIT 1").bind(&s.user_id).fetch_one(&a.db).await.unwrap();
+            hands.set(Some(datetime!(2026-12-10 08:30:00 UTC)));
             let f = figures(&a, &s, &p, &tap).await;
             assert_eq!((f.0 - h, f.1 - KOTAK, f.2), parsed, "{to} {h}: after the text");
             ok(&a, &s, "/api/ingest/transactions/update", json!({"txn_id": txn, "category": to})).await;
@@ -376,10 +366,10 @@ async fn refiling_a_row_relinks_at_once() {
 #[tokio::test]
 async fn a_credit_alone_shows_kotak_at_every_step() {
     for credits in [vec![6_000], vec![4_000], vec![4_000, 3_000]] {
-        let (t, s, p, tap) = one_tap(H).await;
+        let (a, hands, s, p, tap) = one_tap(H).await;
         let mut seen = 0;
         for (i, r) in credits.iter().enumerate() {
-            let a = app_at(Some(t.db.clone()), datetime!(2026-12-10 06:30:00 UTC) + Duration::seconds(i as i64)).await;
+            hands.set(Some(datetime!(2026-12-10 06:30:00 UTC) + Duration::seconds(i as i64)));
             ok(&a, &s, "/api/ingest/parse", json!({"text": format!("Dear User, your A/c X2222-credited by Rs.{r} on 10Dec26 transfer from ASHA Ref No 43059955{i:04} -BANK")})).await;
             seen += r * 100;
             let f = figures(&a, &s, &p, &tap).await;
@@ -429,12 +419,12 @@ async fn taps_weeks_apart_chain_as_the_function_says() {
         format!("{:02}{}{:02}", d.day(), ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][d.month() as usize - 1], d.year() % 100)
     };
     for (name, events, (dh, dk), unseen) in cases {
-        let t = app_at(None, base).await;
-        let s = person(&t).await;
-        let p = seed(&t, &s, H).await;
+        let (a, hands) = app_moving(base).await;
+        let s = person(&a, &hands).await;
+        let p = seed(&a, &s, H).await;
         let mut taps: Vec<(&str, String)> = Vec::new();
         for (i, (n, e)) in events.iter().enumerate() {
-            let a = app_at(Some(t.db.clone()), base + Duration::days(*n) + Duration::seconds(i as i64)).await;
+            hands.set(Some(base + Duration::days(*n) + Duration::seconds(i as i64)));
             let s = relog(&a, &s).await;
             let pair_of = |r: i64, id: usize| {
                 [
@@ -455,7 +445,7 @@ async fn taps_weeks_apart_chain_as_the_function_says() {
                 }
             }
         }
-        let a = app_at(Some(t.db.clone()), base + Duration::days(51)).await;
+        hands.set(Some(base + Duration::days(51)));
         let s = relog(&a, &s).await;
         taps.sort();
         let mut got = Vec::new();

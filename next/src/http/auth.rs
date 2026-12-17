@@ -307,12 +307,24 @@ pub fn same(a: &[u8], b: &[u8]) -> bool {
 
 pub fn hash_password(password: &str) -> Result<String, AppError> {
     let salt = SaltString::generate(&mut OsRng);
-    Ok(Argon2::default().hash_password(password.as_bytes(), &salt).map_err(internal)?.to_string())
+    Ok(hasher().hash_password(password.as_bytes(), &salt).map_err(internal)?.to_string())
+}
+
+/// Argon2 with its default (production) cost. Test builds (the `test-support` feature, debug only)
+/// hash with the smallest cost instead: every API test signs people up, and the default cost was a
+/// third of the suite's CPU. Verifying reads the cost from the stored hash, so hashes made either
+/// way check the same. The deployed build is optimised and never has the feature.
+fn hasher() -> Argon2<'static> {
+    if cfg!(all(feature = "test-support", debug_assertions)) {
+        Argon2::new(argon2::Algorithm::Argon2id, argon2::Version::V0x13, argon2::Params::new(8, 1, 1, None).expect("valid Argon2 params"))
+    } else {
+        Argon2::default()
+    }
 }
 
 pub fn verify_password(hash: &str, password: &str) -> Result<(), AppError> {
     let parsed = PasswordHash::new(hash).map_err(internal)?;
-    Argon2::default().verify_password(password.as_bytes(), &parsed).map_err(|_| invalid_login())
+    hasher().verify_password(password.as_bytes(), &parsed).map_err(|_| invalid_login())
 }
 
 /// Argon2 takes tens of milliseconds of CPU on purpose. Run on the async worker it stalls every

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 
 import type { QuestionView } from "@/services/generated";
 import { renderPage } from "@/test/page";
@@ -70,7 +70,7 @@ const answered = async (title: string) => {
     if (!toasts().some((x) => x.title === title)) throw new Error("no toast yet");
   });
   // The picker holds a double tap off for a moment.
-  await new Promise((r) => setTimeout(r, 300));
+  await act(() => new Promise((r) => setTimeout(r, 300)));
 };
 const part = (kind: string, amount_paise = 238_000, goal_id: string | null = null, commitment_id: string | null = null) => ({ kind, amount_paise, goal_id, commitment_id });
 

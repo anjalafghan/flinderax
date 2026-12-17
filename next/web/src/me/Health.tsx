@@ -6,6 +6,7 @@ import { PageTitle } from "@/components/ui/page-title";
 import { Panel, SectionHead, pillClass } from "@/components/ui/panel";
 import { usePost } from "@/hooks/usePost";
 import type { Point } from "@/services/generated";
+import { localDay } from "@/utils/day";
 import { healthKey, useHealth } from "./api";
 import { longDay } from "./format";
 
@@ -60,18 +61,13 @@ export function Chart({ measure, label, unit, points }: { measure: string; label
   );
 }
 
-const today = () => {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-};
-
 type Body = { kind: string; measured_on: string; value?: string; note?: string };
 type DeleteBody = { mark_id: string };
 
 function Add({ kind, label, unit, points }: { kind: "weight" | "waist"; label: string; unit: string; points: Point[] }) {
   const write = usePost<Body>(healthKey);
   const [value, setValue] = useState("");
-  const [on, setOn] = useState(today);
+  const [on, setOn] = useState(() => localDay());
   const [note, setNote] = useState("");
   const remove = usePost<DeleteBody>(healthKey);
   const submit = async (e: FormEvent) => {
@@ -93,7 +89,7 @@ function Add({ kind, label, unit, points }: { kind: "weight" | "waist"; label: s
         </label>
         <label className="flex w-44 flex-col gap-1 text-label-sm text-muted-foreground">
           Measured on
-          <Input type="date" value={on} max={today()} onChange={(e) => setOn(e.target.value)} />
+          <Input type="date" value={on} max={localDay()} onChange={(e) => setOn(e.target.value)} />
         </label>
         <label className="flex min-w-40 flex-1 flex-col gap-1 text-label-sm text-muted-foreground">
           Note (optional)
@@ -134,7 +130,7 @@ function Add({ kind, label, unit, points }: { kind: "weight" | "waist"; label: s
 
 function Checkup({ last }: { last: string | null }) {
   const write = usePost<Body>(healthKey);
-  const [on, setOn] = useState(today);
+  const [on, setOn] = useState(() => localDay());
   const [note, setNote] = useState("");
   return (
     <Panel as="div" className="flex flex-col gap-3">
@@ -142,7 +138,7 @@ function Checkup({ last }: { last: string | null }) {
       <div className="flex flex-wrap items-end gap-3">
         <label className="flex w-44 flex-col gap-1 text-label-sm text-muted-foreground">
           Check-up on
-          <Input type="date" value={on} max={today()} onChange={(e) => setOn(e.target.value)} />
+          <Input type="date" value={on} max={localDay()} onChange={(e) => setOn(e.target.value)} />
         </label>
         <label className="flex min-w-40 flex-1 flex-col gap-1 text-label-sm text-muted-foreground">
           Note (optional)

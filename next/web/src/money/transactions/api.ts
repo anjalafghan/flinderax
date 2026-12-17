@@ -24,8 +24,6 @@ export const useUpdateTxn = () => useWrite<UpdateTxn, UpdateResult>("/api/ingest
 export const useCreateTxn = () => useWrite<CreateTxn, Created>("/api/ingest/transactions/create", refreshed);
 export const useDeleteTxn = () => useWrite<TxnId>("/api/ingest/transactions/delete", refreshed);
 
-/** Today in India as "YYYY-MM-DD": the server's day (it runs at +05:30). */
-export const todayIst = () => new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
 
 /** "2026-11" moved by `by` months. */
 export function shiftMonth(month: string, by: number): string {

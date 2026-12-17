@@ -3,7 +3,7 @@ import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 
 import { renderPage } from "@/test/page";
 import { AddTxn } from "./AddTxn";
-import { todayIst } from "./api";
+import { todayIst } from "@/utils/day";
 
 const realFetch = globalThis.fetch;
 

@@ -646,10 +646,6 @@ impl<'a> Accounts<'a> {
         self.spend.iter().map(|a| a.balance).fold(0i64, i64::saturating_add)
     }
 
-    pub fn reserve_balance(&self) -> i64 {
-        self.reserve.iter().map(|a| a.balance).fold(0i64, i64::saturating_add)
-    }
-
     /// Whether a fixed payment leaves the reserve: by its account, else needs when there is a reserve.
     pub fn paid_from_reserve(&self, c: &CommitmentIn) -> bool {
         let among = |set: &[&AccountIn]| c.account_id.as_ref().is_some_and(|id| set.iter().any(|a| &a.id == id));

@@ -5,13 +5,11 @@ import { Panel, pillClass } from "@/components/ui/panel";
 import type { CardListItem } from "@/services/generated";
 import { cn } from "@/utils/cn";
 import { formatPaiseFixed } from "@/utils/money";
-import { delta, useCard, useCards } from "@/money/cards/api";
+import { delta, useCards } from "@/money/cards/api";
 import { CardForm } from "@/money/cards/CardForm";
 import { LimitUsed } from "@/money/cards/LimitUsed";
 
 function CardRow({ card }: { card: CardListItem }) {
-  // The list has no limit; each card's own read does (a few cards, so a few small reads).
-  const detail = useCard(card.card_id);
   return (
     <Panel as="li" className="surface-enter flex flex-col gap-3">
       <Link to={`/money/cards/${card.card_id}`} viewTransition className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-foreground no-underline hover:underline">
@@ -27,7 +25,7 @@ function CardRow({ card }: { card: CardListItem }) {
           <span className="font-mono text-body-sm tabular-nums text-muted-foreground">{delta(card.last_delta_paise)} since the last figure</span>
         )}
       </div>
-      <LimitUsed owedPaise={card.last_total_due_paise} limitPaise={detail.data?.credit_limit_paise} />
+      <LimitUsed owedPaise={card.last_total_due_paise} limitPaise={card.credit_limit_paise} />
     </Panel>
   );
 }

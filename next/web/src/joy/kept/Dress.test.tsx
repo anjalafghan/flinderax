@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 import { HandMarkedDays } from "./Dress";
@@ -49,7 +49,7 @@ describe("days marked by hand", () => {
   test("shows nothing when there are none", async () => {
     serve([]);
     const { container } = wrap();
-    await new Promise((r) => setTimeout(r, 20));
+    await act(() => new Promise((r) => setTimeout(r, 20)));
     expect(container.textContent).toBe("");
   });
 
