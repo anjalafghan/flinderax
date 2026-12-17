@@ -20,7 +20,7 @@ const page = (over: Partial<PersonOut> = {}): PersonOut => ({
     circle: "close",
     note: "",
   },
-  dates: [],
+  dates: [{ date_id: "d1", person_id: "p1", name: "Friend A", kind: "birthday", label: "Turns forty", month: 3, day: 9, year: 1986, remind_days: 14, next_on: "2027-03-09", days_away: 80, turns: 41 }],
   facts: [],
   followups: [],
   catch_ups: [
@@ -82,5 +82,32 @@ describe("Person", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(posts.length).toBe(1));
     expect(posts[0]!).toEqual({ url: "/api/people/update", body: { person_id: "p1", name: "Friend A", every_days: 30, circle: "family", note: "Mum's side" } });
+  });
+
+  test("a date shows its label, and Edit changes it with the label and reminder days", async () => {
+    open();
+    const dates = (await screen.findByRole("region", { name: "Dates" })) as HTMLElement;
+    expect(dates.textContent).toContain("birthday (Turns forty)");
+    fireEvent.click(within(dates).getByRole("button", { name: "Edit birthday" }));
+    const form = within(dates).getByRole("form", { name: "Edit birthday" });
+    const f = within(form);
+    expect((f.getByLabelText("Remind N days before") as HTMLInputElement).value).toBe("14");
+    fireEvent.change(f.getByLabelText("Label (optional)"), { target: { value: "Big one" } });
+    fireEvent.change(f.getByLabelText("Remind N days before"), { target: { value: "30" } });
+    fireEvent.submit(form);
+    await waitFor(() => expect(posts.length).toBe(1));
+    expect(posts[0]!).toEqual({ url: "/api/people/dates/update", body: { date_id: "d1", kind: "birthday", label: "Big one", month: 3, day: 9, year: 1986, remind_days: 30 } });
+  });
+
+  test("adding a date sends the label and defaults the reminder to 7 days", async () => {
+    open();
+    const form = await screen.findByRole("form", { name: "Add a date" });
+    const f = within(form);
+    fireEvent.change(f.getByLabelText("Label (optional)"), { target: { value: "Wedding" } });
+    fireEvent.change(f.getByLabelText("Day"), { target: { value: "5" } });
+    fireEvent.change(f.getByLabelText("Month"), { target: { value: "6" } });
+    fireEvent.submit(form);
+    await waitFor(() => expect(posts.length).toBe(1));
+    expect(posts[0]!).toEqual({ url: "/api/people/dates/create", body: { person_id: "p1", kind: "birthday", label: "Wedding", month: 6, day: 5, year: null, remind_days: 7 } });
   });
 });

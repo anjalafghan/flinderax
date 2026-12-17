@@ -32,12 +32,13 @@ export function Connector() {
   const create = useCreateToken();
   const [name, setName] = useState("");
   const [scopes, setScopes] = useState<string[]>(DEFAULT_SCOPES);
+  const [expires, setExpires] = useState("");
   const [made, setMade] = useState<CreatedToken | null>(null);
   const toggle = (s: string) => setScopes((on) => (on.includes(s) ? on.filter((x) => x !== s) : [...on, s]));
   const make = () => {
     if (!name.trim() || scopes.length === 0) return;
     setMade(null);
-    create.submit({ name: name.trim(), scopes: SCOPES.map(([id]) => id).filter((id) => scopes.includes(id)) }, (t) => {
+    create.submit({ name: name.trim(), scopes: SCOPES.map(([id]) => id).filter((id) => scopes.includes(id)), ...(expires ? { expires_in_days: Number(expires) } : {}) }, (t) => {
       setMade(t);
       setName("");
     });
@@ -66,6 +67,15 @@ export function Connector() {
           <label className="flex max-w-xs flex-col gap-1 text-label-sm text-muted-foreground">
             Name
             <Input value={name} maxLength={80} autoComplete="off" onChange={(e) => setName(e.target.value)} />
+          </label>
+          <label className="flex max-w-xs flex-col gap-1 text-label-sm text-muted-foreground">
+            Expires
+            <select value={expires} onChange={(e) => setExpires(e.target.value)} className="min-h-10 rounded-card border border-separator bg-card px-3 text-body-md text-foreground">
+              <option value="">Never</option>
+              <option value="30">In 30 days</option>
+              <option value="90">In 90 days</option>
+              <option value="365">In 365 days</option>
+            </select>
           </label>
           <fieldset className="m-0 flex flex-wrap gap-x-4 gap-y-2 border-0 p-0">
             <legend className="sr-only">What it may do</legend>

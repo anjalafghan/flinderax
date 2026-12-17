@@ -244,6 +244,7 @@ function SettleCard({
       : "",
     [balance],
   );
+  const [note, setNote] = useState("");
   const [err, setErr] = useState("");
   const [msg, setMsg] = useState("");
   const { busy, run } = useBusy();
@@ -271,7 +272,10 @@ function SettleCard({
       return;
     }
     change(
-      () => recordSettlement(youPaid, paise),
+      async () => {
+        await recordSettlement(youPaid, paise, note.trim() || undefined);
+        setNote("");
+      },
       youPaid
         ? `Noted: you paid ${partner ?? "them"} back ${rupees(paise, currency)}.`
         : `Noted: ${partner ?? "they"} paid you back ${rupees(paise, currency)}.`,
@@ -333,6 +337,20 @@ function SettleCard({
                 onChange={(e) => setAmount(e.target.value)}
               />
             </div>
+          </div>
+          <div className="field">
+            <label htmlFor="settle-note">
+              Note <span className="soft">optional</span>
+            </label>
+            <input
+              id="settle-note"
+              className="set-input"
+              type="text"
+              maxLength={200}
+              placeholder="e.g. dinner on the 12th"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+            />
           </div>
           <div className="set-row">
             <button

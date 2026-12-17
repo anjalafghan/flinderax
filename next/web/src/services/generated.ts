@@ -2145,7 +2145,11 @@ weight: Array<Point>, waist: Array<Point>, last_checkup: string | null, due: str
  */
 next_due: string | null, };
 
-export type Point = { on: string, value_x10: number, };
+export type Point = { 
+/**
+ * The reading's id, for `POST /api/health/delete`.
+ */
+mark_id: string, on: string, value_x10: number, };
 
 export type AddBody = { kind: "weight" | "waist" | "checkup", 
 /**

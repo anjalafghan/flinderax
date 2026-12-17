@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useBusy } from "../components/useBusy";
-import { regKeys, wentTo } from "./api";
-import { apiMessage, parseRupees } from "./days";
+import { isoToday } from "../kept/helpers";
+import { regKeys, skipTo, wentTo } from "./api";
+import { apiMessage, parseRupees, skipBody } from "./days";
 
 /** Log a night we went to on any day that has passed: it becomes a kept date on that day. */
 export function PastNight({
@@ -16,12 +17,33 @@ export function PastNight({
   const { busy, run } = useBusy();
   const [day, setDay] = useState("");
   const [amount, setAmount] = useState(usualRaw);
+  const [place, setPlace] = useState("");
   const [error, setError] = useState("");
-  const today = new Date().toLocaleDateString("en-CA");
+  const today = isoToday();
   const reset = () => {
     setDay("");
+    setPlace("");
     setAmount(usualRaw);
     setError("");
+  };
+  const done = async () => {
+    await Promise.all([
+      qc.invalidateQueries({ queryKey: ["joy"] }),
+      qc.invalidateQueries({ queryKey: regKeys.spread(String(regularId)) }),
+    ]);
+    reset();
+  };
+  const skip = () => {
+    if (!day) return setError("Pick the day we skipped.");
+    void run(async () => {
+      setError("");
+      try {
+        await skipTo(regularId, skipBody(day));
+        await done();
+      } catch (err) {
+        setError(apiMessage(err));
+      }
+    });
   };
   return (
     <form
@@ -35,14 +57,13 @@ export function PastNight({
         void run(async () => {
           setError("");
           try {
-            await wentTo(regularId, { day, amount: a, place: "", back: "" });
-            await Promise.all([
-              qc.invalidateQueries({ queryKey: ["joy"] }),
-              qc.invalidateQueries({
-                queryKey: regKeys.spread(String(regularId)),
-              }),
-            ]);
-            reset();
+            await wentTo(regularId, {
+              day,
+              amount: a,
+              place: place.trim().slice(0, 80),
+              back: "",
+            });
+            await done();
           } catch (err) {
             setError(apiMessage(err));
           }
@@ -66,6 +87,17 @@ export function PastNight({
         />
       </label>
       <label>
+        Somewhere else?
+        <input
+          type="text"
+          maxLength={80}
+          autoComplete="off"
+          placeholder="the usual place"
+          value={place}
+          onChange={(e) => setPlace(e.target.value)}
+        />
+      </label>
+      <label>
         Spent
         <input
           type="text"
@@ -77,6 +109,14 @@ export function PastNight({
       </label>
       <button type="submit" className="btn btn-ink" disabled={busy}>
         Add to Kept
+      </button>{" "}
+      <button
+        type="button"
+        className="btn btn-quiet"
+        disabled={busy}
+        onClick={skip}
+      >
+        We skipped it
       </button>{" "}
       <button type="button" className="btn btn-quiet" onClick={reset}>
         Reset

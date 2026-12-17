@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router-dom";
 
+import { ConfirmButton } from "@/components/ui/confirm-button";
 import { Chip, Panel, SectionHead, pillClass } from "@/components/ui/panel";
 import { Input } from "@/components/ui/input";
 import { PageTitle } from "@/components/ui/page-title";
@@ -65,65 +66,119 @@ function Edit({ out, write }: { out: PersonOut; write: Write }) {
   );
 }
 
-function Dates({ out, write }: { out: PersonOut; write: Write }) {
-  const [kind, setKind] = useState<string>("birthday");
-  const [month, setMonth] = useState("");
-  const [day, setDay] = useState("");
-  const [year, setYear] = useState("");
-  const add = async (e: FormEvent) => {
+type DateRow = PersonOut["dates"][number];
+
+/** The add form, or (with `editing`) the same form pre-filled to change one date. */
+function DateForm({ out, write, editing, done }: { out: PersonOut; write: Write; editing?: DateRow; done?: () => void }) {
+  const [kind, setKind] = useState<string>(editing?.kind ?? "birthday");
+  const [label, setLabel] = useState(editing?.label ?? "");
+  const [month, setMonth] = useState(editing ? String(editing.month) : "");
+  const [day, setDay] = useState(editing ? String(editing.day) : "");
+  const [year, setYear] = useState(editing?.year != null ? String(editing.year) : "");
+  const [remind, setRemind] = useState(editing ? String(editing.remind_days) : "7");
+  const save = async (e: FormEvent) => {
     e.preventDefault();
-    const body = { person_id: out.person.person_id, kind, month: Number(month), day: Number(day), year: year ? Number(year) : null };
-    if (await write.send("/api/people/dates/create", body)) {
-      setMonth("");
-      setDay("");
-      setYear("");
+    const body = {
+      ...(editing ? { date_id: editing.date_id } : { person_id: out.person.person_id }),
+      kind,
+      label: label.trim(),
+      month: Number(month),
+      day: Number(day),
+      year: year ? Number(year) : null,
+      remind_days: remind ? Number(remind) : 7,
+    };
+    if (await write.send(editing ? "/api/people/dates/update" : "/api/people/dates/create", body)) {
+      if (editing) done?.();
+      else {
+        setLabel("");
+        setMonth("");
+        setDay("");
+        setYear("");
+        setRemind("7");
+      }
     }
   };
+  const num = (set: (v: string) => void) => (e: { target: { value: string } }) => set(e.target.value.replace(/\D/g, ""));
+  return (
+    <form onSubmit={save} aria-label={editing ? `Edit ${editing.kind}` : "Add a date"} className="flex flex-wrap items-end gap-3">
+      <label className="flex w-40 flex-col gap-1 text-label-sm text-muted-foreground">
+        Kind
+        <Select value={kind} onChange={(e) => setKind(e.target.value)}>
+          {KINDS.map((k) => (
+            <option key={k} value={k}>
+              {k}
+            </option>
+          ))}
+        </Select>
+      </label>
+      <label className="flex min-w-40 flex-1 flex-col gap-1 text-label-sm text-muted-foreground">
+        Label (optional)
+        <Input value={label} onChange={(e) => setLabel(e.target.value)} maxLength={80} />
+      </label>
+      <label className="flex w-20 flex-col gap-1 text-label-sm text-muted-foreground">
+        Day
+        <Input inputMode="numeric" value={day} onChange={num(setDay)} />
+      </label>
+      <label className="flex w-20 flex-col gap-1 text-label-sm text-muted-foreground">
+        Month
+        <Input inputMode="numeric" value={month} onChange={num(setMonth)} />
+      </label>
+      <label className="flex w-24 flex-col gap-1 text-label-sm text-muted-foreground">
+        Year (if known)
+        <Input inputMode="numeric" value={year} onChange={num(setYear)} />
+      </label>
+      <label className="flex w-36 flex-col gap-1 text-label-sm text-muted-foreground">
+        Remind N days before
+        <Input inputMode="numeric" value={remind} onChange={num(setRemind)} />
+      </label>
+      <button type="submit" className={pillClass} disabled={write.isPending || !day || !month || Number(remind) > 60}>
+        {editing ? "Save date" : "Add date"}
+      </button>
+      {editing && (
+        <button type="button" className={pillClass} onClick={done}>
+          Cancel
+        </button>
+      )}
+    </form>
+  );
+}
+
+function DateItem({ d, out, write }: { d: DateRow; out: PersonOut; write: Write }) {
+  const [editing, setEditing] = useState(false);
+  const title = d.label ? `${d.kind} (${d.label})` : d.kind;
+  return (
+    <li className="flex flex-col gap-3 text-body-md text-foreground">
+      <div className="flex items-center justify-between gap-3">
+        <span>
+          {title} · {shortDay(d.next_on)}
+          {d.turns != null && ` (turns ${d.turns})`}
+        </span>
+        <span className="flex gap-2">
+          <button type="button" className={pillClass} aria-label={`Edit ${d.kind}`} onClick={() => setEditing((e) => !e)}>
+            Edit
+          </button>
+          <ConfirmButton size="sm" aria-label={`Delete ${d.kind}`} confirmLabel="Delete this date?" onConfirm={() => void write.send("/api/people/dates/delete", { date_id: d.date_id })}>
+            Delete
+          </ConfirmButton>
+        </span>
+      </div>
+      {editing && <DateForm out={out} write={write} editing={d} done={() => setEditing(false)} />}
+    </li>
+  );
+}
+
+function Dates({ out, write }: { out: PersonOut; write: Write }) {
   return (
     <section aria-labelledby="dates-h" className="flex flex-col gap-3">
       <SectionHead id="dates-h" title="Dates" />
       <Panel as="div" className="flex flex-col gap-3">
         <ul className="m-0 flex list-none flex-col gap-2 p-0">
           {out.dates.map((d) => (
-            <li key={d.date_id} className="flex items-center justify-between gap-3 text-body-md text-foreground">
-              <span>
-                {d.kind} · {shortDay(d.next_on)}
-                {d.turns != null && ` (turns ${d.turns})`}
-              </span>
-              <button type="button" className={pillClass} aria-label={`Delete ${d.kind}`} onClick={() => void write.send("/api/people/dates/delete", { date_id: d.date_id })}>
-                Delete
-              </button>
-            </li>
+            <DateItem key={d.date_id} d={d} out={out} write={write} />
           ))}
           {out.dates.length === 0 && <li className="text-body-md text-muted-foreground">No dates yet.</li>}
         </ul>
-        <form onSubmit={add} className="flex flex-wrap items-end gap-3">
-          <label className="flex w-40 flex-col gap-1 text-label-sm text-muted-foreground">
-            Kind
-            <Select value={kind} onChange={(e) => setKind(e.target.value)}>
-              {KINDS.map((k) => (
-                <option key={k} value={k}>
-                  {k}
-                </option>
-              ))}
-            </Select>
-          </label>
-          <label className="flex w-20 flex-col gap-1 text-label-sm text-muted-foreground">
-            Day
-            <Input inputMode="numeric" value={day} onChange={(e) => setDay(e.target.value.replace(/\D/g, ""))} />
-          </label>
-          <label className="flex w-20 flex-col gap-1 text-label-sm text-muted-foreground">
-            Month
-            <Input inputMode="numeric" value={month} onChange={(e) => setMonth(e.target.value.replace(/\D/g, ""))} />
-          </label>
-          <label className="flex w-24 flex-col gap-1 text-label-sm text-muted-foreground">
-            Year (if known)
-            <Input inputMode="numeric" value={year} onChange={(e) => setYear(e.target.value.replace(/\D/g, ""))} />
-          </label>
-          <button type="submit" className={pillClass} disabled={write.isPending || !day || !month}>
-            Add date
-          </button>
-        </form>
+        <DateForm out={out} write={write} />
       </Panel>
     </section>
   );

@@ -127,6 +127,16 @@ describe("Claude connector", () => {
     expect(JSON.stringify({ ...localStorage })).not.toContain(SECRET);
   });
 
+  test("Expires sends expires_in_days, and Never leaves it out", async () => {
+    serve();
+    renderPage(<Connector />);
+    fireEvent.change(await screen.findByLabelText("Name"), { target: { value: "Temp" } });
+    fireEvent.change(screen.getByLabelText("Expires"), { target: { value: "90" } });
+    fireEvent.click(screen.getByRole("button", { name: "Make a token" }));
+    await waitFor(() => expect(posts.length).toBe(1));
+    expect(posts[0]!.body).toEqual({ name: "Temp", scopes: ["money:read", "dates:read", "dates:write"], expires_in_days: 90 });
+  });
+
   test("the chosen scopes are sent in the scope order", async () => {
     serve();
     renderPage(<Connector />);

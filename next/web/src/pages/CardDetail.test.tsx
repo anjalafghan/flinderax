@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { cleanup, screen } from "@testing-library/react";
+import { cleanup, fireEvent, screen } from "@testing-library/react";
 
 import type { CardDetail } from "@/services/generated";
 import { mockApi, renderPage } from "@/test/page";
@@ -35,6 +35,30 @@ describe("A card's page", () => {
     renderPage(<CardDetailPage />, { path: "/money/cards/c1", route: "/money/cards/:id" });
     expect(await screen.findByLabelText("This is what I owed before joy tracked the card")).toBeTruthy();
     expect(screen.getByRole("region", { name: "Everyday Card" })).toHaveTextContent("Readnever");
+  });
+});
+
+describe("Managing a card", () => {
+  test("shows Edit, Delete, the EMIs and the not-posted-yet charges", async () => {
+    mockApi({
+      "/api/card/get_card": card,
+      "/api/card/breakdown": {
+        ...breakdown,
+        emis: [{ emi_id: "e1", label: "Phone EMI", monthly_paise: 250_000, remaining_principal_paise: 3_000_000, months_left: 12 }],
+        pending_charges: [{ charge_id: "p1", label: "Dinner", amount_paise: 80_000, stale: false }],
+        stale_pending_paise: 0,
+      },
+      "/api/card/history": { histories: [] },
+      "/api/accounts": [],
+    });
+    renderPage(<CardDetailPage />, { path: "/money/cards/c1", route: "/money/cards/:id" });
+    expect(await screen.findByRole("heading", { name: "EMIs" })).toBeTruthy();
+    expect(screen.getByText("Phone EMI")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Not posted yet" })).toBeTruthy();
+    expect(screen.getByText("Dinner")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Delete card" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Edit card" }));
+    expect((screen.getByRole("form", { name: "Edit Everyday Card" }).querySelector("input") as HTMLInputElement).value).toBe("Everyday Card");
   });
 });
 

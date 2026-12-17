@@ -1,9 +1,12 @@
+import { useState } from "react";
 import { Link } from "react-router-dom";
 
-import { Panel } from "@/components/ui/panel";
+import { Panel, pillClass } from "@/components/ui/panel";
 import type { CardListItem } from "@/services/generated";
+import { cn } from "@/utils/cn";
 import { formatPaiseFixed } from "@/utils/money";
 import { delta, useCard, useCards } from "@/money/cards/api";
+import { CardForm } from "@/money/cards/CardForm";
 import { LimitUsed } from "@/money/cards/LimitUsed";
 
 function CardRow({ card }: { card: CardListItem }) {
@@ -33,12 +36,21 @@ function CardRow({ card }: { card: CardListItem }) {
 export default function CardsPage() {
   const cards = useCards();
   const list = cards.data?.cards ?? [];
+  const [adding, setAdding] = useState(false);
   return (
     <main id="main" tabIndex={-1} className="mx-auto flex w-full max-w-[1200px] flex-col gap-6 px-4 py-6 md:px-8 md:py-8">
       <header className="flex flex-col gap-1">
         <h1 className="m-0 text-section-title text-foreground">Cards</h1>
         {cards.data && list.length > 0 && <p className="m-0 font-mono text-body-md tabular-nums text-muted-foreground">{formatPaiseFixed(cards.data.total_due_paise)} due across your cards</p>}
+        {!adding && (
+          <div className="mt-2">
+            <button type="button" className={cn(pillClass, "min-h-11 px-5")} onClick={() => setAdding(true)}>
+              Add a card
+            </button>
+          </div>
+        )}
       </header>
+      {adding && <CardForm onDone={() => setAdding(false)} />}
       {cards.error && <Panel role="alert">{cards.error.message}</Panel>}
       {cards.data && list.length === 0 && (
         <Panel>

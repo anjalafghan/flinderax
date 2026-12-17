@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { cleanup, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 
 import type { CardDetail, CardList } from "@/services/generated";
 import { mockApi, renderPage } from "@/test/page";
@@ -45,5 +45,16 @@ describe("Cards", () => {
     mockApi({ "/api/card/get_all_cards": { cards: [], total_due_paise: 0 } });
     renderPage(<CardsPage />);
     expect(await screen.findByText("No cards yet.")).toBeTruthy();
+  });
+});
+
+describe("Add a card", () => {
+  test("the button opens the form and Cancel closes it", async () => {
+    mockApi({ "/api/card/get_all_cards": { cards: [], total_due_paise: 0 }, "/api/accounts": [] });
+    renderPage(<CardsPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Add a card" }));
+    expect(screen.getByRole("form", { name: "Add a card" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("form", { name: "Add a card" })).toBeNull();
   });
 });

@@ -69,6 +69,8 @@ export function PaymentForm({ payment, onDone }: { payment?: CommitmentOut; onDo
   const [category, setCategory] = useState(payment?.category ?? "bills");
   const [payer, setPayer] = useState(payerOf(payment));
   const [bucket, setBucket] = useState(payment?.bucket ?? "");
+  const [toAccount, setToAccount] = useState(payment?.to_account_id ?? "");
+  const [startMonth, setStartMonth] = useState(payment?.start_month ?? "");
   const [endMonth, setEndMonth] = useState(payment?.end_month ?? "");
   const [pausedUntil, setPausedUntil] = useState(payment?.paused_until ?? "");
   const [spread, setSpread] = useState(payment?.spread ?? false);
@@ -95,8 +97,7 @@ export function PaymentForm({ payment, onDone }: { payment?: CommitmentOut; onDo
       // Paid by a card: the server takes the card's pay-from account.
       account_id: payer && !payer.startsWith(CARD) ? payer : null,
       card_id: payer.startsWith(CARD) ? payer.slice(CARD.length) : "",
-      // Not on this form: an edit sends back what is stored, as the server writes these as sent.
-      to_account_id: payment?.to_account_id ?? null,
+      to_account_id: toAccount || null,
       category,
       frequency: cadence === "yearly" ? "yearly" : "monthly",
       due_month: cadence === "yearly" && dueMonth ? Number(dueMonth) : null,
@@ -104,7 +105,7 @@ export function PaymentForm({ payment, onDone }: { payment?: CommitmentOut; onDo
       first_month: cadence === "every" ? first : null,
       active: !paused,
       spread: cadence === "monthly" && spread,
-      start_month: payment?.start_month ?? null,
+      start_month: startMonth || null,
       end_month: endMonth || null,
       // Empty clears a pause.
       paused_until: pausedUntil,
@@ -242,6 +243,21 @@ export function PaymentForm({ payment, onDone }: { payment?: CommitmentOut; onDo
           )}
         </Labelled>
         {cadence !== "monthly" && (cards.data?.cards ?? []).length > 0 && <p className="m-0 text-body-sm text-muted-foreground">Only monthly payments can be paid by a card for now.</p>}
+        <Labelled id={`${ids}-to`} label="Goes to account" error={null}>
+          {(p) => (
+            <Select {...p} value={toAccount} onChange={(e) => setToAccount(e.target.value)}>
+              <option value="">Not set</option>
+              {(accounts.data ?? []).map((a) => (
+                <option key={a.account_id} value={a.account_id}>
+                  {a.name}
+                </option>
+              ))}
+            </Select>
+          )}
+        </Labelled>
+        <Labelled id={`${ids}-start`} label="Starts" error={null}>
+          {(p) => <Input {...p} type="month" value={startMonth} onChange={(e) => setStartMonth(e.target.value)} />}
+        </Labelled>
         <Labelled id={`${ids}-end`} label="Ends after" error={null}>
           {(p) => <Input {...p} type="month" value={endMonth} onChange={(e) => setEndMonth(e.target.value)} />}
         </Labelled>

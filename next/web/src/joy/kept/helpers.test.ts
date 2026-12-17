@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   budgetBody,
   costBody,
+  dressBody,
   dealPose,
   dealSeed,
   fitEdge,
@@ -134,5 +135,29 @@ describe("request bodies", () => {
       on: "",
     });
     expect(rolloverBody("fresh")).toEqual({ choice: "fresh" });
+  });
+});
+
+describe("newer request bodies", () => {
+  test("when carries the expected cost only when one is typed", () => {
+    expect(whenBody("4", "2026-10-18T19:00", " 7000 ")).toEqual({
+      ids: "4",
+      at: "2026-10-18T19:00",
+      cost: "7000",
+    });
+    expect("cost" in whenBody("4", "", "  ")).toBe(false);
+  });
+  test("spending names its date only when one is chosen", () => {
+    expect(moneyBody("100", "x", "", 7).history_id).toBe("7");
+    expect("history_id" in moneyBody("100", "x", "")).toBe(false);
+    expect("history_id" in moneyBody("100", "x", "", null)).toBe(false);
+  });
+  test("details send only what was typed", () => {
+    expect(dressBody({ notes: " Lovely ", venue: " ", tags: "a,b" }, true)).toEqual({
+      notes: "Lovely",
+      tags: "a,b",
+      in_jar: true,
+    });
+    expect(dressBody({}, false)).toEqual({});
   });
 });

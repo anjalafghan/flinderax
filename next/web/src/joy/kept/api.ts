@@ -46,8 +46,10 @@ export const setHeroPhoto = (id: number, photoId: number | null) =>
 export const deletePhoto = (id: number, photoId: number) =>
   post(`/history/${id}/photos/${photoId}/delete`);
 /** Signed `ics_url` / `send_url` in the answer are public links: use them as an href as they are. */
-export const setWhen = (ids: string, at: string) =>
-  post<PlannedView>("/history/when", whenBody(ids, at));
+export const setWhen = (ids: string, at: string, cost = "") =>
+  post<PlannedView>("/history/when", whenBody(ids, at, cost));
+/** The envelope link for this date stops opening. */
+export const unshareDate = (id: number) => post(`/history/${id}/unshare`);
 
 /** Multipart `photo`, over XHR so the bar can move: adds one more photo to the date. Resolves with the server's Go. */
 export function uploadPhoto(
@@ -72,8 +74,12 @@ export const setBudget = (amount: string) =>
   post("/budget", budgetBody(amount));
 export const rollover = (choice: RolloverChoice) =>
   post("/budget/rollover", rolloverBody(choice));
-export const addSpend = (amount: string, note: string, on: string) =>
-  post("/budget/spend", moneyBody(amount, note, on));
+export const addSpend = (
+  amount: string,
+  note: string,
+  on: string,
+  historyId?: number | null,
+) => post("/budget/spend", moneyBody(amount, note, on, historyId));
 /** A date we had that never was a slip: straight into Kept (its one-off slip never reaches the jar). */
 export const addCustomDate = (d: {
   title: string;
@@ -87,3 +93,37 @@ export const deleteSpend = (id: number) => post(`/budget/spend/${id}/delete`);
 // ---- put-backs ----
 /** Clears the "drawn and put back" list that rerolling leaves behind. */
 export const clearPutbacks = () => post("/putbacks/clear");
+
+// ---- hand-marked days ----
+export interface CustomDate {
+  slip_id: number;
+  title: string;
+  kept_on: string[];
+  /** Details (notes) have been filled in already. */
+  dressed: boolean;
+  venue: string;
+  area: string;
+  notes: string;
+  tags: string;
+  url: string;
+}
+export const customKey = ["joy", "custom"] as const;
+export const getCustomDates = () => get<CustomDate[]>(`${BASE}/custom`);
+
+/** Details to add to a hand-marked day's slip. Only blanks are filled; the rest is left as it is. */
+export interface DressBody {
+  notes?: string;
+  venue?: string;
+  area?: string;
+  tags?: string;
+  url?: string;
+  in_jar?: boolean;
+}
+export interface Dressed {
+  ok: boolean;
+  filled: string[];
+  kept: string[];
+  in_jar: boolean;
+}
+export const dressCustom = (slipId: number, body: DressBody) =>
+  postTo<Dressed>(`${BASE}/slips/${slipId}/dress`, body);

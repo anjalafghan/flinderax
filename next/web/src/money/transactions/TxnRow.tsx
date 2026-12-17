@@ -1,13 +1,16 @@
 import { Lock } from "lucide-react";
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 
 import { Chip, pillClass } from "@/components/ui/panel";
+import { Input } from "@/components/ui/input";
+import { MoneyInput } from "@/components/ui/money-input";
 import { Select } from "@/components/ui/select";
 import { toast } from "@/components/ui/toast";
-import type { TxnRow as Txn } from "@/services/generated";
+import type { TxnRow as Txn, UpdateTxn } from "@/services/generated";
+import { paiseToInput, toPaise } from "@/utils/money";
 import { inr, shortDate } from "../format";
 import { RowPicker } from "../picker/RowPicker";
-import { payeeOf, sourceLabel, useDeleteTxn, useUpdateTxn } from "./api";
+import { payeeOf, sourceLabel, todayIst, useDeleteTxn, useUpdateTxn } from "./api";
 import { CATEGORIES, categoryLabel } from "./categories";
 
 /**
@@ -19,6 +22,9 @@ export function TxnRow({ t }: { t: Txn }) {
   const update = useUpdateTxn();
   const remove = useDeleteTxn();
   const [asking, setAsking] = useState(false);
+  const [editing, setEditing] = useState(false);
+  // "Remember for this payee": the next re-file also keeps a rule for the payee.
+  const [remember, setRemember] = useState(false);
   const payee = payeeOf(t);
   // Until the list comes back, the select shows what was chosen.
   const [chosen, setChosen] = useState<string | null>(null);
@@ -32,7 +38,10 @@ export function TxnRow({ t }: { t: Txn }) {
   // Filing is undone by filing the row back under what it was.
   const fileTo = (value: string, back: string | null) => {
     setChosen(value);
-    update.submit({ txn_id: t.txn_id, category: value }, () => {
+    const body: UpdateTxn = { txn_id: t.txn_id, category: value };
+    // An undo (back === null) never makes a rule.
+    if (remember && back !== null && t.merchant?.trim()) body.remember = true;
+    update.submit(body, () => {
       if (back !== null)
         toast(`Filed under ${categoryLabel(value)}`, { action: { label: "Undo", onClick: () => fileTo(back, null) } });
     });
@@ -85,18 +94,30 @@ export function TxnRow({ t }: { t: Txn }) {
             {categoryLabel(t.suggested_category)}?
           </button>
         )}
+        {!picked && t.merchant?.trim() && (
+          <label className="flex min-h-11 items-center gap-1.5 text-body-sm text-muted-foreground">
+            <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
+            Remember for this payee
+          </label>
+        )}
         {locked && (
           <span role="img" aria-label="Category fixed by hand" title="Category fixed by hand" className="inline-flex text-muted-foreground">
             <Lock aria-hidden className="h-3.5 w-3.5" />
           </span>
         )}
         <Chip>{sourceLabel(t)}</Chip>
-        {t.source === "manual" && !asking && (
-          <button type="button" className={`${pillClass} ml-auto`} onClick={() => setAsking(true)}>
-            Delete
-          </button>
+        {t.source === "manual" && !asking && !editing && (
+          <span className="ml-auto flex gap-2">
+            <button type="button" className={pillClass} onClick={() => setEditing(true)}>
+              Edit
+            </button>
+            <button type="button" className={pillClass} onClick={() => setAsking(true)}>
+              Delete
+            </button>
+          </span>
         )}
       </div>
+      {editing && <EditTxn t={t} onDone={() => setEditing(false)} />}
       {asking && (
         <div role="group" aria-label="Delete this transaction" className="surface-enter flex flex-wrap items-center gap-2">
           <p className="m-0 text-body-sm text-foreground">Delete this transaction? Its balance change goes too.</p>
@@ -114,5 +135,52 @@ export function TxnRow({ t }: { t: Txn }) {
         </p>
       )}
     </li>
+  );
+}
+
+/** Fix a hand-typed row's payee, amount or day. Only what changed is sent. */
+function EditTxn({ t, onDone }: { t: Txn; onDone: () => void }) {
+  const update = useUpdateTxn();
+  const [payee, setPayee] = useState(t.merchant ?? "");
+  const [amount, setAmount] = useState(paiseToInput(t.amount_paise));
+  const [day, setDay] = useState(t.occurred_on.slice(0, 10));
+  const paise = toPaise(amount);
+  const valid = paise !== null && paise > 0 && day !== "";
+  const save = (e: FormEvent) => {
+    e.preventDefault();
+    if (!valid) return;
+    const body: UpdateTxn = { txn_id: t.txn_id };
+    if (payee.trim() !== (t.merchant ?? "").trim()) body.merchant = payee.trim();
+    if (paise !== t.amount_paise) body.amount_paise = paise;
+    if (day !== t.occurred_on.slice(0, 10)) body.occurred_on = day;
+    if (Object.keys(body).length === 1) return onDone();
+    update.submit(body, onDone);
+  };
+  return (
+    <form aria-label="Edit this transaction" onSubmit={save} className="surface-enter flex flex-wrap items-end gap-2">
+      <label className="flex flex-col gap-1 text-label-md text-foreground">
+        Payee
+        <Input value={payee} maxLength={120} onChange={(e) => setPayee(e.target.value)} />
+      </label>
+      <label className="flex flex-col gap-1 text-label-md text-foreground">
+        Amount (₹)
+        <MoneyInput value={amount} onChange={(e) => setAmount(e.target.value)} />
+      </label>
+      <label className="flex flex-col gap-1 text-label-md text-foreground">
+        Day
+        <Input type="date" value={day} max={todayIst()} onChange={(e) => setDay(e.target.value)} />
+      </label>
+      <button type="submit" className={pillClass} disabled={!valid || update.isPending}>
+        Save
+      </button>
+      <button type="button" className={pillClass} onClick={onDone}>
+        Cancel
+      </button>
+      {update.error && (
+        <p role="alert" className="m-0 w-full text-body-sm text-accent-red">
+          {update.error.message}
+        </p>
+      )}
+    </form>
   );
 }

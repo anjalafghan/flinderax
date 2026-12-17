@@ -17,6 +17,7 @@ import { Budget, CustomDateFold } from "../kept/Budget";
 import { useFold } from "../kept/useFold";
 import { KeptContext, type FinishOptions, type KeptCtx } from "../kept/ctx";
 import { Defs } from "../kept/Defs";
+import { HandMarkedDays } from "../kept/Dress";
 import {
   dateWord,
   flatIds,
@@ -351,6 +352,8 @@ export default function KeptPage() {
             </details>
           </aside>
         )}
+
+        <HandMarkedDays />
 
         {showMoney && (
           <section className="k-money-sec" aria-labelledby="k-money-h">

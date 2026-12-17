@@ -116,12 +116,57 @@ describe("Import a statement", () => {
     expect(await screen.findByText("This is the Excel export. Download the Delimited (.txt) format instead.")).toBeTruthy();
   });
 
-  test("a file joy can't read says so plainly", async () => {
-    serve({ status: 422, body: { error: "needs_mapping", preview: {} } });
+  test("a file joy can't read offers the column picker, then resends with the mapping and layout", async () => {
+    const preview = {
+      preview: { header_row: 0, rows: [["Posted", "Details", "Out", "In"], ["01/12/2026", "TEA", "50.00", ""]], guessed: null },
+      signature: "sig",
+      known_profile: false,
+    };
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (init?.method === "POST") {
+        posts.push({ url, body: init.body as FormData, key: null, contentType: null });
+        if (url.endsWith("/statement/preview")) return new Response(JSON.stringify(preview), { status: 200 });
+        const mapped = (init.body as FormData).get("mapping") !== null;
+        return mapped
+          ? new Response(JSON.stringify(result), { status: 200 })
+          : new Response(JSON.stringify({ error: "needs_mapping", preview: {} }), { status: 422 });
+      }
+      if (url.startsWith("/api/accounts")) return new Response(JSON.stringify([{ account_id: "acc1", name: "Example Bank" }]), { status: 200 });
+      return new Response(JSON.stringify({ cards: [] }), { status: 200 });
+    }) as unknown as typeof fetch;
     renderPage(<StatementImport />);
     await screen.findByRole("option", { name: "Example Bank" });
     await choose(file());
     fireEvent.click(screen.getByRole("button", { name: "Import" }));
-    expect(await screen.findByText("joy can't read this file's columns. Download the Delimited (.txt) format.")).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: "Choose the columns" }));
+    await screen.findByRole("group", { name: "Choose the columns" });
+    expect(posts.at(-1)!.url).toBe("/api/ingest/statement/preview");
+    const import_ = () => screen.getByRole("button", { name: "Import with these columns" }) as HTMLButtonElement;
+    expect(import_().disabled).toBe(true);
+    fireEvent.change(screen.getByRole("combobox", { name: "Date column" }), { target: { value: "0" } });
+    fireEvent.change(screen.getByRole("combobox", { name: "Narration column" }), { target: { value: "1" } });
+    fireEvent.change(screen.getByRole("combobox", { name: "Paid column" }), { target: { value: "2" } });
+    fireEvent.change(screen.getByRole("combobox", { name: "Received column" }), { target: { value: "3" } });
+    fireEvent.change(screen.getByPlaceholderText("Statement layout"), { target: { value: "My bank" } });
+    fireEvent.click(import_());
+    await waitFor(() => expect(posts.length).toBe(3));
+    const body = posts[2]!.body;
+    expect(posts[2]!.url).toBe("/api/ingest/statement/upload");
+    expect(JSON.parse(String(body.get("mapping")))).toEqual({
+      header_row: 0,
+      date: 0,
+      narration: 1,
+      debit: 2,
+      credit: 3,
+      amount: null,
+      sign: { kind: "separate_columns" },
+      balance: null,
+      reference: null,
+      date_order: "dmy",
+    });
+    expect(body.get("save_profile")).toBe("true");
+    expect(body.get("label")).toBe("My bank");
+    expect(await screen.findByText("3 new, 2 matched to bank texts, 1 already here")).toBeTruthy();
   });
 });

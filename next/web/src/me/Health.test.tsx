@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 
 import type { HealthOut } from "@/services/generated";
 import { renderPage } from "@/test/page";
@@ -9,11 +9,11 @@ const realFetch = globalThis.fetch;
 
 const out: HealthOut = {
   weight: [
-    { on: "2025-09-13", value_x10: 720 },
-    { on: "2026-03-13", value_x10: 712 },
-    { on: "2026-09-13", value_x10: 705 },
+    { mark_id: "m1", on: "2025-09-13", value_x10: 720 },
+    { mark_id: "m2", on: "2026-03-13", value_x10: 712 },
+    { mark_id: "m3", on: "2026-09-13", value_x10: 705 },
   ],
-  waist: [{ on: "2026-09-13", value_x10: 820 }],
+  waist: [{ mark_id: "m4", on: "2026-09-13", value_x10: 820 }],
   last_checkup: null,
   due: "Time for this quarter's weight and waist",
   next_due: "2026-12-13",
@@ -62,5 +62,39 @@ describe("Health", () => {
     expect(posts[0]!.body.value).toBe("70.5");
     expect(typeof posts[0]!.body.measured_on).toBe("string");
     expect(posts[0]!.key).toBeTruthy();
+  });
+
+  test("a note is sent only when typed", async () => {
+    serve();
+    renderPage(<Health />);
+    const list = await screen.findByRole("list", { name: "Recent weight readings" });
+    expect(list).toBeTruthy();
+    fireEvent.change(await screen.findByLabelText("Weight (kg)"), { target: { value: "70.1" } });
+    fireEvent.change(screen.getAllByLabelText("Note (optional)")[0]!, { target: { value: "after the trip" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add weight" }));
+    await waitFor(() => expect(posts.length).toBe(1));
+    expect(posts[0]!.body.note).toBe("after the trip");
+  });
+
+  test("recent readings list newest first, each with Delete (asked once) sending its mark_id", async () => {
+    serve();
+    renderPage(<Health />);
+    const list = await screen.findByRole("list", { name: "Recent weight readings" });
+    const rows = within(list).getAllByRole("listitem");
+    expect(rows.map((r) => r.textContent)).toEqual(["13 Sep 2026 · 70.5 kgDelete", "13 Mar 2026 · 71.2 kgDelete", "13 Sep 2025 · 72.0 kgDelete"]);
+    const del = within(rows[1]!).getByRole("button", { name: "Delete weight reading from 13 Mar 2026" });
+    fireEvent.click(del);
+    // The first tap only asks.
+    expect(posts.length).toBe(0);
+    fireEvent.click(del);
+    await waitFor(() => expect(posts.length).toBe(1));
+    expect(posts[0]!.url).toBe("/api/health/delete");
+    expect(posts[0]!.body).toEqual({ mark_id: "m2" });
+  });
+
+  test("says when the next weigh-in is due", async () => {
+    serve();
+    renderPage(<Health />);
+    expect(await screen.findByText("Next weigh-in by 13 Dec 2026")).toBeTruthy();
   });
 });

@@ -181,3 +181,33 @@ describe("what a kept date offers", () => {
     confirm.mockRestore();
   });
 });
+
+describe("changing the time of a kept date", () => {
+  test("an expected cost goes with the time", async () => {
+    view(<Slip h={kept({ planned_label: "Sat 9 Nov", planned_input: "2026-11-09T19:00", pair_ids: "12" })} index={0} />);
+    fireEvent.click(screen.getByText("Change time"));
+    fireEvent.change(screen.getByLabelText(/what do you expect it to cost/i), {
+      target: { value: " 7000 " },
+    });
+    fireEvent.submit(screen.getByLabelText("When is it?").closest("form")!);
+    await waitFor(() => expect(posted("/history/when")).toHaveLength(1));
+    expect(posted("/history/when")[0]!.body).toEqual({
+      ids: "12",
+      at: "2026-11-09T19:00",
+      cost: "7000",
+    });
+  });
+
+  test("a planned date can stop sharing its link; one with no time has nothing to stop", async () => {
+    const { unmount } = view(
+      <Slip h={kept({ planned_label: "Sat 9 Nov", planned_input: "2026-11-09T19:00" })} index={0} />,
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Stop sharing the envelope link" }),
+    );
+    await waitFor(() => expect(posted("/history/12/unshare")).toHaveLength(1));
+    unmount();
+    view(<Slip h={kept()} index={0} />);
+    expect(screen.queryByRole("button", { name: /stop sharing/i })).toBeNull();
+  });
+});

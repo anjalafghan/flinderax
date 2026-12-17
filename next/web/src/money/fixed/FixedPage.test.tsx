@@ -166,6 +166,36 @@ describe("Fixed payments", () => {
     expect(posts[0]!.body).toMatchObject({ start_month: "2026-01", end_month: "2027-06", to_account_id: "kotak", bucket: "savings" });
   });
 
+  test("the form sets where the money goes and when it starts", async () => {
+    serve();
+    show();
+    await screen.findByText("Office travel");
+    fireEvent.click(screen.getByRole("button", { name: "Add a fixed payment" }));
+    const form = await screen.findByRole("form", { name: "Add a fixed payment" });
+    await waitFor(() => expect(within(form).getAllByRole("option", { name: "Kotak" }).length).toBe(2));
+    fireEvent.change(within(form).getByLabelText("Name"), { target: { value: "RD" } });
+    fireEvent.change(within(form).getByLabelText("Amount (₹)"), { target: { value: "5000" } });
+    fireEvent.change(within(form).getByLabelText("Day of the month"), { target: { value: "2" } });
+    fireEvent.change(within(form).getByLabelText("Goes to account"), { target: { value: "kotak" } });
+    fireEvent.change(within(form).getByLabelText("Starts"), { target: { value: "2027-02" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Add" }));
+    await waitFor(() => expect(posts.length).toBe(1));
+    expect(posts[0]!.body).toMatchObject({ to_account_id: "kotak", start_month: "2027-02" });
+  });
+
+  test("an edit can clear where it goes and when it starts", async () => {
+    serve([row({ start_month: "2026-01", to_account_id: "kotak" })]);
+    show();
+    await screen.findByText("Office travel");
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    const form = await screen.findByRole("form", { name: "Edit Office travel" });
+    fireEvent.change(within(form).getByLabelText("Goes to account"), { target: { value: "" } });
+    fireEvent.change(within(form).getByLabelText("Starts"), { target: { value: "" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(posts.length).toBe(1));
+    expect(posts[0]!.body).toMatchObject({ to_account_id: null, start_month: null });
+  });
+
   test("Add creates one, and offers 'paid in bits' only for a monthly one", async () => {
     serve();
     show();
@@ -344,7 +374,7 @@ describe("Fixed payments", () => {
     for (const label of ["Want or need", "Paid by", "Ends after", "Pause until"]) expect(within(form).getByLabelText(label)).toBeTruthy();
     // "Paid by" offers the accounts and the cards.
     await waitFor(() => expect(within(form).getByRole("option", { name: "Main Card" })).toBeTruthy());
-    expect(within(form).getByRole("option", { name: "HDFC" })).toBeTruthy();
+    expect(within(form).getAllByRole("option", { name: "HDFC" }).length).toBe(2);
 
     fireEvent.change(within(form).getByLabelText("Name"), { target: { value: "AC EMI" } });
     fireEvent.change(within(form).getByLabelText("Amount (₹)"), { target: { value: "3815" } });

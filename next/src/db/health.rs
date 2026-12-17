@@ -9,8 +9,8 @@ use crate::rules::{
 };
 
 pub async fn marks(conn: &mut SqliteConnection, user_id: &str) -> sqlx::Result<Vec<MarkIn>> {
-    let rows: Vec<(String, String, Option<i64>)> = sqlx::query_as("SELECT kind, measured_on, value_x10 FROM health_marks WHERE user_id = ?").bind(user_id).fetch_all(conn).await?;
-    Ok(rows.into_iter().filter_map(|(kind, on, value_x10)| Some(MarkIn { kind: Kind::parse(&kind)?, on: parse_ymd_prefix(&on)?, value_x10 })).collect())
+    let rows: Vec<(String, String, String, Option<i64>)> = sqlx::query_as("SELECT mark_id, kind, measured_on, value_x10 FROM health_marks WHERE user_id = ?").bind(user_id).fetch_all(conn).await?;
+    Ok(rows.into_iter().filter_map(|(id, kind, on, value_x10)| Some(MarkIn { id, kind: Kind::parse(&kind)?, on: parse_ymd_prefix(&on)?, value_x10 })).collect())
 }
 
 pub struct NewMark<'a> {

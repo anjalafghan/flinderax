@@ -152,6 +152,13 @@ export const uploadPhoto = (
   );
 };
 
-/** Fix what a night cost. */
-export const setNightAmount = (visitId: number, amount: string) =>
-  post<Go>(`${BASE}/nights/${visitId}/amount`, { amount });
+/** Fix what a night cost, and (when `place` is sent) where. Blank place means the regular's own. */
+export const setNightAmount = (
+  visitId: number,
+  amount: string,
+  place?: string,
+) =>
+  post<Go>(
+    `${BASE}/nights/${visitId}/amount`,
+    place === undefined ? { amount } : { amount, place },
+  );

@@ -135,8 +135,10 @@ export function costBody(
   return body;
 }
 
-export function whenBody(ids: string, at: string) {
-  return { ids, at };
+/** `cost` is rupees as typed; blank leaves the date's expected cost alone. */
+export function whenBody(ids: string, at: string, cost = "") {
+  const c = cost.trim();
+  return c ? { ids, at, cost: c } : { ids, at };
 }
 
 export function budgetBody(amount: string) {
@@ -144,8 +146,19 @@ export function budgetBody(amount: string) {
 }
 
 /** Money spent: blank date means today, which the server reads. */
-export function moneyBody(amount: string, note: string, on = "") {
-  return { amount: amount.trim(), note: note.trim(), on };
+export function moneyBody(
+  amount: string,
+  note: string,
+  on = "",
+  historyId?: number | null,
+) {
+  const body: Record<string, string> = {
+    amount: amount.trim(),
+    note: note.trim(),
+    on,
+  };
+  if (historyId) body.history_id = String(historyId);
+  return body;
 }
 
 export type RolloverChoice = "roll" | "fresh";
@@ -157,3 +170,14 @@ export const rolloverBody = (choice: RolloverChoice) => ({ choice });
  */
 export const isoToday = () =>
   new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
+
+/** The hand-marked-day details to send: only what was typed, trimmed. */
+export function dressBody(f: Record<string, string>, inJar: boolean) {
+  const body: Record<string, string | boolean> = {};
+  for (const k of ["notes", "venue", "area", "tags", "url"]) {
+    const v = (f[k] ?? "").trim();
+    if (v) body[k] = v;
+  }
+  if (inJar) body.in_jar = true;
+  return body;
+}

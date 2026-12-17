@@ -2,7 +2,7 @@ import { ConfirmButton } from "@/components/ui/confirm-button";
 import { Panel, SectionHead } from "@/components/ui/panel";
 import { formatPaiseFixed } from "@/utils/money";
 import { instant } from "@/money/format";
-import { useDeleteFigure, useHistory } from "./api";
+import { useDeleteFigure, useHistory, useResetCard } from "./api";
 
 /**
  * A card's figures, newest first: when each was read and the outstanding it gave. Deleting one asks
@@ -12,6 +12,7 @@ import { useDeleteFigure, useHistory } from "./api";
 export function History({ cardId }: { cardId: string }) {
   const history = useHistory(cardId);
   const del = useDeleteFigure();
+  const reset = useResetCard();
   const rows = history.data?.histories ?? [];
   return (
     <section aria-labelledby="history-h" className="flex flex-col gap-3">
@@ -45,6 +46,24 @@ export function History({ cardId }: { cardId: string }) {
           <p role="alert" className="m-0 text-body-sm text-accent-red">
             {del.error.message}
           </p>
+        )}
+        {rows.length > 0 && (
+          <div className="flex flex-col gap-2">
+            <ConfirmButton
+              size="sm"
+              className="self-start"
+              disabled={reset.isPending}
+              confirmLabel="Clear all figures? This can't be undone"
+              onConfirm={() => reset.submit({ card_id: cardId })}
+            >
+              Clear history
+            </ConfirmButton>
+            {reset.error && (
+              <p role="alert" className="m-0 text-body-sm text-accent-red">
+                {reset.error.message}
+              </p>
+            )}
+          </div>
         )}
       </Panel>
     </section>

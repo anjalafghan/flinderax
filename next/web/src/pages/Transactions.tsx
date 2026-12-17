@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Panel, PillLink, SectionHead } from "@/components/ui/panel";
 import { segBarClass, segItemClass } from "@/components/ui/segmented";
 import { AddTxn } from "@/money/transactions/AddTxn";
+import { UncategorisedPayees } from "@/money/transactions/UncategorisedPayees";
 import { TxnRow } from "@/money/transactions/TxnRow";
 import { shiftMonth, todayIst, useTxns } from "@/money/transactions/api";
 import { isDates } from "@/money/transactions/categories";
@@ -82,6 +83,7 @@ export default function TransactionsPage() {
           </Panel>
         )}
       </section>
+      <UncategorisedPayees />
     </main>
   );
 }

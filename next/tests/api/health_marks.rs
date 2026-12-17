@@ -40,14 +40,15 @@ async fn add_and_read_back() {
     let r = post_as(&t, &s, "/api/health/add", json!({"kind": "checkup", "measured_on": "2026-11-02", "note": "all fine"})).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.text);
     let h = get_as(&t, &s, "/api/health").await.json;
-    assert_eq!(h["weight"], json!([{"on": "2026-09-13", "value_x10": 705}, {"on": "2026-12-01", "value_x10": 690}]));
-    assert_eq!(h["waist"], json!([{"on": "2026-12-01", "value_x10": 825}]));
+    assert_eq!(h["weight"], json!([{"mark_id": h["weight"][0]["mark_id"], "on": "2026-09-13", "value_x10": 705}, {"mark_id": h["weight"][1]["mark_id"], "on": "2026-12-01", "value_x10": 690}]));
+    assert_eq!(h["waist"], json!([{"mark_id": h["waist"][0]["mark_id"], "on": "2026-12-01", "value_x10": 825}]));
+    assert!(h["weight"][0]["mark_id"].as_str().is_some_and(|s| !s.is_empty()));
     assert_eq!(h["last_checkup"], "2026-11-02");
     assert_eq!((h["due"].clone(), h["next_due"].clone()), (Value::Null, json!("2027-03-01")));
     // A reading can be deleted.
     let r = post_as(&t, &s, "/api/health/add", json!({"kind": "weight", "measured_on": "2026-12-10", "value": "68.8"})).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.text);
-    let id: String = sqlx::query_scalar("SELECT mark_id FROM health_marks WHERE user_id = ? AND value_x10 = 688").bind(&s.user_id).fetch_one(&t.db).await.unwrap();
+    let id = get_as(&t, &s, "/api/health").await.json["weight"].as_array().unwrap().iter().find(|p| p["value_x10"] == 688).unwrap()["mark_id"].as_str().unwrap().to_string();
     let r = post_as(&t, &s, "/api/health/delete", json!({"mark_id": id})).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.text);
     assert_eq!(r.json["weight"].as_array().unwrap().len(), 2);

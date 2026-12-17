@@ -82,6 +82,7 @@ export function RegularCard({
             <EditAmount
               visitId={w.visit_id}
               initial={w.amount_raw}
+              initialPlace={w.place}
               onCancel={() => setEditing(null)}
               onSaved={() => {
                 setEditing(null);

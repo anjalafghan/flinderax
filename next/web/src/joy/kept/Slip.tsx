@@ -22,6 +22,7 @@ import {
   setCost,
   setLine,
   setWhen,
+  unshareDate,
   uploadPhoto,
 } from "./api";
 import { CalLink } from "./CalLink";
@@ -396,15 +397,27 @@ export function Slip({
   const whenSummary = useRef<HTMLElement>(null);
   const whenAct = useAction();
   const [at, setAt] = useStateFrom(h.planned_input, [h.planned_input]);
+  const [expected, setExpected] = useState("");
+  const shareAct = useAction();
   const [planned, setPlanned] = useState<PlannedView | null>(null);
   const saveWhen = (e: FormEvent) => {
     e.preventDefault();
     void whenAct.act(async () => {
-      const p = await setWhen(h.pair_ids, at);
+      const p = await setWhen(h.pair_ids, at, expected);
+      setExpected("");
       setPlanned(p);
       whenFold.setOpen(false);
       say(p.label ? "time saved ♥" : "time cleared", "ok");
       await refresh(`#k${h.id} .k-when-edit > summary`);
+    });
+  };
+
+  const [stopped, setStopped] = useState(false);
+  const stopSharing = () => {
+    void shareAct.act(async () => {
+      await unshareDate(h.id);
+      setStopped(true);
+      say("link stopped", "ok");
     });
   };
 
@@ -849,8 +862,47 @@ export function Slip({
                   </button>
                 </div>
                 <p className="k-hint">Empty it and save to clear the time.</p>
+                <label className="k-label" htmlFor={`we${h.id}`}>
+                  What do you expect it to cost?{" "}
+                  <span className="k-opt">optional</span>
+                </label>
+                <span className="k-money">
+                  <span aria-hidden="true">{currency}</span>
+                  <input
+                    className="k-field"
+                    id={`we${h.id}`}
+                    type="number"
+                    name="cost"
+                    inputMode="numeric"
+                    min={0}
+                    step={1}
+                    value={expected}
+                    onChange={(e) => setExpected(e.target.value)}
+                    placeholder={`now ${h.cost_est}`}
+                  />
+                </span>
+                <p className="k-hint">Left empty, it keeps the estimate it has.</p>
                 <Err text={whenAct.err} />
               </form>
+              {h.planned_label && (
+                <div className="k-when-form">
+                  {stopped ? (
+                    <p className="k-hint" role="status">
+                      The envelope link has stopped opening. Sharing it again makes a new one.
+                    </p>
+                  ) : (
+                    <button
+                      className="k-btn"
+                      type="button"
+                      disabled={shareAct.busy}
+                      onClick={stopSharing}
+                    >
+                      Stop sharing the envelope link
+                    </button>
+                  )}
+                  <Err text={shareAct.err} />
+                </div>
+              )}
             </details>
             <LinkPayment
               historyId={h.id}

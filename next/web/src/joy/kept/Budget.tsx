@@ -361,13 +361,20 @@ function OtherSpendFold({ v }: { v: HistoryView }) {
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState("");
   const [on, setOn] = useState("");
+  const [forDate, setForDate] = useState("");
+  // Kept dates this money could be about; a sealed one is not ours to see.
+  const dates = v.months
+    .flatMap((m) => m.items)
+    .filter((k) => !k.sealed)
+    .slice(0, 40);
   const submit = (e: FormEvent) => {
     e.preventDefault();
     void act(async () => {
-      const go = await addSpend(amount, note, on);
+      const go = await addSpend(amount, note, on, forDate ? Number(forDate) : null);
       setAmount("");
       setNote("");
       setOn("");
+      setForDate("");
       await finish(go, { focus: "#k-spend-list" });
     });
   };
@@ -409,6 +416,22 @@ function OtherSpendFold({ v }: { v: HistoryView }) {
             onChange={(e) => setOn(e.target.value)}
             aria-label="Date (blank is today)"
           />
+          {dates.length > 0 && (
+            <select
+              className="k-field"
+              name="history_id"
+              value={forDate}
+              onChange={(e) => setForDate(e.target.value)}
+              aria-label="For which date?"
+            >
+              <option value="">For which date? (optional)</option>
+              {dates.map((k) => (
+                <option key={k.id} value={k.id}>
+                  {k.title} · {k.day_label}
+                </option>
+              ))}
+            </select>
+          )}
           <button className="k-btn" type="submit" disabled={busy}>
             Add
           </button>
@@ -420,6 +443,7 @@ function OtherSpendFold({ v }: { v: HistoryView }) {
               setAmount("");
               setNote("");
               setOn("");
+              setForDate("");
             }}
           >
             Clear

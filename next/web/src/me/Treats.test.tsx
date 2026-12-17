@@ -67,6 +67,25 @@ describe("Treats", () => {
     expect(posts[0]).toEqual({ url: "/api/treats/enjoy", body: { treat_id: "t1", expect_unlocked_paise: 25_000 } });
   });
 
+  test("the jar can be turned off, and started when it is off", async () => {
+    const posts: Post[] = [];
+    serve(posts);
+    renderPage(<Treats />);
+    fireEvent.click(await screen.findByRole("button", { name: "Turn it off" }));
+    await waitFor(() => expect(posts.length).toBe(1));
+    expect(posts[0]).toEqual({ url: "/api/treats/settings", body: { on: false } });
+    cleanup();
+    treats.jar.on = false;
+    try {
+      renderPage(<Treats />);
+      fireEvent.click(await screen.findByRole("button", { name: "Start the treat jar" }));
+      await waitFor(() => expect(posts.length).toBe(2));
+      expect(posts[1]).toEqual({ url: "/api/treats/settings", body: { on: true } });
+    } finally {
+      treats.jar.on = true;
+    }
+  });
+
   test("Approve sends the proposal's figure", async () => {
     const posts: Post[] = [];
     serve(posts);

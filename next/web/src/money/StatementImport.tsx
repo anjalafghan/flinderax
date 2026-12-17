@@ -4,7 +4,10 @@ import { Input } from "@/components/ui/input";
 import { Panel, SectionHead, pillClass } from "@/components/ui/panel";
 import { Select } from "@/components/ui/select";
 import type { StatementResult } from "@/services/generated";
-import { useAccounts, useCards, useStatementUpload } from "./api";
+import type { StatementPreview } from "./StatementMapping";
+import { ApiError } from "@/services/api";
+import { useAccounts, useCards, useStatementUpload, useWrite } from "./api";
+import { type MappingDraft, MappingForm } from "./StatementMapping";
 
 /** The server's word for a file whose columns it can't place (a mapping screen is not ported). */
 function said(message: string): string {
@@ -28,14 +31,43 @@ export function StatementImport() {
   ];
   // The first account until one is picked.
   const target = picked || options[0]?.value || "";
-  const send = () => {
-    if (!file || !target) return;
-    const form = new FormData();
-    form.append("file", file, file.name);
+  const preview = useWrite<FormData, StatementPreview>("/api/ingest/statement/preview");
+  const [mapping, setMapping] = useState<StatementPreview | null>(null);
+  const form = (extra?: MappingDraft) => {
+    if (!file || !target) return null;
+    const f = new FormData();
+    f.append("file", file, file.name);
     const [kind, id] = [target.slice(0, target.indexOf(":")), target.slice(target.indexOf(":") + 1)];
-    form.append(kind === "card" ? "card_id" : "account_id", id);
+    f.append(kind === "card" ? "card_id" : "account_id", id);
+    if (extra) {
+      f.append("mapping", JSON.stringify(extra.mapping));
+      if (extra.saveProfile) {
+        f.append("save_profile", "true");
+        f.append("label", extra.label);
+      }
+    }
+    return f;
+  };
+  const send = () => {
+    const f = form();
+    if (!f) return;
     setResult(null);
-    upload.submit(form, setResult);
+    setMapping(null);
+    upload.submit(f, setResult);
+  };
+  const needsMapping = upload.error instanceof ApiError && upload.error.data !== null && (upload.error.data as { error?: string }).error === "needs_mapping";
+  const chooseColumns = () => {
+    const f = form();
+    if (f) preview.submit(f, setMapping);
+  };
+  const sendMapped = (draft: MappingDraft) => {
+    const f = form(draft);
+    if (!f) return;
+    setResult(null);
+    upload.submit(f, (r) => {
+      setResult(r);
+      setMapping(null);
+    });
   };
   return (
     <section aria-labelledby="statement-h" className="flex flex-col gap-3">
@@ -72,9 +104,22 @@ export function StatementImport() {
         )}
         {upload.error && (
           <p role="alert" className="m-0 text-body-sm text-accent-red">
-            {said(upload.error.message)}
+            {needsMapping ? "joy can't read this file's columns on its own." : said(upload.error.message)}
           </p>
         )}
+        {needsMapping && !mapping && (
+          <div>
+            <button type="button" className={pillClass} disabled={preview.isPending} onClick={chooseColumns}>
+              Choose the columns
+            </button>
+          </div>
+        )}
+        {preview.error && (
+          <p role="alert" className="m-0 text-body-sm text-accent-red">
+            {preview.error.message}
+          </p>
+        )}
+        {mapping && <MappingForm preview={mapping} pending={upload.isPending} onSubmit={sendMapped} onCancel={() => setMapping(null)} />}
       </Panel>
     </section>
   );

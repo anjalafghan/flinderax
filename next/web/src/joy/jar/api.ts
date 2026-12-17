@@ -205,6 +205,12 @@ export const jarApi = {
     post<DayPlan | null>(`${BASE}/tasks/${taskId}/done`, {
       done: done ? "1" : "0",
     }),
+  /** The envelope link for a kept date stops opening. */
+  unshare: (historyId: number) =>
+    post<unknown>(`${BASE}/history/${historyId}/unshare`, {}),
+  /** The envelope link for a slip (sent before anything was kept) stops opening. */
+  unshareSlip: (slipId: number) =>
+    post<unknown>(`${BASE}/slips/${slipId}/unshare`, {}),
   /** Put a day on a date that is already kept (`ids` is the comma-separated history ids). */
   when: (ids: string, at: string, cost = "") =>
     post<{ label: string; ics_url: string; partner: string }>(

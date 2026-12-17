@@ -44,3 +44,31 @@ export function sourceLabel(t: Pick<TxnRow, "source" | "on_statement">): string 
 
 /** A row's payee, as the page names it. */
 export const payeeOf = (t: Pick<TxnRow, "merchant">) => t.merchant?.trim() || "Unknown payee";
+
+// Payees with untagged spending, and the bulk re-file. The server's shapes (rules/payees.rs) are not
+// in generated.ts, so they are typed here.
+export type PayeeRow = {
+  payee: string;
+  count: number;
+  paise: number;
+  last_on: string;
+  share_bps: number;
+  suggestion: string | null;
+  sample: string;
+};
+export type PayeeList = { total_uncategorized_paise: number; covered_paise: number; payees: PayeeRow[] };
+export type CategorizePayee = { payee: string; category: string; remember?: boolean };
+
+export const payeeKeys = { all: ["ingest", "payees"] as const };
+
+export const usePayees = () =>
+  useQuery({
+    queryKey: payeeKeys.all,
+    queryFn: () => api.get<PayeeList>("/api/ingest/payees?status=uncategorized").then((r) => r.data),
+  });
+
+export const useCategorizePayee = () =>
+  useWrite<CategorizePayee, { updated: number }>("/api/ingest/payees/categorize", [...refreshed, payeeKeys.all]);
+
+/** Re-runs the import's categories on the statement rows. */
+export const useRecategorize = () => useWrite<Record<string, never>, { status: boolean; recategorized: number }>("/api/ingest/recategorize", [...refreshed, payeeKeys.all]);

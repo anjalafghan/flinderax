@@ -1,6 +1,7 @@
 import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { MoneyInput } from "@/components/ui/money-input";
 import { Bar, Kpi, Panel, SectionHead } from "@/components/ui/panel";
@@ -28,6 +29,7 @@ function goalLine(g: GoalOut, today: string): string {
 
 function ContributeForm({ goal, onDone }: { goal: GoalOut; onDone: () => void }) {
   const [amount, setAmount] = useState("");
+  const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
   const contribute = useContribute();
   const submit = (e: React.FormEvent) => {
@@ -35,13 +37,17 @@ function ContributeForm({ goal, onDone }: { goal: GoalOut; onDone: () => void })
     const paise = toPaise(amount);
     if (paise === null || paise === 0) return setError("Type an amount. A minus sign takes money out.");
     setError(null);
-    contribute.submit({ goal_id: goal.id, amount_paise: paise }, onDone);
+    contribute.submit({ goal_id: goal.id, amount_paise: paise, ...(note.trim() ? { note: note.trim() } : {}) }, onDone);
   };
   return (
     <form onSubmit={submit} noValidate className="flex flex-col gap-3 border-t border-separator pt-3">
       <div className="flex flex-col gap-1.5">
         <Label htmlFor={`contrib-${goal.id}`}>Amount put in</Label>
         <MoneyInput id={`contrib-${goal.id}`} value={amount} onChange={(e) => setAmount(e.target.value)} />
+      </div>
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor={`contrib-note-${goal.id}`}>Note (optional)</Label>
+        <Input id={`contrib-note-${goal.id}`} value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Diwali bonus" />
       </div>
       {(error ?? contribute.error?.message) && (
         <p role="alert" className="m-0 text-body-sm text-accent-red">

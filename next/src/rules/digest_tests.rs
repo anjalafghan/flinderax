@@ -85,7 +85,7 @@ fn people_and_health_add_counts_never_names() {
         day("d4", "Z", DateKind::Birthday, 12, 13),
     ];
     let followups = [fu("f1", "A", Some(today), false), fu("f2", "B", Some(date!(2026 - 12 - 14)), false), fu("f3", "A", Some(date!(2026 - 12 - 01)), false), fu("f4", "A", Some(today), true), fu("f5", "Z", Some(today), false)];
-    let marks = [MarkIn { kind: Kind::Weight, on: date!(2026 - 01 - 01), value_x10: Some(700) }];
+    let marks = [MarkIn { id: String::new(), kind: Kind::Weight, on: date!(2026 - 01 - 01), value_x10: Some(700) }];
     let c = with_people(DigestCounts::default(), &people, &dates, &followups, &marks, today);
     // Archived people (Z) count for nothing; a done follow-up neither.
     assert_eq!(c.today, KindCounts { birthdays: 1, days: 1, followups: 1, ..Default::default() });
@@ -97,7 +97,7 @@ fn people_and_health_add_counts_never_names() {
         let text = body(&c, slot).unwrap_or_default();
         assert!(!text.contains("Friend") && !text.contains("photos"), "{text}");
     }
-    let fresh = [MarkIn { kind: Kind::Weight, on: today, value_x10: Some(700) }, MarkIn { kind: Kind::Waist, on: today, value_x10: Some(800) }];
+    let fresh = [MarkIn { id: String::new(), kind: Kind::Weight, on: today, value_x10: Some(700) }, MarkIn { id: String::new(), kind: Kind::Waist, on: today, value_x10: Some(800) }];
     assert!(!with_people(DigestCounts::default(), &[], &[], &[], &fresh, today).health_due);
 }
 

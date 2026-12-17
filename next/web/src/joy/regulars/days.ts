@@ -140,3 +140,12 @@ export function apiMessage(
 
 /** "1 night" / "3 nights" */
 export const nightsWord = (n: number) => (n === 1 ? "night" : "nights");
+
+/** "₹1,200" or "₹1,200.50" back to rupees for an edit box ("1200", "1200.50"); "" when there is no number. */
+export function rupeesFromLabel(label: string): string {
+  // Keeps a fraction ("₹1,200.50" → "1200.50") so an edit that only changes the place keeps the paise.
+  const m = /\d[\d,]*(\.\d{1,2})?/.exec(label);
+  if (!m) return "";
+  const text = m[0].replace(/,/g, "");
+  return /\.0+$/.test(text) ? text.replace(/\.0+$/, "") : text;
+}
