@@ -75,12 +75,25 @@ export function Breakdown() {
         </div>
       )}
       <div className="flex flex-col gap-2">
-        <h3 id="months-h" className={listHead}>
-          Last 6 months
-        </h3>
+        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+          <h3 id="months-h" className={listHead}>
+            Last 6 months
+          </h3>
+          {/* The bars read the transactions, not the plan: money out, not Spent. */}
+          <ul aria-label="What the bars show" className="m-0 flex list-none gap-3 p-0 text-label-sm text-muted-foreground">
+            <li className="flex items-center gap-1.5">
+              <span aria-hidden className="size-2 rounded-full bg-accent-emerald" />
+              Money in
+            </li>
+            <li className="flex items-center gap-1.5">
+              <span aria-hidden className="size-2 rounded-full bg-accent-red" />
+              Money out
+            </li>
+          </ul>
+        </div>
         <ul aria-labelledby="months-h" className="m-0 grid list-none grid-cols-6 gap-2 p-0">
           {b.months.map((m) => (
-            <li key={m.month} aria-label={`${monthShort(m.month)}: in ${inr(m.in_paise)}, out ${inr(m.out_paise)}`} className="flex flex-col gap-1">
+            <li key={m.month} aria-label={`${monthShort(m.month)}: money in ${inr(m.in_paise)}, money out ${inr(m.out_paise)}`} className="flex flex-col gap-1">
               <div className="flex h-24 items-end justify-center gap-1" aria-hidden>
                 <span className="w-2.5 rounded-t-sm bg-accent-emerald" style={{ height: `${m.in_bps / 100}%` }} />
                 <span className="w-2.5 rounded-t-sm bg-accent-red" style={{ height: `${m.out_bps / 100}%` }} />

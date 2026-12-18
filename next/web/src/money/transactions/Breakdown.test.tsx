@@ -48,7 +48,10 @@ describe("Spending breakdown", () => {
     const payees = within(panel).getByRole("list", { name: "Top payees" });
     expect(within(payees).getAllByRole("listitem").map((li) => li.getAttribute("aria-label"))).toEqual(["SHOP EXAMPLE ₹900", "CAFE EXAMPLE ₹600"]);
     const months = within(panel).getByRole("list", { name: "Last 6 months" });
-    expect(within(months).getAllByRole("listitem").map((li) => li.getAttribute("aria-label"))).toEqual(["Nov: in ₹0, out ₹700", "Dec: in ₹50,000, out ₹1,600"]);
+    // The bars read the transactions, not the plan: "Money out", not "Spent".
+    expect(within(months).getAllByRole("listitem").map((li) => li.getAttribute("aria-label"))).toEqual(["Nov: money in ₹0, money out ₹700", "Dec: money in ₹50,000, money out ₹1,600"]);
+    const legend = within(panel).getByRole("list", { name: "What the bars show" });
+    expect(within(legend).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Money in", "Money out"]);
   });
 
   test("nothing spent yet says so", async () => {

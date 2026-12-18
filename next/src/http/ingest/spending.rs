@@ -1,7 +1,8 @@
 //! `GET /api/ingest/spending` (restore A7): Money › Spending's breakdown, summed by
 //! `rules::spending_breakdown`. "Spent" and its categories are the plan's own spending for this pay
 //! period (`rules::money::spending::spent_by_category`), so they never disagree with the allowance;
-//! payees and the six months read the user's transactions. Reads (settling first, as every plan read).
+//! payees and the six months read the user's transactions (so the page calls those bars "Money
+//! out", not "Spent"). Reads (settling first, as every plan read).
 
 use axum::{Extension, Json, extract::State};
 use time::Date;
@@ -28,7 +29,7 @@ fn first_of(idx: i32) -> Option<Date> {
 pub async fn get(State(state): State<AppState>, Extension((user_id, _)): User) -> Result<Json<SpendingBreakdown>, AppError> {
     let today = state.today();
     let mut planned = open_plan(&state, &user_id).await?;
-    // The plan's pay period (with no pay set up yet, the calendar month).
+    // The plan's pay period (with no pay set up yet, 30 days from today: `pay_period`).
     let (start, until) = (planned.plan.period.start, planned.plan.period.until);
     let spent = spent_by_category(&planned.input, &planned.plan.spending, start, planned.input.today);
     let since = first_of(month_index(today) - MONTHS + 1).unwrap_or(today).min(start);
