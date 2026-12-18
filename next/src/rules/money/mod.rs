@@ -289,5 +289,8 @@ mod golden;
 #[path = "plan_tests.rs"]
 mod plan_tests;
 #[cfg(test)]
+#[path = "office_travel_tests.rs"]
+mod office_travel_tests;
+#[cfg(test)]
 #[path = "plan_props.rs"]
 mod plan_props;

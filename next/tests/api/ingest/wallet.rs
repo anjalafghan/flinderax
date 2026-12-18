@@ -191,3 +191,36 @@ async fn a_wallet_is_never_spending_or_reserve() {
     let ok = post_as(&t, &s, "/api/account/create", json!({"name": "RWallet", "kind": "wallet", "role": "other"})).await;
     assert_eq!(ok.status, StatusCode::OK, "{}", ok.text);
 }
+
+/// S7-T1: with the Rail wallet's fares filed as office travel, a top-up into it pays the office
+/// travel budget down (HDFC holds less), its fares do not, and its money is kept for office travel.
+#[tokio::test]
+async fn a_top_up_into_the_rail_wallet_pays_the_office_travel_budget() {
+    let t = super::app().await;
+    let s = person(&t).await;
+    let h = hdfc(&t, &s).await;
+    let w = wallet(&t, &s).await;
+    sqlx::query(
+        "INSERT INTO commitments (commitment_id, user_id, label, amount_paise, day_of_month, account_id, category, bucket, frequency, spread, created_at)
+         VALUES ('office', ?, 'Office travel', 54000, 1, ?, 'office_travel', 'needs', 'monthly', 1, '2026-01-01T00:00:00Z')",
+    )
+    .bind(&s.user_id)
+    .bind(&h)
+    .execute(&t.db)
+    .await
+    .unwrap();
+    let left = |plan: &Value| plan["fixed"].as_array().unwrap().iter().find(|f| f["commitment_id"] == "office").map(|f| f["left_paise"].as_i64().unwrap());
+    let before = get_as(&t, &s, "/api/dashboard/summary").await.json;
+    assert_eq!(left(&before), Some(54_000), "{before}");
+    let bank = post_as(&t, &s, "/api/ingest/parse", json!({ "text": bank_top_up(today(), "300.00", "530512345690") })).await;
+    assert_eq!(bank.json["status"], "created", "{}", bank.text);
+    let credit = post_as(&t, &s, "/api/ingest/parse", json!({ "text": wallet_text(today(), "300.00", false, "300.00") })).await;
+    assert_eq!(row_of(&t, &credit).await, (Some(w.clone()), "transfer".to_string()));
+    let fare = post_as(&t, &s, "/api/ingest/parse", json!({ "text": wallet_text(today(), "15.00", true, "285.00") })).await;
+    assert_eq!(row_of(&t, &fare).await, (Some(w.clone()), "office_travel".to_string()));
+    let after = get_as(&t, &s, "/api/dashboard/summary").await.json;
+    assert_eq!(left(&after), Some(24_000), "the top-up paid ₹300; the fare paid nothing: {after}");
+    let wallet = after["accounts"].as_array().unwrap().iter().find(|a| a["account_id"] == w.as_str()).unwrap().clone();
+    assert_eq!((wallet["balance_paise"].as_i64(), wallet["free"]["paise"].as_i64()), (Some(28_500), Some(0)), "{wallet}");
+    assert_eq!(after["safe_to_spend"]["paise"], before["safe_to_spend"]["paise"], "free money never moved");
+}

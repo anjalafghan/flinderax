@@ -207,7 +207,8 @@ fn a_debit_that_may_pay_a_dates_rd() {
 }
 
 /// Section 2: a wallet's debits (a railway wallet's fares) are spending like the spending
-/// account's, and a fare filed as a spread payment's category pays it down; the wallet keeps the
+/// account's, and, from a wallet with no category of its own, a fare filed as a spread payment's
+/// category pays it down (a wallet kept for it does not: its top-up paid, S7-T1); the wallet keeps the
 /// `Other` role, so it is never half of a transfer.
 #[test]
 fn a_wallets_debits_are_spending_and_pay_down_a_spread() {
@@ -218,7 +219,8 @@ fn a_wallets_debits_are_spending_and_pay_down_a_spread() {
     ];
     let s = seen(rows, vec![spread("office", 2_000, "office_travel")], date!(2026 - 11 - 30), date!(2026 - 12 - 07));
     assert_eq!(s.spread_paid, vec![("office".into(), 2_000)]);
-    assert_eq!(s.spent, 1_000 + 1_500, "the fare past the spread, and the wallet's food");
+    // The fare past the spread is a need over-run (S7-T1), never the allowance's: only the food is.
+    assert_eq!(s.spent, 1_500, "the wallet's food");
 }
 
 #[test]

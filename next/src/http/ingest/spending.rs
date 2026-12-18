@@ -1,6 +1,7 @@
 //! `GET /api/ingest/spending` (restore A7): Money › Spending's breakdown, summed by
 //! `rules::spending_breakdown`. "Spent" and its categories are the plan's own spending for this pay
-//! period (`rules::money::spending::spent_by_category`), so they never disagree with the allowance;
+//! period plus what went on office travel (`rules::money::spending::shown_spent`, S7-T1), so they
+//! never disagree with the allowance;
 //! payees and the six months read the user's transactions (so the page calls those bars "Money
 //! out", not "Spent"). Reads (settling first, as every plan read).
 
@@ -12,7 +13,7 @@ use crate::{
     http::{auth::User, error::AppError},
     rules::{
         dates::{month_index, month_key_of_index, parse_ymd_prefix},
-        money::spending::spent_by_category,
+        money::spending::shown_spent,
         narration,
         spending_breakdown::{MONTHS, Row, SpendingBreakdown, breakdown},
     },
@@ -31,7 +32,7 @@ pub async fn get(State(state): State<AppState>, Extension((user_id, _)): User) -
     let mut planned = open_plan(&state, &user_id).await?;
     // The plan's pay period (with no pay set up yet, 30 days from today: `pay_period`).
     let (start, until) = (planned.plan.period.start, planned.plan.period.until);
-    let spent = spent_by_category(&planned.input, &planned.plan.spending, start, planned.input.today);
+    let (spent_paise, spent) = shown_spent(&planned.input, &planned.plan.spending, start, planned.input.today);
     let since = first_of(month_index(today) - MONTHS + 1).unwrap_or(today).min(start);
     let rows: Vec<RowCols> = sqlx::query_as(
         "SELECT occurred_on, direction, amount_paise, category, merchant, raw_text FROM transactions
@@ -49,5 +50,5 @@ pub async fn get(State(state): State<AppState>, Extension((user_id, _)): User) -
             Some(Row { on: parse_ymd_prefix(&on)?, debit: direction == "debit", amount_paise, category, payee })
         })
         .collect();
-    Ok(Json(breakdown(&rows, start, until, today, planned.plan.spending.spent_paise, &spent)))
+    Ok(Json(breakdown(&rows, start, until, today, spent_paise, &spent)))
 }

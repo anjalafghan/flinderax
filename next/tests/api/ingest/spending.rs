@@ -86,3 +86,34 @@ async fn spent_is_the_plans_spending() {
     assert_eq!(r.json["categories"][0]["category"], "food");
     assert_eq!(r.json["categories"][0]["paise"], 40_000);
 }
+
+/// S7-T1: office travel is a need with its own budget, never the allowance's, but what went on it is
+/// still spending here (the rickshaw and the fares, never a top-up): Spent is the allowance's spending
+/// plus it, and the categories still add up to Spent exactly.
+#[tokio::test]
+async fn office_travel_is_shown_as_spent_beside_the_allowance() {
+    let t = super::app().await;
+    let s = person(&t).await;
+    let acct = account(&t, &s, 0, None).await;
+    t.exec(&format!("UPDATE accounts SET role = 'spending' WHERE account_id = '{acct}'")).await;
+    sqlx::query(
+        "INSERT INTO commitments (commitment_id, user_id, label, amount_paise, day_of_month, account_id, category, bucket, frequency, spread, created_at)
+         VALUES (?, ?, 'Office travel', 54000, 1, ?, 'office_travel', 'needs', 'monthly', 1, '2026-01-01T00:00:00Z')",
+    )
+    .bind(format!("office-{}", s.user_id))
+    .bind(&s.user_id)
+    .bind(&acct)
+    .execute(&t.db)
+    .await
+    .unwrap();
+    row(&t, &s, &acct, "debit", 4_000, "office_travel", "RICKSHAW", 0).await;
+    row(&t, &s, &acct, "debit", 10_000, "food", "CAFE EXAMPLE", 0).await;
+    row(&t, &s, &acct, "debit", 30_000, "transfer", "RWALLET TOP UP", 0).await;
+
+    let plan = get_as(&t, &s, "/api/dashboard/summary").await.json;
+    assert_eq!(plan["spending"]["spent_paise"], 10_000, "the allowance never sees office travel");
+    let r = get_as(&t, &s, "/api/ingest/spending").await;
+    assert_eq!(r.json["out_paise"], 14_000, "{}", r.text);
+    let cats: Vec<(String, i64)> = r.json["categories"].as_array().unwrap().iter().map(|c| (c["category"].as_str().unwrap().to_string(), c["paise"].as_i64().unwrap())).collect();
+    assert_eq!(cats, [("food".to_string(), 10_000), ("office_travel".to_string(), 4_000)]);
+}

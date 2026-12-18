@@ -14,6 +14,7 @@ use super::calendar::commitment_dates;
 use super::envelopes::back_from_envelopes;
 use super::input::{BankRow, Bucket, CommitmentIn, PlanInput, Role};
 use super::period::{scale, Period};
+use super::questions::TOP_UP_DAYS;
 use crate::rules::alerts::is_spending;
 use crate::rules::pairing::{nearest_pairs, Dated};
 
@@ -21,8 +22,14 @@ use crate::rules::pairing::{nearest_pairs, Dated};
 pub const MATCH_DAYS: i64 = 3;
 
 /// Categories of spending the plan already holds on their own lines (bills, rent, EMIs, fees, the
-/// donation commitment), so a debit filed under one never counts against the allowance.
-pub const PLAN_HELD: [&str; 5] = ["bills", "rent", "emi", "fees", "donation"];
+/// donation commitment, office travel), so a debit filed under one never counts against the
+/// allowance: not within its line, and not past it either (an over-run is a need, S7-T1).
+pub const PLAN_HELD: [&str; 6] = ["bills", "rent", "emi", "fees", "donation", "office_travel"];
+
+/// The needs with a budget of their own, paid in bits (office travel, S7-T1): held like the rest of
+/// [`PLAN_HELD`], but what went on them is still shown as spending in Money › Spending
+/// ([`used_on_budgets`]), and a wallet filed under one keeps its money for it.
+pub const BUDGETED: [&str; 1] = ["office_travel"];
 
 /// Whether a debit of this category is spending out of the allowance.
 pub fn against_allowance(category: &str) -> bool {
@@ -62,7 +69,7 @@ impl Dated for BankRow {
 /// Whether a debit with this category can be the payment of a fixed payment: one the plan holds
 /// anyway or one nobody tagged yet. A tagged everyday spend is never taken for a bill.
 fn can_pay_commitment(category: &str) -> bool {
-    !against_allowance(category) || matches!(category, "uncategorized" | "other" | "people")
+    (!against_allowance(category) && !BUDGETED.contains(&category)) || matches!(category, "uncategorized" | "other" | "people")
 }
 
 /// Which debits pay a fixed payment of one of `spend_accounts`: for each due date in the window,
@@ -235,9 +242,15 @@ pub fn spend_seen_rows(input: &PlanInput, bank_rows: &[BankRow], from: Date, to:
         for a in input.answered_bills.iter().filter(|a| a.commitment_id == c.id && a.on >= from && a.on <= to) {
             got = got.saturating_add(a.amount.max(0).min(owed.saturating_sub(got).max(0)));
         }
+        // The wallets kept for it (S7-T1): a top-up into one pays it; their own fares never do (the
+        // top-up already counted).
+        let wallets: Vec<&str> = input.accounts.iter().filter(|a| !c.category.is_empty() && a.held_for() == Some(c.category.as_str())).map(|a| a.id.as_str()).collect();
+        let top_ups = top_ups_into(&rows, &wallets, &matched);
         for &i in &order {
             let r = rows[i];
-            if got >= owed || matched.contains(&i) || !r.debit || c.category.is_empty() || r.category != c.category {
+            let fare_from_its_wallet = wallets.contains(&r.account_id.as_str());
+            let its_debit = !c.category.is_empty() && r.category == c.category && !fare_from_its_wallet;
+            if got >= owed || matched.contains(&i) || !r.debit || !(its_debit || top_ups.contains(&i)) {
                 continue;
             }
             let take = r.amount.saturating_sub(covered[i]).min(owed.saturating_sub(got)).max(0);
@@ -265,6 +278,43 @@ pub fn spend_seen_rows(input: &PlanInput, bank_rows: &[BankRow], from: Date, to:
     let mut matched: Vec<String> = matched.iter().map(|&i| rows[i].txn_id.clone()).collect();
     matched.sort();
     SpendSeen { spent, paid, spread_paid, covered, matched }
+}
+
+/// Top-ups into one of `wallets` (S7-T1): each credit there filed `transfer` takes the nearest
+/// spending account debit filed `transfer` of its amount within [`TOP_UP_DAYS`], one to one (the
+/// pair `rules::money::questions::top_up_debit` filed). The indexes of those debits in `rows`. A
+/// debit with no credit (the wallet's text not read yet) pays nothing.
+fn top_ups_into(rows: &[&BankRow], wallets: &[&str], matched: &HashSet<usize>) -> HashSet<usize> {
+    if wallets.is_empty() {
+        return HashSet::new();
+    }
+    let credits: Vec<&BankRow> = rows.iter().copied().filter(|r| !r.debit && r.category == "transfer" && wallets.contains(&r.account_id.as_str())).collect();
+    let fits = |c: &&BankRow, d: &&BankRow| d.debit && d.role == Role::Spending && d.category == "transfer" && d.amount == c.amount;
+    let candidates: Vec<&BankRow> = rows.to_vec();
+    let pairs = nearest_pairs(&credits, &candidates, TOP_UP_DAYS, |c, d| fits(c, d), |_, d| (d.on, d.txn_id.clone()));
+    pairs.into_iter().map(|(_, d)| d).filter(|d| !matched.contains(d)).collect()
+}
+
+/// What went on the needs with a budget of their own ([`BUDGETED`], office travel) from `from` to
+/// `to`, by category: (category, paise, rows). Every debit filed under one from an account whose
+/// debits are spending (the spending account's rickshaw, the Rail wallet's fares), whether or not
+/// it paid the budget down: what was used. Never a top-up (that is a transfer) and never a
+/// pass-through row. Money › Spending shows these beside the allowance's spending (S7-T1).
+pub fn used_on_budgets(input: &PlanInput, from: Date, to: Date) -> Vec<(String, i64, i64)> {
+    let answered: HashSet<&str> = input.answered_bills.iter().map(|a| a.txn_id.as_str()).collect();
+    let mut by: Vec<(String, i64, i64)> = Vec::new();
+    for r in input.bank_rows.iter().filter(|r| {
+        r.debit && r.spends && !r.pass_through && r.on >= from && r.on <= to && BUDGETED.contains(&r.category.as_str()) && !answered.contains(r.txn_id.as_str())
+    }) {
+        match by.iter_mut().find(|c| c.0 == r.category) {
+            Some(c) => {
+                c.1 = c.1.saturating_add(r.amount);
+                c.2 += 1;
+            }
+            None => by.push((r.category.clone(), r.amount, 1)),
+        }
+    }
+    by
 }
 
 /// What [`spending_of`] counts as spent from `from` to `to`, by category: (category, paise, rows).
@@ -305,6 +355,17 @@ pub fn spent_by_category(input: &PlanInput, spending: &Spending, from: Date, to:
     let mut by = net_refunds(by);
     by.retain(|c| c.1 > 0);
     by
+}
+
+/// Money › Spending's "Spent" and its categories (S7-T1): the plan's spending against the allowance
+/// ([`spent_by_category`], adding up to `spending.spent_paise`) plus what went on the needs with a
+/// budget of their own ([`used_on_budgets`]), so the categories add up to the total exactly.
+pub fn shown_spent(input: &PlanInput, spending: &Spending, from: Date, to: Date) -> (i64, Vec<(String, i64, i64)>) {
+    let mut by = spent_by_category(input, spending, from, to);
+    let used = used_on_budgets(input, from, to);
+    let total = used.iter().map(|c| c.1).fold(spending.spent_paise, i64::saturating_add);
+    by.extend(used);
+    (total, by)
 }
 
 /// Money back (a refund, a negative line) taken off the categories so they add up to what was spent

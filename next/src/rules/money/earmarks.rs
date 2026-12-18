@@ -343,6 +343,12 @@ fn items_of(f: &EarmarksIn, a: &AccountIn) -> Vec<Item> {
             .fold(0i64, i64::saturating_add);
         out.push(item(EarmarkKind::CardMoney, "Card money", covered, None, false));
     }
+    // A wallet kept for a need with a budget (the Rail wallet, S7-T1) holds the rest for it.
+    if let Some(category) = a.held_for() {
+        let c = input.commitments.iter().find(|c| c.active && c.spread && c.category == category);
+        let label = c.map_or_else(|| category.to_string(), |c| c.label.clone());
+        out.push(item(EarmarkKind::FixedPayments, label, a.balance, c.map(|c| c.id.clone()), true));
+    }
     // An account kept for Dates holds the rest for Dates, after anything it holds as the reserve.
     if a.dates_purpose {
         out.push(item(EarmarkKind::Dates, "Kept for Dates", a.balance, None, true));

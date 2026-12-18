@@ -101,9 +101,21 @@ pub struct AccountIn {
     /// Where that balance came from (`accounts.balance_source`: `bank_text`, `statement`,
     /// `typed`...), for the freshness pill (S5-R11).
     pub balance_source: Option<String>,
+    /// The category its debits take when nothing else names one (`accounts.default_category`). A
+    /// wallet whose category the plan holds on its own line (the Rail wallet for office travel)
+    /// keeps its money for that line ([`AccountIn::held_for`], S7-T1).
+    pub default_category: Option<String>,
 }
 
 impl AccountIn {
+    /// The category an unlocked wallet keeps its money for (S7-T1): its default category, when that
+    /// is a need with a budget of its own (`spending::BUDGETED`, office travel). Its money is then
+    /// that need's, out of the spending pool; `None` for every other account.
+    pub fn held_for(&self) -> Option<&str> {
+        let c = self.default_category.as_deref()?;
+        (self.kind == Kind::Wallet && !self.locked && super::spending::BUDGETED.contains(&c)).then_some(c)
+    }
+
     /// As the one door reads it.
     pub fn account(&self) -> Account {
         Account { kind: self.kind, role: self.role, locked: self.locked, dates: self.dates_purpose }
@@ -624,7 +636,9 @@ pub struct Accounts<'a> {
 
 impl<'a> Accounts<'a> {
     pub fn of(accounts: &'a [AccountIn]) -> Self {
-        let unlocked = || accounts.iter().filter(|a| !a.locked);
+        // A wallet kept for a need with a budget (the Rail wallet, S7-T1) is that need's money,
+        // never spending money.
+        let unlocked = || accounts.iter().filter(|a| !a.locked && a.held_for().is_none());
         let reserve = unlocked().filter(|a| a.role == Role::Reserve).collect();
         let spend = if unlocked().any(|a| a.role == Role::Spending) {
             // C13-R2: the spending account itself first, then any wallet, whatever order they were

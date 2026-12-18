@@ -21,6 +21,7 @@ pub fn acct(id: &str, name: &str, paise: i64, locked: bool, role: Role) -> Accou
         kind: if locked { Kind::Fd } else { Kind::Bank },
         balance_as_of: None,
         balance_source: None,
+        default_category: None,
     }
 }
 

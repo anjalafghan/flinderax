@@ -1,0 +1,178 @@
+//! The office travel budget (S7-T1): a need paid in bits, held in HDFC until payday, paid down by
+//! office travel debits from bank accounts and by top-ups into the wallet kept for it (the Rail
+//! wallet), never by that wallet's own fares; it never touches the wants allowance, an over-run
+//! included. The five rows the owner approved, then the edges.
+
+use time::macros::date;
+use time::Date;
+
+use super::earmarks::EarmarkKind;
+use super::input::*;
+use super::spending::{spend_seen, spent_by_category, used_on_budgets};
+use super::test_fixtures::{acct, commitment, fixture, HDFC, KOTAK};
+use super::{plan, Plan};
+
+const WALLET: &str = "rwallet";
+const DAY: Date = date!(2026 - 10 - 02);
+
+/// The fixture with office travel as the owner has it: ₹540 a month, paid in bits from HDFC, and an
+/// empty Rail wallet whose fares are office travel.
+fn base() -> PlanInput {
+    let mut i = fixture();
+    i.commitments.retain(|c| c.label != "Office travel");
+    i.commitments.push(CommitmentIn { id: "office".into(), spread: true, category: "office_travel".into(), ..commitment("Office travel", 540, 1, Some(HDFC), Bucket::Needs) });
+    i.accounts.push(AccountIn { kind: Kind::Wallet, default_category: Some("office_travel".into()), ..acct(WALLET, "Rail wallet", 0, false, Role::Other) });
+    i
+}
+
+fn row(txn: &str, account: &str, debit: bool, amount: i64, category: &str) -> BankRow {
+    let (role, spends) = match account {
+        HDFC => (Role::Spending, true),
+        KOTAK => (Role::Reserve, false),
+        _ => (Role::Other, true),
+    };
+    BankRow { txn_id: txn.into(), on: DAY, amount, debit, account_id: account.into(), role, spends, category: category.into(), pass_through: false }
+}
+
+fn balance(i: &mut PlanInput, id: &str, by: i64) {
+    let a = i.accounts.iter_mut().find(|a| a.id == id).expect("the account");
+    a.balance += by;
+}
+
+/// What office travel still holds in HDFC.
+fn held(p: &Plan) -> i64 {
+    p.fixed.iter().find(|f| f.commitment_id == "office").map_or(0, |f| f.left_paise)
+}
+
+/// ₹40 by rickshaw from HDFC.
+fn rickshaw(i: &mut PlanInput) {
+    i.bank_rows.push(row("rick", HDFC, true, 4_000, "office_travel"));
+    balance(i, HDFC, -4_000);
+}
+
+/// ₹300 from HDFC into the Rail wallet: the bank's debit (filed `transfer` when it paired) and the
+/// wallet's credit.
+fn top_up(i: &mut PlanInput) {
+    i.bank_rows.push(row("top-hdfc", HDFC, true, 30_000, "transfer"));
+    i.bank_rows.push(row("top-wallet", WALLET, false, 30_000, "transfer"));
+    balance(i, HDFC, -30_000);
+    balance(i, WALLET, 30_000);
+}
+
+/// A ₹15 train fare from the wallet.
+fn fare(i: &mut PlanInput) {
+    i.bank_rows.push(row("fare", WALLET, true, 1_500, "office_travel"));
+    balance(i, WALLET, -1_500);
+}
+
+#[test]
+fn row_1_payday_holds_the_month_in_hdfc() {
+    let p = plan(&base());
+    assert_eq!(held(&p), 54_000);
+    assert!(p.in_hand.held.iter().any(|h| h.label == "Office travel" && h.paise == 54_000));
+}
+
+#[test]
+fn row_2_a_rickshaw_from_hdfc_lowers_the_hold_and_free_money_stays() {
+    let before = plan(&base());
+    let mut i = base();
+    rickshaw(&mut i);
+    let p = plan(&i);
+    assert_eq!(held(&p), 50_000);
+    assert_eq!(p.cash.free, before.cash.free);
+    assert_eq!(p.safe_to_spend.paise, before.safe_to_spend.paise);
+    assert_eq!(p.spending.spent_paise, before.spending.spent_paise, "never the wants allowance");
+}
+
+#[test]
+fn row_3_a_top_up_lowers_the_hold_and_the_wallet_shows_it() {
+    let mut i = base();
+    rickshaw(&mut i);
+    let before = plan(&i);
+    top_up(&mut i);
+    let p = plan(&i);
+    assert_eq!(held(&p), 20_000);
+    assert_eq!(p.cash.free, before.cash.free);
+    assert_eq!(p.safe_to_spend.paise, before.safe_to_spend.paise);
+    assert_eq!(p.spending.spent_paise, before.spending.spent_paise);
+    let w = p.accounts.iter().find(|a| a.account_id == WALLET).unwrap();
+    assert_eq!(w.balance_paise, 30_000);
+    // Its money is kept for office travel: not free spending money.
+    assert_eq!(w.free.paise, 0);
+    assert_eq!(w.earmarks.iter().map(|m| (m.kind, m.label.as_str(), m.paise)).collect::<Vec<_>>(), [(EarmarkKind::FixedPayments, "Office travel", 30_000)]);
+}
+
+#[test]
+fn row_4_a_fare_from_the_wallet_lowers_the_wallet_only_and_is_office_travel_spending() {
+    let mut i = base();
+    rickshaw(&mut i);
+    top_up(&mut i);
+    let before = plan(&i);
+    fare(&mut i);
+    let p = plan(&i);
+    assert_eq!(held(&p), 20_000, "the top-up already paid it");
+    assert_eq!(p.cash.free, before.cash.free);
+    assert_eq!(p.spending.spent_paise, before.spending.spent_paise);
+    assert_eq!(p.accounts.iter().find(|a| a.account_id == WALLET).unwrap().balance_paise, 28_500);
+    // What was used: the rickshaw and the fare, never the top-up.
+    let (from, to) = (p.period.start, i.today);
+    assert_eq!(used_on_budgets(&i, from, to), [("office_travel".to_string(), 5_500, 2)]);
+    assert!(spent_by_category(&i, &p.spending, from, to).iter().all(|c| c.0 != "office_travel" && c.0 != "transfer"));
+}
+
+#[test]
+fn row_5_an_over_run_comes_from_savings_never_the_wants_allowance() {
+    let mut i = base();
+    // HDFC holds just its spending pot and the savings move, so what goes past the hold shows.
+    let p = plan(&i);
+    let tight = p.cash.alloc_remaining + p.spending.left_paise - p.cash.free_before_top_up;
+    balance(&mut i, HDFC, tight);
+    let before = plan(&i);
+    assert_eq!(before.cash.alloc_to_move, before.cash.alloc_remaining, "the whole move fits");
+    for (n, paise) in [("a", 30_000), ("b", 30_000)] {
+        i.bank_rows.push(row(n, HDFC, true, paise, "office_travel"));
+        balance(&mut i, HDFC, -paise);
+    }
+    let p = plan(&i);
+    assert_eq!(held(&p), 0);
+    assert_eq!(p.spending.spread_paid[0].paid_paise, 54_000);
+    assert_eq!(p.spending.spent_paise, before.spending.spent_paise, "the ₹60 past the budget is a need");
+    assert_eq!(p.spending.personal_left_paise, before.spending.personal_left_paise);
+    assert_eq!(p.safe_to_spend.paise, before.safe_to_spend.paise);
+    assert_eq!(p.cash.alloc_to_move, before.cash.alloc_to_move - 6_000, "taken from the savings move");
+}
+
+#[test]
+fn a_cab_on_my_own_travel_never_pays_office_travel() {
+    let before = plan(&base());
+    let mut i = base();
+    i.bank_rows.push(row("cab", HDFC, true, 4_000, "travel"));
+    balance(&mut i, HDFC, -4_000);
+    let p = plan(&i);
+    assert_eq!(held(&p), 54_000);
+    assert_eq!(p.spending.spent_paise, before.spending.spent_paise + 4_000, "my travel is spending");
+}
+
+#[test]
+fn a_top_up_into_a_wallet_with_no_category_pays_nothing() {
+    let mut i = base();
+    i.accounts.iter_mut().find(|a| a.id == WALLET).unwrap().default_category = None;
+    top_up(&mut i);
+    let p = plan(&i);
+    assert_eq!(held(&p), 54_000);
+    assert_eq!(spend_seen(&i, p.period.start, i.today).spread_paid, [("office".to_string(), 0)]);
+}
+
+#[test]
+fn a_top_up_pays_only_once_and_only_with_its_wallets_credit() {
+    // The bank's debit alone (the wallet's text not read yet) pays nothing: free money never rises
+    // on half a story.
+    let mut i = base();
+    i.bank_rows.push(row("top-hdfc", HDFC, true, 30_000, "transfer"));
+    assert_eq!(spend_seen(&i, date!(2026 - 09 - 30), i.today).spread_paid, [("office".to_string(), 0)]);
+    // Two credits of the same amount pair with two debits, one each.
+    let mut i = base();
+    top_up(&mut i);
+    i.bank_rows.push(row("top-wallet-2", WALLET, false, 30_000, "transfer"));
+    assert_eq!(spend_seen(&i, date!(2026 - 09 - 30), i.today).spread_paid, [("office".to_string(), 30_000)]);
+}

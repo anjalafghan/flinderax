@@ -131,6 +131,7 @@ pub mod new {
             },
             balance_as_of: updated.map(|d| format!("{d}T04:30:00Z")),
             balance_source: None,
+            default_category: None,
         }
     }
 
