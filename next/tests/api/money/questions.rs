@@ -876,6 +876,8 @@ async fn a_split_is_typed_in_rupees() {
         let r = post_as(&t, &s, "/api/money/questions/answer", body, None).await;
         assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{why}: {}", r.text);
         assert_eq!(r.json["field"], "parts", "{why}");
+        // It says which part (review m3).
+        assert!(why == "one paisa over" || r.json["message"].as_str().unwrap().starts_with("Part 2: "), "{why}: {}", r.text);
     }
     let both = json!({"txn_id": txn, "parts": [{"kind": "invested", "amount": "31870", "amount_paise": 3_187_000}]});
     assert_eq!(post_as(&t, &s, "/api/money/questions/answer", both, None).await.status, StatusCode::UNPROCESSABLE_ENTITY);

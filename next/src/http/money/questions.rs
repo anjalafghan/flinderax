@@ -200,7 +200,8 @@ async fn row_categories(state: &AppState, user_id: &str, ids: &[&str]) -> Result
 /// `finish_write` (settle again, with the S2-R22 ratchet, then commit), so the plan it returns is
 /// the one the next GET shows.
 pub async fn answer(State(state): State<AppState>, Extension((user_id, _)): User, Json(body): Json<AnswerBody>) -> Result<Response, AppError> {
-    let parts = match body.parts.into_iter().map(AnswerPartIn::read).collect::<Result<Vec<_>, _>>() {
+    // A refusal says which part (review m3): "Part 2: That amount didn't look right."
+    let parts = match body.parts.into_iter().enumerate().map(|(i, p)| p.read().map_err(|e| format!("Part {}: {e}", i + 1))).collect::<Result<Vec<_>, _>>() {
         Ok(parts) => parts,
         Err(e) => return Ok(invalid_field("parts", e)),
     };
