@@ -53,8 +53,8 @@ pub async fn load_goals(conn: &mut SqliteConnection, user_id: &str, period_start
     load_goals_where(conn, user_id, period_start, false, None).await
 }
 
-/// [`load_goals`] as it stood on day `as_of`: a lump contribution (no `period_key`) dated after it
-/// is left out. The week's loader reads an ended week's plan this way, so money put into a goal
+/// [`load_goals`] as it stood on day `as_of`: a lump contribution (no `period_key`), take back,
+/// sweep or "Bought" dated after it is left out. The week's loader reads an ended week's plan this way, so money put into a goal
 /// after the week cannot move the share it is judged on (S4-R30).
 pub async fn load_goals_as_of(conn: &mut SqliteConnection, user_id: &str, period_start: Date, as_of: Date) -> sqlx::Result<Vec<GoalIn>> {
     load_goals_where(conn, user_id, period_start, false, Some(as_of)).await
@@ -73,14 +73,17 @@ pub async fn load_goals_where(conn: &mut SqliteConnection, user_id: &str, period
                            AND NOT (c.on_day >= ?2 AND EXISTS (SELECT 1 FROM take_backs t WHERE t.contribution_id = c.id))
                            AND NOT (c.on_day >= ?2 AND EXISTS (SELECT 1 FROM treat_jar j WHERE j.contribution_id = c.id AND j.kind = 'sweep'))), 0) AS before,
                 COALESCE((SELECT -SUM(amount_paise) FROM goal_contributions c WHERE c.goal_id = g.goal_id
-                           AND c.on_day >= ?2 AND EXISTS (SELECT 1 FROM take_backs t WHERE t.contribution_id = c.id)), 0) AS taken_back,
+                           AND c.on_day >= ?2 AND (?5 IS NULL OR c.on_day <= ?5)
+                           AND EXISTS (SELECT 1 FROM take_backs t WHERE t.contribution_id = c.id)), 0) AS taken_back,
                 COALESCE((SELECT SUM(amount_paise) FROM goal_contributions c WHERE c.goal_id = g.goal_id
-                           AND c.on_day >= ?2 AND EXISTS (SELECT 1 FROM treat_jar j WHERE j.contribution_id = c.id AND j.kind = 'sweep')), 0) AS swept,
+                           AND c.on_day >= ?2 AND (?5 IS NULL OR c.on_day <= ?5)
+                           AND EXISTS (SELECT 1 FROM treat_jar j WHERE j.contribution_id = c.id AND j.kind = 'sweep')), 0) AS swept,
                 g.hold,
                 EXISTS (SELECT 1 FROM goal_skips k WHERE k.goal_id = g.goal_id AND k.period_key = ?2) AS skipped,
                 g.repeat_months IS NOT NULL AND (EXISTS (SELECT 1 FROM goal_contributions c WHERE c.goal_id = g.goal_id AND c.period_key IS NULL
-                          AND c.note = ?3 AND c.amount_paise < 0 AND c.on_day >= ?2)
-                     OR EXISTS (SELECT 1 FROM take_backs t WHERE t.goal_id = g.goal_id AND t.reason = 'bought' AND t.on_day >= ?2)) AS bought,
+                          AND c.note = ?3 AND c.amount_paise < 0 AND c.on_day >= ?2 AND (?5 IS NULL OR c.on_day <= ?5))
+                     OR EXISTS (SELECT 1 FROM take_backs t WHERE t.goal_id = g.goal_id AND t.reason = 'bought' AND t.on_day >= ?2
+                          AND (?5 IS NULL OR t.on_day <= ?5))) AS bought,
                 g.monthly_paise AS monthly, g.repeat_months, g.safety_net
            FROM goals g WHERE g.user_id = ?1 AND g.archived = ?4 ORDER BY g.priority, g.name, g.goal_id",
     )
