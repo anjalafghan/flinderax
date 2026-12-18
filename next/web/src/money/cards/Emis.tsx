@@ -6,7 +6,8 @@ import { MoneyInput } from "@/components/ui/money-input";
 import { Panel, pillClass, SectionHead } from "@/components/ui/panel";
 import type { EmiRow } from "@/services/generated";
 import { cn } from "@/utils/cn";
-import { formatPaiseFixed, paiseToInput, toPaise } from "@/utils/money";
+import { refusalField } from "@/services/api";
+import { formatPaiseFixed, paiseToInput } from "@/utils/money";
 import { useCreateEmi, useDeleteEmi, useUpdateEmi, type EmiBody } from "./api";
 import { Labelled } from "@/components/ui/labelled";
 import { buttonPad } from "./styles";
@@ -21,19 +22,19 @@ function EmiForm({ cardId, emi, onDone }: { cardId: string; emi?: EmiRow; onDone
   const [principal, setPrincipal] = useState(emi ? paiseToInput(emi.remaining_principal_paise) : "");
   const [months, setMonths] = useState(emi ? String(emi.months_left) : "");
   const [typed, setTyped] = useState<{ field: string; message: string } | null>(null);
-  const errorFor = (f: string) => (typed?.field === f ? typed.message : null);
+  // A refusal of a figure is shown beside it; any other under the form.
+  const refusedAt = refusalField(write.error);
+  const errorFor = (f: string) => (typed?.field === f ? typed.message : refusedAt === f ? (write.error?.message ?? null) : null);
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (write.isPending) return;
     if (!label.trim()) return setTyped({ field: "label", message: "Give the EMI a name" });
-    const monthlyPaise = toPaise(monthly);
-    if (monthlyPaise === null || monthlyPaise < 0) return setTyped({ field: "monthly", message: "Type the monthly amount in rupees" });
-    const principalPaise = toPaise(principal);
-    if (principalPaise === null || principalPaise < 0) return setTyped({ field: "principal", message: "Type what is still owed in rupees" });
+    if (!monthly.trim()) return setTyped({ field: "monthly", message: "Type the monthly amount in rupees" });
+    if (!principal.trim()) return setTyped({ field: "remaining_principal", message: "Type what is still owed in rupees" });
     if (!/^\d{1,3}$/.test(months.trim())) return setTyped({ field: "months", message: "Type the months left, like 12" });
     setTyped(null);
-    const body: EmiBody = { label: label.trim(), monthly_paise: monthlyPaise, remaining_principal_paise: principalPaise, months_left: Number(months) };
+    const body: EmiBody = { label: label.trim(), monthly: monthly.trim(), remaining_principal: principal.trim(), months_left: Number(months) };
     if (emi) body.emi_id = emi.emi_id;
     else body.card_id = cardId;
     write.submit(body, onDone);
@@ -56,13 +57,13 @@ function EmiForm({ cardId, emi, onDone }: { cardId: string; emi?: EmiRow; onDone
       <Labelled id={`${ids}-monthly`} label="Each month (₹)" error={errorFor("monthly")}>
         {(p) => <MoneyInput {...p} value={monthly} onChange={(e) => setMonthly(e.target.value)} className="font-mono" />}
       </Labelled>
-      <Labelled id={`${ids}-principal`} label="Still owed (₹)" error={errorFor("principal")}>
+      <Labelled id={`${ids}-principal`} label="Still owed (₹)" error={errorFor("remaining_principal")}>
         {(p) => <MoneyInput {...p} value={principal} onChange={(e) => setPrincipal(e.target.value)} className="font-mono" />}
       </Labelled>
       <Labelled id={`${ids}-months`} label="Months left" error={errorFor("months")}>
         {(p) => <Input {...p} inputMode="numeric" autoComplete="off" value={months} placeholder="12" onChange={(e) => setMonths(e.target.value)} />}
       </Labelled>
-      {write.error && (
+      {write.error && refusedAt !== "monthly" && refusedAt !== "remaining_principal" && (
         <p role="alert" className="m-0 text-body-sm text-accent-red">
           {write.error.message}
         </p>

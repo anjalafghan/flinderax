@@ -9,7 +9,7 @@ import { Select } from "@/components/ui/select";
 import { ApiError } from "@/services/api";
 import type { CommitmentOut } from "@/services/generated";
 import { cn } from "@/utils/cn";
-import { paiseToInput, toPaise } from "@/utils/money";
+import { paiseToInput } from "@/utils/money";
 import { useAccounts, useCards } from "../api";
 import { CATEGORIES } from "../transactions/categories";
 import { todayIst } from "@/utils/day";
@@ -47,8 +47,8 @@ const payerOf = (c?: CommitmentOut) => (c?.card_id ? `${CARD}${c.card_id}` : (c?
 const cadenceOf = (c: CommitmentOut): Cadence => (c.frequency === "yearly" ? "yearly" : c.every_months > 1 ? "every" : "monthly");
 
 /**
- * Add or edit one fixed payment. One column on a phone. The amount is typed in rupees and sent as
- * paise (`toPaise`); a refusal from the server is shown beside the field it is about. `onDone` runs
+ * Add or edit one fixed payment. One column on a phone. The amount is sent in rupees as typed (the
+ * server reads them); a refusal from the server is shown beside the field it is about. `onDone` runs
  * once the save has landed (the plan and the list are refreshed by then).
  */
 export function PaymentForm({ payment, onDone }: { payment?: CommitmentOut; onDone: () => void }) {
@@ -85,14 +85,13 @@ export function PaymentForm({ payment, onDone }: { payment?: CommitmentOut; onDo
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (write.isPending) return;
-    const paise = toPaise(amount);
-    if (paise === null) return setTyped({ field: "amount", message: "Type the amount in rupees, like 1,499 or 1,499.50" });
+    if (!amount.trim()) return setTyped({ field: "amount", message: "Type the amount in rupees, like 1,499 or 1,499.50" });
     const dayText = day.trim();
     if (!/^\d{1,2}$/.test(dayText) || Number(dayText) < 1 || Number(dayText) > 31) return setTyped({ field: "day", message: "The day must be between 1 and 31" });
     setTyped(null);
     const body: CommitmentBody = {
       label: label.trim(),
-      amount_paise: paise,
+      amount: amount.trim(),
       day_of_month: Number(dayText),
       // Paid by a card: the server takes the card's pay-from account.
       account_id: payer && !payer.startsWith(CARD) ? payer : null,

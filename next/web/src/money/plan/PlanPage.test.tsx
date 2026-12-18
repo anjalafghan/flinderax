@@ -61,10 +61,10 @@ describe("PlanPage", () => {
     await waitFor(() => expect(posts.length).toBe(1));
     expect(posts[0]!.url).toBe("/api/plan/income/update");
     expect(posts[0]!.key).toBeTruthy();
-    expect(posts[0]!.body).toMatchObject({ income_id: "i1", label: "Salary", amount_paise: 16_000_000, day_of_month: 28, account_id: "hdfc" });
+    expect(posts[0]!.body).toMatchObject({ income_id: "i1", label: "Salary", amount: "1,60,000", day_of_month: 28, account_id: "hdfc" });
   });
 
-  test("a new income is added with paise and a day", async () => {
+  test("a new income is added with the rupees as typed and a day", async () => {
     const posts = serve([]);
     renderPage(<PlanPage />);
     const form = await screen.findByRole("form", { name: "Add income" });
@@ -73,7 +73,7 @@ describe("PlanPage", () => {
     fireEvent.change(within(form).getByLabelText("Day of month"), { target: { value: "5" } });
     fireEvent.click(within(form).getByRole("button", { name: "Add income" }));
     await waitFor(() => expect(posts.length).toBe(1));
-    expect(posts[0]).toMatchObject({ url: "/api/plan/income/create", body: { label: "Rent in", amount_paise: 1_200_000, day_of_month: 5, account_id: null } });
+    expect(posts[0]).toMatchObject({ url: "/api/plan/income/create", body: { label: "Rent in", amount: "12000", day_of_month: 5, account_id: null } });
   });
 
   test("every field from settings/get renders with its label", async () => {
@@ -88,7 +88,7 @@ describe("PlanPage", () => {
     }
   });
 
-  test("saving the settings sends the typed spending as basis points and the floor as paise", async () => {
+  test("saving the settings sends the spending and the floor as typed (the server reads them)", async () => {
     const posts = serve();
     renderPage(<PlanPage />);
     await screen.findByDisplayValue("25%");
@@ -97,7 +97,7 @@ describe("PlanPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
     await waitFor(() => expect(posts.length).toBe(1));
     expect(posts[0]!.url).toBe("/api/plan/settings/update");
-    expect(posts[0]!.body).toMatchObject({ spending_paise: 2_000_000, spending_bps: null, savings_floor_paise: 6_000_000, allocation_day: 10 });
+    expect(posts[0]!.body).toMatchObject({ spending: "20000", spending_paise: null, spending_bps: null, savings_floor: "60,000", savings_floor_paise: null, allocation_day: 10 });
   });
 
   test("a background refetch does not overwrite an open settings edit", async () => {

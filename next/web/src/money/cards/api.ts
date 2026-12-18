@@ -64,8 +64,9 @@ export type EmiBody = {
   card_id?: string;
   emi_id?: string;
   label: string;
-  monthly_paise: number;
-  remaining_principal_paise: number;
+  /** Rupees as typed: the server turns them into paise. */
+  monthly: string;
+  remaining_principal: string;
   months_left: number;
 };
 

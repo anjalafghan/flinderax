@@ -1,5 +1,4 @@
 // Rupee helpers and the settle-up wording. Pure.
-import { toPaise as parsePaise } from "@/utils/money";
 
 /** 150000 paise -> "₹1,500". */
 export function rupees(paise: number, symbol = "₹"): string {
@@ -31,13 +30,6 @@ export function datesMoney(paise: number, currency = "₹", zero?: string): stri
   return cents === 0
     ? `${sign}${currency}${grouped}`
     : `${sign}${currency}${grouped}.${String(cents).padStart(2, "0")}`;
-}
-
-/** "1,500", "₹1500" or "1500.50" -> paise, or null when it isn't a positive-or-zero amount. */
-export function toPaise(input: string): number | null {
-  const clean = input.replace(/[₹,\s]/g, "");
-  if (!/^\d+(\.\d{1,2})?$/.test(clean)) return null;
-  return parsePaise(clean);
 }
 
 export type Standing = {

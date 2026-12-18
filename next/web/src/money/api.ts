@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import api from "@/services/api";
 import type {
   AccountOut,
+  AnswerPartIn,
   AnswerWrite,
   CardList,
   ConfirmGroup,
@@ -104,7 +105,9 @@ export function useWrite<T, R = unknown>(url: string, also: readonly (readonly u
 }
 
 /** `dates`: "Dates" (O-4), spent from savings and the row filed under Dates. */
-export const useAnswer = () => useWrite<AnswerWrite>("/api/money/questions/answer");
+/** A picker's write, or a split whose amounts go as typed (`AnswerPartIn.amount`). */
+export type AnswerBody = AnswerWrite | { txn_id: string; parts: AnswerPartIn[] };
+export const useAnswer = () => useWrite<AnswerBody>("/api/money/questions/answer");
 export const useClearAnswer = () => useWrite<{ txn_id: string }>("/api/money/questions/clear");
 export const useSetBalance = () => useWrite<{ account_id: string; balance: string }>("/api/account/update_balance");
 export const useMovedLess = () => useWrite<{ move_id: string }>("/api/moves/less");

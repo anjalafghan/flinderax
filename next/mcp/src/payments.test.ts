@@ -3,7 +3,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { JoyClient } from "./client.ts";
 import { buildServer } from "./server.ts";
-import { paiseFromRupees, thisMonth } from "./payments.ts";
+import { thisMonth } from "./payments.ts";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 
@@ -74,13 +74,7 @@ async function connect(scopes: string[] | undefined, calls: Call[]) {
 
 const posts = (calls: Call[]) => calls.filter((c) => c.m === "POST" && c.p !== "/api/card/get_card");
 
-describe("rupees become paise without floats", () => {
-  test("whole and part rupees, commas", () => {
-    expect(paiseFromRupees("3,815")).toBe(381500);
-    expect(paiseFromRupees("7475.82")).toBe(747582);
-    expect(paiseFromRupees("0.5")).toBe(50);
-    for (const bad of ["", "-1", "1.234", "abc", "1e5"]) expect(() => paiseFromRupees(bad)).toThrow();
-  });
+describe("payments", () => {
   test("this month in India", () => {
     expect(thisMonth(new Date("2026-12-31T19:00:00Z"))).toBe("2027-01");
     expect(thisMonth(new Date("2026-12-16T10:00:00Z"))).toBe("2026-12");
@@ -96,7 +90,7 @@ describe("payment tools", () => {
     for (const t of ["money_payment_save", "money_payment_end", "money_card_days", "money_card_bill"]) expect(both.tools).toContain(t);
   });
 
-  test("save adds a payment paid by a card, its rupees sent as paise, keyed", async () => {
+  test("save adds a payment paid by a card, its rupees sent as typed, keyed", async () => {
     const calls: Call[] = [];
     const { call } = await connect(["money:read", "money:write"], calls);
     const res = await call("money_payment_save", {
@@ -113,7 +107,7 @@ describe("payment tools", () => {
     const c = posts(calls)[0]!;
     expect(c.p).toBe("/api/plan/commitment/create");
     expect(c.k).toBeTruthy();
-    expect(c.b).toEqual({ label: "AC EMI", amount_paise: 381500, day_of_month: 13, bucket: "savings", frequency: "monthly", card_id: "main", end_month: "2027-01" });
+    expect(c.b).toEqual({ label: "AC EMI", amount: "3,815", day_of_month: 13, bucket: "savings", frequency: "monthly", card_id: "main", end_month: "2027-01" });
   });
 
   test("save takes a category, and a retry of the same new payment is keyed the same (m6, m7)", async () => {
@@ -138,7 +132,9 @@ describe("payment tools", () => {
     expect(c.b).toMatchObject({ commitment_id: "ac", label: "AC EMI", amount_paise: 381500, day_of_month: 13, bucket: "savings", card_id: "main", start_month: "2026-11", end_month: "2027-01", paused_until: "2026-12" });
     // Paid from an account instead: the card is cleared.
     await call("money_payment_save", { commitment_id: "ac", paid_by_account_id: "hdfc", amount_rupees: "4000" });
-    expect(posts(calls)[1]!.b).toMatchObject({ account_id: "hdfc", card_id: "", amount_paise: 400000 });
+    // The rupees go as typed (the server reads them), in place of the stored paise.
+    expect(posts(calls)[1]!.b).toMatchObject({ account_id: "hdfc", card_id: "", amount: "4000" });
+    expect(posts(calls)[1]!.b).not.toHaveProperty("amount_paise");
   });
 
   test("a payment paid by both an account and a card is refused before sending", async () => {

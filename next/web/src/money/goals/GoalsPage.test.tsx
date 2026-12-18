@@ -136,7 +136,7 @@ describe("GoalsPage", () => {
     expect(posts[0]!.key).toBeTruthy();
     expect(posts[0]!.body).toMatchObject({
       name: "Emergency cushion",
-      target_paise: 15_000_000,
+      target: "1,50,000",
       target_date: "2027-06-01",
       bucket: "needs",
       priority: 2,
@@ -157,7 +157,8 @@ describe("GoalsPage", () => {
     fireEvent.change(screen.getByLabelText(/^By/), { target: { value: "2027-02-01" } });
     fireEvent.click(screen.getByRole("button", { name: "Add goal" }));
     await waitFor(() => expect(posts.length).toBe(1));
-    expect(posts[0]!.body).toMatchObject({ bucket: "wants", target_paise: 5_000_000, repeat_months: null });
+    expect(posts[0]!.body).toMatchObject({ bucket: "wants", target: "50000", repeat_months: null });
+    expect(posts[0]!.body).not.toHaveProperty("target_paise");
   });
 
   test("Archive gives a toast whose Undo brings the goal back", async () => {
@@ -171,17 +172,17 @@ describe("GoalsPage", () => {
     expect(posts[1]!.body).toEqual({ goal_id: "g1" });
   });
 
-  test("Contribute takes rupees through toPaise, a minus sign takes money out", async () => {
+  test("Contribute sends the rupees as typed (the server reads them), a minus sign takes money out", async () => {
     const posts = serve([goal({})]);
     page();
     fireEvent.click(await screen.findByRole("button", { name: "Put money in Laptop" }));
     fireEvent.change(screen.getByLabelText("Amount put in"), { target: { value: "2,500.50" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(posts.length).toBe(1));
-    expect(posts[0]).toMatchObject({ url: "/api/goals/contribute", body: { goal_id: "g1", amount_paise: 250_050 } });
+    expect(posts[0]).toMatchObject({ url: "/api/goals/contribute", body: { goal_id: "g1", amount: "2,500.50" } });
 
     fireEvent.click(await screen.findByRole("button", { name: "Put money in Laptop" }));
-    fireEvent.change(screen.getByLabelText("Amount put in"), { target: { value: "abc" } });
+    fireEvent.change(screen.getByLabelText("Amount put in"), { target: { value: "  " } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByRole("alert")).toBeTruthy();
     expect(posts.length).toBe(1);
@@ -219,7 +220,7 @@ describe("GoalsPage", () => {
     fireEvent.change(screen.getByLabelText("Note (optional)"), { target: { value: " Diwali bonus " } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(posts.length).toBe(1));
-    expect(posts[0]!.body).toEqual({ goal_id: "g1", amount_paise: 10_000, note: "Diwali bonus" });
+    expect(posts[0]!.body).toEqual({ goal_id: "g1", amount: "100", note: "Diwali bonus" });
   });
 
   test("a new safety-money goal can be the emergency fund and held in an account", async () => {

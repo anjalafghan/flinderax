@@ -10,14 +10,6 @@ import { MONEY, tool, type Ctx } from "./register.ts";
 const WRITE = ["money:write"];
 const ym = z.string().regex(/^\d{4}-\d{2}$/);
 
-/** "3,815" or "7475.82" rupees -> paise, as text (no float ever holds the amount). */
-export function paiseFromRupees(text: string): number {
-  const t = text.replace(/[,\s₹]/g, "");
-  const m = /^(\d{1,12})(?:\.(\d{1,2}))?$/.exec(t);
-  if (!m) throw new JoyError(`"${text}" is not an amount in rupees.`);
-  return Number(m[1]) * 100 + Number((m[2] ?? "").padEnd(2, "0"));
-}
-
 /** This month in India (`2026-12`). */
 export const thisMonth = (now: Date) => new Date(now.getTime() + 330 * 60_000).toISOString().slice(0, 7);
 
@@ -113,7 +105,8 @@ export function registerPayments(ctx: Ctx) {
       if (a.paid_by_account_id && a.paid_by_card_id) throw new JoyError("A payment is paid by an account or a card, not both.");
       const change: Record<string, unknown> = {};
       if (a.label !== undefined) change.label = a.label;
-      if (a.amount_rupees !== undefined) change.amount_paise = paiseFromRupees(a.amount_rupees);
+      // As typed: the server turns the rupees into paise.
+      if (a.amount_rupees !== undefined) change.amount = a.amount_rupees;
       if (a.day !== undefined) change.day_of_month = a.day;
       if (a.bucket !== undefined) change.bucket = a.bucket;
       if (a.category !== undefined) change.category = a.category;
@@ -127,11 +120,13 @@ export function registerPayments(ctx: Ctx) {
       if (a.paused_until !== undefined) change.paused_until = a.paused_until;
 
       if (a.commitment_id) {
-        const body = { ...asStored(await stored(a.commitment_id)), ...change };
+        const { amount_paise, ...kept } = asStored(await stored(a.commitment_id));
+        // A new amount stands in for the stored one (the server takes one of them).
+        const body = { ...kept, ...(change.amount === undefined ? { amount_paise } : {}), ...change };
         await client.post("/api/plan/commitment/update", body, `mcp-payment:${crypto.randomUUID()}`);
         return `Saved ${body.label}.`;
       }
-      for (const [k, name] of [["label", "label"], ["amount_paise", "amount_rupees"], ["day_of_month", "day"]] as const)
+      for (const [k, name] of [["label", "label"], ["amount", "amount_rupees"], ["day_of_month", "day"]] as const)
         if (change[k] === undefined) throw new JoyError(`A new payment needs ${name}.`);
       // Keyed by what it adds, so a retry of the same call adds one (m6).
       const res = (await client.post("/api/plan/commitment/create", change, `mcp-payment-new:${await shortHash(JSON.stringify(change))}`)) as { id?: string };

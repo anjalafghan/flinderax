@@ -18,6 +18,7 @@ mod recent;
 mod summary;
 mod take_backs;
 mod treats;
+mod typed;
 mod wants;
 mod taps;
 mod tap_shapes;

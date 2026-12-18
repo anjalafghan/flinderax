@@ -7,7 +7,7 @@ import { Label } from "@/components/ui/label";
 import { MoneyInput } from "@/components/ui/money-input";
 import { Select } from "@/components/ui/select";
 import type { GoalBucket, GoalOut } from "@/services/generated";
-import { paiseToInput, toPaise } from "@/utils/money";
+import { paiseToInput } from "@/utils/money";
 import { useAccounts } from "../api";
 import { useCreateGoal, useGoals, useUpdateGoal, type GoalBody } from "./api";
 
@@ -29,8 +29,9 @@ const REPEATS = [1, 2, 3, 4, 5, 6, 12, 24];
 const repeatLabel = (m: number) => (m === 1 ? "Every month" : m === 12 ? "Every year" : m === 24 ? "Every two years" : `Every ${m} months`);
 
 /**
- * Add or edit a goal (old `GoalsPanel.tsx` GoalForm, without the couple and wedding branches). Typed
- * rupees go through `toPaise`; the server checks the rest again and its refusal is shown as it is.
+ * Add or edit a goal (old `GoalsPanel.tsx` GoalForm, without the couple and wedding branches). The
+ * target is sent as typed; the server reads the rupees, checks the rest again, and its refusal is
+ * shown as it is.
  */
 export function GoalForm({ initial, onDone }: { initial?: GoalOut; onDone: () => void }) {
   const id = initial?.id ?? "new";
@@ -55,14 +56,13 @@ export function GoalForm({ initial, onDone }: { initial?: GoalOut; onDone: () =>
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    const amount = toPaise(target);
-    if (!name.trim() || amount === null || amount <= 0) return setError("Add a name and a target above ₹0.");
+    if (!name.trim() || !target.trim()) return setError("Add a name and a target above ₹0.");
     if (bucket === "wants" && !date) return setError("Say when you'd like it: it is put by month by month until then.");
     if (repeat && !date) return setError("Say when it is next due: a goal that comes round again needs a date.");
     setError(null);
     const body: GoalBody = {
       name: name.trim(),
-      target_paise: amount,
+      target: target.trim(),
       target_date: date || null,
       bucket,
       priority: Number(priority),

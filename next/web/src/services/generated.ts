@@ -1390,6 +1390,8 @@ goal_id: string | null,
  */
 commitment_id: string | null, };
 
+export type AnswerPartIn = { kind: AnswerKind, amount?: string, amount_paise?: number, goal_id?: string | null, commitment_id?: string | null, };
+
 export type DrawOut = { goal_id: string | null, commitment_id: string | null, due_on: string | null, amount_paise: number, 
 /**
  * The goal refills at this a month (0 for a set-aside).
@@ -1591,7 +1593,12 @@ goal_id?: string, name: string,
 /**
  * emergency | custom (default)
  */
-kind?: string, target_paise: number, target_date?: string, priority?: number, account_id?: string, 
+kind?: string, 
+/**
+ * The target as typed in rupees (read by `validate::paise_from_text`), or the old integer
+ * paise in `target_paise`: one of them.
+ */
+target?: string, target_paise?: number, target_date?: string, priority?: number, account_id?: string, 
 /**
  * needs (default; from savings by priority) | wants (a monthly amount from spending)
  */
@@ -1716,7 +1723,12 @@ export type CommitmentPayload = {
 /**
  * Required for update, ignored for create.
  */
-commitment_id?: string, label: string, amount_paise: number, day_of_month: number, account_id?: string, category?: string, 
+commitment_id?: string, label: string, 
+/**
+ * The amount as typed in rupees (read by `validate::paise_from_text`), or the old integer
+ * paise in `amount_paise`: one of them.
+ */
+amount?: string, amount_paise?: number, day_of_month: number, account_id?: string, category?: string, 
 /**
  * Defaults from the category when left out.
  */
@@ -1750,7 +1762,56 @@ export type IncomePayload = {
 /**
  * Required for update, ignored for create.
  */
-income_id?: string, label: string, amount_paise: number, day_of_month: number, account_id?: string, };
+income_id?: string, label: string, 
+/**
+ * The amount as typed in rupees, or the old integer paise in `amount_paise`: one of them.
+ */
+amount?: string, amount_paise?: number, day_of_month: number, account_id?: string, };
+
+export type SettingsBody = { spending?: string, savings_floor?: string, green_per_week?: string, 
+/**
+ * Monthly spending allowance as an amount. Set this or `spending_bps`, not both.
+ */
+spending_paise: number | null, 
+/**
+ * As a share of income in basis points (2500 = 25%). Neither set: the default share.
+ */
+spending_bps: number | null, 
+/**
+ * Day of the month the savings and needs money should have reached the reserve.
+ */
+allocation_day: number, 
+/**
+ * Savings in the reserve that card bills must not eat. `null` = no floor.
+ */
+savings_floor_paise: number | null, 
+/**
+ * Pay periods over which an overspend is paid back.
+ */
+recovery_months: number, 
+/**
+ * 0 = Sunday .. 6 = Saturday. Left out of a save: Monday.
+ */
+week_start: number, 
+/**
+ * Post salary and fixed payments to balances on their dates.
+ */
+auto_post: boolean, 
+/**
+ * Money left a week at or above this is "green". Left out of a save, the stored value stays;
+ * 0 puts the default back.
+ */
+green_per_week_paise?: number | null, 
+/**
+ * Pay arriving on or after this day is next month's money. Left out of a save, the stored
+ * value stays; 0 puts the default back.
+ */
+pays_next_month_from_day?: number | null, 
+/**
+ * Names on the holder's own accounts, one per line (or comma-separated): money to or from them
+ * is a transfer. Left out of a save, the stored value stays.
+ */
+holder_names?: string | null, };
 
 export type SurplusOut = { reserve: SparePlan, };
 

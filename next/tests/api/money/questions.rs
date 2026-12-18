@@ -851,3 +851,26 @@ async fn a_bank_row_comes_with_its_ready_picker() {
     let gift = row(format!("{p}gift"));
     assert_eq!((gift["guess"].as_str(), gift["picker"].is_null()), (Some("savings"), true), "{gift}");
 }
+
+/// A split's amounts come as typed in rupees; the server reads them (never the web).
+#[tokio::test]
+async fn a_split_is_typed_in_rupees() {
+    let t = app().await;
+    let s = person(&t).await;
+    let p = seed_gold(&t, &s).await;
+    let txn = format!("{p}gold");
+    let typed = |a: &str, b: &str| json!({"txn_id": txn, "parts": [{"kind": "invested", "amount": a}, {"kind": "moved_to_spending", "amount": b}]});
+    for (body, why) in [(typed("30,000", "1,870.5"), "one paisa over"), (typed("30,000", "abc"), "not an amount"), (typed("30,000", ""), "blank")] {
+        let r = post_as(&t, &s, "/api/money/questions/answer", body, None).await;
+        assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{why}: {}", r.text);
+        assert_eq!(r.json["field"], "parts", "{why}");
+    }
+    let both = json!({"txn_id": txn, "parts": [{"kind": "invested", "amount": "31870", "amount_paise": 3_187_000}]});
+    assert_eq!(post_as(&t, &s, "/api/money/questions/answer", both, None).await.status, StatusCode::UNPROCESSABLE_ENTITY);
+    let r = post_as(&t, &s, "/api/money/questions/answer", typed("₹30,000", "1,870"), None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    let list = get_as(&t, &s, "/api/money/questions").await.json;
+    let q = list.as_array().unwrap().iter().find(|q| q["txn_id"] == txn).unwrap();
+    let amounts: Vec<i64> = q["parts"].as_array().unwrap().iter().map(|x| x["amount_paise"].as_i64().unwrap()).collect();
+    assert_eq!(amounts, [3_000_000, 187_000]);
+}

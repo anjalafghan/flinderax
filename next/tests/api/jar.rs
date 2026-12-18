@@ -256,3 +256,26 @@ async fn join_survives_concurrent_writes() {
     db.close().await;
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// The partner's share and a settling up are typed in rupees and read by the server.
+#[tokio::test]
+async fn dates_money_is_typed_in_rupees() {
+    let t = common::app().await;
+    let n = common::COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let (a, _b, couple_id) = couple(&t, &format!("typeda{n}"), &format!("typedb{n}")).await;
+    let r = post_as(&t, "/api/joy/partner", &a, json!({"partner": "₹2,000.5"})).await;
+    assert!(r.status.is_success(), "{}", r.text);
+    let share: String = sqlx::query_scalar("SELECT value FROM joy_settings WHERE couple_id = ? AND key = 'COVERS_1'").bind(&couple_id).fetch_one(&t.db).await.unwrap();
+    assert_eq!(share, "200050");
+    let r = post_as(&t, "/api/joy/partner", &a, json!({"partner": "2.345"})).await;
+    assert_eq!((r.status, r.json["field"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some("partner")), "{}", r.text);
+
+    let r = post_as(&t, "/api/joy/settle", &a, json!({"you_paid": true, "amount": "1,500.25", "note": "dinner"})).await;
+    assert!(r.status.is_success(), "{}", r.text);
+    let paid: i64 = sqlx::query_scalar("SELECT amount_paise FROM joy_settlements WHERE couple_id = ?").bind(&couple_id).fetch_one(&t.db).await.unwrap();
+    assert_eq!(paid, 150_025);
+    for bad in ["0", "abc", ""] {
+        let r = post_as(&t, "/api/joy/settle", &a, json!({"you_paid": true, "amount": bad})).await;
+        assert_eq!((r.status, r.json["field"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some("amount")), "{bad}: {}", r.text);
+    }
+}

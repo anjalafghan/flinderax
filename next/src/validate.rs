@@ -36,6 +36,51 @@ pub fn paise_from_text(text: &str) -> Result<i64, String> {
     Ok(total)
 }
 
+/// One amount sent either as typed rupees (`text`, read by [`paise_from_text`]) or as integer paise
+/// (older clients), never both; `Ok(None)` when neither came.
+pub fn text_or_paise(text: Option<&str>, paise: Option<i64>) -> Result<Option<i64>, String> {
+    match (text, paise) {
+        (Some(_), Some(_)) => Err("Give the amount once: as typed, or in paise.".into()),
+        (Some(t), None) => paise_from_text(t).map(Some),
+        (None, p) => Ok(p),
+    }
+}
+
+/// [`text_or_paise`] for an amount that must be given: `what` names it in the refusal.
+pub fn required_amount(text: Option<&str>, paise: Option<i64>, what: &str) -> Result<i64, String> {
+    text_or_paise(text, paise)?.ok_or_else(|| format!("Type {what} in rupees."))
+}
+
+/// A typed amount that may be negative ("-500" takes money out): a leading minus, then
+/// [`paise_from_text`].
+pub fn signed_paise_from_text(text: &str) -> Result<i64, String> {
+    let t = text.trim();
+    match t.strip_prefix('-').or_else(|| t.strip_prefix('−')) {
+        Some(rest) if !rest.trim_start().starts_with('-') => paise_from_text(rest).map(|p| -p),
+        Some(_) => Err("That amount didn't look right.".into()),
+        None => paise_from_text(t),
+    }
+}
+
+/// An allowance typed as an amount ("18,875") or a share of pay ("25%", "22.5 %"): `Ok(Ok(paise))`
+/// or `Ok(Err(basis points))` (2500 = 25%, at most 100%). Works on the digits, never on a float.
+pub fn amount_or_share_from_text(text: &str) -> Result<Result<i64, i64>, String> {
+    let t = text.trim();
+    let Some(num) = t.strip_suffix('%') else { return paise_from_text(t).map(Ok) };
+    let wrong = || "A share is a percentage like 25% (at most 100%).".to_string();
+    let num = num.trim();
+    let (whole, frac) = num.split_once('.').unwrap_or((num, ""));
+    let digits = |s: &str| s.chars().all(|c| c.is_ascii_digit());
+    if whole.is_empty() || whole.len() > 3 || frac.len() > 2 || !digits(whole) || !digits(frac) {
+        return Err(wrong());
+    }
+    let bps = whole.parse::<i64>().map_err(|_| wrong())? * 100 + format!("{frac:0<2}").parse::<i64>().map_err(|_| wrong())?;
+    if bps > 10_000 {
+        return Err(wrong());
+    }
+    Ok(Err(bps))
+}
+
 /// Paise as the plain text an input field holds: "1200" or "1200.50" (no symbol, no commas).
 pub fn plain_rupees(paise: i64) -> String {
     let sign = if paise < 0 { "-" } else { "" };
@@ -89,6 +134,27 @@ pub fn months(m: i64) -> Result<i64, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn typed_amounts() {
+        assert_eq!(text_or_paise(Some("1,234.5"), None), Ok(Some(123_450)));
+        assert_eq!(text_or_paise(None, Some(7)), Ok(Some(7)));
+        assert_eq!(text_or_paise(None, None), Ok(None));
+        assert!(text_or_paise(Some("1"), Some(100)).is_err());
+        assert_eq!(required_amount(None, None, "the amount"), Err("Type the amount in rupees.".into()));
+        assert_eq!(signed_paise_from_text("-₹1,500.25"), Ok(-150_025));
+        assert_eq!(signed_paise_from_text(" 250 "), Ok(25_000));
+        assert!(signed_paise_from_text("--5").is_err());
+        assert!(signed_paise_from_text("-").is_err());
+        assert_eq!(amount_or_share_from_text("18,875"), Ok(Ok(1_887_500)));
+        assert_eq!(amount_or_share_from_text("25%"), Ok(Err(2_500)));
+        assert_eq!(amount_or_share_from_text("22.5 %"), Ok(Err(2_250)));
+        assert_eq!(amount_or_share_from_text("0.07%"), Ok(Err(7)));
+        assert_eq!(amount_or_share_from_text("100%"), Ok(Err(10_000)));
+        for bad in ["100.01%", "%", "1.234%", "abc%", "-5%", "1000%"] {
+            assert!(amount_or_share_from_text(bad).is_err(), "{bad}");
+        }
+    }
 
     #[test]
     fn bounds() {

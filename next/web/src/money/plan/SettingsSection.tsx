@@ -7,8 +7,8 @@ import { Label } from "@/components/ui/label";
 import { MoneyInput } from "@/components/ui/money-input";
 import { Panel, SectionHead } from "@/components/ui/panel";
 import { Select } from "@/components/ui/select";
-import type { PlanSettings } from "@/services/generated";
-import { formatPercent, paiseToInput, parseAmountOrPercent, toPaise } from "@/utils/money";
+import type { PlanSettings, SettingsBody } from "@/services/generated";
+import { formatPercent, paiseToInput } from "@/utils/money";
 import { SETTING_LABELS, useResetSettings, useSaveSettings, useSettings } from "./api";
 
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -46,15 +46,11 @@ const wholeIn = (text: string, lo: number, hi: number): number | null => {
   return n >= lo && n <= hi ? n : null;
 };
 
-/** The typed fields as the server's body, or what is wrong with them. */
-function check(f: Fields): PlanSettings | string {
-  const spend = parseAmountOrPercent(f.spending);
-  if (spend.kind === "invalid") return "Spending is an amount like 18875 or a share like 25%.";
-  const floor = f.floor.trim() ? toPaise(f.floor) : null;
-  if (floor !== null && floor < 0) return "The savings floor is ₹0 or more.";
-  if (f.floor.trim() && floor === null) return "The savings floor is an amount like 50000.";
-  const green = f.green.trim() ? toPaise(f.green) : 0;
-  if (green === null || green < 0) return "A good week is an amount like 3000.";
+/**
+ * The typed fields as the server's body, or what is wrong with them. The allowance, the savings floor
+ * and a good week go as typed: the server reads the rupees (or the share) and names a figure it can't.
+ */
+function check(f: Fields): SettingsBody | string {
   const allocDay = wholeIn(f.allocDay, 1, 31);
   if (allocDay === null) return "The savings move day is 1 to 31.";
   const months = wholeIn(f.months, 1, 24);
@@ -62,15 +58,17 @@ function check(f: Fields): PlanSettings | string {
   const paysNext = f.paysNext.trim() ? wholeIn(f.paysNext, 1, 31) : 0;
   if (paysNext === null) return "The pay day is 1 to 31 (empty for the usual).";
   return {
-    spending_paise: spend.kind === "amount" ? spend.paise : null,
-    spending_bps: spend.kind === "percent" ? spend.bps : null,
+    // Empty: the usual share. Empty floor: none. Empty good week: the usual.
+    spending: f.spending.trim(),
+    spending_paise: null,
+    spending_bps: null,
+    savings_floor: f.floor.trim(),
+    savings_floor_paise: null,
+    green_per_week: f.green.trim(),
     allocation_day: allocDay,
-    savings_floor_paise: floor,
     recovery_months: months,
     week_start: Number(f.weekStart),
     auto_post: f.autoPost,
-    // 0 puts the usual back.
-    green_per_week_paise: green,
     pays_next_month_from_day: paysNext,
     holder_names: f.holders,
   };

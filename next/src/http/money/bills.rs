@@ -125,7 +125,7 @@ pub async fn add_suggestion(State(state): State<AppState>, Extension((user_id, _
     let n = r.as_payment().ok_or_else(|| unprocessable(r.by_hand.clone().unwrap_or_default()).into_response())?;
     let body = CommitmentPayload {
         label: n.label,
-        amount_paise: n.amount_paise,
+        amount_paise: Some(n.amount_paise),
         day_of_month: n.day_of_month,
         category: Some(n.category),
         bucket: Some(n.bucket.into()),

@@ -76,14 +76,47 @@ pub struct QuestionView {
     pub said: Vec<SaidPart>,
 }
 
+/// One part as sent: its amount as typed in rupees (`amount`, read by `validate::paise_from_text`)
+/// or in integer paise (`amount_paise`, as the picker's writes carry it), one of them.
+#[derive(Debug, Deserialize, ts_rs::TS)]
+pub struct AnswerPartIn {
+    pub kind: AnswerKind,
+    #[serde(default)]
+    #[ts(optional)]
+    pub amount: Option<String>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub amount_paise: Option<i64>,
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub goal_id: Option<String>,
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub commitment_id: Option<String>,
+}
+
+impl AnswerPartIn {
+    fn read(self) -> Result<AnswerPart, String> {
+        let amount_paise = crate::validate::required_amount(self.amount.as_deref(), self.amount_paise, "each part's amount")?;
+        Ok(AnswerPart { kind: self.kind, amount_paise, goal_id: self.goal_id, commitment_id: self.commitment_id })
+    }
+}
+
 #[derive(Debug, Deserialize)]
 pub struct AnswerBody {
     pub txn_id: String,
-    pub parts: Vec<AnswerPart>,
+    pub parts: Vec<AnswerPartIn>,
     /// "Dates" (O-4): spent from savings, and the row is filed under Dates (unless its category is
     /// locked) so "Was this one date?" can tie it to the date. Only with `want_from_savings` parts.
     #[serde(default)]
     pub dates: bool,
+}
+
+/// [`AnswerBody`] with its amounts read.
+struct Answer {
+    txn_id: String,
+    parts: Vec<AnswerPart>,
+    dates: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -168,6 +201,11 @@ async fn row_categories(state: &AppState, user_id: &str, ids: &[&str]) -> Result
 /// `finish_write` (settle again, with the S2-R22 ratchet, then commit), so the plan it returns is
 /// the one the next GET shows.
 pub async fn answer(State(state): State<AppState>, Extension((user_id, _)): User, Json(body): Json<AnswerBody>) -> Result<Response, AppError> {
+    let parts = match body.parts.into_iter().map(AnswerPartIn::read).collect::<Result<Vec<_>, _>>() {
+        Ok(parts) => parts,
+        Err(e) => return Ok(invalid_field("parts", e)),
+    };
+    let body = Answer { txn_id: body.txn_id, parts, dates: body.dates };
     let (mut tx, s) = begin_write_settled(&state, &user_id).await?;
     let Some(q) = s.plan.questions.iter().find(|q| q.txn_id == body.txn_id) else { return Err(not_found("No such question")) };
     // Money from before is answered for what is still open of it, and only while some is.

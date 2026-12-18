@@ -4,7 +4,7 @@
 import { useQuery } from "@tanstack/react-query";
 
 import api from "@/services/api";
-import type { IdOut, IncomeOut, IncomePayload, PlanSettings } from "@/services/generated";
+import type { IdOut, IncomeOut, IncomePayload, PlanSettings, SettingsBody } from "@/services/generated";
 import type { Sendable } from "@/utils/sendable";
 import { useWrite } from "../api";
 
@@ -24,7 +24,7 @@ export type IncomeBody = Sendable<IncomePayload>;
 export const useCreateIncome = () => useWrite<IncomeBody, IdOut>("/api/plan/income/create", [planPageKeys.incomes]);
 export const useUpdateIncome = () => useWrite<IncomeBody>("/api/plan/income/update", [planPageKeys.incomes]);
 export const useDeleteIncome = () => useWrite<{ id: string }>("/api/plan/income/delete", [planPageKeys.incomes]);
-export const useSaveSettings = () => useWrite<PlanSettings>("/api/plan/settings/update", [planPageKeys.settings]);
+export const useSaveSettings = () => useWrite<SettingsBody>("/api/plan/settings/update", [planPageKeys.settings]);
 export const useResetSettings = () => useWrite<Record<string, never>>("/api/plan/settings/reset", [planPageKeys.settings]);
 
 /**

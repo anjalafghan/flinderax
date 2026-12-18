@@ -1,31 +1,5 @@
 import { describe, expect, it, test } from "bun:test";
-import { formatCompactINR, formatINR, formatPaiseFixed, formatPercent, formatWholeINR, paiseToInput, parseAmountOrPercent, toPaise } from "@/utils/money";
-
-describe("toPaise", () => {
-  it("parses whole and decimal rupees without float error", () => {
-    expect(toPaise("1234")).toBe(123400);
-    expect(toPaise("1234.5")).toBe(123450);
-    expect(toPaise("1234.05")).toBe(123405);
-    expect(toPaise("0.07")).toBe(7);
-    expect(toPaise("19.99")).toBe(1999);
-    expect(toPaise(".5")).toBe(50);
-  });
-
-  it("ignores ₹, commas and spaces", () => {
-    expect(toPaise("₹ 61,488")).toBe(6148800);
-    expect(toPaise("1,23,456.78")).toBe(12345678);
-  });
-
-  it("allows negatives (balances can be overdrawn)", () => {
-    expect(toPaise("-50")).toBe(-5000);
-  });
-
-  it("rejects anything that is not a plain amount", () => {
-    for (const bad of ["", " ", "abc", "12.345", "1.2.3", "--5", "-", "."]) {
-      expect(toPaise(bad)).toBeNull();
-    }
-  });
-});
+import { formatCompactINR, formatINR, formatPaiseFixed, formatPercent, formatWholeINR, paiseToInput } from "@/utils/money";
 
 describe("formatINR", () => {
   it("uses Indian grouping and drops zero paise", () => {
@@ -38,10 +12,9 @@ describe("formatINR", () => {
 });
 
 describe("paiseToInput", () => {
-  it("round-trips through toPaise", () => {
-    for (const p of [0, 7, 50, 100, 123405, 123450, -5000]) {
-      expect(toPaise(paiseToInput(p))).toBe(p);
-    }
+  it("writes the rupees the server reads back to the same paise", () => {
+    const cases: [number, string][] = [[0, "0"], [7, "0.07"], [50, "0.5"], [100, "1"], [123405, "1234.05"], [123450, "1234.5"], [-5000, "-50"]];
+    for (const [p, text] of cases) expect(paiseToInput(p)).toBe(text);
   });
 });
 
@@ -66,43 +39,6 @@ describe("formatCompactINR", () => {
   });
 });
 
-describe("parseAmountOrPercent", () => {
-  it("reads percentages as basis points", () => {
-    expect(parseAmountOrPercent("25%")).toEqual({ kind: "percent", bps: 2500 });
-    expect(parseAmountOrPercent(" 22.5 % ")).toEqual({
-      kind: "percent",
-      bps: 2250,
-    });
-    expect(parseAmountOrPercent("33.33%")).toEqual({
-      kind: "percent",
-      bps: 3333,
-    });
-    expect(parseAmountOrPercent("0%")).toEqual({ kind: "percent", bps: 0 });
-    expect(parseAmountOrPercent("100%")).toEqual({
-      kind: "percent",
-      bps: 10000,
-    });
-  });
-
-  it("reads plain numbers as rupee amounts", () => {
-    expect(parseAmountOrPercent("18875")).toEqual({
-      kind: "amount",
-      paise: 1_887_500,
-    });
-    expect(parseAmountOrPercent("₹18,875.50")).toEqual({
-      kind: "amount",
-      paise: 1_887_550,
-    });
-  });
-
-  it("treats blank as empty and junk as invalid", () => {
-    expect(parseAmountOrPercent("  ")).toEqual({ kind: "empty" });
-    for (const bad of ["abc", "%", "25 %%", "101%", "-5%", "12.345%", "-100"]) {
-      expect(parseAmountOrPercent(bad)).toEqual({ kind: "invalid" });
-    }
-  });
-});
-
 describe("formatPercent", () => {
   it("drops needless decimals", () => {
     expect(formatPercent(2500)).toBe("25%");
@@ -124,19 +60,6 @@ describe("money formatting and parsing, more cases", () => {
     test("formatPaiseFixed always has two decimals, takes paise", () => {
       expect(formatPaiseFixed(123400)).toBe("₹1,234.00");
       expect(formatPaiseFixed(12345650)).toBe("₹1,23,456.50");
-    });
-  });
-
-  describe("toPaise", () => {
-    test("parses plain amounts without floats", () => {
-      expect(toPaise("1,200.50")).toBe(120050);
-      expect(toPaise("₹19.99")).toBe(1999);
-      expect(toPaise("-50")).toBe(-5000);
-    });
-    test("invalid input is null", () => {
-      expect(toPaise("12.345")).toBeNull();
-      expect(toPaise("")).toBeNull();
-      expect(toPaise("abc")).toBeNull();
     });
   });
 });

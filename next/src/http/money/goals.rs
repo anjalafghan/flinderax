@@ -27,7 +27,7 @@ use crate::{
     },
     http::{
         auth::User,
-        error::{bad_request, not_found, unprocessable, AppError},
+        error::{bad_request, invalid_field, not_found, unprocessable, AppError},
     },
     rules::{
         dates::parse_ymd_prefix,
@@ -160,7 +160,14 @@ pub struct GoalPayload {
     /// emergency | custom (default)
     #[ts(optional)]
     pub kind: Option<String>,
-    pub target_paise: i64,
+    /// The target as typed in rupees (read by `validate::paise_from_text`), or the old integer
+    /// paise in `target_paise`: one of them.
+    #[serde(default)]
+    #[ts(optional)]
+    pub target: Option<String>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub target_paise: Option<i64>,
     #[ts(optional)]
     pub target_date: Option<String>,
     #[ts(optional)]
@@ -188,12 +195,18 @@ pub struct GoalPayload {
     pub safety_net: Option<bool>,
 }
 
+/// The target typed (or sent in paise), more than ₹0; a 422 naming `target`.
+fn target_of(p: &GoalPayload) -> Result<i64, Response> {
+    validate::required_amount(p.target.as_deref(), p.target_paise, "the target")
+        .and_then(validate::positive_amount)
+        .map_err(|e| invalid_field("target", format!("The target: {e}")))
+}
+
 /// The old checks, each a 422.
-fn check(p: &GoalPayload) -> Result<GoalBucket, AppError> {
+fn check(p: &GoalPayload, target_paise: i64) -> Result<GoalBucket, AppError> {
     if p.name.trim().is_empty() {
         return Err(unprocessable("Give the goal a name"));
     }
-    validate::positive_amount(p.target_paise).map_err(|e| unprocessable(format!("The target: {e}")))?;
     if p.kind.as_deref().is_some_and(|k| !matches!(k, "emergency" | "custom")) {
         return Err(unprocessable("kind must be emergency or custom"));
     }
@@ -218,7 +231,7 @@ fn check(p: &GoalPayload) -> Result<GoalBucket, AppError> {
         if bucket != GoalBucket::Wants {
             return Err(unprocessable("Only a want takes a set monthly amount"));
         }
-        if !(0..=p.target_paise).contains(&m) {
+        if !(0..=target_paise).contains(&m) {
             return Err(unprocessable("A month's amount is from ₹0 up to what it is for"));
         }
     }
@@ -233,8 +246,13 @@ fn check(p: &GoalPayload) -> Result<GoalBucket, AppError> {
 }
 
 /// Checks `p` and the account it names, then writes it in a write transaction.
-async fn save(state: &AppState, user_id: &str, p: &GoalPayload, goal_id: &str, create: bool) -> Result<(), AppError> {
-    let bucket = match check(p)? {
+async fn save(state: &AppState, user_id: &str, p: &GoalPayload, goal_id: &str, create: bool) -> Result<(), Response> {
+    let target_paise = target_of(p)?;
+    save_checked(state, user_id, p, target_paise, goal_id, create).await.map_err(IntoResponse::into_response)
+}
+
+async fn save_checked(state: &AppState, user_id: &str, p: &GoalPayload, target_paise: i64, goal_id: &str, create: bool) -> Result<(), AppError> {
+    let bucket = match check(p, target_paise)? {
         GoalBucket::Needs => "needs",
         GoalBucket::Wants => "wants",
     };
@@ -248,7 +266,7 @@ async fn save(state: &AppState, user_id: &str, p: &GoalPayload, goal_id: &str, c
     let g = GoalWrite {
         name: p.name.trim(),
         kind: p.kind.as_deref().unwrap_or("custom"),
-        target_paise: p.target_paise,
+        target_paise,
         target_date: p.target_date.as_deref().filter(|d| !d.is_empty()),
         priority: p.priority.unwrap_or(1),
         account_id: p.account_id.as_deref(),
@@ -272,14 +290,14 @@ async fn save(state: &AppState, user_id: &str, p: &GoalPayload, goal_id: &str, c
     Ok(())
 }
 
-pub async fn create(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<GoalPayload>) -> Result<Json<GoalId>, AppError> {
+pub async fn create(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<GoalPayload>) -> Result<Json<GoalId>, Response> {
     let goal_id = nanoid::nanoid!();
     save(&state, &user_id, &p, &goal_id, true).await?;
     Ok(Json(GoalId { goal_id, status: true }))
 }
 
-pub async fn update(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<GoalPayload>) -> Result<Json<GoalId>, AppError> {
-    let goal_id = p.goal_id.clone().ok_or_else(|| unprocessable("goal_id is required"))?;
+pub async fn update(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<GoalPayload>) -> Result<Json<GoalId>, Response> {
+    let goal_id = p.goal_id.clone().ok_or_else(|| unprocessable("goal_id is required").into_response())?;
     save(&state, &user_id, &p, &goal_id, false).await?;
     Ok(Json(GoalId { goal_id, status: true }))
 }
@@ -326,18 +344,29 @@ pub async fn archived(State(state): State<AppState>, Extension((user_id, _)): Us
 #[derive(Deserialize)]
 pub struct ContributePayload {
     pub goal_id: String,
-    /// Negative takes money back out of the goal.
-    pub amount_paise: i64,
+    /// As typed in rupees (`amount`, a leading minus takes money back out of the goal), or the old
+    /// integer paise in `amount_paise`: one of them.
+    #[serde(default)]
+    pub amount: Option<String>,
+    #[serde(default)]
+    pub amount_paise: Option<i64>,
     pub note: Option<String>,
 }
 
 /// Logs money put towards (or taken from) a goal. Moving the money in the bank is up to the person;
 /// this only records it.
-pub async fn contribute(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<ContributePayload>) -> Result<Json<Done>, AppError> {
-    if p.amount_paise == 0 {
-        return Err(unprocessable("The amount can't be zero"));
-    }
-    validate::bounded_amount(p.amount_paise).map_err(|e| unprocessable(format!("The amount: {e}")))?;
+pub async fn contribute(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<ContributePayload>) -> Result<Response, AppError> {
+    let typed = match (p.amount.as_deref(), p.amount_paise) {
+        (Some(_), Some(_)) => Err("Give the amount once: as typed, or in paise.".to_string()),
+        (Some(t), None) => validate::signed_paise_from_text(t),
+        (None, Some(paise)) => Ok(paise),
+        (None, None) => Err("Type the amount in rupees.".to_string()),
+    };
+    let amount_paise = match typed.and_then(validate::bounded_amount) {
+        Ok(0) => return Ok(invalid_field("amount", "The amount can't be zero")),
+        Ok(a) => a,
+        Err(e) => return Ok(invalid_field("amount", format!("The amount: {e}"))),
+    };
     let note = p.note.unwrap_or_default();
     if note.chars().count() > 200 {
         return Err(unprocessable("The note is too long"));
@@ -351,9 +380,9 @@ pub async fn contribute(State(state): State<AppState>, Extension((user_id, _)): 
     if !db::is_theirs(&mut tx, &user_id, &p.goal_id).await? {
         return Err(not_found("Goal not found"));
     }
-    db::contribute(&mut tx, &p.goal_id, p.amount_paise, state.today(), &note, state.now()).await?;
+    db::contribute(&mut tx, &p.goal_id, amount_paise, state.today(), &note, state.now()).await?;
     finish_write(&state, &user_id, tx).await?;
-    Ok(DONE)
+    Ok(DONE.into_response())
 }
 
 /// A goal's date moved by `months` (the day kept, clamped to the month's length).

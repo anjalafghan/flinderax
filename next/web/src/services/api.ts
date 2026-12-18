@@ -36,6 +36,13 @@ export class ApiError<T = unknown> extends Error {
   }
 }
 
+/** The input a 422 names (the `field` of its body), else none. */
+export function refusalField(e: unknown): string | null {
+  if (!(e instanceof ApiError) || e.status !== 422) return null;
+  const f = (e.data as { field?: unknown } | null)?.field;
+  return typeof f === "string" ? f : null;
+}
+
 type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
 /** Extra request options: headers merged over the defaults (an Idempotency-Key, say). */

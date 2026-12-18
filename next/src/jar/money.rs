@@ -2,13 +2,18 @@
 //! bank-alert transactions that match a date (`rules::joy_money`), and settling up with your partner.
 //! All of it is read from the Dates tables in this database.
 
-use axum::{extract::State, Extension, Json};
+use axum::{
+    extract::State,
+    response::{IntoResponse, Response},
+    Extension, Json,
+};
 use serde::{Deserialize, Serialize};
 use time::Date;
 
 use sqlx::SqliteConnection;
 
 use crate::{
+    http::error::invalid_field,
     jar::{
         common::{bad_request, AppError},
         couple::couple_of,
@@ -123,22 +128,28 @@ pub struct Done {
     pub status: bool,
 }
 
+/// The partner's share as typed in rupees (`partner`, read by `validate::paise_from_text`), or the
+/// old integer paise in `partner_paise`: one of them.
 #[derive(Deserialize)]
 pub struct PartnerPayload {
-    pub partner_paise: i64,
+    #[serde(default)]
+    pub partner: Option<String>,
+    #[serde(default)]
+    pub partner_paise: Option<i64>,
 }
 
 pub async fn set_partner(
     State(state): State<AppState>,
     Extension((user_id, _)): User,
     Json(p): Json<PartnerPayload>,
-) -> Result<Json<Done>, AppError> {
-    if p.partner_paise < 0 {
-        return Err(bad_request("The partner's share can't be negative"));
-    }
+) -> Result<Response, AppError> {
+    let partner_paise = match crate::validate::required_amount(p.partner.as_deref(), p.partner_paise, "the share").and_then(crate::validate::non_negative_amount) {
+        Ok(v) => v,
+        Err(e) => return Ok(invalid_field("partner", e)),
+    };
     if let Some((couple, who)) = couple_of(&state.db, &user_id).await? {
         let key = format!("COVERS_{}", 1 - who);
-        let rupees = p.partner_paise.to_string();
+        let rupees = partner_paise.to_string();
         sqlx::query!(
             "INSERT INTO joy_settings (couple_id, key, value) VALUES (?, ?, ?) ON CONFLICT(couple_id, key) DO UPDATE SET value = excluded.value",
             couple,
@@ -147,7 +158,7 @@ pub async fn set_partner(
         )
         .execute(&state.db)
         .await?;
-        return Ok(Json(Done { status: true }));
+        return Ok(Json(Done { status: true }).into_response());
     }
     Err(bad_request("Start Dates or join your partner's first, then set what they cover."))
 }
@@ -486,7 +497,12 @@ pub async fn settle(State(state): State<AppState>, Extension((user_id, _)): User
 pub struct SettlePayload {
     /// true: you paid your partner back; false: they paid you.
     pub you_paid: bool,
-    pub amount_paise: i64,
+    /// As typed in rupees (read by `validate::paise_from_text`), or the old integer paise in
+    /// `amount_paise`: one of them.
+    #[serde(default)]
+    pub amount: Option<String>,
+    #[serde(default)]
+    pub amount_paise: Option<i64>,
     pub note: Option<String>,
 }
 
@@ -494,10 +510,11 @@ pub async fn settle_record(
     State(state): State<AppState>,
     Extension((user_id, _)): User,
     Json(p): Json<SettlePayload>,
-) -> Result<Json<Done>, AppError> {
-    if p.amount_paise <= 0 {
-        return Err(bad_request("The amount must be more than zero"));
-    }
+) -> Result<Response, AppError> {
+    let amount_paise = match crate::validate::required_amount(p.amount.as_deref(), p.amount_paise, "how much").and_then(crate::validate::positive_amount) {
+        Ok(v) => v,
+        Err(e) => return Ok(invalid_field("amount", e)),
+    };
     let (couple, who) = crate::jar::couple::require_couple(&state.db, &user_id).await?;
     let payer = if p.you_paid { who as i64 } else { 1 - who as i64 };
     let today = state.today().to_string();
@@ -506,13 +523,13 @@ pub async fn settle_record(
         "INSERT INTO joy_settlements (couple_id, payer, amount_paise, on_day, note) VALUES (?, ?, ?, ?, ?)",
         couple,
         payer,
-        p.amount_paise,
+        amount_paise,
         today,
         note
     )
     .execute(&state.db)
     .await?;
-    Ok(Json(Done { status: true }))
+    Ok(Json(Done { status: true }).into_response())
 }
 
 #[derive(Deserialize)]

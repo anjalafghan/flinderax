@@ -258,6 +258,31 @@ async fn an_emi_is_checked_updated_and_deleted() {
     assert_eq!(post_as(&t, &me, "/api/card/emi/delete", json!({"emi_id": emi})).await.status, StatusCode::NOT_FOUND);
 }
 
+/// The EMI form sends the rupees as typed; the server turns them into paise (never the web).
+#[tokio::test]
+async fn an_emi_typed_in_rupees_is_read_by_the_server() {
+    let t = app().await;
+    let me = person(&t).await;
+    let id = card(&t, &me, None, None).await;
+    let typed = json!({"card_id": id, "label": "Phone", "monthly": "₹5,775.5", "remaining_principal": "32,999", "months_left": 6});
+    let emi = ok(&t, &me, "/api/card/emi/create", typed).await["id"].as_str().unwrap().to_string();
+    let row: (i64, i64) = sqlx::query_as("SELECT monthly_paise, remaining_principal_paise FROM card_emis WHERE emi_id = ?").bind(&emi).fetch_one(&t.db).await.unwrap();
+    assert_eq!(row, (577_550, 3_299_900));
+    ok(&t, &me, "/api/card/emi/update", json!({"emi_id": emi, "label": "Phone", "monthly": "5775", "remaining_principal": "0", "months_left": 0})).await;
+    let row: (i64, i64) = sqlx::query_as("SELECT monthly_paise, remaining_principal_paise FROM card_emis WHERE emi_id = ?").bind(&emi).fetch_one(&t.db).await.unwrap();
+    assert_eq!(row, (577_500, 0));
+    for (body, field) in [
+        (json!({"card_id": id, "label": "X", "monthly": "12.345", "remaining_principal": "1", "months_left": 1}), "monthly"),
+        (json!({"card_id": id, "label": "X", "monthly": "1", "remaining_principal": "abc", "months_left": 1}), "remaining_principal"),
+        (json!({"card_id": id, "label": "X", "monthly": "", "remaining_principal": "1", "months_left": 1}), "monthly"),
+        (json!({"card_id": id, "label": "X", "monthly": "1", "monthly_paise": 100, "remaining_principal": "1", "months_left": 1}), "monthly"),
+    ] {
+        let r = post_as(&t, &me, "/api/card/emi/create", body).await;
+        assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{field}: {}", r.text);
+        assert_eq!(r.json["field"], field, "{}", r.text);
+    }
+}
+
 #[tokio::test]
 async fn a_card_created_twice_with_one_key_is_once() {
     let t = app().await;

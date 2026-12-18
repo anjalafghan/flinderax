@@ -1,5 +1,6 @@
-// Money on the wire is integer paise (`*_paise`). Convert only at the edges: parse what the
-// user typed with `toPaise`, show it with `formatINR`.
+// Money on the wire is integer paise (`*_paise`). The web only shows it (`formatINR`): what the
+// user types goes to the server as typed, and the server alone turns rupees into paise
+// (`validate::paise_from_text`).
 
 const fmt = (digits: number) =>
   new Intl.NumberFormat("en-IN", {
@@ -28,20 +29,6 @@ export function formatWholeINR(paise: number): string {
 /** Paise with two decimals always (card balances): 123400 -> "₹1,234.00". */
 export function formatPaiseFixed(paise: number): string {
   return rupeesFixed.format(paise / 100);
-}
-
-/**
- * "1,234.5" / "₹1234" / "-50" -> integer paise, or `null` when the text is not a plain amount
- * (empty, letters, more than two decimals). Works on the digits, never on a float.
- */
-export function toPaise(rupees: string): number | null {
-  const cleaned = rupees.replace(/[₹,\s]/g, "");
-  const m = /^(-?)(\d*)(?:\.(\d{1,2}))?$/.exec(cleaned);
-  if (!m || (m[2] === "" && m[3] === undefined)) return null;
-  const rupeesPart = Number(m[2] || "0");
-  const frac = Number((m[3] ?? "").padEnd(2, "0"));
-  const paise = rupeesPart * 100 + frac;
-  return m[1] === "-" ? -paise : paise;
 }
 
 /** 123450 -> "1234.5", for pre-filling an input. */
@@ -78,33 +65,6 @@ export function formatCompactINR(
   if (r >= 1_000)
     return `${sign}₹${wholeThousands ? Math.round(r / 1_000) : trim(r / 1_000)}k`;
   return `${sign}₹${Math.round(r)}`;
-}
-
-export type AmountOrPercent =
-  | { kind: "empty" }
-  | { kind: "amount"; paise: number }
-  | { kind: "percent"; bps: number }
-  | { kind: "invalid" };
-
-/**
- * "18875" / "₹18,875" -> an amount; "25%" / "22.5 %" -> a percentage in basis points (2500 = 25%);
- * "" -> empty. Anything else (or a percentage over 100) is invalid.
- */
-export function parseAmountOrPercent(text: string): AmountOrPercent {
-  const t = text.trim();
-  if (t === "") return { kind: "empty" };
-  if (t.endsWith("%")) {
-    const num = t.slice(0, -1).trim();
-    if (!/^\d{1,3}(\.\d{1,2})?$/.test(num)) return { kind: "invalid" };
-    const bps = Math.round(Number(num) * 100);
-    return bps >= 0 && bps <= 10_000
-      ? { kind: "percent", bps }
-      : { kind: "invalid" };
-  }
-  const paise = toPaise(t);
-  return paise === null || paise < 0
-    ? { kind: "invalid" }
-    : { kind: "amount", paise };
 }
 
 /** 2500 -> "25%", 2250 -> "22.5%". */

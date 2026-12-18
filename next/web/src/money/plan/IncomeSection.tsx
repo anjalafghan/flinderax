@@ -8,7 +8,7 @@ import { MoneyInput } from "@/components/ui/money-input";
 import { Panel, SectionHead } from "@/components/ui/panel";
 import { Select } from "@/components/ui/select";
 import type { AccountOut, IncomeOut } from "@/services/generated";
-import { paiseToInput, toPaise } from "@/utils/money";
+import { paiseToInput } from "@/utils/money";
 import { useAccounts } from "../api";
 import { inr } from "../format";
 import { useCreateIncome, useDeleteIncome, useIncomes, useUpdateIncome, type IncomeBody } from "./api";
@@ -29,12 +29,12 @@ const blank: Fields = { label: "", amount: "", day: "", account: "" };
 
 /** The typed fields as the server's body, or what is wrong with them. */
 function check(f: Fields): IncomeBody | string {
-  const amount = toPaise(f.amount);
   const day = Number(f.day.trim());
   if (!f.label.trim()) return "Give it a name.";
-  if (amount === null || amount <= 0) return "Type an amount above ₹0.";
+  // The amount goes as typed: the server reads the rupees.
+  if (!f.amount.trim()) return "Type an amount above ₹0.";
   if (!/^\d{1,2}$/.test(f.day.trim()) || day < 1 || day > 31) return "The day is a day of the month, 1 to 31.";
-  return { label: f.label.trim(), amount_paise: amount, day_of_month: day, account_id: f.account || null };
+  return { label: f.label.trim(), amount: f.amount.trim(), day_of_month: day, account_id: f.account || null };
 }
 
 function IncomeForm({

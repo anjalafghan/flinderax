@@ -95,7 +95,14 @@ pub struct CommitmentPayload {
     #[ts(optional)]
     pub commitment_id: Option<String>,
     pub label: String,
-    pub amount_paise: i64,
+    /// The amount as typed in rupees (read by `validate::paise_from_text`), or the old integer
+    /// paise in `amount_paise`: one of them.
+    #[serde(default)]
+    #[ts(optional)]
+    pub amount: Option<String>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub amount_paise: Option<i64>,
     pub day_of_month: i64,
     #[ts(optional)]
     pub account_id: Option<String>,
@@ -146,9 +153,20 @@ fn bucket_for(bucket: Option<&str>, category: &str) -> &'static str {
     }
 }
 
+/// The amount typed (or sent in paise), more than ₹0.
+fn typed_amount(text: Option<&str>, paise: Option<i64>) -> Result<i64, AppError> {
+    validate::required_amount(text, paise, "the amount").and_then(validate::positive_amount).map_err(|e| unprocessable(format!("The amount: {e}")))
+}
+
+impl CommitmentPayload {
+    fn amount(&self) -> Result<i64, AppError> {
+        typed_amount(self.amount.as_deref(), self.amount_paise)
+    }
+}
+
 fn check_commitment(p: &CommitmentPayload) -> Result<(), AppError> {
     check_label(&p.label)?;
-    validate::positive_amount(p.amount_paise).map_err(|e| unprocessable(format!("The amount: {e}")))?;
+    p.amount()?;
     check_day(p.day_of_month, "day_of_month")?;
     if p.bucket.as_deref().is_some_and(|b| Bucket::parse(b).is_none()) {
         return Err(unprocessable("bucket must be needs, savings or wants"));
@@ -243,7 +261,7 @@ pub(crate) async fn save_commitment(state: &AppState, user_id: &str, p: &Commitm
     }
     let w = CommitmentWrite {
         label: p.label.trim(),
-        amount_paise: p.amount_paise,
+        amount_paise: p.amount()?,
         day_of_month: p.day_of_month,
         account_id: account_id.as_deref(),
         category: &category,
@@ -400,7 +418,13 @@ pub struct IncomePayload {
     #[ts(optional)]
     pub income_id: Option<String>,
     pub label: String,
-    pub amount_paise: i64,
+    /// The amount as typed in rupees, or the old integer paise in `amount_paise`: one of them.
+    #[serde(default)]
+    #[ts(optional)]
+    pub amount: Option<String>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub amount_paise: Option<i64>,
     pub day_of_month: i64,
     #[ts(optional)]
     pub account_id: Option<String>,
@@ -408,14 +432,14 @@ pub struct IncomePayload {
 
 async fn save_income(state: &AppState, user_id: &str, p: IncomePayload, id: &str, create: bool) -> Result<(), AppError> {
     check_label(&p.label)?;
-    validate::positive_amount(p.amount_paise).map_err(|e| unprocessable(format!("The amount: {e}")))?;
+    let amount_paise = typed_amount(p.amount.as_deref(), p.amount_paise)?;
     check_day(p.day_of_month, "day_of_month")?;
     let (mut tx, _) = begin_write(state, user_id).await?;
     if !create && !db::income_is_theirs(&mut tx, user_id, id).await? {
         return Err(not_found("Income source not found"));
     }
     accounts_are_theirs(&mut tx, user_id, [p.account_id.as_deref(), None]).await?;
-    let i = IncomeOut { income_id: id.into(), label: p.label.trim().into(), amount_paise: p.amount_paise, day_of_month: p.day_of_month, account_id: p.account_id };
+    let i = IncomeOut { income_id: id.into(), label: p.label.trim().into(), amount_paise, day_of_month: p.day_of_month, account_id: p.account_id };
     if create {
         db::insert_income(&mut tx, user_id, &i, state.now()).await?;
     } else if !db::update_income(&mut tx, user_id, &i).await? {
@@ -425,15 +449,23 @@ async fn save_income(state: &AppState, user_id: &str, p: IncomePayload, id: &str
     Ok(())
 }
 
-pub async fn income_create(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<IncomePayload>) -> Result<Json<IdOut>, AppError> {
+/// A 422 about the amount names its input.
+fn income_field(e: AppError) -> Response {
+    if e.0 == StatusCode::UNPROCESSABLE_ENTITY && e.1.starts_with("The amount") {
+        return invalid_field("amount", e.1);
+    }
+    e.into_response()
+}
+
+pub async fn income_create(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<IncomePayload>) -> Result<Json<IdOut>, Response> {
     let id = nanoid::nanoid!();
-    save_income(&state, &user_id, p, &id, true).await?;
+    save_income(&state, &user_id, p, &id, true).await.map_err(income_field)?;
     Ok(Json(IdOut { id, status: true }))
 }
 
-pub async fn income_update(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<IncomePayload>) -> Result<Json<Done>, AppError> {
-    let id = p.income_id.clone().ok_or_else(|| unprocessable("income_id is required"))?;
-    save_income(&state, &user_id, p, &id, false).await?;
+pub async fn income_update(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<IncomePayload>) -> Result<Json<Done>, Response> {
+    let id = p.income_id.clone().ok_or_else(|| unprocessable("income_id is required").into_response())?;
+    save_income(&state, &user_id, p, &id, false).await.map_err(income_field)?;
     Ok(DONE)
 }
 
@@ -483,7 +515,61 @@ fn check_settings(p: &PlanSettings) -> Result<(), AppError> {
     Ok(())
 }
 
-pub async fn settings_update(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<PlanSettings>) -> Result<Response, AppError> {
+/// `POST /api/plan/settings/update`: the settings, with the allowance, the savings floor and a good
+/// week's amount as typed (`spending`: an amount or a share like "25%"; `savings_floor`;
+/// `green_per_week`), read on the server. Left out, the `_paise` / `_bps` fields stand (older
+/// clients); empty is none (the usual share; no floor; the usual good week).
+#[derive(Deserialize, ts_rs::TS)]
+pub struct SettingsBody {
+    #[serde(flatten)]
+    #[ts(flatten)]
+    pub settings: PlanSettings,
+    #[serde(default)]
+    #[ts(optional)]
+    pub spending: Option<String>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub savings_floor: Option<String>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub green_per_week: Option<String>,
+}
+
+impl SettingsBody {
+    /// The settings with the typed figures read into them, or the 422 naming the one that isn't.
+    fn read(self) -> Result<PlanSettings, Response> {
+        let mut p = self.settings;
+        fn blank(t: &Option<String>) -> Option<&str> {
+            t.as_deref().map(str::trim)
+        }
+        match blank(&self.spending) {
+            None => {}
+            Some("") => (p.spending_paise, p.spending_bps) = (None, None),
+            Some(t) => match validate::amount_or_share_from_text(t).map_err(|e| invalid_field("spending", e))? {
+                Ok(paise) => (p.spending_paise, p.spending_bps) = (Some(paise), None),
+                Err(bps) => (p.spending_paise, p.spending_bps) = (None, Some(bps)),
+            },
+        }
+        match blank(&self.savings_floor) {
+            None => {}
+            Some("") => p.savings_floor_paise = None,
+            Some(t) => p.savings_floor_paise = Some(validate::paise_from_text(t).map_err(|e| invalid_field("savings_floor", e))?),
+        }
+        match blank(&self.green_per_week) {
+            None => {}
+            // 0 puts the usual back.
+            Some("") => p.green_per_week_paise = Some(0),
+            Some(t) => p.green_per_week_paise = Some(validate::paise_from_text(t).map_err(|e| invalid_field("green_per_week", e))?),
+        }
+        Ok(p)
+    }
+}
+
+pub async fn settings_update(State(state): State<AppState>, Extension((user_id, _)): User, Json(body): Json<SettingsBody>) -> Result<Response, AppError> {
+    let p = match body.read() {
+        Ok(p) => p,
+        Err(r) => return Ok(r),
+    };
     check_settings(&p)?;
     let (mut tx, _) = begin_write(&state, &user_id).await?;
     // F-I12: frozen weeks are keyed by the day weeks start on, so it is fixed once one is frozen.

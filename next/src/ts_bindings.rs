@@ -183,6 +183,7 @@ types!(
     crate::rules::money::picker::SaidPart,
     crate::rules::money::questions::AnswerKind,
     crate::rules::money::questions::AnswerPart,
+    crate::http::money::questions::AnswerPartIn,
     crate::rules::money::questions::DrawOut,
     crate::rules::money::questions::BeforeAnswerOut,
     // `/api/moves/*`
@@ -207,6 +208,7 @@ types!(
     crate::http::money::plan::PutOffOut,
     crate::http::money::plan::CommitmentPayload,
     crate::http::money::plan::IncomePayload,
+    crate::http::money::plan::SettingsBody,
     crate::http::money::spare::SurplusOut,
     // `/api/card/*`, `/api/bills`, `/api/reminders/link`
     crate::http::money::cards::CardId,

@@ -8,7 +8,6 @@ import { Bar, Kpi, Panel, SectionHead } from "@/components/ui/panel";
 import { toast } from "@/components/ui/toast";
 import type { GoalOut, GoalsOut } from "@/services/generated";
 import { localDay } from "@/utils/day";
-import { toPaise } from "@/utils/money";
 import { usePlan } from "../api";
 import { inr, monthName } from "../format";
 import { useArchiveGoal, useArchivedGoals, useBoughtGoal, useContribute, useGoals, useSkipGoal, useUnarchiveGoal } from "./api";
@@ -29,10 +28,9 @@ function ContributeForm({ goal, onDone }: { goal: GoalOut; onDone: () => void })
   const contribute = useContribute();
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    const paise = toPaise(amount);
-    if (paise === null || paise === 0) return setError("Type an amount. A minus sign takes money out.");
+    if (!amount.trim()) return setError("Type an amount. A minus sign takes money out.");
     setError(null);
-    contribute.submit({ goal_id: goal.id, amount_paise: paise, ...(note.trim() ? { note: note.trim() } : {}) }, onDone);
+    contribute.submit({ goal_id: goal.id, amount: amount.trim(), ...(note.trim() ? { note: note.trim() } : {}) }, onDone);
   };
   return (
     <form onSubmit={submit} noValidate className="flex flex-col gap-3 border-t border-separator pt-3">

@@ -4,8 +4,8 @@ import { MoneyInput } from "@/components/ui/money-input";
 import { Panel, SectionHead, pillClass } from "@/components/ui/panel";
 import { Select } from "@/components/ui/select";
 import { toast } from "@/components/ui/toast";
-import type { AnswerPart, AnswerWrite, PickWrite, PickerPot, PotChoice, QuestionView } from "@/services/generated";
-import { paiseToInput, toPaise } from "@/utils/money";
+import type { AnswerPartIn, AnswerWrite, PickWrite, PickerPot, PotChoice, QuestionView } from "@/services/generated";
+import { paiseToInput } from "@/utils/money";
 import { useAnswer, useClearAnswer, useQuestions } from "./api";
 import { inr } from "./format";
 import { Picker } from "./picker/Picker";
@@ -48,7 +48,7 @@ function Question({ q, onUndo }: { q: QuestionView; onUndo: () => void }) {
   // Money from before is answered for what is still open of it (the server's `due_paise`).
   const due = q.due_paise;
   const before = q.txn_id.startsWith("before:");
-  const send = (body: AnswerWrite, said: string) => answer.submit(body, () => toast(said, { action: { label: "Undo", onClick: onUndo } }));
+  const send = (body: AnswerWrite | { txn_id: string; parts: AnswerPartIn[] }, said: string) => answer.submit(body, () => toast(said, { action: { label: "Undo", onClick: onUndo } }));
   const pick = (pot: PotChoice, w: PickWrite | null) => {
     if (pot.finish === "split") return setSplitting(true);
     if (w?.route !== "answer") return;
@@ -80,26 +80,27 @@ type Row = { pot: PickerPot; amount: string; pick: string };
 /** A new row's pick: Saved or invested starts on its first way, the rest on nothing. */
 const firstPick = (pot: PotChoice | undefined) => (pot?.pot === "saved" ? (pot.options[0]?.value ?? "") : "");
 
-/** A row's part, as the server's pot says (its pick's write, else the pot's own), for the amount typed; null until one is picked. */
-function partOf(pot: PotChoice | undefined, pick: string, amount: number): AnswerPart | null {
+/** A row's part, as the server's pot says (its pick's write, else the pot's own), for the amount as typed; null until one is picked. */
+function partOf(pot: PotChoice | undefined, pick: string, amount: string): AnswerPartIn | null {
   const w = pot?.options.find((o) => o.value === pick)?.write ?? pot?.write;
   const part = w?.route === "answer" ? w.body.parts[0] : undefined;
-  return part ? { ...part, amount_paise: amount } : null;
+  if (!part) return null;
+  return { kind: part.kind, goal_id: part.goal_id, commitment_id: part.commitment_id, amount: amount.trim() };
 }
 
-/** Rows of (pot, amount, pick); saved only once they add up to the debit. A date is one whole answer, so not a part (the server's `in_split`). */
-function Split({ q, due, pending, onSave }: { q: QuestionView; due: number; pending: boolean; onSave: (p: AnswerPart[]) => void }) {
+/**
+ * Rows of (pot, amount, pick). The amounts go as typed: the server reads the rupees and refuses
+ * parts that don't add up to the debit. A date is one whole answer, so not a part (the server's `in_split`).
+ */
+function Split({ q, due, pending, onSave }: { q: QuestionView; due: number; pending: boolean; onSave: (p: AnswerPartIn[]) => void }) {
   const pots = q.picker.filter((p) => p.in_split);
   const potOf = (pot: PickerPot) => pots.find((p) => p.pot === pot);
   const first = pots[0];
   const fresh = (): Row => ({ pot: first?.pot ?? "saved", amount: "", pick: firstPick(first) });
   const [rows, setRows] = useState<Row[]>(q.start.length > 0 ? q.start.map((p) => ({ pot: p.pot, pick: p.pick, amount: paiseToInput(p.amount_paise) })) : [fresh()]);
   const set = (i: number, r: Partial<Row>) => setRows(rows.map((x, j) => (j === i ? { ...x, ...r } : x)));
-  const amounts = rows.map((r) => toPaise(r.amount));
-  const sum = amounts.reduce<number>((s, a) => s + (a ?? 0), 0);
-  const parts = rows.map((r, i) => partOf(potOf(r.pot), r.pick, amounts[i] ?? 0));
-  const valid = amounts.every((a) => a !== null && a > 0) && parts.every((p) => p !== null);
-  const left = due - sum;
+  const parts = rows.map((r) => partOf(potOf(r.pot), r.pick, r.amount));
+  const valid = rows.every((r) => r.amount.trim() !== "") && parts.every((p) => p !== null);
   return (
     <div className="flex flex-col gap-2">
       {rows.map((r, i) => {
@@ -135,13 +136,13 @@ function Split({ q, due, pending, onSave }: { q: QuestionView; due: number; pend
         <button
           type="button"
           className={`${pillClass} min-h-11`}
-          disabled={pending || !valid || left !== 0}
-          onClick={() => onSave(parts.filter((p): p is AnswerPart => p !== null))}
+          disabled={pending || !valid}
+          onClick={() => onSave(parts.filter((p): p is AnswerPartIn => p !== null))}
         >
           Save the split
         </button>
         <span className="font-mono text-label-sm tabular-nums text-muted-foreground">
-          {left === 0 ? `Adds up to ${inr(due)}` : left > 0 ? `${inr(left)} still to place` : `${inr(-left)} too much`}
+          {`Must add up to ${inr(due)}`}
         </span>
       </div>
     </div>

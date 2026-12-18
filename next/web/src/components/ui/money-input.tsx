@@ -2,7 +2,7 @@ import * as React from "react";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/utils/cn";
 
-/** Rupee text input. Parse its value with `toPaise` from `@/utils/money`. */
+/** Rupee text input. Its value goes to the server as typed; the server turns it into paise. */
 export const MoneyInput = React.forwardRef<
   HTMLInputElement,
   React.InputHTMLAttributes<HTMLInputElement>

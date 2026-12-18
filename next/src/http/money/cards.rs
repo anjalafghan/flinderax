@@ -480,41 +480,52 @@ pub async fn delete_entry(State(state): State<AppState>, Extension((user_id, _))
     Ok(Json(EntryDeleted { transaction_id: p.transaction_id, status: true }))
 }
 
+/// An EMI as the form sends it: the monthly amount and what is still owed as typed in rupees
+/// (`monthly`, `remaining_principal`, read by `validate::paise_from_text`), or the old integer paise.
 #[derive(Deserialize)]
 pub struct EmiPayload {
     /// Create: the card. Update: the EMI.
     pub card_id: Option<String>,
     pub emi_id: Option<String>,
     pub label: String,
-    pub monthly_paise: i64,
-    pub remaining_principal_paise: i64,
+    #[serde(default)]
+    pub monthly: Option<String>,
+    #[serde(default)]
+    pub monthly_paise: Option<i64>,
+    #[serde(default)]
+    pub remaining_principal: Option<String>,
+    #[serde(default)]
+    pub remaining_principal_paise: Option<i64>,
     pub months_left: i64,
 }
 
 impl EmiPayload {
-    /// The old checks (each a 422); the figures are true as of `month`.
-    fn checked<'a>(&'a self, month: &'a str) -> Result<EmiWrite<'a>, AppError> {
+    /// The old checks (each a 422, naming the field of a figure); the figures are true as of `month`.
+    fn checked<'a>(&'a self, month: &'a str) -> Result<EmiWrite<'a>, Response> {
         if self.label.trim().is_empty() {
-            return Err(unprocessable("label is required"));
+            return Err(unprocessable("label is required").into_response());
         }
-        validate::non_negative_amount(self.monthly_paise).map_err(unprocessable)?;
-        validate::non_negative_amount(self.remaining_principal_paise).map_err(unprocessable)?;
-        validate::months(self.months_left).map_err(unprocessable)?;
-        Ok(EmiWrite {
-            label: self.label.trim(),
-            monthly_paise: self.monthly_paise,
-            remaining_principal_paise: self.remaining_principal_paise,
-            months_left: self.months_left,
-            as_of_month: month,
-        })
+        let figure = |field: &str, text: Option<&str>, paise: Option<i64>| {
+            validate::text_or_paise(text, paise)
+                .and_then(|v| v.ok_or_else(|| "Type the amount in rupees.".to_string()))
+                .and_then(validate::non_negative_amount)
+                .map_err(|e| invalid_field(field, e))
+        };
+        let monthly_paise = figure("monthly", self.monthly.as_deref(), self.monthly_paise)?;
+        let remaining_principal_paise = figure("remaining_principal", self.remaining_principal.as_deref(), self.remaining_principal_paise)?;
+        validate::months(self.months_left).map_err(|e| unprocessable(e).into_response())?;
+        Ok(EmiWrite { label: self.label.trim(), monthly_paise, remaining_principal_paise, months_left: self.months_left, as_of_month: month })
     }
 }
 
 /// `POST /api/card/emi/create`: an EMI typed by hand (a text's booking is `db::ingest::book_card_emi`).
-pub async fn emi_create(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<EmiPayload>) -> Result<Json<IdOut>, AppError> {
+pub async fn emi_create(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<EmiPayload>) -> Result<Response, AppError> {
     let card_id = p.card_id.clone().ok_or_else(|| unprocessable("card_id is required"))?;
     let month = month_key_of(state.today());
-    let e = p.checked(&month)?;
+    let e = match p.checked(&month) {
+        Ok(e) => e,
+        Err(r) => return Ok(r),
+    };
     let (mut tx, _) = begin_write(&state, &user_id).await?;
     if !card_is_theirs(&mut tx, &user_id, &card_id).await? {
         return Err(not_found(CARD_NOT_FOUND));
@@ -523,21 +534,24 @@ pub async fn emi_create(State(state): State<AppState>, Extension((user_id, _)): 
     // The plan reads EMIs from the payments list only (S6-R1).
     crate::db::money::commitments::mirror_card_emi(&mut tx, &id).await?;
     finish_write(&state, &user_id, tx).await?;
-    Ok(Json(IdOut { id, status: true }))
+    Ok(Json(IdOut { id, status: true }).into_response())
 }
 
 /// `POST /api/card/emi/update`: the figures are true as of this month again.
-pub async fn emi_update(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<EmiPayload>) -> Result<Json<Done>, AppError> {
+pub async fn emi_update(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<EmiPayload>) -> Result<Response, AppError> {
     let emi_id = p.emi_id.clone().ok_or_else(|| unprocessable("emi_id is required"))?;
     let month = month_key_of(state.today());
-    let e = p.checked(&month)?;
+    let e = match p.checked(&month) {
+        Ok(e) => e,
+        Err(r) => return Ok(r),
+    };
     let (mut tx, _) = begin_write(&state, &user_id).await?;
     if !db::update_emi(&mut tx, &user_id, &emi_id, &e).await? {
         return Err(not_found("EMI not found"));
     }
     crate::db::money::commitments::mirror_card_emi(&mut tx, &emi_id).await?;
     finish_write(&state, &user_id, tx).await?;
-    Ok(DONE)
+    Ok(DONE.into_response())
 }
 
 #[derive(Deserialize)]

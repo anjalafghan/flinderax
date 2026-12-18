@@ -101,14 +101,14 @@ describe("EMIs", () => {
     fireEvent.change(screen.getByLabelText("Months left"), { target: { value: "5" } });
     fireEvent.click(screen.getByRole("button", { name: "Add EMI" }));
     await waitFor(() => expect(posts.length).toBe(1));
-    expect(posts[0]).toEqual({ url: "/api/card/emi/create", body: { card_id: "c1", label: "Laptop", monthly_paise: 100_000, remaining_principal_paise: 500_000, months_left: 5 } });
+    expect(posts[0]).toEqual({ url: "/api/card/emi/create", body: { card_id: "c1", label: "Laptop", monthly: "1000", remaining_principal: "5000", months_left: 5 } });
 
     fireEvent.click(screen.getByRole("button", { name: "Edit Phone" }));
     fireEvent.change(screen.getByLabelText("Months left"), { target: { value: "11" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(posts.length).toBe(2));
     expect(posts[1]!.url).toBe("/api/card/emi/update");
-    expect(posts[1]!.body).toMatchObject({ emi_id: "e1", months_left: 11, monthly_paise: 250_000 });
+    expect(posts[1]!.body).toMatchObject({ emi_id: "e1", months_left: 11, monthly: "2500", remaining_principal: "30000" });
 
     const del = screen.getByRole("button", { name: "Delete Phone" });
     fireEvent.click(del);

@@ -47,13 +47,13 @@ test("add from an unread text clears that alert once it is saved, when the token
   expect(calls[1]!.b).toEqual({ alert_id: "a1" });
 });
 
-test("fix a transaction sends only what changes; the amount as paise from the rupees", async () => {
+test("fix a transaction sends only what changes; the amount as typed", async () => {
   const { calls, call } = await connect(["money:read", "money:write"], () => ({ status: true, recategorized: 0 }));
   await call("money_fix_transaction", { txn_id: "t1", amount_rupees: "350", occurred_on: "2026-12-14", payee: "Chai" });
   await call("money_fix_transaction", { txn_id: "t1", category: "food" });
   const nothing = await call("money_fix_transaction", { txn_id: "t1" });
   expect(calls.map((c) => c.b)).toEqual([
-    { txn_id: "t1", amount_paise: 35000, occurred_on: "2026-12-14", merchant: "Chai" },
+    { txn_id: "t1", amount: "350", occurred_on: "2026-12-14", merchant: "Chai" },
     { txn_id: "t1", category: "food" },
   ]);
   expect(calls[0]!.k).not.toBe(calls[1]!.k);

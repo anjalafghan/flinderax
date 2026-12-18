@@ -7,28 +7,12 @@ import {
   tidyTitle,
   toPayload,
 } from "./form";
-import { rupees, standing, toPaise } from "./money";
+import { rupees, standing } from "./money";
 import { daysLeftInMonth, nudgeFor } from "./nudge";
 import { mapGoTo, navFor, pageKey } from "./paths";
 import { quickPick, toLocalInput } from "./plan";
 import { filterGroups, matches } from "./slips";
 import { createUndoTimer, RECHECK_MS, UNDO_MS, type Scheduler } from "./undo";
-
-describe("joy toPaise (integer-safe)", () => {
-  test.each([
-    ["1,500", 150000],
-    ["₹1500", 150000],
-    ["1,200.50", 120050],
-    ["12.5", 1250],
-    ["19.99", 1999],
-    ["1.15", 115],
-  ])("%s -> %d", (text, paise) => {
-    expect(toPaise(text)).toBe(paise);
-  });
-  test.each(["12.345", "", "abc", "-5", ".5", "5."])("%j is null", (text) => {
-    expect(toPaise(text)).toBeNull();
-  });
-});
 
 describe("path mapping", () => {
   test("Go.to stays under /joy, and #middle becomes the Middle page", () => {
@@ -150,13 +134,9 @@ describe("nudge maths", () => {
 });
 
 describe("money", () => {
-  test("formatting and parsing", () => {
+  test("formatting", () => {
     expect(rupees(150000)).toBe("₹1,500");
     expect(rupees(-1250000)).toBe("₹12,500");
-    expect(toPaise("1,500")).toBe(150000);
-    expect(toPaise("₹20.5")).toBe(2050);
-    expect(toPaise("abc")).toBeNull();
-    expect(toPaise("")).toBeNull();
   });
   test("settle-up wording", () => {
     expect(standing(250000).text).toBe("Partner owes you ₹2,500");

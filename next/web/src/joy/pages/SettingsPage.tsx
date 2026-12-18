@@ -19,7 +19,8 @@ import { CodeCard } from "../components/CodeCard";
 import { useStateFrom } from "../components/useStateFrom";
 import { ErrorState } from "../components/ErrorState";
 import { errText, useBusy } from "../components/useBusy";
-import { rupees, standing, toPaise } from "../money";
+import { rupees, standing } from "../money";
+import { paiseToInput } from "@/utils/money";
 import { shortDate } from "@/money/format";
 
 /** Your partner, who covers what, settling up, and leaving: shown inside the app's one Settings page. */
@@ -118,8 +119,7 @@ function CoversCard({
   const qc = useQueryClient();
   const q = useQuery({ queryKey: keys.summary, queryFn: getSummary });
   const loaded = q.data?.partner_paise;
-  const loadedText =
-    loaded !== undefined ? String(Math.round(loaded / 100)) : "";
+  const loadedText = loaded !== undefined ? paiseToInput(loaded) : "";
   const [val, setVal] = useStateFrom(loadedText, [loaded]);
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
@@ -145,13 +145,13 @@ function CoversCard({
 
   const save = (e: React.FormEvent) => {
     e.preventDefault();
-    const paise = toPaise(val);
-    if (paise === null) {
-      setErr("Enter a whole amount, like 2000.");
+    // As typed: the server reads the rupees and says when it can't.
+    if (!val.trim()) {
+      setErr("Enter an amount, like 2000.");
       setMsg("");
       return;
     }
-    change(() => setPartnerShare(paise), "Saved.");
+    change(() => setPartnerShare(val.trim()), "Saved.");
   };
 
   // Back to the default: half the monthly budget when there are two of you.
@@ -266,20 +266,21 @@ function SettleCard({
   };
 
   const record = (youPaid: boolean) => {
-    const paise = toPaise(amount);
-    if (!paise) {
+    // As typed: the server reads the rupees and says when it can't.
+    const typed = amount.trim().replace(/^₹\s*/, "");
+    if (!typed) {
       setErr("Enter how much, like 500.");
       setMsg("");
       return;
     }
     change(
       async () => {
-        await recordSettlement(youPaid, paise, note.trim() || undefined);
+        await recordSettlement(youPaid, typed, note.trim() || undefined);
         setNote("");
       },
       youPaid
-        ? `Noted: you paid ${partner ?? "them"} back ${rupees(paise, currency)}.`
-        : `Noted: ${partner ?? "they"} paid you back ${rupees(paise, currency)}.`,
+        ? `Noted: you paid ${partner ?? "them"} back ${currency}${typed}.`
+        : `Noted: ${partner ?? "they"} paid you back ${currency}${typed}.`,
     );
   };
 

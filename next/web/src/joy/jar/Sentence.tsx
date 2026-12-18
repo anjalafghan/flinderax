@@ -4,7 +4,7 @@
 // fieldset whose legend names the group), drawn as Joy's pen-circle by the CSS.
 import { useEffect, useRef } from "react";
 import { Link } from "react-router-dom";
-import { formatINR, toPaise } from "@/utils/money";
+
 import type { DecideView, Opt } from "./api";
 import { toggleSetting, toggleStart, type Filters } from "./form";
 
@@ -75,8 +75,9 @@ export default function Sentence({
   const bothIn = v.middle.both_in;
   const selectedWhen = v.whens.find((o) => o.value === f.when)?.label ?? "Tonight";
   const selectedMood = v.tags.find((o) => o.value === f.tag)?.label ?? "Any mood";
-  const budgetPaise = toPaise(f.budget);
-  const budgetLabel = budgetPaise && budgetPaise > 0 ? formatINR(budgetPaise) : "Any budget";
+  // The budget as typed (the server reads it when drawing); blank or nought is any budget.
+  const budgetText = f.budget.trim().replace(/^₹\s*/, "");
+  const budgetLabel = budgetText && !/^[0.,\s]*$/.test(budgetText) ? `₹${budgetText}` : "Any budget";
   const preferenceCount = [
     f.settings.length > 0,
     f.max_duration !== "",

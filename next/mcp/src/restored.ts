@@ -1,12 +1,11 @@
 // The connector tools the rebuild had dropped, restored (batch C): typing in and fixing a
 // transaction, tagging untagged spending by payee, the daily brief (Today), the month review and
 // the dates coming up. Writes need "Change money" (money:write), are keyed so a retry is done once,
-// and the server audits each one. Amounts typed in rupees go to the server as typed where it takes
-// text; the fix route takes paise, made from the rupees as text (never a float).
+// and the server audits each one. Amounts typed in rupees go to the server as typed: it alone turns
+// them into paise.
 import { z } from "zod";
 import { allowed, BOTH, DATES, MONEY, tool, type Ctx } from "./register.ts";
 import { CATEGORIES, shortHash } from "./inbox.ts";
-import { paiseFromRupees } from "./payments.ts";
 
 const WRITE = ["money:write"];
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -113,7 +112,8 @@ export function registerRestored(ctx: Ctx) {
     async ({ txn_id, amount_rupees, occurred_on, payee, category }: { txn_id: string; amount_rupees?: string; occurred_on?: string; payee?: string; category?: string }) => {
       if (!amount_rupees && !occurred_on && !payee && !category) return "Nothing to change: give amount_rupees, occurred_on, payee or category.";
       const body: Record<string, unknown> = { txn_id };
-      if (amount_rupees) body.amount_paise = paiseFromRupees(amount_rupees);
+      // As typed: the server turns the rupees into paise.
+      if (amount_rupees) body.amount = amount_rupees;
       if (occurred_on) body.occurred_on = occurred_on;
       if (payee) body.merchant = payee;
       if (category) body.category = category;

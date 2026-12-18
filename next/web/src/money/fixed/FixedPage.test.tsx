@@ -137,7 +137,7 @@ describe("Fixed payments", () => {
     expect(posts[0]!.body).toMatchObject({
       commitment_id: "c1",
       label: "Office travel",
-      amount_paise: 100000,
+      amount: "1,000",
       day_of_month: 5,
       account_id: "hdfc",
       category: "office_travel",
@@ -220,7 +220,7 @@ describe("Fixed payments", () => {
     expect(posts[0]!.url).toBe("/api/plan/commitment/create");
     expect(posts[0]!.body).toEqual({
       label: "Ketto",
-      amount_paise: 300000,
+      amount: "3000",
       day_of_month: 1,
       account_id: "hdfc",
       to_account_id: null,
@@ -273,7 +273,7 @@ describe("Fixed payments", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add a fixed payment" }));
     const form = await screen.findByRole("form", { name: "Add a fixed payment" });
     fireEvent.change(within(form).getByLabelText("Name"), { target: { value: "Phone" } });
-    fireEvent.change(within(form).getByLabelText("Amount (₹)"), { target: { value: "12.345" } });
+    fireEvent.change(within(form).getByLabelText("Amount (₹)"), { target: { value: " " } });
     fireEvent.change(within(form).getByLabelText("Day of the month"), { target: { value: "3" } });
     fireEvent.click(within(form).getByRole("button", { name: "Add" }));
     expect(await within(form).findByText("Type the amount in rupees, like 1,499 or 1,499.50")).toBeTruthy();
@@ -281,7 +281,9 @@ describe("Fixed payments", () => {
     fireEvent.change(within(form).getByLabelText("Amount (₹)"), { target: { value: "₹1,499.50" } });
     fireEvent.click(within(form).getByRole("button", { name: "Add" }));
     await waitFor(() => expect(posts.length).toBe(1));
-    expect(posts[0]!.body.amount_paise).toBe(149950);
+    // As typed: the server reads the rupees.
+    expect(posts[0]!.body.amount).toBe("₹1,499.50");
+    expect(posts[0]!.body).not.toHaveProperty("amount_paise");
   });
 
   test("a server 422 message is shown next to the field it names", async () => {
@@ -385,7 +387,7 @@ describe("Fixed payments", () => {
     fireEvent.change(within(form).getByLabelText("Pause until"), { target: { value: "2026-12" } });
     fireEvent.click(within(form).getByRole("button", { name: "Add" }));
     await waitFor(() => expect(posts.length).toBe(1));
-    expect(posts[0]!.body).toMatchObject({ label: "AC EMI", amount_paise: 381500, bucket: "savings", card_id: "main", account_id: null, end_month: "2027-01", paused_until: "2026-12" });
+    expect(posts[0]!.body).toMatchObject({ label: "AC EMI", amount: "3815", bucket: "savings", card_id: "main", account_id: null, end_month: "2027-01", paused_until: "2026-12" });
   });
 
   test("only a monthly payment can be paid by a card (S6-T11)", async () => {

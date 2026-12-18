@@ -6,7 +6,6 @@ import { Label } from "@/components/ui/label";
 import { MoneyInput } from "@/components/ui/money-input";
 import { Panel, SectionHead } from "@/components/ui/panel";
 import { Select } from "@/components/ui/select";
-import { toPaise } from "@/utils/money";
 import type { AccountOut } from "@/services/generated";
 import { moneyKeys, useAccounts, useWrite } from "../api";
 import { inr } from "../format";
@@ -100,10 +99,8 @@ function AddAccount() {
     if (wallet && f.text_names.trim()) body.text_names = f.text_names.trim();
     if (wallet && f.default_category) body.default_category = f.default_category;
     if (f.institution.trim()) body.institution = f.institution.trim();
-    if (f.balance.trim()) {
-      if (toPaise(f.balance) === null) return setError("Type the balance as an amount, like 25000.");
-      body.balance = f.balance.trim();
-    }
+    // As typed: the server reads the rupees and refuses an amount it can't.
+    if (f.balance.trim()) body.balance = f.balance.trim();
     if (deposit) {
       if (f.rate.trim()) {
         const bps = percentToBps(f.rate);
