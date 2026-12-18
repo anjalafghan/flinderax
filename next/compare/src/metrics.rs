@@ -215,8 +215,8 @@ const REMOVED: &[&str] = &[
 
 /// A code is one of the plan's intended deviations (Stage 2's `D1`..`D8`, Stage 3's `E1`
 /// envelopes always earmark in the reserve, `E2` a pause after the monthly move is a take back),
-/// a removed feature (`removed:<feature>`), or a ruling made since the plan (`R:S2-R<n>`, or
-/// Stage 6's `R:S6-R<n>`).
+/// a removed feature (`removed:<feature>`), or a ruling made since the plan (`R:S2-R<n>`,
+/// Stage 6's `R:S6-R<n>`, or Stage 7's `R:S7-T<n>`).
 fn valid_code(code: &str) -> bool {
     if let Some(n) = code.strip_prefix('D') {
         return matches!(n, "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8");
@@ -231,8 +231,9 @@ fn valid_code(code: &str) -> bool {
     if let Some(f) = code.strip_prefix("removed:") {
         return REMOVED.contains(&f);
     }
-    // A ruling: Stage 2's, or Stage 6's (the payments model, S6-R1 card EMIs counted first).
-    if let Some(r) = code.strip_prefix("R:S2-R").or_else(|| code.strip_prefix("R:S6-R")) {
+    // A ruling: Stage 2's, Stage 6's (the payments model, S6-R1 card EMIs counted first), or one
+    // of Stage 7's made while building (`R:S7-T<n>`: S7-T4 the merged tags).
+    if let Some(r) = code.strip_prefix("R:S2-R").or_else(|| code.strip_prefix("R:S6-R")).or_else(|| code.strip_prefix("R:S7-T")) {
         return !r.is_empty() && r.bytes().all(|b| b.is_ascii_digit());
     }
     false
@@ -476,6 +477,15 @@ mod tests {
     fn stage6_ruling_codes_are_known() {
         assert!(valid_code("R:S6-R1"));
         for bad in ["R:S6-R", "R:S6-Rx", "R:S7-R1", "R:S6-1"] {
+            assert!(!valid_code(bad), "{bad}");
+        }
+    }
+
+    /// Stage 7 (office travel, simpler tags): a ruling made while building, `R:S7-T<n>`.
+    #[test]
+    fn stage7_ruling_codes_are_known() {
+        assert!(valid_code("R:S7-T4"));
+        for bad in ["R:S7-T", "R:S7-Tx", "R:S8-T1"] {
             assert!(!valid_code(bad), "{bad}");
         }
     }
