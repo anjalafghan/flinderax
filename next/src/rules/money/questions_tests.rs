@@ -612,6 +612,7 @@ fn myself_fixture() -> PlanInput {
         role: Role::Spending, spends: true,
         category: "food".into(),
         pass_through: false,
+        moved: false,
     });
     i
 }

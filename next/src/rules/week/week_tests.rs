@@ -24,6 +24,7 @@ pub(super) fn row(id: &str, on: Date, paise: i64, debit: bool, category: &str, m
             role: Role::Spending, spends: true,
             category: category.into(),
             pass_through: false,
+            moved: false,
         },
         merchant: merchant.into(),
         from_card: false,

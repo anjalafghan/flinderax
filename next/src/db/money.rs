@@ -146,7 +146,8 @@ pub(crate) async fn load_input_with(conn: &mut SqliteConnection, user_id: &str, 
     let ledger_from = period.start.min(asked_from - Duration::days(1 + TRANSFER_DAYS.max(CRED_DAYS)));
     let ledger = answers::load_ledger(conn, user_id, ledger_from, today).await?;
     let pass: HashSet<String> = questions::cred_pairs(&ledger).into_iter().flat_map(|(c, d)| [c, d]).collect();
-    let bank_rows = ledger.iter().filter(|r| r.on >= period.start).map(|r| r.bank_row(pass.contains(&r.txn_id))).collect();
+    let move_linked = answers::move_txns(conn, user_id).await?;
+    let bank_rows = ledger.iter().filter(|r| r.on >= period.start).map(|r| r.bank_row(pass.contains(&r.txn_id), move_linked.contains(&r.txn_id))).collect();
     // Dates is a nice-to-have here: a Dates problem must never take Safe to Spend down with it.
     let dates = dates::dates_month(conn, user_id, today, offset_minutes).await.unwrap_or_else(|_| {
         tracing::warn!("dates month for the money engine failed");
@@ -158,7 +159,7 @@ pub(crate) async fn load_input_with(conn: &mut SqliteConnection, user_id: &str, 
     let reserves: Vec<&str> = accounts.iter().filter(|a| a.role == Role::Reserve && !a.locked).map(|a| a.id.as_str()).collect();
     // S3-R17: a reserve debit a take back took only part of is still a withdrawal, for the rest: it
     // is asked about (and its answer counts) for what it brought beyond the take back.
-    let mut move_txns = answers::move_txns(conn, user_id).await?;
+    let mut move_txns = move_linked.clone();
     let mut ledger = ledger;
     let mut rests: std::collections::HashMap<String, i64> = std::collections::HashMap::new();
     for (txn, share) in answers::take_back_shares(conn, user_id).await? {

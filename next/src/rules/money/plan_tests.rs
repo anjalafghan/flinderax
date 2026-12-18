@@ -82,6 +82,7 @@ fn office_input() -> PlanInput {
         spends: role == Role::Spending,
         category: category.into(),
         pass_through: false,
+        moved: false,
     };
     i.bank_rows = vec![
         row("h300", HDFC, Role::Spending, 30_000, "transport"),
@@ -413,6 +414,7 @@ fn without_cards_bank_debits_alone_are_tracked() {
         role: Role::Spending, spends: true,
         category: "food".into(),
         pass_through: false,
+        moved: false,
     }];
     let s = plan(&i).spending;
     assert!(s.tracked);
@@ -500,6 +502,7 @@ fn spent_by_category_adds_up_to_the_plans_spent() {
         spends: true,
         category: category.into(),
         pass_through: false,
+        moved: false,
     };
     i.bank_rows = vec![row("a", 40_000, "food"), row("b", 25_000, "shopping"), row("c", 1_000_000, "transfer")];
     assert!(!i.cards.is_empty());

@@ -73,7 +73,7 @@ impl LedgerRow {
     }
 
     /// As the plan's bank row.
-    pub fn bank_row(&self, pass_through: bool) -> BankRow {
+    pub fn bank_row(&self, pass_through: bool, moved: bool) -> BankRow {
         BankRow {
             txn_id: self.txn_id.clone(),
             on: self.on,
@@ -84,6 +84,7 @@ impl LedgerRow {
             spends: self.spends,
             category: self.category.clone(),
             pass_through,
+            moved,
         }
     }
 }
@@ -170,7 +171,7 @@ pub fn classify(rows: &[LedgerRow], known: &Known, from: Date, today: Date) -> V
         nearest_pairs(&wanted, rows, TRANSFER_DAYS, own_fits, |_, c| (c.on, c.txn_id.clone())).into_iter().map(|(w, _)| asked[w]).collect();
     asked.retain(|i| !own.contains(i));
     // A fixed payment from the reserve, as the plan matches them.
-    let bank: Vec<BankRow> = asked.iter().map(|&i| rows[i].bank_row(false)).collect();
+    let bank: Vec<BankRow> = asked.iter().map(|&i| rows[i].bank_row(false, false)).collect();
     let views: Vec<&BankRow> = bank.iter().collect();
     let commitments: Vec<&CommitmentIn> = known.reserve_commitments.iter().collect();
     let accounts: Vec<&str> = commitments.iter().filter_map(|c| c.account_id.as_deref()).collect();

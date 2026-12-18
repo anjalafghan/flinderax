@@ -24,6 +24,7 @@ fn tagged(on: Date, amount: i64, category: &str) -> BankRow {
         role: Role::Spending, spends: true,
         category: category.into(),
         pass_through: false,
+        moved: false,
     }
 }
 

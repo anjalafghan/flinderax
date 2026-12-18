@@ -33,7 +33,7 @@ fn bill(id: &str, label: &str, rupees: i64, day: u8, account: &str, bucket: Buck
 }
 
 fn debit(txn: &str, on: Date, amount: i64, category: &str) -> BankRow {
-    BankRow { txn_id: txn.into(), on, amount, debit: true, account_id: "hdfc".into(), role: Role::Spending, spends: true, category: category.into(), pass_through: false }
+    BankRow { txn_id: txn.into(), on, amount, debit: true, account_id: "hdfc".into(), role: Role::Spending, spends: true, category: category.into(), pass_through: false, moved: false }
 }
 
 fn input() -> PlanInput {

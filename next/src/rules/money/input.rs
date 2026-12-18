@@ -447,6 +447,8 @@ pub struct BankRow {
     pub category: String,
     /// One half of a CRED pass-through pair: money passing through, never spending.
     pub pass_through: bool,
+    /// Linked to a move or a tap (the money it says moved): never a wallet's top-up (S7-T1).
+    pub moved: bool,
 }
 
 /// A reserve withdrawal answered as (part of) a fixed payment.

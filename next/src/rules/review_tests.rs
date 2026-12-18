@@ -63,7 +63,7 @@ fn no_weeks_no_week_sentence() {
 }
 
 fn row(id: &str, on: time::Date, amount: i64, category: &str) -> BankRow {
-    BankRow { txn_id: id.into(), on, amount, debit: true, account_id: "hdfc".into(), role: Role::Spending, spends: true, category: category.into(), pass_through: false }
+    BankRow { txn_id: id.into(), on, amount, debit: true, account_id: "hdfc".into(), role: Role::Spending, spends: true, category: category.into(), pass_through: false, moved: false }
 }
 
 #[test]

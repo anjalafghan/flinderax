@@ -347,7 +347,7 @@ fn the_web_fixtures_are_what_the_server_sends() {
     let goals = bank_choices(&[("shoes", "Shoes", GoalBucket::Wants), ("em", "Emergency", GoalBucket::Needs)], &[]);
     let row = |txn_id: &str, category: &str, amount_paise: i64, c: &Choices| bank_picker(&BankRowRef { txn_id, category, amount_paise }, c);
     let mut rows = serde_json::Map::new();
-    for (id, category, amount) in [("tea", "food", 12_000), ("dinner", "dates", 45_000), ("cab", "date_travel", 30_000), ("odd", "uncategorized", 5_000), ("c", "shopping", 10_000), ("n", "food", 10_000), ("t", "food", 10_000), ("uts", "transport", 10_000)] {
+    for (id, category, amount) in [("tea", "food", 12_000), ("dinner", "dates", 45_000), ("cab", "date_travel", 30_000), ("odd", "uncategorized", 5_000), ("c", "shopping", 10_000), ("n", "food", 10_000), ("t", "food", 10_000), ("uts", "travel", 10_000)] {
         rows.insert(id.into(), serde_json::to_value(row(id, category, amount, &none)).unwrap());
     }
     let out = serde_json::json!({

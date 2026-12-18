@@ -31,7 +31,7 @@ fn row(txn: &str, account: &str, debit: bool, amount: i64, category: &str) -> Ba
         KOTAK => (Role::Reserve, false),
         _ => (Role::Other, true),
     };
-    BankRow { txn_id: txn.into(), on: DAY, amount, debit, account_id: account.into(), role, spends, category: category.into(), pass_through: false }
+    BankRow { txn_id: txn.into(), on: DAY, amount, debit, account_id: account.into(), role, spends, category: category.into(), pass_through: false, moved: false }
 }
 
 fn balance(i: &mut PlanInput, id: &str, by: i64) {
@@ -175,6 +175,75 @@ fn a_top_up_pays_only_once_and_only_with_its_wallets_credit() {
     top_up(&mut i);
     i.bank_rows.push(row("top-wallet-2", WALLET, false, 30_000, "transfer"));
     assert_eq!(spend_seen(&i, date!(2026 - 09 - 30), i.today).spread_paid, [("office".to_string(), 30_000)]);
+}
+
+/// The review's I2 path: the bank's ₹300 for a top-up arrived first and was filed Office travel by
+/// hand (locked, so ingest never re-filed it), then the wallet's credit came.
+fn hand_filed_top_up(i: &mut PlanInput) {
+    i.bank_rows.push(row("top-hdfc", HDFC, true, 30_000, "office_travel"));
+    i.bank_rows.push(row("top-wallet", WALLET, false, 30_000, "transfer"));
+    balance(i, HDFC, -30_000);
+    balance(i, WALLET, 30_000);
+}
+
+#[test]
+fn a_hand_filed_top_up_pays_the_hold_once_even_beside_a_same_amount_transfer() {
+    let mut i = base();
+    hand_filed_top_up(&mut i);
+    // An unrelated ₹300 transfer out of HDFC the same week (a card bill): never the top-up as well.
+    i.bank_rows.push(row("card-bill", HDFC, true, 30_000, "transfer"));
+    balance(&mut i, HDFC, -30_000);
+    let p = plan(&i);
+    assert_eq!(held(&p), 24_000, "₹300 paid once, not ₹600");
+    assert_eq!(spend_seen(&i, p.period.start, i.today).spread_paid, [("office".to_string(), 30_000)]);
+}
+
+#[test]
+fn a_hand_filed_top_up_is_never_spending_nor_office_travel_used() {
+    let mut i = base();
+    let before = plan(&i);
+    hand_filed_top_up(&mut i);
+    fare(&mut i);
+    let p = plan(&i);
+    let (from, to) = (p.period.start, i.today);
+    assert_eq!(used_on_budgets(&i, from, to), [("office_travel".to_string(), 1_500, 1)], "the fare, never the top-up");
+    assert_eq!(p.spending.spent_paise, before.spending.spent_paise);
+    // Filed My travel or left unfiled by hand, it is the top-up too: it pays the hold and is not spending.
+    for filed in ["travel", "uncategorized"] {
+        let mut i = base();
+        hand_filed_top_up(&mut i);
+        i.bank_rows.iter_mut().find(|r| r.txn_id == "top-hdfc").unwrap().category = filed.into();
+        let p = plan(&i);
+        assert_eq!(held(&p), 24_000, "{filed}");
+        assert_eq!(p.spending.spent_paise, before.spending.spent_paise, "{filed}");
+        assert!(spent_by_category(&i, &p.spending, p.period.start, i.today).iter().all(|c| c.0 != filed), "{filed}");
+    }
+}
+
+#[test]
+fn a_top_up_never_pairs_with_a_move_a_tap_or_a_cred_row() {
+    for (moved, pass_through) in [(true, false), (false, true)] {
+        let mut i = base();
+        i.bank_rows.push(BankRow { moved, pass_through, ..row("kotak-move", HDFC, true, 30_000, "transfer") });
+        i.bank_rows.push(row("top-wallet", WALLET, false, 30_000, "transfer"));
+        assert_eq!(spend_seen(&i, date!(2026 - 09 - 30), i.today).spread_paid, [("office".to_string(), 0)], "moved {moved}, CRED {pass_through}");
+    }
+}
+
+#[test]
+fn a_refunded_fare_is_taken_off_what_was_used() {
+    let mut i = base();
+    top_up(&mut i);
+    fare(&mut i);
+    fare(&mut i);
+    i.bank_rows.last_mut().unwrap().txn_id = "fare-2".into();
+    // The second ticket cancelled: its money back in the wallet, filed office travel.
+    i.bank_rows.push(row("fare-back", WALLET, false, 1_500, "office_travel"));
+    let (from, to) = (plan(&i).period.start, i.today);
+    assert_eq!(used_on_budgets(&i, from, to), [("office_travel".to_string(), 1_500, 2)]);
+    // Never below nothing: a budget brought to nothing is not shown.
+    i.bank_rows.push(row("more-back", WALLET, false, 9_000, "office_travel"));
+    assert_eq!(used_on_budgets(&i, from, to), []);
 }
 
 /// December as data (no special code): the usual budget A is paused through this month and a

@@ -62,6 +62,11 @@ pub struct Recurring {
     /// Why it can't be added with one tap (a yearly card charge, or more than one card or
     /// account): add it by hand. None: "Add as fixed payment" is offered.
     pub by_hand: Option<String>,
+    /// The debits said nothing, so `category` is the fallback: offered as a want. A chain
+    /// filed `bills` (a phone, electricity) stays a need.
+    #[serde(skip)]
+    #[ts(skip)]
+    pub fell_back: bool,
 }
 
 /// The fixed payment a spotted one becomes ("Add as a fixed payment").
@@ -98,7 +103,7 @@ impl Recurring {
             amount_paise: self.amount_paise,
             day_of_month: i64::from(self.day),
             bucket: match super::input::default_bucket(&self.category) {
-                _ if self.category == FALLBACK_CATEGORY => "wants",
+                _ if self.fell_back => "wants",
                 super::input::Bucket::Wants => "wants",
                 _ => "needs",
             },
@@ -181,7 +186,8 @@ pub fn detect(debits: &[Seen], known: &[String]) -> Vec<Recurring> {
                     (true, Some(_), Every::Yearly) => Some("Charged to a card once a year: add it by hand under Fixed payments".to_string()),
                     _ => None,
                 };
-                let category = Some(last.category.as_str()).filter(|c| !c.is_empty() && !matches!(*c, "uncategorized" | "other")).unwrap_or(FALLBACK_CATEGORY);
+                let filed = Some(last.category.as_str()).filter(|c| !c.is_empty() && !matches!(*c, "uncategorized" | "other"));
+                let category = filed.unwrap_or(FALLBACK_CATEGORY);
                 out.push(Recurring {
                     merchant: merchant.to_string(),
                     label: last.label.clone(),
@@ -196,6 +202,7 @@ pub fn detect(debits: &[Seen], known: &[String]) -> Vec<Recurring> {
                     category: category.to_string(),
                     card_id: if by_hand.is_none() { first_card.clone() } else { None },
                     by_hand,
+                    fell_back: filed.is_none(),
                 });
                 break;
             }

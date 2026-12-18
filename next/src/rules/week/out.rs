@@ -117,6 +117,8 @@ pub fn flagged(input: &PlanInput, period: &Period) -> Vec<SpendRowIn> {
     for (start, last) in cards::periods(input.today, &input.incomes, from) {
         let seen = if start >= period.start { spend_seen(input, period.start, input.today) } else { spend_seen_rows(input, &w.ledger, start, last) };
         matched.extend(seen.matched);
+        // A wallet's top-up is never spending either (S7-T1).
+        matched.extend(seen.top_ups);
         covered.extend(seen.covered);
     }
     let pass: HashMap<&str, bool> = input.bank_rows.iter().map(|r| (r.txn_id.as_str(), r.pass_through)).collect();

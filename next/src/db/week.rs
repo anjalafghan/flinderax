@@ -128,7 +128,7 @@ async fn card_rows(conn: &mut SqliteConnection, user_id: &str, from: Date, today
         .filter_map(|(txn_id, on, direction, amount, category, merchant, card_id)| {
             Some(SpendRowIn {
                 dates_linked: linked.contains(&txn_id),
-                row: BankRow { txn_id, on: parse_ymd_prefix(&on)?, amount, debit: direction == "debit", account_id: card_id, role: Role::Other, spends: false, category, pass_through: false },
+                row: BankRow { txn_id, on: parse_ymd_prefix(&on)?, amount, debit: direction == "debit", account_id: card_id, role: Role::Other, spends: false, category, pass_through: false, moved: false },
                 merchant: merchant.unwrap_or_default(),
                 from_card: true,
                 spread_covered: 0,
@@ -163,11 +163,12 @@ pub async fn load(conn: &mut SqliteConnection, user_id: &str, today: Date, perio
     let ledger = load_ledger(conn, user_id, read_from - Duration::days(1 + CRED_DAYS), today).await?;
     let pass: HashSet<String> = cred_pairs(&ledger).into_iter().flat_map(|(c, d)| [c, d]).collect();
     let linked = dates_linked(conn, user_id, read_from, today).await?;
+    let moved = crate::db::money::answers::move_txns(conn, user_id).await?;
     let mut rows: Vec<SpendRowIn> = ledger
         .iter()
         .filter(|r| r.on >= from && r.spends)
         .map(|r| SpendRowIn {
-            row: r.bank_row(pass.contains(&r.txn_id)),
+            row: r.bank_row(pass.contains(&r.txn_id), moved.contains(&r.txn_id)),
             merchant: r.merchant.clone().unwrap_or_default(),
             from_card: false,
             dates_linked: linked.contains(&r.txn_id),
@@ -177,7 +178,7 @@ pub async fn load(conn: &mut SqliteConnection, user_id: &str, today: Date, perio
         .collect();
     // Card rows from the first period's start, so its charges before `from` are not read as residual.
     rows.extend(card_rows(conn, user_id, read_from, today, &linked).await?);
-    let earlier: Vec<BankRow> = ledger.iter().filter(|r| r.on >= read_from && r.on < period_start).map(|r| r.bank_row(pass.contains(&r.txn_id))).collect();
+    let earlier: Vec<BankRow> = ledger.iter().filter(|r| r.on >= read_from && r.on < period_start).map(|r| r.bank_row(pass.contains(&r.txn_id), moved.contains(&r.txn_id))).collect();
 
     // S4-R12: each card's charges, counted the month's way; a payment to the card never counts.
     let cards_in: Vec<cards::CardWeekIn> = card_snaps(conn, user_id, today, offset_minutes)

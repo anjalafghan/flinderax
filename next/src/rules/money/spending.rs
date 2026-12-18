@@ -4,7 +4,7 @@
 //! from **any** own account, plus reserve withdrawals answered as that payment. Only the spending
 //! account's debits count against the allowance, as before.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use serde::Serialize;
 use time::{Date, Duration};
@@ -196,6 +196,9 @@ pub struct SpendSeen {
     pub covered: Vec<(String, i64)>,
     /// The bank rows matched to a fixed payment (txn_ids): never spending.
     pub matched: Vec<String>,
+    /// The spending account's debits paired with a top-up of a wallet kept for a budget (txn_ids):
+    /// moves of your own money, never spending and never used on the budget (S7-T1).
+    pub top_ups: Vec<String>,
 }
 
 impl SpendSeen {
@@ -236,6 +239,7 @@ pub fn spend_seen_rows(input: &PlanInput, bank_rows: &[BankRow], from: Date, to:
     let mut order: Vec<usize> = (0..rows.len()).collect();
     order.sort_by_key(|&i| (rows[i].on, i));
     let mut spread_paid = Vec::new();
+    let top_ups = top_ups_into(input, &rows, &matched);
     for c in input.commitments.iter().filter(|c| c.spread && c.active && !c.id.is_empty()) {
         let owed = (spread_times(c, from, to) as i64).saturating_mul(c.amount);
         let mut got = 0i64;
@@ -243,14 +247,17 @@ pub fn spend_seen_rows(input: &PlanInput, bank_rows: &[BankRow], from: Date, to:
             got = got.saturating_add(a.amount.max(0).min(owed.saturating_sub(got).max(0)));
         }
         // The wallets kept for it (S7-T1): a top-up into one pays it; their own fares never do (the
-        // top-up already counted).
+        // top-up already counted). A debit paired as a top-up pays only as that, never also as a
+        // debit of its category.
         let wallets: Vec<&str> = input.accounts.iter().filter(|a| !c.category.is_empty() && a.held_for() == Some(c.category.as_str())).map(|a| a.id.as_str()).collect();
-        let top_ups = top_ups_into(&rows, &wallets, &matched);
         for &i in &order {
             let r = rows[i];
             let fare_from_its_wallet = wallets.contains(&r.account_id.as_str());
-            let its_debit = !c.category.is_empty() && r.category == c.category && !fare_from_its_wallet;
-            if got >= owed || matched.contains(&i) || !r.debit || !(its_debit || top_ups.contains(&i)) {
+            let pays = match top_ups.get(&i) {
+                Some(for_category) => !c.category.is_empty() && *for_category == c.category,
+                None => !c.category.is_empty() && r.category == c.category && !fare_from_its_wallet,
+            };
+            if got >= owed || matched.contains(&i) || !r.debit || !pays {
                 continue;
             }
             let take = r.amount.saturating_sub(covered[i]).min(owed.saturating_sub(got)).max(0);
@@ -265,7 +272,7 @@ pub fn spend_seen_rows(input: &PlanInput, bank_rows: &[BankRow], from: Date, to:
 
     let spent = spend_rows
         .iter()
-        .filter(|i| !matched.contains(i))
+        .filter(|i| !matched.contains(i) && !top_ups.contains_key(i))
         .map(|&i| (rows[i], covered[i]))
         .map(|(r, cov)| spend_amount(r, cov))
         .fold(0i64, i64::saturating_add)
@@ -277,43 +284,74 @@ pub fn spend_seen_rows(input: &PlanInput, bank_rows: &[BankRow], from: Date, to:
     let covered = (0..rows.len()).filter(|&i| covered[i] > 0).map(|i| (rows[i].txn_id.clone(), covered[i])).collect();
     let mut matched: Vec<String> = matched.iter().map(|&i| rows[i].txn_id.clone()).collect();
     matched.sort();
-    SpendSeen { spent, paid, spread_paid, covered, matched }
+    let mut top_ups: Vec<String> = top_ups.keys().map(|&i| rows[i].txn_id.clone()).collect();
+    top_ups.sort();
+    SpendSeen { spent, paid, spread_paid, covered, matched, top_ups }
 }
 
-/// Top-ups into one of `wallets` (S7-T1): each credit there filed `transfer` takes the nearest
-/// spending account debit filed `transfer` of its amount within [`TOP_UP_DAYS`], one to one (the
-/// pair `rules::money::questions::top_up_debit` filed). The indexes of those debits in `rows`. A
-/// debit with no credit (the wallet's text not read yet) pays nothing.
-fn top_ups_into(rows: &[&BankRow], wallets: &[&str], matched: &HashSet<usize>) -> HashSet<usize> {
-    if wallets.is_empty() {
-        return HashSet::new();
+/// Top-ups into the wallets kept for a budget (S7-T1): each credit there filed `transfer` takes a
+/// spending account debit of its amount within [`TOP_UP_DAYS`], one to one, nearest first. It looks
+/// first among debits that could be paying for travel (office travel, travel, unfiled: the one a
+/// hand-filed "Office travel" kept, which ingest never re-files), and only then among debits filed
+/// `transfer` (the one ingest re-filed, `rules::money::questions::top_up_debit`). Never a debit a
+/// move, a tap or a CRED pair holds, nor one matched to a fixed payment. The debits' indexes in
+/// `rows`, each with the budget's category. A debit with no credit (the wallet's text not read
+/// yet) pays nothing.
+fn top_ups_into(input: &PlanInput, rows: &[&BankRow], matched: &HashSet<usize>) -> HashMap<usize, String> {
+    let held: Vec<(&str, &str)> = input.accounts.iter().filter_map(|a| Some((a.id.as_str(), a.held_for()?))).collect();
+    let mut out = HashMap::new();
+    if held.is_empty() {
+        return out;
     }
-    let credits: Vec<&BankRow> = rows.iter().copied().filter(|r| !r.debit && r.category == "transfer" && wallets.contains(&r.account_id.as_str())).collect();
-    let fits = |c: &&BankRow, d: &&BankRow| d.debit && d.role == Role::Spending && d.category == "transfer" && d.amount == c.amount;
-    let candidates: Vec<&BankRow> = rows.to_vec();
-    let pairs = nearest_pairs(&credits, &candidates, TOP_UP_DAYS, |c, d| fits(c, d), |_, d| (d.on, d.txn_id.clone()));
-    pairs.into_iter().map(|(_, d)| d).filter(|d| !matched.contains(d)).collect()
+    let budget_of = |r: &BankRow| held.iter().find(|(id, _)| *id == r.account_id).map(|(_, c)| *c);
+    let mut credits: Vec<&BankRow> = rows.iter().copied().filter(|r| !r.debit && r.category == "transfer" && budget_of(r).is_some()).collect();
+    let free = |i: usize| {
+        let d = rows[i];
+        d.debit && d.role == Role::Spending && !d.moved && !d.pass_through && !matched.contains(&i)
+    };
+    for tier in [&["office_travel", "travel", "uncategorized"][..], &["transfer"][..]] {
+        let candidates: Vec<usize> = (0..rows.len()).filter(|&i| free(i) && !out.contains_key(&i) && tier.contains(&rows[i].category.as_str())).collect();
+        let view: Vec<&BankRow> = candidates.iter().map(|&i| rows[i]).collect();
+        let pairs = nearest_pairs(&credits, &view, TOP_UP_DAYS, |c, d| d.amount == c.amount, |_, d| (d.on, d.txn_id.clone()));
+        let mut taken = HashSet::new();
+        for (c, d) in pairs {
+            out.insert(candidates[d], budget_of(credits[c]).unwrap_or_default().to_string());
+            taken.insert(c);
+        }
+        credits = credits.into_iter().enumerate().filter(|(c, _)| !taken.contains(c)).map(|(_, r)| r).collect();
+    }
+    out
 }
 
 /// What went on the needs with a budget of their own ([`BUDGETED`], office travel) from `from` to
 /// `to`, by category: (category, paise, rows). Every debit filed under one from an account whose
 /// debits are spending (the spending account's rickshaw, the Rail wallet's fares), whether or not
-/// it paid the budget down: what was used. Never a top-up (that is a transfer) and never a
-/// pass-through row. Money › Spending shows these beside the allowance's spending (S7-T1).
+/// it paid the budget down: what was used, less money back filed under it. Never a top-up (that
+/// is a move of your own money) and never a pass-through row. Money › Spending shows these beside the allowance's spending (S7-T1).
 pub fn used_on_budgets(input: &PlanInput, from: Date, to: Date) -> Vec<(String, i64, i64)> {
     let answered: HashSet<&str> = input.answered_bills.iter().map(|a| a.txn_id.as_str()).collect();
+    let top_ups = spend_seen(input, from, to).top_ups;
     let mut by: Vec<(String, i64, i64)> = Vec::new();
     for r in input.bank_rows.iter().filter(|r| {
-        r.debit && r.spends && !r.pass_through && r.on >= from && r.on <= to && BUDGETED.contains(&r.category.as_str()) && !answered.contains(r.txn_id.as_str())
+        r.spends
+            && !r.pass_through
+            && r.on >= from
+            && r.on <= to
+            && BUDGETED.contains(&r.category.as_str())
+            && !answered.contains(r.txn_id.as_str())
+            && !top_ups.contains(&r.txn_id)
     }) {
+        // Money back filed under the budget (a cancelled ticket) comes off what was used.
+        let (paise, rows) = if r.debit { (r.amount, 1) } else { (r.amount.saturating_neg(), 0) };
         match by.iter_mut().find(|c| c.0 == r.category) {
             Some(c) => {
-                c.1 = c.1.saturating_add(r.amount);
-                c.2 += 1;
+                c.1 = c.1.saturating_add(paise);
+                c.2 += rows;
             }
-            None => by.push((r.category.clone(), r.amount, 1)),
+            None => by.push((r.category.clone(), paise, rows)),
         }
     }
+    by.retain(|c| c.1 > 0);
     by
 }
 
@@ -354,7 +392,7 @@ pub fn spent_by_category(input: &PlanInput, spending: &Spending, from: Date, to:
         let answered: HashSet<&str> = input.answered_bills.iter().map(|a| a.txn_id.as_str()).collect();
         for r in &input.bank_rows {
             let spend = r.spends && (r.debit || r.category == "refund");
-            if r.pass_through || !spend || r.on < from || r.on > to || answered.contains(r.txn_id.as_str()) || seen.matched.contains(&r.txn_id) {
+            if r.pass_through || !spend || r.on < from || r.on > to || answered.contains(r.txn_id.as_str()) || seen.matched.contains(&r.txn_id) || seen.top_ups.contains(&r.txn_id) {
                 continue;
             }
             let covered = seen.covered.iter().find(|(t, _)| *t == r.txn_id).map_or(0, |c| c.1);

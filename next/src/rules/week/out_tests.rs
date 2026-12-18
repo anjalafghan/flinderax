@@ -10,7 +10,7 @@ use crate::rules::money::{budget, plan};
 use crate::rules::week::{TickIn, WeekIn};
 
 fn bank(id: &str, on: Date, paise: i64, category: &str) -> BankRow {
-    BankRow { txn_id: id.into(), on, amount: paise, debit: true, account_id: HDFC.into(), role: Role::Spending, spends: true, category: category.into(), pass_through: false }
+    BankRow { txn_id: id.into(), on, amount: paise, debit: true, account_id: HDFC.into(), role: Role::Spending, spends: true, category: category.into(), pass_through: false, moved: false }
 }
 
 fn spend(r: &BankRow) -> SpendRowIn {
@@ -71,6 +71,22 @@ fn a_week_across_payday_takes_each_part_from_its_own_period() {
     assert_eq!((get("fare15").spread_covered, get("fare18").spread_covered), (30_000, 30_000));
     // The current period's figure is the month's own.
     assert_eq!(plan(&i).spending.spent_paise - i.cards.iter().filter_map(|c| c.spent_this_period).sum::<i64>(), 20_000);
+}
+
+/// S7-T1: a top-up into the Rail wallet the owner left unfiled is a move of her own money, in the
+/// week as in the month: never spending.
+#[test]
+fn a_wallet_top_up_is_never_the_weeks_spending() {
+    // A ₹100 budget: the ₹300 top-up pays it and goes past it, and none of it is spending.
+    use crate::rules::money::input::{AccountIn, Kind};
+    let office = CommitmentIn { id: "office".into(), category: "office_travel".into(), spread: true, ..commitment("Office travel", 100, 1, Some(HDFC), Bucket::Needs) };
+    let top = bank("top", date!(2026 - 12 - 18), 30_000, "uncategorized");
+    let credit = BankRow { txn_id: "credit".into(), account_id: "rwallet".into(), role: Role::Other, debit: false, category: "transfer".into(), ..top.clone() };
+    let mut i = input(date!(2026 - 12 - 20), &[top, credit], vec![office]);
+    let wallet = crate::rules::money::test_fixtures::acct("rwallet", "Rail wallet", 30_000, false, Role::Other);
+    i.accounts.push(AccountIn { kind: Kind::Wallet, default_category: Some("office_travel".into()), ..wallet });
+    assert_eq!(out(&i).this.spent_paise, 0);
+    assert!(flagged(&i, &Period::of(i.today, &i.incomes)).iter().find(|s| s.row.txn_id == "top").unwrap().matched);
 }
 
 /// A week is frozen once today is 14 days after its start; a frozen one is never frozen again; the

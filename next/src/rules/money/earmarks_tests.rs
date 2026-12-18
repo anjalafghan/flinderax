@@ -165,6 +165,7 @@ fn a_spending_account_gap_names_its_newest_debits() {
         role: Role::Spending, spends: true,
         category: "shopping".into(),
         pass_through: false,
+        moved: false,
     };
     i.bank_rows = vec![row("old", date!(2026 - 10 - 01), 1_000_000), row("new", date!(2026 - 10 - 04), 1_500_000)];
     i.accounts[0].balance = 2_000_000;
