@@ -10,6 +10,9 @@ import { pickers } from "./picker/fixtures";
 
 const realFetch = globalThis.fetch;
 let posts: { url: string; body: unknown; key: string | null }[];
+/** Every split tally asked for (its amounts), and how long the stand-in takes to answer one. */
+let tallies: string[][];
+let tallyDelay: (amounts: string[]) => number;
 
 const gift: QuestionView = {
   txn_id: "gift",
@@ -36,11 +39,15 @@ const gift: QuestionView = {
 
 beforeEach(() => {
   posts = [];
+  tallies = [];
+  tallyDelay = () => 0;
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     // The split's running total (the server's `split_tally`), stood in for here: plain amounts only.
     if (url.endsWith("/api/money/questions/split/tally")) {
       const { amounts } = JSON.parse(String(init!.body)) as { amounts: string[] };
+      tallies.push(amounts);
+      await new Promise((r) => setTimeout(r, tallyDelay(amounts)));
       let placed = 0;
       let problem: string | null = null;
       amounts.forEach((a, i) => {
@@ -232,6 +239,25 @@ describe("Questions", () => {
     expect(body.parts.every((p) => p.amount_paise === undefined)).toBe(true);
     expect(body.parts.map((p) => p.kind)).toEqual(["invested", "want_from_savings"]);
     expect(posts[0]!.key).toBeTruthy();
+  });
+
+  // Re-review n3: the running total is asked for once typing pauses, and a late answer to older
+  // amounts never replaces the answer to what is typed now.
+  test("the split's total waits for a pause in typing and ignores late answers", async () => {
+    renderPage(<Questions />);
+    fireEvent.click(await screen.findByRole("button", { name: "Split" }));
+    for (const t of ["2", "20", "200", "2,000"]) amount(1, t);
+    expect(await screen.findByText("₹380 still to place")).toBeTruthy();
+    expect(tallies).toEqual([["2,000"]]);
+    // An answer for "1" that comes back after the one for "2,380".
+    tallyDelay = (a) => (a[0] === "1" ? 600 : 0);
+    amount(1, "1");
+    await act(() => new Promise((r) => setTimeout(r, 400)));
+    amount(1, "2,380");
+    expect(await screen.findByText("Adds up to ₹2,380")).toBeTruthy();
+    await act(() => new Promise((r) => setTimeout(r, 700)));
+    expect(screen.getByText("Adds up to ₹2,380")).toBeTruthy();
+    expect(screen.queryByText("₹2,379 still to place")).toBeNull();
   });
 
   test("a split starts on the first choice, and a date is not a part", async () => {

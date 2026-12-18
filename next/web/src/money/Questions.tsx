@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { MoneyInput } from "@/components/ui/money-input";
 import { Panel, SectionHead, pillClass } from "@/components/ui/panel";
@@ -92,6 +92,20 @@ function partOf(pot: PotChoice | undefined, pick: string, amount: string): Answe
  * Rows of (pot, amount, pick). The amounts go as typed: the server reads the rupees and refuses
  * parts that don't add up to the debit. A date is one whole answer, so not a part (the server's `in_split`).
  */
+/** How long typing must pause before the split's total is asked for. */
+const TALLY_PAUSE_MS = 300;
+
+/** `value`, once it has stayed the same for `ms` (compared by its JSON). */
+function useSettled<T>(value: T, ms: number): T {
+  const [settled, setSettled] = useState(value);
+  const key = JSON.stringify(value);
+  useEffect(() => {
+    const t = setTimeout(() => setSettled(JSON.parse(key) as T), ms);
+    return () => clearTimeout(t);
+  }, [key, ms]);
+  return settled;
+}
+
 function Split({ q, due, pending, onSave }: { q: QuestionView; due: number; pending: boolean; onSave: (p: AnswerPartIn[]) => void }) {
   const pots = q.picker.filter((p) => p.in_split);
   const potOf = (pot: PickerPot) => pots.find((p) => p.pot === pot);
@@ -103,8 +117,13 @@ function Split({ q, due, pending, onSave }: { q: QuestionView; due: number; pend
   const valid = rows.every((r) => r.amount.trim() !== "") && parts.every((p) => p !== null);
   // The running total is the server's. Until it has answered for these amounts Save waits; if it
   // can't be asked (offline), the save itself is checked by the server.
-  const tally = useSplitTally(q.txn_id, rows.map((r) => r.amount));
-  const t = tally.isError || tally.isPlaceholderData ? undefined : tally.data;
+  // Asked once typing pauses (re-review n3). Each answer is kept under the amounts it is for, so a
+  // late answer to older amounts never stands for what is typed now; Save also waits for the pause.
+  const typed = rows.map((r) => r.amount);
+  const asked = useSettled(typed, TALLY_PAUSE_MS);
+  const settled = asked.length === typed.length && asked.every((a, i) => a === typed[i]);
+  const tally = useSplitTally(q.txn_id, asked);
+  const t = tally.isError || tally.isPlaceholderData || !settled ? undefined : tally.data;
   const adds = tally.isError || (t !== undefined && t.problem === null && t.left_paise === 0);
   const shown = tally.isError ? undefined : tally.data;
   const words = !shown
