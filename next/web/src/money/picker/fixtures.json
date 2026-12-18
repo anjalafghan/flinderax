@@ -568,7 +568,7 @@
         "pot": "myself",
         "write": {
           "body": {
-            "category": "travel",
+            "category": "transport",
             "txn_id": "uts"
           },
           "route": "update"

@@ -48,13 +48,13 @@ test("a hand-typed cash payment: added, re-filed as Dates, deleted", async ({ pa
 
   await page.getByRole("button", { name: "All" }).click();
   await tea.getByRole("combobox", { name: "Category for Tea stall" }).selectOption("dates");
-  await page.getByRole("button", { name: "Dates" }).click();
+  await page.getByRole("button", { name: "Dates", exact: true }).click();
   await expect(tea).toBeVisible();
   await expect(tea.getByRole("combobox", { name: "Category for Tea stall" })).toHaveValue("dates");
   await expect(tea.getByRole("img", { name: "Category fixed by hand" })).toBeVisible();
   // The re-file reached the server: a reload still files it as Dates.
   await page.reload();
-  await page.getByRole("button", { name: "Dates" }).click();
+  await page.getByRole("button", { name: "Dates", exact: true }).click();
   await expect(tea.getByRole("combobox", { name: "Category for Tea stall" })).toHaveValue("dates");
 
   await tea.getByRole("button", { name: "Delete" }).click();
