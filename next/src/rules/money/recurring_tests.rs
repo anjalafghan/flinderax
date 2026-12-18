@@ -2,7 +2,7 @@ use super::*;
 use time::macros::date;
 
 fn s(m: &str, on: Date, rupees: i64) -> Seen {
-    Seen { merchant: m.into(), label: m.to_uppercase(), on, amount: rupees * 100, category: "subscriptions".into(), card_id: None }
+    Seen { merchant: m.into(), label: m.to_uppercase(), on, amount: rupees * 100, category: "bills".into(), card_id: None }
 }
 
 fn on_card(mut x: Seen, card: &str) -> Seen {
@@ -90,7 +90,7 @@ fn the_fixed_payment_it_becomes() {
     let monthly = detect(&[s("netflix", date!(2026 - 08 - 31), 649), s("netflix", date!(2026 - 09 - 30), 649), s("netflix", date!(2026 - 10 - 31), 649)], &[]);
     let p = monthly[0].as_payment().expect("a bank debit can be added");
     assert_eq!((p.label.as_str(), p.amount_paise, p.day_of_month, p.frequency, p.due_month), ("NETFLIX", 64_900, 31, "monthly", None));
-    assert_eq!((p.category.as_str(), p.bucket, p.card_id.as_deref()), ("subscriptions", "wants", None));
+    assert_eq!((p.category.as_str(), p.bucket, p.card_id.as_deref()), ("bills", "wants", None));
     let yearly = detect(&[s("airtel", date!(2025 - 11 - 02), 3_599), s("airtel", date!(2026 - 11 - 01), 3_599)], &[]);
     let p = yearly[0].as_payment().expect("a bank debit can be added");
     assert_eq!((p.frequency, p.due_month, p.day_of_month), ("yearly", Some(11), 1));
@@ -118,9 +118,9 @@ fn a_card_charge_once_a_year_or_on_mixed_cards_is_added_by_hand() {
 }
 
 #[test]
-fn an_unfiled_debit_falls_back_to_subscriptions() {
+fn an_unfiled_debit_falls_back_to_bills() {
     let d: Vec<Seen> = [date!(2026 - 08 - 05), date!(2026 - 09 - 05), date!(2026 - 10 - 05)].into_iter().map(|on| filed(s("hotstar", on, 299), "uncategorized")).collect();
-    assert_eq!(detect(&d, &[])[0].category, "subscriptions");
+    assert_eq!(detect(&d, &[])[0].category, "bills");
 }
 
 #[test]

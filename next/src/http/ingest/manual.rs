@@ -23,7 +23,7 @@ use crate::{
         error::{AppError, not_found, unprocessable},
         money::{begin_write_settled, finish_write},
     },
-    rules::{alerts::CATEGORIES, dates::parse_ymd},
+    rules::dates::parse_ymd,
     state::AppState,
     validate::{paise_from_text, positive_amount},
 };
@@ -70,7 +70,7 @@ fn checked(p: &CreateTxn, today: time::Date) -> Result<(time::Date, i64, Option<
     if !matches!(p.direction.as_str(), "debit" | "credit") {
         return Err(unprocessable("direction must be debit or credit"));
     }
-    if !CATEGORIES.contains(&p.category.as_str()) {
+    if !crate::rules::categories::is_category(&p.category) {
         return Err(unprocessable("unknown category"));
     }
     let amount = paise_from_text(&p.amount).and_then(positive_amount).map_err(unprocessable)?;

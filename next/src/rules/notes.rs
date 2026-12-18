@@ -11,7 +11,6 @@
 //! reads from the data (`http/ingest/statement/notes.rs`).
 
 use crate::rules::{
-    alerts::CATEGORIES,
     money::spending::{against_allowance, is_emergency},
     narration::remark_category,
 };
@@ -44,7 +43,7 @@ pub fn note_category(note: &str) -> Option<&'static str> {
 /// that is everyday spending (an allowance category; `uncategorized` and `other` are among them).
 /// [`note_refiles`] adds what the data says about the row.
 pub fn note_may_refile(current: &str) -> bool {
-    CATEGORIES.contains(&current) && against_allowance(current) && !NEVER_REFILED.contains(&current)
+    crate::rules::categories::is_category(current) && against_allowance(current) && !NEVER_REFILED.contains(&current)
 }
 
 /// What the data says about one row, which its category alone can't tell (F-C3, M-T1a).
@@ -127,7 +126,7 @@ mod tests {
 
     #[test]
     fn a_note_moves_only_everyday_spending() {
-        for c in ["food", "groceries", "transport", "shopping", "entertainment", "people", "uncategorized", "other", "dates"] {
+        for c in ["food", "groceries", "travel", "shopping", "entertainment", "people", "uncategorized", "other", "dates"] {
             assert!(note_may_refile(c), "{c}");
         }
         // Structure, money that is not spending, Dates travel, and every line the plan holds.
@@ -141,7 +140,7 @@ mod tests {
         assert_eq!(without_dates_words("DATE FOOD"), "FOOD");
         assert_eq!(without_dates_words("dinner date - cab"), "dinner cab");
         assert_eq!(without_dates_words("DATES"), "");
-        assert_eq!(remark_category(&without_dates_words("DATE CAB")), Some("transport"));
+        assert_eq!(remark_category(&without_dates_words("DATE CAB")), Some("travel"));
     }
 
     #[test]

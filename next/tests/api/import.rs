@@ -397,6 +397,7 @@ async fn cred_credits_are_refiled_on_import() {
             ("phantom_statement_credits_dropped".to_string(), 0),
             ("wallet_texts_dropped".to_string(), 0),
             ("cred_credits_refiled".to_string(), 1),
+            ("tags_merged".to_string(), 2),
             ("card_snapshots_end_of_day_redated".to_string(), 0),
             ("taps_relinked".to_string(), 1),
             ("want_goals_as_envelopes".to_string(), 2),

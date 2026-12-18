@@ -1,6 +1,7 @@
 //! Pure rules: no IO, `today` passed in.
 
 pub mod alerts;
+pub mod categories;
 pub mod classify;
 pub mod date_groups;
 pub mod digest;

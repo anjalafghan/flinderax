@@ -13,6 +13,7 @@ use time::Date;
 
 use crate::rules::{
     alerts::is_spending,
+    categories,
     dates::{month_index, month_key_of_index},
 };
 
@@ -34,10 +35,26 @@ pub struct Row {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
 pub struct CategorySpend {
     pub category: String,
+    /// As shown (`rules::categories::label`, or the plan's own line: "On cards", "From the reserve").
+    pub label: String,
     pub paise: i64,
     pub count: i64,
     /// Its share of the period's spending, in basis points (1/100 of a percent).
     pub share_bps: i64,
+}
+
+/// One group of categories (S7-T4): Food, Travel, ... A category with no group (a row not filed
+/// yet) and the plan's own lines (cards, the reserve) are each a group of their own, keyed by it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
+pub struct GroupSpend {
+    pub key: String,
+    pub label: String,
+    pub paise: i64,
+    pub count: i64,
+    /// Its share of the period's spending, in basis points.
+    pub share_bps: i64,
+    /// Most spent first.
+    pub categories: Vec<CategorySpend>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
@@ -75,6 +92,8 @@ pub struct SpendingBreakdown {
     pub net_paise: i64,
     /// Most spent first.
     pub categories: Vec<CategorySpend>,
+    /// The same, under their groups, most spent first; they add up to `out_paise`.
+    pub groups: Vec<GroupSpend>,
     pub payees: Vec<PayeeSpend>,
     /// Oldest first, this month last.
     pub months: Vec<MonthFlow>,
@@ -86,6 +105,41 @@ fn is_spend(r: &Row) -> bool {
 
 fn is_income(r: &Row) -> bool {
     !r.debit && r.category == "income"
+}
+
+/// The label of a line of the plan's spending: a category's, or the plan's own lines'.
+fn line_label(key: &str) -> String {
+    match key {
+        "cards" => "On cards".into(),
+        "from_reserve" => "From the reserve".into(),
+        k => categories::label(k).to_string(),
+    }
+}
+
+/// `categories` (most spent first) under their groups, most spent first (ties by key).
+fn grouped(categories: &[CategorySpend], out_paise: i64) -> Vec<GroupSpend> {
+    let mut groups: Vec<GroupSpend> = Vec::new();
+    for c in categories {
+        let (key, label) = match categories::group_of(&c.category) {
+            Some(g) => (g.key().to_string(), g.label().to_string()),
+            None => (c.category.clone(), c.label.clone()),
+        };
+        let g = match groups.iter().position(|g| g.key == key) {
+            Some(i) => &mut groups[i],
+            None => {
+                groups.push(GroupSpend { key, label, paise: 0, count: 0, share_bps: 0, categories: Vec::new() });
+                groups.last_mut().expect("just pushed")
+            }
+        };
+        g.paise = g.paise.saturating_add(c.paise);
+        g.count += c.count;
+        g.categories.push(c.clone());
+    }
+    for g in &mut groups {
+        g.share_bps = bps(g.paise, out_paise);
+    }
+    groups.sort_by(|a, b| b.paise.cmp(&a.paise).then_with(|| a.key.cmp(&b.key)));
+    groups
 }
 
 fn bps(part: i64, whole: i64) -> i64 {
@@ -112,8 +166,9 @@ pub fn breakdown(rows: &[Row], start: Date, until: Date, today: Date, spent_pais
         p.2 += 1;
     }
     let mut categories: Vec<CategorySpend> =
-        spent.iter().map(|(c, paise, count)| CategorySpend { category: c.clone(), paise: *paise, count: *count, share_bps: bps(*paise, out_paise) }).collect();
+        spent.iter().map(|(c, paise, count)| CategorySpend { category: c.clone(), label: line_label(c), paise: *paise, count: *count, share_bps: bps(*paise, out_paise) }).collect();
     categories.sort_by(|a, b| b.paise.cmp(&a.paise).then_with(|| a.category.cmp(&b.category)));
+    let groups = grouped(&categories, out_paise);
     let mut payees: Vec<PayeeSpend> = by_payee.into_values().map(|(payee, paise, count)| PayeeSpend { payee, paise, count }).collect();
     payees.sort_by(|a, b| b.paise.cmp(&a.paise).then_with(|| a.payee.cmp(&b.payee)));
     payees.truncate(TOP_PAYEES);
@@ -135,7 +190,7 @@ pub fn breakdown(rows: &[Row], start: Date, until: Date, today: Date, spent_pais
         .map(|(i, in_paise, out_paise)| MonthFlow { month: month_key_of_index(i), in_paise, out_paise, in_bps: bps(in_paise, top), out_bps: bps(out_paise, top) })
         .collect();
 
-    SpendingBreakdown { start, until, end: until.previous_day().unwrap_or(until), in_paise, out_paise, refunds_paise, net_paise: in_paise.saturating_sub(out_paise), categories, payees, months }
+    SpendingBreakdown { start, until, end: until.previous_day().unwrap_or(until), in_paise, out_paise, refunds_paise, net_paise: in_paise.saturating_sub(out_paise), categories, groups, payees, months }
 }
 
 #[cfg(test)]
@@ -161,7 +216,7 @@ mod tests {
             row(date!(2026 - 12 - 10), false, 5_000, "refund", Some("SHOP EXAMPLE")),
             // Before the period: in the trend, not the period.
             row(date!(2026 - 11 - 20), true, 70_000, "food", Some("CAFE EXAMPLE")),
-            row(date!(2026 - 07 - 15), true, 11_000, "fuel", Some("PUMP")),
+            row(date!(2026 - 07 - 15), true, 11_000, "travel", Some("PUMP")),
             // Before the six months, and after today: neither.
             row(date!(2026 - 06 - 30), true, 99_000, "food", None),
             row(date!(2026 - 12 - 20), true, 99_000, "food", None),
@@ -190,6 +245,30 @@ mod tests {
         let months: Vec<(&str, i64, i64)> = b.months.iter().map(|m| (m.month.as_str(), m.in_paise, m.out_paise)).collect();
         assert_eq!(months, vec![("2026-07", 0, 11_000), ("2026-08", 0, 0), ("2026-09", 0, 0), ("2026-10", 0, 0), ("2026-11", 0, 70_000), ("2026-12", 5_000_000, 160_000)]);
         assert_eq!((b.months[5].in_bps, b.months[5].out_bps, b.months[4].out_bps), (10_000, 320, 140));
+    }
+
+    /// S7-T4: the categories under their groups, the plan's own lines (cards, the reserve) and an
+    /// unfiled row each a group of their own; the groups add up to Spent exactly.
+    #[test]
+    fn groups_hold_their_tags_and_add_up_to_spent() {
+        let spent: Vec<(String, i64, i64)> = vec![
+            ("food".into(), 60_000, 2),
+            ("travel".into(), 30_000, 1),
+            ("office_travel".into(), 5_500, 2),
+            ("groceries".into(), 20_000, 1),
+            ("cards".into(), 40_000, 0),
+            ("uncategorized".into(), 10_000, 1),
+        ];
+        let b = breakdown(&[], date!(2026 - 12 - 01), date!(2027 - 01 - 01), date!(2026 - 12 - 16), 165_500, &spent);
+        let groups: Vec<(&str, &str, i64, i64)> = b.groups.iter().map(|g| (g.key.as_str(), g.label.as_str(), g.paise, g.share_bps)).collect();
+        assert_eq!(
+            groups,
+            [("food", "Food", 80_000, 4833), ("cards", "On cards", 40_000, 2416), ("travel", "Travel", 35_500, 2145), ("uncategorized", "Uncategorised", 10_000, 604)]
+        );
+        assert_eq!(b.groups.iter().map(|g| g.paise).sum::<i64>(), b.out_paise);
+        let travel: Vec<(&str, &str, i64)> = b.groups[2].categories.iter().map(|c| (c.category.as_str(), c.label.as_str(), c.paise)).collect();
+        assert_eq!(travel, [("travel", "My travel", 30_000), ("office_travel", "Office travel", 5_500)]);
+        assert_eq!(b.groups[0].count, 3);
     }
 
     #[test]

@@ -147,13 +147,12 @@ pub mod seed {
     #[cfg(test)]
     mod tests {
         use super::*;
-        use crate::rules::alerts::CATEGORIES;
 
         #[test]
         fn every_seed_category_is_a_real_app_category() {
             assert!(entries().count() >= 55, "the seed should cover the well-known merchants");
             for (key, cat) in entries() {
-                assert!(CATEGORIES.contains(&cat), "seed key {key:?} has unknown category {cat:?}");
+                assert!(crate::rules::categories::is_category(cat), "seed key {key:?} has unknown category {cat:?}");
                 assert_ne!(cat, "uncategorized", "{key:?}");
             }
         }

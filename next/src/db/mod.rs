@@ -185,4 +185,49 @@ mod tests {
         pool.close().await;
         std::fs::remove_dir_all(dir).unwrap();
     }
+
+    /// S7-T4: migration 0053 merges transport and fuel into travel, subscriptions into bills and
+    /// education into other, in every table that stores a category; a spread "transport" payment
+    /// (the office commute) becomes office travel.
+    #[tokio::test]
+    async fn the_merged_tags_move_everywhere_they_are_stored() {
+        let dir = std::env::temp_dir().join(format!("joy-next-tags-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let options = sqlx::sqlite::SqliteConnectOptions::new().filename(dir.join("t.db")).create_if_missing(true);
+        let pool = sqlx::sqlite::SqlitePoolOptions::new().max_connections(1).connect_with(options).await.unwrap();
+        sqlx::migrate!().run_to(20270101000052, &pool).await.unwrap();
+        for sql in [
+            "INSERT INTO users (user_id, user_name, user_password, user_role) VALUES ('u', 'u', 'x', 'user')",
+            "INSERT INTO accounts (account_id, user_id, name, kind, default_category) VALUES ('w', 'u', 'Wallet', 'wallet', 'fuel')",
+            "INSERT INTO transactions (txn_id, user_id, occurred_on, direction, amount_paise, category, source, dedupe_key) VALUES
+                ('t1', 'u', '2026-12-01', 'debit', 100, 'transport', 'sms', 'k1'), ('t2', 'u', '2026-12-01', 'debit', 100, 'fuel', 'sms', 'k2'),
+                ('t3', 'u', '2026-12-01', 'debit', 100, 'subscriptions', 'sms', 'k3'), ('t4', 'u', '2026-12-01', 'debit', 100, 'education', 'sms', 'k4'),
+                ('t5', 'u', '2026-12-01', 'debit', 100, 'food', 'sms', 'k5')",
+            "INSERT INTO merchant_rules (user_id, pattern, category) VALUES ('u', 'uber', 'transport'), ('u', 'netflix', 'subscriptions')",
+            "INSERT INTO commitments (commitment_id, user_id, label, amount_paise, day_of_month, category, spread, created_at) VALUES
+                ('office', 'u', 'office travel', 54000, 1, 'transport', 1, '2026-01-01T00:00:00Z'),
+                ('car', 'u', 'Car fuel', 300000, 1, 'fuel', 0, '2026-01-01T00:00:00Z'),
+                ('cab', 'u', 'Cab pass', 100000, 1, 'transport', 0, '2026-01-01T00:00:00Z'),
+                ('course', 'u', 'Course', 100000, 1, 'education', 0, '2026-01-01T00:00:00Z')",
+            "INSERT INTO reserve_answers (answer_id, user_id, txn_id, kind, amount_paise, position, created_at, filed_from) VALUES
+                ('a1', 'u', 't5', 'myself', 100, 0, '2026-12-01T00:00:00Z', 'subscriptions')",
+        ] {
+            sqlx::query(sql).execute(&pool).await.unwrap();
+        }
+        sqlx::migrate!().run(&pool).await.unwrap();
+        let txns: Vec<(String, String)> = sqlx::query_as("SELECT txn_id, category FROM transactions ORDER BY txn_id").fetch_all(&pool).await.unwrap();
+        let want = [("t1", "travel"), ("t2", "travel"), ("t3", "bills"), ("t4", "other"), ("t5", "food")].map(|(a, b)| (a.to_string(), b.to_string()));
+        assert_eq!(txns, want);
+        let rules: Vec<(String, String)> = sqlx::query_as("SELECT pattern, category FROM merchant_rules ORDER BY pattern").fetch_all(&pool).await.unwrap();
+        assert_eq!(rules, [("netflix".to_string(), "bills".to_string()), ("uber".to_string(), "travel".to_string())]);
+        let commitments: Vec<(String, String)> = sqlx::query_as("SELECT commitment_id, category FROM commitments ORDER BY commitment_id").fetch_all(&pool).await.unwrap();
+        let want = [("cab", "travel"), ("car", "travel"), ("course", "other"), ("office", "office_travel")].map(|(a, b)| (a.to_string(), b.to_string()));
+        assert_eq!(commitments, want);
+        let wallet: Option<String> = sqlx::query_scalar("SELECT default_category FROM accounts WHERE account_id = 'w'").fetch_one(&pool).await.unwrap();
+        assert_eq!(wallet.as_deref(), Some("travel"));
+        let filed: Option<String> = sqlx::query_scalar("SELECT filed_from FROM reserve_answers").fetch_one(&pool).await.unwrap();
+        assert_eq!(filed.as_deref(), Some("bills"));
+        pool.close().await;
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }

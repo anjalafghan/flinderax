@@ -1,6 +1,20 @@
 // Generated from the Rust structs by `src/ts_bindings.rs`. Do not edit:
 // change the struct, then run `UPDATE_GOLDEN=1 cargo test ts_bindings`.
 
+export type Category = { key: string, label: string, 
+/**
+ * Its umbrella; `None` for money that is not spending, for EMIs (held on their own line) and for
+ * a row not filed yet.
+ */
+group: Group | null, 
+/**
+ * Spending at all (`alerts::is_spending`): not a transfer, income, investment, refund, a buy put
+ * on EMI or money lent.
+ */
+spending: boolean, };
+
+export type Group = "food" | "travel" | "dates" | "home" | "me" | "people" | "other";
+
 export type TodayOut = { alerts: Array<Alert>, week: WeekBrief, 
 /**
  * The treat jar's unlocked money; `None` until the jar is wired in (Task 9).
@@ -370,17 +384,35 @@ net_paise: number,
 /**
  * Most spent first.
  */
-categories: Array<CategorySpend>, payees: Array<PayeeSpend>, 
+categories: Array<CategorySpend>, 
+/**
+ * The same, under their groups, most spent first; they add up to `out_paise`.
+ */
+groups: Array<GroupSpend>, payees: Array<PayeeSpend>, 
 /**
  * Oldest first, this month last.
  */
 months: Array<MonthFlow>, };
 
-export type CategorySpend = { category: string, paise: number, count: number, 
+export type CategorySpend = { category: string, 
+/**
+ * As shown (`rules::categories::label`, or the plan's own line: "On cards", "From the reserve").
+ */
+label: string, paise: number, count: number, 
 /**
  * Its share of the period's spending, in basis points (1/100 of a percent).
  */
 share_bps: number, };
+
+export type GroupSpend = { key: string, label: string, paise: number, count: number, 
+/**
+ * Its share of the period's spending, in basis points.
+ */
+share_bps: number, 
+/**
+ * Most spent first.
+ */
+categories: Array<CategorySpend>, };
 
 export type PayeeSpend = { payee: string, paise: number, count: number, };
 
@@ -1996,7 +2028,7 @@ was_paise: number | null,
  */
 note: string, 
 /**
- * The category it would be filed under: the latest debit's, or `subscriptions` when that
+ * The category it would be filed under: the latest debit's, or `bills` when that
  * says nothing (so a card's paydown, which matches by category, lines up).
  */
 category: string, 
@@ -2290,3 +2322,45 @@ measured_on: string,
 value: string | null, note: string | null, };
 
 export type DeleteBody = { mark_id: string, };
+
+/** Every category, in the pickers' order (`rules::categories::ALL`). */
+export const CATEGORIES: readonly Category[] = [
+  {"key":"food","label":"Eating out","group":"food","spending":true},
+  {"key":"groceries","label":"Groceries","group":"food","spending":true},
+  {"key":"office_travel","label":"Office travel","group":"travel","spending":true},
+  {"key":"travel","label":"My travel","group":"travel","spending":true},
+  {"key":"dates","label":"Dates","group":"dates","spending":true},
+  {"key":"date_travel","label":"Date travel","group":"dates","spending":true},
+  {"key":"bills","label":"Bills","group":"home","spending":true},
+  {"key":"rent","label":"Rent","group":"home","spending":true},
+  {"key":"household","label":"Household","group":"home","spending":true},
+  {"key":"shopping","label":"Shopping","group":"me","spending":true},
+  {"key":"personal_care","label":"Personal care","group":"me","spending":true},
+  {"key":"entertainment","label":"Fun","group":"me","spending":true},
+  {"key":"health","label":"Health","group":"me","spending":true},
+  {"key":"people","label":"People","group":"people","spending":true},
+  {"key":"gifts","label":"Gifts","group":"people","spending":true},
+  {"key":"donation","label":"Donation","group":"people","spending":true},
+  {"key":"other","label":"Other","group":"other","spending":true},
+  {"key":"fees","label":"Fees","group":"other","spending":true},
+  {"key":"cash","label":"Cash","group":"other","spending":true},
+  {"key":"transfer","label":"Transfer","group":null,"spending":false},
+  {"key":"income","label":"Income","group":null,"spending":false},
+  {"key":"investments","label":"Investments","group":null,"spending":false},
+  {"key":"refund","label":"Refund","group":null,"spending":false},
+  {"key":"emi","label":"EMI","group":null,"spending":true},
+  {"key":"emi_purchase","label":"Bought on EMI","group":null,"spending":false},
+  {"key":"lent","label":"Lent","group":null,"spending":false},
+  {"key":"uncategorized","label":"Uncategorised","group":null,"spending":true},
+];
+
+/** The groups, in order, with their labels (`rules::categories::Group`). */
+export const CATEGORY_GROUPS: readonly { key: Group; label: string }[] = [
+  { key: "food", label: "Food" },
+  { key: "travel", label: "Travel" },
+  { key: "dates", label: "Dates" },
+  { key: "home", label: "Home & bills" },
+  { key: "me", label: "Me" },
+  { key: "people", label: "People & giving" },
+  { key: "other", label: "Other" },
+];

@@ -45,7 +45,7 @@ pub async fn txn_candidates(db: &SqlitePool, user_id: &str, history_id: i64, off
 /// Kinds of spend that go out with a date: the meal, the ride, the flowers, the ice cream after.
 /// Bills, rent, EMIs, investments and money to people stay where they are.
 pub(crate) const DATE_KINDS: &[&str] =
-    &["food", "transport", "entertainment", "shopping", "gifts", "uncategorized", "travel", "personal_care", "dates", "date_travel"];
+    &["food", "entertainment", "shopping", "gifts", "uncategorized", "travel", "personal_care", "dates", "date_travel"];
 /// Up to this much, a spend during a date is taken for part of it whatever the date was meant to cost.
 const AUTO_LINK_FLOOR_PAISE: i64 = 300_000;
 /// A spend over this many times the date's estimate is something else (a phone bought that day).
@@ -88,7 +88,7 @@ pub async fn auto_link_date(db: &mut sqlx::SqliteConnection, user_id: &str, txn_
     if amount > (est * AUTO_LINK_TIMES_ESTIMATE).max(AUTO_LINK_FLOOR_PAISE) {
         return Ok(None);
     }
-    if category == "transport" {
+    if category == "travel" {
         sqlx::query("UPDATE transactions SET category = 'date_travel' WHERE txn_id = ? AND user_id = ?").bind(txn_id).bind(user_id).execute(&mut *db).await?;
     }
     Ok((link_txn(&mut *db, &couple, user_id, history_id, txn_id).await? == LinkOutcome::Linked).then_some(title))

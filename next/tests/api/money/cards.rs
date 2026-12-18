@@ -786,7 +786,7 @@ async fn a_card_in_use_is_not_deleted() {
     };
     // A payment it pays.
     let id = card(&t, &me, Some((23, 13)), Some(&kotak)).await;
-    let netflix = ok(&t, &me, "/api/plan/commitment/create", json!({"label": "Netflix", "amount_paise": 64_900, "day_of_month": 10, "category": "subscriptions", "frequency": "monthly", "card_id": id})).await["id"]
+    let netflix = ok(&t, &me, "/api/plan/commitment/create", json!({"label": "Netflix", "amount_paise": 64_900, "day_of_month": 10, "category": "bills", "frequency": "monthly", "card_id": id})).await["id"]
         .as_str()
         .unwrap()
         .to_string();

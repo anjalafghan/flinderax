@@ -53,7 +53,7 @@ pub struct Recurring {
     pub was_paise: Option<i64>,
     /// "₹649 every month, seen 3 times · went up from ₹599".
     pub note: String,
-    /// The category it would be filed under: the latest debit's, or `subscriptions` when that
+    /// The category it would be filed under: the latest debit's, or `bills` when that
     /// says nothing (so a card's paydown, which matches by category, lines up).
     pub category: String,
     /// Every payment in the chain was on this card and it is monthly: the fixed payment is paid
@@ -79,7 +79,7 @@ pub struct NewPayment {
 }
 
 /// The category a spotted payment falls back to.
-pub const FALLBACK_CATEGORY: &str = "subscriptions";
+pub const FALLBACK_CATEGORY: &str = "bills";
 
 /// Never offered as a subscription: money kept or owed, not spent (a SIP, an RD, a loan's EMI,
 /// a transfer). The SQL leaves these categories out too.

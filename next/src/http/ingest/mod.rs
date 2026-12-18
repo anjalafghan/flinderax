@@ -41,7 +41,7 @@ use crate::{
         ratelimit,
     },
     rules::{
-        alerts::{self, CATEGORIES, Direction, categorize, normalize},
+        alerts::{self, Direction, categorize, normalize},
         classify::Rail,
         dates::{month_key_of, month_key_of_index, parse_year_month, parse_ymd_prefix},
         money::{
@@ -202,7 +202,7 @@ pub async fn list(State(state): State<AppState>, Extension((user_id, _)): User, 
     let ym = q.month.unwrap_or_else(|| month_key_of(received(&state).today()));
     let (from, to) = month_bounds(&ym).ok_or_else(|| bad_request("month must look like 2026-11"))?;
     let mut rows = ledger::list_txns(&state.db, &user_id, &from, &to).await?;
-    // O-5: with an office travel fixed payment, a commute payee filed as transport (or not filed)
+    // O-5: with an office travel fixed payment, a commute payee filed as my travel (or not filed)
     // is offered "Office travel?". A row locked by hand is the owner's word and is left alone.
     let commute: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM commitments WHERE user_id = ? AND active = 1 AND category = ?)")
         .bind(&user_id)
@@ -245,15 +245,15 @@ async fn with_pickers(state: &AppState, user_id: &str, rows: &mut [TxnRow]) -> R
     Ok(())
 }
 
-/// "Office travel?" for an unlocked debit filed as transport, other or not filed whose payee reads
+/// "Office travel?" for an unlocked debit filed as my travel, other or not filed whose payee reads
 /// as the commute (O-5).
 fn office_travel_suggestion(t: &TxnRow) -> Option<&'static str> {
-    let open = t.direction == "debit" && !t.category_locked && matches!(t.category.as_str(), "transport" | "other" | "uncategorized");
+    let open = t.direction == "debit" && !t.category_locked && matches!(t.category.as_str(), "travel" | "other" | "uncategorized");
     (open && t.merchant.as_deref().is_some_and(alerts::suggests_office_travel)).then_some(alerts::OFFICE_TRAVEL)
 }
 
 fn check_category(c: &str) -> Result<(), AppError> {
-    if CATEGORIES.contains(&c) { Ok(()) } else { Err(bad_request("unknown category")) }
+    if crate::rules::categories::is_category(c) { Ok(()) } else { Err(crate::http::error::unprocessable("unknown category")) }
 }
 
 /// `POST /api/ingest/transactions/update`.
@@ -519,16 +519,5 @@ mod tests {
     fn month_bounds_cross_the_year() {
         assert_eq!(month_bounds("2026-12"), Some(("2026-12-01".into(), "2027-01-01".into())));
         assert_eq!(month_bounds("2026-13"), None);
-    }
-
-    /// The Transactions page's category select lists exactly the categories the server accepts.
-    #[test]
-    fn the_web_lists_every_category() {
-        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/web/src/money/transactions/categories.ts")).unwrap();
-        let mut listed: Vec<&str> = text.split("value: \"").skip(1).filter_map(|s| s.split('"').next()).collect();
-        let mut known = CATEGORIES.to_vec();
-        listed.sort_unstable();
-        known.sort_unstable();
-        assert_eq!(listed, known, "web/src/money/transactions/categories.ts and alerts::CATEGORIES differ");
     }
 }

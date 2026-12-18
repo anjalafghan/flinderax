@@ -7,6 +7,7 @@ mod office_travel;
 mod spending;
 mod sms_fixtures;
 mod sms_parse_golden;
+mod tags;
 mod statement_notes;
 mod wallet;
 
@@ -313,7 +314,7 @@ async fn merchant_rule_categorises() {
     assert!(rows.iter().any(|r| r["txn_id"] == txn && r["category_locked"] == true), "{}", list.text);
     // An unknown category is refused; someone else's row is not found.
     let bad = post_as(&t, &s, "/api/ingest/transactions/update", json!({ "txn_id": txn, "category": "nonsense" })).await;
-    assert_eq!(bad.status, StatusCode::BAD_REQUEST);
+    assert_eq!(bad.status, StatusCode::UNPROCESSABLE_ENTITY);
     let stranger = person(&t).await;
     let theirs = post_as(&t, &stranger, "/api/ingest/transactions/update", json!({ "txn_id": txn, "category": "food" })).await;
     assert_eq!(theirs.status, StatusCode::NOT_FOUND);
@@ -620,7 +621,7 @@ async fn untagged_payees_are_listed_and_tagged_together() {
     let rule: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM merchant_rules WHERE user_id = ? AND pattern = 'ravi kumar' AND category = 'people'").bind(&s.user_id).fetch_one(&t.db).await.unwrap();
     assert_eq!(rule, 1);
     let r = post_as(&t, &s, "/api/ingest/payees/categorize", json!({"payee": "RAVI KUMAR", "category": "nonsense"})).await;
-    assert_eq!(r.status, StatusCode::BAD_REQUEST);
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
     let r = post_as(&t, &s, "/api/ingest/payees/categorize", json!({"payee": "  ", "category": "food"})).await;
     assert_eq!(r.status, StatusCode::BAD_REQUEST);
 }
@@ -653,11 +654,11 @@ async fn tagging_a_payee_touches_only_the_listed_rows() {
     }
     let listed = get_as(&t, &s, "/api/ingest/payees?days=30").await.json;
     assert_eq!(listed["payees"][0]["count"], 1);
-    let r = post_as(&t, &s, "/api/ingest/payees/categorize", json!({"payee": "METRO CARD", "category": "transport", "days": 30})).await;
+    let r = post_as(&t, &s, "/api/ingest/payees/categorize", json!({"payee": "METRO CARD", "category": "travel", "days": 30})).await;
     assert_eq!((r.status, r.json["updated"].as_i64()), (StatusCode::OK, Some(1)), "{}", r.text);
-    let r = post_as(&t, &s, "/api/ingest/payees/categorize", json!({"payee": "METRO CARD", "category": "transport"})).await;
+    let r = post_as(&t, &s, "/api/ingest/payees/categorize", json!({"payee": "METRO CARD", "category": "travel"})).await;
     assert_eq!((r.status, r.json["updated"].as_i64()), (StatusCode::OK, Some(1)), "{}", r.text);
     let cats: Vec<(String, String)> = sqlx::query_as("SELECT txn_id, category FROM transactions WHERE user_id = ? ORDER BY txn_id").bind(&s.user_id).fetch_all(&t.db).await.unwrap();
-    let want = [("qcr", "uncategorized"), ("qd1", "transport"), ("qd2", "transport"), ("qlock", "uncategorized"), ("qold", "uncategorized")];
+    let want = [("qcr", "uncategorized"), ("qd1", "travel"), ("qd2", "travel"), ("qlock", "uncategorized"), ("qold", "uncategorized")];
     assert_eq!(cats, want.map(|(a, b)| (a.to_string(), b.to_string())));
 }

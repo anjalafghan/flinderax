@@ -275,6 +275,7 @@ async fn copy_tables(conn: &mut SqliteConnection, old: &mut SqliteConnection, ol
     drop_phantom_credits(conn, report).await?;
     drop_wallet_texts(conn, report).await?;
     refile_cred_credits(conn, report).await?;
+    merge_tags(conn, report).await?;
     redate_end_of_day_snapshots(conn, report).await?;
     // The import's clock: the last write in the copy, so the same copy always imports to the same rows.
     let now = import_clock(conn).await?;
@@ -447,6 +448,16 @@ async fn fill_rails(conn: &mut SqliteConnection) -> anyhow::Result<()> {
             sqlx::query("UPDATE transactions SET rail = ? WHERE txn_id = ?").bind(rail.as_str()).bind(&txn_id).execute(&mut *conn).await?;
         }
     }
+    Ok(())
+}
+
+/// S7-T4: the old app's categories merged as migration 0053 merges the live ones (the same SQL).
+async fn merge_tags(conn: &mut SqliteConnection, report: &mut ImportReport) -> anyhow::Result<()> {
+    let mut n = 0;
+    for sql in crate::rules::categories::MERGE_SQL.split(';').map(str::trim).filter(|s| !s.is_empty()) {
+        n += sqlx::query(sqlx::AssertSqlSafe(sql.to_string())).execute(&mut *conn).await?.rows_affected();
+    }
+    report.repairs.push(("tags_merged".to_string(), n));
     Ok(())
 }
 

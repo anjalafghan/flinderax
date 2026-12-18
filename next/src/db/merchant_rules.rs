@@ -7,12 +7,12 @@
 use sqlx::SqliteExecutor;
 use time::OffsetDateTime;
 
-use crate::rules::{alerts::CATEGORIES, merchant::merchant_key};
+use crate::rules::merchant::merchant_key;
 
 /// True when `category` is one a rule may point at: a real app category that says something
 /// (remembering "uncategorized" would only hide the built-in guesses).
 pub fn rememberable(category: &str) -> bool {
-    category != "uncategorized" && CATEGORIES.contains(&category)
+    category != "uncategorized" && crate::rules::categories::is_category(category)
 }
 
 /// Insert or replace the rule for exactly `pattern` at `now`; a repeat counts as another confirmation.

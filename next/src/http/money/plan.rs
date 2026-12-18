@@ -183,6 +183,10 @@ fn check_commitment(p: &CommitmentPayload) -> Result<(), AppError> {
     if p.category.as_deref().is_some_and(|c| c.is_empty() || c.len() > 40) {
         return Err(unprocessable("category must be a short word"));
     }
+    // A merged tag (S7-T4) is not filed under any more.
+    if let Some((_, to)) = p.category.as_deref().and_then(|c| crate::rules::categories::MERGED.iter().find(|(from, _)| *from == c)) {
+        return Err(unprocessable(&format!("category is now {}", crate::rules::categories::label(to))));
+    }
     month(&p.first_month, "first_month")?;
     month(&p.start_month, "start_month")?;
     month(&p.end_month, "end_month")?;

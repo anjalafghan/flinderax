@@ -49,18 +49,12 @@ pub struct Alert {
     pub card_payment: bool,
 }
 
-pub const CATEGORIES: &[&str] = &[
-    "food", "groceries", "shopping", "transport", "fuel", "bills", "entertainment", "health", "travel", "rent",
-    "emi", "cash", "dates", "people", "transfer", "income", "investments", "fees", "refund", "other", "uncategorized",
-    "donation", "gifts", "subscriptions", "personal_care", "household", "education", "date_travel", "emi_purchase", "lent",
-    "office_travel",
-];
-
-/// Categories that are not spending. A buy turned into an EMI counts through its monthly
-/// instalments (`emi_purchase`), and a spend made for someone who paid it back nets to nothing
-/// (`lent`, and their payback is filed `lent` too).
+/// Whether a category is spending (`rules::categories`): not a transfer, income, investment,
+/// refund, a buy turned into an EMI (it counts through its monthly instalments, `emi_purchase`) or
+/// a spend made for someone who paid it back (`lent`, and their payback is filed `lent` too). A key
+/// the list does not know is spending, as before.
 pub fn is_spending(category: &str) -> bool {
-    !matches!(category, "transfer" | "income" | "investments" | "refund" | "emi_purchase" | "lent")
+    crate::rules::categories::find(category).is_none_or(|c| c.spending)
 }
 
 fn re(cell: &'static OnceLock<Regex>, pattern: &str) -> &'static Regex {
@@ -379,7 +373,7 @@ pub fn normalize(merchant: &str) -> String {
 }
 
 /// The commute (O-5): a category of its own, so a spread "office travel" fixed payment is paid down
-/// only by what is filed under it. Everyday spending otherwise, as `transport` is. Nothing files a
+/// only by what is filed under it, never by my own travel (`travel`). Nothing files a
 /// row here by itself: the payees below are only *suggested* (the Transactions page offers it, and
 /// a tap remembers it for that payee's new rows); an older row is never moved into it by a re-check.
 pub const OFFICE_TRAVEL: &str = "office_travel";
@@ -401,8 +395,8 @@ const DEFAULT_RULES: &[(&str, &[&str])] = &[
     ("food", &["swiggy", "zomato", "domino", "mcdonald", "kfc", "starbucks", "pizza", "burger", "cafe", "restaurant", "eatsure", "box8", "chaayos", "haldiram"]),
     ("groceries", &["blinkit", "zepto", "bigbasket", "instamart", "dmart", "jiomart", "grofers", "more retail", "nature s basket", "ratnadeep", "milkbasket", "kirana", "supermarket"]),
     ("shopping", &["amazon", "flipkart", "myntra", "ajio", "nykaa", "meesho", "croma", "reliance digital", "decathlon", "ikea", "tata cliq", "lenskart"]),
-    ("transport", &["uber", "ola", "rapido", "namma yatri", "blusmart", "metro", "fastag", "redbus"]),
-    ("fuel", &["petrol", "fuel", "hpcl", "bpcl", "iocl", "indian oil", "shell", "hp pay"]),
+    ("travel", &["uber", "ola", "rapido", "namma yatri", "blusmart", "metro", "fastag", "redbus"]),
+    ("travel", &["petrol", "fuel", "hpcl", "bpcl", "iocl", "indian oil", "shell", "hp pay"]),
     ("bills", &["airtel", "jio", "vodafone", "bescom", "electricity", "tata power", "broadband", "act fibernet", "bbps", "recharge", "gas", "water", "insurance", "lic"]),
     ("entertainment", &["netflix", "spotify", "hotstar", "prime video", "bookmyshow", "pvr", "inox", "youtube", "apple com", "sonyliv", "zee5"]),
     ("health", &["pharmacy", "medical", "chemist", "apollo", "medplus", "1mg", "pharmeasy", "netmeds", "hospital", "clinic", "practo", "cult", "diagnostic"]),
@@ -414,12 +408,12 @@ const DEFAULT_RULES: &[(&str, &[&str])] = &[
 /// Small-merchant words (Indian shops, restaurants, clinics). Checked only after `DEFAULT_RULES`
 /// finds nothing, so they never move a name that already has a category. A word also matches a
 /// name the bank cut short: see `truncated_match`.
-/// "fuel" and "petrol" are not repeated under transport: they already mean fuel in `DEFAULT_RULES`.
+/// "fuel" and "petrol" are not repeated here: they already mean travel in `DEFAULT_RULES`.
 const SMALL_MERCHANT_RULES: &[(&str, &[&str])] = &[
     ("food", &["restaurant", "restauran", "hotel", "cafe", "bakery", "sweets", "dhaba", "biryani", "chai", "tea", "juice", "kitchen", "foods"]),
     ("groceries", &["kirana", "general store", "provision", "supermarket", "mart", "dairy", "vegetable", "fruits"]),
     ("health", &["medical", "medicals", "chemist", "pharma", "clinic", "hospital", "diagnostic", "dental"]),
-    ("transport", &["auto", "garage", "motors", "service centre", "parking", "toll"]),
+    ("travel", &["auto", "garage", "motors", "service centre", "parking", "toll"]),
     ("shopping", &["fashion", "garments", "footwear", "electronics", "mobile", "textiles", "collection"]),
     ("bills", &["recharge", "broadband", "electricity"]),
 ];
@@ -678,7 +672,7 @@ mod tests {
     fn axis_card() {
         let a = p("INR 750.00 spent on Axis Bank Card no. XX1234 at UBER INDIA on 01-11-26 10:22:11 IST. Avl Limit: INR 49,250.00. Not you? SMS BLOCK 1234 to 919951860002");
         assert_eq!(a.merchant.as_deref(), Some("UBER INDIA"));
-        assert_eq!(categorize(a.merchant.as_deref(), a.direction, false, &[]), "transport");
+        assert_eq!(categorize(a.merchant.as_deref(), a.direction, false, &[]), "travel");
         assert_eq!(a.last4.as_deref(), Some("1234"));
     }
 
@@ -742,7 +736,7 @@ mod tests {
     #[test]
     fn small_merchants_match_their_full_name_and_bank_truncations() {
         assert_eq!(categorize(Some("SPARSH LEELA RESTAUR"), Direction::Debit, false, &[]), "food");
-        assert_eq!(categorize(Some("SAINATH AUTO GARAGE"), Direction::Debit, false, &[]), "transport");
+        assert_eq!(categorize(Some("SAINATH AUTO GARAGE"), Direction::Debit, false, &[]), "travel");
         assert_eq!(categorize(Some("SHREE GENERAL STO"), Direction::Debit, false, &[]), "groceries");
         assert_eq!(categorize(Some("NEW MEDICALS"), Direction::Debit, false, &[]), "health");
         assert_eq!(categorize(Some("CITY HOSPITA"), Direction::Debit, false, &[]), "health");
@@ -771,9 +765,9 @@ mod tests {
 
     #[test]
     fn existing_categories_win_over_small_merchant_words() {
-        // "fuel" and "petrol" already mean fuel; transport must not take them.
-        assert_eq!(categorize(Some("HPCL PETROL PUMP"), Direction::Debit, false, &[]), "fuel");
-        assert_eq!(categorize(Some("IOCL FUEL STATION"), Direction::Debit, false, &[]), "fuel");
+        // "fuel" and "petrol" mean travel (fuel merged into it, S7-T4).
+        assert_eq!(categorize(Some("HPCL PETROL PUMP"), Direction::Debit, false, &[]), "travel");
+        assert_eq!(categorize(Some("IOCL FUEL STATION"), Direction::Debit, false, &[]), "travel");
     }
 
     mod properties {

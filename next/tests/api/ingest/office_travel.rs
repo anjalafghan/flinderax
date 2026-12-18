@@ -64,11 +64,11 @@ async fn commute_payees_are_suggested_only_with_an_office_travel_payment() {
     let t = super::app().await;
     let s = person(&t).await;
     let acct = account(&t, &s, 1_000_000, None).await;
-    let uts = row(&t, &s, &acct, "Indian Railways UTS", "transport", false, 0).await;
+    let uts = row(&t, &s, &acct, "Indian Railways UTS", "travel", false, 0).await;
     let metro = row(&t, &s, &acct, "MUMBAI METRO ONE", "uncategorized", false, 0).await;
-    let bus = row(&t, &s, &acct, "NMMT TURBE C3125", "transport", true, 0).await;
+    let bus = row(&t, &s, &acct, "NMMT TURBE C3125", "travel", true, 0).await;
     let cafe = row(&t, &s, &acct, "Cafe Example", "food", false, 0).await;
-    let cab = row(&t, &s, &acct, "Uber", "transport", false, 0).await;
+    let cab = row(&t, &s, &acct, "Uber", "travel", false, 0).await;
 
     // No office travel payment: nothing is offered.
     let rows = listed(&t, &s).await;
@@ -82,7 +82,7 @@ async fn commute_payees_are_suggested_only_with_an_office_travel_payment() {
     assert!(suggestion(&rows, &cafe).is_null());
     assert!(suggestion(&rows, &cab).is_null(), "a cab is not the commute");
     // Only a suggestion: the rows are as they were.
-    assert_eq!(category(&t, &uts).await, ("transport".into(), false));
+    assert_eq!(category(&t, &uts).await, ("travel".into(), false));
     assert_eq!(category(&t, &metro).await, ("uncategorized".into(), false));
 }
 
@@ -154,8 +154,8 @@ async fn suggestion_only_in_this_pay_period() {
         .execute(&t.db)
         .await
         .unwrap();
-    let old = row(&t, &s, &acct, "MUMBAI METRO ONE", "transport", false, 1).await;
-    let now = row(&t, &s, &acct, "MUMBAI METRO ONE", "transport", false, 0).await;
+    let old = row(&t, &s, &acct, "MUMBAI METRO ONE", "travel", false, 1).await;
+    let now = row(&t, &s, &acct, "MUMBAI METRO ONE", "travel", false, 0).await;
     assert!(suggestion(&listed_in(&t, &s, today() - Duration::days(1)).await, &old).is_null(), "before this pay period");
     assert_eq!(suggestion(&listed(&t, &s).await, &now), "office_travel");
 }
@@ -168,7 +168,7 @@ async fn metropolis_is_not_the_metro() {
     let acct = account(&t, &s, 1_000_000, None).await;
     office_travel_commitment(&t, &s, &acct).await;
     let metro = row(&t, &s, &acct, "METRO", "uncategorized", false, 0).await;
-    let one = row(&t, &s, &acct, "Mumbai Metro One", "transport", false, 0).await;
+    let one = row(&t, &s, &acct, "Mumbai Metro One", "travel", false, 0).await;
     let lab = row(&t, &s, &acct, "Metropolis labs", "uncategorized", false, 0).await;
     let rows = listed(&t, &s).await;
     assert_eq!(suggestion(&rows, &metro), "office_travel");

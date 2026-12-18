@@ -215,7 +215,7 @@ fn clean_filing(text_names: Option<&str>, default_category: Option<&str>) -> Res
         return Err(invalid_field("text_names", "Keep the names under 200 letters."));
     }
     let category = default_category.map(str::trim).filter(|c| !c.is_empty());
-    if category.is_some_and(|c| !crate::rules::alerts::CATEGORIES.contains(&c)) {
+    if category.is_some_and(|c| !crate::rules::categories::is_category(c)) {
         return Err(invalid_field("default_category", "default_category must be one of the categories"));
     }
     Ok((names, category.map(str::to_string)))

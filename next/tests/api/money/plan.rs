@@ -374,7 +374,7 @@ async fn only_a_monthly_payment_can_be_paid_by_a_card() {
         assert_eq!((r.status, r.json["message"].as_str().or(r.json["error"].as_str())), (StatusCode::UNPROCESSABLE_ENTITY, Some(msg)), "{body}: {}", r.text);
     }
     // A monthly one is fine; making it yearly later is refused, as is putting a yearly one on a card.
-    let id = ok(&t, &me, "/api/plan/commitment/create", json!({"label": "Claude", "amount_paise": 244_400, "day_of_month": 5, "category": "subscriptions", "bucket": "wants", "card_id": card})).await["id"].as_str().unwrap().to_string();
+    let id = ok(&t, &me, "/api/plan/commitment/create", json!({"label": "Claude", "amount_paise": 244_400, "day_of_month": 5, "category": "bills", "bucket": "wants", "card_id": card})).await["id"].as_str().unwrap().to_string();
     let r = post_as(&t, &me, "/api/plan/commitment/update", json!({"commitment_id": id, "label": "Claude", "amount_paise": 244_400, "day_of_month": 5, "frequency": "yearly", "due_month": 3})).await;
     assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.text);
     let yearly = ok(&t, &me, "/api/plan/commitment/create", json!({"label": "Insurance", "amount_paise": 900_000, "day_of_month": 5, "frequency": "yearly", "due_month": 3, "account_id": kotak})).await["id"].as_str().unwrap().to_string();

@@ -303,8 +303,8 @@ fn parse_transfer(up: &str, n: &mut Narration) {
 pub fn remark_category(remark: &str) -> Option<&'static str> {
     const WORDS: &[(&str, &[&str])] = &[
         ("dates", &["DATE", "DATES"]),
-        ("transport", &["CAB", "TAXI", "AUTO", "RICKSHAW", "BIKE", "RAPIDO", "UBER", "OLA", "METRO", "TRAIN", "BUS", "STATION", "TOLL", "PARKING"]),
-        ("fuel", &["PETROL", "DIESEL", "FUEL", "CNG"]),
+        ("travel", &["CAB", "TAXI", "AUTO", "RICKSHAW", "BIKE", "RAPIDO", "UBER", "OLA", "METRO", "TRAIN", "BUS", "STATION", "TOLL", "PARKING"]),
+        ("travel", &["PETROL", "DIESEL", "FUEL", "CNG"]),
         ("groceries", &["GROCERY", "GROCERIES", "VEGETABLES", "VEGGIES", "SABZI", "FRUITS", "MILK", "KIRANA"]),
         ("food", &["FOOD", "LUNCH", "DINNER", "BREAKFAST", "SNACK", "SNACKS", "CHAI", "TEA", "COFFEE", "JUICE", "SAMOSA", "MEAL"]),
         ("household", &["CLEANING", "LAUNDRY", "WASH", "WASHING", "IRON", "IRONING", "REPAIR", "PLUMBER", "ELECTRICIAN", "MAID"]),
@@ -523,8 +523,8 @@ mod tests {
     fn a_note_names_the_category() {
         let cases = [
             ("UPI-WASHING CENTRE-******2668@YBL-YESB0YBLUPI-670226754612-CAR CLEANING", Some("household")),
-            ("UPI-MUKESHKUMAR SAW-***********99-3@OKICICI-IBKL0000190-670323015251-CAB RIDE TO METRO", Some("transport")),
-            ("UPI-SUNIL KUMAR RAMVRIKS-**********78-1@OKHDFCBANK-KKBK0001495-670301018100-BIKE TO STATION", Some("transport")),
+            ("UPI-MUKESHKUMAR SAW-***********99-3@OKICICI-IBKL0000190-670323015251-CAB RIDE TO METRO", Some("travel")),
+            ("UPI-SUNIL KUMAR RAMVRIKS-**********78-1@OKHDFCBANK-KKBK0001495-670301018100-BIKE TO STATION", Some("travel")),
             ("UPI-RAVI KUMAR-RAVIK123@OKAXIS-SBIN0001234-612345678901-FOR WATCH", None),
             ("UPI-RAVI KUMAR-RAVIK123@OKAXIS-SBIN0001234-612345678901-CABLE", None),
         ];

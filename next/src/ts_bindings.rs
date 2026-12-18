@@ -37,6 +37,9 @@ macro_rules! types {
 }
 
 types!(
+    // The categories (`rules::categories`), with the lists below
+    crate::rules::categories::Category,
+    crate::rules::categories::Group,
     // Today (`/api/today`)
     crate::rules::today::TodayOut,
     crate::rules::today::Alert,
@@ -79,6 +82,7 @@ types!(
     crate::rules::payees::PayeeRow,
     crate::rules::spending_breakdown::SpendingBreakdown,
     crate::rules::spending_breakdown::CategorySpend,
+    crate::rules::spending_breakdown::GroupSpend,
     crate::rules::spending_breakdown::PayeeSpend,
     crate::rules::spending_breakdown::MonthFlow,
     crate::http::ingest::CreateTxn,
@@ -309,7 +313,22 @@ fn render() -> String {
         out += &decl;
         out += "\n\n";
     }
+    out += &categories();
     out.trim_end().to_string() + "\n"
+}
+
+/// The one list of categories and their groups, as constants (S7-T4): the web reads them from here.
+fn categories() -> String {
+    use crate::rules::categories::{Group, ALL};
+    let mut out = String::from("/** Every category, in the pickers' order (`rules::categories::ALL`). */\nexport const CATEGORIES: readonly Category[] = [\n");
+    for c in ALL {
+        out += &format!("  {},\n", serde_json::to_string(c).expect("a category"));
+    }
+    out += "];\n\n/** The groups, in order, with their labels (`rules::categories::Group`). */\nexport const CATEGORY_GROUPS: readonly { key: Group; label: string }[] = [\n";
+    for g in Group::ALL {
+        out += &format!("  {{ key: {}, label: {} }},\n", serde_json::to_string(&g).expect("a group"), serde_json::to_string(g.label()).expect("a label"));
+    }
+    out + "];\n"
 }
 
 #[test]

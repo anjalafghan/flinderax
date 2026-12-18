@@ -23,7 +23,7 @@ use crate::{
         error::{AppError, bad_request},
     },
     rules::{
-        alerts::{CATEGORIES, OFFICE_TRAVEL, normalize},
+        alerts::{OFFICE_TRAVEL, normalize},
         dates::parse_ymd_prefix,
         payees::{PayeeList, UntaggedRow, group, payee_key},
     },
@@ -87,8 +87,8 @@ pub struct Categorized {
 
 /// `POST /api/ingest/payees/categorize`: one write that ends with a settle, like a hand correction.
 pub async fn categorize(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<CategorizePayee>) -> Result<Json<Categorized>, AppError> {
-    if !CATEGORIES.contains(&p.category.as_str()) || p.category == "uncategorized" {
-        return Err(bad_request("unknown category"));
+    if !crate::rules::categories::is_category(&p.category) || p.category == "uncategorized" {
+        return Err(crate::http::error::unprocessable("unknown category"));
     }
     if p.category == OFFICE_TRAVEL || p.category == "transfer" {
         return Err(bad_request("Office travel and transfers are filed one row at a time, in Transactions."));
