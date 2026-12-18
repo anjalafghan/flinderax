@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { makeEarly } from "./early";
+import { forgetEarly, makeEarly } from "./early";
 
 describe("makeEarly", () => {
   test("on the jar's page it asks at once, and the first load takes that answer once", async () => {
@@ -28,6 +28,22 @@ describe("makeEarly", () => {
     let calls = 0;
     const take = makeEarly(() => (++calls === 1 ? Promise.reject(new Error("offline")) : Promise.resolve(calls)), true, () => 0);
     await new Promise((r) => setTimeout(r, 0));
+    expect(await take()).toBe(2);
+  });
+});
+
+describe("makeEarly and the signed-in person (re-review n1)", () => {
+  test("an early answer is only ever given to the session that asked for it", async () => {
+    let calls = 0;
+    let session: string | null = "s_a";
+    const take = makeEarly(() => Promise.resolve(`${session}:${++calls}`), true, () => 0, () => session);
+    session = "s_b";
+    expect(await take()).toBe("s_b:2");
+  });
+  test("forgetEarly drops every early answer (sign out, sign in)", async () => {
+    let calls = 0;
+    const take = makeEarly(() => Promise.resolve(++calls), true, () => 0, () => "s_a");
+    forgetEarly();
     expect(await take()).toBe(2);
   });
 });
