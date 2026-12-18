@@ -55,6 +55,11 @@ pub fn required_amount(text: Option<&str>, paise: Option<i64>, what: &str) -> Re
 /// [`paise_from_text`].
 pub fn signed_paise_from_text(text: &str) -> Result<i64, String> {
     let t = text.trim();
+    // "₹-500" as well as "-₹500": a minus right after the rupee sign is the same minus.
+    let t = match t.strip_prefix('₹').map(str::trim_start) {
+        Some(rest) if rest.starts_with(['-', '−']) => rest,
+        _ => t,
+    };
     match t.strip_prefix('-').or_else(|| t.strip_prefix('−')) {
         Some(rest) if !rest.trim_start().starts_with('-') => paise_from_text(rest).map(|p| -p),
         Some(_) => Err("That amount didn't look right.".into()),
@@ -145,6 +150,11 @@ mod tests {
         assert_eq!(signed_paise_from_text("-₹1,500.25"), Ok(-150_025));
         assert_eq!(signed_paise_from_text(" 250 "), Ok(25_000));
         assert!(signed_paise_from_text("--5").is_err());
+        // A minus after the rupee sign too (review m5).
+        assert_eq!(signed_paise_from_text("₹-500"), Ok(-50_000));
+        assert_eq!(signed_paise_from_text(" ₹ −1,500.5"), Ok(-150_050));
+        assert!(signed_paise_from_text("₹--5").is_err());
+        assert!(signed_paise_from_text("-₹-5").is_err());
         assert!(signed_paise_from_text("-").is_err());
         assert_eq!(amount_or_share_from_text("18,875"), Ok(Ok(1_887_500)));
         assert_eq!(amount_or_share_from_text("25%"), Ok(Err(2_500)));
