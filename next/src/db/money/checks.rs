@@ -51,6 +51,9 @@ pub async fn latest(conn: &mut SqliteConnection, user_id: &str) -> sqlx::Result<
     Ok(rows.into_iter().map(|(account_id, at, expected, bank)| BalanceCheckIn { account_id, at, expected, bank }).collect())
 }
 
+/// The open check as `rejudge` reads it: instant, text, expected, bank, judged from.
+type OpenCheck = (String, Option<String>, i64, i64, Option<String>);
+
 /// Item 9: an older real figure that arrives late (a statement's closing balance, older than a typed
 /// figure) judges the account's open check again. The check was made from what joy knew then: the
 /// figure before it plus the moves since. When `figure_paise` at `figure_at` falls between that
@@ -60,7 +63,7 @@ pub async fn latest(conn: &mut SqliteConnection, user_id: &str) -> sqlx::Result<
 /// verdict is unchanged, or when a newer statement figure already judged it (n2). The caller passes
 /// only a closing whose balances chain (exact). Returns whether one was kept.
 pub async fn rejudge(conn: &mut SqliteConnection, account_id: &str, figure_paise: i64, figure_at: &str, now: OffsetDateTime) -> sqlx::Result<bool> {
-    let open: Option<(String, Option<String>, i64, i64, Option<String>)> = sqlx::query_as(
+    let open: Option<OpenCheck> = sqlx::query_as(
         "SELECT c.at, c.txn_id, c.expected_paise, c.bank_paise, c.judged_from FROM balance_checks c JOIN accounts a ON a.account_id = c.account_id
           WHERE c.account_id = ? AND a.balance_as_of IS NOT NULL AND c.at >= a.balance_as_of
           ORDER BY c.at DESC, c.created_at DESC, c.rowid DESC LIMIT 1",
