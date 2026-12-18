@@ -7,6 +7,7 @@ import { EditRegular } from "../regulars/EditRegular";
 import { apiMessage } from "../regulars/days";
 import { nightsWord } from "../regulars/days";
 import { NightPhoto } from "../regulars/NightPhoto";
+import { NightActions } from "../regulars/NightActions";
 import { ApiError } from "../api";
 import { ErrorState } from "../components/ErrorState";
 import { errText, useBusy } from "../components/useBusy";
@@ -193,6 +194,14 @@ export default function RegularPage() {
                 <NightPhoto
                   visitId={n.id}
                   hasPhoto={!!n.photo}
+                  onChange={refresh}
+                />
+              </div>
+              <div className="rs-actions">
+                <NightActions
+                  visitId={n.id}
+                  amount={n.amount}
+                  place={n.elsewhere}
                   onChange={refresh}
                 />
               </div>

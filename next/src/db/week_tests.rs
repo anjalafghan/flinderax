@@ -50,3 +50,34 @@ async fn a_full_periods_weeks_add_up_to_the_months_card_spend() {
     }
     assert_eq!(weeks, month, "Σ weeks' card spend = the month's card spend");
 }
+
+/// S4-R30 and final review I1: goals loaded as of a day are the same whatever is written later.
+/// A repeating need with ₹5,000 put in on 2 Dec; on 15 Dec, after the day, a take back, a treat
+/// jar sweep into it and a "Bought": loaded as of 13 Dec, every figure (saved, before, taken back,
+/// swept, bought) is what it was before those rows existed.
+#[tokio::test]
+async fn goals_as_of_a_day_ignore_later_rows() {
+    let db = crate::test_support::db().await;
+    let run = |sql: &'static str| {
+        let db = db.clone();
+        async move { sqlx::query(sqlx::AssertSqlSafe(sql)).execute(&db).await.unwrap() }
+    };
+    run("INSERT INTO users (user_id, user_name, user_password, user_role) VALUES ('u', 'u', 'x', 'user')").await;
+    run("INSERT INTO goals (goal_id, user_id, name, target_paise, target_date, priority, repeat_months, created_at)
+         VALUES ('g', 'u', 'A need', 1200000, '2027-03-01', 1, 3, '2026-11-01T00:00:00Z')").await;
+    run("INSERT INTO goal_contributions (goal_id, amount_paise, on_day, note, created_at) VALUES ('g', 500000, '2026-12-02', 'lump', '2026-12-02T04:00:00Z')").await;
+    let (period_start, as_of) = (date!(2026 - 12 - 01), date!(2026 - 12 - 13));
+    let mut conn = db.acquire().await.unwrap();
+    let before = format!("{:?}", crate::db::money::goals::load_goals_as_of(&mut conn, "u", period_start, as_of).await.unwrap());
+    drop(conn);
+    run("INSERT INTO goal_contributions (goal_id, amount_paise, on_day, note, created_at) VALUES ('g', -200000, '2026-12-15', 'tb', '2026-12-15T04:00:00Z')").await;
+    run("INSERT INTO take_backs (take_back_id, user_id, goal_id, reason, amount_paise, contribution_id, to_spending, on_day, created_at)
+         VALUES ('t', 'u', 'g', 'take_back', 200000, (SELECT id FROM goal_contributions WHERE note = 'tb'), 0, '2026-12-15', '2026-12-15T04:00:00Z')").await;
+    run("INSERT INTO goal_contributions (goal_id, amount_paise, on_day, note, created_at) VALUES ('g', 100000, '2026-12-15', 'sw', '2026-12-15T04:00:00Z')").await;
+    run("INSERT INTO treat_jar (user_id, kind, period_key, amount_paise, move_ref, goal_id, contribution_id, on_day, created_at)
+         VALUES ('u', 'sweep', '2026-11-01', 100000, 'sweep:1', 'g', (SELECT id FROM goal_contributions WHERE note = 'sw'), '2026-12-15', '2026-12-15T04:00:00Z')").await;
+    run("INSERT INTO goal_contributions (goal_id, amount_paise, on_day, note, created_at) VALUES ('g', -50000, '2026-12-15', 'Bought', '2026-12-15T04:00:00Z')").await;
+    let mut conn = db.acquire().await.unwrap();
+    let after = format!("{:?}", crate::db::money::goals::load_goals_as_of(&mut conn, "u", period_start, as_of).await.unwrap());
+    assert_eq!(after, before);
+}

@@ -1,6 +1,7 @@
 import { useId, useState, type FormEvent, type ReactNode } from "react";
 
 import { Input } from "@/components/ui/input";
+import { Labelled } from "@/components/ui/labelled";
 import { MoneyInput } from "@/components/ui/money-input";
 import { Panel, pillClass } from "@/components/ui/panel";
 import { segBarClass, segItemClass } from "@/components/ui/segmented";
@@ -11,7 +12,7 @@ import { cn } from "@/utils/cn";
 import { paiseToInput, toPaise } from "@/utils/money";
 import { useAccounts, useCards } from "../api";
 import { CATEGORIES } from "../transactions/categories";
-import { todayIst } from "../transactions/api";
+import { todayIst } from "@/utils/day";
 import { useCreateCommitment, useUpdateCommitment, type CommitmentBody } from "./api";
 import { errorField, MONTHS, type Field } from "./words";
 
@@ -29,7 +30,6 @@ const CADENCES: { value: Cadence; label: string }[] = [
   { value: "yearly", label: "Once a year" },
 ];
 
-const fieldClass = "flex min-w-0 flex-col gap-1 text-label-sm text-muted-foreground";
 const tall = "min-h-11";
 
 /** "Want or need": empty takes the category's. Card EMIs are on the savings side. */
@@ -69,6 +69,8 @@ export function PaymentForm({ payment, onDone }: { payment?: CommitmentOut; onDo
   const [category, setCategory] = useState(payment?.category ?? "bills");
   const [payer, setPayer] = useState(payerOf(payment));
   const [bucket, setBucket] = useState(payment?.bucket ?? "");
+  const [toAccount, setToAccount] = useState(payment?.to_account_id ?? "");
+  const [startMonth, setStartMonth] = useState(payment?.start_month ?? "");
   const [endMonth, setEndMonth] = useState(payment?.end_month ?? "");
   const [pausedUntil, setPausedUntil] = useState(payment?.paused_until ?? "");
   const [spread, setSpread] = useState(payment?.spread ?? false);
@@ -95,8 +97,7 @@ export function PaymentForm({ payment, onDone }: { payment?: CommitmentOut; onDo
       // Paid by a card: the server takes the card's pay-from account.
       account_id: payer && !payer.startsWith(CARD) ? payer : null,
       card_id: payer.startsWith(CARD) ? payer.slice(CARD.length) : "",
-      // Not on this form: an edit sends back what is stored, as the server writes these as sent.
-      to_account_id: payment?.to_account_id ?? null,
+      to_account_id: toAccount || null,
       category,
       frequency: cadence === "yearly" ? "yearly" : "monthly",
       due_month: cadence === "yearly" && dueMonth ? Number(dueMonth) : null,
@@ -104,7 +105,7 @@ export function PaymentForm({ payment, onDone }: { payment?: CommitmentOut; onDo
       first_month: cadence === "every" ? first : null,
       active: !paused,
       spread: cadence === "monthly" && spread,
-      start_month: payment?.start_month ?? null,
+      start_month: startMonth || null,
       end_month: endMonth || null,
       // Empty clears a pause.
       paused_until: pausedUntil,
@@ -242,6 +243,21 @@ export function PaymentForm({ payment, onDone }: { payment?: CommitmentOut; onDo
           )}
         </Labelled>
         {cadence !== "monthly" && (cards.data?.cards ?? []).length > 0 && <p className="m-0 text-body-sm text-muted-foreground">Only monthly payments can be paid by a card for now.</p>}
+        <Labelled id={`${ids}-to`} label="Goes to account" error={null}>
+          {(p) => (
+            <Select {...p} value={toAccount} onChange={(e) => setToAccount(e.target.value)}>
+              <option value="">Not set</option>
+              {(accounts.data ?? []).map((a) => (
+                <option key={a.account_id} value={a.account_id}>
+                  {a.name}
+                </option>
+              ))}
+            </Select>
+          )}
+        </Labelled>
+        <Labelled id={`${ids}-start`} label="Starts" error={null}>
+          {(p) => <Input {...p} type="month" value={startMonth} onChange={(e) => setStartMonth(e.target.value)} />}
+        </Labelled>
         <Labelled id={`${ids}-end`} label="Ends after" error={null}>
           {(p) => <Input {...p} type="month" value={endMonth} onChange={(e) => setEndMonth(e.target.value)} />}
         </Labelled>
@@ -275,24 +291,6 @@ export function PaymentForm({ payment, onDone }: { payment?: CommitmentOut; onDo
         </div>
       </form>
     </Panel>
-  );
-}
-
-type FieldProps = { id: string; "aria-invalid"?: boolean; "aria-describedby"?: string };
-
-/** A label over its input, and the refusal about it under it (tied by `aria-describedby`). */
-function Labelled({ id, label, error, children }: { id: string; label: string; error: string | null; children: (p: FieldProps) => ReactNode }) {
-  const errorId = `${id}-error`;
-  return (
-    <div className={fieldClass}>
-      <label htmlFor={id}>{label}</label>
-      {children({ id, ...(error ? { "aria-invalid": true, "aria-describedby": errorId } : {}) })}
-      {error && (
-        <p id={errorId} role="alert" className="m-0 text-body-sm text-accent-red">
-          {error}
-        </p>
-      )}
-    </div>
   );
 }
 

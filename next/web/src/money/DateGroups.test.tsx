@@ -92,6 +92,16 @@ describe("Was this one date?", () => {
     expect(await screen.findByText("Linked 3 payments to “Our anniversary”: ₹6,500.")).toBeTruthy();
   });
 
+  test("a new date can name its place and day", async () => {
+    serve([group], { status: 200, body: confirmed });
+    renderPage(<DateGroups />);
+    fireEvent.change(await screen.findByLabelText("Place (optional)"), { target: { value: " Bandra " } });
+    fireEvent.change(screen.getByLabelText("Day it happened"), { target: { value: "2026-12-13" } });
+    fireEvent.click(screen.getByRole("button", { name: "Yes, one date" }));
+    await waitFor(() => expect(posts.length).toBe(1));
+    expect(posts[0]!.body).toEqual({ txn_ids: ["d1", "d2"], title: "A date on 12–13 Dec", on: "2026-12-13", place: "Bandra" });
+  });
+
   test("an offered date takes the payments by its id and says what it replaces", async () => {
     serve([withDate], { status: 200, body: { ...confirmed, history_id: 5, replaced_cost_paise: 300_000 } });
     renderPage(<DateGroups />);

@@ -24,7 +24,7 @@ function Pot({ name, pot, bank, onOpen }: { name: string; pot: PotOut; bank: str
         aria-label={`${name}: how ${inr(pot.left_paise)} is worked out`}
         onClick={onOpen}
         className={cn(
-          "min-h-11 cursor-pointer break-words text-left font-metric text-metric-xl font-bold tabular-nums transition-colors duration-180 ease-state hover:underline",
+          "min-h-11 cursor-pointer whitespace-nowrap text-left font-metric text-metric-xl max-sm:text-[clamp(18px,5.6vw,26px)] font-bold tabular-nums transition-colors duration-180 ease-state hover:underline",
           pot.left_paise < 0 ? "text-accent-red" : "text-foreground",
         )}
       >

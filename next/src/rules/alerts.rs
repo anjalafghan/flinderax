@@ -237,21 +237,6 @@ fn find_merchant(text: &str, direction: Direction) -> Option<String> {
     None
 }
 
-/// What ties two bank texts to one movement of money: the same 12-digit bank reference, or the
-/// same UPI handle name on both sides ("arjun@okicici" and "arjun@okhdfc").
-pub fn same_money(a: &str, b: &str) -> bool {
-    if let (Some(x), Some(y)) = (crate::rules::narration::rrn_of(a), crate::rules::narration::rrn_of(b))
-        && x == y
-    {
-        return true;
-    }
-    let handles = |t: &str| -> Vec<String> {
-        regex!(r"(?i)\b([a-z0-9][a-z0-9._-]{2,})@[a-z]{2,}\b").captures_iter(t).map(|c| c[1].to_ascii_lowercase()).collect()
-    };
-    let hb = handles(b);
-    handles(a).iter().any(|h| hb.contains(h))
-}
-
 /// The masked account or card digits a text prints ("A/c XX7314", "**4821").
 pub fn masked_digits(text: &str) -> Vec<String> {
     regex!(r"(?i)(?:x+|\*+)(\d{3,4})\b").captures_iter(text).map(|c| c[1].to_string()).collect()

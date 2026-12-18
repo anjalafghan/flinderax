@@ -20,6 +20,7 @@ import { useStateFrom } from "../components/useStateFrom";
 import { ErrorState } from "../components/ErrorState";
 import { errText, useBusy } from "../components/useBusy";
 import { rupees, standing, toPaise } from "../money";
+import { shortDate } from "@/money/format";
 
 /** Your partner, who covers what, settling up, and leaving: shown inside the app's one Settings page. */
 export function DatesSettingsCards() {
@@ -244,6 +245,7 @@ function SettleCard({
       : "",
     [balance],
   );
+  const [note, setNote] = useState("");
   const [err, setErr] = useState("");
   const [msg, setMsg] = useState("");
   const { busy, run } = useBusy();
@@ -271,7 +273,10 @@ function SettleCard({
       return;
     }
     change(
-      () => recordSettlement(youPaid, paise),
+      async () => {
+        await recordSettlement(youPaid, paise, note.trim() || undefined);
+        setNote("");
+      },
       youPaid
         ? `Noted: you paid ${partner ?? "them"} back ${rupees(paise, currency)}.`
         : `Noted: ${partner ?? "they"} paid you back ${rupees(paise, currency)}.`,
@@ -334,6 +339,20 @@ function SettleCard({
               />
             </div>
           </div>
+          <div className="field">
+            <label htmlFor="settle-note">
+              Note <span className="soft">optional</span>
+            </label>
+            <input
+              id="settle-note"
+              className="set-input"
+              type="text"
+              maxLength={200}
+              placeholder="e.g. dinner on the 12th"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+            />
+          </div>
           <div className="set-row">
             <button
               type="button"
@@ -375,7 +394,7 @@ function SettleCard({
                       {rupees(s.amount_paise, currency)}
                       {s.note ? `, ${s.note}` : ""}
                     </span>
-                    <span className="soft">{s.on_day}</span>
+                    <span className="soft">{shortDate(s.on_day)}</span>
                     <button
                       type="button"
                       className="btn"
@@ -384,7 +403,7 @@ function SettleCard({
                         window.confirm("Remove this repayment?") &&
                         removeOne(s.id)
                       }
-                      aria-label={`Remove the repayment of ${rupees(s.amount_paise, currency)} on ${s.on_day}`}
+                      aria-label={`Remove the repayment of ${rupees(s.amount_paise, currency)} on ${shortDate(s.on_day)}`}
                     >
                       Remove
                     </button>

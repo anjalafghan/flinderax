@@ -61,7 +61,7 @@ export function Sheet({ title, onClose, children }: { title: string; onClose: ()
           <h2 id={id} className="m-0 text-section-title text-foreground">
             {title}
           </h2>
-          <button type="button" aria-label="Close" onClick={onClose} className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-pill border border-separator text-foreground transition-colors duration-180 ease-state hover:bg-raised">
+          <button type="button" aria-label="Close" onClick={onClose} className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-pill border border-separator text-foreground transition-colors duration-180 ease-state hover:bg-raised">
             <X className="h-4 w-4" aria-hidden />
           </button>
         </div>

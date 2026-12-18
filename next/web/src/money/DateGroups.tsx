@@ -7,6 +7,7 @@ import { ApiError } from "@/services/api";
 import type { ConfirmOut, DateGroup, GroupTxn } from "@/services/generated";
 import { useConfirmGroup, useDateGroups, useSkipGroup } from "./api";
 import { dayRange, inr, shortDate } from "./format";
+import { todayIst } from "@/utils/day";
 
 /** A confirm that landed: what the page says until the next one. */
 type Done = ConfirmOut & { title: string };
@@ -60,6 +61,8 @@ function Group({ g, onDone }: { g: DateGroup; onDone: (d: Done) => void }) {
   // A date already kept on these days is the likely one; otherwise a new date.
   const [target, setTarget] = useState<Target>(g.dates[0] ? { kind: "kept", id: g.dates[0].history_id } : { kind: "new" });
   const [title, setTitle] = useState(g.title);
+  const [place, setPlace] = useState("");
+  const [day, setDay] = useState(g.first_day);
   const twinOf = new Map([...g.rows, ...g.card_rows].flatMap((r) => (r.twin_of ? [[r.txn_id, r.twin_of] as const] : [])));
   const toggle = (id: string) =>
     setTicked((t) => {
@@ -78,7 +81,8 @@ function Group({ g, onDone }: { g: DateGroup; onDone: (d: Done) => void }) {
   const name = target.kind === "kept" ? (g.dates.find((d) => d.history_id === target.id)?.title ?? "") : title.trim();
   const pending = confirm.isPending || skip.isPending;
   const yes = () =>
-    confirm.submit(target.kind === "kept" ? { txn_ids: ids, history_id: target.id } : { txn_ids: ids, title: name, on: g.first_day }, (out) =>
+    confirm.submit(target.kind === "kept" ? { txn_ids: ids, history_id: target.id } : { txn_ids: ids, title: name, on: day || g.first_day, ...(place.trim() ? { place: place.trim() } : {}) },
+      (out) =>
       onDone({ ...out, title: name }),
     );
   const no = () => skip.submit({ txn_ids: [...g.rows, ...g.card_rows].map((r) => r.txn_id) });
@@ -128,6 +132,12 @@ function Group({ g, onDone }: { g: DateGroup; onDone: (d: Done) => void }) {
             <Input aria-label="Name of the date" value={title} maxLength={80} onChange={(e) => setTitle(e.target.value)} className="max-w-xs" />
           )}
         </div>
+        {target.kind === "new" && (
+          <div className="flex flex-wrap items-center gap-2">
+            <Input aria-label="Place (optional)" placeholder="Where? (optional)" value={place} maxLength={80} onChange={(e) => setPlace(e.target.value)} className="max-w-xs" />
+            <Input aria-label="Day it happened" type="date" value={day} max={todayIst()} onChange={(e) => setDay(e.target.value)} className="w-auto" />
+          </div>
+        )}
       </fieldset>
       <div className="flex flex-wrap gap-2">
         <button type="button" className={pillClass} disabled={pending || ids.length === 0 || name === ""} onClick={yes}>

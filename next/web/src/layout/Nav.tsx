@@ -96,7 +96,7 @@ function Sidebar() {
             )}
             <span className={cn("tracking-tight text-foreground", us ? `${HAND} text-[22px] tracking-wide` : "text-card-title")}>joy</span>
           </Link>
-          <ModeToggle className="-mr-2 h-9 w-9 text-muted-foreground hover:text-foreground" />
+          <ModeToggle className="-mr-2 h-11 w-11 text-muted-foreground hover:text-foreground" />
         </div>
         <nav aria-label="Main" className="-mx-1 flex flex-col gap-2 overflow-y-auto px-1">
           {PLACES.map((p) => {

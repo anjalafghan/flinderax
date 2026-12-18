@@ -70,7 +70,7 @@ export function SectionHead({
   className?: string;
 }) {
   return (
-    <div className={cn("flex items-baseline justify-between gap-4", className)}>
+    <div className={cn("flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1", className)}>
       <Tag id={id} className="m-0 text-section-title text-foreground">
         {title}
       </Tag>

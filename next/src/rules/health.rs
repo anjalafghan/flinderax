@@ -27,15 +27,18 @@ impl Kind {
 }
 
 /// One reading as the rules see it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MarkIn {
+    pub id: String,
     pub kind: Kind,
     pub on: Date,
     pub value_x10: Option<i64>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ts_rs::TS)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
 pub struct Point {
+    /// The reading's id, for `POST /api/health/delete`.
+    pub mark_id: String,
     #[ts(type = "string")]
     pub on: Date,
     pub value_x10: i64,
@@ -66,7 +69,7 @@ pub fn tenths(text: &str) -> Option<i64> {
 }
 
 fn series(readings: &[MarkIn], kind: Kind) -> Vec<Point> {
-    let mut points: Vec<Point> = readings.iter().filter(|m| m.kind == kind).filter_map(|m| Some(Point { on: m.on, value_x10: m.value_x10? })).collect();
+    let mut points: Vec<Point> = readings.iter().filter(|m| m.kind == kind).filter_map(|m| Some(Point { mark_id: m.id.clone(), on: m.on, value_x10: m.value_x10? })).collect();
     points.sort_by_key(|p| p.on);
     points
 }

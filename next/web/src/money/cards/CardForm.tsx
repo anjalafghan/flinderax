@@ -1,194 +1,141 @@
-import { useState, type FormEvent } from "react";
-import { useNavigate } from "react-router-dom";
+import { useId, useState, type FormEvent } from "react";
 
 import { Input } from "@/components/ui/input";
+import { MoneyInput } from "@/components/ui/money-input";
 import { Panel, pillClass } from "@/components/ui/panel";
 import { Select } from "@/components/ui/select";
-import type { CardDetail, CardId, CardPayload } from "@/services/generated";
+import type { CardDetail } from "@/services/generated";
+import { cn } from "@/utils/cn";
 import { paiseToInput } from "@/utils/money";
-import { moneyKeys, useAccounts, useWrite } from "../api";
+import { useAccounts } from "@/money/api";
+import { fromHex, toHex, useCreateCard, useUpdateCard, type CardBody } from "./api";
+import { Labelled } from "@/components/ui/labelled";
+import { buttonPad } from "./styles";
 
-const fieldClass = "flex min-w-0 flex-col gap-1 text-label-sm text-muted-foreground";
+type Typed = { field: string; message: string };
 
-const useSaveCard = (path: "create" | "update") =>
-  useWrite<CardPayload, CardId>(path === "create" ? "/api/card/create" : "/api/card/update", [moneyKeys.cards]);
-const useDeleteCard = () => useWrite<{ card_id: string }, CardId>("/api/card/delete", [moneyKeys.cards]);
-
-type Draft = { name: string; bank: string; last4: string; statement: string; due: string; limit: string; payFrom: string };
-
-const dayOf = (text: string) => (text.trim() === "" ? undefined : Number(text));
-
-/** The card as the server takes it: the limit as typed (the server reads the rupees), blanks left out. */
-function payload(d: Draft, colours: Pick<CardPayload, "card_primary_color" | "card_secondary_color">): CardPayload {
-  const body: CardPayload = { card_name: d.name.trim(), card_bank: d.bank.trim(), ...colours };
-  if (d.last4.trim()) body.last_4_digits = d.last4.trim();
-  const statement = dayOf(d.statement);
-  const due = dayOf(d.due);
-  if (statement !== undefined) body.statement_day = statement;
-  if (due !== undefined) body.due_day = due;
-  if (d.limit.trim()) body.credit_limit = d.limit.trim();
-  if (d.payFrom) body.pay_from_account_id = d.payFrom;
-  return body;
-}
-
-/** The fields: name, bank, last four digits, statement and due days, credit limit and the account it is paid from. */
-function Fields({ d, set }: { d: Draft; set: (d: Draft) => void }) {
-  const accounts = useAccounts();
-  const banks = (accounts.data ?? []).filter((a) => a.kind === "bank");
-  const field = (key: keyof Draft) => ({ value: d[key], onChange: (e: { target: { value: string } }) => set({ ...d, [key]: e.target.value }) });
-  return (
-    <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-3">
-      <label className={fieldClass}>
-        Name
-        <Input maxLength={80} {...field("name")} />
-      </label>
-      <label className={fieldClass}>
-        Bank
-        <Input maxLength={80} {...field("bank")} />
-      </label>
-      <label className={fieldClass}>
-        Last 4 digits
-        <Input inputMode="numeric" maxLength={4} autoComplete="off" {...field("last4")} />
-      </label>
-      <label className={fieldClass}>
-        Statement day
-        <Input type="number" min={1} max={31} {...field("statement")} />
-      </label>
-      <label className={fieldClass}>
-        Due day
-        <Input type="number" min={1} max={31} {...field("due")} />
-      </label>
-      <label className={fieldClass}>
-        Credit limit (₹)
-        <Input inputMode="decimal" autoComplete="off" className="font-mono tabular-nums" {...field("limit")} />
-      </label>
-      <label className={fieldClass}>
-        Paid from
-        <Select {...field("payFrom")}>
-          <option value="">Not set</option>
-          {banks.map((a) => (
-            <option key={a.account_id} value={a.account_id}>
-              {a.name}
-            </option>
-          ))}
-        </Select>
-      </label>
-    </div>
-  );
-}
-
-function Failed({ error }: { error: Error | null }) {
-  return error ? (
-    <p role="alert" className="m-0 text-body-sm text-accent-red">
-      {error.message}
-    </p>
-  ) : null;
+/** A day of the month typed as text: blank is none, else 1 to 31. */
+function dayOf(text: string): number | null | "bad" {
+  const t = text.trim();
+  if (t === "") return null;
+  return /^\d{1,2}$/.test(t) && Number(t) >= 1 && Number(t) <= 31 ? Number(t) : "bad";
 }
 
 /**
- * A card's settings on its page (restore A30): name, bank, last four digits, statement and due days,
- * credit limit and the account that pays it; and Delete card, which asks first and goes back to the
- * cards. The server checks every field again and its refusal is shown as it is.
+ * Add a card, or edit one (`card`, pre-filled). The limit is typed in rupees and sent as typed
+ * (`credit_limit`); the server turns it into paise, and its refusal is shown under the form. `onDone` runs once the save landed
+ * (or on Cancel).
  */
-export function CardSettings({ card }: { card: CardDetail }) {
-  const navigate = useNavigate();
-  const save = useSaveCard("update");
-  const remove = useDeleteCard();
-  const [open, setOpen] = useState(false);
-  const [asking, setAsking] = useState(false);
-  const start = (): Draft => ({
-    name: card.card_name,
-    bank: card.card_bank,
-    last4: card.last_4_digits ?? "",
-    statement: card.statement_day?.toString() ?? "",
-    due: card.due_day?.toString() ?? "",
-    limit: card.credit_limit_paise == null ? "" : paiseToInput(card.credit_limit_paise),
-    payFrom: card.pay_from_account_id ?? "",
-  });
-  const [d, set] = useState(start);
-  if (!open)
-    return (
-      <div>
-        <button type="button" className={pillClass} onClick={() => (set(start()), setOpen(true))}>
-          Card settings
-        </button>
-      </div>
-    );
+export function CardForm({ card, onDone }: { card?: CardDetail; onDone: () => void }) {
+  const accounts = useAccounts();
+  const create = useCreateCard();
+  const update = useUpdateCard();
+  const write = card ? update : create;
+  const ids = useId();
+
+  const [name, setName] = useState(card?.card_name ?? "");
+  const [bank, setBank] = useState(card?.card_bank ?? "");
+  const [last4, setLast4] = useState(card?.last_4_digits ?? "");
+  const [statementDay, setStatementDay] = useState(card?.statement_day ? String(card.statement_day) : "");
+  const [dueDay, setDueDay] = useState(card?.due_day ? String(card.due_day) : "");
+  const [limit, setLimit] = useState(card?.credit_limit_paise != null ? paiseToInput(card.credit_limit_paise) : "");
+  const [payFrom, setPayFrom] = useState(card?.pay_from_account_id ?? "");
+  const [primary, setPrimary] = useState(toHex(card?.card_primary_color ?? [0, 0, 0]));
+  const [secondary, setSecondary] = useState(toHex(card?.card_secondary_color ?? [255, 255, 255]));
+  const [typed, setTyped] = useState<Typed | null>(null);
+  const errorFor = (f: string) => (typed?.field === f ? typed.message : null);
+
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    const body = payload(d, { card_primary_color: card.card_primary_color, card_secondary_color: card.card_secondary_color });
-    save.submit({ card_id: card.card_id, ...body }, () => setOpen(false));
+    if (write.isPending) return;
+    if (!name.trim()) return setTyped({ field: "name", message: "Give the card a name" });
+    if (last4.trim() !== "" && !/^\d{4}$/.test(last4.trim())) return setTyped({ field: "last4", message: "Type the last 4 digits, like 1234" });
+    const sDay = dayOf(statementDay);
+    if (sDay === "bad") return setTyped({ field: "statement", message: "The day must be between 1 and 31" });
+    const dDay = dayOf(dueDay);
+    if (dDay === "bad") return setTyped({ field: "due", message: "The day must be between 1 and 31" });
+    setTyped(null);
+    const body: CardBody = {
+      card_name: name.trim(),
+      card_bank: bank.trim(),
+      card_primary_color: fromHex(primary),
+      card_secondary_color: fromHex(secondary),
+      last_4_digits: last4.trim() || null,
+      statement_day: sDay,
+      due_day: dDay,
+      // Rupees as typed: the server turns them into paise (`validate::paise_from_text`) and says
+      // what is wrong with them. Left blank, the card keeps its limit.
+      ...(limit.trim() ? { credit_limit: limit.trim() } : {}),
+      // "Not set" leaves the card's account (and its payments') as they are.
+      ...(payFrom ? { pay_from_account_id: payFrom } : {}),
+    };
+    if (card) body.card_id = card.card_id;
+    write.submit(body, onDone);
   };
+
+  const title = card ? `Edit ${card.card_name}` : "Add a card";
   return (
     <Panel as="div" className="surface-enter">
-      <form aria-label="Card settings" onSubmit={submit} className="flex flex-col gap-4">
-        <Fields d={d} set={set} />
-        <Failed error={save.error ?? remove.error} />
-        <div className="flex flex-wrap gap-2">
-          <button type="submit" className={pillClass} disabled={save.isPending || !d.name.trim()}>
-            Save
-          </button>
-          <button type="button" className={pillClass} onClick={() => setOpen(false)}>
-            Cancel
-          </button>
-          {!asking && (
-            <button type="button" className={`${pillClass} ml-auto`} onClick={() => setAsking(true)}>
-              Delete card
-            </button>
-          )}
+      <form
+        aria-label={title}
+        onSubmit={submit}
+        onChange={() => {
+          setTyped(null);
+          if (write.error) write.reset();
+        }}
+        noValidate
+        className="flex flex-col gap-4"
+      >
+        <Labelled id={`${ids}-name`} label="Name" error={errorFor("name")}>
+          {(p) => <Input {...p} value={name} maxLength={100} placeholder="Everyday card" onChange={(e) => setName(e.target.value)} />}
+        </Labelled>
+        <Labelled id={`${ids}-bank`} label="Bank">
+          {(p) => <Input {...p} value={bank} maxLength={100} placeholder="Example Bank" onChange={(e) => setBank(e.target.value)} />}
+        </Labelled>
+        <Labelled id={`${ids}-last4`} label="Last 4 digits" error={errorFor("last4")}>
+          {(p) => <Input {...p} inputMode="numeric" autoComplete="off" maxLength={4} value={last4} placeholder="1234" onChange={(e) => setLast4(e.target.value)} />}
+        </Labelled>
+        <div className="grid grid-cols-2 gap-3">
+          <Labelled id={`${ids}-statement`} label="Statement day" error={errorFor("statement")}>
+            {(p) => <Input {...p} inputMode="numeric" autoComplete="off" value={statementDay} placeholder="1 to 31" onChange={(e) => setStatementDay(e.target.value)} />}
+          </Labelled>
+          <Labelled id={`${ids}-due`} label="Due day" error={errorFor("due")}>
+            {(p) => <Input {...p} inputMode="numeric" autoComplete="off" value={dueDay} placeholder="1 to 31" onChange={(e) => setDueDay(e.target.value)} />}
+          </Labelled>
         </div>
-        {asking && (
-          <div role="group" aria-label="Delete this card" className="surface-enter flex flex-wrap items-center gap-2">
-            <p className="m-0 text-body-sm text-foreground">Delete {card.card_name}? Its figures, EMIs and pending charges go too. Payments it pays must be ended or moved first, and its bill paid.</p>
-            <button
-              type="button"
-              className={pillClass}
-              disabled={remove.isPending}
-              onClick={() => remove.submit({ card_id: card.card_id }, () => navigate("/money/cards", { replace: true }))}
-            >
-              Yes, delete it
-            </button>
-            <button type="button" className={pillClass} onClick={() => setAsking(false)}>
-              Keep it
-            </button>
-          </div>
+        <Labelled id={`${ids}-limit`} label="Credit limit (₹)" error={errorFor("limit")}>
+          {(p) => <MoneyInput {...p} value={limit} onChange={(e) => setLimit(e.target.value)} className="font-mono" />}
+        </Labelled>
+        <Labelled id={`${ids}-pay`} label="Pay the bill from">
+          {(p) => (
+            <Select {...p} value={payFrom} onChange={(e) => setPayFrom(e.target.value)}>
+              <option value="">Not set</option>
+              {(accounts.data ?? []).map((a) => (
+                <option key={a.account_id} value={a.account_id}>
+                  {a.name}
+                </option>
+              ))}
+            </Select>
+          )}
+        </Labelled>
+        <div className="grid grid-cols-2 gap-3">
+          <Labelled id={`${ids}-primary`} label="Card colour">
+            {(p) => <input {...p} type="color" value={primary} onChange={(e) => setPrimary(e.target.value)} className="h-11 w-full cursor-pointer rounded-md border border-separator bg-transparent p-1" />}
+          </Labelled>
+          <Labelled id={`${ids}-secondary`} label="Text colour">
+            {(p) => <input {...p} type="color" value={secondary} onChange={(e) => setSecondary(e.target.value)} className="h-11 w-full cursor-pointer rounded-md border border-separator bg-transparent p-1" />}
+          </Labelled>
+        </div>
+        {write.error && (
+          <p role="alert" className="m-0 text-body-sm text-accent-red">
+            {write.error.message}
+          </p>
         )}
-      </form>
-    </Panel>
-  );
-}
-
-const EMPTY: Draft = { name: "", bank: "", last4: "", statement: "", due: "", limit: "", payFrom: "" };
-
-/** "Add a card" on the Cards page (restore A30). */
-export function AddCard() {
-  const create = useSaveCard("create");
-  const [open, setOpen] = useState(false);
-  const [d, set] = useState(EMPTY);
-  if (!open)
-    return (
-      <div>
-        <button type="button" className={pillClass} onClick={() => (set(EMPTY), setOpen(true))}>
-          Add a card
-        </button>
-      </div>
-    );
-  const ready = d.name.trim() !== "" && d.bank.trim() !== "" && !create.isPending;
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    if (!ready) return;
-    create.submit(payload(d, { card_primary_color: [0, 0, 0], card_secondary_color: [255, 255, 255] }), () => setOpen(false));
-  };
-  return (
-    <Panel as="div" className="surface-enter">
-      <form aria-label="Add a card" onSubmit={submit} className="flex flex-col gap-4">
-        <Fields d={d} set={set} />
-        <Failed error={create.error} />
         <div className="flex flex-wrap gap-2">
-          <button type="submit" className={pillClass} disabled={!ready}>
-            Add
+          <button type="submit" className={cn(pillClass, buttonPad())} disabled={write.isPending}>
+            {write.isPending ? "Saving…" : card ? "Save" : "Add card"}
           </button>
-          <button type="button" className={pillClass} onClick={() => setOpen(false)}>
+          <button type="button" className={cn(pillClass, buttonPad())} onClick={onDone}>
             Cancel
           </button>
         </div>

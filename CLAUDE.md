@@ -4,6 +4,13 @@
 
 A private life-planning app for one household: money (Flinderax) plus the date jar (Joy). One Rust (axum 0.8, SQLite via sqlx) server serves the JSON API and the built React 19 SPA in `web/`. Bun bundles and tests the web.
 
+## Working with the owner
+
+- Work through to the end without check-ins; settle unclear points yourself and record them as rulings in `docs/superpowers/rulings/`. A maths or logic error in money is the thing to fear most.
+- Ask only before an outward step (push, deploy). "Release it" is that yes: run the gate, push `develop`, deploy in the owner's Terminal panel (Release order below).
+- Keep updates short and in plain words, at milestones. When asked "how do I…", give the page and the taps.
+- For plans about the owner's own habits or life, ask what happened with the last plan first, and keep to one small step at a time.
+
 ## Layout and layering
 
 - `src/planner/`: pure rules. No IO, `today` is passed in. Keep it that way.
@@ -65,7 +72,7 @@ After new migrations, run tests with `SQLX_OFFLINE=true` until your `.env` datab
 
 ## Testing on real data
 
-`bun run pull-prod` copies production (database and photos) into `local-data/` (git-ignored). Since the cutover it pulls `/data/next.db` into `local-data/prod-next.db` (`bun run next:dev -- --pulled` serves a fresh copy of it at http://localhost:3300); `--old` still pulls the old app's frozen `/data/joy-app.db` into `local-data/joy.db`. Every password in the copy becomes `local-pass-123`, and push subscriptions are dropped. `bun run dev:prod` serves it at http://localhost:3200. Check UI changes there rather than on a new empty database; run pull-prod again to reset it. Automated tests keep their own throwaway databases.
+`bun run pull-prod` copies production (database and photos) into `local-data/` (git-ignored). Since the cutover it pulls `/data/next.db` into `local-data/prod-next.db` (`bun run next:dev -- --pulled` serves a fresh copy of it at http://localhost:3300); `--old` still pulls the old app's frozen `/data/joy-app.db` into `local-data/joy.db`. Every password in the copy becomes `local-pass-123`, and push subscriptions are dropped. `bun run dev:prod` serves it at http://localhost:3200. Check UI changes there rather than on a new empty database, at phone width (375px) as well as desktop: nothing may wrap mid-word or run off the screen, and every control is at least 44px tall. Run pull-prod again to reset it. Start the server with the Terminal panel, not the preview runner: macOS blocks the runner from reading `~/Documents`. Automated tests keep their own throwaway databases.
 
 ## Checks (all must be clean before merging)
 

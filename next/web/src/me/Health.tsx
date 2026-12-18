@@ -1,11 +1,14 @@
 import { useState, type FormEvent } from "react";
 
+import { ConfirmButton } from "@/components/ui/confirm-button";
 import { Input } from "@/components/ui/input";
 import { PageTitle } from "@/components/ui/page-title";
 import { Panel, SectionHead, pillClass } from "@/components/ui/panel";
 import { usePost } from "@/hooks/usePost";
 import type { Point } from "@/services/generated";
+import { localDay } from "@/utils/day";
 import { healthKey, useHealth } from "./api";
+import { longDay } from "./format";
 
 const W = 480;
 const H = 170;
@@ -58,20 +61,21 @@ export function Chart({ measure, label, unit, points }: { measure: string; label
   );
 }
 
-const today = () => {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-};
-
-type Body = { kind: string; measured_on: string; value?: string };
+type Body = { kind: string; measured_on: string; value?: string; note?: string };
+type DeleteBody = { mark_id: string };
 
 function Add({ kind, label, unit, points }: { kind: "weight" | "waist"; label: string; unit: string; points: Point[] }) {
   const write = usePost<Body>(healthKey);
   const [value, setValue] = useState("");
-  const [on, setOn] = useState(today);
+  const [on, setOn] = useState(() => localDay());
+  const [note, setNote] = useState("");
+  const remove = usePost<DeleteBody>(healthKey);
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (value.trim() && (await write.send("/api/health/add", { kind, measured_on: on, value: value.trim() }))) setValue("");
+    if (value.trim() && (await write.send("/api/health/add", { kind, measured_on: on, value: value.trim(), ...(note.trim() ? { note: note.trim() } : {}) }))) {
+      setValue("");
+      setNote("");
+    }
   };
   const last = points[points.length - 1];
   return (
@@ -85,16 +89,40 @@ function Add({ kind, label, unit, points }: { kind: "weight" | "waist"; label: s
         </label>
         <label className="flex w-44 flex-col gap-1 text-label-sm text-muted-foreground">
           Measured on
-          <Input type="date" value={on} max={today()} onChange={(e) => setOn(e.target.value)} />
+          <Input type="date" value={on} max={localDay()} onChange={(e) => setOn(e.target.value)} />
+        </label>
+        <label className="flex min-w-40 flex-1 flex-col gap-1 text-label-sm text-muted-foreground">
+          Note (optional)
+          <Input value={note} onChange={(e) => setNote(e.target.value)} maxLength={400} />
         </label>
         <button type="submit" className={pillClass} disabled={write.isPending}>
           {`Add ${kind}`}
         </button>
       </form>
-      {write.error && (
-        <p role="alert" className="m-0 text-body-sm text-accent-red">
-          {write.error.message}
-        </p>
+      {points.length > 0 && (
+        <ul aria-label={`Recent ${label.toLowerCase()} readings`} className="m-0 flex list-none flex-col divide-y divide-separator p-0">
+          {[...points]
+            .reverse()
+            .slice(0, 5)
+            .map((p) => (
+              <li key={p.mark_id} className="flex items-center justify-between gap-3 py-2 text-body-md text-foreground">
+                <span>
+                  {longDay(p.on)} · <span className="font-mono tabular-nums">{`${tenths(p.value_x10)} ${unit}`}</span>
+                </span>
+                <ConfirmButton size="sm" aria-label={`Delete ${label.toLowerCase()} reading from ${longDay(p.on)}`} disabled={remove.isPending} confirmLabel="Delete it?" onConfirm={() => void remove.send("/api/health/delete", { mark_id: p.mark_id })}>
+                  Delete
+                </ConfirmButton>
+              </li>
+            ))}
+        </ul>
+      )}
+      {[write.error, remove.error].map(
+        (err, i) =>
+          err && (
+            <p key={i} role="alert" className="m-0 text-body-sm text-accent-red">
+              {err.message}
+            </p>
+          ),
       )}
     </Panel>
   );
@@ -102,16 +130,26 @@ function Add({ kind, label, unit, points }: { kind: "weight" | "waist"; label: s
 
 function Checkup({ last }: { last: string | null }) {
   const write = usePost<Body>(healthKey);
-  const [on, setOn] = useState(today);
+  const [on, setOn] = useState(() => localDay());
+  const [note, setNote] = useState("");
   return (
     <Panel as="div" className="flex flex-col gap-3">
       <SectionHead title="Check-up" note={last ? `Last ${last}` : undefined} as="h3" />
       <div className="flex flex-wrap items-end gap-3">
         <label className="flex w-44 flex-col gap-1 text-label-sm text-muted-foreground">
           Check-up on
-          <Input type="date" value={on} max={today()} onChange={(e) => setOn(e.target.value)} />
+          <Input type="date" value={on} max={localDay()} onChange={(e) => setOn(e.target.value)} />
         </label>
-        <button type="button" className={pillClass} disabled={write.isPending} onClick={() => void write.send("/api/health/add", { kind: "checkup", measured_on: on })}>
+        <label className="flex min-w-40 flex-1 flex-col gap-1 text-label-sm text-muted-foreground">
+          Note (optional)
+          <Input value={note} onChange={(e) => setNote(e.target.value)} maxLength={400} />
+        </label>
+        <button
+          type="button"
+          className={pillClass}
+          disabled={write.isPending}
+          onClick={() => void write.send("/api/health/add", { kind: "checkup", measured_on: on, ...(note.trim() ? { note: note.trim() } : {}) }).then((ok) => ok && setNote(""))}
+        >
           Add check-up
         </button>
       </div>
@@ -132,6 +170,7 @@ export default function Health() {
     <main id="main" tabIndex={-1} className="mx-auto flex w-full max-w-[1200px] flex-col gap-6 px-4 py-6 md:px-8 md:py-8">
       <PageTitle title="Health" sub={h?.due ?? (h ? "Up to date" : undefined)} />
       {q.error && <Panel role="alert">{q.error.message}</Panel>}
+      {h?.next_due && <p className="m-0 text-body-md text-muted-foreground">{`Next weigh-in by ${longDay(h.next_due)}`}</p>}
       {h && (
         <div className="grid gap-3 md:grid-cols-2">
           <Add kind="weight" label="Weight" unit="kg" points={h.weight} />

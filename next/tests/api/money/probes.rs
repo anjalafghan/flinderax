@@ -8,7 +8,7 @@ use joy_next::{http::build_router_with, state::AppState};
 use serde_json::{Value, json};
 use time::{OffsetDateTime, macros::datetime};
 
-use crate::common::{app_with, Res, Session, TestApp, COUNTER};
+use crate::common::{app_moving, Hands, Res, Session, TestApp, COUNTER};
 
 /// 10 Dec 2026, 10:00 in India.
 const NOW: OffsetDateTime = datetime!(2026-12-10 04:30:00 UTC);
@@ -17,16 +17,11 @@ const LATER: OffsetDateTime = datetime!(2026-12-10 06:30:00 UTC);
 /// 5 Dec, before the withdrawal.
 const EARLY: OffsetDateTime = datetime!(2026-12-05 04:30:00 UTC);
 
-async fn app_at(db: Option<sqlx::SqlitePool>, at: OffsetDateTime) -> TestApp {
-    match db {
-        None => app_with(|s| s.at(at), |_| axum::Router::new()).await,
-        Some(db) => TestApp { app: build_router_with(AppState::for_tests(db.clone()).at(at), axum::Router::new()), db },
-    }
-}
-
-async fn person(t: &TestApp) -> Session {
-    let real = TestApp { app: build_router_with(AppState::for_tests(t.db.clone()), axum::Router::new()), db: t.db.clone() };
-    real.sign_up(&format!("probe{}", COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed))).await
+/// A new app at `at` (moved by the hands) and a person on it, signed up under the real clock.
+async fn fresh(at: OffsetDateTime) -> (TestApp, Hands, Session) {
+    let (t, hands) = app_moving(at).await;
+    let s = hands.sign_up_real(&t, &format!("probe{}", COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed))).await;
+    (t, hands, s)
 }
 
 async fn get_as(t: &TestApp, s: &Session, path: &str) -> Res {
@@ -132,14 +127,14 @@ fn sums_hold(plan: &Value) {
 /// appeared today).
 #[tokio::test]
 async fn a_later_lower_figure_never_changes_an_answered_withdrawal() {
-    let t = app_at(None, NOW).await;
-    let s = person(&t).await;
+    let (t, hands, s) = fresh(NOW).await;
     let p = seed(&t, &s).await;
     ok(&t, &s, "/api/money/questions/answer", json!({"txn_id": format!("{p}gold"), "parts": [{"kind": "invested", "amount_paise": 3_187_000}]})).await;
     let a = summary(&t, &s).await;
     let kotak = format!("{p}kotak");
     let before = account(&a, &kotak).clone();
-    let later = app_at(Some(t.db.clone()), LATER).await;
+    hands.set(Some(LATER));
+    let later = t;
     let typed = (before["balance_paise"].as_i64().unwrap() - 500_000) / 100;
     ok(&later, &s, "/api/account/update_balance", json!({"account_id": kotak, "balance": typed.to_string()})).await;
     let b = summary(&later, &s).await;
@@ -159,8 +154,7 @@ async fn a_later_lower_figure_never_changes_an_answered_withdrawal() {
 /// of free money (a gap when there is none); no need goal pays for it.
 #[tokio::test]
 async fn a_later_want_contribution_comes_out_of_free_money_not_a_need() {
-    let t = app_at(None, NOW).await;
-    let s = person(&t).await;
+    let (t, _, s) = fresh(NOW).await;
     let p = seed(&t, &s).await;
     ok(&t, &s, "/api/money/questions/answer", json!({"txn_id": format!("{p}gold"), "parts": [{"kind": "invested", "amount_paise": 3_187_000}]})).await;
     let a = summary(&t, &s).await;
@@ -181,8 +175,7 @@ async fn a_later_want_contribution_comes_out_of_free_money_not_a_need() {
 /// goals keep their shares and Kotak shows the rest as a gap with that cause; no goal pays for it.
 #[tokio::test]
 async fn an_unseen_tap_remainder_stays_earmarked_where_it_left() {
-    let t = app_at(None, NOW).await;
-    let s = person(&t).await;
+    let (t, hands, s) = fresh(NOW).await;
     let p = seed(&t, &s).await;
     exec(&t, &s, &p, "DELETE FROM transactions WHERE txn_id = '{p}gold'").await;
     // Kotak holds exactly what is promised in it: no free money to hide the unseen part.
@@ -196,7 +189,8 @@ async fn an_unseen_tap_remainder_stays_earmarked_where_it_left() {
     ok(&t, &s, "/api/moves/record", json!({"kind":"allocation","key":key,"amount_paise":alloc,"mode":"moved","from_account_id":format!("{p}hdfc"),"to_account_id":format!("{p}kotak")})).await;
     let s1 = summary(&t, &s).await;
     let part = alloc * 6 / 10 / 100;
-    let later = app_at(Some(t.db.clone()), LATER).await;
+    hands.set(Some(LATER));
+    let later = t;
     ok(&later, &s, "/api/ingest/parse", json!({"text": format!("Rs.{part} debited from A/c X1111 on 10Dec26 trf to SELF Refno 430599990001.")})).await;
     ok(&later, &s, "/api/ingest/parse", json!({"text": format!("Dear User, your A/c X2222-credited by Rs.{part} on 10Dec26 transfer from ASHA Ref No 430599990002 -BANK")})).await;
     let s2 = summary(&later, &s).await;
@@ -227,8 +221,7 @@ async fn settling_reaches_a_fixed_point_over_tap_sizes() {
             json!([{"kind": "invested", "amount_paise": 3_187_000}]),
             json!([{"kind": "want_from_savings", "amount_paise": 1_187_000}, {"kind": "invested", "amount_paise": 2_000_000}]),
         ] {
-            let t = app_at(None, NOW).await;
-            let s = person(&t).await;
+            let (t, _, s) = fresh(NOW).await;
             let p = seed(&t, &s).await;
             let s0 = summary(&t, &s).await;
             ok(&t, &s, "/api/money/questions/answer", json!({"txn_id": format!("{p}gold"), "parts": parts})).await;
@@ -258,8 +251,7 @@ async fn an_answer_and_a_clear_return_the_plan_the_next_get_shows() {
             json!([{"kind": "invested", "amount_paise": 3_187_000}]),
             json!([{"kind": "want_from_savings", "amount_paise": 1_187_000}, {"kind": "invested", "amount_paise": 2_000_000}]),
         ] {
-            let t = app_at(None, NOW).await;
-            let s = person(&t).await;
+            let (t, _, s) = fresh(NOW).await;
             let p = seed(&t, &s).await;
             let s0 = summary(&t, &s).await;
             let alloc = s0["budget"]["allocation_paise"].as_i64().unwrap();
@@ -285,11 +277,9 @@ async fn an_answer_and_a_clear_return_the_plan_the_next_get_shows() {
 /// share of that tap the bank shows, and a contribution to Want B. `early`: the tap was on 5 Dec,
 /// before the withdrawal (its goal money then counts at the withdrawal).
 async fn random_state(answer: usize, tap_pct: i64, seen_pct: i64, contribution: i64, early: bool) -> (TestApp, Session) {
-    let t = app_at(None, NOW).await;
-    let s = person(&t).await;
+    let (t, hands, s) = fresh(NOW).await;
     let p = seed(&t, &s).await;
     let s0 = summary(&t, &s).await;
-    let tapper = if early { app_at(Some(t.db.clone()), EARLY).await } else { t.clone() };
     let gold = format!("{p}gold");
     let parts = match answer {
         1 => Some(json!([{"kind": "invested", "amount_paise": 3_187_000}])),
@@ -304,12 +294,17 @@ async fn random_state(answer: usize, tap_pct: i64, seen_pct: i64, contribution: 
     let key = s0["period"]["start"].as_str().unwrap().to_string();
     let tapped = alloc * tap_pct / 100;
     if tapped > 0 {
-        ok(&tapper, &s, "/api/moves/record", json!({"kind":"allocation","key":key,"amount_paise":tapped,"mode":"moved","from_account_id":format!("{p}hdfc"),"to_account_id":format!("{p}kotak")})).await;
+        if early {
+            hands.set(Some(EARLY));
+        }
+        ok(&t, &s, "/api/moves/record", json!({"kind":"allocation","key":key,"amount_paise":tapped,"mode":"moved","from_account_id":format!("{p}hdfc"),"to_account_id":format!("{p}kotak")})).await;
+        hands.set(Some(NOW));
     }
     if contribution > 0 {
         ok(&t, &s, "/api/goals/contribute", json!({"goal_id": format!("{p}perf"), "amount_paise": contribution})).await;
     }
-    let later = app_at(Some(t.db.clone()), LATER).await;
+    hands.set(Some(LATER));
+    let later = t;
     let rupees = tapped * seen_pct / 100 / 100;
     if rupees > 0 {
         ok(&later, &s, "/api/ingest/parse", json!({"text": format!("Rs.{rupees} debited from A/c X1111 on 10Dec26 trf to SELF Refno 430599990001.")})).await;

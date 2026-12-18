@@ -69,14 +69,15 @@ pub fn new(input: &joy_next::rules::money::input::PlanInput, p: &joy_next::rules
     put(&mut m, "pots.spending.free", p.cash.free);
     // D1: the old figure counted every card bill against the reserve. The new reserve earmarks only
     // what was moved for the cards; the rest waits in the spending account as "card money to move".
-    // Taking that back off, and adding the goals' earmarks back, gives the old figure's meaning.
+    // Taking that back off, and adding the goals' earmarks (and the treat jar's, Stage 4) back, gives
+    // the old figure's meaning.
     let accts = Accounts::of(&input.accounts);
     let reserve: i64 = p
         .accounts
         .iter()
         .filter(|a| a.role == Role::Reserve && accts.reserve.iter().any(|r| r.id == a.account_id))
         .map(|a| {
-            let goals: i64 = a.earmarks.iter().filter(|e| matches!(e.kind, EarmarkKind::NeedGoal | EarmarkKind::Envelope)).map(|e| e.paise).sum();
+            let goals: i64 = a.earmarks.iter().filter(|e| matches!(e.kind, EarmarkKind::NeedGoal | EarmarkKind::Envelope | EarmarkKind::TreatJar)).map(|e| e.paise).sum();
             // Each card's money to move, from the card it is (looked up by id), paid from this account.
             let to_move: i64 = p
                 .cards
@@ -363,6 +364,27 @@ mod tests {
         let (o, n) = (old(&oi, &joy::planner::compute(&oi)), new(&ni, &joy_next::rules::money::plan(&ni)));
         assert!(o.contains_key("goal.g1.saved") && o.contains_key("goal.g1.this_month"));
         assert_eq!(keys(&o), keys(&n));
+    }
+
+    /// Stage 4 Task 11: the treat jar's earmark is reserve savings in the old figure's meaning, so a
+    /// ₹1,000 jar leaves `reserve.free_before_goals` as it was.
+    #[test]
+    fn the_jar_is_reserve_savings_for_the_old_meaning() {
+        use joy_next::rules::money::treat_jar::{JarEntryIn, JarMonthIn, TreatIn};
+        let plain = fixture::new::busy(fixture::OCT5);
+        let key = joy_next::rules::money::plan(&plain).period.start;
+        let mut jar = plain.clone();
+        jar.treat = TreatIn {
+            since: Some(key),
+            setting_paise: 100_000,
+            months: vec![JarMonthIn { period_key: key, budget: 100_000, on: key, at: format!("{key}T05:00:00Z") }],
+            fills: vec![JarEntryIn { period_key: key, move_ref: format!("tap:{key}"), amount: 100_000, on: key, at: format!("{key}T05:00:00Z"), goal_id: None }],
+            ..Default::default()
+        };
+        let p = joy_next::rules::money::plan(&jar);
+        assert_eq!(p.treat_jar.balance_paise, 100_000, "the fixture must really hold a ₹1,000 jar");
+        let (a, b) = (new(&plain, &joy_next::rules::money::plan(&plain)), new(&jar, &p));
+        assert_eq!(a.get("reserve.free_before_goals"), b.get("reserve.free_before_goals"));
     }
 
     fn diff(day: Date, metric: &str) -> Diff {

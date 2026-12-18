@@ -1,18 +1,22 @@
-import { useParams } from "react-router-dom";
+import { useState } from "react";
+import { useNavigate, useParams } from "react-router-dom";
 
-import { Kpi, Panel, PillLink } from "@/components/ui/panel";
+import { ConfirmButton } from "@/components/ui/confirm-button";
+
+import { Kpi, Panel, PillLink, pillClass } from "@/components/ui/panel";
+import { cn } from "@/utils/cn";
 import { formatPaiseFixed } from "@/utils/money";
-import { CardSettings } from "@/money/cards/CardForm";
-import { History } from "@/money/cards/History";
+import { CardForm } from "@/money/cards/CardForm";
+import { Emis } from "@/money/cards/Emis";
 import { Pending } from "@/money/cards/Pending";
+import { History } from "@/money/cards/History";
 import { SnapshotForm } from "@/money/cards/SnapshotForm";
-import { readWhen, useBreakdown, useCard, useHistory } from "@/money/cards/api";
+import { readWhen, useBreakdown, useCard, useDeleteCard, useHistory } from "@/money/cards/api";
 import { LimitUsed } from "@/money/cards/LimitUsed";
 
 /**
  * One card: what it owes (its latest outstanding), the statement due and what is not yet billed as
- * the plan has them, when its figure was read; its settings (and Delete card); then today's figures
- * and the history.
+ * the plan has them, when its figure was read; then today's figures and the history.
  */
 export default function CardDetailPage() {
   const { id = "" } = useParams();
@@ -20,6 +24,9 @@ export default function CardDetailPage() {
   const breakdown = useBreakdown(id);
   const history = useHistory(id);
   const b = breakdown.data;
+  const navigate = useNavigate();
+  const del = useDeleteCard();
+  const [editing, setEditing] = useState(false);
   return (
     <main id="main" tabIndex={-1} className="mx-auto flex w-full max-w-[1200px] flex-col gap-6 px-4 py-6 md:px-8 md:py-8">
       <div>
@@ -38,6 +45,23 @@ export default function CardDetailPage() {
                 {card.data.last_4_digits && ` · •• ${card.data.last_4_digits}`}
               </p>
             </header>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className={cn(pillClass, "min-h-11 px-4")} onClick={() => setEditing((v) => !v)} aria-expanded={editing}>
+                Edit card
+              </button>
+              <ConfirmButton
+                disabled={del.isPending}
+                confirmLabel="Delete this card? Its EMIs, figures and charges go too. End or move the payments it pays first."
+                onConfirm={() => del.submit({ card_id: id }, () => navigate("/money/cards"))}
+              >
+                Delete card
+              </ConfirmButton>
+            </div>
+            {del.error && (
+              <p role="alert" className="m-0 text-body-sm text-accent-red">
+                {del.error.message}
+              </p>
+            )}
             <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
               <Kpi label="Owed" value={formatPaiseFixed(card.data.last_total_due_paise)} />
               <Kpi label="Statement due" value={b ? formatPaiseFixed(b.due_now_paise) : "…"} />
@@ -46,9 +70,10 @@ export default function CardDetailPage() {
             </div>
             <LimitUsed owedPaise={card.data.last_total_due_paise} limitPaise={card.data.credit_limit_paise} />
           </Panel>
-          <CardSettings key={card.data.card_id} card={card.data} />
-          {b?.pending_charges && <Pending cardId={id} charges={b.pending_charges} stalePaise={b.stale_pending_paise} />}
+          {editing && <CardForm card={card.data} onDone={() => setEditing(false)} />}
           {history.data && <SnapshotForm cardId={id} isFirst={history.data.histories.length === 0} />}
+          {b && <Emis cardId={id} emis={b.emis ?? []} />}
+          {b && <Pending cardId={id} charges={b.pending_charges ?? []} stalePaise={b.stale_pending_paise ?? 0} />}
           <History cardId={id} />
         </>
       )}

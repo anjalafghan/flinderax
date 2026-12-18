@@ -1,22 +1,18 @@
 import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { MoneyInput } from "@/components/ui/money-input";
 import { Bar, Kpi, Panel, SectionHead } from "@/components/ui/panel";
 import { toast } from "@/components/ui/toast";
 import type { GoalOut, GoalsOut } from "@/services/generated";
+import { localDay } from "@/utils/day";
 import { toPaise } from "@/utils/money";
 import { usePlan } from "../api";
 import { inr, monthName } from "../format";
 import { useArchiveGoal, useArchivedGoals, useBoughtGoal, useContribute, useGoals, useSkipGoal, useUnarchiveGoal } from "./api";
 import { GoalForm } from "./GoalForm";
-
-/** Today on this device, for the month words only when the plan has not loaded yet. */
-function localToday(): string {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
 
 /** "₹40,000 of ₹1,20,000 saved · ₹20,000 a month · ready by March": every figure is the server's. */
 function goalLine(g: GoalOut, today: string): string {
@@ -28,6 +24,7 @@ function goalLine(g: GoalOut, today: string): string {
 
 function ContributeForm({ goal, onDone }: { goal: GoalOut; onDone: () => void }) {
   const [amount, setAmount] = useState("");
+  const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
   const contribute = useContribute();
   const submit = (e: React.FormEvent) => {
@@ -35,13 +32,17 @@ function ContributeForm({ goal, onDone }: { goal: GoalOut; onDone: () => void })
     const paise = toPaise(amount);
     if (paise === null || paise === 0) return setError("Type an amount. A minus sign takes money out.");
     setError(null);
-    contribute.submit({ goal_id: goal.id, amount_paise: paise }, onDone);
+    contribute.submit({ goal_id: goal.id, amount_paise: paise, ...(note.trim() ? { note: note.trim() } : {}) }, onDone);
   };
   return (
     <form onSubmit={submit} noValidate className="flex flex-col gap-3 border-t border-separator pt-3">
       <div className="flex flex-col gap-1.5">
         <Label htmlFor={`contrib-${goal.id}`}>Amount put in</Label>
         <MoneyInput id={`contrib-${goal.id}`} value={amount} onChange={(e) => setAmount(e.target.value)} />
+      </div>
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor={`contrib-note-${goal.id}`}>Note (optional)</Label>
+        <Input id={`contrib-note-${goal.id}`} value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Diwali bonus" />
       </div>
       {(error ?? contribute.error?.message) && (
         <p role="alert" className="m-0 text-body-sm text-accent-red">
@@ -219,7 +220,8 @@ function Summary({ out }: { out: GoalsOut }) {
 export default function GoalsPage() {
   const goals = useGoals();
   const plan = usePlan();
-  const today = plan.data?.today ?? localToday();
+  // Today on this device, for the month words only when the plan has not loaded yet.
+  const today = plan.data?.today ?? localDay();
   const [adding, setAdding] = useState(false);
   const list = goals.data?.goals ?? [];
   return (

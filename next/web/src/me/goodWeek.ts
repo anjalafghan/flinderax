@@ -23,3 +23,4 @@ export const useTreatMoved = () => useWrite<{ take_back_id: string }, TreatsOut>
 export const useTreatBudget = () => useWrite<TreatBudgetBody, TreatsOut>("/api/treats/budget", both);
 export const useSaveTreat = (edit: boolean) => useWrite<Record<string, unknown>, TreatsOut>(edit ? "/api/treats/update" : "/api/treats/create", both);
 export const useArchiveTreat = () => useWrite<{ treat_id: string }, TreatsOut>("/api/treats/archive", both);
+export const useTreatSettings = () => useWrite<{ on: boolean }, TreatsOut>("/api/treats/settings", both);

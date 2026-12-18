@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 
 import type { IncomeOut, PlanSettings } from "@/services/generated";
 import { renderPage } from "@/test/page";
@@ -106,7 +106,7 @@ describe("PlanPage", () => {
     // The server's settings change (say, from the other phone) and the page refetches.
     gets["/api/plan/settings/get"] = { ...settings, recovery_months: 5 };
     window.dispatchEvent(new Event("visibilitychange"));
-    await new Promise((r) => setTimeout(r, 50));
+    await act(() => new Promise((r) => setTimeout(r, 50)));
     expect((screen.getByLabelText(SETTING_LABELS.savings_floor_paise) as HTMLInputElement).value).toBe("60,000");
   });
 

@@ -8,7 +8,8 @@ import { MoneyInput } from "@/components/ui/money-input";
 import { Select } from "@/components/ui/select";
 import type { GoalBucket, GoalOut } from "@/services/generated";
 import { paiseToInput, toPaise } from "@/utils/money";
-import { useCreateGoal, useUpdateGoal, type GoalBody } from "./api";
+import { useAccounts } from "../api";
+import { useCreateGoal, useGoals, useUpdateGoal, type GoalBody } from "./api";
 
 /** The two kinds of goal, in the owner's words (the server's `wants` and `needs`). */
 const BUCKETS: { value: GoalBucket; label: string }[] = [
@@ -41,7 +42,12 @@ export function GoalForm({ initial, onDone }: { initial?: GoalOut; onDone: () =>
   const [repeat, setRepeat] = useState(initial?.repeat_months == null ? "" : String(initial.repeat_months));
   const [hold, setHold] = useState<"move" | "keep">(initial?.hold === "keep" ? "keep" : "move");
   const [safetyNet, setSafetyNet] = useState(initial?.safety_net ?? false);
+  const [accountId, setAccountId] = useState(initial?.account_id ?? "");
+  const [isEmergency, setIsEmergency] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { data: accounts } = useAccounts();
+  const { data: goals } = useGoals();
+  const hasEmergency = (goals?.goals ?? []).some((g) => g.kind === "emergency");
   const create = useCreateGoal();
   const update = useUpdateGoal();
   const save = initial ? update : create;
@@ -64,7 +70,9 @@ export function GoalForm({ initial, onDone }: { initial?: GoalOut; onDone: () =>
       hold,
       ...(bucket === "needs" ? { safety_net: safetyNet } : {}),
     };
-    if (initial) Object.assign(body, { goal_id: initial.id, kind: initial.kind, account_id: initial.account_id });
+    if (accountId) body.account_id = accountId;
+    if (initial) Object.assign(body, { goal_id: initial.id, kind: initial.kind });
+    else if (bucket === "needs" && isEmergency) body.kind = "emergency";
     save.submit(body, onDone);
   };
 
@@ -115,10 +123,29 @@ export function GoalForm({ initial, onDone }: { initial?: GoalOut; onDone: () =>
         )}
       </div>
       {bucket === "needs" && (
-        <label className="flex items-center gap-2 text-body-md">
+        <label className="flex min-h-11 items-center gap-2 text-body-md">
           <input type="checkbox" checked={safetyNet} onChange={(e) => setSafetyNet(e.target.checked)} />
           Part of the safety net
         </label>
+      )}
+      {!initial && bucket === "needs" && !hasEmergency && (
+        <label className="flex min-h-11 items-center gap-2 text-body-md">
+          <input type="checkbox" checked={isEmergency} onChange={(e) => setIsEmergency(e.target.checked)} />
+          This is my emergency fund
+        </label>
+      )}
+      {bucket === "needs" && (
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor={`goal-account-${id}`}>Held in</Label>
+          <Select id={`goal-account-${id}`} value={accountId} onChange={(e) => setAccountId(e.target.value)}>
+            <option value="">No set account</option>
+            {(accounts ?? []).map((a) => (
+              <option key={a.account_id} value={a.account_id}>
+                {a.name}
+              </option>
+            ))}
+          </Select>
+        </div>
       )}
       <div className="flex flex-col gap-1.5">
         <Label id={`goal-hold-${id}`}>Where its money waits</Label>

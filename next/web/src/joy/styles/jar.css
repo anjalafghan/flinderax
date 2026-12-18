@@ -1362,6 +1362,12 @@
     font-size: var(--step--1);
     color: var(--ink-soft);
   }
+  .k-link > summary {
+    box-sizing: border-box;
+    min-height: 44px;
+    padding-block: 12px;
+    cursor: pointer;
+  }
   .k-link-list {
     list-style: none;
     margin: 8px 0 0;
@@ -1374,6 +1380,14 @@
     justify-content: space-between;
     align-items: center;
     gap: 10px;
+  }
+  .k-link-list li > span:first-child {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .k-link-list .btn-why {
+    flex: none;
+    white-space: nowrap;
   }
   .putback-why {
     display: flex;
@@ -1396,7 +1410,7 @@
     border: 1.5px dashed var(--rule);
     border-radius: 999px;
     padding: 4px 12px;
-    min-height: 32px;
+    min-height: 44px;
   }
   .btn-why:hover:not([disabled]) {
     color: var(--ink);

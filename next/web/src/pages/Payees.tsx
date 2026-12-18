@@ -4,7 +4,7 @@ import { Panel, PillLink, SectionHead, pillClass } from "@/components/ui/panel";
 import { Select } from "@/components/ui/select";
 import { toast } from "@/components/ui/toast";
 import { inr, shortDate } from "@/money/format";
-import { PAYEE_DAYS, useCategorizePayee, usePayees } from "@/money/transactions/api";
+import { PAYEE_DAYS, useCategorizePayee, usePayees, useRecategorize } from "@/money/transactions/api";
 import { CATEGORIES, categoryLabel } from "@/money/transactions/categories";
 import type { PayeeRow } from "@/services/generated";
 
@@ -61,6 +61,28 @@ function Payee({ p }: { p: PayeeRow }) {
   );
 }
 
+/** Re-runs the import's categories over the statement rows (a rule added since files them). */
+function Refile() {
+  const refile = useRecategorize();
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <button type="button" className={pillClass} disabled={refile.isPending} onClick={() => refile.submit({})}>
+        Re-file imported rows
+      </button>
+      {refile.data && (
+        <p role="status" className="m-0 text-body-sm text-muted-foreground">
+          {refile.data.recategorized === 0 ? "No imported rows changed." : `${refile.data.recategorized} imported ${refile.data.recategorized === 1 ? "row" : "rows"} re-filed.`}
+        </p>
+      )}
+      {refile.error && (
+        <p role="alert" className="m-0 text-body-sm text-accent-red">
+          {refile.error.message}
+        </p>
+      )}
+    </div>
+  );
+}
+
 /**
  * Money › Spending › Sort by payee: the payees behind the last year's uncategorised payments, most
  * money first, each filed in one go (every row the list counted, in the same window), remembered for
@@ -90,6 +112,7 @@ export default function PayeesPage() {
               </ul>
             )}
           </Panel>
+          <Refile />
         </section>
       )}
     </main>

@@ -18,9 +18,6 @@ export const SECTION_COLORS: Record<Section, SectionColors> = Object.fromEntries
   ]),
 ) as Record<Section, SectionColors>;
 
-/** Kept for callers that want a list; all quiet ink tones now. */
-export const PARTY = ["#1c1a17", "#3a342c", "#6b6257", "#8a8073", "#1c1a17", "#3a342c", "#6b6257", "#8a8073"];
-
 const under = (pathname: string, p: string) => pathname === p || pathname.startsWith(`${p}/`);
 
 const PREFIXES: [Section, string[]][] = [

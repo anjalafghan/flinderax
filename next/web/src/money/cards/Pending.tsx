@@ -1,85 +1,110 @@
-import { useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
 
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Panel, SectionHead, pillClass } from "@/components/ui/panel";
-import type { PendingPayload, PendingRow } from "@/services/generated";
-import { inr } from "../format";
-import { moneyKeys, useWrite } from "../api";
+import { MoneyInput } from "@/components/ui/money-input";
+import { Panel, pillClass, SectionHead } from "@/components/ui/panel";
+import type { PendingRow } from "@/services/generated";
+import { cn } from "@/utils/cn";
+import { formatPaiseFixed } from "@/utils/money";
+import { useClearPending, useCreatePending } from "./api";
+import { Labelled } from "@/components/ui/labelled";
+import { buttonPad } from "./styles";
 
-const fieldClass = "flex min-w-0 flex-col gap-1 text-label-sm text-muted-foreground";
+function PendingForm({ cardId, onDone }: { cardId: string; onDone: () => void }) {
+  const create = useCreatePending();
+  const ids = useId();
+  const [label, setLabel] = useState("");
+  const [amount, setAmount] = useState("");
+  const [typed, setTyped] = useState<{ field: string; message: string } | null>(null);
+  const errorFor = (f: string) => (typed?.field === f ? typed.message : null);
 
-const useAddPending = () => useWrite<PendingPayload>("/api/card/pending/create", [moneyKeys.cards]);
-const useClearPending = () => useWrite<{ charge_id: string }>("/api/card/pending/clear", [moneyKeys.cards]);
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (create.isPending) return;
+    if (!label.trim()) return setTyped({ field: "label", message: "Say what it was for" });
+    if (!amount.trim()) return setTyped({ field: "amount", message: "Type the amount in rupees, like 1,499" });
+    setTyped(null);
+    // Rupees as typed: the server turns them into paise (`validate::paise_from_text`).
+    create.submit({ card_id: cardId, label: label.trim(), amount: amount.trim() }, onDone);
+  };
 
-function Charge({ c }: { c: PendingRow }) {
-  const clear = useClearPending();
   return (
-    <li aria-label={c.label} className="flex flex-wrap items-center justify-between gap-3 border-b border-separator py-2 last:border-b-0">
-      <div className="flex min-w-0 flex-col">
-        <span className="truncate text-body-md text-foreground">{c.label}</span>
-        {c.stale && <span className="text-body-sm text-muted-foreground">Older than a month: not counted</span>}
-        {clear.error && (
-          <span role="alert" className="text-body-sm text-accent-red">
-            {clear.error.message}
-          </span>
-        )}
-      </div>
-      <div className="flex items-center gap-3">
-        <span className="font-mono tabular-nums text-foreground">{inr(c.amount_paise)}</span>
-        <button type="button" className={pillClass} disabled={clear.isPending} onClick={() => clear.submit({ charge_id: c.charge_id })}>
-          Clear
+    <form
+      aria-label="Add a charge not posted yet"
+      onSubmit={submit}
+      onChange={() => {
+        setTyped(null);
+        if (create.error) create.reset();
+      }}
+      noValidate
+      className="flex flex-col gap-4"
+    >
+      <Labelled id={`${ids}-label`} label="What for" error={errorFor("label")}>
+        {(p) => <Input {...p} value={label} maxLength={100} placeholder="Dinner, petrol" onChange={(e) => setLabel(e.target.value)} />}
+      </Labelled>
+      <Labelled id={`${ids}-amount`} label="Amount (₹)" error={errorFor("amount")}>
+        {(p) => <MoneyInput {...p} value={amount} onChange={(e) => setAmount(e.target.value)} className="font-mono" />}
+      </Labelled>
+      {create.error && (
+        <p role="alert" className="m-0 text-body-sm text-accent-red">
+          {create.error.message}
+        </p>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <button type="submit" className={cn(pillClass, buttonPad())} disabled={create.isPending}>
+          {create.isPending ? "Saving…" : "Add charge"}
+        </button>
+        <button type="button" className={cn(pillClass, buttonPad())} onClick={onDone}>
+          Cancel
         </button>
       </div>
-    </li>
+    </form>
   );
 }
 
 /**
- * A card's charges not billed yet (restore A31): a hold or an order the bank app doesn't show yet,
- * counted toward the next bill until cleared (when it posts, or is dropped). The amount goes to the
- * server as typed; the list and what is left out come from the card's breakdown.
+ * Card spends the bank has not posted yet. They count toward the next bill until they post; an old
+ * one stops counting (shown as old) but stays here until cleared.
  */
 export function Pending({ cardId, charges, stalePaise }: { cardId: string; charges: PendingRow[]; stalePaise: number }) {
-  const add = useAddPending();
-  const [label, setLabel] = useState("");
-  const [amount, setAmount] = useState("");
-  const ready = label.trim() !== "" && amount.trim() !== "" && !add.isPending;
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    if (!ready) return;
-    add.submit({ card_id: cardId, label: label.trim(), amount: amount.trim() }, () => (setLabel(""), setAmount("")));
-  };
+  const clear = useClearPending();
+  const [adding, setAdding] = useState(false);
   return (
     <section aria-labelledby="pending-h" className="flex flex-col gap-3">
-      <SectionHead id="pending-h" title="Not billed yet" />
-      <Panel as="div" className="flex flex-col gap-4">
-        {charges.length === 0 ? (
-          <p className="m-0 text-body-md text-muted-foreground">Nothing waiting to be billed.</p>
-        ) : (
-          <ul aria-label="Charges not billed yet" className="m-0 list-none p-0">
+      <SectionHead id="pending-h" title="Not posted yet" note={charges.length === 1 ? "1 charge" : `${charges.length} charges`} />
+      <Panel as="div" className="flex flex-col gap-3">
+        {charges.length === 0 && !adding && <p className="m-0 text-body-md text-muted-foreground">Nothing waiting to post.</p>}
+        {charges.length > 0 && (
+          <ul className="m-0 flex list-none flex-col divide-y divide-separator p-0">
             {charges.map((c) => (
-              <Charge key={c.charge_id} c={c} />
+              <li key={c.charge_id} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-2.5">
+                <div className="flex min-w-40 flex-1 flex-col">
+                  <span className="text-body-md text-foreground">{c.label}</span>
+                  {c.stale && <span className="text-body-sm text-muted-foreground">Old: not counted in the next bill</span>}
+                </div>
+                <span className="font-mono text-metric-md tabular-nums text-foreground">{formatPaiseFixed(c.amount_paise)}</span>
+                <Button size="sm" variant="secondary" disabled={clear.isPending} aria-label={`Clear ${c.label}`} onClick={() => clear.submit({ charge_id: c.charge_id })}>
+                  Clear
+                </Button>
+              </li>
             ))}
           </ul>
         )}
-        {stalePaise > 0 && <p className="m-0 text-body-sm text-muted-foreground">{inr(stalePaise)} is older than a month and left out of the next bill. Clear what has posted.</p>}
-        <form aria-label="Add a charge not billed yet" onSubmit={submit} className="flex flex-wrap items-end gap-3">
-          <label className={`${fieldClass} flex-1`}>
-            What it was
-            <Input maxLength={80} value={label} onChange={(e) => setLabel(e.target.value)} />
-          </label>
-          <label className={fieldClass}>
-            Amount (₹)
-            <Input inputMode="decimal" autoComplete="off" className="w-36 font-mono tabular-nums" value={amount} onChange={(e) => setAmount(e.target.value)} />
-          </label>
-          <button type="submit" className={pillClass} disabled={!ready}>
-            Add
-          </button>
-        </form>
-        {add.error && (
+        {stalePaise > 0 && <p className="m-0 text-body-sm text-muted-foreground">{formatPaiseFixed(stalePaise)} is old and left out of the next bill.</p>}
+        {clear.error && (
           <p role="alert" className="m-0 text-body-sm text-accent-red">
-            {add.error.message}
+            {clear.error.message}
           </p>
+        )}
+        {adding ? (
+          <PendingForm cardId={cardId} onDone={() => setAdding(false)} />
+        ) : (
+          <div>
+            <button type="button" className={cn(pillClass, buttonPad())} onClick={() => setAdding(true)}>
+              Add a charge
+            </button>
+          </div>
         )}
       </Panel>
     </section>

@@ -4,6 +4,7 @@ import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/re
 import { renderPage } from "@/test/page";
 import { fakeFetch } from "@/money/wants/testData";
 import { AccountsSection } from "./AccountsSection";
+import { percentToBps } from "./percent";
 
 const realFetch = globalThis.fetch;
 afterEach(() => {
@@ -73,6 +74,78 @@ describe("AccountsSection", () => {
     fireEvent.click(within(form).getByRole("button", { name: "Add account" }));
     await waitFor(() => expect(posts.length).toBe(1));
     expect(posts[0]!.body).toEqual({ name: "SBI", kind: "bank", role: "other" });
+  });
+
+  test("every account has Edit, a bank's too", async () => {
+    const posts = serve();
+    renderPage(<AccountsSection />);
+    fireEvent.click(await screen.findByRole("button", { name: "Edit HDFC" }));
+    const form = screen.getByRole("form", { name: "Edit HDFC" });
+    fireEvent.change(within(form).getByLabelText("Its texts call it"), { target: { value: "HDFC Bank" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(posts.length).toBe(1));
+    expect(posts[0]).toMatchObject({ url: "/api/account/update", body: { account_id: "hdfc", text_names: "HDFC Bank", default_category: null } });
+  });
+
+  test("a bank account takes an opening balance and its provider", async () => {
+    const posts = serve([]);
+    renderPage(<AccountsSection />);
+    const form = await screen.findByRole("form", { name: "Add account" });
+    fireEvent.change(within(form).getByLabelText("Name"), { target: { value: "Kotak" } });
+    fireEvent.change(within(form).getByLabelText("Bank or provider (optional)"), { target: { value: "Kotak Mahindra" } });
+    fireEvent.change(within(form).getByLabelText("Balance now (optional)"), { target: { value: "25,000" } });
+    expect(within(form).queryByLabelText("Matures on")).toBeNull();
+    fireEvent.click(within(form).getByRole("button", { name: "Add account" }));
+    await waitFor(() => expect(posts.length).toBe(1));
+    expect(posts[0]!.body).toEqual({ name: "Kotak", kind: "bank", role: "other", institution: "Kotak Mahindra", balance: "25,000" });
+  });
+
+  test("a deposit takes a rate in percent, maturity, renewal, payout account, Dates and locked", async () => {
+    const posts = serve();
+    renderPage(<AccountsSection />);
+    const form = await screen.findByRole("form", { name: "Add account" });
+    fireEvent.change(within(form).getByLabelText("Name"), { target: { value: "Dates RD" } });
+    fireEvent.change(within(form).getByLabelText("Kind"), { target: { value: "rd" } });
+    fireEvent.change(within(form).getByLabelText("Interest rate, % a year"), { target: { value: "7.1" } });
+    fireEvent.change(within(form).getByLabelText("Matures on"), { target: { value: "2027-12-01" } });
+    fireEvent.change(within(form).getByLabelText("At maturity"), { target: { value: "renew_all" } });
+    await waitFor(() => expect(within(form).getByRole("option", { name: "HDFC" })).toBeTruthy());
+    fireEvent.change(within(form).getByLabelText("Pays out to"), { target: { value: "hdfc" } });
+    fireEvent.click(within(form).getByRole("checkbox", { name: "Kept for Dates" }));
+    fireEvent.click(within(form).getByRole("checkbox", { name: /^Locked/ }));
+    fireEvent.click(within(form).getByRole("button", { name: "Add account" }));
+    await waitFor(() => expect(posts.length).toBe(1));
+    expect(posts[0]!.body).toEqual({
+      name: "Dates RD",
+      kind: "rd",
+      role: "other",
+      interest_bps: 710,
+      maturity_date: "2027-12-01",
+      renewal: "renew_all",
+      payout_account_id: "hdfc",
+      purpose: "dates",
+      locked: false,
+    });
+  });
+
+  test("a rate that is not a percent is refused before sending", async () => {
+    const posts = serve([]);
+    renderPage(<AccountsSection />);
+    const form = await screen.findByRole("form", { name: "Add account" });
+    fireEvent.change(within(form).getByLabelText("Name"), { target: { value: "FD" } });
+    fireEvent.change(within(form).getByLabelText("Kind"), { target: { value: "fd" } });
+    fireEvent.change(within(form).getByLabelText("Interest rate, % a year"), { target: { value: "abc" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Add account" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("percent");
+    expect(posts.length).toBe(0);
+  });
+
+  test("percentToBps reads a percent as basis points", () => {
+    expect(percentToBps("7.1")).toBe(710);
+    expect(percentToBps("8%")).toBe(800);
+    expect(percentToBps("7.125")).toBeNull();
+    expect(percentToBps("101")).toBeNull();
+    expect(percentToBps("x")).toBeNull();
   });
 
   test("a wallet's names and category can be changed", async () => {

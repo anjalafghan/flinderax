@@ -6,14 +6,15 @@ import { Panel, SectionHead, pillClass } from "@/components/ui/panel";
 import { inr } from "@/money/format";
 import { paiseToInput } from "@/utils/money";
 import type { TreatOut, TreatsOut } from "@/services/generated";
-import { useArchiveTreat, useCancelTreat, useEnjoy, useSaveTreat, useTreatBudget, useTreatMoved, useTreats } from "./goodWeek";
+import { useArchiveTreat, useCancelTreat, useEnjoy, useSaveTreat, useTreatBudget, useTreatMoved, useTreatSettings, useTreats } from "./goodWeek";
 
 function Jar({ t }: { t: TreatsOut }) {
   const budget = useTreatBudget();
+  const settings = useTreatSettings();
   const j = t.jar;
   return (
     <Panel className="flex flex-col gap-3">
-      <SectionHead as="h3" title="Treat jar" note={`${j.good_weeks_this_period} good weeks this month`} />
+      <SectionHead as="h3" title="Treat jar" note={j.on ? `${j.good_weeks_this_period} good weeks this month` : "Off"} />
       <p className="m-0 font-mono text-section-title tabular-nums">{inr(j.unlocked_paise)} unlocked</p>
       <p className="m-0 text-body-sm text-muted-foreground">
         {inr(j.balance_paise)} in the jar · {inr(j.locked_paise)} locked · {inr(j.line_paise)} this month
@@ -39,6 +40,16 @@ function Jar({ t }: { t: TreatsOut }) {
           </div>
         </div>
       )}
+      {settings.error && (
+        <p role="alert" className="m-0 text-body-sm text-accent-red">
+          {settings.error.message}
+        </p>
+      )}
+      <div>
+        <button type="button" className={pillClass} disabled={settings.isPending} onClick={() => settings.submit({ on: !j.on })}>
+          {j.on ? "Turn it off" : "Start the treat jar"}
+        </button>
+      </div>
     </Panel>
   );
 }
@@ -72,7 +83,7 @@ function TreatForm({ editing, done }: { editing?: TreatOut; done: () => void }) 
       }}
     >
       <Input aria-label="Treat name" placeholder="A treat" value={name} onChange={(e) => setName(e.target.value)} />
-      <select aria-label="Kind" value={kind} onChange={(e) => setKind(e.target.value as "money" | "free")} className="min-h-10 rounded-card border border-separator bg-card px-3">
+      <select aria-label="Kind" value={kind} onChange={(e) => setKind(e.target.value as "money" | "free")} className="min-h-11 rounded-card border border-separator bg-card px-3">
         <option value="money">Costs money</option>
         <option value="free">Free</option>
       </select>

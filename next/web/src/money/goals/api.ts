@@ -28,6 +28,6 @@ export const useUpdateGoal = () => useWrite<GoalBody, GoalId>("/api/goals/update
 export const useArchiveGoal = () => useWrite<{ goal_id: string }>("/api/goals/archive", also);
 export const useUnarchiveGoal = () => useWrite<{ goal_id: string }>("/api/goals/unarchive", also);
 /** Negative takes money back out. */
-export const useContribute = () => useWrite<{ goal_id: string; amount_paise: number }>("/api/goals/contribute", also);
+export const useContribute = () => useWrite<{ goal_id: string; amount_paise: number; note?: string }>("/api/goals/contribute", also);
 export const useBoughtGoal = () => useWrite<{ goal_id: string }>("/api/goals/bought", also);
 export const useSkipGoal = () => useWrite<{ goal_id: string; skip: boolean }>("/api/goals/skip", also);

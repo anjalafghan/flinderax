@@ -26,7 +26,7 @@ function serve(list: PayeeList = LIST) {
     const url = String(input);
     if (init?.method === "POST") {
       posts.push({ url, body: JSON.parse(String(init.body)), key: new Headers(init.headers).get("Idempotency-Key") });
-      return new Response(JSON.stringify({ updated: 2 }), { status: 200 });
+      return new Response(JSON.stringify(url.endsWith("/recategorize") ? { status: true, recategorized: 4 } : { updated: 2 }), { status: 200 });
     }
     if (url.startsWith("/api/ingest/payees")) return new Response(JSON.stringify(list), { status: 200 });
     return new Response("{}", { status: 200 });
@@ -86,5 +86,13 @@ describe("Sort by payee", () => {
     serve({ total_uncategorized_paise: 0, covered_paise: 0, payees: [] });
     renderPage(<PayeesPage />);
     expect(await screen.findByText("Every payment of the last year is filed.")).toBeTruthy();
+  });
+
+  test("re-files imported rows and says what changed", async () => {
+    serve();
+    renderPage(<PayeesPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Re-file imported rows" }));
+    expect(await screen.findByText("4 imported rows re-filed.")).toBeTruthy();
+    expect(posts[0]!.url).toBe("/api/ingest/recategorize");
   });
 });

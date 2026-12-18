@@ -10,7 +10,7 @@
 //! again to *write*, under `BEGIN IMMEDIATE`, pass after pass until one writes nothing (S2-R46), so
 //! the next GET finds nothing to settle and shows the same plan.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use sqlx::SqliteConnection;
 use time::{Date, Duration, OffsetDateTime};
@@ -154,17 +154,28 @@ async fn seen(conn: &mut SqliteConnection, user_id: &str, today: Date) -> sqlx::
         .collect())
 }
 
-/// Whether a posting was already taken: its own row, or one for the same source, account and
-/// month on another day (a day moved after this month's was taken does not take it again).
-async fn taken(conn: &mut SqliteConnection, p: &Posting) -> sqlx::Result<bool> {
+/// The (source, account, month) of a posting: a posting is already taken when a row with the same
+/// three exists, its own or one on another day of that month (a day moved after this month's was
+/// taken does not take it again).
+fn month_key(p: &Posting) -> (String, String, String) {
     let on = p.on.to_string();
-    let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM auto_postings WHERE source_id = ? AND account_id = ? AND substr(occurs_on, 1, 7) = ?")
-        .bind(&p.source_id)
-        .bind(&p.account_id)
-        .bind(&on[..7])
-        .fetch_one(conn)
-        .await?;
-    Ok(n > 0)
+    (p.source_id.clone(), p.account_id.clone(), on[..7].to_string())
+}
+
+/// The [`month_key`] of every row already posted for the sources of `due`: one read for the round
+/// instead of one per due posting (every money GET looks through them).
+async fn taken_months(conn: &mut SqliteConnection, due: &[Posting]) -> sqlx::Result<HashSet<(String, String, String)>> {
+    if due.is_empty() {
+        return Ok(HashSet::new());
+    }
+    let sources: std::collections::BTreeSet<&str> = due.iter().map(|p| p.source_id.as_str()).collect();
+    let sources = serde_json::to_string(&sources).unwrap_or_else(|_| "[]".into());
+    let rows: Vec<(String, String, String)> =
+        sqlx::query_as("SELECT source_id, account_id, substr(occurs_on, 1, 7) FROM auto_postings WHERE source_id IN (SELECT value FROM json_each(?))")
+            .bind(sources)
+            .fetch_all(conn)
+            .await?;
+    Ok(rows.into_iter().collect())
 }
 
 /// Records one posting and moves its account. The row is written on its natural key
@@ -212,15 +223,20 @@ async fn auto_post(conn: &mut SqliteConnection, user_id: &str, today: Date, now:
         .map(|c| (c.id.clone(), c))
         .collect();
     let seen = seen(conn, user_id, today).await?;
+    let due = due_postings(&incomes, &fixed, &base, &seen, today);
+    let mut taken = taken_months(conn, &due).await?;
     let mut wrote = false;
-    for p in due_postings(&incomes, &fixed, &base, &seen, today) {
-        if taken(conn, &p).await? {
+    for p in due {
+        let key = month_key(&p);
+        if taken.contains(&key) {
             continue;
         }
         if mode == Mode::Look {
             return Ok(None);
         }
         wrote |= post(conn, user_id, &p, now, offset_minutes).await?;
+        // Its row is there now (written, or already on its natural key): the month is taken.
+        taken.insert(key);
     }
     Ok(Some(wrote))
 }
@@ -389,6 +405,32 @@ mod tests {
     use time::macros::{date, datetime};
 
     use super::*;
+
+    /// Auto-posting takes each (source, account, month) once: a month already posted on another
+    /// day is not posted again, and every other due month is posted once, however many passes look.
+    #[tokio::test]
+    async fn a_month_already_posted_on_another_day_is_not_posted_again() {
+        let db = crate::test_support::db().await;
+        for sql in [
+            "INSERT INTO users (user_id, user_name, user_password, user_role) VALUES ('u', 'u', 'x', 'user')",
+            "INSERT INTO accounts (account_id, user_id, name, kind, balance_paise, base_paise, role, balance_as_of, balance_source)
+             VALUES ('h', 'u', 'HDFC', 'bank', 1000000, 1000000, 'spending', '2026-09-20T00:00:00Z', 'typed')",
+            "INSERT INTO income_sources (income_id, user_id, label, amount_paise, day_of_month, account_id, created_at)
+             VALUES ('inc', 'u', 'Salary', 100000, 5, 'h', '2026-01-01T00:00:00Z')",
+            "INSERT INTO auto_postings (user_id, source_kind, source_id, account_id, occurs_on, label, amount_paise, created_at)
+             VALUES ('u', 'income', 'inc', 'h', '2026-11-01', 'Salary', 100000, '2026-11-01T00:00:00Z')",
+        ] {
+            sqlx::query(sqlx::AssertSqlSafe(sql)).execute(&db).await.unwrap();
+        }
+        let (today, now) = (date!(2026 - 12 - 10), datetime!(2026-12-10 04:30:00 UTC));
+        let mut tx = db.begin_with("BEGIN IMMEDIATE").await.unwrap();
+        assert_eq!(auto_post(&mut tx, "u", today, now, 330, Mode::Look).await.map_err(|e| e.1).unwrap(), None, "October and December are due");
+        assert_eq!(auto_post(&mut tx, "u", today, now, 330, Mode::Write).await.map_err(|e| e.1).unwrap(), Some(true));
+        assert_eq!(auto_post(&mut tx, "u", today, now, 330, Mode::Look).await.map_err(|e| e.1).unwrap(), Some(false), "nothing is left");
+        tx.commit().await.unwrap();
+        let days: Vec<String> = sqlx::query_scalar("SELECT occurs_on FROM auto_postings WHERE source_id = 'inc' ORDER BY occurs_on").fetch_all(&db).await.unwrap();
+        assert_eq!(days, ["2026-10-05", "2026-11-01", "2026-12-05"]);
+    }
 
     /// S2-R46 / S2-R50: a settle that never converges (the test hook writes on every pass) stops
     /// after [`PASSES`] passes, its writes are committed, and the plan it returns is the one the

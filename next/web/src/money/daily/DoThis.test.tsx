@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 
 import { current, dismiss } from "@/components/ui/toast";
 import { Toaster } from "@/components/ui/toaster";
@@ -203,7 +203,7 @@ describe("DoThis", () => {
     renderPage(<DoThis plan={plan([saveAction])} />);
     fireEvent.click(screen.getByRole("button", { name: "Already done" }));
     await waitFor(() => expect(posts.length).toBe(1));
-    await new Promise((r) => setTimeout(r, 20));
+    await act(() => new Promise((r) => setTimeout(r, 20)));
     expect(posts.length).toBe(1);
     expect(posts[0]!.body).toMatchObject({ mode: "already_covered", amount_paise: 2_000_000 });
   });

@@ -5,9 +5,6 @@ import { cn } from "@/utils/cn";
 export const segBarClass =
   "flex min-w-0 max-w-full self-start overflow-hidden rounded-input border border-separator bg-card p-1";
 
-/** The scrolling row inside the bar (a ScrollFade): no scrollbar, the open item kept in view. */
-export const segRowClass = "min-w-0 items-center py-0";
-
 /** One item of the segmented bar. */
 export function segItemClass(on: boolean): string {
   return cn(

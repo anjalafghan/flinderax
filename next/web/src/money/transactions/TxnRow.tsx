@@ -90,16 +90,16 @@ export function TxnRow({ t }: { t: Txn }) {
             {categoryLabel(t.suggested_category)}?
           </button>
         )}
+        {t.merchant?.trim() && (
+          <label className="flex min-h-11 items-center gap-1.5 text-body-sm text-muted-foreground">
+            <input type="checkbox" className="accent-foreground" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
+            Remember for this payee
+          </label>
+        )}
         {locked && (
           <span role="img" aria-label="Category fixed by hand" title="Category fixed by hand" className="inline-flex text-muted-foreground">
             <Lock aria-hidden className="h-3.5 w-3.5" />
           </span>
-        )}
-        {t.merchant?.trim() && (
-          <label className="inline-flex min-h-11 items-center gap-1.5 text-body-sm text-muted-foreground md:min-h-9">
-            <input type="checkbox" className="accent-foreground" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
-            Remember for {payee}
-          </label>
         )}
         <Chip>{sourceLabel(t)}</Chip>
         {t.source === "manual" && !asking && !editing && (

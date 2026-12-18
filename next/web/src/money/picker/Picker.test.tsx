@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 
 import type { PickWrite, PotChoice } from "@/services/generated";
 import { pickers } from "./fixtures";
@@ -112,7 +112,7 @@ describe("Picker", () => {
     expect((screen.getByRole("button", { name: "From savings" }) as HTMLButtonElement).disabled).toBe(true);
     // Once the write is over, the picker takes a tap again.
     rerender(ui({ pending: false }));
-    await new Promise((r) => setTimeout(r, 300));
+    await act(() => new Promise((r) => setTimeout(r, 300)));
     fireEvent.click(screen.getByRole("button", { name: "From savings" }));
     expect(onPick).toHaveBeenCalledTimes(2);
   });

@@ -2,11 +2,10 @@
 //! balance changes the app made by itself (`GET /api/moves/auto`).
 
 use axum::http::{Method, StatusCode};
-use joy_next::{http::build_router_with, state::AppState};
 use serde_json::{json, Value};
 use time::macros::datetime;
 
-use crate::common::{app_with, Res, Session, TestApp, COUNTER};
+use crate::common::{app_with, Res, Session, TestApp, COUNTER, real_person};
 
 async fn app() -> TestApp {
     // 10 Dec 2026, 10:00 in India.
@@ -14,8 +13,7 @@ async fn app() -> TestApp {
 }
 
 async fn person(t: &TestApp) -> Session {
-    let real = TestApp { app: build_router_with(AppState::for_tests(t.db.clone()), axum::Router::new()), db: t.db.clone() };
-    real.sign_up(&format!("recent{}", COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed))).await
+    real_person(t, "recent").await
 }
 
 async fn get_as(t: &TestApp, s: &Session, path: &str) -> Res {

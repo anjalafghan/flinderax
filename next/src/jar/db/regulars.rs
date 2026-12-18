@@ -175,32 +175,6 @@ pub async fn sync_visit_history(db: &SqlitePool, couple: &str, regular_id: i64, 
     Ok(())
 }
 
-/// `joy backfill-visits`, safe to repeat: gives every night we went to that has no kept date one,
-/// copying its photo across so nothing is lost.
-pub async fn backfill_visit_history(db: &SqlitePool, photos_root: &std::path::Path, offset_minutes: i64) -> sqlx::Result<()> {
-    let rows: Vec<(i64, String, i64, String, bool)> = sqlx::query_as(
-        "SELECT v.id, r.couple_id, v.regular_id, v.day, v.has_photo FROM joy_regular_visits v
-           JOIN joy_regulars r ON r.id = v.regular_id WHERE v.status = 'went' AND v.history_id IS NULL",
-    )
-    .fetch_all(db)
-    .await?;
-    for (vid, couple, regular_id, day, has_photo) in rows {
-        sync_visit_history(db, &couple, regular_id, &day, offset_minutes).await?;
-        if !has_photo {
-            continue;
-        }
-        let h: Option<i64> = sqlx::query_scalar("SELECT history_id FROM joy_regular_visits WHERE id = ?").bind(vid).fetch_one(db).await?;
-        let Some(h) = h else { continue };
-        let dir = photos_root.join(&couple);
-        let file = crate::jar::photos::new_date_file(h);
-        if let Some(dest) = crate::jar::photos::date_path(&dir, &file)
-            && tokio::fs::copy(crate::jar::photos::visit_path(&dir, vid), &dest).await.is_ok() {
-                add_photo(db, &couple, h, &file).await?;
-            }
-    }
-    Ok(())
-}
-
 /// Changes what a night we went to cost, and where (blank = the regular's own place). False when
 /// there is no such night of ours that we went to.
 pub async fn set_visit_amount(db: &SqlitePool, couple: &str, id: i64, place: &str, amount: i64) -> sqlx::Result<bool> {

@@ -2,11 +2,11 @@
 //! once; the Dates money counts the trips RD.
 
 use axum::http::{Method, StatusCode};
-use joy_next::{db::money::load_input, http::build_router_with, rules::money::plan, state::AppState};
+use joy_next::{db::money::load_input, rules::money::plan};
 use serde_json::Value;
 use time::macros::{date, datetime};
 
-use crate::common::{app_with, Res, Session, TestApp, COUNTER};
+use crate::common::{app_with, Res, Session, TestApp, COUNTER, real_person};
 
 /// 5 Oct 2026, 10:00 in India.
 const TODAY: time::Date = date!(2026 - 10 - 05);
@@ -18,8 +18,7 @@ async fn app() -> TestApp {
 /// A new person, signed up on the real clock (the token library checks expiry against the system
 /// clock too), then used against the pinned app over the same database.
 async fn person(t: &TestApp) -> Session {
-    let real = TestApp { app: build_router_with(AppState::for_tests(t.db.clone()), axum::Router::new()), db: t.db.clone() };
-    real.sign_up(&format!("money{}", COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed))).await
+    real_person(t, "money").await
 }
 
 async fn get_as(t: &TestApp, s: &Session, path: &str) -> Res {

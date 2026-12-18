@@ -4,7 +4,8 @@ import { Input } from "@/components/ui/input";
 import { pillClass } from "@/components/ui/panel";
 import type { TxnRow, UpdateTxn } from "@/services/generated";
 import { paiseToInput } from "@/utils/money";
-import { todayIst, useUpdateTxn } from "./api";
+import { todayIst } from "@/utils/day";
+import { useUpdateTxn } from "./api";
 
 const fieldClass = "flex min-w-0 flex-col gap-1 text-label-sm text-muted-foreground";
 

@@ -510,6 +510,18 @@ exit 0 with `G1 ×4`, `R:S2-R29 ×6`, `R:S2-R40 ×12`, plus 12 `pots.spending.fr
 existing `R:S2-R40` spread-paid lines: the HDFC balance re-set after 9 Dec changes which figure binds
 on replayed past days. The 9 Dec copy (`local-data/joy-2026-12-09.db`) stays at `UNEXPLAINED 0`.
 
+### Stage 4 at and after the cutover
+
+- The treat jar starts at the first pay period after the import (`user_settings.treat_since`);
+  `treat_jar`, `treat_months` and `treat_claims` start empty.
+- Diet and discipline rows convert as Stage 4 Task 1 says (the workout and healthy habits' counts
+  become `week_ticks` on each week's first days, never after the import day; a gym discipline's
+  days become gym ticks; unclaimed rewards and perks become treats) and stay whole in the removed
+  archive. The old reward fund's rewards are archived only.
+- Push is ported: the scheduled morning and evening calls go to next's `/api/internal/push/run`.
+- Week recording shipped off at the cutover and is on since 18 Dec 2026 (S4-R31): the first look
+  after that deploy back-fills each person's ended weeks once, and a frozen week is never rewritten.
+
 ### Cutover record
 
 (none yet)

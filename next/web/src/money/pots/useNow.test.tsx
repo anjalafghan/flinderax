@@ -40,7 +40,8 @@ describe("useNow", () => {
     } finally {
       globalThis.setInterval = realSet;
       globalThis.clearInterval = realClear;
-      setVisibility("visible");
+      // The hook is still mounted until cleanup, so going back to visible renews its time.
+      act(() => setVisibility("visible"));
     }
   });
 
@@ -57,7 +58,8 @@ describe("useNow", () => {
       expect(started).toBe(0);
     } finally {
       globalThis.setInterval = realSet;
-      setVisibility("visible");
+      // The hook is still mounted until cleanup, so going back to visible renews its time.
+      act(() => setVisibility("visible"));
     }
   });
 });

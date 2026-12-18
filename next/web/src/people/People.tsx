@@ -10,16 +10,18 @@ import { dueWords, shortDay, usePeople, usePeopleWrite } from "./api";
 import { CIRCLES } from "./words";
 
 function AddPerson() {
-  const write = usePeopleWrite<{ name: string; every_days: number | null; circle: string }>();
+  const write = usePeopleWrite<{ name: string; every_days: number | null; circle: string; note?: string }>();
   const [name, setName] = useState("");
   const [every, setEvery] = useState("");
   const [circle, setCircle] = useState("other");
+  const [note, setNote] = useState("");
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (!name.trim()) return;
-    if (await write.send("/api/people/create", { name, every_days: every ? Number(every) : null, circle })) {
+    if (await write.send("/api/people/create", { name, every_days: every ? Number(every) : null, circle, ...(note.trim() ? { note: note.trim() } : {}) })) {
       setName("");
       setEvery("");
+      setNote("");
     }
   };
   return (
@@ -42,6 +44,10 @@ function AddPerson() {
               </option>
             ))}
           </Select>
+        </label>
+        <label className="flex min-w-40 basis-full flex-col gap-1 text-label-sm text-muted-foreground">
+          Note (optional)
+          <Input value={note} onChange={(e) => setNote(e.target.value)} maxLength={400} />
         </label>
         <button type="submit" className={pillClass} disabled={write.isPending}>
           Add person
@@ -96,13 +102,29 @@ export default function People() {
       {q.error && <Panel role="alert">{q.error.message}</Panel>}
       {q.data && q.data.nudges.length > 0 && (
         <section aria-labelledby="nudges-h" className="flex flex-col gap-3">
-          <SectionHead id="nudges-h" title="Coming up" />
+          <SectionHead id="nudges-h" title="Nudges" />
           <ul className="m-0 flex list-none flex-col gap-2 p-0">
             {q.data.nudges.map((n, i) => (
               <Panel as="li" key={`${n.kind}-${n.person_id}-${i}`} className="text-body-md text-foreground">
                 <Link to={`/people/${n.person_id}`} className="text-foreground no-underline hover:underline">
                   {n.text}
                 </Link>
+              </Panel>
+            ))}
+          </ul>
+        </section>
+      )}
+      {q.data && q.data.upcoming.length > 0 && (
+        <section aria-labelledby="upcoming-h" className="flex flex-col gap-3">
+          <SectionHead id="upcoming-h" title="Coming up" />
+          <ul className="m-0 flex list-none flex-col gap-2 p-0">
+            {q.data.upcoming.map((d) => (
+              <Panel as="li" key={d.date_id} className="flex items-center justify-between gap-3 text-body-md text-foreground">
+                <Link to={`/people/${d.person_id}`} className="text-foreground no-underline hover:underline">
+                  {d.name} · {d.label || d.kind}
+                  {d.turns != null && ` (turns ${d.turns})`}
+                </Link>
+                <span className="text-body-sm text-muted-foreground">{d.days_away === 0 ? "today" : `${shortDay(d.next_on)} · in ${d.days_away} ${d.days_away === 1 ? "day" : "days"}`}</span>
               </Panel>
             ))}
           </ul>

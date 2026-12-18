@@ -2,11 +2,11 @@
 //! engine's plan as at the period's last day, read-only, and a person only ever sees their own.
 
 use axum::http::{Method, StatusCode};
-use joy_next::{db::money::load_input, http::build_router_with, rules::money::plan, state::AppState};
+use joy_next::{db::money::load_input, rules::money::plan};
 use serde_json::json;
 use time::macros::{date, datetime};
 
-use crate::common::{app_with, Res, Session, TestApp, COUNTER};
+use crate::common::{app_with, Res, Session, TestApp, COUNTER, real_person};
 
 /// 10 Dec 2026, 10:00 in India: the pay period running is 30 Nov to 29 Dec, the one finished is
 /// 30 Oct to 29 Nov.
@@ -15,8 +15,7 @@ async fn app() -> TestApp {
 }
 
 async fn person(t: &TestApp) -> Session {
-    let real = TestApp { app: build_router_with(AppState::for_tests(t.db.clone()), axum::Router::new()), db: t.db.clone() };
-    real.sign_up(&format!("review{}", COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed))).await
+    real_person(t, "review").await
 }
 
 async fn get_as(t: &TestApp, s: &Session, path: &str) -> Res {

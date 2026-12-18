@@ -7,7 +7,8 @@ import { Select } from "@/components/ui/select";
 import type { CreateTxn } from "@/services/generated";
 import { useAccounts, useCards } from "../api";
 import { CATEGORIES } from "./categories";
-import { todayIst, useCreateTxn } from "./api";
+import { todayIst } from "@/utils/day";
+import { useCreateTxn } from "./api";
 
 const fieldClass = "flex min-w-0 flex-col gap-1 text-label-sm text-muted-foreground";
 

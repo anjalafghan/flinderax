@@ -3,12 +3,15 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { MoneyInput } from "@/components/ui/money-input";
 import { Panel, SectionHead } from "@/components/ui/panel";
 import { Select } from "@/components/ui/select";
+import { toPaise } from "@/utils/money";
 import type { AccountOut } from "@/services/generated";
 import { moneyKeys, useAccounts, useWrite } from "../api";
 import { inr } from "../format";
 import { CATEGORIES, categoryLabel } from "../transactions/categories";
+import { percentToBps } from "./percent";
 
 const KINDS = [
   { value: "bank", label: "Bank account" },
@@ -54,25 +57,65 @@ function FilingFields({ id, f, set }: { id: string; f: Filing; set: (f: Filing) 
   );
 }
 
-const useCreateAccount = () => useWrite<Record<string, string>, { account_id: string }>("/api/account/create", [moneyKeys.accounts]);
+const useCreateAccount = () => useWrite<Record<string, string | boolean | number>, { account_id: string }>("/api/account/create", [moneyKeys.accounts]);
 const useUpdateAccount = () =>
   useWrite<{ account_id: string; text_names: string | null; default_category: string | null }>("/api/account/update", [moneyKeys.accounts]);
 
-const blank = { name: "", kind: "bank", role: "other", last4: "", text_names: "", default_category: "" };
+const RENEWALS = [
+  { value: "payout", label: "Pay out at maturity" },
+  { value: "renew_principal", label: "Renew the deposit, pay out the interest" },
+  { value: "renew_all", label: "Renew deposit and interest" },
+] as const;
+
+const blank = {
+  name: "",
+  kind: "bank",
+  role: "other",
+  last4: "",
+  text_names: "",
+  default_category: "",
+  institution: "",
+  balance: "",
+  rate: "",
+  maturity: "",
+  renewal: "payout",
+  payout: "",
+  dates: false,
+  locked: true,
+};
 
 function AddAccount() {
   const [f, setF] = useState(blank);
   const [error, setError] = useState<string | null>(null);
   const create = useCreateAccount();
+  const { data: accounts } = useAccounts();
   const wallet = f.kind === "wallet";
+  const deposit = f.kind === "fd" || f.kind === "rd";
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!f.name.trim()) return setError("Give it a name.");
     setError(null);
-    const body: Record<string, string> = { name: f.name.trim(), kind: f.kind, role: f.kind === "bank" ? f.role : "other" };
+    const body: Record<string, string | boolean | number> = { name: f.name.trim(), kind: f.kind, role: f.kind === "bank" ? f.role : "other" };
     if (f.kind === "bank" && f.last4.trim()) body.last_4_digits = f.last4.trim();
     if (wallet && f.text_names.trim()) body.text_names = f.text_names.trim();
     if (wallet && f.default_category) body.default_category = f.default_category;
+    if (f.institution.trim()) body.institution = f.institution.trim();
+    if (f.balance.trim()) {
+      if (toPaise(f.balance) === null) return setError("Type the balance as an amount, like 25000.");
+      body.balance = f.balance.trim();
+    }
+    if (deposit) {
+      if (f.rate.trim()) {
+        const bps = percentToBps(f.rate);
+        if (bps === null) return setError("Type the rate as a percent from 0 to 100, like 7.1.");
+        body.interest_bps = bps;
+      }
+      if (f.maturity) body.maturity_date = f.maturity;
+      if (f.renewal !== "payout") body.renewal = f.renewal;
+      if (f.payout) body.payout_account_id = f.payout;
+      if (f.dates) body.purpose = "dates";
+      if (!f.locked) body.locked = false;
+    }
     create.submit(body, () => setF(blank));
   };
   return (
@@ -111,6 +154,61 @@ function AddAccount() {
           </div>
         </div>
       )}
+      <div className="grid grid-cols-2 gap-3">
+        <div className="flex min-w-0 flex-col gap-1.5">
+          <Label htmlFor="add-account-institution">Bank or provider (optional)</Label>
+          <Input id="add-account-institution" value={f.institution} onChange={(e) => setF({ ...f, institution: e.target.value })} placeholder="HDFC Bank" />
+        </div>
+        <div className="flex min-w-0 flex-col gap-1.5">
+          <Label htmlFor="add-account-balance">Balance now (optional)</Label>
+          <MoneyInput id="add-account-balance" value={f.balance} onChange={(e) => setF({ ...f, balance: e.target.value })} />
+        </div>
+      </div>
+      {deposit && (
+        <>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="flex min-w-0 flex-col gap-1.5">
+              <Label htmlFor="add-account-rate">Interest rate, % a year</Label>
+              <Input id="add-account-rate" inputMode="decimal" value={f.rate} onChange={(e) => setF({ ...f, rate: e.target.value })} placeholder="7.1" />
+            </div>
+            <div className="flex min-w-0 flex-col gap-1.5">
+              <Label htmlFor="add-account-maturity">Matures on</Label>
+              <Input id="add-account-maturity" type="date" value={f.maturity} onChange={(e) => setF({ ...f, maturity: e.target.value })} />
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="flex min-w-0 flex-col gap-1.5">
+              <Label htmlFor="add-account-renewal">At maturity</Label>
+              <Select id="add-account-renewal" value={f.renewal} onChange={(e) => setF({ ...f, renewal: e.target.value })}>
+                {RENEWALS.map((r) => (
+                  <option key={r.value} value={r.value}>
+                    {r.label}
+                  </option>
+                ))}
+              </Select>
+            </div>
+            <div className="flex min-w-0 flex-col gap-1.5">
+              <Label htmlFor="add-account-payout">Pays out to</Label>
+              <Select id="add-account-payout" value={f.payout} onChange={(e) => setF({ ...f, payout: e.target.value })}>
+                <option value="">No set account</option>
+                {(accounts ?? []).map((a) => (
+                  <option key={a.account_id} value={a.account_id}>
+                    {a.name}
+                  </option>
+                ))}
+              </Select>
+            </div>
+          </div>
+          <label className="flex min-h-11 items-center gap-2 text-body-md">
+            <input type="checkbox" checked={f.dates} onChange={(e) => setF({ ...f, dates: e.target.checked })} />
+            Kept for Dates
+          </label>
+          <label className="flex min-h-11 items-center gap-2 text-body-md">
+            <input type="checkbox" checked={f.locked} onChange={(e) => setF({ ...f, locked: e.target.checked })} />
+            Locked (not counted as money to spend)
+          </label>
+        </>
+      )}
       {wallet && <FilingFields id="add-account" f={f} set={(x) => setF({ ...f, ...x })} />}
       {(error ?? create.error?.message) && (
         <p role="alert" className="m-0 text-body-sm text-accent-red">
@@ -130,7 +228,6 @@ function AccountRow({ a }: { a: AccountOut }) {
   const [editing, setEditing] = useState(false);
   const [f, setF] = useState<Filing>({ text_names: a.text_names ?? "", default_category: a.default_category ?? "" });
   const update = useUpdateAccount();
-  const wallet = a.kind === "wallet";
   const save = (e: React.FormEvent) => {
     e.preventDefault();
     update.submit({ account_id: a.account_id, text_names: f.text_names.trim() || null, default_category: f.default_category || null }, () => setEditing(false));
@@ -143,20 +240,20 @@ function AccountRow({ a }: { a: AccountOut }) {
           <p className="m-0 text-body-sm text-muted-foreground">
             {kindLabel(a.kind)}
             {a.last_4_digits ? ` ending ${a.last_4_digits}` : ""}
-            {wallet && a.text_names ? `, texts call it ${a.text_names}` : ""}
-            {wallet && a.default_category ? `, payments are ${categoryLabel(a.default_category)}` : ""}
+            {a.text_names ? `, texts call it ${a.text_names}` : ""}
+            {a.default_category ? `, payments are ${categoryLabel(a.default_category)}` : ""}
           </p>
         </div>
         {typeof a.balance_paise === "number" && <span className="shrink-0 font-mono tabular-nums text-body-md">{inr(a.balance_paise)}</span>}
       </div>
-      {wallet && !editing && (
+      {!editing && (
         <div>
           <Button variant="secondary" aria-label={`Edit ${a.name}`} onClick={() => setEditing(true)}>
             Edit
           </Button>
         </div>
       )}
-      {wallet && editing && (
+      {editing && (
         <form onSubmit={save} noValidate aria-label={`Edit ${a.name}`} className="flex flex-col gap-3">
           <FilingFields id={`edit-${a.account_id}`} f={f} set={setF} />
           {update.error && (

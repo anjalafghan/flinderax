@@ -6,7 +6,7 @@ import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { getSlips, keys } from "../api";
 import { getKept, keptKey } from "../kept/api";
-import { isoToday } from "../kept/helpers";
+import { todayIst } from "@/utils/day";
 import type { KeptView } from "../kept/types";
 import { errText } from "../components/useBusy";
 import {
@@ -31,7 +31,7 @@ export default function MuseumPage() {
   const { display, plain } = useMemo(() => {
     const done = (kept.data?.months ?? [])
       .flatMap((m) => m.items)
-      .filter((h) => !h.sealed && h.day && h.day <= isoToday());
+      .filter((h) => !h.sealed && h.day && h.day <= todayIst());
     const visits = visitsOf(done);
     const display: Piece[] = [];
     let plain = 0;

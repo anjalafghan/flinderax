@@ -48,7 +48,7 @@ const noSummary: GoalsOut["summary"] = { months_covered_tenths: null, saved_pais
 function serve(goals: GoalOut[], archived: ArchivedGoal[] = [], summary: GoalsOut["summary"] = noSummary) {
   const out: GoalsOut = { goals, reserve: null, summary };
   const f = fakeFetch(
-    { "/api/goals": out, "/api/goals/archived": archived, "/api/dashboard/summary": { today: "2026-12-15" } },
+    { "/api/goals": out, "/api/goals/archived": archived, "/api/accounts": [{ account_id: "hdfc", name: "HDFC" }], "/api/dashboard/summary": { today: "2026-12-15" } },
     (url) => (url.endsWith("/create") ? { goal_id: "new", status: true } : { status: true }),
   );
   globalThis.fetch = f.fetch;
@@ -209,6 +209,42 @@ describe("GoalsPage", () => {
     fireEvent.click(within(form).getByRole("button", { name: "Save goal" }));
     await waitFor(() => expect(posts.length).toBe(1));
     expect(posts[0]!.body).toMatchObject({ goal_id: "g1", bucket: "needs", safety_net: true });
+  });
+
+  test("Contribute can carry a note, and leaves it out when blank", async () => {
+    const posts = serve([goal({})]);
+    page();
+    fireEvent.click(await screen.findByRole("button", { name: "Put money in Laptop" }));
+    fireEvent.change(screen.getByLabelText("Amount put in"), { target: { value: "100" } });
+    fireEvent.change(screen.getByLabelText("Note (optional)"), { target: { value: " Diwali bonus " } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(posts.length).toBe(1));
+    expect(posts[0]!.body).toEqual({ goal_id: "g1", amount_paise: 10_000, note: "Diwali bonus" });
+  });
+
+  test("a new safety-money goal can be the emergency fund and held in an account", async () => {
+    const posts = serve([]);
+    page();
+    fireEvent.click(await screen.findByRole("button", { name: "Add a goal" }));
+    const form = await screen.findByRole("form", { name: "New goal" });
+    fireEvent.change(within(form).getByLabelText("Name"), { target: { value: "Safety" } });
+    fireEvent.change(within(form).getByLabelText("Target"), { target: { value: "100000" } });
+    fireEvent.click(within(form).getByRole("radio", { name: "Safety money" }));
+    fireEvent.click(within(form).getByRole("checkbox", { name: "This is my emergency fund" }));
+    await waitFor(() => expect(within(form).getByRole("option", { name: "HDFC" })).toBeTruthy());
+    fireEvent.change(within(form).getByLabelText("Held in"), { target: { value: "hdfc" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Add goal" }));
+    await waitFor(() => expect(posts.length).toBe(1));
+    expect(posts[0]!.body).toMatchObject({ kind: "emergency", bucket: "needs", account_id: "hdfc" });
+  });
+
+  test("the emergency fund is not offered again once there is one", async () => {
+    serve([goal({ kind: "emergency", bucket: "needs", target_date: null, ready_by: null })]);
+    page();
+    fireEvent.click(await screen.findByRole("button", { name: "Add a goal" }));
+    const form = await screen.findByRole("form", { name: "New goal" });
+    fireEvent.click(within(form).getByRole("radio", { name: "Safety money" }));
+    expect(within(form).queryByRole("checkbox", { name: "This is my emergency fund" })).toBeNull();
   });
 
   test("an archived goal can be restored", async () => {

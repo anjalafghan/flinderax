@@ -7,16 +7,20 @@ import { apiMessage, parseRupees } from "./days";
 export function EditAmount({
   visitId,
   initial,
+  initialPlace,
   onSaved,
   onCancel,
 }: {
   visitId: number;
   initial: string;
+  /** Where we went, when it was not the regular's own place. Leave out to hide the place box. */
+  initialPlace?: string;
   onSaved: () => void;
   onCancel: () => void;
 }) {
   const { busy, run } = useBusy();
   const [value, setValue] = useState(String(initial));
+  const [place, setPlace] = useState(initialPlace ?? "");
   const [error, setError] = useState("");
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -26,7 +30,11 @@ export function EditAmount({
     void run(async () => {
       setError("");
       try {
-        await setNightAmount(visitId, n);
+        await setNightAmount(
+          visitId,
+          n,
+          initialPlace === undefined ? undefined : place.trim().slice(0, 80),
+        );
         onSaved();
       } catch (err) {
         setError(apiMessage(err));
@@ -50,6 +58,19 @@ export function EditAmount({
           onChange={(e) => setValue(e.target.value)}
         />
       </label>
+      {initialPlace !== undefined && (
+        <label>
+          Where
+          <input
+            type="text"
+            maxLength={80}
+            autoComplete="off"
+            placeholder="the usual place"
+            value={place}
+            onChange={(e) => setPlace(e.target.value)}
+          />
+        </label>
+      )}
       <button type="submit" className="btn btn-ink" disabled={busy}>
         Save
       </button>
@@ -58,6 +79,7 @@ export function EditAmount({
         className="btn btn-quiet"
         onClick={() => {
           setValue(String(initial));
+          setPlace(initialPlace ?? "");
           setError("");
           onCancel();
         }}

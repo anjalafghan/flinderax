@@ -2,7 +2,7 @@
 // handwritten note for "nothing fits". Pure rendering: JarPage owns the requests and the motion.
 import { useEffect, useState, type CSSProperties } from "react";
 import { Link } from "react-router-dom";
-import type { ActivityView, PickCard } from "./api";
+import { jarApi, type ActivityView, type PickCard } from "./api";
 import DayPlanView, { Route } from "./DayPlanView";
 import { PUT_BACK_REASONS, type PutBackReason } from "./form";
 import { FOLLOW, YES } from "./swipe";
@@ -100,6 +100,41 @@ function ShareLink({
     >
       {children}
     </a>
+  );
+}
+
+/**
+ * Ends an envelope link: a kept plan's (`historyIds`) or, before anything is kept, the slip's
+ * (`slipId`). Shown once there is a link.
+ */
+export function StopSharing({ historyIds = "", slipId }: { historyIds?: string; slipId?: number }) {
+  const [state, setState] = useState<"idle" | "busy" | "done" | "err">("idle");
+  const id = Number(historyIds.split(",")[0]);
+  if (!id && !slipId) return null;
+  if (state === "done")
+    return (
+      <p className="share-note" role="status">
+        The link has stopped opening.
+      </p>
+    );
+  return (
+    <p className="share-note">
+      <button
+        className="share"
+        type="button"
+        disabled={state === "busy"}
+        onClick={() => {
+          setState("busy");
+          (id ? jarApi.unshare(id) : jarApi.unshareSlip(slipId!)).then(
+            () => setState("done"),
+            () => setState("err"),
+          );
+        }}
+      >
+        <span>Stop sharing the link</span>
+      </button>
+      {state === "err" && <span role="alert"> That didn’t work. Try again.</span>}
+    </p>
   );
 }
 
@@ -464,6 +499,7 @@ export function SlipView({
               <p className="share-note">
                 The plan goes as an envelope: a link that opens like a card.
               </p>
+              <StopSharing historyIds={card.history_ids} />
             </>
           )}
           {card.plan && (
@@ -586,10 +622,13 @@ export function SlipView({
                 </span>
               )}
               {card.share_text && (
-                <ShareLink card={card} busy={busy}>
-                  <I d={SEND} />
-                  <span>Ask {card.partner} what they think (WhatsApp)</span>
-                </ShareLink>
+                <>
+                  <ShareLink card={card} busy={busy}>
+                    <I d={SEND} />
+                    <span>Ask {card.partner} what they think (WhatsApp)</span>
+                  </ShareLink>
+                  <StopSharing slipId={a.id} />
+                </>
               )}
             </div>
           )}

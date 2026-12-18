@@ -1770,7 +1770,11 @@ export type CardList = { cards: Array<CardListItem>,
  */
 total_due_paise: number, };
 
-export type CardListItem = { card_id: string, card_name: string, card_bank: string, card_primary_color: number, card_secondary_color: number, last_total_due_paise: number, last_delta_paise: number, last_4_digits: string | null, };
+export type CardListItem = { card_id: string, card_name: string, card_bank: string, card_primary_color: number, card_secondary_color: number, last_total_due_paise: number, last_delta_paise: number, last_4_digits: string | null, 
+/**
+ * So the list can show the limit used without a read per card.
+ */
+credit_limit_paise: number | null, };
 
 export type CardDetail = { card_id: string, card_name: string, card_bank: string, card_primary_color: [number, number, number], card_secondary_color: [number, number, number], last_4_digits: string | null, last_total_due_paise: number, last_delta_paise: number, statement_day: number | null, due_day: number | null, credit_limit_paise: number | null, pay_from_account_id: string | null, };
 
@@ -2226,7 +2230,11 @@ weight: Array<Point>, waist: Array<Point>, last_checkup: string | null, due: str
  */
 next_due: string | null, };
 
-export type Point = { on: string, value_x10: number, };
+export type Point = { 
+/**
+ * The reading's id, for `POST /api/health/delete`.
+ */
+mark_id: string, on: string, value_x10: number, };
 
 export type AddBody = { kind: "weight" | "waist" | "checkup", 
 /**

@@ -3,7 +3,7 @@ use time::{macros::date, Date};
 use super::*;
 
 fn mark(kind: Kind, on: Date, v: Option<i64>) -> MarkIn {
-    MarkIn { kind, on, value_x10: v }
+    MarkIn { id: format!("{on}-{kind:?}"), kind, on, value_x10: v }
 }
 
 #[test]

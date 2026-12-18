@@ -4,6 +4,7 @@ import { LogOut } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { pillClass } from "@/components/ui/panel";
 import { DatesSettingsCards } from "@/joy/pages/SettingsPage";
+import { Account } from "@/me/Account";
 import { BankTexts } from "@/me/BankTexts";
 import { Connector } from "@/me/Connector";
 import { Notifications } from "@/me/Notifications";
@@ -31,13 +32,14 @@ export default function MePage() {
         <Notifications />
         <Connector />
         <BankTexts />
+        <Account />
       </div>
       <section aria-label="Partner and Dates" className="mt-6 space-y-3">
         <div className="joy joy-embed">
           <DatesSettingsCards />
         </div>
       </section>
-      <button type="button" onClick={signOut} className={cn(pillClass, "mt-6 min-h-10 px-5")}>
+      <button type="button" onClick={signOut} className={cn(pillClass, "mt-6 min-h-11 px-5")}>
         <LogOut className="h-4 w-4" strokeWidth={2} aria-hidden />
         Sign out
       </button>

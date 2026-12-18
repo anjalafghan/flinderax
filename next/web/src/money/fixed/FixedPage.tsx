@@ -10,7 +10,7 @@ import { cn } from "@/utils/cn";
 import { monthAndYear } from "../format";
 import { categoryLabel } from "../transactions/categories";
 import { useAccounts, useCards } from "../api";
-import { todayIst } from "../transactions/api";
+import { todayIst } from "@/utils/day";
 import { useCommitments, useDeleteCommitment, usePutOff, usePutOffUndo } from "./api";
 import { PaymentForm } from "./PaymentForm";
 import { byDay, paidByLine, scheduleLine, tagsOf, type PayerNames } from "./words";

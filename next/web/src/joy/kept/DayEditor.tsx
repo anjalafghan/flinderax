@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { localDay } from "@/utils/day";
 import { useAction } from "./useAction";
 import { setDay } from "./api";
 import { useKept } from "./ctx";
@@ -8,7 +9,7 @@ export function DayEditor({ id, day }: { id: number; day: string }) {
   const { finish } = useKept();
   const { busy, err, act } = useAction();
   const [on, setOn] = useState(day);
-  const today = new Date().toLocaleDateString("en-CA");
+  const today = localDay();
   return (
     <details className="k-when-edit">
       <summary className="k-tool">Change the day</summary>

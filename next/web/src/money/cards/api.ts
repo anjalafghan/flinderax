@@ -43,3 +43,49 @@ export function readWhen(rfc3339: string, now: Date = new Date()): string {
 export function delta(paise: number): string {
   return `${paise < 0 ? "−" : "+"}${formatPaiseFixed(Math.abs(paise))}`;
 }
+
+/** A card as the form sends it (`card_id` only to update); colours are [r, g, b]. */
+export type CardBody = {
+  card_id?: string;
+  card_name: string;
+  card_bank: string;
+  card_primary_color: [number, number, number];
+  card_secondary_color: [number, number, number];
+  last_4_digits: string | null;
+  statement_day: number | null;
+  due_day: number | null;
+  /** Rupees as typed; left out, the card keeps its limit. */
+  credit_limit?: string;
+  /** Left out, the card keeps its account (and its payments theirs). */
+  pay_from_account_id?: string;
+};
+/** A card EMI as sent: `card_id` to add, `emi_id` to update. */
+export type EmiBody = {
+  card_id?: string;
+  emi_id?: string;
+  label: string;
+  monthly_paise: number;
+  remaining_principal_paise: number;
+  months_left: number;
+};
+
+export const useCreateCard = () => useWrite<CardBody, { card_id: string }>("/api/card/create", [moneyKeys.cards]);
+export const useUpdateCard = () => useWrite<CardBody>("/api/card/update", [moneyKeys.cards]);
+/** Its figures, EMIs and pending charges go with it. The server refuses (422, saying what to do) a
+ * card that still pays a payment, has a bill unpaid or holds money for a purchase not billed yet. */
+export const useDeleteCard = () => useWrite<{ card_id: string }>("/api/card/delete", [moneyKeys.cards]);
+/** Clears the card's figures (the history) and starts again. */
+export const useResetCard = () => useWrite<{ card_id: string }>("/api/card/reset", [moneyKeys.cards]);
+export const useCreateEmi = () => useWrite<EmiBody>("/api/card/emi/create", [moneyKeys.cards]);
+export const useUpdateEmi = () => useWrite<EmiBody>("/api/card/emi/update", [moneyKeys.cards]);
+export const useDeleteEmi = () => useWrite<{ emi_id: string }>("/api/card/emi/delete", [moneyKeys.cards]);
+export const useCreatePending = () => useWrite<{ card_id: string; label: string; amount: string }>("/api/card/pending/create", [moneyKeys.cards]);
+export const useClearPending = () => useWrite<{ charge_id: string }>("/api/card/pending/clear", [moneyKeys.cards]);
+
+/** "#rrggbb" from [r, g, b], for `<input type="color">`. */
+export const toHex = (c: readonly [number, number, number]): string => `#${c.map((n) => Math.max(0, Math.min(255, n)).toString(16).padStart(2, "0")).join("")}`;
+/** [r, g, b] from "#rrggbb". */
+export const fromHex = (h: string): [number, number, number] => {
+  const n = parseInt(h.slice(1), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+};
