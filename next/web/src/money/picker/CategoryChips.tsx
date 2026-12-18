@@ -3,10 +3,11 @@ import { useState } from "react";
 import { pillClass } from "@/components/ui/panel";
 import { Select } from "@/components/ui/select";
 import { cn } from "@/utils/cn";
-import { CATEGORIES, categoryLabel } from "../transactions/categories";
+import { CATEGORIES, TRAVEL, categoryLabel, isTravel } from "../transactions/categories";
+import { CategoryOptions } from "../transactions/CategoryOptions";
 
 /** The categories one tap reaches after the suggestion (the rest are under "More…"). */
-export const PRESETS = ["food", "groceries", "shopping", "transport", "bills", "health", "rent", "other"] as const;
+export const PRESETS = ["food", "groceries", "shopping", "travel", "bills", "health", "rent", "other"] as const;
 
 const chip = cn(pillClass, "min-h-11 px-4");
 const inverted = "bg-foreground text-background hover:bg-foreground";
@@ -14,7 +15,9 @@ const inverted = "bg-foreground text-background hover:bg-foreground";
 /**
  * One tap files a payee under a category (borrow A10). The suggestion comes first ("Office travel?"
  * when the server suggests it, else what the row is filed under now), then 8 presets, then "More…"
- * for the full list. The row's own category is the pressed chip.
+ * for the full list, tags under their group. For a ride (filed or suggested as one of the travels:
+ * a cab, a rickshaw, a bus, a train), Office travel, My travel and Date travel come first (S7-T5).
+ * The row's own category is the pressed chip.
  */
 export function CategoryChips({
   name,
@@ -33,7 +36,8 @@ export function CategoryChips({
   const [more, setMore] = useState(false);
   const real = current !== "uncategorized" ? current : null;
   const first = suggested && suggested !== current ? suggested : real;
-  const list = [...(first ? [first] : []), ...PRESETS.filter((p) => p !== first)];
+  const lead: string[] = isTravel(first) ? [...TRAVEL] : first ? [first] : [];
+  const list = [...lead, ...PRESETS.filter((p) => !lead.includes(p))];
   return (
     <div className="flex flex-col gap-2">
       <div role="group" aria-label={`Categories for ${name}`} className="flex flex-wrap gap-2">
@@ -53,11 +57,7 @@ export function CategoryChips({
         <Select aria-label={`Category for ${name}`} value={current} disabled={pending} onChange={(e) => onPick(e.target.value)} className="w-full">
           {/* A category this list doesn't know is still shown as it is. */}
           {!CATEGORIES.some((c) => c.value === current) && <option value={current}>{categoryLabel(current)}</option>}
-          {CATEGORIES.map((c) => (
-            <option key={c.value} value={c.value}>
-              {c.label}
-            </option>
-          ))}
+          <CategoryOptions />
         </Select>
       )}
     </div>

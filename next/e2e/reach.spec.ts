@@ -125,7 +125,7 @@ test.describe("every feature is reachable by tapping from Today", () => {
     await expect(page.getByRole("button", { name: "Archive" })).toBeVisible();
   });
 
-  test("batch A: spending's breakdown, search and filters, sort by payee, fixing a hand-typed payment, remember for this payee", async ({ page }) => {
+  test("batch A: spending's breakdown and its groups, search and filters, sort by payee, fixing a hand-typed payment, remember for this payee", async ({ page }) => {
     await register(page, uniqueName("reacha"));
     await post(page, "/api/account/create", { name: "Wallet", kind: "cash", balance: "1,000" });
     await page.goto("/");
@@ -157,6 +157,11 @@ test.describe("every feature is reachable by tapping from Today", () => {
     await fix.getByLabel("Amount (₹)").fill("150");
     await fix.getByRole("button", { name: "Save" }).click();
     await expect(tea.getByText("−₹150")).toBeVisible();
+    // Spending under its groups (S7-T4): a tap opens the group to its tags.
+    const food = page.getByRole("region", { name: "This pay period" }).getByRole("button", { name: /^Food ₹/ });
+    await tall(food);
+    await food.click();
+    await expect(page.getByRole("list", { name: "Food tags" }).getByRole("listitem", { name: /^Eating out ₹/ })).toBeVisible();
 
     // Search and filters.
     const search = page.getByRole("searchbox", { name: "Search payee or amount" });
@@ -225,7 +230,7 @@ test.describe("every feature is reachable by tapping from Today", () => {
 
     // A payment it pays keeps it: the server refuses and says what to do.
     const cardId = page.url().split("/").pop()!;
-    await post(page, "/api/plan/commitment/create", { label: "Streaming", amount_paise: 64_900, day_of_month: 10, category: "subscriptions", frequency: "monthly", card_id: cardId });
+    await post(page, "/api/plan/commitment/create", { label: "Streaming", amount_paise: 64_900, day_of_month: 10, category: "bills", frequency: "monthly", card_id: cardId });
     const del = page.getByRole("button", { name: "Delete card" });
     await tall(del);
     await del.click();

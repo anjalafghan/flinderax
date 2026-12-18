@@ -137,7 +137,7 @@ describe("Transactions", () => {
     fireEvent.change(account, { target: { value: "" } });
     const category = screen.getByRole("combobox", { name: "Category" }) as HTMLSelectElement;
     // Only the categories this month has.
-    expect(Array.from(category.options).map((o) => o.textContent)).toEqual(["Every category", "Date travel", "Dates", "Food", "Income", "Uncategorised"]);
+    expect(Array.from(category.options).map((o) => o.textContent)).toEqual(["Every category", "Date travel", "Dates", "Eating out", "Income", "Uncategorised"]);
     fireEvent.change(category, { target: { value: "food" } });
     expect(rowNames()).toEqual(["TEA STALL EXAMPLE"]);
     expect(screen.getByText("1 shown")).toBeTruthy();
@@ -152,13 +152,13 @@ describe("Transactions", () => {
   });
 
   test("a commute payee the server suggests is the first category chip: Office travel? with one tap; nothing is refiled until then (O-5)", async () => {
-    const uts = row({ txn_id: "uts", merchant: "Indian Railways UTS", category: "transport", suggested_category: "office_travel" });
+    const uts = row({ txn_id: "uts", merchant: "Indian Railways UTS", category: "travel", suggested_category: "office_travel" });
     serve([uts, ROWS[3]!]);
     renderPage(<TransactionsPage />);
     const item = await screen.findByRole("listitem", { name: "Indian Railways UTS" });
     const chips = within(within(item).getByRole("group", { name: "Categories for Indian Railways UTS" })).getAllByRole("button");
     expect(chips[0]!.textContent).toBe("Office travel?");
-    expect(within(item).getByRole("button", { name: "Transport" }).getAttribute("aria-pressed")).toBe("true");
+    expect(within(item).getByRole("button", { name: "My travel" }).getAttribute("aria-pressed")).toBe("true");
     expect(within(screen.getByRole("listitem", { name: "ZQX EXAMPLE" })).queryByRole("button", { name: /\?$/ })).toBeNull();
     expect(posts.length).toBe(0);
     fireEvent.click(within(item).getByRole("button", { name: "Office travel?" }));
@@ -176,10 +176,10 @@ describe("Transactions", () => {
     await screen.findByText("ZQX EXAMPLE");
     const item = screen.getByRole("listitem", { name: "ZQX EXAMPLE" });
     fireEvent.click(within(item).getByRole("button", { name: "More…" }));
-    fireEvent.change(within(item).getByRole("combobox", { name: "Category for ZQX EXAMPLE" }), { target: { value: "fuel" } });
+    fireEvent.change(within(item).getByRole("combobox", { name: "Category for ZQX EXAMPLE" }), { target: { value: "household" } });
     await waitFor(() => expect(posts.length).toBe(1));
     expect(posts[0]!.url).toBe("/api/ingest/transactions/update");
-    expect(posts[0]!.body).toEqual({ txn_id: "odd", category: "fuel" });
+    expect(posts[0]!.body).toEqual({ txn_id: "odd", category: "household" });
     expect(posts[0]!.key).toBeTruthy();
   });
 

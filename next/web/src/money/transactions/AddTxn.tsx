@@ -6,7 +6,7 @@ import { segBarClass, segItemClass } from "@/components/ui/segmented";
 import { Select } from "@/components/ui/select";
 import type { CreateTxn } from "@/services/generated";
 import { useAccounts, useCards } from "../api";
-import { CATEGORIES } from "./categories";
+import { CategoryOptions } from "./CategoryOptions";
 import { todayIst } from "@/utils/day";
 import { useCreateTxn } from "./api";
 
@@ -89,11 +89,7 @@ function Form({ onClose }: { onClose: (added: boolean) => void }) {
           <label className={fieldClass}>
             Category
             <Select value={category} onChange={(e) => setCategory(e.target.value)}>
-              {CATEGORIES.map((c) => (
-                <option key={c.value} value={c.value}>
-                  {c.label}
-                </option>
-              ))}
+              <CategoryOptions />
             </Select>
           </label>
           <label className={fieldClass}>

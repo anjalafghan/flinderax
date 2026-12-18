@@ -1,16 +1,51 @@
+import { useState } from "react";
+
 import { Bar, Kpi, Panel } from "@/components/ui/panel";
+import type { GroupSpend } from "@/services/generated";
+import { cn } from "@/utils/cn";
 import { dayRange, inr } from "../format";
 import { useSpending } from "./api";
-import { categoryLabel } from "./categories";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const monthShort = (ym: string) => MONTHS[Number(ym.slice(5, 7)) - 1] ?? ym;
 
-/** The plan's own spending lines that are not a transaction category. */
-const SPENT_LABELS: Record<string, string> = { cards: "On cards", from_reserve: "From the reserve" };
-const spentLabel = (category: string) => SPENT_LABELS[category] ?? categoryLabel(category);
-
 const listHead = "m-0 text-label-sm uppercase tracking-wide text-muted-foreground";
+
+/** One group's line (Food, Travel, ...): a tap opens the tags inside it. Labels come from the server. */
+function GroupLine({ g }: { g: GroupSpend }) {
+  const [open, setOpen] = useState(false);
+  const single = g.categories.length === 1 && g.categories[0]!.category === g.key;
+  return (
+    <li className="flex flex-col gap-1">
+      <button
+        type="button"
+        aria-label={`${g.label} ${inr(g.paise)}`}
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        className="flex min-h-11 flex-col justify-center gap-1 rounded-card text-left transition-colors duration-180 ease-state hover:bg-raised"
+      >
+        <span className="flex w-full items-baseline justify-between gap-3 text-body-md">
+          <span className="truncate text-foreground">
+            {g.label}
+            {!single && <span className="text-muted-foreground"> · {g.categories.length}</span>}
+          </span>
+          <span className="shrink-0 font-mono tabular-nums text-foreground">{inr(g.paise)}</span>
+        </span>
+        <Bar pct={g.share_bps / 100} />
+      </button>
+      {open && (
+        <ul aria-label={`${g.label} tags`} className={cn("surface-enter m-0 flex list-none flex-col gap-1 border-l border-separator py-1 pl-3")}>
+          {g.categories.map((c) => (
+            <li key={c.category} aria-label={`${c.label} ${inr(c.paise)}`} className="flex items-baseline justify-between gap-3 text-body-sm">
+              <span className="truncate text-muted-foreground">{c.label}</span>
+              <span className="shrink-0 font-mono tabular-nums text-foreground">{inr(c.paise)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </li>
+  );
+}
 
 /**
  * Money › Spending's breakdown: this pay period's money in and out, where the spending went by
@@ -44,15 +79,9 @@ export function Breakdown() {
             <h3 id="by-category-h" className={listHead}>
               By category
             </h3>
-            <ul aria-labelledby="by-category-h" className="m-0 flex list-none flex-col gap-2.5 p-0">
-              {b.categories.map((c) => (
-                <li key={c.category} aria-label={`${spentLabel(c.category)} ${inr(c.paise)}`} className="flex flex-col gap-1">
-                  <div className="flex items-baseline justify-between gap-3 text-body-md">
-                    <span className="truncate text-foreground">{spentLabel(c.category)}</span>
-                    <span className="shrink-0 font-mono tabular-nums text-foreground">{inr(c.paise)}</span>
-                  </div>
-                  <Bar pct={c.share_bps / 100} />
-                </li>
+            <ul aria-labelledby="by-category-h" className="m-0 flex list-none flex-col gap-1.5 p-0">
+              {(b.groups ?? []).map((g) => (
+                <GroupLine key={g.key} g={g} />
               ))}
             </ul>
           </div>

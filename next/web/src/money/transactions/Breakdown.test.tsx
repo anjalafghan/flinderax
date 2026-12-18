@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { cleanup, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 
 import type { SpendingBreakdown } from "@/services/generated";
 import { mockApi, renderPage } from "@/test/page";
@@ -16,11 +16,29 @@ const B: SpendingBreakdown = {
   refunds_paise: 5_000,
   net_paise: 4_840_000,
   categories: [
-    { category: "shopping", paise: 90_000, count: 1, share_bps: 5625 },
-    { category: "food", paise: 60_000, count: 2, share_bps: 3750 },
-    { category: "uncategorized", paise: 6_000, count: 1, share_bps: 375 },
-    { category: "cards", paise: 3_000, count: 0, share_bps: 187 },
-    { category: "from_reserve", paise: 1_000, count: 0, share_bps: 62 },
+    { category: "shopping", label: "Shopping", paise: 90_000, count: 1, share_bps: 5625 },
+    { category: "food", label: "Eating out", paise: 50_000, count: 2, share_bps: 3125 },
+    { category: "groceries", label: "Groceries", paise: 10_000, count: 1, share_bps: 625 },
+    { category: "uncategorized", label: "Uncategorised", paise: 6_000, count: 1, share_bps: 375 },
+    { category: "cards", label: "On cards", paise: 3_000, count: 0, share_bps: 187 },
+    { category: "from_reserve", label: "From the reserve", paise: 1_000, count: 0, share_bps: 62 },
+  ],
+  groups: [
+    { key: "me", label: "Me", paise: 90_000, count: 1, share_bps: 5625, categories: [{ category: "shopping", label: "Shopping", paise: 90_000, count: 1, share_bps: 5625 }] },
+    {
+      key: "food",
+      label: "Food",
+      paise: 60_000,
+      count: 3,
+      share_bps: 3750,
+      categories: [
+        { category: "food", label: "Eating out", paise: 50_000, count: 2, share_bps: 3125 },
+        { category: "groceries", label: "Groceries", paise: 10_000, count: 1, share_bps: 625 },
+      ],
+    },
+    { key: "uncategorized", label: "Uncategorised", paise: 6_000, count: 1, share_bps: 375, categories: [{ category: "uncategorized", label: "Uncategorised", paise: 6_000, count: 1, share_bps: 375 }] },
+    { key: "cards", label: "On cards", paise: 3_000, count: 0, share_bps: 187, categories: [{ category: "cards", label: "On cards", paise: 3_000, count: 0, share_bps: 187 }] },
+    { key: "from_reserve", label: "From the reserve", paise: 1_000, count: 0, share_bps: 62, categories: [{ category: "from_reserve", label: "From the reserve", paise: 1_000, count: 0, share_bps: 62 }] },
   ],
   payees: [
     { payee: "SHOP EXAMPLE", paise: 90_000, count: 1 },
@@ -42,9 +60,9 @@ describe("Spending breakdown", () => {
     expect(within(panel).getByText("₹1,600")).toBeTruthy();
     expect(within(panel).getByText("₹48,400")).toBeTruthy();
     expect(within(panel).getByText("₹50 refunded")).toBeTruthy();
-    const cats = within(panel).getByRole("list", { name: "By category" });
-    const items = within(cats).getAllByRole("listitem");
-    expect(items.map((li) => li.getAttribute("aria-label"))).toEqual(["Shopping ₹900", "Food ₹600", "Uncategorised ₹60", "On cards ₹30", "From the reserve ₹10"]);
+    const groups = within(panel).getByRole("list", { name: "By category" });
+    const items = within(groups).getAllByRole("button");
+    expect(items.map((b) => b.getAttribute("aria-label"))).toEqual(["Me ₹900", "Food ₹600", "Uncategorised ₹60", "On cards ₹30", "From the reserve ₹10"]);
     const payees = within(panel).getByRole("list", { name: "Top payees" });
     expect(within(payees).getAllByRole("listitem").map((li) => li.getAttribute("aria-label"))).toEqual(["SHOP EXAMPLE ₹900", "CAFE EXAMPLE ₹600"]);
     const months = within(panel).getByRole("list", { name: "Last 6 months" });
@@ -54,8 +72,21 @@ describe("Spending breakdown", () => {
     expect(within(legend).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Money in", "Money out"]);
   });
 
+  test("a group opens to its tags (S7-T4)", async () => {
+    mockApi({ "/api/ingest/spending": B });
+    renderPage(<Breakdown />);
+    const food = await screen.findByRole("button", { name: "Food ₹600" });
+    expect(food.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByRole("list", { name: "Food tags" })).toBeNull();
+    fireEvent.click(food);
+    expect(food.getAttribute("aria-expanded")).toBe("true");
+    const tags = screen.getByRole("list", { name: "Food tags" });
+    expect(within(tags).getAllByRole("listitem").map((li) => li.getAttribute("aria-label"))).toEqual(["Eating out ₹500", "Groceries ₹100"]);
+    expect(food.className).toContain("min-h-11");
+  });
+
   test("nothing spent yet says so", async () => {
-    mockApi({ "/api/ingest/spending": { ...B, out_paise: 0, categories: [], payees: [] } });
+    mockApi({ "/api/ingest/spending": { ...B, out_paise: 0, categories: [], groups: [], payees: [] } });
     renderPage(<Breakdown />);
     expect(await screen.findByText("Nothing spent yet this pay period.")).toBeTruthy();
   });

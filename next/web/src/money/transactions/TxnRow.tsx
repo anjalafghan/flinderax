@@ -9,6 +9,7 @@ import { inr, shortDate } from "../format";
 import { RowPicker } from "../picker/RowPicker";
 import { payeeOf, sourceLabel, useDeleteTxn, useUpdateTxn } from "./api";
 import { CATEGORIES, categoryLabel } from "./categories";
+import { CategoryOptions } from "./CategoryOptions";
 import { EditTxn } from "./EditTxn";
 
 /**
@@ -77,11 +78,7 @@ export function TxnRow({ t }: { t: Txn }) {
           >
             {/* A category this list doesn't know is still shown as it is. */}
             {!CATEGORIES.some((c) => c.value === category) && <option value={category}>{categoryLabel(category)}</option>}
-            {CATEGORIES.map((c) => (
-              <option key={c.value} value={c.value}>
-                {c.label}
-              </option>
-            ))}
+            <CategoryOptions />
           </Select>
         )}
         {/* O-5: only a suggestion; one tap files this row (and the payee's next ones). */}

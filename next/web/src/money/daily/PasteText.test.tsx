@@ -59,7 +59,7 @@ describe("PasteText", () => {
     expect(posts[0]!.url).toBe("/api/ingest/parse");
     expect(posts[0]!.body).toEqual({ text: "Rs 450 debited from HDFC to Swiggy" });
     expect(posts[0]!.key).toBeTruthy();
-    expect(await screen.findByText("Added: Swiggy, ₹450 on 14 Dec, Food.")).toBeTruthy();
+    expect(await screen.findByText("Added: Swiggy, ₹450 on 14 Dec, Eating out.")).toBeTruthy();
     expect(screen.getByText("HDFC balance is now ₹12,345")).toBeTruthy();
   });
 

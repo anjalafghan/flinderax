@@ -9,7 +9,7 @@ const base: CommitmentOut = {
   amount_paise: 200000,
   day_of_month: 5,
   account_id: "hdfc",
-  category: "transport",
+  category: "office_travel",
   bucket: "needs",
   frequency: "monthly",
   due_month: null,

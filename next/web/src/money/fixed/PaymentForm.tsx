@@ -11,7 +11,7 @@ import type { CommitmentOut } from "@/services/generated";
 import { cn } from "@/utils/cn";
 import { paiseToInput } from "@/utils/money";
 import { useAccounts, useCards } from "../api";
-import { CATEGORIES } from "../transactions/categories";
+import { CategoryOptions } from "../transactions/CategoryOptions";
 import { todayIst } from "@/utils/day";
 import { useCreateCommitment, useUpdateCommitment, type CommitmentBody } from "./api";
 import { errorField, MONTHS, type Field } from "./words";
@@ -199,11 +199,7 @@ export function PaymentForm({ payment, onDone }: { payment?: CommitmentOut; onDo
                 setBucket("");
               }}
             >
-              {CATEGORIES.map((c) => (
-                <option key={c.value} value={c.value}>
-                  {c.label}
-                </option>
-              ))}
+              <CategoryOptions />
             </Select>
           )}
         </Labelled>

@@ -113,12 +113,12 @@ describe("payment tools", () => {
   test("save takes a category, and a retry of the same new payment is keyed the same (m6, m7)", async () => {
     const calls: Call[] = [];
     const { call } = await connect(["money:read", "money:write"], calls);
-    const args = { label: "Claude", amount_rupees: "2,444", bucket: "wants", frequency: "monthly", day: 5, paid_by_card_id: "main", category: "subscriptions" };
+    const args = { label: "Claude", amount_rupees: "2,444", bucket: "wants", frequency: "monthly", day: 5, paid_by_card_id: "main", category: "bills" };
     await call("money_payment_save", args);
     await call("money_payment_save", args);
     await call("money_payment_save", { ...args, amount_rupees: "2,500" });
     const [a, b, c] = posts(calls);
-    expect(a!.b).toMatchObject({ category: "subscriptions", card_id: "main" });
+    expect(a!.b).toMatchObject({ category: "bills", card_id: "main" });
     expect(a!.k).toBe(b!.k);
     expect(c!.k).not.toBe(a!.k);
   });

@@ -9,7 +9,8 @@ import { Select } from "@/components/ui/select";
 import type { AccountOut } from "@/services/generated";
 import { moneyKeys, useAccounts, useWrite } from "../api";
 import { inr } from "../format";
-import { CATEGORIES, categoryLabel } from "../transactions/categories";
+import { categoryLabel } from "../transactions/categories";
+import { CategoryOptions } from "../transactions/CategoryOptions";
 import { percentToBps } from "./percent";
 
 const KINDS = [
@@ -45,11 +46,7 @@ function FilingFields({ id, f, set }: { id: string; f: Filing; set: (f: Filing) 
         <Label htmlFor={`${id}-category`}>Its payments are</Label>
         <Select id={`${id}-category`} value={f.default_category} onChange={(e) => set({ ...f, default_category: e.target.value })}>
           <option value="">As each one reads</option>
-          {CATEGORIES.map((c) => (
-            <option key={c.value} value={c.value}>
-              {c.label}
-            </option>
-          ))}
+          <CategoryOptions />
         </Select>
       </div>
     </>

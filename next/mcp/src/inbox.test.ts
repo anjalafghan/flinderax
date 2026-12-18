@@ -20,11 +20,11 @@ test("masking hides account, card and phone numbers but keeps amounts and dates"
   expect(m).not.toMatch(/\d{8,}/);
 });
 
-test("the categories are next's (rules/alerts.rs CATEGORIES)", async () => {
-  const src = await Bun.file(new URL("../../src/rules/alerts.rs", import.meta.url).pathname).text();
-  const block = /pub const CATEGORIES: &\[&str\] = &\[([\s\S]*?)\];/.exec(src)![1]!;
-  const server = [...block.matchAll(/"([a-z_]+)"/g)].map((m) => m[1]);
-  expect(([...CATEGORIES] as string[]).sort()).toEqual(server.sort());
+test("the categories are next's (rules/categories.rs, as generated for the web)", async () => {
+  const src = await Bun.file(new URL("../../web/src/services/generated.ts", import.meta.url).pathname).text();
+  const server = [...src.matchAll(/\{"key":"([a-z_]+)"/g)].map((m) => m[1]);
+  expect(server.length).toBe(27);
+  expect([...CATEGORIES] as string[]).toEqual(server);
 });
 
 async function connect(

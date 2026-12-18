@@ -6,14 +6,16 @@ import { toast } from "@/components/ui/toast";
 import { inr, shortDate } from "@/money/format";
 import { PAYEE_DAYS, useCategorizePayee, usePayees, useRecategorize } from "@/money/transactions/api";
 import { CATEGORIES, categoryLabel } from "@/money/transactions/categories";
+import { CategoryOptions } from "@/money/transactions/CategoryOptions";
 import type { PayeeRow } from "@/services/generated";
 
 // Office travel and transfers are filed one row at a time (the server refuses them for a payee).
-const FILED = CATEGORIES.filter((c) => !["uncategorized", "office_travel", "transfer"].includes(c.value));
+/** A payee is never filed as one of these by a rule: they are filed one row at a time. */
+const NOT_FILED = ["uncategorized", "office_travel", "transfer"] as const;
 
 function Payee({ p }: { p: PayeeRow }) {
   const file = useCategorizePayee();
-  const [category, setCategory] = useState(FILED.some((c) => c.value === p.suggestion) ? p.suggestion! : "");
+  const [category, setCategory] = useState(CATEGORIES.some((c) => c.value === p.suggestion && !(NOT_FILED as readonly string[]).includes(c.value)) ? p.suggestion! : "");
   const [remember, setRemember] = useState(true);
   const submit = () =>
     file.submit({ payee: p.payee, category, remember, days: PAYEE_DAYS }, (r) => toast(`Filed ${r.updated} from ${p.payee} under ${categoryLabel(category)}`));
@@ -38,11 +40,7 @@ function Payee({ p }: { p: PayeeRow }) {
           className="h-11 w-auto min-w-40 md:h-9"
         >
           {!category && <option value="">Pick a category</option>}
-          {FILED.map((c) => (
-            <option key={c.value} value={c.value}>
-              {c.label}
-            </option>
-          ))}
+          <CategoryOptions exclude={NOT_FILED} />
         </Select>
         <label className="inline-flex min-h-11 items-center gap-1.5 text-body-sm text-muted-foreground md:min-h-9">
           <input type="checkbox" className="accent-foreground" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
