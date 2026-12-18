@@ -83,7 +83,7 @@ function TreatForm({ editing, done }: { editing?: TreatOut; done: () => void }) 
       }}
     >
       <Input aria-label="Treat name" placeholder="A treat" value={name} onChange={(e) => setName(e.target.value)} />
-      <select aria-label="Kind" value={kind} onChange={(e) => setKind(e.target.value as "money" | "free")} className="min-h-10 rounded-card border border-separator bg-card px-3">
+      <select aria-label="Kind" value={kind} onChange={(e) => setKind(e.target.value as "money" | "free")} className="min-h-11 rounded-card border border-separator bg-card px-3">
         <option value="money">Costs money</option>
         <option value="free">Free</option>
       </select>

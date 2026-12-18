@@ -28,7 +28,7 @@ export function Stepper({
 }: StepperProps) {
   const compact = variant === "compact";
   const btn = compact
-    ? "grid h-8 w-8 shrink-0 place-items-center rounded-input border border-separator bg-raised text-foreground transition-colors duration-180 ease-state hover:border-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-blue disabled:opacity-40 max-md:h-10 max-md:w-10"
+    ? "grid h-8 w-8 shrink-0 place-items-center rounded-input border border-separator bg-raised text-foreground transition-colors duration-180 ease-state hover:border-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-blue disabled:opacity-40 max-md:h-11 max-md:w-11"
     : "inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-brand/30 bg-brand-tint text-brand-ink transition-[transform,background-color] hover:bg-brand hover:text-brand-fg active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40 disabled:hover:bg-brand-tint disabled:hover:text-brand-ink";
   return (
     <div

@@ -19,7 +19,7 @@ function Tick({ done, children }: { done: boolean; children: string }) {
 export function WeekTicks({ week, treatJarPaise }: { week: WeekBrief; treatJarPaise: number | null }) {
   return (
     <Panel aria-labelledby="week-h" className="flex flex-col gap-2">
-      <SectionHead id="week-h" title="This week" note={<Link to="/me/week" viewTransition className="text-foreground underline underline-offset-2">Open the week</Link>} />
+      <SectionHead id="week-h" title="This week" note={<Link to="/me/week" viewTransition className="inline-flex min-h-11 items-center text-foreground underline underline-offset-2">Open the week</Link>} />
       <ul className="m-0 flex list-none flex-col p-0">
         <Tick done={week.gym_days >= week.gym_target}>{`Gym ${week.gym_days} of ${week.gym_target}`}</Tick>
         <Tick done={week.healthy_days >= week.healthy_target}>{`Ate healthy ${week.healthy_days} of ${week.healthy_target}`}</Tick>

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { request, post } from "../api";
 import { formatINR } from "@/utils/money";
+import { shortDate } from "@/money/format";
 
 export interface LinkedTxn {
   txn_id: string;
@@ -108,7 +109,7 @@ export function LinkPayment({
         {(list ?? []).filter((t) => !linkedIds.has(t.txn_id)).map((t) => (
           <li key={t.txn_id}>
             <span>
-              {t.merchant || "Payment"} · {formatINR(t.amount_paise)} · {t.day}
+              {t.merchant || "Payment"} · {formatINR(t.amount_paise)} · {shortDate(t.day)}
             </span>
             <button
               type="button"

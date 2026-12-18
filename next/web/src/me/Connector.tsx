@@ -70,7 +70,7 @@ export function Connector() {
           </label>
           <label className="flex max-w-xs flex-col gap-1 text-label-sm text-muted-foreground">
             Expires
-            <select value={expires} onChange={(e) => setExpires(e.target.value)} className="min-h-10 rounded-card border border-separator bg-card px-3 text-body-md text-foreground">
+            <select value={expires} onChange={(e) => setExpires(e.target.value)} className="min-h-11 rounded-card border border-separator bg-card px-3 text-body-md text-foreground">
               <option value="">Never</option>
               <option value="30">In 30 days</option>
               <option value="90">In 90 days</option>
@@ -80,7 +80,7 @@ export function Connector() {
           <fieldset className="m-0 flex flex-wrap gap-x-4 gap-y-2 border-0 p-0">
             <legend className="sr-only">What it may do</legend>
             {SCOPES.map(([id, label]) => (
-              <label key={id} className="inline-flex items-center gap-2 text-body-sm text-foreground">
+              <label key={id} className="inline-flex min-h-11 items-center gap-2 text-body-sm text-foreground">
                 <input type="checkbox" className="accent-foreground" checked={scopes.includes(id)} onChange={() => toggle(id)} />
                 {label}
               </label>

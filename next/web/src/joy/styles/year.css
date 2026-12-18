@@ -914,7 +914,7 @@
   }
   .y-ticket-big {
     margin: 0;
-    font-size: clamp(2.5rem, 11vw, 3.625rem);
+    font-size: clamp(1.75rem, 8.5vw, 3.625rem);
     font-weight: 700;
     line-height: 1.05;
     letter-spacing: -0.02em;
@@ -1266,6 +1266,10 @@
     border: 0;
     background: none;
     cursor: zoom-in;
+  }
+  /* The print's height comes from its 4:5 frame, not from the figure (100% of it squashed the caption). */
+  .y-frame.y-open {
+    height: auto;
   }
   .y-open:focus-visible {
     outline: 2px solid currentColor;

@@ -98,7 +98,7 @@ export function Emis({ cardId, emis }: { cardId: string; emis: EmiRow[] }) {
                   <EmiForm cardId={cardId} emi={e} onDone={close} />
                 ) : (
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-                    <div className="flex min-w-0 flex-1 flex-col">
+                    <div className="flex min-w-40 flex-1 flex-col">
                       <span className="text-body-md text-foreground">{e.label}</span>
                       <span className="text-body-sm text-muted-foreground">
                         {e.months_left === 0 ? "Finished" : `${e.months_left} ${e.months_left === 1 ? "month" : "months"} left`} · {formatPaiseFixed(e.remaining_principal_paise)} owed

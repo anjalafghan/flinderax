@@ -1719,6 +1719,10 @@
   }
   .k-year {
     margin: 10px 0 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 10px;
   }
   .k-year a {
     display: inline-flex;

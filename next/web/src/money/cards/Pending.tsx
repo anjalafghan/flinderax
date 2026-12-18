@@ -78,8 +78,8 @@ export function Pending({ cardId, charges, stalePaise }: { cardId: string; charg
         {charges.length > 0 && (
           <ul className="m-0 flex list-none flex-col divide-y divide-separator p-0">
             {charges.map((c) => (
-              <li key={c.charge_id} className="flex items-center gap-3 py-2.5">
-                <div className="flex min-w-0 flex-1 flex-col">
+              <li key={c.charge_id} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-2.5">
+                <div className="flex min-w-40 flex-1 flex-col">
                   <span className="text-body-md text-foreground">{c.label}</span>
                   {c.stale && <span className="text-body-sm text-muted-foreground">Old: not counted in the next bill</span>}
                 </div>

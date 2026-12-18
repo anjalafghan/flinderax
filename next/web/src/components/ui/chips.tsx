@@ -68,13 +68,13 @@ export function ChipGroup<T extends string>({
             className={
               segmented
                 ? cn(
-                    "min-h-8 rounded-[6px] px-2 text-label-sm transition-colors duration-180 ease-state max-md:min-h-10",
+                    "min-h-8 rounded-[6px] px-2 text-label-sm transition-colors duration-180 ease-state max-md:min-h-11",
                     on
                       ? "bg-foreground text-background"
                       : "text-muted-foreground hover:text-foreground",
                   )
                 : cn(
-                    "inline-flex min-h-8 items-center rounded-full border px-3.5 text-[12px] font-semibold capitalize transition-colors max-md:min-h-10",
+                    "inline-flex min-h-8 items-center rounded-full border px-3.5 text-[12px] font-semibold capitalize transition-colors max-md:min-h-11",
                     on
                       ? "border-primary bg-primary text-primary-foreground"
                       : "border-separator bg-card text-muted-foreground hover:border-foreground hover:text-foreground",

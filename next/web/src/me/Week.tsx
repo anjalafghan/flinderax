@@ -27,7 +27,7 @@ function Tick({ d, habit, label }: { d: DayView; habit: "gym" | "healthy"; label
   const mark = done ? "✓" : d[habit] === false ? "–" : "";
   if (!d.can_change) {
     return (
-      <span aria-label={name} className="inline-flex h-9 w-9 items-center justify-center rounded-pill border border-separator text-label-sm text-muted-foreground">
+      <span aria-label={name} className="inline-flex h-11 w-11 items-center justify-center rounded-pill border border-separator text-label-sm text-muted-foreground">
         {mark}
       </span>
     );
@@ -39,7 +39,7 @@ function Tick({ d, habit, label }: { d: DayView; habit: "gym" | "healthy"; label
       aria-pressed={done}
       disabled={tick.isPending}
       onClick={() => tick.submit({ day: d.day, habit, done: !done })}
-      className={cn("inline-flex h-9 w-9 items-center justify-center rounded-pill border border-foreground text-label-sm transition-colors duration-180 ease-state", done ? "bg-foreground text-background" : "bg-card text-foreground")}
+      className={cn("inline-flex h-11 w-11 items-center justify-center rounded-pill border border-foreground text-label-sm transition-colors duration-180 ease-state", done ? "bg-foreground text-background" : "bg-card text-foreground")}
     >
       {mark}
     </button>

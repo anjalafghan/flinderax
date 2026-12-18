@@ -184,7 +184,7 @@
 }
 .joy .settle-list .btn {
   padding: 4px 12px;
-  min-height: 0;
+  min-height: 44px;
   font-size: var(--step--1);
   flex: 0 0 auto;
 }
