@@ -291,9 +291,10 @@ pub fn spend_seen_rows(input: &PlanInput, bank_rows: &[BankRow], from: Date, to:
 
 /// Top-ups into the wallets kept for a budget (S7-T1): each credit there filed `transfer` takes a
 /// spending account debit of its amount within [`TOP_UP_DAYS`], one to one, nearest first. It looks
-/// first among debits that could be paying for travel (office travel, travel, unfiled: the one a
-/// hand-filed "Office travel" kept, which ingest never re-files), and only then among debits filed
-/// `transfer` (the one ingest re-filed, `rules::money::questions::top_up_debit`). Never a debit a
+/// first among debits filed office travel (a top-up debit filed so by hand stays locked, and ingest
+/// never re-files it), and only then among debits filed `transfer` (the one ingest re-filed,
+/// `rules::money::questions::top_up_debit`). Never a my-travel or unfiled debit: ingest re-files an
+/// unlocked one that is a top-up, so one still filed so is spending (re-review R1). Never a debit a
 /// move, a tap or a CRED pair holds, nor one matched to a fixed payment. The debits' indexes in
 /// `rows`, each with the budget's category. A debit with no credit (the wallet's text not read
 /// yet) pays nothing.
@@ -309,8 +310,8 @@ fn top_ups_into(input: &PlanInput, rows: &[&BankRow], matched: &HashSet<usize>) 
         let d = rows[i];
         d.debit && d.role == Role::Spending && !d.moved && !d.pass_through && !matched.contains(&i)
     };
-    for tier in [&["office_travel", "travel", "uncategorized"][..], &["transfer"][..]] {
-        let candidates: Vec<usize> = (0..rows.len()).filter(|&i| free(i) && !out.contains_key(&i) && tier.contains(&rows[i].category.as_str())).collect();
+    for tier in ["office_travel", "transfer"] {
+        let candidates: Vec<usize> = (0..rows.len()).filter(|&i| free(i) && !out.contains_key(&i) && rows[i].category == tier).collect();
         let view: Vec<&BankRow> = candidates.iter().map(|&i| rows[i]).collect();
         let pairs = nearest_pairs(&credits, &view, TOP_UP_DAYS, |c, d| d.amount == c.amount, |_, d| (d.on, d.txn_id.clone()));
         let mut taken = HashSet::new();

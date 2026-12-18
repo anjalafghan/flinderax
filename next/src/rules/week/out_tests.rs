@@ -73,14 +73,14 @@ fn a_week_across_payday_takes_each_part_from_its_own_period() {
     assert_eq!(plan(&i).spending.spent_paise - i.cards.iter().filter_map(|c| c.spent_this_period).sum::<i64>(), 20_000);
 }
 
-/// S7-T1: a top-up into the Rail wallet the owner left unfiled is a move of her own money, in the
-/// week as in the month: never spending.
+/// S7-T1: a top-up into the Rail wallet the owner filed Office travel by hand is a move of her own
+/// money, in the week as in the month: never spending, and taken as the top-up (matched).
 #[test]
 fn a_wallet_top_up_is_never_the_weeks_spending() {
     // A ₹100 budget: the ₹300 top-up pays it and goes past it, and none of it is spending.
     use crate::rules::money::input::{AccountIn, Kind};
     let office = CommitmentIn { id: "office".into(), category: "office_travel".into(), spread: true, ..commitment("Office travel", 100, 1, Some(HDFC), Bucket::Needs) };
-    let top = bank("top", date!(2026 - 12 - 18), 30_000, "uncategorized");
+    let top = bank("top", date!(2026 - 12 - 18), 30_000, "office_travel");
     let credit = BankRow { txn_id: "credit".into(), account_id: "rwallet".into(), role: Role::Other, debit: false, category: "transfer".into(), ..top.clone() };
     let mut i = input(date!(2026 - 12 - 20), &[top, credit], vec![office]);
     let wallet = crate::rules::money::test_fixtures::acct("rwallet", "Rail wallet", 30_000, false, Role::Other);

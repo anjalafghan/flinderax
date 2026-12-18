@@ -208,16 +208,32 @@ fn a_hand_filed_top_up_is_never_spending_nor_office_travel_used() {
     let (from, to) = (p.period.start, i.today);
     assert_eq!(used_on_budgets(&i, from, to), [("office_travel".to_string(), 1_500, 1)], "the fare, never the top-up");
     assert_eq!(p.spending.spent_paise, before.spending.spent_paise);
-    // Filed My travel or left unfiled by hand, it is the top-up too: it pays the hold and is not spending.
-    for filed in ["travel", "uncategorized"] {
-        let mut i = base();
-        hand_filed_top_up(&mut i);
-        i.bank_rows.iter_mut().find(|r| r.txn_id == "top-hdfc").unwrap().category = filed.into();
-        let p = plan(&i);
-        assert_eq!(held(&p), 24_000, "{filed}");
-        assert_eq!(p.spending.spent_paise, before.spending.spent_paise, "{filed}");
-        assert!(spent_by_category(&i, &p.spending, p.period.start, i.today).iter().all(|c| c.0 != filed), "{filed}");
+}
+
+#[test]
+fn a_my_travel_cab_or_an_unfiled_payment_of_a_top_ups_amount_stays_spending() {
+    // Ingest re-files an unlocked my-travel or unfiled top-up debit `transfer`; a ₹300 cab and a
+    // ₹300 UPI payment beside the top-up are spending, never taken for it (re-review R1).
+    let mut i = base();
+    top_up(&mut i);
+    let before = plan(&i);
+    for (txn, filed) in [("cab", "travel"), ("upi", "uncategorized")] {
+        i.bank_rows.push(row(txn, HDFC, true, 30_000, filed));
+        balance(&mut i, HDFC, -30_000);
     }
+    let p = plan(&i);
+    assert_eq!(held(&p), 24_000, "the top-up paid it once, through its own debit");
+    assert_eq!(p.spending.spent_paise, before.spending.spent_paise + 60_000);
+    // Exactly as if they were any other ₹300 spends (a meal), with no top-up beside them to confuse.
+    let mut meals = i.clone();
+    for r in meals.bank_rows.iter_mut().filter(|r| r.txn_id == "cab" || r.txn_id == "upi") {
+        r.category = "food".into();
+    }
+    let as_meals = plan(&meals);
+    assert_eq!((p.safe_to_spend.paise, p.spending.personal_left_paise), (as_meals.safe_to_spend.paise, as_meals.spending.personal_left_paise));
+    let by = spent_by_category(&i, &p.spending, p.period.start, i.today);
+    assert!(by.iter().any(|c| c.0 == "travel") && by.iter().any(|c| c.0 == "uncategorized"));
+    assert_eq!(spend_seen(&i, p.period.start, i.today).top_ups, ["top-hdfc".to_string()]);
 }
 
 #[test]
