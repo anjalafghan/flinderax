@@ -1,8 +1,9 @@
 //! The reserve's questions: "₹2,380 left Kotak on 8 Dec. What was it?"
 //!
 //! * `GET /api/money/questions`: every withdrawal still to answer, and those answered in the last
-//!   45 days (`QUESTION_DAYS`), each with its answer so far and the choices (want envelopes, need goals,
-//!   bills, the spending account it may have gone to; a split is allowed).
+//!   45 days (`QUESTION_DAYS`), each with its answer so far and the picker: the pots it may be
+//!   answered from (want envelopes, need goals, bills, the spending account it may have gone to; a
+//!   split), ready to show. The raw choices it is made from stay here.
 //!   A reserve's gap that no question in the window explains is one more question,
 //!   `before:<account>` ("₹X of Kotak money went before 27 Oct without an answer"), one part only.
 //! * `POST /api/money/questions/answer {txn_id, parts, dates?}`: answers it (replacing any earlier
@@ -45,7 +46,7 @@ use crate::{
     time::to_rfc3339,
 };
 
-pub use crate::rules::money::picker::{Choice, Choices};
+use crate::rules::money::picker::{Choice, Choices};
 
 /// One question as the inbox shows it.
 #[derive(Debug, Clone, Serialize, ts_rs::TS)]
@@ -64,7 +65,6 @@ pub struct QuestionView {
     pub reopened: bool,
     /// The bank row's category ("dates" once it was filed as Dates, O-4); empty for money from before.
     pub category: String,
-    pub choices: Choices,
     /// "What was it?" ready to show (`rules::money::picker`): each pot with its words, how it is
     /// finished, what it names and the exact answer it writes (for what is still due).
     pub picker: Vec<PotChoice>,
@@ -176,7 +176,6 @@ pub async fn list(State(state): State<AppState>, Extension((user_id, _)): User) 
                 account_name,
                 due_paise: open,
                 question: q.clone(),
-                choices,
             }
         })
         .collect();

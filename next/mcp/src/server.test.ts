@@ -191,9 +191,13 @@ test("the page's ready picker buttons are left out of the money reads; the figur
   const { client } = await connect(["money:read"], async (u: URL) => {
     const path = new URL(String(u)).pathname;
     if (path === "/api/ingest/transactions") return json([{ txn_id: "t1", amount_paise: 100, guess: "myself", picker: [pot] }]);
-    return json([{ txn_id: "q1", due_paise: 50, guess: "savings", picker: [pot], start: [], said: [{ words: "Invested", amount_paise: 50 }] }]);
+    const goal = { pot: "goal", label: "A goal", finish: "list", in_split: true, write: null, options: [{ value: "want:a", label: "Want A", write: { route: "answer", body: {} } }] };
+    return json([{ txn_id: "q1", due_paise: 50, guess: "savings", picker: [pot, goal], start: [], said: [{ words: "Invested", amount_paise: 50 }] }]);
   });
   const read = async (name: string) => JSON.parse(((await client.callTool({ name, arguments: {} })) as any).content[0].text);
   expect(await read("money_transactions")).toEqual([{ txn_id: "t1", amount_paise: 100 }]);
-  expect(await read("money_questions")).toEqual([{ txn_id: "q1", due_paise: 50, said: [{ words: "Invested", amount_paise: 50 }] }]);
+  // A question's choices are its picker in words: each pot and what it names, without the writes.
+  expect(await read("money_questions")).toEqual([
+    { txn_id: "q1", due_paise: 50, said: [{ words: "Invested", amount_paise: 50 }], choices: [{ pot: "Just spending" }, { pot: "A goal", names: ["Want A"] }] },
+  ]);
 });

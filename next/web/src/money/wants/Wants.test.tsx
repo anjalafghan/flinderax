@@ -47,8 +47,21 @@ const question = (over: Partial<QuestionView>): QuestionView => ({
   parts: [],
   reopened: false,
   category: "uncategorized",
-  choices: { kinds: ["want", "invested"], want_goals: [{ id: "a", name: "Want A" }, { id: "b", name: "Want B" }], need_goals: [], bills: [], spending_account: "HDFC", split: true },
-  picker: [],
+  // The picker offers both envelopes as a want (what "Bought it" from Kotak looks for).
+  picker: [
+    {
+      pot: "goal",
+      label: "A goal",
+      finish: "list",
+      in_split: true,
+      write: null,
+      options: (["a", "b"] as const).map((id) => ({
+        value: `want:${id}`,
+        label: id === "a" ? "Want A" : "Want B",
+        write: { route: "answer" as const, body: { txn_id: "debit", parts: [{ kind: "want" as const, amount_paise: 100_000, goal_id: id, commitment_id: null }] } },
+      })),
+    },
+  ],
   guess: "savings",
   start: [],
   said: [],

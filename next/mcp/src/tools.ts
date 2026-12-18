@@ -21,6 +21,24 @@ export interface ToolDef {
 const withoutPicker = (data: unknown) =>
   Array.isArray(data) ? data.map((row) => (row && typeof row === "object" ? Object.fromEntries(Object.entries(row).filter(([k]) => !["picker", "guess", "start"].includes(k))) : row)) : data;
 
+type Pot = { label?: unknown; options?: { label?: unknown }[] };
+
+/** Questions as [`withoutPicker`], each with its choices in words: every pot of its picker and
+ * what that pot names, without the writes. */
+const questionsShape = (data: unknown) => {
+  const kept = withoutPicker(data);
+  if (!Array.isArray(data) || !Array.isArray(kept)) return kept;
+  return kept.map((row, i) => {
+    const picker = (data[i] as { picker?: unknown } | null)?.picker;
+    if (!row || typeof row !== "object" || !Array.isArray(picker)) return row;
+    const choices = (picker as Pot[]).map((p) => {
+      const names = (p.options ?? []).map((o) => String(o.label));
+      return names.length > 0 ? { pot: String(p.label), names } : { pot: String(p.label) };
+    });
+    return { ...row, choices };
+  });
+};
+
 const year = z.number().int().min(2000).max(2100);
 const month = z.number().int().min(1).max(12);
 
@@ -93,9 +111,9 @@ export const tools: ToolDef[] = [
   {
     name: "money_questions",
     scopes: MONEY,
-    description: "Money that left the reserve and still needs saying what it was for (\"₹2,380 left the reserve on 8 Dec. What was it?\"), plus those answered in the last 45 days with their answers (said: the answer in words, part by part), what is still due of each (due_paise) and the choices (want envelopes, need goals, bills). Answering is done in the app. Amounts in paise.",
+    description: "Money that left the reserve and still needs saying what it was for (\"₹2,380 left the reserve on 8 Dec. What was it?\"), plus those answered in the last 45 days with their answers (said: the answer in words, part by part), what is still due of each (due_paise) and its choices in words (each pot, and the want envelopes, need goals or bills it names). Answering is done in the app. Amounts in paise.",
     path: () => "/api/money/questions",
-    shape: withoutPicker,
+    shape: questionsShape,
   },
   {
     name: "money_transfers_in",

@@ -67,6 +67,17 @@ async fn seed_gold(t: &TestApp, s: &Session) -> String {
     p
 }
 
+/// The pots a question offers, by name (`picker`; the raw `choices` it is built from are not sent).
+fn pots(q: &Value) -> Vec<String> {
+    q["picker"].as_array().unwrap().iter().map(|p| p["pot"].as_str().unwrap().to_string()).collect()
+}
+
+/// The (value, label) of one pot's options.
+fn options(q: &Value, pot: &str) -> Vec<(String, String)> {
+    let p = q["picker"].as_array().unwrap().iter().find(|p| p["pot"] == pot).unwrap_or_else(|| panic!("no {pot} pot: {q}"));
+    p["options"].as_array().unwrap().iter().map(|o| (o["value"].as_str().unwrap().to_string(), o["label"].as_str().unwrap().to_string())).collect()
+}
+
 fn invested(txn: &str, amount: i64) -> Value {
     json!({"txn_id": txn, "parts": [{"kind": "invested", "amount_paise": amount}]})
 }
@@ -102,12 +113,14 @@ async fn answer_and_see_the_goals_move() {
     assert_eq!(list[0]["text"], "₹2,380 left Kotak on 8 Dec. What was it?");
     assert_eq!(list[1]["merchant"], "Merchant B");
     assert_eq!(list[1]["amount_paise"], 3_187_000);
-    let choices = &list[0]["choices"];
-    assert_eq!(choices["want_goals"], json!([{"id": format!("{p}shoes"), "name": "Want A"}]));
-    assert_eq!(choices["need_goals"].as_array().unwrap().len(), 2);
-    assert!(choices["bills"].as_array().unwrap().iter().any(|b| b["id"] == format!("{p}ins") && b["name"] == "Insurance"), "{choices}");
-    assert_eq!(choices["spending_account"], "HDFC");
-    assert_eq!(choices["split"], true);
+    // One list to answer from: the picker, ready to show; the raw choices it is made from stay on the server.
+    assert!(list[0].get("choices").is_none(), "{}", list[0]);
+    let goals = options(&list[0], "goal");
+    assert_eq!(goals.iter().filter(|(v, _)| v.starts_with("want:")).collect::<Vec<_>>(), [&(format!("want:{p}shoes"), "Want A".to_string())]);
+    assert_eq!(goals.iter().filter(|(v, _)| v.starts_with("need:")).count(), 2);
+    assert!(options(&list[0], "bill").contains(&(format!("bill:{p}ins"), "Insurance".to_string())));
+    assert!(options(&list[0], "saved").iter().any(|(v, l)| v == "moved" && l.contains("HDFC")), "{:?}", options(&list[0], "saved"));
+    assert!(pots(&list[0]).contains(&"split".to_string()));
 
     let r = post_as(&t, &s, "/api/money/questions/answer", invested(&format!("{p}gold"), 3_187_000), None).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.text);
@@ -310,7 +323,7 @@ async fn money_from_before_is_asked_once() {
     assert_eq!(ids, [format!("{p}gift"), before.clone()]);
     let b = &list[1];
     assert_eq!(b["text"], "₹4,459 of Kotak money went before 27 Oct without an answer");
-    assert_eq!((b["amount_paise"].as_i64(), b["choices"]["split"].as_bool()), (Some(445_900), Some(false)));
+    assert_eq!((b["amount_paise"].as_i64(), pots(b).contains(&"split".to_string())), (Some(445_900), false));
 
     let two = json!({"txn_id": before, "parts": [{"kind": "invested", "amount_paise": 500_000}, {"kind": "want_from_savings", "amount_paise": 42_900}]});
     let r = post_as(&t, &s, "/api/money/questions/answer", two, None).await;
@@ -658,8 +671,7 @@ async fn myself_answer_round_trip() {
     let gift = format!("{p}gift");
     let r = get_as(&t, &s, "/api/money/questions").await;
     for q in r.json.as_array().unwrap() {
-        let kinds = q["choices"]["kinds"].as_array().unwrap();
-        let mine = kinds.iter().any(|k| k == "myself");
+        let mine = pots(q).contains(&"myself".to_string());
         assert_eq!(mine, !q["txn_id"].as_str().unwrap().starts_with("before:"), "{q}");
     }
     let before = summary(&t, &s).await;
@@ -686,7 +698,7 @@ async fn myself_answer_round_trip() {
     t.exec(&format!("UPDATE transactions SET occurred_on = '2026-10-01' WHERE txn_id = '{p}gold'")).await;
     let r = get_as(&t, &s, "/api/money/questions").await;
     let q = r.json.as_array().unwrap().iter().find(|q| q["txn_id"].as_str().unwrap().starts_with("before:")).expect("money from before is asked").clone();
-    assert!(!q["choices"]["kinds"].as_array().unwrap().iter().any(|k| k == "myself"), "not offered for money from before: {}", q["choices"]);
+    assert!(!pots(&q).contains(&"myself".to_string()), "not offered for money from before: {}", q["picker"]);
     let open = q["amount_paise"].as_i64().unwrap() - q["answered_paise"].as_i64().unwrap();
     let body = json!({"txn_id": q["txn_id"], "parts": [{"kind": "myself", "amount_paise": open}]});
     let r = post_as(&t, &s, "/api/money/questions/answer", body, None).await;
@@ -760,11 +772,11 @@ async fn a_card_emi_is_offered_once() {
     assert_eq!(r.status, StatusCode::OK, "{}", r.text);
     let emi = r.json["id"].as_str().unwrap().to_string();
     let list = get_as(&t, &s, "/api/money/questions").await.json;
-    let bills = list[0]["choices"]["bills"].as_array().unwrap().clone();
-    let named: Vec<&Value> = bills.iter().filter(|b| b["name"] == "AC EMI").collect();
+    let bills = options(&list[0], "bill");
+    let named: Vec<&(String, String)> = bills.iter().filter(|(_, l)| l == "AC EMI").collect();
     assert_eq!(named.len(), 1, "{bills:?}");
-    assert_eq!(named[0]["id"], emi.as_str());
-    let mut ids: Vec<&str> = bills.iter().map(|b| b["id"].as_str().unwrap()).collect();
+    assert_eq!(named[0].0, format!("bill:{emi}"));
+    let mut ids: Vec<&str> = bills.iter().map(|(v, _)| v.as_str()).collect();
     let n = ids.len();
     ids.sort();
     ids.dedup();

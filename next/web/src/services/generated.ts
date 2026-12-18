@@ -1277,7 +1277,7 @@ reopened: boolean,
 /**
  * The bank row's category ("dates" once it was filed as Dates, O-4); empty for money from before.
  */
-category: string, choices: Choices, 
+category: string, 
 /**
  * "What was it?" ready to show (`rules::money::picker`): each pot with its words, how it is
  * finished, what it names and the exact answer it writes (for what is still due).
@@ -1312,30 +1312,6 @@ draws: Array<DrawOut>,
  * For a reserve's "money that went before" question: its answers so far.
  */
 before_answers: Array<BeforeAnswerOut>, };
-
-export type Choices = { kinds: Array<AnswerKind>, 
-/**
- * Want envelopes (a `want` names one).
- */
-want_goals: Array<Choice>, 
-/**
- * Need goals (a `need` may name one).
- */
-need_goals: Array<Choice>, 
-/**
- * Bills and fixed payments (a `need` may name one; a spread one counts the withdrawal).
- */
-bills: Array<Choice>, 
-/**
- * Where "Moved to …" money went.
- */
-spending_account: string | null, 
-/**
- * One withdrawal may be answered in parts.
- */
-split: boolean, };
-
-export type Choice = { id: string, name: string, };
 
 export type PickerPot = "savings" | "myself" | "date" | "goal" | "bill" | "saved" | "split";
 

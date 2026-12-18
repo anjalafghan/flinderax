@@ -28,14 +28,6 @@ const gift: QuestionView = {
   parts: [],
   reopened: false,
   category: "uncategorized",
-  choices: {
-    kinds: ["want", "want_from_savings", "need", "invested", "moved_to_spending", "myself"],
-    want_goals: [{ id: "shoes", name: "Want A" }],
-    need_goals: [{ id: "em", name: "Emergency" }],
-    bills: [{ id: "ins", name: "Insurance" }],
-    spending_account: "HDFC",
-    split: true,
-  },
   picker: pickers.gift,
   guess: "savings",
   start: [],
@@ -150,7 +142,7 @@ describe("Questions", () => {
         posts.push({ url: String(input), body: JSON.parse(String(init.body)), key: new Headers(init.headers).get("Idempotency-Key") });
         return new Response("{}", { status: 200 });
       }
-      return new Response(JSON.stringify([{ ...gift, choices: { ...gift.choices, kinds: ["want_from_savings", "invested"] }, picker: pickers.gift_one_way }]), { status: 200 });
+      return new Response(JSON.stringify([{ ...gift, picker: pickers.gift_one_way }]), { status: 200 });
     }) as unknown as typeof fetch;
     renderPage(<Questions />);
     fireEvent.click(await screen.findByRole("button", { name: "Saved or invested" }));

@@ -140,9 +140,10 @@ function Monthly({ envelope: e }: { envelope: EnvelopeOut }) {
   );
 }
 
-/** Kotak withdrawals still to answer that this envelope could have paid: a want may name it. */
+/** Kotak withdrawals still to answer that this envelope could have paid: its picker offers it as a want. */
 function withdrawals(qs: QuestionView[] | undefined, goalId: string): QuestionView[] {
-  return (qs ?? []).filter((q) => !q.txn_id.startsWith("before:") && q.answered_paise === 0 && q.choices.want_goals.some((g) => g.id === goalId));
+  const want = `want:${goalId}`;
+  return (qs ?? []).filter((q) => !q.txn_id.startsWith("before:") && q.answered_paise === 0 && q.picker.some((p) => p.options.some((o) => o.value === want)));
 }
 
 /**

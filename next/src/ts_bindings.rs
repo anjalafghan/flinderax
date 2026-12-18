@@ -167,8 +167,6 @@ types!(
     crate::http::accounts::AccountOut,
     // `GET /api/money/questions` and its answers
     crate::http::money::questions::QuestionView,
-    crate::rules::money::picker::Choices,
-    crate::rules::money::picker::Choice,
     // "What was it?" ready to show (`rules::money::picker`)
     crate::rules::money::picker::PickerPot,
     crate::rules::money::picker::PickFinish,
