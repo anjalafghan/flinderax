@@ -513,4 +513,27 @@ fn spent_by_category_adds_up_to_the_plans_spent() {
     assert!(by.iter().any(|c| c.0 == "cards"), "{by:?}");
     assert!(by.iter().any(|c| c == &("food".to_string(), 40_000, 1)), "{by:?}");
     assert!(!by.iter().any(|c| c.0 == "transfer"), "{by:?}");
+
+    // A refund takes money off Spent: the categories still add up to it exactly, so no share is
+    // over 100%. It comes off the largest category first (S6-T12).
+    let mut refund = row("r", 50_000, "refund");
+    refund.debit = false;
+    i.bank_rows.push(refund);
+    let p = plan(&i);
+    let by = super::spending::spent_by_category(&i, &p.spending, p.period.start, i.today);
+    assert_eq!(by.iter().map(|c| c.1).sum::<i64>(), p.spending.spent_paise, "{by:?}");
+    assert!(by.iter().all(|c| c.1 > 0 && c.1 <= p.spending.spent_paise), "{by:?}");
+    assert!(!by.iter().any(|c| c.0 == "refund"), "{by:?}");
+    assert!(by.iter().any(|c| c == &("shopping".to_string(), 25_000, 1)), "the smaller category is untouched: {by:?}");
+}
+
+/// S6-T12: refunds come off the largest categories first, each down to nothing at most; ties by name.
+#[test]
+fn refunds_come_off_the_largest_categories_first() {
+    use super::spending::net_refunds;
+    let by = |v: &[(&str, i64, i64)]| v.iter().map(|(c, p, n)| (c.to_string(), *p, *n)).collect::<Vec<_>>();
+    assert_eq!(net_refunds(by(&[("food", 40_000, 2), ("refund", -50_000, 0), ("shopping", 25_000, 1)])), by(&[("food", 0, 2), ("shopping", 15_000, 1)]));
+    assert_eq!(net_refunds(by(&[("b", 10_000, 1), ("a", 10_000, 1), ("refund", -5_000, 0)])), by(&[("b", 10_000, 1), ("a", 5_000, 1)]));
+    assert_eq!(net_refunds(by(&[("food", 1_000, 1), ("refund", -3_000, 0)])), by(&[("food", 0, 1)]), "more back than spent: nothing left, never below nothing");
+    assert_eq!(net_refunds(by(&[("food", 1_000, 1)])), by(&[("food", 1_000, 1)]));
 }

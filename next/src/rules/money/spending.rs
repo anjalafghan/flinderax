@@ -302,8 +302,28 @@ pub fn spent_by_category(input: &PlanInput, spending: &Spending, from: Date, to:
             add("cards", s.saturating_sub(c.planned_paid).max(0), 0);
         }
     }
+    let mut by = net_refunds(by);
     by.retain(|c| c.1 > 0);
     by
+}
+
+/// Money back (a refund, a negative line) taken off the categories so they add up to what was spent
+/// and no share is over 100% (S6-T12): off the largest category first (ties by name), each down to
+/// nothing at most. The negative lines go; a category brought to nothing stays, at 0.
+pub(crate) fn net_refunds(by: Vec<(String, i64, i64)>) -> Vec<(String, i64, i64)> {
+    let mut back: i64 = by.iter().filter(|c| c.1 < 0).map(|c| c.1).fold(0i64, i64::saturating_sub);
+    let mut out: Vec<(String, i64, i64)> = by.into_iter().filter(|c| c.1 >= 0).collect();
+    let mut order: Vec<usize> = (0..out.len()).collect();
+    order.sort_by(|&a, &b| out[b].1.cmp(&out[a].1).then_with(|| out[a].0.cmp(&out[b].0)));
+    for i in order {
+        if back == 0 {
+            break;
+        }
+        let take = back.min(out[i].1);
+        out[i].1 -= take;
+        back -= take;
+    }
+    out
 }
 
 /// One spread payment and what has paid it so far this period.
