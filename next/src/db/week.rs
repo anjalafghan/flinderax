@@ -220,11 +220,10 @@ pub async fn load(conn: &mut SqliteConnection, user_id: &str, today: Date, perio
     })
 }
 
-/// Whether settling freezes decided weeks into `week_results` (Stage 4's week recording). **Off at
-/// the money-first cutover** (preflight F-I3): a frozen verdict is permanent and migrations are
-/// immutable in production from cutover, so nothing is recorded until Stage 4 resumes and turns
-/// this on (its oldest-unfrozen-week loading then back-fills the weeks missed meanwhile).
-pub const WEEK_FREEZE_LIVE: bool = false;
+/// Whether settling freezes decided weeks into `week_results` (Stage 4's week recording). It shipped
+/// off at the money-first cutover (preflight F-I3) and is on since Stage 4 finished (18 Dec 2026):
+/// the oldest-unfrozen-week loading back-fills the weeks missed meanwhile, once each.
+pub const WEEK_FREEZE_LIVE: bool = true;
 
 #[cfg(any(test, feature = "test-support"))]
 tokio::task_local! {

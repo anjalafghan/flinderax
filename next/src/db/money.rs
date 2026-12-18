@@ -135,7 +135,8 @@ pub(crate) async fn load_input_with(conn: &mut SqliteConnection, user_id: &str, 
         })
         .collect();
     let planned_dates = planned::planned_dates(conn, user_id, today, offset_minutes).await?;
-    let goals = goals::load_goals(conn, user_id, period.start).await?;
+    // An ended week's plan (`!with_week`, S4-R13) leaves out lump contributions made after its day.
+    let goals = if with_week { goals::load_goals(conn, user_id, period.start).await? } else { goals::load_goals_as_of(conn, user_id, period.start, today).await? };
     // The ledger behind the period's bank rows and the reserve's questions (with room either side
     // for the pairs a question is checked against).
     // Answers about money from before the window explain only money gone before the window they
@@ -218,7 +219,7 @@ pub(crate) async fn load_input_with(conn: &mut SqliteConnection, user_id: &str, 
         answers: stored.into_iter().map(|a| a.answer).collect(),
         before_answers,
         balance_checks: checks::latest(conn, user_id).await?,
-        archived_goals: goals::load_goals_where(conn, user_id, period.start, true).await?,
+        archived_goals: goals::load_goals_where(conn, user_id, period.start, true, None).await?,
         dated,
         tapped,
         take_backs,

@@ -50,16 +50,26 @@ pub const BOUGHT: &str = "Bought";
 /// period: a repeating goal's "Bought" contribution, or a `bought` take back (one bought straight from
 /// the reserve spends its money through the answer's draw and has no contribution, F-I2).
 pub async fn load_goals(conn: &mut SqliteConnection, user_id: &str, period_start: Date) -> sqlx::Result<Vec<GoalIn>> {
-    load_goals_where(conn, user_id, period_start, false).await
+    load_goals_where(conn, user_id, period_start, false, None).await
 }
 
-/// [`load_goals`], or (with `archived`) the goals put away, in the same order.
-pub async fn load_goals_where(conn: &mut SqliteConnection, user_id: &str, period_start: Date, archived: bool) -> sqlx::Result<Vec<GoalIn>> {
+/// [`load_goals`] as it stood on day `as_of`: a lump contribution (no `period_key`) dated after it
+/// is left out. The week's loader reads an ended week's plan this way, so money put into a goal
+/// after the week cannot move the share it is judged on (S4-R30).
+pub async fn load_goals_as_of(conn: &mut SqliteConnection, user_id: &str, period_start: Date, as_of: Date) -> sqlx::Result<Vec<GoalIn>> {
+    load_goals_where(conn, user_id, period_start, false, Some(as_of)).await
+}
+
+/// [`load_goals`], or (with `archived`) the goals put away, in the same order; with `as_of`, lump
+/// contributions dated after it are left out.
+pub async fn load_goals_where(conn: &mut SqliteConnection, user_id: &str, period_start: Date, archived: bool, as_of: Option<Date>) -> sqlx::Result<Vec<GoalIn>> {
     let rows: Vec<GoalRow> = sqlx::query_as(
         "SELECT g.goal_id AS id, g.name, g.kind, g.bucket, g.target_paise AS target, g.target_date AS date, g.priority, g.account_id,
-                COALESCE((SELECT SUM(amount_paise) FROM goal_contributions c WHERE c.goal_id = g.goal_id), 0) AS saved,
+                COALESCE((SELECT SUM(amount_paise) FROM goal_contributions c WHERE c.goal_id = g.goal_id
+                           AND (?5 IS NULL OR c.period_key IS NOT NULL OR c.on_day <= ?5)), 0) AS saved,
                 COALESCE((SELECT SUM(amount_paise) FROM goal_contributions c WHERE c.goal_id = g.goal_id
                            AND (c.period_key IS NULL OR c.period_key < ?2)
+                           AND (?5 IS NULL OR c.period_key IS NOT NULL OR c.on_day <= ?5)
                            AND NOT (c.on_day >= ?2 AND EXISTS (SELECT 1 FROM take_backs t WHERE t.contribution_id = c.id))
                            AND NOT (c.on_day >= ?2 AND EXISTS (SELECT 1 FROM treat_jar j WHERE j.contribution_id = c.id AND j.kind = 'sweep'))), 0) AS before,
                 COALESCE((SELECT -SUM(amount_paise) FROM goal_contributions c WHERE c.goal_id = g.goal_id
@@ -78,6 +88,7 @@ pub async fn load_goals_where(conn: &mut SqliteConnection, user_id: &str, period
     .bind(period_start.to_string())
     .bind(BOUGHT)
     .bind(archived)
+    .bind(as_of.map(|d| d.to_string()))
     .fetch_all(conn)
     .await?;
     Ok(rows

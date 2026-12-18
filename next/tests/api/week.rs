@@ -2,7 +2,7 @@
 //! ticks and food answers change this week and last only; a week is frozen into `week_results` once
 //! it can no longer change (14 days after it starts) and is never rewritten; the partner sees none
 //! of it. Weeks start on Monday (the default); the app clock is Wednesday 2026-12-16, 10:00 in India.
-//! Week recording ships off (`WEEK_FREEZE_LIVE`); the tests of the freeze switch it on for themselves.
+//! Week recording is on (`WEEK_FREEZE_LIVE`); older tests still wrap themselves in `with_week_freeze`.
 
 use axum::http::{Method, StatusCode};
 use joy_next::db::{
@@ -162,12 +162,12 @@ async fn food_answer_stops_the_question() {
     assert_eq!(src, "food");
 }
 
-/// The image ships with week recording off (preflight F-I3, the cutover ruling): until Stage 4
-/// resumes, no request writes `week_results`, even for a week long decided, and a later look still
-/// finds nothing to settle. The tests of the freeze itself switch it on with `with_week_freeze`.
+/// Week recording is on (Stage 4 finished, 18 Dec 2026): without any test switch, a week long
+/// decided is frozen by the first look at the plan after its 14th day, and a later look finds
+/// nothing left to settle.
 #[tokio::test]
-async fn the_week_freeze_is_off_at_cutover() {
-    const { assert!(!WEEK_FREEZE_LIVE, "week recording stays off until Stage 4 resumes") };
+async fn decided_weeks_are_recorded() {
+    const { assert!(WEEK_FREEZE_LIVE, "week recording is on since Stage 4 finished") };
     let t = app_at(None, WED).await;
     let s = person(&t).await;
     seed(&t, &s, Some(1)).await;
@@ -177,18 +177,17 @@ async fn the_week_freeze_is_off_at_cutover() {
         let r = get_as(&later, &s, path).await;
         assert_eq!(r.status, StatusCode::OK, "{path}: {}", r.text);
     }
-    ok(&later, &s, "/api/week/targets", json!({"gym_days": 2, "healthy_days": 2})).await;
-    assert!(results(&t, &s).await.is_empty(), "nothing is frozen while week recording is off");
+    let frozen = results(&t, &s).await;
+    assert!(frozen.iter().any(|r| r.0 == "2026-12-14" && r.1 == 1), "the week of 14 Dec is recorded: {frozen:?}");
     let mut conn = t.db.acquire().await.unwrap();
     let look = settled(&mut conn, &s.user_id, date!(2027 - 01 - 11), datetime!(2027-01-11 05:00:00 UTC), 330, Mode::Look).await.map_err(|e| e.1).unwrap();
-    assert!(look.is_some_and(|l| !l.wrote), "a GET finds nothing to settle: the freeze is not left pending");
+    assert!(look.is_some_and(|l| !l.wrote), "a GET finds nothing left to settle");
 }
 
 /// The week of 14 Dec is frozen once the clock reaches 28 Dec (14 days after it starts): one row,
 /// written once by two summaries at once, and never rewritten afterwards.
 #[tokio::test]
 async fn a_decided_week_is_frozen_once() {
-    // The freeze itself: on for this test (it is off in the image, WEEK_FREEZE_LIVE).
     with_week_freeze(async {
         let t = app_at(None, WED).await;
         let s = person(&t).await;
@@ -225,7 +224,6 @@ async fn a_decided_week_is_frozen_once() {
 /// a week later still: the row is the same, and the run reads it.
 #[tokio::test]
 async fn a_frozen_verdict_never_changes() {
-    // The freeze itself: on for this test (it is off in the image, WEEK_FREEZE_LIVE).
     with_week_freeze(async {
         let t = app_at(None, WED).await;
         let s = person(&t).await;
@@ -253,7 +251,6 @@ async fn a_frozen_verdict_never_changes() {
 /// 30th): its rows are still read, so a ₹5,000 week is frozen as not within means.
 #[tokio::test]
 async fn a_week_before_payday_is_frozen_from_its_own_rows() {
-    // The freeze itself: on for this test (it is off in the image, WEEK_FREEZE_LIVE).
     with_week_freeze(async {
         let t = app_at(None, WED).await;
         let s = person(&t).await;
@@ -295,7 +292,6 @@ async fn targets_out_of_range_are_422() {
 /// by it); a reset keeps it.
 #[tokio::test]
 async fn week_start_is_fixed_once_a_week_is_frozen() {
-    // The freeze itself: on for this test (it is off in the image, WEEK_FREEZE_LIVE).
     with_week_freeze(async {
         let t = app_at(None, WED).await;
         let s = person(&t).await;
@@ -325,7 +321,6 @@ async fn week_start_is_fixed_once_a_week_is_frozen() {
 /// frozen weeks never show in it, theirs never show in the owner's, and no path names the other.
 #[tokio::test]
 async fn partner_sees_none_of_it() {
-    // The freeze itself: on for this test (it is off in the image, WEEK_FREEZE_LIVE).
     with_week_freeze(async {
         let t = app_at(None, WED).await;
         let owner = person(&t).await;
@@ -397,7 +392,6 @@ async fn same_tick_twice_with_one_key_is_one() {
 /// is frozen on 21 Dec as ₹2,000 spent, not within means.
 #[tokio::test]
 async fn a_spread_paid_before_the_window_stays_paid() {
-    // The freeze itself: on for this test (it is off in the image, WEEK_FREEZE_LIVE).
     with_week_freeze(async {
         let t = app_at(None, WED).await;
         let s = person(&t).await;
@@ -426,7 +420,6 @@ async fn a_spread_paid_before_the_window_stays_paid() {
 /// skipped in the new period (its share is yours to spend then) leaves it alone too.
 #[tokio::test]
 async fn a_week_frozen_later_keeps_its_own_share() {
-    // The freeze itself: on for this test (it is off in the image, WEEK_FREEZE_LIVE).
     with_week_freeze(async {
         let t = app_at(None, datetime!(2026-12-13 04:30:00 UTC)).await;
         let s = person(&t).await;
@@ -440,6 +433,32 @@ async fn a_week_frozen_later_keeps_its_own_share() {
         let later = app_at(Some(t.db.clone()), datetime!(2026-12-21 04:30:00 UTC)).await;
         let now = week(&later, &s).await;
         assert_ne!(now["this"]["share_paise"].as_i64(), Some(own), "the new period's share differs: {}", now["this"]);
+        let frozen = results(&t, &s).await;
+        assert_eq!(frozen.len(), 1, "{frozen:?}");
+        assert_eq!((frozen[0].0.as_str(), frozen[0].6), ("2026-12-07", own));
+    })
+    .await;
+}
+
+/// Stage 4 parked minor (after S4-R16): a lump goal contribution (no `period_key`) dated after a
+/// week's last day is not part of that week's plan, so it cannot move the share the week freezes
+/// with. A need skipped in the week's pay period (its share is the week's to spend); ₹10,000 put
+/// into it on 15 Dec; the week of 7 Dec freezes on 21 Dec with the share it showed on 13 Dec.
+#[tokio::test]
+async fn a_later_lump_contribution_leaves_an_ended_weeks_share() {
+    with_week_freeze(async {
+        let t = app_at(None, datetime!(2026-12-13 04:30:00 UTC)).await;
+        let s = person(&t).await;
+        let p = seed(&t, &s, Some(18)).await;
+        exec(&t, &s, &p, "INSERT INTO goals (goal_id, user_id, name, target_paise, target_date, priority, created_at) VALUES ('{p}g', '{u}', 'A need', 1200000, '2027-01-31', 1, '2026-12-01T00:00:00Z')").await;
+        // Skipped in the week's own pay period: its share is the week's to spend, so the goal's
+        // savings decide part of the share.
+        exec(&t, &s, &p, "INSERT INTO goal_skips (goal_id, period_key, created_at) VALUES ('{p}g', '2026-11-18', '2026-12-01T04:00:00Z')").await;
+        tick(&t, &s, "2026-12-07", "gym", true).await;
+        let own = week(&t, &s).await["this"]["share_paise"].as_i64().unwrap();
+        exec(&t, &s, &p, "INSERT INTO goal_contributions (goal_id, amount_paise, on_day, note, created_at) VALUES ('{p}g', 1000000, '2026-12-15', 'lump', '2026-12-15T04:00:00Z')").await;
+        let later = app_at(Some(t.db.clone()), datetime!(2026-12-21 04:30:00 UTC)).await;
+        week(&later, &s).await;
         let frozen = results(&t, &s).await;
         assert_eq!(frozen.len(), 1, "{frozen:?}");
         assert_eq!((frozen[0].0.as_str(), frozen[0].6), ("2026-12-07", own));
