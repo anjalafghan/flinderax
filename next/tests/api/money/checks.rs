@@ -397,3 +397,35 @@ async fn a_statement_older_than_a_typed_figure_explains_its_check() {
     assert_eq!(r.status, StatusCode::OK, "{}", r.text);
     assert_eq!((balance(&t, &kotak).await, balance(&t, &format!("{p}hdfc")).await), (3_000_000, hdfc_after), "the tap moved nothing twice");
 }
+
+/// Re-review n2: an older statement re-judges a check only when its balances chain, and never
+/// undoes a re-judgement made from a newer statement figure.
+#[tokio::test]
+async fn an_older_statement_never_undoes_a_newer_rejudgement() {
+    let t = app_at(None, NOW).await;
+    let s = person(&t).await;
+    let p = seed(&t, &s).await;
+    let kotak = format!("{p}kotak");
+    let day15 = app_at(Some(t.db.clone()), datetime!(2026-12-15 05:30:00 UTC)).await;
+    let r = post_as(&day15, &s, "/api/account/update_balance", json!({"account_id": kotak, "balance": "30000"})).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(shown_check(&day15, &s, &kotak).await, Some(1_000_000));
+    // Balances that do not chain (₹20,000 + ₹5,000 is not ₹99,999): not exact, so not used.
+    let broken = format!("{HEADER}11/12/26,UPI-A-612345670001-X,11/12/26,,5000.00,612345670001,25000.00\r\n12/12/26,UPI-B-612345670002-X,12/12/26,,5000.00,612345670002,99999.00\r\n");
+    let r = post_as(&day15, &s, "/api/ingest/statement", json!({ "csv": broken, "account_id": kotak })).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(shown_check(&day15, &s, &kotak).await, Some(1_000_000), "a broken chain judges nothing");
+    // Statement A, to the 13th: it explains the difference.
+    let a = format!("{HEADER}13/12/26,UPI-SELF-HDFC-612345670913-ADJUST,13/12/26,,10000.00,612345670913,30000.00\r\n");
+    post_as(&day15, &s, "/api/ingest/statement", json!({ "csv": a, "account_id": kotak })).await;
+    assert_eq!(shown_check(&day15, &s, &kotak).await, None);
+    // Statement B, to the 11th only (older than A's figure): A's verdict stands.
+    let b = format!("{HEADER}11/12/26,UPI-ZEPTO-612345670911-X,11/12/26,100.00,,612345670911,19900.00\r\n");
+    let r = post_as(&day15, &s, "/api/ingest/statement", json!({ "csv": b, "account_id": kotak })).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(shown_check(&day15, &s, &kotak).await, None, "an older statement does not undo a newer one's verdict");
+}
+
+async fn shown_check(t: &TestApp, s: &Session, account_id: &str) -> Option<i64> {
+    account(&summary(t, s).await, account_id)["bank_check"]["diff_paise"].as_i64()
+}

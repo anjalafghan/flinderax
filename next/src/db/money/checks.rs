@@ -56,20 +56,23 @@ pub async fn latest(conn: &mut SqliteConnection, user_id: &str) -> sqlx::Result<
 /// figure before it plus the moves since. When `figure_paise` at `figure_at` falls between that
 /// figure and the check's instant, it is better knowledge (it has the rows joy had not heard of), so
 /// joy expected it plus the moves after it up to the check. A new check is kept at the same instant
-/// (the old one stays in the history); nothing is done when the verdict is unchanged. Returns whether
-/// one was kept.
+/// (the old one stays in the history, the new one marked `judged_from`); nothing is done when the
+/// verdict is unchanged, or when a newer statement figure already judged it (n2). The caller passes
+/// only a closing whose balances chain (exact). Returns whether one was kept.
 pub async fn rejudge(conn: &mut SqliteConnection, account_id: &str, figure_paise: i64, figure_at: &str, now: OffsetDateTime) -> sqlx::Result<bool> {
-    let open: Option<(String, Option<String>, i64, i64)> = sqlx::query_as(
-        "SELECT c.at, c.txn_id, c.expected_paise, c.bank_paise FROM balance_checks c JOIN accounts a ON a.account_id = c.account_id
+    let open: Option<(String, Option<String>, i64, i64, Option<String>)> = sqlx::query_as(
+        "SELECT c.at, c.txn_id, c.expected_paise, c.bank_paise, c.judged_from FROM balance_checks c JOIN accounts a ON a.account_id = c.account_id
           WHERE c.account_id = ? AND a.balance_as_of IS NOT NULL AND c.at >= a.balance_as_of
           ORDER BY c.at DESC, c.created_at DESC, c.rowid DESC LIMIT 1",
     )
     .bind(account_id)
     .fetch_optional(&mut *conn)
     .await?;
-    let Some((at, txn_id, expected, bank)) = open else { return Ok(false) };
-    // The figure the check was measured from: the latest one before its instant.
-    let base: Option<String> = sqlx::query_scalar("SELECT MAX(at) FROM balance_figures WHERE account_id = ? AND at < ?").bind(account_id).bind(&at).fetch_one(&mut *conn).await?;
+    let Some((at, txn_id, expected, bank, judged_from)) = open else { return Ok(false) };
+    // The figure the check was measured from: the latest one before its instant, or the statement
+    // figure it was last judged from, if that is newer (an older one never undoes it, n2).
+    let figure: Option<String> = sqlx::query_scalar("SELECT MAX(at) FROM balance_figures WHERE account_id = ? AND at < ?").bind(account_id).bind(&at).fetch_one(&mut *conn).await?;
+    let base = figure.into_iter().chain(judged_from).max();
     if !(base.as_deref().is_none_or(|b| figure_at > b) && figure_at < at.as_str()) {
         return Ok(false);
     }
@@ -84,5 +87,6 @@ pub async fn rejudge(conn: &mut SqliteConnection, account_id: &str, figure_paise
         return Ok(false);
     }
     record(conn, &NewCheck { account_id, txn_id: txn_id.as_deref(), at: &at, expected_paise: now_expected, bank_paise: bank }, now).await?;
+    sqlx::query("UPDATE balance_checks SET judged_from = ? WHERE rowid = (SELECT MAX(rowid) FROM balance_checks WHERE account_id = ?)").bind(figure_at).bind(account_id).execute(&mut *conn).await?;
     Ok(true)
 }

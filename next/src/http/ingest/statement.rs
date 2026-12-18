@@ -379,7 +379,10 @@ async fn apply_closing_balance(
     } else {
         // Older than the account's figure: not applied, but it may explain that figure's check
         // (item 9: a credit joy heard of only from this statement).
-        checks::rejudge(&mut *conn, account_id, bal, &as_of, received.at).await?;
+        // Only an exact figure: one whose balances chain (n2).
+        if chain_ok {
+            checks::rejudge(&mut *conn, account_id, bal, &as_of, received.at).await?;
+        }
         if let Some((name, kept, set_on)) = store::statement::known_balance(conn, user_id, account_id, utc_offset_minutes).await?
             // Same number: nothing to point out.
             && kept != bal
