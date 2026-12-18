@@ -101,4 +101,10 @@ async fn settings_take_typed_rupees_and_shares() {
     refused(&t, &me, "/api/plan/settings/update", with(json!({"spending": "lots"})), "spending").await;
     refused(&t, &me, "/api/plan/settings/update", with(json!({"savings_floor": "1.234"})), "savings_floor").await;
     refused(&t, &me, "/api/plan/settings/update", with(json!({"green_per_week": "x"})), "green_per_week").await;
+    // Typed and in paise both: refused, as everywhere else (nulls, as the web sends, are not "given").
+    refused(&t, &me, "/api/plan/settings/update", with(json!({"spending": "100", "spending_paise": 10_000})), "spending").await;
+    refused(&t, &me, "/api/plan/settings/update", with(json!({"spending": "10%", "spending_bps": 1_000})), "spending").await;
+    refused(&t, &me, "/api/plan/settings/update", with(json!({"savings_floor": "", "savings_floor_paise": 5})), "savings_floor").await;
+    refused(&t, &me, "/api/plan/settings/update", with(json!({"green_per_week": "1", "green_per_week_paise": 100})), "green_per_week").await;
+    ok(&t, &me, "/api/plan/settings/update", with(json!({"spending": "100", "spending_paise": null, "spending_bps": null, "savings_floor": "1", "savings_floor_paise": null}))).await;
 }

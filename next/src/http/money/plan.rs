@@ -542,6 +542,17 @@ impl SettingsBody {
         fn blank(t: &Option<String>) -> Option<&str> {
             t.as_deref().map(str::trim)
         }
+        // Typed and in paise (or a share) both: refused, as on every other form (review m1).
+        let both = |field: &str| invalid_field(field, "Send the amount typed or in paise, not both.");
+        if self.spending.is_some() && (p.spending_paise.is_some() || p.spending_bps.is_some()) {
+            return Err(both("spending"));
+        }
+        if self.savings_floor.is_some() && p.savings_floor_paise.is_some() {
+            return Err(both("savings_floor"));
+        }
+        if self.green_per_week.is_some() && p.green_per_week_paise.is_some() {
+            return Err(both("green_per_week"));
+        }
         match blank(&self.spending) {
             None => {}
             Some("") => (p.spending_paise, p.spending_bps) = (None, None),
