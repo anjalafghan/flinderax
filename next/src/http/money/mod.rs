@@ -71,6 +71,7 @@ pub fn routes(state: &AppState) -> Router {
             .route("/api/money/questions", get(questions::list))
             .route("/api/money/questions/answer", post(questions::answer))
             .route("/api/money/questions/clear", post(questions::clear))
+            .route("/api/money/questions/split/tally", post(questions::split_tally))
             .route("/api/goals", get(goals::list))
             .route("/api/goals/archived", get(goals::archived))
             .route("/api/goals/create", post(goals::create))

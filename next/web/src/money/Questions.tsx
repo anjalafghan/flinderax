@@ -6,7 +6,7 @@ import { Select } from "@/components/ui/select";
 import { toast } from "@/components/ui/toast";
 import type { AnswerPartIn, AnswerWrite, PickWrite, PickerPot, PotChoice, QuestionView } from "@/services/generated";
 import { paiseToInput } from "@/utils/money";
-import { useAnswer, useClearAnswer, useQuestions } from "./api";
+import { useAnswer, useClearAnswer, useQuestions, useSplitTally } from "./api";
 import { inr } from "./format";
 import { Picker } from "./picker/Picker";
 
@@ -101,6 +101,21 @@ function Split({ q, due, pending, onSave }: { q: QuestionView; due: number; pend
   const set = (i: number, r: Partial<Row>) => setRows(rows.map((x, j) => (j === i ? { ...x, ...r } : x)));
   const parts = rows.map((r) => partOf(potOf(r.pot), r.pick, r.amount));
   const valid = rows.every((r) => r.amount.trim() !== "") && parts.every((p) => p !== null);
+  // The running total is the server's. Until it has answered for these amounts Save waits; if it
+  // can't be asked (offline), the save itself is checked by the server.
+  const tally = useSplitTally(q.txn_id, rows.map((r) => r.amount));
+  const t = tally.isError || tally.isPlaceholderData ? undefined : tally.data;
+  const adds = tally.isError || (t !== undefined && t.problem === null && t.left_paise === 0);
+  const shown = tally.isError ? undefined : tally.data;
+  const words = !shown
+    ? `Must add up to ${inr(due)}`
+    : shown.problem
+      ? shown.problem
+      : shown.left_paise === 0
+        ? `Adds up to ${inr(shown.due_paise)}`
+        : shown.left_paise > 0
+          ? `${inr(shown.left_paise)} still to place`
+          : `${inr(-shown.left_paise)} too much`;
   return (
     <div className="flex flex-col gap-2">
       {rows.map((r, i) => {
@@ -136,13 +151,13 @@ function Split({ q, due, pending, onSave }: { q: QuestionView; due: number; pend
         <button
           type="button"
           className={`${pillClass} min-h-11`}
-          disabled={pending || !valid}
+          disabled={pending || !valid || !adds}
           onClick={() => onSave(parts.filter((p): p is AnswerPartIn => p !== null))}
         >
           Save the split
         </button>
-        <span className="font-mono text-label-sm tabular-nums text-muted-foreground">
-          {`Must add up to ${inr(due)}`}
+        <span aria-live="polite" className="font-mono text-label-sm tabular-nums text-muted-foreground">
+          {words}
         </span>
       </div>
     </div>

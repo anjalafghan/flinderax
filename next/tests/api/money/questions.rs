@@ -888,3 +888,36 @@ async fn a_split_is_typed_in_rupees() {
     let amounts: Vec<i64> = q["parts"].as_array().unwrap().iter().map(|x| x["amount_paise"].as_i64().unwrap()).collect();
     assert_eq!(amounts, [3_000_000, 187_000]);
 }
+
+/// Review m2: the split's running total is worked out on the server, from the amounts as typed:
+/// what is placed, what is left to place (negative: too much), and the first part it can't read.
+#[tokio::test]
+async fn a_split_is_tallied_on_the_server() {
+    let t = app().await;
+    let s = person(&t).await;
+    let p = seed_gold(&t, &s).await;
+    let txn = format!("{p}gold");
+    let tally = |amounts: Value| {
+        let (t, s, txn) = (&t, &s, txn.clone());
+        async move {
+            let r = post_as(t, s, "/api/money/questions/split/tally", json!({"txn_id": txn, "amounts": amounts}), None).await;
+            assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+            r.json
+        }
+    };
+    let v = tally(json!(["30,000", "1,000.5"])).await;
+    assert_eq!((v["due_paise"].as_i64(), v["placed_paise"].as_i64(), v["left_paise"].as_i64()), (Some(3_187_000), Some(3_100_050), Some(86_950)), "{v}");
+    assert!(v["problem"].is_null(), "{v}");
+    let v = tally(json!(["30,000", "1,870"])).await;
+    assert_eq!(v["left_paise"], 0);
+    let v = tally(json!(["₹31,870", "1"])).await;
+    assert_eq!(v["left_paise"], -100, "too much");
+    // A blank part counts nothing yet; one it can't read is named, and counts nothing.
+    let v = tally(json!(["30,000", ""])).await;
+    assert_eq!((v["placed_paise"].as_i64(), v["problem"].as_str()), (Some(3_000_000), None), "{v}");
+    let v = tally(json!(["30,000", "abc"])).await;
+    assert_eq!(v["placed_paise"], 3_000_000);
+    assert_eq!(v["problem"], "Part 2: That amount didn't look right.");
+    let r = post_as(&t, &s, "/api/money/questions/split/tally", json!({"txn_id": "nope", "amounts": []}), None).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+}

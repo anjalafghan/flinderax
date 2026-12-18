@@ -12,6 +12,8 @@
 //!   O-4) takes `want_from_savings` parts only and files the row under Dates unless it is locked;
 //!   any other answer puts back the category that filing replaced (Minor 1). `myself` ("Just
 //!   spending", S5-R1) is offered for a withdrawal, never for money from before.
+//! * `POST /api/money/questions/split/tally {txn_id, amounts}`: the split's running total as typed
+//!   (placed, left to place, the first part it can't read); writes nothing.
 //! * `POST /api/money/questions/clear {txn_id}`: forgets the answer; the goal money comes back, and
 //!   a Dates filing is undone (the row unlocked and still Dates).
 //!
@@ -38,7 +40,7 @@ use crate::{
         how::format_inr,
         input::{GoalBucket, PlanInput, Role},
         picker::{self, PickerPot, PotChoice, SaidPart, SplitPart},
-        questions::{AnswerKind, AnswerPart},
+        questions::{self, AnswerKind, AnswerPart, SplitTally},
         replay::{before_account, undated_shortfall, validate, window_start},
         Plan,
     },
@@ -117,6 +119,23 @@ struct Answer {
     txn_id: String,
     parts: Vec<AnswerPart>,
     dates: bool,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct TallyBody {
+    pub txn_id: String,
+    #[serde(default)]
+    pub amounts: Vec<String>,
+}
+
+/// `POST /api/money/questions/split/tally {txn_id, amounts}`: the split's running total as typed
+/// (`rules::money::questions::split_tally`), against what is still open of the question. Writes
+/// nothing; a POST only so the amounts stay out of the URL.
+pub async fn split_tally(State(state): State<AppState>, Extension((user_id, _)): User, Json(b): Json<TallyBody>) -> Result<Json<SplitTally>, AppError> {
+    let p = open_plan(&state, &user_id).await?;
+    p.tx.commit().await?;
+    let Some(q) = p.plan.questions.iter().find(|q| q.txn_id == b.txn_id) else { return Err(not_found("No such question")) };
+    Ok(Json(questions::split_tally(q.amount_paise.saturating_sub(q.answered_paise), &b.amounts)))
 }
 
 #[derive(Debug, Deserialize)]

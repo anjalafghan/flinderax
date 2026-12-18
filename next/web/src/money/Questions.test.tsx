@@ -38,6 +38,19 @@ beforeEach(() => {
   posts = [];
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
+    // The split's running total (the server's `split_tally`), stood in for here: plain amounts only.
+    if (url.endsWith("/api/money/questions/split/tally")) {
+      const { amounts } = JSON.parse(String(init!.body)) as { amounts: string[] };
+      let placed = 0;
+      let problem: string | null = null;
+      amounts.forEach((a, i) => {
+        const t = a.replace(/[₹,\s]/g, "");
+        if (t === "") return;
+        if (/^\d+$/.test(t)) placed += Number(t) * 100;
+        else problem ??= `Part ${i + 1}: That amount didn't look right.`;
+      });
+      return new Response(JSON.stringify({ due_paise: gift.due_paise, placed_paise: placed, left_paise: gift.due_paise - placed, problem }), { status: 200 });
+    }
     if (init?.method === "POST") {
       const headers = new Headers(init.headers);
       posts.push({ url, body: JSON.parse(String(init.body)), key: headers.get("Idempotency-Key") });
@@ -193,7 +206,7 @@ describe("Questions", () => {
     expect(posts[1]!.body).toEqual({ txn_id: "gift" });
   });
 
-  test("Split sends the amounts as typed; the server checks they add up to the debit", async () => {
+  test("Split sends the amounts as typed; the server keeps the running total", async () => {
     renderPage(<Questions />);
     fireEvent.click(await screen.findByRole("button", { name: "Split" }));
     fireEvent.click(screen.getByRole("button", { name: "Add a part" }));
@@ -202,9 +215,16 @@ describe("Questions", () => {
     kind(2, "savings");
     const save = screen.getByRole("button", { name: "Save the split" }) as HTMLButtonElement;
     expect(save.disabled).toBe(true);
-    expect(screen.getByText("Must add up to ₹2,380")).toBeTruthy();
+    expect(await screen.findByText("₹380 still to place")).toBeTruthy();
+    amount(2, "abc");
+    expect(await screen.findByText("Part 2: That amount didn't look right.")).toBeTruthy();
+    expect(save.disabled).toBe(true);
+    amount(2, "500");
+    expect(await screen.findByText("₹120 too much")).toBeTruthy();
+    expect(save.disabled).toBe(true);
     amount(2, "380");
-    expect(save.disabled).toBe(false);
+    expect(await screen.findByText("Adds up to ₹2,380")).toBeTruthy();
+    await waitFor(() => expect(save.disabled).toBe(false));
     fireEvent.click(save);
     await waitFor(() => expect(posts.length).toBe(1));
     const body = posts[0]!.body as { parts: { amount?: string; amount_paise?: number; kind: string }[] };
@@ -295,7 +315,8 @@ describe("Questions", () => {
       ],
       guess: "split",
     };
-    globalThis.fetch = (async (_: RequestInfo | URL, init?: RequestInit) => {
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).endsWith("/split/tally")) return new Response(JSON.stringify({ due_paise: 238_000, placed_paise: 238_000, left_paise: 0, problem: null }), { status: 200 });
       if (init?.method === "POST") {
         posts.push({ url: "", body: JSON.parse(String(init.body)), key: new Headers(init.headers).get("Idempotency-Key") });
         return new Response("{}", { status: 200 });

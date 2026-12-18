@@ -16,6 +16,7 @@ import type {
   QuestionView,
   SkipGroup,
   SkipOut,
+  SplitTally,
   StatementResult,
   UnseenOut,
 } from "@/services/generated";
@@ -107,6 +108,15 @@ export function useWrite<T, R = unknown>(url: string, also: readonly (readonly u
 /** A picker's write, or a split whose amounts go as typed (`AnswerPartIn.amount`). */
 export type AnswerBody = AnswerWrite | { txn_id: string; parts: AnswerPartIn[] };
 export const useAnswer = () => useWrite<AnswerBody>("/api/money/questions/answer");
+/** A split's running total for the amounts as typed (the server adds them up); writes nothing. */
+export const useSplitTally = (txnId: string, amounts: string[]) =>
+  useQuery({
+    queryKey: [...moneyKeys.questions, "tally", txnId, amounts],
+    queryFn: () => api.post<SplitTally>("/api/money/questions/split/tally", { txn_id: txnId, amounts }).then((r) => r.data),
+    enabled: amounts.some((a) => a.trim() !== ""),
+    placeholderData: (previous) => previous,
+    retry: false,
+  });
 export const useClearAnswer = () => useWrite<{ txn_id: string }>("/api/money/questions/clear");
 export const useSetBalance = () => useWrite<{ account_id: string; balance: string }>("/api/account/update_balance");
 export const useMovedLess = () => useWrite<{ move_id: string }>("/api/moves/less");

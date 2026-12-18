@@ -469,6 +469,33 @@ pub fn refill_of(g: &GoalPlan) -> i64 {
     if g.this_month_paise > 0 { g.this_month_paise } else { g.needs_monthly_paise.max(0) }
 }
 
+/// A split's running total as typed (review m2): what the parts place, and what is left of `due`
+/// (negative: too much). A blank part counts nothing yet; the first part that isn't an amount is
+/// `problem` ("Part 2: ...") and counts nothing. Read by `validate::paise_from_text`, as saving does.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
+pub struct SplitTally {
+    pub due_paise: i64,
+    pub placed_paise: i64,
+    pub left_paise: i64,
+    pub problem: Option<String>,
+}
+
+pub fn split_tally(due_paise: i64, amounts: &[String]) -> SplitTally {
+    let mut placed: i64 = 0;
+    let mut problem = None;
+    for (i, a) in amounts.iter().enumerate() {
+        if a.trim().is_empty() {
+            continue;
+        }
+        match crate::validate::paise_from_text(a) {
+            Ok(p) => placed = placed.saturating_add(p),
+            Err(e) if problem.is_none() => problem = Some(format!("Part {}: {e}", i + 1)),
+            Err(_) => {}
+        }
+    }
+    SplitTally { due_paise, placed_paise: placed, left_paise: due_paise.saturating_sub(placed), problem }
+}
+
 #[cfg(test)]
 #[path = "questions_tests.rs"]
 mod tests;

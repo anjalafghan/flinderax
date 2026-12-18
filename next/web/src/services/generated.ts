@@ -1368,6 +1368,8 @@ commitment_id: string | null, };
 
 export type AnswerPartIn = { kind: AnswerKind, amount?: string, amount_paise?: number, goal_id?: string | null, commitment_id?: string | null, };
 
+export type SplitTally = { due_paise: number, placed_paise: number, left_paise: number, problem: string | null, };
+
 export type DrawOut = { goal_id: string | null, commitment_id: string | null, due_on: string | null, amount_paise: number, 
 /**
  * The goal refills at this a month (0 for a set-aside).

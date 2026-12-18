@@ -182,6 +182,7 @@ types!(
     crate::rules::money::questions::AnswerKind,
     crate::rules::money::questions::AnswerPart,
     crate::http::money::questions::AnswerPartIn,
+    crate::rules::money::questions::SplitTally,
     crate::rules::money::questions::DrawOut,
     crate::rules::money::questions::BeforeAnswerOut,
     // `/api/moves/*`
