@@ -1443,6 +1443,10 @@ seen_paise: number,
  */
 can_undo: boolean, };
 
+export type AccountUnseen = { account_id: string, unseen_paise: number, };
+
+export type UnseenOut = { accounts: Array<AccountUnseen>, };
+
 export type AutoPosting = { occurs_on: string, label: string, account_name: string, 
 /**
  * Signed: + money in, - money out.

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { cleanup, screen, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 
 import { plan } from "@/money/pots/testData";
 import { mockApi, renderPage } from "@/test/page";
@@ -16,6 +16,23 @@ describe("Money, Accounts", () => {
       expect(container.querySelectorAll(`[id="account-${a.account_id}"]`).length).toBe(1);
     }
     expect(screen.getByRole("heading", { name: /statement/i })).toBeTruthy();
+  });
+
+  test("each account's tapped-not-seen money is the server's figure, shown as it comes", async () => {
+    const kotak = plan.accounts.find((a) => a.role === "reserve") ?? plan.accounts[0]!;
+    mockApi({
+      "/api/dashboard/summary": plan,
+      "/api/moves/list": [],
+      "/api/moves/unseen": { accounts: [{ account_id: kotak.account_id, unseen_paise: 400_000 }] },
+      "/api/wants": { envelopes: [] },
+    });
+    const { container } = renderPage(<MoneyAccountsPage />);
+    const bar = await waitFor(() => {
+      const el = container.querySelector(`[id="account-${kotak.account_id}"]`);
+      if (!el || !el.textContent?.includes("tapped, not seen yet")) throw new Error("not yet");
+      return el;
+    });
+    expect(bar.textContent).toContain("₹4,000 tapped, not seen yet");
   });
 
   test("the reserve's cards: spare money, money moved in to name, recent moves", async () => {

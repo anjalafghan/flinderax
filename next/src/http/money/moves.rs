@@ -34,7 +34,7 @@ use crate::{
         ledger,
         money::{
             commitments::load_settings,
-            moves::{self, AutoPosting, MoveRow, NewMove},
+            moves::{self, AccountUnseen, AutoPosting, MoveRow, NewMove},
             settle, tap_links,
             transfer_tags::{self, Transfer},
             transfers::{self, Ctx},
@@ -253,6 +253,18 @@ pub async fn less(State(state): State<AppState>, Extension((user_id, _)): User, 
 pub async fn list(State(state): State<AppState>, Extension((user_id, _)): User) -> Result<Json<Vec<MoveRow>>, AppError> {
     let mut conn = state.db.acquire().await?;
     Ok(Json(moves::list_moves(&mut conn, &user_id).await?))
+}
+
+/// `GET /api/moves/unseen`: each account's "I moved" money the bank has not shown yet, added up on
+/// the server (the web only shows it).
+#[derive(Debug, Serialize, ts_rs::TS)]
+pub struct UnseenOut {
+    pub accounts: Vec<AccountUnseen>,
+}
+
+pub async fn unseen(State(state): State<AppState>, Extension((user_id, _)): User) -> Result<Json<UnseenOut>, AppError> {
+    let mut conn = state.db.acquire().await?;
+    Ok(Json(UnseenOut { accounts: moves::unseen_by_account(&mut conn, &user_id).await? }))
 }
 
 /// The app's own balance changes, and whether it still makes them (Pay and settings).

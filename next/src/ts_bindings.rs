@@ -188,6 +188,8 @@ types!(
     crate::rules::money::questions::BeforeAnswerOut,
     // `/api/moves/*`
     crate::db::money::moves::MoveRow,
+    crate::db::money::moves::AccountUnseen,
+    crate::http::money::moves::UnseenOut,
     crate::db::money::moves::AutoPosting,
     crate::http::money::moves::AutoPostingsOut,
     crate::http::money::moves::MoveId,

@@ -9,7 +9,7 @@ import { SpareCard } from "@/money/reserve/SpareCard";
 import { TransfersIn } from "@/money/reserve/TransfersIn";
 import { StatementImport } from "@/money/StatementImport";
 import { AccountsSection } from "@/money/plan/AccountsSection";
-import { partlySeen, unseenByAccount, useMoves, usePlan } from "@/money/api";
+import { partlySeen, useMoves, usePlan, useUnseen } from "@/money/api";
 import { useWants } from "@/money/wants/api";
 
 /**
@@ -19,6 +19,7 @@ import { useWants } from "@/money/wants/api";
 export default function MoneyAccountsPage() {
   const plan = usePlan();
   const moves = useMoves();
+  const unseen = useUnseen();
   const wants = useWants();
   const { hash } = useLocation();
   const ready = plan.data !== undefined;
@@ -47,7 +48,7 @@ export default function MoneyAccountsPage() {
               <EarmarkBar
                 key={a.account_id}
                 account={a}
-                unseenPaise={unseenByAccount(moves.data)[a.account_id] ?? 0}
+                unseenPaise={unseen.data?.accounts.find((u) => u.account_id === a.account_id)?.unseen_paise ?? 0}
                 partlySeen={partlySeen(moves.data, a.account_id)}
                 envelopes={wants.data?.envelopes}
               />

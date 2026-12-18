@@ -17,6 +17,7 @@ import type {
   SkipGroup,
   SkipOut,
   StatementResult,
+  UnseenOut,
 } from "@/services/generated";
 
 export const moneyKeys = {
@@ -47,14 +48,12 @@ export const useDateGroups = () =>
 export const useAccounts = () => useQuery({ queryKey: moneyKeys.accounts, queryFn: () => api.get<AccountOut[]>("/api/accounts").then((r) => r.data) });
 export const useCards = () => useQuery({ queryKey: moneyKeys.cards, queryFn: () => api.get<CardList>("/api/card/get_all_cards").then((r) => r.data) });
 
-/** What of each account's "I moved" taps the bank has not shown yet (S2-R20), by destination. */
-export function unseenByAccount(moves: MoveRow[] | undefined): Record<string, number> {
-  const out: Record<string, number> = {};
-  for (const m of moves ?? []) {
-    if (m.unseen_paise > 0 && m.to_account_id) out[m.to_account_id] = (out[m.to_account_id] ?? 0) + m.unseen_paise;
-  }
-  return out;
-}
+/**
+ * Each account's "I moved" money the bank has not shown yet (S2-R20), added up by the server. Under
+ * the moves key, so every write that refreshes the moves refreshes it.
+ */
+export const useUnseen = () =>
+  useQuery({ queryKey: [...moneyKeys.moves, "unseen"] as const, queryFn: () => api.get<UnseenOut>("/api/moves/unseen").then((r) => r.data) });
 
 /**
  * The "I moved" taps into `accountId` the bank has shown part of (S2-R50): the ones "I moved less"

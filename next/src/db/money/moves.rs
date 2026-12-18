@@ -196,6 +196,30 @@ pub async fn list_moves(conn: &mut SqliteConnection, user_id: &str) -> sqlx::Res
     .await
 }
 
+/// What of one account's "I moved" taps the bank has not shown yet (S2-R20), added up.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, sqlx::FromRow, ts_rs::TS)]
+pub struct AccountUnseen {
+    pub account_id: String,
+    pub unseen_paise: i64,
+}
+
+/// Every account with tapped money not seen yet, by destination: every tap counts, not only the
+/// 50 the list shows. Accounts with none are left out.
+pub async fn unseen_by_account(conn: &mut SqliteConnection, user_id: &str) -> sqlx::Result<Vec<AccountUnseen>> {
+    let seen = format!("MAX({}, {})", super::transfer_cover::seen_sql("m.move_id", "from_txn_id"), super::transfer_cover::seen_sql("m.move_id", "to_txn_id"));
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT account_id, unseen_paise FROM (
+             SELECT m.to_account_id AS account_id, SUM(MAX(0, m.amount_paise - {seen})) AS unseen_paise
+               FROM moves m
+              WHERE m.user_id = ? AND m.tap_id IS NULL AND m.source = 'tap' AND m.mode = 'moved' AND m.to_account_id IS NOT NULL
+              GROUP BY m.to_account_id)
+          WHERE unseen_paise > 0 ORDER BY account_id"
+    )))
+    .bind(user_id)
+    .fetch_all(conn)
+    .await
+}
+
 /// Where a move came from (`tap` | `bank`), when it is the user's.
 pub async fn move_source(conn: &mut SqliteConnection, user_id: &str, move_id: &str) -> sqlx::Result<Option<String>> {
     sqlx::query_scalar("SELECT source FROM moves WHERE move_id = ? AND user_id = ?").bind(move_id).bind(user_id).fetch_optional(conn).await

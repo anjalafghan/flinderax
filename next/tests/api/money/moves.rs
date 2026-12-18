@@ -728,12 +728,35 @@ async fn a_smaller_transfer_is_part_of_the_tap() {
     assert_eq!(categories(&t, &s).await, ["transfer", "transfer"]);
     let unseen = |r: Res| r.json.as_array().unwrap().iter().find(|m| m["move_id"] == id).map(|m| m["unseen_paise"].clone());
     assert_eq!(unseen(get_as(&t, &s, "/api/moves/list").await), Some(json!(400_000)));
+    // Each account's tapped-not-seen money is the server's sum.
+    let by_account = get_as(&t, &s, "/api/moves/unseen").await;
+    assert_eq!(by_account.status, StatusCode::OK, "{}", by_account.text);
+    assert_eq!(by_account.json, json!({"accounts": [{"account_id": format!("{p}kotak"), "unseen_paise": 400_000}]}));
     // The rest arrives the next day.
     paste(&t, &s, &credit_text(4000, "11Dec26", 430512345753)).await;
     paste(&t, &s, &debit_text(4000, "11Dec26", "SELF", 430512345752)).await;
     assert_eq!((balance(&t, &format!("{p}hdfc")).await, balance(&t, &format!("{p}kotak")).await), (HDFC - 1_000_000, 1_000_000));
     assert_eq!(moves(&t, &s).await.iter().map(|m| m.1).sum::<i64>(), 1_000_000);
     assert_eq!(unseen(get_as(&t, &s, "/api/moves/list").await), Some(json!(0)));
+    assert_eq!(get_as(&t, &s, "/api/moves/unseen").await.json, json!({"accounts": []}));
+}
+
+/// The unseen sum takes every tap, not only the 50 the list shows.
+#[tokio::test]
+async fn unseen_money_counts_every_tap() {
+    let t = app().await;
+    let s = person(&t).await;
+    let p = seed(&t, &s).await;
+    for i in 0..55 {
+        exec(&t, &s, &p, &format!(
+            "INSERT INTO moves (move_id, user_id, kind, move_key, amount_paise, mode, from_account_id, to_account_id, created_at, source)
+             VALUES ('{{p}}m{i}', '{{u}}', 'allocation', 'k{i}', 101, 'moved', '{{p}}hdfc', '{{p}}kotak', '2026-11-{:02}T04:00:00Z', 'tap')",
+            i % 28 + 1
+        ))
+        .await;
+    }
+    assert_eq!(get_as(&t, &s, "/api/moves/list").await.json.as_array().unwrap().len(), 50);
+    assert_eq!(get_as(&t, &s, "/api/moves/unseen").await.json, json!({"accounts": [{"account_id": format!("{p}kotak"), "unseen_paise": 55 * 101}]}));
 }
 
 /// The same, the other way round: the ₹6,000 transfer is in both banks before the ₹10,000 tap.
