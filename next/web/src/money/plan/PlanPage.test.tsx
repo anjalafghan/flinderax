@@ -42,6 +42,14 @@ function serve(incomes: IncomeOut[] = [salary]) {
 }
 
 describe("PlanPage", () => {
+  test("accounts are not edited here: a link sends you to Money › Accounts", async () => {
+    serve();
+    renderPage(<PlanPage />);
+    const link = await screen.findByRole("link", { name: "Money › Accounts" });
+    expect(link.getAttribute("href")).toBe("/money/accounts#new-account");
+    expect(screen.queryByRole("form", { name: "Add account" })).toBeNull();
+  });
+
   test("editing the salary posts its amount in paise and its day", async () => {
     const posts = serve();
     renderPage(<PlanPage />);

@@ -758,7 +758,8 @@
     border: 0;
     border-radius: 0;
     min-height: 44px;
-    padding: 0 16px 0 1px;
+    /* Room for the arrow and the slant of the hand-written face's last letter. */
+    padding: 0 20px 0 1px;
     margin: 0;
     vertical-align: baseline;
     background-image:

@@ -569,7 +569,7 @@ function SlipForm({ id, view }: { id: string | null; view: FormView }) {
                 onChange={(e) => set("hours", e.target.value)}
                 autoComplete="off"
                 spellCheck={false}
-                placeholder="e.g. tue-sun 12:00-23:30; mon 18:00-23:00"
+                placeholder="e.g. tue-sun 12:00-23:30"
                 aria-describedby="hours-hint"
                 aria-invalid={fieldErr === "hours" ? true : undefined}
               />
@@ -695,7 +695,7 @@ function SlipForm({ id, view }: { id: string | null; view: FormView }) {
                   value={s.url}
                   onChange={(e) => set("url", e.target.value)}
                   autoComplete="off"
-                  placeholder="https://… booking page or menu"
+                  placeholder="https://…"
                   maxLength={300}
                 />
               </div>

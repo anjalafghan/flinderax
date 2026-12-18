@@ -16,6 +16,7 @@ mod money;
 mod push;
 mod people;
 mod read_routes;
+mod reminders;
 mod review;
 mod route_contract;
 mod schema;

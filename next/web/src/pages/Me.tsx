@@ -6,6 +6,7 @@ import { pillClass } from "@/components/ui/panel";
 import { DatesSettingsCards } from "@/joy/pages/SettingsPage";
 import { Account } from "@/me/Account";
 import { BankTexts } from "@/me/BankTexts";
+import { Calendar } from "@/me/Calendar";
 import { Connector } from "@/me/Connector";
 import { Notifications } from "@/me/Notifications";
 import { WeekCard } from "@/me/WeekCard";
@@ -30,6 +31,7 @@ export default function MePage() {
       <div className="mt-6 flex flex-col gap-6">
         <WeekCard />
         <Notifications />
+        <Calendar />
         <Connector />
         <BankTexts />
         <Account />

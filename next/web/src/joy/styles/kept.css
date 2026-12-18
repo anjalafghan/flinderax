@@ -951,12 +951,17 @@
   .k-field {
     min-height: 44px;
     min-width: 0;
+    flex: 1 1 9.5rem;
     padding: 0 12px;
     color: var(--ink);
     background: var(--paper);
     border: 1.5px solid var(--rule);
     border-radius: 10px;
     transition: border-color var(--t-small) var(--ease-out);
+  }
+  /* A choice's words never cut off: the date picker for a spend takes its own row. */
+  .k-inline select.k-field {
+    flex-basis: 100%;
   }
   .k-field:hover,
   .k-field:focus {

@@ -119,8 +119,8 @@ function AddAccount() {
     create.submit(body, () => setF(blank));
   };
   return (
-    <form onSubmit={submit} noValidate aria-label="Add account" className="flex flex-col gap-3">
-      <div className="grid grid-cols-2 gap-3">
+    <form id="new-account" onSubmit={submit} noValidate aria-label="Add account" className="flex scroll-mt-20 flex-col gap-3">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div className="flex min-w-0 flex-col gap-1.5">
           <Label htmlFor="add-account-name">Name</Label>
           <Input id="add-account-name" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="HDFC" />
@@ -137,7 +137,7 @@ function AddAccount() {
         </div>
       </div>
       {f.kind === "bank" && (
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="flex min-w-0 flex-col gap-1.5">
             <Label htmlFor="add-account-role">Used as</Label>
             <Select id="add-account-role" value={f.role} onChange={(e) => setF({ ...f, role: e.target.value })}>
@@ -154,7 +154,7 @@ function AddAccount() {
           </div>
         </div>
       )}
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div className="flex min-w-0 flex-col gap-1.5">
           <Label htmlFor="add-account-institution">Bank or provider (optional)</Label>
           <Input id="add-account-institution" value={f.institution} onChange={(e) => setF({ ...f, institution: e.target.value })} placeholder="HDFC Bank" />
@@ -166,7 +166,7 @@ function AddAccount() {
       </div>
       {deposit && (
         <>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="flex min-w-0 flex-col gap-1.5">
               <Label htmlFor="add-account-rate">Interest rate, % a year</Label>
               <Input id="add-account-rate" inputMode="decimal" value={f.rate} onChange={(e) => setF({ ...f, rate: e.target.value })} placeholder="7.1" />
@@ -176,7 +176,7 @@ function AddAccount() {
               <Input id="add-account-maturity" type="date" value={f.maturity} onChange={(e) => setF({ ...f, maturity: e.target.value })} />
             </div>
           </div>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="flex min-w-0 flex-col gap-1.5">
               <Label htmlFor="add-account-renewal">At maturity</Label>
               <Select id="add-account-renewal" value={f.renewal} onChange={(e) => setF({ ...f, renewal: e.target.value })}>
@@ -280,11 +280,12 @@ function AccountRow({ a }: { a: AccountOut }) {
  * names its texts call it, since they print no digits; its payments are spending, and money into it
  * is a top-up of your own.
  */
+/** Every account with its Edit, then the add form. On Money › Accounts as "Add or edit an account". */
 export function AccountsSection() {
   const { data: accounts } = useAccounts();
   return (
-    <section aria-labelledby="accounts-h" className="flex flex-col gap-3">
-      <SectionHead id="accounts-h" title="Accounts" />
+    <section id="add-account" aria-labelledby="add-account-h" className="flex scroll-mt-4 flex-col gap-3">
+      <SectionHead id="add-account-h" title="Add or edit an account" />
       <Panel as="div" className="flex flex-col gap-4">
         {accounts && accounts.length === 0 && <p className="m-0 text-body-md text-muted-foreground">No accounts yet. Add your bank account below.</p>}
         {accounts && accounts.length > 0 && (

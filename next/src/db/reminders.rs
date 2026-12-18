@@ -29,3 +29,30 @@ pub async fn replace_token(conn: &mut SqliteConnection, user_id: &str, fresh: &s
 pub async fn owner_of(conn: &mut SqliteConnection, token: &str) -> sqlx::Result<Option<String>> {
     sqlx::query_scalar("SELECT user_id FROM reminder_feeds WHERE token = ?").bind(token).fetch_optional(conn).await
 }
+
+/// The person's dates of people not archived, for the feed.
+pub async fn person_dates(conn: &mut SqliteConnection, user_id: &str) -> sqlx::Result<Vec<crate::rules::reminders::PersonDate>> {
+    let rows: Vec<(String, String, String, i64, i64)> = sqlx::query_as(
+        "SELECT d.date_id, d.kind, p.circle, d.month, d.day FROM person_dates d JOIN people p ON p.person_id = d.person_id
+         WHERE d.user_id = ? AND p.user_id = d.user_id AND p.archived = 0 ORDER BY d.date_id",
+    )
+    .bind(user_id)
+    .fetch_all(conn)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|(date_id, kind, circle, month, day)| {
+            Some(crate::rules::reminders::PersonDate { date_id, kind, circle, month: u8::try_from(month).ok()?, day: u8::try_from(day).ok()? })
+        })
+        .collect())
+}
+
+/// The person's cards with a due day, for the feed.
+pub async fn card_dues(conn: &mut SqliteConnection, user_id: &str) -> sqlx::Result<Vec<crate::rules::reminders::CardDue>> {
+    let rows: Vec<(String, String, i64)> =
+        sqlx::query_as("SELECT card_id, card_name, due_day FROM cards WHERE user_id = ? AND due_day IS NOT NULL ORDER BY card_id").bind(user_id).fetch_all(conn).await?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|(card_id, name, due)| Some(crate::rules::reminders::CardDue { card_id, name, due_day: u8::try_from(due).ok()? }))
+        .collect())
+}

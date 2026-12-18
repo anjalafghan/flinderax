@@ -1,13 +1,79 @@
 import type { Locator, Page } from "@playwright/test";
 
 import { expect, test } from "./fixtures";
+import { seedGold } from "./gold";
 import { register, uniqueName } from "./helpers";
 
-// Reach: every user-facing feature is reached from Today by taps only, at phone width (375 px), and
-// its controls are at least 44 px tall. Data the test needs (a wallet, a payment it pays) is made
-// through the API; getting to each feature is taps. Synthetic names, round amounts.
+// Every feature a person can use has a control they can reach by tapping, starting from Today:
+// the main menu, then the place's tab, then any link or "More" on the page. No URL is typed after
+// sign-up. A feature that only shows when there is something to act on gets that something from the
+// seed (a card, two accounts, goals and a want). Checked on a phone, where menus are tightest, and
+// the batch A walk-throughs also check that their controls are at least 44 px tall.
 
-test.use({ viewport: { width: 375, height: 800 } });
+const PHONE = { width: 375, height: 812 };
+
+type Step = { link: string | RegExp } | { button: string | RegExp };
+type Feature = [what: string, place: "Today" | "Money" | "Us" | "Me", tab: string | null, steps: Step[], control: (p: Page) => Locator];
+
+const btn = (name: string | RegExp) => (p: Page) => p.getByRole("main").getByRole("button", { name, exact: typeof name === "string" }).first();
+const form = (name: string) => (p: Page) => p.getByRole("form", { name });
+const link = (name: string | RegExp) => (p: Page) => p.getByRole("main").getByRole("link", { name, exact: typeof name === "string" }).first();
+
+// Adding a transaction (and fixing one), the spending breakdown, search and filters, Sort by payee,
+// and adding, editing and deleting a card and its charges not posted yet are walked through in full
+// by the batch A tests below, so they have no row here.
+const FEATURES: Feature[] = [
+  // Money
+  ["read a bank text", "Money", "Overview", [], btn("Read")],
+  ["add a card EMI", "Money", "Cards", [{ link: /Example Card/ }], btn("Add an EMI")],
+  ["record what the card app says", "Money", "Cards", [{ link: /Example Card/ }], btn("Record")],
+  ["add an account", "Money", "Accounts", [{ link: "Add an account" }], form("Add account")],
+  ["edit an account", "Money", "Accounts", [], btn("Edit HDFC")],
+  ["set an account's balance", "Money", "Accounts", [], btn("Set HDFC balance")],
+  ["ask whether you can afford something", "Money", "Budget", [], btn("Can I afford…?")],
+  ["pause a want", "Money", "Budget", [{ button: "More for Want A" }], btn("Pause Want A")],
+  ["take money back from a want", "Money", "Budget", [{ button: "More for Want A" }], btn("Take back from Want A")],
+  ["mark a want bought", "Money", "Budget", [{ button: "More for Want A" }], btn("Bought Want A")],
+  ["set a want's monthly amount", "Money", "Budget", [{ button: "More for Want A" }], btn("Save Want A a month")],
+  ["add a fixed payment", "Money", "Budget", [{ link: "Fixed payments" }], btn("Add a fixed payment")],
+  ["edit a fixed payment", "Money", "Budget", [{ link: "Fixed payments" }], btn("Edit")],
+  ["delete a fixed payment", "Money", "Budget", [{ link: "Fixed payments" }], btn("Delete")],
+  ["add a goal", "Money", "Budget", [{ link: "Goals" }], btn("Add a goal")],
+  ["edit a goal", "Money", "Budget", [{ link: "Goals" }], btn("Edit Emergency")],
+  ["put money in a goal", "Money", "Budget", [{ link: "Goals" }], btn("Put money in Emergency")],
+  ["archive a goal", "Money", "Budget", [{ link: "Goals" }], btn("Archive Emergency")],
+  ["add income", "Money", "Budget", [{ link: "Pay and settings" }], btn("Add income")],
+  ["edit income", "Money", "Budget", [{ link: "Pay and settings" }], btn("Edit Salary")],
+  ["remove income", "Money", "Budget", [{ link: "Pay and settings" }], btn("Remove Salary")],
+  ["change the money settings", "Money", "Budget", [{ link: "Pay and settings" }], btn("Save settings")],
+  ["find accounts from Pay and settings", "Money", "Budget", [{ link: "Pay and settings" }], link("Money › Accounts")],
+  // Me
+  ["tick a gym day", "Me", "This week", [], btn("Gym on Monday")],
+  ["set the week's targets", "Me", "This week", [], btn("Save targets")],
+  ["start the treat jar", "Me", "Treats", [], btn("Start the treat jar")],
+  ["add a weight", "Me", "Health", [], btn("Add weight")],
+  ["add a waist", "Me", "Health", [], btn("Add waist")],
+  ["add a check-up", "Me", "Health", [], btn("Add check-up")],
+  ["download my data", "Me", "Settings", [], btn("Download my data")],
+  ["make a token", "Me", "Settings", [], btn("Make a token")],
+  ["get the calendar link", "Me", "Settings", [], btn("Copy the calendar link")],
+  ["make a new calendar link", "Me", "Settings", [], btn("Make a new calendar link")],
+  ["sign out", "Me", "Settings", [], btn("Sign out")],
+  // Us
+  ["add a person", "Us", "People", [], btn("Add person")],
+];
+
+async function from_today(page: Page, place: Feature[1], tab: string | null, steps: Step[]) {
+  await page.getByRole("link", { name: "joy, today" }).first().click();
+  await expect(page).toHaveURL(/\/$/);
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: place, exact: true }).click();
+  if (tab) await page.getByRole("navigation", { name: `${place} pages` }).getByRole("link", { name: tab, exact: true }).click();
+  for (const s of steps) {
+    const main = page.getByRole("main");
+    if ("link" in s) await main.getByRole("link", { name: s.link, exact: typeof s.link === "string" }).first().click();
+    else await main.getByRole("button", { name: s.button, exact: typeof s.button === "string" }).first().click();
+  }
+}
 
 /** At least 44 px tall: a thumb can hit it. */
 async function tall(l: Locator) {
@@ -16,124 +82,155 @@ async function tall(l: Locator) {
   expect(box!.height, (await l.getAttribute("aria-label")) ?? (await l.textContent()) ?? "control").toBeGreaterThanOrEqual(44);
 }
 
-/** From Today, by taps: the Money place, then one of its pages. */
-async function money(page: Page, tab: string) {
-  await page.getByRole("link", { name: "joy, today" }).click();
-  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Money", exact: true }).click();
-  await page.getByRole("navigation", { name: "Money pages" }).getByRole("link", { name: tab, exact: true }).click();
-}
-
 const post = async (page: Page, url: string, data: unknown) => {
   const r = await page.request.post(url, { data, headers: { "X-Joy": "1" } });
   expect(r.ok(), await r.text()).toBe(true);
   return r.json();
 };
 
-test("batch A: spending's breakdown, search and filters, sort by payee, fixing a hand-typed payment, remember for this payee", async ({ page }) => {
-  await register(page, uniqueName("reacha"));
-  await post(page, "/api/account/create", { name: "Wallet", kind: "cash", balance: "1,000" });
-  await page.goto("/");
+test.describe("every feature is reachable by tapping from Today", () => {
+  test.use({ viewport: PHONE });
 
-  await money(page, "Spending");
-  await expect(page).toHaveURL(/\/money\/transactions$/);
-  // The breakdown, summed by the server.
-  await expect(page.getByRole("region", { name: "This pay period" })).toBeVisible();
-  // Add a hand-typed payment, then fix it.
-  await page.getByRole("button", { name: "Add a transaction" }).click();
-  const add = page.getByRole("form", { name: "Add a transaction" });
-  await add.getByLabel("Amount (₹)").fill("120");
-  await add.getByLabel("Payee").fill("Tea stall");
-  await add.getByLabel("Category").selectOption("food");
-  await add.getByRole("button", { name: "Add" }).click();
-  await expect(page.getByRole("status").filter({ hasText: "Added." })).toBeVisible();
+  test("money, me and people", async ({ page }) => {
+    test.setTimeout(120_000);
+    await register(page, uniqueName("reach"));
+    await seedGold(page.request);
+    const card = await page.request.post("/api/card/create", {
+      data: { card_name: "Example Card", card_bank: "Example Bank", card_primary_color: [0, 0, 0], card_secondary_color: [255, 255, 255], last_4_digits: "4242", credit_limit_paise: 10_000_000 },
+      headers: { "X-Joy": "1" },
+    });
+    expect(card.ok()).toBe(true);
+    await page.goto("/");
 
-  const list = page.getByRole("list", { name: "Transactions" });
-  const tea = list.getByRole("listitem", { name: "Tea stall" });
-  // Remember for this payee.
-  const remember = tea.getByRole("checkbox", { name: "Remember for this payee" });
-  await expect(remember).toBeVisible();
-  await tall(tea.locator("label", { hasText: "Remember for this payee" }));
-  // Fix it.
-  const edit = tea.getByRole("button", { name: "Edit" });
-  await tall(edit);
-  await edit.click();
-  const fix = tea.getByRole("form", { name: "Fix Tea stall" });
-  await fix.getByLabel("Amount (₹)").fill("150");
-  await fix.getByRole("button", { name: "Save" }).click();
-  await expect(tea.getByText("−₹150")).toBeVisible();
+    const missing: string[] = [];
+    for (const [what, place, tab, steps, control] of FEATURES) {
+      try {
+        await from_today(page, place, tab, steps);
+        await expect(control(page)).toBeVisible({ timeout: 5_000 });
+      } catch {
+        missing.push(`${what} (${place} › ${tab ?? ""}${steps.length ? " › …" : ""})`);
+      }
+    }
+    expect(missing, "features with no control reachable from Today").toEqual([]);
+  });
 
-  // Search and filters.
-  const search = page.getByRole("searchbox", { name: "Search payee or amount" });
-  await tall(search);
-  await tall(page.getByRole("combobox", { name: "Account or card" }));
-  await tall(page.getByRole("combobox", { name: "Category", exact: true }));
-  await search.fill("nothing like it");
-  await expect(page.getByText("Nothing matches.")).toBeVisible();
-  await search.fill("tea");
-  await expect(tea).toBeVisible();
+  test("a person's page: dates, catch-ups, archive", async ({ page }) => {
+    await register(page, uniqueName("reachp"));
+    await from_today(page, "Us", "People", []);
+    await page.getByLabel("Name").fill("Person A");
+    await page.getByRole("button", { name: "Add person" }).click();
+    await from_today(page, "Us", "People", [{ link: /Person A/ }]);
+    await expect(page.getByRole("form", { name: "Add a date" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Caught up" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Archive" })).toBeVisible();
+  });
 
-  // Sort by payee, and re-file imported rows.
-  const sort = page.getByRole("link", { name: "Sort by payee" });
-  await tall(sort);
-  await sort.click();
-  await expect(page.getByRole("heading", { name: "Sort by payee", level: 1 })).toBeVisible();
-  const refile = page.getByRole("button", { name: "Re-file imported rows" });
-  await tall(refile);
-  await refile.click();
-  await expect(page.getByText("No imported rows changed.")).toBeVisible();
-});
+  test("batch A: spending's breakdown, search and filters, sort by payee, fixing a hand-typed payment, remember for this payee", async ({ page }) => {
+    await register(page, uniqueName("reacha"));
+    await post(page, "/api/account/create", { name: "Wallet", kind: "cash", balance: "1,000" });
+    await page.goto("/");
 
-test("batch A: add a card, its settings, a charge not posted yet, and delete it (refused while it pays a payment)", async ({ page }) => {
-  await register(page, uniqueName("reachc"));
-  await page.goto("/");
+    await from_today(page, "Money", "Spending", []);
+    await expect(page).toHaveURL(/\/money\/transactions$/);
+    // The breakdown, summed by the server.
+    await expect(page.getByRole("region", { name: "This pay period" })).toBeVisible();
+    // Add a hand-typed payment, then fix it.
+    await page.getByRole("button", { name: "Add a transaction" }).click();
+    const add = page.getByRole("form", { name: "Add a transaction" });
+    await add.getByLabel("Amount (₹)").fill("120");
+    await add.getByLabel("Payee").fill("Tea stall");
+    await add.getByLabel("Category").selectOption("food");
+    await add.getByRole("button", { name: "Add" }).click();
+    await expect(page.getByRole("status").filter({ hasText: "Added." })).toBeVisible();
 
-  await money(page, "Cards");
-  const addCard = page.getByRole("button", { name: "Add a card" });
-  await tall(addCard);
-  await addCard.click();
-  const form = page.getByRole("form", { name: "Add a card" });
-  await form.getByLabel("Name").fill("Reach Card");
-  await form.getByLabel("Statement day").fill("5");
-  await form.getByLabel("Due day").fill("25");
-  await form.getByLabel("Credit limit (₹)").fill("1,00,000");
-  await form.getByRole("button", { name: "Add card" }).click();
-  const row = page.getByRole("listitem").filter({ hasText: "Reach Card" });
-  await expect(row).toBeVisible();
-  await row.getByRole("link", { name: /Reach Card/ }).click();
-  await expect(page.getByRole("heading", { name: "Reach Card", level: 1 })).toBeVisible();
+    const list = page.getByRole("list", { name: "Transactions" });
+    const tea = list.getByRole("listitem", { name: "Tea stall" });
+    // Remember for this payee.
+    const remember = tea.getByRole("checkbox", { name: "Remember for this payee" });
+    await expect(remember).toBeVisible();
+    await tall(tea.locator("label", { hasText: "Remember for this payee" }));
+    // Fix it.
+    const edit = tea.getByRole("button", { name: "Edit" });
+    await tall(edit);
+    await edit.click();
+    const fix = tea.getByRole("form", { name: "Fix Tea stall" });
+    await fix.getByLabel("Amount (₹)").fill("150");
+    await fix.getByRole("button", { name: "Save" }).click();
+    await expect(tea.getByText("−₹150")).toBeVisible();
 
-  // Card settings: the limit typed in rupees, read by the server.
-  const editCard = page.getByRole("button", { name: "Edit card" });
-  await tall(editCard);
-  await editCard.click();
-  const settings = page.getByRole("form", { name: "Edit Reach Card" });
-  await expect(settings.getByLabel("Credit limit (₹)")).toHaveValue("100000");
-  await settings.getByLabel("Credit limit (₹)").fill("2,00,000");
-  await settings.getByRole("button", { name: "Save" }).click();
-  await expect(settings).toHaveCount(0);
+    // Search and filters.
+    const search = page.getByRole("searchbox", { name: "Search payee or amount" });
+    await tall(search);
+    await tall(page.getByRole("combobox", { name: "Account or card" }));
+    await tall(page.getByRole("combobox", { name: "Category", exact: true }));
+    await search.fill("nothing like it");
+    await expect(page.getByText("Nothing matches.")).toBeVisible();
+    await search.fill("tea");
+    await expect(tea).toBeVisible();
 
-  // A charge not posted yet.
-  const addCharge = page.getByRole("button", { name: "Add a charge" });
-  await tall(addCharge);
-  await addCharge.click();
-  const charge = page.getByRole("form", { name: "Add a charge not posted yet" });
-  await charge.getByLabel("What for").fill("Petrol");
-  await charge.getByLabel("Amount (₹)").fill("500");
-  await charge.getByRole("button", { name: "Add charge" }).click();
-  const petrol = page.getByRole("listitem").filter({ hasText: "Petrol" });
-  await expect(petrol).toBeVisible();
-  const clear = petrol.getByRole("button", { name: "Clear Petrol" });
-  await tall(clear);
-  await clear.click();
-  await expect(petrol).toHaveCount(0);
+    // Sort by payee, and re-file imported rows.
+    const sort = page.getByRole("link", { name: "Sort by payee" });
+    await tall(sort);
+    await sort.click();
+    await expect(page.getByRole("heading", { name: "Sort by payee", level: 1 })).toBeVisible();
+    const refile = page.getByRole("button", { name: "Re-file imported rows" });
+    await tall(refile);
+    await refile.click();
+    await expect(page.getByText("No imported rows changed.")).toBeVisible();
+  });
 
-  // A payment it pays keeps it: the server refuses and says what to do.
-  const cardId = page.url().split("/").pop()!;
-  await post(page, "/api/plan/commitment/create", { label: "Streaming", amount_paise: 64_900, day_of_month: 10, category: "subscriptions", frequency: "monthly", card_id: cardId });
-  const del = page.getByRole("button", { name: "Delete card" });
-  await tall(del);
-  await del.click();
-  await page.getByRole("button", { name: /Delete this card\?/ }).click();
-  await expect(page.getByRole("alert").filter({ hasText: "Streaming is paid by this card" })).toBeVisible();
-  await expect(page).toHaveURL(new RegExp(`/money/cards/${cardId}$`));
+  test("batch A: add a card, its settings, a charge not posted yet, and delete it (refused while it pays a payment)", async ({ page }) => {
+    await register(page, uniqueName("reachc"));
+    await page.goto("/");
+
+    await from_today(page, "Money", "Cards", []);
+    const addCard = page.getByRole("button", { name: "Add a card" });
+    await tall(addCard);
+    await addCard.click();
+    const form = page.getByRole("form", { name: "Add a card" });
+    await form.getByLabel("Name").fill("Reach Card");
+    await form.getByLabel("Statement day").fill("5");
+    await form.getByLabel("Due day").fill("25");
+    await form.getByLabel("Credit limit (₹)").fill("1,00,000");
+    await form.getByRole("button", { name: "Add card" }).click();
+    const row = page.getByRole("listitem").filter({ hasText: "Reach Card" });
+    await expect(row).toBeVisible();
+    await row.getByRole("link", { name: /Reach Card/ }).click();
+    await expect(page.getByRole("heading", { name: "Reach Card", level: 1 })).toBeVisible();
+
+    // Card settings: the limit typed in rupees, read by the server.
+    const editCard = page.getByRole("button", { name: "Edit card" });
+    await tall(editCard);
+    await editCard.click();
+    const settings = page.getByRole("form", { name: "Edit Reach Card" });
+    await expect(settings.getByLabel("Credit limit (₹)")).toHaveValue("100000");
+    await settings.getByLabel("Credit limit (₹)").fill("2,00,000");
+    await settings.getByRole("button", { name: "Save" }).click();
+    await expect(settings).toHaveCount(0);
+
+    // A charge not posted yet.
+    const addCharge = page.getByRole("button", { name: "Add a charge" });
+    await tall(addCharge);
+    await addCharge.click();
+    const charge = page.getByRole("form", { name: "Add a charge not posted yet" });
+    await charge.getByLabel("What for").fill("Petrol");
+    await charge.getByLabel("Amount (₹)").fill("500");
+    await charge.getByRole("button", { name: "Add charge" }).click();
+    const petrol = page.getByRole("listitem").filter({ hasText: "Petrol" });
+    await expect(petrol).toBeVisible();
+    const clear = petrol.getByRole("button", { name: "Clear Petrol" });
+    await tall(clear);
+    await clear.click();
+    await expect(petrol).toHaveCount(0);
+
+    // A payment it pays keeps it: the server refuses and says what to do.
+    const cardId = page.url().split("/").pop()!;
+    await post(page, "/api/plan/commitment/create", { label: "Streaming", amount_paise: 64_900, day_of_month: 10, category: "subscriptions", frequency: "monthly", card_id: cardId });
+    const del = page.getByRole("button", { name: "Delete card" });
+    await tall(del);
+    await del.click();
+    await page.getByRole("button", { name: /Delete this card\?/ }).click();
+    await expect(page.getByRole("alert").filter({ hasText: "Streaming is paid by this card" })).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`/money/cards/${cardId}$`));
+  });
 });

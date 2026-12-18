@@ -92,6 +92,8 @@ bun run e2e
 
 Rust tests: unit tests live beside the code and get a migrated database from `crate::test_support` (a copy of one template, never `migrate!()` per test). API tests are one binary, `tests/api/` (one module per area, shared harness in `tests/api/common.rs`); add new ones there, not as new `tests/*.rs` files, which each cost a link. Only tests that change process-wide state stay separate (`backup_restore`, `log_privacy`). `tests/api/read_routes.rs` calls every signed-in GET route on a new account and fails on any 5xx (a new route file joins its `ROUTE_FILES`). `tests/api/route_contract.rs` checks that every `/api/...` path written in `web/src` and `mcp/src` reaches a server route, so renaming a route means updating its callers in the same change. The whole Rust suite takes ~5 s warm; if it gets slow again, look for contention first (`sample` on the test process), not test count.
 
+Every user-facing feature has a line in `next/e2e/reach.spec.ts`: it is reached from Today by taps only, at phone width. A feature that is not in that test is not done.
+
 Browser tests: `bun run e2e` (Playwright; builds the web app and the server and drives them against a throw-away database). Each test gets its own client address because sign-ups are rate-limited per address.
 
 `target/` is cleaned by `scripts/tidy-target.sh` after a successful release when it passes 40 GB or 14 days (`bun run tidy`, `--force` to clean now).
