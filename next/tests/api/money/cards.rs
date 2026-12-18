@@ -664,7 +664,8 @@ async fn deleting_a_card_ends_its_emis_in_the_plan() {
     let t = app().await;
     let me = person(&t).await;
     let id = card(&t, &me, Some((23, 13)), None).await;
-    let emi = ok(&t, &me, "/api/card/emi/create", json!({"card_id": id, "label": "Phone", "monthly_paise": 100_000, "remaining_principal_paise": 600_000, "months_left": 6})).await["id"]
+    // Its last instalment is this month's: nothing runs past it, so the card may go (S6-T13).
+    let emi = ok(&t, &me, "/api/card/emi/create", json!({"card_id": id, "label": "Phone", "monthly_paise": 100_000, "remaining_principal_paise": 100_000, "months_left": 1})).await["id"]
         .as_str()
         .unwrap()
         .to_string();
@@ -808,6 +809,30 @@ async fn a_card_in_use_is_not_deleted() {
     assert_eq!(refused(&r), "This card holds ₹300 for a purchase its next bill will carry. Delete it once that bill is paid.");
     t.exec(&format!("DELETE FROM take_backs WHERE take_back_id = 'tb{id}'")).await;
     assert_eq!(post_as(&t, &me, "/api/card/delete", json!({"card_id": id})).await.status, StatusCode::OK);
+}
+
+/// S6-T13: a card is not deleted while one of its EMIs runs past this month; the answer names it.
+/// Ended (here, on the payments list: this month its last), the card may go.
+#[tokio::test]
+async fn a_card_with_an_emi_still_running_is_not_deleted() {
+    let t = app().await;
+    let me = person(&t).await;
+    let id = card(&t, &me, Some((23, 13)), None).await;
+    let new_emi = |label: &str, months: i64| json!({"card_id": id, "label": label, "monthly": "1000", "remaining_principal": "6000", "months_left": months});
+    let phone = ok(&t, &me, "/api/card/emi/create", new_emi("Phone", 6)).await["id"].as_str().unwrap().to_string();
+    let r = post_as(&t, &me, "/api/card/delete", json!({"card_id": id})).await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.text);
+    assert_eq!(r.json["message"], "Phone has instalments left on this card. End it first (on the card or on the payments list).");
+    ok(&t, &me, "/api/card/emi/create", new_emi("AC", 3)).await;
+    let r = post_as(&t, &me, "/api/card/delete", json!({"card_id": id})).await;
+    assert_eq!(r.json["message"], "AC, Phone have instalments left on this card. End them first (on the card or on the payments list).");
+    // Both ended: the AC's months left set to this one on the card, the phone's on the payments list.
+    let ac: String = sqlx::query_scalar("SELECT emi_id FROM card_emis WHERE card_id = ? AND label = 'AC'").bind(&id).fetch_one(&t.db).await.unwrap();
+    ok(&t, &me, "/api/card/emi/update", json!({"emi_id": ac, "label": "AC", "monthly": "1000", "remaining_principal": "1000", "months_left": 1})).await;
+    let mut body = get_as(&t, &me, "/api/plan/commitment/list").await.json.as_array().unwrap().iter().find(|c| c["commitment_id"] == phone.as_str()).unwrap().clone();
+    body["end_month"] = json!("2026-10");
+    ok(&t, &me, "/api/plan/commitment/update", body).await;
+    ok(&t, &me, "/api/card/delete", json!({"card_id": id})).await;
 }
 
 /// Batch A fix round 1: card settings saved with "Paid from: Not set" (the field left out) keep

@@ -169,7 +169,9 @@ pub struct CardRef {
     pub card_id: String,
 }
 
-/// `POST /api/card/delete`: its snapshots, EMIs and pending charges go with it.
+/// `POST /api/card/delete`: its snapshots, EMIs and pending charges go with it. Refused (422, saying
+/// what to do first) while it pays a running payment, has an EMI running past this month, has a bill
+/// unpaid or holds card money for a purchase not billed yet.
 pub async fn delete(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<CardRef>) -> Result<Json<CardId>, AppError> {
     let (mut tx, settled) = super::begin_write_settled(&state, &user_id).await?;
     if !card_is_theirs(&mut tx, &user_id, &p.card_id).await? {
@@ -183,6 +185,14 @@ pub async fn delete(State(state): State<AppState>, Extension((user_id, _)): User
         let names = paying.join(", ");
         let verb = if paying.len() == 1 { "is" } else { "are" };
         return Err(unprocessable(format!("{names} {verb} paid by this card. End those payments or move them to another card or account first.")));
+    }
+    // Nor while one of its EMIs runs past this month (S6-T13): deleting the card would end it with
+    // instalments the bank still bills. This month's own instalment may be its last.
+    let mut running: Vec<String> = db::emi_rows(&mut tx, &user_id, &p.card_id, state.today()).await?.into_iter().filter(|e| e.months_left > 1).map(|e| e.label).collect();
+    if !running.is_empty() {
+        running.sort();
+        let (verb, them) = if running.len() == 1 { ("has", "it") } else { ("have", "them") };
+        return Err(unprocessable(format!("{} {verb} instalments left on this card. End {them} first (on the card or on the payments list).", running.join(", "))));
     }
     if let Some(c) = settled.input.cards.iter().find(|c| c.card_id == p.card_id) {
         if c.due_now > 0 {
