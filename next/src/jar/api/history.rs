@@ -670,8 +670,13 @@ pub struct LinkBody {
 pub async fn link(State(s): State<AppState>, Extension((user_id, _)): User, Path(id): Path<i64>, Json(b): Json<LinkBody>) -> Result<Json<Go>, AppError> {
     let j = joy(&s, &user_id).await?;
     open_row(&s.db, &j.couple, id, Some(j.who), s.utc_offset_minutes).await?;
-    match db::link_txn(&mut *s.db.acquire().await?, &j.couple, &user_id, id, &b.txn_id).await? {
-        db::LinkOutcome::Linked => Ok(go(kept_to(id))),
+    // Immediate: the link reads the date, the debit and whether it is taken, then writes.
+    let mut tx = s.db.begin_with("BEGIN IMMEDIATE").await?;
+    match db::link_txn(&mut tx, &j.couple, &user_id, id, &b.txn_id).await? {
+        db::LinkOutcome::Linked => {
+            tx.commit().await?;
+            Ok(go(kept_to(id)))
+        }
         db::LinkOutcome::NoSuchTransaction => Err(crate::jar::common::not_found("No such transaction")),
         db::LinkOutcome::NoSuchDate => Err(missing()),
         db::LinkOutcome::Taken => Err(AppError(StatusCode::CONFLICT, "That payment is already linked to another date.".into())),

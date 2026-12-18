@@ -30,7 +30,7 @@ pub struct MonthQuery {
 }
 
 pub async fn month(State(state): State<AppState>, Extension((user_id, _)): User, Query(q): Query<MonthQuery>) -> Result<Json<MonthReview>, AppError> {
-    // A read-only transaction: nothing here settles or writes, and it is dropped without a commit.
+    // read-only transaction: nothing here settles or writes, and it is dropped without a commit.
     let mut tx = state.db.begin().await?;
     let incomes: Vec<_> = load_incomes(&mut tx, &user_id).await?.into_iter().map(|(_, i)| i).collect();
     if incomes.is_empty() {

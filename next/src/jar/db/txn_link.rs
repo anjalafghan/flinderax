@@ -106,8 +106,10 @@ pub enum LinkOutcome {
 
 /// Link `txn_id` to the date as one of its payments: the date's real cost becomes the sum of its
 /// linked payments, and the transaction is labelled a date and locked so a later re-sort leaves it alone.
-/// Inside a transaction already open on `db` it is a savepoint of it.
+/// `db` must be a transaction its caller opened with `BEGIN IMMEDIATE` (it reads, then writes):
+/// this is a savepoint of it, so a refusal leaves the caller's transaction as it was.
 pub async fn link_txn(db: &mut sqlx::SqliteConnection, couple: &str, user_id: &str, history_id: i64, txn_id: &str) -> sqlx::Result<LinkOutcome> {
+    // savepoint of the caller's immediate transaction (history::link, groups, ingest_text).
     let mut tx = sqlx::Connection::begin(db).await?;
     let date: Option<i64> = sqlx::query_scalar("SELECT id FROM joy_history WHERE id = ? AND couple_id = ? AND outcome = 'did_it'")
         .bind(history_id)

@@ -73,8 +73,13 @@ mod tests {
                     let text = std::fs::read_to_string(&path).unwrap();
                     let lines: Vec<&str> = text.lines().collect();
                     for (i, line) in lines.iter().enumerate() {
-                        // Spelled in two parts so this line does not match itself.
-                        if line.contains(concat!(".begin", "()")) && !(i > 0 && lines[i - 1].to_lowercase().contains("read-only")) {
+                        // Any deferred begin: on a pool, `Connection::` or `Acquire::`, split over
+                        // lines or not (`begin_with` is not one).
+                        // Spelled in parts so these lines do not match themselves. Allowed only
+                        // under a fixed marker: a read-only transaction, or a savepoint of one
+                        // every caller opened immediate.
+                        let marked = i > 0 && [concat!("// read-only ", "transaction"), concat!("// savepoint ", "of")].iter().any(|m| lines[i - 1].contains(m));
+                        if line.contains(concat!("begin", "(")) && !line.contains(concat!("fn be", "gin(")) && !marked {
                             bad.push(format!("{}:{}", path.display(), i + 1));
                         }
                     }
