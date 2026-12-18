@@ -16,6 +16,8 @@ use time::Date;
 pub const LIKELY_PERCENT: u8 = 60;
 const FRESH: Duration = Duration::from_secs(60 * 60);
 const RETRY_AFTER_ERROR: Duration = Duration::from_secs(10 * 60);
+/// How long the first look of the day waits for the forecast before carrying on without it.
+const FIRST_WAIT: Duration = Duration::from_millis(150);
 
 /// What the last lookup learned: the local day it is for, when, and the answer (None = unknown).
 #[derive(Clone, Copy)]
@@ -35,6 +37,8 @@ pub struct Weather {
     /// Where to look: between our two homes. None turns the feature off.
     at: Option<(f64, f64)>,
     client: reqwest::Client,
+    /// Open-Meteo, or a stand-in in tests.
+    base: String,
     /// Held only for a moment, never across the network call.
     cache: Mutex<Option<Entry>>,
     /// A refresh is in flight; others keep serving what they have.
@@ -60,7 +64,13 @@ impl Weather {
             .timeout(Duration::from_secs(2))
             .build()
             .expect("http client");
-        Self { at, client, cache: Mutex::new(None), refreshing: AtomicBool::new(false), fake }
+        Self { at, client, base: "https://api.open-meteo.com".into(), cache: Mutex::new(None), refreshing: AtomicBool::new(false), fake }
+    }
+
+    #[cfg(test)]
+    fn with_base(mut self, base: String) -> Self {
+        self.base = base;
+        self
     }
 
     /// Highest rain chance between 17:00 and 23:00 local time today, if we know it.
@@ -68,7 +78,8 @@ impl Weather {
     /// Never makes a caller wait on the network when it has anything to say: a fresh answer is
     /// returned as is; an expired one from today is returned at once while one background task
     /// refreshes it; and with nothing at all (first look of the day) the one caller who gets there
-    /// first fetches while everyone else carries on without a forecast.
+    /// first starts the fetch and waits for it at most FIRST_WAIT, while everyone else carries on
+    /// without a forecast.
     pub async fn tonight(self: &Arc<Self>, today: Date) -> Option<u8> {
         if self.fake.is_some() {
             return self.fake;
@@ -87,7 +98,12 @@ impl Weather {
             tokio::spawn(async move { me.refresh(lat, lng, today).await });
             return last_good;
         }
-        self.refresh(lat, lng, today).await
+        // First look of the day: the fetch runs on its own, and the caller waits for it only
+        // briefly (item 8: it took ~0.6 s on the jar's first load). A quick answer is used now; a
+        // slow one fills the cache for the next look, and this one goes without the rain hint.
+        let me = Arc::clone(self);
+        let fetch = tokio::spawn(async move { me.refresh(lat, lng, today).await });
+        tokio::time::timeout(FIRST_WAIT, fetch).await.ok().and_then(Result::ok).flatten()
     }
 
     /// Fetch, store, and let the next caller start a refresh again. Returns the new answer.
@@ -110,8 +126,9 @@ impl Weather {
 
     async fn fetch(&self, lat: f64, lng: f64) -> Option<u8> {
         let url = format!(
-            "https://api.open-meteo.com/v1/forecast?latitude={lat:.3}&longitude={lng:.3}\
-             &hourly=precipitation_probability&forecast_days=1&timezone=auto"
+            "{}/v1/forecast?latitude={lat:.3}&longitude={lng:.3}\
+             &hourly=precipitation_probability&forecast_days=1&timezone=auto",
+            self.base
         );
         let f: Forecast = self.client.get(url).send().await.ok()?.error_for_status().ok()?.json().await.ok()?;
         evening_max(&f.hourly)
@@ -170,6 +187,42 @@ mod tests {
         assert_eq!(fresh(&e, d1, t), None);
         let (e, t) = entry(d1, 5 * 60, None);
         assert_eq!(fresh(&e, d1, t), Some(None));
+    }
+
+    /// A forecast server that answers after `delay`: 80% at 20:00.
+    async fn slow_forecast(delay: Duration) -> String {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut sock, _)) = listener.accept().await else { return };
+                tokio::spawn(async move {
+                    let mut buf = [0u8; 2048];
+                    let _ = sock.read(&mut buf).await;
+                    tokio::time::sleep(delay).await;
+                    let body = r#"{"hourly":{"time":["2026-12-18T20:00"],"precipitation_probability":[80]}}"#;
+                    let _ = sock.write_all(format!("HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len()).as_bytes()).await;
+                });
+            }
+        });
+        format!("http://{addr}")
+    }
+
+    /// Item 8: the first look of the day never holds the jar up for the network. A quick answer is
+    /// still used at once; a slow one is waited on only briefly, and fills the cache for the next look.
+    #[tokio::test]
+    async fn the_first_look_waits_only_briefly() {
+        let today = time::macros::date!(2026 - 12 - 18);
+        let quick = Arc::new(Weather::new(Some((19.0, 73.0)), None).with_base(slow_forecast(Duration::from_millis(5)).await));
+        assert_eq!(quick.tonight(today).await, Some(80), "a quick answer is used at once, as before");
+
+        let slow = Arc::new(Weather::new(Some((19.0, 73.0)), None).with_base(slow_forecast(Duration::from_millis(800)).await));
+        let t = Instant::now();
+        assert_eq!(slow.tonight(today).await, None, "no forecast yet");
+        assert!(t.elapsed() < Duration::from_millis(400), "waited {:?}", t.elapsed());
+        tokio::time::sleep(Duration::from_millis(1_000)).await;
+        assert_eq!(slow.tonight(today).await, Some(80), "the fetch carried on and filled the cache");
     }
 
     #[test]

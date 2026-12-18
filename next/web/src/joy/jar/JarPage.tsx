@@ -21,6 +21,7 @@ import {
 import { Link } from "react-router-dom";
 import "./jar-scope.css";
 import { jarApi, type DecideView, type PickCard } from "./api";
+import { makeEarly, onJarPage } from "./early";
 import { createChoreo } from "./choreo";
 import DayPlanView from "./DayPlanView";
 import { attachDrag, attachPress } from "./drag";
@@ -44,6 +45,9 @@ import Sentence from "./Sentence";
 import { setJarHead } from "@/layout/jarHead";
 import { magnitude, newShake, shakeStep } from "./shake";
 import { dragPose, MOST, swipeOutcome } from "./swipe";
+
+/** Opened on the jar: its data is asked for now, beside the couple check, not after it (item 8). */
+const firstJar = makeEarly(jarApi.jar, onJarPage());
 
 type View =
   | { kind: "none"; key: number }
@@ -152,8 +156,8 @@ export default function JarPage() {
   /* ── load the jar ──────────────────────────────────────── */
   const load = useCallback(() => {
     setError(false);
-    jarApi
-      .jar()
+    // The first load takes the answer asked for when this code loaded; later ones ask afresh.
+    firstJar()
       .then((d) => {
         if (!alive.current) return;
         setData(d);

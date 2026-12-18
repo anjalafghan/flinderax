@@ -4,8 +4,12 @@ import "./styles/index.css";
 import "./styles/app.css";
 import { Gate } from "./components/Gate";
 import { pageKey } from "./paths";
+// The jar is the index page: loaded with Dates itself, so there is one Suspense wait, not two.
+import JarPage from "./jar/JarPage";
+import { preloadJarFonts } from "./jar/early";
 
-const JarPage = lazy(() => import("./jar/JarPage"));
+// Opened on a Dates page: its fonts are fetched now, beside the code and the data.
+if (typeof location !== "undefined" && location.pathname.startsWith("/joy")) preloadJarFonts();
 const SlipsPage = lazy(() => import("./pages/SlipsPage"));
 const SlipFormPage = lazy(() => import("./pages/SlipFormPage"));
 const MiddlePage = lazy(() => import("./pages/MiddlePage"));

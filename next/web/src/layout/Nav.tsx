@@ -6,6 +6,7 @@ import { ModeToggle } from "@/components/ui/mode-toggle";
 import { JoyMark } from "@/layout/JoyMark";
 import { useJarHead, type JarHead } from "@/layout/jarHead";
 import { SubTabs } from "@/layout/SubTabs";
+import { preloadDates } from "@/joy/preload";
 import { PLACES, placeFor, placeLabel, subTabFor, subTabsFor, todayLabel } from "@/layout/places";
 
 /** Dates' own faces, for the jar's chrome: Chewy for its titles, Sniglet for its labels. */
@@ -104,7 +105,13 @@ function Sidebar() {
             const jarPlace = p.to === "/joy";
             const hasTabs = open && tabs.length > 0;
             return (
-              <div key={p.to} className="flex flex-col gap-1">
+              <div
+                key={p.to}
+                className="flex flex-col gap-1"
+                // Reaching for Us starts fetching the Dates code (item 8).
+                onPointerEnter={jarPlace ? preloadDates : undefined}
+                onTouchStart={jarPlace ? preloadDates : undefined}
+              >
                 <RailLink
                   to={p.to}
                   on={open && !onSub}
@@ -227,6 +234,8 @@ export function TabBar() {
             key={p.to}
             to={p.to}
             viewTransition
+            onPointerEnter={p.to === "/joy" ? preloadDates : undefined}
+            onTouchStart={p.to === "/joy" ? preloadDates : undefined}
             aria-current={active ? "page" : undefined}
             className={cn(
               "flex flex-col items-center justify-center gap-0.5 rounded-input py-1 text-label-sm no-underline transition-colors duration-180 ease-state",

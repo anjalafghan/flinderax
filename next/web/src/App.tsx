@@ -1,4 +1,4 @@
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import { Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom";
 
 import { useOutbox } from "@/hooks/useOutbox";
@@ -9,6 +9,7 @@ import ProtectedRoute from "@/layout/ProtectedRoute";
 import { Nav, TabBar } from "@/layout/Nav";
 import { useAuth } from "@/context/AuthContext";
 import { SectionTheme } from "@/theme/SectionTheme";
+import { loadDates, preloadDates } from "@/joy/preload";
 
 const AuthPage = lazy(() => import("./pages/Auth"));
 const TodayPage = lazy(() => import("./pages/Today"));
@@ -32,7 +33,7 @@ const HealthPage = lazy(() => import("./me/Health"));
 const ReviewPage = lazy(() => import("./me/Review"));
 const PeoplePage = lazy(() => import("./people/People"));
 const PersonPage = lazy(() => import("./people/Person"));
-const DatesApp = lazy(() => import("./joy/DatesApp"));
+const DatesApp = lazy(loadDates);
 const EnvelopePage = lazy(() => import("./joy/pages/EnvelopePage"));
 
 /** The signed-in shell: the nav around the page. */
@@ -54,6 +55,16 @@ function App() {
   const { pathname } = useLocation();
   // Below lg the tab bar sits at the bottom, so pages leave room for it; from lg the sidebar takes the left edge.
   const showTabs = isAuthenticated && pathname !== "/auth" && !pathname.startsWith("/joy/e/");
+  // Signed in: fetch the Dates code once the page is idle, so Us opens without waiting for it.
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    if (typeof requestIdleCallback === "function") {
+      const id = requestIdleCallback(preloadDates, { timeout: 5000 });
+      return () => cancelIdleCallback(id);
+    }
+    const t = setTimeout(preloadDates, 2000);
+    return () => clearTimeout(t);
+  }, [isAuthenticated]);
 
   return (
     <SectionTheme>
