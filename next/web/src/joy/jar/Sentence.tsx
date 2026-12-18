@@ -6,7 +6,7 @@ import { useEffect, useRef } from "react";
 import { Link } from "react-router-dom";
 
 import type { DecideView, Opt } from "./api";
-import { toggleSetting, toggleStart, type Filters } from "./form";
+import { budgetLabel, toggleSetting, toggleStart, type Filters } from "./form";
 
 const SETTING_WORDS: Record<string, string> = {
   day_trip: "a day trip",
@@ -75,9 +75,8 @@ export default function Sentence({
   const bothIn = v.middle.both_in;
   const selectedWhen = v.whens.find((o) => o.value === f.when)?.label ?? "Tonight";
   const selectedMood = v.tags.find((o) => o.value === f.tag)?.label ?? "Any mood";
-  // The budget as typed (the server reads it when drawing); blank or nought is any budget.
-  const budgetText = f.budget.trim().replace(/^₹\s*/, "");
-  const budgetLabel = budgetText && !/^[0.,\s]*$/.test(budgetText) ? `₹${budgetText}` : "Any budget";
+  // The budget as typed, when it is one the server reads; else any budget.
+  const budget = budgetLabel(f.budget);
   const preferenceCount = [
     f.settings.length > 0,
     f.max_duration !== "",
@@ -160,7 +159,7 @@ export default function Sentence({
         <summary>
           <span className="jar-preferences-copy">
             <strong>Make it fit tonight</strong>
-            <span>{selectedWhen} · {budgetLabel} · {selectedMood}</span>
+            <span>{selectedWhen} · {budget} · {selectedMood}</span>
           </span>
           <span className="jar-preferences-action">
             <span className="visually-hidden">{preferenceCount ? `${preferenceCount} set` : "Preferences"}</span>

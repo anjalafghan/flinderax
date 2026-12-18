@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   applyRelax,
+  budgetLabel,
   compact,
   EMPTY_FILTERS,
   filtersToForm,
@@ -134,5 +135,16 @@ describe("stamp date", () => {
   test("the server's date wins; otherwise today, as Joy stamps it", () => {
     expect(stampDate("14 · 10 · 2026")).toBe("14 · 10 · 2026");
     expect(stampDate("", new Date(2026, 10, 8))).toBe("08 · 11 · 2026");
+  });
+});
+
+describe("budgetLabel", () => {
+  // Says what the draw will read: an amount the server takes, else any budget (review m4).
+  test("an amount is shown as typed", () => {
+    expect(budgetLabel("1,500")).toBe("₹1,500");
+    expect(budgetLabel(" ₹ 2000.5 ")).toBe("₹2000.5");
+  });
+  test("blank, nought or not an amount is any budget", () => {
+    for (const t of ["", "  ", "0", "0.00", "abc", "12.345", "-500", "1.2.3", "₹"]) expect(budgetLabel(t)).toBe("Any budget");
   });
 });

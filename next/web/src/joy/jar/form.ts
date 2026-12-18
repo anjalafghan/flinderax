@@ -137,3 +137,14 @@ export const stampDate = (server: string, now = new Date()) =>
   [now.getDate(), now.getMonth() + 1, now.getFullYear()]
     .map((n) => String(n).padStart(2, "0"))
     .join(" · ");
+
+/**
+ * The sentence's budget word for what was typed. The server reads the budget when drawing
+ * (`validate::paise_from_text`; anything else is no budget), so only the shape it takes, an amount
+ * of digits and commas with at most two decimals, above nought, shows as "₹…" (review m4).
+ */
+export function budgetLabel(typed: string): string {
+  const text = typed.trim().replace(/^₹\s*/, "");
+  const plain = /^[\d,\s]*(\.\d{0,2})?$/.test(text) && /\d/.test(text);
+  return plain && /[1-9]/.test(text) ? `₹${text}` : "Any budget";
+}
