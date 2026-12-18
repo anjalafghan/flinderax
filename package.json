@@ -21,7 +21,8 @@
     "next:dev": "bash next/scripts/dev-prod.sh",
     "next:e2e": "playwright test -c next/e2e/playwright.config.ts",
     "next:compare": "cd next/compare && SQLX_OFFLINE=true cargo run --release --",
-    "next:deploy": "cd next && fly deploy --depot=false",
+    "next:deploy": "bash next/scripts/build-prebuilt.sh && cd next/target/deploy-stage && fly deploy --depot=false",
+    "next:deploy:source": "cd next && fly deploy --depot=false",
     "next:image-smoke": "bash next/scripts/image-smoke.sh",
     "next:cutover-verify": "bash next/scripts/cutover-verify.sh"
   },

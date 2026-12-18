@@ -371,7 +371,7 @@ and removes the copy. `joy-app.db` is only ever read, so it stays the rollback.
 ### 5. Redeploy without the flag
 
 As soon as 4.1 and 4.2 pass: `cd next && fly deploy --depot=false 2>&1 | tee
-../logs/cutover/redeploy.txt; cd ..` (`bun run next:deploy` is the same). The `-e` value stays in
+../logs/cutover/redeploy.txt; cd ..` (`bun run next:deploy:source` is the same; `next:deploy` ships the same code, built on the Mac). The `-e` value stays in
 the machine's config until this deploy; the marker already refuses a second import, and this takes
 the flag away too. Check: the logs show no `cutover import` line and `Serving API and web app`;
 `curl -fsS https://joy.fly.dev/healthz` → `ok`; `fly machine status <machine-id> -a joy -d | grep -c

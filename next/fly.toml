@@ -1,7 +1,8 @@
 # fly.toml for next: the rebuilt app, served at https://joy.fly.dev (Fly app `joy`, the same app and
 # volume as the old one, whose config becomes fly.old-app.toml at cutover).
 #
-# Deploy: `bun run next:deploy` (cd next && fly deploy --depot=false). The cutover deploy alone adds
+# Deploy: `bun run next:deploy` (built on the Mac, then fly deploy from next/target/deploy-stage;
+# `bun run next:deploy:source` builds everything in Docker from next/). The cutover deploy alone adds
 # `-e JOY_CUTOVER_IMPORT=1`: on that boot the entrypoint imports /data/joy-app.db (the old app's
 # database, only ever read; it stays as the rollback) into /data/next.db. The flag is never set here,
 # so no later deploy imports again; without /data/next.db the app refuses to start.
