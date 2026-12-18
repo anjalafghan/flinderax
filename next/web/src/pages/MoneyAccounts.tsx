@@ -1,18 +1,20 @@
 import { useEffect } from "react";
 import { useLocation } from "react-router-dom";
 
+import { buttonClass } from "@/components/ui/button-class";
 import { Panel } from "@/components/ui/panel";
 import { EarmarkBar } from "@/money/EarmarkBar";
 import { RecentMoves } from "@/money/reserve/RecentMoves";
 import { SpareCard } from "@/money/reserve/SpareCard";
 import { TransfersIn } from "@/money/reserve/TransfersIn";
 import { StatementImport } from "@/money/StatementImport";
+import { AccountsSection } from "@/money/plan/AccountsSection";
 import { partlySeen, unseenByAccount, useMoves, usePlan } from "@/money/api";
 import { useWants } from "@/money/wants/api";
 
 /**
- * Money, Accounts: what each rupee in each account is for; then the reserve's cards (spare money and
- * its plan, money moved in to name, recent moves) and a statement import.
+ * Money, Accounts: what each rupee in each account is for; adding and editing an account; then the
+ * reserve's cards (spare money and its plan, money moved in to name, recent moves) and a statement import.
  */
 export default function MoneyAccountsPage() {
   const plan = usePlan();
@@ -30,11 +32,16 @@ export default function MoneyAccountsPage() {
       {plan.data && (
         <>
           <section aria-labelledby="accounts-h" className="flex flex-col gap-3">
-            <div className="flex flex-col gap-1">
-              <h1 id="accounts-h" className="m-0 text-page-title text-foreground">
-                Accounts
-              </h1>
-              <p className="m-0 text-body-sm text-muted-foreground">what each rupee is for</p>
+            <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
+              <div className="flex flex-col gap-1">
+                <h1 id="accounts-h" className="m-0 text-page-title text-foreground">
+                  Accounts
+                </h1>
+                <p className="m-0 text-body-sm text-muted-foreground">what each rupee is for</p>
+              </div>
+              <a href="#new-account" className={buttonClass({ variant: "outline", size: "sm" })}>
+                Add an account
+              </a>
             </div>
             {plan.data.accounts.map((a) => (
               <EarmarkBar
@@ -46,6 +53,7 @@ export default function MoneyAccountsPage() {
               />
             ))}
           </section>
+          <AccountsSection />
           <TransfersIn />
           <SpareCard />
           <RecentMoves />

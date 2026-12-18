@@ -4,13 +4,14 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import api from "@/services/api";
-import type { MonthReview, AuditView, CreateToken, CreatedToken, HealthOut, KeyStatus, NewKey, TokenView } from "@/services/generated";
+import type { MonthReview, AuditView, CreateToken, CreatedToken, HealthOut, KeyStatus, LinkOut, NewKey, TokenView } from "@/services/generated";
 
 export const meKeys = {
   /** The token list; the audit sits under it, so a change to tokens refreshes both. */
   tokens: ["tokens"] as const,
   audit: ["tokens", "audit"] as const,
   ingestKey: ["ingest", "key"] as const,
+  calendar: ["reminders", "link"] as const,
 };
 
 export const useTokens = () => useQuery({ queryKey: meKeys.tokens, queryFn: () => api.get<TokenView[]>("/api/tokens").then((r) => r.data) });
@@ -62,6 +63,15 @@ export const useRevokeToken = () => {
   const post = usePost<Record<string, never>, { ok: boolean }>(meKeys.tokens);
   return { ...post, submit: (id: string) => post.submit(`/api/tokens/${encodeURIComponent(id)}/revoke`, {}) };
 };
+/** The private calendar link (made on first read). */
+export const useCalendarLink = () => useQuery({ queryKey: meKeys.calendar, queryFn: () => api.get<LinkOut>("/api/reminders/link").then((r) => r.data) });
+
+/** A new calendar link: the old one stops working at once. */
+export const useNewCalendarLink = () => {
+  const post = usePost<Record<string, never>, LinkOut>(meKeys.calendar);
+  return { ...post, submit: () => post.submit("/api/reminders/link/reset", {}) };
+};
+
 export const useRotateKey = () => {
   const post = usePost<Record<string, never>, NewKey>(
     meKeys.ingestKey,

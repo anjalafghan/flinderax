@@ -15,6 +15,7 @@ pub mod notes;
 pub mod pairing;
 pub mod payees;
 pub mod people;
+pub mod reminders;
 pub mod review;
 pub mod statement;
 pub mod today;

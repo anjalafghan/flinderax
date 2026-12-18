@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { cleanup, screen } from "@testing-library/react";
+import { cleanup, screen, within } from "@testing-library/react";
 
 import { plan } from "@/money/pots/testData";
 import { mockApi, renderPage } from "@/test/page";
@@ -35,5 +35,15 @@ describe("Money, Accounts", () => {
     expect(await screen.findByRole("heading", { name: "Spare money in Kotak" })).toBeTruthy();
     expect(await screen.findByRole("heading", { name: "Money moved into Kotak" })).toBeTruthy();
     expect(await screen.findByRole("heading", { name: "Recent moves" })).toBeTruthy();
+  });
+
+  test("accounts are added and edited here: a button at the top jumps to the add form", async () => {
+    mockApi({ "/api/dashboard/summary": plan, "/api/moves/list": [], "/api/wants": { envelopes: [] }, "/api/accounts": [] });
+    renderPage(<MoneyAccountsPage />);
+    const jump = await screen.findByRole("link", { name: "Add an account" });
+    expect(jump.getAttribute("href")).toBe("#new-account");
+    const section = screen.getByRole("region", { name: "Add or edit an account" });
+    expect(section.id).toBe("add-account");
+    expect(within(section).getByRole("form", { name: "Add account" }).id).toBe("new-account");
   });
 });

@@ -388,7 +388,9 @@ async fn old_feed_link_still_answers() {
     assert_eq!(r.headers["content-type"], "text/calendar; charset=utf-8");
     assert_eq!(r.headers["cache-control"], "private, no-store");
     assert!(r.text.starts_with("BEGIN:VCALENDAR\r\nVERSION:2.0\r\n") && r.text.ends_with("END:VCALENDAR\r\n"), "{}", r.text);
-    assert!(!r.text.contains("BEGIN:VEVENT"), "no events until Stage 4");
+    // A new account has no people or cards yet: only the weekly check.
+    assert_eq!(r.text.matches("BEGIN:VEVENT").count(), 1, "{}", r.text);
+    assert!(r.text.contains("SUMMARY:Weekly check\r\n"), "{}", r.text);
 
     let unknown = "f".repeat(64);
     assert_eq!(t.get(&format!("/api/public/reminders/{unknown}.ics")).await.status, StatusCode::NOT_FOUND);

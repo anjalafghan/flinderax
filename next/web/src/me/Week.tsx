@@ -53,7 +53,7 @@ function WeekRows({ title, w }: { title: string; w: WeekView }) {
       <table className="w-full border-collapse text-body-sm">
         <thead>
           <tr>
-            <th className="text-left font-normal text-muted-foreground" />
+            <th className="text-left font-normal text-muted-foreground max-md:hidden" />
             {w.days.map((d) => (
               <th key={d.day} className="font-normal text-muted-foreground">
                 {weekday(d.day).slice(0, 3)}
@@ -62,16 +62,22 @@ function WeekRows({ title, w }: { title: string; w: WeekView }) {
           </tr>
         </thead>
         <tbody>
-          {HABITS.map(([habit, label]) => (
+          {HABITS.flatMap(([habit, label]) => [
+            // On a phone the name sits on its own row, so seven 44px ticks fit across.
+            <tr key={`${habit}-name`} className="md:hidden">
+              <th colSpan={7} className="pt-2 text-left font-normal">
+                {label}
+              </th>
+            </tr>,
             <tr key={habit}>
-              <th className="text-left font-normal">{label}</th>
+              <th className="text-left font-normal max-md:hidden">{label}</th>
               {w.days.map((d) => (
                 <td key={d.day} className="py-1 text-center">
                   <Tick d={d} habit={habit} label={label} />
                 </td>
               ))}
-            </tr>
-          ))}
+            </tr>,
+          ])}
         </tbody>
       </table>
       <p className="m-0 text-body-sm text-muted-foreground">

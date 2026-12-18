@@ -3,8 +3,8 @@
 //! * `GET /api/reminders/link` → `{url}`: the person's private feed URL, made on first use.
 //! * `POST /api/reminders/link/reset` → `{url}`: a new token; the old URL stops working at once.
 //! * `GET /api/public/reminders/{token}.ics`: no login, keyed only by the unguessable token. A known
-//!   token gets a valid, empty `VCALENDAR` (its events, people's dates and the weekly check, come
-//!   back with Stage 4); anything else is 404. Links imported from the old app keep working.
+//!   token gets the person's calendar (`rules::reminders`: people's dates without names, card bills,
+//!   the weekly check); anything else is 404. Links imported from the old app keep working.
 
 use axum::{
     extract::{Path, State},
@@ -23,6 +23,7 @@ use crate::{
         error::AppError,
     },
     jar::common::hex,
+    rules::reminders as rules,
     state::AppState,
     time::to_rfc3339,
 };
@@ -53,8 +54,6 @@ fn feed_url(state: &AppState, token: &str) -> String {
     format!("{}/api/public/reminders/{token}.ics", state.public_url.trim_end_matches('/'))
 }
 
-/// The feed's calendar: the old header, no events yet (Stage 4 brings them back).
-const EMPTY_FEED: &str = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//joy//reminders//EN\r\nX-WR-CALNAME:joy reminders\r\nREFRESH-INTERVAL;VALUE=DURATION:PT12H\r\nX-PUBLISHED-TTL:PT12H\r\nEND:VCALENDAR\r\n";
 
 /// `GET /api/reminders/link`.
 async fn link(State(state): State<AppState>, Extension((user_id, _)): User) -> Result<Json<LinkOut>, AppError> {
@@ -75,10 +74,14 @@ async fn reset(State(state): State<AppState>, Extension((user_id, _)): User) -> 
 async fn feed(State(state): State<AppState>, Path(file): Path<String>) -> Result<Response, AppError> {
     let Some(token) = token_from_file(&file) else { return Ok(StatusCode::NOT_FOUND.into_response()) };
     let mut conn = state.db.acquire().await?;
-    if db::owner_of(&mut conn, token).await?.is_none() {
-        return Ok(StatusCode::NOT_FOUND.into_response());
-    }
-    Ok(([(header::CONTENT_TYPE, "text/calendar; charset=utf-8"), (header::CACHE_CONTROL, "private, no-store")], EMPTY_FEED).into_response())
+    let Some(user_id) = db::owner_of(&mut conn, token).await? else { return Ok(StatusCode::NOT_FOUND.into_response()) };
+    let dates = db::person_dates(&mut conn, &user_id).await?;
+    let cards = db::card_dues(&mut conn, &user_id).await?;
+    let week_start = crate::db::week::settings(&mut conn, &user_id).await?.week_start;
+    let events = rules::events(state.today(), week_start, &dates, &cards, state.public_url.trim_end_matches('/'));
+    let now = state.now().to_offset(time::UtcOffset::UTC);
+    let stamp = format!("{:04}{:02}{:02}T{:02}{:02}{:02}Z", now.year(), u8::from(now.month()), now.day(), now.hour(), now.minute(), now.second());
+    Ok(([(header::CONTENT_TYPE, "text/calendar; charset=utf-8"), (header::CACHE_CONTROL, "private, no-store")], rules::render(&events, &stamp)).into_response())
 }
 
 /// The link (signed in) and the feed (public).
@@ -104,11 +107,5 @@ mod tests {
         assert_eq!(token_from_file(&t), None, "suffix required");
         assert_eq!(token_from_file(&format!("{}.ics", t.to_uppercase())), None);
         assert_eq!(token_from_file("short.ics"), None);
-    }
-
-    #[test]
-    fn the_empty_feed_is_a_calendar() {
-        assert!(EMPTY_FEED.starts_with("BEGIN:VCALENDAR\r\nVERSION:2.0\r\n") && EMPTY_FEED.ends_with("END:VCALENDAR\r\n"));
-        assert!(EMPTY_FEED.lines().all(|l| l.len() <= 75));
     }
 }
