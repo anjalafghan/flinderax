@@ -376,11 +376,16 @@ async fn apply_closing_balance(
         }
         // The closing balance, plus any move dated after the statement's end.
         res.balance_updated = Some(BalanceUpdated { account_name, balance_paise });
-    } else if let Some((name, kept, set_on)) = store::statement::known_balance(conn, user_id, account_id, utc_offset_minutes).await?
-        // Same number: nothing to point out.
-        && kept != bal
-    {
-        res.balance_kept = Some(BalanceKept { account_name: name, balance_paise: kept, set_on, statement_paise: bal, statement_on: on });
+    } else {
+        // Older than the account's figure: not applied, but it may explain that figure's check
+        // (item 9: a credit joy heard of only from this statement).
+        checks::rejudge(&mut *conn, account_id, bal, &as_of, received.at).await?;
+        if let Some((name, kept, set_on)) = store::statement::known_balance(conn, user_id, account_id, utc_offset_minutes).await?
+            // Same number: nothing to point out.
+            && kept != bal
+        {
+            res.balance_kept = Some(BalanceKept { account_name: name, balance_paise: kept, set_on, statement_paise: bal, statement_on: on });
+        }
     }
     Ok(())
 }

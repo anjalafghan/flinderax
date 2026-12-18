@@ -361,3 +361,39 @@ async fn a_failed_statement_import_saves_no_layout() {
     assert_eq!(r.status, StatusCode::OK, "{}", r.text);
     assert_eq!(layouts(&t, &s).await, 1);
 }
+
+/// Item 9 (production, 13 Dec): ₹10,000 left HDFC by text and reached Kotak, but joy only learnt of
+/// the Kotak credit from a statement pasted after a typed Kotak figure. The typed figure was checked
+/// against what joy knew then (₹20,000 against ₹30,000), and the statement, older than that figure,
+/// never revisited the check, so "joy expected ₹20,000" stayed. The statement's own closing figure
+/// explains it: the check is judged again from it. The balance moves once (the typed figure has the
+/// money), and a tap for the same money later moves nothing more.
+#[tokio::test]
+async fn a_statement_older_than_a_typed_figure_explains_its_check() {
+    let t = app_at(None, NOW).await;
+    let s = person(&t).await;
+    let p = seed(&t, &s).await;
+    let kotak = format!("{p}kotak");
+    let day11 = app_at(Some(t.db.clone()), datetime!(2026-12-11 10:00:00 UTC)).await;
+    paste(&day11, &s, "Rs.10000 debited from A/c X1111 on 11Dec26 trf to SELF Refno 430512340911.").await;
+    let hdfc_after = balance(&t, &format!("{p}hdfc")).await;
+    // 13 Dec: Kotak typed at ₹30,000; joy knew of nothing in, so it expected ₹20,000.
+    let day13 = app_at(Some(t.db.clone()), datetime!(2026-12-13 05:30:00 UTC)).await;
+    let r = post_as(&day13, &s, "/api/account/update_balance", json!({"account_id": kotak, "balance": "30000"})).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(account(&summary(&day13, &s).await, &kotak)["bank_check"]["diff_paise"], 1_000_000);
+    // Then Kotak's statement: the ₹10,000 credit on 11 Dec, closing ₹30,000.
+    let csv = format!("{HEADER}11/12/26,UPI-SELF-HDFC-612345670911-ADJUST,11/12/26,,10000.00,612345670911,30000.00\r\n");
+    let r = post_as(&day13, &s, "/api/ingest/statement", json!({ "csv": csv, "account_id": kotak })).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert!(r.json["balance_updated"].is_null(), "the typed figure is newer: {}", r.text);
+    let plan = summary(&day13, &s).await;
+    assert!(account(&plan, &kotak)["bank_check"].is_null(), "the statement explains the difference: {}", account(&plan, &kotak));
+    assert_eq!(checks(&t, &kotak).await.last().copied(), Some((3_000_000, 3_000_000)));
+    assert_eq!((balance(&t, &kotak).await, balance(&t, &format!("{p}hdfc")).await), (3_000_000, hdfc_after), "moved once, by the typed figure");
+    // A tap for the same money afterwards is the bank's rows' already: nothing moves again.
+    let r = post_as(&day13, &s, "/api/moves/record", json!({"kind": "allocation", "key": "2026-12-01", "amount_paise": 1_000_000, "mode": "moved",
+        "from_account_id": format!("{p}hdfc"), "to_account_id": kotak})).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!((balance(&t, &kotak).await, balance(&t, &format!("{p}hdfc")).await), (3_000_000, hdfc_after), "the tap moved nothing twice");
+}
