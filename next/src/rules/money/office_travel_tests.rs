@@ -176,3 +176,41 @@ fn a_top_up_pays_only_once_and_only_with_its_wallets_credit() {
     i.bank_rows.push(row("top-wallet-2", WALLET, false, 30_000, "transfer"));
     assert_eq!(spend_seen(&i, date!(2026 - 09 - 30), i.today).spread_paid, [("office".to_string(), 30_000)]);
 }
+
+/// December as data (no special code): the usual budget A is paused through this month and a
+/// one-month budget B, ending this month, holds what is left. B alone takes the office travel debits
+/// and top-ups; A holds nothing. Next period A holds its full amount and B is gone.
+fn paused_and_one_month(today: Date) -> PlanInput {
+    use super::calendar::month_index;
+    let mut i = base();
+    i.today = today;
+    i.commitments.retain(|c| c.id != "office");
+    let oct = month_index(date!(2026 - 10 - 01));
+    let a = CommitmentIn { id: "a".into(), spread: true, category: "office_travel".into(), paused_until: Some(oct), ..commitment("office travel", 1_084, 1, Some(HDFC), Bucket::Needs) };
+    let b = CommitmentIn { id: "b".into(), spread: true, category: "office_travel".into(), end_month: Some(oct), ..commitment("office travel December", 400, 1, Some(HDFC), Bucket::Needs) };
+    // A first, so a paused A taking debits would show.
+    i.commitments.extend([a, b]);
+    i
+}
+
+fn holds(p: &Plan, id: &str) -> Option<i64> {
+    p.fixed.iter().find(|f| f.commitment_id == id).map(|f| f.left_paise)
+}
+
+#[test]
+fn a_paused_budget_takes_nothing_while_a_one_month_budget_takes_it_all() {
+    let mut i = paused_and_one_month(date!(2026 - 10 - 05));
+    rickshaw(&mut i);
+    top_up(&mut i);
+    fare(&mut i);
+    let seen = spend_seen(&i, date!(2026 - 09 - 30), i.today);
+    assert_eq!(seen.spread_paid, [("a".to_string(), 0), ("b".to_string(), 34_000)]);
+    let p = plan(&i);
+    assert_eq!(holds(&p, "a"), None, "A holds nothing while paused");
+    assert_eq!(holds(&p, "b"), Some(6_000), "₹400 less the ₹40 rickshaw and the ₹300 top-up");
+
+    // The next period: A holds its whole ₹1,084 again; B has ended.
+    let p = plan(&paused_and_one_month(date!(2026 - 11 - 05)));
+    assert_eq!(holds(&p, "a"), Some(108_400));
+    assert_eq!(holds(&p, "b"), None);
+}

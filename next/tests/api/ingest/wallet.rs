@@ -224,3 +224,33 @@ async fn a_top_up_into_the_rail_wallet_pays_the_office_travel_budget() {
     assert_eq!((wallet["balance_paise"].as_i64(), wallet["free"]["paise"].as_i64()), (Some(28_500), Some(0)), "{wallet}");
     assert_eq!(after["safe_to_spend"]["paise"], before["safe_to_spend"]["paise"], "free money never moved");
 }
+
+/// S7-T3: the payments API takes a budget paid in bits with a pause or a last month, as December's
+/// two office travel budgets are set up (no special code).
+#[tokio::test]
+async fn the_payments_api_takes_spread_paused_until_and_end_month() {
+    let t = super::app().await;
+    let s = person(&t).await;
+    let h = hdfc(&t, &s).await;
+    let mut ids = Vec::new();
+    for body in [
+        json!({"label": "office travel", "amount": "1,084", "day_of_month": 1, "account_id": h, "category": "office_travel", "bucket": "needs", "frequency": "monthly", "spread": true, "paused_until": "2026-12"}),
+        json!({"label": "office travel December", "amount": "360", "day_of_month": 1, "account_id": h, "category": "office_travel", "bucket": "needs", "frequency": "monthly", "spread": true, "end_month": "2026-12"}),
+    ] {
+        let r = post_as(&t, &s, "/api/plan/commitment/create", body).await;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+        ids.push(r.json["id"].as_str().unwrap().to_string());
+    }
+    let row = |id: String| {
+        let db = t.db.clone();
+        async move {
+            sqlx::query_as::<_, (i64, bool, Option<String>, Option<String>, String)>("SELECT amount_paise, spread, paused_until, end_month, category FROM commitments WHERE commitment_id = ?")
+                .bind(id)
+                .fetch_one(&db)
+                .await
+                .unwrap()
+        }
+    };
+    assert_eq!(row(ids[0].clone()).await, (108_400, true, Some("2026-12".into()), None, "office_travel".into()));
+    assert_eq!(row(ids[1].clone()).await, (36_000, true, None, Some("2026-12".into()), "office_travel".into()));
+}

@@ -137,6 +137,16 @@ describe("payment tools", () => {
     expect(posts(calls)[1]!.b).not.toHaveProperty("amount_paise");
   });
 
+  test("save sets up a budget paid in bits: spread, its last month and a pause (S7-T3)", async () => {
+    const calls: Call[] = [];
+    const { call } = await connect(["money:read", "money:write"], calls);
+    const args = { label: "office travel December", amount_rupees: "360", bucket: "needs", category: "office_travel", frequency: "monthly", day: 1, paid_by_account_id: "hdfc", spread: true, end_month: "2026-12" };
+    await call("money_payment_save", args);
+    expect(posts(calls)[0]!.b).toMatchObject({ spread: true, end_month: "2026-12", category: "office_travel" });
+    await call("money_payment_save", { commitment_id: "ac", paused_until: "2026-12", spread: false });
+    expect(posts(calls)[1]!.b).toMatchObject({ spread: false, paused_until: "2026-12" });
+  });
+
   test("a payment paid by both an account and a card is refused before sending", async () => {
     const calls: Call[] = [];
     const { call } = await connect(["money:read", "money:write"], calls);

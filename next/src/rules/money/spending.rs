@@ -10,7 +10,7 @@ use serde::Serialize;
 use time::{Date, Duration};
 
 use super::budget::Budget;
-use super::calendar::commitment_dates;
+use super::calendar::{commitment_dates, day_in_month_offset, month_index};
 use super::envelopes::back_from_envelopes;
 use super::input::{BankRow, Bucket, CommitmentIn, PlanInput, Role};
 use super::period::{scale, Period};
@@ -237,7 +237,7 @@ pub fn spend_seen_rows(input: &PlanInput, bank_rows: &[BankRow], from: Date, to:
     order.sort_by_key(|&i| (rows[i].on, i));
     let mut spread_paid = Vec::new();
     for c in input.commitments.iter().filter(|c| c.spread && c.active && !c.id.is_empty()) {
-        let owed = (commitment_dates(c, from, to + Duration::days(1)).len().max(1) as i64).saturating_mul(c.amount);
+        let owed = (spread_times(c, from, to) as i64).saturating_mul(c.amount);
         let mut got = 0i64;
         for a in input.answered_bills.iter().filter(|a| a.commitment_id == c.id && a.on >= from && a.on <= to) {
             got = got.saturating_add(a.amount.max(0).min(owed.saturating_sub(got).max(0)));
@@ -315,6 +315,24 @@ pub fn used_on_budgets(input: &PlanInput, from: Date, to: Date) -> Vec<(String, 
         }
     }
     by
+}
+
+/// How many times a spread payment falls due in a window from `from` to `to`: its due dates in it,
+/// else those in the month from `from` (a pay period's due date may still be ahead), else once —
+/// unless it is paused, ended or not started in the month that month ends in (S7-T3: a paused
+/// budget, or a one-month budget after its month, takes no debits; before, it took them anyway).
+fn spread_times(c: &CommitmentIn, from: Date, to: Date) -> usize {
+    let seen = commitment_dates(c, from, to + Duration::days(1)).len();
+    if seen > 0 {
+        return seen;
+    }
+    let month_later = day_in_month_offset(from, 1, from.day());
+    let ahead = commitment_dates(c, from, month_later).len();
+    if ahead > 0 {
+        return ahead;
+    }
+    let mi = month_index(month_later);
+    usize::from(c.active && c.in_range(mi) && !c.is_paused(mi))
 }
 
 /// What [`spending_of`] counts as spent from `from` to `to`, by category: (category, paise, rows).
