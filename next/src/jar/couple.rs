@@ -124,7 +124,7 @@ pub async fn create(State(state): State<AppState>, Extension((user_id, _)): User
     }
     let couple = nanoid!();
     let name = sqlx::query_scalar!("SELECT user_name FROM users WHERE user_id = ?", user_id).fetch_one(&state.db).await?;
-    let mut tx = state.db.begin().await?;
+    let mut tx = state.db.begin_with("BEGIN IMMEDIATE").await?;
     sqlx::query!("INSERT INTO couples (couple_id, user_0) VALUES (?, ?)", couple, user_id).execute(&mut *tx).await?;
     sqlx::query!("INSERT INTO joy_settings (couple_id, key, value) VALUES (?, 'PERSON_A', ?)", couple, name)
         .execute(&mut *tx)
@@ -165,7 +165,7 @@ pub async fn invite(State(state): State<AppState>, Extension((user_id, _)): User
     let code = new_code();
     let hash = hash_code(&code);
     let expires = format!("+{INVITE_DAYS} days");
-    let mut tx = state.db.begin().await?;
+    let mut tx = state.db.begin_with("BEGIN IMMEDIATE").await?;
     sqlx::query!("DELETE FROM couple_invites WHERE couple_id = ? AND used_at IS NULL", couple).execute(&mut *tx).await?;
     sqlx::query!(
         "INSERT INTO couple_invites (code_hash, couple_id, expires_at) VALUES (?, ?, datetime('now', ?))",
@@ -197,7 +197,7 @@ pub async fn join(
         return Err(AppError(StatusCode::TOO_MANY_REQUESTS, "Too many tries. Wait a minute and check the code.".into()));
     }
     let hash = hash_code(&p.code);
-    let mut tx = state.db.begin().await?;
+    let mut tx = state.db.begin_with("BEGIN IMMEDIATE").await?;
     let couple = sqlx::query_scalar!(
         r#"SELECT couple_id AS "couple_id!" FROM couple_invites
            WHERE code_hash = ? AND used_at IS NULL AND expires_at > datetime('now')"#,
@@ -283,7 +283,7 @@ pub async fn remove_couple_photos(photos_root: &std::path::Path, couple: &str) {
 /// Leaves the couple: your slot empties and the shared history stays with your partner. When
 /// nobody is left, Dates is deleted with everything in it, photos included.
 pub async fn leave(State(state): State<AppState>, Extension((user_id, _)): User) -> Result<Json<Done>, AppError> {
-    let mut tx = state.db.begin().await?;
+    let mut tx = state.db.begin_with("BEGIN IMMEDIATE").await?;
     let emptied = leave_in_tx(&mut tx, &user_id).await?.ok_or_else(|| not_found("You're not in Dates"))?;
     tx.commit().await?;
     if let Some(couple) = emptied {

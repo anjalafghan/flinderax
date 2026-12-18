@@ -101,7 +101,7 @@ async fn label_dates(db: &sqlx::SqlitePool, user_id: &str, payload: &JoyPayload)
         return Ok(0);
     }
     let mut changed = 0;
-    let mut tx = db.begin().await?;
+    let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
     for id in ids {
         changed += sqlx::query!(
             "UPDATE transactions SET category = 'dates' WHERE txn_id = ? AND user_id = ? AND category_locked = 0",

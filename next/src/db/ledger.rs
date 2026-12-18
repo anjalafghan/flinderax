@@ -432,7 +432,7 @@ pub async fn recompute_rails(db: &sqlx::SqlitePool) -> sqlx::Result<u64> {
     type Stored = (String, String, Option<String>, Option<String>, Option<String>);
     let rows: Vec<Stored> = sqlx::query_as("SELECT txn_id, direction, raw_text, merchant, rail FROM transactions").fetch_all(db).await?;
     let mut changed = 0;
-    let mut tx = db.begin().await?;
+    let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
     for (txn_id, direction, raw, merchant, stored) in rows {
         let rail = rail_of(Direction::parse(&direction), raw.as_deref(), merchant.as_deref());
         if rail != Rail::parse(stored.as_deref()) {

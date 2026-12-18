@@ -33,7 +33,7 @@ pub async fn set_plan_b(db: &SqlitePool, couple: &str, history_id: i64, plan_b: 
 /// Go with Plan B instead: the kept date becomes the other slip, and the original becomes its
 /// Plan B (so swapping back is one more tap). Done counts follow the slip we're really doing.
 pub async fn swap_plan_b(db: &SqlitePool, couple: &str, history_id: i64) -> sqlx::Result<bool> {
-    let mut tx = db.begin().await?;
+    let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
     let row: Option<(i64, Option<i64>)> = sqlx::query_as(
         "SELECT activity_id, plan_b FROM joy_history
          WHERE id = ? AND couple_id = ? AND outcome = 'did_it'
@@ -90,7 +90,7 @@ pub async fn task_counts(db: &SqlitePool, couple: &str) -> sqlx::Result<[i64; 2]
 
 /// Deal a date's jobs (who, task, due). Only the first deal counts: a double tap adds nothing.
 pub async fn add_tasks(db: &SqlitePool, couple: &str, history_id: i64, tasks: &[(usize, String, String)]) -> sqlx::Result<()> {
-    let mut tx = db.begin().await?;
+    let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
     let already: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM joy_tasks WHERE history_id = ?1)
              OR NOT EXISTS (SELECT 1 FROM joy_history WHERE id = ?1 AND couple_id = ?2)",

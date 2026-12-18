@@ -293,6 +293,7 @@ pub struct Planned {
 /// once and each sees a settled state.
 pub async fn open_plan(state: &AppState, user_id: &str) -> Result<Planned, AppError> {
     let (today, now, offset) = (state.today(), state.now(), state.utc_offset_minutes);
+    // Read-only (deferred): it only looks, and is rolled back when there is something to settle.
     let mut tx = state.db.begin().await?;
     if let Some(s) = settled(&mut tx, user_id, today, now, offset, Mode::Look).await? {
         return Ok(Planned { tx, input: s.input, plan: s.plan });

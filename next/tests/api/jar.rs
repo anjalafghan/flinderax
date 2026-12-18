@@ -195,3 +195,64 @@ fn tokens_issued_before_the_upgrade_still_parse() {
     assert_eq!(claims["role"], "user");
     assert_eq!(claims["tv"], 3);
 }
+
+/// `/api/couple/join` while other people write: it read the invite in a deferred transaction and
+/// then wrote, so a write committed in between left it with a stale snapshot (SQLITE_BUSY_SNAPSHOT,
+/// which the busy timeout does not wait out) and a 500. A real WAL file with several connections,
+/// as in production.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn join_survives_concurrent_writes() {
+    let dir = std::env::temp_dir().join(format!("joy-join-race-{}-{}", std::process::id(), nanoid::nanoid!(8)));
+    std::fs::create_dir_all(&dir).unwrap();
+    let url = format!("sqlite://{}", dir.join("race.db").display());
+    let db = joy_next::db::connect_and_migrate(&url).await.unwrap();
+    let t = TestApp { app: build_router(AppState::for_tests(db.clone())), db: db.clone() };
+    const PAIRS: usize = 12;
+    let mut pairs = Vec::new();
+    // Each person from an address of their own: sign-ups are limited per address.
+    let person = async |label: &str| {
+        let n = common::COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let (name, ip) = (format!("{label}{n}"), format!("10.88.{}.{}", n / 250, n % 250));
+        let creds = json!({"user_name": name, "user_password": common::PASSWORD, "signup_code": common::SIGNUP_CODE});
+        let from = [("fly-client-ip", ip.as_str())];
+        assert_eq!(t.call(axum::http::Method::POST, "/api/common/register", &from, Some(creds.clone())).await.status, StatusCode::OK);
+        let login = t.call(axum::http::Method::POST, "/api/common/login", &from, Some(creds)).await;
+        login.json["access_token"].as_str().unwrap().to_string()
+    };
+    for _ in 0..PAIRS {
+        let (a, b) = (person("racea").await, person("raceb").await);
+        assert!(post_as(&t, "/api/couple/create", &a, json!({})).await.status.is_success());
+        let code = post_as(&t, "/api/couple/invite", &a, json!({})).await.json["code"].as_str().unwrap().to_string();
+        pairs.push((b, code));
+    }
+    // Someone else keeps writing the whole time.
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let writer = {
+        let (db, stop) = (db.clone(), stop.clone());
+        tokio::spawn(async move {
+            while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                sqlx::query("UPDATE couple_invites SET expires_at = expires_at").execute(&db).await.unwrap();
+                tokio::task::yield_now().await;
+            }
+        })
+    };
+    let joins: Vec<_> = pairs
+        .into_iter()
+        .map(|(token, code)| {
+            let t = t.clone();
+            tokio::spawn(async move { post_as(&t, "/api/couple/join", &token, json!({"code": code})).await })
+        })
+        .collect();
+    let mut results = Vec::new();
+    for j in joins {
+        results.push(j.await.unwrap());
+    }
+    stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    writer.await.unwrap();
+    for r in results {
+        assert!(r.status.is_success(), "{}: {}", r.status, r.text);
+    }
+    assert_eq!(t.scalar("SELECT COUNT(*) FROM couples WHERE user_1 IS NOT NULL").await, PAIRS as i64);
+    db.close().await;
+    let _ = std::fs::remove_dir_all(&dir);
+}

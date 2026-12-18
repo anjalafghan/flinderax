@@ -58,6 +58,34 @@ pub async fn connect_and_migrate(database_url: &str) -> anyhow::Result<SqlitePoo
 
 #[cfg(test)]
 mod tests {
+    /// A write transaction starts `BEGIN IMMEDIATE`. A deferred one that reads first and then writes
+    /// fails at once with SQLITE_BUSY_SNAPSHOT when another connection committed in between (the
+    /// busy timeout does not wait that out): the flaky 500 from `/api/couple/join` under load. Only
+    /// a read-only transaction, marked so on the line before, may stay deferred.
+    #[test]
+    fn write_transactions_begin_immediate() {
+        fn walk(dir: &std::path::Path, bad: &mut Vec<String>) {
+            for entry in std::fs::read_dir(dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    walk(&path, bad);
+                } else if path.extension().is_some_and(|e| e == "rs") {
+                    let text = std::fs::read_to_string(&path).unwrap();
+                    let lines: Vec<&str> = text.lines().collect();
+                    for (i, line) in lines.iter().enumerate() {
+                        // Spelled in two parts so this line does not match itself.
+                        if line.contains(concat!(".begin", "()")) && !(i > 0 && lines[i - 1].to_lowercase().contains("read-only")) {
+                            bad.push(format!("{}:{}", path.display(), i + 1));
+                        }
+                    }
+                }
+            }
+        }
+        let mut bad = Vec::new();
+        walk(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut bad);
+        assert!(bad.is_empty(), "use begin_with(\"BEGIN IMMEDIATE\") for a write: {bad:?}");
+    }
+
     #[tokio::test]
     async fn a_new_file_is_created_migrated_and_keeps_foreign_keys() {
         let dir = std::env::temp_dir().join(format!("joy-next-db-{}", std::process::id()));

@@ -303,7 +303,7 @@ pub async fn save(db: &SqlitePool, couple: &str, id: Option<i64>, a: &ActivityIn
     let month = |s: &str| s.trim().parse::<i64>().ok().filter(|m| (1..=12).contains(m));
     let season = month(&a.season_from).zip(month(&a.season_to));
     // The slip and its pairs are saved together or not at all.
-    let mut tx = db.begin().await?;
+    let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
     let done = sqlx::query(sql)
         .bind(a.title.split_whitespace().collect::<Vec<_>>().join(" "))
         .bind(a.notes.trim())
@@ -428,7 +428,7 @@ pub async fn set_archived(db: &SqlitePool, couple: &str, id: i64, archived: bool
 /// is archived instead, so its dates, memories, tasks and jar spend survive. Returns `true` when
 /// the row was really deleted and `false` when it was archived.
 pub async fn delete(db: &SqlitePool, couple: &str, id: i64) -> sqlx::Result<bool> {
-    let mut tx = db.begin().await?;
+    let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
     let has_history: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM joy_history WHERE activity_id = ?1 OR plan_b = ?1)",
     )
@@ -543,7 +543,7 @@ pub async fn orphan_surprises(tx: &mut sqlx::SqliteConnection, couple: &str, slo
 }
 
 pub async fn record(db: &SqlitePool, couple: &str, id: i64, did_it: bool) -> sqlx::Result<()> {
-    let mut tx = db.begin().await?;
+    let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
     let inserted = sqlx::query(
         "INSERT INTO joy_history (couple_id, activity_id, outcome)
          SELECT ?1, id, ?3 FROM joy_activities WHERE id = ?2 AND couple_id = ?1",
@@ -609,7 +609,7 @@ pub async fn log_draw(db: &SqlitePool, couple: &str, id: i64, who: usize, probab
 /// it only damps the slip for a few days (`last_skipped_at`).
 pub async fn put_back(db: &SqlitePool, couple: &str, id: i64, who: usize, reason: &str) -> sqlx::Result<()> {
     let reason = if PUT_BACK_REASONS.contains(&reason) { reason } else { "" };
-    let mut tx = db.begin().await?;
+    let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
     let n = sqlx::query(
         "INSERT INTO joy_peeks (couple_id, activity_id, who, reason)
          SELECT ?1, id, ?3, ?4 FROM joy_activities WHERE id = ?2 AND couple_id = ?1",
@@ -645,7 +645,7 @@ pub async fn accept_many(
     drawn_by: Option<usize>,
     surprise: bool,
 ) -> sqlx::Result<Vec<i64>> {
-    let mut tx = db.begin().await?;
+    let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
     let mut accepted = Vec::with_capacity(ids.len());
     for id in ids {
         // One statement, so two concurrent taps can't both pass the "recent?" check.
@@ -740,7 +740,7 @@ pub async fn keep_custom(
     cost: Option<i64>,
     offset_minutes: i64,
 ) -> sqlx::Result<i64> {
-    let mut tx = db.begin().await?;
+    let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
     let id = keep_custom_in(&mut tx, couple, drawn_by, title, place, setting, on, cost, offset_minutes).await?;
     tx.commit().await?;
     Ok(id)
@@ -845,7 +845,7 @@ pub async fn custom_to_jar(db: &SqlitePool, couple: &str, id: i64) -> sqlx::Resu
 /// Moves a kept date to the day it really happened (`on`, "YYYY-MM-DD"). False when it isn't this
 /// couple's kept date, or it is a regular night and that regular already has a night on `on`.
 pub async fn set_kept_day(db: &SqlitePool, couple: &str, id: i64, on: &str, offset_minutes: i64) -> sqlx::Result<bool> {
-    let mut tx = db.begin().await?;
+    let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
     let moved = sqlx::query(
         "UPDATE joy_history SET picked_at = MIN(CAST(strftime('%s', ?1 || ' 12:00:00') AS INTEGER) - ?4 * 60, unixepoch()), planned_at = NULL
           WHERE id = ?2 AND couple_id = ?3 AND outcome = 'did_it'",
@@ -1025,7 +1025,7 @@ pub async fn set_planned_cost(db: &SqlitePool, couple: &str, id: i64, cost: i64)
 /// time are derived from what's left (see `COLS`), so the picker's weighting stays right.
 /// Its two lines go with it.
 pub async fn delete_history(db: &SqlitePool, couple: &str, id: i64) -> sqlx::Result<()> {
-    let mut tx = db.begin().await?;
+    let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
     let activity: Option<i64> = sqlx::query_scalar("SELECT activity_id FROM joy_history WHERE id = ? AND couple_id = ?")
         .bind(id)
         .bind(couple)
@@ -1058,7 +1058,7 @@ pub async fn delete_history(db: &SqlitePool, couple: &str, id: i64) -> sqlx::Res
 /// Record what a kept date really cost (None clears it). Optionally teach the slip:
 /// set its estimate to the real cost, so future draws and budget filters are closer.
 pub async fn set_actual(db: &SqlitePool, couple: &str, id: i64, actual: Option<i64>, update_estimate: bool) -> sqlx::Result<()> {
-    let mut tx = db.begin().await?;
+    let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
     sqlx::query("UPDATE joy_history SET actual_cost = ? WHERE id = ? AND couple_id = ? AND outcome = 'did_it'")
         .bind(actual)
         .bind(id)
@@ -1135,7 +1135,7 @@ pub async fn photo_by_id(db: &SqlitePool, history_id: i64, photo_id: i64) -> sql
 /// Records a stored file as the date's newest photo. `None` when the date isn't this couple's or
 /// it already holds [`MAX_PHOTOS_PER_DATE`].
 pub async fn add_photo(db: &SqlitePool, couple: &str, history_id: i64, file: &str) -> sqlx::Result<Option<i64>> {
-    let mut tx = db.begin().await?;
+    let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
     let n: Option<i64> = sqlx::query_scalar(
         "SELECT (SELECT COUNT(*) FROM joy_history_photos WHERE history_id = h.id) FROM joy_history h WHERE h.id = ? AND h.couple_id = ?",
     )
@@ -1161,7 +1161,7 @@ pub async fn add_photo(db: &SqlitePool, couple: &str, history_id: i64, file: &st
 /// Forgets one photo; returns its file so the caller can remove it. Keeps `has_photo` true while
 /// any photo is left.
 pub async fn remove_photo(db: &SqlitePool, couple: &str, history_id: i64, photo_id: i64) -> sqlx::Result<Option<String>> {
-    let mut tx = db.begin().await?;
+    let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
     let file: Option<String> = sqlx::query_scalar(
         "SELECT p.file FROM joy_history_photos p JOIN joy_history h ON h.id = p.history_id
          WHERE p.id = ? AND p.history_id = ? AND h.couple_id = ?",

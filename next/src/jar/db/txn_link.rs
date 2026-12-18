@@ -170,7 +170,7 @@ async fn set_cost_from_links(tx: &mut sqlx::SqliteConnection, couple: &str, hist
 /// Each unlinked transaction is unlocked and sorted again later. Payments still linked set the cost;
 /// with none left the date keeps the cost it had.
 pub async fn unlink_txn(db: &SqlitePool, couple: &str, user_id: &str, history_id: i64, txn_id: Option<&str>) -> sqlx::Result<bool> {
-    let mut tx = db.begin().await?;
+    let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
     let gone: Vec<String> = sqlx::query_scalar(
         "SELECT l.txn_id FROM joy_history_txns l
            JOIN joy_history h ON h.id = l.history_id AND h.couple_id = ?2

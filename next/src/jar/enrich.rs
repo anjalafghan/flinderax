@@ -148,7 +148,7 @@ pub async fn run(db: &SqlitePool, dry: bool) -> sqlx::Result<Vec<(i64, String, F
     let titles: std::collections::HashMap<i64, String> = rows.iter().map(|r| (r.id, r.title.clone())).collect();
     let fills = plan(&rows);
     if !dry {
-        let mut tx = db.begin().await?;
+        let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
         for (id, fill) in &fills {
             match fill {
                 Fill::Coords(lat, lng) => {
