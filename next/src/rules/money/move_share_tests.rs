@@ -173,3 +173,39 @@ proptest! {
         }
     }
 }
+
+/// Bug 1 (19 Dec, S7-T26): saved money in raises this month's goal shares, but only from its own
+/// day. A move made before it landed is shared under the plan without it, so a move that went
+/// beyond the goals then (the rest was plain savings) never takes goal money it did not move, and
+/// an answered withdrawal between them keeps the draws it had.
+#[test]
+fn money_in_never_reshares_a_move_made_before_it() {
+    let mut i = dated_gold();
+    i.goals[1].target = 5_000_000;
+    let alloc = plan(&i).budget.allocation_paise;
+    let at_1 = "2026-12-01T03:00:00Z";
+    let base = with_moves(i, vec![mv(1, at_1, alloc + 2_000_000)]);
+    let mut saved = base.clone();
+    saved.bank_rows.push(crate::rules::money::input::BankRow {
+        txn_id: "in".into(),
+        on: date!(2026 - 12 - 10),
+        amount: 3_179_721,
+        debit: false,
+        account_id: crate::rules::money::test_fixtures::HDFC.into(),
+        role: crate::rules::money::input::Role::Spending,
+        spends: true,
+        category: crate::rules::money::money_in::SAVE.into(),
+        pass_through: false,
+        moved: false,
+    });
+    assert!(plan(&saved).budget.allocation_paise > alloc, "the saved money joins this month's savings");
+    let rows = |i: &PlanInput| rows_of(&shares(i, 0, &[]), "tap:m1").into_iter().map(|(t, p)| (t.clone(), p)).collect::<Vec<_>>();
+    assert_eq!(rows(&saved), rows(&base), "move 1 was made before the money came in");
+    // A move on or after the money's day takes it to the goals, all of it: what move 1 put beyond
+    // the goals then stays savings.
+    let mut later = saved.clone();
+    later.allocation.moves.push(mv(2, "2026-12-10T06:00:00Z", 3_179_721));
+    later.allocation.moved += 3_179_721;
+    let s = shares(&later, 0, &[]);
+    assert_eq!(rows_of(&s, "tap:m2").iter().map(|r| r.1).sum::<i64>(), 3_179_721, "{s:?}");
+}

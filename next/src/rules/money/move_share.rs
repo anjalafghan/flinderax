@@ -72,35 +72,46 @@ pub struct MoveShare {
     pub paise: i64,
 }
 
-/// Every move's rows ([`fill`] at its cumulative amount less at the one before it), each under the
-/// plan as it stood when the move landed: [`PlanInput::as_moved`] when an answer is dated after it,
-/// else the plan as it stands. Rows of 0 are left out.
+/// Every move's rows: what [`fill`] at its cumulative amount adds on top of the rows of the moves
+/// before it, each under the plan as it stood when the move landed: [`PlanInput::as_moved`] when an
+/// answer is dated after it, and without saved money in that came after its day (S7-T26), else the
+/// plan as it stands. Rows of 0 are left out.
 pub fn shares(input: &PlanInput, to_archived: i64, frozen: &[(String, i64)]) -> Vec<MoveShare> {
     shares_with(input, &plan(input).budget, to_archived, frozen)
 }
 
 /// [`shares`] with today's budget already worked out (`now`).
 pub fn shares_with(input: &PlanInput, now: &Budget, to_archived: i64, frozen: &[(String, i64)]) -> Vec<MoveShare> {
-    let mut out = Vec::new();
-    // The plan at each move, cached by how many answers it keeps (later moves keep at least as many).
-    let mut cached: Option<(usize, Budget)> = None;
+    // S7-T26: saved money in counts from its own day. A move before it is shared without it, so it
+    // never takes goal money it did not move (an answered withdrawal between them keeps its draws).
+    let saved_after = |r: &super::input::BankRow, day: time::Date| !r.debit && r.role == super::input::Role::Spending && r.category == super::money_in::SAVE && r.on > day;
+    let mut out: Vec<MoveShare> = Vec::new();
+    // The plan at each move, cached by how many answers and saved money-in rows it leaves out
+    // (later moves leave out no more).
+    let mut cached: Option<((usize, usize), Budget)> = None;
     let mut before = 0i64;
     for m in &input.allocation.moves {
         let after = |txn: &str| input.dated.instants.iter().any(|w| w.txn_id == txn && w.at > m.at);
         let later = input.answers.iter().filter(|a| after(&a.txn_id)).count();
-        let b = if later == 0 {
+        let key = (later, input.bank_rows.iter().filter(|r| saved_after(r, m.day)).count());
+        let b = if key == (0, 0) {
             now
         } else {
-            if cached.as_ref().is_none_or(|c| c.0 != later) {
-                cached = Some((later, plan(&input.as_moved(&m.at)).budget));
+            if cached.as_ref().is_none_or(|c| c.0 != key) {
+                let mut then = input.as_moved(&m.at);
+                then.bank_rows.retain(|r| !saved_after(r, m.day));
+                cached = Some((key, plan(&then).budget));
             }
             &cached.as_ref().expect("cached").1
         };
         let upto = before.saturating_add(m.amount.max(0));
-        let was = fill(b, before, to_archived, frozen);
+        // What it adds on top of what the moves before it gave (they may have been shared under a
+        // plan without money in that came since), never taking any back, never more than it moved.
+        let mut left = m.amount.max(0);
         for (target, paise) in fill(b, upto, to_archived, frozen) {
-            let had = was.iter().find(|w| w.0 == target).map_or(0, |w| w.1);
-            let paise = paise - had;
+            let had = out.iter().filter(|r| r.target == target).map(|r| r.paise).fold(0i64, i64::saturating_add);
+            let paise = paise.saturating_sub(had).clamp(0, left);
+            left -= paise;
             if paise != 0 {
                 out.push(MoveShare { move_ref: m.move_ref.clone(), target, paise });
             }
