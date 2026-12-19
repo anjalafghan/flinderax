@@ -405,6 +405,7 @@
         "in_hand_paise": 4301699,
         "short_paise": 2716901
       },
+      "money_in": [],
       "month_line": "₹0 left for you until 30 Oct · ₹35,067 is held for card bills.",
       "next_period": {
         "arrives": "2026-10-30",
@@ -1277,6 +1278,7 @@
         "in_hand_paise": 4301699,
         "short_paise": 0
       },
+      "money_in": [],
       "month_line": "On track: ₹7,949.99 left for you until 5 Nov.",
       "next_period": {
         "arrives": "2026-11-05",
@@ -2120,6 +2122,7 @@
         "in_hand_paise": 4301699,
         "short_paise": 0
       },
+      "money_in": [],
       "month_line": "On track: ₹7,181 left for you until 30 Oct.",
       "next_period": {
         "arrives": "2026-10-30",
@@ -2930,6 +2933,7 @@
         "in_hand_paise": 4301699,
         "short_paise": 0
       },
+      "money_in": [],
       "month_line": "On track: ₹7,949.99 left for you until 5 Jan.",
       "next_period": {
         "arrives": "2027-01-05",
@@ -3784,6 +3788,7 @@
         "in_hand_paise": 4301699,
         "short_paise": 0
       },
+      "money_in": [],
       "month_line": "On track: ₹6,949.99 left for you until 5 Mar.",
       "next_period": {
         "arrives": "2027-03-05",
@@ -4552,6 +4557,7 @@
         "in_hand_paise": 2000000,
         "short_paise": 8816100
       },
+      "money_in": [],
       "month_line": "₹0 left for you until 30 Oct · ₹46,042 is held for card bills.",
       "next_period": {
         "arrives": "2026-10-30",
@@ -5433,6 +5439,7 @@
         "in_hand_paise": 150000,
         "short_paise": 6868600
       },
+      "money_in": [],
       "month_line": "Savings are on track; spending is ₹78,819 over, and your allowance starts again on 30 Oct.",
       "next_period": {
         "arrives": "2026-10-30",
@@ -6318,6 +6325,7 @@
         "in_hand_paise": 4301699,
         "short_paise": 2716901
       },
+      "money_in": [],
       "month_line": "₹0 left for you until 30 Oct · ₹35,067 is held for card bills.",
       "next_period": {
         "arrives": "2026-10-30",
@@ -7208,6 +7216,7 @@
         "in_hand_paise": 4301699,
         "short_paise": 2716901
       },
+      "money_in": [],
       "month_line": "₹0 left for you until 30 Oct · ₹35,067 is held for card bills.",
       "next_period": {
         "arrives": "2026-10-30",
@@ -7777,6 +7786,7 @@
         "in_hand_paise": 0,
         "short_paise": 0
       },
+      "money_in": [],
       "month_line": "₹0 left for you until 4 Nov.",
       "next_period": null,
       "order": [
@@ -8529,6 +8539,7 @@
         "in_hand_paise": 90000000,
         "short_paise": 0
       },
+      "money_in": [],
       "month_line": "On track: ₹7,181 left for you until 30 Oct.",
       "next_period": {
         "arrives": "2026-10-30",
@@ -9443,6 +9454,7 @@
         "in_hand_paise": 90000000,
         "short_paise": 0
       },
+      "money_in": [],
       "month_line": "On track: ₹7,181 left for you until 30 Oct.",
       "next_period": {
         "arrives": "2026-10-30",
@@ -10338,6 +10350,7 @@
         "in_hand_paise": 10000,
         "short_paise": 7008600
       },
+      "money_in": [],
       "month_line": "₹0 left for you until 30 Oct · ₹35,067 is held for card bills.",
       "next_period": {
         "arrives": "2026-10-30",
@@ -11246,6 +11259,7 @@
         "in_hand_paise": 4301699,
         "short_paise": 1502501
       },
+      "money_in": [],
       "month_line": "₹0 left for you until 30 Oct · ₹30,000 is held for SIP.",
       "next_period": {
         "arrives": "2026-10-30",
@@ -12052,6 +12066,7 @@
         "in_hand_paise": 3500000,
         "short_paise": 0
       },
+      "money_in": [],
       "month_line": "Spending is on track; savings are ₹6,839 short of what they hold for goals and bills.",
       "next_period": {
         "arrives": "2026-12-30",

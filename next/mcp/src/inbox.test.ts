@@ -23,7 +23,7 @@ test("masking hides account, card and phone numbers but keeps amounts and dates"
 test("the categories are next's (rules/categories.rs, as generated for the web)", async () => {
   const src = await Bun.file(new URL("../../web/src/services/generated.ts", import.meta.url).pathname).text();
   const server = [...src.matchAll(/\{"key":"([a-z_]+)"/g)].map((m) => m[1]);
-  expect(server.length).toBe(27);
+  expect(server.length).toBe(29);
   expect([...CATEGORIES] as string[]).toEqual(server);
 });
 

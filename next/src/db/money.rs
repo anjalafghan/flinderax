@@ -11,6 +11,7 @@ pub mod checks;
 pub mod commitments;
 pub mod dated;
 pub mod goals;
+pub mod money_in;
 pub mod moves;
 pub mod planned;
 pub mod recurring;
@@ -148,6 +149,9 @@ pub(crate) async fn load_input_with(conn: &mut SqliteConnection, user_id: &str, 
     let pass: HashSet<String> = questions::cred_pairs(&ledger).into_iter().flat_map(|(c, d)| [c, d]).collect();
     let move_linked = answers::move_txns(conn, user_id).await?;
     let bank_rows = ledger.iter().filter(|r| r.on >= period.start).map(|r| r.bank_row(pass.contains(&r.txn_id), move_linked.contains(&r.txn_id))).collect();
+    // S7-T13: money that came into the spending account this pay period and nothing explains.
+    let pay: Vec<i64> = incomes.iter().map(|i| i.amount).chain([partner.amount]).collect();
+    let money_in = money_in::open(conn, user_id, &ledger, &move_linked, &accounts, pay, period.start, today, offset_minutes).await?;
     // Dates is a nice-to-have here: a Dates problem must never take Safe to Spend down with it.
     let dates = dates::dates_month(conn, user_id, today, offset_minutes).await.unwrap_or_else(|_| {
         tracing::warn!("dates month for the money engine failed");
@@ -229,6 +233,7 @@ pub(crate) async fn load_input_with(conn: &mut SqliteConnection, user_id: &str, 
         emis: Vec::new(),
         week,
         treat,
+        money_in,
     };
     treats::last_period(conn, user_id, &mut input, offset_minutes).await?;
     for (card_id, on, amount) in cards::bought_on_cards(conn, user_id).await? {

@@ -130,6 +130,7 @@ pub fn fixture() -> PlanInput {
         emis: Vec::new(),
         week: Default::default(),
         treat: Default::default(),
+        money_in: Vec::new(),
     }
 }
 
@@ -212,5 +213,6 @@ pub fn gold() -> PlanInput {
         emis: Vec::new(),
         week: Default::default(),
         treat: Default::default(),
+        money_in: Vec::new(),
     }
 }

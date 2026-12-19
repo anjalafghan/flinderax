@@ -517,7 +517,8 @@ pub fn spending_of(input: &PlanInput, period: &Period, budget: &Budget, seen: &S
     // personal money again, all of it now (it arrived in the period, so none of it is "before
     // tracking", and it is not paced over the period).
     // And treats moved from the jar this period (S4-18): the same rule.
-    let back = back_from_envelopes(input, period.start).saturating_add(super::treat_jar::treat_back(input, period.start));
+    // And money that came in this period to spend (S7-T13): the same rule.
+    let back = back_from_envelopes(input, period.start).saturating_add(super::treat_jar::treat_back(input, period.start)).saturating_add(budget.money_in_spent_paise);
     let dates = split.map(|(_, all)| {
         let spent = input.dates.map_or(0, |d| d.spent.max(0));
         DatesSpending { allowance_paise: all, spent_paise: spent, left_paise: all.saturating_sub(spent) }

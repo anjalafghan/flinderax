@@ -193,6 +193,10 @@ pub struct Cash {
     pub kept_goals: i64,
     #[serde(skip)]
     pub tapped: i64,
+    /// Of `alloc_to_move`, money that came in and was saved, still to move (S7-T13): its own held
+    /// line and action ([`super::money_in::to_move`]).
+    #[serde(skip)]
+    pub money_in_to_move: i64,
 }
 
 impl Cash {
@@ -200,7 +204,9 @@ impl Cash {
     /// `myself_back` is what reserve withdrawals answered "Just spending" took this pay period
     /// (S5-R1): it joins the savings still to move, so the move puts it back.
     #[allow(clippy::too_many_arguments)]
-    pub fn of(input: &PlanInput, accts: &Accounts, out: &Outflows, card_charge: i64, kept_goals: i64, spending: &Spending, allocation_plan: i64, myself_back: i64) -> Self {
+    /// `money_in` is the saved money in still to move (S7-T13, part of `allocation_plan`): it is
+    /// held first, before the spending pot, as it was never part of it.
+    pub fn of(input: &PlanInput, accts: &Accounts, out: &Outflows, card_charge: i64, kept_goals: i64, spending: &Spending, allocation_plan: i64, myself_back: i64, money_in: i64) -> Self {
         let spending_left = spending.left_paise;
         // What taps took out of the spending account that the bank has not shown leaving (S2-R47).
         let tapped = accts.spend.iter().map(|a| input.tapped_from(&a.id)).fold(0i64, i64::saturating_add);
@@ -215,8 +221,10 @@ impl Cash {
         } else {
             0
         };
-        let beyond_pot = free_before_top_up.saturating_sub(free_before_top_up.max(0).min(spending_left)).max(0);
-        let alloc_to_move = alloc_remaining.min(beyond_pot);
+        let money_in = money_in.clamp(0, alloc_remaining);
+        let after_money_in = free_before_top_up.saturating_sub(money_in);
+        let beyond_pot = after_money_in.saturating_sub(after_money_in.max(0).min(spending_left)).max(0);
+        let alloc_to_move = money_in.saturating_add(alloc_remaining.saturating_sub(money_in).min(beyond_pot));
         let free = free_before_top_up.saturating_sub(alloc_to_move);
         let safe_cash = free.max(0);
         let dates_left = spending.dates.map_or(0, |d| d.left_paise.max(0));
@@ -233,6 +241,7 @@ impl Cash {
             safe: safe_cash.saturating_sub(for_dates).min(spending.personal_left_paise),
             kept_goals,
             tapped,
+            money_in_to_move: money_in,
         }
     }
 }
@@ -253,7 +262,8 @@ pub fn safe_to_spend(accts: &Accounts, out: &Outflows, card_charge: i64, cash: &
         (card_label.to_string(), card_charge),
         (super::input_dated::TAPPED_LABEL.to_string(), cash.tapped),
         ("Goals kept here".to_string(), cash.kept_goals),
-        ("Savings to move".to_string(), cash.alloc_to_move),
+        ("Savings to move".to_string(), cash.alloc_to_move.saturating_sub(cash.money_in_to_move)),
+        ("Money in to move".to_string(), cash.money_in_to_move),
     ] {
         if paise != 0 {
             how = how.minus(label, paise);
@@ -286,6 +296,8 @@ pub enum HeldKind {
     Goals,
     /// This month's savings still to move.
     Savings,
+    /// Money that came in and was saved, still to move to the reserve (S7-T13).
+    MoneyIn,
     /// What is left of the Dates budget.
     Dates,
     /// Beyond what is left of your personal allowance.
@@ -330,7 +342,8 @@ pub fn in_hand(accts: &Accounts, out: &Outflows, card_charge: i64, cash: &Cash, 
         (HeldKind::Cards, card_charge),
         (HeldKind::Tapped, cash.tapped),
         (HeldKind::Goals, cash.kept_goals),
-        (HeldKind::Savings, cash.alloc_to_move),
+        (HeldKind::Savings, cash.alloc_to_move.saturating_sub(cash.money_in_to_move)),
+        (HeldKind::MoneyIn, cash.money_in_to_move),
         (HeldKind::Dates, cash.for_dates),
         (HeldKind::Allowance, allowance),
     ] {

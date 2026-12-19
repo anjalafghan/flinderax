@@ -65,6 +65,7 @@ const SAYS: Record<Exclude<HeldPart["kind"], "fixed" | "dates">, string> = {
   tapped: "Money you said you moved that the bank has not shown leaving yet.",
   goals: "Goals whose money you keep in your spending account.",
   savings: "This month's savings, still to move to your savings account.",
+  money_in: "Money that came in and you chose to save, still to move to your savings account.",
   allowance: "More than is left of your personal money this month: it stays put until payday.",
 };
 
@@ -76,6 +77,7 @@ function HeldLink({ plan, kind }: { plan: Plan; kind: Exclude<HeldPart["kind"], 
     tapped: { to: savings ? `/money#account-${savings}` : "/money", label: "Open the savings account" },
     goals: { to: "/money/goals", label: "Open Goals" },
     savings: { to: savings ? `/money#account-${savings}` : "/money", label: "Open the savings account" },
+    money_in: { to: savings ? `/money#account-${savings}` : "/money", label: "Open the savings account" },
     allowance: { to: "/", label: "See Myself on Today" },
   };
   const { to, label } = at[kind];

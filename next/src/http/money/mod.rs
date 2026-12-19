@@ -3,6 +3,7 @@
 pub mod bills;
 pub mod cards;
 pub mod goals;
+pub mod money_in;
 pub mod moves;
 pub mod plan;
 pub mod questions;
@@ -72,6 +73,7 @@ pub fn routes(state: &AppState) -> Router {
             .route("/api/money/questions/answer", post(questions::answer))
             .route("/api/money/questions/clear", post(questions::clear))
             .route("/api/money/questions/split/tally", post(questions::split_tally))
+            .route("/api/money/money_in/answer", post(money_in::answer))
             .route("/api/goals", get(goals::list))
             .route("/api/goals/archived", get(goals::archived))
             .route("/api/goals/create", post(goals::create))

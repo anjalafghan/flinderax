@@ -529,7 +529,11 @@ pots: Pots,
 /**
  * The month in one sentence (S5-R10).
  */
-month_line: string, };
+month_line: string, 
+/**
+ * Money that came into the spending account, still to say what it was (S7-T13).
+ */
+money_in: Array<MoneyInOut>, };
 
 export type PeriodOut = { 
 /**
@@ -972,7 +976,7 @@ export type HeldPart = { kind: HeldKind,
  */
 label: string, paise: number, ref_id: string | null, };
 
-export type HeldKind = "fixed" | "cards" | "tapped" | "goals" | "savings" | "dates" | "allowance";
+export type HeldKind = "fixed" | "cards" | "tapped" | "goals" | "savings" | "money_in" | "dates" | "allowance";
 
 export type FixedOut = { commitment_id: string, label: string, 
 /**
@@ -1418,6 +1422,24 @@ window_start: string, parts: Array<AnswerPart>,
  * explained; 0 for one that no longer holds (its goal deleted), which then asks again.
  */
 applied_paise: number, draws: Array<DrawOut>, };
+
+export type MoneyInOut = { 
+/**
+ * What the answer names: the credit's txn id, or `gap:<account>`.
+ */
+id: string, account_id: string, on: string, amount_paise: number, 
+/**
+ * "₹31,000 came into HDFC on 18 Dec. What was it?"
+ */
+text: string, };
+
+export type MoneyInAnswer = "save" | "spend";
+
+export type MoneyInBody = { 
+/**
+ * The question's id: the credit's txn id, or `gap:<account>`.
+ */
+id: string, answer: MoneyInAnswer, };
 
 export type MoveRow = { move_id: string, 
 /**
@@ -2351,6 +2373,8 @@ export const CATEGORIES: readonly Category[] = [
   {"key":"emi","label":"EMI","group":null,"spending":true},
   {"key":"emi_purchase","label":"Bought on EMI","group":null,"spending":false},
   {"key":"lent","label":"Lent","group":null,"spending":false},
+  {"key":"money_in_save","label":"Money in, saved","group":null,"spending":false},
+  {"key":"money_in_spend","label":"Money in, to spend","group":null,"spending":false},
   {"key":"uncategorized","label":"Uncategorised","group":null,"spending":true},
 ];
 

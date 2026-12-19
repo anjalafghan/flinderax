@@ -164,6 +164,7 @@ fn busy(today: Date) -> PlanInput {
         emis: Vec::new(),
         week: Default::default(),
         treat: Default::default(),
+        money_in: Vec::new(),
     }
 }
 

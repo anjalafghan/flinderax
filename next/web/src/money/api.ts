@@ -11,6 +11,7 @@ import type {
   ConfirmGroup,
   ConfirmOut,
   GroupsOut,
+  MoneyInBody,
   MoveRow,
   Plan,
   QuestionView,
@@ -117,6 +118,8 @@ export const useSplitTally = (txnId: string, amounts: string[]) =>
     placeholderData: (previous) => previous,
     retry: false,
   });
+/** Money in (S7-T13): "Save it" or "Spend it" for a credit nothing explains. */
+export const useMoneyIn = () => useWrite<MoneyInBody>("/api/money/money_in/answer");
 export const useClearAnswer = () => useWrite<{ txn_id: string }>("/api/money/questions/clear");
 export const useSetBalance = () => useWrite<{ account_id: string; balance: string }>("/api/account/update_balance");
 export const useMovedLess = () => useWrite<{ move_id: string }>("/api/moves/less");

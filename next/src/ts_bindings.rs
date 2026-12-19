@@ -189,6 +189,10 @@ types!(
     crate::rules::money::questions::SplitTally,
     crate::rules::money::questions::DrawOut,
     crate::rules::money::questions::BeforeAnswerOut,
+    // Money in (S7-T13): the plan's `money_in` and its answer
+    crate::rules::money::money_in::MoneyInOut,
+    crate::rules::money::money_in::MoneyInAnswer,
+    crate::http::money::money_in::MoneyInBody,
     // `/api/moves/*`
     crate::db::money::moves::MoveRow,
     crate::db::money::moves::AccountUnseen,

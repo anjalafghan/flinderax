@@ -19,6 +19,8 @@ export function heldWords(h: HeldPart): string {
       return "for goals kept here";
     case "savings":
       return "savings to move";
+    case "money_in":
+      return "money in to move to savings";
     case "allowance":
       return "beyond your allowance";
   }

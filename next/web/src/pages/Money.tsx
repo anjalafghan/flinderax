@@ -7,6 +7,7 @@ import { PasteText } from "@/money/daily/PasteText";
 import { UnreadTexts } from "@/money/daily/UnreadTexts";
 import { DateGroups } from "@/money/DateGroups";
 import { Headline } from "@/money/Headline";
+import { MoneyIn } from "@/money/MoneyIn";
 import { Questions } from "@/money/Questions";
 import { useScrollToHashOnce } from "@/money/scrollToHash";
 import { usePlan, useQuestions } from "@/money/api";
@@ -33,6 +34,7 @@ export default function MoneyPage() {
           <Headline plan={plan.data} />
           <UnreadTexts />
           <DoThis plan={plan.data} />
+          <MoneyIn plan={plan.data} />
           <Questions />
           <DateGroups />
           <MonthOrder steps={plan.data.order} />

@@ -8,6 +8,7 @@ mod card_text;
 mod cards;
 mod checks;
 mod goals;
+mod money_in;
 mod moves;
 mod moves_per_move;
 mod plan;

@@ -97,6 +97,10 @@ pub const ALL: &[Category] = &[
     Category { key: "emi", label: "EMI", group: None, spending: true },
     not_spending("emi_purchase", "Bought on EMI"),
     not_spending("lent", "Lent"),
+    // Money that came into the spending account, said what it was ("What was it?", S7-T13): kept
+    // as savings (it joins this month's savings move), or yours to spend this pay period.
+    not_spending("money_in_save", "Money in, saved"),
+    not_spending("money_in_spend", "Money in, to spend"),
     Category { key: "uncategorized", label: "Uncategorised", group: None, spending: true },
 ];
 

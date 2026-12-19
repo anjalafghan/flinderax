@@ -592,6 +592,8 @@ pub struct PlanInput {
     pub week: crate::rules::week::WeekIn,
     /// The treat jar: its settings, ledger, treats and claims (`db::money::treats::load`).
     pub treat: super::treat_jar::TreatIn,
+    /// Money that came into the spending account still to say what it was (S7-T13).
+    pub money_in: Vec<super::money_in::MoneyInIn>,
 }
 
 impl PlanInput {

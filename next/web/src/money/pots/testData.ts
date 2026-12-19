@@ -49,6 +49,7 @@ export const kotak = {
 /** Just what Today reads of the plan. */
 export const plan = {
   today: "2026-12-10",
+  money_in: [],
   period: { start: "2026-11-30", until: "2026-12-30", days_left: 20, label: "December money", next_income: null },
   spending: { tracked: true, spent_paise: 123_400 },
   safe_to_spend: {

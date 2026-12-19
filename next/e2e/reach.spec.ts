@@ -25,6 +25,7 @@ const link = (name: string | RegExp) => (p: Page) => p.getByRole("main").getByRo
 const FEATURES: Feature[] = [
   // Money
   ["read a bank text", "Money", "Overview", [], btn("Read")],
+  ["say what money that came in was", "Money", "Overview", [], btn("Save it")],
   ["add a card EMI", "Money", "Cards", [{ link: /Example Card/ }], btn("Add an EMI")],
   ["record what the card app says", "Money", "Cards", [{ link: /Example Card/ }], btn("Record")],
   ["add an account", "Money", "Accounts", [{ link: "Add an account" }], form("Add account")],
@@ -100,6 +101,10 @@ test.describe("every feature is reachable by tapping from Today", () => {
       headers: { "X-Joy": "1" },
     });
     expect(card.ok()).toBe(true);
+    // Money that came into HDFC that nothing explains asks "What was it?" (S7-T13).
+    const d = new Date();
+    const day = `${String(d.getDate()).padStart(2, "0")}-${d.toLocaleString("en-GB", { month: "short" }).toUpperCase()}-${String(d.getFullYear()).slice(2)}`;
+    await post(page, "/api/ingest/parse", { text: `Update! INR 5,000.00 deposited in HDFC Bank A/c XX1111 on ${day} for NEFT Cr-UTIB0000052-ZERODHA BROKING LIMITED-DSCNB A/C-EXAMPLE PERSON-AXNPN35239006893.` });
     await page.goto("/");
 
     const missing: string[] = [];

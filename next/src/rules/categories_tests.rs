@@ -16,7 +16,7 @@ fn the_groups_and_their_tags() {
     assert_eq!(keys_in(Group::People), ["people", "gifts", "donation"]);
     assert_eq!(keys_in(Group::Other), ["other", "fees", "cash"]);
     let ungrouped: Vec<&str> = ALL.iter().filter(|c| c.group.is_none()).map(|c| c.key).collect();
-    assert_eq!(ungrouped, ["transfer", "income", "investments", "refund", "emi", "emi_purchase", "lent", "uncategorized"]);
+    assert_eq!(ungrouped, ["transfer", "income", "investments", "refund", "emi", "emi_purchase", "lent", "money_in_save", "money_in_spend", "uncategorized"]);
     assert_eq!(Group::ALL.map(Group::label), ["Food", "Travel", "Dates", "Home & bills", "Me", "People & giving", "Other"]);
 }
 
@@ -37,7 +37,7 @@ fn the_merged_keys_are_gone_and_say_where_they_went() {
         assert!(is_category(new), "{new}");
     }
     assert_eq!(MERGED, [("transport", "travel"), ("fuel", "travel"), ("subscriptions", "bills"), ("education", "other")]);
-    assert_eq!(ALL.len(), 27);
+    assert_eq!(ALL.len(), 29);
     let mut keys: Vec<&str> = ALL.iter().map(|c| c.key).collect();
     keys.sort_unstable();
     keys.dedup();
@@ -47,7 +47,7 @@ fn the_merged_keys_are_gone_and_say_where_they_went() {
 #[test]
 fn spending_is_what_the_money_rules_always_said() {
     for c in ALL {
-        let not = matches!(c.key, "transfer" | "income" | "investments" | "refund" | "emi_purchase" | "lent");
+        let not = matches!(c.key, "transfer" | "income" | "investments" | "refund" | "emi_purchase" | "lent" | "money_in_save" | "money_in_spend");
         assert_eq!(c.spending, !not, "{}", c.key);
         assert_eq!(crate::rules::alerts::is_spending(c.key), c.spending);
     }

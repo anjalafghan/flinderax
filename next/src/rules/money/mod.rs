@@ -24,6 +24,7 @@ pub mod goals;
 pub mod how;
 pub mod input;
 pub mod input_dated;
+pub mod money_in;
 pub mod move_share;
 pub mod order;
 pub mod period;
@@ -118,6 +119,8 @@ pub struct Plan {
     pub pots: pots::Pots,
     /// The month in one sentence (S5-R10).
     pub month_line: String,
+    /// Money that came into the spending account, still to say what it was (S7-T13).
+    pub money_in: Vec<money_in::MoneyInOut>,
 }
 
 pub fn plan(input: &PlanInput) -> Plan {
@@ -136,7 +139,8 @@ pub(crate) fn plan_once(input: &PlanInput) -> Plan {
     let card_charge = bills.charge(accts.have_reserve());
     let spending = spending::spending_of(input, &period, &budget, &seen, out.wants_in_period);
     let kept = earmarks::kept_goals(input, &accts, &budget.goals);
-    let cash = Cash::of(input, &accts, &out, card_charge, kept, &spending, budget.allocation_paise, input.myself_spent(period.start, input.today));
+    let money_in_left = money_in::to_move(input, period.start, budget.money_in_saved_paise);
+    let cash = Cash::of(input, &accts, &out, card_charge, kept, &spending, budget.allocation_paise, input.myself_spent(period.start, input.today), money_in_left);
 
     let safe_to_spend = cash::safe_to_spend(&accts, &out, card_charge, &cash, period.payday1);
     let in_hand = cash::in_hand(&accts, &out, card_charge, &cash, safe_to_spend.paise);
@@ -217,6 +221,7 @@ pub(crate) fn plan_once(input: &PlanInput) -> Plan {
         treat_jar,
         pots: Default::default(),
         month_line: String::new(),
+        money_in: money_in::outs(input),
     };
     plan.pots = pots::pots(&plan, &input.goals);
     plan.month_line = pots::month_line(&plan);

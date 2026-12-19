@@ -77,6 +77,14 @@ pub struct Budget {
     #[serde(skip)]
     #[ts(skip)]
     pub treat_fill_at: usize,
+    /// Of the rest of savings, money that came in this pay period and was saved (S7-T13).
+    #[serde(skip)]
+    #[ts(skip)]
+    pub money_in_saved_paise: i64,
+    /// Money that came in this pay period to spend: in `personal` (S7-T13).
+    #[serde(skip)]
+    #[ts(skip)]
+    pub money_in_spent_paise: i64,
 }
 
 /// The month (a month index) the current pay period's money is for (G1, F-I5): the money month of
@@ -148,6 +156,12 @@ pub fn budget(input: &PlanInput, month: i32) -> Budget {
     let treat_budget = super::treat_jar::budget_for(input, period_start);
     let (reserved, treat_fill_at) = if treat_budget > 0 { super::treat_jar::reserved(&input.goals, rest_savings, input.today) } else { (0, 0) };
     let treat = super::treat_jar::treat_line(treat_budget, rest_savings, reserved);
+    // Money that came in this pay period, said what it was (S7-T13): saved, it joins the rest of
+    // savings (after the treat line, which it never changes), so the goals take it by priority and
+    // it moves with the savings; to spend, it joins the personal allowance.
+    let (money_in_saved, money_in_spent) = super::money_in::totals(&input.bank_rows, period_start, input.today);
+    let savings_total = savings_total.saturating_add(money_in_saved);
+    let rest_savings = rest_savings.saturating_add(money_in_saved);
     let goals = goal_plan(&input.goals, rest_savings.saturating_sub(treat), input.today);
     let goal_sum = |b: GoalBucket| {
         goals.iter().filter(|g| g.bucket == b).map(|g| g.this_month_paise).fold(0i64, i64::saturating_add)
@@ -171,7 +185,7 @@ pub fn budget(input: &PlanInput, month: i32) -> Budget {
     // month; M15: one helper).
     let back = back_from_envelopes(input, period_start);
     let treat_back = super::treat_jar::treat_back(input, period_start);
-    let personal = Figure::of(personal_how(input, allowance, wants_goals, skipped, back, treat_back, wants_listed));
+    let personal = Figure::of(personal_how(input, allowance, wants_goals, skipped, back, treat_back, money_in_spent, wants_listed));
     Budget {
         income_paise: income,
         partner_paise: input.partner.amount,
@@ -203,6 +217,8 @@ pub fn budget(input: &PlanInput, month: i32) -> Budget {
         treat_paise: treat,
         treat_back_paise: treat_back,
         treat_fill_at,
+        money_in_saved_paise: money_in_saved,
+        money_in_spent_paise: money_in_spent,
     }
 }
 
@@ -220,12 +236,13 @@ pub fn dates_part(input: &PlanInput) -> i64 {
 
 /// Personal = the old `personal_allowance` (allowance − Dates − want goals + skipped needs, never
 /// below 0) − wants paid as fixed payments (D8), plus what came back from envelopes and the treat
-/// jar this period (S4-18).
-fn personal_how(input: &PlanInput, allowance: i64, wants_goals: i64, skipped: i64, back: i64, treat_back: i64, wants_listed: i64) -> How {
+/// jar this period (S4-18) and money that came in to spend (S7-T13).
+#[allow(clippy::too_many_arguments)]
+fn personal_how(input: &PlanInput, allowance: i64, wants_goals: i64, skipped: i64, back: i64, treat_back: i64, money_in: i64, wants_listed: i64) -> How {
     let dates = dates_part(input);
     let mut how = How::new(Term::new("Wants", allowance));
     let mut before_wants = allowance;
-    for (label, paise) in [("Dates", -dates), ("Want goals", -wants_goals), ("Skipped goals", skipped), ("Back from envelopes", back), ("Treat from the jar", treat_back)] {
+    for (label, paise) in [("Dates", -dates), ("Want goals", -wants_goals), ("Skipped goals", skipped), ("Back from envelopes", back), ("Treat from the jar", treat_back), ("Money in", money_in)] {
         if paise != 0 {
             how = how.plus(label, paise);
             before_wants = before_wants.saturating_add(paise);

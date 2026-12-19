@@ -154,7 +154,7 @@ fn allocation_action(f: &ActionsIn) -> Action {
             format_inr(cash.alloc_to_move)
         )
     } else {
-        let what = if cash.alloc_to_move == f.budget.allocation_paise { allocation_parts(f.budget) } else { "the rest of savings and set-asides".into() };
+        let what = if f.budget.money_in_saved_paise == 0 && cash.alloc_to_move == f.budget.allocation_paise { allocation_parts(f.budget) } else { "the rest of savings and set-asides".into() };
         format!("{when}: move {} {} → {} ({what})", format_inr(cash.alloc_to_move), sn, rn)
     };
     // The one payday number: this top-up and the card lines above it, together.
@@ -174,6 +174,24 @@ fn allocation_action(f: &ActionsIn) -> Action {
             from_account_id: f.accts.spend.first().map(|a| a.id.clone()),
             to_account_id: f.accts.reserve.first().map(|a| a.id.clone()),
             skippable_paise: cash.alloc_remaining - cash.alloc_to_move,
+            parts: Vec::new(),
+        }),
+    }
+}
+
+/// S7-T13: money that came in and was saved, to move to the reserve now. An allocation move (the
+/// same ledger key as the top-up), so "I moved" fills the goals as every savings move does.
+fn money_in_action(f: &ActionsIn, amount: i64) -> Action {
+    Action {
+        text: format!("Move {} {} → {}: money that came in, to savings", format_inr(amount), f.sn(), f.rn()),
+        severity: "warn",
+        ledger: Some(LedgerAction {
+            kind: "allocation",
+            key: f.period.start.to_string(),
+            amount_paise: amount,
+            from_account_id: f.accts.spend.first().map(|a| a.id.clone()),
+            to_account_id: f.accts.reserve.first().map(|a| a.id.clone()),
+            skippable_paise: 0,
             parts: Vec::new(),
         }),
     }
@@ -206,8 +224,14 @@ pub fn actions(f: &ActionsIn) -> Vec<Action> {
     }
     let (sn, rn, spend_bal, leaving) = (f.sn(), f.rn(), f.accts.spend_balance(), f.from_spending);
     card_bill_actions(f, &mut actions);
-    if f.cash.alloc_remaining > 0 {
-        actions.push(allocation_action(f));
+    // Money that came in and was saved (S7-T13) has its own button; the savings top-up is the rest.
+    let money_in = f.cash.money_in_to_move.max(0);
+    if money_in > 0 {
+        actions.push(money_in_action(f, money_in));
+    }
+    let cash = Cash { alloc_remaining: f.cash.alloc_remaining.saturating_sub(money_in), alloc_to_move: f.cash.alloc_to_move.saturating_sub(money_in), ..*f.cash };
+    if cash.alloc_remaining > 0 {
+        actions.push(allocation_action(&ActionsIn { cash: &cash, ..*f }));
     }
     take_back_actions(f, &mut actions);
     if spend_bal < leaving {

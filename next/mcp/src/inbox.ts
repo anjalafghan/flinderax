@@ -31,6 +31,8 @@ export const CATEGORIES = [
   "emi",
   "emi_purchase",
   "lent",
+  "money_in_save",
+  "money_in_spend",
   "uncategorized",
 ] as const;
 

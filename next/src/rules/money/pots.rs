@@ -226,6 +226,7 @@ fn held_word(h: &HeldPart) -> String {
         HeldKind::Tapped => "taps the bank hasn't shown yet".into(),
         HeldKind::Goals => "goals kept here".into(),
         HeldKind::Savings => "this month's savings move".into(),
+        HeldKind::MoneyIn => "money in to move to savings".into(),
         HeldKind::Dates => "Dates".into(),
         HeldKind::Allowance => "beyond your allowance".into(),
     }
