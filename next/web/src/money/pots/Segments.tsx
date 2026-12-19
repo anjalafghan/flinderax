@@ -31,6 +31,8 @@ const fixedLine = (b: FixedBox) => `${inr(b.paid_paise)} of ${inr(b.amount_paise
 export function Segments({ plan }: { plan: Plan }) {
   const [open, setOpen] = useState<Which | null>(null);
   const s = plan.pots.segments;
+  // A plan saved before the boxes existed has none: draw nothing rather than fail.
+  if (!s) return null;
   const close = () => setOpen(null);
   const fixed = (which: "office_travel" | "donation", name: string, b: FixedBox | null) =>
     b && <Box key={which} name={name} figure={inr(b.left_paise)} line={`to pay · ${fixedLine(b)}`} onOpen={() => setOpen(which)} />;
@@ -43,12 +45,13 @@ export function Segments({ plan }: { plan: Plan }) {
         )}
         {fixed("office_travel", "Office travel", s.office_travel)}
         {fixed("donation", "Donation", s.donation)}
-        {s.travel_paise > 0 && <Box name="Travel" figure={inr(s.travel_paise)} line="spent this month" onOpen={() => setOpen("travel")} />}
+        {s.travel_paise > 0 && <Box name="Travel" figure={inr(s.travel_paise)} line="spent this pay period" onOpen={() => setOpen("travel")} />}
       </div>
       {open === "goals" && s.goals && (
         <Sheet title="Goals" onClose={close}>
           <p className="m-0 text-body-md text-foreground">
-            {inr(s.goals.this_month_paise)} goes towards your goals this month. To make their dates they need {inr(s.goals.needs_monthly_paise)} a month.
+            {inr(s.goals.this_month_paise)} goes towards your goals this month.
+            {s.goals.needs_monthly_paise > 0 && ` To make their dates they need ${inr(s.goals.needs_monthly_paise)} a month.`}
           </p>
           <div>
             <PillLink to="/money" className="min-h-11">

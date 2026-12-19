@@ -41,10 +41,17 @@ describe("Hero", () => {
 
   test("date travel shows inside Dates only when there is some", () => {
     const { unmount } = show(plan);
-    expect(screen.getByText("of which date travel ₹120")).toBeTruthy();
+    expect(screen.getByText("₹120 on date travel this pay period")).toBeTruthy();
     unmount();
     show(withPots({ segments: { ...pots.segments, date_travel_paise: 0 } }));
     expect(screen.queryByText(/date travel/)).toBeNull();
+  });
+
+  test("an older saved plan with no segments still draws", () => {
+    const old = { ...plan, pots: { ...plan.pots, segments: undefined } } as unknown as Plan;
+    show(old);
+    expect(screen.getByRole("heading", { name: "Myself" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Goals/ })).toBeNull();
   });
 
   test("hero renders without Dates", () => {

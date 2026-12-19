@@ -23,7 +23,7 @@ describe("Segments", () => {
     expect(screen.getByRole("button", { name: "Savings: ₹40,000, ₹6,839 short" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Office travel: ₹1,050, to pay · ₹950 of ₹2,000 paid" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Donation: ₹850, to pay · ₹150 of ₹1,000 paid" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Travel: ₹300, spent this month" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Travel: ₹300, spent this pay period" })).toBeTruthy();
     expect(screen.queryByRole("progressbar")).toBeNull();
   });
 
@@ -35,6 +35,12 @@ describe("Segments", () => {
   test("savings with no shortfall says it is in the reserve", () => {
     show({ ...withSegments({}), pots: { ...plan.pots, segments: plan.pots.segments, savings: { ...plan.pots.savings, short_paise: 0 } } } as Plan);
     expect(screen.getByRole("button", { name: "Savings: ₹40,000, in the reserve" })).toBeTruthy();
+  });
+
+  test("a goal with no date does not say it needs ₹0 a month", () => {
+    show(withSegments({ goals: { this_month_paise: 2_400_000, needs_monthly_paise: 0, count: 1 } }));
+    fireEvent.click(screen.getByRole("button", { name: /^Goals/ }));
+    expect(screen.getByText("₹24,000 goes towards your goals this month.")).toBeTruthy();
   });
 
   test("tapping a box opens its sheet", () => {

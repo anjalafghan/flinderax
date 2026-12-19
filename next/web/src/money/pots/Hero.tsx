@@ -62,6 +62,8 @@ function Pot({ name, pot, bank, onOpen, note }: { name: string; pot: PotOut; ban
 export function Hero({ plan }: { plan: Plan }) {
   const [open, setOpen] = useState<Which | null>(null);
   const { myself, dates } = plan.pots;
+  // Older saved plans have no segments.
+  const dateTravel = plan.pots.segments?.date_travel_paise ?? 0;
   const bank = plan.accounts.find((a) => a.role === "spending")?.name ?? "Your account";
   return (
     <Panel aria-labelledby="left-h" className="surface-enter flex flex-col gap-3">
@@ -72,7 +74,7 @@ export function Hero({ plan }: { plan: Plan }) {
       <p className="m-0 text-body-sm text-muted-foreground">until {shortDate(plan.period.until)}, payday</p>
       <div className={cn("grid gap-3", dates ? "grid-cols-2" : "grid-cols-1")}>
         <Pot name="Myself" pot={myself} bank={bank} onOpen={() => setOpen("myself")} />
-        {dates && <Pot name="Dates" pot={dates} bank={bank} onOpen={() => setOpen("dates")} note={plan.pots.segments.date_travel_paise > 0 ? `of which date travel ${inr(plan.pots.segments.date_travel_paise)}` : undefined} />}
+        {dates && <Pot name="Dates" pot={dates} bank={bank} onOpen={() => setOpen("dates")} note={dateTravel > 0 ? `${inr(dateTravel)} on date travel this pay period` : undefined} />}
       </div>
       <Segments plan={plan} />
       {open === "dates" && dates && (
