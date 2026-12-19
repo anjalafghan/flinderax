@@ -24,6 +24,7 @@ const MONEY_READS = [
   "money_can_i_spend",
   "money_card_bill",
   "money_cards",
+  "money_dates_funding",
   "money_goals",
   "money_month_review",
   "money_questions",

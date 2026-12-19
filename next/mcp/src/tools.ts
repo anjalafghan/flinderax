@@ -63,6 +63,12 @@ export const tools: ToolDef[] = [
   },
   // Money. Amounts are integer paise (100 paise = 1 rupee).
   {
+    name: "money_dates_funding",
+    scopes: MONEY,
+    description: "Shared allowance remaining and whether this month's expected contribution is waiting, fronted or confirmed. Integer paise. No outing details. A confirmation does not post a credit.",
+    path: () => "/api/money/funding",
+  },
+  {
     name: "money_summary",
     scopes: MONEY,
     description: "The whole money plan for today: Safe to Spend (and per week), this pay period's budget and spending, each account and what it holds back, card money, open questions, the Dates pot, what to do next and in what order, upcoming payments, spare money and wants. Amounts in paise.",

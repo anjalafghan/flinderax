@@ -1,3 +1,4 @@
+import { SharedFunding } from "@/money/SharedFunding";
 import { Navigate, useLocation } from "react-router-dom";
 
 import { Panel } from "@/components/ui/panel";
@@ -32,8 +33,9 @@ export default function MoneyPage() {
       {plan.data && (
         <>
           <Headline plan={plan.data} />
+          <SharedFunding />
           <UnreadTexts />
-          <DoThis plan={plan.data} />
+          <div id="transfers"><DoThis plan={plan.data} /></div>
           <MoneyIn plan={plan.data} />
           <Questions />
           <DateGroups />

@@ -1,3 +1,4 @@
+import { SharedFunding } from "@/money/SharedFunding";
 import {
   useEffect,
   useRef,
@@ -490,6 +491,7 @@ export function Budget({ v, hash }: { v: HistoryView; hash: string }) {
   return (
     <div className="k-budget" id="k-budget" tabIndex={-1}>
       <BudgetBar v={v} />
+          <SharedFunding />
       {v.budget.carry_note && <p className="k-hint">{v.budget.carry_note}</p>}
       <RolloverForm v={v} />
       {v.cost_insight && <p className="k-insight">{v.cost_insight}</p>}

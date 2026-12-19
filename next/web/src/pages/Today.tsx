@@ -30,6 +30,12 @@ export default function TodayPage() {
       {plan && (
         <>
           <Hero plan={plan} />
+          {plan.actions?.filter((action) => action.ledger?.kind === "card_bill").map((action) => (
+            <Link key={action.ledger?.key} to="/money#transfers" className="flex flex-col gap-1 rounded-xl border p-4">
+              <strong>{action.text}</strong>
+              <span>Transfer in your bank, then record it in Money →</span>
+            </Link>
+          ))}
           <Spent plan={plan} />
           <PotsLine pots={plan.pots} />
           <MonthLine text={plan.month_line} />
