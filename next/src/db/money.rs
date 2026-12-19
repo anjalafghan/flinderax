@@ -206,7 +206,13 @@ pub(crate) async fn load_input_with(conn: &mut SqliteConnection, user_id: &str, 
     let take_backs = wants::load_take_backs(conn, user_id, offset_minutes).await?;
     let week = if with_week { Box::pin(crate::db::week::load(conn, user_id, today, period.start, offset_minutes, &incomes, accounts.iter().any(|a| a.role == Role::Spending))).await? } else { Default::default() };
     let treat = treats::load(conn, user_id, offset_minutes).await?;
+    let rollover = if crate::rules::money::calendar::cutover(&incomes).is_some_and(|c| today >= c.first_month) {
+        let split: Option<(i64, i64)> = sqlx::query_as("SELECT keep, total - keep FROM personal_rollovers WHERE user_id = ? AND month = ?")
+            .bind(user_id).bind(crate::rules::dates::month_key_of(today)).fetch_optional(&mut *conn).await?;
+        split.map(|(keep, save)| crate::rules::money::input::PersonalRollover { keep, save }).unwrap_or_default()
+    } else { Default::default() };
     let mut input = PlanInput {
+        rollover,
         today,
         accounts,
         incomes,

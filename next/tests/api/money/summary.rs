@@ -387,3 +387,63 @@ async fn calendar_targets_never_settle_or_post_cash() {
     assert_eq!(r.json[0]["own_income_paise"], 9_500_000);
     assert_eq!(t.scalar(&format!("SELECT COUNT(*) FROM auto_postings WHERE user_id='{}'", s.user_id)).await, 0);
 }
+
+#[tokio::test]
+async fn calendar_rollover_is_backed_exact_and_reversible_without_posting_income() {
+    let t = app().await;
+    let s = person(&t).await;
+    let p = format!("roll{}", COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+    exec(&t, &s, &p, "INSERT INTO accounts (account_id, user_id, name, kind, balance_paise, base_paise, role, locked) VALUES
+        ('{p}a', '{u}', 'Bank', 'bank', 11500000, 11500000, 'spending', 0),
+        ('{p}b', '{u}', 'Savings', 'bank', 5000000, 5000000, 'reserve', 0)").await;
+    exec(&t, &s, &p, "INSERT INTO income_sources (income_id, user_id, label, amount_paise, day_of_month, account_id, created_at)
+        VALUES ('{p}pay', '{u}', 'Salary', 9500000, 30, '{p}a', '2026-01-01T00:00:00Z')").await;
+    exec(&t, &s, &p, "INSERT INTO calendar_cutover VALUES ('{u}','2026-07-30','2026-09-01')").await;
+    exec(&t, &s, &p, "INSERT INTO transactions (txn_id,user_id,occurred_on,direction,amount_paise,category,account_id,source,dedupe_key) VALUES
+        ('{p}x','{u}','2026-09-05','debit',1399999,'shopping','{p}a','sms','{p}dx'),
+        ('{p}y','{u}','2026-10-02','debit',10000,'food','{p}a','sms','{p}dy')").await;
+    let path = "/api/money/rollover";
+    let initial = get_as(&t, &s, path).await.json;
+    assert_eq!(initial["backed_paise"], 500001, "{initial}");
+    let before = get_as(&t, &s, "/api/dashboard/summary").await.json;
+    let headers = s.bearer();
+    let send = |keep: &str, key: &'static str, expected: &Value| {
+        let b = serde_json::json!({"expected":expected,"keep":keep});
+        let (t, headers) = (&t, &headers);
+        async move { t.call(Method::POST, path, &[("authorization",headers),("idempotency-key",key)],Some(b)).await }
+    };
+    assert_eq!(send("5000.02", "roll-invalid", &initial).await.status, StatusCode::BAD_REQUEST);
+    let r = send("half", "roll-half", &initial).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(r.json["spending"]["personal_left_paise"], 2140000);
+    assert_eq!(r.json["budget"]["allocation_paise"], before["budget"]["allocation_paise"].as_i64().unwrap()+250001);
+    assert_eq!(r.json["budget"]["income_paise"], before["budget"]["income_paise"]);
+    assert_eq!(send("keep", "roll-again", &initial).await.status, StatusCode::CONFLICT);
+    let done = get_as(&t, &s, path).await.json;
+    assert_eq!(done["saved_paise"], 250001);
+    let undo = send("undo","roll-undo",&done).await;
+    assert_eq!(undo.status, StatusCode::OK, "{}", undo.text);
+    assert_eq!(undo.json["budget"], before["budget"]);
+    assert_eq!(t.scalar(&format!("SELECT COUNT(*) FROM transactions WHERE user_id='{}'", s.user_id)).await, 2);
+}
+
+#[tokio::test]
+async fn confirmed_dates_carry_survives_multiple_months_without_a_second_bank_move() {
+    let t = app().await;
+    let (s, partner) = (person(&t).await, person(&t).await);
+    let c = couple(&t, &s, &partner, ("COVERS_1", 400_000)).await;
+    exec(&t, &s, "", "INSERT INTO calendar_cutover VALUES ('{u}','2026-08-30','2026-10-01')").await;
+    let mut db = t.db.acquire().await.unwrap();
+    use joy_next::jar::money::roll_confirmed;
+    let nov = date!(2026 - 11 - 01);
+    assert_eq!(roll_confirmed(&mut db, &s.user_id, nov, 330, false).await.unwrap_or_else(|e| panic!("{}", e.1)), Some(false));
+    for (month, next, carry) in [("2026-10",nov,1_300_000),("2026-11",date!(2026 - 12 - 01),2_900_000)] {
+        sqlx::query("INSERT INTO dates_funding VALUES (?,?,?,400000,'received')")
+            .bind(&s.user_id).bind(&c).bind(month).execute(&mut *db).await.unwrap();
+        assert_eq!(roll_confirmed(&mut db, &s.user_id, next, 330, true).await.unwrap_or_else(|e| panic!("{}", e.1)), None);
+        assert_eq!(roll_confirmed(&mut db, &s.user_id, next, 330, false).await.unwrap_or_else(|e| panic!("{}", e.1)), Some(true));
+        assert_eq!(roll_confirmed(&mut db, &s.user_id, next, 330, false).await.unwrap_or_else(|e| panic!("{}", e.1)), Some(false));
+        let actual: i64 = sqlx::query_scalar("SELECT carry FROM joy_month_budget WHERE couple_id=? ORDER BY month DESC LIMIT 1").bind(&c).fetch_one(&mut *db).await.unwrap();
+        assert_eq!(actual,carry);
+    }
+}

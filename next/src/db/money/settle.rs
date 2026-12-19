@@ -56,7 +56,7 @@ pub const PASSES: usize = 4;
 /// [`PASSES`] times; then the last pass stands (it is committed by the caller) and a warning is
 /// logged, which names only the route template (the request's span).
 pub async fn settled(conn: &mut SqliteConnection, user_id: &str, today: Date, now: OffsetDateTime, offset_minutes: i64, mode: Mode) -> Result<Option<Settled>, AppError> {
-    let mut wrote = false;
+    let Some(mut wrote) = crate::jar::money::roll_confirmed(conn, user_id, today, offset_minutes, mode == Mode::Look).await? else { return Ok(None) };
     for pass in 1..=PASSES {
         let Some(posted) = auto_post(conn, user_id, today, now, offset_minutes, mode).await? else { return Ok(None) };
         let input = load_input(conn, user_id, today, offset_minutes).await?;

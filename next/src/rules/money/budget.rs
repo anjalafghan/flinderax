@@ -182,6 +182,9 @@ pub fn budget(input: &PlanInput, month: i32) -> Budget {
         .map(|g| g.skipped_paise)
         .fold(0i64, i64::saturating_add);
     let kept = goals.iter().filter(|g| g.keep).map(|g| g.this_month_paise).fold(0i64, i64::saturating_add);
+    // Carried cash does not change income, monthly goal shares or the percentage target.
+    let rest_savings = rest_savings.saturating_add(input.rollover.save);
+    let savings_total = savings_total.saturating_add(input.rollover.save);
     let plain_savings = rest_savings.saturating_sub(treat).saturating_sub(needs_goals).saturating_sub(skipped);
     let savings_split = vec![
         SplitLine { key: "card_emis", label: "Card EMIs".into(), paise: card_emis },
@@ -251,7 +254,7 @@ fn personal_how(input: &PlanInput, allowance: i64, wants_goals: i64, skipped: i6
     let dates = dates_part(input);
     let mut how = How::new(Term::new("Wants", allowance));
     let mut before_wants = allowance;
-    for (label, paise) in [("Dates", -dates), ("Fronted for Dates", -input.partner.fronted()), ("Want goals", -wants_goals), ("Skipped goals", skipped), ("Back from envelopes", back), ("Treat from the jar", treat_back), ("Money in", money_in)] {
+    for (label, paise) in [("Dates", -dates), ("Fronted for Dates", -input.partner.fronted()), ("Want goals", -wants_goals), ("Skipped goals", skipped), ("Back from envelopes", back), ("Treat from the jar", treat_back), ("Money in", money_in), ("Kept from last month", input.rollover.keep)] {
         if paise != 0 {
             how = how.plus(label, paise);
             before_wants = before_wants.saturating_add(paise);

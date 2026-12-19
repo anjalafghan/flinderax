@@ -10,6 +10,7 @@ pub mod plan;
 pub mod questions;
 pub mod spare;
 pub mod summary;
+pub mod rollover;
 pub mod wants;
 
 use axum::{
@@ -70,6 +71,7 @@ pub fn routes(state: &AppState) -> Router {
             .route("/api/moves/auto", get(moves::auto))
             .route("/api/moves/transfers", get(moves::transfers))
             .route("/api/moves/purpose", post(moves::purpose))
+            .route("/api/money/rollover", get(rollover::view).post(rollover::choose))
             .route("/api/money/calendar", get(summary::calendar))
             .route("/api/money/funding", get(funding::view).post(funding::decide))
             .route("/api/money/questions", get(questions::list))

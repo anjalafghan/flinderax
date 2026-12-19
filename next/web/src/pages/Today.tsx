@@ -1,3 +1,4 @@
+import { PersonalRollover } from "@/money/PersonalRollover";
 import { Link } from "react-router-dom";
 
 import { Panel } from "@/components/ui/panel";
@@ -29,7 +30,7 @@ export default function TodayPage() {
       )}
       {plan && (
         <>
-          <Hero plan={plan} />
+          <Hero plan={plan} rollover={<PersonalRollover />} />
           {plan.actions?.filter((action) => action.ledger?.kind === "card_bill").map((action) => (
             <Link key={action.ledger?.key} to="/money#transfers" className="flex flex-col gap-1 rounded-xl border p-4">
               <strong>{action.text}</strong>

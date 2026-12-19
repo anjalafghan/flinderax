@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { useState } from "react";
 
 import { Eyebrow, PillLink, Panel } from "@/components/ui/panel";
@@ -59,7 +60,7 @@ function Pot({ name, pot, bank, onOpen, note }: { name: string; pot: PotOut; ban
 }
 
 /** Today's card: what is left to spend until payday, split into Myself and Dates (S5-R3). */
-export function Hero({ plan }: { plan: Plan }) {
+export function Hero({ plan, rollover }: { plan: Plan; rollover?: ReactNode }) {
   const [open, setOpen] = useState<Which | null>(null);
   const { myself, dates } = plan.pots;
   // Older saved plans have no segments.
@@ -91,6 +92,7 @@ export function Hero({ plan }: { plan: Plan }) {
       )}
       {open === "myself" && (
         <Sheet title="Myself" onClose={() => setOpen(null)}>
+          {rollover}
           <p className="m-0 font-mono text-body-md tabular-nums text-foreground">{potLine(myself)}</p>
           {myself.held_back_paise > 0 && (
             <p className="m-0 text-body-md text-foreground">

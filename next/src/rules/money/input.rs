@@ -567,8 +567,15 @@ impl PartnerIn {
     }
 }
 
+#[derive(Debug, Clone, Copy, Default)]
+pub struct PersonalRollover {
+    pub keep: i64,
+    pub save: i64,
+}
+
 #[derive(Debug, Clone)]
 pub struct PlanInput {
+    pub rollover: PersonalRollover,
     pub today: Date,
     pub accounts: Vec<AccountIn>,
     pub incomes: Vec<IncomeIn>,

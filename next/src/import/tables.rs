@@ -71,6 +71,7 @@ pub const NEW_EMPTY: &[(&str, &str)] = &[
     ),
     ("reserve_answers", "the reserve's questions are new: the old app never asked what a withdrawal was"),
     ("reserve_before_answers", "the reserve's questions are new: nothing about money from before was ever answered"),
+    ("personal_rollovers", "reviewed personal rollover decisions start at calendar cutover"),
     ("calendar_cutover", "calendar months start only after opening review"),
     ("verified_income_only", "salary confirmation is a new opt-in setting"),
     ("personal_extras", "per-payment funding choices begin in the new app"),

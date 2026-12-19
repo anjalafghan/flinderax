@@ -196,6 +196,8 @@ types!(
     crate::rules::money::money_in::MoneyInOut,
     crate::rules::money::money_in::MoneyInAnswer,
     crate::http::money::money_in::MoneyInBody,
+    crate::http::money::rollover::RolloverOffer,
+    crate::http::money::rollover::RolloverChoice,
     crate::rules::money::targets::CalendarTarget,
     crate::http::money::funding::Funding,
     crate::http::money::funding::Decision,

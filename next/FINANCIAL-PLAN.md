@@ -44,3 +44,9 @@ The Money and Dates contribution control confirms a budget decision only. Bank e
 For a spending-account debit tagged donation, bills, fees or office travel, choose **Extra · Pay from Myself** on Transactions. The ordinary tag remains. Reverting restores regular matching, and a category change removes the override. Reserve withdrawals still use the existing question flow.
 
 The Claude connector reads `money_calendar_targets` and `money_dates_funding` under the existing money read scope. Neither can change a decision or post cash.
+
+## Month close
+
+On calendar plans, open **Myself** on Today or visit Money. The personal split uses the smaller of the previous tracked remainder and cash still free after the new month's obligations, shared funds and personal allowance. Missing tracking offers no automatic carry. Outstanding questions, uncovered savings or an account gap pause the choice. The server checks the amount again when saving. An odd paise on a half split goes to savings. Undo is available before an allocation move or skip while the split is still backed. Once moved, use the reserve withdrawal flow.
+
+Confirmed or explicitly fronted shared funding can carry forward automatically at settlement. A previously decided jar month wins. Missing confirmation or changed contributions leave the month for review. Neither rollover creates a bank transaction.

@@ -600,3 +600,32 @@ pub async fn contribution(db: &mut SqliteConnection, user: &str, today: Date, am
         _ => Contribution::Waiting,
     })
 }
+
+/// Roll only a reviewed calendar month's funded remainder. Keep the existing jar's
+/// first-decision-wins rule. A month with no confirmed funding stays in manual review.
+pub async fn roll_confirmed(
+    db: &mut SqliteConnection, user: &str, today: Date, offset_minutes: i64, look: bool,
+) -> Result<Option<bool>, AppError> {
+    use crate::rules::dates::month_key_of;
+    let Some(last) = today.replace_day(1).ok().and_then(Date::previous_day) else { return Ok(Some(false)) };
+    let month = month_key_of(today);
+    let row: Option<(String, i64)> = sqlx::query_as(
+        "SELECT f.couple_id, f.amount_paise FROM dates_funding f
+           JOIN calendar_cutover k ON k.user_id = f.user_id
+           JOIN couples c ON c.couple_id = f.couple_id
+          WHERE f.user_id = ?1 AND (c.user_0 = ?1 OR c.user_1 = ?1) AND f.month = ?2
+            AND f.decision IN ('received', 'fronted') AND k.first_month <= ?3
+            AND NOT EXISTS (SELECT 1 FROM joy_month_budget b WHERE b.couple_id = f.couple_id AND b.month = ?4)",
+    ).bind(user).bind(month_key_of(last)).bind(today.to_string()).bind(&month).fetch_optional(&mut *db).await?;
+    let Some((couple, amount)) = row else { return Ok(Some(false)) };
+    let Some(base) = paise_setting(db, &couple, "monthly_budget").await?.filter(|n| *n > 0) else { return Ok(Some(false)) };
+    let Some(prev) = dates_month(db, user, last, offset_minutes).await? else { return Ok(Some(false)) };
+    if partner_money(db, user).await?.is_none_or(|p| p.amount != amount) { return Ok(Some(false)) }
+    let net = amount.saturating_sub(dates_saving(db, &couple, last).await?);
+    if net != prev.partner_covers { return Ok(Some(false)) }
+    if look { return Ok(None) }
+    let carry = prev.budget.saturating_add(prev.carry).saturating_sub(prev.spent).max(0);
+    let changed = sqlx::query("INSERT OR IGNORE INTO joy_month_budget(couple_id, month, base, carry) VALUES (?,?,?,?)")
+        .bind(couple).bind(month).bind(base).bind(carry).execute(db).await?.rows_affected();
+    Ok(Some(changed == 1))
+}
