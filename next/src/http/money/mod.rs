@@ -70,6 +70,7 @@ pub fn routes(state: &AppState) -> Router {
             .route("/api/moves/auto", get(moves::auto))
             .route("/api/moves/transfers", get(moves::transfers))
             .route("/api/moves/purpose", post(moves::purpose))
+            .route("/api/money/calendar", get(summary::calendar))
             .route("/api/money/funding", get(funding::view).post(funding::decide))
             .route("/api/money/questions", get(questions::list))
             .route("/api/money/questions/answer", post(questions::answer))

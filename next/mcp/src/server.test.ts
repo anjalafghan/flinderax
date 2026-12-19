@@ -21,6 +21,7 @@ async function connect(scopes?: string[], fetch: any = async () => json({})) {
 const MONEY_READS = [
   "money_accounts",
   "money_bills_upcoming",
+  "money_calendar_targets",
   "money_can_i_spend",
   "money_card_bill",
   "money_cards",

@@ -9,6 +9,7 @@ pub mod account;
 pub mod actions;
 pub mod afford;
 pub mod ahead;
+pub mod targets;
 pub mod autopost;
 pub mod bills;
 pub mod budget;

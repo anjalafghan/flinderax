@@ -1,3 +1,4 @@
+import { CalendarTargets } from "@/money/CalendarTargets";
 import { Panel, PillLink } from "@/components/ui/panel";
 import { BillsPanel } from "@/money/bills/BillsPanel";
 import { Goals } from "@/money/Goals";
@@ -29,6 +30,7 @@ export default function MoneyBudgetPage() {
           <Goals goals={plan.data.budget.goals} today={plan.data.today} />
           <Wants />
           <BillsPanel />
+          <CalendarTargets />
         </>
       )}
     </main>

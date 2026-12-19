@@ -374,3 +374,16 @@ async fn salary_confirmation_applies_before_settlement_and_preserves_fixed_payme
     assert_eq!(t.scalar(&format!("SELECT COUNT(*) FROM auto_postings WHERE user_id='{}' AND source_kind='income'", s.user_id)).await, 0);
     assert_eq!(t.scalar(&format!("SELECT COUNT(*) FROM auto_postings WHERE user_id='{}'", s.user_id)).await, 1);
 }
+
+#[tokio::test]
+async fn calendar_targets_never_settle_or_post_cash() {
+    let t = app().await;
+    let s = person(&t).await;
+    seed_money(&t, &s).await;
+    let r = get_as(&t, &s, "/api/money/calendar").await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(r.json.as_array().unwrap().len(), 12);
+    assert_eq!(r.json[0]["month"], "2026-11");
+    assert_eq!(r.json[0]["own_income_paise"], 9_500_000);
+    assert_eq!(t.scalar(&format!("SELECT COUNT(*) FROM auto_postings WHERE user_id='{}'", s.user_id)).await, 0);
+}

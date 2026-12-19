@@ -107,6 +107,10 @@ fn next_input(prev: &PlanInput, goals: &[GoalPlan]) -> (PlanInput, Date) {
     let money_starts = first_of_month(super::budget::money_month_for(prev, start));
     let today = if money_starts > start && money_starts < after { money_starts } else { start };
     let month = super::budget::money_month_for(prev, start);
+    (advance(prev, goals, today, month), start)
+}
+
+pub(super) fn advance(prev: &PlanInput, goals: &[GoalPlan], today: Date, month: i32) -> PlanInput {
     let mut next = prev.clone();
     next.today = today;
     if let Some(dates) = &mut next.dates {
@@ -152,7 +156,7 @@ fn next_input(prev: &PlanInput, goals: &[GoalPlan]) -> (PlanInput, Date) {
         g.draws.clear();
         (g.skipped, g.bought) = (false, false);
     }
-    (next, start)
+    next
 }
 
 /// What card EMIs still running in money month `month` take.
