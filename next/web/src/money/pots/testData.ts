@@ -20,6 +20,14 @@ export const pots: Pots = {
     ],
     account_id: "kotak",
   },
+  segments: {
+    goals: { this_month_paise: 500_000, needs_monthly_paise: 800_000, count: 2 },
+    reserve_balance_paise: 4_000_000,
+    office_travel: { amount_paise: 200_000, paid_paise: 95_000, left_paise: 105_000 },
+    donation: { amount_paise: 100_000, paid_paise: 15_000, left_paise: 85_000 },
+    travel_paise: 30_000,
+    date_travel_paise: 12_000,
+  },
 };
 
 export const hdfc = {

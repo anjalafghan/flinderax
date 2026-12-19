@@ -39,6 +39,14 @@ describe("Hero", () => {
     expect(screen.getByText("₹15,610 held back: HDFC holds less than your allowance")).toBeTruthy();
   });
 
+  test("date travel shows inside Dates only when there is some", () => {
+    const { unmount } = show(plan);
+    expect(screen.getByText("of which date travel ₹120")).toBeTruthy();
+    unmount();
+    show(withPots({ segments: { ...pots.segments, date_travel_paise: 0 } }));
+    expect(screen.queryByText(/date travel/)).toBeNull();
+  });
+
   test("hero renders without Dates", () => {
     show(withPots({ dates: null }));
     expect(screen.getByRole("heading", { name: "Myself" })).toBeTruthy();

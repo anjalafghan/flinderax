@@ -7,6 +7,7 @@ import { DatesPart } from "../HeldSheet";
 import { HowLine } from "../HowLine";
 import { inr, shortDate } from "../format";
 import { Sheet } from "../wants/Sheet";
+import { Segments } from "./Segments";
 import { perDay, potLine } from "./words";
 
 type Which = "myself" | "dates";
@@ -15,7 +16,7 @@ type Which = "myself" | "dates";
 const fill = (p: PotOut) => (p.of_paise > 0 ? Math.max(0, Math.min(100, (p.left_paise / p.of_paise) * 100)) : 0);
 
 /** One pot: its name, what is left (tap for the working), a bar, per day, and what is held back. */
-function Pot({ name, pot, bank, onOpen }: { name: string; pot: PotOut; bank: string; onOpen: () => void }) {
+function Pot({ name, pot, bank, onOpen, note }: { name: string; pot: PotOut; bank: string; onOpen: () => void; note?: string }) {
   return (
     <div className="flex min-w-0 flex-col gap-2 rounded-card border border-separator p-3">
       <h2 className="m-0 text-label-md text-muted-foreground">{name}</h2>
@@ -43,6 +44,7 @@ function Pot({ name, pot, bank, onOpen }: { name: string; pot: PotOut; bank: str
       </span>
       <p className="m-0 font-mono text-body-sm tabular-nums text-foreground">{potLine(pot)}</p>
       <p className="m-0 text-body-sm text-muted-foreground">{perDay(pot)}</p>
+      {note && <p className="m-0 text-body-sm text-muted-foreground">{note}</p>}
       {pot.held_back_paise > 0 && (
         <button
           type="button"
@@ -70,8 +72,9 @@ export function Hero({ plan }: { plan: Plan }) {
       <p className="m-0 text-body-sm text-muted-foreground">until {shortDate(plan.period.until)}, payday</p>
       <div className={cn("grid gap-3", dates ? "grid-cols-2" : "grid-cols-1")}>
         <Pot name="Myself" pot={myself} bank={bank} onOpen={() => setOpen("myself")} />
-        {dates && <Pot name="Dates" pot={dates} bank={bank} onOpen={() => setOpen("dates")} />}
+        {dates && <Pot name="Dates" pot={dates} bank={bank} onOpen={() => setOpen("dates")} note={plan.pots.segments.date_travel_paise > 0 ? `of which date travel ${inr(plan.pots.segments.date_travel_paise)}` : undefined} />}
       </div>
+      <Segments plan={plan} />
       {open === "dates" && dates && (
         <Sheet title="Dates" onClose={() => setOpen(null)}>
           <p className="m-0 font-mono text-body-md tabular-nums text-foreground">{potLine(dates)}</p>

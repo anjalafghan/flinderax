@@ -23,6 +23,9 @@ const link = (name: string | RegExp) => (p: Page) => p.getByRole("main").getByRo
 // and adding, editing and deleting a card and its charges not posted yet are walked through in full
 // by the batch A tests below, so they have no row here.
 const FEATURES: Feature[] = [
+  // Today's boxes (office travel, donation and travel only show once there is such a payment or spend)
+  ["see the Goals box", "Today", null, [], btn(/^Goals:/)],
+  ["see the Savings box", "Today", null, [], btn(/^Savings:/)],
   // Money
   ["read a bank text", "Money", "Overview", [], btn("Read")],
   ["say what money that came in was", "Money", "Overview", [], btn("Save it")],
@@ -67,7 +70,7 @@ const FEATURES: Feature[] = [
 async function from_today(page: Page, place: Feature[1], tab: string | null, steps: Step[]) {
   await page.getByRole("link", { name: "joy, today" }).first().click();
   await expect(page).toHaveURL(/\/$/);
-  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: place, exact: true }).click();
+  if (place !== "Today") await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: place, exact: true }).click();
   if (tab) await page.getByRole("navigation", { name: `${place} pages` }).getByRole("link", { name: tab, exact: true }).click();
   for (const s of steps) {
     const main = page.getByRole("main");
