@@ -12,7 +12,7 @@ const OPTIONS: { value: Purpose; label: string }[] = [
 
 function Row({ t }: { t: Transfer }) {
   const set = useSetPurpose();
-  // "mixed" (savings, then card money) has no chip of its own: neither is picked until one is chosen.
+  // "mixed" (cards, then savings) has no chip of its own: neither is picked until one is chosen.
   const picked = t.purpose === "mixed" ? null : t.purpose;
   const split =
     t.purpose === "mixed" ? `${inr(t.savings_paise)} savings + ${inr(t.card_paise)} card` : t.tapped ? "matched to your tap" : null;
@@ -50,7 +50,7 @@ function Row({ t }: { t: Transfer }) {
 
 /**
  * Money seen arriving in the reserve that nobody has confirmed yet, with the server's guess picked
- * (savings first): "was this my own money?". Picking one confirms it and it leaves the card.
+ * (cards first): "was this my own money?". Picking one confirms it and it leaves the card.
  */
 export function TransfersIn() {
   const { data } = useTransfers();

@@ -11,8 +11,8 @@
 //! - a tap whose one row shows all of it is linked to that row (`moves.to_txn_id` / `from_txn_id`);
 //!   otherwise each of its shares is a zero-amount cover row (`tap_id`) with the share in
 //!   `covered_paise`, and the tap is linked to its first rows;
-//! - what of a pair no tap takes is its own allocation (`source = 'bank'` moves, savings first,
-//!   then card money); a credit alone keeps what no tap takes unclaimed until its debit (S3-R5);
+//! - what of a pair no tap takes is its own allocation (`source = 'bank'` moves, cards first,
+//!   then savings); a credit alone keeps what no tap takes unclaimed until its debit (S3-R5);
 //! - each tap's own balance moves (`<tap>:from`, `<tap>:to`) stand for what it still stands for
 //!   that the bank has not shown on that side (S2-R20); a statement row, which moves no balance
 //!   itself, gets the tap's share of it as a move dated on its day (`<tap>:to:<txn>`), so a closing

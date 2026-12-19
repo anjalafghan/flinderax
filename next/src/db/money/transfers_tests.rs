@@ -25,7 +25,7 @@ async fn db() -> sqlx::SqlitePool {
 }
 
 #[tokio::test]
-async fn untapped_credit_is_savings_then_card() {
+async fn untapped_credit_is_card_then_savings() {
     let db = db().await;
     let mut c = db.acquire().await.unwrap();
     let open = Open {
@@ -39,7 +39,7 @@ async fn untapped_credit_is_savings_then_card() {
     let rows: Vec<MoveOut> =
         sqlx::query_as("SELECT kind, move_key, amount_paise, source, to_txn_id, from_txn_id FROM moves ORDER BY rowid").fetch_all(&mut *c).await.unwrap();
     let bank = |kind: &str, key: &str, amount: i64| (kind.to_string(), key.to_string(), amount, "bank".to_string(), Some("c".to_string()), Some("d".to_string()));
-    assert_eq!(rows, [bank("allocation", "2026-12-01", 1_500_000), bank("card_bill", "visa:2026-12-14", 400_000), bank("card_bill", "visa:2027-01-14", 100_000)]);
+    assert_eq!(rows, [bank("card_bill", "visa:2026-12-14", 400_000), bank("card_bill", "visa:2027-01-14", 300_000), bank("allocation", "2026-12-01", 1_300_000)]);
     let cats: Vec<String> = sqlx::query_scalar("SELECT category FROM transactions ORDER BY rowid").fetch_all(&mut *c).await.unwrap();
     assert_eq!(cats, ["transfer", "transfer"]);
     // Seen again (a statement), it is already accounted for.

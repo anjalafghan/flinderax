@@ -9,8 +9,8 @@
 //! for what no bank row has shown yet, and a row speaks for its money at its own instant (its
 //! amount-only move, its "Avl Bal", or, for a statement row, a move dated on its day), so a real
 //! figure dated before the tap never counts it twice (R17). What of a pair no tap takes becomes
-//! `source = 'bank'` moves, split by `rules::money::transfers::Open::split`: savings first, then
-//! card bills.
+//! `source = 'bank'` moves, split by `rules::money::transfers::Open::split`: card bills first, then
+//! savings.
 //!
 //! The other way (S2-R15): money out of the reserve into the spending account. A reserve debit or a
 //! spending credit that lines up with an "I moved" tap from the reserve is linked to it the same way.

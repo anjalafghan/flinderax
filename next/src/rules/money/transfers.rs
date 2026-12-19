@@ -1,6 +1,6 @@
 //! Money moved from the spending account into the reserve is for one of two things: the savings
 //! top-up, or the card spending the reserve will pay off. A credit seen in the reserve is split into
-//! ledger pieces: savings first (until this period's top-up is met), then the card bills, oldest first,
+//! ledger pieces: oldest open card bills first,
 //! then what is left is extra savings moved (S3-R11).
 //!
 //! Pure: what is still open goes in, the pieces come out. Ported from the old `planner/transfers.rs`.
@@ -55,8 +55,8 @@ pub struct Open {
 }
 
 impl Open {
-    /// Splits `amount` as of the instant the pieces stand for. `None` means "work it out": savings
-    /// first, then the bills, then the rest is extra savings (S3-R11). `Card` puts it all on the
+    /// Splits `amount` as of the instant the pieces stand for. `None` means "work it out": bills
+    /// first, then savings. `Card` puts it all on the
     /// bills (anything past them on the newest one); `Savings` all on the top-up. With no card bill
     /// at all, card money has nowhere to go and becomes savings.
     ///
@@ -100,12 +100,6 @@ impl Open {
             add("allocation", &self.alloc_key, rest);
             return pieces;
         }
-        if purpose.is_none() {
-            let to_savings = rest.min(self.alloc_left.max(0));
-            self.alloc_left -= to_savings;
-            add("allocation", &self.alloc_key, to_savings);
-            rest -= to_savings;
-        }
         for bill in &mut self.bills {
             let take = rest.min(bill.open.max(0));
             bill.open -= take;
@@ -116,8 +110,7 @@ impl Open {
             let last = self.bills.last().map(|b| b.key.clone()).unwrap_or_default();
             add("card_bill", &last, rest);
         } else if rest > 0 {
-            // S3-R11: past the savings and the bills it is extra savings moved (spare money), never
-            // card money no bill asked for.
+            self.alloc_left = self.alloc_left.saturating_sub(rest).max(0);
             add("allocation", &self.alloc_key, rest);
         }
         pieces
@@ -148,15 +141,15 @@ mod tests {
     }
 
     #[test]
-    fn savings_come_first_then_the_oldest_bill() {
+    fn oldest_bills_before_discretionary_savings() {
         let mut o = open(15_000, &[("c:2026-12-14", 4_000), ("c:2027-01-14", 3_000)]);
         assert_eq!(
             o.split(20_000, None, &o.open_now()),
-            vec![piece("allocation", "2026-12-01", 15_000), piece("card_bill", "c:2026-12-14", 4_000), piece("card_bill", "c:2027-01-14", 1_000)]
+            vec![piece("card_bill", "c:2026-12-14", 4_000), piece("card_bill", "c:2027-01-14", 3_000), piece("allocation", "2026-12-01", 13_000)]
         );
         // What is left open carries on to the next credit.
-        assert_eq!(o.split(500, None, &o.open_now()), vec![piece("card_bill", "c:2027-01-14", 500)]);
-        assert_eq!(o.alloc_left, 0);
+        assert_eq!(o.split(500, None, &o.open_now()), vec![piece("allocation", "2026-12-01", 500)]);
+        assert_eq!(o.alloc_left, 1_500);
     }
 
     #[test]
@@ -183,9 +176,9 @@ mod tests {
         assert_eq!(o.split(2_700_000, None, &then), vec![piece("card_bill", "c:2026-12-12", 300), piece("allocation", "2026-12-01", 2_699_700)]);
         // What was open now stays open, less what was taken.
         assert_eq!(o.bills.iter().map(|b| b.open).collect::<Vec<_>>(), [200, 4_900, 700]);
-        // Savings still come first.
+        // Only the historically open part precedes savings.
         let mut o = open(1_000, &[("c:2026-12-12", 500)]);
-        assert_eq!(o.split(1_200, None, &then), vec![piece("allocation", "2026-12-01", 1_000), piece("card_bill", "c:2026-12-12", 200)]);
+        assert_eq!(o.split(1_200, None, &then), vec![piece("card_bill", "c:2026-12-12", 300), piece("allocation", "2026-12-01", 900)]);
     }
 
     #[test]

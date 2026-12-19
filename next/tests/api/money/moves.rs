@@ -1,6 +1,6 @@
 //! "I moved", transfer matching and cover taps (`/api/moves/*`, and the bank texts and statements
 //! that show a transfer): a tap and its bank rows move each balance once, whichever comes first; an
-//! untapped transfer is split savings first, then card money; one tap paid as several credits is
+//! untapped transfer is split card money first, then savings; one tap paid as several credits is
 //! covered once; and an ATM withdrawal re-filed later is reversed as of when it moved (R19).
 
 use axum::http::{Method, StatusCode};
@@ -100,19 +100,19 @@ async fn summary(t: &TestApp, s: &Session) -> Value {
 }
 
 #[tokio::test]
-async fn a_transfer_seen_in_both_banks_is_savings_first_then_card_money() {
+async fn a_transfer_seen_in_both_banks_is_card_money_first_then_savings() {
     let t = app().await;
     let s = person(&t).await;
     let p = seed(&t, &s).await;
     card_with_spends(&t, &s, &p).await;
     let alloc = summary(&t, &s).await["budget"]["allocation_paise"].as_i64().unwrap();
     assert!(alloc > 0, "the fixture must plan a savings top-up");
-    let rupees = alloc / 100 + 1_000; // the top-up, plus 1,000 rupees of card money
+    let rupees = alloc / 100 + 3_000; // fully fund both
     paste(&t, &s, &debit_text(rupees, "10Dec26", "SELF", 430512345601)).await;
     paste(&t, &s, &credit_text(rupees, "10Dec26", 430512345602)).await;
 
     assert_eq!(categories(&t, &s).await, ["transfer", "transfer"]);
-    assert_eq!(moves(&t, &s).await, [("allocation".to_string(), alloc, "bank".to_string()), ("card_bill".into(), 100_000, "bank".into())]);
+    assert_eq!(moves(&t, &s).await, [("allocation".to_string(), alloc, "bank".to_string()), ("card_bill".into(), 300_000, "bank".into())]);
     // Both banks moved, once each.
     assert_eq!(balance(&t, &format!("{p}hdfc")).await, HDFC - rupees * 100);
     assert_eq!(balance(&t, &format!("{p}kotak")).await, rupees * 100);
@@ -813,4 +813,39 @@ async fn a_tap_after_the_statement_does_not_count_the_money_twice() {
     let later = app_at(Some(t.db.clone()), datetime!(2026-12-11 06:30:00 UTC)).await;
     tap(&later, &s, &p, "allocation", "2026-12-01", 500_000).await;
     assert_eq!(balance(&t, &format!("{p}kotak")).await, 500_000, "the closing already has the transfer");
+}
+
+#[tokio::test]
+async fn partial_bank_transfer_covers_card_even_when_savings_are_open() {
+    let t = app().await;
+    let s = person(&t).await;
+    let p = seed(&t, &s).await;
+    card_with_spends(&t, &s, &p).await;
+    paste(&t, &s, &credit_text(1000, "10Dec26", 430512345611)).await;
+    paste(&t, &s, &debit_text(1000, "10Dec26", "SELF", 430512345612)).await;
+    assert_eq!(moves(&t, &s).await, [("card_bill".into(), 100_000, "bank".into())]);
+}
+
+#[tokio::test]
+async fn manual_move_both_sms_retries_and_both_statements_count_once() {
+    let t = app().await;
+    let s = person(&t).await;
+    let p = seed(&t, &s).await;
+    tap(&t, &s, &p, "allocation", "2026-12-01", 500_000).await;
+    let h = format!("{p}hdfc");
+    let k = format!("{p}kotak");
+    for text in [credit_text(5000, "10Dec26", 612345678991), debit_text(5000, "10Dec26", "SELF", 612345678992)] {
+        paste(&t, &s, &text).await;
+        let retry = post_as(&t, &s, "/api/ingest/parse", json!({"text": text})).await;
+        assert_eq!(retry.status, StatusCode::OK);
+        assert_eq!((balance(&t, &h).await, balance(&t, &k).await), (HDFC - 500_000, 500_000));
+    }
+    for (account,reference,amount) in [(&h,612345678992_i64,"5000.00,,612345678992,95000.00"),(&k,612345678991_i64,",5000.00,612345678991,5000.00")] {
+        let csv = format!("Date,Narration,Value Dat,Debit Amount,Credit Amount,Chq/Ref Number,Closing Balance\r\n10/12/26,IMPS-ASHA-SELF-{reference},10/12/26,{amount}\r\n");
+        let r = post_as(&t,&s,"/api/ingest/statement",json!({"csv":csv,"account_id":account})).await;
+        assert_eq!(r.status,StatusCode::OK,"{}",r.text);
+    }
+    assert_eq!((balance(&t,&h).await,balance(&t,&k).await),(HDFC-500_000,500_000));
+    assert_eq!(categories(&t,&s).await.len(),2);
+    assert_eq!(moves(&t,&s).await.iter().map(|r|r.1).sum::<i64>(),500_000);
 }
