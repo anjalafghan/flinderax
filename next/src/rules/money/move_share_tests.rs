@@ -31,7 +31,8 @@ fn goal(id: &str) -> FillTarget {
 }
 
 fn mv(n: usize, at: &str, amount: i64) -> MoveIn {
-    MoveIn { move_ref: format!("tap:m{n}"), at: at.into(), amount }
+    let day = crate::rules::dates::parse_ymd_prefix(at).unwrap_or(time::Date::MIN);
+    MoveIn { move_ref: format!("tap:m{n}"), at: at.into(), day, amount }
 }
 
 /// The input's moves, its allocation moved their sum.

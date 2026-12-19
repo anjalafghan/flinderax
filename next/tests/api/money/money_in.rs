@@ -133,9 +133,12 @@ async fn a_typed_gap_asks_once_and_the_bank_text_later_is_not_counted_again() {
     assert_eq!(balance, 230_296 + 3_179_721, "the typed row moves no balance: the typed figure already holds it");
     assert_eq!(post_as(&t, &s, "/api/money/money_in/answer", json!({"id": id, "answer": "spend"}), "t3").await.status, StatusCode::NOT_FOUND, "asked once");
 
-    // The bank's text for the same money comes a day later: not asked, not counted again.
+    // The bank's text for the same money comes a day later, with no "Avl Bal": not asked, not
+    // counted again, and it moves no balance (the typed figure holds it, review M4).
     let later = app_at(Some(t.db.clone()), datetime!(2026-12-20 05:30:00 UTC)).await;
-    paste(&later, &s, &BROKER_TEXT.replace("18-DEC-26", "20-DEC-26")).await;
+    paste(&later, &s, &BROKER_TEXT.replace("18-DEC-26", "20-DEC-26").replace(".Avl bal INR 34,100.17", "")).await;
+    let balance: i64 = sqlx::query_scalar("SELECT balance_paise FROM accounts WHERE account_id = ?").bind(format!("{p}hdfc")).fetch_one(&t.db).await.unwrap();
+    assert_eq!(balance, 230_296 + 3_179_721, "the text moves no balance a second time");
     let plan = summary(&later, &s).await;
     assert!(plan["money_in"].as_array().unwrap().is_empty(), "{:#}", plan["money_in"]);
     assert_eq!(personal(&plan), personal(&before) + 3_179_721, "counted once");

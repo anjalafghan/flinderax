@@ -61,7 +61,7 @@ pub async fn open(
     let mut out: Vec<MoneyInIn> =
         money_in::asked(ledger, &ex, from, today).into_iter().map(|r| MoneyInIn { id: r.txn_id.clone(), account_id: r.account_id.clone(), on: r.on, amount: r.amount }).collect();
     if let Some(check) = typed_check(conn, &spending.id, offset_minutes).await?
-        && let Some(q) = money_in::gap(&check, ledger, from, today)
+        && let Some(q) = money_in::gap(&check, ledger, &ex, from, today)
     {
         out.push(q);
     }
@@ -87,6 +87,44 @@ async fn typed_check(conn: &mut SqliteConnection, account_id: &str, offset_minut
     }))
 }
 
+/// Review M4: whether a typed money-in row already holds a bank credit of `amount` on `account_id`
+/// dated `on` (a typed row on or up to [`SAME_DAYS`] before it, or any day after it in the last
+/// 45 days: the typed figure held everything up to its day), so the text moves no balance again.
+/// One typed row stands for one text: a typed row a text already stood for (an earlier credit of
+/// its amount after it) is spent.
+pub async fn typed_stands_for(conn: &mut SqliteConnection, user_id: &str, account_id: &str, txn_id: &str, amount: i64, on: &str) -> sqlx::Result<bool> {
+    let typed: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM transactions WHERE user_id = ?1 AND account_id = ?2 AND source = 'manual' AND direction = 'credit'
+           AND category IN (?3, ?4) AND amount_paise = ?5
+           AND julianday(?6) <= julianday(occurred_on) + ?7 AND julianday(?6) >= julianday(occurred_on) - 45",
+    )
+    .bind(user_id)
+    .bind(account_id)
+    .bind(SAVE)
+    .bind(SPEND)
+    .bind(amount)
+    .bind(on)
+    .bind(SAME_DAYS)
+    .fetch_one(&mut *conn)
+    .await?;
+    if typed == 0 {
+        return Ok(false);
+    }
+    let texts: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM transactions t WHERE t.user_id = ?1 AND t.account_id = ?2 AND t.source <> 'manual' AND t.direction = 'credit'
+           AND t.amount_paise = ?3 AND t.txn_id <> ?4 AND abs(julianday(t.occurred_on) - julianday(?5)) <= 45
+           AND NOT EXISTS (SELECT 1 FROM balance_moves m WHERE m.txn_id = t.txn_id)",
+    )
+    .bind(user_id)
+    .bind(account_id)
+    .bind(amount)
+    .bind(txn_id)
+    .bind(on)
+    .fetch_one(&mut *conn)
+    .await?;
+    Ok(texts < typed)
+}
+
 /// Why an answer was not written.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Refused {
@@ -95,17 +133,18 @@ pub enum Refused {
 }
 
 /// Writes the answer to `q`: the credit is filed under the answer's category, locked; a gap gets one
-/// typed credit, dated the check's day, unless a credit of its amount is already within
-/// [`SAME_DAYS`] of it.
-pub async fn answer(conn: &mut SqliteConnection, user_id: &str, q: &MoneyInIn, a: MoneyInAnswer, now: OffsetDateTime) -> sqlx::Result<Result<(), Refused>> {
+/// typed credit, dated the check's day, unless a credit of its amount is already there, dated from
+/// the pay period's start `from` to the check's day + [`SAME_DAYS`] (`money_in::covers`).
+pub async fn answer(conn: &mut SqliteConnection, user_id: &str, q: &MoneyInIn, a: MoneyInAnswer, from: Date, now: OffsetDateTime) -> sqlx::Result<Result<(), Refused>> {
     if q.id.starts_with(money_in::GAP_PREFIX) {
         let there: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM transactions WHERE user_id = ? AND account_id = ? AND direction = 'credit' AND amount_paise = ?
-               AND abs(julianday(occurred_on) - julianday(?)) <= ?)",
+               AND occurred_on >= ? AND julianday(occurred_on) <= julianday(?) + ?)",
         )
         .bind(user_id)
         .bind(&q.account_id)
         .bind(q.amount)
+        .bind(from.to_string())
         .bind(q.on.to_string())
         .bind(SAME_DAYS)
         .fetch_one(&mut *conn)

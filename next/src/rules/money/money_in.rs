@@ -88,9 +88,21 @@ pub struct Explained {
     pub txns: HashSet<String>,
     /// What each pay comes to: a credit about that much is salary.
     pub pay: Vec<i64>,
-    /// Typed money-in credits: (account, day, amount). A bank row of the same amount within
-    /// [`SAME_DAYS`] is that money again, never asked or counted twice.
+    /// Typed money-in credits: (account, day, amount). A bank row of the same amount dated from the
+    /// period's start to that day + [`SAME_DAYS`] is that money again ([`covers`]), never asked or
+    /// counted twice.
     pub typed: Vec<(String, Date, i64)>,
+}
+
+/// A typed figure holds everything up to its day: a credit of a typed money-in row's amount dated
+/// from the pay period's start (the caller's `from`) to the typed day + [`SAME_DAYS`] is that money.
+pub fn covers(typed_on: Date, credit_on: Date) -> bool {
+    (credit_on - typed_on).whole_days() <= SAME_DAYS
+}
+
+/// About a pay (or the partner's money): salary, not money in.
+fn is_pay(pay: &[i64], amount: i64) -> bool {
+    pay.iter().any(|&p| p > 0 && (amount - p).abs() <= tolerance(p))
 }
 
 /// A category a credit can have and still be unexplained: not filed, or filed only by its wording
@@ -115,8 +127,8 @@ pub fn asked<'a>(rows: &'a [LedgerRow], ex: &Explained, from: Date, today: Date)
                 && open_category(&r.category)
                 && !matches!(r.rail, Some(Rail::CredPassThrough | Rail::Interest))
                 && !ex.txns.contains(&r.txn_id)
-                && !ex.pay.iter().any(|&p| p > 0 && (r.amount - p).abs() <= tolerance(p))
-                && !ex.typed.iter().any(|(a, on, amount)| *a == r.account_id && *amount == r.amount && (r.on - *on).whole_days().abs() <= SAME_DAYS)
+                && !is_pay(&ex.pay, r.amount)
+                && !ex.typed.iter().any(|(a, on, amount)| *a == r.account_id && *amount == r.amount && covers(*on, r.on))
         })
         .collect();
     credits.sort_by(|a, b| (a.on, &a.txn_id).cmp(&(b.on, &b.txn_id)));
@@ -135,11 +147,12 @@ pub struct TypedCheck {
 }
 
 /// The question a typed balance asks: ₹1,000 or more above what joy expected, in this pay period,
-/// and no credit of that amount on the account within [`SAME_DAYS`] of its day to explain it.
-pub fn gap(check: &TypedCheck, rows: &[LedgerRow], from: Date, today: Date) -> Option<MoneyInIn> {
+/// not about a pay (review I3), and no credit of that amount on the account from `from` to its day
+/// + [`SAME_DAYS`] to explain it (review I2).
+pub fn gap(check: &TypedCheck, rows: &[LedgerRow], ex: &Explained, from: Date, today: Date) -> Option<MoneyInIn> {
     let gap = check.bank.saturating_sub(check.expected);
-    let explained = rows.iter().any(|r| !r.debit && r.account_id == check.account_id && r.amount == gap && (r.on - check.on).whole_days().abs() <= SAME_DAYS);
-    (gap >= MIN_PAISE && check.on >= from && check.on <= today && !explained).then(|| MoneyInIn {
+    let explained = rows.iter().any(|r| !r.debit && r.account_id == check.account_id && r.amount == gap && r.on >= from && covers(check.on, r.on));
+    (gap >= MIN_PAISE && check.on >= from && check.on <= today && !explained && !is_pay(&ex.pay, gap)).then(|| MoneyInIn {
         id: format!("{GAP_PREFIX}{}", check.account_id),
         account_id: check.account_id.clone(),
         on: check.on,
@@ -171,8 +184,7 @@ pub fn to_move(input: &PlanInput, from: Date, saved: i64) -> i64 {
         .map(|r| r.on)
         .min();
     let Some(first) = first else { return 0 };
-    let since = first.to_string();
-    let moved = input.allocation.moves.iter().filter(|m| m.at.get(..10).is_some_and(|d| d >= since.as_str())).map(|m| m.amount.max(0)).fold(0i64, i64::saturating_add);
+    let moved = input.allocation.moves.iter().filter(|m| m.day >= first).map(|m| m.amount.max(0)).fold(0i64, i64::saturating_add);
     saved.saturating_sub(moved).max(0)
 }
 

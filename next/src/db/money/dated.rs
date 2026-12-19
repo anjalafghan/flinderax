@@ -300,7 +300,10 @@ async fn counted_moves(conn: &mut SqliteConnection, user_id: &str, period_key: O
         };
         match out.iter_mut().find(|o| o.2 == key && o.3.move_ref == move_ref) {
             Some(o) => o.3.amount = o.3.amount.saturating_add(amount),
-            None => out.push((at.clone(), rowid, key, MoveIn { move_ref, at, amount })),
+            None => {
+                let day = super::cards::local_day_of(&at, offset_minutes).unwrap_or(time::Date::MIN);
+                out.push((at.clone(), rowid, key, MoveIn { move_ref, at, day, amount }));
+            }
         }
     }
     out.sort_by(|a, b| (&a.0, a.1).cmp(&(&b.0, b.1)));

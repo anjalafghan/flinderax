@@ -2,7 +2,7 @@ use time::{macros::date, Date};
 
 use super::*;
 use crate::rules::money::cash::HeldKind;
-use crate::rules::money::input::BankRow;
+use crate::rules::money::input::{BankRow, GoalIn};
 use crate::rules::money::move_share::MoveIn;
 use crate::rules::money::test_fixtures::{fixture, need, HDFC, KOTAK};
 use crate::rules::money::{plan, Plan};
@@ -116,7 +116,7 @@ fn save_holds_it_and_makes_the_move() {
 fn once_moved_it_is_gone_from_the_actions() {
     let mut i = landed(SAVE, BACK);
     i.allocation.moved = BACK;
-    i.allocation.moves = vec![MoveIn { move_ref: "tap:m".into(), at: "2026-10-04T06:00:00Z".into(), amount: BACK }];
+    i.allocation.moves = vec![MoveIn { move_ref: "tap:m".into(), at: "2026-10-04T06:00:00Z".into(), day: date!(2026 - 10 - 04), amount: BACK }];
     i.accounts.iter_mut().find(|a| a.id == HDFC).unwrap().balance -= BACK;
     i.accounts.iter_mut().find(|a| a.id == KOTAK).unwrap().balance += BACK;
     let p = plan(&i);
@@ -125,7 +125,7 @@ fn once_moved_it_is_gone_from_the_actions() {
     // A move from before the money came was the month's own savings, not this.
     let mut early = landed(SAVE, BACK);
     early.allocation.moved = 100_000;
-    early.allocation.moves = vec![MoveIn { move_ref: "tap:e".into(), at: "2026-10-01T06:00:00Z".into(), amount: 100_000 }];
+    early.allocation.moves = vec![MoveIn { move_ref: "tap:e".into(), at: "2026-10-01T06:00:00Z".into(), day: date!(2026 - 10 - 01), amount: 100_000 }];
     assert_eq!(held(&plan(&early), HeldKind::MoneyIn), BACK);
 }
 
@@ -159,14 +159,15 @@ fn spend_raises_myself_once() {
 
 #[test]
 fn a_typed_balance_above_what_was_expected_asks_once() {
+    let none = Explained::default();
     let check = TypedCheck { account_id: HDFC.into(), on: date!(2026 - 10 - 04), expected: 4_000_000, bank: 4_000_000 + BACK };
-    let q = gap(&check, &[], FROM, TODAY).unwrap();
+    let q = gap(&check, &[], &none, FROM, TODAY).unwrap();
     assert_eq!((q.id.as_str(), q.amount, q.on), ("gap:hdfc", BACK, date!(2026 - 10 - 04)));
     // A credit of that amount near it explains it (the typed one, or the bank's).
-    assert_eq!(gap(&check, &[hdfc_credit("t", date!(2026 - 10 - 02), BACK, SAVE)], FROM, TODAY), None);
-    assert!(gap(&TypedCheck { bank: 4_099_999, ..check.clone() }, &[], FROM, TODAY).is_none(), "under ₹1,000");
-    assert!(gap(&TypedCheck { bank: 3_000_000, ..check.clone() }, &[], FROM, TODAY).is_none(), "less than expected");
-    assert!(gap(&TypedCheck { on: date!(2026 - 09 - 29), ..check }, &[], FROM, TODAY).is_none(), "before the pay period");
+    assert_eq!(gap(&check, &[hdfc_credit("t", date!(2026 - 10 - 02), BACK, SAVE)], &none, FROM, TODAY), None);
+    assert!(gap(&TypedCheck { bank: 4_099_999, ..check.clone() }, &[], &none, FROM, TODAY).is_none(), "under ₹1,000");
+    assert!(gap(&TypedCheck { bank: 3_000_000, ..check.clone() }, &[], &none, FROM, TODAY).is_none(), "less than expected");
+    assert!(gap(&TypedCheck { on: date!(2026 - 09 - 29), ..check }, &[], &none, FROM, TODAY).is_none(), "before the pay period");
 }
 
 #[test]
@@ -190,11 +191,72 @@ fn questions_are_worded_with_the_account() {
 
 #[test]
 fn saved_money_is_held_ahead_of_the_allowance() {
-    // No cushion: before the money came the account could not keep the allowance whole. Saved, the
+    // Little cushion: the account holds the money in, but not the allowance as well. Saved, the
     // money is still all held to move; it never pays the allowance's shortfall.
     let mut i = landed(SAVE, BACK);
-    i.accounts.iter_mut().find(|a| a.id == HDFC).unwrap().balance -= 10_000_000;
+    i.accounts.iter_mut().find(|a| a.id == HDFC).unwrap().balance -= 8_000_000;
     let p = plan(&i);
     assert_eq!(held(&p, HeldKind::MoneyIn), BACK, "{:?}", p.in_hand);
     assert!(p.actions.iter().any(|a| a.text == "Move ₹31,797.21 HDFC → Kotak: money that came in, to savings"), "{:#?}", p.actions);
+}
+
+#[test]
+fn saved_money_never_leaks_through_a_skipped_goal() {
+    // Review C1: a need goal skipped this period hands its share back as personal money; saved money
+    // in must not join that handback.
+    let goal = |i: &mut PlanInput| i.goals = vec![GoalIn { skipped: true, ..need("fan", 500_000, 0, Some(date!(2027 - 03 - 01)), 1) }];
+    let mut base = landed("transfer", BACK);
+    goal(&mut base);
+    let mut saved = landed(SAVE, BACK);
+    goal(&mut saved);
+    let (b, p) = (plan(&base), plan(&saved));
+    assert_eq!(p.spending.personal_allowance_paise, b.spending.personal_allowance_paise, "Myself never grows");
+    assert_eq!(p.budget.skipped_paise, b.budget.skipped_paise);
+    assert_eq!(p.budget.allocation_paise, b.budget.allocation_paise + BACK, "all of it moves");
+    assert_eq!(held(&p, HeldKind::MoneyIn), BACK);
+}
+
+#[test]
+fn the_money_in_move_is_never_more_than_the_account_holds() {
+    // Review I1: no cushion, and the card money held first: only what is free can move.
+    let mut i = landed(SAVE, BACK);
+    i.accounts.iter_mut().find(|a| a.id == HDFC).unwrap().balance -= 10_000_000;
+    let p = plan(&i);
+    let free_before = p.cash.free_before_top_up;
+    assert!(free_before > 0 && free_before < BACK, "{free_before}");
+    assert_eq!(held(&p, HeldKind::MoneyIn), free_before, "{:?}", p.in_hand);
+    assert!(p.cash.free >= 0);
+    let moves: i64 = p.actions.iter().filter_map(|a| a.ledger.as_ref()).filter(|l| l.kind == "allocation").map(|l| l.amount_paise).sum();
+    assert!(moves <= free_before, "{:#?}", p.actions);
+}
+
+#[test]
+fn a_typed_gap_covers_a_bank_row_from_earlier_in_the_period() {
+    // Review I2: typed on the 4th, the statement's row for it dated the 1st.
+    let typed = hdfc_credit("typed", date!(2026 - 10 - 04), BACK, SAVE);
+    let stmt = hdfc_credit("stmt", date!(2026 - 10 - 01), BACK, "transfer");
+    let ex = Explained { typed: vec![(HDFC.into(), typed.on, BACK)], ..Default::default() };
+    assert!(asked(&[typed.clone(), stmt.clone()], &ex, FROM, TODAY).is_empty());
+    // And a gap checked on the 4th is explained by a credit from the 1st.
+    let check = TypedCheck { account_id: HDFC.into(), on: date!(2026 - 10 - 04), expected: 0, bank: BACK };
+    assert_eq!(gap(&check, &[stmt], &Explained::default(), FROM, TODAY), None);
+    // A credit after the check's day + 3 is new money.
+    let later = hdfc_credit("later", date!(2026 - 10 - 08), BACK, "transfer");
+    assert_eq!(ids(asked(&[typed, later], &ex, FROM, date!(2026 - 10 - 10))), ["later"]);
+}
+
+#[test]
+fn a_typed_gap_about_the_pay_is_salary() {
+    // Review I3.
+    let check = TypedCheck { account_id: HDFC.into(), on: date!(2026 - 10 - 01), expected: 100_000, bank: 100_000 + 7_500_000 };
+    assert_eq!(gap(&check, &[], &Explained { pay: vec![7_549_900], ..Default::default() }, FROM, TODAY), None);
+}
+
+#[test]
+fn a_move_counts_from_the_local_day() {
+    // Review M1: tapped at 01:00 in India on the credit's day (still the day before in UTC).
+    let mut i = landed(SAVE, BACK);
+    i.allocation.moved = BACK;
+    i.allocation.moves = vec![MoveIn { move_ref: "tap:m".into(), at: "2026-10-02T19:30:00Z".into(), day: date!(2026 - 10 - 03), amount: BACK }];
+    assert_eq!(to_move(&i, FROM, BACK), 0);
 }

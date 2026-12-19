@@ -30,7 +30,7 @@ pub struct MoneyInBody {
 pub async fn answer(State(state): State<AppState>, Extension((user_id, _)): User, Json(body): Json<MoneyInBody>) -> Result<Json<Plan>, AppError> {
     let (mut tx, s) = begin_write_settled(&state, &user_id).await?;
     let Some(q) = s.input.money_in.iter().find(|q| q.id == body.id) else { return Err(not_found("No such question")) };
-    if let Err(Refused::AlreadyThere) = money_in::answer(&mut tx, &user_id, q, body.answer, state.now()).await? {
+    if let Err(Refused::AlreadyThere) = money_in::answer(&mut tx, &user_id, q, body.answer, s.plan.period.start, state.now()).await? {
         return Err(AppError(StatusCode::CONFLICT, "That money is already in the list: answer it there".into()));
     }
     Ok(Json(finish_write(&state, &user_id, tx).await?))

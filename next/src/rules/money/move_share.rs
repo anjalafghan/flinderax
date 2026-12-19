@@ -18,6 +18,8 @@ pub struct MoveIn {
     pub move_ref: String,
     /// When the money moved (`…Z`): the tap's `created_at`, or a bank move's credit row's instant.
     pub at: String,
+    /// `at`'s local day (S7-T13: a money-in move counts from the credit's day).
+    pub day: time::Date,
     pub amount: i64,
 }
 

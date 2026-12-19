@@ -221,7 +221,9 @@ impl Cash {
         } else {
             0
         };
-        let money_in = money_in.clamp(0, alloc_remaining);
+        // Never more than the account has free after what it must hold (review I1): the rest is
+        // unfunded, like any top-up.
+        let money_in = money_in.clamp(0, alloc_remaining).min(free_before_top_up.max(0));
         let after_money_in = free_before_top_up.saturating_sub(money_in);
         let beyond_pot = after_money_in.saturating_sub(after_money_in.max(0).min(spending_left)).max(0);
         let alloc_to_move = money_in.saturating_add(alloc_remaining.saturating_sub(money_in).min(beyond_pot));

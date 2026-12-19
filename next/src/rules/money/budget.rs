@@ -162,7 +162,16 @@ pub fn budget(input: &PlanInput, month: i32) -> Budget {
     let (money_in_saved, money_in_spent) = super::money_in::totals(&input.bank_rows, period_start, input.today);
     let savings_total = savings_total.saturating_add(money_in_saved);
     let rest_savings = rest_savings.saturating_add(money_in_saved);
-    let goals = goal_plan(&input.goals, rest_savings.saturating_sub(treat), input.today);
+    let mut goals = goal_plan(&input.goals, rest_savings.saturating_sub(treat), input.today);
+    // A skipped need goal hands its share back as personal money; saved money in never joins that
+    // handback (review C1): its share stays what it was without the money in, and what it would
+    // have taken stays savings.
+    if money_in_saved > 0 {
+        let without = goal_plan(&input.goals, rest_savings.saturating_sub(money_in_saved).saturating_sub(treat), input.today);
+        for g in goals.iter_mut().filter(|g| g.skipped_paise > 0) {
+            g.skipped_paise = without.iter().find(|w| w.id == g.id).map_or(0, |w| w.skipped_paise).min(g.skipped_paise);
+        }
+    }
     let goal_sum = |b: GoalBucket| {
         goals.iter().filter(|g| g.bucket == b).map(|g| g.this_month_paise).fold(0i64, i64::saturating_add)
     };

@@ -23,7 +23,7 @@ use crate::{
     db::{
         ingest::{self as store, NewAlertTxn},
         ledger::{self, BalanceSource, TxnRow},
-        money::{checks, settle::posting_stands_for, transfers},
+        money::{checks, money_in, settle::posting_stands_for, transfers},
     },
     http::error::{AppError, bad_request},
     rules::{
@@ -318,6 +318,7 @@ async fn ingest_in(db: &mut SqliteConnection, user_id: &str, text: &str, source:
     let mut balance_updated = None;
     if let (Some(acct), None, false) = (&account_id, alert.balance_paise, stale)
         && !posting_stands_for(&mut *db, user_id, acct, &txn_id, signed, &on_s).await?
+        && !(signed > 0 && money_in::typed_stands_for(&mut *db, user_id, acct, &txn_id, signed, &on_s).await?)
     {
         balance_updated = ledger::add_move(&mut *db, acct, signed, &at, Some(&txn_id), received.at).await?.map(updated);
     }
@@ -331,7 +332,8 @@ async fn ingest_in(db: &mut SqliteConnection, user_id: &str, text: &str, source:
     if let (Some(acct), Some(bal)) = (&account_id, alert.balance_paise) {
         if let Some(before) = ledger::expected_at(&mut *db, acct, &at).await? {
             // The text's own money, unless an auto-posting already moved it.
-            let posted = posting_stands_for(&mut *db, user_id, acct, &txn_id, signed, &on_s).await?;
+            let posted = posting_stands_for(&mut *db, user_id, acct, &txn_id, signed, &on_s).await?
+                || (signed > 0 && money_in::typed_stands_for(&mut *db, user_id, acct, &txn_id, signed, &on_s).await?);
             let expected = if posted { before } else { before.saturating_add(signed) };
             checks::record(&mut *db, &checks::NewCheck { account_id: acct, txn_id: Some(&txn_id), at: &at, expected_paise: expected, bank_paise: bal }, received.at).await?;
             check_hint = check_word(&ledger::account_name(&mut *db, acct).await?, expected, bal);
