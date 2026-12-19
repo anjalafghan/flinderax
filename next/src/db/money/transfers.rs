@@ -77,8 +77,10 @@ impl Ctx {
         let alloc_over = input.allocation.moved.saturating_add(input.allocation.skipped).saturating_sub(to_move).max(0);
         let mut bills: Vec<(Option<Date>, OpenBill)> = Vec::new();
         for c in &input.cards {
-            for (amount, covered, due) in [(c.due_now, c.due_covered, c.due_date), (c.next_bill_est, c.next_covered, c.next_due_date)] {
-                bills.push((due, OpenBill { key: bill_key(&c.card_id, due), open: amount.saturating_sub(covered).max(0) }));
+            // Same obligations as the card action. Money held for planned purchases and EMIs is already funded.
+            let f = crate::rules::money::card_emis::figures(c);
+            for (open, due) in [(f.to_move_due, c.due_date), (f.to_move_next, c.next_due_date)] {
+                bills.push((due, OpenBill { key: bill_key(&c.card_id, due), open }));
             }
         }
         // Oldest due first; a card with no billing days has no date and goes last.
