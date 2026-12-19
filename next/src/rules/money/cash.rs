@@ -28,6 +28,8 @@ pub struct Outflows {
 pub struct FixedOut {
     pub commitment_id: String,
     pub label: String,
+    /// The commitment's category (`office_travel`, `donation`...): the Today boxes read it.
+    pub category: String,
     /// Paid in bits through the month by debits of its category (`commitments.spread`).
     pub spread: bool,
     /// What falls due this pay period, every due date in it.
@@ -72,6 +74,7 @@ impl Outflows {
                     out.items.push(FixedOut {
                         commitment_id: c.id.clone(),
                         label: c.label.clone(),
+                        category: c.category.clone(),
                         spread: spread.is_some(),
                         amount_paise: amount,
                         paid_paise: paid,

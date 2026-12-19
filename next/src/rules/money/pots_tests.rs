@@ -274,3 +274,63 @@ fn short_and_back_with_move_add_up_to_the_gap_and_the_dip() {
     let s = plan(&only_mine).pots.savings;
     assert!(s.back_with_move_paise > 0, "{s:?}");
 }
+
+fn fixed(category: &str, amount: i64, paid: i64) -> super::super::cash::FixedOut {
+    super::super::cash::FixedOut {
+        commitment_id: category.into(),
+        label: category.into(),
+        spread: true,
+        category: category.into(),
+        amount_paise: amount,
+        paid_paise: paid,
+        left_paise: amount - paid,
+        day_passed: false,
+    }
+}
+
+fn by(rows: &[(&str, i64)]) -> Vec<(String, i64, i64)> {
+    rows.iter().map(|(c, p)| (c.to_string(), *p, 1)).collect()
+}
+
+#[test]
+fn segments_read_the_plans_own_figures() {
+    let p = plan(&gold());
+    let s = segments(&p, &[]);
+    let g = s.goals.expect("gold has goals");
+    assert_eq!(g.this_month_paise, p.budget.goals.iter().map(|g| g.this_month_paise).sum::<i64>());
+    assert_eq!(g.needs_monthly_paise, p.budget.goals.iter().map(|g| g.needs_monthly_paise).sum::<i64>());
+    assert_eq!(g.count, p.budget.goals.len() as i64);
+    let reserve = p.accounts.iter().find(|a| a.role == Role::Reserve).unwrap();
+    assert_eq!(s.reserve_balance_paise, Some(reserve.balance_paise));
+}
+
+#[test]
+fn fixed_boxes_sum_commitments_by_category() {
+    let mut p = plan(&fixture());
+    p.fixed = vec![fixed("office_travel", 200_000, 95_000), fixed("office_travel", 10_000, 0), fixed("donation", 100_000, 15_000), fixed("rent", 5, 0)];
+    let s = segments(&p, &[]);
+    assert_eq!(s.office_travel, Some(FixedBox { amount_paise: 210_000, paid_paise: 95_000, left_paise: 115_000 }));
+    assert_eq!(s.donation, Some(FixedBox { amount_paise: 100_000, paid_paise: 15_000, left_paise: 85_000 }));
+}
+
+#[test]
+fn boxes_absent_without_data() {
+    let mut p = plan(&no_reserve());
+    p.fixed.clear();
+    p.budget.goals.clear();
+    let s = segments(&p, &[]);
+    assert_eq!((s.goals, s.office_travel, s.donation, s.reserve_balance_paise), (None, None, None, None));
+}
+
+#[test]
+fn travel_excludes_office_and_date_travel() {
+    let p = plan(&fixture());
+    let s = segments(&p, &by(&[("travel", 30_000), ("date_travel", 12_000), ("office_travel", 5_000), ("food", 9_000)]));
+    assert_eq!((s.travel_paise, s.date_travel_paise), (30_000, 12_000));
+}
+
+#[test]
+fn travel_never_negative() {
+    let p = plan(&fixture());
+    assert_eq!(segments(&p, &by(&[("travel", -500)])).travel_paise, 0);
+}

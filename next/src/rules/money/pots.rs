@@ -73,6 +73,67 @@ pub struct Pots {
     pub dates: Option<PotOut>,
     pub needs: NeedsOut,
     pub savings: SavingsOut,
+    /// The boxes under Myself and Dates on Today: read from figures the plan already holds.
+    pub segments: SegmentsOut,
+}
+
+/// This month's goal money: what the move puts towards goals and what they need each month.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, ts_rs::TS)]
+pub struct GoalsBox {
+    pub this_month_paise: i64,
+    pub needs_monthly_paise: i64,
+    pub count: i64,
+}
+
+/// A fixed payment of one category: what it comes to this pay period, paid so far, still to pay.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, ts_rs::TS)]
+pub struct FixedBox {
+    pub amount_paise: i64,
+    pub paid_paise: i64,
+    pub left_paise: i64,
+}
+
+/// The Today boxes beyond Myself and Dates. Display only: nothing here moves a figure. A box with
+/// nothing behind it is `None` (or 0 for the two spends) and the page hides it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, ts_rs::TS)]
+pub struct SegmentsOut {
+    pub goals: Option<GoalsBox>,
+    /// The reserve's balance (Savings).
+    pub reserve_balance_paise: Option<i64>,
+    pub office_travel: Option<FixedBox>,
+    pub donation: Option<FixedBox>,
+    /// This period's `travel` spending (never office or date travel), never below 0.
+    pub travel_paise: i64,
+    /// This period's `date_travel` spending: said inside Dates, not in Travel.
+    pub date_travel_paise: i64,
+}
+
+fn fixed_box(p: &Plan, category: &str) -> Option<FixedBox> {
+    let mut found = p.fixed.iter().filter(|f| f.category == category).peekable();
+    found.peek()?;
+    Some(found.fold(FixedBox::default(), |b, f| FixedBox {
+        amount_paise: b.amount_paise.saturating_add(f.amount_paise),
+        paid_paise: b.paid_paise.saturating_add(f.paid_paise),
+        left_paise: b.left_paise.saturating_add(f.left_paise),
+    }))
+}
+
+/// The boxes of a built plan; `by_category` is `spending::spent_by_category` for this pay period.
+pub fn segments(p: &Plan, by_category: &[(String, i64, i64)]) -> SegmentsOut {
+    let spent = |cat: &str| by_category.iter().filter(|c| c.0 == cat).map(|c| c.1).fold(0i64, i64::saturating_add).max(0);
+    let goals = (!p.budget.goals.is_empty()).then(|| GoalsBox {
+        this_month_paise: p.budget.goals.iter().map(|g| g.this_month_paise).fold(0, i64::saturating_add),
+        needs_monthly_paise: p.budget.goals.iter().map(|g| g.needs_monthly_paise).fold(0, i64::saturating_add),
+        count: p.budget.goals.len() as i64,
+    });
+    SegmentsOut {
+        goals,
+        reserve_balance_paise: p.accounts.iter().find(|a| a.role == Role::Reserve).map(|a| a.balance_paise),
+        office_travel: fixed_box(p, "office_travel"),
+        donation: fixed_box(p, "donation"),
+        travel_paise: spent("travel"),
+        date_travel_paise: spent("date_travel"),
+    }
 }
 
 /// `left / days`, rounded down to whole paise; with no days left, `left` (S5-R4).
@@ -94,7 +155,7 @@ pub fn pots(p: &Plan, goals: &[GoalIn]) -> Pots {
         left_paise: p.fixed.iter().map(|f| f.left_paise).fold(0, i64::saturating_add),
         of_paise: p.fixed.iter().map(|f| f.amount_paise).fold(0, i64::saturating_add),
     };
-    Pots { myself, dates, needs, savings: savings(p, goals) }
+    Pots { myself, dates, needs, savings: savings(p, goals), segments: SegmentsOut::default() }
 }
 
 fn savings(p: &Plan, goals: &[GoalIn]) -> SavingsOut {

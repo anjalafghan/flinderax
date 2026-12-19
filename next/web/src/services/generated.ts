@@ -980,6 +980,10 @@ export type HeldKind = "fixed" | "cards" | "tapped" | "goals" | "savings" | "mon
 
 export type FixedOut = { commitment_id: string, label: string, 
 /**
+ * The commitment's category (`office_travel`, `donation`...): the Today boxes read it.
+ */
+category: string, 
+/**
  * Paid in bits through the month by debits of its category (`commitments.spread`).
  */
 spread: boolean, 
@@ -1204,7 +1208,11 @@ id: string,
  */
 due_on: string | null, title: string, amount_paise: number, why: string, };
 
-export type Pots = { myself: PotOut, dates: PotOut | null, needs: NeedsOut, savings: SavingsOut, };
+export type Pots = { myself: PotOut, dates: PotOut | null, needs: NeedsOut, savings: SavingsOut, 
+/**
+ * The boxes under Myself and Dates on Today: read from figures the plan already holds.
+ */
+segments: SegmentsOut, };
 
 export type PotOut = { left_paise: number, of_paise: number, 
 /**
@@ -1261,6 +1269,24 @@ export type RefillMonth = {
  * `2027-01`.
  */
 month: string, paise: number, };
+
+export type SegmentsOut = { goals: GoalsBox | null, 
+/**
+ * The reserve's balance (Savings).
+ */
+reserve_balance_paise: number | null, office_travel: FixedBox | null, donation: FixedBox | null, 
+/**
+ * This period's `travel` spending (never office or date travel), never below 0.
+ */
+travel_paise: number, 
+/**
+ * This period's `date_travel` spending: said inside Dates, not in Travel.
+ */
+date_travel_paise: number, };
+
+export type GoalsBox = { this_month_paise: number, needs_monthly_paise: number, count: number, };
+
+export type FixedBox = { amount_paise: number, paid_paise: number, left_paise: number, };
 
 export type AccountOut = { kind: string, institution: string | null, last_4_digits: string | null, 
 /**

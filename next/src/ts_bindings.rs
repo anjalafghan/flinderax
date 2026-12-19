@@ -19,7 +19,7 @@ use crate::rules::money::{
     input::{GoalBucket, Role, TakeBackReason},
     order::{DatesPot, Step},
     period::{NextIncome, NextPeriod, PeriodOut, Planned, PlannedItem, Recovery, Status},
-    pots::{NeedsOut, PotOut, Pots, RefillMonth, SavingsOut},
+    pots::{FixedBox, GoalsBox, NeedsOut, PotOut, Pots, RefillMonth, SavingsOut, SegmentsOut},
     spare::{SparePlan, SpareStep},
     spending::{DatesSpending, Spending, SpreadPaid},
     CashOut, Plan,
@@ -167,6 +167,9 @@ types!(
     NeedsOut,
     SavingsOut,
     RefillMonth,
+    SegmentsOut,
+    GoalsBox,
+    FixedBox,
     // `GET /api/accounts`
     crate::http::accounts::AccountOut,
     // `GET /api/money/questions` and its answers

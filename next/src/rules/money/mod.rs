@@ -224,6 +224,7 @@ pub(crate) fn plan_once(input: &PlanInput) -> Plan {
         money_in: money_in::outs(input),
     };
     plan.pots = pots::pots(&plan, &input.goals);
+    plan.pots.segments = pots::segments(&plan, &spending::spent_by_category(input, &plan.spending, plan.period.start, input.today));
     plan.month_line = pots::month_line(&plan);
     plan
 }
