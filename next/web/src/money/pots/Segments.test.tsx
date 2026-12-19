@@ -8,12 +8,13 @@ import { plan } from "./testData";
 
 afterEach(cleanup);
 
-const withSegments = (over: Partial<Plan["pots"]["segments"]>) => ({ ...plan, pots: { ...plan.pots, segments: { ...plan.pots.segments, ...over } } }) as Plan;
+const withSegments = (over: Partial<Plan["pots"]["segments"]>) =>
+  ({ ...plan, pots: { ...plan.pots, segments: { ...plan.pots.segments, ...over } } } as Plan);
 const show = (p: Plan) =>
   render(
     <MemoryRouter>
       <Segments plan={p} />
-    </MemoryRouter>,
+    </MemoryRouter>
   );
 
 describe("Segments", () => {
@@ -23,8 +24,9 @@ describe("Segments", () => {
     expect(screen.getByRole("button", { name: "Savings: ₹40,000, ₹6,839 short" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Office travel: ₹1,050, to pay · ₹950 of ₹2,000 paid" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Donation: ₹850, to pay · ₹150 of ₹1,000 paid" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Travel: ₹300, spent this pay period" })).toBeTruthy();
-    expect(screen.queryByRole("progressbar")).toBeNull();
+    expect(screen.getByRole("button", { name: "Travel: ₹300, spent this period" })).toBeTruthy();
+    expect(screen.getByRole("progressbar", { name: "Office travel paid" }).getAttribute("aria-valuenow")).toBe("95000");
+    expect(screen.getByRole("progressbar", { name: "Donation paid" }).getAttribute("aria-valuemax")).toBe("100000");
   });
 
   test("a box with nothing behind it is not drawn", () => {

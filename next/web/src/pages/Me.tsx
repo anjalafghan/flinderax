@@ -1,3 +1,4 @@
+import { PersonalOverview } from "@/money/pots/Overview";
 import { useNavigate } from "react-router-dom";
 import { LogOut } from "lucide-react";
 
@@ -27,6 +28,7 @@ export default function MePage() {
   };
   return (
     <main id="main" tabIndex={-1} className="mx-auto w-full max-w-[1200px] px-4 py-6 md:px-8 md:py-8">
+      <PersonalOverview />
       <h1 className="m-0 text-page-title text-foreground">Settings</h1>
       <div className="mt-6 flex flex-col gap-6">
         <WeekCard />

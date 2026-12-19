@@ -1,3 +1,4 @@
+import { Locations } from "@/money/pots/Overview";
 import { HouseholdBalance } from "@/money/Groceries";
 import { PersonalRollover } from "@/money/PersonalRollover";
 import { SharedFunding } from "@/money/SharedFunding";
@@ -35,6 +36,7 @@ export default function MoneyPage() {
       {plan.data && (
         <>
           <Headline plan={plan.data} />
+          <Locations plan={plan.data} />
           <SharedFunding />
           <PersonalRollover />
           <HouseholdBalance />
