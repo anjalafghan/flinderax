@@ -143,3 +143,81 @@ async fn a_typed_gap_asks_once_and_the_bank_text_later_is_not_counted_again() {
     assert!(plan["money_in"].as_array().unwrap().is_empty(), "{:#}", plan["money_in"]);
     assert_eq!(personal(&plan), personal(&before) + 3_179_721, "counted once");
 }
+
+/// Bug 1 (19 Dec, S7-T26), the live shape: two moves to Kotak on 2 Dec, the second beyond the goals'
+/// shares (plain savings, no goal rows); a Kotak withdrawal on 10 Dec answered, drawing Emergency;
+/// on 19 Dec ₹31,797.21 more than expected is typed into HDFC and saved. The 10 Dec answer keeps
+/// what was free before it and its draws, the 2 Dec moves keep their rows, and once the money in
+/// is moved it goes to the goals by priority.
+#[tokio::test]
+async fn saved_money_in_never_reshares_an_earlier_move_or_redraws_an_earlier_withdrawal() {
+    use super::wants::{goal, invested_at_ten, ok as ok_w, seed as seed_w, summary as sum_w, NOW as TEN};
+    let early = app_at(None, datetime!(2026-12-02 04:30:00 UTC)).await;
+    let s = real_person(&early, "moneyin").await;
+    let p = seed_w(&early, &s).await;
+    // Emergency with room for more than this month's share, as the owner's is.
+    early.exec(&format!("UPDATE goals SET target_paise = 50000000 WHERE goal_id = '{p}em'")).await;
+    // Known on 1 Dec, so the moves after it move the balances; Kotak holds just what its goals do.
+    early.exec(&format!("UPDATE accounts SET balance_as_of = '2026-12-01T00:00:00Z' WHERE account_id LIKE '{p}%'")).await;
+    early.exec(&format!("UPDATE accounts SET balance_paise = 2400000, base_paise = 2400000 WHERE account_id = '{p}kotak'")).await;
+    early.exec(&format!("UPDATE accounts SET balance_paise = 15000000, base_paise = 15000000 WHERE account_id = '{p}hdfc'")).await;
+    let plan = sum_w(&early, &s).await;
+    let key = plan["period"]["start"].as_str().unwrap().to_string();
+    let alloc = plan["budget"]["allocation_paise"].as_i64().unwrap();
+    let tap = |amount: i64| json!({"kind": "allocation", "key": key, "amount_paise": amount, "mode": "moved", "from_account_id": format!("{p}hdfc"), "to_account_id": format!("{p}kotak")});
+    ok_w(&early, &s, "/api/moves/record", tap(alloc)).await;
+    ok_w(&early, &s, "/api/moves/record", tap(2_700_000)).await;
+    sum_w(&early, &s).await;
+    let rows = |t: &TestApp| {
+        let t = t.db.clone();
+        let p = p.clone();
+        async move {
+            sqlx::query_as::<_, (String, String, i64, String)>("SELECT goal_id, move_ref, amount_paise, on_day FROM goal_contributions WHERE goal_id LIKE ? AND period_key IS NOT NULL ORDER BY goal_id, move_ref")
+                .bind(format!("{p}%"))
+                .fetch_all(&t)
+                .await
+                .unwrap()
+        }
+    };
+    let moved_rows = rows(&early).await;
+    let refs: std::collections::BTreeSet<&str> = moved_rows.iter().map(|r| r.1.as_str()).collect();
+    assert_eq!(refs.len(), 1, "the second move went beyond the goals' shares: {moved_rows:?}");
+
+    let ten = app_at(Some(early.db.clone()), TEN).await;
+    invested_at_ten(&ten, &s, &p).await;
+
+    let now = app_at(Some(early.db.clone()), NOW).await;
+    let question = |plan: &Value| {
+        let q = plan["questions"].as_array().unwrap().iter().find(|q| q["amount_paise"] == 3_000_000).unwrap_or_else(|| panic!("{:#}", plan["questions"])).clone();
+        (q["free_before_paise"].clone(), q["draws"].clone())
+    };
+    let before = summary(&now, &s).await;
+    let em = format!("{p}em");
+    let drawn = goal(&before, &em)["drawn_paise"].as_i64().unwrap();
+    assert!(drawn > 0, "{}", goal(&before, &em));
+    let short = |plan: &Value| plan["pots"]["savings"]["short_paise"].as_i64().unwrap();
+    assert_eq!(short(&before), drawn, "{:#}", before["pots"]["savings"]);
+
+    let hdfc: i64 = sqlx::query_scalar("SELECT balance_paise FROM accounts WHERE account_id = ?").bind(format!("{p}hdfc")).fetch_one(&now.db).await.unwrap();
+    let r = post_as(&now, &s, "/api/account/update_balance", json!({"account_id": format!("{p}hdfc"), "balance_paise": hdfc + 3_179_721}), "b1").await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    let r = post_as(&now, &s, "/api/money/money_in/answer", json!({"id": format!("gap:{p}hdfc"), "answer": "save"}), "b2").await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    let after = summary(&now, &s).await;
+    assert_eq!(question(&after), question(&before), "the 10 Dec answer is as it was before the money came");
+    assert_eq!(rows(&now).await, moved_rows, "the 2 Dec moves keep their rows");
+    assert_eq!(goal(&after, &em)["drawn_paise"].as_i64(), Some(drawn));
+
+    assert_eq!(short(&after), drawn, "the money in never makes the dip look bigger");
+
+    // Moved: it goes to the goals by priority (Emergency first, which the dip was in), all of it; the
+    // dip keeps its refill months (S7-T27).
+    let saved = |plan: &Value| goal(plan, &em)["saved_paise"].as_i64().unwrap();
+    let r = post_as(&now, &s, "/api/moves/record", tap(3_179_721), "b3").await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    let moved = summary(&now, &s).await;
+    assert_eq!(question(&moved), question(&before), "and after the move");
+    assert_eq!(saved(&moved), saved(&before) + 3_179_721, "{}", goal(&moved, &em));
+    assert_eq!(short(&moved), drawn, "{:#}", moved["pots"]["savings"]);
+    assert!(!moved["actions"].as_array().unwrap().iter().any(|a| a["text"].as_str().unwrap().contains("money that came in")), "{:#}", moved["actions"]);
+}
