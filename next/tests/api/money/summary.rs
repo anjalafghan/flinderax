@@ -359,3 +359,18 @@ async fn personal_extra_is_reversible_and_clears_on_refiling() {
     exec(&t, &s, &p, "UPDATE transactions SET category='food' WHERE txn_id='{p}extra'").await;
     assert_eq!(t.scalar(&format!("SELECT COUNT(*) FROM personal_extras WHERE txn_id='{id}'")).await, 0);
 }
+
+#[tokio::test]
+async fn salary_confirmation_applies_before_settlement_and_preserves_fixed_payments() {
+    let t = app().await;
+    let s = person(&t).await;
+    let p = seed_money(&t, &s).await;
+    exec(&t, &s, &p, "UPDATE income_sources SET day_of_month=4 WHERE user_id='{u}'").await;
+    let body = serde_json::json!({"allocation_day":10,"recovery_months":3,"auto_post":true,"verified_income_only":true});
+    let r = t.call(Method::POST, "/api/plan/settings/update", &[("authorization", &s.bearer()), ("idempotency-key","verify-salary")], Some(body)).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(get_as(&t, &s, "/api/plan/settings/get").await.json["verified_income_only"], true);
+    assert_eq!(get_as(&t, &s, "/api/dashboard/summary").await.status, StatusCode::OK);
+    assert_eq!(t.scalar(&format!("SELECT COUNT(*) FROM auto_postings WHERE user_id='{}' AND source_kind='income'", s.user_id)).await, 0);
+    assert_eq!(t.scalar(&format!("SELECT COUNT(*) FROM auto_postings WHERE user_id='{}'", s.user_id)).await, 1);
+}

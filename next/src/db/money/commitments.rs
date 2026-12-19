@@ -459,6 +459,10 @@ pub async fn update_income(conn: &mut SqliteConnection, user_id: &str, i: &Incom
 /// The person's settings as `GET /api/plan/settings/get` shows them and `update` saves them.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, sqlx::FromRow, ts_rs::TS)]
 pub struct PlanSettings {
+    /// Never post expected income to cash. Omitted by older clients.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub verified_income_only: Option<bool>,
     /// Monthly spending allowance as an amount. Set this or `spending_bps`, not both.
     pub spending_paise: Option<i64>,
     /// As a share of income in basis points (2500 = 25%). Neither set: the default share.
@@ -503,6 +507,7 @@ fn yes() -> bool {
 impl Default for PlanSettings {
     fn default() -> Self {
         Self {
+            verified_income_only: None,
             spending_paise: None,
             spending_bps: None,
             allocation_day: 10,
@@ -520,7 +525,8 @@ impl Default for PlanSettings {
 pub async fn plan_settings(conn: &mut SqliteConnection, user_id: &str) -> sqlx::Result<PlanSettings> {
     let row: Option<PlanSettings> = sqlx::query_as(
         "SELECT spending_paise, spending_bps, allocation_day, savings_floor_paise, recovery_months, week_start, auto_post,
-                green_per_week_paise, pays_next_month_from_day, holder_names
+                green_per_week_paise, pays_next_month_from_day, holder_names,
+                (SELECT 1 FROM verified_income_only v WHERE v.user_id = user_settings.user_id) AS verified_income_only
            FROM user_settings WHERE user_id = ?",
     )
     .bind(user_id)
@@ -531,6 +537,12 @@ pub async fn plan_settings(conn: &mut SqliteConnection, user_id: &str) -> sqlx::
 
 /// Saves checked settings. The household rules and holder names change only when sent; a household
 /// rule of 0 puts its default back.
+pub async fn income_policy(conn: &mut SqliteConnection, user: &str, verified: bool) -> sqlx::Result<()> {
+    let statement = if verified { "INSERT OR IGNORE INTO verified_income_only(user_id) VALUES (?)" } else { "DELETE FROM verified_income_only WHERE user_id = ?" };
+    sqlx::query(statement).bind(user).execute(conn).await?;
+    Ok(())
+}
+
 pub async fn save_settings(conn: &mut SqliteConnection, user_id: &str, p: &PlanSettings) -> sqlx::Result<()> {
     sqlx::query(
         "INSERT INTO user_settings (user_id, spending_paise, spending_bps, allocation_day, savings_floor_paise, recovery_months, week_start, auto_post)

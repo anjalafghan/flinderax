@@ -20,6 +20,7 @@ interface Fields {
   months: string;
   weekStart: string;
   autoPost: boolean;
+  verifiedIncome: boolean;
   green: string;
   paysNext: string;
   holders: string;
@@ -33,6 +34,7 @@ function fieldsFrom(d: PlanSettings): Fields {
     months: String(d.recovery_months),
     weekStart: String(d.week_start),
     autoPost: d.auto_post,
+    verifiedIncome: d.verified_income_only ?? false,
     green: d.green_per_week_paise == null ? "" : paiseToInput(d.green_per_week_paise),
     paysNext: d.pays_next_month_from_day ? String(d.pays_next_month_from_day) : "",
     holders: d.holder_names ?? "",
@@ -69,6 +71,7 @@ function check(f: Fields): SettingsBody | string {
     recovery_months: months,
     week_start: Number(f.weekStart),
     auto_post: f.autoPost,
+    verified_income_only: f.verifiedIncome,
     pays_next_month_from_day: paysNext,
     holder_names: f.holders,
   };
@@ -162,6 +165,11 @@ function SettingsForm({ data, onSaved }: { data: PlanSettings; onSaved: () => vo
           onChange={(e) => setF({ ...f, autoPost: e.target.checked })}
         />
         <span className="text-body-md text-foreground">{L.auto_post}</span>
+      </label>
+      <label className="flex min-h-11 items-start gap-3">
+        <input type="checkbox" className="mt-1 h-5 w-5 accent-foreground" checked={f.verifiedIncome}
+          onChange={(e) => setF({ ...f, verifiedIncome: e.target.checked })} />
+        <span>Only count salary when received. Use a bank alert, statement or confirmed balance. Scheduled fixed payments can still post.</span>
       </label>
       {(error ?? serverError) && (
         <p role="alert" className="m-0 text-body-sm text-accent-red">

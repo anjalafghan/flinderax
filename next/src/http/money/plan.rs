@@ -586,7 +586,12 @@ pub async fn settings_update(State(state): State<AppState>, Extension((user_id, 
         Err(r) => return Ok(r),
     };
     check_settings(&p)?;
-    let (mut tx, _) = begin_write(&state, &user_id).await?;
+    // Apply a salary safeguard before the first settle, even on payday.
+    let mut tx = state.db.begin_with("BEGIN IMMEDIATE").await?;
+    if let Some(verified) = p.verified_income_only {
+        db::income_policy(&mut tx, &user_id, verified).await?;
+    }
+    crate::db::money::settled(&mut tx, &user_id, state.today(), state.now(), state.utc_offset_minutes, crate::db::money::Mode::Write).await?;
     // F-I12: frozen weeks are keyed by the day weeks start on, so it is fixed once one is frozen.
     let week_start = crate::db::week::settings(&mut tx, &user_id).await?.week_start;
     if p.week_start != week_start && crate::db::week::has_results(&mut tx, &user_id).await? {

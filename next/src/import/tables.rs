@@ -71,6 +71,7 @@ pub const NEW_EMPTY: &[(&str, &str)] = &[
     ),
     ("reserve_answers", "the reserve's questions are new: the old app never asked what a withdrawal was"),
     ("reserve_before_answers", "the reserve's questions are new: nothing about money from before was ever answered"),
+    ("verified_income_only", "salary confirmation is a new opt-in setting"),
     ("personal_extras", "per-payment funding choices begin in the new app"),
     ("dates_funding", "monthly contribution confirmations begin in the new app"),
     ("balance_checks", "the bank texts' checks of the engine are new: the old app kept no expected balance to check against"),

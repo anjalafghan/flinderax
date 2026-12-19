@@ -1730,6 +1730,10 @@ export type IncomeOut = { income_id: string, label: string, amount_paise: number
 
 export type PlanSettings = { 
 /**
+ * Never post expected income to cash. Omitted by older clients.
+ */
+verified_income_only?: boolean, 
+/**
  * Monthly spending allowance as an amount. Set this or `spending_bps`, not both.
  */
 spending_paise: number | null, 
@@ -1835,6 +1839,10 @@ income_id?: string, label: string,
 amount?: string, amount_paise?: number, day_of_month: number, account_id?: string, };
 
 export type SettingsBody = { spending?: string, savings_floor?: string, green_per_week?: string, 
+/**
+ * Never post expected income to cash. Omitted by older clients.
+ */
+verified_income_only?: boolean, 
 /**
  * Monthly spending allowance as an amount. Set this or `spending_bps`, not both.
  */

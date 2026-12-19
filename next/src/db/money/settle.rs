@@ -215,7 +215,12 @@ async fn auto_post(conn: &mut SqliteConnection, user_id: &str, today: Date, now:
     if base.is_empty() {
         return Ok(Some(false));
     }
-    let incomes: Vec<_> = commitments::load_incomes(conn, user_id).await?.into_iter().filter(|(_, i)| i.account_id.is_some()).collect();
+    let verified: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM verified_income_only WHERE user_id=?)").bind(user_id).fetch_one(&mut *conn).await?;
+    let incomes: Vec<_> = if verified {
+        Vec::new()
+    } else {
+        commitments::load_incomes(conn, user_id).await?.into_iter().filter(|(_, i)| i.account_id.is_some()).collect()
+    };
     let fixed: Vec<_> = commitments::load_commitments(conn, user_id)
         .await?
         .into_iter()
