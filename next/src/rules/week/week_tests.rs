@@ -23,7 +23,7 @@ pub(super) fn row(id: &str, on: Date, paise: i64, debit: bool, category: &str, m
             account_id: "hdfc".into(),
             role: Role::Spending, spends: true,
             category: category.into(),
-            pass_through: false,
+            personal_extra: false, pass_through: false,
             moved: false,
         },
         merchant: merchant.into(),

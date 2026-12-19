@@ -435,6 +435,7 @@ pub struct GoalDraw {
 /// One own-account bank row in the pay period.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BankRow {
+    pub personal_extra: bool,
     pub txn_id: String,
     pub on: Date,
     pub amount: i64,

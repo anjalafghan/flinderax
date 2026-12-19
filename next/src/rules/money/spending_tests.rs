@@ -23,7 +23,7 @@ fn tagged(on: Date, amount: i64, category: &str) -> BankRow {
         account_id: HDFC.into(),
         role: Role::Spending, spends: true,
         category: category.into(),
-        pass_through: false,
+        personal_extra: false, pass_through: false,
         moved: false,
     }
 }
@@ -232,4 +232,14 @@ fn a_cash_wallet_with_role_other_still_counts_its_spending() {
     let paid_in_cash = BankRow { account_id: "cash".into(), role: cash.side(), spends: cash.counts_spending(), ..tagged(date!(2026 - 12 - 02), 40_000, "food") };
     let s = seen(vec![paid_in_cash], vec![], date!(2026 - 11 - 30), date!(2026 - 12 - 06));
     assert_eq!(s.spent, 40_000);
+}
+
+#[test]
+fn an_extra_donation_keeps_its_tag_and_does_not_finish_the_scheduled_donation() {
+    let mut extra = tagged(date!(2026 - 12 - 02), 50_000, "donation");
+    extra.personal_extra = true;
+    let scheduled = tagged(date!(2026 - 12 - 03), 77_500, "donation");
+    let s = seen(vec![extra, scheduled], vec![spread("donation", 100_000, "donation")], date!(2026 - 12 - 01), date!(2026 - 12 - 20));
+    assert_eq!(s.spent, 50_000);
+    assert_eq!(s.spread_paid, vec![("donation".into(), 77_500)]);
 }

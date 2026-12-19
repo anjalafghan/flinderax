@@ -259,6 +259,8 @@ fn check_category(c: &str) -> Result<(), AppError> {
 /// `POST /api/ingest/transactions/update`.
 #[derive(Deserialize, ts_rs::TS)]
 pub struct UpdateTxn {
+    #[ts(optional)]
+    pub personal_extra: Option<bool>,
     pub txn_id: String,
     /// Left out: the category stays (to fix only the amount or day).
     #[serde(default)]
@@ -422,6 +424,20 @@ async fn file_by_hand(db: &mut SqliteConnection, state: &AppState, user_id: &str
 async fn update_in(db: &mut SqliteConnection, state: &AppState, user_id: &str, mut p: UpdateTxn) -> Result<UpdateResult, AppError> {
     p.amount_paise = p.new_amount()?;
     let current = ledger::load_txn(&mut *db, user_id, &p.txn_id).await?.ok_or_else(|| not_found("Transaction not found"))?;
+    if let Some(extra) = p.personal_extra {
+        if p.category.is_some() || p.amount_paise.is_some() || p.occurred_on.is_some() || p.merchant.is_some() || p.remember {
+            return Err(bad_request("Change funding separately from transaction details."));
+        }
+        if extra {
+            if current.account_side != "spending" || current.direction != "debit" || !matches!(current.category.as_str(), "donation" | "office_travel" | "bills" | "fees") {
+                return Err(bad_request("Choose an eligible spending-account debit."));
+            }
+            sqlx::query("INSERT OR IGNORE INTO personal_extras(txn_id, category) VALUES (?, ?)").bind(&current.txn_id).bind(&current.category).execute(&mut *db).await?;
+        } else {
+            sqlx::query("DELETE FROM personal_extras WHERE txn_id = ?").bind(&current.txn_id).execute(&mut *db).await?;
+        }
+        return Ok(UpdateResult { status: true, recategorized: 0 });
+    }
     let Some(category) = p.category.clone() else {
         let merchant = p.merchant.as_deref().map(str::trim).filter(|m| !m.is_empty());
         if p.amount_paise.is_none() && p.occurred_on.is_none() && merchant.is_none() {

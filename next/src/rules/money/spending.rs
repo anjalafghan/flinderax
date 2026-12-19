@@ -46,7 +46,7 @@ pub fn is_emergency(category: &str, amount: i64) -> bool {
 /// Whether a bank debit is spending out of the allowance: an allowance category and not an
 /// emergency.
 pub(crate) fn counts_against_allowance(r: &BankRow) -> bool {
-    r.debit && against_allowance(&r.category) && !is_emergency(&r.category, r.amount)
+    r.debit && (r.personal_extra || against_allowance(&r.category)) && !is_emergency(&r.category, r.amount)
 }
 
 /// What one spending row (not matched to a fixed payment) adds to spending: a debit that counts
@@ -89,7 +89,7 @@ pub fn matched_payments(rows: &[&BankRow], commitments: &[&CommitmentIn], spend_
         .collect();
     let exact = |&(_, ci): &(Date, usize), r: &&BankRow| {
         let c = commitments[ci];
-        r.debit && can_pay_commitment(&r.category) && r.amount == c.amount && c.account_id.as_deref() == Some(r.account_id.as_str())
+        r.debit && !r.personal_extra && can_pay_commitment(&r.category) && r.amount == c.amount && c.account_id.as_deref() == Some(r.account_id.as_str())
     };
     let found = nearest_pairs(&dues, rows, MATCH_DAYS, exact, |_, _| ());
     let mut used: HashSet<usize> = found.iter().map(|&(_, i)| i).collect();
@@ -103,6 +103,7 @@ pub fn matched_payments(rows: &[&BankRow], commitments: &[&CommitmentIn], spend_
             .enumerate()
             .filter(|(i, r)| {
                 r.debit
+                    && !r.personal_extra
                     && part_of(c, &r.category)
                     && r.amount > 0
                     && r.amount < c.amount
@@ -257,7 +258,7 @@ pub fn spend_seen_rows(input: &PlanInput, bank_rows: &[BankRow], from: Date, to:
                 Some(for_category) => !c.category.is_empty() && *for_category == c.category,
                 None => !c.category.is_empty() && r.category == c.category && !fare_from_its_wallet,
             };
-            if got >= owed || matched.contains(&i) || !r.debit || !pays {
+            if r.personal_extra || got >= owed || matched.contains(&i) || !r.debit || !pays {
                 continue;
             }
             let take = r.amount.saturating_sub(covered[i]).min(owed.saturating_sub(got)).max(0);
@@ -338,6 +339,7 @@ pub fn used_on_budgets(input: &PlanInput, from: Date, to: Date) -> Vec<(String, 
             && !r.pass_through
             && r.on >= from
             && r.on <= to
+            && !r.personal_extra
             && BUDGETED.contains(&r.category.as_str())
             && !answered.contains(r.txn_id.as_str())
             && !top_ups.contains(&r.txn_id)

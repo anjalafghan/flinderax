@@ -302,7 +302,7 @@ note: string | null,
  * withdrawals are answered through their question, S5-R1/R7), `card`, or `other` (an RD, a
  * locked account, none).
  */
-account_side: string, 
+account_side: string, personal_extra?: boolean, 
 /**
  * A category the page offers for it with one tap (O-5: "Office travel?" for a metro, train,
  * bus or UTS payee). Only a suggestion: nothing refiles the row until that tap.
@@ -319,7 +319,7 @@ guess: PickerPot | null,
  */
 picker: Array<PotChoice> | null, };
 
-export type UpdateTxn = { txn_id: string, 
+export type UpdateTxn = { personal_extra?: boolean, txn_id: string, 
 /**
  * Left out: the category stays (to fix only the amount or day).
  */

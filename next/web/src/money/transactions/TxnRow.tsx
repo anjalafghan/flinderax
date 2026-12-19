@@ -67,6 +67,12 @@ export function TxnRow({ t }: { t: Txn }) {
         </p>
       </div>
       <RowPicker t={t} payee={payee} category={category} pending={update.isPending} onFile={refile} />
+      {!credit && t.account_side === "spending" && ["donation", "office_travel", "bills", "fees"].includes(category) && (
+        <button type="button" className={pillClass} disabled={update.isPending}
+          onClick={() => update.submit({ txn_id: t.txn_id, personal_extra: !t.personal_extra })}>
+          {t.personal_extra ? "Paid from Myself · Return to plan" : "Extra · Pay from Myself"}
+        </button>
+      )}
       <div className="flex flex-wrap items-center gap-2">
         {!picked && (
           <Select

@@ -15,6 +15,7 @@ const TODAY: Date = date!(2026 - 12 - 10);
 
 fn row(id: &str, account: &str, role: Role, on: Date, amount: i64, debit: bool, merchant: &str) -> LedgerRow {
     LedgerRow {
+        personal_extra: false,
         txn_id: id.into(),
         account_id: account.into(),
         role,
@@ -611,7 +612,7 @@ fn myself_fixture() -> PlanInput {
         account_id: HDFC.into(),
         role: Role::Spending, spends: true,
         category: "food".into(),
-        pass_through: false,
+        personal_extra: false, pass_through: false,
         moved: false,
     });
     i

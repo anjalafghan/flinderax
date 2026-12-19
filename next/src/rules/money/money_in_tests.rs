@@ -15,6 +15,7 @@ const BACK: i64 = 3_179_721;
 
 fn row(id: &str, account: &str, role: Role, on: Date, amount: i64, debit: bool, category: &str) -> LedgerRow {
     LedgerRow {
+        personal_extra: false,
         txn_id: id.into(),
         account_id: account.into(),
         role,
@@ -52,7 +53,7 @@ fn landed(category: &str, amount: i64) -> PlanInput {
         role: Role::Spending,
         spends: true,
         category: category.into(),
-        pass_through: false,
+        personal_extra: false, pass_through: false,
         moved: false,
     });
     i

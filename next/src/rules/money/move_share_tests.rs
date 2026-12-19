@@ -195,7 +195,7 @@ fn money_in_never_reshares_a_move_made_before_it() {
         role: crate::rules::money::input::Role::Spending,
         spends: true,
         category: crate::rules::money::money_in::SAVE.into(),
-        pass_through: false,
+        personal_extra: false, pass_through: false,
         moved: false,
     });
     assert!(plan(&saved).budget.allocation_paise > alloc, "the saved money joins this month's savings");

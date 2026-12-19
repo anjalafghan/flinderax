@@ -128,7 +128,7 @@ async fn card_rows(conn: &mut SqliteConnection, user_id: &str, from: Date, today
         .filter_map(|(txn_id, on, direction, amount, category, merchant, card_id)| {
             Some(SpendRowIn {
                 dates_linked: linked.contains(&txn_id),
-                row: BankRow { txn_id, on: parse_ymd_prefix(&on)?, amount, debit: direction == "debit", account_id: card_id, role: Role::Other, spends: false, category, pass_through: false, moved: false },
+                row: BankRow { txn_id, on: parse_ymd_prefix(&on)?, amount, debit: direction == "debit", account_id: card_id, role: Role::Other, spends: false, category, personal_extra: false, pass_through: false, moved: false },
                 merchant: merchant.unwrap_or_default(),
                 from_card: true,
                 spread_covered: 0,

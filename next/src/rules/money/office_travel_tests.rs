@@ -31,7 +31,7 @@ fn row(txn: &str, account: &str, debit: bool, amount: i64, category: &str) -> Ba
         KOTAK => (Role::Reserve, false),
         _ => (Role::Other, true),
     };
-    BankRow { txn_id: txn.into(), on: DAY, amount, debit, account_id: account.into(), role, spends, category: category.into(), pass_through: false, moved: false }
+    BankRow { txn_id: txn.into(), on: DAY, amount, debit, account_id: account.into(), role, spends, category: category.into(), personal_extra: false, pass_through: false, moved: false }
 }
 
 fn balance(i: &mut PlanInput, id: &str, by: i64) {

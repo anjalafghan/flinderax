@@ -42,6 +42,7 @@ pub const AUTOPOST_DAYS: i64 = 3;
 /// One own-account bank row, as the questions read it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LedgerRow {
+    pub personal_extra: bool,
     pub txn_id: String,
     pub account_id: String,
     /// The account's role (a locked account reads as `Other`).
@@ -83,6 +84,7 @@ impl LedgerRow {
             role: self.role,
             spends: self.spends,
             category: self.category.clone(),
+            personal_extra: self.personal_extra,
             pass_through,
             moved,
         }
