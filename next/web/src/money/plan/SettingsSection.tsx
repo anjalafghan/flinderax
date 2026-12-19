@@ -169,7 +169,7 @@ function SettingsForm({ data, onSaved }: { data: PlanSettings; onSaved: () => vo
       <label className="flex min-h-11 items-start gap-3">
         <input type="checkbox" className="mt-1 h-5 w-5 accent-foreground" checked={f.verifiedIncome}
           onChange={(e) => setF({ ...f, verifiedIncome: e.target.checked })} />
-        <span>Only count salary when received. Use a bank alert, statement or confirmed balance. Scheduled fixed payments can still post.</span>
+        <span>{L.verified_income_only}. Use a bank alert, statement or confirmed balance. Scheduled fixed payments can still post.</span>
       </label>
       {(error ?? serverError) && (
         <p role="alert" className="m-0 text-body-sm text-accent-red">
