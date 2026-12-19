@@ -76,6 +76,7 @@ pub const NEW_EMPTY: &[(&str, &str)] = &[
     ("calendar_cutover", "calendar months start only after opening review"),
     ("verified_income_only", "salary confirmation is a new opt-in setting"),
     ("personal_extras", "per-payment funding choices begin in the new app"),
+    ("dates_credit_rules", "verified partner credit rules begin in the new app"),
     ("dates_funding", "monthly contribution confirmations begin in the new app"),
     ("balance_checks", "the bank texts' checks of the engine are new: the old app kept no expected balance to check against"),
     ("take_backs", "taking money back out of an envelope is new: the old app's \"Bought\" stays a goal contribution"),

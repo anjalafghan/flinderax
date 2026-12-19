@@ -513,3 +513,101 @@ async fn groceries_are_claims_by_default_and_repayments_restore_only_the_receive
     assert_eq!(send("part", 70000, "clear", "clear-one").await.status, StatusCode::OK);
     assert_eq!(get_as(&t, &s, path).await.json["outstanding_paise"], 120000);
 }
+
+#[tokio::test]
+async fn dates_sms_credit_requires_unique_sender_account_amount_and_month() {
+    use joy_next::{
+        jar::money::contribution,
+        rules::money::input::Contribution::{Fronted, Received, Waiting},
+    };
+    let t = app().await;
+    let (s, partner) = (person(&t).await, person(&t).await);
+    let c = couple(&t, &s, &partner, ("COVERS_1", 400_000)).await;
+    let p = format!("smsdates{}", COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+    exec(
+        &t,
+        &s,
+        &p,
+        "INSERT INTO accounts (account_id,user_id,name,kind,balance_paise,base_paise,role,locked)
+        VALUES ('{p}a','{u}','Bank','bank',800000,800000,'spending',0)",
+    )
+    .await;
+    exec(
+        &t,
+        &s,
+        &p,
+        "INSERT INTO transactions (txn_id,user_id,occurred_on,direction,amount_paise,category,account_id,source,dedupe_key,merchant,rrn) VALUES
+        ('{p}seed','{u}','2026-11-30','credit',400000,'gifts','{p}a','paste','{p}seed','Sender','123456789000'),
+        ('{p}other','{u}','2026-12-30','credit',400000,'gifts','{p}a','sms','{p}other','Different','123456789001'),
+        ('{p}credit','{u}','2026-12-31','credit',400000,'gifts','{p}a','sms','{p}credit','SENDER','123456789002')",
+    )
+    .await;
+    let mut db = t.db.acquire().await.unwrap();
+    let u = &s.user_id;
+    let jan = date!(2027 - 01 - 01);
+    macro_rules! check {
+        ($day:expr,$expect:expr) => {
+            assert_eq!(
+                contribution(&mut db, u, $day, 400000).await.unwrap_or_else(|e| panic!("{}", e.1)),
+                $expect
+            );
+        };
+    }
+    check!(jan, Waiting);
+    sqlx::query("INSERT INTO dates_credit_rules VALUES (?,?,?,?,'Sender',400000,'2026-12')")
+        .bind(u)
+        .bind(&c)
+        .bind(format!("{p}seed"))
+        .bind(format!("{p}a"))
+        .execute(&mut *db)
+        .await
+        .unwrap();
+    check!(date!(2026 - 12 - 31), Waiting);
+    check!(jan, Received);
+    check!(date!(2027 - 02 - 01), Waiting);
+    sqlx::query("INSERT INTO dates_funding VALUES (?,?,'2027-01',400000,'fronted')")
+        .bind(u)
+        .bind(&c)
+        .execute(&mut *db)
+        .await
+        .unwrap();
+    check!(jan, Received);
+    for (day, amount, rrn, expected) in [
+        ("2026-12-24", 400000, "123456789002", Fronted),
+        ("2026-12-25", 400000, "123456789002", Received),
+        ("2027-01-07", 400000, "123456789002", Received),
+        ("2027-01-08", 400000, "123456789002", Fronted),
+        ("2027-01-07", 400000, "", Fronted),
+        ("2027-01-07", 400001, "123456789002", Fronted),
+        ("2027-01-07", 400000, "123456789002", Received),
+    ] {
+        sqlx::query("UPDATE transactions SET occurred_on=?,amount_paise=?,rrn=? WHERE txn_id=?")
+            .bind(day)
+            .bind(amount)
+            .bind(rrn)
+            .bind(format!("{p}credit"))
+            .execute(&mut *db)
+            .await
+            .unwrap();
+        if day.starts_with("2027") {
+            check!(jan, Fronted);
+        }
+        if day.starts_with("2026") {
+            check!(jan, expected);
+        } else {
+            check!(date!(2027 - 01 - 20), expected);
+        }
+    }
+    sqlx::query("UPDATE transactions SET merchant='Sender' WHERE txn_id=?")
+        .bind(format!("{p}other"))
+        .execute(&mut *db)
+        .await
+        .unwrap();
+    check!(date!(2027 - 01 - 20), Fronted);
+    sqlx::query("UPDATE dates_funding SET decision='waiting' WHERE user_id=?")
+        .bind(u)
+        .execute(&mut *db)
+        .await
+        .unwrap();
+    check!(jan, Waiting);
+}

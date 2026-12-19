@@ -593,12 +593,41 @@ pub async fn contribution(db: &mut SqliteConnection, user: &str, today: Date, am
     let decision: Option<String> = sqlx::query_scalar(
         "SELECT f.decision FROM dates_funding f JOIN couples c ON c.couple_id = f.couple_id
          WHERE f.user_id = ?1 AND (c.user_0 = ?1 OR c.user_1 = ?1) AND f.month = ?2 AND f.amount_paise = ?3"
-    ).bind(user).bind(crate::rules::dates::month_key_of(today)).bind(amount).fetch_optional(db).await?;
+    ).bind(user).bind(crate::rules::dates::month_key_of(today)).bind(amount).fetch_optional(&mut *db).await?;
+    // An explicit return to waiting overrides detection. A real credit releases a front.
+    if matches!(decision.as_deref(), None | Some("fronted")) && matched_credit(db, user, today, amount).await?.is_some() {
+        return Ok(Contribution::Received);
+    }
     Ok(match decision.as_deref() {
         Some("received") => Contribution::Received,
         Some("fronted") => Contribution::Fronted,
         _ => Contribution::Waiting,
     })
+}
+
+/// Resolve against the current ledger so a corrected, removed or duplicated
+/// alert cannot keep funding a month. Only the owner can use their reference.
+pub async fn matched_credit(db: &mut SqliteConnection, user: &str, today: Date, amount: i64) -> Result<Option<String>, AppError> {
+    let id: Option<String> = sqlx::query_scalar(
+        "SELECT CASE WHEN count(*) = 1 THEN min(t.txn_id) END
+         FROM dates_credit_rules r
+         JOIN couples c ON c.couple_id=r.couple_id AND (c.user_0=r.user_id OR c.user_1=r.user_id)
+         JOIN accounts a ON a.user_id=r.user_id AND a.account_id=r.account_id AND a.role='spending' AND a.locked=0
+         JOIN transactions seed ON seed.txn_id=r.txn_id AND seed.user_id=r.user_id AND seed.account_id=r.account_id
+             AND seed.merchant=r.merchant AND seed.amount_paise=r.amount_paise AND seed.direction='credit'
+         JOIN transactions t ON t.user_id=r.user_id AND t.account_id=r.account_id AND t.amount_paise=r.amount_paise
+         WHERE r.user_id=?1 AND r.amount_paise=?2 AND r.month < substr(?3,1,7)
+           AND t.occurred_on BETWEEN date(?3,'start of month','-7 days') AND min(?3,date(?3,'start of month','+6 days'))
+           AND t.txn_id<>r.txn_id AND t.source='sms' AND t.direction='credit' AND t.card_id IS NULL
+           AND lower(trim(t.merchant))=lower(trim(r.merchant)) AND t.category IN ('gifts','income','uncategorized')
+           AND coalesce(t.rail,'') NOT IN ('cred','interest','self') AND t.transfer_confirmed_at IS NULL
+           AND length(t.rrn)=12 AND t.rrn NOT GLOB '*[^0-9]*' AND t.rrn<>'000000000000'
+           AND NOT EXISTS(SELECT 1 FROM transactions x WHERE x.user_id=r.user_id AND x.rrn=t.rrn AND x.txn_id<>t.txn_id)
+           AND NOT EXISTS(SELECT 1 FROM moves m WHERE m.user_id=r.user_id AND m.to_txn_id=t.txn_id)
+           AND NOT EXISTS(SELECT 1 FROM reserve_answers x WHERE x.user_id=r.user_id AND x.landed_txn_id=t.txn_id)
+           AND NOT EXISTS(SELECT 1 FROM grocery_choices x WHERE x.txn_id=t.txn_id)"
+    ).bind(user).bind(amount).bind(today.to_string()).fetch_one(db).await?;
+    Ok(id)
 }
 
 /// Roll only a reviewed calendar month's funded remainder. Keep the existing jar's
@@ -609,18 +638,16 @@ pub async fn roll_confirmed(
     use crate::rules::dates::month_key_of;
     let Some(last) = today.replace_day(1).ok().and_then(Date::previous_day) else { return Ok(Some(false)) };
     let month = month_key_of(today);
-    let row: Option<(String, i64)> = sqlx::query_as(
-        "SELECT f.couple_id, f.amount_paise FROM dates_funding f
-           JOIN calendar_cutover k ON k.user_id = f.user_id
-           JOIN couples c ON c.couple_id = f.couple_id
-          WHERE f.user_id = ?1 AND (c.user_0 = ?1 OR c.user_1 = ?1) AND f.month = ?2
-            AND f.decision IN ('received', 'fronted') AND k.first_month <= ?3
-            AND NOT EXISTS (SELECT 1 FROM joy_month_budget b WHERE b.couple_id = f.couple_id AND b.month = ?4)",
-    ).bind(user).bind(month_key_of(last)).bind(today.to_string()).bind(&month).fetch_optional(&mut *db).await?;
-    let Some((couple, amount)) = row else { return Ok(Some(false)) };
+    let couple: Option<String> = sqlx::query_scalar(
+        "SELECT c.couple_id FROM couples c JOIN calendar_cutover k ON k.user_id=?1
+         WHERE (c.user_0=?1 OR c.user_1=?1) AND k.first_month<=?2
+         AND NOT EXISTS (SELECT 1 FROM joy_month_budget b WHERE b.couple_id=c.couple_id AND b.month=?3)",
+    ).bind(user).bind(today.to_string()).bind(&month).fetch_optional(&mut *db).await?;
+    let Some(couple) = couple else { return Ok(Some(false)) };
+    let Some(PartnerMoney { amount, .. }) = partner_money(db, user).await? else { return Ok(Some(false)) };
+    if contribution(db, user, last, amount).await? == crate::rules::money::input::Contribution::Waiting { return Ok(Some(false)) }
     let Some(base) = paise_setting(db, &couple, "monthly_budget").await?.filter(|n| *n > 0) else { return Ok(Some(false)) };
     let Some(prev) = dates_month(db, user, last, offset_minutes).await? else { return Ok(Some(false)) };
-    if partner_money(db, user).await?.is_none_or(|p| p.amount != amount) { return Ok(Some(false)) }
     let net = amount.saturating_sub(dates_saving(db, &couple, last).await?);
     if net != prev.partner_covers { return Ok(Some(false)) }
     if look { return Ok(None) }
