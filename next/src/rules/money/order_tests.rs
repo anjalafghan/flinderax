@@ -56,7 +56,7 @@ fn input() -> PlanInput {
         bank_rows: vec![debit("house", date!(2026 - 12 - 01), 400_000, "bills")],
         answered_bills: vec![],
         partner: PartnerIn::default(),
-        dates: Some(DatesIn { budget: 1_800_000, partner_covers: 600_000, spent: 63_000 }),
+        dates: Some(DatesIn { carry: 0, budget: 1_800_000, partner_covers: 600_000, spent: 63_000 }),
         questions: vec![],
         answers: vec![],
         before_answers: vec![],
@@ -147,7 +147,7 @@ fn the_partners_spending_money_joins_dates_not_personal() {
     i.partner = PartnerIn { amount: 600_000 };
     i.commitments.push(CommitmentIn { to_account_id: Some("rd".into()), account_id: None, ..bill("rd", "RD for trips", 2_000, 1, "x", Bucket::Dates) });
     assert_eq!(plan(&i).spending.personal_allowance_paise, 1_020_000);
-    i.dates = Some(DatesIn { budget: 1_600_000, partner_covers: 400_000, spent: 63_000 });
+    i.dates = Some(DatesIn { carry: 0, budget: 1_600_000, partner_covers: 400_000, spent: 63_000 });
     let p = plan(&i);
     assert_eq!(p.spending.personal_allowance_paise, 1_020_000);
     assert_eq!(p.spending.dates.unwrap().allowance_paise, 1_600_000, "₹12,000 + ₹6,000, less ₹2,000 to the RD");
@@ -157,7 +157,7 @@ fn the_partners_spending_money_joins_dates_not_personal() {
 fn dates_going_over_never_eats_personal() {
     let mut i = input();
     i.bank_rows.push(debit("dates", date!(2026 - 12 - 03), 1_300_000, "dates"));
-    i.dates = Some(DatesIn { budget: 1_800_000, partner_covers: 600_000, spent: 1_300_000 });
+    i.dates = Some(DatesIn { carry: 0, budget: 1_800_000, partner_covers: 600_000, spent: 1_300_000 });
     let p = plan(&i);
     let d = p.spending.dates.unwrap();
     assert_eq!(d.left_paise, -100_000);
@@ -278,4 +278,20 @@ fn other_bills_adding_up_to_the_sip_neither_pay_it_nor_lose_their_debits() {
     assert!(p.spending.paid_commitments.contains(&"emi".to_string()), "{:?}", p.spending.paid_commitments);
     assert!(p.spending.paid_commitments.contains(&"power".to_string()), "{:?}", p.spending.paid_commitments);
     assert!(!p.spending.paid_commitments.contains(&"sip".to_string()));
+}
+
+#[test]
+fn shared_carry_adds_to_available_dates_without_charging_either_partner_again() {
+    let mut i = input();
+    i.partner.amount = 600_000;
+    let base = plan(&i);
+    i.dates.as_mut().unwrap().carry = 350_000;
+    let next = plan(&i);
+    let was = base.dates_pot.unwrap();
+    let now = next.dates_pot.unwrap();
+    assert_eq!(now.left_paise,was.left_paise+350_000);
+    assert_eq!(now.partner_paise,was.partner_paise);
+    assert_eq!(now.your_budget_paise,was.your_budget_paise);
+    assert_eq!(next.spending.personal_left_paise,base.spending.personal_left_paise);
+    assert_eq!(next.budget.allocation_paise,base.budget.allocation_paise);
 }

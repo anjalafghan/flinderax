@@ -489,7 +489,7 @@ pub struct DatesSpending {
 pub fn dates_allowance(input: &PlanInput) -> Option<(i64, i64)> {
     let d = input.dates?;
     let yours = d.budget.saturating_sub(d.partner_covers).max(0);
-    Some((yours, yours.saturating_add(input.partner.spending()).saturating_sub(input.dates_saving_now()).max(0)))
+    Some((yours, yours.saturating_add(input.partner.spending()).saturating_sub(input.dates_saving_now()).max(0).saturating_add(d.carry.max(0))))
 }
 
 /// The spending allowance, split into Personal and Dates when you share Dates: actual spend when

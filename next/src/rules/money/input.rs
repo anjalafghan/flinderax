@@ -529,6 +529,8 @@ pub struct BillSetAside {
 /// gone on dates so far.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct DatesIn {
+    /// Previously funded shared money. Neither partner owes it again.
+    pub carry: i64,
     pub budget: i64,
     pub partner_covers: i64,
     pub spent: i64,

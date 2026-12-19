@@ -109,6 +109,10 @@ fn next_input(prev: &PlanInput, goals: &[GoalPlan]) -> (PlanInput, Date) {
     let month = super::budget::money_month_for(prev, start);
     let mut next = prev.clone();
     next.today = today;
+    if let Some(dates) = &mut next.dates {
+        dates.carry = 0;
+        dates.spent = 0;
+    }
     next.allocation = Default::default();
     next.bank_rows.clear();
     next.questions.clear();

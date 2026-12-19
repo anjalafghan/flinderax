@@ -47,7 +47,7 @@ pub fn dates_pot(input: &PlanInput) -> Option<DatesPot> {
     let planned = input.planned_dates.iter().filter(|p| p.date >= input.today).map(|p| p.amount.max(0)).fold(0i64, i64::saturating_add);
     Some(DatesPot {
         budget_paise: all,
-        partner_paise: all.saturating_sub(yours),
+        partner_paise: all.saturating_sub(d.carry.max(0)).saturating_sub(yours),
         your_budget_paise: yours,
         spent_paise: d.spent,
         planned_paise: planned,

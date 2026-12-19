@@ -406,7 +406,7 @@ mod tests {
     fn the_old_engine_gets_the_days_dates_month() {
         let mut ni = fixture::new::busy(fixture::OCT5);
         assert_eq!(old_dates(&ni), None);
-        ni.dates = Some(joy_next::rules::money::input::DatesIn { budget: 1_600_000, partner_covers: 600_000, spent: 41_900 });
+        ni.dates = Some(joy_next::rules::money::input::DatesIn { carry: 0, budget: 1_600_000, partner_covers: 600_000, spent: 41_900 });
         assert_eq!(old_dates(&ni), Some(joy::planner::DatesIn { budget: 1_600_000, partner_covers: 600_000, spent: 41_900 }));
     }
 

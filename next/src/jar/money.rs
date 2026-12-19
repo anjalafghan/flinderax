@@ -374,7 +374,6 @@ pub async fn dates_month(db: &mut SqliteConnection, user_id: &str, today: Date, 
     let p = local_payload(db, &couple, Some(who), today, offset_minutes).await?;
     let this_month = crate::rules::dates::month_key_of(today);
     let Some(m) = p.months.iter().find(|m| m.month == this_month) else { return Ok(None) };
-    // Carry-over is left out: Dates money left at payday goes to savings with the monthly move.
     let Some(budget) = m.budget.filter(|b| *b > 0) else { return Ok(None) };
     let partner = partner_covers(db, &couple, who, budget, today).await?;
     let first = today.replace_day(1).unwrap_or(today);
@@ -384,7 +383,7 @@ pub async fn dates_month(db: &mut SqliteConnection, user_id: &str, today: Date, 
     let paid = days(groups::waiting_payments(&mut *db, user_id, &first, &last).await?);
     let typed = days(groups::typed_costs(&mut *db, &couple, who, &first, &last, offset_minutes).await?);
     let waiting = crate::rules::date_groups::waiting_paise(&paid, &typed);
-    Ok(Some(DatesIn { budget, partner_covers: partner.min(budget), spent: m.spent.saturating_add(waiting) }))
+    Ok(Some(DatesIn { carry: m.carry.max(0), budget, partner_covers: partner.min(budget), spent: m.spent.saturating_add(waiting) }))
 }
 
 /// What the other person puts towards spending on dates each month out of `budget` (the money to

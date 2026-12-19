@@ -140,7 +140,7 @@ pub fn owner_shape() -> PlanInput {
     let mut i = fixture();
     i.partner = PartnerIn { amount: 600_000 };
     i.settings.spending = Some(2_246_000);
-    i.dates = Some(DatesIn { budget: 1_600_000, partner_covers: 600_000, spent: 0 });
+    i.dates = Some(DatesIn { carry: 0, budget: 1_600_000, partner_covers: 600_000, spent: 0 });
     // Two want goals of ₹2,532 a month: ₹15,192 by March is six months from October.
     i.goals = vec![want("Want A", 15_192, 0, Some(date!(2027 - 03 - 31))), want("Want B", 15_192, 0, Some(date!(2027 - 03 - 31)))];
     for c in &mut i.commitments {
