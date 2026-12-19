@@ -110,7 +110,7 @@ fn a_partners_share_joins_the_allowance_and_a_dates_rd_comes_out_of_dates() {
     let base = b(&fixture());
     let mut i = fixture();
     i.incomes.push(IncomeIn { label: "Partner".into(), amount: 600_000, day: 30, account_id: Some(HDFC.into()) });
-    i.partner = PartnerIn { amount: 600_000 };
+    i.partner = PartnerIn { contribution: Default::default(), amount: 600_000 };
     let got = b(&i);
     assert_eq!(got.partner_paise, 600_000);
     assert_eq!(got.income_paise, base.income_paise + 600_000);
@@ -166,7 +166,7 @@ fn personal_without_dates_keeps_the_partners_money_and_adds_back_skipped_needs()
 fn personal_never_counts_the_allowance_below_nothing_before_fixed_wants() {
     let mut i = owner_shape();
     i.settings.spending = Some(0);
-    i.partner = PartnerIn { amount: 0 };
+    i.partner = PartnerIn { contribution: Default::default(), amount: 0 };
     // Allowance 0, Dates ₹10,000, want goals ₹5,064: the old personal allowance floors at 0.
     let got = b(&i);
     assert_eq!(got.personal.paise, -199_900, "0 less the wants paid as fixed payments (D8)");
@@ -177,7 +177,7 @@ fn personal_never_counts_the_allowance_below_nothing_before_fixed_wants() {
 fn extreme_amounts_saturate_instead_of_wrapping() {
     let mut i = fixture();
     i.incomes[0].amount = i64::MAX;
-    i.partner = PartnerIn { amount: i64::MIN };
+    i.partner = PartnerIn { contribution: Default::default(), amount: i64::MIN };
     i.settings.spending = None;
     i.settings.spending_bps = Some(i64::MAX);
     let got = b(&i);

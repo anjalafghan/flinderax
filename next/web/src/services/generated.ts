@@ -1467,6 +1467,10 @@ export type MoneyInBody = {
  */
 id: string, answer: MoneyInAnswer, };
 
+export type Funding = { month: string, amount_paise: number, state: string, available_paise: number, can_front: boolean, };
+
+export type Decision = { expected: Funding, decision: string, };
+
 export type MoveRow = { move_id: string, 
 /**
  * `card_bill` | `allocation`

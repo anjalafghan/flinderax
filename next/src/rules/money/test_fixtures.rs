@@ -138,7 +138,7 @@ pub fn fixture() -> PlanInput {
 /// fixed payments + ₹5,397 personal.
 pub fn owner_shape() -> PlanInput {
     let mut i = fixture();
-    i.partner = PartnerIn { amount: 600_000 };
+    i.partner = PartnerIn { contribution: Default::default(), amount: 600_000 };
     i.settings.spending = Some(2_246_000);
     i.dates = Some(DatesIn { carry: 0, budget: 1_600_000, partner_covers: 600_000, spent: 0 });
     // Two want goals of ₹2,532 a month: ₹15,192 by March is six months from October.

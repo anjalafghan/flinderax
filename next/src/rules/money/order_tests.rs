@@ -144,7 +144,7 @@ fn personal_and_dates_are_kept_apart_and_plans_are_only_said() {
 #[test]
 fn the_partners_spending_money_joins_dates_not_personal() {
     let mut i = input();
-    i.partner = PartnerIn { amount: 600_000 };
+    i.partner = PartnerIn { contribution: Default::default(), amount: 600_000 };
     i.commitments.push(CommitmentIn { to_account_id: Some("rd".into()), account_id: None, ..bill("rd", "RD for trips", 2_000, 1, "x", Bucket::Dates) });
     assert_eq!(plan(&i).spending.personal_allowance_paise, 1_020_000);
     i.dates = Some(DatesIn { carry: 0, budget: 1_600_000, partner_covers: 400_000, spent: 63_000 });

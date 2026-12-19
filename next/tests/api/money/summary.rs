@@ -306,3 +306,33 @@ async fn an_auto_posting_at_the_figures_instant_does_not_count_on_top() {
     assert_eq!(at, "2026-10-03T18:29:59Z", "posted at the figure's own instant");
     assert_eq!(t.scalar(&format!("SELECT balance_paise FROM accounts WHERE account_id = '{p}kotak'")).await, 9_000_000);
 }
+
+#[tokio::test]
+async fn shared_contribution_requires_confirmation_and_releases_the_advance() {
+    let t = app().await;
+    let (s, partner) = (person(&t).await, person(&t).await);
+    seed_money(&t, &s).await;
+    exec(&t, &s, "", "UPDATE accounts SET balance_paise=14000000, base_paise=14000000 WHERE user_id='{u}' AND role='spending'").await;
+    couple(&t, &s, &partner, ("COVERS_1", 100_000)).await;
+    let path = "/api/money/funding";
+    let initial = get_as(&t, &s, path).await.json;
+    assert_eq!(initial["state"], "waiting", "{initial}");
+    assert_eq!(initial["can_front"], true, "{initial}");
+    let before = get_as(&t, &s, "/api/dashboard/summary").await.json;
+    let submit = |decision: &str, expected: &Value| serde_json::json!({"decision":decision, "expected":expected});
+    let bearer = s.bearer();
+    let headers = |key| [("authorization", bearer.as_str()), ("idempotency-key", key)];
+    let body = submit("fronted", &initial);
+    let res = t.call(Method::POST, path, &headers("front-one"), Some(body.clone())).await;
+    assert_eq!(res.status, StatusCode::OK, "{}", res.text);
+    let personal = |p: &Value| p["spending"]["personal_left_paise"].as_i64().unwrap();
+    assert_eq!(personal(&res.json), personal(&before) - 100_000);
+    assert_eq!(t.call(Method::POST, path, &headers("front-two"), Some(body)).await.status, StatusCode::CONFLICT);
+    let after = get_as(&t, &s, path).await.json;
+    assert_eq!(after["available_paise"].as_i64().unwrap(), initial["available_paise"].as_i64().unwrap() + 100_000);
+    let received = t.call(Method::POST, path, &headers("received-one"), Some(submit("received", &after))).await;
+    assert_eq!(personal(&received.json), personal(&before));
+    let balances = |p: &Value| p["accounts"].as_array().unwrap().iter().map(|a| (a["account_id"].clone(), a["balance_paise"].clone())).collect::<Vec<_>>();
+    assert_eq!(balances(&received.json), balances(&before));
+    assert_eq!(get_as(&t, &partner, path).await.json, Value::Null);
+}

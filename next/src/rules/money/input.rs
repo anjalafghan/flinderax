@@ -538,11 +538,28 @@ pub struct DatesIn {
 
 /// A partner's monthly money. All of it is for Dates: it joins the spending allowance.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Contribution {
+    Waiting,
+    Fronted,
+    #[default]
+    Received,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct PartnerIn {
+    pub contribution: Contribution,
     pub amount: i64,
 }
 
 impl PartnerIn {
+    pub fn fronted(self) -> i64 {
+        if self.contribution == Contribution::Fronted { self.spending() } else { 0 }
+    }
+
+    pub fn available(self) -> i64 {
+        if self.contribution == Contribution::Waiting { 0 } else { self.spending() }
+    }
+
     pub fn spending(&self) -> i64 {
         self.amount.max(0)
     }

@@ -110,6 +110,7 @@ fn next_input(prev: &PlanInput, goals: &[GoalPlan]) -> (PlanInput, Date) {
     let mut next = prev.clone();
     next.today = today;
     if let Some(dates) = &mut next.dates {
+        next.partner.contribution = super::input::Contribution::Received; // forecast assumes scheduled income
         dates.carry = 0;
         dates.spent = 0;
     }

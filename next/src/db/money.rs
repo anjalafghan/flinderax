@@ -99,7 +99,8 @@ pub(crate) async fn load_input_with(conn: &mut SqliteConnection, user_id: &str, 
             let day = incomes.iter().max_by_key(|i| i.amount).map_or(1, |i| i.day);
             let spend = accounts.iter().find(|a| a.role == Role::Spending && !a.locked).map(|a| a.id.clone());
             incomes.push(IncomeIn { label: format!("{}'s share", p.name.as_deref().unwrap_or("Partner")), amount: p.amount, day, account_id: spend });
-            PartnerIn { amount: p.amount }
+            let contribution = dates::contribution(conn, user_id, today, p.amount).await?;
+            PartnerIn { amount: p.amount, contribution }
         }
         None => PartnerIn::default(),
     };

@@ -251,7 +251,7 @@ fn personal_how(input: &PlanInput, allowance: i64, wants_goals: i64, skipped: i6
     let dates = dates_part(input);
     let mut how = How::new(Term::new("Wants", allowance));
     let mut before_wants = allowance;
-    for (label, paise) in [("Dates", -dates), ("Want goals", -wants_goals), ("Skipped goals", skipped), ("Back from envelopes", back), ("Treat from the jar", treat_back), ("Money in", money_in)] {
+    for (label, paise) in [("Dates", -dates), ("Fronted for Dates", -input.partner.fronted()), ("Want goals", -wants_goals), ("Skipped goals", skipped), ("Back from envelopes", back), ("Treat from the jar", treat_back), ("Money in", money_in)] {
         if paise != 0 {
             how = how.plus(label, paise);
             before_wants = before_wants.saturating_add(paise);

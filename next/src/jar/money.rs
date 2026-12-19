@@ -586,3 +586,17 @@ pub async fn partner_reset(State(state): State<AppState>, Extension((user_id, _)
     }
     Ok(Json(Done { status: true }))
 }
+
+/// Never treat an expected deposit as received. Decisions expire if the agreed amount changes.
+pub async fn contribution(db: &mut SqliteConnection, user: &str, today: Date, amount: i64) -> Result<crate::rules::money::input::Contribution, AppError> {
+    use crate::rules::money::input::Contribution;
+    let decision: Option<String> = sqlx::query_scalar(
+        "SELECT f.decision FROM dates_funding f JOIN couples c ON c.couple_id = f.couple_id
+         WHERE f.user_id = ?1 AND (c.user_0 = ?1 OR c.user_1 = ?1) AND f.month = ?2 AND f.amount_paise = ?3"
+    ).bind(user).bind(crate::rules::dates::month_key_of(today)).bind(amount).fetch_optional(db).await?;
+    Ok(match decision.as_deref() {
+        Some("received") => Contribution::Received,
+        Some("fronted") => Contribution::Fronted,
+        _ => Contribution::Waiting,
+    })
+}

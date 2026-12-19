@@ -3,6 +3,7 @@
 pub mod bills;
 pub mod cards;
 pub mod goals;
+pub mod funding;
 pub mod money_in;
 pub mod moves;
 pub mod plan;
@@ -69,6 +70,7 @@ pub fn routes(state: &AppState) -> Router {
             .route("/api/moves/auto", get(moves::auto))
             .route("/api/moves/transfers", get(moves::transfers))
             .route("/api/moves/purpose", post(moves::purpose))
+            .route("/api/money/funding", get(funding::view).post(funding::decide))
             .route("/api/money/questions", get(questions::list))
             .route("/api/money/questions/answer", post(questions::answer))
             .route("/api/money/questions/clear", post(questions::clear))
