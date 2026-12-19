@@ -11,6 +11,7 @@ pub mod checks;
 pub mod commitments;
 pub mod dated;
 pub mod goals;
+pub mod groceries;
 pub mod money_in;
 pub mod moves;
 pub mod planned;
@@ -146,7 +147,14 @@ pub(crate) async fn load_input_with(conn: &mut SqliteConnection, user_id: &str, 
     let before_answers = answers::load_before_answers(conn, user_id).await?;
     let asked_from = before_answers.iter().map(|b| b.window_start).fold(window_start(today), Date::min);
     let ledger_from = period.start.min(asked_from - Duration::days(1 + TRANSFER_DAYS.max(CRED_DAYS)));
-    let ledger = answers::load_ledger(conn, user_id, ledger_from, today).await?;
+    let groceries = groceries::load(conn, user_id, period.start, today, &incomes).await?;
+    let mut ledger = answers::load_ledger(conn, user_id, ledger_from, today).await?;
+    for row in &mut ledger {
+        if groceries.advances.contains(&row.txn_id) || groceries.repayments.contains(&row.txn_id) {
+            row.spends = false;
+            if !row.debit { row.category = "household_repayment".into(); }
+        }
+    }
     let pass: HashSet<String> = questions::cred_pairs(&ledger).into_iter().flat_map(|(c, d)| [c, d]).collect();
     let move_linked = answers::move_txns(conn, user_id).await?;
     let bank_rows = ledger.iter().filter(|r| r.on >= period.start).map(|r| r.bank_row(pass.contains(&r.txn_id), move_linked.contains(&r.txn_id))).collect();
@@ -165,7 +173,6 @@ pub(crate) async fn load_input_with(conn: &mut SqliteConnection, user_id: &str, 
     // S3-R17: a reserve debit a take back took only part of is still a withdrawal, for the rest: it
     // is asked about (and its answer counts) for what it brought beyond the take back.
     let mut move_txns = move_linked.clone();
-    let mut ledger = ledger;
     let mut rests: std::collections::HashMap<String, i64> = std::collections::HashMap::new();
     for (txn, share) in answers::take_back_shares(conn, user_id).await? {
         match ledger.iter_mut().find(|r| r.txn_id == txn && r.debit) {
@@ -212,6 +219,7 @@ pub(crate) async fn load_input_with(conn: &mut SqliteConnection, user_id: &str, 
         split.map(|(keep, save)| crate::rules::money::input::PersonalRollover { keep, save }).unwrap_or_default()
     } else { Default::default() };
     let mut input = PlanInput {
+        groceries,
         rollover,
         today,
         accounts,

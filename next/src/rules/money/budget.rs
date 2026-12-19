@@ -267,6 +267,8 @@ fn personal_how(input: &PlanInput, allowance: i64, wants_goals: i64, skipped: i6
     if wants_listed != 0 {
         how = how.minus("Wants paid as fixed payments", wants_listed);
     }
+    if input.groceries.advanced_paise > 0 { how = how.minus("Groceries to reclaim", input.groceries.advanced_paise); }
+    if input.groceries.restored_paise > 0 { how = how.plus("Groceries repaid", input.groceries.restored_paise); }
     how.equals("Personal")
 }
 

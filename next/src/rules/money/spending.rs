@@ -502,7 +502,7 @@ pub fn spending_of(input: &PlanInput, period: &Period, budget: &Budget, seen: &S
     let cards = &input.cards;
     let bank_spent = seen.spent;
     // With no cards, the bank's own debits are the whole picture once there are any.
-    let tracked = if cards.is_empty() { bank_spent > 0 } else { cards.iter().all(|c| c.spent_this_period.is_some()) };
+    let tracked = if cards.is_empty() { bank_spent > 0 || input.groceries.advanced_paise > 0 || input.groceries.restored_paise > 0 } else { cards.iter().all(|c| c.spent_this_period.is_some()) };
     // What a card's spending paid of a want or need it pays was planned: not Myself's (S6-R1).
     let card_spent = cards.iter().filter_map(|c| c.spent_this_period.map(|s| s.saturating_sub(c.planned_paid).max(0))).fold(0i64, i64::saturating_add);
     let spent = if tracked { card_spent.saturating_add(bank_spent.max(0)) } else { card_spent };
@@ -520,7 +520,7 @@ pub fn spending_of(input: &PlanInput, period: &Period, budget: &Budget, seen: &S
     // tracking", and it is not paced over the period).
     // And treats moved from the jar this period (S4-18): the same rule.
     // And money that came in this period to spend (S7-T13): the same rule.
-    let back = back_from_envelopes(input, period.start).saturating_add(super::treat_jar::treat_back(input, period.start)).saturating_add(budget.money_in_spent_paise).saturating_add(input.rollover.keep);
+    let back = back_from_envelopes(input, period.start).saturating_add(super::treat_jar::treat_back(input, period.start)).saturating_add(budget.money_in_spent_paise).saturating_add(input.rollover.keep).saturating_add(input.groceries.delta());
     let dates = split.map(|(_, all)| {
         let spent = input.dates.map_or(0, |d| d.spent.max(0));
         DatesSpending { allowance_paise: all, spent_paise: spent, left_paise: all.saturating_sub(spent) }

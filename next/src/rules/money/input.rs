@@ -573,8 +573,27 @@ pub struct PersonalRollover {
     pub save: i64,
 }
 
+#[derive(Default, Debug, Clone, serde::Serialize, ts_rs::TS)]
+pub struct Groceries {
+    pub outstanding_paise: i64,
+    pub advanced_paise: i64,
+    pub restored_paise: i64,
+    pub personal: Vec<String>,
+    pub advances: Vec<String>,
+    pub repayments: Vec<String>,
+    pub candidates: Vec<String>,
+    pub unmatched: Vec<String>,
+}
+
+impl Groceries {
+    pub fn delta(&self) -> i64 {
+        self.restored_paise.saturating_sub(self.advanced_paise)
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct PlanInput {
+    pub groceries: Groceries,
     pub rollover: PersonalRollover,
     pub today: Date,
     pub accounts: Vec<AccountIn>,

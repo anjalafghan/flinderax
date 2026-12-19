@@ -1467,6 +1467,10 @@ export type MoneyInBody = {
  */
 id: string, answer: MoneyInAnswer, };
 
+export type Groceries = { outstanding_paise: number, advanced_paise: number, restored_paise: number, personal: Array<string>, advances: Array<string>, repayments: Array<string>, candidates: Array<string>, unmatched: Array<string>, };
+
+export type GroceryChoice = { txn_id: string, amount_paise: number, choice: string, };
+
 export type RolloverOffer = { month: string, prior_left_paise: number, backed_paise: number, kept_paise: number | null, saved_paise: number | null, };
 
 export type RolloverChoice = { expected: RolloverOffer, 

@@ -68,6 +68,7 @@ fn input() -> PlanInput {
         emis: Vec::new(),
         week: Default::default(),
         treat: Default::default(),
+        groceries: Default::default(),
         rollover: Default::default(),
         money_in: Vec::new(),
     }

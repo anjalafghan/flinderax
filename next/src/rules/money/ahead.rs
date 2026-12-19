@@ -118,6 +118,7 @@ pub(super) fn advance(prev: &PlanInput, goals: &[GoalPlan], today: Date, month: 
         dates.carry = 0;
         dates.spent = 0;
     }
+    next.groceries = Default::default();
     next.rollover = Default::default();
     next.allocation = Default::default();
     next.bank_rows.clear();

@@ -447,3 +447,69 @@ async fn confirmed_dates_carry_survives_multiple_months_without_a_second_bank_mo
         assert_eq!(actual,carry);
     }
 }
+
+#[tokio::test]
+async fn groceries_are_claims_by_default_and_repayments_restore_only_the_received_month() {
+    let t = app().await;
+    let s = person(&t).await;
+    let p = format!("grocery{}", COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+    exec(
+        &t,
+        &s,
+        &p,
+        "INSERT INTO accounts (account_id,user_id,name,kind,balance_paise,base_paise,role,locked)
+        VALUES ('{p}bank','{u}','Bank','bank',9000000,9000000,'spending',0)",
+    )
+    .await;
+    exec(
+        &t,
+        &s,
+        &p,
+        "INSERT INTO income_sources (income_id,user_id,label,amount_paise,day_of_month,account_id,created_at)
+        VALUES ('{p}pay','{u}','Salary',8000000,30,'{p}bank','2026-01-01T00:00:00Z')",
+    )
+    .await;
+    exec(&t, &s, &p, "INSERT INTO calendar_cutover VALUES ('{u}','2026-07-30','2026-09-01')").await;
+    exec(
+        &t,
+        &s,
+        &p,
+        "INSERT INTO transactions (txn_id,user_id,occurred_on,direction,amount_paise,category,account_id,source,dedupe_key) VALUES
+        ('{p}one','{u}','2026-09-06','debit',120000,'groceries','{p}bank','sms','{p}dx'),
+        ('{p}two','{u}','2026-10-01','debit',40000,'groceries','{p}bank','sms','{p}dy'),
+        ('{p}part','{u}','2026-10-02','credit',70000,'income','{p}bank','sms','{p}dz'),
+        ('{p}early','{u}','2026-09-03','credit',10000,'income','{p}bank','sms','{p}early'),
+        ('{p}large','{u}','2026-10-03','credit',110000,'income','{p}bank','sms','{p}dz2')",
+    )
+    .await;
+    let path = "/api/money/groceries";
+    let bearer = s.bearer();
+    let send = |id: &str, amount: i64, choice: &str, key: &'static str| {
+        let body = serde_json::json!({"txn_id":format!("{p}{id}"),"amount_paise":amount,"choice":choice});
+        let (t, h) = (&t, &bearer);
+        async move { t.call(Method::POST, path, &[("authorization", h), ("idempotency-key", key)], Some(body)).await }
+    };
+    let summary = "/api/dashboard/summary";
+    assert_eq!(get_as(&t, &s, path).await.json["outstanding_paise"], 160000);
+    assert_eq!(
+        get_as(&t, &s, path).await.json["candidates"],
+        serde_json::json!([format!("{p}part"), format!("{p}large")])
+    );
+    let before = get_as(&t, &s, summary).await.json;
+    assert_eq!(before["spending"]["personal_left_paise"], 1560000);
+    assert_eq!(before["spending"]["spent_paise"], 0);
+    assert_eq!(send("two", 40000, "personal", "personal-one").await.status, StatusCode::OK);
+    assert_eq!(get_as(&t, &s, path).await.json["outstanding_paise"], 120000);
+    assert_eq!(send("early", 10000, "repaid", "too-early").await.status, StatusCode::BAD_REQUEST);
+    let paid = send("part", 70000, "repaid", "paid-one").await;
+    assert_eq!(paid.status, StatusCode::OK, "{}", paid.text);
+    assert_eq!(paid.json["spending"]["personal_left_paise"], 1630000);
+    assert_eq!(paid.json["budget"]["income_paise"], before["budget"]["income_paise"]);
+    assert_eq!(paid.json["in_hand"]["in_hand_paise"], before["in_hand"]["in_hand_paise"]);
+    assert_eq!(get_as(&t, &s, path).await.json["outstanding_paise"], 50000);
+    assert_eq!(send("part", 70000, "repaid", "paid-twice").await.status, StatusCode::BAD_REQUEST);
+    assert_eq!(send("large", 110000, "repaid", "excess").await.status, StatusCode::BAD_REQUEST);
+    assert_eq!(send("one", 120000, "personal", "too-late").await.status, StatusCode::BAD_REQUEST);
+    assert_eq!(send("part", 70000, "clear", "clear-one").await.status, StatusCode::OK);
+    assert_eq!(get_as(&t, &s, path).await.json["outstanding_paise"], 120000);
+}
