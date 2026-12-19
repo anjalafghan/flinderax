@@ -89,3 +89,12 @@ describe("Edit a hand-typed row", () => {
     expect(posts[0]!.body).toEqual({ txn_id: "t1", category: "groceries", remember: true });
   });
 });
+
+test("an extra donation changes its funding only", async () => {
+  serve();
+  renderPage(<ul><TxnRow t={{ ...base, category: "donation", account_side: "spending" }} /></ul>);
+  fireEvent.click(screen.getByRole("button", { name: /Pay from Myself/ }));
+  await waitFor(() => expect(posts.length).toBe(1));
+  expect(posts[0]!.body).toEqual({ txn_id: "t1", personal_extra: true });
+  expect(posts[0]!.key).toBeTruthy();
+});
