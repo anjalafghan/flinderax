@@ -10,13 +10,14 @@ const realFetch = globalThis.fetch;
 type Post = { url: string; body: Record<string, unknown>; key: string | null };
 let posts: Post[];
 
-function serve(payees: unknown = { total_uncategorized_paise: 0, covered_paise: 0, payees: [] }, reply: unknown = { status: true, recategorized: 0 }) {
+function serve(payees: unknown = { total_uncategorized_paise: 0, covered_paise: 0, payees: [] }, reply: unknown = { status: true, recategorized: 0 }, groceries: unknown = null) {
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     if (init?.method === "POST") {
       posts.push({ url, body: JSON.parse(String(init.body)), key: new Headers(init.headers).get("Idempotency-Key") });
       return new Response(JSON.stringify(url.endsWith("/payees/categorize") ? { updated: 3 } : reply), { status: 200 });
     }
+    if (url === "/api/money/groceries") return new Response(JSON.stringify(groceries));
     if (url.startsWith("/api/ingest/payees")) return new Response(JSON.stringify(payees), { status: 200 });
     return new Response("[]", { status: 200 });
   }) as unknown as typeof fetch;
@@ -97,4 +98,26 @@ test("an extra donation changes its funding only", async () => {
   await waitFor(() => expect(posts.length).toBe(1));
   expect(posts[0]!.body).toEqual({ txn_id: "t1", personal_extra: true });
   expect(posts[0]!.key).toBeTruthy();
+});
+
+describe("Household grocery claims", () => {
+  for (const [label, choice, credit] of [
+    ["Make personal", "personal", false],
+    ["Parents repaid", "repaid", true],
+    ["Groceries repaid", "clear", true],
+  ] as const) {
+    test(label, async () => {
+      serve(undefined, undefined, {
+        outstanding_paise: 12000, restored_paise: 0, advanced_paise: 12000,
+        candidates: choice === "repaid" ? ["t1"] : [], advances: credit ? [] : ["t1"], personal: [], unmatched: [], repayments: choice === "clear" ? ["t1"] : [],
+      });
+      renderPage(<ul><TxnRow t={{ ...base, account_side: "spending", source: "sms",
+        direction: credit ? "credit" : "debit", category: credit ? "income" : "groceries" }} /></ul>);
+      fireEvent.click(await screen.findByRole("button", { name: new RegExp(label) }));
+      await waitFor(() => expect(posts.length).toBe(1));
+      expect(posts[0]!.url).toBe("/api/money/groceries");
+      expect(posts[0]!.body).toEqual({ txn_id: "t1", amount_paise: 12000, choice });
+      expect(posts[0]!.key).toBeTruthy();
+    });
+  }
 });

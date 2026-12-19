@@ -1,3 +1,4 @@
+import { HouseholdBalance } from "@/money/Groceries";
 import { PersonalRollover } from "@/money/PersonalRollover";
 import { SharedFunding } from "@/money/SharedFunding";
 import { Navigate, useLocation } from "react-router-dom";
@@ -36,6 +37,7 @@ export default function MoneyPage() {
           <Headline plan={plan.data} />
           <SharedFunding />
           <PersonalRollover />
+          <HouseholdBalance />
           <UnreadTexts />
           <div id="transfers"><DoThis plan={plan.data} /></div>
           <MoneyIn plan={plan.data} />

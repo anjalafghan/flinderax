@@ -69,6 +69,18 @@ export const tools: ToolDef[] = [
     path: () => "/api/money/calendar",
   },
   {
+    name: "money_groceries",
+    scopes: MONEY,
+    description: "Grocery advances, outstanding household claims and repayments in paise. Repayments restore personal money once. Never count them as salary.",
+    path: () => "/api/money/groceries",
+  },
+  {
+    name: "money_rollover",
+    scopes: MONEY,
+    description: "Last month's tracked personal leftover, cash backing and reviewed split. An offer is not a bank movement.",
+    path: () => "/api/money/rollover",
+  },
+  {
     name: "money_dates_funding",
     scopes: MONEY,
     description: "Shared allowance remaining and whether this month's expected contribution is waiting, fronted or confirmed. Integer paise. No outing details. A confirmation does not post a credit.",

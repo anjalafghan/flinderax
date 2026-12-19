@@ -1,3 +1,4 @@
+import { GroceryAction } from "@/money/Groceries";
 import { Lock } from "lucide-react";
 import { useState } from "react";
 
@@ -67,6 +68,7 @@ export function TxnRow({ t }: { t: Txn }) {
         </p>
       </div>
       <RowPicker t={t} payee={payee} category={category} pending={update.isPending} onFile={refile} />
+      {(credit || category === "groceries") && <GroceryAction t={t} />}
       {!credit && t.account_side === "spending" && ["donation", "office_travel", "bills", "fees"].includes(category) && (
         <button type="button" className={pillClass} disabled={update.isPending}
           onClick={() => update.submit({ txn_id: t.txn_id, personal_extra: !t.personal_extra })}>
