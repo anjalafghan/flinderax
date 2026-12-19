@@ -195,6 +195,8 @@ pub struct Cash {
     #[serde(skip)]
     pub kept_goals: i64,
     #[serde(skip)]
+    pub early_pay: i64,
+    #[serde(skip)]
     pub tapped: i64,
     /// Of `alloc_to_move`, money that came in and was saved, still to move (S7-T13): its own held
     /// line and action ([`super::money_in::to_move`]).
@@ -213,12 +215,14 @@ impl Cash {
         let spending_left = spending.left_paise;
         // What taps took out of the spending account that the bank has not shown leaving (S2-R47).
         let tapped = accts.spend.iter().map(|a| input.tapped_from(&a.id)).fold(0i64, i64::saturating_add);
+        let early_pay = accts.spend.iter().map(|a| input.early_pay(&a.id)).fold(0i64, i64::saturating_add);
         let free_before_top_up = accts
             .spend_balance()
             .saturating_sub(out.from_spending)
             .saturating_sub(card_charge)
             .saturating_sub(tapped)
-            .saturating_sub(kept_goals);
+            .saturating_sub(kept_goals)
+            .saturating_sub(early_pay);
         let alloc_remaining = if accts.have_reserve() {
             allocation_plan.saturating_add(myself_back.max(0)).saturating_sub(input.allocation.moved).saturating_sub(input.allocation.skipped).max(0)
         } else {
@@ -245,6 +249,7 @@ impl Cash {
             for_dates,
             safe: safe_cash.saturating_sub(for_dates).min(spending.personal_left_paise),
             kept_goals,
+            early_pay,
             tapped,
             money_in_to_move: money_in,
         }
@@ -266,6 +271,7 @@ pub fn safe_to_spend(accts: &Accounts, out: &Outflows, card_charge: i64, cash: &
         (format!("Fixed payments before {}", short_date(payday)), out.from_spending),
         (card_label.to_string(), card_charge),
         (super::input_dated::TAPPED_LABEL.to_string(), cash.tapped),
+        ("Next month’s pay".to_string(), cash.early_pay),
         ("Goals kept here".to_string(), cash.kept_goals),
         ("Savings to move".to_string(), cash.alloc_to_move.saturating_sub(cash.money_in_to_move)),
         ("Money in to move".to_string(), cash.money_in_to_move),
@@ -297,6 +303,7 @@ pub enum HeldKind {
     Cards,
     /// Taps the bank has not shown leaving yet.
     Tapped,
+    EarlyPay,
     /// Goals kept in the spending account.
     Goals,
     /// This month's savings still to move.
@@ -346,6 +353,7 @@ pub fn in_hand(accts: &Accounts, out: &Outflows, card_charge: i64, cash: &Cash, 
     for (kind, paise) in [
         (HeldKind::Cards, card_charge),
         (HeldKind::Tapped, cash.tapped),
+        (HeldKind::EarlyPay, cash.early_pay),
         (HeldKind::Goals, cash.kept_goals),
         (HeldKind::Savings, cash.alloc_to_move.saturating_sub(cash.money_in_to_move)),
         (HeldKind::MoneyIn, cash.money_in_to_move),

@@ -41,7 +41,7 @@ fn input() -> PlanInput {
         bill_set_asides: Vec::new(),
         today: date!(2026 - 12 - 06),
         accounts: vec![acct("hdfc", "HDFC", 4_509_922, false, Role::Spending), acct("kotak", "Kotak", 5_478_409, false, Role::Reserve)],
-        incomes: vec![IncomeIn { label: "Salary".into(), amount: 7_485_900, day: 30, account_id: Some("hdfc".into()) }],
+        incomes: vec![IncomeIn { cutover: None, label: "Salary".into(), amount: 7_485_900, day: 30, account_id: Some("hdfc".into()) }],
         commitments: vec![
             bill("house", "house", 4_000, 1, "hdfc", Bucket::Needs),
             bill("sip", "SIP", 25_000, 10, "hdfc", Bucket::Savings),
@@ -294,4 +294,24 @@ fn shared_carry_adds_to_available_dates_without_charging_either_partner_again() 
     assert_eq!(now.your_budget_paise,was.your_budget_paise);
     assert_eq!(next.spending.personal_left_paise,base.spending.personal_left_paise);
     assert_eq!(next.budget.allocation_paise,base.budget.allocation_paise);
+}
+
+#[test]
+fn early_pay_is_in_the_bank_but_does_not_raise_available_cash_before_the_first() {
+    let mut i = input();
+    i.incomes[0].cutover = Some(crate::rules::money::calendar::Cutover { bridge_start: date!(2026 - 11 - 30), first_month: date!(2027 - 01 - 01) });
+    i.today = date!(2026 - 12 - 30);
+    let before = plan(&i);
+    let pay = i.incomes[0].amount;
+    i.bank_rows.push(BankRow { debit: false, ..debit("pay", date!(2026 - 12 - 29), pay, "income") });
+    i.accounts[0].balance += pay;
+    let early = plan(&i);
+    assert_eq!(early.in_hand.in_hand_paise, before.in_hand.in_hand_paise + pay);
+    assert_eq!(early.safe_to_spend.paise, before.safe_to_spend.paise);
+    assert_eq!(early.cash.free_before_top_up, before.cash.free_before_top_up);
+    assert_eq!(early.cash.alloc_to_move, before.cash.alloc_to_move);
+    assert_eq!(early.period.start, date!(2026 - 11 - 30));
+    i.today = date!(2027 - 01 - 01);
+    assert_eq!(i.early_pay("hdfc"), 0);
+    assert_eq!(plan(&i).period.start, i.today);
 }

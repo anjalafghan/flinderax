@@ -187,6 +187,7 @@ impl CommitmentIn {
 
 #[derive(Debug, Clone)]
 pub struct IncomeIn {
+    pub cutover: Option<super::calendar::Cutover>,
     pub label: String,
     pub amount: i64,
     pub day: u8,
@@ -633,6 +634,18 @@ impl PlanInput {
     /// upcoming, the next period's committed money).
     pub fn still_due(&self, c: &CommitmentIn, due: Date) -> i64 {
         c.amount.saturating_sub(self.paid_toward(&c.id, due)).max(0)
+    }
+
+    /// Reserve late-month salary in the account that actually received it.
+    /// A schedule alone is never evidence. Keep every matching credit protected.
+    pub fn early_pay(&self, account: &str) -> i64 {
+        let Some(c) = super::calendar::cutover(&self.incomes) else { return 0 };
+        let first = super::calendar::first_of_month(month_index(self.today)).max(c.bridge_start);
+        self.bank_rows.iter().filter(|r| {
+            r.on >= first && r.on <= self.today && !r.debit && !r.moved && !r.pass_through && r.account_id == account
+                && r.on.day() >= self.settings.household.pays_next_month_from_day
+                && self.incomes.iter().any(|i| i.cutover.is_some() && i.account_id.as_deref() == Some(account) && i.amount == r.amount)
+        }).map(|r| r.amount.max(0)).fold(0i64, i64::saturating_add)
     }
 
     /// What goes each month into accounts kept for Dates (a trips RD), in month `month`.

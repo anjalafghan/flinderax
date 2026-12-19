@@ -64,7 +64,7 @@ fn commit(label: &str, rupees: i64, day: u8, account: Option<&str>, bucket: Buck
 }
 
 fn income(amount_rupees: i64, day: u8) -> IncomeIn {
-    IncomeIn { label: "Salary".into(), amount: amount_rupees * 100, day, account_id: None }
+    IncomeIn { cutover: None, label: "Salary".into(), amount: amount_rupees * 100, day, account_id: None }
 }
 
 #[allow(clippy::too_many_arguments)]

@@ -148,6 +148,19 @@ pub fn next_period_of(input: &PlanInput, period: &Period) -> (Option<NextIncome>
     let Some((p1, src)) = next_pay else { return (None, None, None) };
     let from = input.settings.household.pays_next_month_from_day;
     let label = |d: Date| money_label(d, from);
+    if super::calendar::cutover(&input.incomes).is_some_and(|c| input.today >= c.bridge_start) {
+        let current = super::budget::money_month_for(input, period.start);
+        let income = input.incomes.iter().map(|i| i.amount).fold(0i64, i64::saturating_add);
+        let committed = input.commitments.iter().flat_map(|c| {
+            commitment_dates(c, period.payday1, period.payday2).into_iter().map(move |day| input.still_due(c, day))
+        }).fold(0i64, i64::saturating_add);
+        return (
+            Some(NextIncome { label: label(p1), arrives: p1 }),
+            Some(super::calendar::month_money_label(current)),
+            Some(NextPeriod { label: super::calendar::month_money_label(current + 1), arrives: period.payday1, income_paise: income,
+                committed_paise: committed, left_paise: income.saturating_sub(committed) }),
+        );
+    }
     let income_in = input
         .incomes
         .iter()

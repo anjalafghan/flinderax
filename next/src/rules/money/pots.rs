@@ -284,6 +284,7 @@ fn held_word(h: &HeldPart) -> String {
     match h.kind {
         HeldKind::Fixed => h.label.clone(),
         HeldKind::Cards => "card bills".into(),
+        HeldKind::EarlyPay => "next month’s pay".into(),
         HeldKind::Tapped => "taps the bank hasn't shown yet".into(),
         HeldKind::Goals => "goals kept here".into(),
         HeldKind::Savings => "this month's savings move".into(),

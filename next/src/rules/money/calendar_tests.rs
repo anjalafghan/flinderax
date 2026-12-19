@@ -6,7 +6,7 @@ use crate::rules::money::test_fixtures::{commitment, KOTAK};
 use time::macros::date;
 
 fn income(day: u8) -> Vec<IncomeIn> {
-    vec![IncomeIn { label: "Salary".into(), amount: 7_549_900, day, account_id: None }]
+    vec![IncomeIn { cutover: None, label: "Salary".into(), amount: 7_549_900, day, account_id: None }]
 }
 
 // ---------- the pay period ----------
@@ -330,4 +330,20 @@ fn a_card_paid_payment_is_never_a_dated_bank_payment() {
     assert!(commitment_dates(&c, date!(2026 - 12 - 01), date!(2027 - 03 - 01)).is_empty(), "the card bill pays it");
     c.bucket = Bucket::Needs;
     assert!(!c.is_card_emi(), "a card-paid need is not an EMI");
+}
+
+#[test]
+fn calendar_cutover_preserves_the_last_key_then_resets_only_on_firsts() {
+    let mut sources = income(30);
+    let old = pay_period(date!(2026 - 11 - 29), &sources);
+    sources[0].cutover = Some(Cutover { bridge_start: date!(2026 - 11 - 30), first_month: date!(2027 - 01 - 01) });
+    assert_eq!(pay_period(date!(2026 - 11 - 29), &sources), old);
+    for day in [date!(2026 - 11 - 30), date!(2026 - 12 - 01), date!(2026 - 12 - 30), date!(2026 - 12 - 31)] {
+        let p = pay_period(day, &sources);
+        assert_eq!((p.start, p.payday1), (date!(2026 - 11 - 30), date!(2027 - 01 - 01)));
+    }
+    for day in [date!(2027 - 01 - 01), date!(2027 - 01 - 30), date!(2027 - 01 - 31)] {
+        let p = pay_period(day, &sources);
+        assert_eq!((p.start, p.payday1, p.payday2), (date!(2027 - 01 - 01), date!(2027 - 02 - 01), date!(2027 - 03 - 01)));
+    }
 }

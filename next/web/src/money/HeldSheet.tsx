@@ -62,6 +62,7 @@ export function DatesPart({ plan }: { plan: Plan }) {
 
 const SAYS: Record<Exclude<HeldPart["kind"], "fixed" | "dates">, string> = {
   cards: "What your cards have spent, still to move to the account that pays their bills.",
+  early_pay: "Salary already in the bank is reserved for the next calendar month.",
   tapped: "Money you said you moved that the bank has not shown leaving yet.",
   goals: "Goals whose money you keep in your spending account.",
   savings: "This month's savings, still to move to your savings account.",
@@ -74,6 +75,7 @@ function HeldLink({ plan, kind }: { plan: Plan; kind: Exclude<HeldPart["kind"], 
   const savings = plan.pots.savings.account_id;
   const at: Record<typeof kind, { to: string; label: string }> = {
     cards: { to: "/money/cards", label: "Open Cards" },
+    early_pay: { to: "/money/plan", label: "Review pay settings" },
     tapped: { to: savings ? `/money#account-${savings}` : "/money", label: "Open the savings account" },
     goals: { to: "/money/goals", label: "Open Goals" },
     savings: { to: savings ? `/money#account-${savings}` : "/money", label: "Open the savings account" },

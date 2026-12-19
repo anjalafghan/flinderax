@@ -90,6 +90,7 @@ pub(crate) const USER_TABLES: &[(&str, &str)] = &[
     // "Not one date": the Dates payments the person said were not one date (money-first cutover, D7).
     ("date_group_skips", "SELECT * FROM date_group_skips WHERE user_id = ?"),
     // What each bank text's "Avl Bal" said beside what joy expected then (Stage 2, Task 7).
+    ("calendar_cutover", "SELECT * FROM calendar_cutover WHERE user_id = ?"),
     ("verified_income_only", "SELECT * FROM verified_income_only WHERE user_id = ?"),
     ("personal_extras", "SELECT e.* FROM personal_extras e JOIN transactions t USING(txn_id) WHERE t.user_id = ?"),
     ("dates_funding", "SELECT * FROM dates_funding WHERE user_id = ?"),

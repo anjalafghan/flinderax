@@ -265,7 +265,7 @@ fn untracked_spending_falls_back_to_a_pro_rated_allowance() {
 fn ten_thousand_spent_takes_ten_thousand_off_the_remaining_allowance() {
     let mut i = fixture();
     i.accounts = vec![super::test_fixtures::acct("hdfc", "HDFC savings", 10_000_000, false, Role::Spending)];
-    i.incomes = vec![IncomeIn { label: "Salary".into(), amount: 10_000_000, day: 1, account_id: Some("hdfc".into()) }];
+    i.incomes = vec![IncomeIn { cutover: None, label: "Salary".into(), amount: 10_000_000, day: 1, account_id: Some("hdfc".into()) }];
     i.commitments.clear();
     i.settings.spending = None;
     i.settings.savings_floor = None;

@@ -109,7 +109,7 @@ fn payday_move_is_savings_plus_what_the_reserve_pays() {
 fn a_partners_share_joins_the_allowance_and_a_dates_rd_comes_out_of_dates() {
     let base = b(&fixture());
     let mut i = fixture();
-    i.incomes.push(IncomeIn { label: "Partner".into(), amount: 600_000, day: 30, account_id: Some(HDFC.into()) });
+    i.incomes.push(IncomeIn { cutover: None, label: "Partner".into(), amount: 600_000, day: 30, account_id: Some(HDFC.into()) });
     i.partner = PartnerIn { contribution: Default::default(), amount: 600_000 };
     let got = b(&i);
     assert_eq!(got.partner_paise, 600_000);

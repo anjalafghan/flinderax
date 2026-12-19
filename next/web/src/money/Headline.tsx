@@ -47,7 +47,7 @@ export function Headline({ plan }: { plan: Plan }) {
       </div>
       <div className="grid grid-cols-2 gap-3">
         <Kpi label="A week" value={inr(plan.per_week.paise)} note="at an even pace" />
-        <Kpi label="Payday" value={days === 1 ? "1 day" : `${days} days`} note={`until ${shortDate(plan.period.until)}`} />
+        <Kpi label={plan.period.next_income && plan.period.next_income.arrives !== plan.period.until ? "New budget" : "Payday"} value={days === 1 ? "1 day" : `${days} days`} note={`until ${shortDate(plan.period.until)}`} />
       </div>
       {open && <HeldSheet plan={plan} part={open} onClose={() => setOpen(null)} />}
     </Panel>

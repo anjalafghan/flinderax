@@ -94,7 +94,7 @@ pub fn fixture() -> PlanInput {
             acct("fd1", "Emergency Fund", 12_165_900, true, Role::Other),
             acct("fd2", "iPhone saving", 8_738_500, true, Role::Other),
         ],
-        incomes: vec![IncomeIn { label: "Salary".into(), amount: 7_549_900, day: 30, account_id: Some(HDFC.into()) }],
+        incomes: vec![IncomeIn { cutover: None, label: "Salary".into(), amount: 7_549_900, day: 30, account_id: Some(HDFC.into()) }],
         commitments: vec![
             commitment("House", 4_000, 1, Some(KOTAK), Bucket::Needs),
             commitment("Office travel", 2_000, 20, Some(KOTAK), Bucket::Needs),
@@ -177,7 +177,7 @@ pub fn gold() -> PlanInput {
     PlanInput {
         today,
         accounts: vec![acct(HDFC, "HDFC", 3_500_000, false, Role::Spending), acct(KOTAK, "Kotak", 2_046_400, false, Role::Reserve)],
-        incomes: vec![IncomeIn { label: "Salary".into(), amount: 9_500_000, day: 30, account_id: Some(HDFC.into()) }],
+        incomes: vec![IncomeIn { cutover: None, label: "Salary".into(), amount: 9_500_000, day: 30, account_id: Some(HDFC.into()) }],
         commitments: vec![rent, sip, insurance],
         cards: vec![],
         settings: SettingsIn {

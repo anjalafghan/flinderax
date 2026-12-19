@@ -23,7 +23,7 @@ fn spend(r: &BankRow) -> SpendRowIn {
 fn input(today: Date, rows: &[BankRow], commitments: Vec<CommitmentIn>) -> PlanInput {
     let mut i = fixture();
     i.today = today;
-    i.incomes = vec![IncomeIn { label: "Salary".into(), amount: 7_549_900, day: 17, account_id: Some(HDFC.into()) }];
+    i.incomes = vec![IncomeIn { cutover: None, label: "Salary".into(), amount: 7_549_900, day: 17, account_id: Some(HDFC.into()) }];
     i.commitments = commitments;
     let start = Period::of(today, &i.incomes).start;
     i.bank_rows = rows.iter().filter(|r| r.on >= start).cloned().collect();

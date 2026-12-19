@@ -268,7 +268,7 @@ async fn treat_jars_from(conn: &mut SqliteConnection, today: Date, report: &mut 
     let mut incomes: BTreeMap<String, Vec<IncomeIn>> = BTreeMap::new();
     for (user_id, d) in rows {
         let day = u8::try_from(d.clamp(1, 31)).unwrap_or(1);
-        incomes.entry(user_id).or_default().push(IncomeIn { label: String::new(), amount: 0, day, account_id: None });
+        incomes.entry(user_id).or_default().push(IncomeIn { cutover: None, label: String::new(), amount: 0, day, account_id: None });
     }
     for (user_id, incomes) in &incomes {
         let since = calendar::pay_period(today, incomes).payday1;

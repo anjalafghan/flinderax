@@ -101,7 +101,7 @@ pub fn period_money_month(p: &Period, input: &PlanInput) -> i32 {
 /// The money month of a pay period starting on `start` for this person (S4-R3: the one rule every
 /// engine path uses): with an income, the month that pay is for; with none, the calendar month.
 pub fn money_month_for(input: &PlanInput, start: time::Date) -> i32 {
-    if input.incomes.is_empty() {
+    if input.incomes.is_empty() || super::calendar::cutover(&input.incomes).is_some_and(|c| start >= c.first_month) {
         super::calendar::month_index(start)
     } else {
         super::calendar::money_month(start, input.settings.household.pays_next_month_from_day)

@@ -204,8 +204,8 @@ pub mod new {
                 acct("rd", 12_000_000, true, Role::Other, None),
             ],
             incomes: vec![
-                IncomeIn { label: "Salary".into(), amount: 9_500_000, day: 30, account_id: None },
-                IncomeIn { label: "Salary".into(), amount: 4_000_000, day: 5, account_id: None },
+                IncomeIn { cutover: None, label: "Salary".into(), amount: 9_500_000, day: 30, account_id: None },
+                IncomeIn { cutover: None, label: "Salary".into(), amount: 4_000_000, day: 5, account_id: None },
             ],
             commitments: vec![
                 commit("Rent", 22_000, 3, Some("kotak"), Bucket::Needs),

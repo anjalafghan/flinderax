@@ -8,7 +8,7 @@ use crate::rules::money::card_spend::Snap;
 use crate::rules::week::week_spent;
 
 fn pay(day: u8) -> IncomeIn {
-    IncomeIn { label: "Salary".into(), amount: 10_000_000, day, account_id: Some("hdfc".into()) }
+    IncomeIn { cutover: None, label: "Salary".into(), amount: 10_000_000, day, account_id: Some("hdfc".into()) }
 }
 
 fn snap(date: Date, total_due: i64, exposure: i64, credit: i64) -> Snap {

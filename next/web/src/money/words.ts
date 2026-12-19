@@ -13,6 +13,8 @@ export function heldWords(h: HeldPart): string {
       return "for Dates";
     case "cards":
       return "for card bills";
+    case "early_pay":
+      return "for next month";
     case "tapped":
       return "tapped, not seen leaving yet";
     case "goals":

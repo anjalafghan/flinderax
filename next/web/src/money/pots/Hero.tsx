@@ -63,15 +63,16 @@ export function Hero({ plan }: { plan: Plan }) {
   const [open, setOpen] = useState<Which | null>(null);
   const { myself, dates } = plan.pots;
   // Older saved plans have no segments.
+  const calendar = plan.period.next_income && plan.period.next_income.arrives !== plan.period.until;
   const dateTravel = plan.pots.segments?.date_travel_paise ?? 0;
   const bank = plan.accounts.find((a) => a.role === "spending")?.name ?? "Your account";
   return (
     <Panel aria-labelledby="left-h" className="surface-enter flex flex-col gap-3">
       <Eyebrow dot="emerald">Money</Eyebrow>
       <h1 id="left-h" className="m-0 text-section-title text-foreground">
-        Left to spend until payday
+        {calendar ? "Left to spend this month" : "Left to spend until payday"}
       </h1>
-      <p className="m-0 text-body-sm text-muted-foreground">until {shortDate(plan.period.until)}, payday</p>
+      <p className="m-0 text-body-sm text-muted-foreground">{calendar ? `New budget on ${shortDate(plan.period.until)}` : `until ${shortDate(plan.period.until)}, payday`}</p>
       <div className={cn("grid gap-3", dates ? "grid-cols-2" : "grid-cols-1")}>
         <Pot name="Myself" pot={myself} bank={bank} onOpen={() => setOpen("myself")} />
         {dates && <Pot name="Dates" pot={dates} bank={bank} onOpen={() => setOpen("dates")} note={dateTravel > 0 ? `${inr(dateTravel)} on date travel this pay period` : undefined} />}

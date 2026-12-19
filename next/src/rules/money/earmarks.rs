@@ -42,6 +42,7 @@ pub enum EarmarkKind {
     CardMoneyToMove,
     /// What of a tap the bank has not shown, kept where it left (S2-R47).
     TappedNotSeen,
+    EarlyPay,
     SavingsToMove,
     Dates,
     LeftToSpend,
@@ -270,6 +271,11 @@ fn pool_marks(f: &EarmarksIn) -> Vec<(String, Vec<Earmark>)> {
     lay(&mut before, &mut room, card, f.card_charge, false);
     // What a tap took out of an account that the bank has not shown leaving: still there, promised.
     for (i, a) in pool.iter().enumerate() {
+        let early = f.input.early_pay(&a.id);
+        if early > 0 {
+            add(&mut before[i], EarmarkKind::EarlyPay, "Next month’s pay", early);
+            room[i] = room[i].saturating_sub(early).max(0);
+        }
         let tapped = f.input.tapped_from(&a.id);
         if tapped > 0 {
             add(&mut before[i], EarmarkKind::TappedNotSeen, TAPPED_LABEL, tapped);

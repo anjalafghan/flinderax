@@ -147,7 +147,7 @@ mod tests {
     use time::macros::date;
 
     fn income(day: u8, rupees: i64, account: &str) -> (String, IncomeIn) {
-        ("inc".into(), IncomeIn { label: "Salary".into(), amount: rupees * 100, day, account_id: Some(account.into()) })
+        ("inc".into(), IncomeIn { cutover: None, label: "Salary".into(), amount: rupees * 100, day, account_id: Some(account.into()) })
     }
 
     fn sip(day: u8, rupees: i64, from: &str, to: Option<&str>) -> (String, CommitmentIn) {

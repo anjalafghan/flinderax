@@ -215,7 +215,7 @@ async fn auto_post(conn: &mut SqliteConnection, user_id: &str, today: Date, now:
     if base.is_empty() {
         return Ok(Some(false));
     }
-    let verified: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM verified_income_only WHERE user_id=?)").bind(user_id).fetch_one(&mut *conn).await?;
+    let verified: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM verified_income_only WHERE user_id=?1 UNION ALL SELECT 1 FROM calendar_cutover WHERE user_id=?1)").bind(user_id).fetch_one(&mut *conn).await?;
     let incomes: Vec<_> = if verified {
         Vec::new()
     } else {

@@ -976,7 +976,7 @@ export type HeldPart = { kind: HeldKind,
  */
 label: string, paise: number, ref_id: string | null, };
 
-export type HeldKind = "fixed" | "cards" | "tapped" | "goals" | "savings" | "money_in" | "dates" | "allowance";
+export type HeldKind = "fixed" | "cards" | "tapped" | "early_pay" | "goals" | "savings" | "money_in" | "dates" | "allowance";
 
 export type FixedOut = { commitment_id: string, label: string, 
 /**
@@ -1029,7 +1029,7 @@ export type Earmark = { kind: EarmarkKind, label: string, paise: number,
  */
 ref_id: string | null, };
 
-export type EarmarkKind = "need_goal" | "envelope" | "to_move_back" | "treat_jar" | "bill_set_aside" | "fixed_payments" | "card_money" | "card_money_to_move" | "tapped_not_seen" | "savings_to_move" | "dates" | "left_to_spend" | "locked";
+export type EarmarkKind = "need_goal" | "envelope" | "to_move_back" | "treat_jar" | "bill_set_aside" | "fixed_payments" | "card_money" | "card_money_to_move" | "tapped_not_seen" | "early_pay" | "savings_to_move" | "dates" | "left_to_spend" | "locked";
 
 export type Gap = { paise: number, 
 /**

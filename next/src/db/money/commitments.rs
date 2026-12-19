@@ -180,6 +180,11 @@ pub async fn load_commitments(conn: &mut SqliteConnection, user_id: &str) -> sql
 
 /// Every income source of the user with its id, in the order they were made.
 pub async fn load_incomes(conn: &mut SqliteConnection, user_id: &str) -> sqlx::Result<Vec<(String, IncomeIn)>> {
+    let dates: Option<(String, String)> = sqlx::query_as("SELECT bridge_start, first_month FROM calendar_cutover WHERE user_id = ?")
+        .bind(user_id).fetch_optional(&mut *conn).await?;
+    let cutover = dates.and_then(|(a, b)| Some(crate::rules::money::calendar::Cutover {
+        bridge_start: crate::rules::dates::parse_ymd(&a)?, first_month: crate::rules::dates::parse_ymd(&b)?,
+    }));
     let rows: Vec<(String, String, i64, i64, Option<String>)> =
         sqlx::query_as("SELECT income_id, label, amount_paise, day_of_month, account_id FROM income_sources WHERE user_id = ? ORDER BY rowid")
             .bind(user_id)
@@ -187,7 +192,7 @@ pub async fn load_incomes(conn: &mut SqliteConnection, user_id: &str) -> sqlx::R
             .await?;
     Ok(rows
         .into_iter()
-        .map(|(id, label, amount, day, account_id)| (id, IncomeIn { label, amount, day: day.clamp(1, 31) as u8, account_id }))
+        .map(|(id, label, amount, day, account_id)| (id, IncomeIn { cutover, label, amount, day: day.clamp(1, 31) as u8, account_id }))
         .collect())
 }
 
@@ -526,7 +531,7 @@ pub async fn plan_settings(conn: &mut SqliteConnection, user_id: &str) -> sqlx::
     let row: Option<PlanSettings> = sqlx::query_as(
         "SELECT spending_paise, spending_bps, allocation_day, savings_floor_paise, recovery_months, week_start, auto_post,
                 green_per_week_paise, pays_next_month_from_day, holder_names,
-                (SELECT 1 FROM verified_income_only v WHERE v.user_id = user_settings.user_id) AS verified_income_only
+                (SELECT 1 FROM verified_income_only v WHERE v.user_id = user_settings.user_id UNION SELECT 1 FROM calendar_cutover c WHERE c.user_id = user_settings.user_id) AS verified_income_only
            FROM user_settings WHERE user_id = ?",
     )
     .bind(user_id)

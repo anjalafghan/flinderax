@@ -187,6 +187,16 @@ pub fn next_after(day: u8, after: Date) -> Date {
     if d > after { d } else { day_in_month_offset(after, 1, day) }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Cutover {
+    pub bridge_start: Date,
+    pub first_month: Date,
+}
+
+pub fn cutover(incomes: &[IncomeIn]) -> Option<Cutover> {
+    incomes.iter().find_map(|i| i.cutover)
+}
+
 /// The current pay period: `start` (last payday) .. `payday1` (next payday), then `payday2`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PayPeriod {
@@ -198,6 +208,15 @@ pub struct PayPeriod {
 /// Income dated today is assumed to be in the balances already; income on the payday itself
 /// belongs to the NEXT period.
 pub fn pay_period(today: Date, incomes: &[IncomeIn]) -> PayPeriod {
+    if let Some(c) = cutover(incomes) {
+        if today >= c.first_month {
+            let m = month_index(today);
+            return PayPeriod { start: first_of_month(m), payday1: first_of_month(m + 1), payday2: first_of_month(m + 2) };
+        }
+        if today >= c.bridge_start {
+            return PayPeriod { start: c.bridge_start, payday1: c.first_month, payday2: day_in_month_offset(c.first_month, 1, 1) };
+        }
+    }
     let next = incomes.iter().map(|i| (next_after(i.day, today), i.day)).min_by_key(|(d, _)| *d);
     let payday1 = next.map_or(today + Duration::days(30), |(d, _)| d);
     let payday2 =
