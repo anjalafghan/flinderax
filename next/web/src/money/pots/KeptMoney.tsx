@@ -54,7 +54,7 @@ export function KeptMoney({ plan }: { plan: Plan }) {
           <Row name="Needs" of={inr(needs.left_paise)} total={inr(needs.of_paise)}>
             <DrainBar name="Needs" held={needs.left_paise} total={needs.of_paise} />
             <span className={caption}>
-              <Link to="/money/fixed" viewTransition className="text-accent-emerald underline decoration-separator underline-offset-4">
+              <Link to="/money/fixed" viewTransition className="inline-flex min-h-11 items-center text-accent-emerald underline decoration-separator underline-offset-4">
                 {needsText(needs.left_paise)}
               </Link>
               <span className="text-accent-red">{inr(needs.of_paise - needs.left_paise)} paid out</span>
@@ -69,7 +69,7 @@ export function KeptMoney({ plan }: { plan: Plan }) {
                 type="button"
                 aria-label={`Savings: ${inr(balance)}, ${reserve?.name ?? "Reserve"}`}
                 onClick={() => setOpen("savings")}
-                className="min-h-11 text-left text-accent-emerald underline decoration-separator underline-offset-4">
+                className="min-h-11 min-w-11 text-left text-accent-emerald underline decoration-separator underline-offset-4">
                 {reserve?.name ?? "Reserve"}
               </button>
               {savings.short_paise > 0 && <span className="text-accent-red">{inr(savings.short_paise)} taken out</span>}
@@ -85,7 +85,7 @@ export function KeptMoney({ plan }: { plan: Plan }) {
                 type="button"
                 aria-label={`Goals: ${inr(s.goals.this_month_paise)}, this month · ${s.goals.count} ${s.goals.count === 1 ? "goal" : "goals"}`}
                 onClick={() => setOpen("goals")}
-                className="min-h-11 text-left text-accent-emerald underline decoration-separator underline-offset-4">
+                className="min-h-11 min-w-11 text-left text-accent-emerald underline decoration-separator underline-offset-4">
                 {inr(s.goals.this_month_paise)} this month · {s.goals.count} {s.goals.count === 1 ? "goal" : "goals"}
               </button>
               <span className="text-muted-foreground">{inr(goalTotal - goalSaved)} to go</span>
