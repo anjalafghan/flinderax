@@ -17,68 +17,62 @@ const show = (p: Plan) =>
 const withPots = (over: Partial<Plan["pots"]>) => ({ ...plan, pots: { ...plan.pots, ...over } } as Plan);
 
 describe("Hero", () => {
-  test("headings, and a progress bar per pot showing used amounts against budgets", () => {
+  test("Myself and Dates are rings that say what is left of the whole and go to Money", () => {
     show(plan);
-    expect(screen.getByRole("heading", { name: "Left to spend until payday" })).toBeTruthy();
-    expect(screen.getByRole("heading", { name: "Myself" })).toBeTruthy();
-    expect(screen.getByRole("heading", { name: "Dates" })).toBeTruthy();
-    const bars = screen.getAllByRole("progressbar", { name: /used$/ });
-    expect(bars.map((b) => [b.getAttribute("aria-valuenow"), b.getAttribute("aria-valuemax")])).toEqual([
-      [String(pots.myself.of_paise - pots.myself.left_paise), String(pots.myself.of_paise)],
-      [String(pots.dates!.of_paise - pots.dates!.left_paise), String(pots.dates!.of_paise)],
-    ]);
-    expect(screen.getByText("₹6,603 of ₹12,000 used · 55%")).toBeTruthy();
-    expect(screen.getByText("₹269.85/day · 20 days left")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Spending pots" })).toBeTruthy();
+    const myself = screen.getByRole("link", { name: "Myself: ₹5,397 left of ₹12,000. Open Money" });
+    expect(myself.getAttribute("href")).toBe("/money");
+    expect(screen.getByRole("link", { name: "Dates: ₹16,000 left of ₹16,000. Open Money" }).getAttribute("href")).toBe("/money");
+    // The ring shows the figure and nothing else: no "left", no "spent", no percentage.
+    expect(myself.textContent).toBe("Myself₹5,397");
+    expect(myself.querySelector("circle:nth-of-type(2)")?.getAttribute("stroke-dasharray")).toBeTruthy();
+    expect(myself.textContent).not.toMatch(/left|spent|used|%/);
   });
 
-  test("a held-back note shows only when held_back_paise is above 0", () => {
-    const { unmount } = show(plan);
-    expect(screen.queryByText(/funding gap/)).toBeNull();
-    unmount();
-    show(withPots({ myself: { ...pots.myself, held_back_paise: 1_561_000 } }));
-    expect(screen.getByText("₹15,610 funding gap")).toBeTruthy();
-  });
-
-  test("date travel shows inside Dates only when there is some", () => {
-    const { unmount } = show(plan);
-    expect(screen.getByText("₹120 on date travel")).toBeTruthy();
-    unmount();
-    show(withPots({ segments: { ...pots.segments, date_travel_paise: 0 } }));
-    expect(screen.queryByText(/date travel/)).toBeNull();
+  test("a pot that is spent past its budget is drawn red with an empty arc", () => {
+    const p = {
+      ...plan,
+      spending: { ...plan.spending, overspend_paise: 512454, personal_left_paise: 0, dates: { allowance_paise: 1600000, spent_paise: 1603000, left_paise: -3000 } },
+    } as Plan;
+    show(p);
+    const dates = screen.getByRole("link", { name: "Dates: ₹0 left of ₹16,000, over budget. Open Money" });
+    expect(dates.querySelector(".stroke-accent-red")).toBeNull();
+    expect(dates.textContent).toBe("Dates₹0");
+    expect(dates.querySelector(".text-accent-red")).toBeTruthy();
   });
 
   test("an older saved plan with no segments still draws", () => {
     const old = { ...plan, pots: { ...plan.pots, segments: undefined } } as unknown as Plan;
     show(old);
-    expect(screen.getByRole("heading", { name: "Myself" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /^Goals/ })).toBeNull();
+    expect(screen.getByRole("link", { name: /^Myself/ })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Office travel/ })).toBeNull();
   });
 
   test("hero renders without Dates", () => {
     show(withPots({ dates: null }));
-    expect(screen.getByRole("heading", { name: "Myself" })).toBeTruthy();
-    expect(screen.queryByRole("heading", { name: "Dates" })).toBeNull();
-    expect(screen.getAllByRole("progressbar", { name: /used$/ })).toHaveLength(1);
+    expect(screen.getByRole("link", { name: /^Myself/ })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: /^Dates/ })).toBeNull();
   });
 
-  test("0 days left still renders, per day equal to left", () => {
-    show(withPots({ myself: { ...pots.myself, days_left: 0, per_day_paise: pots.myself.left_paise } }));
-    expect(screen.getByText("₹5,397/day · 0 days left")).toBeTruthy();
-  });
-
-  test("tapping Myself opens the working; the words Safe to spend stay out of the page until then", () => {
+  test("office travel and donation stay bars that fill as they are paid", () => {
     show(plan);
-    expect(screen.queryByText(/Safe to spend/)).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: /^Myself/ }));
-    expect(screen.getByRole("dialog", { name: "Myself" })).toBeTruthy();
-    expect(screen.getByText(/₹6,397 Personal left/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Office travel: ₹1,050, to pay · ₹950 of ₹2,000 paid" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Donation: ₹850, to pay · ₹150 of ₹1,000 paid" })).toBeTruthy();
+    expect(screen.getByRole("progressbar", { name: "Office travel paid" }).getAttribute("aria-valuenow")).toBe("95000");
+    expect(screen.getByRole("progressbar", { name: "Donation paid" }).getAttribute("aria-valuemax")).toBe("100000");
+    expect(screen.getByText(/Travel ₹300 spent this period/)).toBeTruthy();
   });
 
-  test("tapping Dates opens the Dates sheet", () => {
+  test("tapping Office travel opens its sheet", () => {
     show(plan);
-    fireEvent.click(screen.getByRole("button", { name: /^Dates/ }));
-    expect(screen.getByRole("dialog", { name: "Dates" })).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Open Dates" }).getAttribute("href")).toBe("/joy");
+    fireEvent.click(screen.getByRole("button", { name: /^Office travel/ }));
+    expect(screen.getByRole("dialog", { name: "Office travel" })).toBeTruthy();
+    expect(screen.getByText(/₹950 of ₹2,000 paid\. ₹1,050 is still held/)).toBeTruthy();
+  });
+
+  test("Myself over budget still offers the way to cover it", () => {
+    show({ ...plan, spending: { ...plan.spending, overspend_paise: 512454, personal_left_paise: 0 } } as Plan);
+    expect(screen.getByRole("link", { name: /Myself is ₹5,124.54 over/ }).getAttribute("href")).toBe("/me#cover");
   });
 });
 
@@ -93,10 +87,7 @@ test("held money isn't spending, and a planned date needs only the shortfall", (
       dates: { allowance_paise: 1600000, spent_paise: 1204826, left_paise: 395174 },
     },
   });
-  expect(screen.getByRole("progressbar", { name: "Dates used" }).getAttribute("aria-valuenow")).toBe("1204826");
-  expect(screen.getByText("₹3,951.74")).toBeTruthy();
-  expect(screen.getByText("₹1,775.17 ready now")).toBeTruthy();
-  expect(screen.getByText("₹5,124.54 over budget")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Dates: ₹3,951.74 left of ₹16,000. Open Money" })).toBeTruthy();
   const cost = screen.getByLabelText("Outing · ₹");
   fireEvent.change(cost, { target: { value: "2700" } });
   fireEvent.change(screen.getByLabelText("Travel · ₹"), { target: { value: "500" } });
@@ -106,15 +97,6 @@ test("held money isn't spending, and a planned date needs only the shortfall", (
   expect(screen.getByText(/₹48.26 over the shared budget/)).toBeTruthy();
   fireEvent.change(cost, { target: { value: "1.001" } });
   expect(screen.getByText(/two decimal places/)).toBeTruthy();
-});
-
-test("Dates overrun is not also personal overspending", () => {
-  show({
-    ...plan,
-    spending: { ...plan.spending, overspend_paise: 3000, dates: { allowance_paise: 1600000, spent_paise: 1603000, left_paise: -3000 } },
-  });
-  expect(screen.queryByText(/Review coverage/)).toBeNull();
-  expect(screen.getByText("₹30 over budget")).toBeTruthy();
 });
 
 test("the combined suggestion shows the offset once and clears for a smaller outing", () => {

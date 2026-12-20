@@ -218,7 +218,7 @@ export function Nav() {
   );
 }
 
-/** Phones and tablets: the four places in a bar along the bottom. The open one is the inverted tile. */
+/** Phones and tablets: the four places in a bar along the bottom. The open one is a raised tile with its icon and label in its own colour (the heart fills). */
 export function TabBar() {
   const { pathname } = useLocation();
   const current = placeFor(pathname);
@@ -239,10 +239,10 @@ export function TabBar() {
             aria-current={active ? "page" : undefined}
             className={cn(
               "flex flex-col items-center justify-center gap-0.5 rounded-input py-1 text-label-sm no-underline transition-colors duration-180 ease-state",
-              active ? "bg-primary text-primary-foreground" : "text-muted-foreground",
+              active ? cn("bg-raised", p.tint) : "text-muted-foreground",
             )}
           >
-            <p.icon className="h-[18px] w-[18px]" strokeWidth={active ? 2.2 : 1.9} aria-hidden />
+            <p.icon className={cn("h-[18px] w-[18px]", active && p.to === "/joy" && "fill-current")} strokeWidth={active ? 2.2 : 1.9} aria-hidden />
             <span>{p.label}</span>
           </Link>
         );

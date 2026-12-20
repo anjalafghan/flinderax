@@ -11,6 +11,14 @@ describe("places", () => {
     ]);
     expect(JAR_TABS.map((t) => t.label)).toEqual(["Jar", "Slips", "Kept", "Museum", "Calendar", "Regulars", "Middle"]);
   });
+  test("each place has its own tab colour", () => {
+    expect(PLACES.map((p) => [p.label, p.tint])).toEqual([
+      ["Today", "text-accent-amber"],
+      ["Money", "text-accent-emerald"],
+      ["Us", "text-accent-red"],
+      ["Me", "text-accent-blue"],
+    ]);
+  });
   test("a path lights up its place; Today only on /", () => {
     expect(placeFor("/")?.label).toBe("Today");
     expect(placeFor("/joy/slips/4")?.label).toBe("Us");

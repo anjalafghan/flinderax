@@ -4,3 +4,9 @@ import type { Plan } from "@/services/generated";
 export function personalOver(plan: Plan) {
   return Math.max(0, (plan.spending.overspend_paise ?? 0) - Math.max(0, -(plan.spending.dates?.left_paise ?? 0)));
 }
+
+/** Green and nothing short or over anywhere: the word "On track" on Today's status card. */
+export function onTrack(plan: Plan) {
+  const { myself, dates, savings } = plan.pots;
+  return plan.status === "green" && !plan.spending.overspend_paise && !dates?.held_back_paise && !myself.held_back_paise && !savings.short_paise;
+}

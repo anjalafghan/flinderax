@@ -12,7 +12,7 @@ for (const [label, size] of [
     await seedGold(page.request);
 
     await page.goto("/");
-    await expect(page.getByRole("heading", { name: "Left to spend until payday" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Safe to spend" })).toBeVisible();
     const alert = page.getByRole("link", { name: /^2 withdrawals from .* to explain$/ });
     await expect(alert).toBeVisible();
     // The week's ticks and the life line come after.
@@ -34,7 +34,7 @@ for (const [label, size] of [
     }
 
     await page.goto("/");
-    await expect(page.getByRole("heading", { name: "Left to spend until payday" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Safe to spend" })).toBeVisible();
     await expect(page.getByRole("link", { name: /withdrawal.* to explain/ })).toHaveCount(0);
   });
 }

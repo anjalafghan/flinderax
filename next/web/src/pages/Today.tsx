@@ -1,12 +1,11 @@
-import { PersonalRollover } from "@/money/PersonalRollover";
 import { Link } from "react-router-dom";
 
 import { Panel } from "@/components/ui/panel";
 import { usePlan } from "@/money/api";
-import { Freshness } from "@/money/pots/Freshness";
 import { Hero } from "@/money/pots/Hero";
-import { MonthLine } from "@/money/pots/MonthLine";
-import { PotsLine } from "@/money/pots/PotsLine";
+import { KeptMoney } from "@/money/pots/KeptMoney";
+import { SafeHero } from "@/money/pots/SafeHero";
+import { StatusCard } from "@/money/pots/StatusCard";
 import { SavingsDip } from "@/money/pots/SavingsDip";
 import { Alerts } from "@/today/Alerts";
 import { useToday } from "@/today/api";
@@ -14,7 +13,7 @@ import { LifeLine } from "@/today/LifeLine";
 import { Spent } from "@/today/Spent";
 import { WeekTicks } from "@/today/WeekTicks";
 
-/** Today: the hero (Myself and Dates), Needs and Savings, the month in a sentence, freshness, the savings dip, what needs you, the week, the People nudge and the life line. */
+/** Today: the status, safe to spend, the spending pots, the kept money, the savings dip, what needs you, the week, the People nudge and the life line. */
 export default function TodayPage() {
   const query = usePlan();
   const today = useToday();
@@ -30,17 +29,17 @@ export default function TodayPage() {
       )}
       {plan && (
         <>
-          <Hero plan={plan} rollover={<PersonalRollover />} />
+          <StatusCard plan={plan} bank={bank} updatedAt={query.dataUpdatedAt} />
+          <SafeHero plan={plan} />
           {plan.actions?.filter((action) => action.ledger?.kind === "card_bill").map((action) => (
             <Link key={action.ledger?.key} to="/money#transfers" className="flex flex-col gap-1 rounded-xl border p-4">
               <strong>{action.text}</strong>
               <span>Transfer in your bank, then record it in Money →</span>
             </Link>
           ))}
+          <Hero plan={plan} />
+          <KeptMoney plan={plan} />
           <Spent plan={plan} />
-          <PotsLine pots={plan.pots} />
-          <MonthLine text={plan.month_line} />
-          <Freshness account={bank} updatedAt={query.dataUpdatedAt} />
           <SavingsDip savings={plan.pots.savings} accountName={reserve?.name ?? "Savings"} />
           <Alerts alerts={today.data?.alerts ?? []} />
           {today.data && (

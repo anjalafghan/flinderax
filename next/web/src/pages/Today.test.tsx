@@ -21,17 +21,19 @@ const today: TodayOut = {
 const answers = { "/api/dashboard/summary": plan, "/api/today": today };
 
 describe("Today", () => {
-  test("the order: hero, spent, pots line, month line, freshness, savings dip, alerts, week, nudge, life line", async () => {
+  test("the order: status, safe to spend, spending pots, kept money, spent, savings dip, alerts, week, nudge, life line", async () => {
     mockApi(answers);
     renderPage(<TodayPage />);
     await screen.findByText("2 of 3 this week.");
     const text = document.body.textContent!;
     const order = [
-      "Left to spend until payday",
-      "Spent ₹",
-      "Needs ₹3,000 left",
-      "Spending is on track",
+      "Review plan",
       "HDFC from bank text",
+      "Spending is on track",
+      "Safe to spend",
+      "Spending pots",
+      "Kept money",
+      "Spent ₹",
       "taken from your goals",
       "1 withdrawal from Kotak to explain",
       "Gym 2 of 3",
@@ -41,7 +43,7 @@ describe("Today", () => {
     expect(order.every((i) => i >= 0)).toBe(true);
     expect([...order].sort((x, y) => x - y)).toEqual(order);
     expect(text).not.toContain("Coming in the new joy");
-    expect(screen.queryByText(/Safe to spend/)).toBeNull();
+    expect(screen.getByRole("heading", { name: "Safe to spend" })).toBeTruthy();
     expect(screen.getByText(/until 30 Dec/)).toBeTruthy();
     expect(screen.getByText(/since 30 Nov/)).toBeTruthy();
   });
@@ -68,7 +70,7 @@ describe("Today", () => {
     const moved = { ...plan, month_line: "Spending is on track.", pots: { ...plan.pots, savings }, accounts: plan.accounts.map((a) => (a.account_id === "kotak" ? { ...a, gap: { paise: 145_000, causes: [], text: "₹1,450 short" } } : a)) };
     mockApi({ ...answers, "/api/dashboard/summary": moved, "/api/today": { ...today, alerts: [] } });
     renderPage(<TodayPage />);
-    await screen.findByRole("heading", { name: "Left to spend until payday" });
+    await screen.findByRole("heading", { name: "Safe to spend" });
     expect(screen.queryByText(/short/)).toBeNull();
     expect(screen.getAllByText("₹1,450 goes back to savings with this month's move").length).toBeGreaterThan(0);
   });

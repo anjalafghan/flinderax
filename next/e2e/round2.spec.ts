@@ -67,12 +67,12 @@ async function expectTapTargets(page: Page, where: string) {
 const nowText = async (page: Page, name: RegExp) => (await page.getByRole("link", { name }).first().textContent())!;
 const rupees = (s: string) => Number(s.replace(/[^\d]/g, ""));
 
-test("Today shows what is left to spend, Myself and Dates, at 375 px", async ({ page }) => {
+test("Today shows safe to spend and the Myself and Dates pots, at 375 px", async ({ page }) => {
   await setUp(page, { dates: true });
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Left to spend until payday" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Myself" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Dates" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Safe to spend" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Myself:/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Dates:/ })).toBeVisible();
   await expectNoSidewaysScroll(page, "Today");
   await expectTapTargets(page, "Today");
 });

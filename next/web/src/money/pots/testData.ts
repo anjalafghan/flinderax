@@ -71,6 +71,8 @@ export const plan = {
       result_label: "Safe to spend",
     },
   },
+  per_week: { paise: 269_850, how: { terms: [], result_paise: 269_850, result_label: "Per week" } },
+  status: "yellow",
   accounts: [hdfc, kotak],
   dates_pot: { budget_paise: 1_600_000, partner_paise: 0, your_budget_paise: 1_600_000, spent_paise: 0, planned_paise: 0, left_paise: 1_600_000 },
   pots,

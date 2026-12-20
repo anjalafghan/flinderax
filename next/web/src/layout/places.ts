@@ -7,6 +7,8 @@ export interface Place {
   icon: LucideIcon;
   /** Other paths this place covers (People are Us, though they live at /people). */
   also?: string[];
+  /** The colour its tab icon takes while it is the open place (the phone tab bar). */
+  tint: string;
 }
 
 export interface SubTab {
@@ -20,10 +22,10 @@ export interface SubTab {
 
 /** The four places, in this order. */
 export const PLACES: Place[] = [
-  { to: "/", label: "Today", icon: Sun },
-  { to: "/money", label: "Money", icon: Wallet },
-  { to: "/joy", label: "Us", icon: Heart, also: ["/people"] },
-  { to: "/me", label: "Me", icon: UserRound },
+  { to: "/", label: "Today", icon: Sun, tint: "text-accent-amber" },
+  { to: "/money", label: "Money", icon: Wallet, tint: "text-accent-emerald" },
+  { to: "/joy", label: "Us", icon: Heart, also: ["/people"], tint: "text-accent-red" },
+  { to: "/me", label: "Me", icon: UserRound, tint: "text-accent-blue" },
 ];
 
 /** The Date Jar's own pages, under Us. Named "Dates" for screen readers. */

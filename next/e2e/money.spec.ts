@@ -17,7 +17,7 @@ test("Kotak's gap, explained, answered and gone; a typed balance is checked", as
 
   // Today says so too and links to the account.
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Left to spend until payday" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Safe to spend" })).toBeVisible();
   await page.getByRole("link", { name: "Kotak is ₹6,839 short" }).click();
   // The old /money#account-... link lands on Accounts.
   await expect(page).toHaveURL(new RegExp(`/money/accounts#account-${kotak}$`));
