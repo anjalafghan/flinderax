@@ -1,3 +1,4 @@
+import { NetTransfer } from "./NetTransfer";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Utensils } from "lucide-react";
@@ -22,10 +23,7 @@ export function DateCheck({ plan }: { plan: Plan }) {
   const remaining = dates.left_paise;
   const ready = Math.max(0, plan.pots.dates.left_paise);
   const short = Math.max(0, (cost || remaining) - ready);
-  const bank = plan.accounts.find((x) => x.role === "spending");
-  const reserve = plan.accounts.find((x) => x.account_id === plan.pots.savings.account_id);
-  const reserveRoom = reserve && !reserve.gap && reserve.free.paise >= short;
-  const cardHold = plan.in_hand?.held.find((h) => h.kind === "cards")?.paise ?? 0;
+  const net = plan.date_transfer;
   const commitments = plan.dates_pot?.planned_paise ?? 0;
   return (
     <section className="joy-block date-check">
@@ -61,22 +59,15 @@ export function DateCheck({ plan }: { plan: Plan }) {
                 <b>
                   {inr(short)} more needed {cost ? "for this plan" : "to fund all of Dates"}
                 </b>
-                <p>
-                  {inr(ready)} ready after holds.{" "}
-                  {bank && reserve && reserveRoom && plan.cash.free >= 0 ? (
-                    <>
-                      Review {reserve.name} → {bank.name} for {inr(short)}. Check other commitments first.
-                    </>
-                  ) : (
-                    "Review cash and commitments before spending."
-                  )}
-                </p>
-                {cardHold > 0 && (
+                <p>{inr(ready)} ready after holds.</p>
+                {net && short === net.gap_paise ? (
+                  <NetTransfer net={net} />
+                ) : (
                   <p>
-                    This gap assumes {inr(cardHold)} stays set aside for cards. <Link to="/money#transfers">Review transfers ↗</Link>
+                    {net ? "Clear the preview to see the full Dates transfer." : "Check balances and other commitments first."}{" "}
+                    <Link to="/money/accounts">Review balances ↗</Link>
                   </p>
                 )}
-                <Link to="/money/accounts">Review balances ↗</Link>
               </div>
             ) : (
               cost > 0 && <p className="positive">Within the shared budget and available cash.</p>

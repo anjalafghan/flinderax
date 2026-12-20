@@ -1,3 +1,4 @@
+import { Evidence } from "./Evidence";
 import { personalOver } from "./usage";
 import { useState } from "react";
 import { Link } from "react-router-dom";
@@ -77,6 +78,7 @@ export function Locations({ plan }: { plan: Plan }) {
           Review activity & categories <ArrowUpRight size={16} />
         </Link>
       </section>
+      <Evidence plan={plan}/>
     </div>
   );
 }

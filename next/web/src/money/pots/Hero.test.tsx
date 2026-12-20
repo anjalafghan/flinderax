@@ -116,3 +116,17 @@ test("Dates overrun is not also personal overspending", () => {
   expect(screen.queryByText(/Review coverage/)).toBeNull();
   expect(screen.getByText("₹30 over budget")).toBeTruthy();
 });
+
+test("the combined suggestion shows the offset once and clears for a smaller outing", () => {
+  const p = withPots({ dates: { ...pots.dates!, left_paise: 177517, held_back_paise: 217657 } });
+  show({
+    ...p,
+    date_transfer: { reserve: "Kotak", spending: "HDFC", gap_paise: 217657, keep_for_cards_paise: 16800, net_paise: 200857 },
+    spending: { ...p.spending, dates: { allowance_paise: 1600000, spent_paise: 1204826, left_paise: 395174 } },
+  });
+  expect(screen.getByText("₹2,008.57")).toBeTruthy();
+  expect(screen.getByText("Kotak → HDFC")).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("Outing · ₹"), { target: { value: "2350" } });
+  expect(screen.queryByText("₹2,008.57")).toBeNull();
+  expect(screen.getByText(/₹574.83 more needed/)).toBeTruthy();
+});

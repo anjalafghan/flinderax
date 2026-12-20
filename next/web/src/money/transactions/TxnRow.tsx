@@ -69,6 +69,15 @@ export function TxnRow({ t }: { t: Txn }) {
       </div>
       <RowPicker t={t} payee={payee} category={category} pending={update.isPending} onFile={refile} />
       {(credit || category === "groceries") && <GroceryAction t={t} />}
+      {!credit && t.account_side === "spending" && ["gifts","travel","personal_care","shopping","food","household"].includes(category) && (
+        <details><summary className="min-h-11 cursor-pointer py-3">{t.savings_funded ? "Funded from savings" : "Change funding"}</summary>
+          <p>Keep the original debit and category. This changes your personal allowance usage only. No bank transfer or goal withdrawal is recorded.</p>
+          <button type="button" className={pillClass} disabled={update.isPending}
+            onClick={() => update.submit({txn_id:t.txn_id, savings_funded: !t.savings_funded})}>
+            {t.savings_funded ? "Return to Myself" : "Use unassigned savings"}
+          </button>
+        </details>
+      )}
       {!credit && t.account_side === "spending" && ["donation", "office_travel", "bills", "fees"].includes(category) && (
         <button type="button" className={pillClass} disabled={update.isPending}
           onClick={() => update.submit({ txn_id: t.txn_id, personal_extra: !t.personal_extra })}>

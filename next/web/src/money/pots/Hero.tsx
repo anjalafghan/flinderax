@@ -28,7 +28,14 @@ function Pot({ name, pot, onOpen, note, plan }: { name: Which; pot: PotOut; onOp
   const display = shared ? Math.max(0, remaining) : pot.left_paise;
   return (
     <div className={cn("pot-tile", name, over > 0 && "has-over")}>
-      <h2>{title}</h2>
+      <h2>
+        {title}
+        <span aria-hidden className="stack-mark">
+          <i />
+          <i />
+          <i />
+        </span>
+      </h2>
       <button type="button" aria-label={title + ": how " + inr(display) + " is worked out"} onClick={onOpen}>
         <strong>{inr(display)}</strong>
         <span>{shared ? inr(pot.left_paise) + " ready now" : perDay(pot)}</span>
@@ -83,6 +90,22 @@ export function Hero({ plan, rollover }: { plan: Plan; rollover?: ReactNode }) {
         <Link className="over-action" to="/me#cover">
           Myself is {inr(personalOver(plan))} over · Review coverage ↗
         </Link>
+      )}
+      {plan.budget?.personal && (
+        <details className="joy-block maths">
+          <summary>How much is mine? · {inr(myself.of_paise)} allowance</summary>
+          <HowLine how={plan.budget.personal.how} />
+          {plan.budget.goals
+            .filter((g) => g.bucket === "wants" && g.this_month_paise > 0)
+            .map((g) => (
+              <div key={g.id} className="joy-line">
+                <span>{g.name} · included in wants goals</span>
+                <b>{inr(g.this_month_paise)}</b>
+              </div>
+            ))}
+          <p>Usage includes estimates from card snapshots. If a statement is missing, your balance may change.</p>
+          <Link to="/money#payment-check">Compare card charges ↗</Link>
+        </details>
       )}
       <DateCheck plan={plan} />
       <Segments plan={plan} />

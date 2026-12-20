@@ -4,7 +4,14 @@ export function Progress({ name, amount, total, verb = "used" }: { name: string;
   if (!Number.isSafeInteger(total) || !Number.isSafeInteger(amount) || total <= 0 || amount < 0) return null;
   const percent = (amount / total) * 100;
   const value = Math.min(amount, total);
-  const text = percent > 0 && percent < 1 ? "<1%" : percent > 100 && percent < 101 ? ">100%" : Math.floor(percent) + "%";
+  const text =
+    percent > 0 && percent < 1
+      ? "<1%"
+      : percent > 100 && percent < 101
+      ? ">100%"
+      : percent < 100
+      ? Math.min(99, Math.round(percent)) + "%"
+      : Math.round(percent) + "%";
   return (
     <span className="pot-progress">
       <span

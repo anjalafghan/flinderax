@@ -100,7 +100,7 @@ export class PartialTap extends Error {
  * Answers the moves made, for Undo.
  */
 export function useLedgerTap(ledger: LedgerAction) {
-  return useStickyWrite<{ mode: MoveMode; parts: TapPart[] }, string[]>(async ({ mode, parts }, key) => {
+  return useStickyWrite<{ mode: MoveMode; parts: TapPart[]; dateOffset?: boolean }, string[]>(async ({ mode, parts, dateOffset }, key) => {
     if (ledger.kind === "take_back") {
       await post("/api/wants/take-back/moved", { take_back_id: ledger.key }, key);
       return [];
@@ -108,6 +108,7 @@ export function useLedgerTap(ledger: LedgerAction) {
     const ids: string[] = [];
     for (const [i, part] of parts.entries()) {
       const body: RecordMove = {
+        ...(dateOffset ? {date_offset:true} : {}),
         kind: ledger.kind,
         key: part.key,
         amount_paise: part.amount_paise,
