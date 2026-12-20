@@ -63,7 +63,9 @@ test("envelopes: reorder, afford by pausing, take back and move it to personal m
   await expect(sheet.getByText("Move ₹1,000 from Kotak to HDFC")).toBeVisible();
   await sheet.getByRole("button", { name: "Take it back to spend" }).click();
   await expect(sheet).toHaveCount(0);
-  const row = page.getByRole("listitem", { name: "Take back from Want B" });
+  // Depending on the day, the affordability step can also have a smaller pending take-back from B.
+  // Track exactly the transfer we requested, including after its label changes to Moved.
+  const row = page.getByRole("listitem", { name: "Take back from Want B" }).filter({hasText: /(?:Move|Moved) ₹1,000 from Kotak to HDFC/});
   await expect(row.getByText("Move ₹1,000 from Kotak to HDFC")).toBeVisible();
   expect(await personal(page)).toBe(before);
   await row.getByRole("button", { name: "I moved it" }).click();
