@@ -7,7 +7,7 @@ use time::Date;
 
 use super::budget::Budget;
 use super::calendar::{add_months, commitment_dates, month_index, month_word, put_off, short_date, Freq};
-use super::input::{PlanInput, Role};
+use super::input::{Bucket, CommitmentIn, PlanInput, Role};
 use crate::rules::ingest::format_inr;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
@@ -152,6 +152,40 @@ pub fn upcoming(input: &PlanInput, payday2: Date) -> Vec<Upcoming> {
     out
 }
 
+/// A new annual need may have fewer than twelve deposits before renewal.
+/// Count only the unfunded part of that first cycle. Subsequent cycles use
+/// the normal annual cadence. Cumulative division keeps the final paise.
+fn first_cycle(input: &PlanInput, c: &CommitmentIn, month: i32) -> Option<(i32, i32, i64)> {
+    if c.freq != Freq::Yearly || c.bucket != Bucket::Needs || c.card_id.is_some()
+        || !input.accounts.iter().any(|a| !a.locked && a.role == Role::Reserve && c.account_id.as_ref() == Some(&a.id))
+    {
+        return None;
+    }
+    let start = c.start_month?;
+    let months = (i32::from(c.due_month?) - 1 - start.rem_euclid(12)).rem_euclid(12);
+    let due = start.checked_add(months)?;
+    if !(start..due).contains(&month) {
+        return None;
+    }
+    let seed = input.bill_set_asides.iter()
+        .filter(|s| s.commitment_id == c.id && month_index(s.due) == due && s.amount > 0)
+        .map(|s| s.amount).fold(0i64, i64::saturating_add);
+    Some((start, due, c.amount.saturating_sub(seed).max(0)))
+}
+
+fn cumulative(amount: i64, elapsed: i32, months: i32) -> i64 {
+    (i128::from(amount) * i128::from(elapsed.clamp(0, months)) / i128::from(months)) as i64
+}
+
+pub(super) fn monthly_provision(input: &PlanInput, c: &CommitmentIn, month: i32) -> i64 {
+    let usual = super::calendar::monthly_equivalent(c, month);
+    if !c.active || !c.in_range(month) || c.is_paused(month) {
+        return usual;
+    }
+    let Some((start, due, amount)) = first_cycle(input, c, month) else { return usual };
+    cumulative(amount, month - start + 1, due - start) - cumulative(amount, month - start, due - start)
+}
+
 /// Each active yearly or every-few-months bill with a date to come: its next due date and the
 /// set-aside so far. A month's share counts once the month is over, or sooner for a bill the
 /// reserve pays once this pay period's move has carried the set-asides there.
@@ -195,7 +229,10 @@ pub fn sinking_funds(input: &PlanInput, budget: &Budget) -> Vec<SinkingFund> {
                     .map(|s| s.amount)
                     .fold(0i64, i64::saturating_add)
             };
-            let calendar = (i128::from(c.amount) * i128::from(months_saved) / i128::from(period)) as i64;
+            let calendar = match first_cycle(input, c, saved_by - 1) {
+                Some((start, end, amount)) if end == saved_by => cumulative(amount, months_saved as i32, end - start),
+                _ => (i128::from(c.amount) * i128::from(months_saved) / i128::from(period)) as i64,
+            };
             // Draws come off what it holds, after the cap, so a draw lowers it by exactly its amount.
             // What answers already paid toward this due date lowers what it still needs (S2-R16):
             // the saving keeps its pace and stops at what is left.

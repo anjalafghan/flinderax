@@ -39,6 +39,7 @@ pub enum FillTarget {
 pub fn fill(b: &Budget, amount: i64, to_archived: i64, frozen: &[(String, i64)]) -> Vec<(FillTarget, i64)> {
     let held: i64 = frozen.iter().map(|f| f.1.max(0)).fold(0i64, i64::saturating_add);
     let mut left = amount
+        .saturating_sub(b.card_emis_paise)
         .saturating_sub(b.reserve_needs_paise)
         .saturating_sub(b.wants_set_aside_paise)
         .saturating_sub(to_archived)

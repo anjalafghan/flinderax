@@ -373,11 +373,11 @@ fn a_lean_month_says_which() {
 
 #[test]
 fn a_pause_that_frees_part_of_its_share_counts_for_that_part() {
-    // S3-R23: with HDFC at ₹80,000 the month's savings move is only partly funded; pausing Want B
+    // S3-R23: with HDFC at ₹87,000 including ₹7,000 protected for bills the month's savings move is only partly funded; pausing Want B
     // (₹2,532 a month) raises personal money left by ₹2,532 but Safe to Spend by only ₹561.
     let mut i = owner();
     i.emis.clear();
-    i.accounts.iter_mut().find(|a| a.id == crate::rules::money::test_fixtures::HDFC).unwrap().balance = 8_000_000;
+    i.accounts.iter_mut().find(|a| a.id == crate::rules::money::test_fixtures::HDFC).unwrap().balance = 8_700_000;
     let p = plan(&i);
     assert_eq!((p.spending.personal_left_paise, p.safe_to_spend.paise), (539_700, 539_700));
     let v = afford(&i, &p, &ask(539_800));

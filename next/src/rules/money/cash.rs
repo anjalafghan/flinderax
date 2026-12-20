@@ -215,7 +215,7 @@ impl Cash {
     #[allow(clippy::too_many_arguments)]
     /// `money_in` is the saved money in still to move (S7-T13, part of `allocation_plan`): it is
     /// held first, before the spending pot, as it was never part of it.
-    pub fn of(input: &PlanInput, accts: &Accounts, out: &Outflows, card_charge: i64, kept_goals: i64, spending: &Spending, allocation_plan: i64, myself_back: i64, money_in: i64) -> Self {
+    pub fn of(input: &PlanInput, accts: &Accounts, out: &Outflows, card_charge: i64, kept_goals: i64, spending: &Spending, budget: &super::budget::Budget, myself_back: i64, money_in: i64) -> Self {
         let spending_left = spending.left_paise;
         // What taps took out of the spending account that the bank has not shown leaving (S2-R47).
         let tapped = accts.spend.iter().map(|a| input.tapped_from(&a.id)).fold(0i64, i64::saturating_add);
@@ -228,7 +228,7 @@ impl Cash {
             .saturating_sub(kept_goals)
             .saturating_sub(early_pay);
         let alloc_remaining = if accts.have_reserve() {
-            allocation_plan.saturating_add(myself_back.max(0)).saturating_sub(input.allocation.moved).saturating_sub(input.allocation.skipped).max(0)
+            budget.allocation_paise.saturating_add(myself_back.max(0)).saturating_sub(input.allocation.moved).saturating_sub(input.allocation.skipped).max(0)
         } else {
             0
         };
@@ -237,10 +237,19 @@ impl Cash {
         let money_in = money_in.clamp(0, alloc_remaining).min(free_before_top_up.max(0));
         let after_money_in = free_before_top_up.saturating_sub(money_in);
         let beyond_pot = after_money_in.saturating_sub(after_money_in.max(0).min(spending_left)).max(0);
-        let alloc_to_move = money_in.saturating_add(alloc_remaining.saturating_sub(money_in).min(beyond_pot));
+        // The reserve transfer combines bills and optional savings. Only the
+        // latter waits for personal spending. Never draw on the shared pot.
+        let dates_left = spending.dates.map_or(0, |d| d.left_paise.max(0));
+        // A recurring need funded as a goal (such as a subscription) is a bill too.
+        let recurring = budget.goals.iter().filter(|g| !g.keep && g.bucket == super::input::GoalBucket::Needs
+            && input.goals.iter().any(|raw| raw.id == g.id && raw.repeat_months.is_some() && !raw.safety_net))
+            .map(|g| g.this_month_paise).fold(0i64, i64::saturating_add);
+        let bills_left = budget.card_emis_paise.saturating_add(budget.reserve_needs_paise).saturating_add(recurring)
+            .saturating_sub(input.allocation.moved).max(0).min(alloc_remaining);
+        let priority = bills_left.min(after_money_in.saturating_sub(dates_left).max(0));
+        let alloc_to_move = money_in.saturating_add(alloc_remaining.saturating_sub(money_in).min(beyond_pot.max(priority)));
         let free = free_before_top_up.saturating_sub(alloc_to_move);
         let safe_cash = free.max(0);
-        let dates_left = spending.dates.map_or(0, |d| d.left_paise.max(0));
         let for_dates = dates_left.min(safe_cash);
         Cash {
             free_before_top_up,

@@ -1,6 +1,6 @@
 //! The month in order: where every rupee of the pay goes, step by step, and whether each step has
-//! happened yet. Save (the move to the reserve), invest (SIP, RDs), needs, wants, dates, then what is
-//! left to spend. Each step says its amount and its state, so the order is something you can check
+//! happened yet. Cards, bills, fixed investments, Dates, personal spending, then the reserve.
+//! Each step says its amount and its state, so the order is something you can check
 //! off rather than remember.
 //!
 //! Pure: the engine's own figures in, the steps out. Ported from the old `planner/order.rs`.
@@ -139,9 +139,12 @@ pub fn steps(s: &StepsIn) -> Vec<Step> {
     let StepsIn { input, period, accts, budget, cash, seen, pot } = *s;
     let today = input.today;
     let mut out = Vec::new();
+    out.extend(cards_step(input, accts));
+    out.extend(bills_step("needs", "Needs", &from_spending(input, accts, period, seen, Bucket::Needs), today, None));
 
     // The move also puts back what "Just spending" took from the reserve (S5-R1).
     let to_move = budget.allocation_paise.saturating_add(cash.myself_back);
+    let mut reserve_step = None;
     if accts.have_reserve() && to_move > 0 {
         let moved = input.allocation.moved.saturating_add(input.allocation.skipped);
         let left = to_move.saturating_sub(moved).max(0);
@@ -150,7 +153,7 @@ pub fn steps(s: &StepsIn) -> Vec<Step> {
             0 => allocation_parts(budget),
             back => format!("{} + your own spending paid from {rn} {}", allocation_parts(budget), format_inr(back)),
         };
-        out.push(Step {
+        reserve_step = Some(Step {
             key: "save",
             title: "Save",
             amount_paise: to_move,
@@ -176,7 +179,6 @@ pub fn steps(s: &StepsIn) -> Vec<Step> {
     }
     out.extend(bills_step("invest", "Invest", &from_spending(input, accts, period, seen, Bucket::Savings), today, None));
     out.extend(bills_step("dates_saved", "Saved for dates", &from_spending(input, accts, period, seen, Bucket::Dates), today, None));
-    out.extend(bills_step("needs", "Needs", &from_spending(input, accts, period, seen, Bucket::Needs), today, None));
     let set_aside = (budget.wants_set_aside_paise > 0).then(|| format!("{} set aside for yearly wants with the move", format_inr(budget.wants_set_aside_paise)));
     out.extend(bills_step("wants", "Wants", &from_spending(input, accts, period, seen, Bucket::Wants), today, set_aside));
     if let Some(p) = pot {
@@ -201,7 +203,6 @@ pub fn steps(s: &StepsIn) -> Vec<Step> {
             },
         });
     }
-    out.extend(cards_step(input, accts));
     out.push(Step {
         key: "spend",
         title: "Spend",
@@ -209,6 +210,7 @@ pub fn steps(s: &StepsIn) -> Vec<Step> {
         status: if cash.safe > 0 { "ok" } else { "over" },
         detail: format!("Safe to spend until {}", short_date(period.payday1)),
     });
+    out.extend(reserve_step);
     out
 }
 
@@ -216,7 +218,7 @@ pub fn steps(s: &StepsIn) -> Vec<Step> {
 /// The move, itemised: plain savings, the bills' shares, then each goal by name ("savings ₹17,901
 /// + yearly bills ₹3,758 + Shoes ₹1,000"). Parts that are zero are left out.
 pub fn allocation_parts(b: &Budget) -> String {
-    let fixed = [("savings", b.plain_savings_paise), ("yearly bills", b.reserve_needs_paise), ("wants set aside", b.wants_set_aside_paise)]
+    let fixed = [("card EMIs", b.card_emis_paise), ("savings", b.plain_savings_paise), ("yearly bills", b.reserve_needs_paise), ("wants set aside", b.wants_set_aside_paise)]
         .into_iter()
         .map(|(l, v)| (l.to_string(), v));
     let goals = b.goals.iter().filter(|g| !g.keep).map(|g| (g.name.clone(), g.this_month_paise));

@@ -5,7 +5,7 @@
 
 use serde::Serialize;
 
-use super::calendar::monthly_equivalent;
+use super::bills::monthly_provision;
 use super::envelopes::back_from_envelopes;
 use super::goals::{goal_plan, GoalPlan};
 use super::how::{Figure, How, Term};
@@ -116,7 +116,7 @@ pub fn money_month_for(input: &PlanInput, start: time::Date) -> i32 {
 /// `input.today`'s (M16): the walk clears `take_backs`.
 pub fn budget(input: &PlanInput, month: i32) -> Budget {
     let sum_of = |keep: &dyn Fn(&super::input::CommitmentIn) -> bool| -> i64 {
-        input.commitments.iter().filter(|c| keep(c)).map(|c| monthly_equivalent(c, month)).fold(0i64, i64::saturating_add)
+        input.commitments.iter().filter(|c| keep(c)).map(|c| monthly_provision(input, c, month)).fold(0i64, i64::saturating_add)
     };
     let sum_bucket = |b: Bucket| sum_of(&|c| c.bucket == b);
     let income = input.incomes.iter().map(|i| i.amount).fold(0i64, i64::saturating_add);
@@ -133,7 +133,7 @@ pub fn budget(input: &PlanInput, month: i32) -> Budget {
             .commitments
             .iter()
             .filter(|c| c.bucket == b && (!accts.have_reserve() || accts.paid_from_reserve(c)))
-            .map(|c| monthly_equivalent(c, month))
+            .map(|c| monthly_provision(input, c, month))
             .fold(0i64, i64::saturating_add)
     };
     let reserve_needs = reserve_share(Bucket::Needs);

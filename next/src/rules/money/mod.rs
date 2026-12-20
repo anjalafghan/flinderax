@@ -144,7 +144,7 @@ pub(crate) fn plan_once(input: &PlanInput) -> Plan {
     let spending = spending::spending_of(input, &period, &budget, &seen, out.wants_in_period);
     let kept = earmarks::kept_goals(input, &accts, &budget.goals);
     let money_in_left = money_in::to_move(input, period.start, budget.money_in_saved_paise);
-    let cash = Cash::of(input, &accts, &out, card_charge, kept, &spending, budget.allocation_paise, input.myself_spent(period.start, input.today), money_in_left);
+    let cash = Cash::of(input, &accts, &out, card_charge, kept, &spending, &budget, input.myself_spent(period.start, input.today), money_in_left);
 
     let safe_to_spend = cash::safe_to_spend(&accts, &out, card_charge, &cash, period.payday1);
     let in_hand = cash::in_hand(&accts, &out, card_charge, &cash, safe_to_spend.paise);

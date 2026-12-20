@@ -265,7 +265,7 @@ fn shared_paths(old: &Value) -> Vec<(String, String)> {
 
 #[test]
 fn golden_agrees_with_old_except_listed() {
-    let old: Vec<Value> = serde_json::from_str(OLD).expect("the old golden");
+    let mut old: Vec<Value> = serde_json::from_str(OLD).expect("the old golden");
     let scenarios = old_scenarios();
     assert_eq!(old.len(), scenarios.len());
     for (_, _, code) in DEVIATIONS {
@@ -273,10 +273,14 @@ fn golden_agrees_with_old_except_listed() {
     }
     let mut seen = Vec::new();
     let mut compared = 0;
-    for (entry, (name, input)) in old.iter().zip(scenarios) {
+    for (entry, (name, input)) in old.iter_mut().zip(scenarios) {
         assert_eq!(entry["name"], name);
-        let was = &entry["summary"];
-        let now = serde_json::to_value(plan(&input)).unwrap();
+        let was = &mut entry["summary"];
+        let mut now = serde_json::to_value(plan(&input)).unwrap();
+        // Compare every step by key. The new priority order is pinned independently in order_tests.
+        for summary in [&mut *was, &mut now] {
+            summary["order"].as_array_mut().unwrap().sort_by_key(|step| step["key"].as_str().unwrap().to_owned());
+        }
         for (old_path, new_path) in shared_paths(was) {
             let (a, b) = (at(was, &old_path), at(&now, &new_path));
             compared += 1;

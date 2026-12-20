@@ -420,18 +420,11 @@
       },
       "order": [
         {
-          "amount_paise": 7700000,
-          "detail": "₹47,000 still to move to KOTAK (savings ₹50,000 + yearly bills ₹27,000)",
-          "key": "save",
+          "amount_paise": 4604200,
+          "detail": "₹46,042 owed on the cards (₹11,500 spent on them this pay period); ₹10,975 already in KOTAK, move ₹35,067 more",
+          "key": "cards",
           "status": "todo",
-          "title": "Save"
-        },
-        {
-          "amount_paise": 3000000,
-          "detail": "SIP ₹30,000 due 7 Oct",
-          "key": "invest",
-          "status": "todo",
-          "title": "Invest"
+          "title": "Card bills"
         },
         {
           "amount_paise": 100000,
@@ -441,6 +434,13 @@
           "title": "Needs"
         },
         {
+          "amount_paise": 3000000,
+          "detail": "SIP ₹30,000 due 7 Oct",
+          "key": "invest",
+          "status": "todo",
+          "title": "Invest"
+        },
+        {
           "amount_paise": 411900,
           "detail": "Spotify ₹119 due 14 Oct · Perfume ₹4,000 due 18 Oct",
           "key": "wants",
@@ -448,18 +448,18 @@
           "title": "Wants"
         },
         {
-          "amount_paise": 4604200,
-          "detail": "₹46,042 owed on the cards (₹11,500 spent on them this pay period); ₹10,975 already in KOTAK, move ₹35,067 more",
-          "key": "cards",
-          "status": "todo",
-          "title": "Card bills"
-        },
-        {
           "amount_paise": 0,
           "detail": "Safe to spend until 30 Oct",
           "key": "spend",
           "status": "over",
           "title": "Spend"
+        },
+        {
+          "amount_paise": 7700000,
+          "detail": "₹47,000 still to move to KOTAK (savings ₹50,000 + yearly bills ₹27,000)",
+          "key": "save",
+          "status": "todo",
+          "title": "Save"
         }
       ],
       "per_week": {
@@ -1305,18 +1305,11 @@
       },
       "order": [
         {
-          "amount_paise": 7700000,
-          "detail": "₹47,000 still to move to KOTAK (savings ₹50,000 + yearly bills ₹27,000)",
-          "key": "save",
-          "status": "todo",
-          "title": "Save"
-        },
-        {
-          "amount_paise": 3000000,
-          "detail": "SIP ₹30,000 due 7 Oct",
-          "key": "invest",
+          "amount_paise": 4604200,
+          "detail": "₹46,042 owed on the cards (₹11,500 spent on them this pay period); ₹10,975 already in KOTAK, move ₹35,067 more",
+          "key": "cards",
           "status": "late",
-          "title": "Invest"
+          "title": "Card bills"
         },
         {
           "amount_paise": 100000,
@@ -1326,6 +1319,13 @@
           "title": "Needs"
         },
         {
+          "amount_paise": 3000000,
+          "detail": "SIP ₹30,000 due 7 Oct",
+          "key": "invest",
+          "status": "late",
+          "title": "Invest"
+        },
+        {
           "amount_paise": 411900,
           "detail": "Spotify ₹119 due 14 Oct · Perfume ₹4,000 due 18 Oct",
           "key": "wants",
@@ -1333,18 +1333,18 @@
           "title": "Wants"
         },
         {
-          "amount_paise": 4604200,
-          "detail": "₹46,042 owed on the cards (₹11,500 spent on them this pay period); ₹10,975 already in KOTAK, move ₹35,067 more",
-          "key": "cards",
-          "status": "late",
-          "title": "Card bills"
-        },
-        {
           "amount_paise": 794999,
           "detail": "Safe to spend until 5 Nov",
           "key": "spend",
           "status": "ok",
           "title": "Spend"
+        },
+        {
+          "amount_paise": 7700000,
+          "detail": "₹47,000 still to move to KOTAK (savings ₹50,000 + yearly bills ₹27,000)",
+          "key": "save",
+          "status": "todo",
+          "title": "Save"
         }
       ],
       "per_week": {
@@ -2161,18 +2161,11 @@
       },
       "order": [
         {
-          "amount_paise": 7700000,
-          "detail": "₹47,000 still to move to KOTAK (savings ₹50,000 + yearly bills ₹27,000)",
-          "key": "save",
-          "status": "todo",
-          "title": "Save"
-        },
-        {
-          "amount_paise": 3000000,
-          "detail": "SIP ₹30,000 due 7 Oct",
-          "key": "invest",
+          "amount_paise": 4604200,
+          "detail": "₹46,042 owed on the cards (₹11,500 spent on them this pay period); ₹10,975 already in KOTAK, move ₹35,067 more",
+          "key": "cards",
           "status": "late",
-          "title": "Invest"
+          "title": "Card bills"
         },
         {
           "amount_paise": 100000,
@@ -2182,6 +2175,13 @@
           "title": "Needs"
         },
         {
+          "amount_paise": 3000000,
+          "detail": "SIP ₹30,000 due 7 Oct",
+          "key": "invest",
+          "status": "late",
+          "title": "Invest"
+        },
+        {
           "amount_paise": 411900,
           "detail": "Spotify ₹119 due 14 Oct · Perfume ₹4,000 due 18 Oct",
           "key": "wants",
@@ -2189,18 +2189,18 @@
           "title": "Wants"
         },
         {
-          "amount_paise": 4604200,
-          "detail": "₹46,042 owed on the cards (₹11,500 spent on them this pay period); ₹10,975 already in KOTAK, move ₹35,067 more",
-          "key": "cards",
-          "status": "late",
-          "title": "Card bills"
-        },
-        {
           "amount_paise": 718100,
           "detail": "Safe to spend until 30 Oct",
           "key": "spend",
           "status": "ok",
           "title": "Spend"
+        },
+        {
+          "amount_paise": 7700000,
+          "detail": "₹47,000 still to move to KOTAK (savings ₹50,000 + yearly bills ₹27,000)",
+          "key": "save",
+          "status": "todo",
+          "title": "Save"
         }
       ],
       "per_week": {
@@ -2984,18 +2984,11 @@
       },
       "order": [
         {
-          "amount_paise": 7400000,
-          "detail": "₹44,000 still to move to KOTAK (savings ₹47,000 + yearly bills ₹27,000)",
-          "key": "save",
-          "status": "todo",
-          "title": "Save"
-        },
-        {
-          "amount_paise": 3000000,
-          "detail": "SIP ₹30,000 due 7 Dec",
-          "key": "invest",
+          "amount_paise": 4604200,
+          "detail": "₹46,042 owed on the cards (₹11,500 spent on them this pay period); ₹10,975 already in KOTAK, move ₹35,067 more",
+          "key": "cards",
           "status": "late",
-          "title": "Invest"
+          "title": "Card bills"
         },
         {
           "amount_paise": 400000,
@@ -3005,6 +2998,13 @@
           "title": "Needs"
         },
         {
+          "amount_paise": 3000000,
+          "detail": "SIP ₹30,000 due 7 Dec",
+          "key": "invest",
+          "status": "late",
+          "title": "Invest"
+        },
+        {
           "amount_paise": 11900,
           "detail": "Spotify ₹119 due 14 Dec",
           "key": "wants",
@@ -3012,18 +3012,18 @@
           "title": "Wants"
         },
         {
-          "amount_paise": 4604200,
-          "detail": "₹46,042 owed on the cards (₹11,500 spent on them this pay period); ₹10,975 already in KOTAK, move ₹35,067 more",
-          "key": "cards",
-          "status": "late",
-          "title": "Card bills"
-        },
-        {
           "amount_paise": 794999,
           "detail": "Safe to spend until 5 Jan",
           "key": "spend",
           "status": "ok",
           "title": "Spend"
+        },
+        {
+          "amount_paise": 7400000,
+          "detail": "₹44,000 still to move to KOTAK (savings ₹47,000 + yearly bills ₹27,000)",
+          "key": "save",
+          "status": "todo",
+          "title": "Save"
         }
       ],
       "per_week": {
@@ -3852,18 +3852,11 @@
       },
       "order": [
         {
-          "amount_paise": 7400000,
-          "detail": "₹44,000 still to move to KOTAK (savings ₹47,000 + yearly bills ₹27,000)",
-          "key": "save",
-          "status": "todo",
-          "title": "Save"
-        },
-        {
-          "amount_paise": 3000000,
-          "detail": "SIP ₹30,000 due 7 Feb",
-          "key": "invest",
+          "amount_paise": 4604200,
+          "detail": "₹46,042 owed on the cards (₹11,500 spent on them this pay period); ₹10,975 already in KOTAK, move ₹35,067 more",
+          "key": "cards",
           "status": "late",
-          "title": "Invest"
+          "title": "Card bills"
         },
         {
           "amount_paise": 400000,
@@ -3873,6 +3866,13 @@
           "title": "Needs"
         },
         {
+          "amount_paise": 3000000,
+          "detail": "SIP ₹30,000 due 7 Feb",
+          "key": "invest",
+          "status": "late",
+          "title": "Invest"
+        },
+        {
           "amount_paise": 411900,
           "detail": "Spotify ₹119 due 14 Feb · Perfume ₹4,000 due 18 Feb",
           "key": "wants",
@@ -3880,18 +3880,18 @@
           "title": "Wants"
         },
         {
-          "amount_paise": 4604200,
-          "detail": "₹46,042 owed on the cards (₹11,500 spent on them this pay period); ₹10,975 already in KOTAK, move ₹35,067 more",
-          "key": "cards",
-          "status": "late",
-          "title": "Card bills"
-        },
-        {
           "amount_paise": 694999,
           "detail": "Safe to spend until 5 Mar",
           "key": "spend",
           "status": "ok",
           "title": "Spend"
+        },
+        {
+          "amount_paise": 7400000,
+          "detail": "₹44,000 still to move to KOTAK (savings ₹47,000 + yearly bills ₹27,000)",
+          "key": "save",
+          "status": "todo",
+          "title": "Save"
         }
       ],
       "per_week": {
@@ -4636,18 +4636,18 @@
       },
       "order": [
         {
-          "amount_paise": 3000000,
-          "detail": "SIP ₹30,000 due 7 Oct",
-          "key": "invest",
-          "status": "todo",
-          "title": "Invest"
-        },
-        {
           "amount_paise": 4700000,
           "detail": "Rent ₹22,000 due 3 Oct · Donation ₹1,000 due 28 Oct · Insurance ₹24,000 due 12 Oct",
           "key": "needs",
           "status": "late",
           "title": "Needs"
+        },
+        {
+          "amount_paise": 3000000,
+          "detail": "SIP ₹30,000 due 7 Oct",
+          "key": "invest",
+          "status": "todo",
+          "title": "Invest"
         },
         {
           "amount_paise": 411900,
@@ -5530,18 +5530,11 @@
       },
       "order": [
         {
-          "amount_paise": 7700000,
-          "detail": "₹72,000 still to move to KOTAK (savings ₹50,000 + yearly bills ₹27,000)",
-          "key": "save",
+          "amount_paise": 4604200,
+          "detail": "₹46,042 owed on the cards (₹97,500 spent on them this pay period); ₹10,975 already in KOTAK, move ₹35,067 more",
+          "key": "cards",
           "status": "todo",
-          "title": "Save"
-        },
-        {
-          "amount_paise": 3000000,
-          "detail": "SIP ₹30,000 due 7 Oct",
-          "key": "invest",
-          "status": "todo",
-          "title": "Invest"
+          "title": "Card bills"
         },
         {
           "amount_paise": 100000,
@@ -5551,6 +5544,13 @@
           "title": "Needs"
         },
         {
+          "amount_paise": 3000000,
+          "detail": "SIP ₹30,000 due 7 Oct",
+          "key": "invest",
+          "status": "todo",
+          "title": "Invest"
+        },
+        {
           "amount_paise": 411900,
           "detail": "Spotify ₹119 due 14 Oct · Perfume ₹4,000 due 18 Oct",
           "key": "wants",
@@ -5558,18 +5558,18 @@
           "title": "Wants"
         },
         {
-          "amount_paise": 4604200,
-          "detail": "₹46,042 owed on the cards (₹97,500 spent on them this pay period); ₹10,975 already in KOTAK, move ₹35,067 more",
-          "key": "cards",
-          "status": "todo",
-          "title": "Card bills"
-        },
-        {
           "amount_paise": 0,
           "detail": "Safe to spend until 30 Oct",
           "key": "spend",
           "status": "over",
           "title": "Spend"
+        },
+        {
+          "amount_paise": 7700000,
+          "detail": "₹72,000 still to move to KOTAK (savings ₹50,000 + yearly bills ₹27,000)",
+          "key": "save",
+          "status": "todo",
+          "title": "Save"
         }
       ],
       "per_week": {
@@ -6428,18 +6428,11 @@
       },
       "order": [
         {
-          "amount_paise": 7025000,
-          "detail": "₹40,250 still to move to KOTAK (savings ₹43,250 + yearly bills ₹27,000)",
-          "key": "save",
+          "amount_paise": 4604200,
+          "detail": "₹46,042 owed on the cards (₹9,000 spent on them this pay period); ₹10,975 already in KOTAK, move ₹35,067 more",
+          "key": "cards",
           "status": "todo",
-          "title": "Save"
-        },
-        {
-          "amount_paise": 3000000,
-          "detail": "SIP ₹30,000 due 7 Oct",
-          "key": "invest",
-          "status": "todo",
-          "title": "Invest"
+          "title": "Card bills"
         },
         {
           "amount_paise": 100000,
@@ -6449,6 +6442,13 @@
           "title": "Needs"
         },
         {
+          "amount_paise": 3000000,
+          "detail": "SIP ₹30,000 due 7 Oct",
+          "key": "invest",
+          "status": "todo",
+          "title": "Invest"
+        },
+        {
           "amount_paise": 411900,
           "detail": "Spotify ₹119 due 14 Oct · Perfume ₹4,000 due 18 Oct",
           "key": "wants",
@@ -6456,18 +6456,18 @@
           "title": "Wants"
         },
         {
-          "amount_paise": 4604200,
-          "detail": "₹46,042 owed on the cards (₹9,000 spent on them this pay period); ₹10,975 already in KOTAK, move ₹35,067 more",
-          "key": "cards",
-          "status": "todo",
-          "title": "Card bills"
-        },
-        {
           "amount_paise": 0,
           "detail": "Safe to spend until 30 Oct",
           "key": "spend",
           "status": "over",
           "title": "Spend"
+        },
+        {
+          "amount_paise": 7025000,
+          "detail": "₹40,250 still to move to KOTAK (savings ₹43,250 + yearly bills ₹27,000)",
+          "key": "save",
+          "status": "todo",
+          "title": "Save"
         }
       ],
       "per_week": {
@@ -7331,18 +7331,11 @@
       },
       "order": [
         {
-          "amount_paise": 7400000,
-          "detail": "₹44,000 still to move to KOTAK (savings ₹47,000 + yearly bills ₹27,000)",
-          "key": "save",
+          "amount_paise": 4604200,
+          "detail": "₹46,042 owed on the cards (₹11,500 spent on them this pay period); ₹10,975 already in KOTAK, move ₹35,067 more",
+          "key": "cards",
           "status": "todo",
-          "title": "Save"
-        },
-        {
-          "amount_paise": 3000000,
-          "detail": "SIP ₹30,000 due 7 Oct",
-          "key": "invest",
-          "status": "todo",
-          "title": "Invest"
+          "title": "Card bills"
         },
         {
           "amount_paise": 100000,
@@ -7352,6 +7345,13 @@
           "title": "Needs"
         },
         {
+          "amount_paise": 3000000,
+          "detail": "SIP ₹30,000 due 7 Oct",
+          "key": "invest",
+          "status": "todo",
+          "title": "Invest"
+        },
+        {
           "amount_paise": 411900,
           "detail": "Spotify ₹119 due 14 Oct · Perfume ₹4,000 due 18 Oct",
           "key": "wants",
@@ -7359,18 +7359,18 @@
           "title": "Wants"
         },
         {
-          "amount_paise": 4604200,
-          "detail": "₹46,042 owed on the cards (₹11,500 spent on them this pay period); ₹10,975 already in KOTAK, move ₹35,067 more",
-          "key": "cards",
-          "status": "todo",
-          "title": "Card bills"
-        },
-        {
           "amount_paise": 0,
           "detail": "Safe to spend until 30 Oct",
           "key": "spend",
           "status": "over",
           "title": "Spend"
+        },
+        {
+          "amount_paise": 7400000,
+          "detail": "₹44,000 still to move to KOTAK (savings ₹47,000 + yearly bills ₹27,000)",
+          "key": "save",
+          "status": "todo",
+          "title": "Save"
         }
       ],
       "per_week": {
@@ -8674,18 +8674,11 @@
       },
       "order": [
         {
-          "amount_paise": 7700000,
-          "detail": "Moved to KOTAK: savings ₹50,000 + yearly bills ₹27,000",
-          "key": "save",
-          "status": "done",
-          "title": "Save"
-        },
-        {
-          "amount_paise": 3000000,
-          "detail": "SIP ₹30,000 due 7 Oct",
-          "key": "invest",
+          "amount_paise": 4604200,
+          "detail": "₹46,042 owed on the cards (₹11,500 spent on them this pay period); ₹10,975 already in KOTAK, move ₹35,067 more",
+          "key": "cards",
           "status": "todo",
-          "title": "Invest"
+          "title": "Card bills"
         },
         {
           "amount_paise": 100000,
@@ -8695,6 +8688,13 @@
           "title": "Needs"
         },
         {
+          "amount_paise": 3000000,
+          "detail": "SIP ₹30,000 due 7 Oct",
+          "key": "invest",
+          "status": "todo",
+          "title": "Invest"
+        },
+        {
           "amount_paise": 411900,
           "detail": "Spotify ₹119 due 14 Oct · Perfume ₹4,000 due 18 Oct",
           "key": "wants",
@@ -8702,18 +8702,18 @@
           "title": "Wants"
         },
         {
-          "amount_paise": 4604200,
-          "detail": "₹46,042 owed on the cards (₹11,500 spent on them this pay period); ₹10,975 already in KOTAK, move ₹35,067 more",
-          "key": "cards",
-          "status": "todo",
-          "title": "Card bills"
-        },
-        {
           "amount_paise": 718100,
           "detail": "Safe to spend until 30 Oct",
           "key": "spend",
           "status": "ok",
           "title": "Spend"
+        },
+        {
+          "amount_paise": 7700000,
+          "detail": "Moved to KOTAK: savings ₹50,000 + yearly bills ₹27,000",
+          "key": "save",
+          "status": "done",
+          "title": "Save"
         }
       ],
       "per_week": {
@@ -9601,18 +9601,11 @@
       },
       "order": [
         {
-          "amount_paise": 7700000,
-          "detail": "₹77,000 still to move to KOTAK (savings ₹50,000 + yearly bills ₹27,000)",
-          "key": "save",
+          "amount_paise": 4604200,
+          "detail": "₹46,042 owed on the cards (₹11,500 spent on them this pay period); ₹10,975 already in KOTAK, move ₹35,067 more",
+          "key": "cards",
           "status": "todo",
-          "title": "Save"
-        },
-        {
-          "amount_paise": 3000000,
-          "detail": "SIP ₹30,000 due 7 Oct",
-          "key": "invest",
-          "status": "todo",
-          "title": "Invest"
+          "title": "Card bills"
         },
         {
           "amount_paise": 100000,
@@ -9622,6 +9615,13 @@
           "title": "Needs"
         },
         {
+          "amount_paise": 3000000,
+          "detail": "SIP ₹30,000 due 7 Oct",
+          "key": "invest",
+          "status": "todo",
+          "title": "Invest"
+        },
+        {
           "amount_paise": 411900,
           "detail": "Spotify ₹119 due 14 Oct · Perfume ₹4,000 due 18 Oct",
           "key": "wants",
@@ -9629,18 +9629,18 @@
           "title": "Wants"
         },
         {
-          "amount_paise": 4604200,
-          "detail": "₹46,042 owed on the cards (₹11,500 spent on them this pay period); ₹10,975 already in KOTAK, move ₹35,067 more",
-          "key": "cards",
-          "status": "todo",
-          "title": "Card bills"
-        },
-        {
           "amount_paise": 718100,
           "detail": "Safe to spend until 30 Oct",
           "key": "spend",
           "status": "ok",
           "title": "Spend"
+        },
+        {
+          "amount_paise": 7700000,
+          "detail": "₹77,000 still to move to KOTAK (savings ₹50,000 + yearly bills ₹27,000)",
+          "key": "save",
+          "status": "todo",
+          "title": "Save"
         }
       ],
       "per_week": {
@@ -10509,18 +10509,11 @@
       },
       "order": [
         {
-          "amount_paise": 7700000,
-          "detail": "₹77,000 still to move to KOTAK (savings ₹50,000 + yearly bills ₹27,000)",
-          "key": "save",
+          "amount_paise": 4604200,
+          "detail": "₹46,042 owed on the cards (₹11,500 spent on them this pay period); ₹10,975 already in KOTAK, move ₹35,067 more",
+          "key": "cards",
           "status": "todo",
-          "title": "Save"
-        },
-        {
-          "amount_paise": 3000000,
-          "detail": "SIP ₹30,000 due 7 Oct",
-          "key": "invest",
-          "status": "todo",
-          "title": "Invest"
+          "title": "Card bills"
         },
         {
           "amount_paise": 100000,
@@ -10530,6 +10523,13 @@
           "title": "Needs"
         },
         {
+          "amount_paise": 3000000,
+          "detail": "SIP ₹30,000 due 7 Oct",
+          "key": "invest",
+          "status": "todo",
+          "title": "Invest"
+        },
+        {
           "amount_paise": 411900,
           "detail": "Spotify ₹119 due 14 Oct · Perfume ₹4,000 due 18 Oct",
           "key": "wants",
@@ -10537,18 +10537,18 @@
           "title": "Wants"
         },
         {
-          "amount_paise": 4604200,
-          "detail": "₹46,042 owed on the cards (₹11,500 spent on them this pay period); ₹10,975 already in KOTAK, move ₹35,067 more",
-          "key": "cards",
-          "status": "todo",
-          "title": "Card bills"
-        },
-        {
           "amount_paise": 0,
           "detail": "Safe to spend until 30 Oct",
           "key": "spend",
           "status": "over",
           "title": "Spend"
+        },
+        {
+          "amount_paise": 7700000,
+          "detail": "₹77,000 still to move to KOTAK (savings ₹50,000 + yearly bills ₹27,000)",
+          "key": "save",
+          "status": "todo",
+          "title": "Save"
         }
       ],
       "per_week": {
@@ -11428,11 +11428,11 @@
       },
       "order": [
         {
-          "amount_paise": 2210300,
-          "detail": "₹22,103 still to move to Kotak (savings ₹10,039 + yearly bills ₹7,000 + Want A ₹2,532 + Want B ₹2,532)",
-          "key": "save",
+          "amount_paise": 2804200,
+          "detail": "₹28,042 owed on the cards; ₹0 already in Kotak, move ₹28,042 more",
+          "key": "cards",
           "status": "todo",
-          "title": "Save"
+          "title": "Card bills"
         },
         {
           "amount_paise": 3000000,
@@ -11456,18 +11456,18 @@
           "title": "Dates"
         },
         {
-          "amount_paise": 2804200,
-          "detail": "₹28,042 owed on the cards; ₹0 already in Kotak, move ₹28,042 more",
-          "key": "cards",
-          "status": "todo",
-          "title": "Card bills"
-        },
-        {
           "amount_paise": 0,
           "detail": "Safe to spend until 30 Oct",
           "key": "spend",
           "status": "over",
           "title": "Spend"
+        },
+        {
+          "amount_paise": 2210300,
+          "detail": "₹22,103 still to move to Kotak (savings ₹10,039 + yearly bills ₹7,000 + Want A ₹2,532 + Want B ₹2,532)",
+          "key": "save",
+          "status": "todo",
+          "title": "Save"
         }
       ],
       "per_week": {
@@ -12249,11 +12249,11 @@
       },
       "order": [
         {
-          "amount_paise": 2400000,
-          "detail": "₹24,000 still to move to Kotak (Emergency ₹24,000)",
-          "key": "save",
-          "status": "todo",
-          "title": "Save"
+          "amount_paise": 2200000,
+          "detail": "Rent ₹22,000 due 3 Dec",
+          "key": "needs",
+          "status": "late",
+          "title": "Needs"
         },
         {
           "amount_paise": 3000000,
@@ -12263,18 +12263,18 @@
           "title": "Invest"
         },
         {
-          "amount_paise": 2200000,
-          "detail": "Rent ₹22,000 due 3 Dec",
-          "key": "needs",
-          "status": "late",
-          "title": "Needs"
-        },
-        {
           "amount_paise": 1266666,
           "detail": "Safe to spend until 30 Dec",
           "key": "spend",
           "status": "ok",
           "title": "Spend"
+        },
+        {
+          "amount_paise": 2400000,
+          "detail": "₹24,000 still to move to Kotak (Emergency ₹24,000)",
+          "key": "save",
+          "status": "todo",
+          "title": "Save"
         }
       ],
       "per_week": {

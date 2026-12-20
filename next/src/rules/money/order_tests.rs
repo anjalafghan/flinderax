@@ -82,7 +82,7 @@ fn step<'a>(s: &'a [Step], key: &str) -> &'a Step {
 fn the_month_reads_in_order_with_what_has_happened() {
     let p = plan(&input());
     let keys: Vec<&str> = p.order.iter().map(|st| st.key).collect();
-    assert_eq!(keys, ["save", "invest", "needs", "wants", "dates", "spend"]);
+    assert_eq!(keys, ["needs", "invest", "wants", "dates", "spend", "save"]);
     assert_eq!(step(&p.order, "needs").status, "done", "{}", step(&p.order, "needs").detail);
     assert_eq!(step(&p.order, "invest").status, "todo");
     assert_eq!(step(&p.order, "wants").status, "late", "the donation was due on the 1st and was not seen");
@@ -212,7 +212,7 @@ fn card_bills_say_what_is_owed_what_is_in_the_reserve_and_what_to_move() {
     i.cards = vec![card(300_000, 300_000, 250_000, 100_000)];
     let p = plan(&i);
     let keys: Vec<&str> = p.order.iter().map(|st| st.key).collect();
-    assert_eq!(keys, ["save", "invest", "needs", "wants", "dates", "cards", "spend"]);
+    assert_eq!(keys, ["cards", "needs", "invest", "wants", "dates", "spend", "save"]);
     let c = step(&p.order, "cards");
     assert_eq!((c.amount_paise, c.status), (550_000, "todo"));
     assert!(c.detail.ends_with("₹4,000 already in Kotak, move ₹1,500 more"), "{}", c.detail);
@@ -229,7 +229,7 @@ fn without_dates_or_a_reserve_those_steps_are_left_out() {
     i.dates = None;
     i.accounts.retain(|a| a.role != Role::Reserve);
     let keys: Vec<&str> = plan(&i).order.iter().map(|st| st.key).collect();
-    assert_eq!(keys, ["invest", "needs", "wants", "spend"]);
+    assert_eq!(keys, ["needs", "invest", "wants", "spend"]);
 }
 
 /// Final fix: a SIP taken as several debits on its day (₹9,000 + ₹8,000 + ₹8,000 for ₹25,000) is
@@ -317,4 +317,35 @@ fn early_pay_is_in_the_bank_but_does_not_raise_available_cash_before_the_first()
     i.today = date!(2027 - 01 - 01);
     assert_eq!(i.early_pay("hdfc"), 0);
     assert_eq!(plan(&i).period.start, i.today);
+}
+
+#[test]
+fn short_first_cycle_funds_bills_before_myself_without_touching_dates() {
+    use crate::rules::money::calendar::month_index;
+    let mut i = input();
+    let start = month_index(i.today);
+    let annual = |id, amount, due_month| CommitmentIn {
+        freq: Freq::Yearly, due_month: Some(due_month), start_month: Some(start),
+        ..bill(id, id, amount, 1, "kotak", Bucket::Needs)
+    };
+    i.commitments = vec![annual("gym", 7_000, 4), annual("ca", 15_000, 8), annual("internet", 7_500, 1)];
+    i.bill_set_asides.push(BillSetAside { commitment_id: "internet".into(), due: date!(2027-01-01), amount: 687_500 });
+    i.bank_rows.clear();
+    i.accounts[0].balance = 1_700_000;
+    let p = plan(&i);
+    assert_eq!(p.budget.reserve_needs_paise, 175_000 + 187_500 + 62_500);
+    assert_eq!(p.cash.alloc_to_move, 425_000);
+    assert_eq!(p.cash.for_dates, 1_137_000);
+    assert_eq!(p.safe_to_spend.paise, 138_000);
+    i.allocation.moved = 425_000;
+    i.accounts[0].balance -= 425_000;
+    let q = plan(&i);
+    assert_eq!(q.cash.alloc_to_move, 0);
+    assert_eq!(q.safe_to_spend.paise, p.safe_to_spend.paise);
+    let funds = crate::rules::money::bills::sinking_funds(&i, &q.budget);
+    assert_eq!(funds.iter().map(|f| f.saved_paise).collect::<Vec<_>>(), [750_000, 175_000, 187_500]);
+    let gym = &i.commitments[0];
+    let share = |m| crate::rules::money::bills::monthly_provision(&i, gym, start + m);
+    assert_eq!((0..4).map(share).sum::<i64>(), 700_000);
+    assert_eq!(share(4), 700_000 / 12);
 }

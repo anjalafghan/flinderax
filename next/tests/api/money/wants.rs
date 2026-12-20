@@ -906,7 +906,9 @@ async fn same_day_writes_after_an_answered_withdrawal_keep_its_draw() {
         let s = person(&t).await;
         let p = seed_with_bills(&t, &s).await;
         let drawn = invested_at_ten(&t, &s, &p).await;
-        assert_eq!(drawn, 1_166_600, "the re-review's shape: ₹11,666 from Emergency");
+        // The April start gives eleven deposits before March. Eight completed
+        // months reserve ₹10,909.09 instead of ₹10,000 before the withdrawal.
+        assert_eq!(drawn, 1_166_600 + (1_500_000 * 8 / 11 - 1_000_000));
         let then = app_at(Some(t.db.clone()), LATER).await;
         let before = summary(&then, &s).await;
         match what {

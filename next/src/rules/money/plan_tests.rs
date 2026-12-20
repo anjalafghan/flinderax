@@ -383,8 +383,8 @@ fn a_set_aside_waits_in_the_reserve_until_its_bill_is_near() {
     i.commitments.push(c);
     i.commitments.last_mut().unwrap().start_month = Some(month_index(date!(2026 - 03 - 01)));
     let p = plan(&i);
-    // March to September: seven twelfths of ₹12,000 are in Kotak for December.
-    assert_eq!(mark(&p, KOTAK, EarmarkKind::BillSetAside), 700_000);
+    // March to September: seven of the nine deposits before December.
+    assert_eq!(mark(&p, KOTAK, EarmarkKind::BillSetAside), 933_333);
     check_sums("set-aside", &i, &p);
 }
 
