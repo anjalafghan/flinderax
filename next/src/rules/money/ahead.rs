@@ -3,8 +3,8 @@
 //!
 //! Each step starts the next pay period from the last:
 //! * goals hold what they held (the plan's figure, net of draws) plus the share the last period
-//!   still had to put in, capped at their targets; nothing is skipped, bought, drawn or taken back,
-//!   except that a repeating envelope full and past its date starts over (S3-R22);
+//!   still had to put in, capped at their targets; scheduled pauses are respected, no new draws or take-backs,
+//!   and a funded repeating goal past its date starts over (S3-R22);
 //! * bank rows, questions, answers, taps and take backs are emptied, and nothing is moved yet;
 //! * its `budget()` is that of the period's money month (the month `money_label` names, F-I4), and
 //!   card EMIs still running that month come off its personal money.
@@ -135,6 +135,7 @@ pub(super) fn advance(prev: &PlanInput, goals: &[GoalPlan], today: Date, month: 
             // What it holds (net of draws), plus what the period still had to put in: the share
             // less what its move already brought.
             Some(p) => {
+                g.by = p.effective_deadline;
                 let still = p.this_month_paise.saturating_sub(g.moved_this_period().max(0)).max(0);
                 p.saved_paise.saturating_add(still).min(g.target.max(p.saved_paise))
             }
@@ -142,8 +143,8 @@ pub(super) fn advance(prev: &PlanInput, goals: &[GoalPlan], today: Date, month: 
         };
         // S3-R22: a repeating envelope full and past its date is bought, as "Bought" does: it holds
         // nothing again and its date moves on by its repeat (from today when that is still behind).
-        let held = match (g.bucket, g.repeat_months, g.by) {
-            (GoalBucket::Wants, Some(r), Some(by)) if r > 0 && held >= g.target && month_index(by) < month => {
+        let held = match (g.repeat_months, g.by) {
+            (Some(r), Some(by)) if (g.bucket == GoalBucket::Wants || (g.to_buy && !g.safety_net)) && r > 0 && held >= g.target && month_index(by) < month => {
                 let on = |d: Date| {
                     let (y, m) = add_months(d.year(), d.month(), r as i32);
                     clamped(y, m, d.day())
@@ -156,7 +157,8 @@ pub(super) fn advance(prev: &PlanInput, goals: &[GoalPlan], today: Date, month: 
         };
         (g.saved, g.saved_before, g.taken_back) = (held, held, 0);
         g.draws.clear();
-        (g.skipped, g.bought) = (false, false);
+        g.skipped = next.future_goal_skips.iter().any(|(id, m)| *m == month && *id == g.id);
+        g.bought = false;
     }
     next
 }

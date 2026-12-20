@@ -594,6 +594,8 @@ impl Groceries {
 
 #[derive(Debug, Clone)]
 pub struct PlanInput {
+    /// Scheduled pauses as (goal id, money month), independent of forecast payday changes.
+    pub future_goal_skips: Vec<(String, i32)>,
     pub groceries: Groceries,
     pub rollover: PersonalRollover,
     pub today: Date,

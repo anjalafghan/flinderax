@@ -1483,7 +1483,7 @@ export type RolloverChoice = { expected: RolloverOffer,
  */
 keep: string, };
 
-export type CalendarTarget = { month: string, own_income_paise: number, lifestyle_paise: number, dates_own_paise: number, partner_expected_paise: number, dates_deposit_paise: number, dates_target_paise: number, needs_paise: number, investments_paise: number, card_emi_paise: number, personal_paise: number, personal_gap_paise: number, savings_goals_paise: number, remaining_paise: number, goals: Array<GoalPlan>, };
+export type CalendarTarget = { month: string, own_income_paise: number, lifestyle_paise: number, dates_own_paise: number, partner_expected_paise: number, dates_deposit_paise: number, dates_target_paise: number, needs_paise: number, investments_paise: number, card_emi_paise: number, treat_paise: number, personal_paise: number, personal_gap_paise: number, savings_goals_paise: number, remaining_paise: number, goals: Array<GoalPlan>, };
 
 export type Funding = { month: string, amount_paise: number, state: string, available_paise: number, can_front: boolean, };
 

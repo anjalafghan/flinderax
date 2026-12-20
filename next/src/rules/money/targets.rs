@@ -19,6 +19,7 @@ pub struct CalendarTarget {
     pub needs_paise: i64,
     pub investments_paise: i64,
     pub card_emi_paise: i64,
+    pub treat_paise: i64,
     pub personal_paise: i64,
     pub personal_gap_paise: i64,
     pub savings_goals_paise: i64,
@@ -32,7 +33,9 @@ pub fn targets(input: &PlanInput) -> Vec<CalendarTarget> {
     let period = Period::of(input.today, &input.incomes);
     let base = money_month_for(input, period.start);
     let mut i = input.clone();
-    let mut goals = budget(&i, base).goals;
+    // The raw contribution rows still include money drawn from goals. Start
+    // with the same replayed balances and refill deadlines as Today.
+    let mut goals = super::plan(input).budget.goals;
     let mut rows = Vec::new();
     for month in base + 1..=base + AHEAD_MONTHS as i32 {
         i = advance(&i, &goals, first_of_month(month), month);
@@ -69,6 +72,7 @@ pub fn targets(input: &PlanInput) -> Vec<CalendarTarget> {
             needs_paise: b.needs_paise,
             investments_paise: b.sip_paise,
             card_emi_paise: b.card_emis_paise,
+            treat_paise: b.treat_paise,
             personal_paise: personal.max(0),
             personal_gap_paise: personal.saturating_neg().max(0),
             savings_goals_paise: b.needs_goals_paise,
@@ -101,5 +105,38 @@ mod tests {
         assert_eq!(next[0].month, rows[0].month);
         assert!(next[0].remaining_paise < 0);
         assert_eq!(next[11].month, "2027-12");
+    }
+
+    #[test]
+    fn pauses_follow_the_money_month_and_recurring_needs_restart_after_renewal() {
+        use crate::rules::money::{calendar::month_index, test_fixtures::{need, want}};
+        let mut i = fixture();
+        i.today = date!(2026 - 12 - 15);
+        let mut subscription = need("annual", 1200, 1200, Some(date!(2027 - 01 - 01)), 1);
+        subscription.repeat_months = Some(12);
+        // A lower priority goal takes the rest, so the subscription gets only its monthly share.
+        i.goals = vec![subscription, need("backup", 500_000, 0, Some(date!(2027 - 04 - 01)), 2), want("clothes", 3000, 0, Some(date!(2027 - 05 - 01)))];
+        i.future_goal_skips = vec![("clothes".into(), month_index(date!(2027 - 01 - 01)))];
+        let rows = targets(&i);
+        assert_eq!(rows[0].goals[2].this_month_paise, 0);
+        assert!(rows[1].goals[2].this_month_paise > 0);
+        assert_eq!(rows[0].goals[0].saved_paise, 120_000);
+        assert_eq!(rows[1].goals[0].saved_paise, 0);
+        assert_eq!(rows[1].goals[0].this_month_paise, 10_000);
+        assert_eq!(rows[2].goals[0].saved_paise, 10_000);
+        assert_eq!(i.goals[0].saved, 120_000);
+    }
+
+    #[test]
+    fn refill_extension_survives_the_first_projection_only_once() {
+        use crate::rules::money::{input::GoalDraw, test_fixtures::need};
+        let mut i = fixture();
+        i.today = date!(2026 - 12 - 15);
+        let mut g = need("emergency", 100_000, 15_000, Some(date!(2027 - 06 - 01)), 1);
+        g.draws.push(GoalDraw { on: i.today, amount: 500_000, refill_monthly: 250_000 });
+        i.goals = vec![g];
+        let rows = targets(&i);
+        assert_eq!(rows[0].goals[0].months_left, 8);
+        assert_eq!(rows[1].goals[0].months_left, 7);
     }
 }

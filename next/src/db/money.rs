@@ -240,6 +240,7 @@ pub(crate) async fn load_input_with(conn: &mut SqliteConnection, user_id: &str, 
         answers: stored.into_iter().map(|a| a.answer).collect(),
         before_answers,
         balance_checks: checks::latest(conn, user_id).await?,
+        future_goal_skips: Vec::new(),
         archived_goals: goals::load_goals_where(conn, user_id, period.start, true, None).await?,
         dated,
         tapped,
@@ -251,6 +252,21 @@ pub(crate) async fn load_input_with(conn: &mut SqliteConnection, user_id: &str, 
         treat,
         money_in,
     };
+    // Resolve the period key before projections switch to first-of-month paydays.
+    let pauses = sqlx::query_as::<_, (String, String)>(
+        "SELECT k.goal_id, k.period_key FROM goal_skips k JOIN goals g ON g.goal_id = k.goal_id
+         WHERE g.user_id = ? AND g.archived = 0 AND k.period_key > ? ORDER BY k.period_key, k.goal_id",
+    )
+    .bind(user_id)
+    .bind(period.start.to_string())
+    .fetch_all(&mut *conn)
+    .await?;
+    for (id, key) in pauses {
+        if let Some(start) = parse_ymd_prefix(&key) {
+            let month = crate::rules::money::budget::money_month_for(&input, start);
+            input.future_goal_skips.push((id, month));
+        }
+    }
     treats::last_period(conn, user_id, &mut input, offset_minutes).await?;
     for (card_id, on, amount) in cards::bought_on_cards(conn, user_id).await? {
         if let Some(c) = input.cards.iter_mut().find(|c| c.card_id == card_id) {

@@ -379,8 +379,14 @@ async fn salary_confirmation_applies_before_settlement_and_preserves_fixed_payme
 async fn calendar_targets_never_settle_or_post_cash() {
     let t = app().await;
     let s = person(&t).await;
-    seed_money(&t, &s).await;
+    let p = seed_money(&t, &s).await;
+    exec(&t, &s, &p, "INSERT INTO goals (goal_id,user_id,name,kind,target_paise,priority,target_date,created_at,bucket)
+        VALUES ('{p}coat','{u}','Coat','custom',500000,1,'2027-04-01','2026-10-01T00:00:00Z','wants')").await;
+    exec(&t, &s, &p, "INSERT INTO goal_skips (goal_id,period_key,created_at) VALUES ('{p}coat','2026-10-30','2026-10-01T00:00:00Z')").await;
     let r = get_as(&t, &s, "/api/money/calendar").await;
+    let coat = |n: usize| r.json[n]["goals"].as_array().unwrap().iter().find(|g| g["name"] == "Coat").unwrap();
+    assert_eq!(coat(0)["status"], "skipped");
+    assert!(coat(1)["this_month_paise"].as_i64().unwrap() > 0);
     assert_eq!(r.status, StatusCode::OK, "{}", r.text);
     assert_eq!(r.json.as_array().unwrap().len(), 12);
     assert_eq!(r.json[0]["month"], "2026-11");

@@ -35,6 +35,9 @@ pub enum GoalStatus {
 
 #[derive(Debug, Clone, Serialize, ts_rs::TS)]
 pub struct GoalPlan {
+    /// Preserve the deadline including extensions from replayed draws when forecasting.
+    #[serde(skip)]
+    pub(super) effective_deadline: Option<Date>,
     pub id: String,
     pub name: String,
     pub bucket: GoalBucket,
@@ -324,6 +327,7 @@ pub fn goal_plan(goals: &[GoalIn], savings: i64, today: Date) -> Vec<GoalPlan> {
             fixes.push("Refills once the goals above it are full".to_string());
         }
         out.push(GoalPlan {
+            effective_deadline: by,
             id: g.id.clone(),
             name: g.name.clone(),
             bucket: g.bucket,
