@@ -302,7 +302,7 @@ note: string | null,
  * withdrawals are answered through their question, S5-R1/R7), `card`, or `other` (an RD, a
  * locked account, none).
  */
-account_side: string, personal_extra?: boolean, 
+account_side: string, personal_extra?: boolean, savings_funded?: boolean, 
 /**
  * A category the page offers for it with one tap (O-5: "Office travel?" for a metro, train,
  * bus or UTS payee). Only a suggestion: nothing refiles the row until that tap.
@@ -319,7 +319,7 @@ guess: PickerPot | null,
  */
 picker: Array<PotChoice> | null, };
 
-export type UpdateTxn = { personal_extra?: boolean, txn_id: string, 
+export type UpdateTxn = { personal_extra?: boolean, savings_funded?: boolean, txn_id: string, 
 /**
  * Left out: the category stays (to fix only the amount or day).
  */
@@ -525,7 +525,7 @@ treat_jar: TreatJarOut,
 /**
  * The four pots: Myself, Dates, Needs and Savings (Stage 5).
  */
-pots: Pots, 
+pots: Pots, date_transfer?: DateTransfer, 
 /**
  * The month in one sentence (S5-R10).
  */
@@ -1155,6 +1155,8 @@ export type Action = { text: string,
  */
 severity: string, ledger: LedgerAction | null, };
 
+export type DateTransfer = { reserve: string, spending: string, gap_paise: number, keep_for_cards_paise: number, net_paise: number, };
+
 export type LedgerAction = { 
 /**
  * `card_bill` | `allocation` | `take_back` (M6: money taken back out of an envelope, to move
@@ -1533,7 +1535,7 @@ export type AutoPostingsOut = { enabled: boolean, items: Array<AutoPosting>, };
 
 export type MoveId = { move_id: string, status: boolean, };
 
-export type RecordMove = { 
+export type RecordMove = { date_offset?: boolean, 
 /**
  * `card_bill` | `allocation`
  */

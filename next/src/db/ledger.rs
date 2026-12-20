@@ -357,6 +357,8 @@ pub struct TxnRow {
     pub account_side: String,
     #[ts(as = "Option<bool>", optional)]
     pub personal_extra: bool,
+    #[ts(as = "Option<bool>", optional)]
+    pub savings_funded: bool,
     /// A category the page offers for it with one tap (O-5: "Office travel?" for a metro, train,
     /// bus or UTS payee). Only a suggestion: nothing refiles the row until that tap.
     #[sqlx(skip)]
@@ -387,7 +389,8 @@ fn txn_cols() -> String {
         t.card_id, t.account_id, COALESCE(c.card_name, a.name) AS source_name, t.last4, t.source,
         t.created_at, t.category_locked, (t.on_statement = 1 OR t.dedupe_key LIKE 'stmt:%') AS on_statement, t.note AS note, t.raw_text AS raw,
         CASE WHEN t.card_id IS NOT NULL THEN 'card' WHEN a.role IN ({SPENDING}, {RESERVE}) AND a.locked = 0 THEN a.role ELSE 'other' END AS account_side,
-        EXISTS(SELECT 1 FROM personal_extras e WHERE e.txn_id=t.txn_id AND e.category=t.category AND t.direction='debit' AND a.role='spending' AND a.locked=0) AS personal_extra
+        EXISTS(SELECT 1 FROM personal_extras e WHERE e.txn_id=t.txn_id AND e.category=t.category AND t.direction='debit' AND a.role='spending' AND a.locked=0) AS personal_extra,
+        EXISTS(SELECT 1 FROM savings_spends s WHERE s.txn_id=t.txn_id AND s.category=t.category AND t.direction='debit' AND a.role='spending' AND a.locked=0) AS savings_funded
    FROM transactions t
    LEFT JOIN cards c ON c.card_id = t.card_id
    LEFT JOIN accounts a ON a.account_id = t.account_id"

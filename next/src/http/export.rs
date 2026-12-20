@@ -95,6 +95,7 @@ pub(crate) const USER_TABLES: &[(&str, &str)] = &[
     ("calendar_cutover", "SELECT * FROM calendar_cutover WHERE user_id = ?"),
     ("verified_income_only", "SELECT * FROM verified_income_only WHERE user_id = ?"),
     ("personal_extras", "SELECT e.* FROM personal_extras e JOIN transactions t USING(txn_id) WHERE t.user_id = ?"),
+    ("savings_spends", "SELECT e.* FROM savings_spends e JOIN transactions t USING(txn_id) WHERE t.user_id = ?"),
     ("dates_credit_rules", "SELECT * FROM dates_credit_rules WHERE user_id = ?"),
     ("dates_funding", "SELECT * FROM dates_funding WHERE user_id = ?"),
     ("balance_checks", "SELECT c.* FROM balance_checks c JOIN accounts a ON a.account_id = c.account_id WHERE a.user_id = ?"),

@@ -334,3 +334,50 @@ fn travel_never_negative() {
     let p = plan(&fixture());
     assert_eq!(segments(&p, &by(&[("travel", -500)])).travel_paise, 0);
 }
+
+#[test]
+fn only_net_opposing_card_and_date_moves_on_the_same_accounts() {
+    use super::super::{
+        actions::{Action, LedgerAction, date_transfer},
+        cash::{HeldKind, HeldPart},
+    };
+    let mut p = plan(&owner_shape());
+    p.cash.free = 177517;
+    p.cash.alloc_unfunded = 0;
+    p.in_hand.short_paise = 0;
+    p.in_hand.held = vec![HeldPart {
+        kind: HeldKind::Cards,
+        label: String::new(),
+        paise: 16800,
+        ref_id: None,
+    }];
+    p.pots.dates.as_mut().unwrap().held_back_paise = 217657;
+    let reserve = p
+        .accounts
+        .iter_mut()
+        .find(|a| a.account_id == KOTAK)
+        .unwrap();
+    reserve.free.paise = 217657;
+    reserve.gap = None;
+    p.actions = vec![Action {
+        text: String::new(),
+        severity: "warn",
+        ledger: Some(LedgerAction {
+            kind: "card_bill",
+            key: "card".into(),
+            amount_paise: 16800,
+            from_account_id: Some(HDFC.into()),
+            to_account_id: Some(KOTAK.into()),
+            skippable_paise: 0,
+            parts: vec![],
+        }),
+    }];
+    assert_eq!(date_transfer(&p).unwrap().net_paise, 200857);
+    p.pots.dates.as_mut().unwrap().held_back_paise = 16800;
+    assert_eq!(date_transfer(&p).unwrap().net_paise, 0);
+    p.pots.dates.as_mut().unwrap().held_back_paise = 10000;
+    let n = date_transfer(&p).unwrap();
+    assert_eq!((n.net_paise, n.keep_for_cards_paise), (-6800, 10000));
+    p.actions[0].ledger.as_mut().unwrap().to_account_id = None;
+    assert!(date_transfer(&p).is_none());
+}

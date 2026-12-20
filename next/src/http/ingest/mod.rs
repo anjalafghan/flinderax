@@ -261,6 +261,8 @@ fn check_category(c: &str) -> Result<(), AppError> {
 pub struct UpdateTxn {
     #[ts(optional)]
     pub personal_extra: Option<bool>,
+    #[ts(optional)]
+    pub savings_funded: Option<bool>,
     pub txn_id: String,
     /// Left out: the category stays (to fix only the amount or day).
     #[serde(default)]
@@ -424,6 +426,46 @@ async fn file_by_hand(db: &mut SqliteConnection, state: &AppState, user_id: &str
 async fn update_in(db: &mut SqliteConnection, state: &AppState, user_id: &str, mut p: UpdateTxn) -> Result<UpdateResult, AppError> {
     p.amount_paise = p.new_amount()?;
     let current = ledger::load_txn(&mut *db, user_id, &p.txn_id).await?.ok_or_else(|| not_found("Transaction not found"))?;
+    if let Some(saved) = p.savings_funded {
+        if p.personal_extra.is_some()
+            || p.category.is_some()
+            || p.amount_paise.is_some()
+            || p.occurred_on.is_some()
+            || p.merchant.is_some()
+            || p.remember
+        {
+            return Err(bad_request(
+                "Change funding separately from transaction details.",
+            ));
+        }
+        if saved {
+            if current.account_side != "spending"
+                || current.direction != "debit"
+                || !matches!(
+                    current.category.as_str(),
+                    "gifts" | "travel" | "personal_care" | "shopping" | "food" | "household"
+                )
+            {
+                return Err(bad_request(
+                    "Choose a personal debit in your spending account.",
+                ));
+            }
+            sqlx::query("INSERT OR IGNORE INTO savings_spends(txn_id, category) VALUES (?, ?)")
+                .bind(&current.txn_id)
+                .bind(&current.category)
+                .execute(&mut *db)
+                .await?;
+        } else {
+            sqlx::query("DELETE FROM savings_spends WHERE txn_id = ?")
+                .bind(&current.txn_id)
+                .execute(&mut *db)
+                .await?;
+        }
+        return Ok(UpdateResult {
+            status: true,
+            recategorized: 0,
+        });
+    }
     if let Some(extra) = p.personal_extra {
         if p.category.is_some() || p.amount_paise.is_some() || p.occurred_on.is_some() || p.merchant.is_some() || p.remember {
             return Err(bad_request("Change funding separately from transaction details."));

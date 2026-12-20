@@ -273,3 +273,56 @@ pub fn actions(f: &ActionsIn) -> Vec<Action> {
     }
     actions
 }
+
+/// Money stays in the reserve for the card. Only the difference crosses the bank boundary.
+/// The offset is a coverage decision, never a synthetic transfer or a payment to the issuer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
+pub struct DateTransfer {
+    pub reserve: String,
+    pub spending: String,
+    pub gap_paise: i64,
+    pub keep_for_cards_paise: i64,
+    pub net_paise: i64,
+}
+
+pub fn date_transfer(p: &super::Plan) -> Option<DateTransfer> {
+    use super::{cash::HeldKind, input::Role};
+    let gap = p.pots.dates.as_ref()?.held_back_paise;
+    if gap <= 0 || p.cash.free < 0 || p.in_hand.short_paise > 0 || p.cash.alloc_unfunded > 0 {
+        return None;
+    }
+    let reserve = p.accounts.iter().find(|a| {
+        Some(&a.account_id) == p.pots.savings.account_id.as_ref() && a.role == Role::Reserve
+    })?;
+    let spending = p.accounts.iter().find(|a| a.role == Role::Spending)?;
+    if reserve.gap.is_some() || reserve.free.paise < gap {
+        return None;
+    }
+    let mut cards = 0_i64;
+    for l in p.actions.iter().filter_map(|a| a.ledger.as_ref()) {
+        if l.kind != "card_bill"
+            || l.from_account_id.as_ref() != Some(&spending.account_id)
+            || l.to_account_id.as_ref() != Some(&reserve.account_id)
+        {
+            return None;
+        }
+        cards = cards.checked_add(l.amount_paise)?;
+    }
+    let held = p
+        .in_hand
+        .held
+        .iter()
+        .filter(|h| h.kind == HeldKind::Cards)
+        .map(|h| h.paise)
+        .sum::<i64>();
+    if cards != held || cards < 0 {
+        return None;
+    }
+    Some(DateTransfer {
+        reserve: reserve.name.clone(),
+        spending: spending.name.clone(),
+        gap_paise: gap,
+        keep_for_cards_paise: cards.min(gap),
+        net_paise: gap - cards,
+    })
+}

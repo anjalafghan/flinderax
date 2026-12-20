@@ -611,3 +611,51 @@ async fn dates_sms_credit_requires_unique_sender_account_amount_and_month() {
         .unwrap();
     check!(jan, Waiting);
 }
+
+#[tokio::test]
+async fn savings_funded_is_reversible_and_clears_on_refiling() {
+    let t = app().await;
+    let s = person(&t).await;
+    let p = seed_money(&t, &s).await;
+    exec(&t, &s, &p, "INSERT INTO transactions (txn_id, user_id, occurred_on, direction, amount_paise, category, account_id, source, dedupe_key)
+        VALUES ('{p}extra', '{u}', '2026-10-04', 'debit', 50000, 'gifts', '{p}hdfc', 'sms', '{p}don')").await;
+    let path = "/api/ingest/transactions/update";
+    let id = format!("{p}extra");
+    for (key, extra) in [
+        ("extra-on", true),
+        ("extra-off", false),
+        ("extra-again", true),
+    ] {
+        let body = serde_json::json!({"txn_id":id,"savings_funded":extra});
+        let res = t
+            .call(
+                Method::POST,
+                path,
+                &[("authorization", &s.bearer()), ("idempotency-key", key)],
+                Some(body),
+            )
+            .await;
+        assert_eq!(res.status, StatusCode::OK, "{}", res.text);
+        let mut conn = t.db.acquire().await.unwrap();
+        let input = load_input(&mut conn, &s.user_id, TODAY, 330)
+            .await
+            .unwrap_or_else(|e| panic!("{}", e.1));
+        let row = input.bank_rows.iter().find(|r| r.txn_id == id).unwrap();
+        assert_eq!(row.category, "gifts");
+        assert_eq!(row.spends, !extra);
+    }
+    exec(
+        &t,
+        &s,
+        &p,
+        "UPDATE transactions SET category='food' WHERE txn_id='{p}extra'",
+    )
+    .await;
+    assert_eq!(
+        t.scalar(&format!(
+            "SELECT COUNT(*) FROM savings_spends WHERE txn_id='{id}'"
+        ))
+        .await,
+        0
+    );
+}

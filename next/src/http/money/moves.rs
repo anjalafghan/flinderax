@@ -55,6 +55,8 @@ const DOUBLE_TAP_SECS: i64 = 10;
 
 #[derive(Deserialize, ts_rs::TS)]
 pub struct RecordMove {
+    #[ts(optional)]
+    pub date_offset: Option<bool>,
     /// `card_bill` | `allocation`
     pub kind: String,
     /// card_bill: `<card_id>:<bill due date>`; allocation: the pay period's start date
@@ -172,6 +174,36 @@ pub async fn record(State(state): State<AppState>, Extension((user_id, _)): User
             let since = to_rfc3339(now - Duration::seconds(DOUBLE_TAP_SECS));
             if let Some(id) = moves::recent_same(tx, &m, &since).await? {
                 return Ok(Json(MoveId { move_id: id, status: true }));
+            }
+        }
+        if p.date_offset == Some(true) {
+            let input =
+                crate::db::money::load_input(tx, &user_id, state.today(), state.utc_offset_minutes)
+                    .await?;
+            let plan = crate::rules::money::plan(&input);
+            let available = plan
+                .date_transfer
+                .as_ref()
+                .map_or(0, |n| n.keep_for_cards_paise);
+            let live = plan
+                .actions
+                .iter()
+                .filter_map(|a| a.ledger.as_ref())
+                .find(|l| l.kind == "card_bill");
+            let matches = live.is_some_and(|l| {
+                let first = l
+                    .parts
+                    .first()
+                    .map_or(l.amount_paise, |part| part.amount_paise);
+                l.key == p.key
+                    && p.amount_paise == available.min(first)
+                    && l.from_account_id == p.from_account_id
+                    && l.to_account_id == p.to_account_id
+            });
+            if p.mode != "already_covered" || p.kind != "card_bill" || !matches {
+                return Err(conflict(
+                    "The card or Dates amount changed. Refresh before confirming.",
+                ));
             }
         }
         if moving {

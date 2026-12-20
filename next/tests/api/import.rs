@@ -184,7 +184,7 @@ async fn balance_history_is_copied_not_regenerated() {
     // …and they are back afterwards.
     let triggers: Vec<String> = sqlx::query_scalar("SELECT name FROM sqlite_master WHERE type = 'trigger' ORDER BY name").fetch_all(&new).await.unwrap();
     // (The figure history has no triggers since S2-R50: the app writes it.)
-    assert_eq!(triggers, ["clear_personal_extra", "trg_accounts_balance_insert", "trg_accounts_balance_update"]);
+    assert_eq!(triggers, ["clear_personal_extra", "clear_savings_spend", "trg_accounts_balance_insert", "trg_accounts_balance_update"]);
     sqlx::query("UPDATE accounts SET balance_paise = balance_paise + 1 WHERE account_id = 'a_cash'").execute(&new).await.unwrap();
     assert_eq!(count(&new, "balance_history").await, old_ids.len() as u64 + 1);
 }

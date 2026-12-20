@@ -118,6 +118,9 @@ pub struct Plan {
     pub treat_jar: treat_jar::TreatJarOut,
     /// The four pots: Myself, Dates, Needs and Savings (Stage 5).
     pub pots: pots::Pots,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub date_transfer: Option<actions::DateTransfer>,
     /// The month in one sentence (S5-R10).
     pub month_line: String,
     /// Money that came into the spending account, still to say what it was (S7-T13).
@@ -221,11 +224,13 @@ pub(crate) fn plan_once(input: &PlanInput) -> Plan {
         week: Default::default(),
         treat_jar,
         pots: Default::default(),
+        date_transfer: None,
         month_line: String::new(),
         money_in: money_in::outs(input),
     };
     plan.pots = pots::pots(&plan, &input.goals);
     plan.pots.segments = pots::segments(&plan, &spending::spent_by_category(input, &plan.spending, plan.period.start, input.today));
+    plan.date_transfer = actions::date_transfer(&plan);
     plan.month_line = pots::month_line(&plan);
     plan
 }
