@@ -134,3 +134,15 @@ fn an_envelope_bought_on_a_card_is_not_myself_spending() {
     assert_eq!(i.cards[0].planned_paid, 500_000);
     assert_eq!(plan(&i).spending.personal_left_paise, before);
 }
+
+#[test]
+fn a_ledger_purchase_after_the_last_snapshot_pays_a_planned_want_once() {
+    let mut i = input();
+    let from = period_start(&i);
+    i.cards[0].last_updated = Some(date!(2026 - 12 - 03));
+    i.cards[0].evidence = Some(crate::rules::money::card_spend::CardEvidence {transaction_count: 1, ..Default::default()});
+    i.cards[0].spent_this_period = Some(244_400);
+    fill(&mut i, &[spend("t1", date!(2026 - 12 - 05), 244_400, "subscriptions")], from, TODAY);
+    assert_eq!(i.cards[0].planned_paid, 244_400);
+    assert_eq!(plan(&i).spending.spent_paise, 0);
+}

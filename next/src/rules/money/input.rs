@@ -209,7 +209,8 @@ pub struct CardIn {
     /// Already moved to the reserve (or marked as already there) for the current / next bill.
     pub due_covered: i64,
     pub next_covered: i64,
-    /// Spent on this card since the baseline snapshot; `None` when it can't be inferred.
+    pub evidence: Option<super::card_spend::CardEvidence>,
+    /// Net ledger spend, with a snapshot estimate for cards without payment rows.
     pub spent_this_period: Option<i64>,
     /// The date that baseline was taken. Spending before it is assumed to follow the pace of the
     /// allowance (we weren't watching yet).

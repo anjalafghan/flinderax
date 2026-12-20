@@ -107,7 +107,11 @@ fn card_bill_actions(f: &ActionsIn, actions: &mut Vec<Action>) {
             _ => format!("{}'s spends so far", c.name),
         };
         actions.push(Action {
-            text: format!("Move {} {} → {} for {}{}", format_inr(total), sn, rn, what, by),
+            text: if f.cash.free < 0 {
+                format!("Review {} in {} for {}{}. {} is short after holds.", format_inr(total), rn, what, by, sn)
+            } else {
+                format!("Move {} {} → {} for {}{}", format_inr(total), sn, rn, what, by)
+            },
             severity: urgency(today, due),
             ledger: Some(LedgerAction {
                 kind: "card_bill",
@@ -281,6 +285,7 @@ pub struct DateTransfer {
     pub reserve: String,
     pub spending: String,
     pub gap_paise: i64,
+    pub short_paise: i64,
     pub keep_for_cards_paise: i64,
     pub net_paise: i64,
 }
@@ -288,14 +293,18 @@ pub struct DateTransfer {
 pub fn date_transfer(p: &super::Plan) -> Option<DateTransfer> {
     use super::{cash::HeldKind, input::Role};
     let gap = p.pots.dates.as_ref()?.held_back_paise;
-    if gap <= 0 || p.cash.free < 0 || p.in_hand.short_paise > 0 || p.cash.alloc_unfunded > 0 {
+    // When card holds exhaust spending cash, Dates readiness is clamped at zero.
+    // Restore that omitted shortfall before offsetting cards against the Dates top-up.
+    let short = p.in_hand.short_paise;
+    let gross = gap.checked_add(short)?;
+    if gap <= 0 || short != p.cash.free.saturating_neg().max(0) || p.cash.alloc_unfunded > 0 {
         return None;
     }
     let reserve = p.accounts.iter().find(|a| {
         Some(&a.account_id) == p.pots.savings.account_id.as_ref() && a.role == Role::Reserve
     })?;
     let spending = p.accounts.iter().find(|a| a.role == Role::Spending)?;
-    if reserve.gap.is_some() || reserve.free.paise < gap {
+    if reserve.gap.is_some() || reserve.free.paise < gross {
         return None;
     }
     let mut cards = 0_i64;
@@ -315,14 +324,15 @@ pub fn date_transfer(p: &super::Plan) -> Option<DateTransfer> {
         .filter(|h| h.kind == HeldKind::Cards)
         .map(|h| h.paise)
         .sum::<i64>();
-    if cards != held || cards < 0 {
+    if cards != held || cards < short {
         return None;
     }
     Some(DateTransfer {
         reserve: reserve.name.clone(),
         spending: spending.name.clone(),
         gap_paise: gap,
-        keep_for_cards_paise: cards.min(gap),
-        net_paise: gap - cards,
+        short_paise: short,
+        keep_for_cards_paise: cards.min(gross),
+        net_paise: gross - cards,
     })
 }

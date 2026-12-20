@@ -10,7 +10,7 @@ use time::{Date, Duration, OffsetDateTime};
 use super::money::{answers::load_ledger, cards::card_snaps, Mode};
 use super::money::load_input_with;
 use crate::rules::money::plan;
-use crate::rules::money::spending::spend_amount;
+use crate::rules::money::card_spend::transaction_amount;
 use crate::rules::week::out;
 use crate::{
     http::error::AppError,
@@ -181,20 +181,14 @@ pub async fn load(conn: &mut SqliteConnection, user_id: &str, today: Date, perio
     let earlier: Vec<BankRow> = ledger.iter().filter(|r| r.on >= read_from && r.on < period_start).map(|r| r.bank_row(pass.contains(&r.txn_id), moved.contains(&r.txn_id))).collect();
 
     // S4-R12: each card's charges, counted the month's way; a payment to the card never counts.
-    let cards_in: Vec<cards::CardWeekIn> = card_snaps(conn, user_id, today, offset_minutes)
-        .await?
-        .into_iter()
-        .map(|(card_id, snaps)| {
-            let charges = rows
-                .iter()
-                .filter(|s| s.from_card && s.row.account_id == card_id)
-                .filter(|s| s.row.debit || s.row.category == "refund")
-                .map(|s| (s.row.on, spend_amount(&s.row, 0)))
-                .filter(|(_, a)| *a != 0)
-                .collect();
-            cards::CardWeekIn { snaps, charges }
-        })
-        .collect();
+    let mut by_card: std::collections::HashMap<_, _> = card_snaps(conn, user_id, today, offset_minutes)
+        .await?.into_iter().map(|(id, snaps)| (id, cards::CardWeekIn { snaps, charges: vec![] })).collect();
+    for r in rows.iter().filter(|r| r.from_card).map(|s| &s.row) {
+        if let Some(amount) = transaction_amount(r.debit, &r.category, r.amount) {
+            by_card.entry(r.account_id.clone()).or_default().charges.push((r.on, amount));
+        }
+    }
+    let cards_in: Vec<_> = by_card.into_values().collect();
     let card_days = cards::card_days(&cards_in, &periods, week_start_day);
     // S4-R13: every ended week not yet frozen takes its share as planned on its own last day.
     // With no income and no spending account no week is judged on money (S4-R14): no share needed.

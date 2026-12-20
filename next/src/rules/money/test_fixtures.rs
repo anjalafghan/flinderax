@@ -59,6 +59,7 @@ pub fn card(id: &str, name: &str, next_bill: i64) -> CardIn {
         pay_from: Some(KOTAK.into()),
         due_covered: 0,
         next_covered: 0,
+        evidence: None,
         spent_this_period: Some(0),
         tracked_since: Some(date!(2026 - 10 - 05)),
         statement_date: None,

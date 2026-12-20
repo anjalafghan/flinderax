@@ -1071,6 +1071,8 @@ export type BankCheck = { at: string, expected_paise: number, bank_paise: number
 
 export type Role = "spending" | "reserve" | "other";
 
+export type CardEvidence = { transaction_count: number, purchases_paise: number, refunds_paise: number, outstanding_paise: number | null, unbilled_paise: number | null, credits_paise: number | null, principal_paise: number, installment_paise: number, projected_due: boolean, };
+
 export type CardOut = { card_id: string, name: string, due_now_paise: number, due_date: string | null, next_bill_est_paise: number, next_due_date: string | null, pay_from_account_id: string | null, 
 /**
  * Already moved for the bill due / the next bill (never past the bill).
@@ -1079,7 +1081,7 @@ due_covered_paise: number, next_covered_paise: number,
 /**
  * Still to move to the account that pays it.
  */
-to_move_paise: number, spent_this_period_paise: number | null, last_updated: string | null, 
+to_move_paise: number, evidence?: CardEvidence, spent_this_period_paise: number | null, last_updated: string | null, 
 /**
  * The bill due now, split into its EMI part (held) and card spending (to move), S6-R1. `None`
  * without the card's statement and due days.
@@ -1155,7 +1157,7 @@ export type Action = { text: string,
  */
 severity: string, ledger: LedgerAction | null, };
 
-export type DateTransfer = { reserve: string, spending: string, gap_paise: number, keep_for_cards_paise: number, net_paise: number, };
+export type DateTransfer = { reserve: string, spending: string, gap_paise: number, short_paise: number, keep_for_cards_paise: number, net_paise: number, };
 
 export type LedgerAction = { 
 /**
@@ -1965,7 +1967,7 @@ due_covered_paise: number, next_covered_paise: number,
 /**
  * Still to move to the account that pays it.
  */
-to_move_paise: number, spent_this_period_paise: number | null, last_updated: string | null, 
+to_move_paise: number, evidence?: CardEvidence, spent_this_period_paise: number | null, last_updated: string | null, 
 /**
  * The bill due now, split into its EMI part (held) and card spending (to move), S6-R1. `None`
  * without the card's statement and due days.

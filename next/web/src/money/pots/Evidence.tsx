@@ -1,3 +1,4 @@
+import { CardMath } from "../cards/CardMath";
 import { Link } from "react-router-dom";
 import type { Plan } from "@/services/generated";
 import { useTxns } from "../transactions/api";
@@ -17,11 +18,11 @@ export function Evidence({ plan }: { plan: Plan }) {
   const saved = rows.filter((t) => t.savings_funded);
   const cards = plan.cards
     .map((card) => {
-      const debits = rows.filter((t) => t.card_id === card.card_id && t.direction === "debit");
-      const total = debits.reduce((sum, t) => sum + t.amount_paise, 0);
-      return { card, debits, total };
+      const debits = rows.filter((t) => t.card_id === card.card_id && (t.direction === "debit" || t.category === "refund"));
+
+      return { card, debits };
     })
-    .filter((c) => c.debits.length || c.card.spent_this_period_paise);
+    .filter((c) => c.debits.length || c.card.spent_this_period_paise || c.card.evidence?.outstanding_paise);
   return (
     <section className="joy-block" id="payment-check">
       <h2>
@@ -41,32 +42,30 @@ export function Evidence({ plan }: { plan: Plan }) {
               <span>
                 {shortDate(t.occurred_on)} · {t.note || t.category}
               </span>
-              <b>{inr(t.amount_paise)}</b>
+              <b>
+                {t.direction === "credit" ? "−" : ""}
+                {inr(t.amount_paise)}
+              </b>
             </div>
           ))}
         </details>
       )}
-      {cards.map(({ card, debits, total }) => (
-        <details key={card.card_id} open={total !== card.spent_this_period_paise}>
+      {cards.map(({ card, debits }) => (
+        <details key={card.card_id} open={Boolean(card.to_move_paise || card.evidence?.installment_paise)}>
           <summary>
-            {card.name} · {inr(total)} in debits
+            {card.name} · {card.spent_this_period_paise === null ? "Untracked" : inr(card.spent_this_period_paise) + " this period"}
           </summary>
-          <p>
-            {card.spent_this_period_paise === null ? "No snapshot estimate" : inr(card.spent_this_period_paise) + " from snapshots"}
-            {card.last_updated && " through " + shortDate(card.last_updated)}
-          </p>
-          {card.spent_this_period_paise !== null && total !== card.spent_this_period_paise && (
-            <p className="concern">
-              {inr(Math.abs(total - card.spent_this_period_paise))} difference. Check missing payments, refunds and statement dates. This is not a new
-              bill.
-            </p>
-          )}
+          <CardMath card={card} />
           {debits.map((t) => (
             <div key={t.txn_id} className="joy-line">
               <span>
-                {shortDate(t.occurred_on)} · {t.category.replaceAll("_", " ")}
+                {shortDate(t.occurred_on)} · {t.merchant && t.merchant + " · "}
+                {t.category.replaceAll("_", " ")}
               </span>
-              <b>{inr(t.amount_paise)}</b>
+              <b>
+                {t.direction === "credit" ? "−" : ""}
+                {inr(t.amount_paise)}
+              </b>
             </div>
           ))}
           <Link to={"/money/cards/" + card.card_id}>Check card ↗</Link>

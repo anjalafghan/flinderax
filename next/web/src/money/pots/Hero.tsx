@@ -108,7 +108,7 @@ export function Hero({ plan }: { plan: Plan }) {
                   <b>{inr(g.this_month_paise)}</b>
                 </div>
               ))}
-            <p>Usage includes estimates from card snapshots. If a statement is missing, your balance may change.</p>
+            <p>Card purchases count on their transaction date. Cards without purchase or refund records use a snapshot estimate when available.</p>
             <Link to="/money#payment-check">Compare card charges ↗</Link>
           </details>
         )}

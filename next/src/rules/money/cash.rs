@@ -142,6 +142,9 @@ pub struct CardOut {
     pub next_covered_paise: i64,
     /// Still to move to the account that pays it.
     pub to_move_paise: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub evidence: Option<super::card_spend::CardEvidence>,
     pub spent_this_period_paise: Option<i64>,
     #[ts(type = "string | null")]
     pub last_updated: Option<Date>,
@@ -163,6 +166,7 @@ pub fn card_out(c: &CardIn) -> CardOut {
         due_covered_paise: c.due_covered.clamp(0, c.due_now.max(0)),
         next_covered_paise: c.next_covered.clamp(0, c.next_bill_est.max(0)),
         to_move_paise: to_move,
+        evidence: c.evidence.clone(),
         spent_this_period_paise: c.spent_this_period,
         last_updated: c.last_updated,
         bill_split: super::card_emis::bill_split(c),

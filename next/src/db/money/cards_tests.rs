@@ -31,11 +31,17 @@ async fn emis_load_with_their_month_and_age_like_the_bills() {
         "as stored, in the order they were added, each with the month it speaks for"
     );
     // The bills age the same rows: one query, one fallback.
-    let sums = emi_sums(&mut c, "u", today).await.unwrap();
     for e in &emis {
         let (m, r, _) = emi_effective(e.monthly, e.remaining, e.months_left, e.as_of_month, month_index(today));
-        assert_eq!(sums[&e.card_id], (m, r), "{}", e.card_id);
+        assert_eq!(emi_sums(&emis, &e.card_id, today), (m, r), "{}", e.card_id);
     }
+    // A January preview must use December principal with December outstanding.
+    sqlx::query("UPDATE cards SET statement_day=22,due_day=13 WHERE card_id='visa'").execute(&mut *c).await.unwrap();
+    sqlx::query("INSERT INTO card_snapshots(snapshot_id,card_id,total_due_paise,outstanding_paise,created_at) VALUES ('dec','visa',0,1200000,'2026-12-20T10:00:00Z')")
+        .execute(&mut *c).await.unwrap();
+    let bills = load_breakdowns(&mut c, "u", Some("visa"), date!(2027 - 01 - 02), 330).await.unwrap();
+    assert!(bills[0].evidence.projected_due);
+    assert_eq!(bills[0].due_now_paise, 1_200_000 - 733_333 + 400_000);
     // The card form reads the same query (S3-R13): one card's, aged, never someone else's.
     let rows = emi_rows(&mut c, "u", "visa", today).await.unwrap();
     let (m, r, left) = emi_effective(400_000, 1_100_000, 3, 2026 * 12 + 10, month_index(today));

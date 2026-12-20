@@ -3,6 +3,51 @@
 
 use time::Date;
 
+/// Purchases and merchant refunds are spending evidence. A bill payment only settles debt.
+pub fn transaction_amount(debit: bool, category: &str, amount: i64) -> Option<i64> {
+    if debit && crate::rules::alerts::is_spending(category) && category != "emi" {
+        Some(amount)
+    } else if !debit && category == "refund" {
+        Some(amount.saturating_neg())
+    } else {
+        None
+    }
+}
+
+/// Independent bank figures used to explain a forecast. Never sum them with purchases.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, ts_rs::TS)]
+pub struct CardEvidence {
+    pub transaction_count: i64,
+    pub purchases_paise: i64,
+    pub refunds_paise: i64,
+    pub outstanding_paise: Option<i64>,
+    pub unbilled_paise: Option<i64>,
+    pub credits_paise: Option<i64>,
+    pub principal_paise: i64,
+    pub installment_paise: i64,
+    pub projected_due: bool,
+}
+
+impl CardEvidence {
+    pub fn count(&mut self, rows: &[super::input::CardRow], id: &str) {
+        for r in rows.iter().filter(|r| r.card_id == id) {
+            if let Some(amount) = transaction_amount(r.debit, &r.category, r.amount) {
+                self.transaction_count += 1;
+                if amount >= 0 {
+                    self.purchases_paise = self.purchases_paise.saturating_add(amount);
+                } else {
+                    self.refunds_paise = self.refunds_paise.saturating_sub(amount);
+                }
+            }
+        }
+    }
+
+    pub fn net(&self) -> Option<i64> {
+        (self.transaction_count > 0).then(|| self.purchases_paise.saturating_sub(self.refunds_paise).max(0))
+    }
+}
+
+
 use super::calendar::{day_in_month_offset, due_date_for, last_statement_date, month_index};
 use super::input::CommitmentIn;
 
@@ -237,5 +282,39 @@ mod tests {
         assert_eq!(lone.spent(date!(2026 - 11 - 30), date!(2026 - 12 - 24)).map(|s| s.0), Some(0));
         let no_days = CardSnaps { cycle: None, ..main_card(vec![snap(date!(2026 - 11 - 29), 0, 0), snap(date!(2026 - 12 - 24), 381_500, 381_500)]) };
         assert_eq!(no_days.spent(date!(2026 - 11 - 30), date!(2026 - 12 - 24)).map(|s| s.0), Some(381_500));
+    }
+}
+
+#[cfg(test)]
+mod ledger_tests {
+    use super::*;
+    use crate::rules::money::input::CardRow;
+    use time::macros::date;
+
+    #[test]
+    fn purchases_and_refunds_are_separate_from_bills_and_other_cards() {
+        let row = |id: &str, debit, category: &str, amount| CardRow {
+            card_id: id.into(), on: date!(2026-12-19), txn_id: String::new(), debit, category: category.into(), amount,
+        };
+        let rows = [
+            row("a", true, "food", 41900), row("a", true, "dates", 119800), row("a", true, "dates", 338410),
+            row("a", true, "food", 36700), row("a", false, "transfer", 5824900), row("a", true, "emi", 381500),
+            row("a", true, "emi_purchase", 3202782), row("b", true, "food", 49019), row("b", false, "refund", 9019),
+        ];
+        let mut a = CardEvidence::default();
+        a.count(&rows, "a");
+        assert_eq!((a.transaction_count, a.net()), (4, Some(536810)));
+        let mut b = CardEvidence::default();
+        b.count(&rows, "b");
+        assert_eq!(b.net(), Some(40000));
+        assert_eq!(CardEvidence::default().net(), None);
+    }
+
+    #[test]
+    fn prior_bill_credit_does_not_hide_outstanding_or_double_count_an_emi() {
+        use crate::rules::money::cards::{card_amounts, CardNumbers};
+        let bill = card_amounts(CardNumbers { total_due: 0, outstanding: 1570728, unbilled_net: Some(787493 - 5824900),
+            emi_remaining: 747582, emi_monthly: 381500, pending_charges: 0 });
+        assert_eq!((bill.due_now_paise, bill.next_bill_est_paise), (0, 823146 + 381500));
     }
 }

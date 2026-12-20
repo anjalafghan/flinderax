@@ -193,7 +193,7 @@
             "to_account_id": "kotak"
           },
           "severity": "warn",
-          "text": "Move ₹35,067 HDFC → KOTAK for VISA's bill (₹12,000) and spends since (₹23,067), pay by 13 Oct"
+          "text": "Review ₹35,067 in KOTAK for VISA's bill (₹12,000) and spends since (₹23,067), pay by 13 Oct. HDFC is short after holds."
         },
         {
           "ledger": {
@@ -5298,7 +5298,7 @@
             "to_account_id": "kotak"
           },
           "severity": "warn",
-          "text": "Move ₹35,067 HDFC → KOTAK for VISA's bill (₹12,000) and spends since (₹23,067), pay by 13 Oct"
+          "text": "Review ₹35,067 in KOTAK for VISA's bill (₹12,000) and spends since (₹23,067), pay by 13 Oct. HDFC is short after holds."
         },
         {
           "ledger": {
@@ -6206,7 +6206,7 @@
             "to_account_id": "kotak"
           },
           "severity": "warn",
-          "text": "Move ₹35,067 HDFC → KOTAK for VISA's bill (₹12,000) and spends since (₹23,067), pay by 13 Oct"
+          "text": "Review ₹35,067 in KOTAK for VISA's bill (₹12,000) and spends since (₹23,067), pay by 13 Oct. HDFC is short after holds."
         },
         {
           "ledger": {
@@ -7104,7 +7104,7 @@
             "to_account_id": "kotak"
           },
           "severity": "warn",
-          "text": "Move ₹35,067 HDFC → KOTAK for VISA's bill (₹12,000) and spends since (₹23,067), pay by 13 Oct"
+          "text": "Review ₹35,067 in KOTAK for VISA's bill (₹12,000) and spends since (₹23,067), pay by 13 Oct. HDFC is short after holds."
         },
         {
           "ledger": {
@@ -10277,7 +10277,7 @@
             "to_account_id": "kotak"
           },
           "severity": "warn",
-          "text": "Move ₹35,067 HDFC → KOTAK for VISA's bill (₹12,000) and spends since (₹23,067), pay by 13 Oct"
+          "text": "Review ₹35,067 in KOTAK for VISA's bill (₹12,000) and spends since (₹23,067), pay by 13 Oct. HDFC is short after holds."
         },
         {
           "ledger": {
@@ -11165,7 +11165,7 @@
             "to_account_id": "kotak"
           },
           "severity": "warn",
-          "text": "Move ₹23,067 HDFC → Kotak for Main HDFC's spends so far, pay by 13 Nov"
+          "text": "Review ₹23,067 in Kotak for Main HDFC's spends so far, pay by 13 Nov. HDFC is short after holds."
         },
         {
           "ledger": {
@@ -11177,7 +11177,7 @@
             "to_account_id": "kotak"
           },
           "severity": "warn",
-          "text": "Move ₹4,975 HDFC → Kotak for HDFC UPI's spends so far, pay by 13 Nov"
+          "text": "Review ₹4,975 in Kotak for HDFC UPI's spends so far, pay by 13 Nov. HDFC is short after holds."
         },
         {
           "ledger": {

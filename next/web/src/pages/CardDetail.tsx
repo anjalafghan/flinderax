@@ -1,3 +1,4 @@
+import { CardMath } from "@/money/cards/CardMath";
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 
@@ -64,10 +65,11 @@ export default function CardDetailPage() {
             )}
             <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
               <Kpi label="Owed" value={formatPaiseFixed(card.data.last_total_due_paise)} />
-              <Kpi label="Statement due" value={b ? formatPaiseFixed(b.due_now_paise) : "…"} />
-              <Kpi label="Not yet billed" value={b ? formatPaiseFixed(b.next_bill_est_paise) : "…"} />
+              <Kpi label={b?.evidence?.projected_due ? "Projected due":"Statement due"} value={b ? formatPaiseFixed(b.due_now_paise) : "…"} />
+              <Kpi label={b?.evidence?"Next estimate":"Not yet billed"} value={b ? formatPaiseFixed(b.next_bill_est_paise) : "…"} />
               <Kpi label="Read" value={b?.snapshot_at ? readWhen(b.snapshot_at) : "never"} />
             </div>
+            {b?.evidence && <CardMath card={b}/>}
             <LimitUsed owedPaise={card.data.last_total_due_paise} limitPaise={card.data.credit_limit_paise} />
           </Panel>
           {editing && <CardForm card={card.data} onDone={() => setEditing(false)} />}

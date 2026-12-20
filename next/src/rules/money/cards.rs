@@ -28,7 +28,10 @@ pub struct CardAmounts {
 }
 
 pub fn card_amounts(n: CardNumbers) -> CardAmounts {
-    match n.unbilled_net {
+    // Some banks include last statement payments in credited-so-far. When that would
+    // erase a positive non-loan balance, project from outstanding and the EMI schedule.
+    let non_loan = n.outstanding.saturating_sub(n.total_due).saturating_sub(n.emi_remaining);
+    match n.unbilled_net.filter(|&net| !(net < 0 && non_loan > 0)) {
         Some(unbilled) => {
             let unbilled = unbilled.max(0);
             CardAmounts {

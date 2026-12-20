@@ -192,6 +192,7 @@ fn card(due_now: i64, due_covered: i64, next: i64, next_covered: i64) -> CardIn 
         pay_from: Some("kotak".into()),
         due_covered,
         next_covered,
+        evidence: None,
         spent_this_period: Some(next),
         tracked_since: Some(date!(2026 - 11 - 30)),
         statement_date: None,

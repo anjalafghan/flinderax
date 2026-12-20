@@ -24,6 +24,8 @@ pub const PENDING_DAYS: i64 = 30;
 /// One card's bills, as the old breakdown gave them.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct CardBreakdown {
+    #[serde(skip)]
+    pub evidence: crate::rules::money::card_spend::CardEvidence,
     pub card_id: String,
     pub card_name: String,
     pub due_now_paise: i64,
@@ -78,17 +80,15 @@ pub async fn load_emis(conn: &mut SqliteConnection, user_id: &str, today: Date) 
     Ok(emi_query(conn, user_id, None, today).await?.into_iter().map(|(_, _, e)| e).collect())
 }
 
-/// Each card's EMIs aged to `today`'s month: card id -> (this month's instalments, principal still owed).
-async fn emi_sums(conn: &mut SqliteConnection, user_id: &str, today: Date) -> sqlx::Result<HashMap<String, (i64, i64)>> {
-    let now = month_index(today);
-    let mut out: HashMap<String, (i64, i64)> = HashMap::new();
-    for e in load_emis(conn, user_id, today).await? {
-        let (monthly, remaining, _) = emi_effective(e.monthly, e.remaining, e.months_left, e.as_of_month, now);
-        let sum = out.entry(e.card_id).or_default();
+/// Keep the loan and outstanding balance on the same date, even after a statement rolls.
+fn emi_sums(emis: &[EmiIn], card_id: &str, on: Date) -> (i64, i64) {
+    let mut sum = (0_i64, 0_i64);
+    for e in emis.iter().filter(|e| e.card_id == card_id) {
+        let (monthly, remaining, _) = emi_effective(e.monthly, e.remaining, e.months_left, e.as_of_month, month_index(on));
         sum.0 = sum.0.saturating_add(monthly);
         sum.1 = sum.1.saturating_add(remaining);
     }
-    Ok(out)
+    sum
 }
 
 type CardRow = (String, String, Option<i64>, Option<i64>, Option<String>, Option<i64>, Option<i64>, Option<i64>, Option<i64>, Option<String>);
@@ -119,7 +119,7 @@ async fn breakdowns(conn: &mut SqliteConnection, user_id: &str, only_card: Optio
     .bind(at)
     .fetch_all(&mut *conn)
     .await?;
-    let emis = emi_sums(&mut *conn, user_id, today).await?;
+    let emis = load_emis(&mut *conn, user_id, today).await?;
     let since = (today - Duration::days(PENDING_DAYS)).to_string();
     let pending: HashMap<String, i64> = sqlx::query_as::<_, (String, i64)>(
         "SELECT p.card_id, SUM(p.amount_paise) FROM pending_charges p JOIN cards c ON c.card_id = p.card_id
@@ -138,7 +138,8 @@ async fn breakdowns(conn: &mut SqliteConnection, user_id: &str, only_card: Optio
     Ok(cards
         .into_iter()
         .map(|(card_id, card_name, statement_day, due_day, pay_from, unbilled_spent, unbilled_credit, total_due, outstanding, snapshot_at)| {
-            let (emi_monthly, emi_remaining) = emis.get(&card_id).copied().unwrap_or((0, 0));
+            let read_on = snapshot_at.as_deref().and_then(|t| local_day_of(t, offset_minutes));
+            let (emi_monthly, emi_remaining) = emi_sums(&emis, &card_id, read_on.unwrap_or(today));
             let pending_charges = pending.get(&card_id).copied().unwrap_or(0);
             let unbilled_net = unbilled_spent.map(|spent| spent.saturating_sub(unbilled_credit.unwrap_or(0)));
             let mut amounts = card_amounts(CardNumbers {
@@ -151,10 +152,11 @@ async fn breakdowns(conn: &mut SqliteConnection, user_id: &str, only_card: Optio
             });
             let cycle = statement_day.zip(due_day).and_then(|(sd, dd)| Some((u8::try_from(sd).ok()?, u8::try_from(dd).ok()?)));
             // Last read before the latest statement closed: what was unbilled is now the bill.
-            let read_on = snapshot_at.as_deref().and_then(|t| local_day_of(t, offset_minutes));
+            let mut projected_due = false;
             if let (Some(sd), Some(read_on)) = (statement_day.and_then(|d| u8::try_from(d).ok()), read_on)
                 && read_on < last_statement_date(today, sd)
             {
+                projected_due = true;
                 amounts = after_statement(amounts, pending_charges);
             }
             let (statement_date, due_date, next_statement, next_due) = match cycle {
@@ -165,6 +167,11 @@ async fn breakdowns(conn: &mut SqliteConnection, user_id: &str, only_card: Optio
                 None => (None, None, None, None),
             };
             CardBreakdown {
+                evidence: crate::rules::money::card_spend::CardEvidence {
+                    outstanding_paise: outstanding, unbilled_paise: unbilled_spent, credits_paise: unbilled_credit,
+                    principal_paise: emi_remaining, installment_paise: emi_monthly, projected_due,
+                    ..Default::default()
+                },
                 card_id,
                 card_name,
                 due_now_paise: amounts.due_now_paise,
@@ -200,14 +207,14 @@ pub async fn card_snaps(conn: &mut SqliteConnection, user_id: &str, today: Date,
     .bind(user_id)
     .fetch_all(&mut *conn)
     .await?;
-    let emis = emi_sums(&mut *conn, user_id, today).await?;
+    let emis = load_emis(&mut *conn, user_id, today).await?;
     // S6-R1: what a statement bills of a card's EMIs is savings, never card spending.
     let card_emis: Vec<crate::rules::money::input::CommitmentIn> =
         super::commitments::load_commitments(&mut *conn, user_id).await?.into_iter().filter(|c| c.is_card_emi()).collect();
     let mut by_card: HashMap<String, CardSnaps> = HashMap::new();
     for (card_id, total_due, outstanding, us, uc, created_at, is_starting, sd, dd, card_created) in rows {
         let Some(date) = local_day_of(&created_at, offset_minutes) else { continue };
-        let loan = emis.get(&card_id).map_or(0, |e| e.1);
+        let (_, loan) = emi_sums(&emis, &card_id, date);
         let entry = by_card.entry(card_id.clone()).or_insert_with(|| CardSnaps {
             snaps: Vec::new(),
             cycle: sd.zip(dd).and_then(|(a, b)| Some((u8::try_from(a).ok()?, u8::try_from(b).ok()?))),
@@ -253,7 +260,7 @@ pub async fn card_spends(conn: &mut SqliteConnection, user_id: &str, from: Date,
     let rows: Vec<(String, String, String, String, i64, String)> = sqlx::query_as(
         "SELECT t.txn_id, t.card_id, t.occurred_on, t.direction, t.amount_paise, t.category
            FROM transactions t JOIN cards c ON c.card_id = t.card_id
-          WHERE t.user_id = ?1 AND c.user_id = ?1 AND t.occurred_on >= ?2 AND t.occurred_on <= ?3
+          WHERE t.user_id = ?1 AND c.user_id = ?1 AND t.account_id IS NULL AND t.occurred_on >= ?2 AND t.occurred_on <= ?3
           ORDER BY t.occurred_on, t.txn_id",
     )
     .bind(user_id)

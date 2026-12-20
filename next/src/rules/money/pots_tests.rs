@@ -378,6 +378,15 @@ fn only_net_opposing_card_and_date_moves_on_the_same_accounts() {
     p.pots.dates.as_mut().unwrap().held_back_paise = 10000;
     let n = date_transfer(&p).unwrap();
     assert_eq!((n.net_paise, n.keep_for_cards_paise), (-6800, 10000));
+    p.in_hand.short_paise = 638829;
+    p.cash.free = -638829;
+    p.in_hand.held[0].paise = 823146;
+    p.actions[0].ledger.as_mut().unwrap().amount_paise = 823146;
+    p.pots.dates.as_mut().unwrap().held_back_paise = 390674;
+    assert!(date_transfer(&p).is_none(), "reserve cannot cover both");
+    p.accounts.iter_mut().find(|a| a.account_id == KOTAK).unwrap().free.paise = 1029503;
+    let n = date_transfer(&p).unwrap();
+    assert_eq!((n.net_paise, n.keep_for_cards_paise), (206357, 823146));
     p.actions[0].ledger.as_mut().unwrap().to_account_id = None;
     assert!(date_transfer(&p).is_none());
 }

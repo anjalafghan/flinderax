@@ -76,6 +76,7 @@ fn card(due: Date, due_now: i64, covered: i64) -> CardIn {
         pay_from: Some("kotak".into()),
         due_covered: covered,
         next_covered: 0,
+        evidence: None,
         spent_this_period: None,
         tracked_since: None,
         statement_date: None,

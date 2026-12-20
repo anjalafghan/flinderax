@@ -183,7 +183,7 @@ fn card_bills_become_move_buttons() {
     assert_eq!(moves.len(), 2);
     assert_eq!((moves[0].amount_paise, moves[0].key.as_str()), (2_306_700, "c1:2026-11-13"));
     assert_eq!((moves[0].from_account_id.as_deref(), moves[0].to_account_id.as_deref()), (Some(HDFC), Some(KOTAK)));
-    assert!(p.actions.iter().any(|a| a.text == "Move ₹23,067 HDFC → Kotak for Main HDFC's spends so far, pay by 13 Nov"));
+    assert!(p.actions.iter().any(|a| a.text == "Review ₹23,067 in Kotak for Main HDFC's spends so far, pay by 13 Nov. HDFC is short after holds."));
     assert!(plan(&settled()).actions.iter().filter_map(|a| a.ledger.as_ref()).all(|l| l.kind != "card_bill"));
 }
 
@@ -475,7 +475,7 @@ fn a_wallet_never_stands_in_for_the_spending_account() {
     for l in &ledgers {
         assert_eq!((l.kind, l.from_account_id.as_deref(), l.to_account_id.as_deref()), (l.kind, Some(HDFC), Some(KOTAK)));
     }
-    assert!(p.actions.iter().any(|a| a.text == "Move ₹23,067 HDFC → Kotak for Main HDFC's spends so far, pay by 13 Nov"), "named after the spending account");
+    assert!(p.actions.iter().any(|a| a.text == "Review ₹23,067 in Kotak for Main HDFC's spends so far, pay by 13 Nov. HDFC is short after holds."), "named after the spending account");
 
     // A card paid from the wallet: still moved to the reserve.
     let mut j = fixture();

@@ -1,5 +1,4 @@
-//! Wants and needs paid by a card (S6-R1, fix round 1). Card spending is read from the card's
-//! snapshots, so a planned payment the card pays (Claude, ₹2,444 a month on Main Card) would count
+//! Wants and needs paid by a card (S6-R1, fix round 1). A planned payment the card pays (Claude, ₹2,444 a month on Main Card) would count
 //! twice: once in its bucket, and again as Myself spending when the card is swiped. Like a spread
 //! payment paid down by bank debits of its category (`spending::spend_seen`), a card-paid want or
 //! need is paid down by its card's spends of its category this pay period, oldest first, up to what
@@ -22,9 +21,7 @@ fn owed(c: &CommitmentIn, from: Date, to: Date) -> i64 {
 }
 
 /// Fills each card's [`super::input::CardIn::planned_paid`] and `paid_payments` for the pay period
-/// `[from, to]` from its `rows` and its envelopes bought on it. Only what the card's snapshots
-/// already count is taken off (I3): spends after its baseline and up to its latest snapshot, so a
-/// swipe the snapshots don't show yet lowers neither Myself nor the payment.
+/// `[from, to]`. Ledger purchases are effective on their own day, even after the last snapshot.
 pub fn fill(input: &mut PlanInput, rows: &[CardRow], from: Date, to: Date) {
     let payments: Vec<&CommitmentIn> = input
         .commitments
@@ -34,9 +31,9 @@ pub fn fill(input: &mut PlanInput, rows: &[CardRow], from: Date, to: Date) {
     for card in &mut input.cards {
         card.planned_paid = 0;
         card.paid_payments.clear();
-        let (Some(base), Some(last)) = (card.tracked_since, card.last_updated) else { continue };
-        let seen = |on: Date| on >= from && on <= to && on > base && on <= last;
-        let mut order: Vec<&CardRow> = rows.iter().filter(|r| r.debit && r.card_id == card.card_id && seen(r.on)).collect();
+        let ledger = card.evidence.as_ref().is_some_and(|e| e.transaction_count > 0);
+        let seen = |on: Date| on >= from && on <= to && (ledger || card.tracked_since.zip(card.last_updated).is_some_and(|(base,last)| on > base && on <= last));
+        let mut order: Vec<&CardRow> = rows.iter().filter(|r| r.debit && r.card_id == card.card_id && seen(r.on) && super::card_spend::transaction_amount(true, &r.category, r.amount).is_some()).collect();
         order.sort_by(|a, b| (a.on, &a.txn_id).cmp(&(b.on, &b.txn_id)));
         let mut used = vec![0i64; order.len()];
         for c in payments.iter().filter(|c| c.card_id.as_deref() == Some(card.card_id.as_str())) {

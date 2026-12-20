@@ -116,6 +116,7 @@ pub(crate) async fn load_input_with(conn: &mut SqliteConnection, user_id: &str, 
         .map(|b| CardIn {
             due_covered: covered(&moves::bill_key(&b.card_id, b.due_date)),
             next_covered: covered(&moves::bill_key(&b.card_id, b.next_due_date)),
+            evidence: Some(b.evidence),
             spent_this_period: spent.get(&b.card_id).map(|s| s.0),
             tracked_since: spent.get(&b.card_id).map(|s| s.1),
             // Filled from the payments list once the input is read (`card_emis::fill`).
@@ -259,6 +260,15 @@ pub(crate) async fn load_input_with(conn: &mut SqliteConnection, user_id: &str, 
     crate::rules::money::card_emis::fill(&mut input);
     // A want or need a card pays is paid down by its spends, not counted as Myself (S6-R1).
     let card_rows = cards::card_spends(conn, user_id, period.start, today).await?;
+    for card in &mut input.cards {
+        if let Some(evidence) = &mut card.evidence {
+            evidence.count(&card_rows, &card.card_id);
+            if let Some(net) = evidence.net() {
+                card.spent_this_period = Some(net);
+                card.tracked_since = Some(period.start);
+            }
+        }
+    }
     crate::rules::money::card_paid::fill(&mut input, &card_rows, period.start, today);
     Ok(input)
 }

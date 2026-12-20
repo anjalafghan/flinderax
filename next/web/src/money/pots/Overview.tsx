@@ -47,7 +47,7 @@ export function Locations({ plan }: { plan: Plan }) {
           <Link key={c.card_id} className="joy-line" to={"/money/cards/" + c.card_id}>
             <span>
               {c.name}
-              <small>Due now · Next estimate {inr(c.next_bill_est_paise)}</small>
+              <small>{c.evidence?.projected_due ? "Projected due" : "Due now"} · Next estimate {inr(c.next_bill_est_paise)}</small>
             </span>
             <b>{inr(c.due_now_paise)}</b>
             <ArrowUpRight size={15} />

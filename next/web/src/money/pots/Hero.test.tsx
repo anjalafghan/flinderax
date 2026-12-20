@@ -103,7 +103,7 @@ test("the combined suggestion shows the offset once and clears for a smaller out
   const p = withPots({ dates: { ...pots.dates!, left_paise: 177517, held_back_paise: 217657 } });
   show({
     ...p,
-    date_transfer: { reserve: "Kotak", spending: "HDFC", gap_paise: 217657, keep_for_cards_paise: 16800, net_paise: 200857 },
+    date_transfer: { reserve: "Kotak", spending: "HDFC", gap_paise: 217657, short_paise: 0, keep_for_cards_paise: 16800, net_paise: 200857 },
     spending: { ...p.spending, dates: { allowance_paise: 1600000, spent_paise: 1204826, left_paise: 395174 } },
   });
   expect(screen.getByText("₹2,008.57")).toBeTruthy();

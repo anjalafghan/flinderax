@@ -80,6 +80,7 @@ fn card(id: &str, due: i64, due_date: Option<Date>, next: i64, next_date: Option
         pay_from: if id == "visa" { Some("kotak".into()) } else { None },
         due_covered: covered.0 * 100,
         next_covered: covered.1 * 100,
+        evidence: None,
         spent_this_period: spent.map(|s| s * 100),
         tracked_since: Some(date!(2026 - 10 - 08)),
         statement_date: None,

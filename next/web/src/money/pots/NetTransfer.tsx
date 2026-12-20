@@ -4,7 +4,7 @@ import { inr } from "../format";
 
 export function NetTransfer({ net, review = true }: { net: DateTransfer; review?: boolean }) {
   const reverse = net.net_paise < 0;
-  const cards = net.gap_paise - net.net_paise;
+  const cards = net.gap_paise + net.short_paise - net.net_paise;
   return (
     <div className="net-route">
       <small>{cards > 0 ? "One net transfer" : "Dates top-up"} · Bank preview</small>
@@ -17,7 +17,7 @@ export function NetTransfer({ net, review = true }: { net: DateTransfer; review?
       {cards > 0 && (
         <>
           <p>
-            {inr(net.gap_paise)} for Dates − {inr(cards)} for cards = {inr(net.net_paise)} toward {net.spending}.
+            {inr(net.gap_paise)} for Dates {net.short_paise > 0 && <>+ {inr(net.short_paise)} short after holds </>}− {inr(cards)} for cards = {inr(net.net_paise)} toward {net.spending}.
           </p>
           <p>
             Keep {inr(net.keep_for_cards_paise)} in {net.reserve} for cards. Confirm coverage first, then move only the remaining difference.
