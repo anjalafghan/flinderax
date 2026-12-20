@@ -71,8 +71,8 @@ test("Today shows safe to spend and the Myself and Dates pots, at 375 px", async
   await setUp(page, { dates: true });
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Safe to spend" })).toBeVisible();
-  await expect(page.getByRole("button", { name: /^Myself:/ })).toBeVisible();
-  await expect(page.getByRole("button", { name: /^Dates:/ })).toBeVisible();
+  await expect(page.getByRole("link", { name: /^Myself:/ })).toBeVisible();
+  await expect(page.getByRole("link", { name: /^Dates:/ })).toBeVisible();
   await expectNoSidewaysScroll(page, "Today");
   await expectTapTargets(page, "Today");
 });
