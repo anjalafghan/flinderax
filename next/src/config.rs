@@ -28,7 +28,7 @@ pub struct Config {
     pub photos_dir: PathBuf,
     /// `WEATHER_FAKE_PERCENT`, for design work: pretend tonight's rain chance is this.
     pub weather_fake_percent: Option<u8>,
-    /// `JOY_MCP_ENTRY`: the Claude connector's script (`mcp/src/http.ts`). Unset or blank, `/mcp`
+    /// `JOY_MCP_ENTRY`: the Claude connector's script (`mcp/src/http.ts`, bundled to `/app/mcp/http.js` in the image). Unset or blank, `/mcp`
     /// is a 404 (`http/mcp_proxy.rs`).
     pub mcp_entry: Option<String>,
     /// `JOY_MCP_BUN`: the Bun that runs it (default `bun`).

@@ -3,13 +3,12 @@
 #
 # Fly runs linux/amd64. Every build stage runs on the machine doing the build ($BUILDPLATFORM) and
 # cross-compiles for the target, so on an Apple-silicon Mac nothing heavy runs under emulation.
-# Only the runtime stage and the small `mcp` stage (which provides the amd64 bun binary) are the
-# target platform. Same shape as the old app's root Dockerfile; keep the two in step until the old
-# one goes.
+# Only the runtime stage and the small `bun` stage (which provides the amd64 bun binary) are the
+# target platform.
 
 # The web app, built with Bun. Its output is the same on any platform.
 # Pinned so a rebuild is the same build; bump on purpose (bun matches the local bun.lock writer).
-FROM --platform=$BUILDPLATFORM oven/bun:1.4.1 AS frontend
+FROM --platform=$BUILDPLATFORM oven/bun:1.4.5 AS frontend
 WORKDIR /app/web
 COPY web/package.json web/bun.lock ./
 RUN bun install --frozen-lockfile
@@ -17,12 +16,16 @@ COPY web/ ./
 RUN bun run build && sh split-static.sh dist dist-static
 
 # The Claude connector (mcp/src/http.ts): joy runs it under Bun on loopback and forwards /mcp to it.
-# Target platform on purpose: the bun binary copied out of here must be the one that runs on Fly.
-FROM oven/bun:1.4.1 AS mcp
+# Bundled into one file, so the image carries no node_modules (26 MB -> 0.4 MB). Same on any platform.
+FROM --platform=$BUILDPLATFORM oven/bun:1.4.5 AS mcp
 WORKDIR /app/mcp
 COPY mcp/package.json mcp/bun.lock ./
-RUN bun install --production --frozen-lockfile
+RUN bun install --frozen-lockfile
 COPY mcp/src ./src
+RUN bun build src/http.ts --target=bun --minify-syntax --minify-whitespace --outfile http.js
+
+# The bun binary that runs it: target platform on purpose, so it is the one that runs on Fly.
+FROM oven/bun:1.4.5 AS bun
 
 # The Rust server. Rust matches the local toolchain; bookworm matches the runtime image below.
 FROM --platform=$BUILDPLATFORM lukemathwalker/cargo-chef:0.1.78-rust-1.99.1-bookworm AS chef
@@ -69,7 +72,7 @@ COPY --from=planner /app/recipe.json recipe.json
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/usr/local/cargo/git \
     --mount=type=cache,target=/root/.cache \
-    cargo chef cook --profile deploy --zigbuild --target "$(cat /rust-target)" --recipe-path recipe.json
+    cargo chef cook --release --zigbuild --target "$(cat /rust-target)" --recipe-path recipe.json
 
 COPY . .
 # Compile-time SQL checks use the committed .sqlx data.
@@ -77,8 +80,8 @@ ENV SQLX_OFFLINE=true
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/usr/local/cargo/git \
     --mount=type=cache,target=/root/.cache \
-    cargo zigbuild --profile deploy --bin joy --target "$(cat /rust-target)" \
-    && cp "target/$(cat /rust-target)/deploy/joy" /app/joy
+    cargo zigbuild --release --bin joy --target "$(cat /rust-target)" \
+    && cp "target/$(cat /rust-target)/release/joy" /app/joy
 
 # Final image. Layers go from least to most often changed, so a release only pushes the last ones.
 FROM debian:bookworm-20261104-slim AS runtime
@@ -89,7 +92,7 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --system --create-home --home-dir /home/joy --shell /usr/sbin/nologin joy \
     && mkdir -p /data && chown joy:joy /data
-ENV JOY_MCP_ENTRY=/app/mcp/src/http.ts
+ENV JOY_MCP_ENTRY=/app/mcp/http.js
 ENV JOY_MCP_BUN=/usr/local/bin/bun
 ENV STATIC_DIR=/app/dist
 ENV TZ=Asia/Kolkata
@@ -97,8 +100,8 @@ EXPOSE 3000
 # Starts as root to fix /data ownership, then runs joy (and its Bun child) as the joy user.
 ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
-COPY --from=mcp /usr/local/bin/bun /usr/local/bin/bun
-COPY --from=mcp /app/mcp ./mcp
+COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
+COPY --from=mcp /app/mcp/http.js ./mcp/http.js
 COPY --from=frontend /app/web/dist-static ./dist
 COPY --from=frontend /app/web/dist ./dist
 COPY --from=builder /app/joy /usr/local/bin/joy

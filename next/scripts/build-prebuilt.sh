@@ -21,19 +21,19 @@ start=$(date +%s)
 echo "--> web build"
 ( cd web && bun install --frozen-lockfile >/dev/null && bun run build )
 
-echo "--> server build ($TARGET, profile deploy)"
+echo "--> server build ($TARGET, release profile: fat LTO)"
 # The repo root's .cargo/config.toml sets LIBSQLITE3_FLAGS, as next/Dockerfile does.
-SQLX_OFFLINE=true cargo zigbuild --profile deploy --bin joy --target "$TARGET"
+SQLX_OFFLINE=true cargo zigbuild --release --bin joy --target "$TARGET"
 
 rm -rf "$OUT"
 mkdir -p "$OUT/mcp"
 cp -R web/dist "$OUT/dist"
 # Rarely-changing files in their own image layer (web/split-static.sh says why).
 sh web/split-static.sh "$OUT/dist" "$OUT/dist-static"
-cp "target/$TARGET/deploy/joy" "$OUT/joy"
-# The connector's source; the image installs its packages for Linux itself.
-cp mcp/package.json mcp/bun.lock "$OUT/mcp/"
-cp -R mcp/src "$OUT/mcp/src"
+cp "target/$TARGET/release/joy" "$OUT/joy"
+# The connector, bundled into one file (pure JavaScript: the same on any platform), so the image
+# carries no node_modules.
+( cd mcp && bun install --frozen-lockfile >/dev/null && bun build src/http.ts --target=bun --minify-syntax --minify-whitespace --outfile "$OUT/mcp/http.js" )
 cp Dockerfile.prebuilt "$OUT/Dockerfile"
 cp docker-entrypoint.sh "$OUT/docker-entrypoint.sh"
 cp fly.toml "$OUT/fly.toml"
