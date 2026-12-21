@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
-# The owner's daily backup (run by launchd, see install.sh): reads the token from the keychain item
-# `joy-backup`, runs pull-backup.sh (beside it once installed) into $JOY_BACKUP_DEST (default ~/joy-backups, outside
-# ~/Documents so launchd needs no Full Disk Access), appends "<ISO time> ok|failed: <reason>" to
-# ~/Library/Logs/joy-backup.log, exits 1 on any failure and leaves no .part file. The token is never
-# printed or logged.
+# The owner's daily backup (run by launchd, see install.sh): runs pull-backup.sh (beside it once
+# installed) into $JOY_BACKUP_DEST (default ~/joy-backups, outside ~/Documents so launchd needs no
+# Full Disk Access) over flyctl's own sign-in, appends "<ISO time> ok|failed: <reason>" to
+# ~/Library/Logs/joy-backup.log, exits 1 on any failure and leaves no .part file.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 DEST="${JOY_BACKUP_DEST:-$HOME/joy-backups}"
@@ -18,10 +17,9 @@ log() { printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" >> "$LOG"; }
 tidy() { find "$DEST/db" "$DEST/photos" -name '*.part' -delete 2> /dev/null || true; }
 fail() { tidy; log "failed: $*"; exit 1; }
 
-token="$(security find-generic-password -s joy-backup -w 2> /dev/null)" || token=""
-[[ -n "$token" ]] || fail "keychain item joy-backup not found or empty"
+command -v fly > /dev/null 2>&1 || command -v flyctl > /dev/null 2>&1 || fail "flyctl not found on PATH ($PATH)"
 
-if BACKUP_RUN_TOKEN="$token" bash "$PULL" "$DEST" > "$RUN" 2>&1; then
+if bash "$PULL" "$DEST" > "$RUN" 2>&1; then
   :
 else
   code=$?
@@ -30,3 +28,5 @@ else
 fi
 tidy
 log "ok: $(grep -m1 '^--> done' "$RUN" | sed 's/^--> //')"
+# The week's server errors, once, so the log shows them too.
+sed -n '/^--> server errors/,$p' "$RUN" | sed 1d | while IFS= read -r line; do log "  $line"; done

@@ -809,12 +809,15 @@ async fn card(
     let why = match a {
         Some(a) => {
             let money = |n: i64| ctx.money(n);
+            // A draw from the middle carries both check-ins merged: its budget and reach are partly
+            // the other one's answers, so the reasons never quote them.
+            let secret = f.is_middle();
             why(&WhyInput {
                 times_done: a.times_done,
                 cost: a.effective_cost(learned.cost),
-                budget: f.filters().budget,
+                budget: if secret { i64::MAX } else { f.filters().budget },
                 km: distance_from(ctx, a, f.from()),
-                max_km: f.filters().max_km,
+                max_km: if secret { None } else { f.filters().max_km },
                 taste: learned.taste.factor_for(&crate::jar::taste::features(&a.draw_tags(), &a.setting, &a.energy, a.effective_cost(learned.cost))),
                 money: &money,
             })
@@ -871,7 +874,9 @@ fn plan_line(ctx: &Ctx, slot: &Slot, fit: &schedule::Fit) -> String {
 
 /// Up to two partners for the drawn slip, with the combined cost against tonight's budget.
 async fn pair_offers(db: &SqlitePool, couple: &str, ctx: &Ctx, who: Option<usize>, f: &PickForm, a: &db::Activity, learned: &Learned) -> Result<Vec<PairOffer>, AppError> {
-    let budget = f.filters().budget;
+    // A draw from the middle carries both check-ins merged, so "over tonight's budget" would let
+    // either of us work out the other's (lower) budget: it says nothing there.
+    let budget = if f.is_middle() { i64::MAX } else { f.filters().budget };
     Ok(db::visible_partners(db, couple, who, a.id)
         .await?
         .iter()

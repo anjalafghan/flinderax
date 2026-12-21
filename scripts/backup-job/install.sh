@@ -3,7 +3,8 @@
 #   bash scripts/backup-job/install.sh [--dest DIR] [--uninstall]
 # launchd runs copies of the two scripts kept in ~/Library/Application Support/joy-backup (refreshed on
 # every install), never the repo: a background job can't read ~/Documents, and the repo may move or change branch.
-# Needs the keychain item `joy-backup` (the BACKUP_RUN_TOKEN value). Never reads or prints the token.
+# Needs flyctl on PATH and signed in (`fly auth login`): the job uses flyctl's own sign-in (~/.fly), so
+# there is nothing to store. The folder flyctl is in is written into the job's PATH.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 APP="$HOME/Library/Application Support/joy-backup"
@@ -26,24 +27,23 @@ if [[ "$UNINSTALL" == 1 ]]; then
   exit 0
 fi
 
-# Attributes only (no -w): this check never reads the secret.
-if ! security find-generic-password -s joy-backup > /dev/null 2>&1; then
-  cat >&2 <<MSG
-The keychain item joy-backup is missing. Add it (it asks for the token; paste your BACKUP_RUN_TOKEN):
-
-  security add-generic-password -s joy-backup -a joy -w
-
-Then run this installer again.
-MSG
+FLYBIN="$(command -v fly || command -v flyctl || true)"
+if [[ -z "$FLYBIN" ]]; then
+  echo "flyctl is not on PATH. Install it (https://fly.io/docs/flyctl/install/), then run this installer again." >&2
   exit 1
 fi
+if ! "$FLYBIN" auth whoami > /dev/null 2>&1; then
+  printf 'flyctl is not signed in. Run:\n\n  fly auth login\n\nThen run this installer again.\n' >&2
+  exit 1
+fi
+FLYDIR="$(cd "$(dirname "$FLYBIN")" && pwd)"
 
 mkdir -p "$HOME/Library/LaunchAgents" "$HOME/Library/Logs" "$DEST" "$APP"
 DEST="$(cd "$DEST" && pwd)" # launchd starts in /, so a relative folder would point nowhere
 cp "$HERE/joy-backup.sh" "$HERE/../pull-backup.sh" "$APP/"
 # Values go into XML and a sed replacement: escape & < > and the sed specials.
 esc() { local v="$1"; v="${v//&/&amp;}"; v="${v//</&lt;}"; v="${v//>/&gt;}"; printf '%s' "$v" | sed 's/[\\&|]/\\&/g'; }
-sed -e "s|@APP@|$(esc "$APP")|g" -e "s|@DEST@|$(esc "$DEST")|g" -e "s|@HOME@|$(esc "$HOME")|g" "$HERE/dev.joy.backup.plist.in" > "$PLIST"
+sed -e "s|@APP@|$(esc "$APP")|g" -e "s|@DEST@|$(esc "$DEST")|g" -e "s|@HOME@|$(esc "$HOME")|g" -e "s|@FLYDIR@|$(esc "$FLYDIR")|g" "$HERE/dev.joy.backup.plist.in" > "$PLIST"
 plutil -lint "$PLIST" > /dev/null
 launchctl bootout "$DOMAIN" "$PLIST" 2> /dev/null || true
 launchctl bootstrap "$DOMAIN" "$PLIST"

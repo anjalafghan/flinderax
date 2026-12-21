@@ -16,6 +16,7 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --system --create-home --home-dir /home/joy --shell /usr/sbin/nologin joy \
     && mkdir -p /data && chown joy:joy /data
+ENV HOST=0.0.0.0
 ENV JOY_MCP_ENTRY=/app/mcp/http.js
 ENV JOY_MCP_BUN=/usr/local/bin/bun
 ENV STATIC_DIR=/app/dist

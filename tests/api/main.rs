@@ -4,9 +4,9 @@
 mod common;
 
 mod auth;
-mod backup;
 mod health;
 mod health_marks;
+mod housekeeping;
 mod instants;
 mod ingest;
 mod jar;

@@ -15,8 +15,9 @@ use sqlx::{Column, Row, TypeInfo, ValueRef, sqlite::SqliteRow};
 
 use crate::{
     http::{
-        auth::protected,
+        auth::{AuthContext, protected},
         error::{AppError, SchemaName, internal, shown_internal},
+        tokens::scopes,
     },
     jar::couple::couple_of,
     state::AppState,
@@ -167,7 +168,16 @@ fn dates_tables(who: usize) -> Vec<(&'static str, String)> {
                    FROM joy_history WHERE couple_id = ? AND id NOT IN ({sealed})"
             ),
         ),
-        ("memories", format!("SELECT m.* FROM joy_memories m JOIN joy_history h ON h.id = m.history_id WHERE h.couple_id = ? AND m.history_id NOT IN ({sealed})")),
+        // Each line stays sealed from the other one of us until both are written (as on Kept): your
+        // partner's line comes along only once you have written yours.
+        (
+            "memories",
+            format!(
+                "SELECT m.* FROM joy_memories m JOIN joy_history h ON h.id = m.history_id
+                  WHERE h.couple_id = ? AND m.history_id NOT IN ({sealed})
+                    AND (m.who = {who} OR EXISTS (SELECT 1 FROM joy_memories mine WHERE mine.history_id = m.history_id AND mine.who = {who}))"
+            ),
+        ),
         ("tasks", format!("SELECT t.* FROM joy_tasks t JOIN joy_history h ON h.id = t.history_id WHERE h.couple_id = ? AND t.history_id NOT IN ({sealed})")),
         ("date_photos", format!("SELECT p.* FROM joy_history_photos p JOIN joy_history h ON h.id = p.history_id WHERE h.couple_id = ? AND p.history_id NOT IN ({sealed})")),
         (
@@ -205,10 +215,39 @@ fn dates_tables(who: usize) -> Vec<(&'static str, String)> {
     ]
 }
 
-pub async fn export(State(state): State<AppState>, Extension((user_id, _)): Extension<(String, String)>) -> Result<Response, Response> {
+/// Tables kept out of an export read with a scoped API token, each with the route that shows it:
+/// a token is denied that route (`scopes::TOKEN_DENIED`), so the export must not hand it the data
+/// either. `tests/api/lifecycle.rs` keeps this in step with the deny list.
+const TOKEN_HIDDEN: &[(&str, &str)] = &[
+    ("week_ticks", "/api/week"),
+    ("week_results", "/api/week"),
+    ("treats", "/api/treats"),
+    ("treat_claims", "/api/treats"),
+    ("treat_months", "/api/treats"),
+    ("treat_jar", "/api/treats"),
+    ("people", "/api/people"),
+    ("person_dates", "/api/people"),
+    ("person_facts", "/api/people"),
+    ("followups", "/api/people"),
+    ("catch_ups", "/api/people"),
+    ("health_marks", "/api/health"),
+    ("reminder_feeds", "/api/reminders"),
+    ("audit_log", "/api/tokens"),
+];
+
+/// Whether a request made with a scoped API token may not have `table`.
+fn hidden_from_token(table: &str) -> bool {
+    TOKEN_HIDDEN.iter().any(|(t, route)| *t == table && scopes::denied(route))
+}
+
+pub async fn export(State(state): State<AppState>, Extension((user_id, _)): Extension<(String, String)>, Extension(auth): Extension<AuthContext>) -> Result<Response, Response> {
     let db = &state.db;
+    let by_token = auth.token_id.is_some();
     let mut out = Map::new();
     for (name, sql) in USER_TABLES {
+        if by_token && hidden_from_token(name) {
+            continue;
+        }
         out.insert((*name).into(), Value::Array(rows(db, name, sql, &user_id).await?));
     }
     if let Some((couple, who)) = couple_of(db, &user_id).await.map_err(IntoResponse::into_response)? {

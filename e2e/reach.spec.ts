@@ -2,7 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 
 import { expect, test } from "./fixtures";
 import { seedGold } from "./gold";
-import { register, uniqueName } from "./helpers";
+import { PASSWORD, register, uniqueName } from "./helpers";
 
 // Every feature a person can use has a control they can reach by tapping, starting from Today:
 // the main menu, then the place's tab, then any link or "More" on the page. No URL is typed after
@@ -62,6 +62,8 @@ const FEATURES: Feature[] = [
   ["make a token", "Me", "Settings", [], btn("Make a token")],
   ["get the calendar link", "Me", "Settings", [], btn("Copy the calendar link")],
   ["make a new calendar link", "Me", "Settings", [], btn("Make a new calendar link")],
+  ["change my password", "Me", "Settings", [], btn("Change password")],
+  ["sign out on every device", "Me", "Settings", [], btn("Sign out on every device")],
   ["sign out", "Me", "Settings", [], btn("Sign out")],
   // Us
   ["add a person", "Us", "People", [], btn("Add person")],
@@ -120,6 +122,34 @@ test.describe("every feature is reachable by tapping from Today", () => {
       }
     }
     expect(missing, "features with no control reachable from Today").toEqual([]);
+  });
+
+  test("change my password, then sign out on every device", async ({ page }) => {
+    const name = uniqueName("reachpw");
+    await register(page, name);
+    await from_today(page, "Me", "Settings", []);
+    const NEW = "another long phrase";
+    await page.getByLabel("Current password").fill(PASSWORD);
+    await page.getByLabel("New password").fill(NEW);
+    await tall(page.getByRole("button", { name: "Change password" }));
+    await page.getByRole("button", { name: "Change password" }).click();
+    await expect(page.getByText("Password changed.")).toBeVisible();
+    // Still signed in here.
+    await page.reload();
+    await expect(page.getByRole("button", { name: "Sign out on every device" })).toBeVisible();
+    // Sign out everywhere, with the confirm step.
+    await tall(page.getByRole("button", { name: "Sign out on every device" }));
+    await page.getByRole("button", { name: "Sign out on every device" }).click();
+    await page.getByRole("button", { name: "Yes, sign out everywhere" }).click();
+    await expect(page).toHaveURL(/\/auth/);
+    // The new password signs in again; the old one does not.
+    await page.locator("#username").fill(name);
+    await page.locator("#password").fill(PASSWORD);
+    await page.locator("form:visible button[type=submit]").click();
+    await expect(page).toHaveURL(/\/auth/);
+    await page.locator("#password").fill(NEW);
+    await page.locator("form:visible button[type=submit]").click();
+    await expect(page).not.toHaveURL(/\/auth/);
   });
 
   test("a person's page: dates, catch-ups, archive", async ({ page }) => {

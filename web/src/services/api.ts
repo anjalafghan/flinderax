@@ -19,7 +19,9 @@ const handleUnauthorized = () => {
 
 // Login and register answer 401 for a wrong password; that is a result for the form to show, not a session expiry.
 const isAuthEndpoint = (url: string) =>
-  url === "/api/common/login" || url === "/api/common/register";
+  url === "/api/common/login" ||
+  url === "/api/common/register" ||
+  url === "/api/common/password";
 
 /**
  * A refused request: the server's message, its status for a caller that words some itself, and the

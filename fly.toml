@@ -2,9 +2,9 @@
 #
 # Deploy: `bun run deploy` (built on the Mac, then fly deploy from target/deploy-stage;
 # `bun run deploy:source` builds everything in Docker from the repo root). Without /data/next.db the
-# app refuses to start (restore it from /data/backups-next).
+# app refuses to start (restore it from the Mac copy: docs/backups.md).
 #
-# Secrets (PASETO_KEY, DATES_URL_KEY, SIGNUP_CODE, BACKUP_RUN_TOKEN) are set with `fly secrets`, never
+# Secrets (PASETO_KEY, DATES_URL_KEY, SIGNUP_CODE) are set with `fly secrets`, never
 # here; PASETO_KEY and DATES_URL_KEY carry over from the old app, so sessions and signed links keep working.
 
 app = 'joy'
@@ -18,6 +18,8 @@ kill_timeout = '30s'
 
 [env]
 PORT = '3000'
+# Listen on every interface inside the machine (the default is loopback, for laptops).
+HOST = '0.0.0.0'
 DATABASE_URL = 'sqlite:///data/next.db?mode=rwc'
 # The file the entrypoint checks exists: the same file as DATABASE_URL.
 JOY_DB_FILE = '/data/next.db'
@@ -27,9 +29,6 @@ PUBLIC_URL = 'https://joy.fly.dev'
 TZ = 'Asia/Kolkata'
 # What "today" is for the money side (330 = IST). serve refuses to start when it and TZ differ.
 JOY_UTC_OFFSET_MINUTES = '330'
-# The daily on-volume copy (never the old app's /data/backups).
-BACKUP_DIR = '/data/backups-next'
-BACKUP_KEEP = '7'
 
 [http_service]
 internal_port = 3000

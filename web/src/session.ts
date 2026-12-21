@@ -9,6 +9,8 @@ const PERSONAL_KEYS = [
   "expires_at",
   "joy-whatif-v1",
   "flinderax-whatif-v1",
+  // Writes still waiting for a signal (offline.ts): a queued check-in is private to this login.
+  "joy-outbox-v1",
 ];
 const DATA_PREFIX = "joy-data-";
 // Copies saved before the rename; logout and the start-up sweep remove them too.

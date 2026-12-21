@@ -38,7 +38,7 @@ export async function signIn(page: Page, name: string) {
 /** Signs out from Me, the way a person does. */
 export async function signOut(page: Page) {
   await page.goto("/me");
-  await page.getByRole("button", { name: "Sign out" }).click();
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
   await expect(page).toHaveURL(/\/auth/);
 }
 

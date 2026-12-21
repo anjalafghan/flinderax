@@ -266,15 +266,17 @@ pub async fn get(db: &SqlitePool, couple: &str, id: i64) -> sqlx::Result<Option<
         .await
 }
 
-/// Another slip in the jar with the same title (ignoring case and spacing), if any.
-pub async fn duplicate_of(db: &SqlitePool, couple: &str, title: &str, except: Option<i64>) -> sqlx::Result<Option<i64>> {
+/// Another slip in the jar with the same title (ignoring case and spacing), if any, among the slips
+/// `who` may see: a surprise sealed from them never answers, or a guessed title would confirm it.
+pub async fn duplicate_of(db: &SqlitePool, couple: &str, who: Option<usize>, title: &str, except: Option<i64>) -> sqlx::Result<Option<i64>> {
+    let sealed = sealed_ids(db, couple, who).await?;
     let norm = |t: &str| t.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
     let want = norm(title);
     let rows: Vec<(i64, String)> = sqlx::query_as("SELECT id, title FROM joy_activities WHERE couple_id = ? AND archived = 0")
         .bind(couple)
         .fetch_all(db)
         .await?;
-    Ok(rows.into_iter().find(|(id, t)| Some(*id) != except && norm(t) == want).map(|(id, _)| id))
+    Ok(rows.into_iter().find(|(id, t)| Some(*id) != except && !sealed.contains(id) && norm(t) == want).map(|(id, _)| id))
 }
 
 /// Insert or update a slip and its pairs; returns its id.

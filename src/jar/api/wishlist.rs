@@ -478,7 +478,7 @@ async fn save(s: AppState, user_id: String, id: Option<i64>, body: SlipBody) -> 
     let (i, cost_ok) = body.input();
     let latlng = parse_latlng(&i.location);
     let error = slip_error(&i, cost_ok, latlng);
-    let dup = if error.is_empty() && !allow_duplicate { db::duplicate_of(&s.db, &j.couple, &i.title, id).await? } else { None };
+    let dup = if error.is_empty() && !allow_duplicate { db::duplicate_of(&s.db, &j.couple, Some(j.who), &i.title, id).await? } else { None };
     let error = if dup.is_some() { "A slip like this is already in the jar. Save it anyway?" } else { error };
     if !error.is_empty() {
         let view = form(&s.db, &j, id, &i, error).await?;
@@ -486,7 +486,7 @@ async fn save(s: AppState, user_id: String, id: Option<i64>, body: SlipBody) -> 
     }
     let saved = db::save(&s.db, &j.couple, id, &i, latlng).await?;
     // Blanks the rest of the jar can answer are filled, and the note says what, so it can be undone by editing.
-    let filled: Vec<String> = crate::jar::enrich::run_one(&s.db, &j.couple, saved).await?.iter().map(|f| f.describe()).collect();
+    let filled: Vec<String> = crate::jar::enrich::run_one(&s.db, &j.couple, Some(j.who), saved).await?.iter().map(|f| f.describe()).collect();
     Ok(Json(SlipSaved { ok: true, to: SLIPS.into(), filled }).into_response())
 }
 
@@ -677,14 +677,14 @@ pub async fn dress(
     if !error.is_empty() {
         return Err(AppError(StatusCode::UNPROCESSABLE_ENTITY, error.into()));
     }
-    if b.in_jar && db::duplicate_of(&s.db, &j.couple, &i.title, Some(id)).await?.is_some() {
+    if b.in_jar && db::duplicate_of(&s.db, &j.couple, Some(j.who), &i.title, Some(id)).await?.is_some() {
         return Err(crate::jar::common::unprocessable("A slip with this name is already in the jar; leave in_jar off."));
     }
     db::save(&s.db, &j.couple, Some(id), &i, latlng).await?;
     if b.in_jar {
         db::custom_to_jar(&s.db, &j.couple, id).await?;
     }
-    let also = crate::jar::enrich::run_one(&s.db, &j.couple, id).await?.iter().map(|f| f.describe()).collect();
+    let also = crate::jar::enrich::run_one(&s.db, &j.couple, Some(j.who), id).await?.iter().map(|f| f.describe()).collect();
     Ok(Json(Dressed { ok: true, filled, kept, in_jar: b.in_jar, also }).into_response())
 }
 

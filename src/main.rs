@@ -1,4 +1,8 @@
-//! `joy [serve]` runs the server.
+//! `joy [serve]` runs the server. Two one-off commands read the database beside it (they run on the
+//! server over `fly ssh`, see `docs/backups.md`):
+//!
+//! - `joy snapshot <path>`: a consistent, integrity-checked copy of the live database;
+//! - `joy errors [--days N]`: server-error counts per day and route (default 7 days, at most 30).
 
 use anyhow::{Context, bail};
 use joy::{config::Config, db, http, state::AppState};
@@ -7,12 +11,23 @@ use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
 enum Command {
     Serve,
+    Snapshot(std::path::PathBuf),
+    Errors { days: i64 },
 }
 
 fn parse_args(args: &[String]) -> anyhow::Result<Command> {
     match args.first().map(String::as_str) {
         None | Some("serve") => Ok(Command::Serve),
-        Some(other) => bail!("unknown command {other:?}; use `serve`"),
+        Some("snapshot") => match &args[1..] {
+            [path] if !path.starts_with('-') => Ok(Command::Snapshot(path.into())),
+            _ => bail!("usage: joy snapshot <path>"),
+        },
+        Some("errors") => match &args[1..] {
+            [] => Ok(Command::Errors { days: 7 }),
+            [flag, n] if flag == "--days" => Ok(Command::Errors { days: n.parse().context("--days needs a number")? }),
+            _ => bail!("usage: joy errors [--days N]"),
+        },
+        Some(other) => bail!("unknown command {other:?}; use `serve`, `snapshot <path>` or `errors [--days N]`"),
     }
 }
 
@@ -49,10 +64,35 @@ async fn serve() -> anyhow::Result<()> {
     // The Claude connector at /mcp (a Bun child on loopback, started on first use); off unless
     // JOY_MCP_ENTRY is set.
     http::mcp_proxy::start(&config);
-    let listener = tokio::net::TcpListener::bind(("0.0.0.0", config.port)).await.with_context(|| format!("could not bind port {}", config.port))?;
-    info!("Serving API and web app (from {}) on port {}", config.static_dir.display(), config.port);
+    let listener = tokio::net::TcpListener::bind((config.host, config.port)).await.with_context(|| format!("could not bind {}:{}", config.host, config.port))?;
+    info!("Serving API and web app (from {}) on {}:{}", config.static_dir.display(), config.host, config.port);
     axum::serve(listener, app).with_graceful_shutdown(shutdown_signal()).await.context("server error")?;
     pool.close().await;
+    Ok(())
+}
+
+/// `joy snapshot`: needs only the database, so no login key or other secret.
+async fn snapshot(path: &std::path::Path) -> anyhow::Result<()> {
+    let url = joy::cli::database_url(|k| std::env::var(k).ok())?;
+    joy::cli::snapshot(&url, path).await?;
+    eprintln!("snapshot written to {}", path.display());
+    Ok(())
+}
+
+/// `joy errors`: one line per day, status and route, or a line saying there are none.
+async fn errors(days: i64) -> anyhow::Result<()> {
+    let url = joy::cli::database_url(|k| std::env::var(k).ok())?;
+    let offset = joy::config::utc_offset_minutes(|k| std::env::var(k).ok());
+    let today = joy::time::local_date(joy::time::now_utc(), offset);
+    let rows = joy::cli::errors(&url, days, today).await?;
+    if rows.is_empty() {
+        println!("no server errors in the last {days} days");
+    } else {
+        println!("server errors in the last {days} days:");
+        for row in rows {
+            println!("{}", row.line());
+        }
+    }
     Ok(())
 }
 
@@ -66,6 +106,8 @@ async fn main() -> anyhow::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match parse_args(&args)? {
         Command::Serve => serve().await,
+        Command::Snapshot(path) => snapshot(&path).await,
+        Command::Errors { days } => errors(days).await,
     }
 }
 
@@ -81,6 +123,11 @@ mod tests {
     fn commands() {
         assert!(matches!(parse(&[]), Ok(Command::Serve)));
         assert!(matches!(parse(&["serve"]), Ok(Command::Serve)));
+        assert!(matches!(parse(&["snapshot", "/tmp/x.db"]), Ok(Command::Snapshot(p)) if p.to_str() == Some("/tmp/x.db")));
+        assert!(parse(&["snapshot"]).is_err() && parse(&["snapshot", "a", "b"]).is_err() && parse(&["snapshot", "--help"]).is_err());
+        assert!(matches!(parse(&["errors"]), Ok(Command::Errors { days: 7 })));
+        assert!(matches!(parse(&["errors", "--days", "30"]), Ok(Command::Errors { days: 30 })));
+        assert!(parse(&["errors", "--days"]).is_err() && parse(&["errors", "--days", "x"]).is_err() && parse(&["errors", "7"]).is_err());
         assert!(parse(&["import", "--from", "old.db"]).is_err());
         assert!(parse(&["backfill"]).is_err());
     }

@@ -3,7 +3,8 @@
 # /data/next.db into local-data/prod-next.db; `bun run dev -- --pulled` serves a fresh copy of
 # it (the pulled file itself is never written, so re-running resets it). Builds web/, signs in
 # as anyone in the copy with the password pull-prod set (local-pass-123). Writes go to
-# local-data/next.db and local-data/photos only.
+# local-data/next.db and local-data/photos only. The server listens on this Mac only (127.0.0.1: HOST
+# defaults to loopback), never on the Wi-Fi: the copy holds real data and a published password.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"

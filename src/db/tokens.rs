@@ -115,6 +115,13 @@ pub async fn revoke(db: &SqlitePool, user_id: &str, id: &str, now: &str) -> sqlx
     Ok(done.rows_affected() == 1)
 }
 
+/// Revokes every live token of `user_id` at `now`, inside the caller's transaction (a password
+/// change or "sign out everywhere" must end connector tokens too).
+pub async fn revoke_all_in(tx: &mut sqlx::SqliteConnection, user_id: &str, now: &str) -> sqlx::Result<()> {
+    sqlx::query("UPDATE api_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL").bind(now).bind(user_id).execute(&mut *tx).await?;
+    Ok(())
+}
+
 /// An audit row as its owner sees it: (id, token id, method, route, status, created).
 pub type AuditLine = (i64, String, String, String, i64, String);
 

@@ -10,12 +10,9 @@ use time::macros::datetime;
 
 use crate::common::TestApp;
 
-const SECRET: &str = "errors-secret-for-tests";
-
 async fn app() -> TestApp {
     let db = joy::test_support::db().await;
-    let mut state = AppState::for_tests(db.clone()).at(datetime!(2026-12-14 20:00:00 UTC)); // 15 Dec in IST
-    state.backup_run_token = Some(SECRET.into());
+    let state = AppState::for_tests(db.clone()).at(datetime!(2026-12-14 20:00:00 UTC)); // 15 Dec in IST
     let probes = Router::new()
         .route("/api/test/boom/{id}", get(|| async { StatusCode::INTERNAL_SERVER_ERROR }))
         .route("/api/test/panic/{id}", get(|| async { if true { panic!("probe panic") } StatusCode::OK }))
@@ -44,13 +41,10 @@ async fn a_404_is_not_counted() {
 }
 
 #[tokio::test]
-async fn errors_route_reports_it() {
+async fn the_internal_errors_route_is_gone() {
     let t = app().await;
-    t.call(Method::GET, "/api/test/boom/one", &[], None).await;
-    let auth = format!("Bearer {SECRET}");
-    let r = t.call(Method::POST, "/api/internal/errors", &[("authorization", &auth)], None).await;
-    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
-    assert_eq!(r.json, serde_json::json!([{ "day": "2026-12-15", "route": "/api/test/boom/{id}", "status": 500, "count": 1 }]));
+    assert_eq!(t.call(Method::POST, "/api/internal/errors", &[], None).await.status, StatusCode::NOT_FOUND);
+    assert_eq!(t.call(Method::POST, "/api/internal/backup/run", &[], None).await.status, StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]

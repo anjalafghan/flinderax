@@ -9,6 +9,7 @@ import { Account } from "@/me/Account";
 import { BankTexts } from "@/me/BankTexts";
 import { Calendar } from "@/me/Calendar";
 import { Connector } from "@/me/Connector";
+import { Security } from "@/me/Security";
 import { Notifications } from "@/me/Notifications";
 import { WeekCard } from "@/me/WeekCard";
 import { cn } from "@/utils/cn";
@@ -37,6 +38,7 @@ export default function MePage() {
         <Connector />
         <BankTexts />
         <Account />
+        <Security />
       </div>
       <section aria-label="Partner and Dates" className="mt-6 space-y-3">
         <div className="joy joy-embed">

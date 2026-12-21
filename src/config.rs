@@ -7,6 +7,9 @@ use std::path::PathBuf;
 pub struct Config {
     pub database_url: String,
     pub port: u16,
+    /// The address the server listens on (`HOST`). Default `127.0.0.1`, so a laptop copy of
+    /// production is never served to the Wi-Fi; the image and `fly.toml` set `0.0.0.0`.
+    pub host: std::net::IpAddr,
     /// The built web app (`STATIC_DIR`, default `web/dist`).
     pub static_dir: PathBuf,
     /// Minutes local time is ahead of UTC (`JOY_UTC_OFFSET_MINUTES`; the older
@@ -35,27 +38,12 @@ pub struct Config {
     pub mcp_bun: String,
     /// `JOY_MCP_PORT`: the loopback port it listens on (default 3001).
     pub mcp_port: u16,
-    /// Where the daily on-volume copy goes (`backup.rs`): `BACKUP_DIR`, else `backups-next` beside
-    /// the database file (never the old app's `backups`); `None` for an in-memory database.
-    pub backup_dir: Option<PathBuf>,
-    /// `BACKUP_KEEP`: how many daily copies are kept (at least 1, default 7).
-    pub backup_keep: usize,
-    /// The secret the scheduled backup pull sends (`BACKUP_RUN_TOKEN`, else the old app's fallback
-    /// `PUSH_RUN_TOKEN`; at least 8 characters). Unset, the `/api/internal` routes are a 404.
-    pub backup_run_token: Option<String>,
     /// `PUSH_RUN_TOKEN` (at least 8 characters): the secret of `/api/internal/push/run`. Unset,
     /// that route is a 404.
     pub push_run_token: Option<String>,
     /// `VAPID_PRIVATE_KEY` (base64url) and `VAPID_CONTACT` (`mailto:…`): the push sender's key.
     pub vapid_private_key: Option<String>,
     pub vapid_contact: String,
-}
-
-/// The database file a `sqlite:` URL names, or `None` for an in-memory one.
-fn database_file(database_url: &str) -> Option<&str> {
-    let file = database_url.trim_start_matches("sqlite:").trim_start_matches("//").split('?').next().unwrap_or("");
-    let memory = file.is_empty() || file.contains(":memory:") || database_url.contains("mode=memory");
-    (!memory).then_some(file)
 }
 
 /// `joy-photos` beside the database file a `sqlite:` URL names (`.` when it names none).
@@ -89,6 +77,10 @@ impl Config {
             Some(p) => p.parse().map_err(|_| anyhow::anyhow!("PORT must be a port number, not {p:?}"))?,
             None => 3000,
         };
+        let host = match get("HOST").filter(|h| !h.trim().is_empty()) {
+            Some(h) => h.trim().parse().map_err(|_| anyhow::anyhow!("HOST must be an IP address such as 127.0.0.1 or 0.0.0.0, not {h:?}"))?,
+            None => std::net::IpAddr::from([127, 0, 0, 1]),
+        };
         let utc_offset_minutes = utc_offset_minutes(&get);
         let paseto_text = get("PASETO_KEY").ok_or_else(|| anyhow::anyhow!("PASETO_KEY missing"))?;
         let paseto_key = parse_paseto_key(&paseto_text)?;
@@ -102,11 +94,6 @@ impl Config {
             mcp_entry: get("JOY_MCP_ENTRY").filter(|e| !e.trim().is_empty()),
             mcp_bun: get("JOY_MCP_BUN").unwrap_or_else(|| "bun".into()),
             mcp_port: get("JOY_MCP_PORT").and_then(|p| p.parse().ok()).unwrap_or(3001),
-            backup_dir: get("BACKUP_DIR").filter(|d| !d.trim().is_empty()).map(PathBuf::from).or_else(|| {
-                database_file(&database_url).map(|f| std::path::Path::new(f).parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(std::path::Path::new(".")).join("backups-next"))
-            }),
-            backup_keep: get("BACKUP_KEEP").and_then(|v| v.parse().ok()).filter(|n| *n >= 1).unwrap_or(7),
-            backup_run_token: ["BACKUP_RUN_TOKEN", "PUSH_RUN_TOKEN"].iter().find_map(|k| get(k).filter(|t| t.len() >= 8)),
             push_run_token: get("PUSH_RUN_TOKEN").filter(|t| t.len() >= 8),
             vapid_private_key: get("VAPID_PRIVATE_KEY").filter(|k| !k.trim().is_empty()),
             vapid_contact: get("VAPID_CONTACT").unwrap_or_else(|| "mailto:admin@joy.fly.dev".into()),
@@ -115,6 +102,7 @@ impl Config {
             signup_code: get("SIGNUP_CODE").unwrap_or_default(),
             database_url,
             port,
+            host,
             static_dir: get("STATIC_DIR").unwrap_or_else(|| "web/dist".into()).into(),
             utc_offset_minutes,
         })
@@ -179,22 +167,14 @@ mod tests {
     }
 
     #[test]
-    fn the_backup_settings() {
-        let c = Config::from_lookup(lookup(&[("DATABASE_URL", "sqlite:///data/next.db?mode=rwc"), ("PASETO_KEY", KEY)])).unwrap();
-        assert_eq!((c.backup_dir.as_deref().and_then(|d| d.to_str()), c.backup_keep, c.backup_run_token), (Some("/data/backups-next"), 7, None));
-        let c = Config::from_lookup(lookup(&[("DATABASE_URL", "sqlite:next.db"), ("PASETO_KEY", KEY), ("BACKUP_KEEP", "0"), ("PUSH_RUN_TOKEN", "short")])).unwrap();
-        assert_eq!((c.backup_dir.as_deref().and_then(|d| d.to_str()), c.backup_keep, c.backup_run_token), (Some("./backups-next"), 7, None), "keep is at least 1; a short secret is no secret");
-        let c = Config::from_lookup(lookup(&[
-            ("DATABASE_URL", "sqlite::memory:"),
-            ("PASETO_KEY", KEY),
-            ("BACKUP_KEEP", "3"),
-            ("BACKUP_RUN_TOKEN", "backup-secret"),
-            ("PUSH_RUN_TOKEN", "push-secret"),
-        ]))
-        .unwrap();
-        assert_eq!((c.backup_dir, c.backup_keep, c.backup_run_token.as_deref()), (None, 3, Some("backup-secret")), "in memory: no copies");
-        let c = Config::from_lookup(lookup(&[("DATABASE_URL", "sqlite::memory:"), ("PASETO_KEY", KEY), ("BACKUP_DIR", "/b"), ("PUSH_RUN_TOKEN", "push-secret")])).unwrap();
-        assert_eq!((c.backup_dir.as_deref().and_then(|d| d.to_str()), c.backup_run_token.as_deref()), (Some("/b"), Some("push-secret")), "the old fallback secret");
+    fn the_server_listens_on_loopback_unless_told_otherwise() {
+        let c = Config::from_lookup(lookup(&[("DATABASE_URL", "d"), ("PASETO_KEY", KEY)])).unwrap();
+        assert_eq!(c.host.to_string(), "127.0.0.1");
+        let c = Config::from_lookup(lookup(&[("DATABASE_URL", "d"), ("PASETO_KEY", KEY), ("HOST", "0.0.0.0")])).unwrap();
+        assert_eq!(c.host.to_string(), "0.0.0.0");
+        let c = Config::from_lookup(lookup(&[("DATABASE_URL", "d"), ("PASETO_KEY", KEY), ("HOST", " ")])).unwrap();
+        assert_eq!(c.host.to_string(), "127.0.0.1", "blank is the default");
+        assert!(Config::from_lookup(lookup(&[("DATABASE_URL", "d"), ("PASETO_KEY", KEY), ("HOST", "everywhere")])).is_err());
     }
 
     #[test]

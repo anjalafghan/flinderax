@@ -105,6 +105,98 @@ export function run(loaded: Loaded, sql: string, limit = 200) {
   }
 }
 
+/** Longest a query may run before it is stopped. */
+export const QUERY_TIMEOUT_MS = 2000;
+
+// The query runs in a worker that is killed when it overruns: a query that never ends (a CTE that
+// refers to itself, a huge cross join) would otherwise hold the connector's one thread for good.
+// The worker is inline (a Blob), so the one bundled file the image ships is all it needs; it opens
+// its own read-only copy of the loaded database.
+const WORKER_SOURCE = `
+import { Database } from "bun:sqlite";
+self.onmessage = (e) => {
+  const { bytes, sql, limit } = e.data;
+  try {
+    const db = Database.deserialize(bytes);
+    db.run("PRAGMA query_only = ON");
+    const stmt = db.prepare(sql);
+    const rows = [];
+    let truncated = false;
+    for (const r of stmt.iterate()) {
+      if (rows.length === limit) { truncated = true; break; }
+      rows.push(Object.values(r));
+    }
+    postMessage({ ok: true, columns: stmt.columnNames, rows, truncated });
+  } catch (err) {
+    postMessage({ ok: false, error: err instanceof Error ? err.message : String(err) });
+  }
+};
+`;
+
+const snapshots = new WeakMap<Loaded, Uint8Array>();
+
+/** What happens after a query overran. Worker.terminate() cannot interrupt SQLite inside a native
+ * step, so the runaway thread would keep a CPU busy for good (and each further overrun would pin
+ * another one). The only sure stop is to end the process; the Rust proxy (`mcp_proxy.rs`) starts a
+ * fresh connector on the next `/mcp` request. The short delay lets the error answer go out first. */
+export const EXIT_DELAY_MS = 250;
+export const exitConnector = () => {
+  setTimeout(() => process.exit(1), EXIT_DELAY_MS);
+};
+
+// One query at a time: a second call waits for the first. Together with the process exit above,
+// this means at most one runaway thread can ever exist, and it dies within a moment.
+let tail: Promise<unknown> = Promise.resolve();
+let epoch = 0;
+
+/** Like [`run`], but in a worker, and one at a time. After [`QUERY_TIMEOUT_MS`] the worker is
+ * dropped, `onTimeout` runs once (default: end the process shortly) and the call fails; calls that
+ * were waiting then fail too, since the process is going away. */
+export function runLimited(loaded: Loaded, sql: string, limit = 200, timeoutMs = QUERY_TIMEOUT_MS, onTimeout: () => void = exitConnector): Promise<ReturnType<typeof run>> {
+  const why = refuse(sql);
+  if (why) return Promise.reject(new Error(why));
+  const mine = epoch;
+  const result = tail.then(() => {
+    if (mine !== epoch) throw new Error("The connector is restarting after a slow query; try again in a few seconds.");
+    return runInWorker(loaded, sql, limit, timeoutMs, onTimeout);
+  });
+  tail = result.catch(() => undefined);
+  return result;
+}
+
+async function runInWorker(loaded: Loaded, sql: string, limit: number, timeoutMs: number, onTimeout: () => void): Promise<ReturnType<typeof run>> {
+  let bytes = snapshots.get(loaded);
+  if (!bytes) {
+    bytes = loaded.db.serialize();
+    snapshots.set(loaded, bytes);
+  }
+  const url = URL.createObjectURL(new Blob([WORKER_SOURCE], { type: "text/javascript" }));
+  const worker = new Worker(url);
+  let timedOut = false;
+  try {
+    const answer = await new Promise<{ ok: boolean; error?: string; columns?: string[]; rows?: unknown[][]; truncated?: boolean }>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        timedOut = true;
+        reject(new Error("Query took too long; narrow it."));
+      }, timeoutMs);
+      worker.onmessage = (e) => (clearTimeout(timer), resolve(e.data));
+      worker.onerror = (e) => (clearTimeout(timer), reject(new Error(e.message || "The query failed.")));
+      // A private copy handed over, not cloned: the cached bytes stay usable for the next query.
+      const copy = new Uint8Array(bytes); // a real copy (Buffer.slice is a view)
+      worker.postMessage({ bytes: copy, sql: sql.trim().replace(/;\s*$/, ""), limit }, [copy.buffer]);
+    });
+    if (!answer.ok) throw new Error(answer.error);
+    return { columns: answer.columns!, rows: answer.rows!, row_count: answer.rows!.length, truncated: !!answer.truncated, data_as_of: loaded.exportedOn };
+  } finally {
+    worker.terminate();
+    URL.revokeObjectURL(url);
+    if (timedOut) {
+      epoch++;
+      onTimeout();
+    }
+  }
+}
+
 /** The result as JSON with one row per line: pretty-printing puts every cell on a line of its own. */
 export function compact(r: ReturnType<typeof run>): string {
   const rows = r.rows.map((x) => JSON.stringify(x)).join(",\n");
@@ -192,7 +284,7 @@ export function registerQuery(ctx: Ctx) {
     async ({ sql, limit, fresh }: { sql: string; limit?: number; fresh?: boolean }) => {
       const why = refuse(sql);
       if (why) throw new Error(why);
-      return compact(run(await loaded(ctx.client, !!fresh), sql, limit ?? 200));
+      return compact(await runLimited(await loaded(ctx.client, !!fresh), sql, limit ?? 200));
     },
   );
 }

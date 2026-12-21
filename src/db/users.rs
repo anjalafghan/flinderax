@@ -38,3 +38,39 @@ pub async fn role_and_version(db: &SqlitePool, user_id: &str) -> sqlx::Result<Op
 pub async fn profile(db: &SqlitePool, user_id: &str) -> sqlx::Result<Option<(String, String)>> {
     sqlx::query_as("SELECT user_name, user_role FROM users WHERE user_id = ?").bind(user_id).fetch_optional(db).await
 }
+
+/// The sign-in facts for one person by id (the password route checks the current password).
+pub async fn by_id(db: &SqlitePool, user_id: &str) -> sqlx::Result<Option<Login>> {
+    let row: Option<(String, String, String, i64)> =
+        sqlx::query_as("SELECT user_id, user_password, user_role, token_version FROM users WHERE user_id = ?").bind(user_id).fetch_optional(db).await?;
+    Ok(row.map(|(user_id, password_hash, role, token_version)| Login { user_id, password_hash, role, token_version }))
+}
+
+/// Stores a new password hash, ends every older session and turns off every connector token of
+/// this person, all in one transaction: returns the new token version.
+pub async fn set_password(db: &SqlitePool, user_id: &str, password_hash: &str, now: &str) -> sqlx::Result<Option<i64>> {
+    let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
+    let version: Option<i64> = sqlx::query_scalar("UPDATE users SET user_password = ?, token_version = token_version + 1 WHERE user_id = ? RETURNING token_version")
+        .bind(password_hash)
+        .bind(user_id)
+        .fetch_optional(&mut *tx)
+        .await?;
+    if version.is_some() {
+        super::tokens::revoke_all_in(&mut tx, user_id, now).await?;
+    }
+    tx.commit().await?;
+    Ok(version)
+}
+
+/// Ends every session of this person (their tokens carry the old version) and turns off every
+/// connector token of theirs, in one transaction: returns the new version.
+pub async fn bump_token_version(db: &SqlitePool, user_id: &str, now: &str) -> sqlx::Result<Option<i64>> {
+    let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
+    let version: Option<i64> =
+        sqlx::query_scalar("UPDATE users SET token_version = token_version + 1 WHERE user_id = ? RETURNING token_version").bind(user_id).fetch_optional(&mut *tx).await?;
+    if version.is_some() {
+        super::tokens::revoke_all_in(&mut tx, user_id, now).await?;
+    }
+    tx.commit().await?;
+    Ok(version)
+}

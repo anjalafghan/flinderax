@@ -24,7 +24,7 @@ use sha2::{Digest, Sha256};
 use time::{Duration, OffsetDateTime};
 use tokio::sync::Notify;
 
-use crate::common::{PASSWORD, Res, SIGNUP_CODE, TestApp, app, app_with};
+use crate::common::{PASSWORD, Res, SIGNUP_CODE, Session, TestApp, app, app_with};
 
 /// The key the fixture token was minted under (bytes 0x00..=0x1f), by the OLD crate's
 /// `handlers::common::get_paseto_token("u1", "user", 0, key, 2099-01-01T00:00:00Z)`.
@@ -396,4 +396,153 @@ async fn csp_header_present_with_index_hash() {
         found += 1;
     }
     assert!(found >= 1, "index.html has no inline script any more: drop its hash from CSP");
+}
+
+// ---------- password change and sign out everywhere ----------
+
+async fn token_version(app: &TestApp) -> i64 {
+    app.scalar("SELECT token_version FROM users WHERE user_name = 'asha'").await
+}
+
+async fn with_bearer(app: &TestApp, method: Method, path: &str, bearer: &str, body: Option<Value>) -> Res {
+    app.call(method, path, &[("authorization", bearer)], body).await
+}
+
+#[tokio::test]
+async fn a_wrong_current_password_changes_nothing() {
+    let app = app().await;
+    let s = app.sign_up("asha").await;
+    let res = with_bearer(&app, Method::POST, "/api/common/password", &s.bearer(), Some(json!({"current_password": "not my password", "new_password": "a brand new one"}))).await;
+    assert_eq!(res.status, StatusCode::UNAUTHORIZED, "{}", res.text);
+    assert_eq!(res.json["message"], "Invalid username or password");
+    assert_eq!(token_version(&app).await, 0);
+    assert_eq!(app.login("asha", PASSWORD).await.status, StatusCode::OK, "the old password still works");
+    assert_eq!(with_bearer(&app, Method::GET, "/api/me", &s.bearer(), None).await.status, StatusCode::OK, "so does the session");
+}
+
+#[tokio::test]
+async fn a_short_new_password_is_refused() {
+    let app = app().await;
+    let s = app.sign_up("asha").await;
+    let res = with_bearer(&app, Method::POST, "/api/common/password", &s.bearer(), Some(json!({"current_password": PASSWORD, "new_password": "short"}))).await;
+    assert_eq!(res.status, StatusCode::BAD_REQUEST, "{}", res.text);
+    assert_eq!(token_version(&app).await, 0);
+}
+
+#[tokio::test]
+async fn changing_the_password_ends_other_sessions_and_keeps_this_one() {
+    let app = app().await;
+    let old = app.sign_up("asha").await;
+    let res = app
+        .call(Method::POST, "/api/common/password", &[("cookie", &old.cookie), ("x-joy", "1")], Some(json!({"current_password": PASSWORD, "new_password": "a brand new one"})))
+        .await;
+    assert_eq!(res.status, StatusCode::OK, "{}", res.text);
+    assert_eq!(token_version(&app).await, 1);
+    let new_token = res.json["access_token"].as_str().unwrap().to_string();
+    assert_eq!(set_cookies(&res), [format!("joy_session={new_token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=2592000")]);
+    // The token from before is refused; the returned one works.
+    assert_eq!(with_bearer(&app, Method::GET, "/api/me", &old.bearer(), None).await.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(with_bearer(&app, Method::GET, "/api/me", &format!("Bearer {new_token}"), None).await.status, StatusCode::OK);
+    // The new password signs in; the old one does not.
+    assert_eq!(app.login("asha", "a brand new one").await.status, StatusCode::OK);
+    assert_eq!(app.login("asha", PASSWORD).await.status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn the_password_route_is_rate_limited() {
+    let app = app().await;
+    let s = app.sign_up("asha").await;
+    for _ in 0..10 {
+        let res = with_bearer(&app, Method::POST, "/api/common/password", &s.bearer(), Some(json!({"current_password": "wrong password", "new_password": "a brand new one"}))).await;
+        assert_eq!(res.status, StatusCode::UNAUTHORIZED);
+    }
+    let res = with_bearer(&app, Method::POST, "/api/common/password", &s.bearer(), Some(json!({"current_password": PASSWORD, "new_password": "a brand new one"}))).await;
+    assert_eq!(res.status, StatusCode::TOO_MANY_REQUESTS, "{}", res.text);
+    assert_eq!(token_version(&app).await, 0);
+}
+
+#[tokio::test]
+async fn sign_out_everywhere_ends_every_token_and_clears_the_cookie() {
+    let app = app().await;
+    let a = app.sign_up("asha").await;
+    let b = app.login("asha", PASSWORD).await.json["access_token"].as_str().unwrap().to_string();
+    let res = app.call(Method::POST, "/api/common/sign-out-everywhere", &[("cookie", &a.cookie), ("x-joy", "1")], Some(json!({}))).await;
+    assert_eq!(res.status, StatusCode::OK, "{}", res.text);
+    assert_eq!(set_cookies(&res), ["joy_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0"]);
+    assert_eq!(token_version(&app).await, 1);
+    assert_eq!(with_bearer(&app, Method::GET, "/api/me", &a.bearer(), None).await.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(with_bearer(&app, Method::GET, "/api/me", &format!("Bearer {b}"), None).await.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(app.login("asha", PASSWORD).await.status, StatusCode::OK, "signing in again works");
+}
+
+#[tokio::test]
+async fn the_cookie_needs_x_joy_to_change_the_password_or_sign_out_everywhere() {
+    let app = app().await;
+    let s = app.sign_up("asha").await;
+    for (path, body) in [("/api/common/password", json!({"current_password": PASSWORD, "new_password": "a brand new one"})), ("/api/common/sign-out-everywhere", json!({}))] {
+        let res = app.call(Method::POST, path, &[("cookie", &s.cookie)], Some(body)).await;
+        assert_eq!(res.status, StatusCode::FORBIDDEN, "{path}");
+    }
+    assert_eq!(token_version(&app).await, 0);
+}
+
+#[tokio::test]
+async fn a_scoped_token_cannot_change_the_password_or_sign_out_everywhere() {
+    let app = app().await;
+    let s = app.sign_up("asha").await;
+    let made = with_bearer(&app, Method::POST, "/api/tokens", &s.bearer(), Some(json!({"name": "connector", "scopes": ["money:read", "money:write"]}))).await;
+    assert_eq!(made.status, StatusCode::CREATED, "{}", made.text);
+    let api = format!("Bearer {}", made.json["token"].as_str().unwrap());
+    for (path, body) in [("/api/common/password", json!({"current_password": PASSWORD, "new_password": "a brand new one"})), ("/api/common/sign-out-everywhere", json!({}))] {
+        assert_eq!(with_bearer(&app, Method::POST, path, &api, Some(body)).await.status, StatusCode::FORBIDDEN, "{path}");
+    }
+    assert_eq!(token_version(&app).await, 0);
+}
+
+/// A connector token minted for `asha` with her session `s`, as the full `joy_...` bearer.
+async fn connector_token(app: &TestApp, s: &Session) -> String {
+    let made = with_bearer(app, Method::POST, "/api/tokens", &s.bearer(), Some(json!({"name": "connector", "scopes": ["money:read"]}))).await;
+    assert_eq!(made.status, StatusCode::CREATED, "{}", made.text);
+    format!("Bearer {}", made.json["token"].as_str().unwrap())
+}
+
+#[tokio::test]
+async fn changing_the_password_turns_off_connector_tokens() {
+    let app = app().await;
+    let s = app.sign_up("asha").await;
+    let api = connector_token(&app, &s).await;
+    assert_eq!(with_bearer(&app, Method::GET, "/api/accounts", &api, None).await.status, StatusCode::OK);
+    let res = with_bearer(&app, Method::POST, "/api/common/password", &s.bearer(), Some(json!({"current_password": PASSWORD, "new_password": "a brand new one"}))).await;
+    assert_eq!(res.status, StatusCode::OK, "{}", res.text);
+    assert_eq!(with_bearer(&app, Method::GET, "/api/accounts", &api, None).await.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(app.scalar("SELECT COUNT(*) FROM api_tokens WHERE revoked_at IS NULL").await, 0);
+}
+
+#[tokio::test]
+async fn signing_out_everywhere_turns_off_connector_tokens() {
+    let app = app().await;
+    let s = app.sign_up("asha").await;
+    let api = connector_token(&app, &s).await;
+    let res = with_bearer(&app, Method::POST, "/api/common/sign-out-everywhere", &s.bearer(), Some(json!({}))).await;
+    assert_eq!(res.status, StatusCode::OK, "{}", res.text);
+    assert_eq!(with_bearer(&app, Method::GET, "/api/accounts", &api, None).await.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(app.scalar("SELECT COUNT(*) FROM api_tokens WHERE revoked_at IS NULL").await, 0);
+}
+
+#[tokio::test]
+async fn a_password_change_with_an_idempotency_key_stores_no_token() {
+    let app = app().await;
+    let s = app.sign_up("asha").await;
+    let res = app
+        .call(
+            Method::POST,
+            "/api/common/password",
+            &[("authorization", &s.bearer()), ("idempotency-key", "pw1")],
+            Some(json!({"current_password": PASSWORD, "new_password": "a brand new one"})),
+        )
+        .await;
+    assert_eq!(res.status, StatusCode::OK, "{}", res.text);
+    let token = res.json["access_token"].as_str().unwrap().to_string();
+    let stored: String = sqlx::query_scalar("SELECT COALESCE(body, '') FROM idempotency_keys WHERE key = 'pw1'").fetch_one(&app.db).await.unwrap();
+    assert!(!stored.contains(&token), "the new session token is kept in the idempotency table");
 }

@@ -19,7 +19,7 @@ A private life-planning app for one household: money (Flinderax) plus the date j
 - `src/jar/`: the Date Jar. `jar/picker.rs` and `jar/taste.rs` are pure and deterministic under a seeded RNG; keep IO out. All Dates SQL is in `jar/db/`, its handlers in `jar/api/`.
 - `web/src/`: SPA. Dates lives in `web/src/joy/`.
 - `mcp/`: the MCP connector (TypeScript, Bun, its own `bun.lock`). The image ships it bundled into one file (`/app/mcp/http.js`, no `node_modules`); `src/http/mcp_proxy.rs` starts it as a loopback child on the first `/mcp` request (when `JOY_MCP_ENTRY` is set), forwards `/mcp` to it, and stops it after 10 idle minutes. It only calls Joy's own API with the caller's scoped token.
-- `scripts/`: check, release, deploy, pull-prod, backups. `e2e/`: Playwright. `docs/`: design, rulings, plans, history.
+- `scripts/`: check, release, deploy, pull-prod, backups (`pull-backup.sh` and the launchd job in `backup-job/` run on the owner's Mac). `e2e/`: Playwright. `docs/`: design, rulings, plans, history.
 
 ## Design
 
@@ -29,11 +29,13 @@ The look is the approved 7 Dec mockups ("Technical Grotesque"), written down in 
 
 - Money is integer paise everywhere, Dates included. Rupees typed into a form become paise only through `validate::paise_from_text`; form fields are filled with `validate::plain_rupees`; the Date Jar formats for display with `jar::ctx::Ctx::money`. Never add float money.
 - A slip sealed as a surprise answers **404, never 403**, to the partner it is for. `jar::db::visible_list`, `visible_get` and `jar::api::unsealed` are the only doors to a slip by id; lists filter through `jar::db::sealed_ids`. One deliberate exception: a *kept* sealed date (`jar::api::history::open_row`) answers 403, because Kept shows the partner a sealed card for it; its photos (`open_photo_row`) still answer 404. A surprise only stays sealed while its date is `did_it`: a cancelled one gives the slip back.
-- "Meet in the middle" (`jar/api/middle.rs`) never reveals one partner's answers.
+- "Meet in the middle" (`jar/api/middle.rs`) never reveals one partner's answers; a middle draw's reasons never quote the merged budget or reach (`decide.rs` `card`). The duplicate-title check and the venue fill (`jar::db::duplicate_of`, `jar::enrich::run_one`) skip slips sealed from the caller.
 - Logs record route templates, never real paths (tokens live in paths).
+- Backups are made on the owner's Mac, never by the server (`docs/backups.md`): no on-volume copies, no backup routes, no backup token. The Mac job runs `joy snapshot <path>` and `joy errors [--days N]` over `fly ssh`; both only read `DATABASE_URL` / `JOY_DB_FILE` (no migration, never create a database).
+- The server listens on `HOST` (default `127.0.0.1`); `Dockerfile`, `Dockerfile.prebuilt` and `fly.toml` set `0.0.0.0`. Keep a new way of running the image setting it too.
 - Enrichment only fills blanks.
 - Signed links (photos, calendar, envelopes) use `DATES_URL_KEY`. Set it as a Fly secret; without it the key derives from `PASETO_KEY`, and rotating the login key breaks every link. To set it without breaking links already sent, pin today's key: `DATES_URL_KEY=hex:<sha256 of PASETO_KEY>`.
-- Anything a user owns must be in `GET /api/export` (`http/export.rs`, `USER_TABLES`, parent before child) or on the deny list in `tests/api/lifecycle.rs`; that test fails when a new table is neither. `POST /api/import` loads an export back.
+- Anything a user owns must be in `GET /api/export` (`http/export.rs`, `USER_TABLES`, parent before child) or on the deny list in `tests/api/lifecycle.rs`; that test fails when a new table is neither. A scoped-token export leaves out the tables behind routes `TOKEN_DENIED` blocks (`TOKEN_HIDDEN`), and a partner's line on a kept date only once the caller has written theirs. There is no import route.
 - Session tokens are PASETO v4 (`rusty_paseto`). `PasetoParser::default()` checks `exp`/`nbf` itself; never add `.check_claim(ExpirationClaim::default())` (since 0.10.2 it demands exp == 2019-01-01 and refuses every token). `http::auth::tests::a_minted_token_parses_back` and `tests/api/jar.rs` (a token from an older crate version still parses) guard sign-in across crate updates.
 
 ## Migrations and SQL
@@ -70,7 +72,7 @@ The look is the approved 7 Dec mockups ("Technical Grotesque"), written down in 
 
 ## Testing on real data
 
-`bun run pull-prod` copies production (`/data/next.db` and photos) into `local-data/prod-next.db` (git-ignored); `bun run dev` serves a fresh copy of it at http://localhost:3300. Every password in the copy becomes `local-pass-123`, and push subscriptions are dropped. Check UI changes there rather than on a new empty database, at phone width (375px) as well as desktop: nothing may wrap mid-word or run off the screen, and every control is at least 44px tall. Start the server with the Terminal panel, not the preview runner: macOS blocks the runner from reading `~/Documents`. Automated tests keep their own throwaway databases.
+`bun run pull-prod` copies production (a `joy snapshot` of `/data/next.db`, and photos) into `local-data/prod-next.db` (git-ignored); `bun run dev` serves a fresh copy of it at http://localhost:3300 (the server listens on `127.0.0.1` only: `HOST` defaults to loopback, and the image and `fly.toml` set `0.0.0.0`). Every password in the copy becomes `local-pass-123`, and push subscriptions are dropped. Check UI changes there rather than on a new empty database, at phone width (375px) as well as desktop: nothing may wrap mid-word or run off the screen, and every control is at least 44px tall. Start the server with the Terminal panel, not the preview runner: macOS blocks the runner from reading `~/Documents`. Automated tests keep their own throwaway databases.
 
 ## Checks (all must be clean before merging)
 

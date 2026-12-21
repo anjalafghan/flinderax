@@ -1,7 +1,7 @@
 //! What every handler can reach.
 
 use std::{
-    path::{Path, PathBuf},
+    path::PathBuf,
     sync::{Arc, Mutex},
 };
 
@@ -52,28 +52,13 @@ pub struct AppState {
     pub photos_dir: Arc<std::path::Path>,
     /// `WEATHER_FAKE_PERCENT`.
     pub weather_fake_percent: Option<u8>,
-    /// `BACKUP_DIR`: where the daily copy goes (`None`: no copies, as for an in-memory database).
-    pub backup_dir: Option<Arc<Path>>,
-    /// `BACKUP_KEEP`: daily copies kept.
-    pub backup_keep: usize,
-    /// `BACKUP_RUN_TOKEN`: the secret of the `/api/internal` routes (`None`: they are a 404).
-    pub backup_run_token: Option<Arc<str>>,
     /// `PUSH_RUN_TOKEN`: the secret of `/api/internal/push/run` (`None`: it is a 404).
     pub push_run_token: Option<Arc<str>>,
     /// The push sender (from `VAPID_PRIVATE_KEY`; `None`: notifications are not set up).
     pub push_sender: Option<Arc<dyn crate::http::push::Sender>>,
-    /// When the daily housekeeping last ran in this process, and when a failed one may run again
-    /// (`http::housekeeping`). Shared by every clone of the state, so it runs once a day however
-    /// many requests arrive.
-    pub housekeeping_day: Arc<Mutex<HousekeepingDay>>,
-}
-
-/// The daily housekeeping's guard: the local day it last started, and, after a failed copy, the
-/// instant before which it is not tried again that day.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct HousekeepingDay {
-    pub day: Option<Date>,
-    pub retry_after: Option<OffsetDateTime>,
+    /// The local day the daily housekeeping last started in this process (`http::housekeeping`).
+    /// Shared by every clone of the state, so it runs once a day however many requests arrive.
+    pub housekeeping_day: Arc<Mutex<Option<Date>>>,
 }
 
 /// The link key `AppState::for_tests` uses. Also the `DATES_URL_KEY` the old crate signed
@@ -110,9 +95,6 @@ impl AppState {
             public_url: config.public_url.as_str().into(),
             photos_dir: config.photos_dir.as_path().into(),
             weather_fake_percent: config.weather_fake_percent,
-            backup_dir: config.backup_dir.as_deref().map(Into::into),
-            backup_keep: config.backup_keep,
-            backup_run_token: config.backup_run_token.as_deref().map(Into::into),
             push_run_token: config.push_run_token.as_deref().map(Into::into),
             push_sender: config
                 .vapid_private_key
@@ -124,8 +106,7 @@ impl AppState {
     }
 
     /// A state over `db` with fixed settings: IST, no web app on disk, `TEST_PASETO_KEY`,
-    /// `TEST_URL_KEY`, the sign-up code `test-signup-code`, photos in [`test_photos_dir`], no
-    /// backups and no backup secret, and the real clock (pin it with [`AppState::at`]). It never checks the process time zone.
+    /// `TEST_URL_KEY`, the sign-up code `test-signup-code`, photos in [`test_photos_dir`], and the real clock (pin it with [`AppState::at`]). It never checks the process time zone.
     pub fn for_tests(db: SqlitePool) -> Self {
         AppState {
             db,
@@ -139,9 +120,6 @@ impl AppState {
             public_url: "https://joy.fly.dev".into(),
             photos_dir: test_photos_dir().as_path().into(),
             weather_fake_percent: None,
-            backup_dir: None,
-            backup_keep: 7,
-            backup_run_token: None,
             push_run_token: None,
             push_sender: None,
             housekeeping_day: Arc::default(),

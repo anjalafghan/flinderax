@@ -215,6 +215,10 @@ pub(crate) fn parse_amount(raw: &str) -> Option<i64> {
     let frac = format!("{:0<2}", frac.chars().take(2).collect::<String>());
     let paise: i64 = frac.parse().ok()?;
     let total = rupees.checked_mul(100)?.checked_add(paise)?;
+    // Past the money cap a cell is not an amount (it could overflow a sum of the ledger).
+    if total > crate::validate::MAX_AMOUNT_PAISE {
+        return None;
+    }
     let total = if negative { -total } else { total };
     (total != 0).then_some(total)
 }
@@ -548,6 +552,10 @@ mod tests {
         assert_eq!(parse_amount("1,23,456.78"), Some(12_345_678));
         assert_eq!(parse_amount("Rs. 450"), Some(45_000));
         assert_eq!(parse_amount("450.5 Dr"), Some(45_050));
+        // Past the app's money cap (either sign) a cell is not an amount.
+        assert_eq!(parse_amount("1,000,000,000,000.01"), None);
+        assert_eq!(parse_amount("-1,000,000,000,000.01"), None);
+        assert_eq!(parse_amount("-1,000,000,000,000"), Some(-crate::validate::MAX_AMOUNT_PAISE));
         assert_eq!(parse_amount(""), None);
         assert_eq!(parse_amount("0.00"), None);
         assert_eq!(parse_amount("Rs.450"), Some(45_000));

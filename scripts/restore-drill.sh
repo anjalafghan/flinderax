@@ -2,7 +2,7 @@
 # Restore drill: proves a backup copy is a usable database. Works on a scratch copy only; it never
 # connects to Fly or touches /data or any running database.
 #
-# Usage: scripts/restore-drill.sh path/to/joy-YYYY-MM-DD.db
+# Usage: scripts/restore-drill.sh ~/joy-backups/db/next-YYYY-MM-DD.db   (the Mac backup copies, docs/backups.md)
 # Needs: sqlite3. Optional: the repo's migrations/ folder is used for the migration count.
 set -euo pipefail
 

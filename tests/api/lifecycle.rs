@@ -155,6 +155,61 @@ async fn export_has_every_kept_table_and_no_secrets() {
     }
 }
 
+/// What `TOKEN_DENIED` keeps a scoped token from reading route by route (week, treats, people,
+/// health, reminders, the token audit log) it does not get through the export either.
+const TOKEN_HIDDEN: &[&str] = &[
+    "week_ticks", "week_results", "treats", "treat_claims", "treat_months", "treat_jar", "people", "person_dates", "person_facts", "followups",
+    "catch_ups", "health_marks", "reminder_feeds", "audit_log",
+];
+
+#[tokio::test]
+async fn a_token_export_leaves_out_what_the_token_rules_deny() {
+    use sha2::Digest;
+    let t = app().await;
+    let a = t.sign_up("tokexporta").await;
+    seed_ledger(&t, &a.user_id).await;
+    let token = format!("joy_{}", nanoid::nanoid!(48));
+    let hash: String = sha2::Sha256::digest(token.as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
+    sqlx::query("INSERT INTO api_tokens (id, user_id, name, token_hash, scopes, created_at) VALUES ('tok-export', ?, 'test', ?, '[\"money:read\",\"dates:read\"]', '2025-11-24T16:00:00Z')")
+        .bind(&a.user_id)
+        .bind(&hash)
+        .execute(&t.db)
+        .await
+        .unwrap();
+    let by_token = t.call(Method::GET, "/api/export", &[("authorization", &format!("Bearer {token}"))], None).await;
+    assert_eq!(by_token.status, StatusCode::OK, "{}", by_token.text);
+    let by_session = get_as(&t, "/api/export", &a).await;
+    for k in TOKEN_HIDDEN {
+        assert!(by_session.json["data"].get(k).is_some(), "a session export has {k}");
+        assert!(by_token.json["data"].get(k).is_none(), "a token export must not have {k}");
+    }
+    // The rest still comes.
+    assert!(!by_token.json["data"]["transactions"].as_array().unwrap().is_empty());
+    // Every hidden table is one whose route a token is denied: keep the two lists in step.
+    for (route, table) in [("/api/week", "week_ticks"), ("/api/treats", "treats"), ("/api/people", "people"), ("/api/health", "health_marks"), ("/api/reminders", "reminder_feeds"), ("/api/tokens", "audit_log")] {
+        assert!(joy::http::tokens::scopes::denied(route), "{route} is no longer denied to tokens");
+        assert!(TOKEN_HIDDEN.contains(&table));
+    }
+}
+
+#[tokio::test]
+async fn a_partners_line_stays_out_of_your_export_until_you_write_yours() {
+    let t = app().await;
+    let (a, b, couple) = couple(&t, "linesa", "linesb").await;
+    t.exec(&format!("INSERT INTO joy_activities (id, couple_id, title, setting, duration) VALUES (9201, '{couple}', 'Walk', 'outdoor', 'short')")).await;
+    t.exec(&format!("INSERT INTO joy_history (id, couple_id, activity_id, outcome, surprise, revealed, drawn_by) VALUES (9202, '{couple}', 9201, 'did_it', 0, 0, 0)")).await;
+    t.exec("INSERT INTO joy_memories (history_id, who, line) VALUES (9202, 0, 'a-only-line')").await;
+    let lines = |r: &Res| r.json["data"]["dates"]["memories"].as_array().unwrap().iter().filter_map(|m| m["line"].as_str().map(String::from)).collect::<Vec<_>>();
+    let b1 = get_as(&t, "/api/export", &b).await;
+    assert!(lines(&b1).is_empty(), "A's line shows before B wrote theirs: {:?}", lines(&b1));
+    assert!(!b1.text.contains("a-only-line"));
+    assert_eq!(lines(&get_as(&t, "/api/export", &a).await), ["a-only-line"], "you always see your own");
+    t.exec("INSERT INTO joy_memories (history_id, who, line) VALUES (9202, 1, 'b-line')").await;
+    let mut both = lines(&get_as(&t, "/api/export", &b).await);
+    both.sort();
+    assert_eq!(both, ["a-only-line", "b-line"]);
+}
+
 #[tokio::test]
 async fn a_surprise_sealed_for_you_stays_out_of_your_export() {
     let t = app().await;

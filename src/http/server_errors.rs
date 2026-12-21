@@ -1,6 +1,6 @@
 //! Error counts without a third-party service: every 5xx answered by a matched route adds one to
-//! `server_errors` for that day, route TEMPLATE and status. `POST /api/internal/errors` (the backup
-//! pull) reads them. Never a real path, a query or a body: only the template.
+//! `server_errors` for that day, route TEMPLATE and status. `joy errors` (`cli.rs`, run over `fly ssh` by
+//! the backup job) reads them. Never a real path, a query or a body: only the template.
 
 use axum::{
     extract::{MatchedPath, Request, State},

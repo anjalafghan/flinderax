@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { JoyClient } from "./client.ts";
-import { NOTES, load, refuse, run } from "./query.ts";
+import { NOTES, load, refuse, run, runLimited } from "./query.ts";
 import { buildServer } from "./server.ts";
 
 const EXPORT = {
@@ -112,4 +112,41 @@ test("the notes describe next's tables and name only tools that exist", () => {
   const all = NOTES.join("\n");
   for (const n of ["note", "date_group_skips", "dates_date_payments", "card_snapshots", "money_summary"]) expect(all).toContain(n);
   for (const gone of ["money_forecast", "money_reconcile", "rewards_fund", "analyses"]) expect(all).not.toContain(gone);
+});
+
+const HANG = "WITH x(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM x) SELECT count(*) FROM x";
+
+describe("a query that never ends", () => {
+  test("queries run one at a time; one waiting behind a runaway is refused, the process is going away", async () => {
+    const l = load({ exported_on: "2026-01-01", data: { transactions: [{ txn_id: "t1" }] } });
+    let fired = 0;
+    const slow = runLimited(l, HANG, 200, 500, () => fired++);
+    const waiting = runLimited(l, "SELECT txn_id FROM transactions", 200, 500, () => fired++);
+    await expect(slow).rejects.toThrow(/too long/);
+    await expect(waiting).rejects.toThrow(/restarting/);
+    expect(fired).toBe(1);
+  });
+  test("two ordinary queries at once both answer, in order", async () => {
+    const l = load({ exported_on: "2026-01-01", data: { transactions: [{ txn_id: "a" }, { txn_id: "b" }] } });
+    const [x, y] = await Promise.all([runLimited(l, "SELECT txn_id FROM transactions ORDER BY txn_id"), runLimited(l, "SELECT count(*) FROM transactions")]);
+    expect(x.rows).toEqual([["a"], ["b"]]);
+    expect(y.rows).toEqual([[2]]);
+  });
+  test("is stopped with a clear message instead of hanging the connector", async () => {
+    const l = load({ exported_on: "2026-01-01", data: { transactions: [{ txn_id: "t1", amount_paise: 100 }] } });
+    const started = Date.now();
+    let fired = 0;
+    await expect(runLimited(l, HANG, 200, 2000, () => fired++)).rejects.toThrow(/too long/);
+    expect(Date.now() - started).toBeLessThan(3000);
+    expect(fired).toBe(1);
+    // The next query still works.
+    expect((await runLimited(l, "SELECT txn_id FROM transactions")).rows).toEqual([["t1"]]);
+  });
+  test("an ordinary query gives the same answer as run", async () => {
+    const l = load({ exported_on: "2026-01-01", data: { transactions: [{ txn_id: "a" }, { txn_id: "b" }, { txn_id: "c" }] } });
+    const r = await runLimited(l, "SELECT txn_id FROM transactions ORDER BY txn_id", 2);
+    expect(r.rows).toEqual([["a"], ["b"]]);
+    expect(r.truncated).toBe(true);
+    await expect(runLimited(l, "DELETE FROM transactions")).rejects.toThrow();
+  });
 });

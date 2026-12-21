@@ -4,14 +4,14 @@
 #   bun run pull-prod                  # refresh local-data/ from joy.fly.dev
 #   bun run dev -- --pulled       # serve the pulled database at http://localhost:3300
 #
-# Pulls /data/next.db into local-data/prod-next.db (fallback: the newest daily copy in
-# /data/backups-next). The old app's frozen /data/joy-app.db is no longer pulled (it was removed
-# with the old app; `git show 2a00d4a7:scripts/pull-prod.sh` still has --old).
+# Pulls a fresh `joy snapshot` of /data/next.db into local-data/prod-next.db. The old app's frozen
+# /data/joy-app.db is no longer pulled (it was removed with the old app; `git show 2a00d4a7:scripts/pull-prod.sh` still has --old).
 #
 # Every account's password becomes $LOCAL_PASSWORD (default local-pass-123) in the copy, so any user
 # can sign in locally. Push subscriptions are dropped so the copy can never notify a real phone.
 # The copy is git-ignored and never leaves this machine. Needs flyctl signed in to the `joy` app.
 set -Eeuo pipefail
+umask 077 # the copy holds everything: this user only
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DEST="$ROOT/local-data"
 APP="${FLY_APP:-joy}"
@@ -22,21 +22,15 @@ NEW="$DEST/.incoming"
 rm -rf "$NEW" && mkdir -p "$NEW" "$DEST"
 curl -fsS -o /dev/null --max-time 30 "https://$APP.fly.dev/healthz" # wake the machine
 
-REMOTE=/data/next.db BACKUPS=/data/backups-next LOCAL=prod-next.db
+REMOTE=/data/next.db LOCAL=prod-next.db TMP="/tmp/joy-pull-prod-$(date +%s)-$$.db"
+trap 'fly ssh console -q -a "$APP" -C "rm -f $TMP $TMP.part" >/dev/null 2>&1 || true' EXIT
 
+# A consistent, integrity-checked VACUUM INTO copy made by the server's own binary, as the joy user
+# (the same `joy snapshot` the Mac backup job uses; never a copy of the live WAL file).
 echo "--> database ($REMOTE)"
-fly ssh sftp get -q -a "$APP" "$REMOTE" "$NEW/$LOCAL" >/dev/null
-# The WAL is usually empty (the app checkpoints); when it isn't, take it so recent writes come along.
-fly ssh sftp get -q -a "$APP" "$REMOTE-wal" "$NEW/$LOCAL-wal" >/dev/null 2>&1 || true
-sqlite3 "$NEW/$LOCAL" 'PRAGMA wal_checkpoint(TRUNCATE);' >/dev/null
-if [[ "$(sqlite3 "$NEW/$LOCAL" 'PRAGMA integrity_check;')" != "ok" ]]; then
-  # A write landed mid-copy. Fall back to today's consistent VACUUM INTO snapshot.
-  echo "    live copy failed integrity_check; using the newest daily snapshot"
-  latest="$(fly ssh console -q -a "$APP" -C "sh -c 'ls -1 $BACKUPS/*.db | tail -n1'" | tr -d '\r\n')"
-  rm -f "$NEW/$LOCAL"*
-  fly ssh sftp get -q -a "$APP" "$latest" "$NEW/$LOCAL" >/dev/null
-  [[ "$(sqlite3 "$NEW/$LOCAL" 'PRAGMA integrity_check;')" == "ok" ]] || { echo "snapshot failed integrity_check" >&2; exit 1; }
-fi
+fly ssh console -q -a "$APP" -C "env DATABASE_URL=sqlite://$REMOTE /usr/local/bin/docker-entrypoint.sh snapshot $TMP" >/dev/null
+fly ssh sftp get -q -a "$APP" "$TMP" "$NEW/$LOCAL" >/dev/null
+[[ "$(sqlite3 "$NEW/$LOCAL" 'PRAGMA integrity_check;')" == "ok" ]] || { echo "the copy failed integrity_check" >&2; exit 1; }
 
 echo "--> photos"
 fly ssh sftp get -q -R -a "$APP" /data/joy-photos "$NEW/photos" >/dev/null

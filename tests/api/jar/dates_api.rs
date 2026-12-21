@@ -470,6 +470,14 @@ async fn meet_in_the_middle_draws_from_the_overlap_and_never_shows_the_others_an
     assert_eq!(rohit_jar["middle"]["mine"]["energy"], "high", "his own answers are his");
     assert!(!rohit_jar["middle"].to_string().contains("\"cozy\",\"selected\":true"), "not hers");
 
+    // Every slip pairs with every other, and each costs ₹400, so any two together are over the
+    // merged ₹500 budget: a pair offer would say "over tonight's budget" if the middle draw let it.
+    t.exec(&format!("UPDATE joy_activities SET est_cost = 40000 WHERE couple_id = '{couple}'")).await;
+    t.exec(&format!(
+        "INSERT OR IGNORE INTO joy_pairs (a_id, b_id) SELECT x.id, y.id FROM joy_activities x JOIN joy_activities y ON x.id < y.id WHERE x.couple_id = '{couple}' AND y.couple_id = '{couple}'"
+    ))
+    .await;
+    let mut offers = 0;
     let mut current = String::new();
     let mut seen = 0;
     for i in 0..12 {
@@ -482,6 +490,11 @@ async fn meet_in_the_middle_draws_from_the_overlap_and_never_shows_the_others_an
         }
         assert!(!card.to_string().contains("Stretch to"), "a relax hint gives an answer away");
         assert_eq!(card["relax_label"], "");
+        // The reasons line must not quote the merged budget ("Fits ₹500" is her figure) or reach.
+        let why = card["why"].to_string();
+        assert!(!why.contains("Fits") && !why.contains("km away"), "the reasons give an answer away: {why}");
+        offers += card["pairs"].as_array().map_or(0, |p| p.len());
+        assert!(!card.to_string().contains("over tonight"), "a pair offer gives the merged budget away: {card}");
         let Some(id) = card["activity"]["id"].as_i64() else { break };
         seen += 1;
         current = id.to_string();
@@ -492,6 +505,7 @@ async fn meet_in_the_middle_draws_from_the_overlap_and_never_shows_the_others_an
         assert!(cost <= 50_000, "Neha's budget");
     }
     assert!(seen > 0, "the middle draw found something cozy at home");
+    assert!(offers > 0, "the test needs pair offers on the card to mean anything");
 
     // Nothing cozy left: the message doesn't say which answer to change.
     t.exec(&format!("UPDATE joy_activities SET archived = 1 WHERE couple_id = '{couple}'")).await;
@@ -903,6 +917,29 @@ async fn slip_text_has_limits_and_energy_is_checked() {
 // ── bringing a slip back only takes back your own pass (S10) ──────────────
 
 // ── the same idea twice (S17) ─────────────────────────────────────────────
+
+/// A surprise sealed from Neha can't be confirmed by guessing it: saving her own slip with its exact
+/// title is not "already in the jar", and its venue's coordinates are not copied onto hers.
+#[tokio::test]
+async fn a_guessed_surprise_is_not_confirmed_by_the_duplicate_check_or_the_venue_fill() {
+    let t = setup().await;
+    let (rohit, neha, couple) = t.couple().await;
+    let slip = |title: &str| json!({"title": title, "est_cost": 100, "setting": "local", "duration": "short", "energy": "low", "venue": "Bastian Worli"});
+    assert_eq!(t.post("/api/dates/slips", &rohit, slip("Dinner at Bastian")).await.status, StatusCode::OK);
+    let secret = t.scalar(&format!("SELECT id FROM joy_activities WHERE couple_id = '{couple}' AND title = 'Dinner at Bastian'")).await;
+    t.exec(&format!("UPDATE joy_activities SET lat = 19.0, lng = 72.8 WHERE id = {secret}")).await;
+    t.exec(&format!("INSERT INTO joy_history (couple_id, activity_id, outcome, picked_at, surprise, revealed, drawn_by) VALUES ('{couple}', {secret}, 'did_it', unixepoch(), 1, 0, 0)")).await;
+
+    let r = t.post("/api/dates/slips", &neha, slip("dinner at  BASTIAN")).await;
+    assert_eq!(r.status, StatusCode::OK, "her guess must not hit the sealed slip: {}", r.text);
+    assert!(!r.text.contains("same venue"), "{}", r.text);
+    let lat: Option<f64> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT lat FROM joy_activities WHERE couple_id = '{couple}' AND lower(title) = 'dinner at bastian' AND id <> {secret}"))).fetch_one(&t.db).await.unwrap();
+    assert_eq!(lat, None, "the sealed slip's coordinates were copied onto hers");
+
+    // Rohit, who planned it, still gets the duplicate warning.
+    let r = t.post("/api/dates/slips", &rohit, slip("Dinner at Bastian")).await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.text);
+}
 
 #[tokio::test]
 async fn writing_the_same_idea_twice_asks_first() {

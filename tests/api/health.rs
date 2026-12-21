@@ -78,7 +78,7 @@ async fn mcp_is_404_without_an_entry() {
 #[test]
 fn fly_config_matches_the_app() {
     let fly = include_str!("../../fly.toml");
-    for line in ["app = 'joy'", "primary_region = 'sin'", "TZ = 'Asia/Kolkata'", "JOY_UTC_OFFSET_MINUTES = '330'", "source = 'joy_data'", "destination = '/data'", "path = '/healthz'", "BACKUP_DIR = '/data/backups-next'"] {
+    for line in ["app = 'joy'", "primary_region = 'sin'", "TZ = 'Asia/Kolkata'", "JOY_UTC_OFFSET_MINUTES = '330'", "source = 'joy_data'", "destination = '/data'", "path = '/healthz'", "HOST = '0.0.0.0'"] {
         assert!(fly.lines().any(|l| l.trim() == line), "fly.toml lacks {line:?}");
     }
     let value = |key: &str| {
@@ -91,6 +91,11 @@ fn fly_config_matches_the_app() {
     for secret in ["PASETO_KEY =", "DATES_URL_KEY =", "VAPID", "BACKUP_RUN_TOKEN ="] {
         assert!(!fly.contains(secret), "{secret} is a Fly secret, never in fly.toml");
     }
+
+    for (name, file) in [("Dockerfile", include_str!("../../Dockerfile")), ("Dockerfile.prebuilt", include_str!("../../Dockerfile.prebuilt"))] {
+        assert!(file.lines().any(|l| l.trim() == "ENV HOST=0.0.0.0"), "{name} must set HOST: the server listens on loopback by default");
+    }
+    assert!(!fly.contains("BACKUP_DIR") && !fly.contains("BACKUP_KEEP"), "backups are made on the owner's Mac, not on the server");
 
     let entry = include_str!("../../docker-entrypoint.sh");
     assert!(entry.contains("refusing to start an empty app"), "the entrypoint refuses to start without a database");

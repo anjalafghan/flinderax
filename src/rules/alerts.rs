@@ -70,7 +70,8 @@ macro_rules! regex {
 
 const AMOUNT: &str = r"(?:rs\.?|inr|₹)\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)";
 
-/// "1,00,000.50" -> 10000050 paise.
+/// "1,00,000.50" -> 10000050 paise. Above the money cap (`validate::MAX_AMOUNT_PAISE`) -> None, so a
+/// hostile or garbled text can't put a figure in the ledger that overflows a sum.
 fn parse_amount(s: &str) -> Option<i64> {
     let clean: String = s.chars().filter(|c| *c != ',').collect();
     let (whole, frac) = clean.split_once('.').unwrap_or((&clean, ""));
@@ -80,7 +81,7 @@ fn parse_amount(s: &str) -> Option<i64> {
         1 => frac.parse::<i64>().ok()? * 10,
         _ => frac.get(..2)?.parse().ok()?,
     };
-    whole.checked_mul(100)?.checked_add(frac)
+    whole.checked_mul(100)?.checked_add(frac).filter(|p| *p <= crate::validate::MAX_AMOUNT_PAISE)
 }
 
 fn month_from(s: &str) -> Option<Month> {
@@ -719,6 +720,11 @@ mod tests {
         assert_eq!(parse_amount("1,00,000.5"), Some(10_000_050));
         assert_eq!(parse_amount("12"), Some(1200));
         assert_eq!(parse_amount("12.345"), Some(1234));
+        // Above the app's money cap a figure is not money: the text goes to the unread inbox.
+        assert_eq!(parse_amount("1,000,000,000,000"), Some(crate::validate::MAX_AMOUNT_PAISE));
+        assert_eq!(parse_amount("1,000,000,000,000.01"), None);
+        assert_eq!(parse_amount("90,000,000,000,000,000"), None);
+        assert!(parse("Rs 90,000,000,000,000,000 debited from A/c XX1234 on 21-Dec-26").is_none());
     }
 
     #[test]

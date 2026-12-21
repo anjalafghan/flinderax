@@ -114,8 +114,11 @@ impl Fill {
     }
 }
 
-/// Fills the blanks of one slip from what its couple's other slips know. Returns what was filled.
-pub async fn run_one(db: &SqlitePool, couple: &str, id: i64) -> sqlx::Result<Vec<Fill>> {
+/// Fills the blanks of one slip from what its couple's other slips know, among those `who` may see
+/// (a surprise sealed from them lends nothing: a copied location would confirm a guessed venue).
+/// Returns what was filled.
+pub async fn run_one(db: &SqlitePool, couple: &str, who: Option<usize>, id: i64) -> sqlx::Result<Vec<Fill>> {
+    let sealed = crate::jar::db::sealed_ids(db, couple, who).await?;
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT id, title, notes, venue, lat, lng, hours, closed_days, best_time, station, duration
          FROM joy_activities WHERE archived = 0 AND couple_id = ?",
@@ -123,6 +126,7 @@ pub async fn run_one(db: &SqlitePool, couple: &str, id: i64) -> sqlx::Result<Vec
     .bind(couple)
     .fetch_all(db)
     .await?;
+    let rows: Vec<Row> = rows.into_iter().filter(|r| r.id == id || !sealed.contains(&r.id)).collect();
     let fills: Vec<Fill> = plan(&rows).into_iter().filter(|(i, _)| *i == id).map(|(_, f)| f).collect();
     for fill in &fills {
         match fill {

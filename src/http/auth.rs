@@ -332,12 +332,48 @@ pub fn verify_password(hash: &str, password: &str) -> Result<(), AppError> {
 
 /// Argon2 takes tens of milliseconds of CPU on purpose. Run on the async worker it stalls every
 /// other request on a one-CPU machine, so handlers use these, which move it to the blocking pool.
+///
+/// Each Argon2 run holds ~19 MiB, and the machine has 256 MB, so at most [`ARGON_CONCURRENCY`] run
+/// at once in the whole process; the rest wait for a permit. Every hash and verify goes through here.
 pub async fn hash_password_async(password: String) -> Result<String, AppError> {
-    tokio::task::spawn_blocking(move || hash_password(&password)).await.map_err(internal)?
+    let permit = argon_gate().acquire_owned().await.map_err(internal)?;
+    tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        hash_password(&password)
+    })
+    .await
+    .map_err(internal)?
 }
 
 pub async fn verify_password_async(hash: String, password: String) -> Result<(), AppError> {
-    tokio::task::spawn_blocking(move || verify_password(&hash, &password)).await.map_err(internal)?
+    let permit = argon_gate().acquire_owned().await.map_err(internal)?;
+    tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        verify_password(&hash, &password)
+    })
+    .await
+    .map_err(internal)?
+}
+
+/// The same timing as a real verify against the dummy hash (see [`dummy_hash`]), for a name that
+/// doesn't exist. Counts against the same cap.
+async fn verify_dummy_async(password: String) {
+    let Ok(permit) = argon_gate().acquire_owned().await else { return };
+    let _ = tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        verify_password(dummy_hash(), &password)
+    })
+    .await;
+}
+
+/// How many Argon2 hashes or verifies may run at the same time, process-wide.
+pub const ARGON_CONCURRENCY: usize = 2;
+
+/// An `Arc`, so a permit is owned and moves into the blocking closure: it is released when the
+/// Argon2 work ends, not when a dropped request future stops waiting for it.
+fn argon_gate() -> Arc<tokio::sync::Semaphore> {
+    static GATE: OnceLock<Arc<tokio::sync::Semaphore>> = OnceLock::new();
+    GATE.get_or_init(|| Arc::new(tokio::sync::Semaphore::new(ARGON_CONCURRENCY))).clone()
 }
 
 /// A real Argon2 hash of a random password, checked when the username doesn't exist so that a
@@ -399,8 +435,7 @@ pub async fn login(State(state): State<AppState>, headers: HeaderMap, Json(paylo
         return Err(too_many());
     }
     let Some(user) = users::by_name(&state.db, &payload.user_name).await? else {
-        let password = payload.user_password;
-        let _ = tokio::task::spawn_blocking(move || verify_password(dummy_hash(), &password)).await;
+        verify_dummy_async(payload.user_password).await;
         limiter.hit(&name_key);
         return Err(invalid_login());
     };
@@ -417,6 +452,50 @@ pub async fn login(State(state): State<AppState>, headers: HeaderMap, Json(paylo
 /// when the cookie is already stale. (Other devices stay signed in.)
 pub async fn logout(headers: HeaderMap) -> Response {
     ([(header::SET_COOKIE, cleared_cookie(is_https(&headers)))], Json(serde_json::json!({ "status": true }))).into_response()
+}
+
+#[derive(Deserialize)]
+pub struct PasswordPayload {
+    pub current_password: String,
+    pub new_password: String,
+}
+
+/// `POST /api/common/password`: checks the current password (wrong ones count against the same
+/// per-person limit as sign-in), stores the new one, ends every older session and answers with a
+/// fresh session for this device, set as login does.
+pub async fn change_password(State(state): State<AppState>, headers: HeaderMap, Extension((user_id, _)): User, Json(payload): Json<PasswordPayload>) -> Result<Response, AppError> {
+    let limiter = &state.limiter;
+    if !limiter.allow(&format!("password-ip:{}", client_key(&headers)), LOGIN_ATTEMPTS_PER_MINUTE * 3) {
+        return Err(too_many());
+    }
+    let key = format!("password-user:{user_id}");
+    if !limiter.under(&key, LOGIN_ATTEMPTS_PER_MINUTE) {
+        return Err(too_many());
+    }
+    if payload.current_password.chars().count() > MAX_PASSWORD {
+        limiter.hit(&key);
+        return Err(invalid_login());
+    }
+    validate_password(&payload.new_password)?;
+    let user = users::by_id(&state.db, &user_id).await?.ok_or_else(sign_in_again)?;
+    if let Err(e) = verify_password_async(user.password_hash, payload.current_password).await {
+        limiter.hit(&key);
+        return Err(e);
+    }
+    let new_hash = hash_password_async(payload.new_password).await?;
+    let version = users::set_password(&state.db, &user_id, &new_hash, &to_rfc3339(state.now())).await?.ok_or_else(sign_in_again)?;
+    let expiration = state.now() + SESSION_LIFETIME;
+    let token = mint(&user_id, &user.role, version, expiration, &state.paseto_key)?;
+    // `NoReplay`: the answer holds the new session token, which an Idempotency-Key must never store.
+    let mut res = login_response(&headers, token, expiration);
+    res.extensions_mut().insert(idempotency::NoReplay);
+    Ok(res)
+}
+
+/// `POST /api/common/sign-out-everywhere`: ends every session of this person, this device's too.
+pub async fn sign_out_everywhere(State(state): State<AppState>, headers: HeaderMap, Extension((user_id, _)): User) -> Result<Response, AppError> {
+    users::bump_token_version(&state.db, &user_id, &to_rfc3339(state.now())).await?.ok_or_else(sign_in_again)?;
+    Ok(([(header::SET_COOKIE, cleared_cookie(is_https(&headers)))], Json(serde_json::json!({ "status": true }))).into_response())
 }
 
 /// `POST /api/common/register`. joy is for a couple, not the internet: a new account needs the
@@ -456,7 +535,11 @@ pub fn routes(state: &AppState) -> Router {
         .route("/api/common/logout", post(logout))
         .route("/api/common/register", post(register))
         .with_state(state.clone());
-    let signed_in = protected(state, Router::new().route("/api/me", get(me)).with_state(state.clone()));
+    let signed_in = protected(state, Router::new()
+            .route("/api/me", get(me))
+            .route("/api/common/password", post(change_password))
+            .route("/api/common/sign-out-everywhere", post(sign_out_everywhere))
+            .with_state(state.clone()));
     open.merge(signed_in)
 }
 
@@ -505,6 +588,14 @@ mod tests {
         h.insert(header::AUTHORIZATION, "Bearer  from-header ".parse().unwrap());
         assert_eq!(get_token(&h), Some(("from-header", false)));
         assert_eq!(get_token(&HeaderMap::new()), None);
+    }
+
+    #[test]
+    fn at_most_two_argon2_runs_at_once() {
+        assert_eq!(ARGON_CONCURRENCY, 2);
+        // Other tests may hold permits meanwhile; however many are free, never more than the cap.
+        let held: Vec<_> = (0..ARGON_CONCURRENCY + 5).filter_map(|_| argon_gate().try_acquire_owned().ok()).collect();
+        assert!(held.len() <= ARGON_CONCURRENCY);
     }
 
     #[test]

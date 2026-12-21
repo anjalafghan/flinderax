@@ -49,7 +49,7 @@ web_test() { bun run --cwd web test; }
 mcp() { bun run --cwd mcp typecheck && bun run --cwd mcp test; }
 
 scripts() {
-  # The owner's daily backup job (launchd), with fakes for the keychain, curl and launchctl. macOS only.
+  # The owner's daily backup job (launchd), with fakes for flyctl, curl and launchctl. macOS only.
   if command -v plutil > /dev/null 2>&1; then
     bash scripts/backup-job/backup_job_test.sh
   else
