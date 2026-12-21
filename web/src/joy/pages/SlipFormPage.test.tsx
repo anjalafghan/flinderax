@@ -1,5 +1,5 @@
-import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { act, configure, fireEvent, getConfig, screen, waitFor } from "@testing-library/react";
 import { Route, Routes } from "react-router-dom";
 
 import { renderPage } from "@/test/page";
@@ -89,16 +89,18 @@ afterEach(() => {
 
 const saves = () => calls.filter((c) => c.method === "POST");
 
-/** Sends the form without sitting through the 360 ms fold the page plays before it saves. */
+/** Sends the form. The page plays its 360 ms fold before it saves, on the real clock: faking
+ * timers here once hung the whole web suite for three minutes under the release's load (21 Dec;
+ * Bun's own per-test timeout never fired), so the waits below simply give the fold room. */
 function fold(send: () => void) {
-  jest.useFakeTimers();
-  try {
-    send();
-    jest.advanceTimersByTime(360);
-  } finally {
-    jest.useRealTimers();
-  }
+  send();
 }
+
+// The fold takes 360 ms before anything is sent: give every wait in this file room beyond it,
+// even on a machine busy with the rest of the checks, then put the shared setting back.
+const shared = getConfig().asyncUtilTimeout;
+beforeAll(() => configure({ asyncUtilTimeout: 4000 }));
+afterAll(() => configure({ asyncUtilTimeout: shared }));
 
 function view(path = "/joy/slips/new") {
   return renderPage(
@@ -201,7 +203,8 @@ describe("SlipFormPage: what it refuses", () => {
     fold(() =>
       fireEvent.click(screen.getByRole("button", { name: /fold it into the jar/i })),
     );
-    await act(() => new Promise((r) => setTimeout(r, 50)));
+    // Past the 360 ms fold: a save the form let through would have been sent by now.
+    await act(() => new Promise((r) => setTimeout(r, 500)));
     expect(saves()).toHaveLength(0);
     fireEvent.change(cost, { target: { value: "0" } });
     expect(cost.checkValidity()).toBe(true);
