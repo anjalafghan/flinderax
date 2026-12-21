@@ -4,6 +4,10 @@
 #   bun run release                 start the release and follow its log here. Ctrl-C stops
 #                                        watching, not the release.
 #   bun run release --no-follow     start it and return at once
+#   bun run release --wait          for agents and scripts: print nothing while it runs, then one
+#                                   short summary (and the log's tail if it failed); exits 0 or 1.
+#                                   Run it once in the background and read the summary when it
+#                                   exits: no polling of deploy:status needed.
 #   bun run release --skip-checks   leave out the gate (only when check.sh --e2e just passed on
 #                                        this same commit)
 #   RELEASE_DRY_RUN=1 bun run release   everything except the push and the deploy
@@ -139,14 +143,34 @@ if [[ "${1:-}" == "--run" ]]; then
 fi
 
 # ---------------- foreground part: start, then follow ----------------
-FOLLOW=1 SKIP=
+FOLLOW=1 SKIP= WAIT=
 for arg in "$@"; do
   case "$arg" in
     --no-follow) FOLLOW= ;;
+    --wait) WAIT=1 FOLLOW= ;;
     --skip-checks) SKIP=--skip-checks ;;
-    *) echo "release.sh: unknown argument $arg (--no-follow, --skip-checks)" >&2; exit 2 ;;
+    *) echo "release.sh: unknown argument $arg (--no-follow, --wait, --skip-checks)" >&2; exit 2 ;;
   esac
 done
+
+# The end of a release in a few lines: what happened, where it stopped, how long it took, and on a
+# failure the log's last lines (the gate prints a failing check's whole log there).
+summary() {
+  local st="$DIR/latest.status" state step rel started finished
+  state="$(grep '^state=' "$st" | cut -d= -f2-)"; step="$(grep '^step=' "$st" | cut -d= -f2-)"
+  rel="$(grep '^release=' "$st" | cut -d= -f2- || true)"
+  started="$(grep '^started=' "$st" | cut -d= -f2-)"; finished="$(grep '^finished=' "$st" | cut -d= -f2- || date +%s)"
+  echo
+  echo "==== release summary ===="
+  grep -E '^==> RESULT' "$LOG" | tail -n 1 || echo "==> RESULT unknown (no result line in the log)"
+  echo "state: $state${rel:+ ($rel)}   commit: ${SHA:0:8}   took: $(( (${finished:-$(date +%s)} - started) / 60 )) min $(( (${finished:-$(date +%s)} - started) % 60 )) s"
+  echo "log: $LOG"
+  if [[ "$state" != deployed && "$state" != dry-run ]]; then
+    echo "stopped at: $step"
+    echo "---- last 40 lines of the log ----"
+    tail -n 40 "$LOG"
+  fi
+}
 
 mkdir -p "$DIR"
 if [[ -f "$DIR/latest.status" ]] && grep -qx 'state=running' "$DIR/latest.status"; then
@@ -181,6 +205,14 @@ echo "Releasing develop $(git -C "$ROOT" log -1 --format='%h %s' "$SHA")"
 dirty="$(git -C "$ROOT" status --porcelain | wc -l | tr -d ' ')"
 [[ "$dirty" == 0 ]] || echo "Note: $dirty uncommitted or untracked files in your checkout are not part of this release."
 echo "  status: bun run deploy:status    log: bun run deploy:log    ($LOG)"
+if [[ -n "$WAIT" ]]; then
+  # The background part is disowned, so it can't be `wait`ed: watch its pid instead.
+  while kill -0 "$pid" 2>/dev/null; do sleep 2; done
+  sleep 1
+  summary
+  grep -qE '^state=(deployed|dry-run)$' "$DIR/latest.status"
+  exit
+fi
 [[ -n "$FOLLOW" ]] || exit 0
 
 echo "Following the log (Ctrl-C stops watching; the release carries on)."
@@ -189,5 +221,6 @@ tail -n +1 -f "$LOG" &
 tailpid=$!
 trap 'kill $tailpid 2>/dev/null; echo; echo "Stopped watching. The release carries on: bun run deploy:status"; exit 0' INT
 while kill -0 "$pid" 2>/dev/null; do sleep 2; done
-sleep 1; kill "$tailpid" 2>/dev/null || true
+sleep 1; kill "$tailpid" 2>/dev/null || true; wait "$tailpid" 2>/dev/null || true
+summary
 grep -qE '^state=(deployed|dry-run)$' "$DIR/latest.status"

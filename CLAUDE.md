@@ -7,7 +7,7 @@ A private life-planning app for one household: money (Flinderax) plus the date j
 ## Working with the owner
 
 - Work through to the end without check-ins; settle unclear points yourself and record them as rulings in `docs/superpowers/rulings/`. A maths or logic error in money is the thing to fear most.
-- Ask only before an outward step (push, deploy). "Release it" is that yes: commit to `develop`, then run `bun run release` in the owner's Terminal panel (Release order below).
+- Ask only before an outward step (push, deploy). "Release it" is that yes: commit to `develop`, then run `bun run release --wait` (Release order below).
 - Keep updates short and in plain words, at milestones. When asked "how do I…", give the page and the taps.
 - For plans about the owner's own habits or life, ask what happened with the last plan first, and keep to one small step at a time.
 
@@ -89,6 +89,8 @@ API types the web shares with Rust are generated (`src/ts_bindings.rs` → `web/
 ## Release order
 
 Commit to `develop`, then `bun run release` (`scripts/release.sh`; `RELEASE_DRY_RUN=1` does all but the push and the deploy, `--skip-checks` leaves out the gate, `--no-follow` returns at once). It ships local `develop`'s commit from a temporary worktree beside the checkout (`../flinderax-release`, with `target` cloned in, so the build is warm and uncommitted files never ship), runs `bash scripts/check.sh --e2e`, pushes that exact commit to `origin/develop` (fast-forward only), builds and deploys, checks `/healthz` and that every machine runs the new image, then removes the worktree and runs `scripts/tidy-target.sh`. It logs to `logs/deploys/`; `bun run deploy:status` / `deploy:log` read it.
+
+**Agents release with one call and no polling:** run `bun run release --wait` once with Bash `run_in_background`. It prints nothing while it runs and, when it ends, a short summary (result, Fly version, time taken, and on a failure the step it stopped at and the log's last 40 lines), exiting 0 or 1; the exit notifies you. Never poll `deploy:status`, never use Monitor for it, never start it in the Terminal panel and watch from outside. The owner can watch the same release live with `bun run deploy:log` in the Terminal panel.
 
 Underneath it is the deploy step alone, `bun run deploy`, which builds from the checkout it runs in, so uncommitted work there would ship: use it only from a clean checkout. `scripts/build-prebuilt.sh` cross-compiles the server (release profile: fat LTO, ~20 MB) with cargo-zigbuild, builds the web and bundles the connector on the Mac into `target/deploy-stage`, then `fly deploy --depot=false` there with `Dockerfile.prebuilt`, a copy-only image. `bun run deploy:source` builds everything in Docker from the root (`Dockerfile`, ~20 min), the fallback; keep `Dockerfile.prebuilt`'s runtime stage in step with `Dockerfile`'s. Config `fly.toml`, Fly app `joy`, https://joy.fly.dev. `bun run image-smoke` boots the image on a copy of production. `master` is not part of releases. CI runs on push. `/healthz` runs `SELECT 1` and is the Fly health check.
 
