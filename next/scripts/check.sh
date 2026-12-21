@@ -41,12 +41,6 @@ rust_clippy() {
   CARGO_TARGET_DIR="$NEXT/target/clippy" cargo clippy --all-targets -- -D warnings
 }
 
-# The side-by-side checker (its own crate: links the old app and next as libraries). Its unit tests
-# run here; the run on the production copy is `bun run next:compare` (STAGE2_NOTES.md).
-compare() {
-  (cd compare && SQLX_OFFLINE=true cargo test && SQLX_OFFLINE=true cargo clippy --all-targets -- -D warnings)
-}
-
 web_typecheck() { bun run --cwd web typecheck; }
 web_lint() { bun run --cwd web lint; }
 web_test() { bun run --cwd web test; }
@@ -55,8 +49,6 @@ web_test() { bun run --cwd web test; }
 mcp() { bun run --cwd mcp typecheck && bun run --cwd mcp test; }
 
 scripts() {
-  # The cutover scripts' reading of `fly logs` (final review M-4), against a real log's line shape.
-  bash scripts/cutover-scripts-test.sh || return 1
   # The owner's daily backup job (launchd), with fakes for the keychain, curl and launchctl. macOS only.
   if command -v plutil > /dev/null 2>&1; then
     bash scripts/backup-job/backup_job_test.sh
@@ -75,7 +67,7 @@ e2e() {
   (cd .. && NEXT_E2E_BUILT=1 bun run next:e2e)
 }
 
-CHECKS=(rust_tests rust_clippy compare)
+CHECKS=(rust_tests rust_clippy)
 if [ -f web/package.json ]; then CHECKS+=(web_typecheck web_lint web_test); else echo "web checks skipped (no next/web yet)"; fi
 if [ -f mcp/package.json ]; then CHECKS+=(mcp); fi
 CHECKS+=(scripts)

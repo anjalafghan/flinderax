@@ -3,9 +3,7 @@
 # dependency update leaves old artifacts behind (one reached 68 GB). For each folder below, runs
 # `cargo clean` when it is over JOY_TARGET_MAX_GB (default 40) or was last cleaned over
 # JOY_TARGET_MAX_DAYS ago (default 14):
-#   target/               the old app (only while it is kept for the rollback)
-#   next/target/          next: tests, clippy, the deploy build
-#   next/compare/target/  the old-vs-new checker
+#   next/target/          tests, clippy, the deploy build
 # It also drops next/target/deploy-stage, the last release's staged image, which nothing reads again.
 # The next build after a clean is a cold one (a few minutes), so next/scripts/release.sh calls this
 # only after a successful deploy. By hand: `bun run tidy` (add --force to clean every folder now).
@@ -47,6 +45,4 @@ tidy() { # <target folder> <Cargo.toml it belongs to>
   fi
 }
 
-tidy "$ROOT/target" "$ROOT/Cargo.toml"
 tidy "$ROOT/next/target" "$ROOT/next/Cargo.toml"
-tidy "$ROOT/next/compare/target" "$ROOT/next/compare/Cargo.toml"
