@@ -418,9 +418,7 @@
   .joy-overview .pair strong {
     font-size: 40px;
   }
-  .joy-summary #payment-check {
-    grid-column: 1/-1;
-  }
+
 }
 @media (prefers-reduced-motion: no-preference) {
   .pair .pot-tile {
@@ -448,3 +446,15 @@
   }
 }
 .joy-block.maths summary, .joy-summary details summary, .joy-block.maths a, .joy-summary details a, .net-route a {min-height:44px; padding-block:12px;}
+
+.joy-summary > details.joy-block {
+  padding-block: 6px;
+}
+.joy-summary > details.joy-block > summary {
+  color: var(--ink);
+  font-weight: 600;
+}
+.joy-summary details a.joy-line {
+  display: flex;
+  color: inherit;
+}

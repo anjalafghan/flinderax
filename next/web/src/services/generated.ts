@@ -1155,9 +1155,11 @@ export type Action = { text: string,
 /**
  * `urgent` | `warn` | `info`
  */
-severity: string, ledger: LedgerAction | null, };
+severity: string, ledger: LedgerAction | null, fixed_top_up?: FixedTopUp, };
 
 export type DateTransfer = { reserve: string, spending: string, gap_paise: number, short_paise: number, keep_for_cards_paise: number, net_paise: number, };
+
+export type FixedTopUp = { from: string, to: string, amount_paise: number, payments_paise: number, before: string, };
 
 export type LedgerAction = { 
 /**

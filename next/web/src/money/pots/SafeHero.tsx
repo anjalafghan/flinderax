@@ -16,16 +16,16 @@ export function SafeHero({ plan }: { plan: Plan }) {
   const how = plan.safe_to_spend.how;
   const good = plan.status !== "red";
   return (
-    <Panel aria-labelledby="safe-h" className="flex flex-col gap-4 p-5">
-      <div className="flex items-center justify-between gap-4">
+    <Panel aria-labelledby="safe-h" className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 flex-col gap-1">
           <h2 id="safe-h" className="m-0">
             <Eyebrow dot={good ? "emerald" : "red"}>Safe to spend</Eyebrow>
           </h2>
-          <p className="m-0 font-metric text-[40px] font-bold leading-[44px] tracking-tight tabular-nums text-foreground max-sm:text-[36px]">{inr(plan.safe_to_spend.paise)}</p>
+          <p className="m-0 font-metric text-[40px] font-bold leading-[44px] tracking-tight tabular-nums text-foreground max-sm:text-[clamp(26px,8vw,36px)]">{inr(plan.safe_to_spend.paise)}</p>
           <p className="m-0 text-body-sm text-muted-foreground">in total, until {shortDate(until)}</p>
         </div>
-        <div className="relative h-24 w-24 shrink-0" role="img" aria-label={`${left} of ${total} days left`}>
+        <div className="relative h-20 w-20 shrink-0" role="img" aria-label={`${left} of ${total} days left`}>
           <svg viewBox="0 0 120 120" className="h-full w-full -rotate-90" aria-hidden>
             <circle cx="60" cy="60" r="50" fill="none" strokeWidth="10" className="stroke-raised" />
             <circle
@@ -45,42 +45,38 @@ export function SafeHero({ plan }: { plan: Plan }) {
           </div>
         </div>
       </div>
-      <div className="grid grid-cols-2 gap-2">
-        <div className="flex flex-col gap-0.5 rounded-input bg-raised p-3">
-          <span className="text-body-sm text-muted-foreground">A day</span>
-          <span className="font-mono text-metric-md tabular-nums">{inr(plan.pots.myself.per_day_paise)}</span>
+      {(plan.pots.myself.per_day_paise > 0 || plan.per_week.paise > 0) && (
+        <div className="flex flex-wrap justify-between gap-2 rounded-input bg-raised p-3 text-body-md tabular-nums">
+          <span><strong>{inr(plan.pots.myself.per_day_paise)}</strong> / day</span>
+          <span><strong>{inr(plan.per_week.paise)}</strong> / week</span>
         </div>
-        <div className="flex flex-col gap-0.5 rounded-input bg-raised p-3">
-          <span className="text-body-sm text-muted-foreground">A week</span>
-          <span className="font-mono text-metric-md tabular-nums">{inr(plan.per_week.paise)}</span>
-        </div>
-      </div>
-      <div className="flex flex-col gap-2">
-        <span
-          role="progressbar"
-          aria-label="Pay period"
-          aria-valuenow={elapsed}
-          aria-valuemin={0}
-          aria-valuemax={total}
-          aria-valuetext={`Day ${elapsed} of ${total}`}
-          className="block h-1.5 overflow-hidden rounded-pill bg-raised"
-        >
-          <span className="block h-full rounded-pill bg-foreground" style={{ width: `${(elapsed / total) * 100}%` }} />
-        </span>
-        <span className="flex justify-between text-body-sm text-muted-foreground">
-          <span>{shortDate(start)}</span>
-          <span>
-            Day {elapsed} of {total}
-          </span>
-          <span>{shortDate(until)}</span>
-        </span>
-      </div>
+      )}
       <details className="group border-t border-separator">
         <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between text-label-md text-foreground">
-          How is this worked out
+          How it adds up
           <span className="text-body-sm font-normal text-muted-foreground group-open:hidden">Show</span>
           <span className="hidden text-body-sm font-normal text-muted-foreground group-open:inline">Hide</span>
         </summary>
+        <div className="flex flex-col gap-2">
+          <span
+            role="progressbar"
+            aria-label="Pay period"
+            aria-valuenow={elapsed}
+            aria-valuemin={0}
+            aria-valuemax={total}
+            aria-valuetext={`Day ${elapsed} of ${total}`}
+            className="block h-1.5 overflow-hidden rounded-pill bg-raised"
+          >
+            <span className="block h-full rounded-pill bg-foreground" style={{ width: `${(elapsed / total) * 100}%` }} />
+          </span>
+          <span className="flex justify-between text-body-sm text-muted-foreground">
+            <span>{shortDate(start)}</span>
+            <span>
+              Day {elapsed} of {total}
+            </span>
+            <span>{shortDate(until)}</span>
+          </span>
+        </div>
         <ul className="m-0 flex list-none flex-col p-0">
           {how.terms.map((t, i) => (
             <li key={i} className="flex items-baseline justify-between gap-3 border-t border-separator py-2.5">

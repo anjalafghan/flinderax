@@ -5313,6 +5313,13 @@
           "text": "Savings top-up of ₹72,000 HDFC → KOTAK is due by 2 Oct, but nothing is free in HDFC. Skip it this month, or move money in first"
         },
         {
+          "fixed_top_up": {
+            "amount_paise": 3361900,
+            "before": "2026-10-30",
+            "from": "KOTAK",
+            "payments_paise": 3511900,
+            "to": "HDFC"
+          },
           "ledger": null,
           "severity": "urgent",
           "text": "HDFC holds ₹1,500 but ₹35,119 leaves it before 30 Oct: move ₹33,619 KOTAK → HDFC"
@@ -10292,6 +10299,13 @@
           "text": "Savings top-up of ₹77,000 HDFC → KOTAK is due by 2 Oct, but nothing is free in HDFC. Skip it this month, or move money in first"
         },
         {
+          "fixed_top_up": {
+            "amount_paise": 3501900,
+            "before": "2026-10-30",
+            "from": "KOTAK",
+            "payments_paise": 3511900,
+            "to": "HDFC"
+          },
           "ledger": null,
           "severity": "urgent",
           "text": "HDFC holds ₹100 but ₹35,119 leaves it before 30 Oct: move ₹35,019 KOTAK → HDFC"

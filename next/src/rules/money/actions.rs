@@ -49,6 +49,20 @@ pub struct Action {
     /// `urgent` | `warn` | `info`
     pub severity: &'static str,
     pub ledger: Option<LedgerAction>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub fixed_top_up: Option<FixedTopUp>,
+}
+
+/// A shortfall for fixed payments only. No card money is included in this bank transfer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
+pub struct FixedTopUp {
+    pub from: String,
+    pub to: String,
+    pub amount_paise: i64,
+    pub payments_paise: i64,
+    #[ts(type = "string")]
+    pub before: Date,
 }
 
 /// What the actions are worked out from.
@@ -113,6 +127,7 @@ fn card_bill_actions(f: &ActionsIn, actions: &mut Vec<Action>) {
                 format!("Move {} {} → {} for {}{}", format_inr(total), sn, rn, what, by)
             },
             severity: urgency(today, due),
+            fixed_top_up: None,
             ledger: Some(LedgerAction {
                 kind: "card_bill",
                 key: parts[0].key.clone(),
@@ -171,6 +186,7 @@ fn allocation_action(f: &ActionsIn) -> Action {
     Action {
         text,
         severity: urgency(f.input.today, Some(alloc_date)),
+        fixed_top_up: None,
         ledger: Some(LedgerAction {
             kind: "allocation",
             key: start.to_string(),
@@ -189,6 +205,7 @@ fn money_in_action(f: &ActionsIn, amount: i64) -> Action {
     Action {
         text: format!("Move {} {} → {}: money that came in, to savings", format_inr(amount), f.sn(), f.rn()),
         severity: "warn",
+        fixed_top_up: None,
         ledger: Some(LedgerAction {
             kind: "allocation",
             key: f.period.start.to_string(),
@@ -207,6 +224,7 @@ fn take_back_actions(f: &ActionsIn, actions: &mut Vec<Action>) {
         actions.push(Action {
             text: t.text,
             severity: "info",
+            fixed_top_up: None,
             ledger: Some(LedgerAction {
                 kind: "take_back",
                 key: t.id,
@@ -239,15 +257,23 @@ pub fn actions(f: &ActionsIn) -> Vec<Action> {
     }
     take_back_actions(f, &mut actions);
     if spend_bal < leaving {
+        let amount_paise = leaving.saturating_sub(spend_bal);
         actions.push(Action {
             text: format!(
                 "{sn} holds {} but {} leaves it before {}: move {} {rn} → {sn}",
                 format_inr(spend_bal),
                 format_inr(leaving),
                 short_date(f.period.payday1),
-                format_inr(leaving.saturating_sub(spend_bal))
+                format_inr(amount_paise)
             ),
             severity: "urgent",
+            fixed_top_up: Some(FixedTopUp {
+                from: rn.to_owned(),
+                to: sn.to_owned(),
+                amount_paise,
+                payments_paise: leaving,
+                before: f.period.payday1,
+            }),
             ledger: None,
         });
     }
@@ -262,6 +288,7 @@ pub fn actions(f: &ActionsIn) -> Vec<Action> {
                     format_inr(gap.paise)
                 ),
                 severity: "warn",
+                fixed_top_up: None,
                 ledger: None,
             });
         }
@@ -271,6 +298,7 @@ pub fn actions(f: &ActionsIn) -> Vec<Action> {
             actions.push(Action {
                 text: format!("{rn} free savings are {}, below your {} floor", format_inr(r.free.paise), format_inr(floor)),
                 severity: "warn",
+                fixed_top_up: None,
                 ledger: None,
             });
         }

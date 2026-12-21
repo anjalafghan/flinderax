@@ -46,20 +46,21 @@ const plan = {
 
 describe("Headline (O-1, O-2)", () => {
   test("free to spend, then the money in hand and what each part is held for", () => {
-    const { container } = renderPage(<Headline plan={plan} />);
+    renderPage(<Headline plan={plan} />);
     expect(screen.getByRole("heading", { name: "Free to spend" })).toBeTruthy();
     const want = "₹0 free to spend · ₹4,522 in hand: ₹2,934 for Dates, ₹1,588 for office travel";
     expect(inHandText(plan)).toBe(want);
-    expect(container.querySelector("[data-in-hand]")!.textContent).toBe(want);
+    fireEvent.click(screen.getByText("₹4,522 in hand"));
     // Each held part is tappable.
     expect(screen.getByRole("button", { name: "₹2,934 for Dates" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "₹1,588 for office travel" })).toBeTruthy();
     // The old how line is not the headline any more.
-    expect(container.textContent).not.toContain("Fixed payments before");
+    expect(document.body.textContent).not.toContain("Fixed payments before");
   });
 
   test("a fixed payment opens every fixed payment: amount, paid so far, left", () => {
     renderPage(<Headline plan={plan} />);
+    fireEvent.click(screen.getByText("₹4,522 in hand"));
     fireEvent.click(screen.getByRole("button", { name: "₹1,588 for office travel" }));
     const sheet = screen.getByRole("dialog", { name: "Fixed payments before 30 Dec" });
     const items = within(sheet).getAllByRole("listitem");
@@ -77,6 +78,7 @@ describe("Headline (O-1, O-2)", () => {
 
   test("Dates opens what is left of the Dates budget", () => {
     renderPage(<Headline plan={plan} />);
+    fireEvent.click(screen.getByText("₹4,522 in hand"));
     fireEvent.click(screen.getByRole("button", { name: "₹2,934 for Dates" }));
     const sheet = screen.getByRole("dialog", { name: "₹2,934 for Dates" });
     expect(within(sheet).getByRole("list", { name: "Dates this month" }).textContent).toBe("Dates budget₹16,000Spent on dates₹13,066Left₹2,934");

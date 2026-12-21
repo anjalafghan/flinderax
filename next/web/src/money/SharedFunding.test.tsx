@@ -15,11 +15,11 @@ const waiting = { state: "waiting", month: "2027-02", amount_paise: 300000, avai
 test("a shared advance requires a second tap and sends the exact reviewed amount", async () => {
   const posts = fakeApi({ [path]: waiting });
   renderPage(<SharedFunding />);
-  fireEvent.click(await screen.findByRole("button", { name: "Front from Myself" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Use my budget" }));
   expect(posts.length).toBe(0);
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   expect(posts.length).toBe(0);
-  fireEvent.click(screen.getByRole("button", { name: "Front from Myself" }));
+  fireEvent.click(screen.getByRole("button", { name: "Use my budget" }));
   fireEvent.click(screen.getByRole("button", { name: "Confirm using ₹3,000" }));
   await waitFor(() => expect(posts.length).toBe(1));
   expect(posts[0]!.body).toEqual({ expected: waiting, decision: "fronted" });
@@ -29,6 +29,17 @@ test("a shared advance requires a second tap and sends the exact reviewed amount
 test("an unfunded advance cannot be selected", async () => {
   fakeApi({ [path]: { ...waiting, can_front: false } });
   renderPage(<SharedFunding />);
-  expect(await screen.findByText(/Fronting needs/)).toBeTruthy();
-  expect(screen.queryByRole("button", { name: "Front from Myself" })).toBeNull();
+  expect(await screen.findByText(/You need ₹3,000/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Use my budget" })).toBeNull();
+});
+
+test("the received amount is quiet until Change, and a correction only updates the budget", async () => {
+  const received = { ...waiting, state: "received", can_front: false };
+  const posts = fakeApi({ [path]: received });
+  renderPage(<SharedFunding />);
+  expect(await screen.findByText("Dates · February 2027")).toBeTruthy();
+  fireEvent.click(screen.getByText("Change"));
+  expect(posts).toEqual([]);
+  fireEvent.click(screen.getByText("Mark as waiting"));
+  await waitFor(() => expect(posts[0]?.body).toEqual({ expected: received, decision: "waiting" }));
 });

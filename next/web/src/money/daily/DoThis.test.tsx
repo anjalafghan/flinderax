@@ -3,7 +3,8 @@ import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react
 
 import { current, dismiss } from "@/components/ui/toast";
 import { Toaster } from "@/components/ui/toaster";
-import type { Action, LedgerAction } from "@/services/generated";
+import { plan as base } from "../pots/testData";
+import type { Action, CardOut, LedgerAction } from "@/services/generated";
 import { renderPage } from "@/test/page";
 import { DoThis } from "./DoThis";
 
@@ -48,14 +49,14 @@ const ledger: LedgerAction = {
 const saveAction: Action = { text: "Move ₹20,000 from HDFC to Kotak", severity: "warn", ledger };
 const info: Action = { text: "Your card bill is paid", severity: "info", ledger: null };
 
-const plan = (actions: Action[]) => ({ actions });
+const plan = (actions: Action[]) => ({ ...base, cards: [] as CardOut[], actions });
 
 describe("DoThis", () => {
   test("shows each action's text", () => {
     renderPage(<DoThis plan={plan([saveAction, info])} />);
     expect(screen.getByText("Move ₹20,000 from HDFC to Kotak")).toBeTruthy();
     expect(screen.getByText("Your card bill is paid")).toBeTruthy();
-    expect(screen.getByText("2 things")).toBeTruthy();
+    expect(screen.getByText("2 to review")).toBeTruthy();
   });
 
   test("with nothing to do, renders nothing", () => {
@@ -91,7 +92,8 @@ describe("DoThis", () => {
       ],
     };
     renderPage(<DoThis plan={plan([{ text: "Pay the card", severity: "urgent", ledger: card }])} />);
-    fireEvent.click(screen.getByRole("button", { name: "I moved ₹5,000" }));
+    fireEvent.click(screen.getByRole("button", { name: "Already set aside?" }));
+    fireEvent.click(screen.getByRole("button", { name: /I moved ₹5,000/ }));
     await waitFor(() => expect(posts.length).toBe(2));
     expect(posts.map((p) => [p.body.key, p.body.amount_paise])).toEqual([
       ["c1:2026-12-20", 300_000],
@@ -100,25 +102,27 @@ describe("DoThis", () => {
     expect(posts[0]!.key).not.toBe(posts[1]!.key);
   });
 
-  test("a card line opens its bill: the EMI part held and the card spending to move", async () => {
-    const card: LedgerAction = { ...ledger, kind: "card_bill", key: "main:2026-12-13", amount_paise: 618_500 };
-    const realPost = globalThis.fetch;
-    const asked: unknown[] = [];
-    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-      if (String(input).startsWith("/api/card/breakdown")) {
-        asked.push(JSON.parse(String(init?.body)));
-        const split = { total_due_paise: 1_000_000, emi_paise: 381_500, card_spending_paise: 618_500, already_moved_paise: 0, to_move_paise: 618_500, due_date: "2026-12-13" };
-        return new Response(JSON.stringify({ card_id: "main", name: "Main Card", pay_from_account_id: "kotak", bill_split: split }), { status: 200 });
-      }
-      if (String(input).startsWith("/api/accounts")) return new Response(JSON.stringify([{ account_id: "kotak", name: "Kotak", kind: "bank" }]), { status: 200 });
-      return realPost(input, init);
-    }) as unknown as typeof fetch;
-    renderPage(<DoThis plan={plan([{ text: "Move ₹6,185 HDFC → Kotak for Main Card's current bill", severity: "urgent", ledger: card }])} />);
-    fireEvent.click(screen.getByRole("button", { name: "See the bill" }));
-    expect(await screen.findByText("Card spending, to move")).toBeTruthy();
-    expect(await screen.findByText("EMI part, already in Kotak")).toBeTruthy();
-    expect(asked).toEqual([{ card_id: "main" }]);
+  test("a single next bill can be reviewed and recorded even when the server omits parts", async () => {
+    const card = { card_id: "main", name: "Main Card", next_bill_est_paise: 823146, next_due_date: "2027-01-13" } as CardOut;
+    const single = { ...ledger, kind: "card_bill", key: "main:2027-01-13", amount_paise: 823146 };
+    Reflect.deleteProperty(single, "parts");
+    const p = plan([
+      { text: "Old wording", severity: "warn", ledger: single },
+      { text: "Old warning", severity: "urgent", ledger: null, fixed_top_up: {
+        from: "Kotak", to: "HDFC", before: "2026-12-30", amount_paise: 22040, payments_paise: 46000,
+      } },
+    ]);
+    renderPage(<DoThis plan={{ ...p, cards: [card], in_hand: { ...base.in_hand, short_paise: 845186 } }} />);
+    expect(screen.getAllByRole("listitem")[0]!.textContent).toContain("₹220.40 short");
+    expect(screen.getByText(/HDFC is short/)).toBeTruthy();
+    fireEvent.click(screen.getByText("See the bill"));
+    expect(screen.getByText("Next bill · Due 13 Jan", { selector: "h3" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    fireEvent.click(screen.getByText("Already set aside?"));
     expect(posts).toEqual([]);
+    fireEvent.click(screen.getByText("It was already in Kotak"));
+    await waitFor(() => expect(posts.length).toBe(1));
+    expect(posts[0]!.body).toMatchObject({ key: single.key, mode: "already_covered", amount_paise: 823146 });
   });
 
   test("the toast's Undo posts moves/undo for the move made", async () => {
@@ -226,7 +230,8 @@ describe("DoThis", () => {
         <DoThis plan={plan([{ text: "Pay the card", severity: "urgent", ledger: card }])} />
       </>,
     );
-    fireEvent.click(screen.getByRole("button", { name: "I moved ₹5,000" }));
+    fireEvent.click(screen.getByRole("button", { name: "Already set aside?" }));
+    fireEvent.click(screen.getByRole("button", { name: /I moved ₹5,000/ }));
     const undo = await screen.findByRole("button", { name: "Undo" });
     // The failure is said once: in the toast, not again under the buttons.
     expect(screen.getAllByText(/Only part was recorded/).length).toBe(1);
@@ -234,6 +239,7 @@ describe("DoThis", () => {
     await waitFor(() => expect(posts.length).toBe(3));
     expect(posts[2]!.url).toBe("/api/moves/undo");
     expect(posts[2]!.body).toEqual({ move_id: "m1" });
+    expect(await screen.findByText("Entry removed. Bank transfers still count.")).toBeTruthy();
   });
 
   test("Undo after a partial tap, then a retry, records new moves under a new key", async () => {
@@ -254,10 +260,12 @@ describe("DoThis", () => {
         <DoThis plan={plan([{ text: "Pay the card", severity: "urgent", ledger: card }])} />
       </>,
     );
-    fireEvent.click(screen.getByRole("button", { name: "I moved ₹5,000" }));
+    fireEvent.click(screen.getByRole("button", { name: "Already set aside?" }));
+    fireEvent.click(screen.getByRole("button", { name: /I moved ₹5,000/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
     await waitFor(() => expect(posts.length).toBe(3));
-    const button = screen.getByRole("button", { name: "I moved ₹5,000" }) as HTMLButtonElement;
+    fireEvent.click(screen.getByRole("button", { name: "Already set aside?" }));
+    const button = screen.getByRole("button", { name: /I moved ₹5,000/ }) as HTMLButtonElement;
     await waitFor(() => expect(button.disabled).toBe(false));
     fireEvent.click(button);
     await waitFor(() => expect(posts.length).toBe(5));

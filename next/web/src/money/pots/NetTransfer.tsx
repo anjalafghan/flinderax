@@ -7,7 +7,7 @@ export function NetTransfer({ net, review = true }: { net: DateTransfer; review?
   const cards = net.gap_paise + net.short_paise - net.net_paise;
   return (
     <div className="net-route">
-      <small>{cards > 0 ? "One net transfer" : "Dates top-up"} · Bank preview</small>
+      <small>{cards > 0 ? "After setting aside card money" : "Dates top-up"} · Preview</small>
       <b>{net.net_paise === 0 ? "No bank transfer needed" : inr(Math.abs(net.net_paise))}</b>
       {net.net_paise !== 0 && (
         <span>
@@ -16,16 +16,17 @@ export function NetTransfer({ net, review = true }: { net: DateTransfer; review?
       )}
       {cards > 0 && (
         <>
-          <p>
-            {inr(net.gap_paise)} for Dates {net.short_paise > 0 && <>+ {inr(net.short_paise)} short after holds </>}− {inr(cards)} for cards = {inr(net.net_paise)} toward {net.spending}.
-          </p>
-          <p>
-            Keep {inr(net.keep_for_cards_paise)} in {net.reserve} for cards. Confirm coverage first, then move only the remaining difference.
-          </p>
+          <p>First, keep {inr(net.keep_for_cards_paise)} in {net.reserve} for cards.</p>
+          <details>
+            <summary className="min-h-11 cursor-pointer py-3">How it adds up</summary>
+            <p>Dates · {inr(net.gap_paise)}</p>
+            {net.short_paise > 0 && <p>Account shortfall · {inr(net.short_paise)}</p>}
+            <p>Card money · −{inr(cards)}</p>
+          </details>
         </>
       )}
-      <p>Check both bank balances before moving money. A matching bank text or statement will record the transfer.</p>
-      {review && <Link to={cards ? "/money#transfers" : "/money/accounts"}>Review {cards ? "coverage" : "balances"} ↗</Link>}
+      {net.net_paise !== 0 && <p>Check balances first. A matching bank text or statement records the transfer.</p>}
+      {review && <Link to={cards ? "/money#transfers" : "/money/accounts"}>Review {cards ? "card money" : "balances"} ↗</Link>}
     </div>
   );
 }

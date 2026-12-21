@@ -55,7 +55,7 @@ export function Sheet({ title, onClose, children }: { title: string; onClose: ()
         aria-labelledby={id}
         tabIndex={-1}
         onKeyDown={trap}
-        className="surface-enter flex max-h-[90dvh] w-full flex-col gap-4 overflow-y-auto rounded-t-card border border-separator bg-card p-4 outline-none md:max-w-lg md:rounded-card md:p-6"
+        className="surface-enter flex max-h-[90dvh] w-full flex-col gap-4 overflow-y-auto rounded-t-card border border-separator bg-card p-4 pb-[max(1rem,env(safe-area-inset-bottom))] outline-none md:max-w-lg md:rounded-card md:p-6"
       >
         <div className="flex items-start justify-between gap-3">
           <h2 id={id} className="m-0 text-section-title text-foreground">

@@ -134,7 +134,7 @@ export function useLedgerTap(ledger: LedgerAction) {
 
 /** The moves "I moved ₹X" records: the card's parts when it names them, else the one figure. */
 export const movedParts = (ledger: LedgerAction): TapPart[] =>
-  ledger.parts.length > 0 ? ledger.parts : [{ key: ledger.key, amount_paise: ledger.amount_paise }];
+  ledger.parts?.length ? ledger.parts : [{ key: ledger.key, amount_paise: ledger.amount_paise }];
 
 /** "Already done": the amount and the skippable part, each a move of its own, zeros left out. */
 export const alreadyDoneParts = (ledger: LedgerAction): TapPart[] =>

@@ -1,30 +1,33 @@
+import { statementDifference } from "../cards/statement";
 import { NetTransfer } from "../pots/NetTransfer";
-// "Do this": what to do this pay period, most urgent first, each with the taps that tell joy it is
-// done (the old ActionList). "I moved ₹X" releases "Savings to move" / "Card money to move" in the
-// how line; every tap can be undone from its toast, except a take back's (the server has no undo).
+import { ChevronRight } from "lucide-react";
+import { Link } from "react-router-dom";
+import { Sheet } from "../wants/Sheet";
 import { useId, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 
 import { Panel, SectionHead, pillClass } from "@/components/ui/panel";
 import { toast } from "@/components/ui/toast";
-import type { Action, LedgerAction, Plan } from "@/services/generated";
+import type { Action, CardOut, LedgerAction, Plan } from "@/services/generated";
 import { cn } from "@/utils/cn";
 import { BillSheet } from "../cards/BillSheet";
-import { inr } from "../format";
+import { inr, shortDate } from "../format";
 import { PartialTap, alreadyDoneParts, movedParts, undoMoves, useLedgerTap, type MoveMode, type TapPart } from "./api";
 
-/** Severity in words for a screen reader, and a dot that is ink or quiet (no colour: S5 look). */
-const SEVERITY: Record<string, { dot: string; label: string }> = {
-  urgent: { dot: "bg-foreground", label: "Needs attention" },
-  warn: { dot: "bg-foreground", label: "Worth a look" },
-  info: { dot: "bg-muted-foreground", label: "Information" },
-};
+const SEVERITY: Record<string, string> = { urgent: "Needs attention", warn: "Worth a look", info: "Information" };
 
 /** A 44 px tap target on the phone. */
-const tapClass = cn(pillClass, "min-h-11");
+const tapClass = cn(pillClass, "max-w-full py-2 text-body-sm font-semibold md:min-h-11");
 
 /** The taps for one ledger line. */
-function LedgerButtons({ ledger, offset }: { ledger: LedgerAction; offset?: number }) {
+type ActionPlan = Pick<Plan, "actions" | "date_transfer" | "accounts" | "cards" | "in_hand">;
+
+function LedgerActionRow({ ledger, offset, plan, card }: {
+  ledger: LedgerAction;
+  offset?: number;
+  plan: ActionPlan;
+  card: CardOut | undefined;
+}) {
   const qc = useQueryClient();
   const tap = useLedgerTap(ledger);
   const isCard = ledger.kind === "card_bill";
@@ -34,27 +37,43 @@ function LedgerButtons({ ledger, offset }: { ledger: LedgerAction; offset?: numb
     onClick: () => {
       // The undone moves must not be replayed by the next tap's key.
       tap.forget();
-      void undoMoves(qc, ids).catch((e: Error) => toast.error(e.message));
+      void undoMoves(qc, ids).then(
+        () => toast.success(isCard ? "Entry removed. Bank transfers still count." : "Entry removed"),
+        (e: Error) => toast.error(e.message),
+      );
     },
   });
+  const [record, setRecord] = useState(false);
   const send = (mode: MoveMode, parts: TapPart[], done: string) =>
     tap.submit(
       { mode, parts },
-      (ids) => (ids.length > 0 ? toast.success(done, { action: undo(ids) }) : toast.success(done)),
+      (ids) => {
+        setRecord(false);
+        if (ids.length > 0) toast.success(done, { action: undo(ids) });
+        else toast.success(done);
+      },
       // Some moves landed before one failed: they can still be undone.
       (err) => {
-        if (err instanceof PartialTap) toast.error(err.message, { action: undo(err.landed) });
+        if (err instanceof PartialTap) {
+          setRecord(false);
+          toast.error(err.message, { action: undo(err.landed) });
+        }
       }
     );
   const busy = tap.isPending;
   const first = ledger.parts?.[0] ?? ledger;
   const keep = Math.min(offset ?? 0, first.amount_paise);
-  // A card line's key is `<card id>:<due date>`: its bill opens from it (S6-R1).
   const [bill, setBill] = useState(false);
-  const cardId = isCard ? ledger.key.split(":")[0] : undefined;
+  const from = plan.accounts.find((a) => a.account_id === ledger.from_account_id)?.name ?? "your spending account";
+  const to = plan.accounts.find((a) => a.account_id === ledger.to_account_id)?.name ?? "the reserve";
+  const amount = inr(ledger.amount_paise);
+  const error = tap.error && !(tap.error instanceof PartialTap) && (
+    <p role="alert" className="text-body-sm text-accent-red">{tap.error.message}</p>
+  );
   return (
-    <div className="flex flex-col gap-2 pl-[18px]">
-      {bill && cardId && <BillSheet cardId={cardId} onClose={() => setBill(false)} />}
+    <div className="flex flex-col gap-2">
+      {card && <CardTask card={card} ledger={ledger} from={from} to={to} plan={plan} />}
+      {bill && card && <BillSheet ledger={ledger} home={to} card={card} onClose={() => setBill(false)} />}
       {keep > 0 && (
         <button
           type="button"
@@ -66,38 +85,44 @@ function LedgerButtons({ ledger, offset }: { ledger: LedgerAction; offset?: numb
             )
           }
         >
-          Keep {inr(keep)} in reserve for this card
+          Keep {inr(keep)} in {to}
         </button>
       )}
-      <details open={!offset}>
-        <summary className="min-h-11 cursor-pointer py-3" hidden={!offset}>{offset ? "Other ways to cover this card" : "Actions"}</summary>
+      {isCard ? (
+        <>
+          <div className="flex flex-wrap gap-2">
+            {card && <button type="button" className={cn(tapClass, "flex-auto sm:flex-none")} onClick={() => setBill(true)}>
+              See the bill
+            </button>}
+            <button type="button" className={cn(tapClass, "flex-auto sm:flex-none")} onClick={() => setRecord(true)}>
+              Already set aside?
+            </button>
+          </div>
+          {record && (
+            <Sheet title={`${card?.name ?? "Card"} · ${amount}`} onClose={() => setRecord(false)}>
+              <p className="text-body-md">Joy records what you did. You still pay the bill in your bank.</p>
+              <button type="button" className={cn(tapClass, "flex-col gap-0.5")} disabled={busy}
+                onClick={() => send("moved", movedParts(ledger), `Recorded a transfer of ${amount}`)}>
+                <span>I moved {amount}</span>
+                <span className="font-normal">{from} → {to}</span>
+              </button>
+              <button type="button" className={tapClass} disabled={busy}
+                onClick={() => send("already_covered", movedParts(ledger), `Set aside ${amount} in ${to}`)}>
+                It was already in {to}
+              </button>
+              {error}
+            </Sheet>
+          )}
+        </>
+      ) : (
         <div className="flex flex-wrap gap-2">
           {ledger.amount_paise > 0 && (
-            <button
-              type="button"
-              className={cn(tapClass, "border-primary bg-primary text-primary-foreground hover:bg-primary/90")}
-              disabled={busy}
-              onClick={() => send("moved", movedParts(ledger), `Recorded: you moved ${inr(ledger.amount_paise)}`)}
-            >
-              I moved {inr(ledger.amount_paise)}
+            <button type="button" className={tapClass} disabled={busy}
+              onClick={() => send("moved", movedParts(ledger), `Recorded a transfer of ${amount}`)}>
+              I moved {amount}
             </button>
           )}
-          {isCard && (
-            <button
-              type="button"
-              className={tapClass}
-              disabled={busy}
-              onClick={() => send("already_covered", movedParts(ledger), "Recorded: already in the reserve")}
-            >
-              Already in the reserve
-            </button>
-          )}
-          {cardId && (
-            <button type="button" className={tapClass} onClick={() => setBill(true)}>
-              See the bill
-            </button>
-          )}
-          {!isCard && !isTakeBack && ledger.skippable_paise > 0 && (
+          {!isTakeBack && ledger.skippable_paise > 0 && (
             <button
               type="button"
               className={tapClass}
@@ -109,7 +134,7 @@ function LedgerButtons({ ledger, offset }: { ledger: LedgerAction; offset?: numb
               Skip {inr(ledger.skippable_paise)} this month
             </button>
           )}
-          {!isCard && !isTakeBack && (
+          {!isTakeBack && (
             <button
               type="button"
               className={tapClass}
@@ -120,63 +145,92 @@ function LedgerButtons({ ledger, offset }: { ledger: LedgerAction; offset?: numb
             </button>
           )}
         </div>
-        {/* A partial tap says so once, in its toast (which carries the Undo). */}
-      </details>
-      {tap.error && !(tap.error instanceof PartialTap) && (
-        <p role="alert" className="m-0 text-body-sm text-accent-red">
-          {tap.error.message}
-        </p>
       )}
+      {!record && error}
     </div>
   );
 }
 
-function ActionRow({ action, offset }: { action: Action; offset?: number }) {
-  const sev = SEVERITY[action.severity] ?? SEVERITY.info!;
+function CardTask({ card, ledger, from, to, plan }: {
+  card: CardOut; ledger: LedgerAction; from: string; to: string; plan: ActionPlan;
+}) {
+  const difference = statementDifference(card);
+  const current = card.bill_split?.to_move_paise ?? 0;
+  const due = current ? card.due_date : card.next_due_date;
+  const short = plan.in_hand.short_paise > 0;
   return (
-    <li data-severity={action.severity} className="flex flex-col gap-3 py-3">
-      <div className="flex items-start gap-3">
-        <span aria-hidden className={cn("mt-[7px] h-1.5 w-1.5 shrink-0 rounded-pill", sev.dot)} />
-        <span className="min-w-0 flex-1 break-words text-body-md text-foreground">{offset ? "Card coverage · "+inr(action.ledger!.amount_paise)+" before offset" : action.text}</span>
-        <span className="sr-only">{sev.label}</span>
+    <>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+        <h3 className="text-card-title">{card.name}</h3>
+        <span className="text-body-sm text-muted-foreground">
+          {current ? (card.evidence?.projected_due ? "Projected bill" : "Current bill") : "Next bill"}{due && ` · Due ${shortDate(due)}`}
+        </span>
       </div>
-      {action.ledger && <LedgerButtons ledger={action.ledger} offset={offset} />}
+      <div>
+        <strong className="font-metric text-section-title tabular-nums">{inr(ledger.amount_paise)}</strong> to set aside
+        {ledger.parts?.map((part) => (
+          <div key={part.key} className="flex justify-between text-body-sm text-muted-foreground">
+            <span>{part.key === ledger.key ? "Current bill" : "Next bill"}</span>{inr(part.amount_paise)}
+          </div>
+        ))}
+      </div>
+      {difference > 0 && <p className="text-body-sm text-accent-amber">Check statement · {inr(difference)} difference</p>}
+      {!plan.date_transfer && (short ? (
+        <p>{from} is short. Check if this is already set aside in {to}.</p>
+      ) : (
+        <p className="text-body-md">Transfer in your bank · {from} → {to}</p>
+      ))}
+    </>
+  );
+}
+
+function ActionRow({ action, offset, plan }: { action: Action; offset?: number; plan: ActionPlan }) {
+  const sev = SEVERITY[action.severity] ?? SEVERITY.info!;
+  const { ledger, fixed_top_up: topUp } = action;
+  const cardId = ledger?.kind === "card_bill" ? ledger.key.split(":")[0] : undefined;
+  const card = cardId ? plan.cards.find((c) => c.card_id === cardId) : undefined;
+  return (
+    <li data-severity={action.severity} className="flex min-w-0 flex-col gap-2 py-4 last:pb-0 text-body-md break-words">
+      <span className="sr-only">{sev}</span>
+      {topUp ? (
+        <>
+          <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+            <h3 className="text-card-title">Fixed payments</h3>
+            <span className="text-body-sm text-muted-foreground">Before {shortDate(topUp.before)}</span>
+          </div>
+          <div><strong className="font-metric text-section-title tabular-nums text-accent-red">{inr(topUp.amount_paise)} short</strong> · {inr(topUp.payments_paise)} due</div>
+          <Link className="flex min-h-11 items-center justify-between gap-2 rounded-input bg-raised px-3 py-2" to="/money/accounts">
+            <span>Check balances before you transfer<br />{topUp.from} → {topUp.to}</span>
+            <ChevronRight size={16} aria-hidden className="shrink-0" />
+          </Link>
+        </>
+      ) : !card && <div>{action.text}</div>}
+      {ledger && <LedgerActionRow card={card} ledger={ledger} offset={offset} plan={plan} />}
     </li>
   );
 }
 
-/** The engine's list, as it orders it: the first three, then "Show N more". Nothing when empty. */
-export function DoThis({ plan }: { plan: Pick<Plan, "actions" | "date_transfer"> }) {
+/** Show the fixed-payment shortfall before asking about card transfers. */
+export function DoThis({ plan }: { plan: ActionPlan }) {
   const id = useId();
-  const actions = plan.actions;
+  const actions = [...plan.actions].sort((a, b) => Number(!!b.fixed_top_up) - Number(!!a.fixed_top_up));
   const net = plan.date_transfer;
   const card = actions.find((a) => a.ledger?.kind === "card_bill");
-  if (actions.length === 0) return net ? <div className="joy-summary"><NetTransfer net={net} review={false}/></div> : null;
-  const first = actions.slice(0, 3);
-  const rest = actions.slice(3);
+  if (!actions.length && !net) return null;
+  const rows = (items: Action[]) => items.map((a, i) => (
+    <ActionRow key={`${i}-${a.text}`} plan={plan} action={a} offset={a === card ? net?.keep_for_cards_paise : undefined} />
+  ));
   return (
-    <Panel aria-labelledby={id} className="flex flex-col gap-2">
-      {net && (
-        <div className="joy-summary">
-          <NetTransfer net={net} review={false} />
-        </div>
-      )}
-      <SectionHead id={id} title="Do this" note={`${actions.length} ${actions.length === 1 ? "thing" : "things"}`} />
-      <ul className="m-0 flex list-none flex-col divide-y divide-separator p-0">
-        {first.map((a, i) => (
-          <ActionRow key={`${i}-${a.text}`} action={a} offset={a === card ? net?.keep_for_cards_paise : undefined} />
-        ))}
-        {rest.length > 0 && (
-          <li className="pt-3">
+    <Panel id="transfers" aria-labelledby={id} className="scroll-mt-24">
+      <SectionHead id={id} title="Next steps" note={actions.length ? `${actions.length} to review` : undefined} />
+      {net && <div className="joy-summary mt-3"><NetTransfer net={net} review={false} /></div>}
+      <ul className="divide-y divide-separator md:grid md:grid-cols-2 md:gap-x-6 md:divide-y-0 md:[&>li:only-child]:col-span-2">
+        {rows(actions.slice(0, 3))}
+        {actions.length > 3 && (
+          <li className="md:col-span-2">
             <details>
-              <summary className="flex min-h-11 cursor-pointer list-none items-center text-label-sm text-foreground underline-offset-4 hover:underline [&::-webkit-details-marker]:hidden">
-                Show {rest.length} more
-              </summary>
-              <ul className="m-0 flex list-none flex-col divide-y divide-separator p-0">
-                {rest.map((a, i) => (
-                  <ActionRow key={`${i}-${a.text}`} action={a} offset={a === card ? net?.keep_for_cards_paise : undefined} />
-                ))}
-              </ul>
+              <summary className="min-h-11 cursor-pointer pt-3 text-body-md">Show {actions.length - 3} more</summary>
+              <ul className="divide-y divide-separator">{rows(actions.slice(3))}</ul>
             </details>
           </li>
         )}

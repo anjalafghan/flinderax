@@ -6,7 +6,7 @@
 use ts_rs::{Config, Dependency, TS};
 
 use crate::rules::money::{
-    actions::{Action, DateTransfer, LedgerAction, LedgerPart},
+    actions::{Action, DateTransfer, FixedTopUp, LedgerAction, LedgerPart},
     afford::{AffordAnswer, AffordAsk, AffordStep, EmiOut, NewEnvelope, Pay, StepKind, Verdict, When},
     bills::{BillKind, Upcoming},
     budget::{Budget, SplitLine},
@@ -157,6 +157,7 @@ types!(
     BillKind,
     Action,
     DateTransfer,
+    FixedTopUp,
     LedgerAction,
     LedgerPart,
     Recovery,

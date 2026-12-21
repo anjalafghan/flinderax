@@ -1,3 +1,4 @@
+import { statementDifference } from "./statement";
 import type { CardOut } from "@/services/generated";
 import { inr, shortDate } from "../format";
 
@@ -6,44 +7,46 @@ export function CardMath({ card }: { card: CardOut }) {
   if (!e) return null;
   const loan = e.principal_paise;
   const outsideLoan = e.outstanding_paise === null ? null : Math.max(0, e.outstanding_paise - loan);
-  const unbilled = e.unbilled_paise;
-  const cumulative = unbilled !== null && (e.credits_paise ?? 0) > unbilled && outsideLoan !== null && outsideLoan > card.due_now_paise;
+  const difference = statementDifference(card);
+  const row = (label: string, value: number) => (
+    <div className="flex items-baseline justify-between gap-3">
+      <dt className="text-muted-foreground">{label}</dt>
+      <dd className="shrink-0">{inr(value)}</dd>
+    </div>
+  );
   return (
-    <div className="flex flex-col gap-2 py-2 text-body-sm tabular-nums">
-      <p>
+    <div className="flex flex-col gap-2 rounded-input bg-raised p-3 text-body-sm tabular-nums">
+      <dl className="flex flex-col gap-2">
         {e.transaction_count > 0 ? (
           <>
-            Period purchases {inr(e.purchases_paise)} − refunds {inr(e.refunds_paise)} = <b>{inr(card.spent_this_period_paise ?? 0)}</b>
+            {row("Purchases", e.purchases_paise)}
+            {e.refunds_paise > 0 && row("Refunds", -e.refunds_paise)}
+            {e.refunds_paise > 0 && card.spent_this_period_paise !== null && row("Spent this period", card.spent_this_period_paise)}
           </>
-        ) : card.spent_this_period_paise === null ? (
-          "No spending records yet."
-        ) : (
-          <>Snapshot estimate · {inr(card.spent_this_period_paise)}. No purchase or refund rows this period.</>
+        ) : card.spent_this_period_paise !== null && row("Estimated from balance", card.spent_this_period_paise)}
+        {e.outstanding_paise !== null && row("Outstanding" + (card.last_updated ? " · " + shortDate(card.last_updated) : ""), e.outstanding_paise)}
+        {loan > 0 && outsideLoan !== null && (
+          <>
+            {row("EMI principal", loan)}
+            {row("Outside the loan", outsideLoan)}
+          </>
         )}
-      </p>
-      {e.outstanding_paise !== null && (
-        <p>
-          Card outstanding{card.last_updated && " on " + shortDate(card.last_updated)} · {inr(e.outstanding_paise)}
-          {loan > 0 && outsideLoan !== null && (
-            <>
-              {" "}
-              − {inr(loan)} EMI principal = <b>{inr(outsideLoan)}</b> outside the loan
-            </>
-          )}
-        </p>
+        {row(e.projected_due ? "Projected bill" : "Statement due", card.due_now_paise)}
+        {row("Next bill estimate", card.next_bill_est_paise)}
+        {card.to_move_paise > 0 && row("Still to set aside", card.to_move_paise)}
+      </dl>
+      {e.projected_due && <p>Check the statement to confirm the bill.</p>}
+      {difference > 0 && (
+        <details>
+          <summary className="min-h-11 cursor-pointer py-3 text-accent-amber">Check the statement · {inr(difference)} difference</summary>
+          <dl className="flex flex-col gap-2">
+            {row("Unbilled purchases", e.unbilled_paise ?? 0)}
+            {row("Credits", e.credits_paise ?? 0)}
+          </dl>
+          <p className="mt-2">Credits exceed purchases. The estimate uses the balance after subtracting EMI principal and current dues. Check the opening purchases.</p>
+        </details>
       )}
-      {cumulative && outsideLoan !== null && unbilled !== null && (
-        <p className="text-accent-red">
-          Needs review · {inr(unbilled)} unbilled and {inr(e.credits_paise ?? 0)} credited. The estimate uses outstanding less EMI principal and
-          current dues. The {inr(Math.abs(outsideLoan - card.due_now_paise - unbilled))} difference from unbilled remains unclassified. Check opening purchases against the statement.
-        </p>
-      )}
-      {e.installment_paise > 0 && <p>Estimated instalment · {inr(e.installment_paise)}. Verify against the next statement.</p>}
-      <p>
-        {e.projected_due ? "Projected due · statement needed" : "Statement due"} {inr(card.due_now_paise)} · Next estimate{" "}
-        {inr(card.next_bill_est_paise)}
-      </p>
-      {card.to_move_paise > 0 && <p className="text-accent-red">{inr(card.to_move_paise)} still needs coverage.</p>}
+      {e.installment_paise > 0 && <p>Check the estimated {inr(e.installment_paise)} instalment on your next statement.</p>}
     </div>
   );
 }

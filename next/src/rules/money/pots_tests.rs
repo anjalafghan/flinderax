@@ -360,6 +360,7 @@ fn only_net_opposing_card_and_date_moves_on_the_same_accounts() {
     reserve.free.paise = 217657;
     reserve.gap = None;
     p.actions = vec![Action {
+        fixed_top_up: None,
         text: String::new(),
         severity: "warn",
         ledger: Some(LedgerAction {

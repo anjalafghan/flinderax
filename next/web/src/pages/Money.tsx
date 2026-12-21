@@ -1,3 +1,4 @@
+import { Evidence } from "@/money/pots/Evidence";
 import { Locations } from "@/money/pots/Overview";
 import { HouseholdBalance } from "@/money/Groceries";
 import { PersonalRollover } from "@/money/PersonalRollover";
@@ -17,11 +18,7 @@ import { useScrollToHashOnce } from "@/money/scrollToHash";
 import { usePlan, useQuestions } from "@/money/api";
 import { useUnread } from "@/money/daily/api";
 
-/**
- * Money, Overview: safe to spend, unread texts, "Do this", the questions, "Was this one date?", the
- * month in order and a pasted text. The accounts are on Accounts, the budget on Budget; a link to
- * `/money#account-{id}` (older ones) is sent on to Accounts.
- */
+/** Keep next steps directly under the balance and the older account links working. */
 export default function MoneyPage() {
   const plan = usePlan();
   const questions = useQuestions();
@@ -31,20 +28,21 @@ export default function MoneyPage() {
   useScrollToHashOnce(plan.data ? hash : "", [questions.data, unread.data]);
   if (hash.startsWith("#account-")) return <Navigate to={`/money/accounts${hash}`} replace />;
   return (
-    <main id="main" tabIndex={-1} className="mx-auto flex w-full max-w-[1200px] flex-col gap-6 px-4 py-6 md:px-8 md:py-8">
+    <main id="main" tabIndex={-1} className="mx-auto flex w-full max-w-[1200px] flex-col gap-4 px-4 py-4 md:gap-6 md:px-8 md:py-8">
       {plan.error && <Panel role="alert">{plan.error.message}</Panel>}
       {plan.data && (
         <>
           <Headline plan={plan.data} />
-          <Locations plan={plan.data} />
+          <DoThis plan={plan.data} />
           <SharedFunding />
+          <Evidence plan={plan.data} />
           <PersonalRollover />
           <HouseholdBalance />
           <UnreadTexts />
-          <div id="transfers"><DoThis plan={plan.data} /></div>
           <MoneyIn plan={plan.data} />
           <Questions />
           <DateGroups />
+          <Locations plan={plan.data} />
           <MonthOrder steps={plan.data.order} />
           <PasteText />
         </>

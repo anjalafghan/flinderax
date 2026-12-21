@@ -7,7 +7,7 @@ import { useMoneyIn } from "./api";
 export function MoneyIn({ plan }: { plan: Plan }) {
   if (plan.money_in.length === 0) return null;
   return (
-    <section id="money-in" aria-labelledby="money-in-h" className="flex flex-col gap-3 scroll-mt-4">
+    <section id="money-in" aria-labelledby="money-in-h" className="flex flex-col gap-3 scroll-mt-24">
       <SectionHead id="money-in-h" title="Money in" note={`${plan.money_in.length} to answer`} />
       {plan.money_in.map((q) => (
         <Ask key={q.id} q={q} />

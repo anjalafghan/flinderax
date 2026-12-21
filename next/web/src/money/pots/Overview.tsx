@@ -1,8 +1,7 @@
-import { Evidence } from "./Evidence";
 import { personalOver } from "./usage";
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { Landmark, ShieldCheck, UserRound, Wallet, ArrowUpRight } from "lucide-react";
+import { UserRound, Wallet, ArrowUpRight } from "lucide-react";
 import { usePlan, useAccounts } from "../api";
 import { useWants } from "../wants/api";
 import { TakeBackSheet } from "../wants/TakeBackSheet";
@@ -18,10 +17,8 @@ export function Locations({ plan }: { plan: Plan }) {
   const accounts = useAccounts();
   return (
     <div className="joy-summary">
-      <section className="joy-block">
-        <h2>
-          <Landmark size={18} /> Where your money sits
-        </h2>
+      <details className="joy-block">
+        <summary>Accounts &amp; card balances</summary>
         {plan.accounts.map((a) => {
           const meta = accounts.data?.find?.((x) => x.account_id === a.account_id);
           const role =
@@ -53,11 +50,9 @@ export function Locations({ plan }: { plan: Plan }) {
             <ArrowUpRight size={15} />
           </Link>
         ))}
-      </section>
-      <section className="joy-block">
-        <h2>
-          <ShieldCheck size={18} /> Promises & timing
-        </h2>
+      </details>
+      <details className="joy-block">
+        <summary>Fixed payments · {inr(plan.fixed_left_paise)} left</summary>
         {plan.period.next_income && (
           <p>Next expected pay · {shortDate(plan.period.next_income.arrives)}. Check the bank credit before spending it.</p>
         )}
@@ -71,14 +66,13 @@ export function Locations({ plan }: { plan: Plan }) {
           </Link>
         ))}
         <details>
-          <summary>Trace available cash</summary>
+          <summary>How much is free to spend?</summary>
           <HowLine how={plan.safe_to_spend.how} />
         </details>
         <Link className="joy-line" to="/money/transactions">
           Review activity & categories <ArrowUpRight size={16} />
         </Link>
-      </section>
-      <Evidence plan={plan}/>
+      </details>
     </div>
   );
 }

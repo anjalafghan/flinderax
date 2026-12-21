@@ -1,6 +1,7 @@
 import { useState } from "react";
 
-import { Eyebrow, Kpi, Panel } from "@/components/ui/panel";
+import { ChevronDown, ChevronRight } from "lucide-react";
+import { Eyebrow, Panel } from "@/components/ui/panel";
 import type { HeldPart, Plan } from "@/services/generated";
 import { HeldSheet } from "./HeldSheet";
 import { inr, shortDate } from "./format";
@@ -15,40 +16,39 @@ export function Headline({ plan }: { plan: Plan }) {
   const h = plan.in_hand;
   const [open, setOpen] = useState<HeldPart | null>(null);
   return (
-    <Panel aria-labelledby="safe-h" className="surface-enter flex flex-col gap-4">
-      <div className="flex flex-col gap-1">
-        <Eyebrow dot={plan.status === "red" ? "red" : plan.status === "yellow" ? "amber" : "emerald"}>{plan.period.label ?? "This pay period"}</Eyebrow>
-        <h1 id="safe-h" className="m-0 text-section-title text-foreground">
-          Free to spend
-        </h1>
-        <p className="m-0 font-metric text-metric-xl font-bold tabular-nums text-foreground">{inr(h.free_paise)}</p>
-        <p data-in-hand className="m-0 text-body-sm text-muted-foreground">
-          <span className="font-mono tabular-nums">{inr(h.free_paise)}</span> free to spend ·{" "}
-          <span className="font-mono tabular-nums text-foreground">{inr(h.in_hand_paise)}</span> in hand
-          {h.held.length > 0 && ": "}
-          {h.held.map((x, i) => (
-            <span key={`${x.kind}-${x.ref_id ?? i}`}>
-              {i > 0 && ", "}
-              <button
-                type="button"
-                className="inline-flex min-h-11 cursor-pointer items-center rounded-sm text-foreground underline decoration-separator underline-offset-4 transition-colors duration-180 ease-state hover:decoration-foreground"
-                onClick={() => setOpen(x)}
-              >
-                <span className="font-mono tabular-nums">{inr(x.paise)}</span> {heldWords(x)}
-              </button>
-            </span>
-          ))}
-          {h.short_paise > 0 && (
-            <span className="text-accent-red">
-              ; <span className="font-mono tabular-nums">{inr(h.short_paise)}</span> short
-            </span>
-          )}
-        </p>
+    <Panel aria-labelledby="safe-h" className="surface-enter flex flex-col gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h1 id="safe-h" className="text-section-title">Free to spend</h1>
+        <Eyebrow dot={plan.status === "red" ? "red" : plan.status === "yellow" ? "amber" : "emerald"}>
+          {plan.period.next_income && plan.period.next_income.arrives !== plan.period.until ? "New budget" : "Payday"} · {shortDate(plan.period.until)}
+        </Eyebrow>
       </div>
-      <div className="grid grid-cols-2 gap-3">
-        <Kpi label="A week" value={inr(plan.per_week.paise)} note="at an even pace" />
-        <Kpi label={plan.period.next_income && plan.period.next_income.arrives !== plan.period.until ? "New budget" : "Payday"} value={days === 1 ? "1 day" : `${days} days`} note={`until ${shortDate(plan.period.until)}`} />
+      <div className="flex flex-wrap items-baseline justify-between gap-x-2 tabular-nums">
+        <strong className="font-metric text-[32px] leading-tight">{inr(h.free_paise)}</strong>
+        <span className="text-body-md text-muted-foreground">
+          {plan.per_week.paise > 0 && <>{inr(plan.per_week.paise)} / week · </>}{days} {days === 1 ? "day" : "days"} left
+        </span>
       </div>
+      <details className="group border-t border-separator">
+        <summary className="flex min-h-11 cursor-pointer list-none flex-wrap items-center gap-x-2 text-body-md [&::-webkit-details-marker]:hidden">
+          <span>{inr(h.in_hand_paise)} in hand</span>
+          {h.short_paise > 0 && <span className="font-semibold text-accent-red">{inr(h.short_paise)} total shortfall</span>}
+          <ChevronDown aria-hidden size={16} className="ml-auto group-open:rotate-180" />
+        </summary>
+        {h.held.length === 0 && <p className="text-body-sm text-muted-foreground">Nothing set aside.</p>}
+        {h.held.map((x, i) => (
+          <button
+            key={`${x.kind}-${x.ref_id ?? i}`}
+            type="button"
+            className="flex min-h-11 w-full items-center gap-2 border-t border-separator text-left text-body-md"
+            onClick={() => setOpen(x)}
+          >
+            <span className="font-mono tabular-nums">{inr(x.paise)}</span>
+            <span>{heldWords(x)}</span>
+            <ChevronRight aria-hidden size={16} className="ml-auto shrink-0" />
+          </button>
+        ))}
+      </details>
       {open && <HeldSheet plan={plan} part={open} onClose={() => setOpen(null)} />}
     </Panel>
   );

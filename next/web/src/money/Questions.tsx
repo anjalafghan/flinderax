@@ -26,14 +26,19 @@ export function Questions() {
   const open = list.filter((x) => x.due_paise > 0);
   const answered = list.filter((x) => x.due_paise === 0);
   return (
-    <section id="questions" aria-labelledby="questions-h" className="flex flex-col gap-3 scroll-mt-4">
+    <section id="questions" aria-labelledby="questions-h" className="flex flex-col gap-3 scroll-mt-24">
       <SectionHead id="questions-h" title="What was it?" note={open.length > 0 ? `${open.length} to answer` : "All answered"} />
       {open.map((x) => (
         <Question key={x.txn_id} q={x} onUndo={() => clear.submit({ txn_id: x.txn_id })} />
       ))}
-      {answered.map((x) => (
-        <Answered key={x.txn_id} q={x} />
-      ))}
+      {answered.length > 0 && (
+        <details>
+          <summary className="min-h-11 cursor-pointer py-3 text-body-md">Past answers ({answered.length})</summary>
+          <div className="flex flex-col gap-3">
+            {answered.map((x) => <Answered key={x.txn_id} q={x} />)}
+          </div>
+        </details>
+      )}
     </section>
   );
 }
