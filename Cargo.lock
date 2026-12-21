@@ -2415,18 +2415,16 @@ dependencies = [
 
 [[package]]
 name = "rusty_paseto"
-version = "0.10.1"
+version = "0.10.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5b899b089a55222bea8ae753faff5554e7c616548c432adfefc444f06507fa26"
+checksum = "388f8a4acd9efda2ba7925f550e459a8fbaf8193aa385d0f8b821075cf02dc05"
 dependencies = [
  "base64 0.22.1",
  "blake2",
  "chacha20 0.9.1",
- "digest 0.10.7",
  "erased-serde",
  "hex",
  "iso8601",
- "rand_core 0.9.5",
  "ring",
  "serde",
  "serde_json",

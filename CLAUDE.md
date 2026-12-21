@@ -34,7 +34,7 @@ The look is the approved 7 Dec mockups ("Technical Grotesque"), written down in 
 - Enrichment only fills blanks.
 - Signed links (photos, calendar, envelopes) use `DATES_URL_KEY`. Set it as a Fly secret; without it the key derives from `PASETO_KEY`, and rotating the login key breaks every link. To set it without breaking links already sent, pin today's key: `DATES_URL_KEY=hex:<sha256 of PASETO_KEY>`.
 - Anything a user owns must be in `GET /api/export` (`http/export.rs`, `USER_TABLES`, parent before child) or on the deny list in `tests/api/lifecycle.rs`; that test fails when a new table is neither. `POST /api/import` loads an export back.
-- Session tokens are PASETO v4 (`rusty_paseto`, pinned `=0.10.1`: 0.10.2 cannot parse its own tokens; `http::auth::tests::a_minted_token_parses_back` catches it).
+- Session tokens are PASETO v4 (`rusty_paseto`). `PasetoParser::default()` checks `exp`/`nbf` itself; never add `.check_claim(ExpirationClaim::default())` (since 0.10.2 it demands exp == 2019-01-01 and refuses every token). `http::auth::tests::a_minted_token_parses_back` and `tests/api/jar.rs` (a token from an older crate version still parses) guard sign-in across crate updates.
 
 ## Migrations and SQL
 

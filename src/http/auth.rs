@@ -102,7 +102,10 @@ fn sign_in_again() -> AppError {
 /// expiry against the system clock). The library's reason stays in the log; the client only learns
 /// to sign in again.
 fn parse_token(token: &str, key: &SessionKey, now: OffsetDateTime) -> Result<Claims, AppError> {
-    let claims = PasetoParser::<V4, Local>::default().check_claim(ExpirationClaim::default()).parse(token, key).map_err(|err| {
+    // The default parser checks `exp` (and `nbf`) against the wall clock itself; the app's own clock
+    // is checked below. Never add `.check_claim(ExpirationClaim::default())`: since rusty_paseto
+    // 0.10.2 that demands exp == 2019-01-01 and refuses every real token.
+    let claims = PasetoParser::<V4, Local>::default().parse(token, key).map_err(|err| {
         error!("Error parsing token {err}");
         sign_in_again()
     })?;

@@ -142,7 +142,6 @@ fn tokens_issued_before_the_upgrade_still_parse() {
     const ISSUED_BY_0_9: &str = "v4.local.IOWODoMxHCx_CB5qv9If5_rkbTLpnfTtzzng6_-dLJ70iOhs7-GPF7L1lJuT8Fku0s07poGI6rNBX33zRBaeQQPKQw4pCZ4THVchoe5gu8TYBTe4LxpCeFPEeqo69I1DTyTrLmWKfz3o_HZSC6hu5b5BrZ0UE-hZYJyEL7ViTyeiaOpZID52r8JeEAP_DDJsa33r4E6uWkA1NJUDAAPWXzbKc4GZNt7Qvvra0xrbkOXH39v8M1WLnQlkuSCH5SdME0DAPUk1H7wYwEnR";
     let key = PasetoSymmetricKey::from(Key::from(&KEY));
     let claims = rusty_paseto::prelude::PasetoParser::<rusty_paseto::core::V4, rusty_paseto::core::Local>::default()
-        .check_claim(rusty_paseto::prelude::ExpirationClaim::default())
         .parse(ISSUED_BY_0_9, &key)
         .expect("a token from the previous crate version must still parse");
     assert_eq!(claims["sub"], "user-123");
