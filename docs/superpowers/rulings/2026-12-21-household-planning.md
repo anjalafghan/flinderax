@@ -4,7 +4,7 @@
 
 Emergency and safety-net need goals require the owner to select them explicitly. An ordinary withdrawal can use unassigned cash and eligible flexible goals. Any amount still uncovered remains visible as a gap. Replaying earlier answers can expose gaps where the old rules implicitly used protected money. Review the source before changing an answer. The migration itself makes no changes to past answers, balances or contributions.
 
-Emergency runway uses the amount actually backed in each account for the Emergency goal, after any account deficit, plus explicitly selected accessible locked deposits. Dates deposits and wallets are excluded. Check withdrawal restrictions before including a deposit. Other protected goals may have a different job, so protection alone never counts as emergency cover.
+Emergency runway uses the amount actually backed in each account for the Emergency goal, plus explicitly selected accessible locked deposits. (Amended by `2026-12-21-funded-money.md`: "backed" is the goal's funded money in the funding order, so an account deficit falls on planned spending and other safety money before the emergency fund, instead of on the emergency fund first.) Dates deposits and wallets are excluded. Check withdrawal restrictions before including a deposit. Other protected goals may have a different job, so protection alone never counts as emergency cover.
 
 Use total monthly essentials excluding card instalments, with recorded Needs as the minimum. Add card instalments once. Lifestyle cover uses at least this amount and includes the owner's allowance. Six months is an editable starting target. Cover stays provisional until essential expenses are confirmed.
 

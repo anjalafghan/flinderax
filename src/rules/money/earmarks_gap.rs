@@ -44,15 +44,17 @@ pub(super) fn tapped_causes(input: &PlanInput, account_id: &str, short: i64) -> 
     out
 }
 
-/// What a gap of `short` leaves without money, in the order withdrawals dip into it: goal money
-/// first, then money taken back to move, set-asides, card money and fixed payments. "goal money and card money".
+/// What a gap of `short` leaves without money: the funding order (`funding.rs`) read from its
+/// last tier up, so goal money first, then money taken back to move, set-asides, fixed payments,
+/// and card money last (card bills are paid first, ruling 2026-12-21-funded-money). "goal money
+/// and bill set-asides".
 pub(super) fn what_is_short(marks: &[Earmark], short: i64) -> String {
     let order: [(&[EarmarkKind], &str); 5] = [
         (&[EarmarkKind::NeedGoal, EarmarkKind::Envelope], "goal money"),
         (&[EarmarkKind::ToMoveBack], "money to move back"),
         (&[EarmarkKind::BillSetAside], "bill set-asides"),
-        (&[EarmarkKind::CardMoney, EarmarkKind::CardMoneyToMove], "card money"),
         (&[EarmarkKind::FixedPayments], "fixed payments"),
+        (&[EarmarkKind::CardMoney, EarmarkKind::CardMoneyToMove], "card money"),
     ];
     let mut left = short;
     let mut words = Vec::new();

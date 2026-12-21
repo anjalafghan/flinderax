@@ -43,13 +43,14 @@ const goal = (over: Partial<GoalOut>): GoalOut => ({
   untaken_paise: 0,
   ready_by: "2027-03-01",
   back_on_track_by: null,
+  funding: null,
   ...over,
 });
 
-const noSummary: GoalsOut["summary"] = { months_covered_tenths: null, saved_paise: 0, target_paise: 0, active: 0, fill_order: [] };
+const noSummary: GoalsOut["summary"] = { months_covered_tenths: null, saved_paise: 0, funded_paise: 0, target_paise: 0, active: 0, fill_order: [] };
 
-function serve(goals: GoalOut[], archived: ArchivedGoal[] = [], summary: GoalsOut["summary"] = noSummary) {
-  const out: GoalsOut = { goals, reserve: null, summary };
+function serve(goals: GoalOut[], archived: ArchivedGoal[] = [], summary: GoalsOut["summary"] = noSummary, more: Partial<GoalsOut> = {}) {
+  const out: GoalsOut = { goals, reserve: null, accounts: [], recovery: [], summary, ...more };
   const f = fakeFetch(
     { "/api/goals": out, "/api/goals/archived": archived, "/api/accounts": [{ account_id: "hdfc", name: "HDFC" }], "/api/dashboard/summary": { today: "2026-12-15" } },
     (url) => (url.endsWith("/create") ? { goal_id: "new", status: true } : { status: true }),
@@ -71,7 +72,7 @@ describe("GoalsPage", () => {
     serve(
       [goal({ id: "w", name: "Bag" }), goal({ id: "n", name: "Backup", bucket: "needs" })],
       [],
-      { months_covered_tenths: 42, saved_paise: 8_000_000, target_paise: 24_000_000, active: 2, fill_order: ["n", "w"] },
+      { months_covered_tenths: 42, saved_paise: 8_000_000, funded_paise: 8_000_000, target_paise: 24_000_000, active: 2, fill_order: ["n", "w"] },
     );
     page();
     const tiles = await screen.findByRole("region", { name: "Goals summary" });
@@ -83,7 +84,7 @@ describe("GoalsPage", () => {
   });
 
   test("no monthly cost yet: the cover tile says so", async () => {
-    serve([goal({})], [], { ...noSummary, active: 1, saved_paise: 4_000_000, target_paise: 12_000_000, fill_order: ["g1"] });
+    serve([goal({})], [], { ...noSummary, active: 1, saved_paise: 4_000_000, funded_paise: 4_000_000, target_paise: 12_000_000, fill_order: ["g1"] });
     page();
     const tiles = await screen.findByRole("region", { name: "Goals summary" });
     expect(tiles.textContent).toContain("None yet");
@@ -94,6 +95,81 @@ describe("GoalsPage", () => {
     serve([goal({})]);
     page();
     expect(await screen.findByText("₹40,000 of ₹1,20,000 saved · ₹20,000 a month · ready by March")).toBeTruthy();
+  });
+
+  test("a goal partly promised elsewhere: funded of target, what is allocated and awaiting, and when it is fully funded", async () => {
+    // The owner's savings backup on 21 Dec 2026 (ruling 2026-12-21-funded-money).
+    const backup = goal({
+      id: "b",
+      name: "savings backup",
+      bucket: "needs",
+      target_paise: 10_000_000,
+      saved_paise: 2_384_444,
+      this_month_paise: 10_657,
+      status: "behind",
+      protected: true,
+      funding: {
+        goal_id: "b",
+        name: "savings backup",
+        account_id: "kotak",
+        tier: "safety_net",
+        target_paise: 10_000_000,
+        allocated_paise: 2_384_444,
+        funded_paise: 41_716,
+        awaiting_paise: 2_342_728,
+        available_paise: 0,
+        protected: true,
+        forecast: {
+          outlook: "on_time",
+          funded_by: "2028-01-01",
+          deadline: "2028-03-30",
+          behind_this_month: true,
+          text: "Behind this month while the goals above it fill; fully funded by Jan 2028, in time for Mar 2028.",
+        },
+      },
+    });
+    const kotak = {
+      account_id: "kotak",
+      name: "Kotak savings",
+      balance_paise: 5_722_109,
+      allocated_paise: 8_064_837,
+      funded_paise: 5_722_109,
+      awaiting_paise: 2_342_728,
+      overdrawn_paise: 0,
+      available_paise: 0,
+      lines: [],
+    };
+    const recovery = {
+      account_id: "kotak",
+      name: "Kotak savings",
+      awaiting_paise: 2_342_728,
+      overdrawn_paise: 0,
+      from_savings_by: "2028-01-01",
+      transfer_paise: 2_342_728,
+      reduce: [{ goal_id: "b", name: "savings backup", paise: 2_342_728 }],
+      impact: [{ goal_id: "b", name: "savings backup", as_is: "2028-01-01", after_transfer: "2027-12-01", after_reduce: "2028-01-01" }],
+      text: "",
+    };
+    serve([backup], [], { ...noSummary, active: 1, saved_paise: 2_384_444, funded_paise: 41_716, target_paise: 10_000_000, fill_order: ["b"] }, { accounts: [kotak], recovery: [recovery] });
+    page();
+    const card = (await screen.findByRole("heading", { name: "savings backup" })).closest("li") as HTMLElement;
+    expect(within(card).getByText("₹417.16 funded of ₹1,00,000 · ₹106.57 a month")).toBeTruthy();
+    expect(within(card).getByText("₹23,844.44 allocated · ₹23,427.28 awaiting funding")).toBeTruthy();
+    expect(within(card).getByText(/fully funded by Jan 2028, in time for Mar 2028/)).toBeTruthy();
+    const tiles = screen.getByRole("region", { name: "Goals summary" });
+    expect(tiles.textContent).toContain("₹417.16");
+    expect(tiles.textContent).toContain("₹23,844.44 allocated · ₹23,427.28 awaiting funding");
+    // The account: what is there, what is promised, and the three ways it closes. Nothing is done for you.
+    const gap = screen.getByRole("region", { name: "Awaiting funding" });
+    expect(gap.textContent).toContain("₹57,221.09");
+    expect(gap.textContent).toContain("₹80,648.37");
+    const ways = within(gap).getAllByRole("listitem").map((li) => li.textContent);
+    expect(ways).toEqual([
+      "Wait. The savings your goals don't take close it by January 2028, if you make the monthly move.",
+      "Move ₹23,427.28 in from another account, only if you really have it. Then savings backup fully funded by December 2027.",
+      "Or lower savings backup by ₹23,427.28 to what is really there: on the goal, Put money in with a minus amount.",
+    ]);
+    expect(gap.textContent).toContain("Joy never moves money or lowers a goal by itself.");
   });
 
   test("a dipped goal adds when it is back on track; a ready one says Ready to buy", async () => {
@@ -112,6 +188,7 @@ describe("GoalsPage", () => {
     serve([goal({}), goal({ id: "n", name: "Cushion", bucket: "needs", target_date: null, ready_by: null })], [], {
       months_covered_tenths: 30,
       saved_paise: 1,
+      funded_paise: 1,
       target_paise: 2,
       active: 2,
       fill_order: ["n", "g1"],

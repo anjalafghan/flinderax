@@ -19,6 +19,7 @@ export const pots: Pots = {
       { month: "2027-02", paise: 800_000 },
     ],
     account_id: "kotak",
+    gap_closed_by: null,
   },
   segments: {
     goals: { this_month_paise: 500_000, needs_monthly_paise: 800_000, count: 2 },

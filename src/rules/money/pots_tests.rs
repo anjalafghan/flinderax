@@ -193,7 +193,10 @@ fn month_line_leads_with_good_then_first_fix() {
     assert_eq!(alone.month_line, "₹0 left for you until 30 Oct · ₹30,000 is held for SIP.");
 
     let short = plan(&gold());
-    assert_eq!(short.month_line, "Spending is on track; savings are ₹6,839 short of what they hold for goals and bills.");
+    assert_eq!(
+        short.month_line,
+        "Spending is on track; savings are ₹6,839 short of what they hold for goals and bills; the savings your goals don't take cover it by July."
+    );
 
     let mut i = gold();
     i.goals.push(november_dip());

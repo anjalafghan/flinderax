@@ -384,6 +384,115 @@
         }
       ],
       "fixed_left_paise": 3511900,
+      "funding": {
+        "accounts": [
+          {
+            "account_id": "hdfc",
+            "allocated_paise": 7018600,
+            "available_paise": 0,
+            "awaiting_paise": 2716901,
+            "balance_paise": 4301699,
+            "funded_paise": 4301699,
+            "lines": [
+              {
+                "allocated_paise": 3506700,
+                "awaiting_paise": 0,
+                "funded_paise": 3506700,
+                "kind": "card_money_to_move",
+                "label": "Card money to move",
+                "ref_id": null,
+                "tier": "cards"
+              },
+              {
+                "allocated_paise": 3511900,
+                "awaiting_paise": 2716901,
+                "funded_paise": 794999,
+                "kind": "fixed_payments",
+                "label": "Fixed payments",
+                "ref_id": null,
+                "tier": "committed"
+              }
+            ],
+            "name": "HDFC",
+            "overdrawn_paise": 0
+          },
+          {
+            "account_id": "kotak",
+            "allocated_paise": 3797500,
+            "available_paise": 5702500,
+            "awaiting_paise": 0,
+            "balance_paise": 9500000,
+            "funded_paise": 3797500,
+            "lines": [
+              {
+                "allocated_paise": 1097500,
+                "awaiting_paise": 0,
+                "funded_paise": 1097500,
+                "kind": "card_money",
+                "label": "Card money",
+                "ref_id": null,
+                "tier": "cards"
+              },
+              {
+                "allocated_paise": 2700000,
+                "awaiting_paise": 0,
+                "funded_paise": 2700000,
+                "kind": "fixed_payments",
+                "label": "Fixed payments",
+                "ref_id": null,
+                "tier": "committed"
+              }
+            ],
+            "name": "KOTAK",
+            "overdrawn_paise": 0
+          },
+          {
+            "account_id": "fd",
+            "allocated_paise": 50000000,
+            "available_paise": 0,
+            "awaiting_paise": 0,
+            "balance_paise": 50000000,
+            "funded_paise": 50000000,
+            "lines": [
+              {
+                "allocated_paise": 50000000,
+                "awaiting_paise": 0,
+                "funded_paise": 50000000,
+                "kind": "locked",
+                "label": "Locked",
+                "ref_id": null,
+                "tier": "other"
+              }
+            ],
+            "name": "FD",
+            "overdrawn_paise": 0
+          },
+          {
+            "account_id": "rd",
+            "allocated_paise": 12000000,
+            "available_paise": 0,
+            "awaiting_paise": 0,
+            "balance_paise": 12000000,
+            "funded_paise": 12000000,
+            "lines": [
+              {
+                "allocated_paise": 12000000,
+                "awaiting_paise": 0,
+                "funded_paise": 12000000,
+                "kind": "locked",
+                "label": "Locked",
+                "ref_id": null,
+                "tier": "other"
+              }
+            ],
+            "name": "RD",
+            "overdrawn_paise": 0
+          }
+        ],
+        "goals": [],
+        "horizon_months": 60,
+        "recovery": []
+      },
       "idle_paise": 0,
       "in_hand": {
         "free_paise": 0,
@@ -562,6 +671,7 @@
           "back_on_track_by": null,
           "back_with_move_paise": 0,
           "dipped_paise": 0,
+          "gap_closed_by": null,
           "gap_paise": 0,
           "no_refill_goal": null,
           "no_refill_paise": 0,
@@ -1322,6 +1432,124 @@
         }
       ],
       "fixed_left_paise": 0,
+      "funding": {
+        "accounts": [
+          {
+            "account_id": "hdfc",
+            "allocated_paise": 4301699,
+            "available_paise": 0,
+            "awaiting_paise": 0,
+            "balance_paise": 4301699,
+            "funded_paise": 4301699,
+            "lines": [
+              {
+                "allocated_paise": 3506700,
+                "awaiting_paise": 0,
+                "funded_paise": 3506700,
+                "kind": "card_money_to_move",
+                "label": "Card money to move",
+                "ref_id": null,
+                "tier": "cards"
+              },
+              {
+                "allocated_paise": 794999,
+                "awaiting_paise": 0,
+                "funded_paise": 794999,
+                "kind": "left_to_spend",
+                "label": "Left to spend",
+                "ref_id": null,
+                "tier": "other"
+              }
+            ],
+            "name": "HDFC",
+            "overdrawn_paise": 0
+          },
+          {
+            "account_id": "kotak",
+            "allocated_paise": 3497500,
+            "available_paise": 6002500,
+            "awaiting_paise": 0,
+            "balance_paise": 9500000,
+            "funded_paise": 3497500,
+            "lines": [
+              {
+                "allocated_paise": 1097500,
+                "awaiting_paise": 0,
+                "funded_paise": 1097500,
+                "kind": "card_money",
+                "label": "Card money",
+                "ref_id": null,
+                "tier": "cards"
+              },
+              {
+                "allocated_paise": 2200000,
+                "awaiting_paise": 0,
+                "funded_paise": 2200000,
+                "kind": "fixed_payments",
+                "label": "Fixed payments",
+                "ref_id": null,
+                "tier": "committed"
+              },
+              {
+                "allocated_paise": 200000,
+                "awaiting_paise": 0,
+                "funded_paise": 200000,
+                "kind": "bill_set_aside",
+                "label": "Insurance",
+                "ref_id": "",
+                "tier": "committed"
+              }
+            ],
+            "name": "KOTAK",
+            "overdrawn_paise": 0
+          },
+          {
+            "account_id": "fd",
+            "allocated_paise": 50000000,
+            "available_paise": 0,
+            "awaiting_paise": 0,
+            "balance_paise": 50000000,
+            "funded_paise": 50000000,
+            "lines": [
+              {
+                "allocated_paise": 50000000,
+                "awaiting_paise": 0,
+                "funded_paise": 50000000,
+                "kind": "locked",
+                "label": "Locked",
+                "ref_id": null,
+                "tier": "other"
+              }
+            ],
+            "name": "FD",
+            "overdrawn_paise": 0
+          },
+          {
+            "account_id": "rd",
+            "allocated_paise": 12000000,
+            "available_paise": 0,
+            "awaiting_paise": 0,
+            "balance_paise": 12000000,
+            "funded_paise": 12000000,
+            "lines": [
+              {
+                "allocated_paise": 12000000,
+                "awaiting_paise": 0,
+                "funded_paise": 12000000,
+                "kind": "locked",
+                "label": "Locked",
+                "ref_id": null,
+                "tier": "other"
+              }
+            ],
+            "name": "RD",
+            "overdrawn_paise": 0
+          }
+        ],
+        "goals": [],
+        "horizon_months": 60,
+        "recovery": []
+      },
       "idle_paise": 0,
       "in_hand": {
         "free_paise": 794999,
@@ -1466,6 +1694,7 @@
           "back_on_track_by": null,
           "back_with_move_paise": 0,
           "dipped_paise": 0,
+          "gap_closed_by": null,
           "gap_paise": 0,
           "no_refill_goal": null,
           "no_refill_paise": 0,
@@ -2201,6 +2430,124 @@
         }
       ],
       "fixed_left_paise": 0,
+      "funding": {
+        "accounts": [
+          {
+            "account_id": "hdfc",
+            "allocated_paise": 4301699,
+            "available_paise": 0,
+            "awaiting_paise": 0,
+            "balance_paise": 4301699,
+            "funded_paise": 4301699,
+            "lines": [
+              {
+                "allocated_paise": 3506700,
+                "awaiting_paise": 0,
+                "funded_paise": 3506700,
+                "kind": "card_money_to_move",
+                "label": "Card money to move",
+                "ref_id": null,
+                "tier": "cards"
+              },
+              {
+                "allocated_paise": 76899,
+                "awaiting_paise": 0,
+                "funded_paise": 76899,
+                "kind": "savings_to_move",
+                "label": "Savings to move",
+                "ref_id": null,
+                "tier": "other"
+              },
+              {
+                "allocated_paise": 718100,
+                "awaiting_paise": 0,
+                "funded_paise": 718100,
+                "kind": "left_to_spend",
+                "label": "Left to spend",
+                "ref_id": null,
+                "tier": "other"
+              }
+            ],
+            "name": "HDFC",
+            "overdrawn_paise": 0
+          },
+          {
+            "account_id": "kotak",
+            "allocated_paise": 1297500,
+            "available_paise": 8202500,
+            "awaiting_paise": 0,
+            "balance_paise": 9500000,
+            "funded_paise": 1297500,
+            "lines": [
+              {
+                "allocated_paise": 1097500,
+                "awaiting_paise": 0,
+                "funded_paise": 1097500,
+                "kind": "card_money",
+                "label": "Card money",
+                "ref_id": null,
+                "tier": "cards"
+              },
+              {
+                "allocated_paise": 200000,
+                "awaiting_paise": 0,
+                "funded_paise": 200000,
+                "kind": "bill_set_aside",
+                "label": "Insurance",
+                "ref_id": "",
+                "tier": "committed"
+              }
+            ],
+            "name": "KOTAK",
+            "overdrawn_paise": 0
+          },
+          {
+            "account_id": "fd",
+            "allocated_paise": 50000000,
+            "available_paise": 0,
+            "awaiting_paise": 0,
+            "balance_paise": 50000000,
+            "funded_paise": 50000000,
+            "lines": [
+              {
+                "allocated_paise": 50000000,
+                "awaiting_paise": 0,
+                "funded_paise": 50000000,
+                "kind": "locked",
+                "label": "Locked",
+                "ref_id": null,
+                "tier": "other"
+              }
+            ],
+            "name": "FD",
+            "overdrawn_paise": 0
+          },
+          {
+            "account_id": "rd",
+            "allocated_paise": 12000000,
+            "available_paise": 0,
+            "awaiting_paise": 0,
+            "balance_paise": 12000000,
+            "funded_paise": 12000000,
+            "lines": [
+              {
+                "allocated_paise": 12000000,
+                "awaiting_paise": 0,
+                "funded_paise": 12000000,
+                "kind": "locked",
+                "label": "Locked",
+                "ref_id": null,
+                "tier": "other"
+              }
+            ],
+            "name": "RD",
+            "overdrawn_paise": 0
+          }
+        ],
+        "goals": [],
+        "horizon_months": 60,
+        "recovery": []
+      },
       "idle_paise": 0,
       "in_hand": {
         "free_paise": 718100,
@@ -2351,6 +2698,7 @@
           "back_on_track_by": null,
           "back_with_move_paise": 0,
           "dipped_paise": 0,
+          "gap_closed_by": null,
           "gap_paise": 0,
           "no_refill_goal": null,
           "no_refill_paise": 0,
@@ -3059,6 +3407,124 @@
         }
       ],
       "fixed_left_paise": 0,
+      "funding": {
+        "accounts": [
+          {
+            "account_id": "hdfc",
+            "allocated_paise": 4301699,
+            "available_paise": 0,
+            "awaiting_paise": 0,
+            "balance_paise": 4301699,
+            "funded_paise": 4301699,
+            "lines": [
+              {
+                "allocated_paise": 3506700,
+                "awaiting_paise": 0,
+                "funded_paise": 3506700,
+                "kind": "card_money_to_move",
+                "label": "Card money to move",
+                "ref_id": null,
+                "tier": "cards"
+              },
+              {
+                "allocated_paise": 794999,
+                "awaiting_paise": 0,
+                "funded_paise": 794999,
+                "kind": "left_to_spend",
+                "label": "Left to spend",
+                "ref_id": null,
+                "tier": "other"
+              }
+            ],
+            "name": "HDFC",
+            "overdrawn_paise": 0
+          },
+          {
+            "account_id": "kotak",
+            "allocated_paise": 3897500,
+            "available_paise": 5602500,
+            "awaiting_paise": 0,
+            "balance_paise": 9500000,
+            "funded_paise": 3897500,
+            "lines": [
+              {
+                "allocated_paise": 1097500,
+                "awaiting_paise": 0,
+                "funded_paise": 1097500,
+                "kind": "card_money",
+                "label": "Card money",
+                "ref_id": null,
+                "tier": "cards"
+              },
+              {
+                "allocated_paise": 2200000,
+                "awaiting_paise": 0,
+                "funded_paise": 2200000,
+                "kind": "fixed_payments",
+                "label": "Fixed payments",
+                "ref_id": null,
+                "tier": "committed"
+              },
+              {
+                "allocated_paise": 600000,
+                "awaiting_paise": 0,
+                "funded_paise": 600000,
+                "kind": "bill_set_aside",
+                "label": "Insurance",
+                "ref_id": "",
+                "tier": "committed"
+              }
+            ],
+            "name": "KOTAK",
+            "overdrawn_paise": 0
+          },
+          {
+            "account_id": "fd",
+            "allocated_paise": 50000000,
+            "available_paise": 0,
+            "awaiting_paise": 0,
+            "balance_paise": 50000000,
+            "funded_paise": 50000000,
+            "lines": [
+              {
+                "allocated_paise": 50000000,
+                "awaiting_paise": 0,
+                "funded_paise": 50000000,
+                "kind": "locked",
+                "label": "Locked",
+                "ref_id": null,
+                "tier": "other"
+              }
+            ],
+            "name": "FD",
+            "overdrawn_paise": 0
+          },
+          {
+            "account_id": "rd",
+            "allocated_paise": 12000000,
+            "available_paise": 0,
+            "awaiting_paise": 0,
+            "balance_paise": 12000000,
+            "funded_paise": 12000000,
+            "lines": [
+              {
+                "allocated_paise": 12000000,
+                "awaiting_paise": 0,
+                "funded_paise": 12000000,
+                "kind": "locked",
+                "label": "Locked",
+                "ref_id": null,
+                "tier": "other"
+              }
+            ],
+            "name": "RD",
+            "overdrawn_paise": 0
+          }
+        ],
+        "goals": [],
+        "horizon_months": 60,
+        "recovery": []
+      },
       "idle_paise": 0,
       "in_hand": {
         "free_paise": 794999,
@@ -3196,6 +3662,7 @@
           "back_on_track_by": null,
           "back_with_move_paise": 0,
           "dipped_paise": 0,
+          "gap_closed_by": null,
           "gap_paise": 0,
           "no_refill_goal": null,
           "no_refill_paise": 0,
@@ -3951,6 +4418,133 @@
         }
       ],
       "fixed_left_paise": 100000,
+      "funding": {
+        "accounts": [
+          {
+            "account_id": "hdfc",
+            "allocated_paise": 4301699,
+            "available_paise": 0,
+            "awaiting_paise": 0,
+            "balance_paise": 4301699,
+            "funded_paise": 4301699,
+            "lines": [
+              {
+                "allocated_paise": 3506700,
+                "awaiting_paise": 0,
+                "funded_paise": 3506700,
+                "kind": "card_money_to_move",
+                "label": "Card money to move",
+                "ref_id": null,
+                "tier": "cards"
+              },
+              {
+                "allocated_paise": 100000,
+                "awaiting_paise": 0,
+                "funded_paise": 100000,
+                "kind": "fixed_payments",
+                "label": "Fixed payments",
+                "ref_id": null,
+                "tier": "committed"
+              },
+              {
+                "allocated_paise": 694999,
+                "awaiting_paise": 0,
+                "funded_paise": 694999,
+                "kind": "left_to_spend",
+                "label": "Left to spend",
+                "ref_id": null,
+                "tier": "other"
+              }
+            ],
+            "name": "HDFC",
+            "overdrawn_paise": 0
+          },
+          {
+            "account_id": "kotak",
+            "allocated_paise": 4297500,
+            "available_paise": 5202500,
+            "awaiting_paise": 0,
+            "balance_paise": 9500000,
+            "funded_paise": 4297500,
+            "lines": [
+              {
+                "allocated_paise": 1097500,
+                "awaiting_paise": 0,
+                "funded_paise": 1097500,
+                "kind": "card_money",
+                "label": "Card money",
+                "ref_id": null,
+                "tier": "cards"
+              },
+              {
+                "allocated_paise": 2200000,
+                "awaiting_paise": 0,
+                "funded_paise": 2200000,
+                "kind": "fixed_payments",
+                "label": "Fixed payments",
+                "ref_id": null,
+                "tier": "committed"
+              },
+              {
+                "allocated_paise": 1000000,
+                "awaiting_paise": 0,
+                "funded_paise": 1000000,
+                "kind": "bill_set_aside",
+                "label": "Insurance",
+                "ref_id": "",
+                "tier": "committed"
+              }
+            ],
+            "name": "KOTAK",
+            "overdrawn_paise": 0
+          },
+          {
+            "account_id": "fd",
+            "allocated_paise": 50000000,
+            "available_paise": 0,
+            "awaiting_paise": 0,
+            "balance_paise": 50000000,
+            "funded_paise": 50000000,
+            "lines": [
+              {
+                "allocated_paise": 50000000,
+                "awaiting_paise": 0,
+                "funded_paise": 50000000,
+                "kind": "locked",
+                "label": "Locked",
+                "ref_id": null,
+                "tier": "other"
+              }
+            ],
+            "name": "FD",
+            "overdrawn_paise": 0
+          },
+          {
+            "account_id": "rd",
+            "allocated_paise": 12000000,
+            "available_paise": 0,
+            "awaiting_paise": 0,
+            "balance_paise": 12000000,
+            "funded_paise": 12000000,
+            "lines": [
+              {
+                "allocated_paise": 12000000,
+                "awaiting_paise": 0,
+                "funded_paise": 12000000,
+                "kind": "locked",
+                "label": "Locked",
+                "ref_id": null,
+                "tier": "other"
+              }
+            ],
+            "name": "RD",
+            "overdrawn_paise": 0
+          }
+        ],
+        "goals": [],
+        "horizon_months": 60,
+        "recovery": []
+      },
       "idle_paise": 0,
       "in_hand": {
         "free_paise": 694999,
@@ -4099,6 +4693,7 @@
           "back_on_track_by": null,
           "back_with_move_paise": 0,
           "dipped_paise": 0,
+          "gap_closed_by": null,
           "gap_paise": 0,
           "no_refill_goal": null,
           "no_refill_paise": 0,
@@ -4751,6 +5346,64 @@
         }
       ],
       "fixed_left_paise": 6211900,
+      "funding": {
+        "accounts": [
+          {
+            "account_id": "hdfc",
+            "allocated_paise": 10816100,
+            "available_paise": 0,
+            "awaiting_paise": 8816100,
+            "balance_paise": 2000000,
+            "funded_paise": 2000000,
+            "lines": [
+              {
+                "allocated_paise": 4604200,
+                "awaiting_paise": 2604200,
+                "funded_paise": 2000000,
+                "kind": "card_money",
+                "label": "Card bills",
+                "ref_id": null,
+                "tier": "cards"
+              },
+              {
+                "allocated_paise": 6211900,
+                "awaiting_paise": 6211900,
+                "funded_paise": 0,
+                "kind": "fixed_payments",
+                "label": "Fixed payments",
+                "ref_id": null,
+                "tier": "committed"
+              }
+            ],
+            "name": "HDFC",
+            "overdrawn_paise": 0
+          },
+          {
+            "account_id": "fd",
+            "allocated_paise": 9000000,
+            "available_paise": 0,
+            "awaiting_paise": 0,
+            "balance_paise": 9000000,
+            "funded_paise": 9000000,
+            "lines": [
+              {
+                "allocated_paise": 9000000,
+                "awaiting_paise": 0,
+                "funded_paise": 9000000,
+                "kind": "locked",
+                "label": "Locked",
+                "ref_id": null,
+                "tier": "other"
+              }
+            ],
+            "name": "FD",
+            "overdrawn_paise": 0
+          }
+        ],
+        "goals": [],
+        "horizon_months": 60,
+        "recovery": []
+      },
       "idle_paise": 0,
       "in_hand": {
         "free_paise": 0,
@@ -4942,6 +5595,7 @@
           "back_on_track_by": null,
           "back_with_move_paise": 0,
           "dipped_paise": 0,
+          "gap_closed_by": null,
           "gap_paise": 0,
           "no_refill_goal": null,
           "no_refill_paise": 0,
@@ -5717,6 +6371,115 @@
         }
       ],
       "fixed_left_paise": 3511900,
+      "funding": {
+        "accounts": [
+          {
+            "account_id": "hdfc",
+            "allocated_paise": 7018600,
+            "available_paise": 0,
+            "awaiting_paise": 6868600,
+            "balance_paise": 150000,
+            "funded_paise": 150000,
+            "lines": [
+              {
+                "allocated_paise": 3506700,
+                "awaiting_paise": 3356700,
+                "funded_paise": 150000,
+                "kind": "card_money_to_move",
+                "label": "Card money to move",
+                "ref_id": null,
+                "tier": "cards"
+              },
+              {
+                "allocated_paise": 3511900,
+                "awaiting_paise": 3511900,
+                "funded_paise": 0,
+                "kind": "fixed_payments",
+                "label": "Fixed payments",
+                "ref_id": null,
+                "tier": "committed"
+              }
+            ],
+            "name": "HDFC",
+            "overdrawn_paise": 0
+          },
+          {
+            "account_id": "kotak",
+            "allocated_paise": 3797500,
+            "available_paise": 5702500,
+            "awaiting_paise": 0,
+            "balance_paise": 9500000,
+            "funded_paise": 3797500,
+            "lines": [
+              {
+                "allocated_paise": 1097500,
+                "awaiting_paise": 0,
+                "funded_paise": 1097500,
+                "kind": "card_money",
+                "label": "Card money",
+                "ref_id": null,
+                "tier": "cards"
+              },
+              {
+                "allocated_paise": 2700000,
+                "awaiting_paise": 0,
+                "funded_paise": 2700000,
+                "kind": "fixed_payments",
+                "label": "Fixed payments",
+                "ref_id": null,
+                "tier": "committed"
+              }
+            ],
+            "name": "KOTAK",
+            "overdrawn_paise": 0
+          },
+          {
+            "account_id": "fd",
+            "allocated_paise": 50000000,
+            "available_paise": 0,
+            "awaiting_paise": 0,
+            "balance_paise": 50000000,
+            "funded_paise": 50000000,
+            "lines": [
+              {
+                "allocated_paise": 50000000,
+                "awaiting_paise": 0,
+                "funded_paise": 50000000,
+                "kind": "locked",
+                "label": "Locked",
+                "ref_id": null,
+                "tier": "other"
+              }
+            ],
+            "name": "FD",
+            "overdrawn_paise": 0
+          },
+          {
+            "account_id": "rd",
+            "allocated_paise": 12000000,
+            "available_paise": 0,
+            "awaiting_paise": 0,
+            "balance_paise": 12000000,
+            "funded_paise": 12000000,
+            "lines": [
+              {
+                "allocated_paise": 12000000,
+                "awaiting_paise": 0,
+                "funded_paise": 12000000,
+                "kind": "locked",
+                "label": "Locked",
+                "ref_id": null,
+                "tier": "other"
+              }
+            ],
+            "name": "RD",
+            "overdrawn_paise": 0
+          }
+        ],
+        "goals": [],
+        "horizon_months": 60,
+        "recovery": []
+      },
       "idle_paise": 0,
       "in_hand": {
         "free_paise": 0,
@@ -5895,6 +6658,7 @@
           "back_on_track_by": null,
           "back_with_move_paise": 0,
           "dipped_paise": 0,
+          "gap_closed_by": null,
           "gap_paise": 0,
           "no_refill_goal": null,
           "no_refill_paise": 0,
@@ -6662,6 +7426,115 @@
         }
       ],
       "fixed_left_paise": 3511900,
+      "funding": {
+        "accounts": [
+          {
+            "account_id": "hdfc",
+            "allocated_paise": 7018600,
+            "available_paise": 0,
+            "awaiting_paise": 2716901,
+            "balance_paise": 4301699,
+            "funded_paise": 4301699,
+            "lines": [
+              {
+                "allocated_paise": 3506700,
+                "awaiting_paise": 0,
+                "funded_paise": 3506700,
+                "kind": "card_money_to_move",
+                "label": "Card money to move",
+                "ref_id": null,
+                "tier": "cards"
+              },
+              {
+                "allocated_paise": 3511900,
+                "awaiting_paise": 2716901,
+                "funded_paise": 794999,
+                "kind": "fixed_payments",
+                "label": "Fixed payments",
+                "ref_id": null,
+                "tier": "committed"
+              }
+            ],
+            "name": "HDFC",
+            "overdrawn_paise": 0
+          },
+          {
+            "account_id": "kotak",
+            "allocated_paise": 3797500,
+            "available_paise": 5702500,
+            "awaiting_paise": 0,
+            "balance_paise": 9500000,
+            "funded_paise": 3797500,
+            "lines": [
+              {
+                "allocated_paise": 1097500,
+                "awaiting_paise": 0,
+                "funded_paise": 1097500,
+                "kind": "card_money",
+                "label": "Card money",
+                "ref_id": null,
+                "tier": "cards"
+              },
+              {
+                "allocated_paise": 2700000,
+                "awaiting_paise": 0,
+                "funded_paise": 2700000,
+                "kind": "fixed_payments",
+                "label": "Fixed payments",
+                "ref_id": null,
+                "tier": "committed"
+              }
+            ],
+            "name": "KOTAK",
+            "overdrawn_paise": 0
+          },
+          {
+            "account_id": "fd",
+            "allocated_paise": 50000000,
+            "available_paise": 0,
+            "awaiting_paise": 0,
+            "balance_paise": 50000000,
+            "funded_paise": 50000000,
+            "lines": [
+              {
+                "allocated_paise": 50000000,
+                "awaiting_paise": 0,
+                "funded_paise": 50000000,
+                "kind": "locked",
+                "label": "Locked",
+                "ref_id": null,
+                "tier": "other"
+              }
+            ],
+            "name": "FD",
+            "overdrawn_paise": 0
+          },
+          {
+            "account_id": "rd",
+            "allocated_paise": 12000000,
+            "available_paise": 0,
+            "awaiting_paise": 0,
+            "balance_paise": 12000000,
+            "funded_paise": 12000000,
+            "lines": [
+              {
+                "allocated_paise": 12000000,
+                "awaiting_paise": 0,
+                "funded_paise": 12000000,
+                "kind": "locked",
+                "label": "Locked",
+                "ref_id": null,
+                "tier": "other"
+              }
+            ],
+            "name": "RD",
+            "overdrawn_paise": 0
+          }
+        ],
+        "goals": [],
+        "horizon_months": 60,
+        "recovery": []
+      },
       "idle_paise": 0,
       "in_hand": {
         "free_paise": 0,
@@ -6840,6 +7713,7 @@
           "back_on_track_by": null,
           "back_with_move_paise": 0,
           "dipped_paise": 0,
+          "gap_closed_by": null,
           "gap_paise": 0,
           "no_refill_goal": null,
           "no_refill_paise": 0,
@@ -7603,6 +8477,115 @@
         }
       ],
       "fixed_left_paise": 3511900,
+      "funding": {
+        "accounts": [
+          {
+            "account_id": "hdfc",
+            "allocated_paise": 7018600,
+            "available_paise": 0,
+            "awaiting_paise": 2716901,
+            "balance_paise": 4301699,
+            "funded_paise": 4301699,
+            "lines": [
+              {
+                "allocated_paise": 3506700,
+                "awaiting_paise": 0,
+                "funded_paise": 3506700,
+                "kind": "card_money_to_move",
+                "label": "Card money to move",
+                "ref_id": null,
+                "tier": "cards"
+              },
+              {
+                "allocated_paise": 3511900,
+                "awaiting_paise": 2716901,
+                "funded_paise": 794999,
+                "kind": "fixed_payments",
+                "label": "Fixed payments",
+                "ref_id": null,
+                "tier": "committed"
+              }
+            ],
+            "name": "HDFC",
+            "overdrawn_paise": 0
+          },
+          {
+            "account_id": "kotak",
+            "allocated_paise": 3797500,
+            "available_paise": 5702500,
+            "awaiting_paise": 0,
+            "balance_paise": 9500000,
+            "funded_paise": 3797500,
+            "lines": [
+              {
+                "allocated_paise": 1097500,
+                "awaiting_paise": 0,
+                "funded_paise": 1097500,
+                "kind": "card_money",
+                "label": "Card money",
+                "ref_id": null,
+                "tier": "cards"
+              },
+              {
+                "allocated_paise": 2700000,
+                "awaiting_paise": 0,
+                "funded_paise": 2700000,
+                "kind": "fixed_payments",
+                "label": "Fixed payments",
+                "ref_id": null,
+                "tier": "committed"
+              }
+            ],
+            "name": "KOTAK",
+            "overdrawn_paise": 0
+          },
+          {
+            "account_id": "fd",
+            "allocated_paise": 50000000,
+            "available_paise": 0,
+            "awaiting_paise": 0,
+            "balance_paise": 50000000,
+            "funded_paise": 50000000,
+            "lines": [
+              {
+                "allocated_paise": 50000000,
+                "awaiting_paise": 0,
+                "funded_paise": 50000000,
+                "kind": "locked",
+                "label": "Locked",
+                "ref_id": null,
+                "tier": "other"
+              }
+            ],
+            "name": "FD",
+            "overdrawn_paise": 0
+          },
+          {
+            "account_id": "rd",
+            "allocated_paise": 12000000,
+            "available_paise": 0,
+            "awaiting_paise": 0,
+            "balance_paise": 12000000,
+            "funded_paise": 12000000,
+            "lines": [
+              {
+                "allocated_paise": 12000000,
+                "awaiting_paise": 0,
+                "funded_paise": 12000000,
+                "kind": "locked",
+                "label": "Locked",
+                "ref_id": null,
+                "tier": "other"
+              }
+            ],
+            "name": "RD",
+            "overdrawn_paise": 0
+          }
+        ],
+        "goals": [],
+        "horizon_months": 60,
+        "recovery": []
+      },
       "idle_paise": 0,
       "in_hand": {
         "free_paise": 0,
@@ -7781,6 +8764,7 @@
           "back_on_track_by": null,
           "back_with_move_paise": 0,
           "dipped_paise": 0,
+          "gap_closed_by": null,
           "gap_paise": 0,
           "no_refill_goal": null,
           "no_refill_paise": 0,
@@ -8237,6 +9221,12 @@
       "dates_pot": null,
       "fixed": [],
       "fixed_left_paise": 0,
+      "funding": {
+        "accounts": [],
+        "goals": [],
+        "horizon_months": 60,
+        "recovery": []
+      },
       "idle_paise": 0,
       "in_hand": {
         "free_paise": 0,
@@ -8304,6 +9294,7 @@
           "back_on_track_by": null,
           "back_with_move_paise": 0,
           "dipped_paise": 0,
+          "gap_closed_by": null,
           "gap_paise": 0,
           "no_refill_goal": null,
           "no_refill_paise": 0,
@@ -8971,6 +9962,124 @@
         }
       ],
       "fixed_left_paise": 3511900,
+      "funding": {
+        "accounts": [
+          {
+            "account_id": "hdfc",
+            "allocated_paise": 7736700,
+            "available_paise": 82263300,
+            "awaiting_paise": 0,
+            "balance_paise": 90000000,
+            "funded_paise": 7736700,
+            "lines": [
+              {
+                "allocated_paise": 3506700,
+                "awaiting_paise": 0,
+                "funded_paise": 3506700,
+                "kind": "card_money_to_move",
+                "label": "Card money to move",
+                "ref_id": null,
+                "tier": "cards"
+              },
+              {
+                "allocated_paise": 3511900,
+                "awaiting_paise": 0,
+                "funded_paise": 3511900,
+                "kind": "fixed_payments",
+                "label": "Fixed payments",
+                "ref_id": null,
+                "tier": "committed"
+              },
+              {
+                "allocated_paise": 718100,
+                "awaiting_paise": 0,
+                "funded_paise": 718100,
+                "kind": "left_to_spend",
+                "label": "Left to spend",
+                "ref_id": null,
+                "tier": "other"
+              }
+            ],
+            "name": "HDFC",
+            "overdrawn_paise": 0
+          },
+          {
+            "account_id": "kotak",
+            "allocated_paise": 3797500,
+            "available_paise": 5702500,
+            "awaiting_paise": 0,
+            "balance_paise": 9500000,
+            "funded_paise": 3797500,
+            "lines": [
+              {
+                "allocated_paise": 1097500,
+                "awaiting_paise": 0,
+                "funded_paise": 1097500,
+                "kind": "card_money",
+                "label": "Card money",
+                "ref_id": null,
+                "tier": "cards"
+              },
+              {
+                "allocated_paise": 2700000,
+                "awaiting_paise": 0,
+                "funded_paise": 2700000,
+                "kind": "fixed_payments",
+                "label": "Fixed payments",
+                "ref_id": null,
+                "tier": "committed"
+              }
+            ],
+            "name": "KOTAK",
+            "overdrawn_paise": 0
+          },
+          {
+            "account_id": "fd",
+            "allocated_paise": 50000000,
+            "available_paise": 0,
+            "awaiting_paise": 0,
+            "balance_paise": 50000000,
+            "funded_paise": 50000000,
+            "lines": [
+              {
+                "allocated_paise": 50000000,
+                "awaiting_paise": 0,
+                "funded_paise": 50000000,
+                "kind": "locked",
+                "label": "Locked",
+                "ref_id": null,
+                "tier": "other"
+              }
+            ],
+            "name": "FD",
+            "overdrawn_paise": 0
+          },
+          {
+            "account_id": "rd",
+            "allocated_paise": 12000000,
+            "available_paise": 0,
+            "awaiting_paise": 0,
+            "balance_paise": 12000000,
+            "funded_paise": 12000000,
+            "lines": [
+              {
+                "allocated_paise": 12000000,
+                "awaiting_paise": 0,
+                "funded_paise": 12000000,
+                "kind": "locked",
+                "label": "Locked",
+                "ref_id": null,
+                "tier": "other"
+              }
+            ],
+            "name": "RD",
+            "overdrawn_paise": 0
+          }
+        ],
+        "goals": [],
+        "horizon_months": 60,
+        "recovery": []
+      },
       "idle_paise": 82263300,
       "in_hand": {
         "free_paise": 718100,
@@ -9155,6 +10264,7 @@
           "back_on_track_by": null,
           "back_with_move_paise": 0,
           "dipped_paise": 0,
+          "gap_closed_by": null,
           "gap_paise": 0,
           "no_refill_goal": null,
           "no_refill_paise": 0,
@@ -9921,6 +11031,133 @@
         }
       ],
       "fixed_left_paise": 3511900,
+      "funding": {
+        "accounts": [
+          {
+            "account_id": "hdfc",
+            "allocated_paise": 15436700,
+            "available_paise": 74563300,
+            "awaiting_paise": 0,
+            "balance_paise": 90000000,
+            "funded_paise": 15436700,
+            "lines": [
+              {
+                "allocated_paise": 3506700,
+                "awaiting_paise": 0,
+                "funded_paise": 3506700,
+                "kind": "card_money_to_move",
+                "label": "Card money to move",
+                "ref_id": null,
+                "tier": "cards"
+              },
+              {
+                "allocated_paise": 3511900,
+                "awaiting_paise": 0,
+                "funded_paise": 3511900,
+                "kind": "fixed_payments",
+                "label": "Fixed payments",
+                "ref_id": null,
+                "tier": "committed"
+              },
+              {
+                "allocated_paise": 7700000,
+                "awaiting_paise": 0,
+                "funded_paise": 7700000,
+                "kind": "savings_to_move",
+                "label": "Savings to move",
+                "ref_id": null,
+                "tier": "other"
+              },
+              {
+                "allocated_paise": 718100,
+                "awaiting_paise": 0,
+                "funded_paise": 718100,
+                "kind": "left_to_spend",
+                "label": "Left to spend",
+                "ref_id": null,
+                "tier": "other"
+              }
+            ],
+            "name": "HDFC",
+            "overdrawn_paise": 0
+          },
+          {
+            "account_id": "kotak",
+            "allocated_paise": 3797500,
+            "available_paise": 5702500,
+            "awaiting_paise": 0,
+            "balance_paise": 9500000,
+            "funded_paise": 3797500,
+            "lines": [
+              {
+                "allocated_paise": 1097500,
+                "awaiting_paise": 0,
+                "funded_paise": 1097500,
+                "kind": "card_money",
+                "label": "Card money",
+                "ref_id": null,
+                "tier": "cards"
+              },
+              {
+                "allocated_paise": 2700000,
+                "awaiting_paise": 0,
+                "funded_paise": 2700000,
+                "kind": "fixed_payments",
+                "label": "Fixed payments",
+                "ref_id": null,
+                "tier": "committed"
+              }
+            ],
+            "name": "KOTAK",
+            "overdrawn_paise": 0
+          },
+          {
+            "account_id": "fd",
+            "allocated_paise": 50000000,
+            "available_paise": 0,
+            "awaiting_paise": 0,
+            "balance_paise": 50000000,
+            "funded_paise": 50000000,
+            "lines": [
+              {
+                "allocated_paise": 50000000,
+                "awaiting_paise": 0,
+                "funded_paise": 50000000,
+                "kind": "locked",
+                "label": "Locked",
+                "ref_id": null,
+                "tier": "other"
+              }
+            ],
+            "name": "FD",
+            "overdrawn_paise": 0
+          },
+          {
+            "account_id": "rd",
+            "allocated_paise": 12000000,
+            "available_paise": 0,
+            "awaiting_paise": 0,
+            "balance_paise": 12000000,
+            "funded_paise": 12000000,
+            "lines": [
+              {
+                "allocated_paise": 12000000,
+                "awaiting_paise": 0,
+                "funded_paise": 12000000,
+                "kind": "locked",
+                "label": "Locked",
+                "ref_id": null,
+                "tier": "other"
+              }
+            ],
+            "name": "RD",
+            "overdrawn_paise": 0
+          }
+        ],
+        "goals": [],
+        "horizon_months": 60,
+        "recovery": []
+      },
       "idle_paise": 74563300,
       "in_hand": {
         "free_paise": 718100,
@@ -10111,6 +11348,7 @@
           "back_on_track_by": null,
           "back_with_move_paise": 0,
           "dipped_paise": 0,
+          "gap_closed_by": null,
           "gap_paise": 0,
           "no_refill_goal": null,
           "no_refill_paise": 0,
@@ -10886,6 +12124,115 @@
         }
       ],
       "fixed_left_paise": 3511900,
+      "funding": {
+        "accounts": [
+          {
+            "account_id": "hdfc",
+            "allocated_paise": 7018600,
+            "available_paise": 0,
+            "awaiting_paise": 7008600,
+            "balance_paise": 10000,
+            "funded_paise": 10000,
+            "lines": [
+              {
+                "allocated_paise": 3506700,
+                "awaiting_paise": 3496700,
+                "funded_paise": 10000,
+                "kind": "card_money_to_move",
+                "label": "Card money to move",
+                "ref_id": null,
+                "tier": "cards"
+              },
+              {
+                "allocated_paise": 3511900,
+                "awaiting_paise": 3511900,
+                "funded_paise": 0,
+                "kind": "fixed_payments",
+                "label": "Fixed payments",
+                "ref_id": null,
+                "tier": "committed"
+              }
+            ],
+            "name": "HDFC",
+            "overdrawn_paise": 0
+          },
+          {
+            "account_id": "kotak",
+            "allocated_paise": 3797500,
+            "available_paise": 5702500,
+            "awaiting_paise": 0,
+            "balance_paise": 9500000,
+            "funded_paise": 3797500,
+            "lines": [
+              {
+                "allocated_paise": 1097500,
+                "awaiting_paise": 0,
+                "funded_paise": 1097500,
+                "kind": "card_money",
+                "label": "Card money",
+                "ref_id": null,
+                "tier": "cards"
+              },
+              {
+                "allocated_paise": 2700000,
+                "awaiting_paise": 0,
+                "funded_paise": 2700000,
+                "kind": "fixed_payments",
+                "label": "Fixed payments",
+                "ref_id": null,
+                "tier": "committed"
+              }
+            ],
+            "name": "KOTAK",
+            "overdrawn_paise": 0
+          },
+          {
+            "account_id": "fd",
+            "allocated_paise": 50000000,
+            "available_paise": 0,
+            "awaiting_paise": 0,
+            "balance_paise": 50000000,
+            "funded_paise": 50000000,
+            "lines": [
+              {
+                "allocated_paise": 50000000,
+                "awaiting_paise": 0,
+                "funded_paise": 50000000,
+                "kind": "locked",
+                "label": "Locked",
+                "ref_id": null,
+                "tier": "other"
+              }
+            ],
+            "name": "FD",
+            "overdrawn_paise": 0
+          },
+          {
+            "account_id": "rd",
+            "allocated_paise": 12000000,
+            "available_paise": 0,
+            "awaiting_paise": 0,
+            "balance_paise": 12000000,
+            "funded_paise": 12000000,
+            "lines": [
+              {
+                "allocated_paise": 12000000,
+                "awaiting_paise": 0,
+                "funded_paise": 12000000,
+                "kind": "locked",
+                "label": "Locked",
+                "ref_id": null,
+                "tier": "other"
+              }
+            ],
+            "name": "RD",
+            "overdrawn_paise": 0
+          }
+        ],
+        "goals": [],
+        "horizon_months": 60,
+        "recovery": []
+      },
       "idle_paise": 0,
       "in_hand": {
         "free_paise": 0,
@@ -11064,6 +12411,7 @@
           "back_on_track_by": null,
           "back_with_move_paise": 0,
           "dipped_paise": 0,
+          "gap_closed_by": null,
           "gap_paise": 0,
           "no_refill_goal": null,
           "no_refill_paise": 0,
@@ -11874,6 +13222,145 @@
         }
       ],
       "fixed_left_paise": 3000000,
+      "funding": {
+        "accounts": [
+          {
+            "account_id": "hdfc",
+            "allocated_paise": 5804200,
+            "available_paise": 0,
+            "awaiting_paise": 1502501,
+            "balance_paise": 4301699,
+            "funded_paise": 4301699,
+            "lines": [
+              {
+                "allocated_paise": 2804200,
+                "awaiting_paise": 0,
+                "funded_paise": 2804200,
+                "kind": "card_money_to_move",
+                "label": "Card money to move",
+                "ref_id": null,
+                "tier": "cards"
+              },
+              {
+                "allocated_paise": 3000000,
+                "awaiting_paise": 1502501,
+                "funded_paise": 1497499,
+                "kind": "fixed_payments",
+                "label": "Fixed payments",
+                "ref_id": null,
+                "tier": "committed"
+              }
+            ],
+            "name": "HDFC",
+            "overdrawn_paise": 0
+          },
+          {
+            "account_id": "kotak",
+            "allocated_paise": 200000,
+            "available_paise": 6714400,
+            "awaiting_paise": 0,
+            "balance_paise": 6914400,
+            "funded_paise": 200000,
+            "lines": [
+              {
+                "allocated_paise": 200000,
+                "awaiting_paise": 0,
+                "funded_paise": 200000,
+                "kind": "fixed_payments",
+                "label": "Fixed payments",
+                "ref_id": null,
+                "tier": "committed"
+              }
+            ],
+            "name": "Kotak",
+            "overdrawn_paise": 0
+          },
+          {
+            "account_id": "fd1",
+            "allocated_paise": 12165900,
+            "available_paise": 0,
+            "awaiting_paise": 0,
+            "balance_paise": 12165900,
+            "funded_paise": 12165900,
+            "lines": [
+              {
+                "allocated_paise": 12165900,
+                "awaiting_paise": 0,
+                "funded_paise": 12165900,
+                "kind": "locked",
+                "label": "Locked",
+                "ref_id": null,
+                "tier": "other"
+              }
+            ],
+            "name": "Emergency Fund",
+            "overdrawn_paise": 0
+          },
+          {
+            "account_id": "fd2",
+            "allocated_paise": 8738500,
+            "available_paise": 0,
+            "awaiting_paise": 0,
+            "balance_paise": 8738500,
+            "funded_paise": 8738500,
+            "lines": [
+              {
+                "allocated_paise": 8738500,
+                "awaiting_paise": 0,
+                "funded_paise": 8738500,
+                "kind": "locked",
+                "label": "Locked",
+                "ref_id": null,
+                "tier": "other"
+              }
+            ],
+            "name": "iPhone saving",
+            "overdrawn_paise": 0
+          }
+        ],
+        "goals": [
+          {
+            "account_id": null,
+            "allocated_paise": 0,
+            "available_paise": 0,
+            "awaiting_paise": 0,
+            "forecast": {
+              "behind_this_month": false,
+              "deadline": "2027-03-31",
+              "funded_by": "2027-03-01",
+              "outlook": "on_time",
+              "text": "Fully funded by Mar 2027, the month it is due."
+            },
+            "funded_paise": 0,
+            "goal_id": "Want A",
+            "name": "Want A",
+            "protected": false,
+            "target_paise": 1519200,
+            "tier": "planned"
+          },
+          {
+            "account_id": null,
+            "allocated_paise": 0,
+            "available_paise": 0,
+            "awaiting_paise": 0,
+            "forecast": {
+              "behind_this_month": false,
+              "deadline": "2027-03-31",
+              "funded_by": "2027-03-01",
+              "outlook": "on_time",
+              "text": "Fully funded by Mar 2027, the month it is due."
+            },
+            "funded_paise": 0,
+            "goal_id": "Want B",
+            "name": "Want B",
+            "protected": false,
+            "target_paise": 1519200,
+            "tier": "planned"
+          }
+        ],
+        "horizon_months": 60,
+        "recovery": []
+      },
       "idle_paise": 0,
       "in_hand": {
         "free_paise": 0,
@@ -12017,6 +13504,7 @@
           "back_on_track_by": null,
           "back_with_move_paise": 0,
           "dipped_paise": 0,
+          "gap_closed_by": null,
           "gap_paise": 0,
           "no_refill_goal": null,
           "no_refill_paise": 0,
@@ -12724,6 +14212,159 @@
         }
       ],
       "fixed_left_paise": 0,
+      "funding": {
+        "accounts": [
+          {
+            "account_id": "hdfc",
+            "allocated_paise": 3500000,
+            "available_paise": 0,
+            "awaiting_paise": 0,
+            "balance_paise": 3500000,
+            "funded_paise": 3500000,
+            "lines": [
+              {
+                "allocated_paise": 2233334,
+                "awaiting_paise": 0,
+                "funded_paise": 2233334,
+                "kind": "savings_to_move",
+                "label": "Savings to move",
+                "ref_id": null,
+                "tier": "other"
+              },
+              {
+                "allocated_paise": 1266666,
+                "awaiting_paise": 0,
+                "funded_paise": 1266666,
+                "kind": "left_to_spend",
+                "label": "Left to spend",
+                "ref_id": null,
+                "tier": "other"
+              }
+            ],
+            "name": "HDFC",
+            "overdrawn_paise": 0
+          },
+          {
+            "account_id": "kotak",
+            "allocated_paise": 2730300,
+            "available_paise": 0,
+            "awaiting_paise": 683900,
+            "balance_paise": 2046400,
+            "funded_paise": 2046400,
+            "lines": [
+              {
+                "allocated_paise": 95800,
+                "awaiting_paise": 0,
+                "funded_paise": 95800,
+                "kind": "bill_set_aside",
+                "label": "Insurance",
+                "ref_id": "insurance",
+                "tier": "committed"
+              },
+              {
+                "allocated_paise": 2000000,
+                "awaiting_paise": 49400,
+                "funded_paise": 1950600,
+                "kind": "need_goal",
+                "label": "Emergency",
+                "ref_id": "emergency",
+                "tier": "planned"
+              },
+              {
+                "allocated_paise": 634500,
+                "awaiting_paise": 634500,
+                "funded_paise": 0,
+                "kind": "need_goal",
+                "label": "Backup",
+                "ref_id": "backup",
+                "tier": "planned"
+              }
+            ],
+            "name": "Kotak",
+            "overdrawn_paise": 0
+          }
+        ],
+        "goals": [
+          {
+            "account_id": "kotak",
+            "allocated_paise": 2000000,
+            "available_paise": 1950600,
+            "awaiting_paise": 49400,
+            "forecast": {
+              "behind_this_month": false,
+              "deadline": null,
+              "funded_by": "2027-03-01",
+              "outlook": "open",
+              "text": "Fully funded by Mar 2027."
+            },
+            "funded_paise": 1950600,
+            "goal_id": "emergency",
+            "name": "Emergency",
+            "protected": false,
+            "target_paise": 10000000,
+            "tier": "planned"
+          },
+          {
+            "account_id": "kotak",
+            "allocated_paise": 634500,
+            "available_paise": 0,
+            "awaiting_paise": 634500,
+            "forecast": {
+              "behind_this_month": false,
+              "deadline": null,
+              "funded_by": "2027-07-01",
+              "outlook": "open",
+              "text": "Fully funded by Jul 2027."
+            },
+            "funded_paise": 0,
+            "goal_id": "backup",
+            "name": "Backup",
+            "protected": false,
+            "target_paise": 10000000,
+            "tier": "planned"
+          }
+        ],
+        "horizon_months": 60,
+        "recovery": [
+          {
+            "account_id": "kotak",
+            "awaiting_paise": 683900,
+            "from_savings_by": "2027-07-01",
+            "impact": [
+              {
+                "after_reduce": "2027-03-01",
+                "after_transfer": "2027-03-01",
+                "as_is": "2027-03-01",
+                "goal_id": "emergency",
+                "name": "Emergency"
+              },
+              {
+                "after_reduce": "2027-07-01",
+                "after_transfer": "2027-07-01",
+                "as_is": "2027-07-01",
+                "goal_id": "backup",
+                "name": "Backup"
+              }
+            ],
+            "name": "Kotak",
+            "overdrawn_paise": 0,
+            "reduce": [
+              {
+                "goal_id": "emergency",
+                "name": "Emergency",
+                "paise": 49400
+              },
+              {
+                "goal_id": "backup",
+                "name": "Backup",
+                "paise": 634500
+              }
+            ],
+            "text": "Kotak holds ₹6,839 less than it promises. The savings your goals don't take close it by Jul 2027, if the monthly move is made.",
+            "transfer_paise": 683900
+          }
+        ]
+      },
       "idle_paise": 0,
       "in_hand": {
         "free_paise": 1266666,
@@ -12739,7 +14380,7 @@
         "short_paise": 0
       },
       "money_in": [],
-      "month_line": "Spending is on track; savings are ₹6,839 short of what they hold for goals and bills.",
+      "month_line": "Spending is on track; savings are ₹6,839 short of what they hold for goals and bills; the savings your goals don't take cover it by July.",
       "next_period": {
         "arrives": "2026-12-30",
         "committed_paise": 6349600,
@@ -12841,6 +14482,7 @@
           "back_on_track_by": null,
           "back_with_move_paise": 0,
           "dipped_paise": 0,
+          "gap_closed_by": "2027-07-01",
           "gap_paise": 683900,
           "no_refill_goal": null,
           "no_refill_paise": 0,

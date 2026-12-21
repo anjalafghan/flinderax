@@ -95,7 +95,7 @@ export const tools: ToolDef[] = [
   {
     name: "money_summary",
     scopes: MONEY,
-    description: "The whole money plan for today: Safe to Spend (and per week), this pay period's budget and spending, each account and what it holds back, card money, open questions, the Dates pot, what to do next and in what order, upcoming payments, spare money and wants. Amounts in paise.",
+    description: "The whole money plan for today: Safe to Spend (and per week), this pay period's budget and spending, each account and what it holds back, card money, open questions, the Dates pot, what to do next and in what order, upcoming payments, spare money and wants. funding: each account's allocated, funded and awaiting money in the order it is paid, each goal's funded money and projected fully-funded month, and how a savings gap closes (the same figures as money_goals). Amounts in paise.",
     path: () => "/api/dashboard/summary",
   },
   {
@@ -129,7 +129,8 @@ export const tools: ToolDef[] = [
   {
     name: "money_goals",
     scopes: MONEY,
-    description: "Savings goals (needs and wants) and their progress. Amounts in paise.",
+    description:
+      "Savings goals (needs and wants) and their progress. saved_paise is what a goal is allocated; funding says what of it is really backed by cash: allocated, funded (paid in order: card money, then bills, then the emergency fund, then planned spending and envelopes, then other safety money), awaiting (allocated less funded) and available (funded money usable without a named withdrawal; none for a protected goal), and forecast: when it is projected fully funded (funded_by, from a month-by-month walk of the plan) against its deadline, with outlook done, on_time, late, open or unknown. Behind this month is not the same as late. accounts: each account holding goals, its balance and what of its promises is backed. recovery: for an account holding less than it promises, when the savings goals don't take close it (from_savings_by), the transfer that would close it now, the goals whose allocation could be lowered instead, and each way's effect on goal dates. Say awaiting money as not there: never call it spendable. Joy never moves money by itself. Amounts in paise.",
     path: () => "/api/goals",
   },
   {

@@ -252,43 +252,32 @@ pub fn runway(i: &PlanInput, p: &Plan) -> Runway {
             .saturating_add(b.card_emis_paise)
             .saturating_add(b.spending_paise.saturating_sub(b.partner_paise).max(0)),
     );
+    // What is really there for an emergency: each account's funded Emergency money (the funding
+    // waterfall pays card money and committed bills first, then the emergency fund, so a gap
+    // falls on lower tiers before it; ruling 2026-12-21-funded-money), plus the deposits picked as
+    // reachable. Dates money and wallets never count.
     let mut cash = 0i64;
-    for a in &p.accounts {
+    for a in &p.funding.accounts {
         let Some(raw) = i.accounts.iter().find(|x| x.id == a.account_id) else {
             continue;
         };
         if raw.dates_purpose || raw.kind == Kind::Wallet {
             continue;
         }
-        let earmarked = a
-            .earmarks
-            .iter()
-            .filter(|e| {
-                e.ref_id
-                    .as_ref()
-                    .is_some_and(|id| b.goals.iter().any(|g| g.emergency && g.id == *id))
-                    && e.kind == super::earmarks::EarmarkKind::NeedGoal
-            })
-            .map(|e| e.paise)
-            .fold(0i64, i64::saturating_add);
         let locked = deposit(raw) && f.liquid_deposits.contains(&raw.id);
         if raw.locked && !locked {
             continue;
         }
-        let extra = if locked {
-            a.earmarks
-                .iter()
-                .filter(|e| e.kind == super::earmarks::EarmarkKind::Locked)
-                .map(|e| e.paise)
-                .fold(0i64, i64::saturating_add)
-        } else {
-            0
-        };
-        let backed = earmarked
-            .saturating_add(extra)
-            .saturating_add(a.free.paise.min(0))
-            .max(0)
-            .min(a.balance_paise.max(0));
+        let backed = a
+            .lines
+            .iter()
+            .filter(|l| match l.kind {
+                super::earmarks::EarmarkKind::NeedGoal => l.ref_id.as_ref().is_some_and(|id| b.goals.iter().any(|g| g.emergency && g.id == *id)),
+                super::earmarks::EarmarkKind::Locked => locked,
+                _ => false,
+            })
+            .map(|l| l.funded_paise)
+            .fold(0i64, i64::saturating_add);
         cash = cash.saturating_add(backed);
     }
     let months = months_covered_tenths(cash, essential);

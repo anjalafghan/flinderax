@@ -36,13 +36,18 @@ fn cover_excludes_other_claims_and_unconfirmed_deposits() {
         (r.emergency_paise, r.months, r.lifestyle_months, r.gap_paise),
         (3_000_000, Some(30), Some(10), 3_000_000)
     );
+    // The reserve ₹5,000 short: the gap falls on the Wedding envelope before the emergency fund
+    // (ruling 2026-12-21-funded-money), so the emergency money is still all backed.
     i.accounts[1].balance -= 500_000;
     i.planning.liquid_deposits.push("fd".into());
     i.planning.essentials = 1_400_000;
     let r = runway(&i, &plan(&i));
-    assert_eq!((r.emergency_paise, r.months), (3_500_000, Some(25)));
+    assert_eq!((r.emergency_paise, r.months), (4_000_000, Some(28)));
     i.accounts[2].dates_purpose = true;
     assert!(i.planning.check(&i).is_err());
+    assert_eq!(runway(&i, &plan(&i)).emergency_paise, 3_000_000);
+    // Short beyond the Wedding money, the rest falls on the emergency fund.
+    i.accounts[1].balance -= 3_000_000;
     assert_eq!(runway(&i, &plan(&i)).emergency_paise, 2_500_000);
 }
 

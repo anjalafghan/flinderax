@@ -28,7 +28,7 @@ export default function MoneyBudgetPage() {
       {plan.error && <Panel role="alert">{plan.error.message}</Panel>}
       {plan.data && (
         <>
-          <Goals goals={plan.data.budget.goals} today={plan.data.today} />
+          <Goals goals={plan.data.budget.goals} today={plan.data.today} funding={plan.data.funding} />
           <Wants />
           <BillsPanel />
           <CalendarTargets />

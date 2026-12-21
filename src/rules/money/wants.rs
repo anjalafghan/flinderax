@@ -119,6 +119,9 @@ pub enum WantRefusal {
     ReorderSetDiffers,
     /// 422 `amount_paise`.
     AmountOutOfRange,
+    /// 422 `amount_paise`: moving it to the spending account would take money the reserve owes
+    /// cards and bills first (it is awaiting funding, ruling 2026-12-21-funded-money).
+    NotBacked,
     /// 422 `monthly_paise`.
     MonthlyOutOfRange,
     /// 422 `price_paise`: not more than ₹0, or (from the reserve) not what the withdrawal left open.
@@ -148,7 +151,7 @@ impl WantRefusal {
     pub fn status(&self) -> u16 {
         match self {
             Self::NotAnEnvelope | Self::NoSuchTakeBack | Self::NotAQuestion | Self::NoSuchCard => 404,
-            Self::ReorderSetDiffers | Self::AmountOutOfRange | Self::MonthlyOutOfRange | Self::PriceMismatch | Self::Answer(_) => 422,
+            Self::ReorderSetDiffers | Self::AmountOutOfRange | Self::NotBacked | Self::MonthlyOutOfRange | Self::PriceMismatch | Self::Answer(_) => 422,
             Self::Stale | Self::AlreadyMoved | Self::NotPaused | Self::TiedToAction | Self::NoAccounts | Self::AnswerInQuestions => 409,
         }
     }
@@ -157,7 +160,7 @@ impl WantRefusal {
     pub fn field(&self) -> Option<&'static str> {
         match self {
             Self::ReorderSetDiffers => Some("goal_ids"),
-            Self::AmountOutOfRange => Some("amount_paise"),
+            Self::AmountOutOfRange | Self::NotBacked => Some("amount_paise"),
             Self::MonthlyOutOfRange => Some("monthly_paise"),
             Self::PriceMismatch => Some("price_paise"),
             Self::Answer(_) => Some("parts"),
@@ -171,6 +174,7 @@ impl WantRefusal {
             Self::NoSuchTakeBack => "Take back not found",
             Self::ReorderSetDiffers => "Name every envelope once",
             Self::AmountOutOfRange => "Take back more than ₹0 and no more than it holds",
+            Self::NotBacked => "Only its funded money can move to spending: the rest is awaiting funding, and savings owe it to cards and bills first. Leave it in savings instead, or take back less",
             Self::MonthlyOutOfRange => "A month's amount is from ₹0 up to what it is for",
             Self::PriceMismatch => "The price must be more than ₹0, and from savings the withdrawal's amount",
             Self::Answer(m) => m,
@@ -318,6 +322,11 @@ pub fn decide(input: &PlanInput, plan: &Plan, action: &WantAction, new_id: &mut 
             if *amount_paise < 1 || *amount_paise > p.saved_paise {
                 return Err(WantRefusal::AmountOutOfRange);
             }
+            // Leaving it in savings only lowers what it is allocated; moving it spends cash, so no
+            // more than is funded (ruling 2026-12-21-funded-money).
+            if *to_spending && *amount_paise > plan.funding.funded_of(goal_id, p.saved_paise) {
+                return Err(WantRefusal::NotBacked);
+            }
             let amount = format_inr(*amount_paise);
             let say = if *to_spending {
                 format!("Move {amount} from {reserve_name} to {spend_name}, then say you moved it")
@@ -455,7 +464,7 @@ fn dips_a_need(input: &PlanInput, plan: &Plan, writes: &[WantWrite]) -> bool {
     let answered: Vec<WantWrite> =
         writes.iter().filter(|w| !matches!(w, WantWrite::Archive { .. } | WantWrite::SetTargetDate { .. } | WantWrite::MoveTargetDate { .. })).cloned().collect();
     apply(&mut next, &answered);
-    let after = super::plan(&next);
+    let after = super::plan_unforecast(&next);
     plan.budget.goals.iter().filter(|g| g.bucket == GoalBucket::Needs).any(|g| {
         after.budget.goals.iter().find(|a| a.id == g.id).is_none_or(|a| a.saved_paise != g.saved_paise || a.drawn_paise != g.drawn_paise)
     })

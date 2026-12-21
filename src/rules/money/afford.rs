@@ -25,7 +25,7 @@ use super::goals::GoalPlan;
 use super::how::{format_inr, How, Term};
 use super::input::{GoalBucket, GoalIn, PlanInput};
 use super::wants::{apply, decide, preview, WantAction};
-use super::{plan as plan_of, Plan};
+use super::{plan_unforecast as plan_of, Plan};
 
 /// GST on a processing fee (18%).
 const GST_BPS: i64 = 1_800;
@@ -269,7 +269,7 @@ pub fn afford(input: &PlanInput, plan: &Plan, ask: &AffordAsk) -> AffordAnswer {
     let free = raw.saturating_add(coming).saturating_sub(held);
     let named = ask.envelope_id.as_deref().and_then(|id| envelope(input, plan, id));
     // M5 (a): the owed sentence names the envelope only when it gives more than ₹0.
-    let named_name = named.filter(|(_, p)| p.saved_paise > 0).map(|(g, _)| g.name.clone());
+    let named_name = named.filter(|(g, p)| plan.funding.funded_of(&g.id, p.saved_paise) > 0).map(|(g, _)| g.name.clone());
     let at = Ask { input, plan, price: ask.price_paise, free, held, raw, coming, named, ahead: &ahead };
     let mut v = match ask.pay {
         Pay::Emi { months, rate_bps, fee_paise } => at.emi(months, rate_bps, fee_paise),
@@ -342,8 +342,15 @@ struct Ask<'a> {
 }
 
 impl Ask<'_> {
+    /// What the named envelope holds that is backed by cash (ruling 2026-12-21-funded-money):
+    /// money awaiting funding is promised to cards and bills, never spendable.
     fn named_saved(&self) -> i64 {
-        self.named.map_or(0, |(_, p)| p.saved_paise.max(0))
+        self.named.map_or(0, |(g, p)| self.backed(g, p))
+    }
+
+    /// An envelope's funded money.
+    fn backed(&self, g: &super::input::GoalIn, p: &super::goals::GoalPlan) -> i64 {
+        self.plan.funding.funded_of(&g.id, p.saved_paise)
     }
 
     /// `{Month}` for money month `m`.
@@ -364,7 +371,7 @@ impl Ask<'_> {
             how = how.minus("EMI instalment held back", self.held);
         }
         match self.named {
-            Some((g, p)) => how.plus(g.name.clone(), p.saved_paise.max(0)),
+            Some((g, p)) => how.plus(g.name.clone(), self.backed(g, p)),
             None => how,
         }
     }
@@ -432,7 +439,7 @@ impl Ask<'_> {
         // Then take backs from what they hold, the last one partial.
         let mut short = price.saturating_sub(free).saturating_sub(self.named_saved());
         for &(g, p) in &envelopes {
-            let take = p.saved_paise.min(short).max(0);
+            let take = self.backed(g, p).min(short).max(0);
             if take > 0 {
                 steps.push((StepKind::TakeBack, (g, p), take, 0));
                 short -= take;
@@ -529,7 +536,7 @@ impl Ask<'_> {
         let headline = format!("{prefix}Fits in {when} if you put {} a month{tail}", format_inr(x));
         let mut how = How::new(Term::new(format!("Saved ({k} × {})", format_inr(x)), x.saturating_mul(k as i64)));
         if let Some((g, p)) = self.named {
-            how = how.plus(g.name.clone(), p.saved_paise.max(0));
+            how = how.plus(g.name.clone(), self.backed(g, p));
         }
         let mut v = self.answer(Verdict::FitsLater, headline, how.minus("Price", self.price).equals("Left over"));
         v.say = format!("Put {} a month into a new envelope from {} to {when}.", format_inr(x), self.month(self.ahead[0].month));
@@ -555,7 +562,7 @@ impl Ask<'_> {
         }
         let mut how = How::new(Term::new(format!("Saved ({n} × {})", format_inr(x)), x.saturating_mul(n as i64)));
         if let Some((g, p)) = self.named {
-            how = how.plus(g.name.clone(), p.saved_paise.max(0));
+            how = how.plus(g.name.clone(), self.backed(g, p));
         }
         let mut v = self.answer(Verdict::NotWithin12, "Not within 12 months".into(), how.minus("Price", self.price).equals("Left over"));
         v.say = format!("{} is more than 12 months ahead; {} a month for {n} months would cover it.", self.month(m), format_inr(x));
@@ -587,7 +594,7 @@ impl Ask<'_> {
         // Price − room (− the named envelope) = short, a positive shortfall (Minor 1).
         let mut how = How::new(Term::new("Price", self.price)).minus(format!("Room over {months} months"), room);
         if let Some((g, p)) = self.named {
-            how = how.minus(g.name.clone(), p.saved_paise.max(0));
+            how = how.minus(g.name.clone(), self.backed(g, p));
         }
         let mut v = self.answer(Verdict::NotWithin12, "Not within 12 months".into(), how.equals("Short"));
         v.say = format!("It would take {} a month for {months} months, against {} you could put aside in that time.", format_inr(x), format_inr(room));

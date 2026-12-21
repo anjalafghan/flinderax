@@ -12,7 +12,7 @@
 use serde::Serialize;
 use time::Date;
 
-use super::calendar::{add_months, clamped, first_of_month, month_index, short_month};
+use super::calendar::{add_months, clamped, first_of_month, month_index};
 use super::envelopes;
 use super::how::format_inr;
 use super::input::{GoalBucket, GoalIn};
@@ -53,7 +53,8 @@ pub struct GoalPlan {
     pub status: GoalStatus,
     /// Fully saved and something to buy: take it out of the reserve and buy it.
     pub ready: bool,
-    /// For a goal that's behind: the month it would be reached at this month's pace.
+    /// For a goal projected to miss its date: the month it is projected fully funded (the funding
+    /// forecast fills it on the plan's final pass).
     #[ts(type = "string | null")]
     pub reached_by: Option<Date>,
     /// For a goal that's behind or drawn on: what to do about it, plainly.
@@ -310,18 +311,12 @@ pub fn goal_plan(goals: &[GoalIn], savings: i64, today: Date) -> Vec<GoalPlan> {
         } else {
             0
         };
-        let mut reached_by = None;
+        // When it is reached, and so "Move the date to", comes from the funding forecast's walk
+        // (`funding_ahead.rs`, ruling 2026-12-21-funded-money): this month's share alone says
+        // nothing about the months after it, when goals above it fill and hand their share on.
+        let reached_by = None;
         let mut fixes = Vec::new();
         if status == GoalStatus::Behind {
-            if give > 0 {
-                // Months from now at this pace; `remaining >= 1` here, so this is at least 1.
-                let months_away = (remaining - 1) / give;
-                if months_away <= validate::MAX_MONTHS {
-                    let when = add(today, months_away);
-                    reached_by = Some(when);
-                    fixes.push(format!("Move the date to {}", short_month(when)));
-                }
-            }
             fixes.push(format!("Put in {} more a month", format_inr(needs - give)));
             fixes.push("Move it higher in the list".to_string());
         }

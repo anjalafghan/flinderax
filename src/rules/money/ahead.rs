@@ -98,6 +98,24 @@ fn steps(input: &PlanInput, plan: &Plan, n: usize) -> Vec<Step> {
     out
 }
 
+/// The current pay period's budget (`first`, money month `month0`) and the `n` periods after it,
+/// each with its money month: the funding forecast's walk (`funding_ahead.rs`). `first` may be
+/// worked out on a changed `input` (a scenario); the walk then follows that input.
+pub(super) fn periods(input: &PlanInput, first: Budget, month0: i32, n: usize) -> Vec<(i32, Budget)> {
+    let mut out = Vec::with_capacity(n + 1);
+    out.push((month0, first));
+    let mut prev: Option<PlanInput> = None;
+    for _ in 0..n {
+        let goals = &out.last().expect("pushed above").1.goals;
+        let (next, start) = next_input(prev.as_ref().unwrap_or(input), goals);
+        let month = super::budget::money_month_for(&next, start);
+        let b = budget(&next, month);
+        out.push((month, b));
+        prev = Some(next);
+    }
+    out
+}
+
 /// The input of the pay period after `prev`'s, whose goals came to `goals`. Its day is inside the
 /// new period and in its money month (the payday itself when the money month starts later, so a
 /// goal's months to its date count the periods left), and the payday that starts it is returned

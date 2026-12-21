@@ -101,7 +101,7 @@ pub fn shares_with(input: &PlanInput, now: &Budget, to_archived: i64, frozen: &[
             if cached.as_ref().is_none_or(|c| c.0 != key) {
                 let mut then = input.as_moved(&m.at);
                 then.bank_rows.retain(|r| !saved_after(r, m.day));
-                cached = Some((key, plan(&then).budget));
+                cached = Some((key, super::plan_unforecast(&then).budget));
             }
             &cached.as_ref().expect("cached").1
         };

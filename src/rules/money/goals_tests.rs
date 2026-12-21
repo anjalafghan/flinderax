@@ -66,8 +66,10 @@ fn a_dated_need_that_cant_make_it_says_what_would() {
     let goals = [g("trip", 60_000, 0, Some(date!(2027 - 04 - 01)), 1)];
     let p = goal_plan(&goals, 6_000 * 100, date!(2026 - 11 - 08));
     assert_eq!(p[0].status, GoalStatus::Behind);
-    assert_eq!(p[0].reached_by, Some(date!(2027 - 08 - 08)));
-    assert_eq!(p[0].fixes, ["Move the date to Aug 2027", "Put in ₹4,000 more a month", "Move it higher in the list"]);
+    // When it is reached comes from the funding forecast's walk (funding_ahead), never from this
+    // month's pace alone (ruling 2026-12-21-funded-money: ₹106.57 a month said 2103).
+    assert_eq!(p[0].reached_by, None);
+    assert_eq!(p[0].fixes, ["Put in ₹4,000 more a month", "Move it higher in the list"]);
     assert_eq!(p[0].ready_by, Some(date!(2027 - 04 - 01)), "no draws: its own date");
 }
 

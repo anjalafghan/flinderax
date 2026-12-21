@@ -407,6 +407,11 @@ fn fit(parts: &[AnswerPart], left: i64) -> Vec<AnswerPart> {
 
 /// The plan with every stored answer replayed.
 pub fn run(input: &PlanInput) -> Plan {
+    run_with(input, true)
+}
+
+/// [`run`], with the funding forecast (`forecast`) or without it (a past week's budget only).
+pub(crate) fn run_with(input: &PlanInput, forecast: bool) -> Plan {
     let (mut cur, mut p, mut done) = with_answers(input);
     let since = window_start(input.today);
 
@@ -463,7 +468,7 @@ pub fn run(input: &PlanInput) -> Plan {
             p.questions.push(before_question(&account_id, open, got, input.today, answers));
         }
     }
-    super::with_week(&cur, p)
+    super::with_week(&cur, p, forecast)
 }
 
 /// What `parts` add up to.

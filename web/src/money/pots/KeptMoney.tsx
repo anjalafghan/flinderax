@@ -3,7 +3,7 @@ import { useState } from "react";
 
 import { PillLink, Panel, SectionHead } from "@/components/ui/panel";
 import type { Plan } from "@/services/generated";
-import { inr } from "../format";
+import { inr, monthName } from "../format";
 import { Sheet } from "../wants/Sheet";
 import { DrainBar } from "./PotBars";
 import { alsoPaidText, backText, drawnGoals, goesBackText, needsItemsText, needsText, takenText } from "./words";
@@ -37,6 +37,8 @@ export function KeptMoney({ plan }: { plan: Plan }) {
   const [open, setOpen] = useState<Which | null>(null);
   const { needs, savings, segments: s } = plan.pots;
   const reserve = plan.accounts.find((a) => a.account_id === savings.account_id);
+  // What it holds, in the order it is paid: card money, bills, then goals (ruling 2026-12-21-funded-money).
+  const funded = plan.funding?.accounts.find((a) => a.account_id === savings.account_id);
   const goals = plan.budget?.goals?.filter((g) => g.target_paise > 0) ?? [];
   const goalTotal = goals.reduce((n, g) => n + g.target_paise, 0);
   const goalSaved = goals.reduce((n, g) => n + Math.min(g.saved_paise, g.target_paise), 0);
@@ -135,8 +137,25 @@ export function KeptMoney({ plan }: { plan: Plan }) {
               {savings.no_refill_goal && ` (give ${savings.no_refill_goal} a date in Goals to set one)`}
             </p>
           )}
-          {savings.gap_paise > 0 && <p className="m-0 text-body-md text-foreground">{inr(savings.gap_paise)} spent from savings.</p>}
-          {reserve && reserve.earmarks.length > 0 && (
+          {savings.gap_paise > 0 && (
+            <p className="m-0 text-body-md text-foreground">
+              {inr(savings.gap_paise)} awaiting funding
+              {savings.gap_closed_by ? `: the savings your goals don't take cover it by ${monthName(savings.gap_closed_by, plan.today)}.` : "."}
+            </p>
+          )}
+          {funded && funded.lines.length > 0 ? (
+            <div className="flex flex-col gap-1">
+              <p className="m-0 text-label-sm uppercase tracking-wider text-muted-foreground">Set aside in it, paid in this order</p>
+              {funded.lines.map((l, i) => (
+                <p key={i} className="m-0 flex justify-between gap-3 text-body-md text-foreground">
+                  <span className="min-w-0">{l.label}</span>
+                  <span className="shrink-0 font-mono tabular-nums">{l.awaiting_paise > 0 ? `${inr(l.funded_paise)} of ${inr(l.allocated_paise)}` : inr(l.allocated_paise)}</span>
+                </p>
+              ))}
+            </div>
+          ) : (
+            reserve &&
+            reserve.earmarks.length > 0 && (
             <div className="flex flex-col gap-1">
               <p className="m-0 text-label-sm uppercase tracking-wider text-muted-foreground">Set aside in it</p>
               {reserve.earmarks.map((e, i) => (
@@ -146,6 +165,7 @@ export function KeptMoney({ plan }: { plan: Plan }) {
                 </p>
               ))}
             </div>
+            )
           )}
           <PillLink to="/money/accounts">Review accounts</PillLink>
         </Sheet>

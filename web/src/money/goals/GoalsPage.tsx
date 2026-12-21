@@ -11,13 +11,20 @@ import { localDay } from "@/utils/day";
 import { usePlan } from "../api";
 import { inr, monthName } from "../format";
 import { useArchiveGoal, useArchivedGoals, useBoughtGoal, useContribute, useGoals, useSkipGoal, useUnarchiveGoal } from "./api";
+import { AwaitingLine, ForecastLine, FundingGaps } from "./Funding";
+import { fundedLine, fundedPct } from "./funded";
 import { GoalForm } from "./GoalForm";
 
-/** "₹40,000 of ₹1,20,000 saved · ₹20,000 a month · ready by March": every figure is the server's. */
+/**
+ * "₹40,000 of ₹1,20,000 saved · ₹20,000 a month", or "₹417.16 funded of ₹1,00,000" when part of
+ * it is promised elsewhere. When it is fully funded is the forecast's line. Every figure is the
+ * server's.
+ */
 function goalLine(g: GoalOut, today: string): string {
-  const parts = [`${inr(g.saved_paise)} of ${inr(g.target_paise)} saved`];
+  const parts = [fundedLine(g)];
   if (g.this_month_paise > 0) parts.push(`${inr(g.this_month_paise)} a month`);
-  if (!g.ready && g.ready_by) parts.push(`ready by ${monthName(g.ready_by, today)}`);
+  // Without a forecast (an older server), its ready month.
+  if (!g.funding && !g.ready && g.ready_by) parts.push(`ready by ${monthName(g.ready_by, today)}`);
   return parts.join(" · ");
 }
 
@@ -66,7 +73,7 @@ function GoalItem({ goal, today }: { goal: GoalOut; today: string }) {
   const skip = useSkipGoal();
   const bought = useBoughtGoal();
   const skipped = goal.status === "skipped";
-  const pct = goal.target_paise > 0 ? Math.min(100, (goal.saved_paise / goal.target_paise) * 100) : 0;
+  const pct = fundedPct(goal);
 
   const onArchive = () =>
     archive.submit({ goal_id: goal.id }, () =>
@@ -83,7 +90,9 @@ function GoalItem({ goal, today }: { goal: GoalOut; today: string }) {
         {skipped && <span className="shrink-0 text-label-sm text-muted-foreground">Skipped this month</span>}
       </div>
       <p className="m-0 font-mono text-body-sm tabular-nums text-foreground">{goalLine(goal, today)}</p>
+      <AwaitingLine goal={goal} />
       <Bar pct={pct} accent={goal.ready ? "emerald" : "ink"} />
+      <ForecastLine goal={goal} />
       {goal.protected && <p className="text-body-sm">Protected · explicit withdrawals only</p>}
       {goal.refill_left_paise > 0 && !goal.back_on_track_by && <p className="text-body-sm">{inr(goal.refill_left_paise)} left to refill · No refill date yet</p>}
       {goal.back_on_track_by && (
@@ -189,10 +198,14 @@ function Summary({ out }: { out: GoalsOut }) {
       <section aria-label="Goals summary" className="grid grid-cols-2 items-stretch gap-3">
         <Kpi label="Emergency cover" dot="blue" value={coverWords(s.months_covered_tenths)} note="Accessible emergency money divided by monthly essentials. Review costs in Financial review." />
         <Kpi
-          label="Counted as saved"
+          label="Funded"
           dot="emerald"
-          value={inr(s.saved_paise)}
-          note={`of ${inr(s.target_paise)} across ${s.active} ${s.active === 1 ? "goal" : "goals"}`}
+          value={inr(s.funded_paise)}
+          note={
+            s.funded_paise < s.saved_paise
+              ? `${inr(s.saved_paise)} allocated · ${inr(s.saved_paise - s.funded_paise)} awaiting funding`
+              : `of ${inr(s.target_paise)} across ${s.active} ${s.active === 1 ? "goal" : "goals"}`
+          }
         />
       </section>
       {order.length > 0 && (
@@ -234,6 +247,7 @@ export default function GoalsPage() {
           </p>
         )}
         {goals.data && list.length > 0 && <Summary out={goals.data} />}
+        {goals.data && <FundingGaps recovery={goals.data.recovery} accounts={goals.data.accounts} />}
         {goals.data && list.length === 0 && !adding && <p className="m-0 text-body-md text-muted-foreground">No goals yet.</p>}
         {list.length > 0 && (
           <ul className="m-0 flex list-none flex-col gap-3 p-0">

@@ -22,6 +22,8 @@ pub mod cash;
 pub mod daily;
 pub mod earmarks;
 pub mod envelopes;
+pub mod funding;
+pub mod funding_ahead;
 pub mod goals;
 pub mod how;
 pub mod input;
@@ -130,11 +132,21 @@ pub struct Plan {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub daily: Option<daily::DailyCheck>,
+    /// Allocated, funded and awaiting money in every account and goal, in one order of who is paid
+    /// first; each goal's projected fully-funded month and how a gap closes (ruling
+    /// 2026-12-21-funded-money). The forecasts and recovery are worked out on the final pass.
+    pub funding: funding::FundingOut,
 }
 
 pub fn plan(input: &PlanInput) -> Plan {
     // The reserve's stored answers are replayed into draws on every plan (S2-R13).
     replay::run(input)
+}
+
+/// [`plan`] without the funding forecast and recovery (`funding_ahead`): for a caller that reads
+/// only the budget (an ended week's share), so it is not walked five years ahead for nothing.
+pub fn plan_unforecast(input: &PlanInput) -> Plan {
+    replay::run_with(input, false)
 }
 
 /// One plan of `input` as it stands (answers already worked into its draws).
@@ -191,6 +203,7 @@ pub(crate) fn plan_once(input: &PlanInput) -> Plan {
         pot: dates_pot.as_ref(),
     });
     let spare = spare_of(input, &accts, &budget, &accounts, &funds);
+    let funding = funding::funding(&accounts, &budget.goals);
     let wants = envelopes::wants(input, &budget);
 
     let mut plan = Plan {
@@ -233,6 +246,7 @@ pub(crate) fn plan_once(input: &PlanInput) -> Plan {
         month_line: String::new(),
         money_in: money_in::outs(input),
         daily: None,
+        funding,
     };
     plan.pots = pots::pots(&plan, &input.goals);
     plan.pots.segments = pots::segments(&plan, &spending::spent_by_category(input, &plan.spending, plan.period.start, input.today));
@@ -242,10 +256,13 @@ pub(crate) fn plan_once(input: &PlanInput) -> Plan {
 }
 
 /// [`plan_once`]'s plan with the week worked out (the final pass, F-M22).
-pub(crate) fn with_week(input: &PlanInput, mut p: Plan) -> Plan {
+pub(crate) fn with_week(input: &PlanInput, mut p: Plan, forecast: bool) -> Plan {
     let period = Period::of(input.today, &input.incomes);
     let unlocked = p.treat_jar.on.then_some(p.treat_jar.unlocked_paise);
     p.daily = daily::check(input, &p);
+    if forecast {
+        funding_ahead::fill(input, &mut p);
+    }
     p.week = crate::rules::week::out::week_out(input, &p.budget, &period, unlocked);
     p
 }

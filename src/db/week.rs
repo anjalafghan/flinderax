@@ -9,7 +9,6 @@ use time::{Date, Duration, OffsetDateTime};
 
 use super::money::{answers::load_ledger, cards::card_snaps, Mode};
 use super::money::load_input_with;
-use crate::rules::money::plan;
 use crate::rules::money::card_spend::transaction_amount;
 use crate::rules::week::out;
 use crate::{
@@ -197,7 +196,7 @@ pub async fn load(conn: &mut SqliteConnection, user_id: &str, today: Date, perio
     while (spending_account || !incomes.is_empty()) && start <= last_start {
         let at = start + Duration::days(6);
         let then = load_input_with(conn, user_id, at, offset_minutes, false).await?;
-        shares.push((start, out::week_share(&then, &plan(&then).budget, start)));
+        shares.push((start, out::week_share(&then, &crate::rules::money::plan_unforecast(&then).budget, start)));
         start += Duration::days(7);
     }
     Ok(WeekIn {

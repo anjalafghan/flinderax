@@ -214,6 +214,43 @@ proptest! {
         }
     }
 
+    /// Funding (ruling 2026-12-21-funded-money): every account's funded money exists and is not
+    /// promised twice, its awaiting money is exactly the gap the earmarks show, Today's savings gap
+    /// is the reserve's, and every forecast says what its outlook says.
+    #[test]
+    fn prop_funding_agrees_with_the_earmarks(i in input()) {
+        use super::funding::GoalOutlook;
+        let p = plan(&i);
+        prop_assert_eq!(p.funding.accounts.len(), p.accounts.len());
+        for (a, f) in p.accounts.iter().zip(&p.funding.accounts) {
+            prop_assert_eq!(&a.account_id, &f.account_id);
+            prop_assert_eq!(f.allocated_paise, a.promised_paise, "every earmark once");
+            prop_assert!(f.funded_paise >= 0 && f.funded_paise <= a.balance_paise.max(0), "funded beyond the cash in {}", &a.name);
+            prop_assert_eq!(f.awaiting_paise.saturating_add(f.overdrawn_paise), a.gap.as_ref().map_or(0, |g| g.paise), "{}", &a.name);
+            prop_assert_eq!(f.available_paise, a.free.paise.max(0));
+        }
+        let reserve = p.pots.savings.account_id.as_deref().and_then(|id| p.funding.accounts.iter().find(|f| f.account_id == id));
+        prop_assert_eq!(p.pots.savings.gap_paise, reserve.map_or(0, |f| f.awaiting_paise.saturating_add(f.overdrawn_paise)));
+        for (g, f) in p.budget.goals.iter().zip(&p.funding.goals) {
+            prop_assert_eq!(&g.id, &f.goal_id);
+            prop_assert!(f.allocated_paise <= g.saved_paise.max(0) && f.funded_paise <= f.allocated_paise);
+            let fc = &f.forecast;
+            let done = g.target_paise > 0 && f.funded_paise >= g.target_paise;
+            prop_assert_eq!(fc.outlook == GoalOutlook::Done, done);
+            prop_assert_eq!(fc.funded_by.is_some(), matches!(fc.outlook, GoalOutlook::OnTime | GoalOutlook::Late | GoalOutlook::Open));
+            if let (Some(by), Some(dl)) = (fc.funded_by, fc.deadline) {
+                let (by, dl) = (super::calendar::month_index(by), super::calendar::month_index(dl));
+                prop_assert_eq!(fc.outlook == GoalOutlook::Late, by > dl);
+            }
+            prop_assert!(!fc.text.is_empty());
+        }
+        for r in &p.funding.recovery {
+            let f = p.funding.accounts.iter().find(|f| f.account_id == r.account_id).expect("its account");
+            prop_assert_eq!(r.transfer_paise, f.awaiting_paise.saturating_add(f.overdrawn_paise));
+            prop_assert!(r.transfer_paise > 0 && r.reduce.iter().map(|x| x.paise).sum::<i64>() <= f.awaiting_paise);
+        }
+    }
+
     /// What the earmarks must add up to, worked out without looking at any free figure.
     #[test]
     fn prop_earmarks_hold_what_the_plan_promises(i in input()) {

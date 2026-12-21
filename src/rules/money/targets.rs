@@ -35,7 +35,7 @@ pub fn targets(input: &PlanInput) -> Vec<CalendarTarget> {
     let mut i = input.clone();
     // The raw contribution rows still include money drawn from goals. Start
     // with the same replayed balances and refill deadlines as Today.
-    let mut goals = super::plan(input).budget.goals;
+    let mut goals = super::plan_unforecast(input).budget.goals;
     let mut rows = Vec::new();
     for month in base + 1..=base + AHEAD_MONTHS as i32 {
         i = advance(&i, &goals, first_of_month(month), month);

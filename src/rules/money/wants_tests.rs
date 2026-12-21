@@ -172,6 +172,31 @@ fn shoes() -> PlanInput {
     i
 }
 
+/// [`shoes`] with the reserve holding everything it promises: gold's reserve is short, and its gap
+/// falls on the envelope first (ruling 2026-12-21-funded-money), so none of Shoes is funded there.
+fn shoes_backed() -> PlanInput {
+    let mut i = shoes();
+    let gap = plan(&i).funding.accounts.iter().map(|a| a.awaiting_paise).sum::<i64>();
+    let reserve = i.accounts.iter_mut().find(|a| a.role == crate::rules::money::input::Role::Reserve).expect("a reserve");
+    reserve.balance += gap;
+    i
+}
+
+#[test]
+fn only_funded_envelope_money_moves_to_spending() {
+    let i = shoes();
+    let p = plan(&i);
+    let f = p.funding.goal("shoes").expect("shoes");
+    assert_eq!((f.allocated_paise, f.funded_paise), (400_000, 0), "gold's ₹6,839 gap falls on the envelope first");
+    let tb = |to_spending| WantAction::TakeBack { goal_id: "shoes".into(), amount_paise: 200_000, to_spending, expect_saved_paise: 400_000 };
+    assert_eq!(run(&i, &tb(true)), Err(WantRefusal::NotBacked));
+    assert_eq!((WantRefusal::NotBacked.status(), WantRefusal::NotBacked.field()), (422, Some("amount_paise")));
+    // Leaving it in savings only lowers the allocation: it closes the gap, so it is allowed.
+    assert!(run(&i, &tb(false)).is_ok());
+    // Backed, it moves.
+    assert!(run(&shoes_backed(), &tb(true)).is_ok());
+}
+
 #[test]
 fn take_back_preview_says_what_changes() {
     let i = shoes();
@@ -189,7 +214,7 @@ fn take_back_preview_says_what_changes() {
 
 #[test]
 fn take_back_over_saved_is_refused() {
-    let i = shoes();
+    let i = shoes_backed();
     let tb = |amount, expect| WantAction::TakeBack { goal_id: "shoes".into(), amount_paise: amount, to_spending: true, expect_saved_paise: expect };
     assert_eq!(run(&i, &tb(400_001, 400_000)), Err(WantRefusal::AmountOutOfRange));
     assert_eq!(run(&i, &tb(0, 400_000)), Err(WantRefusal::AmountOutOfRange));
@@ -210,7 +235,7 @@ fn take_back_over_saved_is_refused() {
 
 #[test]
 fn a_take_back_can_be_cancelled_until_it_is_moved() {
-    let i = shoes();
+    let i = shoes_backed();
     let mut taken = i.clone();
     apply(&mut taken, &writes(&i, &WantAction::TakeBack { goal_id: "shoes".into(), amount_paise: 200_000, to_spending: true, expect_saved_paise: 400_000 }));
     let w = writes(&taken, &WantAction::CancelTakeBack { take_back_id: "tb1".into() });

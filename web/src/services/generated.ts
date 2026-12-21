@@ -565,7 +565,13 @@ month_line: string,
 /**
  * Money that came into the spending account, still to say what it was (S7-T13).
  */
-money_in: Array<MoneyInOut>, daily?: DailyCheck, };
+money_in: Array<MoneyInOut>, daily?: DailyCheck, 
+/**
+ * Allocated, funded and awaiting money in every account and goal, in one order of who is paid
+ * first; each goal's projected fully-funded month and how a gap closes (ruling
+ * 2026-12-21-funded-money). The forecasts and recovery are worked out on the final pass.
+ */
+funding: FundingOut, };
 
 export type PeriodOut = { 
 /**
@@ -693,7 +699,8 @@ needs_monthly_paise: number, months_left: number, status: GoalStatus,
  */
 ready: boolean, 
 /**
- * For a goal that's behind: the month it would be reached at this month's pace.
+ * For a goal projected to miss its date: the month it is projected fully funded (the funding
+ * forecast fills it on the plan's final pass).
  */
 reached_by: string | null, 
 /**
@@ -1316,7 +1323,12 @@ refill: Array<RefillMonth>,
 /**
  * The reserve.
  */
-account_id: string | null, };
+account_id: string | null, 
+/**
+ * When the savings the goals don't take close the reserve's gap, if the monthly move is made
+ * (the funding forecast, ruling 2026-12-21-funded-money; filled on the final pass).
+ */
+gap_closed_by: string | null, };
 
 export type RefillMonth = { 
 /**
@@ -1341,6 +1353,112 @@ date_travel_paise: number, };
 export type GoalsBox = { this_month_paise: number, needs_monthly_paise: number, count: number, };
 
 export type FixedBox = { amount_paise: number, paid_paise: number, left_paise: number, };
+
+export type FundingOut = { accounts: Array<AccountFunding>, goals: Array<GoalFunding>, 
+/**
+ * One per account with money awaiting funding (worked out on the plan's final pass).
+ */
+recovery: Array<GapRecovery>, 
+/**
+ * How many pay periods ahead the forecast looks.
+ */
+horizon_months: number, };
+
+export type AccountFunding = { account_id: string, name: string, balance_paise: number, allocated_paise: number, 
+/**
+ * Never more than the balance (nor below zero).
+ */
+funded_paise: number, 
+/**
+ * `allocated − funded`.
+ */
+awaiting_paise: number, 
+/**
+ * What the balance is below zero. `awaiting + overdrawn` is the account's gap.
+ */
+overdrawn_paise: number, 
+/**
+ * Free money: the balance beyond every allocation, never below zero.
+ */
+available_paise: number, 
+/**
+ * In the order they are paid.
+ */
+lines: Array<FundingLine>, };
+
+export type FundingLine = { tier: FundingTier, kind: EarmarkKind, label: string, 
+/**
+ * The goal or commitment it is for.
+ */
+ref_id: string | null, allocated_paise: number, funded_paise: number, awaiting_paise: number, };
+
+export type FundingTier = "cards" | "committed" | "emergency" | "planned" | "safety_net" | "other";
+
+export type GoalFunding = { goal_id: string, name: string, 
+/**
+ * The account its money sits in (none while it holds nothing).
+ */
+account_id: string | null, tier: FundingTier, target_paise: number, allocated_paise: number, funded_paise: number, awaiting_paise: number, 
+/**
+ * Funded money usable without a named withdrawal (none for a protected goal).
+ */
+available_paise: number, protected: boolean, forecast: GoalForecast, };
+
+export type GoalForecast = { outlook: GoalOutlook, 
+/**
+ * The first of the money month whose move makes it fully funded.
+ */
+funded_by: string | null, 
+/**
+ * The date it is meant to be ready by (moved later by its draws).
+ */
+deadline: string | null, 
+/**
+ * This month's share is below its monthly pace (`GoalStatus::Behind`): not the same as
+ * missing its date.
+ */
+behind_this_month: boolean, 
+/**
+ * Plainly, one sentence.
+ */
+text: string, };
+
+export type GoalOutlook = "done" | "on_time" | "late" | "open" | "unknown";
+
+export type GapRecovery = { account_id: string, name: string, awaiting_paise: number, overdrawn_paise: number, 
+/**
+ * The first of the money month whose move closes it from monthly savings; none when savings
+ * don't go to this account or it is not closed within the forecast.
+ */
+from_savings_by: string | null, 
+/**
+ * Moving this much in from elsewhere closes it now (only money you really have).
+ */
+transfer_paise: number, 
+/**
+ * Lowering these goals' saved money closes the part awaiting (their funded money stays).
+ */
+reduce: Array<GapReduce>, 
+/**
+ * Goals whose projected month differs between the three ways, in plan order.
+ */
+impact: Array<GapImpact>, text: string, };
+
+export type GapImpact = { goal_id: string, name: string, 
+/**
+ * Closing it from monthly savings (nothing done).
+ */
+as_is: string | null, 
+/**
+ * Moving the whole gap in now.
+ */
+after_transfer: string | null, 
+/**
+ * Lowering the goals in `reduce` now.
+ */
+after_reduce: string | null, };
+
+export type GapReduce = { goal_id: string, name: string, paise: number, };
 
 export type AccountOut = { kind: string, institution: string | null, last_4_digits: string | null, 
 /**
@@ -1623,7 +1741,15 @@ export type GoalsOut = { goals: Array<GoalOut>,
 /**
  * The reserve's earmarks (what it holds for the goals kept there); none without a reserve.
  */
-reserve: AccountEarmarks | null, summary: GoalsSummary, };
+reserve: AccountEarmarks | null, 
+/**
+ * Each account holding goal money: its balance, what it promises, and what of that is backed.
+ */
+accounts: Array<AccountFunding>, 
+/**
+ * How each account's gap can close (none when every promise is backed).
+ */
+recovery: Array<GapRecovery>, summary: GoalsSummary, };
 
 export type GoalsSummary = { 
 /**
@@ -1632,9 +1758,13 @@ export type GoalsSummary = {
  */
 months_covered_tenths: number | null, 
 /**
- * What the active goals count as saved, and their targets.
+ * What the active goals count as saved (allocated), and their targets.
  */
-saved_paise: number, target_paise: number, active: number, 
+saved_paise: number, 
+/**
+ * Of `saved_paise`, what is backed by cash once cards and bills are paid first.
+ */
+funded_paise: number, target_paise: number, active: number, 
 /**
  * Goal ids in the order they fill: needs by priority, then wants.
  */
@@ -1661,7 +1791,12 @@ can_skip: boolean,
 /**
  * A need that is part of the safety net: the treat line waits for it (Stage 4).
  */
-safety_net: boolean, id: string, name: string, bucket: GoalBucket, target_paise: number, 
+safety_net: boolean, 
+/**
+ * Allocated, funded and awaiting, and when it is projected fully funded (ruling
+ * 2026-12-21-funded-money).
+ */
+funding: GoalFunding | null, id: string, name: string, bucket: GoalBucket, target_paise: number, 
 /**
  * Contributions less draws.
  */
@@ -1680,7 +1815,8 @@ needs_monthly_paise: number, months_left: number, status: GoalStatus,
  */
 ready: boolean, 
 /**
- * For a goal that's behind: the month it would be reached at this month's pace.
+ * For a goal projected to miss its date: the month it is projected fully funded (the funding
+ * forecast fills it on the plan's final pass).
  */
 reached_by: string | null, 
 /**

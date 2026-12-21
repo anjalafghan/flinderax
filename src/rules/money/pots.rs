@@ -86,6 +86,10 @@ pub struct SavingsOut {
     pub refill: Vec<RefillMonth>,
     /// The reserve.
     pub account_id: Option<String>,
+    /// When the savings the goals don't take close the reserve's gap, if the monthly move is made
+    /// (the funding forecast, ruling 2026-12-21-funded-money; filled on the final pass).
+    #[ts(type = "string | null")]
+    pub gap_closed_by: Option<Date>,
 }
 
 /// The four pots. `dates` is absent without a Dates budget.
@@ -254,6 +258,7 @@ fn savings(p: &Plan, goals: &[GoalIn]) -> SavingsOut {
         back_on_track_by,
         refill,
         account_id: reserve.map(|a| a.account_id.clone()),
+        gap_closed_by: None,
     }
 }
 
@@ -290,7 +295,14 @@ pub fn month_line(p: &Plan) -> String {
             format_inr(short), format_inr(s.dipped_paise), month_word(by, p.today)
         ),
         (false, Some(by)) => format!("savings are {} short, back on track by {}.", format_inr(short), month_word(by, p.today)),
-        (false, None) => format!("savings are {} short of what they hold for goals and bills.", format_inr(short)),
+        (false, None) => match s.gap_closed_by.filter(|_| s.dipped_paise == 0) {
+            Some(by) => format!(
+                "savings are {} short of what they hold for goals and bills; the savings your goals don't take cover it by {}.",
+                format_inr(short),
+                month_word(by, p.today)
+            ),
+            None => format!("savings are {} short of what they hold for goals and bills.", format_inr(short)),
+        },
     };
     let savings_fix = || match (short > 0, back > 0) {
         (true, true) => format!("{} {goes_back}", short_fix()),

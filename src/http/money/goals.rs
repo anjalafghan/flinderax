@@ -34,6 +34,8 @@ use crate::{
         money::{
             calendar::{add_months, clamped},
             earmarks::AccountEarmarks,
+            funding::{AccountFunding, GoalFunding},
+            funding_ahead::GapRecovery,
             goals::{GoalPlan, GoalStatus},
             input::{GoalBucket, Role},
             wants::{PaidFrom, WantAction},
@@ -63,6 +65,9 @@ pub struct GoalOut {
     pub can_skip: bool,
     /// A need that is part of the safety net: the treat line waits for it (Stage 4).
     pub safety_net: bool,
+    /// Allocated, funded and awaiting, and when it is projected fully funded (ruling
+    /// 2026-12-21-funded-money).
+    pub funding: Option<GoalFunding>,
 }
 
 #[derive(Debug, Clone, Serialize, ts_rs::TS)]
@@ -70,6 +75,10 @@ pub struct GoalsOut {
     pub goals: Vec<GoalOut>,
     /// The reserve's earmarks (what it holds for the goals kept there); none without a reserve.
     pub reserve: Option<AccountEarmarks>,
+    /// Each account holding goal money: its balance, what it promises, and what of that is backed.
+    pub accounts: Vec<AccountFunding>,
+    /// How each account's gap can close (none when every promise is backed).
+    pub recovery: Vec<GapRecovery>,
     pub summary: GoalsSummary,
 }
 
@@ -79,8 +88,10 @@ pub struct GoalsSummary {
     /// Emergency cover: backed emergency assets in months of essential expenses, in
     /// tenths (42 = 4.2 months). None without a monthly cost.
     pub months_covered_tenths: Option<i64>,
-    /// What the active goals count as saved, and their targets.
+    /// What the active goals count as saved (allocated), and their targets.
     pub saved_paise: i64,
+    /// Of `saved_paise`, what is backed by cash once cards and bills are paid first.
+    pub funded_paise: i64,
     pub target_paise: i64,
     pub active: i64,
     /// Goal ids in the order they fill: needs by priority, then wants.
@@ -93,6 +104,7 @@ fn summary_of(input: &crate::rules::money::input::PlanInput, plan: &Plan) -> Goa
     GoalsSummary {
         months_covered_tenths: crate::rules::money::planning::runway(input,plan).months,
         saved_paise: b.goals.iter().map(|g| g.saved_paise).fold(0, i64::saturating_add),
+        funded_paise: plan.funding.goals.iter().map(|g| g.funded_paise).fold(0, i64::saturating_add),
         target_paise: b.goals.iter().map(|g| g.target_paise).fold(0, i64::saturating_add),
         active: b.goals.len() as i64,
         // The plan lists them needs first by priority, then wants: the order they fill.
@@ -141,12 +153,16 @@ pub async fn list(State(state): State<AppState>, Extension((user_id, _)): User) 
                 repeat_months: m.repeat_months,
                 hold: m.hold.clone(),
                 safety_net: m.safety_net,
+                funding: p.plan.funding.goal(&g.id).cloned(),
             })
         })
         .collect();
     let reserve = p.plan.accounts.iter().find(|a| a.role == Role::Reserve).cloned();
     let summary = summary_of(&p.input, &p.plan);
-    Ok(Json(GoalsOut { goals, reserve, summary }))
+    let holds_goals = |a: &AccountFunding| p.plan.funding.goals.iter().any(|g| g.account_id.as_deref() == Some(a.account_id.as_str()));
+    let accounts = p.plan.funding.accounts.iter().filter(|a| holds_goals(a)).cloned().collect();
+    let recovery = p.plan.funding.recovery.clone();
+    Ok(Json(GoalsOut { goals, reserve, accounts, recovery, summary }))
 }
 
 #[derive(Deserialize, ts_rs::TS)]

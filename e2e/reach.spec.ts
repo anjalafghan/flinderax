@@ -47,6 +47,8 @@ const FEATURES: Feature[] = [
   ["edit a goal", "Money", "Budget", [{ link: "Goals" }], btn("Edit Emergency")],
   ["put money in a goal", "Money", "Budget", [{ link: "Goals" }], btn("Put money in Emergency")],
   ["archive a goal", "Money", "Budget", [{ link: "Goals" }], btn("Archive Emergency")],
+  // The seed's Kotak is ₹6,839 short: what of it is funded and the ways it closes (ruling 2026-12-21-funded-money).
+  ["see what of savings is funded and how a gap closes", "Money", "Budget", [{ link: "Goals" }], (p) => p.getByRole("main").getByRole("list", { name: "Ways to close Kotak's gap" })],
   ["add income", "Money", "Budget", [{ link: "Pay and settings" }], btn("Add income")],
   ["edit income", "Money", "Budget", [{ link: "Pay and settings" }], btn("Edit Salary")],
   ["remove income", "Money", "Budget", [{ link: "Pay and settings" }], btn("Remove Salary")],
