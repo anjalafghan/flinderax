@@ -4,7 +4,6 @@ pub mod backup;
 pub mod config;
 pub mod db;
 pub mod http;
-pub mod import;
 pub mod jar;
 pub mod rules;
 pub mod state;

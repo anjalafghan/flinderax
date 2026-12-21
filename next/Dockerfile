@@ -94,8 +94,7 @@ ENV JOY_MCP_BUN=/usr/local/bin/bun
 ENV STATIC_DIR=/app/dist
 ENV TZ=Asia/Kolkata
 EXPOSE 3000
-# Starts as root to fix /data ownership (and, on the cutover boot only, to import the old database),
-# then runs joy (and its Bun child) as the joy user.
+# Starts as root to fix /data ownership, then runs joy (and its Bun child) as the joy user.
 ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 COPY --from=mcp /usr/local/bin/bun /usr/local/bin/bun

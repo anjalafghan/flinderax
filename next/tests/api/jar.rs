@@ -9,20 +9,10 @@ mod dates_regulars;
 mod dates_sealed;
 
 use axum::http::StatusCode;
-use joy_next::{
-    http::{auth, build_router},
-    state::{AppState, TEST_PASETO_KEY},
-};
+use joy_next::{http::build_router, state::AppState};
 use serde_json::json;
 
 use crate::common::{self, Res, TestApp};
-
-/// A bearer token for `user_id` as the old crate would have issued it (same key, claims and
-/// token version), good for a day.
-fn token_for(user_id: &str, role: &str, token_version: i64) -> String {
-    let exp = time::OffsetDateTime::now_utc() + time::Duration::days(1);
-    auth::mint(user_id, role, token_version, exp, &auth::key_from_bytes(TEST_PASETO_KEY)).ok().unwrap()
-}
 
 async fn get_as(t: &TestApp, path: &str, token: &str) -> Res {
     t.call(axum::http::Method::GET, path, &[("authorization", &format!("Bearer {token}"))], None).await
@@ -45,42 +35,6 @@ async fn couple(t: &TestApp, a: &str, b: &str) -> (String, String, String) {
 
 async fn slip_id(t: &TestApp, couple: &str, title: &str) -> i64 {
     sqlx::query_scalar("SELECT id FROM joy_activities WHERE couple_id = ? AND title = ?").bind(couple).bind(title).fetch_one(&t.db).await.unwrap()
-}
-
-#[tokio::test]
-async fn imported_surprise_stays_sealed() {
-    // The importer's fixture: couple c1 is asha (u1, slot 0) and ravi (u2, slot 1); ravi keeps
-    // "Surprise dinner" (slip 3) as an unrevealed surprise for asha (history 2).
-    let dir = std::env::temp_dir().join(format!("joy-jar-import-{}-{}", std::process::id(), nanoid::nanoid!(8)));
-    std::fs::create_dir_all(&dir).unwrap();
-    let old = dir.join("old.db");
-    let pool = sqlx::SqlitePool::connect_with(sqlx::sqlite::SqliteConnectOptions::new().filename(&old).create_if_missing(true)).await.unwrap();
-    sqlx::raw_sql(sqlx::AssertSqlSafe(include_str!("../fixtures/old_small.sql"))).execute(&pool).await.unwrap();
-    pool.close().await;
-    let new = dir.join("new.db");
-    joy_next::import::run(&old, &new, &dir.join("backups"), time::macros::date!(2026-12-09)).await.unwrap();
-    let db = sqlx::SqlitePool::connect_with(sqlx::sqlite::SqliteConnectOptions::new().filename(&new)).await.unwrap();
-    let t = TestApp { app: build_router(AppState::for_tests(db.clone())), db };
-    let (asha, ravi) = (token_for("u1", "admin", 2), token_for("u2", "user", 0));
-
-    // The partner it is for: the slip does not exist.
-    let r = get_as(&t, "/api/dates/slips/3", &asha).await;
-    assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.text);
-    assert!(!r.text.contains("Surprise dinner"));
-    let jar = get_as(&t, "/api/dates/jar", &asha).await;
-    assert_eq!(jar.status, StatusCode::OK, "{}", jar.text);
-    assert!(!jar.text.contains("Surprise dinner"), "{}", jar.text);
-    let slips = get_as(&t, "/api/dates/slips", &asha).await;
-    assert_eq!(slips.status, StatusCode::OK, "{}", slips.text);
-    assert!(!slips.text.contains("Surprise dinner"));
-    // Drawing, keeping or planning it is the same 404.
-    assert_eq!(post_as(&t, "/api/dates/accept/3", &asha, json!({})).await.status, StatusCode::NOT_FOUND);
-    assert_eq!(post_as(&t, "/api/dates/pick", &asha, json!({"current": "3", "reroll": "1"})).await.status, StatusCode::NOT_FOUND);
-
-    // The one who planned it sees it.
-    let mine = get_as(&t, "/api/dates/slips/3", &ravi).await;
-    assert_eq!(mine.status, StatusCode::OK, "{}", mine.text);
-    assert!(mine.text.contains("Surprise dinner"), "{}", mine.text);
 }
 
 #[tokio::test]

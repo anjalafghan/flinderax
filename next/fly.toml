@@ -1,11 +1,8 @@
-# fly.toml for next: the rebuilt app, served at https://joy.fly.dev (Fly app `joy`, the same app and
-# volume as the old one, whose config becomes fly.old-app.toml at cutover).
+# fly.toml for the app, served at https://joy.fly.dev (Fly app `joy`).
 #
 # Deploy: `bun run next:deploy` (built on the Mac, then fly deploy from next/target/deploy-stage;
-# `bun run next:deploy:source` builds everything in Docker from next/). The cutover deploy alone adds
-# `-e JOY_CUTOVER_IMPORT=1`: on that boot the entrypoint imports /data/joy-app.db (the old app's
-# database, only ever read; it stays as the rollback) into /data/next.db. The flag is never set here,
-# so no later deploy imports again; without /data/next.db the app refuses to start.
+# `bun run next:deploy:source` builds everything in Docker from next/). Without /data/next.db the
+# app refuses to start (restore it from /data/backups-next).
 #
 # Secrets (PASETO_KEY, DATES_URL_KEY, SIGNUP_CODE, BACKUP_RUN_TOKEN) are set with `fly secrets`, never
 # here; PASETO_KEY and DATES_URL_KEY are the old app's, so sessions and signed links carry over.
@@ -22,10 +19,8 @@ kill_timeout = '30s'
 [env]
 PORT = '3000'
 DATABASE_URL = 'sqlite:///data/next.db?mode=rwc'
-# The file the entrypoint checks and imports into: the same file as DATABASE_URL.
+# The file the entrypoint checks exists: the same file as DATABASE_URL.
 JOY_DB_FILE = '/data/next.db'
-# The old app's database: the cutover import's source, never written.
-JOY_OLD_DB_FILE = '/data/joy-app.db'
 JOY_PHOTOS_DIR = '/data/joy-photos'
 PUBLIC_URL = 'https://joy.fly.dev'
 # Local time for dates, months and calendar invites (the Date Jar reads the process time zone).
@@ -49,7 +44,7 @@ method = 'GET'
 path = '/healthz'
 interval = '30s'
 timeout = '5s'
-# Long enough for the cutover boot's one-time import before the server listens.
+# Room for a slow migration before the server listens (a shorter grace speeds nothing up).
 grace_period = '60s'
 
 [[vm]]
