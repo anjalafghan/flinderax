@@ -2,7 +2,7 @@
 # Copy production (database and photos) into local-data/ for testing against real data.
 #
 #   bun run pull-prod                  # refresh local-data/ from joy.fly.dev
-#   bun run next:dev -- --pulled       # serve the pulled database at http://localhost:3300
+#   bun run dev -- --pulled       # serve the pulled database at http://localhost:3300
 #
 # Pulls /data/next.db into local-data/prod-next.db (fallback: the newest daily copy in
 # /data/backups-next). The old app's frozen /data/joy-app.db is no longer pulled (it was removed
@@ -58,4 +58,4 @@ echo "$REMOTE" >>"$DEST/pulled-at"
 echo "--> done: $DEST/$LOCAL ($(du -h "$DEST/$LOCAL" | cut -f1)), $(find "$DEST/photos" -type f | wc -l | tr -d ' ') photo files"
 echo "    sign in as any of: $(sqlite3 "$DEST/$LOCAL" "SELECT group_concat(user_name, ', ') FROM users;")"
 echo "    password: $PASS"
-echo "    serve it with: bun run next:dev -- --pulled"
+echo "    serve it with: bun run dev -- --pulled"

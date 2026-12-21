@@ -44,9 +44,9 @@
 ## Daily on your Mac
 
 A launchd job (`dev.joy.backup`, 10:30 every day; a missed run happens on wake) runs
-`next/scripts/pull-backup.sh` into `~/joy-backups` with the token from the keychain item `joy-backup`.
-Install or remove it with `bash next/scripts/backup-job/install.sh [--dest DIR] [--uninstall]`; the
-steps are in `next/CUTOVER.md` (step 6, item 3). Each run adds one line to
+`scripts/pull-backup.sh` into `~/joy-backups` with the token from the keychain item `joy-backup`.
+Install or remove it with `bash scripts/backup-job/install.sh [--dest DIR] [--uninstall]`; the
+steps are in `docs/history/CUTOVER.md` (step 6, item 3). Each run adds one line to
 `~/Library/Logs/joy-backup.log` (`<ISO time> ok: ...` or `failed: <reason>`, exit 1, no `.part` left).
 
 ## Check a copy (safe, scratch only)

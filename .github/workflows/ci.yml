@@ -12,20 +12,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  rust:
-    runs-on: ubuntu-latest
-    env:
-      SQLX_OFFLINE: "true"
-    steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: 1.99.1
-          components: clippy, rustfmt
-      - uses: Swatinem/rust-cache@v2
-      - run: cargo clippy --all-targets -- -D warnings
-      - run: cargo test --all-targets
-
   audit:
     runs-on: ubuntu-latest
     permissions:
@@ -37,60 +23,8 @@ jobs:
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
 
-  web:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.4.1
-      - run: bun install --frozen-lockfile
-      - run: bun install --frozen-lockfile --cwd mcp
-      - run: bun run typecheck
-      - run: bun run --cwd web lint
-      - run: bun run --cwd web test
-
-  mcp:
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: mcp
-    steps:
-      - uses: actions/checkout@v7
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.4.1
-      - run: bun install --frozen-lockfile
-      - run: bun run typecheck
-      - run: bun test
-
-  e2e:
-    runs-on: ubuntu-latest
-    env:
-      SQLX_OFFLINE: "true"
-      CI: "true"
-    steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: 1.99.1
-          components: clippy, rustfmt
-      - uses: Swatinem/rust-cache@v2
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.4.1
-      - run: bun install --frozen-lockfile
-      - run: bunx playwright install --with-deps chromium
-      - run: bunx playwright test
-      - uses: actions/upload-artifact@v7
-        if: failure()
-        with:
-          name: playwright-results
-          path: e2e/.tmp/results
-
-  # The rebuilt app (next/): its own crate, lockfiles and target. Checks, the sqlx offline cache,
-  # and its browser tests.
-  next:
+  # Every check (scripts/check.sh), the sqlx offline cache, and the browser tests.
+  check:
     runs-on: ubuntu-latest
     env:
       SQLX_OFFLINE: "true"
@@ -105,31 +39,25 @@ jobs:
           toolchain: 1.99.1
           components: clippy, rustfmt
       - uses: Swatinem/rust-cache@v2
-        with:
-          # next/scripts/check.sh also runs the checker's tests (next/compare, its own target).
-          workspaces: |
-            next
-            next/compare
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.4.1
+          bun-version: 1.4.5
       - run: bun install --frozen-lockfile
-      - run: bun install --frozen-lockfile --cwd next/web
-      - run: bun install --frozen-lockfile --cwd next/mcp
-      - run: bash next/scripts/check.sh
-      - name: sqlx offline cache is current (next/.sqlx)
-        working-directory: next
+      - run: bun install --frozen-lockfile --cwd web
+      - run: bun install --frozen-lockfile --cwd mcp
+      - run: bash scripts/check.sh
+      - name: sqlx offline cache is current (.sqlx)
         env:
           SQLX_OFFLINE: "false"
-          DATABASE_URL: sqlite:///tmp/next-prep.db?mode=rwc
+          DATABASE_URL: sqlite:///tmp/prep.db?mode=rwc
         run: |
           cargo install sqlx-cli --version 0.9.1 --no-default-features --features sqlite --locked
           cargo sqlx database setup
           cargo sqlx prepare --check -- --all-targets
       - run: bunx playwright install --with-deps chromium
-      - run: bun run next:e2e
+      - run: bun run e2e
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
-          name: next-playwright-results
-          path: next/e2e/.tmp/results
+          name: playwright-results
+          path: e2e/.tmp/results

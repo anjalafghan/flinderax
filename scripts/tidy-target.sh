@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
 # Keep the cargo build folders from growing without end: every build profile, toolchain bump and
-# dependency update leaves old artifacts behind (one reached 68 GB). For each folder below, runs
-# `cargo clean` when it is over JOY_TARGET_MAX_GB (default 40) or was last cleaned over
-# JOY_TARGET_MAX_DAYS ago (default 14):
-#   next/target/          tests, clippy, the deploy build
-# It also drops next/target/deploy-stage, the last release's staged image, which nothing reads again.
-# The next build after a clean is a cold one (a few minutes), so next/scripts/release.sh calls this
-# only after a successful deploy. By hand: `bun run tidy` (add --force to clean every folder now).
+# dependency update leaves old artifacts behind (one reached 68 GB). Runs `cargo clean` on target/
+# (tests, clippy, the deploy build) when it is over JOY_TARGET_MAX_GB (default 40) or was last
+# cleaned over JOY_TARGET_MAX_DAYS ago (default 14).
+# It also drops target/deploy-stage, the last release's staged image, which nothing reads again.
+# The next build after a clean is a cold one (a few minutes), so scripts/release.sh calls this
+# only after a successful deploy. By hand: `bun run tidy` (add --force to clean now).
 set -euo pipefail
 
 ROOT="$(git -C "$(dirname "$0")/.." rev-parse --show-toplevel)"
@@ -14,7 +13,7 @@ MAX_GB="${JOY_TARGET_MAX_GB:-40}"
 MAX_DAYS="${JOY_TARGET_MAX_DAYS:-14}"
 FORCE=; [[ "${1:-}" == "--force" ]] && FORCE=1
 
-rm -rf "$ROOT/next/target/deploy-stage"
+rm -rf "$ROOT/target/deploy-stage"
 
 # Don't pull the floor out from under a build or test run that is going on right now.
 if pgrep -x cargo >/dev/null || pgrep -f 'cargo-zigbuild|rustc ' >/dev/null; then
@@ -45,4 +44,4 @@ tidy() { # <target folder> <Cargo.toml it belongs to>
   fi
 }
 
-tidy "$ROOT/next/target" "$ROOT/next/Cargo.toml"
+tidy "$ROOT/target" "$ROOT/Cargo.toml"

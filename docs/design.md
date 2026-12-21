@@ -88,7 +88,7 @@ All fonts are self-hosted (`web/src/fonts`, `web/src/joy/fonts`); the CSP allows
 
 ## Logo
 
-Use the lowercase Smile wordmark (`next/web/src/layout/joy.svg`) in the sidebar and phone header,
+Use the lowercase Smile wordmark (`web/src/layout/joy.svg`) in the sidebar and phone header,
 including Us. The two dots and the curve of the j form a smile. Use that j on its own for sign-in,
 the favicon and notification badge. Both forms sit directly on the surface in white on dark and
 ink on light, with no tile, border or shadow. Home-screen icons use the white j on near-black.

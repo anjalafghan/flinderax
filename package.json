@@ -2,17 +2,17 @@
   "name": "joy",
   "private": true,
   "scripts": {
+    "check": "bash scripts/check.sh",
+    "dev": "bash scripts/dev-prod.sh",
+    "e2e": "playwright test -c e2e/playwright.config.ts",
+    "release": "bash scripts/release.sh",
+    "deploy": "bash scripts/build-prebuilt.sh && cd target/deploy-stage && fly deploy --depot=false",
+    "deploy:source": "fly deploy --depot=false",
+    "image-smoke": "bash scripts/image-smoke.sh",
     "deploy:status": "bash scripts/deploy-status.sh",
     "deploy:log": "bash scripts/deploy-status.sh -f",
     "tidy": "bash scripts/tidy-target.sh",
-    "pull-prod": "bash scripts/pull-prod.sh",
-    "next:check": "bash next/scripts/check.sh",
-    "next:dev": "bash next/scripts/dev-prod.sh",
-    "next:e2e": "playwright test -c next/e2e/playwright.config.ts",
-    "next:release": "bash next/scripts/release.sh",
-    "next:deploy": "bash next/scripts/build-prebuilt.sh && cd next/target/deploy-stage && fly deploy --depot=false",
-    "next:deploy:source": "cd next && fly deploy --depot=false",
-    "next:image-smoke": "bash next/scripts/image-smoke.sh"
+    "pull-prod": "bash scripts/pull-prod.sh"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.1"
