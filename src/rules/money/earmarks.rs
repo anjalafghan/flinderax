@@ -49,6 +49,18 @@ pub enum EarmarkKind {
     Locked,
 }
 
+impl EarmarkKind {
+    /// A goal's money: a need goal or an envelope.
+    pub fn is_goal(self) -> bool {
+        matches!(self, Self::NeedGoal | Self::Envelope)
+    }
+
+    /// The earmark a goal of `bucket` holds its money in.
+    pub fn of_goal(bucket: GoalBucket) -> Self {
+        if bucket == GoalBucket::Needs { Self::NeedGoal } else { Self::Envelope }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
 pub struct Earmark {
     pub kind: EarmarkKind,
@@ -242,10 +254,7 @@ fn goal_marks(f: &EarmarksIn, a: &AccountIn) -> Vec<Earmark> {
     f.goals
         .iter()
         .filter(|g| goal_account(g, &f.input.accounts, f.accts) == Some(a.id.as_str()) && g.saved_paise > 0)
-        .map(|g| {
-            let kind = if g.bucket == GoalBucket::Needs { EarmarkKind::NeedGoal } else { EarmarkKind::Envelope };
-            Earmark { kind, label: g.name.clone(), paise: g.saved_paise, ref_id: Some(g.id.clone()) }
-        })
+        .map(|g| Earmark { kind: EarmarkKind::of_goal(g.bucket), label: g.name.clone(), paise: g.saved_paise, ref_id: Some(g.id.clone()) })
         .collect()
 }
 

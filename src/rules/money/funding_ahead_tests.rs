@@ -165,3 +165,17 @@ fn a_gap_where_savings_never_go_does_not_close_by_itself() {
     assert!(k.text.ends_with("and monthly savings don't go to it."), "{}", k.text);
     assert_eq!(goal(&p, "fd goal").forecast.outlook, GoalOutlook::Unknown);
 }
+
+#[test]
+fn a_goal_kept_in_the_spending_account_is_whole_after_payday() {
+    // HDFC is ₹15,025.01 short of card money and the SIP this period; a goal kept there ranks
+    // below both, so the shortfall falls on it now. Payday refills HDFC: it is whole next month,
+    // not "not within 5 years".
+    let (mut i, _, month0) = base();
+    i.goals = vec![GoalIn { keep: true, ..need("kept", 10_000, 10_000, None, 1) }];
+    let p = plan(&i);
+    let g = goal(&p, "kept");
+    assert_eq!((g.account_id.as_deref(), g.funded_paise), (Some("hdfc"), 0));
+    assert_eq!((g.forecast.outlook, g.forecast.funded_by), (GoalOutlook::Open, month(month0 + 1)));
+    assert!(p.funding.recovery.is_empty(), "this period's shortfall is said once, by in hand");
+}

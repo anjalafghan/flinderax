@@ -68,8 +68,11 @@ fn a_dated_need_that_cant_make_it_says_what_would() {
     assert_eq!(p[0].status, GoalStatus::Behind);
     // When it is reached comes from the funding forecast's walk (funding_ahead), never from this
     // month's pace alone (ruling 2026-12-21-funded-money: ₹106.57 a month said 2103).
+    // What to do about it is the forecast's too (`funding_ahead::say_fixes`): this month alone
+    // can't tell behind from late.
     assert_eq!(p[0].reached_by, None);
-    assert_eq!(p[0].fixes, ["Put in ₹4,000 more a month", "Move it higher in the list"]);
+    assert!(p[0].fixes.is_empty());
+    assert_eq!(p[0].needs_monthly_paise - p[0].this_month_paise, 400_000, "₹4,000 a month short this month");
     assert_eq!(p[0].ready_by, Some(date!(2027 - 04 - 01)), "no draws: its own date");
 }
 

@@ -14328,7 +14328,9 @@
         "recovery": [
           {
             "account_id": "kotak",
+            "allocated_paise": 2730300,
             "awaiting_paise": 683900,
+            "balance_paise": 2046400,
             "from_savings_by": "2027-07-01",
             "impact": [
               {

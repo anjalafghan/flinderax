@@ -178,6 +178,16 @@ fn shares_of_what_is_left_come_last_and_never_await() {
     assert_eq!(a.lines.iter().map(|l| (l.tier, l.funded_paise, l.awaiting_paise)).collect::<Vec<_>>(), [(FundingTier::Committed, 200_000, 0), (FundingTier::Other, 300_000, 0)]);
 }
 
+#[test]
+fn the_gap_sentence_names_promises_in_the_funding_order() {
+    // `earmarks_gap::what_is_short` lists what a gap leaves without money from the last tier up:
+    // goal money, money to move back, set-asides, fixed payments, card money. Keep it in step.
+    use EarmarkKind::*;
+    let r = |k| rank(k, None, &[]);
+    assert!(r(ToMoveBack) > r(BillSetAside) && r(BillSetAside) > r(FixedPayments) && r(FixedPayments) > r(CardMoney));
+    assert!(owner_goals().iter().all(|g| goal_tier(g) > r(ToMoveBack).0), "every goal ranks below committed money");
+}
+
 const KINDS: [EarmarkKind; 14] = [
     EarmarkKind::NeedGoal,
     EarmarkKind::Envelope,

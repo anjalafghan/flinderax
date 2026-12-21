@@ -1,19 +1,25 @@
-import type { GoalOut } from "@/services/generated";
-import { inr } from "../format";
+import type { GapImpact, GapRecovery, GoalFunding } from "@/services/generated";
+import { inr, monthAndYear } from "../format";
 
-/**
- * "₹417.16 funded of ₹1,00,000", or "₹17,603.45 of ₹1,00,000 saved" when every rupee of it is
- * backed. Every figure is the server's (ruling 2026-12-21-funded-money).
- */
-export function fundedLine(g: GoalOut): string {
-  const f = g.funding;
-  if (f && f.awaiting_paise > 0)
-    return `${inr(f.funded_paise)} funded of ${inr(g.target_paise)}`;
-  return `${inr(g.saved_paise)} of ${inr(g.target_paise)} saved`;
+// Words for funded money (ruling 2026-12-21-funded-money). Every figure is the server's.
+
+/** "₹417.16 funded of ₹1,00,000", or "₹17,603.45 of ₹1,00,000 saved" when all of it is backed. */
+export function fundedText(f: GoalFunding): string {
+  return f.awaiting_paise > 0 ? `${inr(f.funded_paise)} funded of ${inr(f.target_paise)}` : `${inr(f.allocated_paise)} of ${inr(f.target_paise)} saved`;
 }
 
-/** What the bar fills to: the funded money, so it never shows money that isn't there. */
-export function fundedPct(g: GoalOut): number {
-  const held = g.funding ? g.funding.funded_paise : g.saved_paise;
-  return g.target_paise > 0 ? Math.min(100, (held / g.target_paise) * 100) : 0;
+/** What a goal's bar fills to: funded money only, so it never shows money that isn't there. */
+export function fundedPct(f: GoalFunding): number {
+  return f.target_paise > 0 ? Math.min(100, (f.funded_paise / f.target_paise) * 100) : 0;
+}
+
+/** " Then savings backup fully funded by December 2027." for the goals one way of closing a gap moves; "" when it moves none. */
+export function thenText(r: GapRecovery, pick: (i: GapImpact) => string | null): string {
+  const moved = r.impact.filter((i) => pick(i) !== i.as_is);
+  if (moved.length === 0) return "";
+  const each = moved.map((i) => {
+    const d = pick(i);
+    return `${i.name} fully funded ${d ? `by ${monthAndYear(d)}` : "not within 5 years"}`;
+  });
+  return ` Then ${each.join("; ")}.`;
 }

@@ -38,6 +38,7 @@ export function KeptMoney({ plan }: { plan: Plan }) {
   const { needs, savings, segments: s } = plan.pots;
   const reserve = plan.accounts.find((a) => a.account_id === savings.account_id);
   // What it holds, in the order it is paid: card money, bills, then goals (ruling 2026-12-21-funded-money).
+  // A plan cached offline before funding existed has none: the list is then left out.
   const funded = plan.funding?.accounts.find((a) => a.account_id === savings.account_id);
   const goals = plan.budget?.goals?.filter((g) => g.target_paise > 0) ?? [];
   const goalTotal = goals.reduce((n, g) => n + g.target_paise, 0);
@@ -143,7 +144,7 @@ export function KeptMoney({ plan }: { plan: Plan }) {
               {savings.gap_closed_by ? `: the savings your goals don't take cover it by ${monthName(savings.gap_closed_by, plan.today)}.` : "."}
             </p>
           )}
-          {funded && funded.lines.length > 0 ? (
+          {funded && funded.lines.length > 0 && (
             <div className="flex flex-col gap-1">
               <p className="m-0 text-label-sm uppercase tracking-wider text-muted-foreground">Set aside in it, paid in this order</p>
               {funded.lines.map((l, i) => (
@@ -153,19 +154,6 @@ export function KeptMoney({ plan }: { plan: Plan }) {
                 </p>
               ))}
             </div>
-          ) : (
-            reserve &&
-            reserve.earmarks.length > 0 && (
-            <div className="flex flex-col gap-1">
-              <p className="m-0 text-label-sm uppercase tracking-wider text-muted-foreground">Set aside in it</p>
-              {reserve.earmarks.map((e, i) => (
-                <p key={i} className="m-0 flex justify-between gap-3 text-body-md text-foreground">
-                  <span>{e.label}</span>
-                  <span className="font-mono tabular-nums">{inr(e.paise)}</span>
-                </p>
-              ))}
-            </div>
-            )
           )}
           <PillLink to="/money/accounts">Review accounts</PillLink>
         </Sheet>

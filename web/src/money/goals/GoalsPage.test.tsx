@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 
 import { Toaster } from "@/components/ui/toaster";
-import type { ArchivedGoal, GoalOut, GoalsOut } from "@/services/generated";
+import type { ArchivedGoal, GoalFunding, GoalOut, GoalsOut } from "@/services/generated";
 import { renderPage } from "@/test/page";
 import { fakeFetch } from "@/money/wants/testData";
 import GoalsPage from "./GoalsPage";
@@ -13,7 +13,27 @@ afterEach(() => {
   globalThis.fetch = realFetch;
 });
 
-const goal = (over: Partial<GoalOut>): GoalOut => ({
+/** A goal all of whose saved money is backed, due on its date. */
+const backed = (g: Omit<GoalOut, "funding">): GoalFunding => ({
+  goal_id: g.id,
+  name: g.name,
+  account_id: "kotak",
+  tier: "planned",
+  target_paise: g.target_paise,
+  allocated_paise: g.saved_paise,
+  funded_paise: g.saved_paise,
+  awaiting_paise: 0,
+  available_paise: g.protected ? 0 : g.saved_paise,
+  protected: g.protected,
+  forecast: { outlook: "on_time", funded_by: g.ready_by, deadline: g.ready_by, behind_this_month: false, text: "Fully funded by Mar 2027, the month it is due." },
+});
+
+const goal = ({ funding, ...over }: Partial<GoalOut>): GoalOut => {
+  const g = { ...base, ...over };
+  return { ...g, funding: funding ?? backed(g) };
+};
+
+const base: Omit<GoalOut, "funding"> = {
   id: "g1",
   name: "Laptop",
   bucket: "wants",
@@ -43,14 +63,12 @@ const goal = (over: Partial<GoalOut>): GoalOut => ({
   untaken_paise: 0,
   ready_by: "2027-03-01",
   back_on_track_by: null,
-  funding: null,
-  ...over,
-});
+};
 
 const noSummary: GoalsOut["summary"] = { months_covered_tenths: null, saved_paise: 0, funded_paise: 0, target_paise: 0, active: 0, fill_order: [] };
 
 function serve(goals: GoalOut[], archived: ArchivedGoal[] = [], summary: GoalsOut["summary"] = noSummary, more: Partial<GoalsOut> = {}) {
-  const out: GoalsOut = { goals, reserve: null, accounts: [], recovery: [], summary, ...more };
+  const out: GoalsOut = { goals, reserve: null, recovery: [], summary, ...more };
   const f = fakeFetch(
     { "/api/goals": out, "/api/goals/archived": archived, "/api/accounts": [{ account_id: "hdfc", name: "HDFC" }], "/api/dashboard/summary": { today: "2026-12-15" } },
     (url) => (url.endsWith("/create") ? { goal_id: "new", status: true } : { status: true }),
@@ -91,10 +109,11 @@ describe("GoalsPage", () => {
     expect(tiles.textContent).toContain("across 1 goal");
   });
 
-  test("each goal reads saved of target, a month's share and when it is ready", async () => {
+  test("each goal reads saved of target, a month's share and when it is fully funded", async () => {
     serve([goal({})]);
     page();
-    expect(await screen.findByText("₹40,000 of ₹1,20,000 saved · ₹20,000 a month · ready by March")).toBeTruthy();
+    expect(await screen.findByText("₹40,000 of ₹1,20,000 saved · ₹20,000 a month")).toBeTruthy();
+    expect(screen.getByText("Fully funded by Mar 2027, the month it is due.")).toBeTruthy();
   });
 
   test("a goal partly promised elsewhere: funded of target, what is allocated and awaiting, and when it is fully funded", async () => {
@@ -128,20 +147,11 @@ describe("GoalsPage", () => {
         },
       },
     });
-    const kotak = {
+    const recovery = {
       account_id: "kotak",
       name: "Kotak savings",
       balance_paise: 5_722_109,
       allocated_paise: 8_064_837,
-      funded_paise: 5_722_109,
-      awaiting_paise: 2_342_728,
-      overdrawn_paise: 0,
-      available_paise: 0,
-      lines: [],
-    };
-    const recovery = {
-      account_id: "kotak",
-      name: "Kotak savings",
       awaiting_paise: 2_342_728,
       overdrawn_paise: 0,
       from_savings_by: "2028-01-01",
@@ -150,7 +160,7 @@ describe("GoalsPage", () => {
       impact: [{ goal_id: "b", name: "savings backup", as_is: "2028-01-01", after_transfer: "2027-12-01", after_reduce: "2028-01-01" }],
       text: "",
     };
-    serve([backup], [], { ...noSummary, active: 1, saved_paise: 2_384_444, funded_paise: 41_716, target_paise: 10_000_000, fill_order: ["b"] }, { accounts: [kotak], recovery: [recovery] });
+    serve([backup], [], { ...noSummary, active: 1, saved_paise: 2_384_444, funded_paise: 41_716, target_paise: 10_000_000, fill_order: ["b"] }, { recovery: [recovery] });
     page();
     const card = (await screen.findByRole("heading", { name: "savings backup" })).closest("li") as HTMLElement;
     expect(within(card).getByText("₹417.16 funded of ₹1,00,000 · ₹106.57 a month")).toBeTruthy();

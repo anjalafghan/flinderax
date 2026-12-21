@@ -14,7 +14,6 @@ use time::Date;
 
 use super::calendar::{add_months, clamped, first_of_month, month_index};
 use super::envelopes;
-use super::how::format_inr;
 use super::input::{GoalBucket, GoalIn};
 use crate::validate;
 
@@ -311,15 +310,11 @@ pub fn goal_plan(goals: &[GoalIn], savings: i64, today: Date) -> Vec<GoalPlan> {
         } else {
             0
         };
-        // When it is reached, and so "Move the date to", comes from the funding forecast's walk
-        // (`funding_ahead.rs`, ruling 2026-12-21-funded-money): this month's share alone says
-        // nothing about the months after it, when goals above it fill and hand their share on.
+        // A goal behind this month is told what to do by the funding forecast (`funding_ahead.rs`,
+        // ruling 2026-12-21-funded-money), from the months after this one: when goals above it fill
+        // and hand their share on it may still make its date, which this month's share can't say.
         let reached_by = None;
         let mut fixes = Vec::new();
-        if status == GoalStatus::Behind {
-            fixes.push(format!("Put in {} more a month", format_inr(needs - give)));
-            fixes.push("Move it higher in the list".to_string());
-        }
         let back_on_track_by = back_on_track(&d, done, today);
         if d.total > 0 && d.unpaced && !done {
             fixes.push("Refills once the goals above it are full".to_string());

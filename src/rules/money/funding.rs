@@ -76,6 +76,13 @@ pub struct AccountFunding {
     pub lines: Vec<FundingLine>,
 }
 
+impl AccountFunding {
+    /// What it holds less than it promises: awaiting money plus any overdraft (`gap.paise`).
+    pub fn gap_paise(&self) -> i64 {
+        self.awaiting_paise.saturating_add(self.overdrawn_paise)
+    }
+}
+
 /// When a goal is projected to be fully funded (`funding_ahead.rs`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ts_rs::TS, Default)]
 #[serde(rename_all = "snake_case")]
@@ -193,6 +200,15 @@ pub(crate) struct Claim {
     pub paise: i64,
 }
 
+impl Claim {
+    /// Goal `g` holding `paise`, ranked as its earmark is (`goals`: the plan's order).
+    pub(crate) fn goal(g: &GoalPlan, goals: &[GoalPlan], paise: i64) -> Claim {
+        let kind = EarmarkKind::of_goal(g.bucket);
+        let (tier, order) = rank(kind, Some(&g.id), goals);
+        Claim { tier, order, kind, label: g.name.clone(), ref_id: Some(g.id.clone()), paise: paise.max(0) }
+    }
+}
+
 /// The claims of an account's earmarks.
 pub(crate) fn claims(a: &AccountEarmarks, goals: &[GoalPlan]) -> Vec<Claim> {
     a.earmarks
@@ -259,7 +275,7 @@ pub fn funding(accounts: &[AccountEarmarks], goals: &[GoalPlan]) -> FundingOut {
             let line = accounts.iter().find_map(|a| {
                 a.lines
                     .iter()
-                    .find(|l| matches!(l.kind, EarmarkKind::NeedGoal | EarmarkKind::Envelope) && l.ref_id.as_deref() == Some(g.id.as_str()))
+                    .find(|l| l.kind.is_goal() && l.ref_id.as_deref() == Some(g.id.as_str()))
                     .map(|l| (a.account_id.clone(), l))
             });
             let (account_id, allocated, funded) = match line {

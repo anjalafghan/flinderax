@@ -271,11 +271,7 @@ pub fn runway(i: &PlanInput, p: &Plan) -> Runway {
         let backed = a
             .lines
             .iter()
-            .filter(|l| match l.kind {
-                super::earmarks::EarmarkKind::NeedGoal => l.ref_id.as_ref().is_some_and(|id| b.goals.iter().any(|g| g.emergency && g.id == *id)),
-                super::earmarks::EarmarkKind::Locked => locked,
-                _ => false,
-            })
+            .filter(|l| l.tier == super::funding::FundingTier::Emergency || (locked && l.kind == super::earmarks::EarmarkKind::Locked))
             .map(|l| l.funded_paise)
             .fold(0i64, i64::saturating_add);
         cash = cash.saturating_add(backed);

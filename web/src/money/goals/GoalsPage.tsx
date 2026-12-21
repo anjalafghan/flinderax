@@ -12,20 +12,12 @@ import { usePlan } from "../api";
 import { inr, monthName } from "../format";
 import { useArchiveGoal, useArchivedGoals, useBoughtGoal, useContribute, useGoals, useSkipGoal, useUnarchiveGoal } from "./api";
 import { AwaitingLine, ForecastLine, FundingGaps } from "./Funding";
-import { fundedLine, fundedPct } from "./funded";
+import { fundedPct, fundedText } from "./funded";
 import { GoalForm } from "./GoalForm";
 
-/**
- * "₹40,000 of ₹1,20,000 saved · ₹20,000 a month", or "₹417.16 funded of ₹1,00,000" when part of
- * it is promised elsewhere. When it is fully funded is the forecast's line. Every figure is the
- * server's.
- */
-function goalLine(g: GoalOut, today: string): string {
-  const parts = [fundedLine(g)];
-  if (g.this_month_paise > 0) parts.push(`${inr(g.this_month_paise)} a month`);
-  // Without a forecast (an older server), its ready month.
-  if (!g.funding && !g.ready && g.ready_by) parts.push(`ready by ${monthName(g.ready_by, today)}`);
-  return parts.join(" · ");
+/** "₹40,000 of ₹1,20,000 saved · ₹20,000 a month", or "₹417.16 funded of ₹1,00,000 · …" when part of it is promised elsewhere. */
+function goalLine(g: GoalOut): string {
+  return g.this_month_paise > 0 ? `${fundedText(g.funding)} · ${inr(g.this_month_paise)} a month` : fundedText(g.funding);
 }
 
 function ContributeForm({ goal, onDone }: { goal: GoalOut; onDone: () => void }) {
@@ -73,7 +65,7 @@ function GoalItem({ goal, today }: { goal: GoalOut; today: string }) {
   const skip = useSkipGoal();
   const bought = useBoughtGoal();
   const skipped = goal.status === "skipped";
-  const pct = fundedPct(goal);
+  const pct = fundedPct(goal.funding);
 
   const onArchive = () =>
     archive.submit({ goal_id: goal.id }, () =>
@@ -89,10 +81,10 @@ function GoalItem({ goal, today }: { goal: GoalOut; today: string }) {
         {goal.ready && <span className="shrink-0 text-label-sm text-foreground">Ready to buy</span>}
         {skipped && <span className="shrink-0 text-label-sm text-muted-foreground">Skipped this month</span>}
       </div>
-      <p className="m-0 font-mono text-body-sm tabular-nums text-foreground">{goalLine(goal, today)}</p>
-      <AwaitingLine goal={goal} />
+      <p className="m-0 font-mono text-body-sm tabular-nums text-foreground">{goalLine(goal)}</p>
+      <AwaitingLine f={goal.funding} />
       <Bar pct={pct} accent={goal.ready ? "emerald" : "ink"} />
-      <ForecastLine goal={goal} />
+      <ForecastLine f={goal.funding} />
       {goal.protected && <p className="text-body-sm">Protected · explicit withdrawals only</p>}
       {goal.refill_left_paise > 0 && !goal.back_on_track_by && <p className="text-body-sm">{inr(goal.refill_left_paise)} left to refill · No refill date yet</p>}
       {goal.back_on_track_by && (
@@ -247,7 +239,7 @@ export default function GoalsPage() {
           </p>
         )}
         {goals.data && list.length > 0 && <Summary out={goals.data} />}
-        {goals.data && <FundingGaps recovery={goals.data.recovery} accounts={goals.data.accounts} />}
+        {goals.data && <FundingGaps recovery={goals.data.recovery} />}
         {goals.data && list.length === 0 && !adding && <p className="m-0 text-body-md text-muted-foreground">No goals yet.</p>}
         {list.length > 0 && (
           <ul className="m-0 flex list-none flex-col gap-3 p-0">

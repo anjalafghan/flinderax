@@ -34,7 +34,7 @@ use crate::{
         money::{
             calendar::{add_months, clamped},
             earmarks::AccountEarmarks,
-            funding::{AccountFunding, GoalFunding},
+            funding::GoalFunding,
             funding_ahead::GapRecovery,
             goals::{GoalPlan, GoalStatus},
             input::{GoalBucket, Role},
@@ -67,7 +67,7 @@ pub struct GoalOut {
     pub safety_net: bool,
     /// Allocated, funded and awaiting, and when it is projected fully funded (ruling
     /// 2026-12-21-funded-money).
-    pub funding: Option<GoalFunding>,
+    pub funding: GoalFunding,
 }
 
 #[derive(Debug, Clone, Serialize, ts_rs::TS)]
@@ -75,8 +75,6 @@ pub struct GoalsOut {
     pub goals: Vec<GoalOut>,
     /// The reserve's earmarks (what it holds for the goals kept there); none without a reserve.
     pub reserve: Option<AccountEarmarks>,
-    /// Each account holding goal money: its balance, what it promises, and what of that is backed.
-    pub accounts: Vec<AccountFunding>,
     /// How each account's gap can close (none when every promise is backed).
     pub recovery: Vec<GapRecovery>,
     pub summary: GoalsSummary,
@@ -142,6 +140,7 @@ pub async fn list(State(state): State<AppState>, Extension((user_id, _)): User) 
         .iter()
         .filter_map(|g| {
             let m = meta.iter().find(|m| m.goal_id == g.id)?;
+            let funding = p.plan.funding.goal(&g.id)?.clone();
             Some(GoalOut {
                 // An envelope pauses any time (after the move its money comes back out, S3-9); a
                 // need can be skipped until its money has gone to the reserve, or when kept.
@@ -153,16 +152,14 @@ pub async fn list(State(state): State<AppState>, Extension((user_id, _)): User) 
                 repeat_months: m.repeat_months,
                 hold: m.hold.clone(),
                 safety_net: m.safety_net,
-                funding: p.plan.funding.goal(&g.id).cloned(),
+                funding,
             })
         })
         .collect();
     let reserve = p.plan.accounts.iter().find(|a| a.role == Role::Reserve).cloned();
     let summary = summary_of(&p.input, &p.plan);
-    let holds_goals = |a: &AccountFunding| p.plan.funding.goals.iter().any(|g| g.account_id.as_deref() == Some(a.account_id.as_str()));
-    let accounts = p.plan.funding.accounts.iter().filter(|a| holds_goals(a)).cloned().collect();
     let recovery = p.plan.funding.recovery.clone();
-    Ok(Json(GoalsOut { goals, reserve, accounts, recovery, summary }))
+    Ok(Json(GoalsOut { goals, reserve, recovery, summary }))
 }
 
 #[derive(Deserialize, ts_rs::TS)]

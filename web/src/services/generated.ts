@@ -1425,7 +1425,11 @@ text: string, };
 
 export type GoalOutlook = "done" | "on_time" | "late" | "open" | "unknown";
 
-export type GapRecovery = { account_id: string, name: string, awaiting_paise: number, overdrawn_paise: number, 
+export type GapRecovery = { account_id: string, name: string, balance_paise: number, 
+/**
+ * What it promises: cards, bills and goals.
+ */
+allocated_paise: number, awaiting_paise: number, overdrawn_paise: number, 
 /**
  * The first of the money month whose move closes it from monthly savings; none when savings
  * don't go to this account or it is not closed within the forecast.
@@ -1743,10 +1747,6 @@ export type GoalsOut = { goals: Array<GoalOut>,
  */
 reserve: AccountEarmarks | null, 
 /**
- * Each account holding goal money: its balance, what it promises, and what of that is backed.
- */
-accounts: Array<AccountFunding>, 
-/**
  * How each account's gap can close (none when every promise is backed).
  */
 recovery: Array<GapRecovery>, summary: GoalsSummary, };
@@ -1796,7 +1796,7 @@ safety_net: boolean,
  * Allocated, funded and awaiting, and when it is projected fully funded (ruling
  * 2026-12-21-funded-money).
  */
-funding: GoalFunding | null, id: string, name: string, bucket: GoalBucket, target_paise: number, 
+funding: GoalFunding, id: string, name: string, bucket: GoalBucket, target_paise: number, 
 /**
  * Contributions less draws.
  */

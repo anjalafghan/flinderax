@@ -47,7 +47,8 @@ pub(super) fn tapped_causes(input: &PlanInput, account_id: &str, short: i64) -> 
 /// What a gap of `short` leaves without money: the funding order (`funding.rs`) read from its
 /// last tier up, so goal money first, then money taken back to move, set-asides, fixed payments,
 /// and card money last (card bills are paid first, ruling 2026-12-21-funded-money). "goal money
-/// and bill set-asides".
+/// and bill set-asides". `funding_tests::the_gap_sentence_names_promises_in_the_funding_order`
+/// keeps this list in step with the funding order.
 pub(super) fn what_is_short(marks: &[Earmark], short: i64) -> String {
     let order: [(&[EarmarkKind], &str); 5] = [
         (&[EarmarkKind::NeedGoal, EarmarkKind::Envelope], "goal money"),
