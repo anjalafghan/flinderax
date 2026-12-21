@@ -86,13 +86,20 @@ All fonts are self-hosted (`web/src/fonts`, `web/src/joy/fonts`); the CSP allows
   revealed cards) use `.surface-enter` (240ms, same curve). Nothing moves layout. No animation library:
   Magic UI and `motion` were removed on 7 Dec 2026; use shadcn/ui primitives (`components/ui`) for behaviour.
 
+## Logo
+
+Use the lowercase Smile wordmark (`next/web/src/layout/joy.svg`) in the sidebar and phone header,
+including Us. The two dots and the curve of the j form a smile. Use that j on its own for sign-in,
+the favicon and notification badge. Both forms sit directly on the surface in white on dark and
+ink on light, with no tile, border or shadow. Home-screen icons use the white j on near-black.
+
 ## Layout
 
-- **Desktop shell:** a 240px sidebar (mark, "joy", theme toggle; the five sections as pills with the open
+- **Desktop shell:** a 240px sidebar (joy wordmark, theme toggle; the five sections as pills with the open
   one's pages nested on a hairline; Settings; the couple's photo or a heart with "Both of you" and
   "Mon, 7 Dec · 23d left" at the foot), then an 80px top bar: "Today · Monday, 7 December", a search box
   (max 448px) and the outlined "Log Spending" pill.
-- **Phone shell:** a sticky top bar (heart mark, "joy · Mon, 7 Dec", Settings, Log Spending), the open
+- **Phone shell:** a sticky top bar (joy wordmark, date and theme toggle), the open
   section's pages as pills under it, and a five-tab bottom bar whose active item is an inverted 10px tile.
 - **Today:** the hero (latest kept-date photo in greyscale under a scrim, or a plain card; status pill, the
   working, the days-left ring, safe to spend, Personal and Dates boxes, the pay-period bar); the brief (col 7)

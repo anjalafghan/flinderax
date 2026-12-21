@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { HEAD_EXTRAS } from "../head-extras";
 
@@ -21,13 +21,17 @@ describe("web app manifest (installable on a phone's home screen)", () => {
     expect(sizes).toContain("512x512");
   });
 
-  test("every icon file exists", () => {
-    for (const icon of manifest().icons as { src: string }[]) {
-      expect(
-        existsSync(path.join(root, "public", icon.src.replace(/^\//, ""))),
-        icon.src,
-      ).toBe(true);
+  test("the icons and share preview have their advertised dimensions", () => {
+    const dimensions = (src: string) => {
+      const png = readFileSync(path.join(root, "public", src));
+      return `${png.readUInt32BE(16)}x${png.readUInt32BE(20)}`;
+    };
+    for (const icon of manifest().icons as { src: string; sizes: string }[]) {
+      expect(dimensions(icon.src), icon.src).toBe(icon.sizes);
     }
+    expect(dimensions("apple-touch-icon.png")).toBe("180x180");
+    expect(dimensions("badge-96.png")).toBe("96x96");
+    expect(dimensions("og-image.png")).toBe("1200x630");
   });
 
   test("the built page links it and an iOS home-screen icon", () => {
@@ -43,9 +47,9 @@ describe("web app manifest (installable on a phone's home screen)", () => {
   });
 
   test("index.html itself does not name them (the bundler would try to resolve the paths)", () => {
-    expect(readFileSync(path.join(root, "index.html"), "utf8")).not.toContain(
-      "manifest.webmanifest",
-    );
+    const html = readFileSync(path.join(root, "index.html"), "utf8");
+    expect(html).not.toContain("manifest.webmanifest");
+    expect(html).not.toContain("apple-touch-icon");
   });
 
   test("the service worker does not cache the manifest as an app file", () => {

@@ -7,7 +7,6 @@ import { Eye, EyeOff } from "lucide-react";
 import { toast } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
 import { ModeToggle } from "@/components/ui/mode-toggle";
-import { JoyMark } from "@/layout/JoyMark";
 import api from "@/services/api";
 import { useAuth } from "@/context/AuthContext";
 import { cn } from "@/utils/cn";
@@ -166,7 +165,7 @@ export default function AuthPage() {
       </div>
       <div className="surface-enter w-full max-w-[380px]">
         <div className="mb-8 flex flex-col items-center text-center">
-          <JoyMark className="h-[72px] w-[72px] rounded-xl" />
+          <span aria-hidden className="joy-symbol size-16" />
           <h1 className="large-title mt-5">{login_ ? "Sign in to joy" : "Create your account"}</h1>
           <p className="mt-2 max-w-[30ch] text-[17px] leading-[22px] text-muted-foreground">
             {login_

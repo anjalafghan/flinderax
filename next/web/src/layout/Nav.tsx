@@ -3,7 +3,6 @@ import { Heart, Plus, type LucideIcon } from "lucide-react";
 
 import { cn } from "@/utils/cn";
 import { ModeToggle } from "@/components/ui/mode-toggle";
-import { JoyMark } from "@/layout/JoyMark";
 import { useJarHead, type JarHead } from "@/layout/jarHead";
 import { SubTabs } from "@/layout/SubTabs";
 import { preloadDates } from "@/joy/preload";
@@ -87,15 +86,8 @@ function Sidebar() {
     <aside className="fixed inset-y-0 left-0 z-40 hidden w-60 flex-col justify-between gap-6 border-r border-separator bg-sidebar p-6 lg:flex">
       <div className="flex min-h-0 flex-col gap-8">
         <div className="flex items-center justify-between gap-2 px-2">
-          <Link to="/" className="inline-flex items-center gap-3 no-underline" aria-label="joy, today">
-            {us ? (
-              <span aria-hidden className="flex h-8 w-8 items-center justify-center rounded-pill border border-separator bg-raised">
-                <Heart className="h-[17px] w-[17px] fill-current text-accent-red" />
-              </span>
-            ) : (
-              <JoyMark className="h-9 w-9 rounded-xl" />
-            )}
-            <span className={cn("tracking-tight text-foreground", us ? `${HAND} text-[22px] tracking-wide` : "text-card-title")}>joy</span>
+          <Link to="/" className="inline-flex min-h-11 items-center" aria-label="joy, today">
+            <span aria-hidden className="joy-wordmark" />
           </Link>
           <ModeToggle className="-mr-2 h-11 w-11 text-muted-foreground hover:text-foreground" />
         </div>
@@ -203,13 +195,8 @@ export function Nav() {
       )}
       <header className="sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-separator bg-sidebar px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))] lg:hidden">
         <Link to="/" className="inline-flex min-h-11 min-w-0 items-center gap-2.5 no-underline" aria-label="joy, today">
-          <span aria-hidden className="flex h-7 w-7 shrink-0 items-center justify-center rounded-pill border border-separator bg-raised text-foreground">
-            <Heart className="h-[15px] w-[15px] fill-current" />
-          </span>
-          <span className="min-w-0 truncate">
-            <span className="text-card-title tracking-tight text-foreground">joy</span>
-            <span className="ml-1.5 text-body-sm text-muted-foreground">· {todayLabel(false)}</span>
-          </span>
+          <span aria-hidden className="joy-wordmark" />
+          <span className="truncate text-body-sm text-muted-foreground">· {todayLabel(false)}</span>
         </Link>
         <ModeToggle className="text-muted-foreground hover:text-foreground" />
       </header>

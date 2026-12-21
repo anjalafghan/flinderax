@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-3 -3 234 138" fill="currentColor">
+  <title>joy</title>
+  <circle cx="16" cy="18" r="12"/>
+  <circle cx="62" cy="12" r="12"/>
+  <path d="M51 33H73V63C73 86 58 101 36 101C17 101 3 90 0 72L21 67C23 76 29 81 36 81C45 81 51 75 51 63Z"/>
+  <circle cx="115" cy="67" r="24.5" fill="none" stroke="currentColor" stroke-width="20"/>
+  <path d="M150 33H174L190 75L205 33H228L197 110C191 125 183 132 168 132H157V113H166C172 113 175 111 178 104L179 101Z"/>
+</svg>

@@ -9,7 +9,7 @@ DIST="$1"
 OUT="$2"
 rm -rf "$OUT"
 mkdir -p "$OUT"
-for f in keepsakes fonts joy-fonts pdf-worker.mjs og-image.png apple-touch-icon.png icon-192.png icon-512.png; do
+for f in keepsakes fonts joy-fonts pdf-worker.mjs og-image.png apple-touch-icon.png badge-96.png icon-192.png icon-512.png; do
   if [ -e "$DIST/$f" ]; then mv "$DIST/$f" "$OUT/$f"; fi
 done
 # A fixed time (works with GNU and BSD touch): a rebuild with the same files gives the same layer.

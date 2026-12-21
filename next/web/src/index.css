@@ -381,11 +381,27 @@
     font-weight: 600;
     letter-spacing: -0.02em;
   }
-  .wordmark {
-    font-family: var(--font-display);
-    font-style: normal;
-    font-weight: 700;
-    letter-spacing: -0.03em;
+  /* Smile is transparent around the lettering in both themes. */
+  .joy-wordmark,
+  .joy-symbol {
+    display: block;
+    flex: none;
+    background-color: hsl(var(--foreground));
+  }
+  .dark .joy-wordmark,
+  .dark .joy-symbol {
+    background-color: white;
+  }
+  .joy-wordmark {
+    height: 30px;
+    aspect-ratio: 234 / 138;
+    mask: url("./layout/joy.svg") center / contain no-repeat;
+  }
+  .joy-symbol {
+    mask: url("../public/favicon.svg") center / contain no-repeat;
+  }
+  @media (min-width: 1024px) {
+    .joy-wordmark { height: 36px; }
   }
   /* Big figures: IBM Plex Sans, tabular. */
   .font-serif-num,

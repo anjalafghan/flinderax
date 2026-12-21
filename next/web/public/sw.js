@@ -162,7 +162,7 @@ self.addEventListener("push", (e) => {
     self.registration.showNotification(m.title || "joy", {
       body: m.body || "",
       icon: "/icon-192.png",
-      badge: "/icon-192.png",
+      badge: "/badge-96.png",
       data: { url: m.url || "/" },
     }),
   );
