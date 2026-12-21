@@ -30,7 +30,7 @@ use crate::{
         error::{bad_request, invalid_field, not_found, unprocessable, AppError},
     },
     rules::{
-        dates::parse_ymd_prefix,
+        dates::{parse_year_month, parse_ymd_prefix},
         money::{
             calendar::{add_months, clamped},
             earmarks::AccountEarmarks,
@@ -394,6 +394,36 @@ pub struct SkipPayload {
     pub goal_id: String,
     /// true skips this pay period; false puts it back.
     pub skip: bool,
+    /// `2027-06`: a later month's pay period instead of this one (the period whose money is that
+    /// month's). Left out, or this month: this pay period, as before.
+    #[serde(default)]
+    pub month: Option<String>,
+}
+
+/// The start (the skip key) of the pay period whose money is month index `month`, if any period is.
+fn period_start_of(input: &crate::rules::money::input::PlanInput, month: i32) -> Option<Date> {
+    use crate::rules::money::{budget::money_month_for, calendar::{first_of_month, pay_period}};
+    let first = first_of_month(month);
+    [first.replace_day(15).ok()?, first, first_of_month(month + 1).previous_day()?]
+        .into_iter()
+        .map(|d| pay_period(d, &input.incomes).start)
+        .find(|start| money_month_for(input, *start) == month)
+}
+
+/// A later pay period skipped ahead of time, or put back (F-I3 b, ahead of time): only the
+/// skip row and the dated target move; no money has gone anywhere for that period yet.
+async fn skip_ahead(state: &AppState, user_id: &str, goal_id: &str, key: &str, skip: bool) -> Result<Response, AppError> {
+    let (mut tx, _) = begin_write(state, user_id).await?;
+    let Some(goal) = db::goal_meta(&mut tx, user_id, key, Some(goal_id)).await?.pop() else { return Err(not_found("Goal not found")) };
+    if goal.skipped == skip {
+        return Ok(DONE.into_response());
+    }
+    db::set_skipped(&mut tx, goal_id, key, skip, state.now()).await?;
+    if let Some(d) = goal.target_date.as_deref().and_then(parse_ymd_prefix) {
+        db::set_target_date(&mut tx, goal_id, &shift(d, if skip { 1 } else { -1 })).await?;
+    }
+    finish_write(state, user_id, tx).await?;
+    Ok(DONE.into_response())
 }
 
 /// `POST /api/goals/skip`: skip a goal for this pay period, or undo that. Skipping puts nothing in
@@ -404,7 +434,17 @@ pub struct SkipPayload {
 /// An envelope (a want) is the envelope's own rule (S3-9, `wants::decide`): skipping is its pause
 /// (after the move, one take back to move back), putting it back is its resume.
 pub async fn skip(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<SkipPayload>) -> Result<Response, AppError> {
-    let (input, _) = plan_for(&state, &user_id).await?;
+    let (input, plan) = plan_for(&state, &user_id).await?;
+    if let Some(m) = p.month.as_deref() {
+        let Some(month) = parse_year_month(m) else { return Ok(invalid_field("month", "month must look like 2027-06")) };
+        let Some(start) = period_start_of(&input, month) else { return Ok(invalid_field("month", "No pay period is that month's")) };
+        if start < plan.period.start {
+            return Ok(invalid_field("month", "That month has passed"));
+        }
+        if start > plan.period.start {
+            return skip_ahead(&state, &user_id, &p.goal_id, &start.to_string(), p.skip).await;
+        }
+    }
     if let Some(g) = input.goals.iter().find(|g| g.id == p.goal_id && g.bucket == GoalBucket::Wants) {
         if g.skipped == p.skip {
             return Ok(DONE.into_response());

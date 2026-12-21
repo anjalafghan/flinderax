@@ -115,6 +115,12 @@ export const WRITE_PATHS = [
   // money_payment_save and money_payment_end: a fixed payment (ending one never deletes it).
   "/api/plan/commitment/create",
   "/api/plan/commitment/update",
+  // money_payment_delete: a fixed payment removed for good (switched-off duplicates).
+  "/api/plan/commitment/delete",
+  // money_goal_save, money_goal_put_away, money_goal_skip: a goal changed, put away or skipped.
+  "/api/goals/update",
+  "/api/goals/archive",
+  "/api/goals/skip",
   // money_card_days: a card's statement and due day (the rest of the card is sent back as read).
   "/api/card/update",
   // money_card_days and money_card_bill read a card through POSTs that change nothing.

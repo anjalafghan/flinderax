@@ -163,6 +163,27 @@ describe("payment tools", () => {
     expect(posts(calls)[0]!.b).toMatchObject({ commitment_id: "ac", end_month: thisMonth(new Date()), card_id: "main" });
   });
 
+  test("save switches a payment back on, keeping the rest", async () => {
+    const calls: Call[] = [];
+    const { call } = await connect(["money:read", "money:write"], calls);
+    await call("money_payment_save", { commitment_id: "ac", active: false });
+    await call("money_payment_save", { commitment_id: "ac", active: true });
+    expect(posts(calls)[0]!.b).toMatchObject({ commitment_id: "ac", label: "AC EMI", amount_paise: 381500, active: false });
+    expect(posts(calls)[1]!.b).toMatchObject({ active: true, end_month: "2027-01" });
+  });
+
+  test("delete removes one payment by id, keyed; an unknown id sends nothing", async () => {
+    const calls: Call[] = [];
+    const { call, tools } = await connect(["money:read", "money:write"], calls);
+    expect(tools).toContain("money_payment_delete");
+    const res = await call("money_payment_delete", { commitment_id: "ac" });
+    expect(res.content[0]!.text).toBe("Deleted AC EMI.");
+    expect(posts(calls)).toEqual([{ m: "POST", p: "/api/plan/commitment/delete", k: "mcp-payment-delete:ac", b: { id: "ac" } }]);
+    const missing = await call("money_payment_delete", { commitment_id: "nope" });
+    expect(missing.isError).toBe(true);
+    expect(posts(calls)).toHaveLength(1);
+  });
+
   test("card days set the statement and due day, keeping the rest of the card", async () => {
     const calls: Call[] = [];
     const { call } = await connect(["money:read", "money:write"], calls);

@@ -7,6 +7,7 @@ import { registerCustomDates } from "./custom.ts";
 import { registerDateGroups, rupees } from "./dates.ts";
 import { registerQuery } from "./query.ts";
 import { registerPayments } from "./payments.ts";
+import { registerGoals } from "./goals.ts";
 import { registerRestored } from "./restored.ts";
 import { DATES, MONEY, allowed, prompt, tool, type Ctx } from "./register.ts";
 import { CATEGORIES, SORT_INBOX_PROMPT, maskDigits, shortHash } from "./inbox.ts";
@@ -27,6 +28,7 @@ export function buildServer(client: JoyClient, scopes?: string[]): McpServer {
   registerInbox(ctx);
   registerMoneyWrites(ctx);
   registerPayments(ctx);
+  registerGoals(ctx);
   registerRestored(ctx);
   registerCustomDates(ctx);
   registerDateGroups(ctx);

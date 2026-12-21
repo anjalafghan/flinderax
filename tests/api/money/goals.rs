@@ -161,6 +161,43 @@ async fn a_goal_is_skipped_and_put_back() {
     assert_eq!((back["target_date"].clone(), back["this_month_paise"].clone()), (before["target_date"].clone(), before["this_month_paise"].clone()));
 }
 
+/// A later month is skipped ahead of time (`month`): only that pay period's skip row and the date
+/// move, this month is untouched; again is a no-op, putting it back undoes it, a passed month or a
+/// bad one is refused, and this month's own `month` is the ordinary skip.
+#[tokio::test]
+async fn a_later_month_is_skipped_ahead() {
+    let t = app().await;
+    let s = person(&t).await;
+    seed(&t, &s).await;
+    let other = person(&t).await;
+    let want = create(&t, &s, json!({"name": "Clothes", "target_paise": 220_000, "target_date": "2027-06-10", "bucket": "wants"})).await;
+    let need = create(&t, &s, json!({"name": "Backup", "target_paise": 5_000_000, "target_date": "2027-09-01"})).await;
+    let skips = |id: &str, key: &str| format!("SELECT COUNT(*) FROM goal_skips WHERE goal_id = '{id}' AND period_key LIKE '{key}'");
+    let before = find(&goals(&t, &s).await, &want).clone();
+
+    assert_eq!(post_as(&t, &other, "/api/goals/skip", json!({"goal_id": want, "skip": true, "month": "2027-01"})).await.status, StatusCode::NOT_FOUND);
+    for id in [&want, &need] {
+        ok(&t, &s, "/api/goals/skip", json!({"goal_id": id, "skip": true, "month": "2027-01"})).await;
+        ok(&t, &s, "/api/goals/skip", json!({"goal_id": id, "skip": true, "month": "2027-01"})).await;
+        assert_eq!((t.scalar(&skips(id, "%")).await, t.scalar(&skips(id, "2027-01-01")).await), (1, 1), "the January pay period, once");
+    }
+    let g = goals(&t, &s).await;
+    let (w, n) = (find(&g, &want), find(&g, &need));
+    assert_eq!((w["target_date"].as_str(), n["target_date"].as_str()), (Some("2027-07-10"), Some("2027-10-01")), "each a month later, once");
+    assert_eq!((w["status"].clone(), w["this_month_paise"].as_i64().unwrap() > 0), (before["status"].clone(), true), "this month is untouched: {w}");
+
+    ok(&t, &s, "/api/goals/skip", json!({"goal_id": want, "skip": false, "month": "2027-01"})).await;
+    assert_eq!(t.scalar(&skips(&want, "%")).await, 0);
+    assert_eq!(find(&goals(&t, &s).await, &want)["target_date"], "2027-06-10");
+
+    for bad in ["2026-09", "June", "2027-13"] {
+        let r = post_as(&t, &s, "/api/goals/skip", json!({"goal_id": want, "skip": true, "month": bad})).await;
+        assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{bad}: {}", r.text);
+    }
+    ok(&t, &s, "/api/goals/skip", json!({"goal_id": want, "skip": true, "month": "2026-10"})).await;
+    assert_eq!(find(&goals(&t, &s).await, &want)["status"], "skipped", "this month's own month is the ordinary skip");
+}
+
 /// Review focus 4: once this period's money for a need goal has gone to the reserve it is saved,
 /// so it can no longer be skipped (the old rule). A need kept in the spending account still can be.
 /// (S3-9: an envelope goes through the envelope pause instead, `money::wants`.)

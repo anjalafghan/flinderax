@@ -1,5 +1,6 @@
 // Fixed payments and card bills through the connector (payments model, S6-R1): add or change a
-// payment (want or need, who pays it, when it ends, a pause), end one without deleting it, set a
+// payment (want or need, who pays it, when it ends, a pause, switched off or on), end one without
+// deleting it, delete one, set a
 // card's statement and due days, and read a card bill's split. Every write needs "Change money"
 // (money:write) and is keyed, so a retry is done once; the server audits it.
 import { z } from "zod";
@@ -74,7 +75,7 @@ export function registerPayments(ctx: Ctx) {
       write: true,
       fallback: "Could not save that fixed payment.",
       description:
-        "Add a fixed payment, or change one (give commitment_id from money_summary or the payments list; what you leave out stays). amount_rupees as typed ('3,815'); bucket: needs, wants or savings (a card EMI is savings, paid by its card); category as the app files it (a card-paid want's swipes of that category pay it down); paid by an account (paid_by_account_id) or a card (paid_by_card_id, monthly payments only), not both; spread true for a budget paid in bits through the month by debits of its category (office travel; monthly only); end_month '2027-01' is its last payment; paused_until '2027-01' counts nothing through that month ('' clears). Ask the person first.",
+        "Add a fixed payment, or change one (give commitment_id from money_summary or the payments list; what you leave out stays). amount_rupees as typed ('3,815'); bucket: needs, wants or savings (a card EMI is savings, paid by its card); category as the app files it (a card-paid want's swipes of that category pay it down); paid by an account (paid_by_account_id) or a card (paid_by_card_id, monthly payments only), not both; spread true for a budget paid in bits through the month by debits of its category (office travel; monthly only); end_month '2027-01' is its last payment; paused_until '2027-01' counts nothing through that month ('' clears); active false switches it off (the list shows it Paused, nothing is kept for it), true back on. Ask the person first.",
       input: {
         commitment_id: z.string().min(1).max(80).optional(),
         label: z.string().min(1).max(80).optional(),
@@ -88,6 +89,7 @@ export function registerPayments(ctx: Ctx) {
         end_month: ym.optional(),
         paused_until: z.union([ym, z.literal("")]).optional(),
         spread: z.boolean().optional(),
+        active: z.boolean().optional(),
       },
     },
     async (a: {
@@ -103,6 +105,7 @@ export function registerPayments(ctx: Ctx) {
       end_month?: string;
       paused_until?: string;
       spread?: boolean;
+      active?: boolean;
     }) => {
       if (a.paid_by_account_id && a.paid_by_card_id) throw new JoyError("A payment is paid by an account or a card, not both.");
       const change: Record<string, unknown> = {};
@@ -121,6 +124,7 @@ export function registerPayments(ctx: Ctx) {
       if (a.end_month !== undefined) change.end_month = a.end_month;
       if (a.paused_until !== undefined) change.paused_until = a.paused_until;
       if (a.spread !== undefined) change.spread = a.spread;
+      if (a.active !== undefined) change.active = a.active;
 
       if (a.commitment_id) {
         const { amount_paise, ...kept } = asStored(await stored(a.commitment_id));
@@ -152,6 +156,25 @@ export function registerPayments(ctx: Ctx) {
       const end = thisMonth(new Date());
       await client.post("/api/plan/commitment/update", { ...asStored(s), end_month: end }, `mcp-payment-end:${commitment_id}:${end}`);
       return `${s.label} ends after ${end}.`;
+    },
+  );
+
+  tool(
+    ctx,
+    "money_payment_delete",
+    {
+      scopes: WRITE,
+      write: true,
+      destructive: true,
+      fallback: "Could not delete that fixed payment.",
+      description:
+        "Delete a fixed payment for good (commitment_id from the payments list). For one that is over, prefer money_payment_end, which keeps its history; delete is for a duplicate or one switched off and replaced. Ask the person first.",
+      input: { commitment_id: z.string().min(1).max(80) },
+    },
+    async ({ commitment_id }: { commitment_id: string }) => {
+      const s = await stored(commitment_id);
+      await client.post("/api/plan/commitment/delete", { id: commitment_id }, `mcp-payment-delete:${commitment_id}`);
+      return `Deleted ${s.label}.`;
     },
   );
 

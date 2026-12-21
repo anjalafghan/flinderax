@@ -58,7 +58,7 @@ test("a write posts once with an idempotency key", async () => {
   expect(c.post("/api/ingest/parse", { text: "T" }, "")).rejects.toThrow("idempotency key");
 });
 
-test("the writable paths are exactly the cutover's write tools, the afford question (F-I12), the payments tools (S6-R1) and the restored transaction tools", () => {
+test("the writable paths are exactly the cutover's write tools, the afford question (F-I12), the payments tools (S6-R1), the goal tools and the restored transaction tools", () => {
   expect([...WRITE_PATHS].sort()).toEqual(
     [
       "/api/account/update_balance",
@@ -72,6 +72,10 @@ test("the writable paths are exactly the cutover's write tools, the afford quest
       "/api/plan/afford",
       "/api/plan/commitment/create",
       "/api/plan/commitment/update",
+      "/api/plan/commitment/delete",
+      "/api/goals/update",
+      "/api/goals/archive",
+      "/api/goals/skip",
       "/api/card/update",
       "/api/card/get_card",
       "/api/card/breakdown",
@@ -85,8 +89,12 @@ test("the writable paths are exactly the cutover's write tools, the afford quest
     "/api/dates/groups/skip",
     "/api/tokens",
     "/api/couple/leave",
-    // Ending a payment never deletes it; a card is never created or deleted by the connector.
-    "/api/plan/commitment/delete",
+    // A card is never created or deleted by the connector; a goal is never created, brought back,
+    // bought or paid into by it (21 Dec: only the changes the owner asked for).
+    "/api/goals/create",
+    "/api/goals/unarchive",
+    "/api/goals/bought",
+    "/api/goals/contribute",
     "/api/card/create",
     "/api/card/delete",
   ])
@@ -97,7 +105,7 @@ test("every path a tool posts to is writable, and every writable path has a tool
   // A tool whose path is missing from WRITE_PATHS fails at run time with "cannot be written".
   const dir = new URL(".", import.meta.url).pathname;
   const paths = new Set<string>();
-  for (const f of ["server.ts", "custom.ts", "dates.ts", "payments.ts", "restored.ts"]) {
+  for (const f of ["server.ts", "custom.ts", "dates.ts", "payments.ts", "goals.ts", "restored.ts"]) {
     const src = await Bun.file(dir + f).text();
     for (const m of src.matchAll(/client\.post\(\s*["`]([^"`]+)["`]/g)) paths.add(m[1]!);
   }
