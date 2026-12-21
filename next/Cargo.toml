@@ -27,7 +27,9 @@ base64 = "0.22.1"
 dotenvy = "0.15.7"
 nanoid = "0.5.0"
 rand = { version = "0.8", features = ["getrandom"] }
-rusty_paseto = { version = "0.10.1", default-features = false, features = ["batteries_included", "v4_local"] }
+# Pinned exactly: 0.10.2 (21 Dec 2026) cannot parse the tokens it mints (a_minted_token_parses_back
+# fails, every signed-in request answers 401). Re-test before lifting the pin.
+rusty_paseto = { version = "=0.10.1", default-features = false, features = ["batteries_included", "v4_local"] }
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.149"
 regex = "1"
