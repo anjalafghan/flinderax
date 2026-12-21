@@ -26,13 +26,13 @@ if [[ "${1:-}" == "-a" ]]; then
   exit 0
 fi
 
-[[ -f "$S" ]] || { echo "No releases yet. Start one with: bun run release"; exit 0; }
+[[ -f "$S" ]] || { echo "No releases yet. Start one with: bun run next:release"; exit 0; }
 get() { { grep "^$1=" "$S" || true; } | tail -1 | cut -d= -f2-; }
 now=$(date +%s); state=$(get state); step=$(get step); started=$(get started); finished=$(get finished)
-commit=$(get commit); commit=${commit:-$(get develop)}
+commit=$(get commit); commit=${commit:-$(get develop)}; release=$(get release)
 
 case "$state" in
-  deployed) echo "✅ Deployed $commit $(ago $((now - finished))) ($(at "$finished"), took $(dur $((finished - started))))" ;;
+  deployed) echo "✅ Deployed $commit${release:+ (Fly $release)} $(ago $((now - finished))) ($(at "$finished"), took $(dur $((finished - started))))" ;;
   dry-run)  echo "🧪 Dry run passed $(ago $((now - finished))) ($(at "$finished")); nothing was pushed or deployed" ;;
   failed)   echo "❌ Failed at \"$step\" $(ago $((now - finished))) ($(at "$finished")). Log: $(get log)" ;;
   running)
