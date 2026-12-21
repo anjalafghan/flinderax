@@ -152,14 +152,14 @@ fn personal_split_matches_the_owner_shape() {
 }
 
 #[test]
-fn personal_without_dates_keeps_the_partners_money_and_adds_back_skipped_needs() {
+fn skipped_needs_stay_in_savings() {
     let mut i = fixture();
     i.goals = vec![GoalIn { skipped: true, ..need("Insurance", 30_000, 0, Some(date!(2027 - 03 - 01)), 1) }];
     let got = b(&i);
     assert!(got.skipped_paise > 0);
-    assert_eq!(got.personal.paise, 1_887_500 + got.skipped_paise - 11_900);
+    assert_eq!(got.personal.paise, 1_887_500 - 11_900);
     assert!(got.personal.how.sums());
-    assert!(got.personal.how.terms.iter().any(|t| t.label == "Skipped goals" && t.paise == got.skipped_paise));
+    assert!(got.plain_savings_paise >= got.skipped_paise);
 }
 
 #[test]

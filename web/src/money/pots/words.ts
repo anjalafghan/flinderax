@@ -114,11 +114,11 @@ export function savingsText(s: SavingsOut): string {
   return when ? `Savings ${inr(short)} short, ${when}` : `Savings ${inr(short)} short`;
 }
 
-type Drawn = Pick<GoalPlan, "name" | "drawn_paise">;
+type Drawn = Pick<GoalPlan, "name" | "drawn_paise"> & { refill_left_paise?: number };
 
 /** The goals something was taken from, biggest first. */
 export function drawnGoals(goals: Drawn[]): Drawn[] {
-  return goals.filter((g) => g.drawn_paise > 0).sort((a, b) => b.drawn_paise - a.drawn_paise);
+  return goals.map((g) => ({...g, drawn_paise: g.refill_left_paise ?? g.drawn_paise})).filter((g) => g.drawn_paise > 0).sort((a, b) => b.drawn_paise - a.drawn_paise);
 }
 
 /**

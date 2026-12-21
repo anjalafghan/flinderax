@@ -419,8 +419,7 @@ async fn a_need_joins_the_safety_net_and_a_want_cannot() {
     assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.text);
 }
 
-/// The summary tiles (restored): months of emergency cover (the reserve's balance against a month's
-/// needs and spending allowance, in tenths), what the goals count as saved of their targets, and
+/// The summary tiles (restored): months of emergency cover (backed goals against essential expenses, in tenths), what the goals count as saved of their targets, and
 /// the order they fill in (needs by priority, then wants), all the summary's own figures.
 #[tokio::test]
 async fn the_goals_summary_says_cover_saved_and_fill_order() {
@@ -432,14 +431,77 @@ async fn the_goals_summary_says_cover_saved_and_fill_order() {
     let first = create(&t, &s, json!({"name": "Backup", "kind": "emergency", "target_paise": 20_000_000, "priority": 1, "account_id": format!("{p}kotak")})).await;
     ok(&t, &s, "/api/goals/contribute", json!({"goal_id": first, "amount_paise": 1_000_000})).await;
     let g = goals(&t, &s).await;
-    let plan = get_as(&t, &s, "/api/dashboard/summary").await.json;
-    let reserve = plan["accounts"].as_array().unwrap().iter().find(|x| x["role"] == "reserve").unwrap()["balance_paise"].as_i64().unwrap();
-    let month = plan["budget"]["needs_paise"].as_i64().unwrap() + plan["budget"]["spending_paise"].as_i64().unwrap();
-    assert!(month > 0);
     let sum = &g["summary"];
-    assert_eq!(sum["months_covered_tenths"].as_i64(), Some(reserve * 10 / month), "{sum}");
+    assert!(sum["months_covered_tenths"].is_null(), "no known monthly essentials");
+    ok(&t,&s,"/api/money/planning",json!({"revision":0,"profile":{"essentials":"5000"}})).await;
+    let updated = goals(&t, &s).await;
+    assert_eq!(updated["summary"]["months_covered_tenths"],20,"₹10,000 emergency, not the ₹300,000 account");
     let saved: i64 = g["goals"].as_array().unwrap().iter().map(|x| x["saved_paise"].as_i64().unwrap()).sum();
     assert!(saved >= 1_000_000);
     assert_eq!((sum["saved_paise"].as_i64(), sum["target_paise"].as_i64(), sum["active"].as_i64()), (Some(saved), Some(25_600_000), Some(3)));
     assert_eq!(sum["fill_order"], json!([first, second, want]));
+}
+
+#[tokio::test]
+async fn planning_holds_tax_once_without_moving_cash_and_is_per_household() {
+    let t = app().await;
+    let s = person(&t).await;
+    let p = seed(&t, &s).await;
+    exec(
+        &t,
+        &s,
+        &p,
+        "UPDATE accounts SET balance_paise=1500000,base_paise=1500000 WHERE account_id='{p}hdfc'",
+    )
+    .await;
+    let path = "/api/money/planning";
+    let dashboard = "/api/dashboard/summary";
+    let before = get_as(&t, &s, dashboard).await.json;
+    let save = json!({"revision":0,"profile":{"tax_estimate":"15000.10","tds":"5000","advance":"1000","essentials":"25000",
+        "tax_due":"2026-10-10","tax_year":"2026-27","policies":[{"name":"Medical","kind":"health","cover":"500000"}]}});
+    assert_eq!(ok(&t, &s, path, save.clone()).await, 1);
+    assert_eq!(post_as(&t, &s, path, save.clone()).await.status, StatusCode::CONFLICT);
+    let current = get_as(&t, &s, path).await.json;
+    assert_eq!(current["review"]["tax_paise"], 900_010);
+    assert_eq!(current["review"]["policies"][0]["personal_paise"], 50_000_000);
+    assert_eq!(current["history"][0]["net_paise"], 31_500_000 - 900_010);
+    assert_eq!(current["profile"]["tax_estimate"], "15000.10");
+    let after = get_as(&t, &s, dashboard).await.json;
+    assert_eq!(before["in_hand"]["in_hand_paise"], after["in_hand"]["in_hand_paise"]);
+    let free = |v: &Value| v["safe_to_spend"]["paise"].as_i64().unwrap();
+    assert_eq!(free(&before) - free(&after), 900_010);
+    // With room in the optional savings transfer it absorbs the hold first.
+    exec(
+        &t,
+        &s,
+        &p,
+        "UPDATE accounts SET balance_paise=9000000,base_paise=9000000 WHERE account_id='{p}hdfc'",
+    )
+    .await;
+    let with_room = get_as(&t, &s, dashboard).await.json;
+    assert!(free(&with_room) > free(&after));
+    let other = real_person(&t, "separate").await;
+    let own = get_as(&t, &other, path).await.json;
+    assert_eq!(own["history"], json!([]));
+    assert_eq!(own["revision"], 0);
+    assert_eq!(own["profile"]["policies"], json!([]));
+    for profile in [
+        json!({"age":65,"retire":60}),
+        json!({"liquid_deposits":["foreign"]}),
+        json!({"tax_due":"2026-02-30"}),
+    ] {
+        let r = post_as(&t, &s, path, json!({"revision":1,"profile":profile})).await;
+        assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.text);
+    }
+    let mut paid = save;
+    paid["revision"] = json!(1);
+    paid["profile"]["advance"] = json!("10000.10");
+    assert_eq!(ok(&t, &s, path, paid).await, 2);
+    let final_plan = get_as(&t, &s, path).await.json;
+    assert_eq!(final_plan["history"].as_array().unwrap().len(), 1);
+    assert_eq!(final_plan["review"]["tax_paise"], 0);
+    let cleared = get_as(&t, &s, dashboard).await.json;
+    assert_eq!(free(&cleared), free(&with_room));
+    let moving = |v: &Value| v["cash"]["alloc_to_move"].as_i64().unwrap();
+    assert_eq!(moving(&cleared) - moving(&with_room), 900_010);
 }

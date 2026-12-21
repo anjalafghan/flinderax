@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { cleanup, screen } from "@testing-library/react";
+import { cleanup, screen, fireEvent } from "@testing-library/react";
 
 import { plan } from "@/money/pots/testData";
 import type { TodayOut } from "@/services/generated";
@@ -21,31 +21,25 @@ const today: TodayOut = {
 const answers = { "/api/dashboard/summary": plan, "/api/today": today };
 
 describe("Today", () => {
-  test("the order: status, safe to spend, spending pots, kept money, spent, savings dip, alerts, week, nudge, life line", async () => {
-    mockApi(answers);
+  test("the daily view leads with spending room and leaves planning closed until requested", async () => {
+    const api = mockApi(answers);
     renderPage(<TodayPage />);
     await screen.findByText("2 of 3 this week.");
-    const text = document.body.textContent!;
-    const order = [
-      "Review plan",
-      "HDFC from bank text",
-      "Spending is on track",
-      "Safe to spend",
-      "Spending pots",
-      "Kept money",
-      "Spent ₹",
-      "taken from your goals",
-      "1 withdrawal from Kotak to explain",
-      "Gym 2 of 3",
-      "Friend A is due a call",
-      "2 of 3 this week.",
-    ].map((t) => text.indexOf(t));
-    expect(order.every((i) => i >= 0)).toBe(true);
-    expect([...order].sort((x, y) => x - y)).toEqual(order);
-    expect(text).not.toContain("Coming in the new joy");
     expect(screen.getByRole("heading", { name: "Safe to spend" })).toBeTruthy();
     expect(screen.getByText(/until 30 Dec/)).toBeTruthy();
+    expect(screen.getByText(/HDFC from bank text/)).toBeTruthy();
+    expect(screen.queryByText("Review plan")).toBeNull();
+    expect(screen.queryByLabelText("Your spending update")).toBeNull();
+    expect(screen.queryByText("Spending pots")).toBeNull();
+    expect(api.requested).not.toContain("/api/money/planning");
+    const toggle = screen.getByRole("button", {name: /Pots and payments/});
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(toggle);
+    expect(screen.getByText("Spending pots")).toBeTruthy();
+    expect(screen.getByText("Kept money")).toBeTruthy();
     expect(screen.getByText(/since 30 Nov/)).toBeTruthy();
+    expect(document.body.textContent).toContain("taken from your goals");
+    expect(screen.getByRole("link", {name: /Financial review/})).toBeTruthy();
   });
 
   test("a gap alert links to its account, the nudge to People", async () => {
@@ -72,6 +66,7 @@ describe("Today", () => {
     renderPage(<TodayPage />);
     await screen.findByRole("heading", { name: "Safe to spend" });
     expect(screen.queryByText(/short/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", {name: /Pots and payments/}));
     expect(screen.getAllByText("₹1,450 goes back to savings with this month's move").length).toBeGreaterThan(0);
   });
 

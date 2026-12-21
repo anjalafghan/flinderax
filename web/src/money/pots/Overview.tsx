@@ -3,7 +3,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { UserRound, Wallet, ArrowUpRight } from "lucide-react";
 import { usePlan, useAccounts } from "../api";
-import { useWants } from "../wants/api";
+import { DailyFocus } from "../daily/DailyFocus";
 import { TakeBackSheet } from "../wants/TakeBackSheet";
 import { inr, shortDate } from "../format";
 import { HowLine } from "../HowLine";
@@ -80,12 +80,11 @@ export function Locations({ plan }: { plan: Plan }) {
 export function PersonalOverview() {
   const query = usePlan();
   const today = useToday();
-  const wants = useWants();
   const [selected, select] = useState<EnvelopeOut | null>(null);
   const plan = query.data;
   if (!plan) return query.error ? <p role="alert">{query.error.message}</p> : null;
   const over = personalOver(plan);
-  const envelopes = wants.data?.envelopes?.filter((e) => e.saved_paise > 0) ?? [];
+  const envelopes = plan.wants?.envelopes?.filter((e) => e.saved_paise > 0) ?? [];
   return (
     <div className="joy-summary" id="cover">
       <section className="joy-block">
@@ -94,7 +93,7 @@ export function PersonalOverview() {
         </h2>
         <strong className="joy-number">{inr(plan.safe_to_spend.paise)}</strong>
         <p>Available now · {inr(plan.spending.personal_allowance_paise)} allowance</p>
-        {over > 0 && (
+        {plan.daily ? <DailyFocus plan={plan} /> : over > 0 && (
           <div className="check-gap">
             <b className="concern">{inr(over)} over your personal budget</b>
             <p>Check the payments first. To cover past spending, choose an envelope and preview the impact before confirming.</p>
@@ -105,7 +104,6 @@ export function PersonalOverview() {
                 <ArrowUpRight size={16} />
               </button>
             ))}
-            {wants.error && <p role="alert">Couldn’t load your envelopes.</p>}
             <Link className="joy-line" to="/money/budget">
               Review the budget & take-backs ↗
             </Link>

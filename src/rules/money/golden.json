@@ -327,6 +327,15 @@
         "free_before_top_up": -2716901,
         "myself_back": 0
       },
+      "daily": {
+        "card_gap_paise": 2716901,
+        "cards_paise": 3506700,
+        "dates_over_paise": 0,
+        "offer": null,
+        "other_gap_paise": 0,
+        "personal_over_paise": 0,
+        "ready_paise": 789799
+      },
       "dates_pot": null,
       "fixed": [
         {
@@ -1328,7 +1337,7 @@
         "short_paise": 0
       },
       "money_in": [],
-      "month_line": "On track: ₹7,949.99 left for you until 5 Nov.",
+      "month_line": "₹7,949.99 left for you until 5 Nov. ₹47,000 of this month's transfer is unfunded.",
       "next_period": {
         "arrives": "2026-11-05",
         "committed_paise": 3711900,
@@ -2213,7 +2222,7 @@
         "short_paise": 0
       },
       "money_in": [],
-      "month_line": "On track: ₹7,181 left for you until 30 Oct.",
+      "month_line": "₹7,181 left for you until 30 Oct. ₹46,231.01 of this month's transfer is unfunded.",
       "next_period": {
         "arrives": "2026-10-30",
         "committed_paise": 2200000,
@@ -3065,7 +3074,7 @@
         "short_paise": 0
       },
       "money_in": [],
-      "month_line": "On track: ₹7,949.99 left for you until 5 Jan.",
+      "month_line": "₹7,949.99 left for you until 5 Jan. ₹44,000 of this month's transfer is unfunded.",
       "next_period": {
         "arrives": "2027-01-05",
         "committed_paise": 3711900,
@@ -3963,7 +3972,7 @@
         "short_paise": 0
       },
       "money_in": [],
-      "month_line": "On track: ₹6,949.99 left for you until 5 Mar.",
+      "month_line": "₹6,949.99 left for you until 5 Mar. ₹44,000 of this month's transfer is unfunded.",
       "next_period": {
         "arrives": "2027-03-05",
         "committed_paise": 3411900,
@@ -4651,6 +4660,15 @@
         "free": -8816100,
         "free_before_top_up": -8816100,
         "myself_back": 0
+      },
+      "daily": {
+        "card_gap_paise": 4604200,
+        "cards_paise": 4604200,
+        "dates_over_paise": 0,
+        "offer": null,
+        "other_gap_paise": 4211900,
+        "personal_over_paise": 0,
+        "ready_paise": 0
       },
       "dates_pot": null,
       "fixed": [
@@ -5642,6 +5660,15 @@
         "free_before_top_up": -6868600,
         "myself_back": 0
       },
+      "daily": {
+        "card_gap_paise": 3506700,
+        "cards_paise": 3506700,
+        "dates_over_paise": 0,
+        "offer": null,
+        "other_gap_paise": 3361900,
+        "personal_over_paise": 7881900,
+        "ready_paise": 0
+      },
       "dates_pot": null,
       "fixed": [
         {
@@ -6569,6 +6596,24 @@
         "free_before_top_up": -2716901,
         "myself_back": 0
       },
+      "daily": {
+        "card_gap_paise": 2716901,
+        "cards_paise": 3506700,
+        "dates_over_paise": 0,
+        "offer": {
+          "account_id": "kotak",
+          "card": "VISA",
+          "gap_paise": 2716901,
+          "key": "visa:2026-10-13",
+          "max_paise": 1200000,
+          "open_paise": 1200000,
+          "period": "2026-09-30",
+          "reserve": "KOTAK"
+        },
+        "other_gap_paise": 0,
+        "personal_over_paise": 0,
+        "ready_paise": 789799
+      },
       "dates_pot": null,
       "fixed": [
         {
@@ -6756,7 +6801,7 @@
         "dates": null,
         "myself": {
           "days_left": 25,
-          "held_back_paise": 2400600,
+          "held_back_paise": 2363100,
           "left_paise": 0,
           "of_paise": 3375000,
           "per_day_paise": 0
@@ -6851,11 +6896,11 @@
         "allowance_paise": 3375000,
         "before_tracking_paise": 0,
         "dates": null,
-        "left_paise": 2400600,
+        "left_paise": 2363100,
         "overspend_paise": 0,
         "paid_commitments": [],
         "personal_allowance_paise": 3375000,
-        "personal_left_paise": 2400600,
+        "personal_left_paise": 2363100,
         "spent_paise": 900000,
         "spread_paid": [],
         "tracked": false
@@ -7500,6 +7545,15 @@
         "free": -2716901,
         "free_before_top_up": -2716901,
         "myself_back": 0
+      },
+      "daily": {
+        "card_gap_paise": 2716901,
+        "cards_paise": 3506700,
+        "dates_over_paise": 0,
+        "offer": null,
+        "other_gap_paise": 0,
+        "personal_over_paise": 0,
+        "ready_paise": 789799
       },
       "dates_pot": null,
       "fixed": [
@@ -10775,6 +10829,15 @@
         "free_before_top_up": -7008600,
         "myself_back": 0
       },
+      "daily": {
+        "card_gap_paise": 3506700,
+        "cards_paise": 3506700,
+        "dates_over_paise": 0,
+        "offer": null,
+        "other_gap_paise": 3501900,
+        "personal_over_paise": 0,
+        "ready_paise": 0
+      },
       "dates_pot": null,
       "fixed": [
         {
@@ -11589,15 +11652,18 @@
             "back_on_track_by": null,
             "bucket": "wants",
             "drawn_paise": 0,
+            "emergency": false,
             "fixes": [],
             "id": "Want A",
             "keep": false,
             "months_left": 6,
             "name": "Want A",
             "needs_monthly_paise": 253200,
+            "protected": false,
             "reached_by": null,
             "ready": false,
             "ready_by": "2027-03-31",
+            "refill_left_paise": 0,
             "saved_paise": 0,
             "skipped_paise": 0,
             "status": "on_track",
@@ -11610,15 +11676,18 @@
             "back_on_track_by": null,
             "bucket": "wants",
             "drawn_paise": 0,
+            "emergency": false,
             "fixes": [],
             "id": "Want B",
             "keep": false,
             "months_left": 6,
             "name": "Want B",
             "needs_monthly_paise": 253200,
+            "protected": false,
             "reached_by": null,
             "ready": false,
             "ready_by": "2027-03-31",
+            "refill_left_paise": 0,
             "saved_paise": 0,
             "skipped_paise": 0,
             "status": "on_track",
@@ -11753,6 +11822,24 @@
         "free": -1502501,
         "free_before_top_up": -1502501,
         "myself_back": 0
+      },
+      "daily": {
+        "card_gap_paise": 2804200,
+        "cards_paise": 2804200,
+        "dates_over_paise": 0,
+        "offer": {
+          "account_id": "kotak",
+          "card": "Main HDFC",
+          "gap_paise": 2804200,
+          "key": "c1:2026-11-13",
+          "max_paise": 2306700,
+          "open_paise": 2306700,
+          "period": "2026-09-30",
+          "reserve": "Kotak"
+        },
+        "other_gap_paise": 298301,
+        "personal_over_paise": 0,
+        "ready_paise": 0
       },
       "dates_pot": {
         "budget_paise": 1600000,
@@ -12501,15 +12588,18 @@
             "back_on_track_by": null,
             "bucket": "needs",
             "drawn_paise": 0,
+            "emergency": false,
             "fixes": [],
             "id": "emergency",
             "keep": false,
             "months_left": 0,
             "name": "Emergency",
             "needs_monthly_paise": 0,
+            "protected": false,
             "reached_by": null,
             "ready": false,
             "ready_by": null,
+            "refill_left_paise": 0,
             "saved_paise": 2000000,
             "skipped_paise": 0,
             "status": "open",
@@ -12522,15 +12612,18 @@
             "back_on_track_by": null,
             "bucket": "needs",
             "drawn_paise": 0,
+            "emergency": false,
             "fixes": [],
             "id": "backup",
             "keep": false,
             "months_left": 0,
             "name": "Backup",
             "needs_monthly_paise": 0,
+            "protected": false,
             "reached_by": null,
             "ready": false,
             "ready_by": null,
+            "refill_left_paise": 0,
             "saved_paise": 634500,
             "skipped_paise": 0,
             "status": "waiting",

@@ -34,6 +34,7 @@ const FEATURES: Feature[] = [
   ["add an account", "Money", "Accounts", [{ link: "Add an account" }], form("Add account")],
   ["edit an account", "Money", "Accounts", [], btn("Edit HDFC")],
   ["set an account's balance", "Money", "Accounts", [], btn("Set HDFC balance")],
+  ["review household finances", "Money", "Budget", [{ link: "Financial review" }], btn("Edit assumptions")],
   ["ask whether you can afford something", "Money", "Budget", [], btn("Can I afford…?")],
   ["pause a want", "Money", "Budget", [{ button: "More for Want A" }], btn("Pause Want A")],
   ["take money back from a want", "Money", "Budget", [{ button: "More for Want A" }], btn("Take back from Want A")],
@@ -72,6 +73,10 @@ const FEATURES: Feature[] = [
 async function from_today(page: Page, place: Feature[1], tab: string | null, steps: Step[]) {
   await page.getByRole("link", { name: "joy, today" }).first().click();
   await expect(page).toHaveURL(/\/$/);
+  if (place === "Today") {
+    const details = page.getByRole("button", { name: /Pots and payments/ });
+    if (await details.getAttribute("aria-expanded") === "false") await details.click();
+  }
   if (place !== "Today") await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: place, exact: true }).click();
   if (tab) await page.getByRole("navigation", { name: `${place} pages` }).getByRole("link", { name: tab, exact: true }).click();
   for (const s of steps) {

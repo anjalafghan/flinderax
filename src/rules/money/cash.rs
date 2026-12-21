@@ -48,6 +48,15 @@ pub struct FixedOut {
 impl Outflows {
     pub fn of(input: &PlanInput, accts: &Accounts, period: &Period, seen: &SpendSeen) -> Self {
         let mut out = Outflows { from_spending: 0, from_reserve: 0, wants_in_period: 0, items: Vec::new() };
+        let tax = input.planning.tax_left();
+        if tax > 0 {
+            out.from_spending = tax;
+            out.items.push(FixedOut {
+                commitment_id: "planning-tax".into(), label: "Unpaid tax estimate".into(),
+                category: "bills".into(), bucket: "needs".into(), spread: false,
+                amount_paise: tax, paid_paise: 0, left_paise: tax, day_passed: false,
+            });
+        }
         for c in &input.commitments {
             // What answered reserve withdrawals paid toward a due date is not held again (S2-R14/R16).
             let times = |from: Date| commitment_dates(c, from, period.payday1).into_iter().map(|d| input.still_due(c, d)).fold(0i64, i64::saturating_add);

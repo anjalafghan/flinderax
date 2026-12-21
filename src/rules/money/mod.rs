@@ -19,6 +19,7 @@ pub mod card_paid;
 pub mod card_spend;
 pub mod cards;
 pub mod cash;
+pub mod daily;
 pub mod earmarks;
 pub mod envelopes;
 pub mod goals;
@@ -31,6 +32,7 @@ pub mod order;
 pub mod period;
 pub mod picker;
 pub mod pots;
+pub mod planning;
 pub mod questions;
 pub mod recurring;
 pub mod replay;
@@ -125,6 +127,9 @@ pub struct Plan {
     pub month_line: String,
     /// Money that came into the spending account, still to say what it was (S7-T13).
     pub money_in: Vec<money_in::MoneyInOut>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub daily: Option<daily::DailyCheck>,
 }
 
 pub fn plan(input: &PlanInput) -> Plan {
@@ -227,6 +232,7 @@ pub(crate) fn plan_once(input: &PlanInput) -> Plan {
         date_transfer: None,
         month_line: String::new(),
         money_in: money_in::outs(input),
+        daily: None,
     };
     plan.pots = pots::pots(&plan, &input.goals);
     plan.pots.segments = pots::segments(&plan, &spending::spent_by_category(input, &plan.spending, plan.period.start, input.today));
@@ -239,6 +245,7 @@ pub(crate) fn plan_once(input: &PlanInput) -> Plan {
 pub(crate) fn with_week(input: &PlanInput, mut p: Plan) -> Plan {
     let period = Period::of(input.today, &input.incomes);
     let unlocked = p.treat_jar.on.then_some(p.treat_jar.unlocked_paise);
+    p.daily = daily::check(input, &p);
     p.week = crate::rules::week::out::week_out(input, &p.budget, &period, unlocked);
     p
 }

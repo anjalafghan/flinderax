@@ -194,7 +194,8 @@ fn apply(input: &mut PlanInput, q: &QuestionOut, parts: &[AnswerPart], draws: &[
         }
         let goals = input.goals.iter_mut().chain(input.archived_goals.iter_mut());
         if let Some(goal) = d.goal_id.as_ref().and_then(|g| goals.into_iter().find(|x| &x.id == g)) {
-            goal.draws.push(GoalDraw { amount: d.amount_paise, on: q.on, refill_monthly: d.refill_monthly_paise });
+            let at = input.dated.instants.iter().find(|w| w.txn_id == q.txn_id).map(|w| w.at.clone());
+            goal.draws.push(GoalDraw { at, amount: d.amount_paise, on: q.on, refill_monthly: d.refill_monthly_paise });
         }
     }
 }
@@ -483,17 +484,17 @@ pub fn reroute_untaken(input: &PlanInput, plan: &Plan) -> Option<PlanInput> {
     for a in plan.accounts.iter().filter(|a| a.free.paise < 0) {
         let here = |g: &&GoalPlan| goal_account(g, &input.accounts, &accts) == Some(a.account_id.as_str());
         // The parts of draws their goals could not cover, each with its day, oldest first.
-        let mut pieces: Vec<(Date, i64)> = Vec::new();
+        let mut pieces: Vec<(Date, Option<String>, i64)> = Vec::new();
         for g in plan.budget.goals.iter().filter(here).filter(|g| g.untaken_paise > 0) {
             let Some(gi) = input.goals.iter().find(|x| x.id == g.id) else { continue };
             let mut draws: Vec<&GoalDraw> = gi.draws.iter().filter(|d| d.amount > 0).collect();
-            draws.sort_by_key(|d| d.on);
+            draws.sort_by(|a, b| (a.on, &a.at).cmp(&(b.on, &b.at)));
             let mut room = gi.saved.max(0);
             for d in draws {
                 let took = d.amount.min(room);
                 room -= took;
                 if d.amount > took {
-                    pieces.push((d.on, d.amount - took));
+                    pieces.push((d.on, d.at.clone(), d.amount - took));
                 }
             }
         }
@@ -501,14 +502,15 @@ pub fn reroute_untaken(input: &PlanInput, plan: &Plan) -> Option<PlanInput> {
         // move of its own pay period. Once that period has ended and the account is still short,
         // it is an ordinary dip, dated the withdrawal's day.
         for q in input.questions.iter().filter(|q| q.account_id == a.account_id && q.myself_gap > 0 && q.on < plan.period.start) {
-            pieces.push((q.on, q.myself_gap));
+            let at = input.dated.instants.iter().find(|w| w.txn_id == q.txn_id).map(|w| w.at.clone());
+            pieces.push((q.on, at, q.myself_gap));
         }
         pieces.sort();
         let mut short = a.free.paise.saturating_neg();
         let mut held: HashMap<&str, i64> = HashMap::new();
-        for (on, amount) in pieces {
+        for (on, at, amount) in pieces {
             let mut rest = amount.min(short);
-            for g in plan.budget.goals.iter().rev().filter(here).filter(|g| g.bucket == GoalBucket::Needs) {
+            for g in plan.budget.goals.iter().rev().filter(here).filter(|g| g.bucket == GoalBucket::Needs && !g.protected) {
                 let h = held.entry(g.id.as_str()).or_insert(g.saved_paise.max(0));
                 let take = rest.min(*h);
                 if take <= 0 {
@@ -519,7 +521,7 @@ pub fn reroute_untaken(input: &PlanInput, plan: &Plan) -> Option<PlanInput> {
                 short -= take;
                 let next = next.get_or_insert_with(|| input.clone());
                 if let Some(goal) = next.goals.iter_mut().find(|x| x.id == g.id) {
-                    goal.draws.push(GoalDraw { amount: take, on, refill_monthly: refill_of(g) });
+                    goal.draws.push(GoalDraw { at: at.clone(), amount: take, on, refill_monthly: refill_of(g) });
                 }
             }
         }

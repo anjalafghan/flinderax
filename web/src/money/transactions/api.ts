@@ -30,7 +30,7 @@ export const PAYEE_DAYS = 365;
 export const usePayees = () =>
   useQuery({ queryKey: txnKeys.payees, queryFn: () => api.get<PayeeList>(`/api/ingest/payees?days=${PAYEE_DAYS}`).then((r) => r.data) });
 
-const refreshed = [txnKeys.all, moneyKeys.accounts, moneyKeys.groups] as const;
+const refreshed = [txnKeys.all, moneyKeys.accounts, moneyKeys.groups, moneyKeys.cards] as const;
 
 export const useUpdateTxn = () => useWrite<UpdateTxn, UpdateResult>("/api/ingest/transactions/update", refreshed);
 export const useCreateTxn = () => useWrite<CreateTxn, Created>("/api/ingest/transactions/create", refreshed);

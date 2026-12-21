@@ -40,7 +40,9 @@ export function PotRing({
   const share = of > 0 ? Math.min(1, shown / of) : 0;
   const cls =
     "flex min-h-11 min-w-0 cursor-pointer flex-col gap-2 rounded-input border border-separator bg-raised p-3 text-left text-foreground no-underline transition-colors duration-180 ease-state hover:border-foreground";
-  const label = `${name}: ${inr(shown)} ${verb} of ${inr(of)}${over ? ", over budget" : ""}`;
+  const label = over && left < 0
+    ? `${name}: ${inr(-left)} over budget of ${inr(of)}`
+    : `${name}: ${inr(shown)} ${verb} of ${inr(of)}${over ? ", over budget" : ""}`;
   const body = (
     <>
       <span className="inline-flex items-center gap-1.5 text-label-sm uppercase tracking-wider text-muted-foreground">
@@ -70,7 +72,7 @@ export function PotRing({
             over ? "text-accent-red" : "text-foreground",
           )}
         >
-          {inr(shown)}
+          {over && left < 0 ? `${inr(-left)} over` : inr(shown)}
         </span>
       </span>
     </>

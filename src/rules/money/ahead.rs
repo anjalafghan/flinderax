@@ -1,4 +1,4 @@
-//! The month walk: up to 12 pay periods after the current one, on the engine's own `budget()`
+//! The month walk: 12 pay periods for purchases, up to 24 for EMIs, after the current one, on the engine's own `budget()`
 //! (S2-R49: month k's goal shares follow months 0..k-1).
 //!
 //! Each step starts the next pay period from the last:
@@ -42,6 +42,8 @@ pub struct MonthAhead {
     pub emis_paise: i64,
     /// `max(0, personal − EMIs) × SAVE_UP_SHARE_BPS / 10_000`.
     pub room_paise: i64,
+    pub stressed_paise: i64,
+    pub balance_paise: i64,
     /// Every envelope: (id, name, priority, what it takes this month), in the budget's order.
     pub envelopes: Vec<(String, String, i64, i64)>,
 }
@@ -178,7 +180,9 @@ fn month_ahead(input: &PlanInput, budget: &Budget, start: Date, month: i32, emis
         label: super::calendar::month_money_label(month),
         personal_paise: personal,
         emis_paise: emis,
-        room_paise: room as i64,
+        room_paise: (room as i64).min(super::planning::capacity(budget,&input.planning,0).saturating_sub(emis).max(0)),
+        balance_paise: super::planning::budget_balance(budget),
+        stressed_paise: super::planning::capacity(budget,&input.planning,2000).saturating_sub(emis),
         envelopes: budget
             .goals
             .iter()

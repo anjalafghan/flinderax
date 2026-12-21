@@ -272,7 +272,7 @@ fn a_year_ahead_names_its_year() {
     // F-I6: 12 or more months ahead, the month carries its year.
     let i = owner();
     let v = answer(&i, &AffordAsk { pay: Pay::Emi { months: 13, rate_bps: 0, fee_paise: 0 }, ..ask(1_300_000) });
-    assert_eq!(v.emi.as_ref().unwrap().kept_text, "Kept as a fixed payment: ₹1,000 a month on your card until January 2028");
+    assert_eq!(v.emi.as_ref().unwrap().kept_text, "Estimated instalments of ₹1,000 a month on your card until January 2028");
 }
 
 #[test]
@@ -281,20 +281,20 @@ fn emi_shows_its_cost_and_is_kept() {
     let v = answer(&i, &AffordAsk { pay: Pay::Emi { months: 6, rate_bps: 1_500, fee_paise: 19_900 }, ..ask(1_500_000) });
     let w = walk(&i, &owner_plan(&i), AHEAD_MONTHS);
     let fits = w.iter().take(6).all(|m| 261_100 <= m.room_paise);
-    assert_eq!(v.verdict, if fits { Verdict::EmiFits } else { Verdict::EmiTooMuch });
+    assert_eq!(v.verdict, if fits { Verdict::EmiRisky } else { Verdict::EmiTooMuch });
     let e = v.emi.as_ref().expect("the EMI");
     assert_eq!((e.monthly_paise, e.months, e.fees_paise), (261_100, 6, 23_482));
     assert_eq!(e.extra_paise, 261_100 * 6 + 23_482 - 1_500_000);
     assert_eq!(e.total_paise, 261_100 * 6 + 23_482);
     assert_eq!(e.until, date!(2027 - 06 - 01));
-    assert_eq!(e.kept_text, "Kept as a fixed payment: ₹2,611 a month on your card until June");
+    assert_eq!(e.kept_text, "Estimated instalments of ₹2,611 a month on your card until June");
     assert!(v.steps.is_empty());
     // The owner's January room is ₹698.50 (the old EMI still runs): this one is too much then.
     assert_eq!(v.verdict, Verdict::EmiTooMuch);
     assert!(v.headline.contains("January"), "{}", v.headline);
     // Small enough for every month: it fits.
     let v = answer(&i, &AffordAsk { pay: Pay::Emi { months: 6, rate_bps: 0, fee_paise: 0 }, ..ask(300_000) });
-    assert_eq!(v.verdict, Verdict::EmiFits);
+    assert_eq!(v.verdict, Verdict::EmiRisky);
 }
 
 #[test]
@@ -532,7 +532,8 @@ fn a_zero_fee_emi_is_never_refused_for_its_fee() {
     let (i, p) = short_of_the_instalment(0);
     let v = afford(&i, &p, &AffordAsk { pay: Pay::Emi { months: 12, rate_bps: 0, fee_paise: 0 }, ..ask(120_000) });
     assert!(!v.headline.contains("fee"), "{v:?}");
-    assert_eq!(v.verdict, Verdict::EmiFits, "{v:?}");
+    assert_eq!(v.verdict, Verdict::EmiTooMuch, "{v:?}");
+    assert!(v.headline.contains("underfunded"));
     let v = afford(&i, &p, &AffordAsk { pay: Pay::Emi { months: 12, rate_bps: 0, fee_paise: 19_900 }, ..ask(120_000) });
     assert_eq!(v.verdict, Verdict::EmiTooMuch, "{v:?}");
     assert!(v.headline.contains("its fee of"), "{v:?}");
@@ -564,7 +565,7 @@ fn every_verdict_says_what_of_the_instalment_is_owed() {
         assert_eq!(v.say.matches(&owed).count(), 1, "one sentence: {v:?}");
         seen.push(v.verdict);
     }
-    assert_eq!(seen, [Verdict::FitsLater, Verdict::NotWithin12, Verdict::EmiFits, Verdict::EmiTooMuch]);
+    assert_eq!(seen, [Verdict::FitsLater, Verdict::NotWithin12, Verdict::EmiTooMuch, Verdict::EmiTooMuch]);
     // Free at or above ₹0: no such sentence.
     let i = owner();
     let v = afford(&i, &owner_plan(&i), &ask(100_000));

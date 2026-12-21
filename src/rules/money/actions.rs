@@ -332,7 +332,9 @@ pub fn date_transfer(p: &super::Plan) -> Option<DateTransfer> {
         Some(&a.account_id) == p.pots.savings.account_id.as_ref() && a.role == Role::Reserve
     })?;
     let spending = p.accounts.iter().find(|a| a.role == Role::Spending)?;
-    if reserve.gap.is_some() || reserve.free.paise < gross {
+    // An offset is also a decision to use existing savings. Leave the floor
+    // and the bill and goal amounts in the spare-money plan untouched.
+    if reserve.gap.is_some() || reserve.free.paise < gross || p.spare.kept_paise < gross {
         return None;
     }
     let mut cards = 0_i64;

@@ -6,6 +6,7 @@ import { Wants } from "@/money/wants/Wants";
 import { usePlan } from "@/money/api";
 
 const PAGES: [string, string][] = [
+  ["/money/planning", "Financial review"],
   ["/money/fixed", "Fixed payments"],
   ["/money/goals", "Goals"],
   ["/money/plan", "Pay and settings"],

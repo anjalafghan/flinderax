@@ -203,8 +203,7 @@ fn saved_money_is_held_ahead_of_the_allowance() {
 
 #[test]
 fn saved_money_never_leaks_through_a_skipped_goal() {
-    // Review C1: a need goal skipped this period hands its share back as personal money; saved money
-    // in must not join that handback.
+    // Neither a skipped need nor a saved windfall increases personal money.
     let goal = |i: &mut PlanInput| i.goals = vec![GoalIn { skipped: true, ..need("fan", 500_000, 0, Some(date!(2027 - 03 - 01)), 1) }];
     let mut base = landed("transfer", BACK);
     goal(&mut base);

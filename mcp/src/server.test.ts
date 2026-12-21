@@ -29,6 +29,7 @@ const MONEY_READS = [
   "money_goals",
   "money_groceries",
   "money_month_review",
+  "money_planning",
   "money_questions",
   "money_rollover",
   "money_summary",

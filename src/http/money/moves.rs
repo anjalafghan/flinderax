@@ -354,3 +354,40 @@ pub async fn purpose(State(state): State<AppState>, Extension((user_id, _)): Use
     let mut list = transfer_tags::load_transfers(&mut conn, &user_id, time::Date::MIN, Some(&p.txn_id)).await?;
     list.pop().map(Json).ok_or_else(|| bad_request("transfer not found"))
 }
+
+#[derive(Deserialize)]
+pub struct Cover {
+    offer: crate::rules::money::daily::ReserveOffer,
+    amount: Option<String>,
+}
+
+/// Assign money already in the paying reserve. This neither pays the card nor
+/// moves a balance, and the regular move history can undo it.
+pub async fn cover(State(state): State<AppState>, Extension((user_id, _)): User, Json(body): Json<Cover>) -> Result<Json<MoveId>, AppError> {
+    let (mut tx, plan) = begin_write(&state, &user_id).await?;
+    let Some(offer) = plan.daily.as_ref().and_then(|d| d.offer.as_ref()).filter(|o| **o == body.offer) else {
+        return Err(conflict("The bill or available money changed. Refresh to see what is still needed."));
+    };
+    let amount = match body.amount {
+        Some(text) => crate::validate::paise_from_text(&text).map_err(bad_request)?,
+        None => offer.max_paise,
+    };
+    if amount <= 0 || amount > offer.max_paise {
+        return Err(bad_request("Enter a positive amount up to the suggested amount."));
+    }
+    let id = nanoid::nanoid!();
+    moves::insert_move(&mut tx, &NewMove {
+        move_id: &id,
+        user_id: &user_id,
+        kind: "card_bill",
+        key: &offer.key,
+        amount_paise: amount,
+        mode: "already_covered",
+        from_account_id: None,
+        to_account_id: Some(&offer.account_id),
+        idempotency_key: None,
+        created_at: &to_rfc3339(state.now()),
+    }).await?;
+    finish_write(&state, &user_id, tx).await?;
+    Ok(Json(MoveId { move_id: id, status: true }))
+}

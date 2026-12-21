@@ -262,3 +262,28 @@ async fn card_spends_pay_down_a_want_the_card_pays() {
     let card = &input.cards[0];
     assert_eq!((card.planned_paid, card.paid_payments.clone()), (244_400, vec!["claude".to_string()]));
 }
+
+#[tokio::test]
+async fn only_new_activity_changes_the_estimate_and_a_late_alert_does_not_repeat_it() {
+    let mut c = card_with(&[("2026-10-05T04:30:00Z", 10_000)], "2026-10-01T00:00:00Z").await;
+    // Reading at 10:00 IST. An older alert pasted later, a new purchase and a partial refund.
+    for (id, clock, direction, category, amount) in [
+        ("paid", "10:01", "credit", "transfer", 5_000),
+        ("late", "09:30", "debit", "food", 200_000),
+        ("buy", "10:02", "debit", "food", 45_000),
+        ("back", "10:05", "credit", "refund", 10_000),
+        ("loan", "10:06", "debit", "emi_purchase", 100_000),
+    ] {
+        sqlx::query("INSERT INTO transactions
+            (txn_id,user_id,card_id,occurred_on,occurred_time,direction,category,amount_paise,source,dedupe_key,created_at)
+            VALUES (?1,'u','visa','2026-10-05',?2,?3,?4,?5,'paste',?1,'2026-10-05T06:30:00Z')")
+            .bind(id).bind(clock).bind(direction).bind(category).bind(amount).execute(&mut *c).await.unwrap();
+    }
+    let day = date!(2026-10-05);
+    let before = load_breakdowns_at(&mut c, "u", day, "2026-10-05T05:30:00Z", IST).await.unwrap();
+    assert_eq!(before[0].next_bill_est_paise, 0);
+    let now = load_breakdowns(&mut c, "u", None, day, IST).await.unwrap();
+    assert_eq!((now[0].due_now_paise, now[0].next_bill_est_paise), (5_000, 35_000));
+    assert_eq!(now[0].evidence.recent_paise, Some(30_000));
+    assert_eq!(now[0].evidence.outstanding_paise, Some(10_000));
+}

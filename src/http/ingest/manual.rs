@@ -2,7 +2,7 @@
 //! `/delete`, the old app's paths. A hand-typed row is `source = 'manual'` with its category locked.
 //!
 //! - On a cash account it moves the balance by one amount-only move, as an amount-only bank text does.
-//! - On a card it is a record only: card money comes from the bank's figures (snapshots, D20).
+//! - On a card it adjusts the forecast until a newer reading, never the bank snapshot (D20).
 //!   Its card's statement confirms it (same amount, within three days) rather than adding a twin
 //!   (ruling T12-m1).
 //! - A bank, FD or RD account is refused (preflight F-I6): a bank statement never matches a hand-typed row
@@ -48,7 +48,7 @@ pub struct CreateTxn {
     #[serde(default)]
     #[ts(optional)]
     pub account_id: Option<String>,
-    /// A card: a record only, the card's money comes from its snapshots.
+    /// A card purchase affects estimates only. The bank supplies its own figures.
     #[serde(default)]
     #[ts(optional)]
     pub card_id: Option<String>,

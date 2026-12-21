@@ -34,6 +34,9 @@ const goal = (over: Partial<GoalOut>): GoalOut => ({
   reached_by: null,
   fixes: [],
   skipped_paise: 0,
+  refill_left_paise: 0,
+  protected: false,
+  emergency: false,
   keep: false,
   account_id: null,
   drawn_paise: 0,
@@ -95,12 +98,12 @@ describe("GoalsPage", () => {
 
   test("a dipped goal adds when it is back on track; a ready one says Ready to buy", async () => {
     serve([
-      goal({ id: "d", name: "Trip", drawn_paise: 500_000, back_on_track_by: "2027-03-01", ready_by: "2027-05-01" }),
+      goal({ id: "d", name: "Trip", drawn_paise: 500_000, refill_left_paise: 400_000, back_on_track_by: "2027-03-01", ready_by: "2027-05-01" }),
       goal({ id: "r", name: "Phone", ready: true, status: "done", saved_paise: 12_000_000, this_month_paise: 0 }),
     ]);
     page();
     const trip = (await screen.findByRole("heading", { name: "Trip" })).closest("li")!;
-    expect(within(trip as HTMLElement).getByText(/back on track by March/)).toBeTruthy();
+    expect(within(trip as HTMLElement).getByText(/₹4,000 left to refill, estimated by March/)).toBeTruthy();
     const phone = screen.getByRole("heading", { name: "Phone" }).closest("li")!;
     expect(within(phone as HTMLElement).getByText("Ready to buy")).toBeTruthy();
   });

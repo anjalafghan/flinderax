@@ -121,6 +121,8 @@ pub(crate) const USER_TABLES: &[(&str, &str)] = &[
     ("card_snapshots", "SELECT s.* FROM card_snapshots s JOIN cards c ON c.card_id = s.card_id WHERE c.user_id = ?"),
     ("card_emis", "SELECT e.* FROM card_emis e JOIN cards c ON c.card_id = e.card_id WHERE c.user_id = ?"),
     ("pending_charges", "SELECT p.* FROM pending_charges p JOIN cards c ON c.card_id = p.card_id WHERE c.user_id = ?"),
+    ("financial_profiles", "SELECT * FROM financial_profiles WHERE user_id = ?"),
+    ("wealth_history", "SELECT * FROM wealth_history WHERE user_id = ?"),
     ("user_settings", "SELECT * FROM user_settings WHERE user_id = ?"),
     // When the bills feed was made; its link (`token`) is a secret column and never leaves.
     ("reminder_feeds", "SELECT * FROM reminder_feeds WHERE user_id = ?"),

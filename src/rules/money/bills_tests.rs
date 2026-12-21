@@ -29,6 +29,7 @@ fn commitment(label: &str, rupees: i64, day: u8, freq: Freq, due_month: Option<u
 
 fn input(today: Date, commitments: Vec<CommitmentIn>, cards: Vec<CardIn>) -> PlanInput {
     PlanInput {
+        planning: Default::default(),
         bill_set_asides: Vec::new(),
         today,
         accounts: vec![],
@@ -67,6 +68,7 @@ fn funds(i: &PlanInput) -> Vec<SinkingFund> {
 
 fn card(due: Date, due_now: i64, covered: i64) -> CardIn {
     CardIn {
+        loan_not_due: 0,
         card_id: "c".into(),
         name: "Millennia".into(),
         due_now,

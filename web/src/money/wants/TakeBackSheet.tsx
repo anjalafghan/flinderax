@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { Label } from "@/components/ui/label";
+import { paiseToInput } from "@/utils/money";
 import { MoneyInput } from "@/components/ui/money-input";
 import { pillClass } from "@/components/ui/panel";
 import type { EnvelopeOut } from "@/services/generated";
@@ -24,8 +25,8 @@ function useSettled(value: string, ms = 250): string {
  * move to make. Confirming sends the saved figure the preview was worked out on, so a change in
  * between (another tab, the month's move) answers 409 instead of applying other numbers.
  */
-export function TakeBackSheet({ envelope, onClose }: { envelope: EnvelopeOut; onClose: () => void }) {
-  const [amount, setAmount] = useState("");
+export function TakeBackSheet({ envelope, onClose, suggested }: { envelope: EnvelopeOut; onClose: () => void; suggested?: number }) {
+  const [amount, setAmount] = useState(suggested ? paiseToInput(Math.min(suggested, envelope.saved_paise)) : "");
   const settled = useSettled(amount);
   const preview = useTakeBackPreview(envelope.id, settled);
   const write = useTakeBack();
@@ -56,12 +57,21 @@ export function TakeBackSheet({ envelope, onClose }: { envelope: EnvelopeOut; on
         <button type="button" className={pillClass} disabled={!ready} onClick={() => confirm(true)}>
           Take it back to spend
         </button>
-        <button type="button" className={pillClass} disabled={!ready} onClick={() => confirm(false)}>
-          Leave it in savings
-        </button>
-        <p className="m-0 text-body-sm text-muted-foreground">
-          Leaving it in savings is final: the money stays in {p?.from_account ?? "savings"} as savings and can't be undone or put back into {envelope.name}.
-        </p>
+        {suggested ? (
+          <p className="text-body-sm text-muted-foreground">
+            After the transfer, confirm it in Money. Joy will then update what you can spend.
+          </p>
+        ) : (
+          <>
+            <button type="button" className={pillClass} disabled={!ready} onClick={() => confirm(false)}>
+              Leave it in savings
+            </button>
+            <p className="m-0 text-body-sm text-muted-foreground">
+              Leaving it in savings is final: the money stays in {p?.from_account ?? "savings"} as savings and can't be undone or put back
+              into {envelope.name}.
+            </p>
+          </>
+        )}
       </div>
       {write.error && <p className="m-0 text-body-sm text-accent-red">{write.error.message}</p>}
     </Sheet>

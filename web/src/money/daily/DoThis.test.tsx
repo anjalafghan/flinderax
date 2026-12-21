@@ -102,6 +102,17 @@ describe("DoThis", () => {
     expect(posts[0]!.key).not.toBe(posts[1]!.key);
   });
 
+  test("a short spending account can record only the available part without marking the full transfer", async () => {
+    const entry = { ...ledger, kind: "card_bill", key: "main:2027-01-13", amount_paise: 200000 };
+    const p = plan([{text: "For the card", severity: "urgent", ledger: entry}]);
+    const daily = {personal_over_paise:150000, dates_over_paise:0, cards_paise:200000, ready_paise:50000, card_gap_paise:150000, other_gap_paise:0, offer:null};
+    renderPage(<DoThis plan={{...p,daily}}/>);
+    fireEvent.click(screen.getByText("Already set aside?"));
+    fireEvent.click(screen.getByText("I moved ₹500 from HDFC to Kotak"));
+    await waitFor(() => expect(posts.length).toBe(1));
+    expect(posts[0]!.body).toMatchObject({key: entry.key, amount_paise:50000, mode:"moved"});
+  });
+
   test("a single next bill can be reviewed and recorded even when the server omits parts", async () => {
     const card = { card_id: "main", name: "Main Card", next_bill_est_paise: 823146, next_due_date: "2027-01-13" } as CardOut;
     const single = { ...ledger, kind: "card_bill", key: "main:2027-01-13", amount_paise: 823146 };

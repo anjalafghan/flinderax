@@ -70,6 +70,7 @@ const rupees = (s: string) => Number(s.replace(/[^\d]/g, ""));
 test("Today shows safe to spend and the Myself and Dates pots, at 375 px", async ({ page }) => {
   await setUp(page, { dates: true });
   await page.goto("/");
+  await page.getByRole("button", { name: /Pots and payments/ }).click();
   await expect(page.getByRole("heading", { name: "Safe to spend" })).toBeVisible();
   await expect(page.getByRole("link", { name: /^Myself:/ })).toBeVisible();
   await expect(page.getByRole("link", { name: /^Dates:/ })).toBeVisible();
@@ -120,6 +121,7 @@ test("Money and its pages fit a phone: Accounts, Budget, Fixed payments, Goals, 
 test("a fixed payment added and edited shows in Today's Needs line", async ({ page }) => {
   await setUp(page);
   await page.goto("/");
+  await page.getByRole("button", { name: /Pots and payments/ }).click();
   await expect(page.getByRole("link", { name: /^Needs ₹/ })).toBeVisible();
   const before = rupees(await nowText(page, /^Needs ₹/));
 
@@ -137,6 +139,7 @@ test("a fixed payment added and edited shows in Today's Needs line", async ({ pa
   await add.getByRole("button", { name: "Add" }).click();
   await expect(add).toHaveCount(0);
   await page.goto("/");
+  await page.getByRole("button", { name: /Pots and payments/ }).click();
   await expect.poll(async () => rupees(await nowText(page, /^Needs ₹/))).toBe(before + 1000);
 
   // Edited to ₹2,000: Today follows, with no stale figure.
@@ -148,6 +151,7 @@ test("a fixed payment added and edited shows in Today's Needs line", async ({ pa
   await form.getByRole("button", { name: "Save" }).click();
   await expect(page.getByRole("form", { name: "Edit Gym" })).toHaveCount(0);
   await page.goto("/");
+  await page.getByRole("button", { name: /Pots and payments/ }).click();
   await expect.poll(async () => rupees(await nowText(page, /^Needs ₹/))).toBe(before + 2000);
 });
 

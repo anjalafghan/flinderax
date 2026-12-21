@@ -141,8 +141,8 @@ pub struct Blocked {
     pub text: String,
 }
 
-/// The month's wants: allowance + back = Dates + envelopes + wants listed + personal (when no
-/// skipped need adds to personal and personal is not held at ₹0).
+/// The month's wants: allowance + back = Dates + envelopes + wants listed + personal (unless
+/// personal is held at ₹0).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
 pub struct WantsOut {
     pub allowance_paise: i64,

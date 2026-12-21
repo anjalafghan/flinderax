@@ -2,7 +2,7 @@
 //! owner's wants split and the gold gap, pinned in `golden.json` (`UPDATE_GOLDEN=1` rewrites it).
 //! `golden_old.json` is the old engine's output for the same 13 scenarios, frozen; every figure
 //! the two share must agree unless the difference is listed in [`DEVIATIONS`] under one of the
-//! plan's intended deviations (D1-D8).
+//! plan's intended deviations (D1-D9).
 
 use serde_json::Value;
 use time::macros::date;
@@ -17,10 +17,15 @@ const FILE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/rules/money/golden.
 const OLD: &str = include_str!("golden_old.json");
 
 /// Differences from the old output that are meant: (scenario, path, deviation code).
-const DEVIATIONS: &[(&str, &str, &str)] = &[];
+// D9. Missing card data no longer lets the paced estimate exceed the
+// allowance actually left after the other card's known purchases.
+const DEVIATIONS: &[(&str, &str, &str)] = &[
+    ("untracked_cards_bps_allowance", "spending.left_paise", "D9"),
+    ("untracked_cards_bps_allowance", "spending.personal_left_paise", "D9"),
+];
 
 /// The codes a deviation may name (the plan's "Intended deviations").
-const CODES: &[&str] = &["D1", "D2", "D3", "D4", "D5", "D6", "D7", "D8"];
+const CODES: &[&str] = &["D1", "D2", "D3", "D4", "D5", "D6", "D7", "D8", "D9"];
 
 fn acct(id: &str, balance: i64, locked: bool, role: Role, updated: Option<Date>) -> AccountIn {
     AccountIn {
@@ -70,6 +75,7 @@ fn income(amount_rupees: i64, day: u8) -> IncomeIn {
 #[allow(clippy::too_many_arguments)]
 fn card(id: &str, due: i64, due_date: Option<Date>, next: i64, next_date: Option<Date>, covered: (i64, i64), spent: Option<i64>, updated: Option<Date>) -> CardIn {
     CardIn {
+        loan_not_due: 0,
         card_id: id.into(),
         name: id.to_uppercase(),
         due_now: due * 100,
@@ -133,6 +139,7 @@ fn busy_commitments() -> Vec<CommitmentIn> {
 
 fn busy(today: Date) -> PlanInput {
     PlanInput {
+        planning: Default::default(),
         bill_set_asides: Vec::new(),
         today,
         accounts: busy_accounts(today),

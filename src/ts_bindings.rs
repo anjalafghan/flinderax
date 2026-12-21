@@ -38,6 +38,18 @@ macro_rules! types {
 }
 
 types!(
+    crate::rules::money::daily::DailyCheck,
+    crate::rules::money::daily::ReserveOffer,
+    crate::rules::money::planning::Profile,
+    crate::rules::money::planning::Policy,
+    crate::rules::money::planning::Flows,
+    crate::rules::money::planning::Wealth,
+    crate::rules::money::planning::Runway,
+    crate::rules::money::planning::Scenario,
+    crate::rules::money::planning::Retirement,
+    crate::rules::money::planning::Protection,
+    crate::rules::money::planning::Review,
+    crate::http::money::planning::PlanningOut,
     // The categories (`rules::categories`), with the lists below
     crate::rules::categories::Category,
     crate::rules::categories::Group,

@@ -1,6 +1,30 @@
 // Generated from the Rust structs by `src/ts_bindings.rs`. Do not edit:
 // change the struct, then run `UPDATE_GOLDEN=1 cargo test ts_bindings`.
 
+export type DailyCheck = { personal_over_paise: number, dates_over_paise: number, cards_paise: number, ready_paise: number, card_gap_paise: number, other_gap_paise: number, offer: ReserveOffer | null, };
+
+export type ReserveOffer = { period: string, key: string, card: string, account_id: string, reserve: string, open_paise: number, gap_paise: number, max_paise: number, };
+
+export type Profile = { policies: Array<Policy>, liquid_deposits: Array<string>, target_months: number, age: number, retire: number, through: number, inflation_bps: number, return_bps: number, pension_bps: number, step_bps: number, tax_due: string, tax_year: string, essentials: string, tax_estimate: string, tds: string, advance: string, retirement_assets: string, retirement_spend: string, investing: string, pension: string, other_assets: string, equity: string, other_debt: string, other_investments: string, support: string, future_needs: string, available_for_family: string, health_target: string, parents_target: string, disability_target: string, revolving: string, equity_exposure: string, purchase: string, extra_income: string, };
+
+export type Policy = { name: string, kind: string, renewal: string, terms: string, cover: string, premium: string, deductible: string, employer: boolean, };
+
+export type Flows = { invested: string, withdrawn: string, principal: string, interest: string, };
+
+export type Wealth = { flows: Flows | null, investment_change_paise: number | null, month: string, assets_paise: number, debt_paise: number, net_paise: number, liquid_net_paise: number, cards_paise: number, retirement_paise: number, invested_paise: number, equity_paise: number, };
+
+export type Runway = { emergency_paise: number, essential_paise: number, lifestyle_paise: number, target_paise: number, months: number | null, lifestyle_months: number | null, gap_paise: number, status: string, };
+
+export type Scenario = { name: string, first_short: string | null, needs_inputs: boolean, gap_paise: number, impact_paise: number, response: string, };
+
+export type Retirement = { first_month_paise: number, required_paise: number, projected_paise: number, required_monthly_paise: number, gap_paise: number, earliest_age: number | null, purchase_cost_paise: number, raised_paise: number, step_up_paise: number, };
+
+export type Protection = { kind: string, personal_paise: number, employer_paise: number, required_paise: number, gap_paise: number, };
+
+export type Review = { runway: Runway, wealth: Wealth, retirement: Retirement | null, scenarios: Array<Scenario>, policies: Array<Protection>, actions: Array<string>, tax_paise: number, budget_margin_paise: number, };
+
+export type PlanningOut = { revision: number, profile: Profile, review: Review, history: Array<Wealth>, deposits: Array<[string, string]>, };
+
 export type Category = { key: string, label: string, 
 /**
  * Its umbrella; `None` for money that is not spending, for EMIs (held on their own line) and for
@@ -452,7 +476,7 @@ amount: string, merchant?: string, category: string,
  */
 account_id?: string, 
 /**
- * A card: a record only, the card's money comes from its snapshots.
+ * A card purchase affects estimates only. The bank supplies its own figures.
  */
 card_id?: string, };
 
@@ -541,7 +565,7 @@ month_line: string,
 /**
  * Money that came into the spending account, still to say what it was (S7-T13).
  */
-money_in: Array<MoneyInOut>, };
+money_in: Array<MoneyInOut>, daily?: DailyCheck, };
 
 export type PeriodOut = { 
 /**
@@ -623,7 +647,7 @@ wants_goals_paise: number,
  */
 plain_savings_paise: number, 
 /**
- * Needs goals skipped this month: their share is yours to spend.
+ * Needs goals skipped this month: their share stays in plain savings.
  */
 skipped_paise: number, 
 /**
@@ -643,8 +667,8 @@ wants_listed_paise: number,
  */
 savings_split: Array<SplitLine>, 
 /**
- * The allowance less Dates, want goals and wants paid as fixed payments (skipped needs and
- * money back from envelopes this period added): yours to spend on anything else this month.
+ * The allowance less Dates, want goals and wants paid as fixed payments,
+ * plus money back from envelopes this period: yours to spend on anything else this month.
  */
 personal: Figure, };
 
@@ -677,7 +701,7 @@ reached_by: string | null,
  */
 fixes: Array<string>, 
 /**
- * Skipped this month: what it would have taken, now yours to spend.
+ * Skipped this month. Needs stay in savings and wants return to the allowance.
  */
 skipped_paise: number, 
 /**
@@ -704,7 +728,7 @@ ready_by: string | null,
  * After a draw: the first of the month it is whole again at its refill pace, while that is
  * still ahead.
  */
-back_on_track_by: string | null, };
+back_on_track_by: string | null, protected: boolean, emergency: boolean, refill_left_paise: number, };
 
 export type GoalStatus = "done" | "on_track" | "behind" | "open" | "skipped" | "waiting";
 
@@ -904,7 +928,7 @@ month: string | null,
  */
 monthly_paise: number, new_envelope: NewEnvelope | null, emi: EmiOut | null, };
 
-export type Verdict = "fits_now" | "fits_if" | "fits_later" | "not_within_12" | "emi_fits" | "emi_too_much";
+export type Verdict = "fits_now" | "fits_if" | "fits_later" | "not_within_12" | "emi_fits" | "emi_risky" | "emi_too_much";
 
 export type AffordStep = { kind: StepKind, goal_id: string, name: string, paise: number, 
 /**
@@ -919,13 +943,13 @@ export type NewEnvelope = { goal_id: string | null, name: string | null, target_
 
 export type EmiOut = { monthly_paise: number, months: number, fees_paise: number, total_paise: number, extra_paise: number, until: string, 
 /**
- * "Kept as a fixed payment: ₹2,611 a month on your card until June".
+ * "Estimated instalments of ₹2,611 a month on your card until June".
  */
-kept_text: string, };
+kept_text: string, assessment: string, warnings: Array<string>, };
 
 export type Spending = { 
 /**
- * False when card snapshots can't tell us, so `spent_paise` is unknown.
+ * False for incomplete coverage. `spent_paise` still includes known activity.
  */
 tracked: boolean, spent_paise: number, 
 /**
@@ -1083,7 +1107,7 @@ export type BankCheck = { at: string, expected_paise: number, bank_paise: number
 
 export type Role = "spending" | "reserve" | "other";
 
-export type CardEvidence = { transaction_count: number, purchases_paise: number, refunds_paise: number, outstanding_paise: number | null, unbilled_paise: number | null, credits_paise: number | null, principal_paise: number, installment_paise: number, projected_due: boolean, };
+export type CardEvidence = { transaction_count: number, purchases_paise: number, refunds_paise: number, outstanding_paise: number | null, unbilled_paise: number | null, credits_paise: number | null, principal_paise: number, installment_paise: number, projected_due: boolean, recent_paise?: number, };
 
 export type CardOut = { card_id: string, name: string, due_now_paise: number, due_date: string | null, next_bill_est_paise: number, next_due_date: string | null, pay_from_account_id: string | null, 
 /**
@@ -1603,7 +1627,7 @@ reserve: AccountEarmarks | null, summary: GoalsSummary, };
 
 export type GoalsSummary = { 
 /**
- * Emergency cover: the reserve's balance in months of needs plus the spending allowance, in
+ * Emergency cover: backed emergency assets in months of essential expenses, in
  * tenths (42 = 4.2 months). None without a monthly cost.
  */
 months_covered_tenths: number | null, 
@@ -1664,7 +1688,7 @@ reached_by: string | null,
  */
 fixes: Array<string>, 
 /**
- * Skipped this month: what it would have taken, now yours to spend.
+ * Skipped this month. Needs stay in savings and wants return to the allowance.
  */
 skipped_paise: number, 
 /**
@@ -1691,7 +1715,7 @@ ready_by: string | null,
  * After a draw: the first of the month it is whole again at its refill pace, while that is
  * still ahead.
  */
-back_on_track_by: string | null, };
+back_on_track_by: string | null, protected: boolean, emergency: boolean, refill_left_paise: number, };
 
 export type GoalId = { goal_id: string, status: boolean, };
 

@@ -49,7 +49,7 @@ pub(super) async fn exec(t: &TestApp, s: &Session, p: &str, sql: &str) {
     t.exec(&sql.replace("{u}", &s.user_id).replace("{p}", p)).await;
 }
 
-/// HDFC spending ₹35,000, Kotak reserve ₹52,334, pay on the 30th, the need Emergency (₹20,000 of
+/// HDFC spending ₹35,000, Kotak reserve ₹52,334, pay on the 30th, the need Freedom (₹20,000 of
 /// ₹30,000) and two envelopes: Want A (₹1,000 of ₹6,000 by June) and Want B (₹3,000 of ₹4,000 by
 /// February). Returns the id prefix.
 pub(super) async fn seed(t: &TestApp, s: &Session) -> String {
@@ -61,7 +61,7 @@ pub(super) async fn seed(t: &TestApp, s: &Session) -> String {
         VALUES ('{p}pay', '{u}', 'Salary', 9500000, 30, '{p}hdfc', '2026-01-01T00:00:00Z')").await;
     exec(t, s, &p, "INSERT INTO user_settings (user_id, spending_paise, allocation_day) VALUES ('{u}', 1900000, 2)").await;
     exec(t, s, &p, "INSERT INTO goals (goal_id, user_id, name, kind, target_paise, priority, created_at, bucket, target_date) VALUES
-        ('{p}em', '{u}', 'Emergency', 'emergency', 3000000, 1, '2026-01-01T00:00:00Z', 'needs', NULL),
+        ('{p}em', '{u}', 'Freedom', 'custom', 3000000, 1, '2026-01-01T00:00:00Z', 'needs', NULL),
         ('{p}a', '{u}', 'Want A', 'custom', 600000, 1, '2026-01-01T00:00:00Z', 'wants', '2027-06-01'),
         ('{p}b', '{u}', 'Want B', 'custom', 400000, 2, '2026-01-01T00:00:00Z', 'wants', '2027-02-01')").await;
     exec(t, s, &p, "INSERT INTO goal_contributions (goal_id, amount_paise, on_day, created_at) VALUES
@@ -772,21 +772,21 @@ pub(super) fn kotak(plan: &Value) -> &Value {
 }
 
 /// A ₹30,000 Kotak debit at 10:00 on 10 Dec answered "invested": free money pays what it can and
-/// Emergency the rest. Returns what Emergency was drawn.
+/// Freedom the rest. Returns what Freedom was drawn.
 pub(super) async fn invested_at_ten(t: &TestApp, s: &Session, p: &str) -> i64 {
     ok(t, s, "/api/ingest/parse", json!({"text": "Rs.30000 debited from A/c X2222 on 10Dec26 trf to ZERODHA Refno 430599991000."})).await;
     let txn = debit_id(t, s).await;
     ok(t, s, "/api/money/questions/answer", json!({"txn_id": txn, "parts": [{"kind": "invested", "amount_paise": 3_000_000}]})).await;
     let plan = summary(t, s).await;
     let drawn = goal(&plan, &format!("{p}em"))["drawn_paise"].as_i64().unwrap();
-    assert!(drawn > 0, "Emergency pays what free money could not: {}", goal(&plan, &format!("{p}em")));
+    assert!(drawn > 0, "Freedom pays what free money could not: {}", goal(&plan, &format!("{p}em")));
     assert_eq!(kotak(&plan)["gap"]["paise"].as_i64().unwrap_or(0), 0, "{}", kotak(&plan));
     drawn
 }
 
 /// C1 (probe P10): a take back made and moved at 12:00, after a withdrawal at 10:00 the same day was
 /// answered, is not in the balance just before the withdrawal, so it is not moved as at it either:
-/// Emergency's draw stands and Kotak shows no gap. The next day (P10b, the control) the same.
+/// Freedom's draw stands and Kotak shows no gap. The next day (P10b, the control) the same.
 #[tokio::test]
 async fn a_take_back_moved_later_the_same_day_keeps_an_earlier_draw() {
     for at in [LATER, datetime!(2026-12-11 04:30:00 UTC)] {
@@ -805,7 +805,7 @@ async fn a_take_back_moved_later_the_same_day_keeps_an_earlier_draw() {
 
 /// C2 (probe P2d, S3-R34): on 12 Dec Want B (no repeat) is bought for what it holds from spending,
 /// or put away through the Stage 2 route. Put away after the 10 Dec withdrawal, it was live then:
-/// Emergency's draw stands, and Kotak shows no gap. Bringing it back clears when it was put away.
+/// Freedom's draw stands, and Kotak shows no gap. Bringing it back clears when it was put away.
 #[tokio::test]
 async fn putting_an_envelope_away_later_keeps_an_earlier_draw() {
     for how in ["bought", "archive"] {
@@ -863,7 +863,7 @@ async fn a_take_back_waiting_to_move_counts_when_asked_again() {
 
 /// The S2-R50 pattern of C1 for the period's move (the final review's last triage line): the
 /// month's savings tapped at 12:00, after a 10:00 withdrawal was answered, are not in the balance
-/// just before it, so the goal money they brought is not counted there either: Emergency's draw
+/// just before it, so the goal money they brought is not counted there either: Freedom's draw
 /// stands (it was the whole ₹30,000 when the move's goal money was dated by day). The next day
 /// (the control) the same.
 #[tokio::test]
@@ -895,9 +895,9 @@ async fn seed_with_bills(t: &TestApp, s: &Session) -> String {
 }
 
 /// N1 (the re-review's four scenarios): a ₹30,000 Kotak debit at 10:00 answered "invested" draws
-/// on Emergency; at 12:00 the same day one more write follows. None of them is in the balance
+/// on Freedom; at 12:00 the same day one more write follows. None of them is in the balance
 /// just before the withdrawal, so none changes its draw: a card-bill tap, a contribution to
-/// Emergency, a contribution to a want (a want never takes from a need) and a bill set-aside.
+/// Freedom, a contribution to a want (a want never takes from a need) and a bill set-aside.
 #[tokio::test]
 async fn same_day_writes_after_an_answered_withdrawal_keep_its_draw() {
     let mut wrong = Vec::new();
@@ -929,7 +929,7 @@ async fn same_day_writes_after_an_answered_withdrawal_keep_its_draw() {
         let after = summary(&then, &s).await;
         let now_drawn = goal(&after, &format!("{p}em"))["drawn_paise"].as_i64();
         if now_drawn != Some(drawn) {
-            wrong.push(format!("{what}: Emergency drawn {drawn} became {now_drawn:?}"));
+            wrong.push(format!("{what}: Freedom drawn {drawn} became {now_drawn:?}"));
         }
         if what == "want_contribution" && goal(&after, &format!("{p}em"))["saved_paise"] != goal(&before, &format!("{p}em"))["saved_paise"] {
             wrong.push("a want took from a need".to_string());
@@ -940,7 +940,7 @@ async fn same_day_writes_after_an_answered_withdrawal_keep_its_draw() {
 
 /// S2-R45, the re-review's draw instability: the month's move at 08:00, then at 10:00 a Kotak
 /// withdrawal ₹1,666 bigger than the free money, answered "invested". The goal sync used to
-/// re-share the move toward the drawn Emergency on each request, so the same draw read ₹14,994,
+/// re-share the move toward the drawn Freedom on each request, so the same draw read ₹14,994,
 /// then ₹21,658, then ₹21,666. Read again and again, on later days too, it stays ₹1,666.
 #[tokio::test]
 async fn a_past_withdrawals_draw_is_the_same_on_every_read() {

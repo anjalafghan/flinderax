@@ -65,6 +65,28 @@ pub fn after_statement(a: CardAmounts, pending_charges: i64) -> CardAmounts {
     }
 }
 
+/// Apply activity in chronological order only to the forecast. A merchant
+/// refund can lower unbilled spending. Only a payment seen on the card can
+/// reduce a statement balance. No credit carries over to erase a later buy.
+impl CardAmounts {
+    pub fn activity(&mut self, debit: bool, category: &str, amount: i64, closed: bool) {
+        if !debit && category == "transfer" {
+            let paid = amount.min(self.due_now_paise);
+            self.due_now_paise -= paid;
+            self.next_bill_est_paise = self.next_bill_est_paise.saturating_sub(amount - paid).max(0);
+        } else if let Some(delta) = super::card_spend::transaction_amount(debit, category, amount) {
+            let part = if closed { &mut self.due_now_paise } else { &mut self.next_bill_est_paise };
+            *part = part.saturating_add(delta).max(0);
+        }
+    }
+
+    pub fn estimate_change(&self, before: Self) -> Option<i64> {
+        let delta = self.due_now_paise.saturating_sub(before.due_now_paise)
+            .saturating_add(self.next_bill_est_paise.saturating_sub(before.next_bill_est_paise));
+        (delta != 0).then_some(delta)
+    }
+}
+
 /// An EMI's monthly amount and remaining balance in `month` (a month index), given that
 /// `months_left` / `remaining` were true in month `as_of_month`. The balance is assumed to fall
 /// linearly. Returns `(monthly, remaining, months_left)`; a finished EMI is all zeros so it stops

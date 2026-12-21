@@ -32,8 +32,8 @@ export function Hero({ plan }: { plan: Plan }) {
       <Panel aria-labelledby="pots-h" className="surface-enter flex flex-col gap-3">
         <SectionHead id="pots-h" title="Spending pots" />
         <div className="grid grid-cols-2 gap-2">
-          <PotRing name="Myself" dot="bg-accent-blue" stroke="stroke-accent-blue" left={myself.left_paise} of={myself.of_paise} over={over > 0} />
-          {dates && <PotRing name="Dates" dot="bg-blush" stroke="stroke-blush" left={datesLeft} of={dates.of_paise} over={datesLeft < 0} />}
+          <PotRing name="Myself" dot="bg-accent-blue" stroke="stroke-accent-blue" left={plan.daily && over ? -over : myself.left_paise} of={myself.of_paise} over={over > 0} />
+          {dates && <PotRing name="Dates" dot="bg-blush" stroke="stroke-blush" left={datesLeft < 0 ? datesLeft : dates.left_paise} of={dates.of_paise} over={datesLeft < 0} />}
           {s?.office_travel && (
             <PotRing name="Office travel" dot="bg-foreground" stroke="stroke-foreground" verb="to pay" left={s.office_travel.left_paise} of={s.office_travel.amount_paise} onOpen={() => setOpen("office_travel")} />
           )}
@@ -46,7 +46,7 @@ export function Hero({ plan }: { plan: Plan }) {
             Travel {inr(s.travel_paise)} spent this period. Office and Dates keep their own.
           </p>
         )}
-        {over > 0 && (
+        {over > 0 && !plan.daily && (
           <Link className="flex min-h-11 items-center text-body-md font-semibold text-accent-red no-underline hover:underline" to="/me#cover">
             Myself is {inr(over)} over · Review coverage ↗
           </Link>

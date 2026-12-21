@@ -205,18 +205,18 @@ fn savings(p: &Plan, goals: &[GoalIn]) -> SavingsOut {
         let Some(input) = goals.iter().find(|i| i.id == g.id) else { continue };
         if g.back_on_track_by.is_none() {
             // A dip with no refill pace still counts (S5-T2), while the goal is not whole.
-            if g.drawn_paise > 0 && g.saved_paise < g.target_paise && goals::unpaced(input) {
-                dipped = dipped.saturating_add(g.drawn_paise);
-                no_refill = no_refill.saturating_add(g.drawn_paise);
+            if g.refill_left_paise > 0 && g.saved_paise < g.target_paise && goals::unpaced(input) {
+                dipped = dipped.saturating_add(g.refill_left_paise);
+                no_refill = no_refill.saturating_add(g.refill_left_paise);
                 no_refill_goal = no_refill_goal.or_else(|| Some(g.name.clone()));
             }
             continue;
         }
-        dipped = dipped.saturating_add(g.drawn_paise);
+        dipped = dipped.saturating_add(g.refill_left_paise);
         back_on_track_by = back_on_track_by.max(g.back_on_track_by);
-        // Months before this one have refilled already; what is left is capped at what it lacks.
+        // Only actual contributions repay a draw. Project the balance from this month.
         let mut lack = g.target_paise.saturating_sub(g.saved_paise).max(0);
-        for (month, paise) in goals::refills(input).into_iter().filter(|(m, _)| *m >= now) {
+        for (month, paise) in g.schedule.iter().copied() {
             let paise = paise.min(lack);
             lack -= paise;
             match by_month.iter_mut().find(|(m, _)| *m == month) {
@@ -270,6 +270,9 @@ pub fn month_line(p: &Plan) -> String {
     let short = s.short_paise;
     let empty = pots.myself.left_paise <= 0;
     if over <= 0 && short <= 0 && back <= 0 && !empty {
+        if p.cash.alloc_unfunded > 0 {
+            return format!("{} left for you until {until}. {} of this month's transfer is unfunded.", format_inr(pots.myself.left_paise), format_inr(p.cash.alloc_unfunded));
+        }
         return match &pots.dates {
             Some(d) => format!("On track: {} left for you and {} for Dates until {until}.", format_inr(pots.myself.left_paise), format_inr(d.left_paise)),
             None => format!("On track: {} left for you until {until}.", format_inr(pots.myself.left_paise)),
@@ -281,6 +284,10 @@ pub fn month_line(p: &Plan) -> String {
             "savings are {} short — no refill set yet (give {} a date in Goals to set one).",
             format_inr(short),
             s.no_refill_goal.as_deref().unwrap_or("the goal")
+        ),
+        (false, Some(by)) if s.gap_paise > 0 => format!(
+            "savings are {} short. The {} goal refill is projected by {}. Review the separate cash gap.",
+            format_inr(short), format_inr(s.dipped_paise), month_word(by, p.today)
         ),
         (false, Some(by)) => format!("savings are {} short, back on track by {}.", format_inr(short), month_word(by, p.today)),
         (false, None) => format!("savings are {} short of what they hold for goals and bills.", format_inr(short)),

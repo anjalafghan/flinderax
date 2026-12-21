@@ -38,6 +38,7 @@ fn debit(txn: &str, on: Date, amount: i64, category: &str) -> BankRow {
 
 fn input() -> PlanInput {
     PlanInput {
+        planning: Default::default(),
         bill_set_asides: Vec::new(),
         today: date!(2026 - 12 - 06),
         accounts: vec![acct("hdfc", "HDFC", 4_509_922, false, Role::Spending), acct("kotak", "Kotak", 5_478_409, false, Role::Reserve)],
@@ -183,6 +184,7 @@ fn a_skipped_move_is_not_called_moved() {
 
 fn card(due_now: i64, due_covered: i64, next: i64, next_covered: i64) -> CardIn {
     CardIn {
+        loan_not_due: 0,
         card_id: "c".into(),
         name: "7420".into(),
         due_now,

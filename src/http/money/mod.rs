@@ -8,6 +8,7 @@ pub mod funding;
 pub mod money_in;
 pub mod moves;
 pub mod plan;
+pub mod planning;
 pub mod questions;
 pub mod spare;
 pub mod summary;
@@ -64,6 +65,7 @@ pub fn routes(state: &AppState) -> Router {
         state,
         Router::new()
             .route("/api/dashboard/summary", get(summary::summary))
+            .route("/api/money/cover", post(moves::cover))
             .route("/api/moves/record", post(moves::record))
             .route("/api/moves/undo", post(moves::undo))
             .route("/api/moves/less", post(moves::less))
@@ -74,6 +76,7 @@ pub fn routes(state: &AppState) -> Router {
             .route("/api/moves/purpose", post(moves::purpose))
             .route("/api/money/groceries", get(groceries::view).post(groceries::file))
             .route("/api/money/rollover", get(rollover::view).post(rollover::choose))
+            .route("/api/money/planning", get(planning::view).post(planning::save))
             .route("/api/money/calendar", get(summary::calendar))
             .route("/api/money/funding", get(funding::view).post(funding::decide))
             .route("/api/money/questions", get(questions::list))

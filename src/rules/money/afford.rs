@@ -10,7 +10,7 @@
 //!    a new envelope fits each walked month's room, pausing each envelope at most once over the
 //!    whole plan when a month needs it ([`super::ahead`]).
 //! 3. **EMI:** its monthly amount (integer maths, whole rupees) must fit the room of each month it
-//!    runs (up to 12), and its fee with GST the personal money free now.
+//!    runs (up to 24), and its fee with GST the personal money free now.
 //!
 //! Never a need: only envelopes (`bucket = Wants`) are paused or taken from. Every answer's how line
 //! sums. Pure: the input, its plan and the ask in, the answer out.
@@ -135,6 +135,7 @@ pub enum Verdict {
     #[serde(rename = "not_within_12")]
     NotWithin12,
     EmiFits,
+    EmiRisky,
     EmiTooMuch,
 }
 
@@ -182,8 +183,10 @@ pub struct EmiOut {
     pub extra_paise: i64,
     #[ts(type = "string")]
     pub until: Date,
-    /// "Kept as a fixed payment: ₹2,611 a month on your card until June".
+    /// "Estimated instalments of ₹2,611 a month on your card until June".
     pub kept_text: String,
+    pub assessment: String,
+    pub warnings: Vec<String>,
 }
 
 /// The answer: what fits and how, said plainly, with the sum behind it.
@@ -249,7 +252,11 @@ pub fn with_gst(fee: i64) -> i64 {
 
 /// The answer to `ask` on the plan of `input`. A refused ask ([`check`]) is not answered here.
 pub fn afford(input: &PlanInput, plan: &Plan, ask: &AffordAsk) -> AffordAnswer {
-    let ahead = walk(input, plan, AHEAD_MONTHS);
+    let horizon = match ask.pay {
+        Pay::Emi { months, .. } => months.clamp(1, MAX_EMI_MONTHS) as usize,
+        _ => AHEAD_MONTHS,
+    };
+    let ahead = walk(input, plan, horizon);
     // S3-R25: this period's EMI instalments are held back, always.
     let held = held_now(input, super::budget::money_month_for(input, plan.period.start));
     let raw = plan.spending.personal_left_paise.min(plan.safe_to_spend.paise).max(0);
@@ -588,7 +595,7 @@ impl Ask<'_> {
         v
     }
 
-    /// On EMI: it fits when the monthly amount fits each month it runs (up to 12) and the fee fits
+    /// On EMI: it fits when the monthly amount fits each month it runs (up to 24) and the fee fits
     /// now. Never pauses or takes back.
     fn emi(&self, months: i64, rate_bps: i64, fee_paise: i64) -> AffordAnswer {
         let months = months.max(1);
@@ -597,23 +604,124 @@ impl Ask<'_> {
         let total = monthly.saturating_mul(months).saturating_add(fees);
         let extra = total.saturating_sub(self.price);
         // The first instalment is the first walked month's (the next statement's).
-        let first = self.ahead.first().map_or_else(|| super::budget::money_month_for(self.input, self.plan.period.until), |a| a.month);
+        let first = self
+            .ahead
+            .first()
+            .map_or_else(|| super::budget::money_month_for(self.input, self.plan.period.until), |a| a.month);
         let until = first_of_month(first.saturating_add(months as i32 - 1));
-        let kept_text = format!("Kept as a fixed payment: {} a month on your card until {}", format_inr(monthly), month_word(until, self.input.today));
-        let fails = self.ahead.iter().take(months.min(AHEAD_MONTHS as i64) as usize).find(|m| monthly > m.room_paise);
+        let kept_text = format!(
+            "Estimated instalments of {} a month on your card until {}",
+            format_inr(monthly),
+            month_word(until, self.input.today)
+        );
+        let fails = self.ahead.iter().find(|m| monthly > m.room_paise || m.balance_paise < 0);
         let (verdict, headline) = match fails {
-            Some(m) => (Verdict::EmiTooMuch, format!("Not on this EMI: {} a month is more than you could put aside in {}", format_inr(monthly), self.month(m.month))),
-            // S3-R31: only a fee can be more than is free; ₹0 never is, even below ₹0 free.
-            None if fees > 0 && fees > self.free => (Verdict::EmiTooMuch, format!("Not on this EMI: its fee of {} is more than your personal money free now", format_inr(fees))),
-            None => (Verdict::EmiFits, format!("Fits on EMI: {} a month for {months} months", format_inr(monthly))),
+            Some(m) if m.balance_paise < 0 => (
+                Verdict::EmiTooMuch,
+                format!(
+                    "The budget is already short by {} in {}",
+                    format_inr(m.balance_paise.saturating_neg()),
+                    self.month(m.month)
+                ),
+            ),
+            Some(m) => (
+                Verdict::EmiTooMuch,
+                format!(
+                    "Not on this EMI: {} a month is more than you could put aside in {}",
+                    format_inr(monthly),
+                    self.month(m.month)
+                ),
+            ),
+            // A fee must be payable now, without relying on pending take backs.
+            None if fees > 0 && fees > self.free.saturating_sub(self.coming) => (
+                Verdict::EmiTooMuch,
+                format!(
+                    "Not on this EMI: its fee of {} is more than your personal money free now",
+                    format_inr(fees)
+                ),
+            ),
+            None if self.plan.cash.free < 0
+                || self.raw < self.held
+                || self.plan.accounts.iter().any(|a| a.gap.is_some())
+                || super::planning::capacity(&self.plan.budget, &self.input.planning, 0) < 0
+                || super::planning::budget_balance(&self.plan.budget) < 0 =>
+            {
+                (Verdict::EmiTooMuch, "Existing obligations are underfunded".into())
+            }
+            None if self.input.planning.revolving > 0
+                || self
+                    .input
+                    .cards
+                    .iter()
+                    .any(|c| c.due_now > 0 && c.due_date.is_some_and(|d| d < self.input.today)) =>
+            {
+                (Verdict::EmiTooMuch, "Clear overdue or revolving card debt first".into())
+            }
+            None => (Verdict::EmiFits, format!("{} a month for {months} months", format_inr(monthly))),
         };
-        let how = How::new(Term::new(format!("EMIs ({months} × {})", format_inr(monthly)), monthly.saturating_mul(months))).plus("Fee and GST", fees).minus("Price", self.price).equals("Extra cost");
+        let how = How::new(Term::new(
+            format!("EMIs ({months} × {})", format_inr(monthly)),
+            monthly.saturating_mul(months),
+        ))
+        .plus("Fee and GST", fees)
+        .minus("Price", self.price)
+        .equals("Extra cost");
         let mut v = self.answer(verdict, headline, how);
-        v.say = if extra > 0 { format!("Costs {} more than paying now (interest, fee and GST)", format_inr(extra)) } else { "No extra cost over paying now".into() };
+        v.say = if extra > 0 {
+            format!("Costs {} more than paying now (interest, fee and GST)", format_inr(extra))
+        } else {
+            "No extra cost over paying now".into()
+        };
         v.monthly_paise = monthly;
-        v.emi = Some(EmiOut { monthly_paise: monthly, months, fees_paise: fees, total_paise: total, extra_paise: extra, until, kept_text });
+        let runway = super::planning::runway(self.input, self.plan);
+        let mut warnings = vec![];
+        if let Some(m) = self.ahead.iter().find(|m| monthly > m.stressed_paise) {
+            warnings.push(format!(
+                "A 20% income cut leaves a shortfall of {} in {}.",
+                format_inr(monthly.saturating_sub(m.stressed_paise)),
+                self.month(m.month)
+            ));
+        }
+        if self.input.planning.essentials == 0 {
+            warnings.push("Confirm essential expenses before borrowing.".into())
+        }
+        let short = runway
+            .target_paise
+            .saturating_add(monthly.saturating_mul(months.min(self.input.planning.target_months)))
+            .saturating_sub(runway.emergency_paise);
+        if short > 0 {
+            warnings.push(format!("Emergency cover would be {} below target.", format_inr(short)))
+        }
+        if self.plan.cash.alloc_unfunded > 0 || self.plan.pots.savings.short_paise > 0 {
+            warnings.push("Current savings need replenishing.".into())
+        }
+        let assessment = if verdict == Verdict::EmiTooMuch {
+            "Unaffordable"
+        } else if !warnings.is_empty() {
+            "Financially risky"
+        } else if self.ahead.iter().any(|m| monthly > m.room_paise / 2) {
+            "Affordable with trade-offs"
+        } else {
+            "Comfortable"
+        };
+        if verdict == Verdict::EmiFits && !warnings.is_empty() {
+            v.verdict = Verdict::EmiRisky;
+            v.headline = format!("Financially risky · {}", v.headline);
+        }
+        v.emi = Some(EmiOut {
+            assessment: assessment.into(),
+            warnings,
+            monthly_paise: monthly,
+            months,
+            fees_paise: fees,
+            total_paise: total,
+            extra_paise: extra,
+            until,
+            kept_text,
+        });
         v
     }
+
 }
 
 #[cfg(test)]

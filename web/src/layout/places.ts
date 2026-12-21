@@ -45,7 +45,7 @@ export const MONEY_TABS: SubTab[] = [
   { to: "/money/transactions", label: "Spending" },
   { to: "/money/cards", label: "Cards" },
   { to: "/money/accounts", label: "Accounts" },
-  { to: "/money/budget", label: "Budget", also: ["/money/fixed", "/money/goals", "/money/plan"] },
+  { to: "/money/budget", label: "Budget", also: ["/money/planning", "/money/fixed", "/money/goals", "/money/plan"] },
 ];
 
 /** Us: the jar's pages, then People (which live at /people). */

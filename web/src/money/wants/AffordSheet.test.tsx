@@ -56,7 +56,7 @@ describe("AffordSheet", () => {
       verdict: "emi_fits",
       headline: "Fits on EMI: ₹2,611 a month for 6 months",
       say: "Costs ₹666 more than paying now (interest, fee and GST)",
-      emi: { monthly_paise: 261_100, months: 6, fees_paise: 0, total_paise: 1_566_600, extra_paise: 66_600, until: "2027-06-01", kept_text: "Kept as a fixed payment: ₹2,611 a month on your card until June" },
+      emi: { assessment:"Comfortable", warnings:[], monthly_paise: 261_100, months: 6, fees_paise: 0, total_paise: 1_566_600, extra_paise: 66_600, until: "2027-06-01", kept_text: "Estimated instalments of ₹2,611 a month on your card until June" },
     };
     const f = fakeFetch({}, () => emi);
     globalThis.fetch = f.fetch;
@@ -67,7 +67,7 @@ describe("AffordSheet", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "Interest % a year" }), { target: { value: "15" } });
     fireEvent.change(screen.getByRole("textbox", { name: "Fee" }), { target: { value: "199" } });
     fireEvent.click(screen.getByRole("button", { name: "Ask" }));
-    expect(await screen.findByText("Kept as a fixed payment: ₹2,611 a month on your card until June")).toBeTruthy();
+    expect(await screen.findByText("Estimated instalments of ₹2,611 a month on your card until June")).toBeTruthy();
     expect(screen.getByText("₹2,611 a month")).toBeTruthy();
     expect(screen.getByText("₹666 extra")).toBeTruthy();
     expect(f.posts[0]!.body).toMatchObject({ amount: "15,000", fee: "199", pay: { mode: "emi", months: 6, rate_bps: 1500 } });

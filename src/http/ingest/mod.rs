@@ -443,7 +443,7 @@ async fn update_in(db: &mut SqliteConnection, state: &AppState, user_id: &str, m
                 || current.direction != "debit"
                 || !matches!(
                     current.category.as_str(),
-                    "gifts" | "travel" | "personal_care" | "shopping" | "food" | "household"
+                    "gifts" | "travel" | "personal_care" | "shopping" | "food" | "household" | "health"
                 )
             {
                 return Err(bad_request(

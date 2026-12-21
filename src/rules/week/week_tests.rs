@@ -103,7 +103,7 @@ fn week_spent_leaves_out_other_weeks_pass_through_and_emergencies() {
         row("er", date!(2026 - 12 - 15), 1_000_000, true, "health", "hospital"),
         row("big refund", date!(2026 - 12 - 15), 5_000, false, "refund", "x"),
     ];
-    assert_eq!(week_spent(&rows, &[], &[], from, to), 0, "floored at 0");
+    assert_eq!(week_spent(&rows, &[], &[], from, to), 995_000, "health counts, net of refund");
 }
 
 #[test]

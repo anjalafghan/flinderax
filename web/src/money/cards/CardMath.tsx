@@ -31,6 +31,7 @@ export function CardMath({ card }: { card: CardOut }) {
             {row("Outside the loan", outsideLoan)}
           </>
         )}
+        {e.recent_paise !== undefined && row(e.outstanding_paise === null ? "Estimated from recent activity" : "Activity since balance update", e.recent_paise)}
         {row(e.projected_due ? "Projected bill" : "Statement due", card.due_now_paise)}
         {row("Next bill estimate", card.next_bill_est_paise)}
         {card.to_move_paise > 0 && row("Still to set aside", card.to_move_paise)}

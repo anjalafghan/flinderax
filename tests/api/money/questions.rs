@@ -35,7 +35,7 @@ async fn exec(t: &TestApp, s: &Session, p: &str, sql: &str) {
 }
 
 /// The gold fixture (`rules::money::test_fixtures::gold`) in the database: HDFC ₹35,000 and Kotak
-/// ₹20,464, both known this morning; Kotak holds Emergency ₹20,000 (priority 1, of ₹30,000, so
+/// ₹20,464, both known this morning; Kotak holds Freedom ₹20,000 (priority 1, of ₹30,000, so
 /// Backup gets a monthly share too), Backup ₹6,345 (priority 2) and ₹958 toward Insurance due in
 /// January. Kotak debits ₹2,380 on 8 Dec and ₹31,870 on 9 Dec; an HDFC debit too. Returns the prefix.
 async fn seed_gold(t: &TestApp, s: &Session) -> String {
@@ -51,8 +51,8 @@ async fn seed_gold(t: &TestApp, s: &Session) -> String {
         ('{p}ins', '{u}', 'Insurance', 1149600, 12, '{p}kotak', 'insurance', 'needs', 'yearly', 1, '2027-01', '2026-01-01T00:00:00Z')").await;
     exec(t, s, &p, "INSERT INTO user_settings (user_id, spending_paise, allocation_day) VALUES ('{u}', 1900000, 2)").await;
     exec(t, s, &p, "INSERT INTO goals (goal_id, user_id, name, kind, target_paise, priority, created_at, bucket) VALUES
-        ('{p}em', '{u}', 'Emergency', 'emergency', 3000000, 1, '2026-01-01T00:00:00Z', 'needs'),
-        ('{p}bk', '{u}', 'Backup', 'emergency', 10000000, 2, '2026-01-01T00:00:00Z', 'needs'),
+        ('{p}em', '{u}', 'Freedom', 'custom', 3000000, 1, '2026-01-01T00:00:00Z', 'needs'),
+        ('{p}bk', '{u}', 'Backup', 'custom', 10000000, 2, '2026-01-01T00:00:00Z', 'needs'),
         ('{p}shoes', '{u}', 'Want A', 'custom', 1000000, 3, '2026-01-01T00:00:00Z', 'wants')").await;
     exec(t, s, &p, "INSERT INTO goal_contributions (goal_id, amount_paise, on_day, created_at) VALUES
         ('{p}em', 2000000, '2026-08-01', '2026-08-01T00:00:00Z'), ('{p}bk', 634500, '2026-08-01', '2026-08-01T00:00:00Z')").await;
@@ -920,4 +920,30 @@ async fn a_split_is_tallied_on_the_server() {
     assert_eq!(v["problem"], "Part 2: That amount didn't look right.");
     let r = post_as(&t, &s, "/api/money/questions/split/tally", json!({"txn_id": "nope", "amounts": []}), None).await;
     assert_eq!(r.status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn emergency_requires_an_explicit_choice_even_when_other_goals_run_out() {
+    let t = app().await;
+    let s = person(&t).await;
+    let p = seed_gold(&t, &s).await;
+    exec(
+        &t,
+        &s,
+        &p,
+        "UPDATE goals SET name='Emergency',kind='emergency' WHERE goal_id='{p}em'",
+    )
+    .await;
+    let path = "/api/money/questions/answer";
+    let r = post_as(&t, &s, path, invested(&format!("{p}gold"), 3_187_000), None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(kotak(&r.json, &p)["gap"]["paise"], 49_400);
+    let emergency = |v: &Value| saved(v).into_iter().find(|(id, _)| *id == format!("{p}em")).unwrap().1;
+    assert_eq!(emergency(&summary(&t, &s).await), 2_000_000);
+    let body = json!({"txn_id":format!("{p}gold"),"parts":[{"kind":"need","amount_paise":49_400,"goal_id":format!("{p}em")},
+        {"kind":"invested","amount_paise":3_137_600}]});
+    let r = post_as(&t, &s, path, body, None).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(emergency(&summary(&t, &s).await), 1_950_600);
+    assert!(kotak(&r.json, &p)["gap"].is_null());
 }

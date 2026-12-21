@@ -20,7 +20,7 @@ const SEVERITY: Record<string, string> = { urgent: "Needs attention", warn: "Wor
 const tapClass = cn(pillClass, "max-w-full py-2 text-body-sm font-semibold md:min-h-11");
 
 /** The taps for one ledger line. */
-type ActionPlan = Pick<Plan, "actions" | "date_transfer" | "accounts" | "cards" | "in_hand">;
+type ActionPlan = Pick<Plan, "actions" | "date_transfer" | "accounts" | "cards" | "in_hand" | "daily">;
 
 function LedgerActionRow({ ledger, offset, plan, card }: {
   ledger: LedgerAction;
@@ -62,6 +62,7 @@ function LedgerActionRow({ ledger, offset, plan, card }: {
     );
   const busy = tap.isPending;
   const first = ledger.parts?.[0] ?? ledger;
+  const partial = isCard && plan.daily?.card_gap_paise ? Math.min(plan.daily.ready_paise, first.amount_paise) : 0;
   const keep = Math.min(offset ?? 0, first.amount_paise);
   const [bill, setBill] = useState(false);
   const from = plan.accounts.find((a) => a.account_id === ledger.from_account_id)?.name ?? "your spending account";
@@ -101,9 +102,15 @@ function LedgerActionRow({ ledger, offset, plan, card }: {
           {record && (
             <Sheet title={`${card?.name ?? "Card"} · ${amount}`} onClose={() => setRecord(false)}>
               <p className="text-body-md">Joy records what you did. You still pay the bill in your bank.</p>
+              {partial > 0 && partial < ledger.amount_paise && (
+                <button type="button" className={tapClass} disabled={busy}
+                  onClick={() => send("moved", [{key: first.key, amount_paise: partial}], `Recorded a transfer of ${inr(partial)}`)}>
+                  I moved {inr(partial)} from {from} to {to}
+                </button>
+              )}
               <button type="button" className={cn(tapClass, "flex-col gap-0.5")} disabled={busy}
                 onClick={() => send("moved", movedParts(ledger), `Recorded a transfer of ${amount}`)}>
-                <span>I moved {amount}</span>
+                <span>{plan.daily?.card_gap_paise ? "I already moved the full " : "I moved "}{amount}</span>
                 <span className="font-normal">{from} → {to}</span>
               </button>
               <button type="button" className={tapClass} disabled={busy}
@@ -157,7 +164,7 @@ function CardTask({ card, ledger, from, to, plan }: {
   const difference = statementDifference(card);
   const current = card.bill_split?.to_move_paise ?? 0;
   const due = current ? card.due_date : card.next_due_date;
-  const short = plan.in_hand.short_paise > 0;
+  const short = plan.daily ? plan.daily.card_gap_paise > 0 : plan.in_hand.short_paise > 0;
   return (
     <>
       <div className="flex flex-wrap items-baseline justify-between gap-x-2">
@@ -176,7 +183,7 @@ function CardTask({ card, ledger, from, to, plan }: {
       </div>
       {difference > 0 && <p className="text-body-sm text-accent-amber">Check statement · {inr(difference)} difference</p>}
       {!plan.date_transfer && (short ? (
-        <p>{from} is short. Check if this is already set aside in {to}.</p>
+        <p>{plan.daily ? "The full transfer would leave too little for other commitments." : `${from} is short. Check if this is already set aside in ${to}.`}</p>
       ) : (
         <p className="text-body-md">Transfer in your bank · {from} → {to}</p>
       ))}

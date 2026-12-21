@@ -321,16 +321,33 @@ fn an_untaken_draw_dips_the_next_need() {
     let mut i = gold();
     i.questions[1].answered = 3_187_000;
     i.questions[0].answered = 238_000;
-    i.goals[1].draws = vec![GoalDraw { amount: 683_900, on: date!(2026 - 11 - 09), refill_monthly: 0 }];
+    i.goals[1].draws = vec![GoalDraw { at: None, amount: 683_900, on: date!(2026 - 11 - 09), refill_monthly: 0 }];
     let p = plan(&i);
     let kotak = account(&p, KOTAK);
     assert_eq!((kotak.free.paise, kotak.gap.is_none()), (0, true), "{kotak:?}");
     let saved: Vec<(&str, i64, i64)> = p.budget.goals.iter().map(|g| (g.id.as_str(), g.saved_paise, g.untaken_paise)).collect();
     assert_eq!(saved, [("emergency", 1_950_600, 0), ("backup", 0, 49_400)]);
-    // The extra draw keeps the original draw's day, so "back on track" does not slide with today.
+    // The extra draw keeps the original day so later payments are credited correctly.
     let first = crate::rules::money::plan_once(&i);
     let next = replay::reroute_untaken(&i, &first).expect("a dip");
-    assert_eq!(next.goals[0].draws, [GoalDraw { amount: 49_400, on: date!(2026 - 11 - 09), refill_monthly: 2_400_000 }]);
+    assert_eq!(next.goals[0].draws, [GoalDraw { at: None, amount: 49_400, on: date!(2026 - 11 - 09), refill_monthly: 2_400_000 }]);
+}
+
+#[test]
+fn protected_goals_are_excluded_from_overflow_and_ordinary_draws() {
+    for emergency in [true, false] {
+        let mut i = gold();
+        i.goals[0].to_buy = !emergency;
+        i.goals[0].safety_net = !emergency;
+        let (_, answered) = answer(&i, "t-gold", vec![part(AnswerKind::Invested, 3_187_000)]);
+        assert_eq!(answered.budget.goals[0].drawn_paise, 0);
+        assert_eq!(account(&answered, KOTAK).free.paise, -49_400);
+        i.goals[1].draws = vec![GoalDraw { at: None, amount: 683_900, on: date!(2026 - 11 - 09), refill_monthly: 0 }];
+        let p = crate::rules::money::plan_once(&i);
+        assert_eq!(p.budget.goals[1].untaken_paise, 49_400);
+        assert!(replay::reroute_untaken(&i, &p).is_none());
+        assert_eq!(account(&plan(&i), KOTAK).free.paise, -49_400);
+    }
 }
 
 #[test]

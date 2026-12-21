@@ -6,6 +6,7 @@ import { SharedFunding } from "@/money/SharedFunding";
 import { Navigate, useLocation } from "react-router-dom";
 
 import { Panel } from "@/components/ui/panel";
+import { DailyFocus } from "@/money/daily/DailyFocus";
 import { DoThis } from "@/money/daily/DoThis";
 import { MonthOrder } from "@/money/daily/MonthOrder";
 import { PasteText } from "@/money/daily/PasteText";
@@ -33,6 +34,7 @@ export default function MoneyPage() {
       {plan.data && (
         <>
           <Headline plan={plan.data} />
+          <DailyFocus plan={plan.data} />
           <DoThis plan={plan.data} />
           <SharedFunding />
           <Evidence plan={plan.data} />

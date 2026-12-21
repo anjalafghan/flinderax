@@ -36,8 +36,8 @@ export function AffordSheet({ wants, onClose }: { wants: WantsOut; onClose: () =
     const body: AffordBody = {
       amount_paise: null,
       amount: price,
-      when,
-      envelope_id: envelope || null,
+      when: emi ? "now" : when,
+      envelope_id: emi ? null : envelope || null,
       fee: emi && fee.trim() ? fee : null,
       pay: emi ? { mode: "emi", months: Number(months), rate_bps: rate.trim() ? bps(rate) : 0, fee_paise: 0 } : { mode: "now" },
     };
@@ -56,7 +56,7 @@ export function AffordSheet({ wants, onClose }: { wants: WantsOut; onClose: () =
         </div>
         <div className="col-span-2 flex flex-col gap-1.5 md:col-span-1">
           <Label htmlFor="afford-when">When</Label>
-          <Select id="afford-when" value={when} onChange={(e) => (setWhen(e.target.value), touched())}>
+          <Select id="afford-when" disabled={emi} value={emi ? "now" : when} onChange={(e) => (setWhen(e.target.value), touched())}>
             <option value="now">Now</option>
             {wants.months.map((m) => (
               <option key={m.value} value={m.value}>
@@ -65,7 +65,7 @@ export function AffordSheet({ wants, onClose }: { wants: WantsOut; onClose: () =
             ))}
           </Select>
         </div>
-        {wants.envelopes.length > 0 && (
+        {!emi && wants.envelopes.length > 0 && (
           <div className="col-span-2 flex flex-col gap-1.5">
             <Label htmlFor="afford-envelope">From an envelope</Label>
             <Select id="afford-envelope" value={envelope} onChange={(e) => (setEnvelope(e.target.value), touched())}>
@@ -144,9 +144,16 @@ function Answer({ answer, asked, onDone }: { answer: AffordAnswer; asked: Afford
       <HowLine how={answer.how} />
       {answer.emi && (
         <div className="flex flex-wrap gap-2">
+          {answer.verdict !== "emi_risky" && <strong className="w-full">{answer.emi.assessment}</strong>}
+          {answer.emi.warnings?.map((w) => <p key={w} className="w-full text-body-sm text-accent-red">{w}</p>)}
           <Chip>{inr(answer.emi.monthly_paise)} a month</Chip>
+          <Chip>{inr(answer.emi.total_paise)} total</Chip>
+          {answer.emi.fees_paise > 0 && <Chip>{inr(answer.emi.fees_paise)} fee including GST</Chip>}
           <Chip>{inr(answer.emi.extra_paise)} extra</Chip>
           <p className="m-0 w-full text-body-sm text-muted-foreground">{answer.emi.kept_text}</p>
+          <p className="m-0 w-full text-body-sm text-muted-foreground">
+            Assumes the first instalment next month and 18% GST on the processing fee. Check the lender’s schedule for taxes on interest and other charges.
+          </p>
         </div>
       )}
       {answer.steps.length > 0 && (

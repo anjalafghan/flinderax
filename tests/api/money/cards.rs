@@ -849,3 +849,66 @@ async fn card_settings_without_paid_from_leave_its_payments_alone() {
     let row = list.as_array().unwrap().iter().find(|c| c["commitment_id"] == emi.as_str()).unwrap();
     assert_eq!(row["account_id"].as_str(), Some(kotak.as_str()));
 }
+
+#[tokio::test]
+async fn daily_card_cover_is_partial_rechecked_and_reversible() {
+    let t = app().await;
+    let s = person(&t).await;
+    let h = account(&t, &s, "HDFC", "spending", 50_000).await;
+    t.exec(&format!(
+        "INSERT INTO income_sources (income_id, user_id, label, amount_paise, day_of_month, account_id, created_at)
+         VALUES ('pay-{h}', '{}', 'Salary', 50000, 1, '{h}', '2026-01-01T00:00:00Z')", s.user_id
+    )).await;
+    let k = account(&t, &s, "Kotak", "reserve", 250_000).await;
+    t.exec(&format!(
+        "INSERT INTO user_settings (user_id, spending_paise, savings_floor_paise, allocation_day) VALUES ('{}', 50000, 100000, 2)", s.user_id
+    )).await;
+    let id = card(&t, &s, Some((10, 25)), Some(&k)).await;
+    t.exec(&format!("UPDATE cards SET created_at = '2026-10-01T05:00:00Z' WHERE card_id = '{id}'")).await;
+    snapshot(&t, &s, &id, json!({"total_due_paise":0,"outstanding_paise":0,"unbilled_spent_paise":0})).await;
+    t.exec(&format!("UPDATE card_snapshots SET created_at = '2026-10-01T05:00:00Z' WHERE card_id = '{id}'")).await;
+    let normal = summary(&t, &s).await;
+    assert!(normal["daily"].is_null());
+    assert_eq!(normal["safe_to_spend"]["paise"], 50_000);
+    let message = "Spent Rs.2000.00 On HDFC Bank Card 7420 At CAFE On 2026-10-05:09:30:00 Not You? Call 18002586161";
+    let saved = ok(&t, &s, "/api/ingest/parse", json!({"text": message})).await;
+    assert_eq!(saved["status"], "created", "{saved}");
+    let before = summary(&t, &s).await;
+    assert_eq!(before["daily"]["personal_over_paise"], 150_000, "{}", before["spending"]);
+    assert_eq!(before["daily"]["ready_paise"], 50_000);
+    assert_eq!(before["cards"][0]["evidence"]["recent_paise"], 200_000);
+    assert_eq!(before["cards"][0]["evidence"]["outstanding_paise"], 0);
+    assert_eq!(before["safe_to_spend"]["paise"], 0);
+    assert_eq!(before["per_week"]["paise"], 0);
+    let offer = &before["daily"]["offer"];
+    assert_eq!(offer["max_paise"], 150_000, "{}", before["daily"]);
+    let path = "/api/money/cover";
+    let excess = post_as(&t, &s, path, json!({"offer":offer,"amount":"1500.01"})).await;
+    assert_eq!(excess.status, StatusCode::BAD_REQUEST);
+    let first = ok(&t, &s, path, json!({"offer":offer,"amount":"500"})).await;
+    let partial = summary(&t, &s).await;
+    assert_eq!(partial["daily"]["card_gap_paise"], 100_000);
+    assert_eq!(post_as(&t, &s, path, json!({"offer":offer})).await.status, StatusCode::CONFLICT);
+    let second = ok(&t, &s, path, json!({"offer":partial["daily"]["offer"]})).await;
+    let after = summary(&t, &s).await;
+    assert_eq!(after["in_hand"]["short_paise"], 0);
+    assert_eq!(after["in_hand"]["in_hand_paise"], 50_000);
+    assert_eq!(after["safe_to_spend"]["paise"], 0);
+    assert_eq!(after["cards"][0]["to_move_paise"], 50_000);
+    assert_eq!(after["cards"][0]["next_bill_est_paise"], 200_000);
+    assert_eq!(after["spending"], before["spending"]);
+    assert_eq!(after["spare"]["spare_paise"], 0);
+    assert_eq!(balance(&after, &k), 250_000);
+    assert_eq!(after["daily"]["card_gap_paise"], 0);
+    for m in [second, first] {
+        ok(&t, &s, "/api/moves/undo", json!({"move_id":m["move_id"]})).await;
+    }
+    assert_eq!(summary(&t, &s).await["daily"], before["daily"]);
+
+    // The 10:00 reading already includes the 09:30 purchase. It replaces the forecast.
+    snapshot(&t, &s, &id, json!({"total_due_paise":0,"outstanding_paise":200000,"unbilled_spent_paise":200000})).await;
+    let synced = summary(&t, &s).await;
+    assert!(synced["cards"][0]["evidence"]["recent_paise"].is_null());
+    assert_eq!(synced["daily"], before["daily"]);
+    assert_eq!(synced["spending"], before["spending"]);
+}

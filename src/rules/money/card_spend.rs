@@ -26,6 +26,10 @@ pub struct CardEvidence {
     pub principal_paise: i64,
     pub installment_paise: i64,
     pub projected_due: bool,
+    // Change in the estimate from activity newer than the bank figures.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub recent_paise: Option<i64>,
 }
 
 impl CardEvidence {

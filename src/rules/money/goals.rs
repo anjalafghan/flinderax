@@ -6,7 +6,7 @@
 //! (`GoalIn::draws`). Saved is then contributions less draws; the goal refills at the monthly
 //! amount it had when the withdrawal was answered, so a dated goal's date moves later by
 //! `ceil(draw / refill)` months for each draw, and the goal says when it is "back on track":
-//! the first of the month that many months after the earliest draw's month.
+//! project only the outstanding amount from this month, after dated contributions.
 //! Pure: amounts and dates in, a plan out.
 
 use serde::Serialize;
@@ -58,7 +58,7 @@ pub struct GoalPlan {
     pub reached_by: Option<Date>,
     /// For a goal that's behind or drawn on: what to do about it, plainly.
     pub fixes: Vec<String>,
-    /// Skipped this month: what it would have taken, now yours to spend.
+    /// Skipped this month. Needs stay in savings and wants return to the allowance.
     pub skipped_paise: i64,
     /// Its money stays in the spending account (set aside there) instead of moving to the reserve.
     pub keep: bool,
@@ -75,6 +75,13 @@ pub struct GoalPlan {
     /// still ahead.
     #[ts(type = "string | null")]
     pub back_on_track_by: Option<Date>,
+    // Explicitly chosen withdrawals only. Emergency is always protected.
+    pub protected: bool,
+    pub emergency: bool,
+    // Outstanding principal of draws, net of actual later contributions.
+    pub refill_left_paise: i64,
+    #[serde(skip)]
+    pub(super) schedule: Vec<(i32, i64)>,
 }
 
 /// Whole months from `today` to `by`, counting the current month (so a goal due this month has 1).
@@ -107,17 +114,16 @@ struct Drawn {
     untaken: i64,
     refill_months: i64,
     unpaced: bool,
-    earliest: Option<Date>,
     /// Each draw that took money, oldest first: what it took and its refill pace a month.
     taken: Vec<(i64, i64)>,
 }
 
 fn drawn(g: &GoalIn) -> Drawn {
     let mut draws: Vec<_> = g.draws.iter().filter(|d| d.amount > 0).collect();
-    draws.sort_by_key(|d| d.on);
+    draws.sort_by(|a, b| (a.on, &a.at).cmp(&(b.on, &b.at)));
     let asked = draws.iter().map(|d| d.amount).fold(0i64, i64::saturating_add);
     let mut room = g.saved.max(0);
-    let (mut total, mut refill_months, mut unpaced, mut earliest) = (0i64, 0i64, false, None);
+    let (mut total, mut refill_months, mut unpaced) = (0i64, 0i64, false);
     let mut taken = Vec::new();
     for d in draws {
         let took = d.amount.min(room);
@@ -126,7 +132,6 @@ fn drawn(g: &GoalIn) -> Drawn {
         }
         room -= took;
         total = total.saturating_add(took);
-        earliest = earliest.or(Some(d.on));
         taken.push((took, d.refill_monthly));
         if d.refill_monthly > 0 {
             refill_months = refill_months.saturating_add(per_month(took, d.refill_monthly));
@@ -140,7 +145,6 @@ fn drawn(g: &GoalIn) -> Drawn {
         untaken: asked.saturating_sub(total),
         refill_months: refill_months.min(validate::MAX_MONTHS),
         unpaced,
-        earliest,
         taken,
     }
 }
@@ -150,18 +154,17 @@ pub(crate) fn unpaced(g: &GoalIn) -> bool {
     drawn(g).unpaced
 }
 
-/// What a goal's draws refill each month at their paces (S5-R6): month index and amount, from the
-/// earliest draw's month on. Draws refill one after another, oldest first, each at its own pace for
+/// What a goal's draws refill each month at their paces (S5-R6): month index and amount, from
+/// this month on. Draws refill one after another, oldest first, each at its own pace for
 /// the [`per_month`] months that [`back_on_track`] counts; a draw's last month takes the rest. Empty
 /// when a draw has no pace (it can't say when).
-pub(crate) fn refills(g: &GoalIn) -> Vec<(i32, i64)> {
+pub(crate) fn refills(g: &GoalIn, today: Date) -> Vec<(i32, i64)> {
     let d = drawn(g);
-    let Some(earliest) = d.earliest else { return Vec::new() };
     if d.unpaced {
         return Vec::new();
     }
-    let end = month_index(earliest).saturating_add(d.refill_months as i32);
-    let mut month = month_index(earliest);
+    let end = month_index(today).saturating_add(d.refill_months as i32);
+    let mut month = month_index(today);
     let mut out = Vec::new();
     for (took, pace) in d.taken {
         let mut left = took;
@@ -347,6 +350,10 @@ pub fn goal_plan(goals: &[GoalIn], savings: i64, today: Date) -> Vec<GoalPlan> {
             keep: g.keep && g.bucket == GoalBucket::Needs,
             account_id: g.account_id.clone().filter(|_| g.bucket == GoalBucket::Needs),
             drawn_paise: d.total,
+            protected: g.bucket == GoalBucket::Needs && (!g.to_buy || g.safety_net),
+            emergency: g.bucket == GoalBucket::Needs && !g.to_buy,
+            refill_left_paise: d.total.min(g.target.saturating_sub(saved).max(0)),
+            schedule: Vec::new(),
             untaken_paise: d.untaken,
             ready_by: match (g.bucket, g.monthly) {
                 (GoalBucket::Wants, Some(m)) if m > 0 => {
@@ -363,21 +370,66 @@ pub fn goal_plan(goals: &[GoalIn], savings: i64, today: Date) -> Vec<GoalPlan> {
     out
 }
 
-/// The first of the month the draws are refilled: `refill_months` after the earliest draw's
-/// month. Said only while it is ahead, while the goal is not whole, and when every draw has a
-/// refill pace (one without can't say when).
+/// Project from today. The budget then credits dated deposits before reporting this date.
 fn back_on_track(d: &Drawn, done: bool, today: Date) -> Option<Date> {
-    let earliest = d.earliest?;
     if done || d.unpaced || d.refill_months == 0 {
         return None;
     }
-    let on = first_of_month(month_index(earliest).saturating_add(d.refill_months as i32));
-    (today < on).then_some(on)
+    Some(first_of_month(month_index(today).saturating_add(d.refill_months as i32)))
+}
+
+/// Replay only contributions made after each withdrawal. Each credit can
+/// restore at most one rupee per rupee, oldest outstanding withdrawal first.
+/// Historical draws remain intact for ledger accounting and deadline shifts.
+pub(super) fn apply_refills(i: &super::input::PlanInput, plans: &mut [GoalPlan]) {
+    for p in plans.iter_mut().filter(|p| p.drawn_paise > 0) {
+        let Some(raw) = i.goals.iter().find(|g| g.id == p.id) else {
+            continue;
+        };
+        let mut open = raw.clone();
+        open.draws.sort_by(|a, b| (a.on, &a.at).cmp(&(b.on, &b.at)));
+        let mut available = p.drawn_paise;
+        for d in &mut open.draws {
+            d.amount = d.amount.clamp(0, available);
+            available -= d.amount;
+        }
+        let mut credits: Vec<_> = i
+            .dated
+            .contributions
+            .iter()
+            .filter(|c| c.goal_id == p.id && c.amount > 0 && c.on <= i.today)
+            .collect();
+        credits.sort_by_key(|c| (c.on, &c.at));
+        for c in credits {
+            let mut left = c.amount;
+            for d in &mut open.draws {
+                if d.on < c.on || (d.on == c.on && d.at.as_ref().zip(c.at.as_ref()).is_some_and(|(a, b)| a < b)) {
+                    let paid = d.amount.min(left);
+                    left -= paid;
+                    d.amount -= paid;
+                    if left == 0 {
+                        break;
+                    }
+                }
+            }
+        }
+        let mut room = p.refill_left_paise;
+        for d in &mut open.draws {
+            d.amount = d.amount.min(room);
+            room -= d.amount;
+        }
+        p.refill_left_paise -= room;
+        p.schedule = refills(&open, i.today);
+        if p.refill_left_paise == 0 || !p.schedule.is_empty() {
+            p.fixes.retain(|fix| fix != "Refills once the goals above it are full");
+        }
+        p.back_on_track_by = p.schedule.last().map(|(m, _)| first_of_month(m + 1));
+    }
 }
 
 /// How many months of costs the savings cover (one decimal, in tenths: 42 = 4.2 months).
 pub fn months_covered_tenths(savings: i64, monthly_costs: i64) -> Option<i64> {
-    (monthly_costs > 0).then(|| savings.max(0) * 10 / monthly_costs)
+    (monthly_costs > 0).then(|| (i128::from(savings.max(0)) * 10 / i128::from(monthly_costs)).min(i128::from(i64::MAX)) as i64)
 }
 
 #[cfg(test)]

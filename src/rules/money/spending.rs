@@ -36,17 +36,16 @@ pub fn against_allowance(category: &str) -> bool {
     is_spending(category) && !PLAN_HELD.contains(&category)
 }
 
-/// A medical bill this big is an emergency, met from the emergency fund, not the month's spending.
+/// Only guards against automatically reclassifying large health payments from a note.
 pub const EMERGENCY_PAISE: i64 = 1_000_000;
 
 pub fn is_emergency(category: &str, amount: i64) -> bool {
     category == "health" && amount >= EMERGENCY_PAISE
 }
 
-/// Whether a bank debit is spending out of the allowance: an allowance category and not an
-/// emergency.
+/// Health debits count in full until funding is explicitly recorded, at any amount.
 pub(crate) fn counts_against_allowance(r: &BankRow) -> bool {
-    r.debit && (r.personal_extra || against_allowance(&r.category)) && !is_emergency(&r.category, r.amount)
+    r.debit && (r.personal_extra || against_allowance(&r.category))
 }
 
 /// What one spending row (not matched to a fixed payment) adds to spending: a debit that counts
@@ -377,7 +376,7 @@ fn spread_times(c: &CommitmentIn, from: Date, to: Date) -> usize {
 }
 
 /// What [`spending_of`] counts as spent from `from` to `to`, by category: (category, paise, rows).
-/// The same rows and amounts as [`spend_seen`] (bank rows only while spending is `tracked`); a
+/// The same rows and amounts as [`spend_seen`] (including known rows when tracking is incomplete); a
 /// reserve withdrawal answered "Just spending" is `from_reserve`, and each card's spending this
 /// period (less what paid a want or need it pays) is `cards`. Money > Spending's breakdown shows
 /// these, so it never disagrees with the plan (batch A fix round 1).
@@ -390,7 +389,7 @@ pub fn spent_by_category(input: &PlanInput, spending: &Spending, from: Date, to:
         }
         None => by.push((category.to_string(), paise, rows)),
     };
-    if spending.tracked {
+    if spending.tracked || spending.spent_paise > 0 {
         let seen = spend_seen(input, from, to);
         let answered: HashSet<&str> = input.answered_bills.iter().map(|a| a.txn_id.as_str()).collect();
         for r in &input.bank_rows {
@@ -457,7 +456,7 @@ pub struct SpreadPaid {
 /// Spending so far this period against the spending allowance.
 #[derive(Debug, Clone, Serialize, ts_rs::TS)]
 pub struct Spending {
-    /// False when card snapshots can't tell us, so `spent_paise` is unknown.
+    /// False for incomplete coverage. `spent_paise` still includes known activity.
     pub tracked: bool,
     pub spent_paise: i64,
     /// Allowance assumed used before tracking started, at an even pace.
@@ -505,7 +504,7 @@ pub fn spending_of(input: &PlanInput, period: &Period, budget: &Budget, seen: &S
     let tracked = if cards.is_empty() { bank_spent > 0 || input.groceries.advanced_paise > 0 || input.groceries.restored_paise > 0 } else { cards.iter().all(|c| c.spent_this_period.is_some()) };
     // What a card's spending paid of a want or need it pays was planned: not Myself's (S6-R1).
     let card_spent = cards.iter().filter_map(|c| c.spent_this_period.map(|s| s.saturating_sub(c.planned_paid).max(0))).fold(0i64, i64::saturating_add);
-    let spent = if tracked { card_spent.saturating_add(bank_spent.max(0)) } else { card_spent };
+    let spent = card_spent.saturating_add(bank_spent.max(0));
 
     let split = dates_allowance(input);
     let personal = match split {
@@ -513,7 +512,6 @@ pub fn spending_of(input: &PlanInput, period: &Period, budget: &Budget, seen: &S
         None => allowance,
     }
     .saturating_sub(budget.wants_goals_paise)
-    .saturating_add(budget.skipped_paise)
     .max(0);
     // Taken back out of envelopes and moved to the spending account this period (S3-R14): it is
     // personal money again, all of it now (it arrived in the period, so none of it is "before
@@ -531,15 +529,18 @@ pub fn spending_of(input: &PlanInput, period: &Period, budget: &Budget, seen: &S
         (true, Some(b)) => scale(personal, (b - period.start).whole_days().clamp(0, period.days_total), period.days_total),
         _ => 0,
     };
+    // A missing card can't erase purchases we already saw. Use the more conservative
+    // remainder, without counting those purchases again on top of the estimated pace.
+    let known = personal.saturating_sub(wants_listed).saturating_sub(before_tracking).saturating_sub(personal_spent).saturating_add(back);
     let personal_raw = if tracked {
-        personal.saturating_sub(wants_listed).saturating_sub(before_tracking).saturating_sub(personal_spent)
+        known
     } else {
-        period.prorate(personal).saturating_sub(wants_in_period)
-    }
-    .saturating_add(back);
+        let paced = period.prorate(personal).saturating_sub(wants_in_period).saturating_add(back);
+        if personal_spent > 0 { paced.min(known) } else { paced }
+    };
     let personal_left = personal_raw.max(0);
     let dates_left = dates.map_or(0, |d| d.left_paise.max(0));
-    let overspend = if tracked { personal_raw.saturating_neg().max(0) } else { 0 }
+    let overspend = if tracked || personal_spent > 0 { known.saturating_neg().max(0) } else { 0 }
         .saturating_add(dates.map_or(0, |d| d.left_paise.saturating_neg().max(0)));
     Spending {
         tracked,

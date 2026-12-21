@@ -155,7 +155,7 @@ async fn saved_money_in_never_reshares_an_earlier_move_or_redraws_an_earlier_wit
     let early = app_at(None, datetime!(2026-12-02 04:30:00 UTC)).await;
     let s = real_person(&early, "moneyin").await;
     let p = seed_w(&early, &s).await;
-    // Emergency with room for more than this month's share, as the owner's is.
+    // A flexible goal with room for more than this month's share, as the owner's is.
     early.exec(&format!("UPDATE goals SET target_paise = 50000000 WHERE goal_id = '{p}em'")).await;
     // Known on 1 Dec, so the moves after it move the balances; Kotak holds just what its goals do.
     early.exec(&format!("UPDATE accounts SET balance_as_of = '2026-12-01T00:00:00Z' WHERE account_id LIKE '{p}%'")).await;
@@ -210,14 +210,13 @@ async fn saved_money_in_never_reshares_an_earlier_move_or_redraws_an_earlier_wit
 
     assert_eq!(short(&after), drawn, "the money in never makes the dip look bigger");
 
-    // Moved: it goes to the goals by priority (Emergency first, which the dip was in), all of it; the
-    // dip keeps its refill months (S7-T27).
+    // The later transfer refills the flexible goal without changing the original draw.
     let saved = |plan: &Value| goal(plan, &em)["saved_paise"].as_i64().unwrap();
     let r = post_as(&now, &s, "/api/moves/record", tap(3_179_721), "b3").await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.text);
     let moved = summary(&now, &s).await;
     assert_eq!(question(&moved), question(&before), "and after the move");
     assert_eq!(saved(&moved), saved(&before) + 3_179_721, "{}", goal(&moved, &em));
-    assert_eq!(short(&moved), drawn, "{:#}", moved["pots"]["savings"]);
+    assert_eq!(short(&moved), 0, "{:#}", moved["pots"]["savings"]);
     assert!(!moved["actions"].as_array().unwrap().iter().any(|a| a["text"].as_str().unwrap().contains("money that came in")), "{:#}", moved["actions"]);
 }

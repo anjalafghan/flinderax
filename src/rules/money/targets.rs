@@ -133,7 +133,7 @@ mod tests {
         let mut i = fixture();
         i.today = date!(2026 - 12 - 15);
         let mut g = need("emergency", 100_000, 15_000, Some(date!(2027 - 06 - 01)), 1);
-        g.draws.push(GoalDraw { on: i.today, amount: 500_000, refill_monthly: 250_000 });
+        g.draws.push(GoalDraw { at: None, on: i.today, amount: 500_000, refill_monthly: 250_000 });
         i.goals = vec![g];
         let rows = targets(&i);
         assert_eq!(rows[0].goals[0].months_left, 8);

@@ -20,6 +20,7 @@ function FixedList({ plan, highlight }: { plan: Plan; highlight: string | null }
           >
             <span className="text-body-md font-semibold text-foreground">{f.label}</span>
             <span className="font-mono text-body-sm tabular-nums text-foreground">{fixedLine(f)}</span>
+            {f.commitment_id === "planning-tax" && <Link to="/money/planning" className="min-h-11 py-3 underline">Update the tax estimate or record payments</Link>}
             {f.spread && <span className="text-body-sm text-muted-foreground">Paid in bits through the month by what you file under it.</span>}
           </li>
         ))}

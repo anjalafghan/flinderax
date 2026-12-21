@@ -141,7 +141,7 @@ fn account_and_keep_pass_through() {
 // ---------- draws and refill ----------
 
 fn draw(rupees: i64, on: Date, refill_rupees: i64) -> GoalDraw {
-    GoalDraw { amount: rupees * 100, on, refill_monthly: refill_rupees * 100 }
+    GoalDraw { at: None, amount: rupees * 100, on, refill_monthly: refill_rupees * 100 }
 }
 
 #[test]
@@ -161,7 +161,7 @@ fn a_draw_moves_a_dated_goal_later() {
 #[test]
 fn a_draw_on_an_open_need_says_when_it_is_whole() {
     let goal = GoalIn {
-        draws: vec![GoalDraw { amount: 683_900, on: date!(2026 - 12 - 09), refill_monthly: 300_000 }],
+        draws: vec![GoalDraw { at: None, amount: 683_900, on: date!(2026 - 12 - 09), refill_monthly: 300_000 }],
         ..g("Emergency", 100_000, 20_000, None, 1)
     };
     let p = goal_plan(&[goal], 3_000 * 100, date!(2026 - 12 - 10));
@@ -181,11 +181,11 @@ fn a_draw_with_no_refill_has_no_date() {
 }
 
 #[test]
-fn back_on_track_is_said_only_while_it_is_ahead() {
+fn an_unpaid_draw_does_not_expire() {
     let goal = GoalIn { draws: vec![draw(2_000, date!(2026 - 12 - 09), 1_000)], ..g("Backup", 100_000, 6_000, None, 2) };
     let on = |today| goal_plan(std::slice::from_ref(&goal), 0, today)[0].back_on_track_by;
-    assert_eq!(on(date!(2027 - 01 - 31)), Some(date!(2027 - 02 - 01)));
-    assert_eq!(on(date!(2027 - 02 - 01)), None);
+    assert_eq!(on(date!(2027 - 01 - 31)), Some(date!(2027 - 03 - 01)));
+    assert_eq!(on(date!(2027 - 02 - 01)), Some(date!(2027 - 04 - 01)));
 }
 
 #[test]
@@ -197,7 +197,7 @@ fn draws_add_up_their_refill_months_from_the_earliest() {
     let p = goal_plan(&[goal], 100_000 * 100, date!(2026 - 12 - 21));
     // ceil(1,500 / 1,000) + ceil(500 / 1,000) = 3 months.
     assert_eq!(p[0].ready_by, Some(date!(2027 - 09 - 15)));
-    assert_eq!(p[0].back_on_track_by, Some(date!(2027 - 02 - 01)), "three months after November");
+    assert_eq!(p[0].back_on_track_by, Some(date!(2027 - 03 - 01)), "three months after December");
 }
 
 #[test]
@@ -228,15 +228,15 @@ fn draws_take_oldest_first_until_the_goal_is_empty() {
     let only_paced = GoalIn { draws: vec![draw(800, date!(2026 - 11 - 03), 100), draw(500, date!(2026 - 12 - 20), 0)], ..g("y", 10_000, 800, None, 1) };
     let p = goal_plan(&[only_paced], 0, date!(2026 - 12 - 21));
     assert_eq!((p[0].drawn_paise, p[0].untaken_paise), (80_000, 50_000));
-    assert_eq!(p[0].back_on_track_by, Some(date!(2027 - 07 - 01)), "8 months after November; the untaken draw takes nothing");
+    assert_eq!(p[0].back_on_track_by, Some(date!(2027 - 08 - 01)), "8 months after December; the untaken draw takes nothing");
 }
 
 #[test]
 fn a_huge_draw_takes_only_what_the_goal_holds_and_never_panics() {
     let goal = GoalIn {
         draws: vec![
-            GoalDraw { amount: i64::MAX, on: date!(2026 - 12 - 09), refill_monthly: 1 },
-            GoalDraw { amount: i64::MAX, on: date!(2026 - 12 - 09), refill_monthly: 1 },
+            GoalDraw { at: None, amount: i64::MAX, on: date!(2026 - 12 - 09), refill_monthly: 1 },
+            GoalDraw { at: None, amount: i64::MAX, on: date!(2026 - 12 - 09), refill_monthly: 1 },
         ],
         ..g("x", 100, 50, Some(date!(2027 - 06 - 01)), 1)
     };

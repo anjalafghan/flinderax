@@ -72,9 +72,9 @@ fn a_spread_payment_is_paid_down_by_its_category_and_only_the_excess_is_spending
 }
 
 #[test]
-fn a_hospital_bill_is_an_emergency_not_this_months_spending() {
+fn hospital_bills_count_until_explicitly_funded() {
     let rows = vec![tagged(date!(2026 - 12 - 07), 4_000_000, "health"), tagged(date!(2026 - 12 - 02), 20_200, "health")];
-    assert_eq!(seen(rows, vec![], date!(2026 - 11 - 30), date!(2026 - 12 - 07)).spent, 20_200);
+    assert_eq!(seen(rows, vec![], date!(2026 - 11 - 30), date!(2026 - 12 - 07)).spent, 4_020_200);
 }
 
 #[test]
@@ -107,6 +107,25 @@ fn only_one_payment_per_due_date_and_only_near_it() {
 fn a_bill_paid_from_the_reserve_is_never_matched_here() {
     let s = seen(vec![row(date!(2026 - 12 - 01), 400_000)], vec![bill("house", 400_000, 1, KOTAK)], date!(2026 - 11 - 30), date!(2026 - 12 - 06));
     assert_eq!(s.spent, 400_000);
+}
+
+#[test]
+fn bank_spending_and_refunds_still_count_with_an_untracked_card() {
+    let mut i = fixture();
+    i.commitments.clear();
+    i.settings.spending = Some(50_000);
+    i.cards[0].spent_this_period = None;
+    i.bank_rows = vec![row(i.today, 65_000)];
+    let p = crate::rules::money::plan(&i);
+    assert!(!p.spending.tracked);
+    assert_eq!(p.daily.unwrap().personal_over_paise, 15_000);
+    assert_eq!(p.safe_to_spend.paise, 0);
+    i.bank_rows.push(BankRow { debit: false, ..tagged(i.today, 25_000, "refund") });
+    let p = crate::rules::money::plan(&i);
+    assert!(p.daily.is_none());
+    assert_eq!(p.spending.personal_left_paise, 10_000);
+    let amounts = spent_by_category(&i, &p.spending, p.period.start, i.today);
+    assert_eq!(amounts.iter().map(|r| r.1).sum::<i64>(), 40_000);
 }
 
 #[test]

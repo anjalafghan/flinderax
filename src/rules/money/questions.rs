@@ -395,7 +395,7 @@ pub(crate) fn allocated(
         rest -= jar;
         push(&mut draws, DrawOut { goal_id: Some(super::treat_jar::TREAT_JAR_REF.into()), commitment_id: None, due_on: None, amount_paise: jar, refill_monthly_paise: 0 });
     }
-    for g in goals.iter().rev().filter(|g| g.bucket == GoalBucket::Needs) {
+    for g in goals.iter().rev().filter(|g| g.bucket == GoalBucket::Needs && !g.protected) {
         if rest <= 0 {
             break;
         }

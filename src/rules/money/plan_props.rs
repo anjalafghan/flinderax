@@ -49,7 +49,7 @@ prop_compose! {
             to_buy: false,
             keep,
             account_id: (place < 5).then(|| format!("a{place}")),
-            draws: draws.into_iter().map(|(amount, back, refill)| GoalDraw { amount, on: date!(2026 - 10 - 05) - Duration::days(back), refill_monthly: refill }).collect(),
+            draws: draws.into_iter().map(|(amount, back, refill)| GoalDraw { at: None, amount, on: date!(2026 - 10 - 05) - Duration::days(back), refill_monthly: refill }).collect(),
             ..GoalIn::new(&format!("g{i}"), &format!("Goal {i}"), target, priority, if want { GoalBucket::Wants } else { GoalBucket::Needs })
         }
     }

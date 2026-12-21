@@ -59,10 +59,12 @@ proptest! {
         prop_assert_eq!(w.len(), AHEAD_MONTHS);
         prop_assert_eq!(w[0].start, p.period.until);
         let mut prev = &m;
-        for month in std::iter::once(&m).chain(&w) {
+        let budgets=crate::rules::money::ahead::walk_budgets(&i,&p,AHEAD_MONTHS);
+        for (month,b) in std::iter::once(&m).chain(&w).zip(std::iter::once(&p.budget).chain(&budgets)) {
             prop_assert!(month.room_paise >= 0, "{:?}", month);
             let room = i128::from(month.personal_paise.saturating_sub(month.emis_paise).max(0)) * i128::from(SAVE_UP_SHARE_BPS) / 10_000;
-            prop_assert_eq!(i128::from(month.room_paise), room);
+            let cash=crate::rules::money::planning::capacity(b,&i.planning,0).saturating_sub(month.emis_paise).max(0);
+            prop_assert_eq!(i128::from(month.room_paise), room.min(i128::from(cash)));
             prop_assert!(month.envelopes.iter().all(|e| e.3 >= 0));
         }
         for month in &w {
@@ -104,7 +106,7 @@ proptest! {
         // true: the steps (with the named envelope, when there is one) free at least that.
         let term = |l: &str| v.how.terms.iter().find(|t| t.label == l).map_or(0, |t| t.paise);
         let owed = -(term("Personal money free") + term("Coming back from envelopes") + term("EMI instalment held back"));
-        if owed > 0 && !matches!(v.verdict, Verdict::EmiFits | Verdict::EmiTooMuch) {
+        if owed > 0 && !matches!(v.verdict, Verdict::EmiFits | Verdict::EmiRisky | Verdict::EmiTooMuch) {
             // M5 (a): named only when it gives more than ₹0.
             let named = ask.envelope_id.as_deref().and_then(|id| i.goals.iter().find(|g| g.id == id && g.bucket == GoalBucket::Wants)).map(|g| g.name.clone()).filter(|n| term(n) > 0);
             if v.verdict == Verdict::FitsIf {
@@ -124,7 +126,7 @@ proptest! {
                 prop_assert!(v.monthly_paise.saturating_mul(k.unwrap_or(0) as i64) >= ask.price_paise.saturating_sub(named_saved(&i, &p, &ask)));
                 prop_assert_eq!(v.new_envelope.as_ref().map(|e| (e.monthly_paise, Some(e.by))), Some((v.monthly_paise, v.month)));
             }
-            Verdict::EmiFits | Verdict::EmiTooMuch => prop_assert!(v.steps.is_empty() && v.emi.is_some()),
+            Verdict::EmiFits | Verdict::EmiRisky | Verdict::EmiTooMuch => prop_assert!(v.steps.is_empty() && v.emi.is_some()),
             _ => prop_assert!(v.month.is_none()),
         }
     }

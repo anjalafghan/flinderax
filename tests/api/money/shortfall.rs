@@ -62,7 +62,7 @@ async fn same_day_answers_do_not_depend_on_ids() {
             ('{p}hdfc', '{u}', 'HDFC', 'bank', 3500000, 3500000, 'spending', 0, '2026-12-10T00:00:00Z', 'typed'),
             ('{p}kotak', '{u}', 'Kotak', 'bank', 50000, 100000, 'reserve', 0, '2026-12-08T00:00:00Z', 'typed')").await;
         exec(&t, &s, &p, "INSERT INTO income_sources (income_id, user_id, label, amount_paise, day_of_month, account_id, created_at) VALUES ('{p}pay', '{u}', 'Salary', 9500000, 30, '{p}hdfc', '2026-01-01T00:00:00Z')").await;
-        exec(&t, &s, &p, "INSERT INTO goals (goal_id, user_id, name, kind, target_paise, priority, created_at, bucket) VALUES ('{p}em', '{u}', 'Emergency', 'emergency', 10000000, 1, '2026-01-01T00:00:00Z', 'needs')").await;
+        exec(&t, &s, &p, "INSERT INTO goals (goal_id, user_id, name, kind, target_paise, priority, created_at, bucket) VALUES ('{p}em', '{u}', 'Freedom', 'custom', 10000000, 1, '2026-01-01T00:00:00Z', 'needs')").await;
         exec(&t, &s, &p, "INSERT INTO goal_contributions (goal_id, amount_paise, on_day, created_at) VALUES ('{p}em', 100000, '2026-12-01', '2026-12-01T00:00:00Z')").await;
         let sql = format!("INSERT INTO transactions (txn_id, user_id, occurred_on, occurred_time, direction, amount_paise, merchant, category, account_id, source, dedupe_key, created_at) VALUES
             ('{{p}}{a}', '{{u}}', '2026-12-09', '10:00', 'debit', 30000, 'M1', 'uncategorized', '{{p}}kotak', 'sms', '{{p}}d1', '2026-12-09T04:30:00Z'),

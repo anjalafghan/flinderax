@@ -51,7 +51,7 @@ pub struct Budget {
     pub wants_goals_paise: i64,
     /// The rest of savings no goal takes.
     pub plain_savings_paise: i64,
-    /// Needs goals skipped this month: their share is yours to spend.
+    /// Needs goals skipped this month: their share stays in plain savings.
     pub skipped_paise: i64,
     /// Goals kept in the spending account: this month's share stays there.
     pub kept_paise: i64,
@@ -61,8 +61,8 @@ pub struct Budget {
     pub wants_listed_paise: i64,
     /// Savings in order: card EMIs, the SIP, need goals, the treat jar, plain savings.
     pub savings_split: Vec<SplitLine>,
-    /// The allowance less Dates, want goals and wants paid as fixed payments (skipped needs and
-    /// money back from envelopes this period added): yours to spend on anything else this month.
+    /// The allowance less Dates, want goals and wants paid as fixed payments,
+    /// plus money back from envelopes this period: yours to spend on anything else this month.
     pub personal: Figure,
     /// The treat line: out of the rest of savings after the safety-net minimums (F-C4), to the
     /// treat jar with the month's move. In the split as `treat_jar`.
@@ -163,15 +163,14 @@ pub fn budget(input: &PlanInput, month: i32) -> Budget {
     let savings_total = savings_total.saturating_add(money_in_saved);
     let rest_savings = rest_savings.saturating_add(money_in_saved);
     let mut goals = goal_plan(&input.goals, rest_savings.saturating_sub(treat), input.today);
-    // A skipped need goal hands its share back as personal money; saved money in never joins that
-    // handback (review C1): its share stays what it was without the money in, and what it would
-    // have taken stays savings.
+    // Display the planned skip before windfalls. Both stay in savings.
     if money_in_saved > 0 {
         let without = goal_plan(&input.goals, rest_savings.saturating_sub(money_in_saved).saturating_sub(treat), input.today);
         for g in goals.iter_mut().filter(|g| g.skipped_paise > 0) {
             g.skipped_paise = without.iter().find(|w| w.id == g.id).map_or(0, |w| w.skipped_paise).min(g.skipped_paise);
         }
     }
+    super::goals::apply_refills(input, &mut goals);
     let goal_sum = |b: GoalBucket| {
         goals.iter().filter(|g| g.bucket == b).map(|g| g.this_month_paise).fold(0i64, i64::saturating_add)
     };
@@ -185,7 +184,7 @@ pub fn budget(input: &PlanInput, month: i32) -> Budget {
     // Carried cash does not change income, monthly goal shares or the percentage target.
     let rest_savings = rest_savings.saturating_add(input.rollover.save);
     let savings_total = savings_total.saturating_add(input.rollover.save);
-    let plain_savings = rest_savings.saturating_sub(treat).saturating_sub(needs_goals).saturating_sub(skipped);
+    let plain_savings = rest_savings.saturating_sub(treat).saturating_sub(needs_goals);
     let savings_split = vec![
         SplitLine { key: "card_emis", label: "Card EMIs".into(), paise: card_emis },
         SplitLine { key: "sip", label: "SIP".into(), paise: sip },
@@ -197,7 +196,7 @@ pub fn budget(input: &PlanInput, month: i32) -> Budget {
     // month; M15: one helper).
     let back = back_from_envelopes(input, period_start);
     let treat_back = super::treat_jar::treat_back(input, period_start);
-    let personal = Figure::of(personal_how(input, allowance, wants_goals, skipped, back, treat_back, money_in_spent, wants_listed));
+    let personal = Figure::of(personal_how(input, allowance, wants_goals, back, treat_back, money_in_spent, wants_listed));
     Budget {
         income_paise: income,
         partner_paise: input.partner.amount,
@@ -210,7 +209,6 @@ pub fn budget(input: &PlanInput, month: i32) -> Budget {
         reserve_needs_paise: reserve_needs,
         wants_set_aside_paise: wants_set_aside,
         allocation_paise: rest_savings
-            .saturating_sub(skipped)
             .saturating_add(emis_to_move)
             .saturating_add(reserve_needs)
             .saturating_add(wants_set_aside)
@@ -246,15 +244,15 @@ pub fn dates_part(input: &PlanInput) -> i64 {
     input.dates.map_or(0, |d| (d.budget - d.partner_covers).max(0).saturating_add(input.partner.spending()))
 }
 
-/// Personal = the old `personal_allowance` (allowance − Dates − want goals + skipped needs, never
+/// Personal = the old `personal_allowance` (allowance − Dates − want goals, never
 /// below 0) − wants paid as fixed payments (D8), plus what came back from envelopes and the treat
 /// jar this period (S4-18) and money that came in to spend (S7-T13).
 #[allow(clippy::too_many_arguments)]
-fn personal_how(input: &PlanInput, allowance: i64, wants_goals: i64, skipped: i64, back: i64, treat_back: i64, money_in: i64, wants_listed: i64) -> How {
+fn personal_how(input: &PlanInput, allowance: i64, wants_goals: i64, back: i64, treat_back: i64, money_in: i64, wants_listed: i64) -> How {
     let dates = dates_part(input);
     let mut how = How::new(Term::new("Wants", allowance));
     let mut before_wants = allowance;
-    for (label, paise) in [("Dates", -dates), ("Fronted for Dates", -input.partner.fronted()), ("Want goals", -wants_goals), ("Skipped goals", skipped), ("Back from envelopes", back), ("Treat from the jar", treat_back), ("Money in", money_in), ("Kept from last month", input.rollover.keep)] {
+    for (label, paise) in [("Dates", -dates), ("Fronted for Dates", -input.partner.fronted()), ("Want goals", -wants_goals), ("Back from envelopes", back), ("Treat from the jar", treat_back), ("Money in", money_in), ("Kept from last month", input.rollover.keep)] {
         if paise != 0 {
             how = how.plus(label, paise);
             before_wants = before_wants.saturating_add(paise);

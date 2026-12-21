@@ -207,6 +207,7 @@ pub struct IncomeIn {
 /// One card, with its bills, ledger coverage and (when known) spending this period.
 #[derive(Debug, Clone)]
 pub struct CardIn {
+    pub loan_not_due: i64,
     pub card_id: String,
     pub name: String,
     pub due_now: i64,
@@ -437,8 +438,9 @@ pub struct EmiIn {
 
 /// One withdrawal's draw on a goal, with the goal's monthly amount when it was answered: the goal
 /// refills at that pace.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GoalDraw {
+    pub at: Option<String>,
     pub amount: i64,
     pub on: Date,
     pub refill_monthly: i64,
@@ -604,6 +606,7 @@ impl Groceries {
 
 #[derive(Debug, Clone)]
 pub struct PlanInput {
+    pub planning: super::planning::Profile,
     /// Scheduled pauses as (goal id, money month), independent of forecast payday changes.
     pub future_goal_skips: Vec<(String, i32)>,
     pub groceries: Groceries,

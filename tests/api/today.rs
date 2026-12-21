@@ -50,7 +50,7 @@ async fn seed_reserve(t: &TestApp, s: &Session) -> String {
         VALUES ('{p}pay', '{u}', 'Salary', 9500000, 30, '{p}hdfc', '2026-01-01T00:00:00Z')").await;
     exec(t, s, &p, "INSERT INTO user_settings (user_id, spending_paise, allocation_day) VALUES ('{u}', 1900000, 2)").await;
     exec(t, s, &p, "INSERT INTO goals (goal_id, user_id, name, kind, target_paise, priority, created_at, bucket) VALUES
-        ('{p}em', '{u}', 'Emergency', 'emergency', 3000000, 1, '2026-01-01T00:00:00Z', 'needs')").await;
+        ('{p}em', '{u}', 'Freedom', 'custom', 3000000, 1, '2026-01-01T00:00:00Z', 'needs')").await;
     exec(t, s, &p, "INSERT INTO goal_contributions (goal_id, amount_paise, on_day, created_at) VALUES ('{p}em', 2000000, '2026-08-01', '2026-08-01T00:00:00Z')").await;
     exec(t, s, &p, "INSERT INTO transactions (txn_id, user_id, occurred_on, direction, amount_paise, merchant, category, account_id, source, dedupe_key) VALUES
         ('{p}gift', '{u}', '2026-12-08', 'debit', 238000, 'Merchant A', 'uncategorized', '{p}kotak', 'sms', '{p}k1'),
@@ -140,7 +140,7 @@ async fn new_account_today_reads_a_fresh_week() {
 }
 
 /// A reserve short only by what its own withdrawal dipped out of goals (no earmark gap) still gets
-/// the reserve's alert: a withdrawal answered "from savings" dips Emergency and Kotak is short by that alone.
+/// the reserve's alert: a withdrawal answered "from savings" dips Freedom and Kotak is short by that alone.
 #[tokio::test]
 async fn a_reserve_short_only_by_a_dip_gets_the_alert() {
     let t = app().await;

@@ -84,13 +84,15 @@ function GoalItem({ goal, today }: { goal: GoalOut; today: string }) {
       </div>
       <p className="m-0 font-mono text-body-sm tabular-nums text-foreground">{goalLine(goal, today)}</p>
       <Bar pct={pct} accent={goal.ready ? "emerald" : "ink"} />
+      {goal.protected && <p className="text-body-sm">Protected · explicit withdrawals only</p>}
+      {goal.refill_left_paise > 0 && !goal.back_on_track_by && <p className="text-body-sm">{inr(goal.refill_left_paise)} left to refill · No refill date yet</p>}
       {goal.back_on_track_by && (
         <p className="m-0 text-body-sm text-foreground">
-          {inr(goal.drawn_paise)} taken out, back on track by {monthName(goal.back_on_track_by, today)}
+          {inr(goal.refill_left_paise)} left to refill, estimated by {monthName(goal.back_on_track_by, today)}
         </p>
       )}
       {skipped && goal.skipped_paise > 0 && (
-        <p className="m-0 text-body-sm text-muted-foreground">{inr(goal.skipped_paise)} is yours to spend this month; its date moved a month later.</p>
+        <p className="m-0 text-body-sm text-muted-foreground">{inr(goal.skipped_paise)} {goal.bucket === "needs" ? "stays in savings" : "returns to your allowance"} this month.</p>
       )}
       {goal.fixes.map((f) => (
         <p key={f} className="m-0 text-body-sm text-muted-foreground">
@@ -185,7 +187,7 @@ function Summary({ out }: { out: GoalsOut }) {
   return (
     <>
       <section aria-label="Goals summary" className="grid grid-cols-2 items-stretch gap-3">
-        <Kpi label="Emergency cover" dot="blue" value={coverWords(s.months_covered_tenths)} note="Your reserve, against a month of fixed payments and spending" />
+        <Kpi label="Emergency cover" dot="blue" value={coverWords(s.months_covered_tenths)} note="Accessible emergency money divided by monthly essentials. Review costs in Financial review." />
         <Kpi
           label="Counted as saved"
           dot="emerald"
@@ -197,7 +199,7 @@ function Summary({ out }: { out: GoalsOut }) {
         <Panel as="div" className="flex flex-col gap-3">
           <SectionHead as="h3" id="fill-h" title="How goals fill" />
           <p className="m-0 text-body-sm text-muted-foreground">
-            Safety money fills from your savings first, the most important first. Saving up for something takes a little of your own spending money each month. Skip one for a month and its share is yours to spend.
+            Safety money fills from your savings first, the most important first. Saving up for something takes a little of your own spending money each month. Skipped safety contributions stay in savings. Only an explicitly chosen withdrawal can draw on protected goals.
           </p>
           <ol aria-labelledby="fill-h" className="m-0 flex list-none flex-col divide-y divide-separator p-0">
             {order.map((g, i) => (

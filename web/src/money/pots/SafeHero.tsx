@@ -8,13 +8,13 @@ const signed = (paise: number) => (paise < 0 ? `− ${inr(-paise)}` : inr(paise)
 const CIRCLE = 2 * Math.PI * 50;
 
 /** The hero: safe to spend until payday as one total, the days-left ring, a day and a week, the pay-period bar and the working. */
-export function SafeHero({ plan }: { plan: Plan }) {
+export function SafeHero({ plan, children }: { plan: Plan; children?: React.ReactNode }) {
   const { start, until, days_left } = plan.period;
   const total = days(start, until);
   const left = Math.min(Math.max(days_left, 0), total);
   const elapsed = total - left;
   const how = plan.safe_to_spend.how;
-  const good = plan.status !== "red";
+  const good = !plan.daily && plan.status !== "red";
   return (
     <Panel aria-labelledby="safe-h" className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -51,6 +51,7 @@ export function SafeHero({ plan }: { plan: Plan }) {
           <span><strong>{inr(plan.per_week.paise)}</strong> / week</span>
         </div>
       )}
+      {children}
       <details className="group border-t border-separator">
         <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between text-label-md text-foreground">
           How it adds up

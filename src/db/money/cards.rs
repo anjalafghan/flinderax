@@ -91,7 +91,7 @@ fn emi_sums(emis: &[EmiIn], card_id: &str, on: Date) -> (i64, i64) {
     sum
 }
 
-type CardRow = (String, String, Option<i64>, Option<i64>, Option<String>, Option<i64>, Option<i64>, Option<i64>, Option<i64>, Option<String>);
+type CardRow = (String, String, Option<i64>, Option<i64>, Option<String>, Option<i64>, Option<i64>, Option<i64>, Option<i64>, Option<String>, String);
 
 /// Breakdowns for all of a user's cards (or only `only_card`), in the order they were added.
 pub async fn load_breakdowns(conn: &mut SqliteConnection, user_id: &str, only_card: Option<&str>, today: Date, offset_minutes: i64) -> sqlx::Result<Vec<CardBreakdown>> {
@@ -104,10 +104,35 @@ pub async fn load_breakdowns_at(conn: &mut SqliteConnection, user_id: &str, toda
     breakdowns(conn, user_id, None, today, offset_minutes, Some(at)).await
 }
 
+#[derive(sqlx::FromRow)]
+struct Activity {
+    card_id: String,
+    occurred_on: String,
+    occurred_time: Option<String>,
+    created_at: String,
+    direction: String,
+    amount_paise: i64,
+    category: String,
+}
+
+// A forwarded alert's purchase time matters, not when it was pasted. For
+// same-day entries without a time, use entry order. A later reading wins.
+impl Activity {
+    fn after(&self, day: Date, snapshot: Option<&str>, offset: i64) -> bool {
+        let Some(at) = snapshot.and_then(|s| OffsetDateTime::parse(s, &Rfc3339).ok()) else { return true };
+        let read_on = crate::time::local_date(at, offset);
+        if day != read_on {
+            return day > read_on;
+        }
+        self.occurred_time.as_deref().and_then(|hm| crate::time::local_instant(day, hm, offset))
+            .or_else(|| OffsetDateTime::parse(&self.created_at, &Rfc3339).ok()).is_some_and(|t| t > at)
+    }
+}
+
 async fn breakdowns(conn: &mut SqliteConnection, user_id: &str, only_card: Option<&str>, today: Date, offset_minutes: i64, at: Option<&str>) -> sqlx::Result<Vec<CardBreakdown>> {
     let cards: Vec<CardRow> = sqlx::query_as(
         "SELECT c.card_id, c.card_name, c.statement_day, c.due_day, c.pay_from_account_id,
-                s.unbilled_spent_paise, s.unbilled_credit_paise, s.total_due_paise, s.outstanding_paise, s.created_at
+                s.unbilled_spent_paise, s.unbilled_credit_paise, s.total_due_paise, s.outstanding_paise, s.created_at, c.created_at
            FROM cards c
            LEFT JOIN card_snapshots s ON s.snapshot_id = (
                SELECT snapshot_id FROM card_snapshots WHERE card_id = c.card_id AND (?3 IS NULL OR created_at <= ?3) ORDER BY created_at DESC, rowid DESC LIMIT 1)
@@ -119,7 +144,29 @@ async fn breakdowns(conn: &mut SqliteConnection, user_id: &str, only_card: Optio
     .bind(at)
     .fetch_all(&mut *conn)
     .await?;
+    if cards.is_empty() {
+        return Ok(Vec::new());
+    }
     let emis = load_emis(&mut *conn, user_id, today).await?;
+    // Read once for all cards. Before the first bank reading, include purchases
+    // since tracking began. Do not silently drop unpaid activity as it ages.
+    let earliest = cards.iter()
+        .filter_map(|c| local_day_of(c.9.as_deref().unwrap_or(&c.10), offset_minutes))
+        .min().unwrap_or(today);
+    let activity = sqlx::query_as::<_, Activity>(
+        "SELECT card_id, occurred_on, occurred_time, created_at, direction, amount_paise, category
+           FROM transactions
+          WHERE user_id = ?1 AND card_id IS NOT NULL AND account_id IS NULL AND (?2 IS NULL OR card_id = ?2)
+            AND occurred_on BETWEEN ?3 AND ?4 AND (?5 IS NULL OR created_at <= ?5)
+          ORDER BY occurred_on, occurred_time, created_at, rowid"
+    )
+    .bind(user_id)
+    .bind(only_card)
+    .bind(earliest.to_string())
+    .bind(today.to_string())
+    .bind(at)
+    .fetch_all(&mut *conn)
+    .await?;
     let since = (today - Duration::days(PENDING_DAYS)).to_string();
     let pending: HashMap<String, i64> = sqlx::query_as::<_, (String, i64)>(
         "SELECT p.card_id, SUM(p.amount_paise) FROM pending_charges p JOIN cards c ON c.card_id = p.card_id
@@ -137,7 +184,7 @@ async fn breakdowns(conn: &mut SqliteConnection, user_id: &str, only_card: Optio
 
     Ok(cards
         .into_iter()
-        .map(|(card_id, card_name, statement_day, due_day, pay_from, unbilled_spent, unbilled_credit, total_due, outstanding, snapshot_at)| {
+        .map(|(card_id, card_name, statement_day, due_day, pay_from, unbilled_spent, unbilled_credit, total_due, outstanding, snapshot_at, created_at)| {
             let read_on = snapshot_at.as_deref().and_then(|t| local_day_of(t, offset_minutes));
             let (emi_monthly, emi_remaining) = emi_sums(&emis, &card_id, read_on.unwrap_or(today));
             let pending_charges = pending.get(&card_id).copied().unwrap_or(0);
@@ -166,10 +213,22 @@ async fn breakdowns(conn: &mut SqliteConnection, user_id: &str, only_card: Optio
                 }
                 None => (None, None, None, None),
             };
+            let start = read_on.or_else(|| local_day_of(&created_at, offset_minutes)).unwrap_or(today);
+            let before = amounts;
+            for row in activity.iter().filter(|r| r.card_id == card_id) {
+                let Some(day) = parse_ymd_prefix(&row.occurred_on) else { continue };
+                if day < start || !row.after(day, snapshot_at.as_deref(), offset_minutes) {
+                    continue;
+                }
+                let closed = statement_date.is_some_and(|s| day <= s && read_on.is_none_or(|d| d < s));
+                amounts.activity(row.direction == "debit", &row.category, row.amount_paise, closed);
+            }
+            let recent_paise = amounts.estimate_change(before);
+            projected_due |= amounts.due_now_paise != before.due_now_paise;
             CardBreakdown {
                 evidence: crate::rules::money::card_spend::CardEvidence {
                     outstanding_paise: outstanding, unbilled_paise: unbilled_spent, credits_paise: unbilled_credit,
-                    principal_paise: emi_remaining, installment_paise: emi_monthly, projected_due,
+                    principal_paise: emi_remaining, installment_paise: emi_monthly, projected_due, recent_paise,
                     ..Default::default()
                 },
                 card_id,

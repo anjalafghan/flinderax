@@ -35,9 +35,9 @@ describe("Hero", () => {
       spending: { ...plan.spending, overspend_paise: 512454, personal_left_paise: 0, dates: { allowance_paise: 1600000, spent_paise: 1603000, left_paise: -3000 } },
     } as Plan;
     show(p);
-    const dates = screen.getByRole("link", { name: "Dates: ₹0 left of ₹16,000, over budget. Open Money" });
+    const dates = screen.getByRole("link", { name: "Dates: ₹30 over budget of ₹16,000. Open Money" });
     expect(dates.querySelector(".stroke-accent-red")).toBeNull();
-    expect(dates.textContent).toBe("Dates₹0");
+    expect(dates.textContent).toBe("Dates₹30 over");
     expect(dates.querySelector(".text-accent-red")).toBeTruthy();
   });
 
@@ -85,7 +85,7 @@ test("held money isn't spending, and a planned date needs only the shortfall", (
       dates: { allowance_paise: 1600000, spent_paise: 1204826, left_paise: 395174 },
     },
   });
-  expect(screen.getByRole("link", { name: "Dates: ₹3,951.74 left of ₹16,000. Open Money" })).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Dates: ₹1,775.17 left of ₹16,000. Open Money" })).toBeTruthy();
   const cost = screen.getByLabelText("Outing · ₹");
   fireEvent.change(cost, { target: { value: "2700" } });
   fireEvent.change(screen.getByLabelText("Travel · ₹"), { target: { value: "500" } });

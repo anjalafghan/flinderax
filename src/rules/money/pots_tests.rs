@@ -102,7 +102,7 @@ fn needs_leaves_out_invest_and_dates_and_names_them() {
 fn november_dip() -> GoalIn {
     let mut g = GoalIn::new("g", "G", 10_000_000, 1, GoalBucket::Needs);
     g.saved = 5_000_000;
-    g.draws = vec![GoalDraw { amount: 500_000, on: date!(2026 - 11 - 20), refill_monthly: 200_000 }];
+    g.draws = vec![GoalDraw { at: None, amount: 500_000, on: date!(2026 - 11 - 20), refill_monthly: 200_000 }];
     g
 }
 
@@ -125,36 +125,35 @@ fn savings_refill_matches_back_on_track_by() {
 
 #[test]
 fn refill_spreads_over_months_at_the_pace() {
-    // ₹5,000 taken in November, refilling at ₹2,000 a month: Nov 2,000, Dec 2,000, Jan 1,000;
-    // back on track 1 Feb. Seen on 10 Dec: November has refilled already.
+    // ₹5,000 taken in November, refilling at ₹2,000 a month.
+    // No November contribution. Start the remaining schedule in December.
     let g = november_dip();
-    let rows = goals::refills(&g);
+    let rows = goals::refills(&g, date!(2026 - 12 - 10));
     let m = crate::rules::dates::month_index;
-    assert_eq!(rows, [(m(date!(2026 - 11 - 01)), 200_000), (m(date!(2026 - 12 - 01)), 200_000), (m(date!(2027 - 01 - 01)), 100_000)]);
+    assert_eq!(rows, [(m(date!(2026 - 12 - 01)), 200_000), (m(date!(2027 - 01 - 01)), 200_000), (m(date!(2027 - 02 - 01)), 100_000)]);
     let mut i = gold();
     i.goals.push(g);
     let p = plan(&i);
     let s = &p.pots.savings;
-    assert_eq!(s.back_on_track_by, Some(date!(2027 - 02 - 01)));
-    assert_eq!(s.refill, [RefillMonth { month: "2026-12".into(), paise: 200_000 }, RefillMonth { month: "2027-01".into(), paise: 100_000 }]);
+    assert_eq!(s.back_on_track_by, Some(date!(2027 - 03 - 01)));
+    assert_eq!(s.refill, [RefillMonth { month: "2026-12".into(), paise: 200_000 }, RefillMonth { month: "2027-01".into(), paise: 200_000 }, RefillMonth { month: "2027-02".into(), paise: 100_000 }]);
 }
 
 /// C4: the refill plan adds up to what it says it refills: every draw it took, month by month,
-/// and from this month on what was taken less the months already gone.
+/// with all outstanding draws projected from today.
 #[test]
 fn refill_plan_adds_up_to_what_it_refills() {
-    // Two draws at different paces: ₹5,000 at ₹2,000 (Oct, Nov, Dec) then ₹3,000 at ₹1,000 (Jan,
-    // Feb, Mar): back on track 1 April.
+    // ₹5,000 at ₹2,000 from December, then ₹3,000 at ₹1,000 from March.
     let mut g = november_dip();
     g.draws = vec![
-        GoalDraw { amount: 500_000, on: date!(2026 - 10 - 05), refill_monthly: 200_000 },
-        GoalDraw { amount: 300_000, on: date!(2026 - 11 - 02), refill_monthly: 100_000 },
+        GoalDraw { at: None, amount: 500_000, on: date!(2026 - 10 - 05), refill_monthly: 200_000 },
+        GoalDraw { at: None, amount: 300_000, on: date!(2026 - 11 - 02), refill_monthly: 100_000 },
     ];
-    let rows = goals::refills(&g);
+    let rows = goals::refills(&g, date!(2026 - 12 - 10));
     assert_eq!(rows.iter().map(|r| r.1).collect::<Vec<_>>(), [200_000, 200_000, 100_000, 100_000, 100_000, 100_000]);
     let gp = &goals::goal_plan(std::slice::from_ref(&g), 0, date!(2026 - 12 - 10))[0];
     assert_eq!(rows.iter().map(|r| r.1).sum::<i64>(), gp.drawn_paise, "every rupee taken is refilled");
-    assert_eq!(gp.back_on_track_by, Some(date!(2027 - 04 - 01)));
+    assert_eq!(gp.back_on_track_by, Some(date!(2027 - 06 - 01)));
     assert_eq!(rows.last().map(|r| r.0 + 1), gp.back_on_track_by.map(crate::rules::dates::month_index), "the rows end the month before");
 
     let mut i = gold();
@@ -162,11 +161,8 @@ fn refill_plan_adds_up_to_what_it_refills() {
     let p = plan(&i);
     let s = &p.pots.savings;
     let months: Vec<&str> = s.refill.iter().map(|r| r.month.as_str()).collect();
-    assert_eq!(months, ["2026-12", "2027-01", "2027-02", "2027-03"]);
-    // October and November (₹4,000) have refilled already: ₹8,000 − ₹4,000 is left to refill.
-    let gone: i64 = rows.iter().filter(|r| r.0 < crate::rules::dates::month_index(p.today)).map(|r| r.1).sum();
-    assert_eq!(gone, 400_000);
-    assert_eq!(s.refill.iter().map(|r| r.paise).sum::<i64>(), s.dipped_paise - s.no_refill_paise - gone);
+    assert_eq!(months, ["2026-12", "2027-01", "2027-02", "2027-03", "2027-04", "2027-05"]);
+    assert_eq!(s.refill.iter().map(|r| r.paise).sum::<i64>(), s.dipped_paise - s.no_refill_paise);
 }
 
 #[test]
@@ -182,6 +178,8 @@ fn pots_without_dates_or_reserve() {
 fn month_line_leads_with_good_then_first_fix() {
     let mut rich = owner_shape();
     rich.accounts[0].balance += 5_000_000;
+    assert!(plan(&rich).month_line.contains("unfunded"));
+    rich.accounts[0].balance += 1_000_000;
     let fine = plan(&rich);
     let d = fine.pots.dates.unwrap();
     assert_eq!((fine.spending.overspend_paise, fine.pots.savings.gap_paise, fine.pots.savings.dipped_paise), (0, 0, 0));
@@ -202,7 +200,7 @@ fn month_line_leads_with_good_then_first_fix() {
     let paced = plan(&i);
     // The new goal's ₹45,000 left after its draw is promised in Kotak too, so the gap grows with it.
     assert_eq!((paced.pots.savings.gap_paise, paced.pots.savings.dipped_paise, paced.pots.savings.no_refill_paise), (5_183_900, 500_000, 0));
-    assert_eq!(paced.month_line, "Spending is on track; savings are ₹56,839 short, back on track by February.");
+    assert_eq!(paced.month_line, "Spending is on track; savings are ₹56,839 short. The ₹5,000 goal refill is projected by March. Review the separate cash gap.");
 
     // C3: a dip with no refill pace says so and where to set one; never "On track" over it.
     let dipped = gold_dipped();
@@ -266,13 +264,13 @@ proptest::proptest! {
         let today = date!(2026 - 12 - 10);
         let mut g = GoalIn::new("g", "G", 10_000_000, 1, GoalBucket::Needs);
         g.saved = saved;
-        g.draws = draws.iter().map(|&(amount, back, pace)| GoalDraw {
+        g.draws = draws.iter().map(|&(amount, back, pace)| GoalDraw { at: None,
             amount,
             on: crate::rules::money::calendar::first_of_month(crate::rules::dates::month_index(today) - back),
             refill_monthly: pace,
         }).collect();
         let gp = &goals::goal_plan(std::slice::from_ref(&g), 0, today)[0];
-        let rows = goals::refills(&g);
+        let rows = goals::refills(&g, date!(2026 - 12 - 10));
         proptest::prop_assert_eq!(rows.iter().map(|r| r.1).sum::<i64>(), gp.drawn_paise);
         proptest::prop_assert!(rows.windows(2).all(|w| w[1].0 == w[0].0 + 1), "one row a month: {:?}", rows);
         if let Some(by) = gp.back_on_track_by {
@@ -387,6 +385,7 @@ fn only_net_opposing_card_and_date_moves_on_the_same_accounts() {
         .find(|a| a.account_id == KOTAK)
         .unwrap();
     reserve.free.paise = 217657;
+    p.spare.kept_paise = 217657;
     reserve.gap = None;
     p.actions = vec![Action {
         fixed_top_up: None,
@@ -415,6 +414,8 @@ fn only_net_opposing_card_and_date_moves_on_the_same_accounts() {
     p.pots.dates.as_mut().unwrap().held_back_paise = 390674;
     assert!(date_transfer(&p).is_none(), "reserve cannot cover both");
     p.accounts.iter_mut().find(|a| a.account_id == KOTAK).unwrap().free.paise = 1029503;
+    assert!(date_transfer(&p).is_none(), "cash below the savings floor is unavailable");
+    p.spare.kept_paise = 1029503;
     let n = date_transfer(&p).unwrap();
     assert_eq!((n.net_paise, n.keep_for_cards_paise), (206357, 823146));
     p.actions[0].ledger.as_mut().unwrap().to_account_id = None;

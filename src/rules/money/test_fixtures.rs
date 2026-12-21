@@ -49,6 +49,7 @@ pub fn commitment(label: &str, rupees: i64, day: u8, account: Option<&str>, buck
 
 pub fn card(id: &str, name: &str, next_bill: i64) -> CardIn {
     CardIn {
+        loan_not_due: 0,
         card_id: id.into(),
         name: name.into(),
         due_now: 0,
@@ -88,6 +89,7 @@ pub fn want(id: &str, target: i64, saved: i64, by: Option<Date>) -> GoalIn {
 /// SIP 30,000 and Spotify 119 from HDFC. Spending allowance ₹18,875.
 pub fn fixture() -> PlanInput {
     PlanInput {
+        planning: Default::default(),
         today: date!(2026 - 10 - 05),
         accounts: vec![
             acct(HDFC, "HDFC", 4_301_699, false, Role::Spending),
@@ -179,6 +181,7 @@ pub fn gold() -> PlanInput {
         answered: 0, uncovered: 0, myself: 0, myself_gap: 0,
     };
     PlanInput {
+        planning: Default::default(),
         today,
         accounts: vec![acct(HDFC, "HDFC", 3_500_000, false, Role::Spending), acct(KOTAK, "Kotak", 2_046_400, false, Role::Reserve)],
         incomes: vec![IncomeIn { cutover: None, label: "Salary".into(), amount: 9_500_000, day: 30, account_id: Some(HDFC.into()) }],

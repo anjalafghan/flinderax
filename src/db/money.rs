@@ -15,6 +15,7 @@ pub mod groceries;
 pub mod money_in;
 pub mod moves;
 pub mod planned;
+pub mod planning;
 pub mod recurring;
 pub mod settle;
 pub mod transfer_cover;
@@ -114,6 +115,7 @@ pub(crate) async fn load_input_with(conn: &mut SqliteConnection, user_id: &str, 
         .await?
         .into_iter()
         .map(|b| CardIn {
+            loan_not_due: b.loan_not_due_paise,
             due_covered: covered(&moves::bill_key(&b.card_id, b.due_date)),
             next_covered: covered(&moves::bill_key(&b.card_id, b.next_due_date)),
             evidence: Some(b.evidence),
@@ -220,6 +222,7 @@ pub(crate) async fn load_input_with(conn: &mut SqliteConnection, user_id: &str, 
         split.map(|(keep, save)| crate::rules::money::input::PersonalRollover { keep, save }).unwrap_or_default()
     } else { Default::default() };
     let mut input = PlanInput {
+        planning: planning::load(conn, user_id).await?.1,
         groceries,
         rollover,
         today,

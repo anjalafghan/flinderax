@@ -5,7 +5,7 @@ import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tansta
 import { useRef } from "react";
 
 import api from "@/services/api";
-import type { Inbox, InboxItem, IngestResult, LedgerAction, MoveId, ParsePayload, RecordMove } from "@/services/generated";
+import type { Inbox, InboxItem, IngestResult, LedgerAction, MoveId, ParsePayload, RecordMove, ReserveOffer } from "@/services/generated";
 import { moneyKeys } from "../api";
 import { txnKeys } from "../transactions/api";
 
@@ -16,7 +16,7 @@ export type ParseResult = IngestResult;
 export const dailyKeys = { unread: ["ingest", "unrecognized"] as const };
 
 /** Everything one of these writes can change: the plan and what feeds it. */
-const REFRESHED = [moneyKeys.plan, moneyKeys.questions, moneyKeys.moves, moneyKeys.wants, moneyKeys.accounts, txnKeys.all, dailyKeys.unread] as const;
+const REFRESHED = [moneyKeys.plan, moneyKeys.questions, moneyKeys.moves, moneyKeys.wants, moneyKeys.accounts, txnKeys.all, dailyKeys.unread, moneyKeys.cards, ["today"], ["goals"]] as const;
 const refresh = (qc: QueryClient) => Promise.all(REFRESHED.map((queryKey) => qc.invalidateQueries({ queryKey })));
 
 /** A request that never reached the server (no signal): safe to send again under the same key. */
@@ -72,6 +72,10 @@ function useStickyWrite<T, R>(run: (body: T, key: string) => Promise<R>) {
         });
     },
   };
+}
+
+export function useCover() {
+  return useStickyWrite<{ offer: ReserveOffer; amount: string | null }, MoveId>((body, key) => post("/api/money/cover", body, key));
 }
 
 export type MoveMode = "moved" | "already_covered" | "skipped";

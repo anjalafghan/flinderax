@@ -63,6 +63,12 @@ export const tools: ToolDef[] = [
   },
   // Money. Amounts are integer paise (100 paise = 1 rupee).
   {
+    name: "money_planning",
+    scopes: MONEY,
+    description: "Household review, emergency and lifestyle runway in tenths of months, insurance, tax, balance sheet, retirement and stress tests. Profile amounts are rupee strings. Review monetary amounts are integer paise. Projections use editable assumptions.",
+    path: () => "/api/money/planning",
+  },
+  {
     name: "money_calendar_targets",
     scopes: MONEY,
     description: "Twelve future calendar budgets based on expected income, monthly shares of bills, goals and card EMIs. Signed remainder in paise. Projections only. Never use as cash available today.",
