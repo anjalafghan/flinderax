@@ -1,6 +1,6 @@
 //! The SQL behind "Was this one date?" (money-first cutover, Task 3): the caller's own unlinked,
-//! unskipped Dates payments, their card payments of a going-out kind, the kept dates on a group's
-//! days, and "not one date". The rules are `rules::date_groups`; the handlers `jar::api::groups`.
+//! unskipped Dates payments, their card payments of a going-out kind, eligible kept dates,
+//! and "not one date". The rules are `rules::date_groups`; the handlers `jar::api::groups`.
 //! Days are local (`YYYY-MM-DD`); a kept date's day is computed with the offset passed in.
 
 use serde::Serialize;
@@ -55,7 +55,7 @@ impl GroupTxn {
     }
 }
 
-/// A kept or planned date on a group's days, one the caller may see.
+/// A kept or planned date the caller may see.
 #[derive(Debug, Clone, Serialize, sqlx::FromRow, ts_rs::TS)]
 pub struct GroupDate {
     pub history_id: i64,
@@ -64,6 +64,10 @@ pub struct GroupDate {
     pub day: String,
     /// The cost typed for it while no payment is linked yet: a confirm replaces it (F-I14).
     pub typed_cost_paise: Option<i64>,
+    /// When only one day of a two-day group is eligible, its payment day.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub only_for_day: Option<String>,
 }
 
 const TXN_COLS: &str = "t.txn_id, t.occurred_on AS day, t.merchant, t.note, COALESCE(c.card_name, a.name) AS source_name, t.amount_paise, t.raw_text AS raw,
@@ -196,7 +200,7 @@ pub async fn dates_on(
     .await?;
     Ok(rows
         .into_iter()
-        .map(|(activity, history_id, title, day, typed_cost_paise)| (activity, GroupDate { history_id, title, day, typed_cost_paise }))
+        .map(|(activity, history_id, title, day, typed_cost_paise)| (activity, GroupDate { history_id, title, day, typed_cost_paise, only_for_day: None }))
         .collect())
 }
 

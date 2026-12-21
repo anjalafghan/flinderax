@@ -175,6 +175,48 @@ async fn an_existing_kept_date_that_day_is_used() {
 }
 
 #[tokio::test]
+async fn an_advance_can_join_the_payments_already_on_a_later_date() {
+    let t = app().await;
+    let p = pair(&t).await;
+    let hid = keep(&t, &p.b, "Dinner and a stay", D, "").await;
+    txn(&t, &p.a_id, "meal", D, 150_000, "dates", false).await;
+    assert_eq!(confirm(&t, &p.a, json!({"txn_ids": ["meal"], "history_id": hid})).await.status, StatusCode::OK);
+    txn(&t, &p.a_id, "booking", "2026-11-21", 401_223, "dates", true).await;
+    let g = groups(&t, &p.a).await;
+    assert_eq!(g[0]["dates"], json!([]));
+    assert_eq!(g[0]["other_dates"], json!([{"history_id": hid, "day": D, "title": "Dinner and a stay", "typed_cost_paise": null}]));
+    let r = confirm(&t, &p.a, json!({"txn_ids": ["booking"], "history_id": hid})).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(r.json["total_paise"], 551_223);
+    assert_eq!(r.json["linked"], 1);
+    assert_eq!(count(&t, "SELECT COUNT(*) FROM joy_history").await, 1);
+    assert_eq!(count(&t, "SELECT COUNT(*) FROM transactions WHERE txn_id = 'booking' AND occurred_on = '2026-11-21'").await, 1);
+    assert!(groups(&t, &p.a).await.is_empty());
+}
+
+#[tokio::test]
+async fn other_dates_respect_the_link_window_for_each_payment_day() {
+    let t = app().await;
+    let p = pair(&t).await;
+    txn(&t, &p.a_id, "day1", "2026-11-05", 10_000, "dates", true).await;
+    txn(&t, &p.a_id, "day2", "2026-11-06", 20_000, "dates", true).await;
+    keep(&t, &p.a, "Too early", "2026-11-01", "").await;
+    keep(&t, &p.a, "First only", "2026-11-02", "").await;
+    keep(&t, &p.a, "Same day", "2026-11-05", "").await;
+    keep(&t, &p.a, "Both", D, "300").await;
+    keep(&t, &p.a, "Last only", D1, "").await;
+    keep(&t, &p.a, "Too late", D2, "").await;
+    let g = groups(&t, &p.a).await;
+    assert_eq!(g[0]["dates"][0]["title"], "Same day");
+    let others = g[0]["other_dates"].as_array().unwrap();
+    assert_eq!(others.len(), 3);
+    assert_eq!(others[0]["only_for_day"], "2026-11-05");
+    assert_eq!(others[1]["typed_cost_paise"], 30_000);
+    assert!(others[1].get("only_for_day").is_none());
+    assert_eq!(others[2]["only_for_day"], "2026-11-06");
+}
+
+#[tokio::test]
 async fn a_repeat_on_a_kept_date_changes_nothing() {
     let t = app().await;
     let p = pair(&t).await;
@@ -209,8 +251,10 @@ async fn a_sealed_surprise_is_never_offered_and_confirm_is_refused() {
     ))
     .await;
     let hid = count(&t, &format!("SELECT id FROM joy_history WHERE activity_id = {slip}")).await;
+    txn(&t, &p.a_id, "early", "2026-11-21", 10_000, "dates", true).await;
     let g = groups(&t, &p.a).await;
-    assert!(g[0]["dates"].as_array().unwrap().is_empty(), "{g:?}");
+    assert_eq!(g[0]["other_dates"], json!([]));
+    assert_eq!(g[1]["dates"], json!([]));
     assert!(!serde_json::to_string(&g).unwrap().contains("Secret supper"));
     // B planned it: B sees it on their own payments' day.
     txn(&t, &p.b_id, "gb1", D, 50_000, "dates", false).await;

@@ -18,6 +18,7 @@ const group: DateGroup = {
   ],
   card_rows: [{ txn_id: "c1", day: "2026-12-12", merchant: "DINER EXAMPLE", note: null, source_name: "Example Card", amount_paise: 100_000 }],
   dates: [],
+  other_dates: [],
   total_paise: 550_000,
 };
 
@@ -77,7 +78,7 @@ describe("Was this one date?", () => {
     expect(posts[0]!.url).toBe("/api/dates/groups/confirm");
     expect(posts[0]!.body).toEqual({ txn_ids: ["d1", "d2"], title: "A date on 12–13 Dec", on: "2026-12-12" });
     expect(posts[0]!.key).toBeTruthy();
-    expect(await screen.findByText("Linked 2 payments to “A date on 12–13 Dec”: ₹5,500.")).toBeTruthy();
+    expect(await screen.findByText("Linked 2 payments to “A date on 12–13 Dec”. Date total ₹5,500.")).toBeTruthy();
     expect(screen.getByRole("link", { name: "See it in Kept" }).getAttribute("href")).toBe("/joy/kept#k7");
   });
 
@@ -89,7 +90,7 @@ describe("Was this one date?", () => {
     fireEvent.click(screen.getByRole("button", { name: "Yes, one date" }));
     await waitFor(() => expect(posts.length).toBe(1));
     expect(posts[0]!.body).toEqual({ txn_ids: ["d1", "d2", "c1"], title: "Our anniversary", on: "2026-12-12" });
-    expect(await screen.findByText("Linked 3 payments to “Our anniversary”: ₹6,500.")).toBeTruthy();
+    expect(await screen.findByText("Linked 3 payments to “Our anniversary”. Date total ₹6,500.")).toBeTruthy();
   });
 
   test("a new date can name its place and day", async () => {
@@ -111,8 +112,42 @@ describe("Was this one date?", () => {
     fireEvent.click(screen.getByRole("button", { name: "Yes, one date" }));
     await waitFor(() => expect(posts.length).toBe(1));
     expect(posts[0]!.body).toEqual({ txn_ids: ["d1", "d2"], history_id: 5 });
-    expect(await screen.findByText("Linked 2 payments to “Dinner out”: ₹5,500.")).toBeTruthy();
+    expect(await screen.findByText("Linked 2 payments to “Dinner out”. Date total ₹5,500.")).toBeTruthy();
     expect(screen.getByRole("link", { name: "See it in Kept" }).getAttribute("href")).toBe("/joy/kept#k5");
+  });
+
+  test("an advance can go to an existing outing on another day without making it the default", async () => {
+    const stay = { history_id: 8, title: "Brunch, a terrace stay and dinner", day: "2026-12-26", typed_cost_paise: null };
+    serve([{ ...group, other_dates: [stay] }], { status: 200, body: { ...confirmed, history_id: 8, total_paise: 700_000 } });
+    renderPage(<DateGroups />);
+    const show = await screen.findByRole("button", { name: "Show dates on other days" });
+    expect(screen.queryByText(/terrace stay/)).toBeNull();
+    fireEvent.click(show);
+    expect((screen.getByRole("radio", { name: "A new date" }) as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(screen.getByRole("radio", { name: /26 Dec.*terrace stay/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Hide other dates" }));
+    expect((screen.getByRole("radio", { name: /terrace stay/ }) as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Yes, one date" }));
+    expect(await screen.findByText(/Linked 2 payments.*terrace stay.*Date total ₹7,000/)).toBeTruthy();
+    expect(posts[0]!.body).toEqual({ txn_ids: ["d1", "d2"], history_id: 8 });
+  });
+
+  test("the link stays within the window when the ticked payments change", async () => {
+    const edge = { history_id: 9, title: "A walk", day: "2026-12-09", typed_cost_paise: 100_000, only_for_day: group.first_day };
+    serve([{ ...withDate, other_dates: [edge] }]);
+    renderPage(<DateGroups />);
+    fireEvent.click(await screen.findByRole("button", { name: "Show dates on other days" }));
+    expect((screen.getByRole("radio", { name: /Dinner out/ }) as HTMLInputElement).checked).toBe(true);
+    const walk = screen.getByRole("radio", { name: /A walk/ }) as HTMLInputElement;
+    expect(walk.disabled).toBe(true);
+    expect(screen.getByText("Select only payments from 12 Dec")).toBeTruthy();
+    fireEvent.click(box(/CINEMA/));
+    expect(walk.disabled).toBe(false);
+    fireEvent.click(walk);
+    const yes = screen.getByRole("button", { name: "Yes, one date" }) as HTMLButtonElement;
+    expect(yes.disabled).toBe(false);
+    fireEvent.click(box(/CINEMA/));
+    expect(yes.disabled).toBe(true);
   });
 
   test("a hand-typed card row and its bank text: one is ticked, and ticking the other swaps them", async () => {
@@ -142,7 +177,7 @@ describe("Was this one date?", () => {
     serve([group], { status: 200, body: { ...confirmed, total_paise: 50_000, linked: 1 } });
     renderPage(<DateGroups />);
     fireEvent.click(await screen.findByRole("button", { name: "Yes, one date" }));
-    expect(await screen.findByText("Linked 1 payment to “A date on 12–13 Dec”: ₹500.")).toBeTruthy();
+    expect(await screen.findByText("Linked 1 payment to “A date on 12–13 Dec”. Date total ₹500.")).toBeTruthy();
   });
 
   test("Not one date skips every payment offered", async () => {

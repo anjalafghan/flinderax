@@ -40,11 +40,16 @@ test("a statement's DATE notes become one date, linked in Kept with its cost", a
   });
   expect(made.ok(), await made.text()).toBe(true);
 
+  const booking = daysAgo(17);
   const first = daysAgo(3);
   const second = daysAgo(2);
   const statement =
     HEADER +
-    [line(first.slash, "612345670001", "DATE FOOD", "4000.00", "6000.00"), line(second.slash, "612345670002", "DATE FOOD", "1500.00", "4500.00")].join("\r\n");
+    [
+      line(booking.slash, "612345670000", "DATE BOOKING", "4012.23", "10000.00"),
+      line(first.slash, "612345670001", "DATE FOOD", "4000.00", "6000.00"),
+      line(second.slash, "612345670002", "DATE FOOD", "1500.00", "4500.00"),
+    ].join("\r\n");
 
   await page.goto("/money/accounts");
   const panel = page.locator('section[aria-labelledby="statement-h"]');
@@ -56,8 +61,8 @@ test("a statement's DATE notes become one date, linked in Kept with its cost", a
   ]);
   expect(uploaded.ok(), await uploaded.text()).toBe(true);
   expect(uploaded.request().headers()["idempotency-key"]).toBeTruthy();
-  await expect(panel.getByText("2 new, 0 matched to bank texts, 0 already here")).toBeVisible();
-  await expect(panel.getByText("2 notes added, 2 filed as Dates by their note")).toBeVisible();
+  await expect(panel.getByText("3 new, 0 matched to bank texts, 0 already here")).toBeVisible();
+  await expect(panel.getByText("3 notes added, 3 filed as Dates by their note")).toBeVisible();
 
   // The two payments are asked about as one date.
   const days = first.mon === second.mon ? `${first.day}–${second.day} ${second.mon}` : `${first.day} ${first.mon} – ${second.day} ${second.mon}`;
@@ -67,20 +72,25 @@ test("a statement's DATE notes become one date, linked in Kept with its cost", a
   await expect(groups.getByText(`2 Dates payments on ${days}, ₹5,500`)).toBeVisible();
   const [confirmed] = await Promise.all([
     page.waitForResponse((r) => r.url().endsWith("/api/dates/groups/confirm")),
-    groups.getByRole("button", { name: "Yes, one date" }).click(),
+    groups.getByRole("article").filter({ hasText: "2 Dates payments" }).getByRole("button", { name: "Yes, one date" }).click(),
   ]);
   expect(confirmed.ok(), await confirmed.text()).toBe(true);
   expect(confirmed.request().headers()["idempotency-key"]).toBeTruthy();
   const title = `A date on ${days}`;
-  await expect(groups.getByText(`Linked 2 payments to “${title}”: ₹5,500.`)).toBeVisible();
-  // Answered: the question is gone.
+  await expect(groups.getByText(`Linked 2 payments to “${title}”. Date total ₹5,500.`)).toBeVisible();
+  // The advance was paid two weeks earlier. Add it to that same date on a phone.
+  const { history_id } = (await confirmed.json()) as { history_id: number };
+  await page.setViewportSize({ width: 375, height: 812 });
+  await groups.getByRole("button", { name: "Show dates on other days" }).click();
+  await groups.getByRole("radio", { name: /Part of/ }).check();
+  await groups.getByRole("button", { name: "Yes, one date" }).click();
+  await expect(groups.getByText(`Linked 1 payment to “${title}”. Date total ₹9,512.23.`)).toBeVisible();
   await expect(groups.getByRole("button", { name: "Yes, one date" })).toHaveCount(0);
 
-  // Kept shows the date, costing what the two payments came to.
-  const { history_id } = (await confirmed.json()) as { history_id: number };
+  // Kept shows the original outing with all three payments.
   await groups.getByRole("link", { name: "See it in Kept" }).click();
   await expect(page).toHaveURL(new RegExp(`/joy/kept#k${history_id}$`));
   const kept = page.locator(`#k${history_id}`);
   await expect(kept.getByText(title).first()).toBeVisible();
-  await expect(kept.getByText("₹5,500").first()).toBeVisible();
+  await expect(kept.getByText("₹9,512.23").first()).toBeVisible();
 });

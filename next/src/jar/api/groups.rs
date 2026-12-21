@@ -2,7 +2,7 @@
 //!
 //! * `GET /groups` → [`GroupsOut`]: the caller's own unlinked, unskipped Dates payments of the last
 //!   60 days, in groups of one day or two days in a row, each with the caller's card payments of a
-//!   going-out kind on those days (offered unticked) and the kept or planned dates on them that
+//!   going-out kind on those days (offered unticked) and the eligible kept or planned dates that
 //!   the caller may see (never one sealed as a surprise for them).
 //! * `POST /groups/confirm` [`ConfirmGroup`] → [`ConfirmOut`]: exactly one of `history_id` (a kept
 //!   date, through `open_row`: 403 for one sealed for the caller, 404 for one not theirs or
@@ -38,7 +38,7 @@ use crate::{
         },
     },
     rules::{
-        date_groups::{check_ids, default_title, twins, windows, within_reach, BodyRefusal, TwinKey, LOOKBACK_DAYS},
+        date_groups::{check_ids, default_title, twins, windows, within_reach, BodyRefusal, TwinKey, DAYS_AFTER, DAYS_BEFORE, LOOKBACK_DAYS},
         dates::{fmt_ymd, parse_ymd},
     },
     state::AppState,
@@ -65,6 +65,8 @@ pub struct DateGroup {
     pub card_rows: Vec<GroupTxn>,
     /// Kept or planned dates on these days.
     pub dates: Vec<GroupDate>,
+    /// Other eligible dates, offered only for explicit selection.
+    pub other_dates: Vec<GroupDate>,
     /// The sum of `rows`.
     pub total_paise: i64,
 }
@@ -144,6 +146,16 @@ pub async fn list(State(s): State<AppState>, Extension((user_id, _)): User, j: J
     let wins = windows(&days);
     let (Some(first), Some(last)) = (wins.first(), wins.last()) else { return Ok(Json(GroupsOut { groups: Vec::new() })) };
     let cards = store::card_rows(&mut conn, &user_id, &fmt_ymd(first.0), &fmt_ymd(last.1)).await?;
+    // A payment can follow an outing by DAYS_AFTER or precede it by DAYS_BEFORE.
+    // Read the overlapping windows once, then apply the confirm rule to each group.
+    let earliest = fmt_ymd(first.0 - Duration::days(DAYS_AFTER));
+    let latest = fmt_ymd(last.1 + Duration::days(DAYS_BEFORE));
+    let kept: Vec<_> = store::dates_on(&mut conn, &j.couple, j.who, &earliest, &latest, s.utc_offset_minutes)
+        .await?
+        .into_iter()
+        .filter(|(activity, _)| !sealed.contains(activity))
+        .filter_map(|(_, d)| Some((parse_ymd(&d.day)?, d)))
+        .collect();
     let mut groups = Vec::with_capacity(wins.len());
     for (first, last) in wins {
         let (a, b) = (fmt_ymd(first), fmt_ymd(last));
@@ -151,15 +163,24 @@ pub async fn list(State(s): State<AppState>, Extension((user_id, _)): User, j: J
         let mut rows: Vec<GroupTxn> = rows.iter().filter(inside).cloned().collect();
         let mut card_rows: Vec<GroupTxn> = cards.iter().filter(inside).cloned().collect();
         let twin_rows = mark_twins(&mut rows, &mut card_rows);
-        let dates = store::dates_on(&mut conn, &j.couple, j.who, &a, &b, s.utc_offset_minutes)
-            .await?
-            .into_iter()
-            .filter(|(activity, _)| !sealed.contains(activity))
-            .map(|(_, d)| d)
-            .collect();
+        let mut dates = Vec::new();
+        let mut other_dates = Vec::new();
+        for (day, date) in &kept {
+            if (first..=last).contains(day) {
+                dates.push(date.clone());
+                continue;
+            }
+            let only_for_day = match (within_reach(*day, first), within_reach(*day, last)) {
+                (false, false) => continue,
+                (true, true) => None,
+                (true, false) => Some(a.clone()),
+                (false, true) => Some(b.clone()),
+            };
+            other_dates.push(GroupDate { only_for_day, ..date.clone() });
+        }
         // A payment recorded twice in the Dates rows counts once (M-1).
         let total_paise = rows.iter().enumerate().filter(|(i, _)| !twin_rows.contains(i)).map(|(_, r)| r.amount_paise).sum();
-        groups.push(DateGroup { title: default_title(first, last), first_day: a, last_day: b, rows, card_rows, dates, total_paise });
+        groups.push(DateGroup { title: default_title(first, last), first_day: a, last_day: b, rows, card_rows, dates, other_dates, total_paise });
     }
     Ok(Json(GroupsOut { groups }))
 }

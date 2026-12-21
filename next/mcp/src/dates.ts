@@ -40,7 +40,7 @@ export function registerDateGroups(ctx: Ctx) {
     {
       scopes: DATES,
       description:
-        "\"Was this one date?\": your own Dates payments (filed dates or date_travel) of the last 60 days that no date has yet, grouped by one day or two days in a row. Each group has its days, a suggested title, its Dates payments (rows: txn_id, day, merchant, amount, source_name (the card's or account's name) and note, your own UPI note from the bank statement), card payments of a going-out kind on those days (card_rows, offered only as maybes), kept or planned dates on those days (dates, with history_id and any cost typed for them), and total_paise. Use dates_link_transactions to add a group's payments to one of those dates, or dates_create_custom when it was a date not in the app yet. Amounts in paise. Read-only.",
+        "\"Was this one date?\": your own Dates payments (filed dates or date_travel) of the last 60 days that no date has yet, grouped by one day or two days in a row. Each group has its days, a suggested title, its Dates payments (rows: txn_id, day, merchant, amount, source_name (the card's or account's name) and note, your own UPI note from the bank statement), card payments of a going-out kind on those days (card_rows, offered only as maybes), kept or planned dates on those days (dates, with history_id and any cost typed for them), other eligible outings (other_dates, including advance bookings, only_for_day limits the payment day when present), and total_paise. Use dates_link_transactions to add a group's payments to one of those dates, or dates_create_custom when it was a date not in the app yet. Amounts in paise. Read-only.",
     },
     () => client.get("/api/dates/groups"),
   );

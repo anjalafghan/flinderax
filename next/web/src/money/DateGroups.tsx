@@ -4,7 +4,7 @@ import { Link } from "react-router-dom";
 import { Input } from "@/components/ui/input";
 import { Chip, Panel, SectionHead, pillClass } from "@/components/ui/panel";
 import { ApiError } from "@/services/api";
-import type { ConfirmOut, DateGroup, GroupTxn } from "@/services/generated";
+import type { ConfirmOut, DateGroup, GroupDate, GroupTxn } from "@/services/generated";
 import { useConfirmGroup, useDateGroups, useSkipGroup } from "./api";
 import { dayRange, inr, shortDate } from "./format";
 import { todayIst } from "@/utils/day";
@@ -37,7 +37,7 @@ function DoneLine({ done }: { done: Done }) {
     <Panel role="status" className="surface-enter flex flex-wrap items-center justify-between gap-2">
       <div className="flex min-w-0 flex-col gap-0.5">
         <p className="m-0 text-body-md text-foreground">
-          Linked {done.linked} {done.linked === 1 ? "payment" : "payments"} to “{done.title}”: {inr(done.total_paise)}.
+          Linked {done.linked} {done.linked === 1 ? "payment" : "payments"} to “{done.title}”. Date total {inr(done.total_paise)}.
         </p>
         {done.replaced_cost_paise != null && (
           <p className="m-0 text-body-sm text-muted-foreground">It replaces the {inr(done.replaced_cost_paise)} typed for it.</p>
@@ -60,6 +60,7 @@ function Group({ g, onDone }: { g: DateGroup; onDone: (d: Done) => void }) {
   const [ticked, setTicked] = useState<Set<string>>(() => firstTicks(g.rows));
   // A date already kept on these days is the likely one; otherwise a new date.
   const [target, setTarget] = useState<Target>(g.dates[0] ? { kind: "kept", id: g.dates[0].history_id } : { kind: "new" });
+  const [showOthers, setShowOthers] = useState(false);
   const [title, setTitle] = useState(g.title);
   const [place, setPlace] = useState("");
   const [day, setDay] = useState(g.first_day);
@@ -77,8 +78,12 @@ function Group({ g, onDone }: { g: DateGroup; onDone: (d: Done) => void }) {
       return n;
     });
   // In the order offered: Dates rows, then card rows.
-  const ids = [...g.rows, ...g.card_rows].map((r) => r.txn_id).filter((id) => ticked.has(id));
-  const name = target.kind === "kept" ? (g.dates.find((d) => d.history_id === target.id)?.title ?? "") : title.trim();
+  const payments = [...g.rows, ...g.card_rows].filter((r) => ticked.has(r.txn_id));
+  const ids = payments.map((r) => r.txn_id);
+  const others = g.other_dates ?? [];
+  const selected = target.kind === "kept" ? [...g.dates, ...others].find((d) => d.history_id === target.id) : undefined;
+  const eligible = (d: GroupDate) => !d.only_for_day || payments.every((r) => r.day === d.only_for_day);
+  const name = target.kind === "kept" ? (selected?.title ?? "") : title.trim();
   const pending = confirm.isPending || skip.isPending;
   const yes = () =>
     confirm.submit(target.kind === "kept" ? { txn_ids: ids, history_id: target.id } : { txn_ids: ids, title: name, on: day || g.first_day, ...(place.trim() ? { place: place.trim() } : {}) },
@@ -89,6 +94,24 @@ function Group({ g, onDone }: { g: DateGroup; onDone: (d: Done) => void }) {
   const error = confirm.error ?? skip.error;
   const n = g.rows.length;
   const radio = `group-${g.first_day}-${g.rows[0]?.txn_id ?? ""}`;
+  const dateOption = (d: GroupDate) => (
+    <label key={d.history_id} className="flex min-h-11 items-center gap-2 text-body-md text-foreground md:min-h-8">
+      <input
+        type="radio"
+        name={radio}
+        className="accent-foreground"
+        checked={selected === d}
+        disabled={!eligible(d)}
+        onChange={() => setTarget({ kind: "kept", id: d.history_id })}
+      />
+      <Chip>{shortDate(d.day)}</Chip>
+      <span className="min-w-0 wrap-anywhere">
+        Part of “{d.title}”
+        {d.typed_cost_paise != null && <span className="block text-body-sm text-muted-foreground">Replaces the {inr(d.typed_cost_paise)} typed for it</span>}
+        {d.only_for_day && !eligible(d) && <span className="block text-body-sm text-muted-foreground">Select only payments from {shortDate(d.only_for_day)}</span>}
+      </span>
+    </label>
+  );
   return (
     <Panel as="article" className="surface-enter flex flex-col gap-3">
       <p className="m-0 text-body-md font-semibold text-foreground">
@@ -109,21 +132,15 @@ function Group({ g, onDone }: { g: DateGroup; onDone: (d: Done) => void }) {
           </ul>
         </fieldset>
       )}
-      <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
+      <fieldset className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0">
         <legend className="mb-1 p-0 text-label-sm uppercase tracking-wider text-muted-foreground">Which date</legend>
-        {g.dates.map((d) => (
-          <label key={d.history_id} className="flex flex-wrap items-center gap-2 text-body-md text-foreground">
-            <input
-              type="radio"
-              name={radio}
-              className="accent-foreground"
-              checked={target.kind === "kept" && target.id === d.history_id}
-              onChange={() => setTarget({ kind: "kept", id: d.history_id })}
-            />
-            Part of “{d.title}”
-            {d.typed_cost_paise != null && <span className="text-body-sm text-muted-foreground">Replaces the {inr(d.typed_cost_paise)} typed for it</span>}
-          </label>
-        ))}
+        {g.dates.map(dateOption)}
+        {others.length > 0 && (
+          <button type="button" className={`${pillClass} self-start`} aria-expanded={showOthers} onClick={() => setShowOthers(!showOthers)}>
+            {showOthers ? "Hide other dates" : "Show dates on other days"}
+          </button>
+        )}
+        {others.filter((d) => showOthers || d === selected).map(dateOption)}
         <div className="flex flex-wrap items-center gap-2">
           <label className="flex items-center gap-2 text-body-md text-foreground">
             <input type="radio" name={radio} className="accent-foreground" checked={target.kind === "new"} onChange={() => setTarget({ kind: "new" })} />A new date
@@ -140,7 +157,7 @@ function Group({ g, onDone }: { g: DateGroup; onDone: (d: Done) => void }) {
         )}
       </fieldset>
       <div className="flex flex-wrap gap-2">
-        <button type="button" className={pillClass} disabled={pending || ids.length === 0 || name === ""} onClick={yes}>
+        <button type="button" className={pillClass} disabled={pending || ids.length === 0 || name === "" || (selected && !eligible(selected))} onClick={yes}>
           Yes, one date
         </button>
         <button type="button" className={pillClass} disabled={pending} onClick={no}>

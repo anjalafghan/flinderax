@@ -125,6 +125,10 @@ card_rows: Array<GroupTxn>,
  */
 dates: Array<GroupDate>, 
 /**
+ * Other eligible dates, offered only for explicit selection.
+ */
+other_dates: Array<GroupDate>, 
+/**
  * The sum of `rows`.
  */
 total_paise: number, };
@@ -156,7 +160,11 @@ day: string,
 /**
  * The cost typed for it while no payment is linked yet: a confirm replaces it (F-I14).
  */
-typed_cost_paise: number | null, };
+typed_cost_paise: number | null, 
+/**
+ * When only one day of a two-day group is eligible, its payment day.
+ */
+only_for_day?: string, };
 
 export type ConfirmGroup = { txn_ids: Array<string>, history_id?: number, title?: string, 
 /**
