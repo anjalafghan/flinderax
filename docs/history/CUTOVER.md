@@ -471,16 +471,16 @@ Not triggers: live table counts differing; a flyctl timeout while the logs show 
    files; date links are redone with one tap after the next cutover. **Photos deleted in next show
    broken in the old app** (the files are gone from the shared `/data/joy-photos`); photos added in
    next stay there unused.
-4. **Move next's files aside (kept, never deleted)**, so a later cutover imports afresh: first
-   `bash next/scripts/cutover-move-aside.sh <cutover day>` prints the plan, then `bash
-   next/scripts/cutover-move-aside.sh <cutover day> --run` moves `next.db` with its `-wal`/`-shm`,
-   any `next.db.importing*`, the marker `next.cutover-done`, a leftover `next-import-src/` and that
-   day's `next-archive/*-<cutover day>.json` into `/data/next-moved-<time>/` (same volume, renames
-   only). Without this a second cutover would serve the first one's stale `next.db` without
-   importing, or refuse because of the marker.
-5. **Tooling back:** `gh workflow enable notify.yml`; if the tooling commit of step 2.4 was made,
-   `git revert "$(cat logs/cutover/tooling-commit.txt)"` and push `develop` (this brings `fly.toml`
-   and `bun run release` back for the old app). Keep `PUSH_RUN_TOKEN` and VAPID set (they were never unset).
+4. **Move next's files aside (kept, never deleted)**, so a later cutover imports afresh. The script
+   is no longer in the tree: `git show 2a00d4a7:next/scripts/cutover-move-aside.sh >
+   /tmp/cutover-move-aside.sh`, then `bash /tmp/cutover-move-aside.sh <cutover day>` prints the plan
+   and adding `--run` does it. It moves `next.db` with its `-wal`/`-shm`, the marker `next.cutover-done` and that day's
+   `next-archive/*` into `/data/next-moved-<time>/` (same volume, renames only).
+5. **Tooling back:** `gh workflow enable notify.yml` if it was disabled. **Do not run `bun run
+   release` or `bun run deploy` from develop after a rollback: they deploy this app over the old
+   one.** The old app's release tooling and `fly.toml` are at `2a00d4a7` (`fly.old-app.toml`) and
+   `e8a9ebe` (its source); work from a branch there until the next cutover. Keep `PUSH_RUN_TOKEN`
+   and VAPID set (they were never unset).
 6. **Only if the volume itself is damaged** (do this before 7.1): `fly volumes create joy_data
    --snapshot-id <snapshot-id> -a joy -r sin -s 1`, then `fly machine clone <machine-id> -a joy
    --attach-volume <new volume id>:/data`, check it serves, then stop and destroy the old machine

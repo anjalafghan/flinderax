@@ -4,7 +4,7 @@
 
 - **Daily copy, on the volume.** The first request of each day (the machine sleeps when idle, so
   there is no scheduler) makes a copy of the database: `VACUUM INTO` writes
-  `backups/joy-YYYY-MM-DD.db` next to the database (`/data/backups/`), and the last 7 are kept
+  `next-YYYY-MM-DD.db` into `backups-next/` next to the database (`/data/backups-next/`), and the last 7 are kept
   (`BACKUP_KEEP` changes the count, `BACKUP_DIR` the folder). A failure is logged and never fails the
   request. These protect against a bad write or a bad deploy, **not** against losing the volume.
 - **Off-volume pull.** `POST /api/internal/backup/run` takes a fresh `VACUUM INTO` snapshot and
@@ -37,8 +37,8 @@
 - **By hand.**
 
   ```sh
-  fly ssh console -a joy -C "ls /data/backups"
-  fly ssh sftp get -a joy /data/backups/joy-YYYY-MM-DD.db ./joy-YYYY-MM-DD.db
+  fly ssh console -a joy -C "ls /data/backups-next"
+  fly ssh sftp get -a joy /data/backups-next/next-YYYY-MM-DD.db ./next-YYYY-MM-DD.db
   ```
 
 ## Daily on your Mac
@@ -52,13 +52,13 @@ steps are in `docs/history/CUTOVER.md` (step 6, item 3). Each run adds one line 
 ## Check a copy (safe, scratch only)
 
 ```sh
-scripts/restore-drill.sh ./joy-YYYY-MM-DD.db
+scripts/restore-drill.sh ./next-YYYY-MM-DD.db
 ```
 
 It copies the file to a temp folder, then runs `integrity_check`, `SELECT 1` (what `/healthz`
 runs), compares applied migrations with `migrations/`, prints row counts and checks foreign keys.
-It never touches Fly or a running database. `cargo test --test backup_restore` does the same in
-code: snapshot, open in a fresh pool, migrations no-op, row counts, `/healthz` answers 200.
+It never touches Fly or a running database. `tests/api/backup.rs` (`a_backup_opens_and_matches`)
+does the same in code.
 Run the drill after any change to the backup code and now and then on a real pulled copy.
 
 ## Restoring production
@@ -66,19 +66,20 @@ Run the drill after any change to the backup code and now and then on a real pul
 Use this when the live database is damaged or a bad write has to be undone. The copy you restore
 loses everything written after it was taken, so pick the newest good one.
 
-1. **Pick a snapshot.** Either a daily copy on the volume (`fly ssh console -a joy -C "ls /data/backups"`)
+1. **Pick a snapshot.** Either a daily copy on the volume (`fly ssh console -a joy -C "ls /data/backups-next"`)
    or an off-volume copy you pulled (see "Off-volume pull"). Bring it to your machine:
-   `fly ssh sftp get -a joy /data/backups/joy-YYYY-MM-DD.db ./restore.db`.
+   `fly ssh sftp get -a joy /data/backups-next/next-YYYY-MM-DD.db ./restore.db`.
 2. **Check it with the drill.** `scripts/restore-drill.sh ./restore.db`. Stop here if it fails and try an
    older copy. The drill works on a scratch copy and never touches Fly.
 3. **Stage it on the volume, beside the live file.** While a machine is up:
-   `fly ssh sftp shell -a joy`, then `put ./restore.db /data/joy-restore.db`. This does not touch the
+   `fly ssh sftp shell -a joy`, then `put ./restore.db /data/next-restore.db`. This does not touch the
    running database. (Check the size with `ls -l /data` afterwards.)
 4. **Stop the app so nothing writes.** `fly machine list -a joy` for the machine id, then
    `fly machine stop <id> -a joy`.
 5. **Swap the file and remove the stale WAL.** With the app stopped, on the volume:
-   `mv /data/joy-app.db /data/joy-app.db.bad`, `mv /data/joy-restore.db /data/joy-app.db`,
-   `rm -f /data/joy-app.db-wal /data/joy-app.db-shm`. The old WAL must go: replayed over the restored
+   `mv /data/next.db /data/next.db.bad`, `mv /data/next-restore.db /data/next.db`,
+   `rm -f /data/next.db-wal /data/next.db-shm`. (The live file is `/data/next.db`; `/data/joy-app.db`
+   is the old app's frozen file, kept only for the rollback: never restore into it.) The old WAL must go: replayed over the restored
    file it would corrupt it. Keep the `.bad` file until you are sure.
    *Uncertain:* a stopped machine has no shell, so this step needs a way to reach the volume while the
    app is not running. The usual route is a one-off machine that mounts `joy_data`
@@ -90,7 +91,7 @@ loses everything written after it was taken, so pick the newest good one.
 6. **Start.** `fly machine start <id> -a joy` (after a one-off machine, stop that one first so two
    machines never share the volume). The app applies any migrations newer than the copy at start.
 7. **Verify.** `curl -fsS https://joy.fly.dev/healthz` (it runs `SELECT 1`), then sign in and look at the
-   dashboard and the Dates page. If they look right, delete `/data/joy-app.db.bad` later.
+   dashboard and the Dates page. If they look right, delete `/data/next.db.bad` later.
 
 ## After a restore: things to know
 

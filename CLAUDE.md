@@ -27,7 +27,7 @@ The look is the approved 7 Dec mockups ("Technical Grotesque"), written down in 
 
 ## Rules that must keep holding
 
-- Money is integer paise everywhere, Dates included. Rupees typed into a form become paise only through `validate::paise_from_text`; form fields are filled with `validate::plain_rupees`. Never add float money.
+- Money is integer paise everywhere, Dates included. Rupees typed into a form become paise only through `validate::paise_from_text`; form fields are filled with `validate::plain_rupees`; the Date Jar formats for display with `jar::ctx::Ctx::money`. Never add float money.
 - A slip sealed as a surprise answers **404, never 403**, to the partner it is for. `jar::db::visible_list`, `visible_get` and `jar::api::unsealed` are the only doors to a slip by id; lists filter through `jar::db::sealed_ids`. One deliberate exception: a *kept* sealed date (`jar::api::history::open_row`) answers 403, because Kept shows the partner a sealed card for it; its photos (`open_photo_row`) still answer 404. A surprise only stays sealed while its date is `did_it`: a cancelled one gives the slip back.
 - "Meet in the middle" (`jar/api/middle.rs`) never reveals one partner's answers.
 - Logs record route templates, never real paths (tokens live in paths).
@@ -46,7 +46,7 @@ The look is the approved 7 Dec mockups ("Technical Grotesque"), written down in 
 ## How the draw and the history work (read before touching slips)
 
 - Putting a slip back is unlimited. Each one is a row in `joy_peeks` (optional reason; only `not_my_thing` teaches taste), never in `joy_history`.
-- A kept date is `joy_history.outcome = 'did_it'` from the moment it is kept, but it only _counts_ once its day has passed. "Did it happen?" confirms or cancels (`outcome = 'cancelled'`).
+- A kept date is `joy_history.outcome = 'did_it'` from the moment it is kept, but it only _counts_ once its day has passed (`times_done` is derived in `jar::db::COLS`). `last_done_at` includes planned dates so a booked slip is not drawn again. "Did it happen?" (`POST /history/{id}/happened`) confirms or cancels (`outcome = 'cancelled'`).
 - A slip can be kept or planned only through `jar::db::drawable_get` (not archived, not passed on, not sealed).
 - Envelope links expire (`share_expires_at`); unsharing clears them.
 - A date paid from the savings jar (`from_savings`) puts the money back when it is cancelled or deleted, once.
@@ -54,9 +54,9 @@ The look is the approved 7 Dec mockups ("Technical Grotesque"), written down in 
 ## Money rules (read before touching `rules/money`)
 
 - A commitment every few months (a perfume every 4) is `frequency = 'monthly'` with `every_months` 2-11 and a `first_month`; the `frequency` CHECK is not widened. Read it through `Freq::from_columns` (`rules/money/calendar.rs`), never by comparing the strings.
-- Transfers into the reserve (`db/money/transfers.rs`, `transfer_cover.rs`): a reserve credit counts as own money only when a spending-account debit (same amount, ±3 days) or an "I moved" tap lines up. A matched tap is linked (`to_txn_id` / `from_txn_id`) and the bank rows must not move the balance again; an untapped one becomes `source = 'bank'` (never adjusts balances). Spending-account debits count against the allowance (`bank_spent`, `rules/money/spending.rs`), except transfers, income, investments, refunds, bills, rent, EMIs and fees.
+- Transfers into the reserve (`db/money/transfers.rs`, `transfer_cover.rs`): a reserve credit counts as own money only when a spending-account debit (same amount, ±3 days) or an "I moved" tap lines up. A matched tap is linked (`to_txn_id` / `from_txn_id`) and the bank rows must not move the balance again; one tap paid as several credits, or as more than was tapped, takes every own-money credit within ±3 days once they add up to at least the tap (cover rows with `tap_id`, which never count as money or move a balance); an untapped one becomes `source = 'bank'` (never adjusts balances). An alert without "Avl Bal" moves the balance by its amount unless a tap or an auto-posting already did. Spending-account debits count against the allowance (`bank_spent`, `rules/money/spending.rs`), except transfers, income, investments, refunds, bills, rent, EMIs and fees.
 - A fixed payment paid in bits through the month (`commitments.spread`, monthly only) is paid down by the spending account's debits of its category, oldest first, up to its amount; those debits are not spending, only what goes past it is. It never matches one debit of its full amount.
-- Spare money in the reserve (`http/money/spare.rs`, `GET /api/plan/surplus`, `POST /api/plan/spare/apply`): applying only records it and never moves a balance; it refuses a stale `spare_paise` with 409.
+- Spare money in the reserve (`rules/money/spare.rs`, `http/money/spare.rs`, `GET /api/plan/surplus`, `POST /api/plan/spare/apply`): what the reserve holds beyond card money, set-asides, its floor and goal money goes first to the next yearly bill it pays within 90 days (all it still needs), then to goals that are behind by priority; on-track goals get nothing extra, the rest stays as savings. Applying only records it and never moves a balance; it refuses a stale `spare_paise` with 409.
 - Goals (`rules/money/goals.rs`, `db/money/goals.rs`): needs fill from savings by priority, wants from the wants allowance. A goal can be skipped for one pay period (`goal_skips`); `hold = 'keep'` keeps a goal's share in the spending account; `repeat_months` goals start over when bought.
 - An RD / FD with `accounts.purpose = 'dates'` is kept for Dates: payments into it come out of the Dates pot, never out of savings.
 - Bank texts the parser can't read are kept 30 days in `unrecognized_alerts`.
@@ -65,7 +65,7 @@ The look is the approved 7 Dec mockups ("Technical Grotesque"), written down in 
 
 - Web sign-in is an HttpOnly `joy_session` cookie (SameSite=Strict). Unsafe requests authenticated by the cookie must carry `X-Joy: 1`. The page keeps only a harmless `s_…` id under `localStorage.token` (it names the offline cache; never the token). Bearer tokens still work for scripts.
 - Scoped API tokens (`api_tokens`, `/api/tokens`, used by the MCP): every write, and every write refused, is a row in the audit log (by route template); reads only update `last_used_at`. Scopes are decided per path prefix in `http/tokens/scopes.rs` (`required_scopes`, `TOKEN_DENIED`); `tests/api/tokens.rs::every_api_route_has_a_token_decision` fails until a new route has one. Tokens never reach import, push, token management or couple membership.
-- Every authenticated POST accepts an `Idempotency-Key` header and is then done once (`http/idempotency.rs`): a success is replayed, a failure frees the key, a request still running answers 409 (the outbox keeps it and retries). Use the header for new POSTs. The web outbox (`web/src/offline.ts`) relies on it.
+- Every authenticated POST accepts an `Idempotency-Key` header and is then done once (`http/idempotency.rs`): a success is replayed, a failure frees the key, a request still running answers 409 (the outbox keeps it and retries), and a claim left unanswered for 2 minutes can be taken over. Use the header for new POSTs, not a body field (moves still read the old `idempotency_key` body field for older clients). The web outbox (`web/src/offline.ts`) relies on it.
 - Notifications (`http/push.rs`, `db/push.rs`, `docs/notifications.md`): a morning and an evening digest of counts only (never names or amounts), sent by a scheduled call to `/api/internal/push/run` (`.github/workflows/notify.yml`). New nudge kinds must keep that rule.
 
 ## Testing on real data
