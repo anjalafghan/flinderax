@@ -6,20 +6,12 @@ import {
   newRegularBody,
   parseRupees,
   skipBody,
-  weekdaysLabel,
   wentElse,
   wentUsual,
 } from "./days";
 import { fitWithin } from "./photo";
 
-describe("weekday labels", () => {
-  test("mirrors the server", () => {
-    expect(weekdaysLabel("2,4")).toBe("Tuesdays and Thursdays");
-    expect(weekdaysLabel("5")).toBe("Fridays");
-    expect(weekdaysLabel("1,3,5")).toBe("Mondays, Wednesdays and Fridays");
-    expect(weekdaysLabel("")).toBe("");
-    expect(weekdaysLabel("9,x")).toBe("");
-  });
+describe("weekdays", () => {
   test("cleanDays keeps only real weekdays once each, in order", () => {
     expect(cleanDays(["4", "2", "4", "9", "x"])).toEqual([2, 4]);
     expect(cleanDays([])).toEqual([]);

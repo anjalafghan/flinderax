@@ -36,13 +36,6 @@
 .joy .top nav a[aria-current="page"]::after {
   transform: scaleX(1);
 }
-.joy .nav-middle-link {
-  gap: 6px;
-}
-.joy .nav-middle-link svg {
-  width: 22px;
-  height: 11px;
-}
 /* the phone tab bar is fixed to the bottom: keep the toast above it */
 .joy .toast-region {
   bottom: calc(max(16px, env(safe-area-inset-bottom)) + 5.5rem);
@@ -228,17 +221,6 @@
   padding: 40px 0;
   text-align: center;
   color: var(--ink-soft);
-}
-.joy .placeholder-page {
-  padding-top: 24px;
-  display: grid;
-  gap: 10px;
-}
-.joy .placeholder-page h1 {
-  font-size: var(--step-3);
-}
-.joy .status-line {
-  min-height: 1.4em;
 }
 .joy .top .wordmark {
   display: none;

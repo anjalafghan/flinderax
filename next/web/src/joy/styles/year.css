@@ -84,11 +84,6 @@
     opacity: 0;
   }
 }
-@keyframes y-fade {
-  from {
-    opacity: 0;
-  }
-}
 
 .joy {
   /* Our 2026: the year in review. The jar at night: fairy lights, a glowing jar holding a slip per
@@ -734,9 +729,6 @@
   }
   .y-tape-dot {
     background: var(--tape-dot);
-  }
-  .y-tape-grid {
-    background: var(--tape-grid);
   }
   /* kinds of night: a strip of washi per kind, as long as it was common */
   .y-kinds {

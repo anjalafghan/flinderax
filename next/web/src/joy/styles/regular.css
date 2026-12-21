@@ -66,8 +66,7 @@
     gap: 8px;
     padding-top: 6px;
   }
-  .reg-else-form label,
-  .reg-photo-l {
+  .reg-else-form label {
     display: grid;
     gap: 2px;
     font-size: var(--step--1);
@@ -82,12 +81,6 @@
     background: var(--slip);
     color: var(--ink);
     max-width: 100%;
-  }
-  .reg-photo {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
   }
   .reg-thumb {
     width: 96px;
@@ -183,24 +176,6 @@
     gap: 6px;
     justify-items: start;
     rotate: calc(var(--t, 0) * 1deg);
-  }
-  .rs-stamp {
-    display: grid;
-    place-items: center;
-    width: 110px;
-    aspect-ratio: 1;
-    border: 3px solid var(--stamp);
-    border-radius: 50%;
-    color: var(--stamp);
-    text-align: center;
-    line-height: 1.1;
-    rotate: -4deg;
-  }
-  .rs-stamp-d {
-    font: 600 1.15rem/1 var(--font-display);
-  }
-  .rs-stamp-y {
-    font: 400 0.8rem/1 var(--font-ui);
   }
   .rs-print {
     margin: 0;

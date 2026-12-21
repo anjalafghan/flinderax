@@ -978,7 +978,6 @@ export default function JarPage() {
             <JarCanvas
               slips={v.slips}
               matchIds={matchIds}
-              total={v.slips.length}
               rainy={v.rain != null}
               couple={v.couple}
               busy={busy}

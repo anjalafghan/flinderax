@@ -1075,46 +1075,6 @@
   .k-budget-form .k-field {
     width: 9.5rem;
   }
-  /* ── photo error (no-JS): pinned under the nav so it's seen wherever we land ── */
-  .k-alert {
-    position: fixed;
-    z-index: 30;
-    left: var(--gutter);
-    right: var(--gutter);
-    bottom: max(16px, env(safe-area-inset-bottom));
-    display: flex;
-    align-items: flex-start;
-    gap: 8px;
-    max-width: 560px;
-    margin: 0 auto;
-    padding: 10px 6px 10px 16px;
-    font-size: var(--step--1);
-    line-height: 1.45;
-    color: var(--ink);
-    background: var(--slip);
-    border-left: 4px solid var(--stamp);
-    border-radius: var(--radius-slip);
-    box-shadow: var(--shadow-slip);
-  }
-  .k-alert p {
-    margin: 0;
-    padding-top: 2px;
-    flex: 1;
-  }
-  .k-alert strong {
-    color: var(--stamp);
-  }
-  .k-alert-x {
-    flex: none;
-    width: 44px;
-    height: 44px;
-    margin: -10px 0 -10px auto;
-    display: grid;
-    place-items: center;
-    font-size: 1.4rem;
-    color: var(--ink-soft);
-    text-decoration: none;
-  }
   /* ── when is it? ─────────────────────────────────────────── */
   .k-planned {
     display: grid;
@@ -1224,9 +1184,6 @@
     clip-path: inset(50%);
     white-space: nowrap;
     opacity: 0;
-  }
-  .k-js .k-photo-go {
-    display: none;
   }
   .k-file:focus-visible + .k-tool {
     outline: 2px solid var(--stamp);
@@ -1570,9 +1527,6 @@
     }
     .k-tada {
       animation: k-fade var(--t-medium) var(--ease-out) 700ms both;
-    }
-    .k-slip.k-swapped {
-      animation: none;
     }
   
   

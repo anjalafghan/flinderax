@@ -526,7 +526,7 @@ impl YearRow {
 
     /// The slip's tags ("foodie", "music", …), lower case, blanks dropped.
     pub fn tag_list(&self) -> Vec<String> {
-        self.tags.split(',').map(|t| t.trim().to_lowercase()).filter(|t| !t.is_empty()).collect()
+        crate::jar::tags::split(&self.tags)
     }
 
     /// The cover photo's signed link, or empty.
@@ -665,7 +665,7 @@ impl Recap {
         }
         r.tags = count(
             rows.iter()
-                .flat_map(|x| x.tags.split(',').map(|t| t.trim().to_lowercase()).filter(|t| !t.is_empty()).collect::<Vec<_>>())
+                .flat_map(|x| crate::jar::tags::split(&x.tags))
                 .collect(),
         )
         .into_iter()

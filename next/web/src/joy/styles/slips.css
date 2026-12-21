@@ -430,9 +430,6 @@
     align-items: center;
     margin: 0 0 -4px;
   }
-  .takeout {
-    margin: 0;
-  }
   .plan-btn {
     -webkit-appearance: none;
     appearance: none;
@@ -495,9 +492,6 @@
   .slip {
     animation: slip-settle var(--t-medium) var(--ease-spring) backwards;
     animation-delay: calc(min(var(--i), 10) * 32ms + 60ms);
-  }
-  .no-settle .slip {
-    animation: none;
   }
   /* taken out: the slip lifts off the table */
   .slip.leaving {
@@ -953,26 +947,6 @@
     transform: rotate(-2deg);
   }
   .paper-slip.folding {
-    transform-origin: 50% 100%;
-    animation: slip-fold-drop 380ms var(--ease-in-out) forwards;
-  }
-  .ghost-slip {
-    position: fixed;
-    z-index: 50;
-    pointer-events: none;
-    padding: 10px 14px;
-    max-width: min(320px, calc(100vw - 32px));
-    background: var(--slip);
-    color: var(--ink);
-    box-shadow: var(--shadow-slip);
-    border-radius: 2px 3px 2px 4px;
-    font-family: var(--font-display);
-    font-variation-settings:
-      "SOFT" 100,
-      "opsz" 28;
-    font-size: 1.1rem;
-    line-height: 1.2;
-    border-top: 4px solid var(--tint);
     transform-origin: 50% 100%;
     animation: slip-fold-drop 380ms var(--ease-in-out) forwards;
   }

@@ -114,6 +114,12 @@ pub fn with_implied(mut tags: Vec<String>, duration: crate::jar::picker::Duratio
     tags
 }
 
+/// A stored comma-separated tag list as words: trimmed, lower-cased, empty ones dropped. No alias
+/// mapping and no de-duplication (that is `normalise`, for writing).
+pub fn split(raw: &str) -> Vec<String> {
+    raw.split(',').map(|t| t.trim().to_lowercase()).filter(|t| !t.is_empty()).collect()
+}
+
 /// One tag, lower-cased, with a known alias mapped to its canonical word.
 pub fn canonical(tag: &str) -> String {
     let t = tag.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
@@ -134,6 +140,12 @@ pub fn normalise(raw: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn split_trims_lowercases_and_drops_blanks() {
+        assert_eq!(split(" Food, ,ART ,food"), vec!["food", "art", "food"]);
+        assert!(split("").is_empty());
+    }
 
     #[test]
     fn near_duplicates_collapse_onto_the_canonical_word() {

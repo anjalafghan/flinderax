@@ -9,7 +9,7 @@ import {
 } from "./form";
 import { rupees, standing } from "./money";
 import { daysLeftInMonth, nudgeFor } from "./nudge";
-import { mapGoTo, navFor, pageKey } from "./paths";
+import { mapGoTo, pageKey } from "./paths";
 import { quickPick, toLocalInput } from "./plan";
 import { filterGroups, matches } from "./slips";
 import { createUndoTimer, RECHECK_MS, UNDO_MS, type Scheduler } from "./undo";
@@ -36,8 +36,6 @@ describe("path mapping", () => {
     expect(pageKey("/joy/year/2026")).toBe("year");
     expect(pageKey("/joy/year/2026/3")).toBe("month");
     expect(pageKey("/joy/e/abc")).toBe("envelope");
-    expect(navFor("month")).toBe("year");
-    expect(navFor("settings")).toBeNull();
   });
 });
 

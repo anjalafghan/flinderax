@@ -339,7 +339,7 @@
 }
 
 /* The jar itself, as the mockup draws it: clear glass on a hairline, a zinc lid, a dark label with a
-   blush edge, pastel slips (blush, lavender, peach, sky, butter; never green), and no lantern glow. */
+   blush edge, pastel slips (blush, lavender, peach, sky, butter; never green), and no glow. */
 .joy .jar {
   --glass-fill: hsl(var(--foreground) / 0.05);
   --glass-base: hsl(var(--foreground) / 0.03);
@@ -348,7 +348,6 @@
   --lid: hsl(var(--raised));
   --lid-ridge: hsl(var(--foreground) / 0.3);
   --tape: hsl(var(--card));
-  --glow: transparent;
   --shelf: hsl(0 0% 0% / 0.45);
   --jar-home: #fde68a;
   --jar-apart: #e9d5ff;
@@ -356,22 +355,15 @@
   --jar-day_trip: #fdba74;
   --jar-travel: #93c5fd;
 
-  &::before,
-  .lantern,
-  .fireflies {
-    display: none;
-  }
   .glass-edge {
     stroke-width: 2;
   }
-  .j-lid-body,
-  .lid-body {
+  .j-lid-body {
     fill: var(--lid);
     stroke: var(--glass-edge);
     stroke-width: 1.5;
   }
-  .j-lid-ridges,
-  .lid-ridges {
+  .j-lid-ridges {
     stroke: var(--lid-ridge);
   }
   .tape {

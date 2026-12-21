@@ -78,7 +78,7 @@ impl Activity {
     }
 
     pub fn tag_list(&self) -> Vec<String> {
-        self.tags.split(',').map(|t| t.trim().to_lowercase()).filter(|t| !t.is_empty()).collect()
+        crate::jar::tags::split(&self.tags)
     }
 
     /// Tags for the draw and the taste model: the ones written plus effort and time implied by

@@ -1,28 +1,5 @@
-// Regulars: weekday labels, form payloads and error text. Pure.
+// Regulars: weekdays, form payloads and error text. Pure.
 import { ApiError } from "../api";
-
-export const WEEKDAY_PLURALS = [
-  "Sundays",
-  "Mondays",
-  "Tuesdays",
-  "Wednesdays",
-  "Thursdays",
-  "Fridays",
-  "Saturdays",
-] as const;
-
-/** "2,4" -> "Tuesdays and Thursdays" (same as the server's weekdays_label). */
-export function weekdaysLabel(weekdays: string): string {
-  const names = weekdays
-    .split(",")
-    .map((d) => d.trim())
-    .filter((d) => /^\d+$/.test(d))
-    .map((d) => WEEKDAY_PLURALS[Number(d)])
-    .filter((n): n is (typeof WEEKDAY_PLURALS)[number] => n !== undefined);
-  if (names.length === 0) return "";
-  if (names.length === 1) return names[0] as string;
-  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
-}
 
 /** The weekdays as the server keeps them: only 0-6, each once, in order. "4,2,4,9,x" -> [2,4]. */
 export function cleanDays(days: ReadonlyArray<string | number>): number[] {

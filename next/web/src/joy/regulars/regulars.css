@@ -1,7 +1,6 @@
 /* Small additions to Joy's regular.css: 44 px targets, the upload progress, and nothing wider than 375 px. */
 .joy {
-  .rs-add,
-  .reg-photo-l {
+  .rs-add {
     display: inline-flex;
     align-items: center;
     min-height: 44px;
@@ -11,21 +10,18 @@
     cursor: pointer;
     color: var(--ink-soft);
   }
-  .rs-add:focus-within,
-  .reg-photo-l:focus-within {
+  .rs-add:focus-within {
     outline: 2px solid var(--stamp);
     outline-offset: 2px;
   }
-  .rs-add input,
-  .reg-photo-l input {
+  .rs-add input {
     position: absolute;
     width: 1px;
     height: 1px;
     opacity: 0;
     overflow: hidden;
   }
-  .rs-add,
-  .reg-photo-l {
+  .rs-add {
     position: relative;
   }
   .reg-else summary {
@@ -74,9 +70,6 @@
   }
   .rl-item {
     min-height: 44px;
-  }
-  .rs-back-row {
-    display: flex;
   }
 }
 

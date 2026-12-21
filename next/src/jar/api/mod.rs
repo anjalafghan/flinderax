@@ -747,7 +747,7 @@ pub async fn learned(db: &SqlitePool, couple: &str) -> Result<Learned, AppError>
     .collect();
     // Effort and time moods are implied by energy and duration, so past outings teach them too.
     let tag_row = |(tags, _, energy, _, _, _, _, dur): &Row| {
-        let own = tags.split(',').map(|t| t.trim().to_lowercase()).filter(|t| !t.is_empty()).collect();
+        let own = crate::jar::tags::split(tags);
         crate::jar::tags::with_implied(own, crate::jar::picker::Duration::parse(dur).unwrap_or(crate::jar::picker::Duration::Short), energy).join(",")
     };
     let history_tags: Vec<String> = rows.iter().map(tag_row).collect();

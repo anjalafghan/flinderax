@@ -1,19 +1,4 @@
 /* Ported from Joy static/jar.css; scoped to .joy so it can't reach the rest of Flinderax. */
-@keyframes firefly {
-  0%,
-  100% {
-    opacity: 0.1;
-    transform: translate(0, 0);
-  }
-  45% {
-    opacity: calc(0.35 + 0.65 * var(--lit));
-    transform: translate(3px, -6px);
-  }
-  70% {
-    opacity: 0.25;
-    transform: translate(-2px, -9px);
-  }
-}
 @keyframes jar-shake {
   0% {
     transform: rotate(0);
@@ -50,12 +35,6 @@
     stroke-dashoffset: 0;
   }
 }
-@keyframes planned-in {
-  from {
-    opacity: 0;
-    transform: translateY(-4px);
-  }
-}
 @keyframes dp-ink {
   from {
     opacity: 0;
@@ -80,8 +59,6 @@
     --lid-ridge: color-mix(in srgb, var(--paper) 22%, transparent);
     --tape: color-mix(in srgb, var(--tint-home) 78%, var(--slip));
     --shelf: color-mix(in srgb, var(--ink) 12%, transparent);
-    --firefly: var(--glow);
-    --lit: 1;
   }
   :where(.dark) & {
     & {
@@ -93,7 +70,6 @@
       --lid-ridge: color-mix(in srgb, var(--ink) 18%, transparent);
       --tape: color-mix(in srgb, var(--tint-home) 80%, var(--slip));
       --shelf: color-mix(in srgb, #000 40%, transparent);
-      --firefly: rgb(from var(--glow) r g b);
     }
   }
   &[data-page="jar"] main {
@@ -184,14 +160,6 @@
     transform-box: view-box;
     transform-origin: 176px 54px;
   }
-  .lid-body {
-    fill: var(--lid);
-  }
-  .lid-ridges {
-    stroke: var(--lid-ridge);
-    stroke-width: 1.4;
-    stroke-linecap: round;
-  }
   .lid-shine {
     stroke: var(--glass-hl);
     stroke-width: 1.5;
@@ -206,61 +174,10 @@
     font: 600 17px var(--font-hand);
     fill: var(--ink);
   }
-  /* lantern (dark): the glow token is fully transparent in light mode */
-  .glow-stop {
-    stop-color: var(--glow);
-  }
-  .glow-stop--out {
-    stop-opacity: 0;
-  }
-  .lantern {
-    opacity: calc(0.35 + 0.65 * var(--lit));
-    transition: opacity var(--t-medium) var(--ease-out);
-  }
-  .fireflies {
-    display: none;
-  }
-  /* Soft dots from a gradient, not a blur filter: a filter re-rasterises every animation frame. */
-  .fireflies circle {
-    fill: url(#ff-glow);
-    opacity: 0.2;
-  }
-  .ff-core {
-    stop-color: var(--firefly);
-  }
-  .ff-mid {
-    stop-color: var(--firefly);
-    stop-opacity: 0.45;
-  }
-  .ff-out {
-    stop-color: var(--firefly);
-    stop-opacity: 0;
-  }
-  /* The lantern's halo is a box-shadow on a still layer behind the glass, painted once, instead of
-   a drop-shadow filter on the whole jar, which redrew under every firefly and falling slip. */
-  .jar::before {
-    content: "";
-    position: absolute;
-    left: 9.5%;
-    right: 9.5%;
-    top: 30%;
-    bottom: 3.5%;
-    border-radius: 12% / 9%;
-    pointer-events: none;
-  }
   :where(.dark) & {
-    .fireflies {
-      display: inline;
-    }
-    .fireflies circle {
-      animation: firefly var(--d) var(--ease-in-out) var(--o) infinite;
-    }
     .label-text {
       fill: var(--ink);
     }
-  }
-  .fireflies circle {
-    transform-box: fill-box;
   }
   /* jar motion: shake (draw), jostle (tap), lid lift */
   .jar.is-shaking {
@@ -496,16 +413,6 @@
     flex-wrap: wrap;
     gap: 2px 10px;
   }
-  .slip-maps {
-    margin: 12px 0 0;
-    font-size: var(--step--1);
-  }
-  .slip-maps a {
-    display: inline-flex;
-    align-items: center;
-    min-height: 44px;
-    font-weight: 600;
-  }
   .slip-actions {
     display: flex;
     flex-wrap: wrap;
@@ -528,20 +435,6 @@
   .peek {
     width: 20px;
     height: 20px;
-  }
-  .peek-ring {
-    fill: none;
-    stroke: var(--ink-soft);
-    stroke-width: 1.5;
-  }
-  .peek-fill {
-    fill: var(--ink);
-    transform-origin: 10px 10px;
-    transform: scale(0);
-    transition: transform var(--t-medium) var(--ease-spring);
-  }
-  .peek.is-full .peek-fill {
-    transform: scale(1);
   }
   /* ── the stamp ───────────────────────────────────────────── */
   .slip.is-done {
@@ -1243,13 +1136,6 @@
     font-size: var(--step--1);
     color: var(--ink-soft);
   }
-  .budget-set {
-    display: inline-block;
-    padding: 12px 2px;
-    margin: -12px 0;
-    font-weight: 600;
-    color: var(--ink);
-  }
   /* drawn card: quiet secondary actions */
   .slip-more {
     display: flex;
@@ -1446,10 +1332,6 @@
     padding-top: 14px;
     border-top: 1.5px dashed var(--rule);
   }
-  .f-when {
-    display: grid;
-    gap: 4px;
-  }
   .when-row {
     display: flex;
     flex-wrap: wrap;
@@ -1500,56 +1382,6 @@
   .when-err:empty {
     display: none;
   }
-  .when-hint {
-    margin: 2px 0 0;
-    font-size: var(--step--1);
-    color: var(--ink-soft);
-  }
-  .planned-label {
-    display: flex;
-    gap: 8px;
-    align-items: flex-start;
-    margin: 0;
-    font-size: var(--step-0);
-  }
-  .planned-label strong {
-    font-weight: 700;
-  }
-  .planned-actions {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px 18px;
-    margin-top: 10px;
-  }
-  .planned-actions .btn {
-    min-height: 44px;
-    padding: 0 18px;
-  }
-  .when-change {
-    margin-top: 4px;
-  }
-  .when-change summary {
-    display: inline-flex;
-    align-items: center;
-    min-height: 44px;
-    cursor: pointer;
-    list-style: none;
-    font: 600 var(--step--1)/1 var(--font-ui);
-    color: var(--ink-soft);
-    text-decoration: underline;
-    text-decoration-color: var(--rule);
-    text-underline-offset: 4px;
-  }
-  .when-change summary::-webkit-details-marker {
-    display: none;
-  }
-  .when-change[open] summary {
-    color: var(--ink);
-  }
-  .planned.is-fresh .planned-label {
-    animation: planned-in var(--t-medium) var(--ease-spring);
-  }
   /* a surprise's invite carries the real title: don't offer to send it to them */
   /* .planned-send on a surprise sends the sealed invite (send_url), so it stays. */
 
@@ -1557,10 +1389,6 @@
     .shelf-notes {
       grid-column: 2;
     }
-  }
-  
-  .planned-label:focus:not(:focus-visible) {
-    outline: none;
   }
   /* ── getting there: cab vs train, one way ───────────────── */
   .travel {
@@ -1779,10 +1607,6 @@
     font-size: var(--step--1);
     font-weight: 600;
     color: var(--ink);
-  }
-  .middle-opt {
-    font-weight: 400;
-    color: var(--ink-soft);
   }
   .pill {
     position: relative;
@@ -2053,22 +1877,6 @@
     stroke-width: 1.8;
     stroke-linecap: round;
     stroke-linejoin: round;
-  }
-  .dp-box {
-    stroke: var(--ink-soft);
-    transition: stroke var(--t-small) var(--ease-out);
-  }
-  .dp-check {
-    stroke: var(--stamp);
-    stroke-dasharray: 16;
-    stroke-dashoffset: 16;
-    transition: stroke-dashoffset 320ms var(--ease-out);
-  }
-  .dp-job.is-done .dp-check {
-    stroke-dashoffset: 0;
-  }
-  .dp-job.is-done .dp-box {
-    stroke: var(--stamp);
   }
   .dp-job.is-done .dp-job-t {
     text-decoration: line-through;

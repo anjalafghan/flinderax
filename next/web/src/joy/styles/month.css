@@ -1033,8 +1033,3 @@
     transform: rotate(0.6deg);
   }
 }
-@keyframes m-fade {
-  from {
-    opacity: 0;
-  }
-}

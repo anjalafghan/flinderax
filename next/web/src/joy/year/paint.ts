@@ -10,6 +10,7 @@ import {
   needsDense,
   polaroidPile,
   rng,
+  shareFile,
   slackFor,
   TINT,
   W,
@@ -560,13 +561,11 @@ export async function makePicture(d: ShareData): Promise<File> {
     const ctx = canvas.getContext("2d");
     if (!ctx) throw new Error("canvas");
     paint(ctx, d, bitmaps);
-    const type = bitmaps.length ? "image/jpeg" : "image/png";
+    const { name, type } = shareFile(d.year, bitmaps.length > 0);
     const blob = await new Promise<Blob>((ok, no) =>
       canvas.toBlob((b) => (b ? ok(b) : no(new Error("toBlob"))), type, 0.9),
     );
-    return new File([blob], `our-${d.year}.${bitmaps.length ? "jpg" : "png"}`, {
-      type,
-    });
+    return new File([blob], name, { type });
   } finally {
     canvas.width = canvas.height = 0;
     bitmaps.forEach((b) => b.close());
