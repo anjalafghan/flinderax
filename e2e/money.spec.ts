@@ -35,6 +35,9 @@ test("Kotak's gap, explained, answered and gone; a typed balance is checked", as
   await page.goto("/money/budget");
   // Backup, the lowest priority, gave its money first: it says when it is whole again.
   await expect(backup.getByText(/Back on track by/)).toBeVisible();
+  await expect(backup).toContainText("₹0 of ₹1,00,000");
+  const emergency = page.locator('section[aria-labelledby="goals-h"] li').filter({ hasText: "Emergency" });
+  await expect(emergency).toContainText("₹19,506 of ₹30,000");
   await page.goto("/money/accounts");
   await expect(account.getByText("₹6,839 short")).toHaveCount(0);
 

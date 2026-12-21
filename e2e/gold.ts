@@ -4,7 +4,7 @@ import { expect } from "./fixtures";
 // The gold fixture (`rules::money::test_fixtures::gold`), seeded through the API: HDFC ₹35,000
 // (spending) and Kotak ₹20,464 (reserve); salary on the 30th; rent, a SIP and a yearly Insurance
 // paid from Kotak in January, with ₹958 already set aside for it (the spare plan's first job, applied
-// while Kotak held just that); Emergency ₹20,000 and Backup ₹6,345; two Kotak debits, ₹2,380
+// while Kotak held just that); Emergency ₹19,506 and Backup ₹6,839; two Kotak debits, ₹2,380
 // yesterday and ₹31,870 today, after the goal money was there (S2-R45: a withdrawal draws on the
 // goals as they stood at it; the API dates goal money today). Kotak is ₹6,839 short.
 
@@ -43,12 +43,13 @@ export async function seedGold(request: APIRequestContext) {
   // What Kotak holds after yesterday's ₹2,380 and before today's ₹31,870 (whose text says ₹20,464).
   await post(request, "/api/account/update_balance", { account_id: kotak, balance: "52,334" });
   const em = (await post(request, "/api/goals/create", { name: "Emergency", kind: "emergency", target_paise: 3_000_000, priority: 1, bucket: "needs" })).goal_id;
-  const bk = (await post(request, "/api/goals/create", { name: "Backup", kind: "emergency", target_paise: 10_000_000, priority: 2, bucket: "needs" })).goal_id;
+  // Only Backup can absorb the full gap. Emergency must remain protected.
+  const bk = (await post(request, "/api/goals/create", { name: "Backup", kind: "custom", target_paise: 10_000_000, priority: 2, bucket: "needs" })).goal_id;
   // A want is saved for month by month until its date: a year from now.
   const inAYear = `${new Date().getFullYear() + 1}-12-01`;
   await post(request, "/api/goals/create", { name: "Want A", kind: "custom", target_paise: 1_000_000, priority: 3, bucket: "wants", target_date: inAYear });
-  await post(request, "/api/goals/contribute", { goal_id: em, amount_paise: 2_000_000 });
-  await post(request, "/api/goals/contribute", { goal_id: bk, amount_paise: 634_500 });
+  await post(request, "/api/goals/contribute", { goal_id: em, amount_paise: 1_950_600 });
+  await post(request, "/api/goals/contribute", { goal_id: bk, amount_paise: 683_900 });
   const gift = daysAgo(1);
   const gold = daysAgo(0);
   await post(request, "/api/ingest/parse", { text: `Rs.2,380.00 debited from A/c X2222 on ${gift.sms} trf to MERCHANT A Refno 430512340101.` });
