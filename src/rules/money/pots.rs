@@ -24,11 +24,33 @@ pub struct PotOut {
     pub held_back_paise: i64,
 }
 
-/// The fixed payments the spending account pays this pay period (S5-R5).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, ts_rs::TS)]
+/// The fixed payments of bucket needs or wants that the spending account pays this pay period
+/// (S5-R5, amended 21 Dec): invest and dates payments are named in `also_paid`, not counted.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, ts_rs::TS)]
 pub struct NeedsOut {
     pub left_paise: i64,
     pub of_paise: i64,
+    /// The payments counted above, one by one.
+    pub items: Vec<NeedsItem>,
+    /// Fixed payments paid from the same account but left out of the sums above.
+    pub also_paid: Vec<AlsoPaid>,
+}
+
+/// One fixed payment counted in Needs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
+pub struct NeedsItem {
+    pub label: String,
+    pub left_paise: i64,
+    pub amount_paise: i64,
+}
+
+/// A fixed payment left out of Needs: `kind` is `invest` (a savings-bucket payment) or `dates`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
+pub struct AlsoPaid {
+    pub label: String,
+    pub kind: String,
+    pub amount_paise: i64,
+    pub paid: bool,
 }
 
 /// One month of putting dipped goals back.
@@ -151,9 +173,23 @@ pub fn pots(p: &Plan, goals: &[GoalIn]) -> Pots {
     let days = p.period.days_left;
     let myself = pot(p.safe_to_spend.paise, p.spending.personal_allowance_paise, p.spending.personal_left_paise, days);
     let dates = p.spending.dates.as_ref().map(|d| pot(p.cash.for_dates, d.allowance_paise, d.left_paise, days));
+    let (mut items, mut also_paid) = (Vec::new(), Vec::new());
+    for f in &p.fixed {
+        match f.bucket.as_str() {
+            "savings" | "dates" => also_paid.push(AlsoPaid {
+                label: f.label.clone(),
+                kind: if f.bucket == "dates" { "dates" } else { "invest" }.to_string(),
+                amount_paise: f.amount_paise,
+                paid: f.left_paise == 0,
+            }),
+            _ => items.push(NeedsItem { label: f.label.clone(), left_paise: f.left_paise, amount_paise: f.amount_paise }),
+        }
+    }
     let needs = NeedsOut {
-        left_paise: p.fixed.iter().map(|f| f.left_paise).fold(0, i64::saturating_add),
-        of_paise: p.fixed.iter().map(|f| f.amount_paise).fold(0, i64::saturating_add),
+        left_paise: items.iter().map(|i| i.left_paise).fold(0, i64::saturating_add),
+        of_paise: items.iter().map(|i| i.amount_paise).fold(0, i64::saturating_add),
+        items,
+        also_paid,
     };
     Pots { myself, dates, needs, savings: savings(p, goals), segments: SegmentsOut::default() }
 }

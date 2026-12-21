@@ -18,6 +18,8 @@ export function PotRing({
   of,
   over = false,
   to = "/money",
+  onOpen,
+  verb = "left",
 }: {
   name: string;
   /** Tailwind background class for the name's dot. */
@@ -29,21 +31,23 @@ export function PotRing({
   /** Spent past the pot: the arc is empty and drawn in red. */
   over?: boolean;
   to?: string;
+  /** Open a sheet in place instead of going to Money. */
+  onOpen?: () => void;
+  /** What the figure is: "left" for a spending pot, "to pay" for a fixed payment. */
+  verb?: string;
 }) {
   const shown = Math.max(0, left);
   const share = of > 0 ? Math.min(1, shown / of) : 0;
-  return (
-    <Link
-      to={to}
-      viewTransition
-      aria-label={`${name}: ${inr(shown)} left of ${inr(of)}${over ? ", over budget" : ""}. Open Money`}
-      className="flex min-h-11 min-w-0 flex-col gap-2 rounded-input border border-separator bg-raised p-3 text-foreground no-underline transition-colors duration-180 ease-state hover:border-foreground"
-    >
+  const cls =
+    "flex min-h-11 min-w-0 cursor-pointer flex-col gap-2 rounded-input border border-separator bg-raised p-3 text-left text-foreground no-underline transition-colors duration-180 ease-state hover:border-foreground";
+  const label = `${name}: ${inr(shown)} ${verb} of ${inr(of)}${over ? ", over budget" : ""}`;
+  const body = (
+    <>
       <span className="inline-flex items-center gap-1.5 text-label-sm uppercase tracking-wider text-muted-foreground">
         <span aria-hidden className={cn("h-1.5 w-1.5 shrink-0 rounded-pill", dot)} />
         {name}
       </span>
-      <span className="relative mx-auto block aspect-square w-full max-w-[116px]">
+      <span className="relative mx-auto block aspect-square w-full max-w-[168px] [container-type:inline-size]">
         <svg viewBox="0 0 120 120" className="h-full w-full -rotate-90" aria-hidden>
           <circle cx="60" cy="60" r="50" fill="none" strokeWidth="10" className="stroke-separator" />
           {share > 0 && (
@@ -62,13 +66,22 @@ export function PotRing({
         <span
           aria-hidden
           className={cn(
-            "absolute inset-0 flex items-center justify-center font-metric text-[clamp(15px,4.8vw,19px)] font-bold tabular-nums",
+            "absolute inset-0 flex items-center justify-center font-metric text-[11.5cqw] font-bold leading-none tabular-nums",
             over ? "text-accent-red" : "text-foreground",
           )}
         >
           {inr(shown)}
         </span>
       </span>
+    </>
+  );
+  return onOpen ? (
+    <button type="button" aria-label={label} onClick={onOpen} className={cls}>
+      {body}
+    </button>
+  ) : (
+    <Link to={to} viewTransition aria-label={`${label}. Open Money`} className={cls}>
+      {body}
     </Link>
   );
 }

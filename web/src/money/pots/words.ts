@@ -1,6 +1,6 @@
 // The words of Today's pots, written from the engine's figures only (S5-R3 to S5-R11). Nothing here adds
 // or subtracts money; it formats.
-import type { AccountEarmarks, PotOut, SavingsOut } from "@/services/generated";
+import type { AccountEarmarks, AlsoPaid, GoalPlan, NeedsItem, PotOut, SavingsOut } from "@/services/generated";
 import { inr } from "../format";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -112,4 +112,47 @@ export function savingsText(s: SavingsOut): string {
   if (short <= 0) return "Savings on track";
   const when = refillText(s);
   return when ? `Savings ${inr(short)} short, ${when}` : `Savings ${inr(short)} short`;
+}
+
+type Drawn = Pick<GoalPlan, "name" | "drawn_paise">;
+
+/** The goals something was taken from, biggest first. */
+export function drawnGoals(goals: Drawn[]): Drawn[] {
+  return goals.filter((g) => g.drawn_paise > 0).sort((a, b) => b.drawn_paise - a.drawn_paise);
+}
+
+/**
+ * Why savings are short, in words: "₹32,910 taken from 3 goals · back by Feb", and when part of it was
+ * spent, "· ₹2,000 spent from savings". "" when savings are not short.
+ */
+export function takenText(s: SavingsOut, goals: Drawn[]): string {
+  if (s.short_paise <= 0) return "";
+  const n = drawnGoals(goals).length;
+  const parts: string[] = [];
+  if (s.dipped_paise > 0) {
+    let dip = `${inr(s.dipped_paise)} taken from ${n || 1} ${n === 1 || n === 0 ? "goal" : "goals"}`;
+    if (s.back_on_track_by) dip += ` · back by ${monthShort(s.back_on_track_by)}`;
+    else if (s.no_refill_paise > 0) dip += " · no refill set yet";
+    parts.push(dip);
+  }
+  if (s.gap_paise > 0) parts.push(`${inr(s.gap_paise)} spent from savings`);
+  return parts.length ? parts.join(" · ") : `${inr(s.short_paise)} short`;
+}
+
+/** "Dec ₹21,226 · Jan ₹11,684, whole by February"; with no pace, the refillText hint; "" with no dip. */
+export function goesBackText(s: SavingsOut): string {
+  const months = s.refill.filter((r) => r.paise > 0).map((r) => `${monthShort(r.month)} ${inr(r.paise)}`);
+  if (!months.length || !s.back_on_track_by) return refillText(s);
+  return `${months.join(" · ")}, whole by ${LONG_MONTHS[Number(s.back_on_track_by.split("-")[1]) - 1]}`;
+}
+
+/** The items counted in Needs, as one line: "Office travel, Donation, ARATI KADAM AFGHAN". */
+export function needsItemsText(items: NeedsItem[]): string {
+  return items.map((i) => i.label).join(", ");
+}
+
+/** "Not counted here: SIP ₹25,000 (invest) · RD for trips ₹2,000 (for dates)"; "" when none. */
+export function alsoPaidText(items: AlsoPaid[]): string {
+  if (!items.length) return "";
+  return `Not counted here: ${items.map((i) => `${i.label} ${inr(i.amount_paise)} (${i.kind === "dates" ? "for dates" : "invest"})`).join(" · ")}`;
 }

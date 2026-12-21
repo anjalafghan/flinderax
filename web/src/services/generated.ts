@@ -992,6 +992,10 @@ export type FixedOut = { commitment_id: string, label: string,
  */
 category: string, 
 /**
+ * The commitment's bucket as stored: `needs`, `savings`, `wants` or `dates`.
+ */
+bucket: string, 
+/**
  * Paid in bits through the month by debits of its category (`commitments.spread`).
  */
 spread: boolean, 
@@ -1238,7 +1242,19 @@ per_day_paise: number, days_left: number,
  */
 held_back_paise: number, };
 
-export type NeedsOut = { left_paise: number, of_paise: number, };
+export type NeedsOut = { left_paise: number, of_paise: number, 
+/**
+ * The payments counted above, one by one.
+ */
+items: Array<NeedsItem>, 
+/**
+ * Fixed payments paid from the same account but left out of the sums above.
+ */
+also_paid: Array<AlsoPaid>, };
+
+export type NeedsItem = { label: string, left_paise: number, amount_paise: number, };
+
+export type AlsoPaid = { label: string, kind: string, amount_paise: number, paid: boolean, };
 
 export type SavingsOut = { gap_paise: number, 
 /**

@@ -5,7 +5,7 @@ import type { AccountEarmarks, Plan, Pots } from "@/services/generated";
 export const pots: Pots = {
   myself: { left_paise: 539_700, of_paise: 1_200_000, per_day_paise: 26_985, days_left: 20, held_back_paise: 0 },
   dates: { left_paise: 1_600_000, of_paise: 1_600_000, per_day_paise: 80_000, days_left: 20, held_back_paise: 0 },
-  needs: { left_paise: 300_000, of_paise: 500_000 },
+  needs: { left_paise: 300_000, of_paise: 500_000, items: [], also_paid: [] },
   savings: {
     gap_paise: 683_900,
     dipped_paise: 683_900,

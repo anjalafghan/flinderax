@@ -54,12 +54,10 @@ describe("Hero", () => {
     expect(screen.queryByRole("link", { name: /^Dates/ })).toBeNull();
   });
 
-  test("office travel and donation stay bars that fill as they are paid", () => {
+  test("office travel and donation are rings like the other pots: the amount still to pay", () => {
     show(plan);
-    expect(screen.getByRole("button", { name: "Office travel: ₹1,050, to pay · ₹950 of ₹2,000 paid" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Donation: ₹850, to pay · ₹150 of ₹1,000 paid" })).toBeTruthy();
-    expect(screen.getByRole("progressbar", { name: "Office travel paid" }).getAttribute("aria-valuenow")).toBe("95000");
-    expect(screen.getByRole("progressbar", { name: "Donation paid" }).getAttribute("aria-valuemax")).toBe("100000");
+    expect(screen.getByRole("button", { name: "Office travel: ₹1,050 to pay of ₹2,000" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Donation: ₹850 to pay of ₹1,000" })).toBeTruthy();
     expect(screen.getByText(/Travel ₹300 spent this period/)).toBeTruthy();
   });
 

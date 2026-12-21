@@ -331,6 +331,7 @@
       "fixed": [
         {
           "amount_paise": 3000000,
+          "bucket": "savings",
           "category": "other",
           "commitment_id": "",
           "day_passed": false,
@@ -341,6 +342,7 @@
         },
         {
           "amount_paise": 11900,
+          "bucket": "wants",
           "category": "other",
           "commitment_id": "",
           "day_passed": false,
@@ -351,6 +353,7 @@
         },
         {
           "amount_paise": 100000,
+          "bucket": "needs",
           "category": "other",
           "commitment_id": "",
           "day_passed": false,
@@ -361,6 +364,7 @@
         },
         {
           "amount_paise": 400000,
+          "bucket": "wants",
           "category": "other",
           "commitment_id": "",
           "day_passed": false,
@@ -516,8 +520,33 @@
           "per_day_paise": 0
         },
         "needs": {
-          "left_paise": 3511900,
-          "of_paise": 3511900
+          "also_paid": [
+            {
+              "amount_paise": 3000000,
+              "kind": "invest",
+              "label": "SIP",
+              "paid": false
+            }
+          ],
+          "items": [
+            {
+              "amount_paise": 11900,
+              "label": "Spotify",
+              "left_paise": 11900
+            },
+            {
+              "amount_paise": 100000,
+              "label": "Donation",
+              "left_paise": 100000
+            },
+            {
+              "amount_paise": 400000,
+              "label": "Perfume",
+              "left_paise": 400000
+            }
+          ],
+          "left_paise": 511900,
+          "of_paise": 511900
         },
         "savings": {
           "account_id": "kotak",
@@ -1240,6 +1269,7 @@
       "fixed": [
         {
           "amount_paise": 3000000,
+          "bucket": "savings",
           "category": "other",
           "commitment_id": "",
           "day_passed": true,
@@ -1250,6 +1280,7 @@
         },
         {
           "amount_paise": 11900,
+          "bucket": "wants",
           "category": "other",
           "commitment_id": "",
           "day_passed": true,
@@ -1260,6 +1291,7 @@
         },
         {
           "amount_paise": 100000,
+          "bucket": "needs",
           "category": "other",
           "commitment_id": "",
           "day_passed": true,
@@ -1270,6 +1302,7 @@
         },
         {
           "amount_paise": 400000,
+          "bucket": "wants",
           "category": "other",
           "commitment_id": "",
           "day_passed": true,
@@ -1391,8 +1424,33 @@
           "per_day_paise": 132499
         },
         "needs": {
+          "also_paid": [
+            {
+              "amount_paise": 3000000,
+              "kind": "invest",
+              "label": "SIP",
+              "paid": true
+            }
+          ],
+          "items": [
+            {
+              "amount_paise": 11900,
+              "label": "Spotify",
+              "left_paise": 0
+            },
+            {
+              "amount_paise": 100000,
+              "label": "Donation",
+              "left_paise": 0
+            },
+            {
+              "amount_paise": 400000,
+              "label": "Perfume",
+              "left_paise": 0
+            }
+          ],
           "left_paise": 0,
-          "of_paise": 3511900
+          "of_paise": 511900
         },
         "savings": {
           "account_id": "kotak",
@@ -2090,6 +2148,7 @@
       "fixed": [
         {
           "amount_paise": 3000000,
+          "bucket": "savings",
           "category": "other",
           "commitment_id": "",
           "day_passed": true,
@@ -2100,6 +2159,7 @@
         },
         {
           "amount_paise": 11900,
+          "bucket": "wants",
           "category": "other",
           "commitment_id": "",
           "day_passed": true,
@@ -2110,6 +2170,7 @@
         },
         {
           "amount_paise": 100000,
+          "bucket": "needs",
           "category": "other",
           "commitment_id": "",
           "day_passed": true,
@@ -2120,6 +2181,7 @@
         },
         {
           "amount_paise": 400000,
+          "bucket": "wants",
           "category": "other",
           "commitment_id": "",
           "day_passed": true,
@@ -2247,8 +2309,33 @@
           "per_day_paise": 718100
         },
         "needs": {
+          "also_paid": [
+            {
+              "amount_paise": 3000000,
+              "kind": "invest",
+              "label": "SIP",
+              "paid": true
+            }
+          ],
+          "items": [
+            {
+              "amount_paise": 11900,
+              "label": "Spotify",
+              "left_paise": 0
+            },
+            {
+              "amount_paise": 100000,
+              "label": "Donation",
+              "left_paise": 0
+            },
+            {
+              "amount_paise": 400000,
+              "label": "Perfume",
+              "left_paise": 0
+            }
+          ],
           "left_paise": 0,
-          "of_paise": 3511900
+          "of_paise": 511900
         },
         "savings": {
           "account_id": "kotak",
@@ -2919,6 +3006,7 @@
       "fixed": [
         {
           "amount_paise": 3000000,
+          "bucket": "savings",
           "category": "other",
           "commitment_id": "",
           "day_passed": true,
@@ -2929,6 +3017,7 @@
         },
         {
           "amount_paise": 11900,
+          "bucket": "wants",
           "category": "other",
           "commitment_id": "",
           "day_passed": true,
@@ -2939,6 +3028,7 @@
         },
         {
           "amount_paise": 100000,
+          "bucket": "needs",
           "category": "other",
           "commitment_id": "",
           "day_passed": true,
@@ -2949,6 +3039,7 @@
         },
         {
           "amount_paise": 300000,
+          "bucket": "needs",
           "category": "other",
           "commitment_id": "",
           "day_passed": true,
@@ -3063,8 +3154,33 @@
           "per_day_paise": 158999
         },
         "needs": {
+          "also_paid": [
+            {
+              "amount_paise": 3000000,
+              "kind": "invest",
+              "label": "SIP",
+              "paid": true
+            }
+          ],
+          "items": [
+            {
+              "amount_paise": 11900,
+              "label": "Spotify",
+              "left_paise": 0
+            },
+            {
+              "amount_paise": 100000,
+              "label": "Donation",
+              "left_paise": 0
+            },
+            {
+              "amount_paise": 300000,
+              "label": "Course",
+              "left_paise": 0
+            }
+          ],
           "left_paise": 0,
-          "of_paise": 3411900
+          "of_paise": 411900
         },
         "savings": {
           "account_id": "kotak",
@@ -3771,6 +3887,7 @@
       "fixed": [
         {
           "amount_paise": 3000000,
+          "bucket": "savings",
           "category": "other",
           "commitment_id": "",
           "day_passed": true,
@@ -3781,6 +3898,7 @@
         },
         {
           "amount_paise": 11900,
+          "bucket": "wants",
           "category": "other",
           "commitment_id": "",
           "day_passed": true,
@@ -3791,6 +3909,7 @@
         },
         {
           "amount_paise": 100000,
+          "bucket": "needs",
           "category": "other",
           "commitment_id": "",
           "day_passed": false,
@@ -3801,6 +3920,7 @@
         },
         {
           "amount_paise": 400000,
+          "bucket": "wants",
           "category": "other",
           "commitment_id": "",
           "day_passed": true,
@@ -3811,6 +3931,7 @@
         },
         {
           "amount_paise": 300000,
+          "bucket": "needs",
           "category": "other",
           "commitment_id": "",
           "day_passed": true,
@@ -3931,8 +4052,38 @@
           "per_day_paise": 138999
         },
         "needs": {
+          "also_paid": [
+            {
+              "amount_paise": 3000000,
+              "kind": "invest",
+              "label": "SIP",
+              "paid": true
+            }
+          ],
+          "items": [
+            {
+              "amount_paise": 11900,
+              "label": "Spotify",
+              "left_paise": 0
+            },
+            {
+              "amount_paise": 100000,
+              "label": "Donation",
+              "left_paise": 100000
+            },
+            {
+              "amount_paise": 400000,
+              "label": "Perfume",
+              "left_paise": 0
+            },
+            {
+              "amount_paise": 300000,
+              "label": "Course",
+              "left_paise": 0
+            }
+          ],
           "left_paise": 100000,
-          "of_paise": 3811900
+          "of_paise": 811900
         },
         "savings": {
           "account_id": "kotak",
@@ -4505,6 +4656,7 @@
       "fixed": [
         {
           "amount_paise": 2200000,
+          "bucket": "needs",
           "category": "other",
           "commitment_id": "",
           "day_passed": true,
@@ -4515,6 +4667,7 @@
         },
         {
           "amount_paise": 300000,
+          "bucket": "needs",
           "category": "other",
           "commitment_id": "",
           "day_passed": false,
@@ -4525,6 +4678,7 @@
         },
         {
           "amount_paise": 3000000,
+          "bucket": "savings",
           "category": "other",
           "commitment_id": "",
           "day_passed": false,
@@ -4535,6 +4689,7 @@
         },
         {
           "amount_paise": 11900,
+          "bucket": "wants",
           "category": "other",
           "commitment_id": "",
           "day_passed": false,
@@ -4545,6 +4700,7 @@
         },
         {
           "amount_paise": 100000,
+          "bucket": "needs",
           "category": "other",
           "commitment_id": "",
           "day_passed": false,
@@ -4555,6 +4711,7 @@
         },
         {
           "amount_paise": 2400000,
+          "bucket": "needs",
           "category": "other",
           "commitment_id": "",
           "day_passed": false,
@@ -4565,6 +4722,7 @@
         },
         {
           "amount_paise": 400000,
+          "bucket": "wants",
           "category": "other",
           "commitment_id": "",
           "day_passed": false,
@@ -4718,8 +4876,48 @@
           "per_day_paise": 0
         },
         "needs": {
-          "left_paise": 6211900,
-          "of_paise": 8411900
+          "also_paid": [
+            {
+              "amount_paise": 3000000,
+              "kind": "invest",
+              "label": "SIP",
+              "paid": false
+            }
+          ],
+          "items": [
+            {
+              "amount_paise": 2200000,
+              "label": "Rent",
+              "left_paise": 0
+            },
+            {
+              "amount_paise": 300000,
+              "label": "Maid",
+              "left_paise": 300000
+            },
+            {
+              "amount_paise": 11900,
+              "label": "Spotify",
+              "left_paise": 11900
+            },
+            {
+              "amount_paise": 100000,
+              "label": "Donation",
+              "left_paise": 100000
+            },
+            {
+              "amount_paise": 2400000,
+              "label": "Insurance",
+              "left_paise": 2400000
+            },
+            {
+              "amount_paise": 400000,
+              "label": "Perfume",
+              "left_paise": 400000
+            }
+          ],
+          "left_paise": 3211900,
+          "of_paise": 5411900
         },
         "savings": {
           "account_id": null,
@@ -5448,6 +5646,7 @@
       "fixed": [
         {
           "amount_paise": 3000000,
+          "bucket": "savings",
           "category": "other",
           "commitment_id": "",
           "day_passed": false,
@@ -5458,6 +5657,7 @@
         },
         {
           "amount_paise": 11900,
+          "bucket": "wants",
           "category": "other",
           "commitment_id": "",
           "day_passed": false,
@@ -5468,6 +5668,7 @@
         },
         {
           "amount_paise": 100000,
+          "bucket": "needs",
           "category": "other",
           "commitment_id": "",
           "day_passed": false,
@@ -5478,6 +5679,7 @@
         },
         {
           "amount_paise": 400000,
+          "bucket": "wants",
           "category": "other",
           "commitment_id": "",
           "day_passed": false,
@@ -5633,8 +5835,33 @@
           "per_day_paise": 0
         },
         "needs": {
-          "left_paise": 3511900,
-          "of_paise": 3511900
+          "also_paid": [
+            {
+              "amount_paise": 3000000,
+              "kind": "invest",
+              "label": "SIP",
+              "paid": false
+            }
+          ],
+          "items": [
+            {
+              "amount_paise": 11900,
+              "label": "Spotify",
+              "left_paise": 11900
+            },
+            {
+              "amount_paise": 100000,
+              "label": "Donation",
+              "left_paise": 100000
+            },
+            {
+              "amount_paise": 400000,
+              "label": "Perfume",
+              "left_paise": 400000
+            }
+          ],
+          "left_paise": 511900,
+          "of_paise": 511900
         },
         "savings": {
           "account_id": "kotak",
@@ -6346,6 +6573,7 @@
       "fixed": [
         {
           "amount_paise": 3000000,
+          "bucket": "savings",
           "category": "other",
           "commitment_id": "",
           "day_passed": false,
@@ -6356,6 +6584,7 @@
         },
         {
           "amount_paise": 11900,
+          "bucket": "wants",
           "category": "other",
           "commitment_id": "",
           "day_passed": false,
@@ -6366,6 +6595,7 @@
         },
         {
           "amount_paise": 100000,
+          "bucket": "needs",
           "category": "other",
           "commitment_id": "",
           "day_passed": false,
@@ -6376,6 +6606,7 @@
         },
         {
           "amount_paise": 400000,
+          "bucket": "wants",
           "category": "other",
           "commitment_id": "",
           "day_passed": false,
@@ -6531,8 +6762,33 @@
           "per_day_paise": 0
         },
         "needs": {
-          "left_paise": 3511900,
-          "of_paise": 3511900
+          "also_paid": [
+            {
+              "amount_paise": 3000000,
+              "kind": "invest",
+              "label": "SIP",
+              "paid": false
+            }
+          ],
+          "items": [
+            {
+              "amount_paise": 11900,
+              "label": "Spotify",
+              "left_paise": 11900
+            },
+            {
+              "amount_paise": 100000,
+              "label": "Donation",
+              "left_paise": 100000
+            },
+            {
+              "amount_paise": 400000,
+              "label": "Perfume",
+              "left_paise": 400000
+            }
+          ],
+          "left_paise": 511900,
+          "of_paise": 511900
         },
         "savings": {
           "account_id": "kotak",
@@ -7249,6 +7505,7 @@
       "fixed": [
         {
           "amount_paise": 3000000,
+          "bucket": "savings",
           "category": "other",
           "commitment_id": "",
           "day_passed": false,
@@ -7259,6 +7516,7 @@
         },
         {
           "amount_paise": 11900,
+          "bucket": "wants",
           "category": "other",
           "commitment_id": "",
           "day_passed": false,
@@ -7269,6 +7527,7 @@
         },
         {
           "amount_paise": 100000,
+          "bucket": "needs",
           "category": "other",
           "commitment_id": "",
           "day_passed": false,
@@ -7279,6 +7538,7 @@
         },
         {
           "amount_paise": 400000,
+          "bucket": "wants",
           "category": "other",
           "commitment_id": "",
           "day_passed": false,
@@ -7434,8 +7694,33 @@
           "per_day_paise": 0
         },
         "needs": {
-          "left_paise": 3511900,
-          "of_paise": 3511900
+          "also_paid": [
+            {
+              "amount_paise": 3000000,
+              "kind": "invest",
+              "label": "SIP",
+              "paid": false
+            }
+          ],
+          "items": [
+            {
+              "amount_paise": 11900,
+              "label": "Spotify",
+              "left_paise": 11900
+            },
+            {
+              "amount_paise": 100000,
+              "label": "Donation",
+              "left_paise": 100000
+            },
+            {
+              "amount_paise": 400000,
+              "label": "Perfume",
+              "left_paise": 400000
+            }
+          ],
+          "left_paise": 511900,
+          "of_paise": 511900
         },
         "savings": {
           "account_id": "kotak",
@@ -7955,6 +8240,8 @@
           "per_day_paise": 0
         },
         "needs": {
+          "also_paid": [],
+          "items": [],
           "left_paise": 0,
           "of_paise": 0
         },
@@ -8586,6 +8873,7 @@
       "fixed": [
         {
           "amount_paise": 3000000,
+          "bucket": "savings",
           "category": "other",
           "commitment_id": "",
           "day_passed": false,
@@ -8596,6 +8884,7 @@
         },
         {
           "amount_paise": 11900,
+          "bucket": "wants",
           "category": "other",
           "commitment_id": "",
           "day_passed": false,
@@ -8606,6 +8895,7 @@
         },
         {
           "amount_paise": 100000,
+          "bucket": "needs",
           "category": "other",
           "commitment_id": "",
           "day_passed": false,
@@ -8616,6 +8906,7 @@
         },
         {
           "amount_paise": 400000,
+          "bucket": "wants",
           "category": "other",
           "commitment_id": "",
           "day_passed": false,
@@ -8777,8 +9068,33 @@
           "per_day_paise": 28724
         },
         "needs": {
-          "left_paise": 3511900,
-          "of_paise": 3511900
+          "also_paid": [
+            {
+              "amount_paise": 3000000,
+              "kind": "invest",
+              "label": "SIP",
+              "paid": false
+            }
+          ],
+          "items": [
+            {
+              "amount_paise": 11900,
+              "label": "Spotify",
+              "left_paise": 11900
+            },
+            {
+              "amount_paise": 100000,
+              "label": "Donation",
+              "left_paise": 100000
+            },
+            {
+              "amount_paise": 400000,
+              "label": "Perfume",
+              "left_paise": 400000
+            }
+          ],
+          "left_paise": 511900,
+          "of_paise": 511900
         },
         "savings": {
           "account_id": "kotak",
@@ -9507,6 +9823,7 @@
       "fixed": [
         {
           "amount_paise": 3000000,
+          "bucket": "savings",
           "category": "other",
           "commitment_id": "",
           "day_passed": false,
@@ -9517,6 +9834,7 @@
         },
         {
           "amount_paise": 11900,
+          "bucket": "wants",
           "category": "other",
           "commitment_id": "",
           "day_passed": false,
@@ -9527,6 +9845,7 @@
         },
         {
           "amount_paise": 100000,
+          "bucket": "needs",
           "category": "other",
           "commitment_id": "",
           "day_passed": false,
@@ -9537,6 +9856,7 @@
         },
         {
           "amount_paise": 400000,
+          "bucket": "wants",
           "category": "other",
           "commitment_id": "",
           "day_passed": false,
@@ -9704,8 +10024,33 @@
           "per_day_paise": 28724
         },
         "needs": {
-          "left_paise": 3511900,
-          "of_paise": 3511900
+          "also_paid": [
+            {
+              "amount_paise": 3000000,
+              "kind": "invest",
+              "label": "SIP",
+              "paid": false
+            }
+          ],
+          "items": [
+            {
+              "amount_paise": 11900,
+              "label": "Spotify",
+              "left_paise": 11900
+            },
+            {
+              "amount_paise": 100000,
+              "label": "Donation",
+              "left_paise": 100000
+            },
+            {
+              "amount_paise": 400000,
+              "label": "Perfume",
+              "left_paise": 400000
+            }
+          ],
+          "left_paise": 511900,
+          "of_paise": 511900
         },
         "savings": {
           "account_id": "kotak",
@@ -10434,6 +10779,7 @@
       "fixed": [
         {
           "amount_paise": 3000000,
+          "bucket": "savings",
           "category": "other",
           "commitment_id": "",
           "day_passed": false,
@@ -10444,6 +10790,7 @@
         },
         {
           "amount_paise": 11900,
+          "bucket": "wants",
           "category": "other",
           "commitment_id": "",
           "day_passed": false,
@@ -10454,6 +10801,7 @@
         },
         {
           "amount_paise": 100000,
+          "bucket": "needs",
           "category": "other",
           "commitment_id": "",
           "day_passed": false,
@@ -10464,6 +10812,7 @@
         },
         {
           "amount_paise": 400000,
+          "bucket": "wants",
           "category": "other",
           "commitment_id": "",
           "day_passed": false,
@@ -10619,8 +10968,33 @@
           "per_day_paise": 0
         },
         "needs": {
-          "left_paise": 3511900,
-          "of_paise": 3511900
+          "also_paid": [
+            {
+              "amount_paise": 3000000,
+              "kind": "invest",
+              "label": "SIP",
+              "paid": false
+            }
+          ],
+          "items": [
+            {
+              "amount_paise": 11900,
+              "label": "Spotify",
+              "left_paise": 11900
+            },
+            {
+              "amount_paise": 100000,
+              "label": "Donation",
+              "left_paise": 100000
+            },
+            {
+              "amount_paise": 400000,
+              "label": "Perfume",
+              "left_paise": 400000
+            }
+          ],
+          "left_paise": 511900,
+          "of_paise": 511900
         },
         "savings": {
           "account_id": "kotak",
@@ -11391,6 +11765,7 @@
       "fixed": [
         {
           "amount_paise": 199900,
+          "bucket": "wants",
           "category": "other",
           "commitment_id": "",
           "day_passed": true,
@@ -11401,6 +11776,7 @@
         },
         {
           "amount_paise": 3000000,
+          "bucket": "savings",
           "category": "other",
           "commitment_id": "",
           "day_passed": false,
@@ -11531,8 +11907,23 @@
           "per_day_paise": 0
         },
         "needs": {
-          "left_paise": 3000000,
-          "of_paise": 3199900
+          "also_paid": [
+            {
+              "amount_paise": 3000000,
+              "kind": "invest",
+              "label": "SIP",
+              "paid": false
+            }
+          ],
+          "items": [
+            {
+              "amount_paise": 199900,
+              "label": "Spotify",
+              "left_paise": 0
+            }
+          ],
+          "left_paise": 0,
+          "of_paise": 199900
         },
         "savings": {
           "account_id": "kotak",
@@ -12218,6 +12609,7 @@
       "fixed": [
         {
           "amount_paise": 2200000,
+          "bucket": "needs",
           "category": "other",
           "commitment_id": "rent",
           "day_passed": true,
@@ -12228,6 +12620,7 @@
         },
         {
           "amount_paise": 3000000,
+          "bucket": "savings",
           "category": "other",
           "commitment_id": "sip",
           "day_passed": true,
@@ -12332,8 +12725,23 @@
           "per_day_paise": 63333
         },
         "needs": {
+          "also_paid": [
+            {
+              "amount_paise": 3000000,
+              "kind": "invest",
+              "label": "SIP",
+              "paid": true
+            }
+          ],
+          "items": [
+            {
+              "amount_paise": 2200000,
+              "label": "Rent",
+              "left_paise": 0
+            }
+          ],
           "left_paise": 0,
-          "of_paise": 5200000
+          "of_paise": 2200000
         },
         "savings": {
           "account_id": "kotak",

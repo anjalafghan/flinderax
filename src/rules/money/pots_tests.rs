@@ -65,9 +65,37 @@ fn per_day_floors_and_zero_days_is_left() {
 fn needs_sums_plan_fixed() {
     for p in [plan(&fixture()), plan(&gold())] {
         assert!(!p.fixed.is_empty());
-        assert_eq!(p.pots.needs.left_paise, p.fixed.iter().map(|f| f.left_paise).sum::<i64>());
-        assert_eq!(p.pots.needs.of_paise, p.fixed.iter().map(|f| f.amount_paise).sum::<i64>());
+        let counted = |f: &&super::super::cash::FixedOut| f.bucket != "savings" && f.bucket != "dates";
+        assert_eq!(p.pots.needs.left_paise, p.fixed.iter().filter(counted).map(|f| f.left_paise).sum::<i64>());
+        assert_eq!(p.pots.needs.of_paise, p.fixed.iter().filter(counted).map(|f| f.amount_paise).sum::<i64>());
     }
+}
+
+#[test]
+fn needs_leaves_out_invest_and_dates_and_names_them() {
+    let mut p = plan(&fixture());
+    let mut sip = fixed("sip", 2_500_000, 2_500_000);
+    sip.bucket = "savings".into();
+    sip.label = "SIP".into();
+    let mut rd = fixed("rd", 200_000, 0);
+    rd.bucket = "dates".into();
+    rd.label = "RD for trips".into();
+    let mut travel = fixed("office_travel", 90_200, 90_000);
+    travel.label = "Office travel".into();
+    let mut gift = fixed("donation", 100_000, 0);
+    gift.bucket = "wants".into();
+    gift.label = "Donation".into();
+    p.fixed = vec![sip, rd, travel, gift];
+    let n = pots(&p, &[]).needs;
+    assert_eq!((n.of_paise, n.left_paise), (190_200, 100_200));
+    assert_eq!(n.items.iter().map(|i| i.label.as_str()).collect::<Vec<_>>(), ["Office travel", "Donation"]);
+    assert_eq!(
+        n.also_paid,
+        vec![
+            AlsoPaid { label: "SIP".into(), kind: "invest".into(), amount_paise: 2_500_000, paid: true },
+            AlsoPaid { label: "RD for trips".into(), kind: "dates".into(), amount_paise: 200_000, paid: false },
+        ]
+    );
 }
 
 /// A need goal holding ₹50,000 that gave ₹5,000 in November, refilling at ₹2,000 a month.
@@ -281,6 +309,7 @@ fn fixed(category: &str, amount: i64, paid: i64) -> super::super::cash::FixedOut
         label: category.into(),
         spread: true,
         category: category.into(),
+        bucket: "needs".into(),
         amount_paise: amount,
         paid_paise: paid,
         left_paise: amount - paid,

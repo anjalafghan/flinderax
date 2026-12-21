@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import type { SavingsOut } from "@/services/generated";
 import { hdfc, pots } from "./testData";
-import { freshness, offlineFrom, perDay, potLine, refillText, refreshed, relative, savingsText } from "./words";
+import { alsoPaidText, freshness, goesBackText, needsItemsText, takenText, offlineFrom, perDay, potLine, refillText, refreshed, relative, savingsText } from "./words";
 
 const now = new Date(2026, 11, 10, 12, 0, 0);
 const ago = (mins: number) => now.getTime() - mins * 60_000;
@@ -86,5 +86,32 @@ describe("pot words", () => {
   test("no percentage anywhere", () => {
     const all = [potLine(pots.myself), perDay(pots.myself), freshness(hdfc, now), refreshed(ago(2), now), refillText(pots.savings), savingsText(pots.savings)].join(" ");
     expect(all).not.toMatch(/%/);
+  });
+});
+
+describe("kept money words", () => {
+  const dipped: SavingsOut = { ...pots.savings, gap_paise: 0, dipped_paise: 3_291_000, short_paise: 3_291_000, back_on_track_by: "2027-02-01", refill: [{ month: "2026-12", paise: 2_122_600 }, { month: "2027-01", paise: 1_168_400 }] };
+  const goals = [{ name: "iPhone", drawn_paise: 526_300 }, { name: "Backup", drawn_paise: 2_125_100 }, { name: "Emergency", drawn_paise: 639_600 }, { name: "Trip", drawn_paise: 0 }];
+
+  test("says what took the money and when it is back", () => {
+    expect(takenText(dipped, goals)).toBe("₹32,910 taken from 3 goals · back by Feb");
+    expect(takenText({ ...dipped, gap_paise: 200_000, short_paise: 3_491_000 }, goals)).toBe("₹32,910 taken from 3 goals · back by Feb · ₹2,000 spent from savings");
+    expect(takenText({ ...dipped, dipped_paise: 0, gap_paise: 200_000, short_paise: 200_000 }, [])).toBe("₹2,000 spent from savings");
+    expect(takenText({ ...dipped, back_on_track_by: null, refill: [], no_refill_paise: 3_291_000 }, goals.slice(0, 1))).toBe("₹32,910 taken from 1 goal · no refill set yet");
+    expect(takenText({ ...dipped, short_paise: 0 }, goals)).toBe("");
+  });
+
+  test("goes back, by month", () => {
+    expect(goesBackText(dipped)).toBe("Dec ₹21,226 · Jan ₹11,684, whole by February");
+    expect(goesBackText({ ...dipped, back_on_track_by: null, refill: [], no_refill_paise: 5 })).toBe("no refill set yet");
+  });
+
+  test("needs list and the ones left out", () => {
+    const item = (label: string) => ({ label, left_paise: 0, amount_paise: 1 });
+    expect(needsItemsText([item("Office travel"), item("Donation")])).toBe("Office travel, Donation");
+    expect(alsoPaidText([])).toBe("");
+    expect(alsoPaidText([{ label: "SIP", kind: "invest", amount_paise: 2_500_000, paid: true }, { label: "RD for trips", kind: "dates", amount_paise: 200_000, paid: true }])).toBe(
+      "Not counted here: SIP ₹25,000 (invest) · RD for trips ₹2,000 (for dates)",
+    );
   });
 });

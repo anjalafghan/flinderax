@@ -46,6 +46,16 @@ pub enum Bucket {
 }
 
 impl Bucket {
+    /// The stored word (`needs`, `savings`, `wants`, `dates`).
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Needs => "needs",
+            Self::Savings => "savings",
+            Self::Wants => "wants",
+            Self::Dates => "dates",
+        }
+    }
+
     pub fn parse(s: &str) -> Option<Self> {
         match s {
             "needs" => Some(Self::Needs),

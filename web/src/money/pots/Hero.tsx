@@ -1,62 +1,23 @@
 import { personalOver } from "./usage";
-import type { ReactNode } from "react";
 import { useState } from "react";
 
 import { PillLink, Panel, SectionHead } from "@/components/ui/panel";
 import type { FixedBox, Plan } from "@/services/generated";
-import { cn } from "@/utils/cn";
 import { HowLine } from "../HowLine";
 import { inr } from "../format";
 import { Sheet } from "../wants/Sheet";
 import { DateCheck } from "./DateCheck";
 import { Link } from "react-router-dom";
 import "./overview.css";
-import { FillBar } from "./PotBars";
 import { PotRing } from "./PotRing";
 
 type Which = "office_travel" | "donation";
 
-/** One pot: a dot and a name, the figure left, a line under it, and a bar that fills as it is used. Tap for the working. */
-function Tile({
-  name,
-  dot,
-  figure,
-  line,
-  onOpen,
-  children,
-  detail,
-}: {
-  name: string;
-  dot: string;
-  figure: string;
-  line: string;
-  onOpen: () => void;
-  children?: ReactNode;
-  detail?: string;
-}) {
-  return (
-    <button
-      type="button"
-      aria-label={`${name}: ${figure}, ${line}${detail ? " · " + detail : ""}`}
-      onClick={onOpen}
-      className="flex min-h-11 min-w-0 cursor-pointer flex-col gap-1.5 rounded-input border border-separator bg-raised p-3 text-left transition-colors duration-180 ease-state hover:border-foreground"
-    >
-      <span className="inline-flex items-center gap-1.5 text-label-sm uppercase tracking-wider text-muted-foreground">
-        <span aria-hidden className={cn("h-1.5 w-1.5 shrink-0 rounded-pill", dot)} />
-        {name}
-      </span>
-      <span className="whitespace-nowrap font-metric text-[clamp(18px,5.6vw,24px)] font-bold leading-7 tabular-nums text-foreground">{figure}</span>
-      <span className="text-body-sm text-muted-foreground">{line}</span>
-      {children}
-    </button>
-  );
-}
-
 const fixedLine = (b: FixedBox) => `${inr(b.paid_paise)} of ${inr(b.amount_paise)} paid`;
 
 /**
- * Today's spending pots. Myself and Dates are rings (the money you have left, one figure, tap for
- * Money); Office travel and Donation are bars that fill as they are paid. Then how much is mine, the
+ * Today's spending pots. All four pots are rings: the arc is the money still left, one figure in the middle. Myself and
+ * Dates open Money; Office travel and Donation open their working. Then how much is mine, the
  * date check and the sheets for the fixed payments.
  */
 export function Hero({ plan }: { plan: Plan }) {
@@ -74,14 +35,10 @@ export function Hero({ plan }: { plan: Plan }) {
           <PotRing name="Myself" dot="bg-accent-blue" stroke="stroke-accent-blue" left={myself.left_paise} of={myself.of_paise} over={over > 0} />
           {dates && <PotRing name="Dates" dot="bg-blush" stroke="stroke-blush" left={datesLeft} of={dates.of_paise} over={datesLeft < 0} />}
           {s?.office_travel && (
-            <Tile name="Office travel" dot="bg-foreground" figure={inr(s.office_travel.left_paise)} line="to pay" detail={fixedLine(s.office_travel)} onOpen={() => setOpen("office_travel")}>
-              <FillBar name="Office travel" amount={s.office_travel.paid_paise} total={s.office_travel.amount_paise} verb="paid" />
-            </Tile>
+            <PotRing name="Office travel" dot="bg-foreground" stroke="stroke-foreground" verb="to pay" left={s.office_travel.left_paise} of={s.office_travel.amount_paise} onOpen={() => setOpen("office_travel")} />
           )}
           {s?.donation && (
-            <Tile name="Donation" dot="bg-foreground" figure={inr(s.donation.left_paise)} line="to pay" detail={fixedLine(s.donation)} onOpen={() => setOpen("donation")}>
-              <FillBar name="Donation" amount={s.donation.paid_paise} total={s.donation.amount_paise} verb="paid" />
-            </Tile>
+            <PotRing name="Donation" dot="bg-foreground" stroke="stroke-foreground" verb="to pay" left={s.donation.left_paise} of={s.donation.amount_paise} onOpen={() => setOpen("donation")} />
           )}
         </div>
         {s && s.travel_paise > 0 && (

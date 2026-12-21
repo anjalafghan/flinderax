@@ -6,7 +6,7 @@ import type { Plan } from "@/services/generated";
 import { inr } from "../format";
 import { Sheet } from "../wants/Sheet";
 import { DrainBar } from "./PotBars";
-import { backText, needsText, savingsText } from "./words";
+import { alsoPaidText, backText, drawnGoals, goesBackText, needsItemsText, needsText, takenText } from "./words";
 
 type Which = "goals" | "savings";
 
@@ -42,6 +42,9 @@ export function KeptMoney({ plan }: { plan: Plan }) {
   const goalSaved = goals.reduce((n, g) => n + Math.min(g.saved_paise, g.target_paise), 0);
   const balance = s?.reserve_balance_paise ?? null;
   const back = backText(savings);
+  const taken = takenText(savings, plan.budget?.goals ?? []);
+  const drawn = drawnGoals(plan.budget?.goals ?? []);
+  const goesBack = goesBackText(savings);
   const showNeeds = needs && needs.of_paise > 0;
   const showGoals = s?.goals && goalTotal > 0;
   if (!showNeeds && balance === null && !showGoals) return null;
@@ -49,7 +52,7 @@ export function KeptMoney({ plan }: { plan: Plan }) {
   return (
     <>
       <Panel aria-labelledby="kept-h" className="flex flex-col gap-4">
-        <SectionHead id="kept-h" title="Kept money" note="drains as money goes out" />
+        <SectionHead id="kept-h" title="Kept money" note="what is left of each" />
         {showNeeds && (
           <Row name="Needs" of={inr(needs.left_paise)} total={inr(needs.of_paise)}>
             <DrainBar name="Needs" held={needs.left_paise} total={needs.of_paise} />
@@ -59,6 +62,9 @@ export function KeptMoney({ plan }: { plan: Plan }) {
               </Link>
               <span className="text-accent-red">{inr(needs.of_paise - needs.left_paise)} paid out</span>
             </span>
+            {/* An offline copy saved before 21 Dec has neither list. */}
+            {needs.items?.length > 0 && <span className="text-body-sm text-muted-foreground">{needsItemsText(needs.items)}</span>}
+            {needs.also_paid?.length > 0 && <span className="text-body-sm text-muted-foreground">{alsoPaidText(needs.also_paid)}</span>}
           </Row>
         )}
         {balance !== null && (
@@ -72,8 +78,8 @@ export function KeptMoney({ plan }: { plan: Plan }) {
                 className="min-h-11 min-w-11 text-left text-accent-emerald underline decoration-separator underline-offset-4">
                 {reserve?.name ?? "Reserve"}
               </button>
-              {savings.short_paise > 0 && <span className="text-accent-red">{inr(savings.short_paise)} taken out</span>}
             </span>
+            {taken && <span className="text-body-sm text-accent-red">{taken}</span>}
             {back && <span className="text-body-sm text-muted-foreground">{back}</span>}
           </Row>
         )}
@@ -92,7 +98,7 @@ export function KeptMoney({ plan }: { plan: Plan }) {
             </span>
           </Row>
         )}
-        <p className="m-0 text-body-sm text-muted-foreground">Full green is untouched. Red is money already taken out.</p>
+        <p className="m-0 text-body-sm text-muted-foreground">Green is what is still kept. Red is what already went out this month.</p>
       </Panel>
       {open === "goals" && s?.goals && (
         <Sheet title="Goals" onClose={close}>
@@ -110,12 +116,37 @@ export function KeptMoney({ plan }: { plan: Plan }) {
       {open === "savings" && balance !== null && (
         <Sheet title="Savings" onClose={close}>
           <p className="m-0 text-body-md text-foreground">{inr(balance)} in the reserve.</p>
-          <p className="m-0 text-body-md text-foreground">{savingsText(savings)}</p>
-          {reserve?.earmarks.map((e, i) => (
-            <p key={i}>
-              {e.label} · {inr(e.paise)}
+          {savings.short_paise <= 0 && <p className="m-0 text-body-md text-foreground">Savings on track.</p>}
+          {drawn.length > 0 && (
+            <div className="flex flex-col gap-1">
+              <p className="m-0 text-label-sm uppercase tracking-wider text-muted-foreground">Taken from goals</p>
+              {drawn.map((g) => (
+                <p key={g.name} className="m-0 flex justify-between gap-3 text-body-md text-foreground">
+                  <span>{g.name}</span>
+                  <span className="font-mono tabular-nums">{inr(g.drawn_paise)}</span>
+                </p>
+              ))}
+            </div>
+          )}
+          {goesBack && (
+            <p className="m-0 text-body-md text-foreground">
+              <span className="text-muted-foreground">Goes back: </span>
+              {goesBack}
+              {savings.no_refill_goal && ` (give ${savings.no_refill_goal} a date in Goals to set one)`}
             </p>
-          ))}
+          )}
+          {savings.gap_paise > 0 && <p className="m-0 text-body-md text-foreground">{inr(savings.gap_paise)} spent from savings.</p>}
+          {reserve && reserve.earmarks.length > 0 && (
+            <div className="flex flex-col gap-1">
+              <p className="m-0 text-label-sm uppercase tracking-wider text-muted-foreground">Set aside in it</p>
+              {reserve.earmarks.map((e, i) => (
+                <p key={i} className="m-0 flex justify-between gap-3 text-body-md text-foreground">
+                  <span>{e.label}</span>
+                  <span className="font-mono tabular-nums">{inr(e.paise)}</span>
+                </p>
+              ))}
+            </div>
+          )}
           <PillLink to="/money/accounts">Review accounts</PillLink>
         </Sheet>
       )}
