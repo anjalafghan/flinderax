@@ -60,10 +60,13 @@ if [[ "${1:-}" == "--run" ]]; then
   # Beside the checkout, on the same disk, so the build folders can be cloned rather than copied.
   WT="$(dirname "$ROOT")/$(basename "$ROOT")-release"
   server=
+  # A process and everything it started: stopping only the script would leave cargo and rustc running.
+  stop_tree() { local c; for c in $(pgrep -P "$1" || true); do stop_tree "$c"; done; kill "$1" 2>/dev/null || true; }
   cleanup() {
     cd "$ROOT"
     # The server build beside the checks, and what it started, when something else failed first.
-    if [[ -n "$server" ]] && kill -0 "$server" 2>/dev/null; then pkill -P "$server" 2>/dev/null || true; kill "$server" 2>/dev/null || true; fi
+    if [[ -n "$server" ]] && kill -0 "$server" 2>/dev/null; then stop_tree "$server"; fi
+    server=
     rm -rf "$WT/target/deploy-stage"
   }
   fail() {
