@@ -20,7 +20,7 @@ const SEVERITY: Record<string, string> = { urgent: "Needs attention", warn: "Wor
 const tapClass = cn(pillClass, "max-w-full py-2 text-body-sm font-semibold md:min-h-11");
 
 /** The taps for one ledger line. */
-type ActionPlan = Pick<Plan, "actions" | "date_transfer" | "accounts" | "cards" | "in_hand" | "daily">;
+type ActionPlan = Pick<Plan, "actions" | "date_transfer" | "accounts" | "cards" | "in_hand" | "daily" | "pay_waiting_text">;
 
 function LedgerActionRow({ ledger, offset, plan, card }: {
   ledger: LedgerAction;
@@ -192,6 +192,8 @@ function CardTask({ card, ledger, from, to, plan }: {
 }
 
 function ActionRow({ action, offset, plan }: { action: Action; offset?: number; plan: ActionPlan }) {
+  // Pay on its way needs nothing done here.
+  const waiting = action.text === plan.pay_waiting_text;
   const sev = SEVERITY[action.severity] ?? SEVERITY.info!;
   const { ledger, fixed_top_up: topUp } = action;
   const cardId = ledger?.kind === "card_bill" ? ledger.key.split(":")[0] : undefined;
@@ -212,6 +214,11 @@ function ActionRow({ action, offset, plan }: { action: Action; offset?: number; 
           </Link>
         </>
       ) : !card && <div>{action.text}</div>}
+      {!ledger && !topUp && !waiting && (
+        <Link className={cn(tapClass, "self-start")} to="/money/goals">
+          See ways to close it
+        </Link>
+      )}
       {ledger && <LedgerActionRow card={card} ledger={ledger} offset={offset} plan={plan} />}
     </li>
   );

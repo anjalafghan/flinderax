@@ -1,3 +1,4 @@
+import { JarLoading } from "../components/JarLoading";
 import { PastNight } from "../regulars/PastNight";
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
@@ -56,9 +57,7 @@ export default function RegularPage() {
 
   if (q.isPending)
     return (
-      <p className="loading" role="status">
-        Opening the stamps…
-      </p>
+      <JarLoading>Opening the stamps…</JarLoading>
     );
   if (q.isError) {
     const gone = q.error instanceof ApiError && q.error.status === 404;

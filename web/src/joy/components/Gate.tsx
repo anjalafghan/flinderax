@@ -1,3 +1,4 @@
+import { JarLoading } from "./JarLoading";
 import { useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -73,9 +74,7 @@ export function Gate({ children }: { children: ReactNode }) {
   if (couple.isPending)
     return (
       <main id="main" tabIndex={-1}>
-        <p className="loading" role="status">
-          Opening the jar…
-        </p>
+        <JarLoading>Opening the jar…</JarLoading>
       </main>
     );
   if (couple.isError) {

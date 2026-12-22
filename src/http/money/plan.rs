@@ -608,6 +608,9 @@ pub async fn settings_update(State(state): State<AppState>, Extension((user_id, 
     if let Some(verified) = p.verified_income_only {
         db::income_policy(&mut tx, &user_id, verified).await?;
     }
+    if let Some(on) = p.calendar_months {
+        db::calendar_months(&mut tx, &user_id, on, state.today()).await?;
+    }
     crate::db::money::settled(&mut tx, &user_id, state.today(), state.now(), state.utc_offset_minutes, crate::db::money::Mode::Write).await?;
     // F-I12: frozen weeks are keyed by the day weeks start on, so it is fixed once one is frozen.
     let week_start = crate::db::week::settings(&mut tx, &user_id).await?.week_start;

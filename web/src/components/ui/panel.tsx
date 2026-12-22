@@ -92,6 +92,15 @@ export function PillLink({ to, className, children }: { to: string; className?: 
   );
 }
 
+/** The one way back from a page to the one above it, always first on the page: "← Budget". */
+export function BackLink({ to, children }: { to: string; children: string }) {
+  return (
+    <Link to={to} viewTransition className="inline-flex min-h-11 items-center gap-1.5 self-start text-label-md text-muted-foreground no-underline hover:text-foreground">
+      <span aria-hidden>←</span> {children}
+    </Link>
+  );
+}
+
 /** A KPI card: a dotted eyebrow, one big figure, a quiet line under it. */
 export function Kpi({
   label,

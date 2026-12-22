@@ -145,7 +145,7 @@ mod tests {
         let mut normal = household(20_000);
         assert!(plan(&normal).daily.is_none());
         assert_eq!(plan(&normal).safe_to_spend.paise, 30_000);
-        normal.dates = Some(DatesIn {
+        normal.dates = Some(DatesIn { own_paid: 20_000,
             carry: 0,
             budget: 10_000,
             partner_covers: 0,

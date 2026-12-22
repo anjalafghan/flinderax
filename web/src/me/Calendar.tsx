@@ -21,7 +21,7 @@ export function Calendar() {
   };
   return (
     <section aria-labelledby="calendar-h" className="flex flex-col gap-3">
-      <SectionHead id="calendar-h" title="Calendar" />
+      <SectionHead className="sr-only" id="calendar-h" title="Calendar" />
       <Panel as="div" className="flex flex-col gap-3">
         <p className="m-0 text-body-md text-foreground">
           Subscribe to this link in your calendar app to see people's dates (without names), card bills and the weekly check.

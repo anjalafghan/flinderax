@@ -1,13 +1,16 @@
+import { CardsSkeleton } from "@/components/ui/skeleton";
 import { PageTitle } from "@/components/ui/page-title";
 import { Panel, SectionHead, pillClass } from "@/components/ui/panel";
 import { inr } from "@/money/format";
 import { useState, type FormEvent } from "react";
 
+import { AskForm } from "@/components/ui/ask-form";
 import { Input } from "@/components/ui/input";
 import { MoneyInput } from "@/components/ui/money-input";
 import type { DayView, WeekSettingsOut, WeekView } from "@/services/generated";
 import { cn } from "@/utils/cn";
 import { paiseToInput } from "@/utils/money";
+import { HabitYear } from "./HabitYear";
 import { useFood, useTargets, useTick, useWeek, useWeekSettings } from "./goodWeek";
 
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -102,6 +105,11 @@ function TargetsForm({ now }: { now: WeekSettingsOut }) {
   return (
     <Panel as="div" className="flex flex-col gap-3">
       <SectionHead as="h3" title="Targets" note="A good week meets two of three" />
+      <p className="m-0 text-body-md text-foreground">
+        Gym {now.gym_days} days · healthy {now.healthy_days} days · eating out {now.eating_out_cap_paise == null ? "no limit" : `up to ${inr(now.eating_out_cap_paise)} a month`}
+      </p>
+      <AskForm label="Change targets" plus={false}>
+        {() => (
       <form aria-label="Weekly targets" onSubmit={submit} className="flex flex-wrap items-end gap-3">
         <label className="flex w-36 flex-col gap-1 text-label-sm text-muted-foreground">
           Gym days a week
@@ -119,6 +127,8 @@ function TargetsForm({ now }: { now: WeekSettingsOut }) {
           Save targets
         </button>
       </form>
+        )}
+      </AskForm>
       {save.error && (
         <p role="alert" className="m-0 text-body-sm text-accent-red">
           {save.error.message}
@@ -134,10 +144,10 @@ export function Week() {
   const food = useFood();
   const settings = useWeekSettings();
   const w = week.data;
-  if (!w) return null;
+  if (!w) return week.isPending ? <CardsSkeleton label="Loading your week" /> : null;
   return (
     <section aria-label="This week" className="flex flex-col gap-4">
-      <PageTitle title="This week" sub={`${w.run} in a row · best ${w.best_run}`} />
+      <PageTitle title="Good weeks" sub={`${w.run} in a row · best ${w.best_run}`} />
       {w.food.map((f) => (
         <Panel key={f.day} as="div" className="flex items-center justify-between gap-3">
           <p className="m-0 text-body-md">{f.text}</p>
@@ -155,6 +165,7 @@ export function Week() {
       {w.cap && <p className="m-0 text-body-sm text-muted-foreground">{w.cap}</p>}
       <WeekRows title="This week" w={w.this} />
       <WeekRows title="Last week" w={w.last} />
+      <HabitYear />
       {settings.data && <TargetsForm key={JSON.stringify(settings.data)} now={settings.data} />}
     </section>
   );

@@ -1,48 +1,22 @@
 import { ArrowRight } from "lucide-react";
-import { useState } from "react";
 import { Link } from "react-router-dom";
 
-import { Panel, pillClass } from "@/components/ui/panel";
+import { Panel } from "@/components/ui/panel";
 import type { Plan, StandingKind } from "@/services/generated";
 import { cn } from "@/utils/cn";
 import { inr } from "../format";
-import { AffordSheet } from "../wants/AffordSheet";
-import { useWants } from "../wants/api";
+import { PURPOSE, share } from "../purpose";
 
-/** What each part is kept for, where it is looked after, and its shade in the bar. */
-const PARTS: Record<StandingKind, { label: string; to: string; shade: string }> = {
-  spend: { label: "Yours to spend", to: "/money", shade: "bg-good" },
-  bills: { label: "Cards and bills", to: "/money/cards", shade: "bg-shade-1" },
-  dates: { label: "Dates and trips", to: "/joy", shade: "bg-shade-2" },
-  savings: { label: "Savings and goals", to: "/money/goals", shade: "bg-shade-3" },
-  moving: { label: "On its way between accounts", to: "/money#transfers", shade: "bg-shade-4" },
-  later: { label: "Kept for after payday", to: "/money", shade: "bg-shade-2" },
-  locked: { label: "Locked deposits", to: "/money/accounts", shade: "bg-shade-4" },
+/** What each part is kept for, and where it is looked after. */
+const PARTS: Record<StandingKind, { label: string; to: string }> = {
+  spend: { label: "Yours to spend", to: "/money" },
+  bills: { label: "Cards and bills", to: "/money/cards" },
+  dates: { label: "Dates and trips", to: "/joy" },
+  savings: { label: "Savings and goals", to: "/money/goals" },
+  moving: { label: "On its way between accounts", to: "/money#transfers" },
+  later: { label: "Kept for after payday", to: "/money" },
+  locked: { label: "Locked deposits", to: "/money/accounts" },
 };
-
-/** "Can I afford…?" on Today: the prices and months it needs are asked for only once it is tapped. */
-function Afford() {
-  const [open, setOpen] = useState(false);
-  return (
-    <>
-      <button type="button" className={cn(pillClass, "md:min-h-11")} onClick={() => setOpen(true)}>
-        Can I afford…?
-      </button>
-      {open && <AffordOpen onClose={() => setOpen(false)} />}
-    </>
-  );
-}
-
-function AffordOpen({ onClose }: { onClose: () => void }) {
-  const wants = useWants();
-  if (wants.error)
-    return (
-      <p role="alert" className="m-0 w-full text-body-sm text-accent-red">
-        That didn't load: {wants.error.message}
-      </p>
-    );
-  return wants.data ? <AffordSheet wants={wants.data} onClose={onClose} /> : null;
-}
 
 /**
  * Where your money is: everything in the accounts, split once by what it is kept for, then what is
@@ -61,11 +35,12 @@ export function Standing({ plan }: { plan: Plan }) {
         <span className="font-mono text-metric-md tabular-nums text-foreground">{inr(s.have_paise)}</span>
       </div>
       {s.have_paise > 0 && (
-        <span aria-hidden className="flex h-2 gap-0.5 overflow-hidden rounded-pill">
+        <span aria-hidden className="flex h-3 gap-0.5 overflow-hidden rounded-pill">
           {s.parts
             .filter((p) => p.paise > 0)
             .map((p) => (
-              <span key={p.kind} className={cn("block h-full", PARTS[p.kind].shade)} style={{ flexGrow: p.paise, flexBasis: 0 }} />
+              // Never thinner than can be seen.
+              <span key={p.kind} className={cn("block h-full min-w-1.5", PURPOSE[p.kind])} style={{ flexGrow: p.paise, flexBasis: 0 }} />
             ))}
         </span>
       )}
@@ -74,23 +49,30 @@ export function Standing({ plan }: { plan: Plan }) {
           <li key={p.kind}>
             <Link to={PARTS[p.kind].to} viewTransition className="flex min-h-11 items-center justify-between gap-3 text-body-md text-foreground no-underline">
               <span className="flex min-w-0 items-center gap-2">
-                <span aria-hidden className={cn("h-2 w-2 shrink-0 rounded-pill", PARTS[p.kind].shade)} />
+                <span aria-hidden className={cn("h-2 w-2 shrink-0 rounded-pill", PURPOSE[p.kind])} />
                 {PARTS[p.kind].label}
               </span>
-              <span className="shrink-0 font-mono tabular-nums">{inr(p.paise)}</span>
+              <span className="flex shrink-0 items-baseline gap-3 font-mono tabular-nums">
+                <span className="text-body-sm text-muted-foreground">{share(p.paise, s.have_paise)}</span>
+                {inr(p.paise)}
+              </span>
             </Link>
           </li>
         ))}
+        {s.short_text && (
+          <li>
+            <Link to="/money/goals" viewTransition aria-label={s.short_text} className="flex min-h-11 items-center justify-between gap-3 text-body-md text-foreground no-underline">
+              <span>Promised, not there yet</span>
+              <span className="flex shrink-0 items-center gap-3">
+                <span className="font-mono tabular-nums text-accent-red">−{inr(s.short_paise)}</span>
+                <span className="inline-flex items-center gap-1 text-label-md underline underline-offset-2">
+                  Fix <ArrowRight aria-hidden size={14} />
+                </span>
+              </span>
+            </Link>
+          </li>
+        )}
       </ul>
-      {s.short_text && (
-        <Link to="/money/goals" viewTransition className="flex min-h-11 items-center justify-between gap-3 rounded-input bg-raised p-3 text-body-md text-foreground no-underline">
-          <span>{s.short_text}</span>
-          <ArrowRight aria-hidden size={16} className="shrink-0" />
-        </Link>
-      )}
-      <div className="flex flex-wrap gap-2">
-        <Afford />
-      </div>
     </Panel>
   );
 }

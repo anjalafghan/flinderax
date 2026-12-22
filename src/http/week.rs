@@ -1,6 +1,8 @@
 //! The weekly check (Stage 4).
 //!
 //! * `GET /api/week` → `WeekOut`: the engine's own `week` (the summary's), through `plan_for`.
+//! * `GET /api/week/year/{year}` → `HabitYear`: every gym and eating answer of a year, and the days
+//!   of your dates (never a surprise still sealed from you).
 //! * `POST /api/week/tick {day, habit, done}`: a gym or healthy answer for a day of this week or last
 //!   (422 `day` with `check_refusal`'s words; 422 `habit`).
 //! * `POST /api/week/food {day, healthy}`: the food nudge's answer, a healthy tick from `food`.
@@ -14,7 +16,7 @@
 //! `Idempotency-Key` (the auth layer's).
 
 use axum::{
-    extract::State,
+    extract::{Path, State},
     response::{IntoResponse, Response},
     routing::{get, post},
     Extension, Json, Router,
@@ -26,7 +28,7 @@ use crate::{
     db::{money::plan_for, week as db},
     http::{
         auth::{protected, User},
-        error::{invalid_field, AppError},
+        error::{invalid_field, not_found, AppError},
     },
     rules::{
         dates::parse_ymd_prefix,
@@ -81,6 +83,35 @@ pub async fn settings(State(state): State<AppState>, Extension((user_id, _)): Us
 
 pub async fn week(State(state): State<AppState>, Extension((user_id, _)): User) -> Result<Json<WeekOut>, AppError> {
     Ok(Json(plan_for(&state, &user_id).await?.1.week))
+}
+
+/// One day of a year's grid: what was answered, and whether you had a date.
+#[derive(Debug, Clone, Serialize, sqlx::FromRow, ts_rs::TS)]
+pub struct HabitDay {
+    /// `YYYY-MM-DD`.
+    pub day: String,
+    pub gym: Option<bool>,
+    pub healthy: Option<bool>,
+    pub dates: bool,
+}
+
+/// A year of habits: only the days with something to show, oldest first.
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
+pub struct HabitYear {
+    pub year: i32,
+    /// The first year with an answer or a date, to page back to.
+    pub first_year: i32,
+    pub today: String,
+    pub days: Vec<HabitDay>,
+}
+
+pub async fn year(State(state): State<AppState>, Extension((user_id, _)): User, Path(year): Path<i32>) -> Result<Json<HabitYear>, AppError> {
+    let today = state.today();
+    if !(2000..=today.year()).contains(&year) {
+        return Err(not_found("No such year"));
+    }
+    let (first, days) = db::habit_year(&state.db, &user_id, year, today, state.utc_offset_minutes).await?;
+    Ok(Json(HabitYear { year, first_year: first.min(today.year()), today: today.to_string(), days }))
 }
 
 /// One write: `day` checked against this week and last, then `habit` ticked from `source`.
@@ -138,6 +169,7 @@ pub fn routes(state: &AppState) -> Router {
         state,
         Router::new()
             .route("/api/week", get(week))
+            .route("/api/week/year/{year}", get(year))
             .route("/api/week/tick", post(tick))
             .route("/api/week/food", post(food))
             .route("/api/week/settings", get(settings))

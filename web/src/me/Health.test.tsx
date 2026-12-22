@@ -46,7 +46,9 @@ describe("Health", () => {
     const dots = [...container.querySelectorAll("circle[data-measure='weight']")];
     expect(dots.map((d) => d.getAttribute("data-value"))).toEqual(["720", "712", "705"]);
     expect(dots.map((d) => d.getAttribute("data-on"))).toEqual(["2025-09-13", "2026-03-13", "2026-09-13"]);
-    expect(container.querySelectorAll("circle[data-measure='waist']").length).toBe(1);
+    // One reading is a figure, not a trend.
+    expect(container.querySelectorAll("circle[data-measure='waist']").length).toBe(0);
+    expect(screen.getByText(/The chart starts with your third reading/)).toBeTruthy();
     // Years on the x axis.
     expect(screen.getAllByText("2026").length).toBeGreaterThan(0);
   });
@@ -54,6 +56,7 @@ describe("Health", () => {
   test("Add posts the typed value as text", async () => {
     serve();
     renderPage(<Health />);
+    fireEvent.click(await screen.findByRole("button", { name: "Add weight" }));
     fireEvent.change(await screen.findByLabelText("Weight (kg)"), { target: { value: "70.5" } });
     fireEvent.click(screen.getByRole("button", { name: "Add weight" }));
     await waitFor(() => expect(posts.length).toBe(1));
@@ -69,6 +72,7 @@ describe("Health", () => {
     renderPage(<Health />);
     const list = await screen.findByRole("list", { name: "Recent weight readings" });
     expect(list).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Add weight" }));
     fireEvent.change(await screen.findByLabelText("Weight (kg)"), { target: { value: "70.1" } });
     fireEvent.change(screen.getAllByLabelText("Note (optional)")[0]!, { target: { value: "after the trip" } });
     fireEvent.click(screen.getByRole("button", { name: "Add weight" }));
@@ -81,7 +85,8 @@ describe("Health", () => {
     renderPage(<Health />);
     const list = await screen.findByRole("list", { name: "Recent weight readings" });
     const rows = within(list).getAllByRole("listitem");
-    expect(rows.map((r) => r.textContent)).toEqual(["13 Sep 2026 · 70.5 kgDelete", "13 Mar 2026 · 71.2 kgDelete", "13 Sep 2025 · 72.0 kgDelete"]);
+    expect(rows.map((r) => r.textContent)).toEqual(["13 Sep 2026 · 70.5 kg", "13 Mar 2026 · 71.2 kg", "13 Sep 2025 · 72.0 kg"]);
+    fireEvent.click(screen.getByRole("button", { name: "Tidy up weight readings" }));
     const del = within(rows[1]!).getByRole("button", { name: "Delete weight reading from 13 Mar 2026" });
     fireEvent.click(del);
     // The first tap only asks.

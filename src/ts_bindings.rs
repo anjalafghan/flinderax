@@ -305,6 +305,10 @@ types!(
     crate::http::week::FoodBody,
     crate::http::week::TargetsBody,
     crate::http::week::WeekSettingsOut,
+    crate::http::week::HabitDay,
+    crate::http::week::HabitYear,
+    crate::jar::api::calendar::CalendarDate,
+    crate::jar::api::calendar::CalendarOut,
     // The treat jar (Stage 4)
     crate::rules::money::treat_jar::TreatJarOut,
     crate::rules::money::treat_jar::SweepDue,

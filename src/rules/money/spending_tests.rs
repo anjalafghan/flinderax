@@ -2,7 +2,7 @@
 //! and the PF9 rule that an answered withdrawal counts once.
 
 use super::*;
-use crate::rules::money::input::{AnsweredBill, Bucket};
+use crate::rules::money::input::{AnsweredBill, Bucket, DatesIn};
 use crate::rules::money::test_fixtures::{commitment, fixture, HDFC, KOTAK};
 use time::macros::date;
 
@@ -261,4 +261,20 @@ fn an_extra_donation_keeps_its_tag_and_does_not_finish_the_scheduled_donation() 
     let s = seen(vec![extra, scheduled], vec![spread("donation", 100_000, "donation")], date!(2026 - 12 - 01), date!(2026 - 12 - 20));
     assert_eq!(s.spent, 50_000);
     assert_eq!(s.spread_paid, vec![("donation".into(), 77_500)]);
+}
+
+/// A stay paid for before the pay period and linked to one of this month's dates (22 Dec): it uses
+/// the Dates budget, and never hands the same amount back as personal money.
+#[test]
+fn a_date_paid_before_the_period_never_raises_personal_money() {
+    let mut i = super::super::test_fixtures::gold();
+    i.cards.clear();
+    i.bank_rows.push(tagged(i.today, 500_000, "shopping"));
+    i.dates = Some(DatesIn { own_paid: 0, carry: 0, budget: 1_600_000, partner_covers: 600_000, spent: 0 });
+    let before = super::super::plan(&i).spending;
+    i.dates = Some(DatesIn { own_paid: 0, carry: 0, budget: 1_600_000, partner_covers: 600_000, spent: 401_223 });
+    let after = super::super::plan(&i).spending;
+    assert!(before.personal_left_paise > 0 && before.spent_paise > 401_223, "the case is real: {before:?}");
+    assert_eq!(after.personal_left_paise, before.personal_left_paise);
+    assert_eq!(after.dates.unwrap().spent_paise, 401_223);
 }

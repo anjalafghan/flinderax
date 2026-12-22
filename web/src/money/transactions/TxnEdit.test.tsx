@@ -58,6 +58,7 @@ describe("Edit a hand-typed row", () => {
   test("sends only what changed, the amount as typed (the server reads the rupees)", async () => {
     serve();
     renderPage(<ul><TxnRow t={base} /></ul>);
+    fireEvent.click(screen.getByRole("button", { name: /^Category for / }));
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
     const form = screen.getByRole("form", { name: "Fix TEA STALL EXAMPLE" });
     fireEvent.change(within(form).getByLabelText("Amount (₹)"), { target: { value: "150.50" } });
@@ -72,18 +73,21 @@ describe("Edit a hand-typed row", () => {
   test("a bank row has no Edit", () => {
     serve();
     renderPage(<ul><TxnRow t={{ ...base, source: "sms" }} /></ul>);
+    fireEvent.click(screen.getByRole("button", { name: /^Category for / }));
     expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
   });
 
   test("a hand-typed card row has no Edit: its amount comes from the card's figures", () => {
     serve();
     renderPage(<ul><TxnRow t={{ ...base, card_id: "c1", account_id: null }} /></ul>);
+    fireEvent.click(screen.getByRole("button", { name: /^Category for / }));
     expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
   });
 
   test("Remember for this payee rides along with a re-file", async () => {
     serve();
     renderPage(<ul><TxnRow t={base} /></ul>);
+    fireEvent.click(screen.getByRole("button", { name: /^Category for / }));
     fireEvent.click(screen.getByRole("checkbox", { name: "Remember for this payee" }));
     fireEvent.change(screen.getByRole("combobox", { name: "Category for TEA STALL EXAMPLE" }), { target: { value: "groceries" } });
     await waitFor(() => expect(posts.length).toBe(1));
@@ -94,6 +98,7 @@ describe("Edit a hand-typed row", () => {
 test("an extra donation changes its funding only", async () => {
   serve();
   renderPage(<ul><TxnRow t={{ ...base, category: "donation", account_side: "spending" }} /></ul>);
+  fireEvent.click(screen.getByRole("button", { name: /^Category for / }));
   fireEvent.click(screen.getByRole("button", { name: /Pay from Myself/ }));
   await waitFor(() => expect(posts.length).toBe(1));
   expect(posts[0]!.body).toEqual({ txn_id: "t1", personal_extra: true });
@@ -113,6 +118,7 @@ describe("Household grocery claims", () => {
       });
       renderPage(<ul><TxnRow t={{ ...base, account_side: "spending", source: "sms",
         direction: credit ? "credit" : "debit", category: credit ? "income" : "groceries" }} /></ul>);
+      fireEvent.click(screen.getByRole("button", { name: /^Category for / }));
       fireEvent.click(await screen.findByRole("button", { name: new RegExp(label) }));
       await waitFor(() => expect(posts.length).toBe(1));
       expect(posts[0]!.url).toBe("/api/money/groceries");

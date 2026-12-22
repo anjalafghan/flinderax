@@ -1,3 +1,4 @@
+import { CardsSkeleton } from "@/components/ui/skeleton";
 import { Link, useSearchParams } from "react-router-dom";
 
 import { PageTitle } from "@/components/ui/page-title";
@@ -31,6 +32,7 @@ export default function Review() {
     <main id="main" tabIndex={-1} className="mx-auto flex w-full max-w-[1200px] flex-col gap-6 px-4 py-6 md:px-8 md:py-8">
       <PageTitle title="Month review" sub={r ? `${dayWords(r.start)} to ${dayWords(r.end)}` : undefined} />
       {q.error && <Panel role="alert">{q.error.message}</Panel>}
+      {q.isPending && <CardsSkeleton label="Loading the month" />}
       {r && (
         <>
           <Panel as="div" className="flex flex-col gap-2">

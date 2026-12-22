@@ -534,7 +534,9 @@ pub fn spending_of(input: &PlanInput, period: &Period, budget: &Budget, seen: &S
         let spent = input.dates.map_or(0, |d| d.spent.max(0));
         DatesSpending { allowance_paise: all, spent_paise: spent, left_paise: all.saturating_sub(spent) }
     });
-    let personal_spent = spent.saturating_sub(dates.map_or(0, |d| d.spent_paise)).max(0);
+    // One label per payment: Myself is your payments that are not a date's. What dates cost never
+    // comes into it, so linking one paid for last month can't hand money back.
+    let personal_spent = spent.saturating_sub(input.dates.map_or(0, |d| d.own_paid.max(0))).max(0);
 
     let before_tracking = match (tracked, cards.iter().filter_map(|c| c.tracked_since).min()) {
         (true, Some(b)) => scale(personal, (b - period.start).whole_days().clamp(0, period.days_total), period.days_total),

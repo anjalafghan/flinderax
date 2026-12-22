@@ -31,14 +31,15 @@ test("the total, each part once with where it lives, and what is promised beyond
   const parts = within(within(card).getByRole("list", { name: "What it is kept for" })).getAllByRole("link");
   expect(parts.map((l) => l.textContent)).toEqual([
     "Yours to spend₹0",
-    "Cards and bills₹33,605.14",
-    "Dates and trips₹5,779.60",
-    "Savings and goals₹24,136.74",
-    "On its way between accounts₹127.14",
-    "Locked deposits₹94,562",
+    "Cards and bills21%₹33,605.14",
+    "Dates and trips4%₹5,779.60",
+    "Savings and goals15%₹24,136.74",
+    "On its way between accounts<1%₹127.14",
+    "Locked deposits60%₹94,562",
+    // The shortage on its own row, in red, with the way to fix it; its sentence is what a screen reader hears.
+    "Promised, not there yet−₹23,427.28Fix ",
   ]);
   expect(within(card).getByRole("link", { name: /isn't in the bank yet/ }).getAttribute("href")).toBe("/money/goals");
-  expect(within(card).getByRole("button", { name: "Can I afford…?" })).toBeTruthy();
 });
 
 test("Today says a shortage once: in the card, not again as an alert", async () => {
@@ -58,7 +59,8 @@ test("Today says a shortage once: in the card, not again as an alert", async () 
   renderPage(<TodayPage />);
   await screen.findByText("1 withdrawal from Kotak to explain");
   expect(screen.queryByText(/tap to see why/)).toBeNull();
-  expect(screen.getAllByText(/isn't in the bank yet/)).toHaveLength(1);
+  expect(screen.getAllByRole("link", { name: /isn't in the bank yet/ })).toHaveLength(1);
+  expect(screen.getByRole("button", { name: "Can I afford…?" })).toBeTruthy();
 });
 
 test("a plan saved offline before the card existed shows none", () => {

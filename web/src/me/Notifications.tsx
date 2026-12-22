@@ -68,7 +68,7 @@ export function Notifications() {
 
   return (
     <section aria-labelledby="notify-h" className="flex flex-col gap-3">
-      <SectionHead id="notify-h" title="Notifications" note={s.subscribed ? "On" : undefined} />
+      <SectionHead className="sr-only" id="notify-h" title="Notifications" note={s.subscribed ? "On" : undefined} />
       <Panel as="div" className="flex flex-col gap-3">
         <p className="m-0 text-body-sm text-muted-foreground">
           A nudge each morning about today and each evening about tomorrow. It only counts things; it never shows names or amounts.

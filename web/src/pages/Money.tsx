@@ -1,3 +1,4 @@
+import { CardsSkeleton } from "@/components/ui/skeleton";
 import { Evidence } from "@/money/pots/Evidence";
 import { Locations } from "@/money/pots/Overview";
 import { HouseholdBalance } from "@/money/Groceries";
@@ -32,10 +33,12 @@ export default function MoneyPage() {
   return (
     <main id="main" tabIndex={-1} className="mx-auto flex w-full max-w-[1200px] flex-col gap-4 px-4 py-4 md:gap-6 md:px-8 md:py-8">
       {plan.error && <Panel role="alert">{plan.error.message}</Panel>}
+      {plan.isPending && <CardsSkeleton label="Loading your money" />}
       {plan.data && (
         <>
           <Headline plan={plan.data} />
           <DoThis plan={plan.data} />
+          <PasteText />
           <MoneyIn plan={plan.data} />
           <Questions />
           <Duplicates />
@@ -47,7 +50,6 @@ export default function MoneyPage() {
           <HouseholdBalance />
           <Locations plan={plan.data} />
           <MonthOrder steps={plan.data.order} />
-          <PasteText />
         </>
       )}
     </main>

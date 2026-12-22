@@ -56,8 +56,10 @@ describe("Managing a card", () => {
     expect(screen.getByText("Phone EMI")).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Not posted yet" })).toBeTruthy();
     expect(screen.getByText("Dinner")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Delete card" })).toBeTruthy();
+    // Deleting sits inside Edit, away from the figures.
+    expect(screen.queryByRole("button", { name: "Delete card" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Edit card" }));
+    expect(screen.getByRole("button", { name: "Delete card" })).toBeTruthy();
     expect((screen.getByRole("form", { name: "Edit Everyday Card" }).querySelector("input") as HTMLInputElement).value).toBe("Everyday Card");
   });
 });

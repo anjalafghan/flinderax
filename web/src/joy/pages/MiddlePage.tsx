@@ -1,3 +1,4 @@
+import { JarLoading } from "../components/JarLoading";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { QUEUED_NOTE } from "@/offline";
@@ -18,9 +19,7 @@ export default function MiddlePage() {
   });
   if (q.isPending)
     return (
-      <p className="loading" role="status">
-        Opening the jar…
-      </p>
+      <JarLoading>Opening the jar…</JarLoading>
     );
   if (q.isError)
     return (

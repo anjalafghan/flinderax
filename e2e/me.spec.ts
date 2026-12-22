@@ -8,7 +8,7 @@ import { BASE_URL } from "./playwright.config";
 test("a connector token is shown once, works with its scopes, and stops when revoked", async ({ page, context }) => {
   await register(page, uniqueName("me"));
   await page.goto("/me");
-  await expect(page.getByRole("heading", { name: "Claude connector" })).toBeVisible();
+  await page.getByRole("button", { name: /^Claude connector/ }).click();
   await expect(page.getByText(`Connector address: ${BASE_URL}/mcp`, { exact: true })).toBeVisible();
 
   await page.getByLabel("Name").fill("E2E laptop");
@@ -39,6 +39,7 @@ test("a connector token is shown once, works with its scopes, and stops when rev
   await expect(page.getByText(token)).toHaveCount(0);
   // After a reload the list says when the token was used, and still never shows it.
   await page.reload();
+  await page.getByRole("button", { name: /^Claude connector/ }).click();
   await expect(page.getByText("E2E laptop · Read money, Read Dates · last used just now")).toBeVisible();
   expect(await page.content()).not.toContain(token);
 
@@ -59,7 +60,7 @@ test("a connector token is shown once, works with its scopes, and stops when rev
 test("the bank-texts key: a confirm, then shown once", async ({ page }) => {
   await register(page, uniqueName("mekey"));
   await page.goto("/me");
-  await expect(page.getByRole("heading", { name: "Bank texts" })).toBeVisible();
+  await page.getByRole("button", { name: /^Bank texts/ }).click();
   await expect(page.getByText("No text yet")).toBeVisible();
 
   // The first key: nothing stops working, so no confirm.
@@ -74,6 +75,7 @@ test("the bank-texts key: a confirm, then shown once", async ({ page }) => {
   });
   expect(hook.status()).toBe(200);
   await page.reload();
+  await page.getByRole("button", { name: /^Bank texts/ }).click();
   await expect(page.getByText("Last text just now")).toBeVisible();
 
   // A second key asks first, and the old one stops.

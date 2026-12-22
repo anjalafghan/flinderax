@@ -1,5 +1,6 @@
 import { useState } from "react";
 
+import { AskForm } from "@/components/ui/ask-form";
 import { Button } from "@/components/ui/button";
 import { ConfirmButton } from "@/components/ui/confirm-button";
 import { Input } from "@/components/ui/input";
@@ -52,7 +53,7 @@ function IncomeForm({
   accounts: AccountOut[];
   submitLabel: string;
   write: ReturnType<typeof useCreateIncome> | ReturnType<typeof useUpdateIncome>;
-  onSubmit: (body: IncomeBody, clear: () => void) => void;
+  onSubmit: (body: IncomeBody) => void;
   onCancel?: () => void;
 }) {
   const [f, setF] = useState(initial);
@@ -63,7 +64,7 @@ function IncomeForm({
     const body = check(f);
     if (typeof body === "string") return setError(body);
     setError(null);
-    onSubmit(body, () => setF(blank));
+    onSubmit(body);
   };
   return (
     <form onSubmit={submit} noValidate aria-label={name} className="flex flex-col gap-3">
@@ -177,7 +178,7 @@ export function IncomeSection() {
       <SectionHead id="income-h" title="Income" />
       <Panel as="div" className="flex flex-col gap-4">
         <p className="m-0 text-body-sm text-muted-foreground">Your next payday sets the "until" date for what is left to spend.</p>
-        {incomes && incomes.length === 0 && <p className="m-0 text-body-md text-muted-foreground">No income yet. Add your salary below.</p>}
+        {incomes && incomes.length === 0 && <p className="m-0 text-body-md text-muted-foreground">No income yet. Add your salary.</p>}
         {incomes && incomes.length > 0 && (
           <ul className="m-0 flex list-none flex-col divide-y divide-separator p-0">
             {incomes.map((i) => (
@@ -186,14 +187,11 @@ export function IncomeSection() {
           </ul>
         )}
         <div className="border-t border-separator pt-4">
-          <IncomeForm
-            name="Add income"
-            initial={blank}
-            accounts={accounts}
-            submitLabel="Add income"
-            write={create}
-            onSubmit={(body, clear) => create.submit(body, clear)}
-          />
+          <AskForm label="Add income">
+            {(close) => (
+              <IncomeForm name="Add income" initial={blank} accounts={accounts} submitLabel="Add income" write={create} onSubmit={(body) => create.submit(body, close)} />
+            )}
+          </AskForm>
         </div>
       </Panel>
     </section>

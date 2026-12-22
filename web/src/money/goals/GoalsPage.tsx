@@ -1,3 +1,4 @@
+import { CardsSkeleton } from "@/components/ui/skeleton";
 import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -253,6 +254,7 @@ export default function GoalsPage() {
             {goals.error.message}
           </p>
         )}
+        {goals.isPending && <CardsSkeleton label="Loading goals" />}
         {goals.data && list.length > 0 && <Summary out={goals.data} />}
         {goals.data && <FundingGaps recovery={goals.data.recovery} />}
         {goals.data && list.length === 0 && !adding && <p className="m-0 text-body-md text-muted-foreground">No goals yet.</p>}

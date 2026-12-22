@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-import { PillLink } from "@/components/ui/panel";
+import { BackLink } from "@/components/ui/panel";
 import FixedPage from "@/money/fixed/FixedPage";
 import GoalsPage from "@/money/goals/GoalsPage";
 import PlanPage from "@/money/plan/PlanPage";
@@ -9,11 +9,9 @@ import PlanPage from "@/money/plan/PlanPage";
 function SubPage({ title, children }: { title?: string; children: ReactNode }) {
   return (
     <main id="main" tabIndex={-1} className="mx-auto flex w-full max-w-[1200px] flex-col gap-6 px-4 py-6 md:px-8 md:py-8">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        {title ? <h1 className="m-0 text-page-title text-foreground">{title}</h1> : <span />}
-        <PillLink to="/money" className="min-h-11">
-          Back to Money
-        </PillLink>
+      <div className="flex flex-col gap-1">
+        <BackLink to="/money/budget">Budget</BackLink>
+        {title && <h1 className="m-0 text-page-title text-foreground">{title}</h1>}
       </div>
       {children}
     </main>

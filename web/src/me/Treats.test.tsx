@@ -109,7 +109,7 @@ describe("Treats", () => {
     renderPage(<Treats />);
     const c = await screen.findByRole("listitem", { name: "Treat C" });
     fireEvent.click(within(c).getByRole("button", { name: "Edit" }));
-    expect((within(c).getByLabelText("Rupees in the jar it waits for") as HTMLInputElement).value).toBe("500");
+    expect((within(c).getByLabelText(/^Rupees in the jar it waits for/) as HTMLInputElement).value).toBe("500");
     fireEvent.click(within(c).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(posts.length).toBe(1));
     expect(posts[0]).toEqual({ url: "/api/treats/update", body: { treat_id: "t3", name: "Treat C", kind: "free", unlock_jar: "500" } });

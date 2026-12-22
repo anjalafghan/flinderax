@@ -561,6 +561,10 @@ pub struct BillSetAside {
 /// gone on dates so far.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct DatesIn {
+    /// Your own payments of this pay period filed as Dates, or linked to one: what of your spending
+    /// is not Myself's (ruling 2026-12-22-one-label). Never worked out from `spent`, which counts
+    /// dates by their month and holds costs you did not pay in this period, or at all.
+    pub own_paid: i64,
     /// Previously funded shared money. Neither partner owes it again.
     pub carry: i64,
     pub budget: i64,
@@ -705,7 +709,7 @@ impl PlanInput {
         self.bank_rows.iter().filter(|r| {
             r.on >= first && r.on <= self.today && !r.debit && !r.moved && !r.pass_through && r.account_id == account
                 && r.on.day() >= self.settings.household.pays_next_month_from_day
-                && self.incomes.iter().any(|i| i.cutover.is_some() && i.account_id.as_deref() == Some(account) && i.amount == r.amount)
+                && self.incomes.iter().any(|i| i.cutover.is_some() && i.account_id.as_deref() == Some(account) && r.amount >= i.amount.saturating_mul(3) / 5)
         }).map(|r| r.amount.max(0)).fold(0i64, i64::saturating_add)
     }
 

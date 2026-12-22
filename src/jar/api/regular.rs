@@ -154,6 +154,7 @@ pub fn router() -> Router<AppState> {
         .route("/nights/{id}/delete", post(delete_night))
         .route("/nights/{id}/photo", post(upload_photo).layer(DefaultBodyLimit::max(photos::MAX_UPLOAD_BYTES + 64 * 1024)))
         .route("/nights/{id}/photo/delete", post(delete_photo))
+        .route("/calendar/{month}", get(super::calendar::page))
         .route("/year", get(year::current))
         .route("/year/{year}", get(year::page))
         .route("/year/{year}/{month}", get(month::page))

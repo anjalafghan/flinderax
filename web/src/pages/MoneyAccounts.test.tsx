@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within, fireEvent } from "@testing-library/react";
 
 import { plan } from "@/money/pots/testData";
 import { mockApi, renderPage } from "@/test/page";
@@ -61,6 +61,11 @@ describe("Money, Accounts", () => {
     expect(jump.getAttribute("href")).toBe("#new-account");
     const section = screen.getByRole("region", { name: "Add or edit an account" });
     expect(section.id).toBe("add-account");
-    expect(within(section).getByRole("form", { name: "Add account" }).id).toBe("new-account");
+    // The page is for reading: the form waits for the button.
+    expect(within(section).queryByRole("form")).toBeNull();
+    const ask = within(section).getByRole("button", { name: "Add an account" });
+    expect(ask.parentElement!.id).toBe("new-account");
+    fireEvent.click(ask);
+    expect(within(section).getByRole("form", { name: "Add account" })).toBeTruthy();
   });
 });

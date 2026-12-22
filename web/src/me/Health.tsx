@@ -1,5 +1,7 @@
+import { CardsSkeleton } from "@/components/ui/skeleton";
 import { useState, type FormEvent } from "react";
 
+import { AskForm } from "@/components/ui/ask-form";
 import { ConfirmButton } from "@/components/ui/confirm-button";
 import { Input } from "@/components/ui/input";
 import { PageTitle } from "@/components/ui/page-title";
@@ -64,25 +66,38 @@ export function Chart({ measure, label, unit, points }: { measure: string; label
 type Body = { kind: string; measured_on: string; value?: string; note?: string };
 type DeleteBody = { mark_id: string };
 
+/** One measure: its figure and chart, "Add weight" for a new one, and the last readings to tidy up. */
 function Add({ kind, label, unit, points }: { kind: "weight" | "waist"; label: string; unit: string; points: Point[] }) {
   const write = usePost<Body>(healthKey);
   const [value, setValue] = useState("");
   const [on, setOn] = useState(() => localDay());
   const [note, setNote] = useState("");
   const remove = usePost<DeleteBody>(healthKey);
-  const submit = async (e: FormEvent) => {
+  const [tidy, setTidy] = useState(false);
+  const submit = async (e: FormEvent, close: () => void) => {
     e.preventDefault();
     if (value.trim() && (await write.send("/api/health/add", { kind, measured_on: on, value: value.trim(), ...(note.trim() ? { note: note.trim() } : {}) }))) {
       setValue("");
       setNote("");
+      close();
     }
   };
   const last = points[points.length - 1];
   return (
     <Panel as="div" className="flex flex-col gap-3">
       <SectionHead title={label} note={last ? `${tenths(last.value_x10)} ${unit}` : undefined} as="h3" />
-      <Chart measure={kind} label={label} unit={unit} points={points} />
-      <form onSubmit={submit} className="flex flex-wrap items-end gap-3">
+      {/* One or two readings are a figure, not a trend: the chart comes with the third. */}
+      {points.length > 0 && points.length < 3 ? (
+        <p className="m-0 flex items-baseline gap-2">
+          <span className="font-metric text-metric-xl tabular-nums">{tenths(last!.value_x10)}</span>
+          <span className="text-body-sm text-muted-foreground">{`${unit} on ${longDay(last!.on)}. The chart starts with your third reading.`}</span>
+        </p>
+      ) : (
+        <Chart measure={kind} label={label} unit={unit} points={points} />
+      )}
+      <AskForm label={`Add ${kind}`}>
+        {(close) => (
+      <form aria-label={`Add ${kind}`} onSubmit={(e) => void submit(e, close)} className="flex flex-wrap items-end gap-3">
         <label className="flex w-32 flex-col gap-1 text-label-sm text-muted-foreground">
           {`${label} (${unit})`}
           <Input inputMode="decimal" value={value} onChange={(e) => setValue(e.target.value)} placeholder="70.5" />
@@ -99,6 +114,8 @@ function Add({ kind, label, unit, points }: { kind: "weight" | "waist"; label: s
           {`Add ${kind}`}
         </button>
       </form>
+        )}
+      </AskForm>
       {points.length > 0 && (
         <ul aria-label={`Recent ${label.toLowerCase()} readings`} className="m-0 flex list-none flex-col divide-y divide-separator p-0">
           {[...points]
@@ -109,12 +126,17 @@ function Add({ kind, label, unit, points }: { kind: "weight" | "waist"; label: s
                 <span>
                   {longDay(p.on)} · <span className="font-mono tabular-nums">{`${tenths(p.value_x10)} ${unit}`}</span>
                 </span>
-                <ConfirmButton size="sm" aria-label={`Delete ${label.toLowerCase()} reading from ${longDay(p.on)}`} disabled={remove.isPending} confirmLabel="Delete it?" onConfirm={() => void remove.send("/api/health/delete", { mark_id: p.mark_id })}>
+                {tidy && <ConfirmButton size="sm" aria-label={`Delete ${label.toLowerCase()} reading from ${longDay(p.on)}`} disabled={remove.isPending} confirmLabel="Delete it?" onConfirm={() => void remove.send("/api/health/delete", { mark_id: p.mark_id })}>
                   Delete
-                </ConfirmButton>
+                </ConfirmButton>}
               </li>
             ))}
         </ul>
+      )}
+      {points.length > 0 && (
+        <button type="button" className={`${pillClass} self-start`} aria-expanded={tidy} aria-label={`${tidy ? "Done tidying" : "Tidy up"} ${label.toLowerCase()} readings`} onClick={() => setTidy(!tidy)}>
+          {tidy ? "Done" : "Tidy up"}
+        </button>
       )}
       {[write.error, remove.error].map(
         (err, i) =>
@@ -171,6 +193,7 @@ export default function Health() {
       <PageTitle title="Health" sub={h?.due ?? (h ? "Up to date" : undefined)} />
       {q.error && <Panel role="alert">{q.error.message}</Panel>}
       {h?.next_due && <p className="m-0 text-body-md text-muted-foreground">{`Next weigh-in by ${longDay(h.next_due)}`}</p>}
+      {q.isPending && <CardsSkeleton label="Loading health" />}
       {h && (
         <div className="grid gap-3 md:grid-cols-2">
           <Add kind="weight" label="Weight" unit="kg" points={h.weight} />

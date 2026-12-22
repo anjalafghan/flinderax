@@ -218,9 +218,20 @@
   justify-content: center;
 }
 .joy .loading {
-  padding: 40px 0;
-  text-align: center;
-  color: var(--ink-soft);
+  display: grid;
+  min-height: 60vh;
+  place-items: center;
+  /* A page that opens at once never flashes it. */
+  animation: skeleton-in 0.25s ease 0.18s both;
+}
+.joy .jar-outline {
+  width: 96px;
+  fill: none;
+  stroke: var(--ink-soft);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.45;
 }
 .joy .top .wordmark {
   display: none;

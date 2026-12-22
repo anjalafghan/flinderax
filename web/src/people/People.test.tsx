@@ -99,6 +99,7 @@ describe("People", () => {
     const out = list([]);
     serve(out, out);
     renderPage(<People />);
+    fireEvent.click(await screen.findByRole("button", { name: "Add a person" }));
     fireEvent.change(await screen.findByLabelText("Name"), { target: { value: "Friend N" } });
     fireEvent.change(screen.getByLabelText("Circle"), { target: { value: "friend" } });
     fireEvent.click(screen.getByRole("button", { name: "Add person" }));
@@ -110,6 +111,7 @@ describe("People", () => {
     const out = list([]);
     serve(out, out);
     renderPage(<People />);
+    fireEvent.click(await screen.findByRole("button", { name: "Add a person" }));
     fireEvent.change(await screen.findByLabelText("Name"), { target: { value: "Friend N" } });
     fireEvent.change(screen.getByLabelText("Note (optional)"), { target: { value: "Met at the wedding" } });
     fireEvent.click(screen.getByRole("button", { name: "Add person" }));

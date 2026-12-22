@@ -9,6 +9,7 @@ test("add a person every 30 days, tap Caught up, and the row reads due in 30 day
   await page.goto("/people");
   await expect(page.getByRole("heading", { name: "People", level: 1 })).toBeVisible();
 
+  await page.getByRole("button", { name: "Add a person" }).click();
   await page.getByLabel("Name", { exact: true }).fill("Friend A");
   await page.getByLabel("Catch up every (days)").fill("30");
   await page.getByRole("button", { name: "Add person" }).click();
@@ -19,13 +20,14 @@ test("add a person every 30 days, tap Caught up, and the row reads due in 30 day
   await expect(row).toContainText("due in 30 days");
 });
 
-test("health: a weight typed as text lands in the chart", async ({ page }) => {
+test("health: a weight typed as text is the figure shown", async ({ page }) => {
   await register(page, uniqueName("health"));
   await page.goto("/me/health");
   await expect(page.getByRole("heading", { name: "Health", level: 1 })).toBeVisible();
   await expect(page.getByText("Add your weight and waist to start")).toBeVisible();
-  await page.getByLabel("Weight (kg)").fill("70.5");
   await page.getByRole("button", { name: "Add weight" }).click();
-  await expect(page.locator("circle[data-measure='weight']")).toHaveCount(1);
-  await expect(page.locator("circle[data-measure='weight']")).toHaveAttribute("data-value", "705");
+  await page.getByLabel("Weight (kg)").fill("70.5");
+  await page.getByRole("form", { name: "Add weight" }).getByRole("button", { name: "Add weight" }).click();
+  await expect(page.getByText(/The chart starts with your third reading/)).toBeVisible();
+  await expect(page.getByRole("list", { name: "Recent weight readings" }).getByRole("listitem")).toHaveText(/70\.5 kg/);
 });

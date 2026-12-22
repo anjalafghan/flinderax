@@ -1,6 +1,8 @@
 // Our museum: every keepsake in the jar in one place. What we've kept is on display, in its case,
 // with its photo tucked behind and our note on the placard; everything else waits as a grey shape,
 // still in the jar, so you can see what each slip will bring home.
+import { MoreList } from "../components/MoreList";
+import { JarLoading } from "../components/JarLoading";
 import { useMemo } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
@@ -62,9 +64,7 @@ export default function MuseumPage() {
 
   if (kept.isPending || slips.isPending)
     return (
-      <p className="loading" role="status">
-        Unlocking the museum…
-      </p>
+      <JarLoading>Unlocking the museum…</JarLoading>
     );
   if (kept.isError || slips.isError) {
     return (
@@ -94,18 +94,7 @@ export default function MuseumPage() {
           <strong>{waiting}</strong> still in the jar
         </p>
         {total > 0 && (
-          <p
-            className="mu-shelf"
-            role="img"
-            aria-label={`${display.length} of ${total} keepsakes collected`}
-          >
-            {Array.from({ length: total }, (_, i) => (
-              <span
-                key={i}
-                className={i < display.length ? "is-in" : undefined}
-              />
-            ))}
-          </p>
+          <progress className="mu-bar" aria-label={`${display.length} of ${total} keepsakes collected`} value={display.length} max={total} />
         )}
       </header>
 
@@ -187,8 +176,10 @@ export default function MuseumPage() {
               <h3 className="mu-group-h">
                 {g.label} <span>{g.items.length}</span>
               </h3>
+              <MoreList items={g.items} first={6} what={g.label}>
+                {(some) => (
               <ul className="mu-ghosts">
-                {g.items.map(({ a, scene }) => (
+                {some.map(({ a, scene }) => (
                   <li key={a.id}>
                     <Link
                       to={`/joy/slips/${a.id}`}
@@ -200,6 +191,8 @@ export default function MuseumPage() {
                   </li>
                 ))}
               </ul>
+                )}
+              </MoreList>
             </div>
           ))}
         </section>

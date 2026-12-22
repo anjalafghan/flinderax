@@ -1,5 +1,6 @@
 import { useState } from "react";
 
+import { AskForm } from "@/components/ui/ask-form";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -81,7 +82,7 @@ const blank = {
   locked: true,
 };
 
-function AddAccount() {
+function AddAccount({ onDone }: { onDone: () => void }) {
   const [f, setF] = useState(blank);
   const [error, setError] = useState<string | null>(null);
   const create = useCreateAccount();
@@ -111,10 +112,10 @@ function AddAccount() {
       if (f.dates) body.purpose = "dates";
       if (!f.locked) body.locked = false;
     }
-    create.submit(body, () => setF(blank));
+    create.submit(body, onDone);
   };
   return (
-    <form id="new-account" onSubmit={submit} noValidate aria-label="Add account" className="flex scroll-mt-20 flex-col gap-3">
+    <form onSubmit={submit} noValidate aria-label="Add account" className="flex flex-col gap-3">
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div className="flex min-w-0 flex-col gap-1.5">
           <Label htmlFor="add-account-name">Name</Label>
@@ -276,24 +277,28 @@ function AccountRow({ a }: { a: AccountOut }) {
  * names its texts call it, since they print no digits; its payments are spending, and money into it
  * is a top-up of your own.
  */
-/** Every account with its Edit, then the add form. On Money › Accounts as "Add or edit an account". */
+/** Under Money › Accounts: a new account, and what an account is called and used for. Both wait to be asked, since the page already shows every account and its balance. */
 export function AccountsSection() {
   const { data: accounts } = useAccounts();
   return (
     <section id="add-account" aria-labelledby="add-account-h" className="flex scroll-mt-4 flex-col gap-3">
       <SectionHead id="add-account-h" title="Add or edit an account" />
       <Panel as="div" className="flex flex-col gap-4">
-        {accounts && accounts.length === 0 && <p className="m-0 text-body-md text-muted-foreground">No accounts yet. Add your bank account below.</p>}
+        {accounts && accounts.length === 0 && <p className="m-0 text-body-md text-muted-foreground">No accounts yet. Add your bank account.</p>}
+        <AskForm label="Add an account" id="new-account">
+          {(close) => <AddAccount onDone={close} />}
+        </AskForm>
         {accounts && accounts.length > 0 && (
-          <ul className="m-0 flex list-none flex-col divide-y divide-separator p-0">
-            {accounts.map((a) => (
-              <AccountRow key={a.account_id} a={a} />
-            ))}
-          </ul>
+          <AskForm label="Edit an account" plus={false}>
+            {() => (
+              <ul className="m-0 flex list-none flex-col divide-y divide-separator p-0">
+                {accounts.map((a) => (
+                  <AccountRow key={a.account_id} a={a} />
+                ))}
+              </ul>
+            )}
+          </AskForm>
         )}
-        <div className="border-t border-separator pt-4">
-          <AddAccount />
-        </div>
       </Panel>
     </section>
   );

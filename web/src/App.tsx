@@ -44,7 +44,10 @@ function Shell() {
     <>
       <Nav />
       <RouteBoundary resetKey={pathname}>
-        <Outlet />
+        {/* A page's code loads inside the shell, so the menus stay where they are. */}
+        <Suspense fallback={<PageSkeleton />}>
+          <Outlet />
+        </Suspense>
       </RouteBoundary>
     </>
   );

@@ -1,3 +1,5 @@
+import { MoreList } from "../components/MoreList";
+import { JarLoading } from "../components/JarLoading";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { StarterPacks } from "../components/StarterPacks";
 import { Link } from "react-router-dom";
@@ -11,7 +13,7 @@ import {
   restoreSlip,
   type ActivityView,
 } from "../api";
-import { filterGroups, slipsWord } from "../slips";
+import { ANY, type Narrow, filterGroups, slipsWord } from "../slips";
 import { createUndoTimer } from "../undo";
 import { ErrorState } from "../components/ErrorState";
 import { errText, useBusy } from "../components/useBusy";
@@ -47,6 +49,7 @@ export default function SlipsPage() {
   const q = useQuery({ queryKey: keys.slips, queryFn: getSlips });
   const { busy, run } = useBusy();
   const [query, setQuery] = useState("");
+  const [by, setBy] = useState<Narrow>(ANY);
   const [leaving, setLeaving] = useState<number | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
   const [error, setError] = useState("");
@@ -200,9 +203,7 @@ export default function SlipsPage() {
 
   if (q.isPending)
     return (
-      <p className="loading" role="status">
-        Opening the slips…
-      </p>
+      <JarLoading>Opening the slips…</JarLoading>
     );
   if (q.isError) {
     return (
@@ -216,12 +217,15 @@ export default function SlipsPage() {
   }
 
   const { groups, archived, total } = q.data;
-  const searching = query.trim() !== "";
-  const { shown, total: matched } = filterGroups(groups, query);
+  const lengths = [...new Set(groups.flatMap((g) => g.items.map((a) => a.duration)))].filter(Boolean);
+  const searching = query.trim() !== "" || by.upTo !== null || by.length !== "";
+  const { shown, total: matched } = filterGroups(groups, query, by);
   const status = !searching
     ? ""
     : matched === 0
-      ? `Nothing in the jar matches “${query.trim()}”.`
+      ? query.trim()
+        ? `Nothing in the jar matches “${query.trim()}”.`
+        : "Nothing in the jar fits that."
       : matched === 1
         ? "1 slip matches"
         : `${matched} slips match`;
@@ -359,6 +363,27 @@ export default function SlipsPage() {
                 {status}
               </p>
             </div>
+            <div className="slip-filters" role="group" aria-label="Narrow the slips">
+              <select aria-label="Cost" value={by.upTo ?? ""} onChange={(e) => setBy({ ...by, upTo: e.target.value === "" ? null : Number(e.target.value) })}>
+                <option value="">Any cost</option>
+                <option value="0">Free</option>
+                <option value="500">Up to ₹500</option>
+                <option value="1500">Up to ₹1,500</option>
+                <option value="3000">Up to ₹3,000</option>
+              </select>
+              <select aria-label="Length" value={by.length} onChange={(e) => setBy({ ...by, length: e.target.value })}>
+                <option value="">Any length</option>
+                {lengths.map((l) => (
+                  <option key={l} value={l}>
+                    {l}
+                  </option>
+                ))}
+              </select>
+              <select aria-label="Order" value={by.cheapest ? "cheapest" : ""} onChange={(e) => setBy({ ...by, cheapest: e.target.value !== "" })}>
+                <option value="">Jar order</option>
+                <option value="cheapest">Cheapest first</option>
+              </select>
+            </div>
 
             {!searching && (
               <p className="slips-hint soft">
@@ -384,14 +409,16 @@ export default function SlipsPage() {
                       : `${group.items.length} ${slipsWord(group.items.length)}`}
                   </span>
                 </h2>
+                <MoreList key={searching ? "found" : "all"} items={items} first={12} what={group.label}>
+                  {(some) => (
                 <ul
                   className="stack"
                   role="list"
                   style={{
-                    containIntrinsicSize: `auto ${group.items.length * (group.key === "home" || group.key === "apart" ? 104 : 138) + 32}px`,
+                    containIntrinsicSize: `auto ${some.length * (group.key === "home" || group.key === "apart" ? 104 : 138) + 32}px`,
                   }}
                 >
-                  {items.map((a, i) => (
+                  {some.map((a, i) => (
                     <li
                       key={a.id}
                       className={`slip grain${leaving === a.id ? " leaving" : ""}`}
@@ -503,6 +530,8 @@ export default function SlipsPage() {
                     </li>
                   ))}
                 </ul>
+                  )}
+                </MoreList>
               </section>
             ))}
           </>

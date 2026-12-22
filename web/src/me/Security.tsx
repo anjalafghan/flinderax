@@ -44,7 +44,7 @@ export function Security() {
 
   return (
     <section aria-labelledby="security-h" className="flex flex-col gap-3">
-      <SectionHead id="security-h" title="Password and sessions" />
+      <SectionHead className="sr-only" id="security-h" title="Password and sessions" />
       <Panel as="div" className="flex flex-col gap-4">
         <form
           aria-label="Change password"

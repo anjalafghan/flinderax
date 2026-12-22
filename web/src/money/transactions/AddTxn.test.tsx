@@ -9,6 +9,7 @@ const realFetch = globalThis.fetch;
 
 type Post = { url: string; body: Record<string, unknown>; key: string | null };
 let posts: Post[];
+let closed: boolean[];
 
 function serve(reply: { status: number; body: unknown } = { status: 200, body: { txn_id: "new1" } }) {
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -32,6 +33,7 @@ function serve(reply: { status: number; body: unknown } = { status: 200, body: {
 
 beforeEach(() => {
   posts = [];
+  closed = [];
 });
 afterEach(() => {
   cleanup();
@@ -39,8 +41,7 @@ afterEach(() => {
 });
 
 async function open() {
-  renderPage(<AddTxn />);
-  fireEvent.click(await screen.findByRole("button", { name: "Add a transaction" }));
+  renderPage(<AddTxn onClose={(added) => closed.push(added)} />);
   await screen.findByRole("option", { name: "Wallet" });
 }
 
@@ -65,6 +66,7 @@ describe("Add a transaction", () => {
       account_id: "cash1",
     });
     expect(posts[0]!.key).toBeTruthy();
+    await waitFor(() => expect(closed).toEqual([true]));
   });
 
   test("received, on a card, in another category", async () => {

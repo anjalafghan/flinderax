@@ -67,6 +67,7 @@ describe("PlanPage", () => {
   test("a new income is added with the rupees as typed and a day", async () => {
     const posts = serve([]);
     renderPage(<PlanPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Add income" }));
     const form = await screen.findByRole("form", { name: "Add income" });
     fireEvent.change(within(form).getByLabelText("Name"), { target: { value: "Rent in" } });
     fireEvent.change(within(form).getByLabelText("Amount"), { target: { value: "12000" } });

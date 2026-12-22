@@ -196,6 +196,8 @@ describe("Claude connector", () => {
   test("Recent changes by tokens: the newest 10, with method, route, status and when", async () => {
     serve();
     renderPage(<Connector />);
+    // The raw log waits behind a button.
+    fireEvent.click(await screen.findByRole("button", { name: "What tokens changed" }));
     expect(await screen.findByRole("heading", { name: "Recent changes by tokens" })).toBeTruthy();
     const rows = await screen.findAllByRole("listitem", { name: /^(POST)/ });
     expect(rows.length).toBe(10);

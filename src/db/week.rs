@@ -71,6 +71,35 @@ async fn first_tick(conn: &mut SqliteConnection, user_id: &str) -> sqlx::Result<
     Ok(day.as_deref().and_then(parse_ymd_prefix))
 }
 
+/// The days of `year` with a gym or eating answer or a date, up to `today`, and the first year with
+/// any. Dates are your couple's kept ones, never a surprise still sealed from you.
+pub async fn habit_year(db: &sqlx::SqlitePool, user_id: &str, year: i32, today: Date, offset_minutes: i64) -> sqlx::Result<(i32, Vec<crate::http::week::HabitDay>)> {
+    const DAYS: &str = "
+        WITH d(day, gym, healthy, dates) AS (
+          SELECT day, CASE WHEN habit = 'gym' THEN done END, CASE WHEN habit = 'healthy' THEN done END, 0 FROM week_ticks WHERE user_id = ?1
+          UNION ALL
+          SELECT date(COALESCE(h.planned_at, h.picked_at) + ?2 * 60, 'unixepoch'), NULL, NULL, 1
+            FROM joy_history h JOIN couples c ON c.couple_id = h.couple_id
+           WHERE h.outcome = 'did_it' AND (c.user_0 = ?1 OR c.user_1 = ?1)
+             AND (h.surprise = 0 OR h.revealed = 1 OR h.drawn_by = CASE WHEN c.user_0 = ?1 THEN 0 ELSE 1 END))";
+    let first: Option<i32> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!("{DAYS} SELECT CAST(substr(MIN(day), 1, 4) AS INTEGER) FROM d WHERE day <= ?3")))
+        .bind(user_id)
+        .bind(offset_minutes)
+        .bind(today.to_string())
+        .fetch_one(db)
+        .await?;
+    let days = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "{DAYS} SELECT day, MAX(gym) AS gym, MAX(healthy) AS healthy, MAX(dates) AS dates FROM d WHERE day <= ?3 AND substr(day, 1, 4) = ?4 GROUP BY day ORDER BY day"
+    )))
+    .bind(user_id)
+    .bind(offset_minutes)
+    .bind(today.to_string())
+    .bind(year.to_string())
+    .fetch_all(db)
+    .await?;
+    Ok((first.unwrap_or(year), days))
+}
+
 /// The ticks in `[from, today]`.
 async fn ticks(conn: &mut SqliteConnection, user_id: &str, from: Date, today: Date) -> sqlx::Result<Vec<TickIn>> {
     let rows: Vec<(String, String, bool)> = sqlx::query_as("SELECT day, habit, done FROM week_ticks WHERE user_id = ? AND day >= ? AND day <= ? ORDER BY day, habit")

@@ -26,6 +26,7 @@
 //! - a regular's night photo: signed over `/api/dates/nights/{id}/photo?v=..` and served, public,
 //!   at `GET /api/public/dates/nights/{id}/photo?v=..&exp=..&sig=..` (see [`regular::public_link`]).
 
+pub mod calendar;
 pub mod dayplan;
 pub mod decide;
 pub mod envelope;

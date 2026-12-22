@@ -395,8 +395,8 @@ async fn a_cancelled_date_is_not_offered() {
     assert!(g[0]["dates"].as_array().unwrap().is_empty(), "{g:?}");
 }
 
-/// Preflight M2: a date is counted in its own calendar month for Dates, whatever pay period its
-/// payments fall in, so a group on 30 Nov lands in November's Dates spending.
+/// A payment counts in the calendar month it was paid, whatever pay period that falls in, so a group
+/// on 30 Nov lands in November's Dates spending.
 #[tokio::test]
 async fn a_group_on_the_last_of_the_month_counts_in_that_month() {
     let t = app().await;
@@ -555,4 +555,38 @@ async fn the_dates_pot_counts_dates_payments_still_waiting_for_a_date() {
     let r = confirm(&t, &p.a, json!({"txn_ids": ["w-1", "w-2", "w-3"], "history_id": kept})).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.text);
     assert_eq!(dates_spent(&t, &p.a).await, waiting);
+}
+
+/// 22 Dec: a stay paid on 28 Nov, before the pay period, linked to a December date. It is November's
+/// money: neither December's Dates pot nor personal money moves, and the date shows its whole cost.
+#[tokio::test]
+async fn linking_a_payment_from_before_the_pay_period_leaves_personal_money_alone() {
+    let t = app().await;
+    let p = pair(&t).await;
+    t.exec(&format!("INSERT INTO income_sources (income_id, user_id, label, amount_paise, day_of_month, account_id, created_at) VALUES ('gp-{0}', '{0}', 'Salary', 7486700, 30, 'acc-{0}', '2026-01-01T00:00:00Z')", p.a_id)).await;
+    t.exec(&format!("INSERT INTO joy_settings (couple_id, key, value) VALUES ('{}', 'monthly_budget', '1600000')", p.couple)).await;
+    t.exec(&format!("DELETE FROM cards WHERE user_id = '{}'", p.a_id)).await;
+    let acc = format!("acc-{}", p.a_id);
+    txn(&t, &p.a_id, "gp-shop", D, 500_000, "shopping", false).await;
+    txn(&t, &p.a_id, "gp-dinner", D, 100_000, "dates", false).await;
+    txn(&t, &p.a_id, "gp-stay", "2026-11-28", 401_223, "dates", false).await;
+    let spending = async || {
+        let r = get_as(&t, "/api/dashboard/summary", &p.a).await;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+        (r.json["spending"]["personal_left_paise"].as_i64().unwrap(), r.json["spending"]["dates"]["spent_paise"].as_i64().unwrap())
+    };
+    let before = spending().await;
+    let r = confirm(&t, &p.a, json!({"txn_ids": ["gp-dinner"], "title": "A stay", "on": D})).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(spending().await, before, "{acc}: a payment of this period moves nothing");
+    let id = r.json["history_id"].as_i64().unwrap();
+    let r = confirm(&t, &p.a, json!({"txn_ids": ["gp-stay"], "history_id": id})).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    let after = spending().await;
+    assert!(before.0 > 0);
+    assert_eq!(after, before);
+    let cost = t.scalar(&format!("SELECT actual_cost FROM joy_history WHERE id = {id}")).await;
+    assert_eq!(cost, 501_223);
+    let month = async |m: &str| joy::jar::db::spent_in_month(&t.db, &p.couple, m, 330).await.unwrap();
+    assert_eq!((month("2026-11").await, month("2026-12").await), (401_223, 100_000));
 }

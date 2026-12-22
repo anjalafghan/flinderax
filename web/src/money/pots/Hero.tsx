@@ -47,7 +47,7 @@ export function Hero({ plan }: { plan: Plan }) {
           </p>
         )}
         {over > 0 && !plan.daily && (
-          <Link className="flex min-h-11 items-center text-body-md font-semibold text-accent-red no-underline hover:underline" to="/me#cover">
+          <Link className="flex min-h-11 items-center text-body-md font-semibold text-accent-red no-underline hover:underline" to="/money/budget">
             Myself is {inr(over)} over · Review coverage ↗
           </Link>
         )}

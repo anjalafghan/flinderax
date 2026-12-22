@@ -1,12 +1,13 @@
 import { GroceryAction } from "@/money/Groceries";
-import { Lock } from "lucide-react";
-import { useState } from "react";
+import { ChevronDown, Lock } from "lucide-react";
+import { useId, useState } from "react";
 
 import { Chip, pillClass } from "@/components/ui/panel";
 import { Select } from "@/components/ui/select";
 import { toast } from "@/components/ui/toast";
 import type { TxnRow as Txn } from "@/services/generated";
-import { inr, shortDate } from "../format";
+import { cn } from "@/utils/cn";
+import { inr } from "../format";
 import { RowPicker } from "../picker/RowPicker";
 import { payeeOf, sourceLabel, useDeleteTxn, useUpdateTxn } from "./api";
 import { CATEGORIES, categoryLabel } from "./categories";
@@ -14,13 +15,16 @@ import { CategoryOptions } from "./CategoryOptions";
 import { EditTxn } from "./EditTxn";
 
 /**
- * One transaction: the payee and its note, the amount, where it was paid from, its category (choosing
- * one files it by hand, which locks it), a one-tap suggestion when the server has one ("Office
- * travel?"), what kind of row it is, and Delete for a row typed by hand.
+ * One transaction on one row: the payee, where it was paid from, its category and the amount. The
+ * category is the row's one control: a tap opens what can be done with it (file it, which locks it;
+ * remember the payee; where the money came from; Edit and Delete for a row typed by hand), and filing
+ * it closes the row again. The day is the list's heading.
  */
 export function TxnRow({ t }: { t: Txn }) {
   const update = useUpdateTxn();
   const remove = useDeleteTxn();
+  const [open, setOpen] = useState(false);
+  const panel = useId();
   const [asking, setAsking] = useState(false);
   const [editing, setEditing] = useState(false);
   const [remember, setRemember] = useState(false);
@@ -40,6 +44,7 @@ export function TxnRow({ t }: { t: Txn }) {
     const keep = remember && back !== null;
     update.submit({ txn_id: t.txn_id, category: value, ...(keep ? { remember: true } : {}) }, (r) => {
       if (back === null) return;
+      setOpen(false);
       const others = r.recategorized > 0 ? `, and ${r.recategorized} ${r.recategorized === 1 ? "other" : "others"} from ${payee}` : "";
       toast(`Filed under ${categoryLabel(value)}${others}`, { action: { label: "Undo", onClick: () => fileTo(back, null) } });
     });
@@ -47,26 +52,43 @@ export function TxnRow({ t }: { t: Txn }) {
   const refile = (value: string) => fileTo(value, category);
   const error = update.error ?? remove.error;
   return (
-    <li aria-label={payee} className="flex flex-col gap-2 border-b border-separator py-3 last:border-b-0">
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex min-w-0 flex-col gap-0.5">
+    <li aria-label={payee} className="border-b border-separator last:border-b-0">
+      <div className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 py-1.5">
+        <div className="flex min-w-0 flex-col">
           <p className="m-0 truncate text-label-md text-foreground">{payee}</p>
-          {t.note && <p className="m-0 truncate text-body-sm text-muted-foreground">{t.note}</p>}
-          <p className="m-0 flex flex-wrap gap-1.5 text-body-sm text-muted-foreground">
-            <span>{shortDate(t.occurred_on)}</span>
-            {t.source_name && (
-              <>
-                <span aria-hidden>·</span>
-                <span>{t.source_name}</span>
-              </>
-            )}
-          </p>
+          <p className="m-0 truncate text-body-sm text-muted-foreground">{[t.source_name, t.note].filter(Boolean).join(" · ")}</p>
         </div>
-        <p className="m-0 shrink-0 font-mono text-metric-md tabular-nums text-foreground">
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={panel}
+          aria-label={`Category for ${payee}: ${category === "uncategorized" ? "not chosen" : categoryLabel(category)}`}
+          onClick={() => setOpen(!open)}
+          className="group inline-flex min-h-11 items-center"
+        >
+          <span
+            className={cn(
+              "inline-flex max-w-28 items-center gap-1 rounded-pill border px-2.5 py-1 text-label-sm transition-colors duration-180 ease-state group-hover:bg-raised sm:max-w-44",
+              category === "uncategorized" ? "border-accent-amber text-foreground" : "border-separator text-foreground",
+              open && "border-foreground",
+            )}
+          >
+            <span className="truncate">{category === "uncategorized" ? "Choose" : categoryLabel(category)}</span>
+            <ChevronDown aria-hidden className={cn("h-3 w-3 shrink-0", open && "rotate-180")} />
+          </span>
+        </button>
+        <p className="m-0 min-w-16 text-right font-mono text-metric-md tabular-nums text-foreground">
           {credit ? "+" : "−"}
           {inr(t.amount_paise)}
         </p>
       </div>
+      {error && !open && (
+        <p role="alert" className="m-0 pb-2 text-body-sm text-accent-red">
+          {error.message}
+        </p>
+      )}
+      <div id={panel} hidden={!open}>
+        {open && <div className="surface-enter flex flex-col gap-3 pb-4 pt-1">
       <RowPicker t={t} payee={payee} category={category} pending={update.isPending} onFile={refile} />
       {(credit || category === "groceries") && <GroceryAction t={t} />}
       {!credit && t.account_side === "spending" && ["gifts","travel","personal_care","shopping","food","household","health"].includes(category) && (
@@ -142,11 +164,13 @@ export function TxnRow({ t }: { t: Txn }) {
           </button>
         </div>
       )}
-      {error && (
-        <p role="alert" className="m-0 text-body-sm text-accent-red">
-          {error.message}
-        </p>
-      )}
+          {error && (
+            <p role="alert" className="m-0 text-body-sm text-accent-red">
+              {error.message}
+            </p>
+          )}
+        </div>}
+      </div>
     </li>
   );
 }

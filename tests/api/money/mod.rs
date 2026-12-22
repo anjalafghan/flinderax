@@ -10,6 +10,7 @@ mod cards;
 mod checks;
 mod duplicates;
 mod goals;
+mod months;
 mod money_in;
 mod moves;
 mod moves_per_move;

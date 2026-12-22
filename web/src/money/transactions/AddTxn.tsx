@@ -14,30 +14,11 @@ import { useCreateTxn } from "./api";
 const fieldClass = "flex min-w-0 flex-col gap-1 text-label-sm text-muted-foreground";
 
 /**
- * "Add a transaction": cash paid or received, or a card entry, typed by hand. The amount goes to the
+ * The form behind "Add" on Spending: cash paid or received, or a card entry, typed by hand. The amount goes to the
  * server as typed (it turns rupees into paise). Bank accounts are not offered: their payments come by
  * text or statement, and a hand-typed twin would be counted twice (preflight F-I6).
  */
-export function AddTxn() {
-  const [open, setOpen] = useState(false);
-  const [added, setAdded] = useState(false);
-  if (!open)
-    return (
-      <div className="flex flex-wrap items-center gap-3">
-        <button type="button" className={pillClass} onClick={() => (setOpen(true), setAdded(false))}>
-          Add a transaction
-        </button>
-        {added && (
-          <p role="status" className="surface-enter m-0 text-body-sm text-muted-foreground">
-            Added.
-          </p>
-        )}
-      </div>
-    );
-  return <Form onClose={(done) => (setOpen(false), setAdded(done))} />;
-}
-
-function Form({ onClose }: { onClose: (added: boolean) => void }) {
+export function AddTxn({ onClose }: { onClose: (added: boolean) => void }) {
   const accounts = useAccounts();
   const cards = useCards();
   const create = useCreateTxn();

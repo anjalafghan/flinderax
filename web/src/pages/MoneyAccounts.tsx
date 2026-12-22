@@ -1,3 +1,4 @@
+import { CardsSkeleton } from "@/components/ui/skeleton";
 import { useEffect } from "react";
 import { useLocation } from "react-router-dom";
 
@@ -30,6 +31,7 @@ export default function MoneyAccountsPage() {
   return (
     <main id="main" tabIndex={-1} className="mx-auto flex w-full max-w-[1200px] flex-col gap-6 px-4 py-6 md:px-8 md:py-8">
       {plan.error && <Panel role="alert">{plan.error.message}</Panel>}
+      {plan.isPending && <CardsSkeleton label="Loading your accounts" />}
       {plan.data && (
         <>
           <section aria-labelledby="accounts-h" className="flex flex-col gap-3">

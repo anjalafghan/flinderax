@@ -32,9 +32,9 @@ const FEATURES: Feature[] = [
   ["say what money that came in was", "Money", "Overview", [], btn("Save it")],
   ["see and change the payees joy remembers", "Money", "Spending", [{ link: "Sort by payee" }], (p) => p.getByRole("main").getByRole("region", { name: "Payees joy remembers" })],
   ["add a card EMI", "Money", "Cards", [{ link: /Example Card/ }], btn("Add an EMI")],
-  ["record what the card app says", "Money", "Cards", [{ link: /Example Card/ }], btn("Record")],
+  ["record what the card app says", "Money", "Cards", [{ link: /Example Card/ }], btn(/^(Record|Type them in)$/)],
   ["add an account", "Money", "Accounts", [{ link: "Add an account" }], form("Add account")],
-  ["edit an account", "Money", "Accounts", [], btn("Edit HDFC")],
+  ["edit an account", "Money", "Accounts", [{ button: "Edit an account" }], btn("Edit HDFC")],
   ["set an account's balance", "Money", "Accounts", [], btn("Set HDFC balance")],
   ["review household finances", "Money", "Budget", [{ link: "Financial review" }], btn("Edit assumptions")],
   ["ask whether you can afford something", "Money", "Budget", [], btn("Can I afford…?")],
@@ -43,8 +43,8 @@ const FEATURES: Feature[] = [
   ["mark a want bought", "Money", "Budget", [{ button: "More for Want A" }], btn("Bought Want A")],
   ["set a want's monthly amount", "Money", "Budget", [{ button: "More for Want A" }], btn("Save Want A a month")],
   ["add a fixed payment", "Money", "Budget", [{ link: "Fixed payments" }], btn("Add a fixed payment")],
-  ["edit a fixed payment", "Money", "Budget", [{ link: "Fixed payments" }], btn("Edit")],
-  ["delete a fixed payment", "Money", "Budget", [{ link: "Fixed payments" }], btn("Delete")],
+  ["edit a fixed payment", "Money", "Budget", [{ link: "Fixed payments" }, { button: /^Change / }], btn("Edit")],
+  ["delete a fixed payment", "Money", "Budget", [{ link: "Fixed payments" }, { button: /^Change / }], btn("Delete")],
   ["add a goal", "Money", "Budget", [{ link: "Goals" }], btn("Add a goal")],
   ["edit a goal", "Money", "Budget", [{ link: "Goals" }, { button: "More for Emergency" }], btn("Edit Emergency")],
   ["put money in a goal", "Money", "Budget", [{ link: "Goals" }], btn("Put money in Emergency")],
@@ -58,20 +58,21 @@ const FEATURES: Feature[] = [
   ["find accounts from Pay and settings", "Money", "Budget", [{ link: "Pay and settings" }], link("Money › Accounts")],
   // Me
   ["tick a gym day", "Me", "This week", [], btn("Gym on Monday")],
-  ["set the week's targets", "Me", "This week", [], btn("Save targets")],
+  ["see the year of gym days", "Me", "This week", [], (p) => p.getByRole("region", { name: "The year" })],
+  ["set the week's targets", "Me", "This week", [], btn("Change targets")],
   ["start the treat jar", "Me", "Treats", [], btn("Start the treat jar")],
   ["add a weight", "Me", "Health", [], btn("Add weight")],
   ["add a waist", "Me", "Health", [], btn("Add waist")],
   ["add a check-up", "Me", "Health", [], btn("Add check-up")],
-  ["download my data", "Me", "Settings", [], btn("Download my data")],
-  ["make a token", "Me", "Settings", [], btn("Make a token")],
-  ["get the calendar link", "Me", "Settings", [], btn("Copy the calendar link")],
-  ["make a new calendar link", "Me", "Settings", [], btn("Make a new calendar link")],
-  ["change my password", "Me", "Settings", [], btn("Change password")],
-  ["sign out on every device", "Me", "Settings", [], btn("Sign out on every device")],
+  ["download my data", "Me", "Settings", [{ button: /^Your data/ }], btn("Download my data")],
+  ["make a token", "Me", "Settings", [{ button: /^Claude connector/ }], btn("Make a token")],
+  ["get the calendar link", "Me", "Settings", [{ button: /^Calendar link/ }], btn("Copy the calendar link")],
+  ["make a new calendar link", "Me", "Settings", [{ button: /^Calendar link/ }], btn("Make a new calendar link")],
+  ["change my password", "Me", "Settings", [{ button: /^Password and sessions/ }], btn("Change password")],
+  ["sign out on every device", "Me", "Settings", [{ button: /^Password and sessions/ }], btn("Sign out on every device")],
   ["sign out", "Me", "Settings", [], btn("Sign out")],
   // Us
-  ["add a person", "Us", "People", [], btn("Add person")],
+  ["add a person", "Us", "People", [], btn("Add a person")],
   // Last: its sheet stays open over the page.
   ["ask from Today whether you can afford something", "Today", null, [{ button: "Can I afford…?" }], (p) => p.getByRole("dialog", { name: "Can I afford…?" })],
 ];
@@ -143,6 +144,9 @@ test.describe("every feature is reachable by tapping from Today", () => {
     await register(page, name);
     await from_today(page, "Me", "Settings", []);
     const NEW = "another long phrase";
+    const security = page.getByRole("button", { name: /^Password and sessions/ });
+    await tall(security);
+    await security.click();
     await page.getByLabel("Current password").fill(PASSWORD);
     await page.getByLabel("New password").fill(NEW);
     await tall(page.getByRole("button", { name: "Change password" }));
@@ -150,6 +154,7 @@ test.describe("every feature is reachable by tapping from Today", () => {
     await expect(page.getByText("Password changed.")).toBeVisible();
     // Still signed in here.
     await page.reload();
+    await security.click();
     await expect(page.getByRole("button", { name: "Sign out on every device" })).toBeVisible();
     // Sign out everywhere, with the confirm step.
     await tall(page.getByRole("button", { name: "Sign out on every device" }));
@@ -169,6 +174,7 @@ test.describe("every feature is reachable by tapping from Today", () => {
   test("a person's page: dates, catch-ups, archive", async ({ page }) => {
     await register(page, uniqueName("reachp"));
     await from_today(page, "Us", "People", []);
+    await page.getByRole("button", { name: "Add a person" }).click();
     await page.getByLabel("Name").fill("Person A");
     await page.getByRole("button", { name: "Add person" }).click();
     await from_today(page, "Us", "People", [{ link: /Person A/ }]);
@@ -184,8 +190,6 @@ test.describe("every feature is reachable by tapping from Today", () => {
 
     await from_today(page, "Money", "Spending", []);
     await expect(page).toHaveURL(/\/money\/transactions$/);
-    // The breakdown, summed by the server.
-    await expect(page.getByRole("region", { name: "This pay period" })).toBeVisible();
     // Add a hand-typed payment, then fix it.
     await page.getByRole("button", { name: "Add a transaction" }).click();
     const add = page.getByRole("form", { name: "Add a transaction" });
@@ -197,7 +201,10 @@ test.describe("every feature is reachable by tapping from Today", () => {
 
     const list = page.getByRole("list", { name: "Transactions" });
     const tea = list.getByRole("listitem", { name: "Tea stall" });
-    // Remember for this payee.
+    // Remember for this payee, behind the row's category.
+    const cell = tea.getByRole("button", { name: /^Category for Tea stall/ });
+    await tall(cell);
+    await cell.click();
     const remember = tea.getByRole("checkbox", { name: "Remember for this payee" });
     await expect(remember).toBeVisible();
     await tall(tea.locator("label", { hasText: "Remember for this payee" }));
@@ -209,13 +216,21 @@ test.describe("every feature is reachable by tapping from Today", () => {
     await fix.getByLabel("Amount (₹)").fill("150");
     await fix.getByRole("button", { name: "Save" }).click();
     await expect(tea.getByText("−₹150")).toBeVisible();
-    // Spending under its groups (S7-T4): a tap opens the group to its tags.
+    // The breakdown, summed by the server, on its own tab. Spending under its groups (S7-T4): a tap
+    // opens the group to its tags.
+    const summary = page.getByRole("button", { name: "Summary" });
+    await tall(summary);
+    await summary.click();
     const food = page.getByRole("region", { name: "This pay period" }).getByRole("button", { name: /^Food ₹/ });
     await tall(food);
     await food.click();
     await expect(page.getByRole("list", { name: "Food tags" }).getByRole("listitem", { name: /^Eating out ₹/ })).toBeVisible();
 
     // Search and filters.
+    await page.getByRole("button", { name: "Payments" }).click();
+    const filter = page.getByRole("button", { name: "Filter" });
+    await tall(filter);
+    await filter.click();
     const search = page.getByRole("searchbox", { name: "Search payee or amount" });
     await tall(search);
     await tall(page.getByRole("combobox", { name: "Account or card" }));
@@ -316,6 +331,7 @@ test.describe("every feature is reachable by tapping from Today", () => {
     // A payment it pays keeps it: the server refuses and says what to do.
     const cardId = page.url().split("/").pop()!;
     await post(page, "/api/plan/commitment/create", { label: "Streaming", amount_paise: 64_900, day_of_month: 10, category: "bills", frequency: "monthly", card_id: cardId });
+    await page.getByRole("button", { name: "Edit card" }).click();
     const del = page.getByRole("button", { name: "Delete card" });
     await tall(del);
     await del.click();

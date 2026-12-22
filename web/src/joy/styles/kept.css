@@ -240,6 +240,63 @@
     gap: 34px;
     align-items: start;
   }
+  /* ── a finished date, as a line in the diary ─────────────── */
+  .k-row {
+    margin: -13px 0;
+  }
+  .k-row:focus-visible {
+    outline: 2px solid var(--stamp);
+    outline-offset: 2px;
+    border-radius: 14px;
+  }
+  .k-row-b {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    min-height: 60px;
+    padding: 8px 12px;
+    font-family: var(--font-ui);
+    color: hsl(var(--foreground));
+    text-align: left;
+    background: hsl(var(--card));
+    border: 1px solid hsl(var(--separator));
+    border-radius: 14px;
+    cursor: pointer;
+  }
+  .k-row-b:hover {
+    border-color: hsl(var(--foreground));
+  }
+  .k-row-p {
+    width: 44px;
+    height: 44px;
+    flex: none;
+    object-fit: cover;
+    border-radius: 10px;
+  }
+  .k-row-none {
+    display: grid;
+    place-items: center;
+    color: hsl(var(--muted-foreground));
+    background: hsl(var(--raised));
+  }
+  .k-row-t {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .k-row-t strong {
+    font-size: 14px;
+    font-weight: 600;
+  }
+  .k-row-t > span {
+    font-size: 12px;
+    color: hsl(var(--muted-foreground));
+  }
+  .k-row-t > span > span {
+    color: hsl(var(--blush));
+  }
   /* ── the slip ────────────────────────────────────────────── */
   .k-slip {
     --rot: calc((var(--r, 3) - 3) * .55deg);

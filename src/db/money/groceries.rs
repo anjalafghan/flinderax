@@ -12,6 +12,10 @@ pub async fn load(db: &mut SqliteConnection, user: &str, from: Date, today: Date
     let Some(c) = crate::rules::money::calendar::cutover(incomes) else {
         return Ok(g);
     };
+    let claims: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM calendar_cutover WHERE user_id = ? AND grocery_claims = 1)").bind(user).fetch_one(&mut *db).await?;
+    if !claims {
+        return Ok(g);
+    }
     let rows: Vec<Entry> = sqlx::query_as(
         "SELECT t.txn_id,t.occurred_on,t.direction,t.amount_paise,t.category,x.choice,x.amount_paise,t.card_id IS NOT NULL,
         (t.direction='debit' OR (

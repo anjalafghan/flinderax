@@ -7,12 +7,14 @@ import { cn } from "@/utils/cn";
 import { useSetBalance } from "./api";
 import { inr, instant } from "./format";
 import { MovedLess } from "./MovedLess";
+import { purposeOf, share } from "./purpose";
 import { useMovedBack } from "./wants/api";
 import { earmarkText } from "./words";
 
-/** Monochrome shades for what is promised; only the money left to spend gets a colour (`good`). */
-const SHADES = ["bg-shade-1", "bg-shade-2", "bg-shade-3", "bg-shade-4"] as const;
-const shadeOf = (kind: EarmarkKind, i: number) => (kind === "left_to_spend" ? "bg-good" : SHADES[i % SHADES.length]);
+/** How many lines show before "Show more". */
+const LINES = 5;
+/** Money waiting for a move comes first: it is the one line with something to do. */
+const first = (kind: EarmarkKind) => (kind === "to_move_back" ? 0 : 1);
 
 /** What the bar shows, in words: "Kotak ₹20,464: Emergency ₹20,000, Backup ₹6,345; ₹6,839 short". */
 function barLabel(a: AccountEarmarks, envelopes: EnvelopeOut[] | undefined): string {
@@ -43,6 +45,9 @@ export function EarmarkBar({
   // The bar's scale only: the server adds up what is promised (`promised_paise`).
   const whole = Math.max(account.balance_paise, account.promised_paise, 1);
   const gap = account.gap;
+  const [all, setAll] = useState(false);
+  const lines = [...marks].sort((a, b) => first(a.kind) - first(b.kind));
+  const shown = all || lines.length <= LINES + 1 ? lines : lines.slice(0, LINES);
   const check = account.bank_check;
   return (
     <Panel id={`account-${account.account_id}`} aria-labelledby={`account-${account.account_id}-h`} className="surface-enter flex flex-col gap-3">
@@ -59,17 +64,18 @@ export function EarmarkBar({
               key={`${e.kind}-${e.ref_id ?? i}`}
               data-earmark={e.kind}
               title={earmarkText(e, envelopes)}
-              className={cn("block h-full transition-[width] duration-180 ease-state", shadeOf(e.kind, i), i > 0 && "border-l-2 border-card")}
+              className={cn("block h-full transition-[width] duration-180 ease-state", purposeOf(e.kind), i > 0 && "border-l-2 border-card")}
               style={{ width: `${(e.paise / whole) * 100}%` }}
             />
           ))}
         </div>
         {gap && <span data-gap aria-hidden className="block h-3 w-6 shrink-0 rounded-pill bg-accent-red" />}
       </div>
-      <ul className="m-0 flex list-none flex-wrap gap-x-4 gap-y-1 p-0">
-        {marks.map((e, i) => (
-          <li key={`${e.kind}-${e.ref_id ?? i}`} className="inline-flex flex-wrap items-center gap-1.5 text-body-sm text-muted-foreground">
-            <span aria-hidden className={cn("h-2 w-2 rounded-pill", shadeOf(e.kind, i))} />
+      <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
+        {shown.map((e, i) => (
+          <li key={`${e.kind}-${e.ref_id ?? i}`} className="flex items-center justify-between gap-3 text-body-sm text-muted-foreground">
+            <span className="inline-flex min-w-0 flex-wrap items-center gap-1.5">
+            <span aria-hidden className={cn("h-2 w-2 shrink-0 rounded-pill", purposeOf(e.kind))} />
             {e.kind === "to_move_back" && e.ref_id ? (
               <WaitingToMove earmark={e} id={e.ref_id} />
             ) : e.kind === "envelope" ? (
@@ -79,9 +85,16 @@ export function EarmarkBar({
                 {e.label} <span className="font-mono tabular-nums text-foreground">{inr(e.paise)}</span>
               </>
             )}
+            </span>
+            <span className="shrink-0 font-mono tabular-nums">{share(e.paise, whole)}</span>
           </li>
         ))}
       </ul>
+      {shown.length < lines.length && (
+        <button type="button" className={cn(pillClass, "self-start")} onClick={() => setAll(true)}>
+          Show {lines.length - shown.length} more
+        </button>
+      )}
       {gap && (
         <div className="flex flex-col gap-1">
           <p className="m-0 text-body-md font-semibold text-accent-red">{inr(gap.paise)} short</p>

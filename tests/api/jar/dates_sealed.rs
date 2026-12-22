@@ -441,3 +441,29 @@ async fn a_plan_b_never_names_a_sealed_slip() {
     let r = t.get("/api/export", &neha).await;
     assert!(!r.text.contains(NEEDLE), "{}", r.text);
 }
+
+/// The Calendar and the year of habits: the planner sees their surprise on its day; the partner sees
+/// neither a title nor that the day holds anything.
+#[tokio::test]
+async fn a_sealed_surprise_is_on_nobody_elses_calendar() {
+    let t = setup().await;
+    let (rohit, neha, _c, _id, hid) = t.sealed_setup().await;
+    let day: String = sqlx::query_scalar("SELECT date(COALESCE(planned_at, picked_at) + 330 * 60, 'unixepoch') FROM joy_history WHERE id = ?").bind(hid).fetch_one(&t.db).await.unwrap();
+    let (month, year) = (day[..7].to_string(), day[..4].to_string());
+    let has = |r: &Res, list: &str| r.json[list].as_array().unwrap().iter().any(|d| d["day"] == day.as_str());
+    let theirs = t.get(&format!("/api/dates/calendar/{month}"), &neha).await;
+    assert_eq!(theirs.status, StatusCode::OK, "{}", theirs.text);
+    assert!(!theirs.text.contains(NEEDLE) && !has(&theirs, "dates") && !has(&theirs, "coming"), "{}", theirs.text);
+    let mine = t.get(&format!("/api/dates/calendar/{month}"), &rohit).await;
+    assert!(mine.text.contains(NEEDLE) && has(&mine, "dates"), "{}", mine.text);
+    let theirs = t.get(&format!("/api/week/year/{year}"), &neha).await;
+    assert_eq!(theirs.status, StatusCode::OK, "{}", theirs.text);
+    assert!(!has(&theirs, "days"), "{}", theirs.text);
+    // Opened: it is on both.
+    t.exec(&format!("UPDATE joy_history SET revealed = 1 WHERE id = {hid}")).await;
+    assert!(has(&t.get(&format!("/api/dates/calendar/{month}"), &neha).await, "dates"));
+    // Not a month.
+    for bad in ["2026-13", "2026", "x"] {
+        assert_eq!(t.get(&format!("/api/dates/calendar/{bad}"), &rohit).await.status, StatusCode::NOT_FOUND, "{bad}");
+    }
+}

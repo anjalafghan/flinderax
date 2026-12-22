@@ -70,7 +70,7 @@ describe("Hero", () => {
 
   test("Myself over budget still offers the way to cover it", () => {
     show({ ...plan, spending: { ...plan.spending, overspend_paise: 512454, personal_left_paise: 0 } } as Plan);
-    expect(screen.getByRole("link", { name: /Myself is ₹5,124.54 over/ }).getAttribute("href")).toBe("/me#cover");
+    expect(screen.getByRole("link", { name: /Myself is ₹5,124.54 over/ }).getAttribute("href")).toBe("/money/budget");
   });
 });
 

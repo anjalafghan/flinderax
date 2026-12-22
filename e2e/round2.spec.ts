@@ -145,6 +145,7 @@ test("a fixed payment added and edited shows in Today's Needs line", async ({ pa
   // Edited to ₹2,000: Today follows, with no stale figure.
   await page.goto("/money/fixed");
   const gym = page.getByRole("listitem").filter({ hasText: "Gym" });
+  await gym.getByRole("button", { name: "Change Gym" }).click();
   await gym.getByRole("button", { name: "Edit" }).click();
   const form = page.getByRole("form", { name: "Edit Gym" });
   await form.getByLabel("Amount (₹)").fill("2,000");
@@ -183,7 +184,8 @@ test("an HDFC row is re-filed as a date from its picker; Transactions fits a pho
   // The month's list (the breakdown above it names payees too).
   const row = page.getByRole("list", { name: "Transactions" }).getByRole("listitem", { name: /cafe zed/i });
   await expect(row).toBeVisible();
-  // The five pots and the category chips under Just spending.
+  // The five pots and the category chips under Just spending, behind the row's category.
+  await row.getByRole("button", { name: /^Category for / }).click();
   const pots = row.getByRole("group", { name: /What was it\?/ });
   for (const name of ["Just spending", "A date", "A goal", "A bill or fixed payment", "Saved or invested"]) await expect(pots.getByRole("button", { name })).toBeVisible();
   await expectNoSidewaysScroll(page, "Transactions");
@@ -195,6 +197,8 @@ test("an HDFC row is re-filed as a date from its picker; Transactions fits a pho
   ]);
   expect(filed.ok(), await filed.text()).toBe(true);
   // Filed, and locked as filed by hand; the server has it as Dates.
+  await expect(row.getByRole("button", { name: /^Category for .*: Dates$/ })).toBeVisible();
+  await row.getByRole("button", { name: /^Category for / }).click();
   await expect(row.getByRole("img", { name: "Category fixed by hand" })).toBeVisible();
   const month = new Intl.DateTimeFormat("en-CA", { timeZone: IST, year: "numeric", month: "2-digit" }).format(new Date()).slice(0, 7);
   const rows = (await (await page.request.get(`/api/ingest/transactions?month=${month}`)).json()) as { merchant: string | null; note: string | null; category: string }[];

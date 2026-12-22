@@ -1215,9 +1215,24 @@ pub async fn last_drawer(db: &SqlitePool, couple: &str) -> sqlx::Result<Option<i
     .await
 }
 
+/// What kept dates cost, day by day, as `(couple_id, day, a, hidden, at)`: each linked payment on
+/// the day it was paid (ruling 2026-12-22-one-label), and what of the cost no payment explains on
+/// the date's own day. A date's rows add up to its `actual_cost`. `hidden`: a surprise not opened
+/// yet; `at`: when the date is. Bind 1 is the app's minutes from UTC.
+const DATE_COSTS: &str = "
+    SELECT h.couple_id, t.occurred_on AS day, t.amount_paise AS a, h.surprise = 1 AND h.revealed = 0 AS hidden, COALESCE(h.planned_at, h.picked_at) AS at
+      FROM joy_history h JOIN joy_history_txns l ON l.history_id = h.id JOIN transactions t ON t.txn_id = l.txn_id
+     WHERE h.outcome = 'did_it' AND h.actual_cost IS NOT NULL
+    UNION ALL
+    SELECT h.couple_id, date(COALESCE(h.planned_at, h.picked_at) + ?1 * 60, 'unixepoch'),
+           MAX(h.actual_cost, 0) - COALESCE((SELECT SUM(t.amount_paise) FROM joy_history_txns l JOIN transactions t ON t.txn_id = l.txn_id WHERE l.history_id = h.id), 0),
+           h.surprise = 1 AND h.revealed = 0, COALESCE(h.planned_at, h.picked_at)
+      FROM joy_history h
+     WHERE h.outcome = 'did_it' AND h.actual_cost IS NOT NULL";
+
 /// What we really spent on dates this calendar month (local time). Only dates with an
 /// actual cost filled in count: a kept slip that hasn't happened yet isn't money spent.
-/// A date counts in the month it happens (its planned time), else the month it was drawn.
+/// A payment counts in the month it was paid, a cost typed by hand in the date's month.
 /// Spending logged outside a slip counts in the month of its date.
 pub async fn spent_this_month(db: &SqlitePool, couple: &str, today: time::Date, offset_minutes: i64) -> sqlx::Result<i64> {
     spent_in_month(db, couple, &month_offset(today, 0), offset_minutes).await
@@ -1231,18 +1246,16 @@ pub fn month_offset(today: time::Date, back: i32) -> String {
 
 /// Spent in the given "YYYY-MM" (see `spent_this_month`).
 pub async fn spent_in_month<'e>(db: impl sqlx::SqliteExecutor<'e>, couple: &str, month: &str, offset_minutes: i64) -> sqlx::Result<i64> {
-    sqlx::query_scalar(
+    sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT
-           (SELECT COALESCE(SUM(MAX(actual_cost, 0)), 0) FROM joy_history
-             WHERE couple_id = ?2 AND outcome = 'did_it' AND actual_cost IS NOT NULL
-               AND strftime('%Y-%m', COALESCE(planned_at, picked_at) + ?3 * 60, 'unixepoch') = ?1)
-         + (SELECT COALESCE(SUM(amount), 0) FROM joy_other_spending WHERE couple_id = ?2 AND strftime('%Y-%m', spent_on) = ?1)
+           (SELECT COALESCE(SUM(a), 0) FROM ({DATE_COSTS}) WHERE couple_id = ?2 AND strftime('%Y-%m', day) = ?3)
+         + (SELECT COALESCE(SUM(amount), 0) FROM joy_other_spending WHERE couple_id = ?2 AND strftime('%Y-%m', spent_on) = ?3)
          + (SELECT COALESCE(SUM(v.amount), 0) FROM joy_regular_visits v JOIN joy_regulars r ON r.id = v.regular_id
-             WHERE r.couple_id = ?2 AND v.status = 'went' AND v.history_id IS NULL AND strftime('%Y-%m', v.day) = ?1)",
-    )
-    .bind(month)
-    .bind(couple)
+             WHERE r.couple_id = ?2 AND v.status = 'went' AND v.history_id IS NULL AND strftime('%Y-%m', v.day) = ?3)"
+    )))
     .bind(offset_minutes)
+    .bind(couple)
+    .bind(month)
     .fetch_one(db)
     .await
 }
@@ -1251,26 +1264,22 @@ pub async fn spent_in_month<'e>(db: impl sqlx::SqliteExecutor<'e>, couple: &str,
 /// dates both of us may see (no unrevealed surprises, nothing still to come) plus spending that
 /// wasn't a slip.
 pub async fn spent_by_month(db: &SqlitePool, couple: &str, year: i32, offset_minutes: i64) -> sqlx::Result<[i64; 12]> {
-    let rows: Vec<(i64, i64)> = sqlx::query_as(
+    let rows: Vec<(i64, i64)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT m, SUM(a) FROM (
-           SELECT CAST(strftime('%m', COALESCE(planned_at, picked_at) + ?3 * 60, 'unixepoch') AS INTEGER) AS m,
-                  MAX(actual_cost, 0) AS a
-             FROM joy_history
-            WHERE couple_id = ?2 AND outcome = 'did_it' AND actual_cost IS NOT NULL AND (surprise = 0 OR revealed = 1)
-              AND COALESCE(planned_at, picked_at) <= unixepoch()
-              AND CAST(strftime('%Y', COALESCE(planned_at, picked_at) + ?3 * 60, 'unixepoch') AS INTEGER) = ?1
+           SELECT CAST(strftime('%m', day) AS INTEGER) AS m, a FROM ({DATE_COSTS})
+            WHERE couple_id = ?2 AND NOT hidden AND at <= unixepoch() AND CAST(strftime('%Y', day) AS INTEGER) = ?3
            UNION ALL
            SELECT CAST(strftime('%m', spent_on) AS INTEGER), amount FROM joy_other_spending
-            WHERE couple_id = ?2 AND CAST(strftime('%Y', spent_on) AS INTEGER) = ?1
+            WHERE couple_id = ?2 AND CAST(strftime('%Y', spent_on) AS INTEGER) = ?3
            UNION ALL
            SELECT CAST(strftime('%m', v.day) AS INTEGER), v.amount FROM joy_regular_visits v
               JOIN joy_regulars r ON r.id = v.regular_id
-            WHERE r.couple_id = ?2 AND v.status = 'went' AND v.history_id IS NULL AND CAST(strftime('%Y', v.day) AS INTEGER) = ?1
-         ) GROUP BY m",
-    )
-    .bind(year)
-    .bind(couple)
+            WHERE r.couple_id = ?2 AND v.status = 'went' AND v.history_id IS NULL AND CAST(strftime('%Y', v.day) AS INTEGER) = ?3
+         ) GROUP BY m"
+    )))
     .bind(offset_minutes)
+    .bind(couple)
+    .bind(year)
     .fetch_all(db)
     .await?;
     let mut out = [0; 12];
@@ -1315,20 +1324,18 @@ pub async fn decide_month(db: &SqlitePool, couple: &str, month: &str, base: i64,
 
 /// Finished months with anything spent, newest first: (month "YYYY-MM", spent).
 pub async fn past_months(db: &SqlitePool, couple: &str, today: time::Date, offset_minutes: i64) -> sqlx::Result<Vec<(String, i64)>> {
-    sqlx::query_as(
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT m, SUM(a) FROM (
-           SELECT strftime('%Y-%m', COALESCE(planned_at, picked_at) + ?2 * 60, 'unixepoch') AS m,
-                  MAX(actual_cost, 0) AS a
-             FROM joy_history WHERE couple_id = ?1 AND outcome = 'did_it' AND actual_cost IS NOT NULL
+           SELECT strftime('%Y-%m', day) AS m, a FROM ({DATE_COSTS}) WHERE couple_id = ?2
            UNION ALL
-           SELECT strftime('%Y-%m', spent_on), amount FROM joy_other_spending WHERE couple_id = ?1
+           SELECT strftime('%Y-%m', spent_on), amount FROM joy_other_spending WHERE couple_id = ?2
            UNION ALL
            SELECT strftime('%Y-%m', v.day), v.amount FROM joy_regular_visits v JOIN joy_regulars r ON r.id = v.regular_id
-            WHERE r.couple_id = ?1 AND v.status = 'went' AND v.history_id IS NULL
-         ) WHERE m < ?3 GROUP BY m HAVING SUM(a) > 0 ORDER BY m DESC LIMIT 12",
-    )
-    .bind(couple)
+            WHERE r.couple_id = ?2 AND v.status = 'went' AND v.history_id IS NULL
+         ) WHERE m < ?3 GROUP BY m HAVING SUM(a) > 0 ORDER BY m DESC LIMIT 12"
+    )))
     .bind(offset_minutes)
+    .bind(couple)
     .bind(month_offset(today, 0))
     .fetch_all(db)
     .await

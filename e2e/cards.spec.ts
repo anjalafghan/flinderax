@@ -27,7 +27,7 @@ test("record a card's figures, see them owed and in the history; the base can't 
   await page.getByRole("button", { name: "Record" }).click();
   await expect(page.getByRole("status")).toHaveText("Recorded.");
 
-  await page.getByRole("link", { name: "All cards" }).click();
+  await page.getByRole("main").getByRole("link", { name: "Cards" }).click();
   await expect(row).toContainText("Owed ₹7,500.00");
   await expect(row).toContainText("8% of ₹1,00,000.00 limit used");
   await expect(page.getByText("₹7,500.00 due across your cards")).toBeVisible();
@@ -35,6 +35,7 @@ test("record a card's figures, see them owed and in the history; the base can't 
   await row.getByRole("link", { name: /Example Card/ }).click();
   await expect(page.getByLabel("This is what I owed before joy tracked the card")).toHaveCount(0);
   // The form clears after a figure is recorded, so the statement due is typed again.
+  await page.getByRole("button", { name: "Type them in" }).click();
   await page.getByLabel("Statement due").fill("5,000");
   await page.getByLabel("Outstanding").fill("8,000");
   await page.getByRole("button", { name: "Record" }).click();
@@ -46,6 +47,7 @@ test("record a card's figures, see them owed and in the history; the base can't 
   await expect(history.nth(1)).toContainText("₹7,500.00");
 
   // The first figure is the card's starting one: the server refuses, and says why.
+  await page.getByRole("button", { name: "Tidy up" }).click();
   await history.nth(1).getByRole("button", { name: "Delete" }).click();
   await history.nth(1).getByRole("button", { name: "Delete this figure?" }).click();
   await expect(page.getByRole("region", { name: "History" }).getByRole("alert")).toHaveText(
@@ -54,6 +56,7 @@ test("record a card's figures, see them owed and in the history; the base can't 
   await expect(history).toHaveCount(2);
 
   // A figure typed so the server can't read it comes back as its message.
+  await page.getByRole("button", { name: "Type them in" }).click();
   await page.getByLabel("Statement due").fill("5,000.123");
   await page.getByLabel("Outstanding").fill("8,000");
   await page.getByRole("button", { name: "Record" }).click();

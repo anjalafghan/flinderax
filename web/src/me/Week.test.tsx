@@ -88,6 +88,7 @@ describe("This week", () => {
     const posts: Post[] = [];
     serve(posts);
     renderPage(<Week />);
+    fireEvent.click(await screen.findByRole("button", { name: "Change targets" }));
     const form = await screen.findByRole("form", { name: "Weekly targets" });
     const limit = (await screen.findByLabelText("Eating out a month (₹)")) as HTMLInputElement;
     await waitFor(() => expect(limit.value).toBe("4000"));

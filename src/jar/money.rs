@@ -383,7 +383,26 @@ pub async fn dates_month(db: &mut SqliteConnection, user_id: &str, today: Date, 
     let paid = days(groups::waiting_payments(&mut *db, user_id, &first, &last).await?);
     let typed = days(groups::typed_costs(&mut *db, &couple, who, &first, &last, offset_minutes).await?);
     let waiting = crate::rules::date_groups::waiting_paise(&paid, &typed);
-    Ok(Some(DatesIn { carry: m.carry.max(0), budget, partner_covers: partner.min(budget), spent: m.spent.saturating_add(waiting) }))
+    Ok(Some(DatesIn { own_paid: 0, carry: m.carry.max(0), budget, partner_covers: partner.min(budget), spent: m.spent.saturating_add(waiting) }))
+}
+
+/// `user_id`'s own payments since `start` that are a date's: filed as Dates or date travel, or
+/// linked to a date. The same payments the plan counts as spending: from a card or a spending
+/// account, not paid from savings.
+pub async fn own_paid(db: &mut SqliteConnection, user_id: &str, start: Date, today: Date) -> sqlx::Result<i64> {
+    sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT COALESCE(SUM(t.amount_paise), 0) FROM transactions t
+          WHERE t.user_id = ?1 AND t.direction = 'debit' AND t.occurred_on BETWEEN ?2 AND ?3
+            AND (t.category IN ('dates', 'date_travel') OR EXISTS (SELECT 1 FROM joy_history_txns l WHERE l.txn_id = t.txn_id))
+            AND (t.card_id IS NOT NULL OR EXISTS (SELECT 1 FROM accounts a WHERE a.account_id = t.account_id AND a.role = {SPENDING} AND a.locked = 0))
+            AND NOT EXISTS (SELECT 1 FROM savings_spends s WHERE s.txn_id = t.txn_id)",
+        SPENDING = crate::rules::money::account::sql::SPENDING
+    )))
+    .bind(user_id)
+    .bind(start.to_string())
+    .bind(today.to_string())
+    .fetch_one(db)
+    .await
 }
 
 /// What the other person puts towards spending on dates each month out of `budget` (the money to

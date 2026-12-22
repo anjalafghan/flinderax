@@ -34,7 +34,7 @@ export const JAR_TABS: SubTab[] = [
   { to: "/joy/slips", label: "Slips" },
   { to: "/joy/kept", label: "Kept" },
   { to: "/joy/museum", label: "Museum" },
-  { to: "/joy/year", label: "Calendar" },
+  { to: "/joy/calendar", label: "Calendar", also: ["/joy/year"] },
   { to: "/joy/regulars", label: "Regulars" },
   { to: "/joy/middle", label: "Middle" },
 ];

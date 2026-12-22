@@ -1,14 +1,15 @@
 import { Eyebrow, Panel } from "@/components/ui/panel";
 import type { Plan } from "@/services/generated";
 import { inr, shortDate } from "../format";
+import { Afford } from "../wants/Afford";
 
 const DAY = 86_400_000;
 const days = (a: string, b: string) => Math.max(1, Math.round((Date.parse(b) - Date.parse(a)) / DAY));
 const signed = (paise: number) => (paise < 0 ? `− ${inr(-paise)}` : inr(paise));
 const CIRCLE = 2 * Math.PI * 50;
 
-/** The hero: safe to spend until payday as one total, the days-left ring, a day and a week, the pay-period bar and the working. */
-export function SafeHero({ plan, children }: { plan: Plan; children?: React.ReactNode }) {
+/** The one card for this figure, on Today and on Money (`title` is the page's own heading there): safe to spend until payday as one total, the days-left ring, a day and a week, the pay-period bar and the working. */
+export function SafeHero({ plan, title: Title = "h2", children }: { plan: Plan; title?: "h1" | "h2"; children?: React.ReactNode }) {
   const { start, until, days_left } = plan.period;
   const total = days(start, until);
   const left = Math.min(Math.max(days_left, 0), total);
@@ -19,9 +20,9 @@ export function SafeHero({ plan, children }: { plan: Plan; children?: React.Reac
     <Panel aria-labelledby="safe-h" className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 flex-col gap-1">
-          <h2 id="safe-h" className="m-0">
+          <Title id="safe-h" className="m-0">
             <Eyebrow dot={good ? "emerald" : "red"}>Safe to spend</Eyebrow>
-          </h2>
+          </Title>
           <p className="m-0 font-metric text-[40px] font-bold leading-[44px] tracking-tight tabular-nums text-foreground max-sm:text-[clamp(26px,8vw,36px)]">{inr(plan.safe_to_spend.paise)}</p>
           <p className="m-0 text-body-sm text-muted-foreground">in total, until {shortDate(until)}</p>
         </div>
@@ -54,6 +55,9 @@ export function SafeHero({ plan, children }: { plan: Plan; children?: React.Reac
       {plan.safe_to_spend.paise > 0 && !plan.daily && (
         <p className="m-0 text-body-md text-foreground">You can spend all of it. Bills, savings and Dates are already taken out.</p>
       )}
+      <div className="flex flex-wrap gap-2">
+        <Afford />
+      </div>
       {children}
       <details className="group border-t border-separator">
         <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between text-label-md text-foreground">

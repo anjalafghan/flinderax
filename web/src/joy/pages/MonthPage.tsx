@@ -1,3 +1,4 @@
+import { JarLoading } from "../components/JarLoading";
 import { useEffect, useRef } from "react";
 import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
@@ -26,9 +27,7 @@ export default function MonthPage() {
   });
   if (q.isPending)
     return (
-      <p className="loading" role="status">
-        Turning to the page…
-      </p>
+      <JarLoading>Turning to the page…</JarLoading>
     );
   if (q.isError) {
     if (q.error instanceof ApiError && q.error.status === 404)

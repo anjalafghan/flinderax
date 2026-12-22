@@ -1,3 +1,4 @@
+import { AskForm } from "@/components/ui/ask-form";
 import { useState } from "react";
 
 import { Input } from "@/components/ui/input";
@@ -48,7 +49,7 @@ export function Connector() {
   const live = (tokens.data ?? []).filter((t) => isLive(t, now));
   return (
     <section aria-labelledby="connector-h" className="flex flex-col gap-3">
-      <SectionHead id="connector-h" title="Claude connector" />
+      <SectionHead className="sr-only" id="connector-h" title="Claude connector" />
       <Panel as="div" className="flex flex-col gap-4">
         <div className="flex flex-col gap-1">
           <p className="m-0 text-body-md text-foreground">Connector address: {location.origin}/mcp</p>
@@ -108,7 +109,11 @@ export function Connector() {
         )}
       </Panel>
 
-      <Audit rows={auditLog.data ?? []} now={auditLog.dataUpdatedAt} />
+      {(auditLog.data ?? []).length > 0 && (
+        <AskForm label="What tokens changed" plus={false}>
+          {() => <Audit rows={auditLog.data ?? []} now={auditLog.dataUpdatedAt} />}
+        </AskForm>
+      )}
     </section>
   );
 }

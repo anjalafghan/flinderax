@@ -1,3 +1,4 @@
+import { JarLoading } from "../components/JarLoading";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -28,9 +29,7 @@ export function DatesSettingsCards() {
   const couple = useQuery({ queryKey: keys.couple, queryFn: getCouple });
   if (couple.isPending)
     return (
-      <p className="loading" role="status">
-        Opening settings…
-      </p>
+      <JarLoading>Opening settings…</JarLoading>
     );
   if (couple.isError)
     return (

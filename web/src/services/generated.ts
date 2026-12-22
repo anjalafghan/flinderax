@@ -2004,6 +2004,11 @@ export type PlanSettings = {
  */
 verified_income_only?: boolean, 
 /**
+ * Every budget runs from the 1st to the month's end, as Dates does, instead of payday to payday.
+ * Left out of a save, it stays.
+ */
+calendar_months?: boolean, 
+/**
  * Monthly spending allowance as an amount. Set this or `spending_bps`, not both.
  */
 spending_paise: number | null, 
@@ -2113,6 +2118,11 @@ export type SettingsBody = { spending?: string, savings_floor?: string, green_pe
  * Never post expected income to cash. Omitted by older clients.
  */
 verified_income_only?: boolean, 
+/**
+ * Every budget runs from the 1st to the month's end, as Dates does, instead of payday to payday.
+ * Left out of a save, it stays.
+ */
+calendar_months?: boolean, 
 /**
  * Monthly spending allowance as an amount. Set this or `spending_bps`, not both.
  */
@@ -2441,6 +2451,54 @@ export type TargetsBody = { gym_days: number, healthy_days: number,
 eating_out_cap?: string, };
 
 export type WeekSettingsOut = { gym_days: number, healthy_days: number, eating_out_cap_paise: number | null, };
+
+export type HabitDay = { 
+/**
+ * `YYYY-MM-DD`.
+ */
+day: string, gym: boolean | null, healthy: boolean | null, dates: boolean, };
+
+export type HabitYear = { year: number, 
+/**
+ * The first year with an answer or a date, to page back to.
+ */
+first_year: number, today: string, days: Array<HabitDay>, };
+
+export type CalendarDate = { 
+/**
+ * `YYYY-MM-DD`, the local day.
+ */
+day: string, title: string, 
+/**
+ * `planned` (still to come), `kept`, or `night` (a regular's night out).
+ */
+state: "planned" | "kept" | "night", 
+/**
+ * What it cost, or the guess while it is to come: "₹1,500". Empty when unknown.
+ */
+cost: string, 
+/**
+ * 0 when not rated.
+ */
+rating: number, 
+/**
+ * SPA path.
+ */
+href: string, };
+
+export type CalendarOut = { 
+/**
+ * `YYYY-MM`.
+ */
+month: string, today: string, 
+/**
+ * The month's dates, by day.
+ */
+dates: Array<CalendarDate>, 
+/**
+ * The next dates still to come, soonest first, whatever their month.
+ */
+coming: Array<CalendarDate>, };
 
 export type TreatJarOut = { 
 /**

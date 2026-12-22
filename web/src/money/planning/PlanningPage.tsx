@@ -1,6 +1,7 @@
+import { CardsSkeleton } from "@/components/ui/skeleton";
 import { useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
-import { Eyebrow, Panel, PillLink } from "@/components/ui/panel";
+import { Eyebrow, Panel, PillLink, BackLink } from "@/components/ui/panel";
 import type { PlanningOut } from "@/services/generated";
 import { usePlan } from "../api";
 import { inr, monthAndYear } from "../format";
@@ -248,9 +249,7 @@ export default function PlanningPage() {
   const [saved, setSaved] = useState(false);
   return (
     <main id="main" tabIndex={-1} className="mx-auto flex w-full max-w-[1100px] flex-col gap-5 px-4 py-6 md:px-8 md:py-8">
-      <PillLink to="/money/budget" className="min-h-11 self-start">
-        Back to Budget
-      </PillLink>
+      <BackLink to="/money/budget">Budget</BackLink>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-page-title">Financial review</h1>
         {data && !editing && (
@@ -266,6 +265,7 @@ export default function PlanningPage() {
       </div>
       {error && <p role="alert">{error.message}</p>}
       {saved && <p role="status">Saved this month’s review.</p>}
+      {!data && !error && <CardsSkeleton label="Loading the review" />}
       {data &&
         (editing ? (
           <Editor

@@ -21,6 +21,7 @@ interface Fields {
   weekStart: string;
   autoPost: boolean;
   verifiedIncome: boolean;
+  calendarMonths: boolean;
   green: string;
   paysNext: string;
   holders: string;
@@ -35,6 +36,7 @@ function fieldsFrom(d: PlanSettings): Fields {
     weekStart: String(d.week_start),
     autoPost: d.auto_post,
     verifiedIncome: d.verified_income_only ?? false,
+    calendarMonths: d.calendar_months ?? false,
     green: d.green_per_week_paise == null ? "" : paiseToInput(d.green_per_week_paise),
     paysNext: d.pays_next_month_from_day ? String(d.pays_next_month_from_day) : "",
     holders: d.holder_names ?? "",
@@ -72,6 +74,7 @@ function check(f: Fields): SettingsBody | string {
     week_start: Number(f.weekStart),
     auto_post: f.autoPost,
     verified_income_only: f.verifiedIncome,
+    calendar_months: f.calendarMonths,
     pays_next_month_from_day: paysNext,
     holder_names: f.holders,
   };
@@ -156,6 +159,13 @@ function SettingsForm({ data, onSaved }: { data: PlanSettings; onSaved: () => vo
         />
         <p className="m-0 text-body-sm text-muted-foreground">One per line: money to or from them is a transfer between your own accounts.</p>
       </div>
+      <label className="flex min-h-11 items-start gap-3">
+        <input type="checkbox" className="mt-1 h-5 w-5 accent-foreground" checked={f.calendarMonths} onChange={(e) => setF({ ...f, calendarMonths: e.target.checked })} />
+        <span className="text-body-md text-foreground">
+          {L.calendar_months}
+          <span className="block text-body-sm text-muted-foreground">Your own spending and Dates run over the same days. Pay that comes at the end of a month is for the next one.</span>
+        </span>
+      </label>
       <label htmlFor="set-auto-post" className="flex min-h-11 items-start gap-3">
         <input
           id="set-auto-post"

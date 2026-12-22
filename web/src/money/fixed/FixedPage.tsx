@@ -1,13 +1,15 @@
-import { useState } from "react";
+import { CardsSkeleton } from "@/components/ui/skeleton";
+import { MoreHorizontal } from "lucide-react";
+import { useId, useState } from "react";
 
 import { ConfirmButton } from "@/components/ui/confirm-button";
 import { PageTitle } from "@/components/ui/page-title";
-import { Chip, Panel, pillClass } from "@/components/ui/panel";
+import { Chip, Panel, SectionHead, pillClass } from "@/components/ui/panel";
 import { Retry } from "@/components/ui/retry";
 import { toast } from "@/components/ui/toast";
 import type { CommitmentOut } from "@/services/generated";
 import { cn } from "@/utils/cn";
-import { monthAndYear } from "../format";
+import { inr, monthAndYear } from "../format";
 import { categoryLabel } from "../transactions/categories";
 import { useAccounts, useCards } from "../api";
 import { todayIst } from "@/utils/day";
@@ -86,11 +88,15 @@ export default function FixedPage() {
         <Panel as="div">
           <p className="m-0 text-body-md text-muted-foreground">No fixed payments yet. Add rent, bills and anything else paid every month.</p>
         </Panel>
+      ) : !list.data ? (
+        <CardsSkeleton label="Loading fixed payments" rows={[6]} />
       ) : (
-        list.data && (
+        groups(byDay(list.data)).map((g) => (
+          <section key={g.title} aria-label={g.title} className="flex flex-col gap-3">
+            <SectionHead title={g.title} note={g.monthly > 0 ? `${inr(g.monthly)} a month` : undefined} />
           <Panel as="div" className="p-0 md:p-0">
-            <ul className="m-0 list-none divide-y divide-separator p-0" aria-label="Fixed payments">
-              {byDay(list.data).map((c) =>
+            <ul className="m-0 list-none divide-y divide-separator p-0" aria-label={g.title}>
+              {g.rows.map((c) =>
                 editing === c.commitment_id ? (
                   <li key={c.commitment_id} className="p-2 md:p-3">
                     <PaymentForm payment={c} onDone={() => setEditing(null)} />
@@ -110,10 +116,22 @@ export default function FixedPage() {
               )}
             </ul>
           </Panel>
-        )
+          </section>
+        ))
       )}
     </div>
   );
+}
+
+/** Every month (with what it comes to), then the ones that come less often, then the ones switched off. */
+function groups(rows: CommitmentOut[]) {
+  const every = (c: CommitmentOut) => c.frequency !== "yearly" && c.every_months <= 1;
+  const on = rows.filter((c) => c.active);
+  return [
+    { title: "Every month", rows: on.filter(every), monthly: on.filter(every).reduce((sum, c) => sum + c.amount_paise, 0) },
+    { title: "Less often", rows: on.filter((c) => !every(c)), monthly: 0 },
+    { title: "Switched off", rows: rows.filter((c) => !c.active), monthly: 0 },
+  ].filter((g) => g.rows.length > 0);
 }
 
 function Row({
@@ -137,8 +155,11 @@ function Row({
   // Only a payment every few months, still running, can wait a month.
   const canPutOff = c.active && c.frequency !== "yearly" && c.every_months > 1;
   const tags = tagsOf(c, today);
+  const [open, setOpen] = useState(false);
+  const panel = useId();
   return (
-    <li className={cn("flex flex-col gap-3 px-4 py-4 md:px-6", !c.active && "text-muted-foreground")}>
+    <li className={cn("flex flex-col gap-3 px-4 py-3 md:px-6", !c.active && "text-muted-foreground")}>
+      <div className="flex items-center justify-between gap-3">
       <div className="flex min-w-0 flex-col gap-1">
         <h3 className="m-0 break-words text-body-md font-semibold text-foreground">{c.label}</h3>
         <p className="m-0 font-mono text-body-sm tabular-nums">{scheduleLine(c)}</p>
@@ -153,7 +174,11 @@ function Row({
           </div>
         )}
       </div>
-      <div className="flex flex-wrap gap-2">
+        <button type="button" className={cn(pillClass, "w-11 border-separator px-0")} aria-label={`Change ${c.label}`} aria-expanded={open} aria-controls={panel} onClick={() => setOpen(!open)}>
+          <MoreHorizontal aria-hidden className="h-4 w-4" />
+        </button>
+      </div>
+      <div id={panel} hidden={!open} className={open ? "surface-enter flex flex-wrap gap-2" : undefined}>
         <button type="button" className={cn(pillClass, tall)} onClick={onEdit}>
           Edit
         </button>

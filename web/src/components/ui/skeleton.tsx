@@ -29,36 +29,50 @@ export function Skeleton({
 }
 
 /**
- * What a page looks like before it arrives: the wordmark, a row of tabs, a title and two cards, in the
- * same places the real page puts them, so nothing jumps when it loads. It waits 180ms before showing,
- * so a page that loads at once never flashes it.
+ * What a page looks like before it arrives: a title and its first cards, in the places the real ones
+ * take, under the shell's own menus (which stay). It waits 180ms before showing, so a page that loads
+ * at once never flashes it.
  */
 export function PageSkeleton() {
   return (
+    <main className="mx-auto flex w-full max-w-[1200px] flex-col gap-6 px-4 py-6 md:px-8 md:py-8">
+      <CardsSkeleton />
+    </main>
+  );
+}
+
+/** The outlines of a page's first cards, announced once. */
+export function CardsSkeleton({ label = "Loading", rows = [2, 4, 3] }: { label?: string; rows?: number[] }) {
+  return (
+    <div role="status" aria-busy="true" aria-label={label} className="flex flex-col gap-4">
+      {rows.map((n, i) => (
+        <PanelSkeleton key={i} rows={n} label={null} />
+      ))}
+    </div>
+  );
+}
+
+/**
+ * A card's outline while its figures load: a title, then `rows` lines, in the place the real card
+ * takes. Announced as `label` ("Loading payments"), or not at all (null) when something around it is. It waits 180ms, so a fast page never
+ * flashes it.
+ */
+export function PanelSkeleton({ rows = 3, label = "Loading", className }: { rows?: number; label?: string | null; className?: string }) {
+  return (
     <div
-      role="status"
-      aria-busy="true"
-      aria-label="Loading"
-      className="min-h-screen [animation:skeleton-in_.25s_ease_.18s_both]"
+      {...(label === null ? { "aria-hidden": true } : { role: "status", "aria-busy": true, "aria-label": label })}
+      className={cn("flex flex-col gap-4 rounded-card border border-separator bg-card p-4 [animation:skeleton-in_.25s_ease_.18s_both] md:p-6", className)}
     >
-      <div className="mx-auto w-full max-w-[1040px] px-4 pt-7 md:px-6">
-        <div className="flex items-center justify-between">
-          <Skeleton className="h-9 w-16 rounded-xl" />
-          <Skeleton className="h-11 w-11 rounded-full" />
+      <Skeleton className="h-5 w-40 rounded-pill" />
+      {Array.from({ length: rows }, (_, i) => (
+        <div key={i} className="flex items-center justify-between gap-4">
+          <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+            <Skeleton className={cn("h-4 rounded-pill", i % 2 ? "w-1/2" : "w-2/3")} />
+            <Skeleton className="h-3 w-1/3 rounded-pill" />
+          </div>
+          <Skeleton className="h-4 w-16 rounded-pill" />
         </div>
-        <div className="mt-6 flex gap-6 border-b border-border pb-3">
-          {[64, 72, 48, 76, 56].map((w) => (
-            <Skeleton key={w} width={w} className="h-4 rounded-full" />
-          ))}
-        </div>
-      </div>
-      <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-5 px-4 py-8 md:px-6 md:py-12">
-        <Skeleton className="h-12 w-48 rounded-xl" />
-        <Skeleton className="h-4 w-2/3 max-w-md rounded-full" />
-        <Skeleton className="h-52 w-full rounded-2xl" />
-        <Skeleton className="h-28 w-full rounded-xl" />
-        <span className="sr-only">Loading…</span>
-      </div>
+      ))}
     </div>
   );
 }

@@ -44,6 +44,7 @@ test("a good week unlocks a treat; enjoyed and moved, the jar holds the rest", a
 
   await page.goto("/me/treats");
   await expect(page.getByText("₹250 unlocked")).toBeVisible();
+  await page.getByRole("button", { name: "Add a treat" }).click();
   await page.getByLabel("Treat name").last().fill("Treat A");
   await page.getByLabel("Cost in rupees").last().fill("250");
   await page.getByRole("button", { name: "Add treat" }).click();

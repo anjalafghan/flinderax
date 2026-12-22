@@ -129,7 +129,7 @@ fn a_yearly_bills_missing_set_aside_is_protected_too() {
 fn money_owed_comes_before_dates() {
     let mut i = household(1_000_000, 0);
     i.allocation.moved = 4_000_000;
-    i.dates = Some(DatesIn { carry: 0, budget: 600_000, partner_covers: 0, spent: 0 });
+    i.dates = Some(DatesIn { own_paid: 0, carry: 0, budget: 600_000, partner_covers: 0, spent: 0 });
     card_bill(&mut i, 700_000);
     let p = plan(&i);
     assert_eq!((held(&p, HeldKind::ReserveBills), p.cash.for_dates, p.safe_to_spend.paise), (700_000, 300_000, 0));

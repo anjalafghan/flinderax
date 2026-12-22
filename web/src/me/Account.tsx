@@ -39,7 +39,7 @@ export function Account() {
   };
   return (
     <section aria-labelledby="account-h" className="flex flex-col gap-3">
-      <SectionHead id="account-h" title="Your account" />
+      <SectionHead className="sr-only" id="account-h" title="Your account" />
       <Panel as="div" className="flex flex-col gap-3">
         {me.data && <p className="m-0 text-body-md text-foreground">Signed in as {me.data.user_name}</p>}
         <p className="m-0 text-body-sm text-muted-foreground">A file with all your money and people, to keep.</p>

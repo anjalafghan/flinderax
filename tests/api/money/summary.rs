@@ -404,7 +404,7 @@ async fn calendar_rollover_is_backed_exact_and_reversible_without_posting_income
         ('{p}b', '{u}', 'Savings', 'bank', 5000000, 5000000, 'reserve', 0)").await;
     exec(&t, &s, &p, "INSERT INTO income_sources (income_id, user_id, label, amount_paise, day_of_month, account_id, created_at)
         VALUES ('{p}pay', '{u}', 'Salary', 9500000, 30, '{p}a', '2026-01-01T00:00:00Z')").await;
-    exec(&t, &s, &p, "INSERT INTO calendar_cutover VALUES ('{u}','2026-07-30','2026-09-01')").await;
+    exec(&t, &s, &p, "INSERT INTO calendar_cutover (user_id, bridge_start, first_month, grocery_claims) VALUES ('{u}','2026-07-30','2026-09-01',1)").await;
     exec(&t, &s, &p, "INSERT INTO transactions (txn_id,user_id,occurred_on,direction,amount_paise,category,account_id,source,dedupe_key) VALUES
         ('{p}x','{u}','2026-09-05','debit',1399999,'shopping','{p}a','sms','{p}dx'),
         ('{p}y','{u}','2026-10-02','debit',10000,'food','{p}a','sms','{p}dy')").await;
@@ -438,7 +438,7 @@ async fn confirmed_dates_carry_survives_multiple_months_without_a_second_bank_mo
     let t = app().await;
     let (s, partner) = (person(&t).await, person(&t).await);
     let c = couple(&t, &s, &partner, ("COVERS_1", 400_000)).await;
-    exec(&t, &s, "", "INSERT INTO calendar_cutover VALUES ('{u}','2026-08-30','2026-10-01')").await;
+    exec(&t, &s, "", "INSERT INTO calendar_cutover (user_id, bridge_start, first_month, grocery_claims) VALUES ('{u}','2026-08-30','2026-10-01',1)").await;
     let mut db = t.db.acquire().await.unwrap();
     use joy::jar::money::roll_confirmed;
     let nov = date!(2026 - 11 - 01);
@@ -475,7 +475,7 @@ async fn groceries_are_claims_by_default_and_repayments_restore_only_the_receive
         VALUES ('{p}pay','{u}','Salary',8000000,30,'{p}bank','2026-01-01T00:00:00Z')",
     )
     .await;
-    exec(&t, &s, &p, "INSERT INTO calendar_cutover VALUES ('{u}','2026-07-30','2026-09-01')").await;
+    exec(&t, &s, &p, "INSERT INTO calendar_cutover (user_id, bridge_start, first_month, grocery_claims) VALUES ('{u}','2026-07-30','2026-09-01',1)").await;
     exec(
         &t,
         &s,

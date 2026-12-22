@@ -106,6 +106,9 @@ afterEach(() => {
   for (const t of current()) dismiss(t.id);
 });
 
+/** A payment's Edit, Put off and Delete wait behind its "Change" button. */
+const openActions = (li: HTMLElement) => fireEvent.click(within(li).getByRole("button", { name: /^Change / }));
+
 describe("Fixed payments", () => {
   test("the list shows each payment by day, with how often and its state", async () => {
     serve();
@@ -125,6 +128,7 @@ describe("Fixed payments", () => {
     serve();
     show();
     await screen.findByText("Office travel");
+    openActions(item("Office travel"));
     fireEvent.click(within(item("Office travel")).getByRole("button", { name: "Edit" }));
     const form = await screen.findByRole("form", { name: "Edit Office travel" });
     const amount = within(form).getByLabelText("Amount (₹)") as HTMLInputElement;
@@ -161,6 +165,7 @@ describe("Fixed payments", () => {
     serve([row({ start_month: "2026-01", end_month: "2027-06", to_account_id: "kotak", bucket: "savings" })]);
     show();
     await screen.findByText("Office travel");
+    fireEvent.click(screen.getByRole("button", { name: /^Change / }));
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
     fireEvent.click(await screen.findByRole("button", { name: "Save" }));
     await waitFor(() => expect(posts.length).toBe(1));
@@ -188,6 +193,7 @@ describe("Fixed payments", () => {
     serve([row({ start_month: "2026-01", to_account_id: "kotak" })]);
     show();
     await screen.findByText("Office travel");
+    fireEvent.click(screen.getByRole("button", { name: /^Change / }));
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
     const form = await screen.findByRole("form", { name: "Edit Office travel" });
     fireEvent.change(within(form).getByLabelText("Goes to account"), { target: { value: "" } });
@@ -328,6 +334,7 @@ describe("Fixed payments", () => {
     hold = "/api/plan/commitment/update";
     show();
     await screen.findByText("Office travel");
+    openActions(item("Office travel"));
     fireEvent.click(within(item("Office travel")).getByRole("button", { name: "Edit" }));
     const save = await screen.findByRole("button", { name: "Save" });
     fireEvent.click(save);
@@ -344,6 +351,7 @@ describe("Fixed payments", () => {
     await screen.findByText("Perfume");
     // Only a payment every few months can be put off.
     expect(within(item("Office travel")).queryByRole("button", { name: "Put off a month" })).toBeNull();
+    openActions(item("Perfume"));
     fireEvent.click(within(item("Perfume")).getByRole("button", { name: "Put off a month" }));
     await waitFor(() => expect(posts.length).toBe(1));
     expect(posts[0]).toMatchObject({ url: "/api/plan/commitment/put-off", body: { id: "c3" } });
@@ -361,6 +369,7 @@ describe("Fixed payments", () => {
     serve();
     show();
     await screen.findByText("Gym");
+    openActions(item("Gym"));
     fireEvent.click(within(item("Gym")).getByRole("button", { name: "Delete" }));
     expect(posts.length).toBe(0);
     fireEvent.click(within(item("Gym")).getByRole("button", { name: "Tap again to delete" }));
@@ -419,6 +428,7 @@ describe("Fixed payments", () => {
     expect(within(li).getByText("₹3,815 a month · 13th")).toBeTruthy();
     expect(await within(li).findByText("Paid by Main Card · 1 left")).toBeTruthy();
     // Editing it keeps the card.
+    openActions(li);
     fireEvent.click(within(li).getByRole("button", { name: "Edit" }));
     const form = await screen.findByRole("form", { name: "Edit AC EMI" });
     await waitFor(() => expect((within(form).getByLabelText("Paid by") as HTMLSelectElement).value).toBe("card:main"));

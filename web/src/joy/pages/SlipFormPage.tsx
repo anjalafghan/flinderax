@@ -1,3 +1,5 @@
+import { PairPicker } from "../components/PairPicker";
+import { JarLoading } from "../components/JarLoading";
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -40,9 +42,7 @@ export default function SlipFormPage() {
 
   if (q.isPending)
     return (
-      <p className="loading" role="status">
-        Opening the slip…
-      </p>
+      <JarLoading>Opening the slip…</JarLoading>
     );
   if (q.isError) {
     return (
@@ -733,28 +733,11 @@ function SlipForm({ id, view }: { id: string | null; view: FormView }) {
             <legend>
               Pairs well with <span className="opt">optional</span>
             </legend>
-            <p className="hint" id="pairs-hint">
-              Tick slips that make a good double plan with this one. When either
-              is drawn, the jar offers the other.
+            <p className="hint">
+              Slips that make a good double plan with this one. When either is
+              drawn, the jar offers the other.
             </p>
-            <div
-              className="pair-list"
-              role="group"
-              aria-describedby="pairs-hint"
-            >
-              {view.pair_opts.map((o) => (
-                <label key={o.value} className="pair-opt">
-                  <input
-                    type="checkbox"
-                    name="pairs"
-                    value={o.value}
-                    checked={s.pairs.includes(o.value)}
-                    onChange={() => toggle("pairs", o.value)}
-                  />
-                  <span>{o.label}</span>
-                </label>
-              ))}
-            </div>
+            <PairPicker options={view.pair_opts} chosen={s.pairs} onToggle={(v) => toggle("pairs", v)} />
           </fieldset>
         )}
 

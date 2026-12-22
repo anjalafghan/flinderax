@@ -39,6 +39,7 @@ export const SETTING_LABELS: Record<keyof PlanSettings, string> = {
   recovery_months: "Pay an overspend back over (months)",
   week_start: "Weeks start on",
   verified_income_only: "Only count salary when received",
+  calendar_months: "Months start on the 1st",
   auto_post: "Update balances on payday and payment dates",
   green_per_week_paise: "A good week leaves at least",
   pays_next_month_from_day: "Pay from this day on is next month's",

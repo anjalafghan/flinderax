@@ -54,6 +54,7 @@ describe("A card's history", () => {
     serve({ status: 422, body: { code: "unprocessable", message: refusal, field: null } });
     renderPage(<History cardId="card1" />);
     const items = await screen.findAllByRole("listitem");
+    fireEvent.click(screen.getByRole("button", { name: "Tidy up" }));
     const del = within(items[1]!).getByRole("button", { name: "Delete" });
     fireEvent.click(del);
     expect(posts.length).toBe(0);

@@ -196,10 +196,13 @@ pub(crate) async fn load_input_with(conn: &mut SqliteConnection, user_id: &str, 
     let pay: Vec<i64> = incomes.iter().map(|i| i.amount).chain([partner.amount]).collect();
     let money_in = money_in::open(conn, user_id, &ledger, &move_linked, &accounts, pay, period.start, today, offset_minutes).await?;
     // Dates is a nice-to-have here: a Dates problem must never take Safe to Spend down with it.
-    let dates = dates::dates_month(conn, user_id, today, offset_minutes).await.unwrap_or_else(|_| {
+    let mut dates = dates::dates_month(conn, user_id, today, offset_minutes).await.unwrap_or_else(|_| {
         tracing::warn!("dates month for the money engine failed");
         None
     });
+    if let Some(d) = &mut dates {
+        d.own_paid = dates::own_paid(conn, user_id, period.start, today).await?;
+    }
     let settings = commitments::load_settings(conn, user_id).await?.plan;
     let (moved, skipped) = cov.get(&period.start.to_string()).copied().unwrap_or((0, 0));
     let bill_set_asides = load_set_asides(conn, user_id).await?;

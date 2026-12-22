@@ -1,6 +1,8 @@
+import { CardsSkeleton } from "@/components/ui/skeleton";
 import { useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 
+import { AskForm } from "@/components/ui/ask-form";
 import { Chip, Panel, SectionHead, pillClass } from "@/components/ui/panel";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
@@ -9,7 +11,7 @@ import type { PersonRow } from "@/services/generated";
 import { dueWords, shortDay, usePeople, usePeopleWrite } from "./api";
 import { CIRCLES } from "./words";
 
-function AddPerson() {
+function AddPerson({ onDone }: { onDone: () => void }) {
   const write = usePeopleWrite<{ name: string; every_days: number | null; circle: string; note?: string }>();
   const [name, setName] = useState("");
   const [every, setEvery] = useState("");
@@ -19,9 +21,7 @@ function AddPerson() {
     e.preventDefault();
     if (!name.trim()) return;
     if (await write.send("/api/people/create", { name, every_days: every ? Number(every) : null, circle, ...(note.trim() ? { note: note.trim() } : {}) })) {
-      setName("");
-      setEvery("");
-      setNote("");
+      onDone();
     }
   };
   return (
@@ -100,6 +100,7 @@ export default function People() {
     <main id="main" tabIndex={-1} className="mx-auto flex w-full max-w-[1200px] flex-col gap-6 px-4 py-6 md:px-8 md:py-8">
       <PageTitle title="People" sub="Who to catch up with, and what to remember." />
       {q.error && <Panel role="alert">{q.error.message}</Panel>}
+      {q.isPending && <CardsSkeleton label="Loading people" rows={[2, 2]} />}
       {q.data && q.data.nudges.length > 0 && (
         <section aria-labelledby="nudges-h" className="flex flex-col gap-3">
           <SectionHead id="nudges-h" title="Nudges" />
@@ -130,10 +131,10 @@ export default function People() {
           </ul>
         </section>
       )}
-      <AddPerson />
+      <AskForm label="Add a person">{(close) => <AddPerson onDone={close} />}</AskForm>
       {q.data && live.length === 0 && (
         <Panel>
-          <p className="m-0 text-body-md text-muted-foreground">No one yet.</p>
+          <p className="m-0 text-body-md text-muted-foreground">No one yet. Add someone you want to keep in touch with.</p>
         </Panel>
       )}
       {CIRCLES.map((c) => {

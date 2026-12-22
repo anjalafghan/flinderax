@@ -15,7 +15,7 @@ export function SubTabs() {
   const on = subTabFor(pathname);
   const current = useRef<HTMLAnchorElement>(null);
   useLayoutEffect(() => {
-    current.current?.scrollIntoView?.({ inline: "nearest", block: "nearest" });
+    current.current?.scrollIntoView?.({ inline: "center", block: "nearest" });
   }, [pathname]);
   const place = placeFor(pathname);
   if (!place || tabs.length === 0) return null;

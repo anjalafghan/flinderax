@@ -1,15 +1,18 @@
+import { CardsSkeleton } from "@/components/ui/skeleton";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 
 import { Panel, pillClass } from "@/components/ui/panel";
-import type { CardListItem } from "@/services/generated";
+import type { CardListItem, CardOut } from "@/services/generated";
 import { cn } from "@/utils/cn";
 import { formatPaiseFixed } from "@/utils/money";
+import { usePlan } from "@/money/api";
+import { inr, shortDate } from "@/money/format";
 import { delta, useCards } from "@/money/cards/api";
 import { CardForm } from "@/money/cards/CardForm";
 import { LimitUsed } from "@/money/cards/LimitUsed";
 
-function CardRow({ card }: { card: CardListItem }) {
+function CardRow({ card, bill }: { card: CardListItem; bill?: CardOut }) {
   return (
     <Panel as="li" className="surface-enter flex flex-col gap-3">
       <Link to={`/money/cards/${card.card_id}`} viewTransition className="flex min-h-11 flex-wrap items-center justify-between gap-x-4 gap-y-1 text-foreground no-underline hover:underline">
@@ -25,20 +28,29 @@ function CardRow({ card }: { card: CardListItem }) {
           <span className="font-mono text-body-sm tabular-nums text-muted-foreground">{delta(card.last_delta_paise)} since the last figure</span>
         )}
       </div>
+      {bill?.due_date && bill.due_now_paise > 0 && (
+        <p className="m-0 text-body-md text-foreground">
+          Pay <span className="font-mono tabular-nums">{inr(bill.due_now_paise)}</span> by {shortDate(bill.due_date)}
+        </p>
+      )}
       <LimitUsed owedPaise={card.last_total_due_paise} limitPaise={card.credit_limit_paise} />
     </Panel>
   );
 }
 
-/** Cards: each card with what it owes (its latest outstanding), its change and its limit used. */
+/** Cards: the bill to pay first on top, each card with what it owes (its latest outstanding), its change and its limit used. */
 export default function CardsPage() {
   const cards = useCards();
   const list = cards.data?.cards ?? [];
   const [adding, setAdding] = useState(false);
+  const { data: plan } = usePlan();
+  const bills = new Map(plan?.cards?.map((c) => [c.card_id, c]));
+  const due = (id: string) => (bills.get(id)?.due_now_paise ? (bills.get(id)?.due_date ?? "~") : "~");
+  const ordered = [...list].sort((a, b) => due(a.card_id).localeCompare(due(b.card_id)));
   return (
     <main id="main" tabIndex={-1} className="mx-auto flex w-full max-w-[1200px] flex-col gap-6 px-4 py-6 md:px-8 md:py-8">
       <header className="flex flex-col gap-1">
-        <h1 className="m-0 text-section-title text-foreground">Cards</h1>
+        <h1 className="m-0 text-page-title text-foreground">Cards</h1>
         {cards.data && list.length > 0 && <p className="m-0 font-mono text-body-md tabular-nums text-muted-foreground">{formatPaiseFixed(cards.data.total_due_paise)} due across your cards</p>}
         {!adding && (
           <div className="mt-2">
@@ -50,6 +62,7 @@ export default function CardsPage() {
       </header>
       {adding && <CardForm onDone={() => setAdding(false)} />}
       {cards.error && <Panel role="alert">{cards.error.message}</Panel>}
+      {cards.isPending && <CardsSkeleton label="Loading cards" rows={[2, 2]} />}
       {cards.data && list.length === 0 && (
         <Panel>
           <p className="m-0 text-body-md text-muted-foreground">No cards yet.</p>
@@ -57,8 +70,8 @@ export default function CardsPage() {
       )}
       {list.length > 0 && (
         <ul className="m-0 grid list-none gap-3 p-0 md:grid-cols-2">
-          {list.map((c) => (
-            <CardRow key={c.card_id} card={c} />
+          {ordered.map((c) => (
+            <CardRow key={c.card_id} card={c} bill={bills.get(c.card_id)} />
           ))}
         </ul>
       )}

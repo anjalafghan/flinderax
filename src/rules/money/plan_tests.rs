@@ -241,7 +241,7 @@ fn overspending_is_reported_and_leaves_nothing_to_spend() {
 #[test]
 fn over_your_own_allowance_is_never_green_even_with_dates_money_left() {
     let mut i = settled();
-    i.dates = Some(DatesIn { carry: 0, budget: 1_600_000, partner_covers: 400_000, spent: 0 });
+    i.dates = Some(DatesIn { own_paid: 0, carry: 0, budget: 1_600_000, partner_covers: 400_000, spent: 0 });
     i.cards[0].spent_this_period = Some(5_000_000);
     let p = plan(&i);
     assert!(p.spending.overspend_paise > 0);

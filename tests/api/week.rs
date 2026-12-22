@@ -488,3 +488,18 @@ async fn the_eating_out_limit_is_set_cleared_and_kept() {
     assert_eq!(w["cap"], Value::Null);
     assert_eq!(get_as(&t, &s, "/api/week/settings").await.json["eating_out_cap_paise"], Value::Null);
 }
+
+/// `GET /api/week/year/{year}`: every answer of the year, one row a day, and only the caller's own.
+#[tokio::test]
+async fn a_year_of_ticks_is_one_row_a_day() {
+    let t = app_at(None, WED).await;
+    let (s, other) = (person(&t).await, person(&t).await);
+    tick(&t, &s, "2026-12-15", "gym", true).await;
+    tick(&t, &s, "2026-12-15", "healthy", false).await;
+    exec(&t, &s, "", "INSERT INTO week_ticks (user_id, day, habit, done, source, created_at) VALUES ('{u}', '2025-03-01', 'gym', 1, 'import', '2025-03-01T00:00:00Z')").await;
+    let r = get_as(&t, &s, "/api/week/year/2026").await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(r.json, json!({"year": 2026, "first_year": 2025, "today": "2026-12-16", "days": [{"day": "2026-12-15", "gym": true, "healthy": false, "dates": false}]}));
+    assert_eq!(get_as(&t, &other, "/api/week/year/2026").await.json["days"], json!([]));
+    assert_eq!(get_as(&t, &s, "/api/week/year/2027").await.status, StatusCode::NOT_FOUND);
+}

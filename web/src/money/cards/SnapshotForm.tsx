@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 
+import { AskForm } from "@/components/ui/ask-form";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Panel, SectionHead, pillClass } from "@/components/ui/panel";
@@ -28,7 +29,7 @@ export function SnapshotForm({ cardId, isFirst }: { cardId: string; isFirst: boo
   const [saved, setSaved] = useState(false);
   const ready = values.total_due.trim() !== "" && values.outstanding.trim() !== "";
 
-  const submit = (e: FormEvent) => {
+  const submit = (e: FormEvent, close: () => void) => {
     e.preventDefault();
     if (!ready) return;
     const body: SnapshotPayload = { card_id: cardId, total_due: values.total_due, outstanding: values.outstanding };
@@ -39,6 +40,7 @@ export function SnapshotForm({ cardId, isFirst }: { cardId: string; isFirst: boo
     save.submit(body, () => {
       setValues(EMPTY);
       setSaved(true);
+      close();
     });
   };
 
@@ -46,7 +48,9 @@ export function SnapshotForm({ cardId, isFirst }: { cardId: string; isFirst: boo
     <section aria-labelledby="record-h" className="flex flex-col gap-3">
       <SectionHead id="record-h" title="Record today's figures" note="as the bank app shows them, in ₹" />
       <Panel as="div">
-        <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
+        <AskForm label="Type them in" startOpen={isFirst} plus={false}>
+          {(close) => (
+        <form aria-label="Record today's figures" onSubmit={(e) => submit(e, close)} className="flex flex-col gap-4" noValidate>
           <div className="grid gap-3 sm:grid-cols-2">
             {FIELDS.map((f) => (
               <div key={f.key} className="flex flex-col gap-1">
@@ -77,11 +81,6 @@ export function SnapshotForm({ cardId, isFirst }: { cardId: string; isFirst: boo
             <button type="submit" className={pillClass} disabled={!ready || save.isPending}>
               Record
             </button>
-            {saved && (
-              <p role="status" className="surface-enter m-0 text-body-sm text-muted-foreground">
-                Recorded.
-              </p>
-            )}
           </div>
           {save.error && (
             <p role="alert" className="m-0 text-body-sm text-accent-red">
@@ -89,6 +88,13 @@ export function SnapshotForm({ cardId, isFirst }: { cardId: string; isFirst: boo
             </p>
           )}
         </form>
+          )}
+        </AskForm>
+        {saved && (
+          <p role="status" className="surface-enter m-0 mt-3 text-body-sm text-muted-foreground">
+            Recorded.
+          </p>
+        )}
       </Panel>
     </section>
   );

@@ -61,7 +61,7 @@ test("a surprise made by one partner is invisible to the other", async ({ page, 
   // B sees a sealed surprise, never its name, on any page.
   await partner.goto("/joy/kept");
   await expect(partner.getByRole("heading", { name: /^A surprise (for you|from )/ })).toBeVisible();
-  for (const path of ["/joy", "/joy/slips", "/joy/kept", "/joy/museum", "/joy/year"]) {
+  for (const path of ["/joy", "/joy/slips", "/joy/kept", "/joy/museum", "/joy/calendar", "/joy/year"]) {
     await partner.goto(path);
     await partner.waitForLoadState("networkidle");
     await expect(partner.getByText("Secret rooftop supper")).toHaveCount(0);

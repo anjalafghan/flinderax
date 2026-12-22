@@ -1,3 +1,4 @@
+import { JarLoading } from "../components/JarLoading";
 import { useEffect, useRef, useState } from "react";
 import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
@@ -43,9 +44,7 @@ function ToCurrentYear() {
       </p>
     );
   return (
-    <p className="loading" role="status">
-      Turning to this year…
-    </p>
+    <JarLoading>Turning to this year…</JarLoading>
   );
 }
 
@@ -57,9 +56,7 @@ function YearBody({ y }: { y: string }) {
   });
   if (q.isPending)
     return (
-      <p className="loading" role="status">
-        Opening our year…
-      </p>
+      <JarLoading>Opening our year…</JarLoading>
     );
   if (q.isError) {
     if (q.error instanceof ApiError && q.error.status === 404)
@@ -166,6 +163,11 @@ function Year({ v }: { v: YearView }) {
       <Defs />
       <Lights />
 
+      <nav className="m-top" aria-label="Back">
+        <Link className="m-back" to="/joy/calendar">
+          <span aria-hidden="true">←</span> Calendar
+        </Link>
+      </nav>
       {showYears && (
         <nav className="y-years" aria-label="Other years">
           <ul>

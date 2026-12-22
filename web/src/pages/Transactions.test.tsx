@@ -78,23 +78,32 @@ afterEach(() => {
   globalThis.fetch = realFetch;
 });
 
+/** A row's category is its one control: it opens what can be done with the row. */
+const openRow = (item: HTMLElement) => {
+  fireEvent.click(within(item).getByRole("button", { name: /^Category for / }));
+  return item;
+};
 const rowNames = () => screen.getAllByRole("listitem").map((li) => li.getAttribute("aria-label"));
 
 describe("Transactions", () => {
   test("the month's rows, newest first, with the note, amount, source and kind", async () => {
     serve();
     renderPage(<TransactionsPage />);
-    expect(await screen.findByRole("heading", { name: "Transactions", level: 1 })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Spending", level: 1 })).toBeTruthy();
     await screen.findByText("TEA STALL EXAMPLE");
     expect(rowNames()).toEqual(["TEA STALL EXAMPLE", "CAFE EXAMPLE", "Unknown payee", "ZQX EXAMPLE", "DEMO CORP"]);
     const dinner = screen.getByRole("listitem", { name: "CAFE EXAMPLE" });
-    expect(within(dinner).getByText("DATE FOOD")).toBeTruthy();
+    expect(within(dinner).getByText("Example Bank · DATE FOOD")).toBeTruthy();
     expect(within(dinner).getByText("−₹450")).toBeTruthy();
-    expect(within(dinner).getByText("Statement")).toBeTruthy();
+    // One control on a closed row.
+    expect(within(dinner).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["Category for CAFE EXAMPLE: Dates"]);
+    // Two payments of one day share its heading.
+    expect(screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Thu, 12 Nov", "Wed, 11 Nov", "Tue, 10 Nov", "Sun, 1 Nov"]);
+    expect(within(openRow(dinner)).getByText("Statement")).toBeTruthy();
     expect(within(screen.getByRole("listitem", { name: "DEMO CORP" })).getByText("+₹50,000")).toBeTruthy();
-    expect(within(screen.getByRole("listitem", { name: "DEMO CORP" })).getByText("Bank text")).toBeTruthy();
-    expect(within(screen.getByRole("listitem", { name: "ZQX EXAMPLE" })).getByText("Pasted")).toBeTruthy();
-    const tea = screen.getByRole("listitem", { name: "TEA STALL EXAMPLE" });
+    expect(within(openRow(screen.getByRole("listitem", { name: "DEMO CORP" }))).getByText("Bank text")).toBeTruthy();
+    expect(within(openRow(screen.getByRole("listitem", { name: "ZQX EXAMPLE" }))).getByText("Pasted")).toBeTruthy();
+    const tea = openRow(screen.getByRole("listitem", { name: "TEA STALL EXAMPLE" }));
     expect(within(tea).getByText("By hand")).toBeTruthy();
     expect(within(tea).getByText("Wallet")).toBeTruthy();
     expect(within(tea).getByRole("img", { name: "Category fixed by hand" })).toBeTruthy();
@@ -130,6 +139,7 @@ describe("Transactions", () => {
     fireEvent.change(search, { target: { value: "₹50,000" } });
     expect(rowNames()).toEqual(["DEMO CORP"]);
     fireEvent.change(search, { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Filter" }));
     const account = screen.getByRole("combobox", { name: "Account or card" }) as HTMLSelectElement;
     expect(Array.from(account.options).map((o) => o.textContent)).toEqual(["Every account", "Example Bank", "Wallet"]);
     fireEvent.change(account, { target: { value: "Wallet" } });
@@ -156,6 +166,7 @@ describe("Transactions", () => {
     serve([uts, ROWS[3]!]);
     renderPage(<TransactionsPage />);
     const item = await screen.findByRole("listitem", { name: "Indian Railways UTS" });
+    openRow(item);
     const chips = within(within(item).getByRole("group", { name: "Categories for Indian Railways UTS" })).getAllByRole("button");
     expect(chips[0]!.textContent).toBe("Office travel?");
     expect(within(item).getByRole("button", { name: "My travel" }).getAttribute("aria-pressed")).toBe("true");
@@ -166,15 +177,16 @@ describe("Transactions", () => {
     expect(posts[0]!.url).toBe("/api/ingest/transactions/update");
     expect(posts[0]!.body).toEqual({ txn_id: "uts", category: "office_travel" });
     expect(posts[0]!.key).toBeTruthy();
-    expect(within(item).queryByRole("button", { name: "Office travel?" })).toBeNull();
-    expect(within(item).getByRole("button", { name: "Office travel" }).getAttribute("aria-pressed")).toBe("true");
+    // Filed: the row closes and says so.
+    await waitFor(() => expect(within(item).queryByRole("group")).toBeNull());
+    expect(within(item).getByRole("button", { name: "Category for Indian Railways UTS: Office travel" })).toBeTruthy();
   });
 
   test("choosing a category from More… posts update with an Idempotency-Key", async () => {
     serve();
     renderPage(<TransactionsPage />);
     await screen.findByText("ZQX EXAMPLE");
-    const item = screen.getByRole("listitem", { name: "ZQX EXAMPLE" });
+    const item = openRow(screen.getByRole("listitem", { name: "ZQX EXAMPLE" }));
     fireEvent.click(within(item).getByRole("button", { name: "More…" }));
     fireEvent.change(within(item).getByRole("combobox", { name: "Category for ZQX EXAMPLE" }), { target: { value: "household" } });
     await waitFor(() => expect(posts.length).toBe(1));
@@ -186,7 +198,7 @@ describe("Transactions", () => {
   test("an HDFC row defaults to Just spending with the category chips; a chip files it and Undo files it back", async () => {
     serve();
     renderPage(<TransactionsPage />);
-    const item = await screen.findByRole("listitem", { name: "ZQX EXAMPLE" });
+    const item = openRow(await screen.findByRole("listitem", { name: "ZQX EXAMPLE" }));
     const pots = within(within(item).getByRole("group", { name: "What was it? ZQX EXAMPLE" })).getAllByRole("button");
     expect(pots.map((b) => b.textContent)).toEqual(["Just spending", "A date", "Saved or invested"]);
     // A goal and a bill appear once there is one to name (the server leaves them out until then).
@@ -215,7 +227,7 @@ describe("Transactions", () => {
       return new Response(JSON.stringify([ROWS[3]!]), { status: 200 });
     }) as unknown as typeof fetch;
     renderPage(<TransactionsPage />);
-    const item = await screen.findByRole("listitem", { name: "ZQX EXAMPLE" });
+    const item = openRow(await screen.findByRole("listitem", { name: "ZQX EXAMPLE" }));
     fireEvent.click(within(item).getByRole("button", { name: "Groceries" }));
     await waitFor(() => expect((within(item).getByRole("button", { name: "Shopping" }) as HTMLButtonElement).disabled).toBe(true));
     await act(() => new Promise((r) => setTimeout(r, 400)));
@@ -226,7 +238,7 @@ describe("Transactions", () => {
   test("A date files the row under Dates; a DATE note defaults to it", async () => {
     serve();
     renderPage(<TransactionsPage />);
-    const item = await screen.findByRole("listitem", { name: "CAFE EXAMPLE" });
+    const item = openRow(await screen.findByRole("listitem", { name: "CAFE EXAMPLE" }));
     // This row's note says DATE FOOD.
     expect(within(item).getByRole("button", { name: "A date" }).getAttribute("aria-pressed")).toBe("true");
     expect(within(item).getByRole("button", { name: "Just spending" }).getAttribute("aria-pressed")).toBe("false");
@@ -234,7 +246,7 @@ describe("Transactions", () => {
     cleanup();
     serve([note]);
     renderPage(<TransactionsPage />);
-    const two = await screen.findByRole("listitem", { name: "CAFE TWO" });
+    const two = openRow(await screen.findByRole("listitem", { name: "CAFE TWO" }));
     expect(within(two).getByRole("button", { name: "A date" }).getAttribute("aria-pressed")).toBe("true");
     fireEvent.click(within(two).getByRole("button", { name: "A date" }));
     await waitFor(() => expect(posts.length).toBe(1));
@@ -245,11 +257,11 @@ describe("Transactions", () => {
     const card = row({ txn_id: "c", merchant: "CARD SHOP", account_side: "card", category: "shopping" });
     serve([card, ROWS[4]!, row({ txn_id: "rd", merchant: "RD DEBIT", account_side: "other", category: "investments" })]);
     renderPage(<TransactionsPage />);
-    const item = await screen.findByRole("listitem", { name: "CARD SHOP" });
+    const item = openRow(await screen.findByRole("listitem", { name: "CARD SHOP" }));
     expect(within(item).getByRole("button", { name: "Just spending" }).getAttribute("aria-pressed")).toBe("true");
     expect(within(item).getByRole("button", { name: "Shopping" }).getAttribute("aria-pressed")).toBe("true");
     for (const name of ["DEMO CORP", "RD DEBIT"]) {
-      const plain = screen.getByRole("listitem", { name });
+      const plain = openRow(screen.getByRole("listitem", { name }));
       expect(within(plain).queryByRole("button", { name: "Just spending" })).toBeNull();
       expect(within(plain).getByRole("combobox", { name: `Category for ${name}` })).toBeTruthy();
     }
@@ -267,7 +279,7 @@ describe("Transactions", () => {
       return new Response("[]", { status: 200 });
     }) as unknown as typeof fetch;
     renderPage(<TransactionsPage />);
-    const item = await screen.findByRole("listitem", { name: "ZQX EXAMPLE" });
+    const item = openRow(await screen.findByRole("listitem", { name: "ZQX EXAMPLE" }));
     fireEvent.click(await within(item).findByRole("button", { name: "A goal" }));
     fireEvent.change(within(item).getByRole("combobox", { name: "What you saved for" }), { target: { value: "want:shoes" } });
     fireEvent.click(within(item).getByRole("button", { name: "Save" }));
@@ -281,6 +293,7 @@ describe("Transactions", () => {
     serve();
     renderPage(<TransactionsPage />);
     await screen.findByText("TEA STALL EXAMPLE");
+    for (const item of screen.getAllByRole("listitem")) openRow(item);
     expect(screen.getAllByRole("button", { name: "Delete" }).length).toBe(1);
     const tea = screen.getByRole("listitem", { name: "TEA STALL EXAMPLE" });
     fireEvent.click(within(tea).getByRole("button", { name: "Delete" }));
@@ -296,7 +309,7 @@ describe("Transactions", () => {
   test("Edit fixes a hand-typed payment's amount (as typed, in rupees), day and payee in one write", async () => {
     serve();
     renderPage(<TransactionsPage />);
-    const tea = await screen.findByRole("listitem", { name: "TEA STALL EXAMPLE" });
+    const tea = openRow(await screen.findByRole("listitem", { name: "TEA STALL EXAMPLE" }));
     // Only a row typed by hand (not a card entry) can be fixed.
     expect(screen.getAllByRole("button", { name: "Edit" }).length).toBe(1);
     fireEvent.click(within(tea).getByRole("button", { name: "Edit" }));
@@ -318,7 +331,7 @@ describe("Transactions", () => {
   test("Edit sends only what changed, and Cancel sends nothing", async () => {
     serve();
     renderPage(<TransactionsPage />);
-    const tea = await screen.findByRole("listitem", { name: "TEA STALL EXAMPLE" });
+    const tea = openRow(await screen.findByRole("listitem", { name: "TEA STALL EXAMPLE" }));
     fireEvent.click(within(tea).getByRole("button", { name: "Edit" }));
     fireEvent.click(within(tea).getByRole("button", { name: "Cancel" }));
     expect(within(tea).queryByRole("form")).toBeNull();
@@ -340,9 +353,9 @@ describe("Transactions", () => {
       return new Response("[]", { status: 200 });
     }) as unknown as typeof fetch;
     renderPage(<TransactionsPage />);
-    const item = await screen.findByRole("listitem", { name: "ZQX EXAMPLE" });
+    const item = openRow(await screen.findByRole("listitem", { name: "ZQX EXAMPLE" }));
     // No payee, nothing to remember.
-    expect(within(screen.getByRole("listitem", { name: "Unknown payee" })).queryByRole("checkbox")).toBeNull();
+    expect(within(openRow(screen.getByRole("listitem", { name: "Unknown payee" }))).queryByRole("checkbox")).toBeNull();
     const remember = within(item).getByRole("checkbox", { name: "Remember for this payee" }) as HTMLInputElement;
     expect(remember.checked).toBe(false);
     fireEvent.click(remember);
@@ -352,6 +365,16 @@ describe("Transactions", () => {
     await waitFor(() => {
       if (!toasts().some((x) => x.title === "Filed under Groceries, and 3 others from ZQX EXAMPLE")) throw new Error("no toast yet");
     });
+  });
+
+  test("a long month shows 40 payments, then more when asked", async () => {
+    serve(Array.from({ length: 55 }, (_, i) => row({ txn_id: `n${i}`, merchant: `SHOP ${i}` })));
+    renderPage(<TransactionsPage />);
+    await screen.findByText("SHOP 0");
+    expect(rowNames().length).toBe(40);
+    fireEvent.click(screen.getByRole("button", { name: "Show 15 more" }));
+    expect(rowNames().length).toBe(55);
+    expect(screen.queryByRole("button", { name: /^Show \d+ more$/ })).toBeNull();
   });
 
   test("the month picker goes back, and never past this month", async () => {

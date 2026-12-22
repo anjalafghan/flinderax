@@ -34,6 +34,7 @@ describe("AccountsSection", () => {
   test("a wallet is listed with the names its texts call it and its category", async () => {
     serve();
     renderPage(<AccountsSection />);
+    fireEvent.click(await screen.findByRole("button", { name: "Edit an account" }));
     const row = await screen.findByRole("listitem", { name: "RWallet" });
     expect(within(row).getByText("Wallet, texts call it RWallet, IRCTC eWallet, payments are Office travel")).toBeTruthy();
     expect(within(row).getByText("₹221.88")).toBeTruthy();
@@ -42,6 +43,7 @@ describe("AccountsSection", () => {
   test("a new wallet is created with its text names and default category", async () => {
     const posts = serve([hdfc]);
     renderPage(<AccountsSection />);
+    fireEvent.click(await screen.findByRole("button", { name: "Add an account" }));
     const form = await screen.findByRole("form", { name: "Add account" });
     fireEvent.change(within(form).getByLabelText("Name"), { target: { value: "RWallet" } });
     fireEvent.change(within(form).getByLabelText("Kind"), { target: { value: "wallet" } });
@@ -57,6 +59,7 @@ describe("AccountsSection", () => {
   test("a bank account is created with its role and last digits", async () => {
     const posts = serve([]);
     renderPage(<AccountsSection />);
+    fireEvent.click(await screen.findByRole("button", { name: "Add an account" }));
     const form = await screen.findByRole("form", { name: "Add account" });
     fireEvent.change(within(form).getByLabelText("Name"), { target: { value: "Kotak" } });
     fireEvent.change(within(form).getByLabelText("Used as"), { target: { value: "reserve" } });
@@ -69,6 +72,7 @@ describe("AccountsSection", () => {
   test("a new bank account is neither spending nor reserve until chosen", async () => {
     const posts = serve([hdfc]);
     renderPage(<AccountsSection />);
+    fireEvent.click(await screen.findByRole("button", { name: "Add an account" }));
     const form = await screen.findByRole("form", { name: "Add account" });
     fireEvent.change(within(form).getByLabelText("Name"), { target: { value: "SBI" } });
     fireEvent.click(within(form).getByRole("button", { name: "Add account" }));
@@ -79,6 +83,7 @@ describe("AccountsSection", () => {
   test("every account has Edit, a bank's too", async () => {
     const posts = serve();
     renderPage(<AccountsSection />);
+    fireEvent.click(await screen.findByRole("button", { name: "Edit an account" }));
     fireEvent.click(await screen.findByRole("button", { name: "Edit HDFC" }));
     const form = screen.getByRole("form", { name: "Edit HDFC" });
     fireEvent.change(within(form).getByLabelText("Its texts call it"), { target: { value: "HDFC Bank" } });
@@ -90,6 +95,7 @@ describe("AccountsSection", () => {
   test("a bank account takes an opening balance and its provider", async () => {
     const posts = serve([]);
     renderPage(<AccountsSection />);
+    fireEvent.click(await screen.findByRole("button", { name: "Add an account" }));
     const form = await screen.findByRole("form", { name: "Add account" });
     fireEvent.change(within(form).getByLabelText("Name"), { target: { value: "Kotak" } });
     fireEvent.change(within(form).getByLabelText("Bank or provider (optional)"), { target: { value: "Kotak Mahindra" } });
@@ -103,6 +109,7 @@ describe("AccountsSection", () => {
   test("a deposit takes a rate in percent, maturity, renewal, payout account, Dates and locked", async () => {
     const posts = serve();
     renderPage(<AccountsSection />);
+    fireEvent.click(await screen.findByRole("button", { name: "Add an account" }));
     const form = await screen.findByRole("form", { name: "Add account" });
     fireEvent.change(within(form).getByLabelText("Name"), { target: { value: "Dates RD" } });
     fireEvent.change(within(form).getByLabelText("Kind"), { target: { value: "rd" } });
@@ -131,6 +138,7 @@ describe("AccountsSection", () => {
   test("a rate that is not a percent is refused before sending", async () => {
     const posts = serve([]);
     renderPage(<AccountsSection />);
+    fireEvent.click(await screen.findByRole("button", { name: "Add an account" }));
     const form = await screen.findByRole("form", { name: "Add account" });
     fireEvent.change(within(form).getByLabelText("Name"), { target: { value: "FD" } });
     fireEvent.change(within(form).getByLabelText("Kind"), { target: { value: "fd" } });
@@ -151,6 +159,7 @@ describe("AccountsSection", () => {
   test("a wallet's names and category can be changed", async () => {
     const posts = serve();
     renderPage(<AccountsSection />);
+    fireEvent.click(await screen.findByRole("button", { name: "Edit an account" }));
     fireEvent.click(await screen.findByRole("button", { name: "Edit RWallet" }));
     const form = screen.getByRole("form", { name: "Edit RWallet" });
     fireEvent.change(within(form).getByLabelText("Its texts call it"), { target: { value: "RWallet" } });

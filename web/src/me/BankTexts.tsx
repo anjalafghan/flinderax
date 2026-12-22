@@ -21,7 +21,7 @@ export function BankTexts() {
   };
   return (
     <section aria-labelledby="bank-texts-h" className="flex flex-col gap-3">
-      <SectionHead id="bank-texts-h" title="Bank texts" />
+      <SectionHead className="sr-only" id="bank-texts-h" title="Bank texts" />
       <Panel as="div" className="flex flex-col gap-3">
         {status.data && <p className="m-0 text-body-md text-foreground">{last ? `Last text ${ago(last, status.dataUpdatedAt)}` : "No text yet"}</p>}
         {key ? (

@@ -476,6 +476,11 @@ pub struct PlanSettings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub verified_income_only: Option<bool>,
+    /// Every budget runs from the 1st to the month's end, as Dates does, instead of payday to payday.
+    /// Left out of a save, it stays.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub calendar_months: Option<bool>,
     /// Monthly spending allowance as an amount. Set this or `spending_bps`, not both.
     pub spending_paise: Option<i64>,
     /// As a share of income in basis points (2500 = 25%). Neither set: the default share.
@@ -521,6 +526,7 @@ impl Default for PlanSettings {
     fn default() -> Self {
         Self {
             verified_income_only: None,
+            calendar_months: None,
             spending_paise: None,
             spending_bps: None,
             allocation_day: 10,
@@ -539,7 +545,8 @@ pub async fn plan_settings(conn: &mut SqliteConnection, user_id: &str) -> sqlx::
     let row: Option<PlanSettings> = sqlx::query_as(
         "SELECT spending_paise, spending_bps, allocation_day, savings_floor_paise, recovery_months, week_start, auto_post,
                 green_per_week_paise, pays_next_month_from_day, holder_names,
-                (SELECT 1 FROM verified_income_only v WHERE v.user_id = user_settings.user_id UNION SELECT 1 FROM calendar_cutover c WHERE c.user_id = user_settings.user_id) AS verified_income_only
+                (SELECT 1 FROM verified_income_only v WHERE v.user_id = user_settings.user_id UNION SELECT 1 FROM calendar_cutover c WHERE c.user_id = user_settings.user_id) AS verified_income_only,
+                (SELECT 1 FROM calendar_cutover c WHERE c.user_id = user_settings.user_id) AS calendar_months
            FROM user_settings WHERE user_id = ?",
     )
     .bind(user_id)
@@ -553,6 +560,50 @@ pub async fn plan_settings(conn: &mut SqliteConnection, user_id: &str) -> sqlx::
 pub async fn income_policy(conn: &mut SqliteConnection, user: &str, verified: bool) -> sqlx::Result<()> {
     let statement = if verified { "INSERT OR IGNORE INTO verified_income_only(user_id) VALUES (?)" } else { "DELETE FROM verified_income_only WHERE user_id = ?" };
     sqlx::query(statement).bind(user).execute(conn).await?;
+    Ok(())
+}
+
+/// Months from the 1st, or payday to payday. Turned on, the period running now goes on to the end of
+/// `today`'s month (nothing already moved or put by changes period), and the next starts on the 1st.
+pub async fn calendar_months(conn: &mut SqliteConnection, user: &str, on: bool, today: time::Date) -> sqlx::Result<()> {
+    use crate::rules::{dates::parse_ymd, money::calendar::{day_in_month_offset, pay_period}};
+    let had: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM calendar_cutover WHERE user_id = ?)").bind(user).fetch_one(&mut *conn).await?;
+    if had == on {
+        return Ok(());
+    }
+    let next_from = load_settings(conn, user).await?.plan.household.pays_next_month_from_day;
+    let incomes: Vec<IncomeIn> = load_incomes(conn, user).await?.into_iter().map(|(_, i)| i).collect();
+    let main: Vec<IncomeIn> = incomes.into_iter().max_by_key(|i| i.amount).map(|i| IncomeIn { cutover: None, ..i }).into_iter().collect();
+    // A goal skipped for a month still to come is kept under that month's first day, so it moves
+    // with it: pay late in a month (from `next_from`) starts the next month's money.
+    let late = main.first().is_some_and(|i| i.day >= next_from);
+    let ahead: Vec<(String, String)> = sqlx::query_as("SELECT k.goal_id, k.period_key FROM goal_skips k JOIN goals g ON g.goal_id = k.goal_id WHERE g.user_id = ? AND k.period_key > ?")
+        .bind(user)
+        .bind(today.to_string())
+        .fetch_all(&mut *conn)
+        .await?;
+    for (goal, key) in ahead {
+        let Some(d) = parse_ymd(&key) else { continue };
+        let moved = match (on, main.first()) {
+            (true, _) => day_in_month_offset(d, i32::from(late), 1),
+            (false, Some(pay)) => day_in_month_offset(d, -i32::from(late), pay.day),
+            (false, None) => continue,
+        };
+        sqlx::query("UPDATE OR REPLACE goal_skips SET period_key = ? WHERE goal_id = ? AND period_key = ?").bind(moved.to_string()).bind(goal).bind(key).execute(&mut *conn).await?;
+    }
+    if !on {
+        sqlx::query("DELETE FROM calendar_cutover WHERE user_id = ?").bind(user).execute(conn).await?;
+        return Ok(());
+    }
+    let first = day_in_month_offset(today, 1, 1);
+    // Never on the 1st itself, nor without pay: the month is then its own start.
+    let start = if main.is_empty() { today } else { pay_period(today, &main).start };
+    sqlx::query("INSERT OR IGNORE INTO calendar_cutover (user_id, bridge_start, first_month) VALUES (?, ?, ?)")
+        .bind(user)
+        .bind(start.to_string())
+        .bind(first.to_string())
+        .execute(conn)
+        .await?;
     Ok(())
 }
 

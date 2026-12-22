@@ -1,10 +1,11 @@
+import { CardsSkeleton } from "@/components/ui/skeleton";
 import { CardMath } from "@/money/cards/CardMath";
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 
 import { ConfirmButton } from "@/components/ui/confirm-button";
 
-import { Kpi, Panel, PillLink, pillClass } from "@/components/ui/panel";
+import { Kpi, BackLink, Panel, pillClass } from "@/components/ui/panel";
 import { cn } from "@/utils/cn";
 import { formatPaiseFixed } from "@/utils/money";
 import { CardForm } from "@/money/cards/CardForm";
@@ -30,10 +31,9 @@ export default function CardDetailPage() {
   const [editing, setEditing] = useState(false);
   return (
     <main id="main" tabIndex={-1} className="mx-auto flex w-full max-w-[1200px] flex-col gap-6 px-4 py-6 md:px-8 md:py-8">
-      <div>
-        <PillLink to="/money/cards">All cards</PillLink>
-      </div>
+      <BackLink to="/money/cards">Cards</BackLink>
       {card.error && <Panel role="alert">{card.error.message}</Panel>}
+      {card.isPending && <CardsSkeleton label="Loading the card" />}
       {card.data && (
         <>
           <Panel className="surface-enter flex flex-col gap-4" aria-labelledby="card-h">
@@ -50,13 +50,6 @@ export default function CardDetailPage() {
               <button type="button" className={cn(pillClass, "min-h-11 px-4")} onClick={() => setEditing((v) => !v)} aria-expanded={editing}>
                 Edit card
               </button>
-              <ConfirmButton
-                disabled={del.isPending}
-                confirmLabel="Delete this card? Its EMIs, figures and charges go too. End or move the payments it pays first."
-                onConfirm={() => del.submit({ card_id: id }, () => navigate("/money/cards"))}
-              >
-                Delete card
-              </ConfirmButton>
             </div>
             {del.error && (
               <p role="alert" className="m-0 text-body-sm text-accent-red">
@@ -72,7 +65,20 @@ export default function CardDetailPage() {
             {b?.evidence && <CardMath card={b}/>}
             <LimitUsed owedPaise={card.data.last_total_due_paise} limitPaise={card.data.credit_limit_paise} />
           </Panel>
-          {editing && <CardForm card={card.data} onDone={() => setEditing(false)} />}
+          {editing && (
+            <>
+              <CardForm card={card.data} onDone={() => setEditing(false)} />
+              <div className="flex justify-end">
+                <ConfirmButton
+                  disabled={del.isPending}
+                  confirmLabel="Delete this card? Its EMIs, figures and charges go too. End or move the payments it pays first."
+                  onConfirm={() => del.submit({ card_id: id }, () => navigate("/money/cards"))}
+                >
+                  Delete card
+                </ConfirmButton>
+              </div>
+            </>
+          )}
           {history.data && <SnapshotForm cardId={id} isFirst={history.data.histories.length === 0} />}
           {b && <Emis cardId={id} emis={b.emis ?? []} />}
           {b && <Pending cardId={id} charges={b.pending_charges ?? []} stalePaise={b.stale_pending_paise ?? 0} />}

@@ -22,7 +22,7 @@ test("a hand-typed cash payment: added, re-filed as Dates, deleted", async ({ pa
   await page.goto("/money");
   await page.getByRole("navigation", { name: "Money pages" }).getByRole("link", { name: "Spending" }).click();
   await expect(page).toHaveURL(/\/money\/transactions$/);
-  await expect(page.getByRole("heading", { name: "Transactions", level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Spending", level: 1 })).toBeVisible();
 
   await page.getByRole("button", { name: "Add a transaction" }).click();
   const form = page.getByRole("form", { name: "Add a transaction" });
@@ -37,6 +37,9 @@ test("a hand-typed cash payment: added, re-filed as Dates, deleted", async ({ pa
   const list = page.getByRole("list", { name: "Transactions" });
   const tea = list.getByRole("listitem", { name: "Tea stall" });
   await expect(list.getByRole("listitem").first()).toHaveAttribute("aria-label", "Tea stall");
+  // The category is the row's one control: it opens the rest.
+  const cell = tea.getByRole("button", { name: /^Category for Tea stall/ });
+  await cell.click();
   await expect(tea.getByText("By hand")).toBeVisible();
   await expect(tea.getByText("−₹120")).toBeVisible();
   await expect(tea.getByRole("img", { name: "Category fixed by hand" })).toBeVisible();
@@ -47,15 +50,17 @@ test("a hand-typed cash payment: added, re-filed as Dates, deleted", async ({ pa
   await expect(page.getByText("Nothing uncategorised this month.")).toBeVisible();
 
   await page.getByRole("button", { name: "All" }).click();
+  await cell.click();
   await tea.getByRole("combobox", { name: "Category for Tea stall" }).selectOption("dates");
   await page.getByRole("button", { name: "Dates", exact: true }).click();
-  await expect(tea).toBeVisible();
-  await expect(tea.getByRole("combobox", { name: "Category for Tea stall" })).toHaveValue("dates");
+  await expect(tea.getByRole("button", { name: "Category for Tea stall: Dates" })).toBeVisible();
+  await cell.click();
   await expect(tea.getByRole("img", { name: "Category fixed by hand" })).toBeVisible();
   // The re-file reached the server: a reload still files it as Dates.
   await page.reload();
   await page.getByRole("button", { name: "Dates", exact: true }).click();
-  await expect(tea.getByRole("combobox", { name: "Category for Tea stall" })).toHaveValue("dates");
+  await expect(tea.getByRole("button", { name: "Category for Tea stall: Dates" })).toBeVisible();
+  await cell.click();
 
   await tea.getByRole("button", { name: "Delete" }).click();
   await expect(tea.getByText("Delete this transaction? Its balance change goes too.")).toBeVisible();

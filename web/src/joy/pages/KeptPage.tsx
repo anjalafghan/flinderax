@@ -1,3 +1,6 @@
+import { DiaryRow } from "../kept/DiaryRow";
+import { isDone } from "../kept/diary";
+import { JarLoading } from "../components/JarLoading";
 import {
   useCallback,
   useEffect,
@@ -119,6 +122,20 @@ export default function KeptPage() {
   );
 
   const months = q.data?.months;
+  // Finished dates start as diary lines. Settled once, when the page opens: a card in use never folds
+  // itself away because it has just been rated. The one a link names opens.
+  const [folded, setFolded] = useState<Set<number> | null>(null);
+  if (months && !folded) {
+    const today = todayIst();
+    setFolded(new Set(months.flatMap((m) => m.items).filter((h) => isDone(h, today) && hash !== `#k${h.id}`).map((h) => h.id)));
+  }
+  const unfold = useCallback(
+    (id: number) => {
+      setFolded((f) => new Set([...(f ?? [])].filter((x) => x !== id)));
+      requestAnimationFrame(() => focusTo(`#k${id}`));
+    },
+    [],
+  );
   const dealt = useDealIn(book, months);
   // Each date that has happened gets its own illustrated keepsake, when one was drawn for that slip.
   const scenes = useMemo(() => {
@@ -151,8 +168,8 @@ export default function KeptPage() {
     const t = e.target as HTMLElement;
     if (t.closest("input, textarea, select, summary, [contenteditable='true']"))
       return;
-    const slip = t.closest<HTMLElement>(".k-slip");
-    const move = moveFor(e.key, t.classList.contains("k-slip"));
+    const slip = t.closest<HTMLElement>(".k-slip, .k-row");
+    const move = moveFor(e.key, t.matches(".k-slip, .k-row"));
     if (!move) return;
     const cur = slip ? ids.indexOf(Number(slip.id.slice(1))) : -1;
     const next = stepIndex(ids.length, cur, move);
@@ -163,9 +180,7 @@ export default function KeptPage() {
 
   if (q.isPending)
     return (
-      <p className="loading" role="status">
-        Opening the keepsake box…
-      </p>
+      <JarLoading>Opening the keepsake box…</JarLoading>
     );
   if (q.isError) {
     return (
@@ -300,6 +315,8 @@ export default function KeptPage() {
                     {m.items.map((h, i) =>
                       h.sealed ? (
                         <SealedSlip key={h.id} h={h} index={i} />
+                      ) : folded?.has(h.id) ? (
+                        <DiaryRow key={h.id} h={h} onOpen={() => unfold(h.id)} />
                       ) : (
                         <Slip
                           key={h.id}

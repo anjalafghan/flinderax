@@ -1,34 +1,21 @@
 import { useState } from "react";
 
 import { ChevronDown, ChevronRight } from "lucide-react";
-import { Eyebrow, Panel } from "@/components/ui/panel";
 import type { HeldPart, Plan } from "@/services/generated";
 import { HeldSheet } from "./HeldSheet";
-import { inr, shortDate } from "./format";
+import { inr } from "./format";
+import { SafeHero } from "./pots/SafeHero";
 import { heldWords } from "./words";
 
 /**
- * Safe to spend, then the money in hand said as what it is held for (O-1), each held part a button
- * that opens what is behind it (the fixed payments one by one, O-2); a week's worth and payday.
+ * Money's first card: Today's own (one figure, one design), with the money in hand said as what it is
+ * held for (O-1), each held part a button that opens what is behind it (the fixed payments one by one, O-2).
  */
 export function Headline({ plan }: { plan: Plan }) {
-  const days = plan.period.days_left;
   const h = plan.in_hand;
   const [open, setOpen] = useState<HeldPart | null>(null);
   return (
-    <Panel aria-labelledby="safe-h" className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 id="safe-h" className="text-section-title">Safe to spend</h1>
-        <Eyebrow dot={plan.status === "red" ? "red" : plan.status === "yellow" ? "amber" : "emerald"}>
-          {plan.period.next_income && plan.period.next_income.arrives !== plan.period.until ? "New budget" : "Payday"} · {shortDate(plan.period.until)}
-        </Eyebrow>
-      </div>
-      <div className="flex flex-wrap items-baseline justify-between gap-x-2 tabular-nums">
-        <strong className="font-metric text-[32px] leading-tight">{inr(h.free_paise)}</strong>
-        <span className="text-body-md text-muted-foreground">
-          {plan.per_week.paise > 0 && <>{inr(plan.per_week.paise)} / week · </>}{days} {days === 1 ? "day" : "days"} left
-        </span>
-      </div>
+    <SafeHero plan={plan} title="h1">
       <details className="group border-t border-separator">
         <summary className="flex min-h-11 cursor-pointer list-none flex-wrap items-center gap-x-2 text-body-md [&::-webkit-details-marker]:hidden">
           <span>{inr(h.in_hand_paise)} in hand</span>
@@ -50,6 +37,6 @@ export function Headline({ plan }: { plan: Plan }) {
         ))}
       </details>
       {open && <HeldSheet plan={plan} part={open} onClose={() => setOpen(null)} />}
-    </Panel>
+    </SafeHero>
   );
 }

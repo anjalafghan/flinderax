@@ -1,3 +1,4 @@
+import { CardsSkeleton } from "@/components/ui/skeleton";
 import { useState } from "react";
 import type { Plan } from "@/services/generated";
 import { ChevronDown, ChevronRight } from "lucide-react";
@@ -74,6 +75,7 @@ export default function TodayPage() {
           Money didn't load: {query.error.message}
         </Panel>
       )}
+      {query.isPending && <CardsSkeleton label="Loading today" />}
       {plan && (
         <>
           <h1 className="sr-only">Today</h1>

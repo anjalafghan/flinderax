@@ -1,3 +1,4 @@
+import { CardsSkeleton } from "@/components/ui/skeleton";
 import { CalendarTargets } from "@/money/CalendarTargets";
 import { Panel, PillLink } from "@/components/ui/panel";
 import { BillsPanel } from "@/money/bills/BillsPanel";
@@ -26,6 +27,7 @@ export default function MoneyBudgetPage() {
         ))}
       </nav>
       {plan.error && <Panel role="alert">{plan.error.message}</Panel>}
+      {plan.isPending && <CardsSkeleton label="Loading your budget" />}
       {plan.data && (
         <>
           <Goals goals={plan.data.budget.goals} today={plan.data.today} funding={plan.data.funding} />

@@ -58,7 +58,7 @@ fn input() -> PlanInput {
         bank_rows: vec![debit("house", date!(2026 - 12 - 01), 400_000, "bills")],
         answered_bills: vec![],
         partner: PartnerIn::default(),
-        dates: Some(DatesIn { carry: 0, budget: 1_800_000, partner_covers: 600_000, spent: 63_000 }),
+        dates: Some(DatesIn { own_paid: 63_000, carry: 0, budget: 1_800_000, partner_covers: 600_000, spent: 63_000 }),
         questions: vec![],
         answers: vec![],
         before_answers: vec![],
@@ -154,7 +154,7 @@ fn the_partners_spending_money_joins_dates_not_personal() {
     i.partner = PartnerIn { contribution: Default::default(), amount: 600_000 };
     i.commitments.push(CommitmentIn { to_account_id: Some("rd".into()), account_id: None, ..bill("rd", "RD for trips", 2_000, 1, "x", Bucket::Dates) });
     assert_eq!(plan(&i).spending.personal_allowance_paise, 1_020_000);
-    i.dates = Some(DatesIn { carry: 0, budget: 1_600_000, partner_covers: 400_000, spent: 63_000 });
+    i.dates = Some(DatesIn { own_paid: 63_000, carry: 0, budget: 1_600_000, partner_covers: 400_000, spent: 63_000 });
     let p = plan(&i);
     assert_eq!(p.spending.personal_allowance_paise, 1_020_000);
     assert_eq!(p.spending.dates.unwrap().allowance_paise, 1_600_000, "₹12,000 + ₹6,000, less ₹2,000 to the RD");
@@ -164,7 +164,7 @@ fn the_partners_spending_money_joins_dates_not_personal() {
 fn dates_going_over_never_eats_personal() {
     let mut i = input();
     i.bank_rows.push(debit("dates", date!(2026 - 12 - 03), 1_300_000, "dates"));
-    i.dates = Some(DatesIn { carry: 0, budget: 1_800_000, partner_covers: 600_000, spent: 1_300_000 });
+    i.dates = Some(DatesIn { own_paid: 1_300_000, carry: 0, budget: 1_800_000, partner_covers: 600_000, spent: 1_300_000 });
     let p = plan(&i);
     let d = p.spending.dates.unwrap();
     assert_eq!(d.left_paise, -100_000);

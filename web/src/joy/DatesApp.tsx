@@ -1,3 +1,4 @@
+import { JarLoading } from "./components/JarLoading";
 import { lazy, Suspense, useEffect, useRef } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import "./styles/index.css";
@@ -18,6 +19,7 @@ const MuseumPage = lazy(() => import("./pages/MuseumPage"));
 const RegularsPage = lazy(() => import("./pages/RegularsPage"));
 const RegularPage = lazy(() => import("./pages/RegularPage"));
 const YearPage = lazy(() => import("./pages/YearPage"));
+const CalendarPage = lazy(() => import("./pages/CalendarPage"));
 const MonthPage = lazy(() => import("./pages/MonthPage"));
 
 /** Joy linked the jar to /#middle. The Middle page is its own route now. */
@@ -51,9 +53,7 @@ export default function DatesApp() {
           <main id="main" tabIndex={-1}>
             <Suspense
               fallback={
-                <p className="loading" role="status">
-                  Loading…
-                </p>
+                <JarLoading>Loading…</JarLoading>
               }
             >
               <Routes>
@@ -91,6 +91,7 @@ export default function DatesApp() {
                 <Route path="museum" element={<MuseumPage />} />
                 <Route path="regulars" element={<RegularsPage />} />
                 <Route path="regulars/:id" element={<RegularPage />} />
+                <Route path="calendar" element={<CalendarPage />} />
                 <Route path="year" element={<YearPage />} />
                 <Route path="year/:y" element={<YearPage />} />
                 <Route path="year/:y/:m" element={<MonthPage />} />

@@ -141,6 +141,18 @@ Photos are greyscale (`.photo-mono`), except Dates keepsakes, which keep their c
 served from joy's own origin (the CSP allows no other image host), so there are no stock photos: the hero
 uses the couple's own latest kept-date photo, or none.
 
+## Reading first (22 Dec 2026, from the UX audit)
+
+- **A page is for reading.** Add and edit forms open from one button (`AskForm`), which reads "Close" while open.
+  Destructive buttons sit inside Edit or behind "Tidy up", never beside a figure.
+- **A row has one control.** On Spending it is the category; what else can be done opens under it.
+- **Long lists are cut** (8 to 40 rows) with "Show more", and finished dates in Kept are diary lines that open.
+- **Loading keeps the page's shape:** `CardsSkeleton` / `PanelSkeleton`; the jar's outline (`JarLoading`) in Us.
+  Never a blank page or a line of "Loading…".
+- **One colour per purpose** (`money/purpose.ts`): bills red, savings blue, Dates blush, on its way amber, yours to
+  spend emerald, locked grey. The same on Today and on every account. It replaces the four greys (S2-R36).
+- **One way back:** `BackLink`, "← Budget", first on every page that sits under another, naming its real parent.
+
 ## Don'ts
 
 - No coloured icon tiles, no coloured card backgrounds, no gradients on cards (the hero scrim is the one).

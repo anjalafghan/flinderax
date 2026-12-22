@@ -1,6 +1,7 @@
+import { CardsSkeleton } from "@/components/ui/skeleton";
 import { useState } from "react";
 
-import { Panel, PillLink, SectionHead, pillClass } from "@/components/ui/panel";
+import { Panel, BackLink, SectionHead, pillClass } from "@/components/ui/panel";
 import { Select } from "@/components/ui/select";
 import { toast } from "@/components/ui/toast";
 import { inr, shortDate } from "@/money/format";
@@ -90,13 +91,15 @@ function Refile() {
 export default function PayeesPage() {
   const payees = usePayees();
   const list = payees.data?.payees ?? [];
+  const [all, setAll] = useState(false);
   return (
     <main id="main" tabIndex={-1} className="mx-auto flex w-full max-w-[1200px] flex-col gap-6 px-4 py-6 md:px-8 md:py-8">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-col gap-1">
+        <BackLink to="/money/transactions">Spending</BackLink>
         <h1 className="m-0 text-page-title text-foreground">Sort by payee</h1>
-        <PillLink to="/money/transactions">Back to Spending</PillLink>
       </div>
       {payees.error && <Panel role="alert">{payees.error.message}</Panel>}
+      {payees.isPending && <CardsSkeleton label="Loading payees" />}
       {payees.data && (
         <section aria-labelledby="payees-h" className="flex flex-col gap-3">
           <SectionHead id="payees-h" title="Uncategorised payees" note={`${inr(payees.data.total_uncategorized_paise)} uncategorised in the last year`} />
@@ -105,10 +108,15 @@ export default function PayeesPage() {
               <p className="m-0 py-3 text-body-md text-muted-foreground">Every payment of the last year is filed.</p>
             ) : (
               <ul className="m-0 list-none p-0">
-                {list.map((p) => (
+                {(all ? list : list.slice(0, 8)).map((p) => (
                   <Payee key={p.payee} p={p} />
                 ))}
               </ul>
+            )}
+            {!all && list.length > 8 && (
+              <button type="button" className={`${pillClass} my-3`} onClick={() => setAll(true)}>
+                Show all {list.length}
+              </button>
             )}
           </Panel>
           <Refile />

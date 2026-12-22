@@ -143,6 +143,7 @@ describe("Not posted yet", () => {
 describe("Clear history", () => {
   test("asks first, then resets the card", async () => {
     renderPage(<History cardId="c1" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Tidy up" }));
     const btn = await screen.findByRole("button", { name: "Clear history" });
     fireEvent.click(btn);
     expect(posts.length).toBe(0);

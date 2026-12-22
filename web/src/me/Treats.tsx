@@ -1,5 +1,7 @@
+import { CardsSkeleton } from "@/components/ui/skeleton";
 import { useState } from "react";
 
+import { AskForm } from "@/components/ui/ask-form";
 import { Input } from "@/components/ui/input";
 import { PageTitle } from "@/components/ui/page-title";
 import { Panel, SectionHead, pillClass } from "@/components/ui/panel";
@@ -54,6 +56,8 @@ function Jar({ t }: { t: TreatsOut }) {
   );
 }
 
+const field = "flex flex-col gap-1 text-label-sm text-muted-foreground";
+
 /** The form for a new treat, or for `editing`. */
 function TreatForm({ editing, done }: { editing?: TreatOut; done: () => void }) {
   const save = useSaveTreat(!!editing);
@@ -82,14 +86,33 @@ function TreatForm({ editing, done }: { editing?: TreatOut; done: () => void }) 
         submit();
       }}
     >
-      <Input aria-label="Treat name" placeholder="A treat" value={name} onChange={(e) => setName(e.target.value)} />
-      <select aria-label="Kind" value={kind} onChange={(e) => setKind(e.target.value as "money" | "free")} className="min-h-11 rounded-card border border-separator bg-card px-3">
+      <label className={field}>
+        Treat name
+        <Input value={name} onChange={(e) => setName(e.target.value)} />
+      </label>
+      <label className={field}>
+        Kind
+      <select value={kind} onChange={(e) => setKind(e.target.value as "money" | "free")} className="min-h-11 rounded-input border border-separator bg-card px-3 text-body-md text-foreground">
         <option value="money">Costs money</option>
         <option value="free">Free</option>
       </select>
-      {kind === "money" && <Input aria-label="Cost in rupees" inputMode="decimal" placeholder="250" value={cost} onChange={(e) => setCost(e.target.value)} />}
-      <Input aria-label="Good weeks it waits for" inputMode="numeric" placeholder="Good weeks (optional)" value={weeks} onChange={(e) => setWeeks(e.target.value)} />
-      {kind === "free" && <Input aria-label="Rupees in the jar it waits for" inputMode="decimal" placeholder="Jar holds (optional)" value={jar} onChange={(e) => setJar(e.target.value)} />}
+      </label>
+      {kind === "money" && (
+        <label className={field}>
+          Cost in rupees
+          <Input inputMode="decimal" value={cost} onChange={(e) => setCost(e.target.value)} />
+        </label>
+      )}
+      <label className={field}>
+        Good weeks it waits for (optional)
+        <Input inputMode="numeric" value={weeks} onChange={(e) => setWeeks(e.target.value)} />
+      </label>
+      {kind === "free" && (
+        <label className={field}>
+          Rupees in the jar it waits for (optional)
+          <Input inputMode="decimal" value={jar} onChange={(e) => setJar(e.target.value)} />
+        </label>
+      )}
       {save.error && (
         <p role="alert" className="m-0 text-body-sm text-accent-red">
           {save.error.message}
@@ -146,7 +169,7 @@ export function Treats() {
   const moved = useTreatMoved();
   const cancel = useCancelTreat();
   const t = treats.data;
-  if (!t) return null;
+  if (!t) return treats.isPending ? <CardsSkeleton label="Loading treats" /> : null;
   return (
     <section aria-label="Treats" className="flex flex-col gap-4">
       <PageTitle title="Treats" />
@@ -172,7 +195,7 @@ export function Treats() {
             <TreatRow key={x.id} t={x} unlocked={t.jar.unlocked_paise} />
           ))}
         </ul>
-        <TreatForm done={() => {}} />
+        <AskForm label="Add a treat">{(close) => <TreatForm done={close} />}</AskForm>
       </Panel>
     </section>
   );

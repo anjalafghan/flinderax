@@ -27,6 +27,7 @@ const plan = {
     },
   },
   per_week: { paise: 0, how: { terms: [], result_paise: 0, result_label: "Per week" } },
+  pots: { myself: { per_day_paise: 0 } },
   in_hand: {
     in_hand_paise: 452_200,
     free_paise: 0,
@@ -54,8 +55,9 @@ describe("Headline (O-1, O-2)", () => {
     // Each held part is tappable.
     expect(screen.getByRole("button", { name: "₹2,934 for Dates" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "₹1,588 for office travel" })).toBeTruthy();
-    // The old how line is not the headline any more.
-    expect(document.body.textContent).not.toContain("Fixed payments before");
+    // Today's own card: the days left, and the working behind "How it adds up".
+    expect(screen.getByRole("img", { name: "15 of 30 days left" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Can I afford…?" })).toBeTruthy();
   });
 
   test("a fixed payment opens every fixed payment: amount, paid so far, left", () => {
