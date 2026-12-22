@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 
 import type { YearDate } from "../api";
 import { seedOf, steps } from "../book/scrap";
+import { useRest } from "../useRest";
 import { draw, paperFor } from "./papers";
 import { fill, toss, tumble, type Bit } from "./tumble";
 
@@ -129,6 +130,7 @@ export function YearJar({ year, dates, onShake }: { year: number; dates: YearDat
   const bits = useRef<Bit[]>([]);
   const wake = useRef<() => void>(() => {});
   const push = useRef({ x: 0, y: 0 });
+  useRest(jar);
 
   useEffect(() => {
     const c = canvas.current;

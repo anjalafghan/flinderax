@@ -547,7 +547,7 @@ pub struct SignedQuery {
     who: Option<usize>,
     exp: Option<i64>,
     sig: Option<String>,
-    /// "1": a 400px copy for lists. The signature covers the photo, not its size.
+    /// "1": a 400px copy for lists; "2": a 900px one for a page. The signature covers the photo, not its size.
     thumb: Option<String>,
 }
 
@@ -706,10 +706,7 @@ pub async fn delete(State(s): State<AppState>, j: Joy, Path(id): Path<i64>) -> R
     let pics = db::photos_of(&s.db, &j.couple, id).await?;
     db::delete_history(&s.db, &j.couple, id).await?;
     for p in pics {
-        if let Some(path) = photos::date_path(&j.ctx.photos_dir, &p.file) {
-            photos::remove_file(path).await;
-        }
-        if let Some(path) = photos::thumb_path(&j.ctx.photos_dir, &p.file) {
+        for path in photos::files_of(&j.ctx.photos_dir, &p.file) {
             photos::remove_file(path).await;
         }
     }
@@ -858,7 +855,7 @@ pub async fn delete_photo(
 ) -> Result<Json<Go>, AppError> {
     open_photo_row(&s.db, &j.couple, id, Some(j.who), s.utc_offset_minutes).await?;
     if let Some(file) = db::remove_photo(&s.db, &j.couple, id, photo_id).await? {
-        for path in [photos::date_path(&j.ctx.photos_dir, &file), photos::thumb_path(&j.ctx.photos_dir, &file)].into_iter().flatten() {
+        for path in photos::files_of(&j.ctx.photos_dir, &file) {
             photos::remove_file(path).await;
         }
     }
@@ -906,23 +903,14 @@ pub async fn photo(State(s): State<AppState>, Path((id, photo_id)): Path<(i64, i
         return Err(missing());
     }
     let ctx = load_ctx(&s, &couple).await?;
-    let Some(path) = photos::date_path(&ctx.photos_dir, &pic.file) else { return Err(missing()) };
-    let bytes = if q.thumb.as_deref() == Some("1") {
-        let tp = photos::thumb_path(&ctx.photos_dir, &pic.file).ok_or_else(missing)?;
-        match tokio::fs::read(&tp).await {
-            Ok(b) => b,
-            Err(_) => {
-                // First look: make it once, keep it next to the photo.
-                let Ok(full) = tokio::fs::read(&path).await else { return Err(missing()) };
-                let Ok(Ok(small)) = tokio::task::spawn_blocking(move || photos::thumb(&full)).await else { return Err(missing()) };
-                let _ = tokio::fs::write(&tp, &small).await;
-                small
-            }
-        }
-    } else {
-        let Ok(bytes) = tokio::fs::read(path).await else { return Err(missing()) };
-        bytes
+    let bytes = match photos::Size::asked(q.thumb.as_deref()) {
+        Some(size) => size.read(&ctx.photos_dir, &pic.file).await,
+        None => match photos::date_path(&ctx.photos_dir, &pic.file) {
+            Some(path) => tokio::fs::read(path).await.ok(),
+            None => None,
+        },
     };
+    let bytes = bytes.ok_or_else(missing)?;
     // A photo id always means the same picture, so it may be cached for as long as the link lives.
     let cache = format!("private, max-age={}", (exp - crate::jar::api::unix_now()).clamp(0, 8 * 24 * 3600));
     Ok(([(header::CONTENT_TYPE, "image/jpeg".to_string()), (header::CACHE_CONTROL, cache)], bytes).into_response())

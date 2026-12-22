@@ -7,7 +7,7 @@ import { X } from "lucide-react";
 import { Keepsake } from "../../keepsakes/Keepsake";
 import { SceneButton } from "../../keepsakes/Scene";
 import { sceneFor } from "../../keepsakes/scene-find";
-import { thumbOf } from "../../photo";
+import { printOf, thumbOf } from "../../photo";
 import { getMonth, yearKeys } from "../api";
 import { under } from "../warm";
 import { NAMES, type Kept } from "./scrap";
@@ -46,7 +46,7 @@ function InHand({ kept, year, onPhotos, onClose }: { kept: Kept; year: number; o
         {cover && (
           <button type="button" className="bh-photo" aria-label={photos.length > 1 ? `See all ${photos.length} photos from ${d.title}` : `Open the photo from ${d.title}`} onClick={() => onPhotos(kept, 0)}>
             <span className="y-tape y-tape-dot" aria-hidden="true" />
-            <img src={cover.url} alt={`Photo from ${d.title}, ${d.day}`} width={480} height={600} style={under(cover.url)} />
+            <img src={printOf(cover.url)} alt={`Photo from ${d.title}, ${d.day}`} width={480} height={600} style={under(cover.url)} />
             {photos.length > 1 && <span className="bh-count">{photos.length} photos</span>}
           </button>
         )}

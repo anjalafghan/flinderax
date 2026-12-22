@@ -802,15 +802,20 @@ async fn a_photo_has_a_small_copy_for_lists_that_goes_with_it() {
     let d = image::load_from_memory(&small.bytes).unwrap();
     assert_eq!((d.width(), d.height()), (400, 250));
     assert!(small.bytes.len() < full.bytes.len());
+    let medium = t.public(&format!("{url}&thumb=2")).await;
+    let m = image::load_from_memory(&medium.bytes).unwrap();
+    assert_eq!((m.width(), m.height()), (900, 563));
+    assert!(small.bytes.len() < medium.bytes.len() && medium.bytes.len() < full.bytes.len());
+    assert_eq!(t.public(&format!("{url}&thumb=2")).await.bytes, medium.bytes, "the second look is the same copy");
     // Still needs a valid signature: asking for the small one is not a way around it.
     assert_eq!(t.public(&format!("{}&thumb=1", url.replace("sig=", "sig=0"))).await.status, StatusCode::FORBIDDEN);
 
     // Taking the photo away takes its small copy too.
     let file: String = sqlx::query_scalar("SELECT file FROM joy_history_photos WHERE id = ?").bind(pid).fetch_one(&t.db).await.unwrap();
     let dir = joy::state::test_photos_dir().join(&couple);
-    assert!(dir.join(format!("{file}.t.jpg")).exists());
+    assert!(dir.join(format!("{file}.t.jpg")).exists() && dir.join(format!("{file}.m.jpg")).exists());
     t.post(&format!("/api/dates/history/{hid}/photos/{pid}/delete"), &rohit, json!({})).await;
-    assert!(!dir.join(format!("{file}.t.jpg")).exists() && !dir.join(&file).exists());
+    assert!(!dir.join(format!("{file}.t.jpg")).exists() && !dir.join(format!("{file}.m.jpg")).exists() && !dir.join(&file).exists());
 }
 
 // ── a kept date linked to the bank debit that paid for it (P2) ────────────

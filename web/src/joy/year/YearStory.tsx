@@ -7,7 +7,7 @@ import { X } from "lucide-react";
 import { burst, PAPERS } from "@/motion/fx";
 import { SceneArt } from "../keepsakes/Scene";
 import { sceneFor } from "../keepsakes/scene-find";
-import { thumbOf } from "../photo";
+import { printOf, thumbOf } from "../photo";
 import type { YearView } from "./api";
 import { under, warm } from "./warm";
 
@@ -35,7 +35,7 @@ export function YearStory({ v, onClose }: { v: YearView; onClose: () => void }) 
   // The story's photos before any others, while the first chapters play.
   useEffect(() => {
     const shown = v.photos.slice(0, MOST_PHOTOS).map((p) => p.url);
-    warm([...shown.map(thumbOf), ...shown, ...(v.best?.photo ? [v.best.photo] : [])]);
+    warm([...shown.map(thumbOf), ...shown.map(printOf), ...(v.best?.photo ? [v.best.photo] : [])]);
   }, [v]);
 
   useEffect(() => {
@@ -161,7 +161,7 @@ export function YearStory({ v, onClose }: { v: YearView; onClose: () => void }) 
             <ul className="ys-fly">
               {photos.map((p, i) => (
                 <li key={p.id} style={{ "--i": i, "--side": i % 2 ? 1 : -1 } as CSSProperties}>
-                  <img src={p.url} alt={`${p.title}, ${p.when}`} decoding="async" style={under(p.url)} />
+                  <img src={printOf(p.url)} alt={`${p.title}, ${p.when}`} decoding="async" style={under(p.url)} />
                   <span aria-hidden="true">{p.title}</span>
                 </li>
               ))}

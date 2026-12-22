@@ -12,7 +12,7 @@ import { getMonth, yearKeys, type Entry } from "../api";
 import { under } from "../warm";
 import { Clip, DayStamp, Stuck } from "./Bits";
 import { useBook } from "./open";
-import { thumbOf } from "../../photo";
+import { printOf, thumbOf } from "../../photo";
 import { BITS, MOST_PRINTS, NAMES, albumOf, hasMany, layoutOf, seedOf, steps, torn, type Kept, type MonthKept, type Piece, type Spot } from "./scrap";
 
 const SCRAPS = ["wrap", "graph", "card", "old", "kraft"] as const;
@@ -64,12 +64,12 @@ function Stuckdown({ k, entry, no, flip, underName, playing, onPick }: { k: Kept
       </span>
       {photos[1] && (
         <Stick as="second" spot={at.second}>
-          <Print url={photos[1].url} how={(how + 1) % 3} tape={TAPES[(seed + 1) % 4]!} />
+          <Print url={printOf(photos[1].url)} how={(how + 1) % 3} tape={TAPES[(seed + 1) % 4]!} />
         </Stick>
       )}
       {photos[0] && (
         <Stick as="photo" spot={at.photo}>
-          <Print url={photos[0].url} how={how} tape={tape} />
+          <Print url={printOf(photos[0].url)} how={how} tape={tape} />
         </Stick>
       )}
       {album?.small.map((spot, i) => {

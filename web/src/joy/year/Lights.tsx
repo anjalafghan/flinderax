@@ -1,7 +1,8 @@
 // The string of lights over our year: real glass bulbs on a wire that goes from one side of the page to the
 // other, with more of them out of focus behind. They come on one after another, breathe a little and sway.
-import type { CSSProperties } from "react";
+import { useRef, type CSSProperties } from "react";
 
+import { useRest } from "./useRest";
 import { BULBS, nails, wirePath } from "./wire";
 
 /** The ones far behind, out of focus: across, down (%), size (px) and how bright. */
@@ -10,8 +11,10 @@ const FAR = [
 ] as const;
 
 export function Lights() {
+  const string = useRef<HTMLDivElement>(null);
+  useRest(string);
   return (
-    <div className="yl" aria-hidden="true">
+    <div className="yl" ref={string} aria-hidden="true">
       <svg width="0" height="0" className="y-defs">
         <defs>
           <linearGradient id="yl-cap" x1="0" x2="1">

@@ -66,3 +66,7 @@
 .joy .mb.is-playing .mb-notes { opacity: 1; animation: mb-hop 0.68s ease-in-out infinite alternate; }
 @keyframes mb-wind { to { transform: rotate(1turn); } }
 @keyframes mb-hop { from { transform: translateY(1px); } to { transform: translateY(-2.5px); } }
+
+/* out of sight, everything holds still (useRest.ts); the string of lights is not even drawn */
+.joy [data-away], .joy [data-away] * { animation-play-state: paused !important; }
+.joy .yl[data-away] { visibility: hidden; }

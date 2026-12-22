@@ -6,8 +6,9 @@ import { flushSync } from "react-dom";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 
 import { cn } from "@/utils/cn";
-import { thumbOf } from "../../photo";
+import { printOf, thumbOf } from "../../photo";
 import { pageTurned } from "../music/box";
+import { useRest } from "../useRest";
 import { warm } from "../warm";
 import { OpenBook } from "./open";
 import { Curl, copyOf, type Pt } from "./curl";
@@ -73,6 +74,8 @@ export function Book({ name, pages, wide, cover }: { name: string; pages: PageDe
   const [lies, setLies] = useState(state === "open");
   const air = useRef<HTMLDivElement>(null);
   const root = useRef<HTMLDivElement>(null);
+  // Its little doodles beat and sway: one heart alone keeps a phone drawing the page over and over.
+  useRest(root);
   const look = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const busy = useRef(false);
@@ -214,7 +217,7 @@ export function Book({ name, pages, wide, cover }: { name: string; pages: PageDe
   // The pages either side get their photos now, so they are there when the paper lifts.
   useEffect(() => {
     const near = [start, start + 1, start + per, start + per + 1, start - 1, start - per].flatMap((i) => pages[i]?.photos ?? []);
-    warm([...near.map(thumbOf), ...near]);
+    warm([...near.map(thumbOf), ...near.map(printOf)]);
   }, [pages, per, start]);
 
   // Where the book is open, for the way back.

@@ -1,6 +1,7 @@
 // The pages at the front of the year book: our months in hearts, what kind of nights, what it cost, the best one.
 import { Link } from "react-router-dom";
 
+import { printOf } from "../photo";
 import type { YearView } from "./api";
 import { DuskArt } from "./BestPhoto";
 import { useBook } from "./book/open";
@@ -311,7 +312,7 @@ export function BestNight({ v, onOpen }: { v: YearView; onOpen: (list: YearView[
                   }
                 >
                   <img
-                    src={best.photo}
+                    src={printOf(best.photo)}
                     alt={`Photo from ${best.title}`}
                     decoding="async"
                     width={480}

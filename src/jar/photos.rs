@@ -5,7 +5,7 @@
 
 use std::{io::Cursor, path::PathBuf, sync::LazyLock};
 
-use image::{codecs::jpeg::JpegEncoder, DynamicImage, ImageDecoder, ImageReader, Limits};
+use image::{codecs::jpeg::JpegEncoder, imageops::FilterType, DynamicImage, ImageDecoder, ImageReader, Limits};
 use tokio::sync::Semaphore;
 
 pub const MAX_UPLOAD_BYTES: usize = 15 * 1024 * 1024;
@@ -16,6 +16,8 @@ const MAX_PIXELS: u64 = 40_000_000;
 /// One photo decodes at a time, so a burst of uploads can't exhaust a 512 MB VM (the web app
 /// shrinks photos before sending, so real uploads decode in well under a second).
 static DECODE_SLOTS: LazyLock<Semaphore> = LazyLock::new(|| Semaphore::new(1));
+/// The same for making copies, in a line of its own: a page of new photos never holds up an upload.
+static COPY_SLOTS: LazyLock<Semaphore> = LazyLock::new(|| Semaphore::new(1));
 
 /// Where a kept date's stored photo lives. `file` always comes from the database, never from a
 /// request, and is checked to be a bare name so it can't point outside `dir`.
@@ -30,12 +32,70 @@ pub fn new_date_file(history_id: i64) -> String {
     format!("{history_id}-{:016x}.jpg", rand::random::<u64>())
 }
 
-/// A small copy for lists and grids, so a screen of thumbnails doesn't download a screen of 1600px photos.
-const THUMB_SIDE: u32 = 400;
+/// The smaller copies of a photo, made the first time one is asked for and kept beside it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Size {
+    /// 400px, for lists and grids.
+    Small,
+    /// 900px, for a print on a page: sharp on a phone at a third of the full photo.
+    Medium,
+}
 
-pub fn thumb(jpeg: &[u8]) -> Result<Vec<u8>, PhotoError> {
-    let img = image::load_from_memory(jpeg).map_err(|_| NOT_A_PHOTO)?;
-    encode_jpeg(&fit_within(img, THUMB_SIDE), 75)
+impl Size {
+    pub const ALL: [Size; 2] = [Size::Small, Size::Medium];
+
+    /// What a link's `thumb` asks for; anything else is the photo itself.
+    pub fn asked(thumb: Option<&str>) -> Option<Size> {
+        match thumb {
+            Some("1") => Some(Size::Small),
+            Some("2") => Some(Size::Medium),
+            _ => None,
+        }
+    }
+
+    pub fn make(self, jpeg: &[u8]) -> Result<Vec<u8>, PhotoError> {
+        let img = image::load_from_memory(jpeg).map_err(|_| NOT_A_PHOTO)?;
+        match self {
+            Size::Small => encode_jpeg(&fit_within(img, 400), 75),
+            Size::Medium if img.width() > 900 || img.height() > 900 => encode_jpeg(&img.resize(900, 900, FilterType::Triangle), 78),
+            Size::Medium => encode_jpeg(&img, 78),
+        }
+    }
+
+    /// Where it lives: the photo's own file name plus an ending, in the same folder.
+    pub fn path(self, dir: &std::path::Path, file: &str) -> Option<PathBuf> {
+        let end = match self {
+            Size::Small => "t",
+            Size::Medium => "m",
+        };
+        date_path(dir, file).map(|p| p.with_file_name(format!("{file}.{end}.jpg")))
+    }
+
+    /// The copy's bytes. The first look makes it, one at a time (each decodes a whole photo), and puts it in place in one move, so
+    /// nobody is ever sent half of one. `None` when the photo is gone or will not open.
+    pub async fn read(self, dir: &std::path::Path, file: &str) -> Option<Vec<u8>> {
+        let (path, full) = (self.path(dir, file)?, date_path(dir, file)?);
+        if let Ok(b) = tokio::fs::read(&path).await {
+            return Some(b);
+        }
+        let _slot = COPY_SLOTS.acquire().await.ok()?;
+        // Made while we waited.
+        if let Ok(b) = tokio::fs::read(&path).await {
+            return Some(b);
+        }
+        let jpeg = tokio::fs::read(&full).await.ok()?;
+        let made = tokio::task::spawn_blocking(move || self.make(&jpeg)).await.ok()?.ok()?;
+        let part = path.with_extension(format!("{:08x}.part", rand::random::<u32>()));
+        if tokio::fs::write(&part, &made).await.is_err() || tokio::fs::rename(&part, &path).await.is_err() {
+            let _ = tokio::fs::remove_file(&part).await;
+        }
+        Some(made)
+    }
+}
+
+/// A photo's own file and every copy of it: what goes when the photo is removed.
+pub fn files_of(dir: &std::path::Path, file: &str) -> Vec<PathBuf> {
+    date_path(dir, file).into_iter().chain(Size::ALL.into_iter().filter_map(|c| c.path(dir, file))).collect()
 }
 
 /// Shrunk to fit a `side` x `side` box; one already inside it is left alone.
@@ -49,11 +109,6 @@ fn encode_jpeg(img: &DynamicImage, quality: u8) -> Result<Vec<u8>, PhotoError> {
         .encode_image(&img.to_rgb8())
         .map_err(|_| PhotoError("That photo couldn't be saved. Try another one."))?;
     Ok(out)
-}
-
-/// Where a photo's thumbnail lives: the photo's own file name plus ".t.jpg", in the same folder.
-pub fn thumb_path(dir: &std::path::Path, file: &str) -> Option<PathBuf> {
-    date_path(dir, file).map(|p| p.with_file_name(format!("{file}.t.jpg")))
 }
 
 /// A night at a regular: <dir>/v<visit id>.jpg, so it can never collide with a kept date's file.
@@ -135,25 +190,30 @@ mod tests {
     use image::{ImageFormat, RgbImage};
 
     #[test]
-    fn thumbnails_fit_400px_and_stay_jpegs() {
+    fn copies_fit_their_size_and_stay_jpegs() {
         let mut png = Vec::new();
         DynamicImage::ImageRgb8(RgbImage::new(1600, 1000)).write_to(&mut Cursor::new(&mut png), ImageFormat::Png).unwrap();
         let full = process(&png).unwrap();
-        let small = thumb(&full).unwrap();
+        let medium = Size::Medium.make(&full).unwrap();
+        let m = image::load_from_memory(&medium).unwrap();
+        assert_eq!((m.width(), m.height()), (900, 563));
+        let small = Size::Small.make(&full).unwrap();
         let back = image::load_from_memory(&small).unwrap();
         assert_eq!((back.width(), back.height()), (400, 250));
-        assert!(small.len() < full.len());
+        assert!(small.len() < medium.len() && medium.len() < full.len());
         // Already small: left alone in size.
-        let again = image::load_from_memory(&thumb(&small).unwrap()).unwrap();
+        let again = image::load_from_memory(&Size::Small.make(&small).unwrap()).unwrap();
         assert_eq!((again.width(), again.height()), (400, 250));
-        assert!(thumb(b"nope").is_err());
+        let kept = image::load_from_memory(&Size::Medium.make(&small).unwrap()).unwrap();
+        assert_eq!((kept.width(), kept.height()), (400, 250));
+        assert!(Size::ALL.iter().all(|c| c.make(b"nope").is_err()));
     }
 
     #[test]
-    fn thumbnail_files_sit_next_to_the_photo_and_stay_inside_the_folder() {
+    fn copies_sit_next_to_the_photo_stay_inside_the_folder_and_go_with_it() {
         let dir = std::path::Path::new("/photos/c1");
-        assert_eq!(thumb_path(dir, "9-ab.jpg").unwrap(), dir.join("9-ab.jpg.t.jpg"));
-        assert!(thumb_path(dir, "../9.jpg").is_none());
+        assert_eq!(files_of(dir, "9-ab.jpg"), [dir.join("9-ab.jpg"), dir.join("9-ab.jpg.t.jpg"), dir.join("9-ab.jpg.m.jpg")]);
+        assert!(files_of(dir, "../9.jpg").is_empty());
     }
 
     #[test]

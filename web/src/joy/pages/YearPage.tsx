@@ -17,7 +17,7 @@ import { Fit } from "../year/book/Fit";
 import { Held } from "../year/book/Held";
 import { BackCover, NextPage, ScrapPage } from "../year/book/ScrapPage";
 import { NAMES, hasMany, hasMoney, monthsOf, pagesOf, type Kept } from "../year/book/scrap";
-import { thumbOf } from "../photo";
+import { printOf, thumbOf } from "../photo";
 import { under, warm } from "../year/warm";
 import { useEye } from "../year/book/useEye";
 import { useWide } from "../year/book/useWide";
@@ -411,7 +411,7 @@ function Year({ v }: { v: YearView }) {
                         aria-label={`Open photo ${at + 1} of ${v.photos.length}: ${p.title}, ${p.when}`}
                       >
                         <img
-                          src={p.url}
+                          src={printOf(p.url)}
                           style={under(p.url)}
                           fetchPriority="low"
                           alt={`Photo from ${p.title}, ${p.when}`}

@@ -189,7 +189,7 @@ Show in Us, restraint in Money. All of it is the browser's own (CSS, Web Animati
   opens when you reach it, and no boards, rings or tilted tables on a phone, where one page goes edge to edge. Wide, it lies open
   on two. Our own pages come first, then every month: its name in letter stickers on a torn scrap, and about two dates a page,
   stuck down with tape, corners and clips; a date with three photos or more has a page to itself and shows up to seven (`scrap.ts` places them by a seed from the date, so a page never changes by itself).
-- **A photo is never a blank** (`joy/year/warm.ts`): its small copy lies under it until it is there, the pages either side are fetched
+- **A photo is never a blank** (`joy/year/warm.ts`): its small copy lies under it until it is there, a page uses the 900px copy (`printOf`; only the viewer opens the full photo), the pages either side are fetched
   while one is read, and photo links stay the same for a day (`sign_steady`), so a refresh never fetches them again.
 - **A phone's bars come and go**: size a page by `svh`, never `dvh`, and lock what a finger may be holding (`Book.tsx`).
 - **Paper folds where the finger is** (`curl.ts`): the held point of the edge stays under the finger, the fold is the line half way
@@ -199,6 +199,8 @@ Show in Us, restraint in Money. All of it is the browser's own (CSS, Web Animati
   another; and a glass jar with a folded paper for every date (`tumble.ts` is the falling and piling up, pure and tested; `papers.ts`
   draws them on one canvas that stops when they lie still). Tap it or shake it. Glows are gradients that fade to nothing before
   their box ends, never a blur, and only turn, shift or fade.
+- **Out of sight, hold still** (`useRest`): the lights, the jar and the book stop moving when they are off the screen. One endless
+  animation, however small, keeps a phone awake; give a new one `useRest` too.
 - **The music box** (`joy/year/music/`): off until turned on, remembered on that device, silent when the page is left or hidden. The
   tune is made from the year's own dates (`tune.ts`, pure: in D, always comes home) and every sound is made on the spot (`sounds.ts`):
   no audio files, nothing borrowed. Page and jar sounds are heard only while it is on.
