@@ -1,15 +1,18 @@
 import { JarLoading } from "../components/JarLoading";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { getYear, getYearGo, yearKeys, type YearView } from "../year/api";
 import { Defs, Jar, Lights } from "../year/Decor";
 import { YearStory } from "../year/YearStory";
 import { BestNight, Cost, Doodles, KindsSec, Rhythm } from "../year/Album";
-import { Book, type Spread } from "../year/book/Book";
+import { Book, type PageDef } from "../year/book/Book";
 import { CoverArt } from "../year/book/CoverArt";
-import { Held, PopMonth } from "../year/book/PopMonth";
-import { NAMES, hasMoney, monthsOf, type Pop } from "../year/book/spreads";
+import { Stuck } from "../year/book/Bits";
+import { Fit } from "../year/book/Fit";
+import { Held } from "../year/book/Held";
+import { BackCover, NextPage, ScrapPage } from "../year/book/ScrapPage";
+import { NAMES, hasMoney, monthsOf, pagesOf, type Kept } from "../year/book/scrap";
 import { useEye } from "../year/book/useEye";
 import { useWide } from "../year/book/useWide";
 import { PhotoViewer } from "../components/PhotoViewer";
@@ -83,40 +86,55 @@ function YearBody({ y }: { y: string }) {
   return <Year v={q.data} />;
 }
 
-/** The pages before the months: one spread in an open book, a page for each part on a flip pad. */
-function frontPages(v: YearView, wide: boolean, onOpen: (list: YearView["photos"]) => void): Spread[] {
-  const money = hasMoney(v);
-  const rhythm = <Rhythm v={v} />;
-  const best = v.best && <BestNight v={v} onOpen={onOpen} />;
-  if (wide)
-    return [
-      {
-        key: "year",
-        label: "Our year",
-        says: "Our year",
-        pages: [
-          <article key="l" className="y-page y-page-l">
-            {rhythm}
-            {/* with no money page, the kinds of night go right so the spread stays balanced */}
-            {money && <KindsSec v={v} />}
-            <Doodles heart />
-          </article>,
-          <article key="r" className="y-page y-page-r">
-            {money && <Cost v={v} />}
-            {best}
-            {!money && <KindsSec v={v} />}
-            <Doodles />
-          </article>,
-        ],
-      },
-    ];
-  const page = (key: string, label: string, says: string, body: React.ReactNode): Spread => ({ key, label, says, pages: [<article key={key} className="y-page">{body}<Doodles heart={key === "year"} /></article>] });
+/** The pages before the months: a page for each part of our year. */
+function frontPages(v: YearView, onOpen: (list: YearView["photos"]) => void): PageDef[] {
+  const page = (key: string, label: string, says: string, body: React.ReactNode): PageDef => ({
+    key,
+    tab: { label, says },
+    node: (
+      <article className="y-page bk-front">
+        <Fit>{body}</Fit>
+        {key === "kinds" && (
+          <>
+            <Stuck bit="sprig" x={68} y={74} w={26} turn={16} />
+            <Stuck bit="ring" x={26} y={80} w={24} turn={0} />
+            <Stuck bit="loop" x={42} y={62} w={20} turn={12} />
+          </>
+        )}
+        <Doodles heart={key === "year"} />
+      </article>
+    ),
+  });
   return [
-    page("year", "Our year", "Our year, month by month", rhythm),
+    page("year", "Our year", "Our year, month by month", <Rhythm v={v} />),
     ...(v.kinds.length > 0 ? [page("kinds", "Mostly", "What kind of nights", <KindsSec v={v} />)] : []),
-    ...(money ? [page("cost", "Cost", "What it cost us", <Cost v={v} />)] : []),
-    ...(best ? [page("best", "Best", "Our best night", best)] : []),
+    ...(hasMoney(v) ? [page("cost", "Cost", "What it cost us", <Cost v={v} />)] : []),
+    ...(v.best ? [page("best", "Best", "Our best night", <BestNight v={v} onOpen={onOpen} />)] : []),
   ];
+}
+
+/** The whole book: our year, every month with dates, and a page for the next one. An open book has an even number of pages. */
+function bookPages(v: YearView, wide: boolean, onOpen: (list: YearView["photos"]) => void, onPick: (k: Kept) => void): PageDef[] {
+  const out = frontPages(v, onOpen);
+  for (const m of monthsOf(v.keepsakes, v.photos)) {
+    const name = NAMES[m.month - 1]!;
+    const foot = (
+      <Link to={m.href}>
+        Everything from {name} <span aria-hidden="true">→</span>
+      </Link>
+    );
+    pagesOf(m.dates).forEach((dates, i) =>
+      out.push({
+        key: i ? `m${m.month}-${i}` : `m${m.month}`,
+        tab: i ? undefined : { label: name.slice(0, 3), says: `${name}: ${m.dates.length} ${plural(m.dates.length, "date", "dates")}` },
+        node: <ScrapPage m={m} dates={dates} first={i === 0} page={out.length} year={v.year} onPick={onPick} />,
+        foot,
+      }),
+    );
+  }
+  out.push({ key: "next", node: <NextPage /> });
+  if (wide && out.length % 2) out.push({ key: "back", node: <BackCover /> });
+  return out;
 }
 
 function Year({ v }: { v: YearView }) {
@@ -126,7 +144,7 @@ function Year({ v }: { v: YearView }) {
   const [cap, setCap] = useState("");
   const [playing, setPlaying] = useState(false);
   const wide = useWide();
-  const [held, setHeld] = useState<Pop | null>(null);
+  const [held, setHeld] = useState<Kept | null>(null);
   const [viewing, setViewing] = useState<{
     list: YearView["photos"];
     at: number;
@@ -158,26 +176,8 @@ function Year({ v }: { v: YearView }) {
     }
   };
 
-  const months = monthsOf(v.keepsakes, v.photos);
-  const front = frontPages(v, wide, (list) => setViewing({ list, at: 0 }));
-  const spreads: Spread[] = [
-    ...front,
-    ...months.map((m) => ({
-      key: `m${m.month}`,
-      label: NAMES[m.month - 1]!.slice(0, 3),
-      says: `${NAMES[m.month - 1]}: ${m.pops.length} ${plural(m.pops.length, "date", "dates")}`,
-      lies: true,
-      pages: (wide ? (["left", "right"] as const) : (["one"] as const)).map((side) => <PopMonth key={side} m={m} year={year} side={side} onPick={setHeld} />),
-      foot: (
-        <>
-          <p>Tap a date to pick it up, drag to look around</p>
-          <Link to={m.href}>
-            Everything from {NAMES[m.month - 1]} <span aria-hidden="true">→</span>
-          </Link>
-        </>
-      ),
-    })),
-  ];
+  // One list for as long as the year and the screen are the same: the book works out what turns from it.
+  const pages = useMemo(() => bookPages(v, wide, (list) => setViewing({ list, at: 0 }), setHeld), [v, wide]);
 
   const oldest = v.years[v.years.length - 1];
   const showYears =
@@ -335,7 +335,7 @@ function Year({ v }: { v: YearView }) {
               </svg>
             </div>
 
-            <Book name={String(year)} spreads={spreads} wide={wide} cover={<CoverArt year={year} dates={dates} />} />
+            <Book name={String(year)} pages={pages} wide={wide} cover={<CoverArt year={year} dates={dates} />} />
           </div>
 
           {v.keepsakes.length > 0 && (
@@ -436,7 +436,7 @@ function Year({ v }: { v: YearView }) {
           />
         </>
       )}
-      <Held pop={held} year={year} onClose={() => setHeld(null)} onPhotos={(p) => setViewing({ list: p.photos, at: 0 })} />
+      <Held kept={held} year={year} onClose={() => setHeld(null)} onPhotos={(k) => setViewing({ list: k.photos, at: 0 })} />
       <PhotoViewer
         photos={(viewing?.list ?? []).map((p) => ({
           url: p.url,

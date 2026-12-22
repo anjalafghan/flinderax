@@ -1,8 +1,8 @@
 import { expect, test } from "./fixtures";
 import { register, startJar, uniqueName } from "./helpers";
 
-// The year as a book (web/src/joy/year/book/), reached from Today by taps only. On a phone it is a flip
-// pad, one page at a time; wide, it lies open on two. Dates are put in as days we already had.
+// The year as a scrapbook (web/src/joy/year/book/), reached from Today by taps only. On a phone it is one page
+// at a time; wide, it lies open on two. Dates are put in as days we already had.
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
@@ -31,12 +31,42 @@ for (const [size, viewport] of [["a phone", { width: 375, height: 812 }], ["a wi
     const book = page.locator(".bk");
     await expect(book).toBeVisible();
     await page.getByRole("button", { name: /^Open the book of/ }).click({ force: true, timeout: 2_000 }).catch(() => {});
-    await expect(book).toHaveClass(/is-open/);
+    await expect(book).toHaveClass(/is-still/);
 
     await page.getByRole("button", { name: new RegExp(`^${month}: 2 dates`) }).click();
-    await expect(book).toHaveClass(/is-up/);
-    // What was tapped is what opens: the pages around it must not get in the way.
-    const date = page.getByRole("button", { name: /^Cat café, .*Pick it up/ });
+    const dates = page.locator(".bk-body > .bk-page").getByRole("button", { name: /Pick it up$/ });
+    await expect(dates.first()).toBeVisible();
+    await expect(book).toHaveClass(/is-still/);
+
+    // The page follows the hand: pulled a little it falls back, pulled across it goes over.
+    const sheet = (await page.locator(".bk-body > .bk-page").last().boundingBox())!;
+    const pull = async (far: number) => {
+      const x = sheet.x + sheet.width - 20;
+      const y = sheet.y + sheet.height * 0.8;
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x - 40, y - 8, { steps: 4 });
+      await expect(page.locator(".cu")).toHaveCount(1);
+      await page.mouse.move(x - sheet.width * far, y - 30, { steps: 10 });
+      await page.mouse.move(x - sheet.width * far + 1, y - 30);
+      await page.waitForTimeout(250);
+      await page.mouse.up();
+      await expect(page.locator(".cu")).toHaveCount(0);
+    };
+    const numbers = page.locator(".bk-body > .bk-page .bk-no");
+    const before = await numbers.first().textContent();
+    // The corner lifts by itself once, a moment after the book opens; wait until the hand has the page to itself.
+    await page.waitForTimeout(3_200);
+    await pull(0.15);
+    await expect(numbers.first()).toHaveText(before!);
+    await pull(0.85);
+    await expect(numbers.first()).not.toHaveText(before!);
+    await page.getByRole("button", { name: "Page before" }).click();
+    await expect(numbers.first()).toHaveText(before!);
+    await expect(book).toHaveClass(/is-still/);
+
+    // What was tapped is what opens.
+    const date = page.locator(".bk-body > .bk-page").getByRole("button", { name: /^Cat café, .*Pick it up/ });
     const box = (await date.boundingBox())!;
     expect(box.height).toBeGreaterThanOrEqual(44);
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);

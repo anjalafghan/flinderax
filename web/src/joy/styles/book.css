@@ -1,108 +1,85 @@
-/* The year book (year/book/): a real ring-bound scrapbook. Lying flat to read our two pages; for a month it
-   leans back on the table and the dates stand up out of it. Everything here is a physical thing with its own
-   colours in light and dark. Nesting matters: a filter, a clip or an opacity on any box between .bk-stage
-   and a pop-up flattens it. */
+/* The year's scrapbook (year/book/): a real book. A phone shows one page, edge to edge; a wide screen shows it
+   open on two. Pages lie flat and all of one paper; what was stuck in is what differs. Everything here is a
+   physical thing with its own colours in light and dark. */
 
 .joy #book, .joy #wall { scroll-margin-top: 120px; }
-.joy .bk {
-  --lie: 0deg;
-  --bk-min: 960px;
-  position: relative;
-}
-.joy .bk.is-pad { --bk-min: 600px; }
-.joy .bk-stage {
-  scroll-margin-top: 150px;
-  position: relative;
-  perspective: 2600px;
-  perspective-origin: 50% 42%;
-  touch-action: pan-y;
-  transition: margin 900ms cubic-bezier(0.5, 0, 0.2, 1);
-  -webkit-user-select: none;
-  user-select: none;
-}
-.joy .bk.is-pad .bk-stage { perspective: 1800px; }
-.joy .bk-tilt,
-.joy .bk-look,
-.joy .bk-body,
-.joy .bk-page,
-.joy .bk-sheet,
-.joy .bk-strip { transform-style: preserve-3d; }
-.joy .bk-tilt { transition: transform 1000ms cubic-bezier(0.5, 0, 0.2, 1); }
-.joy .bk-body { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); transition: transform 1100ms cubic-bezier(0.5, 0, 0.2, 1); }
-.joy .bk.is-wide .bk-body { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.joy .bk { --ph: clamp(520px, calc(100dvh - 220px), 700px); --paper: #f5ecda; position: relative; scroll-margin-top: 84px; }
+.joy .bk.is-wide { --ph: clamp(560px, calc(100dvh - 196px), 760px); }
+.joy .bk-stage { position: relative; perspective: 2400px; touch-action: pan-y; -webkit-user-select: none; user-select: none; }
+.joy .bk-look { transition: transform 420ms cubic-bezier(0.2, 0.7, 0.3, 1); }
+.joy .bk.is-wide .bk-look { transform-style: preserve-3d; }
+.joy .bk-body { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); height: var(--ph); }
+.joy .bk.is-wide .bk-body { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); margin: 0 14px; }
+/* on a phone the page is the book: it goes to the edges, and what turns goes out over the left one */
+.joy .bk.is-one .bk-stage { margin: 0 calc(var(--gutter) * -1); overflow: hidden; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.1), 0 10px 24px rgb(0 0 0 / 0.3); }
 
-/* lying back: the page's length turns into depth, so the room under it closes up */
-.joy .bk-tilt { transform-origin: 50% 0; }
-.joy .bk.is-wide.is-lying .bk-tilt { transform: translate3d(0, -104px, -1130px) rotateX(58deg); }
-.joy .bk.is-wide.is-lying .bk-stage { margin-bottom: -650px; }
-.joy .bk.is-pad.is-lying .bk-tilt { transform: translate3d(0, -58px, -500px) rotateX(47deg); }
-.joy .bk.is-pad.is-lying .bk-stage { margin-bottom: -238px; }
-/* its flat box still covers what is under the book: only the book itself takes a touch */
-.joy .bk-stage,
-.joy .bk-tilt,
-.joy .bk-look { pointer-events: none; }
-.joy .bk-body { pointer-events: auto; }
-/* the lamp over the table */
-.joy .bk-stage::before { content: ""; position: absolute; left: -12%; right: -12%; top: -4%; height: 74%; pointer-events: none; opacity: 0; transition: opacity 900ms ease; background: radial-gradient(50% 50% at 50% 50%, rgb(255 203 128 / 0.3), rgb(255 196 118 / 0.16) 34%, rgb(255 190 110 / 0.05) 66%, transparent); }
-.joy .bk.is-lying .bk-stage::before { opacity: 1; }
-
-/* ── paper: the same two pages as ever, now sheets in a stack ── */
-.joy .bk-page { position: relative; min-width: 0; display: grid; z-index: 1; }
-.joy .bk-page > .y-page,
-.joy .bk-copy .y-page,
-.joy .bk-copy.y-page { animation: none; min-height: var(--bk-min); }
-.joy .bk.is-wide .bk-month { min-height: 1250px; }
-.joy .bk.is-pad .bk-month { min-height: 780px; }
-.joy .bk-page::after { content: ""; position: absolute; inset: 0; pointer-events: none; border-radius: 8px; }
-.joy .bk.is-wide .bk-page[data-side="left"]::after { background: linear-gradient(90deg, transparent 78%, rgb(60 40 20 / 0.05) 92%, rgb(60 40 20 / 0.24)); }
-.joy .bk.is-wide .bk-page[data-side="right"]::after { background: linear-gradient(270deg, transparent 78%, rgb(60 40 20 / 0.05) 92%, rgb(60 40 20 / 0.24)); }
-.joy .bk-under { position: absolute; inset: 0; border-radius: 8px; background: #efe8da; box-shadow: inset 0 0 0 1px rgb(120 95 60 / 0.35); transform: translate3d(calc(var(--z) * 1px), calc(var(--z) * 1.4px), calc(var(--z) * -3.5px)); }
-.joy .bk-under:nth-child(odd) { background: #dfd5c2; }
-.joy .bk-board { position: absolute; inset: -9px -12px -13px; border-radius: 12px; background: #1c4650; box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.12), inset 0 0 0 5px rgb(0 0 0 / 0.12), 0 34px 50px -12px rgb(0 0 0 / 0.55), 0 8px 14px rgb(0 0 0 / 0.3); transform: translateZ(-20px); }
-
-/* ── rings: hoops through both pages, seen edge-on until the book leans back ── */
-.joy .bk-rings { position: absolute; z-index: 3; display: flex; justify-content: space-between; pointer-events: none; transform-style: preserve-3d; transform: translateZ(1px); }
-.joy .bk-rings > span { position: relative; width: 34px; height: 10px; transform-style: preserve-3d; }
-.joy .bk-rings > span::before { content: ""; position: absolute; inset: 1px 0; background: radial-gradient(circle at 4px 4px, #2a1d12 3.6px, transparent 4.2px), radial-gradient(circle at calc(100% - 4px) 4px, #2a1d12 3.6px, transparent 4.2px); opacity: 0.75; }
-.joy .bk-rings i { position: absolute; left: 1px; top: -11px; width: 32px; height: 32px; box-sizing: border-box; border: solid #a9a7b1; border-width: 9px 3.5px; border-top-color: #f4f3f8; border-bottom-color: #8b8993; border-radius: 50%; transform: rotateX(70deg); }
-.joy .bk.is-wide .bk-rings { flex-direction: column; top: 22px; bottom: 22px; left: 50%; width: 34px; margin-left: -17px; }
-.joy .bk.is-pad .bk-rings { top: -5px; left: 22px; right: 22px; }
-.joy .bk.is-pad .bk-rings > span { width: 10px; height: 26px; }
-.joy .bk.is-pad .bk-rings > span::before { inset: auto 1px 2px; height: 8px; background: radial-gradient(circle at 4px 4px, #2a1d12 3.6px, transparent 4.2px); }
-.joy .bk.is-pad .bk-rings i { left: -11px; top: -8px; border-width: 3.5px 9px; border-left-color: #f4f3f8; border-right-color: #8b8993; transform: rotateY(-66deg); }
+/* ── paper ── */
+.joy .bk-page { position: relative; z-index: 0; isolation: isolate; min-width: 0; height: var(--ph); }
+.joy .bk .y-page { height: 100%; min-height: 0; margin: 0; padding: 34px 26px 40px; animation: none; overflow: hidden; border-radius: 0; background-color: var(--paper); box-shadow: inset 0 0 70px rgb(140 100 50 / 0.13); }
+.joy .bk.is-wide .y-page { padding: 44px 44px 48px; }
 .joy .bk .y-page::before { content: none; }
+.joy .bk.is-wide .bk-page[data-side="left"] .y-page { border-radius: 7px 0 0 7px; }
+.joy .bk.is-wide .bk-page[data-side="right"] .y-page { border-radius: 0 7px 7px 0; }
+/* the page dips into the binding, and catches the light just before it */
+.joy .bk .y-page::after { content: ""; position: absolute; z-index: 6; top: 0; bottom: 0; left: 0; width: 26%; pointer-events: none; background: linear-gradient(90deg, rgb(70 40 15 / 0.3), rgb(80 50 20 / 0.12) 14%, rgb(90 60 30 / 0.04) 38%, rgb(255 255 255 / 0.14) 62%, transparent); }
+.joy .bk.is-wide .bk-page[data-side="left"] .y-page::after,
+.joy .bk-copy.is-left .y-page::after { left: auto; right: 0; transform: scaleX(-1); }
+.joy .bk.is-one .y-page::after { width: 13%; opacity: 0.8; }
+.joy .bk-no { position: absolute; z-index: 5; left: 0; right: 0; bottom: 11px; text-align: center; pointer-events: none; font: 400 13px/1 var(--font-ui); font-variant-numeric: tabular-nums; color: #7c674b; }
+.joy .bk-front .y-doodles { position: absolute; right: 26px; bottom: 34px; margin: 0; }
+.joy .bk .y-best .y-hand-h-s { font-size: 1.4rem; line-height: 1.12; overflow-wrap: break-word; }
+.joy .bk .bk-front { container-type: inline-size; }
+.joy .bk-fit { position: relative; z-index: 1; flex: 1; min-height: 0; }
+.joy .bk-fit-in { transform-origin: 0 0; }
 
-/* ── the sheet that turns (turn.ts) ── */
-.joy .bk-sheet { position: absolute; z-index: 4; pointer-events: none; transform: translateZ(4px); }
-.joy .bk-strip { position: absolute; }
-.joy .bk-sheet-side .bk-strip { top: 0; transform-origin: 0 50%; }
-.joy .bk-sheet-top .bk-strip { left: 0; transform-origin: 50% 0; }
-.joy .bk-face { position: absolute; inset: 0; overflow: hidden; -webkit-backface-visibility: hidden; backface-visibility: hidden; background: #fbf9f4 linear-gradient(rgb(92 136 186 / 0.2) 1px, transparent 1px) 0 0 / 22px 22px; }
-.joy .bk-sheet-side .bk-face-back { transform: rotateY(180deg); }
-.joy .bk-sheet-top .bk-face-back { transform: rotateX(180deg); }
-.joy .bk-shade { position: absolute; inset: 0; opacity: 0; background: #2a180c; }
+/* the pages under the open ones, and the boards */
+.joy .bk-under { position: absolute; inset: 0; border-radius: 7px; background: #e9dfca; box-shadow: inset 0 0 0 1px rgb(120 90 50 / 0.3); transform: translate(calc(var(--z) * 1.3px), calc(var(--z) * 1.2px)); }
+.joy .bk-under:nth-child(even) { background: #ddd0b6; transform: translate(calc(var(--z) * -1.3px), calc(var(--z) * 1.2px)); }
+.joy .bk-board { position: absolute; inset: -8px -12px -13px; border-radius: 10px; background: #1c4650; box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.12), inset 0 0 0 5px rgb(0 0 0 / 0.12), 0 34px 50px -12px rgb(0 0 0 / 0.5), 0 8px 14px rgb(0 0 0 / 0.28); }
+.joy .bk.is-one :is(.bk-under, .bk-board) { display: none; }
+
+/* ── the page that turns (curl.ts): only transforms move ── */
 .joy .bk-copy { position: absolute; left: 0; top: 0; max-width: none; }
-.joy .bk-copy *,
-.joy .bk-copy *::before { animation: none !important; transition: none !important; }
-.joy .bk-held { position: absolute; z-index: 2; pointer-events: none; overflow: hidden; transform: translateZ(3px); }
+.joy .bk-copy *, .joy .bk-copy *::before, .joy .bk-copy *::after { animation-duration: 0s !important; animation-delay: 0s !important; transition: none !important; }
+.joy .bk-held { position: absolute; z-index: 2; pointer-events: none; overflow: hidden; }
+.joy .bk-air { position: absolute; z-index: 4; top: 0; left: 0; width: 0; height: 0; pointer-events: none; }
+.joy .bk.is-wide .bk-air { left: 50%; }
+.joy .cu { position: absolute; left: 0; top: 0; }
+.joy .cu-clip { position: absolute; left: 0; top: 0; overflow: hidden; transform-origin: 0 0; will-change: transform; }
+.joy .cu-page { position: absolute; overflow: hidden; left: 0; top: 0; transform-origin: 0 0; will-change: transform; background: var(--paper); }
+.joy .cu-page.is-face { background: none; }
+/* its edges throw a soft shadow on whatever it hangs over */
+.joy .cu-page.is-back { box-shadow: 0 0 5px rgb(60 35 12 / 0.34), 0 0 26px 4px rgb(60 35 12 / 0.34); }
+.joy .cu-back, .joy .cu-ghost { position: absolute; inset: 0; overflow: hidden; }
+.joy .cu-back { transform: scaleX(-1); }
+/* the print, seen through the paper */
+.joy .cu-ghost { opacity: 0.11; }
+.joy .cu-ghost .y-page { background: none !important; box-shadow: none !important; }
+.joy .cu-ghost .y-page::after { content: none; }
+.joy .cu-shade { position: absolute; inset: 0; background: #3a2208; }
+/* the paper rising to the fold: a dark line, then the light it catches */
+.joy .cu-light { position: absolute; left: 0; top: 0; width: 170px; height: 2600px; transform-origin: 0 0; opacity: var(--deep, 1); background: linear-gradient(90deg, rgb(70 42 14 / 0.02), rgb(255 250 238 / 0.18) 12%, rgb(70 42 14 / 0.1) 38%, rgb(70 42 14 / 0.05) 66%, transparent); }
+.joy .cu-beneath { position: absolute; left: 0; top: 0; overflow: hidden; }
+.joy .cu-under { position: absolute; left: 0; top: 0; width: 120px; height: 2600px; transform-origin: 0 0; will-change: transform; background: linear-gradient(90deg, rgb(50 28 8 / 0.5), rgb(50 28 8 / 0.24) 22%, rgb(50 28 8 / 0.08) 55%, transparent); }
 
 /* ── the cover ── */
-.joy .bk-cover { display: block; padding: 0; border: 0; border-radius: 4px 12px 12px 4px; cursor: pointer; overflow: hidden; color: #f3e6c8;
+.joy .bk-lid { position: absolute; z-index: 5; inset: -8px -12px -13px 0; transform-origin: 0 50%; transform-style: preserve-3d; }
+.joy .bk.is-wide .bk-lid { left: 50%; }
+.joy .bk.is-one .bk-lid { inset: 0; }
+.joy .bk-lid-back { position: absolute; inset: 0; overflow: hidden; border-radius: 4px 10px 10px 4px; background: #1c4650; -webkit-backface-visibility: hidden; backface-visibility: hidden; transform: rotateY(180deg); }
+.joy .bk-lid-back .bk-copy { left: auto; right: 0; top: 8px; }
+.joy .bk-cover { position: absolute; inset: 0; display: block; width: 100%; height: 100%; padding: 0; border: 0; border-radius: 4px 10px 10px 4px; cursor: pointer; overflow: hidden; color: #f3e6c8; -webkit-backface-visibility: hidden; backface-visibility: hidden;
   background:
     linear-gradient(90deg, rgb(0 0 0 / 0.34), rgb(0 0 0 / 0.05) 5%, rgb(255 255 255 / 0.07) 6.4%, transparent 9%),
     radial-gradient(120% 90% at 30% 10%, rgb(255 255 255 / 0.13), transparent 55%),
     repeating-linear-gradient(0deg, rgb(255 255 255 / 0.035) 0 1px, transparent 1px 3px),
     repeating-linear-gradient(90deg, rgb(0 0 0 / 0.08) 0 1px, transparent 1px 3px),
     #215463; }
-.joy .bk-body > .bk-cover { position: absolute; z-index: 4; left: 0; top: -7px; width: calc(100% + 9px); height: calc(100% + 16px); transform: translateZ(3px); }
-.joy .bk.is-pad .bk-cover { background: linear-gradient(180deg, rgb(0 0 0 / 0.34), rgb(0 0 0 / 0.05) 34px, rgb(255 255 255 / 0.07) 40px, transparent 60px), radial-gradient(120% 90% at 30% 10%, rgb(255 255 255 / 0.13), transparent 55%), repeating-linear-gradient(0deg, rgb(255 255 255 / 0.035) 0 1px, transparent 1px 3px), #215463; }
-.joy .bk.is-wide .bk-body > .bk-cover { left: 50%; width: calc(50% + 9px); }
-.joy .bk.is-pad .bk-cover { border-radius: 4px 4px 12px 12px; }
 .joy .bk-cover:focus-visible { outline: 3px solid #f0c04e; outline-offset: -8px; }
 /* shut, a book is one page wide: it slides over to make room as it opens */
+.joy .bk.is-wide .bk-body { transition: transform 1200ms cubic-bezier(0.55, 0.05, 0.25, 1); }
 .joy .bk.is-wide.is-shut .bk-body { transform: translateX(-25%); }
-.joy .bk.is-wide.is-shut .bk-page[data-side="left"],
-.joy .bk.is-wide.is-opening .bk-page[data-side="left"] { visibility: hidden; }
+.joy .bk.is-wide:is(.is-shut, .is-opening) .bk-body > .bk-page[data-side="left"] { visibility: hidden; }
 .joy .bk.is-wide:is(.is-shut, .is-opening) :is(.bk-board, .bk-under) { left: 50%; }
 .joy .bc-label { position: absolute; left: 14%; right: 14%; top: 13%; display: grid; justify-items: center; gap: 2px; padding: 26px 16px 24px; background: #f6eddc; color: #2b1d12; rotate: -2.4deg; box-shadow: inset 0 0 0 5px #f6eddc, inset 0 0 0 6.5px #a8321f, 0 2px 3px rgb(0 0 0 / 0.35), 0 10px 16px rgb(0 0 0 / 0.22); font-family: var(--font-display); line-height: 1; }
 .joy .bc-our { font-size: clamp(1.7rem, 7vw, 2.4rem); }
@@ -111,59 +88,80 @@
 .joy .bc-jar { position: absolute; left: 50%; bottom: 9%; width: 38%; max-height: 34%; translate: -50% 0; fill: none; stroke: #e7c675; stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; filter: drop-shadow(0 1px 0 rgb(0 0 0 / 0.45)) drop-shadow(0 -0.6px 0 rgb(255 255 255 / 0.3)); }
 .joy .bc-band { position: absolute; top: 0; bottom: 0; right: 9%; width: 12px; background: linear-gradient(90deg, #7a1c13, #c24a34 45%, #8d2417); box-shadow: 0 0 5px rgb(0 0 0 / 0.5); }
 
-/* ── a month: gift-wrap and dot paper, and the dates standing on them ── */
-.joy .bk-month { position: relative; display: block; padding: 0; transform-style: preserve-3d; background-color: #f8f3e8; background-image: radial-gradient(rgb(90 70 45 / 0.34) 1px, transparent 1.4px); background-size: 20px 20px; container-type: inline-size; }
-/* only the dates answer a touch: the browser puts a turned piece of paper in front of them when it looks for what was tapped */
-.joy .bk-month :is(.bp-wrap, .bp-title, .bp-shadow, .bp-photo, .bp-thing, .bp-tag, .bp-room, .bp-more) { pointer-events: none; }
-.joy .bk-month .bp-wrap { position: absolute; inset: 0; border-radius: inherit; background: var(--m-kraft), #c39a6c; background-blend-mode: multiply; }
-.joy .bk-month .bp-wrap::after { content: ""; position: absolute; inset: 3.5% 5% 11% 4%; background: linear-gradient(rgb(247 241 231 / 0.58), rgb(247 241 231 / 0.58)), var(--m-wrap-paper) 0 0 / 76px 76px; box-shadow: 0 2px 3px rgb(52 32 14 / 0.35), 0 10px 18px rgb(52 32 14 / 0.2); rotate: -0.8deg; }
-.joy .bk-month.is-right .bp-wrap { display: none; }
 
-/* anything that stands: hinged at its foot, flat on the page until the book is open here */
-.joy .bp-up { position: absolute; bottom: 0; transform-origin: 50% 100%; transform: translate3d(var(--dx, 0px), var(--dy, 0px), 0.8px) rotateX(0deg); transition: transform 280ms cubic-bezier(0.5, 0, 0.9, 0.4); -webkit-backface-visibility: hidden; backface-visibility: hidden; }
-.joy .bk.is-up .bp-up { transform: translate3d(var(--dx, 0px), var(--dy, 0px), 0.8px) rotateX(calc(var(--stand, 76deg) * -1)); transition: transform 760ms cubic-bezier(0.25, 1.6, 0.4, 1) calc(var(--i, 0) * 85ms + var(--late, 0ms)); }
+/* ── a page of the scrapbook: sizes are in % of the page's width, so it is the same page on every screen ── */
+.joy .bk .sc { display: block; padding: 0; container-type: inline-size; color: #24303a; --hand: "Caveat", var(--font-hand), cursive; --note: "Gochi Hand", "Caveat", cursive; }
+.joy .sc-dates { position: absolute; inset: 1.5% 0 5.5%; display: grid; grid-template-rows: minmax(0, 1fr); }
+.joy .sc.is-two .sc-dates { grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
+.joy .sc.is-first .sc-dates { top: 24%; }
+.joy .sc-date { position: relative; }
+.joy .sc-p { position: absolute; left: calc(50% + var(--m) * var(--x) * 1%); top: calc(var(--y) * 1%); width: calc(var(--w) * 1cqw); translate: -50% -50%; rotate: calc(var(--m) * var(--turn) * 1deg); }
+.joy .sc.is-first .sc-photo, .joy .sc:not(.is-two) .sc-photo { width: calc(var(--w) * 1.28cqw); }
+.joy .sc:not(.is-two) .sc-thing { width: calc(var(--w) * 1.15cqw); }
+.joy .sc-bit { position: absolute; left: calc(var(--x) * 1%); top: calc(var(--y) * 1%); width: calc(var(--w) * 1cqw); translate: -50% -50%; rotate: calc(var(--turn) * 1deg); pointer-events: none; }
+.joy .sc-bit svg { width: 100%; height: auto; }
 
-.joy .bp-title { position: absolute; left: 0; right: 0; top: 2.6%; height: 60px; transform-style: preserve-3d; }
-.joy .bp-letters { position: absolute; bottom: 0; left: 8cqw; margin: 0; gap: 0.6cqw; transform-style: preserve-3d; }
-.joy .bk-month.is-right .bp-letters { left: auto; right: 12cqw; }
-.joy .bk-month.is-one .bp-letters { left: 50%; translate: -50% 0; }
-.joy .bk-month .bp-letters span { width: min(9.4cqw, calc(80cqw / var(--n)), 54px); font-size: min(5.4cqw, calc(46cqw / var(--n)), 1.9rem); translate: none; transform-origin: 50% 100%; transform: rotateX(0deg); transition: transform 280ms ease-in; box-shadow: inset 0 -2px 0 rgb(0 0 0 / 0.18), inset 0 1px 0 rgb(255 255 255 / 0.25), 0 3px 0 -0.5px #0e2c34; }
-.joy .bk-month .bp-letters.m-stickers-year { padding: 0; }
-.joy .bk-month .bp-letters.m-stickers-year span { box-shadow: inset 0 -2px 0 rgb(0 0 0 / 0.18), inset 0 1px 0 rgb(255 255 255 / 0.25), 0 3px 0 -0.5px #5e170c; }
-.joy .bk.is-up .bp-letters span { transform: rotateX(-68deg); transition: transform 700ms cubic-bezier(0.25, 1.9, 0.4, 1) calc(var(--i) * 45ms); }
+/* the scrap of paper a date is stuck on: torn, so its white core shows along the edge */
+.joy .sc-scrap { position: absolute; left: calc(50% + var(--m) * -4%); top: 47%; width: 86cqw; height: 78%; translate: -50% -50%; rotate: calc(var(--turn) * 0.9deg); filter: drop-shadow(0 1px 1px rgb(52 32 14 / 0.28)) drop-shadow(0 3px 5px rgb(52 32 14 / 0.14)); }
+.joy .sc-scrap > i { position: absolute; inset: 0; background: #fffdf7; }
+.joy .sc-scrap > i > i { position: absolute; inset: 0.7cqw; }
+.joy .sc-scrap.is-wrap > i > i { background: linear-gradient(rgb(250 244 234 / 0.5), rgb(250 244 234 / 0.5)), url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='46' height='46'%3E%3Crect width='46' height='46' fill='%23f3ddd3'/%3E%3Cg fill='%23a8321f'%3E%3Cpath d='M11 18S3 13 2 8c0-3 2-5 4.600-5C9 3 10 4 11 5.500 12 4 13 3 15.400 3 18 3 20 5 20 8c-1 5-9 10-9 10z'/%3E%3Cpath d='M34 41s-8-5-9-10c0-3 2-5 4.600-5 2.400 0 3.400 1 4.400 2.500 1-1.500 2-2.500 4.400-2.500C41 26 43 28 43 31c-1 5-9 10-9 10z'/%3E%3C/g%3E%3C/svg%3E"); }
+.joy .sc-scrap.is-graph > i > i { background: linear-gradient(rgb(70 120 130 / 0.22) 1px, transparent 1px) 0 0 / 3.4cqw 3.4cqw, linear-gradient(90deg, rgb(70 120 130 / 0.22) 1px, transparent 1px) 0 0 / 3.4cqw 3.4cqw, #dcebe4; }
+.joy .sc-scrap.is-card > i > i { background: var(--tint, #e6c9b4); }
+.joy .sc-scrap.is-old > i > i { background: repeating-linear-gradient(rgb(120 80 40 / 0) 0 4.4cqw, rgb(120 80 40 / 0.26) 4.4cqw calc(4.4cqw + 1px)), linear-gradient(120deg, #ead6ad, #e2c892); }
+.joy .sc-scrap.is-kraft > i > i { background: radial-gradient(rgb(90 55 20 / 0.16) 0.6px, transparent 1px) 0 0 / 5px 5px, #d2ab7c; }
+.joy .sc[data-month="1"] { --tint: #c5dbe9; } .joy .sc[data-month="2"] { --tint: #f0c3c6; } .joy .sc[data-month="3"] { --tint: #ecc3dc; } .joy .sc[data-month="4"] { --tint: #cfe0b4; }
+.joy .sc[data-month="5"] { --tint: #f5d98d; } .joy .sc[data-month="6"] { --tint: #b2d0d6; } .joy .sc[data-month="7"] { --tint: #b4cfc0; } .joy .sc[data-month="8"] { --tint: #c4d9ab; }
+.joy .sc[data-month="9"] { --tint: #efcfa8; } .joy .sc[data-month="10"] { --tint: #efbd80; } .joy .sc[data-month="11"] { --tint: #dcbca6; } .joy .sc[data-month="12"] { --tint: #b3c9ab; }
 
-.joy .bp-list { list-style: none; margin: 0; padding: 0; position: absolute; inset: 0; transform-style: preserve-3d; }
-.joy .bp { --w: calc(56cqw * var(--s)); position: absolute; left: calc(var(--x) * 1%); top: calc(var(--y) * 1%); width: 0; height: 0; transform-style: preserve-3d; --lean: 1; }
-.joy .bp[data-lean] { --lean: -1; }
-/* its shadow, thrown up the page away from us */
-.joy .bp-shadow { position: absolute; left: calc(var(--w) * -0.42); bottom: -6px; width: calc(var(--w) * 0.9); height: calc(var(--w) * 0.62); transform-origin: 50% 100%; background: radial-gradient(60% 90% at 50% 100%, rgb(35 20 8 / 0.55), rgb(35 20 8 / 0.2) 55%, transparent 76%); transform: translateZ(0.4px) skewX(-16deg); opacity: 0; transition: opacity 200ms ease; }
-.joy .bk.is-up .bp-shadow { opacity: 1; transition: opacity 700ms ease calc(var(--i) * 85ms); }
+/* photos */
+.joy .sc-print { position: relative; display: block; background: #fdfcf8; box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.1), 0 1px 2px rgb(52 32 14 / 0.3), -1.6cqw 3cqw 2.6cqw -2.2cqw rgb(52 32 14 / 0.6), 1.6cqw 3cqw 2.6cqw -2.2cqw rgb(52 32 14 / 0.6); }
+.joy .sc-print img { display: block; width: 100%; height: auto; aspect-ratio: 4 / 5; object-fit: cover; background: #d9cbb4; pointer-events: none; }
+.joy .sc-print.is-instant { padding: 5.5% 5.5% 19%; }
+.joy .sc-print.is-instant img { aspect-ratio: 1; }
+.joy .sc-print.is-corners { padding: 2.5%; }
+.joy .sc-print.is-torn { padding: 4%; }
+.joy .sc-tape { position: absolute; z-index: 2; left: 50%; top: -3.4cqw; width: 19cqw; height: 6cqw; translate: -50% 0; rotate: -4deg; clip-path: polygon(0 0, 100% 0, 97% 25%, 100% 50%, 97% 75%, 100% 100%, 0 100%, 3% 75%, 0 50%, 3% 25%); background: rgb(236 229 210 / 0.88); }
+.joy .sc-tape.is-stripe { background: rgb(238 182 176 / 0.9) repeating-linear-gradient(45deg, rgb(255 255 255 / 0.5) 0 5px, transparent 5px 11px); }
+.joy .sc-tape.is-dot { background: rgb(176 206 230 / 0.9) radial-gradient(rgb(255 255 255 / 0.85) 2px, transparent 2.5px) 0 0 / 10px 10px; }
+.joy .sc-tape.is-grid { background: rgb(184 207 158 / 0.9) linear-gradient(rgb(255 255 255 / 0.55) 1px, transparent 1px) 0 0 / 7px 7px; }
+.joy .sc-corner { position: absolute; width: 6.5cqw; height: 6.5cqw; background: #2b2522; clip-path: polygon(0 0, 100% 0, 0 100%); }
+.joy .sc-corner[data-k="0"] { left: -0.8cqw; top: -0.8cqw; } .joy .sc-corner[data-k="1"] { right: -0.8cqw; top: -0.8cqw; rotate: 90deg; } .joy .sc-corner[data-k="2"] { right: -0.8cqw; bottom: -0.8cqw; rotate: 180deg; } .joy .sc-corner[data-k="3"] { left: -0.8cqw; bottom: -0.8cqw; rotate: 270deg; }
+.joy .sc-clip { position: absolute; z-index: 2; left: 16%; top: -4.4cqw; width: 4.6cqw; height: auto; rotate: 7deg; filter: drop-shadow(0 1px 1px rgb(0 0 0 / 0.3)); }
 
-.joy .bp-photo { --dy: calc(var(--w) * -0.2); left: calc(var(--w) * -0.3 + var(--lean) * var(--w) * -0.17); width: calc(var(--w) * 0.6); padding: 2.4cqw 2.4cqw 7cqw; box-sizing: border-box; background: linear-gradient(#fdfcf8, #f1ebe0); box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.14), inset 0 -1px 0 rgb(120 95 60 / 0.35); rotate: calc(var(--lean) * -4deg); --stand: 80deg; }
-.joy .bp-photo img { display: block; width: 100%; height: auto; aspect-ratio: 4 / 5; object-fit: cover; background: #d9cbb4; }
-.joy .bp-thing { --dy: calc(var(--w) * 0.02); --late: 120ms; --tw: min(calc(var(--w) * 0.56), calc(var(--w) * 0.6 * var(--arn))); left: calc(var(--tw) * -0.5); width: var(--tw); --ks-size: calc(var(--tw) / 26); display: grid; justify-items: center; }
-.joy .bp.has-photo .bp-thing { left: calc(var(--tw) * -0.5 + var(--lean) * var(--w) * 0.2); }
-.joy .bp:not(.has-scene) .bp-thing { --tw: calc(var(--w) * 0.8); }
-.joy .bp.has-photo:not(.has-scene) .bp-thing { --tw: calc(var(--w) * 0.66); }
-.joy .bp:not(.has-photo) .bp-thing { --stand: 78deg; }
-/* nothing that stands up or swings has a filter: a phone works it out again on every frame */
-.joy .bp-thing .ksc { width: 100%; height: auto; filter: none; }
-.joy .bp-thing .ks { filter: none; }
-/* the name: a folded card leaning back, so it faces whoever is reading */
-.joy .bp-tag { --dy: calc(var(--w) * 0.25); --stand: 46deg; --late: 260ms; left: 0; translate: -50% 0; width: max-content; max-width: calc(var(--w) * 0.86); padding: 0.9cqw 2.4cqw 1.3cqw; box-sizing: border-box; display: grid; justify-items: center; text-align: center; background: #fffdf6; color: #24303a; box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.16), 0 1.5px 0 #d9cdb6; font: 400 max(12.5px, 3.5cqw)/1.1 var(--font-hand); }
-.joy .bp-tag > span { max-width: 100%; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-.joy .bk.is-pad .bp-tag > span { -webkit-line-clamp: 1; word-break: break-all; }
-.joy .bp-tag b { font-weight: 400; color: #a8321f; white-space: nowrap; }
-.joy .bp-hit { --dy: calc(var(--w) * 0.12); left: calc(var(--w) * -0.48); width: calc(var(--w) * 0.96); height: calc(var(--w) * 0.92); padding: 0; border: 0; background: none; cursor: pointer; --stand: 74deg; }
-.joy .bp-hit:focus-visible { outline: 3px solid #1f4b57; outline-offset: -3px; border-radius: 8px; }
-.joy .bp-room { position: absolute; left: 0; right: 0; top: 46%; margin: 0; text-align: center; font: 400 clamp(1.6rem, 9cqw, 3rem)/1.1 var(--font-hand); color: #8a6a4a; rotate: -5deg; }
-.joy .bp-more { position: absolute; right: 6cqw; bottom: 2%; margin: 0; font: 400 1.25rem/1 var(--font-hand); color: #4a3424; }
+/* what we brought home, what we wrote, what it cost, when it was */
+.joy .sc-thing { --ks-size: calc(var(--w) * 1cqw / 25); display: grid; place-items: center; }
+.joy .sc:not(.is-two) .sc-thing { --ks-size: calc(var(--w) * 1.15cqw / 25); }
+.joy .sc-thing .ksc { width: min(100%, calc(37cqw * var(--arn, 1))); height: auto; filter: drop-shadow(0 1px 1px rgb(40 22 8 / 0.34)) drop-shadow(0 4px 5px rgb(40 22 8 / 0.2)); }
+.joy .sc-thing.is-ticket { width: calc(var(--w) * 1.18cqw); --ks-size: calc(var(--w) * 1.18cqw / 25); }
+.joy .sc-title { display: grid; justify-items: center; gap: 0.8cqw; }
+.joy .sc-label { padding: 0.8cqw 4cqw 1.6cqw; background: #fffdf6; font: 700 7.6cqw/0.98 var(--hand); text-align: center; color: #24303a; text-wrap: balance; }
+.joy .sc-label.is-long { font-size: 5.7cqw; }
+.joy .sc-hearts { font-size: 4.2cqw; line-height: 1; letter-spacing: 0.1em; color: #b3261e; }
+.joy .sc-note { padding: 3cqw 3.4cqw 3.6cqw; font: 400 4.9cqw/1.12 var(--note); color: #1d4f91; box-shadow: 0 1px 2px rgb(52 32 14 / 0.26), 0 6px 8px -4px rgb(52 32 14 / 0.4); }
+.joy .sc-says { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; overflow-wrap: anywhere; }
+.joy .sc-note.is-sticky { background: linear-gradient(170deg, #fbeb9f, #f6df7c); }
+.joy .sc-note.is-scrap { background: repeating-linear-gradient(transparent 0 5.3cqw, rgb(80 120 170 / 0.28) 5.3cqw calc(5.3cqw + 1px)), #fffef9; }
+.joy .sc-note.is-tag { padding-left: 8cqw; background: radial-gradient(circle at 4cqw 50%, #f5ecda 1.1cqw, #a07a4d 1.1cqw 1.6cqw, transparent 1.7cqw), #e0bf92; color: #3a2614; clip-path: polygon(6% 0, 100% 0, 100% 100%, 6% 100%, 0 72%, 0 28%); }
+.joy .sc-till { display: grid; gap: 1cqw; padding: 4cqw 2.4cqw 4.4cqw; background: #fdfdfa; text-align: center; font: 400 3.1cqw/1.15 "Space Mono", ui-monospace, monospace; }
+.joy .sc-receipt { filter: drop-shadow(0 1px 1px rgb(52 32 14 / 0.3)); }
+.joy .sc-till b { overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.joy .sc-till span { border-top: 1px dashed #8b8478; padding-top: 1.2cqw; }
+.joy .sc-till strong { font-size: 4.1cqw; }
+.joy .sc-stamp { opacity: 0.82; mix-blend-mode: multiply; }
+.joy .sc-stamp svg { width: 100%; height: auto; }
+.joy .sc-hit { position: absolute; inset: 4% 5%; padding: 0; border: 0; background: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.joy .sc-hit:focus-visible { outline: 3px solid #1f4b57; border-radius: 8px; }
 
-/* copies of a month lie flat: the pop-ups are folded into the page */
-.joy .bk-copy .bp-up,
-.joy .bk-copy .bp-letters span { transform: translate(var(--dx, 0px), var(--dy, 0px)) !important; }
-.joy .bk-copy .bp-shadow { opacity: 0 !important; }
-.joy .bk-copy.bk-page { display: grid; }
+/* a month's name, in our letter stickers on a torn scrap */
+.joy .sc-name { position: absolute; left: 50%; top: 3.5%; translate: -52% 0; rotate: -2.4deg; filter: drop-shadow(0 1px 1px rgb(52 32 14 / 0.3)) drop-shadow(0 5px 7px rgb(52 32 14 / 0.16)); }
+.joy .sc-patch { display: grid; justify-items: center; gap: 1.6cqw; padding: 5.6cqw 6.5cqw 6cqw; background: #e4d5b8; }
+.joy .sc-name .m-stickers { gap: 0.8cqw; padding: 0; }
+.joy .sc-name .m-stickers span { width: min(9.6cqw, calc(70cqw / var(--n))); font-size: min(5.4cqw, calc(40cqw / var(--n))); }
+
+.joy .sc-empty { position: absolute; left: 8%; right: 8%; top: 42%; display: grid; justify-items: center; text-align: center; rotate: -3deg; font: 700 11cqw/1 var(--hand); color: #4a3424; }
+.joy .sc-empty p { margin: 0; }
+.joy .sc-empty a { display: inline-flex; align-items: center; min-height: 48px; margin-top: 18px; padding: 0 26px; rotate: 3deg; border-radius: 999px; background: #a8321f; color: #fff6ea; text-decoration: none; font: 400 1.1rem/1 var(--font-hand); }
 
 /* ── tabs: strips of washi, one a page ── */
 .joy .bk-tabs { position: relative; z-index: 5; display: flex; align-items: center; justify-content: center; gap: 8px; margin: 0 0 18px; }

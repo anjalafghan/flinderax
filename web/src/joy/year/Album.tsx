@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 
 import type { YearView } from "./api";
 import { DuskArt } from "./BestPhoto";
-import { useOpenPage } from "./book/open";
+import { useBook } from "./book/open";
 
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
 
@@ -53,7 +53,7 @@ const tallyPath = (g: number) =>
   (g >= 5 ? "M1,28 L36,10" : "");
 
 export function Rhythm({ v }: { v: YearView }) {
-  const openPage = useOpenPage();
+  const { open } = useBook();
   const { year, dates, to_come: toCome } = v;
   return (
     <section
@@ -106,7 +106,7 @@ export function Rhythm({ v }: { v: YearView }) {
                 onClick={(e) => {
                   if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
                   e.preventDefault();
-                  openPage(`m${i + 1}`);
+                  open(`m${i + 1}`);
                 }}
               >
                 <span aria-hidden="true">{m.letter}</span>
