@@ -33,9 +33,9 @@ upgrade-insecure-requests";
 const IMMUTABLE: &str = "public, max-age=31536000, immutable";
 
 /// Build output whose name carries a content hash (`chunk-1dd7yscb.js`, `favicon-18zwz42s.svg`),
-/// plus everything under `fonts/`. Those names change whenever the bytes change, so browsers can keep them.
+/// plus everything under `fonts/` and `joy-fonts/`. Those names change whenever the bytes change, so browsers can keep them.
 fn is_immutable_asset(path: &str) -> bool {
-    if path.starts_with("/fonts/") {
+    if path.starts_with("/fonts/") || path.starts_with("/joy-fonts/") {
         return true;
     }
     let name = path.rsplit('/').next().unwrap_or_default();
@@ -81,7 +81,7 @@ pub async fn security_headers(req: Request, next: Next) -> Response {
 mod tests {
     #[test]
     fn hashed_build_files_are_cached_for_good_and_others_revalidate() {
-        for p in ["/chunk-1dd7yscb.js", "/favicon-18zwz42s.svg", "/fonts/inter.woff2"] {
+        for p in ["/chunk-1dd7yscb.js", "/favicon-18zwz42s.svg", "/fonts/inter.woff2", "/joy-fonts/chewy-latin-400-normal.woff2"] {
             assert!(super::is_immutable_asset(p), "{p}");
         }
         for p in ["/index.html", "/sw.js", "/chunk.js", "/chunk-ABCDEFGH.js", "/main-1dd7yscb.html"] {

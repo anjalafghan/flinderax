@@ -75,15 +75,21 @@ describe("Freshness", () => {
     // A copy the service worker kept (public/sw.js marks it with these two headers).
     globalThis.fetch = (async () =>
       new Response("[]", { status: 200, headers: { "x-joy-offline": "1", "x-joy-saved-at": String(saved.getTime()) } })) as unknown as typeof fetch;
-    await api.get("/api/accounts");
+    await api.get("/api/dashboard/summary");
     renderPage(<Freshness account={hdfc} updatedAt={Date.now()} />);
     expect(screen.getByText(/^· Offline, from (09:12|yesterday 09:12)$/)).toBeTruthy();
     expect(document.body.textContent).not.toContain("Refreshed");
-    // The next live answer ends it.
+    // Another read's live answer says nothing about the plan: its copy keeps its mark.
+    globalThis.fetch = (async () => new Response("[]", { status: 200 })) as unknown as typeof fetch;
+    await act(async () => {
+      await api.get("/api/today");
+    });
+    expect(document.body.textContent).not.toContain("Refreshed");
+    // The plan's own live answer ends it.
     mockApi({});
     globalThis.fetch = (async () => new Response("[]", { status: 200 })) as unknown as typeof fetch;
     await act(async () => {
-      await api.get("/api/accounts");
+      await api.get("/api/dashboard/summary");
     });
     expect(screen.getByText(/Refreshed just now/)).toBeTruthy();
   });

@@ -20,7 +20,8 @@ const option = "flex min-h-11 items-center justify-between gap-3 border-t border
 function CoverSheet({ offer, close }: { offer: ReserveOffer; close: () => void }) {
   const qc = useQueryClient();
   const cover = useCover();
-  const offline = useOffline() !== null;
+  const saved = useOffline();
+  const offline = saved !== null;
   const [amount, edit] = useState<string | null>(null);
   const confirm = () =>
     cover.submit(
@@ -60,7 +61,7 @@ function CoverSheet({ offer, close }: { offer: ReserveOffer; close: () => void }
       <p className="text-body-sm text-muted-foreground">
         This reserves the money in Joy. Your bank balance and personal allowance stay the same. Pay the bill in your bank as usual.
       </p>
-      {offline && <p>Reconnect to confirm.</p>}
+      {saved && <p>{saved.updating ? "Slow connection: getting the latest numbers first." : "Reconnect to confirm."}</p>}
       {cover.error && (
         <p role="alert" className="text-accent-red">
           {cover.error.message}

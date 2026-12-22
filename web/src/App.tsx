@@ -9,11 +9,16 @@ import ProtectedRoute from "@/layout/ProtectedRoute";
 import { Nav, TabBar } from "@/layout/Nav";
 import { useAuth } from "@/context/AuthContext";
 import { SectionTheme } from "@/theme/SectionTheme";
-import { loadDates, preloadDates } from "@/joy/preload";
+import { loadDates, preloadWhenQuiet } from "@/joy/preload";
+import { queryClient } from "@/services/queryClient";
 
 const AuthPage = lazy(() => import("./pages/Auth"));
-const TodayPage = lazy(() => import("./pages/Today"));
-const MoneyPage = lazy(() => import("./pages/Money"));
+const loadToday = () => import("./pages/Today");
+const loadMoney = () => import("./pages/Money");
+const loadSpending = () => import("./pages/Transactions");
+const loadMe = () => import("./pages/Me");
+const TodayPage = lazy(loadToday);
+const MoneyPage = lazy(loadMoney);
 const CardsPage = lazy(() => import("./pages/Cards"));
 const CardDetailPage = lazy(() => import("./pages/CardDetail"));
 const sub = (name: "MoneyFixedPage" | "MoneyGoalsPage" | "MoneyPlanPage") =>
@@ -21,12 +26,12 @@ const sub = (name: "MoneyFixedPage" | "MoneyGoalsPage" | "MoneyPlanPage") =>
 const FixedPage = sub("MoneyFixedPage");
 const GoalsPage = sub("MoneyGoalsPage");
 const PlanPage = sub("MoneyPlanPage");
-const TransactionsPage = lazy(() => import("./pages/Transactions"));
+const TransactionsPage = lazy(loadSpending);
 const PayeesPage = lazy(() => import("./pages/Payees"));
 const MoneyAccountsPage = lazy(() => import("./pages/MoneyAccounts"));
 const PlanningPage = lazy(() => import("./money/planning/PlanningPage"));
 const MoneyBudgetPage = lazy(() => import("./pages/MoneyBudget"));
-const MePage = lazy(() => import("./pages/Me"));
+const MePage = lazy(loadMe);
 const WeekPage = lazy(() => import("./me/pages").then((m) => ({ default: m.WeekPage })));
 const TreatsPage = lazy(() => import("./me/pages").then((m) => ({ default: m.TreatsPage })));
 const MePlanned = lazy(() => import("./pages/MePlanned"));
@@ -59,15 +64,10 @@ function App() {
   const { pathname } = useLocation();
   // Below lg the tab bar sits at the bottom, so pages leave room for it; from lg the sidebar takes the left edge.
   const showTabs = isAuthenticated && pathname !== "/auth" && !pathname.startsWith("/joy/e/");
-  // Signed in: fetch the Dates code once the page is idle, so Us opens without waiting for it.
+  // Signed in: fetch the main places' code once the page has its data, so a tap opens them without waiting.
   useEffect(() => {
     if (!isAuthenticated) return;
-    if (typeof requestIdleCallback === "function") {
-      const id = requestIdleCallback(preloadDates, { timeout: 5000 });
-      return () => cancelIdleCallback(id);
-    }
-    const t = setTimeout(preloadDates, 2000);
-    return () => clearTimeout(t);
+    return preloadWhenQuiet(() => queryClient.isFetching() > 0, [loadMoney, loadSpending, loadToday, loadMe]);
   }, [isAuthenticated]);
 
   return (

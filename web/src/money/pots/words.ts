@@ -62,11 +62,16 @@ export function freshness(a: AccountEarmarks, now: Date, movesSince = 0): string
 }
 
 /** "Offline, from 09:12", "Offline, from yesterday 18:40", "Offline, from 5 Dec": when the copy on screen was saved. */
-export function offlineFrom(ms: number, now: Date): string {
+export const offlineFrom = (ms: number, now: Date): string => `Offline, from ${savedWhen(ms, now)}`;
+
+/** A saved copy shown while a slow line brings the live one. */
+export const updatingFrom = (ms: number, now: Date): string => `Slow connection: from ${savedWhen(ms, now)}, updating`;
+
+function savedWhen(ms: number, now: Date): string {
   const at = new Date(ms);
-  if (sameDay(at, now)) return `Offline, from ${clock(at)}`;
-  if (dayBefore(at, now)) return `Offline, from yesterday ${clock(at)}`;
-  return `Offline, from ${dayMonth(at)}`;
+  if (sameDay(at, now)) return clock(at);
+  if (dayBefore(at, now)) return `yesterday ${clock(at)}`;
+  return dayMonth(at);
 }
 
 /** "just now", "5 min ago", "2 h ago", "yesterday 18:40", "5 Dec". */

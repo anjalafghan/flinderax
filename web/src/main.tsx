@@ -7,9 +7,19 @@ import { AuthProvider } from "@/context/AuthProvider";
 import { ThemeProvider } from "@/context/ThemeContext";
 import { ErrorBoundary } from "@/components/ui/error-boundary";
 import { queryClient } from "@/services/queryClient";
+import { listenForLate } from "@/services/saved";
+import { getPlan, moneyKeys } from "@/money/api";
 import { sweepOfflineCopies } from "@/session";
+import { storageGet } from "@/utils/storage";
 import { tick } from "@/utils/motion";
 import { trackPageActivity } from "@/utils/pageActivity";
+
+// A saved copy shown on a slow line is replaced when the live answer lands.
+listenForLate(queryClient);
+
+// Today and Money start from the plan: ask for it now, not after the page's own code has arrived.
+if (storageGet("token") && ["/", "/money"].includes(window.location.pathname))
+  void queryClient.prefetchQuery({ queryKey: moneyKeys.plan, queryFn: getPlan, retry: 3 });
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>

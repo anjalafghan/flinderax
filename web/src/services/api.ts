@@ -90,7 +90,7 @@ async function send(
     body: body === undefined ? undefined : form ? body : JSON.stringify(body),
   });
 
-  noteResponse(response);
+  noteResponse(url, response);
   adoptRenewedToken(response);
   if (!response.ok) {
     const errorBody = await response.text().catch(() => "");
