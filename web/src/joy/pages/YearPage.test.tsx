@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 
 import { failWith, mockApi, pending, renderPage } from "@/test/page";
@@ -70,6 +70,12 @@ const atYear = (y: string) => ({
   route: "/joy/year/:y",
 });
 
+let after = () => {};
+afterEach(() => {
+  after();
+  after = () => {};
+});
+
 describe("YearPage", () => {
   test("shows the year from the server: how many dates, what is still to come, and each month", async () => {
     mockApi({ "/api/dates/year/2026": year(2026) });
@@ -135,5 +141,27 @@ describe("YearPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(api.requested.length).toBeGreaterThan(before));
     expect(await screen.findByRole("alert")).toBeTruthy();
+  });
+
+  test("the book turns to a month, where a date can be picked up with its note", async () => {
+    // Nothing moves here, so the book opens and turns at once.
+    const move = Element.prototype.animate;
+    Element.prototype.animate = undefined as unknown as typeof move;
+    after = () => (Element.prototype.animate = move);
+    const walk = { title: "Lantern walk", slip_key: "lantern walk", visit: 1, place: "Old town", kind: "local", kind_label: "Around town", tags: [], day: "4 Oct", rating: 5, href: "/joy/year/2026/10" };
+    mockApi({
+      "/api/dates/year/2026": year(2026, { keepsakes: [walk, { ...walk, title: "Tea", slip_key: "tea", day: "9 Mar", href: "/joy/year/2026/3" }], photos: [{ id: 7, date_id: 1, url: "/p/7", title: "Lantern walk", when: "4 Oct" }] }),
+      "/api/dates/year/2026/10": { entries: [{ slip_key: "lantern walk", visit: 1, day: "4 Oct", note: "We got lost twice" }] },
+    });
+    renderPage(<YearPage />, atYear("2026"));
+
+    fireEvent.click(await screen.findByRole("button", { name: "October: 1 date" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Lantern walk, 4 Oct. Pick it up" }));
+    const held = await screen.findByRole("dialog", { name: "Lantern walk, 4 Oct" });
+    await waitFor(() => expect(held.textContent).toContain("We got lost twice"));
+    expect(held.textContent).toContain("4 Oct 2026, Old town");
+    expect(screen.getByRole("button", { name: "Open the photo from Lantern walk" })).toBeTruthy();
+    // March's date is on March's page.
+    expect(screen.queryByRole("button", { name: /^Tea, 9 Mar/ })).toBeNull();
   });
 });

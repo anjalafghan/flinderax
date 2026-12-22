@@ -412,11 +412,6 @@
   .y-postmark {
     display: none;
   }
-  .y-album {
-    position: relative;
-    display: grid;
-    gap: 34px;
-  }
   .y-page {
     --ink-pen: #2b1d12;
     --ink-pen-soft: #4a3424;
@@ -494,9 +489,6 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
-  }
-  .y-rings {
-    display: none;
   }
   /* handwriting: Caveat only at 20px and up (DESIGN.md) */
   .y-hand-h {
@@ -1536,11 +1528,6 @@
     .y-head {
       padding-top: 64px;
     }
-    .y-album {
-      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-      gap: 0;
-      rotate: -0.5deg;
-    }
     .y-page::before {
       content: none;
     }
@@ -1553,55 +1540,6 @@
       padding: 52px 52px 60px 56px;
       border-radius: 2px 8px 8px 2px;
       box-shadow: none;
-    }
-    .y-rings {
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      align-items: center;
-      position: absolute;
-      top: 18px;
-      bottom: 18px;
-      left: 50%;
-      width: 44px;
-      margin-left: -22px;
-      z-index: 3;
-      pointer-events: none;
-    }
-    .y-rings span {
-      position: relative;
-      width: 44px;
-      height: 14px;
-    }
-    .y-rings span::before {
-      content: "";
-      position: absolute;
-      left: 6px;
-      right: 6px;
-      top: 1px;
-      height: 12px;
-      box-sizing: border-box;
-      border-radius: 8px;
-      border: 3px solid #8c8a93;
-      border-top-color: #e4e2ea;
-      border-bottom-color: #55535c;
-      box-shadow: 0 2px 2px rgba(0, 0, 0, 0.45);
-    }
-    .y-rings span::after {
-      content: "";
-      position: absolute;
-      left: 1px;
-      right: 1px;
-      top: 4px;
-      height: 7px;
-      opacity: 0.7;
-      background:
-        radial-gradient(circle at 3.5px 3.5px, #2a1d12 3.5px, transparent 4px),
-        radial-gradient(
-          circle at calc(100% - 3.5px) 3.5px,
-          #2a1d12 3.5px,
-          transparent 4px
-        );
     }
     /* the postmark thuds onto the corner of the spread */
     .y-postmark {

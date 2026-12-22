@@ -185,6 +185,13 @@ Show in Us, restraint in Money. All of it is the browser's own (CSS, Web Animati
   `mix-blend-mode` or `clip-path` on or around something that is animating. Grey shapes are pictures (`stillUrl`), never live
   SVG. Drawings mount one at a time (`keepsakes/smooth.ts` `mountInTurn`), a moment that starts by itself waits for steady
   frames (`whenSmooth`, `useCue`), and new keepsakes take turns (`takeTurn`). Paper grain (`feTurbulence`) is left out on phones.
+- **The year is a book** (`joy/year/book/`): ring-bound, under a cloth cover that opens when you reach it. Our two pages keep
+  their design; behind them every month with dates is a pop-up spread: the book leans back and the photos and keepsakes stand up.
+  Wide, it lies open on two pages; on a phone it is a flip pad, one part a page. Drag to look around, flick or tap a tab to turn.
+  The sheet that turns is a copy cut into strips (`turn.ts`), so live pages are never touched. Between `.bk-stage` and a pop-up no
+  box may have a filter, a clip or an opacity (it would flatten), and only `.bp-hit` takes a tap there.
+- **Rooms** (`[data-room]`, `year/book/useEye.ts`): the museum's shelves show their tops or undersides by where your eyes are, and
+  the photo wall's prints swing with the scroll. Nothing runs while the page is still.
 - **Pieces that fly** come from `burst` (`motion/fx.ts`): one canvas, gone when the last one lands.
 - Never remove a node React owns to hide it: hide it.
 

@@ -106,7 +106,7 @@ function Month({ v }: { v: MonthView }) {
       <KeepsakeDefs />
 
       <nav className="m-top" aria-label="Back to the year">
-        <Link className="m-back" to={`/joy/year/${year}`}>
+        <Link className="m-back" to={`/joy/year/${year}#book`}>
           <span aria-hidden="true">←</span> Our {year}
         </Link>
       </nav>
