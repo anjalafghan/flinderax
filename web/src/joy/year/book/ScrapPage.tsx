@@ -7,6 +7,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Keepsake } from "../../keepsakes/Keepsake";
 import { SceneArt } from "../../keepsakes/Scene";
 import { sceneFor } from "../../keepsakes/scene-find";
+import { whenSmooth } from "../../keepsakes/smooth";
 import { getMonth, yearKeys, type Entry } from "../api";
 import { Clip, DayStamp, Stuck } from "./Bits";
 import { useBook } from "./open";
@@ -68,7 +69,7 @@ function Stuckdown({ k, entry, no, flip, playing, onPick }: { k: Kept; entry: En
         </Stick>
       )}
       <Stick as="thing" spot={at.thing} className={scene ? "" : "is-ticket"} style={scene ? ({ "--arn": scene.vb[2] / scene.vb[3] } as CSSProperties) : undefined}>
-        {scene ? <SceneArt scene={scene} eager open={playing} /> : <Keepsake d={d} no={no} />}
+        {scene ? <SceneArt scene={scene} open={playing} /> : <Keepsake d={d} no={no} />}
       </Stick>
       {entry?.actual && (
         <Stick as="receipt" spot={at.receipt}>
@@ -108,8 +109,13 @@ export function ScrapPage({ m, dates, first, page, year, onPick }: { m: MonthKep
   const [played, setPlayed] = useState(0);
   useEffect(() => {
     if (!lies) return;
-    const all = dates.map((_, i) => setTimeout(() => setPlayed(i + 1), FIRST_MS + i * NEXT_MS));
-    return () => all.forEach(clearTimeout);
+    // Each waits for its turn and then for steady frames, so nothing plays while a phone is still busy with the page.
+    const cancels: (() => void)[] = [];
+    const all = dates.map((_, i) => setTimeout(() => cancels.push(whenSmooth(() => setPlayed((n) => Math.max(n, i + 1)))), FIRST_MS + i * NEXT_MS));
+    return () => {
+      all.forEach(clearTimeout);
+      cancels.forEach((stop) => stop());
+    };
   }, [dates, lies]);
   const seed = seedOf(`${year} ${month} ${page}`);
   const next = steps(seed);

@@ -130,9 +130,14 @@
 .joy .sc-clip { position: absolute; z-index: 2; left: 16%; top: -4.4cqw; width: 4.6cqw; height: auto; rotate: 7deg; filter: drop-shadow(0 1px 1px rgb(0 0 0 / 0.3)); }
 
 /* what we brought home, what we wrote, what it cost, when it was */
-.joy .sc-thing { --ks-size: calc(var(--w) * 1cqw / 25); display: grid; place-items: center; }
+/* a sheet of its own, so its moment never repaints the page around it */
+.joy .sc-thing { will-change: transform; --ks-size: calc(var(--w) * 1cqw / 25); display: grid; place-items: center; }
 .joy .sc:not(.is-two) .sc-thing { --ks-size: calc(var(--w) * 1.15cqw / 25); }
-.joy .sc-thing .ksc { width: min(100%, calc(37cqw * var(--arn, 1))); height: auto; filter: drop-shadow(0 1px 1px rgb(40 22 8 / 0.34)) drop-shadow(0 4px 5px rgb(40 22 8 / 0.2)); }
+.joy .sc-thing .ksc { width: min(100%, calc(37cqw * var(--arn, 1))); height: auto; filter: none; }
+/* its shadow is a picture of one: a filter would be worked out again on every frame it plays */
+.joy .sc-thing::before { content: ""; position: absolute; left: 6%; right: 2%; top: 12%; bottom: -7%; background: radial-gradient(50% 50% at 50% 56%, rgb(60 35 12 / 0.26), rgb(60 35 12 / 0.1) 56%, transparent); }
+.joy .sc-thing.is-ticket::before { content: none; }
+.joy .sc-thing > * { position: relative; }
 .joy .sc-thing.is-ticket { width: calc(var(--w) * 1.18cqw); --ks-size: calc(var(--w) * 1.18cqw / 25); }
 .joy .sc-title { display: grid; justify-items: center; gap: 0.8cqw; }
 .joy .sc-label { padding: 0.8cqw 4cqw 1.6cqw; background: #fffdf6; font: 700 7.6cqw/0.98 var(--hand); text-align: center; color: #24303a; text-wrap: balance; }
@@ -148,7 +153,7 @@
 .joy .sc-till b { overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 .joy .sc-till span { border-top: 1px dashed #8b8478; padding-top: 1.2cqw; }
 .joy .sc-till strong { font-size: 4.1cqw; }
-.joy .sc-stamp { opacity: 0.82; mix-blend-mode: multiply; }
+.joy .sc-stamp { opacity: 0.74; }
 .joy .sc-stamp svg { width: 100%; height: auto; }
 .joy .sc-hit { position: absolute; inset: 4% 5%; padding: 0; border: 0; background: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .joy .sc-hit:focus-visible { outline: 3px solid #1f4b57; border-radius: 8px; }
