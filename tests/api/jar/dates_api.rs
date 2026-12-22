@@ -377,13 +377,17 @@ async fn a_surprise_is_sealed_for_the_partner_but_not_the_planner() {
     assert_eq!(sealed.json["sealed"], true);
     assert_eq!(sealed.json["kicker"], "A surprise");
     assert_eq!(sealed.json["title"], "Something's planned");
+    let hints: Vec<&str> = sealed.json["hints"].as_array().unwrap().iter().map(|h| h.as_str().unwrap()).collect();
+    assert!(hints.len() >= 2 && hints[0].starts_with("Keep ") && !hints.iter().any(|h| h.starts_with("When")), "{hints:?}");
+    assert!(sealed.json["starts_at"].as_i64().is_some(), "a planned surprise can be counted down to");
     assert_eq!(sealed.json["to"].as_str().map(|n| n.starts_with("neha")), Some(true));
     assert!(!sealed.text.contains("Prithvi"), "{}", sealed.text);
     assert_eq!(sealed.json["place"], "");
     assert!(sealed.json["maps_url"].is_null());
     t.exec(&format!("UPDATE joy_history SET revealed = 1 WHERE id = {hid}")).await;
     let open = t.call(Method::GET, &format!("/api/public/dates/e/{token}"), None, None).await;
-    assert_eq!((open.json["sealed"].as_bool(), open.json["kicker"].as_str()), (Some(false), Some("It's a date")));
+    assert_eq!((open.json["sealed"].as_bool(), open.json["kicker"].as_str()), (Some(false), Some("Surprise!")));
+    assert!(open.json["hints"].as_array().unwrap().is_empty() && open.json["starts_at"].is_null());
     assert!(open.text.contains("Prithvi"));
     assert!(without_slips(t.get("/api/dates/jar", &neha).await.json).contains("Prithvi"), "revealed to everyone");
 }
@@ -1220,4 +1224,24 @@ async fn the_spends_of_a_planned_date_go_with_it_and_the_mornings_do_not() {
     assert_eq!(cat(&dinner).await, "dates");
     assert_eq!(cat(&phone).await, "shopping", "a phone bought that evening is not the date");
     assert_eq!(t.scalar(&format!("SELECT actual_cost FROM joy_history WHERE activity_id = {id}")).await, 254_000);
+}
+
+/// Kept and sent first, its day picked afterwards: the link still opens on the day (it used to die a
+/// week after it was sent), and moving the day nearer never cuts it short.
+#[tokio::test]
+async fn picking_a_later_day_keeps_a_sent_envelope_open() {
+    let t = setup().await;
+    let (rohit, _, couple) = t.couple().await;
+    let play = t.id_of(&couple, PLAY).await;
+    t.post(&format!("/api/dates/accept/{play}"), &rohit, json!({"surprise": true})).await;
+    let hid = t.scalar(&format!("SELECT max(id) FROM joy_history WHERE activity_id = {play}")).await;
+    let ends = |t: &T| { let q = format!("SELECT share_expires_at FROM joy_history WHERE id = {hid}"); let db = t.db.clone(); async move { sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(q)).fetch_one(&db).await.unwrap() } };
+    let first = ends(&t).await;
+    joy::jar::db::set_planned(&t.db, &couple, &[hid], Some("2099-12-31 20:00"), 330).await.unwrap();
+    let planned = t.scalar(&format!("SELECT planned_at FROM joy_history WHERE id = {hid}")).await;
+    let later = ends(&t).await;
+    assert_eq!(later, planned + 7 * 86_400);
+    assert!(later > first);
+    joy::jar::db::set_planned(&t.db, &couple, &[hid], Some("2020-01-01 20:00"), 330).await.unwrap();
+    assert_eq!(ends(&t).await, later);
 }

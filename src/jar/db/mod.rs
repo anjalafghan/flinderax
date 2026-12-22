@@ -1007,6 +1007,15 @@ pub async fn set_planned(db: &SqlitePool, couple: &str, ids: &[i64], local: Opti
             .bind(couple)
             .execute(db)
             .await?;
+        // An envelope already sent must outlive the day it is now planned for (never cut one short).
+        sqlx::query(
+            "UPDATE joy_history SET share_expires_at = MAX(share_expires_at, planned_at + 7 * 86400)
+             WHERE id = ? AND couple_id = ? AND share_token IS NOT NULL AND planned_at IS NOT NULL",
+        )
+        .bind(id)
+        .bind(couple)
+        .execute(db)
+        .await?;
     }
     Ok(())
 }

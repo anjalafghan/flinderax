@@ -1059,7 +1059,7 @@ pub async fn accept(
         v.door.clear();
     }
     // The kept date goes over as an envelope: the plan is inside, and a surprise stays sealed.
-    let line = if surprise { "I've planned something for us. Open the envelope (it stays sealed till the day):" } else { "It's a date! Open the envelope:" };
+    let line = if surprise { "I've planned something for us. Open the envelope (the rest stays sealed until I open it):" } else { "It's a date! Open the envelope:" };
     let share = envelope::wa_text(ctx, &db::date_token(db, couple, ids[0]).await?, line);
     Ok(Json(PickCard {
         plan,

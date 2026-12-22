@@ -322,7 +322,7 @@ fn view(ctx: &Ctx, r: &HistoryRow, who: Option<usize>, rain: bool, pair_ids: Str
 }
 
 /// What the other one of us gets to know about a surprise.
-fn hints(r: &HistoryRow, planned: &str, rain: bool) -> Vec<String> {
+pub(super) fn hints(r: &HistoryRow, planned: &str, rain: bool) -> Vec<String> {
     let tags: Vec<&str> = r.tags.split(',').map(str::trim).collect();
     let mut h = vec![if planned.is_empty() { "When: still being planned".to_string() } else { format!("When: {planned}") }];
     h.push(format!("Keep {} free", Duration::parse(&r.duration).unwrap_or(Duration::Short).label().to_lowercase()));

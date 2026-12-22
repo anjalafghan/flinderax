@@ -98,7 +98,7 @@ export function GalleryWalk({ pieces, waiting, left, onClose }: { pieces: Hung[]
           const month = monthOf(h.day);
           const first = i === 0 || monthOf(pieces[i - 1]!.h.day) !== month;
           return (
-            <li key={h.id} className="gw-bay" style={{ "--light": LIGHTS[i % LIGHTS.length] } as CSSProperties} inert={Math.abs(i - at) > 1}>
+            <li key={h.id} className={`gw-bay${Math.abs(i - at) > 2 ? " is-far" : ""}`} style={{ "--light": LIGHTS[i % LIGHTS.length] } as CSSProperties} inert={Math.abs(i - at) > 1}>
               <div className="gw-room">
               {first && (
                 <p className="gw-month" aria-hidden="true">

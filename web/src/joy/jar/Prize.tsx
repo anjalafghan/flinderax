@@ -51,7 +51,7 @@ export function Prize({ scene, onDone }: { scene: SceneDef; onDone: () => void }
     <div className={`prize${step === "leave" ? " is-leaving" : ""}`} aria-hidden="true">
       <span className="prize-rays" />
       <div className="prize-art" ref={art} style={{ "--arn": scene.vb[2] / scene.vb[3] } as React.CSSProperties}>
-        <SceneArt scene={scene} eager open={step !== "in"} />
+        <SceneArt scene={scene} eager turning open={step !== "in"} />
       </div>
       <p className="prize-words">You’ll bring this home</p>
     </div>

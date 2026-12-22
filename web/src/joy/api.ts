@@ -155,6 +155,10 @@ export interface EnvelopeView {
   notes: string;
   steps: EnvelopeStep[];
   sealed: boolean;
+  /** What to know without spoiling it; empty once it is revealed. */
+  hints: string[];
+  /** When a sealed date starts (unix seconds), once its day is picked. */
+  starts_at: number | null;
   hours_note: string;
 }
 

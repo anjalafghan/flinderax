@@ -55,6 +55,8 @@ test("a surprise made by one partner is invisible to the other", async ({ page, 
     page.getByRole("button", { name: /Keep it a surprise for/ }).click(),
   ]);
   expect(kept.ok(), await kept.text()).toBe(true);
+  // Read now: the answer is gone once the page moves on.
+  const { share_text } = (await kept.json()) as { share_text: string };
   await page.goto("/joy/kept");
   await expect(page.getByText("Secret rooftop supper").first()).toBeVisible();
 
@@ -70,6 +72,16 @@ test("a surprise made by one partner is invisible to the other", async ({ page, 
   const slips = await partner.request.get("/api/dates/slips");
   expect(slips.ok()).toBe(true);
   expect(await slips.text()).not.toContain("Secret rooftop supper");
+
+  // The envelope they are sent holds hints under foil, never the date itself.
+  await partner.goto(new URL(share_text.match(/https?:\/\/\S+/)![0]).pathname);
+  await partner.getByRole("button", { name: "Open the envelope" }).click({ force: true });
+  const foil = partner.getByRole("button", { name: /^Hint 1, under foil/ });
+  await expect(foil).toBeVisible();
+  await expect(partner.getByText(/^Keep .* free$/)).toHaveCount(0);
+  await foil.press("Enter");
+  await expect(partner.getByText(/^Keep .* free$/)).toBeVisible();
+  await expect(partner.getByText("Secret rooftop supper")).toHaveCount(0);
 });
 
 test("the big moments: the envelope opens, the gallery walks, the year plays", async ({ page }) => {

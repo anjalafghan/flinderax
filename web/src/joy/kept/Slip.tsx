@@ -1,3 +1,4 @@
+import { todayIst } from "@/utils/day";
 import {
   Fragment,
   useEffect,
@@ -131,7 +132,9 @@ function RevealControl({ h }: { h: KeptView }) {
           });
         }}
       >
-        <p>It’s more fun on the day. Open it anyway?</p>
+        <p>
+          {h.planned_label && h.day <= todayIst() ? "Ready?" : "It’s more fun on the day. Open it anyway?"} If {h.surprise_for || "they"} has the envelope open, it opens in their hands.
+        </p>
         <div className="k-inline">
           <button className="k-btn k-btn-stamp" type="submit" disabled={busy}>
             Yes, open it

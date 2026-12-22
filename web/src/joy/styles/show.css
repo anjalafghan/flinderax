@@ -78,7 +78,7 @@ html[data-show] nav.tab-bar, html[data-show] header.phone-bar, html[data-show] a
 /* ── the gallery ── a dark hall, one light per keepsake; --p is how far a piece is from the middle */
 .joy .gw { position: fixed; inset: 0; width: 100%; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; overflow: hidden; color: #fff8ec; background: #17101d; }
 .joy .gw[open] { animation: gw-in 700ms cubic-bezier(0.2, 0.9, 0.25, 1) both; }
-@keyframes gw-in { from { clip-path: circle(0 at 50% 40%); } to { clip-path: circle(120% at 50% 40%); } }
+@keyframes gw-in { from { opacity: 0; transform: scale(1.12); } }
 .joy .gw-hall { position: absolute; inset: 0; display: flex; margin: 0; padding: 0 calc(50% - var(--bay) / 2); --bay: min(84vw, 460px); list-style: none; overflow: auto hidden; scroll-snap-type: x mandatory; scrollbar-width: none; outline: none;
   background: linear-gradient(#21172b 0 72%, #0d0812 72.2%), #17101d; }
 .joy .gw-hall::-webkit-scrollbar { display: none; }
@@ -86,9 +86,9 @@ html[data-show] nav.tab-bar, html[data-show] header.phone-bar, html[data-show] a
 /* The tilt is on the room, not the row: a tilted row would stop off-centre. */
 .joy .gw-room { position: absolute; inset: 0; transform-style: preserve-3d; transform: translateZ(calc(var(--off, 0) * -220px)) rotateY(calc(var(--p, 0) * -42deg)); }
 .joy .gw-month { position: absolute; left: 0; top: max(9%, 64px); margin: 0; white-space: nowrap; font: 400 clamp(3.6rem, 20vw, 11rem) / 0.9 var(--font-display); color: rgb(var(--light) / 0.17); transform: translate3d(calc(var(--p, 0) * 90px), 0, -160px); pointer-events: none; }
-.joy .gw-light { position: absolute; left: 50%; top: 0; width: 150%; height: 74%; translate: -50% 0; pointer-events: none; opacity: calc(1 - var(--off, 0) * 0.9); mix-blend-mode: screen;
+.joy .gw-light { position: absolute; left: 50%; top: 0; width: 150%; height: 74%; translate: -50% 0; pointer-events: none; opacity: calc(1 - var(--off, 0) * 0.9);
   background: radial-gradient(ellipse 34% 24% at 50% 62%, rgb(var(--light) / 0.55), transparent), conic-gradient(from 160deg at 50% -6%, transparent, rgb(var(--light) / 0.4) 20deg, transparent 40deg); }
-.joy .gw-piece { position: absolute; left: 0; right: 0; bottom: 31%; height: 44%; display: grid; place-items: end center; transform: translateZ(60px); filter: brightness(calc(1 - var(--off, 0) * 0.6)); }
+.joy .gw-piece { position: absolute; left: 0; right: 0; bottom: 31%; height: 44%; display: grid; place-items: end center; transform: translateZ(60px); opacity: calc(1 - var(--off, 0) * 0.55); }
 .joy .gw-obj { position: relative; z-index: 2; width: min(78%, calc(42dvh * var(--arn, 1))); }
 .joy .gw-print { position: absolute; z-index: 1; right: 3%; bottom: 4%; width: 34%; --r: 9deg; --pull-x: -60%; --pull-s: 1.9; }
 .joy .gw-print.up { z-index: 12; }
@@ -170,7 +170,9 @@ html[data-show] nav.tab-bar, html[data-show] header.phone-bar, html[data-show] a
 
 /* the gallery's last room: the shapes still in the jar */
 .joy .gw-shapes { position: absolute; left: 4%; right: 4%; top: 16%; height: 52%; display: grid; grid-template: repeat(3, 1fr) / repeat(3, 1fr); gap: 14px; }
-.joy .gw-shapes .ksc { width: 100%; height: 100%; aspect-ratio: auto; animation: gw-bob 3.4s ease-in-out infinite alternate; filter: invert(1) opacity(0.85); }
+.joy .gw-shapes .ksc { width: 100%; height: 100%; aspect-ratio: auto; animation: gw-bob 3.4s ease-in-out infinite alternate; }
+.joy .gw-shapes .ksc.is-ghost > img.ksc-svg { filter: grayscale(1) brightness(1.1); opacity: 0.6; }
+.joy .gw-bay.is-far { visibility: hidden; }
 .joy .gw-shapes .ksc:nth-child(2n) { animation-delay: -1.7s; }
 .joy .gw-shapes .ksc:nth-child(3n) { animation-delay: -0.8s; }
 @keyframes gw-bob { from { transform: translateY(-5px) rotate(-3deg); } to { transform: translateY(6px) rotate(3deg); } }
@@ -184,3 +186,43 @@ html[data-show] nav.tab-bar, html[data-show] header.phone-bar, html[data-show] a
 @keyframes prize-in { from { transform: scale(0.15) rotate(-24deg); filter: brightness(0) invert(0.8); } 55% { filter: brightness(0) invert(0.8); } }
 .joy .prize-words { position: relative; margin: 0; max-width: 20ch; text-align: center; color: #fff8ec; font: 400 1.7rem/1.1 var(--font-display); text-wrap: balance; animation: ink-in 420ms ease 420ms both; transition: opacity 200ms ease; }
 .joy .prize.is-leaving::before, .joy .prize.is-leaving .prize-rays, .joy .prize.is-leaving .prize-words { opacity: 0; animation: none; }
+
+/* ── a sealed surprise ── a midnight envelope with gold wax, foil hints, and the clock running */
+.joy[data-page="envelope"][data-sealed] { --stamp: #e2b04a; --stamp-ink: #2a1605; --night: #2b1c4d; }
+.joy[data-sealed] .env-back { background: #1b1033; }
+.joy[data-sealed] .env-pocket { background: linear-gradient(to top right, transparent calc(50% - 1px), rgb(255 255 255 / 0.12) 50%, transparent calc(50% + 1px)) left bottom / 50% 100% no-repeat, linear-gradient(to top left, transparent calc(50% - 1px), rgb(255 255 255 / 0.12) 50%, transparent calc(50% + 1px)) right bottom / 50% 100% no-repeat, radial-gradient(circle, rgb(255 226 160 / 0.7) 0 1px, transparent 1.6px) 6px 9px / 37px 31px, var(--night); }
+.joy[data-sealed] .env-flap { background: radial-gradient(circle, rgb(255 226 160 / 0.7) 0 1px, transparent 1.6px) 3px 4px / 29px 37px, #3b2766; }
+.joy .env-letter.is-sealed { border: 1px dashed color-mix(in srgb, var(--stamp) 60%, transparent); }
+.joy .env-hints { margin-top: 20px; }
+.joy .env-hints h2 { margin: 0 0 10px; font: 400 1.15rem/1.2 var(--font-hand); }
+.joy .env-hints ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 10px; }
+.joy .scratch { position: relative; display: grid; place-items: center; width: 100%; min-height: 58px; margin: 0; padding: 8px 14px; overflow: hidden; border: 0; border-radius: 12px; background: color-mix(in srgb, var(--stamp) 16%, var(--slip)); color: var(--ink); font: 400 1.25rem/1.2 var(--font-hand); text-align: center; }
+button.scratch { cursor: grab; touch-action: pan-y; -webkit-user-select: none; user-select: none; }
+.joy .scratch canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.joy .scratch-under { opacity: 0.35; }
+.joy .scratch.is-off { animation: scratch-off 520ms cubic-bezier(0.25, 1.5, 0.4, 1) both; }
+@keyframes scratch-off { from { transform: scale(0.86) rotate(-2deg); background: #fff0c2; } }
+.joy .count { display: flex; justify-content: center; gap: 10px; margin-top: 18px; }
+.joy .count > span { flex: 0 1 74px; display: grid; justify-items: center; gap: 4px; padding: 10px 4px 9px; border-radius: 12px; background: var(--night); color: rgb(255 240 194 / 0.8); font: 500 0.8rem/1 var(--font-ui); overflow: hidden; }
+.joy .count b { font: 400 2rem/1 var(--font-display); color: #fff0c2; font-variant-numeric: tabular-nums; animation: count-drop 320ms cubic-bezier(0.3, 1.4, 0.5, 1); }
+@keyframes count-drop { from { transform: translateY(-70%); opacity: 0; } }
+.joy .count-now { margin: 18px 0 0; text-align: center; font: 400 2rem/1 var(--font-display); color: var(--stamp); }
+/* revealed while they were looking: the letter turns over */
+.joy .env-letter.is-revealed.is-out { animation: letter-turn 900ms cubic-bezier(0.3, 0.9, 0.3, 1) both; }
+@keyframes letter-turn { from { transform: perspective(1200px) rotateY(178deg) scale(0.92); } }
+
+/* ── keepsakes with depth ── a keepsake on show is a laser-cut standee: its outline cut from wood and
+   stacked behind it. Only `transform` moves, so the phone turns pictures it already has and never
+   redraws the drawing. The edges come once its moment is over (Scene.tsx useEdge). */
+.joy .ksc-solid { position: relative; display: block; width: 100%; height: 100%; transform: rotateY(calc(var(--ry, 0) * 1deg)) rotateX(calc(var(--rx, 0) * 1deg)); transform-style: preserve-3d; transition: transform 240ms ease-out; }
+.joy .ksc-btn, .joy .ksc.is-show { perspective: 900px; }
+.joy .ksc-solid.is-turning { will-change: transform; animation: ksc-turn 6s ease-in-out infinite; transition: none; }
+@keyframes ksc-turn { 0%, 100% { transform: none; } 25% { transform: rotateY(-26deg) rotateX(4deg); } 75% { transform: rotateY(26deg) rotateX(-5deg); } }
+.joy .ksc-edge { position: absolute; inset: 0; width: 100%; height: 100%; transform: translateZ(calc(var(--k) * -2.6px)); filter: brightness(calc(1.16 - var(--k) * 0.1)); pointer-events: none; }
+/* A blurred shadow is worked out again on every frame its drawing moves: on show, and in the museum's cases, there is none. */
+.joy .ksc.is-show, .joy .mu-obj.ksc { filter: none; }
+@media (pointer: coarse) { .joy .ksc { filter: none; } }
+.joy .ksc.is-ghost > img.ksc-svg { object-fit: contain; filter: grayscale(1) sepia(0.25) contrast(0.85) brightness(1.02); opacity: 0.72; }
+/* Off-screen cases are not laid out or painted. Height only: a guessed width would push the page wide. */
+.joy .mu-ghosts li, .joy .mu-case { content-visibility: auto; contain-intrinsic-height: auto 420px; }
+.joy .mu-ghosts li { contain-intrinsic-height: auto 150px; }

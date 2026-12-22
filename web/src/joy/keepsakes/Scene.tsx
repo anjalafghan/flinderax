@@ -11,6 +11,8 @@ import {
   type RefObject,
 } from "react";
 import type { SceneDef } from "./scene-types";
+import { mountInTurn, takeTurn, useCue, whenSmooth } from "./smooth";
+import { edgeUrl, stillUrl, withoutGrain } from "./stills";
 
 export type { SceneDef };
 
@@ -20,6 +22,8 @@ const ratio = (s: SceneDef) =>
     "--arn": s.vb[2] / s.vb[3],
   }) as CSSProperties;
 
+/** The paper grain is noise worked out again on every frame the drawing moves: too much for a phone. */
+const coarse = () => typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
 const files = new Map<string, Promise<string | null>>();
 /** The drawing's markup (our own static file), fetched once per page load. */
 function loadScene(s: SceneDef): Promise<string | null> {
@@ -29,6 +33,7 @@ function loadScene(s: SceneDef): Promise<string | null> {
       typeof fetch === "function"
         ? fetch(`/keepsakes/${s.file}`)
             .then((r) => (r.ok ? r.text() : null))
+            .then((t) => t && (coarse() ? withoutGrain(t) : t))
             .catch(() => null)
         : Promise.resolve(null);
     files.set(s.file, p);
@@ -53,28 +58,70 @@ function useNear(ref: RefObject<HTMLElement | null>, eager: boolean) {
   return near;
 }
 
-function useSvg(scene: SceneDef, near: boolean) {
+function useSvg(scene: SceneDef, near: boolean, now = false) {
   const [svg, setSvg] = useState<{ file: string; text: string } | null>(null);
   useEffect(() => {
     if (!near) return;
     let live = true;
-    void loadScene(scene).then(
-      (t) => live && t && setSvg({ file: scene.file, text: t }),
-    );
+    let cancel = () => {};
+    void loadScene(scene).then((t) => {
+      if (!live || !t) return;
+      const put = () => setSvg({ file: scene.file, text: t });
+      if (now) put();
+      else cancel = mountInTurn(put);
+    });
     return () => {
       live = false;
+      cancel();
     };
-  }, [scene, near]);
+  }, [scene, near, now]);
   return svg?.file === scene.file ? svg.text : null;
 }
 
-function Drawing({ text }: { text: string | null }) {
-  return text ? (
-    <span className="ksc-svg" dangerouslySetInnerHTML={{ __html: text }} />
-  ) : (
-    <span className="ksc-svg ksc-wait" />
+/** How long a keepsake's moment lasts, near enough: what turns waits for it. */
+const MOMENT_MS = 2400;
+
+/** The wooden edge for a keepsake on show, once its moment is over (its outline has stopped changing). */
+function useEdge(scene: SceneDef, text: string | null, on: boolean) {
+  const [edge, setEdge] = useState<string | null>(null);
+  if (!on && edge) setEdge(null);
+  useEffect(() => {
+    if (!on || !text) return;
+    let live = true;
+    const t = setTimeout(() => void edgeUrl(text, scene).then((u) => live && setEdge(u)), MOMENT_MS);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [on, text, scene]);
+  return on ? edge : null;
+}
+
+const EDGES = [1, 2, 3, 4, 5];
+
+function Drawing({ text, edge = null }: { text: string | null; edge?: string | null }) {
+  if (!text) return <span className="ksc-svg ksc-wait" />;
+  return (
+    <span className={`ksc-solid${edge ? " is-turning" : ""}`}>
+      <span className="ksc-svg" dangerouslySetInnerHTML={{ __html: text }} />
+      {edge && EDGES.map((k) => <img key={k} className="ksc-edge" src={edge} alt="" style={{ "--k": k } as CSSProperties} />)}
+    </span>
   );
 }
+
+/** A pointer over a keepsake turns it a little, the way you would tip it to the light. */
+const turn = (e: React.PointerEvent<HTMLElement>) => {
+  if (e.pointerType === "touch") return; // a finger is scrolling or pressing
+  const el = e.currentTarget;
+  const r = el.getBoundingClientRect();
+  el.style.setProperty("--ry", String(Math.round(((e.clientX - r.left) / r.width - 0.5) * 56)));
+  el.style.setProperty("--rx", String(Math.round((0.5 - (e.clientY - r.top) / r.height) * 34)));
+};
+const settle = (e: React.PointerEvent<HTMLElement>) => {
+  e.currentTarget.style.removeProperty("--ry");
+  e.currentTarget.style.removeProperty("--rx");
+};
+const tilt = { onPointerMove: turn, onPointerLeave: settle };
 
 /** Just the drawing. `open` plays its moment (the Year shelf opens it while hovered); `ghost` shows
  *  a slip's keepsake before it's ours: the shape of it, in grey. */
@@ -83,24 +130,34 @@ export function SceneArt({
   open = false,
   ghost = false,
   eager = false,
+  turning = false,
   className = "",
 }: {
   scene: SceneDef;
+  /** On show: its moment waits until the page is steady, then it turns to show its thickness. */
+  turning?: boolean;
   open?: boolean;
   ghost?: boolean;
   eager?: boolean;
   className?: string;
 }) {
   const ref = useRef<HTMLSpanElement>(null);
-  const text = useSvg(scene, useNear(ref, eager));
+  const text = useSvg(scene, useNear(ref, eager), eager);
+  const cue = useCue(open && turning && !!text);
+  const playing = turning ? cue : open;
+  const edge = useEdge(scene, text, cue);
   return (
     <span
       ref={ref}
-      className={`ksc ksc-${scene.id}${open ? " open" : ""}${ghost ? " is-ghost" : ""} ${className}`}
+      className={`ksc ksc-${scene.id}${playing ? " open" : ""}${ghost ? " is-ghost" : ""}${turning ? " is-show" : ""} ${className}`}
       style={ratio(scene)}
       aria-hidden="true"
     >
-      <Drawing text={text} />
+      {ghost ? (
+        text ? <img className="ksc-svg" src={stillUrl(text, scene, false)} alt="" decoding="async" /> : <span className="ksc-svg ksc-wait" />
+      ) : (
+        <Drawing text={text} edge={edge} />
+      )}
     </span>
   );
 }
@@ -124,47 +181,64 @@ export function SceneButton({
   onArrived?: () => void;
 }) {
   const ref = useRef<HTMLButtonElement>(null);
-  const [open, setOpen] = useState(playing);
-  const [cue, setCue] = useState(playing);
-  if (cue !== playing) {
-    setCue(playing);
-    setOpen(playing);
-  }
+  const [open, setOpen] = useState(false);
   const [fresh, setFresh] = useState(arrive);
   const text = useSvg(scene, useNear(ref, false));
   const arrived = useRef(onArrived);
   useEffect(() => {
     arrived.current = onArrived;
   }, [onArrived]);
+  // Its place in a show plays it, once the page is steady; leaving that place puts it back.
+  const cue = useCue(playing && !!text);
+  const [cued, setCued] = useState(false);
+  if (cue !== cued) {
+    setCued(cue);
+    setOpen(cue);
+  }
+  const edge = useEdge(scene, text, cue && open);
   useEffect(() => {
     if (!fresh || !text) return;
     const el = ref.current;
     if (!el || typeof IntersectionObserver !== "function") return;
-    let t: ReturnType<typeof setTimeout> | undefined;
+    let live = true;
+    let seen = false;
+    let asked = false;
     const io = new IntersectionObserver(
-      (seen) => {
-        if (!seen.some((s) => s.isIntersecting && s.intersectionRatio > 0.5))
-          return;
-        io.disconnect();
-        t = setTimeout(() => {
-          setOpen(true);
-          arrived.current?.();
-        }, 700);
+      (all) => {
+        seen = all.some((s) => s.isIntersecting && s.intersectionRatio > 0.5);
+        if (!seen || asked) return;
+        asked = true;
+        // New ones take turns, and only one still in view plays; the rest wait to be scrolled to.
+        takeTurn(
+          () =>
+            new Promise<void>((done) => {
+              if (!live) return done();
+              whenSmooth(() => {
+                asked = false;
+                if (!live || !seen) return done();
+                io.disconnect();
+                setOpen(true);
+                arrived.current?.();
+                setTimeout(done, MOMENT_MS);
+              });
+            }),
+        );
       },
       { threshold: [0.5, 0.8] },
     );
     io.observe(el);
     return () => {
+      live = false;
       io.disconnect();
-      clearTimeout(t);
     };
   }, [fresh, text]);
   return (
     <button
       ref={ref}
       type="button"
-      className={`ksc ksc-btn ksc-${scene.id}${open ? " open" : ""}${fresh ? " is-new" : ""} ${className}`}
+      className={`ksc ksc-btn ksc-${scene.id}${open ? " open" : ""}${fresh ? " is-new" : ""}${playing ? " is-show" : ""} ${className}`}
       style={ratio(scene)}
+      {...tilt}
       aria-expanded={open}
       aria-label={`${scene.name}, from ${what}. ${open ? scene.close : scene.open}.`}
       onClick={() => {
@@ -172,7 +246,7 @@ export function SceneButton({
         setOpen((o) => !o);
       }}
     >
-      <Drawing text={text} />
+      <Drawing text={text} edge={edge} />
       {fresh && (
         <span className="ksc-new" aria-hidden="true">
           new in the museum

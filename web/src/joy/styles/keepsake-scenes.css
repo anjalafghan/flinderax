@@ -257,10 +257,6 @@
 .joy .ksc.is-ghost {
   filter: none;
 }
-.joy .ksc.is-ghost .ksc-svg > svg {
-  filter: grayscale(1) sepia(0.25) contrast(0.85) brightness(1.02);
-  opacity: 0.72;
-}
 
 /* the first time a keepsake is seen, it plays by itself, with a small note */
 .joy .ksc-btn.is-new {
@@ -558,7 +554,7 @@
   width: min(100%, calc(96px * var(--arn, 1)));
   height: auto;
 }
-.joy .mu-ghosts a:hover .ksc.is-ghost .ksc-svg > svg {
+.joy .mu-ghosts a:hover .ksc.is-ghost > img.ksc-svg {
   opacity: 0.75;
   filter: grayscale(0.4) contrast(0.8);
 }

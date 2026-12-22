@@ -175,6 +175,16 @@ Show in Us, restraint in Money. All of it is the browser's own (CSS, Web Animati
   out of a page. The same `viewTransitionName` on a row and on its page makes one grow into the other; it must be unique on a page.
 - **Keepsakes play their own moment** where the show calls for it: once over the stamp (`joy/jar/Prize.tsx`, never for a
   surprise), as you reach one in the gallery, and in the year's story. Everywhere else they still wait to be touched.
+- **A sealed surprise** arrives in a midnight envelope with gold wax (`joy/envelope/Sealed.tsx`): hints under scratch-off
+  foil (not in the page until the foil is off), a countdown once a day is picked, and, if the planner reveals it while the
+  letter is open, it turns over there and then (the page looks every 12 s while sealed).
+- **Keepsakes are standees**: once the one on show has played its moment, its outline is cut from wood (`keepsakes/stills.ts`
+  `edgeUrl`, one small picture) and stacked behind it, and it turns. A new drawing needs nothing extra. A pointer tips the
+  others. Money and reading pages stay flat.
+- **Keep it smooth on a phone** (the museum lagged, 22 Dec): only `transform` and `opacity` move; no `filter`,
+  `mix-blend-mode` or `clip-path` on or around something that is animating. Grey shapes are pictures (`stillUrl`), never live
+  SVG. Drawings mount one at a time (`keepsakes/smooth.ts` `mountInTurn`), a moment that starts by itself waits for steady
+  frames (`whenSmooth`, `useCue`), and new keepsakes take turns (`takeTurn`). Paper grain (`feTurbulence`) is left out on phones.
 - **Pieces that fly** come from `burst` (`motion/fx.ts`): one canvas, gone when the last one lands.
 - Never remove a node React owns to hide it: hide it.
 

@@ -185,7 +185,7 @@ export function YearStory({ v, onClose }: { v: YearView; onClose: () => void }) 
             <ul className="ys-shelf">
               {scenes.map(({ k, scene }, i) => (
                 <li key={`${k.day}${i}`} style={{ "--i": i } as CSSProperties}>
-                  <SceneArt scene={scene} eager open={i === held} />
+                  <SceneArt scene={scene} eager open={i === held} turning={i === held} />
                   <span>{k.title}</span>
                 </li>
               ))}

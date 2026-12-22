@@ -41,6 +41,10 @@ pub struct EnvelopeView {
     pub steps: Vec<StepView>,
     /// A sealed surprise: the letter holds hints, not the date.
     pub sealed: bool,
+    /// What to know without spoiling it; only while sealed.
+    pub hints: Vec<String>,
+    /// When a sealed date starts (unix seconds), to count down to.
+    pub starts_at: Option<i64>,
     pub hours_note: String,
 }
 
@@ -98,6 +102,8 @@ pub async fn build(db: &SqlitePool, couple: &str, ctx: &Ctx, env: db::Envelope) 
                 notes: v.notes,
                 steps: vec![],
                 sealed: false,
+                hints: vec![],
+                starts_at: None,
                 hours_note: String::new(),
             }
         }
@@ -118,7 +124,7 @@ pub async fn build(db: &SqlitePool, couple: &str, ctx: &Ctx, env: db::Envelope) 
             EnvelopeView {
                 from: name(row.drawn_by),
                 to: name(to.map(|t| t as i64)),
-                kicker: if sealed { "A surprise".into() } else { "It's a date".into() },
+                kicker: if sealed { "A surprise" } else if row.surprise { "Surprise!" } else { "It's a date" }.into(),
                 title: if sealed { "Something's planned".into() } else { ctx.personalize(&row.title) },
                 when,
                 meta: v.as_ref().map(meta).unwrap_or_default(),
@@ -127,6 +133,9 @@ pub async fn build(db: &SqlitePool, couple: &str, ctx: &Ctx, env: db::Envelope) 
                 notes: v.map(|v| v.notes).unwrap_or_default(),
                 steps,
                 sealed,
+                // The first hint is the "When", which the letter already says.
+                hints: if sealed { super::history::hints(&row, "", false).split_off(1) } else { vec![] },
+                starts_at: row.planned_at.filter(|_| sealed),
                 hours_note,
             }
         }
