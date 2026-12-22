@@ -16,7 +16,7 @@ import { Stuck } from "../year/book/Bits";
 import { Fit } from "../year/book/Fit";
 import { Held } from "../year/book/Held";
 import { BackCover, NextPage, ScrapPage } from "../year/book/ScrapPage";
-import { NAMES, hasMoney, monthsOf, pagesOf, type Kept } from "../year/book/scrap";
+import { NAMES, hasMany, hasMoney, monthsOf, pagesOf, type Kept } from "../year/book/scrap";
 import { useEye } from "../year/book/useEye";
 import { useWide } from "../year/book/useWide";
 import { PhotoViewer } from "../components/PhotoViewer";
@@ -127,7 +127,7 @@ function bookPages(v: YearView, wide: boolean, onOpen: (list: YearView["photos"]
         Everything from {name} <span aria-hidden="true">→</span>
       </Link>
     );
-    pagesOf(m.dates).forEach((dates, i) =>
+    pagesOf(m.dates, hasMany).forEach((dates, i) =>
       out.push({
         key: i ? `m${m.month}-${i}` : `m${m.month}`,
         tab: i ? undefined : { label: name.slice(0, 3), says: `${name}: ${m.dates.length} ${plural(m.dates.length, "date", "dates")}` },
@@ -439,7 +439,7 @@ function Year({ v }: { v: YearView }) {
           />
         </>
       )}
-      <Held kept={held} year={year} onClose={() => setHeld(null)} onPhotos={(k) => setViewing({ list: k.photos, at: 0 })} />
+      <Held kept={held} year={year} onClose={() => setHeld(null)} onPhotos={(k, at) => setViewing({ list: k.photos, at })} />
       <PhotoViewer
         photos={(viewing?.list ?? []).map((p) => ({
           url: p.url,

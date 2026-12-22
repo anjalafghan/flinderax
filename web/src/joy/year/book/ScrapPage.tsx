@@ -11,7 +11,8 @@ import { whenSmooth } from "../../keepsakes/smooth";
 import { getMonth, yearKeys, type Entry } from "../api";
 import { Clip, DayStamp, Stuck } from "./Bits";
 import { useBook } from "./open";
-import { BITS, NAMES, layoutOf, seedOf, steps, torn, type Kept, type MonthKept, type Piece, type Spot } from "./scrap";
+import { thumbOf } from "../../photo";
+import { BITS, MOST_PRINTS, NAMES, albumOf, hasMany, layoutOf, seedOf, steps, torn, type Kept, type MonthKept, type Piece, type Spot } from "./scrap";
 
 const SCRAPS = ["wrap", "graph", "card", "old", "kraft"] as const;
 const INKS = ["#a8321f", "#1d4f91", "#1f4b57"];
@@ -22,7 +23,7 @@ const NEXT_MS = 1100;
 
 const place = ([x, y, w, turn]: Spot) => ({ "--x": x, "--y": y, "--w": w, "--turn": turn }) as CSSProperties;
 
-function Stick({ as, spot, className = "", children, style }: { as: Piece; spot: Spot | undefined; className?: string; children: ReactNode; style?: CSSProperties }) {
+function Stick({ as, spot, className = "", children, style }: { as: Piece | "small"; spot: Spot | undefined; className?: string; children: ReactNode; style?: CSSProperties }) {
   if (!spot) return null;
   return (
     <span className={`sc-p sc-${as} ${className}`} style={{ ...place(spot), ...style }}>
@@ -32,27 +33,29 @@ function Stick({ as, spot, className = "", children, style }: { as: Piece; spot:
 }
 
 /** A photo on its paper: an instant print under tape, one held by black corners, or one torn out and clipped on. */
-function Print({ url, how, tape }: { url: string; how: number; tape: string }) {
+function Print({ url, how, tape, more = 0 }: { url: string; how: number; tape: string; more?: number }) {
   return (
-    <span className={`sc-print is-${["instant", "corners", "torn"][how]}`}>
+    <span className={`sc-print is-${["instant", "corners", "torn", "small"][how]}`}>
       <img src={url} alt="" decoding="async" width={240} height={300} />
-      {how === 0 && <span className={`sc-tape is-${tape}`} />}
+      {(how === 0 || how === 3) && <span className={`sc-tape is-${tape}`} />}
       {how === 1 && [0, 1, 2, 3].map((k) => <i key={k} className="sc-corner" data-k={k} />)}
       {how === 2 && <Clip />}
+      {more > 0 && <b className="sc-over">+{more}</b>}
     </span>
   );
 }
 
 /** One date, stuck down in its half of the page (or all of what the month's name leaves). */
-function Stuckdown({ k, entry, no, flip, playing, onPick }: { k: Kept; entry: Entry | undefined; no: number; flip: boolean; playing: boolean; onPick: (k: Kept) => void }) {
+function Stuckdown({ k, entry, no, flip, underName, playing, onPick }: { k: Kept; entry: Entry | undefined; no: number; flip: boolean; underName: boolean; playing: boolean; onPick: (k: Kept) => void }) {
   const { d, photos } = k;
   const seed = seedOf(`${d.slip_key} ${d.day}`);
-  const at = layoutOf(k);
+  const album = hasMany(k) ? albumOf(photos.length, underName) : null;
+  const at = album ? { photo: album.big[0], second: album.big[1], ...album.rest } : layoutOf(k);
   const scene = sceneFor(d.slip_key, d.visit);
   const tape = TAPES[seed % 4]!;
   const how = (seed >>> 3) % 3;
   return (
-    <section className={`sc-date is-${photos.length > 1 ? "photos" : photos.length ? "photo" : "bare"}`} aria-label={`${d.title}, ${d.day}`} style={{ "--m": flip ? -1 : 1 } as CSSProperties}>
+    <section className={`sc-date${album ? " is-album" : ""} is-${photos.length > 1 ? "photos" : photos.length ? "photo" : "bare"}`} aria-label={`${d.title}, ${d.day}`} style={{ "--m": flip ? -1 : 1 } as CSSProperties}>
       <span className={`sc-scrap is-${SCRAPS[(seed >>> 5) % 5]}`} aria-hidden="true" style={{ "--turn": ((seed >>> 7) % 5) - 2 } as CSSProperties}>
         <i style={{ clipPath: torn(seed, 3) }}>
           <i style={{ clipPath: torn(seed + 1, 2.4) }} />
@@ -68,6 +71,15 @@ function Stuckdown({ k, entry, no, flip, playing, onPick }: { k: Kept; entry: En
           <Print url={photos[0].url} how={how} tape={tape} />
         </Stick>
       )}
+      {album?.small.map((spot, i) => {
+        const p = photos[i + 2]!;
+        const more = i === MOST_PRINTS - 3 ? photos.length - MOST_PRINTS : 0;
+        return (
+          <Stick key={p.id} as="small" spot={spot}>
+            <Print url={thumbOf(p.url)} how={3} tape={TAPES[(seed + i) % 4]!} more={more} />
+          </Stick>
+        );
+      })}
       <Stick as="thing" spot={at.thing} className={scene ? "" : "is-ticket"} style={scene ? ({ "--arn": scene.vb[2] / scene.vb[3] } as CSSProperties) : undefined}>
         {scene ? <SceneArt scene={scene} open={playing} /> : <Keepsake d={d} no={no} />}
       </Stick>
@@ -153,6 +165,7 @@ export function ScrapPage({ m, dates, first, page, year, onPick }: { m: MonthKep
             entry={q.data?.entries?.find((e) => e.slip_key === k.d.slip_key && e.day === k.d.day && e.visit === k.d.visit)}
             no={page + i}
             flip={(page + i) % 2 === 1}
+            underName={first}
             playing={played > i}
             onPick={onPick}
           />

@@ -40,11 +40,18 @@ export function monthsOf(dates: YearDate[], photos: YearPhoto[]): MonthKept[] {
   return [...by.values()].sort((a, b) => a.month - b.month);
 }
 
-/** A month's pages: the first has its name and one date, the rest two dates each. */
-export function pagesOf<T>(dates: T[]): T[][] {
-  if (dates.length === 0) return [];
-  const out = [dates.slice(0, 1)];
-  for (let i = 1; i < dates.length; i += 2) out.push(dates.slice(i, i + 2));
+/** A date with this many photos needs a page to itself. */
+const MANY = 3;
+export const hasMany = (k: Kept) => k.photos.length >= MANY;
+
+/** A month's pages: the first has its name and one date, the rest two dates each, or one that needs the room (`alone`). */
+export function pagesOf<T>(dates: T[], alone: (d: T) => boolean = () => false): T[][] {
+  const out: T[][] = [];
+  dates.forEach((d, i) => {
+    const page = out[out.length - 1];
+    if (i > 1 && page && out.length > 1 && page.length === 1 && !alone(page[0]!) && !alone(d)) page.push(d);
+    else out.push([d]);
+  });
   return out;
 }
 
@@ -90,6 +97,47 @@ export const LAYOUT: Record<"photos" | "photo" | "bare", Partial<Record<Piece, S
   bare: { thing: [-17, 40, 54, -4], receipt: [32, 27, 28, 5], title: [-12, 88, 66, -2], note: [24, 65, 46, 3], stamp: [39, 91, 17, -12] },
 };
 export const layoutOf = (k: Kept) => LAYOUT[k.photos.length > 1 ? "photos" : k.photos.length === 1 ? "photo" : "bare"];
+
+/** The most prints on one page: two big ones and five small. Any more are said on the last one. */
+export const MOST_PRINTS = 7;
+
+/** A page of one date's photos: two big prints, the rest small in rows under them, and what goes with them in the gaps. */
+export interface Album {
+  big: [Spot, Spot];
+  small: Spot[];
+  rest: Partial<Record<Piece, Spot>>;
+}
+
+/** Under a month's name there is less height, so everything is a little smaller and the small ones keep to one row. */
+export function albumOf(photos: number, underName: boolean): Album {
+  const small = Math.max(1, Math.min(MOST_PRINTS, photos) - 2);
+  if (underName) {
+    const rows: Spot[][] = [
+      [[-26, 62, 28, 3]],
+      [[-33, 61, 26, 3], [-4, 63, 26, -4]],
+      [[-36, 61, 23, 3], [-11, 63, 23, -4], [14, 60, 23, 2]],
+      [[-38, 61, 20, 3], [-16, 63, 20, -4], [6, 60, 20, 2], [28, 62, 20, -3]],
+      [[-40, 61, 18, 3], [-20, 63, 18, -4], [0, 60, 18, 2], [20, 63, 18, -3], [40, 61, 18, 4]],
+    ];
+    return {
+      big: [[-25, 24, 40, -4], [14, 21, 31, 5]],
+      small: rows[small - 1]!,
+      rest: { thing: small > 3 ? [39, 38, 19, 6] : [36, 47, 24, 6], stamp: [40, 13, 16, -12], title: [-19, 90, 54, -2], note: [29, 88, 38, 3] },
+    };
+  }
+  const rows: Spot[][] = [
+    [[24, 53, 38, 3]],
+    [[-6, 56, 32, -4], [29, 53, 32, 4]],
+    [[-32, 56, 29, 3], [0, 58, 29, -3], [32, 55, 29, 4]],
+    [[-32, 53, 29, 3], [0, 55, 29, -3], [32, 52, 29, 4], [-31, 75, 29, -4]],
+    [[-32, 53, 29, 3], [0, 55, 29, -3], [32, 52, 29, 4], [-32, 74, 28, -4], [-1, 75, 28, 3]],
+  ];
+  return {
+    big: [[-23, 20, 47, -4], [25, 18, 38, 5]],
+    small: rows[small - 1]!,
+    rest: { thing: small < 3 ? [-30, 56, 32, -5] : small === 3 ? [-27, 77, 30, -5] : [small === 4 ? 14 : 32, 77, 25, 5], stamp: [41, 38, 15, -12], title: [-16, 94, 60, -2], note: small < 4 ? [26, 80, 40, 3] : [32, 93, 32, 3] },
+  };
+}
 
 /** What fills a page's corners (drawn in Bits.tsx). */
 export type Bit = "sprig" | "stars" | "loop" | "hearts" | "ring" | "washi" | "stitch" | "sun" | "petals";

@@ -7,10 +7,11 @@ import { X } from "lucide-react";
 import { Keepsake } from "../../keepsakes/Keepsake";
 import { SceneButton } from "../../keepsakes/Scene";
 import { sceneFor } from "../../keepsakes/scene-find";
+import { thumbOf } from "../../photo";
 import { getMonth, yearKeys } from "../api";
 import { NAMES, type Kept } from "./scrap";
 
-export function Held({ kept, year, onPhotos, onClose }: { kept: Kept | null; year: number; onPhotos: (k: Kept) => void; onClose: () => void }) {
+export function Held({ kept, year, onPhotos, onClose }: { kept: Kept | null; year: number; onPhotos: (k: Kept, at: number) => void; onClose: () => void }) {
   const dlg = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const d = dlg.current;
@@ -27,7 +28,7 @@ export function Held({ kept, year, onPhotos, onClose }: { kept: Kept | null; yea
   );
 }
 
-function InHand({ kept, year, onPhotos, onClose }: { kept: Kept; year: number; onPhotos: (k: Kept) => void; onClose: () => void }) {
+function InHand({ kept, year, onPhotos, onClose }: { kept: Kept; year: number; onPhotos: (k: Kept, at: number) => void; onClose: () => void }) {
   const { d, photos } = kept;
   const month = d.href.slice(d.href.lastIndexOf("/") + 1);
   // The note is on the month's own page; the rest is already here.
@@ -42,7 +43,7 @@ function InHand({ kept, year, onPhotos, onClose }: { kept: Kept; year: number; o
       </button>
       <div className={`bh-table${cover ? " has-photo" : ""}`}>
         {cover && (
-          <button type="button" className="bh-photo" aria-label={photos.length > 1 ? `See all ${photos.length} photos from ${d.title}` : `Open the photo from ${d.title}`} onClick={() => onPhotos(kept)}>
+          <button type="button" className="bh-photo" aria-label={photos.length > 1 ? `See all ${photos.length} photos from ${d.title}` : `Open the photo from ${d.title}`} onClick={() => onPhotos(kept, 0)}>
             <span className="y-tape y-tape-dot" aria-hidden="true" />
             <img src={cover.url} alt={`Photo from ${d.title}, ${d.day}`} width={480} height={600} />
             {photos.length > 1 && <span className="bh-count">{photos.length} photos</span>}
@@ -52,6 +53,17 @@ function InHand({ kept, year, onPhotos, onClose }: { kept: Kept; year: number; o
           {scene ? <SceneButton scene={scene} what={`${d.title}, ${d.day}`} /> : <Keepsake d={d} no={1} />}
         </div>
       </div>
+      {photos.length > 1 && (
+        <ul className="bh-more" aria-label={`The other photos from ${d.title}`}>
+          {photos.slice(1).map((p, i) => (
+            <li key={p.id}>
+              <button type="button" aria-label={`Open photo ${i + 2} of ${photos.length}`} onClick={() => onPhotos(kept, i + 1)}>
+                <img src={thumbOf(p.url)} alt="" loading="lazy" decoding="async" width={150} height={150} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
       <div className="bh-words">
         <h2>{d.title}</h2>
         <p className="bh-when">

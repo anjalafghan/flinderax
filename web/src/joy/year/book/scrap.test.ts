@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import type { YearDate, YearPhoto } from "../api";
-import { LAYOUT, monthOf, monthsOf, pagesOf, seedOf, torn } from "./scrap";
+import { LAYOUT, MOST_PRINTS, albumOf, monthOf, monthsOf, pagesOf, seedOf, torn } from "./scrap";
 
 const date = (title: string, day: string, month: number): YearDate => ({ title, slip_key: title.toLowerCase(), visit: 1, place: "", kind: "local", kind_label: "", tags: [], day, rating: 0, href: `/joy/year/2026/${month}` });
 const photo = (id: number, title: string, when: string): YearPhoto => ({ id, date_id: id, url: `/p/${id}`, title, when });
@@ -26,6 +26,30 @@ describe("the year's scrapbook", () => {
     expect(pagesOf([])).toEqual([]);
     expect(pagesOf([1])).toEqual([[1]]);
     expect(pagesOf([1, 2, 3, 4, 5, 6])).toEqual([[1], [2, 3], [4, 5], [6]]);
+    expect(pagesOf([])).toEqual([]);
+  });
+
+  test("a date that needs the room gets a page to itself, and the order of the days stays", () => {
+    const big = (n: number) => n >= 10;
+    expect(pagesOf([1, 2, 10, 3, 4], big)).toEqual([[1], [2], [10], [3, 4]]);
+    expect(pagesOf([10, 2, 3, 11], big)).toEqual([[10], [2, 3], [11]]);
+    expect(pagesOf([1, 10, 11, 2], big)).toEqual([[1], [10], [11], [2]]);
+  });
+
+  test("every photo up to seven has its own place on the page, all of them in sight", () => {
+    for (const under of [true, false])
+      for (let n = 3; n <= 12; n++) {
+        const a = albumOf(n, under);
+        const prints = [...a.big, ...a.small];
+        expect(prints.length).toBe(Math.min(n, MOST_PRINTS));
+        for (const [x, y, w] of [...prints, ...Object.values(a.rest)]) {
+          expect(Math.abs(x) + w / 2).toBeLessThanOrEqual(50);
+          expect(y).toBeGreaterThan(5);
+          expect(y).toBeLessThan(95);
+        }
+        // No small one hides another: their middles are most of a print apart.
+        a.small.forEach(([x, y, w], i) => a.small.slice(i + 1).forEach(([x2, y2]) => expect(Math.abs(x - x2) > w * 0.85 || Math.abs(y - y2) > 15).toBe(true)));
+      }
   });
 
   test("a date is torn and stuck the same way every time, and two dates differ", () => {

@@ -121,6 +121,16 @@
 .joy .sc-print.is-instant img { aspect-ratio: 1; }
 .joy .sc-print.is-corners { padding: 2.5%; }
 .joy .sc-print.is-torn { padding: 4%; }
+/* a page of photos: they come first, and what goes with them keeps out of their way */
+.joy .sc .is-album .sc-scrap { height: 92%; top: 48%; width: 92cqw; }
+.joy .sc .is-album :is(.sc-photo, .sc-thing) { width: calc(var(--w) * 1cqw); }
+.joy .sc .is-album .sc-label { font-size: 6.4cqw; }
+.joy .sc .is-album .sc-label.is-long { font-size: 5cqw; }
+.joy .sc .is-album .sc-note { font-size: 4.3cqw; padding: 2.2cqw 2.8cqw 2.8cqw; }
+.joy .sc-print.is-small { padding: 4%; }
+.joy .sc-print.is-small img { aspect-ratio: 1 / 1.06; }
+.joy .is-small .sc-tape { top: -2cqw; width: 10cqw; height: 3.8cqw; }
+.joy .sc-over { position: absolute; inset: 4%; display: grid; place-items: center; background: rgb(43 29 18 / 0.52); color: #fffaf0; font: 700 9cqw/1 var(--hand); }
 .joy .sc-tape { position: absolute; z-index: 2; left: 50%; top: -3.4cqw; width: 19cqw; height: 6cqw; translate: -50% 0; rotate: -4deg; clip-path: polygon(0 0, 100% 0, 97% 25%, 100% 50%, 97% 75%, 100% 100%, 0 100%, 3% 75%, 0 50%, 3% 25%); background: rgb(236 229 210 / 0.88); }
 .joy .sc-tape.is-stripe { background: rgb(238 182 176 / 0.9) repeating-linear-gradient(45deg, rgb(255 255 255 / 0.5) 0 5px, transparent 5px 11px); }
 .joy .sc-tape.is-dot { background: rgb(176 206 230 / 0.9) radial-gradient(rgb(255 255 255 / 0.85) 2px, transparent 2.5px) 0 0 / 10px 10px; }
@@ -201,6 +211,12 @@
 .joy .bh-count { position: absolute; left: 0; right: 0; bottom: 9px; font: 400 1.125rem/1 var(--font-hand); color: #4b5560; }
 .joy .bh-thing { width: min(100%, 300px, calc(38dvh * var(--arn, 1))); --ks-size: clamp(7.5px, 1.9vw, 13px); }
 .joy .bh-table:not(.has-photo) .bh-thing { --ks-size: 12px; }
+.joy .bh-more { list-style: none; display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin: 0; padding: 0; }
+.joy .bh-more button { display: block; padding: 5px 5px 12px; border: 0; background: #fdfcf8; cursor: zoom-in; box-shadow: 0 1px 2px rgb(52 32 14 / 0.3), 0 6px 9px -2px rgb(52 32 14 / 0.26); }
+.joy .bh-more li:nth-child(odd) { rotate: -2.5deg; }
+.joy .bh-more li:nth-child(even) { rotate: 2deg; }
+.joy .bh-more img { display: block; width: clamp(54px, 15vw, 84px); height: auto; aspect-ratio: 1; object-fit: cover; }
+.joy .bh-more button:focus-visible { outline: 3px solid #1f4b57; outline-offset: 2px; }
 .joy .bh-words { display: grid; justify-items: center; gap: 8px; text-align: center; }
 .joy .bh-words h2 { font: 400 clamp(1.6rem, 6vw, 2.3rem)/1.06 var(--font-display); }
 .joy .bh-words p { margin: 0; }
