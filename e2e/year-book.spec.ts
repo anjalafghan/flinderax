@@ -38,6 +38,16 @@ for (const [size, viewport] of [["a phone", { width: 375, height: 812 }], ["a wi
     await expect(dates.first()).toBeVisible();
     await expect(book).toHaveClass(/is-still/);
 
+    // The whole page is in sight between the bars, and a browser bar sliding away does not change its size.
+    if (viewport.width < 1000) {
+      const paper = page.locator(".bk-body");
+      const tall = (await paper.boundingBox())!.height;
+      await expect.poll(async () => (await paper.boundingBox())!.y + tall).toBeLessThanOrEqual(viewport.height - 55);
+      await page.setViewportSize({ width: viewport.width, height: viewport.height + 80 });
+      expect((await paper.boundingBox())!.height).toBe(tall);
+      await page.setViewportSize(viewport);
+    }
+
     // The page follows the hand: pulled a little it falls back, pulled across it goes over.
     const sheet = (await page.locator(".bk-body > .bk-page").last().boundingBox())!;
     const pull = async (far: number) => {

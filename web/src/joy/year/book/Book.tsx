@@ -1,12 +1,14 @@
 // Our year as a real scrapbook: a cloth cover that opens when you reach it, and flat pages you take by the edge
 // and fold over, half way and back if you like. A phone shows one page, a wide screen an open book. The pages
 // are ordinary React content; what turns is a copy of them (curl.ts).
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 
 import { cn } from "@/utils/cn";
+import { thumbOf } from "../../photo";
 import { pageTurned } from "../music/box";
+import { warm } from "../warm";
 import { OpenBook } from "./open";
 import { Curl, copyOf, type Pt } from "./curl";
 
@@ -17,6 +19,8 @@ export interface PageDef {
   tab?: { label: string; says: string };
   /** Under the book while it is open here. */
   foot?: ReactNode;
+  /** Its photos, fetched while the page before it is being read. */
+  photos?: string[];
 }
 
 const TURN_MS = 900;
@@ -185,6 +189,33 @@ export function Book({ name, pages, wide, cover }: { name: string; pages: PageDe
     // Only when a sheet lands: `go` changes with every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [landed]);
+
+  // On a phone the browser's bars slide away as you scroll, and some browsers count that as a new screen height: the book
+  // keeps the height it opened with, or the page in the air and the ones under it would come apart. Turned round, it is measured again.
+  useLayoutEffect(() => {
+    const el = root.current;
+    if (!el || wide) return;
+    let across = 0;
+    const measure = () => {
+      if (window.innerWidth === across) return;
+      across = window.innerWidth;
+      el.style.removeProperty("--ph");
+      const tall = body.current?.offsetHeight ?? 0;
+      if (tall > 0) el.style.setProperty("--ph", `${tall}px`);
+    };
+    measure();
+    window.addEventListener("resize", measure);
+    return () => {
+      window.removeEventListener("resize", measure);
+      el.style.removeProperty("--ph");
+    };
+  }, [wide]);
+
+  // The pages either side get their photos now, so they are there when the paper lifts.
+  useEffect(() => {
+    const near = [start, start + 1, start + per, start + per + 1, start - 1, start - per].flatMap((i) => pages[i]?.photos ?? []);
+    warm([...near.map(thumbOf), ...near]);
+  }, [pages, per, start]);
 
   // Where the book is open, for the way back.
   useEffect(() => {

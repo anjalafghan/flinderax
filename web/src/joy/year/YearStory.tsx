@@ -7,7 +7,9 @@ import { X } from "lucide-react";
 import { burst, PAPERS } from "@/motion/fx";
 import { SceneArt } from "../keepsakes/Scene";
 import { sceneFor } from "../keepsakes/scene-find";
+import { thumbOf } from "../photo";
 import type { YearView } from "./api";
+import { under, warm } from "./warm";
 
 const MOST_PHOTOS = 9;
 const MOST_SLIPS = 48;
@@ -29,6 +31,12 @@ export function YearStory({ v, onClose }: { v: YearView; onClose: () => void }) 
   const [run, setRun] = useState(0);
   /** The keepsake in the middle of the shelf plays its moment; -1 before the shelf. */
   const [held, setHeld] = useState(-1);
+
+  // The story's photos before any others, while the first chapters play.
+  useEffect(() => {
+    const shown = v.photos.slice(0, MOST_PHOTOS).map((p) => p.url);
+    warm([...shown.map(thumbOf), ...shown, ...(v.best?.photo ? [v.best.photo] : [])]);
+  }, [v]);
 
   useEffect(() => {
     const d = dialog.current;
@@ -98,7 +106,7 @@ export function YearStory({ v, onClose }: { v: YearView; onClose: () => void }) 
             {[...digits].map((d, i) => {
               const p = photos[i % Math.max(1, photos.length)];
               return (
-                <span key={i} aria-hidden="true" style={{ "--i": i, backgroundImage: p ? `url("${p.url}")` : undefined } as CSSProperties} className={p ? "has-photo" : undefined}>
+                <span key={i} aria-hidden="true" style={{ "--i": i, backgroundImage: p ? `url("${thumbOf(p.url)}")` : undefined } as CSSProperties} className={p ? "has-photo" : undefined}>
                   {d}
                 </span>
               );
@@ -153,7 +161,7 @@ export function YearStory({ v, onClose }: { v: YearView; onClose: () => void }) 
             <ul className="ys-fly">
               {photos.map((p, i) => (
                 <li key={p.id} style={{ "--i": i, "--side": i % 2 ? 1 : -1 } as CSSProperties}>
-                  <img src={p.url} alt={`${p.title}, ${p.when}`} decoding="async" />
+                  <img src={p.url} alt={`${p.title}, ${p.when}`} decoding="async" style={under(p.url)} />
                   <span aria-hidden="true">{p.title}</span>
                 </li>
               ))}
@@ -163,7 +171,7 @@ export function YearStory({ v, onClose }: { v: YearView; onClose: () => void }) 
 
         {v.best && (
           <Chapter name="best" screens={1.6}>
-            {v.best.photo && <img className="ys-best-img" src={v.best.photo} alt="" decoding="async" />}
+            {v.best.photo && <img className="ys-best-img" src={v.best.photo} alt="" decoding="async" style={under(v.best.photo)} />}
             <div className="ys-best-words">
               <p className="ys-line">The one we loved most</p>
               <h3 className="ys-h">{v.best.title}</h3>

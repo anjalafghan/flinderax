@@ -93,7 +93,7 @@ export type Piece = "photo" | "second" | "thing" | "title" | "note" | "receipt" 
 /** The ways a date is laid out, by what there is of it. Mirrored on every other date. */
 export const LAYOUT: Record<"photos" | "photo" | "bare", Partial<Record<Piece, Spot>>> = {
   photos: { photo: [-23, 41, 39, -4], second: [20, 26, 28, 7], thing: [17, 63, 31, -3], title: [-18, 88, 56, -2], note: [29, 91, 38, 3], stamp: [40, 48, 17, -14] },
-  photo: { photo: [-22, 42, 40, 3], thing: [21, 44, 38, -4], title: [-18, 89, 56, -2], note: [28, 85, 40, 3], receipt: [33, 14, 25, 6], stamp: [6, 12, 17, 12] },
+  photo: { photo: [-22, 42, 40, 3], thing: [21, 44, 38, -4], title: [-18, 89, 56, -2], note: [28, 85, 40, 3], receipt: [33, 14, 25, 6], stamp: [12, 9, 15, 12] },
   bare: { thing: [-17, 40, 54, -4], receipt: [32, 27, 28, 5], title: [-12, 88, 66, -2], note: [24, 65, 46, 3], stamp: [39, 91, 17, -12] },
 };
 export const layoutOf = (k: Kept) => LAYOUT[k.photos.length > 1 ? "photos" : k.photos.length === 1 ? "photo" : "bare"];
@@ -135,7 +135,7 @@ export function albumOf(photos: number, underName: boolean): Album {
   return {
     big: [[-23, 20, 47, -4], [25, 18, 38, 5]],
     small: rows[small - 1]!,
-    rest: { thing: small < 3 ? [-30, 56, 32, -5] : small === 3 ? [-27, 77, 30, -5] : [small === 4 ? 14 : 32, 77, 25, 5], stamp: [41, 38, 15, -12], title: [-16, 94, 60, -2], note: small < 4 ? [26, 80, 40, 3] : [32, 93, 32, 3] },
+    rest: { thing: small < 3 ? [-30, 56, 32, -5] : small === 3 ? [-27, 77, 30, -5] : [small === 4 ? 14 : 32, 77, 25, 5], stamp: [41, 38, 15, -12], title: [-16, 92, 60, -2], note: small < 4 ? [26, 80, 40, 3] : [32, 93, 32, 3] },
   };
 }
 

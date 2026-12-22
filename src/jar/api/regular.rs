@@ -117,7 +117,7 @@ pub async fn card(db: &SqlitePool, couple: &str, ctx: &Ctx) -> Result<Card, AppE
 /// `/api/dates/nights/{id}/photo?v={v}` with `exp` and `sig`.
 pub fn visit_photo_url(ctx: &Ctx, id: i64) -> String {
     let v = mtime_secs(&photos::visit_path(&ctx.photos_dir, id));
-    public_link(super::sign(&format!("/api/dates/nights/{id}/photo?v={v}"), PHOTO_TTL_SECS))
+    public_link(super::sign_steady(&format!("/api/dates/nights/{id}/photo?v={v}"), PHOTO_TTL_SECS))
 }
 
 /// The file's modified time in seconds (0 when it isn't there): the cache-busting `v`.

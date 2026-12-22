@@ -189,6 +189,9 @@ Show in Us, restraint in Money. All of it is the browser's own (CSS, Web Animati
   opens when you reach it, and no boards, rings or tilted tables on a phone, where one page goes edge to edge. Wide, it lies open
   on two. Our own pages come first, then every month: its name in letter stickers on a torn scrap, and about two dates a page,
   stuck down with tape, corners and clips; a date with three photos or more has a page to itself and shows up to seven (`scrap.ts` places them by a seed from the date, so a page never changes by itself).
+- **A photo is never a blank** (`joy/year/warm.ts`): its small copy lies under it until it is there, the pages either side are fetched
+  while one is read, and photo links stay the same for a day (`sign_steady`), so a refresh never fetches them again.
+- **A phone's bars come and go**: size a page by `svh`, never `dvh`, and lock what a finger may be holding (`Book.tsx`).
 - **Paper folds where the finger is** (`curl.ts`): the held point of the edge stays under the finger, the fold is the line half way
   back to where it lay, with a small round roll, the print showing faintly through its back and a soft shadow either side. The
   binding never lets go. Only transforms move, and what turns is a copy, so live pages are never touched.

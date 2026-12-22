@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import type { YearView } from "./api";
 import { DuskArt } from "./BestPhoto";
 import { useBook } from "./book/open";
+import { under } from "./warm";
 
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
 
@@ -312,10 +313,10 @@ export function BestNight({ v, onOpen }: { v: YearView; onOpen: (list: YearView[
                   <img
                     src={best.photo}
                     alt={`Photo from ${best.title}`}
-                    loading="lazy"
                     decoding="async"
                     width={480}
                     height={600}
+                    style={under(best.photo)}
                   />
                 </button>
               ) : (

@@ -28,7 +28,7 @@ use sqlx::SqlitePool;
 
 use super::{
     budget_view, dayplan, flex, flex_list, go, internal, joy, learned, load_ctx, past_months, planned_input, planned_label,
-    regular::public_link, settle_month, sign, verify, AppError, BudgetView, Go, Learned, Leftover, Me, PastMonth,
+    regular::public_link, settle_month, sign_steady, verify, AppError, BudgetView, Go, Learned, Leftover, Me, PastMonth,
 };
 use crate::{
     jar::{
@@ -254,12 +254,12 @@ pub struct KeptPhoto {
 /// signed path, so the handler can keep it sealed from the other one of us.
 pub fn photo_url(r: &HistoryRow, photo_id: i64, who: Option<usize>) -> String {
     let who = if r.surprise && !r.revealed { who } else { None };
-    public_link(sign(&photo_path(r.id, photo_id, who), PHOTO_TTL_SECS))
+    public_link(sign_steady(&photo_path(r.id, photo_id, who), PHOTO_TTL_SECS))
 }
 
 /// The same link for a date both of us may see (the Year and Month pages), good for `ttl`.
 pub fn open_photo_url(history_id: i64, photo_id: i64, ttl: i64) -> String {
-    public_link(sign(&photo_path(history_id, photo_id, None), ttl))
+    public_link(sign_steady(&photo_path(history_id, photo_id, None), ttl))
 }
 
 /// The path a photo link signs (what [`photo`] checks the signature against).
@@ -924,7 +924,8 @@ pub async fn photo(State(s): State<AppState>, Path((id, photo_id)): Path<(i64, i
         bytes
     };
     // A photo id always means the same picture, so it may be cached for as long as the link lives.
-    Ok(([(header::CONTENT_TYPE, "image/jpeg"), (header::CACHE_CONTROL, "private, max-age=3000")], bytes).into_response())
+    let cache = format!("private, max-age={}", (exp - crate::jar::api::unix_now()).clamp(0, 8 * 24 * 3600));
+    Ok(([(header::CONTENT_TYPE, "image/jpeg".to_string()), (header::CACHE_CONTROL, cache)], bytes).into_response())
 }
 
 // ── monthly budget ────────────────────────────────────────────────────────

@@ -65,13 +65,20 @@ export function copyOf(page: HTMLElement): HTMLElement {
     // Drawings point at their own gradients by id; only the page's own names have to go.
     if (!(el instanceof SVGElement)) el.removeAttribute("id");
   });
+  // Drawn in the same frame as the page it stands in for, not when the browser gets round to it.
+  c.querySelectorAll("img").forEach((img) => {
+    img.loading = "eager";
+    img.decoding = "sync";
+  });
   c.classList.add("bk-copy");
   c.style.width = `${page.offsetWidth}px`;
   c.style.height = `${page.offsetHeight}px`;
   return c;
 }
 
-const SLICES = 5;
+const SLICES = 9;
+/** The slices past this are slivers at the very edge: plain paper there cannot be told from print. */
+const PRINTED = 6;
 /** Longer than any page is across: a box this big has only the edge we want in sight. */
 const FAR = 2600;
 
@@ -134,10 +141,12 @@ export class Curl {
     this.flat.page.append(this.light);
     this.flat.clip.append(this.flat.page);
     for (let i = 0; i < SLICES; i++) {
-      // Without print on it the roll is plain paper: it is a finger's width at most.
-      const page = paper(back ? behind() : null, "is-roll");
+      // The print goes on round the roll, without its drawings: they are heavy, and too thin here to see.
+      const print = i < PRINTED ? behind() : null;
+      print?.querySelectorAll(".sc-thing").forEach((el) => el.remove());
+      const page = paper(print, "is-roll");
       const shade = div("cu-shade");
-      shade.style.opacity = (0.03 + 0.3 * ((i + 0.6) / SLICES) ** 2.4).toFixed(3);
+      shade.style.opacity = (0.02 + 0.26 * ((i + 0.5) / SLICES) ** 2.2).toFixed(3);
       const clip = div("cu-clip", page);
       page.append(shade);
       this.roll.push({ clip, page });

@@ -17,6 +17,8 @@ import { Fit } from "../year/book/Fit";
 import { Held } from "../year/book/Held";
 import { BackCover, NextPage, ScrapPage } from "../year/book/ScrapPage";
 import { NAMES, hasMany, hasMoney, monthsOf, pagesOf, type Kept } from "../year/book/scrap";
+import { thumbOf } from "../photo";
+import { under, warm } from "../year/warm";
 import { useEye } from "../year/book/useEye";
 import { useWide } from "../year/book/useWide";
 import { PhotoViewer } from "../components/PhotoViewer";
@@ -94,6 +96,7 @@ function YearBody({ y }: { y: string }) {
 function frontPages(v: YearView, onOpen: (list: YearView["photos"]) => void): PageDef[] {
   const page = (key: string, label: string, says: string, body: React.ReactNode): PageDef => ({
     key,
+    photos: key === "best" && v.best?.photo ? [v.best.photo] : undefined,
     tab: { label, says },
     node: (
       <article className="y-page bk-front">
@@ -133,6 +136,8 @@ function bookPages(v: YearView, wide: boolean, onOpen: (list: YearView["photos"]
         tab: i ? undefined : { label: name.slice(0, 3), says: `${name}: ${m.dates.length} ${plural(m.dates.length, "date", "dates")}` },
         node: <ScrapPage m={m} dates={dates} first={i === 0} page={out.length} year={v.year} onPick={onPick} />,
         foot,
+        // The small prints use the small copies, which come first anyway.
+        photos: dates.flatMap((k) => k.photos.slice(0, 2).map((p) => p.url)),
       }),
     );
   }
@@ -155,6 +160,11 @@ function Year({ v }: { v: YearView }) {
   } | null>(null);
 
   useEye(stage);
+  // Every small copy, once the page itself is up: after that no photo in the book or the story is ever a blank.
+  useEffect(() => {
+    const t = setTimeout(() => warm(v.photos.map((p) => thumbOf(p.url))), 900);
+    return () => clearTimeout(t);
+  }, [v.photos]);
   // Coming back from a month's page (#book), or from Kept to the photos (#wall), opens the page there.
   const { hash } = useLocation();
   useEffect(() => {
@@ -402,6 +412,8 @@ function Year({ v }: { v: YearView }) {
                       >
                         <img
                           src={p.url}
+                          style={under(p.url)}
+                          fetchPriority="low"
                           alt={`Photo from ${p.title}, ${p.when}`}
                           loading="lazy"
                           decoding="async"

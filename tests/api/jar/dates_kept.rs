@@ -469,6 +469,10 @@ async fn a_date_takes_several_photos_each_served_through_its_own_signed_link() {
 
     let signed = pics[0]["url"].as_str().unwrap().to_string();
     assert!(signed.starts_with(&format!("/api/public/dates/history/{hid}/photos/{first}?exp=")) && signed.contains("&sig="), "{signed}");
+    // Asked for again, the link is the same one: a page that refreshes keeps the photos it has. (Across the half-hour it may change once.)
+    let again = t.item(&rohit, hid).await["photos"][0]["url"].as_str().unwrap().to_string();
+    let third = t.item(&rohit, hid).await["photos"][0]["url"].as_str().unwrap().to_string();
+    assert!(again == signed || third == again, "{signed} {again} {third}");
     let url = public_url(&signed);
     let url2 = public_url(pics[1]["url"].as_str().unwrap());
     for u in [&url, &url2] {

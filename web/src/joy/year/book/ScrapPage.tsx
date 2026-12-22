@@ -9,6 +9,7 @@ import { SceneArt } from "../../keepsakes/Scene";
 import { sceneFor } from "../../keepsakes/scene-find";
 import { whenSmooth } from "../../keepsakes/smooth";
 import { getMonth, yearKeys, type Entry } from "../api";
+import { under } from "../warm";
 import { Clip, DayStamp, Stuck } from "./Bits";
 import { useBook } from "./open";
 import { thumbOf } from "../../photo";
@@ -36,7 +37,7 @@ function Stick({ as, spot, className = "", children, style }: { as: Piece | "sma
 function Print({ url, how, tape, more = 0 }: { url: string; how: number; tape: string; more?: number }) {
   return (
     <span className={`sc-print is-${["instant", "corners", "torn", "small"][how]}`}>
-      <img src={url} alt="" decoding="async" width={240} height={300} />
+      <img src={url} alt="" decoding="async" width={240} height={300} style={under(url)} />
       {(how === 0 || how === 3) && <span className={`sc-tape is-${tape}`} />}
       {how === 1 && [0, 1, 2, 3].map((k) => <i key={k} className="sc-corner" data-k={k} />)}
       {how === 2 && <Clip />}

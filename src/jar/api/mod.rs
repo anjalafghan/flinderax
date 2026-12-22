@@ -896,6 +896,20 @@ pub fn sign(path: &str, ttl_secs: i64) -> String {
     sign_with(url_key(), path, unix_now() + ttl_secs)
 }
 
+/// When a link asked for now, good for at least `ttl` seconds, ends: the same moment for everyone who asks within the same step
+/// (half its life, a day at most).
+fn steady_end(now: i64, ttl: i64) -> i64 {
+    let step = (ttl / 2).clamp(1, 24 * 3600);
+    let end = now + ttl;
+    end + (step - end.rem_euclid(step)) % step
+}
+
+/// Like [`sign`], for pictures: the link does not change with every second it is asked for, so a page that refreshes keeps the
+/// photos the browser already has instead of fetching every one again. It lives up to a step longer than `ttl_secs`.
+pub fn sign_steady(path: &str, ttl_secs: i64) -> String {
+    sign_with(url_key(), path, steady_end(unix_now(), ttl_secs))
+}
+
 /// Is `sig` the signature [`sign`] made for exactly this `path` and `exp`, and not yet expired?
 /// Pass the same `path` (including any query that was signed) that was given to `sign`.
 pub fn verify(path: &str, exp: i64, sig: &str) -> bool {
@@ -910,6 +924,20 @@ mod tests {
         assert_eq!(with_dates, b"links-secret");
         // Rotating the login key must not touch links signed with the dedicated key.
         assert_eq!(key_from(Some("links-secret".into()), Some("another-login-secret".into())).unwrap(), with_dates);
+    }
+
+    #[test]
+    fn a_picture_link_keeps_its_end_for_a_step_and_never_lives_shorter_than_asked() {
+        const DAY: i64 = 24 * 3600;
+        for (ttl, step) in [(7 * DAY, DAY), (3600, 1800)] {
+            let start = 1_797_955_200 / step * step;
+            let ends: std::collections::BTreeSet<i64> = (1..=step).step_by(97).map(|s| super::steady_end(start + s, ttl)).collect();
+            assert_eq!(ends.len(), 1, "one link for the whole step");
+            for now in [start, start + 1, start + step - 1, start + step] {
+                let left = super::steady_end(now, ttl) - now;
+                assert!((ttl..ttl + step).contains(&left), "{left} of {ttl}");
+            }
+        }
     }
 
     #[test]
