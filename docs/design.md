@@ -196,6 +196,9 @@ Show in Us, restraint in Money. All of it is the browser's own (CSS, Web Animati
   another; and a glass jar with a folded paper for every date (`tumble.ts` is the falling and piling up, pure and tested; `papers.ts`
   draws them on one canvas that stops when they lie still). Tap it or shake it. Glows are gradients that fade to nothing before
   their box ends, never a blur, and only turn, shift or fade.
+- **The music box** (`joy/year/music/`): off until turned on, remembered on that device, silent when the page is left or hidden. The
+  tune is made from the year's own dates (`tune.ts`, pure: in D, always comes home) and every sound is made on the spot (`sounds.ts`):
+  no audio files, nothing borrowed. Page and jar sounds are heard only while it is on.
 - **Rooms** (`[data-room]`, `year/book/useEye.ts`): the museum's shelves show their tops or undersides by where your eyes are, and
   the photo wall's prints swing with the scroll. Nothing runs while the page is still.
 - **Pieces that fly** come from `burst` (`motion/fx.ts`): one canvas, gone when the last one lands.

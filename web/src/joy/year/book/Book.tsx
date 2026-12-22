@@ -6,6 +6,7 @@ import { flushSync } from "react-dom";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 
 import { cn } from "@/utils/cn";
+import { pageTurned } from "../music/box";
 import { OpenBook } from "./open";
 import { Curl, copyOf, type Pt } from "./curl";
 
@@ -123,6 +124,7 @@ export function Book({ name, pages, wide, cover }: { name: string; pages: PageDe
   /** Lets a page go: on over, or back to where it was. */
   const settle = useCallback(async (t: Turning, how: "turn" | "over" | "back") => {
     const to = how === "back" ? t.start : t.end;
+    if (how !== "back") pageTurned();
     const left = Math.abs(to.x - t.curl.at.x) / Math.abs(t.end.x - t.start.x);
     if (how === "turn") await t.curl.carry(to, TURN_MS, "turn", t.start.y * 0.2);
     else await t.curl.carry(to, 220 + 480 * left);
@@ -140,6 +142,7 @@ export function Book({ name, pages, wide, cover }: { name: string; pages: PageDe
     busy.current = true;
     // Inside the cover of an open book is our first page.
     if (wide) l.querySelector(".bk-lid-back")?.append(copyOf(pagesIn(b)[0]!));
+    pageTurned();
     flushSync(() => setState("opening"));
     const run = l.animate([{ transform: "rotateY(0deg)" }, { transform: "rotateY(-180deg)" }], { duration: OPEN_MS, easing: "cubic-bezier(.55,.05,.25,1)", fill: "both" });
     if (!wide) l.animate([{ opacity: 1 }, { opacity: 1, offset: 0.45 }, { opacity: 0, offset: 0.7 }, { opacity: 0 }], { duration: OPEN_MS, fill: "both" });

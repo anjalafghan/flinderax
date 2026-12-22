@@ -93,5 +93,14 @@ for (const [size, viewport] of [["a phone", { width: 375, height: 812 }], ["a wi
     await page.mouse.up();
     await expect(jar).not.toHaveClass(/is-held/);
     await jar.click({ force: true });
+
+    // The music box is off until it is turned on, and stops when it is turned off.
+    const music = page.getByRole("button", { name: /^Music/ });
+    await expect(music).toHaveAttribute("aria-pressed", "false");
+    await music.click();
+    await expect(music).toHaveAttribute("aria-pressed", "true");
+    await jar.click({ force: true });
+    await music.click();
+    await expect(music).toHaveAttribute("aria-pressed", "false");
     expect(errors).toEqual([]);
   });

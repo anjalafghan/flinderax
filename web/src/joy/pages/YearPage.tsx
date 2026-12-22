@@ -6,6 +6,8 @@ import { getYear, getYearGo, yearKeys, type YearView } from "../year/api";
 import { Defs } from "../year/Decor";
 import { Lights } from "../year/Lights";
 import { YearJar } from "../year/jar/YearJar";
+import { MusicButton } from "../year/music/MusicButton";
+import { jarShaken } from "../year/music/box";
 import { YearStory } from "../year/YearStory";
 import { BestNight, Cost, Doodles, KindsSec, Rhythm } from "../year/Album";
 import { Book, type PageDef } from "../year/book/Book";
@@ -233,9 +235,12 @@ function Year({ v }: { v: YearView }) {
                   <br /> in {year}
                 </span>
               </h1>
-              <button type="button" className="ys-play" onClick={() => setPlaying(true)}>
-                Play our year
-              </button>
+              <div className="y-acts">
+                <button type="button" className="ys-play" onClick={() => setPlaying(true)}>
+                  Play our year
+                </button>
+                <MusicButton dates={v.keepsakes} />
+              </div>
               {toCome > 0 && (
                 <p className="y-sub">
                   …and {toCome} more on the calendar, still to come.
@@ -259,6 +264,7 @@ function Year({ v }: { v: YearView }) {
           dates={v.keepsakes}
           onShake={(jar) => {
             const r = jar.getBoundingClientRect();
+            jarShaken();
             if (stage.current) stirLights(stage.current, r.left + r.width / 2);
             if (dates > 0) burst({ x: r.left + r.width / 2, y: r.top + r.height * 0.3, n: 18, colors: ["#FFE7A3", "#FFD479", "#FFF6DC"], kinds: ["spark"], power: 420, spread: 120, size: 9, gravity: 260, life: 1.5 });
           }}
