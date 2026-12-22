@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "./theme/color.css";
+@import "./motion/motion.css";
 @variant dark (&:where(.dark, .dark *));
 
 /*

@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import "../styles/index.css";
 import "../styles/app.css";
 import { getEnvelope, keys } from "../api";
+import { burst, PAPERS } from "@/motion/fx";
 import { prefersReducedMotion } from "@/utils/motion";
 
 /** The date, arriving in a sealed envelope. Public (no login) and bare (no app chrome). */
@@ -17,6 +18,7 @@ export default function EnvelopePage() {
   });
   const [open, setOpen] = useState(false);
   const [out, setOut] = useState(false);
+  const envelope = useRef<HTMLDivElement>(null);
   const letter = useRef<HTMLElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -55,9 +57,19 @@ export default function EnvelopePage() {
     } catch {
       /* not supported */
     }
+    const wax = envelope.current?.querySelector(".env-seal")?.getBoundingClientRect();
+    if (wax && !still) {
+      const x = wax.left + wax.width / 2;
+      const y = wax.top + wax.height / 2;
+      burst({ x, y, n: 26, colors: ["#FDA4AF", "#E8788A", "#C9566A"], kinds: ["shard"], power: 460, spread: 180, size: 9, life: 1 });
+    }
     timer.current = setTimeout(
       () => {
         setOut(true);
+        if (!still) {
+          burst({ x: innerWidth / 2, y: innerHeight * 0.42, n: 30, colors: ["#FDA4AF", "#FF6B81", "#FFD1D8"], kinds: ["heart"], power: 620, spread: 150, size: 16, gravity: 480, life: 1.9 });
+          burst({ x: innerWidth / 2, y: innerHeight * 0.42, n: 50, colors: PAPERS, power: 820, spread: 100, life: 2.2 });
+        }
         requestAnimationFrame(() => {
           letter.current?.scrollIntoView?.({
             behavior: still ? "auto" : "smooth",
@@ -66,12 +78,20 @@ export default function EnvelopePage() {
           title.current?.focus({ preventScroll: true });
         });
       },
-      still ? 0 : 1150,
+      still ? 0 : 1500,
     );
   };
 
+  /** The envelope leans towards a finger or pointer. */
+  const lean = (e: React.PointerEvent) => {
+    const el = envelope.current;
+    if (!el || open || still) return;
+    el.style.setProperty("--ry", `${(e.clientX / innerWidth - 0.5) * 26}deg`);
+    el.style.setProperty("--rx", `${(0.5 - e.clientY / innerHeight) * 18}deg`);
+  };
+
   return (
-    <div className="joy grain joy-bare" data-page="envelope">
+    <div className="joy grain joy-bare" data-page="envelope" onPointerMove={lean}>
       <main id="main">
         <div className="js">
           {q.isPending ? (
@@ -95,7 +115,8 @@ export default function EnvelopePage() {
                   : "From our jar"}
               </p>
 
-              <div className={`env${open ? " is-open" : ""}`} id="env">
+              <div className={`env${open ? " is-open" : ""}${out ? " is-gone" : ""}`} id="env" ref={envelope}>
+                <div className="env-glow" aria-hidden="true" />
                 <div className="env-back" aria-hidden="true"></div>
                 <div className="env-peek" aria-hidden="true">
                   <p className="env-peek-k">{env.kicker}</p>
@@ -116,6 +137,8 @@ export default function EnvelopePage() {
                     <path d="M12 20.3c-4.6-3.2-8.3-6.4-8.3-10.4 0-2.6 2-4.6 4.4-4.6 1.6 0 3 .9 3.9 2.2.9-1.3 2.3-2.2 3.9-2.2 2.4 0 4.4 2 4.4 4.6 0 4-3.7 7.2-8.3 10.4z" />
                   </svg>
                   <span className="visually-hidden">Open the envelope</span>
+                  <i className="env-half" aria-hidden="true" />
+                  <i className="env-half" aria-hidden="true" />
                 </button>
               </div>
               <p className="env-hint" id="env-hint">

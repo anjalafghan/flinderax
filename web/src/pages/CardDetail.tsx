@@ -36,7 +36,7 @@ export default function CardDetailPage() {
       {card.isPending && <CardsSkeleton label="Loading the card" />}
       {card.data && (
         <>
-          <Panel className="surface-enter flex flex-col gap-4" aria-labelledby="card-h">
+          <Panel className="flex flex-col gap-4" aria-labelledby="card-h" style={{ viewTransitionName: `card-${id}` }}>
             <header className="flex flex-col gap-1">
               <h1 id="card-h" className="m-0 text-section-title text-foreground">
                 {card.data.card_name}

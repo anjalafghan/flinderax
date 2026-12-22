@@ -71,3 +71,41 @@ test("a surprise made by one partner is invisible to the other", async ({ page, 
   expect(slips.ok()).toBe(true);
   expect(await slips.text()).not.toContain("Secret rooftop supper");
 });
+
+test("the big moments: the envelope opens, the gallery walks, the year plays", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(String(e)));
+  await register(page, uniqueName("show"));
+  await startJar(page);
+  // A slip with a keepsake of its own.
+  await writeSlip(page, "Cat café");
+  await page.goto("/joy");
+  await page.getByRole("button", { name: "Draw a slip" }).click();
+  const [kept] = await Promise.all([
+    page.waitForResponse((r) => r.url().includes("/api/dates/accept/") && r.request().method() === "POST"),
+    page.getByRole("button", { name: "It's a date" }).click(),
+  ]);
+  const card = (await kept.json()) as { share_text: string };
+  // The keepsake is shown off, then leaves the page usable.
+  await expect(page.getByText("You’ll bring this home")).toBeVisible();
+  await expect(page.getByText("You’ll bring this home")).toHaveCount(0);
+
+  await page.getByRole("navigation", { name: "Us pages" }).or(page.getByRole("navigation", { name: "Main" })).getByRole("link", { name: "Museum" }).first().click();
+  await page.getByRole("button", { name: "Walk the gallery" }).click();
+  const gallery = page.getByRole("dialog", { name: "Walk the gallery" });
+  await expect(gallery.getByText("Cat café", { exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(gallery).toHaveCount(0);
+
+  await page.goto("/joy/year");
+  await page.getByRole("button", { name: "Play our year" }).click();
+  await page.getByRole("button", { name: "Done", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Play our year" })).toBeVisible();
+
+  // The partner's side, signed in or not.
+  await page.goto(new URL(card.share_text.match(/https?:\/\/\S+/)![0]).pathname);
+  // The seal breathes, so it is never "stable" for a click.
+  await page.getByRole("button", { name: "Open the envelope" }).click({ force: true });
+  await expect(page.locator("#letter").getByRole("heading", { name: "Cat café" })).toBeVisible();
+  expect(errors).toEqual([]);
+});

@@ -4,6 +4,7 @@ import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { getYear, getYearGo, yearKeys, type YearView } from "../year/api";
 import { Defs, Jar, Lights } from "../year/Decor";
+import { YearStory } from "../year/YearStory";
 import { DuskArt } from "../year/BestPhoto";
 import { PhotoViewer } from "../components/PhotoViewer";
 import { SharePanel } from "../year/SharePanel";
@@ -125,6 +126,7 @@ function Year({ v }: { v: YearView }) {
   const stage = useRef<HTMLDivElement>(null);
   const [ticked, setTicked] = useState<number[]>([]);
   const [cap, setCap] = useState("");
+  const [playing, setPlaying] = useState(false);
   const [viewing, setViewing] = useState<{
     list: YearView["photos"];
     at: number;
@@ -162,6 +164,7 @@ function Year({ v }: { v: YearView }) {
     <div className="y-stage" ref={stage}>
       <Defs />
       <Lights />
+      {playing && <YearStory v={v} onClose={() => setPlaying(false)} />}
 
       <nav className="m-top" aria-label="Back">
         <Link className="m-back" to="/joy/calendar">
@@ -206,6 +209,9 @@ function Year({ v }: { v: YearView }) {
                   <br /> in {year}
                 </span>
               </h1>
+              <button type="button" className="ys-play" onClick={() => setPlaying(true)}>
+                Play our year
+              </button>
               {toCome > 0 && (
                 <p className="y-sub">
                   …and {toCome} more on the calendar, still to come.

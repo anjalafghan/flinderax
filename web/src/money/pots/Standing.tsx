@@ -3,6 +3,8 @@ import { Link } from "react-router-dom";
 
 import { Panel } from "@/components/ui/panel";
 import type { Plan, StandingKind } from "@/services/generated";
+import { RollingMoney } from "@/motion/RollingMoney";
+import { useFrom } from "@/motion/useFrom";
 import { cn } from "@/utils/cn";
 import { inr } from "../format";
 import { PURPOSE, share } from "../purpose";
@@ -24,6 +26,7 @@ const PARTS: Record<StandingKind, { label: string; to: string }> = {
  */
 export function Standing({ plan }: { plan: Plan }) {
   const s = plan.standing;
+  const widths = useFrom<Partial<Record<StandingKind, number>>>("standing", Object.fromEntries((s?.parts ?? []).map((p) => [p.kind, p.paise])));
   // A plan saved offline before 22 Dec has none.
   if (!s) return null;
   return (
@@ -40,7 +43,7 @@ export function Standing({ plan }: { plan: Plan }) {
             .filter((p) => p.paise > 0)
             .map((p) => (
               // Never thinner than can be seen.
-              <span key={p.kind} className={cn("block h-full min-w-1.5", PURPOSE[p.kind])} style={{ flexGrow: p.paise, flexBasis: 0 }} />
+              <span key={p.kind} className={cn("slide-to block h-full min-w-1.5", PURPOSE[p.kind])} style={{ flexGrow: widths[p.kind] ?? p.paise, flexBasis: 0 }} />
             ))}
         </span>
       )}
@@ -54,7 +57,7 @@ export function Standing({ plan }: { plan: Plan }) {
               </span>
               <span className="flex shrink-0 items-baseline gap-3 font-mono tabular-nums">
                 <span className="text-body-sm text-muted-foreground">{share(p.paise, s.have_paise)}</span>
-                {inr(p.paise)}
+                <RollingMoney id={`standing-${p.kind}`} paise={p.paise} />
               </span>
             </Link>
           </li>

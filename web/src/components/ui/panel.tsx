@@ -4,6 +4,7 @@
 import type { ComponentPropsWithoutRef, ReactNode } from "react";
 import { Link } from "react-router-dom";
 
+import { useFrom } from "@/motion/useFrom";
 import { cn } from "@/utils/cn";
 import { ACCENT, type Accent } from "@/components/ui/accent";
 
@@ -158,16 +159,19 @@ export function Bar({
   accent = "ink",
   className,
   track = "bg-raised",
+  id,
 }: {
   pct: number;
   accent?: Accent;
   className?: string;
   track?: string;
+  /** Names the bar, so it moves from where it was when last on screen. */
+  id?: string;
 }) {
-  const w = Math.max(0, Math.min(100, pct));
+  const w = useFrom(id, Math.max(0, Math.min(100, pct)));
   return (
     <span aria-hidden className={cn("block h-1.5 overflow-hidden rounded-pill", track, className)}>
-      <span className={cn("block h-full rounded-pill transition-[width] duration-180 ease-state", ACCENT[accent])} style={{ width: `${w}%` }} />
+      <span className={cn("slide-to block h-full rounded-pill", ACCENT[accent])} style={{ width: `${w}%` }} />
     </span>
   );
 }

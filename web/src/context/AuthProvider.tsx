@@ -4,6 +4,7 @@ import { clearSession, isCookieSession } from "../session";
 import { AuthContext } from "./AuthContext";
 import { storageGet, storageSet } from "@/utils/storage";
 import { forgetEarly } from "@/joy/jar/early";
+import { forgetSeen } from "@/motion/last-seen";
 
 /** True for an older bearer login whose stored expiry has passed. A cookie login is renewed in its
  *  cookie, so only the server knows when it really ends (a 401). */
@@ -40,6 +41,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       if (event.key !== "token" && event.key !== "expires_at" && event.key !== null) return;
       const nextToken = storageGet("token");
       forgetEarly();
+      forgetSeen();
       queryClient.clear();
       setToken(nextToken);
     };
@@ -65,6 +67,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     // Cached responses belong to this login too; the next user must not see them (nor the jar's
     // early answer).
     forgetEarly();
+      forgetSeen();
     queryClient.clear();
     setToken(null);
   }, [queryClient]);
@@ -79,6 +82,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
 
   const login = (newToken: string, expiresAt: number) => {
     forgetEarly();
+      forgetSeen();
     storageSet("token", newToken);
     storageSet("expires_at", expiresAt.toString());
     setToken(newToken);

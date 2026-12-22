@@ -106,22 +106,30 @@ export function SceneArt({
 }
 
 /** The keepsake you can touch. `what` names the date for a screen reader: "Cat café, 9 Nov".
+ *  `playing`: its place in a show plays it (the gallery, as you reach it) until it is touched.
  *  `arrive`: the first time it's seen it plays its moment by itself, marked new, then calls `onArrived`. */
 export function SceneButton({
   scene,
   what,
   className = "",
   arrive = false,
+  playing = false,
   onArrived,
 }: {
   scene: SceneDef;
   what: string;
   className?: string;
   arrive?: boolean;
+  playing?: boolean;
   onArrived?: () => void;
 }) {
   const ref = useRef<HTMLButtonElement>(null);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(playing);
+  const [cue, setCue] = useState(playing);
+  if (cue !== playing) {
+    setCue(playing);
+    setOpen(playing);
+  }
   const [fresh, setFresh] = useState(arrive);
   const text = useSvg(scene, useNear(ref, false));
   const arrived = useRef(onArrived);

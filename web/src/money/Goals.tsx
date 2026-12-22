@@ -43,7 +43,7 @@ export function Goals({ goals, today, funding }: { goals: GoalPlan[]; today: str
               {g.this_month_paise > 0 && <span className="text-muted-foreground"> · {inr(g.this_month_paise)} this month</span>}
             </p>
             <AwaitingLine f={f} />
-            <Bar pct={fundedPct(f)} accent={goalAccent(g.status, f)} />
+            <Bar id={`goal-${g.id}`} pct={fundedPct(f)} accent={goalAccent(g.status, f)} />
             {g.back_on_track_by && <p className="m-0 text-body-sm text-foreground">Back on track by {monthName(g.back_on_track_by, today)}</p>}
             <ForecastLine f={f} />
             {g.fixes.map((x) => (

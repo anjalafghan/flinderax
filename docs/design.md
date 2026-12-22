@@ -83,7 +83,7 @@ All fonts are self-hosted (`web/src/fonts`, `web/src/joy/fonts`); the CSP allows
 - Spacing: 4 / 8 / 16 / 24 / 32. Desktop main has 32px padding and is capped at 1200px (Date Jar 1100px).
 - Motion is plain CSS. State changes (hover, border, background) take 180ms on `ease-state`
   (`cubic-bezier(0.2, 0, 0, 1)`): `transition-colors duration-180 ease-state`. Surfaces that appear (toasts,
-  revealed cards) use `.surface-enter` (240ms, same curve). Nothing moves layout. No animation library:
+  revealed cards) use `.surface-enter` (240ms, same curve). Bigger moments: see "Big motion". No animation library:
   Magic UI and `motion` were removed on 7 Dec 2026; use shadcn/ui primitives (`components/ui`) for behaviour.
 
 ## Logo
@@ -157,8 +157,26 @@ uses the couple's own latest kept-date photo, or none.
 
 - No coloured icon tiles, no coloured card backgrounds, no gradients on cards (the hero scrim is the one).
 - No colour that means nothing: a coloured dot, bar or figure is one of the accent or status colours.
-- No animation library and no hand-rolled motion beyond the two CSS timings above.
+- No animation library, and no motion beyond the two CSS timings above and the places "Big motion" names.
 - No hex in components: use the token names.
+
+## Big motion (22 Dec 2026, the owner's "over the top")
+
+Show in Us, restraint in Money. All of it is the browser's own (CSS, Web Animations, one canvas); nothing to download.
+
+- **Us puts on a show** when something happens: the draw (`joy/jar/stage.ts`: the room dims, light and papers leave the jar,
+  the note flies and unfolds along its creases, `motion/paperfold.ts`), the stamp, the envelope, "Walk the gallery"
+  (`joy/keepsakes/GalleryWalk.tsx`) and "Play our year" (`joy/year/YearStory.tsx`). The first draw of a visit is the full
+  show, later ones are quicker, and a tap or key skips to the end. These rooms keep their own fixed colours in both themes.
+- **Money shows what changed, never delays it.** `RollingMoney` holds the real figure as text from the first frame; the
+  digits that differ drop in and the difference lifts off. `useFrom` moves a bar from where it was when last on screen.
+  With nothing remembered there is no motion. Remembered figures live in memory only and go with the login (`forgetSeen`).
+- **Connected pages.** `AppRouter` gives `<Link viewTransition>` the browser's View Transitions: sideways between tabs, in and
+  out of a page. The same `viewTransitionName` on a row and on its page makes one grow into the other; it must be unique on a page.
+- **Keepsakes play their own moment** where the show calls for it: once over the stamp (`joy/jar/Prize.tsx`, never for a
+  surprise), as you reach one in the gallery, and in the year's story. Everywhere else they still wait to be touched.
+- **Pieces that fly** come from `burst` (`motion/fx.ts`): one canvas, gone when the last one lands.
+- Never remove a node React owns to hide it: hide it.
 
 ### Second round of the audit (22 Dec 2026)
 

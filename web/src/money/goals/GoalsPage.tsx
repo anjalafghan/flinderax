@@ -1,3 +1,4 @@
+import { useCheer } from "@/motion/useCheer";
 import { CardsSkeleton } from "@/components/ui/skeleton";
 import { useState } from "react";
 
@@ -70,6 +71,7 @@ function GoalItem({ goal, today }: { goal: GoalOut; today: string }) {
   const bought = useBoughtGoal();
   const skipped = goal.status === "skipped";
   const pct = fundedPct(goal.funding);
+  const row = useCheer<HTMLSpanElement>(`goal-full-${goal.id}`, pct >= 100);
 
   const onArchive = () =>
     archive.submit({ goal_id: goal.id }, () =>
@@ -87,7 +89,9 @@ function GoalItem({ goal, today }: { goal: GoalOut; today: string }) {
       </div>
       <p className="m-0 font-mono text-body-sm tabular-nums text-foreground">{goalLine(goal)}</p>
       <AwaitingLine f={goal.funding} />
-      <Bar pct={pct} accent={goal.ready ? "emerald" : goalAccent(goal.status, goal.funding)} />
+      <span ref={row} className="block">
+        <Bar id={`goal-${goal.id}`} pct={pct} accent={goal.ready ? "emerald" : goalAccent(goal.status, goal.funding)} />
+      </span>
       <ForecastLine f={goal.funding} />
       {goal.refill_left_paise > 0 && !goal.back_on_track_by && <p className="text-body-sm">{inr(goal.refill_left_paise)} left to refill · No refill date yet</p>}
       {goal.back_on_track_by && (

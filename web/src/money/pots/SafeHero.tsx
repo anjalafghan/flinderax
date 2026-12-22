@@ -1,6 +1,8 @@
 import { Eyebrow, Panel } from "@/components/ui/panel";
 import type { Plan } from "@/services/generated";
 import { inr, shortDate } from "../format";
+import { RollingMoney } from "@/motion/RollingMoney";
+import { useFrom } from "@/motion/useFrom";
 import { Afford } from "../wants/Afford";
 
 const DAY = 86_400_000;
@@ -15,6 +17,7 @@ export function SafeHero({ plan, title: Title = "h2", children }: { plan: Plan; 
   const left = Math.min(Math.max(days_left, 0), total);
   const elapsed = total - left;
   const how = plan.safe_to_spend.how;
+  const ring = useFrom("safe-ring", (left / total) * CIRCLE);
   const good = !plan.daily && plan.status !== "red";
   return (
     <Panel aria-labelledby="safe-h" className="flex flex-col gap-3">
@@ -23,7 +26,7 @@ export function SafeHero({ plan, title: Title = "h2", children }: { plan: Plan; 
           <Title id="safe-h" className="m-0">
             <Eyebrow dot={good ? "emerald" : "red"}>Safe to spend</Eyebrow>
           </Title>
-          <p className="m-0 font-metric text-[40px] font-bold leading-[44px] tracking-tight tabular-nums text-foreground max-sm:text-[clamp(26px,8vw,36px)]">{inr(plan.safe_to_spend.paise)}</p>
+          <p className="m-0 font-metric text-[40px] font-bold leading-[44px] tracking-tight tabular-nums text-foreground max-sm:text-[clamp(26px,8vw,36px)]"><RollingMoney id="safe" paise={plan.safe_to_spend.paise} /></p>
           <p className="m-0 text-body-sm text-muted-foreground">in total, until {shortDate(until)}</p>
         </div>
         <div className="relative h-20 w-20 shrink-0" role="img" aria-label={`${left} of ${total} days left`}>
@@ -36,8 +39,8 @@ export function SafeHero({ plan, title: Title = "h2", children }: { plan: Plan; 
               fill="none"
               strokeWidth="10"
               strokeLinecap="round"
-              className="stroke-foreground"
-              strokeDasharray={`${(left / total) * CIRCLE} ${CIRCLE}`}
+              className="slide-to stroke-foreground"
+              strokeDasharray={`${ring} ${CIRCLE}`}
             />
           </svg>
           <div className="absolute inset-0 flex flex-col items-center justify-center">

@@ -18,6 +18,7 @@ import {
   TuckedPrint,
   type SceneDef,
 } from "../keepsakes/Scene";
+import { GalleryWalk } from "../keepsakes/GalleryWalk";
 import { sceneFor, visitsOf } from "../keepsakes/scene-find";
 import { isSeen, markSeen } from "../keepsakes/seen";
 import "../kept/kept.css";
@@ -62,7 +63,13 @@ export default function MuseumPage() {
     [slips.data],
   );
   const waiting = jar.reduce((n, g) => n + g.items.length, 0);
+  // Spread over the whole jar, so the last room of the gallery shows how different they are.
+  const shapes = useMemo(() => {
+    const all = jar.flatMap((g) => g.items.map((x) => x.scene!));
+    return Array.from({ length: Math.min(9, all.length) }, (_, i) => all[Math.floor((i * all.length) / Math.min(9, all.length))]!);
+  }, [jar]);
   const [query, setQuery] = useState("");
+  const [walking, setWalking] = useState(false);
   const q = norm(query).trim();
   const has = (...words: string[]) => norm(words.join(" ")).includes(q);
   const onShow = display.filter(({ h, scene }) => has(h.title, scene.name));
@@ -102,11 +109,17 @@ export default function MuseumPage() {
         {total > 0 && (
           <progress className="mu-bar" aria-label={`${display.length} of ${total} keepsakes collected`} value={display.length} max={total} />
         )}
+        {display.length > 0 && (
+          <button type="button" className="mu-walk" onClick={() => setWalking(true)}>
+            Walk the gallery
+          </button>
+        )}
         {total > 0 && (
           <input type="search" className="mu-search" aria-label="Search the museum" placeholder="Search keepsakes and dates" autoComplete="off" value={query} onChange={(e) => setQuery(e.target.value)} />
         )}
         {q && onShow.length === 0 && inJar.length === 0 && <p role="status">Nothing in the museum matches “{query.trim()}”.</p>}
       </header>
+      {walking && <GalleryWalk pieces={[...display].reverse()} waiting={shapes} left={waiting} onClose={() => setWalking(false)} />}
 
       <section className="mu-room" aria-labelledby="mu-display-h">
         <h2 id="mu-display-h" className="mu-h">

@@ -83,7 +83,7 @@ function Sidebar() {
   const tabs = subTabsFor(pathname);
   const onSub = subTabFor(pathname);
   return (
-    <aside className="fixed inset-y-0 left-0 z-40 hidden w-60 flex-col justify-between gap-6 border-r border-separator bg-sidebar p-6 lg:flex">
+    <aside className="side-bar fixed inset-y-0 left-0 z-40 hidden w-60 flex-col justify-between gap-6 border-r border-separator bg-sidebar p-6 lg:flex">
       <div className="flex min-h-0 flex-col gap-8">
         <div className="flex items-center justify-between gap-2 px-2">
           <Link to="/" className="inline-flex min-h-11 items-center" aria-label="joy, today">
@@ -193,7 +193,7 @@ export function Nav() {
           <p className="m-0 truncate font-display text-page-title">{placeLabel(pathname)}</p>
         </header>
       )}
-      <header className="sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-separator bg-sidebar px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))] lg:hidden">
+      <header className="phone-bar sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-separator bg-sidebar px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))] lg:hidden">
         <Link to="/" className="inline-flex min-h-11 min-w-0 items-center gap-2.5 no-underline" aria-label="joy, today">
           <span aria-hidden className="joy-wordmark" />
           <span className="truncate text-body-sm text-muted-foreground">· {todayLabel(false)}</span>
@@ -212,7 +212,7 @@ export function TabBar() {
   return (
     <nav
       aria-label="Main"
-      className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-4 gap-0.5 border-t border-separator bg-sidebar px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 lg:hidden"
+      className="tab-bar fixed inset-x-0 bottom-0 z-40 grid grid-cols-4 gap-0.5 border-t border-separator bg-sidebar px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 lg:hidden"
     >
       {PLACES.map((p) => {
         const active = current?.to === p.to;

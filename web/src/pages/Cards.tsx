@@ -14,7 +14,7 @@ import { LimitUsed } from "@/money/cards/LimitUsed";
 
 function CardRow({ card, bill }: { card: CardListItem; bill?: CardOut }) {
   return (
-    <Panel as="li" className="surface-enter flex flex-col gap-3">
+    <Panel as="li" className="surface-enter flex flex-col gap-3" style={{ viewTransitionName: `card-${card.card_id}` }}>
       <Link to={`/money/cards/${card.card_id}`} viewTransition className="flex min-h-11 flex-wrap items-center justify-between gap-x-4 gap-y-1 text-foreground no-underline hover:underline">
         <span className="text-card-title">{card.card_name}</span>
         <span className="text-body-sm text-muted-foreground">

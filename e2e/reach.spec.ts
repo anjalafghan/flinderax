@@ -112,7 +112,8 @@ const post = async (page: Page, url: string, data: unknown) => {
 test.describe("every feature is reachable by tapping from Today", () => {
   test.use({ viewport: PHONE });
 
-  test("money, me and people", async ({ page }) => {
+  // In thirds, side by side: together they are the longest walk in the suite. Every row is in exactly one.
+  for (const third of [0, 1, 2]) test(`money, me and people (${third + 1} of 3)`, async ({ page }) => {
     test.setTimeout(120_000);
     await register(page, uniqueName("reach"));
     await seedGold(page.request);
@@ -131,7 +132,7 @@ test.describe("every feature is reachable by tapping from Today", () => {
     await page.goto("/");
 
     const missing: string[] = [];
-    for (const [what, place, tab, steps, control] of FEATURES) {
+    for (const [what, place, tab, steps, control] of FEATURES.filter((_, i) => i % 3 === third)) {
       try {
         await from_today(page, place, tab, steps);
         await expect(control(page)).toBeVisible({ timeout: 5_000 });

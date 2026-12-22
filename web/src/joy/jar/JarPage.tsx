@@ -36,6 +36,12 @@ import {
   type Filters,
   type PickForm,
 } from "./form";
+import { burst } from "@/motion/fx";
+import { unfold } from "@/motion/paperfold";
+import { celebrate, erupt, openStage, type Stage } from "./stage";
+import { Prize } from "./Prize";
+import type { SceneDef } from "../keepsakes/scene-types";
+import { sceneFor } from "../keepsakes/scene-find";
 import HeartLayer, { type HeartHandle } from "./HeartLayer";
 import JarCanvas, { type JarHandle } from "./JarCanvas";
 import { buzz, finish, pose, reduced, set, springs, to } from "./motion";
@@ -81,6 +87,9 @@ const blankCard = (message: string): PickCard => ({
   plan: null,
 });
 
+/** The folded note in the air, by the slip's own kind: brighter than the paper it becomes. */
+const FLY: Record<string, string> = { home: "#FFD479", apart: "#C3B1F5", local: "#FFA98F", day_trip: "#9ADBA6", travel: "#93C5FD" };
+
 const TAUGHT = "joy.swipe-taught";
 const taught = () => {
   try {
@@ -112,6 +121,8 @@ export default function JarPage() {
   const [view, setView] = useState<View>({ kind: "none", key: 0 });
   const [busy, setBusy] = useState(false);
   const [arriving, setArriving] = useState(false);
+  /** The keepsake a date just kept will bring home, shown off once over the stamp. */
+  const [prize, setPrize] = useState<SceneDef | null>(null);
   const [shakeOn, setShakeOn] = useState(false);
   const [shakeLabel, setShakeLabel] = useState("or shake your phone");
   const [shakeAvailable, setShakeAvailable] = useState(false);
@@ -131,6 +142,8 @@ export default function JarPage() {
   const tagN = useRef<HTMLSpanElement>(null);
 
   const choreo = useMemo(() => createChoreo(), []);
+  const stage = useRef<Stage | null>(null);
+  const shows = useRef(0);
   const lock = useRef(false); // set synchronously: state is too late for a double tap
   const keyRef = useRef(0);
   const viewRef = useRef(view);
@@ -148,6 +161,7 @@ export default function JarPage() {
     const pending = timers.current;
     return () => {
       alive.current = false;
+      stage.current?.off();
       choreo.dispose();
       pending.forEach(clearTimeout);
     };
@@ -271,6 +285,8 @@ export default function JarPage() {
     p.style.removeProperty("--hold");
   };
   const unlock = () => {
+    stage.current?.off();
+    stage.current = null;
     release();
     lock.current = false;
     setArriving(false);
@@ -417,12 +433,12 @@ export default function JarPage() {
       ).then(() => ready(el, true));
       return;
     }
+    const big = shows.current === 0;
+    shows.current += 1;
+    // The first draw of a visit is the whole show; the next ones are quicker.
+    const speed = big ? 1 : 0.62;
     const p0 = h.at(from.x, from.y);
     const pm = h.mouth();
-    const r = el.getBoundingClientRect();
-    const cx = r.left + r.width / 2;
-    const cy = r.top + 10;
-    // the region grows as the slip unfolds, so the sentence below glides instead of jumping
     const held = p.classList.contains("is-holding")
       ? parseFloat(p.style.getPropertyValue("--hold")) || 0
       : 0;
@@ -430,93 +446,62 @@ export default function JarPage() {
     const overlap = -parseFloat(getComputedStyle(p).marginTop) || 0;
     const startH = held || Math.max(0, overlap - 14);
     const endH = p.offsetHeight;
-    const delay = 440;
-    const fl = document.createElement("div");
-    fl.className = "flyer";
-    fl.style.setProperty("--tint", `var(--tint-${from.setting || "local"})`);
+    const flight = 760 * speed;
+    const fly = document.createElement("div");
     if (p0 && pm) {
-      ghosts.current?.appendChild(fl);
-      const at = (x: number, y: number, rot: number, s: number) =>
-        `translate(${x - 17}px, ${y - 7}px) rotate(${rot}rad) scale(${s})`;
-      const k = (p0.s * 30) / 34;
+      stage.current?.beam(pm.x, pm.y);
+      erupt(pm.x, pm.y, big);
+      buzz(big ? [14, 40, 22] : 12);
+      fly.className = "note-fly";
+      fly.style.setProperty("--fly", FLY[from.setting] ?? FLY.local!);
+      const note = document.createElement("i");
+      fly.appendChild(note);
+      ghosts.current?.appendChild(fly);
+      const r = el.getBoundingClientRect();
+      const cx = r.left + r.width / 2;
+      const cy = Math.min(r.top + 60, innerHeight * 0.62);
+      const at = (x: number, y: number, k: number) => `translate(${x}px, ${y}px) scale(${k})`;
+      const peak = Math.max(90, pm.y - 130);
       choreo.track(
-        fl.animate(
+        fly.animate(
           [
-            { transform: at(p0.x, p0.y, from.a, k) },
-            { transform: at(pm.x, pm.y + 6, -0.15, k * 1.05), offset: 0.34 },
-            {
-              transform: at(pm.x + 6, pm.y - 46 * pm.s, -0.3, k * 1.7),
-              offset: 0.58,
-            },
-            {
-              transform: at(cx, cy, 0, Math.min(3, (r.width / 34) * 0.3)),
-              opacity: 1,
-              offset: 0.92,
-            },
-            {
-              transform: at(cx, cy, 0, Math.min(3, (r.width / 34) * 0.3)),
-              opacity: 0,
-            },
+            { transform: at(p0.x, p0.y, 0.4) },
+            { transform: at(pm.x, pm.y, 0.55), offset: 0.2, easing: "cubic-bezier(.1,.7,.3,1)" },
+            { transform: at((pm.x + cx) / 2, peak, 1.25), offset: 0.58, easing: "cubic-bezier(.6,0,.7,.6)" },
+            { transform: at(cx, cy, 1.9), opacity: 1, offset: 0.97 },
+            { transform: at(cx, cy, 2), opacity: 0 },
           ],
-          {
-            duration: 560,
-            easing: "cubic-bezier(.33,.7,.25,1)",
-            fill: "forwards",
-          },
+          { duration: flight, fill: "forwards" },
         ),
       );
-      choreo.later(() => fl.remove(), 620);
+      choreo.track(
+        note.animate(
+          [{ transform: "rotate3d(1,.4,.2,0deg)" }, { transform: "rotate3d(1,.4,.2,720deg)" }],
+          { duration: flight, easing: "cubic-bezier(.2,.6,.4,1)", fill: "forwards" },
+        ),
+      );
     }
     choreo.track(
       p.animate(
         [
           { height: `${startH}px` },
-          {
-            height: `${startH}px`,
-            offset: delay / (delay + 480),
-            easing: "cubic-bezier(.3,.7,.2,1)",
-          },
+          { height: `${startH}px`, offset: 0.55, easing: "cubic-bezier(.3,.7,.2,1)" },
           { height: `${endH}px` },
         ],
-        { duration: delay + 480 },
+        { duration: flight + 520 * speed },
       ),
     );
-    if (cover)
-      choreo.track(
-        cover.animate(
-          [{ opacity: 1 }, { opacity: 1, offset: 0.5 }, { opacity: 0 }],
-          { duration: 480, delay, fill: "both" },
-        ),
-      );
-    const a = choreo.track(
-      el.animate(
-        [
-          {
-            transform: "translateY(-4px) scale(.3, .05) rotate(-3deg)",
-            opacity: 0,
-          },
-          { opacity: 1, offset: 0.08 },
-          {
-            transform: "translateY(-4px) scale(1, .06) rotate(-1.6deg)",
-            offset: 0.38,
-          },
-          {
-            transform:
-              "perspective(1200px) rotateX(-28deg) scale(1, .7) rotate(-1deg)",
-            offset: 0.66,
-          },
-          { transform: "rotate(-.8deg)", opacity: 1 },
-        ],
-        {
-          duration: 480,
-          delay,
-          easing: "cubic-bezier(.2,.8,.2,1)",
-          fill: "backwards",
-        },
-      ),
-    );
-    void finished(a).then(() => {
-      fl.remove();
+    if (cover) cover.style.visibility = "hidden"; // React owns it: hidden, never removed
+    // Beside the real card, so its copies take the same paper and colours.
+    const folded = unfold(el, p.closest<HTMLElement>(".jar-page") ?? p, { delay: flight * 0.9, speed, tint: FLY[from.setting] ?? FLY.local! });
+    folded?.animations.forEach((a) => choreo.track(a));
+    void (folded ? folded.done : choreo.wait(flight)).then(() => {
+      fly.remove();
+      if (!alive.current) return;
+      if (big) {
+        const r = el.getBoundingClientRect();
+        burst({ x: r.left + r.width / 2, y: r.top + 20, n: 22, colors: ["#FFF1C9", "#FFFFFF"], kinds: ["spark"], power: 420, spread: 85, size: 7, gravity: 300, life: 0.6 });
+      }
       ready(el, true);
     });
   };
@@ -555,6 +540,12 @@ export default function JarPage() {
       buzz(12);
       const sr = stamp.getBoundingClientRect();
       hearts.current?.burst(sr.left + sr.width / 2, sr.top + sr.height / 2);
+      if (ghosts.current) celebrate(ghosts.current, sr.left + sr.width / 2, sr.top + sr.height / 2);
+      if (!reduced())
+        rootRef.current?.querySelector(".jar-main")?.animate(
+          [{ transform: "none" }, { transform: "translate(-7px, 5px)" }, { transform: "translate(6px, -4px)" }, { transform: "translate(-3px, 2px)" }, { transform: "none" }],
+          { duration: 260 },
+        );
       if (!reduced()) {
         set(el, { y: 4 });
         choreo.trackSpring(to(el, { y: 0, config: springs.boing }), () =>
@@ -571,17 +562,23 @@ export default function JarPage() {
       ).then(end);
       return;
     }
-    set(stamp, { x: 14, y: -46, s: 1.9, r: -8, o: 0 });
+    // The button is at the foot of a long card: bring the stamp's place into view before it lands.
+    const box = stamp.getBoundingClientRect();
+    if (box.top < 90 || box.bottom > innerHeight - 120) {
+      const y = scrollY + box.top - innerHeight * 0.3;
+      window.scrollTo({ top: Math.max(0, y), behavior: "instant" });
+    }
+    set(stamp, { x: 24, y: -150, s: 4.2, r: -26, o: 0 });
     const thump = to(stamp, {
       x: 0,
       y: 0,
       s: 1,
       r: 0,
       o: 1,
-      config: springs.boing,
+      config: { tension: 420, friction: 21 },
     });
     choreo.trackSpring(thump, () => finish(stamp));
-    choreo.later(land, 320);
+    choreo.later(land, 170);
     // The boing rings for a while: don't hold the buttons for all of it.
     void Promise.race([thump, choreo.wait(700)])
       .then(() => choreo.wait(300))
@@ -619,11 +616,11 @@ export default function JarPage() {
       matchDelay.current = 0;
       setFilters(relaxTo);
     }
-    const stage = jarEl.current;
-    if (stage) {
-      const top = stage.getBoundingClientRect().top;
+    const glass = jarEl.current;
+    if (glass) {
+      const top = glass.getBoundingClientRect().top;
       if (top < 40 || top > innerHeight * 0.5)
-        stage.scrollIntoView({
+        glass.scrollIntoView({
           block: "start",
           behavior: reduced() ? "auto" : "smooth",
         });
@@ -633,12 +630,18 @@ export default function JarPage() {
       hold();
       void foldAway(old);
     }
+    if (!reduced() && ghosts.current) stage.current = openStage(ghosts.current);
     h?.openLid(true);
     h?.shake();
+    if (shows.current === 0 && !reduced()) {
+      buzz([8, 60, 8, 60, 14]);
+      choreo.later(() => h?.shake(), 330);
+      choreo.later(() => h?.jostle(1), 330);
+    }
     try {
       const [card] = await Promise.all([
         jarApi.pick(form),
-        choreo.wait(reduced() ? 0 : 340),
+        choreo.wait(reduced() ? 0 : shows.current === 0 ? 680 : 340),
       ]);
       if (!alive.current) return;
       if (card.activity) {
@@ -664,6 +667,9 @@ export default function JarPage() {
       if (!alive.current) return;
       show("done", { ...card, stamp_date: stampDate(card.stamp_date) });
       buzz([10, 60, 16]);
+      // Never for a surprise: the shape alone could give it away.
+      const kept = v.card.activity;
+      if (!reduced() && !card.surprise && !o.surprise) setPrize(sceneFor(kept.title, (kept.times_done ?? 0) + 1));
     } catch {
       if (!alive.current) return;
       show("note", blankCard("The stamp stuck for a second. Try that again?"));
@@ -1137,6 +1143,7 @@ export default function JarPage() {
       />
       {/* Things that fly or fold live inside the page, never on <body>, so they keep the .joy tokens. */}
       <div ref={ghosts} aria-hidden="true" />
+      {prize && <Prize scene={prize} onDone={() => setPrize(null)} />}
       <HeartLayer handle={hearts} />
     </div>
   );
