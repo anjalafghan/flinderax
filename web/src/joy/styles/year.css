@@ -1,24 +1,4 @@
 /* Ported from Joy static/year.css; scoped to .joy so it can't reach the rest of Flinderax. */
-@keyframes y-twinkle {
-  0%,
-  100% {
-    opacity: 0.35;
-  }
-  50% {
-    opacity: 1;
-  }
-}
-@keyframes y-drift {
-  0%,
-  100% {
-    transform: translate(0, 0);
-    opacity: 0.5;
-  }
-  50% {
-    transform: translate(5px, -12px);
-    opacity: 1;
-  }
-}
 /* ── motion ──────────────────────────────────────────────── */
 @keyframes y-settle {
   from {
@@ -110,42 +90,6 @@
   }
   .y-stage {
     position: relative;
-  }
-  /* ── after dark: fairy lights over the page ──────────────── */
-  .y-sky {
-    display: none;
-  }
-  :where(.dark) & {
-    .y-sky {
-      display: block;
-      position: absolute;
-      top: -8px;
-      left: 50%;
-      width: 100vw;
-      height: 110px;
-      margin-left: -50vw;
-      overflow: hidden;
-      pointer-events: none;
-    }
-    .y-sky svg {
-      position: absolute;
-      left: 50%;
-      top: 0;
-      margin-left: -640px;
-    }
-  }
-  .y-wire {
-    fill: none;
-    stroke: #3a3346;
-    stroke-width: 1.5;
-  }
-  .y-bulbs {
-    fill: #ffd58a;
-  }
-  /* Gradient glows, not blur filters: a filter re-rasterises on every twinkle frame. */
-  .y-bulb {
-    fill: url(#y-bulb-glow);
-    animation: y-twinkle 2.8s ease-in-out var(--d, 0s) infinite;
   }
   /* ── other years ─────────────────────────────────────────── */
   .y-years {
@@ -296,100 +240,6 @@
     background: var(--stamp);
     box-shadow: inset 0 0 0 3px
       color-mix(in srgb, var(--stamp-ink) 25%, transparent);
-  }
-  /* the jar: glass outline in ink by day; by night it glows and the fireflies come out */
-  .y-jar {
-    --jar-line: color-mix(in srgb, var(--ink) 45%, transparent);
-    flex: none;
-    width: clamp(150px, 40vw, 260px);
-    height: auto;
-    margin: 0 clamp(0px, 2vw, 24px) 0 auto;
-    overflow: visible;
-  }
-  .y-jar-glow {
-    opacity: 0;
-  }
-  .y-jar-shadow {
-    fill: #000;
-    opacity: 0.12;
-  }
-  .y-jar-glass {
-    fill: #ffe6b8;
-    opacity: 0.07;
-  }
-  .y-jar-line {
-    fill: none;
-    stroke: var(--jar-line);
-    stroke-width: 2.5;
-  }
-  .y-jar-shine {
-    fill: none;
-    stroke: var(--jar-line);
-    stroke-opacity: 0.5;
-    stroke-width: 6;
-    stroke-linecap: round;
-  }
-  .y-jar-shine-s {
-    stroke-width: 4;
-  }
-  .y-jar-hole {
-    fill: var(--paper);
-  }
-  .y-jar-tag {
-    font: 700 21px var(--font-hand);
-    fill: #7a1c13;
-  }
-  .y-jar-slip rect {
-    fill: #f2cfc6;
-  }
-  .y-jar-slip line {
-    stroke: #000;
-    stroke-opacity: 0.15;
-  }
-  .y-jar-slip[data-kind="home"] rect {
-    fill: #f3dfa2;
-  }
-  .y-jar-slip[data-kind="apart"] rect {
-    fill: #d8c8ec;
-  }
-  .y-jar-slip[data-kind="day_trip"] rect {
-    fill: #cfe0c3;
-  }
-  .y-jar-slip[data-kind="travel"] rect {
-    fill: #b9d3e6;
-  }
-  .y-jar-slip:nth-child(3n) rect {
-    filter: brightness(1.05);
-  }
-  .y-flies {
-    fill: #ffe7a3;
-    display: none;
-  }
-  .y-fly {
-    fill: url(#y-fly-glow);
-    transform-box: fill-box;
-    animation: y-drift 5.5s ease-in-out var(--d, 0s) infinite;
-  }
-  :where(.dark) & {
-    .y-jar {
-      --jar-line: rgba(243, 230, 210, .55);
-    }
-    .y-jar-glow {
-      opacity: 1;
-    }
-    .y-jar-shadow {
-      opacity: 0.4;
-    }
-    .y-jar-shine {
-      stroke: #fff;
-      stroke-opacity: 0.32;
-    }
-    .y-jar-shine-s {
-      stroke-opacity: 0.25;
-    }
-    .y-flies {
-      display: inline;
-    }
   }
   /* ── the spread: two pages of grid paper, ring-bound ─────── */
   .y-spread {

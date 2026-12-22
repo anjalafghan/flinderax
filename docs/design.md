@@ -192,6 +192,10 @@ Show in Us, restraint in Money. All of it is the browser's own (CSS, Web Animati
 - **Paper folds where the finger is** (`curl.ts`): the held point of the edge stays under the finger, the fold is the line half way
   back to where it lay, with a small round roll, the print showing faintly through its back and a soft shadow either side. The
   binding never lets go. Only transforms move, and what turns is a copy, so live pages are never touched.
+- **Lights and the jar over it** (`joy/year/Lights.tsx`, `joy/year/jar/`): glass bulbs on a wire from edge to edge, which come on one after
+  another; and a glass jar with a folded paper for every date (`tumble.ts` is the falling and piling up, pure and tested; `papers.ts`
+  draws them on one canvas that stops when they lie still). Tap it or shake it. Glows are gradients that fade to nothing before
+  their box ends, never a blur, and only turn, shift or fade.
 - **Rooms** (`[data-room]`, `year/book/useEye.ts`): the museum's shelves show their tops or undersides by where your eyes are, and
   the photo wall's prints swing with the scroll. Nothing runs while the page is still.
 - **Pieces that fly** come from `burst` (`motion/fx.ts`): one canvas, gone when the last one lands.

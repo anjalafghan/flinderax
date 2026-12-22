@@ -232,7 +232,3 @@
 @media (hover: hover) {
   .joy .y-photos[data-room] .y-polaroid figure:hover { scale: 1.04; }
 }
-
-/* ── the jar: tap it and it rattles ── */
-.joy .y-jar-tap { flex: none; margin: 0 0 0 auto; padding: 0; border: 0; background: none; color: inherit; cursor: pointer; transform-origin: 50% 92%; -webkit-tap-highlight-color: transparent; }
-.joy .y-jar-tap:focus-visible { outline: 2px solid var(--stamp); outline-offset: 4px; border-radius: 12px; }

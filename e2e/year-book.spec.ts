@@ -83,6 +83,15 @@ for (const [size, viewport] of [["a phone", { width: 375, height: 812 }], ["a wi
 
     // Nothing runs off the side, and the jar can be shaken.
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
-    await page.getByRole("button", { name: /^Shake the jar/ }).click();
+    const jar = page.getByRole("button", { name: /^Shake the jar: 2 folded slips/ });
+    await jar.scrollIntoViewIfNeeded();
+    const glass = (await jar.boundingBox())!;
+    await page.mouse.move(glass.x + glass.width / 2, glass.y + glass.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(glass.x + glass.width / 2 - 60, glass.y + glass.height / 2, { steps: 5 });
+    await expect(jar).toHaveClass(/is-held/);
+    await page.mouse.up();
+    await expect(jar).not.toHaveClass(/is-held/);
+    await jar.click({ force: true });
     expect(errors).toEqual([]);
   });

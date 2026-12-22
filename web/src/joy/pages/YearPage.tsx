@@ -3,7 +3,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { getYear, getYearGo, yearKeys, type YearView } from "../year/api";
-import { Defs, Jar, Lights } from "../year/Decor";
+import { Defs } from "../year/Decor";
+import { Lights } from "../year/Lights";
+import { YearJar } from "../year/jar/YearJar";
 import { YearStory } from "../year/YearStory";
 import { BestNight, Cost, Doodles, KindsSec, Rhythm } from "../year/Album";
 import { Book, type PageDef } from "../year/book/Book";
@@ -18,8 +20,8 @@ import { useWide } from "../year/book/useWide";
 import { PhotoViewer } from "../components/PhotoViewer";
 import { SharePanel } from "../year/SharePanel";
 import { MAX_PHOTOS } from "../year/layout";
-import { burst, PAPERS } from "@/motion/fx";
-import { dealIn, dropSlips, rattle } from "../year/motion";
+import { burst } from "@/motion/fx";
+import { dealIn, stirLights } from "../year/motion";
 import { ApiError } from "../api";
 import { mapGoTo } from "../paths";
 import { errText } from "../components/useBusy";
@@ -158,7 +160,6 @@ function Year({ v }: { v: YearView }) {
   }, [hash]);
   useEffect(() => {
     if (!stage.current) return;
-    dropSlips(stage.current);
     dealIn(stage.current, year);
   }, [year]);
 
@@ -253,19 +254,15 @@ function Year({ v }: { v: YearView }) {
             </p>
           )}
         </div>
-        <button
-          type="button"
-          className="y-jar-tap"
-          aria-label={dates > 0 ? `Shake the jar: ${dates} ${plural(dates, "slip", "slips")} in ${year}` : "Shake the empty jar"}
-          onClick={(e) => {
-            rattle(e.currentTarget);
-            if (dates === 0) return;
-            const r = e.currentTarget.getBoundingClientRect();
-            burst({ x: r.left + r.width * 0.46, y: r.top + r.height * 0.2, n: 26, colors: PAPERS, kinds: ["paper", "heart"], power: 520, spread: 70, size: 13 });
+        <YearJar
+          year={year}
+          dates={v.keepsakes}
+          onShake={(jar) => {
+            const r = jar.getBoundingClientRect();
+            if (stage.current) stirLights(stage.current, r.left + r.width / 2);
+            if (dates > 0) burst({ x: r.left + r.width / 2, y: r.top + r.height * 0.3, n: 18, colors: ["#FFE7A3", "#FFD479", "#FFF6DC"], kinds: ["spark"], power: 420, spread: 120, size: 9, gravity: 260, life: 1.5 });
           }}
-        >
-          <Jar year={year} dates={dates} slips={v.jar_slips} />
-        </button>
+        />
       </header>
 
       {dates === 0 ? (

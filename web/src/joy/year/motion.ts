@@ -30,44 +30,18 @@ export function dealIn(root: ParentNode, seed: number): void {
     });
 }
 
-/** A slip per date drops into the jar's mouth. */
-export function dropSlips(root: ParentNode): void {
+/** The jar shaken: a gust goes along the string of lights, out from over the jar. */
+export function stirLights(root: ParentNode, from: number): void {
   if (reduced()) return;
-  root.querySelectorAll<SVGGElement>(".y-jar-slip").forEach((g, i) => {
-    if (typeof g.animate !== "function") return;
-    g.animate(
-      [
-        { translate: "0 -230px", opacity: 0 },
-        { translate: "0 0", opacity: 1 },
-      ],
-      {
-        duration: 520,
-        delay: 450 + i * 110,
-        easing: "cubic-bezier(.3,.7,.3,1.15)",
-        fill: "backwards",
-      },
-    );
-  });
-}
-
-/** The jar shaken: it rocks on its foot and every slip inside hops. */
-export function rattle(jar: HTMLElement): void {
-  if (reduced() || typeof jar.animate !== "function") return;
-  jar.animate(
-    [0, -7, 6, -5, 3.5, -1.5, 0].map((deg) => ({ transform: `rotate(${deg}deg)` })),
-    { duration: 720, easing: "ease-in-out" },
-  );
-  jar.querySelectorAll<SVGGElement>(".y-jar-slip").forEach((g) => {
-    const up = 40 + Math.random() * 90;
-    const x = Math.random() * 44 - 22;
-    g.animate(
-      [
-        { translate: "0 0", rotate: "0deg", easing: "cubic-bezier(.1,.7,.4,1)" },
-        { translate: `${x}px ${-up}px`, rotate: `${x * 5}deg`, offset: 0.4, easing: "cubic-bezier(.6,0,.9,.5)" },
-        { translate: `${x * 0.3}px 0`, rotate: `${x * 0.8}deg`, offset: 0.82 },
-        { translate: "0 0", rotate: "0deg" },
-      ],
-      { duration: 760 + Math.random() * 320, delay: Math.random() * 90 },
+  root.querySelectorAll<HTMLElement>(".yl-at").forEach((at) => {
+    const bulb = at.firstElementChild as HTMLElement | null;
+    if (!bulb || typeof bulb.animate !== "function") return;
+    const off = at.getBoundingClientRect().left - from;
+    const far = Math.min(1, Math.abs(off) / 900);
+    const swing = (24 - 15 * far) * (off < 0 ? 1 : -1);
+    bulb.animate(
+      [0, 1, -0.72, 0.46, -0.27, 0.12, 0].map((k) => ({ transform: `rotate(${(swing * k).toFixed(1)}deg)` })),
+      { duration: 2100, delay: far * 620, easing: "ease-in-out", composite: "add" },
     );
   });
 }
