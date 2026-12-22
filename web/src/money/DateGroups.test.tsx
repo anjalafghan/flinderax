@@ -1,10 +1,24 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { useState } from "react";
 import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 
 import type { ConfirmOut, DateGroup } from "@/services/generated";
 import { renderPage } from "@/test/page";
-import { DateGroups } from "./DateGroups";
+import { DateGroupAsk, DoneLine, type Linked } from "./DateGroups";
+import { useDateGroups } from "./api";
 import { dayRange } from "./format";
+
+/** The groups as `ToReview` asks them, with the line a confirm leaves. */
+function DateGroups() {
+  const [done, setDone] = useState<Linked | null>(null);
+  const groups = useDateGroups().data?.groups ?? [];
+  return (
+    <>
+      {done && <DoneLine done={done} />}
+      {groups.map((g) => <DateGroupAsk key={g.first_day} g={g} onDone={setDone} />)}
+    </>
+  );
+}
 
 const realFetch = globalThis.fetch;
 
@@ -60,12 +74,11 @@ describe("Was this one date?", () => {
   test("asks with the total, Dates rows ticked and card rows not", async () => {
     serve([group]);
     renderPage(<DateGroups />);
-    expect(await screen.findByRole("heading", { name: "Was this one date?" })).toBeTruthy();
-    expect(screen.getByText("2 Dates payments on 12–13 Dec, ₹5,500")).toBeTruthy();
+    expect(await screen.findByText("2 Dates payments on 12–13 Dec, ₹5,500")).toBeTruthy();
     expect(screen.getByText("Card payments those days (cards carry no note): were any part of it?")).toBeTruthy();
-    expect(box(/CAFE EXAMPLE/).checked).toBe(true);
-    expect(box(/CINEMA EXAMPLE/).checked).toBe(true);
-    expect(box(/DINER EXAMPLE/).checked).toBe(false);
+    expect(box(/Cafe Example/).checked).toBe(true);
+    expect(box(/Cinema Example/).checked).toBe(true);
+    expect(box(/Diner Example/).checked).toBe(false);
     expect(screen.getByRole("button", { name: "Yes, one date" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Not one date" })).toBeTruthy();
   });
@@ -85,7 +98,7 @@ describe("Was this one date?", () => {
   test("a ticked card payment and a typed title go with it", async () => {
     serve([group], { status: 200, body: { ...confirmed, total_paise: 650_000, linked: 3 } });
     renderPage(<DateGroups />);
-    fireEvent.click(await screen.findByRole("checkbox", { name: /DINER EXAMPLE/ }));
+    fireEvent.click(await screen.findByRole("checkbox", { name: /Diner Example/ }));
     fireEvent.change(screen.getByRole("textbox", { name: "Name of the date" }), { target: { value: "Our anniversary" } });
     fireEvent.click(screen.getByRole("button", { name: "Yes, one date" }));
     await waitFor(() => expect(posts.length).toBe(1));
@@ -141,12 +154,12 @@ describe("Was this one date?", () => {
     const walk = screen.getByRole("radio", { name: /A walk/ }) as HTMLInputElement;
     expect(walk.disabled).toBe(true);
     expect(screen.getByText("Select only payments from 12 Dec")).toBeTruthy();
-    fireEvent.click(box(/CINEMA/));
+    fireEvent.click(box(/Cinema/));
     expect(walk.disabled).toBe(false);
     fireEvent.click(walk);
     const yes = screen.getByRole("button", { name: "Yes, one date" }) as HTMLButtonElement;
     expect(yes.disabled).toBe(false);
-    fireEvent.click(box(/CINEMA/));
+    fireEvent.click(box(/Cinema/));
     expect(yes.disabled).toBe(true);
   });
 
@@ -163,11 +176,11 @@ describe("Was this one date?", () => {
     serve([twins], { status: 200, body: confirmed });
     renderPage(<DateGroups />);
     expect((await screen.findAllByText("Typed by hand and sent by the bank: one payment, tick one")).length).toBe(2);
-    expect(box(/HAND EXAMPLE/).checked).toBe(true);
-    expect(box(/TEXT EXAMPLE/).checked).toBe(false);
-    fireEvent.click(box(/TEXT EXAMPLE/));
-    expect(box(/TEXT EXAMPLE/).checked).toBe(true);
-    expect(box(/HAND EXAMPLE/).checked).toBe(false);
+    expect(box(/Hand Example/).checked).toBe(true);
+    expect(box(/Text Example/).checked).toBe(false);
+    fireEvent.click(box(/Text Example/));
+    expect(box(/Text Example/).checked).toBe(true);
+    expect(box(/Hand Example/).checked).toBe(false);
     fireEvent.click(screen.getByRole("button", { name: "Yes, one date" }));
     await waitFor(() => expect(posts.length).toBe(1));
     expect((posts[0]!.body as { txn_ids: string[] }).txn_ids).toEqual(["t1"]);
@@ -193,8 +206,8 @@ describe("Was this one date?", () => {
   test("with nothing ticked there is nothing to confirm", async () => {
     serve([group]);
     renderPage(<DateGroups />);
-    fireEvent.click(await screen.findByRole("checkbox", { name: /CAFE EXAMPLE/ }));
-    fireEvent.click(box(/CINEMA EXAMPLE/));
+    fireEvent.click(await screen.findByRole("checkbox", { name: /Cafe Example/ }));
+    fireEvent.click(box(/Cinema Example/));
     expect((screen.getByRole("button", { name: "Yes, one date" }) as HTMLButtonElement).disabled).toBe(true);
   });
 

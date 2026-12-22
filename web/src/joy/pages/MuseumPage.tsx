@@ -3,10 +3,11 @@
 // still in the jar, so you can see what each slip will bring home.
 import { MoreList } from "../components/MoreList";
 import { JarLoading } from "../components/JarLoading";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { getSlips, keys } from "../api";
+import { norm } from "../slips";
 import { getKept, keptKey } from "../kept/api";
 import { todayIst } from "@/utils/day";
 import type { KeptView } from "../kept/types";
@@ -61,6 +62,11 @@ export default function MuseumPage() {
     [slips.data],
   );
   const waiting = jar.reduce((n, g) => n + g.items.length, 0);
+  const [query, setQuery] = useState("");
+  const q = norm(query).trim();
+  const has = (...words: string[]) => norm(words.join(" ")).includes(q);
+  const onShow = display.filter(({ h, scene }) => has(h.title, scene.name));
+  const inJar = jar.map((g) => ({ ...g, items: g.items.filter(({ a, scene }) => has(a.title, scene!.name)) })).filter((g) => g.items.length > 0);
 
   if (kept.isPending || slips.isPending)
     return (
@@ -96,6 +102,10 @@ export default function MuseumPage() {
         {total > 0 && (
           <progress className="mu-bar" aria-label={`${display.length} of ${total} keepsakes collected`} value={display.length} max={total} />
         )}
+        {total > 0 && (
+          <input type="search" className="mu-search" aria-label="Search the museum" placeholder="Search keepsakes and dates" autoComplete="off" value={query} onChange={(e) => setQuery(e.target.value)} />
+        )}
+        {q && onShow.length === 0 && inJar.length === 0 && <p role="status">Nothing in the museum matches “{query.trim()}”.</p>}
       </header>
 
       <section className="mu-room" aria-labelledby="mu-display-h">
@@ -109,7 +119,7 @@ export default function MuseumPage() {
           </p>
         ) : (
           <ol className="mu-cases">
-            {display.map(({ h, scene }, i) => (
+            {onShow.map(({ h, scene }, i) => (
               <li
                 key={h.id}
                 className="mu-case"
@@ -156,7 +166,7 @@ export default function MuseumPage() {
             ))}
           </ol>
         )}
-        {plain > 0 && (
+        {plain > 0 && !q && (
           <p className="mu-plain">
             …and {plain} more {plain === 1 ? "date" : "dates"} kept with a
             stamp, waiting for a keepsake of {plain === 1 ? "its" : "their"}{" "}
@@ -165,13 +175,13 @@ export default function MuseumPage() {
         )}
       </section>
 
-      {jar.length > 0 && (
+      {inJar.length > 0 && (
         <section className="mu-room mu-jar" aria-labelledby="mu-jar-h">
           <h2 id="mu-jar-h" className="mu-h">
             Still in the jar
           </h2>
           <p className="mu-sub">What each slip brings home, once we keep it.</p>
-          {jar.map((g) => (
+          {inJar.map((g) => (
             <div key={g.key} className="mu-group">
               <h3 className="mu-group-h">
                 {g.label} <span>{g.items.length}</span>

@@ -1,7 +1,7 @@
 import { type Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
 import { IST, post, seedGold } from "./gold";
-import { register, startJar, uniqueName } from "./helpers";
+import { register, reviewUntil, startJar, uniqueName } from "./helpers";
 
 // Round 2 mounted, on a phone (375 x 812): Today's pots, the fixed payments editor, "Just spending"
 // with its Undo, an HDFC row re-filed as a date, a pasted bank text, and at 375 px on every new or
@@ -160,7 +160,7 @@ test("Just spending from Kotak, then Undo from the toast, opens the question aga
   const { gold } = await setUp(page);
   await page.goto("/money");
   const question = page.locator("article").filter({ hasText: new RegExp(`₹31,870 to .* on ${gold.short}\\. What was it\\?`) });
-  await expect(question).toBeVisible();
+  await reviewUntil(page, question);
   const [answered] = await Promise.all([
     page.waitForResponse((r) => r.url().endsWith("/api/money/questions/answer")),
     question.getByRole("button", { name: "Just spending" }).click(),
@@ -174,6 +174,7 @@ test("Just spending from Kotak, then Undo from the toast, opens the question aga
   ]);
   expect(cleared.ok(), await cleared.text()).toBe(true);
   const open = page.locator("article").filter({ hasText: new RegExp(`₹31,870 to .* on ${gold.short}\\. What was it\\?`) });
+  await reviewUntil(page, open);
   await expect(open.getByRole("button", { name: "Just spending" })).toBeVisible();
 });
 
@@ -225,8 +226,8 @@ test("a text joy can't read is listed with a way to dismiss it", async ({ page }
   const sent = await page.request.post("/api/hook/ingest", { headers: { "x-ingest-key": key }, data: { text: "Statement of your account is ready for download. Visit the branch." } });
   expect(sent.ok(), await sent.text()).toBe(true);
   await page.goto("/money");
-  const unread = page.getByRole("heading", { name: /texts? joy couldn't read/ });
-  await expect(unread).toBeVisible();
+  const unread = page.getByText(/^Joy couldn't read this text from/);
+  await reviewUntil(page, unread);
   await expectNoSidewaysScroll(page, "Money with an unread text");
   await page.getByRole("button", { name: /Dismiss/ }).first().click();
   await expect(unread).toHaveCount(0);

@@ -4,7 +4,7 @@
 import { useQuery } from "@tanstack/react-query";
 
 import api from "@/services/api";
-import type { Categorized, CategorizePayee, Created, CreateTxn, PayeeList, RememberedPayee, SetPayeeRule, SpendingBreakdown, TxnId, TxnRow, UpdateResult, UpdateTxn } from "@/services/generated";
+import type { Categorized, CategorizePayee, Created, CreateTxn, FileTxns, PayeeList, RememberedPayee, SetPayeeRule, SpendingBreakdown, TxnId, TxnRow, UpdateResult, UpdateTxn } from "@/services/generated";
 import { moneyKeys, useWrite } from "../api";
 
 export const txnKeys = {
@@ -34,6 +34,8 @@ export const usePayees = () =>
 const refreshed = [txnKeys.all, moneyKeys.accounts, moneyKeys.groups, moneyKeys.cards] as const;
 
 export const useUpdateTxn = () => useWrite<UpdateTxn, UpdateResult>("/api/ingest/transactions/update", refreshed);
+/** Files several rows under one category: all of them or none. */
+export const useFileTxns = () => useWrite<FileTxns, UpdateResult>("/api/ingest/transactions/file", refreshed);
 export const useCreateTxn = () => useWrite<CreateTxn, Created>("/api/ingest/transactions/create", refreshed);
 /** Files every one of a payee's listed rows (and remembers the payee when asked). */
 export const useCategorizePayee = () => useWrite<CategorizePayee, Categorized>("/api/ingest/payees/categorize", refreshed);
@@ -43,13 +45,6 @@ export const useDeleteTxn = () => useWrite<TxnId>("/api/ingest/transactions/dele
 export const useRules = () => useQuery({ queryKey: txnKeys.rules, queryFn: () => api.get<RememberedPayee[]>("/api/ingest/rules").then((r) => r.data) });
 export const useSetRule = () => useWrite<SetPayeeRule, RememberedPayee>("/api/ingest/rules/set", [txnKeys.rules]);
 export const useForgetRule = () => useWrite<{ pattern: string }>("/api/ingest/rules/forget", [txnKeys.rules]);
-
-/** "2026-11" moved by `by` months. */
-export function shiftMonth(month: string, by: number): string {
-  const [y, m] = month.split("-").map(Number);
-  const i = y! * 12 + (m! - 1) + by;
-  return `${Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, "0")}`;
-}
 
 /** Which kind of row it is, as its chip says (preflight M13: a statement is `on_statement`). */
 export function sourceLabel(t: Pick<TxnRow, "source" | "on_statement">): string {

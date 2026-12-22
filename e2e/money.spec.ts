@@ -1,5 +1,5 @@
 import { expect, test } from "./fixtures";
-import { register, uniqueName } from "./helpers";
+import { register, reviewUntil, uniqueName } from "./helpers";
 import { seedGold } from "./gold";
 
 test("Kotak's gap, explained, answered and gone; a typed balance is checked", async ({ page }) => {
@@ -27,6 +27,7 @@ test("Kotak's gap, explained, answered and gone; a typed balance is checked", as
   // Answer the ₹31,870 as Invested: it took goal money, the gap goes, a goal is drawn on.
   await page.goto("/money");
   const question = page.locator("article").filter({ hasText: new RegExp(`₹31,870 to .* on ${gold.short}\\. What was it\\?`) });
+  await reviewUntil(page, question);
   await question.getByRole("button", { name: "Saved or invested" }).click();
   await question.getByRole("combobox", { name: "How it was saved" }).selectOption("invested");
   const [answered] = await Promise.all([

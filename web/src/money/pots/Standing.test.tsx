@@ -57,7 +57,9 @@ test("Today says a shortage once: in the card, not again as an alert", async () 
     },
   });
   renderPage(<TodayPage />);
-  await screen.findByText("1 withdrawal from Kotak to explain");
+  await screen.findByText("A fresh week.");
+  // Questions are asked by "To review", not listed as links.
+  expect(screen.queryByText("1 withdrawal from Kotak to explain")).toBeNull();
   expect(screen.queryByText(/tap to see why/)).toBeNull();
   expect(screen.getAllByRole("link", { name: /isn't in the bank yet/ })).toHaveLength(1);
   expect(screen.getByRole("button", { name: "Can I afford…?" })).toBeTruthy();

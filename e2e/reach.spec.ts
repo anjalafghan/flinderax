@@ -2,7 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 
 import { expect, test } from "./fixtures";
 import { seedGold } from "./gold";
-import { PASSWORD, register, uniqueName } from "./helpers";
+import { PASSWORD, register, reviewUntil, uniqueName } from "./helpers";
 
 // Every feature a person can use has a control they can reach by tapping, starting from Today:
 // the main menu, then the place's tab, then any link or "More" on the page. No URL is typed after
@@ -27,10 +27,13 @@ const FEATURES: Feature[] = [
   ["see the Goals box", "Today", null, [], btn(/^Goals:/)],
   ["see the Savings box", "Today", null, [], btn(/^Savings:/)],
   ["see where the money is", "Today", null, [], (p) => p.getByRole("main").getByRole("list", { name: "What it is kept for" })],
+  ["answer what waits, one at a time", "Today", null, [], btn("Later, show the next one")],
   // Money
   ["read a bank text", "Money", "Overview", [], btn("Read")],
   ["say what money that came in was", "Money", "Overview", [], btn("Save it")],
   ["see and change the payees joy remembers", "Money", "Spending", [{ link: "Sort by payee" }], (p) => p.getByRole("main").getByRole("region", { name: "Payees joy remembers" })],
+  ["file several payments together", "Money", "Spending", [{ button: "Choose several" }], btn("File")],
+  ["see bills on a month calendar", "Money", "Budget", [{ button: "Month" }], (p) => p.getByRole("group", { name: /^Bills in / })],
   ["add a card EMI", "Money", "Cards", [{ link: /Example Card/ }], btn("Add an EMI")],
   ["record what the card app says", "Money", "Cards", [{ link: /Example Card/ }], btn(/^(Record|Type them in)$/)],
   ["add an account", "Money", "Accounts", [{ link: "Add an account" }], form("Add account")],
@@ -54,7 +57,7 @@ const FEATURES: Feature[] = [
   ["add income", "Money", "Budget", [{ link: "Pay and settings" }], btn("Add income")],
   ["edit income", "Money", "Budget", [{ link: "Pay and settings" }], btn("Edit Salary")],
   ["remove income", "Money", "Budget", [{ link: "Pay and settings" }], btn("Remove Salary")],
-  ["change the money settings", "Money", "Budget", [{ link: "Pay and settings" }], btn("Save settings")],
+  ["change a money setting", "Money", "Budget", [{ link: "Pay and settings" }, { button: /^Months start on the 1st/ }], btn("Save")],
   ["find accounts from Pay and settings", "Money", "Budget", [{ link: "Pay and settings" }], link("Money › Accounts")],
   // Me
   ["tick a gym day", "Me", "This week", [], btn("Gym on Monday")],
@@ -275,8 +278,8 @@ test.describe("every feature is reachable by tapping from Today", () => {
     await expect(page.getByRole("heading", { name: "AC EMI" })).toHaveCount(0);
 
     await page.getByRole("link", { name: "joy, today" }).first().click();
-    await page.getByRole("link", { name: "1 thing looks entered twice" }).click();
     const pair = page.getByRole("article", { name: "₹20 looks recorded twice" });
+    await reviewUntil(page, pair);
     await tall(pair.getByRole("button", { name: "Both are real" }));
     await tall(pair.getByRole("button", { name: "Remove the one typed by hand" }));
     await pair.getByRole("button", { name: "Remove the one typed by hand" }).click();

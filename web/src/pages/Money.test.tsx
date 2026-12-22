@@ -36,12 +36,12 @@ function Where() {
 }
 
 describe("Money, Overview", () => {
-  test("the questions and the unread texts are sections of the page; the accounts and budget are not", async () => {
+  test("what waits is asked in one card; the accounts and budget are not here", async () => {
     mockApi({ "/api/dashboard/summary": plan, "/api/money/questions": [question], "/api/ingest/unrecognized": inbox });
     const { container } = renderPage(<MoneyPage />);
     await screen.findByText("Merchant A", { exact: false });
-    expect(container.querySelector("#questions")).not.toBeNull();
-    expect(container.querySelector("#texts")).not.toBeNull();
+    expect(container.querySelector("#review")).not.toBeNull();
+    expect(await screen.findByText("2 to answer")).toBeTruthy();
     expect(container.querySelector("[id^='account-']")).toBeNull();
     expect(screen.queryByRole("heading", { name: "Bills" })).toBeNull();
   });

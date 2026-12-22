@@ -1,36 +1,15 @@
-import { useState } from "react";
 import { Link } from "react-router-dom";
 
 import { ConfirmButton } from "@/components/ui/confirm-button";
-import { Panel, SectionHead, pillClass } from "@/components/ui/panel";
+import { Panel, pillClass } from "@/components/ui/panel";
 import type { DuplicatePair, DuplicateSide } from "@/services/generated";
 import { cn } from "@/utils/cn";
-import { useAnswerDuplicate, useDuplicates } from "./api";
+import { useAnswerDuplicate } from "./api";
 
 const tall = cn(pillClass, "min-h-11");
 
-/** What looks entered twice, one pair at a time. Nothing when nothing does. */
-export function Duplicates() {
-  const { data = [] } = useDuplicates();
-  const [all, setAll] = useState(false);
-  if (data.length === 0) return null;
-  const shown = all ? data : data.slice(0, 1);
-  return (
-    <section id="duplicates" aria-labelledby="duplicates-h" className="flex scroll-mt-24 flex-col gap-3">
-      <SectionHead id="duplicates-h" title="Entered twice?" note={`${data.length} to check`} />
-      {shown.map((d) => (
-        <Pair key={d.key} d={d} />
-      ))}
-      {shown.length < data.length && (
-        <button type="button" className={cn(tall, "self-start")} onClick={() => setAll(true)}>
-          Show {data.length - shown.length} more
-        </button>
-      )}
-    </section>
-  );
-}
-
-function Pair({ d }: { d: DuplicatePair }) {
+/** Two things that look like one, entered twice. */
+export function DuplicateAsk({ d }: { d: DuplicatePair }) {
   const answer = useAnswerDuplicate();
   return (
     <Panel as="article" aria-label={d.text} className="surface-enter flex flex-col gap-3">

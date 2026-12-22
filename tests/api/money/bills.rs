@@ -196,3 +196,18 @@ async fn a_yearly_card_charge_must_be_added_by_hand() {
     assert_eq!(s["spotted"][0]["by_hand"], "Charged to a card once a year: add it by hand under Fixed payments");
     assert_eq!(post_as(&t, &me, "/api/bills/suggestions/add", json!({"merchant": "adobe"})).await.status, StatusCode::UNPROCESSABLE_ENTITY);
 }
+
+/// What leaves next, for the top of Spending: soonest first, a paid one gone.
+#[tokio::test]
+async fn soon_lists_the_next_two_weeks() {
+    let t = app().await;
+    let s = person(&t).await;
+    for (id, label, day) in [("a", "Net", 9), ("b", "Rent", 7), ("c", "Later", 28)] {
+        t.exec(&format!("INSERT INTO commitments (commitment_id, user_id, label, amount_paise, day_of_month, category, bucket, frequency, created_at)
+            VALUES ('soon{id}{0}', '{0}', '{label}', 50000, {day}, 'bills', 'needs', 'monthly', '2026-01-01T00:00:00Z')", s.user_id)).await;
+    }
+    let r = get_as(&t, &s, "/api/bills/soon").await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    let got: Vec<(&str, &str, &str)> = r.json.as_array().unwrap().iter().map(|b| (b["date"].as_str().unwrap(), b["label"].as_str().unwrap(), b["state"].as_str().unwrap())).collect();
+    assert_eq!(got, [("2026-11-07", "Rent", "upcoming"), ("2026-11-09", "Net", "upcoming")], "{}", r.text);
+}

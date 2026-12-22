@@ -222,6 +222,8 @@ pub struct ActivityView {
     pub setting_key: String,
     pub tags: Vec<String>,
     pub distances: Vec<String>,
+    /// Kilometres from the nearer of your homes, rounded up; `None` when it can't be told.
+    pub km: Option<i64>,
     pub maps_url: Option<String>,
     pub times_done: i64,
     /// Suggested by the app ("generated for you").
@@ -317,6 +319,7 @@ impl ActivityView {
             setting_key: a.setting.clone(),
             tags: a.tag_list(),
             distances,
+            km: km_from_home.iter().flatten().copied().reduce(f64::min).map(|km| km.ceil() as i64),
             maps_url: maps_link(&slip_place(&a.venue, &a.area), a.latlng()),
             times_done: a.times_done,
             generated: a.generated,

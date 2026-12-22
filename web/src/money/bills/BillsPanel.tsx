@@ -1,7 +1,11 @@
+import { useState } from "react";
+
 import { Bar, Chip, Kpi, Panel, SectionHead } from "@/components/ui/panel";
+import { segBarClass, segItemClass } from "@/components/ui/segmented";
 import type { BillKind, BillLine, FundLine } from "@/services/generated";
 import { inr, shortDate } from "../format";
 import { useBillsOverview, usePutOffBill } from "./api";
+import { BillsMonth } from "./BillsMonth";
 import { Spotted } from "./Spotted";
 
 const KIND: Record<BillKind, string> = {
@@ -79,6 +83,7 @@ function FundRow({ f }: { f: FundLine }) {
  */
 export function BillsPanel() {
   const { data, error } = useBillsOverview();
+  const [view, setView] = useState<"list" | "month">("list");
   return (
     <section id="bills" aria-labelledby="bills-h" className="flex scroll-mt-24 flex-col gap-3">
       <SectionHead id="bills-h" title="Bills and fixed payments" note="next 30 days" />
@@ -92,7 +97,16 @@ export function BillsPanel() {
           </section>
           <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-12">
             <div className="flex flex-col gap-3 lg:col-span-7">
-              {data.weeks.length === 0 ? (
+              <div className={segBarClass} role="group" aria-label="Bills view">
+                {(["list", "month"] as const).map((v) => (
+                  <button key={v} type="button" aria-pressed={view === v} className={segItemClass(view === v)} onClick={() => setView(v)}>
+                    {v === "list" ? "List" : "Month"}
+                  </button>
+                ))}
+              </div>
+              {view === "month" ? (
+                <BillsMonth />
+              ) : data.weeks.length === 0 ? (
                 <Panel as="div">
                   <p className="m-0 text-body-sm text-muted-foreground">Nothing due in the next 30 days.</p>
                 </Panel>

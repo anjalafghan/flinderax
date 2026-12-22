@@ -5,6 +5,7 @@ import { Panel, BackLink, SectionHead, pillClass } from "@/components/ui/panel";
 import { Select } from "@/components/ui/select";
 import { toast } from "@/components/ui/toast";
 import { inr, shortDate } from "@/money/format";
+import { payeeName } from "@/money/payee";
 import { PAYEE_DAYS, useCategorizePayee, usePayees, useRecategorize } from "@/money/transactions/api";
 import { CATEGORIES, categoryLabel } from "@/money/transactions/categories";
 import { CategoryOptions } from "@/money/transactions/CategoryOptions";
@@ -20,12 +21,12 @@ function Payee({ p }: { p: PayeeRow }) {
   const [category, setCategory] = useState(CATEGORIES.some((c) => c.value === p.suggestion && !(NOT_FILED as readonly string[]).includes(c.value)) ? p.suggestion! : "");
   const [remember, setRemember] = useState(true);
   const submit = () =>
-    file.submit({ payee: p.payee, category, remember, days: PAYEE_DAYS }, (r) => toast(`Filed ${r.updated} from ${p.payee} under ${categoryLabel(category)}`));
+    file.submit({ payee: p.payee, category, remember, days: PAYEE_DAYS }, (r) => toast(`Filed ${r.updated} from ${payeeName(p.payee)} under ${categoryLabel(category)}`));
   return (
     <li aria-label={p.payee} className="flex flex-col gap-2 border-b border-separator py-3 last:border-b-0">
       <div className="flex items-start justify-between gap-3">
         <div className="flex min-w-0 flex-col gap-0.5">
-          <p className="m-0 truncate text-label-md text-foreground">{p.payee}</p>
+          <p className="m-0 truncate text-label-md text-foreground" title={p.payee}>{payeeName(p.payee)}</p>
           <p className="m-0 text-body-sm text-muted-foreground">
             {p.count} {p.count === 1 ? "payment" : "payments"} · last {shortDate(p.last_on)}
           </p>

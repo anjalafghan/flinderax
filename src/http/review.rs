@@ -13,8 +13,8 @@ use crate::{
         error::{not_found, unprocessable, AppError},
     },
     rules::{
-        money::{calendar::pay_period, plan},
-        review::{review, MonthReview},
+        money::{calendar::pay_period, plan, plan_unforecast},
+        review::{before, review, MonthReview},
         dates::parse_ymd_prefix,
     },
     state::AppState,
@@ -69,7 +69,13 @@ pub async fn month(State(state): State<AppState>, Extension((user_id, _)): User,
     let input = load_input(&mut tx, &user_id, end, state.utc_offset_minutes).await?;
     let plan = plan(&input);
     let goals = store::goal_steps(&mut tx, &user_id, start, end).await?;
-    Ok(Json(review(&input, &plan, start, end, goals, previous, next)))
+    let mut out = review(&input, &plan, start, end, goals, previous, next);
+    if let Some(from) = previous {
+        let to = start - Duration::days(1);
+        let input = load_input(&mut tx, &user_id, to, state.utc_offset_minutes).await?;
+        out.before = Some(before(&input, &plan_unforecast(&input), from, to));
+    }
+    Ok(Json(out))
 }
 
 /// The review route, signed in.

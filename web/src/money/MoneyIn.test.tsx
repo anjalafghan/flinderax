@@ -4,7 +4,7 @@ import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import type { Plan } from "@/services/generated";
 import { renderPage } from "@/test/page";
 import { fakeApi, restoreFetch } from "@/test/fakeApi";
-import { MoneyIn } from "./MoneyIn";
+import { MoneyInAsk } from "./MoneyIn";
 
 afterEach(() => {
   cleanup();
@@ -17,7 +17,7 @@ const withAsk = {
 
 test("the server's words, and each answer sends its id once with a key", async () => {
   const posts = fakeApi({});
-  renderPage(<MoneyIn plan={withAsk} />);
+  renderPage(<MoneyInAsk q={withAsk.money_in[0]!} />);
   expect(screen.getByText("₹31,797.21 came into HDFC savings on 18 Dec. What was it?")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Save it" }));
   await waitFor(() => expect(posts.length).toBe(1));
@@ -25,9 +25,4 @@ test("the server's words, and each answer sends its id once with a key", async (
   expect(posts[0]!.body).toEqual({ id: "t1", answer: "save" });
   expect(posts[0]!.key).toBeTruthy();
   expect(screen.getByRole("button", { name: "Spend it" })).toBeTruthy();
-});
-
-test("nothing to ask, nothing shown", () => {
-  const { container } = renderPage(<MoneyIn plan={{ money_in: [] } as unknown as Plan} />);
-  expect(container.textContent).toBe("");
 });

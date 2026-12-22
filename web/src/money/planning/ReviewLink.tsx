@@ -18,7 +18,7 @@ export function ReviewLink() {
         </span>
       )}
       <span className="w-full text-body-sm text-muted-foreground">
-        {r?.actions[0] ?? "Check protection, long-term savings and household risks."}
+        {r?.actions[0]?.text ?? "Check protection, long-term savings and household risks."}
       </span>
     </Link>
   );

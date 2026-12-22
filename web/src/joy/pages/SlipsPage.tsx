@@ -13,7 +13,7 @@ import {
   restoreSlip,
   type ActivityView,
 } from "../api";
-import { ANY, type Narrow, filterGroups, slipsWord } from "../slips";
+import { ANY, type Narrow, filterGroups, moods, narrows, slipsWord } from "../slips";
 import { createUndoTimer } from "../undo";
 import { ErrorState } from "../components/ErrorState";
 import { errText, useBusy } from "../components/useBusy";
@@ -218,7 +218,7 @@ export default function SlipsPage() {
 
   const { groups, archived, total } = q.data;
   const lengths = [...new Set(groups.flatMap((g) => g.items.map((a) => a.duration)))].filter(Boolean);
-  const searching = query.trim() !== "" || by.upTo !== null || by.length !== "";
+  const searching = query.trim() !== "" || narrows(by);
   const { shown, total: matched } = filterGroups(groups, query, by);
   const status = !searching
     ? ""
@@ -376,6 +376,20 @@ export default function SlipsPage() {
                 {lengths.map((l) => (
                   <option key={l} value={l}>
                     {l}
+                  </option>
+                ))}
+              </select>
+              <select aria-label="Distance" value={by.within ?? ""} onChange={(e) => setBy({ ...by, within: e.target.value === "" ? null : Number(e.target.value) })}>
+                <option value="">Any distance</option>
+                <option value="5">Within 5 km</option>
+                <option value="15">Within 15 km</option>
+                <option value="40">Within 40 km</option>
+              </select>
+              <select aria-label="Mood" value={by.mood} onChange={(e) => setBy({ ...by, mood: e.target.value })}>
+                <option value="">Any mood</option>
+                {moods(groups).map((m) => (
+                  <option key={m} value={m}>
+                    {m}
                   </option>
                 ))}
               </select>

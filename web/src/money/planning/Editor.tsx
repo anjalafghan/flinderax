@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
@@ -6,9 +6,9 @@ import { Panel } from "@/components/ui/panel";
 import type { Profile, PlanningOut, Policy, Flows } from "@/services/generated";
 import { useWrite } from "../api";
 
-function Group({ title, note, children }: { title: string; note: string; children: ReactNode }) {
+function Group({ id, title, note, children }: { id?: string; title: string; note: string; children: ReactNode }) {
   return (
-    <fieldset className="min-w-0 border-t border-separator py-4">
+    <fieldset id={id && `assume-${id}`} className="scroll-mt-24 min-w-0 border-t border-separator py-4">
       <legend className="pr-3 text-card-title">{title}</legend>
       <p className="mb-4 text-body-sm text-muted-foreground">{note}</p>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{children}</div>
@@ -19,7 +19,11 @@ const label = "flex min-w-0 flex-col gap-1 text-body-sm font-medium";
 const empty: Policy = { name: "", kind: "health", renewal: "", terms: "", cover: "", premium: "", deductible: "", employer: false };
 type MoneyField = { [K in keyof Profile]: Profile[K] extends string ? K : never }[keyof Profile];
 
-export function Editor({ initial, close }: { initial: PlanningOut; close: (saved: boolean) => void }) {
+/** The assumptions, opened at the part `at` names ("tax"), or from the top. */
+export function Editor({ initial, at = "", close }: { initial: PlanningOut; at?: string; close: (saved: boolean) => void }) {
+  useEffect(() => {
+    if (at) document.getElementById(`assume-${at}`)?.scrollIntoView?.({ block: "start" });
+  }, [at]);
   const [f, set] = useState(() => ({
     ...initial.profile,
     liquid_deposits: initial.profile.liquid_deposits.filter((id) => initial.deposits.some(([key]) => key === id)),
@@ -84,6 +88,7 @@ export function Editor({ initial, close }: { initial: PlanningOut; close: (saved
           moves bank money.
         </p>
         <Group
+          id="safety"
           title="Safety cushion"
           note="Enter total monthly essentials including household bills, food, health and transport. Exclude card instalments. Joy uses at least the Needs budget and adds card instalments separately."
         >
@@ -106,6 +111,7 @@ export function Editor({ initial, close }: { initial: PlanningOut; close: (saved
           ))}
         </Group>
         <Group
+          id="insurance"
           title="Insurance needs"
           note="Use lump-sum cover targets. For life cover, Joy adds existing debt, dependant support and future needs, then deducts assets available to survivors."
         >
@@ -168,6 +174,7 @@ export function Editor({ initial, close }: { initial: PlanningOut; close: (saved
           Add policy
         </Button>
         <Group
+          id="tax"
           title="Tax reserve"
           note="Use your annual estimate including salary, interest and gains. Joy holds the positive balance after TDS and advance payments in the spending account until you update it. This can reduce optional savings or spending money. Exclude tax already budgeted elsewhere."
         >
@@ -184,6 +191,7 @@ export function Editor({ initial, close }: { initial: PlanningOut; close: (saved
           </label>
         </Group>
         <Group
+          id="retirement"
           title="Retirement"
           note="Use after-tax annual rates. The defaults are illustrations. Include EPF and other retirement assets once. Monthly contributions here are projections, so keep the actual payments in your budget."
         >

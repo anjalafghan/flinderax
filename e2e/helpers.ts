@@ -1,4 +1,4 @@
-import { type Page } from "@playwright/test";
+import { type Locator, type Page } from "@playwright/test";
 import { expect } from "./fixtures";
 
 export const PASSWORD = "correct horse battery";
@@ -56,4 +56,11 @@ export async function writeSlip(page: Page, title: string, cost = "0") {
   await page.getByRole("spinbutton", { name: "Cost for both of us" }).fill(cost);
   await page.locator("#save-btn").click();
   await expect(page).toHaveURL(/\/joy\/slips$/);
+}
+
+/** "To review" asks one thing at a time: puts the others off until `ask` is the one on show. */
+export async function reviewUntil(page: Page, ask: Locator) {
+  await expect(page.getByRole("heading", { name: "To review" })).toBeVisible();
+  for (let i = 0; i < 12 && !(await ask.isVisible()); i++) await page.getByRole("button", { name: "Later, show the next one" }).click();
+  await expect(ask).toBeVisible();
 }

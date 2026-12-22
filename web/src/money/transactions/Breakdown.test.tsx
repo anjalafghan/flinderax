@@ -15,6 +15,7 @@ const B: SpendingBreakdown = {
   out_paise: 160_000,
   refunds_paise: 5_000,
   net_paise: 4_840_000,
+  before: { by: "2026-11-22", paise: 200_000, average_paise: 150_000, cards_from: "2026-11-11" },
   categories: [
     { category: "shopping", label: "Shopping", paise: 90_000, count: 1, share_bps: 5625 },
     { category: "food", label: "Eating out", paise: 50_000, count: 2, share_bps: 3125 },
@@ -24,21 +25,21 @@ const B: SpendingBreakdown = {
     { category: "from_reserve", label: "From the reserve", paise: 1_000, count: 0, share_bps: 62 },
   ],
   groups: [
-    { key: "me", label: "Me", paise: 90_000, count: 1, share_bps: 5625, categories: [{ category: "shopping", label: "Shopping", paise: 90_000, count: 1, share_bps: 5625 }] },
+    { key: "me", label: "Me", paise: 90_000, count: 1, share_bps: 5625, before_paise: 50_000, categories: [{ category: "shopping", label: "Shopping", paise: 90_000, count: 1, share_bps: 5625 }] },
     {
       key: "food",
       label: "Food",
       paise: 60_000,
       count: 3,
-      share_bps: 3750,
+      share_bps: 3750, before_paise: 50_000,
       categories: [
         { category: "food", label: "Eating out", paise: 50_000, count: 2, share_bps: 3125 },
         { category: "groceries", label: "Groceries", paise: 10_000, count: 1, share_bps: 625 },
       ],
     },
-    { key: "uncategorized", label: "Uncategorised", paise: 6_000, count: 1, share_bps: 375, categories: [{ category: "uncategorized", label: "Uncategorised", paise: 6_000, count: 1, share_bps: 375 }] },
-    { key: "cards", label: "On cards", paise: 3_000, count: 0, share_bps: 187, categories: [{ category: "cards", label: "On cards", paise: 3_000, count: 0, share_bps: 187 }] },
-    { key: "from_reserve", label: "From the reserve", paise: 1_000, count: 0, share_bps: 62, categories: [{ category: "from_reserve", label: "From the reserve", paise: 1_000, count: 0, share_bps: 62 }] },
+    { key: "uncategorized", label: "Uncategorised", paise: 6_000, count: 1, share_bps: 375, before_paise: 50_000, categories: [{ category: "uncategorized", label: "Uncategorised", paise: 6_000, count: 1, share_bps: 375 }] },
+    { key: "cards", label: "On cards", paise: 3_000, count: 0, share_bps: 187, before_paise: 50_000, categories: [{ category: "cards", label: "On cards", paise: 3_000, count: 0, share_bps: 187 }] },
+    { key: "from_reserve", label: "From the reserve", paise: 1_000, count: 0, share_bps: 62, before_paise: 50_000, categories: [{ category: "from_reserve", label: "From the reserve", paise: 1_000, count: 0, share_bps: 62 }] },
   ],
   payees: [
     { payee: "SHOP EXAMPLE", paise: 90_000, count: 1 },
@@ -56,6 +57,7 @@ describe("Spending breakdown", () => {
     renderPage(<Breakdown />);
     const panel = await screen.findByRole("region", { name: "This pay period" });
     expect(within(panel).getByText("1–31 Dec")).toBeTruthy();
+    expect(within(panel).getByText("You've spent ₹400 less than at this point last period (₹2,000 by 22 Nov). The last three periods averaged ₹1,500 by this point. Joy has read your cards only since 11 Nov, so card spending before that isn't counted.")).toBeTruthy();
     expect(within(panel).getByText("₹50,000")).toBeTruthy();
     expect(within(panel).getByText("₹1,600")).toBeTruthy();
     expect(within(panel).getByText("₹48,400")).toBeTruthy();

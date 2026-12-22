@@ -25,6 +25,8 @@ export interface ActivityView {
   setting_key: string;
   tags: string[];
   distances: string[];
+  /** Kilometres from the nearer home, rounded up; null when it can't be told. */
+  km: number | null;
   maps_url: string | null;
   times_done: number;
   generated: boolean;

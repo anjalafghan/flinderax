@@ -201,7 +201,7 @@ fn stress_uses_essential_costs_and_independent_cover_after_job_loss() {
     assert_eq!(scenario("No income for 3 months").gap_paise, 0);
     assert_eq!(scenario("No income for 6 months").gap_paise, 3_000_000);
     assert_eq!(scenario("Employer health cover ends").gap_paise, 10_000_000);
-    assert!(r.actions.iter().any(|a| a.contains("Lapsed")));
+    assert!(r.actions.iter().any(|a| a.text.contains("Lapsed")));
 }
 
 #[test]

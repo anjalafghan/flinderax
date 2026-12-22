@@ -5,7 +5,7 @@ import { current as toasts, dismiss } from "@/components/ui/toast";
 import type { TxnRow } from "@/services/generated";
 import { pickers } from "@/money/picker/fixtures";
 import { renderPage } from "@/test/page";
-import { shiftMonth } from "@/money/transactions/api";
+import { shiftMonth } from "@/money/format";
 import { todayIst } from "@/utils/day";
 import TransactionsPage from "./Transactions";
 
@@ -90,7 +90,7 @@ describe("Transactions", () => {
     serve();
     renderPage(<TransactionsPage />);
     expect(await screen.findByRole("heading", { name: "Spending", level: 1 })).toBeTruthy();
-    await screen.findByText("TEA STALL EXAMPLE");
+    await screen.findByText("Tea Stall Example");
     expect(rowNames()).toEqual(["TEA STALL EXAMPLE", "CAFE EXAMPLE", "Unknown payee", "ZQX EXAMPLE", "DEMO CORP"]);
     const dinner = screen.getByRole("listitem", { name: "CAFE EXAMPLE" });
     expect(within(dinner).getByText("Example Bank · DATE FOOD")).toBeTruthy();
@@ -114,7 +114,7 @@ describe("Transactions", () => {
   test("Uncategorised shows only uncategorised rows; Dates shows dates and date travel", async () => {
     serve();
     renderPage(<TransactionsPage />);
-    await screen.findByText("TEA STALL EXAMPLE");
+    await screen.findByText("Tea Stall Example");
     fireEvent.click(screen.getByRole("button", { name: "Uncategorised" }));
     expect(rowNames()).toEqual(["ZQX EXAMPLE"]);
     expect(screen.getByRole("button", { name: "Uncategorised" }).getAttribute("aria-pressed")).toBe("true");
@@ -127,7 +127,7 @@ describe("Transactions", () => {
   test("search finds a payee, a note or an amount; account and category narrow the list", async () => {
     serve();
     renderPage(<TransactionsPage />);
-    await screen.findByText("TEA STALL EXAMPLE");
+    await screen.findByText("Tea Stall Example");
     const search = screen.getByRole("searchbox", { name: "Search payee or amount" });
     fireEvent.change(search, { target: { value: "cafe" } });
     expect(rowNames()).toEqual(["CAFE EXAMPLE"]);
@@ -156,7 +156,7 @@ describe("Transactions", () => {
   test("an empty filter says so", async () => {
     serve([ROWS[0]!]);
     renderPage(<TransactionsPage />);
-    await screen.findByText("TEA STALL EXAMPLE");
+    await screen.findByText("Tea Stall Example");
     fireEvent.click(screen.getByRole("button", { name: "Uncategorised" }));
     expect(screen.getByText("Nothing uncategorised this month.")).toBeTruthy();
   });
@@ -185,7 +185,7 @@ describe("Transactions", () => {
   test("choosing a category from More… posts update with an Idempotency-Key", async () => {
     serve();
     renderPage(<TransactionsPage />);
-    await screen.findByText("ZQX EXAMPLE");
+    await screen.findByText("ZQX Example");
     const item = openRow(screen.getByRole("listitem", { name: "ZQX EXAMPLE" }));
     fireEvent.click(within(item).getByRole("button", { name: "More…" }));
     fireEvent.change(within(item).getByRole("combobox", { name: "Category for ZQX EXAMPLE" }), { target: { value: "household" } });
@@ -224,7 +224,7 @@ describe("Transactions", () => {
         posts.push({ url: String(input), body: JSON.parse(String(init.body)), key: new Headers(init.headers).get("Idempotency-Key") });
         return new Promise<Response>(() => {});
       }
-      return new Response(JSON.stringify([ROWS[3]!]), { status: 200 });
+      return new Response(JSON.stringify(String(input).startsWith("/api/ingest/transactions") ? [ROWS[3]!] : []), { status: 200 });
     }) as unknown as typeof fetch;
     renderPage(<TransactionsPage />);
     const item = openRow(await screen.findByRole("listitem", { name: "ZQX EXAMPLE" }));
@@ -292,7 +292,7 @@ describe("Transactions", () => {
   test("Delete shows only on rows typed by hand, and asks first", async () => {
     serve();
     renderPage(<TransactionsPage />);
-    await screen.findByText("TEA STALL EXAMPLE");
+    await screen.findByText("Tea Stall Example");
     for (const item of screen.getAllByRole("listitem")) openRow(item);
     expect(screen.getAllByRole("button", { name: "Delete" }).length).toBe(1);
     const tea = screen.getByRole("listitem", { name: "TEA STALL EXAMPLE" });
@@ -363,14 +363,14 @@ describe("Transactions", () => {
     await waitFor(() => expect(posts.length).toBe(1));
     expect(posts[0]!.body).toEqual({ txn_id: "odd", category: "groceries", remember: true });
     await waitFor(() => {
-      if (!toasts().some((x) => x.title === "Filed under Groceries, and 3 others from ZQX EXAMPLE")) throw new Error("no toast yet");
+      if (!toasts().some((x) => x.title === "Filed under Groceries, and 3 others from ZQX Example")) throw new Error("no toast yet");
     });
   });
 
   test("a long month shows 40 payments, then more when asked", async () => {
     serve(Array.from({ length: 55 }, (_, i) => row({ txn_id: `n${i}`, merchant: `SHOP ${i}` })));
     renderPage(<TransactionsPage />);
-    await screen.findByText("SHOP 0");
+    await screen.findByText("Shop 0");
     expect(rowNames().length).toBe(40);
     fireEvent.click(screen.getByRole("button", { name: "Show 15 more" }));
     expect(rowNames().length).toBe(55);
@@ -380,11 +380,26 @@ describe("Transactions", () => {
   test("the month picker goes back, and never past this month", async () => {
     serve();
     renderPage(<TransactionsPage />);
-    await screen.findByText("TEA STALL EXAMPLE");
+    await screen.findByText("Tea Stall Example");
     const now = todayIst().slice(0, 7);
     expect((screen.getByRole("button", { name: "Next month" }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Previous month" }));
     await waitFor(() => expect(gets).toContain(`/api/ingest/transactions?month=${shiftMonth(now, -1)}`));
     expect((screen.getByRole("button", { name: "Next month" }) as HTMLButtonElement).disabled).toBe(false);
   });
+});
+
+test("several payments are ticked and filed together; one a filter hides is not", async () => {
+  serve();
+  renderPage(<TransactionsPage />);
+  fireEvent.click(await screen.findByRole("button", { name: "Choose several" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "Choose ZQX EXAMPLE, ₹50" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "Choose CAFE EXAMPLE, ₹450" }));
+  expect(screen.getByText("2 chosen")).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("Search payee or amount"), { target: { value: "zqx" } });
+  expect(screen.getByText("1 chosen")).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("Category for the chosen payments"), { target: { value: "food" } });
+  fireEvent.click(screen.getByRole("button", { name: "File" }));
+  await waitFor(() => expect(posts.map((p) => [p.url, p.body])).toEqual([["/api/ingest/transactions/file", { txn_ids: ["odd"], category: "food" }]]));
+  expect(await screen.findByRole("button", { name: /^Category for ZQX/ })).toBeTruthy();
 });

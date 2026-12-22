@@ -2,45 +2,18 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 
 import { Input } from "@/components/ui/input";
-import { Chip, Panel, SectionHead, pillClass } from "@/components/ui/panel";
+import { Chip, Panel, pillClass } from "@/components/ui/panel";
 import { ApiError } from "@/services/api";
 import type { ConfirmOut, DateGroup, GroupDate, GroupTxn } from "@/services/generated";
-import { useConfirmGroup, useDateGroups, useSkipGroup } from "./api";
+import { useConfirmGroup, useSkipGroup } from "./api";
 import { dayRange, inr, shortDate } from "./format";
+import { payeeName } from "./payee";
 import { todayIst } from "@/utils/day";
 
 /** A confirm that landed: what the page says until the next one. */
-type Done = ConfirmOut & { title: string };
+export type Linked = ConfirmOut & { title: string };
 
-/**
- * "Was this one date?": Dates payments on one or two days in a row, asked once. Without Dates the
- * read is refused, and the section shows nothing (M15).
- */
-export function DateGroups() {
-  const q = useDateGroups();
-  const [done, setDone] = useState<Done | null>(null);
-  const groups = q.data?.groups ?? [];
-  // Each question is a long form, so one is asked at a time.
-  const [all, setAll] = useState(false);
-  const shown = all ? groups : groups.slice(0, 1);
-  if (groups.length === 0 && !done) return null;
-  return (
-    <section aria-labelledby="date-groups-h" className="flex flex-col gap-3">
-      <SectionHead id="date-groups-h" title="Was this one date?" note={groups.length > 0 ? `${groups.length} to answer` : undefined} />
-      {done && <DoneLine done={done} />}
-      {shown.map((g) => (
-        <Group key={`${g.first_day}-${g.rows.map((r) => r.txn_id).join(",")}`} g={g} onDone={setDone} />
-      ))}
-      {shown.length < groups.length && (
-        <button type="button" className={`${pillClass} self-start md:min-h-11`} onClick={() => setAll(true)}>
-          Show {groups.length - shown.length} more
-        </button>
-      )}
-    </section>
-  );
-}
-
-function DoneLine({ done }: { done: Done }) {
+export function DoneLine({ done }: { done: Linked }) {
   return (
     <Panel role="status" className="surface-enter flex flex-wrap items-center justify-between gap-2">
       <div className="flex min-w-0 flex-col gap-0.5">
@@ -61,7 +34,10 @@ function DoneLine({ done }: { done: Done }) {
 /** Which date the payments go to: one offered by its history id, or a new one. */
 type Target = { kind: "kept"; id: number } | { kind: "new" };
 
-function Group({ g, onDone }: { g: DateGroup; onDone: (d: Done) => void }) {
+/**
+ * "Was this one date?": Dates payments on one or two days in a row, asked once.
+ */
+export function DateGroupAsk({ g, onDone }: { g: DateGroup; onDone: (d: Linked) => void }) {
   const confirm = useConfirmGroup();
   const skip = useSkipGroup();
   // Dates rows start ticked, card rows unticked (D5); of one payment recorded twice, only one.
@@ -190,7 +166,7 @@ function firstTicks(rows: GroupTxn[]): Set<string> {
 }
 
 function Row({ r, on, toggle }: { r: GroupTxn; on: boolean; toggle: (id: string) => void }) {
-  const who = r.merchant ?? "A payment";
+  const who = payeeName(r.merchant ?? "A payment");
   return (
     <li>
       <label className="flex items-center gap-3 rounded-input px-1 py-1 transition-colors duration-180 ease-state hover:bg-raised">

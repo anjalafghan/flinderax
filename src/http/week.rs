@@ -12,7 +12,8 @@
 //!
 //! Every POST is one write that can change what a week unlocks (F-M16): `begin_write_settled` →
 //! write → `finish_write`, and answers the new `WeekOut`. Everything is the caller's own: no route
-//! names a person, so another person's week is never reachable. Every POST honours
+//! names a person, so another person's week is never reachable. One thing crosses over: a day *both*
+//! partners ticked, and only while both have said yes (`POST /api/week/share {on}`). Every POST honours
 //! `Idempotency-Key` (the auth layer's).
 
 use axum::{
@@ -93,6 +94,21 @@ pub struct HabitDay {
     pub gym: Option<bool>,
     pub healthy: Option<bool>,
     pub dates: bool,
+    /// Both of you did it, when both of you share your ticks.
+    pub both_gym: bool,
+    pub both_healthy: bool,
+}
+
+/// Whether the days you both did it are shown: only once both have said yes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ts_rs::TS)]
+pub struct Sharing {
+    pub mine: bool,
+    pub theirs: bool,
+}
+
+#[derive(Debug, Clone, Deserialize, ts_rs::TS)]
+pub struct ShareBody {
+    pub on: bool,
 }
 
 /// A year of habits: only the days with something to show, oldest first.
@@ -102,6 +118,8 @@ pub struct HabitYear {
     /// The first year with an answer or a date, to page back to.
     pub first_year: i32,
     pub today: String,
+    /// `None` without a partner.
+    pub sharing: Option<Sharing>,
     pub days: Vec<HabitDay>,
 }
 
@@ -111,7 +129,15 @@ pub async fn year(State(state): State<AppState>, Extension((user_id, _)): User, 
         return Err(not_found("No such year"));
     }
     let (first, days) = db::habit_year(&state.db, &user_id, year, today, state.utc_offset_minutes).await?;
-    Ok(Json(HabitYear { year, first_year: first.min(today.year()), today: today.to_string(), days }))
+    let sharing = db::sharing(&state.db, &user_id).await?;
+    Ok(Json(HabitYear { sharing, year, first_year: first.min(today.year()), today: today.to_string(), days }))
+}
+
+/// `POST /api/week/share {on}`: whether your partner may see the days you both did a habit. 404 without
+/// a partner.
+pub async fn share(State(state): State<AppState>, Extension((user_id, _)): User, Json(b): Json<ShareBody>) -> Result<Json<Sharing>, AppError> {
+    db::set_sharing(&state.db, &user_id, b.on, state.now()).await?;
+    db::sharing(&state.db, &user_id).await?.map(Json).ok_or_else(|| not_found("You have no partner in joy yet"))
 }
 
 /// One write: `day` checked against this week and last, then `habit` ticked from `source`.
@@ -174,6 +200,7 @@ pub fn routes(state: &AppState) -> Router {
             .route("/api/week/food", post(food))
             .route("/api/week/settings", get(settings))
             .route("/api/week/targets", post(targets))
+            .route("/api/week/share", post(share))
             .with_state(state.clone()),
     )
 }

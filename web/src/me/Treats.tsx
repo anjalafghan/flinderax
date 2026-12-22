@@ -1,5 +1,6 @@
 import { CardsSkeleton } from "@/components/ui/skeleton";
 import { useState } from "react";
+import { Link } from "react-router-dom";
 
 import { AskForm } from "@/components/ui/ask-form";
 import { Input } from "@/components/ui/input";
@@ -21,6 +22,26 @@ function Jar({ t }: { t: TreatsOut }) {
       <p className="m-0 text-body-sm text-muted-foreground">
         {inr(j.balance_paise)} in the jar · {inr(j.locked_paise)} locked · {inr(j.line_paise)} this month
       </p>
+      <ol aria-label="How it unlocks" className="m-0 flex list-none flex-col gap-2 p-0 text-body-sm">
+        {[
+          "Each month a little of your savings goes in the jar.",
+          "Every good week unlocks a quarter of it. A good week meets two of three: gym, eating healthy, within means.",
+          "When a treat's cost is unlocked, “Enjoy it” shows next to it.",
+        ].map((step, i) => (
+          <li key={step} className="flex gap-3">
+            <span className="font-mono text-muted-foreground">{i + 1}</span>
+            {step}
+          </li>
+        ))}
+      </ol>
+      {j.on && (
+        <p className="m-0 text-body-md">
+          {j.good_weeks_this_period >= 4 ? "All four good weeks are in: this month's money is unlocked." : `${j.good_weeks_this_period} of 4 good weeks so far. The next one unlocks more.`}{" "}
+          <Link to="/me/week" className="font-semibold text-foreground underline underline-offset-4">
+            See this week
+          </Link>
+        </p>
+      )}
       <ul className="m-0 flex list-none flex-col gap-1 p-0 text-body-sm">
         {j.how.terms.map((term) => (
           <li key={term.label} className="flex justify-between">

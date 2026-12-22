@@ -1,22 +1,10 @@
-import { Panel, SectionHead, pillClass } from "@/components/ui/panel";
+import { Panel, pillClass } from "@/components/ui/panel";
 import { toast } from "@/components/ui/toast";
-import type { MoneyInOut, Plan } from "@/services/generated";
+import type { MoneyInOut } from "@/services/generated";
 import { useMoneyIn } from "./api";
 
 /** Money that came into the spending account: "₹31,000 came into HDFC on 18 Dec. What was it?" (S7-T13). */
-export function MoneyIn({ plan }: { plan: Plan }) {
-  if (plan.money_in.length === 0) return null;
-  return (
-    <section id="money-in" aria-labelledby="money-in-h" className="flex flex-col gap-3 scroll-mt-24">
-      <SectionHead id="money-in-h" title="Money in" note={`${plan.money_in.length} to answer`} />
-      {plan.money_in.map((q) => (
-        <Ask key={q.id} q={q} />
-      ))}
-    </section>
-  );
-}
-
-function Ask({ q }: { q: MoneyInOut }) {
+export function MoneyInAsk({ q }: { q: MoneyInOut }) {
   const answer = useMoneyIn();
   const send = (a: "save" | "spend", said: string) => answer.submit({ id: q.id, answer: a }, () => toast(said));
   return (

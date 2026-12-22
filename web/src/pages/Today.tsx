@@ -15,13 +15,14 @@ import { Standing } from "@/money/pots/Standing";
 import { Freshness } from "@/money/pots/Freshness";
 import { DailyFocus } from "@/money/daily/DailyFocus";
 import { SavingsDip } from "@/money/pots/SavingsDip";
+import { ToReview } from "@/money/ToReview";
 import { Alerts } from "@/today/Alerts";
 import { useToday } from "@/today/api";
 import { LifeLine } from "@/today/LifeLine";
 import { Spent } from "@/today/Spent";
 import { WeekTicks } from "@/today/WeekTicks";
 
-/** Point to the next real task. The full queue stays in Money. */
+/** Point to the next real task. What waits for an answer is asked by `ToReview`. */
 function NextStep({ plan }: { plan: Plan }) {
   if (plan.pay_waiting_text)
     return (
@@ -43,10 +44,7 @@ function NextStep({ plan }: { plan: Plan }) {
   if (fixed) text = `Fixed payments · ${inr(fixed.amount_paise)} short before ${shortDate(fixed.before)}`;
   else if (card) text = `Set aside ${inr(card.amount_paise)} for ${bill?.name ?? "your card"}`;
   else if (pending) text = `Finish moving ${inr(pending.amount_paise)} back`;
-  else if (plan.money_in?.length) {
-    text = "Check money that came in";
-    to = "/money#money-in";
-  } else if (savings)
+  else if (savings)
     text = savings.amount_paise > 0 ? `Review the ${inr(savings.amount_paise)} savings transfer` : "Review this month’s savings shortfall";
   else if (plan.pots.savings.short_paise && !plan.pots.savings.gap_paise) {
     text = `Check how ${inr(plan.pots.savings.short_paise)} will be restored to savings`;
@@ -85,9 +83,10 @@ export default function TodayPage() {
                 <NextStep plan={plan} />
                 <Freshness account={bank} updatedAt={query.dataUpdatedAt} />
               </SafeHero>
+              <ToReview plan={plan} />
               <Standing plan={plan} />
-              {/* The card above already says what the accounts are short of. */}
-              <Alerts alerts={(today.data?.alerts ?? []).filter((a) => a.kind !== "gap" || !plan.standing?.short_text)} />
+              {/* The rest is asked by "To review"; a gap the card above already says is not said twice. */}
+              <Alerts alerts={(today.data?.alerts ?? []).filter((a) => a.kind === "gap" && !plan.standing?.short_text)} />
               <div className="flex flex-col gap-3">
                 <button
                   type="button"

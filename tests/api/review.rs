@@ -196,3 +196,53 @@ async fn a_couple_reviews_stay_their_own_and_a_sealed_surprise_stays_sealed() {
     assert_eq!(rb.json["dates_spent_paise"], 110_000, "{}", rb.text);
     assert!(!rb.text.contains("Hidden Gem") && !rb.text.contains("surprise"), "{}", rb.text);
 }
+
+/// What changed is set against the period before, its own days only; the first period has nothing before it.
+#[tokio::test]
+async fn a_period_carries_the_figures_of_the_one_before() {
+    let t = app().await;
+    let s = person(&t).await;
+    seed(&t, &s, 1).await;
+    let r = get_as(&t, &s, "/api/review/month").await;
+    assert_eq!(r.json["before"]["spent_paise"], 4_000, "{}", r.text);
+    assert_eq!(r.json["before"]["income_paise"], 0, "{}", r.text);
+    let first = get_as(&t, &s, "/api/review/month?start=2026-09-30").await;
+    assert!(first.json["before"].is_null(), "{}", first.text);
+}
+
+/// Spending so far is set against the same day of the last period, never the whole of it.
+#[tokio::test]
+async fn spending_so_far_is_compared_with_the_same_day_last_period() {
+    let t = app().await;
+    let s = person(&t).await;
+    seed(&t, &s, 1).await;
+    // 10 December is day 10 of the period from 30 November: 9 November of the one before, so the
+    // debit of the 5th counts and the one of the 10th does not.
+    let r = get_as(&t, &s, "/api/ingest/spending").await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(r.json["out_paise"], 7_777, "{}", r.text);
+    assert_eq!(r.json["before"]["by"], "2026-11-09", "{}", r.text);
+    assert_eq!(r.json["before"]["paise"], 150_000, "{}", r.text);
+    assert!(r.json["before"]["average_paise"].is_null(), "fewer than three periods on record: {}", r.text);
+    assert_eq!(r.json["groups"][0]["before_paise"], 150_000, "{}", r.text);
+}
+
+/// A look back at a finished period reads the cards as they were then: a card read only later, and a
+/// reading taken later, say nothing about it (a December bill was once counted in November).
+#[tokio::test]
+async fn a_card_reading_taken_later_is_not_spending_of_an_earlier_period() {
+    let t = app().await;
+    let s = person(&t).await;
+    seed(&t, &s, 1).await;
+    let spent = async || get_as(&t, &s, "/api/review/month").await.json["spent_paise"].as_i64().unwrap();
+    assert_eq!(spent().await, 200_000);
+    for (card, readings) in [("late", vec![("2026-12-05T06:00:00Z", 11_900, 1), ("2026-12-08T06:00:00Z", 645_214, 0)]), ("old", vec![("2026-10-30T06:00:00Z", 10_000, 1), ("2026-11-20T06:00:00Z", 40_000, 0), ("2026-12-09T06:00:00Z", 900_000, 0)])] {
+        let id = format!("{card}{}", s.user_id);
+        t.exec(&format!("INSERT INTO cards (card_id, user_id, card_name, card_bank, card_primary_color, card_secondary_color, created_at) VALUES ('{id}', '{}', '{card}', 'HDFC', '[0,0,0]', '[0,0,0]', '{}')", s.user_id, readings[0].0)).await;
+        for (i, (at, owed, starting)) in readings.iter().enumerate() {
+            t.exec(&format!("INSERT INTO card_snapshots (snapshot_id, card_id, total_due_paise, outstanding_paise, created_at, is_starting) VALUES ('{id}{i}', '{id}', 0, {owed}, '{at}', {starting})")).await;
+        }
+    }
+    // Only what the old card's November reading added: ₹300.
+    assert_eq!(spent().await, 230_000);
+}

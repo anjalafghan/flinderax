@@ -1,4 +1,5 @@
-import type { GapImpact, GapRecovery, GoalFunding } from "@/services/generated";
+import type { Accent } from "@/components/ui/accent";
+import type { GapImpact, GapRecovery, GoalFunding, GoalPlan } from "@/services/generated";
 import { inr, monthAndYear } from "../format";
 
 // Words for funded money (ruling 2026-12-21-funded-money). Every figure is the server's.
@@ -6,6 +7,12 @@ import { inr, monthAndYear } from "../format";
 /** "₹417.16 of ₹1,00,000 saved": only money that is really there counts as saved. */
 export function fundedText(f: GoalFunding): string {
   return `${inr(f.funded_paise)} of ${inr(f.target_paise)} saved`;
+}
+
+/** A goal's bar says how it stands: green on track or full, amber behind or short, ink with no date to keep. */
+export function goalAccent(status: GoalPlan["status"], f: GoalFunding): Accent {
+  if (status === "done" || (status === "on_track" && f.awaiting_paise === 0)) return "emerald";
+  return status === "behind" || status === "awaiting_funding" || f.awaiting_paise > 0 ? "amber" : "ink";
 }
 
 /** What a goal's bar fills to: funded money only, so it never shows money that isn't there. */

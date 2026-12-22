@@ -1,7 +1,9 @@
 import { CardsSkeleton } from "@/components/ui/skeleton";
 import { useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
-import { Eyebrow, Panel, PillLink, BackLink } from "@/components/ui/panel";
+import { Link } from "react-router-dom";
+import { Eyebrow, Panel, PillLink, BackLink, pillClass } from "@/components/ui/panel";
+import { cn } from "@/utils/cn";
 import type { PlanningOut } from "@/services/generated";
 import { usePlan } from "../api";
 import { inr, monthAndYear } from "../format";
@@ -27,10 +29,42 @@ function Card({ title, note, children }: { title: string; note: string; children
   );
 }
 
-function Results({ data }: { data: PlanningOut }) {
+/** A part with nothing entered yet: one line and the way to fill it in, instead of a table of zeros. */
+function Unset({ title, says, act, onEdit }: { title: string; says: string; act: string; onEdit: () => void }) {
+  return (
+    <Panel className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex min-w-0 flex-col gap-1">
+        <h2 className="text-card-title">{title}</h2>
+        <p className="text-body-sm text-muted-foreground">{says}</p>
+      </div>
+      <button type="button" className={cn(pillClass, "min-h-11")} onClick={onEdit}>
+        {act}
+      </button>
+    </Panel>
+  );
+}
+
+function StepText({ n, text }: { n: number; text: string }) {
+  return (
+    <>
+      <span className="font-mono text-muted-foreground">{String(n).padStart(2, "0")}</span>
+      <span className="min-w-0 flex-1">{text}</span>
+      <span aria-hidden className="text-muted-foreground">
+        →
+      </span>
+    </>
+  );
+}
+
+const stepClass = "flex min-h-11 w-full items-center gap-3 py-3 text-left text-body-md text-foreground no-underline hover:underline";
+
+function Results({ data, onEdit }: { data: PlanningOut; onEdit: (part: string) => void }) {
   const { review: r, profile: f, history } = data;
   const { wealth: w, runway: u, retirement: t } = r;
   const plan = usePlan().data;
+  const noCover = f.policies.length === 0 && r.policies.every((x) => !x.required_paise && !x.personal_paise && !x.employer_paise);
+  const noTax = !f.tax_year && !f.tax_due && ![f.tax_estimate, f.tds, f.advance].some(Number);
+  const noAge = !f.age || !Number(f.retirement_spend);
   const b = plan?.budget;
   const prior = history.find((h) => h.month < w.month);
   const latest = history.find((h) => h.month === w.month);
@@ -70,9 +104,16 @@ function Results({ data }: { data: PlanningOut }) {
           <Eyebrow>What needs attention</Eyebrow>
           <ol className="divide-y divide-separator">
             {r.actions.map((a, j) => (
-              <li key={j} className="flex gap-3 py-3 text-body-md">
-                <span className="font-mono text-muted-foreground">{String(j + 1).padStart(2, "0")}</span>
-                {a}
+              <li key={j}>
+                {a.to.startsWith("#") ? (
+                  <button type="button" className={stepClass} onClick={() => onEdit(a.to.slice(1))}>
+                    <StepText n={j + 1} text={a.text} />
+                  </button>
+                ) : (
+                  <Link to={a.to} viewTransition className={stepClass}>
+                    <StepText n={j + 1} text={a.text} />
+                  </Link>
+                )}
               </li>
             ))}
           </ol>
@@ -145,6 +186,9 @@ function Results({ data }: { data: PlanningOut }) {
             Monthly room is a planning estimate before flexible personal spending. Use Today for cash available now.
           </p>
         </Card>
+        {noCover ? (
+          <Unset title="Insurance" says="No cover or targets entered yet." act="Add your cover" onEdit={() => onEdit("insurance")} />
+        ) : (
         <Card
           title="Insurance"
           note="Independent and employer cover are shown separately. Check overlaps, deductibles and policy terms before relying on combined limits."
@@ -164,6 +208,10 @@ function Results({ data }: { data: PlanningOut }) {
             </p>
           ))}
         </Card>
+        )}
+        {noTax ? (
+          <Unset title="Tax reserve" says="No tax estimate entered yet." act="Add an estimate" onEdit={() => onEdit("tax")} />
+        ) : (
         <Card
           title="Tax reserve"
           note="Review quarterly against your tax statement and payroll. This is a manual estimate. Update payments here after settlement to release the hold."
@@ -181,7 +229,11 @@ function Results({ data }: { data: PlanningOut }) {
             estimate once.
           </p>
         </Card>
+        )}
       </div>
+      {noAge ? (
+        <Unset title="Retirement outlook" says="Enter your age and what you would spend a month." act="Fill these in" onEdit={() => onEdit("retirement")} />
+      ) : (
       <Card
         title="Retirement outlook"
         note="Illustrative projections in future rupees. Nominal annual rates are divided by 12. Expenses rise with inflation. Contributions arrive at month end and withdrawals start at retirement."
@@ -210,13 +262,10 @@ function Results({ data }: { data: PlanningOut }) {
             </div>
           </div>
         ) : (
-          <p>
-            {!f.age || !Number(f.retirement_spend)
-              ? "Enter age and retirement expenses to start."
-              : "Projection exceeds the supported range. Review the assumptions."}
-          </p>
+          <p>Projection exceeds the supported range. Review the assumptions.</p>
         )}
       </Card>
+      )}
       <Card
         title="Stress tests"
         note="Independent scenarios using the saved assumptions. Income shocks use monthly targets. Job loss assumes only essentials continue. Unset values can understate the gaps."
@@ -236,6 +285,11 @@ function Results({ data }: { data: PlanningOut }) {
               {x.first_short && " · First gap " + x.first_short}
             </p>
             <p className="text-body-sm text-muted-foreground">{x.response}</p>
+            {x.needs_inputs && (
+              <button type="button" className={cn(pillClass, "my-3 min-h-11")} onClick={() => onEdit("safety")}>
+                Fill in what is missing
+              </button>
+            )}
           </details>
         ))}
       </Card>
@@ -245,17 +299,18 @@ function Results({ data }: { data: PlanningOut }) {
 
 export default function PlanningPage() {
   const { data, error } = usePlanning();
-  const [editing, edit] = useState(false);
+  /** The part of the assumptions open for editing; "" is the whole form from its top. */
+  const [editing, edit] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   return (
     <main id="main" tabIndex={-1} className="mx-auto flex w-full max-w-[1100px] flex-col gap-5 px-4 py-6 md:px-8 md:py-8">
       <BackLink to="/money/budget">Budget</BackLink>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-page-title">Financial review</h1>
-        {data && !editing && (
+        {data && editing === null && (
           <Button
             onClick={() => {
-              edit(true);
+              edit("");
               setSaved(false);
             }}
           >
@@ -267,17 +322,24 @@ export default function PlanningPage() {
       {saved && <p role="status">Saved this month’s review.</p>}
       {!data && !error && <CardsSkeleton label="Loading the review" />}
       {data &&
-        (editing ? (
+        (editing !== null ? (
           <Editor
             initial={data}
+            at={editing}
             close={(ok) => {
-              edit(false);
+              edit(null);
               setSaved(ok);
               window.scrollTo(0, 0);
             }}
           />
         ) : (
-          <Results data={data} />
+          <Results
+            data={data}
+            onEdit={(part) => {
+              edit(part);
+              setSaved(false);
+            }}
+          />
         ))}
     </main>
   );

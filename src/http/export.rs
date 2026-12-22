@@ -135,6 +135,7 @@ pub(crate) const USER_TABLES: &[(&str, &str)] = &[
     // money, so both come after those), people and health. Each is a person's own.
     ("week_ticks", "SELECT * FROM week_ticks WHERE user_id = ?"),
     ("week_results", "SELECT * FROM week_results WHERE user_id = ?"),
+    ("habit_shares", "SELECT * FROM habit_shares WHERE user_id = ?"),
     ("treats", "SELECT * FROM treats WHERE user_id = ?"),
     ("treat_claims", "SELECT * FROM treat_claims WHERE user_id = ?"),
     ("treat_months", "SELECT * FROM treat_months WHERE user_id = ?"),
@@ -224,6 +225,7 @@ fn dates_tables(who: usize) -> Vec<(&'static str, String)> {
 const TOKEN_HIDDEN: &[(&str, &str)] = &[
     ("week_ticks", "/api/week"),
     ("week_results", "/api/week"),
+    ("habit_shares", "/api/week"),
     ("treats", "/api/treats"),
     ("treat_claims", "/api/treats"),
     ("treat_months", "/api/treats"),

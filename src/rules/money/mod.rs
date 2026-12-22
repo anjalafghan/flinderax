@@ -39,6 +39,7 @@ pub mod planning;
 pub mod questions;
 pub mod recurring;
 pub mod replay;
+pub mod soon;
 pub mod spare;
 pub mod spending;
 pub mod standing;

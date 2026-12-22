@@ -404,6 +404,36 @@ pub async fn update(State(state): State<AppState>, Extension((user_id, _)): User
     Ok(Json(out))
 }
 
+/// `POST /api/ingest/transactions/file`: several payments under one category.
+#[derive(Deserialize, ts_rs::TS)]
+pub struct FileTxns {
+    pub txn_ids: Vec<String>,
+    pub category: String,
+}
+
+/// The most payments one request may file.
+const FILE_AT_ONCE: usize = 200;
+
+/// Files each payment as `update` files one: all of them or none.
+pub async fn file_many(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<FileTxns>) -> Result<Json<UpdateResult>, AppError> {
+    let mut ids = p.txn_ids;
+    ids.sort();
+    ids.dedup();
+    if ids.is_empty() || ids.len() > FILE_AT_ONCE {
+        return Err(crate::http::error::unprocessable(format!("Choose 1 to {FILE_AT_ONCE} payments")));
+    }
+    let (mut tx, _) = crate::http::money::begin_write_settled(&state, &user_id).await?;
+    let mut days = Vec::new();
+    for txn_id in &ids {
+        days.extend(ledger::load_txn(&mut *tx, &user_id, txn_id).await?.and_then(|t| parse_ymd_prefix(&t.occurred_on)));
+        let one = UpdateTxn { personal_extra: None, savings_funded: None, txn_id: txn_id.clone(), category: Some(p.category.clone()), merchant: None, remember: false, amount_paise: None, amount: None, occurred_on: None };
+        update_in(&mut tx, &state, &user_id, one).await?;
+    }
+    tap_links::relink_days(&mut tx, &user_id, days.into_iter(), &ids, state.today(), state.utc_offset_minutes, state.now()).await?;
+    crate::db::money::settle::lower_undated_for(&mut tx, &user_id, state.today(), state.utc_offset_minutes).await?;
+    crate::http::money::finish_write(&state, &user_id, tx).await?;
+    Ok(Json(UpdateResult { status: true, recategorized: ids.len() as u64 }))
+}
 
 /// Files `current` under `category` by hand (locked), under `merchant`. An ATM withdrawal re-filed
 /// as spending: the cash is not in the wallet after all (and back in it when filed as a transfer).
@@ -551,6 +581,7 @@ fn signed_in(state: AppState) -> Router {
         .route("/recategorize", post(recategorize))
         .route("/transactions", get(list))
         .route("/transactions/update", post(update))
+        .route("/transactions/file", post(file_many))
         .route("/transactions/create", post(manual::create))
         .route("/transactions/delete", post(manual::delete))
         .route("/payees", get(payees::list))

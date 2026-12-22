@@ -478,6 +478,17 @@
   margin-left: 6px;
   font-weight: 400;
 }
+.joy .mu-search {
+    width: min(100%, 420px);
+    min-height: 44px;
+    margin-top: 14px;
+    padding: 0 16px;
+    font: 500 1rem/1.4 var(--font-ui);
+    color: var(--ink);
+    background: var(--slip);
+    border: 1.5px solid var(--rule);
+    border-radius: 999px;
+  }
 .joy .mu-bar {
   appearance: none;
   display: block;

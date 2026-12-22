@@ -1,5 +1,5 @@
 import { expect, test } from "./fixtures";
-import { register, startJar, uniqueName } from "./helpers";
+import { register, reviewUntil, startJar, uniqueName } from "./helpers";
 
 // A statement fills in each payment's UPI note; two "DATE FOOD" payments on days in a row become one
 // "Was this one date?" question on Money, and "Yes, one date" makes a date in Kept that cost their sum.
@@ -67,11 +67,9 @@ test("a statement's DATE notes become one date, linked in Kept with its cost", a
   // The two payments are asked about as one date.
   const days = first.mon === second.mon ? `${first.day}–${second.day} ${second.mon}` : `${first.day} ${first.mon} – ${second.day} ${second.mon}`;
   await page.goto("/money");
-  const groups = page.locator('section[aria-labelledby="date-groups-h"]');
-  await expect(groups.getByRole("heading", { name: "Was this one date?" })).toBeVisible();
+  const groups = page.locator("#review");
   // One question shows at a time, and the advance is one of its own.
-  const more = groups.getByRole("button", { name: /^Show \d+ more/ });
-  if (await more.isVisible()) await more.click();
+  await reviewUntil(page, groups.getByText(`2 Dates payments on ${days}, ₹5,500`));
   await expect(groups.getByText(`2 Dates payments on ${days}, ₹5,500`)).toBeVisible();
   const [confirmed] = await Promise.all([
     page.waitForResponse((r) => r.url().endsWith("/api/dates/groups/confirm")),

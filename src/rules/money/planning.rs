@@ -422,6 +422,12 @@ pub struct Protection {
     pub required_paise: i64,
     pub gap_paise: i64,
 }
+/// One thing to look at, and where it is put right: a page, or (`#tax`) that part of the assumptions.
+#[derive(Debug, Serialize, TS)]
+pub struct ReviewStep {
+    pub text: String,
+    pub to: &'static str,
+}
 #[derive(Debug, Serialize, TS)]
 pub struct Review {
     pub runway: Runway,
@@ -429,7 +435,7 @@ pub struct Review {
     pub retirement: Option<Retirement>,
     pub scenarios: Vec<Scenario>,
     pub policies: Vec<Protection>,
-    pub actions: Vec<String>,
+    pub actions: Vec<ReviewStep>,
     pub tax_paise: i64,
     pub budget_margin_paise: i64,
 }
@@ -440,57 +446,58 @@ pub fn review(i: &PlanInput, p: &Plan) -> Review {
     let retirement = forecasts::retirement(f, 0);
     let b = &p.budget;
     let margin = capacity(b, f, 0);
-    let mut actions = vec![];
+    let mut actions: Vec<ReviewStep> = vec![];
+    let mut step = |to: &'static str, text: String| actions.push(ReviewStep { text, to });
     if p.cash.free < 0 || p.accounts.iter().any(|a| a.gap.is_some()) {
-        actions.push("Resolve uncovered cash and card obligations in Money.".into())
+        step("/money", "Resolve uncovered cash and card obligations in Money.".into())
     }
     let deficit = margin.min(budget_balance(b));
     if deficit < 0 {
-        actions.push(format!(
+        step("/money/budget", format!(
             "Reduce the monthly budget by at least {}.",
             format_inr(deficit.saturating_neg())
         ))
     }
     if p.cash.alloc_unfunded > 0 {
-        actions.push(format!(
+        step("/money", format!(
             "{} of the planned savings transfer is unfunded.",
             format_inr(p.cash.alloc_unfunded)
         ))
     }
     if i.cards.iter().any(|c| c.due_now > 0 && c.due_date.is_some_and(|d| d < i.today)) || f.revolving > 0 {
-        actions.push("Review overdue or revolving card balances before taking on new debt.".into());
+        step("/money/cards", "Review overdue or revolving card balances before taking on new debt.".into());
     }
     if let Some(d) = date(&f.tax_due)
         && (d - i.today).whole_days() <= 30
     {
-        actions.push(format!(
+        step("#tax", format!(
             "Review tax for {} by {}. Reconcile any payments.",
             if f.tax_year.is_empty() { "this year" } else { &f.tax_year },
             d
         ));
     } else if f.tax_left() > 0 {
-        actions.push(format!(
+        step("#tax", format!(
             "{} set aside for tax. Reconcile payments and update the estimate.",
             format_inr(f.tax_left())
         ))
     } else if f.tax_year.is_empty() {
-        actions.push("Check your annual tax estimate and expected withholding.".into())
+        step("#tax", "Check your annual tax estimate and expected withholding.".into())
     }
     if f.essentials == 0 {
-        actions.push("Confirm essential living costs including food, housing, health and transport.".into())
+        step("#safety", "Confirm essential living costs including food, housing, health and transport.".into())
     }
     if r.gap_paise > 0 {
-        actions.push(format!("Build another {} of accessible emergency money.", format_inr(r.gap_paise)))
+        step("/money/goals", format!("Build another {} of accessible emergency money.", format_inr(r.gap_paise)))
     }
     for policy in &f.policies {
         if let Some(d) = date(&policy.renewal)
             && (d - i.today).whole_days() <= 30
         {
-            actions.push(format!("Check {} renewal on {}.", policy.name, d));
+            step("#insurance", format!("Check {} renewal on {}.", policy.name, d));
         }
     }
     if f.policies.is_empty() || f.health_target == 0 || f.disability_target == 0 {
-        actions.push("Check independent health and disability cover, life insurance and family needs.".into())
+        step("#insurance", "Check independent health and disability cover, life insurance and family needs.".into())
     }
     let life = w
         .debt_paise
@@ -513,7 +520,7 @@ pub fn review(i: &PlanInput, p: &Plan) -> Review {
         };
         let gap = (target - cover(false) - cover(true)).max(0);
         if gap > 0 {
-            actions.push(format!("Review {kind} cover, {} below target.", format_inr(gap)))
+            step("#insurance", format!("Review {kind} cover, {} below target.", format_inr(gap)))
         }
         policies.push(Protection {
             kind: kind.into(),
@@ -525,15 +532,15 @@ pub fn review(i: &PlanInput, p: &Plan) -> Review {
     }
     if let Some(t) = &retirement {
         if t.gap_paise > 0 {
-            actions.push(format!(
+            step("#retirement", format!(
                 "Review a retirement contribution gap of {} per month.",
                 format_inr(t.gap_paise)
             ))
         }
     } else if f.age > 0 && f.retirement_spend > 0 {
-        actions.push("Retirement projection exceeds the supported range. Review the assumptions.".into())
+        step("#retirement", "Retirement projection exceeds the supported range. Review the assumptions.".into())
     } else {
-        actions.push("Set your age and retirement spending to estimate your pension needs.".into())
+        step("#retirement", "Set your age and retirement spending to estimate your pension needs.".into())
     }
     let scenarios = forecasts::stress(i, p, &r, &w);
     Review {

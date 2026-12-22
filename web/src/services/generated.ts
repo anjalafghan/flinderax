@@ -21,7 +21,9 @@ export type Retirement = { first_month_paise: number, required_paise: number, pr
 
 export type Protection = { kind: string, personal_paise: number, employer_paise: number, required_paise: number, gap_paise: number, };
 
-export type Review = { runway: Runway, wealth: Wealth, retirement: Retirement | null, scenarios: Array<Scenario>, policies: Array<Protection>, actions: Array<string>, tax_paise: number, budget_margin_paise: number, };
+export type ReviewStep = { text: string, to: string, };
+
+export type Review = { runway: Runway, wealth: Wealth, retirement: Retirement | null, scenarios: Array<Scenario>, policies: Array<Protection>, actions: Array<ReviewStep>, tax_paise: number, budget_margin_paise: number, };
 
 export type PlanningOut = { revision: number, profile: Profile, review: Review, history: Array<Wealth>, deposits: Array<[string, string]>, };
 
@@ -78,6 +80,8 @@ export type DuplicateChoice = "both_real" | "remove";
 
 export type DuplicateAnswer = { key: string, choice: DuplicateChoice, };
 
+export type ReviewBefore = { income_paise: number, spent_paise: number, dates_spent_paise: number | null, moved_to_savings_paise: number, };
+
 export type MonthReview = { start: string, end: string, 
 /**
  * What actually came in: the period's own-account credits filed as income.
@@ -90,7 +94,11 @@ planned_income_paise: number, spent_paise: number, allowance_paise: number, date
 /**
  * The five categories most was spent on, biggest first.
  */
-top: Array<CategoryAmount>, sentences: Array<string>, previous: string | null, next: string | null, };
+top: Array<CategoryAmount>, sentences: Array<string>, 
+/**
+ * `None` when nothing was recorded before it.
+ */
+before: ReviewBefore | null, previous: string | null, next: string | null, };
 
 export type GoalStep = { name: string, added_paise: number, saved_paise: number, target_paise: number, };
 
@@ -381,6 +389,8 @@ amount_paise?: number,
  */
 amount?: string, occurred_on?: string, };
 
+export type FileTxns = { txn_ids: Array<string>, category: string, };
+
 export type UpdateResult = { status: boolean, 
 /**
  * Other uncategorised transactions the new rule also applied to.
@@ -431,6 +441,25 @@ category: string,
  */
 up_to?: string, };
 
+export type Before = { 
+/**
+ * The last period's day this one has got as far as.
+ */
+by: string, 
+/**
+ * Spent by that day.
+ */
+paise: number, 
+/**
+ * The average of the last three periods by the same day; `None` until there are three.
+ */
+average_paise: number | null, 
+/**
+ * The first day any card was read, when that is after the earliest period compared: what went on
+ * cards before it is not in these figures.
+ */
+cards_from: string | null, };
+
 export type SpendingBreakdown = { 
 /**
  * The pay period: its first day and the next payday (not included).
@@ -443,7 +472,7 @@ end: string, in_paise: number, out_paise: number, refunds_paise: number,
 /**
  * Money in less money out (negative when more went out).
  */
-net_paise: number, 
+net_paise: number, before: Before | null, 
 /**
  * Most spent first.
  */
@@ -472,6 +501,10 @@ export type GroupSpend = { key: string, label: string, paise: number, count: num
  * Its share of the period's spending, in basis points.
  */
 share_bps: number, 
+/**
+ * What went on it by the same day of the last period; `None` with no last period to compare.
+ */
+before_paise: number | null, 
 /**
  * Most spent first.
  */
@@ -2294,6 +2327,14 @@ saving_paise: number, saved_paise: number, saving_pct: number,
  */
 saving_note: string, weeks: Array<BillWeek>, funds: Array<FundLine>, };
 
+export type SoonState = "unseen" | "overdue" | "today" | "upcoming";
+
+export type Soon = { date: string, label: string, 
+/**
+ * What is still to pay (a card bill: the whole bill, money moved for it has not paid it).
+ */
+amount_paise: number, kind: BillKind, state: SoonState, };
+
 export type BillWeek = { 
 /**
  * "This week", "Next week", "Week of 29 Nov".
@@ -2456,13 +2497,25 @@ export type HabitDay = {
 /**
  * `YYYY-MM-DD`.
  */
-day: string, gym: boolean | null, healthy: boolean | null, dates: boolean, };
+day: string, gym: boolean | null, healthy: boolean | null, dates: boolean, 
+/**
+ * Both of you did it, when both of you share your ticks.
+ */
+both_gym: boolean, both_healthy: boolean, };
+
+export type Sharing = { mine: boolean, theirs: boolean, };
+
+export type ShareBody = { on: boolean, };
 
 export type HabitYear = { year: number, 
 /**
  * The first year with an answer or a date, to page back to.
  */
-first_year: number, today: string, days: Array<HabitDay>, };
+first_year: number, today: string, 
+/**
+ * `None` without a partner.
+ */
+sharing: Sharing | null, days: Array<HabitDay>, };
 
 export type CalendarDate = { 
 /**

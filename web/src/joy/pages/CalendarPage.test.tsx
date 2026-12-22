@@ -23,3 +23,14 @@ test("a month of dates as a grid, a day opened, the list, and what is coming up"
   expect(within(screen.getByRole("list", { name: "This month's dates" })).getAllByRole("link").length).toBe(2);
   expect(screen.getByRole("link", { name: "Year so far" }).getAttribute("href")).toBe("/joy/year");
 });
+
+test("a week from Monday, reaching into the next month", async () => {
+  const day = (month: string, dates: unknown[]) => ({ month, today: "2026-12-22", dates, coming: [] });
+  const later = { ...next, day: "2027-01-02", title: "New Year walk", href: "/joy/kept#k3" };
+  mockApi({ "/api/dates/calendar/2027-01": day("2027-01", [later]), "/api/dates/calendar/2026-12": day("2026-12", [kept, next]) });
+  renderPage(<CalendarPage />, { path: "/joy/calendar?month=2027-01", route: "/joy/calendar" });
+  fireEvent.click(await screen.findByRole("button", { name: "Week" }));
+  const week = await screen.findByRole("list", { name: "The week" });
+  expect(within(week).getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual(["/joy/kept#k2", "/joy/kept#k3"]);
+  expect(screen.getByRole("heading", { name: "28 Dec – 3 Jan" })).toBeTruthy();
+});

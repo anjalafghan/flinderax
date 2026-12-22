@@ -7,13 +7,15 @@ import { Panel, pillClass } from "@/components/ui/panel";
 import { segBarClass, segItemClass } from "@/components/ui/segmented";
 import { Select } from "@/components/ui/select";
 import { PanelSkeleton } from "@/components/ui/skeleton";
+import { SoonBills } from "@/money/bills/Soon";
 import { AddTxn } from "@/money/transactions/AddTxn";
 import { Breakdown } from "@/money/transactions/Breakdown";
+import { FileMany } from "@/money/transactions/FileMany";
 import { TxnRow } from "@/money/transactions/TxnRow";
-import { shiftMonth, useTxns } from "@/money/transactions/api";
+import { useTxns } from "@/money/transactions/api";
 import { todayIst } from "@/utils/day";
 import { categoryLabel, isDates } from "@/money/transactions/categories";
-import { monthAndYear, shortDate } from "@/money/format";
+import { monthAndYear, shiftMonth, shortDate } from "@/money/format";
 import { cn } from "@/utils/cn";
 import { paiseToInput } from "@/utils/money";
 import type { TxnRow as Txn } from "@/services/generated";
@@ -55,7 +57,8 @@ function dayHeading(day: string, today: string): string {
 /**
  * Money › Spending. Payments: a month's transactions under their days, newest first; the category on a
  * row is what you tap to change it, and Add, Filter and search sit in one line above them. Summary:
- * this pay period's breakdown.
+ * this pay period's breakdown. This month starts with what leaves next (`SoonBills`); "Choose several"
+ * turns the rows into ticks, to file them together.
  */
 export default function TransactionsPage() {
   const today = todayIst();
@@ -77,13 +80,25 @@ export default function TransactionsPage() {
   const [limit, setLimit] = useState(PAGE);
   const [adding, setAdding] = useState(false);
   const [added, setAdded] = useState(false);
+  /** The rows ticked to file together; null while not choosing. */
+  const [chosen, setChosen] = useState<ReadonlySet<string> | null>(null);
+  const toggle = (id: string) =>
+    setChosen((was) => {
+      const next = new Set(was);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
   const waiting = rows.filter(FILTERS.Uncategorised.keep).length;
   const narrowed = [account, category].filter(Boolean).length;
   const page = shown.slice(0, limit);
   const go = (by: number) => {
     setMonth(shiftMonth(month, by));
     setLimit(PAGE);
+    setChosen(null);
   };
+  // Only what is on screen can be filed: a tick a filter has hidden does not count.
+  const ticked = chosen ? shown.filter((t) => chosen.has(t.txn_id)).map((t) => t.txn_id) : [];
+  const plain = filter === "All" && !query && !narrowed;
   return (
     <main id="main" tabIndex={-1} className="mx-auto flex w-full max-w-[1200px] flex-col gap-4 px-4 py-6 md:px-8 md:py-8">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -161,7 +176,14 @@ export default function TransactionsPage() {
                 <ChevronRight aria-hidden className="h-4 w-4" />
               </button>
             </div>
-            {txns.data && <p className="m-0 text-label-sm text-muted-foreground">{shown.length} shown</p>}
+            <div className="flex items-center gap-3">
+              {txns.data && <p className="m-0 text-label-sm text-muted-foreground">{shown.length} shown</p>}
+              {shown.length > 1 && !chosen && (
+                <button type="button" className={cn(pillClass, "md:min-h-9")} onClick={() => setChosen(new Set())}>
+                  Choose several
+                </button>
+              )}
+            </div>
           </div>
           <div className="flex items-center justify-between gap-3">
             <div className={segBarClass} role="group" aria-label="Show">
@@ -183,6 +205,7 @@ export default function TransactionsPage() {
               Sort by payee
             </Link>
           </div>
+          {month === thisMonth && plain && !chosen && <SoonBills />}
           <section aria-labelledby="txns-h" className="flex flex-col gap-3">
             <h2 id="txns-h" className="sr-only">
               {FILTERS[filter].title}
@@ -202,7 +225,7 @@ export default function TransactionsPage() {
                             <h3 className="m-0 text-label-sm text-muted-foreground">{dayHeading(t.occurred_on.slice(0, 10), today)}</h3>
                           </li>
                         )}
-                        <TxnRow t={t} />
+                        <TxnRow t={t} tick={chosen ? { on: chosen.has(t.txn_id), toggle: () => toggle(t.txn_id) } : undefined} />
                       </Fragment>
                     ))}
                   </ul>
@@ -214,6 +237,7 @@ export default function TransactionsPage() {
                 Show {Math.min(PAGE, shown.length - limit)} more
               </button>
             )}
+            {chosen && <FileMany ids={ticked} onDone={() => setChosen(null)} />}
           </section>
         </>
       )}

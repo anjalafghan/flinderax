@@ -298,7 +298,16 @@ pub async fn card_snaps(conn: &mut SqliteConnection, user_id: &str, today: Date,
 /// baseline's local day (see [`card_snaps`], [`CardSnaps::spent`]). Cards with no snapshot at all are left out, so their
 /// spend is "not tracked".
 pub async fn spent_this_period(conn: &mut SqliteConnection, user_id: &str, period_start: Date, today: Date, offset_minutes: i64) -> sqlx::Result<HashMap<String, (i64, Date)>> {
-    Ok(card_snaps(conn, user_id, today, offset_minutes).await?.into_iter().filter_map(|(card_id, c)| Some((card_id, c.spent(period_start, today)?))).collect())
+    // A look back at an earlier day reads only what was known by then: a later snapshot holds later
+    // spending. A card not read by then had nothing seen on it (it is not an untracked card).
+    Ok(card_snaps(conn, user_id, today, offset_minutes)
+        .await?
+        .into_iter()
+        .filter_map(|(card_id, mut c)| {
+            c.snaps.retain(|s| s.date <= today);
+            if c.snaps.is_empty() { Some((card_id, (0, today))) } else { Some((card_id, c.spent(period_start, today)?)) }
+        })
+        .collect())
 }
 
 /// Envelopes bought on each card (S6-R1): (card id, the day, what came out of the envelope).

@@ -14,7 +14,7 @@ import { inr, monthName } from "../format";
 import { useArchiveGoal, useArchivedGoals, useBoughtGoal, useContribute, useGoals, useSkipGoal, useUnarchiveGoal } from "./api";
 import { AwaitingLine, ForecastLine, FundingGaps } from "./Funding";
 import { ChevronDown } from "lucide-react";
-import { fundedPct, fundedText } from "./funded";
+import { fundedPct, goalAccent, fundedText } from "./funded";
 import { GoalForm } from "./GoalForm";
 
 /** "₹40,000 of ₹1,20,000 saved · ₹20,000 a month". */
@@ -87,7 +87,7 @@ function GoalItem({ goal, today }: { goal: GoalOut; today: string }) {
       </div>
       <p className="m-0 font-mono text-body-sm tabular-nums text-foreground">{goalLine(goal)}</p>
       <AwaitingLine f={goal.funding} />
-      <Bar pct={pct} accent={goal.ready ? "emerald" : "ink"} />
+      <Bar pct={pct} accent={goal.ready ? "emerald" : goalAccent(goal.status, goal.funding)} />
       <ForecastLine f={goal.funding} />
       {goal.refill_left_paise > 0 && !goal.back_on_track_by && <p className="text-body-sm">{inr(goal.refill_left_paise)} left to refill · No refill date yet</p>}
       {goal.back_on_track_by && (

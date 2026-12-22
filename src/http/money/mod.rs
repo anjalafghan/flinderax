@@ -125,6 +125,7 @@ pub fn routes(state: &AppState) -> Router {
             .route("/api/plan/spare/apply", post(spare::apply))
             .route("/api/bills", get(bills::list))
             .route("/api/bills/overview", get(bills::overview))
+            .route("/api/bills/soon", get(bills::soon))
             .route("/api/bills/suggestions", get(bills::suggestions))
             .route("/api/bills/suggestions/add", post(bills::add_suggestion))
             .route("/api/bills/suggestions/dismiss", post(bills::dismiss))

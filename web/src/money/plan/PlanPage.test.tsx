@@ -41,6 +41,12 @@ function serve(incomes: IncomeOut[] = [salary]) {
   return f.posts;
 }
 
+/** Opens a setting's row and returns its control. */
+const openSetting = (label: string) => {
+  fireEvent.click(screen.getByRole("button", { name: new RegExp(`^${label.replace(/[()]/g, "\\$&")}`) }));
+  return screen.getByLabelText(label, { selector: "input, select, textarea" });
+};
+
 describe("PlanPage", () => {
   test("accounts are not edited here: a link sends you to Money › Accounts", async () => {
     serve();
@@ -77,28 +83,32 @@ describe("PlanPage", () => {
     expect(posts[0]).toMatchObject({ url: "/api/plan/income/create", body: { label: "Rent in", amount: "12000", day_of_month: 5, account_id: null } });
   });
 
-  test("every field from settings/get renders with its label", async () => {
+  test("every setting is a row with what it is now, and opens its control, one at a time", async () => {
     serve();
     renderPage(<PlanPage />);
-    await screen.findByDisplayValue("25%");
+    expect(await screen.findByText("25% of your income")).toBeTruthy();
+    expect(screen.getByText("₹50,000".replace(",", ""))).toBeTruthy();
     for (const field of Object.keys(settings) as (keyof PlanSettings)[]) {
       // spending_paise and spending_bps share one box: an amount or a percentage.
       const label = SETTING_LABELS[field];
       expect(label).toBeTruthy();
-      expect(screen.getByLabelText(label)).toBeTruthy();
+      const control = openSetting(label);
+      expect(control).toBeTruthy();
+      expect(screen.getAllByRole("form").length).toBe(1);
+      fireEvent.click(screen.getByRole("button", { expanded: true }));
     }
   });
 
-  test("saving the settings sends the spending and the floor as typed (the server reads them)", async () => {
+  test("a save sends the figure as typed with the rest as they were; what was typed in another row is dropped", async () => {
     const posts = serve();
     renderPage(<PlanPage />);
-    await screen.findByDisplayValue("25%");
-    fireEvent.change(screen.getByLabelText(SETTING_LABELS.spending_paise), { target: { value: "20000" } });
-    fireEvent.change(screen.getByLabelText(SETTING_LABELS.savings_floor_paise), { target: { value: "60,000" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
+    await screen.findByText("25% of your income");
+    fireEvent.change(openSetting(SETTING_LABELS.spending_paise), { target: { value: "20000" } });
+    fireEvent.change(openSetting(SETTING_LABELS.savings_floor_paise), { target: { value: "60,000" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(posts.length).toBe(1));
     expect(posts[0]!.url).toBe("/api/plan/settings/update");
-    expect(posts[0]!.body).toMatchObject({ spending: "20000", spending_paise: null, spending_bps: null, savings_floor: "60,000", savings_floor_paise: null, allocation_day: 10 });
+    expect(posts[0]!.body).toMatchObject({ spending: "25%", spending_paise: null, spending_bps: null, savings_floor: "60,000", savings_floor_paise: null, allocation_day: 10 });
   });
 
   test("a background refetch does not overwrite an open settings edit", async () => {
@@ -109,14 +119,14 @@ describe("PlanPage", () => {
     };
     globalThis.fetch = fakeFetch(gets, () => ({ status: true })).fetch;
     renderPage(<PlanPage />);
-    await screen.findByDisplayValue("25%");
-    const floor = screen.getByLabelText(SETTING_LABELS.savings_floor_paise) as HTMLInputElement;
+    await screen.findByText("25% of your income");
+    const floor = openSetting(SETTING_LABELS.savings_floor_paise) as HTMLInputElement;
     fireEvent.change(floor, { target: { value: "60,000" } });
     // The server's settings change (say, from the other phone) and the page refetches.
     gets["/api/plan/settings/get"] = { ...settings, recovery_months: 5 };
     window.dispatchEvent(new Event("visibilitychange"));
     await act(() => new Promise((r) => setTimeout(r, 50)));
-    expect((screen.getByLabelText(SETTING_LABELS.savings_floor_paise) as HTMLInputElement).value).toBe("60,000");
+    expect((screen.getByLabelText(SETTING_LABELS.savings_floor_paise, { selector: "input" }) as HTMLInputElement).value).toBe("60,000");
   });
 
   test("a form nobody has touched follows the server's settings", async () => {
@@ -127,16 +137,16 @@ describe("PlanPage", () => {
     };
     globalThis.fetch = fakeFetch(gets, () => ({ status: true })).fetch;
     renderPage(<PlanPage />);
-    await screen.findByDisplayValue("25%");
+    await screen.findByText("25% of your income");
     gets["/api/plan/settings/get"] = { ...settings, spending_bps: 3000 };
     window.dispatchEvent(new Event("visibilitychange"));
-    await screen.findByDisplayValue("30%");
+    await screen.findByText("30% of your income");
   });
 
   test("Reset keeps a confirmation", async () => {
     const posts = serve();
     renderPage(<PlanPage />);
-    await screen.findByDisplayValue("25%");
+    await screen.findByText("25% of your income");
     fireEvent.click(screen.getByRole("button", { name: "Reset to defaults" }));
     expect(posts.length).toBe(0);
     fireEvent.click(screen.getByRole("button", { name: /Tap again to reset/ }));

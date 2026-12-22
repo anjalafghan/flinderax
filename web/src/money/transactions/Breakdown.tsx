@@ -3,7 +3,8 @@ import { useState } from "react";
 import { Bar, Kpi, Panel } from "@/components/ui/panel";
 import type { GroupSpend } from "@/services/generated";
 import { cn } from "@/utils/cn";
-import { dayRange, inr } from "../format";
+import { against, dayRange, inr, shortDate } from "../format";
+import { payeeName } from "../payee";
 import { useSpending } from "./api";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -32,6 +33,7 @@ function GroupLine({ g }: { g: GroupSpend }) {
           <span className="shrink-0 font-mono tabular-nums text-foreground">{inr(g.paise)}</span>
         </span>
         <Bar pct={g.share_bps / 100} />
+        {g.before_paise != null && <span className="text-body-sm text-muted-foreground">{against(g.paise, g.before_paise)} last period</span>}
       </button>
       {open && (
         <ul aria-label={`${g.label} tags`} className={cn("surface-enter m-0 flex list-none flex-col gap-1 border-l border-separator py-1 pl-3")}>
@@ -71,6 +73,13 @@ export function Breakdown() {
         <Kpi label="Spent" dot="red" value={inr(b.out_paise)} note={b.refunds_paise > 0 ? `${inr(b.refunds_paise)} refunded` : undefined} />
         <Kpi label="Left over" value={inr(b.net_paise)} />
       </div>
+      {b.before && (
+        <p className="m-0 text-body-md text-foreground">
+          You've spent {against(b.out_paise, b.before.paise)} at this point last period ({inr(b.before.paise)} by {shortDate(b.before.by)}).
+          {b.before.average_paise != null && ` The last three periods averaged ${inr(b.before.average_paise)} by this point.`}
+          {b.before.cards_from && ` Joy has read your cards only since ${shortDate(b.before.cards_from)}, so card spending before that isn't counted.`}
+        </p>
+      )}
       {b.categories.length === 0 ? (
         <p className="m-0 text-body-md text-muted-foreground">Nothing spent yet this pay period.</p>
       ) : (
@@ -93,7 +102,7 @@ export function Breakdown() {
               {b.payees.map((p) => (
                 <li key={p.payee} aria-label={`${p.payee} ${inr(p.paise)}`} className="flex items-baseline justify-between gap-3 border-b border-separator py-2 text-body-md last:border-b-0">
                   <span className="min-w-0 truncate text-foreground">
-                    {p.payee}
+                    {payeeName(p.payee)}
                     <span className="text-muted-foreground"> · {p.count}×</span>
                   </span>
                   <span className="shrink-0 font-mono tabular-nums text-foreground">{inr(p.paise)}</span>

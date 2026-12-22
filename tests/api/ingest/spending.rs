@@ -117,3 +117,30 @@ async fn office_travel_is_shown_as_spent_beside_the_allowance() {
     let cats: Vec<(String, i64)> = r.json["categories"].as_array().unwrap().iter().map(|c| (c["category"].as_str().unwrap().to_string(), c["paise"].as_i64().unwrap())).collect();
     assert_eq!(cats, [("food".to_string(), 10_000), ("office_travel".to_string(), 4_000)]);
 }
+
+/// Several payments filed at once: all of them, locked as filed by hand, or none.
+#[tokio::test]
+async fn several_payments_are_filed_together_or_not_at_all() {
+    let t = super::app().await;
+    let (s, other) = (person(&t).await, person(&t).await);
+    let acct = account(&t, &s, 0, None).await;
+    let theirs = account(&t, &other, 0, None).await;
+    for payee in ["TEA ONE", "TEA TWO"] {
+        row(&t, &s, &acct, "debit", 1_000, "uncategorized", payee, 0).await;
+    }
+    row(&t, &other, &theirs, "debit", 1_000, "uncategorized", "NOT YOURS", 0).await;
+    let ids = async |who: &Session| -> Vec<String> { sqlx::query_scalar("SELECT txn_id FROM transactions WHERE user_id = ?").bind(&who.user_id).fetch_all(&t.db).await.unwrap() };
+    let filed = async || t.scalar(&format!("SELECT COUNT(*) FROM transactions WHERE user_id = '{}' AND category = 'food' AND category_locked = 1", s.user_id)).await;
+    let file = async |txn_ids: Vec<String>, category: &str| {
+        t.call(axum::http::Method::POST, "/api/ingest/transactions/file", &[("authorization", &s.bearer())], Some(serde_json::json!({"txn_ids": txn_ids, "category": category}))).await
+    };
+    let mine = ids(&s).await;
+    let with_theirs = [mine.clone(), ids(&other).await].concat();
+    assert_eq!(file(with_theirs, "food").await.status, StatusCode::NOT_FOUND);
+    assert_eq!(filed().await, 0, "none of it when one is refused");
+    assert_eq!(file(vec![], "food").await.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(file(mine.clone(), "no-such").await.status, StatusCode::UNPROCESSABLE_ENTITY);
+    let r = file(mine, "food").await;
+    assert_eq!((r.status, r.json["recategorized"].as_i64()), (StatusCode::OK, Some(2)), "{}", r.text);
+    assert_eq!(filed().await, 2);
+}

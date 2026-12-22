@@ -53,9 +53,39 @@ pub struct GroupSpend {
     pub count: i64,
     /// Its share of the period's spending, in basis points.
     pub share_bps: i64,
+    /// What went on it by the same day of the last period; `None` with no last period to compare.
+    pub before_paise: Option<i64>,
     /// Most spent first.
     pub categories: Vec<CategorySpend>,
 }
+
+/// The periods before, each counted only as far as this one has got, so a half-gone month is never
+/// set against a whole one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
+pub struct Before {
+    /// The last period's day this one has got as far as.
+    #[ts(type = "string")]
+    pub by: Date,
+    /// Spent by that day.
+    pub paise: i64,
+    /// The average of the last three periods by the same day; `None` until there are three.
+    pub average_paise: Option<i64>,
+    /// The first day any card was read, when that is after the earliest period compared: what went on
+    /// cards before it is not in these figures.
+    #[ts(type = "string | null")]
+    pub cards_from: Option<Date>,
+}
+
+/// One earlier period up to the same point: its day, what was spent and on what (as `breakdown`'s own).
+pub struct Earlier {
+    pub from: Date,
+    pub by: Date,
+    pub spent_paise: i64,
+    pub spent: Vec<(String, i64, i64)>,
+}
+
+/// How many earlier periods the average is over.
+pub const EARLIER: usize = 3;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
 pub struct PayeeSpend {
@@ -90,6 +120,7 @@ pub struct SpendingBreakdown {
     pub refunds_paise: i64,
     /// Money in less money out (negative when more went out).
     pub net_paise: i64,
+    pub before: Option<Before>,
     /// Most spent first.
     pub categories: Vec<CategorySpend>,
     /// The same, under their groups, most spent first; they add up to `out_paise`.
@@ -116,6 +147,23 @@ fn line_label(key: &str) -> String {
     }
 }
 
+/// The group a category's spending is shown under: its key.
+fn group_key(category: &str) -> &str {
+    categories::group_of(category).map_or(category, |g| g.key())
+}
+
+/// `b` with what the earlier periods (newest first) had come to by the same day.
+pub fn compared(mut b: SpendingBreakdown, earlier: &[Earlier], cards_from: Option<Date>) -> SpendingBreakdown {
+    let (Some(last), Some(oldest)) = (earlier.first(), earlier.last()) else { return b };
+    let cards_from = cards_from.filter(|d| *d > oldest.from);
+    let sum: i64 = earlier.iter().take(EARLIER).map(|e| e.spent_paise).fold(0, i64::saturating_add);
+    b.before = Some(Before { by: last.by, paise: last.spent_paise, average_paise: (earlier.len() >= EARLIER).then(|| sum / EARLIER as i64), cards_from });
+    for g in &mut b.groups {
+        g.before_paise = Some(last.spent.iter().filter(|(c, _, _)| group_key(c) == g.key).map(|s| s.1).fold(0, i64::saturating_add));
+    }
+    b
+}
+
 /// `categories` (most spent first) under their groups, most spent first (ties by key).
 fn grouped(categories: &[CategorySpend], out_paise: i64) -> Vec<GroupSpend> {
     let mut groups: Vec<GroupSpend> = Vec::new();
@@ -127,7 +175,7 @@ fn grouped(categories: &[CategorySpend], out_paise: i64) -> Vec<GroupSpend> {
         let g = match groups.iter().position(|g| g.key == key) {
             Some(i) => &mut groups[i],
             None => {
-                groups.push(GroupSpend { key, label, paise: 0, count: 0, share_bps: 0, categories: Vec::new() });
+                groups.push(GroupSpend { key, label, paise: 0, count: 0, share_bps: 0, before_paise: None, categories: Vec::new() });
                 groups.last_mut().expect("just pushed")
             }
         };
@@ -190,7 +238,7 @@ pub fn breakdown(rows: &[Row], start: Date, until: Date, today: Date, spent_pais
         .map(|(i, in_paise, out_paise)| MonthFlow { month: month_key_of_index(i), in_paise, out_paise, in_bps: bps(in_paise, top), out_bps: bps(out_paise, top) })
         .collect();
 
-    SpendingBreakdown { start, until, end: until.previous_day().unwrap_or(until), in_paise, out_paise, refunds_paise, net_paise: in_paise.saturating_sub(out_paise), categories, groups, payees, months }
+    SpendingBreakdown { start, until, end: until.previous_day().unwrap_or(until), in_paise, out_paise, refunds_paise, net_paise: in_paise.saturating_sub(out_paise), before: None, categories, groups, payees, months }
 }
 
 #[cfg(test)]
@@ -269,6 +317,21 @@ mod tests {
         let travel: Vec<(&str, &str, i64)> = b.groups[2].categories.iter().map(|c| (c.category.as_str(), c.label.as_str(), c.paise)).collect();
         assert_eq!(travel, [("travel", "My travel", 30_000), ("office_travel", "Office travel", 5_500)]);
         assert_eq!(b.groups[0].count, 3);
+    }
+
+    #[test]
+    fn compared_with_the_same_day_of_the_periods_before() {
+        let now = || breakdown(&rows(), date!(2026 - 12 - 01), date!(2027 - 01 - 01), date!(2026 - 12 - 16), 160_000, &spent());
+        let e = |m: i64, total: i64| Earlier { from: date!(2026 - 11 - 01), by: date!(2026 - 11 - 16), spent_paise: total, spent: vec![("food".into(), m, 1), ("groceries".into(), 5_000, 1)] };
+        assert_eq!(compared(now(), &[], None).before, None);
+        let two = compared(now(), &[e(70_000, 200_000), e(1, 100_000)], Some(date!(2026 - 11 - 01)));
+        assert_eq!(two.before, Some(Before { by: date!(2026 - 11 - 16), paise: 200_000, average_paise: None, cards_from: None }));
+        // Food holds eating out and groceries; a group with nothing then is 0, not unknown.
+        let by: Vec<(&str, Option<i64>)> = two.groups.iter().map(|g| (g.key.as_str(), g.before_paise)).collect();
+        assert!(by.contains(&("food", Some(75_000))) && by.contains(&("uncategorized", Some(0))), "{by:?}");
+        let three = compared(now(), &[e(1, 200_000), e(1, 100_000), e(1, 0)], Some(date!(2026 - 11 - 11))).before.unwrap();
+        // The cards were first read part of the way in: it says from when.
+        assert_eq!((three.average_paise, three.cards_from), (Some(100_000), Some(date!(2026 - 11 - 11))));
     }
 
     #[test]

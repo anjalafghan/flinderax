@@ -31,21 +31,38 @@ export interface Narrow {
   upTo: number | null;
   /** A slip's own length ("Evening"); "" is any. */
   length: string;
+  /** Kilometres from home at most; null is any. */
+  within: number | null;
+  /** One of the slip's own vibes; "" is any. */
+  mood: string;
   cheapest: boolean;
 }
-export const ANY: Narrow = { upTo: null, length: "", cheapest: false };
+export const ANY: Narrow = { upTo: null, length: "", within: null, mood: "", cheapest: false };
+
+/** Whether anything but the order narrows the list. */
+export const narrows = (by: Narrow) => by.upTo !== null || by.length !== "" || by.within !== null || by.mood !== "";
+
+/** Home and apart plans go nowhere; a place whose distance isn't known is never "near". */
+const near = (a: ActivityView, within: number) => a.setting_key === "home" || a.setting_key === "apart" || (a.km !== null && a.km <= within);
+
+/** Every vibe in the jar, the most used first. */
+export function moods(groups: Group[]): string[] {
+  const n = new Map<string, number>();
+  for (const t of groups.flatMap((g) => g.items.flatMap((a) => a.tags))) n.set(t, (n.get(t) ?? 0) + 1);
+  return [...n].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([t]) => t);
+}
 
 export function filterGroups(
   groups: Group[],
   query: string,
   by: Narrow = ANY,
 ): { shown: Filtered[]; total: number } {
-  const narrowed = by.upTo !== null || by.length !== "";
+  const narrowed = narrows(by);
   const shown = groups
     .map((group) => ({
       group,
       items: group.items
-        .filter((a) => matches(a, query) && (by.upTo === null || guess(a) <= by.upTo) && (by.length === "" || a.duration === by.length))
+        .filter((a) => matches(a, query) && (by.upTo === null || guess(a) <= by.upTo) && (by.length === "" || a.duration === by.length) && (by.within === null || near(a, by.within)) && (by.mood === "" || a.tags.includes(by.mood)))
         .sort((a, b) => (by.cheapest ? guess(a) - guess(b) : 0)),
     }))
     .filter((g) => g.items.length > 0 || (query.trim() === "" && !narrowed));

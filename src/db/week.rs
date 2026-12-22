@@ -71,6 +71,37 @@ async fn first_tick(conn: &mut SqliteConnection, user_id: &str) -> sqlx::Result<
     Ok(day.as_deref().and_then(parse_ymd_prefix))
 }
 
+/// ?1's partner, while both of them share their ticks with each other in the couple they are in.
+const SHARER: &str = "
+    SELECT theirs.user_id FROM couples c
+      JOIN habit_shares mine ON mine.couple_id = c.couple_id AND mine.user_id = ?1
+      JOIN habit_shares theirs ON theirs.couple_id = c.couple_id AND theirs.user_id <> ?1
+     WHERE (c.user_0 = ?1 AND c.user_1 = theirs.user_id) OR (c.user_1 = ?1 AND c.user_0 = theirs.user_id)";
+
+/// Who has said yes to showing the days both did a habit; `None` without a partner.
+pub async fn sharing(db: &sqlx::SqlitePool, user_id: &str) -> sqlx::Result<Option<crate::http::week::Sharing>> {
+    let said: Option<(bool, bool)> = sqlx::query_as(
+        "SELECT EXISTS (SELECT 1 FROM habit_shares s WHERE s.couple_id = c.couple_id AND s.user_id = ?1),
+                EXISTS (SELECT 1 FROM habit_shares s WHERE s.couple_id = c.couple_id AND s.user_id = CASE WHEN c.user_0 = ?1 THEN c.user_1 ELSE c.user_0 END)
+           FROM couples c WHERE (c.user_0 = ?1 OR c.user_1 = ?1) AND c.user_0 IS NOT NULL AND c.user_1 IS NOT NULL",
+    )
+    .bind(user_id)
+    .fetch_optional(db)
+    .await?;
+    Ok(said.map(|(mine, theirs)| crate::http::week::Sharing { mine, theirs }))
+}
+
+/// Your own yes or no, for the couple you are in; without a partner nothing is kept.
+pub async fn set_sharing(db: &sqlx::SqlitePool, user_id: &str, on: bool, now: time::OffsetDateTime) -> sqlx::Result<()> {
+    let sql = if on {
+        "INSERT OR REPLACE INTO habit_shares (user_id, couple_id, created_at)
+         SELECT ?1, couple_id, ?2 FROM couples WHERE (user_0 = ?1 OR user_1 = ?1) AND user_0 IS NOT NULL AND user_1 IS NOT NULL"
+    } else {
+        "DELETE FROM habit_shares WHERE user_id = ?1 AND ?2 IS NOT NULL"
+    };
+    sqlx::query(sql).bind(user_id).bind(crate::time::to_rfc3339(now)).execute(db).await.map(|_| ())
+}
+
 /// The days of `year` with a gym or eating answer or a date, up to `today`, and the first year with
 /// any. Dates are your couple's kept ones, never a surprise still sealed from you.
 pub async fn habit_year(db: &sqlx::SqlitePool, user_id: &str, year: i32, today: Date, offset_minutes: i64) -> sqlx::Result<(i32, Vec<crate::http::week::HabitDay>)> {
@@ -89,7 +120,10 @@ pub async fn habit_year(db: &sqlx::SqlitePool, user_id: &str, year: i32, today: 
         .fetch_one(db)
         .await?;
     let days = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "{DAYS} SELECT day, MAX(gym) AS gym, MAX(healthy) AS healthy, MAX(dates) AS dates FROM d WHERE day <= ?3 AND substr(day, 1, 4) = ?4 GROUP BY day ORDER BY day"
+        "{DAYS} SELECT day, MAX(gym) AS gym, MAX(healthy) AS healthy, MAX(dates) AS dates,
+                COALESCE(MAX(gym), 0) AND EXISTS (SELECT 1 FROM week_ticks t WHERE t.day = d.day AND t.habit = 'gym' AND t.done = 1 AND t.user_id = ({SHARER})) AS both_gym,
+                COALESCE(MAX(healthy), 0) AND EXISTS (SELECT 1 FROM week_ticks t WHERE t.day = d.day AND t.habit = 'healthy' AND t.done = 1 AND t.user_id = ({SHARER})) AS both_healthy
+           FROM d WHERE day <= ?3 AND substr(day, 1, 4) = ?4 GROUP BY day ORDER BY day"
     )))
     .bind(user_id)
     .bind(offset_minutes)

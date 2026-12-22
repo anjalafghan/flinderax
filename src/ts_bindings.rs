@@ -51,6 +51,7 @@ types!(
     crate::rules::money::planning::Scenario,
     crate::rules::money::planning::Retirement,
     crate::rules::money::planning::Protection,
+    crate::rules::money::planning::ReviewStep,
     crate::rules::money::planning::Review,
     crate::http::money::planning::PlanningOut,
     // The categories (`rules::categories`), with the lists below
@@ -68,6 +69,7 @@ types!(
     crate::http::money::duplicates::DuplicateChoice,
     crate::http::money::duplicates::DuplicateAnswer,
     // Month review (`/api/review/month`)
+    crate::rules::review::ReviewBefore,
     crate::rules::review::MonthReview,
     crate::rules::review::GoalStep,
     crate::rules::review::CategoryAmount,
@@ -97,6 +99,7 @@ types!(
     // Money: the month's transactions (`/api/ingest/transactions*`)
     crate::db::ledger::TxnRow,
     crate::http::ingest::UpdateTxn,
+    crate::http::ingest::FileTxns,
     crate::http::ingest::UpdateResult,
     crate::http::ingest::CategorizePayee,
     crate::http::ingest::Categorized,
@@ -104,6 +107,7 @@ types!(
     crate::rules::payees::PayeeRow,
     crate::db::merchant_rules::RememberedPayee,
     crate::http::ingest::payees::SetPayeeRule,
+    crate::rules::spending_breakdown::Before,
     crate::rules::spending_breakdown::SpendingBreakdown,
     crate::rules::spending_breakdown::CategorySpend,
     crate::rules::spending_breakdown::GroupSpend,
@@ -288,6 +292,8 @@ types!(
     crate::rules::money::bills::Bill,
     // `/api/bills/overview`, `/api/bills/suggestions`
     crate::rules::money::bills::BillsOverview,
+    crate::rules::money::soon::SoonState,
+    crate::rules::money::soon::Soon,
     crate::rules::money::bills::BillWeek,
     crate::rules::money::bills::BillLine,
     crate::rules::money::bills::FundLine,
@@ -306,6 +312,8 @@ types!(
     crate::http::week::TargetsBody,
     crate::http::week::WeekSettingsOut,
     crate::http::week::HabitDay,
+    crate::http::week::Sharing,
+    crate::http::week::ShareBody,
     crate::http::week::HabitYear,
     crate::jar::api::calendar::CalendarDate,
     crate::jar::api::calendar::CalendarOut,

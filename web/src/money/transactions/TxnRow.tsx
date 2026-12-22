@@ -8,6 +8,7 @@ import { toast } from "@/components/ui/toast";
 import type { TxnRow as Txn } from "@/services/generated";
 import { cn } from "@/utils/cn";
 import { inr } from "../format";
+import { payeeName } from "../payee";
 import { RowPicker } from "../picker/RowPicker";
 import { payeeOf, sourceLabel, useDeleteTxn, useUpdateTxn } from "./api";
 import { CATEGORIES, categoryLabel } from "./categories";
@@ -18,9 +19,9 @@ import { EditTxn } from "./EditTxn";
  * One transaction on one row: the payee, where it was paid from, its category and the amount. The
  * category is the row's one control: a tap opens what can be done with it (file it, which locks it;
  * remember the payee; where the money came from; Edit and Delete for a row typed by hand), and filing
- * it closes the row again. The day is the list's heading.
+ * it closes the row again. The day is the list's heading. With `tick` the row is one to choose, not to open.
  */
-export function TxnRow({ t }: { t: Txn }) {
+export function TxnRow({ t, tick }: { t: Txn; tick?: { on: boolean; toggle: () => void } }) {
   const update = useUpdateTxn();
   const remove = useDeleteTxn();
   const [open, setOpen] = useState(false);
@@ -45,17 +46,33 @@ export function TxnRow({ t }: { t: Txn }) {
     update.submit({ txn_id: t.txn_id, category: value, ...(keep ? { remember: true } : {}) }, (r) => {
       if (back === null) return;
       setOpen(false);
-      const others = r.recategorized > 0 ? `, and ${r.recategorized} ${r.recategorized === 1 ? "other" : "others"} from ${payee}` : "";
+      const others = r.recategorized > 0 ? `, and ${r.recategorized} ${r.recategorized === 1 ? "other" : "others"} from ${payeeName(payee)}` : "";
       toast(`Filed under ${categoryLabel(value)}${others}`, { action: { label: "Undo", onClick: () => fileTo(back, null) } });
     });
   };
   const refile = (value: string) => fileTo(value, category);
   const error = update.error ?? remove.error;
+  if (tick)
+    return (
+      <li aria-label={payee} className="border-b border-separator last:border-b-0">
+        <label className="grid min-h-14 cursor-pointer grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 py-1.5">
+          <input type="checkbox" className="h-5 w-5 accent-foreground" checked={tick.on} onChange={tick.toggle} aria-label={`Choose ${payee}, ${inr(t.amount_paise)}`} />
+          <span className="flex min-w-0 flex-col">
+            <span className="truncate text-label-md text-foreground">{payeeName(payee)}</span>
+            <span className="truncate text-body-sm text-muted-foreground">{category === "uncategorized" ? "No category" : categoryLabel(category)}</span>
+          </span>
+          <span className="min-w-16 text-right font-mono text-metric-md tabular-nums text-foreground">
+            {credit ? "+" : "−"}
+            {inr(t.amount_paise)}
+          </span>
+        </label>
+      </li>
+    );
   return (
     <li aria-label={payee} className="border-b border-separator last:border-b-0">
       <div className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 py-1.5">
         <div className="flex min-w-0 flex-col">
-          <p className="m-0 truncate text-label-md text-foreground">{payee}</p>
+          <p className="m-0 truncate text-label-md text-foreground" title={payee}>{payeeName(payee)}</p>
           <p className="m-0 truncate text-body-sm text-muted-foreground">{[t.source_name, t.note].filter(Boolean).join(" · ")}</p>
         </div>
         <button

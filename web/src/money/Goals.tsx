@@ -2,7 +2,7 @@ import { Bar, Panel, PillLink, SectionHead } from "@/components/ui/panel";
 import type { FundingOut, GoalPlan } from "@/services/generated";
 import { inr, monthName } from "./format";
 import { AwaitingLine, ForecastLine } from "./goals/Funding";
-import { fundedPct, fundedText } from "./goals/funded";
+import { fundedPct, fundedText, goalAccent } from "./goals/funded";
 
 const STATUS: Record<GoalPlan["status"], string> = {
   done: "Done",
@@ -43,7 +43,7 @@ export function Goals({ goals, today, funding }: { goals: GoalPlan[]; today: str
               {g.this_month_paise > 0 && <span className="text-muted-foreground"> · {inr(g.this_month_paise)} this month</span>}
             </p>
             <AwaitingLine f={f} />
-            <Bar pct={fundedPct(f)} accent={g.status === "done" ? "emerald" : "ink"} />
+            <Bar pct={fundedPct(f)} accent={goalAccent(g.status, f)} />
             {g.back_on_track_by && <p className="m-0 text-body-sm text-foreground">Back on track by {monthName(g.back_on_track_by, today)}</p>}
             <ForecastLine f={f} />
             {g.fixes.map((x) => (

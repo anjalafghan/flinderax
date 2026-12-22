@@ -4,9 +4,23 @@ import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react
 
 import type { QuestionView } from "@/services/generated";
 import { renderPage } from "@/test/page";
-import { Questions } from "./Questions";
+import { PastAnswers, Question } from "./Questions";
+import { useClearAnswer, useQuestions } from "./api";
 import { current as toasts, dismiss } from "@/components/ui/toast";
 import { pickers } from "./picker/fixtures";
+
+/** Every open question, as `ToReview` asks each, and the past answers under them. */
+function Questions() {
+  const q = useQuestions();
+  const clear = useClearAnswer();
+  if (q.error) return <p role="alert">{q.error.message}</p>;
+  return (
+    <>
+      {(q.data ?? []).filter((x) => x.due_paise > 0).map((x) => <Question key={x.txn_id} q={x} onUndo={() => clear.submit({ txn_id: x.txn_id })} />)}
+      <PastAnswers />
+    </>
+  );
+}
 
 const realFetch = globalThis.fetch;
 let posts: { url: string; body: unknown; key: string | null }[];

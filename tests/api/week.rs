@@ -499,7 +499,41 @@ async fn a_year_of_ticks_is_one_row_a_day() {
     exec(&t, &s, "", "INSERT INTO week_ticks (user_id, day, habit, done, source, created_at) VALUES ('{u}', '2025-03-01', 'gym', 1, 'import', '2025-03-01T00:00:00Z')").await;
     let r = get_as(&t, &s, "/api/week/year/2026").await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.text);
-    assert_eq!(r.json, json!({"year": 2026, "first_year": 2025, "today": "2026-12-16", "days": [{"day": "2026-12-15", "gym": true, "healthy": false, "dates": false}]}));
+    assert_eq!(r.json, json!({"year": 2026, "first_year": 2025, "today": "2026-12-16", "sharing": null, "days": [{"day": "2026-12-15", "gym": true, "healthy": false, "dates": false, "both_gym": false, "both_healthy": false}]}));
     assert_eq!(get_as(&t, &other, "/api/week/year/2026").await.json["days"], json!([]));
     assert_eq!(get_as(&t, &s, "/api/week/year/2027").await.status, StatusCode::NOT_FOUND);
+}
+
+/// "The days we both did it": shown only once both have said yes, only the days both ticked, and never
+/// the partner's own; taking the yes back, or leaving the couple, ends it.
+#[tokio::test]
+async fn both_days_need_both_to_say_yes() {
+    let t = app_at(None, WED).await;
+    let (a, b) = (person(&t).await, person(&t).await);
+    assert_eq!(post_as(&t, &a, "/api/week/share", json!({"on": true})).await.status, StatusCode::NOT_FOUND, "no partner yet");
+    t.exec(&format!("INSERT INTO couples (couple_id, user_0, user_1) VALUES ('hs{0}', '{0}', '{1}')", a.user_id, b.user_id)).await;
+    tick(&t, &a, "2026-12-14", "gym", true).await;
+    tick(&t, &b, "2026-12-14", "gym", true).await;
+    tick(&t, &b, "2026-12-15", "gym", true).await;
+    tick(&t, &a, "2026-12-15", "healthy", true).await;
+    tick(&t, &b, "2026-12-15", "healthy", false).await;
+    let year = async |s: &Session| get_as(&t, s, "/api/week/year/2026").await.json;
+    let both = |y: &Value| -> Vec<String> {
+        y["days"].as_array().unwrap().iter().filter(|d| d["both_gym"] == true || d["both_healthy"] == true).map(|d| d["day"].as_str().unwrap().to_string()).collect()
+    };
+    assert_eq!(year(&a).await["sharing"], json!({"mine": false, "theirs": false}));
+    ok(&t, &a, "/api/week/share", json!({"on": true})).await;
+    // One yes shows nothing, to either.
+    assert!(both(&year(&a).await).is_empty() && both(&year(&b).await).is_empty());
+    assert_eq!(year(&b).await["sharing"], json!({"mine": false, "theirs": true}));
+    ok(&t, &b, "/api/week/share", json!({"on": true})).await;
+    let mine = year(&a).await;
+    assert_eq!(both(&mine), ["2026-12-14"], "{mine}");
+    assert_eq!(day(&mine, "2026-12-15")["gym"], Value::Null, "the partner's own tick never shows: {mine}");
+    ok(&t, &b, "/api/week/share", json!({"on": false})).await;
+    assert!(both(&year(&a).await).is_empty());
+    ok(&t, &b, "/api/week/share", json!({"on": true})).await;
+    t.exec(&format!("UPDATE couples SET user_1 = NULL WHERE user_1 = '{}'", b.user_id)).await;
+    let left = year(&a).await;
+    assert!(both(&left).is_empty() && left["sharing"].is_null(), "{left}");
 }

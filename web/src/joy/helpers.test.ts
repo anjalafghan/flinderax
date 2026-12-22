@@ -11,7 +11,7 @@ import { rupees, standing } from "./money";
 import { daysLeftInMonth, nudgeFor } from "./nudge";
 import { mapGoTo, pageKey } from "./paths";
 import { quickPick, toLocalInput } from "./plan";
-import { filterGroups, matches } from "./slips";
+import { ANY, filterGroups, matches, moods, type Narrow } from "./slips";
 import { createUndoTimer, RECHECK_MS, UNDO_MS, type Scheduler } from "./undo";
 
 describe("path mapping", () => {
@@ -280,6 +280,15 @@ describe("slip search", () => {
     expect(filterGroups(groups, "").shown.length).toBe(2);
     expect(filterGroups(groups, "zzz").shown.length).toBe(0);
     expect(filterGroups(groups, "cafe").total).toBe(1);
+  });
+  test("near and mood: home plans go nowhere, an unknown distance is never near", () => {
+    const slip = (title: string, setting_key: string, km: number | null, tags: string[]) => ({ title, place: "", tags, setting: "", notes: "", cost: "Free", duration: "Evening", setting_key, km }) as never;
+    const groups = [{ key: "all", label: "All", items: [slip("Film", "home", null, ["cozy"]), slip("Pier", "local", 4, ["chill", "cozy"]), slip("Fort", "day_trip", 60, ["chill"]), slip("Somewhere", "local", null, ["cozy"])] }];
+    const found = (by: Partial<Narrow>) => filterGroups(groups, "", { ...ANY, ...by }).shown.flatMap((g) => g.items.map((i) => i.title));
+    expect(found({ within: 5 })).toEqual(["Film", "Pier"]);
+    expect(found({ mood: "chill" })).toEqual(["Pier", "Fort"]);
+    expect(found({ within: 5, mood: "cozy", upTo: 0 })).toEqual(["Film", "Pier"]);
+    expect(moods(groups)).toEqual(["cozy", "chill"]);
   });
 });
 

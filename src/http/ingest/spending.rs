@@ -6,16 +6,16 @@
 //! out", not "Spent"). Reads (settling first, as every plan read).
 
 use axum::{Extension, Json, extract::State};
-use time::Date;
+use time::{Date, Duration};
 
 use crate::{
-    db::money::open_plan,
+    db::{money::{cards::local_day_of, load_input, open_plan}, review::first_recorded_day},
     http::{auth::User, error::AppError},
     rules::{
         dates::{month_index, month_key_of_index, parse_ymd_prefix},
-        money::spending::shown_spent,
+        money::{input::IncomeIn, period::Period, plan_unforecast, spending::shown_spent},
         narration,
-        spending_breakdown::{MONTHS, Row, SpendingBreakdown, breakdown},
+        spending_breakdown::{EARLIER, Earlier, MONTHS, Row, SpendingBreakdown, breakdown, compared},
     },
     state::AppState,
 };
@@ -25,6 +25,33 @@ type RowCols = (String, String, i64, String, Option<String>, Option<String>);
 
 fn first_of(idx: i32) -> Option<Date> {
     parse_ymd_prefix(&format!("{}-01", month_key_of_index(idx)))
+}
+
+/// The last periods up to the day this one has got to, newest first: each is the plan as at that day,
+/// so "Spent" means what it meant then. One the records don't reach the start of is left out.
+async fn earlier(state: &AppState, user_id: &str, incomes: &[IncomeIn], start: Date, today: Date) -> Result<Vec<Earlier>, AppError> {
+    // Without pay set up a period is just "from today": there is nothing to compare.
+    if incomes.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut conn = state.db.acquire().await?;
+    let mut out = Vec::new();
+    let Some(first) = first_recorded_day(&mut conn, user_id).await? else { return Ok(out) };
+    let gone = today - start;
+    let mut next = start;
+    while out.len() < EARLIER {
+        let last_day = next - Duration::days(1);
+        let from = Period::of(last_day, incomes).start;
+        if from >= next || first > from {
+            break;
+        }
+        let by = (from + gone).min(last_day);
+        let input = load_input(&mut conn, user_id, by, state.utc_offset_minutes).await?;
+        let (spent_paise, spent) = shown_spent(&input, &plan_unforecast(&input).spending, from, by);
+        out.push(Earlier { from, by, spent_paise, spent });
+        next = from;
+    }
+    Ok(out)
 }
 
 pub async fn get(State(state): State<AppState>, Extension((user_id, _)): User) -> Result<Json<SpendingBreakdown>, AppError> {
@@ -50,5 +77,8 @@ pub async fn get(State(state): State<AppState>, Extension((user_id, _)): User) -
             Some(Row { on: parse_ymd_prefix(&on)?, debit: direction == "debit", amount_paise, category, payee })
         })
         .collect();
-    Ok(Json(breakdown(&rows, start, until, today, spent_paise, &spent)))
+    let earlier = earlier(&state, &user_id, &planned.input.incomes, start, today).await?;
+    let cards_from: Option<String> = sqlx::query_scalar("SELECT MIN(s.created_at) FROM card_snapshots s JOIN cards c ON c.card_id = s.card_id WHERE c.user_id = ?").bind(&user_id).fetch_one(&state.db).await?;
+    let cards_from = cards_from.and_then(|at| local_day_of(&at, state.utc_offset_minutes));
+    Ok(Json(compared(breakdown(&rows, start, until, today, spent_paise, &spent), &earlier, cards_from)))
 }

@@ -6,7 +6,7 @@ import { MemoryRouter } from "react-router-dom";
 
 import type { DuplicatePair } from "@/services/generated";
 import { Emis } from "./cards/Emis";
-import { Duplicates } from "./Duplicates";
+import { ToReview } from "./ToReview";
 
 const realFetch = globalThis.fetch;
 type Post = { url: string; body: unknown; anyway: string | null; key: string | null };
@@ -40,7 +40,7 @@ beforeEach(() => {
   pairs = [rent, bank];
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
-    if (init?.method !== "POST") return new Response(JSON.stringify(url === "/api/money/duplicates" ? pairs : {}));
+    if (init?.method !== "POST") return new Response(JSON.stringify(url === "/api/money/duplicates" ? pairs : url === "/api/money/questions" || url === "/api/dates/pending-happened" ? [] : {}));
     const h = new Headers(init.headers);
     const body = JSON.parse(String(init.body));
     posts.push({ url, body, anyway: h.get("X-Add-Anyway"), key: h.get("Idempotency-Key") });
@@ -63,13 +63,13 @@ const show = (ui: ReactNode) =>
 
 test("nothing entered twice shows nothing", async () => {
   pairs = [];
-  const { container } = show(<Duplicates />);
+  const { container } = show(<ToReview plan={{ money_in: [] }} />);
   await new Promise((r) => setTimeout(r, 20));
   expect(container).toBeEmptyDOMElement();
 });
 
 test("one pair at a time: both are real, or the extra bank row goes on a second tap", async () => {
-  show(<Duplicates />);
+  show(<ToReview plan={{ money_in: [] }} />);
   const first = await screen.findByRole("article", { name: rent.text });
   expect(screen.getAllByRole("article")).toHaveLength(1);
   // Something typed in is changed on its own page: no remove button here.

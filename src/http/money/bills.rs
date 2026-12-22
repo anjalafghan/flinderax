@@ -10,6 +10,9 @@
 //! `GET /api/bills/overview`: the Bills page's figures for the next 30 days (tiles, weeks, saving
 //! up), worked out by `rules::money::bills::overview`.
 //!
+//! `GET /api/bills/soon`: what leaves in the next two weeks and what the bank has not shown leaving
+//! (`rules::money::soon`), for the top of Spending.
+//!
 //! Repeating payments that are not fixed payments yet (the old suggestions, restored):
 //! * `GET /api/bills/suggestions` → `{spotted, dismissed}` (`rules::money::recurring`).
 //! * `POST /api/bills/suggestions/add {merchant}`: the spotted one becomes a fixed payment, as the
@@ -38,6 +41,7 @@ use crate::{
         money::{
             bills::{calendar, overview as bills_overview, Bill, BillsOverview},
             recurring::Recurring,
+            soon::{soon as soon_bills, Soon},
         },
     },
     state::AppState,
@@ -92,6 +96,12 @@ pub async fn list(State(state): State<AppState>, Extension((user_id, _)): User, 
 pub async fn overview(State(state): State<AppState>, Extension((user_id, _)): User) -> Result<Json<BillsOverview>, AppError> {
     let (input, plan) = plan_for(&state, &user_id).await?;
     Ok(Json(bills_overview(&input, &plan.budget)))
+}
+
+/// `GET /api/bills/soon`.
+pub async fn soon(State(state): State<AppState>, Extension((user_id, _)): User) -> Result<Json<Vec<Soon>>, AppError> {
+    let (input, plan) = plan_for(&state, &user_id).await?;
+    Ok(Json(soon_bills(&input, &plan.fixed, plan.period.start, plan.period.until)))
 }
 
 /// Repeating payments that could be fixed payments.

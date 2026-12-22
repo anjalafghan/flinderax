@@ -159,3 +159,14 @@ uses the couple's own latest kept-date photo, or none.
 - No colour that means nothing: a coloured dot, bar or figure is one of the accent or status colours.
 - No animation library and no hand-rolled motion beyond the two CSS timings above.
 - No hex in components: use the token names.
+
+### Second round of the audit (22 Dec 2026)
+
+- **One question at a time.** Everything that waits for an answer is one card, "To review" (`money/ToReview.tsx`), on Today and on Money: money in, withdrawals, things entered twice, dates to confirm, payments that may be one date, unread texts. A new kind of question joins that card; it never gets a section of its own. "Later" puts one at the back, nothing is dropped.
+- **What leaves next** sits greyed and dashed above this month's payments (`money/bills/Soon.tsx`). A bill whose day passed without the bank showing it reads "Not seen leaving yet", never "missed".
+- **Comparisons are like for like**: spending so far is set against the same day of the last period, never a whole month. The server works them out.
+- **Bars say how it stands**: green on track or under half a limit, amber behind or from half, red from 90%, ink where there is no state.
+- **Payees** read as names (`money/payee.ts`); rows are still matched and filed by the bank's own words, which stay in the row's title.
+- **Settings are rows** with what they are now; one opens at a time with its own Save. A part with nothing entered is one line and a button, not a table of zeros.
+- **Long forms ask the least first** ("Write a slip": idea, cost, length; the rest under "Add more").
+- **Days you both did a habit** show as a heart only when both partners have turned it on, and only days both ticked.

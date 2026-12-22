@@ -57,7 +57,7 @@ test("edit a household review, keep rupees as text and save once with the openin
       gap_paise: 3_000_000,
       status: "Building security",
     },
-    actions: ["Check your estimate"],
+    actions: [{ text: "Check your estimate", to: "#tax" }, { text: "Resolve it", to: "/money" }],
     wealth: {
       month: "2026-12",
       assets_paise: 0,
@@ -81,6 +81,11 @@ test("edit a household review, keep rupees as text and save once with the openin
   globalThis.fetch = f.fetch;
   renderPage(<PlanningPage />);
   expect(await screen.findByText("3.0 months")).toBeTruthy();
+  // Advice goes where it is put right: a page, or its part of the assumptions. Empty parts are one line.
+  expect(screen.getByRole("link", { name: /Resolve it/ }).getAttribute("href")).toBe("/money");
+  expect(screen.getByRole("button", { name: "Add your cover" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: /Check your estimate/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   fireEvent.click(screen.getByRole("button", { name: "Edit assumptions" }));
   fireEvent.change(screen.getByLabelText(/Annual tax estimate/), { target: { value: "5000.05" } });
   fireEvent.click(screen.getByLabelText(/access FD/));

@@ -97,7 +97,7 @@ describe("Sort by payee", () => {
     expect(posts[0]!.body).toEqual({ payee: "RAVI KUMAR", category: "people", remember: true, days: 365 });
     expect(posts[0]!.key).toBeTruthy();
     await waitFor(() => {
-      if (!toasts().some((t) => t.title === "Filed 2 from RAVI KUMAR under People")) throw new Error("no toast yet");
+      if (!toasts().some((t) => t.title === "Filed 2 from Ravi Kumar under People")) throw new Error("no toast yet");
     });
     const asha = screen.getByRole("listitem", { name: "ASHA STORES" });
     fireEvent.change(within(asha).getByRole("combobox", { name: "Category for ASHA STORES" }), { target: { value: "groceries" } });

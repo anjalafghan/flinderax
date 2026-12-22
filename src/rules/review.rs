@@ -32,6 +32,15 @@ pub struct CategoryAmount {
     pub paise: i64,
 }
 
+/// The same figures for the period before, to say what changed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
+pub struct ReviewBefore {
+    pub income_paise: i64,
+    pub spent_paise: i64,
+    pub dates_spent_paise: Option<i64>,
+    pub moved_to_savings_paise: i64,
+}
+
 /// One finished pay period, `start` to `end` (both days included).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
 pub struct MonthReview {
@@ -55,6 +64,8 @@ pub struct MonthReview {
     /// The five categories most was spent on, biggest first.
     pub top: Vec<CategoryAmount>,
     pub sentences: Vec<String>,
+    /// `None` when nothing was recorded before it.
+    pub before: Option<ReviewBefore>,
     #[ts(type = "string | null")]
     pub previous: Option<Date>,
     #[ts(type = "string | null")]
@@ -139,6 +150,16 @@ pub fn top_categories(input: &PlanInput, from: Date, to: Date) -> Vec<CategoryAm
     out
 }
 
+/// The period `start..=end` in the four figures a later one is set against.
+pub fn before(input: &PlanInput, plan: &Plan, start: Date, end: Date) -> ReviewBefore {
+    ReviewBefore {
+        income_paise: income_received(input, start, end),
+        spent_paise: plan.spending.spent_paise,
+        dates_spent_paise: plan.spending.dates.map(|d| d.spent_paise),
+        moved_to_savings_paise: input.allocation.moved,
+    }
+}
+
 /// The review of the period `start..=end` from `plan`, the plan of `input` as at `end`. `goals`
 /// are the period's goal steps (read from the contributions), `previous`/`next` the neighbouring
 /// periods' starts.
@@ -160,6 +181,7 @@ pub fn review(input: &PlanInput, plan: &Plan, start: Date, end: Date, goals: Vec
         weeks: results.len() as i64,
         top: top_categories(input, start, end),
         sentences: Vec::new(),
+        before: None,
         previous,
         next,
     };

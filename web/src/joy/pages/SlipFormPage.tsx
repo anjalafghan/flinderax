@@ -74,6 +74,8 @@ function SlipForm({ id, view }: { id: string | null; view: FormView }) {
   const [error, setError] = useState("");
   const [fieldErr, setFieldErr] = useState<ReturnType<typeof errorField>>(null);
   const [more, setMore] = useState(view.details_open);
+  // A new slip asks for the idea, its cost and how long; the rest waits. Changing one shows it all.
+  const [extra, setExtra] = useState(id !== null);
   const [folding, setFolding] = useState(false);
   const [link, setLink] = useState("");
   const [coordsOpen, setCoordsOpen] = useState(false);
@@ -138,6 +140,7 @@ function SlipForm({ id, view }: { id: string | null; view: FormView }) {
         setFolding(false);
         const field = errorField(res.form.error);
         if (field === "hours") setMore(true);
+        if (field === "hours" || field === "location") setExtra(true);
         if (field === "location") setCoordsOpen(true);
         setFieldErr(field);
         setError(res.form.error);
@@ -237,28 +240,6 @@ function SlipForm({ id, view }: { id: string | null; view: FormView }) {
           </p>
         </div>
 
-        <fieldset className="chips chips-setting">
-          <legend>Where does it happen?</legend>
-          <div className="chip-row">
-            {view.settings.map((o) => (
-              <label key={o.value} className={`chip tint-${o.value}`}>
-                <input
-                  type="radio"
-                  name="setting"
-                  value={o.value}
-                  checked={s.setting === o.value}
-                  onChange={() => set("setting", o.value)}
-                  required
-                />
-                <span>
-                  <i className="dot" aria-hidden="true"></i>
-                  {o.label}
-                </span>
-              </label>
-            ))}
-          </div>
-        </fieldset>
-
         <div className="pair">
           <div className="field">
             <label htmlFor="f-cost">Cost for both of us</label>
@@ -304,6 +285,33 @@ function SlipForm({ id, view }: { id: string | null; view: FormView }) {
             </div>
           </div>
         </div>
+
+        <details className="add-more" open={extra} onToggle={(e) => setExtra(e.currentTarget.open)}>
+          <summary>
+            Add more <span className="opt">where, vibes, notes, days it’s on</span>
+          </summary>
+          <div className="add-more-body">
+        <fieldset className="chips chips-setting">
+          <legend>Where does it happen?</legend>
+          <div className="chip-row">
+            {view.settings.map((o) => (
+              <label key={o.value} className={`chip tint-${o.value}`}>
+                <input
+                  type="radio"
+                  name="setting"
+                  value={o.value}
+                  checked={s.setting === o.value}
+                  onChange={() => set("setting", o.value)}
+                  required
+                />
+                <span>
+                  <i className="dot" aria-hidden="true"></i>
+                  {o.label}
+                </span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
 
         <fieldset className="chips">
           <legend>Energy</legend>
@@ -758,6 +766,9 @@ function SlipForm({ id, view }: { id: string | null; view: FormView }) {
             ))}
           </div>
         </fieldset>
+
+          </div>
+        </details>
 
         <div className="write-actions">
           <button

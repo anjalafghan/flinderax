@@ -2,7 +2,8 @@ import { CardsSkeleton } from "@/components/ui/skeleton";
 import { Link, useSearchParams } from "react-router-dom";
 
 import { PageTitle } from "@/components/ui/page-title";
-import { Panel, SectionHead, pillClass } from "@/components/ui/panel";
+import { Kpi, Panel, SectionHead, pillClass } from "@/components/ui/panel";
+import { against } from "@/money/format";
 import { formatINR } from "@/utils/money";
 import { useReview } from "./api";
 
@@ -46,18 +47,26 @@ export default function Review() {
               ))
             )}
           </Panel>
+          <section aria-label="Against the period before" className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            {(
+              [
+                ["Came in", r.income_paise, r.before?.income_paise],
+                ["Spent", r.spent_paise, r.before?.spent_paise],
+                ["Moved to savings", r.moved_to_savings_paise, r.before?.moved_to_savings_paise],
+              ] as const
+            ).map(([label, now, then]) => (
+              <Kpi key={label} label={label} value={formatINR(now)} note={then == null ? undefined : `${against(now, then)} the period before`} />
+            ))}
+          </section>
           <div className="grid gap-3 md:grid-cols-2">
             <Panel as="div" className="flex flex-col gap-3">
-              <SectionHead title="In and out" as="h3" />
+              <SectionHead title="Against the plan" as="h3" />
               <table className="w-full border-collapse">
                 <tbody>
-                  <Row label="Came in" paise={r.income_paise} />
                   <Row label="Planned" paise={r.planned_income_paise} note="What the plan expected to come in" />
-                  <Row label="Spent" paise={r.spent_paise} />
                   <Row label="Allowance" paise={r.allowance_paise} />
                   {r.dates_spent_paise != null && <Row label="Dates spent" paise={r.dates_spent_paise} />}
                   {r.dates_allowance_paise != null && <Row label="Dates allowance" paise={r.dates_allowance_paise} />}
-                  <Row label="Moved to savings" paise={r.moved_to_savings_paise} />
                   <Row label="Planned move" paise={r.planned_move_paise} />
                 </tbody>
               </table>

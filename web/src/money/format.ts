@@ -68,3 +68,17 @@ export function howText(how: How): string {
     .join(" ");
   return `${terms} = ${inr(how.result_paise)} ${how.result_label}`;
 }
+
+export const WEEK = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+/** "Sat, 12 Dec". */
+export const dayWords = (day: string) => `${WEEK[(new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % 7]}, ${shortDate(day)}`;
+
+/** "₹1,200 less than", "₹300 more than" or "the same as", for now against before. */
+export const against = (now: number, before: number) => (now === before ? "the same as" : `${inr(Math.abs(now - before))} ${now < before ? "less" : "more"} than`);
+
+/** "2026-11" moved by `by` months. */
+export function shiftMonth(month: string, by: number): string {
+  const [y, m] = month.split("-").map(Number);
+  const i = y! * 12 + (m! - 1) + by;
+  return `${Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, "0")}`;
+}

@@ -1,51 +1,36 @@
 import { useEffect, useState } from "react";
 
 import { MoneyInput } from "@/components/ui/money-input";
-import { Panel, SectionHead, pillClass } from "@/components/ui/panel";
+import { Panel, pillClass } from "@/components/ui/panel";
 import { Select } from "@/components/ui/select";
 import { toast } from "@/components/ui/toast";
 import type { AnswerPartIn, AnswerWrite, PickWrite, PickerPot, PotChoice, QuestionView } from "@/services/generated";
 import { paiseToInput } from "@/utils/money";
 import { useAnswer, useClearAnswer, useQuestions, useSplitTally } from "./api";
 import { inr } from "./format";
+import { payeeName } from "./payee";
 import { Picker } from "./picker/Picker";
 
-/** Money that left the reserve: "₹2,380 to <payee> on 8 Dec. What was it?" */
-export function Questions() {
-  const q = useQuestions();
-  // The Undo on a toast outlives the card (an answered question moves to "answered"), so it is held here.
-  const clear = useClearAnswer();
-  const list = q.data ?? [];
-  if (q.error)
-    return (
-      <Panel role="alert" className="text-body-md text-accent-red">
-        The questions didn't load: {q.error.message}
-      </Panel>
-    );
-  if (q.isPending || list.length === 0) return null;
-  const open = list.filter((x) => x.due_paise > 0);
-  const answered = list.filter((x) => x.due_paise === 0);
+/** What was answered before, each to clear if it was wrong. The open questions are asked by `ToReview`. */
+export function PastAnswers() {
+  const answered = (useQuestions().data ?? []).filter((x) => x.due_paise === 0);
+  if (answered.length === 0) return null;
   return (
-    <section id="questions" aria-labelledby="questions-h" className="flex flex-col gap-3 scroll-mt-24">
-      <SectionHead id="questions-h" title="What was it?" note={open.length > 0 ? `${open.length} to answer` : "All answered"} />
-      {open.map((x) => (
-        <Question key={x.txn_id} q={x} onUndo={() => clear.submit({ txn_id: x.txn_id })} />
-      ))}
-      {answered.length > 0 && (
-        <details>
-          <summary className="min-h-11 cursor-pointer py-3 text-body-md">Past answers ({answered.length})</summary>
-          <div className="flex flex-col gap-3">
-            {answered.map((x) => <Answered key={x.txn_id} q={x} />)}
-          </div>
-        </details>
-      )}
-    </section>
+    <details>
+      <summary className="min-h-11 cursor-pointer py-3 text-body-md">Past answers ({answered.length})</summary>
+      <div className="flex flex-col gap-3">
+        {answered.map((x) => (
+          <Answered key={x.txn_id} q={x} />
+        ))}
+      </div>
+    </details>
   );
 }
 
-const payeeOf = (q: QuestionView) => q.merchant?.trim() || "Unknown payee";
+const payeeOf = (q: QuestionView) => payeeName(q.merchant?.trim() || "Unknown payee");
 
-function Question({ q, onUndo }: { q: QuestionView; onUndo: () => void }) {
+/** Money that left the reserve: "₹2,380 to <payee> on 8 Dec. What was it?" */
+export function Question({ q, onUndo }: { q: QuestionView; onUndo: () => void }) {
   const answer = useAnswer();
   // Parts kept from an answer that no longer fits (after an undo) open the split pre-filled.
   // Earlier parts start the split; the server says when the question is open again (M6).

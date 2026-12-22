@@ -21,6 +21,7 @@ fn base() -> MonthReview {
         weeks: 0,
         top: vec![],
         sentences: vec![],
+        before: None,
         previous: None,
         next: None,
     }
