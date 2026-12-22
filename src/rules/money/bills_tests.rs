@@ -29,6 +29,7 @@ fn commitment(label: &str, rupees: i64, day: u8, freq: Freq, due_month: Option<u
 
 fn input(today: Date, commitments: Vec<CommitmentIn>, cards: Vec<CardIn>) -> PlanInput {
     PlanInput {
+        pay_waiting: None,
         planning: Default::default(),
         bill_set_asides: Vec::new(),
         today,

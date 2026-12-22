@@ -354,13 +354,13 @@ pub async fn record_import(conn: &mut SqliteConnection, user_id: &str, r: &Impor
 
 /// The user's statement rows a re-check may change: (txn_id, direction, narration, category, on a
 /// card, note, rail).
-pub async fn rows_to_recheck(db: &mut SqliteConnection, user_id: &str) -> sqlx::Result<Vec<(String, String, String, String, bool, Option<String>, Option<String>)>> {
+pub async fn rows_to_recheck(db: &mut SqliteConnection, user_id: &str) -> sqlx::Result<Vec<(String, String, String, String, bool, Option<String>, Option<String>, i64)>> {
     sqlx::query_as(
         // The saved payee stands in for a missing narration: before the Kotak formats were read,
         // a narration this code did not know was stored whole as the payee. A transfer the
         // matching found (a tap, the other half, a "Moved to HDFC" landing) is not the narration's
         // to undo.
-        "SELECT t.txn_id, t.direction, COALESCE(t.raw_text, t.merchant), t.category, t.card_id IS NOT NULL, t.note, t.rail FROM transactions t
+        "SELECT t.txn_id, t.direction, COALESCE(t.raw_text, t.merchant), t.category, t.card_id IS NOT NULL, t.note, t.rail, t.amount_paise FROM transactions t
          WHERE t.user_id = ? AND t.on_statement = 1 AND t.category_locked = 0
            AND COALESCE(t.raw_text, t.merchant) IS NOT NULL
            AND NOT (t.category = 'transfer' AND (EXISTS (SELECT 1 FROM moves m WHERE m.to_txn_id = t.txn_id OR m.from_txn_id = t.txn_id)

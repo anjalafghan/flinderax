@@ -67,6 +67,7 @@ test("the writable paths are exactly the cutover's write tools, the afford quest
       "/api/ingest/transactions/update",
       "/api/ingest/transactions/create",
       "/api/ingest/payees/categorize",
+      "/api/ingest/rules/set",
       "/api/ingest/unrecognized/dismiss",
       "/api/moves/purpose",
       "/api/plan/afford",

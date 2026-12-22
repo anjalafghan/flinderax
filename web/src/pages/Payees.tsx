@@ -7,6 +7,7 @@ import { inr, shortDate } from "@/money/format";
 import { PAYEE_DAYS, useCategorizePayee, usePayees, useRecategorize } from "@/money/transactions/api";
 import { CATEGORIES, categoryLabel } from "@/money/transactions/categories";
 import { CategoryOptions } from "@/money/transactions/CategoryOptions";
+import { Remembered } from "@/money/transactions/Remembered";
 import type { PayeeRow } from "@/services/generated";
 
 // Office travel and transfers are filed one row at a time (the server refuses them for a payee).
@@ -113,6 +114,7 @@ export default function PayeesPage() {
           <Refile />
         </section>
       )}
+      <Remembered />
     </main>
   );
 }

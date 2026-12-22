@@ -96,6 +96,20 @@ impl GoalBucket {
     }
 }
 
+/// Pay that should be there and is not yet.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PayWaiting {
+    pub amount: i64,
+    /// The name of the account it lands in.
+    pub account: String,
+}
+
+impl PayWaiting {
+    pub fn text(&self) -> String {
+        format!("Your pay of {} hasn't shown up in {} yet, so none of it is counted. Once it lands, paste the bank's text or set the balance", super::how::format_inr(self.amount), self.account)
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct AccountIn {
     pub id: String,
@@ -115,6 +129,9 @@ pub struct AccountIn {
     /// wallet whose category the plan holds on its own line (the Rail wallet for office travel)
     /// keeps its money for that line ([`AccountIn::held_for`], S7-T1).
     pub default_category: Option<String>,
+    /// Its bank's own texts reach joy: only they (and typed or statement figures) move its balance,
+    /// never the calendar (ruling 2026-12-23-bank-says).
+    pub bank_fed: bool,
 }
 
 impl AccountIn {
@@ -606,6 +623,8 @@ impl Groceries {
 
 #[derive(Debug, Clone)]
 pub struct PlanInput {
+    /// Pay whose day has come and that the bank has not shown (2026-12-23-bank-says).
+    pub pay_waiting: Option<PayWaiting>,
     pub planning: super::planning::Profile,
     /// Scheduled pauses as (goal id, money month), independent of forecast payday changes.
     pub future_goal_skips: Vec<(String, i32)>,

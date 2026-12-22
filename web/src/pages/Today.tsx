@@ -22,6 +22,13 @@ import { WeekTicks } from "@/today/WeekTicks";
 
 /** Point to the next real task. The full queue stays in Money. */
 function NextStep({ plan }: { plan: Plan }) {
+  if (plan.pay_waiting_text)
+    return (
+      <Link to="/money" className="flex min-h-11 items-center justify-between gap-2 rounded-input bg-raised p-3 text-body-md font-semibold">
+        {plan.pay_waiting_text}
+        <ChevronRight size={16} aria-hidden className="shrink-0" />
+      </Link>
+    );
   if (plan.daily) return <DailyFocus plan={plan} />;
   const actions = plan.actions ?? [];
   const fixed = actions.find((a) => a.fixed_top_up)?.fixed_top_up;

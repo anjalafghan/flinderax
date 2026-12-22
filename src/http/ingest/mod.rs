@@ -3,7 +3,7 @@
 //! app's, so its web and the Jar keep working.
 
 mod manual;
-mod payees;
+pub(crate) mod payees;
 mod spending;
 mod statement;
 mod text;
@@ -556,6 +556,9 @@ fn signed_in(state: AppState) -> Router {
         .route("/payees", get(payees::list))
         .route("/spending", get(spending::get))
         .route("/payees/categorize", post(payees::categorize))
+        .route("/rules", get(payees::rules))
+        .route("/rules/set", post(payees::set_rule))
+        .route("/rules/forget", post(payees::forget_rule))
         .route("/unrecognized", get(unrecognized))
         .route("/unrecognized/dismiss", post(unrecognized_dismiss))
         .route("/key/status", get(key_status))

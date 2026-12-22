@@ -27,7 +27,7 @@ use crate::{
     },
     http::error::{AppError, bad_request},
     rules::{
-        alerts::{self, Alert, Direction, categorize, normalize},
+        alerts::{self, Alert, Direction, categorize, normalize, rules_for},
         classify::{self, Input, Rail, Structure, Wording},
         money::account::{Account, Kind},
         ingest::{debit_hint, format_inr},
@@ -99,7 +99,7 @@ async fn category_of(db: &mut SqliteConnection, user_id: &str, s: &Structure, al
     {
         return Ok(if s.refund { "refund" } else { "transfer" }.into());
     }
-    let mut category = categorize(alert.merchant.as_deref(), alert.direction, alert.card_payment, &store::load_rules(&mut *db, user_id).await?);
+    let mut category = categorize(alert.merchant.as_deref(), alert.direction, alert.card_payment, &rules_for(&store::load_rules(&mut *db, user_id).await?, alert.amount_paise));
     // Money coming back for something you bought is not income; nor is any credit on a credit
     // card that is not a bill payment (a merchant's credit, a reversal).
     if category == "income" && alert.direction == Direction::Credit && (s.refund || card_id.is_some()) {

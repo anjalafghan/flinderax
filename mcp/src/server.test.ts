@@ -67,6 +67,7 @@ const MONEY_WRITES = [
   "money_goal_save",
   "money_goal_skip",
   "money_parse_text",
+  "money_payee_rule",
   "money_payment_delete",
   "money_payment_end",
   "money_payment_save",

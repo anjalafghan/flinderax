@@ -38,6 +38,7 @@ fn debit(txn: &str, on: Date, amount: i64, category: &str) -> BankRow {
 
 fn input() -> PlanInput {
     PlanInput {
+        pay_waiting: None,
         planning: Default::default(),
         bill_set_asides: Vec::new(),
         today: date!(2026 - 12 - 06),

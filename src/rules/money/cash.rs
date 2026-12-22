@@ -4,13 +4,14 @@
 //! `CardBills`, `Cash`); the walk-through (`breakdown`) is now `safe_to_spend.how` (D6).
 
 use serde::Serialize;
-use time::Date;
+use time::{Date, Duration};
 
 use super::calendar::{commitment_dates, short_date};
 use super::how::{Figure, How, Term};
-use super::input::{Accounts, Bucket, CardIn, PlanInput};
+use super::input::{Accounts, Bucket, CardIn, CommitmentIn, PlanInput};
 use super::period::Period;
-use super::spending::{SpendSeen, Spending};
+use super::spending::{SpendSeen, Spending, MATCH_DAYS};
+use crate::rules::dates::parse_ymd_prefix;
 
 /// Fixed payments dated before payday, and who pays them.
 pub struct Outflows {
@@ -80,8 +81,25 @@ impl Outflows {
             // A spread payment is paid in bits all period: what has not paid it yet is still to go,
             // whatever its day.
             let spread = seen.spread_of(c);
+            let mut unseen = 0i64;
             let due = match spread {
                 Some(paid) => times(period.start).saturating_sub(paid).max(0),
+                // Its bank reports to joy, so the bank says whether it has gone (2026-12-23-bank-says):
+                // seen leaving, it is held no more, even on its own day; not seen, it stays held after
+                // its day, until the bank's own balance is from well past it.
+                None if from_fed_account(input, c) => {
+                    if seen.paid.contains(&c.id) {
+                        times(input.today + Duration::days(MATCH_DAYS + 1))
+                    } else {
+                        let read_on = input.accounts.iter().find(|a| Some(&a.id) == c.account_id.as_ref()).and_then(|a| parse_ymd_prefix(a.balance_as_of.as_deref()?));
+                        unseen = commitment_dates(c, period.start, input.today)
+                            .into_iter()
+                            .filter(|d| read_on.is_none_or(|r| r <= *d + Duration::days(LATE_DAYS)))
+                            .map(|d| input.still_due(c, d))
+                            .fold(0i64, i64::saturating_add);
+                        times(input.today).saturating_add(unseen)
+                    }
+                }
                 None => times(input.today),
             };
             if accts.paid_from_reserve(c) {
@@ -94,7 +112,7 @@ impl Outflows {
                     let (paid, day_passed) = match spread {
                         Some(p) => (p.min(amount), false),
                         None => {
-                            let passed = dates.iter().any(|d| *d < input.today);
+                            let passed = unseen == 0 && dates.iter().any(|d| *d < input.today);
                             let answered = dates.iter().map(|d| c.amount.saturating_sub(input.still_due(c, *d))).fold(0i64, i64::saturating_add);
                             (if passed { amount.saturating_sub(due) } else { answered }, passed)
                         }
@@ -118,6 +136,15 @@ impl Outflows {
         }
         out
     }
+}
+
+/// How late a bank takes a payment due on a weekend: Saturday's leaves by Monday. A bank balance read
+/// after that has it, or it was paid another way.
+const LATE_DAYS: i64 = 2;
+
+/// Whether the account `c` is paid from hears from its bank ([`super::input::AccountIn::bank_fed`]).
+fn from_fed_account(input: &PlanInput, c: &CommitmentIn) -> bool {
+    input.accounts.iter().any(|a| a.bank_fed && Some(&a.id) == c.account_id.as_ref())
 }
 
 /// The covered and uncovered parts of one card's bills (the bill due and the one building up).

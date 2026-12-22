@@ -141,6 +141,10 @@ pub struct Plan {
     /// What the accounts hold, split by what it is kept for, and what is promised beyond it
     /// (ruling 2026-12-22-left-to-spend). Worked out on the final pass.
     pub standing: standing::Standing,
+    /// This period's pay is due and the bank has not shown it (ruling 2026-12-23-bank-says).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub pay_waiting_text: Option<String>,
 }
 
 pub fn plan(input: &PlanInput) -> Plan {
@@ -269,6 +273,7 @@ pub(crate) fn plan_once(input: &PlanInput) -> Plan {
         daily: None,
         funding,
         standing: Default::default(),
+        pay_waiting_text: input.pay_waiting.as_ref().map(input::PayWaiting::text),
     };
     plan.pots = pots::pots(&plan, &input.goals);
     plan.pots.segments = pots::segments(&plan, &spending::spent_by_category(input, &plan.spending, plan.period.start, input.today));

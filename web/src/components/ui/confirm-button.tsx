@@ -20,6 +20,7 @@ export function ConfirmButton({
   }, [armed]);
   return (
     <Button
+      type="button"
       {...props}
       variant={armed ? "default" : (props.variant ?? "secondary")}
       aria-live="polite"

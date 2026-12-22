@@ -415,6 +415,22 @@ share_bps: number, suggestion: string | null,
  */
 sample: string, };
 
+export type RememberedPayee = { pattern: string, 
+/**
+ * `uncategorized`: joy asks each time.
+ */
+category: string, max_paise: number | null, };
+
+export type SetPayeeRule = { pattern: string, 
+/**
+ * A category, or `uncategorized`: ask me each time.
+ */
+category: string, 
+/**
+ * Rupees as typed; empty or left out: any amount.
+ */
+up_to?: string, };
+
 export type SpendingBreakdown = { 
 /**
  * The pay period: its first day and the next payday (not included).
@@ -591,7 +607,11 @@ funding: FundingOut,
  * What the accounts hold, split by what it is kept for, and what is promised beyond it
  * (ruling 2026-12-22-left-to-spend). Worked out on the final pass.
  */
-standing: Standing, };
+standing: Standing, 
+/**
+ * This period's pay is due and the bank has not shown it (ruling 2026-12-23-bank-says).
+ */
+pay_waiting_text?: string, };
 
 export type PeriodOut = { 
 /**

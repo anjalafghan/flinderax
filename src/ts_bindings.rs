@@ -102,6 +102,8 @@ types!(
     crate::http::ingest::Categorized,
     crate::rules::payees::PayeeList,
     crate::rules::payees::PayeeRow,
+    crate::db::merchant_rules::RememberedPayee,
+    crate::http::ingest::payees::SetPayeeRule,
     crate::rules::spending_breakdown::SpendingBreakdown,
     crate::rules::spending_breakdown::CategorySpend,
     crate::rules::spending_breakdown::GroupSpend,

@@ -446,6 +446,22 @@ fn truncated_match(norm: &str, pat: &str) -> bool {
 /// shorter, and it keeps categorising cheap however long a pasted or uploaded line is.
 const MAX_MATCHED_CHARS: usize = 200;
 
+/// A payee the user's corrections taught joy.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PayeeRule {
+    /// Its merchant key, or words of its name.
+    pub pattern: String,
+    /// `uncategorized`: ask each time.
+    pub category: String,
+    /// It says nothing about a payment above this.
+    pub max_paise: Option<i64>,
+}
+
+/// The rules that speak about a payment of `amount`, as [`categorize`] reads them.
+pub fn rules_for(rules: &[PayeeRule], amount: i64) -> Vec<(String, String)> {
+    rules.iter().filter(|r| r.max_paise.is_none_or(|m| amount <= m)).map(|r| (r.pattern.clone(), r.category.clone())).collect()
+}
+
 /// The category for a transaction, in this order: the user's own rule (an exact merchant key
 /// first, then their longest matching pattern), the built-in merchant seed, then the keyword lists.
 /// An explicit category on a row is never passed through here, so it always wins over all three.
@@ -462,7 +478,10 @@ pub fn categorize(merchant: Option<&str>, direction: Direction, card_payment: bo
         if let Some((_, cat)) = user_rules.iter().find(|(p, _)| !key.is_empty() && *p == key) {
             return cat.clone();
         }
-        if let Some((_, cat)) = user_rules.iter().filter(|(p, _)| contains(p)).max_by_key(|(p, _)| p.len()) {
+        // One word alone is often a first name: "santosh" is this Santosh, or "santosh kumar", never
+        // "pooja santosh". A brand still reads ("myntra" in "myntra designs").
+        let named = |pat: &str| if pat.contains(' ') { contains(pat) } else { key.split(' ').next() == Some(pat) || norm.split(' ').next() == Some(pat) };
+        if let Some((_, cat)) = user_rules.iter().filter(|(p, _)| named(p)).max_by_key(|(p, _)| p.len()) {
             return cat.clone();
         }
         if direction == Direction::Debit {

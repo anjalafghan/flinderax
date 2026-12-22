@@ -18,6 +18,11 @@ const LIST: PayeeList = {
   ],
 };
 
+const RULES = [
+  { pattern: "autopay", category: "donation", max_paise: 20_000 },
+  { pattern: "eternal", category: "uncategorized", max_paise: null },
+];
+
 type Post = { url: string; body: unknown; key: string | null };
 let posts: Post[];
 
@@ -28,6 +33,7 @@ function serve(list: PayeeList = LIST) {
       posts.push({ url, body: JSON.parse(String(init.body)), key: new Headers(init.headers).get("Idempotency-Key") });
       return new Response(JSON.stringify(url.endsWith("/recategorize") ? { status: true, recategorized: 4 } : { updated: 2 }), { status: 200 });
     }
+    if (url === "/api/ingest/rules") return new Response(JSON.stringify(RULES), { status: 200 });
     if (url.startsWith("/api/ingest/payees")) return new Response(JSON.stringify(list), { status: 200 });
     return new Response("{}", { status: 200 });
   }) as unknown as typeof fetch;
@@ -40,6 +46,25 @@ afterEach(() => {
   for (const n of toasts()) dismiss(n.id);
   cleanup();
   globalThis.fetch = realFetch;
+});
+
+describe("Payees joy remembers", () => {
+  test("says how each is filed, and changes or forgets one", async () => {
+    serve();
+    renderPage(<PayeesPage />);
+    expect(await screen.findByRole("button", { name: "eternal Ask me each time" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "autopay Donation, up to ₹200" }));
+    const form = screen.getByRole("form", { name: "Change autopay" });
+    fireEvent.change(within(form).getByLabelText(/Only up to/), { target: { value: "250" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0]).toMatchObject({ url: "/api/ingest/rules/set", body: { pattern: "autopay", category: "donation", up_to: "250" } });
+    fireEvent.click(await screen.findByRole("button", { name: "eternal Ask me each time" }));
+    fireEvent.click(screen.getByRole("button", { name: "Forget" }));
+    fireEvent.click(screen.getByRole("button", { name: "Tap again to forget" }));
+    await waitFor(() => expect(posts).toHaveLength(2));
+    expect(posts[1]).toMatchObject({ url: "/api/ingest/rules/forget", body: { pattern: "eternal" } });
+  });
 });
 
 describe("Sort by payee", () => {

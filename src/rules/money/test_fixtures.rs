@@ -21,6 +21,7 @@ pub fn acct(id: &str, name: &str, paise: i64, locked: bool, role: Role) -> Accou
         kind: if locked { Kind::Fd } else { Kind::Bank },
         balance_as_of: None,
         balance_source: None,
+        bank_fed: false,
         default_category: None,
     }
 }
@@ -89,6 +90,7 @@ pub fn want(id: &str, target: i64, saved: i64, by: Option<Date>) -> GoalIn {
 /// SIP 30,000 and Spotify 119 from HDFC. Spending allowance ₹18,875.
 pub fn fixture() -> PlanInput {
     PlanInput {
+        pay_waiting: None,
         planning: Default::default(),
         today: date!(2026 - 10 - 05),
         accounts: vec![
@@ -181,6 +183,7 @@ pub fn gold() -> PlanInput {
         answered: 0, uncovered: 0, myself: 0, myself_gap: 0,
     };
     PlanInput {
+        pay_waiting: None,
         planning: Default::default(),
         today,
         accounts: vec![acct(HDFC, "HDFC", 3_500_000, false, Role::Spending), acct(KOTAK, "Kotak", 2_046_400, false, Role::Reserve)],

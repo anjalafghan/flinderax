@@ -165,6 +165,27 @@ export function registerRestored(ctx: Ctx) {
 
   tool(
     ctx,
+    "money_payee_rule",
+    {
+      scopes: WRITE,
+      write: true,
+      fallback: "Could not change that payee.",
+      description:
+        "Change how joy files new payments to a payee it already remembers (pattern exactly as in the query tool's merchant_rules table). category as the app files it, or uncategorized to leave each one for the person to tag; up_to_rupees '200' files only payments up to that amount (left out: any amount). Past payments stay as they are. Ask the person first.",
+      input: {
+        pattern: z.string().min(1).max(200),
+        category: z.enum(CATEGORIES),
+        up_to_rupees: z.string().min(1).max(24).optional(),
+      },
+    },
+    async ({ pattern, category, up_to_rupees }: { pattern: string; category: string; up_to_rupees?: string }) => {
+      await client.post("/api/ingest/rules/set", { pattern, category, up_to: up_to_rupees ?? "" }, `mcp-rule:${crypto.randomUUID()}`);
+      return category === "uncategorized" ? `${pattern}: left for the person to tag.` : `${pattern}: ${category}${up_to_rupees ? ` up to ₹${up_to_rupees}` : ""} from now on.`;
+    },
+  );
+
+  tool(
+    ctx,
     "get_brief",
     {
       scopes: BOTH,

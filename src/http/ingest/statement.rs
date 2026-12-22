@@ -21,7 +21,7 @@ use crate::{
     },
     http::error::{AppError, bad_request, not_found},
     rules::{
-        alerts::Direction,
+        alerts::{rules_for, Direction, PayeeRule},
         dates::parse_ymd_prefix,
         ingest::{balance_chain, holder_suggestion, statement_key},
         classify::Rail,
@@ -167,7 +167,7 @@ struct Importer<'a> {
     user_id: &'a str,
     target: &'a Target,
     card: bool,
-    rules: &'a [(String, String)],
+    rules: &'a [PayeeRule],
     owner: &'a Owner<'a>,
     /// The person's fixed payments: a row that may pay one is never filed by its note (F-C3).
     commitments: &'a [CommitmentIn],
@@ -205,7 +205,7 @@ impl Importer<'_> {
     fn prepare(&self, row: &StatementRow) -> Prepared {
         let parts = narration::parse(&row.narration);
         let note = parts.remark.as_deref().and_then(clean_note);
-        let filing = notes::row_category(&row.narration, row.direction, self.card, &parts, note.as_deref(), self.owner, self.rules);
+        let filing = notes::row_category(&row.narration, row.direction, self.card, &parts, note.as_deref(), self.owner, &rules_for(self.rules, row.amount_paise));
         Prepared {
             on: row.date.to_string(),
             credit: row.direction == Direction::Credit,
@@ -540,12 +540,12 @@ pub(super) async fn recategorize_in(tx: &mut SqliteConnection, user_id: &str) ->
     let commitments = load_commitments(&mut *tx, user_id).await?;
     let rows = store::statement::rows_to_recheck(&mut *tx, user_id).await?;
     let mut changed = Vec::new();
-    for (txn_id, direction, raw, current, on_card, note, rail) in rows {
+    for (txn_id, direction, raw, current, on_card, note, rail, amount) in rows {
         let parts = narration::parse(&raw);
         let dir = if direction == Direction::Credit.as_str() { Direction::Credit } else { Direction::Debit };
         // The row's own note, else the remark in its narration (D1).
         let note = note.or_else(|| parts.remark.as_deref().and_then(clean_note));
-        let filing = notes::row_category(&raw, dir, on_card, &parts, note.as_deref(), &owner, &rules);
+        let filing = notes::row_category(&raw, dir, on_card, &parts, note.as_deref(), &owner, &rules_for(&rules, amount));
         if let Some(by) = filing.by_note {
             // A Dates filing by the note: its refusals decide (F-C3), and nothing else moves the row.
             if notes::refile(&mut *tx, user_id, &txn_id, by, notes::Context { structural: false, note: note.as_deref(), commitments: &commitments }).await? {

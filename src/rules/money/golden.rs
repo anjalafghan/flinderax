@@ -67,6 +67,7 @@ fn acct(id: &str, balance: i64, locked: bool, role: Role, updated: Option<Date>)
         },
         balance_as_of: updated.map(|d| format!("{d}T04:30:00Z")),
         balance_source: None,
+        bank_fed: false,
         default_category: None,
     }
 }
@@ -164,6 +165,7 @@ fn busy_commitments() -> Vec<CommitmentIn> {
 
 fn busy(today: Date) -> PlanInput {
     PlanInput {
+        pay_waiting: None,
         planning: Default::default(),
         bill_set_asides: Vec::new(),
         today,

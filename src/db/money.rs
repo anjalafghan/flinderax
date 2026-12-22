@@ -37,9 +37,10 @@ use crate::{
     rules::{
         dates::parse_ymd_prefix,
         money::{
+            autopost::INCOME_WINDOW_DAYS,
             calendar::pay_period,
             account::Account,
-            input::{AccountIn, AllocationState, BillSetAside, CardIn, IncomeIn, PartnerIn, PlanInput, QuestionIn, Role},
+            input::{AccountIn, AllocationState, BillSetAside, CardIn, IncomeIn, PartnerIn, PayWaiting, PlanInput, QuestionIn, Role},
             questions::{self, AnswerKind, Known, LedgerRow, CRED_DAYS, TRANSFER_DAYS},
             replay::window_start,
             Plan,
@@ -52,8 +53,28 @@ pub use settle::{settle, settled, Mode, Settled};
 
 type AccountRowIn = (String, String, i64, bool, String, Option<String>, String, Option<String>, Option<String>, Option<String>);
 
+/// How recent a bank text must be for its account to count as one whose bank reports to joy.
+const FED_DAYS: i64 = 45;
+
+/// The accounts whose bank reports to joy: a text of theirs came in the last [`FED_DAYS`]. A hand
+/// entry or a statement line is not a text (statements come now and then, so between two of them
+/// the calendar still helps).
+pub(crate) async fn bank_fed(conn: &mut SqliteConnection, user_id: &str, today: Date) -> sqlx::Result<HashSet<String>> {
+    Ok(sqlx::query_scalar::<_, String>(
+        "SELECT DISTINCT account_id FROM transactions
+          WHERE user_id = ? AND account_id IS NOT NULL AND source <> 'manual' AND dedupe_key NOT LIKE 'stmt:%' AND occurred_on >= ?",
+    )
+    .bind(user_id)
+    .bind((today - Duration::days(FED_DAYS)).to_string())
+    .fetch_all(conn)
+    .await?
+    .into_iter()
+    .collect())
+}
+
 /// Every account of the user, in the order they were made.
-async fn load_accounts(conn: &mut SqliteConnection, user_id: &str) -> sqlx::Result<Vec<AccountIn>> {
+async fn load_accounts(conn: &mut SqliteConnection, user_id: &str, today: Date) -> sqlx::Result<Vec<AccountIn>> {
+    let fed = bank_fed(conn, user_id, today).await?;
     let rows: Vec<AccountRowIn> = sqlx::query_as(
         "SELECT account_id, name, balance_paise, locked, role, purpose, kind, balance_as_of, balance_source, default_category FROM accounts WHERE user_id = ? ORDER BY rowid",
     )
@@ -64,9 +85,18 @@ async fn load_accounts(conn: &mut SqliteConnection, user_id: &str) -> sqlx::Resu
         .into_iter()
         .map(|(id, name, balance, locked, role, purpose, kind, balance_as_of, balance_source, default_category)| {
             let account = Account::from_columns(&kind, &role, locked, purpose.as_deref());
-            AccountIn { id, name, balance, locked, role: account.role, dates_purpose: account.is_dates_pot(), kind: account.kind, balance_as_of, balance_source, default_category }
+            AccountIn { bank_fed: fed.contains(&id), id, name, balance, locked, role: account.role, dates_purpose: account.is_dates_pot(), kind: account.kind, balance_as_of, balance_source, default_category }
         })
         .collect())
+}
+
+/// This period's main pay when its day has come and its account, whose bank reports to joy, shows
+/// neither a credit like it (from a week before payday) nor a balance that could hold it.
+fn pay_waiting(pay: &IncomeIn, accounts: &[AccountIn], ledger: &[questions::LedgerRow], start: Date) -> Option<PayWaiting> {
+    let a = accounts.iter().find(|a| a.bank_fed && Some(&a.id) == pay.account_id.as_ref())?;
+    let like = pay.amount.saturating_mul(3) / 5;
+    let seen = ledger.iter().any(|r| !r.debit && r.account_id == a.id && r.amount >= like && r.on >= start - Duration::days(INCOME_WINDOW_DAYS));
+    (pay.amount > 0 && !seen && a.balance < like).then(|| PayWaiting { amount: pay.amount, account: a.name.clone() })
 }
 
 /// Money set aside toward one due date of a bill, summed per due date.
@@ -93,7 +123,7 @@ pub async fn load_input(conn: &mut SqliteConnection, user_id: &str, today: Date,
 /// [`load_input`], with the week (`with_week`) or without it (`week` left at its default: the
 /// week's own loader reads past days' plans this way, S4-R13).
 pub(crate) async fn load_input_with(conn: &mut SqliteConnection, user_id: &str, today: Date, offset_minutes: i64, with_week: bool) -> Result<PlanInput, AppError> {
-    let accounts = load_accounts(conn, user_id).await?;
+    let accounts = load_accounts(conn, user_id, today).await?;
     let mut incomes: Vec<IncomeIn> = commitments::load_incomes(conn, user_id).await?.into_iter().map(|(_, i)| i).collect();
     // A partner's monthly money lands in the spending account with the main pay, so it never
     // starts a pay period of its own.
@@ -222,7 +252,10 @@ pub(crate) async fn load_input_with(conn: &mut SqliteConnection, user_id: &str, 
             .bind(user_id).bind(crate::rules::dates::month_key_of(today)).fetch_optional(&mut *conn).await?;
         split.map(|(keep, save)| crate::rules::money::input::PersonalRollover { keep, save }).unwrap_or_default()
     } else { Default::default() };
+    let main_pay = incomes.iter().max_by_key(|i| i.amount).cloned();
+    let pay_waiting = main_pay.and_then(|p| pay_waiting(&p, &accounts, &ledger, period.start));
     let mut input = PlanInput {
+        pay_waiting,
         planning: planning::load(conn, user_id).await?.1,
         groceries,
         rollover,

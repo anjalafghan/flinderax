@@ -12,6 +12,7 @@
 use axum::{
     Extension, Json,
     extract::{Query, State},
+    response::{IntoResponse, Response},
 };
 use serde::{Deserialize, Serialize};
 use time::Duration;
@@ -20,7 +21,7 @@ use crate::{
     db::{ledger, merchant_rules, money::tap_links},
     http::{
         auth::User,
-        error::{AppError, bad_request},
+        error::{AppError, bad_request, invalid_field, not_found},
     },
     rules::{
         alerts::{OFFICE_TRAVEL, normalize},
@@ -28,6 +29,7 @@ use crate::{
         payees::{PayeeList, UntaggedRow, group, payee_key},
     },
     state::AppState,
+    validate::{paise_from_text, positive_amount},
 };
 
 const DEFAULT_DAYS: i64 = 365;
@@ -127,4 +129,49 @@ pub async fn categorize(State(state): State<AppState>, Extension((user_id, _)): 
     }
     crate::http::money::finish_write(&state, &user_id, tx).await?;
     Ok(Json(Categorized { updated }))
+}
+
+/// `GET /api/ingest/rules`: the payees joy remembers, so a correction it took too far can be undone.
+pub async fn rules(State(state): State<AppState>, Extension((user_id, _)): User) -> Result<Json<Vec<merchant_rules::RememberedPayee>>, AppError> {
+    Ok(Json(merchant_rules::list(&state.db, &user_id).await?))
+}
+
+#[derive(Deserialize, ts_rs::TS)]
+pub struct SetPayeeRule {
+    pub pattern: String,
+    /// A category, or `uncategorized`: ask me each time.
+    pub category: String,
+    /// Rupees as typed; empty or left out: any amount.
+    #[serde(default)]
+    #[ts(optional)]
+    pub up_to: Option<String>,
+}
+
+/// `POST /api/ingest/rules/set`: only payments still to come are filed by it.
+pub async fn set_rule(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<SetPayeeRule>) -> Result<Response, AppError> {
+    if !crate::rules::categories::is_category(&p.category) {
+        return Ok(invalid_field("category", "unknown category"));
+    }
+    let max_paise = match p.up_to.as_deref().map(str::trim).filter(|t| !t.is_empty()).map(|t| paise_from_text(t).and_then(positive_amount)).transpose() {
+        Ok(m) => m,
+        Err(e) => return Ok(invalid_field("up_to", e)),
+    };
+    let rule = merchant_rules::RememberedPayee { pattern: p.pattern, category: p.category, max_paise };
+    if !merchant_rules::set(&state.db, &user_id, &rule, state.now()).await? {
+        return Err(not_found("That payee isn't remembered"));
+    }
+    Ok(Json(rule).into_response())
+}
+
+#[derive(Deserialize)]
+pub struct ForgetPayee {
+    pub pattern: String,
+}
+
+/// `POST /api/ingest/rules/forget`.
+pub async fn forget_rule(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<ForgetPayee>) -> Result<Json<super::Done>, AppError> {
+    if !merchant_rules::forget(&state.db, &user_id, &p.pattern).await? {
+        return Err(not_found("That payee isn't remembered"));
+    }
+    Ok(Json(super::Done { status: true }))
 }

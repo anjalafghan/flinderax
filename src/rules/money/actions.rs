@@ -248,6 +248,15 @@ pub fn actions(f: &ActionsIn) -> Vec<Action> {
         return actions;
     }
     let (sn, rn, spend_bal, leaving) = (f.sn(), f.rn(), f.accts.spend_balance(), f.from_spending);
+    let waiting = f.input.pay_waiting.as_ref();
+    if let Some(w) = waiting {
+        actions.push(Action {
+            text: w.text(),
+            severity: "warn",
+            fixed_top_up: None,
+            ledger: None,
+        });
+    }
     card_bill_actions(f, &mut actions);
     // Money that came in and was saved (S7-T13) has its own button; the savings top-up is the rest.
     let money_in = f.cash.money_in_to_move.max(0);
@@ -259,7 +268,8 @@ pub fn actions(f: &ActionsIn) -> Vec<Action> {
         actions.push(allocation_action(&ActionsIn { cash: &cash, ..*f }));
     }
     take_back_actions(f, &mut actions);
-    if spend_bal < leaving {
+    // Pay on its way covers it: no move is asked for.
+    if spend_bal.saturating_add(waiting.map_or(0, |w| w.amount)) < leaving {
         let amount_paise = leaving.saturating_sub(spend_bal);
         actions.push(Action {
             text: format!(

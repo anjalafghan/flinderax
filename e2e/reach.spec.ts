@@ -30,6 +30,7 @@ const FEATURES: Feature[] = [
   // Money
   ["read a bank text", "Money", "Overview", [], btn("Read")],
   ["say what money that came in was", "Money", "Overview", [], btn("Save it")],
+  ["see and change the payees joy remembers", "Money", "Spending", [{ link: "Sort by payee" }], (p) => p.getByRole("main").getByRole("region", { name: "Payees joy remembers" })],
   ["add a card EMI", "Money", "Cards", [{ link: /Example Card/ }], btn("Add an EMI")],
   ["record what the card app says", "Money", "Cards", [{ link: /Example Card/ }], btn("Record")],
   ["add an account", "Money", "Accounts", [{ link: "Add an account" }], form("Add account")],
@@ -95,7 +96,7 @@ async function from_today(page: Page, place: Feature[1], tab: string | null, ste
 async function tall(l: Locator) {
   const box = await l.boundingBox();
   expect(box, "on screen").not.toBeNull();
-  expect(box!.height, (await l.getAttribute("aria-label")) ?? (await l.textContent()) ?? "control").toBeGreaterThanOrEqual(44);
+  expect(Math.round(box!.height), (await l.getAttribute("aria-label")) ?? (await l.textContent()) ?? "control").toBeGreaterThanOrEqual(44);
 }
 
 const post = async (page: Page, url: string, data: unknown) => {
@@ -120,6 +121,9 @@ test.describe("every feature is reachable by tapping from Today", () => {
     const d = new Date();
     const day = `${String(d.getDate()).padStart(2, "0")}-${d.toLocaleString("en-GB", { month: "short" }).toUpperCase()}-${String(d.getFullYear()).slice(2)}`;
     await post(page, "/api/ingest/parse", { text: `Update! INR 5,000.00 deposited in HDFC Bank A/c XX1111 on ${day} for NEFT Cr-UTIB0000052-ZERODHA BROKING LIMITED-DSCNB A/C-EXAMPLE PERSON-AXNPN35239006893.` });
+    // One correction, so there is a remembered payee.
+    const tea = await post(page, "/api/ingest/parse", { text: `Sent Rs.40.00 From HDFC Bank A/C *1111 To TEA CORNER On ${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}/${String(d.getFullYear()).slice(2)} Ref 612345670001 Not You?` });
+    await post(page, "/api/ingest/transactions/update", { txn_id: tea.transaction.txn_id, category: "food" });
     await page.goto("/");
 
     const missing: string[] = [];

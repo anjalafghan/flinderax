@@ -211,7 +211,11 @@ async fn auto_post(conn: &mut SqliteConnection, user_id: &str, today: Date, now:
     if !commitments::load_settings(conn, user_id).await?.auto_post {
         return Ok(Some(false));
     }
-    let base = baselines(conn, user_id, offset_minutes).await?;
+    let mut base = baselines(conn, user_id, offset_minutes).await?;
+    // An account whose bank reports to joy moves only on the bank's word (2026-12-23-bank-says): pay
+    // that is late is not there yet, and a SIP taken in three debits is not also taken as one.
+    let fed = super::bank_fed(conn, user_id, today).await?;
+    base.retain(|id, _| !fed.contains(id));
     if base.is_empty() {
         return Ok(Some(false));
     }

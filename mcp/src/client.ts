@@ -103,6 +103,8 @@ export const WRITE_PATHS = [
   "/api/ingest/transactions/create",
   // money_categorize_payee: a payee's untagged rows.
   "/api/ingest/payees/categorize",
+  // money_payee_rule: how a remembered payee is filed from now on.
+  "/api/ingest/rules/set",
   // money_set_transfer_purpose: what a reserve credit was for.
   "/api/moves/purpose",
   // money_set_balance: what an account holds now.

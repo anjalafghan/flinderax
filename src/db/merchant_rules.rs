@@ -15,13 +15,13 @@ pub fn rememberable(category: &str) -> bool {
     category != "uncategorized" && crate::rules::categories::is_category(category)
 }
 
-/// Insert or replace the rule for exactly `pattern` at `now`; a repeat counts as another confirmation.
+/// Insert or replace the rule for exactly `pattern` at `now`, for any amount; a repeat counts as another confirmation.
 pub async fn upsert_pattern<'e>(db: impl SqliteExecutor<'e>, user_id: &str, pattern: &str, category: &str, now: OffsetDateTime) -> Result<(), sqlx::Error> {
     sqlx::query(
         "INSERT INTO merchant_rules (user_id, pattern, category, updated_at, hits)
          VALUES (?, ?, ?, ?, 1)
          ON CONFLICT(user_id, pattern) DO UPDATE
-         SET category = excluded.category, updated_at = excluded.updated_at, hits = hits + 1",
+         SET category = excluded.category, updated_at = excluded.updated_at, max_paise = NULL, hits = hits + 1",
     )
     .bind(user_id)
     .bind(pattern)
@@ -40,8 +40,52 @@ pub async fn remember<'e>(db: impl SqliteExecutor<'e>, user_id: &str, payee: &st
     if key.is_empty() || !rememberable(category) {
         return Ok(false);
     }
-    upsert_pattern(db, user_id, &key, category, now).await?;
-    Ok(true)
+    // A payee set to "ask me each time", or only up to an amount, was set on purpose: tagging one
+    // payment does not change that.
+    let done = sqlx::query(
+        "INSERT INTO merchant_rules (user_id, pattern, category, updated_at, hits) VALUES (?, ?, ?, ?, 1)
+         ON CONFLICT(user_id, pattern) DO UPDATE SET category = excluded.category, updated_at = excluded.updated_at, hits = hits + 1
+          WHERE merchant_rules.category <> 'uncategorized' AND merchant_rules.max_paise IS NULL",
+    )
+    .bind(user_id)
+    .bind(&key)
+    .bind(category)
+    .bind(crate::time::to_rfc3339(now))
+    .execute(db)
+    .await?;
+    Ok(done.rows_affected() > 0)
+}
+
+/// A remembered payee, as its page shows it.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, sqlx::FromRow, ts_rs::TS)]
+pub struct RememberedPayee {
+    pub pattern: String,
+    /// `uncategorized`: joy asks each time.
+    pub category: String,
+    pub max_paise: Option<i64>,
+}
+
+pub async fn list<'e>(db: impl SqliteExecutor<'e>, user_id: &str) -> Result<Vec<RememberedPayee>, sqlx::Error> {
+    sqlx::query_as("SELECT pattern, category, max_paise FROM merchant_rules WHERE user_id = ? ORDER BY pattern").bind(user_id).fetch_all(db).await
+}
+
+/// Sets a remembered payee: its category (or `uncategorized`, "ask me each time") and the amount
+/// it holds up to. Whether there was one.
+pub async fn set<'e>(db: impl SqliteExecutor<'e>, user_id: &str, r: &RememberedPayee, now: OffsetDateTime) -> Result<bool, sqlx::Error> {
+    Ok(sqlx::query("UPDATE merchant_rules SET category = ?, max_paise = ?, updated_at = ? WHERE user_id = ? AND pattern = ?")
+        .bind(&r.category)
+        .bind(r.max_paise)
+        .bind(crate::time::to_rfc3339(now))
+        .bind(user_id)
+        .bind(&r.pattern)
+        .execute(db)
+        .await?
+        .rows_affected()
+        > 0)
+}
+
+pub async fn forget<'e>(db: impl SqliteExecutor<'e>, user_id: &str, pattern: &str) -> Result<bool, sqlx::Error> {
+    Ok(sqlx::query("DELETE FROM merchant_rules WHERE user_id = ? AND pattern = ?").bind(user_id).bind(pattern).execute(db).await?.rows_affected() > 0)
 }
 
 /// The category this user has remembered for an exact merchant key. Never another user's.

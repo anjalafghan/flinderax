@@ -12,7 +12,7 @@ use time::{Date, Duration, OffsetDateTime};
 
 use crate::{
     rules::{
-        alerts::{Alert, EmiBooking},
+        alerts::{Alert, EmiBooking, PayeeRule},
         classify::Rail,
         money::{
             account::Account,
@@ -66,9 +66,10 @@ pub async fn rotate_key(db: &SqlitePool, user_id: &str, now: OffsetDateTime) -> 
 
 // ---------- rules and instruments ----------
 
-/// The user's merchant rules as (pattern, category), for `alerts::categorize`.
-pub async fn load_rules<'e>(db: impl SqliteExecutor<'e>, user_id: &str) -> sqlx::Result<Vec<(String, String)>> {
-    sqlx::query_as("SELECT pattern, category FROM merchant_rules WHERE user_id = ?").bind(user_id).fetch_all(db).await
+/// The user's remembered payees, for [`crate::rules::alerts::rules_for`].
+pub async fn load_rules<'e>(db: impl SqliteExecutor<'e>, user_id: &str) -> sqlx::Result<Vec<PayeeRule>> {
+    let rows: Vec<(String, String, Option<i64>)> = sqlx::query_as("SELECT pattern, category, max_paise FROM merchant_rules WHERE user_id = ?").bind(user_id).fetch_all(db).await?;
+    Ok(rows.into_iter().map(|(pattern, category, max_paise)| PayeeRule { pattern, category, max_paise }).collect())
 }
 
 /// The names the account holder goes by, so money to or from them reads as a move between their
