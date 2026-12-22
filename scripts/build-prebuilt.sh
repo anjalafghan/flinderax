@@ -23,7 +23,7 @@ start=$(date +%s)
 [[ -n "$SERVER_ONLY" ]] || echo "--> web build"
 [[ -n "$SERVER_ONLY" ]] || ( cd web && bun install --frozen-lockfile >/dev/null && bun run build )
 
-echo "--> server build ($TARGET, release profile: fat LTO)"
+echo "--> server build ($TARGET, release profile: thin LTO)"
 # The repo root's .cargo/config.toml sets LIBSQLITE3_FLAGS, as Dockerfile does.
 SQLX_OFFLINE=true cargo zigbuild --release --bin joy --target "$TARGET"
 [[ -z "$SERVER_ONLY" ]] || { echo "--> server built ($(( $(date +%s) - start )) s)"; exit 0; }

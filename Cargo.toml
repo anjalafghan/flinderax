@@ -64,11 +64,12 @@ tower = { version = "0.5", features = ["util"] }
 
 [profile.release]
 opt-level = 3
-# Fat LTO + one codegen unit: the build that ships (scripts/build-prebuilt.sh, Dockerfile). Measured
-# 21 Dec 2026 on the x86_64 Linux build: 20.7 MB against 33.5 MB with thin LTO and 16 units (fat LTO
-# with 16 units: 26.5 MB in the same time); a release's server build takes ~170 s instead of ~60 s.
-lto = "fat"
-codegen-units = 1
+# Thin LTO over 16 units: the build that ships (scripts/build-prebuilt.sh, Dockerfile). It uses every
+# core, so it ends while the release's checks still run. Measured 22 Dec 2026 on the x86_64 Linux build
+# with only joy changed: 60 s and 32 MB (13 MB compressed) against ~250 s and 20 MB (9 MB) with fat LTO
+# and one unit, which was more than half of a release.
+lto = "thin"
+codegen-units = 16
 strip = true
 # unwind (not abort) so CatchPanicLayer turns a stray panic into a 500 instead of killing the server.
 panic = "unwind"
