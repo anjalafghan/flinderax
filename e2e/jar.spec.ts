@@ -1,5 +1,5 @@
 import { expect, test } from "./fixtures";
-import { register, startJar, uniqueName, writeSlip } from "./helpers";
+import { openEnvelope, register, startJar, uniqueName, writeSlip } from "./helpers";
 
 test("add a slip, draw it, keep it, rate it, and it shows in Kept", async ({ page }) => {
   await register(page, uniqueName("jar"));
@@ -75,7 +75,7 @@ test("a surprise made by one partner is invisible to the other", async ({ page, 
 
   // The envelope they are sent holds hints under foil, never the date itself.
   await partner.goto(new URL(share_text.match(/https?:\/\/\S+/)![0]).pathname);
-  await partner.getByRole("button", { name: "Open the envelope" }).click({ force: true });
+  await openEnvelope(partner);
   const foil = partner.getByRole("button", { name: /^Hint 1, under foil/ });
   await expect(foil).toBeVisible();
   await expect(partner.getByText(/^Keep .* free$/)).toHaveCount(0);
@@ -116,8 +116,7 @@ test("the big moments: the envelope opens, the gallery walks, the year plays", a
 
   // The partner's side, signed in or not.
   await page.goto(new URL(card.share_text.match(/https?:\/\/\S+/)![0]).pathname);
-  // The seal breathes, so it is never "stable" for a click.
-  await page.getByRole("button", { name: "Open the envelope" }).click({ force: true });
+  await openEnvelope(page);
   await expect(page.locator("#letter").getByRole("heading", { name: "Cat café" })).toBeVisible();
   expect(errors).toEqual([]);
 });

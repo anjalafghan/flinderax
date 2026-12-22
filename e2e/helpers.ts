@@ -64,3 +64,13 @@ export async function reviewUntil(page: Page, ask: Locator) {
   for (let i = 0; i < 12 && !(await ask.isVisible()); i++) await page.getByRole("button", { name: "Later, show the next one" }).click();
   await expect(ask).toBeVisible();
 }
+
+/**
+ * Breaks an envelope's seal. It drops in from above the screen first, so wait for it to land, as a
+ * person does. The seal then breathes for ever and is never "stable" for a click: hence `force`.
+ */
+export async function openEnvelope(page: Page) {
+  await expect(page.locator("#env")).toBeVisible();
+  await page.locator("#env").evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+  await page.getByRole("button", { name: "Open the envelope" }).click({ force: true });
+}
