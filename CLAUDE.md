@@ -94,7 +94,7 @@ Rust tests: unit tests live beside the code and get a migrated database from `cr
 
 Every user-facing feature has a line in `e2e/reach.spec.ts`: it is reached from Today by taps only, at phone width. A feature that is not in that test is not done.
 
-`target/` is cleaned by `scripts/tidy-target.sh` after a successful release when it passes 40 GB or 14 days (`bun run tidy`, `--force` to clean now).
+`target/` and the release folder's are cleaned by `scripts/tidy-target.sh` after a successful release when one passes 40 GB or 14 days (`bun run tidy`, `--force` to clean now).
 
 `cargo fmt` is not enforced: the code base is not rustfmt-formatted, so do not run it over files you are not otherwise changing. Don't run prettier over golden snapshots (`*_golden.json`, `tests/golden/`) or `web/index.html` (the inline theme script's hash is pinned in the CSP, `src/http/headers.rs`).
 
@@ -102,7 +102,7 @@ API types the web shares with Rust are generated (`src/ts_bindings.rs` → `web/
 
 ## Release order
 
-Commit to `develop`, then `bun run release` (`scripts/release.sh`; `RELEASE_DRY_RUN=1` does all but the push and the deploy, `--skip-checks` leaves out the gate, `--no-follow` returns at once). It ships local `develop`'s commit from a temporary worktree beside the checkout (`../flinderax-release`, with `target` cloned in, so the build is warm and uncommitted files never ship), runs `bash scripts/check.sh --e2e`, pushes that exact commit to `origin/develop` (fast-forward only), builds and deploys, checks `/healthz` and that every machine runs the new image, then removes the worktree and runs `scripts/tidy-target.sh`. It logs to `logs/deploys/`; `bun run deploy:status` / `deploy:log` read it.
+Commit to `develop`, then `bun run release` (`scripts/release.sh`; `RELEASE_DRY_RUN=1` does all but the push and the deploy, `--skip-checks` leaves out the gate, `--no-follow` returns at once). It ships local `develop`'s commit from a worktree beside the checkout (`../flinderax-release`, so uncommitted files never ship; **kept between releases** with its build folder, so only what changed is compiled: don't delete it to tidy up, `bun run tidy --force` does that), runs `bash scripts/check.sh --e2e` with the Linux server compiling beside it, pushes that exact commit to `origin/develop` (fast-forward only), builds and deploys, checks `/healthz` and that every machine runs the new image, then runs `scripts/tidy-target.sh` and prints how long each step took. It logs to `logs/deploys/`; `bun run deploy:status` / `deploy:log` read it.
 
 **Agents release with one call and no polling:** run `bun run release --wait` once with Bash `run_in_background`. It prints nothing while it runs and, when it ends, a short summary (result, Fly version, time taken, and on a failure the step it stopped at and the log's last 40 lines), exiting 0 or 1; the exit notifies you. Never poll `deploy:status`, never use Monitor for it, never start it in the Terminal panel and watch from outside. The owner can watch the same release live with `bun run deploy:log` in the Terminal panel.
 

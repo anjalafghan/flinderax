@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Keep the cargo build folders from growing without end: every build profile, toolchain bump and
+# Keep the cargo build folders (this one, and the one kept in ../<repo>-release) from growing without end: every build profile, toolchain bump and
 # dependency update leaves old artifacts behind (one reached 68 GB). Runs `cargo clean` on target/
 # (tests, clippy, the deploy build) when it is over JOY_TARGET_MAX_GB (default 40) or was last
 # cleaned over JOY_TARGET_MAX_DAYS ago (default 14).
@@ -45,3 +45,5 @@ tidy() { # <target folder> <Cargo.toml it belongs to>
 }
 
 tidy "$ROOT/target" "$ROOT/Cargo.toml"
+RELEASE="$(dirname "$ROOT")/$(basename "$ROOT")-release"
+tidy "$RELEASE/target" "$RELEASE/Cargo.toml"

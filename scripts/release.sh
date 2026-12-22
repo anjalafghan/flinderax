@@ -15,17 +15,19 @@
 #   bun run deploy:log                   follow the latest release's log
 #
 # What it does, in order, all in the background:
-#   1. a temporary worktree of local develop's commit, so only committed work ships and your checkout
-#      (uncommitted files, branch, running servers) is never touched. target/ is cloned in (an APFS
-#      clone: instant, and free until written), so the build is warm and nothing contends with your
-#      own cargo.
+#   1. the release folder beside the checkout (../<repo>-release, a worktree), put on local develop's
+#      commit, so only committed work ships and your checkout (uncommitted files, branch, running
+#      servers) is never touched. It is kept between releases with its build folder: only files that
+#      changed are rewritten, so cargo rebuilds only what they touch. (Until 22 Dec 2026 it was deleted
+#      each time, and every release compiled all ~300 libraries again.) The first one clones target/.
 #   2. packages (bun install --frozen-lockfile; bun's cache makes it seconds)
-#   3. the gate: scripts/check.sh --e2e
+#   3. the gate: scripts/check.sh --e2e, with the Linux server compiling beside it. Nothing is pushed
+#      or deployed unless every check passes.
 #   4. push that exact commit to origin/develop (fast-forward only; refuses if GitHub moved on)
 #   5. scripts/build-prebuilt.sh, then fly deploy --depot=false from its staging folder
 #   6. /healthz answers, and every machine runs the image this deploy made
-#   7. always, pass or fail: the worktree and its cloned build folder are removed. After a deploy,
-#      scripts/tidy-target.sh cleans the build folder if it is over their size or age limit.
+#   7. after a deploy, scripts/tidy-target.sh cleans the two build folders (yours and the release's) if
+#      they are over their size or age limit. Then where the time went is printed.
 #
 # Logs: logs/deploys/<time>.log; logs/deploys/latest.log and latest.status point at the newest (the
 # files deploy:status reads).
@@ -44,7 +46,12 @@ status_set() { # key=value pairs, rewritten whole so readers never see half a fi
   mv "$tmp" "$DIR/latest.status"
 }
 act() { if [[ -n "${RELEASE_DRY_RUN:-}" ]]; then echo "(dry run) would run: $*"; else "$@"; fi; }
-step() { echo; echo "==> [$(date '+%H:%M:%S')] $*"; status_set "step=$*"; }
+STEPS=
+step() { echo; echo "==> [$(date '+%H:%M:%S')] $*"; status_set "step=$*"; STEPS="$STEPS$(date +%s) $*"$'\n'; }
+took() { # how long each step was, from the times step() kept
+  printf '%s%s end\n' "$STEPS" "$(date +%s)" | awk '{t=$1; $1=""; if (n != "") printf "  %4ds %s\n", t-p, n; p=t; n=$0}'
+}
+stamp() { perl -MPOSIX -ne '$| = 1; print strftime("%H:%M:%S ", localtime), $_'; }
 gb() { du -sk "$@" 2>/dev/null | awk '{s+=$1} END {printf "%.1f GB", s/1048576}'; }
 
 # ---------------- background part ----------------
@@ -52,13 +59,12 @@ if [[ "${1:-}" == "--run" ]]; then
   SHA="$2" SKIP_CHECKS="${3:-}"
   # Beside the checkout, on the same disk, so the build folders can be cloned rather than copied.
   WT="$(dirname "$ROOT")/$(basename "$ROOT")-release"
+  server=
   cleanup() {
     cd "$ROOT"
-    if [[ -d "$WT" ]]; then
-      echo; echo "==> removing the release worktree"
-      git -C "$ROOT" worktree remove --force "$WT" >/dev/null 2>&1 || rm -rf "$WT"
-    fi
-    git -C "$ROOT" worktree prune
+    # The server build beside the checks, and what it started, when something else failed first.
+    if [[ -n "$server" ]] && kill -0 "$server" 2>/dev/null; then pkill -P "$server" 2>/dev/null || true; kill "$server" 2>/dev/null || true; fi
+    rm -rf "$WT/target/deploy-stage"
   }
   fail() {
     echo; echo "==> RESULT FAILED at: $(grep '^step=' "$DIR/latest.status" | cut -d= -f2-)"
@@ -69,12 +75,24 @@ if [[ "${1:-}" == "--run" ]]; then
   # A sleeping Mac drops the connection to Fly mid-deploy: stay awake until this script exits.
   command -v caffeinate >/dev/null && { caffeinate -is -w $$ & }
 
-  step "worktree of ${SHA:0:8}"
-  git -C "$ROOT" worktree remove --force "$WT" >/dev/null 2>&1 || rm -rf "$WT"  # a crashed run's
-  git -C "$ROOT" worktree prune
-  git -C "$ROOT" worktree add --detach "$WT" "$SHA"
-  # -c clones on APFS; elsewhere the copy fails and the build simply starts cold.
-  if [[ -d "$ROOT/target" ]]; then cp -c -R "$ROOT/target" "$WT/target" 2>/dev/null || rm -rf "${WT:?}/target"; fi
+  step "release folder at ${SHA:0:8}"
+  # Exactly the commit and nothing else, or the folder is made again. Only the build folder and the
+  # packages (checked against the lock files below) are carried over from the last release.
+  same() { [[ "$(git -C "$WT" rev-parse HEAD)" == "$SHA" && -z "$(git -C "$WT" status --porcelain)" ]]; }
+  reuse() {
+    [[ -e "$WT/.git" ]] && git -C "$WT" reset -q --hard && git -C "$WT" checkout -q --detach "$SHA" &&
+      git -C "$WT" clean -ffdxq -e target -e node_modules && same
+  }
+  if reuse; then
+    echo "kept from the last release ($(gb "$WT/target") of build)"
+  else
+    git -C "$ROOT" worktree remove --force "$WT" >/dev/null 2>&1 || rm -rf "$WT"
+    git -C "$ROOT" worktree prune
+    git -C "$ROOT" worktree add --detach "$WT" "$SHA"
+    # -c clones on APFS; elsewhere the copy fails and the build simply starts cold.
+    if [[ -d "$ROOT/target" ]]; then cp -c -R "$ROOT/target" "$WT/target" 2>/dev/null || rm -rf "${WT:?}/target"; fi
+    same
+  fi
   rm -rf "$WT/target/deploy-stage" "$WT/target/check-logs"
   cd "$WT"
 
@@ -83,10 +101,16 @@ if [[ "${1:-}" == "--run" ]]; then
   bun install --frozen-lockfile --cwd web
   bun install --frozen-lockfile --cwd mcp
 
+  # The Linux server, beside the checks: most of its time is one core linking. Only the server: the web
+  # build would replace web/dist under the browser tests. `nice`, so the tests come first.
+  mkdir -p target
+  nice bash scripts/build-prebuilt.sh --server-only > target/server-build.log 2>&1 &
+  server=$!
+
   if [[ "$SKIP_CHECKS" == "--skip-checks" ]]; then
     echo; echo "(checks skipped: --skip-checks)"
   else
-    step "checks: scripts/check.sh --e2e"
+    step "checks: scripts/check.sh --e2e (the server compiles beside them)"
     bash scripts/check.sh --e2e
   fi
 
@@ -94,10 +118,14 @@ if [[ "${1:-}" == "--run" ]]; then
   act git push origin "$SHA:refs/heads/develop"
 
   step "build on this Mac"
+  rc=0; wait "$server" || rc=$?
+  server=
+  grep -v Compiling target/server-build.log | tail -n 40
+  [[ "$rc" == 0 ]]
   bash scripts/build-prebuilt.sh "$WT/target/deploy-stage"
 
   step "fly deploy"
-  (cd "$WT/target/deploy-stage" && act fly deploy --depot=false -a "$APP")
+  (cd "$WT/target/deploy-stage" && act fly deploy --depot=false -a "$APP" 2>&1 | stamp)
 
   step "health check"
   ok=
@@ -130,11 +158,12 @@ if [[ "${1:-}" == "--run" ]]; then
     status_set "state=deployed" "step=done" "finished=$(date +%s)"
     echo; echo "==> RESULT OK: deployed $SHIP (Fly v$version) to $APP_URL at $(date '+%Y-%m-%d %H:%M:%S')"
   fi
+  echo; echo "Where the time went:"; took
   # After the deploy, never before it: a clean makes the next build a cold one. Its failure doesn't
   # change the release's result.
   echo; bash "$ROOT/scripts/tidy-target.sh" || echo "tidy: failed (the release is fine)"
   # Other worktrees are someone's work: report them, never remove them here.
-  others="$(git -C "$ROOT" worktree list --porcelain | awk '/^worktree /{print $2}' | grep -vx "$ROOT" || true)"
+  others="$(git -C "$ROOT" worktree list --porcelain | awk '/^worktree /{print $2}' | grep -vx -e "$ROOT" -e "$WT" || true)"
   if [[ -n "$others" ]]; then
     echo; echo "Other worktrees (not touched; remove one with git worktree remove <path> once its work is merged):"
     while read -r w; do echo "  $(gb "$w")  $w"; done <<< "$others"
@@ -164,6 +193,7 @@ summary() {
   echo "==== release summary ===="
   grep -E '^==> RESULT' "$LOG" | tail -n 1 || echo "==> RESULT unknown (no result line in the log)"
   echo "state: $state${rel:+ ($rel)}   commit: ${SHA:0:8}   took: $(( (${finished:-$(date +%s)} - started) / 60 )) min $(( (${finished:-$(date +%s)} - started) % 60 )) s"
+  sed -n '/^Where the time went:/,/^$/p' "$LOG"
   echo "log: $LOG"
   if [[ "$state" != deployed && "$state" != dry-run ]]; then
     echo "stopped at: $step"

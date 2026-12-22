@@ -8,6 +8,8 @@
 # Needs once: brew install zig && cargo install cargo-zigbuild --locked && rustup target add x86_64-unknown-linux-gnu
 set -Eeuo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# --server-only compiles the server and stops (release.sh runs that beside the checks).
+SERVER_ONLY=; [[ "${1:-}" == "--server-only" ]] && { SERVER_ONLY=1; shift; }
 OUT="${1:-$ROOT/target/deploy-stage}"
 TARGET=x86_64-unknown-linux-gnu
 cd "$ROOT"
@@ -18,12 +20,13 @@ rustup target list --installed | grep -qx "$TARGET" || {
   echo "rustup target add $TARGET" >&2; exit 1; }
 
 start=$(date +%s)
-echo "--> web build"
-( cd web && bun install --frozen-lockfile >/dev/null && bun run build )
+[[ -n "$SERVER_ONLY" ]] || echo "--> web build"
+[[ -n "$SERVER_ONLY" ]] || ( cd web && bun install --frozen-lockfile >/dev/null && bun run build )
 
 echo "--> server build ($TARGET, release profile: fat LTO)"
 # The repo root's .cargo/config.toml sets LIBSQLITE3_FLAGS, as Dockerfile does.
 SQLX_OFFLINE=true cargo zigbuild --release --bin joy --target "$TARGET"
+[[ -z "$SERVER_ONLY" ]] || { echo "--> server built ($(( $(date +%s) - start )) s)"; exit 0; }
 
 rm -rf "$OUT"
 mkdir -p "$OUT/mcp"
