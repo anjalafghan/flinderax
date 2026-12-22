@@ -54,15 +54,23 @@ impl RateLimiter {
         })
     }
 
-    /// True while `key` has fewer than `max` hits in the window, without counting one. Pair with
-    /// [`RateLimiter::hit`] to count only failures (so nobody can lock a user out by guessing for them).
-    pub fn under(&self, key: &str, max: u32) -> bool {
-        self.with_entry(key, |e| e.1 < max)
+    /// Counts one try for `key` before it is checked; false (and nothing counted) when it has had
+    /// `max` in the window. Give it back with [`RateLimiter::give_back`] when it turns out right, so
+    /// only failures stay counted. Counting first is the point: tries sent all at once would
+    /// otherwise all pass while the first is still being checked.
+    pub fn take(&self, key: &str, max: u32) -> bool {
+        self.with_entry(key, |e| {
+            let free = e.1 < max;
+            if free {
+                e.1 += 1;
+            }
+            free
+        })
     }
 
-    /// Counts one hit for `key`.
-    pub fn hit(&self, key: &str) {
-        self.with_entry(key, |e| e.1 += 1);
+    /// Takes back a try counted by [`RateLimiter::take`]: it was right.
+    pub fn give_back(&self, key: &str) {
+        self.with_entry(key, |e| e.1 = e.1.saturating_sub(1));
     }
 }
 
@@ -98,22 +106,23 @@ mod tests {
     }
 
     #[test]
-    fn under_and_hit_count_only_what_is_hit() {
+    fn a_try_given_back_is_not_counted() {
         let limiter = RateLimiter::default();
+        limiter.give_back("k");
         for _ in 0..5 {
-            assert!(limiter.under("k", 2), "checking alone never uses up the window");
+            assert!(limiter.take("k", 2), "right tries never use up the window");
+            limiter.give_back("k");
         }
-        limiter.hit("k");
-        limiter.hit("k");
-        assert!(!limiter.under("k", 2));
-        assert!(limiter.under("other", 2));
+        assert!(limiter.take("k", 2) && limiter.take("k", 2));
+        assert!(!limiter.take("k", 2));
+        assert!(limiter.take("other", 2));
     }
 
     #[test]
     fn a_full_map_is_swept_and_capped() {
         let limiter = RateLimiter::default();
         for i in 0..SWEEP_AT + 5 {
-            limiter.hit(&i.to_string());
+            limiter.take(&i.to_string(), 1);
         }
         // Nothing has expired, so the sweep keeps them all (under the hard cap).
         assert_eq!(limiter.buckets.lock().unwrap().len(), SWEEP_AT + 5);

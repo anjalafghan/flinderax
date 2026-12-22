@@ -116,7 +116,7 @@ pub fn events(today: Date, week_start: i64, dates: &[PersonDate], cards: &[CardD
 
 /// Text as an iCalendar value: backslash, semicolon, comma and line breaks escaped.
 fn escape(s: &str) -> String {
-    s.replace('\\', "\\\\").replace(';', "\\;").replace(',', "\\,").replace('\n', "\\n")
+    s.replace('\\', "\\\\").replace(';', "\\;").replace(',', "\\,").replace('\r', "").replace('\n', "\\n")
 }
 
 /// A content line folded at 75 octets (never inside a character), CRLF-ended.
@@ -176,6 +176,11 @@ mod tests {
         assert_eq!((find("person-date-a@joy").on, find("person-date-a@joy").summary.as_str()), (today, "Birthday (family)"));
         assert_eq!((find("person-date-b@joy").on, find("person-date-b@joy").summary.as_str()), (date!(2027 - 03 - 02), "Anniversary (close friend)"));
         assert_eq!((find("person-date-c@joy").on, find("person-date-c@joy").summary.as_str()), (date!(2027 - 12 - 01), "A date (someone)"));
+    }
+
+    #[test]
+    fn text_can_never_start_a_line_of_its_own() {
+        assert_eq!(escape("Card\r\nBEGIN:VALARM\rX;1,2"), "Card\\nBEGIN:VALARMX\\;1\\,2");
     }
 
     #[test]

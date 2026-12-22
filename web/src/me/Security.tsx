@@ -82,7 +82,7 @@ export function Security() {
           )}
         </form>
         <div className="flex flex-col gap-3 border-t border-separator pt-4">
-          <p className="m-0 text-body-sm text-muted-foreground">Lost a phone, or used a shared one? This ends every session, this one too, and turns off your connector tokens.</p>
+          <p className="m-0 text-body-sm text-muted-foreground">Lost a phone, or used a shared one? This ends every session, this one too, stops notifications on every device, and turns off your connector tokens.</p>
           {confirming ? (
             <div className="flex flex-wrap gap-2">
               <button type="button" className={pillClass} disabled={everywhere.isPending} onClick={() => everywhere.mutate()}>

@@ -42,3 +42,5 @@ Try it by hand: Actions → Notify → _Run workflow_.
 
 Without `VAPID_PRIVATE_KEY` the Settings card says notifications are not set up, and the scheduled call is
 refused. Without `PUSH_RUN_TOKEN` the round endpoint answers 404.
+Only the push services of Chrome, Safari, Firefox and Edge can be subscribed (`is_push_service`), and
+"Sign out on every device" forgets every device: turn notifications on again after signing in.

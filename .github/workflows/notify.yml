@@ -5,6 +5,8 @@
 #   fly secrets set VAPID_PRIVATE_KEY=... PUSH_RUN_TOKEN=... -a joy
 #   GitHub repo secret JOY_PUSH_TOKEN = the same PUSH_RUN_TOKEN value
 name: Notify
+# It only calls joy: the job needs nothing from the repository.
+permissions: {}
 on:
   schedule:
     - cron: "0 2 * * *" # 07:30 IST

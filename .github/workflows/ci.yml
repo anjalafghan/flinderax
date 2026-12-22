@@ -22,6 +22,14 @@ jobs:
       - uses: rustsec/audit-check@v2
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      # The web app and the connector: every package in their lock files, dev tools included.
+      - run: bun audit --audit-level=high
+        working-directory: web
+      - run: bun audit --audit-level=high
+        working-directory: mcp
 
   # Every check (scripts/check.sh), the sqlx offline cache, and the browser tests.
   check:

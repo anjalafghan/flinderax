@@ -6,6 +6,9 @@
 //! token against `/api/token-info` on every request and calls Joy back over loopback with that same
 //! token, so scopes, audit rows and the privacy rules all apply exactly as for any other token call.
 //!
+//! A caller without a live API token gets a 401 here, before Bun is started or the body read: a
+//! stranger must not be able to wake the machine's largest process, or keep it awake.
+//!
 //! Off unless `JOY_MCP_ENTRY` names the script (the Docker image sets it); `/mcp` is then a 404.
 //!
 //! Bun is started by the first `/mcp` request, not at boot, and stopped after `IDLE` without one: it
@@ -18,12 +21,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use axum::body::Body;
-use axum::extract::Request;
-use axum::http::{HeaderName, StatusCode, header};
+use axum::extract::{Request, State};
+use axum::http::{HeaderMap, HeaderName, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use tracing::{error, info, warn};
 
-use crate::config::Config;
+use crate::{config::Config, db::tokens, state::AppState, time::to_rfc3339};
 
 /// Bigger bodies are refused here before they reach Bun (the same limit http.ts applies).
 const MAX_BODY: usize = 1_000_000;
@@ -203,11 +206,23 @@ pub fn start(config: &Config) {
     });
 }
 
+/// Whether the request carries an API token that is live now (Bun checks it again, with its scopes).
+async fn has_live_token(state: &AppState, headers: &HeaderMap) -> sqlx::Result<bool> {
+    let given = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()).and_then(|v| v.strip_prefix("Bearer "));
+    let Some(token) = given.filter(|t| t.starts_with("joy_")) else { return Ok(false) };
+    Ok(tokens::live(&state.db, &tokens::hash_token(token), &to_rfc3339(state.now())).await?.is_some())
+}
+
 /// `GET | POST | DELETE /mcp`: passed to the Bun server with the original Host.
-pub async fn proxy(req: Request) -> Response {
+pub async fn proxy(State(state): State<AppState>, req: Request) -> Response {
     let Some(sidecar) = SIDECAR.get() else {
         return StatusCode::NOT_FOUND.into_response();
     };
+    match has_live_token(&state, req.headers()).await {
+        Ok(true) => {}
+        Ok(false) => return (StatusCode::UNAUTHORIZED, [(header::WWW_AUTHENTICATE, "Bearer")], "Unauthorized").into_response(),
+        Err(e) => return crate::http::error::AppError::from(e).into_response(),
+    }
     sidecar.touch();
     if !sidecar.ensure_running().await {
         return (StatusCode::SERVICE_UNAVAILABLE, "MCP is starting, try again").into_response();
@@ -309,6 +324,24 @@ mod tests {
         s.stop_if_idle().await;
         assert!(s.child.lock().await.is_none());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn only_a_live_api_token_reaches_the_connector() {
+        let db = crate::test_support::db().await;
+        sqlx::query("INSERT INTO users (user_id, user_name, user_password, user_role) VALUES ('u', 'u', 'x', 'user')").execute(&db).await.unwrap();
+        for (id, token, expires, revoked) in [("a", "joy_live", None, None), ("b", "joy_old", Some("2026-01-01T00:00:00Z"), None), ("c", "joy_off", None, Some("2026-01-01T00:00:00Z"))] {
+            sqlx::query("INSERT INTO api_tokens (id, user_id, name, token_hash, scopes, created_at, expires_at, revoked_at) VALUES (?, 'u', 't', ?, '[]', '2025-12-01T00:00:00Z', ?, ?)")
+                .bind(id).bind(tokens::hash_token(token)).bind(expires).bind(revoked).execute(&db).await.unwrap();
+        }
+        let state = AppState::for_tests(db);
+        for (auth, want) in [(None, false), (Some("Bearer joy_live"), true), (Some("Bearer joy_old"), false), (Some("Bearer joy_off"), false), (Some("Bearer joy_made_up"), false), (Some("joy_live"), false), (Some("Bearer v4.local.x"), false)] {
+            let mut h = HeaderMap::new();
+            if let Some(a) = auth {
+                h.insert(header::AUTHORIZATION, a.parse().unwrap());
+            }
+            assert_eq!(has_live_token(&state, &h).await.unwrap(), want, "{auth:?}");
+        }
     }
 
     #[test]

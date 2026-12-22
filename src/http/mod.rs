@@ -122,7 +122,7 @@ pub fn build_router_with(state: AppState, extra: Router) -> Router {
         .route("/api/{*rest}", any(api_not_found))
         .route("/e/{token}", get(old_joy_envelope))
         // The Claude connector (a Bun child on loopback); a 404 unless `JOY_MCP_ENTRY` is set.
-        // Bun checks the scoped Bearer token itself, against `/api/token-info`.
+        // Only a live API token gets past the proxy; Bun checks it again, against `/api/token-info`.
         .route("/mcp", any(mcp_proxy::proxy))
         .with_state(state.clone())
         .merge(api(&state))

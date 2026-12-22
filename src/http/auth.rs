@@ -20,7 +20,7 @@ use argon2::{
 };
 use axum::{
     Extension, Json, Router,
-    extract::{MatchedPath, Request, State},
+    extract::{DefaultBodyLimit, MatchedPath, Request, State},
     http::{HeaderMap, StatusCode, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
@@ -62,10 +62,16 @@ pub const SESSION_LIFETIME: Duration = Duration::days(30);
 /// https (Fly terminates TLS and says so); plain http is only local development.
 pub const SESSION_COOKIE: &str = "joy_session";
 
-/// Failed sign-ins per username per minute. Only failures count, so nobody can lock a user out by
-/// hammering their name, and a correct password always gets through while under the limit.
+/// Failed sign-ins per username per minute, from everywhere together. A try is counted before the
+/// password is checked and given back when it was right, so guesses sent all at once can't slip past
+/// and right passwords never use the limit up. Past it, that name waits out the minute.
 const LOGIN_ATTEMPTS_PER_MINUTE: u32 = 10;
 const REGISTRATIONS_PER_MINUTE: u32 = 5;
+/// Wrong sign-up codes per minute, from everywhere together: more addresses don't buy more guesses.
+const WRONG_CODES_PER_MINUTE: u32 = 20;
+/// The biggest body the open routes read (a name, a password, a code): anyone can send one, and the
+/// machine has 256 MB, so axum's 2 MB default is too much to hold for a stranger.
+const OPEN_BODY_LIMIT: usize = 8 * 1024;
 /// Longest username we ever store (see `validate_credentials`); anything longer can't exist.
 const MAX_USERNAME: usize = 32;
 /// Longest password we accept; longer ones are refused before Argon2 runs.
@@ -431,18 +437,15 @@ pub async fn login(State(state): State<AppState>, headers: HeaderMap, Json(paylo
         return Err(invalid_login());
     }
     let name_key = format!("login-user:{}", payload.user_name.to_lowercase());
-    if !limiter.under(&name_key, LOGIN_ATTEMPTS_PER_MINUTE) {
+    if !limiter.take(&name_key, LOGIN_ATTEMPTS_PER_MINUTE) {
         return Err(too_many());
     }
     let Some(user) = users::by_name(&state.db, &payload.user_name).await? else {
         verify_dummy_async(payload.user_password).await;
-        limiter.hit(&name_key);
         return Err(invalid_login());
     };
-    if let Err(e) = verify_password_async(user.password_hash, payload.user_password).await {
-        limiter.hit(&name_key);
-        return Err(e);
-    }
+    verify_password_async(user.password_hash, payload.user_password).await?;
+    limiter.give_back(&name_key);
     let expiration = state.now() + SESSION_LIFETIME;
     let token = mint(&user.user_id, &user.role, user.token_version, expiration, &state.paseto_key)?;
     Ok(login_response(&headers, token, expiration))
@@ -469,19 +472,16 @@ pub async fn change_password(State(state): State<AppState>, headers: HeaderMap, 
         return Err(too_many());
     }
     let key = format!("password-user:{user_id}");
-    if !limiter.under(&key, LOGIN_ATTEMPTS_PER_MINUTE) {
+    validate_password(&payload.new_password)?;
+    if !limiter.take(&key, LOGIN_ATTEMPTS_PER_MINUTE) {
         return Err(too_many());
     }
     if payload.current_password.chars().count() > MAX_PASSWORD {
-        limiter.hit(&key);
         return Err(invalid_login());
     }
-    validate_password(&payload.new_password)?;
     let user = users::by_id(&state.db, &user_id).await?.ok_or_else(sign_in_again)?;
-    if let Err(e) = verify_password_async(user.password_hash, payload.current_password).await {
-        limiter.hit(&key);
-        return Err(e);
-    }
+    verify_password_async(user.password_hash, payload.current_password).await?;
+    limiter.give_back(&key);
     let new_hash = hash_password_async(payload.new_password).await?;
     let version = users::set_password(&state.db, &user_id, &new_hash, &to_rfc3339(state.now())).await?.ok_or_else(sign_in_again)?;
     let expiration = state.now() + SESSION_LIFETIME;
@@ -492,7 +492,8 @@ pub async fn change_password(State(state): State<AppState>, headers: HeaderMap, 
     Ok(res)
 }
 
-/// `POST /api/common/sign-out-everywhere`: ends every session of this person, this device's too.
+/// `POST /api/common/sign-out-everywhere`: ends every session of this person, this device's too,
+/// turns off their connector tokens and stops notifications to every device of theirs.
 pub async fn sign_out_everywhere(State(state): State<AppState>, headers: HeaderMap, Extension((user_id, _)): User) -> Result<Response, AppError> {
     users::bump_token_version(&state.db, &user_id, &to_rfc3339(state.now())).await?.ok_or_else(sign_in_again)?;
     Ok(([(header::SET_COOKIE, cleared_cookie(is_https(&headers)))], Json(serde_json::json!({ "status": true }))).into_response())
@@ -510,9 +511,14 @@ pub async fn register(State(state): State<AppState>, headers: HeaderMap, Json(pa
     if expected.is_empty() {
         return Err(AppError(StatusCode::FORBIDDEN, "Sign-ups are closed. Ask the owner for a sign-up code.".into()));
     }
+    const WRONG_CODES: &str = "register-code";
+    if !state.limiter.take(WRONG_CODES, WRONG_CODES_PER_MINUTE) {
+        return Err(too_many());
+    }
     if !same(signup_code.trim().as_bytes(), expected.as_bytes()) {
         return Err(AppError(StatusCode::FORBIDDEN, "That sign-up code isn't right.".into()));
     }
+    state.limiter.give_back(WRONG_CODES);
     validate_credentials(&user_name, &user_password)?;
     let password_hash = hash_password_async(user_password).await?;
     users::insert(&state.db, &nanoid::nanoid!(), &user_name, &password_hash, "user").await.map_err(|e| match e {
@@ -534,6 +540,7 @@ pub fn routes(state: &AppState) -> Router {
         .route("/api/common/login", post(login))
         .route("/api/common/logout", post(logout))
         .route("/api/common/register", post(register))
+        .layer(DefaultBodyLimit::max(OPEN_BODY_LIMIT))
         .with_state(state.clone());
     let signed_in = protected(state, Router::new()
             .route("/api/me", get(me))

@@ -1,8 +1,8 @@
 //! Notifications (Stage 4, ported from the old app's `src/push.rs` and `handlers/push.rs`).
 //!
 //! * `GET /api/push` → `{public_key, subscribed}`; `POST /api/push/subscribe {endpoint, p256dh, auth}`
-//!   (the old checks: an `https://` address, base64url keys), `POST /api/push/unsubscribe
-//!   {endpoint}` (only your own). Signed in.
+//!   (the address must be a browser's push service, [`is_push_service`]; base64url keys),
+//!   `POST /api/push/unsubscribe {endpoint}` (only your own). Signed in.
 //! * `POST /api/internal/push/run?slot=morning|evening|weekly`: called by the scheduled job with
 //!   `Authorization: Bearer <PUSH_RUN_TOKEN>` (compared in constant time; 404 when unset, 401 when
 //!   wrong). Each subscribed person gets `rules::digest::body` of their own counts: never a name or
@@ -139,7 +139,9 @@ impl WebPushSender {
         use base64::Engine as _;
         let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(private_key_b64url.trim()).ok()?;
         let key_pair = web_push_native::jwt_simple::algorithms::ES256KeyPair::from_bytes(&bytes).ok()?;
-        Some(Self { key_pair, contact, client: reqwest::Client::builder().timeout(std::time::Duration::from_secs(10)).build().ok()? })
+        // No redirects: a push service never sends one, and following it would leave the checked address.
+        let client = reqwest::Client::builder().timeout(std::time::Duration::from_secs(10)).redirect(reqwest::redirect::Policy::none()).build().ok()?;
+        Some(Self { key_pair, contact, client })
     }
 
     fn public(&self) -> String {
@@ -156,6 +158,10 @@ impl Sender for WebPushSender {
     fn send<'a>(&'a self, sub: &'a Subscription, message: &'a Message) -> Pin<Box<dyn Future<Output = Delivery> + Send + 'a>> {
         Box::pin(async move {
             use base64::Engine as _;
+            // One saved before the address was checked on the way in.
+            if !is_push_service(&sub.endpoint) {
+                return Delivery::Gone;
+            }
             let e = base64::engine::general_purpose::URL_SAFE_NO_PAD;
             let built = (|| -> Option<_> {
                 let public = web_push_native::p256::PublicKey::from_sec1_bytes(&e.decode(&sub.p256dh).ok()?).ok()?;
@@ -202,6 +208,16 @@ pub struct Done {
     pub status: bool,
 }
 
+/// Whether `endpoint` is an address of a browser's own push service (Chrome and Android, Safari,
+/// Firefox, Edge): https, on the usual port, with no sign-in part. The server itself posts to it, so
+/// any other address would let a signed-in person point the server at one of their choosing.
+fn is_push_service(endpoint: &str) -> bool {
+    let Ok(url) = reqwest::Url::parse(endpoint) else { return false };
+    let plain = url.scheme() == "https" && url.port().is_none() && url.username().is_empty() && url.password().is_none();
+    let Some(host) = url.host_str().filter(|_| plain) else { return false };
+    host == "fcm.googleapis.com" || [".push.apple.com", ".push.services.mozilla.com", ".notify.windows.com"].iter().any(|s| host.ends_with(s))
+}
+
 fn key_ok(k: &str) -> bool {
     !k.is_empty() && k.len() <= 200 && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '=')
 }
@@ -213,7 +229,7 @@ pub async fn status(State(state): State<AppState>, Extension((user_id, _)): User
 
 /// This browser wants the digests. Sending again is harmless.
 pub async fn subscribe(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<SubscribeBody>) -> Result<Json<Done>, AppError> {
-    if !p.endpoint.starts_with("https://") || p.endpoint.len() > 600 || p.endpoint.contains(char::is_whitespace) {
+    if p.endpoint.len() > 600 || p.endpoint.contains(char::is_whitespace) || !is_push_service(&p.endpoint) {
         return Err(bad_request("That doesn't look like a push address"));
     }
     if !key_ok(&p.p256dh) || !key_ok(&p.auth) {

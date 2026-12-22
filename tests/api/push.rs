@@ -91,15 +91,15 @@ async fn run_sends_counts_only() {
     let a = person(&t).await;
     let quiet = person(&t).await;
     something_due(&t, &a).await;
-    subscribe(&t, &a, "https://push.example/a-phone").await;
-    subscribe(&t, &quiet, "https://push.example/quiet").await;
+    subscribe(&t, &a, "https://fcm.googleapis.com/fcm/send/a-phone").await;
+    subscribe(&t, &quiet, "https://fcm.googleapis.com/fcm/send/quiet").await;
     let r = run(&t, "morning", Some(TOKEN)).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.text);
     assert_eq!(r.json["sent"], 1);
     let sent = sender.sent.lock().unwrap().clone();
     assert_eq!(sent.len(), 1, "one message, to the person with something to hear: {sent:?}");
     let (endpoint, body) = &sent[0];
-    assert_eq!(endpoint, "https://push.example/a-phone");
+    assert_eq!(endpoint, "https://fcm.googleapis.com/fcm/send/a-phone");
     assert_eq!(body, "Today: 1 bill. Needs you: 1 bank text to sort.");
     assert!(!body.contains("Secret") && !body.contains('₹') && !body.contains("4,321") && !body.contains("1234"));
 }
@@ -110,8 +110,8 @@ async fn gone_subscription_is_removed() {
     let t = app(Some(TOKEN), sender.clone()).await;
     let a = person(&t).await;
     something_due(&t, &a).await;
-    subscribe(&t, &a, "https://push.example/gone").await;
-    subscribe(&t, &a, "https://push.example/kept").await;
+    subscribe(&t, &a, "https://fcm.googleapis.com/fcm/send/gone").await;
+    subscribe(&t, &a, "https://fcm.googleapis.com/fcm/send/kept").await;
     let r = run(&t, "morning", Some(TOKEN)).await;
     assert_eq!((r.json["sent"].as_i64(), r.json["removed"].as_i64()), (Some(1), Some(1)), "{}", r.text);
     let left: i64 = t.scalar(&format!("SELECT COUNT(*) FROM push_subscriptions WHERE user_id = '{}'", a.user_id)).await;
@@ -126,12 +126,12 @@ async fn partner_gets_their_own_counts() {
     let b = person(&t).await;
     something_due(&t, &a).await;
     t.exec(&format!("INSERT INTO unrecognized_alerts (alert_id, user_id, text, received_at) VALUES ('b1', '{u}', 'one', '2026-12-09T10:00:00Z'), ('b2', '{u}', 'two', '2026-12-09T10:00:00Z')", u = b.user_id)).await;
-    subscribe(&t, &a, "https://push.example/a").await;
-    subscribe(&t, &b, "https://push.example/b").await;
+    subscribe(&t, &a, "https://fcm.googleapis.com/fcm/send/a").await;
+    subscribe(&t, &b, "https://fcm.googleapis.com/fcm/send/b").await;
     run(&t, "morning", Some(TOKEN)).await;
     let mut sent = sender.sent.lock().unwrap().clone();
     sent.sort();
-    assert_eq!(sent, vec![("https://push.example/a".to_string(), "Today: 1 bill. Needs you: 1 bank text to sort.".to_string()), ("https://push.example/b".to_string(), "Needs you: 2 bank texts to sort.".to_string())]);
+    assert_eq!(sent, vec![("https://fcm.googleapis.com/fcm/send/a".to_string(), "Today: 1 bill. Needs you: 1 bank text to sort.".to_string()), ("https://fcm.googleapis.com/fcm/send/b".to_string(), "Needs you: 2 bank texts to sort.".to_string())]);
 }
 
 #[tokio::test]
@@ -146,9 +146,9 @@ async fn subscribe_checks_and_status_reads() {
     for bad in [json!({"endpoint": "http://x", "p256dh": "k", "auth": "a"}), json!({"endpoint": "https://x", "p256dh": "bad key", "auth": "a"})] {
         assert_eq!(t.call(Method::POST, "/api/push/subscribe", &h, Some(bad)).await.status, StatusCode::BAD_REQUEST);
     }
-    subscribe(&t, &a, "https://push.example/z").await;
+    subscribe(&t, &a, "https://fcm.googleapis.com/fcm/send/z").await;
     assert_eq!(t.call(Method::GET, "/api/push", &h, None).await.json["subscribed"], true);
-    let r = t.call(Method::POST, "/api/push/unsubscribe", &h, Some(json!({"endpoint": "https://push.example/z"}))).await;
+    let r = t.call(Method::POST, "/api/push/unsubscribe", &h, Some(json!({"endpoint": "https://fcm.googleapis.com/fcm/send/z"}))).await;
     assert_eq!(r.status, StatusCode::OK);
     assert_eq!(t.call(Method::GET, "/api/push", &h, None).await.json["subscribed"], false);
 }
@@ -166,7 +166,7 @@ async fn people_and_health_join_the_digests_as_counts() {
         u = a.user_id
     ))
     .await;
-    subscribe(&t, &a, "https://push.example/people").await;
+    subscribe(&t, &a, "https://fcm.googleapis.com/fcm/send/people").await;
     for slot in ["morning", "evening", "weekly"] {
         assert_eq!(run(&t, slot, Some(TOKEN)).await.status, StatusCode::OK);
     }
@@ -190,7 +190,7 @@ async fn the_day_turns_at_midnight_in_india_not_utc() {
     let t = app_at(datetime!(2026-12-10 18:29:59 UTC), Some(TOKEN), before.clone()).await;
     let a = person(&t).await;
     bill_on_the_11th(&t, &a).await;
-    subscribe(&t, &a, "https://push.example/late").await;
+    subscribe(&t, &a, "https://fcm.googleapis.com/fcm/send/late").await;
     run(&t, "evening", Some(TOKEN)).await;
     run(&t, "morning", Some(TOKEN)).await;
     let bodies: Vec<String> = before.sent.lock().unwrap().iter().map(|(_, b)| b.clone()).collect();
@@ -200,7 +200,7 @@ async fn the_day_turns_at_midnight_in_india_not_utc() {
     let t = app_at(datetime!(2026-12-10 18:30:00 UTC), Some(TOKEN), after.clone()).await;
     let a = person(&t).await;
     bill_on_the_11th(&t, &a).await;
-    subscribe(&t, &a, "https://push.example/early").await;
+    subscribe(&t, &a, "https://fcm.googleapis.com/fcm/send/early").await;
     run(&t, "morning", Some(TOKEN)).await;
     run(&t, "evening", Some(TOKEN)).await;
     let bodies: Vec<String> = after.sent.lock().unwrap().iter().map(|(_, b)| b.clone()).collect();
@@ -229,7 +229,7 @@ async fn the_run_sends_each_slot_once_a_day() {
     let t = app(Some(TOKEN), sender.clone()).await;
     let a = person(&t).await;
     something_due(&t, &a).await;
-    subscribe(&t, &a, "https://push.example/once").await;
+    subscribe(&t, &a, "https://fcm.googleapis.com/fcm/send/once").await;
     let first = run(&t, "morning", Some(TOKEN)).await;
     assert_eq!(first.json["sent"], 1, "{}", first.text);
     let again = run(&t, "morning", Some(TOKEN)).await;
@@ -249,12 +249,12 @@ async fn a_digest_no_device_took_can_go_again() {
     let t = app(Some(TOKEN), sender.clone()).await;
     let a = person(&t).await;
     something_due(&t, &a).await;
-    subscribe(&t, &a, "https://push.example/gone").await;
+    subscribe(&t, &a, "https://fcm.googleapis.com/fcm/send/gone").await;
     let r = run(&t, "morning", Some(TOKEN)).await;
     assert_eq!((r.json["sent"].as_i64(), r.json["removed"].as_i64()), (Some(0), Some(1)), "{}", r.text);
     let held: i64 = t.scalar(&format!("SELECT COUNT(*) FROM push_sent WHERE user_id = '{}'", a.user_id)).await;
     assert_eq!(held, 0, "nothing was delivered, so nothing is recorded");
-    subscribe(&t, &a, "https://push.example/new-phone").await;
+    subscribe(&t, &a, "https://fcm.googleapis.com/fcm/send/new-phone").await;
     assert_eq!(run(&t, "morning", Some(TOKEN)).await.json["sent"], 1);
 }
 
@@ -269,13 +269,54 @@ async fn one_persons_db_error_does_not_stop_the_round() {
     for s in [&bad, &good] {
         something_due(&t, s).await;
     }
-    subscribe(&t, &bad, "https://push.example/gone").await;
-    subscribe(&t, &good, "https://push.example/good").await;
+    subscribe(&t, &bad, "https://fcm.googleapis.com/fcm/send/gone").await;
+    subscribe(&t, &good, "https://fcm.googleapis.com/fcm/send/good").await;
     for table in ["push_subscriptions", "push_sent"] {
         t.exec(&format!("CREATE TRIGGER no_delete_{table} BEFORE DELETE ON {table} WHEN OLD.user_id = '{}' BEGIN SELECT RAISE(ABORT, 'blocked'); END", bad.user_id)).await;
     }
     let r = run(&t, "morning", Some(TOKEN)).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.text);
     assert_eq!((r.json["users"].as_i64(), r.json["sent"].as_i64()), (Some(2), Some(1)), "{}", r.text);
-    assert_eq!(sender.sent.lock().unwrap().iter().map(|(e, _)| e.as_str()).collect::<Vec<_>>(), ["https://push.example/good"]);
+    assert_eq!(sender.sent.lock().unwrap().iter().map(|(e, _)| e.as_str()).collect::<Vec<_>>(), ["https://fcm.googleapis.com/fcm/send/good"]);
+}
+
+/// The server itself sends to these addresses, so only the browsers' own push services are taken:
+/// never an address of ours, of the private network, or of anyone else's.
+#[tokio::test]
+async fn only_a_browsers_push_service_can_be_subscribed() {
+    let t = app(Some(TOKEN), Arc::new(Recording::default())).await;
+    let a = person(&t).await;
+    let bearer = a.bearer();
+    for (endpoint, want) in [
+        ("https://fcm.googleapis.com/fcm/send/abc", StatusCode::OK),
+        ("https://web.push.apple.com/abc", StatusCode::OK),
+        ("https://updates.push.services.mozilla.com/wpush/v2/abc", StatusCode::OK),
+        ("https://wns2-pn1p.notify.windows.com/w/?token=abc", StatusCode::OK),
+        ("http://fcm.googleapis.com/fcm/send/abc", StatusCode::BAD_REQUEST),
+        ("https://localhost/abc", StatusCode::BAD_REQUEST),
+        ("https://127.0.0.1:3000/api/internal/push/run", StatusCode::BAD_REQUEST),
+        ("https://joy.internal/abc", StatusCode::BAD_REQUEST),
+        ("https://example.com/abc", StatusCode::BAD_REQUEST),
+        ("https://fcm.googleapis.com.example.com/abc", StatusCode::BAD_REQUEST),
+        ("https://evilpush.apple.com.example.com/abc", StatusCode::BAD_REQUEST),
+        ("https://notpush.apple.com/abc", StatusCode::BAD_REQUEST),
+        ("https://fcm.googleapis.com@example.com/abc", StatusCode::BAD_REQUEST),
+        ("https://fcm.googleapis.com:8443/abc", StatusCode::BAD_REQUEST),
+    ] {
+        let r = t.call(Method::POST, "/api/push/subscribe", &[("authorization", &bearer)], Some(json!({"endpoint": endpoint, "p256dh": "BKey-1_x", "auth": "auth-1"}))).await;
+        assert_eq!(r.status, want, "{endpoint}: {}", r.text);
+    }
+}
+
+/// "Sign out everywhere" is for a lost phone: it must stop hearing about the person too.
+#[tokio::test]
+async fn signing_out_everywhere_forgets_only_that_persons_devices() {
+    let t = app(Some(TOKEN), Arc::new(Recording::default())).await;
+    let (a, b) = (person(&t).await, person(&t).await);
+    subscribe(&t, &a, "https://fcm.googleapis.com/fcm/send/lost").await;
+    subscribe(&t, &b, "https://fcm.googleapis.com/fcm/send/theirs").await;
+    let r = t.call(Method::POST, "/api/common/sign-out-everywhere", &[("authorization", &a.bearer())], Some(json!({}))).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    let left: Vec<String> = sqlx::query_scalar("SELECT endpoint FROM push_subscriptions").fetch_all(&t.db).await.unwrap();
+    assert_eq!(left, ["https://fcm.googleapis.com/fcm/send/theirs"]);
 }

@@ -364,6 +364,62 @@ async fn registration_is_rate_limited() {
     assert_eq!(app.post("/api/common/register", wrong).await.status, StatusCode::TOO_MANY_REQUESTS);
 }
 
+/// Guesses sent all at once, each from its own address, count before the password is checked: no
+/// more than ten are ever tried, however slow the check is.
+#[tokio::test]
+async fn guesses_sent_together_cannot_slip_past_the_limit() {
+    let app = app().await;
+    app.register("asha", PASSWORD).await;
+    let mut tries = tokio::task::JoinSet::new();
+    for i in 0..40 {
+        let app = app.clone();
+        tries.spawn(async move {
+            let body = json!({"user_name": "asha", "user_password": format!("wrong password {i}")});
+            app.call(Method::POST, "/api/common/login", &[("fly-client-ip", &format!("10.98.0.{i}"))], Some(body)).await.status
+        });
+    }
+    let answers = tries.join_all().await;
+    assert_eq!(answers.iter().filter(|s| **s == StatusCode::UNAUTHORIZED).count(), 10);
+    assert_eq!(answers.iter().filter(|s| **s == StatusCode::TOO_MANY_REQUESTS).count(), 30);
+}
+
+#[tokio::test]
+async fn right_passwords_never_use_up_the_limit() {
+    let app = app().await;
+    app.register("asha", PASSWORD).await;
+    for _ in 0..15 {
+        assert_eq!(app.login("asha", PASSWORD).await.status, StatusCode::OK);
+    }
+}
+
+/// Wrong sign-up codes are counted for everyone together, so many addresses don't buy more guesses.
+#[tokio::test]
+async fn wrong_sign_up_codes_are_limited_across_addresses() {
+    let app = app().await;
+    let send = async |ip: String, name: &str, code: &str| {
+        let body = json!({"user_name": name, "user_password": PASSWORD, "signup_code": code});
+        app.call(Method::POST, "/api/common/register", &[("fly-client-ip", &ip)], Some(body)).await.status
+    };
+    for i in 0..30 {
+        assert_eq!(send(format!("10.97.0.{i}"), &format!("right{i}"), SIGNUP_CODE).await, StatusCode::OK, "right codes are not counted");
+    }
+    for i in 0..20 {
+        assert_eq!(send(format!("10.97.1.{i}"), "asha", "nope").await, StatusCode::FORBIDDEN);
+    }
+    assert_eq!(send("10.97.2.1".into(), "asha", "nope").await, StatusCode::TOO_MANY_REQUESTS);
+}
+
+/// Anyone can call these, so a big body is refused before it is held in memory.
+#[tokio::test]
+async fn the_open_routes_refuse_a_big_body() {
+    let app = app().await;
+    let big = "x".repeat(20 * 1024);
+    for path in ["/api/common/login", "/api/common/register"] {
+        let res = app.post(path, json!({"user_name": "asha", "user_password": big})).await;
+        assert_eq!(res.status, StatusCode::PAYLOAD_TOO_LARGE, "{path}");
+    }
+}
+
 /// The new web app's page (`web/index.html`); the old tree is never read.
 fn index_html() -> String {
     std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("web/index.html")).unwrap()
