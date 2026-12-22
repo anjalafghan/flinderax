@@ -146,8 +146,9 @@
 .joy .bp:not(.has-scene) .bp-thing { --tw: calc(var(--w) * 0.8); }
 .joy .bp.has-photo:not(.has-scene) .bp-thing { --tw: calc(var(--w) * 0.66); }
 .joy .bp:not(.has-photo) .bp-thing { --stand: 78deg; }
-.joy .bp-thing .ksc { width: 100%; height: auto; filter: drop-shadow(0 0 0.6px rgb(60 35 12 / 0.7)); }
-.joy .bp-thing .ks { filter: drop-shadow(0 0 0.6px rgb(60 35 12 / 0.7)); }
+/* nothing that stands up or swings has a filter: a phone works it out again on every frame */
+.joy .bp-thing .ksc { width: 100%; height: auto; filter: none; }
+.joy .bp-thing .ks { filter: none; }
 /* the name: a folded card leaning back, so it faces whoever is reading */
 .joy .bp-tag { --dy: calc(var(--w) * 0.25); --stand: 46deg; --late: 260ms; left: 0; translate: -50% 0; width: max-content; max-width: calc(var(--w) * 0.86); padding: 0.9cqw 2.4cqw 1.3cqw; box-sizing: border-box; display: grid; justify-items: center; text-align: center; background: #fffdf6; color: #24303a; box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.16), 0 1.5px 0 #d9cdb6; font: 400 max(12.5px, 3.5cqw)/1.1 var(--font-hand); }
 .joy .bp-tag > span { max-width: 100%; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
@@ -211,6 +212,7 @@
 .joy .y-keepsakes[data-room] li,
 .joy .y-keepsakes[data-room] a { transform-style: preserve-3d; }
 .joy .y-keepsakes[data-room] a { gap: 0; }
+.joy .y-keepsakes[data-room] :is(.ksc, .ks) { filter: none; }
 .joy .y-keepsakes[data-room] .y-vitrine { rotate: none; border-bottom: 0; padding-bottom: 0; transform: translateZ(26px); }
 .joy .y-plank { position: relative; display: block; justify-self: stretch; height: 13px; margin: 0 -8px; transform-style: preserve-3d; transform: translateZ(56px); background: linear-gradient(#c08a55, #a06b3b); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.35); }
 .joy .y-plank::before,

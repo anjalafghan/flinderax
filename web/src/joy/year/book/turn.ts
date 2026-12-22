@@ -26,9 +26,31 @@ export function copyOf(page: HTMLElement): HTMLElement {
     // Drawings point at their own gradients by id; only the page's own names have to go.
     if (!(el instanceof SVGElement)) el.removeAttribute("id");
   });
+  // Where each folded pop-up lies, so a strip carries only the ones it shows: a drawing is heavy to copy.
+  const pops = c.querySelectorAll<HTMLElement>(".bp");
+  page.querySelectorAll<HTMLElement>(".bp").forEach((el, i) => {
+    const w = el.querySelector<HTMLElement>(".bp-hit")?.offsetWidth ?? 0;
+    pops[i]!.dataset.across = `${el.offsetLeft - w} ${el.offsetLeft + w}`;
+    pops[i]!.dataset.down = `${el.offsetTop - 1.6 * w} ${el.offsetTop + w}`;
+  });
   c.classList.add("bk-copy");
   c.style.width = `${page.offsetWidth}px`;
   c.style.height = `${page.offsetHeight}px`;
+  return c;
+}
+
+/** A copy of the copy with only the pop-ups that reach into this strip. */
+export function cut(of: HTMLElement, way: "across" | "down", from: number, to: number): HTMLElement {
+  const pops = [...of.querySelectorAll<HTMLElement>(".bp")];
+  const spots = pops.map((el) => ({ el, home: el.parentNode, after: el.nextSibling }));
+  const away = spots.filter(({ el }) => {
+    const [a = 0, b = 0] = (el.dataset[way] ?? "").split(" ").map(Number);
+    return b < from || a > to;
+  });
+  // Taken out before copying, not after: the copying is what costs.
+  away.forEach(({ el }) => el.remove());
+  const c = of.cloneNode(true) as HTMLElement;
+  away.reverse().forEach(({ el, home, after }) => home?.insertBefore(el, after));
   return c;
 }
 
@@ -61,9 +83,9 @@ export function turnSheet({ body, bind, dir, front, back, box, ms }: Turn): Prom
     const f = document.createElement("div");
     f.className = `bk-face bk-face-${kind}`;
     if (of) {
-      const c = i === STRIPS - 1 ? of : (of.cloneNode(true) as HTMLElement);
       // Seen from behind, a side-bound sheet runs the other way; a flip pad's back reads upside down, as it should.
       const from = kind === "front" || !side ? i * strip : long - (i + 1) * strip;
+      const c = cut(of, side ? "across" : "down", from, from + strip);
       c.style.transform = side ? `translateX(${-from}px)` : `translateY(${-from}px)`;
       f.append(c);
     }

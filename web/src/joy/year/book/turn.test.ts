@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { copyOf, pose, turnSheet } from "./turn";
+import { copyOf, cut, pose, turnSheet } from "./turn";
 
 const BENT = 7;
 
@@ -25,6 +25,15 @@ test("a copy of a page keeps its look and none of its names", () => {
   expect(c.querySelector("h2")!.id).toBe("");
   expect(c.textContent).toContain("Our October");
   expect(page.querySelector("h2")!.id).toBe("h");
+});
+
+test("a strip carries only the pop-ups that reach into it, and the page keeps them all in order", () => {
+  const page = document.createElement("article");
+  page.innerHTML = '<ol><li class="bp" data-down="0 90">a</li><li class="bp" data-down="80 200">b</li><li class="bp" data-down="300 400">c</li></ol>';
+  expect(cut(page, "down", 0, 100).textContent).toBe("ab");
+  expect(cut(page, "down", 210, 290).textContent).toBe("");
+  expect(cut(page, "down", 290, 380).textContent).toBe("c");
+  expect(page.textContent).toBe("abc");
 });
 
 test("where nothing can move, the turn is over at once and leaves nothing behind", async () => {

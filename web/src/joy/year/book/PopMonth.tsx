@@ -24,9 +24,9 @@ const Letters = ({ text, year = false }: { text: string; year?: boolean }) => (
 );
 
 /** The keepsake or ticket of a date, standing or in the hand. */
-function Thing({ pop, no }: { pop: Pop; no: number }) {
+function Thing({ pop, no, now }: { pop: Pop; no: number; now: boolean }) {
   const scene = sceneFor(pop.d.slip_key, pop.d.visit);
-  return scene ? <SceneArt scene={scene} eager /> : <Keepsake d={pop.d} no={no} />;
+  return scene ? <SceneArt scene={scene} eager={now} /> : <Keepsake d={pop.d} no={no} />;
 }
 
 /** One page of a month. An open book has the first half on the left, the rest on the right; a flip pad has them all. */
@@ -67,7 +67,8 @@ export function PopMonth({ m, year, side, onPick }: { m: MonthPops; year: number
                 </span>
               )}
               <span className="bp-up bp-thing" aria-hidden="true">
-                <Thing pop={p} no={i + 1} />
+                {/* on a phone the drawings go on the page one at a time, so the turn stays smooth */}
+                <Thing pop={p} no={i + 1} now={side !== "one"} />
               </span>
               <span className="bp-up bp-tag" aria-hidden="true">
                 <span>{p.d.title}</span>
