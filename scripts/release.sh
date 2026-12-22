@@ -102,9 +102,10 @@ if [[ "${1:-}" == "--run" ]]; then
   bun install --frozen-lockfile --cwd mcp
 
   # The Linux server, beside the checks: most of its time is one core linking. Only the server: the web
-  # build would replace web/dist under the browser tests. `nice`, so the tests come first.
+  # build would replace web/dist under the browser tests. `nice` and a third of the cores, so the tests
+  # come first: with all of them a cold build made a 5 s web test time out (22 Dec 2026).
   mkdir -p target
-  nice bash scripts/build-prebuilt.sh --server-only > target/server-build.log 2>&1 &
+  CARGO_BUILD_JOBS=$(( ($(getconf _NPROCESSORS_ONLN) + 2) / 3 )) nice bash scripts/build-prebuilt.sh --server-only > target/server-build.log 2>&1 &
   server=$!
 
   if [[ "$SKIP_CHECKS" == "--skip-checks" ]]; then

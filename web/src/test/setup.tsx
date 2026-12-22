@@ -8,7 +8,10 @@ GlobalRegistrator.register({ url: "http://localhost/" });
 const matchers = await import("@testing-library/jest-dom/matchers");
 expect.extend(matchers as never);
 
-const { cleanup } = await import("@testing-library/react");
+const { cleanup, configure } = await import("@testing-library/react");
+// How long to wait for something to appear, not how long it takes: the default second is too short when
+// the release compiles beside the tests. A test that passes is no slower for it.
+configure({ asyncUtilTimeout: 5000 });
 afterEach(() => {
   cleanup();
   forgetSeen();
