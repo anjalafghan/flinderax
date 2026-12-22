@@ -18,6 +18,7 @@ pub enum AlertKind {
     Question,
     Texts,
     DidItHappen,
+    Duplicates,
 }
 
 /// One line of "needs a look": what it says, how many it counts and where it leads.
@@ -77,6 +78,7 @@ pub struct AlertCounts {
     pub reserve_name: String,
     pub texts: i64,
     pub did_it_happen: i64,
+    pub duplicates: i64,
 }
 
 /// What the life line is made of.
@@ -126,6 +128,7 @@ pub fn alerts(c: &AlertCounts) -> Vec<Alert> {
         }
     };
     push(AlertKind::Question, c.questions, format!("{} from {} to explain", plural(c.questions, "withdrawal", "withdrawals"), c.reserve_name), "/money#questions");
+    push(AlertKind::Duplicates, c.duplicates, format!("{} entered twice", if c.duplicates == 1 { "1 thing looks".to_string() } else { format!("{} things look", c.duplicates) }), "/money#duplicates");
     push(AlertKind::Texts, c.texts, format!("{} joy couldn't read", plural(c.texts, "bank text", "bank texts")), "/money#texts");
     push(AlertKind::DidItHappen, c.did_it_happen, format!("Did it happen? {} to confirm", plural(c.did_it_happen, "date", "dates")), "/joy");
     out

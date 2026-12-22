@@ -47,6 +47,7 @@ pub async fn today(State(state): State<AppState>, Extension((user_id, _)): User)
     let texts = store::unrecognized(&state.db, &user_id, state.now()).await?.len();
     // A surprise sealed for this person is not theirs to confirm yet: it is left out of the count.
     let did_it_happen = pending(&state.db, &user_id, state.today(), state.utc_offset_minutes).await?.iter().filter(|d| !d.sealed).count();
+    let duplicates = crate::http::money::duplicates::found(&mut *state.db.acquire().await?, &state, &user_id).await?.len();
     let reserve_name = plan.accounts.iter().find(|a| Some(a.account_id.as_str()) == plan.pots.savings.account_id.as_deref()).map_or_else(|| "Savings".to_string(), |a| a.name.clone());
     let counts = AlertCounts {
         gaps: gaps(&plan),
@@ -54,6 +55,7 @@ pub async fn today(State(state): State<AppState>, Extension((user_id, _)): User)
         reserve_name,
         texts: texts as i64,
         did_it_happen: did_it_happen as i64,
+        duplicates: duplicates as i64,
     };
     let week = week_brief(&plan.week);
     let life_line = life_line(&LifeIn { met: week.met, ticked: week.ticked, run: week.run, jar_unlocked_paise: None, catch_ups_due: None });

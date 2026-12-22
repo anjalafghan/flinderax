@@ -175,10 +175,12 @@ fn shoes() -> PlanInput {
 /// [`shoes`] with the reserve holding everything it promises: gold's reserve is short, and its gap
 /// falls on the envelope first (ruling 2026-12-21-funded-money), so none of Shoes is funded there.
 fn shoes_backed() -> PlanInput {
-    let mut i = shoes();
-    let gap = plan(&i).funding.accounts.iter().map(|a| a.awaiting_paise).sum::<i64>();
-    let reserve = i.accounts.iter_mut().find(|a| a.role == crate::rules::money::input::Role::Reserve).expect("a reserve");
-    reserve.balance += gap;
+    backed(shoes())
+}
+
+fn backed(mut i: PlanInput) -> PlanInput {
+    let gap = plan(&i).funding.accounts.iter().find(|a| a.account_id == KOTAK).unwrap().gap_paise();
+    i.accounts.iter_mut().find(|a| a.id == KOTAK).unwrap().balance += gap;
     i
 }
 
@@ -198,17 +200,39 @@ fn only_funded_envelope_money_moves_to_spending() {
 }
 
 #[test]
+fn preview_matches_the_replanned_envelope_when_pay_stops() {
+    let mut i = shoes_backed();
+    i.incomes.clear();
+    let p = plan(&i);
+    let v = preview(&i, &p, "shoes", 200_000).unwrap();
+    let action = WantAction::TakeBack { goal_id: "shoes".into(), amount_paise: 200_000, to_spending: true, expect_saved_paise: 400_000 };
+    let decision = run(&i, &action).unwrap();
+    apply(&mut i, &decision.writes);
+    let after = plan(&i);
+    assert_eq!(v.ready_after, after.funding.goal("shoes").unwrap().forecast.funded_by);
+    assert_eq!((v.ready_before, v.ready_after), (None, None));
+    assert!(!v.text.contains("ready in"));
+}
+
+#[test]
 fn take_back_preview_says_what_changes() {
-    let i = shoes();
+    let i = shoes_backed();
     let v = preview(&i, &plan(&i), "shoes", 200_000).unwrap();
     assert_eq!((v.ready_before, v.ready_after), (Some(date!(2026 - 12 - 01)), Some(date!(2027 - 01 - 01))));
     assert_eq!(v.text, "Take ₹2,000 from Shoes? Shoes is ready in January, not December.");
     assert_eq!((v.saved_now_paise, v.saved_after_paise, v.from_account.as_str(), v.to_account.as_str()), (400_000, 200_000, "Kotak", "HDFC"));
-    // A little that leaves the month alone: "still".
-    let mut more = shoes();
+    // December's move was capped at ₹2,000 before the take-back. Even a ₹6,000
+    // monthly setting cannot retroactively increase it to cover another ₹100.
+    let mut more = shoes_backed();
     goal_mut(&mut more, "shoes").monthly = Some(600_000);
     let v = preview(&more, &plan(&more), "shoes", 10_000).unwrap();
-    assert_eq!(v.text, "Take ₹100 from Shoes? Shoes is still ready in December.");
+    let action = WantAction::TakeBack { goal_id: "shoes".into(), amount_paise: 10_000, to_spending: true, expect_saved_paise: 400_000 };
+    let d = run(&more, &action).unwrap();
+    apply(&mut more, &d.writes);
+    let after = plan(&more);
+    assert_eq!(after.budget.goals.iter().find(|g| g.id == "shoes").unwrap().this_month_paise, 200_000);
+    assert_eq!(v.ready_after, after.funding.goal("shoes").unwrap().forecast.funded_by);
+    assert_eq!(v.text, "Take ₹100 from Shoes? Shoes is ready in January, not December.");
     assert_eq!(preview(&i, &plan(&i), "shoes", 0), Err(WantRefusal::AmountOutOfRange));
 }
 
@@ -258,8 +282,49 @@ fn full_shoes(repeat: Option<i64>) -> PlanInput {
 }
 
 #[test]
+fn a_purchase_or_pause_cannot_promise_unfunded_money() {
+    for funded in [0, 100_000] {
+        let mut i = backed(full_shoes(Some(4)));
+        i.accounts.iter_mut().find(|a| a.id == KOTAK).unwrap().balance -= 600_000 - funded;
+        goal_mut(&mut i, "shoes").monthly = Some(200_000);
+        goal_mut(&mut i, "shoes").saved_before = 400_000; // ₹2,000 moved this month
+        i.cards.push(crate::rules::money::test_fixtures::card("c1", "Main", 0));
+        let p = plan(&i);
+        let g = p.budget.goals.iter().find(|g| g.id == "shoes").unwrap();
+        assert!(!g.ready);
+        assert_eq!(g.status, crate::rules::money::goals::GoalStatus::AwaitingFunding);
+        let e = &p.wants.envelopes[0];
+        assert_eq!((e.saved_paise, e.funded_paise), (600_000, funded));
+        assert_ne!(e.status, crate::rules::money::envelopes::EnvelopeStatus::Ready);
+        let v = preview(&i, &p, "shoes", 200_000).unwrap();
+        assert_eq!((v.funded_paise, v.ready_before, v.ready_after), (funded, None, None));
+        let pause = run(&i, &WantAction::Pause { goal_id: "shoes".into() }).unwrap();
+        let mut paused = i.clone();
+        apply(&mut paused, &pause.writes);
+        assert_eq!(paused.take_backs.iter().map(|t| t.amount).sum::<i64>(), funded);
+        assert_eq!(plan(&paused).budget.personal.paise, p.budget.personal.paise);
+        let resume = writes(&paused, &WantAction::Resume { goal_id: "shoes".into() });
+        apply(&mut paused, &resume);
+        assert_eq!(goal_mut(&mut paused, "shoes").saved, 600_000);
+        for paid_from in [PaidFrom::Spending, PaidFrom::Card { card_id: "c1".into() }] {
+            let card = matches!(paid_from, PaidFrom::Card { .. });
+            let d = run(&i, &WantAction::Bought { goal_id: "shoes".into(), price_paise: 600_000, paid_from }).unwrap();
+            assert!(d.say.contains(&format_inr(600_000 - funded)), "{}", d.say);
+            assert_eq!(d.say.contains("Move "), !card && funded > 0);
+            let mut after = i.clone();
+            apply(&mut after, &d.writes);
+            assert_eq!(after.take_backs.iter().map(|t| t.amount).sum::<i64>(), if card { 0 } else { funded });
+            assert_eq!(after.cards[0].bought.iter().map(|(_, n)| n).sum::<i64>(), if card { funded } else { 0 });
+            let next = goal_mut(&mut after, "shoes");
+            assert!(next.bought);
+            assert_eq!(next.saved, 0);
+        }
+    }
+}
+
+#[test]
 fn bought_from_spending_restarts_a_repeat() {
-    let i = full_shoes(Some(4));
+    let i = backed(full_shoes(Some(4)));
     let a = WantAction::Bought { goal_id: "shoes".into(), price_paise: 650_000, paid_from: PaidFrom::Spending };
     assert_eq!(
         writes(&i, &a),
@@ -287,12 +352,12 @@ fn bought_from_spending_restarts_a_repeat() {
 #[test]
 fn bought_for_less_says_where_the_rest_goes() {
     let a = WantAction::Bought { goal_id: "shoes".into(), price_paise: 200_000, paid_from: PaidFrom::Spending };
-    let once = run(&full_shoes(None), &a).unwrap();
+    let once = run(&backed(full_shoes(None)), &a).unwrap();
     assert_eq!(once.say, format!("Bought Shoes. Move ₹2,000 from {} to HDFC. The ₹4,000 left in Shoes stays in {} as savings", kotak_name(), kotak_name()));
-    let repeat = run(&full_shoes(Some(4)), &a).unwrap();
+    let repeat = run(&backed(full_shoes(Some(4))), &a).unwrap();
     assert!(!repeat.say.contains("left in"), "{}", repeat.say);
     // Bought for all it holds: no rest to speak of.
-    let all = run(&full_shoes(None), &WantAction::Bought { goal_id: "shoes".into(), price_paise: 600_000, paid_from: PaidFrom::Spending }).unwrap();
+    let all = run(&backed(full_shoes(None)), &WantAction::Bought { goal_id: "shoes".into(), price_paise: 600_000, paid_from: PaidFrom::Spending }).unwrap();
     assert!(!all.say.contains("left in"), "{}", all.say);
 }
 
@@ -388,10 +453,11 @@ fn a_dated_envelope_says_its_new_monthly() {
     // asks more a month from next month: the preview says how much.
     let mut i = gold();
     i.goals.push(GoalIn { name: "Birthday".into(), ..want("bday", 20_000, 4_000, Some(date!(2027 - 06 - 01))) });
+    let i = backed(i);
     let v = preview(&i, &plan(&i), "bday", 200_000).unwrap();
     assert_eq!(v.text, "Take ₹2,000 from Birthday? Birthday is still ready in June, at ₹3,000 a month from January, not ₹2,666.67.");
     // A set monthly amount does not change: only the month.
-    let s = shoes();
+    let s = shoes_backed();
     assert!(!preview(&s, &plan(&s), "shoes", 200_000).unwrap().text.contains("a month from"));
 }
 
@@ -399,7 +465,7 @@ fn a_dated_envelope_says_its_new_monthly() {
 /// bill that carries the purchase; nothing is moved to the spending account.
 #[test]
 fn bought_on_a_card_holds_the_envelope_money_for_its_bill() {
-    let mut i = full_shoes(Some(4));
+    let mut i = backed(full_shoes(Some(4)));
     i.cards.push(crate::rules::money::test_fixtures::card("c1", "Main HDFC", 0));
     let a = WantAction::Bought { goal_id: "shoes".into(), price_paise: 650_000, paid_from: PaidFrom::Card { card_id: "c1".into() } };
     assert_eq!(

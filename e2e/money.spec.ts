@@ -15,11 +15,13 @@ test("Kotak's gap, explained, answered and gone; a typed balance is checked", as
   await expect(backup).toBeVisible();
   await expect(backup.getByText(/Back on track by/)).toHaveCount(0);
 
-  // Today says so too and links to the account.
+  // Today says so too and links to Goals, where the ways to close it are.
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Safe to spend" })).toBeVisible();
-  await page.getByRole("link", { name: "Kotak is ₹6,839 short" }).click();
+  await page.getByRole("link", { name: /₹6,839 promised to .* isn't in the bank yet/ }).click();
+  await expect(page).toHaveURL(/\/money\/goals$/);
   // The old /money#account-... link lands on Accounts.
+  await page.goto(`/money#account-${kotak}`);
   await expect(page).toHaveURL(new RegExp(`/money/accounts#account-${kotak}$`));
 
   // Answer the ₹31,870 as Invested: it took goal money, the gap goes, a goal is drawn on.

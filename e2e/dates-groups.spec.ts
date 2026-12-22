@@ -69,6 +69,9 @@ test("a statement's DATE notes become one date, linked in Kept with its cost", a
   await page.goto("/money");
   const groups = page.locator('section[aria-labelledby="date-groups-h"]');
   await expect(groups.getByRole("heading", { name: "Was this one date?" })).toBeVisible();
+  // One question shows at a time, and the advance is one of its own.
+  const more = groups.getByRole("button", { name: /^Show \d+ more/ });
+  if (await more.isVisible()) await more.click();
   await expect(groups.getByText(`2 Dates payments on ${days}, ₹5,500`)).toBeVisible();
   const [confirmed] = await Promise.all([
     page.waitForResponse((r) => r.url().endsWith("/api/dates/groups/confirm")),

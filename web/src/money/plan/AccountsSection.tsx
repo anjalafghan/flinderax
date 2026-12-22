@@ -9,6 +9,7 @@ import { Select } from "@/components/ui/select";
 import type { AccountOut } from "@/services/generated";
 import { moneyKeys, useAccounts, useWrite } from "../api";
 import { inr } from "../format";
+import { SaveAnyway } from "../SaveAnyway";
 import { categoryLabel } from "../transactions/categories";
 import { CategoryOptions } from "../transactions/CategoryOptions";
 import { percentToBps } from "./percent";
@@ -209,7 +210,8 @@ function AddAccount() {
           {error ?? create.error?.message}
         </p>
       )}
-      <div className="flex justify-end">
+      <div className="flex flex-wrap justify-end gap-2">
+        <SaveAnyway write={create} />
         <Button type="submit" disabled={create.isPending}>
           Add account
         </Button>

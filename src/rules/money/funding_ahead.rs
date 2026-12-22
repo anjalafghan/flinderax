@@ -13,7 +13,7 @@
 //! (`funding::waterfall`) from what it then holds, so a goal is fully funded once its saved money
 //! reaches the target *and* the gap no longer falls on it.
 //!
-//! Assumes the plan's monthly move is made in full each month, and holds the account's other
+//! Assumes scheduled pay arrives and affordable moves are made. It holds the account's other
 //! promises (card money, set-asides, the treat jar) at today's figures: a yearly bill's share moves
 //! in and is paid out again, leaving the gap where it was. Pure: no record changes.
 
@@ -95,7 +95,8 @@ struct Home {
     /// Its claims other than goals', at today's figures.
     fixed: Vec<Claim>,
     shortfall: i64,
-    /// A spending account: its shortfall is this pay period's, and payday refills it.
+    /// Scheduled monthly pay into this account. Only spending accounts use it.
+    pay: i64,
     pool: bool,
 }
 
@@ -108,15 +109,15 @@ pub(super) fn fill(input: &PlanInput, plan: &mut Plan) {
     let walk = periods(input, plan.budget.clone(), month0, FORECAST_MONTHS);
     let reserve = accts.reserve.first().map(|a| a.id.clone());
     let to_come = to_come_now(plan);
-    let homes = homes(plan, &accts);
+    let homes = homes(input, plan, &accts);
     let goals = &plan.budget.goals;
-    let still = still_to_move(input, goals);
+    let still = still_to_move(input, &walk[0].1.goals);
     let as_is = outcome(input, &accts, goals, &walk, &homes, reserve.as_deref(), to_come, &still);
     let at = |k: Option<usize>| k.and_then(|k| month_of(&walk, k));
 
     let mut recovery = Vec::new();
-    // The spending account's shortfall is this pay period's (`period::Recovery`, the daily check):
-    // payday refills it, and saying it again here would count it twice.
+    // Spending shortfalls already appear in the daily check. Forecast their
+    // recovery below without showing a second request to transfer money.
     let in_pool = |id: &str| homes.iter().any(|h| h.pool && h.id == id);
     for a in plan.funding.accounts.iter().filter(|a| a.gap_paise() > 0 && !in_pool(&a.account_id)) {
         let reduce: Vec<GapReduce> = a
@@ -138,7 +139,8 @@ pub(super) fn fill(input: &PlanInput, plan: &mut Plan) {
             .iter()
             .map(|h| Home { shortfall: if h.id == a.account_id { h.shortfall.saturating_sub(reduced).max(0) } else { h.shortfall }, ..h.clone() })
             .collect();
-        let reduced_out = outcome(&lowered, &accts, goals, &walk_r, &less, reserve.as_deref(), to_come, &still);
+        let still_r = still_to_move(&lowered, &walk_r[0].1.goals);
+        let reduced_out = outcome(&lowered, &accts, goals, &walk_r, &less, reserve.as_deref(), to_come, &still_r);
         let at_r = |k: Option<usize>| k.and_then(|k| month_of(&walk_r, k));
         let done_in = |o: &Outcome, id: &str| o.goal_done.iter().find(|(g, _)| g == id).and_then(|(_, k)| *k);
         let impact = goals
@@ -191,12 +193,27 @@ pub(super) fn fill(input: &PlanInput, plan: &mut Plan) {
         debug_assert_eq!(g.id, f.goal_id);
         let done = f.funded_paise >= g.target_paise && g.target_paise > 0;
         let funded_by = if done { None } else { at(as_is.goal_done.iter().find(|(id, _)| *id == g.id).and_then(|(_, k)| *k)) };
-        // A want with no date asks nothing (`envelopes::want_share`) until it has one.
-        let wants_date = g.bucket == GoalBucket::Wants && g.effective_deadline.is_none();
+        // Only undated wants without a monthly contribution need a date to begin.
+        let wants_date = g.bucket == GoalBucket::Wants && g.effective_deadline.is_none() && g.this_month_paise <= 0 && f.awaiting_paise == 0;
         f.forecast = forecast(g, done, funded_by, wants_date);
     }
     for g in plan.budget.goals.iter_mut() {
         let Some(f) = plan.funding.goals.iter().find(|f| f.goal_id == g.id) else { continue };
+        // A scheduled pace can promise an earlier date than income can cover.
+        let delayed = g.bucket == GoalBucket::Wants && g.ready_by.is_some_and(|d| {
+            f.forecast.funded_by.map_or(month_index(d) <= month0 + FORECAST_MONTHS as i32, |by| month_index(d) < month_index(by))
+        });
+        if (f.awaiting_paise > 0 || delayed) && f.funded_paise < g.target_paise {
+            g.ready_by = f.forecast.funded_by;
+            if let Some(e) = plan.wants.envelopes.iter_mut().find(|e| e.id == g.id) {
+                e.ready_by = g.ready_by;
+                e.ready_word = g.ready_by.map(|d| super::calendar::month_word(d, input.today));
+                e.late = None;
+                if delayed && f.awaiting_paise == 0 {
+                    e.line = f.forecast.text.clone();
+                }
+            }
+        }
         say_fixes(g, &f.forecast);
     }
     let reserve_gap = plan.pots.savings.account_id.as_deref().and_then(|id| recovery.iter().find(|r| r.account_id == id));
@@ -222,7 +239,8 @@ fn to_come_now(plan: &Plan) -> i64 {
 }
 
 /// Every account's claims other than goals', and what it is short now.
-fn homes(plan: &Plan, accts: &Accounts) -> Vec<Home> {
+fn homes(input: &PlanInput, plan: &Plan, accts: &Accounts) -> Vec<Home> {
+    let default = accts.spend.first().map(|a| a.id.as_str());
     plan.accounts
         .iter()
         .zip(&plan.funding.accounts)
@@ -230,6 +248,9 @@ fn homes(plan: &Plan, accts: &Accounts) -> Vec<Home> {
             id: a.account_id.clone(),
             fixed: super::funding::claims(a, &plan.budget.goals).into_iter().filter(|c| !c.kind.is_goal()).collect(),
             shortfall: f.gap_paise(),
+            pay: input.incomes.iter()
+                .filter(|i| i.account_id.as_deref().or(default) == Some(a.account_id.as_str()))
+                .map(|i| i.amount).fold(0i64, i64::saturating_add).max(0),
             pool: accts.spend.iter().any(|s| s.id == a.account_id),
         })
         .collect()
@@ -254,15 +275,25 @@ fn outcome(input: &PlanInput, accts: &Accounts, goals: &[GoalPlan], walk: &[(i32
     let mut short: Vec<i64> = homes.iter().map(|h| h.shortfall).collect();
     let mut goal_done: Vec<(String, Option<usize>)> = goals.iter().map(|g| (g.id.clone(), None)).collect();
     let mut closed: Vec<(String, Option<usize>)> = homes.iter().map(|h| (h.id.clone(), None)).collect();
-    for (k, (_, b)) in walk.iter().enumerate() {
+    for (k, (month, b)) in walk.iter().enumerate() {
+        // Only future disposable pay can repair a spending deficit. Protect the
+        // planned reserve move (including plain savings), and use each rupee once
+        // even with several spending accounts or paydays in one budget month.
+        let mut room = if k > 0 {
+            let reserved = if reserve.is_some() { b.plain_savings_paise.max(0) } else { 0 };
+            super::planning::capacity(b, &input.planning, 0)
+                .saturating_sub(reserved)
+                .saturating_sub(super::ahead::emis_in(input, *month))
+                .max(0)
+        } else { 0 };
         for (i, h) in homes.iter().enumerate() {
-            // What the period's move brings unearmarked closes the reserve's gap; payday refills a
-            // spending account's.
             if reserve == Some(h.id.as_str()) {
                 let brings = if k == 0 { to_come } else { b.plain_savings_paise.max(0) };
                 short[i] = short[i].saturating_sub(brings).max(0);
-            } else if h.pool && k > 0 {
-                short[i] = 0;
+            } else if h.pool && room > 0 {
+                let refill = room.min(h.pay).min(short[i]);
+                short[i] -= refill;
+                room -= refill;
             }
             if short[i] == 0 && closed[i].1.is_none() && h.shortfall > 0 {
                 closed[i].1 = Some(k);
@@ -310,25 +341,25 @@ fn forecast(g: &GoalPlan, done: bool, funded_by: Option<Date>, wants_date: bool)
     let deadline = g.effective_deadline;
     let behind = g.status == GoalStatus::Behind;
     let (outlook, text) = match (done, funded_by, deadline) {
-        (true, _, _) => (GoalOutlook::Done, "Fully funded.".to_string()),
+        (true, _, _) => (GoalOutlook::Done, "All saved.".to_string()),
         (false, Some(by), Some(dl)) if month_index(by) <= month_index(dl) => {
             // "in time for Mar 2028"; in its own month, "the month it is due".
             let when = if month_index(by) == month_index(dl) { "the month it is due".to_string() } else { format!("in time for {}", short_month(dl)) };
             let text = if behind {
-                format!("Behind this month while the goals above it fill; fully funded by {}, {when}.", short_month(by))
+                format!("Behind this month while the goals above it fill; all saved by {}, {when}.", short_month(by))
             } else {
-                format!("Fully funded by {}, {when}.", short_month(by))
+                format!("All saved by {}, {when}.", short_month(by))
             };
             (GoalOutlook::OnTime, text)
         }
         (false, Some(by), Some(dl)) => {
             let late = month_index(by) - month_index(dl);
             let months = if late == 1 { "1 month".to_string() } else { format!("{late} months") };
-            (GoalOutlook::Late, format!("Fully funded by {}, {months} after its date ({}).", short_month(by), short_month(dl)))
+            (GoalOutlook::Late, format!("All saved by {}, {months} after its date ({}).", short_month(by), short_month(dl)))
         }
-        (false, Some(by), None) => (GoalOutlook::Open, format!("Fully funded by {}.", short_month(by))),
+        (false, Some(by), None) => (GoalOutlook::Open, format!("All saved by {}.", short_month(by))),
         (false, None, _) if wants_date => (GoalOutlook::Unknown, "No date yet: nothing goes in until it has one.".to_string()),
-        (false, None, _) => (GoalOutlook::Unknown, format!("Not fully funded within {} years on the current plan.", FORECAST_MONTHS / 12)),
+        (false, None, _) => (GoalOutlook::Unknown, format!("Not all saved within {} years on the current plan.", FORECAST_MONTHS / 12)),
     };
     GoalForecast { outlook, funded_by, deadline, behind_this_month: behind, text }
 }

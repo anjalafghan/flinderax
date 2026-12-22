@@ -44,6 +44,8 @@ pub enum EarmarkKind {
     TappedNotSeen,
     EarlyPay,
     SavingsToMove,
+    /// Kept in the spending account for the card money and bills the reserve can't pay.
+    ReserveBills,
     Dates,
     LeftToSpend,
     Locked,
@@ -292,6 +294,7 @@ fn pool_marks(f: &EarmarksIn) -> Vec<(String, Vec<Earmark>)> {
         }
     }
     lay(&mut before, &mut room, (EarmarkKind::SavingsToMove, "Savings to move"), f.cash.alloc_to_move, true);
+    lay(&mut before, &mut room, (EarmarkKind::ReserveBills, "Bills savings can't cover"), f.cash.reserve_bills, true);
     lay(&mut after, &mut room, (EarmarkKind::Dates, "Kept for Dates"), f.cash.for_dates, true);
     lay(&mut after, &mut room, (EarmarkKind::LeftToSpend, "Left to spend"), f.cash.safe, true);
     pool.iter()
@@ -344,19 +347,13 @@ fn items_of(f: &EarmarksIn, a: &AccountIn) -> Vec<Item> {
     }
     if accts.have_reserve() {
         if a.role == Role::Reserve {
-            out.extend(set_asides(f, a));
+            out.extend(set_asides(input, f.period, f.funds, a));
         }
         if is(&accts.reserve) {
             out.push(item(EarmarkKind::FixedPayments, "Fixed payments", f.out.from_reserve, None, false));
         }
         // The card money already moved for a bill sits where the bill is paid from.
-        let covered = input
-            .cards
-            .iter()
-            .filter(|c| card_home(c.pay_from.as_deref(), input, accts) == Some(a.id.as_str()))
-            .map(|c| card_parts(c).0)
-            .fold(0i64, i64::saturating_add);
-        out.push(item(EarmarkKind::CardMoney, "Card money", covered, None, false));
+        out.push(item(EarmarkKind::CardMoney, "Card money", card_money_at(input, accts, &a.id), None, false));
     }
     // A wallet kept for a need with a budget (the Rail wallet, S7-T1) holds the rest for it.
     if let Some(category) = a.held_for() {
@@ -369,6 +366,16 @@ fn items_of(f: &EarmarksIn, a: &AccountIn) -> Vec<Item> {
         out.push(item(EarmarkKind::Dates, "Kept for Dates", a.balance, None, true));
     }
     out
+}
+
+/// The card money that sits in account `id`: moved to it, or held in it, for the bills it pays.
+fn card_money_at(input: &PlanInput, accts: &Accounts, id: &str) -> i64 {
+    input
+        .cards
+        .iter()
+        .filter(|c| card_home(c.pay_from.as_deref(), input, accts) == Some(id))
+        .map(|c| card_parts(c).0)
+        .fold(0i64, i64::saturating_add)
 }
 
 /// Where a card's bill is paid from, so where its money is moved to and sits: its pay-from account
@@ -490,6 +497,7 @@ fn gap_of(f: &EarmarksIn, a: &AccountIn, marks: &[Earmark], free: i64) -> (Optio
 
 #[path = "earmarks_reserve.rs"]
 mod reserve;
+pub(crate) use reserve::{owed_short, Owed};
 use reserve::{set_asides, to_move_back, treat_to_move_back};
 
 #[path = "earmarks_gap.rs"]

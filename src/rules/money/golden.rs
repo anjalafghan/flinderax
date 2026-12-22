@@ -2,7 +2,7 @@
 //! owner's wants split and the gold gap, pinned in `golden.json` (`UPDATE_GOLDEN=1` rewrites it).
 //! `golden_old.json` is the old engine's output for the same 13 scenarios, frozen; every figure
 //! the two share must agree unless the difference is listed in [`DEVIATIONS`] under one of the
-//! plan's intended deviations (D1-D9).
+//! plan's intended deviations (D1-D10).
 
 use serde_json::Value;
 use time::macros::date;
@@ -22,10 +22,35 @@ const OLD: &str = include_str!("golden_old.json");
 const DEVIATIONS: &[(&str, &str, &str)] = &[
     ("untracked_cards_bps_allowance", "spending.left_paise", "D9"),
     ("untracked_cards_bps_allowance", "spending.personal_left_paise", "D9"),
+    // D10 (ruling 2026-12-22-left-to-spend): the month's savings come before personal spending.
+    ("busy_on_a_payday", "safe_to_spend_paise", "D10"),
+    ("busy_on_a_payday", "per_week_paise", "D10"),
+    ("busy_on_a_payday", "status", "D10"),
+    ("busy_on_a_payday", "pots.spending.free_paise", "D10"),
+    ("busy_on_a_payday", "recovery", "D10"),
+    ("busy_on_a_payday", "order", "D10"),
+    ("busy_day_before_payday", "safe_to_spend_paise", "D10"),
+    ("busy_day_before_payday", "per_week_paise", "D10"),
+    ("busy_day_before_payday", "status", "D10"),
+    ("busy_day_before_payday", "pots.spending.free_paise", "D10"),
+    ("busy_day_before_payday", "recovery", "D10"),
+    ("busy_day_before_payday", "order", "D10"),
+    ("busy_month_end_year_end", "safe_to_spend_paise", "D10"),
+    ("busy_month_end_year_end", "per_week_paise", "D10"),
+    ("busy_month_end_year_end", "status", "D10"),
+    ("busy_month_end_year_end", "pots.spending.free_paise", "D10"),
+    ("busy_month_end_year_end", "recovery", "D10"),
+    ("busy_month_end_year_end", "order", "D10"),
+    ("busy_after_late_stale", "safe_to_spend_paise", "D10"),
+    ("busy_after_late_stale", "per_week_paise", "D10"),
+    ("busy_after_late_stale", "status", "D10"),
+    ("busy_after_late_stale", "pots.spending.free_paise", "D10"),
+    ("busy_after_late_stale", "recovery", "D10"),
+    ("busy_after_late_stale", "order", "D10"),
 ];
 
 /// The codes a deviation may name (the plan's "Intended deviations").
-const CODES: &[&str] = &["D1", "D2", "D3", "D4", "D5", "D6", "D7", "D8", "D9"];
+const CODES: &[&str] = &["D1", "D2", "D3", "D4", "D5", "D6", "D7", "D8", "D9", "D10"];
 
 fn acct(id: &str, balance: i64, locked: bool, role: Role, updated: Option<Date>) -> AccountIn {
     AccountIn {

@@ -4,6 +4,7 @@ import { useState, type DragEvent } from "react";
 import { Label } from "@/components/ui/label";
 import { MoneyInput } from "@/components/ui/money-input";
 import { Bar, Chip, Panel, pillClass } from "@/components/ui/panel";
+import { toast } from "@/components/ui/toast";
 import { Select } from "@/components/ui/select";
 import type { EnvelopeOut, EnvelopeStatus, QuestionView } from "@/services/generated";
 import { useCards, usePlan, useQuestions } from "../api";
@@ -39,6 +40,8 @@ export function EnvelopeRow({ envelope: e, first, last, onMove, onDropOn, onTake
     const id = ev.dataTransfer.getData("text/plain");
     if (id && id !== e.id) onDropOn(id);
   };
+  // Older offline copies have no funding evidence. Never treat the allocation as cash.
+  if (e.funded_paise == null) return <Panel as="li">{e.name} · Refresh to see funding</Panel>;
   const paused = e.status === "paused";
   return (
     <Panel
@@ -71,11 +74,11 @@ export function EnvelopeRow({ envelope: e, first, last, onMove, onDropOn, onTake
             <Chip shade={paused ? "raised" : e.status === "ready" ? 1 : "raised"}>{STATUS[e.status]}</Chip>
           </div>
           <p className="m-0 font-mono text-body-sm tabular-nums text-foreground">
-            {inr(e.saved_paise)} of {inr(e.target_paise)}
+            {inr(e.funded_paise)} of {inr(e.target_paise)}
           </p>
         </div>
       </div>
-      <Bar pct={e.target_paise > 0 ? (e.saved_paise / e.target_paise) * 100 : 0} accent={e.status === "ready" ? "emerald" : "ink"} />
+      <Bar pct={e.target_paise > 0 ? (e.funded_paise / e.target_paise) * 100 : 0} accent={e.status === "ready" ? "emerald" : "ink"} />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="m-0 text-body-sm text-muted-foreground">{e.line}</p>
         <div className="flex gap-1.5">
@@ -171,12 +174,17 @@ function Bought({ envelope: e }: { envelope: EnvelopeOut }) {
         </button>
       </div>
     );
+  // A one-off envelope disappears on refresh. Keep the result visible after unmount.
+  const saved = ({ say }: { say: string }) => {
+    setAsking(false);
+    toast(say);
+  };
   const save = () =>
     from === "spending"
-      ? write.submit({ goal_id: e.id, price, paid_from: { from: "spending" } }, () => setAsking(false))
+      ? write.submit({ goal_id: e.id, price, paid_from: { from: "spending" } }, saved)
       : from === "card"
-        ? card && write.submit({ goal_id: e.id, price, paid_from: { from: "card", card_id: card } }, () => setAsking(false))
-        : picked && write.submit({ goal_id: e.id, price_paise: picked.amount_paise, paid_from: { from: "reserve", txn_id: picked.txn_id } }, () => setAsking(false));
+        ? card && write.submit({ goal_id: e.id, price, paid_from: { from: "card", card_id: card } }, saved)
+        : picked && write.submit({ goal_id: e.id, price_paise: picked.amount_paise, paid_from: { from: "reserve", txn_id: picked.txn_id } }, saved);
   const label = (r: "spending" | "reserve" | "card") => (r === "card" ? "A card" : name(r));
   const priceField = (
     <>
@@ -198,7 +206,7 @@ function Bought({ envelope: e }: { envelope: EnvelopeOut }) {
         <div className="flex flex-col gap-1.5">
           {priceField}
           <p className="m-0 text-body-sm text-muted-foreground">
-            What {e.name} holds pays first; you then move it from {name("reserve")} to {name("spending")}.
+            Only the funded portion, up to {inr(e.funded_paise)}, can move from {name("reserve")} to {name("spending")}.
           </p>
         </div>
       ) : from === "card" ? (
@@ -214,7 +222,7 @@ function Bought({ envelope: e }: { envelope: EnvelopeOut }) {
           </Select>
           {priceField}
           <p className="m-0 text-body-sm text-muted-foreground">
-            What {e.name} holds stays in {name("reserve")} as the card's money until its bill is paid.
+            Up to {inr(e.funded_paise)} stays in {name("reserve")} for the card bill.
           </p>
         </div>
       ) : picks.length === 0 ? (

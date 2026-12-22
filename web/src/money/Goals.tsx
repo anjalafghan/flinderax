@@ -6,6 +6,7 @@ import { fundedPct, fundedText } from "./goals/funded";
 
 const STATUS: Record<GoalPlan["status"], string> = {
   done: "Done",
+  awaiting_funding: "Not in the bank yet",
   on_track: "On track",
   behind: "Catching up",
   open: "Open",

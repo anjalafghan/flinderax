@@ -72,6 +72,25 @@ fn emi_maths_without_floats() {
 }
 
 #[test]
+fn a_pending_transfer_loses_its_spending_power_when_the_balance_drops() {
+    use crate::rules::money::input::{TakeBackIn, TakeBackReason};
+    let mut i = owner();
+    i.take_backs.push(TakeBackIn {
+        id: "pending".into(), goal_id: Some("Want A".into()), reason: TakeBackReason::TakeBack,
+        amount: 200_000, on: i.today, to_spending: true, moved_on: None,
+    });
+    let transfer = |p: &Plan| p.actions.iter().any(|a| a.ledger.as_ref().is_some_and(|l| l.kind == "take_back"));
+    let p = owner_plan(&i);
+    assert!(transfer(&p));
+    assert_eq!(afford(&i, &p, &ask(400_000)).verdict, Verdict::FitsNow);
+    i.accounts[1].balance = 199_999;
+    let p = owner_plan(&i);
+    assert!(!transfer(&p));
+    assert!(!p.wants.take_backs[0].can_move);
+    assert_ne!(afford(&i, &p, &ask(400_000)).verdict, Verdict::FitsNow);
+}
+
+#[test]
 fn small_price_fits_from_personal() {
     let v = answer(&owner(), &ask(250_000));
     assert_eq!((v.verdict, v.headline.as_str()), (Verdict::FitsNow, "Fits from your personal money"));
@@ -110,6 +129,9 @@ fn a_named_envelope_pays_first() {
     // Beyond both: the other envelope is paused, never the named one.
     let v = answer(&i, &named(1_200_000));
     assert_eq!(steps(&v), [(StepKind::Pause, "Want A", 253_200)]);
+    let mut empty = owner();
+    empty.accounts.iter_mut().find(|a| a.id == crate::rules::money::test_fixtures::KOTAK).unwrap().balance = 0;
+    assert_eq!(answer(&empty, &named(100_000)).headline, "Fits from your personal money");
     // A need named as the envelope counts for nothing.
     let mut j = owner();
     j.goals.push(GoalIn { name: "Emergency".into(), ..need("emergency", 100_000, 100_000, None, 1) });
@@ -372,22 +394,18 @@ fn a_lean_month_says_which() {
 }
 
 #[test]
-fn a_pause_that_frees_part_of_its_share_counts_for_that_part() {
-    // S3-R23: with HDFC at ₹87,000 including ₹7,000 protected for bills the month's savings move is only partly funded; pausing Want B
-    // (₹2,532 a month) raises personal money left by ₹2,532 but Safe to Spend by only ₹561.
+fn a_pause_frees_nothing_while_the_months_savings_are_short() {
+    // The month's savings come first (ruling 2026-12-22-left-to-spend): with HDFC at ₹87,000 they
+    // are only partly funded, so nothing is left to spend and a pause (S3-R23: it counts for what
+    // it really frees) can't make it fit now.
     let mut i = owner();
     i.emis.clear();
     i.accounts.iter_mut().find(|a| a.id == crate::rules::money::test_fixtures::HDFC).unwrap().balance = 8_700_000;
     let p = plan(&i);
-    assert_eq!((p.spending.personal_left_paise, p.safe_to_spend.paise), (539_700, 539_700));
-    let v = afford(&i, &p, &ask(539_800));
-    assert_eq!(v.verdict, Verdict::FitsIf);
-    assert_eq!(steps(&v), [(StepKind::Pause, "Want B", 56_100)]);
+    assert_eq!((p.spending.personal_left_paise, p.safe_to_spend.paise), (539_700, 0));
+    let v = afford(&i, &p, &ask(1_000));
     assert!(v.how.sums());
-    // ₹561 more than it frees takes a take back too, never a second share counted twice.
-    let v = afford(&i, &p, &ask(539_700 + 56_100 + 1_000));
-    assert_eq!(steps(&v)[0], (StepKind::Pause, "Want B", 56_100));
-    assert_eq!(v.how.result_paise, 0);
+    assert!(steps(&v).iter().all(|s| s.0 != StepKind::Pause), "{:?}", v.steps);
 }
 
 #[test]
@@ -420,14 +438,14 @@ fn a_pause_that_frees_nothing_is_not_offered() {
     assert!(v.how.sums());
     assert_ne!(v.verdict, Verdict::FitsIf, "{v:?}");
     assert!(v.steps.iter().all(|s| !s.effect.ends_with("is ready a month later")), "{v:?}");
-    // With money in Want B, a take back covers it, and still no useless pause.
+    // Money in Want B does not make it fit either: what it brings goes to what the account is
+    // already short of (ruling 2026-12-22-left-to-spend), and still no useless pause.
     let b = i.goals.iter_mut().find(|g| g.id == "Want B").expect("Want B");
     (b.saved, b.saved_before) = (700_000, 700_000);
     let p = plan(&i);
     let v = afford(&i, &p, &ask(200_000));
-    assert_eq!(v.verdict, Verdict::FitsIf);
-    // S3-R28: the ₹4,000 instalment held back is owed from ₹0 free, so the take back covers it too.
-    assert_eq!(steps(&v), [(StepKind::TakeBack, "Want B", 200_000 + HELD)]);
+    assert_ne!(v.verdict, Verdict::FitsIf, "{v:?}");
+    assert!(v.steps.iter().all(|s| !s.effect.ends_with("is ready a month later")), "{v:?}");
     assert!(v.how.sums());
 }
 
@@ -650,4 +668,41 @@ fn the_owed_sentence_is_true(v: &AffordAnswer, named: Option<&str>) {
     assert!(steps + from_named >= owed, "{v:?}");
     let who = named.map_or("these steps".to_string(), |n| format!("{n} and these steps"));
     assert!(v.say.starts_with(&format!("{} of what {who} free goes to", format_inr(owed))), "{v:?}");
+}
+
+/// Seen on the owner's data, 22 Dec 2026: ₹127.14 on its way back from Birthday while the personal
+/// budget was already over and Dates short by the same ₹127.14. "Can I afford ₹4,000?" counted it as
+/// free (ruling 2026-12-22-left-to-spend).
+#[test]
+fn money_on_its_way_back_that_is_already_needed_is_not_offered_again() {
+    use crate::rules::money::input::{TakeBackIn, TakeBackReason};
+    use crate::rules::money::test_fixtures::HDFC;
+    let mut i = owner();
+    i.emis.clear();
+    let pending = TakeBackIn {
+        id: "pending".into(), goal_id: Some("Want B".into()), reason: TakeBackReason::TakeBack,
+        amount: 12_714, on: i.today, to_spending: true, moved_on: None,
+    };
+    let plenty = plan(&PlanInput { take_backs: vec![pending.clone()], ..i.clone() });
+    i.take_backs.push(pending);
+    assert_eq!(arriving(&i, &plenty), 12_714, "with cash for everything, all of it is new money");
+
+    // Both envelopes paused, ₹91,081 is needed before any is personal: ₹58,042 fixed payments and
+    // card money, ₹16,000 Dates and ₹17,039 savings. The account is ₹1,000 below that, so what lands
+    // goes there first.
+    for g in i.goals.iter_mut().filter(|g| g.bucket == GoalBucket::Wants) {
+        g.skipped = true;
+    }
+    i.accounts.iter_mut().find(|a| a.id == HDFC).expect("HDFC").balance = 9_108_100 - 100_000;
+    let p = plan(&i);
+    assert!(p.wants.take_backs[0].can_move);
+    assert_eq!((p.safe_to_spend.paise, arriving(&i, &p)), (0, 0));
+    let v = afford(&i, &p, &ask(400_000));
+    assert_eq!(v.verdict, Verdict::FitsIf, "{v:?}");
+    let taken: i64 = v.steps.iter().map(|s| s.paise).sum();
+    let hole = v.how.terms.iter().find(|t| t.label == "Already short").map_or(0, |t| -t.paise);
+    assert_eq!(hole, 100_000 - 12_714, "₹1,000 less the ₹127.14 on its way: {:?}", v.how);
+    assert_eq!(taken, 400_000 + hole, "the steps bring the price and what is already short: {v:?}");
+    assert!(v.say.contains("covers what is already short"), "{}", v.say);
+    assert!(v.how.terms.iter().all(|t| t.label != "Coming back from envelopes"), "{:?}", v.how);
 }

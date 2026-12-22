@@ -20,14 +20,22 @@ export function DateGroups() {
   const q = useDateGroups();
   const [done, setDone] = useState<Done | null>(null);
   const groups = q.data?.groups ?? [];
+  // Each question is a long form, so one is asked at a time.
+  const [all, setAll] = useState(false);
+  const shown = all ? groups : groups.slice(0, 1);
   if (groups.length === 0 && !done) return null;
   return (
     <section aria-labelledby="date-groups-h" className="flex flex-col gap-3">
       <SectionHead id="date-groups-h" title="Was this one date?" note={groups.length > 0 ? `${groups.length} to answer` : undefined} />
       {done && <DoneLine done={done} />}
-      {groups.map((g) => (
+      {shown.map((g) => (
         <Group key={`${g.first_day}-${g.rows.map((r) => r.txn_id).join(",")}`} g={g} onDone={setDone} />
       ))}
+      {shown.length < groups.length && (
+        <button type="button" className={`${pillClass} self-start md:min-h-11`} onClick={() => setAll(true)}>
+          Show {groups.length - shown.length} more
+        </button>
+      )}
     </section>
   );
 }

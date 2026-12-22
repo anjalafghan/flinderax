@@ -8,6 +8,7 @@ import type { EmiRow } from "@/services/generated";
 import { cn } from "@/utils/cn";
 import { refusalField } from "@/services/api";
 import { formatPaiseFixed, paiseToInput } from "@/utils/money";
+import { SaveAnyway } from "../SaveAnyway";
 import { useCreateEmi, useDeleteEmi, useUpdateEmi, type EmiBody } from "./api";
 import { Labelled } from "@/components/ui/labelled";
 import { buttonPad } from "./styles";
@@ -22,8 +23,8 @@ function EmiForm({ cardId, emi, onDone }: { cardId: string; emi?: EmiRow; onDone
   const [principal, setPrincipal] = useState(emi ? paiseToInput(emi.remaining_principal_paise) : "");
   const [months, setMonths] = useState(emi ? String(emi.months_left) : "");
   const [typed, setTyped] = useState<{ field: string; message: string } | null>(null);
-  // A refusal of a figure is shown beside it; any other under the form.
-  const refusedAt = refusalField(write.error);
+  // A refusal of a figure is shown beside it; any other under the form, beside "Both are real, save".
+  const refusedAt = write.twice ? null : refusalField(write.error);
   const errorFor = (f: string) => (typed?.field === f ? typed.message : refusedAt === f ? (write.error?.message ?? null) : null);
 
   const submit = (e: FormEvent) => {
@@ -72,6 +73,7 @@ function EmiForm({ cardId, emi, onDone }: { cardId: string; emi?: EmiRow; onDone
         <button type="submit" className={cn(pillClass, buttonPad())} disabled={write.isPending}>
           {write.isPending ? "Saving…" : emi ? "Save" : "Add EMI"}
         </button>
+        <SaveAnyway write={write} />
         <button type="button" className={cn(pillClass, buttonPad())} onClick={onDone}>
           Cancel
         </button>

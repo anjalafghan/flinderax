@@ -2,7 +2,8 @@
 // builds `Plan.order`. Each step says its state in words, not colour.
 import { useId } from "react";
 
-import { Panel, SectionHead } from "@/components/ui/panel";
+import { ChevronDown } from "lucide-react";
+import { Panel } from "@/components/ui/panel";
 import type { Step } from "@/services/generated";
 import { inr } from "../format";
 
@@ -18,8 +19,15 @@ export function MonthOrder({ steps, title = "Your month, in order" }: { steps: S
   const id = useId();
   if (steps.length === 0) return null;
   return (
-    <Panel aria-labelledby={id} className="flex flex-col gap-3">
-      <SectionHead id={id} title={title} note={`${steps.length} ${steps.length === 1 ? "step" : "steps"}`} />
+    <Panel aria-labelledby={id} className="py-2 md:py-3">
+      <details className="group">
+      <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 [&::-webkit-details-marker]:hidden">
+        <h2 id={id} className="m-0 text-section-title text-foreground">{title}</h2>
+        <span className="flex items-center gap-2 text-label-sm text-muted-foreground">
+          {`${steps.length} ${steps.length === 1 ? "step" : "steps"}`}
+          <ChevronDown aria-hidden size={16} className="group-open:rotate-180" />
+        </span>
+      </summary>
       <ol className="m-0 flex list-none flex-col divide-y divide-separator p-0">
         {steps.map((s, i) => (
           <li key={s.key} data-status={s.status} className="flex flex-col gap-1 py-3">
@@ -34,6 +42,7 @@ export function MonthOrder({ steps, title = "Your month, in order" }: { steps: S
           </li>
         ))}
       </ol>
+      </details>
     </Panel>
   );
 }

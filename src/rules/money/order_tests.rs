@@ -97,6 +97,7 @@ fn the_month_reads_in_order_with_what_has_happened() {
 #[test]
 fn a_donation_paid_in_bits_is_under_way_and_what_is_left_is_held_back() {
     let mut i = input();
+    i.accounts[0].balance += 10_000_000;
     let before = plan(&i).cash.free;
     let don = i.commitments.iter_mut().find(|c| c.id == "don").unwrap();
     don.spread = true;
@@ -128,6 +129,7 @@ fn dates_planned_beyond_what_is_left_are_said_plainly() {
 #[test]
 fn personal_and_dates_are_kept_apart_and_plans_are_only_said() {
     let mut i = input();
+    i.accounts[0].balance += 10_000_000;
     i.bank_rows.push(debit("food", date!(2026 - 12 - 02), 100_000, "food"));
     i.bank_rows.push(debit("date", date!(2026 - 12 - 03), 63_000, "dates"));
     let p = plan(&i);
@@ -323,7 +325,7 @@ fn early_pay_is_in_the_bank_but_does_not_raise_available_cash_before_the_first()
 }
 
 #[test]
-fn short_first_cycle_funds_bills_before_myself_without_touching_dates() {
+fn a_short_month_funds_bills_and_savings_before_myself_without_touching_dates() {
     use crate::rules::money::calendar::month_index;
     let mut i = input();
     let start = month_index(i.today);
@@ -337,11 +339,12 @@ fn short_first_cycle_funds_bills_before_myself_without_touching_dates() {
     i.accounts[0].balance = 1_700_000;
     let p = plan(&i);
     assert_eq!(p.budget.reserve_needs_paise, 175_000 + 187_500 + 62_500);
-    assert_eq!(p.cash.alloc_to_move, 425_000);
+    // ₹17,000 in hand less ₹11,370 for Dates: all the rest goes to the month's move.
+    assert_eq!(p.cash.alloc_to_move, 563_000);
     assert_eq!(p.cash.for_dates, 1_137_000);
-    assert_eq!(p.safe_to_spend.paise, 138_000);
-    i.allocation.moved = 425_000;
-    i.accounts[0].balance -= 425_000;
+    assert_eq!(p.safe_to_spend.paise, 0);
+    i.allocation.moved = 563_000;
+    i.accounts[0].balance -= 563_000;
     let q = plan(&i);
     assert_eq!(q.cash.alloc_to_move, 0);
     assert_eq!(q.safe_to_spend.paise, p.safe_to_spend.paise);

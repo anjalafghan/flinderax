@@ -84,7 +84,7 @@ export function PersonalOverview() {
   const plan = query.data;
   if (!plan) return query.error ? <p role="alert">{query.error.message}</p> : null;
   const over = personalOver(plan);
-  const envelopes = plan.wants?.envelopes?.filter((e) => e.saved_paise > 0) ?? [];
+  const envelopes = plan.wants?.envelopes?.filter((e) => e.funded_paise > 0) ?? [];
   return (
     <div className="joy-summary" id="cover">
       <section className="joy-block">
@@ -100,7 +100,7 @@ export function PersonalOverview() {
             {envelopes.map((e) => (
               <button type="button" key={e.id} className="joy-line" onClick={() => select(e)}>
                 Review {e.name}
-                <b>{inr(e.saved_paise)}</b>
+                <b>{inr(e.funded_paise)}</b>
                 <ArrowUpRight size={16} />
               </button>
             ))}
@@ -121,11 +121,12 @@ export function PersonalOverview() {
         <h2>
           <Wallet size={18} /> Saving for
         </h2>
-        {plan.budget.goals.map((g) => (
-          <Link key={g.id} className="joy-goal" to="/money/goals">
+        {plan.funding?.goals.map((g) => (
+          <Link key={g.goal_id} className="joy-goal" to="/money/goals">
             <b>{g.name}</b>
-            <Progress name={g.name} amount={g.saved_paise} total={g.target_paise} verb="saved" />
-            {g.target_paise <= 0 && <small>{inr(g.saved_paise)} saved · no target</small>}
+            <Progress name={g.name} amount={g.funded_paise} total={g.target_paise} verb="funded" />
+            {g.target_paise <= 0 && <small>{inr(g.funded_paise)} funded · no target</small>}
+            {g.awaiting_paise > 0 && <small>{inr(g.awaiting_paise)} more is promised but isn't in the bank yet</small>}
           </Link>
         ))}
         {!plan.budget.goals.length && <Link to="/money/goals">Set a goal ↗</Link>}

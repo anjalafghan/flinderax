@@ -8,6 +8,7 @@ import type { CardDetail } from "@/services/generated";
 import { cn } from "@/utils/cn";
 import { paiseToInput } from "@/utils/money";
 import { useAccounts } from "@/money/api";
+import { SaveAnyway } from "../SaveAnyway";
 import { fromHex, toHex, useCreateCard, useUpdateCard, type CardBody } from "./api";
 import { Labelled } from "@/components/ui/labelled";
 import { buttonPad } from "./styles";
@@ -135,6 +136,7 @@ export function CardForm({ card, onDone }: { card?: CardDetail; onDone: () => vo
           <button type="submit" className={cn(pillClass, buttonPad())} disabled={write.isPending}>
             {write.isPending ? "Saving…" : card ? "Save" : "Add card"}
           </button>
+          <SaveAnyway write={write} />
           <button type="button" className={cn(pillClass, buttonPad())} onClick={onDone}>
             Cancel
           </button>

@@ -20,7 +20,6 @@ use time::Date;
 
 use super::ahead::{held_now, walk, MonthAhead, AHEAD_MONTHS};
 use super::calendar::{first_of_month, month_word};
-use super::envelopes::{envelope_name, waits_to_move};
 use super::goals::GoalPlan;
 use super::how::{format_inr, How, Term};
 use super::input::{GoalBucket, GoalIn, PlanInput};
@@ -250,6 +249,67 @@ pub fn with_gst(fee: i64) -> i64 {
     fee.saturating_add(fee.saturating_mul(GST_BPS) / 10_000)
 }
 
+/// Personal money that is both left in the budget and there in cash.
+fn raw_free(p: &Plan) -> i64 {
+    p.spending.personal_left_paise.min(p.safe_to_spend.paise)
+}
+
+/// `input` once every take back that can move has landed in the spending account.
+fn landed(input: &PlanInput, plan: &Plan) -> PlanInput {
+    let mut out = input.clone();
+    for t in plan.wants.take_backs.iter().filter(|t| t.can_move) {
+        if let Ok(d) = decide(&out, plan, &WantAction::MovedBack { take_back_id: t.id.clone() }, &mut String::new) {
+            apply(&mut out, &d.writes);
+        }
+    }
+    out
+}
+
+/// What the take backs still waiting to move add to personal money once they land, found by
+/// planning again with them moved (ruling 2026-12-22-left-to-spend). An overrun, Dates, savings or
+/// a bill the money is already needed for takes its part first, so that part is never offered twice.
+fn arriving(input: &PlanInput, plan: &Plan) -> i64 {
+    let total = plan.wants.take_backs.iter().filter(|t| t.can_move).map(|t| t.amount_paise).fold(0i64, i64::saturating_add);
+    if total <= 0 {
+        return 0;
+    }
+    raw_free(&plan_of(&landed(input, plan))).saturating_sub(raw_free(&plan_of(input))).clamp(0, total)
+}
+
+/// The writes that take `paise` out of an envelope for spending.
+fn take_back_writes(input: &PlanInput, plan: &Plan, goal_id: &str, paise: i64, id: &str) -> Result<Vec<super::wants::WantWrite>, super::wants::WantRefusal> {
+    let saved = plan.budget.goals.iter().find(|g| g.id == goal_id).map_or(0, |g| g.saved_paise);
+    let action = WantAction::TakeBack { goal_id: goal_id.to_string(), amount_paise: paise, to_spending: true, expect_saved_paise: saved };
+    decide(input, plan, &action, &mut || id.to_string()).map(|d| d.writes)
+}
+
+/// Take backs that bring `need`, from what each envelope holds, in the order given: the last one
+/// partial. `None` when they don't hold that much.
+fn take_from<'a>(held: &[(Envelope<'a>, i64)], need: i64) -> Option<Vec<(Envelope<'a>, i64)>> {
+    let (mut left, mut out) = (need, Vec::new());
+    for &(e, holds) in held {
+        let take = holds.min(left).max(0);
+        if take > 0 {
+            out.push((e, take));
+            left -= take;
+        }
+    }
+    (left <= 0).then_some(out)
+}
+
+/// What `takes` add to personal money once moved, on `input` (nothing in it waiting to move).
+fn takes_free(input: &PlanInput, takes: &[(Envelope, i64)]) -> i64 {
+    let before = plan_of(input);
+    let (mut next, mut p) = (input.clone(), before.clone());
+    for (n, ((g, _), paise)) in takes.iter().enumerate() {
+        if let Ok(writes) = take_back_writes(&next, &p, &g.id, *paise, &format!("afford-{n}")) {
+            apply(&mut next, &writes);
+            p = plan_of(&next);
+        }
+    }
+    raw_free(&plan_of(&landed(&next, &p))).saturating_sub(raw_free(&before))
+}
+
 /// The answer to `ask` on the plan of `input`. A refused ask ([`check`]) is not answered here.
 pub fn afford(input: &PlanInput, plan: &Plan, ask: &AffordAsk) -> AffordAnswer {
     let horizon = match ask.pay {
@@ -261,9 +321,10 @@ pub fn afford(input: &PlanInput, plan: &Plan, ask: &AffordAsk) -> AffordAnswer {
     let held = held_now(input, super::budget::money_month_for(input, plan.period.start));
     let raw = plan.spending.personal_left_paise.min(plan.safe_to_spend.paise).max(0);
     // S3-R35 (M2): take backs still waiting to move are money already coming to personal, so asking
-    // again never proposes a second take back.
-    let waiting: Vec<&super::input::TakeBackIn> = input.take_backs.iter().filter(|t| waits_to_move(t)).collect();
-    let coming = waiting.iter().map(|t| t.amount.max(0)).fold(0i64, i64::saturating_add);
+    // again never proposes a second take back: for as much as they really free once moved.
+    // A pending transfer may have lost its backing since it was requested.
+    let waiting = || plan.wants.take_backs.iter().filter(|t| t.can_move);
+    let coming = arriving(input, plan);
     // S3-R28: no floor. An instalment held back is owed: free below it is a shortfall the steps
     // must cover too.
     let free = raw.saturating_add(coming).saturating_sub(held);
@@ -301,8 +362,8 @@ pub fn afford(input: &PlanInput, plan: &Plan, ask: &AffordAsk) -> AffordAnswer {
     // S3-R35: an answer that leans on money still to move says to move it first.
     if coming > 0 && matches!(v.verdict, Verdict::FitsNow | Verdict::FitsIf) && ask.price_paise > free.saturating_sub(coming) {
         let mut names: Vec<&str> = Vec::new();
-        for t in &waiting {
-            let n = envelope_name(input, t);
+        for t in waiting() {
+            let n = t.name.as_str();
             if !names.contains(&n) {
                 names.push(n);
             }
@@ -384,6 +445,7 @@ impl Ask<'_> {
     fn now(&self) -> Option<AffordAnswer> {
         let price = self.price;
         if let Some((g, _)) = self.named
+            && self.named_saved() > 0
             && price <= self.free.saturating_add(self.named_saved())
         {
             let headline = if price <= self.named_saved() { format!("Fits from {}", g.name) } else { format!("Fits from {} and your personal money", g.name) };
@@ -405,13 +467,13 @@ impl Ask<'_> {
         // is decided by planning again with it made (S3-R23): it counts for what it really frees
         // (Safe to Spend may not rise when the month's move is short of cash), and one that frees
         // nothing is not offered.
-        let raw_free = |p: &Plan| p.spending.personal_left_paise.min(p.safe_to_spend.paise);
-        let base = raw_free(&plan_of(self.input));
+        // Planned with what is on its way already there, as `coming` counts it.
+        let mut paused = if self.coming > 0 || self.plan.wants.take_backs.iter().any(|t| t.can_move) { landed(self.input, self.plan) } else { self.input.clone() };
+        let base = raw_free(&plan_of(&paused));
         let given = raw_free(self.plan).saturating_add(self.coming);
         let free_of = |p: &Plan| given.saturating_add(raw_free(p).saturating_sub(base)).saturating_sub(self.held);
         // Before the hold: what a pause frees goes first to the EMI instalment held back.
         let total_of = |p: &Plan| given.saturating_add(raw_free(p).saturating_sub(base)).max(0);
-        let mut paused = self.input.clone();
         let mut paused_plan = self.plan.clone();
         let mut free = self.free;
         let mut total = self.raw.saturating_add(self.coming);
@@ -437,16 +499,18 @@ impl Ask<'_> {
             }
         }
         // Then take backs from what they hold, the last one partial.
-        let mut short = price.saturating_sub(free).saturating_sub(self.named_saved());
-        for &(g, p) in &envelopes {
-            let take = self.backed(g, p).min(short).max(0);
-            if take > 0 {
-                steps.push((StepKind::TakeBack, (g, p), take, 0));
-                short -= take;
-            }
-        }
+        // What they bring fills what the account is already short of first (an overrun, Dates, the
+        // month's savings, a bill), so they bring that too (ruling 2026-12-22-left-to-spend).
+        let short = price.saturating_sub(free).saturating_sub(self.named_saved());
+        let mut already_short = 0;
         if short > 0 {
-            return None;
+            let held: Vec<(Envelope, i64)> = envelopes.iter().map(|&(g, p)| ((g, p), self.backed(g, p).max(0))).collect();
+            let all = held.iter().map(|h| h.1).fold(0i64, i64::saturating_add);
+            take_from(&held, short)?;
+            already_short = all.saturating_sub(takes_free(&paused, &held.iter().copied().filter(|h| h.1 > 0).collect::<Vec<_>>())).clamp(0, all);
+            for (e, take) in take_from(&held, short.saturating_add(already_short))? {
+                steps.push((StepKind::TakeBack, e, take, 0));
+            }
         }
         // A take back's effect is the preview's, on the plan with the pauses made.
         let mut how = self.have();
@@ -478,7 +542,13 @@ impl Ask<'_> {
         for (_, (g, _), paise, _) in steps.iter().filter(|s| s.0 == StepKind::TakeBack) {
             parts.push(format!("take back {} from {}", format_inr(*paise), g.name));
         }
+        if already_short > 0 {
+            how = how.minus("Already short", already_short);
+        }
         let mut v = self.answer(Verdict::FitsIf, format!("Fits if you {}", parts.join(" and ")), how.minus("Price", price).equals("Left"));
+        if already_short > 0 {
+            v.say = format!("{} of what you take back covers what is already short in your spending.", format_inr(already_short));
+        }
         v.steps = out;
         Some(v)
     }

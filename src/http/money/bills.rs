@@ -26,7 +26,7 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use time::{Date, Duration};
 
-use super::plan::{save_commitment, with_field, CommitmentPayload, IdOut};
+use super::{duplicates::Anyway, plan::{save_commitment, with_field, CommitmentPayload, IdOut}};
 use crate::{
     db::money::{plan_for, recurring},
     http::{
@@ -116,7 +116,7 @@ pub struct MerchantPayload {
 }
 
 /// `POST /api/bills/suggestions/add`.
-pub async fn add_suggestion(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<MerchantPayload>) -> Result<Json<IdOut>, Response> {
+pub async fn add_suggestion(State(state): State<AppState>, Extension((user_id, _)): User, anyway: Anyway, Json(p): Json<MerchantPayload>) -> Result<Json<IdOut>, Response> {
     let found = {
         let mut conn = state.db.acquire().await.map_err(|e| AppError::from(e).into_response())?;
         recurring::spotted(&mut conn, &user_id, state.today()).await.map_err(|e| AppError::from(e).into_response())?.into_iter().find(|r| r.merchant == p.merchant)
@@ -136,7 +136,7 @@ pub async fn add_suggestion(State(state): State<AppState>, Extension((user_id, _
         ..CommitmentPayload::default()
     };
     let id = nanoid::nanoid!();
-    save_commitment(&state, &user_id, &body, &id, true).await.map_err(with_field)?;
+    save_commitment(&state, &user_id, &body, &id, true, anyway).await.map_err(with_field)?;
     Ok(Json(IdOut { id, status: true }))
 }
 

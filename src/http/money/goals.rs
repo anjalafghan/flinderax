@@ -18,8 +18,9 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use time::Date;
 
-use super::{begin_write, finish_write};
+use super::{begin_write, duplicates::{guard, Anyway, Refused}, finish_write};
 use crate::{
+    rules::money::duplicates::{Record, RecordKind},
     db::money::{
         goals::{self as db, ArchivedGoal, GoalWrite},
         moves::account_is_theirs,
@@ -144,7 +145,7 @@ pub async fn list(State(state): State<AppState>, Extension((user_id, _)): User) 
             Some(GoalOut {
                 // An envelope pauses any time (after the move its money comes back out, S3-9); a
                 // need can be skipped until its money has gone to the reserve, or when kept.
-                can_skip: g.status != GoalStatus::Done && (g.bucket == GoalBucket::Wants || m.hold == "keep" || m.moved <= 0),
+                can_skip: !matches!(g.status, GoalStatus::Done | GoalStatus::AwaitingFunding) && (g.bucket == GoalBucket::Wants || m.hold == "keep" || m.moved <= 0),
                 plan: g.clone(),
                 kind: m.kind.clone(),
                 target_date: m.target_date.clone(),
@@ -257,23 +258,24 @@ fn check(p: &GoalPayload, target_paise: i64) -> Result<GoalBucket, AppError> {
 }
 
 /// Checks `p` and the account it names, then writes it in a write transaction.
-async fn save(state: &AppState, user_id: &str, p: &GoalPayload, goal_id: &str, create: bool) -> Result<(), Response> {
+async fn save(state: &AppState, user_id: &str, p: &GoalPayload, goal_id: &str, create: bool, anyway: Anyway) -> Result<(), Response> {
     let target_paise = target_of(p)?;
-    save_checked(state, user_id, p, target_paise, goal_id, create).await.map_err(IntoResponse::into_response)
+    save_checked(state, user_id, p, target_paise, goal_id, create, anyway).await.map_err(IntoResponse::into_response)
 }
 
-async fn save_checked(state: &AppState, user_id: &str, p: &GoalPayload, target_paise: i64, goal_id: &str, create: bool) -> Result<(), AppError> {
+async fn save_checked(state: &AppState, user_id: &str, p: &GoalPayload, target_paise: i64, goal_id: &str, create: bool, anyway: Anyway) -> Result<(), Refused> {
     let bucket = match check(p, target_paise)? {
         GoalBucket::Needs => "needs",
         GoalBucket::Wants => "wants",
     };
     let (mut tx, _) = begin_write(state, user_id).await?;
     if !create && !db::is_theirs(&mut tx, user_id, goal_id).await? {
-        return Err(not_found("Goal not found"));
+        return Err(not_found("Goal not found").into());
     }
     if !account_is_theirs(&mut tx, user_id, p.account_id.as_deref()).await? {
-        return Err(bad_request("That account isn't one of yours"));
+        return Err(bad_request("That account isn't one of yours").into());
     }
+    guard(&mut tx, state, user_id, &Record::new(RecordKind::Goal, goal_id, &p.name, target_paise), anyway, "name").await?;
     let g = GoalWrite {
         name: p.name.trim(),
         kind: p.kind.as_deref().unwrap_or("custom"),
@@ -288,7 +290,7 @@ async fn save_checked(state: &AppState, user_id: &str, p: &GoalPayload, target_p
     if create {
         db::insert_goal(&mut tx, user_id, goal_id, &g, state.now()).await?;
     } else if !db::update_goal(&mut tx, user_id, goal_id, &g).await? {
-        return Err(not_found("Goal not found"));
+        return Err(not_found("Goal not found").into());
     }
     if p.monthly_paise.is_some() {
         db::set_monthly(&mut tx, goal_id, p.monthly_paise).await?;
@@ -301,15 +303,15 @@ async fn save_checked(state: &AppState, user_id: &str, p: &GoalPayload, target_p
     Ok(())
 }
 
-pub async fn create(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<GoalPayload>) -> Result<Json<GoalId>, Response> {
+pub async fn create(State(state): State<AppState>, Extension((user_id, _)): User, anyway: Anyway, Json(p): Json<GoalPayload>) -> Result<Json<GoalId>, Response> {
     let goal_id = nanoid::nanoid!();
-    save(&state, &user_id, &p, &goal_id, true).await?;
+    save(&state, &user_id, &p, &goal_id, true, anyway).await?;
     Ok(Json(GoalId { goal_id, status: true }))
 }
 
-pub async fn update(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<GoalPayload>) -> Result<Json<GoalId>, Response> {
+pub async fn update(State(state): State<AppState>, Extension((user_id, _)): User, anyway: Anyway, Json(p): Json<GoalPayload>) -> Result<Json<GoalId>, Response> {
     let goal_id = p.goal_id.clone().ok_or_else(|| unprocessable("goal_id is required").into_response())?;
-    save(&state, &user_id, &p, &goal_id, false).await?;
+    save(&state, &user_id, &p, &goal_id, false, anyway).await?;
     Ok(Json(GoalId { goal_id, status: true }))
 }
 

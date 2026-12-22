@@ -7,6 +7,7 @@ mod bills;
 mod card_text;
 mod cards;
 mod checks;
+mod duplicates;
 mod goals;
 mod money_in;
 mod moves;

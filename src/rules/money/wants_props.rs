@@ -123,6 +123,14 @@ proptest! {
             let p = plan(&i);
             let a = action(&i, &p, pick);
             let Ok(d) = decide(&i, &p, &a, &mut || { n += 1; format!("tb{n}") }) else { continue };
+            for write in &d.writes {
+                if let WantWrite::AddTakeBack { take_back: t } = write
+                    && t.to_spending
+                {
+                    let funding = p.funding.goal(t.goal_id.as_deref().unwrap()).unwrap();
+                    prop_assert!(t.amount > 0 && t.amount <= funding.funded_paise, "{:?}", a);
+                }
+            }
             let before = balances(&i);
             apply(&mut i, &d.writes);
             let after = plan(&i);

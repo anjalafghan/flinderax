@@ -1,5 +1,6 @@
 import { Panel, SectionHead, pillClass } from "@/components/ui/panel";
 import type { Recurring } from "@/services/generated";
+import { SaveAnyway } from "../SaveAnyway";
 import { useAddSuggestion, useDismissSuggestion, useRestoreSuggestions, useSuggestions } from "./api";
 
 function Row({ s }: { s: Recurring }) {
@@ -18,6 +19,7 @@ function Row({ s }: { s: Recurring }) {
         {error && <span className="text-body-sm text-accent-red">{error.message}</span>}
       </div>
       <div className="flex shrink-0 flex-wrap gap-2">
+        <SaveAnyway write={add} />
         {!s.by_hand && (
           <button
             type="button"

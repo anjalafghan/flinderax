@@ -55,6 +55,8 @@ The look is the approved 7 Dec mockups ("Technical Grotesque"), written down in 
 
 ## Money rules (read before touching `rules/money`)
 
+- Safe to spend (`cash.rs`, ruling `2026-12-22-left-to-spend.md`): spending all of it must break nothing. Cash goes to what is owed first (fixed payments, card money, and the card money and bills the reserve can't pay, worked out per account), then this month's savings, then Dates, then personal. Making the month's move never changes what is left. Money on its way back counts in "Can I afford…?" only for what it adds once it lands. `plan.standing` (`standing.rs`) counts every rupee in the accounts once; the web never adds it up itself.
+- Entered twice (`duplicates.rs`, ruling `2026-12-22-duplicates.md`): every handler that adds or renames something the plan counts calls `http::money::duplicates::guard` first (422 `code: "duplicate"`; `X-Add-Anyway: 1` saves it and remembers both are real). A new kind of record joins `RecordKind` and `db::money::duplicates::records`. Never work around a duplicate in the maths, and never merge or delete one unasked.
 - Daily spending (`daily.rs`, ruling `2026-12-21-daily-money.md`): never add an overrun to a cash gap. Card activity after a bank reading changes the forecast, leaving the bank reading intact. Cover from unassigned savings requires a fresh offer and creates a reversible set-aside, never a payment.
 
 - A commitment every few months (a perfume every 4) is `frequency = 'monthly'` with `every_months` 2-11 and a `first_month`; the `frequency` CHECK is not widened. Read it through `Freq::from_columns` (`rules/money/calendar.rs`), never by comparing the strings.

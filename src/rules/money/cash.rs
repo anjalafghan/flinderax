@@ -20,6 +20,23 @@ pub struct Outflows {
     /// Each fixed payment the spending account pays this pay period, one by one: its `left_paise`
     /// add up to `from_spending` exactly.
     pub items: Vec<FixedOut>,
+    /// What needs with a budget of their own took past it ([`SpendSeen::budget_over`]).
+    pub need_over: i64,
+    /// What accounts outside the pool lack for the card money and bills they pay, before the move
+    /// ([`super::earmarks::owed_short`]); empty until the plan fills it.
+    pub owed: Vec<super::earmarks::Owed>,
+}
+
+impl Outflows {
+    /// What is still owed at each of them once `moved` has reached the reserve.
+    fn owed_after(&self, moved: i64) -> impl Iterator<Item = (&str, i64)> {
+        self.owed.iter().map(move |o| (o.name.as_str(), if o.gets_move { o.short.saturating_sub(moved) } else { o.short })).filter(|(_, short)| *short > 0)
+    }
+
+    /// The account [`Cash::reserve_bills`] is held for (the first, when several lack money).
+    pub fn owed_at(&self, cash: &Cash) -> &str {
+        self.owed_after(cash.alloc_to_move).next().map_or("savings", |(name, _)| name)
+    }
 }
 
 /// One fixed payment leaving the spending account this pay period (O-2): what it comes to, what has
@@ -47,7 +64,7 @@ pub struct FixedOut {
 
 impl Outflows {
     pub fn of(input: &PlanInput, accts: &Accounts, period: &Period, seen: &SpendSeen) -> Self {
-        let mut out = Outflows { from_spending: 0, from_reserve: 0, wants_in_period: 0, items: Vec::new() };
+        let mut out = Outflows { from_spending: 0, from_reserve: 0, wants_in_period: 0, items: Vec::new(), need_over: seen.budget_over, owed: Vec::new() };
         let tax = input.planning.tax_left();
         if tax > 0 {
             out.from_spending = tax;
@@ -185,8 +202,8 @@ pub fn card_out(c: &CardIn) -> CardOut {
     }
 }
 
-/// Cash in the spending account. The savings top-up only ever comes from cash BEYOND the spending
-/// pot you still have: it never eats it.
+/// Cash in the spending account, in the order it is spoken for: what is owed (fixed payments, card
+/// money, bills the reserve can't pay), this month's savings, Dates, then personal spending.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ts_rs::TS)]
 pub struct Cash {
     /// Balance less fixed payments, card money still to move, taps not seen leaving yet and goals
@@ -218,6 +235,10 @@ pub struct Cash {
     /// line and action ([`super::money_in::to_move`]).
     #[serde(skip)]
     pub money_in_to_move: i64,
+    /// Held for the card money and bills the reserve can't pay, even once this month's move is in
+    /// ([`super::earmarks::owed_short`]).
+    #[serde(skip)]
+    pub reserve_bills: i64,
 }
 
 impl Cash {
@@ -228,7 +249,6 @@ impl Cash {
     /// `money_in` is the saved money in still to move (S7-T13, part of `allocation_plan`): it is
     /// held first, before the spending pot, as it was never part of it.
     pub fn of(input: &PlanInput, accts: &Accounts, out: &Outflows, card_charge: i64, kept_goals: i64, spending: &Spending, budget: &super::budget::Budget, myself_back: i64, money_in: i64) -> Self {
-        let spending_left = spending.left_paise;
         // What taps took out of the spending account that the bank has not shown leaving (S2-R47).
         let tapped = accts.spend.iter().map(|a| input.tapped_from(&a.id)).fold(0i64, i64::saturating_add);
         let early_pay = accts.spend.iter().map(|a| input.early_pay(&a.id)).fold(0i64, i64::saturating_add);
@@ -248,19 +268,18 @@ impl Cash {
         // unfunded, like any top-up.
         let money_in = money_in.clamp(0, alloc_remaining).min(free_before_top_up.max(0));
         let after_money_in = free_before_top_up.saturating_sub(money_in);
-        let beyond_pot = after_money_in.saturating_sub(after_money_in.max(0).min(spending_left)).max(0);
-        // The reserve transfer combines bills and optional savings. Only the
-        // latter waits for personal spending. Never draw on the shared pot.
+        // This month's savings come before personal spending, never out of the shared Dates pot
+        // (ruling 2026-12-22-left-to-spend): making the move leaves what is left unchanged. Only a
+        // need past its own budget (office travel, S7-T1) comes out of the savings instead.
         let dates_left = spending.dates.map_or(0, |d| d.left_paise.max(0));
-        // A recurring need funded as a goal (such as a subscription) is a bill too.
-        let recurring = budget.goals.iter().filter(|g| !g.keep && g.bucket == super::input::GoalBucket::Needs
-            && input.goals.iter().any(|raw| raw.id == g.id && raw.repeat_months.is_some() && !raw.safety_net))
-            .map(|g| g.this_month_paise).fold(0i64, i64::saturating_add);
-        let bills_left = budget.card_emis_paise.saturating_add(budget.reserve_needs_paise).saturating_add(recurring)
-            .saturating_sub(input.allocation.moved).max(0).min(alloc_remaining);
-        let priority = bills_left.min(after_money_in.saturating_sub(dates_left).max(0));
-        let alloc_to_move = money_in.saturating_add(alloc_remaining.saturating_sub(money_in).min(beyond_pot.max(priority)));
+        let (room, rest) = (after_money_in.saturating_sub(dates_left), alloc_remaining.saturating_sub(money_in));
+        let yours = room.saturating_add(out.need_over).saturating_sub(rest).clamp(0, spending.personal_left_paise.max(0));
+        let alloc_to_move = money_in.saturating_add(rest.min(room.saturating_sub(yours).max(0)));
         let free = free_before_top_up.saturating_sub(alloc_to_move);
+        // What the reserve still can't pay of its card money and bills once the move is in is owed:
+        // it is held here, before Dates and personal spending, as far as there is cash for it.
+        let reserve_bills = out.owed_after(alloc_to_move).map(|(_, short)| short).fold(0i64, i64::saturating_add).min(free.max(0));
+        let free = free.saturating_sub(reserve_bills);
         let safe_cash = free.max(0);
         let for_dates = dates_left.min(safe_cash);
         Cash {
@@ -277,6 +296,7 @@ impl Cash {
             early_pay,
             tapped,
             money_in_to_move: money_in,
+            reserve_bills,
         }
     }
 }
@@ -300,6 +320,7 @@ pub fn safe_to_spend(accts: &Accounts, out: &Outflows, card_charge: i64, cash: &
         ("Goals kept here".to_string(), cash.kept_goals),
         ("Savings to move".to_string(), cash.alloc_to_move.saturating_sub(cash.money_in_to_move)),
         ("Money in to move".to_string(), cash.money_in_to_move),
+        (format!("Bills {} can't cover", out.owed_at(cash)), cash.reserve_bills),
     ] {
         if paise != 0 {
             how = how.minus(label, paise);
@@ -335,6 +356,8 @@ pub enum HeldKind {
     Savings,
     /// Money that came in and was saved, still to move to the reserve (S7-T13).
     MoneyIn,
+    /// Card money and bills the reserve (`label`) can't pay with what it holds.
+    ReserveBills,
     /// What is left of the Dates budget.
     Dates,
     /// Beyond what is left of your personal allowance.
@@ -388,6 +411,9 @@ pub fn in_hand(accts: &Accounts, out: &Outflows, card_charge: i64, cash: &Cash, 
         if paise != 0 {
             held.push(part(kind, paise));
         }
+    }
+    if cash.reserve_bills > 0 {
+        held.push(HeldPart { label: out.owed_at(cash).to_string(), ..part(HeldKind::ReserveBills, cash.reserve_bills) });
     }
     held.sort_by_key(|h| std::cmp::Reverse(h.paise));
     InHand { in_hand_paise: accts.spend_balance(), free_paise: safe, short_paise: cash.free.saturating_neg().max(0), held }

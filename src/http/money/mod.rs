@@ -2,6 +2,7 @@
 
 pub mod bills;
 pub mod cards;
+pub mod duplicates;
 pub mod goals;
 pub mod groceries;
 pub mod funding;
@@ -79,6 +80,8 @@ pub fn routes(state: &AppState) -> Router {
             .route("/api/money/planning", get(planning::view).post(planning::save))
             .route("/api/money/calendar", get(summary::calendar))
             .route("/api/money/funding", get(funding::view).post(funding::decide))
+            .route("/api/money/duplicates", get(duplicates::list))
+            .route("/api/money/duplicates/answer", post(duplicates::answer))
             .route("/api/money/questions", get(questions::list))
             .route("/api/money/questions/answer", post(questions::answer))
             .route("/api/money/questions/clear", post(questions::clear))

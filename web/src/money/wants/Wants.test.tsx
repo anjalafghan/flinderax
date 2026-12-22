@@ -25,6 +25,7 @@ const waiting: TakeBackOut = {
   reason: "take_back",
   amount_paise: 100_000,
   to_spending: true,
+  can_move: true,
   moved_on: null,
   text: "Move ₹1,000 from Kotak to HDFC",
   blocked: null,
@@ -119,6 +120,15 @@ describe("Wants", () => {
     expect(within(b).getByText(line)).toBeTruthy();
   });
 
+  test("an underfunded envelope shows the cash behind it", async () => {
+    const line = "₹6,582.84 more is promised to it but isn't in the bank yet";
+    serve({ ...wants, envelopes: [{ ...envelopeB, funded_paise: 41_716, line }] });
+    renderPage(<Wants />);
+    const row = await screen.findByRole("listitem", { name: "Want B" });
+    expect(within(row).getByText("₹417.16 of ₹15,192")).toBeTruthy();
+    expect(within(row).getByText(line)).toBeTruthy();
+  });
+
   test("only the grip drags an envelope", async () => {
     // M4: text in the card can be selected; the handle is what moves it.
     serve();
@@ -191,7 +201,7 @@ describe("Wants", () => {
     await waitFor(() => expect(screen.getByRole("option", { name: "Main Card" })).toBeTruthy());
     fireEvent.change(screen.getByRole("combobox", { name: "Which card" }), { target: { value: "main" } });
     fireEvent.change(screen.getByRole("textbox", { name: "Price" }), { target: { value: "4,000" } });
-    expect(screen.getByText(/stays in Kotak as the card's money/)).toBeTruthy();
+    expect(screen.getByText(/Up to ₹7,000 stays in Kotak for the card bill/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Save bought" }));
     await waitFor(() => expect(f.posts.length).toBe(1));
     expect(f.posts[0]!).toMatchObject({ url: "/api/wants/bought", body: { goal_id: "b", price: "4,000", paid_from: { from: "card", card_id: "main" } } });

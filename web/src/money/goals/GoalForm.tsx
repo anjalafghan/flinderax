@@ -9,6 +9,7 @@ import { Select } from "@/components/ui/select";
 import type { GoalBucket, GoalOut } from "@/services/generated";
 import { paiseToInput } from "@/utils/money";
 import { useAccounts } from "../api";
+import { SaveAnyway } from "../SaveAnyway";
 import { useCreateGoal, useGoals, useUpdateGoal, type GoalBody } from "./api";
 
 /** The two kinds of goal, in the owner's words (the server's `wants` and `needs`). */
@@ -169,6 +170,7 @@ export function GoalForm({ initial, onDone }: { initial?: GoalOut; onDone: () =>
         <Button type="button" variant="ghost" onClick={onDone}>
           Cancel
         </Button>
+        <SaveAnyway write={save} />
         <Button type="submit" variant="solid" disabled={save.isPending}>
           {initial ? "Save goal" : "Add goal"}
         </Button>

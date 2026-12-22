@@ -6,6 +6,7 @@ import { segBarClass, segItemClass } from "@/components/ui/segmented";
 import { Select } from "@/components/ui/select";
 import type { CreateTxn } from "@/services/generated";
 import { useAccounts, useCards } from "../api";
+import { SaveAnyway } from "../SaveAnyway";
 import { CategoryOptions } from "./CategoryOptions";
 import { todayIst } from "@/utils/day";
 import { useCreateTxn } from "./api";
@@ -115,6 +116,7 @@ function Form({ onClose }: { onClose: (added: boolean) => void }) {
           <button type="submit" className={pillClass} disabled={!ready}>
             Add
           </button>
+          <SaveAnyway write={create} />
           <button type="button" className={pillClass} onClick={() => onClose(false)}>
             Cancel
           </button>

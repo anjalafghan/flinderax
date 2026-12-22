@@ -488,7 +488,7 @@ async fn planning_holds_tax_once_without_moving_cash_and_is_per_household() {
         &t,
         &s,
         &p,
-        "UPDATE accounts SET balance_paise=1500000,base_paise=1500000 WHERE account_id='{p}hdfc'",
+        "UPDATE accounts SET balance_paise=9741935,base_paise=9741935 WHERE account_id='{p}hdfc'",
     )
     .await;
     let path = "/api/money/planning";
@@ -501,22 +501,24 @@ async fn planning_holds_tax_once_without_moving_cash_and_is_per_household() {
     let current = get_as(&t, &s, path).await.json;
     assert_eq!(current["review"]["tax_paise"], 900_010);
     assert_eq!(current["review"]["policies"][0]["personal_paise"], 50_000_000);
-    assert_eq!(current["history"][0]["net_paise"], 31_500_000 - 900_010);
+    assert_eq!(current["history"][0]["net_paise"], 30_000_000 + 9_741_935 - 900_010);
     assert_eq!(current["profile"]["tax_estimate"], "15000.10");
     let after = get_as(&t, &s, dashboard).await.json;
     assert_eq!(before["in_hand"]["in_hand_paise"], after["in_hand"]["in_hand_paise"]);
     let free = |v: &Value| v["safe_to_spend"]["paise"].as_i64().unwrap();
-    assert_eq!(free(&before) - free(&after), 900_010);
-    // With room in the optional savings transfer it absorbs the hold first.
+    // ₹97,419.35 is the ₹80,000 of savings and the ₹17,419.35 personal: the hold comes out of personal
+    // money, the last in line for cash (ruling 2026-12-22-left-to-spend).
+    assert_eq!((free(&before), free(&after)), (1_741_935, 1_741_935 - 900_010));
+    // With cash short of the savings themselves nothing is personal, and the savings move takes it.
     exec(
         &t,
         &s,
         &p,
-        "UPDATE accounts SET balance_paise=9000000,base_paise=9000000 WHERE account_id='{p}hdfc'",
+        "UPDATE accounts SET balance_paise=5000000,base_paise=5000000 WHERE account_id='{p}hdfc'",
     )
     .await;
-    let with_room = get_as(&t, &s, dashboard).await.json;
-    assert!(free(&with_room) > free(&after));
+    let low_cash = get_as(&t, &s, dashboard).await.json;
+    assert_eq!(free(&low_cash), 0);
     let other = real_person(&t, "separate").await;
     let own = get_as(&t, &other, path).await.json;
     assert_eq!(own["history"], json!([]));
@@ -538,7 +540,7 @@ async fn planning_holds_tax_once_without_moving_cash_and_is_per_household() {
     assert_eq!(final_plan["history"].as_array().unwrap().len(), 1);
     assert_eq!(final_plan["review"]["tax_paise"], 0);
     let cleared = get_as(&t, &s, dashboard).await.json;
-    assert_eq!(free(&cleared), free(&with_room));
+    assert_eq!(free(&cleared), free(&low_cash));
     let moving = |v: &Value| v["cash"]["alloc_to_move"].as_i64().unwrap();
-    assert_eq!(moving(&cleared) - moving(&with_room), 900_010);
+    assert_eq!(moving(&cleared) - moving(&low_cash), 900_010);
 }

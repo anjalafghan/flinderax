@@ -114,7 +114,7 @@ function TakeBackRow({ t }: { t: TakeBackOut }) {
       </div>
       {t.moved_on === null ? (
         <>
-          <p className="m-0 text-body-sm text-muted-foreground">Once the money is in your spending account, tap I moved it. If the bank's text came first, its question goes when you do.</p>
+          <p className="m-0 text-body-sm text-muted-foreground">{t.can_move ? "Once the money is in your spending account, tap I moved it." : "Only confirm if the transfer has already happened."}</p>
           <div className="flex flex-wrap gap-2">
             <button type="button" className={pillClass} disabled={moved.isPending} onClick={() => moved.submit({ take_back_id: t.id })}>
               I moved it

@@ -237,6 +237,14 @@ proptest! {
             let fc = &f.forecast;
             let done = g.target_paise > 0 && f.funded_paise >= g.target_paise;
             prop_assert_eq!(fc.outlook == GoalOutlook::Done, done);
+            prop_assert!(!g.ready || done);
+            if g.target_paise > 0 {
+                prop_assert_eq!(g.status == super::goals::GoalStatus::Done, done);
+            }
+            if let Some(e) = p.wants.envelopes.iter().find(|e| e.id == g.id) {
+                prop_assert_eq!(e.funded_paise, f.funded_paise);
+                prop_assert_eq!(e.status == super::envelopes::EnvelopeStatus::Ready, done);
+            }
             prop_assert_eq!(fc.funded_by.is_some(), matches!(fc.outlook, GoalOutlook::OnTime | GoalOutlook::Late | GoalOutlook::Open));
             if let (Some(by), Some(dl)) = (fc.funded_by, fc.deadline) {
                 let (by, dl) = (super::calendar::month_index(by), super::calendar::month_index(dl));
@@ -248,6 +256,26 @@ proptest! {
             let f = p.funding.accounts.iter().find(|f| f.account_id == r.account_id).expect("its account");
             prop_assert_eq!(r.transfer_paise, f.awaiting_paise.saturating_add(f.overdrawn_paise));
             prop_assert!(r.transfer_paise > 0 && r.reduce.iter().map(|x| x.paise).sum::<i64>() <= f.awaiting_paise);
+        }
+    }
+
+    /// "Where your money is" (ruling 2026-12-22-left-to-spend): every rupee in the accounts once,
+    /// what is yours in it is Safe to spend itself, and the shortage is the accounts' gaps.
+    #[test]
+    fn prop_standing_counts_every_rupee_once(i in input()) {
+        use super::standing::StandingKind;
+        let p = plan(&i);
+        let s = &p.standing;
+        prop_assert_eq!(s.parts.iter().map(|x| i128::from(x.paise)).sum::<i128>(), i128::from(s.have_paise), "{:?}", s);
+        prop_assert_eq!(i128::from(s.have_paise), i.accounts.iter().map(|a| i128::from(a.balance.max(0))).sum::<i128>());
+        prop_assert!(s.parts.iter().all(|x| x.paise > 0 || x.kind == StandingKind::Spend));
+        prop_assert_eq!(s.parts.iter().filter(|x| x.kind == StandingKind::Spend).map(|x| x.paise).collect::<Vec<_>>(), vec![p.safe_to_spend.paise]);
+        prop_assert_eq!(i128::from(s.short_paise), p.accounts.iter().filter_map(|a| a.gap.as_ref()).map(|g| i128::from(g.paise)).sum::<i128>());
+        prop_assert_eq!(s.short_text.is_empty(), s.short_paise == 0);
+        // Never says bills are covered while one is not.
+        if s.short_text.contains("are covered") {
+            use super::funding::FundingTier;
+            prop_assert!(p.funding.accounts.iter().all(|a| a.overdrawn_paise == 0 && a.lines.iter().all(|l| l.awaiting_paise == 0 || l.tier > FundingTier::Committed)));
         }
     }
 
@@ -306,6 +334,45 @@ proptest! {
                 prop_assert!(gap.causes.iter().map(|c| c.took_paise).sum::<i64>() <= gap.paise);
             }
         }
+    }
+
+    /// Ruling 2026-12-22-left-to-spend: spend every paisa of it and nothing promised is touched.
+    #[test]
+    fn prop_spending_all_that_is_left_breaks_nothing(i in input()) {
+        let p = plan(&i);
+        prop_assert!(p.safe_to_spend.paise >= 0);
+        if p.safe_to_spend.paise > 0 {
+            prop_assert_eq!((p.cash.alloc_unfunded, p.in_hand.short_paise), (0, 0), "savings and what is held come first");
+        }
+        let mut spent = i.clone();
+        for a in &p.accounts {
+            let mine: i64 = a.earmarks.iter().filter(|m| m.kind == EarmarkKind::LeftToSpend).map(|m| m.paise).sum();
+            spent.accounts.iter_mut().find(|x| x.id == a.account_id).unwrap().balance -= mine;
+        }
+        let q = plan(&spent);
+        prop_assert_eq!(q.in_hand.short_paise, p.in_hand.short_paise);
+        prop_assert_eq!((q.cash.alloc_to_move, q.cash.for_dates), (p.cash.alloc_to_move, p.cash.for_dates));
+        for (a, b) in p.funding.goals.iter().zip(&q.funding.goals) {
+            prop_assert_eq!(a.funded_paise, b.funded_paise, "{}", a.name);
+        }
+        let awaiting = |p: &super::Plan| p.funding.accounts.iter().map(|a| i128::from(a.gap_paise())).sum::<i128>();
+        prop_assert_eq!(awaiting(&q), awaiting(&p));
+    }
+
+    /// Making the month's move (or the part there is cash for) leaves what is left as it was.
+    #[test]
+    fn prop_the_months_move_leaves_what_is_left(i in input()) {
+        let p = plan(&i);
+        let accts = Accounts::of(&i.accounts);
+        let (true, Some(to)) = (p.cash.alloc_to_move > 0, accts.reserve.first().map(|a| a.id.clone())) else { return Ok(()) };
+        let mut after = i.clone();
+        for a in &p.accounts {
+            let out: i64 = a.earmarks.iter().filter(|m| m.kind == EarmarkKind::SavingsToMove).map(|m| m.paise).sum();
+            after.accounts.iter_mut().find(|x| x.id == a.account_id).unwrap().balance -= out;
+        }
+        after.accounts.iter_mut().find(|x| x.id == to).unwrap().balance += p.cash.alloc_to_move;
+        after.allocation.moved += p.cash.alloc_to_move;
+        prop_assert_eq!(plan(&after).safe_to_spend.paise, p.safe_to_spend.paise);
     }
 
     #[test]

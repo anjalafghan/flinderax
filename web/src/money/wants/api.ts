@@ -22,6 +22,8 @@ function useWantWrite<T>(url: string) {
     /** What the server said it did ("Bought Want B. Move ₹2,000 from Kotak to HDFC"). */
     said: w.data?.say ?? null,
     submit: w.submit,
+    twice: w.twice,
+    submitAnyway: w.submitAnyway,
   };
 }
 

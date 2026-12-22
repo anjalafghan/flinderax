@@ -4,9 +4,9 @@
 use sqlx::{SqliteConnection, SqlitePool};
 
 use crate::rules::{
-    alerts::Direction,
+    alerts::{normalize, Direction},
     classify::{Rail, rail_of},
-    money::account::sql::DATES,
+    money::{account::sql::DATES, duplicates::names_a_date},
     statement::StatementRow,
 };
 
@@ -33,6 +33,37 @@ pub async fn find_by_reference(conn: &mut SqliteConnection, user_id: &str, row: 
     .bind(&on)
     .bind(rrn)
     .bind(&row.narration)
+    .fetch_all(conn)
+    .await
+}
+
+/// The same statement line stored by an earlier import under the day beside this one: a bank prints
+/// a line under its transaction date in one export and its value date in another (ruling
+/// 2026-12-22-duplicates). Only a line that names itself is matched: by its bank reference, or by
+/// words that hold their own dates. `(txn_id, dedupe_key)`, nearest first.
+pub async fn under_other_day(conn: &mut SqliteConnection, user_id: &str, key: &str, row: &StatementRow, rrn: Option<&str>, account_id: Option<&str>, card_id: Option<&str>) -> sqlx::Result<Vec<(String, String)>> {
+    let rrn = rrn.filter(|r| r.len() >= 8);
+    let dated = names_a_date(&normalize(&row.narration));
+    if rrn.is_none() && !dated {
+        return Ok(Vec::new());
+    }
+    sqlx::query_as(
+        "SELECT txn_id, dedupe_key FROM transactions
+          WHERE user_id = ?1 AND direction = ?2 AND amount_paise = ?3 AND dedupe_key LIKE 'stmt:%'
+            AND occurred_on IN (date(?4, '-1 day'), date(?4, '+1 day'))
+            AND (rrn = ?5 OR (?6 AND substr(dedupe_key, 17) = substr(?7, 17)))
+            AND ((account_id IS NULL AND card_id IS NULL) OR account_id IS ?8 AND card_id IS ?9)
+          ORDER BY occurred_on, created_at",
+    )
+    .bind(user_id)
+    .bind(row.direction.as_str())
+    .bind(row.amount_paise)
+    .bind(row.date.to_string())
+    .bind(rrn)
+    .bind(dated)
+    .bind(key)
+    .bind(account_id)
+    .bind(card_id)
     .fetch_all(conn)
     .await
 }

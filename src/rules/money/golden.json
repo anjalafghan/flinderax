@@ -737,6 +737,29 @@
         "spread_paid": [],
         "tracked": true
       },
+      "standing": {
+        "have_paise": 75801699,
+        "parts": [
+          {
+            "kind": "spend",
+            "paise": 0
+          },
+          {
+            "kind": "bills",
+            "paise": 8099199
+          },
+          {
+            "kind": "savings",
+            "paise": 5702500
+          },
+          {
+            "kind": "locked",
+            "paise": 62000000
+          }
+        ],
+        "short_paise": 2716901,
+        "short_text": "₹27,169.01 promised to cards and bills isn't in the bank yet."
+      },
       "status": "red",
       "today": "2026-10-05",
       "treat_jar": {
@@ -1068,8 +1091,8 @@
               "ref_id": null
             },
             {
-              "kind": "left_to_spend",
-              "label": "Left to spend",
+              "kind": "savings_to_move",
+              "label": "Savings to move",
               "paise": 794999,
               "ref_id": null
             }
@@ -1088,7 +1111,7 @@
                   "paise": -3506700
                 },
                 {
-                  "label": "Left to spend",
+                  "label": "Savings to move",
                   "paise": -794999
                 }
               ]
@@ -1254,15 +1277,15 @@
         },
         {
           "ledger": {
-            "amount_paise": 0,
+            "amount_paise": 794999,
             "from_account_id": "hdfc",
             "key": "2026-10-05",
             "kind": "allocation",
-            "skippable_paise": 4700000,
+            "skippable_paise": 3905001,
             "to_account_id": "kotak"
           },
           "severity": "urgent",
-          "text": "Savings top-up of ₹47,000 HDFC → KOTAK is due by 2 Nov, but nothing is free in HDFC. Skip it this month, or move money in first"
+          "text": "By 2 Nov: move ₹7,949.99 HDFC → KOTAK (savings and set-asides). The plan is ₹47,000, but only ₹7,949.99 is free this month. With the card bills, ₹43,016.99 in all"
         },
         {
           "ledger": null,
@@ -1377,10 +1400,10 @@
       ],
       "cash": {
         "alloc_remaining": 4700000,
-        "alloc_to_move": 0,
-        "alloc_unfunded": 4700000,
+        "alloc_to_move": 794999,
+        "alloc_unfunded": 3905001,
         "for_dates": 0,
-        "free": 794999,
+        "free": 0,
         "free_before_top_up": 794999,
         "myself_back": 0
       },
@@ -1455,8 +1478,8 @@
                 "allocated_paise": 794999,
                 "awaiting_paise": 0,
                 "funded_paise": 794999,
-                "kind": "left_to_spend",
-                "label": "Left to spend",
+                "kind": "savings_to_move",
+                "label": "Savings to move",
                 "ref_id": null,
                 "tier": "other"
               }
@@ -1552,12 +1575,18 @@
       },
       "idle_paise": 0,
       "in_hand": {
-        "free_paise": 794999,
+        "free_paise": 0,
         "held": [
           {
             "kind": "cards",
             "label": "",
             "paise": 3506700,
+            "ref_id": null
+          },
+          {
+            "kind": "savings",
+            "label": "",
+            "paise": 794999,
             "ref_id": null
           }
         ],
@@ -1565,7 +1594,7 @@
         "short_paise": 0
       },
       "money_in": [],
-      "month_line": "₹7,949.99 left for you until 5 Nov. ₹47,000 of this month's transfer is unfunded.",
+      "month_line": "₹0 left for you until 5 Nov · ₹35,067 is held for card bills.",
       "next_period": {
         "arrives": "2026-11-05",
         "committed_paise": 3711900,
@@ -1603,10 +1632,10 @@
           "title": "Wants"
         },
         {
-          "amount_paise": 794999,
+          "amount_paise": 0,
           "detail": "Safe to spend until 5 Nov",
           "key": "spend",
-          "status": "ok",
+          "status": "over",
           "title": "Spend"
         },
         {
@@ -1620,15 +1649,15 @@
       "per_week": {
         "how": {
           "result_label": "Per week",
-          "result_paise": 794999,
+          "result_paise": 0,
           "terms": [
             {
               "label": "Safe to spend",
-              "paise": 794999
+              "paise": 0
             }
           ]
         },
-        "paise": 794999
+        "paise": 0
       },
       "period": {
         "days_left": 6,
@@ -1655,10 +1684,10 @@
         "dates": null,
         "myself": {
           "days_left": 6,
-          "held_back_paise": 381811,
-          "left_paise": 794999,
+          "held_back_paise": 1176810,
+          "left_paise": 0,
           "of_paise": 2700000,
-          "per_day_paise": 132499
+          "per_day_paise": 0
         },
         "needs": {
           "also_paid": [
@@ -1713,13 +1742,13 @@
       "questions": [],
       "recovery": {
         "months": 3,
-        "owed_paise": 4700000,
-        "per_month_paise": 1566667
+        "owed_paise": 3905001,
+        "per_month_paise": 1301667
       },
       "safe_to_spend": {
         "how": {
           "result_label": "Safe to spend",
-          "result_paise": 794999,
+          "result_paise": 0,
           "terms": [
             {
               "label": "HDFC balance",
@@ -1728,10 +1757,14 @@
             {
               "label": "Card money to move",
               "paise": -3506700
+            },
+            {
+              "label": "Savings to move",
+              "paise": -794999
             }
           ]
         },
-        "paise": 794999
+        "paise": 0
       },
       "spare": {
         "account_name": "KOTAK",
@@ -1752,7 +1785,30 @@
         "spread_paid": [],
         "tracked": true
       },
-      "status": "green",
+      "standing": {
+        "have_paise": 75801699,
+        "parts": [
+          {
+            "kind": "spend",
+            "paise": 0
+          },
+          {
+            "kind": "bills",
+            "paise": 7004200
+          },
+          {
+            "kind": "savings",
+            "paise": 6797499
+          },
+          {
+            "kind": "locked",
+            "paise": 62000000
+          }
+        ],
+        "short_paise": 0,
+        "short_text": ""
+      },
+      "status": "red",
       "today": "2026-10-30",
       "treat_jar": {
         "balance_paise": 0,
@@ -2073,13 +2129,7 @@
             {
               "kind": "savings_to_move",
               "label": "Savings to move",
-              "paise": 76899,
-              "ref_id": null
-            },
-            {
-              "kind": "left_to_spend",
-              "label": "Left to spend",
-              "paise": 718100,
+              "paise": 794999,
               "ref_id": null
             }
           ],
@@ -2098,11 +2148,7 @@
                 },
                 {
                   "label": "Savings to move",
-                  "paise": -76899
-                },
-                {
-                  "label": "Left to spend",
-                  "paise": -718100
+                  "paise": -794999
                 }
               ]
             },
@@ -2257,15 +2303,15 @@
         },
         {
           "ledger": {
-            "amount_paise": 76899,
+            "amount_paise": 794999,
             "from_account_id": "hdfc",
             "key": "2026-09-30",
             "kind": "allocation",
-            "skippable_paise": 4623101,
+            "skippable_paise": 3905001,
             "to_account_id": "kotak"
           },
           "severity": "urgent",
-          "text": "By 2 Oct: move ₹768.99 HDFC → KOTAK (savings and set-asides). The plan is ₹47,000, but only ₹768.99 is free this month. With the card bills, ₹35,835.99 in all"
+          "text": "By 2 Oct: move ₹7,949.99 HDFC → KOTAK (savings and set-asides). The plan is ₹47,000, but only ₹7,949.99 is free this month. With the card bills, ₹43,016.99 in all"
         }
       ],
       "budget": {
@@ -2375,10 +2421,10 @@
       ],
       "cash": {
         "alloc_remaining": 4700000,
-        "alloc_to_move": 76899,
-        "alloc_unfunded": 4623101,
+        "alloc_to_move": 794999,
+        "alloc_unfunded": 3905001,
         "for_dates": 0,
-        "free": 718100,
+        "free": 0,
         "free_before_top_up": 794999,
         "myself_back": 0
       },
@@ -2450,20 +2496,11 @@
                 "tier": "cards"
               },
               {
-                "allocated_paise": 76899,
+                "allocated_paise": 794999,
                 "awaiting_paise": 0,
-                "funded_paise": 76899,
+                "funded_paise": 794999,
                 "kind": "savings_to_move",
                 "label": "Savings to move",
-                "ref_id": null,
-                "tier": "other"
-              },
-              {
-                "allocated_paise": 718100,
-                "awaiting_paise": 0,
-                "funded_paise": 718100,
-                "kind": "left_to_spend",
-                "label": "Left to spend",
                 "ref_id": null,
                 "tier": "other"
               }
@@ -2550,7 +2587,7 @@
       },
       "idle_paise": 0,
       "in_hand": {
-        "free_paise": 718100,
+        "free_paise": 0,
         "held": [
           {
             "kind": "cards",
@@ -2561,7 +2598,7 @@
           {
             "kind": "savings",
             "label": "",
-            "paise": 76899,
+            "paise": 794999,
             "ref_id": null
           }
         ],
@@ -2569,7 +2606,7 @@
         "short_paise": 0
       },
       "money_in": [],
-      "month_line": "₹7,181 left for you until 30 Oct. ₹46,231.01 of this month's transfer is unfunded.",
+      "month_line": "₹0 left for you until 30 Oct · ₹35,067 is held for card bills.",
       "next_period": {
         "arrives": "2026-10-30",
         "committed_paise": 2200000,
@@ -2607,10 +2644,10 @@
           "title": "Wants"
         },
         {
-          "amount_paise": 718100,
+          "amount_paise": 0,
           "detail": "Safe to spend until 30 Oct",
           "key": "spend",
-          "status": "ok",
+          "status": "over",
           "title": "Spend"
         },
         {
@@ -2624,15 +2661,15 @@
       "per_week": {
         "how": {
           "result_label": "Per week",
-          "result_paise": 718100,
+          "result_paise": 0,
           "terms": [
             {
               "label": "Safe to spend",
-              "paise": 718100
+              "paise": 0
             }
           ]
         },
-        "paise": 718100
+        "paise": 0
       },
       "period": {
         "days_left": 1,
@@ -2659,10 +2696,10 @@
         "dates": null,
         "myself": {
           "days_left": 1,
-          "held_back_paise": 0,
-          "left_paise": 718100,
+          "held_back_paise": 718100,
+          "left_paise": 0,
           "of_paise": 2700000,
-          "per_day_paise": 718100
+          "per_day_paise": 0
         },
         "needs": {
           "also_paid": [
@@ -2717,13 +2754,13 @@
       "questions": [],
       "recovery": {
         "months": 3,
-        "owed_paise": 4623101,
-        "per_month_paise": 1541034
+        "owed_paise": 3905001,
+        "per_month_paise": 1301667
       },
       "safe_to_spend": {
         "how": {
           "result_label": "Safe to spend",
-          "result_paise": 718100,
+          "result_paise": 0,
           "terms": [
             {
               "label": "HDFC balance",
@@ -2735,11 +2772,11 @@
             },
             {
               "label": "Savings to move",
-              "paise": -76899
+              "paise": -794999
             }
           ]
         },
-        "paise": 718100
+        "paise": 0
       },
       "spare": {
         "account_name": "KOTAK",
@@ -2760,7 +2797,30 @@
         "spread_paid": [],
         "tracked": true
       },
-      "status": "green",
+      "standing": {
+        "have_paise": 75801699,
+        "parts": [
+          {
+            "kind": "spend",
+            "paise": 0
+          },
+          {
+            "kind": "bills",
+            "paise": 4804200
+          },
+          {
+            "kind": "savings",
+            "paise": 8997499
+          },
+          {
+            "kind": "locked",
+            "paise": 62000000
+          }
+        ],
+        "short_paise": 0,
+        "short_text": ""
+      },
+      "status": "red",
       "today": "2026-10-29",
       "treat_jar": {
         "balance_paise": 0,
@@ -3043,8 +3103,8 @@
               "ref_id": null
             },
             {
-              "kind": "left_to_spend",
-              "label": "Left to spend",
+              "kind": "savings_to_move",
+              "label": "Savings to move",
               "paise": 794999,
               "ref_id": null
             }
@@ -3063,7 +3123,7 @@
                   "paise": -3506700
                 },
                 {
-                  "label": "Left to spend",
+                  "label": "Savings to move",
                   "paise": -794999
                 }
               ]
@@ -3229,15 +3289,15 @@
         },
         {
           "ledger": {
-            "amount_paise": 0,
+            "amount_paise": 794999,
             "from_account_id": "hdfc",
             "key": "2026-12-05",
             "kind": "allocation",
-            "skippable_paise": 4400000,
+            "skippable_paise": 3605001,
             "to_account_id": "kotak"
           },
           "severity": "urgent",
-          "text": "Savings top-up of ₹44,000 HDFC → KOTAK is due by 2 Jan, but nothing is free in HDFC. Skip it this month, or move money in first"
+          "text": "By 2 Jan: move ₹7,949.99 HDFC → KOTAK (savings and set-asides). The plan is ₹44,000, but only ₹7,949.99 is free this month. With the card bills, ₹43,016.99 in all"
         },
         {
           "ledger": null,
@@ -3352,10 +3412,10 @@
       ],
       "cash": {
         "alloc_remaining": 4400000,
-        "alloc_to_move": 0,
-        "alloc_unfunded": 4400000,
+        "alloc_to_move": 794999,
+        "alloc_unfunded": 3605001,
         "for_dates": 0,
-        "free": 794999,
+        "free": 0,
         "free_before_top_up": 794999,
         "myself_back": 0
       },
@@ -3430,8 +3490,8 @@
                 "allocated_paise": 794999,
                 "awaiting_paise": 0,
                 "funded_paise": 794999,
-                "kind": "left_to_spend",
-                "label": "Left to spend",
+                "kind": "savings_to_move",
+                "label": "Savings to move",
                 "ref_id": null,
                 "tier": "other"
               }
@@ -3527,12 +3587,18 @@
       },
       "idle_paise": 0,
       "in_hand": {
-        "free_paise": 794999,
+        "free_paise": 0,
         "held": [
           {
             "kind": "cards",
             "label": "",
             "paise": 3506700,
+            "ref_id": null
+          },
+          {
+            "kind": "savings",
+            "label": "",
+            "paise": 794999,
             "ref_id": null
           }
         ],
@@ -3540,7 +3606,7 @@
         "short_paise": 0
       },
       "money_in": [],
-      "month_line": "₹7,949.99 left for you until 5 Jan. ₹44,000 of this month's transfer is unfunded.",
+      "month_line": "₹0 left for you until 5 Jan · ₹35,067 is held for card bills.",
       "next_period": {
         "arrives": "2027-01-05",
         "committed_paise": 3711900,
@@ -3578,10 +3644,10 @@
           "title": "Wants"
         },
         {
-          "amount_paise": 794999,
+          "amount_paise": 0,
           "detail": "Safe to spend until 5 Jan",
           "key": "spend",
-          "status": "ok",
+          "status": "over",
           "title": "Spend"
         },
         {
@@ -3595,15 +3661,15 @@
       "per_week": {
         "how": {
           "result_label": "Per week",
-          "result_paise": 794999,
+          "result_paise": 0,
           "terms": [
             {
               "label": "Safe to spend",
-              "paise": 794999
+              "paise": 0
             }
           ]
         },
-        "paise": 794999
+        "paise": 0
       },
       "period": {
         "days_left": 5,
@@ -3623,10 +3689,10 @@
         "dates": null,
         "myself": {
           "days_left": 5,
-          "held_back_paise": 643101,
-          "left_paise": 794999,
+          "held_back_paise": 1438100,
+          "left_paise": 0,
           "of_paise": 2700000,
-          "per_day_paise": 158999
+          "per_day_paise": 0
         },
         "needs": {
           "also_paid": [
@@ -3681,13 +3747,13 @@
       "questions": [],
       "recovery": {
         "months": 3,
-        "owed_paise": 4400000,
-        "per_month_paise": 1466667
+        "owed_paise": 3605001,
+        "per_month_paise": 1201667
       },
       "safe_to_spend": {
         "how": {
           "result_label": "Safe to spend",
-          "result_paise": 794999,
+          "result_paise": 0,
           "terms": [
             {
               "label": "HDFC balance",
@@ -3696,10 +3762,14 @@
             {
               "label": "Card money to move",
               "paise": -3506700
+            },
+            {
+              "label": "Savings to move",
+              "paise": -794999
             }
           ]
         },
-        "paise": 794999
+        "paise": 0
       },
       "spare": {
         "account_name": "KOTAK",
@@ -3720,7 +3790,30 @@
         "spread_paid": [],
         "tracked": true
       },
-      "status": "green",
+      "standing": {
+        "have_paise": 75801699,
+        "parts": [
+          {
+            "kind": "spend",
+            "paise": 0
+          },
+          {
+            "kind": "bills",
+            "paise": 7404200
+          },
+          {
+            "kind": "savings",
+            "paise": 6397499
+          },
+          {
+            "kind": "locked",
+            "paise": 62000000
+          }
+        ],
+        "short_paise": 0,
+        "short_text": ""
+      },
+      "status": "red",
       "today": "2026-12-31",
       "treat_jar": {
         "balance_paise": 0,
@@ -4039,8 +4132,8 @@
               "ref_id": null
             },
             {
-              "kind": "left_to_spend",
-              "label": "Left to spend",
+              "kind": "savings_to_move",
+              "label": "Savings to move",
               "paise": 694999,
               "ref_id": null
             }
@@ -4063,7 +4156,7 @@
                   "paise": -3506700
                 },
                 {
-                  "label": "Left to spend",
+                  "label": "Savings to move",
                   "paise": -694999
                 }
               ]
@@ -4229,15 +4322,15 @@
         },
         {
           "ledger": {
-            "amount_paise": 0,
+            "amount_paise": 694999,
             "from_account_id": "hdfc",
             "key": "2027-02-05",
             "kind": "allocation",
-            "skippable_paise": 4400000,
+            "skippable_paise": 3705001,
             "to_account_id": "kotak"
           },
           "severity": "urgent",
-          "text": "Savings top-up of ₹44,000 HDFC → KOTAK is due by 2 Mar, but nothing is free in HDFC. Skip it this month, or move money in first"
+          "text": "By 2 Mar: move ₹6,949.99 HDFC → KOTAK (savings and set-asides). The plan is ₹44,000, but only ₹6,949.99 is free this month. With the card bills, ₹42,016.99 in all"
         },
         {
           "ledger": null,
@@ -4352,10 +4445,10 @@
       ],
       "cash": {
         "alloc_remaining": 4400000,
-        "alloc_to_move": 0,
-        "alloc_unfunded": 4400000,
+        "alloc_to_move": 694999,
+        "alloc_unfunded": 3705001,
         "for_dates": 0,
-        "free": 694999,
+        "free": 0,
         "free_before_top_up": 694999,
         "myself_back": 0
       },
@@ -4450,8 +4543,8 @@
                 "allocated_paise": 694999,
                 "awaiting_paise": 0,
                 "funded_paise": 694999,
-                "kind": "left_to_spend",
-                "label": "Left to spend",
+                "kind": "savings_to_move",
+                "label": "Savings to move",
                 "ref_id": null,
                 "tier": "other"
               }
@@ -4547,12 +4640,18 @@
       },
       "idle_paise": 0,
       "in_hand": {
-        "free_paise": 694999,
+        "free_paise": 0,
         "held": [
           {
             "kind": "cards",
             "label": "",
             "paise": 3506700,
+            "ref_id": null
+          },
+          {
+            "kind": "savings",
+            "label": "",
+            "paise": 694999,
             "ref_id": null
           },
           {
@@ -4566,7 +4665,7 @@
         "short_paise": 0
       },
       "money_in": [],
-      "month_line": "₹6,949.99 left for you until 5 Mar. ₹44,000 of this month's transfer is unfunded.",
+      "month_line": "₹0 left for you until 5 Mar · ₹35,067 is held for card bills.",
       "next_period": {
         "arrives": "2027-03-05",
         "committed_paise": 3411900,
@@ -4604,10 +4703,10 @@
           "title": "Wants"
         },
         {
-          "amount_paise": 694999,
+          "amount_paise": 0,
           "detail": "Safe to spend until 5 Mar",
           "key": "spend",
-          "status": "ok",
+          "status": "over",
           "title": "Spend"
         },
         {
@@ -4621,15 +4720,15 @@
       "per_week": {
         "how": {
           "result_label": "Per week",
-          "result_paise": 694999,
+          "result_paise": 0,
           "terms": [
             {
               "label": "Safe to spend",
-              "paise": 694999
+              "paise": 0
             }
           ]
         },
-        "paise": 694999
+        "paise": 0
       },
       "period": {
         "days_left": 5,
@@ -4649,10 +4748,10 @@
         "dates": null,
         "myself": {
           "days_left": 5,
-          "held_back_paise": 743101,
-          "left_paise": 694999,
+          "held_back_paise": 1438100,
+          "left_paise": 0,
           "of_paise": 2700000,
-          "per_day_paise": 138999
+          "per_day_paise": 0
         },
         "needs": {
           "also_paid": [
@@ -4712,13 +4811,13 @@
       "questions": [],
       "recovery": {
         "months": 3,
-        "owed_paise": 4400000,
-        "per_month_paise": 1466667
+        "owed_paise": 3705001,
+        "per_month_paise": 1235001
       },
       "safe_to_spend": {
         "how": {
           "result_label": "Safe to spend",
-          "result_paise": 694999,
+          "result_paise": 0,
           "terms": [
             {
               "label": "HDFC balance",
@@ -4731,10 +4830,14 @@
             {
               "label": "Card money to move",
               "paise": -3506700
+            },
+            {
+              "label": "Savings to move",
+              "paise": -694999
             }
           ]
         },
-        "paise": 694999
+        "paise": 0
       },
       "spare": {
         "account_name": "KOTAK",
@@ -4755,7 +4858,30 @@
         "spread_paid": [],
         "tracked": true
       },
-      "status": "green",
+      "standing": {
+        "have_paise": 75801699,
+        "parts": [
+          {
+            "kind": "spend",
+            "paise": 0
+          },
+          {
+            "kind": "bills",
+            "paise": 7904200
+          },
+          {
+            "kind": "savings",
+            "paise": 5897499
+          },
+          {
+            "kind": "locked",
+            "paise": 62000000
+          }
+        ],
+        "short_paise": 0,
+        "short_text": ""
+      },
+      "status": "red",
       "today": "2027-02-28",
       "treat_jar": {
         "balance_paise": 0,
@@ -5660,6 +5786,25 @@
         "spent_paise": 1150000,
         "spread_paid": [],
         "tracked": true
+      },
+      "standing": {
+        "have_paise": 11000000,
+        "parts": [
+          {
+            "kind": "spend",
+            "paise": 0
+          },
+          {
+            "kind": "bills",
+            "paise": 2000000
+          },
+          {
+            "kind": "locked",
+            "paise": 9000000
+          }
+        ],
+        "short_paise": 8816100,
+        "short_text": "₹88,161 promised to cards and bills isn't in the bank yet."
       },
       "status": "red",
       "today": "2026-10-05",
@@ -6724,6 +6869,29 @@
         "spread_paid": [],
         "tracked": true
       },
+      "standing": {
+        "have_paise": 71650000,
+        "parts": [
+          {
+            "kind": "spend",
+            "paise": 0
+          },
+          {
+            "kind": "bills",
+            "paise": 3947500
+          },
+          {
+            "kind": "savings",
+            "paise": 5702500
+          },
+          {
+            "kind": "locked",
+            "paise": 62000000
+          }
+        ],
+        "short_paise": 6868600,
+        "short_text": "₹68,686 promised to cards and bills isn't in the bank yet."
+      },
       "status": "red",
       "today": "2026-10-05",
       "treat_jar": {
@@ -7779,6 +7947,29 @@
         "spread_paid": [],
         "tracked": false
       },
+      "standing": {
+        "have_paise": 75801699,
+        "parts": [
+          {
+            "kind": "spend",
+            "paise": 0
+          },
+          {
+            "kind": "bills",
+            "paise": 8099199
+          },
+          {
+            "kind": "savings",
+            "paise": 5702500
+          },
+          {
+            "kind": "locked",
+            "paise": 62000000
+          }
+        ],
+        "short_paise": 2716901,
+        "short_text": "₹27,169.01 promised to cards and bills isn't in the bank yet."
+      },
       "status": "red",
       "today": "2026-10-05",
       "treat_jar": {
@@ -8830,6 +9021,29 @@
         "spread_paid": [],
         "tracked": true
       },
+      "standing": {
+        "have_paise": 75801699,
+        "parts": [
+          {
+            "kind": "spend",
+            "paise": 0
+          },
+          {
+            "kind": "bills",
+            "paise": 8099199
+          },
+          {
+            "kind": "savings",
+            "paise": 5702500
+          },
+          {
+            "kind": "locked",
+            "paise": 62000000
+          }
+        ],
+        "short_paise": 2716901,
+        "short_text": "₹27,169.01 promised to cards and bills isn't in the bank yet."
+      },
       "status": "red",
       "today": "2026-10-05",
       "treat_jar": {
@@ -9343,6 +9557,17 @@
         "spent_paise": 0,
         "spread_paid": [],
         "tracked": false
+      },
+      "standing": {
+        "have_paise": 0,
+        "parts": [
+          {
+            "kind": "spend",
+            "paise": 0
+          }
+        ],
+        "short_paise": 0,
+        "short_text": ""
       },
       "status": "red",
       "today": "2026-10-05",
@@ -10325,6 +10550,33 @@
         "spent_paise": 1150000,
         "spread_paid": [],
         "tracked": true
+      },
+      "standing": {
+        "have_paise": 161500000,
+        "parts": [
+          {
+            "kind": "spend",
+            "paise": 718100
+          },
+          {
+            "kind": "bills",
+            "paise": 10816100
+          },
+          {
+            "kind": "savings",
+            "paise": 5702500
+          },
+          {
+            "kind": "later",
+            "paise": 82263300
+          },
+          {
+            "kind": "locked",
+            "paise": 62000000
+          }
+        ],
+        "short_paise": 0,
+        "short_text": ""
       },
       "status": "yellow",
       "today": "2026-10-05",
@@ -11414,6 +11666,33 @@
         "spread_paid": [],
         "tracked": true
       },
+      "standing": {
+        "have_paise": 161500000,
+        "parts": [
+          {
+            "kind": "spend",
+            "paise": 718100
+          },
+          {
+            "kind": "bills",
+            "paise": 10816100
+          },
+          {
+            "kind": "savings",
+            "paise": 13402500
+          },
+          {
+            "kind": "later",
+            "paise": 74563300
+          },
+          {
+            "kind": "locked",
+            "paise": 62000000
+          }
+        ],
+        "short_paise": 0,
+        "short_text": ""
+      },
       "status": "yellow",
       "today": "2026-10-05",
       "treat_jar": {
@@ -12477,6 +12756,29 @@
         "spread_paid": [],
         "tracked": true
       },
+      "standing": {
+        "have_paise": 71510000,
+        "parts": [
+          {
+            "kind": "spend",
+            "paise": 0
+          },
+          {
+            "kind": "bills",
+            "paise": 3807500
+          },
+          {
+            "kind": "savings",
+            "paise": 5702500
+          },
+          {
+            "kind": "locked",
+            "paise": 62000000
+          }
+        ],
+        "short_paise": 7008600,
+        "short_text": "₹70,086 promised to cards and bills isn't in the bank yet."
+      },
       "status": "red",
       "today": "2026-10-05",
       "treat_jar": {
@@ -13329,7 +13631,7 @@
               "deadline": "2027-03-31",
               "funded_by": "2027-03-01",
               "outlook": "on_time",
-              "text": "Fully funded by Mar 2027, the month it is due."
+              "text": "All saved by Mar 2027, the month it is due."
             },
             "funded_paise": 0,
             "goal_id": "Want A",
@@ -13348,7 +13650,7 @@
               "deadline": "2027-03-31",
               "funded_by": "2027-03-01",
               "outlook": "on_time",
-              "text": "Fully funded by Mar 2027, the month it is due."
+              "text": "All saved by Mar 2027, the month it is due."
             },
             "funded_paise": 0,
             "goal_id": "Want B",
@@ -13578,6 +13880,29 @@
         "spread_paid": [],
         "tracked": true
       },
+      "standing": {
+        "have_paise": 32120499,
+        "parts": [
+          {
+            "kind": "spend",
+            "paise": 0
+          },
+          {
+            "kind": "bills",
+            "paise": 4501699
+          },
+          {
+            "kind": "savings",
+            "paise": 6714400
+          },
+          {
+            "kind": "locked",
+            "paise": 20904400
+          }
+        ],
+        "short_paise": 1502501,
+        "short_text": "₹15,025.01 promised to cards and bills isn't in the bank yet."
+      },
       "status": "red",
       "today": "2026-10-05",
       "treat_jar": {
@@ -13676,6 +14001,7 @@
         "dates_paise": 1600000,
         "envelopes": [
           {
+            "funded_paise": 0,
             "id": "Want A",
             "late": null,
             "line": "₹2,532 a month · ready in March",
@@ -13694,6 +14020,7 @@
             "wish_by": "2027-03-31"
           },
           {
+            "funded_paise": 0,
             "id": "Want B",
             "late": null,
             "line": "₹2,532 a month · ready in March",
@@ -13944,13 +14271,13 @@
             {
               "kind": "savings_to_move",
               "label": "Savings to move",
-              "paise": 2233334,
+              "paise": 2400000,
               "ref_id": null
             },
             {
               "kind": "left_to_spend",
               "label": "Left to spend",
-              "paise": 1266666,
+              "paise": 1100000,
               "ref_id": null
             }
           ],
@@ -13965,11 +14292,11 @@
                 },
                 {
                   "label": "Savings to move",
-                  "paise": -2233334
+                  "paise": -2400000
                 },
                 {
                   "label": "Left to spend",
-                  "paise": -1266666
+                  "paise": -1100000
                 }
               ]
             },
@@ -14051,20 +14378,20 @@
       "actions": [
         {
           "ledger": {
-            "amount_paise": 2233334,
+            "amount_paise": 2400000,
             "from_account_id": "hdfc",
             "key": "2026-11-30",
             "kind": "allocation",
-            "skippable_paise": 166666,
+            "skippable_paise": 0,
             "to_account_id": "kotak"
           },
           "severity": "urgent",
-          "text": "By 2 Dec: move ₹22,333.34 HDFC → Kotak (savings and set-asides). The plan is ₹24,000, but only ₹22,333.34 is free this month"
+          "text": "By 2 Dec: move ₹24,000 HDFC → Kotak (Emergency ₹24,000)"
         },
         {
           "ledger": null,
           "severity": "warn",
-          "text": "Kotak is ₹6,839 short of what it holds for goals and bills (₹31,870 on 9 Dec took ₹6,839 of goal money). Say what each withdrawal was for, or move ₹6,839 HDFC → Kotak when you can"
+          "text": "Kotak promises ₹6,839 more than it holds. Say what each withdrawal was for, then see Goals for the ways to close it"
         }
       ],
       "budget": {
@@ -14086,7 +14413,7 @@
             "protected": false,
             "reached_by": null,
             "ready": false,
-            "ready_by": null,
+            "ready_by": "2027-03-01",
             "refill_left_paise": 0,
             "saved_paise": 2000000,
             "skipped_paise": 0,
@@ -14110,7 +14437,7 @@
             "protected": false,
             "reached_by": null,
             "ready": false,
-            "ready_by": null,
+            "ready_by": "2027-07-01",
             "refill_left_paise": 0,
             "saved_paise": 634500,
             "skipped_paise": 0,
@@ -14179,10 +14506,10 @@
       "cards": [],
       "cash": {
         "alloc_remaining": 2400000,
-        "alloc_to_move": 2233334,
-        "alloc_unfunded": 166666,
+        "alloc_to_move": 2400000,
+        "alloc_unfunded": 0,
         "for_dates": 0,
-        "free": 1266666,
+        "free": 1100000,
         "free_before_top_up": 3500000,
         "myself_back": 0
       },
@@ -14223,18 +14550,18 @@
             "funded_paise": 3500000,
             "lines": [
               {
-                "allocated_paise": 2233334,
+                "allocated_paise": 2400000,
                 "awaiting_paise": 0,
-                "funded_paise": 2233334,
+                "funded_paise": 2400000,
                 "kind": "savings_to_move",
                 "label": "Savings to move",
                 "ref_id": null,
                 "tier": "other"
               },
               {
-                "allocated_paise": 1266666,
+                "allocated_paise": 1100000,
                 "awaiting_paise": 0,
-                "funded_paise": 1266666,
+                "funded_paise": 1100000,
                 "kind": "left_to_spend",
                 "label": "Left to spend",
                 "ref_id": null,
@@ -14295,7 +14622,7 @@
               "deadline": null,
               "funded_by": "2027-03-01",
               "outlook": "open",
-              "text": "Fully funded by Mar 2027."
+              "text": "All saved by Mar 2027."
             },
             "funded_paise": 1950600,
             "goal_id": "emergency",
@@ -14314,7 +14641,7 @@
               "deadline": null,
               "funded_by": "2027-07-01",
               "outlook": "open",
-              "text": "Fully funded by Jul 2027."
+              "text": "All saved by Jul 2027."
             },
             "funded_paise": 0,
             "goal_id": "backup",
@@ -14369,12 +14696,12 @@
       },
       "idle_paise": 0,
       "in_hand": {
-        "free_paise": 1266666,
+        "free_paise": 1100000,
         "held": [
           {
             "kind": "savings",
             "label": "",
-            "paise": 2233334,
+            "paise": 2400000,
             "ref_id": null
           }
         ],
@@ -14406,7 +14733,7 @@
           "title": "Invest"
         },
         {
-          "amount_paise": 1266666,
+          "amount_paise": 1100000,
           "detail": "Safe to spend until 30 Dec",
           "key": "spend",
           "status": "ok",
@@ -14423,19 +14750,19 @@
       "per_week": {
         "how": {
           "result_label": "Per week",
-          "result_paise": 422222,
+          "result_paise": 366666,
           "terms": [
             {
               "label": "Safe to spend",
-              "paise": 1266666
+              "paise": 1100000
             },
             {
               "label": "For the other 2 weeks",
-              "paise": -844444
+              "paise": -733334
             }
           ]
         },
-        "paise": 422222
+        "paise": 366666
       },
       "period": {
         "days_left": 20,
@@ -14455,10 +14782,10 @@
         "dates": null,
         "myself": {
           "days_left": 20,
-          "held_back_paise": 0,
-          "left_paise": 1266666,
+          "held_back_paise": 166666,
+          "left_paise": 1100000,
           "of_paise": 1900000,
-          "per_day_paise": 63333
+          "per_day_paise": 55000
         },
         "needs": {
           "also_paid": [
@@ -14530,15 +14857,11 @@
           "txn_id": "t-gold"
         }
       ],
-      "recovery": {
-        "months": 3,
-        "owed_paise": 166666,
-        "per_month_paise": 55556
-      },
+      "recovery": null,
       "safe_to_spend": {
         "how": {
           "result_label": "Safe to spend",
-          "result_paise": 1266666,
+          "result_paise": 1100000,
           "terms": [
             {
               "label": "HDFC balance",
@@ -14546,11 +14869,11 @@
             },
             {
               "label": "Savings to move",
-              "paise": -2233334
+              "paise": -2400000
             }
           ]
         },
-        "paise": 1266666
+        "paise": 1100000
       },
       "spare": {
         "account_name": "Kotak",
@@ -14570,6 +14893,25 @@
         "spent_paise": 0,
         "spread_paid": [],
         "tracked": false
+      },
+      "standing": {
+        "have_paise": 5546400,
+        "parts": [
+          {
+            "kind": "spend",
+            "paise": 1100000
+          },
+          {
+            "kind": "bills",
+            "paise": 95800
+          },
+          {
+            "kind": "savings",
+            "paise": 4350600
+          }
+        ],
+        "short_paise": 683900,
+        "short_text": "₹6,839 promised to Emergency and Backup isn't in the bank yet. Cards and bills are covered. On course to be there by July 2027."
       },
       "status": "green",
       "today": "2026-12-10",

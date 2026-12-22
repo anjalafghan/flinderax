@@ -91,7 +91,7 @@ export function DailyFocus({ plan }: { plan: Plan }) {
   const { personal_over_paise: over, dates_over_paise: datesOver, card_gap_paise: gap, other_gap_paise: other, cards_paise: cards, offer } = d;
   const banks = plan.accounts.filter((a) => a.role === "spending");
   const source = banks.length === 1 ? banks[0]!.name : "Your spending accounts";
-  const envelopes = plan.wants?.envelopes?.filter((e) => e.saved_paise > 0) ?? [];
+  const envelopes = plan.wants?.envelopes?.filter((e) => e.funded_paise > 0) ?? [];
   const fixed = plan.actions.find((a) => a.fixed_top_up)?.fixed_top_up;
   const pending = plan.actions.find((a) => a.ledger?.kind === "take_back")?.ledger;
   const transfer = plan.actions.some((a) => a.ledger?.kind === "card_bill");
@@ -102,7 +102,10 @@ export function DailyFocus({ plan }: { plan: Plan }) {
   const fallback = envelopes.at(-1);
   function next() {
     if (fixed) return <Route to="/money#transfers">Check fixed payments before {shortDate(fixed.before)}</Route>;
-    if (pending) return <Route to="/money#transfers">Finish moving {inr(pending.amount_paise)} back</Route>;
+    if (pending) {
+      const home = plan.accounts.find((a) => a.account_id === pending.to_account_id)?.name ?? "your spending account";
+      return <Route to="/money#transfers">Move {inr(pending.amount_paise)} to {home}</Route>;
+    }
     if (offer)
       return (
         <button className={primary} type="button" onClick={() => setReview(offer)}>
@@ -147,8 +150,10 @@ export function DailyFocus({ plan }: { plan: Plan }) {
           {(over > 0 || datesOver > 0) && gap !== over && <p className="font-semibold">{inr(gap)} still needed for cards.</p>}
         </>
       )}
-      {other > 0 && (gap > 0 || over > 0 || datesOver > 0) && <p>{inr(other)} still needed for other commitments.</p>}
-      {datesGap > 0 && <p>Dates has {inr(plan.pots.dates!.left_paise)} ready to use.</p>}
+      {other > 0 && (gap > 0 || over > 0 || datesOver > 0) && (
+        <p>{datesGap === other ? `That leaves Dates ${inr(other)} short.` : `${inr(other)} still needed for other commitments.`}</p>
+      )}
+      {short && over > 0 && <p>Your allowance starts again on {shortDate(plan.period.until)}.</p>}
       {!short && over > 0 && (
         <p>
           {cards > 0 ? "There’s enough cash to cover the card. " : "No more cash needed for this. "}Your personal budget resets on{" "}
@@ -172,7 +177,7 @@ export function DailyFocus({ plan }: { plan: Plan }) {
             envelopes.map((e) => (
               <button key={e.id} type="button" className={option} onClick={() => select(e)}>
                 Preview using {e.name}
-                <span>{inr(e.saved_paise)} saved</span>
+                <span>{inr(e.funded_paise)} in it</span>
               </button>
             ))}
           <Link className={option} to="/money/transactions">

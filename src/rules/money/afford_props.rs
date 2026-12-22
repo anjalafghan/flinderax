@@ -139,3 +139,49 @@ fn named_saved(i: &PlanInput, p: &crate::rules::money::Plan, ask: &AffordAsk) ->
     }
     p.budget.goals.iter().find(|g| g.id == id).map_or(0, |g| g.saved_paise.max(0))
 }
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(128))]
+
+    /// Money on its way back is never offered twice (ruling 2026-12-22-left-to-spend): what fits
+    /// now without a step is there once every take back has landed, with everything it is needed for
+    /// already paid.
+    #[test]
+    fn prop_what_fits_now_is_there_once_the_money_lands(i in input(), price in 1i64..3_000_000) {
+        let p = plan(&i);
+        let v = afford(&i, &p, &AffordAsk { price_paise: price, when: When::Now, envelope_id: None, pay: Pay::Now });
+        if v.verdict == Verdict::FitsNow {
+            let mut landed = i.clone();
+            for t in p.wants.take_backs.iter().filter(|t| t.can_move) {
+                if let Ok(d) = decide(&landed, &p, &WantAction::MovedBack { take_back_id: t.id.clone() }, &mut String::new) {
+                    apply(&mut landed, &d.writes);
+                }
+            }
+            let after = plan(&landed);
+            prop_assert!(raw_free(&after) >= price, "{} fits, {} is there", price, raw_free(&after));
+        }
+    }
+
+    /// The steps of an answer really make it fit: once they are made and their money has landed,
+    /// the price is there to spend, so asking again never proposes more (S3-R35).
+    #[test]
+    fn prop_the_steps_make_it_fit(i in with_emis(), price in 1i64..3_000_000) {
+        let p = plan(&i);
+        let ask = AffordAsk { price_paise: price, when: When::Now, envelope_id: None, pay: Pay::Now };
+        let v = afford(&i, &p, &ask);
+        if v.verdict == Verdict::FitsIf {
+            let mut done = landed(&i, &p);
+            for (n, s) in v.steps.iter().enumerate() {
+                let now = plan(&done);
+                let writes = match s.kind {
+                    StepKind::Pause => decide(&done, &now, &WantAction::Pause { goal_id: s.goal_id.clone() }, &mut String::new).map(|d| d.writes),
+                    StepKind::TakeBack => take_back_writes(&done, &now, &s.goal_id, s.paise, &format!("step{n}")),
+                };
+                prop_assert!(writes.is_ok(), "{:?}: {:?}", s, writes);
+                apply(&mut done, &writes.unwrap_or_default());
+            }
+            let there = raw_free(&plan(&landed(&done, &plan(&done))));
+            prop_assert!(there.saturating_sub(held_now(&i, crate::rules::money::budget::money_month_for(&i, p.period.start))) >= price, "{} there for {}: {:?}", there, price, v);
+        }
+    }
+}

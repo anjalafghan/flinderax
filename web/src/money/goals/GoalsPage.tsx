@@ -12,10 +12,11 @@ import { usePlan } from "../api";
 import { inr, monthName } from "../format";
 import { useArchiveGoal, useArchivedGoals, useBoughtGoal, useContribute, useGoals, useSkipGoal, useUnarchiveGoal } from "./api";
 import { AwaitingLine, ForecastLine, FundingGaps } from "./Funding";
+import { ChevronDown } from "lucide-react";
 import { fundedPct, fundedText } from "./funded";
 import { GoalForm } from "./GoalForm";
 
-/** "₹40,000 of ₹1,20,000 saved · ₹20,000 a month", or "₹417.16 funded of ₹1,00,000 · …" when part of it is promised elsewhere. */
+/** "₹40,000 of ₹1,20,000 saved · ₹20,000 a month". */
 function goalLine(g: GoalOut): string {
   return g.this_month_paise > 0 ? `${fundedText(g.funding)} · ${inr(g.this_month_paise)} a month` : fundedText(g.funding);
 }
@@ -58,7 +59,9 @@ function ContributeForm({ goal, onDone }: { goal: GoalOut; onDone: () => void })
   );
 }
 
+/** One goal: what is saved, when it will be ready, and one thing to do. The rest is behind More. */
 function GoalItem({ goal, today }: { goal: GoalOut; today: string }) {
+  const [more, setMore] = useState(false);
   const [mode, setMode] = useState<"none" | "contribute" | "edit">("none");
   const archive = useArchiveGoal();
   const unarchive = useUnarchiveGoal();
@@ -85,7 +88,6 @@ function GoalItem({ goal, today }: { goal: GoalOut; today: string }) {
       <AwaitingLine f={goal.funding} />
       <Bar pct={pct} accent={goal.ready ? "emerald" : "ink"} />
       <ForecastLine f={goal.funding} />
-      {goal.protected && <p className="text-body-sm">Protected · explicit withdrawals only</p>}
       {goal.refill_left_paise > 0 && !goal.back_on_track_by && <p className="text-body-sm">{inr(goal.refill_left_paise)} left to refill · No refill date yet</p>}
       {goal.back_on_track_by && (
         <p className="m-0 text-body-sm text-foreground">
@@ -112,7 +114,7 @@ function GoalItem({ goal, today }: { goal: GoalOut; today: string }) {
         </div>
       )}
       {mode === "none" && (
-        <div className="flex flex-wrap gap-2 border-t border-separator pt-3">
+        <div className="flex flex-wrap gap-2">
           {goal.ready ? (
             <Button variant="solid" disabled={bought.isPending} onClick={() => bought.submit({ goal_id: goal.id })}>
               Bought it
@@ -122,6 +124,15 @@ function GoalItem({ goal, today }: { goal: GoalOut; today: string }) {
               Put money in
             </Button>
           )}
+          <Button variant="secondary" aria-label={`More for ${goal.name}`} aria-expanded={more} onClick={() => setMore(!more)}>
+            More
+            <ChevronDown aria-hidden size={16} className={more ? "rotate-180" : undefined} />
+          </Button>
+        </div>
+      )}
+      {mode === "none" && more && (
+        <div className="surface-enter flex flex-wrap gap-2 border-t border-separator pt-3">
+          {goal.protected && <p className="m-0 w-full text-body-sm text-muted-foreground">Kept safe: money only leaves it when you choose to take it out.</p>}
           <Button variant="secondary" aria-label={`Edit ${goal.name}`} onClick={() => setMode("edit")}>
             Edit
           </Button>
@@ -180,44 +191,45 @@ function coverWords(tenths: number | null): string {
   return `${n} ${tenths === 10 ? "month" : "months"}`;
 }
 
-/** The tiles over the list (the old Goals panel): emergency cover, what counts as saved, and the order goals fill in. */
+/** The tiles over the list: emergency cover and what is really saved. */
 function Summary({ out }: { out: GoalsOut }) {
   const s = out.summary;
-  const byId = new Map(out.goals.map((g) => [g.id, g]));
-  const order = s.fill_order.map((id) => byId.get(id)).filter((g): g is GoalOut => g !== undefined);
   return (
-    <>
-      <section aria-label="Goals summary" className="grid grid-cols-2 items-stretch gap-3">
-        <Kpi label="Emergency cover" dot="blue" value={coverWords(s.months_covered_tenths)} note="Accessible emergency money divided by monthly essentials. Review costs in Financial review." />
-        <Kpi
-          label="Funded"
-          dot="emerald"
-          value={inr(s.funded_paise)}
-          note={
-            s.funded_paise < s.saved_paise
-              ? `${inr(s.saved_paise)} allocated · ${inr(s.saved_paise - s.funded_paise)} awaiting funding`
-              : `of ${inr(s.target_paise)} across ${s.active} ${s.active === 1 ? "goal" : "goals"}`
-          }
-        />
-      </section>
-      {order.length > 0 && (
-        <Panel as="div" className="flex flex-col gap-3">
-          <SectionHead as="h3" id="fill-h" title="How goals fill" />
-          <p className="m-0 text-body-sm text-muted-foreground">
-            Safety money fills from your savings first, the most important first. Saving up for something takes a little of your own spending money each month. Skipped safety contributions stay in savings. Only an explicitly chosen withdrawal can draw on protected goals.
-          </p>
-          <ol aria-labelledby="fill-h" className="m-0 flex list-none flex-col divide-y divide-separator p-0">
-            {order.map((g, i) => (
-              <li key={g.id} className="flex items-center gap-3 py-2">
-                <span className="w-5 font-mono text-label-sm tabular-nums text-muted-foreground">{i + 1}</span>
-                <span className="min-w-0 flex-1 truncate text-body-sm text-foreground">{g.name}</span>
-                <span className="text-label-sm text-muted-foreground">{g.bucket === "needs" ? "Safety money" : "Saving up"}</span>
-              </li>
-            ))}
-          </ol>
-        </Panel>
-      )}
-    </>
+    <section aria-label="Goals summary" className="grid grid-cols-2 items-stretch gap-3">
+      <Kpi label="Emergency cover" dot="blue" value={coverWords(s.months_covered_tenths)} note="of your essential costs" />
+      <Kpi label="Saved" dot="emerald" value={inr(s.funded_paise)} note={`of ${inr(s.target_paise)} across ${s.active} ${s.active === 1 ? "goal" : "goals"}`} />
+    </section>
+  );
+}
+
+/** Which goal gets money first, for whoever asks; folded under the list. */
+function FillOrder({ out }: { out: GoalsOut }) {
+  const byId = new Map(out.goals.map((g) => [g.id, g]));
+  const order = out.summary.fill_order.map((id) => byId.get(id)).filter((g): g is GoalOut => g !== undefined);
+  if (order.length === 0) return null;
+  return (
+    <Panel as="div" className="py-2 md:py-3">
+      <details className="group">
+        <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 [&::-webkit-details-marker]:hidden">
+          <h3 id="fill-h" className="m-0 text-card-title text-foreground">
+            Which goal fills first
+          </h3>
+          <ChevronDown aria-hidden size={16} className="group-open:rotate-180" />
+        </summary>
+        <p className="m-0 py-2 text-body-sm text-muted-foreground">
+          Safety money fills from your savings first, the most important first. Saving up for something takes a little of your own spending money each month.
+        </p>
+        <ol aria-labelledby="fill-h" className="m-0 flex list-none flex-col divide-y divide-separator p-0">
+          {order.map((g, i) => (
+            <li key={g.id} className="flex items-center gap-3 py-2">
+              <span className="w-5 font-mono text-label-sm tabular-nums text-muted-foreground">{i + 1}</span>
+              <span className="min-w-0 flex-1 truncate text-body-sm text-foreground">{g.name}</span>
+              <span className="text-label-sm text-muted-foreground">{g.bucket === "needs" ? "Safety money" : "Saving up"}</span>
+            </li>
+          ))}
+        </ol>
+      </details>
+    </Panel>
   );
 }
 
@@ -232,7 +244,10 @@ export default function GoalsPage() {
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-col gap-6">
       <section aria-labelledby="goals-h" className="flex flex-col gap-3">
-        <SectionHead id="goals-h" title="Goals" note={goals.data ? `${list.length}` : undefined} />
+        {/* The page's own title above already says Goals. */}
+        <h2 id="goals-h" className="sr-only">
+          Your goals
+        </h2>
         {goals.error && (
           <p role="alert" className="m-0 text-body-sm text-accent-red">
             {goals.error.message}
@@ -257,6 +272,7 @@ export default function GoalsPage() {
             Add a goal
           </Button>
         )}
+        {goals.data && <FillOrder out={goals.data} />}
       </section>
       <ArchivedGoals />
     </div>

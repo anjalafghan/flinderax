@@ -9,6 +9,7 @@ import type { AffordAnswer, AffordBody, WantsOut } from "@/services/generated";
 import { cn } from "@/utils/cn";
 import { HowLine } from "../HowLine";
 import { inr } from "../format";
+import { SaveAnyway } from "../SaveAnyway";
 import { useAfford, useAffordApply, useBought } from "./api";
 import { Sheet } from "./Sheet";
 
@@ -183,6 +184,7 @@ function Answer({ answer, asked, onDone }: { answer: AffordAnswer; asked: Afford
         </button>
       )}
       {error && <p className="m-0 text-body-sm text-accent-red">{error.message}</p>}
+      <SaveAnyway write={apply} />
     </div>
   );
 }

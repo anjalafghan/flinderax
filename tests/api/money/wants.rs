@@ -179,6 +179,26 @@ async fn a_need_is_404_everywhere() {
 }
 
 #[tokio::test]
+async fn a_purchase_only_returns_the_cash_backing_the_envelope() {
+    let t = app_at(None, NOW).await;
+    let s = person(&t).await;
+    let p = seed(&t, &s).await;
+    let b = format!("{p}b");
+    // ₹20,000 for Freedom, ₹1,000 for A, ₹1,000 left for B's ₹3,000 allocation.
+    exec(&t, &s, &p, "UPDATE accounts SET balance_paise = 2200000, base_paise = 2200000 WHERE account_id = '{p}kotak'").await;
+    exec(&t, &s, &p, "UPDATE goals SET target_paise = 300000, repeat_months = 4 WHERE goal_id = '{p}b'").await;
+    let before = summary(&t, &s).await;
+    assert_eq!(goal(&before, &b)["ready"], false);
+    assert_eq!(goal(&before, &b)["status"], "awaiting_funding");
+    let out = ok(&t, &s, "/api/wants/bought", json!({"goal_id": b, "price_paise": 300_000, "paid_from": {"from": "spending"}})).await;
+    assert!(out["say"].as_str().unwrap().contains("Move ₹1,000"), "{out}");
+    let after = summary(&t, &s).await;
+    assert_eq!(goal(&after, &b)["saved_paise"], 0);
+    assert_eq!(earmark(&after, "Kotak", "to_move_back"), 100_000);
+    assert_eq!(balance(&t, &p, "kotak").await, 2_200_000);
+}
+
+#[tokio::test]
 async fn take_back_end_to_end() {
     let t = app_at(None, NOW).await;
     let s = person(&t).await;
@@ -209,6 +229,29 @@ async fn take_back_end_to_end() {
     assert_eq!(earmark(&moved, "Kotak", "to_move_back"), 0);
     // Moved once: again is refused.
     assert_eq!(post_as(&t, &s, "/api/wants/take-back/moved", json!({"take_back_id": id})).await.status, StatusCode::CONFLICT);
+}
+
+#[tokio::test]
+async fn one_paisa_lost_after_preview_refuses_the_transfer_without_writing() {
+    let t = app_at(None, NOW).await;
+    let s = person(&t).await;
+    let p = seed(&t, &s).await;
+    let b = format!("{p}b");
+    let shown = ok(&t, &s, "/api/wants/take-back/preview", json!({"goal_id": b, "amount_paise": 100_000})).await;
+    assert_eq!(shown["funded_paise"], 300_000);
+    // The allocation is unchanged, but after higher priority claims only ₹999.99 is left.
+    exec(&t, &s, &p, "UPDATE accounts SET balance_paise = 2199999, base_paise = 2199999 WHERE account_id = '{p}kotak'").await;
+    let before = summary(&t, &s).await;
+    let r = post_as(&t, &s, "/api/wants/take-back", json!({
+        "goal_id": b, "amount_paise": 100_000, "to_spending": true, "expect_saved_paise": shown["saved_now_paise"]
+    })).await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.text);
+    assert_eq!(summary(&t, &s).await, before);
+    let exact = ok(&t, &s, "/api/wants/take-back", json!({
+        "goal_id": b, "amount_paise": 99_999, "to_spending": true, "expect_saved_paise": shown["saved_now_paise"]
+    })).await;
+    assert_eq!(exact["take_backs"][0]["can_move"], true);
+    assert_eq!(earmark(&summary(&t, &s).await, "Kotak", "to_move_back"), 99_999);
 }
 
 #[tokio::test]
@@ -423,7 +466,9 @@ async fn just_over(t: &TestApp, s: &Session) -> i64 {
 async fn afford_apply_refuses_changed_steps() {
     let t = app_at(None, NOW).await;
     let s = person(&t).await;
-    seed(&t, &s).await;
+    let p = seed(&t, &s).await;
+    // Cash for the whole month, savings included, so personal money is really free.
+    exec(&t, &s, &p, "UPDATE accounts SET balance_paise = 20000000, base_paise = 20000000 WHERE account_id = '{p}hdfc'").await;
     let ask = json!({"amount_paise": just_over(&t, &s).await});
     let answer = ok(&t, &s, "/api/plan/afford", ask.clone()).await;
     assert_eq!(answer["verdict"], "fits_if", "{answer}");
@@ -440,6 +485,8 @@ async fn afford_apply_runs_the_steps() {
     let t = app_at(None, NOW).await;
     let s = person(&t).await;
     let p = seed(&t, &s).await;
+    // Cash for the whole month, savings included, so personal money is really free.
+    exec(&t, &s, &p, "UPDATE accounts SET balance_paise = 20000000, base_paise = 20000000 WHERE account_id = '{p}hdfc'").await;
     let price = just_over(&t, &s).await;
     let ask = json!({"amount_paise": price});
     let answer = ok(&t, &s, "/api/plan/afford", ask.clone()).await;
@@ -846,6 +893,8 @@ async fn a_take_back_waiting_to_move_counts_when_asked_again() {
     let t = app_at(None, NOW).await;
     let s = person(&t).await;
     let p = seed(&t, &s).await;
+    // Cash for the whole month, savings included, so personal money is really free.
+    exec(&t, &s, &p, "UPDATE accounts SET balance_paise = 20000000, base_paise = 20000000 WHERE account_id = '{p}hdfc'").await;
     // The month's move is made: no envelope can be paused, so the answer is a take back.
     move_month(&t, &s, &p).await;
     let ask = json!({"amount_paise": just_over(&t, &s).await});

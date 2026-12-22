@@ -35,11 +35,12 @@ Kotak ₹57,221.09 · cards ₹18,498.88 · bills ₹14,458.33 · Birthday and i
 
 ## When a goal is fully funded
 
-`rules/money/funding_ahead.rs` walks 60 pay periods on the engine's own `budget()` (`ahead::periods`, the same walk Afford uses). Income, fixed payments, the SIP, card EMIs ending, yearly bills' monthly shares, goal priorities (a goal that fills hands its share on), scheduled skips and repeating goals all behave as in the plan. After each period's move, every account is funded again in the order above. A goal is fully funded once its saved money reaches its target **and** the gap no longer falls on it.
+`rules/money/funding_ahead.rs` walks the current money month and 60 more using the engine's own `budget()` and `ahead::periods`. Income, fixed payments, the SIP, card EMIs ending, yearly bills' monthly shares, goal priorities (a goal that fills hands its share on), scheduled skips and repeating goals all behave as in the plan. After each period's move, every account is funded again in the order above. A goal is fully funded once its saved money reaches its target **and** the gap no longer falls on it.
 
 - A gap in the reserve closes only with money that arrives unearmarked: the plain savings the goals don't take (including a skipped need's share) and "Just spending" moved back. A goal's share raises its allocation and the balance alike, so it never closes a gap.
-- A spending account's shortfall is this pay period's: the walk treats it as refilled by payday, so a goal kept there is not held back for five years by it.
-- The walk assumes the monthly move is made in full, and holds the reserve's other promises (card money, set-asides, the treat jar) at today's figures. A yearly bill's share moves in and is paid out, so it leaves the gap where it was; its cost is already inside the budget the goals share.
+- A spending shortfall carries forward. From the next money month onward, only disposable income routed to that account can close it. The projection assumes that remaining personal money goes toward the shortfall after essentials, fixed commitments, EMIs, planned goals, the treat jar and the reserve move. Multiple spending accounts share that limit. No available pay means no projected refill.
+- A monthly envelope amount is a plan. The forecast protects amounts already moved and divides the remaining affordable allowance in priority order after Dates, fixed spending and instalments. Multiple paydays in one money month fund one monthly budget. The configured amounts stay unchanged.
+- The walk assumes scheduled pay arrives and the affordable moves are made. It holds the reserve's other promises (card money, set-asides, the treat jar) at today's figures. A yearly bill's share moves in and is paid out, so it leaves the gap where it was; its cost is already inside the budget the goals share.
 - **Behind this month is not late.** `status: behind` is this month's share against its pace. The forecast's outlook (`on_time`, `late`, `open`, `done`, `unknown`) is against its date. A goal behind this month but on course says so in one line and carries no fixes. A goal projected late gets "Move the date to {projected month}" (and `reached_by` is that month), then "Put in … more a month" and "Move it higher in the list"; one with no projected month gets the last two. `funding_ahead::say_fixes` is the only place these are written: `goal_plan` no longer works out `reached_by` or a behind goal's fixes from one month's share.
 - **No reliable date** (nothing goes in, the want has no date, or it isn't reached within 5 years) says so plainly. It never prints a far-off year.
 
@@ -53,7 +54,7 @@ For each account outside the spending pool that holds less than it promises (`pl
 2. **Move the gap in** (`transfer_paise`) from another account, only if the money really exists. 21 Dec: savings backup fully funded by Dec 2027.
 3. **Lower the allocation**: lower the goals the gap falls on to what is really there (`reduce`), with a minus amount in Put money in (a new contribution row, so history stays). This month's share is not re-paced (F-C1), so this month's savings stay plain savings. 21 Dec: Jan 2028, the same as waiting, since the same money has to be saved either way.
 
-Joy never moves money or lowers a goal by itself. The spending account's shortfall is left out here: it is this pay period's (`in_hand.short`, the daily check), payday refills it, and listing it twice would deduct it twice.
+Joy never moves money or lowers a goal by itself. The daily check already shows the spending shortfall in `in_hand.short`. Recovery leaves it there to avoid counting it twice.
 
 ## Where the figures are used
 
@@ -61,9 +62,11 @@ Joy never moves money or lowers a goal by itself. The spending account's shortfa
 - **Today**: the month line adds "the savings your goals don't take cover it by {month}". Kept money › Savings says the gap as "awaiting funding" and lists the reserve's earmarks in the order they are paid, with "₹417.16 of ₹23,844.44" where part awaits.
 - **Budget › Goals** reads funded money and the forecast.
 - **Financial review / emergency cover** counts the emergency fund's *funded* money. This replaces the household-planning ruling's "after any account deficit", which took the whole deficit off the emergency fund first, the opposite of the order above. On 21 Dec, emergency cover goes from ₹0 to ₹17,603.45.
-- **Afford** counts only an envelope's funded money, as money toward a price or as a take back.
+- A goal is ready to buy only when its funded money covers the target. A fully allocated goal with a shortfall awaits funding.
+- **Afford** counts only an envelope's funded money. A pending transfer counts only while the reserve still covers it in full. A transfer that already happened can still be confirmed after the bank balance falls.
+- **Pause** can return only the funded part of this period's move. **Bought** from spending or a card can request a transfer or hold only up to the funded amount. The rest of the allocation used by the purchase is released without moving cash. An actual reserve withdrawal is reconciled against its recorded debit because the balance already reflects it.
 - **Take back to spending** refuses more than the envelope's funded money (`WantRefusal::NotBacked`, 422 `amount_paise`): moving unfunded money would spend cash owed to cards and bills. Leaving it in savings is allowed; it only lowers the allocation, which closes the gap.
-- **Safe to Spend** is unchanged. It is the spending account's own free money. A reserve gap is recovered from savings the goals don't take, which are outside the personal allowance, so taking it off Safe to Spend would deduct the shortfall twice.
+- **Safe to Spend** is unchanged by a goal's gap. (Since 22 Dec, card money and bills the reserve can't cover do lower it: `2026-12-22-left-to-spend.md`, which also replaces the wording on the screens below.) It is the spending account's own free money. A reserve gap is recovered from savings the goals don't take, which are outside the personal allowance, so taking it off Safe to Spend would deduct the shortfall twice.
 - **Spare money** is unchanged. It was already zero while the reserve is short.
 - **Connector**: `money_summary` carries `funding`. `money_goals` carries each goal's `funding`, `accounts` and `recovery`. Both descriptions say awaiting money isn't there.
 

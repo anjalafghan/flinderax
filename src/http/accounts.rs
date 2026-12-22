@@ -15,6 +15,8 @@ use axum::{
 use serde::{Deserialize, Serialize};
 
 use crate::{
+    http::money::duplicates::{guard, Anyway, Refused},
+    rules::money::duplicates::{Record, RecordKind},
     db::{
         ledger::{self, BalanceSource},
         money::{checks, open_plan, settle::lower_undated_for},
@@ -229,7 +231,7 @@ pub struct NewAccountOut {
 
 /// `POST /api/account/create` (the old path): the account, and when a balance is typed, that
 /// figure as its real figure from now (`BalanceSource::Typed`; nothing to check it against yet).
-pub async fn create(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<NewAccount>) -> Result<Response, AppError> {
+pub async fn create(State(state): State<AppState>, Extension((user_id, _)): User, anyway: Anyway, Json(p): Json<NewAccount>) -> Result<Response, Refused> {
     let name = p.name.trim();
     if name.is_empty() || name.chars().count() > 60 {
         return Ok(invalid_field("name", "Give the account a name (up to 60 letters)."));
@@ -278,10 +280,12 @@ pub async fn create(State(state): State<AppState>, Extension((user_id, _)): User
     if let Some(payout) = &p.payout_account_id {
         let theirs: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM accounts WHERE account_id = ? AND user_id = ?)").bind(payout).bind(&user_id).fetch_one(&mut *tx).await?;
         if !theirs {
-            return Err(bad_request("payout_account_id is not one of your accounts"));
+            return Err(bad_request("payout_account_id is not one of your accounts").into());
         }
     }
     let account_id = nanoid::nanoid!();
+    let new = Record { digits: last4.clone(), ..Record::new(RecordKind::Account, &account_id, name, 0) };
+    guard(&mut tx, &state, &user_id, &new, anyway, "name").await?;
     sqlx::query(
         "INSERT INTO accounts (account_id, user_id, name, kind, role, institution, last_4_digits, locked, interest_bps, maturity_date, renewal, payout_account_id, purpose,
                                text_names, default_category)

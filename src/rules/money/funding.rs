@@ -150,9 +150,9 @@ impl FundingOut {
         self.goals.iter().find(|g| g.goal_id == id)
     }
 
-    /// What of goal `id`'s money is backed by cash (its saved money when the goal is not listed).
+    /// What of goal `id`'s money is backed by cash (zero without a funding record).
     pub fn funded_of(&self, id: &str, saved: i64) -> i64 {
-        self.goal(id).map_or(saved.max(0), |g| g.funded_paise).min(saved.max(0))
+        self.goal(id).map_or(0, |g| g.funded_paise).min(saved.max(0))
     }
 }
 
@@ -182,7 +182,7 @@ fn rank(kind: EarmarkKind, ref_id: Option<&str>, goals: &[GoalPlan]) -> (Funding
             None => (FundingTier::Planned, usize::MAX - 1),
         },
         EarmarkKind::TreatJar => (FundingTier::Planned, usize::MAX),
-        EarmarkKind::SavingsToMove => (FundingTier::Other, 0),
+        EarmarkKind::SavingsToMove | EarmarkKind::ReserveBills => (FundingTier::Other, 0),
         EarmarkKind::Dates => (FundingTier::Other, 1),
         EarmarkKind::LeftToSpend => (FundingTier::Other, 2),
         EarmarkKind::Locked => (FundingTier::Other, 3),

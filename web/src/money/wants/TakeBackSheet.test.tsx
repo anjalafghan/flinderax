@@ -45,6 +45,17 @@ describe("TakeBackSheet", () => {
     expect(sent.key).toBeTruthy();
   });
 
+  test("an amount beyond the funded balance can be released but never moved", async () => {
+    const f = fakeFetch({}, () => ({ ...preview, funded_paise: 41_716, text: "Only ₹417.16 is funded." }));
+    globalThis.fetch = f.fetch;
+    renderPage(<TakeBackSheet envelope={{ ...envelopeB, funded_paise: 41_716 }} onClose={() => {}} />);
+    fireEvent.change(screen.getByRole("textbox", { name: "How much" }), { target: { value: "2,000" } });
+    await screen.findByText("Only ₹417.16 is funded.");
+    expect(screen.queryByText(/Move ₹/)).toBeNull();
+    expect((screen.getByRole("button", { name: "Take it back to spend" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Leave it in savings" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
   test("a changed amount needs its own preview before confirming", async () => {
     const f = fakeFetch({}, (url, body) => (url === "/api/wants/take-back/preview" && (body as { amount: string }).amount === "2,000" ? preview : new Promise(() => {})));
     globalThis.fetch = f.fetch;

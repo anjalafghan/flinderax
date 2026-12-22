@@ -60,14 +60,14 @@ export class JoyClient {
 
   /**
    * POST to one of the few paths the connector may write (`writable`), always with an Idempotency-Key,
-   * so a retry or a second run is done once. Any other path is refused before a request is made.
+   * so a retry or a second run is done once. `anyway` saves what joy refused as entered twice. Any other path is refused before a request is made.
    */
-  async post(path: string, body: unknown, key: string): Promise<unknown> {
+  async post(path: string, body: unknown, key: string, anyway = false): Promise<unknown> {
     if (!writable(path)) throw new JoyError("That path cannot be written.");
     if (!key) throw new JoyError("A write needs an idempotency key.");
     return this.send(new URL(this.cfg.baseUrl + path), {
       method: "POST",
-      headers: { "content-type": "application/json", "idempotency-key": key },
+      headers: { "content-type": "application/json", "idempotency-key": key, ...(anyway ? { "x-add-anyway": "1" } : {}) },
       body: JSON.stringify(body),
     });
   }
@@ -83,7 +83,10 @@ export class JoyClient {
     if (!res.ok) {
       const why = await res
         .json()
-        .then((b) => (b as { message?: string } | null)?.message)
+        .then((b) => {
+          const { message, code } = (b ?? {}) as { message?: string; code?: string };
+          return code === "duplicate" ? `${message} Ask the person: if both are real, call again with add_anyway.` : message;
+        })
         .catch(() => undefined);
       throw new JoyError(why || `The joy server answered ${res.status}.`, res.status);
     }

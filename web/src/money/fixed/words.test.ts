@@ -22,7 +22,7 @@ const base: CommitmentOut = {
   end_month: null,
   spread: false,
   card_id: null,
-  paused_until: null,
+  paused_until: null, emi: false,
 };
 
 describe("fixed payment words", () => {

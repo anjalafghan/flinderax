@@ -11,6 +11,7 @@ import type { CommitmentOut } from "@/services/generated";
 import { cn } from "@/utils/cn";
 import { paiseToInput } from "@/utils/money";
 import { useAccounts, useCards } from "../api";
+import { SaveAnyway } from "../SaveAnyway";
 import { CategoryOptions } from "../transactions/CategoryOptions";
 import { todayIst } from "@/utils/day";
 import { useCreateCommitment, useUpdateCommitment, type CommitmentBody } from "./api";
@@ -78,8 +79,9 @@ export function PaymentForm({ payment, onDone }: { payment?: CommitmentOut; onDo
   // What is wrong with the typing, found before anything is sent: the input and its words.
   const [typed, setTyped] = useState<{ field: Field; message: string } | null>(null);
 
-  // The server's refusal, placed beside its field (422), else under the form.
-  const refused = write.error ? (write.error instanceof ApiError && write.error.status === 422 ? errorField(write.error.message, fieldOf(write.error)) : { field: null, message: write.error.message }) : null;
+  // The server's refusal, placed beside its field (422), else under the form. One that looks entered
+  // twice goes under the form too: this form is long, and the choice it offers is down there.
+  const refused = write.error ? (write.error instanceof ApiError && write.error.status === 422 && !write.twice ? errorField(write.error.message, fieldOf(write.error)) : { field: null, message: write.error.message }) : null;
   const errorFor = (f: Field) => (typed?.field === f ? typed.message : refused?.field === f ? refused.message : null);
 
   const submit = (e: FormEvent) => {
@@ -280,6 +282,7 @@ export function PaymentForm({ payment, onDone }: { payment?: CommitmentOut; onDo
           <button type="submit" className={cn(pillClass, tall, "px-5")} disabled={write.isPending}>
             {write.isPending ? "Saving…" : payment ? "Save" : "Add"}
           </button>
+          <SaveAnyway write={write} />
           <button type="button" className={cn(pillClass, tall, "px-5")} onClick={onDone}>
             Cancel
           </button>

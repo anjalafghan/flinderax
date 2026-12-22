@@ -26,6 +26,7 @@ const FEATURES: Feature[] = [
   // Today's boxes (office travel, donation and travel only show once there is such a payment or spend)
   ["see the Goals box", "Today", null, [], btn(/^Goals:/)],
   ["see the Savings box", "Today", null, [], btn(/^Savings:/)],
+  ["see where the money is", "Today", null, [], (p) => p.getByRole("main").getByRole("list", { name: "What it is kept for" })],
   // Money
   ["read a bank text", "Money", "Overview", [], btn("Read")],
   ["say what money that came in was", "Money", "Overview", [], btn("Save it")],
@@ -44,11 +45,11 @@ const FEATURES: Feature[] = [
   ["edit a fixed payment", "Money", "Budget", [{ link: "Fixed payments" }], btn("Edit")],
   ["delete a fixed payment", "Money", "Budget", [{ link: "Fixed payments" }], btn("Delete")],
   ["add a goal", "Money", "Budget", [{ link: "Goals" }], btn("Add a goal")],
-  ["edit a goal", "Money", "Budget", [{ link: "Goals" }], btn("Edit Emergency")],
+  ["edit a goal", "Money", "Budget", [{ link: "Goals" }, { button: "More for Emergency" }], btn("Edit Emergency")],
   ["put money in a goal", "Money", "Budget", [{ link: "Goals" }], btn("Put money in Emergency")],
-  ["archive a goal", "Money", "Budget", [{ link: "Goals" }], btn("Archive Emergency")],
+  ["archive a goal", "Money", "Budget", [{ link: "Goals" }, { button: "More for Emergency" }], btn("Archive Emergency")],
   // The seed's Kotak is ₹6,839 short: what of it is funded and the ways it closes (ruling 2026-12-21-funded-money).
-  ["see what of savings is funded and how a gap closes", "Money", "Budget", [{ link: "Goals" }], (p) => p.getByRole("main").getByRole("list", { name: "Ways to close Kotak's gap" })],
+  ["see what of savings is funded and how a gap closes", "Money", "Budget", [{ link: "Goals" }, { button: "Ways to close it" }], (p) => p.getByRole("main").getByRole("list", { name: "Ways to close Kotak's gap" })],
   ["add income", "Money", "Budget", [{ link: "Pay and settings" }], btn("Add income")],
   ["edit income", "Money", "Budget", [{ link: "Pay and settings" }], btn("Edit Salary")],
   ["remove income", "Money", "Budget", [{ link: "Pay and settings" }], btn("Remove Salary")],
@@ -70,6 +71,8 @@ const FEATURES: Feature[] = [
   ["sign out", "Me", "Settings", [], btn("Sign out")],
   // Us
   ["add a person", "Us", "People", [], btn("Add person")],
+  // Last: its sheet stays open over the page.
+  ["ask from Today whether you can afford something", "Today", null, [{ button: "Can I afford…?" }], (p) => p.getByRole("dialog", { name: "Can I afford…?" })],
 ];
 
 async function from_today(page: Page, place: Feature[1], tab: string | null, steps: Step[]) {
@@ -227,6 +230,39 @@ test.describe("every feature is reachable by tapping from Today", () => {
     await tall(refile);
     await refile.click();
     await expect(page.getByText("No imported rows changed.")).toBeVisible();
+  });
+
+  test("entered twice: a card's EMI typed again as a fixed payment is refused; a payment typed and sent by the bank is found from Today", async ({ page }) => {
+    await register(page, uniqueName("twice"));
+    await seedGold(page.request);
+    const card = await post(page, "/api/card/create", { card_name: "Example Card", card_bank: "HDFC", card_primary_color: [0, 0, 0], card_secondary_color: [255, 255, 255], last_4_digits: "7420" });
+    await post(page, "/api/card/emi/create", { card_id: card.card_id, label: "AC", monthly: "3,815", remaining_principal: "11,000", months_left: 3 });
+    const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+    await post(page, "/api/ingest/transactions/create", { occurred_on: today, direction: "debit", amount: "20", merchant: "Chaiwala", category: "food", card_id: card.card_id });
+    await post(page, "/api/ingest/parse", { text: `Spent Rs.20.00 On HDFC Bank Card 7420 At CHAIWALA On ${today}:00:00:02 Not You?` });
+    await page.goto("/");
+
+    await from_today(page, "Money", "Budget", [{ link: "Fixed payments" }]);
+    await expect(page.getByText("The EMI on the card's page: one entry, counted once.")).toBeVisible();
+    await page.getByRole("button", { name: "Add a fixed payment" }).click();
+    const add = page.getByRole("form", { name: "Add a fixed payment" });
+    await add.getByLabel("Name").fill("AC EMI");
+    await add.getByLabel("Amount (₹)").fill("3,815");
+    await add.getByLabel("Day of the month").fill("13");
+    await add.getByRole("button", { name: "Add", exact: true }).click();
+    await expect(add.getByRole("alert")).toHaveText("This looks like the EMI “AC” on Example Card, ₹3,815 a month, which is already here. Adding both would count it twice.");
+    await tall(add.getByRole("button", { name: "Both are real, save" }));
+    await add.getByRole("button", { name: "Cancel" }).click();
+    await expect(page.getByRole("heading", { name: "AC EMI" })).toHaveCount(0);
+
+    await page.getByRole("link", { name: "joy, today" }).first().click();
+    await page.getByRole("link", { name: "1 thing looks entered twice" }).click();
+    const pair = page.getByRole("article", { name: "₹20 looks recorded twice" });
+    await tall(pair.getByRole("button", { name: "Both are real" }));
+    await tall(pair.getByRole("button", { name: "Remove the one typed by hand" }));
+    await pair.getByRole("button", { name: "Remove the one typed by hand" }).click();
+    await pair.getByRole("button", { name: "Tap again to remove it" }).click();
+    await expect(pair).toHaveCount(0);
   });
 
   test("batch A: add a card, its settings, a charge not posted yet, and delete it (refused while it pays a payment)", async ({ page }) => {

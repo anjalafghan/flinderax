@@ -28,8 +28,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sqlx::SqliteConnection;
 
-use super::{begin_write_settled, finish_write};
+use super::{begin_write_settled, duplicates::{guard, Anyway, Refused}, finish_write};
 use crate::{
+    rules::money::duplicates::{Record, RecordKind},
     db::money::{
         goals::{self as goals_db, GoalWrite},
         plan_for, settled,
@@ -251,7 +252,7 @@ fn saved_in(plan: &Plan, id: &str) -> i64 {
 }
 
 /// `POST /api/wants/afford/apply`.
-pub async fn afford_apply(State(state): State<AppState>, Extension((user_id, _)): User, Json(b): Json<AffordApply>) -> Result<Response, AppError> {
+pub async fn afford_apply(State(state): State<AppState>, Extension((user_id, _)): User, anyway: Anyway, Json(b): Json<AffordApply>) -> Result<Response, Refused> {
     let (mut tx, mut s) = begin_write_settled(&state, &user_id).await?;
     let ask = match ask_of(&b.ask, &s.input) {
         Ok(a) => a,
@@ -259,7 +260,7 @@ pub async fn afford_apply(State(state): State<AppState>, Extension((user_id, _))
     };
     let now = answer(&s.input, &s.plan, &ask);
     if now.steps != b.steps {
-        return Err(AppError(StatusCode::CONFLICT, "The answer has changed: look again".into()));
+        return Err(AppError(StatusCode::CONFLICT, "The answer has changed: look again".into()).into());
     }
     let say = match now.verdict {
         Verdict::FitsIf => {
@@ -283,7 +284,7 @@ pub async fn afford_apply(State(state): State<AppState>, Extension((user_id, _))
             said.join(". ")
         }
         Verdict::FitsLater => {
-            let Some(e) = now.new_envelope.clone() else { return Err(internal("FitsLater without an envelope")) };
+            let Some(e) = now.new_envelope.clone() else { return Err(internal("FitsLater without an envelope").into()) };
             match e.goal_id.as_deref() {
                 Some(id) => {
                     let writes = [
@@ -314,13 +315,14 @@ pub async fn afford_apply(State(state): State<AppState>, Extension((user_id, _))
                         repeat_months: None,
                         hold: "move",
                     };
+                    guard(&mut tx, &state, &user_id, &Record::new(RecordKind::Goal, &goal_id, name, e.target_paise), anyway, "name").await?;
                     goals_db::insert_goal(&mut tx, &user_id, &goal_id, &g, state.now()).await?;
                     goals_db::set_monthly(&mut tx, &goal_id, Some(e.monthly_paise)).await?;
                     format!("{name} saves {} a month", crate::rules::money::how::format_inr(e.monthly_paise))
                 }
             }
         }
-        _ => return Err(AppError(StatusCode::BAD_REQUEST, "Nothing to apply".into())),
+        _ => return Err(AppError(StatusCode::BAD_REQUEST, "Nothing to apply".into()).into()),
     };
     let plan = finish_write(&state, &user_id, tx).await?;
     Ok(Json(WantsDone { wants: plan.wants, say }).into_response())

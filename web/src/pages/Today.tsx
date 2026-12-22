@@ -10,6 +10,7 @@ import { Hero } from "@/money/pots/Hero";
 import { ReviewLink } from "@/money/planning/ReviewLink";
 import { KeptMoney } from "@/money/pots/KeptMoney";
 import { SafeHero } from "@/money/pots/SafeHero";
+import { Standing } from "@/money/pots/Standing";
 import { Freshness } from "@/money/pots/Freshness";
 import { DailyFocus } from "@/money/daily/DailyFocus";
 import { SavingsDip } from "@/money/pots/SavingsDip";
@@ -75,7 +76,9 @@ export default function TodayPage() {
                 <NextStep plan={plan} />
                 <Freshness account={bank} updatedAt={query.dataUpdatedAt} />
               </SafeHero>
-              <Alerts alerts={today.data?.alerts ?? []} />
+              <Standing plan={plan} />
+              {/* The card above already says what the accounts are short of. */}
+              <Alerts alerts={(today.data?.alerts ?? []).filter((a) => a.kind !== "gap" || !plan.standing?.short_text)} />
               <div className="flex flex-col gap-3">
                 <button
                   type="button"

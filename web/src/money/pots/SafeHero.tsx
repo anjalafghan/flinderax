@@ -51,6 +51,9 @@ export function SafeHero({ plan, children }: { plan: Plan; children?: React.Reac
           <span><strong>{inr(plan.per_week.paise)}</strong> / week</span>
         </div>
       )}
+      {plan.safe_to_spend.paise > 0 && !plan.daily && (
+        <p className="m-0 text-body-md text-foreground">You can spend all of it. Bills, savings and Dates are already taken out.</p>
+      )}
       {children}
       <details className="group border-t border-separator">
         <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between text-label-md text-foreground">

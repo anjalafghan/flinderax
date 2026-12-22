@@ -45,6 +45,11 @@ export function refusalField(e: unknown): string | null {
   return typeof f === "string" ? f : null;
 }
 
+/** Whether the server refused a save because it looks like something already here (`code` of its body). */
+export function isDuplicate(e: unknown): boolean {
+  return e instanceof ApiError && (e.data as { code?: unknown } | null)?.code === "duplicate";
+}
+
 type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
 /** Extra request options: headers merged over the defaults (an Idempotency-Key, say). */

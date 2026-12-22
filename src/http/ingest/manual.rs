@@ -17,13 +17,13 @@ use time::Duration;
 
 use super::{Done, MAX_MANUAL_AGE_DAYS, signed};
 use crate::{
-    db::{ledger, money::tap_links},
+    db::{ledger, money::{duplicates, tap_links}},
     http::{
         auth::User,
         error::{AppError, not_found, unprocessable},
-        money::{begin_write_settled, finish_write},
+        money::{begin_write_settled, duplicates::{keep_both, Anyway, Refused}, finish_write},
     },
-    rules::dates::parse_ymd,
+    rules::{dates::{parse_ymd, parse_ymd_prefix}, money::{calendar::short_date, how::format_inr}},
     state::AppState,
     validate::{paise_from_text, positive_amount},
 };
@@ -93,22 +93,22 @@ fn given(id: &Option<String>) -> Option<&str> {
 }
 
 /// `POST /api/ingest/transactions/create`: a cash payment or a card entry typed by hand.
-pub async fn create(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<CreateTxn>) -> Result<Json<Created>, AppError> {
+pub async fn create(State(state): State<AppState>, Extension((user_id, _)): User, anyway: Anyway, Json(p): Json<CreateTxn>) -> Result<Json<Created>, Refused> {
     let (day, amount, merchant) = checked(&p, state.today())?;
     let (account_id, card_id) = (given(&p.account_id), given(&p.card_id));
     if account_id.is_some() && card_id.is_some() {
-        return Err(unprocessable("Give an account or a card, not both."));
+        return Err(unprocessable("Give an account or a card, not both.").into());
     }
     let (mut tx, _) = begin_write_settled(&state, &user_id).await?;
     let account = match (account_id, card_id) {
         (Some(a), _) => match ledger::account(&mut *tx, &user_id, a).await? {
-            None => return Err(not_found("Account not found")),
+            None => return Err(not_found("Account not found").into()),
             Some(acct) if acct.takes_manual_entries() => Some(a.to_string()),
-            Some(_) => return Err(unprocessable("Bank payments arrive by text or statement; add a cash one, or import the statement.")),
+            Some(_) => return Err(unprocessable("Bank payments arrive by text or statement; add a cash one, or import the statement.").into()),
         },
         (None, Some(c)) => {
             if !ledger::owns_card(&mut *tx, &user_id, c).await? {
-                return Err(not_found("Card not found"));
+                return Err(not_found("Card not found").into());
             }
             None
         }
@@ -126,7 +126,18 @@ pub async fn create(State(state): State<AppState>, Extension((user_id, _)): User
         card_id,
     };
     let now = state.now();
+    let twin = duplicates::typed_already(&mut tx, &row).await?;
+    if let Some(t) = &twin && !anyway.0 {
+        let who = t.merchant.as_deref().map(|m| format!(" ({m})")).unwrap_or_default();
+        let how = if t.manual { "typed by hand" } else { "from the bank" };
+        let when = parse_ymd_prefix(&t.on).map(short_date).unwrap_or_default();
+        let message = format!("{}{who} on {when} is already here, {how}. Adding it again would count it twice.", format_inr(amount));
+        return Err(Refused::Duplicate { message, field: "amount" });
+    }
     let txn_id = ledger::insert_manual(&mut tx, &row, now).await?;
+    if let Some(t) = twin {
+        keep_both(&mut tx, &state, &user_id, &txn_id, &[t.txn_id]).await?;
+    }
     if let Some(acct) = &account {
         let at = ledger::entry_instant(day, now, state.utc_offset_minutes);
         ledger::add_hand_move(&mut tx, acct, signed(&p.direction, amount), &at, &txn_id, now).await?;

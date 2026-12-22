@@ -55,13 +55,28 @@ life_line: string, };
 
 export type Alert = { kind: AlertKind, count: number, text: string, to: string, };
 
-export type AlertKind = "gap" | "question" | "texts" | "did_it_happen";
+export type AlertKind = "gap" | "question" | "texts" | "did_it_happen" | "duplicates";
 
 export type WeekBrief = { gym_days: number, gym_target: number, healthy_days: number, healthy_target: number, within_means: boolean, money_tracked: boolean, met: number, run: number, 
 /**
  * Anything ticked this week yet.
  */
 ticked: boolean, };
+
+export type RecordKind = "payment" | "goal" | "account" | "card" | "income" | "transaction";
+
+export type DuplicateSide = { name: string, detail: string, to: string, };
+
+export type DuplicatePair = { key: string, kind: RecordKind, text: string, sides: Array<DuplicateSide>, 
+/**
+ * "Remove the one on 1 Oct": joy can take the extra bank row out itself. None: it is changed on
+ * its own page.
+ */
+remove: string | null, };
+
+export type DuplicateChoice = "both_real" | "remove";
+
+export type DuplicateAnswer = { key: string, choice: DuplicateChoice, };
 
 export type MonthReview = { start: string, end: string, 
 /**
@@ -571,7 +586,12 @@ money_in: Array<MoneyInOut>, daily?: DailyCheck,
  * first; each goal's projected fully-funded month and how a gap closes (ruling
  * 2026-12-21-funded-money). The forecasts and recovery are worked out on the final pass.
  */
-funding: FundingOut, };
+funding: FundingOut, 
+/**
+ * What the accounts hold, split by what it is kept for, and what is promised beyond it
+ * (ruling 2026-12-22-left-to-spend). Worked out on the final pass.
+ */
+standing: Standing, };
 
 export type PeriodOut = { 
 /**
@@ -737,7 +757,7 @@ ready_by: string | null,
  */
 back_on_track_by: string | null, protected: boolean, emergency: boolean, refill_left_paise: number, };
 
-export type GoalStatus = "done" | "on_track" | "behind" | "open" | "skipped" | "waiting";
+export type GoalStatus = "done" | "awaiting_funding" | "on_track" | "behind" | "open" | "skipped" | "waiting";
 
 export type GoalBucket = "needs" | "wants";
 
@@ -807,7 +827,7 @@ line: string, status: EnvelopeStatus, this_month_paise: number, moved_this_perio
 /**
  * Starts over this many months after it is bought.
  */
-repeat_months: number | null, };
+repeat_months: number | null, funded_paise: number, };
 
 export type MonthChoice = { value: string, word: string, };
 
@@ -837,7 +857,7 @@ text: string,
  * Moved, but a Kotak debit answered as something else keeps the bank from showing it (S3-R29):
  * the answer and the tap disagree. Set by the loader, which decides it as the links are.
  */
-blocked: Blocked | null, };
+blocked: Blocked | null, can_move: boolean, };
 
 export type WantAction = { "action": "reorder", goal_ids: Array<string>, } | { "action": "monthly", goal_id: string, monthly_paise: number | null, } | { "action": "pause", goal_id: string, } | { "action": "resume", goal_id: string, } | { "action": "take_back", goal_id: string, amount_paise: number, to_spending: boolean, expect_saved_paise: number, } | { "action": "cancel_take_back", take_back_id: string, } | { "action": "bought", goal_id: string, price_paise: number, paid_from: PaidFrom, } | { "action": "moved_back", take_back_id: string, };
 
@@ -851,7 +871,7 @@ saved_now_paise: number, saved_after_paise: number, ready_before: string | null,
 /**
  * "Take ₹2,000 from Shoes? Shoes is ready in January, not December."
  */
-text: string, from_account: string, to_account: string, };
+text: string, from_account: string, to_account: string, funded_paise: number, };
 
 export type WantsDone = { 
 /**
@@ -1015,7 +1035,7 @@ export type HeldPart = { kind: HeldKind,
  */
 label: string, paise: number, ref_id: string | null, };
 
-export type HeldKind = "fixed" | "cards" | "tapped" | "early_pay" | "goals" | "savings" | "money_in" | "dates" | "allowance";
+export type HeldKind = "fixed" | "cards" | "tapped" | "early_pay" | "goals" | "savings" | "money_in" | "reserve_bills" | "dates" | "allowance";
 
 export type FixedOut = { commitment_id: string, label: string, 
 /**
@@ -1072,7 +1092,7 @@ export type Earmark = { kind: EarmarkKind, label: string, paise: number,
  */
 ref_id: string | null, };
 
-export type EarmarkKind = "need_goal" | "envelope" | "to_move_back" | "treat_jar" | "bill_set_aside" | "fixed_payments" | "card_money" | "card_money_to_move" | "tapped_not_seen" | "early_pay" | "savings_to_move" | "dates" | "left_to_spend" | "locked";
+export type EarmarkKind = "need_goal" | "envelope" | "to_move_back" | "treat_jar" | "bill_set_aside" | "fixed_payments" | "card_money" | "card_money_to_move" | "tapped_not_seen" | "early_pay" | "savings_to_move" | "reserve_bills" | "dates" | "left_to_spend" | "locked";
 
 export type Gap = { paise: number, 
 /**
@@ -1363,6 +1383,28 @@ recovery: Array<GapRecovery>,
  * How many pay periods ahead the forecast looks.
  */
 horizon_months: number, };
+
+export type Standing = { 
+/**
+ * Every account's balance, an overdrawn one counting as nothing. The parts add up to it.
+ */
+have_paise: number, 
+/**
+ * Above zero only, `Spend` always.
+ */
+parts: Array<StandingPart>, 
+/**
+ * Promised beyond what the accounts hold (each account's gap, added up).
+ */
+short_paise: number, 
+/**
+ * What that falls on and when it closes, in one or two sentences; empty when nothing is short.
+ */
+short_text: string, };
+
+export type StandingKind = "spend" | "bills" | "dates" | "savings" | "moving" | "later" | "locked";
+
+export type StandingPart = { kind: StandingKind, paise: number, };
 
 export type AccountFunding = { account_id: string, name: string, balance_paise: number, allocated_paise: number, 
 /**
@@ -1928,7 +1970,11 @@ card_id: string | null,
 /**
  * `2027-01`: paused up to and including that month.
  */
-paused_until: string | null, };
+paused_until: string | null, 
+/**
+ * A card's EMI, the same record as on the card's page: one entry, counted once.
+ */
+emi: boolean, };
 
 export type IncomeOut = { income_id: string, label: string, amount_paise: number, day_of_month: number, account_id: string | null, };
 

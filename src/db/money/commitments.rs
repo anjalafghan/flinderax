@@ -269,12 +269,15 @@ pub struct CommitmentOut {
     pub card_id: Option<String>,
     /// `2027-01`: paused up to and including that month.
     pub paused_until: Option<String>,
+    /// A card's EMI, the same record as on the card's page: one entry, counted once.
+    pub emi: bool,
 }
 
 pub async fn list_commitments(conn: &mut SqliteConnection, user_id: &str) -> sqlx::Result<Vec<CommitmentOut>> {
     sqlx::query_as(
         "SELECT commitment_id, label, amount_paise, day_of_month, account_id, category, bucket, frequency, due_month, every_months,
-                first_month, waiting_from, to_account_id, active, start_month, end_month, spread, card_id, paused_until
+                first_month, waiting_from, to_account_id, active, start_month, end_month, spread, card_id, paused_until,
+                EXISTS (SELECT 1 FROM card_emis e WHERE e.emi_id = commitment_id) AS emi
            FROM commitments WHERE user_id = ? ORDER BY day_of_month, rowid",
     )
     .bind(user_id)
@@ -377,6 +380,11 @@ pub async fn stored_cadence(conn: &mut SqliteConnection, user_id: &str, id: &str
         .bind(user_id)
         .fetch_optional(conn)
         .await
+}
+
+/// The card a fixed payment is an EMI on: its name. `None` when it is not a card's EMI.
+pub async fn emi_card(conn: &mut SqliteConnection, id: &str) -> sqlx::Result<Option<String>> {
+    sqlx::query_scalar("SELECT c.card_name FROM card_emis e JOIN cards c ON c.card_id = e.card_id WHERE e.emi_id = ?").bind(id).fetch_optional(conn).await
 }
 
 /// The account that pays card `card_id`'s bill, when the card is `user_id`'s: `None` when it is not

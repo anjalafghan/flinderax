@@ -178,7 +178,10 @@ fn pots_without_dates_or_reserve() {
 fn month_line_leads_with_good_then_first_fix() {
     let mut rich = owner_shape();
     rich.accounts[0].balance += 5_000_000;
-    assert!(plan(&rich).month_line.contains("unfunded"));
+    // Savings still short of cash: nothing is left to spend, and it says what the money is for.
+    let short = plan(&rich);
+    assert!(short.cash.alloc_unfunded > 0 && short.safe_to_spend.paise == 0);
+    assert!(short.month_line.starts_with("₹0 left for you"), "{}", short.month_line);
     rich.accounts[0].balance += 1_000_000;
     let fine = plan(&rich);
     let d = fine.pots.dates.unwrap();
@@ -231,7 +234,7 @@ fn a_date_in_goals_sets_the_refill_pace_the_line_points_at() {
 #[test]
 fn month_line_overspent_says_when_the_allowance_starts_again() {
     let mut rich = owner_shape();
-    rich.accounts[0].balance += 5_000_000;
+    rich.accounts[0].balance += 6_000_000;
     let mut p = plan(&rich);
     p.spending.overspend_paise = 123_400;
     p.month_line = month_line(&p);

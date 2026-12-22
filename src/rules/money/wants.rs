@@ -12,7 +12,7 @@
 //!   an unknown id or a goal put away is [`WantRefusal::NotAnEnvelope`] (404, as an unknown id).
 //!   "Bought" from the reserve answers the withdrawal through Stage 2's own validation, and refuses
 //!   when the rest is more than the reserve's free money, so no need goal is ever dipped (F-I11).
-//! * **Pause** is a skip. After the month's move the money moved comes back out as a `pause` take
+//! * **Pause** is a skip. After the month's move only funded money comes back out as a `pause` take
 //!   back, waiting to move back to the spending account (E2). Either way a dated target moves a
 //!   month later, and Resume moves it back (F-I3 b).
 //!
@@ -22,7 +22,6 @@ use serde::{Deserialize, Serialize};
 use time::Date;
 
 use super::calendar::{add_months, clamped, first_of_month, month_word};
-use super::envelopes::ready_month;
 use super::goals::GoalPlan;
 use super::how::format_inr;
 use super::input::{Accounts, GoalBucket, GoalIn, PlanInput, TakeBackIn, TakeBackReason};
@@ -207,6 +206,8 @@ pub struct TakeBackPreview {
     pub text: String,
     pub from_account: String,
     pub to_account: String,
+    // A larger amount may only be released in place, never transferred.
+    pub funded_paise: i64,
 }
 
 /// The live envelope `id` and the plan's figures for it.
@@ -284,10 +285,14 @@ pub fn decide(input: &PlanInput, plan: &Plan, action: &WantAction, new_id: &mut 
             // After the month's move, what was moved comes back out, to move back (E2); never more
             // than it holds.
             let moved = g.moved_this_period().min(p.saved_paise).max(0);
-            let say = if moved > 0 {
-                writes.push(WantWrite::AddContribution { goal_id: goal_id.clone(), amount: -moved, on: input.today, note: PAUSED });
-                writes.push(WantWrite::AddTakeBack { take_back: new_take_back(input, new_id, goal_id, TakeBackReason::Pause, moved, true) });
-                format!("{} is paused this month. Move {} from {reserve_name} to {spend_name}", g.name, format_inr(moved))
+            // Pause only returns the backed portion. Resume reverses precisely that take-back.
+            let backed = moved.min(plan.funding.funded_of(goal_id, p.saved_paise));
+            let say = if backed > 0 {
+                writes.push(WantWrite::AddContribution { goal_id: goal_id.clone(), amount: -backed, on: input.today, note: PAUSED });
+                writes.push(WantWrite::AddTakeBack { take_back: new_take_back(input, new_id, goal_id, TakeBackReason::Pause, backed, true) });
+                format!("{} is paused this month. Move {} from {reserve_name} to {spend_name}", g.name, format_inr(backed))
+            } else if moved > 0 {
+                format!("{} is paused this month. No funded money can move back.", g.name)
             } else {
                 format!("{} is paused this month: its share is yours to spend", g.name)
             };
@@ -324,12 +329,15 @@ pub fn decide(input: &PlanInput, plan: &Plan, action: &WantAction, new_id: &mut 
             }
             // Leaving it in savings only lowers what it is allocated; moving it spends cash, so no
             // more than is funded (ruling 2026-12-21-funded-money).
-            if *to_spending && *amount_paise > plan.funding.funded_of(goal_id, p.saved_paise) {
+            let funded = plan.funding.funded_of(goal_id, p.saved_paise);
+            if *to_spending && *amount_paise > funded {
                 return Err(WantRefusal::NotBacked);
             }
             let amount = format_inr(*amount_paise);
             let say = if *to_spending {
                 format!("Move {amount} from {reserve_name} to {spend_name}, then say you moved it")
+            } else if *amount_paise > funded {
+                format!("Released {amount} from {}. No money moved.", g.name)
             } else {
                 // M14: left in savings is final.
                 format!("{amount} of {} stays in {reserve_name} as savings. This is final: it can't be moved back later", g.name)
@@ -368,14 +376,18 @@ pub fn decide(input: &PlanInput, plan: &Plan, action: &WantAction, new_id: &mut 
     }
 }
 
-/// "Bought": the envelope pays what it holds, the rest comes from the spending account or (paid
+/// "Bought": the envelope pays what it can back, the rest comes from the spending account or (paid
 /// from the reserve) is a want from savings; then it starts over or is put away.
 fn bought(input: &PlanInput, plan: &Plan, goal_id: &str, price: i64, paid_from: &PaidFrom, new_id: &mut dyn FnMut() -> String) -> Result<Decision, WantRefusal> {
     let (g, p) = envelope(input, plan, goal_id)?;
     if price <= 0 {
         return Err(WantRefusal::PriceMismatch);
     }
-    let from_envelope = price.min(p.saved_paise).max(0);
+    // A reserve withdrawal is already in the bank balance. Reconcile it using the
+    // original allocation, without treating the post-debit balance as pre-debit cash.
+    let allocated = price.min(p.saved_paise).max(0);
+    let backed = plan.funding.funded_of(goal_id, p.saved_paise);
+    let from_envelope = if matches!(paid_from, PaidFrom::Reserve { .. }) { allocated } else { price.min(backed) };
     let mut writes = Vec::new();
     let say = match paid_from {
         PaidFrom::Spending => {
@@ -428,10 +440,22 @@ fn bought(input: &PlanInput, plan: &Plan, goal_id: &str, price: i64, paid_from: 
             format!("Bought {}: {} from savings is answered", g.name, format_inr(price))
         }
     };
+    // Retire the purchase's unfunded allocation too, so a repeating goal starts its
+    // next cycle correctly. This part never creates a transfer or a card hold.
+    let released = allocated - from_envelope;
+    if released > 0 {
+        writes.push(WantWrite::AddContribution { goal_id: goal_id.to_string(), amount: -released, on: input.today, note: BOUGHT });
+        writes.push(WantWrite::AddTakeBack { take_back: new_take_back(input, new_id, goal_id, TakeBackReason::Bought, released, false) });
+    }
+    let say = if !matches!(paid_from, PaidFrom::Reserve { .. }) && price > from_envelope {
+        format!("{say}. The envelope did not cover {} of the purchase.", format_inr(price - from_envelope))
+    } else {
+        say
+    };
     let next = restart(input, g);
     // M3 / S3-R35: a one-off envelope bought for less than it holds is put away; its rest stays in
     // the reserve as savings, and the owner is told.
-    let rest = p.saved_paise.saturating_sub(from_envelope);
+    let rest = backed.saturating_sub(from_envelope);
     let say = if matches!(next, WantWrite::Archive { .. }) && rest > 0 {
         format!("{say}. The {} left in {} stays in {} as savings", format_inr(rest), g.name, names(input).0)
     } else {
@@ -471,26 +495,30 @@ fn dips_a_need(input: &PlanInput, plan: &Plan, writes: &[WantWrite]) -> bool {
 }
 
 
-/// When an envelope is full, holding `held`: at its set monthly amount (`ready_month`), else its
-/// date (the pace follows it).
-fn ready_when(g: &GoalIn, p: &GoalPlan, held: i64, today: Date) -> Option<Date> {
-    match g.monthly {
-        Some(m) => ready_month(g.target, held, m, today, g.skipped),
-        None => p.ready_by,
-    }
-}
-
 /// What taking `amount` out of envelope `goal_id` changes (the confirm sheet).
 pub fn preview(input: &PlanInput, plan: &Plan, goal_id: &str, amount: i64) -> Result<TakeBackPreview, WantRefusal> {
     let (g, p) = envelope(input, plan, goal_id)?;
     if amount < 1 || amount > p.saved_paise {
         return Err(WantRefusal::AmountOutOfRange);
     }
-    // What it holds toward its ready month: before this period, less draws and this period's take
-    // backs (F-C1); the new take back comes off it.
-    let held = g.saved_before.saturating_sub(p.drawn_paise.min(g.saved_before.max(0))).saturating_sub(g.taken_back);
-    let ready_before = ready_when(g, p, held, input.today);
-    let ready_after = ready_when(g, p, held.saturating_sub(amount), input.today);
+    let funded_paise = plan.funding.funded_of(goal_id, p.saved_paise);
+    // Rehearse the same transfer on a copy. A monthly rate alone cannot tell us
+    // when the envelope refills if pay is missing or other goals take priority.
+    let ready_before = p.ready_by;
+    let ready_after = if funded_paise >= p.saved_paise {
+        let action = WantAction::TakeBack {
+            goal_id: goal_id.to_string(),
+            amount_paise: amount,
+            to_spending: true,
+            expect_saved_paise: p.saved_paise,
+        };
+        let decision = decide(input, plan, &action, &mut || "preview".into())?;
+        let mut after = input.clone();
+        apply(&mut after, &decision.writes);
+        super::plan(&after).budget.goals.iter().find(|g| g.id == goal_id).and_then(|g| g.ready_by)
+    } else {
+        None
+    };
     let ask = format!("Take {} from {}?", format_inr(amount), g.name);
     let month = |d: Date| month_word(d, input.today);
     // S3-R30: one that follows its date stays on its date and asks more a month from next month.
@@ -509,11 +537,22 @@ pub fn preview(input: &PlanInput, plan: &Plan, goal_id: &str, amount: i64) -> Re
         (Some(b), Some(a)) if b == a => format!("{ask} {} is still ready in {}{pace}.", g.name, month(a)),
         (Some(b), Some(a)) => format!("{ask} {} is ready in {}, not {}.", g.name, month(a), month(b)),
         (_, Some(a)) => format!("{ask} {} is ready in {}.", g.name, month(a)),
-        (Some(_), None) => format!("{ask} With nothing a month, {} won't fill again.", g.name),
+        (Some(_), None) => format!("{ask} {} has no projected refill date on the current plan.", g.name),
         (None, None) => ask,
+    };
+    let (text, ready_before, ready_after) = if funded_paise < p.saved_paise {
+        let text = if amount > funded_paise {
+            format!("Only {} is funded. You can release {} in savings without a transfer.", format_inr(funded_paise), format_inr(amount))
+        } else {
+            format!("Take {} from {}? Up to {} will remain funded after the transfer.", format_inr(amount), g.name, format_inr(funded_paise - amount))
+        };
+        (text, None, None)
+    } else {
+        (text, ready_before, ready_after)
     };
     let (from_account, to_account) = names(input);
     Ok(TakeBackPreview {
+        funded_paise,
         goal_id: g.id.clone(),
         name: g.name.clone(),
         amount_paise: amount,

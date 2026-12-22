@@ -8,7 +8,7 @@ import { inr, shortDate } from "./format";
 import { heldWords } from "./words";
 
 /**
- * Free to spend, then the money in hand said as what it is held for (O-1), each held part a button
+ * Safe to spend, then the money in hand said as what it is held for (O-1), each held part a button
  * that opens what is behind it (the fixed payments one by one, O-2); a week's worth and payday.
  */
 export function Headline({ plan }: { plan: Plan }) {
@@ -16,9 +16,9 @@ export function Headline({ plan }: { plan: Plan }) {
   const h = plan.in_hand;
   const [open, setOpen] = useState<HeldPart | null>(null);
   return (
-    <Panel aria-labelledby="safe-h" className="surface-enter flex flex-col gap-3">
+    <Panel aria-labelledby="safe-h" className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 id="safe-h" className="text-section-title">Free to spend</h1>
+        <h1 id="safe-h" className="text-section-title">Safe to spend</h1>
         <Eyebrow dot={plan.status === "red" ? "red" : plan.status === "yellow" ? "amber" : "emerald"}>
           {plan.period.next_income && plan.period.next_income.arrives !== plan.period.until ? "New budget" : "Payday"} · {shortDate(plan.period.until)}
         </Eyebrow>

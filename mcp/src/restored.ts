@@ -20,6 +20,7 @@ interface NewTxn {
   card_id?: string;
   alert_id?: string;
   occurrence?: number;
+  add_anyway?: boolean;
 }
 
 /** Today in India (`2026-12-16`). */
@@ -60,7 +61,7 @@ export function registerRestored(ctx: Ctx) {
       write: true,
       fallback: "Could not add the transaction.",
       description:
-        "Add one transaction typed by hand (source 'manual', its category locked). Give the amount in rupees as written (\"1,250.50\"); joy turns it into paise. Say what paid when the person says it: account_id (money_accounts; a cash account moves its balance) or card_id (money_cards; a record only, the card's statement confirms it). A bank, FD or RD account is refused: its statement will bring the row. With neither, it goes on the only cash account. Pass alert_id when it comes from money_unrecognized: the alert is cleared once it is saved. A hand entry's category is locked, so always give one (ask the person if unsure). Identical calls add once: for two real identical spends on one day, or to add again one deleted in the app today, pass occurrence 2. Ask the person before calling this.",
+        "Add one transaction typed by hand (source 'manual', its category locked). Give the amount in rupees as written (\"1,250.50\"); joy turns it into paise. Say what paid when the person says it: account_id (money_accounts; a cash account moves its balance) or card_id (money_cards; a record only, the card's statement confirms it). A bank, FD or RD account is refused: its statement will bring the row. With neither, it goes on the only cash account. Pass alert_id when it comes from money_unrecognized: the alert is cleared once it is saved. A hand entry's category is locked, so always give one (ask the person if unsure). Identical calls add once: for two real identical spends on one day, or to add again one deleted in the app today, pass occurrence 2. joy refuses one that looks like a payment already here: add_anyway true only when joy said it is already here and the person says both are real. Ask the person before calling this.",
       input: {
         occurred_on: day,
         direction: z.enum(["debit", "credit"]),
@@ -71,6 +72,7 @@ export function registerRestored(ctx: Ctx) {
         card_id: z.string().min(1).max(80).optional(),
         alert_id: z.string().min(1).max(80).optional(),
         occurrence: z.number().int().min(1).max(50).optional(),
+        add_anyway: z.boolean().optional(),
       },
     },
     async (t: NewTxn) => {
@@ -80,8 +82,8 @@ export function registerRestored(ctx: Ctx) {
       if (t.account_id !== undefined) body.account_id = t.account_id;
       if (t.card_id !== undefined) body.card_id = t.card_id;
       // Keyed by what it says (and the alert), so a retry or a second identical call adds once.
-      const words = [t.alert_id ?? "", t.occurred_on, t.direction, t.amount_rupees.replace(/[,\s₹]/g, ""), (t.merchant ?? "").trim().toLowerCase(), t.account_id ?? "", t.card_id ?? "", t.occurrence ?? 1];
-      const saved = (await client.post("/api/ingest/transactions/create", body, `mcp-add:${await shortHash(words.join("|"))}`)) as { txn_id?: string };
+      const words = [t.alert_id ?? "", t.occurred_on, t.direction, t.amount_rupees.replace(/[,\s₹]/g, ""), (t.merchant ?? "").trim().toLowerCase(), t.account_id ?? "", t.card_id ?? "", t.occurrence ?? 1, ...(t.add_anyway ? ["anyway"] : [])];
+      const saved = (await client.post("/api/ingest/transactions/create", body, `mcp-add:${await shortHash(words.join("|"))}`, t.add_anyway || (t.occurrence ?? 1) > 1)) as { txn_id?: string };
       const done = `Added ${saved.txn_id ?? "the transaction"}.`;
       if (!t.alert_id) return done;
       if (!canClear) return `${done} This token can't clear the inbox, so the alert stays until it expires.`;

@@ -144,6 +144,7 @@ function Row({
         <p className="m-0 font-mono text-body-sm tabular-nums">{scheduleLine(c)}</p>
         <p className="m-0 text-body-sm text-muted-foreground">{categoryLabel(c.category)}</p>
         {paidBy && <p className="m-0 text-body-sm text-muted-foreground">{paidBy}</p>}
+        {c.emi && <p className="m-0 text-body-sm text-muted-foreground">The EMI on the card's page: one entry, counted once.</p>}
         {tags.length > 0 && (
           <div className="flex flex-wrap gap-1.5 pt-1">
             {tags.map((t) => (

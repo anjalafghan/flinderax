@@ -270,8 +270,11 @@ async fn the_same_key_creates_once() {
     assert_eq!((first.status, again.status), (StatusCode::OK, StatusCode::OK), "{}", again.text);
     assert_eq!(first.json["txn_id"], again.json["txn_id"], "the replay names the same row");
     assert_eq!((rows_of(&t, &s).await, balance(&t, &cash).await.0), (1, -12_000));
-    // A new key is a new payment.
-    send("tea-2").await;
+    // A new key is a new payment, which looks like the first until the person says both are real.
+    let r = send("tea-2").await;
+    assert_eq!((r.status, r.json["code"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some("duplicate")), "{}", r.text);
+    assert_eq!(rows_of(&t, &s).await, 1);
+    t.call(Method::POST, CREATE, &[("authorization", &s.bearer()), ("idempotency-key", "tea-2"), ("x-add-anyway", "1")], Some(tea("120", Some(&cash)))).await;
     assert_eq!((rows_of(&t, &s).await, balance(&t, &cash).await.0), (2, -24_000));
 }
 

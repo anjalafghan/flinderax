@@ -18,8 +18,9 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 
-use super::{begin_write, finish_write};
+use super::{begin_write, duplicates::{guard, Anyway, Refused}, finish_write};
 use crate::{
+    rules::{dates::month_key_of, money::duplicates::{Record, RecordKind}},
     db::money::{
         commitments::{self as db, load_commitments, CommitmentOut, CommitmentWrite, IncomeOut, PlanSettings, Table},
         moves::account_is_theirs,
@@ -233,7 +234,7 @@ fn resolve_cadence(p: &CommitmentPayload, frequency: &str, current: Option<(i64,
 }
 
 /// Checks, resolves and writes a fixed payment (on update, what it leaves out keeps the stored value).
-pub(crate) async fn save_commitment(state: &AppState, user_id: &str, p: &CommitmentPayload, id: &str, create: bool) -> Result<(), AppError> {
+pub(crate) async fn save_commitment(state: &AppState, user_id: &str, p: &CommitmentPayload, id: &str, create: bool, anyway: Anyway) -> Result<(), Refused> {
     check_commitment(p)?;
     let (mut tx, _) = begin_write(state, user_id).await?;
     let current = if create {
@@ -255,13 +256,13 @@ pub(crate) async fn save_commitment(state: &AppState, user_id: &str, p: &Commitm
     let active = p.active.or(current.as_ref().map(|c| c.2)).unwrap_or(true);
     let spread = p.spread.or(current.as_ref().map(|c| c.5)).unwrap_or(false);
     if p.spread == Some(true) && frequency != "monthly" {
-        return Err(unprocessable("Only a monthly payment can be paid through the month"));
+        return Err(unprocessable("Only a monthly payment can be paid through the month").into());
     }
     let (every_months, first_month) = resolve_cadence(p, &frequency, current.as_ref().map(|c| (c.3, c.4.clone())))?;
     // A card holds a payment's money month by month until its bill (S6-T11): a yearly or
     // every-few-months one would drift, so only a monthly one can be paid by a card for now.
     if card_id.is_some() && (frequency != "monthly" || every_months != 1) {
-        return Err(unprocessable("Only monthly payments can be paid by a card for now"));
+        return Err(unprocessable("Only monthly payments can be paid by a card for now").into());
     }
     let w = CommitmentWrite {
         label: p.label.trim(),
@@ -283,10 +284,16 @@ pub(crate) async fn save_commitment(state: &AppState, user_id: &str, p: &Commitm
         card_id: card_id.as_deref(),
         paused_until: paused_until.as_deref(),
     };
+    // One that is switched off or already over counts nothing, so it can't count anything twice.
+    if active && w.end_month.is_none_or(|end| end >= month_key_of(state.today()).as_str()) {
+        let months = (w.start_month.and_then(parse_year_month), w.end_month.and_then(parse_year_month));
+        let new = Record { months, emi_on: db::emi_card(&mut tx, id).await?, ..Record::new(RecordKind::Payment, id, w.label, w.amount_paise) };
+        guard(&mut tx, state, user_id, &new, anyway, "label").await?;
+    }
     if create {
         db::insert_commitment(&mut tx, user_id, id, &w, state.now()).await?;
     } else if !db::update_commitment(&mut tx, user_id, id, &w).await? {
-        return Err(not_found("Commitment not found"));
+        return Err(not_found("Commitment not found").into());
     } else {
         // A card EMI ended here stays ended on the card (m2).
         crate::db::money::commitments::sync_card_emi(&mut tx, user_id, id, w.end_month, false).await?;
@@ -325,22 +332,26 @@ fn commitment_field(msg: &str) -> Option<&'static str> {
 }
 
 /// A 422 from the fixed payment checks, naming its input when it has one.
-pub(crate) fn with_field(e: AppError) -> Response {
+pub(crate) fn with_field(e: Refused) -> Response {
+    let e = match e {
+        Refused::App(e) => e,
+        twice => return twice.into_response(),
+    };
     match (e.0, commitment_field(&e.1)) {
         (StatusCode::UNPROCESSABLE_ENTITY, Some(field)) => invalid_field(field, e.1),
         _ => e.into_response(),
     }
 }
 
-pub async fn commitment_create(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<CommitmentPayload>) -> Result<Json<IdOut>, Response> {
+pub async fn commitment_create(State(state): State<AppState>, Extension((user_id, _)): User, anyway: Anyway, Json(p): Json<CommitmentPayload>) -> Result<Json<IdOut>, Response> {
     let id = nanoid::nanoid!();
-    save_commitment(&state, &user_id, &p, &id, true).await.map_err(with_field)?;
+    save_commitment(&state, &user_id, &p, &id, true, anyway).await.map_err(with_field)?;
     Ok(Json(IdOut { id, status: true }))
 }
 
-pub async fn commitment_update(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<CommitmentPayload>) -> Result<Json<Done>, Response> {
+pub async fn commitment_update(State(state): State<AppState>, Extension((user_id, _)): User, anyway: Anyway, Json(p): Json<CommitmentPayload>) -> Result<Json<Done>, Response> {
     let id = p.commitment_id.clone().ok_or_else(|| unprocessable("commitment_id is required").into_response())?;
-    save_commitment(&state, &user_id, &p, &id, false).await.map_err(with_field)?;
+    save_commitment(&state, &user_id, &p, &id, false, anyway).await.map_err(with_field)?;
     Ok(DONE)
 }
 
@@ -434,42 +445,48 @@ pub struct IncomePayload {
     pub account_id: Option<String>,
 }
 
-async fn save_income(state: &AppState, user_id: &str, p: IncomePayload, id: &str, create: bool) -> Result<(), AppError> {
+async fn save_income(state: &AppState, user_id: &str, p: IncomePayload, id: &str, create: bool, anyway: Anyway) -> Result<(), Refused> {
     check_label(&p.label)?;
     let amount_paise = typed_amount(p.amount.as_deref(), p.amount_paise)?;
     check_day(p.day_of_month, "day_of_month")?;
     let (mut tx, _) = begin_write(state, user_id).await?;
     if !create && !db::income_is_theirs(&mut tx, user_id, id).await? {
-        return Err(not_found("Income source not found"));
+        return Err(not_found("Income source not found").into());
     }
     accounts_are_theirs(&mut tx, user_id, [p.account_id.as_deref(), None]).await?;
     let i = IncomeOut { income_id: id.into(), label: p.label.trim().into(), amount_paise, day_of_month: p.day_of_month, account_id: p.account_id };
+    let new = Record { day: Some(i.day_of_month), ..Record::new(RecordKind::Income, id, &i.label, i.amount_paise) };
+    guard(&mut tx, state, user_id, &new, anyway, "label").await?;
     if create {
         db::insert_income(&mut tx, user_id, &i, state.now()).await?;
     } else if !db::update_income(&mut tx, user_id, &i).await? {
-        return Err(not_found("Income source not found"));
+        return Err(not_found("Income source not found").into());
     }
     finish_write(state, user_id, tx).await?;
     Ok(())
 }
 
 /// A 422 about the amount names its input.
-fn income_field(e: AppError) -> Response {
+fn income_field(e: Refused) -> Response {
+    let e = match e {
+        Refused::App(e) => e,
+        twice => return twice.into_response(),
+    };
     if e.0 == StatusCode::UNPROCESSABLE_ENTITY && e.1.starts_with("The amount") {
         return invalid_field("amount", e.1);
     }
     e.into_response()
 }
 
-pub async fn income_create(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<IncomePayload>) -> Result<Json<IdOut>, Response> {
+pub async fn income_create(State(state): State<AppState>, Extension((user_id, _)): User, anyway: Anyway, Json(p): Json<IncomePayload>) -> Result<Json<IdOut>, Response> {
     let id = nanoid::nanoid!();
-    save_income(&state, &user_id, p, &id, true).await.map_err(income_field)?;
+    save_income(&state, &user_id, p, &id, true, anyway).await.map_err(income_field)?;
     Ok(Json(IdOut { id, status: true }))
 }
 
-pub async fn income_update(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<IncomePayload>) -> Result<Json<Done>, Response> {
+pub async fn income_update(State(state): State<AppState>, Extension((user_id, _)): User, anyway: Anyway, Json(p): Json<IncomePayload>) -> Result<Json<Done>, Response> {
     let id = p.income_id.clone().ok_or_else(|| unprocessable("income_id is required").into_response())?;
-    save_income(&state, &user_id, p, &id, false).await.map_err(income_field)?;
+    save_income(&state, &user_id, p, &id, false, anyway).await.map_err(income_field)?;
     Ok(DONE)
 }
 

@@ -20,6 +20,7 @@ pub mod card_spend;
 pub mod cards;
 pub mod cash;
 pub mod daily;
+pub mod duplicates;
 pub mod earmarks;
 pub mod envelopes;
 pub mod funding;
@@ -40,6 +41,7 @@ pub mod recurring;
 pub mod replay;
 pub mod spare;
 pub mod spending;
+pub mod standing;
 pub mod tap_cover;
 pub mod transfers;
 pub mod treat_jar;
@@ -136,6 +138,9 @@ pub struct Plan {
     /// first; each goal's projected fully-funded month and how a gap closes (ruling
     /// 2026-12-21-funded-money). The forecasts and recovery are worked out on the final pass.
     pub funding: funding::FundingOut,
+    /// What the accounts hold, split by what it is kept for, and what is promised beyond it
+    /// (ruling 2026-12-22-left-to-spend). Worked out on the final pass.
+    pub standing: standing::Standing,
 }
 
 pub fn plan(input: &PlanInput) -> Plan {
@@ -152,10 +157,11 @@ pub fn plan_unforecast(input: &PlanInput) -> Plan {
 /// One plan of `input` as it stands (answers already worked into its draws).
 pub(crate) fn plan_once(input: &PlanInput) -> Plan {
     let period = Period::of(input.today, &input.incomes);
-    let budget = budget::budget(input, budget::period_money_month(&period, input));
+    let mut budget = budget::budget(input, budget::period_money_month(&period, input));
     let accts = Accounts::of(&input.accounts);
     let seen = spending::spend_seen(input, period.start, input.today);
-    let out = Outflows::of(input, &accts, &period, &seen);
+    let mut out = Outflows::of(input, &accts, &period, &seen);
+    out.owed = earmarks::owed_short(input, &accts, &period, &out, &budget);
     let bills = CardBills::of(&input.cards);
     let card_charge = bills.charge(accts.have_reserve());
     let spending = spending::spending_of(input, &period, &budget, &seen, out.wants_in_period);
@@ -181,16 +187,6 @@ pub(crate) fn plan_once(input: &PlanInput) -> Plan {
         goals: &budget.goals,
         funds: &funds,
     });
-    let actions = actions::actions(&ActionsIn {
-        input,
-        period: &period,
-        accts: &accts,
-        from_spending: out.from_spending,
-        bills: &bills,
-        budget: &budget,
-        cash: &cash,
-        accounts: &accounts,
-    });
     let idle = if spending.tracked { cash.safe_cash.saturating_sub(spending.left_paise).max(0) } else { 0 };
     let dates_pot = order::dates_pot(input);
     let order = order::steps(&StepsIn {
@@ -204,7 +200,32 @@ pub(crate) fn plan_once(input: &PlanInput) -> Plan {
     });
     let spare = spare_of(input, &accts, &budget, &accounts, &funds);
     let funding = funding::funding(&accounts, &budget.goals);
-    let wants = envelopes::wants(input, &budget);
+    // Keep the allocation and pace intact. Purchase readiness requires actual cash.
+    for (g, f) in budget.goals.iter_mut().zip(&funding.goals) {
+        if f.funded_paise < g.target_paise {
+            g.ready = false;
+            if g.status == GoalStatus::Done {
+                g.status = GoalStatus::AwaitingFunding;
+            }
+            if f.awaiting_paise > 0 {
+                g.ready_by = None; // Only the funding forecast can give a date here.
+            }
+        }
+    }
+    let wants = envelopes::wants(input, &budget, &funding);
+
+    let actions = actions::actions(&ActionsIn {
+        input,
+        period: &period,
+        accts: &accts,
+        from_spending: out.from_spending,
+        owed_at: out.owed_at(&cash),
+        bills: &bills,
+        budget: &budget,
+        cash: &cash,
+        accounts: &accounts,
+        take_backs: &wants.take_backs,
+    });
 
     let mut plan = Plan {
         today: input.today,
@@ -247,6 +268,7 @@ pub(crate) fn plan_once(input: &PlanInput) -> Plan {
         money_in: money_in::outs(input),
         daily: None,
         funding,
+        standing: Default::default(),
     };
     plan.pots = pots::pots(&plan, &input.goals);
     plan.pots.segments = pots::segments(&plan, &spending::spent_by_category(input, &plan.spending, plan.period.start, input.today));
@@ -263,6 +285,7 @@ pub(crate) fn with_week(input: &PlanInput, mut p: Plan, forecast: bool) -> Plan 
     if forecast {
         funding_ahead::fill(input, &mut p);
     }
+    p.standing = standing::standing(&p);
     p.week = crate::rules::week::out::week_out(input, &p.budget, &period, unlocked);
     p
 }
@@ -321,6 +344,9 @@ fn spare_of(input: &PlanInput, accts: &Accounts, budget: &Budget, accounts: &[Ac
 pub(crate) mod test_fixtures;
 #[cfg(test)]
 mod golden;
+#[cfg(test)]
+#[path = "protect_tests.rs"]
+mod protect_tests;
 #[cfg(test)]
 #[path = "plan_tests.rs"]
 mod plan_tests;

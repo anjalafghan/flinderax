@@ -24,6 +24,8 @@ fn goal_mut<'a>(i: &'a mut PlanInput, id: &str) -> &'a mut GoalIn {
 /// Shoes: ₹6,000, nothing saved, wished for by `by`, on 10 Dec 2026.
 fn shoes(by: Date, monthly: Option<i64>) -> PlanInput {
     let mut i = gold();
+    // Cover the fixture's ₹6,839 reserve gap to isolate the scheduled pace.
+    i.accounts[1].balance += 683_900;
     i.goals.push(GoalIn { monthly, ..want("shoes", 6_000, 0, Some(by)) });
     i
 }
@@ -45,6 +47,17 @@ fn the_wants_lines_add_up() {
     assert_eq!(w.allowance_paise + w.back_paise, w.dates_paise + w.envelopes_paise + w.wants_listed_paise + w.personal.paise);
     let rows: Vec<(&str, i64, i64, EnvelopeStatus)> = w.envelopes.iter().map(|e| (e.name.as_str(), e.position, e.this_month_paise, e.status)).collect();
     assert_eq!(rows, [("Want A", 1, 253_200, EnvelopeStatus::Filling), ("Want B", 2, 253_200, EnvelopeStatus::Filling)]);
+}
+
+#[test]
+fn reserve_shortfall_delays_the_envelope_even_before_its_first_contribution() {
+    let mut i = shoes(date!(2027 - 06 - 01), Some(200_000));
+    i.accounts[1].balance -= 683_900;
+    let p = plan(&i);
+    let e = envelope(&p.wants, "shoes");
+    assert_eq!(e.ready_by, Some(date!(2027 - 07 - 01)));
+    assert_eq!(e.ready_by, p.funding.goal("shoes").unwrap().forecast.funded_by);
+    assert!(!e.line.contains("February"));
 }
 
 #[test]
@@ -85,6 +98,7 @@ fn an_envelope_says_waiting_ready_and_paused() {
     let mut i = gold();
     i.goals.push(GoalIn { monthly: Some(0), ..want("zero", 6_000, 0, None) });
     i.goals.push(want("undated", 6_000, 0, None));
+    i.accounts[1].balance += 2_000_000; // This case has cash for the entire envelope.
     i.goals.push(want("full", 6_000, 6_000, None));
     i.goals.push(GoalIn { skipped: true, ..want("paused", 6_000, 0, Some(date!(2027 - 06 - 01))) });
     let w = plan(&i).wants;
@@ -294,6 +308,7 @@ fn an_envelope_says_its_line() {
     let late = envelope(&plan(&shoes(date!(2027 - 01 - 01), Some(200_000))).wants, "shoes").clone();
     assert_eq!(late.line, "Ready in February; ₹3,000 a month makes January");
     let mut j = gold();
+    j.accounts[1].balance += 2_000_000;
     j.goals.push(want("full", 6_000, 6_000, None));
     j.goals.push(want("undated", 6_000, 0, None));
     let w = plan(&j).wants;

@@ -75,7 +75,7 @@ export function registerPayments(ctx: Ctx) {
       write: true,
       fallback: "Could not save that fixed payment.",
       description:
-        "Add a fixed payment, or change one (give commitment_id from money_summary or the payments list; what you leave out stays). amount_rupees as typed ('3,815'); bucket: needs, wants or savings (a card EMI is savings, paid by its card); category as the app files it (a card-paid want's swipes of that category pay it down); paid by an account (paid_by_account_id) or a card (paid_by_card_id, monthly payments only), not both; spread true for a budget paid in bits through the month by debits of its category (office travel; monthly only); end_month '2027-01' is its last payment; paused_until '2027-01' counts nothing through that month ('' clears); active false switches it off (the list shows it Paused, nothing is kept for it), true back on. Ask the person first.",
+        "Add a fixed payment, or change one (give commitment_id from money_summary or the payments list; what you leave out stays). amount_rupees as typed ('3,815'); bucket: needs, wants or savings (a card EMI is savings, paid by its card); category as the app files it (a card-paid want's swipes of that category pay it down); paid by an account (paid_by_account_id) or a card (paid_by_card_id, monthly payments only), not both; spread true for a budget paid in bits through the month by debits of its category (office travel; monthly only); end_month '2027-01' is its last payment; paused_until '2027-01' counts nothing through that month ('' clears); active false switches it off (the list shows it Paused, nothing is kept for it), true back on. add_anyway true only when joy said it is already here and the person says both are real. Ask the person first.",
       input: {
         commitment_id: z.string().min(1).max(80).optional(),
         label: z.string().min(1).max(80).optional(),
@@ -90,6 +90,7 @@ export function registerPayments(ctx: Ctx) {
         paused_until: z.union([ym, z.literal("")]).optional(),
         spread: z.boolean().optional(),
         active: z.boolean().optional(),
+        add_anyway: z.boolean().optional(),
       },
     },
     async (a: {
@@ -106,6 +107,7 @@ export function registerPayments(ctx: Ctx) {
       paused_until?: string;
       spread?: boolean;
       active?: boolean;
+      add_anyway?: boolean;
     }) => {
       if (a.paid_by_account_id && a.paid_by_card_id) throw new JoyError("A payment is paid by an account or a card, not both.");
       const change: Record<string, unknown> = {};
@@ -130,13 +132,13 @@ export function registerPayments(ctx: Ctx) {
         const { amount_paise, ...kept } = asStored(await stored(a.commitment_id));
         // A new amount stands in for the stored one (the server takes one of them).
         const body = { ...kept, ...(change.amount === undefined ? { amount_paise } : {}), ...change };
-        await client.post("/api/plan/commitment/update", body, `mcp-payment:${crypto.randomUUID()}`);
+        await client.post("/api/plan/commitment/update", body, `mcp-payment:${crypto.randomUUID()}`, a.add_anyway);
         return `Saved ${body.label}.`;
       }
       for (const [k, name] of [["label", "label"], ["amount", "amount_rupees"], ["day_of_month", "day"]] as const)
         if (change[k] === undefined) throw new JoyError(`A new payment needs ${name}.`);
       // Keyed by what it adds, so a retry of the same call adds one (m6).
-      const res = (await client.post("/api/plan/commitment/create", change, `mcp-payment-new:${await shortHash(JSON.stringify(change))}`)) as { id?: string };
+      const res = (await client.post("/api/plan/commitment/create", change, `mcp-payment-new:${await shortHash(JSON.stringify(change) + (a.add_anyway ? "|anyway" : ""))}`, a.add_anyway)) as { id?: string };
       return `Added ${String(change.label)}${res.id ? ` (${res.id})` : ""}.`;
     },
   );

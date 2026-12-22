@@ -313,7 +313,7 @@ fn a_reserve_that_holds_less_than_it_promised_is_short() {
     let gap = account(&p, KOTAK).gap.clone().unwrap();
     assert_eq!(gap.paise, 200_000 + 2_804_200 - 1_000_000);
     assert_eq!(gap.text, "₹20,042 short");
-    assert!(p.actions.iter().any(|a| a.text.starts_with("Kotak is ₹20,042 short")), "{:?}", p.actions);
+    assert!(p.actions.iter().any(|a| a.text.starts_with("Kotak promises ₹20,042 more than it holds")), "{:?}", p.actions);
 }
 
 #[test]
@@ -452,6 +452,8 @@ fn a_new_bill_due_before_an_early_payday_is_held_back() {
     let mut i = fixture();
     i.incomes[0].day = 5;
     i.today = date!(2027 - 01 - 01);
+    // This month's savings are already moved: the cash alone limits what is left.
+    i.allocation.moved = 1_000_000_000;
     let without = plan(&i);
     let mut bill = commitment("New rent", 5_000, 2, Some(HDFC), Bucket::Needs);
     bill.start_month = Some(month_index(date!(2027 - 01 - 01)));

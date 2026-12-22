@@ -148,7 +148,7 @@ fn done_now_and_no_date_or_income_said_honestly() {
     i.goals = vec![need("house", 50_000, 0, None, 1)];
     let p = plan(&i);
     let f = &goal(&p, "house").forecast;
-    assert_eq!((f.outlook, f.funded_by, f.text.as_str()), (GoalOutlook::Unknown, None, "Not fully funded within 5 years on the current plan."));
+    assert_eq!((f.outlook, f.funded_by, f.text.as_str()), (GoalOutlook::Unknown, None, "Not all saved within 5 years on the current plan."));
 }
 
 #[test]
@@ -167,15 +167,73 @@ fn a_gap_where_savings_never_go_does_not_close_by_itself() {
 }
 
 #[test]
-fn a_goal_kept_in_the_spending_account_is_whole_after_payday() {
+fn spending_gap_uses_only_disposable_income_and_carries_forward() {
     // HDFC is ₹15,025.01 short of card money and the SIP this period; a goal kept there ranks
-    // below both, so the shortfall falls on it now. Payday refills HDFC: it is whole next month,
-    // not "not within 5 years".
+    // below both. The ₹25,025.01 total gap takes two months at ₹18,756 disposable per month.
     let (mut i, _, month0) = base();
     i.goals = vec![GoalIn { keep: true, ..need("kept", 10_000, 10_000, None, 1) }];
     let p = plan(&i);
     let g = goal(&p, "kept");
     assert_eq!((g.account_id.as_deref(), g.funded_paise), (Some("hdfc"), 0));
-    assert_eq!((g.forecast.outlook, g.forecast.funded_by), (GoalOutlook::Open, month(month0 + 1)));
+    assert_eq!((g.forecast.outlook, g.forecast.funded_by), (GoalOutlook::Open, month(month0 + 2)));
+    i.accounts[0].balance += 1_000_000;
+    assert_eq!(goal(&plan(&i), "kept").forecast.funded_by, month(month0 + 1));
     assert!(p.funding.recovery.is_empty(), "this period's shortfall is said once, by in hand");
+}
+
+#[test]
+fn no_spending_refill_without_disposable_pay_into_that_account() {
+    let (mut i, _, _) = base();
+    i.accounts[0].balance = 0;
+    i.goals = vec![GoalIn { keep: true, ..need("kept", 10_000, 10_000, None, 1) }];
+    for incomes in [
+        vec![],
+        vec![crate::rules::money::input::IncomeIn { amount: 1_000_000, ..i.incomes[0].clone() }],
+        vec![crate::rules::money::input::IncomeIn { account_id: Some(KOTAK.into()), ..i.incomes[0].clone() }],
+    ] {
+        i.incomes = incomes;
+        let p = plan(&i);
+        let g = goal(&p, "kept");
+        assert_eq!((g.funded_paise, g.forecast.outlook, g.forecast.funded_by), (0, GoalOutlook::Unknown, None));
+    }
+}
+
+#[test]
+fn a_monthly_instruction_cannot_fund_an_envelope_without_income() {
+    let (mut i, _, _) = base();
+    i.incomes.clear();
+    for a in &mut i.accounts { a.balance = 0; }
+    i.settings.spending = Some(1_000_000);
+    i.goals = vec![GoalIn { monthly: Some(200_000), ..want("trip", 6_000, 0, Some(date!(2026 - 12 - 20))) }];
+    let p = plan(&i);
+    assert_eq!(goal(&p, "trip").forecast.funded_by, None);
+    let e = &p.wants.envelopes[0];
+    assert_eq!(e.ready_by, None);
+    assert!(!e.line.contains("ready in"));
+}
+
+#[test]
+fn envelopes_share_the_same_finite_monthly_allowance_in_priority_order() {
+    let (mut i, _, month0) = base();
+    // After Spotify, only ₹1,000 of the ₹1,119 allowance is available.
+    i.settings.spending = Some(111_900);
+    i.goals = vec![
+        GoalIn { monthly: Some(100_000), priority: 2, ..want("second", 1_000, 0, None) },
+        GoalIn { monthly: Some(100_000), priority: 1, ..want("first", 1_000, 0, None) },
+    ];
+    let p = plan(&i);
+    assert_eq!(goal(&p, "first").forecast.funded_by, month(month0));
+    assert_eq!(goal(&p, "second").forecast.funded_by, month(month0 + 1));
+    assert_eq!(p.wants.envelopes.iter().find(|e| e.id == "second").unwrap().ready_by, month(month0 + 1));
+}
+
+#[test]
+fn two_paydays_in_the_same_money_month_cannot_fund_two_monthly_moves() {
+    let (mut i, _, month0) = base();
+    let second = crate::rules::money::input::IncomeIn { day: 28, amount: 100_000, ..i.incomes[0].clone() };
+    i.incomes[0].amount -= second.amount;
+    i.incomes.push(second);
+    i.goals = vec![GoalIn { monthly: Some(100_000), ..want("trip", 3_000, 0, None) }];
+    let p = plan(&i);
+    assert_eq!(goal(&p, "trip").forecast.funded_by, month(month0 + 2));
 }

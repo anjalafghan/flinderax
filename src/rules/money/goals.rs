@@ -21,6 +21,8 @@ use crate::validate;
 #[serde(rename_all = "snake_case")]
 pub enum GoalStatus {
     Done,
+    /// The allocation reached the target but the account cannot cover it yet.
+    AwaitingFunding,
     OnTrack,
     Behind,
     /// No deadline: fills from what's left.

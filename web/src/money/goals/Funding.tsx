@@ -1,19 +1,19 @@
-import { Panel, SectionHead } from "@/components/ui/panel";
+import { ChevronDown } from "lucide-react";
+import { useId, useState } from "react";
+
+import { Panel, pillClass } from "@/components/ui/panel";
 import type { GapRecovery, GoalFunding } from "@/services/generated";
+import { cn } from "@/utils/cn";
 import { inr, monthAndYear } from "../format";
 import { thenText } from "./funded";
 
-/** Under a goal partly promised elsewhere: "₹23,844.44 allocated · ₹23,427.28 awaiting funding". */
+/** Under a goal partly promised elsewhere: "₹23,427.28 more is promised to it but isn't in the bank yet." */
 export function AwaitingLine({ f }: { f: GoalFunding }) {
   if (f.awaiting_paise <= 0) return null;
-  return (
-    <p className="m-0 font-mono text-body-sm tabular-nums text-muted-foreground">
-      {inr(f.allocated_paise)} allocated · {inr(f.awaiting_paise)} awaiting funding
-    </p>
-  );
+  return <p className="m-0 text-body-sm text-muted-foreground">{inr(f.awaiting_paise)} more is promised to it but isn't in the bank yet.</p>;
 }
 
-/** "Fully funded by Jan 2028, in time for Mar 2028.": said until it is fully funded. */
+/** "All saved by Jan 2028, in time for Mar 2028.": said until it is all saved. */
 export function ForecastLine({ f }: { f: GoalFunding }) {
   const { outlook, text } = f.forecast;
   if (outlook === "done") return null;
@@ -29,43 +29,58 @@ function Row({ label, value }: { label: string; value: number }) {
   );
 }
 
-/** One account holding less than it promises: the three figures, and the three ways it closes. */
+/** One account holding less than it promises: said in two lines, the ways it closes behind a tap. */
 function Gap({ r }: { r: GapRecovery }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
   const reduce = r.reduce.map((x) => `${x.name} by ${inr(x.paise)}`).join(" and ");
   return (
     <Panel as="div" className="flex flex-col gap-3">
-      <SectionHead as="h3" id={`gap-${r.account_id}`} title={r.name} />
-      <dl className="m-0 divide-y divide-separator">
-        <Row label="In the account" value={r.balance_paise} />
-        <Row label="Promised to cards, bills and goals" value={r.allocated_paise} />
-        <Row label="Awaiting funding" value={r.transfer_paise} />
-      </dl>
-      <p className="m-0 text-body-sm text-foreground">
-        Cards and bills are paid first, then the emergency fund, then planned spending, then other safety money, so what is missing falls on the last of these.
-      </p>
-      <ul aria-label={`Ways to close ${r.name}'s gap`} className="m-0 flex list-none flex-col gap-2 p-0 text-body-sm">
-        <li>
-          <span className="text-foreground">Wait. </span>
-          <span className="text-muted-foreground">
-            {r.from_savings_by
-              ? `The savings your goals don't take close it by ${monthAndYear(r.from_savings_by)}, if you make the monthly move.`
-              : "Monthly savings won't close it on their own."}
-          </span>
-        </li>
-        <li>
-          <span className="text-foreground">Move {inr(r.transfer_paise)} in from another account, </span>
-          <span className="text-muted-foreground">only if you really have it.{thenText(r, (i) => i.after_transfer)}</span>
-        </li>
-        {reduce && (
+      <div className="flex flex-col gap-1">
+        <h3 className="m-0 text-card-title text-foreground">
+          {r.name} promises {inr(r.transfer_paise)} more than it holds
+        </h3>
+        <p className="m-0 text-body-md text-muted-foreground">
+          {r.from_savings_by ? `If you make each month's savings move, it catches up by ${monthAndYear(r.from_savings_by)}.` : "Monthly savings won't close it on their own."}
+        </p>
+      </div>
+      <button type="button" className={cn(pillClass, "self-start md:min-h-11")} aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
+        Ways to close it
+        <ChevronDown aria-hidden size={16} className={open ? "rotate-180" : undefined} />
+      </button>
+      <div id={id} hidden={!open} className="flex flex-col gap-3 [&[hidden]]:hidden">
+        <dl className="m-0 divide-y divide-separator">
+          <Row label="In the account" value={r.balance_paise} />
+          <Row label="Promised to cards, bills and goals" value={r.allocated_paise} />
+          <Row label="Not there yet" value={r.transfer_paise} />
+        </dl>
+        <p className="m-0 text-body-sm text-foreground">
+          Cards and bills are paid first, then the emergency fund, then planned spending, then other safety money, so what is missing falls on the last of these.
+        </p>
+        <ul aria-label={`Ways to close ${r.name}'s gap`} className="m-0 flex list-none flex-col gap-2 p-0 text-body-sm">
           <li>
-            <span className="text-foreground">Or lower {reduce} </span>
+            <span className="text-foreground">Wait. </span>
             <span className="text-muted-foreground">
-              to what is really there: on the goal, Put money in with a minus amount.{thenText(r, (i) => i.after_reduce)}
+              {r.from_savings_by
+                ? `The savings your goals don't take close it by ${monthAndYear(r.from_savings_by)}, if you make the monthly move.`
+                : "Monthly savings won't close it on their own."}
             </span>
           </li>
-        )}
-      </ul>
-      <p className="m-0 text-body-sm text-muted-foreground">Joy never moves money or lowers a goal by itself.</p>
+          <li>
+            <span className="text-foreground">Move {inr(r.transfer_paise)} in from another account, </span>
+            <span className="text-muted-foreground">only if you really have it.{thenText(r, (i) => i.after_transfer)}</span>
+          </li>
+          {reduce && (
+            <li>
+              <span className="text-foreground">Or lower {reduce} </span>
+              <span className="text-muted-foreground">
+                to what is really there: on the goal, Put money in with a minus amount.{thenText(r, (i) => i.after_reduce)}
+              </span>
+            </li>
+          )}
+        </ul>
+        <p className="m-0 text-body-sm text-muted-foreground">Joy never moves money or lowers a goal by itself.</p>
+      </div>
     </Panel>
   );
 }
@@ -74,7 +89,7 @@ function Gap({ r }: { r: GapRecovery }) {
 export function FundingGaps({ recovery }: { recovery: GapRecovery[] }) {
   if (recovery.length === 0) return null;
   return (
-    <section aria-label="Awaiting funding" className="flex flex-col gap-3">
+    <section aria-label="Not in the bank yet" className="flex flex-col gap-3">
       {recovery.map((r) => (
         <Gap key={r.account_id} r={r} />
       ))}

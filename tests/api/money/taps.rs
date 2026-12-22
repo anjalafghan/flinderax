@@ -399,9 +399,10 @@ async fn a_taps_share_of_a_transfer_is_what_it_gives_way_to() {
     assert_eq!(s.kotak, 5_233_400 + 1_300_000, "Kotak");
     assert_eq!(s.moved, 1_000_000, "savings moved: the tap");
     assert!(!kinds(&s.plan).iter().any(|k| k.1 == "tapped_not_seen"), "{:?}", kinds(&s.plan));
-    let low = shape(11, steps, 2_000_000).await;
-    assert_eq!(low.hdfc, 1_000_000, "HDFC from ₹20,000");
-    assert_eq!(low.plan["safe_to_spend"]["paise"], 1_000_000, "Safe to Spend from ₹20,000");
+    let low = shape(11, steps, 3_000_000).await;
+    assert_eq!(low.hdfc, 2_000_000, "HDFC from ₹30,000");
+    // Less the ₹14,333.34 of the month's savings still to move (ruling 2026-12-22-left-to-spend).
+    assert_eq!(low.plan["safe_to_spend"]["paise"], 2_000_000 - 1_433_334, "Safe to Spend from ₹30,000");
 }
 
 /// S3-R4, the pair first: the ₹7,000 pair is part of the tap (all of it its share). S3-R6: the

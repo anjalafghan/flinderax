@@ -44,7 +44,7 @@ export function registerGoals(ctx: Ctx) {
       write: true,
       fallback: "Could not save that goal.",
       description:
-        "Change a goal (goal_id from money_goals; what you leave out stays): name, target_rupees as typed ('1,00,000'), target_date '2028-03-30', priority (1 fills first), bucket needs (from savings, by priority) or wants (from your own spending money each month until its date; a want needs a date), safety_net for a need (only a named withdrawal draws it). Ask the person first.",
+        "Change a goal (goal_id from money_goals; what you leave out stays): name, target_rupees as typed ('1,00,000'), target_date '2028-03-30', priority (1 fills first), bucket needs (from savings, by priority) or wants (from your own spending money each month until its date; a want needs a date), safety_net for a need (only a named withdrawal draws it). add_anyway true only when joy said it is already here and the person says both are real. Ask the person first.",
       input: {
         goal_id: z.string().min(1).max(80),
         name: z.string().min(1).max(80).optional(),
@@ -53,9 +53,10 @@ export function registerGoals(ctx: Ctx) {
         priority: z.number().int().min(0).max(1000).optional(),
         bucket: z.enum(["needs", "wants"]).optional(),
         safety_net: z.boolean().optional(),
+        add_anyway: z.boolean().optional(),
       },
     },
-    async (a: { goal_id: string; name?: string; target_rupees?: string; target_date?: string; priority?: number; bucket?: "needs" | "wants"; safety_net?: boolean }) => {
+    async (a: { goal_id: string; name?: string; target_rupees?: string; target_date?: string; priority?: number; bucket?: "needs" | "wants"; safety_net?: boolean; add_anyway?: boolean }) => {
       const g = await stored(a.goal_id);
       const bucket = a.bucket ?? g.bucket;
       const body: Record<string, unknown> = {
@@ -74,7 +75,7 @@ export function registerGoals(ctx: Ctx) {
       else body.target_paise = g.target_paise;
       if (bucket === "needs") body.safety_net = a.safety_net ?? g.safety_net;
       else if (a.safety_net) throw new JoyError("Only a need can be part of the safety net.");
-      await client.post("/api/goals/update", body, `mcp-goal:${crypto.randomUUID()}`);
+      await client.post("/api/goals/update", body, `mcp-goal:${crypto.randomUUID()}`, a.add_anyway);
       return `Saved ${String(body.name)}.`;
     },
   );

@@ -26,8 +26,9 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 
-use super::{begin_write, finish_write, plan::IdOut};
+use super::{begin_write, duplicates::{check, guard, keep_both, Anyway, Refused}, finish_write, plan::IdOut};
 use crate::{
+    rules::money::duplicates::{Record, RecordKind},
     db::money::{
         cards::{self as db, CardWrite, EmiRow, EmiWrite, PendingRow, SnapshotDeleted},
         moves::{account_is_theirs, card_is_theirs},
@@ -37,7 +38,7 @@ use crate::{
         auth::User,
         error::{bad_request, invalid_field, not_found, unprocessable, AppError},
     },
-    rules::{dates::month_key_of, money::cash::CardOut},
+    rules::{dates::{month_index, month_key_of}, money::cash::CardOut},
     state::AppState,
     time::to_rfc3339,
     validate,
@@ -130,30 +131,48 @@ impl CardPayload {
     }
 }
 
+/// A card as the duplicate rule sees it.
+fn card_record(id: &str, c: &CardWrite<'_>) -> Record {
+    Record { digits: c.last_4_digits.map(str::to_string), ..Record::new(RecordKind::Card, id, c.card_name, 0) }
+}
+
+/// An EMI as the duplicate rule sees it: the fixed payment it becomes.
+async fn emi_record(tx: &mut sqlx::SqliteConnection, id: &str, card_id: Option<&str>, e: &EmiWrite<'_>, today: time::Date) -> sqlx::Result<Record> {
+    let card = match card_id {
+        Some(card) => sqlx::query_scalar("SELECT card_name FROM cards WHERE card_id = ?").bind(card).fetch_optional(tx).await?,
+        None => crate::db::money::commitments::emi_card(tx, id).await?,
+    };
+    let first = month_index(today);
+    let months = (Some(first), Some(first + i32::try_from(e.months_left).unwrap_or(0) - 1));
+    Ok(Record { months, emi_on: Some(card.unwrap_or_default()), ..Record::new(RecordKind::Payment, id, e.label, e.monthly_paise) })
+}
+
 /// `POST /api/card/create`.
-pub async fn create(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<CardPayload>) -> Result<Json<CardId>, AppError> {
+pub async fn create(State(state): State<AppState>, Extension((user_id, _)): User, anyway: Anyway, Json(p): Json<CardPayload>) -> Result<Json<CardId>, Refused> {
     let c = p.checked()?;
     let (mut tx, _) = begin_write(&state, &user_id).await?;
     if !account_is_theirs(&mut tx, &user_id, c.pay_from_account_id).await? {
-        return Err(bad_request("That account isn't one of yours"));
+        return Err(bad_request("That account isn't one of yours").into());
     }
     let card_id = nanoid::nanoid!();
+    guard(&mut tx, &state, &user_id, &card_record(&card_id, &c), anyway, "card_name").await?;
     db::insert_card(&mut tx, &user_id, &card_id, &c, &to_rfc3339(state.now())).await?;
     finish_write(&state, &user_id, tx).await?;
     Ok(Json(CardId { card_id, status: true }))
 }
 
 /// `POST /api/card/update`: someone else's card is 404 before the account is looked at.
-pub async fn update(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<CardPayload>) -> Result<Json<CardId>, AppError> {
+pub async fn update(State(state): State<AppState>, Extension((user_id, _)): User, anyway: Anyway, Json(p): Json<CardPayload>) -> Result<Json<CardId>, Refused> {
     let card_id = p.card_id.clone().ok_or_else(|| unprocessable("card_id is required"))?;
     let c = p.checked()?;
     let (mut tx, _) = begin_write(&state, &user_id).await?;
     if !card_is_theirs(&mut tx, &user_id, &card_id).await? {
-        return Err(not_found(CARD_NOT_FOUND));
+        return Err(not_found(CARD_NOT_FOUND).into());
     }
     if !account_is_theirs(&mut tx, &user_id, c.pay_from_account_id).await? {
-        return Err(bad_request("That account isn't one of yours"));
+        return Err(bad_request("That account isn't one of yours").into());
     }
+    guard(&mut tx, &state, &user_id, &card_record(&card_id, &c), anyway, "card_name").await?;
     db::update_card(&mut tx, &user_id, &card_id, &c).await?;
     // The payments the card pays are paid from its pay-from account (m3). Left out, the card keeps
     // its account (`update_card`), and so do they.
@@ -529,7 +548,7 @@ impl EmiPayload {
 }
 
 /// `POST /api/card/emi/create`: an EMI typed by hand (a text's booking is `db::ingest::book_card_emi`).
-pub async fn emi_create(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<EmiPayload>) -> Result<Response, AppError> {
+pub async fn emi_create(State(state): State<AppState>, Extension((user_id, _)): User, anyway: Anyway, Json(p): Json<EmiPayload>) -> Result<Response, Refused> {
     let card_id = p.card_id.clone().ok_or_else(|| unprocessable("card_id is required"))?;
     let month = month_key_of(state.today());
     let e = match p.checked(&month) {
@@ -538,9 +557,17 @@ pub async fn emi_create(State(state): State<AppState>, Extension((user_id, _)): 
     };
     let (mut tx, _) = begin_write(&state, &user_id).await?;
     if !card_is_theirs(&mut tx, &user_id, &card_id).await? {
-        return Err(not_found(CARD_NOT_FOUND));
+        return Err(not_found(CARD_NOT_FOUND).into());
     }
+    // The id is made when it is stored, so "both are real" is remembered after.
+    let twins = if e.months_left > 0 {
+        let new = emi_record(&mut tx, "", Some(&card_id), &e, state.today()).await?;
+        check(&mut tx, &state, &user_id, &new, anyway, "label").await?
+    } else {
+        Vec::new()
+    };
     let id = db::insert_emi(&mut tx, &card_id, &e, &to_rfc3339(state.now())).await?;
+    keep_both(&mut tx, &state, &user_id, &id, &twins).await?;
     // The plan reads EMIs from the payments list only (S6-R1).
     crate::db::money::commitments::mirror_card_emi(&mut tx, &id).await?;
     finish_write(&state, &user_id, tx).await?;
@@ -548,7 +575,7 @@ pub async fn emi_create(State(state): State<AppState>, Extension((user_id, _)): 
 }
 
 /// `POST /api/card/emi/update`: the figures are true as of this month again.
-pub async fn emi_update(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<EmiPayload>) -> Result<Response, AppError> {
+pub async fn emi_update(State(state): State<AppState>, Extension((user_id, _)): User, anyway: Anyway, Json(p): Json<EmiPayload>) -> Result<Response, Refused> {
     let emi_id = p.emi_id.clone().ok_or_else(|| unprocessable("emi_id is required"))?;
     let month = month_key_of(state.today());
     let e = match p.checked(&month) {
@@ -556,9 +583,13 @@ pub async fn emi_update(State(state): State<AppState>, Extension((user_id, _)): 
         Err(r) => return Ok(r),
     };
     let (mut tx, _) = begin_write(&state, &user_id).await?;
+    // The rule compares with the EMI as it is stored, so it is asked before the write.
+    let new = emi_record(&mut tx, &emi_id, None, &e, state.today()).await?;
+    let twins = if e.months_left > 0 { check(&mut tx, &state, &user_id, &new, anyway, "label").await } else { Ok(Vec::new()) };
     if !db::update_emi(&mut tx, &user_id, &emi_id, &e).await? {
-        return Err(not_found("EMI not found"));
+        return Err(not_found("EMI not found").into());
     }
+    keep_both(&mut tx, &state, &user_id, &emi_id, &twins?).await?;
     crate::db::money::commitments::mirror_card_emi(&mut tx, &emi_id).await?;
     finish_write(&state, &user_id, tx).await?;
     Ok(DONE.into_response())
@@ -595,19 +626,22 @@ pub struct PendingPayload {
 }
 
 /// `POST /api/card/pending/create`: a card spend not posted yet.
-pub async fn pending_create(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<PendingPayload>) -> Result<Json<IdOut>, AppError> {
+pub async fn pending_create(State(state): State<AppState>, Extension((user_id, _)): User, anyway: Anyway, Json(p): Json<PendingPayload>) -> Result<Json<IdOut>, Refused> {
     if p.label.trim().is_empty() {
-        return Err(unprocessable("label is required"));
+        return Err(unprocessable("label is required").into());
     }
     let amount = match (p.amount_paise, p.amount.as_deref()) {
         (Some(paise), None) => paise,
         (None, Some(text)) => validate::paise_from_text(text).map_err(unprocessable)?,
-        _ => return Err(unprocessable("Give the amount once: amount or amount_paise")),
+        _ => return Err(unprocessable("Give the amount once: amount or amount_paise").into()),
     };
     validate::positive_amount(amount).map_err(unprocessable)?;
     let (mut tx, _) = begin_write(&state, &user_id).await?;
     if !card_is_theirs(&mut tx, &user_id, &p.card_id).await? {
-        return Err(not_found(CARD_NOT_FOUND));
+        return Err(not_found(CARD_NOT_FOUND).into());
+    }
+    if !anyway.0 && let Some(label) = crate::db::money::duplicates::pending_already(&mut tx, &p.card_id, p.label.trim(), amount).await? {
+        return Err(Refused::Duplicate { message: format!("“{label}”, {}, is already waiting on this card. Adding it again would count it twice.", crate::rules::money::how::format_inr(amount)), field: "label" });
     }
     let id = db::insert_pending(&mut tx, &p.card_id, p.label.trim(), amount, &to_rfc3339(state.now())).await?;
     finish_write(&state, &user_id, tx).await?;

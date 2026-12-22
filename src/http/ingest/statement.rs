@@ -173,6 +173,8 @@ struct Importer<'a> {
     commitments: &'a [CommitmentIn],
     /// How many times each statement key has appeared in this file.
     seen: BTreeMap<String, u32>,
+    /// The key of every row in this file.
+    file_keys: HashSet<String>,
     /// Rows this import has already confirmed or added: a second identical row must not claim them.
     claimed: HashSet<String>,
     /// Every row this statement lists (added, confirmed or already there): the statement rows of
@@ -244,6 +246,16 @@ impl Importer<'_> {
             self.listed.insert(txn_id.clone());
             self.link(conn, &txn_id).await?;
             // D2: a row already here still takes its note, and the note rule (never a word in it).
+            return self.annotate(conn, &txn_id, &prepared, None).await;
+        }
+        // The same line, stored under the day beside this one by an earlier import: never one this
+        // file lists too (then the bank counts two).
+        let t = self.target;
+        let beside = store::statement::under_other_day(conn, self.user_id, &dedupe_key, row, prepared.rrn.as_deref(), t.account_id.as_deref(), t.card_id.as_deref()).await?;
+        if let Some((txn_id, _)) = beside.into_iter().find(|(id, key)| !self.listed.contains(id) && !self.file_keys.contains(key.rsplit_once(':').map_or(key.as_str(), |(base, _)| base))) {
+            self.res.duplicates += 1;
+            self.listed.insert(txn_id.clone());
+            self.link(conn, &txn_id).await?;
             return self.annotate(conn, &txn_id, &prepared, None).await;
         }
         match self.find_existing(conn, row, prepared.rrn.as_deref()).await? {
@@ -436,6 +448,7 @@ async fn import_in(tx: &mut SqliteConnection, user_id: &str, input: StatementInp
         owner: &owner,
         commitments: &commitments,
         seen: BTreeMap::new(),
+        file_keys: parsed.rows.iter().map(statement_key).collect(),
         claimed: HashSet::new(),
         listed: HashSet::new(),
         added_rows: Vec::new(),

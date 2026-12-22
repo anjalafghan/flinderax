@@ -274,10 +274,16 @@ pub fn month_line(p: &Plan) -> String {
     let back = s.back_with_move_paise.max(0);
     let short = s.short_paise;
     let empty = pots.myself.left_paise <= 0;
+    // Money owed that the reserve can't pay comes before anything else to say.
+    if let Some(h) = p.in_hand.held.iter().find(|h| h.kind == HeldKind::ReserveBills) {
+        return format!(
+            "{} left for you until {until}. {} is kept back because {} can't cover its card money and bills.",
+            format_inr(pots.myself.left_paise.max(0)),
+            format_inr(h.paise),
+            h.label
+        );
+    }
     if over <= 0 && short <= 0 && back <= 0 && !empty {
-        if p.cash.alloc_unfunded > 0 {
-            return format!("{} left for you until {until}. {} of this month's transfer is unfunded.", format_inr(pots.myself.left_paise), format_inr(p.cash.alloc_unfunded));
-        }
         return match &pots.dates {
             Some(d) => format!("On track: {} left for you and {} for Dates until {until}.", format_inr(pots.myself.left_paise), format_inr(d.left_paise)),
             None => format!("On track: {} left for you until {until}.", format_inr(pots.myself.left_paise)),
@@ -344,6 +350,7 @@ fn held_word(h: &HeldPart) -> String {
         HeldKind::Goals => "goals kept here".into(),
         HeldKind::Savings => "this month's savings move".into(),
         HeldKind::MoneyIn => "money in to move to savings".into(),
+        HeldKind::ReserveBills => format!("bills {} can't cover", h.label),
         HeldKind::Dates => "Dates".into(),
         HeldKind::Allowance => "beyond your allowance".into(),
     }

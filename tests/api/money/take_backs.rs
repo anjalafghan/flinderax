@@ -243,6 +243,8 @@ async fn a_take_back_seen_in_part_counts_only_what_was_seen() {
         let t = app_at(None, NOW).await;
         let s = person(&t).await;
         let p = seed(&t, &s).await;
+        // Cash for the whole month, savings included, so what is left is the budget's own figure.
+        exec(&t, &s, &p, "UPDATE accounts SET balance_paise = 20000000, base_paise = 20000000 WHERE account_id = '{p}hdfc'").await;
         let (_, move_id) = take_back_and_move(&t, &s, &p).await;
         bank_shows(&t, &s, 1500, "10Dec26", LATER, 430_599_880_600).await;
         let later = app_at(Some(t.db.clone()), LATER).await;
@@ -268,6 +270,7 @@ async fn a_take_back_seen_in_part_counts_only_what_was_seen() {
             let c = app_at(None, NOW).await;
             let cs = person(&c).await;
             let cp = seed(&c, &cs).await;
+            exec(&c, &cs, &cp, "UPDATE accounts SET balance_paise = 20000000, base_paise = 20000000 WHERE account_id = '{p}hdfc'").await;
             take_back_and_move(&c, &cs, &cp).await;
             bank_shows(&c, &cs, 2000, "10Dec26", LATER, 430_599_880_620).await;
             let whole = summary(&app_at(Some(c.db.clone()), datetime!(2026-12-12 06:30:00 UTC)).await, &cs).await;

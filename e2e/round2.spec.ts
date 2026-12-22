@@ -104,7 +104,7 @@ test("Money and its pages fit a phone: Accounts, Budget, Fixed payments, Goals, 
 
   await page.goto("/money/goals");
   await expect(page.getByRole("heading", { name: "Goals", level: 1 })).toBeVisible();
-  await expect(page.getByText("Backup").first()).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Backup" }).first()).toBeVisible();
   await expectNoSidewaysScroll(page, "Goals");
   await expectTapTargets(page, "Goals");
   await page.getByRole("button", { name: /Add a goal|New goal/ }).first().click();

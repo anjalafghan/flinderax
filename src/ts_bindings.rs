@@ -25,6 +25,7 @@ use crate::rules::money::{
     pots::{AlsoPaid, FixedBox, GoalsBox, NeedsItem, NeedsOut, PotOut, Pots, RefillMonth, SavingsOut, SegmentsOut},
     spare::{SparePlan, SpareStep},
     spending::{DatesSpending, Spending, SpreadPaid},
+    standing::{Standing, StandingKind, StandingPart},
     CashOut, Plan,
 };
 
@@ -60,6 +61,12 @@ types!(
     crate::rules::today::Alert,
     crate::rules::today::AlertKind,
     crate::rules::today::WeekBrief,
+    // The same thing entered twice (`/api/money/duplicates`)
+    crate::rules::money::duplicates::RecordKind,
+    crate::http::money::duplicates::DuplicateSide,
+    crate::http::money::duplicates::DuplicatePair,
+    crate::http::money::duplicates::DuplicateChoice,
+    crate::http::money::duplicates::DuplicateAnswer,
     // Month review (`/api/review/month`)
     crate::rules::review::MonthReview,
     crate::rules::review::GoalStep,
@@ -191,6 +198,9 @@ types!(
     GoalsBox,
     FixedBox,
     FundingOut,
+    Standing,
+    StandingKind,
+    StandingPart,
     AccountFunding,
     FundingLine,
     FundingTier,

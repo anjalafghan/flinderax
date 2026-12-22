@@ -25,7 +25,7 @@ const backed = (g: Omit<GoalOut, "funding">): GoalFunding => ({
   awaiting_paise: 0,
   available_paise: g.protected ? 0 : g.saved_paise,
   protected: g.protected,
-  forecast: { outlook: "on_time", funded_by: g.ready_by, deadline: g.ready_by, behind_this_month: false, text: "Fully funded by Mar 2027, the month it is due." },
+  forecast: { outlook: "on_time", funded_by: g.ready_by, deadline: g.ready_by, behind_this_month: false, text: "All saved by Mar 2027, the month it is due." },
 });
 
 const goal = ({ funding, ...over }: Partial<GoalOut>): GoalOut => {
@@ -86,7 +86,7 @@ const page = () =>
   );
 
 describe("GoalsPage", () => {
-  test("the summary tiles: emergency cover, counted as saved, and the fill order, all the server's", async () => {
+  test("the summary tiles: emergency cover and what is saved; the fill order is folded under the list", async () => {
     serve(
       [goal({ id: "w", name: "Bag" }), goal({ id: "n", name: "Backup", bucket: "needs" })],
       [],
@@ -97,7 +97,7 @@ describe("GoalsPage", () => {
     expect(tiles.textContent).toContain("4.2 months");
     expect(tiles.textContent).toContain("₹80,000");
     expect(tiles.textContent).toContain("of ₹2,40,000 across 2 goals");
-    const order = screen.getByRole("list", { name: "How goals fill" });
+    const order = screen.getByRole("list", { name: "Which goal fills first" });
     expect(within(order).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["1BackupSafety money", "2BagSaving up"]);
   });
 
@@ -113,10 +113,10 @@ describe("GoalsPage", () => {
     serve([goal({})]);
     page();
     expect(await screen.findByText("₹40,000 of ₹1,20,000 saved · ₹20,000 a month")).toBeTruthy();
-    expect(screen.getByText("Fully funded by Mar 2027, the month it is due.")).toBeTruthy();
+    expect(screen.getByText("All saved by Mar 2027, the month it is due.")).toBeTruthy();
   });
 
-  test("a goal partly promised elsewhere: funded of target, what is allocated and awaiting, and when it is fully funded", async () => {
+  test("a goal partly promised elsewhere: only what is there counts as saved, what is missing is said, and when it is full", async () => {
     // The owner's savings backup on 21 Dec 2026 (ruling 2026-12-21-funded-money).
     const backup = goal({
       id: "b",
@@ -143,7 +143,7 @@ describe("GoalsPage", () => {
           funded_by: "2028-01-01",
           deadline: "2028-03-30",
           behind_this_month: true,
-          text: "Behind this month while the goals above it fill; fully funded by Jan 2028, in time for Mar 2028.",
+          text: "Behind this month while the goals above it fill; all saved by Jan 2028, in time for Mar 2028.",
         },
       },
     });
@@ -163,20 +163,24 @@ describe("GoalsPage", () => {
     serve([backup], [], { ...noSummary, active: 1, saved_paise: 2_384_444, funded_paise: 41_716, target_paise: 10_000_000, fill_order: ["b"] }, { recovery: [recovery] });
     page();
     const card = (await screen.findByRole("heading", { name: "savings backup" })).closest("li") as HTMLElement;
-    expect(within(card).getByText("₹417.16 funded of ₹1,00,000 · ₹106.57 a month")).toBeTruthy();
-    expect(within(card).getByText("₹23,844.44 allocated · ₹23,427.28 awaiting funding")).toBeTruthy();
-    expect(within(card).getByText(/fully funded by Jan 2028, in time for Mar 2028/)).toBeTruthy();
+    expect(within(card).getByText("₹417.16 of ₹1,00,000 saved · ₹106.57 a month")).toBeTruthy();
+    expect(within(card).getByText("₹23,427.28 more is promised to it but isn't in the bank yet.")).toBeTruthy();
+    expect(within(card).getByText(/all saved by Jan 2028, in time for Mar 2028/)).toBeTruthy();
     const tiles = screen.getByRole("region", { name: "Goals summary" });
     expect(tiles.textContent).toContain("₹417.16");
-    expect(tiles.textContent).toContain("₹23,844.44 allocated · ₹23,427.28 awaiting funding");
+    expect(tiles.textContent).not.toContain("₹23,844.44");
     // The account: what is there, what is promised, and the three ways it closes. Nothing is done for you.
-    const gap = screen.getByRole("region", { name: "Awaiting funding" });
+    const gap = screen.getByRole("region", { name: "Not in the bank yet" });
+    expect(gap.textContent).toContain("Kotak savings promises ₹23,427.28 more than it holds");
+    expect(gap.textContent).toContain("it catches up by January 2028");
+    expect(within(gap).queryByRole("list")).toBeNull();
+    fireEvent.click(within(gap).getByRole("button", { name: "Ways to close it" }));
     expect(gap.textContent).toContain("₹57,221.09");
     expect(gap.textContent).toContain("₹80,648.37");
     const ways = within(gap).getAllByRole("listitem").map((li) => li.textContent);
     expect(ways).toEqual([
       "Wait. The savings your goals don't take close it by January 2028, if you make the monthly move.",
-      "Move ₹23,427.28 in from another account, only if you really have it. Then savings backup fully funded by December 2027.",
+      "Move ₹23,427.28 in from another account, only if you really have it. Then savings backup is full by December 2027.",
       "Or lower savings backup by ₹23,427.28 to what is really there: on the goal, Put money in with a minus amount.",
     ]);
     expect(gap.textContent).toContain("Joy never moves money or lowers a goal by itself.");
@@ -254,7 +258,8 @@ describe("GoalsPage", () => {
   test("Archive gives a toast whose Undo brings the goal back", async () => {
     const posts = serve([goal({})]);
     page();
-    fireEvent.click(await screen.findByRole("button", { name: "Archive Laptop" }));
+    fireEvent.click(await screen.findByRole("button", { name: "More for Laptop" }));
+    fireEvent.click(screen.getByRole("button", { name: "Archive Laptop" }));
     await waitFor(() => expect(posts.map((p) => p.url)).toEqual(["/api/goals/archive"]));
     expect(posts[0]!.body).toEqual({ goal_id: "g1" });
     fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
@@ -281,7 +286,8 @@ describe("GoalsPage", () => {
   test("a goal's date round-trips as target_date (PF-I11): shown in the edit form, posted back unchanged", async () => {
     const posts = serve([goal({ target_date: "2027-03-01" })]);
     page();
-    fireEvent.click(await screen.findByRole("button", { name: "Edit Laptop" }));
+    fireEvent.click(await screen.findByRole("button", { name: "More for Laptop" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit Laptop" }));
     const form = screen.getByRole("form", { name: "Edit Laptop" });
     expect((within(form).getByLabelText(/^By/) as HTMLInputElement).value).toBe("2027-03-01");
     fireEvent.click(within(form).getByRole("button", { name: "Save goal" }));
@@ -294,7 +300,8 @@ describe("GoalsPage", () => {
   test("a need can join the safety net from its form (F-I15)", async () => {
     const posts = serve([goal({ bucket: "needs", target_date: null, ready_by: null })]);
     page();
-    fireEvent.click(await screen.findByRole("button", { name: "Edit Laptop" }));
+    fireEvent.click(await screen.findByRole("button", { name: "More for Laptop" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit Laptop" }));
     const form = screen.getByRole("form", { name: "Edit Laptop" });
     fireEvent.click(within(form).getByRole("checkbox", { name: "Part of the safety net" }));
     fireEvent.click(within(form).getByRole("button", { name: "Save goal" }));

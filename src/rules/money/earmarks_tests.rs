@@ -46,7 +46,7 @@ fn the_gold_gap() {
     let before: Vec<(&str, i64, i64)> = p.questions.iter().map(|q| (q.txn_id.as_str(), q.free_before_paise, q.took_goal_money_paise)).collect();
     assert_eq!(before, [("t-gift", 2_741_100, 0), ("t-gold", 2_503_100, 683_900)]);
     assert_eq!(p.questions[0].merchant.as_deref(), Some("Merchant A"));
-    assert!(p.actions.iter().any(|a| a.text.contains("₹6,839 short")), "{:?}", p.actions);
+    assert!(p.actions.iter().any(|a| a.text.starts_with("Kotak promises ₹6,839 more than it holds")), "{:?}", p.actions);
 }
 
 #[test]
@@ -106,6 +106,8 @@ fn the_spending_account_reads_down_to_left_to_spend() {
 fn a_kept_goal_is_earmarked_in_the_spending_account_and_lowers_safe_to_spend() {
     let mut i = fixture();
     i.cards = vec![];
+    // The month's savings are already moved: what is left is limited by the cash alone.
+    i.allocation.moved = plan(&i).budget.allocation_paise;
     let before = plan(&i).safe_to_spend.paise;
     i.goals = vec![GoalIn { keep: true, ..need("Shoes", 10_000, 9_000, None, 1) }];
     let p = plan(&i);

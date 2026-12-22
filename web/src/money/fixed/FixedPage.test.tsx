@@ -36,6 +36,7 @@ const row = (over: Partial<CommitmentOut>): CommitmentOut => ({
   spread: false,
   card_id: null,
   paused_until: null,
+  emi: false,
   ...over,
 });
 

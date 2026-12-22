@@ -11,6 +11,7 @@ import type { AccountOut, IncomeOut } from "@/services/generated";
 import { paiseToInput } from "@/utils/money";
 import { useAccounts } from "../api";
 import { inr } from "../format";
+import { SaveAnyway } from "../SaveAnyway";
 import { useCreateIncome, useDeleteIncome, useIncomes, useUpdateIncome, type IncomeBody } from "./api";
 
 const ordinal = (n: number) => {
@@ -42,8 +43,7 @@ function IncomeForm({
   initial,
   accounts,
   submitLabel,
-  pending,
-  serverError,
+  write,
   onSubmit,
   onCancel,
 }: {
@@ -51,8 +51,7 @@ function IncomeForm({
   initial: Fields;
   accounts: AccountOut[];
   submitLabel: string;
-  pending: boolean;
-  serverError: string | undefined;
+  write: ReturnType<typeof useCreateIncome> | ReturnType<typeof useUpdateIncome>;
   onSubmit: (body: IncomeBody, clear: () => void) => void;
   onCancel?: () => void;
 }) {
@@ -93,18 +92,19 @@ function IncomeForm({
           ))}
         </Select>
       </div>
-      {(error ?? serverError) && (
+      {(error ?? write.error?.message) && (
         <p role="alert" className="m-0 text-body-sm text-accent-red">
-          {error ?? serverError}
+          {error ?? write.error?.message}
         </p>
       )}
-      <div className="flex justify-end gap-2">
+      <div className="flex flex-wrap justify-end gap-2">
+        <SaveAnyway write={write} />
         {onCancel && (
           <Button type="button" variant="ghost" onClick={onCancel}>
             Cancel
           </Button>
         )}
-        <Button type="submit" disabled={pending}>
+        <Button type="submit" disabled={write.isPending}>
           {submitLabel}
         </Button>
       </div>
@@ -125,8 +125,7 @@ function IncomeRow({ income, accounts }: { income: IncomeOut; accounts: AccountO
           initial={{ label: income.label, amount: paiseToInput(income.amount_paise), day: String(income.day_of_month), account: income.account_id ?? "" }}
           accounts={accounts}
           submitLabel="Save"
-          pending={update.isPending}
-          serverError={update.error?.message}
+          write={update}
           onSubmit={(body) => update.submit({ ...body, income_id: income.income_id }, () => setEditing(false))}
           onCancel={() => setEditing(false)}
         />
@@ -192,8 +191,7 @@ export function IncomeSection() {
             initial={blank}
             accounts={accounts}
             submitLabel="Add income"
-            pending={create.isPending}
-            serverError={create.error?.message}
+            write={create}
             onSubmit={(body, clear) => create.submit(body, clear)}
           />
         </div>

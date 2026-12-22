@@ -54,7 +54,10 @@ async fn card(t: &TestApp, s: &Session, cycle: Option<(i64, i64)>, pay_from: Opt
     if let Some(a) = pay_from {
         body["pay_from_account_id"] = json!(a);
     }
-    ok(t, s, "/api/card/create", body).await["card_id"].as_str().unwrap().to_string()
+    // A test may hold two cards of one name: both are real.
+    let r = t.call(Method::POST, "/api/card/create", &[("authorization", &s.bearer()), ("x-add-anyway", "1")], Some(body)).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    r.json["card_id"].as_str().unwrap().to_string()
 }
 
 async fn snapshot(t: &TestApp, s: &Session, card_id: &str, body: Value) -> Value {

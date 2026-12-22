@@ -31,7 +31,7 @@ fn reserve_gap(by: Option<&str>, goal: Option<&str>) -> GapIn {
 }
 
 fn counts(gaps: Vec<GapIn>, questions: i64, texts: i64, did: i64) -> AlertCounts {
-    AlertCounts { gaps, questions, reserve_name: "Kotak".into(), texts, did_it_happen: did }
+    AlertCounts { gaps, questions, reserve_name: "Kotak".into(), texts, did_it_happen: did, duplicates: 0 }
 }
 
 #[test]

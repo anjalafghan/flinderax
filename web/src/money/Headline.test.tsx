@@ -47,7 +47,7 @@ const plan = {
 describe("Headline (O-1, O-2)", () => {
   test("free to spend, then the money in hand and what each part is held for", () => {
     renderPage(<Headline plan={plan} />);
-    expect(screen.getByRole("heading", { name: "Free to spend" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Safe to spend" })).toBeTruthy();
     const want = "₹0 free to spend · ₹4,522 in hand: ₹2,934 for Dates, ₹1,588 for office travel";
     expect(inHandText(plan)).toBe(want);
     fireEvent.click(screen.getByText("₹4,522 in hand"));

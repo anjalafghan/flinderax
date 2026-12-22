@@ -199,6 +199,9 @@ pub struct SpendSeen {
     /// The spending account's debits paired with a top-up of a wallet kept for a budget (txn_ids):
     /// moves of your own money, never spending and never used on the budget (S7-T1).
     pub top_ups: Vec<String>,
+    /// What left the spending account for a need with a budget of its own ([`BUDGETED`], office
+    /// travel) past that budget: it comes out of the savings move, never personal money (S7-T1).
+    pub budget_over: i64,
 }
 
 impl SpendSeen {
@@ -239,6 +242,7 @@ pub fn spend_seen_rows(input: &PlanInput, bank_rows: &[BankRow], from: Date, to:
     let mut order: Vec<usize> = (0..rows.len()).collect();
     order.sort_by_key(|&i| (rows[i].on, i));
     let mut spread_paid = Vec::new();
+    let mut budget_rows: HashSet<usize> = HashSet::new();
     let top_ups = top_ups_into(input, &rows, &matched);
     for c in input.commitments.iter().filter(|c| c.spread && c.active && !c.id.is_empty()) {
         let owed = (spread_times(c, from, to) as i64).saturating_mul(c.amount);
@@ -257,7 +261,13 @@ pub fn spend_seen_rows(input: &PlanInput, bank_rows: &[BankRow], from: Date, to:
                 Some(for_category) => !c.category.is_empty() && *for_category == c.category,
                 None => !c.category.is_empty() && r.category == c.category && !fare_from_its_wallet,
             };
-            if r.personal_extra || got >= owed || matched.contains(&i) || !r.debit || !pays {
+            if r.personal_extra || matched.contains(&i) || !r.debit || !pays {
+                continue;
+            }
+            if r.role == Role::Spending && BUDGETED.contains(&c.category.as_str()) {
+                budget_rows.insert(i);
+            }
+            if got >= owed {
                 continue;
             }
             let take = r.amount.saturating_sub(covered[i]).min(owed.saturating_sub(got)).max(0);
@@ -281,12 +291,13 @@ pub fn spend_seen_rows(input: &PlanInput, bank_rows: &[BankRow], from: Date, to:
         .max(0);
     paid.sort();
     paid.dedup();
+    let budget_over = budget_rows.iter().map(|&i| rows[i].amount.saturating_sub(covered[i]).max(0)).fold(0i64, i64::saturating_add);
     let covered = (0..rows.len()).filter(|&i| covered[i] > 0).map(|i| (rows[i].txn_id.clone(), covered[i])).collect();
     let mut matched: Vec<String> = matched.iter().map(|&i| rows[i].txn_id.clone()).collect();
     matched.sort();
     let mut top_ups: Vec<String> = top_ups.keys().map(|&i| rows[i].txn_id.clone()).collect();
     top_ups.sort();
-    SpendSeen { spent, paid, spread_paid, covered, matched, top_ups }
+    SpendSeen { spent, paid, spread_paid, covered, matched, top_ups, budget_over }
 }
 
 /// Top-ups into the wallets kept for a budget (S7-T1): each credit there filed `transfer` takes a

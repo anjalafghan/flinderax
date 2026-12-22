@@ -11,7 +11,7 @@ use super::budget::Budget;
 use super::calendar::{clamped, day_in_month_offset, short_date};
 use super::cash::{CardBills, Cash};
 use super::earmarks::{card_home, AccountEarmarks};
-use super::envelopes::take_back_outs;
+use super::envelopes::TakeBackOut;
 use super::how::format_inr;
 use super::input::{Accounts, PlanInput};
 use super::order::allocation_parts;
@@ -75,6 +75,9 @@ pub struct ActionsIn<'a> {
     pub budget: &'a Budget,
     pub cash: &'a Cash,
     pub accounts: &'a [AccountEarmarks],
+    pub take_backs: &'a [TakeBackOut],
+    /// The account [`Cash::reserve_bills`] is held for.
+    pub owed_at: &'a str,
 }
 
 impl ActionsIn<'_> {
@@ -220,14 +223,14 @@ fn money_in_action(f: &ActionsIn, amount: i64) -> Action {
 
 /// One button per take back still to move back to the spending account (M6).
 fn take_back_actions(f: &ActionsIn, actions: &mut Vec<Action>) {
-    for t in take_back_outs(f.input, f.period.start).into_iter().filter(|t| t.moved_on.is_none()) {
+    for t in f.take_backs.iter().filter(|t| t.can_move) {
         actions.push(Action {
-            text: t.text,
+            text: t.text.clone(),
             severity: "info",
             fixed_top_up: None,
             ledger: Some(LedgerAction {
                 kind: "take_back",
-                key: t.id,
+                key: t.id.clone(),
                 amount_paise: t.amount_paise,
                 from_account_id: f.accts.reserve.first().map(|a| a.id.clone()),
                 to_account_id: f.accts.spend.first().map(|a| a.id.clone()),
@@ -277,14 +280,21 @@ pub fn actions(f: &ActionsIn) -> Vec<Action> {
             ledger: None,
         });
     }
+    // Owed and not there: said on its own, before the goals' gap.
+    if f.cash.reserve_bills > 0 {
+        actions.push(Action {
+            text: format!("Move {} {sn} → {}: it can't cover its card money and bills", format_inr(f.cash.reserve_bills), f.owed_at),
+            severity: "urgent",
+            fixed_top_up: None,
+            ledger: None,
+        });
+    }
     let reserve = f.accts.reserve.first().and_then(|r| f.accounts.iter().find(|a| a.account_id == r.id));
     if let Some(r) = reserve {
         if let Some(gap) = &r.gap {
             actions.push(Action {
                 text: format!(
-                    "{rn} is {} short of what it holds for goals and bills ({}). Say what each withdrawal was for, or move {} {sn} → {rn} when you can",
-                    format_inr(gap.paise),
-                    gap.text,
+                    "{rn} promises {} more than it holds. Say what each withdrawal was for, then see Goals for the ways to close it",
                     format_inr(gap.paise)
                 ),
                 severity: "warn",

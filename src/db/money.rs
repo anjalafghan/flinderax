@@ -10,6 +10,7 @@ pub mod cards;
 pub mod checks;
 pub mod commitments;
 pub mod dated;
+pub mod duplicates;
 pub mod goals;
 pub mod groceries;
 pub mod money_in;

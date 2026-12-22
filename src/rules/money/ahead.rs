@@ -90,7 +90,7 @@ fn steps(input: &PlanInput, plan: &Plan, n: usize) -> Vec<Step> {
     let mut out: Vec<Step> = Vec::with_capacity(n);
     for _ in 0..n {
         let (prev, goals) = out.last().map_or((input, &plan.budget.goals), |s| (&s.input, &s.budget.goals));
-        let (next, start) = next_input(prev, goals);
+        let (next, start) = next_input(prev, goals, None);
         let month = super::budget::money_month_for(&next, start);
         let budget = budget(&next, month);
         out.push(Step { input: next, start, month, budget });
@@ -103,26 +103,70 @@ fn steps(input: &PlanInput, plan: &Plan, n: usize) -> Vec<Step> {
 /// worked out on a changed `input` (a scenario); the walk then follows that input.
 pub(super) fn periods(input: &PlanInput, first: Budget, month0: i32, n: usize) -> Vec<(i32, Budget)> {
     let mut out = Vec::with_capacity(n + 1);
-    out.push((month0, first));
+    out.push((month0, funded_shares(input, first, month0)));
     let mut prev: Option<PlanInput> = None;
     for _ in 0..n {
-        let goals = &out.last().expect("pushed above").1.goals;
-        let (next, start) = next_input(prev.as_ref().unwrap_or(input), goals);
+        let (last_month, last) = out.last().expect("pushed above");
+        let (next, start) = next_input(prev.as_ref().unwrap_or(input), &last.goals, Some(*last_month));
         let month = super::budget::money_month_for(&next, start);
         let b = budget(&next, month);
-        out.push((month, b));
+        out.push((month, funded_shares(&next, b, month)));
         prev = Some(next);
     }
     out
+}
+
+/// The funding walk advances only by affordable envelope contributions. A configured
+/// monthly amount can exceed both the allowance and income. Keep the live budget's
+/// instructions intact and protect the amounts already moved this period.
+fn funded_shares(input: &PlanInput, mut b: Budget, month: i32) -> Budget {
+    if b.wants_goals_paise <= 0 {
+        return b;
+    }
+    let available = b.income_paise
+        .saturating_sub(super::planning::essentials(&b, &input.planning))
+        .saturating_sub(b.sip_paise)
+        .saturating_sub(b.needs_goals_paise)
+        .saturating_sub(b.treat_paise)
+        .saturating_sub(b.plain_savings_paise.max(0));
+    let mut room = b.spending_paise.min(available)
+        .saturating_sub(b.wants_listed_paise)
+        .saturating_sub(super::budget::dates_part(input))
+        .saturating_sub(input.partner.fronted())
+        .saturating_sub(emis_in(input, month))
+        .max(0);
+    if room < b.wants_goals_paise {
+        let moved = |id: &str| input.goals.iter().find(|g| g.id == id).map_or(0, |g| g.moved_this_period().max(0));
+        for g in b.goals.iter().filter(|g| g.bucket == GoalBucket::Wants) {
+            room = room.saturating_sub(moved(&g.id)).max(0);
+        }
+        for g in b.goals.iter_mut().filter(|g| g.bucket == GoalBucket::Wants) {
+            let already = moved(&g.id).min(g.this_month_paise);
+            let add = (g.this_month_paise - already).min(room);
+            g.this_month_paise = already + add;
+            room -= add;
+        }
+    }
+    b
 }
 
 /// The input of the pay period after `prev`'s, whose goals came to `goals`. Its day is inside the
 /// new period and in its money month (the payday itself when the money month starts later, so a
 /// goal's months to its date count the periods left), and the payday that starts it is returned
 /// beside it.
-fn next_input(prev: &PlanInput, goals: &[GoalPlan]) -> (PlanInput, Date) {
+fn next_input(prev: &PlanInput, goals: &[GoalPlan], after_month: Option<i32>) -> (PlanInput, Date) {
     let p = Period::of(prev.today, &prev.incomes);
-    let start = if p.payday1 > prev.today { p.payday1 } else { prev.today + Duration::days(30) };
+    let mut start = if p.payday1 > prev.today { p.payday1 } else { prev.today + Duration::days(30) };
+    // The funding forecast budgets all income sources together. Advance the goals
+    // once per money month, even when several paydays fall in that same month.
+    if let Some(last) = after_month {
+        if prev.incomes.is_empty() {
+            start = first_of_month(last + 1);
+        }
+        while super::budget::money_month_for(prev, start) <= last {
+            start = Period::of(start, &prev.incomes).payday1;
+        }
+    }
     let after = Period::of(start, &prev.incomes).payday1;
     let money_starts = first_of_month(super::budget::money_month_for(prev, start));
     let today = if money_starts > start && money_starts < after { money_starts } else { start };
