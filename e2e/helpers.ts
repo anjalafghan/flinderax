@@ -58,8 +58,12 @@ export async function writeSlip(page: Page, title: string, cost = "0") {
   await expect(page).toHaveURL(/\/joy\/slips$/);
 }
 
-/** "To review" asks one thing at a time: puts the others off until `ask` is the one on show. */
+/**
+ * "To review" asks one thing at a time: puts the others off until `ask` is the one on show. Its kinds
+ * are read by separate requests and a later answer can take the front, so wait until all have landed.
+ */
 export async function reviewUntil(page: Page, ask: Locator) {
+  await page.waitForLoadState("networkidle");
   await expect(page.getByRole("heading", { name: "To review" })).toBeVisible();
   for (let i = 0; i < 12 && !(await ask.isVisible()); i++) await page.getByRole("button", { name: "Later, show the next one" }).click();
   await expect(ask).toBeVisible();
