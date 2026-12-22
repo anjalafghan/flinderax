@@ -197,8 +197,10 @@ test("an HDFC row is re-filed as a date from its picker; Transactions fits a pho
   ]);
   expect(filed.ok(), await filed.text()).toBe(true);
   // Filed, and locked as filed by hand; the server has it as Dates.
-  await expect(row.getByRole("button", { name: /^Category for .*: Dates$/ })).toBeVisible();
-  await row.getByRole("button", { name: /^Category for / }).click();
+  const filedAs = row.getByRole("button", { name: /^Category for .*: Dates$/ });
+  // The label changes at once and the row closes when the save lands: open it only after that.
+  await expect(filedAs).toHaveAttribute("aria-expanded", "false");
+  await filedAs.click();
   await expect(row.getByRole("img", { name: "Category fixed by hand" })).toBeVisible();
   const month = new Intl.DateTimeFormat("en-CA", { timeZone: IST, year: "numeric", month: "2-digit" }).format(new Date()).slice(0, 7);
   const rows = (await (await page.request.get(`/api/ingest/transactions?month=${month}`)).json()) as { merchant: string | null; note: string | null; category: string }[];
