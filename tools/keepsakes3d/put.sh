@@ -19,8 +19,10 @@ FROM="$HERE/out/$PIECE/put"
 [[ -f "$FROM/frames.pack" ]] || { echo "nothing packed for $PIECE: run full.sh and pack.py first" >&2; exit 1; }
 if [[ $LOCAL == 1 ]]; then exec "$BIN" keepsake "$ID" "$FROM"; fi
 curl -fsS -o /dev/null --max-time 60 "https://$APP.fly.dev/healthz" # wake it
-TMP="/tmp/joy-keepsake-$ID-$$"
-trap 'fly ssh console -q -a "$APP" -C "rm -rf $TMP" >/dev/null 2>&1 || true' EXIT
-fly ssh console -q -a "$APP" -C "mkdir -m 755 $TMP"
-for f in meta.json still.webp frames.pack; do fly ssh sftp put -q -a "$APP" "$FROM/$f" "$TMP/$f" --mode 0644 >/dev/null; done
-fly ssh console -q -a "$APP" -C "$DB $ENTRY keepsake $ID $TMP"
+# The server is small (256 MB) and each connection costs it memory: one file, two connections, and only when there is room.
+# (Six connections per piece, while it was making photo copies, once left it unable to answer for three minutes.)
+TMP="/tmp/joy-keepsake-$ID-$$"; TAR="$(mktemp)"; trap 'rm -f "$TAR"' EXIT
+COPYFILE_DISABLE=1 tar --no-xattrs -cf "$TAR" -C "$FROM" meta.json still.webp frames.pack
+fly ssh sftp put -a "$APP" "$TAR" "$TMP.tar" >/dev/null
+fly ssh console -q -a "$APP" -C "sh -c 'trap \"rm -rf $TMP $TMP.tar\" EXIT; free=\$(sed -n \"s/MemAvailable: *\([0-9]*\).*/\1/p\" /proc/meminfo); [ \$free -gt 30000 ] || { echo \"only \$free kB free on the server: try again in a while\" >&2; exit 1; }; mkdir -m 755 $TMP && tar -xf $TMP.tar -C $TMP --no-same-owner && $DB $ENTRY keepsake $ID $TMP'"
+curl -fsS -o /dev/null --max-time 20 "https://$APP.fly.dev/healthz" || { echo "the app is slow to answer after this: wait before the next one" >&2; exit 1; }
