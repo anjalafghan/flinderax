@@ -125,6 +125,7 @@ async fn keepsake(date: i64, from: &std::path::Path) -> anyhow::Result<()> {
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
+    joy::memory::give_back_what_is_freed();
     tracing_subscriber::registry()
         .with(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "joy=info,joy=info,tower_http=info".into()))
         .with(tracing_subscriber::fmt::layer())

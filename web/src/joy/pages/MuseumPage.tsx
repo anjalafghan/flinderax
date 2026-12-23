@@ -11,6 +11,7 @@ import { norm } from "../slips";
 import { getKept, keptKey } from "../kept/api";
 import { todayIst } from "@/utils/day";
 import type { KeptView } from "../kept/types";
+import { printOf } from "../photo";
 import { errText } from "../components/useBusy";
 import {
   SceneArt,
@@ -148,7 +149,7 @@ export default function MuseumPage() {
                   {h.photo_url && (
                     <TuckedPrint
                       className="mu-print"
-                      src={h.photo_url}
+                      src={printOf(h.photo_url)}
                       alt={`Our photo from ${h.title}, ${h.day_label}`}
                     />
                   )}

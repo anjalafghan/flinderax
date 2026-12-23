@@ -10,7 +10,7 @@ import {
   type FormEvent,
   type KeyboardEvent,
 } from "react";
-import { thumbOf } from "../photo";
+import { printOf, thumbOf } from "../photo";
 import { Link } from "react-router-dom";
 import { ApiError } from "../api";
 import { DayEditor } from "./DayEditor";
@@ -565,7 +565,7 @@ export function Slip({
                 }
               >
                 <img
-                  src={cover.url}
+                  src={printOf(cover.url)}
                   alt={`Photo from ${h.title}`}
                   width={480}
                   height={360}

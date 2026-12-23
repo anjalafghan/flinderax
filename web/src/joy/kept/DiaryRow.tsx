@@ -1,5 +1,6 @@
 import { ChevronDown, Heart } from "lucide-react";
 
+import { thumbOf } from "../photo";
 import type { KeptView } from "./types";
 
 /** One finished date as a line in the diary: its photo (or the keepsake made for it), name, day and hearts. A tap opens its full card. */
@@ -8,7 +9,7 @@ export function DiaryRow({ h, onOpen }: { h: KeptView; onOpen: () => void }) {
     <li id={`k${h.id}`} tabIndex={-1} className="k-row">
       <button type="button" className="k-row-b" aria-expanded={false} onClick={onOpen}>
         {h.photo_url ? (
-          <img src={h.photo_url} alt="" loading="lazy" className="k-row-p" />
+          <img src={thumbOf(h.photo_url)} alt="" loading="lazy" className="k-row-p" />
         ) : h.made ? (
           <img src={h.made.still} alt="" loading="lazy" className="k-row-p k-row-made" />
         ) : (

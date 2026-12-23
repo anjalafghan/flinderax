@@ -6,6 +6,7 @@ pub mod db;
 pub mod http;
 pub mod jar;
 pub mod keepsake;
+pub mod memory;
 pub mod rules;
 pub mod state;
 pub mod time;

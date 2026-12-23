@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { X } from "lucide-react";
 
 import type { KeptView } from "../kept/types";
+import { printOf } from "../photo";
 import { SceneArt, SceneButton, TuckedPrint, type SceneDef } from "./Scene";
 
 export interface Hung {
@@ -107,7 +108,7 @@ export function GalleryWalk({ pieces, waiting, left, onClose }: { pieces: Hung[]
               )}
               <span className="gw-light" aria-hidden="true" />
               <div className="gw-piece">
-                {h.photo_url && <TuckedPrint className="gw-print" src={h.photo_url} alt={`Our photo from ${h.title}, ${h.day_label}`} />}
+                {h.photo_url && <TuckedPrint className="gw-print" src={printOf(h.photo_url)} alt={`Our photo from ${h.title}, ${h.day_label}`} />}
                 <SceneButton className="gw-obj" scene={scene} what={`${h.title}, ${h.day_label}`} playing={i === at} swipes />
               </div>
               <span className="gw-floor" aria-hidden="true" />

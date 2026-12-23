@@ -9,6 +9,7 @@ import { errText } from "../components/useBusy";
 import { Keepsake, KeepsakeDefs } from "../keepsakes/Keepsake";
 import { SceneButton, TuckedPrint } from "../keepsakes/Scene";
 import { keepsakeOf } from "../keepsakes/made";
+import { printOf } from "../photo";
 import { keepsakeFor } from "../keepsakes/pick";
 
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
@@ -237,7 +238,7 @@ function Month({ v }: { v: MonthView }) {
                     {e.photo && (
                       <TuckedPrint
                         className="m-ex-print"
-                        src={e.photo}
+                        src={printOf(e.photo)}
                         alt={`Our photo from ${e.title}, ${e.day}`}
                       />
                     )}
@@ -298,7 +299,7 @@ function Month({ v }: { v: MonthView }) {
                       ></span>
                       <span className="m-print-photo">
                         <img
-                          src={e.photo}
+                          src={printOf(e.photo)}
                           alt={`Photo from ${e.title}`}
                           loading="lazy"
                           decoding="async"
