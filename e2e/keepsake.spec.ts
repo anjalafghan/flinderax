@@ -34,6 +34,9 @@ test("a date that never was a slip has a 3D keepsake: touch plays it, a drag tur
   await page.mouse.down();
   await page.mouse.move(box.x + box.width * 0.6, y, { steps: 8 });
   await expect.poll(async () => (await pixel())[0]).toBeGreaterThan(20);
+  // Held, it stays solid: the app fades a pressed button, and this is one for as long as a finger turns it.
+  await page.waitForTimeout(400);
+  expect(await it.evaluate((el) => [el.matches(":active"), getComputedStyle(el).opacity])).toEqual([true, "1"]);
   await page.waitForTimeout(120); // held still, so letting go does not send it spinning
   await page.mouse.up();
   await expect(it).toHaveAttribute("aria-expanded", "true");

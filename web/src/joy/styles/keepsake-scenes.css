@@ -23,6 +23,12 @@
   color: inherit;
   cursor: pointer;
 }
+/* A keepsake is a thing in your hand: pressing one never fades it, as the app's other buttons do (index.css). */
+.joy .ksc-btn:not(:disabled):active {
+  opacity: 1;
+  filter: none;
+  scale: none;
+}
 .joy .ksc-btn:focus-visible {
   outline: 2.5px solid var(--focus, #1f4b57);
   outline-offset: 6px;

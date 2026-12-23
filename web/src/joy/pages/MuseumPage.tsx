@@ -164,7 +164,7 @@ export default function MuseumPage() {
                 <div className="mu-placard">
                   <p className="mu-pl-name">{scene.name}</p>
                   <p className="mu-pl-what">
-                    <Link to={`/joy/kept#k${h.id}`}>{h.title}</Link>,{" "}
+                    <Link to={`/joy/kept#k${h.id}`}>{h.title},</Link>{" "}
                     {h.day_label}
                     {h.rating ? (
                       <span
