@@ -954,7 +954,7 @@ pub async fn photo(State(s): State<AppState>, Path((id, photo_id)): Path<(i64, i
     let bytes = bytes.ok_or_else(missing)?;
     // A photo id always means the same picture, so it may be cached for as long as the link lives.
     let cache = format!("private, max-age={}", (exp - crate::jar::api::unix_now()).clamp(0, 8 * 24 * 3600));
-    Ok(([(header::CONTENT_TYPE, "image/jpeg".to_string()), (header::CACHE_CONTROL, cache)], bytes).into_response())
+    Ok(([(header::CONTENT_TYPE, photos::kind_of(&bytes).to_string()), (header::CACHE_CONTROL, cache)], bytes).into_response())
 }
 
 /// `GET /history/{id}/keepsake/{file}`: a picture of a date's 3D keepsake, by signed link. A new version has a new name, so

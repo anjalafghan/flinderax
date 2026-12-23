@@ -400,7 +400,7 @@ pub async fn photo(State(s): State<AppState>, Path(vid): Path<i64>, Query(q): Qu
     // than the link itself lives (7 days), so a removed photo doesn't linger in a browser cache.
     let fresh = v == mtime_secs(&path).to_string();
     let cache = if fresh { "private, max-age=604800" } else { "private, no-cache" };
-    Ok(([(header::CONTENT_TYPE, "image/jpeg"), (header::CACHE_CONTROL, cache)], bytes).into_response())
+    Ok(([(header::CONTENT_TYPE, photos::kind_of(&bytes)), (header::CACHE_CONTROL, cache)], bytes).into_response())
 }
 
 // ── the regular's spread ──────────────────────────────────────────────────

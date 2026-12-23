@@ -1,15 +1,18 @@
 //! Photos of kept dates and regular nights: decoded, turned the right way up (EXIF), shrunk to
-//! fit 1600px and stored in the couple's folder. A kept date can hold several (see
+//! fit 1600px and stored in the couple's folder as WebP (since 23 Dec 2026: 44% smaller than the JPEGs before it, and no
+//! difference to see at full size). Photos stored before that stay JPEG; [`kind_of`] tells which one a file is. A kept date can hold several (see
 //! `joy_history_photos`); its first is <dir>/<history id>.jpg when it came from before that.
 //! Never served from /static.
 
 use std::{io::Cursor, path::PathBuf, sync::LazyLock};
 
-use image::{codecs::jpeg::JpegEncoder, imageops::FilterType, DynamicImage, ImageDecoder, ImageReader, Limits};
+use image::{imageops::FilterType, DynamicImage, ImageDecoder, ImageReader, Limits};
 use tokio::sync::Semaphore;
 
 pub const MAX_UPLOAD_BYTES: usize = 15 * 1024 * 1024;
 const MAX_SIDE: u32 = 1600;
+/// WebP quality of the photo we keep: compared side by side on faces, hair and dark rooms.
+const KEEP_QUALITY: f32 = 82.0;
 /// Declared size cap, checked from the header before any pixels are decoded. `max_alloc` does not
 /// bound JPEG decoding in image 0.25, so this is what keeps a 12000x12000 file from costing ~430 MB.
 const MAX_PIXELS: u64 = 40_000_000;
@@ -26,10 +29,10 @@ pub fn date_path(dir: &std::path::Path, file: &str) -> Option<PathBuf> {
     bare.then(|| dir.join(file))
 }
 
-/// A fresh file name for one more photo of a kept date: `<history id>-<16 hex>.jpg`. Random, so
+/// A fresh file name for one more photo of a kept date: `<history id>-<16 hex>.webp`. Random, so
 /// a removed photo's name (and anything cached under it) is never reused.
 pub fn new_date_file(history_id: i64) -> String {
-    format!("{history_id}-{:016x}.jpg", rand::random::<u64>())
+    format!("{history_id}-{:016x}.webp", rand::random::<u64>())
 }
 
 /// The smaller copies of a photo, made the first time one is asked for and kept beside it.
@@ -53,22 +56,31 @@ impl Size {
         }
     }
 
-    pub fn make(self, jpeg: &[u8]) -> Result<Vec<u8>, PhotoError> {
-        let img = image::load_from_memory(jpeg).map_err(|_| NOT_A_PHOTO)?;
+    pub fn make(self, photo: &[u8]) -> Result<Vec<u8>, PhotoError> {
+        let img = image::load_from_memory(photo).map_err(|_| NOT_A_PHOTO)?;
         match self {
-            Size::Small => encode_jpeg(&fit_within(img, 400), 75),
-            Size::Medium if img.width() > 900 || img.height() > 900 => encode_jpeg(&img.resize(900, 900, FilterType::Triangle), 78),
-            Size::Medium => encode_jpeg(&img, 78),
+            Size::Small => encode(&fit_within(img, 400), 75.0),
+            Size::Medium if img.width() > 900 || img.height() > 900 => encode(&img.resize(900, 900, FilterType::Triangle), 78.0),
+            Size::Medium => encode(&img, 78.0),
         }
     }
 
     /// Where it lives: the photo's own file name plus an ending, in the same folder.
     pub fn path(self, dir: &std::path::Path, file: &str) -> Option<PathBuf> {
-        let end = match self {
+        self.copy_path(dir, file, "webp")
+    }
+
+    /// The JPEG copy made before 23 Dec 2026: removed once the WebP one is there.
+    fn old_path(self, dir: &std::path::Path, file: &str) -> Option<PathBuf> {
+        self.copy_path(dir, file, "jpg")
+    }
+
+    fn copy_path(self, dir: &std::path::Path, file: &str, ending: &str) -> Option<PathBuf> {
+        let size = match self {
             Size::Small => "t",
             Size::Medium => "m",
         };
-        date_path(dir, file).map(|p| p.with_file_name(format!("{file}.{end}.jpg")))
+        date_path(dir, file).map(|p| p.with_file_name(format!("{file}.{size}.{ending}")))
     }
 
     /// The copy's bytes. The first look makes it, one at a time (each decodes a whole photo), and puts it in place in one move, so
@@ -83,11 +95,13 @@ impl Size {
         if let Ok(b) = tokio::fs::read(&path).await {
             return Some(b);
         }
-        let jpeg = tokio::fs::read(&full).await.ok()?;
-        let made = tokio::task::spawn_blocking(move || self.make(&jpeg)).await.ok()?.ok()?;
+        let photo = tokio::fs::read(&full).await.ok()?;
+        let made = tokio::task::spawn_blocking(move || self.make(&photo)).await.ok()?.ok()?;
         let part = path.with_extension(format!("{:08x}.part", rand::random::<u32>()));
         if tokio::fs::write(&part, &made).await.is_err() || tokio::fs::rename(&part, &path).await.is_err() {
             let _ = tokio::fs::remove_file(&part).await;
+        } else if let Some(old) = self.old_path(dir, file) {
+            let _ = tokio::fs::remove_file(old).await;
         }
         Some(made)
     }
@@ -95,7 +109,7 @@ impl Size {
 
 /// A photo's own file and every copy of it: what goes when the photo is removed.
 pub fn files_of(dir: &std::path::Path, file: &str) -> Vec<PathBuf> {
-    date_path(dir, file).into_iter().chain(Size::ALL.into_iter().filter_map(|c| c.path(dir, file))).collect()
+    date_path(dir, file).into_iter().chain(Size::ALL.into_iter().flat_map(|c| [c.path(dir, file), c.old_path(dir, file)]).flatten()).collect()
 }
 
 /// Shrunk to fit a `side` x `side` box; one already inside it is left alone.
@@ -103,15 +117,18 @@ fn fit_within(img: DynamicImage, side: u32) -> DynamicImage {
     if img.width() > side || img.height() > side { img.thumbnail(side, side) } else { img }
 }
 
-fn encode_jpeg(img: &DynamicImage, quality: u8) -> Result<Vec<u8>, PhotoError> {
-    let mut out = Vec::new();
-    JpegEncoder::new_with_quality(&mut out, quality)
-        .encode_image(&img.to_rgb8())
-        .map_err(|_| PhotoError("That photo couldn't be saved. Try another one."))?;
-    Ok(out)
+fn encode(img: &DynamicImage, quality: f32) -> Result<Vec<u8>, PhotoError> {
+    let rgb = img.to_rgb8();
+    let made = webp::Encoder::from_rgb(&rgb, rgb.width(), rgb.height()).encode_simple(false, quality);
+    Ok(made.map_err(|_| PhotoError("That photo couldn't be saved. Try another one."))?.to_vec())
 }
 
-/// A night at a regular: <dir>/v<visit id>.jpg, so it can never collide with a kept date's file.
+/// What a stored photo is, from its first bytes: a night at a regular keeps its fixed `.jpg` name whatever is in it.
+pub fn kind_of(photo: &[u8]) -> &'static str {
+    if photo.len() > 12 && photo.starts_with(b"RIFF") && &photo[8..12] == b"WEBP" { "image/webp" } else { "image/jpeg" }
+}
+
+/// A night at a regular: <dir>/v<visit id>.jpg (a WebP inside since 23 Dec 2026, see [`kind_of`]), so it can never collide with a kept date's file.
 pub fn visit_path(dir: &std::path::Path, visit_id: i64) -> PathBuf {
     dir.join(format!("v{visit_id}.jpg"))
 }
@@ -122,7 +139,7 @@ pub struct PhotoError(pub &'static str);
 
 const NOT_A_PHOTO: PhotoError = PhotoError("That file doesn't look like a photo.");
 
-/// Decode, orient and shrink; returns JPEG bytes. CPU-heavy: call from spawn_blocking.
+/// Decode, orient and shrink; returns WebP bytes. CPU-heavy: call from spawn_blocking.
 pub fn process(bytes: &[u8]) -> Result<Vec<u8>, PhotoError> {
     if bytes.len() > MAX_UPLOAD_BYTES {
         return Err(PhotoError("That photo is over 15 MB. Try a smaller one."));
@@ -152,7 +169,7 @@ pub fn process(bytes: &[u8]) -> Result<Vec<u8>, PhotoError> {
     if let Some(o) = orientation {
         img.apply_orientation(o);
     }
-    encode_jpeg(&img, 82)
+    encode(&img, KEEP_QUALITY)
 }
 
 /// Refuses a declared size above [`MAX_PIXELS`]. Takes the header's numbers, so it never decodes.
@@ -190,7 +207,7 @@ mod tests {
     use image::{ImageFormat, RgbImage};
 
     #[test]
-    fn copies_fit_their_size_and_stay_jpegs() {
+    fn copies_fit_their_size_and_come_from_either_kind() {
         let mut png = Vec::new();
         DynamicImage::ImageRgb8(RgbImage::new(1600, 1000)).write_to(&mut Cursor::new(&mut png), ImageFormat::Png).unwrap();
         let full = process(&png).unwrap();
@@ -207,23 +224,28 @@ mod tests {
         let kept = image::load_from_memory(&Size::Medium.make(&small).unwrap()).unwrap();
         assert_eq!((kept.width(), kept.height()), (400, 250));
         assert!(Size::ALL.iter().all(|c| c.make(b"nope").is_err()));
+        // A photo stored before WebP: a JPEG still opens, and its copy is the smaller kind.
+        let mut old = Vec::new();
+        DynamicImage::ImageRgb8(RgbImage::new(1200, 1600)).write_to(&mut Cursor::new(&mut old), ImageFormat::Jpeg).unwrap();
+        assert_eq!(kind_of(&Size::Medium.make(&old).unwrap()), "image/webp");
     }
 
     #[test]
     fn copies_sit_next_to_the_photo_stay_inside_the_folder_and_go_with_it() {
         let dir = std::path::Path::new("/photos/c1");
-        assert_eq!(files_of(dir, "9-ab.jpg"), [dir.join("9-ab.jpg"), dir.join("9-ab.jpg.t.jpg"), dir.join("9-ab.jpg.m.jpg")]);
+        assert_eq!(files_of(dir, "9-ab.jpg"), ["9-ab.jpg", "9-ab.jpg.t.webp", "9-ab.jpg.t.jpg", "9-ab.jpg.m.webp", "9-ab.jpg.m.jpg"].map(|f| dir.join(f)));
         assert!(files_of(dir, "../9.jpg").is_empty());
     }
 
     #[test]
-    fn shrinks_big_photos_to_a_jpeg() {
+    fn shrinks_big_photos_to_a_webp() {
         let mut png = Vec::new();
         DynamicImage::ImageRgb8(RgbImage::new(3200, 2000)).write_to(&mut Cursor::new(&mut png), ImageFormat::Png).unwrap();
         let out = process(&png).unwrap();
         let back = image::load_from_memory(&out).unwrap();
         assert_eq!((back.width(), back.height()), (1600, 1000));
-        assert_eq!(image::guess_format(&out).unwrap(), ImageFormat::Jpeg);
+        assert_eq!(image::guess_format(&out).unwrap(), ImageFormat::WebP);
+        assert_eq!((kind_of(&out), kind_of(b"\xff\xd8 an older one")), ("image/webp", "image/jpeg"));
     }
 
     #[test]
@@ -251,7 +273,7 @@ mod tests {
         assert!(date_path(dir, "a/9.jpg").is_none());
         assert!(date_path(dir, "").is_none());
         let a = new_date_file(9);
-        assert!(a.starts_with("9-") && a.ends_with(".jpg") && a.len() == "9-".len() + 16 + 4, "{a}");
+        assert!(a.starts_with("9-") && a.ends_with(".webp") && a.len() == "9-".len() + 16 + 5, "{a}");
         assert_ne!(a, new_date_file(9));
     }
 

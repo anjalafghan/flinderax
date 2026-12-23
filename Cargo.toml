@@ -52,6 +52,7 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"
 web-push-native = "0.6"
 ts-rs = { version = "12", features = ["no-serde-warnings"] }
 tracing-subscriber = { version = "0.3.22", features = ["env-filter"] }
+webp = { version = "0.3", default-features = false }
 
 [dev-dependencies]
 # The API tests use the lib's test harness (`test-support`), so it is written once.

@@ -292,7 +292,7 @@ async fn a_night_photo_uploads_and_is_served_only_to_a_valid_signature() {
     // The signed link works with no login at all, and caches no longer than the link lives.
     let img = t.call(Method::GET, &url, None, None).await;
     assert_eq!(img.status, StatusCode::OK);
-    assert_eq!(img.headers["content-type"], "image/jpeg");
+    assert_eq!(img.headers["content-type"], "image/webp");
     assert_eq!(img.headers["cache-control"], "private, max-age=604800");
     assert!(img.text.len() > 100);
 

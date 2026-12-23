@@ -17,6 +17,8 @@ Every kept date can have its own 3D object, whether or not it was ever a slip. T
 One question per date with AskUserQuestion: say what you found, offer two or three objects, and invite a memory in their own words. Ask for any fact that would look wrong if guessed (what they ate, the car's colour). Never invent a detail and never model the two of them as people.
 
 ## 3. Make
+**Read `blender.md` beside this file first**: the settings, shapes and mistakes already paid for. After a batch, add what you learnt to it.
+
 - One file, `tools/keepsakes3d/pieces/<name>.py`: `META`, `build(k)`, `pose(k, t)`. `kit.py` has the shapes, materials and light. Read two finished pieces first: they show the bar.
 - Every piece needs: one clear hero, a small detail only the two of them would get, real materials, and a moment worth touching (`t` 0 to 1: a lamp comes on, a pot rises, a donut lands). It must look finished at rest, and from behind.
 - `bash look.sh <name>` takes about 15 s and makes `out/<name>.jpg` (rest, done, two sides). Look, fix, repeat. Check: nothing floating, nothing hidden behind something else, words readable, nothing touching the picture's edge.

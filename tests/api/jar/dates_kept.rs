@@ -478,7 +478,7 @@ async fn a_date_takes_several_photos_each_served_through_its_own_signed_link() {
     for u in [&url, &url2] {
         let ok = t.public(u).await;
         assert_eq!(ok.status, StatusCode::OK, "{}", ok.text);
-        assert_eq!(ok.headers["content-type"], "image/jpeg");
+        assert_eq!(ok.headers["content-type"], "image/webp");
         let decoded = image::load_from_memory(&ok.bytes).unwrap();
         assert_eq!((decoded.width(), decoded.height()), (4, 4));
     }
@@ -813,9 +813,16 @@ async fn a_photo_has_a_small_copy_for_lists_that_goes_with_it() {
     // Taking the photo away takes its small copy too.
     let file: String = sqlx::query_scalar("SELECT file FROM joy_history_photos WHERE id = ?").bind(pid).fetch_one(&t.db).await.unwrap();
     let dir = joy::state::test_photos_dir().join(&couple);
-    assert!(dir.join(format!("{file}.t.jpg")).exists() && dir.join(format!("{file}.m.jpg")).exists());
+    assert!(file.ends_with(".webp"), "new photos are stored the smaller way: {file}");
+    let there = |ending: &str| dir.join(format!("{file}{ending}")).exists();
+    assert!(there(".t.webp") && there(".m.webp"));
+    // A copy from before WebP gives way to the new one the next time it is looked at.
+    std::fs::rename(dir.join(format!("{file}.t.webp")), dir.join(format!("{file}.t.jpg"))).unwrap();
+    assert_eq!(t.public(&format!("{url}&thumb=1")).await.headers["content-type"], "image/webp");
+    assert!(there(".t.webp") && !there(".t.jpg"));
+    std::fs::write(dir.join(format!("{file}.m.jpg")), b"an old copy nobody looked at").unwrap();
     t.post(&format!("/api/dates/history/{hid}/photos/{pid}/delete"), &rohit, json!({})).await;
-    assert!(!dir.join(format!("{file}.t.jpg")).exists() && !dir.join(format!("{file}.m.jpg")).exists() && !dir.join(&file).exists());
+    assert!(!["", ".t.webp", ".m.webp", ".t.jpg", ".m.jpg"].into_iter().any(there), "every file of it is gone");
 }
 
 // ── a kept date linked to the bank debit that paid for it (P2) ────────────
